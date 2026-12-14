@@ -122,10 +122,31 @@ skeleton; Smart Boiler read-only); the bot's push access checked (2026-12-14).
 The mark (`brand/`, the owner's choice of 2026-12-14): a flame of horizontal bars cut by the
 decision line, drawn by `scripts/brand.py`; light and dark icons and logos, the README banner.
 
-### P2 — `core/`
+### P2 — `core/` ✅
 
 Demand, requests with hysteresis, the bounded wait, weights, the house's decision, debounce,
-minimum times, hard limits — pure functions, unit and negative tests.
+minimum times, hard limits — pure functions, unit and negative tests (2026-12-14).
+
+| Step | What | Module |
+|---|---|---|
+| P2.1 ✅ | the parameters, their draft defaults and their checks | `core/params.py` |
+| P2.2 ✅ | one room's request: demand with hysteresis, the bounded wait, the shortfall levels, the room's hard limits | `core/room.py` |
+| P2.3 ✅ | the house's decision: weighted requests and ignores, VT's power criterion kept, the off debounce, the minimum burn and rest, VT stopped, "VT decides" | `core/house.py` |
+| P2.4 ✅ | the rogue room flag | `core/rogue.py` |
+| P2.5 ✅ | the parts together on #2345's case (a toy model; the simulator judges) | `tests/core/test_chain.py` |
+
+Choices made in P2, to confirm in P3:
+- **When the plugin cannot judge, VT decides** (answer "defer"): VT's own state unknown, no room
+  the plugin can read, no usable clock, wrong parameters. A room that is off or has its window
+  open is known (it needs no heat); a stale room or one without data is not, and asks for
+  nothing.
+- **Wrong input is unknown, never a request:** a demand outside 0–1 (a percentage given as 45), a
+  temperature outside −40…60 °C, NaN, infinity, a wrongly typed flag.
+- **A fresh start owes no minimum time** (no history); a clock that goes back restarts the timers.
+- **Own values, provisional:** the level release 0.3 K; the minimum rest 3 min (G36's 15 min is a
+  plant rule, too long for a cold room in a house).
+- **Not yet:** an over_climate room without a proportional algorithm (no demand 0–1) asks only
+  through its shortfall until P4 designs its demand.
 
 ### P3 🔒 — the simulator
 
