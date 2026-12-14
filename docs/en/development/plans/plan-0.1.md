@@ -115,7 +115,7 @@ skeleton; Smart Boiler read-only); the bot's push access checked (2026-12-14).
 | P1.4 ✅ | the integration: manifest, a confirmation-only config flow, an entry that does nothing, `core/`, translations EN and PL, `LICENSE` | the tests pass on Home Assistant 2026.12.2 and 2026.11.0 |
 | P1.5 ✅ | guards: `core/` without Home Assistant; VT only through `vtherm_api` in its two modules; translation parity; the release check | each with a negative test |
 | P1.6 ✅ | `CLAUDE.md`, `CONTRIBUTING.md`, `README.md` and `README.pl.md`, `CHANGELOG.md`, `hacs.json`, `.gitignore`, `CODEOWNERS`, this plan | — |
-| P1.7 | CI: tests on the supported and the oldest Home Assistant, the docs-only short path, coverage floors, early warnings (newest VT, newest `vtherm_api`), hassfest, HACS, release drafting | the first run green (the workflows pushed once the owner grants the `workflow` scope) |
+| P1.7 ✅ | CI: tests on the supported and the oldest Home Assistant, the docs-only short path, coverage floors, early warnings (newest VT, newest `vtherm_api`), hassfest, HACS, release drafting | the first run green (pull request #1, 2026-12-14) |
 | P1.8 ✅ | the first push creates `main` and `dev` (2026-12-14); the workflows follow in a pull request into `dev` once the owner grants the bot the `workflow` scope for that push | the branches on GitHub |
 | P1.9 🔒 | the owner reviews the skeleton and applies the rulesets (`.github/rulesets/`) | — |
 
