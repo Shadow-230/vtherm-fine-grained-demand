@@ -1,0 +1,63 @@
+name: Release
+
+# The repository owner pushes a tag v<version> on main; the ruleset "release tags: the owner
+# only" lets nobody else make one. This job checks the tag (on main, the manifest's version, its
+# section in the changelog) and drafts the GitHub release: a pre-release for -beta.N and -rc.N,
+# the changelog's section as its notes, and the integration's folder zipped for a manual
+# installation. The owner reads the draft, edits it and publishes it. A release made with
+# GitHub's form instead (its tag made on publishing) only gets the zip added.
+# HACS and the Marketplace install the tag's files, not the zip: hacs.json has no zip_release,
+# since with only a pre-release the first install takes main, which has no zip.
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-rc.[0-9]+"
+
+permissions: {}
+
+jobs:
+  draft:
+    name: Draft the release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: The tag is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME is not on main: releases are made from main only"
+            exit 1
+          fi
+
+      - name: Check the tag, write the notes, package the integration
+        id: release
+        run: >-
+          python3 scripts/release.py "$GITHUB_REF_NAME"
+          --notes "$RUNNER_TEMP/notes.md"
+          --package "$RUNNER_TEMP/vtherm_fine_grained_demand.zip"
+          --output "$GITHUB_OUTPUT"
+
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ steps.release.outputs.title }}
+          PRERELEASE: ${{ steps.release.outputs.prerelease }}
+        run: |
+          zip="$RUNNER_TEMP/vtherm_fine_grained_demand.zip"
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+            exit 0
+          fi
+          flags=(--draft --verify-tag)
+          if [ "$PRERELEASE" = true ]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" "$zip" \
+            --title "$TITLE" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
