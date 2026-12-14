@@ -1,5 +1,10 @@
 # VTherm Fine-Grained Demand
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
+  <img src="docs/images/banner-light.png" alt="VTherm Fine-Grained Demand" width="600">
+</picture>
+
 Decyduje, kiedy kocioł grzeje, pokój po pokoju, dla [Versatile Thermostat][vt].
 
 [English](README.md)

@@ -9,3 +9,4 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - The repository's skeleton: the integration sets up and does nothing yet; tests on the supported
   and the oldest supported Home Assistant, with the newest released Versatile Thermostat.
+- The mark: icons and logos for Home Assistant and HACS, light and dark, and the README banner.
