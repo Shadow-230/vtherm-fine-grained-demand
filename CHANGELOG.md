@@ -10,3 +10,5 @@ All notable changes to this project are documented here. The format follows
 - The repository's skeleton: the integration sets up and does nothing yet; tests on the supported
   and the oldest supported Home Assistant, with the newest released Versatile Thermostat.
 - The mark: icons and logos for Home Assistant and HACS, light and dark, and the README banner.
+- Two diagrams in the README: one house-wide threshold against room by room, and where the plugin
+  sits between the rooms, Versatile Thermostat and the boiler.

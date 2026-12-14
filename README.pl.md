@@ -24,7 +24,17 @@ VTherm Fine-Grained Demand patrzy na każdy pokój, który Versatile Thermostat 
 centralnego, i decyduje, pokój po pokoju, czy dom potrzebuje kotła — tak, by każdy pokój, któremu
 brakuje ciepła, je dostał, bez większej liczby startów kotła.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/problem-pl-dark.svg">
+  <img src="docs/images/problem-pl-light.svg" alt="Jeden wysoki próg, jeden niski próg i pokój po pokoju" width="100%">
+</picture>
+
 ## Jak współpracuje z Versatile Thermostat
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-pl-dark.svg">
+  <img src="docs/images/how-pl-light.svg" alt="Pokoje, wtyczka, kocioł centralny Versatile Thermostat i kocioł" width="100%">
+</picture>
 
 - **Przez Versatile Thermostat, nie obok niego.** Kocioł centralny Versatile Thermostat zostaje i
   działa bez tej wtyczki. Wtyczka przekazuje swoją decyzję Versatile Thermostat, który dalej
