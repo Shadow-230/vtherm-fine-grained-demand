@@ -1,0 +1,11 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions are `MAJOR.MINOR.PATCH`, with
+`-beta.N` and `-rc.N` for pre-releases.
+
+## [Unreleased]
+
+### Added
+- The repository's skeleton: the integration sets up and does nothing yet; tests on the supported
+  and the oldest supported Home Assistant, with the newest released Versatile Thermostat.

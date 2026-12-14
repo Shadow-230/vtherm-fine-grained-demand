@@ -1,0 +1,21 @@
+{
+  "domain": "vtherm_fine_grained_demand",
+  "name": "VTherm Fine-Grained Demand",
+  "after_dependencies": [
+    "versatile_thermostat"
+  ],
+  "codeowners": [
+    "@Shadow-230"
+  ],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/Shadow-230/vtherm-fine-grained-demand",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/Shadow-230/vtherm-fine-grained-demand/issues",
+  "requirements": [
+    "vtherm_api>=0.14.1"
+  ],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

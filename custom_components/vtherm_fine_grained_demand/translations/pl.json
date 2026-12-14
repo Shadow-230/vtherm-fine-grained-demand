@@ -1,0 +1,13 @@
+{
+  "config": {
+    "abort": {
+      "single_instance_allowed": "VTherm Fine-Grained Demand jest już skonfigurowany: jeden wpis obsługuje cały dom."
+    },
+    "step": {
+      "user": {
+        "title": "VTherm Fine-Grained Demand",
+        "description": "Ta wczesna wersja tylko instaluje integrację: nie czyta jeszcze pokoi i niczego nie decyduje. Kocioł centralny Versatile Thermostat dalej decyduje według własnych progów."
+      }
+    }
+  }
+}

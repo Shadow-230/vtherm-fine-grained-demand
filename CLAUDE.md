@@ -1,0 +1,148 @@
+# VTherm Fine-Grained Demand
+
+Working rules, code conventions and verified facts for Claude. **Where to continue:** the first
+step without ✅ in [`plan-0.1.md`][plan-0.1]; phases run in order and stop at every 🔒.
+
+[plan-0.1]: docs/en/development/plans/plan-0.1.md
+
+- **Plans** (history once done, English only, frozen): [`docs/en/development/plans/`](docs/en/development/plans/)
+- **Research** (network reads, notes and raw results of every analysis, dated; git-ignored):
+  `research/`. The draft of the decision logic and its parameters lives there until it is built
+  (`research/logic-draft.md`): nothing of the plugin's logic is described publicly before it is
+  defined or built.
+- **Where it came from:** the owner's reference of 2026-12-14 in Smart Boiler's
+  `research/2026-12-14-0.3-priorities/HANDOVER-fine-grained-demand.md` (read-only, with the
+  owner's consent).
+
+Each topic lives only in its file; do not copy it here.
+
+## Working rules
+
+### Language and replies
+
+- The owner converses in Polish; everything in the repository is in English, except translation
+  files (`translations/pl.json`) and the Polish documentation (`README.pl.md`, `docs/pl/`). Every
+  current document has a Polish twin with the same headings, changed in the same pull request;
+  history (plans, reviews, dated test reports) stays in English, frozen.
+- Replies to the owner in plain, less technical Polish: what was done, what it means for the house
+  and the boiler, what needs an answer, with a clear recommendation. Documentation in plain words.
+
+### What we build
+
+- A universal plugin: never installation-specific data (entity ids, device names, the owner's
+  values) in code, defaults, tests or docs. Every input from a config-flow field where the user
+  picks the entity.
+- It decides real homes' heating: when in doubt, the more cautious option.
+- **Through VT, not around it:** VT's central boiler stays the base and keeps working without the
+  plugin; the plugin decides through VT's extension point, VT still sends the commands. The plugin
+  never writes to the boiler or VT's helper.
+- Verify facts in VT's, `vtherm_api`'s and SmartPI's code or docs before relying on them; mark what
+  is assumed. **Released versions only** (VT, `vtherm_api`, SmartPI): no reliance on a pre-release.
+- Heating circuits are Smart Boiler's work, not this plugin's.
+
+### Where Claude may work
+
+- Stay inside the working directory; reading or writing outside needs the owner's consent for that
+  access.
+- External sources read over the network only — no clones or copies — except what the owner
+  consented to: tools into `.tools/`, Python into `.tools/python/`, packages into `.venv/`, VT's
+  release sources into `vendor/` by their release commit (`scripts/vendor.sh`); literature only
+  into the git-ignored `research/literature/` with its `INDEX.md`. Never WebFetch a PDF (it leaves
+  a copy outside).
+- Nothing created without the owner's consent (files, folders, repositories, installs, issues,
+  pull requests), except files in the agreed layout and findings in `research/` (git-ignored).
+- Tools, Python, caches and temporary files inside the project (`.tools/`, `.venv/`, `.tmp/`);
+  every command as `scripts/env.sh <command>`. No `sudo`, no changes to the home directory, shell
+  profile or global git config.
+- Always the newest released VT, SmartPI and `vtherm_api` in tests and CI; pins move by a pull
+  request when an early warning fails; what the plugin must change is reported first.
+
+### Home Assistant instances
+
+- Never touch the production Home Assistant. Neither Claude nor sub-agents connect to any Home
+  Assistant instance, except a dedicated test HA whose address is in a git-ignored
+  `devenv/local.env`, and only after the owner says to start. Tests there are started by the owner
+  only.
+
+### Git and GitHub
+
+- Commit after every completed step. Flow: `claude/<topic>` (from `dev`) → `dev` → `qas` → `main`.
+  Claude pushes only to its own working branches, opens a pull request to `dev` and merges it once
+  the checks pass, deleting the branch (`gh pr merge --delete-branch`). One pull request open at a
+  time. Never push to `dev`, `qas` or `main` (except their first creation, before the rulesets),
+  never force-push or delete them, never tag or release, never merge another's pull request.
+  `dev → qas` and `qas → main` only on the owner's word; he approves, merges and releases.
+- Every pull request ends with "Test impact": the scenarios to repeat on the test HA, or "none". A
+  pull request names no release; changelog entries under `[Unreleased]`.
+- The bot's token has no `workflow` scope: a push that changes `.github/workflows/` waits until the
+  owner grants it for that push (`gh auth refresh -h github.com -s workflow`) and removes it at
+  once (`gh auth refresh -h github.com --remove-scopes workflow`); check `gh auth status` after.
+- Early warnings (the newest VT and `vtherm_api`) started by hand on `dev` when the last run is
+  over 7 days old.
+- An issue or comment on GitHub (VT's included) only with the owner's consent.
+
+### Consent
+
+- A message that asks or reports is not consent. Before acting, say what will change; act only on
+  the owner's explicit go-ahead.
+
+### Autonomous work and agents
+
+- Phases in order; stop at every 🔒; each finished step marked ✅ in its plan and committed.
+- Sub-agents bound by these rules, given in full (a `RULES.md` in the analysis folder); a
+  multi-agent workflow only when the owner asks; small pieces; every stop reports the tokens
+  sub-agents used; every finding checked by the main session before it reaches the owner.
+  Parallel agents (where the owner asks): one per area of files, each in its own worktree under
+  `.claude/worktrees/` on its own branch. Use the Explore sub-agent for repository searches.
+- Memory: the machine has 8 GB shared with other sessions — no heavy commands in parallel.
+- Sessions started here get their own worktree under `.claude/worktrees/` (the bridge does it);
+  `.claude/` is git-ignored.
+
+## Code conventions
+
+- Never use code from another application (VT and SAT in particular): nothing copied, adapted or
+  translated; another project's code read only for interface facts; SAT's code not read at all.
+  Nothing from the `vtherm/` workspace (VT's code) or `vendor/` is copied here. Smart Boiler's own
+  files may be copied and adapted (the owner holds its copyright; his consent of 2026-12-14).
+- Python 3.14, `from __future__ import annotations`, types everywhere.
+- `core/` pure logic, no Home Assistant imports (`tests/core/test_core_isolation.py`); decision
+  laws are pure functions with unit tests; changes in `core/` start with a test. The package's
+  `__init__.py` imports Home Assistant for type checking or inside functions only.
+- Room data only through one module (`rooms.py`); VT's central boiler only through one module
+  (`vt_boundary.py`); VT only through `vtherm_api` (never VT's private modules) — both enforced by
+  `tests/test_layout.py`. Capabilities detected (`hasattr`, imports in `try`, the typed errors);
+  older versions keep working.
+- `translations/en.json` the source; every visible string through translation keys;
+  `tests/test_translations.py` checks key parity; the language is Home Assistant's.
+- Every option: a cautious default and a translated description of what it does and what it risks.
+- Negative tests at every input boundary (wrong type, range, unit, NaN; missing, unavailable,
+  stale; swapped, duplicated, contradictory), asserting the outcome at control's level: nothing
+  wrong decided, a clear message, no crash.
+- Before a commit, through `scripts/env.sh`: the core tests without Home Assistant
+  (`python -m pytest -q -p no:homeassistant --disable-socket --allow-unix-socket tests/core`), the
+  others (`python -m pytest -q -n 2 --ignore=tests/core`), `ruff check .`,
+  `ruff format --check .`, `mypy`.
+
+## Releases
+
+The preparation in a pull request to `dev`; `dev → qas → main` on the owner's word; the owner
+makes the tag on `main` through `gh api …/git/refs` (never by GitHub's "Draft a new release" with a
+new tag); the workflow **Release** checks the tag (`scripts/release.py`) and drafts the release
+with the changelog's section and the zip; the owner publishes. Versions `X.Y.Z`, `-beta.N`,
+`-rc.N`; title "VTherm Fine-Grained Demand v<version>". Details: `CONTRIBUTING.md`.
+
+## Verified facts
+
+Checked 2026-12-14 unless dated otherwise; the reference's §14 holds the rest, each to be checked
+again in the released sources before code relies on it.
+
+- Newest releases (GitHub "latest", not flagged pre-release): VT **12.1.1** (2026-12-14, commit
+  `b81c03f52fc97cab9f42ec7b05b9389a3060c858`; its manifest needs `vtherm_api>=0.14.1`, its
+  `hacs.json` Home Assistant 2026.11.0; its notes open with "Pre-release — please test", yet
+  GitHub marks it released), `vtherm_api` **0.14.1**, SmartPI 1.1.3.
+- VT 12.1.x has **no** central-boiler extension point: until it is released the plugin observes
+  only (plan-0.1, decision O2).
+- Home Assistant 2026.12's config flow types `data_schema` as `probatio.schema.Schema`; a form
+  without fields passes no schema, which both 2026.11 and 2026.12 accept.
+- Licences: this plugin AGPL-3.0-only (as Smart Boiler); VT and `vtherm_api` MIT; SmartPI
+  Apache-2.0; SAT GPL-3.0 (code never read).

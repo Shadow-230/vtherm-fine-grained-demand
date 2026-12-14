@@ -1,0 +1,89 @@
+# Tooling for the VTherm Fine-Grained Demand plugin. The plugin itself ships as
+# custom_components/vtherm_fine_grained_demand (HACS); this file is not a package build.
+
+[dependency-groups]
+# Test environment, pinned deliberately. Install with
+#   scripts/env.sh uv pip install --group test --group ha -c <homeassistant>/package_constraints.txt
+# so shared packages (numpy, ...) match a real Home Assistant.
+test = [
+    # The newest released vtherm_api, which the newest released VT needs (VT 12.1.1's manifest:
+    # vtherm_api>=0.14.1). Always the newest released one; the pin moves by a pull request.
+    "vtherm-api==0.14.1",
+    "ruff==0.17.7",
+    "mypy==2.4.1",
+    "pytest-cov==7.1.0",
+    "pytest-xdist==3.8.0",
+    "pytest-timeout==2.4.0",
+    # Requirements of the vendored VT 12.1.1 manifest (numpy, scipy, vtherm_api>=0.14.1).
+    "numpy==2.3.2",
+    "scipy==1.18.1",
+]
+# Home Assistant with its test harness: the version tested, and the declared minimum (hacs.json),
+# on which CI runs the tests too. The minimum follows the newest released VT (12.1.1 needs
+# 2026.11.0). The harness pytest-homeassistant is versioned as Home Assistant is.
+ha = ["pytest-homeassistant==2026.12.2"]  # homeassistant==2026.12.2
+ha-minimum = ["pytest-homeassistant==2026.11.0"]  # homeassistant==2026.11.0
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# vendor/ holds the newest released VT (12.1.1); vendor/custom_components links its integration
+# (scripts/vendor.sh).
+pythonpath = [".", "vendor"]
+# Work stealing: with -n, an idle worker takes tests from a busy one.
+# -p no:respx: Home Assistant installs its httpx alias when it is imported; respx's pytest plugin
+# imports httpx first (pytest-homeassistant's own instructions).
+addopts = "--basetemp=.tmp/pytest --dist worksteal -p no:respx"
+timeout = 300  # a test that hangs fails instead of holding up the run (pytest-timeout)
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+extend-exclude = ["vendor", ".tools", ".venv", ".tmp", "research", "data"]
+
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # pyflakes
+    "I",      # isort
+    "B",      # bugbear
+    "UP",     # pyupgrade
+    "SIM",    # simplify
+    "C4",     # comprehensions
+    "RUF",    # ruff-specific
+    "ASYNC",  # async pitfalls
+    "PT",     # pytest style
+]
+# Comparisons with UPPER_CASE module constants on the left read naturally in tests.
+ignore = ["SIM300"]
+# Formulas in docstrings use the typographic minus and en dash on purpose.
+allowed-confusables = ["−", "–"]
+
+[tool.ruff.lint.isort]
+required-imports = ["from __future__ import annotations"]
+known-first-party = ["custom_components.vtherm_fine_grained_demand", "sim", "tests"]
+
+[tool.mypy]
+python_version = "3.14"
+packages = ["custom_components.vtherm_fine_grained_demand"]
+strict = true
+warn_unreachable = true
+cache_dir = ".tmp/mypy"
+untyped_calls_exclude = ["vtherm_api"]
+
+# vtherm_api ships no type marker; its sources are read for the names the plugin uses.
+[[tool.mypy.overrides]]
+module = ["vtherm_api", "vtherm_api.*"]
+follow_untyped_imports = true
+
+[tool.coverage.run]
+source = ["custom_components.vtherm_fine_grained_demand"]
+branch = true
+data_file = ".tmp/coverage"
+
+[tool.coverage.report]
+skip_covered = true
+show_missing = true
+fail_under = 95  # a floor for regressions, not a goal; CI checks each module's own floor

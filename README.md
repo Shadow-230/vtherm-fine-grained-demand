@@ -1,0 +1,49 @@
+# VTherm Fine-Grained Demand
+
+Decides when the boiler heats, room by room, for [Versatile Thermostat][vt].
+
+[Polski](README.pl.md)
+
+> **Status: in development — nothing to install yet.** No version has been released. The first
+> beta will only observe: it will show what it would decide beside what Versatile Thermostat did,
+> and control nothing.
+
+## What it is for
+
+Versatile Thermostat's central boiler starts the boiler on one house-wide threshold: a number of
+rooms asking for heat, or their total power. One threshold fits few houses: set high, a small
+room never starts the boiler; set low, every short call and small valve opening starts it.
+
+VTherm Fine-Grained Demand looks at each room that Versatile Thermostat counts for the central
+boiler and decides, room by room, whether the house needs the boiler — so that every room that
+needs heat gets it, without more boiler starts.
+
+## How it works with Versatile Thermostat
+
+- **Through Versatile Thermostat, not around it.** Versatile Thermostat's central boiler stays in
+  place and keeps working without this plugin. The plugin gives its decision to Versatile
+  Thermostat, which still sends the boiler its commands. The plugin never switches the boiler
+  itself.
+- If the plugin is missing, fails or does not answer in time, Versatile Thermostat falls back on
+  its own thresholds — so keep them set.
+- Control needs a Versatile Thermostat release with an extension point for the central boiler,
+  being built upstream. Until it is released, the plugin observes only.
+- It works with [Smart Boiler][sb] and without it: Smart Boiler keeps following Versatile
+  Thermostat's central boiler.
+
+## Installation
+
+Not yet: the first beta will be published as a GitHub pre-release and installed through HACS as a
+custom repository. It will need Home Assistant 2026.11.0 or newer and Versatile Thermostat with
+its central boiler configured.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only).
+
+[vt]: https://github.com/jmcollin78/versatile_thermostat
+[sb]: https://github.com/Shadow-230/vtherm-smart-boiler

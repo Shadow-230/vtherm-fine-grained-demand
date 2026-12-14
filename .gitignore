@@ -1,0 +1,27 @@
+# Private — never committed
+research/
+data/
+devenv/local.env
+devenv/ssh/
+
+# Tools, environments and caches — inside the project, never committed
+.tools/
+.venv/
+.tmp/
+vendor/
+# A worktree may link these to the main checkout's: a link is a file, not a folder.
+/.venv
+/vendor
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Claude Code local settings, and this machine's own instructions for Claude (CLAUDE.local.md)
+.claude/
+CLAUDE.local.md

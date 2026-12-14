@@ -1,0 +1,49 @@
+# VTherm Fine-Grained Demand
+
+Decyduje, kiedy kocioł grzeje, pokój po pokoju, dla [Versatile Thermostat][vt].
+
+[English](README.md)
+
+> **Stan: w budowie — na razie nie ma czego instalować.** Żadna wersja nie została wydana.
+> Pierwsza beta będzie tylko obserwować: pokaże, co by zdecydowała, obok tego, co zrobił Versatile
+> Thermostat, i niczym nie będzie sterować.
+
+## Po co
+
+Kocioł centralny Versatile Thermostat włącza kocioł według jednego progu dla całego domu: liczby
+pokoi, które chcą ciepła, albo ich łącznej mocy. Jeden próg pasuje do niewielu domów: ustawiony
+wysoko — mały pokój nigdy nie uruchomi kotła; ustawiony nisko — kocioł startuje przy każdym
+krótkim wezwaniu i lekko uchylonym zaworze.
+
+VTherm Fine-Grained Demand patrzy na każdy pokój, który Versatile Thermostat liczy do kotła
+centralnego, i decyduje, pokój po pokoju, czy dom potrzebuje kotła — tak, by każdy pokój, któremu
+brakuje ciepła, je dostał, bez większej liczby startów kotła.
+
+## Jak współpracuje z Versatile Thermostat
+
+- **Przez Versatile Thermostat, nie obok niego.** Kocioł centralny Versatile Thermostat zostaje i
+  działa bez tej wtyczki. Wtyczka przekazuje swoją decyzję Versatile Thermostat, który dalej
+  wysyła kotłowi polecenia. Wtyczka nigdy sama nie przełącza kotła.
+- Gdy wtyczki nie ma, zawiedzie albo nie odpowie na czas, Versatile Thermostat wraca do własnych
+  progów — dlatego zostaw je ustawione.
+- Sterowanie wymaga wersji Versatile Thermostat z punktem rozszerzenia dla kotła centralnego,
+  który powstaje u autora VT. Do jego wydania wtyczka tylko obserwuje.
+- Działa ze [Smart Boilerem][sb] i bez niego: Smart Boiler dalej podąża za kotłem centralnym
+  Versatile Thermostat.
+
+## Instalacja
+
+Jeszcze nie: pierwsza beta zostanie wydana jako wersja testowa (pre-release) na GitHubie i
+zainstalowana przez HACS jako repozytorium własne. Będzie wymagać Home Assistant 2026.11.0 lub
+nowszego oraz Versatile Thermostat ze skonfigurowanym kotłem centralnym.
+
+## Współtworzenie
+
+Zobacz [CONTRIBUTING.md](CONTRIBUTING.md) (po angielsku).
+
+## Licencja
+
+[GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only).
+
+[vt]: https://github.com/jmcollin78/versatile_thermostat
+[sb]: https://github.com/Shadow-230/vtherm-smart-boiler

@@ -1,0 +1,46 @@
+# The test environment every test job starts from: Python 3.14, uv with its cache, the pinned test
+# environment under Home Assistant's own constraints, and — unless a job brings its own — the
+# newest released VT, 12.1.1, by the full commit its release tag pointed at (scripts/vendor.sh;
+# a tag moved later changes nothing). The early warnings tell of a newer one; the pin moves to it
+# by a pull request.
+name: Test environment
+description: Python, uv, the pinned test environment and the vendored VT
+inputs:
+  group:
+    description: The dependency group with Home Assistant's test harness (pyproject.toml)
+    required: true
+  vendor:
+    description: "pinned: VT 12.1.1; none: the job fetches its own"
+    required: false
+    default: pinned
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+      with:
+        python-version: "3.14"
+    - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      with:
+        enable-cache: true
+        cache-dependency-glob: pyproject.toml
+        cache-suffix: ${{ inputs.group }}
+    - name: Install the pinned test environment under Home Assistant's constraints
+      shell: bash
+      env:
+        GROUP: ${{ inputs.group }}
+      run: |
+        set -euo pipefail
+        uv pip install --system --group "$GROUP"
+        constraints="$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).parent / "package_constraints.txt")')"
+        uv pip install --system --group test --group "$GROUP" -c "$constraints"
+        echo "HA_CONSTRAINTS=$constraints" >> "$GITHUB_ENV"
+        mkdir -p .tmp
+    - name: VT 12.1.1 by its release commit
+      if: inputs.vendor == 'pinned'
+      shell: bash
+      run: |
+        scripts/vendor.sh jmcollin78/versatile_thermostat \
+          b81c03f52fc97cab9f42ec7b05b9389a3060c858 versatile_thermostat-12.1.1 versatile_thermostat
+    - name: The Home Assistant version tested
+      shell: bash
+      run: python -c 'from homeassistant.const import __version__; print(f"Home Assistant {__version__}")' | tee -a "$GITHUB_STEP_SUMMARY"
