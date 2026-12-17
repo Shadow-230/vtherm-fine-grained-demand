@@ -5,7 +5,7 @@
   <img src="docs/images/banner-light.png" alt="VTherm Fine-Grained Demand" width="600">
 </picture>
 
-Decides when the boiler heats, room by room, for [Versatile Thermostat][vt].
+Decides when the boiler heats, zone by zone, for [Versatile Thermostat][vt].
 
 [Polski](README.pl.md)
 
@@ -16,23 +16,24 @@ Decides when the boiler heats, room by room, for [Versatile Thermostat][vt].
 ## What it is for
 
 Versatile Thermostat's central boiler starts the boiler on one house-wide threshold: a number of
-rooms asking for heat, or their total power. One threshold fits few houses: set high, a small
-room never starts the boiler; set low, every short call and small valve opening starts it.
+its active devices, or their total power. One threshold fits few houses: set high, a small
+zone never starts the boiler; set low, every short call and small valve opening starts it.
 
-VTherm Fine-Grained Demand looks at each room that Versatile Thermostat counts for the central
-boiler and decides, room by room, whether the house needs the boiler — so that every room that
-needs heat gets it, without more boiler starts.
+VTherm Fine-Grained Demand looks at each zone — one Versatile Thermostat
+thermostat — that Versatile Thermostat counts for the central boiler and decides, zone by zone,
+whether the house needs the boiler — so that every zone that needs heat gets it, and the boiler is
+called only when a zone really takes heat.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/problem-en-dark.svg">
-  <img src="docs/images/problem-en-light.svg" alt="One high threshold, one low threshold, and room by room" width="100%">
+  <img src="docs/images/problem-en-light.svg" alt="One high threshold, one low threshold, and zone by zone" width="100%">
 </picture>
 
 ## How it works with Versatile Thermostat
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-en-dark.svg">
-  <img src="docs/images/how-en-light.svg" alt="The rooms, the plugin, Versatile Thermostat's central boiler and the boiler" width="100%">
+  <img src="docs/images/how-en-light.svg" alt="The zones, the plugin, Versatile Thermostat's central boiler and the boiler" width="100%">
 </picture>
 
 - **Through Versatile Thermostat, not around it.** Versatile Thermostat's central boiler stays in

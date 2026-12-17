@@ -1,6 +1,6 @@
 # Contributing
 
-This integration decides when a home's boiler heats: a bug means a cold room or a boiler that
+This integration decides when a home's boiler heats: a bug means a cold zone or a boiler that
 starts every few minutes. Changes are therefore small, tested and reviewed before they reach a
 boiler.
 
