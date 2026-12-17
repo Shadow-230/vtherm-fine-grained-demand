@@ -1,15 +1,38 @@
 """One zone's request for heat. A zone is one VT thermostat.
 
-A zone asks (level 1) once its demand — the valve opening or the duty, 0–1 — reaches
-``request_on``, and keeps asking until it falls below ``request_off`` (ASHRAE Guideline 36). The
-valve alone is not enough (VT #2345: a cold zone held at 19 % beside warm zones at 23 %): a zone
-short of its setpoint by ``wait_shortfall_k`` for ``wait_s`` asks whatever its valve — the bounded
-wait. A larger shortfall held ``level_s`` asks twice or three times (G36's grades), released below
-its threshold less ``level_release_k``.
+A zone asks **fully** (1) on its demand — the valve opening or the duty, 0–1 — from
+``request_on`` until it falls below ``request_off`` (ASHRAE Guideline 36). The demand alone is not
+enough (VT #2345: a cold zone held at a low duty beside warm zones): a zone short of its setpoint
+by ``wait_on_k`` for ``wait_s`` asks fully whatever its demand — the bounded wait (own rule; the
+literature is silent). Before it has asked, a dip under ``wait_on_k`` restarts the wait only once
+the dip has held ``persist_s``; once it has asked, it is released only when the shortfall has
+stayed under ``wait_off_k`` (0.3 K, VT #2367's figure) for ``persist_s``.
 
-Hard limits end a request at once and clear every timer: the zone off, its window open, its data
-stale, nothing known of it, no usable clock, wrong parameters. A value of the wrong type, out of
-range, NaN or infinite is unknown — never read as a full valve or a cold zone.
+Otherwise a zone asks **partly** (½) on a lasting demand or a moderate shortfall. The lasting
+demand is judged on the time-weighted mean of the demand over a window of max(the zone's cycle,
+``persist_s``) — the behaviour definition's "the cycle's mean counts", since VT recomputes the
+demand within a cycle: at each window's end it turns on at a mean of ``lasting_on`` or more and
+off at a mean below ``lasting_off`` (own rule). The moderate shortfall turns on once the zone is
+``partial_on_k`` short for ``persist_s`` and off once it is under ``partial_off_k`` for
+``persist_s`` (VT #2367's rule as the variant; G36's "for 5 minutes" as the structure).
+
+The request is the zone's own; whether the house counts it is the opening's matter: ``open`` is
+True once VT has reported the zone's emitter active for ``opening_s`` (0: the call follows the
+relay's ON phase). An unknown opening is not open. The opening never changes the request. The
+power criterion counts the zone's demand (``power_demand``) only while it is ``power_short_on_k``
+short of its setpoint, until it falls under ``power_short_off_k`` (VT #2345's 0.1 K); the house
+counts it only while the zone is open.
+
+The shortfall grades 2 and 3 (``level2_shortfall_k``, ``level3_shortfall_k`` held ``level_s``) are
+information only: they never enter the request.
+
+A zone that is off, has its window open, has wrong parameters or no usable clock is known: no
+request, every timer cleared. A zone that is stale or has no data is unknown: it asks nothing at
+once, but its state is kept for less than ``persist_s``, so a short gap neither starts nor
+restarts its timers — except the opening, which every gap restarts. The same holds for one signal
+alone: an unknown demand or shortfall asks nothing from the rules that use it, whose state is kept
+for less than ``persist_s``. A value of the wrong type, out of range, NaN or infinite is unknown —
+never read as a full valve or a cold zone. Every value is a draft until the simulator (P3).
 """
 
 from __future__ import annotations
@@ -22,6 +45,10 @@ from .params import ZoneParams, zone_errors
 
 LOWEST_C = -40.0
 HIGHEST_C = 60.0
+CYCLE_MIN_S = 60.0
+"""VT's shortest cycle, 1 min."""
+CYCLE_MAX_S = 60000.0
+"""VT's longest cycle, 1000 min."""
 
 
 class Block(StrEnum):
@@ -41,7 +68,8 @@ class Reason(StrEnum):
     NONE = "none"
     DEMAND = "demand"
     WAITED = "waited"
-    SHORTFALL = "shortfall"
+    LASTING_DEMAND = "lasting_demand"
+    PARTIAL_SHORTFALL = "partial_shortfall"
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,13 +81,18 @@ class ZoneInput:
     window_open: object
     """False when the window is shut; anything else blocks."""
     fresh: object
-    """True when the data are recent; anything else blocks."""
+    """True when the data are recent; anything else makes the zone unknown."""
     demand: object
     """The valve opening or the duty, 0–1."""
     current: object
     """The zone's temperature, °C."""
     target: object
     """Its setpoint, °C."""
+    opening: object
+    """VT's verdict on the zone's emitter: True open, False closed, anything else unknown (not
+    open)."""
+    cycle_s: object
+    """The zone's cycle in seconds."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,21 +100,58 @@ class ZoneState:
     """What a zone carries from one step to the next."""
 
     requesting: bool = False
-    wait_since: float | None = None
+    cold_since: float | None = None
+    """The bounded wait's start."""
+    dip_since: float | None = None
+    """A pending dip under ``wait_on_k`` before the wait has asked."""
+    waited: bool = False
+    """The wait has asked."""
+    warm_since: float | None = None
+    """The asked wait's pending release."""
+    lasting: bool = False
+    lasting_start: float | None = None
+    """The lasting window's start."""
+    lasting_at: float | None = None
+    """The last step the window has counted."""
+    lasting_last: float | None = None
+    """The demand read at that step; None when it was unknown."""
+    lasting_area: float = 0.0
+    """∫ demand dt over the window's known time, in demand × s."""
+    lasting_known_s: float = 0.0
+    """The window's known time, s."""
+    partial: bool = False
+    partial_since: float | None = None
+    eligible: bool = False
+    """Counted by the power criterion."""
+    open_since: float | None = None
     level2_since: float | None = None
     level3_since: float | None = None
-    level: int = 0
+    grade: int = 0
+    unknown_since: float | None = None
+    """The whole zone unknown: stale or no data."""
+    demand_unknown_since: float | None = None
+    shortfall_unknown_since: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class ZoneResult:
     """A zone's request at one moment, with why, and the state for the next step."""
 
-    level: int
+    request: float
+    """0.0, 0.5 or 1.0."""
     reason: Reason
+    open: bool
+    """Counted as open now."""
+    opening_known: bool
+    """VT's verdict on the opening is True or False."""
+    grade: int
+    """0, 2 or 3; information only."""
     blocked: Block | None
     demand: float | None
     shortfall: float | None
+    power_demand: float
+    """The demand the power criterion counts while the zone is open (the house applies the
+    opening)."""
     waiting_s: float
     state: ZoneState
 
@@ -105,17 +175,173 @@ def temperature_of(value: object) -> float | None:
     return number if number is not None and LOWEST_C <= number <= HIGHEST_C else None
 
 
+def cycle_of(value: object) -> float | None:
+    """A zone's cycle in seconds within VT's 1–1000 min; None for anything else."""
+    number = _finite(value)
+    return number if number is not None and CYCLE_MIN_S <= number <= CYCLE_MAX_S else None
+
+
+def _start(previous: float | None, now: float) -> float:
+    """A timer's start: kept if set and not later than ``now`` (a clock gone back), else now."""
+    return previous if previous is not None and previous <= now else now
+
+
 def _since(previous: float | None, holds: bool, now: float) -> float | None:
-    """A timer's start: kept while its condition holds, restarted if the clock went back."""
-    if not holds:
-        return None
-    if previous is None or previous > now:
-        return now
-    return previous
+    """A timer's start while its condition holds; None once it does not."""
+    return _start(previous, now) if holds else None
 
 
-def _blocked(block: Block, demand: float | None, shortfall: float | None) -> ZoneResult:
-    return ZoneResult(0, Reason.NONE, block, demand, shortfall, 0.0, ZoneState())
+def _blocked(
+    block: Block,
+    demand: float | None,
+    shortfall: float | None,
+    opening_known: bool,
+    state: ZoneState,
+) -> ZoneResult:
+    return ZoneResult(
+        0.0, Reason.NONE, False, opening_known, 0, block, demand, shortfall, 0.0, 0.0, state
+    )
+
+
+def _pause(state: ZoneState, now: float) -> ZoneState:
+    """The lasting window paused: the interval up to now counted, the demand unknown from now."""
+    if state.lasting_start is None:
+        return state
+    area, known = state.lasting_area, state.lasting_known_s
+    at, last = state.lasting_at, state.lasting_last
+    if at is not None and last is not None and at <= now:
+        area += last * (now - at)
+        known += now - at
+    return replace(
+        state, lasting_at=now, lasting_last=None, lasting_area=area, lasting_known_s=known
+    )
+
+
+def _without_lasting(state: ZoneState) -> ZoneState:
+    return replace(
+        state,
+        lasting=False,
+        lasting_start=None,
+        lasting_at=None,
+        lasting_last=None,
+        lasting_area=0.0,
+        lasting_known_s=0.0,
+    )
+
+
+def _without_demand(state: ZoneState) -> ZoneState:
+    """The demand rules' state at its defaults."""
+    return replace(_without_lasting(state), requesting=False)
+
+
+def _without_shortfall(state: ZoneState) -> ZoneState:
+    """The shortfall rules' state at its defaults."""
+    return replace(
+        state,
+        cold_since=None,
+        dip_since=None,
+        waited=False,
+        warm_since=None,
+        partial=False,
+        partial_since=None,
+        eligible=False,
+        level2_since=None,
+        level3_since=None,
+        grade=0,
+    )
+
+
+def _unknown(state: ZoneState, params: ZoneParams, now: float) -> ZoneState:
+    """A stale zone or one without data: its state kept under ``persist_s``, cleared from it."""
+    since = _start(state.unknown_since, now)
+    if now - since >= params.persist_s:
+        return ZoneState(unknown_since=since)
+    return replace(_pause(state, now), unknown_since=since, open_since=None)
+
+
+def _new_window(state: ZoneState, demand: float, now: float) -> ZoneState:
+    return replace(
+        state,
+        lasting_start=now,
+        lasting_at=now,
+        lasting_last=demand,
+        lasting_area=0.0,
+        lasting_known_s=0.0,
+    )
+
+
+def _lasting(
+    state: ZoneState, demand: float, hold: float, params: ZoneParams, now: float
+) -> ZoneState:
+    """The lasting demand, on the time-weighted mean over a tumbling window of ``hold``."""
+    start, at = state.lasting_start, state.lasting_at
+    if start is None or at is None or start > now or at > now:
+        return _new_window(state, demand, now)
+    area, known = state.lasting_area, state.lasting_known_s
+    if state.lasting_last is not None:
+        area += state.lasting_last * (now - at)
+        known += now - at
+    if now - start < hold:
+        return replace(
+            state, lasting_at=now, lasting_last=demand, lasting_area=area, lasting_known_s=known
+        )
+    lasting = state.lasting
+    if known > 0.0:
+        mean = area / known
+        lasting = not mean < params.lasting_off if lasting else mean >= params.lasting_on
+    return _new_window(replace(state, lasting=lasting), demand, now)
+
+
+def _wait(state: ZoneState, short: float, params: ZoneParams, now: float) -> ZoneState:
+    """The bounded wait: runs at ``wait_on_k``; once asked, released under ``wait_off_k``."""
+    cold = state.cold_since
+    if cold is not None and cold > now:
+        cold = now
+    if state.waited:
+        warm = _since(state.warm_since, short < params.wait_off_k, now)
+        if warm is not None and now - warm >= params.persist_s:
+            return replace(state, waited=False, cold_since=None, dip_since=None, warm_since=None)
+        return replace(state, cold_since=cold, dip_since=None, warm_since=warm)
+    if short >= params.wait_on_k:
+        cold = _start(cold, now)
+        waited = now - cold >= params.wait_s
+        return replace(state, cold_since=cold, dip_since=None, waited=waited, warm_since=None)
+    if cold is None:
+        return replace(state, dip_since=None, warm_since=None)
+    dip = _start(state.dip_since, now)
+    if now - dip >= params.persist_s:
+        return replace(state, cold_since=None, dip_since=None, warm_since=None)
+    return replace(state, cold_since=cold, dip_since=dip, warm_since=None)
+
+
+def _partial(state: ZoneState, short: float, params: ZoneParams, now: float) -> ZoneState:
+    """The moderate shortfall: on at ``partial_on_k``, off under ``partial_off_k``, each held."""
+    if not params.partial_shortfall:
+        return replace(state, partial=False, partial_since=None)
+    changing = short < params.partial_off_k if state.partial else short >= params.partial_on_k
+    since = _since(state.partial_since, changing, now)
+    if since is not None and now - since >= params.persist_s:
+        return replace(state, partial=not state.partial, partial_since=None)
+    return replace(state, partial_since=since)
+
+
+def _grade(state: ZoneState, short: float, params: ZoneParams, now: float) -> ZoneState:
+    """The shortfall grade, 2 or 3 held ``level_s``; information only."""
+    level2_since = _since(state.level2_since, short >= params.level2_shortfall_k, now)
+    level3_since = _since(state.level3_since, short >= params.level3_shortfall_k, now)
+
+    def held(grade: int, threshold: float, since: float | None) -> bool:
+        reached = since is not None and now - since >= params.level_s
+        kept = state.grade >= grade and short >= threshold - params.level_release_k
+        return reached or kept
+
+    if held(3, params.level3_shortfall_k, level3_since):
+        grade = 3
+    elif held(2, params.level2_shortfall_k, level2_since):
+        grade = 2
+    else:
+        grade = 0
+    return replace(state, level2_since=level2_since, level3_since=level3_since, grade=grade)
 
 
 def step_zone(state: ZoneState, given: ZoneInput, params: ZoneParams, now: object) -> ZoneResult:
@@ -123,57 +349,85 @@ def step_zone(state: ZoneState, given: ZoneInput, params: ZoneParams, now: objec
     demand = demand_of(given.demand)
     current, target = temperature_of(given.current), temperature_of(given.target)
     shortfall = target - current if current is not None and target is not None else None
+    opening_known = given.opening is True or given.opening is False
+
     if zone_errors(params):
-        return _blocked(Block.BAD_PARAMS, demand, shortfall)
+        return _blocked(Block.BAD_PARAMS, demand, shortfall, opening_known, ZoneState())
     clock = _finite(now)
     if clock is None:
-        return _blocked(Block.NO_CLOCK, demand, shortfall)
+        return _blocked(Block.NO_CLOCK, demand, shortfall, opening_known, ZoneState())
     if given.heating_allowed is not True:
-        return _blocked(Block.ZONE_OFF, demand, shortfall)
+        return _blocked(Block.ZONE_OFF, demand, shortfall, opening_known, ZoneState())
     if given.window_open is not False:
-        return _blocked(Block.WINDOW_OPEN, demand, shortfall)
+        return _blocked(Block.WINDOW_OPEN, demand, shortfall, opening_known, ZoneState())
     if given.fresh is not True:
-        return _blocked(Block.STALE, demand, shortfall)
+        kept = _unknown(state, params, clock)
+        return _blocked(Block.STALE, demand, shortfall, opening_known, kept)
     if demand is None and shortfall is None:
-        return _blocked(Block.NO_DATA, demand, shortfall)
+        kept = _unknown(state, params, clock)
+        return _blocked(Block.NO_DATA, demand, shortfall, opening_known, kept)
+
+    open_since = _since(state.open_since, given.opening is True, clock)
+    is_open = open_since is not None and clock - open_since >= params.opening_s
+    zone = replace(state, unknown_since=None, open_since=open_since)
 
     if demand is None:
-        requesting = False
-    elif state.requesting:
-        requesting = demand >= params.request_off
+        since = _start(state.demand_unknown_since, clock)
+        expired = clock - since >= params.persist_s
+        zone = _without_demand(zone) if expired else _pause(zone, clock)
+        zone = replace(zone, demand_unknown_since=since)
     else:
-        requesting = demand >= params.request_on
+        on = params.request_off if zone.requesting else params.request_on
+        zone = replace(zone, demand_unknown_since=None, requesting=demand >= on)
 
-    short = shortfall if shortfall is not None else -math.inf
-    wait_since = _since(state.wait_since, short >= params.wait_shortfall_k, clock)
-    waiting_s = clock - wait_since if wait_since is not None else 0.0
-    waited = waiting_s >= params.wait_s
+    cycle = cycle_of(given.cycle_s)
+    if not params.lasting or cycle is None:
+        zone = _without_lasting(zone)
+    elif demand is not None:
+        zone = _lasting(zone, demand, max(cycle, params.persist_s), params, clock)
 
-    level2_since = _since(state.level2_since, short >= params.level2_shortfall_k, clock)
-    level3_since = _since(state.level3_since, short >= params.level3_shortfall_k, clock)
-
-    def held(level: int, threshold: float, since: float | None) -> bool:
-        reached = since is not None and clock - since >= params.level_s
-        kept = state.level >= level and short >= threshold - params.level_release_k
-        return reached or kept
-
-    if held(3, params.level3_shortfall_k, level3_since):
-        level, reason = 3, Reason.SHORTFALL
-    elif held(2, params.level2_shortfall_k, level2_since):
-        level, reason = 2, Reason.SHORTFALL
-    elif requesting:
-        level, reason = 1, Reason.DEMAND
-    elif waited:
-        level, reason = 1, Reason.WAITED
+    grade, waiting_s = 0, 0.0
+    if shortfall is None:
+        since = _start(state.shortfall_unknown_since, clock)
+        if clock - since >= params.persist_s:
+            zone = _without_shortfall(zone)
+        zone = replace(zone, shortfall_unknown_since=since)
     else:
-        level, reason = 0, Reason.NONE
+        zone = replace(zone, shortfall_unknown_since=None)
+        zone = _wait(zone, shortfall, params, clock)
+        if zone.cold_since is not None:
+            waiting_s = clock - zone.cold_since
+        zone = _partial(zone, shortfall, params, clock)
+        if zone.eligible:
+            eligible = not shortfall < params.power_short_off_k
+        else:
+            eligible = shortfall >= params.power_short_on_k
+        zone = _grade(replace(zone, eligible=eligible), shortfall, params, clock)
+        grade = zone.grade
 
-    new_state = replace(
-        state,
-        requesting=requesting,
-        wait_since=wait_since,
-        level2_since=level2_since,
-        level3_since=level3_since,
-        level=level,
+    demand_known, shortfall_known = demand is not None, shortfall is not None
+    if demand_known and zone.requesting:
+        request, reason = 1.0, Reason.DEMAND
+    elif shortfall_known and zone.waited:
+        request, reason = 1.0, Reason.WAITED
+    elif demand_known and zone.lasting:
+        request, reason = 0.5, Reason.LASTING_DEMAND
+    elif shortfall_known and zone.partial:
+        request, reason = 0.5, Reason.PARTIAL_SHORTFALL
+    else:
+        request, reason = 0.0, Reason.NONE
+
+    power_demand = demand if demand is not None and shortfall_known and zone.eligible else 0.0
+    return ZoneResult(
+        request,
+        reason,
+        is_open,
+        opening_known,
+        grade,
+        None,
+        demand,
+        shortfall,
+        power_demand,
+        waiting_s,
+        zone,
     )
-    return ZoneResult(level, reason, None, demand, shortfall, waiting_s, new_state)
