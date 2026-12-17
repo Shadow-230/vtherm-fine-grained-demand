@@ -189,6 +189,8 @@ def _wrong_values(field: str) -> list[Any]:
         None,
         [],
         b"1",
+        10**400,  # a whole number too large for a float: wrong, never an exception
+        -(10**400),
     ]
 
 
@@ -363,6 +365,10 @@ def test_the_zone_check_follows_the_zone_order_not_the_house_order() -> None:
         ("call_on", "1"),
         ("call_on", True),
         ("call_on", None),
+        ("call_on", 10**400),
+        ("call_off", -(10**400)),
+        ("persist_s", 10**400),
+        ("rogue_window_s", 10**400),
         ("call_off", -0.1),
         ("call_off", 5.6),
         ("call_off", math.inf),
@@ -456,6 +462,8 @@ def test_the_call_pair_must_have_off_below_on(changes: dict[str, Any], errors: l
         (3000.0, False, ["power_off_w"]),
         ("3000", 100.0, ["power_on_w"]),
         (3000.0, "100", ["power_off_w"]),
+        (10**400, 100.0, ["power_on_w"]),
+        (3000.0, -(10**400), ["power_off_w"]),
         # the "on" limit's lower bound is 1 W: below it that limit is wrong, and a missing "off"
         # limit is named too
         (0.0, None, ["power_on_w", "power_off_w"]),
