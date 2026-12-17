@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from custom_components.vtherm_fine_grained_demand.core import rogue
-from custom_components.vtherm_fine_grained_demand.core.params import HouseParams
+from custom_components.vtherm_fine_grained_demand.core.params import CheckParams
 from custom_components.vtherm_fine_grained_demand.core.rogue import (
     GAP_S,
     RogueState,
@@ -33,7 +33,7 @@ from custom_components.vtherm_fine_grained_demand.core.zone import (
     ZoneState,
 )
 
-P = HouseParams()
+P = CheckParams()
 MINUTE = 60.0
 HOURS_40 = 144000.0
 
@@ -59,7 +59,7 @@ def result(request: Any = 0.0, blocked: Block | None = None) -> ZoneResult:
 def trace(
     requests: Iterable[Any],
     step: float = MINUTE,
-    params: HouseParams = P,
+    params: CheckParams = P,
     blocked: Block | None = None,
 ) -> list[RogueState]:
     """The state after each observation, one every ``step`` seconds from 0."""
@@ -419,11 +419,13 @@ def test_a_weight_in_zero_to_three_flags_a_zone_that_is_over(weight: Any) -> Non
         replace(P, rogue_reset_run_s=3599.0),
         replace(P, rogue_reset_run_s=None),  # type: ignore[arg-type]
         replace(P, never_s=0.0),
-        replace(P, call_on=math.nan),
-        replace(P, persist_s=True),
+        replace(P, rogue_hold_s=math.inf),
+        replace(P, rogue_min_run_s=True),  # type: ignore[arg-type]
+        replace(P, rogue_share="0.7"),  # type: ignore[arg-type]
+        replace(P, rogue_hold_s=10**400),
     ],
 )
-def test_wrong_house_parameters_change_nothing_and_flag_nothing(params: HouseParams) -> None:
+def test_wrong_check_parameters_change_nothing_and_flag_nothing(params: CheckParams) -> None:
     states = trace([1.0] * 2500)
     state = states[-1]
     assert observe(state, result(1.0), at(2500), params) == state

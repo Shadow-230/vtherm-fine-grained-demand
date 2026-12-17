@@ -23,7 +23,7 @@ from custom_components.vtherm_fine_grained_demand.core.never import (
     never_reasons,
     observe_never,
 )
-from custom_components.vtherm_fine_grained_demand.core.params import HouseParams, ZoneParams
+from custom_components.vtherm_fine_grained_demand.core.params import CheckParams, ZoneParams
 from custom_components.vtherm_fine_grained_demand.core.rogue import GAP_S
 from custom_components.vtherm_fine_grained_demand.core.zone import (
     Block,
@@ -37,7 +37,7 @@ from custom_components.vtherm_fine_grained_demand.core.zone import (
 P = ZoneParams()
 NO_LASTING = replace(P, lasting=False)
 SLOW = replace(P, opening_s=180.0)
-HP = HouseParams()
+HP = CheckParams()
 NEVER_S = 7200.0
 MINUTE = 60.0
 
@@ -103,7 +103,7 @@ def run(
 
 
 def reasons(
-    states: Sequence[NeverState], weight: object = 1.0, params: HouseParams = HP
+    states: Sequence[NeverState], weight: object = 1.0, params: CheckParams = HP
 ) -> list[tuple[NeverCall, ...]]:
     return [never_reasons(state, weight, params) for state in states]
 
@@ -527,13 +527,15 @@ def test_wrong_zone_parameters_leave_the_state_unchanged(params: ZoneParams) -> 
         replace(HP, never_s=math.nan),
         replace(HP, never_s=True),  # type: ignore[arg-type]
         replace(HP, never_s=None),  # type: ignore[arg-type]
-        replace(HP, call_on=math.nan),
-        replace(HP, call_off=2.0),
-        replace(HP, persist_s=-1.0),
-        replace(HP, rogue_min_run_s=1440000.0),
+        replace(HP, never_s=10**400),
+        replace(HP, rogue_share=0.0),
+        replace(HP, rogue_hold_s=-1.0),
+        replace(HP, rogue_min_run_s=1440000.0),  # not below the reset run
+        replace(HP, rogue_reset_run_s=None),  # type: ignore[arg-type]
     ],
 )
-def test_wrong_house_parameters_flag_nothing(house: HouseParams) -> None:
+def test_wrong_check_parameters_flag_nothing(house: CheckParams) -> None:
+    """Any wrong setting of the flags, a field of the rogue check included, silences them all."""
     flagged = NeverState(last=0.0, no_rule=True, unopened=True, no_rule_s=1e9, unopened_s=1e9)
     assert never_reasons(flagged, 1.0, HP) == (NeverCall.NO_RULE, NeverCall.NEVER_OPEN)  # control
     assert never_reasons(flagged, 0, house) == ()
