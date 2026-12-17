@@ -441,12 +441,20 @@ def test_the_call_pair_must_have_off_below_on(changes: dict[str, Any], errors: l
     [
         (None, None, []),
         (3000.0, 2000.0, []),
-        (1.0, 0.0, []),
-        (3000.0, 0.0, []),
+        # B-19: the "off" limit is at least 1 W, as the "on" limit (a sum is never under 0, so an
+        # "off" limit of 0 would never switch the criterion off)
+        (2.0, 1.0, []),
+        (3000.0, 1.0, []),
+        (1e6, 1.0, []),
         (1e6, 999999.0, []),
+        (1.0, 0.0, ["power_off_w"]),
+        (3000.0, 0.0, ["power_off_w"]),
+        (3000.0, 0.999, ["power_off_w"]),
+        (2.0, 0.999, ["power_off_w"]),
+        (1.0, 1.0, ["power_off_w"]),
         (3000.0, None, ["power_off_w"]),
         (None, 2000.0, ["power_on_w"]),
-        (None, 0.0, ["power_on_w"]),
+        (None, 0.0, ["power_on_w", "power_off_w"]),
         (3000.0, 3000.0, ["power_off_w"]),
         (3000.0, 3500.0, ["power_off_w"]),
         (1e6, 1e6, ["power_off_w"]),
@@ -458,7 +466,8 @@ def test_the_call_pair_must_have_off_below_on(changes: dict[str, Any], errors: l
         (math.inf, 100.0, ["power_on_w"]),
         (1e6 + 1.0, 100.0, ["power_on_w"]),
         (3000.0, 1e6 + 1.0, ["power_off_w"]),
-        (True, 0.0, ["power_on_w"]),
+        (True, 0.0, ["power_on_w", "power_off_w"]),
+        (True, 100.0, ["power_on_w"]),
         (3000.0, False, ["power_off_w"]),
         ("3000", 100.0, ["power_on_w"]),
         (3000.0, "100", ["power_off_w"]),
@@ -467,8 +476,9 @@ def test_the_call_pair_must_have_off_below_on(changes: dict[str, Any], errors: l
         # the "on" limit's lower bound is 1 W: below it that limit is wrong, and a missing "off"
         # limit is named too
         (0.0, None, ["power_on_w", "power_off_w"]),
-        (0.0, 0.0, ["power_on_w"]),
-        (0.5, 0.0, ["power_on_w"]),
+        (0.0, 0.0, ["power_on_w", "power_off_w"]),
+        (0.5, 0.0, ["power_on_w", "power_off_w"]),
+        (0.5, 0.25, ["power_on_w", "power_off_w"]),
         (0.99, None, ["power_on_w", "power_off_w"]),
     ],
 )
