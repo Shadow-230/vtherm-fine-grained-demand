@@ -1777,6 +1777,24 @@ def test_the_settle_hold_is_the_cycle_floored_by_the_persistence_and_capped(
     assert settle_hold(cycle, params) == hold
 
 
+@pytest.mark.parametrize("cap", ["x", None, math.nan, -1, 10**400, math.inf, True, []], ids=repr)
+@pytest.mark.parametrize("cycle", [600.0, None, "600", math.nan, 60000.0], ids=repr)
+def test_a_wrong_cap_makes_the_hold_infinite_and_raises_nothing(cycle: object, cap: Any) -> None:
+    """C-20, negative: with the cap itself wrong the hold is never reached (``math.inf``): a zone
+    is not settled on a setting that is not valid, and the question does not crash."""
+    assert settle_hold(cycle, replace(P, settle_max_s=cap)) == math.inf
+
+
+@pytest.mark.parametrize("cap", ["x", None, math.nan, -1, 10**400])
+def test_a_zone_with_a_wrong_cap_is_not_a_valid_zone_and_is_never_settled(cap: Any) -> None:
+    """The same cap reaches the zone as BAD_PARAMS: blocked, not settled, nothing asked."""
+    params = replace(P, settle_max_s=cap)
+    results = run([(t, reading()) for t in times(3600.0)], params)
+    assert all(r.blocked is Block.BAD_PARAMS for r in results)
+    assert not any(r.settled for r in results)
+    assert asks(results) == [0.0] * len(results)
+
+
 @pytest.mark.parametrize("cycle", [*UNREADABLE_CYCLES, 10**400, -(10**400), []], ids=repr)
 def test_an_unreadable_cycle_settles_after_the_cap(cycle: object) -> None:
     """Negative: no cycle to read — the longest wait the cap allows, never a short one."""
