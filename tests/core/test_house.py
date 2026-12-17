@@ -152,6 +152,25 @@ def test_the_power_criterion_is_off_by_default() -> None:
     assert run([(0.0, house(zone(0, demand=1.0, power_w=50000.0)))])[0].outcome is Outcome.IDLE
 
 
+def test_a_request_hands_over_to_the_power_criterion_and_back() -> None:
+    """Two steps with the criterion on (1000/600 W, one zone of 2000 W): the call is held by power
+    after the request ends, and a request still starts a call the power alone would not."""
+    asking = house(zone(1, demand=0.3, power_w=2000.0))
+    quiet = house(zone(0, demand=0.3, power_w=2000.0))  # 600 W: P_off, below P_on
+    decisions = run([(0.0, asking), (1.0, quiet)], POWER)
+    assert outcomes(decisions) == ["heat", "heat"]
+    assert decisions[0].reason is HouseReason.REQUESTS
+    assert decisions[1].reason is HouseReason.POWER
+
+
+def test_a_request_while_the_power_holds_the_call_is_a_request() -> None:
+    decision = run(
+        [(0.0, house(zone(1, demand=0.3, power_w=2000.0)))], POWER, HouseState(heating=True)
+    )[0]
+    assert decision.outcome is Outcome.HEAT
+    assert decision.reason is HouseReason.REQUESTS
+
+
 @pytest.mark.parametrize(
     ("demand", "power_w"),
     [
