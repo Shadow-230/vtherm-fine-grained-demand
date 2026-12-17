@@ -81,8 +81,8 @@ class HouseParams:
     """How long the power criterion's change must hold; a defer's grace; and, after a defer, how
     long the plugin judges before it answers again. Draft until P3."""
     start_delay_s: float = 0.0
-    """Once every counted zone is settled, how much longer VT still decides at start-up. Draft
-    until P3."""
+    """How long VT still decides after the gate is armed (a start or a fresh state), even when
+    every zone settles sooner. Draft until P3."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -216,13 +216,13 @@ def _finite(value: object) -> float | None:
 
 
 def _weighted(call: ZoneCall) -> float:
-    """The call's weight × request; 0 for a wrong value."""
+    """The call's weight × request; 0 for a wrong value (never −0.0)."""
     request, weight = _finite(call.request), _finite(call.weight)
     if request is None or not 0.0 <= request <= 1.0:
         return 0.0
     if weight is None or not 0.0 <= weight <= 3.0:
         return 0.0
-    return weight * request
+    return weight * request + 0.0
 
 
 def _power(call: ZoneCall) -> float:
