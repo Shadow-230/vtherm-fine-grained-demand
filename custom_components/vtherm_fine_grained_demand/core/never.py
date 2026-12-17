@@ -11,7 +11,8 @@
   held under its threshold, an opening delay longer than a relay's ON phase.
 
 Times are integrated between observations as in ``rogue`` (an interval over ``GAP_S`` or a clock
-gone back is not counted). Every value is a draft until the simulator (P3).
+gone back is not counted). ``never_s`` is ``CheckParams``': a wrong value there stops the flag,
+never a decision. Every value is a draft until the simulator (P3).
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ import math
 from dataclasses import dataclass
 from enum import StrEnum
 
-from .params import HouseParams, ZoneParams, house_errors, zone_errors
+from .params import CheckParams, ZoneParams, check_errors, zone_errors
 from .rogue import GAP_S
 from .zone import ZoneInput, ZoneResult, cycle_of, demand_of
 
@@ -100,10 +101,10 @@ def observe_never(
     return NeverState(clock, no_rule, unopened, no_rule_s, unopened_s)
 
 
-def never_reasons(state: NeverState, weight: object, params: HouseParams) -> tuple[NeverCall, ...]:
+def never_reasons(state: NeverState, weight: object, params: CheckParams) -> tuple[NeverCall, ...]:
     """Why the zone can never call, in the enum's order; empty when it can, or on wrong
     parameters."""
-    if house_errors(params):
+    if check_errors(params):
         return ()
     reasons: list[NeverCall] = []
     if _finite(weight) == 0.0:

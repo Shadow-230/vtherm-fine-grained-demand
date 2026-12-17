@@ -13,7 +13,8 @@ morning no longer flags a zone.
 
 Each interval between two observations is integrated (G36 samples every 5 min; the same in the
 limit). An interval longer than ``GAP_S``, or a clock gone back, is not counted; the totals stay.
-Every value is a draft until the simulator (P3).
+The values are ``CheckParams``': a wrong one stops the flag (nothing observed, nothing flagged),
+never a decision. Every value is a draft until the simulator (P3).
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from .params import HouseParams, house_errors
+from .params import CheckParams, check_errors
 from .zone import ZoneResult
 
 GAP_S = 900.0
@@ -57,11 +58,11 @@ def _clock(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def observe(state: RogueState, result: ZoneResult, now: object, params: HouseParams) -> RogueState:
+def observe(state: RogueState, result: ZoneResult, now: object, params: CheckParams) -> RogueState:
     """Add an observation of the zone at ``now``: the interval since the last one counted as the
     last one found it, then the zone as ``result`` finds it now."""
     clock = _clock(now)
-    if house_errors(params) or clock is None:
+    if check_errors(params) or clock is None:
         return state
     run_s, asked_s = state.run_s, state.asked_s
     if state.last is not None and 0.0 < clock - state.last <= GAP_S:
@@ -91,11 +92,11 @@ def cumulative(state: RogueState) -> float | None:
     return state.asked_s / state.run_s
 
 
-def is_rogue(state: RogueState, now: object, params: HouseParams, weight: object) -> bool:
+def is_rogue(state: RogueState, now: object, params: CheckParams, weight: object) -> bool:
     """Whether the zone is flagged at ``now``: a weight above 0, run time over ``rogue_min_run_s``
     and Cumulative over ``rogue_share`` for ``rogue_hold_s``."""
     clock = _clock(now)
-    if house_errors(params) or clock is None:
+    if check_errors(params) or clock is None:
         return False
     zone_weight = _clock(weight)
     if zone_weight is None or not 0.0 < zone_weight <= 3.0:
