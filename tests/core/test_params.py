@@ -1,7 +1,12 @@
-"""The parameters of a zone and of the house: cautious defaults, and every value checked."""
+"""The parameters of a zone and of the house: cautious defaults, and every value checked.
+
+Written from plan-0.1 item B (§6.1), not from the code. The values are drafts until the simulator
+(P3): the defaults below are the plan's, and a change of a draft changes them here too.
+"""
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import replace
 from typing import Any
@@ -15,6 +20,108 @@ from custom_components.vtherm_fine_grained_demand.core.params import (
     zone_errors,
 )
 
+ZONE_FIELDS = (
+    "weight",
+    "request_on",
+    "request_off",
+    "wait_on_k",
+    "wait_off_k",
+    "wait_s",
+    "lasting",
+    "lasting_on",
+    "lasting_off",
+    "partial_shortfall",
+    "partial_on_k",
+    "partial_off_k",
+    "power_short_on_k",
+    "power_short_off_k",
+    "persist_s",
+    "opening_s",
+    "level2_shortfall_k",
+    "level3_shortfall_k",
+    "level_s",
+    "level_release_k",
+)
+HOUSE_FIELDS = (
+    "call_on",
+    "call_off",
+    "power_on_w",
+    "power_off_w",
+    "persist_s",
+    "rogue_share",
+    "rogue_window_s",
+)
+
+ZONE_DEFAULTS: dict[str, Any] = {
+    "weight": 1.0,
+    "request_on": 0.95,
+    "request_off": 0.10,
+    "wait_on_k": 0.5,
+    "wait_off_k": 0.3,
+    "wait_s": 1200.0,
+    "lasting": True,
+    "lasting_on": 0.30,
+    "lasting_off": 0.10,
+    "partial_shortfall": True,
+    "partial_on_k": 0.3,
+    "partial_off_k": 0.1,
+    "power_short_on_k": 0.1,
+    "power_short_off_k": 0.0,
+    "persist_s": 300.0,
+    "opening_s": 0.0,
+    "level2_shortfall_k": 1.0,
+    "level3_shortfall_k": 2.0,
+    "level_s": 300.0,
+    "level_release_k": 0.3,
+}
+HOUSE_DEFAULTS: dict[str, Any] = {
+    "call_on": 1.0,
+    "call_off": 0.0,
+    "power_on_w": None,
+    "power_off_w": None,
+    "persist_s": 300.0,
+    "rogue_share": 0.7,
+    "rogue_window_s": 3600.0,
+}
+
+BOOL_FIELDS = ("lasting", "partial_shortfall")
+NUMBER_FIELDS = tuple(name for name in ZONE_FIELDS if name not in BOOL_FIELDS)
+
+# field: (low, high, what else must change for the low end to be valid, the same for the high end).
+# None: no valid zone has that value — a contradiction always names a field (§6.1's pairs: an
+# "off" limit can never reach the top of its range, level 2 never 5 K, level 3 never 0.2 K).
+Changes = dict[str, Any] | None
+RANGES: dict[str, tuple[float, float, Changes, Changes]] = {
+    "weight": (0.0, 3.0, {}, {}),
+    "request_on": (0.5, 1.0, {}, {}),
+    "request_off": (0.0, 0.5, {}, {}),
+    "wait_on_k": (
+        0.2,
+        2.0,
+        {"wait_off_k": 0.1},
+        {"level2_shortfall_k": 2.0, "level3_shortfall_k": 3.0},
+    ),
+    "wait_off_k": (0.0, 2.0, {}, None),
+    "wait_s": (300.0, 3600.0, {}, {}),
+    "lasting_on": (0.05, 0.9, {"lasting_off": 0.0}, {}),
+    "lasting_off": (0.0, 0.5, {}, {"lasting_on": 0.9}),
+    "partial_on_k": (0.1, 2.0, {"partial_off_k": 0.0}, {}),
+    "partial_off_k": (0.0, 2.0, {}, None),
+    "power_short_on_k": (0.0, 2.0, {"power_short_off_k": -0.1}, {}),
+    "power_short_off_k": (-0.5, 2.0, {}, None),
+    "persist_s": (0.0, 1800.0, {}, {}),
+    "opening_s": (0.0, 600.0, {}, {}),
+    "level2_shortfall_k": (
+        0.2,
+        5.0,
+        {"level_release_k": 0.1, "wait_on_k": 0.2, "wait_off_k": 0.1},
+        None,
+    ),
+    "level3_shortfall_k": (0.2, 5.0, None, {}),
+    "level_s": (0.0, 3600.0, {}, {}),
+    "level_release_k": (0.0, 2.0, {}, {"level2_shortfall_k": 3.0, "level3_shortfall_k": 4.0}),
+}
+
 
 def test_the_defaults_are_valid() -> None:
     assert zone_errors(ZoneParams()) == []
@@ -22,78 +129,269 @@ def test_the_defaults_are_valid() -> None:
 
 
 def test_the_defaults_are_the_draft_values() -> None:
-    """The values plan-0.1 starts from, to be settled in the simulator (P3)."""
-    zone = ZoneParams()
-    assert (zone.weight, zone.request_on, zone.request_off) == (1.0, 0.95, 0.10)
-    assert (zone.wait_shortfall_k, zone.wait_s) == (0.5, 1200.0)
-    assert (zone.level2_shortfall_k, zone.level3_shortfall_k, zone.level_s) == (1.0, 2.0, 300.0)
-    house = HouseParams()
-    assert house.ignores == 0.0
-    assert house.power_on_w is None
-    assert house.power_off_w is None
-    assert (house.rogue_share, house.rogue_window_s) == (0.7, 3600.0)
+    """The values plan-0.1 starts from, to be settled in the simulator (P3): every field."""
+    assert dataclasses.asdict(ZoneParams()) == ZONE_DEFAULTS
+    assert dataclasses.asdict(HouseParams()) == HOUSE_DEFAULTS
+
+
+def test_the_two_classes_list_exactly_the_contracts_fields_in_order() -> None:
+    assert tuple(field.name for field in dataclasses.fields(ZoneParams)) == ZONE_FIELDS
+    assert tuple(field.name for field in dataclasses.fields(HouseParams)) == HOUSE_FIELDS
+    assert len(ZONE_FIELDS) == 20
+    assert len(HOUSE_FIELDS) == 7
+
+
+def test_the_renamed_fields_have_no_alias() -> None:
+    """``ignores`` and ``wait_shortfall_k`` are gone — nothing reads them under the old name."""
+    with pytest.raises(TypeError):
+        ZoneParams(**{"wait_shortfall_k": 0.5})
+    with pytest.raises(TypeError):
+        HouseParams(**{"ignores": 0.0})
+    assert not hasattr(ZoneParams(), "wait_shortfall_k")
+    assert not hasattr(HouseParams(), "ignores")
+
+
+def test_the_house_has_no_boiler_timer() -> None:
+    """The boiler's run times are Smart Boiler's or the boiler's own: no parameter, no alias."""
+    for old in ("off_debounce_s", "min_burn_s", "min_off_s"):
+        with pytest.raises(TypeError):
+            HouseParams(**{old: 60.0})
+        with pytest.raises(TypeError):
+            ZoneParams(**{old: 60.0})
+
+
+def test_the_parameters_are_frozen() -> None:
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        ZoneParams().weight = 2.0  # type: ignore[misc]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        HouseParams().call_on = 2.0  # type: ignore[misc]
+
+
+# --- a zone: numbers ---------------------------------------------------------------------------
+
+
+def test_the_range_table_covers_every_number_field() -> None:
+    assert tuple(RANGES) == NUMBER_FIELDS
+    assert len(NUMBER_FIELDS) == 18
+
+
+def _wrong_values(field: str) -> list[Any]:
+    low, high, _, _ = RANGES[field]
+    return [
+        low - 0.001,
+        high + 0.001,
+        math.nan,
+        math.inf,
+        -math.inf,
+        "1",
+        True,
+        False,
+        None,
+        [],
+        b"1",
+        10**400,  # a whole number too large for a float: wrong, never an exception
+        -(10**400),
+    ]
 
 
 @pytest.mark.parametrize(
     ("field", "value"),
-    [
-        ("weight", -0.1),
-        ("weight", 3.1),
-        ("weight", math.nan),
-        ("weight", math.inf),
-        ("weight", "1"),
-        ("weight", True),
-        ("weight", None),
-        ("request_on", 0.49),
-        ("request_on", 1.01),
-        ("request_off", -0.01),
-        ("request_off", 0.51),
-        ("wait_shortfall_k", 0.1),
-        ("wait_shortfall_k", 2.1),
-        ("wait_s", 299),
-        ("wait_s", 3601),
-        ("level2_shortfall_k", 0.0),
-        ("level3_shortfall_k", 6.0),
-        ("level_s", -1),
-        ("level_release_k", -0.1),
-    ],
+    [(field, value) for field in NUMBER_FIELDS for value in _wrong_values(field)],
+    ids=repr,
 )
-def test_a_wrong_zone_value_is_named(field: str, value: Any) -> None:
-    """Negative: wrong type, range, NaN or infinity — the field is named, nothing raises."""
+def test_a_wrong_zone_number_is_named_alone(field: str, value: Any) -> None:
+    """Negative: just outside the range, NaN, infinity, text, a bool, nothing, a list — only the
+    field is named (no contradiction is reported for a value that is already wrong), no crash."""
     assert zone_errors(replace(ZoneParams(), **{field: value})) == [field]
+
+
+def test_a_zone_number_may_be_a_whole_number() -> None:
+    params = replace(
+        ZoneParams(), weight=2, wait_s=600, persist_s=0, opening_s=60, level_s=0, level_release_k=0
+    )
+    assert zone_errors(params) == []
+
+
+@pytest.mark.parametrize("field", NUMBER_FIELDS)
+def test_a_zone_numbers_low_end_is_valid_or_a_contradiction(field: str) -> None:
+    low, _, changes, _ = RANGES[field]
+    if changes is None:
+        # level 3 at 0.2 K cannot be above level 2 (at least 0.2 K): the contradiction names it.
+        assert zone_errors(replace(ZoneParams(), **{field: low})) == [field]
+        return
+    assert zone_errors(replace(ZoneParams(), **changes, **{field: low})) == []
+
+
+@pytest.mark.parametrize("field", NUMBER_FIELDS)
+def test_a_zone_numbers_high_end_is_valid_or_a_contradiction(field: str) -> None:
+    _, high, _, changes = RANGES[field]
+    if changes is None:
+        # an "off" limit at the top of its range cannot lie below its "on" limit (whose range has
+        # the same top), and level 2 at 5 K leaves no room for level 3: the contradiction names
+        # the field itself, or level 3 for level 2.
+        named = "level3_shortfall_k" if field == "level2_shortfall_k" else field
+        assert zone_errors(replace(ZoneParams(), **{field: high})) == [named]
+        return
+    assert zone_errors(replace(ZoneParams(), **changes, **{field: high})) == []
+
+
+# --- a zone: flags -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("field", BOOL_FIELDS)
+@pytest.mark.parametrize("value", [1, 0, 1.0, 0.0, "true", "false", "", None, [], math.nan])
+def test_a_wrong_zone_flag_is_named(field: str, value: Any) -> None:
+    """Negative: only ``True`` or ``False`` is a flag; a number, text or nothing is wrong."""
+    assert zone_errors(replace(ZoneParams(), **{field: value})) == [field]
+
+
+@pytest.mark.parametrize("field", BOOL_FIELDS)
+@pytest.mark.parametrize("value", [True, False])
+def test_a_zone_flag_is_valid(field: str, value: bool) -> None:
+    assert zone_errors(replace(ZoneParams(), **{field: value})) == []
+
+
+# --- a zone: contradictions --------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
     ("changes", "errors"),
     [
         ({"request_on": 0.5, "request_off": 0.5}, ["request_off"]),
+        ({"wait_on_k": 0.4, "wait_off_k": 0.4}, ["wait_off_k"]),
+        ({"wait_on_k": 0.3, "wait_off_k": 0.5}, ["wait_off_k"]),
+        ({"lasting_on": 0.1, "lasting_off": 0.1}, ["lasting_off"]),
+        ({"lasting_on": 0.1, "lasting_off": 0.2}, ["lasting_off"]),
+        ({"partial_on_k": 0.2, "partial_off_k": 0.2}, ["partial_off_k"]),
+        ({"partial_on_k": 0.2, "partial_off_k": 0.5}, ["partial_off_k"]),
+        ({"power_short_on_k": 0.1, "power_short_off_k": 0.1}, ["power_short_off_k"]),
+        ({"power_short_on_k": 0.1, "power_short_off_k": 0.5}, ["power_short_off_k"]),
         ({"level2_shortfall_k": 2.0, "level3_shortfall_k": 2.0}, ["level3_shortfall_k"]),
+        ({"level2_shortfall_k": 2.0, "level3_shortfall_k": 1.5}, ["level3_shortfall_k"]),
         ({"level_release_k": 1.0}, ["level_release_k"]),
-        ({"wait_shortfall_k": 1.5}, ["wait_shortfall_k"]),
+        ({"level_release_k": 1.5}, ["level_release_k"]),
+        ({"wait_on_k": 1.5}, ["wait_on_k"]),
+        # at the edge of a contradiction, on its valid side
+        ({"wait_on_k": 1.0}, []),
+        ({"level_release_k": 0.99}, []),
+        ({"level3_shortfall_k": 1.01}, []),
     ],
 )
-def test_contradictory_zone_values_are_named(changes: dict[str, Any], errors: list[str]) -> None:
-    """Negative: off not below on; level 3 not above level 2; a release that swallows level 2;
-    a bounded wait that starts above level 2."""
+def test_contradictory_zone_values_name_one_field(
+    changes: dict[str, Any], errors: list[str]
+) -> None:
+    """Negative: an off limit not below its on limit, level 3 not above level 2, a release that
+    swallows level 2, a bounded wait that starts above level 2: each alone names its field."""
     assert zone_errors(replace(ZoneParams(), **changes)) == errors
+
+
+def test_all_eight_contradictions_at_once_name_each_field_in_order() -> None:
+    params = replace(
+        ZoneParams(),
+        request_on=0.5,
+        request_off=0.5,
+        wait_on_k=1.5,
+        wait_off_k=1.5,
+        lasting_on=0.2,
+        lasting_off=0.2,
+        partial_on_k=0.2,
+        partial_off_k=0.2,
+        power_short_on_k=0.2,
+        power_short_off_k=0.2,
+        level2_shortfall_k=1.0,
+        level3_shortfall_k=1.0,
+        level_release_k=1.0,
+    )
+    assert zone_errors(params) == [
+        "request_off",
+        "wait_on_k",
+        "wait_off_k",
+        "lasting_off",
+        "partial_off_k",
+        "power_short_off_k",
+        "level3_shortfall_k",
+        "level_release_k",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("changes", "errors"),
+    [
+        # a contradiction is judged only when both of its fields are valid: no double naming
+        ({"request_on": 0.4}, ["request_on"]),
+        ({"request_off": 0.6, "request_on": 0.5}, ["request_off"]),
+        ({"wait_off_k": -1.0, "wait_on_k": 0.5}, ["wait_off_k"]),
+        ({"wait_on_k": 3.0}, ["wait_on_k"]),
+        ({"lasting_on": 0.01, "lasting_off": 0.1}, ["lasting_on"]),
+        ({"partial_on_k": 0.05, "partial_off_k": 0.1}, ["partial_on_k"]),
+        ({"power_short_on_k": math.nan, "power_short_off_k": 0.0}, ["power_short_on_k"]),
+        ({"level2_shortfall_k": math.nan}, ["level2_shortfall_k"]),
+        ({"level3_shortfall_k": "2"}, ["level3_shortfall_k"]),
+        (
+            {"level2_shortfall_k": None, "level_release_k": 5.0},
+            ["level2_shortfall_k", "level_release_k"],
+        ),
+    ],
+)
+def test_a_contradiction_is_not_added_to_a_wrong_value(
+    changes: dict[str, Any], errors: list[str]
+) -> None:
+    assert zone_errors(replace(ZoneParams(), **changes)) == errors
+
+
+def test_everything_wrong_in_a_zone_names_each_field_once_in_order() -> None:
+    params = ZoneParams(**dict.fromkeys(ZONE_FIELDS, "wrong"))
+    assert zone_errors(params) == list(ZONE_FIELDS)
+
+
+def test_the_zone_check_follows_the_zone_order_not_the_house_order() -> None:
+    """``persist_s`` is in both classes: in a zone's list it stands where the zone has it."""
+    params = replace(ZoneParams(), persist_s=-1.0, weight=-1.0)
+    assert zone_errors(params) == ["weight", "persist_s"]
+    params = replace(ZoneParams(), persist_s=-1.0, opening_s=-1.0, level_s=-1.0, wait_s=1.0)
+    assert zone_errors(params) == ["wait_s", "persist_s", "opening_s", "level_s"]
+
+
+# --- the house ---------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        ("ignores", -1),
-        ("ignores", 5.5),
-        ("ignores", math.nan),
-        ("ignores", math.inf),
-        ("ignores", "1"),
-        ("ignores", True),
-        ("ignores", None),
+        ("call_on", 0.99),
+        ("call_on", 6.01),
+        ("call_on", math.nan),
+        ("call_on", math.inf),
+        ("call_on", "1"),
+        ("call_on", True),
+        ("call_on", None),
+        ("call_on", 10**400),
+        ("call_off", -(10**400)),
+        ("persist_s", 10**400),
+        ("rogue_window_s", 10**400),
+        ("call_off", -0.1),
+        ("call_off", 5.6),
+        ("call_off", math.inf),
+        ("call_off", -math.inf),
+        ("call_off", math.nan),
+        ("call_off", "0"),
+        ("call_off", False),
+        ("call_off", None),
+        ("persist_s", -1),
+        ("persist_s", 1801),
+        ("persist_s", math.nan),
+        ("persist_s", math.inf),
+        ("persist_s", "300"),
+        ("persist_s", True),
+        ("persist_s", None),
         ("rogue_share", 0.0),
         ("rogue_share", 1.01),
         ("rogue_share", math.nan),
+        ("rogue_share", True),
         ("rogue_window_s", 0),
         ("rogue_window_s", 86401),
         ("rogue_window_s", "3600"),
+        ("rogue_window_s", None),
     ],
 )
 def test_a_wrong_house_value_is_named(field: str, value: Any) -> None:
@@ -101,63 +399,126 @@ def test_a_wrong_house_value_is_named(field: str, value: Any) -> None:
     assert house_errors(replace(HouseParams(), **{field: value})) == [field]
 
 
-def test_the_zone_has_the_nine_parameters_of_the_contract() -> None:
-    assert tuple(ZoneParams.__dataclass_fields__) == (
-        "weight",
-        "request_on",
-        "request_off",
-        "wait_shortfall_k",
-        "wait_s",
-        "level2_shortfall_k",
-        "level3_shortfall_k",
-        "level_s",
-        "level_release_k",
-    )
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"call_on": 1.0},
+        {"call_on": 6.0},
+        {"call_on": 6},
+        {"call_off": 0.0},
+        {"call_off": 0},
+        {"call_on": 6.0, "call_off": 5.5},
+        {"persist_s": 0.0},
+        {"persist_s": 1800.0},
+        {"rogue_share": 0.01},
+        {"rogue_share": 1.0},
+        {"rogue_window_s": 60.0},
+        {"rogue_window_s": 86400.0},
+    ],
+)
+def test_the_ends_of_a_house_range_are_valid(changes: dict[str, Any]) -> None:
+    assert house_errors(replace(HouseParams(), **changes)) == []
 
 
-def test_the_house_has_no_boiler_timer() -> None:
-    """The boiler's run times are Smart Boiler's or the boiler's own: no parameter, no alias."""
-    assert tuple(HouseParams.__dataclass_fields__) == (
-        "ignores",
-        "power_on_w",
-        "power_off_w",
-        "rogue_share",
-        "rogue_window_s",
-    )
-    for old in ("off_debounce_s", "min_burn_s", "min_off_s"):
-        with pytest.raises(TypeError):
-            HouseParams(**{old: 60.0})
-
-
-def test_each_house_error_is_named_once_in_field_order() -> None:
-    """Negative: everything wrong at once — each field once, in the order the dataclass lists."""
-    params = HouseParams(
-        ignores=-1.0, power_on_w=-1.0, power_off_w=-2.0, rogue_share=0.0, rogue_window_s=0.0
-    )
-    assert house_errors(params) == [
-        "ignores",
-        "power_on_w",
-        "power_off_w",
-        "rogue_share",
-        "rogue_window_s",
-    ]
+@pytest.mark.parametrize(
+    ("changes", "errors"),
+    [
+        ({"call_on": 2.0, "call_off": 2.0}, ["call_off"]),
+        ({"call_on": 2.0, "call_off": 3.0}, ["call_off"]),
+        ({"call_on": 1.0, "call_off": 1.0}, ["call_off"]),
+        ({"call_on": 1.0, "call_off": 0.99}, []),
+        # a contradiction is not added to a value that is already wrong
+        ({"call_on": 0.5, "call_off": 0.0}, ["call_on"]),
+        ({"call_on": 2.0, "call_off": 6.0}, ["call_off"]),
+    ],
+)
+def test_the_call_pair_must_have_off_below_on(changes: dict[str, Any], errors: list[str]) -> None:
+    assert house_errors(replace(HouseParams(), **changes)) == errors
 
 
 @pytest.mark.parametrize(
     ("on", "off", "errors"),
     [
+        (None, None, []),
         (3000.0, 2000.0, []),
+        # B-19: the "off" limit is at least 1 W, as the "on" limit (a sum is never under 0, so an
+        # "off" limit of 0 would never switch the criterion off)
+        (2.0, 1.0, []),
+        (3000.0, 1.0, []),
+        (1e6, 1.0, []),
+        (1e6, 999999.0, []),
+        (1.0, 0.0, ["power_off_w"]),
+        (3000.0, 0.0, ["power_off_w"]),
+        (3000.0, 0.999, ["power_off_w"]),
+        (2.0, 0.999, ["power_off_w"]),
+        (1.0, 1.0, ["power_off_w"]),
         (3000.0, None, ["power_off_w"]),
         (None, 2000.0, ["power_on_w"]),
+        (None, 0.0, ["power_on_w", "power_off_w"]),
         (3000.0, 3000.0, ["power_off_w"]),
+        (3000.0, 3500.0, ["power_off_w"]),
+        (1e6, 1e6, ["power_off_w"]),
         (-1.0, -2.0, ["power_on_w", "power_off_w"]),
         (math.nan, 100.0, ["power_on_w"]),
         (3000.0, math.inf, ["power_off_w"]),
+        (3000.0, math.nan, ["power_off_w"]),
+        (3000.0, -0.1, ["power_off_w"]),
+        (math.inf, 100.0, ["power_on_w"]),
+        (1e6 + 1.0, 100.0, ["power_on_w"]),
+        (3000.0, 1e6 + 1.0, ["power_off_w"]),
+        (True, 0.0, ["power_on_w", "power_off_w"]),
+        (True, 100.0, ["power_on_w"]),
+        (3000.0, False, ["power_off_w"]),
+        ("3000", 100.0, ["power_on_w"]),
+        (3000.0, "100", ["power_off_w"]),
+        (10**400, 100.0, ["power_on_w"]),
+        (3000.0, -(10**400), ["power_off_w"]),
+        # the "on" limit's lower bound is 1 W: below it that limit is wrong, and a missing "off"
+        # limit is named too
+        (0.0, None, ["power_on_w", "power_off_w"]),
+        (0.0, 0.0, ["power_on_w", "power_off_w"]),
+        (0.5, 0.0, ["power_on_w", "power_off_w"]),
+        (0.5, 0.25, ["power_on_w", "power_off_w"]),
+        (0.99, None, ["power_on_w", "power_off_w"]),
     ],
 )
-def test_the_power_criterion_is_both_limits_or_none(
-    on: float | None, off: float | None, errors: list[str]
-) -> None:
-    """Negative: one limit without the other, off not below on, negative, NaN, infinite."""
+def test_the_power_criterion_is_both_limits_or_none(on: Any, off: Any, errors: list[str]) -> None:
+    """Negative: one limit without the other, off not below on, below 1 W, negative, NaN,
+    infinite, a bool, text."""
     params = replace(HouseParams(), power_on_w=on, power_off_w=off)
     assert house_errors(params) == errors
+
+
+def test_each_house_error_is_named_once_in_field_order() -> None:
+    """Negative: everything wrong at once — each field once, in the order the dataclass lists."""
+    params = HouseParams(
+        call_on=0.5,
+        call_off=-1.0,
+        power_on_w=-1.0,
+        power_off_w=-2.0,
+        persist_s=-1.0,
+        rogue_share=0.0,
+        rogue_window_s=0.0,
+    )
+    assert house_errors(params) == list(HOUSE_FIELDS)
+
+
+def test_everything_wrong_in_the_house_as_text_names_each_field_once() -> None:
+    params = HouseParams(**dict.fromkeys(HOUSE_FIELDS, "wrong"))
+    assert house_errors(params) == list(HOUSE_FIELDS)
+
+
+def test_the_house_check_follows_the_house_order_not_the_zone_order() -> None:
+    """``persist_s`` is in both classes: in the house's list it stands after the power pair."""
+    params = replace(HouseParams(), persist_s=-1.0, call_off=-1.0, rogue_share=2.0)
+    assert house_errors(params) == ["call_off", "persist_s", "rogue_share"]
+    params = replace(HouseParams(), persist_s=-1.0, power_on_w=0.0, power_off_w=-1.0)
+    assert house_errors(params) == ["power_on_w", "power_off_w", "persist_s"]
+
+
+def test_the_checks_do_not_change_their_input() -> None:
+    zone, house = ZoneParams(weight=-1.0), HouseParams(call_on=0.0)
+    zone_errors(zone)
+    house_errors(house)
+    assert zone == ZoneParams(weight=-1.0)
+    assert house == HouseParams(call_on=0.0)

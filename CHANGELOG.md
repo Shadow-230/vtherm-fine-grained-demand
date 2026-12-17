@@ -12,8 +12,12 @@ All notable changes to this project are documented here. The format follows
 - The mark: icons and logos for Home Assistant and HACS, light and dark, and the README banner.
 - Two diagrams in the README: one house-wide threshold against zone by zone, and where the plugin
   sits between the zones, Versatile Thermostat and the boiler.
-- The decision logic, not yet connected to Home Assistant: each zone's request (its demand, a
-  bounded wait for a zone short of its setpoint, larger requests for a larger shortfall) and the
-  house's decision (zone weights), with "let Versatile Thermostat decide" whenever the plugin
-  cannot judge. Minimum burn, rest and the delay before stopping stay with Smart Boiler or the
-  boiler itself.
+- The decision logic, not yet connected to Home Assistant: each zone asks fully on its demand or
+  after a bounded wait, and partly on a lasting demand or a moderate shortfall; a zone may be
+  allowed to start the boiler alone. A zone counts only while its valve or relay is really open,
+  so the boiler is never called with every zone shut. Every limit has an on and an off value and a
+  short persistence. The house calls at one full request and stops only when no open zone asks.
+  Versatile Thermostat's power criterion is kept, counting only open zones short of their
+  setpoint. Whenever the plugin cannot judge (also when it cannot tell whether an asking zone is
+  open), it lets Versatile Thermostat decide. Minimum burn, rest and the delay before stopping
+  stay with Smart Boiler or the boiler itself.

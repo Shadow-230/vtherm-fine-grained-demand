@@ -2,7 +2,8 @@
 
 The defaults are the draft values of plan-0.1, to be settled in the simulator (P3, O4, O5).
 Times are in seconds, temperatures in kelvin of difference, demand as a fraction 0–1, power in
-watts. A check names every field that is wrong; it never raises, whatever it is given.
+watts. Every limit is a pair — an "on" value and an "off" value — with a persistence where the
+plan gives one. A check names every field that is wrong; it never raises, whatever it is given.
 
 The boiler's run times — a minimum burn, a minimum rest, a delay before stopping, a starts
 budget — are not this plugin's: they are Smart Boiler's or the boiler's own.
@@ -11,52 +12,123 @@ budget — are not this plugin's: they are Smart Boiler's or the boiler's own.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 
 @dataclass(frozen=True, slots=True)
 class ZoneParams:
-    """How one zone asks for heat."""
+    """How one zone asks for heat. Every default is a draft until P3."""
 
     weight: float = 1.0
-    """0: never asks; 1: a normal zone; above 1: counts as more than one zone."""
+    """0: never counts; 1: a normal zone; 2: may start the boiler alone. Draft until P3."""
     request_on: float = 0.95
-    """A zone starts asking once its demand reaches this (ASHRAE Guideline 36)."""
+    """A zone asks fully once its demand reaches this (ASHRAE G36). Draft until P3."""
     request_off: float = 0.10
-    """…and stops once its demand falls below this."""
-    wait_shortfall_k: float = 0.5
-    """A zone this far below its setpoint…"""
+    """…and stops once its demand falls below this (ASHRAE G36). Draft until P3."""
+    wait_on_k: float = 0.5
+    """The bounded wait runs while the zone is this far below its setpoint. Draft until P3."""
+    wait_off_k: float = 0.3
+    """A wait that has asked is released under this shortfall, held. Draft until P3."""
     wait_s: float = 1200.0
-    """…for this long asks whatever its demand: the bounded wait."""
+    """The bounded wait's length: then the zone asks fully whatever its demand. Draft until P3."""
+    lasting: bool = True
+    """Whether a lasting demand asks partly (½). Draft until P3."""
+    lasting_on: float = 0.30
+    """A partial request once the demand's mean over a window reaches this. Draft until P3."""
+    lasting_off: float = 0.10
+    """…released once the window's mean falls below this. Draft until P3."""
+    partial_shortfall: bool = True
+    """Whether a moderate shortfall asks partly (½). Draft until P3."""
+    partial_on_k: float = 0.3
+    """A partial request once the zone is this far below its setpoint, held. Draft until P3."""
+    partial_off_k: float = 0.1
+    """…released once the shortfall stays below this, held. Draft until P3."""
+    power_short_on_k: float = 0.1
+    """The power criterion counts the zone once it is this far below setpoint. Draft until P3."""
+    power_short_off_k: float = 0.0
+    """…and stops counting it once its shortfall falls below this. Draft until P3."""
+    persist_s: float = 300.0
+    """How long a change must hold before a rule follows it; a gap's grace. Draft until P3."""
+    opening_s: float = 0.0
+    """0 follows the relay's ON phase (D11); a delay for slow thermal actuators, judged in P3."""
     level2_shortfall_k: float = 1.0
-    """This far below its setpoint for ``level_s``: the zone asks twice (G36's grades)."""
+    """Grade 2 once this far below setpoint for ``level_s``; information only. Draft until P3."""
     level3_shortfall_k: float = 2.0
-    """This far below for ``level_s``: three times."""
+    """Grade 3 once this far below setpoint for ``level_s``; information only. Draft until P3."""
     level_s: float = 300.0
+    """How long a shortfall must hold before its grade is reported. Draft until P3."""
     level_release_k: float = 0.3
-    """A level held is released once the shortfall falls this far below its threshold."""
+    """A grade is released once the shortfall is this far below its threshold. Draft until P3."""
 
 
 @dataclass(frozen=True, slots=True)
 class HouseParams:
-    """How the zones' requests become the boiler's call."""
+    """How the zones' requests become the boiler's call. Every default is a draft until P3."""
 
-    ignores: float = 0.0
-    """The weighted requests must exceed this to call the boiler (G36's "ignores")."""
+    call_on: float = 1.0
+    """Not calling, the boiler is called once Σ weight × request reaches this. Draft until P3."""
+    call_off: float = 0.0
+    """Calling, the call goes on while Σ weight × request is above this. Draft until P3."""
     power_on_w: float | None = None
-    """VT's power criterion, kept: the boiler starts once Σ(power × demand) reaches this…"""
+    """VT's power criterion, kept: on once Σ power × demand reaches this, held. Draft until P3."""
     power_off_w: float | None = None
-    """…and may stop once it falls below this. Both None: the criterion is off."""
+    """…off once it falls below this (at least 1 W), held. Both None: off. Draft until P3."""
+    persist_s: float = 300.0
+    """How long the power criterion's change must hold; a defer's grace. Draft until P3."""
     rogue_share: float = 0.7
     """A zone asking more than this share of ``rogue_window_s`` is flagged (G36)."""
     rogue_window_s: float = 3600.0
 
 
+_ZONE_RANGES: dict[str, tuple[float, float]] = {
+    "weight": (0.0, 3.0),
+    "request_on": (0.5, 1.0),
+    "request_off": (0.0, 0.5),
+    "wait_on_k": (0.2, 2.0),
+    "wait_off_k": (0.0, 2.0),
+    "wait_s": (300.0, 3600.0),
+    "lasting_on": (0.05, 0.9),
+    "lasting_off": (0.0, 0.5),
+    "partial_on_k": (0.1, 2.0),
+    "partial_off_k": (0.0, 2.0),
+    "power_short_on_k": (0.0, 2.0),
+    "power_short_off_k": (-0.5, 2.0),
+    "persist_s": (0.0, 1800.0),
+    "opening_s": (0.0, 600.0),
+    "level2_shortfall_k": (0.2, 5.0),
+    "level3_shortfall_k": (0.2, 5.0),
+    "level_s": (0.0, 3600.0),
+    "level_release_k": (0.0, 2.0),
+}
+_ZONE_FLAGS = ("lasting", "partial_shortfall")
+
+_ZONE_PAIRS = (
+    ("request_on", "request_off"),
+    ("wait_on_k", "wait_off_k"),
+    ("lasting_on", "lasting_off"),
+    ("partial_on_k", "partial_off_k"),
+    ("power_short_on_k", "power_short_off_k"),
+)
+"""Each (on, off) pair: the "off" field is wrong when it is not below the "on" one."""
+
+_HOUSE_RANGES: dict[str, tuple[float, float]] = {
+    "call_on": (1.0, 6.0),
+    "call_off": (0.0, 5.5),
+    "persist_s": (0.0, 1800.0),
+    "rogue_share": (0.01, 1.0),
+    "rogue_window_s": (60.0, 86400.0),
+}
+
+
 def _number(value: object) -> float | None:
-    """The value as a finite number; None for anything else (bool, text, NaN, infinity)."""
+    """The value as a finite number; None for anything else (bool, text, NaN, infinity, an int
+    too large for a float)."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
     return number if math.isfinite(number) else None
 
 
@@ -65,58 +137,51 @@ def _within(value: object, low: float, high: float) -> float | None:
     return number if number is not None and low <= number <= high else None
 
 
+def _flag(value: object) -> bool:
+    """True when the value is exactly ``True`` or ``False`` (not 1, 0, text or None)."""
+    return value is True or value is False
+
+
 def zone_errors(params: ZoneParams) -> list[str]:
     """The fields of ``params`` that are wrong, in their order; empty when all are right."""
-    checks = {
-        "weight": (0.0, 3.0),
-        "request_on": (0.5, 1.0),
-        "request_off": (0.0, 0.5),
-        "wait_shortfall_k": (0.2, 2.0),
-        "wait_s": (300.0, 3600.0),
-        "level2_shortfall_k": (0.2, 5.0),
-        "level3_shortfall_k": (0.2, 5.0),
-        "level_s": (0.0, 3600.0),
-        "level_release_k": (0.0, 2.0),
-    }
-    good = {name: _within(getattr(params, name), *limits) for name, limits in checks.items()}
+    good = {name: _within(getattr(params, name), *limits) for name, limits in _ZONE_RANGES.items()}
     errors = [name for name, value in good.items() if value is None]
-    on, off = good["request_on"], good["request_off"]
-    if on is not None and off is not None and off >= on:
-        errors.append("request_off")
+    errors += [name for name in _ZONE_FLAGS if not _flag(getattr(params, name))]
+    for on_name, off_name in _ZONE_PAIRS:
+        on, off = good[on_name], good[off_name]
+        if on is not None and off is not None and off >= on:
+            errors.append(off_name)
     level2, level3 = good["level2_shortfall_k"], good["level3_shortfall_k"]
     if level2 is not None and level3 is not None and level3 <= level2:
         errors.append("level3_shortfall_k")
     release = good["level_release_k"]
     if level2 is not None and release is not None and release >= level2:
         errors.append("level_release_k")
-    wait = good["wait_shortfall_k"]
+    wait = good["wait_on_k"]
     if wait is not None and level2 is not None and wait > level2:
-        errors.append("wait_shortfall_k")
-    return _ordered(errors)
+        errors.append("wait_on_k")
+    return _ordered(errors, ZoneParams)
 
 
 def house_errors(params: HouseParams) -> list[str]:
     """The fields of ``params`` that are wrong, in their order; empty when all are right."""
-    checks = {
-        "ignores": (0.0, 5.0),
-        "rogue_share": (0.01, 1.0),
-        "rogue_window_s": (60.0, 86400.0),
-    }
-    errors = [
-        name for name, limits in checks.items() if _within(getattr(params, name), *limits) is None
-    ]
+    good = {name: _within(getattr(params, name), *limits) for name, limits in _HOUSE_RANGES.items()}
+    errors = [name for name, value in good.items() if value is None]
+    call_on, call_off = good["call_on"], good["call_off"]
+    if call_on is not None and call_off is not None and call_off >= call_on:
+        errors.append("call_off")
     on, off = params.power_on_w, params.power_off_w
     if on is not None or off is not None:
-        on_w = _within(on, 0.0, 1e6) if on is not None else None
-        off_w = _within(off, 0.0, 1e6) if off is not None else None
+        on_w = _within(on, 1.0, 1e6) if on is not None else None
+        off_w = _within(off, 1.0, 1e6) if off is not None else None
         if on_w is None:
             errors.append("power_on_w")
         if off_w is None or (on_w is not None and off_w >= on_w):
             errors.append("power_off_w")
-    return _ordered(errors)
+    return _ordered(errors, HouseParams)
 
 
-def _ordered(errors: list[str]) -> list[str]:
-    """Each field once, in the order the parameters list them."""
-    order = list(ZoneParams.__dataclass_fields__) + list(HouseParams.__dataclass_fields__)
+def _ordered(errors: list[str], owner: type[ZoneParams] | type[HouseParams]) -> list[str]:
+    """Each field once, in the order ``owner`` lists them (``persist_s`` is in both classes)."""
+    order = [field.name for field in fields(owner)]
     return sorted(set(errors), key=order.index)
