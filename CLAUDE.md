@@ -8,8 +8,9 @@ step without ✅ in [`plan-0.1.md`][plan-0.1]; phases run in order and stop at e
 - **Plans** (history once done, English only, frozen): [`docs/en/development/plans/`](docs/en/development/plans/)
 - **Research** (network reads, notes and raw results of every analysis, dated; git-ignored):
   `research/`. The draft of the decision logic and its parameters lives there until it is built
-  (`research/logic-draft.md`): nothing of the plugin's logic is described publicly before it is
-  defined or built.
+  (`research/2026-12-17-behaviour/definition.md`, which replaces `research/logic-draft.md`; the
+  step plans in `research/plans/`): nothing of the plugin's logic is described publicly before it
+  is defined or built.
 - **Where it came from:** the owner's reference of 2026-12-14 in Smart Boiler's
   `research/2026-12-14-0.3-priorities/HANDOVER-fine-grained-demand.md` (read-only, with the
   owner's consent).
@@ -125,7 +126,7 @@ Each topic lives only in its file; do not copy it here.
 - `core/` pure logic, no Home Assistant imports (`tests/core/test_core_isolation.py`); decision
   laws are pure functions with unit tests; changes in `core/` start with a test. The package's
   `__init__.py` imports Home Assistant for type checking or inside functions only.
-- Room data only through one module (`rooms.py`); VT's central boiler only through one module
+- Zone data (one VT thermostat is one zone) only through one module (`zones.py`); VT's central boiler only through one module
   (`vt_boundary.py`); VT only through `vtherm_api` (never VT's private modules) — both enforced by
   `tests/test_layout.py`. Capabilities detected (`hasattr`, imports in `try`, the typed errors);
   older versions keep working.

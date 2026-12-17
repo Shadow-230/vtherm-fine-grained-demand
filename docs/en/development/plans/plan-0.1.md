@@ -61,7 +61,8 @@ their values is published before they are built.
 - The plugin registers as the central boiler's decider (one at a time). At every central-boiler
   decision VT asks it: on, off, or "VT decides" (`None`), passing its own threshold result; the
   answer is instant, from memory, without I/O.
-- The plugin can ask VT to decide again when its own state changes (timers, minimum times).
+- The plugin can ask VT to decide again when its own state changes (a wait that ends, start-up
+  settling).
 - No plugin, an error, or no answer in time → VT's thresholds, the safety net the installer sets
   (non-zero). VT keeps the commands, the activation delay, the keep-alive, its on/off state and
   event — Auto-TPI, VT's boiler sensor, Smart Boiler and every automation work unchanged.
@@ -71,8 +72,7 @@ their values is published before they are built.
 
 ### The plugin's side
 
-- The zones are read only through `vtherm_api` (a feature manager, one module: `rooms.py`,
-  `zones.py` from P2b-A).
+- The zones are read only through `vtherm_api` (a feature manager, one module: `zones.py`).
 - VT's own boiler state is found, not asked: VT creates its central boiler sensor with a fixed
   unique id (`central_boiler_state`, VT 12.1.1 `binary_sensor.py`); a repair asks the user only if
   it is missing (amends O2, 2026-12-17).
@@ -117,7 +117,7 @@ what it does and what it risks.
 
     custom_components/vtherm_fine_grained_demand/   the plugin
       core/            pure logic, no Home Assistant imports
-      rooms.py         the only module reading the zones (vtherm_api); zones.py from P2b-A
+      zones.py         the only module reading the zones (vtherm_api)
       vt_boundary.py   the only module talking to VT's central boiler (vtherm_api)
       __init__.py manifest.json config_flow.py const.py
       binary_sensor.py diagnostics.py repairs.py translations/{en,pl}.json brand/
