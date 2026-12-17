@@ -15,14 +15,14 @@ Decides when the boiler heats, zone by zone, for [Versatile Thermostat][vt].
 
 ## What it is for
 
-Versatile Thermostat's central boiler starts the boiler on one house-wide threshold: a number of
-its active devices, or their total power. One threshold fits few houses: set high, a small
+Versatile Thermostat's central boiler starts the boiler on one house-wide threshold: the number of
+active heating devices (valves, switches), or their total power. One threshold fits few houses: set high, a small
 zone never starts the boiler; set low, every short call and small valve opening starts it.
 
-VTherm Fine-Grained Demand looks at each zone — one Versatile Thermostat
-thermostat — that Versatile Thermostat counts for the central boiler and decides, zone by zone,
-whether the house needs the boiler — so that every zone that needs heat gets it, and the boiler is
-called only when a zone really takes heat.
+VTherm Fine-Grained Demand looks at each zone, that is, one Versatile Thermostat
+thermostat that Versatile Thermostat counts for the central boiler. It decides, zone by zone,
+whether the house needs the boiler — so that every zone that needs heat gets it, and the boiler
+runs only when a zone really takes heat.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/problem-en-dark.svg">

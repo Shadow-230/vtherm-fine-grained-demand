@@ -14,6 +14,6 @@ All notable changes to this project are documented here. The format follows
   sits between the zones, Versatile Thermostat and the boiler.
 - The decision logic, not yet connected to Home Assistant: each zone's request (its demand, a
   bounded wait for a zone short of its setpoint, larger requests for a larger shortfall) and the
-  house's decision (zone weights; no minimum burn, rest or delay before stopping — those stay with
-  the boiler side, Smart Boiler or the boiler itself), with "let Versatile Thermostat decide"
-  whenever the plugin cannot judge.
+  house's decision (zone weights), with "let Versatile Thermostat decide" whenever the plugin
+  cannot judge. Minimum burn, rest and the delay before stopping stay with Smart Boiler or the
+  boiler itself.

@@ -16,14 +16,14 @@ Decyduje, kiedy kocioł grzeje, strefa po strefie, dla [Versatile Thermostat][vt
 ## Po co
 
 Kocioł centralny Versatile Thermostat włącza kocioł według jednego progu dla całego domu: liczby
-aktywnych urządzeń albo ich łącznej mocy. Jeden próg pasuje do niewielu domów: ustawiony
+aktywnych urządzeń grzewczych (zaworów, przełączników) albo ich łącznej mocy. Jeden próg pasuje do niewielu domów: ustawiony
 wysoko — mała strefa nigdy nie uruchomi kotła; ustawiony nisko — kocioł startuje przy każdym
 krótkim wezwaniu i lekko uchylonym zaworze.
 
-VTherm Fine-Grained Demand patrzy na każdą strefę — jeden termostat Versatile
-Thermostat — którą Versatile Thermostat liczy do kotła centralnego, i decyduje, strefa po strefie,
-czy dom potrzebuje kotła — tak, by każda strefa, której brakuje ciepła, je dostała, a kocioł jest
-wołany tylko wtedy, gdy strefa naprawdę pobiera ciepło.
+VTherm Fine-Grained Demand patrzy na każdą strefę, czyli jeden termostat Versatile
+Thermostat, który Versatile Thermostat liczy do kotła centralnego. Decyduje, strefa po strefie,
+czy dom potrzebuje kotła — tak, by każda strefa, której brakuje ciepła, je dostała, a kocioł
+pracował tylko wtedy, gdy strefa naprawdę pobiera ciepło.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/problem-pl-dark.svg">
