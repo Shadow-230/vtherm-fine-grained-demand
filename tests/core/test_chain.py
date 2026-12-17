@@ -1,12 +1,15 @@
 """The zones and the house together, minute by minute, on the case of VT #2345: warm zones held
 just above their valves' cold point, one cold zone at a low valve opening.
 
-A toy zone model only — the simulator (P3) judges the values; this checks the parts fit.
+A toy zone model only: the simulator (P3) judges the values, and item C restates the two reference
+cases on the plugin's own criteria. This checks the parts fit.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+
+import pytest
 
 from custom_components.vtherm_fine_grained_demand.core.house import (
     HouseInput,
@@ -32,9 +35,10 @@ class Zone:
         return ZoneInput(True, False, True, self.demand, self.temperature, self.target)
 
 
-def run(zones: list[Zone], minutes: int, gain: float, loss: float) -> list[Outcome]:
+def run(zones: list[Zone], minutes: int, gain: float, loss: float) -> list[tuple[Outcome, bool]]:
     """Each minute: every zone's request, the house's answer; the boiler warms the cold zones by
-    ``gain`` K a minute, they lose ``loss`` K a minute without it."""
+    ``gain`` K a minute, they lose ``loss`` K a minute without it. Returns each minute's answer
+    and whether any zone's level was above 0."""
     house = HouseState()
     answers = []
     for minute in range(minutes):
@@ -46,38 +50,52 @@ def run(zones: list[Zone], minutes: int, gain: float, loss: float) -> list[Outco
             calls.append(call_of(result, ZONE.weight))
         decision = decide(house, HouseInput(tuple(calls), True), HOUSE, now)
         house = decision.state
-        answers.append(decision.outcome)
+        answers.append((decision.outcome, any(call.level > 0 for call in calls)))
         for zone in zones:
             if zone.temperature < zone.target:
                 zone.temperature += gain if decision.outcome is Outcome.HEAT else -loss
     return answers
 
 
-def starts(answers: list[Outcome]) -> int:
-    return sum(
-        1
-        for before, after in zip([Outcome.IDLE, *answers], answers, strict=False)
-        if before is not Outcome.HEAT and after is Outcome.HEAT
-    )
+def warm_zones() -> list[Zone]:
+    return [Zone(21.1, 21.0, demand) for demand in (0.13, 0.18, 0.23, 0.23)]
 
 
 def test_warm_zones_held_ajar_never_start_the_boiler() -> None:
-    warm = [Zone(21.1, 21.0, demand) for demand in (0.13, 0.18, 0.23, 0.23)]
-    assert set(run(warm, 120, gain=0.0, loss=0.0)) == {Outcome.IDLE}
+    answers = run(warm_zones(), 120, gain=0.0, loss=0.0)
+    assert {outcome for outcome, _ in answers} == {Outcome.IDLE}
 
 
 def test_the_cold_zone_at_19_percent_is_served_after_its_bounded_wait() -> None:
-    warm = [Zone(21.1, 21.0, demand) for demand in (0.13, 0.18, 0.23, 0.23)]
     cold = Zone(20.2, 21.0, 0.19)
-    answers = run([*warm, cold], 180, gain=0.03, loss=0.01)
-    first = answers.index(Outcome.HEAT)
-    assert first == 20  # 20 min short by at least 0.5 K
-    # #2345: VT re-lit every ~3.5 min. Here 4 starts in 3 hours, each burn 10 min or more (the
-    # criteria of plan-0.1: at most 6 an hour, a median burn of 10 min or more).
-    assert starts(answers) <= 4
-    burns = [
-        len(run_)
-        for run_ in "".join("h" if a is Outcome.HEAT else "." for a in answers).split(".")
-        if run_
-    ]
-    assert min(burns) >= 10
+    answers = run([*warm_zones(), cold], 180, gain=0.03, loss=0.01)
+    outcomes = [outcome for outcome, _ in answers]
+    assert outcomes.index(Outcome.HEAT) == 20  # 20 min short by at least 0.5 K
+
+
+@pytest.mark.parametrize(
+    ("temperature", "demand", "gain", "loss"),
+    [
+        (20.2, 0.19, 0.03, 0.01),  # served after its bounded wait, then warmer
+        (18.0, 0.0, 0.05, 0.0),  # a big shortfall at a shut valve
+        (20.2, 1.0, 0.0, 0.0),  # a wide-open valve that never warms the zone
+    ],
+)
+def test_no_request_no_call_and_no_call_held_past_the_last_request(
+    temperature: float, demand: float, gain: float, loss: float
+) -> None:
+    """Every minute of the 180, the answer is heat exactly when a zone asks (weight 1, no ignores,
+    power criterion off): no hold after the last request, no rest before the next."""
+    cold = Zone(temperature, 21.0, demand)
+    answers = run([*warm_zones(), cold], 180, gain=gain, loss=loss)
+    for minute, (outcome, asked) in enumerate(answers):
+        assert (outcome is Outcome.HEAT) is asked, f"minute {minute}"
+
+
+def test_the_calls_end_with_the_requests() -> None:
+    """The cold zone warms up and stops asking: the boiler is idle again that very minute."""
+    cold = Zone(20.2, 21.0, 0.19)
+    answers = run([*warm_zones(), cold], 180, gain=0.03, loss=0.01)
+    outcomes = [outcome for outcome, _ in answers]
+    first = outcomes.index(Outcome.HEAT)
+    assert Outcome.IDLE in outcomes[first:]  # the check above is not empty

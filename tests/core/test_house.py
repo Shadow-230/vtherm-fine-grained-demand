@@ -1,5 +1,6 @@
-"""The house's decision: the weighted requests, VT's power criterion kept, the off debounce, the
-minimum burn and rest, and the hard limits — and "VT decides" when the plugin cannot judge."""
+"""The house's decision: the zones' weighted requests, VT's power criterion kept, and the hard
+limits — and "VT decides" when the plugin cannot judge. No boiler timer: the boiler's run times
+are Smart Boiler's or the boiler's own."""
 
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ from custom_components.vtherm_fine_grained_demand.core.zone import (
 )
 
 P = HouseParams()
+POWER = replace(P, power_on_w=1000.0, power_off_w=600.0)
 
 
 def zone(
@@ -94,69 +96,53 @@ def test_ignores_discards_that_many_requests(zones: tuple[ZoneCall, ...], expect
     assert run([(0.0, house(*zones))], params)[0].outcome.value == expected
 
 
-# -- the off debounce and the minimum times --------------------------------------------------
+# -- the call follows the requests: no timer -------------------------------------------------
 
 
-def test_the_boiler_stops_3_minutes_after_the_last_request() -> None:
-    calling, quiet = house(zone(1)), house(zone(0))
-    decisions = run([(0.0, calling), (600.0, quiet), (779.0, quiet), (780.0, quiet)])
-    assert outcomes(decisions) == ["heat", "heat", "heat", "idle"]
-    assert decisions[1].reason is HouseReason.DEBOUNCE
+def test_the_call_follows_the_requests() -> None:
+    """No hold after the last request, no rest before the next: the boiler side's, not ours."""
+    steps = [
+        (0.0, house(zone(1))),
+        (5.0, house(zone(1))),
+        (10.0, house(zone(0))),
+        (11.0, house(zone(1))),
+        (12.0, house(zone(0))),
+    ]
+    decisions = run(steps)
+    assert outcomes(decisions) == ["heat", "heat", "idle", "heat", "idle"]
+    assert [d.reason for d in decisions] == [
+        HouseReason.REQUESTS,
+        HouseReason.REQUESTS,
+        HouseReason.NO_REQUESTS,
+        HouseReason.REQUESTS,
+        HouseReason.NO_REQUESTS,
+    ]
+    assert [d.state.heating for d in decisions] == [True, True, False, True, False]
 
 
-def test_a_request_during_the_debounce_keeps_it_burning_and_starts_the_debounce_again() -> None:
-    calling, quiet = house(zone(1)), house(zone(0))
-    decisions = run(
-        [
-            (0.0, calling),
-            (600.0, quiet),
-            (700.0, calling),
-            (750.0, quiet),
-            (929.0, quiet),
-            (930.0, quiet),
-        ]
-    )
-    assert outcomes(decisions) == ["heat", "heat", "heat", "heat", "heat", "idle"]
-
-
-def test_the_minimum_burn_holds_a_short_call() -> None:
-    params = replace(P, off_debounce_s=0.0)
-    calling, quiet = house(zone(1)), house(zone(0))
-    decisions = run([(0.0, calling), (10.0, quiet), (119.0, quiet), (120.0, quiet)], params)
-    assert outcomes(decisions) == ["heat", "heat", "heat", "idle"]
-    assert decisions[1].reason is HouseReason.MIN_BURN
-
-
-def test_the_minimum_rest_delays_a_new_start() -> None:
-    params = replace(P, off_debounce_s=0.0, min_burn_s=0.0)
-    calling, quiet = house(zone(1)), house(zone(0))
-    decisions = run(
-        [(0.0, calling), (10.0, quiet), (100.0, calling), (189.0, calling), (190.0, calling)],
-        params,
-    )
-    assert outcomes(decisions) == ["heat", "idle", "idle", "idle", "heat"]
-    assert decisions[2].reason is HouseReason.MIN_OFF
-
-
-def test_a_fresh_start_knows_no_minimum_time() -> None:
-    """The first decision has no history: neither a rest nor a burn is owed."""
-    assert run([(0.0, house(zone(1)))])[0].outcome is Outcome.HEAT
-    heating = HouseState(heating=True)
-    assert run([(0.0, house(zone(0)))], replace(P, off_debounce_s=0.0), heating)[0].outcome is (
-        Outcome.IDLE
-    )
+def test_the_house_has_no_boiler_timer() -> None:
+    """Negative: the house's state is one flag, and its reasons name no hold or rest."""
+    assert tuple(HouseState.__dataclass_fields__) == ("heating",)
+    assert {reason.value for reason in HouseReason} == {
+        "requests",
+        "power",
+        "no_requests",
+        "vt_stopped",
+        "vt_unknown",
+        "no_zone_data",
+        "no_clock",
+        "bad_params",
+    }
 
 
 # -- VT's power criterion, kept --------------------------------------------------------------
 
 
 def test_the_power_criterion_starts_at_p_on_and_holds_down_to_p_off() -> None:
-    params = replace(P, power_on_w=1000.0, power_off_w=600.0, off_debounce_s=0.0, min_burn_s=0.0)
-
     def at(demand: float) -> HouseInput:
         return house(zone(0, demand=demand, power_w=2000.0))
 
-    decisions = run([(0.0, at(0.49)), (1.0, at(0.5)), (2.0, at(0.3)), (3.0, at(0.29))], params)
+    decisions = run([(0.0, at(0.49)), (1.0, at(0.5)), (2.0, at(0.3)), (3.0, at(0.29))], POWER)
     assert outcomes(decisions) == ["idle", "heat", "heat", "idle"]
     assert decisions[1].reason is HouseReason.POWER
     assert decisions[1].power_w == pytest.approx(1000.0)
@@ -180,8 +166,7 @@ def test_the_power_criterion_is_off_by_default() -> None:
     ],
 )
 def test_wrong_power_data_add_nothing(demand: object, power_w: object) -> None:
-    params = replace(P, power_on_w=1000.0, power_off_w=600.0)
-    decision = run([(0.0, house(zone(0, demand=demand, power_w=power_w)))], params)[0]
+    decision = run([(0.0, house(zone(0, demand=demand, power_w=power_w)))], POWER)[0]
     assert decision.power_w == 0.0
     assert decision.outcome is Outcome.IDLE
 
@@ -189,12 +174,26 @@ def test_wrong_power_data_add_nothing(demand: object, power_w: object) -> None:
 # -- the hard limits -------------------------------------------------------------------------
 
 
-def test_vt_stopped_ends_the_burn_at_once() -> None:
-    """The minimum burn and the debounce give way to VT's own stop."""
+def test_vt_stopped_ends_the_call_at_once() -> None:
+    """Nothing holds a call once VT itself has stopped."""
     decisions = run([(0.0, house(zone(3))), (5.0, house(zone(3), allowed=False))])
     assert outcomes(decisions) == ["heat", "idle"]
     assert decisions[1].reason is HouseReason.VT_STOPPED
-    assert decisions[1].state.since == 5.0
+    assert decisions[1].state == HouseState(heating=False)
+
+
+def test_vt_stopped_drops_the_held_power_criterion() -> None:
+    """After VT's own stop, the power criterion starts again from P_on, not from P_off."""
+    held = house(zone(0, demand=0.3, power_w=2000.0))  # 600 W: between P_off and P_on
+    decisions = run(
+        [
+            (0.0, house(zone(0, demand=0.5, power_w=2000.0))),
+            (1.0, house(zone(0, demand=0.5, power_w=2000.0), allowed=False)),
+            (2.0, held),
+        ],
+        POWER,
+    )
+    assert outcomes(decisions) == ["heat", "idle", "idle"]
 
 
 @pytest.mark.parametrize("allowed", [None, "on", 1])
@@ -240,38 +239,74 @@ def test_a_wrong_zone_call_adds_nothing(call: ZoneCall) -> None:
     assert decision.outcome is Outcome.IDLE
 
 
-@pytest.mark.parametrize("now", [math.nan, math.inf, "0", None])
+@pytest.mark.parametrize("now", [math.nan, math.inf, "0", None, True])
 def test_no_usable_clock_lets_vt_decide(now: Any) -> None:
     decision = decide(HouseState(), house(zone(3)), P, now)
     assert decision.outcome is Outcome.DEFER
     assert decision.reason is HouseReason.NO_CLOCK
+    assert decision.weighted == 0.0
+    assert decision.power_w == 0.0
 
 
-def test_wrong_parameters_let_vt_decide() -> None:
-    decision = run([(0.0, house(zone(3)))], replace(P, min_burn_s=-1.0))[0]
+@pytest.mark.parametrize(
+    "params",
+    [
+        replace(P, ignores=-1.0),
+        replace(P, ignores=math.nan),
+        replace(P, rogue_share=0.0),
+        replace(P, power_on_w=1000.0),
+    ],
+)
+def test_wrong_parameters_let_vt_decide(params: HouseParams) -> None:
+    """Negative: a wrong range, NaN, or half a power pair — never a heat on parameters that are
+    not valid."""
+    decision = run([(0.0, house(zone(3)))], params)[0]
     assert decision.outcome is Outcome.DEFER
     assert decision.reason is HouseReason.BAD_PARAMS
 
 
-def test_deferring_keeps_the_burn_history_and_drops_the_debounce() -> None:
-    decisions = run([(0.0, house(zone(1))), (600.0, house(zone(0))), (700.0, house())])
-    assert decisions[2].outcome is Outcome.DEFER
-    assert decisions[2].state == HouseState(heating=True, since=0.0, quiet_since=None)
+@pytest.mark.parametrize("heating", [True, False])
+def test_every_defer_leaves_the_state_as_given(heating: bool) -> None:
+    """Negative: bad parameters, no clock, VT unknown, no readable zone — the plugin does not judge
+    and forgets nothing."""
+    state = HouseState(heating=heating)
+    cases = [
+        (house(zone(3)), replace(P, ignores=-1.0), 0.0),
+        (house(zone(3)), P, math.nan),
+        (house(zone(3), allowed=None), P, 0.0),
+        (house(), P, 0.0),
+    ]
+    for given, params, now in cases:
+        decision = decide(state, given, params, now)
+        assert decision.outcome is Outcome.DEFER
+        assert decision.state == state
 
 
-def test_a_clock_that_goes_back_restarts_the_timers() -> None:
-    """Negative: never a negative burn; the minimum burn counts again from the jump."""
-    params = replace(P, off_debounce_s=0.0)
-    decisions = run(
-        [
-            (5000.0, house(zone(1))),
-            (10.0, house(zone(0))),
-            (129.0, house(zone(0))),
-            (130.0, house(zone(0))),
-        ],
-        params,
-    )
-    assert outcomes(decisions) == ["heat", "heat", "heat", "idle"]
+def test_deferring_keeps_the_state() -> None:
+    """VT decides while the plugin cannot judge; the plugin's own flag stays as it was."""
+    decisions = run([(0.0, house(zone(1))), (700.0, house())])
+    assert outcomes(decisions) == ["heat", "defer"]
+    assert decisions[1].reason is HouseReason.NO_ZONE_DATA
+    assert decisions[1].state == HouseState(heating=True)
+
+
+def test_deferring_keeps_the_power_criterion_held() -> None:
+    """The state kept over a defer is what holds VT's power criterion between P_off and P_on."""
+
+    def at(demand: float, allowed: object = True) -> HouseInput:
+        return house(zone(0, demand=demand, power_w=2000.0), allowed=allowed)
+
+    decisions = run([(0.0, at(0.5)), (1.0, at(0.5, allowed=None)), (2.0, at(0.3))], POWER)
+    assert outcomes(decisions) == ["heat", "defer", "heat"]
+    assert decisions[1].reason is HouseReason.VT_UNKNOWN
+    assert decisions[2].reason is HouseReason.POWER
+
+
+def test_a_clock_that_goes_back_changes_nothing() -> None:
+    """Negative: with no timer, a time that jumps back restarts nothing and holds nothing."""
+    calling, quiet = house(zone(1)), house(zone(0))
+    decisions = run([(5000.0, calling), (10.0, quiet), (11.0, calling)])
+    assert outcomes(decisions) == ["heat", "idle", "heat"]
 
 
 def test_the_input_and_state_are_never_changed() -> None:

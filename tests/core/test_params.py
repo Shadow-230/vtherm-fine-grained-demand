@@ -28,7 +28,7 @@ def test_the_defaults_are_the_draft_values() -> None:
     assert (zone.wait_shortfall_k, zone.wait_s) == (0.5, 1200.0)
     assert (zone.level2_shortfall_k, zone.level3_shortfall_k, zone.level_s) == (1.0, 2.0, 300.0)
     house = HouseParams()
-    assert (house.ignores, house.off_debounce_s, house.min_burn_s) == (0.0, 180.0, 120.0)
+    assert house.ignores == 0.0
     assert house.power_on_w is None
     assert house.power_off_w is None
     assert (house.rogue_share, house.rogue_window_s) == (0.7, 3600.0)
@@ -84,19 +84,63 @@ def test_contradictory_zone_values_are_named(changes: dict[str, Any], errors: li
         ("ignores", -1),
         ("ignores", 5.5),
         ("ignores", math.nan),
-        ("off_debounce_s", -1),
-        ("off_debounce_s", 601),
-        ("min_burn_s", 601),
-        ("min_off_s", -5),
-        ("min_off_s", 1801),
+        ("ignores", math.inf),
+        ("ignores", "1"),
+        ("ignores", True),
+        ("ignores", None),
         ("rogue_share", 0.0),
         ("rogue_share", 1.01),
+        ("rogue_share", math.nan),
         ("rogue_window_s", 0),
+        ("rogue_window_s", 86401),
         ("rogue_window_s", "3600"),
     ],
 )
 def test_a_wrong_house_value_is_named(field: str, value: Any) -> None:
+    """Negative: wrong type, range, NaN or infinity — only the field is named, nothing raises."""
     assert house_errors(replace(HouseParams(), **{field: value})) == [field]
+
+
+def test_the_zone_has_the_nine_parameters_of_the_contract() -> None:
+    assert tuple(ZoneParams.__dataclass_fields__) == (
+        "weight",
+        "request_on",
+        "request_off",
+        "wait_shortfall_k",
+        "wait_s",
+        "level2_shortfall_k",
+        "level3_shortfall_k",
+        "level_s",
+        "level_release_k",
+    )
+
+
+def test_the_house_has_no_boiler_timer() -> None:
+    """The boiler's run times are Smart Boiler's or the boiler's own: no parameter, no alias."""
+    assert tuple(HouseParams.__dataclass_fields__) == (
+        "ignores",
+        "power_on_w",
+        "power_off_w",
+        "rogue_share",
+        "rogue_window_s",
+    )
+    for old in ("off_debounce_s", "min_burn_s", "min_off_s"):
+        with pytest.raises(TypeError):
+            HouseParams(**{old: 60.0})
+
+
+def test_each_house_error_is_named_once_in_field_order() -> None:
+    """Negative: everything wrong at once — each field once, in the order the dataclass lists."""
+    params = HouseParams(
+        ignores=-1.0, power_on_w=-1.0, power_off_w=-2.0, rogue_share=0.0, rogue_window_s=0.0
+    )
+    assert house_errors(params) == [
+        "ignores",
+        "power_on_w",
+        "power_off_w",
+        "rogue_share",
+        "rogue_window_s",
+    ]
 
 
 @pytest.mark.parametrize(
