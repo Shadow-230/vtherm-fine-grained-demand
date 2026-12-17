@@ -27,11 +27,12 @@ The shortfall grades 2 and 3 (``level2_shortfall_k``, ``level3_shortfall_k`` hel
 information only: they never enter the request.
 
 A zone that is off, has its window open, has wrong parameters or no usable clock is known: no
-request, every timer cleared. A zone that is stale or has no data is unknown: it asks nothing at
-once, but its state is kept for less than ``persist_s``, so a short gap neither starts nor
-restarts its timers — except the opening, which every gap restarts. The same holds for one signal
-alone: an unknown demand or shortfall asks nothing from the rules that use it, whose state is kept
-for less than ``persist_s``. A value of the wrong type, out of range, NaN or infinite is unknown —
+request, every timer cleared. A zone that is stale, has no data, or whose mode or window is
+unknown is unknown: it asks nothing at once, but its state is kept for less than ``persist_s``, so
+a short gap neither starts nor restarts its timers — except the opening, which every gap
+restarts. The same holds for one signal alone: an unknown demand or shortfall asks nothing from
+the rules that use it, whose state is kept for less than ``persist_s``; a whole-zone gap counts
+as both signals unknown. A value of the wrong type, out of range, NaN or infinite is unknown —
 never read as a full valve or a cold zone. Every value is a draft until the simulator (P3).
 """
 
@@ -77,9 +78,10 @@ class ZoneInput:
     """What is known of a zone at one moment, as read from VT (P4)."""
 
     heating_allowed: object
-    """True when VT lets the zone heat (heat mode, not stopped by VT); anything else blocks."""
+    """True when VT lets the zone heat (heat mode, not stopped by VT); False blocks; anything else
+    is unknown."""
     window_open: object
-    """False when the window is shut; anything else blocks."""
+    """False when the window is shut; True blocks; anything else is unknown."""
     fresh: object
     """True when the data are recent; anything else makes the zone unknown."""
     demand: object
@@ -256,11 +258,29 @@ def _without_shortfall(state: ZoneState) -> ZoneState:
 
 
 def _unknown(state: ZoneState, params: ZoneParams, now: float) -> ZoneState:
-    """A stale zone or one without data: its state kept under ``persist_s``, cleared from it."""
+    """A stale zone or one without data: its state kept under ``persist_s``, cleared from it.
+
+    The spell counts as both signals unknown: each signal keeps its own unknown clock if it has
+    one, else starts it with the spell's, and a signal unknown for ``persist_s`` loses its rules'
+    state (its clock kept).
+    """
     since = _start(state.unknown_since, now)
     if now - since >= params.persist_s:
         return ZoneState(unknown_since=since)
-    return replace(_pause(state, now), unknown_since=since, open_since=None)
+    kept = replace(_pause(state, now), unknown_since=since, open_since=None)
+    demand_since = _signal_since(state.demand_unknown_since, since, now)
+    if now - demand_since >= params.persist_s:
+        kept = _without_demand(kept)
+    shortfall_since = _signal_since(state.shortfall_unknown_since, since, now)
+    if now - shortfall_since >= params.persist_s:
+        kept = _without_shortfall(kept)
+    return replace(kept, demand_unknown_since=demand_since, shortfall_unknown_since=shortfall_since)
+
+
+def _signal_since(previous: float | None, since: float, now: float) -> float:
+    """A signal's unknown clock in a whole-zone spell: kept if set and not later than ``now``,
+    else the spell's start."""
+    return previous if previous is not None and previous <= now else since
 
 
 def _new_window(state: ZoneState, demand: float, now: float) -> ZoneState:
@@ -360,11 +380,12 @@ def step_zone(state: ZoneState, given: ZoneInput, params: ZoneParams, now: objec
     clock = _finite(now)
     if clock is None:
         return _blocked(Block.NO_CLOCK, demand, shortfall, opening_known, ZoneState())
-    if given.heating_allowed is not True:
+    if given.heating_allowed is False:
         return _blocked(Block.ZONE_OFF, demand, shortfall, opening_known, ZoneState())
-    if given.window_open is not False:
+    if given.window_open is True:
         return _blocked(Block.WINDOW_OPEN, demand, shortfall, opening_known, ZoneState())
-    if given.fresh is not True:
+    known = given.heating_allowed is True and given.window_open is False
+    if given.fresh is not True or not known:
         kept = _unknown(state, params, clock)
         return _blocked(Block.STALE, demand, shortfall, opening_known, kept)
     if demand is None and shortfall is None:

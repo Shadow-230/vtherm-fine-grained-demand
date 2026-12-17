@@ -72,7 +72,7 @@ class HouseParams:
     power_on_w: float | None = None
     """VT's power criterion, kept: on once Σ power × demand reaches this, held. Draft until P3."""
     power_off_w: float | None = None
-    """…off once it falls below this, held. Both None: the criterion is off. Draft until P3."""
+    """…off once it falls below this (at least 1 W), held. Both None: off. Draft until P3."""
     persist_s: float = 300.0
     """How long the power criterion's change must hold; a defer's grace. Draft until P3."""
     rogue_share: float = 0.7
@@ -173,7 +173,7 @@ def house_errors(params: HouseParams) -> list[str]:
     on, off = params.power_on_w, params.power_off_w
     if on is not None or off is not None:
         on_w = _within(on, 1.0, 1e6) if on is not None else None
-        off_w = _within(off, 0.0, 1e6) if off is not None else None
+        off_w = _within(off, 1.0, 1e6) if off is not None else None
         if on_w is None:
             errors.append("power_on_w")
         if off_w is None or (on_w is not None and off_w >= on_w):
