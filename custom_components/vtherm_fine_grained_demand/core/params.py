@@ -3,6 +3,9 @@
 The defaults are the draft values of plan-0.1, to be settled in the simulator (P3, O4, O5).
 Times are in seconds, temperatures in kelvin of difference, demand as a fraction 0–1, power in
 watts. A check names every field that is wrong; it never raises, whatever it is given.
+
+The boiler's run times — a minimum burn, a minimum rest, a delay before stopping, a starts
+budget — are not this plugin's: they are Smart Boiler's or the boiler's own.
 """
 
 from __future__ import annotations
@@ -39,13 +42,7 @@ class HouseParams:
     """How the zones' requests become the boiler's call."""
 
     ignores: float = 0.0
-    """The weighted requests must exceed this to start the boiler (G36's "ignores")."""
-    off_debounce_s: float = 180.0
-    """The boiler stops only after this long without requests (G36)."""
-    min_burn_s: float = 120.0
-    """Once lit, the boiler burns at least this long."""
-    min_off_s: float = 180.0
-    """Once stopped, the boiler rests at least this long."""
+    """The weighted requests must exceed this to call the boiler (G36's "ignores")."""
     power_on_w: float | None = None
     """VT's power criterion, kept: the boiler starts once Σ(power × demand) reaches this…"""
     power_off_w: float | None = None
@@ -102,9 +99,6 @@ def house_errors(params: HouseParams) -> list[str]:
     """The fields of ``params`` that are wrong, in their order; empty when all are right."""
     checks = {
         "ignores": (0.0, 5.0),
-        "off_debounce_s": (0.0, 600.0),
-        "min_burn_s": (0.0, 600.0),
-        "min_off_s": (0.0, 1800.0),
         "rogue_share": (0.01, 1.0),
         "rogue_window_s": (60.0, 86400.0),
     }
