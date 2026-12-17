@@ -1,10 +1,20 @@
-"""One zone's request: demand with hysteresis, the bounded wait, the shortfall levels, and the
-zone's hard limits. A zone is one VT thermostat."""
+"""One zone's request: demand with hysteresis, the bounded wait, the lasting demand, the moderate
+shortfall, the real opening, the power criterion's demand, the shortfall grades (information) and
+the zone's hard limits. A zone is one VT thermostat.
+
+Written from plan-0.1 item B (§5, §6.2, §8.2), not from the code. Every limit is a draft until the
+simulator (P3): the cases run at the plan's default values. Times are in seconds, a step every
+60 s unless a case says otherwise. Where a mean sits exactly at a limit, one interval per window
+is read (the demand at the window's start and at its end), because a sum of many float intervals
+is not exact.
+"""
 
 from __future__ import annotations
 
+import dataclasses
 import math
-from collections.abc import Sequence
+import random
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -12,21 +22,38 @@ import pytest
 
 from custom_components.vtherm_fine_grained_demand.core.params import ZoneParams
 from custom_components.vtherm_fine_grained_demand.core.zone import (
+    CYCLE_MAX_S,
+    CYCLE_MIN_S,
+    HIGHEST_C,
+    LOWEST_C,
     Block,
     Reason,
     ZoneInput,
     ZoneResult,
     ZoneState,
+    cycle_of,
     step_zone,
 )
 
 P = ZoneParams()
+FULL_ONLY = replace(P, lasting=False, partial_shortfall=False)  # only demand and the wait ask
+WAIT = FULL_ONLY  # the bounded wait's cases: demand 0.0, so only the wait can ask
+LAST = replace(P, partial_shortfall=False)  # the lasting demand alone (and the full rules)
+PART = replace(P, lasting=False)  # the moderate shortfall alone (and the full rules)
+SLOW = replace(P, opening_s=180.0)
 
 
 def reading(**changes: Any) -> ZoneInput:
-    """A zone that may heat, fresh, at its setpoint, its valve shut."""
+    """A zone that may heat, fresh, at its setpoint, demand 0, its emitter open, a 10-min cycle."""
     base = ZoneInput(
-        heating_allowed=True, window_open=False, fresh=True, demand=0.0, current=21.0, target=21.0
+        heating_allowed=True,
+        window_open=False,
+        fresh=True,
+        demand=0.0,
+        current=21.0,
+        target=21.0,
+        opening=True,
+        cycle_s=600.0,
     )
     return replace(base, **changes)
 
@@ -42,7 +69,29 @@ def run(steps: Sequence[tuple[float, ZoneInput]], params: ZoneParams = P) -> lis
     return results
 
 
-# -- the contract's names --------------------------------------------------------------------
+def by_time(
+    steps: Sequence[tuple[float, ZoneInput]], params: ZoneParams = P
+) -> dict[float, ZoneResult]:
+    """As ``run``, keyed by the step's time (the times must differ)."""
+    return dict(zip((t for t, _ in steps), run(steps, params), strict=True))
+
+
+def times(stop: float, step: float = 60.0, start: float = 0.0) -> list[float]:
+    """``start``, ``start + step``, … up to and including ``stop``."""
+    return [start + step * i for i in range(round((stop - start) / step) + 1)]
+
+
+def asks(results: Sequence[ZoneResult]) -> list[float]:
+    return [result.request for result in results]
+
+
+def series(
+    stop: float, make: Callable[[float], ZoneInput], step: float = 60.0, start: float = 0.0
+) -> list[tuple[float, ZoneInput]]:
+    return [(t, make(t)) for t in times(stop, step, start)]
+
+
+# -- the contract's names ----------------------------------------------------------------------
 
 
 def test_the_blocks_are_exactly_the_six_of_the_contract() -> None:
@@ -56,47 +105,826 @@ def test_the_blocks_are_exactly_the_six_of_the_contract() -> None:
     ]
 
 
-# -- demand with hysteresis ------------------------------------------------------------------
+def test_the_reasons_are_exactly_the_five_of_the_contract() -> None:
+    assert [reason.value for reason in Reason] == [
+        "none",
+        "demand",
+        "waited",
+        "lasting_demand",
+        "partial_shortfall",
+    ]
+    assert not hasattr(Reason, "SHORTFALL")  # the grades no longer ask
+
+
+def test_the_input_result_and_state_have_the_contracts_fields_in_order() -> None:
+    assert [f.name for f in dataclasses.fields(ZoneInput)] == [
+        "heating_allowed",
+        "window_open",
+        "fresh",
+        "demand",
+        "current",
+        "target",
+        "opening",
+        "cycle_s",
+    ]
+    assert [f.name for f in dataclasses.fields(ZoneResult)] == [
+        "request",
+        "reason",
+        "open",
+        "opening_known",
+        "grade",
+        "blocked",
+        "demand",
+        "shortfall",
+        "power_demand",
+        "waiting_s",
+        "state",
+    ]
+    assert [f.name for f in dataclasses.fields(ZoneState)] == [
+        "requesting",
+        "cold_since",
+        "dip_since",
+        "waited",
+        "warm_since",
+        "lasting",
+        "lasting_start",
+        "lasting_at",
+        "lasting_last",
+        "lasting_area",
+        "lasting_known_s",
+        "partial",
+        "partial_since",
+        "eligible",
+        "open_since",
+        "level2_since",
+        "level3_since",
+        "grade",
+        "unknown_since",
+        "demand_unknown_since",
+        "shortfall_unknown_since",
+    ]
+
+
+def test_a_new_state_holds_nothing() -> None:
+    state = ZoneState()
+    for field in dataclasses.fields(ZoneState):
+        value = getattr(state, field.name)
+        assert value in (None, False, 0, 0.0), field.name
+    assert state.lasting_area == 0.0
+    assert state.lasting_known_s == 0.0
+    assert state.grade == 0
+
+
+def test_the_cycle_limits_are_vts_one_to_a_thousand_minutes() -> None:
+    assert CYCLE_MIN_S == 60.0
+    assert CYCLE_MAX_S == 60000.0
+    assert (LOWEST_C, HIGHEST_C) == (-40.0, 60.0)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (60.0, 60.0),
+        (600, 600.0),
+        (2700.0, 2700.0),
+        (60000.0, 60000.0),
+        (60000, 60000.0),
+        (59.99, None),
+        (60000.01, None),
+        (0, None),
+        (-600.0, None),
+        (math.nan, None),
+        (math.inf, None),
+        (-math.inf, None),
+        ("600", None),
+        (True, None),
+        (False, None),
+        (None, None),
+        ([600], None),
+        (10**400, None),
+        (-(10**400), None),
+    ],
+)
+def test_a_cycle_is_a_finite_number_within_vts_range(value: object, expected: float | None) -> None:
+    """Negative: text, a bool, NaN, infinity, out of VT's 1–1000 min are no cycle."""
+    assert cycle_of(value) == expected
+
+
+# -- demand with hysteresis (G36) ----------------------------------------------------------------
 
 
 def test_demand_starts_a_request_at_95_percent_and_holds_it_down_to_10() -> None:
     demands = [0.5, 0.94, 0.95, 0.5, 0.10, 0.09, 0.5]
-    results = run([(float(i), reading(demand=d)) for i, d in enumerate(demands)])
-    assert [r.level for r in results] == [0, 0, 1, 1, 1, 0, 0]
-    assert results[2].reason is Reason.DEMAND
-    assert results[5].reason is Reason.NONE
+    results = run([(60.0 * i, reading(demand=d)) for i, d in enumerate(demands)], FULL_ONLY)
+    assert asks(results) == [0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0]
+    assert [r.reason for r in results] == [
+        Reason.NONE,
+        Reason.NONE,
+        Reason.DEMAND,
+        Reason.DEMAND,
+        Reason.DEMAND,
+        Reason.NONE,
+        Reason.NONE,
+    ]
 
 
 def test_a_zone_at_weight_zero_still_reports_its_request() -> None:
     """The weight acts in the house's sum, not here: the zone's own state stays visible."""
     result = run([(0.0, reading(demand=1.0))], replace(P, weight=0.0))[0]
-    assert result.level == 1
+    assert result.request == 1.0
 
 
-# -- the bounded wait ------------------------------------------------------------------------
+def test_the_result_reports_what_it_read() -> None:
+    result = run([(0.0, reading(demand=0.4, current=20.5, target=21.0))])[0]
+    assert result.demand == 0.4
+    assert result.shortfall == pytest.approx(0.5)
+    assert result.blocked is None
+
+
+# -- the bounded wait ----------------------------------------------------------------------------
+
+COLD = {"current": 20.5}  # 0.5 K short (exact in binary)
+DIP = {"current": 20.75}  # 0.25 K short, under both limits of the pair
+SHALLOW = {"current": 20.65}  # about 0.35 K short: between wait_off_k and wait_on_k
 
 
 def test_a_zone_short_by_half_a_kelvin_for_20_minutes_asks_whatever_its_valve() -> None:
-    """#2345's lesson: a cold zone held at a low valve opening must still be served."""
-    cold = reading(demand=0.19, current=20.5)
-    results = run([(0.0, cold), (1199.0, cold), (1200.0, cold)])
-    assert [r.level for r in results] == [0, 0, 1]
+    """VT #2345's lesson: a cold zone held at a low valve opening must still be served."""
+    cold = reading(demand=0.19, **COLD)
+    results = run([(0.0, cold), (1199.0, cold), (1200.0, cold)], WAIT)
+    assert asks(results) == [0.0, 0.0, 1.0]
     assert results[2].reason is Reason.WAITED
     assert results[1].waiting_s == 1199.0
+    assert results[2].waiting_s == 1200.0
     assert results[2].shortfall == pytest.approx(0.5)
 
 
-def test_the_wait_starts_again_once_the_zone_is_warm_enough() -> None:
-    cold, warm = reading(current=20.4), reading(current=20.8)
-    results = run([(0.0, cold), (1000.0, warm), (1100.0, cold), (2299.0, cold), (2300.0, cold)])
-    assert [r.level for r in results] == [0, 0, 0, 0, 1]
-    assert results[1].waiting_s == 0.0
+def test_a_zone_short_by_less_than_the_limit_never_waits() -> None:
+    results = run(series(3600, lambda t: reading(current=20.51)), WAIT)
+    assert all(r.request == 0.0 for r in results)
+    assert all(r.reason is Reason.NONE for r in results)
 
 
-# -- the shortfall levels --------------------------------------------------------------------
+def test_before_asking_a_dip_held_five_minutes_restarts_the_wait() -> None:
+    """The dip under ``wait_on_k`` runs from 60 and has held 300 s at 360: the wait restarted, and
+    0.35 K never starts it again — ``wait_off_k`` plays no part before the wait has asked."""
+    results = run(series(1200, lambda t: reading(**(COLD if t == 0 else SHALLOW))), WAIT)
+    assert all(r.request == 0.0 for r in results)
+    assert all(r.reason is Reason.NONE for r in results)
 
 
-def test_a_large_shortfall_held_5_minutes_asks_twice_then_three_times() -> None:
+def test_before_asking_a_short_dip_does_not_stop_the_clock() -> None:
+    """A dip of 120 s (600 to 720) is under the persistence: the wait still ends at 1200."""
+    results = by_time(series(1260, lambda t: reading(**(DIP if 600 <= t <= 720 else COLD))), WAIT)
+    assert all(results[t].request == 0.0 for t in times(1140))
+    assert results[1200.0].request == 1.0
+    assert results[1200.0].reason is Reason.WAITED
+    assert results[1260.0].request == 1.0
+
+
+def test_before_asking_a_dip_held_300_seconds_restarts_the_wait() -> None:
+    """The dip from 600 held to 900 (300 s) restarts the wait: it asks 1200 s after the first step
+    back over 0.5 K (at 960), not at 1200."""
+    results = by_time(series(2400, lambda t: reading(**(DIP if 600 <= t <= 900 else COLD))), WAIT)
+    assert all(results[t].request == 0.0 for t in times(2100))
+    assert results[2160.0].request == 1.0
+    assert results[2160.0].reason is Reason.WAITED
+    assert results[2160.0].waiting_s == 1200.0
+
+
+def test_a_dip_still_running_at_the_waits_end_asks_only_at_a_step_over_the_limit() -> None:
+    """0.4 K from 1140 to 1260: no request at 1200 or 1260 (the wait asks only at a step at or over
+    ``wait_on_k``), a request at 1320 — the dip, 120 s, did not restart it."""
+    results = by_time(
+        series(1380, lambda t: reading(current=20.6 if 1140 <= t <= 1260 else 20.5)), WAIT
+    )
+    assert [results[t].request for t in (1140.0, 1200.0, 1260.0)] == [0.0, 0.0, 0.0]
+    assert results[1320.0].request == 1.0
+    assert results[1320.0].reason is Reason.WAITED
+    assert results[1380.0].request == 1.0
+
+
+def test_after_asking_the_deadband_holds_the_request() -> None:
+    """From ``WAITED``, 0.35 K for an hour (between ``wait_off_k`` and ``wait_on_k``) still asks."""
+    steps = series(1200, lambda t: reading(**COLD)) + series(
+        1260 + 3600, lambda t: reading(**SHALLOW), start=1260
+    )
+    results = run(steps, WAIT)
+    assert results[20].request == 1.0
+    assert all(r.request == 1.0 and r.reason is Reason.WAITED for r in results[20:])
+
+
+def test_after_asking_the_release_needs_the_shortfall_under_the_limit_for_five_minutes() -> None:
+    steps = [
+        *series(1200, lambda t: reading(**COLD)),
+        (1260.0, reading(**DIP)),
+        (1559.0, reading(**DIP)),
+        (1560.0, reading(**DIP)),
+        (1620.0, reading(**COLD)),
+        (2819.0, reading(**COLD)),
+        (2820.0, reading(**COLD)),
+    ]
+    results = run(steps, WAIT)
+    assert asks(results)[-6:] == [1.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    # released at 1560 (300 s under 0.3 K); the wait began afresh at 1620 and asks 1200 s later
+    assert results[-4].waiting_s == 0.0
+    assert results[-1].waiting_s == 1200.0
+
+
+def test_after_asking_a_release_dip_that_is_interrupted_starts_over() -> None:
+    steps = [
+        *series(1200, lambda t: reading(**COLD)),
+        (1260.0, reading(**DIP)),
+        (1500.0, reading(**DIP)),
+        (1560.0, reading(**SHALLOW)),  # back between the limits: the pending release is dropped
+        (1620.0, reading(**DIP)),
+        (1919.0, reading(**DIP)),
+        (1920.0, reading(**DIP)),
+    ]
+    results = run(steps, WAIT)
+    assert asks(results)[-6:] == [1.0, 1.0, 1.0, 1.0, 1.0, 0.0]
+
+
+def test_the_wait_with_no_persistence_restarts_on_one_dip_and_releases_on_one_step() -> None:
+    """``persist_s`` 0: one step under ``wait_on_k`` before asking restarts the wait (with the
+    default 300 s the same 60-s dip changes nothing); once asked, the first step under
+    ``wait_off_k`` releases it."""
+    dipping = [
+        (0.0, reading(**COLD)),
+        (60.0, reading(current=20.6)),
+        (120.0, reading(**COLD)),
+        (1200.0, reading(**COLD)),
+        (1320.0, reading(**COLD)),
+    ]
+    assert asks(run(dipping, WAIT)) == [0.0, 0.0, 0.0, 1.0, 1.0]
+    assert asks(run(dipping, replace(WAIT, persist_s=0.0))) == [0.0, 0.0, 0.0, 0.0, 1.0]
+    asked = [*series(1200, lambda t: reading(**COLD)), (1260.0, reading(**DIP))]
+    assert asks(run(asked, replace(WAIT, persist_s=0.0)))[-2:] == [1.0, 0.0]
+
+
+# -- the lasting demand --------------------------------------------------------------------------
+
+
+def lread(demand: object, cycle: object = 2700.0, **more: Any) -> ZoneInput:
+    """A warm zone with a 45-min cycle (the lasting demand's window), as ``reading`` otherwise."""
+    return reading(demand=demand, cycle_s=cycle, **more)
+
+
+def lasting(
+    demand: Callable[[float], object], stop: float, cycle: object = 2700.0
+) -> dict[float, ZoneResult]:
+    """The zone warm, a step every minute, the demand as a function of the time."""
+    return by_time(series(stop, lambda t: lread(demand(t), cycle)), LAST)
+
+
+def test_a_demand_of_30_percent_read_over_a_whole_window_asks_half() -> None:
+    """One interval per window: the mean is exactly the limit and the limit is inclusive."""
+    held = run([(0.0, lread(0.30)), (2700.0, lread(0.30))], LAST)
+    assert asks(held) == [0.0, 0.5]
+    assert held[1].reason is Reason.LASTING_DEMAND
+
+
+def test_a_lasting_demand_waits_for_the_windows_end() -> None:
+    early = run([(0.0, lread(0.30)), (2699.0, lread(0.30))], LAST)
+    assert asks(early) == [0.0, 0.0]
+
+
+def test_the_lasting_demand_is_the_mean_not_the_minimum() -> None:
+    """0.28 and 0.58 alternating at every step: the mean (about 0.43) counts, though half the
+    steps are under 0.30."""
+    results = lasting(lambda t: 0.28 if int(t / 60) % 2 == 0 else 0.58, 2700)
+    assert all(results[t].request == 0.0 for t in times(2640))
+    assert results[2700.0].request == 0.5
+    assert results[2700.0].reason is Reason.LASTING_DEMAND
+
+
+def test_a_demand_just_under_the_limit_never_becomes_lasting() -> None:
+    results = lasting(lambda t: 0.29, 3 * 3600)
+    assert all(r.request == 0.0 for r in results.values())
+
+
+def _after_a_lasting_window(rest: Callable[[float], float]) -> Callable[[float], float]:
+    """0.40 for the first window (to 2640), then ``rest``: lasting from 2700."""
+    return lambda t: 0.40 if t <= 2640 else rest(t)
+
+
+def test_a_lasting_demand_is_released_on_the_mean_of_the_next_window() -> None:
+    """0.02 and 0.12 alternating (mean 0.07, under 0.10): asks half until the window's end."""
+    results = lasting(
+        _after_a_lasting_window(lambda t: 0.02 if int((t - 2700) / 60) % 2 == 0 else 0.12), 5400
+    )
+    assert results[2700.0].request == 0.5
+    assert all(results[t].request == 0.5 for t in times(5340, start=2700))
+    assert results[5400.0].request == 0.0
+    assert results[5400.0].reason is Reason.NONE
+
+
+def test_a_constant_low_demand_releases_at_the_windows_end() -> None:
+    results = lasting(_after_a_lasting_window(lambda t: 0.05), 5400)
+    assert all(results[t].request == 0.5 for t in times(5340, start=2700))
+    assert results[5400.0].request == 0.0
+
+
+def test_a_mean_at_the_release_limit_keeps_the_request() -> None:
+    """0.10 read at a window's start and end: the mean is not under ``lasting_off``."""
+    steps = [(0.0, lread(0.40)), (2700.0, lread(0.10)), (5400.0, lread(0.10))]
+    assert asks(run(steps, LAST)) == [0.0, 0.5, 0.5]
+
+
+def test_a_brief_low_spell_does_not_release_a_lasting_demand() -> None:
+    """0.05 for 600 s inside a window of 0.40: the mean (about 0.32) is over 0.10."""
+    results = lasting(_after_a_lasting_window(lambda t: 0.05 if 3300 <= t <= 3840 else 0.40), 5400)
+    assert results[2700.0].request == 0.5
+    assert results[5400.0].request == 0.5
+
+
+@pytest.mark.parametrize(
+    ("cycle", "first", "second", "ends"),
+    [
+        (60.0, 299.0, 300.0, "persist"),  # the window is the persistence, 300 s
+        (120.0, 299.0, 300.0, "persist"),
+        (60000.0, 59999.0, 60000.0, "cycle"),  # the valid upper end
+        (600, 599.0, 600.0, "cycle"),
+        (2700, 2699.0, 2700.0, "cycle"),  # a whole number of seconds
+    ],
+)
+def test_the_window_is_the_longer_of_the_cycle_and_the_persistence(
+    cycle: float, first: float, second: float, ends: str
+) -> None:
+    """A 1-min cycle must not make a 1-min "lasting" demand: the window is ``persist_s`` then."""
+    early = run([(0.0, lread(0.40, cycle)), (first, lread(0.40, cycle))], LAST)
+    assert asks(early) == [0.0, 0.0]
+    done = run([(0.0, lread(0.40, cycle)), (second, lread(0.40, cycle))], LAST)
+    assert asks(done) == [0.0, 0.5]
+
+
+def test_a_longer_persistence_lengthens_the_window() -> None:
+    long_persist = replace(LAST, persist_s=900.0)
+    early = run([(0.0, reading(demand=0.40)), (899.0, reading(demand=0.40))], long_persist)
+    done = run([(0.0, reading(demand=0.40)), (900.0, reading(demand=0.40))], long_persist)
+    assert asks(early) == [0.0, 0.0]
+    assert asks(done) == [0.0, 0.5]
+
+
+@pytest.mark.parametrize(
+    "cycle",
+    [None, 0, 59, 59.99, 60001, -600.0, math.nan, math.inf, "2700", True, False, [], 10**400],
+)
+def test_a_wrong_cycle_gives_no_lasting_demand_but_the_other_rules_work(cycle: object) -> None:
+    """Negative: a cycle that is no number, out of VT's range, NaN or a bool — never a lasting
+    request, no block, and the full rules still ask."""
+    quiet = run(
+        [(t, reading(demand=0.40, cycle_s=cycle)) for t in (0.0, 2700.0, 5400.0, 10800.0)], LAST
+    )
+    assert asks(quiet) == [0.0, 0.0, 0.0, 0.0]
+    assert all(r.blocked is None and r.reason is Reason.NONE for r in quiet)
+    assert quiet[-1].state.lasting is False
+    assert quiet[-1].state.lasting_start is None
+    loud = run([(0.0, reading(demand=1.0, cycle_s=cycle))], LAST)[0]
+    assert (loud.request, loud.reason) == (1.0, Reason.DEMAND)
+    cold = run([(0.0, reading(cycle_s=cycle, **COLD)), (1200.0, reading(cycle_s=cycle, **COLD))])
+    assert asks(cold) == [0.0, 1.0]
+
+
+def test_switching_the_lasting_rule_off_asks_nothing_from_it() -> None:
+    off = replace(LAST, lasting=False)
+    results = run([(0.0, lread(0.40)), (2700.0, lread(0.40))], off)
+    assert asks(results) == [0.0, 0.0]
+    assert results[1].state.lasting is False
+    assert results[1].state.lasting_start is None
+    assert results[1].state.lasting_area == 0.0
+
+
+def test_a_lasting_demand_is_cleared_when_the_rule_is_switched_off_mid_run() -> None:
+    on = run([(0.0, lread(0.40)), (2700.0, lread(0.40))], LAST)
+    assert on[1].request == 0.5
+    switched_off = replace(LAST, lasting=False)
+    off = step_zone(on[1].state, lread(0.40), switched_off, 2760.0)
+    assert off.request == 0.0
+    assert off.state.lasting is False
+    assert off.state.lasting_start is None
+
+
+# -- one signal unknown (the demand, the shortfall) ------------------------------------------------
+
+
+def test_a_demand_unknown_for_one_step_neither_asks_nor_restarts_the_window() -> None:
+    """A window of 0.40 with the demand unknown at 1320: no request at 1320 and the window's end
+    unchanged — a restart at 1380 would give the request at 4080, not at 2700."""
+    results = lasting(lambda t: None if t == 1320.0 else 0.40, 2700)
+    assert results[1320.0].request == 0.0
+    assert results[1320.0].demand is None
+    assert results[1320.0].blocked is None
+    assert all(results[t].request == 0.0 for t in times(2640))
+    assert results[2700.0].request == 0.5
+
+
+def test_a_lasting_zone_asks_nothing_for_a_step_without_demand_then_asks_again() -> None:
+    """Lasting from 2700; the demand unknown at 3300: no request that step, half the next, and the
+    window still ends at 5400 (a restart at 3360 would end it at 6060)."""
+    results = lasting(lambda t: None if t == 3300.0 else (0.40 if t <= 2640 else 0.05), 5400)
+    assert results[2700.0].request == 0.5
+    assert results[3240.0].request == 0.5
+    assert results[3300.0].request == 0.0
+    assert results[3360.0].request == 0.5
+    assert results[5340.0].request == 0.5
+    assert results[5400.0].request == 0.0
+
+
+def test_a_demand_unknown_for_less_than_the_persistence_keeps_the_window() -> None:
+    results = lasting(lambda t: None if 600 <= t <= 840 else 0.40, 2700)
+    assert results[2700.0].request == 0.5
+
+
+def test_a_demand_unknown_for_the_persistence_restarts_the_window() -> None:
+    """Unknown from 600 to 900 (300 s): the lasting window starts afresh at 960 and ends at 3660."""
+    results = lasting(lambda t: None if 600 <= t <= 900 else 0.40, 3660)
+    assert all(results[t].request == 0.0 for t in times(3600))
+    assert results[3660.0].request == 0.5
+
+
+def test_a_held_demand_request_survives_a_demand_unknown_for_one_step() -> None:
+    steps = [
+        (0.0, reading(demand=0.95)),
+        (60.0, reading(demand=None)),
+        (120.0, reading(demand=0.5)),
+    ]
+    results = run(steps, FULL_ONLY)
+    assert asks(results) == [1.0, 0.0, 1.0]
+    assert [r.reason for r in results] == [Reason.DEMAND, Reason.NONE, Reason.DEMAND]
+
+
+def test_a_held_demand_request_is_kept_under_five_minutes_and_cleared_from_five() -> None:
+    def case(last_unknown: float) -> list[float]:
+        unknown = [(t, reading(demand=None)) for t in (60.0, last_unknown)]
+        return asks(
+            run(
+                [(0.0, reading(demand=0.95)), *unknown, (last_unknown + 1.0, reading(demand=0.5))],
+                FULL_ONLY,
+            )
+        )
+
+    assert case(359.0) == [1.0, 0.0, 0.0, 1.0]  # unknown for 299 s: kept
+    assert case(360.0) == [1.0, 0.0, 0.0, 0.0]  # unknown for 300 s: cleared
+
+
+@pytest.mark.parametrize("value", [None, math.nan, math.inf, 45.0, "0.9", True])
+def test_a_wrong_demand_is_an_unknown_demand_for_the_rules_that_hold_state(value: object) -> None:
+    steps = [
+        (0.0, reading(demand=0.95)),
+        (60.0, reading(demand=value)),
+        (120.0, reading(demand=0.5)),
+    ]
+    assert asks(run(steps, FULL_ONLY)) == [1.0, 0.0, 1.0]
+
+
+def test_a_shortfall_unknown_for_one_step_keeps_the_wait() -> None:
+    """Inside a 0.5 K wait the zone's temperature is unknown at 600: no request that step, the
+    wait still ends at 1200 (``cold_since`` kept)."""
+    results = by_time(series(1260, lambda t: reading(current=None if t == 600 else 20.5)), WAIT)
+    assert results[600.0].request == 0.0
+    assert results[600.0].shortfall is None
+    assert results[600.0].waiting_s == 0.0
+    assert results[1140.0].request == 0.0
+    assert (results[1200.0].request, results[1200.0].reason) == (1.0, Reason.WAITED)
+
+
+def test_a_waited_request_survives_a_shortfall_unknown_for_one_step() -> None:
+    results = by_time(series(1380, lambda t: reading(current=None if t == 1260 else 20.5)), WAIT)
+    assert results[1200.0].request == 1.0
+    assert results[1260.0].request == 0.0
+    assert results[1320.0].request == 1.0
+    assert results[1320.0].reason is Reason.WAITED
+
+
+def test_a_shortfall_unknown_for_five_minutes_starts_the_wait_afresh() -> None:
+    results = by_time(
+        series(2160, lambda t: reading(current=None if 600 <= t <= 900 else 20.5)), WAIT
+    )
+    assert all(results[t].request == 0.0 for t in times(2100))
+    assert (results[2160.0].request, results[2160.0].reason) == (1.0, Reason.WAITED)
+
+
+def test_a_shortfall_unknown_for_a_step_keeps_a_moderate_shortfall() -> None:
+    results = by_time(series(480, lambda t: reading(current=None if t == 360 else 20.6)), PART)
+    assert results[300.0].request == 0.5
+    assert results[360.0].request == 0.0
+    assert results[420.0].request == 0.5
+    assert results[420.0].reason is Reason.PARTIAL_SHORTFALL
+
+
+def test_the_grade_reads_zero_while_the_shortfall_is_unknown() -> None:
+    steps = [
+        (0.0, reading(current=19.9)),
+        (300.0, reading(current=19.9)),
+        (360.0, reading(current=None)),
+        (420.0, reading(current=19.9)),
+    ]
+    results = run(steps)
+    assert [r.grade for r in results] == [0, 2, 0, 2]
+    assert results[2].power_demand == 0.0
+    assert results[2].waiting_s == 0.0
+
+
+def test_with_no_persistence_one_unknown_step_clears_that_signals_rules() -> None:
+    no_wait = replace(FULL_ONLY, persist_s=0.0)
+    demand_steps = [
+        (0.0, reading(demand=0.95)),
+        (60.0, reading(demand=None)),
+        (120.0, reading(demand=0.5)),
+    ]
+    assert asks(run(demand_steps, no_wait)) == [1.0, 0.0, 0.0]
+    results = by_time(series(1860, lambda t: reading(current=None if t == 600 else 20.5)), no_wait)
+    assert results[1200.0].request == 0.0
+    assert results[1800.0].request == 0.0
+    assert results[1860.0].request == 1.0
+
+
+# -- contradictory input ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("changes", "block"),
+    [
+        ({"heating_allowed": False}, Block.ZONE_OFF),
+        ({"window_open": True}, Block.WINDOW_OPEN),
+    ],
+)
+def test_a_zone_off_or_with_its_window_open_counts_nothing_whatever_its_emitter_says(
+    changes: dict[str, Any], block: Block
+) -> None:
+    """Negative: the emitter reads open and the demand is 0.9, yet the zone is off or its window
+    is open: no request, not open, no power demand."""
+    result = step_zone(
+        ZoneState(), reading(demand=0.9, current=20.0, opening=True, **changes), P, 0.0
+    )
+    assert result.blocked is block
+    assert result.request == 0.0
+    assert result.reason is Reason.NONE
+    assert result.open is False
+    assert result.opening_known is True
+    assert result.power_demand == 0.0
+    assert result.grade == 0
+
+
+def test_an_open_emitter_in_a_warm_zone_asks_and_adds_nothing() -> None:
+    """Contradictory: the emitter is open, the demand 0, the zone 0.2 K above its setpoint."""
+    result = step_zone(ZoneState(), reading(demand=0.0, current=21.2, opening=True), P, 0.0)
+    assert result.request == 0.0
+    assert result.reason is Reason.NONE
+    assert result.power_demand == 0.0
+    assert result.open is True
+    assert result.shortfall == pytest.approx(-0.2)
+
+
+# -- the moderate shortfall -----------------------------------------------------------------------
+
+
+def current_reading(current: Callable[[float], float]) -> Callable[[float], ZoneInput]:
+    return lambda t: reading(current=current(t))
+
+
+def test_a_moderate_shortfall_held_five_minutes_asks_half() -> None:
+    held = by_time(series(300, lambda t: reading(current=20.7)), PART)
+    assert all(held[t].request == 0.0 for t in times(240))
+    assert (held[300.0].request, held[300.0].reason) == (0.5, Reason.PARTIAL_SHORTFALL)
+    early = run([(0.0, reading(current=20.7)), (299.0, reading(current=20.7))], PART)
+    assert asks(early) == [0.0, 0.0]
+
+
+def test_a_shortfall_under_the_limit_asks_nothing_however_long() -> None:
+    results = run(series(1100, lambda t: reading(current=20.71)), PART)
+    assert all(r.request == 0.0 for r in results)
+
+
+def test_a_moderate_shortfall_interrupted_starts_its_five_minutes_again() -> None:
+    results = by_time(series(600, lambda t: reading(current=20.8 if t == 240 else 20.7)), PART)
+    assert all(results[t].request == 0.0 for t in times(540))
+    assert results[600.0].request == 0.5
+
+
+def test_a_moderate_shortfall_is_released_only_under_its_off_limit_held_five_minutes() -> None:
+    def current(t: float) -> float:
+        if t <= 300:
+            return 20.7  # 0.3 K: asks from 300
+        if t < 3000:
+            return 20.8  # 0.2 K: between the limits, still asks
+        return 20.95  # 0.05 K: under the off limit
+
+    results = by_time(series(3600, current_reading(current)), PART)
+    assert results[300.0].request == 0.5
+    assert all(results[t].request == 0.5 for t in times(2940, start=300))
+    assert all(results[t].request == 0.5 for t in times(3240, start=3000))
+    assert results[3300.0].request == 0.0
+    assert results[3300.0].reason is Reason.NONE
+
+
+def test_a_pending_release_is_dropped_when_the_shortfall_comes_back() -> None:
+    def current(t: float) -> float:
+        if t <= 300:
+            return 20.7
+        return 20.8 if t == 480 else 20.95
+
+    results = by_time(series(900, current_reading(current)), PART)
+    assert results[300.0].request == 0.5
+    assert results[780.0].request == 0.5  # the pending release restarted at 540
+    assert results[840.0].request == 0.0
+
+
+def test_the_moderate_shortfall_can_be_switched_off() -> None:
+    off = replace(P, lasting=False, partial_shortfall=False)
+    results = run(series(1100, lambda t: reading(current=20.7)), off)
+    assert all(r.request == 0.0 for r in results)
+    assert results[-1].state.partial is False
+    assert results[-1].state.partial_since is None
+
+
+# -- precedence ----------------------------------------------------------------------------------
+
+
+def test_the_demand_wins_over_the_wait() -> None:
+    results = run(series(1200, lambda t: reading(demand=1.0, current=20.4)))
+    assert all(r.request == 1.0 and r.reason is Reason.DEMAND for r in results)
+
+
+def test_the_lasting_demand_wins_over_the_moderate_shortfall() -> None:
+    """Demand 0.4 and 0.4 K short: the shortfall asks first (300 s), the lasting demand at the
+    window's end (2700 s) and takes the reason."""
+    results = by_time(series(2700, lambda t: reading(demand=0.4, current=20.6, cycle_s=2700.0)))
+    assert results[240.0].request == 0.0
+    assert results[300.0].reason is Reason.PARTIAL_SHORTFALL
+    assert results[2640.0].reason is Reason.PARTIAL_SHORTFALL
+    assert results[2700.0].reason is Reason.LASTING_DEMAND
+    assert results[2700.0].request == 0.5
+
+
+def test_a_full_rule_beats_a_partial_one() -> None:
+    """Demand 0.4 and 0.5 K short, cycle 600 s: half from 300, lasting from 600, full (the
+    wait) at 1200."""
+    results = by_time(series(1260, lambda t: reading(demand=0.4, **COLD)))
+    assert results[300.0].reason is Reason.PARTIAL_SHORTFALL
+    assert results[600.0].reason is Reason.LASTING_DEMAND
+    assert results[1140.0].reason is Reason.LASTING_DEMAND
+    assert (results[1200.0].request, results[1200.0].reason) == (1.0, Reason.WAITED)
+    assert max(r.request for r in results.values()) == 1.0
+
+
+# -- the real opening -----------------------------------------------------------------------------
+
+
+def test_with_no_delay_a_zone_is_open_with_its_emitter_and_closed_at_once() -> None:
+    steps = [
+        (0.0, reading(demand=0.5, cycle_s=300.0, opening=True)),
+        (60.0, reading(demand=0.5, cycle_s=300.0, opening=False)),
+        (120.0, reading(demand=0.5, cycle_s=300.0, opening=True)),
+    ]
+    results = run(steps)
+    assert [r.open for r in results] == [True, False, True]
+    assert [r.opening_known for r in results] == [True, True, True]
+
+
+def test_with_a_delay_the_emitter_must_stay_open_for_it() -> None:
+    steps = [
+        (0.0, reading(opening=True)),
+        (179.0, reading(opening=True)),
+        (180.0, reading(opening=True)),
+        (200.0, reading(opening=False)),  # closed at once
+        (260.0, reading(opening=True)),
+        (439.0, reading(opening=True)),
+        (440.0, reading(opening=True)),  # 180 s after the new start
+    ]
+    assert [r.open for r in run(steps, SLOW)] == [False, False, True, False, False, False, True]
+
+
+@pytest.mark.parametrize("unknown", [None, "on", 1, 1.0, "true", 0, "", [True]])
+def test_an_unknown_opening_is_not_open_and_is_not_known(unknown: object) -> None:
+    """Negative: anything but ``True`` or ``False`` — None, text, a number — is unknown, which
+    is never read as open."""
+    result = run([(0.0, reading(opening=unknown, demand=1.0))])[0]
+    assert result.open is False
+    assert result.opening_known is False
+    assert result.blocked is None
+
+
+def test_an_unknown_opening_restarts_the_delay() -> None:
+    steps = [
+        (0.0, reading(opening=True)),
+        (100.0, reading(opening=None)),
+        (200.0, reading(opening=True)),
+        (379.0, reading(opening=True)),
+        (380.0, reading(opening=True)),
+    ]
+    assert [r.open for r in run(steps, SLOW)] == [False, False, False, False, True]
+
+
+def test_the_closed_emitter_is_known_and_not_open() -> None:
+    result = run([(0.0, reading(opening=False))])[0]
+    assert (result.open, result.opening_known) == (False, True)
+
+
+def test_the_opening_does_not_change_the_request() -> None:
+    """A zone asking through a closed or unknown phase still reports its request."""
+    for opening in (False, None, "on"):
+        full = run([(0.0, reading(demand=1.0, opening=opening))])[0]
+        assert (full.request, full.reason, full.open) == (1.0, Reason.DEMAND, False)
+    for opening in (False, None):
+        half = run(
+            [
+                (0.0, reading(demand=0.4, opening=opening, cycle_s=600.0)),
+                (600.0, reading(demand=0.4, opening=opening)),
+            ],
+            LAST,
+        )[1]
+        assert (half.request, half.reason, half.open) == (0.5, Reason.LASTING_DEMAND, False)
+
+
+# -- the power criterion's demand ----------------------------------------------------------------
+
+
+def power_of(*readings: ZoneInput, params: ZoneParams = P) -> list[float]:
+    return [r.power_demand for r in run([(60.0 * i, g) for i, g in enumerate(readings)], params)]
+
+
+def test_a_zone_short_of_its_setpoint_by_the_margin_counts_its_demand() -> None:
+    assert power_of(reading(demand=0.6, current=20.9)) == [0.6]  # 0.1 K short
+    assert power_of(reading(demand=0.6, current=20.91)) == [0.0]  # 0.09 K short
+    assert power_of(reading(demand=0.6, current=21.0)) == [0.0]  # at its setpoint
+    assert power_of(reading(demand=0.6, current=21.5)) == [0.0]  # warmer than its setpoint
+
+
+def test_a_zone_counted_stays_counted_until_it_is_above_its_setpoint() -> None:
+    results = power_of(
+        reading(demand=0.6, current=20.9),
+        reading(demand=0.6, current=21.0),  # 0.0 K: still counted
+        reading(demand=0.6, current=21.02),  # above: not counted
+        reading(demand=0.6, current=20.95),  # 0.05 K: under the "on" margin, not counted again
+        reading(demand=0.6, current=20.9),
+    )
+    assert results == [0.6, 0.6, 0.0, 0.0, 0.6]
+
+
+def test_the_power_margin_follows_its_parameters() -> None:
+    wide = replace(P, power_short_on_k=0.5, power_short_off_k=0.2)
+    results = power_of(
+        reading(demand=0.6, current=20.7),  # 0.3 K: under the "on" margin
+        reading(demand=0.6, current=20.5),  # 0.5 K: counted
+        reading(demand=0.6, current=20.75),  # 0.25 K: held
+        reading(demand=0.6, current=20.85),  # 0.15 K: under the "off" margin
+        params=wide,
+    )
+    assert results == [0.0, 0.6, 0.6, 0.0]
+
+
+def test_the_power_demand_does_not_depend_on_the_opening() -> None:
+    """The house applies the opening; the zone reports the demand it would count."""
+    assert power_of(reading(demand=0.6, current=20.9, opening=False)) == [0.6]
+    assert power_of(reading(demand=0.6, current=20.9, opening=None)) == [0.6]
+
+
+def test_an_unknown_shortfall_or_demand_counts_nothing() -> None:
+    assert power_of(reading(demand=0.6, current=None)) == [0.0]
+    assert power_of(reading(demand=0.6, target="21")) == [0.0]
+    assert power_of(reading(demand=None, current=20.9)) == [0.0]
+    assert power_of(reading(demand=math.nan, current=20.9)) == [0.0]
+    results = power_of(
+        reading(demand=0.6, current=20.9),
+        reading(demand=None, current=20.9),
+        reading(demand=0.6, current=20.9),
+    )
+    assert results == [0.6, 0.0, 0.6]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"heating_allowed": False},
+        {"heating_allowed": None},
+        {"window_open": True},
+        {"window_open": None},
+        {"fresh": False},
+        {"fresh": None},
+        {"demand": None, "current": None},
+    ],
+)
+def test_a_blocked_zone_adds_no_power(changes: dict[str, Any]) -> None:
+    """A zone that is off, has its window open, is stale or unknown counts nothing — though
+    it may still be readable at the house (A's §13)."""
+    given = reading(**{"demand": 0.6, "current": 20.5, **changes})
+    result = step_zone(ZoneState(), given, P, 0.0)
+    assert result.blocked is not None
+    assert result.power_demand == 0.0
+
+
+def test_wrong_parameters_or_clock_add_no_power() -> None:
+    given = reading(demand=0.6, current=20.5)
+    assert step_zone(ZoneState(), given, replace(P, weight=-1.0), 0.0).power_demand == 0.0
+    assert step_zone(ZoneState(), given, P, math.nan).power_demand == 0.0
+
+
+# -- the shortfall grades (information only) -----------------------------------------------------
+
+
+def test_a_large_shortfall_held_five_minutes_is_grade_two_then_three_and_asks_half() -> None:
     results = run(
         [
             (0.0, reading(current=19.9)),
@@ -105,23 +933,51 @@ def test_a_large_shortfall_held_5_minutes_asks_twice_then_three_times() -> None:
             (610.0, reading(current=18.9)),
         ]
     )
-    assert [r.level for r in results] == [0, 2, 2, 3]
-    assert results[1].reason is Reason.SHORTFALL
+    assert [r.grade for r in results] == [0, 2, 2, 3]
+    # the grade informs; the request is the moderate shortfall's half
+    assert asks(results) == [0.0, 0.5, 0.5, 0.5]
+    assert results[1].reason is Reason.PARTIAL_SHORTFALL
 
 
-def test_a_level_is_released_only_below_its_threshold_less_the_release() -> None:
+def test_a_grade_is_never_a_request() -> None:
+    results = run(series(1500, lambda t: reading(current=18.5)))
+    assert all(r.grade in (0, 2, 3) for r in results)
+    assert results[5].grade == 3
+    assert all(r.request in (0.0, 0.5, 1.0) for r in results)
+    assert results[5].request == 0.5
+    assert results[20].request == 1.0  # the bounded wait, at 1200 s
+    assert results[20].grade == 3
+
+
+def test_a_shortfall_of_half_a_kelvin_is_no_grade() -> None:
+    results = run(series(1500, lambda t: reading(**COLD)))
+    assert all(r.grade == 0 for r in results)
+
+
+def test_a_grade_is_released_only_below_its_threshold_less_the_release() -> None:
     results = run(
         [
             (0.0, reading(current=19.9)),
             (300.0, reading(current=19.9)),
             (400.0, reading(current=20.25)),  # 0.75 K: within the release of 0.3 K, still 2
-            (500.0, reading(current=20.35)),  # 0.65 K: released; short of 0.5 K for 500 s only
+            (500.0, reading(current=20.35)),  # 0.65 K: released
         ]
     )
-    assert [r.level for r in results] == [0, 2, 2, 0]
+    assert [r.grade for r in results] == [0, 2, 2, 0]
 
 
-def test_a_brief_dip_does_not_raise_the_level() -> None:
+def test_grade_three_falls_back_to_two_when_released() -> None:
+    results = run(
+        [
+            (0.0, reading(current=18.9)),
+            (300.0, reading(current=18.9)),
+            (400.0, reading(current=19.5)),  # 1.5 K: under 2.0 less 0.3, over level 2
+        ]
+    )
+    assert [r.grade for r in results] == [0, 3, 2]
+
+
+def test_a_brief_dip_does_not_raise_the_grade() -> None:
     results = run(
         [
             (0.0, reading(current=19.5)),
@@ -129,31 +985,29 @@ def test_a_brief_dip_does_not_raise_the_level() -> None:
             (300.0, reading(current=21.0)),
         ]
     )
-    assert [r.level for r in results] == [0, 0, 0]
+    assert [r.grade for r in results] == [0, 0, 0]
 
 
-# -- the zone's hard limits ------------------------------------------------------------------
+# -- the zone's known hard limits ------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
     ("changes", "block"),
     [
         ({"heating_allowed": False}, Block.ZONE_OFF),
-        ({"window_open": True}, Block.WINDOW_OPEN),
-        ({"fresh": False}, Block.STALE),
         ({"heating_allowed": None}, Block.ZONE_OFF),
+        ({"heating_allowed": 1}, Block.ZONE_OFF),
+        ({"window_open": True}, Block.WINDOW_OPEN),
         ({"window_open": None}, Block.WINDOW_OPEN),
         ({"window_open": "off"}, Block.WINDOW_OPEN),
-        ({"fresh": 1}, Block.STALE),
-        ({"demand": None, "current": None}, Block.NO_DATA),
-        ({"demand": None, "target": None}, Block.NO_DATA),
+        ({"window_open": 0}, Block.WINDOW_OPEN),
     ],
 )
-def test_a_hard_limit_ends_the_request_at_once_and_clears_the_timers(
+def test_a_known_limit_ends_the_request_at_once_and_clears_every_timer(
     changes: dict[str, Any], block: Block
 ) -> None:
-    """Negative: off, window open, stale, an unknown or wrongly typed flag, no data at all —
-    never a request, and no wait carried over when the limit lifts."""
+    """Negative: off, window open, an unknown or wrongly typed flag — never a request, the state
+    cleared, and no wait carried over when the limit lifts."""
     short = reading(demand=1.0, current=18.0)
     results = run(
         [
@@ -163,70 +1017,405 @@ def test_a_hard_limit_ends_the_request_at_once_and_clears_the_timers(
             (600.0, reading(demand=0.5, current=20.4)),
         ]
     )
-    assert results[1].level == 3
-    assert results[2].level == 0
+    assert results[1].request == 1.0
+    assert results[1].grade == 3
+    assert results[2].request == 0.0
     assert results[2].blocked is block
     assert results[2].state == ZoneState()
-    assert results[3].level == 0
+    assert results[3].request == 0.0
     assert results[3].waiting_s == 0.0
+    assert results[3].blocked is None
 
 
-# -- wrong input -----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("changes", "block"),
+    [
+        ({"heating_allowed": False}, Block.ZONE_OFF),
+        ({"window_open": True}, Block.WINDOW_OPEN),
+    ],
+)
+def test_a_blocked_zone_reports_nothing_asked_nothing_open(
+    changes: dict[str, Any], block: Block
+) -> None:
+    for opening in (True, False, None):
+        result = step_zone(
+            ZoneState(waited=True, requesting=True),
+            reading(demand=0.9, current=20.0, opening=opening, **changes),
+            P,
+            100.0,
+        )
+        assert result.blocked is block
+        assert result.request == 0.0
+        assert result.reason is Reason.NONE
+        assert result.open is False
+        assert result.opening_known is (opening is not None)
+        assert (result.grade, result.power_demand, result.waiting_s) == (0, 0.0, 0.0)
+        assert result.state == ZoneState()
 
 
-@pytest.mark.parametrize("demand", [math.nan, math.inf, -0.01, 1.01, 45.0, "0.9", True])
-def test_a_wrong_demand_is_unknown_never_a_full_valve(demand: object) -> None:
-    """Negative: a percentage passed as 45 (not 0.45) must not read as a wide-open valve."""
-    result = run([(0.0, reading(demand=demand))])[0]
-    assert result.demand is None
-    assert result.level == 0
-    assert result.blocked is None  # the temperatures still serve the bounded wait
+def test_wrong_parameters_end_the_request_and_clear_the_state() -> None:
+    """Negative: a zone whose parameters are wrong asks for nothing and says so."""
+    full = run([(0.0, reading(demand=1.0, current=15.0))], replace(P, request_off=0.99))[0]
+    assert full.request == 0.0
+    assert full.blocked is Block.BAD_PARAMS
+    assert full.state == ZoneState()
+    for bad in (
+        replace(P, lasting="yes"),
+        replace(P, persist_s=-1.0),
+        replace(P, opening_s=math.nan),
+    ):
+        result = run([(0.0, reading(demand=1.0))], bad)[0]
+        assert (result.request, result.blocked) == (0.0, Block.BAD_PARAMS)
 
 
-@pytest.mark.parametrize("value", [math.nan, -math.inf, -60.0, 75.0, "20", None, False])
-def test_a_wrong_temperature_gives_no_shortfall(value: object) -> None:
-    for field in ("current", "target"):
-        result = run([(0.0, reading(**{field: value}, demand=1.0))])[0]
-        assert result.shortfall is None
-        assert result.level == 1  # the valve still asks
-
-
-def test_swapped_temperatures_are_no_shortfall() -> None:
-    """Negative: the setpoint below the zone's temperature is a warm zone, not a cold one."""
-    result = run([(0.0, reading(current=23.0, target=19.0))] * 1)[0]
-    assert result.shortfall == pytest.approx(-4.0)
-    assert result.level == 0
-
-
-@pytest.mark.parametrize("now", [math.nan, math.inf, "0", None])
+@pytest.mark.parametrize("now", [math.nan, math.inf, -math.inf, "0", None, True, 10**400])
 def test_a_wrong_clock_ends_the_request(now: Any) -> None:
     """Negative: without a usable time no timer can be trusted."""
     state = run([(0.0, reading(demand=1.0))])[0].state
     result = step_zone(state, reading(demand=1.0), P, now)
-    assert result.level == 0
+    assert result.request == 0.0
     assert result.blocked is Block.NO_CLOCK
+    assert result.open is False
     assert result.state == ZoneState()
 
 
-def test_a_clock_that_goes_back_restarts_the_timers() -> None:
-    """Negative: a time earlier than a timer's start restarts that timer, never a negative wait
-    and never an instant level."""
-    short = reading(current=20.4)
-    results = run([(5000.0, short), (100.0, short), (1299.0, short), (1300.0, short)])
-    assert [r.level for r in results] == [0, 0, 0, 1]
+def test_the_blocks_are_checked_in_the_contracts_order() -> None:
+    """Mixed-up: every limit at once — the first of the list is the one reported."""
+    everything = reading(
+        heating_allowed=False, window_open=True, fresh=False, demand=None, current=None
+    )
+    bad = replace(P, weight=-1.0)
+    assert step_zone(ZoneState(), everything, bad, math.nan).blocked is Block.BAD_PARAMS
+    assert step_zone(ZoneState(), everything, P, math.nan).blocked is Block.NO_CLOCK
+    assert step_zone(ZoneState(), everything, P, 0.0).blocked is Block.ZONE_OFF
+    allowed = replace(everything, heating_allowed=True)
+    assert step_zone(ZoneState(), allowed, P, 0.0).blocked is Block.WINDOW_OPEN
+    shut = replace(allowed, window_open=False)
+    assert step_zone(ZoneState(), shut, P, 0.0).blocked is Block.STALE
+    assert step_zone(ZoneState(), replace(shut, fresh=True), P, 0.0).blocked is Block.NO_DATA
+
+
+# -- unknown: stale, no data -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("changes", "block"),
+    [
+        ({"fresh": False}, Block.STALE),
+        ({"fresh": 1}, Block.STALE),
+        ({"fresh": None}, Block.STALE),
+        ({"fresh": "yes"}, Block.STALE),
+        ({"demand": None, "current": None}, Block.NO_DATA),
+        ({"demand": None, "target": None}, Block.NO_DATA),
+        ({"demand": math.nan, "current": "20"}, Block.NO_DATA),
+        ({"demand": 45.0, "target": math.inf}, Block.NO_DATA),
+        ({"demand": True, "current": None, "target": None}, Block.NO_DATA),
+    ],
+)
+def test_an_unknown_zone_asks_nothing_at_once_and_is_not_open(
+    changes: dict[str, Any], block: Block
+) -> None:
+    given = reading(**{"demand": 1.0, "current": 18.0, "opening": True, **changes})
+    result = step_zone(ZoneState(), given, P, 0.0)
+    assert result.blocked is block
+    assert result.request == 0.0
+    assert result.reason is Reason.NONE
+    assert result.open is False
+    assert result.opening_known is True
+    assert (result.grade, result.power_demand, result.waiting_s) == (0, 0.0, 0.0)
+
+
+def test_an_unknown_zone_reports_what_it_could_read() -> None:
+    result = step_zone(ZoneState(), reading(fresh=False, demand=0.4, **COLD), P, 0.0)
+    assert result.blocked is Block.STALE
+    assert result.demand == 0.4
+    assert result.shortfall == pytest.approx(0.5)
+
+
+def test_a_short_stale_gap_keeps_the_wait() -> None:
+    """A 60-s gap at 600 inside a 0.5 K wait: the zone asks nothing that step and still asks at
+    1200 (the timer kept)."""
+    results = by_time(series(1200, lambda t: reading(fresh=t != 600, **COLD)), WAIT)
+    assert results[600.0].blocked is Block.STALE
+    assert results[600.0].request == 0.0
+    assert results[600.0].state.cold_since == 0.0
+    assert results[600.0].state.unknown_since == 600.0
+    assert results[660.0].state.unknown_since is None
+    assert all(results[t].request == 0.0 for t in times(1140))
+    assert (results[1200.0].request, results[1200.0].reason) == (1.0, Reason.WAITED)
+
+
+def test_a_stale_step_inside_a_lasting_window_does_not_restart_it() -> None:
+    results = by_time(
+        series(2700, lambda t: reading(fresh=t != 1320, demand=0.40, cycle_s=2700.0)), LAST
+    )
+    assert results[1320.0].blocked is Block.STALE
+    assert all(results[t].request == 0.0 for t in times(2640))
+    assert results[2700.0].request == 0.5
+
+
+def test_a_stale_spell_of_five_minutes_starts_the_wait_again() -> None:
+    results = by_time(series(2160, lambda t: reading(fresh=not 600 <= t <= 900, **COLD)), WAIT)
+    assert results[900.0].state == ZoneState(unknown_since=600.0)
+    assert all(results[t].request == 0.0 for t in times(2100))
+    assert results[2160.0].request == 1.0
+
+
+def test_a_stale_spell_just_under_the_persistence_keeps_the_wait() -> None:
+    steps = [
+        *series(840, lambda t: reading(fresh=not 600 <= t <= 840, **COLD)),
+        (1200.0, reading(**COLD)),
+    ]
+    results = run(steps, WAIT)
+    assert results[-1].request == 1.0  # unknown for 240 s: the wait kept
+
+
+def test_with_a_delay_every_gap_restarts_the_opening() -> None:
+    """Gaps reset the opening: re-proved after any gap (with a zero delay this costs nothing)."""
+    results = by_time(series(540, lambda t: reading(fresh=t != 240, opening=True)), SLOW)
+    assert results[180.0].open is True
+    assert results[240.0].open is False
+    assert [results[t].open for t in (300.0, 360.0, 420.0)] == [False, False, False]
+    assert results[480.0].open is True
+    free = by_time(series(540, lambda t: reading(fresh=t != 240, opening=True)), P)
+    assert free[300.0].open is True
+
+
+def test_with_no_persistence_every_gap_clears_the_zone() -> None:
+    no_wait = replace(WAIT, persist_s=0.0)
+    results = by_time(series(1860, lambda t: reading(fresh=t != 600, **COLD)), no_wait)
+    assert results[600.0].state == ZoneState(unknown_since=600.0)
+    assert results[1200.0].request == 0.0
+    assert results[1800.0].request == 0.0
+    assert results[1860.0].request == 1.0
+
+
+# -- wrong input ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "demand", [math.nan, math.inf, -math.inf, -0.01, 1.01, 45.0, "0.9", True, False, 10**400]
+)
+def test_a_wrong_demand_is_unknown_never_a_full_valve(demand: object) -> None:
+    """Negative: a percentage passed as 45 (not 0.45) must not read as a wide-open valve; and no
+    lasting demand builds on it."""
+    results = run(series(2700, lambda t: reading(demand=demand, cycle_s=2700.0)), LAST)
+    assert all(r.demand is None for r in results)
+    assert all(r.request == 0.0 for r in results)
+    assert all(r.blocked is None for r in results)  # the temperatures still serve the wait
+
+
+@pytest.mark.parametrize(
+    "value", [math.nan, -math.inf, math.inf, -60.0, 75.0, "20", None, False, True, 10**400]
+)
+def test_a_wrong_temperature_gives_no_shortfall(value: object) -> None:
+    for field in ("current", "target"):
+        results = run(series(1500, lambda t, f=field: reading(**{f: value}, demand=1.0)))
+        assert all(r.shortfall is None for r in results)
+        assert all(r.request == 1.0 and r.reason is Reason.DEMAND for r in results)  # valve asks
+        assert all(r.power_demand == 0.0 for r in results)
+        assert all(r.grade == 0 for r in results)
+
+
+@pytest.mark.parametrize("value", [math.nan, -60.0, 75.0, "20", None, False, 10**400])
+def test_a_wrong_temperature_starts_no_wait_and_no_partial_request(value: object) -> None:
+    for field in ("current", "target"):
+        results = run(series(1500, lambda t, f=field: reading(**{f: value})))
+        assert all(r.request == 0.0 and r.blocked is None for r in results)
+
+
+def test_swapped_temperatures_are_no_shortfall() -> None:
+    """Negative: the setpoint below the zone's temperature is a warm zone, not a cold one."""
+    result = run([(0.0, reading(current=23.0, target=19.0))])[0]
+    assert result.shortfall == pytest.approx(-4.0)
+    assert result.request == 0.0
+    assert result.power_demand == 0.0
+
+
+def test_the_temperature_limits_are_inclusive() -> None:
+    assert run([(0.0, reading(current=LOWEST_C, target=21.0))])[0].shortfall == pytest.approx(61.0)
+    assert run([(0.0, reading(current=20.0, target=HIGHEST_C))])[0].shortfall == pytest.approx(40.0)
+    assert run([(0.0, reading(current=LOWEST_C - 0.1, target=21.0))])[0].shortfall is None
+    assert run([(0.0, reading(current=20.0, target=HIGHEST_C + 0.1))])[0].shortfall is None
+
+
+# -- the clock goes back ---------------------------------------------------------------------------
+
+
+def test_a_clock_that_goes_back_restarts_the_wait() -> None:
+    """Never a negative wait and never an instant request."""
+    results = run(
+        [
+            (5000.0, reading(**COLD)),
+            (100.0, reading(**COLD)),
+            (1299.0, reading(**COLD)),
+            (1300.0, reading(**COLD)),
+        ],
+        WAIT,
+    )
+    assert asks(results) == [0.0, 0.0, 0.0, 1.0]
     assert results[1].waiting_s == 0.0
 
 
-def test_wrong_parameters_end_the_request() -> None:
-    """Negative: a zone whose parameters are wrong asks for nothing and says so."""
-    result = run([(0.0, reading(demand=1.0, current=15.0))], replace(P, request_off=0.99))[0]
-    assert result.level == 0
-    assert result.blocked is Block.BAD_PARAMS
+def test_a_clock_that_goes_back_restarts_the_dip() -> None:
+    """The dip begun at 5000 restarts at 100 and holds 300 s at 400, restarting the wait: it does
+    not ask at 1200 (the first wait's end) but 1200 s after 460."""
+    steps = [
+        (0.0, reading(**COLD)),
+        (5000.0, reading(current=20.6)),
+        *series(400, lambda t: reading(current=20.6), start=100),
+        *series(1660, lambda t: reading(**COLD), start=460),
+    ]
+    results = run(steps, WAIT)
+    asked = [(now, r.request) for (now, _), r in zip(steps, results, strict=True) if now >= 460]
+    assert all(request == 0.0 for now, request in asked if now < 1660)
+    assert asked[-1] == (1660.0, 1.0)
 
 
-def test_the_input_is_never_changed() -> None:
-    given = reading(demand=1.0)
-    state = ZoneState()
-    step_zone(state, given, P, 0.0)
-    assert given == reading(demand=1.0)
-    assert state == ZoneState()
+def test_a_clock_that_goes_back_restarts_the_release() -> None:
+    steps = [
+        *series(1200, lambda t: reading(**COLD)),
+        (5000.0, reading(**DIP)),
+        *series(400, lambda t: reading(**DIP), start=100),
+    ]
+    results = run(steps, WAIT)
+    assert results[20].request == 1.0
+    assert results[21].request == 1.0  # at 5000 the release only begins
+    after = {now: r.request for (now, _), r in zip(steps[22:], results[22:], strict=True)}
+    assert after[340.0] == 1.0
+    assert after[400.0] == 0.0  # 300 s after the restart at 100
+
+
+def test_a_clock_that_goes_back_restarts_the_lasting_window() -> None:
+    steps = [
+        (5000.0, reading(demand=0.4, cycle_s=2700.0)),
+        *series(2800, lambda t: reading(demand=0.4, cycle_s=2700.0), start=100),
+    ]
+    results = run(steps, LAST)
+    by_now = {now: r for (now, _), r in zip(steps[1:], results[1:], strict=True)}
+    assert results[0].request == 0.0
+    assert by_now[2740.0].request == 0.0
+    assert (by_now[2800.0].request, by_now[2800.0].reason) == (0.5, Reason.LASTING_DEMAND)
+
+
+def test_a_clock_that_goes_back_restarts_the_moderate_shortfall() -> None:
+    steps = [
+        (5000.0, reading(current=20.7)),
+        *series(400, lambda t: reading(current=20.7), start=100),
+    ]
+    results = run(steps, PART)
+    by_now = {now: r for (now, _), r in zip(steps[1:], results[1:], strict=True)}
+    assert by_now[340.0].request == 0.0
+    assert by_now[400.0].request == 0.5
+
+
+def test_a_clock_that_goes_back_restarts_the_delay_of_the_opening() -> None:
+    steps = [
+        (5000.0, reading(opening=True)),
+        *series(280, lambda t: reading(opening=True), start=100),
+    ]
+    results = run(steps, SLOW)
+    assert [r.open for r in results] == [False, False, False, False, True]
+
+
+def test_a_clock_that_goes_back_restarts_an_unknown_spell() -> None:
+    steps = [
+        (5000.0, reading(fresh=False)),
+        *series(400, lambda t: reading(fresh=False), start=100),
+    ]
+    results = run(steps, WAIT)
+    assert results[1].state == ZoneState(unknown_since=100.0)
+    assert results[-1].state == ZoneState(
+        unknown_since=100.0
+    )  # 300 s at 400: cleared, the start kept
+    assert all(r.request == 0.0 for r in results)
+
+
+def test_a_clock_that_goes_back_restarts_a_signals_unknown_spell() -> None:
+    demand = run([(5000.0, reading(demand=None)), (100.0, reading(demand=None))], WAIT)
+    assert demand[1].state.demand_unknown_since == 100.0
+    short = run([(5000.0, reading(current=None)), (100.0, reading(current=None))], WAIT)
+    assert short[1].state.shortfall_unknown_since == 100.0
+
+
+def test_a_clock_that_goes_back_never_gives_a_negative_wait() -> None:
+    results = run(
+        [(500.0, reading(**COLD)), (400.0, reading(**COLD)), (300.0, reading(**COLD))], WAIT
+    )
+    assert all(r.waiting_s >= 0.0 for r in results)
+    assert all(r.request == 0.0 for r in results)
+
+
+# -- never crashes, never decides wrong ----------------------------------------------------------
+
+ODD = {
+    "heating_allowed": [True, False, None, 1, "yes"],
+    "window_open": [False, True, None, 0, "off"],
+    "fresh": [True, False, None, 1],
+    "demand": [0.0, 0.3, 0.95, 1.0, None, math.nan, math.inf, -1.0, 45.0, "0.5", True, 10**400],
+    "current": [21.0, 20.0, 20.5, None, math.nan, -math.inf, 75.0, "20", False, -(10**400)],
+    "target": [21.0, 22.0, None, math.nan, "21", True],
+    "opening": [True, False, None, 1, "on", 0.5],
+    "cycle_s": [600.0, 2700.0, None, 0, math.nan, "x", True, 59, 1e9, 10**400],
+}
+
+
+def test_whatever_it_is_given_a_zone_decides_nothing_wrong() -> None:
+    """A seeded sample of odd inputs through six steps each, with the state carried over and the
+    clock now and then going back: no crash, and the request obeys the contract's invariants."""
+    rng = random.Random(20261217)
+    for _ in range(1500):
+        state = ZoneState()
+        now = 1000.0
+        for _step in range(6):
+            given = ZoneInput(**{name: rng.choice(values) for name, values in ODD.items()})
+            now += rng.choice([60.0, 60.0, 300.0, 1500.0, -600.0])
+            result = step_zone(state, given, P, now)
+            state = result.state
+            assert result.request in (0.0, 0.5, 1.0)
+            assert isinstance(result.reason, Reason)
+            assert (result.request == 0.0) is (result.reason is Reason.NONE)
+            assert result.waiting_s >= 0.0
+            assert 0.0 <= result.power_demand <= 1.0
+            assert result.grade in (0, 2, 3)
+            assert result.opening_known is (given.opening is True or given.opening is False)
+            if given.opening is not True:
+                assert result.open is False
+            if result.blocked is not None:
+                assert result.request == 0.0
+                assert result.open is False
+                assert result.power_demand == 0.0
+                assert result.grade == 0
+            if result.request > 0.0:
+                assert given.heating_allowed is True
+                assert given.window_open is False
+                assert given.fresh is True
+            if result.power_demand > 0.0:
+                assert result.demand is not None
+                assert result.shortfall is not None
+            if result.reason is Reason.DEMAND:
+                assert result.demand is not None
+            if result.reason in (Reason.WAITED, Reason.PARTIAL_SHORTFALL):
+                assert result.shortfall is not None
+            if result.reason in (Reason.LASTING_DEMAND, Reason.PARTIAL_SHORTFALL):
+                assert result.request == 0.5
+            if result.reason in (Reason.DEMAND, Reason.WAITED):
+                assert result.request == 1.0
+
+
+# -- purity ----------------------------------------------------------------------------------------
+
+
+def test_the_input_and_the_state_are_never_changed() -> None:
+    given = reading(demand=1.0, current=19.9)
+    state = run([(0.0, given), (300.0, given)])[-1].state
+    before = (replace(given), replace(state))
+    step_zone(state, given, P, 360.0)
+    step_zone(state, given, P, 360.0)
+    assert (given, state) == before
+
+
+def test_the_same_step_gives_the_same_result() -> None:
+    given = reading(demand=0.4, current=20.6, cycle_s=2700.0)
+    state = run(series(1200, lambda t: given), P)[-1].state
+    assert step_zone(state, given, P, 1260.0) == step_zone(state, given, P, 1260.0)
