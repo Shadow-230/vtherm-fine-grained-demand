@@ -1,12 +1,12 @@
 """The house's decision: does the boiler heat?
 
-The rooms' requests are weighted and summed (G36's importance multiplier); the boiler starts once
+The zones' requests are weighted and summed (G36's importance multiplier); the boiler starts once
 the sum exceeds ``ignores`` (G36), or once Σ(power × demand) reaches ``power_on_w`` (VT's power
 criterion, kept, with ``power_off_w`` below it). It stops only after ``off_debounce_s`` without
 either (G36), and never before ``min_burn_s``; once stopped it rests ``min_off_s``.
 
 Hard limits: VT stopped ends the burn at once, minimum burn or not. When the plugin cannot judge —
-VT's own state unknown, no room it can read, no usable clock, wrong parameters — it answers
+VT's own state unknown, no zone it can read, no usable clock, wrong parameters — it answers
 "defer": VT's own thresholds decide, the safety net the installer sets.
 """
 
@@ -18,10 +18,10 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from .params import HouseParams, house_errors
-from .room import Block, RoomResult, demand_of
+from .zone import Block, ZoneResult, demand_of
 
 UNREADABLE = frozenset({Block.BAD_PARAMS, Block.NO_CLOCK, Block.STALE, Block.NO_DATA})
-"""A room blocked for these is unknown; a room that is off or has its window open is known not
+"""A zone blocked for these is unknown; a zone that is off or has its window open is known not
 to need heat."""
 
 
@@ -45,30 +45,30 @@ class HouseReason(StrEnum):
     NO_REQUESTS = "no_requests"
     VT_STOPPED = "vt_stopped"
     VT_UNKNOWN = "vt_unknown"
-    NO_ROOM_DATA = "no_room_data"
+    NO_ZONE_DATA = "no_zone_data"
     NO_CLOCK = "no_clock"
     BAD_PARAMS = "bad_params"
 
 
 @dataclass(frozen=True, slots=True)
-class RoomCall:
-    """One room as the house sees it."""
+class ZoneCall:
+    """One zone as the house sees it."""
 
     level: object
-    """0–3, from the room's request."""
+    """0–3, from the zone's request."""
     weight: object
-    """The room's weight, 0–3."""
+    """The zone's weight, 0–3."""
     readable: object
-    """True when the plugin knows the room's state."""
+    """True when the plugin knows the zone's state."""
     demand: object
-    """The room's demand 0–1, for the power criterion."""
+    """The zone's demand 0–1, for the power criterion."""
     power_w: object
-    """The room's emitter power in watts, for the power criterion."""
+    """The zone's emitter power in watts, for the power criterion."""
 
 
 @dataclass(frozen=True, slots=True)
 class HouseInput:
-    rooms: Sequence[RoomCall]
+    zones: Sequence[ZoneCall]
     heating_allowed: object
     """True when VT lets the house heat (not stopped, central mode not off); False when it does
     not; anything else is unknown."""
@@ -92,9 +92,9 @@ class Decision:
     state: HouseState
 
 
-def call_of(result: RoomResult, weight: float, power_w: object = None) -> RoomCall:
-    """The house's view of a room's request."""
-    return RoomCall(
+def call_of(result: ZoneResult, weight: float, power_w: object = None) -> ZoneCall:
+    """The house's view of a zone's request."""
+    return ZoneCall(
         level=result.level,
         weight=weight,
         readable=result.blocked not in UNREADABLE,
@@ -110,7 +110,7 @@ def _finite(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def _weighted(call: RoomCall) -> float:
+def _weighted(call: ZoneCall) -> float:
     level, weight = call.level, _finite(call.weight)
     if isinstance(level, bool) or not isinstance(level, int) or not 0 <= level <= 3:
         return 0.0
@@ -119,7 +119,7 @@ def _weighted(call: RoomCall) -> float:
     return weight * level
 
 
-def _power(call: RoomCall) -> float:
+def _power(call: ZoneCall) -> float:
     demand, power = demand_of(call.demand), _finite(call.power_w)
     if demand is None or power is None or power < 0.0:
         return 0.0
@@ -143,7 +143,7 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
     since = state.since if state.since is None or state.since <= clock else clock
     quiet = state.quiet_since if state.quiet_since is None or state.quiet_since <= clock else clock
 
-    readable = [call for call in given.rooms if call.readable is True]
+    readable = [call for call in given.zones if call.readable is True]
     weighted = sum(_weighted(call) for call in readable)
     power = sum(_power(call) for call in readable)
 
@@ -155,7 +155,7 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
         return Decision(Outcome.DEFER, HouseReason.VT_UNKNOWN, weighted, power, kept)
     if not readable:
         kept = HouseState(state.heating, since, None)
-        return Decision(Outcome.DEFER, HouseReason.NO_ROOM_DATA, weighted, power, kept)
+        return Decision(Outcome.DEFER, HouseReason.NO_ZONE_DATA, weighted, power, kept)
 
     asked = weighted > params.ignores
     on_power = params.power_on_w is not None and power >= params.power_on_w
