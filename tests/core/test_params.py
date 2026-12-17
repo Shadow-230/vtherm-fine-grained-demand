@@ -1,7 +1,7 @@
 """The parameters of a zone and of the house: cautious defaults, and every value checked.
 
-Written from plan-0.1 item B (§6.1), not from the code. The values are drafts until the simulator
-(P3): the defaults below are the plan's, and a change of a draft changes them here too.
+Written from plan-0.1 items B and C (§6.1), not from the code. The values are drafts until the
+simulator (P3): the defaults below are the plan's, and a change of a draft changes them here too.
 """
 
 from __future__ import annotations
@@ -41,6 +41,7 @@ ZONE_FIELDS = (
     "level3_shortfall_k",
     "level_s",
     "level_release_k",
+    "settle_max_s",
 )
 HOUSE_FIELDS = (
     "call_on",
@@ -48,8 +49,12 @@ HOUSE_FIELDS = (
     "power_on_w",
     "power_off_w",
     "persist_s",
+    "start_delay_s",
     "rogue_share",
-    "rogue_window_s",
+    "rogue_hold_s",
+    "rogue_min_run_s",
+    "rogue_reset_run_s",
+    "never_s",
 )
 
 ZONE_DEFAULTS: dict[str, Any] = {
@@ -73,6 +78,7 @@ ZONE_DEFAULTS: dict[str, Any] = {
     "level3_shortfall_k": 2.0,
     "level_s": 300.0,
     "level_release_k": 0.3,
+    "settle_max_s": 3600.0,
 }
 HOUSE_DEFAULTS: dict[str, Any] = {
     "call_on": 1.0,
@@ -80,8 +86,12 @@ HOUSE_DEFAULTS: dict[str, Any] = {
     "power_on_w": None,
     "power_off_w": None,
     "persist_s": 300.0,
+    "start_delay_s": 0.0,
     "rogue_share": 0.7,
-    "rogue_window_s": 3600.0,
+    "rogue_hold_s": 3600.0,
+    "rogue_min_run_s": 144000.0,
+    "rogue_reset_run_s": 1440000.0,
+    "never_s": 7200.0,
 }
 
 BOOL_FIELDS = ("lasting", "partial_shortfall")
@@ -120,6 +130,7 @@ RANGES: dict[str, tuple[float, float, Changes, Changes]] = {
     "level3_shortfall_k": (0.2, 5.0, None, {}),
     "level_s": (0.0, 3600.0, {}, {}),
     "level_release_k": (0.0, 2.0, {}, {"level2_shortfall_k": 3.0, "level3_shortfall_k": 4.0}),
+    "settle_max_s": (0.0, 7200.0, {}, {}),
 }
 
 
@@ -137,8 +148,8 @@ def test_the_defaults_are_the_draft_values() -> None:
 def test_the_two_classes_list_exactly_the_contracts_fields_in_order() -> None:
     assert tuple(field.name for field in dataclasses.fields(ZoneParams)) == ZONE_FIELDS
     assert tuple(field.name for field in dataclasses.fields(HouseParams)) == HOUSE_FIELDS
-    assert len(ZONE_FIELDS) == 20
-    assert len(HOUSE_FIELDS) == 7
+    assert len(ZONE_FIELDS) == 21
+    assert len(HOUSE_FIELDS) == 11
 
 
 def test_the_renamed_fields_have_no_alias() -> None:
@@ -149,6 +160,15 @@ def test_the_renamed_fields_have_no_alias() -> None:
         HouseParams(**{"ignores": 0.0})
     assert not hasattr(ZoneParams(), "wait_shortfall_k")
     assert not hasattr(HouseParams(), "ignores")
+
+
+def test_the_rogue_window_is_gone_with_no_alias() -> None:
+    """Item C: the rogue check is G36's form (a hold, a minimum run), not a share of a window."""
+    with pytest.raises(TypeError):
+        HouseParams(**{"rogue_window_s": 3600.0})
+    assert not hasattr(HouseParams(), "rogue_window_s")
+    with pytest.raises(TypeError):
+        ZoneParams(**{"rogue_window_s": 3600.0})
 
 
 def test_the_house_has_no_boiler_timer() -> None:
@@ -172,7 +192,7 @@ def test_the_parameters_are_frozen() -> None:
 
 def test_the_range_table_covers_every_number_field() -> None:
     assert tuple(RANGES) == NUMBER_FIELDS
-    assert len(NUMBER_FIELDS) == 18
+    assert len(NUMBER_FIELDS) == 19
 
 
 def _wrong_values(field: str) -> list[Any]:
@@ -368,7 +388,7 @@ def test_the_zone_check_follows_the_zone_order_not_the_house_order() -> None:
         ("call_on", 10**400),
         ("call_off", -(10**400)),
         ("persist_s", 10**400),
-        ("rogue_window_s", 10**400),
+        ("rogue_share", 10**400),
         ("call_off", -0.1),
         ("call_off", 5.6),
         ("call_off", math.inf),
@@ -388,10 +408,6 @@ def test_the_zone_check_follows_the_zone_order_not_the_house_order() -> None:
         ("rogue_share", 1.01),
         ("rogue_share", math.nan),
         ("rogue_share", True),
-        ("rogue_window_s", 0),
-        ("rogue_window_s", 86401),
-        ("rogue_window_s", "3600"),
-        ("rogue_window_s", None),
     ],
 )
 def test_a_wrong_house_value_is_named(field: str, value: Any) -> None:
@@ -412,8 +428,6 @@ def test_a_wrong_house_value_is_named(field: str, value: Any) -> None:
         {"persist_s": 1800.0},
         {"rogue_share": 0.01},
         {"rogue_share": 1.0},
-        {"rogue_window_s": 60.0},
-        {"rogue_window_s": 86400.0},
     ],
 )
 def test_the_ends_of_a_house_range_are_valid(changes: dict[str, Any]) -> None:
@@ -497,8 +511,12 @@ def test_each_house_error_is_named_once_in_field_order() -> None:
         power_on_w=-1.0,
         power_off_w=-2.0,
         persist_s=-1.0,
+        start_delay_s=-1.0,
         rogue_share=0.0,
-        rogue_window_s=0.0,
+        rogue_hold_s=-1.0,
+        rogue_min_run_s=-1.0,
+        rogue_reset_run_s=0.0,
+        never_s=0.0,
     )
     assert house_errors(params) == list(HOUSE_FIELDS)
 
@@ -522,3 +540,159 @@ def test_the_checks_do_not_change_their_input() -> None:
     house_errors(house)
     assert zone == ZoneParams(weight=-1.0)
     assert house == HouseParams(call_on=0.0)
+
+
+# --- item C: the start-up, the rogue and the never-call fields ------------------------------------
+
+# field: (low, high) of each new house number (§6.1).
+NEW_HOUSE_RANGES: dict[str, tuple[float, float]] = {
+    "start_delay_s": (0.0, 3600.0),
+    "rogue_share": (0.01, 1.0),
+    "rogue_hold_s": (0.0, 86400.0),
+    "rogue_min_run_s": (0.0, 3600000.0),
+    "rogue_reset_run_s": (3600.0, 3600000.0),
+    "never_s": (600.0, 86400.0),
+}
+# What else must change for an end to be valid: None where no valid house has that value (the
+# minimum run is always below the reset run: the contradiction names the minimum).
+NEW_HOUSE_ENDS: dict[str, tuple[dict[str, Any] | None, dict[str, Any] | None]] = {
+    "start_delay_s": ({}, {}),
+    "rogue_share": ({}, {}),
+    "rogue_hold_s": ({}, {}),
+    "rogue_min_run_s": ({}, None),
+    "rogue_reset_run_s": ({"rogue_min_run_s": 0.0}, {}),
+    "never_s": ({}, {}),
+}
+
+
+def _wrong_house_values(field: str) -> list[Any]:
+    low, high = NEW_HOUSE_RANGES[field]
+    return [
+        low - 0.001,
+        high + 0.001,
+        math.nan,
+        math.inf,
+        -math.inf,
+        "600",
+        True,
+        False,
+        None,
+        [],
+        10**400,
+        -(10**400),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [(field, value) for field in NEW_HOUSE_RANGES for value in _wrong_house_values(field)],
+    ids=repr,
+)
+def test_a_wrong_new_house_number_is_named_alone(field: str, value: Any) -> None:
+    """Negative: just outside the range, NaN, infinity, text, a bool, nothing, a list, a whole
+    number too large for a float — only the field is named, no contradiction is added, no crash."""
+    assert house_errors(replace(HouseParams(), **{field: value})) == [field]
+
+
+@pytest.mark.parametrize("field", NEW_HOUSE_RANGES)
+def test_a_new_house_numbers_low_end_is_valid(field: str) -> None:
+    low = NEW_HOUSE_RANGES[field][0]
+    changes = NEW_HOUSE_ENDS[field][0]
+    assert changes is not None
+    assert house_errors(replace(HouseParams(), **changes, **{field: low})) == []
+
+
+@pytest.mark.parametrize("field", NEW_HOUSE_RANGES)
+def test_a_new_house_numbers_high_end_is_valid_or_a_contradiction(field: str) -> None:
+    high = NEW_HOUSE_RANGES[field][1]
+    changes = NEW_HOUSE_ENDS[field][1]
+    if changes is None:
+        # a minimum run at the top of the reset run's range cannot lie below that reset run
+        assert house_errors(replace(HouseParams(), **{field: high})) == [field]
+        return
+    assert house_errors(replace(HouseParams(), **changes, **{field: high})) == []
+
+
+@pytest.mark.parametrize("field", NEW_HOUSE_RANGES)
+def test_a_new_house_number_may_be_a_whole_number(field: str) -> None:
+    changes = NEW_HOUSE_ENDS[field][0]
+    assert changes is not None
+    value = 1 if field == "rogue_share" else int(NEW_HOUSE_RANGES[field][0])
+    assert house_errors(replace(HouseParams(), **changes, **{field: value})) == []
+
+
+@pytest.mark.parametrize(
+    ("changes", "errors"),
+    [
+        # the minimum run must be below the reset run: equal is wrong, one under is valid
+        ({"rogue_min_run_s": 1440000.0, "rogue_reset_run_s": 1440000.0}, ["rogue_min_run_s"]),
+        ({"rogue_min_run_s": 1440001.0, "rogue_reset_run_s": 1440000.0}, ["rogue_min_run_s"]),
+        ({"rogue_min_run_s": 1439999.0, "rogue_reset_run_s": 1440000.0}, []),
+        ({"rogue_min_run_s": 3600.0, "rogue_reset_run_s": 3600.0}, ["rogue_min_run_s"]),
+        ({"rogue_min_run_s": 3599.0, "rogue_reset_run_s": 3600.0}, []),
+        ({"rogue_min_run_s": 0.0, "rogue_reset_run_s": 3600.0}, []),
+        # the defaults' reset run alone: a minimum run at or above it
+        ({"rogue_min_run_s": 2000000.0}, ["rogue_min_run_s"]),
+        # a reset run at the low end of its range, the default minimum run above it
+        ({"rogue_reset_run_s": 3600.0}, ["rogue_min_run_s"]),
+        ({"rogue_reset_run_s": 144000.0}, ["rogue_min_run_s"]),
+        ({"rogue_reset_run_s": 144001.0}, []),
+    ],
+)
+def test_the_minimum_run_must_be_below_the_reset_run(
+    changes: dict[str, Any], errors: list[str]
+) -> None:
+    assert house_errors(replace(HouseParams(), **changes)) == errors
+
+
+RESET_BOTH = ["rogue_min_run_s", "rogue_reset_run_s"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "errors"),
+    [
+        # a contradiction is judged only when both fields are valid: no double naming
+        ({"rogue_min_run_s": -1.0, "rogue_reset_run_s": 3600.0}, ["rogue_min_run_s"]),
+        ({"rogue_min_run_s": 144000.0, "rogue_reset_run_s": 100.0}, ["rogue_reset_run_s"]),
+        ({"rogue_min_run_s": 5000000.0, "rogue_reset_run_s": 4000000.0}, RESET_BOTH),
+        ({"rogue_min_run_s": math.nan, "rogue_reset_run_s": math.nan}, RESET_BOTH),
+        ({"rogue_min_run_s": "x", "rogue_reset_run_s": None}, RESET_BOTH),
+        ({"rogue_min_run_s": -1.0, "rogue_reset_run_s": 0.0}, RESET_BOTH),
+        ({"rogue_min_run_s": True, "rogue_reset_run_s": False}, RESET_BOTH),
+        ({"rogue_min_run_s": 10**400, "rogue_reset_run_s": -(10**400)}, RESET_BOTH),
+        ({"rogue_min_run_s": math.inf, "rogue_reset_run_s": 3600.0}, ["rogue_min_run_s"]),
+        ({"rogue_min_run_s": 0.0, "rogue_reset_run_s": math.nan}, ["rogue_reset_run_s"]),
+    ],
+)
+def test_both_run_fields_wrong_are_each_named_once_without_a_contradiction(
+    changes: dict[str, Any], errors: list[str]
+) -> None:
+    assert house_errors(replace(HouseParams(), **changes)) == errors
+
+
+def test_the_new_house_errors_stand_in_the_house_order() -> None:
+    params = replace(
+        HouseParams(),
+        never_s=1.0,
+        rogue_hold_s=-1.0,
+        start_delay_s=-1.0,
+        persist_s=-1.0,
+        rogue_share=0.0,
+    )
+    assert house_errors(params) == [
+        "persist_s",
+        "start_delay_s",
+        "rogue_share",
+        "rogue_hold_s",
+        "never_s",
+    ]
+
+
+def test_the_new_zone_number_is_the_last_field_and_a_wrong_one_is_named_in_its_place() -> None:
+    params = replace(ZoneParams(), settle_max_s=-1.0, level_s=-1.0, weight=-1.0)
+    assert zone_errors(params) == ["weight", "level_s", "settle_max_s"]
+
+
+@pytest.mark.parametrize("value", [0, 0.0, 7200, 7200.0, 3600, 1.0e-3])
+def test_the_settle_cap_accepts_its_range(value: float) -> None:
+    assert zone_errors(replace(ZoneParams(), settle_max_s=value)) == []
