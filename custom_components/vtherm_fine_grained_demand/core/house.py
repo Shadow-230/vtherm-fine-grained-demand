@@ -227,7 +227,8 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
         if held_up:
             decisive = any(_asks(call, params) for call in unknown)
         else:
-            if_open = weighted + sum(_weighted(call) for call in unknown)
+            closed = [call for call in unknown if call.open is not True]
+            if_open = weighted + sum(_weighted(call) for call in closed)
             decisive = if_open > params.call_off if base.heating else if_open >= params.call_on
         if decisive:
             deferred = _deferred(state, clock)
