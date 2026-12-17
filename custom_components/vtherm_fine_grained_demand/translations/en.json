@@ -6,7 +6,7 @@
     "step": {
       "user": {
         "title": "VTherm Fine-Grained Demand",
-        "description": "This early version only sets up the integration: it reads no rooms and decides nothing yet. Versatile Thermostat's central boiler keeps deciding on its own thresholds."
+        "description": "This early version only sets up the integration: it reads no zones and decides nothing yet. Versatile Thermostat's central boiler keeps deciding on its own thresholds."
       }
     }
   }

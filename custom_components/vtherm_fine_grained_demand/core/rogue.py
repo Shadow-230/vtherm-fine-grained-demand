@@ -1,8 +1,8 @@
-"""A rogue room: one that asks for heat more than ``rogue_share`` of ``rogue_window_s`` (ASHRAE
-Guideline 36: 70 % of an hour) is flagged for the installer — a wrong setpoint, a sensor in the
-sun's shade, a valve that never closes. The flag changes no decision.
+"""A rogue zone (Guideline 36's term): one that asks for heat more than ``rogue_share`` of
+``rogue_window_s`` (ASHRAE Guideline 36: 70 % of an hour) is flagged for the installer — a wrong
+setpoint, a sensor in the sun's shade, a valve that never closes. The flag changes no decision.
 
-The history is the room's asking spans within the last window, so it stays small. Less than one
+The history is the zone's asking spans within the last window, so it stays small. Less than one
 window of history judges nothing; a clock that is unusable or goes back starts it again.
 """
 
@@ -21,7 +21,7 @@ class RogueState:
     last: float | None = None
     """The last observation."""
     requesting: bool = False
-    """Whether the room asked at the last observation."""
+    """Whether the zone asked at the last observation."""
     spans: tuple[tuple[float, float], ...] = ()
     """The closed spans of asking within the last window."""
 
@@ -34,7 +34,7 @@ def _clock(value: object) -> float | None:
 
 
 def observe(state: RogueState, requesting: object, now: object, window_s: float) -> RogueState:
-    """Add an observation: whether the room asks at ``now``."""
+    """Add an observation: whether the zone asks at ``now``."""
     clock = _clock(now)
     if clock is None:
         return RogueState()
@@ -53,7 +53,7 @@ def observe(state: RogueState, requesting: object, now: object, window_s: float)
 
 
 def share(state: RogueState, now: object, window_s: float) -> float | None:
-    """The share of the last window the room asked, the open span up to ``now`` included; None
+    """The share of the last window the zone asked, the open span up to ``now`` included; None
     before a whole window of history."""
     clock = _clock(now)
     if clock is None or state.started is None or clock - state.started < window_s:
@@ -67,7 +67,7 @@ def share(state: RogueState, now: object, window_s: float) -> float | None:
 
 
 def is_rogue(state: RogueState, now: object, params: HouseParams) -> bool:
-    """Whether the room asked more than ``rogue_share`` of the last ``rogue_window_s``."""
+    """Whether the zone asked more than ``rogue_share`` of the last ``rogue_window_s``."""
     if house_errors(params):
         return False
     value = share(state, now, params.rogue_window_s)
