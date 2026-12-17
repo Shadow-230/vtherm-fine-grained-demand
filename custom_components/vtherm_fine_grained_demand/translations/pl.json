@@ -6,7 +6,7 @@
     "step": {
       "user": {
         "title": "VTherm Fine-Grained Demand",
-        "description": "Ta wczesna wersja tylko instaluje integrację: nie czyta jeszcze pokoi i niczego nie decyduje. Kocioł centralny Versatile Thermostat dalej decyduje według własnych progów."
+        "description": "Ta wczesna wersja tylko instaluje integrację: nie czyta jeszcze stref i niczego nie decyduje. Kocioł centralny Versatile Thermostat dalej decyduje według własnych progów."
       }
     }
   }
