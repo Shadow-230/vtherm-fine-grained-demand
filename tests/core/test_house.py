@@ -558,16 +558,32 @@ def _adds(call: ZoneCall, params: HouseParams) -> bool:
 
 
 def _check_invariants(
-    decision: Decision, calls: Sequence[ZoneCall], params: HouseParams, label: object
+    decision: Decision,
+    calls: Sequence[ZoneCall],
+    params: HouseParams,
+    state: HouseState,
+    label: object,
 ) -> None:
     open_calls = [c for c in calls if c.readable is True and c.open is True]
+    unknown_calls = [c for c in calls if c.readable is True and c.opening_known is not True]
     if decision.outcome is Outcome.HEAT:
         assert any(_adds(c, params) for c in open_calls), label
+    # Liveness: VT allows it, the parameters and the clock are valid, and one readable open zone
+    # asks enough alone — the plugin calls.
+    if any(c.weight * c.request >= params.call_on for c in open_calls):  # type: ignore[operator]
+        assert decision.outcome is Outcome.HEAT, label
     if decision.reason is HouseReason.OPENING_UNKNOWN:
         assert decision.outcome is Outcome.DEFER, label
-        assert any(
-            c.readable is True and c.opening_known is not True and _adds(c, params) for c in calls
-        ), label
+        assert any(_adds(c, params) for c in unknown_calls), label
+        consistent = all(c.open is not True for c in unknown_calls)  # open and unknown: a clash
+        if params.power_on_w is None and consistent:
+            # no power criterion: the openings that are unknown could have decided the call
+            # (B-21), through the weighted requests alone
+            could = decision.weighted + sum(
+                c.weight * c.request  # type: ignore[operator]
+                for c in unknown_calls
+            )
+            assert could > params.call_off if state.heating else could >= params.call_on, label
     if decision.reason is HouseReason.NO_OPENING:
         assert decision.outcome is Outcome.IDLE, label
     assert decision.weighted >= 0.0, label
@@ -598,7 +614,7 @@ def test_with_one_zone_every_heat_has_an_open_zone_that_adds() -> None:
     for call in CALLS:
         for state, params in _every_state_and_params():
             decision = decide(state, house(call), params, NOW)
-            _check_invariants(decision, [call], params, (call, state, params))
+            _check_invariants(decision, [call], params, state, (call, state, params))
 
 
 def test_with_two_zones_every_heat_has_an_open_zone_that_adds() -> None:
@@ -609,7 +625,9 @@ def test_with_two_zones_every_heat_has_an_open_zone_that_adds() -> None:
     for first, second in itertools.product(CALLS, repeat=2):
         for state, params in rng.sample(combos, 4):
             decision = decide(state, house(first, second), params, NOW)
-            _check_invariants(decision, [first, second], params, (first, second, state, params))
+            _check_invariants(
+                decision, [first, second], params, state, (first, second, state, params)
+            )
 
 
 def test_with_three_zones_every_heat_has_an_open_zone_that_adds() -> None:
@@ -620,7 +638,7 @@ def test_with_three_zones_every_heat_has_an_open_zone_that_adds() -> None:
         calls = [rng.choice(CALLS) for _ in range(3)]
         state, params = rng.choice(combos)
         decision = decide(state, house(*calls), params, NOW)
-        _check_invariants(decision, calls, params, (calls, state, params))
+        _check_invariants(decision, calls, params, state, (calls, state, params))
 
 
 # -- VT's power criterion: a pair and a persistence ----------------------------------------------
@@ -904,6 +922,8 @@ def test_no_usable_clock_lets_vt_decide_and_clears_the_state(now: Any) -> None:
         replace(P, power_on_w=1000.0),
         replace(P, power_off_w=600.0),
         replace(P, power_on_w=0.0, power_off_w=0.0),
+        replace(P, power_on_w=1000.0, power_off_w=0.0),  # B-19: the "off" limit is at least 1 W
+        replace(P, power_on_w=1000.0, power_off_w=0.999),
         replace(P, power_on_w=600.0, power_off_w=1000.0),
         replace(P, power_on_w=True, power_off_w=0.0),
     ],
@@ -1163,6 +1183,115 @@ def test_whatever_it_is_given_the_house_decides_nothing_wrong() -> None:
             assert any(c.readable is True and c.opening_known is not True for c in calls)
         if decision.outcome is not Outcome.DEFER:
             assert decision.state.deferred_since is None
+
+
+# -- the power criterion's role: it holds a call only once it has been started -------------------
+
+
+def test_a_request_call_is_not_held_by_a_power_sum_that_never_reached_the_on_limit() -> None:
+    """900 W (2000 W × 0.45) is between P_off (600) and P_on (1000): a call started by a full
+    request is not held by it once the request ends — the criterion was never on."""
+    asking = house(zone(1.0, power_demand=0.45, power_w=2000.0))
+    quiet = house(zone(0.0, power_demand=0.45, power_w=2000.0))
+    first = decide(HouseState(), asking, POWER, 0.0)
+    assert (first.outcome, first.reason) == (Outcome.HEAT, HouseReason.REQUESTS)
+    assert first.state == HouseState(heating=True)
+    assert first.power_w == pytest.approx(900.0)
+    second = decide(first.state, quiet, POWER, 60.0)
+    assert (second.outcome, second.reason) == (Outcome.IDLE, HouseReason.NO_REQUESTS)
+    assert second.state.power is False
+    assert second.state.heating is False
+
+
+def test_the_twin_with_the_criterion_already_on_holds_the_call() -> None:
+    quiet = house(zone(0.0, power_demand=0.45, power_w=2000.0))
+    state = HouseState(heating=True, power=True)
+    decision = decide(state, quiet, POWER, 60.0)
+    assert (decision.outcome, decision.reason) == (Outcome.HEAT, HouseReason.POWER)
+    assert decision.state.power is True
+
+
+# -- B-20: a zone whose mode or window is unknown is unreadable ----------------------------------
+
+
+@pytest.mark.parametrize("changes", [{"heating_allowed": None}, {"window_open": None}])
+def test_every_zone_with_an_unknown_mode_or_window_hands_the_decision_to_vt(
+    changes: dict[str, Any],
+) -> None:
+    """Negative: with every zone's mode (or window) unknown the house cannot judge: "VT decides",
+    not "no heat"."""
+    results = [zone_result(demand=0.5, **changes) for _ in range(3)]
+    assert all(r.blocked is Block.STALE for r in results)
+    calls = [call_of(r, 1.0, 1000.0) for r in results]
+    assert all(c.readable is False for c in calls)
+    decision = run([(0.0, house(*calls))], POWER)[0]
+    assert decision.outcome is Outcome.DEFER
+    assert decision.reason is HouseReason.NO_ZONE_DATA
+
+
+def test_one_zone_off_for_certain_is_a_known_zone_that_asks_nothing() -> None:
+    results = [zone_result(heating_allowed=False), zone_result(window_open=True)]
+    decision = run([(0.0, house(*(call_of(r, 1.0) for r in results)))])[0]
+    assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.NO_REQUESTS)
+
+
+# -- B-21: an unknown opening hands over only where it could decide the call ----------------------
+
+CLOSED_FULL = zone(1.0, open=False)
+
+
+def test_a_known_closed_full_zone_beside_an_unknown_half_is_no_opening_not_a_defer() -> None:
+    """The unknown half (weight 1) cannot make the sum reach 1: the plugin's "no opening" stands."""
+    decision = run([(0.0, house(CLOSED_FULL, zone(0.5, open=False, opening_known=False)))])[0]
+    assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.NO_OPENING)
+    assert decision.state == HouseState()
+
+
+def test_a_known_closed_full_zone_beside_an_unknown_full_one_hands_over() -> None:
+    decision = run([(0.0, house(CLOSED_FULL, UNKNOWN_FULL))])[0]
+    assert (decision.outcome, decision.reason) == (Outcome.DEFER, HouseReason.OPENING_UNKNOWN)
+
+
+def test_an_unknown_half_that_adds_up_with_an_open_half_hands_over() -> None:
+    decision = run([(0.0, house(zone(0.5), zone(0.5, open=False, opening_known=False)))])[0]
+    assert (decision.outcome, decision.reason) == (Outcome.DEFER, HouseReason.OPENING_UNKNOWN)
+
+
+def test_an_unknown_half_of_weight_two_could_decide_alone() -> None:
+    unknown = zone(0.5, weight=2.0, open=False, opening_known=False)
+    decision = run([(0.0, house(CLOSED_FULL, unknown))])[0]
+    assert (decision.outcome, decision.reason) == (Outcome.DEFER, HouseReason.OPENING_UNKNOWN)
+
+
+HELD = HouseState(heating=True)
+
+
+def test_a_held_call_with_the_off_limit_at_zero_hands_over_for_any_unknown_request() -> None:
+    """``base.heating`` True: the sum only has to stay above ``call_off`` (0)."""
+    closed_half = zone(0.5, open=False)
+    unknown_half = zone(0.5, open=False, opening_known=False)
+    decision = run([(0.0, house(closed_half, unknown_half))], P, HELD)[0]
+    assert (decision.outcome, decision.reason) == (Outcome.DEFER, HouseReason.OPENING_UNKNOWN)
+    assert decision.state == replace(HELD, deferred_since=0.0)
+
+
+def test_a_held_call_with_an_unknown_zone_that_asks_nothing_is_no_opening() -> None:
+    closed_half = zone(0.5, open=False)
+    unknown_quiet = zone(0.0, open=False, opening_known=False)
+    decision = run([(0.0, house(closed_half, unknown_quiet))], P, HELD)[0]
+    assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.NO_OPENING)
+
+
+@pytest.mark.parametrize(("call_off", "outcome"), [(0.4, Outcome.DEFER), (0.5, Outcome.IDLE)])
+def test_a_held_call_hands_over_when_the_unknown_half_is_above_the_off_limit(
+    call_off: float, outcome: Outcome
+) -> None:
+    params = replace(P, call_off=call_off)
+    unknown_half = zone(0.5, open=False, opening_known=False)
+    decision = run([(0.0, house(CLOSED_FULL, unknown_half))], params, HELD)[0]
+    assert decision.outcome is outcome
+    expected = HouseReason.OPENING_UNKNOWN if outcome is Outcome.DEFER else HouseReason.NO_OPENING
+    assert decision.reason is expected
 
 
 # -- purity ----------------------------------------------------------------------------------------

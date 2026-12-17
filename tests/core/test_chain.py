@@ -54,14 +54,14 @@ class Zone:
     power_w: float | None = None
     opening: Callable[[float], object] = _always
     fresh: Callable[[float], object] = _always
-    window_open: bool = False
-    allowed: bool = True
+    window_open: object | Callable[[float], object] = False
+    allowed: object | Callable[[float], object] = True
     state: ZoneState = field(default_factory=ZoneState)
 
     def reading(self, now: float) -> ZoneInput:
         return ZoneInput(
-            heating_allowed=self.allowed,
-            window_open=self.window_open,
+            heating_allowed=self.allowed(now) if callable(self.allowed) else self.allowed,
+            window_open=self.window_open(now) if callable(self.window_open) else self.window_open,
             fresh=self.fresh(now),
             demand=self.demand(now) if callable(self.demand) else self.demand,
             current=self.temperature,
@@ -376,6 +376,31 @@ def test_the_only_zones_data_gone_for_a_minute_is_a_defer_then_the_call_again() 
 
 
 # -- contradictory and unknown zones -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("flag", ["heating_allowed", "window_open"])
+def test_every_zone_with_an_unknown_mode_or_window_hands_the_decision_to_vt(flag: str) -> None:
+    """B-20: unknown is not "off": with every zone unavailable the plugin says "VT decides"."""
+    unknown = {"allowed": None} if flag == "heating_allowed" else {"window_open": None}
+    zones = [Zone(21.1, 21.0, demand, **unknown) for demand in (0.13, 0.18, 0.23)]
+    steps = run(zones, 10)
+    assert {step.decision.outcome for step in steps} == {Outcome.DEFER}
+    assert {step.decision.reason for step in steps} == {HouseReason.NO_ZONE_DATA}
+
+
+def test_a_window_sensor_reading_unknown_every_15_minutes_does_not_restart_the_wait() -> None:
+    """The cold zone's window reads None for one minute at 15 and 30: its bounded wait still
+    asks at minute 20 and the first call is at 20."""
+    cold = Zone(
+        20.2,
+        21.0,
+        0.19,
+        window_open=lambda now: None if now in (900.0, 1800.0) else False,
+    )
+    steps = run([*warm_zones(), cold], 40, gain=0.03, loss=0.01)
+    assert steps[15].results[-1].blocked is Block.STALE
+    assert heat_steps(steps)[0] == 20
+    assert (steps[20].results[-1].request, steps[20].results[-1].reason) == (1.0, Reason.WAITED)
 
 
 @pytest.mark.parametrize("changes", [{"window_open": True}, {"allowed": False}])

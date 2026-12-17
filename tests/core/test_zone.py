@@ -995,19 +995,19 @@ def test_a_brief_dip_does_not_raise_the_grade() -> None:
     ("changes", "block"),
     [
         ({"heating_allowed": False}, Block.ZONE_OFF),
-        ({"heating_allowed": None}, Block.ZONE_OFF),
-        ({"heating_allowed": 1}, Block.ZONE_OFF),
         ({"window_open": True}, Block.WINDOW_OPEN),
-        ({"window_open": None}, Block.WINDOW_OPEN),
-        ({"window_open": "off"}, Block.WINDOW_OPEN),
-        ({"window_open": 0}, Block.WINDOW_OPEN),
+        # a known limit wins over an unknown flag beside it (B-20)
+        ({"heating_allowed": False, "window_open": None}, Block.ZONE_OFF),
+        ({"heating_allowed": None, "window_open": True}, Block.WINDOW_OPEN),
+        ({"heating_allowed": "off", "window_open": True}, Block.WINDOW_OPEN),
     ],
 )
 def test_a_known_limit_ends_the_request_at_once_and_clears_every_timer(
     changes: dict[str, Any], block: Block
 ) -> None:
-    """Negative: off, window open, an unknown or wrongly typed flag — never a request, the state
-    cleared, and no wait carried over when the limit lifts."""
+    """Only ``heating_allowed is False`` is a zone that is off, only ``window_open is True`` a
+    window that is open: never a request, the state cleared, and no wait carried over when the
+    limit lifts."""
     short = reading(demand=1.0, current=18.0)
     results = run(
         [
@@ -1025,6 +1025,70 @@ def test_a_known_limit_ends_the_request_at_once_and_clears_every_timer(
     assert results[3].request == 0.0
     assert results[3].waiting_s == 0.0
     assert results[3].blocked is None
+
+
+UNKNOWN_FLAGS = [
+    {"heating_allowed": None},
+    {"heating_allowed": 1},
+    {"heating_allowed": "heat"},
+    {"window_open": None},
+    {"window_open": "off"},
+    {"window_open": 0},
+    {"heating_allowed": None, "window_open": None},
+]
+
+
+@pytest.mark.parametrize("changes", UNKNOWN_FLAGS, ids=repr)
+def test_an_unknown_mode_or_window_is_an_unknown_zone_not_a_zone_that_is_off(
+    changes: dict[str, Any],
+) -> None:
+    """B-20: a mode or a window that is None or of the wrong type is as unknown as stale data:
+    ``STALE``, nothing asked, not open, the state kept for less than ``persist_s``."""
+    short = reading(demand=1.0, current=18.0)
+    results = run(
+        [(0.0, short), (400.0, short), (500.0, replace(short, **changes)), (560.0, short)]
+    )
+    gap = results[2]
+    assert gap.blocked is Block.STALE
+    assert (gap.request, gap.reason, gap.open, gap.grade) == (0.0, Reason.NONE, False, 0)
+    assert gap.opening_known is True
+    assert gap.state != ZoneState()
+    assert gap.state.unknown_since == 500.0
+    assert results[3].blocked is None
+    assert (results[3].request, results[3].grade) == (1.0, 3)  # nothing was forgotten
+
+
+@pytest.mark.parametrize("changes", UNKNOWN_FLAGS, ids=repr)
+def test_an_unknown_flag_for_one_step_does_not_restart_the_bounded_wait(
+    changes: dict[str, Any],
+) -> None:
+    """A window sensor reading None at 15 minutes: the zone still asks at 20."""
+    results = by_time(
+        series(1260, lambda t: reading(**{**COLD, **(changes if t == 900 else {})})), WAIT
+    )
+    assert results[900.0].blocked is Block.STALE
+    assert all(results[t].request == 0.0 for t in times(1140))
+    assert (results[1200.0].request, results[1200.0].reason) == (1.0, Reason.WAITED)
+
+
+@pytest.mark.parametrize("changes", UNKNOWN_FLAGS, ids=repr)
+def test_an_unknown_flag_for_the_persistence_starts_the_wait_afresh(
+    changes: dict[str, Any],
+) -> None:
+    results = by_time(
+        series(2160, lambda t: reading(**{**COLD, **(changes if 600 <= t <= 900 else {})})), WAIT
+    )
+    assert results[900.0].state == ZoneState(unknown_since=600.0)
+    assert all(results[t].request == 0.0 for t in times(2100))
+    assert results[2160.0].request == 1.0
+
+
+@pytest.mark.parametrize("changes", UNKNOWN_FLAGS, ids=repr)
+def test_an_unknown_flag_asks_nothing_and_adds_no_power(changes: dict[str, Any]) -> None:
+    given = reading(**{"demand": 0.6, "current": 20.5, "opening": True, **changes})
+    result = step_zone(ZoneState(), given, P, 0.0)
+    assert result.blocked is Block.STALE
+    assert (result.request, result.power_demand, result.open) == (0.0, 0.0, False)
 
 
 @pytest.mark.parametrize(
@@ -1190,6 +1254,100 @@ def test_with_no_persistence_every_gap_clears_the_zone() -> None:
     assert results[1860.0].request == 1.0
 
 
+# -- a stale spell, then one signal unknown: one clock per signal (B-22) ---------------------------
+
+
+def test_a_stale_spell_then_a_demand_gap_is_one_unknown_spell_for_the_demand() -> None:
+    """A request held (``requesting``), stale from 0 to 290 (under the persistence), fresh with the
+    demand unknown from 300 to 590: the demand has been unknown since 0, so its rules were reset
+    at 300 — a demand of 0.5 at 600 is not a held request."""
+    held = ZoneState(requesting=True)
+    state = held
+    asked = {}
+    steps = [
+        *((t, reading(fresh=False, demand=0.95)) for t in (0.0, 100.0, 200.0, 290.0)),
+        *((t, reading(demand=None)) for t in (300.0, 400.0, 500.0, 590.0)),
+        (600.0, reading(demand=0.5)),
+    ]
+    for now, given in steps:
+        result = step_zone(state, given, FULL_ONLY, now)
+        state = result.state
+        asked[now] = result
+    assert asked[290.0].state.requesting is True  # kept through the spell
+    assert asked[290.0].blocked is Block.STALE
+    assert asked[300.0].request == 0.0
+    assert asked[300.0].state.requesting is False  # reset: 300 s of unknown demand since 0
+    assert asked[600.0].request == 0.0
+    assert asked[600.0].reason is Reason.NONE
+
+
+def test_a_demand_gap_alone_is_kept_under_the_persistence_the_stale_spell_not_adding() -> None:
+    """Control: the same without the stale spell — demand unknown from 300 to 590 only: still
+    kept at 590 and the held request survives (a demand of 0.5 at 600 is ``DEMAND``)."""
+    state = ZoneState(requesting=True)
+    for now in (300.0, 400.0, 500.0, 590.0):
+        state = step_zone(state, reading(demand=None), FULL_ONLY, now).state
+    result = step_zone(state, reading(demand=0.5), FULL_ONLY, 600.0)
+    assert (result.request, result.reason) == (1.0, Reason.DEMAND)
+
+
+def test_a_stale_spell_then_a_long_shortfall_gap_restarts_the_wait() -> None:
+    """Stale from 60 to 240, the temperature unknown from 300 to 420 (fresh): the temperature has
+    been unknown since 60, so at 360 the wait's state is reset and it starts afresh at 480 — it
+    asks at 1680 and not at 1200."""
+
+    def make(t: float) -> ZoneInput:
+        return reading(fresh=not 60 <= t <= 240, current=None if 300 <= t <= 420 else 20.5)
+
+    results = by_time(series(1680, make), WAIT)
+    assert results[240.0].blocked is Block.STALE
+    assert all(results[t].request == 0.0 for t in times(1620))
+    assert results[1200.0].request == 0.0
+    assert (results[1680.0].request, results[1680.0].reason) == (1.0, Reason.WAITED)
+
+
+def test_a_stale_spell_then_a_short_shortfall_gap_keeps_the_wait() -> None:
+    """Control: stale from 60 to 240, the temperature unknown at 300 only: 240 s since 60, under
+    the persistence — the wait is kept and asks at 1200."""
+
+    def make(t: float) -> ZoneInput:
+        return reading(fresh=not 60 <= t <= 240, current=None if t == 300 else 20.5)
+
+    results = by_time(series(1260, make), WAIT)
+    assert results[1200.0].request == 1.0
+
+
+def test_the_signal_clocks_are_set_by_a_whole_zone_spell() -> None:
+    stale = run([(0.0, reading(fresh=False)), (60.0, reading(fresh=False))], WAIT)[-1].state
+    assert stale.unknown_since == 0.0
+    assert stale.demand_unknown_since == 0.0
+    assert stale.shortfall_unknown_since == 0.0
+
+
+# -- the lasting demand with no known time ---------------------------------------------------------
+
+
+def test_a_window_with_no_known_time_keeps_the_lasting_state() -> None:
+    """Demand 0.4 opens the window at 0, the demand is unknown at 0 again (nothing counted), a
+    known demand at the window's end: no known time, so ``lasting`` is kept — on stays on, off
+    stays off — and a new window starts."""
+    for lasting_before, expected in ((True, 0.5), (False, 0.0)):
+        state = ZoneState(lasting=lasting_before)
+        first = step_zone(state, lread(0.4), LAST, 0.0)
+        assert first.request == (0.5 if lasting_before else 0.0)
+        second = step_zone(first.state, lread(None), LAST, 0.0)
+        assert second.request == 0.0  # the unknown demand asks nothing
+        third = step_zone(second.state, lread(0.4), LAST, 2700.0)
+        assert third.request == expected
+        assert third.state.lasting is lasting_before
+
+
+def test_without_the_gap_the_same_window_turns_the_lasting_demand_on() -> None:
+    first = step_zone(ZoneState(), lread(0.4), LAST, 0.0)
+    second = step_zone(first.state, lread(0.4), LAST, 2700.0)
+    assert (second.request, second.reason) == (0.5, Reason.LASTING_DEMAND)
+
+
 # -- wrong input ----------------------------------------------------------------------------------
 
 
@@ -1324,7 +1482,10 @@ def test_a_clock_that_goes_back_restarts_an_unknown_spell() -> None:
         *series(400, lambda t: reading(fresh=False), start=100),
     ]
     results = run(steps, WAIT)
-    assert results[1].state == ZoneState(unknown_since=100.0)
+    assert results[1].state.unknown_since == 100.0
+    # a whole-zone spell counts for both signals (B-22): their clocks restart with it
+    assert results[1].state.demand_unknown_since == 100.0
+    assert results[1].state.shortfall_unknown_since == 100.0
     assert results[-1].state == ZoneState(
         unknown_since=100.0
     )  # 300 s at 400: cleared, the start kept
