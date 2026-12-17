@@ -192,7 +192,7 @@ same day.
 
 | Item | What |
 |---|---|
-| A | "zone" everywhere (`core/zone.py`, `zones.py`, the guards, the translations); the minimum burn, minimum rest and off debounce out, with their parameters and tests |
+| A ✅ | "zone" everywhere (`core/zone.py`, `zones.py`, the guards, the translations); the minimum burn, minimum rest and off debounce out, with their parameters and tests |
 | B | the call: a zone's request on demand (a pair) or after the bounded wait; partial requests (a moderate shortfall, a lasting demand); "may start the boiler alone"; a valve under its opening threshold counts nothing; a switch zone counts in its relay's ON phase; no call without a real opening; the power criterion only on zones short of setpoint; hysteresis — a pair and a persistence — on every limit; the house's call on at a full request, off only when no zone asks |
 | C | the start-up gate (every counted zone ready and fresh for one cycle); the call explains itself (the zones counted, the rule for each); the two reference cases as named tests; the zone that keeps asking (Guideline 36's form) and the zone that can never call |
 
