@@ -24,7 +24,8 @@ Boiler's or the boiler's own, not this plugin's (D1).
 settled — known for one of its cycles (the zone's ``settled``) — and ``start_delay_s`` has passed
 since the gate was armed, it answers "defer" (starting): VT decides. Once open it stays open; it
 is armed again only with a fresh state — a restart, wrong parameters, no usable clock, or a defer
-of ``persist_s`` or more. VT stopped leaves the gate as it was.
+of ``persist_s`` or more, whatever step follows it (VT stopped included: a reload of VT passing
+through "stopped"). Otherwise VT stopped leaves the gate as it was.
 
 **The resume delay.** After any defer for want of data — VT's state unknown, no readable zone, an
 unknown opening that would decide the call — the plugin judges again at once but answers "defer"
@@ -39,11 +40,12 @@ its role (counted, power only, closed, opening unknown, quiet, unreadable), its 
 request and what of it counts, its power counted, whether it is settled; and whether the power
 criterion is on. Enums and numbers only; the plugin's text is made of them elsewhere.
 
-Hard limits: VT stopped ends the call at once and clears the state but the gate's. When the plugin
-cannot judge — VT's own state unknown, no zone it can read, an unknown opening that would decide
-the call — it answers "defer": VT's own thresholds decide, the safety net the installer sets. A
-defer shorter than ``persist_s`` keeps the plugin's state; a longer one starts it afresh. No usable
-clock or wrong parameters: "defer", state cleared. Every value is a draft until the simulator (P3).
+Hard limits: VT stopped ends the call at once and clears the state but the gate's (after a defer
+of ``persist_s`` or more, the gate's too). When the plugin cannot judge — VT's own state unknown,
+no zone it can read, an unknown opening that would decide the call — it answers "defer": VT's own
+thresholds decide, the safety net the installer sets. A defer shorter than ``persist_s`` keeps the
+plugin's state; a longer one starts it afresh. No usable clock or wrong parameters: "defer", state
+cleared. Every value is a draft until the simulator (P3).
 """
 
 from __future__ import annotations
@@ -214,13 +216,13 @@ def _finite(value: object) -> float | None:
 
 
 def _weighted(call: ZoneCall) -> float:
-    """The call's weight × request; 0 for a wrong value."""
+    """The call's weight × request; 0 for a wrong value (never −0.0)."""
     request, weight = _finite(call.request), _finite(call.weight)
     if request is None or not 0.0 <= request <= 1.0:
         return 0.0
     if weight is None or not 0.0 <= weight <= 3.0:
         return 0.0
-    return weight * request
+    return weight * request + 0.0
 
 
 def _power(call: ZoneCall) -> float:
@@ -282,6 +284,13 @@ def _power_on(base: HouseState, power: float, params: HouseParams, now: float) -
     return replace(base, power_since=since)
 
 
+def _long_defer(state: HouseState, params: HouseParams, now: float) -> bool:
+    """Whether the input state ends a defer of ``persist_s`` or more, or one whose start is later
+    than now (a clock gone back): a fresh start."""
+    since = state.deferred_since
+    return since is not None and not 0.0 <= now - since < params.persist_s
+
+
 def _resume_from(state: HouseState, now: float) -> float | None:
     """The resume delay's start: now right after a defer, else the running one's (now if it is
     later than now), else None."""
@@ -310,19 +319,19 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
     def answer(outcome: Outcome, why: HouseReason, new: HouseState, power_on: bool) -> Decision:
         return Decision(outcome, why, weighted, power, new, shares, power_on)
 
+    long_defer = _long_defer(state, params, clock)
     if given.heating_allowed is False:
-        stopped = HouseState(started=state.started, armed_since=state.armed_since)
+        if long_defer:
+            stopped = HouseState()
+        else:
+            stopped = HouseState(started=state.started, armed_since=state.armed_since)
         return answer(Outcome.IDLE, HouseReason.VT_STOPPED, stopped, False)
     if given.heating_allowed is not True:
         return answer(Outcome.DEFER, HouseReason.VT_UNKNOWN, _deferred(state, clock), False)
     if not readable:
         return answer(Outcome.DEFER, HouseReason.NO_ZONE_DATA, _deferred(state, clock), False)
 
-    since = state.deferred_since
-    if since is None or 0.0 <= clock - since < params.persist_s:
-        base = replace(state, deferred_since=None)
-    else:
-        base = HouseState()
+    base = HouseState() if long_defer else replace(state, deferred_since=None)
 
     if not base.started:
         armed = _start(base.armed_since, clock)

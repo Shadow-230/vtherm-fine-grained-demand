@@ -1,4 +1,5 @@
-"""The parameters of a zone and of the house, with their cautious defaults and their checks.
+"""The parameters of a zone, of the house and of the flags, with their cautious defaults and
+their checks.
 
 The defaults are the draft values of plan-0.1, to be settled in the simulator (P3, O4, O5).
 Times are in seconds, temperatures in kelvin of difference, demand as a fraction 0–1, power in
@@ -80,8 +81,16 @@ class HouseParams:
     """How long the power criterion's change must hold; a defer's grace; and, after a defer, how
     long the plugin judges before it answers again. Draft until P3."""
     start_delay_s: float = 0.0
-    """Once every counted zone is settled, how much longer VT still decides at start-up. Draft
-    until P3."""
+    """How long VT still decides after the gate is armed (a start or a fresh state), even when
+    every zone settles sooner. Draft until P3."""
+
+
+@dataclass(frozen=True, slots=True)
+class CheckParams:
+    """When a zone is flagged — the zone that keeps asking, the zone that can never call. The flags
+    change no decision, and neither does a wrong value here: it only stops the flags. Every
+    default is a draft until P3."""
+
     rogue_share: float = 0.7
     """A zone whose asking time exceeds this share of its run time is over (G36's 70 %). Draft
     until P3."""
@@ -134,6 +143,9 @@ _HOUSE_RANGES: dict[str, tuple[float, float]] = {
     "call_off": (0.0, 5.5),
     "persist_s": (0.0, 1800.0),
     "start_delay_s": (0.0, 3600.0),
+}
+
+_CHECK_RANGES: dict[str, tuple[float, float]] = {
     "rogue_share": (0.01, 1.0),
     "rogue_hold_s": (0.0, 86400.0),
     "rogue_min_run_s": (0.0, 3600000.0),
@@ -192,9 +204,6 @@ def house_errors(params: HouseParams) -> list[str]:
     call_on, call_off = good["call_on"], good["call_off"]
     if call_on is not None and call_off is not None and call_off >= call_on:
         errors.append("call_off")
-    min_run, reset_run = good["rogue_min_run_s"], good["rogue_reset_run_s"]
-    if min_run is not None and reset_run is not None and min_run >= reset_run:
-        errors.append("rogue_min_run_s")
     on, off = params.power_on_w, params.power_off_w
     if on is not None or off is not None:
         on_w = _within(on, 1.0, 1e6) if on is not None else None
@@ -206,7 +215,19 @@ def house_errors(params: HouseParams) -> list[str]:
     return _ordered(errors, HouseParams)
 
 
-def _ordered(errors: list[str], owner: type[ZoneParams] | type[HouseParams]) -> list[str]:
+def check_errors(params: CheckParams) -> list[str]:
+    """The fields of ``params`` that are wrong, in their order; empty when all are right."""
+    good = {name: _within(getattr(params, name), *limits) for name, limits in _CHECK_RANGES.items()}
+    errors = [name for name, value in good.items() if value is None]
+    min_run, reset_run = good["rogue_min_run_s"], good["rogue_reset_run_s"]
+    if min_run is not None and reset_run is not None and min_run >= reset_run:
+        errors.append("rogue_min_run_s")
+    return _ordered(errors, CheckParams)
+
+
+def _ordered(
+    errors: list[str], owner: type[ZoneParams] | type[HouseParams] | type[CheckParams]
+) -> list[str]:
     """Each field once, in the order ``owner`` lists them (``persist_s`` is in both classes)."""
     order = [field.name for field in fields(owner)]
     return sorted(set(errors), key=order.index)
