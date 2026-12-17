@@ -5,7 +5,7 @@
   <img src="docs/images/banner-light.png" alt="VTherm Fine-Grained Demand" width="600">
 </picture>
 
-Decyduje, kiedy kocioł grzeje, pokój po pokoju, dla [Versatile Thermostat][vt].
+Decyduje, kiedy kocioł grzeje, strefa po strefie, dla [Versatile Thermostat][vt].
 
 [English](README.md)
 
@@ -16,24 +16,25 @@ Decyduje, kiedy kocioł grzeje, pokój po pokoju, dla [Versatile Thermostat][vt]
 ## Po co
 
 Kocioł centralny Versatile Thermostat włącza kocioł według jednego progu dla całego domu: liczby
-pokoi, które chcą ciepła, albo ich łącznej mocy. Jeden próg pasuje do niewielu domów: ustawiony
-wysoko — mały pokój nigdy nie uruchomi kotła; ustawiony nisko — kocioł startuje przy każdym
+aktywnych urządzeń grzewczych (zaworów, przełączników) albo ich łącznej mocy. Jeden próg pasuje do niewielu domów: ustawiony
+wysoko — mała strefa nigdy nie uruchomi kotła; ustawiony nisko — kocioł startuje przy każdym
 krótkim wezwaniu i lekko uchylonym zaworze.
 
-VTherm Fine-Grained Demand patrzy na każdy pokój, który Versatile Thermostat liczy do kotła
-centralnego, i decyduje, pokój po pokoju, czy dom potrzebuje kotła — tak, by każdy pokój, któremu
-brakuje ciepła, je dostał, bez większej liczby startów kotła.
+VTherm Fine-Grained Demand patrzy na każdą strefę, czyli jeden termostat Versatile
+Thermostat, który Versatile Thermostat liczy do kotła centralnego. Decyduje, strefa po strefie,
+czy dom potrzebuje kotła — tak, by każda strefa, której brakuje ciepła, je dostała, a kocioł
+pracował tylko wtedy, gdy strefa naprawdę pobiera ciepło.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/problem-pl-dark.svg">
-  <img src="docs/images/problem-pl-light.svg" alt="Jeden wysoki próg, jeden niski próg i pokój po pokoju" width="100%">
+  <img src="docs/images/problem-pl-light.svg" alt="Jeden wysoki próg, jeden niski próg i strefa po strefie" width="100%">
 </picture>
 
 ## Jak współpracuje z Versatile Thermostat
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-pl-dark.svg">
-  <img src="docs/images/how-pl-light.svg" alt="Pokoje, wtyczka, kocioł centralny Versatile Thermostat i kocioł" width="100%">
+  <img src="docs/images/how-pl-light.svg" alt="Strefy, wtyczka, kocioł centralny Versatile Thermostat i kocioł" width="100%">
 </picture>
 
 - **Przez Versatile Thermostat, nie obok niego.** Kocioł centralny Versatile Thermostat zostaje i

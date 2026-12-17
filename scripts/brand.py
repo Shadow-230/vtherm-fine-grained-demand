@@ -173,7 +173,7 @@ def logo(theme_name: str, height: int, tagline: bool = False) -> Image.Image:
     if tagline:
         d.text(
             (tx + 2 * SS, ty + asc + height * SS * 0.07),
-            "Decides when the boiler heats, room by room",
+            "Decides when the boiler heats, zone by zone",
             font=small,
             fill=theme["tag"],
         )

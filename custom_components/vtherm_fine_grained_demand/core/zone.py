@@ -1,15 +1,15 @@
-"""One room's request for heat.
+"""One zone's request for heat. A zone is one VT thermostat.
 
-A room asks (level 1) once its demand — the valve opening or the duty, 0–1 — reaches
+A zone asks (level 1) once its demand — the valve opening or the duty, 0–1 — reaches
 ``request_on``, and keeps asking until it falls below ``request_off`` (ASHRAE Guideline 36). The
-valve alone is not enough (VT #2345: a cold room held at 19 % beside warm rooms at 23 %): a room
+valve alone is not enough (VT #2345: a cold zone held at 19 % beside warm zones at 23 %): a zone
 short of its setpoint by ``wait_shortfall_k`` for ``wait_s`` asks whatever its valve — the bounded
 wait. A larger shortfall held ``level_s`` asks twice or three times (G36's grades), released below
 its threshold less ``level_release_k``.
 
-Hard limits end a request at once and clear every timer: the room off, its window open, its data
+Hard limits end a request at once and clear every timer: the zone off, its window open, its data
 stale, nothing known of it, no usable clock, wrong parameters. A value of the wrong type, out of
-range, NaN or infinite is unknown — never read as a full valve or a cold room.
+range, NaN or infinite is unknown — never read as a full valve or a cold zone.
 """
 
 from __future__ import annotations
@@ -18,25 +18,25 @@ import math
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
-from .params import RoomParams, room_errors
+from .params import ZoneParams, zone_errors
 
 LOWEST_C = -40.0
 HIGHEST_C = 60.0
 
 
 class Block(StrEnum):
-    """Why a room cannot ask at all."""
+    """Why a zone cannot ask at all."""
 
     BAD_PARAMS = "bad_params"
     NO_CLOCK = "no_clock"
-    ROOM_OFF = "room_off"
+    ZONE_OFF = "zone_off"
     WINDOW_OPEN = "window_open"
     STALE = "stale"
     NO_DATA = "no_data"
 
 
 class Reason(StrEnum):
-    """Why a room asks."""
+    """Why a zone asks."""
 
     NONE = "none"
     DEMAND = "demand"
@@ -45,11 +45,11 @@ class Reason(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class RoomInput:
-    """What is known of a room at one moment, as read from VT (P4)."""
+class ZoneInput:
+    """What is known of a zone at one moment, as read from VT (P4)."""
 
     heating_allowed: object
-    """True when VT lets the room heat (heat mode, not stopped by VT); anything else blocks."""
+    """True when VT lets the zone heat (heat mode, not stopped by VT); anything else blocks."""
     window_open: object
     """False when the window is shut; anything else blocks."""
     fresh: object
@@ -57,14 +57,14 @@ class RoomInput:
     demand: object
     """The valve opening or the duty, 0–1."""
     current: object
-    """The room's temperature, °C."""
+    """The zone's temperature, °C."""
     target: object
     """Its setpoint, °C."""
 
 
 @dataclass(frozen=True, slots=True)
-class RoomState:
-    """What a room carries from one step to the next."""
+class ZoneState:
+    """What a zone carries from one step to the next."""
 
     requesting: bool = False
     wait_since: float | None = None
@@ -74,8 +74,8 @@ class RoomState:
 
 
 @dataclass(frozen=True, slots=True)
-class RoomResult:
-    """A room's request at one moment, with why, and the state for the next step."""
+class ZoneResult:
+    """A zone's request at one moment, with why, and the state for the next step."""
 
     level: int
     reason: Reason
@@ -83,7 +83,7 @@ class RoomResult:
     demand: float | None
     shortfall: float | None
     waiting_s: float
-    state: RoomState
+    state: ZoneState
 
 
 def _finite(value: object) -> float | None:
@@ -100,7 +100,7 @@ def demand_of(value: object) -> float | None:
 
 
 def temperature_of(value: object) -> float | None:
-    """A plausible room temperature or setpoint in °C; None for anything else."""
+    """A plausible zone temperature or setpoint in °C; None for anything else."""
     number = _finite(value)
     return number if number is not None and LOWEST_C <= number <= HIGHEST_C else None
 
@@ -114,22 +114,22 @@ def _since(previous: float | None, holds: bool, now: float) -> float | None:
     return previous
 
 
-def _blocked(block: Block, demand: float | None, shortfall: float | None) -> RoomResult:
-    return RoomResult(0, Reason.NONE, block, demand, shortfall, 0.0, RoomState())
+def _blocked(block: Block, demand: float | None, shortfall: float | None) -> ZoneResult:
+    return ZoneResult(0, Reason.NONE, block, demand, shortfall, 0.0, ZoneState())
 
 
-def step_room(state: RoomState, given: RoomInput, params: RoomParams, now: object) -> RoomResult:
-    """The room's request at ``now`` (seconds, any monotonic origin), from its previous state."""
+def step_zone(state: ZoneState, given: ZoneInput, params: ZoneParams, now: object) -> ZoneResult:
+    """The zone's request at ``now`` (seconds, any monotonic origin), from its previous state."""
     demand = demand_of(given.demand)
     current, target = temperature_of(given.current), temperature_of(given.target)
     shortfall = target - current if current is not None and target is not None else None
-    if room_errors(params):
+    if zone_errors(params):
         return _blocked(Block.BAD_PARAMS, demand, shortfall)
     clock = _finite(now)
     if clock is None:
         return _blocked(Block.NO_CLOCK, demand, shortfall)
     if given.heating_allowed is not True:
-        return _blocked(Block.ROOM_OFF, demand, shortfall)
+        return _blocked(Block.ZONE_OFF, demand, shortfall)
     if given.window_open is not False:
         return _blocked(Block.WINDOW_OPEN, demand, shortfall)
     if given.fresh is not True:
@@ -176,4 +176,4 @@ def step_room(state: RoomState, given: RoomInput, params: RoomParams, now: objec
         level3_since=level3_since,
         level=level,
     )
-    return RoomResult(level, reason, None, demand, shortfall, waiting_s, new_state)
+    return ZoneResult(level, reason, None, demand, shortfall, waiting_s, new_state)

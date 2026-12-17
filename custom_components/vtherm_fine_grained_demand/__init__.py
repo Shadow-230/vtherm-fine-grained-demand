@@ -1,7 +1,7 @@
-"""VTherm Fine-Grained Demand: decides when the boiler heats, room by room, for Versatile
+"""VTherm Fine-Grained Demand: decides when the boiler heats, zone by zone, for Versatile
 Thermostat.
 
-The skeleton (plan-0.1, P1): an entry can be set up and unloaded, and does nothing yet. The rooms'
+The skeleton (plan-0.1, P1): an entry can be set up and unloaded, and does nothing yet. The zones'
 reading, the decision and its entities come in P4 (``docs/en/development/plans/plan-0.1.md``).
 Home Assistant is imported for type checking or inside functions only, so the pure logic in
 ``core`` can be imported and tested on its own.
