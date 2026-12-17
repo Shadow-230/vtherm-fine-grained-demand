@@ -1,4 +1,5 @@
-"""A rogue room: one that asks for heat more than 70 % of an hour (G36) is flagged."""
+"""A rogue zone (Guideline 36's term): one that asks for heat more than 70 % of an hour is
+flagged."""
 
 from __future__ import annotations
 
@@ -46,7 +47,7 @@ def test_less_than_a_window_of_history_judges_nothing() -> None:
 
 
 @pytest.mark.parametrize(("asking", "rogue"), [(42, False), (43, True), (60, True), (0, False)])
-def test_a_room_asking_more_than_70_percent_of_the_hour_is_flagged(
+def test_a_zone_asking_more_than_70_percent_of_the_hour_is_flagged(
     asking: int, rogue: bool
 ) -> None:
     state = feed(minutes([(asking, True), (60 - asking, False)]))
