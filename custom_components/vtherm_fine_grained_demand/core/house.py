@@ -18,13 +18,34 @@ criterion with such a zone asking, or with their requests counted the sum would 
 cannot judge: "defer". Where they could not, "no opening" stands.
 
 No minimum burn, no minimum rest, no delay before stopping: the boiler's run times are Smart
-Boiler's or the boiler's own, not this plugin's.
+Boiler's or the boiler's own, not this plugin's (D1).
 
-Hard limits: VT stopped ends the call at once and clears the state. When the plugin cannot judge —
-VT's own state unknown, no zone it can read, an unknown opening that would decide the call — it
-answers "defer": VT's own thresholds decide, the safety net the installer sets. A defer shorter
-than ``persist_s`` keeps the plugin's state; a longer one starts it afresh. No usable clock or
-wrong parameters: "defer", state cleared. Every value is a draft until the simulator (P3).
+**The start-up gate** (D6). The plugin starts closed: until every zone it is given is readable and
+settled — known for one of its cycles (the zone's ``settled``) — and ``start_delay_s`` has passed
+since the gate was armed, it answers "defer" (starting): VT decides. Once open it stays open; it
+is armed again only with a fresh state — a restart, wrong parameters, no usable clock, or a defer
+of ``persist_s`` or more, whatever step follows it (VT stopped included: a reload of VT passing
+through "stopped"). Otherwise VT stopped leaves the gate as it was.
+
+**The resume delay.** After any defer for want of data — VT's state unknown, no readable zone, an
+unknown opening that would decide the call — the plugin judges again at once but answers "defer"
+(resuming) until it has judged without a defer for ``persist_s``; its state runs on meanwhile. An
+input that flaps with known spells shorter than ``persist_s`` thus gives one steady "VT decides"
+instead of heat, defer, heat; a slower flap is not damped. Its analogue is an alarm's delay before
+it clears, against chattering (ISA-18.2). It is not a boiler timer: it delays only the plugin's
+own answer, never a command to the boiler (D1).
+
+**The shares.** Every decision after the clock check names each zone given, in the order given:
+its role (counted, power only, closed, opening unknown, quiet, unreadable), its rule, its weight ×
+request and what of it counts, its power counted, whether it is settled; and whether the power
+criterion is on. Enums and numbers only; the plugin's text is made of them elsewhere.
+
+Hard limits: VT stopped ends the call at once and clears the state but the gate's (after a defer
+of ``persist_s`` or more, the gate's too). When the plugin cannot judge — VT's own state unknown,
+no zone it can read, an unknown opening that would decide the call — it answers "defer": VT's own
+thresholds decide, the safety net the installer sets. A defer shorter than ``persist_s`` keeps the
+plugin's state; a longer one starts it afresh. No usable clock or wrong parameters: "defer", state
+cleared. Every value is a draft until the simulator (P3).
 """
 
 from __future__ import annotations
@@ -35,7 +56,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from .params import HouseParams, house_errors
-from .zone import Block, ZoneResult, demand_of
+from .zone import Block, Reason, ZoneResult, demand_of
 
 UNREADABLE = frozenset({Block.BAD_PARAMS, Block.NO_CLOCK, Block.STALE, Block.NO_DATA})
 """A zone blocked for these is unknown; a zone that is off or has its window open is known not
@@ -65,6 +86,44 @@ class HouseReason(StrEnum):
     NO_CLOCK = "no_clock"
     BAD_PARAMS = "bad_params"
     OPENING_UNKNOWN = "opening_unknown"
+    STARTING = "starting"
+    """The start-up gate is closed: a zone not readable or not settled, or the delay running."""
+    RESUMING = "resuming"
+    """The resume delay after a defer for want of data."""
+
+
+class Role(StrEnum):
+    """What a zone does in the decision."""
+
+    COUNTED = "counted"
+    """Open, adds to the sum."""
+    POWER_ONLY = "power_only"
+    """Open, adds only to a power criterion that is set."""
+    CLOSED = "closed"
+    """Asks, known not open."""
+    OPENING_UNKNOWN = "opening_unknown"
+    """Asks, its opening unknown."""
+    QUIET = "quiet"
+    """Adds nothing."""
+    UNREADABLE = "unreadable"
+    """Its state unknown."""
+
+
+@dataclass(frozen=True, slots=True)
+class ZoneShare:
+    """One zone's part in a decision, aligned with the zones given."""
+
+    role: Role
+    reason: Reason | None
+    """The zone's rule; None when the call carried none."""
+    asked: float
+    """Its weight × request while readable."""
+    weighted: float
+    """What of it counts: ``asked`` while open."""
+    power_w: float
+    """Its power × demand, counted while open."""
+    settled: bool
+    """Known for one of its cycles (the start-up gate)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +144,10 @@ class ZoneCall:
     """The zone's demand 0–1 for the power criterion, counted only while the zone is open."""
     power_w: object
     """The zone's emitter power in watts, for the power criterion."""
+    reason: object
+    """The zone's rule, a ``Reason``."""
+    settled: object
+    """True when the zone is settled (the start-up gate)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +168,12 @@ class HouseState:
     """The power criterion's pending change."""
     deferred_since: float | None = None
     """The start of the current defer."""
+    started: bool = False
+    """The start-up gate is open."""
+    armed_since: float | None = None
+    """When the gate was armed, for ``start_delay_s``."""
+    resume_since: float | None = None
+    """The start of the resume delay."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +183,10 @@ class Decision:
     weighted: float
     power_w: float
     state: HouseState
+    zones: tuple[ZoneShare, ...]
+    """One share per zone given, in their order; empty on wrong parameters or no clock."""
+    power_on: bool
+    """The power criterion as judged; False when nothing was judged."""
 
 
 def call_of(result: ZoneResult, weight: float, power_w: object = None) -> ZoneCall:
@@ -126,6 +199,8 @@ def call_of(result: ZoneResult, weight: float, power_w: object = None) -> ZoneCa
         opening_known=result.opening_known,
         power_demand=result.power_demand,
         power_w=power_w,
+        reason=result.reason,
+        settled=result.settled,
     )
 
 
@@ -141,13 +216,13 @@ def _finite(value: object) -> float | None:
 
 
 def _weighted(call: ZoneCall) -> float:
-    """The call's weight × request; 0 for a wrong value."""
+    """The call's weight × request; 0 for a wrong value (never −0.0)."""
     request, weight = _finite(call.request), _finite(call.weight)
     if request is None or not 0.0 <= request <= 1.0:
         return 0.0
     if weight is None or not 0.0 <= weight <= 3.0:
         return 0.0
-    return weight * request
+    return weight * request + 0.0
 
 
 def _power(call: ZoneCall) -> float:
@@ -163,10 +238,36 @@ def _asks(call: ZoneCall, params: HouseParams) -> bool:
     return _weighted(call) > 0.0 or (params.power_on_w is not None and _power(call) > 0.0)
 
 
+def _share(call: ZoneCall, params: HouseParams) -> ZoneShare:
+    """The call's part in the decision."""
+    readable = call.readable is True
+    opened = readable and call.open is True
+    asked = _weighted(call) if readable else 0.0
+    weighted = asked if opened else 0.0
+    power_w = _power(call) if opened else 0.0
+    if not readable:
+        role = Role.UNREADABLE
+    elif opened and weighted > 0.0:
+        role = Role.COUNTED
+    elif opened and params.power_on_w is not None and power_w > 0.0:
+        role = Role.POWER_ONLY
+    elif not opened and _asks(call, params):
+        role = Role.CLOSED if call.opening_known is True else Role.OPENING_UNKNOWN
+    else:
+        role = Role.QUIET
+    reason = call.reason if isinstance(call.reason, Reason) else None
+    return ZoneShare(role, reason, asked, weighted, power_w, call.settled is True)
+
+
+def _start(previous: float | None, now: float) -> float:
+    """A timer's start: kept if set and not later than ``now`` (a clock gone back), else now."""
+    return previous if previous is not None and previous <= now else now
+
+
 def _deferred(state: HouseState, now: float) -> HouseState:
-    """The input state with the defer's start, kept if set and not later than ``now``."""
-    since = state.deferred_since
-    return replace(state, deferred_since=since if since is not None and since <= now else now)
+    """The input state with the defer's start, kept if set and not later than ``now``; the resume
+    delay cleared (it starts again at the next judged step)."""
+    return replace(state, deferred_since=_start(state.deferred_since, now), resume_since=None)
 
 
 def _power_on(base: HouseState, power: float, params: HouseParams, now: float) -> HouseState:
@@ -183,34 +284,62 @@ def _power_on(base: HouseState, power: float, params: HouseParams, now: float) -
     return replace(base, power_since=since)
 
 
+def _long_defer(state: HouseState, params: HouseParams, now: float) -> bool:
+    """Whether the input state ends a defer of ``persist_s`` or more, or one whose start is later
+    than now (a clock gone back): a fresh start."""
+    since = state.deferred_since
+    return since is not None and not 0.0 <= now - since < params.persist_s
+
+
+def _resume_from(state: HouseState, now: float) -> float | None:
+    """The resume delay's start: now right after a defer, else the running one's (now if it is
+    later than now), else None."""
+    if state.deferred_since is not None:
+        return now
+    if state.resume_since is not None:
+        return _start(state.resume_since, now)
+    return None
+
+
 def decide(state: HouseState, given: HouseInput, params: HouseParams, now: object) -> Decision:
     """The plugin's answer at ``now`` (seconds, any monotonic origin), from its previous state."""
     if house_errors(params):
-        return Decision(Outcome.DEFER, HouseReason.BAD_PARAMS, 0.0, 0.0, HouseState())
+        return Decision(Outcome.DEFER, HouseReason.BAD_PARAMS, 0.0, 0.0, HouseState(), (), False)
     clock = _finite(now)
     if clock is None:
-        return Decision(Outcome.DEFER, HouseReason.NO_CLOCK, 0.0, 0.0, HouseState())
+        return Decision(Outcome.DEFER, HouseReason.NO_CLOCK, 0.0, 0.0, HouseState(), (), False)
 
+    shares = tuple(_share(call, params) for call in given.zones)
     readable = [call for call in given.zones if call.readable is True]
     opened = [call for call in readable if call.open is True]
-    weighted = sum(_weighted(call) for call in opened)
-    asked = sum(_weighted(call) for call in readable)
-    power = sum(_power(call) for call in opened)
+    weighted = sum((share.weighted for share in shares), 0.0)
+    asked = sum((share.asked for share in shares), 0.0)
+    power = sum((share.power_w for share in shares), 0.0)
 
+    def answer(outcome: Outcome, why: HouseReason, new: HouseState, power_on: bool) -> Decision:
+        return Decision(outcome, why, weighted, power, new, shares, power_on)
+
+    long_defer = _long_defer(state, params, clock)
     if given.heating_allowed is False:
-        return Decision(Outcome.IDLE, HouseReason.VT_STOPPED, weighted, power, HouseState())
+        if long_defer:
+            stopped = HouseState()
+        else:
+            stopped = HouseState(started=state.started, armed_since=state.armed_since)
+        return answer(Outcome.IDLE, HouseReason.VT_STOPPED, stopped, False)
     if given.heating_allowed is not True:
-        deferred = _deferred(state, clock)
-        return Decision(Outcome.DEFER, HouseReason.VT_UNKNOWN, weighted, power, deferred)
+        return answer(Outcome.DEFER, HouseReason.VT_UNKNOWN, _deferred(state, clock), False)
     if not readable:
-        deferred = _deferred(state, clock)
-        return Decision(Outcome.DEFER, HouseReason.NO_ZONE_DATA, weighted, power, deferred)
+        return answer(Outcome.DEFER, HouseReason.NO_ZONE_DATA, _deferred(state, clock), False)
 
-    since = state.deferred_since
-    if since is None or 0.0 <= clock - since < params.persist_s:
-        base = replace(state, deferred_since=None)
-    else:
-        base = HouseState()
+    base = HouseState() if long_defer else replace(state, deferred_since=None)
+
+    if not base.started:
+        armed = _start(base.armed_since, clock)
+        ready = all(call.readable is True and call.settled is True for call in given.zones)
+        if not ready or clock - armed < params.start_delay_s:
+            closed_gate = HouseState(armed_since=armed)
+            return answer(Outcome.DEFER, HouseReason.STARTING, closed_gate, False)
+        base = replace(base, started=True, armed_since=None)
 
     judged = _power_on(base, power, params, clock)
     if base.heating:
@@ -232,17 +361,23 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
             decisive = if_open > params.call_off if base.heating else if_open >= params.call_on
         if decisive:
             deferred = _deferred(state, clock)
-            return Decision(Outcome.DEFER, HouseReason.OPENING_UNKNOWN, weighted, power, deferred)
-        held = HouseState(False, judged.power, judged.power_since, None)
-        return Decision(Outcome.IDLE, HouseReason.NO_OPENING, weighted, power, held)
-
-    new_state = HouseState(heating, judged.power, judged.power_since, None)
-    if not heating:
-        return Decision(Outcome.IDLE, HouseReason.NO_REQUESTS, weighted, power, new_state)
-    if weighted >= params.call_on:
-        why = HouseReason.REQUESTS
+            return answer(Outcome.DEFER, HouseReason.OPENING_UNKNOWN, deferred, judged.power)
+        heating = False
+        outcome, why = Outcome.IDLE, HouseReason.NO_OPENING
+    elif not heating:
+        outcome, why = Outcome.IDLE, HouseReason.NO_REQUESTS
+    elif weighted >= params.call_on:
+        outcome, why = Outcome.HEAT, HouseReason.REQUESTS
     elif judged.power:
-        why = HouseReason.POWER
+        outcome, why = Outcome.HEAT, HouseReason.POWER
     else:
-        why = HouseReason.HELD
-    return Decision(Outcome.HEAT, why, weighted, power, new_state)
+        outcome, why = Outcome.HEAT, HouseReason.HELD
+    new_state = HouseState(
+        heating=heating, power=judged.power, power_since=judged.power_since, started=True
+    )
+
+    resume = _resume_from(state, clock)
+    if resume is not None and clock - resume < params.persist_s:
+        resuming = replace(new_state, resume_since=resume)
+        return answer(Outcome.DEFER, HouseReason.RESUMING, resuming, judged.power)
+    return answer(outcome, why, new_state, judged.power)

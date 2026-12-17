@@ -1,4 +1,5 @@
-"""The parameters of a zone and of the house, with their cautious defaults and their checks.
+"""The parameters of a zone, of the house and of the flags, with their cautious defaults and
+their checks.
 
 The defaults are the draft values of plan-0.1, to be settled in the simulator (P3, O4, O5).
 Times are in seconds, temperatures in kelvin of difference, demand as a fraction 0–1, power in
@@ -59,6 +60,9 @@ class ZoneParams:
     """How long a shortfall must hold before its grade is reported. Draft until P3."""
     level_release_k: float = 0.3
     """A grade is released once the shortfall is this far below its threshold. Draft until P3."""
+    settle_max_s: float = 3600.0
+    """The start-up gate: a zone is settled once known for one of its cycles, at least
+    ``persist_s``, at most this. Draft until P3."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,10 +78,32 @@ class HouseParams:
     power_off_w: float | None = None
     """…off once it falls below this (at least 1 W), held. Both None: off. Draft until P3."""
     persist_s: float = 300.0
-    """How long the power criterion's change must hold; a defer's grace. Draft until P3."""
+    """How long the power criterion's change must hold; a defer's grace; and, after a defer, how
+    long the plugin judges before it answers again. Draft until P3."""
+    start_delay_s: float = 0.0
+    """How long VT still decides after the gate is armed (a start or a fresh state), even when
+    every zone settles sooner. Draft until P3."""
+
+
+@dataclass(frozen=True, slots=True)
+class CheckParams:
+    """When a zone is flagged — the zone that keeps asking, the zone that can never call. The flags
+    change no decision, and neither does a wrong value here: it only stops the flags. Every
+    default is a draft until P3."""
+
     rogue_share: float = 0.7
-    """A zone asking more than this share of ``rogue_window_s`` is flagged (G36)."""
-    rogue_window_s: float = 3600.0
+    """A zone whose asking time exceeds this share of its run time is over (G36's 70 %). Draft
+    until P3."""
+    rogue_hold_s: float = 3600.0
+    """…and is flagged once over continuously for this long (G36's 1 hour). Draft until P3."""
+    rogue_min_run_s: float = 144000.0
+    """…and only once its run time exceeds this (G36's 40 hours). Draft until P3."""
+    rogue_reset_run_s: float = 1440000.0
+    """A zone's run and asking times start again once its run time exceeds this (G36's 400
+    hours). Draft until P3."""
+    never_s: float = 7200.0
+    """A zone with no rule able to ask, or asking but never open, is flagged after this long.
+    Draft until P3."""
 
 
 _ZONE_RANGES: dict[str, tuple[float, float]] = {
@@ -99,6 +125,7 @@ _ZONE_RANGES: dict[str, tuple[float, float]] = {
     "level3_shortfall_k": (0.2, 5.0),
     "level_s": (0.0, 3600.0),
     "level_release_k": (0.0, 2.0),
+    "settle_max_s": (0.0, 7200.0),
 }
 _ZONE_FLAGS = ("lasting", "partial_shortfall")
 
@@ -115,8 +142,15 @@ _HOUSE_RANGES: dict[str, tuple[float, float]] = {
     "call_on": (1.0, 6.0),
     "call_off": (0.0, 5.5),
     "persist_s": (0.0, 1800.0),
+    "start_delay_s": (0.0, 3600.0),
+}
+
+_CHECK_RANGES: dict[str, tuple[float, float]] = {
     "rogue_share": (0.01, 1.0),
-    "rogue_window_s": (60.0, 86400.0),
+    "rogue_hold_s": (0.0, 86400.0),
+    "rogue_min_run_s": (0.0, 3600000.0),
+    "rogue_reset_run_s": (3600.0, 3600000.0),
+    "never_s": (600.0, 86400.0),
 }
 
 
@@ -181,7 +215,19 @@ def house_errors(params: HouseParams) -> list[str]:
     return _ordered(errors, HouseParams)
 
 
-def _ordered(errors: list[str], owner: type[ZoneParams] | type[HouseParams]) -> list[str]:
+def check_errors(params: CheckParams) -> list[str]:
+    """The fields of ``params`` that are wrong, in their order; empty when all are right."""
+    good = {name: _within(getattr(params, name), *limits) for name, limits in _CHECK_RANGES.items()}
+    errors = [name for name, value in good.items() if value is None]
+    min_run, reset_run = good["rogue_min_run_s"], good["rogue_reset_run_s"]
+    if min_run is not None and reset_run is not None and min_run >= reset_run:
+        errors.append("rogue_min_run_s")
+    return _ordered(errors, CheckParams)
+
+
+def _ordered(
+    errors: list[str], owner: type[ZoneParams] | type[HouseParams] | type[CheckParams]
+) -> list[str]:
     """Each field once, in the order ``owner`` lists them (``persist_s`` is in both classes)."""
     order = [field.name for field in fields(owner)]
     return sorted(set(errors), key=order.index)
