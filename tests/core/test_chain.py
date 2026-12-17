@@ -44,13 +44,15 @@ def run(zones: list[Zone], minutes: int, gain: float, loss: float) -> list[tuple
     for minute in range(minutes):
         now = minute * 60.0
         calls = []
+        asked = False
         for zone in zones:
             result = step_zone(zone.state, zone.reading(), ZONE, now)
             zone.state = result.state
+            asked = asked or result.level > 0
             calls.append(call_of(result, ZONE.weight))
         decision = decide(house, HouseInput(tuple(calls), True), HOUSE, now)
         house = decision.state
-        answers.append((decision.outcome, any(call.level > 0 for call in calls)))
+        answers.append((decision.outcome, asked))
         for zone in zones:
             if zone.temperature < zone.target:
                 zone.temperature += gain if decision.outcome is Outcome.HEAT else -loss
@@ -96,6 +98,6 @@ def test_the_calls_end_with_the_requests() -> None:
     """The cold zone warms up and stops asking: the boiler is idle again that very minute."""
     cold = Zone(20.2, 21.0, 0.19)
     answers = run([*warm_zones(), cold], 180, gain=0.03, loss=0.01)
-    outcomes = [outcome for outcome, _ in answers]
-    first = outcomes.index(Outcome.HEAT)
-    assert Outcome.IDLE in outcomes[first:]  # the check above is not empty
+    first = next(i for i, (outcome, _) in enumerate(answers) if outcome is Outcome.HEAT)
+    ended = next(i for i, (_, asked) in enumerate(answers) if i > first and not asked)
+    assert answers[ended][0] is Outcome.IDLE
