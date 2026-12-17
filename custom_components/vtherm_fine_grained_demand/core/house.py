@@ -13,7 +13,9 @@ setpoint turns it on once it stays at ``power_on_w`` or more for ``persist_s``, 
 stays below ``power_off_w`` for ``persist_s``. Whatever holds the call, it is dropped at once
 while no open zone adds to the sum or the power; the power criterion's own state is kept through
 its persistence, so the call resumes when a zone reopens. Where the call is withheld only for want
-of an opening and a zone that asks has an unknown opening, the plugin cannot judge: "defer".
+of an opening and the zones whose opening is unknown could decide it — held by the power
+criterion with such a zone asking, or with their requests counted the sum would call — the plugin
+cannot judge: "defer". Where they could not, "no opening" stands.
 
 No minimum burn, no minimum rest, no delay before stopping: the boiler's run times are Smart
 Boiler's or the boiler's own, not this plugin's.
@@ -219,9 +221,16 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
         would = asked >= params.call_on or judged.power
 
     adds = any(_weighted(call) > 0.0 or _power(call) > 0.0 for call in opened)
-    if (heating and not adds) or (not heating and would):
+    held_up = heating and not adds
+    if held_up or (not heating and would):
         unknown = [call for call in readable if call.opening_known is not True]
-        if any(_asks(call, params) for call in unknown):
+        if held_up:
+            decisive = any(_asks(call, params) for call in unknown)
+        else:
+            closed = [call for call in unknown if call.open is not True]
+            if_open = weighted + sum(_weighted(call) for call in closed)
+            decisive = if_open > params.call_off if base.heating else if_open >= params.call_on
+        if decisive:
             deferred = _deferred(state, clock)
             return Decision(Outcome.DEFER, HouseReason.OPENING_UNKNOWN, weighted, power, deferred)
         held = HouseState(False, judged.power, judged.power_since, None)
