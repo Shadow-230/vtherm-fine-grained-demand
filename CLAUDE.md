@@ -89,11 +89,28 @@ Each topic lives only in its file; do not copy it here.
 ### Autonomous work and agents
 
 - Phases in order; stop at every 🔒; each finished step marked ✅ in its plan and committed.
-- Sub-agents bound by these rules, given in full (a `RULES.md` in the analysis folder); a
-  multi-agent workflow only when the owner asks; small pieces; every stop reports the tokens
-  sub-agents used; every finding checked by the main session before it reaches the owner.
-  Parallel agents (where the owner asks): one per area of files, each in its own worktree under
-  `.claude/worktrees/` on its own branch. Use the Explore sub-agent for repository searches.
+- Sub-agents bound by these rules, given in full; a multi-agent workflow only when the owner
+  asks; small pieces; every stop reports the tokens sub-agents used; every finding checked by the
+  main session before it reaches the owner. Use the Explore sub-agent for repository searches.
+- **Building a step with sub-agents** (the owner, 2026-12-17, as in Smart Boiler). A work item is
+  built by seven sub-agents, each with its own role, model and guard (defined on this machine;
+  `CLAUDE.local.md` lists them): `fgd-planner` writes the step plan (private in `research/plans/`
+  until the step is built), with a contract the coder and the test writer share;
+  `fgd-plan-critic` challenges it; the owner approves the plan (🔒); `fgd-coder` writes the code
+  (Opus for `core/` and `vt_boundary.py`) and `fgd-test-writer` the tests — positive, and negative
+  at every input boundary — side by side from the same plan, each in its own worktree;
+  `fgd-code-critic` challenges the code and the tests; `fgd-docs-writer` brings the docs in line
+  (English and Polish); `fgd-docs-critic` challenges them. A critic gets the work, the rules and the
+  sources, never its author's reasoning; the test writer works from the plan, not from the new
+  code. A finding's fix goes to a new sub-agent of the role that owns the files (a small one to the
+  same). The main session checks every finding, merges the branches, runs the full checks and
+  opens one pull request; it alone writes `CLAUDE.md`, `.github/`, `pyproject.toml` and the public
+  plans. **At most two sub-agents at once**, one of them on heavy work (the owner, 2026-12-17).
+- Parallel agents split by files (where the owner asks): one per area of files, its own and the
+  others' files named in its task, each in its own worktree under `.claude/worktrees/` on its own
+  branch; within the limit of two.
+- Tests on a real Home Assistant are the owner's separate session's: here only the scenarios to
+  repeat there (each step plan; each pull request's "Test impact").
 - Memory: the machine has 8 GB shared with other sessions — no heavy commands in parallel.
 - Sessions started here get their own worktree under `.claude/worktrees/` (the bridge does it);
   `.claude/` is git-ignored.
