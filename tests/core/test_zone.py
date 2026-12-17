@@ -1324,6 +1324,89 @@ def test_the_signal_clocks_are_set_by_a_whole_zone_spell() -> None:
     assert stale.shortfall_unknown_since == 0.0
 
 
+def _from(state: ZoneState, steps: Sequence[tuple[float, ZoneInput]]) -> dict[float, ZoneResult]:
+    """The steps in turn from a given state, keyed by time."""
+    out = {}
+    for now, given in steps:
+        result = step_zone(state, given, WAIT, now)
+        state = result.state
+        out[now] = result
+    return out
+
+
+def test_a_signal_unknown_before_a_stale_spell_is_reset_when_its_own_clock_runs_out() -> None:
+    """The temperature unknown from 0 (fresh, the demand known), the zone stale from 200: at 300
+    the zone's spell is 100 s but the temperature has been unknown for 300 s, so the wait that was
+    running (``waited``, begun long ago) is reset. At 360, 0.6 K short, it does not ask at once —
+    kept, it would."""
+    state = ZoneState(waited=True, cold_since=-5000.0)
+    unknown_first = _from(
+        state,
+        [
+            (0.0, reading(current=None)),
+            (100.0, reading(current=None)),
+            (200.0, reading(fresh=False, current=None)),
+            (300.0, reading(fresh=False, current=None)),
+            (360.0, reading(current=20.4)),
+        ],
+    )
+    assert unknown_first[200.0].state.waited is True  # kept: 200 s of unknown temperature
+    assert unknown_first[300.0].blocked is Block.STALE
+    assert unknown_first[300.0].state.waited is False
+    assert unknown_first[300.0].state.cold_since is None
+    assert unknown_first[360.0].request == 0.0
+    assert unknown_first[360.0].state.waited is False
+    assert unknown_first[360.0].waiting_s == 0.0  # the wait starts afresh at 360
+
+
+def test_the_same_stale_spell_after_a_known_temperature_keeps_the_wait() -> None:
+    """Control: the temperature known up to the stale spell — 100 s of spell, 100 s of unknown
+    temperature in all — the wait is kept and the zone asks at once at 360."""
+    state = ZoneState(waited=True, cold_since=-5000.0)
+    known_first = _from(
+        state,
+        [
+            (0.0, reading(current=20.4)),
+            (100.0, reading(current=20.4)),
+            (200.0, reading(fresh=False, current=20.4)),
+            (300.0, reading(fresh=False, current=20.4)),
+            (360.0, reading(current=20.4)),
+        ],
+    )
+    assert known_first[300.0].state.waited is True
+    assert (known_first[360.0].request, known_first[360.0].reason) == (1.0, Reason.WAITED)
+
+
+def test_a_demand_unknown_before_a_stale_spell_is_reset_when_its_own_clock_runs_out() -> None:
+    """The demand side of the same: a held demand request (``requesting``), the demand unknown
+    from 0, the zone stale from 200; at 300 the demand has been unknown for 300 s and its rules are
+    reset — a demand of 0.5 at 360 is not a held request."""
+    state = ZoneState(requesting=True)
+    unknown_first = _from(
+        state,
+        [
+            (0.0, reading(demand=None)),
+            (100.0, reading(demand=None)),
+            (200.0, reading(fresh=False, demand=None)),
+            (300.0, reading(fresh=False, demand=None)),
+            (360.0, reading(demand=0.5)),
+        ],
+    )
+    assert unknown_first[200.0].state.requesting is True
+    assert unknown_first[300.0].state.requesting is False
+    assert unknown_first[360.0].request == 0.0
+    known_first = _from(
+        state,
+        [
+            (0.0, reading(demand=0.5)),
+            (200.0, reading(fresh=False, demand=0.5)),
+            (300.0, reading(fresh=False, demand=0.5)),
+            (360.0, reading(demand=0.5)),
+        ],
+    )
+    assert (known_first[360.0].request, known_first[360.0].reason) == (1.0, Reason.DEMAND)
+
+
 # -- the lasting demand with no known time ---------------------------------------------------------
 
 
