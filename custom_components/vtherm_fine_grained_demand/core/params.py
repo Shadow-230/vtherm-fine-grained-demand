@@ -121,10 +121,14 @@ _HOUSE_RANGES: dict[str, tuple[float, float]] = {
 
 
 def _number(value: object) -> float | None:
-    """The value as a finite number; None for anything else (bool, text, NaN, infinity)."""
+    """The value as a finite number; None for anything else (bool, text, NaN, infinity, an int
+    too large for a float)."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
     return number if math.isfinite(number) else None
 
 

@@ -128,9 +128,13 @@ def call_of(result: ZoneResult, weight: float, power_w: object = None) -> ZoneCa
 
 
 def _finite(value: object) -> float | None:
+    """The value as a finite number; None for anything else (an int too large for a float too)."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
     return number if math.isfinite(number) else None
 
 
