@@ -19,5 +19,10 @@ All notable changes to this project are documented here. The format follows
   short persistence. The house calls at one full request and stops only when no open zone asks.
   Versatile Thermostat's power criterion is kept, counting only open zones short of their
   setpoint. Whenever the plugin cannot judge (also when it cannot tell whether an asking zone is
-  open), it lets Versatile Thermostat decide. Minimum burn, rest and the delay before stopping
-  stay with Smart Boiler or the boiler itself.
+  open), it lets Versatile Thermostat decide. After a restart it does the same until every zone
+  has reported for one of its cycles. After a spell in which it cannot judge, it waits a short
+  time before answering again, so a short flap of the data does not make its answer alternate.
+  Each answer names the zones counted and the rule for each. A zone that asks most of the time
+  over days (ASHRAE Guideline 36's "rogue zone") and a zone that can never start the boiler are
+  flagged; the flags change no decision. Minimum burn, rest and the delay before stopping stay
+  with Smart Boiler or the boiler itself.
