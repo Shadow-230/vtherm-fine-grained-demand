@@ -26,13 +26,20 @@ counts it only while the zone is open.
 The shortfall grades 2 and 3 (``level2_shortfall_k``, ``level3_shortfall_k`` held ``level_s``) are
 information only: they never enter the request.
 
+A zone is **settled** once it has been known — fresh with its emitter's state known (VT's verdict
+True or False), whether it asks, is off or has its window open — continuously for one of its
+cycles, at least ``persist_s``, at most ``settle_max_s`` (``settle_max_s`` when the cycle is
+unreadable): the house's start-up gate waits for it (D6). A step that is not known restarts it;
+wrong parameters or no usable clock clear it. Being settled never changes the request.
+
 A zone that is off, has its window open, has wrong parameters or no usable clock is known: no
-request, every timer cleared. A zone that is stale, has no data, or whose mode or window is
-unknown is unknown: it asks nothing at once, but its state is kept for less than ``persist_s``, so
-a short gap neither starts nor restarts its timers — except the opening, which every gap
-restarts. The same holds for one signal alone: an unknown demand or shortfall asks nothing from
-the rules that use it, whose state is kept for less than ``persist_s``; a whole-zone gap counts
-as both signals unknown. A value of the wrong type, out of range, NaN or infinite is unknown —
+request, every timer cleared (an off zone or an open window keeps only its settling). A zone
+that is stale, has no data, or whose mode or window is unknown is unknown: it asks nothing at
+once, but its state is kept for less than ``persist_s``, so a short gap neither starts nor
+restarts its timers — except the opening and the settling, which every gap restarts. The same
+holds for one signal alone: an unknown demand or shortfall asks nothing from the rules that use
+it, whose state is kept for less than ``persist_s``; a whole-zone gap counts as both signals
+unknown. A value of the wrong type, out of range, NaN or infinite is unknown —
 never read as a full valve or a cold zone. Every value is a draft until the simulator (P3).
 """
 
@@ -133,6 +140,8 @@ class ZoneState:
     """The whole zone unknown: stale or no data."""
     demand_unknown_since: float | None = None
     shortfall_unknown_since: float | None = None
+    settled_since: float | None = None
+    """The start of the spell the zone has been known, for the start-up gate."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +164,8 @@ class ZoneResult:
     """The demand the power criterion counts while the zone is open (the house applies the
     opening)."""
     waiting_s: float
+    settled: bool
+    """Known for ``settle_hold``: the start-up gate may count the zone; never the request."""
     state: ZoneState
 
 
@@ -197,15 +208,43 @@ def _since(previous: float | None, holds: bool, now: float) -> float | None:
     return _start(previous, now) if holds else None
 
 
+def settle_hold(cycle_s: object, params: ZoneParams) -> float:
+    """How long a zone must be known to be settled: one of its cycles, at least ``persist_s``, at
+    most ``settle_max_s``; ``settle_max_s`` when the cycle is unreadable. Wrong parameters: never
+    (infinity)."""
+    if zone_errors(params):
+        return math.inf
+    cycle = cycle_of(cycle_s)
+    if cycle is None:
+        return params.settle_max_s
+    return min(max(cycle, params.persist_s), params.settle_max_s)
+
+
+def _settled(since: float | None, cycle_s: object, params: ZoneParams, now: float) -> bool:
+    return since is not None and now - since >= settle_hold(cycle_s, params)
+
+
 def _blocked(
     block: Block,
     demand: float | None,
     shortfall: float | None,
     opening_known: bool,
+    settled: bool,
     state: ZoneState,
 ) -> ZoneResult:
     return ZoneResult(
-        0.0, Reason.NONE, False, opening_known, 0, block, demand, shortfall, 0.0, 0.0, state
+        0.0,
+        Reason.NONE,
+        False,
+        opening_known,
+        0,
+        block,
+        demand,
+        shortfall,
+        0.0,
+        0.0,
+        settled,
+        state,
     )
 
 
@@ -376,25 +415,29 @@ def step_zone(state: ZoneState, given: ZoneInput, params: ZoneParams, now: objec
     opening_known = given.opening is True or given.opening is False
 
     if zone_errors(params):
-        return _blocked(Block.BAD_PARAMS, demand, shortfall, opening_known, ZoneState())
+        return _blocked(Block.BAD_PARAMS, demand, shortfall, opening_known, False, ZoneState())
     clock = _finite(now)
     if clock is None:
-        return _blocked(Block.NO_CLOCK, demand, shortfall, opening_known, ZoneState())
-    if given.heating_allowed is False:
-        return _blocked(Block.ZONE_OFF, demand, shortfall, opening_known, ZoneState())
-    if given.window_open is True:
-        return _blocked(Block.WINDOW_OPEN, demand, shortfall, opening_known, ZoneState())
+        return _blocked(Block.NO_CLOCK, demand, shortfall, opening_known, False, ZoneState())
+    if given.heating_allowed is False or given.window_open is True:
+        block = Block.ZONE_OFF if given.heating_allowed is False else Block.WINDOW_OPEN
+        off_since = _since(state.settled_since, given.fresh is True and opening_known, clock)
+        settled = _settled(off_since, given.cycle_s, params, clock)
+        off = ZoneState(settled_since=off_since)
+        return _blocked(block, demand, shortfall, opening_known, settled, off)
     known = given.heating_allowed is True and given.window_open is False
     if given.fresh is not True or not known:
-        kept = _unknown(state, params, clock)
-        return _blocked(Block.STALE, demand, shortfall, opening_known, kept)
+        kept = replace(_unknown(state, params, clock), settled_since=None)
+        return _blocked(Block.STALE, demand, shortfall, opening_known, False, kept)
     if demand is None and shortfall is None:
-        kept = _unknown(state, params, clock)
-        return _blocked(Block.NO_DATA, demand, shortfall, opening_known, kept)
+        kept = replace(_unknown(state, params, clock), settled_since=None)
+        return _blocked(Block.NO_DATA, demand, shortfall, opening_known, False, kept)
+    settled_since = _since(state.settled_since, opening_known, clock)
+    settled = _settled(settled_since, given.cycle_s, params, clock)
 
     open_since = _since(state.open_since, given.opening is True, clock)
     is_open = open_since is not None and clock - open_since >= params.opening_s
-    zone = replace(state, unknown_since=None, open_since=open_since)
+    zone = replace(state, unknown_since=None, open_since=open_since, settled_since=settled_since)
 
     if demand is None:
         since = _start(state.demand_unknown_since, clock)
@@ -454,5 +497,6 @@ def step_zone(state: ZoneState, given: ZoneInput, params: ZoneParams, now: objec
         shortfall,
         power_demand,
         waiting_s,
+        settled,
         zone,
     )
