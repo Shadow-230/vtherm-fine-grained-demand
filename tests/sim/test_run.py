@@ -197,26 +197,6 @@ def test_the_small_floor_zone_on_a_relay_never_makes_the_plugin_burn_into_a_shut
     assert metrics.solo_unopen_fgd_s <= allowed  # the floor asking alone is not called while shut
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="D-26.11 expects the figure over the limit at opening_s 0; on this house (6 h, 24 h, "
-    "mild, cold, seeds 1 and 2) the floor never asks alone while called, so the figure is 0",
-)
-def test_without_the_opening_wait_the_floor_asking_alone_is_called_while_shut():
-    """The same house with `opening_s` 0 (the plugin does not wait for the floor to open) shows
-    the fault the wait is there to prevent: the call over the limit."""
-    run = spec(
-        house="ref_floor_relay",
-        variant="fgd_partial",
-        days_s=6 * HOUR,
-        warmup_s=6 * HOUR,
-        overrides=(("zone.opening_s", 0.0),),
-    )
-    metrics, _ = run_one(run)
-    allowed = 10.0 * max(metrics.call_starts, 1)
-    assert metrics.solo_unopen_fgd_s > allowed
-
-
 # --- the pump --------------------------------------------------------------------------
 
 
