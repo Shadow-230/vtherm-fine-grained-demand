@@ -187,7 +187,7 @@ czujnik prośby, gdy kocioł centralny VT zaczyna ją liczyć. Gdy VT przestaje 
 czujnik znika, a wraca, z tym samym identyfikatorem, gdy strefa jest znów liczona. Atrybuty mówią,
 dlaczego: „Reguła” (która reguła kazała jej prosić), „Udział w wezwaniu kotła”, „Wstrzymana, bo”,
 „Problem”, „Może sama uruchomić kocioł”, „Naprawdę otwarta”, „Zapotrzebowanie (%)”, „Niedogrzanie
-(K)”, „Czeka od”, „Znana od pełnego cyklu”, „Udział czasu, gdy prosiła o ciepło (%)”, „Prosi o
+(K)”, „Czeka od”, „Znana od pełnego cyklu”, „Udział czasu z szeroko otwartym zaworem (%)”, „Prosi o
 ciepło niemal bez przerwy” i „Nigdy nie wezwie kotła”. Czujniki stref to encje diagnostyczne.
 Strefa przemianowana w VT zachowuje nazwę swojego czujnika, dopóki wtyczka się nie przeładuje;
 encję można też przemianować ręcznie.

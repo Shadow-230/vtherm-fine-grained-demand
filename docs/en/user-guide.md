@@ -179,7 +179,7 @@ starts counting it. When VT stops counting the zone, its sensor goes away, and i
 the same id, if the zone is counted again. The attributes say why: "Rule" (which rule made it ask),
 "In the boiler call", "Held back by", "Problem", "May start the boiler alone", "Really open",
 "Demand (%)", "Below its setpoint (K)", "Waiting since", "Known for a full cycle", "Share of time
-asking (%)", "Keeps asking" and "Can never call". The zone sensors are diagnostic entities. A zone
+wide open (%)", "Keeps asking" and "Can never call". The zone sensors are diagnostic entities. A zone
 renamed in VT keeps its sensor's name until the plugin reloads; the entity can also be renamed by
 hand.
 

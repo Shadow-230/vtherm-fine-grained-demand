@@ -342,7 +342,7 @@
             "name": "Known for a full cycle"
           },
           "asking_share": {
-            "name": "Share of time asking (%)"
+            "name": "Share of time wide open (%)"
           },
           "rogue": {
             "name": "Keeps asking"
@@ -437,7 +437,7 @@
         "step": {
           "confirm": {
             "title": "Zone {zone} keeps asking for heat",
-            "description": "Zone {zone} has asked for heat {share} % of its running time over {hours} hours. Possible causes: a setpoint too high for the zone, an emitter too small, a sensor in a cold or draughty spot. Nothing changes in the decision. Once you have fixed the cause, confirm: the plugin counts the zone's time again from zero."
+            "description": "Zone {zone} has had its valve wide open {share} % of its running time over {hours} hours: it keeps asking for more heat than it gets. Possible causes: a setpoint too high for the zone, an emitter too small, a valve stuck open, a sensor in a cold or draughty spot. Nothing changes in the decision. Once you have fixed the cause, confirm: the plugin counts the zone's time again from zero."
           }
         },
         "abort": {
