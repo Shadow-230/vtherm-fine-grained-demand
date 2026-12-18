@@ -8,6 +8,7 @@ The walk is tested on planted files too, so that a pass means the check can fail
 from __future__ import annotations
 
 import ast
+import subprocess
 import sys
 from pathlib import Path
 
@@ -79,6 +80,30 @@ def test_sim_imports_only_the_standard_library_itself_and_the_core():
     modules = sorted(SIM_DIR.rglob("*.py"))
     assert modules, "sim/ has no modules"
     assert [v for module in modules for v in violations(module)] == []
+
+
+def test_importing_the_runner_loads_no_home_assistant_numpy_or_vt():
+    """In a process of its own, so that what other tests imported before does not matter."""
+    code = (
+        "import sys\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "import sim.houses, sim.run  # noqa: F401\n"
+        "bad = sorted(m for m in sys.modules\n"
+        "             if m.split('.')[0] in ('homeassistant', 'vtherm_api', 'numpy')\n"
+        "             or m.startswith('custom_components.versatile_thermostat'))\n"
+        "print(bad)\n"
+        "sys.exit(1 if bad else 0)\n"
+    )
+    root = str(SIM_DIR.parent)
+    done = subprocess.run(
+        [sys.executable, "-I", "-c", code, root],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
 
 
 def test_sim_has_the_modules_the_plan_names():
