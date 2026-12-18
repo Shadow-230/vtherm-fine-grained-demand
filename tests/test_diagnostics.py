@@ -60,6 +60,7 @@ TOP = {
     "runtime",
     "snapshot",
     "totals",
+    "issues",  # E3b: the repairs the plugin tracks (§6.5)
 }
 SNAPSHOT_KEYS = {"at", "decision", "central", "registration", "others", "zones", "compare"}
 COMPARE_KEYS = {
@@ -465,6 +466,7 @@ async def test_a_runtime_without_a_snapshot_gives_none_and_does_not_raise(
     assert data["snapshot"] is None
     assert data["runtime"]["answer"] == "defer"
     assert data["runtime"]["stopped"] is False
+    assert data["issues"] == {}  # no watcher: no repair tracked
     json_bytes(data)
 
 
