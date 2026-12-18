@@ -13,19 +13,20 @@ All notable changes to this project are documented here. The format follows
 - Two diagrams in the README: one house-wide threshold against zone by zone, and where the plugin
   sits between the zones, Versatile Thermostat and the boiler.
 - The decision logic, not yet connected to Home Assistant: each zone asks fully on its demand or
-  after a bounded wait, and partly on a lasting demand or a moderate shortfall; a zone may be
-  allowed to start the boiler alone. A zone counts only while its valve or relay is really open,
-  so the boiler is never called with every zone shut. Every limit has an on and an off value and a
-  short persistence. The house calls at one full request and stops only when no open zone asks.
+  after a bounded wait, and partly on a moderate shortfall and, when that option is on, on a
+  lasting demand; a zone may be allowed to start the boiler alone. A zone counts only while its
+  valve or relay is really open, so the boiler is never called with every zone shut. Every limit
+  has an on and an off value and a short persistence. The house calls at one full request and
+  stops only when no open zone asks.
   Versatile Thermostat's power criterion is kept, counting only open zones short of their
   setpoint. Whenever the plugin cannot judge (also when it cannot tell whether an asking zone is
   open), it lets Versatile Thermostat decide. After a restart it does the same until every zone
   has reported for one of its cycles. After a spell in which it cannot judge, it waits a short
   time before answering again, so a short flap of the data does not make its answer alternate.
-  Each answer names the zones counted and the rule for each. A zone that asks most of the time
-  over days (ASHRAE Guideline 36's "rogue zone") and a zone that can never start the boiler are
-  flagged; the flags change no decision. Minimum burn, rest and the delay before stopping stay
-  with Smart Boiler or the boiler itself.
+  Each answer names the zones counted and the rule for each. A zone whose valve stays wide open
+  most of the time over days (ASHRAE Guideline 36's "rogue zone") and a zone that can never start the
+  boiler are flagged; the flags change no decision. Minimum burn, rest and the delay before
+  stopping stay with Smart Boiler or the boiler itself.
 - Observing in Home Assistant: the plugin reads Versatile Thermostat's zones — the thermostats
   its central boiler counts — through Versatile Thermostat's plugin interface, with Versatile
   Thermostat's own boiler state and central mode, and works out its answer every 30 seconds and
@@ -53,10 +54,13 @@ All notable changes to this project are documented here. The format follows
   off; no zone counted by its central boiler; a zone that cannot be reached, is not ready, has
   stale data or is in safety mode; a zone that keeps asking for heat, a zone that asks but is never
   open and a zone that can never ask; a start-up that takes too long; stored settings replaced by
-  defaults. Each appears only after its cause has lasted, and goes once it is over. When the boiler
+  defaults. Most appear only after their cause has lasted, and go once it is over. When the boiler
   sensor is not found, the repair lets you pick the entity that shows when the boiler heats; a pick
   that is later lost brings the repair back and can be replaced. For a zone that keeps asking, the
   repair's confirm step, once you have fixed the cause, starts counting its time again from zero.
+- The default values come from ASHRAE Guideline 36 and from thermal actuator makers' data where
+  they give one. Where the literature is silent, they come from the plugin's own simulator, run
+  against Versatile Thermostat's thresholds on several model houses.
 - The user guide, in English and Polish: what the plugin does and does not, what Versatile
   Thermostat needs, the settings, the entities, the repairs, diagnostics, Smart Boiler, known
   limitations.

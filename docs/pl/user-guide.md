@@ -123,8 +123,10 @@ temu kocioł nie jest wzywany do domu, w którym wszystkie zawory są zamknięte
 Siłowniki termiczne (małe główki na rozdzielaczu) otwierają się minutami. Dla takich stref
 „Opóźnienie otwarcia (s)” w części „Zaawansowane”, „Żądania i histereza”, może wymagać dłuższej
 wartości. Za krótkie: kocioł może zostać wezwany, zanim zawór się otworzy. Za długie: strefa z
-krótkimi fazami „włączony” przekaźnika nigdy się nie liczy. Tekst samego pola mówi to samo: przy
-zerze wtyczka idzie za fazą włączenia przekaźnika.
+krótkimi fazami „włączony” przekaźnika nigdy się nie liczy. Przy siłownikach termicznych pomaga
+dłuższy cykl strefy w VT, bo każda faza „włączony” trwa wtedy znacznie dłużej niż opóźnienie
+otwarcia. Dla szybkiego zaworu strefowego z napędem silnikowym lepsze jest krótsze opóźnienie.
+Tekst samego pola mówi to samo: przy zerze wtyczka idzie za fazą włączenia przekaźnika.
 
 Jeśli strefa prosi o ciepło, ale nigdy nie jest uznawana za otwartą, sprawdź też próg otwarcia jej
 zaworu w VT. Naprawa „Strefa ... prosi o ciepło, ale nigdy nie jest otwarta” wskazuje oba.
@@ -274,10 +276,10 @@ integracji go czyści. Wybieraj ostrożnie.
 
 ### Strefa, która ciągle prosi
 
-Ta naprawa mówi, że strefa prosiła o ciepło przez niemal cały swój czas pracy w ciągu wielu
-godzin. Możliwe przyczyny: nastawa za wysoka dla strefy, za mały grzejnik, czujnik w zimnym lub
-przewiewnym miejscu. Decyzja wtyczki się nie zmienia. Gdy usuniesz przyczynę, otwórz naprawę i
-potwierdź, że to naprawiono: wtyczka zacznie liczyć czas strefy od zera.
+Ta naprawa mówi, że zawór strefy był szeroko otwarty przez niemal cały jej czas pracy w ciągu
+wielu godzin. Możliwe przyczyny: nastawa za wysoka dla strefy, za mały grzejnik, czujnik w zimnym
+lub przewiewnym miejscu. Decyzja wtyczki się nie zmienia. Gdy usuniesz przyczynę, otwórz naprawę
+i potwierdź, że to naprawiono: wtyczka zacznie liczyć czas strefy od zera.
 
 ## Diagnostyka
 
