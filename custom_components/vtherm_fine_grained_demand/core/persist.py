@@ -6,14 +6,18 @@ for ``raise_s`` before the issue is raised and be false for ``clear_s`` before i
 condition that turns back before its time ends the pending spell. An **unknown** condition (VT
 not readable, the plugin's check failed) pauses a pending spell: its time neither advances nor
 resets it, and the raised state stays as it is. The time between an unknown and the next known
-observation is not counted. A zero time acts on the first observation. Every value is a draft
-until the owner's test session (P6).
+observation is not counted. An interval longer than ``GAP_S`` (a clock jumped forward, a long
+stall), or a clock gone back, is not counted either: the pending time stays, and counting goes on
+from the new observation. A zero time acts on the first observation. Every value is a draft until
+the owner's test session (P6).
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+
+from .rogue import GAP_S
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,7 +74,7 @@ def step_hold(state: HoldState, condition: object, now: object, hold: Hold) -> H
     if condition is state.raised:
         return HoldState(state.raised, 0.0, None)
     last = _clock(state.last)
-    if last is not None and clock >= last:
+    if last is not None and 0.0 <= clock - last <= GAP_S:
         pending_s += clock - last
     needed = float(hold.raise_s) if condition else float(hold.clear_s)
     if pending_s >= needed:
