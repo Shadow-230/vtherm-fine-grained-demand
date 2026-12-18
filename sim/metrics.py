@@ -73,6 +73,8 @@ class StepRecord:
     defer_reason: str | None
     emitted_w: Mapping[str, float]
     """Each zone's heat into its space, W."""
+    outdoor_c: float = 0.0
+    """The outdoor temperature of the step."""
 
 
 @dataclass(slots=True)
@@ -85,6 +87,7 @@ class Trace:
     called: array[int] = field(default_factory=lambda: array("b"))
     fgd: array[int] = field(default_factory=lambda: array("b"))
     burner_w: array[float] = field(default_factory=lambda: array("d"))
+    outdoor_c: array[float] = field(default_factory=lambda: array("d"))
     started: array[int] = field(default_factory=lambda: array("b"))
     defer: list[str | None] = field(default_factory=list)
     weights: dict[str, float] = field(default_factory=dict)
@@ -109,6 +112,7 @@ class Trace:
         self.called.append(1 if step.called else 0)
         self.fgd.append(1 if step.source == "fgd" else 0)
         self.burner_w.append(step.burner_w)
+        self.outdoor_c.append(step.outdoor_c)
         self.started.append(1 if step.started else 0)
         self.defer.append(step.defer_reason)
         for name in self.names:
@@ -143,6 +147,7 @@ class Trace:
                 dict(self.weights),
                 self.defer[i],
                 {n: self.emitted_w[n][i] for n in self.names},
+                self.outdoor_c[i],
             )
 
 

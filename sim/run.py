@@ -467,6 +467,7 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
             weights,
             defer_reason if source == "vt" and fgd is not None else None,
             {zr.name: sum(flows.emitted_w[name] for name in zr.emitters) for zr in zone_runs},
+            outdoor,
         )
         accumulator.add(record)
         if trace is not None:

@@ -319,6 +319,12 @@ def _tune_zone(
     lift = zone.setpoint_c - outdoor
     # the room settles at setpoint − offset: command = coef_int × offset + coef_ext × lift
     command -= zone.tpi.coef_int * offset
+    if command < -1e-9:
+        raise SimConfigError(
+            f"zone '{zone.name}': target_offset_k = {offset!r} — the proportional term alone "
+            f"({zone.tpi.coef_int * offset:.3f}) exceeds the command that holds the room "
+            f"({command + zone.tpi.coef_int * offset:.3f}): coef_ext would be negative"
+        )
     if command <= 0.0:
         coef_ext = 0.0
     elif lift <= 0.0:
