@@ -23,6 +23,8 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_CALL_SERVICE, EVENT_STATE_CHANGED
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import frame, translation
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -36,7 +38,13 @@ from custom_components.vtherm_fine_grained_demand.config_flow import ZonesNote
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
 from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
-from custom_components.vtherm_fine_grained_demand.runtime import FgdRuntime, Snapshot, ZoneView
+from custom_components.vtherm_fine_grained_demand.core.zone import settle_hold
+from custom_components.vtherm_fine_grained_demand.runtime import (
+    TICK,
+    FgdRuntime,
+    Snapshot,
+    ZoneView,
+)
 from custom_components.vtherm_fine_grained_demand.vt_boundary import (
     BoilerSource,
     BoilerState,
@@ -882,3 +890,161 @@ async def test_the_flows_write_nothing_to_vt(world: World) -> None:
             now = world.hass.states.get(entity_id)
             assert now is not None
             assert now.state == state, entity_id
+
+
+# --- the entities beside the real VT (E3a, plan-0.1-e3 §8.5) --------------------------------------
+
+
+def plugin_entity(world: World, domain: str, key: str, suffix: str | None = None) -> str | None:
+    """The plugin's entity id for a key, from the registry by its unique id; None when absent."""
+    assert world.plugin_entry is not None
+    unique_id = f"{world.plugin_entry.entry_id}_{key}" + (f"_{suffix}" if suffix else "")
+    return er.async_get(world.hass).async_get_entity_id(domain, DOMAIN, unique_id)
+
+
+def plugin_state(world: World, domain: str, key: str, suffix: str | None = None) -> Any:
+    entity_id = plugin_entity(world, domain, key, suffix)
+    assert entity_id is not None, (domain, key, suffix)
+    state = world.hass.states.get(entity_id)
+    assert state is not None, entity_id
+    return state
+
+
+async def test_with_vts_central_boiler_on_the_entities_are_created_for_the_counted_zones(
+    world: World,
+) -> None:
+    await world.vt_house()
+    await world.plugin()
+    await world.advance(30)
+    assert world.plugin_entry is not None
+    registry = er.async_get(world.hass)
+    unique_ids = {
+        e.unique_id
+        for e in er.async_entries_for_config_entry(registry, world.plugin_entry.entry_id)
+    }
+    prefix = world.plugin_entry.entry_id
+    assert unique_ids == {
+        f"{prefix}_heat_call",
+        f"{prefix}_vt_agreement",
+        f"{prefix}_needless_call_time",
+        f"{prefix}_zone_waiting_time",
+        f"{prefix}_zone_request_{ZONE_A}",  # the counted thermostat; none for the other
+    }
+    assert plugin_entity(world, "sensor", "zone_request", ZONE_B) is None
+    zone = plugin_state(world, "sensor", "zone_request", ZONE_A)
+    assert "Zone A" in zone.attributes["friendly_name"]  # VT's own title, through {zone}
+
+
+async def test_the_heat_call_shows_vts_own_boiler_sensor_and_follows_it(world: World) -> None:
+    await world.vt_house()
+    await world.plugin()
+    await world.advance(30)
+    attrs = plugin_state(world, "binary_sensor", "heat_call").attributes
+    assert attrs["vt_boiler_source"] == BoilerSource.FOUND.value
+    assert attrs["vt_boiler"] == world.state(BOILER_SENSOR) == BoilerState.OFF.value
+    assert attrs["mode"] == "observe"
+    # VT starts the boiler by itself: the heat call's reading of it follows
+    await world.heat(ZONE_A, 21.0)
+    await world.advance(30)
+    assert world.state(BOILER_SENSOR) == "on"
+    attrs = plugin_state(world, "binary_sensor", "heat_call").attributes
+    assert attrs["vt_boiler"] == BoilerState.ON.value
+    # the plugin has not judged yet (every zone must be known for a cycle): VT decides
+    assert plugin_state(world, "binary_sensor", "heat_call").state == "unknown"
+    assert plugin_state(world, "sensor", "vt_agreement").state == "not_compared"
+    # nothing of VT's changed because of the entities
+    assert world.state(BOILER) == "on"
+
+
+async def test_the_entities_state_what_the_runtime_decided_beside_vt(world: World) -> None:
+    await world.vt_house()
+    world.temp(ZONE_A, "19.0")
+    await world.heat(ZONE_A, 21.0)
+    await world.plugin()
+    await world.advance(30)
+    # long enough for the start-up gate (one of the zone's cycles) and for the house to judge:
+    # read from the plugin's own parameters and VT's cycle, whatever they are (D7 is pending)
+    params = world.runtime.settings
+    cycle = world.zone(ZONE_A).reading.given.cycle_s
+    wait = (
+        settle_hold(cycle, params.zone)
+        + params.house.persist_s
+        + params.house.start_delay_s
+        + 2 * TICK.total_seconds()
+    )
+    await world.advance(wait)
+    snapshot = world.snap
+    # VT 12.1.1's zone is two degrees short and heating, so its own boiler is on ...
+    assert world.state(BOILER_SENSOR) == "on"
+    # ... and the plugin, judging the same zone, calls for heat: the two agree
+    assert snapshot.decision.reason is not HouseReason.STARTING
+    assert world.runtime.answer is Outcome.HEAT
+    assert snapshot.decision.outcome is Outcome.HEAT
+    heat = plugin_state(world, "binary_sensor", "heat_call")
+    assert heat.state == "on"
+    assert heat.attributes["answer"] == Outcome.HEAT.value
+    assert heat.attributes["vt_boiler"] == BoilerState.ON.value
+    assert heat.attributes["zones_counted"] == len(snapshot.zones) == 1
+    assert [z["zone"] for z in heat.attributes["zones_calling"]] != []
+    assert plugin_state(world, "sensor", "vt_agreement").state == "agree"
+    assert snapshot.compare.kind.value == "agree"
+    needless = plugin_state(world, "sensor", "needless_call_time")
+    waiting = plugin_state(world, "sensor", "zone_waiting_time")
+    assert needless.state == str(int(snapshot.compare.needless_s // 60))
+    assert waiting.state == str(int(snapshot.compare.waiting_s // 60))
+    zone = plugin_state(world, "sensor", "zone_request", ZONE_A)
+    view = world.zone(ZONE_A)
+    assert view.problem is None
+    assert view.result.blocked is None
+    assert zone.state in {"partial", "full"}
+    assert zone.attributes["rule"] == view.result.reason.value
+    assert zone.attributes["open"] is view.result.open is True
+
+
+async def test_a_thermostat_unticked_in_vt_loses_its_request_sensor_beside_vt(
+    world: World,
+) -> None:
+    await world.vt_house()
+    await world.heat(ZONE_A, 21.0)
+    await world.plugin()
+    await world.advance(120)
+    entity_id = plugin_entity(world, "sensor", "zone_request", ZONE_A)
+    assert entity_id is not None
+    assert plugin_state(world, "sensor", "zone_request", ZONE_A).state != "unavailable"
+    entry = world.entries[ZONE_A]
+    world.hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "used_by_controls_central_boiler": False}
+    )
+    await world.hass.async_block_till_done()
+    await world.advance(60)
+    state = world.hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == "unavailable"  # no longer provided; the registry entry stays
+    assert er.async_get(world.hass).async_get(entity_id) is not None
+    assert world.snap.zones == ()
+
+
+async def test_the_entities_change_nothing_in_vt(world: World) -> None:
+    """The entities are the plugin's own: VT's entries, states and entities are as they were."""
+    await world.vt_house()
+    await world.heat(ZONE_A, 21.0)
+    vt_entries = {
+        e.entry_id: (dict(e.data), dict(e.options))
+        for e in world.hass.config_entries.async_entries(VT)
+    }
+    registry = er.async_get(world.hass)
+    vt_entities = {e.entity_id for e in registry.entities.values() if e.platform == VT}
+    await world.plugin()
+    await world.advance(900)
+    assert {
+        e.entry_id: (dict(e.data), dict(e.options))
+        for e in world.hass.config_entries.async_entries(VT)
+    } == vt_entries
+    assert {e.entity_id for e in registry.entities.values() if e.platform == VT} == vt_entities
+    assert world.plugin_entry is not None
+    for device in dr.async_get(world.hass).devices:
+        if (DOMAIN, world.plugin_entry.entry_id) in device.identifiers:
+            assert {identifier[0] for identifier in device.identifiers} == {DOMAIN}
+    own = dr.async_entries_for_config_entry(dr.async_get(world.hass), world.plugin_entry.entry_id)
+    assert len(own) == 1  # the plugin's own device, and no VT device carries its entry
+    assert own[0].identifiers == {(DOMAIN, world.plugin_entry.entry_id)}

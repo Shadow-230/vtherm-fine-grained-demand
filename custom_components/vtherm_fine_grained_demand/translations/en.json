@@ -145,6 +145,220 @@
       "hidden_conflict": "An advanced setting, hidden at this level, does not fit the others: choose the advanced level to fix it, or restore the advanced settings to their defaults."
     }
   },
+  "entity": {
+    "binary_sensor": {
+      "heat_call": {
+        "name": "Heat call",
+        "state": {
+          "on": "Heat",
+          "off": "No heat"
+        },
+        "state_attributes": {
+          "answer": {
+            "name": "Answer",
+            "state": {
+              "heat": "Heat",
+              "idle": "No heat",
+              "defer": "Versatile Thermostat decides"
+            }
+          },
+          "reason": {
+            "name": "Why",
+            "state": {
+              "requests": "Zones ask for heat",
+              "held": "Still asking (not yet below the stop level)",
+              "power": "The power criterion",
+              "no_requests": "No zone asks",
+              "no_opening": "Zones ask, but none is really open",
+              "vt_stopped": "Versatile Thermostat is stopped or its central mode is off",
+              "vt_unknown": "Versatile Thermostat's state is not known",
+              "no_zone_data": "No zone can be read",
+              "no_clock": "No usable clock",
+              "bad_params": "The settings cannot be used",
+              "opening_unknown": "Whether the asking zones are open is not known",
+              "starting": "Starting: waiting until every zone is known",
+              "resuming": "Waiting a moment after data came back",
+              "evaluation_failed": "The plugin's last check failed"
+            }
+          },
+          "mode": {
+            "name": "Mode",
+            "state": {
+              "observe": "Observing only (sends nothing)"
+            }
+          },
+          "vt_boiler": {
+            "name": "Versatile Thermostat's boiler",
+            "state": {
+              "on": "On",
+              "off": "Off",
+              "unknown": "Unknown",
+              "not_ready": "Not ready",
+              "unavailable": "Unavailable",
+              "missing": "Not found"
+            }
+          },
+          "vt_boiler_source": {
+            "name": "Boiler state read from",
+            "state": {
+              "found": "Versatile Thermostat's boiler sensor",
+              "picked": "The entity picked in the repair",
+              "missing": "Nowhere (not found)"
+            }
+          },
+          "requests": {
+            "name": "Requests (sum)"
+          },
+          "power_criterion": {
+            "name": "Power criterion",
+            "state": {
+              "on": "On",
+              "off": "Off",
+              "not_set": "Not used"
+            }
+          },
+          "zones_calling": {
+            "name": "Zones asking (open)"
+          },
+          "zones_not_open": {
+            "name": "Zones asking but not open"
+          },
+          "zones_unreadable": {
+            "name": "Zones not readable"
+          },
+          "zones_counted": {
+            "name": "Zones counted"
+          }
+        }
+      }
+    },
+    "sensor": {
+      "vt_agreement": {
+        "name": "Agreement with Versatile Thermostat",
+        "state": {
+          "agree": "Agree",
+          "needless_call": "VT heats, the plugin would not",
+          "zone_waiting": "The plugin would heat, VT does not",
+          "not_compared": "Not compared"
+        },
+        "state_attributes": {
+          "since": {
+            "name": "Since"
+          }
+        }
+      },
+      "needless_call_time": {
+        "name": "VT heated, the plugin would not",
+        "state_attributes": {
+          "spells": {
+            "name": "Number of times"
+          },
+          "counted_since": {
+            "name": "Counted since"
+          }
+        }
+      },
+      "zone_waiting_time": {
+        "name": "The plugin would have heated, VT did not",
+        "state_attributes": {
+          "spells": {
+            "name": "Number of times"
+          },
+          "counted_since": {
+            "name": "Counted since"
+          }
+        }
+      },
+      "zone_request": {
+        "name": "{zone} request",
+        "state": {
+          "none": "None",
+          "partial": "Partial",
+          "full": "Full",
+          "skipped": "Skipped (off or window open)"
+        },
+        "state_attributes": {
+          "rule": {
+            "name": "Rule",
+            "state": {
+              "none": "None",
+              "demand": "High demand",
+              "waited": "Below its setpoint for long",
+              "lasting_demand": "Lasting demand",
+              "partial_shortfall": "Somewhat below its setpoint"
+            }
+          },
+          "role": {
+            "name": "In the boiler call",
+            "state": {
+              "counted": "Counted",
+              "power_only": "Counted by power only",
+              "closed": "Asks, but is closed",
+              "opening_unknown": "Asks; opening not known",
+              "quiet": "Adds nothing",
+              "unreadable": "Not readable"
+            }
+          },
+          "blocked": {
+            "name": "Held back by",
+            "state": {
+              "bad_params": "Settings that cannot be used",
+              "no_clock": "No usable clock",
+              "zone_off": "Zone off",
+              "window_open": "Window open",
+              "stale": "Data too old",
+              "no_data": "No data"
+            }
+          },
+          "problem": {
+            "name": "Problem",
+            "state": {
+              "unlinked": "Not reached through Versatile Thermostat",
+              "read_error": "Reading failed",
+              "bad_params": "Settings that cannot be used",
+              "not_ready": "Versatile Thermostat not ready",
+              "mode_unknown": "Mode not known",
+              "safety": "Versatile Thermostat's safety mode",
+              "no_timestamp": "Age of the temperature not known",
+              "stale": "Temperature too old"
+            }
+          },
+          "alone": {
+            "name": "May start the boiler alone"
+          },
+          "open": {
+            "name": "Really open"
+          },
+          "demand": {
+            "name": "Demand (%)"
+          },
+          "shortfall": {
+            "name": "Below its setpoint (K)"
+          },
+          "waiting_since": {
+            "name": "Waiting since"
+          },
+          "settled": {
+            "name": "Known for a full cycle"
+          },
+          "asking_share": {
+            "name": "Share of time asking (%)"
+          },
+          "rogue": {
+            "name": "Keeps asking"
+          },
+          "never": {
+            "name": "Can never call",
+            "state": {
+              "weight_zero": "Counted with no weight",
+              "no_rule": "No rule can make it ask",
+              "never_open": "Asks, but is never open"
+            }
+          }
+        }
+      }
+    }
+  },
   "options": {
     "step": {
       "general": {
@@ -311,7 +525,7 @@
         "boiler_missing": "Its central boiler: not found — turn it on in Versatile Thermostat's central configuration; without it there is nothing to compare.",
         "boiler_not_configured": "Its central boiler: no command set — Versatile Thermostat cannot switch the boiler.",
         "boiler_found": "Its central boiler: found.",
-        "thresholds_zero": "Its thresholds: both 0 — Versatile Thermostat never starts the boiler on its own, nor while this plugin is silent. Set at least one above 0.",
+        "thresholds_zero": "Its thresholds: both zero or below one — Versatile Thermostat treats that as off and never starts the boiler on its own, nor while this plugin is silent. Set at least one to one or more.",
         "thresholds_set": "Its thresholds (the fall-back): {count} active devices, power {power}.",
         "thresholds_unknown": "Its thresholds: not readable now.",
         "zones_counted": "Zones its central boiler counts: {counted} of {total}.",

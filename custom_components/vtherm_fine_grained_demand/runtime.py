@@ -8,9 +8,14 @@ the zone that can never call) for every zone, decides, and keeps the result as a
 answer is read from memory, never with I/O. A link never evaluates inside VT's calls: it only
 schedules an evaluation for the next turn of the event loop.
 
+Each evaluation also sets the answer beside VT's own boiler (``core/compare.py``): the minutes VT
+heated when the plugin would not, and those the plugin would have heated while VT did not.
+
 An evaluation that raises leaves the snapshot and every state as they were, and the answer
-"defer" (VT decides) until one succeeds again. The two checks' totals are kept across restarts;
-everything else starts afresh — the core's start-up gate waits until every zone has settled.
+"defer" (VT decides) until one succeeds again; the time until then is counted in no comparison
+total. The two checks' totals and the comparison's totals are kept across restarts, each part
+restored on its own; everything else starts afresh — the core's start-up gate waits until every
+zone has settled.
 """
 
 from __future__ import annotations
@@ -18,8 +23,9 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from homeassistant.const import EVENT_COMPONENT_LOADED
@@ -30,10 +36,11 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from .core.compare import Agreement, CompareState, observe_compare
 from .core.house import Decision, HouseInput, HouseState, Outcome, ZoneCall, call_of, decide
 from .core.never import NeverCall, NeverState, never_reasons, observe_never
 from .core.reading import Problem, ZoneReading, read
-from .core.rogue import RogueState, is_rogue, observe
+from .core.rogue import RogueState, cumulative, is_rogue, observe
 from .core.zone import ZoneResult, ZoneState, step_zone
 from .options import Settings as Settings
 from .vt_boundary import VT_DOMAIN, VtCentral, central_mode_entity_id, heating_allowed, read_central
@@ -66,6 +73,12 @@ SAVE_DELAY_S: Final = 600
 """The totals are written at most this often while running, and at stop."""
 
 _TOTALS: Final = ("run_s", "asked_s", "no_rule_s", "unopened_s")
+_COMPARE_TOTALS: Final = ("agree_s", "needless_s", "waiting_s", "unjudged_s")
+_COMPARE_SPELLS: Final = ("needless_spells", "waiting_spells")
+_ZONES_NOT_RESTORED: Final = "The zones' check totals could not be restored; they start again"
+_COMPARE_NOT_RESTORED: Final = (
+    "The comparison with Versatile Thermostat's boiler could not be restored; it starts again"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +95,10 @@ class ZoneView:
     weight: float
     rogue: bool
     never: tuple[NeverCall, ...]
+    asking_share: float | None = None
+    """The zone's asking time over its run time since the last reset; None before any run."""
+    run_s: float = 0.0
+    """The zone's run time since the last reset."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +114,8 @@ class Snapshot:
     """VT thermostats not counted (unique ids)."""
     central: VtCentral
     registration: Registration
+    compare: CompareState = field(default_factory=CompareState)
+    """The answer beside VT's boiler, as of this evaluation."""
 
 
 def _finite(value: object) -> float | None:
@@ -116,14 +135,22 @@ def _total(value: object) -> float:
     return number if number is not None and number >= 0.0 else 0.0
 
 
-def _restore_totals(
-    data: object,
+_SPELLS_MAX: Final = 2**53
+"""A stored spell count above this is not a count (and would not be written back as JSON)."""
+
+
+def _spells(value: object) -> int:
+    """A stored spell count: an int (not a bool) from 0 to ``_SPELLS_MAX``, else 0."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= _SPELLS_MAX:
+        return 0
+    return value
+
+
+def _restore_zones(
+    zones: object,
 ) -> tuple[dict[str, RogueState], dict[str, NeverState]] | None:
-    """The checks' totals from stored data; None when the data cannot be read at all. A zone
-    entry that is not a mapping is skipped; the asking time never exceeds the run time."""
-    if not isinstance(data, Mapping):
-        return None
-    zones = data.get("zones")
+    """The checks' totals from the stored ``"zones"`` part; None when it is not a mapping. A
+    zone entry that is not a mapping is skipped; the asking time never exceeds the run time."""
     if not isinstance(zones, Mapping):
         return None
     rogue: dict[str, RogueState] = {}
@@ -141,8 +168,68 @@ def _restore_totals(
     return rogue, never
 
 
+def _restore_compare(data: Mapping[str, object]) -> CompareState:
+    """The comparison's totals from the stored data's ``"compare"`` part. Absent: a fresh start,
+    silently; not a mapping: a fresh start and a WARNING. Each total a finite number ≥ 0, else 0;
+    each spell count an int ≥ 0, else 0; the time counting began a finite number, else None. The
+    current kind and its start are never restored: a spell does not continue across a restart."""
+    if "compare" not in data:
+        return CompareState()
+    part = data["compare"]
+    if not isinstance(part, Mapping):
+        _LOGGER.warning(_COMPARE_NOT_RESTORED)
+        return CompareState()
+    return CompareState(
+        counted_since=_finite(part.get("counted_since")),
+        agree_s=_total(part.get("agree_s")),
+        needless_s=_total(part.get("needless_s")),
+        waiting_s=_total(part.get("waiting_s")),
+        unjudged_s=_total(part.get("unjudged_s")),
+        needless_spells=_spells(part.get("needless_spells")),
+        waiting_spells=_spells(part.get("waiting_spells")),
+    )
+
+
+def _restore(
+    data: object,
+) -> tuple[dict[str, RogueState], dict[str, NeverState], CompareState] | None:
+    """Every stored part, each on its own (E3-31); None when the data is not a mapping. A
+    ``"zones"`` part absent starts empty, silently; one that is not a mapping starts empty with a
+    WARNING, and never keeps ``"compare"`` from being restored, nor the reverse."""
+    if not isinstance(data, Mapping):
+        return None
+    rogue: dict[str, RogueState] = {}
+    never: dict[str, NeverState] = {}
+    if "zones" in data:
+        zones = _restore_zones(data["zones"])
+        if zones is None:
+            _LOGGER.warning(_ZONES_NOT_RESTORED)
+        else:
+            rogue, never = zones
+    return rogue, never, _restore_compare(data)
+
+
+def _compare_data(compare: CompareState) -> dict[str, object]:
+    """What the store keeps of the comparison."""
+    data: dict[str, object] = {"counted_since": compare.counted_since}
+    for name in _COMPARE_TOTALS:
+        data[name] = getattr(compare, name)
+    for name in _COMPARE_SPELLS:
+        data[name] = getattr(compare, name)
+    return data
+
+
+def _read_only(value: object) -> object:
+    """A read-only view of stored data: every mapping in it a ``MappingProxyType``."""
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: _read_only(item) for key, item in value.items()})
+    return value
+
+
 def _totals_data(
-    rogue: Mapping[str, RogueState], never: Mapping[str, NeverState]
+    rogue: Mapping[str, RogueState],
+    never: Mapping[str, NeverState],
+    compare: CompareState,
 ) -> dict[str, object]:
     zones: dict[str, dict[str, float]] = {}
     for unique_id in sorted(rogue.keys() | never.keys()):
@@ -155,7 +242,7 @@ def _totals_data(
                 strict=True,
             )
         )
-    return {"zones": zones}
+    return {"zones": zones, "compare": _compare_data(compare)}
 
 
 def _zone_line(view: ZoneView) -> tuple[object, ...]:
@@ -189,7 +276,8 @@ class FgdRuntime:
         self._rogue: dict[str, RogueState] = {}
         self._never: dict[str, NeverState] = {}
         self._house = HouseState()
-        self._totals: dict[str, object] = {"zones": {}}
+        self._compare = CompareState()
+        self._totals: dict[str, object] = _totals_data({}, {}, self._compare)
         """The totals as of the last evaluation: what a save writes."""
         self._save_pending = False
         """A delayed write is scheduled and has not taken its data yet."""
@@ -224,6 +312,11 @@ class FgdRuntime:
     def stopped(self) -> bool:
         """Whether ``async_stop`` has been called."""
         return self._stopped
+
+    @property
+    def totals(self) -> Mapping[str, object]:
+        """The totals as of the last evaluation (what a save writes), read-only."""
+        return MappingProxyType({key: _read_only(item) for key, item in self._totals.items()})
 
     @property
     def answer(self) -> Outcome:
@@ -302,6 +395,12 @@ class FgdRuntime:
             self._evaluate()
         except Exception:
             self._failed = True
+            # The time until the next success is counted in no comparison total, and the kind
+            # found before the failure does not run on: "not compared", its start unknown until
+            # the next success; the last judged kind and the totals stay (E3-24).
+            self._compare = replace(
+                self._compare, last=None, kind=Agreement.NOT_COMPARED, since=None
+            )
             if self._failure_logged:
                 _LOGGER.debug("The evaluation failed again", exc_info=True)
             else:
@@ -356,6 +455,8 @@ class FgdRuntime:
                     weight=weight,
                     rogue=is_rogue(rogue[uid], t, settings.checks, weight),
                     never=never_reasons(never[uid], weight, settings.checks),
+                    asking_share=cumulative(rogue[uid]),
+                    run_s=rogue[uid].run_s,
                 )
             )
         all_obey = all(zone.obeys_central_mode for zone in zones)
@@ -365,6 +466,7 @@ class FgdRuntime:
             settings.house,
             t,
         )
+        compare = observe_compare(self._compare, decision.outcome, central.boiler_on, t)
         snapshot = Snapshot(
             at=t,
             decision=decision,
@@ -372,6 +474,7 @@ class FgdRuntime:
             others=others,
             central=central,
             registration=self._registration.state,
+            compare=compare,
         )
         tracked = frozenset(
             entity_id
@@ -382,13 +485,14 @@ class FgdRuntime:
             )
             if entity_id is not None
         )
-        totals = _totals_data(rogue, never)
+        totals = _totals_data(rogue, never, compare)
         house_line, zone_lines, log = self._log_lines(snapshot, zones, len(every))
         self._track(tracked)
 
         # The commit: nothing below can fail.
         self._zones, self._rogue, self._never = states, rogue, never
         self._house = decision.state
+        self._compare = compare
         self._snapshot = snapshot
         self._totals = totals
         self._house_line, self._zone_lines = house_line, zone_lines
@@ -496,20 +600,20 @@ class FgdRuntime:
         return self._totals
 
     async def _async_load_totals(self) -> None:
+        """Restore the stored totals, ``"zones"`` and ``"compare"`` each on its own (E3-31):
+        one that cannot be read starts again without the other's being lost."""
         try:
             data = await self._store.async_load()
         except Exception:
-            _LOGGER.warning(
-                "The zones' check totals could not be restored; they start again", exc_info=True
-            )
+            _LOGGER.warning(_ZONES_NOT_RESTORED, exc_info=True)
             return
         if data is None:
             return
-        restored = _restore_totals(data)
+        restored = _restore(data)
         if restored is None:
-            _LOGGER.warning("The zones' check totals could not be restored; they start again")
+            _LOGGER.warning(_ZONES_NOT_RESTORED)
             return
-        self._rogue, self._never = restored
+        self._rogue, self._never, self._compare = restored
         self._totals = _totals_data(*restored)
 
     @callback

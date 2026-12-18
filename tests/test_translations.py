@@ -14,6 +14,17 @@ from typing import Any
 import pytest
 
 from custom_components.vtherm_fine_grained_demand.config_flow import MenuState, VtCheck, ZonesNote
+from custom_components.vtherm_fine_grained_demand.core.compare import Agreement
+from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome, Role
+from custom_components.vtherm_fine_grained_demand.core.never import NeverCall
+from custom_components.vtherm_fine_grained_demand.core.reading import Problem
+from custom_components.vtherm_fine_grained_demand.core.zone import Block, Reason
+from custom_components.vtherm_fine_grained_demand.entity import (
+    FAILED_REASON,
+    MODE_OBSERVE,
+    PowerCriterion,
+    ZoneRequest,
+)
 from custom_components.vtherm_fine_grained_demand.options import (
     ALONE,
     FIELDS,
@@ -23,6 +34,7 @@ from custom_components.vtherm_fine_grained_demand.options import (
     OptionError,
     Step,
 )
+from custom_components.vtherm_fine_grained_demand.vt_boundary import BoilerSource, BoilerState
 
 TRANSLATIONS = (
     Path(__file__).resolve().parents[1]
@@ -291,3 +303,228 @@ def test_no_description_is_only_a_bound(key: str, text: str) -> None:
 def test_the_bound_check_finds_a_description_that_is_only_a_bound(text: str, left: str) -> None:
     """Negative: the checker itself — a text of bounds alone leaves nothing."""
     assert what_remains(text) == left
+
+
+# --- the entities' texts (E3a, plan-0.1-e3 §6.11, §8.5) -------------------------------------------
+
+
+def values(enum: Any) -> set[str]:
+    return {member.value for member in enum}
+
+
+HEAT_CALL_STATES: dict[str, set[str] | None] = {
+    "answer": values(Outcome),
+    "reason": {*values(HouseReason), FAILED_REASON},
+    "mode": {MODE_OBSERVE},
+    "vt_boiler": values(BoilerState),
+    "vt_boiler_source": values(BoilerSource),
+    "requests": None,
+    "power_criterion": values(PowerCriterion),
+    "zones_calling": None,
+    "zones_not_open": None,
+    "zones_unreadable": None,
+    "zones_counted": None,
+}
+"""Each attribute of the heat call, with the values whose texts it needs (None: a number or a
+list, no state text)."""
+ZONE_STATES: dict[str, set[str] | None] = {
+    "rule": values(Reason),
+    "role": values(Role),
+    "blocked": values(Block),
+    "problem": values(Problem),
+    "alone": None,
+    "open": None,
+    "demand": None,
+    "shortfall": None,
+    "waiting_since": None,
+    "settled": None,
+    "asking_share": None,
+    "rogue": None,
+    "never": values(NeverCall),
+}
+ATTRIBUTES_OF: dict[tuple[str, str], dict[str, set[str] | None]] = {
+    ("binary_sensor", "heat_call"): HEAT_CALL_STATES,
+    ("sensor", "vt_agreement"): {"since": None},
+    ("sensor", "needless_call_time"): {"spells": None, "counted_since": None},
+    ("sensor", "zone_waiting_time"): {"spells": None, "counted_since": None},
+    ("sensor", "zone_request"): ZONE_STATES,
+}
+STATES_OF: dict[tuple[str, str], set[str]] = {
+    ("binary_sensor", "heat_call"): {"on", "off"},
+    ("sensor", "vt_agreement"): values(Agreement),
+    ("sensor", "zone_request"): values(ZoneRequest),
+}
+"""The entities that have a state text, and the states each needs."""
+
+
+def entity_node(domain: str, key: str, language: str = "en.json") -> dict[str, Any]:
+    tree = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
+    node = tree.get("entity", {}).get(domain, {}).get(key)
+    assert isinstance(node, dict), f"entity.{domain}.{key} is missing from {language}"
+    return node
+
+
+def test_the_entity_tree_holds_exactly_the_entities_of_the_plan() -> None:
+    tree = SOURCE.get("entity")
+    assert isinstance(tree, dict)
+    assert set(tree) == {"binary_sensor", "sensor"}
+    assert set(tree["binary_sensor"]) == {"heat_call"}
+    assert set(tree["sensor"]) == {
+        "vt_agreement",
+        "needless_call_time",
+        "zone_waiting_time",
+        "zone_request",
+    }
+
+
+@pytest.mark.parametrize(("domain", "key"), sorted(ATTRIBUTES_OF))
+def test_every_entity_has_a_name_and_every_attribute_its_name(domain: str, key: str) -> None:
+    node = entity_node(domain, key)
+    assert node["name"].strip()
+    attributes = node["state_attributes"]
+    assert set(attributes) == set(ATTRIBUTES_OF[domain, key])
+    for name, expected in ATTRIBUTES_OF[domain, key].items():
+        assert attributes[name]["name"].strip(), name
+        if expected is None:
+            assert "state" not in attributes[name], name  # a number or a list has no state text
+        else:
+            texts = attributes[name]["state"]
+            assert set(texts) == expected, name  # every value its text, no stale one
+            assert all(text.strip() for text in texts.values()), name
+
+
+@pytest.mark.parametrize(("domain", "key"), sorted(STATES_OF))
+def test_every_state_of_an_entity_has_its_text(domain: str, key: str) -> None:
+    texts = entity_node(domain, key)["state"]
+    assert set(texts) == STATES_OF[domain, key]
+    assert all(text.strip() for text in texts.values())
+
+
+@pytest.mark.parametrize("key", ["needless_call_time", "zone_waiting_time"])
+def test_the_minute_counters_have_no_state_text(key: str) -> None:
+    """A number: Home Assistant shows it with its unit."""
+    assert "state" not in entity_node("sensor", key)
+
+
+def test_the_zone_sensors_name_carries_the_zone_and_nothing_else_does() -> None:
+    assert placeholders(entity_node("sensor", "zone_request")["name"]) == {"zone"}
+    found = {
+        key: placeholders(text)
+        for key, text in flatten(SOURCE["entity"]).items()
+        if placeholders(text)
+    }
+    assert found == {"sensor.zone_request.name": {"zone"}}
+
+
+def test_the_heat_calls_attribute_names_say_what_the_plan_says() -> None:
+    """The zone list is "Zones asking (open)" (E3-36): its words, not a copy of the sentence."""
+    attributes = entity_node("binary_sensor", "heat_call")["state_attributes"]
+    calling = attributes["zones_calling"]["name"].lower()
+    not_open = attributes["zones_not_open"]["name"].lower()
+    assert "asking" in calling
+    assert "open" in calling
+    assert "not" in not_open
+    assert attributes["zones_calling"]["name"] != attributes["zones_not_open"]["name"]
+
+
+def test_the_heat_call_is_not_offered_as_a_signal_to_act_on() -> None:
+    """E3-32: it is an observation; nothing in its texts calls it a trigger or a command."""
+    texts = " ".join(flatten(entity_node("binary_sensor", "heat_call")).values()).lower()
+    for word in ("trigger", "automation", "command", "switch the boiler", "signal"):
+        assert word not in texts, word
+
+
+@pytest.mark.parametrize("language", ["en.json", *LANGUAGES])
+def test_no_entity_or_issue_text_holds_a_digit(language: str) -> None:
+    """No default number in any text (D7 is pending), the mock-up's numbers included."""
+    data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
+    for tree in ("entity", "issues"):
+        for key, text in flatten(data.get(tree, {}), tree).items():
+            assert not re.search(r"\d", text), (language, key, text)
+
+
+@pytest.mark.parametrize("language", ["en.json", *LANGUAGES])
+def test_no_entity_or_issue_text_says_room(language: str) -> None:
+    """ "Zone" (Polish "strefa"), never "room" (§15)."""
+    data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
+    for tree in ("entity", "issues"):
+        for key, text in flatten(data.get(tree, {}), tree).items():
+            assert "room" not in text.lower(), (language, key)
+            assert not re.search(r"\bpok[oó][jiu]", text.lower()), (language, key)
+
+
+def test_there_is_no_text_for_a_zone_weight_repair() -> None:
+    """The weight is not a form field in 0.1 (E3-29): only the sensor's `never` state names it."""
+    assert "zone_weight_zero" not in SOURCE.get("issues", {})
+    assert (
+        NeverCall.WEIGHT_ZERO.value
+        in entity_node("sensor", "zone_request")["state_attributes"]["never"]["state"]
+    )
+
+
+def test_the_thresholds_zero_check_says_zero_or_below_one_in_words() -> None:
+    """E3-26: VT treats a threshold below one as off; the menu's line says so, in words."""
+    options = SOURCE["selector"]["vt_check"]["options"]
+    text = options["thresholds_zero"]
+    assert "zero" in text.lower()
+    assert "below one" in text.lower()
+    assert placeholders(text) == set()  # the key and its placeholders are E2's
+
+
+@pytest.mark.parametrize("language", ["en.json", *LANGUAGES])
+def test_the_thresholds_zero_check_holds_no_digit(language: str) -> None:
+    data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
+    text = data["selector"]["vt_check"]["options"]["thresholds_zero"]
+    assert not re.search(r"\d", text), language
+
+
+# --- the icons (E3a, §6.4) ------------------------------------------------------------------------
+
+ICONS = TRANSLATIONS.parent / "icons.json"
+STATE_ICONS: dict[tuple[str, str], set[str]] = {
+    ("binary_sensor", "heat_call"): {"on", "off"},
+    ("sensor", "vt_agreement"): values(Agreement),
+    ("sensor", "zone_request"): values(ZoneRequest),
+}
+
+
+def icon_tree() -> dict[str, Any]:
+    assert ICONS.is_file(), "icons.json is missing"
+    tree = json.loads(ICONS.read_text(encoding="utf-8"))["entity"]
+    assert isinstance(tree, dict)
+    return tree
+
+
+def test_every_entity_has_a_default_icon_and_every_icon_is_an_mdi_one() -> None:
+    tree = icon_tree()
+    for domain, key in ATTRIBUTES_OF:
+        node = tree[domain][key]
+        assert node["default"].startswith("mdi:"), (domain, key)
+        for state, icon in node.get("state", {}).items():
+            assert icon.startswith("mdi:"), (domain, key, state)
+
+
+def test_the_icon_states_are_states_the_entity_can_have() -> None:
+    """A state icon for a state the entity never has would be dead; a typo hides a real one."""
+    tree = icon_tree()
+    for (domain, key), states in STATE_ICONS.items():
+        assert set(tree[domain][key].get("state", {})) <= states, (domain, key)
+    for key in ("needless_call_time", "zone_waiting_time"):
+        assert "state" not in tree["sensor"][key]
+
+
+def test_the_icons_of_the_plan() -> None:
+    tree = icon_tree()
+    heat = tree["binary_sensor"]["heat_call"]
+    assert heat["default"] == "mdi:fire"
+    assert heat["state"]["off"] == "mdi:fire-off"
+    agreement = tree["sensor"]["vt_agreement"]
+    assert agreement["default"] == "mdi:scale-balance"
+    assert agreement["state"][Agreement.NEEDLESS_CALL.value] == "mdi:fire-alert"
+    assert agreement["state"][Agreement.ZONE_WAITING.value] == "mdi:timer-sand"
+    assert tree["sensor"]["needless_call_time"]["default"] == "mdi:fire-alert"
+    assert tree["sensor"]["zone_waiting_time"]["default"] == "mdi:timer-sand"
+    zone = tree["sensor"]["zone_request"]
+    assert zone["default"] == "mdi:radiator"
+    assert zone["state"][ZoneRequest.NONE.value] == "mdi:radiator-off"
+    assert zone["state"][ZoneRequest.SKIPPED.value] == "mdi:window-open-variant"

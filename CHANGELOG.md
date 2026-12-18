@@ -30,10 +30,9 @@ All notable changes to this project are documented here. The format follows
   its central boiler counts — through Versatile Thermostat's plugin interface, with Versatile
   Thermostat's own boiler state and central mode, and works out its answer every 30 seconds and
   whenever a zone changes. It only observes: it sends nothing to Versatile Thermostat or the
-  boiler, and shows nothing yet. A zone counts as known only once Versatile Thermostat is ready and
-  the zone's temperature sensor has reported recently; a zone in Versatile Thermostat's safety
-  mode counts as unknown. With the central mode stopped and every zone following it, the answer
-  is no heat.
+  boiler. A zone counts as known only once Versatile Thermostat is ready and the zone's
+  temperature sensor has reported recently; a zone in Versatile Thermostat's safety mode counts as
+  unknown. With the central mode stopped and every zone following it, the answer is no heat.
 - Settings, when adding the integration and in its options: a menu with General (the level of
   detail), Zones (the zones that may start the boiler alone), When to heat (a cold zone's
   shortfall and wait; Versatile Thermostat's power criterion, off unless a start value is given)
@@ -42,3 +41,10 @@ All notable changes to this project are documented here. The format follows
   central boiler, its thresholds and the zones counted. Nothing is saved before "Create" or "Save
   and finish"; saving restarts the plugin once, and a change of the level alone restarts nothing.
   Only the values you change are stored: the others follow the plugin's defaults.
+- Entities: the heat call (whether the plugin would heat now, unknown while it lets Versatile
+  Thermostat decide, with the zones asking, the rule for each and Versatile Thermostat's boiler
+  beside it; it is an observation, not a command), the agreement with Versatile Thermostat, the
+  minutes Versatile Thermostat heated when the plugin would not and the minutes a zone waited
+  while the plugin would have heated (kept across restarts, with daily sums in Home Assistant's
+  statistics), and a request sensor for each zone (none, partial, full or skipped, and why). A
+  diagnostics download, with entity ids and zone names removed.
