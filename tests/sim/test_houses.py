@@ -123,6 +123,8 @@ def test_ref_vt_2345_has_one_cold_zone_beside_warm_ones():
         "c_warm": Algorithm.TPI,
     }
     assert all(zone.threshold == 0.10 and zone.cycle_s == 300.0 for zone in zones.values())
+    # D-25: a_cold's +0.35 K cannot be tuned; it runs on fixed coefficients, no outdoor term
+    assert (zones["a_cold"].tpi.coef_int, zones["a_cold"].tpi.coef_ext) == (0.6, 0.0)
     spaces = {space.name: space for space in house.spaces}
     warm = {name: spaces[zones[name].space] for name in ("b_warm", "c_warm", "e_quiet")}
     assert all(space.gains_w > 0.0 for space in warm.values())
