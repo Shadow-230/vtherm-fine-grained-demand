@@ -18,7 +18,7 @@ stays); a manual reset is ``RogueState()``. So a cold morning no longer flags a 
 Each interval between two observations is integrated (G36 samples every 5 min; the same in the
 limit). An interval longer than ``GAP_S``, or a clock gone back, is not counted; the totals stay.
 The values are ``CheckParams``': a wrong one stops the flag (nothing observed, nothing flagged),
-never a decision. Every value but the reset request's is a draft until the simulator (P3).
+never a decision. The defaults and their basis are in ``params``.
 """
 
 from __future__ import annotations

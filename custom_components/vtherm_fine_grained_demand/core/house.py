@@ -45,7 +45,7 @@ of ``persist_s`` or more, the gate's too). When the plugin cannot judge — VT's
 no zone it can read, an unknown opening that would decide the call — it answers "defer": VT's own
 thresholds decide, the safety net the installer sets. A defer shorter than ``persist_s`` keeps the
 plugin's state; a longer one starts it afresh. No usable clock or wrong parameters: "defer", state
-cleared. Every value is a draft until the simulator (P3).
+cleared. The defaults and their basis are in ``params``.
 """
 
 from __future__ import annotations

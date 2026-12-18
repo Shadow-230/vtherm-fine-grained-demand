@@ -1,7 +1,10 @@
 """The parameters of a zone, of the house, of the flags and of the zones' reading, with their
 cautious defaults and their checks.
 
-The defaults are the draft values of plan-0.1, to be settled in the simulator (P3, O4, O5).
+Each default names its basis: ASHRAE Guideline 36 or actuator makers where they speak, the
+simulator (P3) where the literature is silent. The reading's defaults stay drafts until the
+owner's test session (P6).
+
 Times are in seconds, temperatures in kelvin of difference, demand as a fraction 0–1, power in
 watts. Every limit is a pair — an "on" value and an "off" value — with a persistence where the
 plan gives one. A check names every field that is wrong; it never raises, whatever it is given.
@@ -19,97 +22,119 @@ from typing import Final
 
 @dataclass(frozen=True, slots=True)
 class ZoneParams:
-    """How one zone asks for heat. Every default is a draft until P3."""
+    """How one zone asks for heat. Each default names its basis."""
 
     weight: float = 1.0
-    """0: never counts; 1: a normal zone; 2: may start the boiler alone. Draft until P3."""
+    """0: never counts; 1: a normal zone; 2: may start the boiler alone. (ASHRAE G36 Addendum t:
+    the importance multiplier, default 1.)"""
     request_on: float = 0.95
-    """A zone asks fully once its demand reaches this (ASHRAE G36). Draft until P3."""
+    """A zone asks fully once its demand reaches this. (ASHRAE G36 Addendum h §5.6.8.4: a valve
+    over 95 %.)"""
     request_off: float = 0.10
-    """…and stops once its demand falls below this (ASHRAE G36). Draft until P3."""
-    wait_on_k: float = 0.5
-    """The bounded wait runs while the zone is this far below its setpoint. Draft until P3."""
-    wait_off_k: float = 0.3
-    """A wait that has asked is released under this shortfall, held. Draft until P3."""
-    wait_s: float = 1200.0
-    """The bounded wait's length: then the zone asks fully whatever its demand. Draft until P3."""
-    lasting: bool = True
-    """Whether a lasting demand asks partly (½). Draft until P3."""
+    """…and stops once its demand falls below this. (ASHRAE G36 Addendum h §5.6.8.4: until under
+    10 %.)"""
+    wait_on_k: float = 0.3
+    """The bounded wait runs while the zone is this far below its setpoint. (The simulator, P3;
+    the literature is silent.)"""
+    wait_off_k: float = 0.15
+    """A wait that has asked is released under this shortfall, held. (The simulator, P3.)"""
+    wait_s: float = 600.0
+    """The bounded wait's length: then the zone asks fully whatever its demand. (The simulator,
+    P3; the literature is silent.)"""
+    lasting: bool = False
+    """Whether a lasting demand asks partly (½). (Off: the simulator, P3 — on, it adds needless
+    calls and burner starts.)"""
     lasting_on: float = 0.30
-    """A partial request once the demand's mean over a window reaches this. Draft until P3."""
-    lasting_off: float = 0.10
-    """…released once the window's mean falls below this. Draft until P3."""
+    """A partial request once the demand's mean over a window reaches this. (The simulator, P3.)"""
+    lasting_off: float = 0.20
+    """…released once the window's mean falls below this. (The simulator, P3: lower, warm zones
+    with a valve ajar keep half requests.)"""
     partial_shortfall: bool = True
-    """Whether a moderate shortfall asks partly (½). Draft until P3."""
-    partial_on_k: float = 0.3
-    """A partial request once the zone is this far below its setpoint, held. Draft until P3."""
-    partial_off_k: float = 0.1
-    """…released once the shortfall stays below this, held. Draft until P3."""
+    """Whether a moderate shortfall asks partly (½). (VT #2367's two-zone rule.)"""
+    partial_on_k: float = 0.25
+    """A partial request once the zone is this far below its setpoint, held. (The simulator, P3;
+    VT #2367's two-zone rule as the structure.)"""
+    partial_off_k: float = 0.2
+    """…released once the shortfall stays below this, held. (The simulator, P3.)"""
     power_short_on_k: float = 0.1
-    """The power criterion counts the zone once it is this far below setpoint. Draft until P3."""
+    """The power criterion counts the zone once it is this far below setpoint. (VT #2345's
+    0.1 °C.)"""
     power_short_off_k: float = 0.0
-    """…and stops counting it once its shortfall falls below this. Draft until P3."""
-    persist_s: float = 300.0
-    """How long a change must hold before a rule follows it; a gap's grace. Draft until P3."""
-    opening_s: float = 0.0
-    """0 follows the relay's ON phase (D11); a delay for slow thermal actuators, judged in P3."""
-    level2_shortfall_k: float = 1.0
-    """Grade 2 once this far below setpoint for ``level_s``; information only. Draft until P3."""
-    level3_shortfall_k: float = 2.0
-    """Grade 3 once this far below setpoint for ``level_s``; information only. Draft until P3."""
-    level_s: float = 300.0
-    """How long a shortfall must hold before its grade is reported. Draft until P3."""
+    """…and stops counting it once its shortfall falls below this. (Own: the literature is
+    silent.)"""
+    persist_s: float = 120.0
+    """How long a change must hold before a rule follows it; a gap's grace. (ASHRAE G36 Addendum h
+    §5.11.8.3: a zone's shortfall "for 2 minutes", an analogue.)"""
+    opening_s: float = 180.0
+    """How long VT must report the emitter active before the zone counts as open; 0 follows the
+    relay's ON phase (D11). (Thermal actuator makers: full stroke about 3 minutes; a zoning
+    controller's maker delays the boiler 180 s.)"""
+    level2_shortfall_k: float = 2.0
+    """Grade 2 once this far below setpoint for ``level_s``; information only. (ASHRAE G36
+    Addendum h §5.11.8.3: 2 °C.)"""
+    level3_shortfall_k: float = 3.0
+    """Grade 3 once this far below setpoint for ``level_s``; information only. (ASHRAE G36
+    Addendum h §5.11.8.3: 3 °C.)"""
+    level_s: float = 120.0
+    """How long a shortfall must hold before its grade is reported. (ASHRAE G36 Addendum h
+    §5.11.8.3: "for 2 minutes".)"""
     level_release_k: float = 0.3
-    """A grade is released once the shortfall is this far below its threshold. Draft until P3."""
+    """A grade is released once the shortfall is this far below its threshold. (Own: G36 has no
+    release margin; this one keeps the grade from flickering.)"""
     settle_max_s: float = 3600.0
     """The start-up gate: a zone is settled once known for one of its cycles, at least
-    ``persist_s``, at most this. Draft until P3."""
+    ``persist_s``, at most this. (VT's own safety delay's default, 60 minutes.)"""
 
 
 @dataclass(frozen=True, slots=True)
 class HouseParams:
-    """How the zones' requests become the boiler's call. Every default is a draft until P3."""
+    """How the zones' requests become the boiler's call. Each default names its basis."""
 
     call_on: float = 1.0
-    """Not calling, the boiler is called once Σ weight × request reaches this. Draft until P3."""
+    """Not calling, the boiler is called once Σ weight × request reaches this. (ASHRAE G36
+    Addendum y §5.21.2.2: requests over the ignores, 0 by default.)"""
     call_off: float = 0.0
-    """Calling, the call goes on while Σ weight × request is above this. Draft until P3."""
+    """Calling, the call goes on while Σ weight × request is above this. (ASHRAE G36 Addendum y
+    §5.21.2.3: requests at or under the ignores.)"""
     power_on_w: float | None = None
-    """VT's power criterion, kept: on once Σ power × demand reaches this, held. Draft until P3."""
+    """VT's power criterion, kept: on once Σ power × demand reaches this, held. (Off by default,
+    as VT ships it.)"""
     power_off_w: float | None = None
-    """…off once it falls below this (at least 1 W), held. Both None: off. Draft until P3."""
-    persist_s: float = 300.0
+    """…off once it falls below this (at least 1 W), held. Both None: off. (Off by default, as VT
+    ships it.)"""
+    persist_s: float = 180.0
     """How long the power criterion's change must hold; a defer's grace; and, after a defer, how
-    long the plugin judges before it answers again. Draft until P3."""
+    long the plugin judges before it answers again. (ASHRAE G36 Addendum y §5.21.2.3 a: requests
+    at or under the ignores "for 3 minutes", an analogue.)"""
     start_delay_s: float = 0.0
     """How long VT still decides after the gate is armed (a start or a fresh state), even when
-    every zone settles sooner. Draft until P3."""
+    every zone settles sooner. (Own: the gate already waits for every zone to settle.)"""
 
 
 @dataclass(frozen=True, slots=True)
 class CheckParams:
     """When a zone is flagged — the zone that keeps asking, the zone that can never call. The flags
-    change no decision, and neither does a wrong value here: it only stops the flags. Every
-    default is a draft until P3, except those marked standard."""
+    change no decision, and neither does a wrong value here: it only stops the flags. Each default
+    names its basis."""
 
     rogue_share: float = 0.7
-    """A zone whose asking time exceeds this share of its run time is over (G36's 70 %). Draft
-    until P3."""
+    """A zone whose asking time exceeds this share of its run time is over. (ASHRAE G36 Addendum
+    t: 70 %.)"""
     rogue_hold_s: float = 3600.0
-    """…and is flagged once over continuously for this long (G36's 1 hour). Draft until P3."""
+    """…and is flagged once over continuously for this long. (ASHRAE G36 Addendum t: 1 hour.)"""
     rogue_min_run_s: float = 144000.0
-    """…and only once its run time exceeds this (G36's 40 hours). Draft until P3."""
+    """…and only once its run time exceeds this. (ASHRAE G36 Addendum t: 40 hours.)"""
     rogue_reset_run_s: float = 1440000.0
-    """A zone's run and asking times start again once its run time exceeds this (G36's 400
-    hours). Draft until P3."""
+    """A zone's run and asking times start again once its run time exceeds this. (ASHRAE G36
+    Addendum t: 400 hours.)"""
     rogue_on: float = 0.95
-    """A zone's demand at or above which it starts asking for the check (G36's reset request,
-    valve over 95 %). Standard."""
+    """A zone's demand at or above which it starts asking for the check. (ASHRAE G36 Addendum h's
+    reset request: a valve over 95 %.)"""
     rogue_off: float = 0.85
-    """…and under which it stops (G36's 85 %). Standard."""
+    """…and under which it stops. (ASHRAE G36 Addendum h's reset request: until under 85 %.)"""
     never_s: float = 7200.0
     """A zone with no rule able to ask, or asking but never open, is flagged after this long.
-    Draft until P3."""
+    (Own: the literature is silent.)"""
 
 
 @dataclass(frozen=True, slots=True)
