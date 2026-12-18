@@ -468,14 +468,14 @@ def test_a_healthy_zone_short_and_open_still_makes_the_call_needed_beside_a_brok
     assert quiet(series).result().needless_fgd_s == 0.0
 
 
-# --- the plant request: a zone at its setpoint that holds a valve wide open (D-28 1) -----
+# --- the reset request: a zone at its setpoint that holds a valve wide open (D-28 1, D-33 1) --
 #
-# A zone needs heat while it holds a plant request in G36's form on VT's demand: on at 0.95 or
-# more, held until the demand is under 0.10. The values below sit exactly on the constants'
-# own decimal literals (0.95 and 0.10) or well clear of them (0.94, 0.0999): the boundaries are
-# the literal values, not an epsilon's width.
+# A zone needs heat while it holds a reset request in G36's form on VT's demand: on at 0.95 or
+# more, held until the demand is under 0.85 (D-33 1; the first draft held it to 0.10). The values
+# below sit exactly on the constants' own decimal literals (0.95 and 0.85) or well clear of them
+# (0.94, 0.8499, 0.84): the boundaries are the literal values, not an epsilon's width.
 
-PLANT_ON, PLANT_OFF = 0.95, 0.10
+PLANT_ON, PLANT_OFF = 0.95, 0.85
 
 
 def _phases(
@@ -506,23 +506,30 @@ def test_a_zone_at_its_setpoint_with_its_valve_wide_open_needs_the_call(house: H
 
 
 @pytest.mark.parametrize("source", ["fgd", "vt"])
-def test_the_request_is_held_while_the_demand_falls_to_a_tenth(house: House, source: str):
-    """0.95 sets it; 0.5 and 0.11 do not release it; the call stays needed."""
-    steps = [(0.95, True), (0.5, True), (0.11, True), (PLANT_OFF, True)]
+def test_the_request_is_held_while_the_demand_stays_in_the_band(house: House, source: str):
+    """0.95 sets it; 0.90, 0.86 and exactly 0.85 do not release it; the call stays needed."""
+    steps = [(0.95, True), (0.90, True), (0.86, True), (PLANT_OFF, True)]
     assert _needless_s(_phases(house, steps, source=source)) == 0.0
 
 
 @pytest.mark.parametrize(("source", "own", "other"), [("fgd", 50.0, 0.0), ("vt", 0.0, 50.0)])
-def test_a_demand_under_a_tenth_releases_it_and_the_call_is_needless_again(
-    house: House, source: str, own: float, other: float
+@pytest.mark.parametrize("released_at", [0.8499, 0.84, 0.5, 0.0])
+def test_a_demand_under_85_per_cent_releases_it_and_the_call_is_needless_again(
+    house: House, source: str, own: float, other: float, released_at: float
 ):
-    steps = [(0.95, True), (0.5, True), (0.0999, True)]  # the last phase: 5 records = 50 s
+    steps = [(0.95, True), (0.9, True), (released_at, True)]  # the last phase: 5 records = 50 s
     metrics = _phases(house, steps, source=source)
     assert metrics.needless_fgd_s == own
     assert metrics.needless_defer_s == other
 
 
-def test_a_demand_of_exactly_a_tenth_still_holds_it(house: House):
+def test_a_demand_falling_from_the_top_to_half_is_needless_from_that_step(house: House):
+    """No zone short: the call is needed while the valve is wide open, not on its way down."""
+    metrics = _phases(house, [(0.95, True), (0.5, True), (0.5, True)])
+    assert _needless_s(metrics) == 100.0
+
+
+def test_a_demand_of_exactly_85_per_cent_still_holds_it(house: House):
     metrics = _phases(house, [(0.95, True), (PLANT_OFF, True)])
     assert _needless_s(metrics) == 0.0
 
@@ -534,8 +541,9 @@ def test_a_demand_of_exactly_a_tenth_still_holds_it(house: House):
 def test_the_request_is_set_at_95_per_cent_and_not_under(
     house: House, demand: float, latched: bool
 ):
-    """The demand then drops to 0.5: a latch holds the call needed, no latch does not."""
-    metrics = _phases(house, [(demand, True), (0.5, True)])
+    """The demand then settles at 0.90 (in the band): a latch holds the call needed, no latch
+    does not."""
+    metrics = _phases(house, [(demand, True), (0.90, True)])
     assert (_needless_s(metrics) == 0.0) is latched
 
 
@@ -546,7 +554,7 @@ def test_a_demand_that_never_reached_the_top_does_not_latch(house: House):
 
 
 def test_the_request_is_set_again_by_a_new_peak(house: House):
-    steps = [(0.95, True), (0.0, True), (0.95, True), (0.5, True)]
+    steps = [(0.95, True), (0.0, True), (0.95, True), (0.9, True)]
     metrics = _phases(house, steps)
     assert _needless_s(metrics) == 50.0  # only the released stretch between
 
@@ -555,20 +563,20 @@ def test_no_reading_neither_sets_nor_releases_it(house: House):
     """None from cold sets nothing; None while latched holds it."""
     never = _phases(house, [(None, True), (0.5, True)])
     assert _needless_s(never) == 100.0
-    held = _phases(house, [(0.95, True), (None, True), (0.5, True), (None, True)])
+    held = _phases(house, [(0.95, True), (None, True), (0.9, True), (None, True)])
     assert _needless_s(held) == 0.0
 
 
 def test_the_request_follows_the_demand_when_the_boiler_is_not_called(house: House):
     """The latch is a state of the demand, whether or not anything is called: set while not
     called, it still holds a later call needed."""
-    metrics = _phases(house, [(0.95, False), (0.5, True)])
+    metrics = _phases(house, [(0.95, False), (0.9, True)])
     assert _needless_s(metrics) == 0.0
 
 
 def test_the_request_set_before_the_measured_days_still_holds_in_them(house: House):
     series = Series(house, measured_from_s=600.0).add(60, demand={"a": 0.95})  # the warm-up
-    series.add(5, called=True, demand={"a": 0.5})
+    series.add(5, called=True, demand={"a": 0.9})
     assert _needless_s(quiet(series).result()) == 0.0
 
 
