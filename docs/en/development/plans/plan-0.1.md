@@ -211,8 +211,9 @@ recorded).
 
 ### P4 — Home Assistant, observing only (items E1, E2, E3)
 
-- E1: the zones' reading through `vtherm_api` 0.14.1 (the counted zones, their data and freshness,
-  VT's off reasons), VT's boiler state, the house's loop (the answer kept in memory).
+- E1 ✅: the zones' reading through `vtherm_api` 0.14.1 (the counted zones, their data and freshness,
+  VT's off reasons and safety), VT's boiler state and central mode, the house's loop (every 30 s
+  and at the zones' changes, the answer kept in memory); observing only.
 - E2: the config flow and options (the menu above).
 - E3: the entities, repairs, diagnostics; translations EN and PL.
 
