@@ -58,6 +58,8 @@ CHECK_FIELDS = (
     "rogue_hold_s",
     "rogue_min_run_s",
     "rogue_reset_run_s",
+    "rogue_on",
+    "rogue_off",
     "never_s",
 )
 
@@ -97,6 +99,8 @@ CHECK_DEFAULTS: dict[str, Any] = {
     "rogue_hold_s": 3600.0,
     "rogue_min_run_s": 144000.0,
     "rogue_reset_run_s": 1440000.0,
+    "rogue_on": 0.95,  # G36's reset request: the zone's valve over 95 % ...
+    "rogue_off": 0.85,  # ... held until it is under 85 % (D-29)
     "never_s": 7200.0,
 }
 
@@ -159,7 +163,7 @@ def test_the_three_classes_list_exactly_the_contracts_fields_in_order() -> None:
     assert tuple(field.name for field in dataclasses.fields(CheckParams)) == CHECK_FIELDS
     assert len(ZONE_FIELDS) == 21
     assert len(HOUSE_FIELDS) == 6
-    assert len(CHECK_FIELDS) == 5
+    assert len(CHECK_FIELDS) == 7  # D-29: the reset request's start and end
 
 
 def test_the_renamed_fields_have_no_alias() -> None:
@@ -608,6 +612,8 @@ CHECK_RANGES: dict[str, tuple[float, float]] = {
     "rogue_hold_s": (0.0, 86400.0),
     "rogue_min_run_s": (0.0, 3600000.0),
     "rogue_reset_run_s": (3600.0, 3600000.0),
+    "rogue_on": (0.5, 1.0),
+    "rogue_off": (0.0, 1.0),
     "never_s": (600.0, 86400.0),
 }
 # What else must change for an end to be valid: None where no valid house has that value (the
@@ -617,6 +623,10 @@ CHECK_ENDS: dict[str, tuple[dict[str, Any] | None, dict[str, Any] | None]] = {
     "rogue_hold_s": ({}, {}),
     "rogue_min_run_s": ({}, None),
     "rogue_reset_run_s": ({"rogue_min_run_s": 0.0}, {}),
+    # the start of the band must stay over its end: at 0.5 the default end (0.85) is not under it;
+    # and the end at the top of its range (1.0) is never under the start (at most 1.0)
+    "rogue_on": ({"rogue_off": 0.0}, {}),
+    "rogue_off": ({}, None),
     "never_s": ({}, {}),
 }
 
@@ -673,7 +683,7 @@ def test_a_check_numbers_high_end_is_valid_or_a_contradiction(field: str) -> Non
 def test_a_check_number_may_be_a_whole_number(field: str) -> None:
     changes = CHECK_ENDS[field][0]
     assert changes is not None
-    value = 1 if field == "rogue_share" else int(CHECK_RANGES[field][0])
+    value = 1 if field in ("rogue_share", "rogue_on") else int(CHECK_RANGES[field][0])
     assert check_errors(replace(CheckParams(), **changes, **{field: value})) == []
 
 
@@ -726,6 +736,55 @@ def test_both_run_fields_wrong_are_each_named_once_without_a_contradiction(
     assert check_errors(replace(CheckParams(), **changes)) == errors
 
 
+def test_the_rogue_check_counts_the_reset_request_standard_values() -> None:
+    """D-29: the rogue check reads the zone's demand, on over 95 %, held until under 85 %."""
+    assert CheckParams().rogue_on == 0.95
+    assert CheckParams().rogue_off == 0.85
+    assert check_errors(CheckParams()) == []
+
+
+@pytest.mark.parametrize(
+    ("on", "off", "errors"),
+    [
+        # the end of the band must be under its start: equal is wrong, one step under is valid
+        (0.875, 0.875, ["rogue_off"]),
+        (0.875, 0.9375, ["rogue_off"]),
+        (0.875, 0.8125, []),
+        (0.5, 0.5, ["rogue_off"]),
+        (0.5, 0.4375, []),
+        (0.5, 0.0, []),
+        (1.0, 1.0, ["rogue_off"]),
+        (1.0, 0.9375, []),
+        (0.95, 0.85, []),  # the defaults
+    ],
+)
+def test_the_end_of_the_rogue_band_must_be_under_its_start(
+    on: float, off: float, errors: list[str]
+) -> None:
+    assert check_errors(replace(CheckParams(), rogue_on=on, rogue_off=off)) == errors
+
+
+@pytest.mark.parametrize(
+    ("on", "off", "errors"),
+    [
+        # a contradiction is judged only when both fields are valid: no double naming
+        (0.25, 0.875, ["rogue_on"]),  # a wrong start; the end is fine alone
+        (0.9375, -0.125, ["rogue_off"]),  # a wrong end; the start is fine alone
+        (0.25, -0.125, ["rogue_on", "rogue_off"]),
+        (math.nan, math.nan, ["rogue_on", "rogue_off"]),
+        ("x", None, ["rogue_on", "rogue_off"]),
+        (True, False, ["rogue_on", "rogue_off"]),
+        (10**400, -(10**400), ["rogue_on", "rogue_off"]),
+        (math.inf, 0.5, ["rogue_on"]),
+        (0.9375, math.nan, ["rogue_off"]),
+    ],
+)
+def test_both_rogue_band_fields_wrong_are_each_named_once_without_a_contradiction(
+    on: Any, off: Any, errors: list[str]
+) -> None:
+    assert check_errors(replace(CheckParams(), rogue_on=on, rogue_off=off)) == errors
+
+
 def test_the_house_errors_stand_in_the_house_order_with_the_start_delay_last() -> None:
     params = replace(HouseParams(), start_delay_s=-1.0, persist_s=-1.0, call_off=-1.0)
     assert house_errors(params) == ["call_off", "persist_s", "start_delay_s"]
@@ -735,6 +794,8 @@ def test_each_check_error_is_named_once_in_field_order() -> None:
     """Negative: everything wrong at once — each field once, in the order the dataclass lists."""
     params = CheckParams(
         never_s=0.0,
+        rogue_off=-1.0,
+        rogue_on=0.0,
         rogue_reset_run_s=0.0,
         rogue_min_run_s=-1.0,
         rogue_hold_s=-1.0,

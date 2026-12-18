@@ -1,10 +1,16 @@
-"""A rogue zone, in the form of ASHRAE Guideline 36's: one that asks for heat (a full request, the
-plant's request) more than 70 % of its run time since the last reset, for an hour, once it has run
-over 40 hours, is flagged for the installer. The run time resets by itself above 400 hours.
+"""A rogue zone, in the form of ASHRAE Guideline 36's: one that keeps asking for heat more than 70 %
+of its run time since the last reset, for an hour, once it has run over 40 hours, is flagged for
+the installer. The run time resets by itself above 400 hours.
 
-Written from plan-0.1 item C (§5, §6.4, §8.5), not from the code. Every limit is a draft until the
-simulator (P3). One observation a minute unless a case says otherwise; every time and total is a
-whole number of seconds, so the sums are exact in floats.
+The asking is G36's **reset request** on the zone's demand (D-29, plan D §6.10): on at a demand of
+0.95 or more, held until the demand is under 0.85. FGD's own request (the plant request, held to
+10 %, which a healthy zone holds all day on a cold day) is not read. The zone asks while it runs
+and the request is on; a blocked zone does not run, does not ask, and keeps its latch.
+
+Written from plan-0.1 items C and D (§5, §6.4, §8.5; D §6.10), not from the code. One observation a
+minute unless a case says otherwise; every time and total is a whole number of seconds, so the sums
+are exact in floats. At the boundaries the check's own numbers are used where the default's are
+not exact in binary (0.875 and 0.75).
 """
 
 from __future__ import annotations
@@ -38,8 +44,9 @@ MINUTE = 60.0
 HOURS_40 = 144000.0
 
 
-def result(request: Any = 0.0, blocked: Block | None = None) -> ZoneResult:
-    """What a zone said at one step: running unless blocked, its request as given."""
+def result(demand: Any = 0.0, blocked: Block | None = None, request: Any = 0.0) -> ZoneResult:
+    """What a zone said at one step: running unless blocked, the demand VT reads as given. The
+    plugin's own request is 0 unless a case sets it (it is not what the check reads)."""
     return ZoneResult(
         request=request,
         reason=Reason.NONE,
@@ -47,7 +54,7 @@ def result(request: Any = 0.0, blocked: Block | None = None) -> ZoneResult:
         opening_known=True,
         grade=0,
         blocked=blocked,
-        demand=None,
+        demand=demand,
         shortfall=None,
         power_demand=0.0,
         waiting_s=0.0,
@@ -57,7 +64,7 @@ def result(request: Any = 0.0, blocked: Block | None = None) -> ZoneResult:
 
 
 def trace(
-    requests: Iterable[Any],
+    demands: Iterable[Any],
     step: float = MINUTE,
     params: CheckParams = P,
     blocked: Block | None = None,
@@ -65,8 +72,8 @@ def trace(
     """The state after each observation, one every ``step`` seconds from 0."""
     current = RogueState()
     states = []
-    for index, request in enumerate(requests):
-        current = observe(current, result(request, blocked), step * index, params)
+    for index, demand in enumerate(demands):
+        current = observe(current, result(demand, blocked), step * index, params)
         states.append(current)
     return states
 
@@ -93,10 +100,17 @@ def test_the_state_has_the_contracts_fields_and_starts_empty() -> None:
         "last",
         "running",
         "asking",
+        "latched",
         "over_since",
     ]
     assert RogueState() == RogueState(
-        run_s=0.0, asked_s=0.0, last=None, running=False, asking=False, over_since=None
+        run_s=0.0,
+        asked_s=0.0,
+        last=None,
+        running=False,
+        asking=False,
+        latched=False,
+        over_since=None,
     )
     with pytest.raises(dataclasses.FrozenInstanceError):
         RogueState().run_s = 1.0  # type: ignore[misc]
@@ -260,11 +274,25 @@ def test_a_reset_forgets_a_share_that_was_over() -> None:
     assert all(s.asked_s <= s.run_s for s in states)
 
 
-# -- only full requests ----------------------------------------------------------------------------
+# -- the reset request on the zone's demand (D-29) -----------------------------------------------
+
+ON, OFF = 0.875, 0.75
+EXACT = replace(P, rogue_on=ON, rogue_off=OFF)
+"""A band whose ends are exact in binary: the boundaries are then to the last bit."""
+
+
+def test_the_zones_own_request_is_not_what_the_check_reads() -> None:
+    """The plugin's full request (G36's plant request) says nothing: only the demand does."""
+    full_request = observe(RogueState(), result(demand=0.0, request=1.0), 0.0, P)
+    assert (full_request.latched, full_request.asking) == (False, False)
+    no_request = observe(RogueState(), result(demand=1.0, request=0.0), 0.0, P)
+    assert (no_request.latched, no_request.asking) == (True, True)
+    none = observe(RogueState(), result(demand=1.0, request=None), 0.0, P)
+    assert none.asking is True  # not even looked at
 
 
 def test_a_zone_at_half_a_request_all_the_time_is_never_rogue() -> None:
-    """The floor zone on a lasting demand: its half requests are not the plant's request."""
+    """A floor zone on a lasting demand sends halves; it holds its demand under the band."""
     states = trace([0.5] * 3001)
     assert states[-1].run_s == 180000.0
     assert states[-1].asked_s == 0.0
@@ -272,19 +300,188 @@ def test_a_zone_at_half_a_request_all_the_time_is_never_rogue() -> None:
     assert not any(judged(states))
 
 
-@pytest.mark.parametrize("request_", [0.0, 0.5, 0.9999, 0.99999999])
-def test_a_request_under_one_is_not_asking(request_: float) -> None:
-    states = trace([request_] * 3)
-    assert states[-1].asked_s == 0.0
+def test_the_default_band_is_g36s_95_and_85() -> None:
+    assert (P.rogue_on, P.rogue_off) == (0.95, 0.85)
+
+
+@pytest.mark.parametrize(
+    ("demand", "asking"),
+    [
+        (0.0, False),
+        (0.5, False),
+        (math.nextafter(0.95, 0.0), False),  # the float just under the start: not set
+        (0.94, False),
+        (0.95, True),  # the start itself: set
+        (math.nextafter(0.95, 1.0), True),
+        (1.0, True),
+        (1, True),
+    ],
+)
+def test_the_request_is_set_at_the_start_of_the_band_and_not_under_it(
+    demand: float, asking: bool
+) -> None:
+    states = trace([demand] * 3)
+    assert states[-1].latched is asking
+    assert states[-1].asking is asking
+    assert states[-1].asked_s == (120.0 if asking else 0.0)
     assert states[-1].run_s == 120.0
-    assert states[-1].asking is False
 
 
-@pytest.mark.parametrize("request_", [1.0, 1])
-def test_a_full_request_is_asking_as_a_float_or_an_int(request_: float) -> None:
-    states = trace([request_] * 3)
-    assert states[-1].asked_s == 120.0
-    assert states[-1].asking is True
+@pytest.mark.parametrize(
+    ("demand", "latched"),
+    [
+        (math.nextafter(ON, 0.0), False),
+        (ON, True),
+        (math.nextafter(ON, 1.0), True),
+    ],
+)
+def test_the_start_is_to_the_last_bit_on_a_band_exact_in_binary(
+    demand: float, latched: bool
+) -> None:
+    states = trace([demand] * 3, params=EXACT)
+    assert states[-1].latched is latched
+    assert states[-1].asking is latched
+
+
+@pytest.mark.parametrize(
+    ("demand", "released"),
+    [
+        (1.0, False),
+        (0.9, False),
+        (0.85, False),  # exactly the end: still held (it is released under it)
+        (math.nextafter(0.85, 0.0), True),  # the float just under the end: released
+        (0.5, True),
+        (0.0, True),
+    ],
+)
+def test_the_request_is_held_to_the_end_of_the_band_and_released_under_it(
+    demand: float, released: bool
+) -> None:
+    states = trace([1.0, demand, demand])
+    assert states[-1].latched is not released
+    assert states[-1].asking is not released
+    assert states[-1].asked_s == (60.0 if released else 120.0)
+
+
+@pytest.mark.parametrize(
+    ("demand", "released"),
+    [(math.nextafter(OFF, 1.0), False), (OFF, False), (math.nextafter(OFF, 0.0), True)],
+)
+def test_the_end_is_to_the_last_bit_on_a_band_exact_in_binary(
+    demand: float, released: bool
+) -> None:
+    states = trace([1.0, demand], params=EXACT)
+    assert states[-1].latched is not released
+
+
+def test_a_demand_in_the_band_neither_sets_nor_releases() -> None:
+    """From cold, 0.9 sets nothing; after a peak it holds."""
+    assert trace([0.9] * 5)[-1].latched is False
+    assert trace([1.0, 0.9, 0.86, 0.9, 0.86])[-1].latched is True
+
+
+def test_the_request_can_be_set_again_after_a_release() -> None:
+    states = trace([1.0, 0.0, 0.9, 1.0, 0.9])
+    assert [s.latched for s in states] == [True, False, False, True, True]
+    assert [s.asking for s in states] == [True, False, False, True, True]
+
+
+def test_the_cold_day_floor_one_peak_then_the_demand_under_the_band_is_not_flagged() -> None:
+    """A floor zone's valve reached 0.95 once; all day it is at 0.10–0.84. FGD's plant request
+    would hold all that time (to 0.10); the reset request is released at the first 0.84."""
+    day = [0.95] + [0.10 + 0.74 * (m % 10) / 9 for m in range(3000)]  # 0.10 … 0.84
+    assert max(day[1:]) < 0.85
+    states = trace(day)
+    assert states[-1].run_s > HOURS_40
+    assert states[-1].asked_s == 60.0  # the one interval after the peak
+    assert cumulative(states[-1]) == pytest.approx(60.0 / states[-1].run_s)
+    assert not any(judged(states))
+
+
+def test_a_zone_that_holds_its_valve_wide_open_all_the_time_is_flagged() -> None:
+    """A stuck-open valve, a sensor out of place, an emitter too small: demand 0.95 and over."""
+    states = trace([0.95 + 0.05 * (m % 2) for m in range(2402)])
+    assert states[2401].run_s == HOURS_40 + 60.0
+    assert judged(states)[2401] is True
+    assert not any(judged(states)[:2401])
+
+
+def test_a_zone_that_keeps_between_the_ends_after_one_peak_stays_flagged() -> None:
+    """The hold is the point of the band: 0.86–0.94 after a 0.95 is still asking (G36's 85 %)."""
+    demands = [0.95] + [0.86 + 0.08 * (m % 2) for m in range(2401)]
+    states = trace(demands)
+    assert states[-1].latched is True
+    assert judged(states)[-1] is True
+
+
+def test_a_zone_that_drops_to_zero_between_peaks_is_asking_only_while_the_peak_is_held() -> None:
+    """A valve cycling 1.0, 0.9, 0.5: asking for the first two of each three observations."""
+    states = trace([1.0, 0.9, 0.5] * 100)
+    assert states[-1].asked_s == 200 * 60.0  # 299 intervals, asked after 200 of the observations
+    assert states[-1].run_s == 299 * 60.0
+    assert 0.6 < cumulative(states[-1]) < 0.7
+
+
+@pytest.mark.parametrize(
+    "bad", [math.nan, math.inf, -math.inf, True, False, "1", None, 10**400, [1]]
+)
+def test_a_wrong_demand_keeps_the_latch_as_it_was(bad: Any) -> None:
+    """NaN, infinity, a bool, text, nothing, a number too large, a list: neither sets nor releases,
+    whichever way the request was."""
+    asking = trace([1.0, bad, bad])
+    assert (asking[-1].latched, asking[-1].asking) == (True, True)
+    assert asking[-1].asked_s == 120.0
+    cold = trace([0.0, bad, bad])
+    assert (cold[-1].latched, cold[-1].asking) == (False, False)
+    assert cold[-1].asked_s == 0.0
+    from_start = trace([bad] * 3)
+    assert from_start[-1].latched is False
+    assert from_start[-1].running is True
+    assert (from_start[-1].run_s, from_start[-1].asked_s) == (120.0, 0.0)
+
+
+def test_a_zone_without_a_demand_never_flags() -> None:
+    assert not any(judged(trace([None] * 2500)))
+
+
+def test_a_wrong_demand_does_not_stop_the_time_from_counting() -> None:
+    states = trace([1.0] + [None] * 10)
+    assert (states[-1].run_s, states[-1].asked_s) == (600.0, 600.0)
+
+
+def test_a_blocked_zone_neither_runs_nor_asks_but_keeps_its_latch() -> None:
+    first = observe(RogueState(), result(1.0), 0.0, P)
+    assert first.latched is True
+    blocked = observe(first, result(None, Block.WINDOW_OPEN), 60.0, P)  # no demand while blocked
+    assert (blocked.running, blocked.asking, blocked.latched) == (False, False, True)
+    assert (blocked.run_s, blocked.asked_s) == (60.0, 60.0)
+    later = observe(blocked, result(None, Block.WINDOW_OPEN), 120.0, P)
+    assert (later.run_s, later.asked_s) == (60.0, 60.0)  # nothing counted while blocked
+    back = observe(later, result(None), 180.0, P)  # running again, no demand yet: the latch holds
+    assert (back.running, back.asking, back.latched) == (True, True, True)
+
+
+def test_a_blocked_zones_released_latch_stays_released() -> None:
+    first = observe(RogueState(), result(0.0), 0.0, P)
+    blocked = observe(first, result(None, Block.WINDOW_OPEN), 60.0, P)
+    assert blocked.latched is False
+    back = observe(blocked, result(None), 120.0, P)
+    assert back.asking is False
+
+
+def test_a_reset_of_the_totals_keeps_the_latch() -> None:
+    """The reset starts the totals again; the latch is the zone's present state, not a total."""
+    low = replace(P, rogue_min_run_s=0.0, rogue_reset_run_s=3600.0, rogue_hold_s=0.0)
+    states = trace([1.0] * 61 + [None] * 9, params=low)  # no demand reading at the reset
+    reset = states[61]
+    assert (reset.run_s, reset.asked_s, reset.over_since) == (0.0, 0.0, None)
+    assert reset.latched is True
+    assert reset.asking is True
+
+
+def test_the_manual_reset_is_an_empty_state() -> None:
+    assert RogueState().latched is False
+    assert RogueState().asking is False
 
 
 # -- not running ---------------------------------------------------------------------------------
@@ -355,7 +552,7 @@ def test_a_clock_that_goes_back_counts_nothing_and_keeps_the_totals() -> None:
 def test_the_first_observation_counts_nothing_and_sets_the_state_of_the_next_interval() -> None:
     state = observe(RogueState(), result(1.0), 12345.0, P)
     assert (state.run_s, state.asked_s, state.last) == (0.0, 0.0, 12345.0)
-    assert (state.running, state.asking) == (True, True)
+    assert (state.running, state.asking, state.latched) == (True, True, True)
     assert state.over_since is None
 
 
@@ -374,16 +571,6 @@ def test_no_usable_clock_flags_nothing(now: Any) -> None:
     states = trace([1.0] * 2500)
     assert is_rogue(states[-1], at(2499), P, 1.0) is True  # control
     assert is_rogue(states[-1], now, P, 1.0) is False
-
-
-@pytest.mark.parametrize("request_", [math.nan, math.inf, -math.inf, True, "1", None, 10**400, [1]])
-def test_a_wrong_request_is_not_asking(request_: Any) -> None:
-    """NaN, infinity, a bool, text, nothing, an int too large for a float: never a full request."""
-    states = trace([request_] * 5)
-    assert states[-1].asking is False
-    assert states[-1].running is True
-    assert (states[-1].run_s, states[-1].asked_s) == (240.0, 0.0)
-    assert cumulative(states[-1]) == 0.0
 
 
 @pytest.mark.parametrize(
@@ -423,6 +610,17 @@ def test_a_weight_in_zero_to_three_flags_a_zone_that_is_over(weight: Any) -> Non
         replace(P, rogue_min_run_s=True),  # type: ignore[arg-type]
         replace(P, rogue_share="0.7"),  # type: ignore[arg-type]
         replace(P, rogue_hold_s=10**400),
+        replace(P, rogue_on=0.4999),  # under the band's range
+        replace(P, rogue_on=1.0001),
+        replace(P, rogue_on=math.nan),
+        replace(P, rogue_on="0.95"),  # type: ignore[arg-type]
+        replace(P, rogue_on=True),  # type: ignore[arg-type]
+        replace(P, rogue_off=-0.0001),
+        replace(P, rogue_off=1.0001),
+        replace(P, rogue_off=math.nan),
+        replace(P, rogue_off=None),  # type: ignore[arg-type]
+        replace(P, rogue_on=0.875, rogue_off=0.875),  # the end not under the start
+        replace(P, rogue_on=0.75, rogue_off=0.875),
     ],
 )
 def test_wrong_check_parameters_change_nothing_and_flag_nothing(params: CheckParams) -> None:
