@@ -9,6 +9,7 @@ answer is "VT decides" (None), and nothing is written, none is raised.
 from __future__ import annotations
 
 import logging
+import sys
 from dataclasses import FrozenInstanceError
 from typing import Any
 from unittest.mock import patch
@@ -18,6 +19,7 @@ from homeassistant.const import MATCH_ALL
 from homeassistant.core import Event, HomeAssistant, StateMachine, callback
 from homeassistant.helpers import entity_registry as er
 
+from custom_components.vtherm_fine_grained_demand import vt_boundary as boundary
 from custom_components.vtherm_fine_grained_demand.vt_boundary import (
     BOILER_UNIQUE_ID,
     CENTRAL_MODE_UNIQUE_ID,
@@ -29,6 +31,7 @@ from custom_components.vtherm_fine_grained_demand.vt_boundary import (
     BoilerSource,
     BoilerState,
     VtCentral,
+    central_mode_entity_id,
     heating_allowed,
     read_central,
 )
@@ -762,9 +765,47 @@ async def test_a_registry_that_raises_never_says_heat_is_allowed_or_stopped(
         er.EntityRegistry, "async_get_entity_id", side_effect=RuntimeError("registry broken")
     ):
         central = read_central(hass)
-    assert heating_allowed(central, True) in (None, True)
-    assert heating_allowed(central, True) is not False
+    # an unreadable registry does not prove the select absent: found, mode unknown, VT decides
+    assert central.central_mode_found is True
     assert central.central_mode is None
+    assert heating_allowed(central, True) is None
+    assert heating_allowed(central, False) is None
+
+
+async def test_no_entity_registry_at_all_leaves_the_decision_to_vt(hass: HomeAssistant) -> None:
+    hass.config.components.add(VT_DOMAIN)
+    boiler(hass, "on")
+    central_select(hass, "Stopped")
+    with patch.object(er, "async_get", side_effect=RuntimeError("no registry")):
+        central = read_central(hass)
+    assert central.central_mode_found is True
+    assert central.central_mode is None
+    assert central.boiler_entity_id is None
+    assert central.boiler_on is None
+    assert heating_allowed(central, True) is None
+
+
+async def test_a_registry_entry_that_cannot_be_read_leaves_the_decision_to_vt(
+    hass: HomeAssistant,
+) -> None:
+    hass.config.components.add(VT_DOMAIN)
+    central_select(hass, "Stopped")
+    with patch.object(er.EntityRegistry, "async_get", side_effect=RuntimeError("entry broken")):
+        central = read_central(hass)
+    assert central.central_mode_found is True
+    assert central.central_mode is None
+    assert heating_allowed(central, True) is None
+    assert heating_allowed(central, False) is None
+
+
+async def test_the_central_mode_entity_id_is_none_when_the_registry_cannot_be_read(
+    hass: HomeAssistant,
+) -> None:
+    central_select(hass, "Auto")
+    with patch.object(er, "async_get", side_effect=RuntimeError("no registry")):
+        assert central_mode_entity_id(hass) is None
+    with patch.object(er.EntityRegistry, "async_get_entity_id", side_effect=RuntimeError("broken")):
+        assert central_mode_entity_id(hass) is None
 
 
 @pytest.mark.parametrize("error", [RuntimeError("x"), KeyError("x"), ValueError("x"), TypeError()])
@@ -775,6 +816,57 @@ async def test_any_exception_in_the_registry_is_swallowed(
     with patch.object(er.EntityRegistry, "async_get_entity_id", side_effect=error):
         central = read_central(hass)
     assert central.boiler_on is None
+
+
+def test_vts_domain_falls_back_to_its_known_value_without_the_library() -> None:
+    with patch.dict(sys.modules, {"vtherm_api.const": None}):
+        assert boundary._vt_domain() == "versatile_thermostat"
+    assert boundary._vt_domain() == VT_DOMAIN == "versatile_thermostat"
+
+
+class _BrokenAttributes:
+    """Attributes that raise when read."""
+
+    def get(self, key: str, default: Any = None) -> Any:
+        raise RuntimeError("attributes broken")
+
+
+class _RaisingComponents:
+    def __contains__(self, item: object) -> bool:
+        raise RuntimeError("components broken")
+
+
+async def test_a_boiler_whose_attributes_cannot_be_read_is_unknown_not_on(
+    hass: HomeAssistant,
+) -> None:
+    boiler(hass, "on")
+    real_get = StateMachine.get
+
+    class Fake:
+        state = "on"
+        attributes = _BrokenAttributes()
+
+    def get(self: StateMachine, entity_id: str) -> Any:
+        return Fake() if entity_id == BOILER else real_get(self, entity_id)
+
+    with patch.object(StateMachine, "get", get):
+        central = read_central(hass)
+    assert central.boiler is BoilerState.UNKNOWN
+    assert central.boiler_on is None
+    assert central.configured is None
+
+
+async def test_loaded_components_that_cannot_be_read_are_vt_not_loaded(
+    hass: HomeAssistant,
+) -> None:
+    original = hass.config.components
+    hass.config.components = _RaisingComponents()  # type: ignore[assignment]
+    try:
+        central = read_central(hass)
+    finally:
+        hass.config.components = original
+    assert central.vt_loaded is False
+    assert heating_allowed(central, True) is None
 
 
 async def test_a_state_machine_that_raises_never_reads_as_on(

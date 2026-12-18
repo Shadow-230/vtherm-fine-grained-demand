@@ -11,18 +11,21 @@ from __future__ import annotations
 
 import logging
 import math
+import sys
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntries, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.vtherm_fine_grained_demand import zones as zones_module
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
 from custom_components.vtherm_fine_grained_demand.core.params import ReadingParams
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem, ZoneRaw, read
@@ -948,6 +951,34 @@ async def test_an_entity_id_that_raises_is_not_ready_and_no_crash(
     assert raw.safety_state is None
 
 
+@pytest.mark.parametrize("entity_id", [None, ""], ids=["none", "empty"])
+async def test_a_linked_runtime_without_an_entity_id_yet_is_not_ready_not_a_read_error(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, entity_id: Any
+) -> None:
+    """VT's runtime before its entity is added has no entity id: that is "not ready" (the zone is
+    NOT_READY, the gate waits), not a failure of reading (the decision's check on read errors)."""
+    link, _runtime = zone(hass, entity_id=entity_id)
+    now = dress(hass, freezer)
+    raw = read_zone(hass, link, now)
+    assert raw.linked is True
+    assert raw.ready is None
+    assert raw.read_error is False
+    reading = read(raw, ReadingParams())
+    assert reading.problem is Problem.NOT_READY
+
+
+@pytest.mark.parametrize("entity_id", [5, 1.5, ["climate.x"], True], ids=repr)
+async def test_an_entity_id_of_another_type_is_a_read_error(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, entity_id: Any
+) -> None:
+    link, _runtime = zone(hass, entity_id=entity_id)
+    now = dress(hass, freezer)
+    raw = read_zone(hass, link, now)
+    assert raw.read_error is True
+    assert raw.ready is None
+    assert read(raw, ReadingParams()).problem is Problem.READ_ERROR
+
+
 @pytest.mark.parametrize("infos_value", [None, 5, "text", [1, 2], RuntimeError("broken")], ids=repr)
 async def test_unreadable_entry_infos_leave_the_settings_unknown(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, infos_value: Any
@@ -963,6 +994,26 @@ async def test_unreadable_entry_infos_leave_the_settings_unknown(
 
 
 # --- read_zone: Home Assistant's unit system ------------------------------------------------------
+
+
+async def test_a_unit_system_that_cannot_be_read_makes_the_temperatures_unknown(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """Negative: without the unit the numbers cannot be told as °C: not guessed, a read error."""
+
+    class BrokenUnits:
+        @property
+        def temperature_unit(self) -> str:
+            raise RuntimeError("units broken")
+
+    link, _runtime = zone(hass, current_temperature=68, target_temperature=70.0)
+    now = dress(hass, freezer)
+    hass.config.units = BrokenUnits()  # type: ignore[assignment]
+    raw = read_zone(hass, link, now)
+    assert raw.read_error is True
+    assert raw.current_c is None
+    assert raw.target_c is None
+    assert read(raw, ReadingParams()).problem is Problem.READ_ERROR
 
 
 async def test_temperatures_in_celsius_are_unchanged(
@@ -1576,3 +1627,133 @@ async def test_reading_writes_nothing(hass: HomeAssistant, freezer: FrozenDateTi
     assert {s.entity_id: (s.state, dict(s.attributes)) for s in hass.states.async_all()} == before
     assert set(hass.data) - own == data_before
     assert VT_DOMAIN not in hass.data
+
+
+# --- what cannot be read: VT's entries, the registry, the components, the loop --------------------
+
+
+async def test_entries_that_cannot_be_read_are_unreadable_not_an_empty_house(
+    hass: HomeAssistant,
+) -> None:
+    """An empty answer would read as "VT has no counted zone": the caller must know it could not
+    read (plan: ``ZonesUnreadable``)."""
+    add_vt_entry(hass, "z1")
+    assert issubclass(zones_module.ZonesUnreadable, Exception)
+    with (
+        patch.object(ConfigEntries, "async_entries", side_effect=RuntimeError("entries broken")),
+        pytest.raises(zones_module.ZonesUnreadable),
+    ):
+        vt_zones(hass)
+    assert counted_by_id(hass) == {"z1": True}  # the next read is as before
+
+
+def _registry_failure(kind: str) -> Any:
+    if kind == "registry":
+        return patch.object(er, "async_get", side_effect=RuntimeError("no registry"))
+    if kind == "lookup":
+        return patch.object(
+            er.EntityRegistry, "async_get_entity_id", side_effect=RuntimeError("lookup broken")
+        )
+    return patch.object(er.EntityRegistry, "async_get", side_effect=RuntimeError("entry broken"))
+
+
+@pytest.mark.parametrize("kind", ["registry", "lookup", "entry"])
+async def test_a_registry_that_cannot_be_read_leaves_the_zones_counted(
+    hass: HomeAssistant, kind: str
+) -> None:
+    """Negative: a climate cannot be proven disabled: the zone stays counted (the gate then waits
+    on it, as for any zone that cannot be read)."""
+    add_vt_entry(hass, "z1")
+    add_vt_entry(hass, "z2", climate="disabled")
+    with _registry_failure(kind):
+        assert counted_by_id(hass) == {"z1": True, "z2": True}
+
+
+@pytest.mark.parametrize("kind", ["registry", "lookup"])
+async def test_a_registry_that_cannot_be_read_finds_no_climate(
+    hass: HomeAssistant, kind: str
+) -> None:
+    add_vt_entry(hass, "z1")
+    with _registry_failure(kind):
+        assert climate_entity_id(hass, "z1") is None
+
+
+async def test_a_loop_that_cannot_schedule_never_breaks_a_manager_call(
+    hass: HomeAssistant,
+) -> None:
+    factory = await registered_factory(hass)
+    set_notify(hass, Counter())
+    with patch.object(hass.loop, "call_soon", side_effect=RuntimeError("loop broken")):
+        link = factory.create(FakeRuntime(hass, unique_id="z1"))
+        assert isinstance(link, ZoneLink)
+        assert await link.refresh_state() is False
+        assert link.stop_listening() is None
+
+
+async def test_a_links_registry_that_cannot_be_reached_still_gives_a_link(
+    hass: HomeAssistant,
+) -> None:
+    factory = await registered_factory(hass)
+    with patch.object(zones_module, "_links", side_effect=RuntimeError("registry broken")):
+        link = factory.create(FakeRuntime(hass, unique_id="z1"))
+        assert isinstance(link, ZoneLink)
+        assert link.stop_listening() is None
+
+
+class _RaisingComponents:
+    def __contains__(self, item: object) -> bool:
+        raise RuntimeError("components broken")
+
+
+async def test_components_that_cannot_be_read_mean_vt_is_not_loaded(hass: HomeAssistant) -> None:
+    store_api(hass, FakeApi())
+    registration = FactoryRegistration(hass)
+    original = hass.config.components
+    hass.config.components = _RaisingComponents()  # type: ignore[assignment]
+    try:
+        assert registration.check() is False
+    finally:
+        hass.config.components = original
+    assert registration.state is Registration.WAITING
+
+
+class _BrokenData(dict[str, Any]):
+    def get(self, key: str, default: Any = None) -> Any:
+        raise RuntimeError("data broken")
+
+
+async def test_vts_data_that_cannot_be_read_has_no_api(hass: HomeAssistant) -> None:
+    hass.data[VT_DOMAIN] = _BrokenData()
+    assert stored_api(hass) is None
+
+
+async def test_a_check_that_fails_inside_is_waiting_and_never_raises(hass: HomeAssistant) -> None:
+    registration = FactoryRegistration(hass)
+    with patch.object(FactoryRegistration, "_check", side_effect=RuntimeError("check broken")):
+        assert registration.check() is False
+    assert registration.state is Registration.WAITING
+
+
+async def test_an_api_that_cannot_unregister_is_left_alone_at_stop(hass: HomeAssistant) -> None:
+    class RegisterOnly:
+        def __init__(self) -> None:
+            self.registered: list[Any] = []
+
+        def register_feature_manager(self, factory: Any) -> None:
+            self.registered.append(factory)
+
+    api = RegisterOnly()
+    store_api(hass, api)
+    registration = FactoryRegistration(hass)
+    assert registration.check() is True
+    registration.stop()
+    assert registration.state is Registration.WAITING
+    assert len(api.registered) == 1
+
+
+def test_vts_names_fall_back_to_their_known_values_without_the_library() -> None:
+    with patch.dict(sys.modules, {"vtherm_api.const": None}):
+        assert zones_module._vt_domain() == "versatile_thermostat"
+        assert zones_module._api_name() == "vtherm_api"
+    assert zones_module._vt_domain() == VT_DOMAIN
+    assert zones_module._api_name() == API_KEY

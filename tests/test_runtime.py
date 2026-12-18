@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntries, ConfigEntryState
 from homeassistant.const import (
     EVENT_CALL_SERVICE,
     EVENT_COMPONENT_LOADED,
@@ -447,6 +447,39 @@ async def test_a_zone_climate_change_is_evaluated_within_the_debounce(home: Home
     assert calls.calls == 1
 
 
+async def test_a_zone_climate_change_never_evaluates_inline(home: Home) -> None:
+    """The state change is VT's own call stack: the evaluation comes on the next loop turn."""
+    home.vt()
+    home.add_zone("z1")
+    runtime = await home.start()
+    home.link("z1")
+    await home.advance(30)
+    await home.advance(10, step=10)
+    calls = Counter()
+    runtime.async_add_listener(calls)
+    set_state(home.hass, climate_entity("z1"), "off", is_ready=True, preset_mode="none")
+    assert calls.calls == 0  # plan §6.5/E1-20: nothing ran inside the call that set the state
+    await home.hass.async_block_till_done()
+    assert calls.calls == 1
+
+
+async def test_a_boiler_sensor_change_never_evaluates_inline(home: Home) -> None:
+    home.vt()
+    home.add_boiler("off")
+    home.add_zone("z1")
+    runtime = await home.start()
+    home.link("z1")
+    await home.advance(30)
+    await home.advance(10, step=10)
+    calls = Counter()
+    runtime.async_add_listener(calls)
+    set_state(home.hass, BOILER, "on")
+    assert calls.calls == 0
+    await home.hass.async_block_till_done()
+    assert calls.calls == 1
+    assert snap(runtime).central.boiler_on is True
+
+
 async def test_ten_changes_in_a_second_are_at_most_two_evaluations(home: Home) -> None:
     home.vt()
     home.add_zone("z1")
@@ -459,12 +492,13 @@ async def test_ten_changes_in_a_second_are_at_most_two_evaluations(home: Home) -
     for i in range(10):
         set_state(home.hass, climate_entity("z1"), "heat", is_ready=True, preset_mode=f"p{i}")
         await home.hass.async_block_till_done()
-    assert 1 <= calls.calls <= 2
-    # the evaluation held back runs at the end of the cooldown, and is the last one
+    # the first change evaluates at once, the other nine are held back
+    assert calls.calls == 1
+    # the evaluation held back runs once, at the end of the cooldown, and is the last one
     home.freezer.tick(timedelta(seconds=DEBOUNCE_S + 1))
     async_fire_time_changed(home.hass, dt_util.utcnow())
     await home.hass.async_block_till_done()
-    assert 1 <= calls.calls <= 2
+    assert calls.calls == 2
 
 
 async def test_a_boiler_sensor_change_is_evaluated(home: Home) -> None:
@@ -1004,8 +1038,68 @@ async def test_a_failing_read_defers_logs_error_once_and_recovers(
     await home.advance(30)
     assert runtime.failed is False
     assert runtime.snapshot is not before
-    assert runtime.answer in (Outcome.HEAT, Outcome.DEFER)
+    # the zones' states were kept through the 90 seconds of failures: still asking, no new start
+    assert runtime.answer is Outcome.HEAT
     assert len([m for m in messages(caplog, logging.ERROR) if "evaluation failed" in m]) == 1
+
+
+def vt_entries_unreadable() -> Any:
+    """Home Assistant cannot list VT's config entries (other domains are listed as ever)."""
+    real = ConfigEntries.async_entries
+
+    def failing(self: ConfigEntries, domain: str | None = None, *args: Any, **kwargs: Any) -> Any:
+        if domain == VT_DOMAIN:
+            raise RuntimeError("entries broken")
+        return real(self, domain, *args, **kwargs)
+
+    return patch.object(ConfigEntries, "async_entries", failing)
+
+
+async def test_vts_entries_that_cannot_be_read_defer_and_keep_everything(
+    home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Not "VT has no zones": the evaluation fails, the answer is "VT decides", and the previous
+    snapshot, the zones' states and the checks' totals stay as they were."""
+    home.vt()
+    home.add_zone("z1", on_percent=1.0)
+    runtime = await home.start()
+    home.link("z1")
+    await home.advance(900)
+    assert runtime.answer is Outcome.HEAT
+    before = snap(runtime)
+    home.hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)  # the totals as of now, to disk
+    await home.hass.async_block_till_done()
+    saved = hass_storage[STORE_KEY]["data"]
+    assert saved["zones"]["z1"]["run_s"] > 0
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    with vt_entries_unreadable():
+        runtime.async_evaluate()
+    assert runtime.failed is True
+    assert runtime.answer is Outcome.DEFER
+    assert runtime.snapshot is before
+    assert len([m for m in messages(caplog, logging.ERROR) if "evaluation failed" in m]) == 1
+    await runtime.async_stop()
+    assert hass_storage[STORE_KEY]["data"] == saved
+
+
+async def test_after_vts_entries_were_unreadable_the_next_evaluation_succeeds(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1", on_percent=1.0)
+    runtime = await home.start()
+    home.link("z1")
+    await home.advance(900)
+    before = snap(runtime)
+    with vt_entries_unreadable():
+        await home.advance(60)
+    assert runtime.failed is True
+    assert runtime.answer is Outcome.DEFER
+    assert runtime.snapshot is before
+    await home.advance(30)
+    assert runtime.failed is False
+    assert runtime.snapshot is not before
+    # the zone's state was kept: no new start-up wait, the request goes on
+    assert runtime.answer is Outcome.HEAT
+    assert [z.unique_id for z in snap(runtime).zones] == ["z1"]
 
 
 async def test_a_second_failure_after_a_recovery_is_logged_again(
@@ -1061,6 +1155,77 @@ async def test_a_removed_listener_is_not_called(home: Home) -> None:
     remove()
     runtime.async_evaluate()
     assert calls.calls == 1
+    remove()  # twice: no error
+    runtime.async_evaluate()
+    assert calls.calls == 1
+
+
+async def test_a_second_start_changes_nothing(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    runtime = await home.start()
+    home.link("z1")
+    await runtime.async_start()
+    await home.hass.async_block_till_done()
+    assert len(home.api.registered) == 1
+    await home.advance(60)
+    calls = Counter()
+    runtime.async_add_listener(calls)
+    await home.advance(30)
+    assert calls.calls == 1  # one timer, not two
+
+
+async def test_a_runtime_stopped_while_its_totals_load_never_starts(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    runtime = home.make()
+
+    async def stop_during_load(self: Any) -> None:
+        await runtime.async_stop()
+
+    with patch.object(Store, "async_load", stop_during_load):
+        await runtime.async_start()
+    await home.hass.async_block_till_done()
+    assert runtime.stopped is True
+    assert runtime.snapshot is None
+    assert runtime.answer is Outcome.DEFER
+    assert NOTIFY_KEY not in home.hass.data
+    assert home.api.registered == []
+
+
+async def test_listeners_that_cannot_be_cancelled_do_not_stop_the_stop(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    def cancel_fails() -> None:
+        raise RuntimeError("cancel broken")
+
+    home.vt()
+    home.add_zone("z1")
+    with (
+        patch.object(runtime_module, "async_track_time_interval", return_value=cancel_fails),
+        patch.object(runtime_module, "async_track_state_change_event", return_value=cancel_fails),
+    ):
+        runtime = await home.start()
+        home.link("z1")
+        await runtime.async_stop()
+    assert runtime.stopped is True
+    assert runtime.answer is Outcome.DEFER
+    assert "z1" in hass_storage[STORE_KEY]["data"]["zones"]
+
+
+async def test_a_delayed_save_that_cannot_be_scheduled_warns_and_the_loop_goes_on(
+    home: Home, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    home.vt()
+    home.add_zone("z1")
+    with patch.object(Store, "async_delay_save", side_effect=RuntimeError("store broken")):
+        runtime = await home.start()
+        home.link("z1")
+        await home.advance(90)
+    assert runtime.failed is False
+    assert runtime.snapshot is not None
+    assert any("could not be saved" in m for m in messages(caplog, logging.WARNING))
 
 
 async def test_a_failed_evaluation_calls_the_listeners_too(home: Home) -> None:
@@ -1546,7 +1711,11 @@ async def test_the_runtime_survives_vt_removing_its_api(home: Home) -> None:
     del home.hass.data[VT_DOMAIN]
     await home.advance(60)
     assert runtime.failed is False
-    assert runtime.answer in (Outcome.DEFER, Outcome.HEAT)
+    # VT's API is gone, VT's climates are not: the factory is waiting, the zone still read
+    assert snap(runtime).registration is Registration.WAITING
+    assert view(runtime, "z1").linked is True
+    assert view(runtime, "z1").problem is None
+    assert runtime.answer is Outcome.HEAT
 
 
 async def test_vt_leaving_the_components_is_vt_decides(home: Home) -> None:
