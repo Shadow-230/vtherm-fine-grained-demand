@@ -48,3 +48,12 @@ All notable changes to this project are documented here. The format follows
   while the plugin would have heated (kept across restarts, with daily sums in Home Assistant's
   statistics), and a request sensor for each zone (none, partial, full or skipped, and why). A
   diagnostics download, with entity ids and zone names removed.
+- Repairs in Home Assistant's Repairs: Versatile Thermostat not found or too old for the plugin;
+  its central boiler's sensor not found; its central boiler without a command; both its thresholds
+  off; no zone counted by its central boiler; a zone that cannot be reached, is not ready, has
+  stale data or is in safety mode; a zone that keeps asking for heat, a zone that asks but is never
+  open and a zone that can never ask; a start-up that takes too long; stored settings replaced by
+  defaults. Each appears only after its cause has lasted, and goes once it is over. When the boiler
+  sensor is not found, the repair lets you pick the entity that shows when the boiler heats; a pick
+  that is later lost brings the repair back and can be replaced. For a zone that keeps asking, the
+  repair's confirm step, once you have fixed the cause, starts counting its time again from zero.

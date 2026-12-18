@@ -374,7 +374,7 @@
         "step": {
           "pick": {
             "title": "Versatile Thermostat's boiler sensor not found",
-            "description": "The plugin compares its answer with what Versatile Thermostat's central boiler does, and Versatile Thermostat's own boiler sensor is missing. Best: turn the central boiler on in Versatile Thermostat's central configuration — its sensor then appears and this repair goes by itself. If something else switches your boiler, pick here the entity that shows when the boiler heats (on/off). The plugin only reads it and restarts once to use it. Pick carefully: in this version the choice cannot be changed or cleared later without removing the plugin.",
+            "description": "The plugin compares its answer with what Versatile Thermostat's central boiler does, and Versatile Thermostat's own boiler sensor is missing. Best: turn the central boiler on in Versatile Thermostat's central configuration — its sensor then appears and this repair goes by itself. If something else switches your boiler, pick here the entity that shows when the boiler heats (on/off). The plugin only reads it and restarts once to use it. Pick carefully: in this version a working choice cannot be changed; removing the plugin clears it. If the picked entity is removed or stops giving a state, this repair returns and lets you pick again.",
             "data": {
               "entity_id": "Boiler state entity"
             },
