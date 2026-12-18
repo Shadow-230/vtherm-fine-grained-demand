@@ -145,6 +145,220 @@
       "hidden_conflict": "Ustawienie zaawansowane, ukryte na tym poziomie, nie pasuje do pozostałych: wybierz poziom zaawansowany, by je poprawić, albo przywróć ustawienia zaawansowane do domyślnych."
     }
   },
+  "entity": {
+    "binary_sensor": {
+      "heat_call": {
+        "name": "Wezwanie do grzania",
+        "state": {
+          "on": "Grzanie",
+          "off": "Bez grzania"
+        },
+        "state_attributes": {
+          "answer": {
+            "name": "Odpowiedź",
+            "state": {
+              "heat": "Grzanie",
+              "idle": "Bez grzania",
+              "defer": "Decyduje Versatile Thermostat"
+            }
+          },
+          "reason": {
+            "name": "Dlaczego",
+            "state": {
+              "requests": "Strefy proszą o ciepło",
+              "held": "Wciąż prosi (jeszcze nie poniżej progu zatrzymania)",
+              "power": "Kryterium mocy",
+              "no_requests": "Żadna strefa nie prosi",
+              "no_opening": "Strefy proszą, ale żadna nie jest naprawdę otwarta",
+              "vt_stopped": "Versatile Thermostat jest zatrzymany albo jego tryb centralny jest wyłączony",
+              "vt_unknown": "Stan Versatile Thermostat jest nieznany",
+              "no_zone_data": "Nie da się odczytać żadnej strefy",
+              "no_clock": "Brak użytecznego zegara",
+              "bad_params": "Ustawień nie da się użyć",
+              "opening_unknown": "Nie wiadomo, czy proszące strefy są otwarte",
+              "starting": "Start: czekanie, aż każda strefa będzie znana",
+              "resuming": "Chwila oczekiwania po powrocie danych",
+              "evaluation_failed": "Ostatnie sprawdzenie wtyczki nie powiodło się"
+            }
+          },
+          "mode": {
+            "name": "Tryb",
+            "state": {
+              "observe": "Tylko obserwacja (nic nie wysyła)"
+            }
+          },
+          "vt_boiler": {
+            "name": "Kocioł Versatile Thermostat",
+            "state": {
+              "on": "Włączony",
+              "off": "Wyłączony",
+              "unknown": "Nieznany",
+              "not_ready": "Niegotowy",
+              "unavailable": "Niedostępny",
+              "missing": "Nie znaleziono"
+            }
+          },
+          "vt_boiler_source": {
+            "name": "Stan kotła odczytany z",
+            "state": {
+              "found": "Czujnik kotła Versatile Thermostat",
+              "picked": "Encja wybrana w naprawie",
+              "missing": "Znikąd (nie znaleziono)"
+            }
+          },
+          "requests": {
+            "name": "Prośby (suma)"
+          },
+          "power_criterion": {
+            "name": "Kryterium mocy",
+            "state": {
+              "on": "Włączone",
+              "off": "Wyłączone",
+              "not_set": "Nieużywane"
+            }
+          },
+          "zones_calling": {
+            "name": "Strefy proszące (otwarte)"
+          },
+          "zones_not_open": {
+            "name": "Strefy proszące, ale nieotwarte"
+          },
+          "zones_unreadable": {
+            "name": "Strefy nieczytelne"
+          },
+          "zones_counted": {
+            "name": "Liczone strefy"
+          }
+        }
+      }
+    },
+    "sensor": {
+      "vt_agreement": {
+        "name": "Zgodność z Versatile Thermostat",
+        "state": {
+          "agree": "Zgodne",
+          "needless_call": "VT grzeje, wtyczka by nie grzała",
+          "zone_waiting": "Wtyczka by grzała, VT nie grzeje",
+          "not_compared": "Nie porównano"
+        },
+        "state_attributes": {
+          "since": {
+            "name": "Od"
+          }
+        }
+      },
+      "needless_call_time": {
+        "name": "VT grzał, wtyczka by nie grzała",
+        "state_attributes": {
+          "spells": {
+            "name": "Razy"
+          },
+          "counted_since": {
+            "name": "Liczone od"
+          }
+        }
+      },
+      "zone_waiting_time": {
+        "name": "Wtyczka by grzała, VT nie grzał",
+        "state_attributes": {
+          "spells": {
+            "name": "Razy"
+          },
+          "counted_since": {
+            "name": "Liczone od"
+          }
+        }
+      },
+      "zone_request": {
+        "name": "Prośba strefy {zone}",
+        "state": {
+          "none": "Brak",
+          "partial": "Częściowa",
+          "full": "Pełna",
+          "skipped": "Pominięta (wyłączona lub otwarte okno)"
+        },
+        "state_attributes": {
+          "rule": {
+            "name": "Reguła",
+            "state": {
+              "none": "Brak",
+              "demand": "Wysokie zapotrzebowanie",
+              "waited": "Długo poniżej nastawy",
+              "lasting_demand": "Trwałe zapotrzebowanie",
+              "partial_shortfall": "Nieco poniżej nastawy"
+            }
+          },
+          "role": {
+            "name": "W wezwaniu kotła",
+            "state": {
+              "counted": "Liczona",
+              "power_only": "Liczona tylko przez moc",
+              "closed": "Prosi, ale jest zamknięta",
+              "opening_unknown": "Prosi; otwarcie nieznane",
+              "quiet": "Nic nie dodaje",
+              "unreadable": "Nieczytelna"
+            }
+          },
+          "blocked": {
+            "name": "Wstrzymana przez",
+            "state": {
+              "bad_params": "Ustawienia, których nie da się użyć",
+              "no_clock": "Brak użytecznego zegara",
+              "zone_off": "Strefa wyłączona",
+              "window_open": "Otwarte okno",
+              "stale": "Zbyt stare dane",
+              "no_data": "Brak danych"
+            }
+          },
+          "problem": {
+            "name": "Problem",
+            "state": {
+              "unlinked": "Nieosiągalna przez Versatile Thermostat",
+              "read_error": "Odczyt nie powiódł się",
+              "bad_params": "Ustawienia, których nie da się użyć",
+              "not_ready": "Versatile Thermostat niegotowy",
+              "mode_unknown": "Tryb nieznany",
+              "safety": "Tryb bezpieczeństwa Versatile Thermostat",
+              "no_timestamp": "Wiek temperatury nieznany",
+              "stale": "Zbyt stara temperatura"
+            }
+          },
+          "alone": {
+            "name": "Może sama uruchomić kocioł"
+          },
+          "open": {
+            "name": "Naprawdę otwarta"
+          },
+          "demand": {
+            "name": "Zapotrzebowanie (%)"
+          },
+          "shortfall": {
+            "name": "Poniżej nastawy (K)"
+          },
+          "waiting_since": {
+            "name": "Czeka od"
+          },
+          "settled": {
+            "name": "Znana przez pełny cykl"
+          },
+          "asking_share": {
+            "name": "Udział czasu proszenia (%)"
+          },
+          "rogue": {
+            "name": "Ciągle prosi"
+          },
+          "never": {
+            "name": "Nigdy nie wezwie",
+            "state": {
+              "weight_zero": "Liczona bez wagi",
+              "no_rule": "Żadna reguła nie sprawi, że poprosi",
+              "never_open": "Prosi, ale nigdy nie jest otwarta"
+            }
+          }
+        }
+      }
+    }
+  },
   "options": {
     "step": {
       "general": {
@@ -311,7 +525,7 @@
         "boiler_missing": "Jego kocioł centralny: nie znaleziono — włącz go w konfiguracji centralnej Versatile Thermostat; bez niego nie ma z czym porównywać.",
         "boiler_not_configured": "Jego kocioł centralny: brak ustawionego polecenia — Versatile Thermostat nie może przełączać kotła.",
         "boiler_found": "Jego kocioł centralny: znaleziony.",
-        "thresholds_zero": "Jego progi: oba 0 — Versatile Thermostat nigdy sam nie uruchamia kotła, także gdy ta wtyczka milczy. Ustaw co najmniej jeden powyżej 0.",
+        "thresholds_zero": "Jego progi: oba zerowe lub poniżej jednego — Versatile Thermostat traktuje to jako wyłączone i nigdy sam nie uruchamia kotła, także gdy ta wtyczka milczy. Ustaw co najmniej jeden na jeden lub więcej.",
         "thresholds_set": "Jego progi (rezerwa): {count} aktywnych urządzeń, moc {power}.",
         "thresholds_unknown": "Jego progi: teraz nieczytelne.",
         "zones_counted": "Strefy liczone przez jego kocioł centralny: {counted} z {total}.",
