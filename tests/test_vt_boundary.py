@@ -1,0 +1,831 @@
+"""VT's central state as the plugin reads it: the boiler sensor, the thresholds, the central mode.
+
+Written from plan-0.1 item E1 (§5, §6.3, §8.2), not from the code. Home Assistant's registry and
+states only: the test makes the registry entries and the states VT would. Wrong, missing or
+mixed-up data is never "on" and never "heat allowed": the boiler is unknown or missing, the house's
+answer is "VT decides" (None), and nothing is written, none is raised.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import FrozenInstanceError
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from homeassistant.const import MATCH_ALL
+from homeassistant.core import Event, HomeAssistant, StateMachine, callback
+from homeassistant.helpers import entity_registry as er
+
+from custom_components.vtherm_fine_grained_demand.vt_boundary import (
+    BOILER_UNIQUE_ID,
+    CENTRAL_MODE_UNIQUE_ID,
+    COUNT_THRESHOLD_UNIQUE_ID,
+    MODES_HEATING,
+    MODES_STOPPING,
+    POWER_THRESHOLD_UNIQUE_ID,
+    VT_DOMAIN,
+    BoilerSource,
+    BoilerState,
+    VtCentral,
+    heating_allowed,
+    read_central,
+)
+
+BOILER = "binary_sensor.test_central_boiler"
+COUNT = "number.test_count_threshold"
+POWER = "number.test_power_threshold"
+SELECT = "select.test_central_mode"
+PICKED = "binary_sensor.test_picked_boiler"
+OTHER = "binary_sensor.test_other_boiler"
+
+
+def register(
+    hass: HomeAssistant,
+    domain: str,
+    unique_id: str,
+    object_id: str,
+    platform: str = VT_DOMAIN,
+    disabled: bool = False,
+) -> str:
+    """Register an entity in the entity registry as an integration would; return its entity id."""
+    entry = er.async_get(hass).async_get_or_create(
+        domain,
+        platform,
+        unique_id,
+        suggested_object_id=object_id,
+        disabled_by=er.RegistryEntryDisabler.USER if disabled else None,
+    )
+    return entry.entity_id
+
+
+def boiler(hass: HomeAssistant, state: str | None, **attributes: Any) -> str:
+    """VT's boiler sensor, registered under its fixed unique id, with a state when one is given."""
+    entity_id = register(hass, "binary_sensor", BOILER_UNIQUE_ID, "test_central_boiler")
+    assert entity_id == BOILER
+    if state is not None:
+        hass.states.async_set(entity_id, state, attributes)
+    return entity_id
+
+
+def central_select(hass: HomeAssistant, state: str | None) -> str:
+    entity_id = register(hass, "select", CENTRAL_MODE_UNIQUE_ID, "test_central_mode")
+    assert entity_id == SELECT
+    if state is not None:
+        hass.states.async_set(entity_id, state)
+    return entity_id
+
+
+def vt_central(**changes: Any) -> VtCentral:
+    """A central state with nothing known, VT loaded; for the pure house gate."""
+    values: dict[str, Any] = {
+        "vt_loaded": True,
+        "boiler_entity_id": None,
+        "boiler_source": BoilerSource.MISSING,
+        "boiler": BoilerState.MISSING,
+        "boiler_on": None,
+        "configured": None,
+        "count_threshold": None,
+        "power_threshold": None,
+        "central_mode": None,
+        "central_mode_found": False,
+    }
+    values.update(changes)
+    return VtCentral(**values)
+
+
+# --- the constants and types -------------------------------------------------------------------
+
+
+def test_the_names_are_the_plans() -> None:
+    assert VT_DOMAIN == "versatile_thermostat"
+    assert BOILER_UNIQUE_ID == "central_boiler_state"
+    assert COUNT_THRESHOLD_UNIQUE_ID == "boiler_activation_threshold"
+    assert POWER_THRESHOLD_UNIQUE_ID == "boiler_power_activation_threshold"
+    assert CENTRAL_MODE_UNIQUE_ID == "central_mode"
+    assert frozenset({"Auto", "Heat only", "Frost protection"}) == MODES_HEATING
+    assert frozenset({"Stopped"}) == MODES_STOPPING
+    assert {s.value for s in BoilerSource} == {"found", "picked", "missing"}
+    assert {s.value for s in BoilerState} == {
+        "on",
+        "off",
+        "unknown",
+        "not_ready",
+        "unavailable",
+        "missing",
+    }
+
+
+# --- the boiler sensor, found by its unique id ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("state", "expected", "on"),
+    [
+        ("on", BoilerState.ON, True),
+        ("off", BoilerState.OFF, False),
+        ("unavailable", BoilerState.UNAVAILABLE, None),
+        ("unknown", BoilerState.UNKNOWN, None),
+        ("heat", BoilerState.UNKNOWN, None),
+        ("ON", BoilerState.UNKNOWN, None),
+        ("", BoilerState.UNKNOWN, None),
+        ("true", BoilerState.UNKNOWN, None),
+        ("1", BoilerState.UNKNOWN, None),
+    ],
+    ids=repr,
+)
+async def test_the_boiler_state_is_read_by_its_unique_id(
+    hass: HomeAssistant, state: str, expected: BoilerState, on: bool | None
+) -> None:
+    """Negative: only "on" and "off" are a state; anything else is unknown, never on."""
+    boiler(hass, state)
+    central = read_central(hass)
+    assert central.boiler_entity_id == BOILER
+    assert central.boiler_source is BoilerSource.FOUND
+    assert central.boiler is expected
+    assert central.boiler_on is on
+
+
+async def test_boiler_on_is_true_only_for_on_and_false_only_for_off(hass: HomeAssistant) -> None:
+    boiler(hass, "on")
+    assert read_central(hass).boiler_on is True
+    boiler(hass, "off")
+    assert read_central(hass).boiler_on is False
+    boiler(hass, "unknown")
+    assert read_central(hass).boiler_on is None
+    boiler(hass, "unavailable")
+    assert read_central(hass).boiler_on is None
+
+
+async def test_a_boiler_not_ready_is_not_on_whatever_its_state(hass: HomeAssistant) -> None:
+    for state in ("on", "off"):
+        boiler(hass, state, is_central_boiler_ready=False)
+        central = read_central(hass)
+        assert central.boiler is BoilerState.NOT_READY
+        assert central.boiler_on is None
+
+
+@pytest.mark.parametrize("ready", [True, None, "False", 0, 1, "no", [], {}], ids=repr)
+async def test_only_a_false_ready_flag_means_not_ready(hass: HomeAssistant, ready: object) -> None:
+    # plan §6.3: the attribute "is False" (the bool) → NOT_READY; anything else is ignored.
+    boiler(hass, "off", is_central_boiler_ready=ready)
+    central = read_central(hass)
+    assert central.boiler is BoilerState.OFF
+    assert central.boiler_on is False
+
+
+async def test_a_ready_boiler_with_its_manager_known_is_read_by_its_state(
+    hass: HomeAssistant,
+) -> None:
+    boiler(hass, "on", is_central_boiler_ready=True, central_boiler_manager={"is_on": True})
+    assert read_central(hass).boiler is BoilerState.ON
+
+
+async def test_a_manager_whose_is_on_is_unknown_makes_the_boiler_unknown(
+    hass: HomeAssistant,
+) -> None:
+    """VT folds its unknown into "off" in the state: the manager's own attribute tells."""
+    for state in ("on", "off"):
+        boiler(hass, state, is_central_boiler_ready=True, central_boiler_manager={"is_on": None})
+        central = read_central(hass)
+        assert central.boiler is BoilerState.UNKNOWN
+        assert central.boiler_on is None
+
+
+async def test_a_manager_whose_is_on_is_false_leaves_off_off(hass: HomeAssistant) -> None:
+    boiler(hass, "off", central_boiler_manager={"is_on": False})
+    central = read_central(hass)
+    assert central.boiler is BoilerState.OFF
+    assert central.boiler_on is False
+
+
+@pytest.mark.parametrize(
+    "manager",
+    [[], ["is_on", None], "is_on: None", "", 5, None, True, {}, {"other": None}, {"is_on": "x"}],
+    ids=repr,
+)
+async def test_a_manager_attribute_that_is_not_a_dict_with_a_null_is_on_is_ignored(
+    hass: HomeAssistant, manager: object
+) -> None:
+    """Negative: a list or text where a dict is expected: ignored, the state decides."""
+    boiler(hass, "off", central_boiler_manager=manager)
+    central = read_central(hass)
+    assert central.boiler is BoilerState.OFF
+    assert central.boiler_on is False
+
+
+async def test_the_states_unavailable_and_unknown_come_before_the_attributes(
+    hass: HomeAssistant,
+) -> None:
+    boiler(
+        hass, "unavailable", is_central_boiler_ready=False, central_boiler_manager={"is_on": None}
+    )
+    assert read_central(hass).boiler is BoilerState.UNAVAILABLE
+    boiler(hass, "unknown", is_central_boiler_ready=False)
+    assert read_central(hass).boiler is BoilerState.UNKNOWN
+
+
+async def test_a_boiler_whose_state_says_on_but_manager_off_is_judged_by_the_plans_order(
+    hass: HomeAssistant,
+) -> None:
+    # plan §6.3: only a null `is_on` matters; the state decides otherwise (contradiction pinned).
+    boiler(hass, "off", central_boiler_manager={"is_on": True})
+    assert read_central(hass).boiler is BoilerState.OFF
+
+
+async def test_the_configured_flag_is_the_attribute_when_a_bool(hass: HomeAssistant) -> None:
+    boiler(hass, "off", is_central_boiler_configured=True)
+    assert read_central(hass).configured is True
+    boiler(hass, "off", is_central_boiler_configured=False)
+    assert read_central(hass).configured is False
+
+
+@pytest.mark.parametrize("value", [None, 1, 0, "True", "yes", [True], {}], ids=repr)
+async def test_a_configured_flag_that_is_not_a_bool_is_unknown(
+    hass: HomeAssistant, value: object
+) -> None:
+    """Negative: 1 and "True" are not a bool: unknown, never "configured"."""
+    boiler(hass, "off", is_central_boiler_configured=value)
+    assert read_central(hass).configured is None
+
+
+async def test_no_configured_flag_is_unknown(hass: HomeAssistant) -> None:
+    boiler(hass, "off")
+    assert read_central(hass).configured is None
+
+
+async def test_the_registered_boiler_without_a_state_is_missing(hass: HomeAssistant) -> None:
+    boiler(hass, None)
+    central = read_central(hass)
+    assert central.boiler_entity_id == BOILER
+    assert central.boiler_source is BoilerSource.FOUND
+    assert central.boiler is BoilerState.MISSING
+    assert central.boiler_on is None
+
+
+async def test_a_boiler_removed_from_the_states_is_missing_again(hass: HomeAssistant) -> None:
+    boiler(hass, "on")
+    assert read_central(hass).boiler is BoilerState.ON
+    hass.states.async_remove(BOILER)
+    assert read_central(hass).boiler is BoilerState.MISSING
+    assert read_central(hass).boiler_on is None
+
+
+# --- the boiler sensor, not found ---------------------------------------------------------------
+
+
+async def test_nothing_registered_and_nothing_picked_is_missing(hass: HomeAssistant) -> None:
+    central = read_central(hass)
+    assert central.boiler_entity_id is None
+    assert central.boiler_source is BoilerSource.MISSING
+    assert central.boiler is BoilerState.MISSING
+    assert central.boiler_on is None
+    assert central.configured is None
+
+
+@pytest.mark.parametrize("state", ["on", "off"])
+async def test_a_picked_entity_is_read_by_its_state(hass: HomeAssistant, state: str) -> None:
+    hass.states.async_set(PICKED, state)
+    central = read_central(hass, PICKED)
+    assert central.boiler_entity_id == PICKED
+    assert central.boiler_source is BoilerSource.PICKED
+    assert central.boiler is (BoilerState.ON if state == "on" else BoilerState.OFF)
+    assert central.boiler_on is (state == "on")
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ("unavailable", BoilerState.UNAVAILABLE),
+        ("unknown", BoilerState.UNKNOWN),
+        ("heat", BoilerState.UNKNOWN),
+        ("", BoilerState.UNKNOWN),
+        ("home", BoilerState.UNKNOWN),
+    ],
+)
+async def test_a_picked_entity_in_another_state_is_never_on(
+    hass: HomeAssistant, state: str, expected: BoilerState
+) -> None:
+    hass.states.async_set(PICKED, state)
+    central = read_central(hass, PICKED)
+    assert central.boiler is expected
+    assert central.boiler_on is None
+
+
+async def test_a_picked_entity_without_a_state_is_missing_but_picked(hass: HomeAssistant) -> None:
+    central = read_central(hass, PICKED)
+    assert central.boiler_entity_id == PICKED
+    assert central.boiler_source is BoilerSource.PICKED
+    assert central.boiler is BoilerState.MISSING
+    assert central.boiler_on is None
+
+
+async def test_only_the_state_of_a_picked_entity_is_read(hass: HomeAssistant) -> None:
+    # plan §6.3: "For PICKED only the state is read": the attributes of VT's sensor mean nothing.
+    hass.states.async_set(
+        PICKED,
+        "on",
+        {"is_central_boiler_ready": False, "central_boiler_manager": {"is_on": None}},
+    )
+    central = read_central(hass, PICKED)
+    assert central.boiler is BoilerState.ON
+    assert central.boiler_on is True
+
+
+@pytest.mark.parametrize("picked", ["", None, 5, 1.5, True, [PICKED], {"id": PICKED}], ids=repr)
+async def test_a_pick_that_is_not_a_text_is_no_pick(hass: HomeAssistant, picked: Any) -> None:
+    """Negative: an empty, missing or wrong-typed pick: the boiler is missing, nothing is read."""
+    hass.states.async_set(PICKED, "on")
+    central = read_central(hass, picked)
+    assert central.boiler_entity_id is None
+    assert central.boiler_source is BoilerSource.MISSING
+    assert central.boiler is BoilerState.MISSING
+    assert central.boiler_on is None
+
+
+async def test_the_registered_boiler_wins_over_a_pick(hass: HomeAssistant) -> None:
+    boiler(hass, "off")
+    hass.states.async_set(PICKED, "on")
+    central = read_central(hass, PICKED)
+    assert central.boiler_entity_id == BOILER
+    assert central.boiler_source is BoilerSource.FOUND
+    assert central.boiler is BoilerState.OFF
+
+
+async def test_an_entity_of_another_platform_with_the_same_unique_id_is_not_the_boiler(
+    hass: HomeAssistant,
+) -> None:
+    other = register(
+        hass, "binary_sensor", BOILER_UNIQUE_ID, "test_other_boiler", platform="other_platform"
+    )
+    hass.states.async_set(other, "on")
+    central = read_central(hass)
+    assert central.boiler_entity_id is None
+    assert central.boiler_source is BoilerSource.MISSING
+    assert central.boiler_on is None
+
+
+async def test_an_entity_of_another_domain_with_the_same_unique_id_is_not_the_boiler(
+    hass: HomeAssistant,
+) -> None:
+    other = register(hass, "sensor", BOILER_UNIQUE_ID, "test_other_boiler")
+    hass.states.async_set(other, "on")
+    central = read_central(hass)
+    assert central.boiler_entity_id is None
+    assert central.boiler_on is None
+
+
+async def test_the_other_platforms_sensor_does_not_hide_the_pick(hass: HomeAssistant) -> None:
+    other = register(
+        hass, "binary_sensor", BOILER_UNIQUE_ID, "test_other_boiler", platform="other_platform"
+    )
+    hass.states.async_set(other, "off")
+    hass.states.async_set(PICKED, "on")
+    central = read_central(hass, PICKED)
+    assert central.boiler_source is BoilerSource.PICKED
+    assert central.boiler_on is True
+
+
+# --- the thresholds ----------------------------------------------------------------------------
+
+
+def thresholds(hass: HomeAssistant, count: str | None, power: str | None) -> None:
+    count_id = register(hass, "number", COUNT_THRESHOLD_UNIQUE_ID, "test_count_threshold")
+    power_id = register(hass, "number", POWER_THRESHOLD_UNIQUE_ID, "test_power_threshold")
+    assert (count_id, power_id) == (COUNT, POWER)
+    if count is not None:
+        hass.states.async_set(COUNT, count)
+    if power is not None:
+        hass.states.async_set(POWER, power)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("2", 2.0),
+        ("0", 0.0),
+        ("2.5", 2.5),
+        ("1500.5", 1500.5),
+        ("-1", -1.0),
+        ("abc", None),
+        ("", None),
+        ("nan", None),
+        ("NaN", None),
+        ("inf", None),
+        ("-inf", None),
+        ("Infinity", None),
+        ("1e999", None),
+        ("unknown", None),
+        ("unavailable", None),
+        ("two", None),
+        ("2,5", None),
+    ],
+    ids=repr,
+)
+async def test_the_thresholds_are_finite_numbers_or_nothing(
+    hass: HomeAssistant, text: str, expected: float | None
+) -> None:
+    """Negative: text, NaN and infinity are no threshold — never read as 0 or as a limit."""
+    thresholds(hass, text, text)
+    central = read_central(hass)
+    assert central.count_threshold == expected
+    assert central.power_threshold == expected
+
+
+async def test_the_two_thresholds_are_read_apart(hass: HomeAssistant) -> None:
+    thresholds(hass, "2", "1500")
+    central = read_central(hass)
+    assert central.count_threshold == 2.0
+    assert central.power_threshold == 1500.0
+
+
+async def test_a_missing_threshold_state_or_entity_is_none(hass: HomeAssistant) -> None:
+    thresholds(hass, None, None)
+    central = read_central(hass)
+    assert central.count_threshold is None
+    assert central.power_threshold is None
+    hass.states.async_set(COUNT, "1")
+    central = read_central(hass)
+    assert central.count_threshold == 1.0
+    assert central.power_threshold is None
+
+
+async def test_thresholds_not_registered_at_all_are_none(hass: HomeAssistant) -> None:
+    hass.states.async_set(COUNT, "2")
+    hass.states.async_set(POWER, "500")
+    central = read_central(hass)
+    assert central.count_threshold is None
+    assert central.power_threshold is None
+
+
+async def test_a_threshold_of_another_platform_is_not_vts(hass: HomeAssistant) -> None:
+    other = register(
+        hass,
+        "number",
+        COUNT_THRESHOLD_UNIQUE_ID,
+        "test_other_count",
+        platform="other_platform",
+    )
+    hass.states.async_set(other, "9")
+    assert read_central(hass).count_threshold is None
+
+
+# --- VT loaded ----------------------------------------------------------------------------------
+
+
+async def test_vt_loaded_follows_the_components(hass: HomeAssistant) -> None:
+    assert VT_DOMAIN not in hass.config.components
+    assert read_central(hass).vt_loaded is False
+    hass.config.components.add(VT_DOMAIN)
+    assert read_central(hass).vt_loaded is True
+    hass.config.components.remove(VT_DOMAIN)
+    assert read_central(hass).vt_loaded is False
+
+
+# --- the central mode, read ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "mode",
+    ["Auto", "Heat only", "Frost protection", "Stopped", "Cool only", "unknown", "unavailable", ""],
+)
+async def test_the_central_mode_is_the_selects_state_as_read(
+    hass: HomeAssistant, mode: str
+) -> None:
+    central_select(hass, mode)
+    central = read_central(hass)
+    assert central.central_mode_found is True
+    assert central.central_mode == mode
+
+
+@pytest.mark.parametrize("mode", ["auto", "Off", " Stopped ", "STOPPED", "Cooling", "x" * 200])
+async def test_any_text_is_kept_as_read(hass: HomeAssistant, mode: str) -> None:
+    central_select(hass, mode)
+    central = read_central(hass)
+    assert central.central_mode == mode
+
+
+async def test_a_registered_select_without_a_state_is_found_with_no_mode(
+    hass: HomeAssistant,
+) -> None:
+    central_select(hass, None)
+    central = read_central(hass)
+    assert central.central_mode_found is True
+    assert central.central_mode is None
+
+
+async def test_no_select_is_not_found(hass: HomeAssistant) -> None:
+    hass.states.async_set(SELECT, "Stopped")
+    central = read_central(hass)
+    assert central.central_mode_found is False
+    assert central.central_mode is None
+
+
+async def test_a_disabled_select_counts_as_not_found(hass: HomeAssistant) -> None:
+    register(hass, "select", CENTRAL_MODE_UNIQUE_ID, "test_central_mode", disabled=True)
+    hass.states.async_set(SELECT, "Stopped")
+    central = read_central(hass)
+    assert central.central_mode_found is False
+    assert central.central_mode is None
+
+
+async def test_a_select_of_another_platform_with_that_unique_id_is_not_found(
+    hass: HomeAssistant,
+) -> None:
+    other = register(
+        hass, "select", CENTRAL_MODE_UNIQUE_ID, "test_other_select", platform="other_platform"
+    )
+    hass.states.async_set(other, "Stopped")
+    central = read_central(hass)
+    assert central.central_mode_found is False
+    assert central.central_mode is None
+
+
+async def test_a_select_of_another_domain_with_that_unique_id_is_not_found(
+    hass: HomeAssistant,
+) -> None:
+    other = register(hass, "sensor", CENTRAL_MODE_UNIQUE_ID, "test_other_select")
+    hass.states.async_set(other, "Stopped")
+    central = read_central(hass)
+    assert central.central_mode_found is False
+    assert central.central_mode is None
+
+
+# --- the house's gate, pure ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["Auto", "Heat only", "Frost protection"])
+@pytest.mark.parametrize("all_obey", [True, False])
+def test_the_heating_modes_allow_heat(mode: str, all_obey: bool) -> None:
+    central = vt_central(central_mode=mode, central_mode_found=True)
+    assert heating_allowed(central, all_obey) is True
+
+
+def test_stopped_is_no_heat_when_every_counted_zone_obeys_it() -> None:
+    central = vt_central(central_mode="Stopped", central_mode_found=True)
+    assert heating_allowed(central, True) is False
+
+
+def test_stopped_is_vt_decides_when_a_zone_ignores_it() -> None:
+    """VT still heats the zones that ignore the central mode: "no heat" would be wrong."""
+    central = vt_central(central_mode="Stopped", central_mode_found=True)
+    assert heating_allowed(central, False) is None
+
+
+@pytest.mark.parametrize("all_obey", [None, 0, "", []], ids=repr)
+def test_stopped_is_never_no_heat_on_a_wrong_all_obey(all_obey: Any) -> None:
+    """Negative: a missing or falsy "every zone obeys" is not "yes": VT decides."""
+    central = vt_central(central_mode="Stopped", central_mode_found=True)
+    assert heating_allowed(central, all_obey) is None
+
+
+@pytest.mark.parametrize("all_obey", [True, False])
+def test_cool_only_is_always_vt_decides(all_obey: bool) -> None:
+    """VT's boiler counts a cooling zone's active device too: "no heat" could hold off a source VT
+    runs for cooling, and "heat" is not known either."""
+    central = vt_central(central_mode="Cool only", central_mode_found=True)
+    assert heating_allowed(central, all_obey) is None
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        None,
+        "unknown",
+        "unavailable",
+        "auto",
+        "AUTO",
+        "stopped",
+        "Off",
+        "off",
+        "",
+        " ",
+        " Auto",
+        "Auto ",
+        "Cooling",
+        "Heat",
+        "Frost",
+        "Eco",
+        "none",
+        "None",
+        "stopped ",
+    ],
+    ids=repr,
+)
+@pytest.mark.parametrize("all_obey", [True, False])
+def test_an_unknown_or_other_mode_is_vt_decides(mode: str | None, all_obey: bool) -> None:
+    """Negative: the select unknown, unavailable, a different case or an unlisted text: never
+    "heat" and never "no heat"."""
+    central = vt_central(central_mode=mode, central_mode_found=True)
+    assert heating_allowed(central, all_obey) is None
+
+
+@pytest.mark.parametrize("all_obey", [True, False])
+def test_without_a_select_nothing_stops_the_zones(all_obey: bool) -> None:
+    central = vt_central(central_mode=None, central_mode_found=False)
+    assert heating_allowed(central, all_obey) is True
+
+
+@pytest.mark.parametrize("mode", [None, "Auto", "Heat only", "Stopped", "Cool only", "unknown"])
+@pytest.mark.parametrize("found", [True, False])
+@pytest.mark.parametrize("all_obey", [True, False])
+def test_vt_not_loaded_is_vt_decides_in_every_mode(
+    mode: str | None, found: bool, all_obey: bool
+) -> None:
+    central = vt_central(vt_loaded=False, central_mode=mode, central_mode_found=found)
+    assert heating_allowed(central, all_obey) is None
+
+
+# --- the house's gate, through the registry -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("mode", "all_obey", "expected"),
+    [
+        ("Auto", True, True),
+        ("Heat only", True, True),
+        ("Frost protection", True, True),
+        ("Stopped", True, False),
+        ("Cool only", True, None),
+        ("unknown", True, None),
+        ("unavailable", True, None),
+        ("auto", True, None),
+        ("Off", True, None),
+        ("", True, None),
+        ("Stopped", False, None),
+        ("Cool only", False, None),
+        ("Auto", False, True),
+    ],
+    ids=repr,
+)
+async def test_the_gate_from_a_registered_select(
+    hass: HomeAssistant, mode: str, all_obey: bool, expected: bool | None
+) -> None:
+    hass.config.components.add(VT_DOMAIN)
+    central_select(hass, mode)
+    assert heating_allowed(read_central(hass), all_obey) is expected
+
+
+async def test_the_gate_without_a_select_is_allowed_while_vt_is_loaded(
+    hass: HomeAssistant,
+) -> None:
+    hass.config.components.add(VT_DOMAIN)
+    assert heating_allowed(read_central(hass), True) is True
+    assert heating_allowed(read_central(hass), False) is True
+
+
+async def test_the_gate_with_a_disabled_select_is_allowed_while_vt_is_loaded(
+    hass: HomeAssistant,
+) -> None:
+    hass.config.components.add(VT_DOMAIN)
+    register(hass, "select", CENTRAL_MODE_UNIQUE_ID, "test_central_mode", disabled=True)
+    hass.states.async_set(SELECT, "Stopped")
+    assert heating_allowed(read_central(hass), True) is True
+
+
+async def test_the_gate_with_vt_not_loaded_is_vt_decides(hass: HomeAssistant) -> None:
+    central_select(hass, "Auto")
+    assert heating_allowed(read_central(hass), True) is None
+
+
+async def test_the_gate_with_a_select_without_a_state_is_vt_decides(hass: HomeAssistant) -> None:
+    hass.config.components.add(VT_DOMAIN)
+    central_select(hass, None)
+    assert heating_allowed(read_central(hass), True) is None
+
+
+async def test_the_gate_with_another_platforms_select_is_not_vts(hass: HomeAssistant) -> None:
+    """A select of another platform with that unique id is not found: nothing stops the zones —
+    it must not make "Stopped" a stop."""
+    hass.config.components.add(VT_DOMAIN)
+    other = register(
+        hass, "select", CENTRAL_MODE_UNIQUE_ID, "test_other_select", platform="other_platform"
+    )
+    hass.states.async_set(other, "Stopped")
+    assert heating_allowed(read_central(hass), True) is True
+
+
+# --- a registry or a state machine that fails -----------------------------------------------------
+
+
+def _quiet(caplog: pytest.LogCaptureFixture) -> None:
+    """No warning or error from the plugin: a failing read is logged at DEBUG only."""
+    loud = [
+        record
+        for record in caplog.records
+        if record.levelno >= logging.WARNING
+        and record.name.startswith("custom_components.vtherm_fine_grained_demand")
+    ]
+    assert loud == []
+
+
+async def test_a_registry_that_raises_leaves_everything_unknown(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    boiler(hass, "on")
+    central_select(hass, "Stopped")
+    thresholds(hass, "2", "1500")
+    hass.config.components.add(VT_DOMAIN)
+    caplog.set_level(logging.DEBUG)
+    with patch.object(
+        er.EntityRegistry, "async_get_entity_id", side_effect=RuntimeError("registry broken")
+    ):
+        central = read_central(hass)
+    assert central.boiler is BoilerState.MISSING
+    assert central.boiler_on is None
+    assert central.boiler_entity_id is None
+    assert central.central_mode is None
+    assert central.count_threshold is None
+    assert central.power_threshold is None
+    _quiet(caplog)
+
+
+async def test_a_registry_that_raises_never_says_heat_is_allowed_or_stopped(
+    hass: HomeAssistant,
+) -> None:
+    hass.config.components.add(VT_DOMAIN)
+    central_select(hass, "Stopped")
+    with patch.object(
+        er.EntityRegistry, "async_get_entity_id", side_effect=RuntimeError("registry broken")
+    ):
+        central = read_central(hass)
+    assert heating_allowed(central, True) in (None, True)
+    assert heating_allowed(central, True) is not False
+    assert central.central_mode is None
+
+
+@pytest.mark.parametrize("error", [RuntimeError("x"), KeyError("x"), ValueError("x"), TypeError()])
+async def test_any_exception_in_the_registry_is_swallowed(
+    hass: HomeAssistant, error: Exception
+) -> None:
+    boiler(hass, "on")
+    with patch.object(er.EntityRegistry, "async_get_entity_id", side_effect=error):
+        central = read_central(hass)
+    assert central.boiler_on is None
+
+
+async def test_a_state_machine_that_raises_never_reads_as_on(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    boiler(hass, "on")
+    central_select(hass, "Stopped")
+    thresholds(hass, "2", "1500")
+    caplog.set_level(logging.DEBUG)
+    with patch.object(StateMachine, "get", side_effect=RuntimeError("states broken")):
+        central = read_central(hass)
+    assert central.boiler_on is None
+    assert central.boiler in (BoilerState.UNKNOWN, BoilerState.MISSING)
+    assert central.central_mode is None
+    assert central.count_threshold is None
+    assert central.power_threshold is None
+    _quiet(caplog)
+
+
+# --- nothing written, nothing created -----------------------------------------------------------
+
+
+async def test_reading_writes_nothing_and_creates_nothing(hass: HomeAssistant) -> None:
+    boiler(hass, "on", is_central_boiler_ready=True)
+    central_select(hass, "Auto")
+    thresholds(hass, "2", "1500")
+    hass.config.components.add(VT_DOMAIN)
+    events: list[Event] = []
+
+    @callback
+    def record(event: Event) -> None:
+        events.append(event)
+
+    hass.bus.async_listen(MATCH_ALL, record)
+    await hass.async_block_till_done()
+    states_before = {s.entity_id: (s.state, dict(s.attributes)) for s in hass.states.async_all()}
+    data_before = set(hass.data)
+    registry_before = {e.entity_id for e in er.async_get(hass).entities.values()}
+    events.clear()
+
+    for _ in range(3):
+        central = read_central(hass, PICKED)
+        heating_allowed(central, True)
+    await hass.async_block_till_done()
+
+    assert events == []
+    assert {
+        s.entity_id: (s.state, dict(s.attributes)) for s in hass.states.async_all()
+    } == states_before
+    assert set(hass.data) == data_before
+    assert VT_DOMAIN not in hass.data
+    assert {e.entity_id for e in er.async_get(hass).entities.values()} == registry_before
+
+
+async def test_reading_never_creates_vts_api(hass: HomeAssistant) -> None:
+    hass.config.components.add(VT_DOMAIN)
+    boiler(hass, "on")
+    read_central(hass)
+    assert VT_DOMAIN not in hass.data
+    assert "vtherm_api" not in hass.data.get(VT_DOMAIN, {})
+
+
+def test_the_central_state_is_frozen() -> None:
+    central = vt_central()
+    with pytest.raises(FrozenInstanceError):
+        central.boiler_on = True  # type: ignore[misc]
