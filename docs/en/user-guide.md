@@ -72,7 +72,7 @@ the menu then shows "General (some hidden advanced settings are active)". Tick "
 settings to their defaults" to put them all back. Risk: the tuning you made is lost.
 
 **Zones.** "Zones that may start the boiler alone". A ticked zone counts double: its partial
-request counts as one full request, which is enough to call the boiler by itself. Tick only a zone
+request counts as one full request, which is enough to call the boiler by itself at the standard call level (one full request). Tick only a zone
 that would not get warm otherwise, for example a small zone that VT's single threshold never
 serves. Risk: short boiler burns for a small load. Every other zone counts once. The list shows
 only the zones VT's central boiler counts.
@@ -81,11 +81,14 @@ only the zones VT's central boiler counts.
 
 - "Cold zone: shortfall (K)" is how far below its setpoint a zone must be to start a bounded
   wait. "Cold zone: wait (min)" is how long it waits for its own regulator. When the wait ends, the
-  zone asks in full. Lower and shorter: cold zones are served sooner, with more boiler starts.
+  zone asks in full, whatever its valve says; the boiler is still called only while some zone is
+  really open (see [Slow valves (thermal actuators) and the opening
+  threshold](#slow-valves-thermal-actuators-and-the-opening-threshold)). Lower and shorter: cold zones are served sooner, with more boiler starts.
   Higher and longer: a zone may stay cool longer.
 - "Power criterion: start at (W)" and "Power criterion: stop below (W)" switch on VT's power
   criterion: the boiler is also called once the open zones that are short of their setpoint reach
-  that power together. Leave the start empty and the criterion is off. Too low a start calls the
+  that power together. The stop value must be below the start. Leave the start empty and the
+  criterion is off. Too low a start calls the
   boiler for small loads.
 
 **Advanced.** It has three parts.
@@ -97,11 +100,14 @@ only the zones VT's central boiler counts.
   "Opening delay (s)" (see the next sub-section).
 - *The boiler call and start-up.* When the zones' requests together call the boiler: a full
   request counts as one, a partial request as half, and double for a zone that may start the boiler
-  alone. "House hold (s)" smooths short gaps. "Start delay (min)" and "Longest settling at start-up
-  (min)" keep VT deciding for a while after a start, until every zone has been known for one of its
-  cycles. Long values mean VT decides longer after each restart.
-- *Stale data.* When a zone's temperature is too old to trust. A stale zone asks for nothing. Too
-  short: zones whose sensors report rarely ask for nothing. Too long: decisions on old data.
+  alone. "House hold (s)" smooths short gaps. After a start, VT keeps deciding until every zone has been
+  known for one of its cycles, at most the "Longest settling at start-up (min)". Then it keeps
+  deciding for the "Start delay (min)" more, even when every zone has settled. The start delay
+  needs a house hold above 0; the form says so. Long values mean VT decides longer after each
+  restart.
+- *Stale data.* When a zone's temperature is too old to trust. The plugin leaves a stale zone out
+  of the boiler call; when no zone can be read, VT decides. Too short: zones whose sensors report
+  rarely are left out. Too long: decisions on old data.
 
 "Back" returns from the advanced part to the main menu. The menu lines the plugin generates (such
 as the check list and what is left to confirm) follow Home Assistant's system language.
@@ -124,7 +130,9 @@ as well. The repair "Zone ... asks, but is never open" points to both.
 
 The plugin makes one device, with the plugin's name. Its entities are written after each check, so
 they are unavailable until the first check and after the plugin stops. They only observe: none of
-them is a command.
+them is a command. When the plugin's last check failed, the heat call is unknown and its "Why"
+shows "The plugin's last check failed", the agreement shows "Not compared", and the zone request
+sensors are unknown with every attribute empty.
 
 The ids below are what Home Assistant would generate from the English names for a plugin entry
 and a zone called "Zone A". Check the ids in your own Home Assistant.
@@ -165,7 +173,9 @@ since". How to read them:
 
 **One request sensor per zone** (`sensor.vtherm_fine_grained_demand_zone_a_request`), named "Zone A
 request". Its state is "None", "Partial", "Full" or "Skipped (off or window open)". It is
-unknown while the zone cannot be read. The attributes say why: "Rule" (which rule made it ask),
+unknown while the zone cannot be read. A zone gets its request sensor when VT's central boiler
+starts counting it. When VT stops counting the zone, its sensor goes away, and it returns, with
+the same id, if the zone is counted again. The attributes say why: "Rule" (which rule made it ask),
 "In the boiler call", "Held back by", "Problem", "May start the boiler alone", "Really open",
 "Demand (%)", "Below its setpoint (K)", "Waiting since", "Known for a full cycle", "Share of time
 asking (%)", "Keeps asking" and "Can never call". The zone sensors are diagnostic entities. A zone
@@ -190,10 +200,13 @@ entities:
 
 ## Repairs
 
-When something needs your attention, the plugin raises a repair in Home Assistant's Repairs. A
-repair appears only after its cause has lasted for a while, so a short blip raises nothing. It goes
-by itself once its cause is over. A zone's repair waits while VT itself is missing, because then
-every zone would look broken for the same reason.
+When something needs your attention, the plugin raises a repair in Home Assistant's Repairs. Most
+repairs appear only after their cause has lasted for a while, so a short blip raises nothing;
+"Some settings could not be used" appears at once. A repair goes by itself once its cause is
+over, except "Zone ... keeps asking for heat", which you close yourself (see "A zone that keeps
+asking"). A zone's repairs wait while VT is missing or does not let the plugin read its zones, and
+while the plugin's own last check failed, because then every zone would look broken for the same
+reason.
 
 **Versatile Thermostat**
 
@@ -208,7 +221,7 @@ every zone would look broken for the same reason.
 - "Versatile Thermostat's central boiler counts no zone": tick the central boiler in the
   thermostats that heat from the boiler.
 
-**Zones** (the zone's name is in the title; meanwhile the zone asks for nothing)
+**Zones** (the zone's name is in the title)
 
 - "Zone ... cannot be reached": reload VT; fix the thermostat's own entry if it shows an error.
 - "Zone ... is not ready": VT has not reported it ready for a long time, often an unavailable
@@ -216,6 +229,9 @@ every zone would look broken for the same reason.
 - "Zone ...: its data are too old or unknown": check its temperature sensor and its state in VT.
 - "Zone ... is in Versatile Thermostat's safety mode": VT does not trust the zone's data. The zone
   returns once VT leaves its safety mode.
+
+While one of these four lasts, the plugin leaves the zone out of the boiler call.
+
 - "Zone ... keeps asking for heat": see "A zone that keeps asking" below.
 - "Zone ... asks, but is never open": check the valve's opening threshold in VT, or the plugin's
   opening delay against the relay's on time.

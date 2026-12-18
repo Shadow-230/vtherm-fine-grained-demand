@@ -72,7 +72,7 @@ zaawansowane)”. Zaznacz „Przywróć ustawienia zaawansowane do domyślnych�
 Ryzyko: Twoje strojenie przepada.
 
 **Strefy.** „Strefy, które mogą same uruchomić kocioł”. Zaznaczona strefa liczy się podwójnie:
-jej częściowe żądanie liczy się jak jedno pełne, co wystarcza, by samo wezwać kocioł. Zaznacz
+jej częściowe żądanie liczy się jak jedno pełne, co wystarcza, by samo wezwać kocioł przy standardowym progu wezwania (jedno pełne żądanie). Zaznacz
 tylko strefę, która inaczej się nie dogrzeje, na przykład małą strefę, której jeden próg VT nigdy
 nie obsługuje. Ryzyko: krótkie cykle pracy kotła przy małym obciążeniu. Każda inna strefa liczy
 się raz. Lista pokazuje tylko strefy, które liczy kocioł centralny VT.
@@ -82,11 +82,13 @@ jej własny regulator:
 
 - „Zimna strefa: niedogrzanie (K)” mówi, jak daleko poniżej nastawy musi być strefa, by zaczęło
   się ograniczone czekanie. „Zimna strefa: czekanie (min)” mówi, jak długo czeka ona na własny
-  regulator. Gdy czekanie się skończy, strefa prosi w pełni. Niżej i krócej: zimne strefy
+  regulator. Gdy czekanie się skończy, strefa prosi w pełni, cokolwiek mówi jej zawór; kocioł jest wzywany
+  nadal tylko wtedy, gdy jakaś strefa jest naprawdę otwarta (patrz [Wolne zawory (siłowniki
+  termiczne) i próg otwarcia](#wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)). Niżej i krócej: zimne strefy
   obsłużone szybciej, więcej startów kotła. Wyżej i dłużej: strefa może dłużej zostać chłodna.
 - „Kryterium mocy: start od (W)” i „Kryterium mocy: stop poniżej (W)” włączają kryterium mocy VT:
-  kocioł jest też wzywany, gdy otwarte strefy poniżej nastawy osiągną razem tę moc. Zostaw start
-  pusty, a kryterium jest wyłączone. Za niski start wzywa kocioł przy małych obciążeniach.
+  kocioł jest też wzywany, gdy otwarte strefy poniżej nastawy osiągną razem tę moc. Wartość stopu musi
+  być niższa niż start. Zostaw start pusty, a kryterium jest wyłączone. Za niski start wzywa kocioł przy małych obciążeniach.
 
 **Zaawansowane.** Ma trzy części.
 
@@ -97,13 +99,15 @@ jej własny regulator:
   trwać, zanim reguła za nią pójdzie) i „Opóźnienie otwarcia (s)” (patrz następny podrozdział).
 - *Wezwanie kotła i rozruch.* Kiedy żądania stref razem wzywają kocioł: pełne żądanie liczy się
   jak jeden, częściowe jak pół, a podwójnie dla strefy, która może sama uruchomić kocioł.
-  „Utrzymanie domu (s)” wygładza krótkie przerwy. „Opóźnienie startowe (min)” i „Najdłuższe
-  ustalanie przy rozruchu (min)” sprawiają, że po starcie VT jeszcze przez jakiś czas decyduje,
-  dopóki każda strefa nie będzie znana przez jeden swój cykl. Długie wartości znaczą, że VT dłużej
-  decyduje po każdym restarcie.
-- *Nieaktualne dane.* Kiedy temperatura strefy jest zbyt stara, by jej ufać. Nieaktualna strefa o
-  nic nie prosi. Za krótko: strefy, których czujniki rzadko raportują, o nic nie proszą. Za
-  długo: decyzje na starych danych.
+  „Utrzymanie domu (s)” wygładza krótkie przerwy. Po starcie VT decyduje dalej, dopóki
+  każda strefa nie będzie znana przez jeden swój cykl, najwyżej tak długo, jak mówi „Najdłuższe
+  ustalanie przy rozruchu (min)”. Potem decyduje jeszcze przez „Opóźnienie startowe (min)”, nawet
+  gdy każda strefa się ustaliła. Opóźnienie startowe wymaga utrzymania domu powyżej zera;
+  formularz o tym mówi. Długie wartości znaczą, że VT dłużej decyduje po każdym restarcie.
+- *Nieaktualne dane.* Kiedy temperatura strefy jest zbyt stara, by jej ufać. Wtyczka pomija
+  nieaktualną strefę w wezwaniu kotła; gdy żadnej strefy nie da się odczytać, decyduje VT. Za
+  krótko: strefy, których czujniki rzadko raportują, są pomijane. Za długo: decyzje na starych
+  danych.
 
 „Wstecz” wraca z części zaawansowanej do menu głównego. Wiersze menu, które wtyczka sama
 generuje (lista sprawdzeń i to, co jeszcze do zatwierdzenia), idą za językiem systemowym Home
@@ -127,7 +131,10 @@ zaworu w VT. Naprawa „Strefa ... prosi o ciepło, ale nigdy nie jest otwarta�
 
 Wtyczka tworzy jedno urządzenie, o nazwie wtyczki. Jego encje są zapisywane po każdym sprawdzeniu,
 więc są niedostępne do pierwszego sprawdzenia i po zatrzymaniu wtyczki. Tylko obserwują: żadna z
-nich nie jest poleceniem.
+nich nie jest poleceniem. Gdy ostatnie sprawdzenie wtyczki się nie powiodło, wezwanie do grzania
+jest nieznane, a jego „Dlaczego” pokazuje „Ostatnie sprawdzenie wtyczki nie powiodło się”,
+zgodność pokazuje „Nie porównano”, a czujniki próśb stref są nieznane i mają puste wszystkie
+atrybuty.
 
 Poniższe identyfikatory to te, które Home Assistant wygenerowałby z polskich nazw dla wpisu
 wtyczki i strefy o nazwie „Strefa A”. Sprawdź identyfikatory w swoim Home Assistancie.
@@ -171,7 +178,9 @@ czytać:
 
 **Jeden czujnik prośby na strefę** (`sensor.vtherm_fine_grained_demand_prosba_strefy_strefa_a`), o
 nazwie „Prośba strefy Strefa A”. Jego stan to „Brak”, „Częściowa”, „Pełna” albo „Pominięta (strefa
-wyłączona lub otwarte okno)”. Jest nieznany, gdy strefy nie da się odczytać. Atrybuty mówią,
+wyłączona lub otwarte okno)”. Jest nieznany, gdy strefy nie da się odczytać. Strefa dostaje swój czujnik prośby, gdy kocioł
+centralny VT zaczyna ją liczyć. Gdy VT przestaje ją liczyć, jej czujnik znika, a wraca, z tym
+samym identyfikatorem, gdy strefa jest znów liczona. Atrybuty mówią,
 dlaczego: „Reguła” (która reguła kazała jej prosić), „Udział w wezwaniu kotła”, „Wstrzymana, bo”,
 „Problem”, „Może sama uruchomić kocioł”, „Naprawdę otwarta”, „Zapotrzebowanie (%)”, „Niedogrzanie
 (K)”, „Czeka od”, „Znana od pełnego cyklu”, „Udział czasu, gdy prosiła o ciepło (%)”, „Prosi o
@@ -197,9 +206,12 @@ entities:
 
 ## Naprawy
 
-Gdy coś wymaga Twojej uwagi, wtyczka zgłasza naprawę w Naprawach Home Assistanta. Naprawa pojawia
-się dopiero wtedy, gdy jej przyczyna trwa już jakiś czas, więc krótkie zakłócenie niczego nie
-zgłosi. Znika sama, gdy przyczyna ustąpi. Naprawa strefy czeka, dopóki brakuje samego VT, bo
+Gdy coś wymaga Twojej uwagi, wtyczka zgłasza naprawę w Naprawach Home Assistanta. Większość
+napraw pojawia się dopiero wtedy, gdy ich przyczyna trwa już jakiś czas, więc krótkie zakłócenie
+niczego nie zgłosi; „Części ustawień nie dało się użyć” pojawia się od razu. Naprawa znika sama,
+gdy przyczyna ustąpi, z wyjątkiem „Strefa ... ciągle prosi o ciepło”, którą zamykasz sam (patrz
+„Strefa, która ciągle prosi”). Naprawy strefy czekają, dopóki brakuje VT albo nie pozwala on
+wtyczce odczytać swoich stref, a także gdy ostatnie sprawdzenie samej wtyczki się nie powiodło, bo
 wtedy każda strefa wyglądałaby na zepsutą z tej samej przyczyny.
 
 **Versatile Thermostat**
@@ -215,7 +227,7 @@ wtedy każda strefa wyglądałaby na zepsutą z tej samej przyczyny.
 - „Kocioł centralny Versatile Thermostat nie liczy żadnej strefy”: zaznacz kocioł centralny w
   termostatach, które grzeją z kotła.
 
-**Strefy** (nazwa strefy jest w tytule; do tego czasu strefa o nic nie prosi)
+**Strefy** (nazwa strefy jest w tytule)
 
 - „Nie można dotrzeć do strefy ...”: przeładuj VT; napraw wpis samego termostatu, jeśli pokazuje
   błąd.
@@ -225,6 +237,9 @@ wtedy każda strefa wyglądałaby na zepsutą z tej samej przyczyny.
   VT.
 - „Strefa ... jest w trybie bezpieczeństwa Versatile Thermostat”: VT nie ufa danym strefy. Strefa
   wraca, gdy VT wyjdzie z trybu bezpieczeństwa.
+
+Dopóki trwa któraś z tych czterech, wtyczka pomija strefę w wezwaniu kotła.
+
 - „Strefa ... ciągle prosi o ciepło”: patrz „Strefa, która ciągle prosi” niżej.
 - „Strefa ... prosi o ciepło, ale nigdy nie jest otwarta”: sprawdź próg otwarcia zaworu w VT albo
   opóźnienie otwarcia we wtyczce względem czasu włączenia przekaźnika.
