@@ -48,6 +48,7 @@ from .options import (
     LEVEL_ADVANCED,
     LEVEL_SIMPLE,
     RESTORE,
+    OptionError,
     Step,
     advanced_stored,
     apply_form,
@@ -372,8 +373,15 @@ class _Parts(ConfigEntryBaseFlow):
         return await self._async_main_menu()
 
     async def _async_problem(self, problem: tuple[Step, dict[str, str]]) -> ConfigFlowResult:
-        """Open the form that can fix what "Create" / "Save and finish" found, with its errors."""
+        """Open the form that can fix what "Create" / "Save and finish" found, with its errors —
+        never a step the current menus do not offer (an advanced part at the simple level): then
+        General, which says an advanced setting hidden at this level does not fit."""
         step, errors = problem
+        offered: tuple[Step, ...] = (Step.GENERAL, Step.ZONES, Step.WHEN)
+        if self._options.get(LEVEL) == LEVEL_ADVANCED:
+            offered += ADVANCED_STEPS
+        if step not in offered:
+            step, errors = Step.GENERAL, {LEVEL: OptionError.HIDDEN_CONFLICT.value}
         self._pending[step] = dict(errors)
         return await self._async_step_of(step)
 
