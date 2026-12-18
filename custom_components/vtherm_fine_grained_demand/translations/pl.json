@@ -46,14 +46,14 @@
           "alone": "Strefy, które mogą same uruchomić kocioł"
         },
         "data_description": {
-          "alone": "Zaznaczona strefa liczy się podwójnie: jej częściowe żądanie (umiarkowany niedogrzew; trwałe zapotrzebowanie, gdy ta reguła jest włączona) liczy się jak jedno pełne żądanie, które samo uruchamia kocioł przy standardowym progu wezwania (jedno pełne żądanie). Ryzyko: starty przy małym obciążeniu (krótkie palenia); zaznacz tylko strefę, która inaczej się nie dogrzewa."
+          "alone": "Zaznaczona strefa liczy się podwójnie: jej częściowe żądanie (umiarkowane niedogrzanie; trwałe zapotrzebowanie, gdy ta reguła jest włączona) liczy się jak jedno pełne żądanie, które samo uruchamia kocioł przy standardowym progu wezwania (jedno pełne żądanie). Ryzyko: uruchomienia przy małym obciążeniu (krótkie cykle pracy kotła); zaznacz tylko strefę, która inaczej się nie dogrzeje."
         }
       },
       "when": {
         "title": "Kiedy grzać",
         "description": "Kiedy strefa, która pozostaje zimna, prosi o ciepło niezależnie od swojego regulatora, i czy kryterium mocy Versatile Thermostat też wzywa kocioł. Różnice temperatur są w kelwinach: 1 K = 1 °C różnicy.",
         "data": {
-          "wait_on_k": "Zimna strefa: niedogrzew (K)",
+          "wait_on_k": "Zimna strefa: niedogrzanie (K)",
           "wait_min": "Zimna strefa: czekanie (min)",
           "power_on_w": "Kryterium mocy: start od (W)",
           "power_off_w": "Kryterium mocy: stop poniżej (W)"
@@ -62,12 +62,12 @@
           "wait_on_k": "Strefa co najmniej tyle poniżej swojej nastawy zaczyna ograniczone czekanie; gdy się skończy, strefa prosi w pełni, cokolwiek mówi jej zawór (kocioł jest wzywany tylko wtedy, gdy jakaś strefa jest naprawdę otwarta). Niżej: zimne strefy obsłużone szybciej, więcej startów kotła; wyżej: strefa może dłużej zostać chłodna. 1 K = 1 °C różnicy.",
           "wait_min": "Jak długo zimna strefa czeka na własny regulator, zanim poprosi w pełni. Krócej: szybsze ciepło, więcej wezwań, które mogą być zbędne; dłużej: może dłużej zostać zimna.",
           "power_on_w": "Puste: wyłączone. Podane: kocioł jest też wzywany, gdy otwarte strefy poniżej nastawy osiągną razem tę moc (kryterium mocy Versatile Thermostat, liczone strefa po strefie). Za nisko: wezwania przy małych obciążeniach.",
-          "power_off_w": "Poniżej tej wartości kryterium mocy puszcza; musi być niższa niż start. Puste: 70 % startu. Blisko startu: kryterium miga; daleko poniżej: kocioł pali dalej dla obciążeń, dla których by nie wystartował."
+          "power_off_w": "Poniżej tej wartości kryterium mocy się wyłącza; musi być niższa niż start. Puste: 70 % startu. Blisko startu: kryterium włącza się i wyłącza w kółko; daleko poniżej: kocioł grzeje dalej dla obciążeń, dla których by nie wystartował."
         }
       },
       "advanced_requests": {
         "title": "Żądania i histereza",
-        "description": "Kiedy strefa prosi w pełni lub częściowo i kiedy przestaje. Każdy próg to para: zaczyna się przy swojej wartości i kończy poniżej niższej, więc żądanie nie miga.",
+        "description": "Kiedy strefa prosi w pełni lub częściowo i kiedy przestaje. Każdy próg to para: zaczyna się przy swojej wartości i kończy poniżej niższej, więc żądanie nie przełącza się w kółko.",
         "data": {
           "request_on_pct": "Pełne żądanie od zapotrzebowania (%)",
           "request_off_pct": "Pełne żądanie kończy się poniżej (%)",
@@ -75,27 +75,27 @@
           "lasting": "Częściowe żądanie przy trwałym zapotrzebowaniu",
           "lasting_on_pct": "Trwałe zapotrzebowanie od (%)",
           "lasting_off_pct": "Trwałe zapotrzebowanie kończy się poniżej (%)",
-          "partial_shortfall": "Częściowe żądanie przy umiarkowanym niedogrzewie",
-          "partial_on_k": "Umiarkowany niedogrzew od (K)",
-          "partial_off_k": "Umiarkowany niedogrzew kończy się poniżej (K)",
+          "partial_shortfall": "Częściowe żądanie przy umiarkowanym niedogrzaniu",
+          "partial_on_k": "Umiarkowane niedogrzanie od (K)",
+          "partial_off_k": "Umiarkowane niedogrzanie kończy się poniżej (K)",
           "power_short_on_k": "Kryterium mocy liczy strefę od (K)",
-          "power_short_off_k": "…dopóki jej niedogrzew nie spadnie poniżej (K)",
+          "power_short_off_k": "…dopóki jej niedogrzanie nie spadnie poniżej (K)",
           "zone_persist_s": "Utrzymanie strefy (s)",
           "opening_s": "Opóźnienie otwarcia (s)"
         },
         "data_description": {
           "request_on_pct": "Strefa prosi w pełni, gdy zapotrzebowanie jej regulatora osiągnie tę wartość (ASHRAE Guideline 36). Niżej: więcej wezwań dla stref prawie zadowolonych; wyżej: strefa prosi w pełni dopiero przy szeroko otwartym zaworze.",
-          "request_off_pct": "Musi być niższe niż wartość powyżej. Wyżej: żądania kończą się wcześniej; strefa może wystygnąć, zanim znów poprosi; blisko niej: żądanie miga.",
-          "wait_off_k": "Żądanie zimnej strefy kończy się, gdy jej niedogrzew utrzymuje się poniżej tej wartości; musi być niższe niż niedogrzew zimnej strefy. Blisko niego: żądanie miga; nisko: kocioł obsługuje strefę, aż prawie osiągnie nastawę, dłuższe palenia.",
+          "request_off_pct": "Musi być niższe niż wartość powyżej. Wyżej: żądania kończą się wcześniej; strefa może wystygnąć, zanim znów poprosi; blisko niej: żądanie przełącza się w kółko.",
+          "wait_off_k": "Żądanie zimnej strefy kończy się, gdy jej niedogrzanie utrzymuje się poniżej tej wartości; musi być niższe niż niedogrzanie zimnej strefy. Blisko niego: żądanie przełącza się w kółko; nisko: kocioł obsługuje strefę, aż prawie osiągnie nastawę, dłuższa praca kotła.",
           "lasting": "Strefa, której zapotrzebowanie w jednym jej cyklu wynosi średnio co najmniej następną wartość, prosi częściowo (połowa). Wyłączone: małe stałe obciążenia uruchamiają kocioł tylko przez swoje czekanie; włączone: więcej startów przy małych obciążeniach.",
           "lasting_on_pct": "Niżej: więcej częściowych żądań, więcej startów przy małych obciążeniach; wyżej: małe obciążenia czekają na swoje ograniczone czekanie.",
-          "lasting_off_pct": "Musi być niższe niż wartość powyżej. Blisko niej: żądanie miga; nisko: częściowe żądanie trwa, choć zapotrzebowanie prawie znikło.",
+          "lasting_off_pct": "Musi być niższe niż wartość powyżej. Blisko niej: żądanie przełącza się w kółko; nisko: częściowe żądanie trwa, choć zapotrzebowanie prawie znikło.",
           "partial_shortfall": "Strefa utrzymująca się tyle poniżej nastawy prosi częściowo. Wyłączone: prosi tylko przez zapotrzebowanie lub czekanie i może dłużej zostać chłodna.",
           "partial_on_k": "Niżej: częściowe żądania przy małych spadkach, więcej startów; wyżej: strefa dłużej zostaje chłodna, zanim poprosi.",
-          "partial_off_k": "Musi być niższe niż wartość powyżej. Blisko niej: żądanie miga; nisko: żądanie trwa, aż strefa prawie osiągnie nastawę.",
+          "partial_off_k": "Musi być niższe niż wartość powyżej. Blisko niej: żądanie przełącza się w kółko; nisko: żądanie trwa, aż strefa prawie osiągnie nastawę.",
           "power_short_on_k": "Tylko strefy tyle poniżej nastawy dodają swoją moc, więc ciepłe strefy trzymające temperaturę nie dodają. 0: liczy się każda otwarta strefa, jak w Versatile Thermostat; wysoko: kryterium rzadko zadziała.",
-          "power_short_off_k": "Może być ujemne: strefa liczy się jeszcze trochę powyżej nastawy — dłuższe palenia; blisko wartości powyżej: liczenie miga.",
-          "zone_persist_s": "Jak długo zmiana musi się utrzymać, zanim reguła za nią pójdzie, i tolerancja krótkiej przerwy. Krócej: szybciej, więcej migania; dłużej: wolniejsza reakcja, strefa dłużej czeka na ciepło.",
+          "power_short_off_k": "Może być ujemne: strefa liczy się jeszcze trochę powyżej nastawy — dłuższa praca kotła; blisko wartości powyżej: strefa raz się liczy, raz nie.",
+          "zone_persist_s": "Jak długo zmiana musi się utrzymać, zanim reguła za nią pójdzie, i tolerancja krótkiej przerwy. Krócej: szybciej, więcej przełączania; dłużej: wolniejsza reakcja, strefa dłużej czeka na ciepło.",
           "opening_s": "Jak długo zawór lub przekaźnik musi być otwarty, zanim strefa liczy się jako otwarta. 0 idzie za fazą ON przekaźnika; siłowniki termiczne otwierają się minutami. Za krótko dla takich siłowników: kocioł może zostać wezwany, zanim zawór się otworzy (w bypass); za długo: strefy z krótkimi fazami ON nigdy się nie liczą."
         }
       },
@@ -112,7 +112,7 @@
         "data_description": {
           "call_on": "Kocioł jest wzywany, gdy żądania stref sumują się do tej wartości: pełne żądanie liczy się 1, częściowe ½, podwójnie dla strefy, która może sama uruchomić kocioł. Wyżej: mniej wezwań; zimna strefa może czekać na inne.",
           "call_off": "Musi być niższe niż wartość powyżej. 0: wezwanie kończy się dopiero, gdy żadna otwarta strefa nie prosi; wyżej: wezwanie kończy się, choć niektóre strefy jeszcze proszą częściowo, więcej startów.",
-          "call_persist_s": "Jak długo zmiana kryterium mocy musi się utrzymać, tolerancja krótkiego okresu, którego wtyczka nie umie ocenić, i jak długo po nim ocenia, zanim znów odpowie. Krótko: odpowiedź może migać; długo: Versatile Thermostat dłużej decyduje po takim okresie.",
+          "call_persist_s": "Jak długo zmiana kryterium mocy musi się utrzymać, tolerancja krótkiego okresu, którego wtyczka nie umie ocenić, i jak długo po nim ocenia, zanim znów odpowie. Krótko: odpowiedź może się przełączać w kółko; długo: Versatile Thermostat dłużej decyduje po takim okresie.",
           "start_delay_min": "Po starcie Versatile Thermostat decyduje jeszcze tak długo, nawet gdy każda strefa się ustaliła. Wymaga utrzymania domu powyżej 0. Długo: odpowiedź wtyczki przychodzi później po każdym restarcie.",
           "settle_max_min": "Każda strefa musi być znana przez jeden swój cykl, najwyżej tak długo, zanim wtyczka odpowie; do tego czasu decyduje Versatile Thermostat. 0: wtyczka odpowiada od razu, na strefach jeszcze nieznanych przez cykl — gdy będzie sterować kotłem, może to wstrzymać ciepło przy rozruchu; długo: Versatile Thermostat dłużej decyduje po restarcie."
         }
@@ -135,13 +135,13 @@
     "error": {
       "out_of_range": "Poza dozwolonym zakresem.",
       "not_below_on": "Musi być niższe niż wartość, która to włącza: każdy próg ma wartość włączenia i niższą wartość wyłączenia.",
-      "wait_above_grade": "Nie może przekraczać niedogrzewu, przy którym strefa jest zgłaszana jako wyraźnie zimna.",
-      "wait_not_above_release": "Musi być wyższe niż niedogrzew, przy którym kończy się żądanie zimnej strefy (ustawienie zaawansowane: „Zimna strefa: zwolnienie poniżej”).",
+      "wait_above_grade": "Nie może przekraczać niedogrzania, przy którym strefa jest zgłaszana jako wyraźnie zimna.",
+      "wait_not_above_release": "Musi być wyższe niż niedogrzanie, przy którym kończy się żądanie zimnej strefy (ustawienie zaawansowane: „Zimna strefa: zwolnienie poniżej”).",
       "stale_default_above_max": "Nie może przekraczać najdłuższego wieku.",
       "power_off_without_on": "Podaj też wartość startu albo zostaw obie puste (kryterium mocy wyłączone).",
       "power_on_too_low": "Za nisko, by zmieścić poniżej wartość stopu: podaj wyższy start albo obie wartości.",
       "start_delay_needs_hold": "Przy utrzymaniu domu równym 0 opóźnienie startowe zaczynałoby się od nowa przy każdej przerwie: ustaw utrzymanie powyżej 0 albo opóźnienie na 0.",
-      "restore_conflict": "Przywrócenie domyślnych ustawień zaawansowanych kłóciłoby się z Kiedy grzać: niedogrzew zimnej strefy musi zostać powyżej domyślnego zwolnienia. Najpierw zmień go w Kiedy grzać albo zachowaj ustawienia zaawansowane.",
+      "restore_conflict": "Przywrócenie domyślnych ustawień zaawansowanych kłóciłoby się z Kiedy grzać: niedogrzanie zimnej strefy musi zostać powyżej domyślnego zwolnienia. Najpierw zmień go w Kiedy grzać albo zachowaj ustawienia zaawansowane.",
       "hidden_conflict": "Ustawienie zaawansowane, ukryte na tym poziomie, nie pasuje do pozostałych: wybierz poziom zaawansowany, by je poprawić, albo przywróć ustawienia zaawansowane do domyślnych."
     }
   },
@@ -188,14 +188,14 @@
           "alone": "Strefy, które mogą same uruchomić kocioł"
         },
         "data_description": {
-          "alone": "Zaznaczona strefa liczy się podwójnie: jej częściowe żądanie (umiarkowany niedogrzew; trwałe zapotrzebowanie, gdy ta reguła jest włączona) liczy się jak jedno pełne żądanie, które samo uruchamia kocioł przy standardowym progu wezwania (jedno pełne żądanie). Ryzyko: starty przy małym obciążeniu (krótkie palenia); zaznacz tylko strefę, która inaczej się nie dogrzewa."
+          "alone": "Zaznaczona strefa liczy się podwójnie: jej częściowe żądanie (umiarkowane niedogrzanie; trwałe zapotrzebowanie, gdy ta reguła jest włączona) liczy się jak jedno pełne żądanie, które samo uruchamia kocioł przy standardowym progu wezwania (jedno pełne żądanie). Ryzyko: uruchomienia przy małym obciążeniu (krótkie cykle pracy kotła); zaznacz tylko strefę, która inaczej się nie dogrzeje."
         }
       },
       "when": {
         "title": "Kiedy grzać",
         "description": "Kiedy strefa, która pozostaje zimna, prosi o ciepło niezależnie od swojego regulatora, i czy kryterium mocy Versatile Thermostat też wzywa kocioł. Różnice temperatur są w kelwinach: 1 K = 1 °C różnicy.",
         "data": {
-          "wait_on_k": "Zimna strefa: niedogrzew (K)",
+          "wait_on_k": "Zimna strefa: niedogrzanie (K)",
           "wait_min": "Zimna strefa: czekanie (min)",
           "power_on_w": "Kryterium mocy: start od (W)",
           "power_off_w": "Kryterium mocy: stop poniżej (W)"
@@ -204,12 +204,12 @@
           "wait_on_k": "Strefa co najmniej tyle poniżej swojej nastawy zaczyna ograniczone czekanie; gdy się skończy, strefa prosi w pełni, cokolwiek mówi jej zawór (kocioł jest wzywany tylko wtedy, gdy jakaś strefa jest naprawdę otwarta). Niżej: zimne strefy obsłużone szybciej, więcej startów kotła; wyżej: strefa może dłużej zostać chłodna. 1 K = 1 °C różnicy.",
           "wait_min": "Jak długo zimna strefa czeka na własny regulator, zanim poprosi w pełni. Krócej: szybsze ciepło, więcej wezwań, które mogą być zbędne; dłużej: może dłużej zostać zimna.",
           "power_on_w": "Puste: wyłączone. Podane: kocioł jest też wzywany, gdy otwarte strefy poniżej nastawy osiągną razem tę moc (kryterium mocy Versatile Thermostat, liczone strefa po strefie). Za nisko: wezwania przy małych obciążeniach.",
-          "power_off_w": "Poniżej tej wartości kryterium mocy puszcza; musi być niższa niż start. Puste: 70 % startu. Blisko startu: kryterium miga; daleko poniżej: kocioł pali dalej dla obciążeń, dla których by nie wystartował."
+          "power_off_w": "Poniżej tej wartości kryterium mocy się wyłącza; musi być niższa niż start. Puste: 70 % startu. Blisko startu: kryterium włącza się i wyłącza w kółko; daleko poniżej: kocioł grzeje dalej dla obciążeń, dla których by nie wystartował."
         }
       },
       "advanced_requests": {
         "title": "Żądania i histereza",
-        "description": "Kiedy strefa prosi w pełni lub częściowo i kiedy przestaje. Każdy próg to para: zaczyna się przy swojej wartości i kończy poniżej niższej, więc żądanie nie miga.",
+        "description": "Kiedy strefa prosi w pełni lub częściowo i kiedy przestaje. Każdy próg to para: zaczyna się przy swojej wartości i kończy poniżej niższej, więc żądanie nie przełącza się w kółko.",
         "data": {
           "request_on_pct": "Pełne żądanie od zapotrzebowania (%)",
           "request_off_pct": "Pełne żądanie kończy się poniżej (%)",
@@ -217,27 +217,27 @@
           "lasting": "Częściowe żądanie przy trwałym zapotrzebowaniu",
           "lasting_on_pct": "Trwałe zapotrzebowanie od (%)",
           "lasting_off_pct": "Trwałe zapotrzebowanie kończy się poniżej (%)",
-          "partial_shortfall": "Częściowe żądanie przy umiarkowanym niedogrzewie",
-          "partial_on_k": "Umiarkowany niedogrzew od (K)",
-          "partial_off_k": "Umiarkowany niedogrzew kończy się poniżej (K)",
+          "partial_shortfall": "Częściowe żądanie przy umiarkowanym niedogrzaniu",
+          "partial_on_k": "Umiarkowane niedogrzanie od (K)",
+          "partial_off_k": "Umiarkowane niedogrzanie kończy się poniżej (K)",
           "power_short_on_k": "Kryterium mocy liczy strefę od (K)",
-          "power_short_off_k": "…dopóki jej niedogrzew nie spadnie poniżej (K)",
+          "power_short_off_k": "…dopóki jej niedogrzanie nie spadnie poniżej (K)",
           "zone_persist_s": "Utrzymanie strefy (s)",
           "opening_s": "Opóźnienie otwarcia (s)"
         },
         "data_description": {
           "request_on_pct": "Strefa prosi w pełni, gdy zapotrzebowanie jej regulatora osiągnie tę wartość (ASHRAE Guideline 36). Niżej: więcej wezwań dla stref prawie zadowolonych; wyżej: strefa prosi w pełni dopiero przy szeroko otwartym zaworze.",
-          "request_off_pct": "Musi być niższe niż wartość powyżej. Wyżej: żądania kończą się wcześniej; strefa może wystygnąć, zanim znów poprosi; blisko niej: żądanie miga.",
-          "wait_off_k": "Żądanie zimnej strefy kończy się, gdy jej niedogrzew utrzymuje się poniżej tej wartości; musi być niższe niż niedogrzew zimnej strefy. Blisko niego: żądanie miga; nisko: kocioł obsługuje strefę, aż prawie osiągnie nastawę, dłuższe palenia.",
+          "request_off_pct": "Musi być niższe niż wartość powyżej. Wyżej: żądania kończą się wcześniej; strefa może wystygnąć, zanim znów poprosi; blisko niej: żądanie przełącza się w kółko.",
+          "wait_off_k": "Żądanie zimnej strefy kończy się, gdy jej niedogrzanie utrzymuje się poniżej tej wartości; musi być niższe niż niedogrzanie zimnej strefy. Blisko niego: żądanie przełącza się w kółko; nisko: kocioł obsługuje strefę, aż prawie osiągnie nastawę, dłuższa praca kotła.",
           "lasting": "Strefa, której zapotrzebowanie w jednym jej cyklu wynosi średnio co najmniej następną wartość, prosi częściowo (połowa). Wyłączone: małe stałe obciążenia uruchamiają kocioł tylko przez swoje czekanie; włączone: więcej startów przy małych obciążeniach.",
           "lasting_on_pct": "Niżej: więcej częściowych żądań, więcej startów przy małych obciążeniach; wyżej: małe obciążenia czekają na swoje ograniczone czekanie.",
-          "lasting_off_pct": "Musi być niższe niż wartość powyżej. Blisko niej: żądanie miga; nisko: częściowe żądanie trwa, choć zapotrzebowanie prawie znikło.",
+          "lasting_off_pct": "Musi być niższe niż wartość powyżej. Blisko niej: żądanie przełącza się w kółko; nisko: częściowe żądanie trwa, choć zapotrzebowanie prawie znikło.",
           "partial_shortfall": "Strefa utrzymująca się tyle poniżej nastawy prosi częściowo. Wyłączone: prosi tylko przez zapotrzebowanie lub czekanie i może dłużej zostać chłodna.",
           "partial_on_k": "Niżej: częściowe żądania przy małych spadkach, więcej startów; wyżej: strefa dłużej zostaje chłodna, zanim poprosi.",
-          "partial_off_k": "Musi być niższe niż wartość powyżej. Blisko niej: żądanie miga; nisko: żądanie trwa, aż strefa prawie osiągnie nastawę.",
+          "partial_off_k": "Musi być niższe niż wartość powyżej. Blisko niej: żądanie przełącza się w kółko; nisko: żądanie trwa, aż strefa prawie osiągnie nastawę.",
           "power_short_on_k": "Tylko strefy tyle poniżej nastawy dodają swoją moc, więc ciepłe strefy trzymające temperaturę nie dodają. 0: liczy się każda otwarta strefa, jak w Versatile Thermostat; wysoko: kryterium rzadko zadziała.",
-          "power_short_off_k": "Może być ujemne: strefa liczy się jeszcze trochę powyżej nastawy — dłuższe palenia; blisko wartości powyżej: liczenie miga.",
-          "zone_persist_s": "Jak długo zmiana musi się utrzymać, zanim reguła za nią pójdzie, i tolerancja krótkiej przerwy. Krócej: szybciej, więcej migania; dłużej: wolniejsza reakcja, strefa dłużej czeka na ciepło.",
+          "power_short_off_k": "Może być ujemne: strefa liczy się jeszcze trochę powyżej nastawy — dłuższa praca kotła; blisko wartości powyżej: strefa raz się liczy, raz nie.",
+          "zone_persist_s": "Jak długo zmiana musi się utrzymać, zanim reguła za nią pójdzie, i tolerancja krótkiej przerwy. Krócej: szybciej, więcej przełączania; dłużej: wolniejsza reakcja, strefa dłużej czeka na ciepło.",
           "opening_s": "Jak długo zawór lub przekaźnik musi być otwarty, zanim strefa liczy się jako otwarta. 0 idzie za fazą ON przekaźnika; siłowniki termiczne otwierają się minutami. Za krótko dla takich siłowników: kocioł może zostać wezwany, zanim zawór się otworzy (w bypass); za długo: strefy z krótkimi fazami ON nigdy się nie liczą."
         }
       },
@@ -254,7 +254,7 @@
         "data_description": {
           "call_on": "Kocioł jest wzywany, gdy żądania stref sumują się do tej wartości: pełne żądanie liczy się 1, częściowe ½, podwójnie dla strefy, która może sama uruchomić kocioł. Wyżej: mniej wezwań; zimna strefa może czekać na inne.",
           "call_off": "Musi być niższe niż wartość powyżej. 0: wezwanie kończy się dopiero, gdy żadna otwarta strefa nie prosi; wyżej: wezwanie kończy się, choć niektóre strefy jeszcze proszą częściowo, więcej startów.",
-          "call_persist_s": "Jak długo zmiana kryterium mocy musi się utrzymać, tolerancja krótkiego okresu, którego wtyczka nie umie ocenić, i jak długo po nim ocenia, zanim znów odpowie. Krótko: odpowiedź może migać; długo: Versatile Thermostat dłużej decyduje po takim okresie.",
+          "call_persist_s": "Jak długo zmiana kryterium mocy musi się utrzymać, tolerancja krótkiego okresu, którego wtyczka nie umie ocenić, i jak długo po nim ocenia, zanim znów odpowie. Krótko: odpowiedź może się przełączać w kółko; długo: Versatile Thermostat dłużej decyduje po takim okresie.",
           "start_delay_min": "Po starcie Versatile Thermostat decyduje jeszcze tak długo, nawet gdy każda strefa się ustaliła. Wymaga utrzymania domu powyżej 0. Długo: odpowiedź wtyczki przychodzi później po każdym restarcie.",
           "settle_max_min": "Każda strefa musi być znana przez jeden swój cykl, najwyżej tak długo, zanim wtyczka odpowie; do tego czasu decyduje Versatile Thermostat. 0: wtyczka odpowiada od razu, na strefach jeszcze nieznanych przez cykl — gdy będzie sterować kotłem, może to wstrzymać ciepło przy rozruchu; długo: Versatile Thermostat dłużej decyduje po restarcie."
         }
@@ -277,13 +277,13 @@
     "error": {
       "out_of_range": "Poza dozwolonym zakresem.",
       "not_below_on": "Musi być niższe niż wartość, która to włącza: każdy próg ma wartość włączenia i niższą wartość wyłączenia.",
-      "wait_above_grade": "Nie może przekraczać niedogrzewu, przy którym strefa jest zgłaszana jako wyraźnie zimna.",
-      "wait_not_above_release": "Musi być wyższe niż niedogrzew, przy którym kończy się żądanie zimnej strefy (ustawienie zaawansowane: „Zimna strefa: zwolnienie poniżej”).",
+      "wait_above_grade": "Nie może przekraczać niedogrzania, przy którym strefa jest zgłaszana jako wyraźnie zimna.",
+      "wait_not_above_release": "Musi być wyższe niż niedogrzanie, przy którym kończy się żądanie zimnej strefy (ustawienie zaawansowane: „Zimna strefa: zwolnienie poniżej”).",
       "stale_default_above_max": "Nie może przekraczać najdłuższego wieku.",
       "power_off_without_on": "Podaj też wartość startu albo zostaw obie puste (kryterium mocy wyłączone).",
       "power_on_too_low": "Za nisko, by zmieścić poniżej wartość stopu: podaj wyższy start albo obie wartości.",
       "start_delay_needs_hold": "Przy utrzymaniu domu równym 0 opóźnienie startowe zaczynałoby się od nowa przy każdej przerwie: ustaw utrzymanie powyżej 0 albo opóźnienie na 0.",
-      "restore_conflict": "Przywrócenie domyślnych ustawień zaawansowanych kłóciłoby się z Kiedy grzać: niedogrzew zimnej strefy musi zostać powyżej domyślnego zwolnienia. Najpierw zmień go w Kiedy grzać albo zachowaj ustawienia zaawansowane.",
+      "restore_conflict": "Przywrócenie domyślnych ustawień zaawansowanych kłóciłoby się z Kiedy grzać: niedogrzanie zimnej strefy musi zostać powyżej domyślnego zwolnienia. Najpierw zmień go w Kiedy grzać albo zachowaj ustawienia zaawansowane.",
       "hidden_conflict": "Ustawienie zaawansowane, ukryte na tym poziomie, nie pasuje do pozostałych: wybierz poziom zaawansowany, by je poprawić, albo przywróć ustawienia zaawansowane do domyślnych."
     }
   },
