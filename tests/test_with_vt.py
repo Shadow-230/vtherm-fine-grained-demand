@@ -38,7 +38,13 @@ from custom_components.vtherm_fine_grained_demand.config_flow import ZonesNote
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
 from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
-from custom_components.vtherm_fine_grained_demand.runtime import FgdRuntime, Snapshot, ZoneView
+from custom_components.vtherm_fine_grained_demand.core.zone import settle_hold
+from custom_components.vtherm_fine_grained_demand.runtime import (
+    TICK,
+    FgdRuntime,
+    Snapshot,
+    ZoneView,
+)
 from custom_components.vtherm_fine_grained_demand.vt_boundary import (
     BoilerSource,
     BoilerState,
@@ -955,24 +961,44 @@ async def test_the_entities_state_what_the_runtime_decided_beside_vt(world: Worl
     world.temp(ZONE_A, "19.0")
     await world.heat(ZONE_A, 21.0)
     await world.plugin()
-    await world.advance(1800)
+    await world.advance(30)
+    # long enough for the start-up gate (one of the zone's cycles) and for the house to judge:
+    # read from the plugin's own parameters and VT's cycle, whatever they are (D7 is pending)
+    params = world.runtime.settings
+    cycle = world.zone(ZONE_A).reading.given.cycle_s
+    wait = (
+        settle_hold(cycle, params.zone)
+        + params.house.persist_s
+        + params.house.start_delay_s
+        + 2 * TICK.total_seconds()
+    )
+    await world.advance(wait)
     snapshot = world.snap
-    answer = world.runtime.answer
+    # VT 12.1.1's zone is two degrees short and heating, so its own boiler is on ...
+    assert world.state(BOILER_SENSOR) == "on"
+    # ... and the plugin, judging the same zone, calls for heat: the two agree
+    assert snapshot.decision.reason is not HouseReason.STARTING
+    assert world.runtime.answer is Outcome.HEAT
+    assert snapshot.decision.outcome is Outcome.HEAT
     heat = plugin_state(world, "binary_sensor", "heat_call")
-    assert heat.state == {Outcome.HEAT: "on", Outcome.IDLE: "off", Outcome.DEFER: "unknown"}[answer]
-    assert heat.attributes["answer"] == answer.value
+    assert heat.state == "on"
+    assert heat.attributes["answer"] == Outcome.HEAT.value
+    assert heat.attributes["vt_boiler"] == BoilerState.ON.value
     assert heat.attributes["zones_counted"] == len(snapshot.zones) == 1
-    assert plugin_state(world, "sensor", "vt_agreement").state == snapshot.compare.kind.value
+    assert [z["zone"] for z in heat.attributes["zones_calling"]] != []
+    assert plugin_state(world, "sensor", "vt_agreement").state == "agree"
+    assert snapshot.compare.kind.value == "agree"
     needless = plugin_state(world, "sensor", "needless_call_time")
     waiting = plugin_state(world, "sensor", "zone_waiting_time")
     assert needless.state == str(int(snapshot.compare.needless_s // 60))
     assert waiting.state == str(int(snapshot.compare.waiting_s // 60))
     zone = plugin_state(world, "sensor", "zone_request", ZONE_A)
     view = world.zone(ZONE_A)
-    if view.problem is None and view.result.blocked is None:
-        assert zone.state in {"none", "partial", "full"}
+    assert view.problem is None
+    assert view.result.blocked is None
+    assert zone.state in {"partial", "full"}
     assert zone.attributes["rule"] == view.result.reason.value
-    assert zone.attributes["open"] is view.result.open
+    assert zone.attributes["open"] is view.result.open is True
 
 
 async def test_a_thermostat_unticked_in_vt_loses_its_request_sensor_beside_vt(
