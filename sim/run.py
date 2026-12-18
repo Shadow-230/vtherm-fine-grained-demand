@@ -34,10 +34,19 @@ from custom_components.vtherm_fine_grained_demand.core.params import (
 )
 from custom_components.vtherm_fine_grained_demand.core.rogue import is_rogue
 
-from .criteria import Verdict, judge
+from .criteria import Verdict, compare, judge
 from .fgd import Fgd, fgd_step, new_fgd, restart
 from .houses import HOUSES, WEATHERS
-from .metrics import EPS, Accumulator, RunMetrics, Source, StepRecord, Trace, labelled
+from .metrics import (
+    EPS,
+    Accumulator,
+    RunMetrics,
+    Source,
+    StepRecord,
+    Trace,
+    ZoneMetrics,
+    labelled,
+)
 from .model import (
     Algorithm,
     Burner,
@@ -71,6 +80,7 @@ MAX_DAYS = 30
 EXIT_FAILED = 1
 EXIT_REFUSED = 2
 EXIT_STOPPED = 3
+EXIT_NO_FGD = 4
 
 Override = tuple[str, float | bool]
 
@@ -92,6 +102,10 @@ class RunSpec:
     vt_unknown: tuple[float, float] | None = None
     sensor_gap: tuple[str, float, float] | None = None
     overrides: tuple[tuple[str, float | bool], ...] = ()
+    overrun_s: float | None = None
+    """The pump's overrun after the boiler is called no more; ``None``: the house's own."""
+    vt_delay_s: float = 0.0
+    """VT's activation delay, for the baselines and the plugin's fall-back, never for its HEAT."""
 
 
 # --- checks -------------------------------------------------------------------------------
@@ -172,6 +186,10 @@ def check_spec(spec: RunSpec) -> None:
         raise _fault(spec, "dt_s", spec.dt_s, f"must divide tick_s {spec.tick_s!r} and 60 s")
     if not _finite(spec.restart_gap_s) or spec.restart_gap_s < 0.0:
         raise _fault(spec, "restart_gap_s", spec.restart_gap_s, "must be 0 or more")
+    if spec.overrun_s is not None and (not _finite(spec.overrun_s) or spec.overrun_s < 0.0):
+        raise _fault(spec, "overrun_s", spec.overrun_s, "must be a finite number of 0 or more")
+    if not _finite(spec.vt_delay_s) or spec.vt_delay_s < 0.0:
+        raise _fault(spec, "vt_delay_s", spec.vt_delay_s, "must be a finite number of 0 or more")
     end = spec.warmup_s + spec.days_s
     if spec.restart_at_s is not None and (
         not _finite(spec.restart_at_s) or not spec.warmup_s <= spec.restart_at_s < end
@@ -272,10 +290,14 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
                 for z in house.zones
             ),
         )
+    if spec.overrun_s is not None:
+        house = replace(house, boiler=replace(house.boiler, overrun_s=spec.overrun_s))
     if not spec.tpi_vt:
         house = tune_tpi(house, weather)
     check_house(house, spec.dt_s)
     zone_params, house_params, check_params = _params_of(variant, spec.overrides)
+    # VT's own delay: the baselines' and the plugin's fall-back's, never the plugin's HEAT
+    vt_settings = replace(variant.vt, activation_delay_s=spec.vt_delay_s)
 
     dt = spec.dt_s
     steps = round((spec.warmup_s + spec.days_s) / dt)
@@ -320,6 +342,12 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
     restart_end = math.inf
     restart_at = spec.restart_at_s
     restart_t = -1.0
+    pump_until = -math.inf
+    designs = {z.name: z.device_power_w for z in house.zones}
+    # the faults seen at the step before, to evaluate the plugin at every edge of one
+    seen_known = True
+    seen_gaps: dict[str, bool] = dict.fromkeys(names, False)
+    seen_in_gap = False
 
     for k in range(steps):
         t = k * dt
@@ -332,7 +360,10 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
             restart_end = t + spec.restart_gap_s
             vt_state.starting = True
             for zr in zone_runs:
-                zr.awake = False
+                # after a restart only a TPI zone reads demand 0 until its next cycle; a PI zone
+                # keeps its state and its demand
+                if zr.zone.algorithm is Algorithm.TPI:
+                    zr.awake = False
             if fgd is not None:
                 restart(fgd)
             first_tick = True
@@ -344,9 +375,11 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
         )
         # (3) sensors and (4) regulators
         reading = k % read_every == 0
+        gaps: dict[str, bool] = {}
         for zr in zone_runs:
             zone = zr.zone
             gapped = zr.gap_for > 0.0 and _in_spell(t, zr.gap_every, zr.gap_for)
+            gaps[zr.name] = gapped
             woke = False
             if reading:
                 noise = zr.rng.gauss(0.0, SENSOR_NOISE_K)
@@ -379,13 +412,12 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
                 active = sum(1 for name in zr.emitters if vt_valve_active(positions[name] * 100.0))
             else:
                 active = len(zr.emitters) if zr.relay else 0
-            gapped = zr.gap_for > 0.0 and _in_spell(t, zr.gap_every, zr.gap_for)
             views.append(
                 ZoneView(
                     zr.name,
                     zr.demand,
                     active,
-                    not in_gap and not gapped,
+                    not in_gap and not gaps[zr.name],
                     zr.sensor_c,
                     zone.setpoint_c,
                     zone.cycle_s,
@@ -395,9 +427,11 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
                 )
             )
         # (6) VT's step
-        vt_step(variant.vt, vt_state, views, t)
-        # (7) the plugin's step, on a tick
-        if fgd is not None and (k % tick_every == 0 or first_tick):
+        vt_step(vt_settings, vt_state, views, t)
+        # (7) the plugin's step, on a tick and at every edge of a fault
+        edge = vt_known != seen_known or in_gap != seen_in_gap or gaps != seen_gaps
+        seen_known, seen_in_gap, seen_gaps = vt_known, in_gap, gaps
+        if fgd is not None and (k % tick_every == 0 or first_tick or edge):
             first_tick = False
             decision = fgd_step(fgd, views, vt_known, t)
             if decision.outcome is Outcome.DEFER and outcome is not Outcome.DEFER:
@@ -425,6 +459,10 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
         # (9) the burner
         starts_before = burner.starts
         burner_w = burner_step(boiler, burner, called, physics.water_c)
+        # the pump runs while the boiler is called or the burner fires, and its overrun after
+        if called or burner_w > 0.0:
+            pump_until = t + dt + boiler.overrun_s
+        pump = t < pump_until - EPS
         # (10) actuators
         for zr in zone_runs:
             zone = zr.zone
@@ -443,7 +481,7 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
         # (12) the record's state of the spaces is the one the step starts from
         true_c = {zr.name: physics.spaces_c[zr.zone.space] for zr in zone_runs}
         # (11) physics
-        flows = step_physics(house, physics, positions, burner_w, outdoor, t, dt)
+        flows = step_physics(house, physics, positions, burner_w, outdoor, t, dt, pump)
         # (12) metrics
         results = fgd.results if fgd is not None else {}
         asked = {}
@@ -468,6 +506,7 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
             defer_reason if source == "vt" and fgd is not None else None,
             {zr.name: sum(flows.emitted_w[name] for name in zr.emitters) for zr in zone_runs},
             outdoor,
+            sum(designs[name] for name in flows.open_zones),
         )
         accumulator.add(record)
         if trace is not None:
@@ -516,11 +555,29 @@ def _parser() -> argparse.ArgumentParser:
         prog="python -m sim.run",
         description="Run the simulator for one house; writes runs.csv, zones.csv, verdicts.csv, "
         "summary.txt and spec.txt into --out. Exit 0: all criteria pass; 1: one fails; "
-        "2: refused; 3: stopped by --max-runs or --max-minutes.",
+        "2: refused; 3: stopped by --max-runs or --max-minutes; 4: no plugin run was judged. "
+        "With --compare BASE CAND: D-12 on two result folders, written to --out as compare.txt "
+        "(exit 0: the candidate replaces the base; 1: it does not; 2: refused).",
         allow_abbrev=False,
     )
-    parser.add_argument("--out", required=True, type=Path, help="an empty or new directory")
-    parser.add_argument("--house", required=True, help=f"one of: {', '.join(HOUSES)}")
+    parser.add_argument("--out", type=Path, help="an empty or new directory (required)")
+    parser.add_argument("--house", help=f"one of: {', '.join(HOUSES)} (required unless --compare)")
+    parser.add_argument(
+        "--compare",
+        nargs=2,
+        metavar=("BASE_DIR", "CAND_DIR"),
+        type=Path,
+        help="compare the plugin's runs in two result folders (D-12) instead of running",
+    )
+    parser.add_argument(
+        "--overrun", type=float, help="the pump's overrun in seconds (default: the house's, 180)"
+    )
+    parser.add_argument(
+        "--vt-delay",
+        type=float,
+        default=0.0,
+        help="VT's activation delay in seconds, for the baselines and the fall-back (default 0)",
+    )
     parser.add_argument("--weather", action="append", help="repeatable; default all")
     parser.add_argument("--variant", action="append", help="repeatable; default all")
     parser.add_argument("--seed", action="append", type=int, help="repeatable; default 1")
@@ -663,6 +720,8 @@ def _plan(args: argparse.Namespace) -> list[RunSpec]:
                         vt_unknown=vt_unknown,
                         sensor_gap=sensor_gap,
                         overrides=overrides if kinds.get(name) is Kind.FGD else (),
+                        overrun_s=args.overrun,
+                        vt_delay_s=args.vt_delay,
                     )
                     check_spec(spec)
                     specs.append(spec)
@@ -817,16 +876,188 @@ def _write_trace(path: Path, done: _Done) -> None:
     _write_csv(path, header, rows)
 
 
+COMPARE_KEYS = (
+    "needless_fgd_s",
+    "needless_defer_s",
+)
+COMPARE_ZONE_KEYS = ("short_01_s", "short_05_s", "worst_k", "longest_cold_s", "worst_wait_s")
+
+
+def _read_csv(path: Path) -> list[dict[str, str]]:
+    try:
+        with path.open(newline="", encoding="utf-8") as handle:
+            return list(csv.DictReader(handle))
+    except OSError as exc:
+        raise SimConfigError(f"--compare: cannot read {str(path)!r} ({exc.strerror})") from None
+
+
+def _read_number(row: dict[str, str], name: str, kind: str, path: Path, required: bool) -> float:
+    text = row.get(name)
+    if text is None or text == "":
+        if required:
+            what = (
+                "has no column" if text is None else f"has an empty cell in {_where(row)}, column"
+            )
+            raise SimConfigError(f"--compare: {str(path)!r} {what} '{name}'")
+        return 0
+    where = _where(row)
+    try:
+        number = float(text)
+    except ValueError:
+        raise SimConfigError(
+            f"--compare: {str(path)!r}, {where}: '{name}' = {text!r} is not a number"
+        ) from None
+    if not math.isfinite(number):
+        raise SimConfigError(
+            f"--compare: {str(path)!r}, {where}: '{name}' = {text!r} is not a finite number"
+        )
+    # every figure read is a time, a count, an energy or a shortfall: none is below 0
+    if number < 0.0:
+        raise SimConfigError(f"--compare: {str(path)!r}, {where}: '{name}' = {text!r} is negative")
+    return int(number) if kind == "int" else number
+
+
+def _where(row: dict[str, str]) -> str:
+    """The cell of a row, for a message."""
+    parts = [row.get(name, "?") for name in ("house", "weather", "variant", "seed", "zone")]
+    return "cell " + "/".join(part for part in parts if part != "?")
+
+
+def _cell(row: dict[str, str], path: Path) -> tuple[str, ...]:
+    try:
+        return tuple(row[name] for name in LABEL)
+    except KeyError as exc:
+        raise SimConfigError(f"--compare: {str(path)!r} has no column {exc}") from None
+
+
+def _zone_row(row: dict[str, str], path: Path) -> ZoneMetrics:
+    values: dict[str, Any] = {}
+    for f in fields(ZoneMetrics):
+        if f.name in ("name", "window_means"):
+            continue
+        number = _read_number(row, f.name, str(f.type), path, f.name in COMPARE_ZONE_KEYS)
+        values[f.name] = number
+    text = row.get("window_means", "")
+    try:
+        means = tuple(float(part) for part in text.split(";")) if text else None
+    except ValueError:
+        means = ()
+    if means is not None and (len(means) != 3 or not all(math.isfinite(m) for m in means)):
+        raise SimConfigError(
+            f"--compare: {str(path)!r}, {_where(row)}: 'window_means' = {text!r} "
+            "is not three finite numbers"
+        )
+    return ZoneMetrics(name=row.get("zone", ""), window_means=means, **values)
+
+
+def _load_runs(folder: Path) -> list[RunMetrics]:
+    """The plugin's runs of a result folder (runs.csv and zones.csv), as metrics."""
+    runs_path, zones_path = folder / "runs.csv", folder / "zones.csv"
+    zones: dict[tuple[str, ...], list[ZoneMetrics]] = {}
+    for row in _read_csv(zones_path):
+        zones.setdefault(_cell(row, zones_path), []).append(_zone_row(row, zones_path))
+    runs: list[RunMetrics] = []
+    for row in _read_csv(runs_path):
+        if not row.get("variant", "").startswith("fgd"):
+            continue
+        values: dict[str, Any] = {}
+        for f in fields(RunMetrics):
+            if f.name in ("house", "weather", "variant", "pi_hold", "tpi_vt", "seed"):
+                continue
+            if f.name in ("zones", "defer_s", "flags"):
+                continue
+            values[f.name] = _read_number(
+                row, f.name, str(f.type), runs_path, f.name in COMPARE_KEYS
+            )
+        cell = _cell(row, runs_path)
+        runs.append(
+            RunMetrics(
+                house=row["house"],
+                weather=row["weather"],
+                variant=row["variant"],
+                pi_hold=row["pi_hold"] == "True",
+                tpi_vt=row["tpi_vt"] == "True",
+                seed=int(_read_number(row, "seed", "int", runs_path, True)),
+                zones=tuple(zones.get(cell, ())),
+                defer_s={},
+                flags={},
+                **values,
+            )
+        )
+    return runs
+
+
+def _failed_criteria(folder: Path) -> list[str]:
+    """What a result folder's own verdicts failed (a house finding is not a failure)."""
+    path = folder / "verdicts.csv"
+    return [
+        f"{' '.join(row.get(name, '') for name in LABEL[:6])}: {row.get('criterion', '')}: "
+        f"{row.get('detail', '')}"
+        for row in _read_csv(path)
+        if row.get("passed") == "False" and row.get("house_finding") != "True"
+    ]
+
+
+def _compare_main(base: Path, cand: Path, out: Path, arguments: Sequence[str]) -> int:
+    """``--compare``: D-12 on two result folders; ``compare.txt`` into ``out``; exit 0 when the
+    candidate replaces the base, 1 when not, 2 when refused."""
+    try:
+        draft, other = _load_runs(base), _load_runs(cand)
+        for folder, runs in ((base, draft), (cand, other)):
+            if not runs:
+                raise SimConfigError(f"--compare: no plugin run in {str(folder)!r}")
+        result = compare(draft, other)
+        failed = _failed_criteria(cand)
+    except SimConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_REFUSED
+    except ValueError as exc:
+        print(f"error: --compare: {exc}", file=sys.stderr)
+        return EXIT_REFUSED
+    replaces = result.replaces and not failed
+    lines = [
+        f"base: {base}",
+        f"candidate: {cand}",
+        f"plugin runs compared: {len(draft)}",
+        f"comfort no worse: {result.comfort_ok}",
+        *(f"  worse: {text}" for text in result.worsened),
+        f"needless call, base: {result.needless_draft_s:.0f} s, candidate: "
+        f"{result.needless_other_s:.0f} s",
+        f"gain (mean over the seeds): {result.gain_s:.0f} s = {100 * result.gain_share:.1f} %, "
+        f"seed spread {result.seed_spread_s:.0f} s; gain counts: {result.gain}",
+        f"the candidate's own criteria: {'all pass' if not failed else 'FAIL'}",
+        *(f"  fails: {text}" for text in failed),
+        f"verdict: the candidate {'replaces' if replaces else 'does not replace'} the base",
+    ]
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "compare.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out / "spec.txt").write_text("argv: " + " ".join(arguments) + "\n", encoding="utf-8")
+    print(lines[-1])
+    return 0 if replaces else EXIT_FAILED
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    """The command line; the exit code: 0 pass, 1 a criterion fails, 2 refused, 3 stopped."""
+    """The command line; the exit code: 0 pass, 1 a criterion fails, 2 refused, 3 stopped, 4 no
+    plugin run judged."""
     arguments = list(sys.argv[1:] if argv is None else argv)
     try:
         args = _parser().parse_args(arguments)
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else EXIT_REFUSED
-    out: Path = args.out
+    out: Path | None = args.out
+    if out is None:
+        print("error: --out is required", file=sys.stderr)
+        return EXIT_REFUSED
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         print(f"error: --out {str(out)!r} — exists and is not an empty directory", file=sys.stderr)
+        return EXIT_REFUSED
+    if args.compare is not None:
+        if args.house is not None:
+            print("error: --compare makes no runs: give it without --house", file=sys.stderr)
+            return EXIT_REFUSED
+        return _compare_main(args.compare[0], args.compare[1], out, arguments)
+    if args.house is None:
+        print("error: --house is required (or --compare)", file=sys.stderr)
         return EXIT_REFUSED
     try:
         specs = _plan(args)
@@ -856,10 +1087,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         done.append(_Done(spec, metrics, trace))
 
     verdicts, notes = _judge_all(done)
+    if not verdicts:
+        notes.append("no plugin run was judged: nothing was checked against the criteria")
     _write_outputs(out, arguments, done, verdicts, notes, stopped)
     print(f"{len(done)} runs written to {out}" + (f"; stopped: {stopped}" if stopped else ""))
+    if not verdicts:
+        print("no plugin run was judged (exit 4)", file=sys.stderr)
     if stopped is not None:
         return EXIT_STOPPED
+    if not verdicts:
+        return EXIT_NO_FGD
     failed = any(not v.passed and not v.house_finding for _, vs in verdicts for v in vs)
     return EXIT_FAILED if failed else 0
 

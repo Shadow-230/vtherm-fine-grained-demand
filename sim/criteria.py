@@ -56,48 +56,96 @@ def _healthy(house: House) -> set[str]:
     return {zone.name for zone in house.zones if not zone.broken}
 
 
-def _comfort_faults(run: RunMetrics, house: House) -> list[str]:
+@dataclass(frozen=True, slots=True)
+class _Fault:
+    """One thing a criterion fails on: a zone (or a house-wide measure), with its measure."""
+
+    key: str
+    text: str
+    measure: float
+    tolerance: float
+    """The absolute part of the tolerance for being "no worse" than ``vt_count`` (60 s, 0.05 K)."""
+
+
+TIME_TOLERANCE_S = 60.0
+WORSE_SHARE = 0.05
+
+
+def _comfort_faults(run: RunMetrics, house: House) -> list[_Fault]:
     healthy = _healthy(house)
     return [
-        f"zone '{z.name}': {z.longest_cold_s:.0f} s more than {COMFORT_K} K short "
-        f"(limit {COMFORT_S:.0f} s)"
+        _Fault(
+            z.name,
+            f"zone '{z.name}': {z.longest_cold_s:.0f} s more than {COMFORT_K} K short "
+            f"(limit {COMFORT_S:.0f} s)",
+            z.longest_cold_s,
+            TIME_TOLERANCE_S,
+        )
         for z in run.zones
         if z.name in healthy and exceeds(z.longest_cold_s, COMFORT_S)
     ]
 
 
-def _served_faults(run: RunMetrics, house: House) -> list[str]:
+def _served_faults(run: RunMetrics, house: House) -> list[_Fault]:
     healthy = _healthy(house)
     return [
-        f"zone '{z.name}': {z.served} of {z.episodes} episodes served "
-        f"(worst wait {z.worst_wait_s:.0f} s)"
+        _Fault(
+            z.name,
+            f"zone '{z.name}': {z.served} of {z.episodes} episodes served "
+            f"(worst wait {z.worst_wait_s:.0f} s)",
+            z.worst_wait_s,
+            TIME_TOLERANCE_S,
+        )
         for z in run.zones
         if z.name in healthy and z.served < z.episodes
     ]
 
 
-def _bypass_faults(run: RunMetrics, own: bool) -> list[str]:
+def _bypass_faults(run: RunMetrics, own: bool) -> list[_Fault]:
     limit = BYPASS_S_PER_START * run.call_starts
     fire = run.bypass_fire_fgd_s if own else run.bypass_fire_defer_s
     unopen = run.call_unopen_fgd_s if own else run.call_unopen_defer_s
     faults = []
     if exceeds(fire, limit):
-        faults.append(f"burner fired {fire:.0f} s with no zone open (limit {limit:.0f} s)")
+        text = f"burner fired {fire:.0f} s with no zone open (limit {limit:.0f} s)"
+        faults.append(_Fault("fire", text, fire, TIME_TOLERANCE_S))
     if exceeds(unopen, limit):
-        faults.append(f"call on {unopen:.0f} s with no zone open (limit {limit:.0f} s)")
+        text = f"call on {unopen:.0f} s with no zone open (limit {limit:.0f} s)"
+        faults.append(_Fault("unopen", text, unopen, TIME_TOLERANCE_S))
     return faults
 
 
-def _flicker_faults(run: RunMetrics, own: bool) -> list[str]:
+def _flicker_faults(run: RunMetrics, own: bool) -> list[_Fault]:
     faults = [
-        f"zone '{z.name}': {z.chatter} request spells under the chatter limit"
+        _Fault(
+            z.name,
+            f"zone '{z.name}': {z.chatter} request spells under the chatter limit",
+            float(z.chatter),
+            0.0,
+        )
         for z in run.zones
         if z.chatter > 0
     ]
     spells = run.short_spells_fgd if own else run.short_spells_defer
     if spells > 0:
-        faults.append(f"{spells} call spells under the chatter limit")
+        text = f"{spells} call spells under the chatter limit"
+        faults.append(_Fault("calls", text, float(spells), 0.0))
     return faults
+
+
+def _house_finding(own: list[_Fault], base: list[_Fault]) -> bool:
+    """A failure is a house finding only zone by zone, where ``vt_count`` fails as well and the
+    plugin is no worse there than ``vt_count`` plus max(5 %, 60 s / 0.05 K) (D-26)."""
+    if not own:
+        return False
+    by_key = {fault.key: fault for fault in base}
+    for fault in own:
+        twin = by_key.get(fault.key)
+        if twin is None:
+            return False
+        if exceeds(fault.measure, twin.measure + max(WORSE_SHARE * twin.measure, fault.tolerance)):
+            return False
+    return True
 
 
 def _needless_total(run: RunMetrics) -> float:
@@ -130,10 +178,13 @@ def better_baseline(baselines: Mapping[str, RunMetrics], house: House) -> str:
     return min(keeping, key=lambda name: baselines[name].gas_kwh)
 
 
-def _verdict(criterion: Criterion, faults: list[str], also: bool, none: str) -> Verdict:
+def _verdict(
+    criterion: Criterion, faults: Sequence[str | _Fault], also: bool, none: str
+) -> Verdict:
     if not faults:
         return Verdict(criterion, True, False, none)
-    return Verdict(criterion, False, also, "; ".join(faults))
+    texts = [fault if isinstance(fault, str) else fault.text for fault in faults]
+    return Verdict(criterion, False, also, "; ".join(texts))
 
 
 def judge(
@@ -153,7 +204,7 @@ def judge(
         _verdict(
             Criterion.SERVED,
             served,
-            bool(served) and bool(_served_faults(ref, house)),
+            _house_finding(served, _served_faults(ref, house)),
             "every servable episode served",
         )
     )
@@ -162,7 +213,7 @@ def judge(
         _verdict(
             Criterion.COMFORT,
             comfort,
-            bool(comfort) and bool(_comfort_faults(ref, house)),
+            _house_finding(comfort, _comfort_faults(ref, house)),
             "no zone more than 0.5 K short for over an hour",
         )
     )
@@ -171,7 +222,7 @@ def judge(
         _verdict(
             Criterion.NO_BYPASS,
             bypass,
-            bool(bypass) and bool(_bypass_faults(ref, False)),
+            _house_finding(bypass, _bypass_faults(ref, False)),
             "no call or burn on a shut system beyond the tolerance",
         )
     )
@@ -182,9 +233,10 @@ def judge(
     share, seconds = NEEDLESS_TOLERANCE
     allowed = lowest + max(share * lowest, seconds)
     needless: list[str] = []
-    if exceeds(fgd.needless_fgd_s, allowed):
+    own_needless = _needless_total(fgd)
+    if exceeds(own_needless, allowed):
         needless.append(
-            f"{fgd.needless_fgd_s:.0f} s of needless call against {lowest:.0f} s of the "
+            f"{own_needless:.0f} s of needless call against {lowest:.0f} s of the "
             f"baselines that keep comfort (allowed {allowed:.0f} s)"
         )
     verdicts.append(_verdict(Criterion.NEEDLESS, needless, False, "no more needless call"))
@@ -194,7 +246,7 @@ def judge(
         _verdict(
             Criterion.FLICKER,
             flicker,
-            bool(flicker) and bool(_flicker_faults(ref, False)),
+            _house_finding(flicker, _flicker_faults(ref, False)),
             "no chatter",
         )
     )
@@ -304,8 +356,9 @@ def _zone_worse(key: Key, draft: ZoneMetrics, other: ZoneMetrics) -> list[str]:
 def compare(draft: Sequence[RunMetrics], other: Sequence[RunMetrics]) -> Comparison:
     """D-12 on the plugin's runs of a draft value and of another, over the same cells: comfort no
     worse than the draft's by more than max(5 %, 60 s or 0.05 K) in any measure of any zone, and a
-    gain in the total ``needless_fgd_s`` of at least 10 % that is also over the seed spread (the
-    largest difference between the seeds' gains). ``ValueError`` when the cells differ."""
+    gain in the total needless call (``needless_fgd_s`` + ``needless_defer_s``) of at least 10 %
+    that is also over the seed spread (the largest difference between the seeds' gains).
+    ``ValueError`` when the cells differ."""
     before = _index(draft, "draft")
     after = _index(other, "other")
     if before.keys() != after.keys():
@@ -318,8 +371,8 @@ def compare(draft: Sequence[RunMetrics], other: Sequence[RunMetrics]) -> Compari
         for zone in run.zones:
             worsened.extend(_zone_worse(key, zone, twins[zone.name]))
         pair = per_seed.setdefault(key[5], [0.0, 0.0])
-        pair[0] += run.needless_fgd_s
-        pair[1] += twin.needless_fgd_s
+        pair[0] += _needless_total(run)
+        pair[1] += _needless_total(twin)
     seeds = len(per_seed)
     draft_total = sum(pair[0] for pair in per_seed.values())
     other_total = sum(pair[1] for pair in per_seed.values())

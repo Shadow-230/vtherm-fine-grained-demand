@@ -57,7 +57,9 @@ class Actuator(StrEnum):
     TRV = "trv"
     """A motorised valve head: moves at 1 / ``travel_s`` per second."""
     THERMAL = "thermal"
-    """A thermal actuator: the relay's state ``travel_s`` earlier, a dead time each way."""
+    """A thermal (wax) actuator: its state rises by 1 / ``travel_s`` per second while the relay
+    powers it and falls at the same rate while not, so a pulse shorter than ``travel_s`` opens it
+    only partly."""
     DIRECT = "direct"
     """Follows the command at once."""
 
@@ -167,6 +169,8 @@ class Boiler:
     loss_w_k: float = 5.0
     efficiency: float = 0.9
     start_loss_s: float = 2.5
+    overrun_s: float = 180.0
+    """How long the pump runs on after the boiler is called no more and the burner has stopped."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,6 +328,7 @@ def _check_boiler(house: House) -> None:
     _non_negative("boiler", name, "loss_w_k", boiler.loss_w_k)
     _positive("boiler", name, "efficiency", boiler.efficiency)
     _non_negative("boiler", name, "start_loss_s", boiler.start_loss_s)
+    _non_negative("boiler", name, "overrun_s", boiler.overrun_s)
 
 
 def time_constants(house: House) -> list[tuple[str, float]]:
@@ -598,9 +603,11 @@ def step_physics(
     outdoor: float,
     t_s: float,
     dt_s: float,
+    pump: bool = True,
 ) -> Flows:
     """Advance the house by ``dt_s`` (mutates ``physics``): the emitters' physical positions, the
-    burner's output and the outdoor temperature are what the step is given."""
+    burner's output and the outdoor temperature are what the step is given. With the pump off no
+    water reaches the emitters, whatever their valves."""
     tables = _tables(house)
     spaces_c, emitters_c = physics.spaces_c, physics.emitters_c
     water = physics.water_c
@@ -611,6 +618,8 @@ def step_physics(
     new_emitters: dict[str, float] = {}
     for emitter in tables.emitters:
         fraction = flow_fraction(positions.get(emitter.name, 0.0), emitter.cold, emitter.stuck)
+        if not pump:
+            fraction = 0.0
         if fraction > 0.0 and emitter.zone:
             open_zones.add(emitter.zone)
         supply = water if emitter.supply is None or water < emitter.supply else emitter.supply
