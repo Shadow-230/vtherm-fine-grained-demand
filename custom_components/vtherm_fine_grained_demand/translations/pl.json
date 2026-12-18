@@ -374,7 +374,7 @@
         "step": {
           "pick": {
             "title": "Nie znaleziono czujnika kotła Versatile Thermostat",
-            "description": "Wtyczka porównuje swoją odpowiedź z tym, co robi kocioł centralny Versatile Thermostat, a własnego czujnika kotła Versatile Thermostat brakuje. Najlepiej: włącz kocioł centralny w konfiguracji centralnej Versatile Thermostat — jego czujnik wtedy się pojawi, a ta naprawa zniknie sama. Jeśli kotłem przełącza coś innego, wskaż tu encję, która pokazuje, kiedy kocioł grzeje (włączona/wyłączona). Wtyczka tylko ją odczytuje i raz się restartuje, żeby jej użyć. Wybierz uważnie: w tej wersji wyboru nie da się później zmienić ani wyczyścić bez usunięcia wtyczki.",
+            "description": "Wtyczka porównuje swoją odpowiedź z tym, co robi kocioł centralny Versatile Thermostat, a własnego czujnika kotła Versatile Thermostat brakuje. Najlepiej: włącz kocioł centralny w konfiguracji centralnej Versatile Thermostat — jego czujnik wtedy się pojawi, a ta naprawa zniknie sama. Jeśli kotłem przełącza coś innego, wskaż tu encję, która pokazuje, kiedy kocioł grzeje (włączona/wyłączona). Wtyczka tylko ją odczytuje i raz uruchamia się ponownie, żeby jej użyć. Wybierz uważnie: w tej wersji działającego wyboru nie da się zmienić; czyści go dopiero usunięcie wtyczki. Jeśli wybrana encja zniknie albo przestanie podawać stan, ta naprawa wróci i pozwoli wybrać ponownie.",
             "data": {
               "entity_id": "Encja stanu kotła"
             },
