@@ -110,6 +110,9 @@ class VtCentral:
     central_mode_found: bool
     """The select exists, enabled, in the entity registry; True also when the registry cannot be
     read (then ``central_mode`` is None: unknown, not absent)."""
+    boiler_restored: bool = False
+    """The picked entity's state is Home Assistant's "restored" placeholder: registered, but no
+    integration provides it (not really there). False for VT's own sensor and without a pick."""
 
 
 def _registry(hass: HomeAssistant) -> er.EntityRegistry | None:
@@ -227,6 +230,7 @@ def read_central(hass: HomeAssistant, picked: str | None = None) -> VtCentral:
 
     boiler_id = _entity_id(registry, "binary_sensor", BOILER_UNIQUE_ID)
     boiler_state: State | None = None
+    restored = False
     if boiler_id is not None and registry is not None and _enabled(registry, boiler_id) is True:
         boiler_state = _state(hass, boiler_id)
     if boiler_id is not None and _really_there(boiler_state):
@@ -234,6 +238,7 @@ def read_central(hass: HomeAssistant, picked: str | None = None) -> VtCentral:
     elif isinstance(picked, str) and picked:
         source, boiler_id = BoilerSource.PICKED, picked
         boiler_state = _state(hass, boiler_id)
+        restored = boiler_state is not None and not _really_there(boiler_state)
     else:
         source, boiler_id, boiler_state = BoilerSource.MISSING, None, None
     try:
@@ -278,6 +283,7 @@ def read_central(hass: HomeAssistant, picked: str | None = None) -> VtCentral:
         power_threshold=_threshold(hass, registry, POWER_THRESHOLD_UNIQUE_ID),
         central_mode=central_mode,
         central_mode_found=mode_found,
+        boiler_restored=restored,
     )
 
 

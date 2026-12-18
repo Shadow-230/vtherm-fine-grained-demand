@@ -178,11 +178,13 @@ def _house(snapshot: Snapshot) -> list[tuple[IssueKey, bool | None, Mapping[str,
     elif loaded and registration is Registration.REGISTERED:
         vt_unsupported = False
 
+    # VT's boiler state read from nowhere, or from a pick that is not really there (no state, or
+    # Home Assistant's "restored" placeholder): the repair, whose flow then replaces the pick.
     boiler_missing: bool | None = None
     if loaded:
-        boiler_missing = (
-            central.boiler_source is not BoilerSource.FOUND
-            and central.boiler is BoilerState.MISSING
+        boiler_missing = central.boiler_source is BoilerSource.MISSING or (
+            central.boiler_source is BoilerSource.PICKED
+            and (central.boiler is BoilerState.MISSING or central.boiler_restored)
         )
 
     not_configured: bool | None = None
