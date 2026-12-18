@@ -257,13 +257,21 @@ def read_central(hass: HomeAssistant, picked: str | None = None) -> VtCentral:
     )
 
 
-def threshold_off(value: float | None) -> bool | None:
+def threshold_off(value: object) -> bool | None:
     """Whether one of VT's boiler thresholds is off as VT reads it: VT truncates each threshold
-    to an integer and treats 0 as "this criterion off", so ``0 ≤ value < 1`` is off. None when
-    the value is not known; a value below 0 is outside VT's range and is not called off."""
-    if value is None:
+    to an integer and treats 0 as "this criterion off", so ``0 ≤ value < 1`` is off. None — no
+    verdict — when the value is not a finite number (None, a bool, text, NaN, infinity, an int
+    too large for a float); a value below 0 is outside VT's range and is not called off. Never
+    raises."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    return 0 <= value < 1
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    if not math.isfinite(number):
+        return None
+    return 0.0 <= number < 1.0
 
 
 def central_mode_entity_id(hass: HomeAssistant) -> str | None:
