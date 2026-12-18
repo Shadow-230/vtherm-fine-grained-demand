@@ -1,7 +1,7 @@
 """The parameters of a zone and of the house: cautious defaults, and every value checked.
 
-Written from plan-0.1 items B and C (§6.1), not from the code. The values are drafts until the
-simulator (P3): the defaults below are the plan's, and a change of a draft changes them here too.
+Written from plan-0.1 items B and C (§6.1), not from the code. The defaults below are the values
+the owner chose in D-35 (D7), after the simulator (P3); `ReadingParams` stays a draft until P6.
 """
 
 from __future__ import annotations
@@ -63,6 +63,8 @@ CHECK_FIELDS = (
     "rogue_hold_s",
     "rogue_min_run_s",
     "rogue_reset_run_s",
+    "rogue_on",
+    "rogue_off",
     "never_s",
 )
 
@@ -70,22 +72,22 @@ ZONE_DEFAULTS: dict[str, Any] = {
     "weight": 1.0,
     "request_on": 0.95,
     "request_off": 0.10,
-    "wait_on_k": 0.5,
-    "wait_off_k": 0.3,
-    "wait_s": 1200.0,
-    "lasting": True,
+    "wait_on_k": 0.3,
+    "wait_off_k": 0.15,
+    "wait_s": 600.0,
+    "lasting": False,
     "lasting_on": 0.30,
-    "lasting_off": 0.10,
+    "lasting_off": 0.20,
     "partial_shortfall": True,
-    "partial_on_k": 0.3,
-    "partial_off_k": 0.1,
+    "partial_on_k": 0.25,
+    "partial_off_k": 0.2,
     "power_short_on_k": 0.1,
     "power_short_off_k": 0.0,
-    "persist_s": 300.0,
-    "opening_s": 0.0,
-    "level2_shortfall_k": 1.0,
-    "level3_shortfall_k": 2.0,
-    "level_s": 300.0,
+    "persist_s": 120.0,
+    "opening_s": 180.0,
+    "level2_shortfall_k": 2.0,
+    "level3_shortfall_k": 3.0,
+    "level_s": 120.0,
     "level_release_k": 0.3,
     "settle_max_s": 3600.0,
 }
@@ -94,7 +96,7 @@ HOUSE_DEFAULTS: dict[str, Any] = {
     "call_off": 0.0,
     "power_on_w": None,
     "power_off_w": None,
-    "persist_s": 300.0,
+    "persist_s": 180.0,
     "start_delay_s": 0.0,
 }
 CHECK_DEFAULTS: dict[str, Any] = {
@@ -102,6 +104,8 @@ CHECK_DEFAULTS: dict[str, Any] = {
     "rogue_hold_s": 3600.0,
     "rogue_min_run_s": 144000.0,
     "rogue_reset_run_s": 1440000.0,
+    "rogue_on": 0.95,  # G36's reset request: the zone's valve over 95 % ...
+    "rogue_off": 0.85,  # ... held until it is under 85 % (D-29)
     "never_s": 7200.0,
 }
 
@@ -151,11 +155,31 @@ def test_the_defaults_are_valid() -> None:
     assert check_errors(CheckParams()) == []
 
 
-def test_the_defaults_are_the_draft_values() -> None:
-    """The values plan-0.1 starts from, to be settled in the simulator (P3): every field."""
+def test_the_defaults_are_the_owners_values() -> None:
+    """D-35: the values the owner chose after the simulator's runs (P3) and the literature, every
+    field of the three classes."""
     assert dataclasses.asdict(ZoneParams()) == ZONE_DEFAULTS
     assert dataclasses.asdict(HouseParams()) == HOUSE_DEFAULTS
     assert dataclasses.asdict(CheckParams()) == CHECK_DEFAULTS
+
+
+def test_the_chosen_defaults_keep_every_pair_ordered() -> None:
+    """D-35's values: each "off" limit under its "on" one, grade 3 over grade 2 over the release,
+    the wait no further below than grade 2, the persistence and the opening inside their ranges —
+    and no field of the three classes named by the checks."""
+    zone = ZoneParams()
+    assert zone.request_off < zone.request_on
+    assert zone.wait_off_k < zone.wait_on_k <= zone.level2_shortfall_k
+    assert zone.lasting_off < zone.lasting_on
+    assert zone.partial_off_k < zone.partial_on_k
+    assert zone.power_short_off_k < zone.power_short_on_k
+    assert zone.level_release_k < zone.level2_shortfall_k < zone.level3_shortfall_k
+    assert HouseParams().call_off < HouseParams().call_on
+    assert CheckParams().rogue_off < CheckParams().rogue_on
+    assert CheckParams().rogue_min_run_s < CheckParams().rogue_reset_run_s
+    for owner, check in ((ZoneParams, zone_errors), (HouseParams, house_errors)):
+        assert check(owner()) == []
+    assert check_errors(CheckParams()) == []
 
 
 def test_the_three_classes_list_exactly_the_contracts_fields_in_order() -> None:
@@ -164,7 +188,7 @@ def test_the_three_classes_list_exactly_the_contracts_fields_in_order() -> None:
     assert tuple(field.name for field in dataclasses.fields(CheckParams)) == CHECK_FIELDS
     assert len(ZONE_FIELDS) == 21
     assert len(HOUSE_FIELDS) == 6
-    assert len(CHECK_FIELDS) == 5
+    assert len(CHECK_FIELDS) == 7  # D-29: the reset request's start and end
 
 
 def test_the_renamed_fields_have_no_alias() -> None:
@@ -188,7 +212,7 @@ def test_the_rogue_window_is_gone_with_no_alias() -> None:
 
 @pytest.mark.parametrize("name", CHECK_FIELDS)
 def test_the_flags_settings_are_no_longer_in_the_house_with_no_alias(name: str) -> None:
-    """C-19: the five settings of the flags live in ``CheckParams``; ``HouseParams`` has none of
+    """C-19: the seven settings of the flags live in ``CheckParams``; ``HouseParams`` has none of
     them, and a wrong one cannot stop a decision."""
     with pytest.raises(TypeError):
         HouseParams(**{name: CHECK_DEFAULTS[name]})
@@ -307,6 +331,9 @@ def test_a_zone_flag_is_valid(field: str, value: bool) -> None:
 
 # --- a zone: contradictions --------------------------------------------------------------------
 
+GRADES_1_2: dict[str, Any] = {"level2_shortfall_k": 1.0, "level3_shortfall_k": 2.0}
+"""The grades the plan's draft started from (before D-35), pinned for the rules' edges."""
+
 
 @pytest.mark.parametrize(
     ("changes", "errors"),
@@ -322,13 +349,21 @@ def test_a_zone_flag_is_valid(field: str, value: bool) -> None:
         ({"power_short_on_k": 0.1, "power_short_off_k": 0.5}, ["power_short_off_k"]),
         ({"level2_shortfall_k": 2.0, "level3_shortfall_k": 2.0}, ["level3_shortfall_k"]),
         ({"level2_shortfall_k": 2.0, "level3_shortfall_k": 1.5}, ["level3_shortfall_k"]),
-        ({"level_release_k": 1.0}, ["level_release_k"]),
-        ({"level_release_k": 1.5}, ["level_release_k"]),
-        ({"wait_on_k": 1.5}, ["wait_on_k"]),
+        # the release and the wait against grade 2: the rule's mechanics, pinned at a grade 2 of
+        # 1 K (not the default's 2 K, D-35), where the wait's range can go over it
+        ({**GRADES_1_2, "level_release_k": 1.0}, ["level_release_k"]),
+        ({**GRADES_1_2, "level_release_k": 1.5}, ["level_release_k"]),
+        ({**GRADES_1_2, "wait_on_k": 1.5}, ["wait_on_k"]),
         # at the edge of a contradiction, on its valid side
-        ({"wait_on_k": 1.0}, []),
-        ({"level_release_k": 0.99}, []),
-        ({"level3_shortfall_k": 1.01}, []),
+        ({**GRADES_1_2, "wait_on_k": 1.0}, []),
+        ({**GRADES_1_2, "level_release_k": 0.99}, []),
+        ({**GRADES_1_2, "level3_shortfall_k": 1.01}, []),
+        # the same edges against the default grades (2 K, 3 K)
+        ({"level_release_k": 2.0}, ["level_release_k"]),
+        ({"level_release_k": 1.99}, []),
+        ({"wait_on_k": 2.0}, []),
+        ({"level3_shortfall_k": 2.0}, ["level3_shortfall_k"]),
+        ({"level3_shortfall_k": 2.01}, []),
     ],
 )
 def test_contradictory_zone_values_name_one_field(
@@ -613,6 +648,8 @@ CHECK_RANGES: dict[str, tuple[float, float]] = {
     "rogue_hold_s": (0.0, 86400.0),
     "rogue_min_run_s": (0.0, 3600000.0),
     "rogue_reset_run_s": (3600.0, 3600000.0),
+    "rogue_on": (0.5, 1.0),
+    "rogue_off": (0.5, 1.0),  # D-30: an end near 0 would rebuild the plant request D-29 removes
     "never_s": (600.0, 86400.0),
 }
 # What else must change for an end to be valid: None where no valid house has that value (the
@@ -622,6 +659,11 @@ CHECK_ENDS: dict[str, tuple[dict[str, Any] | None, dict[str, Any] | None]] = {
     "rogue_hold_s": ({}, {}),
     "rogue_min_run_s": ({}, None),
     "rogue_reset_run_s": ({"rogue_min_run_s": 0.0}, {}),
+    # both ends range 0.5 – 1.0 and the end must stay under the start: no valid band has the
+    # start at 0.5 (nothing under it) or the end at 1.0 (nothing over it); the contradiction names
+    # the end in both cases
+    "rogue_on": (None, {}),
+    "rogue_off": ({}, None),
     "never_s": ({}, {}),
 }
 
@@ -659,8 +701,21 @@ def test_a_wrong_check_number_is_named_alone(field: str, value: Any) -> None:
 def test_a_check_numbers_low_end_is_valid(field: str) -> None:
     low = CHECK_RANGES[field][0]
     changes = CHECK_ENDS[field][0]
-    assert changes is not None
+    if changes is None:
+        # a band that starts at 0.5 has no end under it: the contradiction names the end
+        assert check_errors(replace(CheckParams(), **{field: low})) == ["rogue_off"]
+        return
     assert check_errors(replace(CheckParams(), **changes, **{field: low})) == []
+
+
+@pytest.mark.parametrize("field", ["rogue_on", "rogue_off"])
+def test_a_band_end_just_under_a_half_is_refused_and_a_half_accepted(field: str) -> None:
+    """D-30: both the start and the end of the rogue band range 0.5 to 1.0."""
+    assert check_errors(replace(CheckParams(), **{field: 0.49})) == [field]
+    assert check_errors(replace(CheckParams(), **{field: math.nextafter(0.5, 0.0)})) == [field]
+    assert check_errors(replace(CheckParams(), rogue_on=0.75, rogue_off=0.5)) == []
+    assert check_errors(replace(CheckParams(), rogue_on=1.0, rogue_off=0.5)) == []
+    assert check_errors(replace(CheckParams(), rogue_on=0.5, rogue_off=0.5)) == ["rogue_off"]
 
 
 @pytest.mark.parametrize("field", CHECK_RANGES)
@@ -674,11 +729,10 @@ def test_a_check_numbers_high_end_is_valid_or_a_contradiction(field: str) -> Non
     assert check_errors(replace(CheckParams(), **changes, **{field: high})) == []
 
 
-@pytest.mark.parametrize("field", CHECK_RANGES)
+@pytest.mark.parametrize("field", [name for name in CHECK_RANGES if name != "rogue_off"])
 def test_a_check_number_may_be_a_whole_number(field: str) -> None:
-    changes = CHECK_ENDS[field][0]
-    assert changes is not None
-    value = 1 if field == "rogue_share" else int(CHECK_RANGES[field][0])
+    changes = CHECK_ENDS[field][0] or {}  # the band's start has none: its default end is valid
+    value = 1 if field in ("rogue_share", "rogue_on") else int(CHECK_RANGES[field][0])
     assert check_errors(replace(CheckParams(), **changes, **{field: value})) == []
 
 
@@ -731,6 +785,55 @@ def test_both_run_fields_wrong_are_each_named_once_without_a_contradiction(
     assert check_errors(replace(CheckParams(), **changes)) == errors
 
 
+def test_the_rogue_check_counts_the_reset_request_standard_values() -> None:
+    """D-29: the rogue check reads the zone's demand, on over 95 %, held until under 85 %."""
+    assert CheckParams().rogue_on == 0.95
+    assert CheckParams().rogue_off == 0.85
+    assert check_errors(CheckParams()) == []
+
+
+@pytest.mark.parametrize(
+    ("on", "off", "errors"),
+    [
+        # the end of the band must be under its start: equal is wrong, one step under is valid
+        (0.875, 0.875, ["rogue_off"]),
+        (0.875, 0.9375, ["rogue_off"]),
+        (0.875, 0.8125, []),
+        (0.5, 0.5, ["rogue_off"]),
+        (0.5, 0.4375, ["rogue_off"]),  # D-30: the end ranges 0.5 – 1.0 as well
+        (0.5, 0.0, ["rogue_off"]),
+        (1.0, 1.0, ["rogue_off"]),
+        (1.0, 0.9375, []),
+        (0.95, 0.85, []),  # the defaults
+    ],
+)
+def test_the_end_of_the_rogue_band_must_be_under_its_start(
+    on: float, off: float, errors: list[str]
+) -> None:
+    assert check_errors(replace(CheckParams(), rogue_on=on, rogue_off=off)) == errors
+
+
+@pytest.mark.parametrize(
+    ("on", "off", "errors"),
+    [
+        # a contradiction is judged only when both fields are valid: no double naming
+        (0.25, 0.875, ["rogue_on"]),  # a wrong start; the end is fine alone
+        (0.9375, -0.125, ["rogue_off"]),  # a wrong end; the start is fine alone
+        (0.25, -0.125, ["rogue_on", "rogue_off"]),
+        (math.nan, math.nan, ["rogue_on", "rogue_off"]),
+        ("x", None, ["rogue_on", "rogue_off"]),
+        (True, False, ["rogue_on", "rogue_off"]),
+        (10**400, -(10**400), ["rogue_on", "rogue_off"]),
+        (math.inf, 0.5, ["rogue_on"]),
+        (0.9375, math.nan, ["rogue_off"]),
+    ],
+)
+def test_both_rogue_band_fields_wrong_are_each_named_once_without_a_contradiction(
+    on: Any, off: Any, errors: list[str]
+) -> None:
+    assert check_errors(replace(CheckParams(), rogue_on=on, rogue_off=off)) == errors
+
+
 def test_the_house_errors_stand_in_the_house_order_with_the_start_delay_last() -> None:
     params = replace(HouseParams(), start_delay_s=-1.0, persist_s=-1.0, call_off=-1.0)
     assert house_errors(params) == ["call_off", "persist_s", "start_delay_s"]
@@ -740,6 +843,8 @@ def test_each_check_error_is_named_once_in_field_order() -> None:
     """Negative: everything wrong at once — each field once, in the order the dataclass lists."""
     params = CheckParams(
         never_s=0.0,
+        rogue_off=-1.0,
+        rogue_on=0.0,
         rogue_reset_run_s=0.0,
         rogue_min_run_s=-1.0,
         rogue_hold_s=-1.0,
@@ -989,7 +1094,9 @@ def test_the_ends_field_range_gives_are_accepted_or_a_contradiction(case: RangeC
     assert found is not None
     check = CHECKS[case.owner]
     # level 2 at the top of its range leaves no room for level 3: the contradiction names that
-    named = "level3_shortfall_k" if case.name == "level2_shortfall_k" else case.name
+    # and a rogue band that starts at its low end has no end under it: the contradiction names that
+    contradiction = {"level2_shortfall_k": "level3_shortfall_k", "rogue_on": "rogue_off"}
+    named = contradiction.get(case.name, case.name)
     for end, changes in ((found[0], case.low_changes), (found[1], case.high_changes)):
         if changes is None:
             assert named in check(replace(case.owner(), **{case.name: end}))

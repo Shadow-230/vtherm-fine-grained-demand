@@ -342,7 +342,7 @@
             "name": "Znana od pełnego cyklu"
           },
           "asking_share": {
-            "name": "Udział czasu, gdy prosiła o ciepło (%)"
+            "name": "Udział czasu z pełnym zapotrzebowaniem (%)"
           },
           "rogue": {
             "name": "Prosi o ciepło niemal bez przerwy"
@@ -437,7 +437,7 @@
         "step": {
           "confirm": {
             "title": "Strefa {zone} ciągle prosi o ciepło",
-            "description": "Strefa {zone} prosiła o ciepło przez {share} % swojego czasu pracy w ciągu {hours} godz. Możliwe przyczyny: nastawa za wysoka dla strefy, za mały grzejnik, czujnik w zimnym lub przewiewnym miejscu. W decyzji nic się nie zmienia. Gdy usuniesz przyczynę, potwierdź: wtyczka zacznie liczyć czas strefy od zera."
+            "description": "Strefa {zone} miała pełne zapotrzebowanie przez {share} % swojego czasu pracy w ciągu {hours} godz.: ciągle prosi o więcej ciepła, niż dostaje. Możliwe przyczyny: nastawa za wysoka dla strefy, za mały grzejnik, zawór, który się nie otwiera (zablokowany w pozycji zamkniętej, uszkodzony siłownik), czujnik w zimnym lub przewiewnym miejscu. W decyzji nic się nie zmienia. Gdy usuniesz przyczynę, potwierdź: wtyczka zacznie liczyć czas strefy od zera."
           }
         },
         "abort": {

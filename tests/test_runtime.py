@@ -975,7 +975,9 @@ INVALID_OPTIONS = [
     ({"house": {"power_off_w": 2000.0}}, ("house.power_off_w",)),
     ({"house": {"persist_s": 0.0, "start_delay_s": 60.0}}, ("house.start_delay_s",)),
     ({"zone": {"lasting": 1, "wait_min": 10}}, ("zone.lasting", "zone.wait_min")),
-    ({"zone": {"wait_on_k": 1.5}}, ("zone.wait_on_k",)),
+    # (D-35: the default grade is 2 K, the wait's own top, so no stored wait is "above the grade"
+    # any more; the wait's release above its start is the contradiction left)
+    ({"zone": {"wait_on_k": 0.4, "wait_off_k": 0.45}}, ("zone.wait_off_k",)),
 ]
 
 # plan §6.2.3: the stored fields a check names are dropped (back at their defaults) and the rest
@@ -985,6 +987,7 @@ INVALID_OPTIONS = [
 KEPT_WITH_THE_REFUSED_DROPPED: dict[int, Settings] = {
     5: Settings(zone=replace(ZoneParams(), request_on=0.5)),
     8: Settings(house=replace(HouseParams(), persist_s=0.0)),
+    10: Settings(zone=replace(ZoneParams(), wait_on_k=0.4)),
 }
 
 
@@ -1002,7 +1005,7 @@ KEPT_WITH_THE_REFUSED_DROPPED: dict[int, Settings] = {
         "stop-without-start",
         "delay-without-hold",
         "flag-and-form-key",
-        "above-the-grade",
+        "release-above-the-wait",
     ],
 )
 async def test_stored_options_the_core_refuses_are_replaced_by_the_defaults_and_logged_once(
@@ -2572,6 +2575,67 @@ async def test_the_zone_asks_again_from_zero_after_a_reset_not_from_the_old_tota
     assert zone.asking_share is not None
     assert zone.asking_share <= 1.0
     assert zone.run_s < KEEPING["run_s"]  # counted again from zero, not from the old totals
+
+
+async def latched_house(home: Home, on_percent: float) -> FgdRuntime:
+    """z1 open and at the given demand, the default checks, run for a while past the start."""
+    home.vt()
+    home.add_boiler("off")
+    home.add_zone("z1", on_percent=on_percent)
+    runtime = await home.start()
+    home.link("z1")
+    await home.advance(SETTLED_S + 120)
+    return runtime
+
+
+async def test_after_a_reset_a_zone_still_at_full_demand_counts_asking_time_at_once(
+    home: Home,
+) -> None:
+    """The latch is kept (G36's reset request: over 95 %): the next interval is asking time, so
+    the share is whole from the first tick, not zero until the demand is seen again."""
+    runtime = await latched_house(home, 1.0)
+    assert view(runtime, "z1").asking_share is not None
+    assert runtime.reset_rogue("z1") is True
+    assert view(runtime, "z1").run_s == 0.0  # the totals restart from zero
+    await home.advance(60)
+    totals = zone_totals(runtime, "z1")
+    assert 0.0 < totals["run_s"] <= 60.0 + TICK.total_seconds()
+    assert totals["asked_s"] == pytest.approx(totals["run_s"])
+    assert view(runtime, "z1").asking_share == pytest.approx(1.0)
+
+
+async def test_after_a_reset_a_zone_latched_and_now_between_85_and_95_percent_asks_at_once(
+    home: Home,
+) -> None:
+    """The latch (set over 95 %, released under 85 %) is kept by the reset: a zone at 90 % that
+    was latched before it counts asking time at once, with its totals restarted from zero."""
+    runtime = await latched_house(home, 1.0)
+    home.fakes["z1"].on_percent = 0.9  # between the release and the start: the latch holds
+    await home.advance(120)
+    before = zone_totals(runtime, "z1")
+    assert before["asked_s"] > 0.0  # it asked while it was at full demand and after
+    assert runtime.reset_rogue("z1") is True
+    zone = view(runtime, "z1")
+    assert (zone.run_s, zone.asking_share) == (0.0, None)
+    await home.advance(60)
+    totals = zone_totals(runtime, "z1")
+    assert 0.0 < totals["run_s"] <= 60.0 + TICK.total_seconds()
+    assert totals["asked_s"] == pytest.approx(totals["run_s"])
+    assert totals["run_s"] < before["run_s"]
+
+
+async def test_after_a_reset_a_zone_that_was_never_latched_in_that_band_asks_nothing(
+    home: Home,
+) -> None:
+    """Negative: at 90 % from the start the latch was never set; the reset does not set it: the
+    zone runs and its asking time stays zero."""
+    runtime = await latched_house(home, 0.9)
+    assert zone_totals(runtime, "z1")["asked_s"] == 0.0
+    assert runtime.reset_rogue("z1") is True
+    await home.advance(60)
+    totals = zone_totals(runtime, "z1")
+    assert totals["run_s"] > 0.0
+    assert totals["asked_s"] == 0.0
 
 
 async def test_a_reset_is_logged_at_info_with_the_zones_title(

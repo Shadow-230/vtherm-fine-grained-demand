@@ -4,9 +4,9 @@ boiler timer: the boiler's run times are Smart Boiler's or the boiler's own.
 
 Written from plan-0.1 item B (§5, §6.3, §8.3) and item C (§5, §6.3, §8.3: the start-up gate, the
 resume delay, the explanation), not from the code. Every limit is a draft until the simulator (P3):
-the cases run at the plan's default values (call on 1, off 0; power pair 1000 / 600 W; persistence
-300 s; no start delay). Times are in seconds. B's cases start from a house whose gate is open
-(``HouseState(started=True)``) unless a case is about the gate.
+the cases run at pinned values (call on 1, off 0; power pair 1000 / 600 W; persistence 300 s, the
+draft before D-35; no start delay). Times are in seconds. B's cases start from a house whose gate
+is open (``HouseState(started=True)``) unless a case is about the gate.
 """
 
 from __future__ import annotations
@@ -51,7 +51,9 @@ from custom_components.vtherm_fine_grained_demand.core.zone import (
     step_zone,
 )
 
-P = HouseParams()
+P = HouseParams(persist_s=300.0)
+"""The house values the plan's draft started from (before D-35: the persistence 300 s, the
+defaults' is 180 s), pinned: the cases judge the persistence's mechanics in minutes of their own."""
 POWER = replace(P, power_on_w=1000.0, power_off_w=600.0)
 STARTED = HouseState(started=True)
 DIRTY = HouseState(
@@ -545,7 +547,8 @@ def test_an_unknown_opening_for_the_persistence_starts_the_call_afresh(
 
 def zone_result(**changes: Any) -> ZoneResult:
     """What ``step_zone`` says of a zone at 0.9 demand and 1 K short, its emitter reading open
-    (at its first step: 0.9 is under the demand limit, so it asks for nothing itself)."""
+    (at its first step: 0.9 is under the demand limit, so it asks for nothing itself). The opening
+    is pinned at 0 s, the draft's: the zone counts at once, whatever the plugin's default delay."""
     given = ZoneInput(
         heating_allowed=True,
         window_open=False,
@@ -556,7 +559,7 @@ def zone_result(**changes: Any) -> ZoneResult:
         opening=True,
         cycle_s=600.0,
     )
-    return step_zone(ZoneState(), replace(given, **changes), ZoneParams(), 0.0)
+    return step_zone(ZoneState(), replace(given, **changes), ZoneParams(opening_s=0.0), 0.0)
 
 
 @pytest.mark.parametrize(

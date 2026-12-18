@@ -119,8 +119,10 @@ from being called into a house where every valve is shut.
 Thermal actuators (the small heads on a manifold) take minutes to open. For such zones, the
 "Opening delay (s)" in Advanced, "Requests and hysteresis", may need to be longer. If it is too
 short, the boiler may be called before the valve is open. If it is too long, a zone with short
-relay "on" phases never counts. The field's own text says the same: at zero the plugin follows the
-relay's on phase.
+relay "on" phases never counts. With thermal actuators, a longer cycle for the zone in VT helps,
+because each "on" phase then lasts well beyond the opening delay. For a fast motorised zone valve,
+a shorter delay suits. The field's own text says the same: at zero the plugin follows the relay's
+on phase.
 
 If a zone asks for heat but is never counted as open, check VT's opening threshold for its valve
 as well. The repair "Zone ... asks, but is never open" points to both.
@@ -177,7 +179,7 @@ starts counting it. When VT stops counting the zone, its sensor goes away, and i
 the same id, if the zone is counted again. The attributes say why: "Rule" (which rule made it ask),
 "In the boiler call", "Held back by", "Problem", "May start the boiler alone", "Really open",
 "Demand (%)", "Below its setpoint (K)", "Waiting since", "Known for a full cycle", "Share of time
-asking (%)", "Keeps asking" and "Can never call". The zone sensors are diagnostic entities. A zone
+at full demand (%)", "Keeps asking" and "Can never call". The zone sensors are diagnostic entities. A zone
 renamed in VT keeps its sensor's name until the plugin reloads; the entity can also be renamed by
 hand.
 
@@ -263,11 +265,12 @@ it. Pick carefully.
 
 ### A zone that keeps asking
 
-This repair says a zone has asked for heat for nearly all its running time over many hours.
-Possible causes: a setpoint too high for the zone, an emitter that is too small, a sensor in a
-cold or draughty spot. The plugin's decision does not change. When you have fixed the cause, open
-the repair and confirm that you fixed it: the plugin counts the zone's time again
-from zero.
+This repair says a zone has been at full demand (its regulator asking for its valve or relay
+fully open) for nearly all its running time over many hours: it keeps asking for more heat than
+it gets. Possible causes: a setpoint too high for the zone, an emitter that is too small, a valve
+that does not open (stuck shut, a failed actuator), a sensor in a cold or draughty spot. The
+plugin's decision does not change. When you have fixed the cause, open the repair and confirm
+that you fixed it: the plugin counts the zone's time again from zero.
 
 ## Diagnostics
 

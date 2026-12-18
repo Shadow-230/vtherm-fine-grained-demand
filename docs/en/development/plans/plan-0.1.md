@@ -197,7 +197,7 @@ same day.
 | B ✅ | the call: a zone's request on demand (a pair) or after the bounded wait; partial requests (a moderate shortfall, a lasting demand); "may start the boiler alone"; a valve under its opening threshold counts nothing; a switch zone counts in its relay's ON phase; no call without a real opening; the power criterion only on zones short of setpoint; hysteresis — a pair and a persistence — on every limit; the house's call on at a full request, off only when no open zone asks; "VT decides" when an asking zone's opening is unknown |
 | C ✅ | the start-up gate (every counted zone ready and fresh for one cycle); the call explains itself (the zones counted, the rule for each); the two reference cases as named tests; the zone that keeps asking (Guideline 36's form) and the zone that can never call |
 
-### P3 🔒 — the simulator (item D)
+### P3 🔒 — the simulator (item D) ✅
 
 Its own small model (not Smart Boiler's): zones with power, heat capacity and loss (fast
 radiators, slow floors), TPI-like and SmartPI-like regulators, valves with an opening threshold and
@@ -209,6 +209,11 @@ requests only, the plugin with partial requests. Metrics: each zone's time short
 and wait; needless-call minutes; calls without a real opening; request flips; gas; starts and burns
 shown. The values and O4, O5 follow (under the go-ahead of 2026-12-17: on Claude's recommendation,
 recorded).
+
+- D ✅: the simulator (pull request #9); the judge's later changes, the rogue check on ASHRAE
+  Guideline 36's reset request, and the default values — the owner's choice of 2026-12-18: the
+  literature's where it gives one (ASHRAE Guideline 36, thermal actuator makers), the simulator's
+  where it is silent. A further rule change the runs ask for goes to a later item.
 
 ### P4 — Home Assistant, observing only (items E1, E2, E3)
 
@@ -248,6 +253,12 @@ asks VT to decide again at its own events, checks what VT did; an older VT keeps
 with a repair (O3); the mode in General, observe by default. P6 and P7 again before 0.1.0, which
 the owner releases; if VT's release takes long, he may release 0.1.0 observing and move control to
 0.2.
+
+Before control, from the review of item D: a relay zone's opening on a short VT cycle (a zone
+whose "on" phases rarely pass the opening delay is counted too little, the "asks but never open"
+repair is reset by a brief opening, and the calls it makes are short); the start-up gate and the
+resume after a spell VT decides at least as long as the opening delay, so the answer has no gap
+before an asking zone counts as open.
 
 ### Later
 

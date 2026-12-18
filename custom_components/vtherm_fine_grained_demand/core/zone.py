@@ -6,7 +6,7 @@ enough (VT #2345: a cold zone held at a low duty beside warm zones): a zone shor
 by ``wait_on_k`` for ``wait_s`` asks fully whatever its demand — the bounded wait (own rule; the
 literature is silent). Before it has asked, a dip under ``wait_on_k`` restarts the wait only once
 the dip has held ``persist_s``; once it has asked, it is released only when the shortfall has
-stayed under ``wait_off_k`` (0.3 K, VT #2367's figure) for ``persist_s``.
+stayed under ``wait_off_k`` for ``persist_s``.
 
 Otherwise a zone asks **partly** (½) on a lasting demand or a moderate shortfall. The lasting
 demand is judged on the time-weighted mean of the demand over a window of max(the zone's cycle,
@@ -14,7 +14,8 @@ demand is judged on the time-weighted mean of the demand over a window of max(th
 demand within a cycle: at each window's end it turns on at a mean of ``lasting_on`` or more and
 off at a mean below ``lasting_off`` (own rule). The moderate shortfall turns on once the zone is
 ``partial_on_k`` short for ``persist_s`` and off once it is under ``partial_off_k`` for
-``persist_s`` (VT #2367's rule as the variant; G36's "for 5 minutes" as the structure).
+``persist_s`` (VT #2367's rule as the variant; G36's zone shortfall held "for 2 minutes" as the
+structure).
 
 The request is the zone's own; whether the house counts it is the opening's matter: ``open`` is
 True once VT has reported the zone's emitter active for ``opening_s`` (0: the call follows the
@@ -40,7 +41,7 @@ restarts its timers — except the opening and the settling, which every gap res
 holds for one signal alone: an unknown demand or shortfall asks nothing from the rules that use
 it, whose state is kept for less than ``persist_s``; a whole-zone gap counts as both signals
 unknown. A value of the wrong type, out of range, NaN or infinite is unknown —
-never read as a full valve or a cold zone. Every value is a draft until the simulator (P3).
+never read as a full valve or a cold zone. The defaults and their basis are in ``params``.
 """
 
 from __future__ import annotations

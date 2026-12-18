@@ -34,7 +34,7 @@ from custom_components.vtherm_fine_grained_demand.core.params import (
 )
 from custom_components.vtherm_fine_grained_demand.core.rogue import is_rogue
 
-from .criteria import Verdict, compare, judge
+from .criteria import NO_WARM_BASELINE, Criterion, Verdict, compare, judge
 from .fgd import Fgd, fgd_step, new_fgd, restart
 from .houses import HOUSES, WEATHERS
 from .metrics import (
@@ -1139,7 +1139,14 @@ def _judge_all(done: list[_Done]) -> tuple[list[tuple[_Done, tuple[Verdict, ...]
         if "vt_count" not in baselines:
             notes.append(f"not judged (no vt_count baseline ran): {' '.join(_label(d))}")
             continue
-        verdicts.append((d, judge(m, baselines, HOUSES[m.house]())))
+        judged = judge(m, baselines, HOUSES[m.house]())
+        verdicts.append((d, judged))
+        for v in judged:
+            if v.criterion in (Criterion.GAS, Criterion.NEEDLESS) and NO_WARM_BASELINE in v.detail:
+                outcome = "passes" if v.passed else "FAILS"
+                notes.append(
+                    f"{v.criterion.value} {outcome}, {NO_WARM_BASELINE}: {' '.join(_label(d))}"
+                )
     return verdicts, notes
 
 

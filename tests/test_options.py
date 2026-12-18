@@ -899,14 +899,26 @@ def test_the_stale_default_typed_alone_is_judged_against_the_stored_longest_age(
     assert form_errors(stored, STALE, {"stale_default_min": 60}) == {}
 
 
-def test_the_cold_zones_shortfall_may_equal_the_grade_and_not_exceed_it() -> None:
+def test_the_cold_zones_shortfall_may_equal_the_grade_and_not_exceed_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D-35: the default grade (2 K) is the top of the wait's own range, so at the defaults the
+    form takes nothing above it; the refusal is judged against a lower grade (1 K, the draft's)
+    that ``defaults()`` is patched to give — the grade is not a field the form shows."""
     grade = ZoneParams().level2_shortfall_k
     release = ZoneParams().wait_off_k
     assert release < grade
     low, high = field_range(ZoneParams, "wait_on_k") or (0.0, 0.0)
     assert low <= grade <= high
     assert form_errors(CANON, Step.WHEN, {"wait_on_k": grade}) == {}
-    above = round(grade + 0.05, 6)
+    assert grade == high  # nothing the form takes is above the default grade
+    lower = {
+        **options_module.defaults(),
+        Z: replace(ZoneParams(), level2_shortfall_k=1.0, level3_shortfall_k=2.0),
+    }
+    monkeypatch.setattr(options_module, "defaults", lambda: dict(lower))
+    assert form_errors(CANON, Step.WHEN, {"wait_on_k": 1.0}) == {}
+    above = round(1.0 + 0.05, 6)
     assert above <= high
     assert form_errors(CANON, Step.WHEN, {"wait_on_k": above}) == {
         "wait_on_k": OptionError.WAIT_ABOVE_GRADE.value

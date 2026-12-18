@@ -123,8 +123,10 @@ temu kocioł nie jest wzywany do domu, w którym wszystkie zawory są zamknięte
 Siłowniki termiczne (małe główki na rozdzielaczu) otwierają się minutami. Dla takich stref
 „Opóźnienie otwarcia (s)” w części „Zaawansowane”, „Żądania i histereza”, może wymagać dłuższej
 wartości. Za krótkie: kocioł może zostać wezwany, zanim zawór się otworzy. Za długie: strefa z
-krótkimi fazami „włączony” przekaźnika nigdy się nie liczy. Tekst samego pola mówi to samo: przy
-zerze wtyczka idzie za fazą włączenia przekaźnika.
+krótkimi fazami „włączony” przekaźnika nigdy się nie liczy. Przy siłownikach termicznych pomaga
+dłuższy cykl strefy w VT, bo każda faza „włączony” trwa wtedy znacznie dłużej niż opóźnienie
+otwarcia. Dla szybkiego zaworu strefowego z napędem silnikowym lepsze jest krótsze opóźnienie.
+Tekst samego pola mówi to samo: przy zerze wtyczka idzie za fazą włączenia przekaźnika.
 
 Jeśli strefa prosi o ciepło, ale nigdy nie jest uznawana za otwartą, sprawdź też próg otwarcia jej
 zaworu w VT. Naprawa „Strefa ... prosi o ciepło, ale nigdy nie jest otwarta” wskazuje oba.
@@ -185,7 +187,7 @@ czujnik prośby, gdy kocioł centralny VT zaczyna ją liczyć. Gdy VT przestaje 
 czujnik znika, a wraca, z tym samym identyfikatorem, gdy strefa jest znów liczona. Atrybuty mówią,
 dlaczego: „Reguła” (która reguła kazała jej prosić), „Udział w wezwaniu kotła”, „Wstrzymana, bo”,
 „Problem”, „Może sama uruchomić kocioł”, „Naprawdę otwarta”, „Zapotrzebowanie (%)”, „Niedogrzanie
-(K)”, „Czeka od”, „Znana od pełnego cyklu”, „Udział czasu, gdy prosiła o ciepło (%)”, „Prosi o
+(K)”, „Czeka od”, „Znana od pełnego cyklu”, „Udział czasu z pełnym zapotrzebowaniem (%)”, „Prosi o
 ciepło niemal bez przerwy” i „Nigdy nie wezwie kotła”. Czujniki stref to encje diagnostyczne.
 Strefa przemianowana w VT zachowuje nazwę swojego czujnika, dopóki wtyczka się nie przeładuje;
 encję można też przemianować ręcznie.
@@ -274,10 +276,12 @@ integracji go czyści. Wybieraj ostrożnie.
 
 ### Strefa, która ciągle prosi
 
-Ta naprawa mówi, że strefa prosiła o ciepło przez niemal cały swój czas pracy w ciągu wielu
-godzin. Możliwe przyczyny: nastawa za wysoka dla strefy, za mały grzejnik, czujnik w zimnym lub
-przewiewnym miejscu. Decyzja wtyczki się nie zmienia. Gdy usuniesz przyczynę, otwórz naprawę i
-potwierdź, że to naprawiono: wtyczka zacznie liczyć czas strefy od zera.
+Ta naprawa mówi, że strefa miała pełne zapotrzebowanie (jej regulator chciał w pełni otwartego
+zaworu lub włączonego przekaźnika) przez niemal cały swój czas pracy w ciągu wielu godzin: ciągle
+prosi o więcej ciepła, niż dostaje. Możliwe przyczyny: nastawa za wysoka dla strefy, za mały
+grzejnik, zawór, który się nie otwiera (zablokowany w pozycji zamkniętej, uszkodzony siłownik),
+czujnik w zimnym lub przewiewnym miejscu. Decyzja wtyczki się nie zmienia. Gdy usuniesz przyczynę, otwórz naprawę
+i potwierdź, że to naprawiono: wtyczka zacznie liczyć czas strefy od zera.
 
 ## Diagnostyka
 

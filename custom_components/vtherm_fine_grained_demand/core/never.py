@@ -12,7 +12,7 @@
 
 Times are integrated between observations as in ``rogue`` (an interval over ``GAP_S`` or a clock
 gone back is not counted). ``never_s`` is ``CheckParams``': a wrong value there stops the flag,
-never a decision. Every value is a draft until the simulator (P3).
+never a decision. The defaults and their basis are in ``params``.
 """
 
 from __future__ import annotations
