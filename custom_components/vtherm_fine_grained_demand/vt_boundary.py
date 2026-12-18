@@ -257,6 +257,12 @@ def read_central(hass: HomeAssistant, picked: str | None = None) -> VtCentral:
     )
 
 
+def central_mode_entity_id(hass: HomeAssistant) -> str | None:
+    """The central-mode select's entity id, so its changes can be followed; None when not found
+    or the registry cannot be read. Never raises."""
+    return _entity_id(_registry(hass), "select", CENTRAL_MODE_UNIQUE_ID)
+
+
 def heating_allowed(central: VtCentral, all_obey: bool) -> bool | None:
     """The house's gate from VT's central mode: True lets the zones decide, False is "no heat",
     None leaves the decision to VT. ``all_obey``: every counted zone obeys the central mode."""
