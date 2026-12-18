@@ -426,11 +426,12 @@ def test_a_zone_that_drops_to_zero_between_peaks_is_asking_only_while_the_peak_i
     "bad", [math.nan, math.inf, -math.inf, True, False, "1", None, 10**400, [1]]
 )
 def test_a_wrong_demand_keeps_the_latch_as_it_was(bad: Any) -> None:
-    """NaN, infinity, a bool, text, nothing, a number too large, a list: neither sets nor releases,
-    whichever way the request was."""
-    asking = trace([1.0, bad, bad])
-    assert (asking[-1].latched, asking[-1].asking) == (True, True)
-    assert asking[-1].asked_s == 120.0
+    """NaN, infinity, a bool, text, nothing, a number too large, a list: neither sets nor releases
+    the latch, whichever way it was. Unknown data is no request, though (D-30 1): the zone is not
+    asking while its demand is unknown."""
+    latched = trace([1.0, bad, bad])
+    assert latched[-1].latched is True  # held through it
+    assert latched[-1].asking is False  # but unknown data is not a request
     cold = trace([0.0, bad, bad])
     assert (cold[-1].latched, cold[-1].asking) == (False, False)
     assert cold[-1].asked_s == 0.0
@@ -440,13 +441,37 @@ def test_a_wrong_demand_keeps_the_latch_as_it_was(bad: Any) -> None:
     assert (from_start[-1].run_s, from_start[-1].asked_s) == (120.0, 0.0)
 
 
+@pytest.mark.parametrize(
+    "bad", [math.nan, math.inf, -math.inf, True, False, "1", None, 10**400, [1]]
+)
+def test_an_unknown_demand_while_latched_counts_run_time_but_not_asking_time(bad: Any) -> None:
+    """One interval in each state: after the 1.0 the zone asked (60 s), after the unknown demand it
+    did not, although the latch held."""
+    states = trace([1.0, bad, bad, bad])
+    assert states[1].latched is True
+    assert (states[1].run_s, states[1].asked_s) == (60.0, 60.0)  # the interval of the 1.0
+    assert (states[-1].run_s, states[-1].asked_s) == (180.0, 60.0)  # three, only one of them asked
+    assert cumulative(states[-1]) == pytest.approx(1.0 / 3.0)
+
+
 def test_a_zone_without_a_demand_never_flags() -> None:
     assert not any(judged(trace([None] * 2500)))
 
 
-def test_a_wrong_demand_does_not_stop_the_time_from_counting() -> None:
-    states = trace([1.0] + [None] * 10)
-    assert (states[-1].run_s, states[-1].asked_s) == (600.0, 600.0)
+def test_an_unknown_demand_does_not_keep_a_zone_flagged() -> None:
+    """A zone asking all the time, then its demand lost for a long while: the share falls."""
+    states = trace([1.0] * 2402 + [None] * 3000)
+    assert judged(states)[2401] is True
+    assert judged(states)[-1] is False  # asked 144000 s of 324000 s: under 70 %
+
+
+def test_the_latch_is_held_through_an_unknown_demand_and_asks_again_at_a_known_one() -> None:
+    states = trace([1.0, None, None, 0.9])
+    assert [s.asking for s in states] == [True, False, False, True]
+    assert [s.latched for s in states] == [True, True, True, True]
+    assert (states[-1].run_s, states[-1].asked_s) == (180.0, 60.0)
+    released = trace([1.0, None, 0.5])
+    assert (released[-1].latched, released[-1].asking) == (False, False)
 
 
 def test_a_blocked_zone_neither_runs_nor_asks_but_keeps_its_latch() -> None:
@@ -457,8 +482,10 @@ def test_a_blocked_zone_neither_runs_nor_asks_but_keeps_its_latch() -> None:
     assert (blocked.run_s, blocked.asked_s) == (60.0, 60.0)
     later = observe(blocked, result(None, Block.WINDOW_OPEN), 120.0, P)
     assert (later.run_s, later.asked_s) == (60.0, 60.0)  # nothing counted while blocked
-    back = observe(later, result(None), 180.0, P)  # running again, no demand yet: the latch holds
+    back = observe(later, result(0.9), 180.0, P)  # running again, a known demand in the band
     assert (back.running, back.asking, back.latched) == (True, True, True)
+    unknown = observe(later, result(None), 180.0, P)  # running again, no reading: held, not asking
+    assert (unknown.running, unknown.asking, unknown.latched) == (True, False, True)
 
 
 def test_a_blocked_zones_released_latch_stays_released() -> None:
@@ -469,10 +496,41 @@ def test_a_blocked_zones_released_latch_stays_released() -> None:
     assert back.asking is False
 
 
+@pytest.mark.parametrize("block", list(Block))
+@pytest.mark.parametrize("known", [0.95, 1.0, 0.9, 0.5, 0.0])
+def test_a_blocked_zones_known_demand_never_sets_or_releases_the_latch(
+    block: Block, known: float
+) -> None:
+    """Stale data, a bad parameter, no clock, a zone off, a window open, no data: the demand a
+    blocked zone carries is not read. The latch stays as it was, set or released."""
+    for before in (0.0, 1.0):  # released, set
+        first = observe(RogueState(), result(before), 0.0, P)
+        blocked = observe(first, result(known, block), 60.0, P)
+        assert blocked.running is False
+        assert blocked.asking is False
+        assert blocked.latched is first.latched
+        later = observe(blocked, result(known, block), 120.0, P)
+        assert later.latched is first.latched
+    # and the zone running again reads its demand from then on
+    first = observe(RogueState(), result(0.0), 0.0, P)
+    blocked = observe(first, result(known, block), 60.0, P)
+    set_now = observe(blocked, result(1.0), 120.0, P)
+    assert (set_now.latched, set_now.asking) == (True, True)
+
+
+def test_a_stale_zones_demand_neither_latches_nor_releases() -> None:
+    released = observe(
+        observe(RogueState(), result(0.0), 0.0, P), result(1.0, Block.STALE), 60.0, P
+    )
+    assert released.latched is False
+    held = observe(observe(RogueState(), result(1.0), 0.0, P), result(0.0, Block.STALE), 60.0, P)
+    assert held.latched is True
+
+
 def test_a_reset_of_the_totals_keeps_the_latch() -> None:
     """The reset starts the totals again; the latch is the zone's present state, not a total."""
     low = replace(P, rogue_min_run_s=0.0, rogue_reset_run_s=3600.0, rogue_hold_s=0.0)
-    states = trace([1.0] * 61 + [None] * 9, params=low)  # no demand reading at the reset
+    states = trace([1.0] * 61 + [0.9] * 9, params=low)  # a demand in the band at the reset
     reset = states[61]
     assert (reset.run_s, reset.asked_s, reset.over_since) == (0.0, 0.0, None)
     assert reset.latched is True
@@ -531,6 +589,31 @@ def test_the_interval_of_exactly_900_after_a_gap_is_counted_again() -> None:
     assert (state.run_s, state.asked_s) == (0.0, 0.0)
     state = observe(state, result(1.0), 5900.0, P)
     assert (state.run_s, state.asked_s) == (900.0, 900.0)
+
+
+def test_an_observation_after_a_gap_still_updates_the_latch_and_only_the_interval_is_lost() -> None:
+    held = observe(RogueState(), result(1.0), 0.0, P)
+    released = observe(held, result(0.0), 5000.0, P)  # a gap
+    assert (released.run_s, released.asked_s) == (0.0, 0.0)  # the interval is not counted ...
+    assert (released.latched, released.asking) == (False, False)  # ... the demand is read
+    cold = observe(RogueState(), result(0.0), 0.0, P)
+    set_now = observe(cold, result(1.0), 5000.0, P)
+    assert (set_now.run_s, set_now.asked_s) == (0.0, 0.0)
+    assert (set_now.latched, set_now.asking) == (True, True)
+    after = observe(set_now, result(0.9), 5060.0, P)  # the next interval counts as it was found
+    assert (after.run_s, after.asked_s) == (60.0, 60.0)
+
+
+def test_an_observation_after_a_clock_gone_back_still_updates_the_latch() -> None:
+    held = observe(RogueState(), result(1.0), 100.0, P)
+    held = observe(held, result(1.0), 160.0, P)
+    assert (held.run_s, held.asked_s) == (60.0, 60.0)
+    released = observe(held, result(0.0), 30.0, P)  # the clock went back
+    assert (released.run_s, released.asked_s) == (60.0, 60.0)  # nothing added
+    assert (released.latched, released.asking, released.last) == (False, False, 30.0)
+    set_again = observe(released, result(1.0), 20.0, P)  # and back again
+    assert (set_again.run_s, set_again.asked_s) == (60.0, 60.0)
+    assert (set_again.latched, set_again.asking) == (True, True)
 
 
 def test_two_observations_at_the_same_time_count_nothing() -> None:
@@ -616,6 +699,7 @@ def test_a_weight_in_zero_to_three_flags_a_zone_that_is_over(weight: Any) -> Non
         replace(P, rogue_on="0.95"),  # type: ignore[arg-type]
         replace(P, rogue_on=True),  # type: ignore[arg-type]
         replace(P, rogue_off=-0.0001),
+        replace(P, rogue_off=0.4999),  # D-30: the end ranges 0.5 – 1.0 too
         replace(P, rogue_off=1.0001),
         replace(P, rogue_off=math.nan),
         replace(P, rogue_off=None),  # type: ignore[arg-type]

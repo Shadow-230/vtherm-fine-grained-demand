@@ -187,7 +187,7 @@ def test_the_rogue_window_is_gone_with_no_alias() -> None:
 
 @pytest.mark.parametrize("name", CHECK_FIELDS)
 def test_the_flags_settings_are_no_longer_in_the_house_with_no_alias(name: str) -> None:
-    """C-19: the five settings of the flags live in ``CheckParams``; ``HouseParams`` has none of
+    """C-19: the seven settings of the flags live in ``CheckParams``; ``HouseParams`` has none of
     them, and a wrong one cannot stop a decision."""
     with pytest.raises(TypeError):
         HouseParams(**{name: CHECK_DEFAULTS[name]})
@@ -613,7 +613,7 @@ CHECK_RANGES: dict[str, tuple[float, float]] = {
     "rogue_min_run_s": (0.0, 3600000.0),
     "rogue_reset_run_s": (3600.0, 3600000.0),
     "rogue_on": (0.5, 1.0),
-    "rogue_off": (0.0, 1.0),
+    "rogue_off": (0.5, 1.0),  # D-30: an end near 0 would rebuild the plant request D-29 removes
     "never_s": (600.0, 86400.0),
 }
 # What else must change for an end to be valid: None where no valid house has that value (the
@@ -623,9 +623,10 @@ CHECK_ENDS: dict[str, tuple[dict[str, Any] | None, dict[str, Any] | None]] = {
     "rogue_hold_s": ({}, {}),
     "rogue_min_run_s": ({}, None),
     "rogue_reset_run_s": ({"rogue_min_run_s": 0.0}, {}),
-    # the start of the band must stay over its end: at 0.5 the default end (0.85) is not under it;
-    # and the end at the top of its range (1.0) is never under the start (at most 1.0)
-    "rogue_on": ({"rogue_off": 0.0}, {}),
+    # both ends range 0.5 – 1.0 and the end must stay under the start: no valid band has the
+    # start at 0.5 (nothing under it) or the end at 1.0 (nothing over it); the contradiction names
+    # the end in both cases
+    "rogue_on": (None, {}),
     "rogue_off": ({}, None),
     "never_s": ({}, {}),
 }
@@ -664,8 +665,21 @@ def test_a_wrong_check_number_is_named_alone(field: str, value: Any) -> None:
 def test_a_check_numbers_low_end_is_valid(field: str) -> None:
     low = CHECK_RANGES[field][0]
     changes = CHECK_ENDS[field][0]
-    assert changes is not None
+    if changes is None:
+        # a band that starts at 0.5 has no end under it: the contradiction names the end
+        assert check_errors(replace(CheckParams(), **{field: low})) == ["rogue_off"]
+        return
     assert check_errors(replace(CheckParams(), **changes, **{field: low})) == []
+
+
+@pytest.mark.parametrize("field", ["rogue_on", "rogue_off"])
+def test_a_band_end_just_under_a_half_is_refused_and_a_half_accepted(field: str) -> None:
+    """D-30: both the start and the end of the rogue band range 0.5 to 1.0."""
+    assert check_errors(replace(CheckParams(), **{field: 0.49})) == [field]
+    assert check_errors(replace(CheckParams(), **{field: math.nextafter(0.5, 0.0)})) == [field]
+    assert check_errors(replace(CheckParams(), rogue_on=0.75, rogue_off=0.5)) == []
+    assert check_errors(replace(CheckParams(), rogue_on=1.0, rogue_off=0.5)) == []
+    assert check_errors(replace(CheckParams(), rogue_on=0.5, rogue_off=0.5)) == ["rogue_off"]
 
 
 @pytest.mark.parametrize("field", CHECK_RANGES)
@@ -679,10 +693,9 @@ def test_a_check_numbers_high_end_is_valid_or_a_contradiction(field: str) -> Non
     assert check_errors(replace(CheckParams(), **changes, **{field: high})) == []
 
 
-@pytest.mark.parametrize("field", CHECK_RANGES)
+@pytest.mark.parametrize("field", [name for name in CHECK_RANGES if name != "rogue_off"])
 def test_a_check_number_may_be_a_whole_number(field: str) -> None:
-    changes = CHECK_ENDS[field][0]
-    assert changes is not None
+    changes = CHECK_ENDS[field][0] or {}  # the band's start has none: its default end is valid
     value = 1 if field in ("rogue_share", "rogue_on") else int(CHECK_RANGES[field][0])
     assert check_errors(replace(CheckParams(), **changes, **{field: value})) == []
 
@@ -751,8 +764,8 @@ def test_the_rogue_check_counts_the_reset_request_standard_values() -> None:
         (0.875, 0.9375, ["rogue_off"]),
         (0.875, 0.8125, []),
         (0.5, 0.5, ["rogue_off"]),
-        (0.5, 0.4375, []),
-        (0.5, 0.0, []),
+        (0.5, 0.4375, ["rogue_off"]),  # D-30: the end ranges 0.5 – 1.0 as well
+        (0.5, 0.0, ["rogue_off"]),
         (1.0, 1.0, ["rogue_off"]),
         (1.0, 0.9375, []),
         (0.95, 0.85, []),  # the defaults
