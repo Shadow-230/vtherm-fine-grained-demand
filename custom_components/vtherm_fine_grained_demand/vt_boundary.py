@@ -298,6 +298,18 @@ def threshold_off(value: object) -> bool | None:
     return 0.0 <= number < 1.0
 
 
+def is_vt_boiler(hass: HomeAssistant, entity_id: str) -> bool:
+    """Whether ``entity_id`` is VT's own boiler sensor (the entity id VT's fixed unique id
+    resolves to), there or left behind; False when the registry cannot be read. Never raises."""
+    return _entity_id(_registry(hass), "binary_sensor", BOILER_UNIQUE_ID) == entity_id
+
+
+def really_there(hass: HomeAssistant, entity_id: str) -> bool:
+    """Whether ``entity_id`` is really provided: a state, and not Home Assistant's "restored"
+    placeholder for a registered entity no integration provides. Never raises."""
+    return _really_there(_state(hass, entity_id))
+
+
 def central_mode_entity_id(hass: HomeAssistant) -> str | None:
     """The central-mode select's entity id, so its changes can be followed; None when not found
     or the registry cannot be read. Never raises."""

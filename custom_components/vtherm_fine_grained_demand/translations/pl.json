@@ -385,7 +385,9 @@
         },
         "error": {
           "not_found": "Ta encja nie istnieje.",
-          "own_entity": "Wskaż encję kotła, nie jedną z encji tej wtyczki."
+          "own_entity": "Wskaż encję kotła, nie jedną z encji tej wtyczki.",
+          "vt_sensor": "To własny czujnik kotła Versatile Thermostat, pozostawiony po wyłączeniu jego kotła centralnego: niczego nie pokazuje. Wskaż encję, która naprawdę pokazuje, kiedy kocioł grzeje.",
+          "not_there": "Ta encja nie ma bieżącego stanu (jest wyłączona albo nie dostarcza jej żadna integracja). Wskaż taką, która naprawdę jest."
         },
         "abort": {
           "entry_missing": "Konfiguracja wtyczki nie jest załadowana; spróbuj ponownie, gdy będzie.",

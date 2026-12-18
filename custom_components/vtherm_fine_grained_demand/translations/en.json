@@ -385,7 +385,9 @@
         },
         "error": {
           "not_found": "This entity does not exist.",
-          "own_entity": "Pick the boiler's entity, not one of this plugin's."
+          "own_entity": "Pick the boiler's entity, not one of this plugin's.",
+          "vt_sensor": "This is Versatile Thermostat's own boiler sensor, left behind while its central boiler is off: it shows nothing. Pick the entity that really shows when the boiler heats.",
+          "not_there": "This entity has no current state (it is disabled or no integration provides it). Pick one that is really there."
         },
         "abort": {
           "entry_missing": "The plugin's configuration is not loaded; try again once it is.",

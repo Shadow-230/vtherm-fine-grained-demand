@@ -23,7 +23,7 @@ from .const import DOMAIN
 from .issues import ZONE_ROGUE, IssueKey
 from .options import BOILER, BOILER_DOMAINS, valid_boiler_pick
 from .runtime import FgdRuntime
-from .vt_boundary import BoilerSource, read_central
+from .vt_boundary import BoilerSource, is_vt_boiler, read_central, really_there
 
 if TYPE_CHECKING:
     from homeassistant.components.repairs.models import RepairsFlowResult
@@ -76,8 +76,12 @@ class BoilerPickFlow(RepairsFlow):
         registered = er.async_get(self.hass).async_get(value)
         if registered is None and self.hass.states.get(value) is None:
             return "not_found"
+        if is_vt_boiler(self.hass, value):
+            return "vt_sensor"
         if registered is not None and registered.platform == DOMAIN:
             return "own_entity"
+        if not really_there(self.hass, value):
+            return "not_there"
         return None
 
 
