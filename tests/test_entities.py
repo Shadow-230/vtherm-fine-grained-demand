@@ -1406,7 +1406,13 @@ async def test_a_disabled_zone_sensor_and_then_the_zone_unticked_logs_nothing(
         assert site.heat().state == "on"
         assert site.hass.states.get(disabled) is None
         assert site.zone_request("z1").state == "full"
-    noisy = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    noisy = [
+        r
+        for r in caplog.records
+        if r.levelno >= logging.WARNING
+        # asyncio's slow-callback note comes from the test's jumps of the clock, not the plugin
+        and not (r.name == "asyncio" and r.levelno == logging.WARNING and "took" in r.getMessage())
+    ]
     assert [(r.name, r.getMessage()) for r in noisy] == []
     assert "was never retrieved" not in caplog.text
 
