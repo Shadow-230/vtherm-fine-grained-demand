@@ -13,7 +13,8 @@ does not ask (unknown data is no request). Cumulative = asking / run. A zone is
 flagged when its weight is above 0, its run time exceeds ``rogue_min_run_s`` (40 h) and Cumulative
 has exceeded ``rogue_share`` (70 %) continuously for ``rogue_hold_s`` (1 h). A run time above
 ``rogue_reset_run_s`` (400 h) starts both again (the reset request, the zone's present state,
-stays); a manual reset is ``RogueState()``. So a cold morning no longer flags a zone.
+stays); a manual reset (``runtime.reset_rogue``) clears the totals and keeps the latch. So a
+cold morning no longer flags a zone.
 
 Each interval between two observations is integrated (G36 samples every 5 min; the same in the
 limit). An interval longer than ``GAP_S``, or a clock gone back, is not counted; the totals stay.

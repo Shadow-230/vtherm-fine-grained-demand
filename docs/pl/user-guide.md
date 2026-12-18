@@ -187,7 +187,7 @@ czujnik prośby, gdy kocioł centralny VT zaczyna ją liczyć. Gdy VT przestaje 
 czujnik znika, a wraca, z tym samym identyfikatorem, gdy strefa jest znów liczona. Atrybuty mówią,
 dlaczego: „Reguła” (która reguła kazała jej prosić), „Udział w wezwaniu kotła”, „Wstrzymana, bo”,
 „Problem”, „Może sama uruchomić kocioł”, „Naprawdę otwarta”, „Zapotrzebowanie (%)”, „Niedogrzanie
-(K)”, „Czeka od”, „Znana od pełnego cyklu”, „Udział czasu z szeroko otwartym zaworem (%)”, „Prosi o
+(K)”, „Czeka od”, „Znana od pełnego cyklu”, „Udział czasu z pełnym zapotrzebowaniem (%)”, „Prosi o
 ciepło niemal bez przerwy” i „Nigdy nie wezwie kotła”. Czujniki stref to encje diagnostyczne.
 Strefa przemianowana w VT zachowuje nazwę swojego czujnika, dopóki wtyczka się nie przeładuje;
 encję można też przemianować ręcznie.
@@ -276,9 +276,11 @@ integracji go czyści. Wybieraj ostrożnie.
 
 ### Strefa, która ciągle prosi
 
-Ta naprawa mówi, że zawór strefy był szeroko otwarty przez niemal cały jej czas pracy w ciągu
-wielu godzin. Możliwe przyczyny: nastawa za wysoka dla strefy, za mały grzejnik, czujnik w zimnym
-lub przewiewnym miejscu. Decyzja wtyczki się nie zmienia. Gdy usuniesz przyczynę, otwórz naprawę
+Ta naprawa mówi, że strefa miała pełne zapotrzebowanie (jej regulator chciał w pełni otwartego
+zaworu lub włączonego przekaźnika) przez niemal cały swój czas pracy w ciągu wielu godzin: ciągle
+prosi o więcej ciepła, niż dostaje. Możliwe przyczyny: nastawa za wysoka dla strefy, za mały
+grzejnik, zawór, który się nie otwiera (zablokowany w pozycji zamkniętej, uszkodzony siłownik),
+czujnik w zimnym lub przewiewnym miejscu. Decyzja wtyczki się nie zmienia. Gdy usuniesz przyczynę, otwórz naprawę
 i potwierdź, że to naprawiono: wtyczka zacznie liczyć czas strefy od zera.
 
 ## Diagnostyka

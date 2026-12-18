@@ -179,7 +179,7 @@ starts counting it. When VT stops counting the zone, its sensor goes away, and i
 the same id, if the zone is counted again. The attributes say why: "Rule" (which rule made it ask),
 "In the boiler call", "Held back by", "Problem", "May start the boiler alone", "Really open",
 "Demand (%)", "Below its setpoint (K)", "Waiting since", "Known for a full cycle", "Share of time
-wide open (%)", "Keeps asking" and "Can never call". The zone sensors are diagnostic entities. A zone
+at full demand (%)", "Keeps asking" and "Can never call". The zone sensors are diagnostic entities. A zone
 renamed in VT keeps its sensor's name until the plugin reloads; the entity can also be renamed by
 hand.
 
@@ -265,12 +265,12 @@ it. Pick carefully.
 
 ### A zone that keeps asking
 
-This repair says a zone's valve has been wide open for nearly all its running time over many
-hours.
-Possible causes: a setpoint too high for the zone, an emitter that is too small, a sensor in a
-cold or draughty spot. The plugin's decision does not change. When you have fixed the cause, open
-the repair and confirm that you fixed it: the plugin counts the zone's time again
-from zero.
+This repair says a zone has been at full demand (its regulator asking for its valve or relay
+fully open) for nearly all its running time over many hours: it keeps asking for more heat than
+it gets. Possible causes: a setpoint too high for the zone, an emitter that is too small, a valve
+that does not open (stuck shut, a failed actuator), a sensor in a cold or draughty spot. The
+plugin's decision does not change. When you have fixed the cause, open the repair and confirm
+that you fixed it: the plugin counts the zone's time again from zero.
 
 ## Diagnostics
 
