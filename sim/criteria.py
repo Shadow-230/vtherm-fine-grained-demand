@@ -72,8 +72,10 @@ class _Fault:
 TIME_TOLERANCE_S = 60.0
 WORSE_SHARE = 0.05
 WARM_SHARE = 1.0 + WORSE_SHARE
-GAS_NO_BASELINE = "no baseline as warm as the plugin"
-"""GAS's detail when no baseline keeps comfort and the house as warm: it passes (D-28)."""
+NO_WARM_BASELINE = "no baseline as warm as the plugin"
+"""GAS's and NEEDLESS's detail when no baseline keeps comfort and the house as warm: each passes
+(D-28, D-32)."""
+GAS_NO_BASELINE = NO_WARM_BASELINE
 
 
 def _comfort_faults(run: RunMetrics, house: House) -> list[_Fault]:
@@ -186,24 +188,32 @@ def better_baseline(baselines: Mapping[str, RunMetrics], house: House) -> str:
     return min(keeping, key=lambda name: baselines[name].gas_kwh)
 
 
-def _warmth_s(run: RunMetrics, house: House) -> float:
-    """The time the non-broken zones were 0.1 K or more short, summed over the zones."""
+def _warmth_s(run: RunMetrics, house: House) -> tuple[float, float]:
+    """The time the non-broken zones were 0.1 K and 0.5 K or more short, each summed over the
+    zones."""
     healthy = _healthy(house)
-    return sum(z.short_01_s for z in run.zones if z.name in healthy)
+    return (
+        sum(z.short_01_s for z in run.zones if z.name in healthy),
+        sum(z.short_05_s for z in run.zones if z.name in healthy),
+    )
 
 
 def warm_baselines(
     fgd: RunMetrics, baselines: Mapping[str, RunMetrics], house: House
 ) -> tuple[str, ...]:
-    """The baselines GAS compares with (D-28): those that keep the comfort criterion and keep the
-    house at least as warm as the plugin did (the time short of the setpoint, summed over the
-    non-broken zones, at most the plugin's × 1.05 + 60 s)."""
+    """The baselines GAS and NEEDLESS compare with (D-28, D-32): those that keep the house at
+    least as warm as the plugin did: the time short of the setpoint by 0.1 K and by 0.5 K, each
+    summed over the non-broken zones, at most the plugin's × 1.05 + 60 s. Passing COMFORT is not
+    required (where no setting passes it, the two sums alone decide)."""
     own = _warmth_s(fgd, house)
-    limit = WARM_SHARE * own + TIME_TOLERANCE_S
+    limits = tuple(WARM_SHARE * value + TIME_TOLERANCE_S for value in own)
     return tuple(
         name
-        for name in comfort_baselines(baselines, house)
-        if not exceeds(_warmth_s(baselines[name], house), limit)
+        for name in baselines
+        if not any(
+            exceeds(value, limit)
+            for value, limit in zip(_warmth_s(baselines[name], house), limits, strict=True)
+        )
     )
 
 
@@ -256,19 +266,22 @@ def judge(
         )
     )
 
-    keeping = comfort_baselines(baselines, house)
-    pool = keeping if keeping else ("vt_count",)
-    lowest = min(_needless_total(baselines[name]) for name in pool)
-    share, seconds = NEEDLESS_TOLERANCE
-    allowed = lowest + max(share * lowest, seconds)
+    warm = warm_baselines(fgd, baselines, house)
     needless: list[str] = []
-    own_needless = _needless_total(fgd)
-    if exceeds(own_needless, allowed):
-        needless.append(
-            f"{own_needless:.0f} s of needless call against {lowest:.0f} s of the "
-            f"baselines that keep comfort (allowed {allowed:.0f} s)"
-        )
-    verdicts.append(_verdict(Criterion.NEEDLESS, needless, False, "no more needless call"))
+    if warm:
+        lowest = min(_needless_total(baselines[name]) for name in warm)
+        share, seconds = NEEDLESS_TOLERANCE
+        allowed = lowest + max(share * lowest, seconds)
+        needless_ok = "no more needless call"
+        own_needless = _needless_total(fgd)
+        if exceeds(own_needless, allowed):
+            needless.append(
+                f"{own_needless:.0f} s of needless call against {lowest:.0f} s of the "
+                f"baselines as warm (allowed {allowed:.0f} s)"
+            )
+    else:
+        needless_ok = NO_WARM_BASELINE
+    verdicts.append(_verdict(Criterion.NEEDLESS, needless, False, needless_ok))
 
     flicker = _flicker_faults(fgd, True)
     verdicts.append(
