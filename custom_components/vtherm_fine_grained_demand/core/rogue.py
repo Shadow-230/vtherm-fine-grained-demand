@@ -4,17 +4,19 @@ changes no decision.
 
 Guideline 36's form (§5.1.14.1): per zone, since the last reset, the **run time** — the zone known
 and allowed to heat (not blocked; G36: any mode but Unoccupied) — and the **asking time** — run
-time with a **full** request (G36's request is the plant request, a valve over 95 %; a partial
-request, as a floor zone's lasting demand, is not counted). Cumulative = asking / run. A zone is
+time with G36's **reset request** on the zone's demand (valve over 95 %, held until under 85 %,
+Addendum h §5.6.8.3 c; ``rogue_on``, ``rogue_off``): FGD's full request is G36's plant request
+(held until 10 %), which a healthy zone holds all day on a cold day. A blocked zone keeps its
+reset request but neither runs nor asks. Cumulative = asking / run. A zone is
 flagged when its weight is above 0, its run time exceeds ``rogue_min_run_s`` (40 h) and Cumulative
 has exceeded ``rogue_share`` (70 %) continuously for ``rogue_hold_s`` (1 h). A run time above
-``rogue_reset_run_s`` (400 h) starts both again; a manual reset is ``RogueState()``. So a cold
-morning no longer flags a zone.
+``rogue_reset_run_s`` (400 h) starts both again (the reset request, the zone's present state,
+stays); a manual reset is ``RogueState()``. So a cold morning no longer flags a zone.
 
 Each interval between two observations is integrated (G36 samples every 5 min; the same in the
 limit). An interval longer than ``GAP_S``, or a clock gone back, is not counted; the totals stay.
 The values are ``CheckParams``': a wrong one stops the flag (nothing observed, nothing flagged),
-never a decision. Every value is a draft until the simulator (P3).
+never a decision. Every value but the reset request's is a draft until the simulator (P3).
 """
 
 from __future__ import annotations
@@ -36,13 +38,16 @@ class RogueState:
     run_s: float = 0.0
     """The run time: the zone not blocked."""
     asked_s: float = 0.0
-    """The asking time: run time with a full request."""
+    """The asking time: run time with the reset request held."""
     last: float | None = None
     """The last observation."""
     running: bool = False
     """Whether the zone ran at the last observation."""
     asking: bool = False
-    """Whether it asked fully at the last observation."""
+    """Whether it ran with the reset request held at the last observation."""
+    latched: bool = False
+    """The reset request held: set at a demand of ``rogue_on`` or more, released under
+    ``rogue_off``; kept through a block and through the reset of the totals."""
     over_since: float | None = None
     """Since when Cumulative has been over ``rogue_share``."""
 
@@ -71,9 +76,14 @@ def observe(state: RogueState, result: ZoneResult, now: object, params: CheckPar
             run_s += interval
         if state.asking:
             asked_s += interval
+    demand = _clock(result.demand)
+    latched = state.latched
+    if demand is not None and demand >= params.rogue_on:
+        latched = True
+    elif demand is not None and demand < params.rogue_off:
+        latched = False
     running = result.blocked is None
-    request = _clock(result.request)
-    asking = running and request is not None and request >= 1.0
+    asking = running and latched
     over_since = state.over_since
     if run_s > params.rogue_reset_run_s:
         run_s, asked_s, over_since = 0.0, 0.0, None
@@ -82,7 +92,15 @@ def observe(state: RogueState, result: ZoneResult, now: object, params: CheckPar
         over_since = over_since if over_since is not None and over_since <= clock else clock
     else:
         over_since = None
-    return RogueState(run_s, asked_s, clock, running, asking, over_since)
+    return RogueState(
+        run_s=run_s,
+        asked_s=asked_s,
+        last=clock,
+        running=running,
+        asking=asking,
+        latched=latched,
+        over_since=over_since,
+    )
 
 
 def cumulative(state: RogueState) -> float | None:
