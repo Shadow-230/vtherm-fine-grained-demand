@@ -36,7 +36,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .core.compare import CompareState, observe_compare
+from .core.compare import Agreement, CompareState, observe_compare
 from .core.house import Decision, HouseInput, HouseState, Outcome, ZoneCall, call_of, decide
 from .core.never import NeverCall, NeverState, never_reasons, observe_never
 from .core.reading import Problem, ZoneReading, read
@@ -395,8 +395,12 @@ class FgdRuntime:
             self._evaluate()
         except Exception:
             self._failed = True
-            # The time until the next success is counted in no comparison total (E3-24).
-            self._compare = replace(self._compare, last=None)
+            # The time until the next success is counted in no comparison total, and the kind
+            # found before the failure does not run on: "not compared", its start unknown until
+            # the next success; the last judged kind and the totals stay (E3-24).
+            self._compare = replace(
+                self._compare, last=None, kind=Agreement.NOT_COMPARED, since=None
+            )
             if self._failure_logged:
                 _LOGGER.debug("The evaluation failed again", exc_info=True)
             else:

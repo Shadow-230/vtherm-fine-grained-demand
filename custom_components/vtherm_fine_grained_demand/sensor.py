@@ -90,6 +90,8 @@ class AgreementSensor(FgdEntity, SensorEntity):
         snapshot = self.runtime.snapshot
         if snapshot is None:
             return None
+        if self.runtime.failed:
+            return {"since": None}
         return {"since": iso(snapshot.compare.since)}
 
 
@@ -156,7 +158,8 @@ class ZoneRequestSensor(FgdEntity, SensorEntity):
         super().__init__(runtime, entry, ZONE_REQUEST, unique_suffix=view.unique_id)
         self._attr_options = [request.value for request in ZoneRequest]
         self.zone = view.unique_id
-        self._attr_translation_placeholders = {"zone": view.title}
+        # A zone without a title is named by VT's entry id rather than " request".
+        self._attr_translation_placeholders = {"zone": view.title or view.unique_id}
 
     def _find(self) -> tuple[ZoneView, ZoneShare | None] | None:
         """The zone in the last snapshot, with its share when the decision names the zones."""
@@ -188,7 +191,21 @@ class ZoneRequestSensor(FgdEntity, SensorEntity):
         if found is None:
             return None
         view, share = found
-        return zone_attributes(view, share, self.runtime.settings)
+        attributes = zone_attributes(view, share, self.runtime.settings)
+        if self.runtime.failed:
+            # Nothing of the last snapshot is shown as current (E3-25).
+            return dict.fromkeys(attributes, None)
+        return attributes
+
+
+async def _async_remove(sensor: ZoneRequestSensor) -> None:
+    """Remove a zone's sensor; a failure is logged, never left in an unawaited task."""
+    try:
+        await sensor.async_remove()
+    except Exception:
+        _LOGGER.debug(
+            "The request sensor of zone %s could not be removed", sensor.zone, exc_info=True
+        )
 
 
 class ZoneRequests:
@@ -231,7 +248,10 @@ class ZoneRequests:
         counted = {view.unique_id: view for view in snapshot.zones}
         for unique_id in [uid for uid in self._sensors if uid not in counted]:
             sensor = self._sensors.pop(unique_id)
-            self._hass.async_create_task(sensor.async_remove())
+            # One whose adding Home Assistant aborted (disabled in the registry, or failed) has
+            # nothing to remove: it is only dropped from the map.
+            if sensor.hass is not None and sensor.platform is not None:
+                self._hass.async_create_task(_async_remove(sensor))
         added: list[ZoneRequestSensor] = []
         for unique_id, view in counted.items():
             if unique_id not in self._sensors:

@@ -126,7 +126,9 @@ def _pairs(snapshot: Snapshot) -> list[tuple[ZoneView, ZoneShare]]:
 def heat_call_attributes(
     snapshot: Snapshot, answer: Outcome, failed: bool, settings: Settings
 ) -> dict[str, Any]:
-    """The heat call's attributes: the answer, why, VT's boiler beside it, and the zones."""
+    """The heat call's attributes: the answer, why, VT's boiler beside it, and the zones. While
+    the last evaluation failed, nothing of the last snapshot is shown as current: VT's boiler,
+    its source, the requests and the power criterion are None, the zone lists empty."""
     decision, central = snapshot.decision, snapshot.central
     pairs = [] if failed else _pairs(snapshot)
     if settings.house.power_on_w is None:
@@ -137,10 +139,10 @@ def heat_call_attributes(
         "answer": answer.value,
         "reason": FAILED_REASON if failed else decision.reason.value,
         "mode": MODE_OBSERVE,
-        "vt_boiler": central.boiler.value,
-        "vt_boiler_source": central.boiler_source.value,
-        "requests": _rounded(decision.weighted, 2),
-        "power_criterion": power.value,
+        "vt_boiler": None if failed else central.boiler.value,
+        "vt_boiler_source": None if failed else central.boiler_source.value,
+        "requests": None if failed else _rounded(decision.weighted, 2),
+        "power_criterion": None if failed else power.value,
         "zones_calling": [
             {
                 "zone": view.title,
