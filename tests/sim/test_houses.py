@@ -284,8 +284,10 @@ def test_house_validation_under_vts_count_rule(name: str, weather: str):
     broken = {zone.name for zone in _house(name).zones if zone.broken}
     for zone in metrics.zones:
         if zone.name in broken:
-            # never within 0.5 K of its setpoint: short of it for (nearly) all the measured time
-            assert zone.short_05_s >= 0.99 * MEASURED_S, zone.name
+            # never within 0.5 K of its setpoint: in every measured step it is over 0.5 K short
+            nearest = min(SETPOINT - true for true in _measured(trace, zone.name)[1])
+            assert nearest > 0.5, (zone.name, nearest)
+            assert zone.short_05_s == pytest.approx(MEASURED_S, abs=_steps_s(trace)), zone.name
         else:
             _check_healthy(trace, metrics, zone.name)
 

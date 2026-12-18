@@ -220,6 +220,63 @@ def test_an_open_valve_draws_water_by_its_flow_conductance(house_factory: Callab
     assert flows.drawn_w == pytest.approx(200.0 * (60.0 - 21.0), rel=0.01)  # g × (T_w − T_e)
 
 
+def test_with_the_pump_off_no_water_reaches_an_open_emitter(house_factory: Callable[..., House]):
+    base = house_factory(("a",))
+    house = replace(
+        base,
+        boiler=replace(base.boiler, water_j_k=1.0e9),
+        emitters=(replace(base.emitters[0], capacity_j_k=1.0e9),),
+    )
+    physics = initial_physics(house)
+    physics.water_c = 60.0  # hot water behind a fully open valve
+    flows = step_physics(house, physics, _full(house, 1.0), 0.0, 0.0, 0.0, DT, pump=False)
+    assert flows.drawn_w == pytest.approx(0.0, abs=1e-9)
+    assert flows.open_zones == frozenset()
+    assert physics.emitters_c["a_em"] == pytest.approx(21.0, abs=1e-6)  # nothing arrived
+
+
+def test_with_the_pump_off_an_emitter_still_gives_its_stored_heat(
+    house_factory: Callable[..., House],
+):
+    house = house_factory(("a",))
+    physics = initial_physics(house)
+    physics.emitters_c["a_em"] = 50.0  # warm from before
+    flows = step_physics(house, physics, _full(house, 1.0), 0.0, 0.0, 0.0, DT, pump=False)
+    assert flows.emitted_w["a_em"] > 0.0
+    assert flows.drawn_w == pytest.approx(0.0, abs=1e-9)
+
+
+def test_the_pump_is_on_by_default(house_factory: Callable[..., House]):
+    house = house_factory(("a",))
+    physics = initial_physics(house)
+    physics.water_c = 60.0
+    flows = step_physics(house, physics, _full(house, 1.0), 0.0, 0.0, 0.0, DT)
+    assert flows.drawn_w > 0.0
+
+
+def test_the_pump_overruns_for_180_s_by_default():
+    assert Boiler().overrun_s == 180.0
+
+
+@pytest.mark.parametrize("bad", [-1.0, math.nan, math.inf, -math.inf])
+def test_check_house_refuses_an_overrun_that_is_no_time(
+    house_factory: Callable[..., House], bad: float
+):
+    house = house_factory(("a", "b"))
+    wrong = replace(house, boiler=replace(house.boiler, overrun_s=bad))
+    with pytest.raises(SimConfigError) as caught:
+        check_house(wrong, DT)
+    assert "overrun_s" in str(caught.value)
+
+
+@pytest.mark.parametrize("fine", [0.0, 60.0, 600.0])
+def test_check_house_accepts_an_overrun_of_zero_or_more(
+    house_factory: Callable[..., House], fine: float
+):
+    house = house_factory(("a", "b"))
+    check_house(replace(house, boiler=replace(house.boiler, overrun_s=fine)), DT)
+
+
 def test_a_floor_is_fed_at_the_mixing_limit(house_factory: Callable[..., House]):
     base = house_factory(("a",))
     floor = replace(

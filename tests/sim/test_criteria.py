@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from sim.criteria import Criterion, Verdict, better_baseline, comfort_baselines, judge
+from sim.criteria import Criterion, Verdict, better_baseline, comfort_baselines, compare, judge
 from sim.metrics import RunMetrics, ZoneMetrics
 from sim.model import House
 
@@ -237,6 +237,24 @@ def test_needless_time_may_exceed_the_baselines_by_one_per_cent_or_a_minute(
     assert verdicts(fgd, {"vt_count": vt}, house)[Criterion.NEEDLESS].passed is passes
 
 
+@pytest.mark.parametrize(
+    ("own_s", "defer_s", "passes"),
+    [
+        (100.0, 4900.0, True),  # a total of 5000: as VT's count rule
+        (100.0, 4960.0, True),  # 5060: the tolerance, a minute
+        (100.0, 4961.0, False),
+        (5000.0, 0.0, True),
+        (0.0, 5061.0, False),  # all of it in VT's own time while the plugin defers
+    ],
+)
+def test_needless_judges_the_plugins_total_over_both_sources(
+    house: House, own_s: float, defer_s: float, passes: bool
+):
+    vt = baseline("vt_count", needless_defer_s=5000.0)
+    fgd = run(needless_fgd_s=own_s, needless_defer_s=defer_s)
+    assert verdicts(fgd, {"vt_count": vt}, house)[Criterion.NEEDLESS].passed is passes
+
+
 def test_needless_is_compared_with_the_baselines_that_keep_comfort_only(house: House):
     bad_but_thrifty = with_zone(
         baseline("vt_power_50", needless_defer_s=2000.0), longest_cold_s=4000.0
@@ -391,6 +409,56 @@ def test_a_criterion_only_the_plugin_fails_is_the_plugins(house: House):
     assert verdict.house_finding is False
 
 
+@pytest.fixture
+def three(house_factory: HouseMaker) -> House:
+    """Two healthy zones, ok and ok2, and the broken one."""
+    base = house_factory(("ok", "ok2", BROKEN))
+    return replace(base, zones=(*base.zones[:2], replace(base.zones[2], broken=True)))
+
+
+def _cold_zones(**longest: float) -> RunMetrics:
+    """A run in which the named healthy zones were cold for the given seconds."""
+    names = ("ok", "ok2")
+    zones = tuple(zone(n, longest_cold_s=longest.get(n, 0.0)) for n in names)
+    return run(zones=(*zones, zone(BROKEN, short_05_s=259200.0)))
+
+
+@pytest.mark.parametrize(
+    ("count_s", "fgd_s", "finding"),
+    [
+        (3700.0, 3700.0, True),  # the same zone, as bad
+        (5000.0, 3700.0, True),  # the plugin better than VT's count rule
+        (3700.0, 3885.0, True),  # worse by 185 s, which is 5 % of 3700: tolerated
+        (3700.0, 3890.0, False),  # 5 s more: the plugin's own
+        (3700.0, 18500.0, False),  # five times worse: the plugin's failure, not the house's
+    ],
+)
+def test_a_house_finding_only_where_the_plugin_is_no_worse_than_vt_count(
+    three: House, count_s: float, fgd_s: float, finding: bool
+):
+    fgd = _cold_zones(ok=fgd_s)
+    count = _cold_zones(ok=count_s)
+    verdict = verdicts(fgd, {"vt_count": replace(count, variant="vt_count")}, three)
+    assert verdict[Criterion.COMFORT].passed is False
+    assert verdict[Criterion.COMFORT].house_finding is finding
+
+
+def test_a_failure_on_another_zone_than_vt_counts_is_the_plugins(three: House):
+    fgd = _cold_zones(ok2=3700.0)
+    count = replace(_cold_zones(ok=3700.0), variant="vt_count")
+    verdict = verdicts(fgd, {"vt_count": count}, three)[Criterion.COMFORT]
+    assert verdict.passed is False
+    assert verdict.house_finding is False
+
+
+def test_one_zone_that_is_the_plugins_alone_makes_the_whole_failure_the_plugins(three: House):
+    fgd = _cold_zones(ok=3700.0, ok2=3700.0)
+    count = replace(_cold_zones(ok=3700.0), variant="vt_count")  # ok2 is fine under VT's rule
+    verdict = verdicts(fgd, {"vt_count": count}, three)[Criterion.COMFORT]
+    assert verdict.passed is False
+    assert verdict.house_finding is False
+
+
 def test_a_passed_criterion_is_never_a_house_finding(house: House):
     count = with_zone(baseline("vt_count"), longest_cold_s=3610.0)
     verdict = verdicts(run(), {"vt_count": count}, house)[Criterion.COMFORT]
@@ -424,3 +492,156 @@ def test_judge_refuses_one_odd_baseline_among_good_ones(house: House):
     }
     with pytest.raises(ValueError):  # noqa: PT011 - the plan names the type, not the text
         judge(run(), baselines, house)
+
+
+# --- compare: one value of a draft against another (§8.6, D-12) --------------------------
+
+
+def _seeds(own_s: list[float], **given: Any) -> list[RunMetrics]:
+    """The plugin's runs over seeds 1, 2, ...: the needless time of each seed in the plugin's own
+    time and in VT's (split four to six, so that only the total can give the figures)."""
+    return [
+        run(
+            seed=seed,
+            needless_fgd_s=0.4 * total,
+            needless_defer_s=0.6 * total,
+            **given,
+        )
+        for seed, total in enumerate(own_s, start=1)
+    ]
+
+
+def _with_cold(runs: list[RunMetrics], **given: Any) -> list[RunMetrics]:
+    return [replace(r, zones=(zone(HEALTHY, **given), *r.zones[1:])) for r in runs]
+
+
+@pytest.mark.parametrize(
+    ("before_s", "after_s", "worse"),
+    [
+        (2000.0, 2080.0, False),  # +4 % of the draft's value
+        (2000.0, 2100.0, False),  # +5 %, the tolerance itself
+        (2000.0, 2120.0, True),  # +6 %
+        (100.0, 150.0, False),  # +50 s, under a minute
+        (100.0, 160.0, False),  # +60 s, the tolerance itself
+        (100.0, 170.0, True),  # +70 s
+        (2000.0, 1000.0, False),  # better is never worse
+    ],
+)
+def test_compare_tolerates_a_worsening_of_5_percent_or_a_minute(
+    before_s: float, after_s: float, worse: bool
+):
+    draft = _with_cold(_seeds([10000.0]), longest_cold_s=before_s)
+    other = _with_cold(_seeds([10000.0]), longest_cold_s=after_s)
+    result = compare(draft, other)
+    assert result.comfort_ok is (not worse)
+    assert bool(result.worsened) is worse
+    if worse:
+        assert HEALTHY in result.worsened[0]
+        assert "longest_cold_s" in result.worsened[0]
+
+
+@pytest.mark.parametrize(
+    ("before_k", "after_k", "worse"),
+    [
+        (0.5, 0.53125, False),  # +0.031 K, under 0.05 K
+        (0.5, 0.5625, True),  # +0.0625 K
+        (2.0, 2.0625, False),  # 5 % of 2 K is 0.1 K
+        (2.0, 2.125, True),
+    ],
+)
+def test_compare_tolerates_a_worsening_of_5_percent_or_a_twentieth_of_a_kelvin(
+    before_k: float, after_k: float, worse: bool
+):
+    draft = _with_cold(_seeds([10000.0]), worst_k=before_k)
+    other = _with_cold(_seeds([10000.0]), worst_k=after_k)
+    assert compare(draft, other).comfort_ok is (not worse)
+
+
+@pytest.mark.parametrize("measure", ["short_01_s", "short_05_s", "worst_wait_s"])
+def test_compare_watches_every_comfort_measure(measure: str):
+    draft = _with_cold(_seeds([10000.0]), **{measure: 100.0})
+    other = _with_cold(_seeds([10000.0]), **{measure: 400.0})
+    result = compare(draft, other)
+    assert result.comfort_ok is False
+    assert measure in result.worsened[0]
+
+
+def test_compare_does_not_look_at_a_broken_zone_differently_from_the_figures_it_is_given():
+    """The broken zone's figures are in the zones, too: a worsening there is a worsening."""
+    draft = _seeds([10000.0])
+    other = [
+        replace(r, zones=(r.zones[0], zone(BROKEN, short_05_s=1.0e6))) for r in _seeds([10000.0])
+    ]
+    assert compare(draft, other).comfort_ok is False
+
+
+@pytest.mark.parametrize(
+    ("other_s", "gain"),
+    [
+        (9000.0, True),  # exactly a tenth
+        (8000.0, True),
+        (9100.0, False),  # 9 %
+        (10000.0, False),
+        (11000.0, False),  # a loss
+    ],
+)
+def test_compare_wants_a_gain_of_a_tenth_of_the_needless_time(other_s: float, gain: bool):
+    result = compare(_seeds([10000.0] * 3), _seeds([other_s] * 3))
+    assert result.gain is gain
+    assert result.replaces is gain  # the comfort is the same
+    assert result.gain_s == pytest.approx(10000.0 - other_s)
+
+
+def test_compare_counts_the_needless_time_in_both_sources_together():
+    """The plugin's own and the one it left to VT: moving time from one to the other is no gain."""
+    draft = [run(seed=1, needless_fgd_s=10000.0, needless_defer_s=0.0)]
+    moved = [run(seed=1, needless_fgd_s=0.0, needless_defer_s=10000.0)]
+    assert compare(draft, moved).gain is False
+    saved = [run(seed=1, needless_fgd_s=0.0, needless_defer_s=8000.0)]
+    result = compare(draft, saved)
+    assert result.gain is True
+    assert result.needless_draft_s == pytest.approx(10000.0)
+    assert result.needless_other_s == pytest.approx(8000.0)
+
+
+def test_compare_wants_the_gain_over_the_spread_between_the_seeds():
+    # each seed saves 3000, 500, -500: a mean of 1000 (a tenth) but a spread of 3500
+    unsteady = compare(_seeds([10000.0] * 3), _seeds([7000.0, 9500.0, 10500.0]))
+    assert unsteady.gain_share == pytest.approx(0.1)
+    assert unsteady.seed_spread_s == pytest.approx(3500.0)
+    assert unsteady.gain is False
+    assert unsteady.replaces is False
+    steady = compare(_seeds([10000.0] * 3), _seeds([9000.0] * 3))
+    assert steady.seed_spread_s == pytest.approx(0.0)
+    assert steady.gain is True
+
+
+def test_compare_replaces_only_with_comfort_and_gain_together():
+    draft = _with_cold(_seeds([10000.0] * 2), longest_cold_s=1000.0)
+    worse = _with_cold(_seeds([5000.0] * 2), longest_cold_s=2000.0)
+    result = compare(draft, worse)
+    assert result.gain is True
+    assert result.comfort_ok is False
+    assert result.replaces is False
+
+
+def test_compare_with_no_needless_time_at_all_has_no_gain():
+    result = compare(_seeds([0.0] * 2), _seeds([0.0] * 2))
+    assert result.gain is False
+    assert result.gain_share == 0.0
+
+
+def test_compare_refuses_runs_over_other_cells():
+    draft = _seeds([10000.0] * 2)
+    with pytest.raises(ValueError):  # noqa: PT011 - the plan names the type, not the text
+        compare(draft, _seeds([9000.0] * 3))
+    with pytest.raises(ValueError):  # noqa: PT011
+        compare(draft, [replace(r, weather="mild") for r in _seeds([9000.0] * 2)])
+    with pytest.raises(ValueError):  # noqa: PT011
+        compare(draft, [])
+
+
+def test_compare_refuses_two_runs_for_one_cell():
+    twice = [run(seed=1), run(seed=1)]
+    with pytest.raises(ValueError):  # noqa: PT011
+        compare(twice, twice)
