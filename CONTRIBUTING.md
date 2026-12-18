@@ -83,8 +83,9 @@ boiler.
   (`python -m pytest -q -p no:homeassistant --disable-socket --allow-unix-socket tests/core`) and
   the others (`python -m pytest -q --ignore=tests/core`); add `-n auto` to run them on every CPU.
 - The simulator (`sim/`, not shipped) has its own tests in `tests/sim/`; its long runs are marked
-  `slow` and left out by default: run them with `python -m pytest -q -m slow tests/sim`, one run at
-  a time, before a change to `sim/` or to a default the simulator chose.
+  `slow` and left out by default: run them with `python -m pytest -q -p no:homeassistant
+  --disable-socket --allow-unix-socket -m slow tests/sim`, one run at a time, before a change to
+  `sim/` or to a default the simulator chose.
 - Every user-visible text goes through `translations/en.json`, with the same keys in every other
   language.
 - No installation-specific data (entity IDs, device names, one house's values) in code, defaults,
