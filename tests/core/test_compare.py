@@ -110,14 +110,24 @@ def test_the_four_combinations(answer: Outcome, boiler: bool, expected: Agreemen
     assert agreement(answer.value, boiler) is expected  # the string form as well
 
 
-@pytest.mark.parametrize("boiler", [True, False, None], ids=repr)
-@pytest.mark.parametrize("answer", [DEFER, "defer"], ids=repr)
+@pytest.mark.parametrize(
+    "boiler",
+    [True, False, None],
+    ids=lambda value: "object" if type(value) is object else repr(value),
+)
+@pytest.mark.parametrize(
+    "answer", [DEFER, "defer"], ids=lambda value: "object" if type(value) is object else repr(value)
+)
 def test_a_deferred_answer_is_never_compared(answer: Any, boiler: Any) -> None:
     assert agreement(answer, boiler) is UNKNOWN
 
 
 @pytest.mark.parametrize("boiler", [None, 1, 0, "on", "off", 1.0, 0.0, "True", [], "unknown"])
-@pytest.mark.parametrize("answer", [HEAT, IDLE, "heat", "idle"], ids=repr)
+@pytest.mark.parametrize(
+    "answer",
+    [HEAT, IDLE, "heat", "idle"],
+    ids=lambda value: "object" if type(value) is object else repr(value),
+)
 def test_a_boiler_that_is_not_exactly_true_or_false_is_not_compared(
     answer: Any, boiler: Any
 ) -> None:
@@ -128,7 +138,7 @@ def test_a_boiler_that_is_not_exactly_true_or_false_is_not_compared(
 @pytest.mark.parametrize(
     "answer",
     ["HEAT", "Heat", " heat", "", None, 3, 1.0, True, [], {}, "on", "off", "idle ", object()],
-    ids=repr,
+    ids=lambda value: "object" if type(value) is object else repr(value),
 )
 @pytest.mark.parametrize("boiler", [True, False])
 def test_an_answer_that_is_not_the_plugins_is_not_compared(answer: Any, boiler: bool) -> None:
@@ -277,7 +287,7 @@ def test_the_same_time_twice_adds_nothing() -> None:
 @pytest.mark.parametrize(
     "now",
     [math.nan, math.inf, -math.inf, True, False, "1", None, [], 10**400, -(10**400), 1j],
-    ids=repr,
+    ids=lambda value: "object" if type(value) is object else repr(value),
 )
 def test_a_clock_that_is_not_a_finite_number_returns_the_state_unchanged(now: Any) -> None:
     """Negative: NaN, infinity, a bool, a text, nothing, a huge int: nothing is counted."""
@@ -286,7 +296,11 @@ def test_a_clock_that_is_not_a_finite_number_returns_the_state_unchanged(now: An
     assert observe_compare(CompareState(), HEAT, False, now) == CompareState()
 
 
-@pytest.mark.parametrize("now", [math.nan, math.inf, True, "1", 10**400], ids=repr)
+@pytest.mark.parametrize(
+    "now",
+    [math.nan, math.inf, True, "1", 10**400],
+    ids=lambda value: "object" if type(value) is object else repr(value),
+)
 def test_a_wrong_clock_does_not_set_counted_since(now: Any) -> None:
     state = observe_compare(CompareState(), HEAT, True, now)
     assert state.counted_since is None
@@ -302,7 +316,11 @@ def test_an_integer_clock_is_fine() -> None:
 # --- wrong answers and boilers in the sequence ----------------------------------------------------
 
 
-@pytest.mark.parametrize("answer", ["HEAT", None, 3, True, "", object()], ids=repr)
+@pytest.mark.parametrize(
+    "answer",
+    ["HEAT", None, 3, True, "", object()],
+    ids=lambda value: "object" if type(value) is object else repr(value),
+)
 def test_a_wrong_answer_in_a_sequence_counts_as_not_compared_never_as_a_difference(
     answer: Any,
 ) -> None:
@@ -314,7 +332,11 @@ def test_a_wrong_answer_in_a_sequence_counts_as_not_compared_never_as_a_differen
     assert final.needless_spells == 1  # the wrong ones start no spell
 
 
-@pytest.mark.parametrize("boiler", [None, 1, "on", 0.0, "unavailable"], ids=repr)
+@pytest.mark.parametrize(
+    "boiler",
+    [None, 1, "on", 0.0, "unavailable"],
+    ids=lambda value: "object" if type(value) is object else repr(value),
+)
 def test_a_wrong_boiler_in_a_sequence_never_counts_a_difference(boiler: Any) -> None:
     states = feed([(HEAT, boiler)] * 6 + [(IDLE, boiler)] * 6)
     final = states[-1]
