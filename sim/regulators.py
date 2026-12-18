@@ -96,21 +96,31 @@ def actuator_step(
     history: deque[tuple[float, float]],
     t_s: float,
     dt_s: float,
+    dead_s: float = 0.0,
 ) -> float:
-    """The actuator's physical position after the step. A TRV moves 1 / ``travel_s`` per second
-    toward the command; a thermal (wax) actuator rises by the same step while the relay powers it
-    (a command over 0) and falls by it while not, a pulse shorter than ``travel_s`` opening it
-    only partly; a direct one follows at once. ``history`` and ``t_s`` are kept for the
-    signature; the wax needs neither."""
-    del history, t_s
+    """The actuator's flow position after the step (the share of the flow its valve passes).
+
+    A TRV moves 1 / ``travel_s`` per second toward the command; a direct one follows at once.
+    A thermal (wax) actuator keeps a state h in [0, 1] that rises by dt / (``dead_s`` +
+    ``travel_s``) while the relay powers it (a command over 0) and falls by the same while not;
+    it passes max(0, (h - d) / (1 - d)) of the flow, d = ``dead_s`` / (``dead_s`` + ``travel_s``),
+    so a pulse shorter than ``dead_s`` passes none. The state h lives in ``history`` (one entry,
+    ``(t_s, h)``): the first step starts from ``position`` taken as the flow position (h = d + (1
+    - d) * position). ``t_s`` is otherwise unused."""
     if actuator is Actuator.DIRECT:
         return command
-    move = dt_s / travel_s
     if actuator is Actuator.TRV:
+        move = dt_s / travel_s
         return (
             min(command, position + move) if command > position else max(command, position - move)
         )
-    return min(1.0, position + move) if command > 0.0 else max(0.0, position - move)
+    total = dead_s + travel_s
+    share = dead_s / total
+    state = history[-1][1] if history else share + (1.0 - share) * position
+    state = min(1.0, state + dt_s / total) if command > 0.0 else max(0.0, state - dt_s / total)
+    history.clear()
+    history.append((t_s + dt_s, state))
+    return max(0.0, (state - share) / (1.0 - share))
 
 
 # --- tuning -------------------------------------------------------------------------------

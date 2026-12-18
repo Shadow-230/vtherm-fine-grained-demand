@@ -47,6 +47,11 @@ def exceeds(x: float, limit: float) -> bool:
     return x > limit + EPS
 
 
+def _reads_demand(demand: float | None) -> bool:
+    """Whether a zone's demand, as VT reads it, is over 0 (``None``: VT reads none)."""
+    return demand is not None and demand > 0.0
+
+
 def reaches(x: float, limit: float) -> bool:
     """Whether ``x`` is at ``limit`` or over: ``x >= limit - EPS``."""
     return x >= limit - EPS
@@ -75,8 +80,6 @@ class StepRecord:
     """Each zone's heat into its space, W."""
     outdoor_c: float = 0.0
     """The outdoor temperature of the step."""
-    open_design_w: float = 0.0
-    """The design output of the emitters physically open, W (the draw the burner can count on)."""
 
 
 @dataclass(slots=True)
@@ -90,7 +93,6 @@ class Trace:
     fgd: array[int] = field(default_factory=lambda: array("b"))
     burner_w: array[float] = field(default_factory=lambda: array("d"))
     outdoor_c: array[float] = field(default_factory=lambda: array("d"))
-    open_design_w: array[float] = field(default_factory=lambda: array("d"))
     started: array[int] = field(default_factory=lambda: array("b"))
     defer: list[str | None] = field(default_factory=list)
     weights: dict[str, float] = field(default_factory=dict)
@@ -116,7 +118,6 @@ class Trace:
         self.fgd.append(1 if step.source == "fgd" else 0)
         self.burner_w.append(step.burner_w)
         self.outdoor_c.append(step.outdoor_c)
-        self.open_design_w.append(step.open_design_w)
         self.started.append(1 if step.started else 0)
         self.defer.append(step.defer_reason)
         for name in self.names:
@@ -152,7 +153,6 @@ class Trace:
                 self.defer[i],
                 {n: self.emitted_w[n][i] for n in self.names},
                 self.outdoor_c[i],
-                self.open_design_w[i],
             )
 
 
@@ -210,8 +210,8 @@ class RunMetrics:
     solo_unopen_fgd_s: float = 0.0
     """The plugin's own call on while one zone of weight over 1 asked alone and was shut."""
     lowflow_fire_s: float = 0.0
-    """The burner firing while the emitters open draw, at design, less than its minimum output
-    (shown, not a criterion)."""
+    """The burner firing while the heat the emitters actually give (their summed output) is under
+    the burner's minimum output (shown, not a criterion)."""
 
 
 class _Spells:
@@ -463,7 +463,7 @@ class Accumulator:
             if not any(
                 not acc.zone.broken
                 and reaches(shortfalls[name], NEED_K)
-                and (name in rec.open_zones or rec.asked[name])
+                and (name in rec.open_zones or _reads_demand(rec.demand[name]))
                 for name, acc in self._zones.items()
             ):
                 self._needless[source] += dt
@@ -475,7 +475,7 @@ class Accumulator:
                 self._group_and_solo(rec, dt)
         if burning and none_open:
             self._bypass[source] += dt
-        elif burning and rec.open_design_w < self._house.boiler.min_w:
+        elif burning and sum(rec.emitted_w.values()) < self._house.boiler.min_w:
             self._lowflow += dt
         if (
             started_call

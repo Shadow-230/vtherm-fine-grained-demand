@@ -57,9 +57,10 @@ class Actuator(StrEnum):
     TRV = "trv"
     """A motorised valve head: moves at 1 / ``travel_s`` per second."""
     THERMAL = "thermal"
-    """A thermal (wax) actuator: its state rises by 1 / ``travel_s`` per second while the relay
-    powers it and falls at the same rate while not, so a pulse shorter than ``travel_s`` opens it
-    only partly."""
+    """A thermal (wax) actuator: its state rises by 1 / (``dead_s`` + ``travel_s``) per second
+    while the relay powers it and falls at the same rate while not; water flows only above the
+    share ``dead_s`` / (``dead_s`` + ``travel_s``) of the state, so a pulse shorter than
+    ``dead_s`` passes none and a short one opens it only partly."""
     DIRECT = "direct"
     """Follows the command at once."""
 
@@ -117,6 +118,8 @@ class Emitter:
     travel_s: float
     supply_max_c: float | None = None
     stuck: bool = False
+    dead_s: float = 0.0
+    """A thermal actuator's dead time before its stroke ``travel_s``; 0 for any other."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,6 +270,7 @@ def _check_emitter(emitter: Emitter, spaces: set[str]) -> None:
         _non_negative("emitter", name, "travel_s", emitter.travel_s)
     else:
         _positive("emitter", name, "travel_s", emitter.travel_s)
+    _non_negative("emitter", name, "dead_s", emitter.dead_s)
     if emitter.supply_max_c is not None:
         _finite("emitter", name, "supply_max_c", emitter.supply_max_c)
 
@@ -415,6 +419,7 @@ def design_emitter(
     travel_s: float,
     setpoint_c: float = 21.0,
     stuck: bool = False,
+    dead_s: float = 0.0,
 ) -> Emitter:
     """An emitter sized as ``oversize`` times the space's design loss at −12 °C (its wall and
     ceiling loss, not its window, airing or neighbours): the design output at design
@@ -437,6 +442,7 @@ def design_emitter(
             travel_s,
             None,
             stuck,
+            dead_s,
         )
     return Emitter(
         name,
@@ -451,6 +457,7 @@ def design_emitter(
         travel_s,
         FLOOR_SUPPLY_MAX_C,
         stuck,
+        dead_s,
     )
 
 

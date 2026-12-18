@@ -32,6 +32,8 @@ from .model import (
 
 TRV_TRAVEL_S = 60.0
 THERMAL_TRAVEL_S = 180.0
+THERMAL_DEAD_S = 90.0
+"""A thermal actuator passes no water for this long after its relay closes (draft, D-27)."""
 SETPOINT_C = 21.0
 _TPI = TpiSettings()
 _PI = PiSettings()
@@ -105,8 +107,9 @@ class _Builder:
     ) -> None:
         actuator = Actuator.THERMAL if device is Device.SWITCH else Actuator.TRV
         travel = THERMAL_TRAVEL_S if device is Device.SWITCH else TRV_TRAVEL_S
+        dead = THERMAL_DEAD_S if device is Device.SWITCH else 0.0
         emitter = design_emitter(
-            f"{name}_emitter", space, kind, oversize, actuator, travel, stuck=stuck
+            f"{name}_emitter", space, kind, oversize, actuator, travel, stuck=stuck, dead_s=dead
         )
         design_w = oversize * space.loss_w_k * (SETPOINT_C - DESIGN_OUTDOOR_C)
         self.emitters.append(emitter)
