@@ -2,8 +2,9 @@
 
 The only module that reads VT's central boiler. It reads Home Assistant's entity registry and
 states only — never VT's objects — and writes nothing: no service, no state, no event. VT's own
-boiler sensor is found by its fixed unique id; when it is missing, the entity the user picked in
-a repair (E3) is read instead, its state only.
+boiler sensor is found by its fixed unique id, and counts only when it is really there: enabled,
+with a state that is not Home Assistant's "restored" placeholder (E3-20). When it is missing, the
+entity the user picked in a repair (E3) is read instead, its state only.
 
 The house's gate (``heating_allowed``) follows VT's central mode: VT not loaded, or the mode not
 readable, leaves the decision to VT; "Stopped" means no heat only when every counted zone obeys
@@ -23,7 +24,13 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
-from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import (
+    ATTR_RESTORED,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.helpers import entity_registry as er
 
 if TYPE_CHECKING:
@@ -162,6 +169,20 @@ def _vt_loaded(hass: HomeAssistant) -> bool:
         return False
 
 
+def _really_there(state: State | None) -> bool:
+    """Whether VT's boiler sensor is really provided: it has a state, and not Home Assistant's
+    placeholder (``restored: True``) for a registered entity no integration provides — as after
+    VT's central boiler was turned off (E3-20). Attributes that cannot be read leave the sensor
+    there, its state unknown (``_boiler_state`` reads them again), as before E3-20."""
+    if state is None:
+        return False
+    try:
+        return state.attributes.get(ATTR_RESTORED) is not True
+    except Exception:
+        _LOGGER.debug("Could not read the attributes of VT's boiler sensor", exc_info=True)
+        return True
+
+
 def _boiler_state(state: State | None, found: bool) -> BoilerState:
     """The boiler as its entity shows it; VT's own attributes only for VT's own sensor."""
     if state is None:
@@ -205,13 +226,16 @@ def read_central(hass: HomeAssistant, picked: str | None = None) -> VtCentral:
     registry = _registry(hass)
 
     boiler_id = _entity_id(registry, "binary_sensor", BOILER_UNIQUE_ID)
-    if boiler_id is not None:
+    boiler_state: State | None = None
+    if boiler_id is not None and registry is not None and _enabled(registry, boiler_id) is True:
+        boiler_state = _state(hass, boiler_id)
+    if boiler_id is not None and _really_there(boiler_state):
         source = BoilerSource.FOUND
     elif isinstance(picked, str) and picked:
         source, boiler_id = BoilerSource.PICKED, picked
+        boiler_state = _state(hass, boiler_id)
     else:
-        source = BoilerSource.MISSING
-    boiler_state = _state(hass, boiler_id)
+        source, boiler_id, boiler_state = BoilerSource.MISSING, None, None
     try:
         boiler = _boiler_state(boiler_state, source is BoilerSource.FOUND)
     except Exception:

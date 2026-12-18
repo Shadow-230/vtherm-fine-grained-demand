@@ -45,6 +45,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
             "Some settings could not be used and are back at their defaults: %s",
             ", ".join(problems),
         )
+    from .issues import WATCHER_KEY, IssueWatcher
+
     runtime = FgdRuntime(hass, entry, settings)
     entry.runtime_data = runtime
     await runtime.async_start()
@@ -53,14 +55,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
     except BaseException:
         await runtime.async_stop()
         raise
+    watcher = IssueWatcher(hass, entry, runtime)
+    hass.data[WATCHER_KEY] = watcher
+    watcher.async_start()
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
-    """Remove the entities, then stop observing: the timer, the listeners and the registration
-    with VT end; the totals are saved. Should the entities not unload, the runtime keeps
-    running."""
+    """Remove the entities, then stop the repairs and observing: the timer, the listeners and
+    the registration with VT end; the totals are saved. The repairs stay for the next start to
+    adopt, but a disabled plugin's are deleted (E3-10). Should the entities not unload, the
+    repairs and the runtime keep running (E3-35)."""
+    from .issues import WATCHER_KEY
+
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
+        watcher = hass.data.pop(WATCHER_KEY, None)
+        if watcher is not None:
+            watcher.async_stop(forget=entry.disabled_by is not None)
         await entry.runtime_data.async_stop()
     return unloaded
