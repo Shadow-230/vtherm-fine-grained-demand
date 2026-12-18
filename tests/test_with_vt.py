@@ -17,11 +17,12 @@ from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant import config_entries, loader
 from homeassistant import core as ha
-from homeassistant import loader
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_CALL_SERVICE, EVENT_STATE_CHANGED
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from homeassistant.helpers import frame, translation
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -31,11 +32,16 @@ from pytest_homeassistant.common import (
     async_test_home_assistant,
 )
 
+from custom_components.vtherm_fine_grained_demand.config_flow import ZonesNote
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
 from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
 from custom_components.vtherm_fine_grained_demand.runtime import FgdRuntime, Snapshot, ZoneView
-from custom_components.vtherm_fine_grained_demand.vt_boundary import BoilerSource, BoilerState
+from custom_components.vtherm_fine_grained_demand.vt_boundary import (
+    BoilerSource,
+    BoilerState,
+    read_central,
+)
 from custom_components.vtherm_fine_grained_demand.zones import (
     MANAGER_NAME,
     NOTIFY_KEY,
@@ -43,6 +49,7 @@ from custom_components.vtherm_fine_grained_demand.zones import (
     links,
     vt_zones,
 )
+from tests.flows import check_lines, pick, select_options, selector_text, send
 from tests.vt_fakes import loop_errors, reset_vtherm_api_class, vtherm_api_hass
 
 VT = "versatile_thermostat"
@@ -765,3 +772,113 @@ async def test_unticking_the_counted_thermostat_leaves_no_zone_counted(world: Wo
     assert ZONE_A in world.snap.others
     assert world.snap.decision.reason is HouseReason.NO_ZONE_DATA
     assert world.runtime.answer is Outcome.DEFER
+
+
+# --- the configuration and options flows read VT as it is (E2, §8.5) ------------------------------
+
+
+def expected_checks(world: World) -> list[str]:
+    """What the flows' menu lists about VT's house (central configuration, boiler sensor and
+    thresholds, two thermostats of which one is counted), as the translations read."""
+    central = read_central(world.hass)
+    assert central.count_threshold == 1.0
+    assert central.power_threshold is not None
+    return check_lines(
+        ("vt_found", {}),
+        ("boiler_found", {}),
+        ("thresholds_set", {"count": "1", "power": f"{central.power_threshold:g}"}),
+        ("zones_counted", {"counted": "1", "total": "2"}),
+    ).splitlines()
+
+
+async def test_the_setups_menu_lists_what_vt_has(world: World) -> None:
+    await world.vt_house()
+    first = await world.hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    menu = await send(world.hass.config_entries.flow, first, {"level": "simple"})
+    assert menu["type"] is FlowResultType.MENU
+    assert menu["description_placeholders"]["checks"].splitlines() == expected_checks(world)
+
+
+async def test_the_setups_zones_form_offers_only_the_zone_vt_counts(world: World) -> None:
+    await world.vt_house()
+    manager = world.hass.config_entries.flow
+    first = await manager.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    menu = await send(manager, first, {"level": "simple"})
+    form = await pick(manager, menu, "zones")
+    assert form["type"] is FlowResultType.FORM
+    assert select_options(form, "alone") == [(ZONE_A, "Zone A")]
+    assert form["description_placeholders"]["note"] == selector_text(
+        "zones_note", ZonesNote.SOME.value
+    )
+    # a zone VT does not count is refused, not offered
+    with pytest.raises(InvalidData):
+        await send(manager, form, {"alone": [ZONE_B]})
+
+
+async def test_the_setup_made_through_the_flow_runs_beside_vt(world: World) -> None:
+    await world.vt_house()
+    await world.heat(ZONE_A, 21.0)
+    manager = world.hass.config_entries.flow
+    first = await manager.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    menu = await send(manager, first, {"level": "simple"})
+    menu = await send(manager, await pick(manager, menu, "zones"), {"alone": [ZONE_A]})
+    menu = await send(manager, await pick(manager, menu, "when"), {})
+    result = await pick(manager, menu, "finish")
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["options"] == {"level": "simple", "alone": [ZONE_A]}
+    await world.hass.async_block_till_done()
+    [entry] = world.hass.config_entries.async_entries(DOMAIN)
+    world.plugin_entry = entry
+    await world.advance(60)
+    assert world.zone(ZONE_A).weight == 2.0
+    assert world.runtime.settings.alone == frozenset({ZONE_A})
+
+
+async def test_the_options_menu_lists_what_vt_has_and_a_zone_chosen_there_weighs_double(
+    world: World,
+) -> None:
+    await world.vt_house()
+    await world.heat(ZONE_A, 21.0)
+    entry = await world.plugin()
+    await world.advance(60)
+    assert world.zone(ZONE_A).weight == 1.0
+    manager = world.hass.config_entries.options
+    menu = await manager.async_init(entry.entry_id)
+    assert menu["step_id"] == "init"
+    assert menu["description_placeholders"]["checks"].splitlines() == expected_checks(world)
+    form = await pick(manager, menu, "zones")
+    assert select_options(form, "alone") == [(ZONE_A, "Zone A")]
+    menu = await send(manager, form, {"alone": [ZONE_A]})
+    result = await pick(manager, menu, "save")
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await world.hass.async_block_till_done()
+    assert entry.options["alone"] == [ZONE_A]
+    await world.advance(60)
+    assert world.zone(ZONE_A).weight == 2.0
+
+
+async def test_the_flows_write_nothing_to_vt(world: World) -> None:
+    await world.vt_house()
+    entry = await world.plugin()
+    vt_before = {
+        e.entry_id: (dict(e.data), dict(e.options))
+        for e in world.hass.config_entries.async_entries(VT)
+    }
+    states_before = {s.entity_id: s.state for s in world.hass.states.async_all()}
+    manager = world.hass.config_entries.options
+    menu = await manager.async_init(entry.entry_id)
+    menu = await send(manager, await pick(manager, menu, "zones"), {"alone": [ZONE_A]})
+    menu = await send(manager, await pick(manager, menu, "when"), {"wait_min": 21})
+    await pick(manager, menu, "save")
+    await world.hass.async_block_till_done()
+    assert {
+        e.entry_id: (dict(e.data), dict(e.options))
+        for e in world.hass.config_entries.async_entries(VT)
+    } == vt_before
+    for entity_id, state in states_before.items():
+        if entity_id.startswith(("climate.", "number.", "select.", "input_boolean.")):
+            now = world.hass.states.get(entity_id)
+            assert now is not None
+            assert now.state == state, entity_id
