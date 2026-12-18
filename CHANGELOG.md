@@ -42,7 +42,7 @@ All notable changes to this project are documented here. The format follows
   and finish"; saving restarts the plugin once, and a change of the level alone restarts nothing.
   Only the values you change are stored: the others follow the plugin's defaults.
 - Entities: the heat call (whether the plugin would heat now, unknown while it lets Versatile
-  Thermostat decide, with the zones calling, the rule for each and Versatile Thermostat's boiler
+  Thermostat decide, with the zones asking, the rule for each and Versatile Thermostat's boiler
   beside it; it is an observation, not a command), the agreement with Versatile Thermostat, the
   minutes Versatile Thermostat heated when the plugin would not and the minutes a zone waited
   while the plugin would have heated (kept across restarts, with daily sums in Home Assistant's
