@@ -212,6 +212,65 @@ async def test_incomplete_opens_the_first_part_not_confirmed(hass: HomeAssistant
     assert menu["menu_options"][-1] == "finish"
 
 
+def handler_of(hass: HomeAssistant, result: Any) -> Any:
+    """The flow object behind an open flow: for steps the flow manager's schema would stop."""
+    return manager_of(hass)._progress[result["flow_id"]]
+
+
+async def test_incomplete_with_every_part_confirmed_shows_the_menu_again(
+    hass: HomeAssistant,
+) -> None:
+    """Not offered by the menu then (it offers "Create"), but a stale click lands on the menu."""
+    menu = await confirm_basics(hass, await open_menu(hass))
+    assert menu["menu_options"][-1] == "finish"
+    again = await handler_of(hass, menu).async_step_incomplete()
+    assert again["type"] is FlowResultType.MENU
+    assert again["step_id"] == "menu"
+    assert again["menu_options"][-1] == "finish"
+
+
+async def test_the_base_flow_has_no_main_menu_of_its_own() -> None:
+    """The main menu is each flow's own; the shared base never shows one."""
+    with pytest.raises(NotImplementedError):
+        await config_flow_module._Parts._async_main_menu(object())  # type: ignore[arg-type]
+
+
+def test_a_numeric_field_without_a_range_has_a_selector_without_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(config_flow_module, "shown_range", lambda field: None)
+    values = form_values({"level": "simple", "alone": []}, Step.WHEN)
+    form = {"data_schema": form_schema(Step.WHEN, values)}
+    for field in FIELDS:
+        if field.step is Step.WHEN and not field.flag:
+            config = selector_config(form, field.key)
+            assert "min" not in config, field.key
+            assert "max" not in config, field.key
+            assert config["step"] == field.step_size
+
+
+async def test_an_answer_whose_choice_is_not_a_list_ticks_nothing_and_keeps_the_marks_not_shown(
+    hass: HomeAssistant,
+) -> None:
+    """Home Assistant's schema stops it first; the step itself must still read it as no tick."""
+    vt_house(hass)
+    _, form = await zones_form(hass)
+    menu = await send(manager_of(hass), form, {ALONE: ["zb"]})
+    zb = hass.config_entries.async_get_entry("zb")
+    assert zb is not None
+    hass.config_entries.async_update_entry(
+        zb, data={**zb.data, "used_by_controls_central_boiler": False}
+    )
+    form = await pick(manager_of(hass), menu, "zones")
+    assert select_options(form, ALONE) == [("za", "Zone A")]
+    flow = handler_of(hass, form)
+    for bad in ("za", 5, None, {"za": True}):
+        result = await flow.async_step_zones({ALONE: bad})
+        assert result["type"] is FlowResultType.MENU
+        assert flow._options["alone"] == ["zb"]  # za is not ticked; zb, not shown, stays
+        flow._zones_shown = ["za"]  # the form is shown again for the next try
+
+
 async def test_the_menu_says_what_is_still_to_confirm_and_when_every_part_is(
     hass: HomeAssistant,
 ) -> None:
