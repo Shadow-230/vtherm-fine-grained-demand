@@ -191,17 +191,34 @@ def _need_w(house: House, space_name: str, temps: dict[str, float], outdoor: flo
     return need
 
 
-def tune_tpi(house: House, weather: Weather) -> House:
-    """Set each healthy TPI zone's ``coef_ext`` so that, at the weather's mean temperature, the
-    zone's own command holds its setpoint with the room on it (offset ≈ 0 at the mean).
+def tune_tpi(house: House, weather: Weather, offset_k: float = 0.0) -> House:
+    """Set each healthy TPI zone's ``coef_ext`` so that, at the weather's mean temperature (or the
+    zone's ``tune_outdoor_c``), the zone's own command settles its room at its setpoint minus an
+    offset: the zone's ``target_offset_k`` plus ``offset_k`` (0: on the setpoint).
 
-    The steady state is solved with healthy spaces at their setpoint, spaces of a broken zone at
+    The steady state is solved with healthy spaces at that temperature, spaces of a broken zone at
     their own balance under their TPI, gains and airings at their daily means and the water at the
     boiler's flow temperature (a floor's at its mixing limit). Spaces shared by several zones split
     the need in proportion to the zones' design outputs. A need over a full command raises
     ``SimConfigError``.
     """
-    outdoor = weather.mean_c
+    if not math.isfinite(offset_k):
+        raise SimConfigError(f"tune_tpi: offset_k = {offset_k!r} — must be a finite number")
+    outdoors = sorted(
+        {
+            weather.mean_c if zone.tune_outdoor_c is None else zone.tune_outdoor_c
+            for zone in house.zones
+            if zone.algorithm is Algorithm.TPI and not zone.broken
+        }
+    )
+    tuned: dict[str, Zone] = {}
+    for outdoor in outdoors:
+        tuned.update(_tune_at(house, weather, outdoor, offset_k))
+    return replace(house, zones=tuple(tuned.get(zone.name, zone) for zone in house.zones))
+
+
+def _tune_at(house: House, weather: Weather, outdoor: float, offset_k: float) -> dict[str, Zone]:
+    """The zones solved at one outdoor temperature."""
     for zone in house.zones:
         if zone.broken and zone.algorithm is not Algorithm.TPI:
             raise SimConfigError(
@@ -209,9 +226,15 @@ def tune_tpi(house: House, weather: Weather) -> House:
                 "under TPI only"
             )
     setpoint_of: dict[str, float] = {}
+    offset_of: dict[str, float] = {}
     for zone in reversed(house.zones):
         setpoint_of[zone.space] = zone.setpoint_c
-    temps = {space.name: setpoint_of.get(space.name, 21.0) for space in house.spaces}
+        if zone.algorithm is Algorithm.TPI and not zone.broken:
+            offset_of[zone.space] = zone.target_offset_k + offset_k
+    temps = {
+        space.name: setpoint_of.get(space.name, 21.0) - offset_of.get(space.name, 0.0)
+        for space in house.spaces
+    }
     broken = [
         space.name
         for space in house.spaces
@@ -247,11 +270,14 @@ def tune_tpi(house: House, weather: Weather) -> House:
         }
         total = sum(capacity.values())
         for zone in zones:
-            if zone.algorithm is not Algorithm.TPI:
+            own = weather.mean_c if zone.tune_outdoor_c is None else zone.tune_outdoor_c
+            if zone.algorithm is not Algorithm.TPI or own != outdoor:
                 continue
             share = need * capacity[zone.name] / total if total > 0.0 else 0.0
-            tuned[zone.name] = _tune_zone(house, zone, share, capacity[zone.name], temps, outdoor)
-    return replace(house, zones=tuple(tuned.get(zone.name, zone) for zone in house.zones))
+            tuned[zone.name] = _tune_zone(
+                house, zone, share, capacity[zone.name], temps, outdoor, offset_of[space_name]
+            )
+    return tuned
 
 
 def _tune_zone(
@@ -261,6 +287,7 @@ def _tune_zone(
     capacity_w: float,
     temps: dict[str, float],
     outdoor: float,
+    offset: float,
 ) -> Zone:
     room = temps[zone.space]
     if need_w <= 0.0:
@@ -290,6 +317,8 @@ def _tune_zone(
             "the setpoint needs"
         )
     lift = zone.setpoint_c - outdoor
+    # the room settles at setpoint − offset: command = coef_int × offset + coef_ext × lift
+    command -= zone.tpi.coef_int * offset
     if command <= 0.0:
         coef_ext = 0.0
     elif lift <= 0.0:

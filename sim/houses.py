@@ -41,6 +41,11 @@ WALL_AND_DOOR_W_K = 30.4
 WALL_W_K = 18.4
 """The same wall without a door."""
 OPEN_PLAN_W_K = 150.0
+MILD_MEAN_C = 7.0
+A_COLD_OVERSIZE = 1.6  # 1.3 meets its own line but leaves vt_count's needless_s at 0 (mild)
+B_WARM_OVERSIZE = 1.3  # smallest of the list: ajar and 0.15 K warm 71 % of the mild days
+C_WARM_OVERSIZE = 1.3  # as b_warm (70 %)
+WINDOW_W_K = 80.0  # smallest of (80, 120, 160): never within 0.5 K, 19.4 °C at most (mild)
 
 
 def _space(
@@ -95,6 +100,8 @@ class _Builder:
         stuck: bool = False,
         tpi: TpiSettings = _TPI,
         pi: PiSettings = _PI,
+        target_offset_k: float = 0.0,
+        tune_outdoor_c: float | None = None,
     ) -> None:
         actuator = Actuator.THERMAL if device is Device.SWITCH else Actuator.TRV
         travel = THERMAL_TRAVEL_S if device is Device.SWITCH else TRV_TRAVEL_S
@@ -118,6 +125,8 @@ class _Builder:
                 broken,
                 tpi,
                 pi,
+                target_offset_k,
+                tune_outdoor_c,
             )
         )
 
@@ -146,6 +155,8 @@ def _valve_zone(
     broken: bool = False,
     stuck: bool = False,
     tpi: TpiSettings = _TPI,
+    target_offset_k: float = 0.0,
+    tune_outdoor_c: float | None = None,
 ) -> None:
     builder.zone(
         name,
@@ -159,15 +170,18 @@ def _valve_zone(
         broken=broken,
         stuck=stuck,
         tpi=tpi,
+        target_offset_k=target_offset_k,
+        tune_outdoor_c=tune_outdoor_c,
     )
 
 
 def ref_vt_2345() -> House:
-    """VT #2345's pattern: warm zones held ajar beside a cold one, all on PI regulators."""
+    """VT #2345's pattern: warm zones held ajar beside a cold one, on TPI valve zones tuned for an
+    offset (D-24: a PI removes the offset by design); the hall and a quiet room stay on PI."""
     b = _Builder(
         "ref_vt_2345",
         "Warm zones held ajar above their opening threshold, one cold zone that airs, "
-        "each zone its own PI.",
+        "each zone its own regulator.",
     )
     hall = b.space(_space("hall", 12.0, loss_per_m2=1.5))
     a_cold = b.space(
@@ -181,14 +195,26 @@ def ref_vt_2345() -> House:
     b_warm = b.space(_space("b_warm", 12.0, gains_per_m2=10.0))
     c_warm = b.space(_space("c_warm", 14.0, gains_per_m2=10.0))
     e_quiet = b.space(_space("e_quiet", 12.0, gains_per_m2=20.0))
-    for name, space, oversize in (
-        ("hall", hall, 1.3),
-        ("a_cold", a_cold, 1.1),
-        ("b_warm", b_warm, 1.3),
-        ("c_warm", c_warm, 1.3),
-        ("e_quiet", e_quiet, 1.3),
+    _valve_zone(b, "hall", hall, 1.3, 0.10, Algorithm.PI)
+    _valve_zone(b, "e_quiet", e_quiet, 1.3, 0.10, Algorithm.PI)
+    # D-24: TPI zones tuned at the mild day's mean for an offset (warm: 0.15 K above setpoint,
+    # cold: 0.35 K short); the oversizes are the smallest of (1.3, 1.6, 2.0, 2.5, 3.0) that
+    # reproduce #2345 on the mild day.
+    for name, space, oversize, offset in (
+        ("a_cold", a_cold, A_COLD_OVERSIZE, 0.35),
+        ("b_warm", b_warm, B_WARM_OVERSIZE, -0.15),
+        ("c_warm", c_warm, C_WARM_OVERSIZE, -0.15),
     ):
-        _valve_zone(b, name, space, oversize, 0.10, Algorithm.PI)
+        _valve_zone(
+            b,
+            name,
+            space,
+            oversize,
+            0.10,
+            Algorithm.TPI,
+            target_offset_k=offset,
+            tune_outdoor_c=MILD_MEAN_C,
+        )
     b.couple("hall", "b_warm", WALL_AND_DOOR_W_K)
     b.couple("hall", "c_warm", WALL_AND_DOOR_W_K)
     b.couple("hall", "e_quiet", WALL_AND_DOOR_W_K)
@@ -298,7 +324,7 @@ def keeps_asking() -> House:
     )
     ok = b.space(_space("ok", 12.0))
     stuck = b.space(_space("stuck", 10.0))
-    window = b.space(_space("window", 12.0, window_w_k=40.0))
+    window = b.space(_space("window", 12.0, window_w_k=WINDOW_W_K))
     starved = b.space(_space("starved", 10.0))
     _valve_zone(b, "ok", ok, 2.0, 0.05, Algorithm.TPI)
     _valve_zone(b, "stuck", stuck, 1.3, 0.05, Algorithm.TPI, broken=True, stuck=True)
@@ -329,5 +355,5 @@ HOUSES: dict[str, Callable[[], House]] = {
 
 WEATHERS: dict[str, Weather] = {
     "cold": Weather("cold", -8.0, 4.0),
-    "mild": Weather("mild", 7.0, 4.0),
+    "mild": Weather("mild", MILD_MEAN_C, 4.0),
 }
