@@ -53,6 +53,11 @@ Not yet: the first beta will be published as a GitHub pre-release and installed 
 custom repository. It will need Home Assistant 2026.11.0 or newer and Versatile Thermostat with
 its central boiler configured.
 
+## Documentation
+
+The [user guide](docs/en/user-guide.md): what the plugin does and does not, what Versatile
+Thermostat needs, the settings, the entities, the repairs and the known limitations.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
