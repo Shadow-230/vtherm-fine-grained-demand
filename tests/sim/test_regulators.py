@@ -7,6 +7,7 @@ Every expected number is worked out by hand from the formulas the plan states.
 
 from __future__ import annotations
 
+import itertools
 import math
 from collections import deque
 
@@ -261,27 +262,76 @@ def test_a_direct_actuator_follows_at_once():
     assert at[60.0] == 0.0
 
 
-def test_a_thermal_actuator_answers_a_dead_time_after_its_relay():
-    # The relay closes at 100 s and opens at 400 s; the dead time is 180 s each way. A step of
-    # margin on each side keeps the test off the instant of the change.
+def test_a_wax_actuator_opens_at_one_over_its_travel_per_second_while_powered():
+    # Powered from 100 s: the stroke takes travel_s (180 s), so it is whole at about 270 s.
+    trace = _run(Actuator.THERMAL, 180.0, [(100.0, 1.0)], 500.0)
+    at = dict(trace)
+    for t in (0.0, 50.0, 90.0):
+        assert at[t] == 0.0, t  # unpowered: shut
+    assert at[190.0] == pytest.approx(100.0 / 180.0, abs=0.06)  # 100 s into the stroke
+    assert at[140.0] == pytest.approx(50.0 / 180.0, abs=0.06)
+    for t in (290.0, 400.0, 500.0):
+        assert at[t] == 1.0, t  # fully open and no more
+
+
+def test_a_wax_actuator_closes_at_the_same_rate_when_unpowered():
     trace = _run(Actuator.THERMAL, 180.0, [(100.0, 1.0), (400.0, 0.0)], 800.0)
     at = dict(trace)
-    for t in (0.0, 100.0, 200.0, 260.0):
-        assert at[t] == 0.0, t  # nothing before 280 s
-    for t in (300.0, 400.0, 500.0, 560.0):
-        assert at[t] == 1.0, t  # open from 280 s to 580 s
-    for t in (600.0, 700.0, 800.0):
+    assert at[400.0] == pytest.approx(1.0 - 10.0 / 180.0, abs=0.06)  # begins to close at once
+    assert at[490.0] == pytest.approx(1.0 - 100.0 / 180.0, abs=0.06)
+    for t in (590.0, 700.0, 800.0):
         assert at[t] == 0.0, t
 
 
-def test_a_thermal_actuator_replays_a_relay_toggling_inside_the_dead_time_in_order():
-    # closed 100–200 s, open, closed again from 230 s: all inside one dead time.
+def test_a_wax_pulse_shorter_than_its_travel_opens_it_only_partly():
+    # Powered 90 s of a 180 s stroke: at most half open, then back to shut.
+    trace = _run(Actuator.THERMAL, 180.0, [(100.0, 1.0), (190.0, 0.0)], 800.0)
+    top = max(position for _, position in trace)
+    assert top == pytest.approx(0.5, abs=0.06)
+    assert top < 1.0
+    assert dict(trace)[800.0] == 0.0
+
+
+def test_a_wax_actuator_toggled_inside_its_travel_follows_the_power_not_a_replay():
+    # Powered 100–200 s, off 200–230 s, powered again: it never shuts between, and ends open.
     trace = _run(Actuator.THERMAL, 180.0, [(100.0, 1.0), (200.0, 0.0), (230.0, 1.0)], 900.0)
-    seen: list[float] = []
-    for _, position in trace:
-        if not seen or seen[-1] != position:
-            seen.append(position)
-    assert seen == [0.0, 1.0, 0.0, 1.0]
     at = dict(trace)
-    assert at[300.0] == 1.0
-    assert at[800.0] == 1.0  # the last state stands
+    assert at[190.0] == pytest.approx(0.556, abs=0.06)  # the first peak
+    assert min(at[t] for t in (200.0, 210.0, 220.0)) == pytest.approx(0.39, abs=0.06)
+    assert min(at[t] for t in (200.0, 210.0, 220.0)) > 0.0  # a dip, not a close
+    assert at[800.0] == 1.0
+
+
+@pytest.mark.parametrize("travel_s", [60.0, 180.0, 300.0])
+def test_a_wax_actuator_stays_within_zero_and_one_and_moves_a_step_at_a_time(travel_s: float):
+    commands = [(0.0, 1.0), (500.0, 0.0), (900.0, 1.0), (940.0, 0.0), (1000.0, 1.0)]
+    trace = _run(Actuator.THERMAL, travel_s, commands, 2000.0)
+    positions = [position for _, position in trace]
+    assert all(0.0 <= p <= 1.0 for p in positions)
+    steps = [abs(b - a) for a, b in itertools.pairwise(positions)]
+    assert max(steps) <= 10.0 / travel_s + 1e-9
+
+
+def test_a_wax_actuator_never_needs_the_history():
+    """The position follows from the power alone: an empty history gives the same answer."""
+    for powered in (1.0, 0.0):
+        with_history = actuator_step(
+            0.4, powered, Actuator.THERMAL, 180.0, deque([(0.0, 1.0)]), 5.0, 10.0
+        )
+        without = actuator_step(0.4, powered, Actuator.THERMAL, 180.0, deque(), 5.0, 10.0)
+        assert with_history == without
+
+
+@pytest.mark.parametrize(
+    ("demand", "threshold", "expected"),
+    [
+        (0.5373, 0.10, 0.54),  # VT commands a whole percent
+        (0.1234, 0.10, 0.12),
+        (0.5, 0.10, 0.5),
+        (0.0049, 0.0, 0.0),  # under half a percent: nothing
+        (0.99, 0.10, 0.99),
+        (0.05, 0.10, 0.0),  # still under the threshold
+    ],
+)
+def test_valve_command_is_in_whole_percent(demand: float, threshold: float, expected: float):
+    assert valve_command(demand, threshold) == pytest.approx(expected, abs=1e-12)

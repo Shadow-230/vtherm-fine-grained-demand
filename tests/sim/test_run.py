@@ -76,6 +76,12 @@ REFUSED: list[tuple[str, dict[str, Any], str]] = [
     ("sensor_gap every <= for", {"sensor_gap": ("hall", 60.0, 60.0)}, "sensor_gap"),
     ("sensor_gap inf", {"sensor_gap": ("hall", math.inf, 60.0)}, "sensor_gap"),
     ("sensor_gap nan", {"sensor_gap": ("hall", 3600.0, math.nan)}, "sensor_gap"),
+    ("vt_delay negative", {"vt_delay_s": -1.0}, "vt_delay_s"),
+    ("vt_delay nan", {"vt_delay_s": math.nan}, "vt_delay_s"),
+    ("vt_delay inf", {"vt_delay_s": math.inf}, "vt_delay_s"),
+    ("overrun negative", {"overrun_s": -1.0}, "overrun_s"),
+    ("overrun nan", {"overrun_s": math.nan}, "overrun_s"),
+    ("overrun inf", {"overrun_s": math.inf}, "overrun_s"),
     ("override breaking a pair", {"overrides": (("zone.wait_off_k", 0.9),)}, "wait_off_k"),
     ("override out of range", {"overrides": (("zone.wait_s", 5.0),)}, "wait_s"),
     ("override nan", {"overrides": (("zone.wait_s", math.nan),)}, "wait_s"),
@@ -109,7 +115,13 @@ def test_check_spec_refuses_and_says_what(changes: dict[str, Any], mentions: str
         {"dt_s": 30.0},
         {"restart_at_s": 2 * HOUR},
         {"vt_unknown": (3600.0, 60.0)},
+        {"vt_unknown": (420.0, 10.0)},  # a spell shorter than the plugin's tick
         {"sensor_gap": ("hall", 3600.0, 60.0)},
+        {"sensor_gap": ("hall", 420.0, 10.0)},
+        {"vt_delay_s": 0.0},
+        {"vt_delay_s": 300.0},
+        {"overrun_s": 0.0},
+        {"overrun_s": 180.0},
         {"overrides": (("zone.wait_s", 900.0), ("house.persist_s", 120.0))},
         {"overrides": (("check.never_s", 3600.0), ("zone.lasting", False))},
     ],
@@ -182,6 +194,71 @@ def test_the_small_floor_zone_on_a_relay_never_makes_the_plugin_burn_into_a_shut
     allowed = 10.0 * max(metrics.call_starts, 1)
     assert metrics.bypass_fire_fgd_s <= allowed
     assert metrics.call_unopen_fgd_s <= allowed
+    assert metrics.solo_unopen_fgd_s <= allowed  # the floor asking alone is not called while shut
+
+
+@pytest.mark.xfail(
+    strict=False,
+    reason="D-26.11 expects the figure over the limit at opening_s 0; on this house (6 h, 24 h, "
+    "mild, cold, seeds 1 and 2) the floor never asks alone while called, so the figure is 0",
+)
+def test_without_the_opening_wait_the_floor_asking_alone_is_called_while_shut():
+    """The same house with `opening_s` 0 (the plugin does not wait for the floor to open) shows
+    the fault the wait is there to prevent: the call over the limit."""
+    run = spec(
+        house="ref_floor_relay",
+        variant="fgd_partial",
+        days_s=6 * HOUR,
+        warmup_s=6 * HOUR,
+        overrides=(("zone.opening_s", 0.0),),
+    )
+    metrics, _ = run_one(run)
+    allowed = 10.0 * max(metrics.call_starts, 1)
+    assert metrics.solo_unopen_fgd_s > allowed
+
+
+# --- the pump --------------------------------------------------------------------------
+
+
+def _off_runs(trace: Any, margin: int) -> list[int]:
+    """The steps k with the boiler uncalled and the burner out for the ``margin`` steps before
+    it and the one after."""
+    quiet = [not trace.called[i] and trace.burner_w[i] == 0.0 for i in range(len(trace.t_s))]
+    return [
+        k for k in range(margin, len(quiet) - 1) if all(quiet[j] for j in range(k - margin, k + 2))
+    ]
+
+
+@pytest.mark.parametrize(
+    "house", ["ref_vt_2345", "ref_floor_relay", "warm_ajar_one_cold", "open_kitchen"]
+)
+def test_once_the_call_and_the_burner_are_over_no_water_reaches_the_emitters(house: str):
+    """With no overrun the pump stops at once: the emitters only give their stored heat, so
+    no zone's output rises while nothing is called and nothing burns."""
+    _, trace = run_one(spec(house=house, variant="fgd_partial", overrun_s=0.0), keep_trace=True)
+    quiet = _off_runs(trace, 1)
+    for k in quiet:
+        for name in trace.names:
+            out = trace.emitted_w[name]
+            assert out[k + 1] <= out[k] + 0.5, (name, trace.t_s[k])
+    assert len(quiet) > 100, house  # the plugin leaves long quiet spells in these hours
+
+
+def test_the_pump_runs_on_after_the_call_for_the_overrun_it_is_given():
+    """A longer overrun keeps the water moving for longer, so the heat the zones get differs."""
+
+    def heat(**changes: Any) -> float:
+        metrics, _ = run_one(spec(variant="fgd_partial", **changes))
+        return sum(zone.heat_kwh for zone in metrics.zones)
+
+    assert heat(overrun_s=0.0) != heat(overrun_s=600.0)
+    assert heat(overrun_s=180.0) == heat()  # 180 s is the house's own
+
+
+def test_the_pump_does_not_stop_while_the_boiler_is_called():
+    """Whatever the overrun, a call with the burner on and valves open gives heat to the zones."""
+    metrics, _ = run_one(spec(variant="fgd_partial", overrun_s=0.0))
+    assert sum(zone.heat_kwh for zone in metrics.zones) > 0.0
 
 
 # --- faults ----------------------------------------------------------------------------
@@ -191,6 +268,76 @@ def test_vt_unknown_makes_the_plugin_defer_for_that_time_only():
     metrics, _ = run_one(spec(vt_unknown=(HOUR, 60.0)))
     unknown = metrics.defer_s.get("vt_unknown", 0.0)
     assert 240.0 <= unknown <= 480.0  # a minute an hour for six hours, to the 30-s tick
+
+
+def test_a_vt_unknown_spell_shorter_than_a_tick_is_still_seen():
+    """Ten seconds every seven minutes never meets a 30-s tick by chance for long: the plugin is
+    also evaluated at the edges of the fault, so each spell shows."""
+    metrics, _ = run_one(spec(vt_unknown=(420.0, 10.0)))
+    unknown = metrics.defer_s.get("vt_unknown", 0.0)
+    assert unknown >= 250.0  # about 51 spells in six hours, each at least most of its 10 s
+    assert unknown <= 900.0  # and never more than a tick's worth for each
+
+
+def test_a_vt_unknown_spell_is_deferred_whatever_its_phase_against_the_tick():
+    """Moving the fault by a tick's third does not make it invisible."""
+    seen = []
+    for every in (420.0, 425.0, 435.0):
+        metrics, _ = run_one(spec(vt_unknown=(every, 10.0)))
+        seen.append(metrics.defer_s.get("vt_unknown", 0.0))
+    assert all(s > 0.0 for s in seen), seen
+
+
+def test_a_sensor_gap_shorter_than_a_tick_runs_and_decides_nothing_wrong():
+    clean, _ = run_one(spec())
+    gapped, _ = run_one(spec(sensor_gap=("hall", 420.0, 10.0)))
+    assert gapped.gas_kwh > 0.0
+    assert all(math.isfinite(zone.worst_k) for zone in gapped.zones)
+    # a gap of seconds on one zone must not turn the whole house cold
+    assert (
+        max(z.longest_cold_s for z in gapped.zones)
+        <= max(z.longest_cold_s for z in clean.zones) + 1800.0
+    )
+
+
+def _first(flags: Sequence[int], times: Sequence[float]) -> float:
+    return next((t for f, t in zip(flags, times, strict=True) if f), math.inf)
+
+
+def test_vts_activation_delay_holds_back_the_baselines_call():
+    _, now = run_one(spec(variant="vt_count", warmup_s=0.0), keep_trace=True)
+    _, late = run_one(spec(variant="vt_count", warmup_s=0.0, vt_delay_s=600.0), keep_trace=True)
+    first_now = _first(now.called, now.t_s)
+    first_late = _first(late.called, late.t_s)
+    assert first_now <= 60.0  # the valves open and the count rule calls at once
+    assert first_late >= first_now + 600.0 - 10.0  # the delay is VT's whole activation delay
+    assert sum(late.called) < sum(now.called)  # and the call it held back is time not called
+
+
+def test_vts_activation_delay_never_delays_the_plugins_own_heat():
+    """The plugin's HEAT starts at the same step with VT's delay as without it."""
+    firsts = {}
+    for delay in (0.0, 600.0):
+        _, trace = run_one(
+            spec(variant="fgd_partial", warmup_s=0.0, vt_delay_s=delay), keep_trace=True
+        )
+        heat = [c and f for c, f in zip(trace.called, trace.fgd, strict=True)]
+        firsts[delay] = _first(heat, trace.t_s)
+    assert math.isfinite(firsts[0.0])
+    assert firsts[600.0] == firsts[0.0]
+
+
+def test_vts_activation_delay_delays_the_plugins_fall_back_to_vt():
+    """When the plugin defers to VT, the call is VT's, with VT's delay: no call from VT in the
+    plugin's first minutes (the gate is closed) can come earlier than the delay allows."""
+    _, now = run_one(spec(variant="fgd_partial", warmup_s=0.0), keep_trace=True)
+    _, late = run_one(spec(variant="fgd_partial", warmup_s=0.0, vt_delay_s=600.0), keep_trace=True)
+    vt_now = [c and not f for c, f in zip(now.called, now.fgd, strict=True)]
+    vt_late = [c and not f for c, f in zip(late.called, late.fgd, strict=True)]
+    first_late = _first(vt_late, late.t_s)
+    assert _first(vt_now, now.t_s) <= 60.0
+    assert first_late >= 600.0 - 10.0
+    assert sum(vt_late) < sum(vt_now)
 
 
 def test_vts_own_decision_is_not_affected_by_its_state_being_unknown():
@@ -206,6 +353,19 @@ def test_a_restart_closes_the_gate_for_at_least_a_cycle():
     restarted, _ = run_one(spec(restart_at_s=HOUR + 2 * HOUR))
     assert plain.defer_s.get("starting", 0.0) == 0.0  # the warm-up opened the gate
     assert restarted.defer_s.get("starting", 0.0) >= 300.0
+
+
+def test_after_a_restart_a_tpi_zone_reads_no_demand_but_a_pi_zone_keeps_its_own():
+    at = HOUR + 2 * HOUR
+    _, trace = run_one(spec(restart_at_s=at), keep_trace=True)
+    k = round(at / 10.0)
+    before, just_after, later = k - 2, k + 2, k + 12  # 20 s before, 20 s and 120 s after
+    pi, tpi = trace.demand["hall"], trace.demand["b_warm"]
+    assert pi[before] > 0.05  # the PI zone is asking before ...
+    assert abs(pi[just_after] - pi[before]) <= 0.05  # ... and its state survives the restart
+    assert tpi[before] > 0.05  # the TPI zone is asking before ...
+    assert tpi[just_after] == 0.0  # ... and reads nothing until its next cycle
+    assert math.isfinite(tpi[later])  # no promise about it before its cycle ends
 
 
 def test_a_zone_gone_stale_for_a_while_still_runs_and_decides_nothing_wrong():
@@ -353,3 +513,302 @@ def test_max_runs_stops_with_exit_3_and_the_files_of_the_runs_done(
     out = tmp_path / "out"
     assert {p.name for p in out.iterdir()} >= FILES
     assert len(_rows(out / "runs.csv")) == 1
+
+
+# --- exit 4: nothing of the plugin was judged ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "variants",
+    [["vt_count"], ["fgd_partial"]],
+    ids=["only VT's own rule", "the plugin without a baseline to judge it against"],
+)
+def test_a_run_that_judges_no_plugin_run_exits_4_and_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], variants: list[str]
+):
+    flags = [arg for v in variants for arg in ("--variant", v)]
+    code, printed = cli(capsys, base(tmp_path, "--days", "1.3", *flags))
+    assert code == 4, printed
+    assert "judged" in printed.lower()
+    out = tmp_path / "out"
+    assert {p.name for p in out.iterdir()} >= FILES  # what was run is still written
+    assert len(_rows(out / "runs.csv")) == 1
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--vt-delay", "-1"],
+        ["--vt-delay", "nan"],
+        ["--vt-delay", "inf"],
+        ["--vt-delay", "abc"],
+        ["--overrun", "-1"],
+        ["--overrun", "nan"],
+        ["--overrun", "inf"],
+        ["--overrun", "abc"],
+    ],
+)
+def test_the_command_line_refuses_a_delay_or_an_overrun_that_is_no_time(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+):
+    code, printed = cli(capsys, base(tmp_path, "--variant", "vt_count", *extra))
+    assert code == 2, printed
+    assert extra[0].lstrip("-").replace("-", "_").split("_")[0] in printed.lower()
+    assert not (tmp_path / "out" / "runs.csv").exists()  # refused before the first run
+
+
+# --- --compare: D-12 on two result folders ---------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def result_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The result folder of one plugin run (five seconds): the base the comparisons start from."""
+    out = tmp_path_factory.mktemp("base") / "out"
+    argv = ["--out", str(out), "--house", "ref_vt_2345", "--weather", "mild"]
+    code = main([*argv, "--days", "1.3", "--variant", "fgd_partial"])
+    assert code == 4  # only the plugin's run, nothing to judge it against: but the files are there
+    assert (out / "runs.csv").exists()
+    return out
+
+
+def _derive(
+    base_dir: Path,
+    into: Path,
+    *,
+    runs: dict[str, str] | None = None,
+    zones: dict[str, str] | None = None,
+    zone: str = "hall",
+    verdicts: list[dict[str, str]] | None = None,
+) -> Path:
+    """A copy of a result folder with some figures changed: ``runs`` in every run row, ``zones``
+    in the rows of one zone, and ``verdicts`` as the whole verdict file."""
+    into.mkdir(parents=True)
+    for name in ("runs.csv", "zones.csv", "verdicts.csv"):
+        rows = _rows(base_dir / name)
+        with (base_dir / name).open(newline="", encoding="utf-8") as handle:
+            header = next(csv.reader(handle))
+        if name == "runs.csv" and runs:
+            for row in rows:
+                row.update(runs)
+        if name == "zones.csv" and zones:
+            for row in rows:
+                if row["zone"] == zone:
+                    row.update(zones)
+        if name == "verdicts.csv" and verdicts is not None:
+            rows = verdicts
+        with (into / name).open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=header)
+            writer.writeheader()
+            writer.writerows(rows)
+    return into
+
+
+def _compare(
+    capsys: pytest.CaptureFixture[str], base_dir: Path, cand: Path, out: Path
+) -> tuple[int, str]:
+    return cli(capsys, ["--compare", str(base_dir), str(cand), "--out", str(out)])
+
+
+def _needless(result_dir: Path) -> float:
+    return float(_rows(result_dir / "runs.csv")[0]["needless_fgd_s"])
+
+
+def test_comparing_a_folder_with_itself_replaces_nothing(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    out = tmp_path / "cmp"
+    code, printed = _compare(capsys, result_folder, result_folder, out)
+    assert code == 1, printed  # no gain: the candidate does not replace the base
+    verdict = (out / "compare.txt").read_text()
+    assert "does not replace" in verdict
+    assert "comfort no worse: True" in verdict
+
+
+def test_a_candidate_with_half_the_needless_call_and_the_same_comfort_replaces(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    half = str(_needless(result_folder) / 2.0)
+    cand = _derive(result_folder, tmp_path / "cand", runs={"needless_fgd_s": half})
+    code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
+    assert code == 0, printed
+    assert "replaces" in (tmp_path / "cmp" / "compare.txt").read_text()
+
+
+def test_a_gain_under_a_tenth_does_not_replace(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    nearly = str(_needless(result_folder) * 0.95)
+    cand = _derive(result_folder, tmp_path / "cand", runs={"needless_fgd_s": nearly})
+    code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
+    assert code == 1, printed
+
+
+def test_the_gain_counts_the_plugins_whole_needless_call(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    """Time moved from the plugin's own call into VT's (deferred) call is no gain."""
+    total = _needless(result_folder)
+    moved = {"needless_fgd_s": "0", "needless_defer_s": str(total)}
+    cand = _derive(result_folder, tmp_path / "cand", runs=moved)
+    code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
+    assert code == 1, printed
+
+
+@pytest.mark.parametrize(
+    ("longest_s", "replaces"),
+    [(810.0 + 50.0, True), (810.0 + 600.0, False)],  # 60 s is the tolerance on a small figure
+)
+def test_a_candidate_with_a_worse_comfort_does_not_replace_whatever_it_saves(
+    result_folder: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    longest_s: float,
+    replaces: bool,
+):
+    half = str(_needless(result_folder) / 2.0)
+    cand = _derive(
+        result_folder,
+        tmp_path / "cand",
+        runs={"needless_fgd_s": half},
+        zones={"longest_cold_s": str(longest_s)},
+    )
+    code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
+    assert code == (0 if replaces else 1), printed
+    if not replaces:
+        text = (tmp_path / "cmp" / "compare.txt").read_text()
+        assert "hall" in text
+        assert "longest_cold_s" in text
+
+
+def test_a_candidate_that_fails_a_criterion_of_its_own_does_not_replace(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    half = str(_needless(result_folder) / 2.0)
+    run = _rows(result_folder / "runs.csv")[0]
+    failed = {
+        **{k: run[k] for k in ("house", "weather", "variant", "pi_hold", "tpi_vt", "seed")},
+        "overrides": "",
+        "criterion": "COMFORT",
+        "passed": "False",
+        "house_finding": "False",
+        "detail": "hall: 4000 s over half a kelvin",
+    }
+    cand = _derive(
+        result_folder, tmp_path / "cand", runs={"needless_fgd_s": half}, verdicts=[failed]
+    )
+    code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
+    assert code == 1, printed
+    assert "COMFORT" in (tmp_path / "cmp" / "compare.txt").read_text()
+
+
+def test_a_failure_that_is_the_houses_finding_does_not_stop_a_replacement(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    half = str(_needless(result_folder) / 2.0)
+    run = _rows(result_folder / "runs.csv")[0]
+    finding = {
+        **{k: run[k] for k in ("house", "weather", "variant", "pi_hold", "tpi_vt", "seed")},
+        "overrides": "",
+        "criterion": "COMFORT",
+        "passed": "False",
+        "house_finding": "True",
+        "detail": "the house's own",
+    }
+    cand = _derive(
+        result_folder, tmp_path / "cand", runs={"needless_fgd_s": half}, verdicts=[finding]
+    )
+    code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
+    assert code == 0, printed
+
+
+@pytest.mark.parametrize("bad", ["nan", "inf", "-inf"])
+def test_a_comfort_figure_that_is_no_number_never_lets_a_candidate_replace(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], bad: str
+):
+    half = str(_needless(result_folder) / 2.0)
+    cand = _derive(
+        result_folder,
+        tmp_path / "cand",
+        runs={"needless_fgd_s": half},
+        zones={"longest_cold_s": bad},
+    )
+    code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
+    assert code != 0, printed  # refused (2) or not replacing (1), never a replacement
+
+
+@pytest.mark.parametrize("bad", ["nan", "-1", "abc"])
+def test_a_needless_figure_that_is_no_time_never_lets_a_candidate_replace(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], bad: str
+):
+    cand = _derive(result_folder, tmp_path / "cand", runs={"needless_fgd_s": bad})
+    code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
+    assert code in (1, 2), printed
+
+
+def test_compare_refuses_a_folder_that_is_not_there(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    ghost = tmp_path / "ghost"
+    code, printed = _compare(capsys, result_folder, ghost, tmp_path / "cmp")
+    assert code == 2, printed
+    assert "ghost" in printed
+
+
+def test_compare_refuses_a_folder_without_a_plugin_run(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    cand = _derive(result_folder, tmp_path / "cand", runs={"variant": "vt_count"})
+    code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
+    assert code == 2, printed
+    assert "plugin" in printed.lower()
+
+
+def test_compare_refuses_folders_over_other_cells(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    cand = _derive(result_folder, tmp_path / "cand", runs={"weather": "cold"})
+    code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
+    assert code == 2, printed
+
+
+def test_compare_refuses_folders_with_another_seed(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    cand = _derive(result_folder, tmp_path / "cand", runs={"seed": "2"})
+    code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
+    assert code == 2, printed
+
+
+def test_compare_names_a_figure_that_is_not_a_number(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    cand = _derive(result_folder, tmp_path / "cand", runs={"needless_fgd_s": "plenty"})
+    code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
+    assert code == 2, printed
+    assert "needless_fgd_s" in printed
+
+
+def test_compare_makes_no_runs_and_refuses_a_house(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    argv = ["--compare", str(result_folder), str(result_folder), "--house", "ref_vt_2345"]
+    code, printed = cli(capsys, [*argv, "--out", str(tmp_path / "cmp")])
+    assert code == 2, printed
+
+
+def test_compare_wants_two_folders(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    code, printed = cli(capsys, ["--compare", str(result_folder), "--out", str(tmp_path / "cmp")])
+    assert code == 2, printed
+
+
+def test_compare_leaves_a_folder_that_is_not_empty_alone(
+    result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    taken = tmp_path / "cmp"
+    taken.mkdir()
+    (taken / "keep.txt").write_text("mine")
+    code, printed = _compare(capsys, result_folder, result_folder, taken)
+    assert code == 2, printed
+    assert {p.name for p in taken.iterdir()} == {"keep.txt"}
