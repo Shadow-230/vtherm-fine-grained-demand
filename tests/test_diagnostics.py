@@ -526,3 +526,83 @@ async def test_home_assistants_download_holds_the_plugins_data_and_no_zone_title
         assert title not in body  # ... and nothing of the whole download names a zone
     for entity_id in (BOILER, PICK, *(climate_entity(uid) for uid in TITLES)):
         assert entity_id not in body
+
+
+# --- the issues section (E3b, §6.5, E3-34) --------------------------------------------------------
+#
+# The repairs as the plugin tracks them and Home Assistant shows them, by issue id: whether raised,
+# the time pending, the key, whether shown, whether the user ignored it. No placeholders, so no
+# zone title; the ids carry VT's entry ids.
+
+ISSUE_FIELDS = {"raised", "pending_s", "key", "shown", "ignored"}
+
+
+@pytest.fixture
+async def issue_site(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Any:
+    from tests.test_issues import IssueSite
+
+    freezer.move_to("2026-12-18 12:00:00+00:00")
+    harness = IssueSite(hass, freezer)
+    yield harness
+    harness.close()
+
+
+async def test_a_running_entry_lists_its_repairs_with_their_state(issue_site: Any) -> None:
+    from custom_components.vtherm_fine_grained_demand.issues import VT_HOLD
+
+    site = issue_site
+    await site.setup()  # no VT
+    await site.advance(5 * 60, step=60)
+    data = await diagnostics(site)
+    assert set(data) == TOP
+    pending = data["issues"]["vt_missing"]
+    assert set(pending) == ISSUE_FIELDS
+    assert pending["raised"] is False
+    assert 0.0 < pending["pending_s"] < VT_HOLD.raise_s
+    assert pending["key"] == "vt_missing"
+    assert pending["shown"] is False
+    assert pending["ignored"] is False
+    await site.advance(VT_HOLD.raise_s, step=60)
+    data = await diagnostics(site)
+    raised = data["issues"]["vt_missing"]
+    assert set(raised) == ISSUE_FIELDS
+    assert raised["raised"] is True
+    assert raised["shown"] is True
+    assert raised["ignored"] is False
+    assert raised["pending_s"] == 0.0
+    site.ignore("vt_missing")
+    data = await diagnostics(site)
+    assert data["issues"]["vt_missing"]["ignored"] is True
+    assert data["issues"]["vt_missing"]["shown"] is True
+    json_bytes(data)
+
+
+async def test_a_healthy_house_lists_no_repair_as_raised(issue_site: Any) -> None:
+    from tests.test_issues import healthy_house
+
+    site = await healthy_house(issue_site)
+    data = await diagnostics(site)
+    for issue_id, issue in data["issues"].items():
+        assert set(issue) == ISSUE_FIELDS, issue_id
+        assert issue["raised"] is not True, issue_id
+        assert issue["shown"] is False, issue_id
+
+
+async def test_the_issues_section_names_no_zone_title_and_no_entity_id(
+    issue_site: Any, hass_storage: dict[str, Any]
+) -> None:
+    from custom_components.vtherm_fine_grained_demand.issues import ZONE_ROGUE
+    from tests.test_issues import rogue_house
+
+    site = await rogue_house(issue_site, hass_storage)
+    title = site.view("z1").title
+    data = await diagnostics(site)
+    issue = data["issues"][ZONE_ROGUE + "z1"]  # VT's entry id in the id, as the plan says
+    assert issue["raised"] is True
+    assert issue["shown"] is True
+    assert issue["key"] == "zone_rogue"
+    text = json.dumps(data["issues"], default=str)
+    assert title not in text
+    for entity_id in (BOILER, climate_entity("z1"), "sensor.test_temp_z1"):
+        assert entity_id not in text
+    json_bytes(data)
