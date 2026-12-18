@@ -251,7 +251,7 @@
         "name": "VT heated, the plugin would not",
         "state_attributes": {
           "spells": {
-            "name": "Times"
+            "name": "Number of times"
           },
           "counted_since": {
             "name": "Counted since"
@@ -262,7 +262,7 @@
         "name": "The plugin would have heated, VT did not",
         "state_attributes": {
           "spells": {
-            "name": "Times"
+            "name": "Number of times"
           },
           "counted_since": {
             "name": "Counted since"
