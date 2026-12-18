@@ -248,6 +248,7 @@ class _ZoneAcc:
         self.ep_start: float | None = None
         self.ep_end = 0.0
         self.ep_servable = False
+        self.ep_gap_open = False
         self.ep_served: float | None = None
         self.ep_run = 0.0
         self.ep_longest = 0.0
@@ -401,6 +402,7 @@ class Accumulator:
             acc.unservable += 1
         acc.ep_start = None
         acc.ep_servable = False
+        acc.ep_gap_open = False
         acc.ep_served = None
         acc.ep_run = 0.0
         acc.ep_longest = 0.0
@@ -516,8 +518,14 @@ class Accumulator:
             acc.ep_end = t + dt
         if acc.ep_start is not None:
             blocked = demand is not None and (demand <= 0.0 or demand < acc.threshold)
-            if not blocked:
-                acc.ep_servable = True
+            # servability is judged on the episode only: a step of a gap counts once a later
+            # step reaching the limit bridges it, never as a tail after the episode's end
+            if reach:
+                if not blocked or acc.ep_gap_open:
+                    acc.ep_servable = True
+                acc.ep_gap_open = False
+            elif not blocked:
+                acc.ep_gap_open = True
             if acc.ep_served is None and rec.called and name in rec.open_zones:
                 acc.ep_served = t
             if exceeds(short, COMFORT_K):

@@ -550,14 +550,16 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _value(text: str) -> float | bool:
+def _value(text: str, option: str) -> float | bool:
+    """A value of a ``--set`` or ``--sweep``; ``option`` (the option and its assignment) names
+    what a refusal is about."""
     lowered = text.strip().lower()
     if lowered in ("true", "false"):
         return lowered == "true"
     try:
         return float(text)
     except ValueError:
-        raise SimConfigError(f"value {text!r} — not a number, true or false") from None
+        raise SimConfigError(f"{option}: not a number, true or false") from None
 
 
 def _assign(text: str, option: str) -> tuple[str, str]:
@@ -601,11 +603,14 @@ def _plan(args: argparse.Namespace) -> list[RunSpec]:
     names = args.variant or list(kinds)
     weathers = args.weather or list(WEATHERS)
     seeds = args.seed or [1]
-    sets = [(key, _value(value)) for key, value in (_assign(t, "--set") for t in args.sets)]
+    sets = [
+        (key, _value(value, f"--set {key}={value}"))
+        for key, value in (_assign(t, "--set") for t in args.sets)
+    ]
     if len(args.sweep) > 2:
         raise SimConfigError(f"--sweep given {len(args.sweep)} times — at most two fields")
     sweeps = [
-        (key, [_value(v) for v in value.split(",")])
+        (key, [_value(v, f"--sweep {key}={v}") for v in value.split(",")])
         for key, value in (_assign(t, "--sweep") for t in args.sweep)
     ]
     combos: list[tuple[Override, ...]] = []
