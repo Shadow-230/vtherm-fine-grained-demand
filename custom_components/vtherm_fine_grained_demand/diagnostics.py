@@ -1,5 +1,6 @@
 """The diagnostics download: the versions, the entry, and — while the plugin runs — its settings,
-its last snapshot in full and its stored totals.
+its last snapshot in full, its stored totals and its repairs (each one's hold, key, and whether
+Home Assistant shows it or the user ignored it; no placeholder, so no zone title).
 
 Redacted (E3-14): the zones' titles (they may name people), every entity id (VT's climates, VT's
 boiler sensor or the entity picked instead) and the stored pick. VT's entry ids stay: they are
@@ -21,9 +22,11 @@ from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import __version__ as HA_VERSION
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.loader import async_get_integration
 
 from .const import DOMAIN
+from .issues import WATCHER_KEY
 from .options import settings_from_options
 from .runtime import FgdRuntime
 from .vt_boundary import VT_DOMAIN
@@ -116,4 +119,34 @@ async def async_get_config_entry_diagnostics(
         }
         data["snapshot"] = _snapshot(runtime.snapshot)
         data["totals"] = plain(runtime.totals)
+        data["issues"] = _issues(hass, entry)
     return async_redact_data(data, TO_REDACT)
+
+
+def _issues(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
+    """The repairs as the watcher holds them and as Home Assistant shows them, by issue id (VT's
+    entry ids in the zones' ids, never a title); no placeholders."""
+    watcher = hass.data.get(WATCHER_KEY)
+    holds = watcher.holds if watcher is not None else {}
+    keys = watcher.keys if watcher is not None else {}
+    registry = ir.async_get(hass)
+    shown = {
+        issue.issue_id: issue
+        for issue in list(registry.issues.values())
+        if issue.domain == DOMAIN and issue.config_entry_id == entry.entry_id
+    }
+    result: dict[str, Any] = {}
+    for issue_id in sorted(holds.keys() | shown.keys()):
+        hold = holds.get(issue_id)
+        issue = shown.get(issue_id)
+        key = keys.get(issue_id)
+        if key is None and issue is not None:
+            key = issue.translation_key
+        result[issue_id] = {
+            "raised": hold.raised if hold is not None else None,
+            "pending_s": plain(hold.pending_s) if hold is not None else None,
+            "key": key,
+            "shown": issue is not None and issue.active,
+            "ignored": issue is not None and issue.dismissed_version is not None,
+        }
+    return result

@@ -528,3 +528,151 @@ def test_the_icons_of_the_plan() -> None:
     assert zone["default"] == "mdi:radiator"
     assert zone["state"][ZoneRequest.NONE.value] == "mdi:radiator-off"
     assert zone["state"][ZoneRequest.SKIPPED.value] == "mdi:window-open-variant"
+
+
+# --- the repairs (E3b, §6.8, §6.9, §6.11, §8.5) ---------------------------------------------------
+
+ISSUES = SOURCE.get("issues", {})
+NO_PLACEHOLDER: set[str] = set()
+ISSUE_PLACEHOLDERS: dict[str, set[str]] = {
+    "vt_missing": NO_PLACEHOLDER,
+    "vt_unsupported": NO_PLACEHOLDER,
+    "boiler_missing": NO_PLACEHOLDER,
+    "boiler_not_configured": NO_PLACEHOLDER,
+    "thresholds_zero": NO_PLACEHOLDER,
+    "no_zones": NO_PLACEHOLDER,
+    "start_waiting": {"zones"},
+    "settings_replaced": {"settings"},
+    "zone_unlinked": {"zone"},
+    "zone_not_ready": {"zone"},
+    "zone_stale": {"zone"},
+    "zone_safety": {"zone"},
+    "zone_rogue": {"zone"},
+    "zone_never_open": {"zone"},
+    "zone_no_rule": {"zone"},
+}
+"""The placeholders each repair's texts use (§6.8's table); the rogue one's flow adds two."""
+FIXABLE_KEYS = {"boiler_missing", "zone_rogue"}
+
+
+def issue_keys() -> set[str]:
+    from custom_components.vtherm_fine_grained_demand.issues import IssueKey
+
+    return {key.value for key in IssueKey}
+
+
+def test_the_table_here_is_the_issue_keys_of_the_code() -> None:
+    assert set(ISSUE_PLACEHOLDERS) == issue_keys()
+    assert len(ISSUE_PLACEHOLDERS) == 15
+
+
+def test_the_issues_tree_holds_exactly_the_keys_of_the_plan() -> None:
+    assert set(ISSUES) == issue_keys()
+    assert "zone_weight_zero" not in ISSUES
+
+
+@pytest.mark.parametrize("key", sorted(ISSUE_PLACEHOLDERS))
+def test_every_issue_has_a_title(key: str) -> None:
+    assert ISSUES[key]["title"].strip()
+
+
+@pytest.mark.parametrize("key", sorted(set(ISSUE_PLACEHOLDERS) - FIXABLE_KEYS))
+def test_every_issue_that_is_not_fixable_has_a_description_and_no_fix_flow(key: str) -> None:
+    assert ISSUES[key]["description"].strip()
+    assert "fix_flow" not in ISSUES[key]
+
+
+@pytest.mark.parametrize("key", sorted(ISSUE_PLACEHOLDERS))
+def test_each_issues_placeholders_are_exactly_those_of_the_plan(key: str) -> None:
+    node = ISSUES[key]
+    used: set[str] = set()
+    for name in ("title", "description"):
+        if name in node:
+            used |= placeholders(node[name])
+    if key == "zone_rogue":
+        used |= placeholders(node["fix_flow"]["step"]["confirm"]["description"])
+        expected = {"zone", "share", "hours"}
+    else:
+        expected = ISSUE_PLACEHOLDERS[key]
+    assert used == expected
+
+
+@pytest.mark.parametrize(
+    "key",
+    sorted(k for k, names in ISSUE_PLACEHOLDERS.items() if "zone" in names and k != "zone_rogue"),
+)
+def test_a_zones_repair_names_the_zone_in_its_title_and_its_text(key: str) -> None:
+    assert "zone" in placeholders(ISSUES[key]["title"])
+    assert "zone" in placeholders(ISSUES[key]["description"])
+
+
+def test_the_rogue_repairs_title_and_its_flow_name_the_zone() -> None:
+    node = ISSUES["zone_rogue"]
+    assert "zone" in placeholders(node["title"])
+    step = node["fix_flow"]["step"]["confirm"]
+    assert step["title"].strip()
+    assert placeholders(step["description"]) == {"zone", "share", "hours"}
+    assert placeholders(step["title"]) <= {"zone"}
+
+
+def test_the_boiler_pick_flow_has_its_step_its_errors_and_its_aborts() -> None:
+    flow = ISSUES["boiler_missing"]["fix_flow"]
+    pick = flow["step"]["pick"]
+    assert pick["title"].strip()
+    assert pick["description"].strip()
+    assert pick["data"]["entity_id"].strip()
+    assert pick["data_description"]["entity_id"].strip()
+    assert set(flow["error"]) == {"not_found", "own_entity", "vt_sensor", "not_there"}
+    assert set(flow["abort"]) == {"entry_missing", "boiler_found"}
+    for text in (*flow["error"].values(), *flow["abort"].values()):
+        assert text.strip()
+    for text in (pick["title"], pick["description"], pick["data"]["entity_id"]):
+        assert placeholders(text) == set()
+
+
+def test_the_pick_errors_are_told_apart_and_name_no_placeholder() -> None:
+    errors = ISSUES["boiler_missing"]["fix_flow"]["error"]
+    assert len({text.strip() for text in errors.values()}) == len(errors)  # each says its own
+    for text in errors.values():
+        assert placeholders(text) == set()
+    assert "boiler" in errors["vt_sensor"].lower()  # VT's own sensor, named for what it is
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_every_language_has_the_pick_errors(language: str) -> None:
+    data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
+    errors = data["issues"]["boiler_missing"]["fix_flow"]["error"]
+    assert set(errors) == {"not_found", "own_entity", "vt_sensor", "not_there"}
+    assert all(text.strip() for text in errors.values())
+
+
+def test_the_pick_says_what_a_wrong_choice_risks_and_that_it_is_not_undone_later() -> None:
+    """E3-11, E3-20: the risk is in the field's text, and the description says the pick cannot be
+    changed afterwards in this version — in whatever words the texts use."""
+    pick = ISSUES["boiler_missing"]["fix_flow"]["step"]["pick"]
+    risk = pick["data_description"]["entity_id"].lower()
+    assert "wrong" in risk
+    text = pick["description"].lower()
+    assert "chang" in text or "clear" in text or "remov" in text
+
+
+def test_the_rogue_reset_flow_has_its_aborts() -> None:
+    flow = ISSUES["zone_rogue"]["fix_flow"]
+    assert set(flow["abort"]) == {"entry_missing", "zone_gone"}
+    assert all(text.strip() for text in flow["abort"].values())
+    assert "step" in flow
+    assert set(flow["step"]) == {"confirm"}
+
+
+def test_the_fixable_repairs_have_a_flow_and_no_other_has() -> None:
+    assert {key for key, node in ISSUES.items() if "fix_flow" in node} == FIXABLE_KEYS
+    from custom_components.vtherm_fine_grained_demand.issues import FIXABLE
+
+    assert {key.value for key in FIXABLE} == FIXABLE_KEYS
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_every_language_has_the_issue_tree_with_the_same_placeholders(language: str) -> None:
+    data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
+    assert differences(flatten(ISSUES, "issues"), flatten(data.get("issues", {}), "issues")) == []
+    assert set(data.get("issues", {})) == set(ISSUES)

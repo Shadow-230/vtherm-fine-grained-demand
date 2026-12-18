@@ -359,6 +359,102 @@
       }
     }
   },
+  "issues": {
+    "vt_missing": {
+      "title": "Nie znaleziono Versatile Thermostat",
+      "description": "Wtyczka pracuje ze strefami i kotłem centralnym Versatile Thermostat, a Versatile Thermostat nie jest załadowany. Zainstaluj go lub włącz; do tego czasu wtyczka czeka i niczego nie rozstrzyga."
+    },
+    "vt_unsupported": {
+      "title": "Versatile Thermostat nie pozwala wtyczce odczytać swoich stref",
+      "description": "Ta wersja Versatile Thermostat nie przyjmuje połączenia wtyczki z jego termostatami, więc żadnej strefy nie da się odczytać i wtyczka niczego nie rozstrzyga. Zaktualizuj Versatile Thermostat, a potem go przeładuj."
+    },
+    "boiler_missing": {
+      "title": "Nie znaleziono czujnika kotła Versatile Thermostat",
+      "fix_flow": {
+        "step": {
+          "pick": {
+            "title": "Nie znaleziono czujnika kotła Versatile Thermostat",
+            "description": "Wtyczka porównuje swoją odpowiedź z tym, co robi kocioł centralny Versatile Thermostat, a własnego czujnika kotła Versatile Thermostat brakuje. Najlepiej: włącz kocioł centralny w konfiguracji centralnej Versatile Thermostat — jego czujnik wtedy się pojawi, a ta naprawa zniknie sama. Jeśli kotłem przełącza coś innego, wskaż tu encję, która pokazuje, kiedy kocioł grzeje (włączona/wyłączona). Wtyczka tylko ją odczytuje i raz uruchamia się ponownie, żeby jej użyć. Wybierz uważnie: w tej wersji działającego wyboru nie da się zmienić; czyści go dopiero usunięcie wtyczki. Jeśli wybrana encja zniknie albo przestanie podawać stan, ta naprawa wróci i pozwoli wybrać ponownie.",
+            "data": {
+              "entity_id": "Encja stanu kotła"
+            },
+            "data_description": {
+              "entity_id": "Jej stan musi być włączony, gdy kocioł grzeje, i wyłączony w pozostałym czasie. Ryzyko: zła encja psuje porównanie, nigdy ogrzewanie."
+            }
+          }
+        },
+        "error": {
+          "not_found": "Ta encja nie istnieje.",
+          "own_entity": "Wskaż encję kotła, nie jedną z encji tej wtyczki.",
+          "vt_sensor": "To własny czujnik kotła Versatile Thermostat, pozostawiony po wyłączeniu jego kotła centralnego: niczego nie pokazuje. Wskaż encję, która naprawdę pokazuje, kiedy kocioł grzeje.",
+          "not_there": "Ta encja nie ma bieżącego stanu (jest wyłączona albo nie dostarcza jej żadna integracja). Wskaż taką, która naprawdę jest."
+        },
+        "abort": {
+          "entry_missing": "Konfiguracja wtyczki nie jest załadowana; spróbuj ponownie, gdy będzie.",
+          "boiler_found": "Własny czujnik kotła Versatile Thermostat już jest: nie ma czego wybierać."
+        }
+      }
+    },
+    "boiler_not_configured": {
+      "title": "Kocioł centralny Versatile Thermostat nie ma polecenia",
+      "description": "Versatile Thermostat nie może przełączać kotła: w jego kotle centralnym nie ustawiono polecenia. Ustaw polecenia w konfiguracji centralnej Versatile Thermostat."
+    },
+    "thresholds_zero": {
+      "title": "Oba progi Versatile Thermostat są wyłączone",
+      "description": "Oba progi kotła centralnego Versatile Thermostat (aktywne urządzenia i moc) są zerowe albo mniejsze niż jeden, co Versatile Thermostat uznaje za wyłączenie, więc nigdy sam nie uruchomi kotła — także gdy ta wtyczka milczy. Ustaw w Versatile Thermostat przynajmniej jeden próg na jeden lub więcej."
+    },
+    "no_zones": {
+      "title": "Kocioł centralny Versatile Thermostat nie liczy żadnej strefy",
+      "description": "Żaden termostat nie jest zaznaczony dla kotła centralnego Versatile Thermostat, więc wtyczka nie ma strefy do obserwowania i niczego nie rozstrzyga. Zaznacz kocioł centralny w ustawieniach każdego termostatu strefy grzanej z kotła w Versatile Thermostat."
+    },
+    "start_waiting": {
+      "title": "Start trwa dłużej, niż powinien",
+      "description": "Dopóki każda strefa nie jest znana przez jeden swój cykl, wtyczka zostawia decyzję Versatile Thermostat. Te strefy nie są znane wystarczająco długo: {zones}. Sprawdź, czy ich termostaty i urządzenia są dostępne w Versatile Thermostat."
+    },
+    "settings_replaced": {
+      "title": "Części ustawień nie dało się użyć",
+      "description": "Części zapisanych ustawień nie dało się użyć i wróciły do domyślnych: {settings}. Otwórz opcje wtyczki: menu wskazuje, których części to dotyczy; „Zapisz i zakończ” zapisuje wartości domyślne i ta naprawa znika."
+    },
+    "zone_unlinked": {
+      "title": "Nie można dotrzeć do strefy {zone}",
+      "description": "Wtyczka nie może odczytać strefy {zone} przez Versatile Thermostat. Przeładuj Versatile Thermostat; jeśli wpis samego termostatu pokazuje błąd, napraw go tam. Do tego czasu strefa o nic nie prosi."
+    },
+    "zone_not_ready": {
+      "title": "Strefa {zone} nie jest gotowa",
+      "description": "Versatile Thermostat od dawna nie zgłosił gotowości strefy {zone} — często to niedostępne urządzenie strefy. Sprawdź urządzenia termostatu. Do tego czasu strefa o nic nie prosi."
+    },
+    "zone_stale": {
+      "title": "Strefa {zone}: jej dane są za stare albo nieznane",
+      "description": "Temperatura strefy {zone} nie była zgłaszana zbyt długo albo jej tryb jest nieznany. Sprawdź jej czujnik temperatury i stan termostatu w Versatile Thermostat. Do tego czasu strefa o nic nie prosi."
+    },
+    "zone_safety": {
+      "title": "Strefa {zone} jest w trybie bezpieczeństwa Versatile Thermostat",
+      "description": "Versatile Thermostat nie ufa danym strefy {zone} i trzyma ją w trybie bezpieczeństwa. Wtyczka robi to samo: strefa o nic nie prosi, dopóki Versatile Thermostat nie wyjdzie z trybu bezpieczeństwa."
+    },
+    "zone_rogue": {
+      "title": "Strefa {zone} ciągle prosi o ciepło",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Strefa {zone} ciągle prosi o ciepło",
+            "description": "Strefa {zone} prosiła o ciepło przez {share} % swojego czasu pracy w ciągu {hours} godz. Możliwe przyczyny: nastawa za wysoka dla strefy, za mały grzejnik, czujnik w zimnym lub przewiewnym miejscu. W decyzji nic się nie zmienia. Gdy usuniesz przyczynę, potwierdź: wtyczka zacznie liczyć czas strefy od zera."
+          }
+        },
+        "abort": {
+          "entry_missing": "Konfiguracja wtyczki nie jest załadowana; spróbuj ponownie, gdy będzie.",
+          "zone_gone": "Ta strefa nie jest już liczona: nie ma czego zerować."
+        }
+      }
+    },
+    "zone_never_open": {
+      "title": "Strefa {zone} prosi o ciepło, ale nigdy nie jest otwarta",
+      "description": "Strefa {zone} od dawna prosi o ciepło, a jej zawór lub przekaźnik nie jest uznawany za otwarty, więc nie może uruchomić kotła. Sprawdź próg otwarcia jej zaworu w Versatile Thermostat albo opóźnienie otwarcia we wtyczce względem czasu włączenia przekaźnika."
+    },
+    "zone_no_rule": {
+      "title": "Strefa {zone} nigdy nie może poprosić o ciepło",
+      "description": "Strefa {zone} pracuje, ale jej temperatura lub nastawa jest nieznana, a zapotrzebowanie pozostaje niskie, więc żadna reguła nie sprawi, że poprosi o ciepło. Sprawdź jej czujnik i nastawę w Versatile Thermostat."
+    }
+  },
   "options": {
     "step": {
       "general": {

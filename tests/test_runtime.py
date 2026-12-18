@@ -2467,3 +2467,246 @@ async def test_a_setup_that_fails_at_the_platforms_stops_the_runtime_and_reraise
     async_fire_time_changed(hass, dt_util.utcnow())
     await hass.async_block_till_done()
     assert (runtime.snapshot.at if runtime.snapshot is not None else None) == at
+
+
+# --- the reset of a zone that keeps asking (E3b, plan-0.1-e3 §6.2, §8.7) ---
+#
+# ``reset_rogue`` is called by the repair's fix flow once the user confirms. It sets one zone's
+# run and asking time back to zero (the never totals reset themselves, other zones are not
+# touched), evaluates at once so the snapshot and the totals follow, and never calls
+# ``Store.async_save``: the totals go through the usual delayed save.
+
+KEEPING = {"run_s": 1000.0, "asked_s": 900.0, "no_rule_s": 7.0, "unopened_s": 3.0}
+"""A zone that has asked for nine tenths of its run time; the never totals are small numbers."""
+
+
+def quick_checks() -> Settings:
+    """The checks' minimum run time and hold made short, so a zone is flagged within a test (read
+    from the defaults, never a copied number)."""
+    return Settings(checks=replace(CheckParams(), rogue_min_run_s=100.0, rogue_hold_s=60.0))
+
+
+async def rogue_house(home: Home, hass_storage: dict[str, Any], *, two: bool = False) -> FgdRuntime:
+    """z1 (and z2) asking, open, with stored totals over the share; flagged after a few ticks."""
+    stored(
+        hass_storage,
+        {"zones": {"z1": dict(KEEPING), "z2": {**KEEPING, "run_s": 2000.0, "asked_s": 1800.0}}},
+    )
+    home.vt()
+    home.add_boiler("off")
+    home.add_zone("z1", on_percent=1.0)
+    if two:
+        home.add_zone("z2", on_percent=1.0)
+    runtime = await home.start(quick_checks())
+    home.link("z1")
+    if two:
+        home.link("z2")
+    await home.advance(SETTLED_S + 120)
+    assert view(runtime, "z1").rogue is True
+    return runtime
+
+
+def zone_totals(runtime: FgdRuntime, uid: str) -> dict[str, float]:
+    zones = runtime.totals["zones"]
+    return dict(zones[uid])  # type: ignore[index, call-overload]
+
+
+async def test_a_reset_sets_the_run_and_asking_time_to_zero_and_the_flag_goes(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    runtime = await rogue_house(home, hass_storage)
+    before = zone_totals(runtime, "z1")
+    assert before["run_s"] > KEEPING["run_s"]
+    assert before["asked_s"] > 0.0
+    assert view(runtime, "z1").asking_share is not None
+    assert runtime.reset_rogue("z1") is True
+    zone = view(runtime, "z1")
+    assert zone.rogue is False
+    assert zone.run_s == 0.0
+    assert zone.asking_share is None
+    after = zone_totals(runtime, "z1")
+    assert after["run_s"] == 0.0
+    assert after["asked_s"] == 0.0
+
+
+async def test_a_reset_leaves_the_never_totals_and_the_other_zones_alone(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    runtime = await rogue_house(home, hass_storage, two=True)
+    z1_before, z2_before = zone_totals(runtime, "z1"), zone_totals(runtime, "z2")
+    assert runtime.reset_rogue("z1") is True
+    z1_after = zone_totals(runtime, "z1")
+    assert (z1_after["no_rule_s"], z1_after["unopened_s"]) == (
+        z1_before["no_rule_s"],
+        z1_before["unopened_s"],
+    )
+    assert zone_totals(runtime, "z2") == z2_before
+    other = view(runtime, "z2")
+    assert other.run_s == z2_before["run_s"]
+    assert other.rogue is True  # the other zone keeps its flag
+
+
+async def test_a_reset_evaluates_once_so_the_listeners_see_it_and_the_comparison_goes_on(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    runtime = await rogue_house(home, hass_storage)
+    calls = Counter()
+    runtime.async_add_listener(calls)
+    at = snap(runtime).at
+    before = snap(runtime).compare
+    assert runtime.reset_rogue("z1") is True
+    assert calls.calls == 1
+    assert snap(runtime).at >= at
+    assert snap(runtime).compare.counted_since == before.counted_since
+    assert runtime.failed is False
+
+
+async def test_the_zone_asks_again_from_zero_after_a_reset_not_from_the_old_totals(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    runtime = await rogue_house(home, hass_storage)
+    assert runtime.reset_rogue("z1") is True
+    await home.advance(120)
+    zone = view(runtime, "z1")
+    assert 0.0 < zone.run_s <= 120.0 + TICK.total_seconds()
+    assert zone.asking_share is not None
+    assert zone.asking_share <= 1.0
+    assert zone.run_s < KEEPING["run_s"]  # counted again from zero, not from the old totals
+
+
+async def test_a_reset_is_logged_at_info_with_the_zones_title(
+    home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    runtime = await rogue_house(home, hass_storage)
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    caplog.clear()
+    assert runtime.reset_rogue("z1") is True
+    infos = [m for m in messages(caplog, logging.INFO) if "Zone z1" in m]
+    assert len(infos) == 1
+
+
+async def test_a_reset_writes_the_zeros_through_the_delayed_save_and_never_through_async_save(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    runtime = await rogue_house(home, hass_storage)
+    with patch.object(Store, "async_save", AsyncMock(side_effect=AssertionError("async_save"))):
+        assert runtime.reset_rogue("z1") is True
+        await home.advance(SAVE_DELAY_S + 60)
+        written = hass_storage[STORE_KEY]["data"]["zones"]["z1"]
+        # written by the delayed save after the reset: the time since it, not the old totals
+        assert written["run_s"] <= SAVE_DELAY_S + 60 + TICK.total_seconds()
+        assert written["asked_s"] <= written["run_s"]
+        assert written["run_s"] < KEEPING["run_s"]
+        assert runtime.failed is False
+
+
+async def test_a_reset_taken_before_the_last_save_is_in_the_stop_save(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    runtime = await rogue_house(home, hass_storage)
+    assert runtime.reset_rogue("z1") is True
+    await home.stop()
+    saved = hass_storage[STORE_KEY]["data"]["zones"]["z1"]
+    assert saved["run_s"] == 0.0
+    assert saved["asked_s"] == 0.0
+
+
+async def test_a_zone_that_is_not_counted_cannot_be_reset_and_nothing_changes(
+    home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    runtime = await rogue_house(home, hass_storage)
+    calls = Counter()
+    runtime.async_add_listener(calls)
+    totals = {uid: zone_totals(runtime, uid) for uid in ("z1",)}
+    snapshot = snap(runtime)
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    caplog.clear()
+    assert runtime.reset_rogue("not_a_zone") is False
+    assert calls.calls == 0
+    assert snap(runtime) is snapshot
+    assert {uid: zone_totals(runtime, uid) for uid in totals} == totals
+    assert not [m for m in messages(caplog, logging.INFO) if "starts again" in m]
+
+
+@pytest.mark.parametrize("unique_id", [None, 5, 1.5, "", "Z1", "z1 ", True], ids=repr)
+async def test_a_wrong_unique_id_is_no_zone_and_resets_nothing(
+    home: Home, hass_storage: dict[str, Any], unique_id: Any
+) -> None:
+    """Negative: whatever the caller hands over, no zone's totals change and nothing is raised."""
+    runtime = await rogue_house(home, hass_storage)
+    totals = zone_totals(runtime, "z1")
+    assert runtime.reset_rogue(unique_id) is False
+    assert zone_totals(runtime, "z1") == totals
+    assert view(runtime, "z1").rogue is True
+
+
+async def test_a_zone_unticked_in_vt_cannot_be_reset(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    runtime = await rogue_house(home, hass_storage, two=True)
+    entries = home.hass.config_entries.async_entries(VT_DOMAIN)
+    entry = next(e for e in entries if e.entry_id == "z2")
+    home.hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "used_by_controls_central_boiler": False}
+    )
+    await home.advance(60)
+    assert "z2" not in {z.unique_id for z in snap(runtime).zones}
+    assert runtime.reset_rogue("z2") is False
+    assert runtime.reset_rogue("z1") is True
+
+
+async def test_nothing_can_be_reset_after_stop(home: Home, hass_storage: dict[str, Any]) -> None:
+    runtime = await rogue_house(home, hass_storage)
+    await runtime.async_stop()
+    saved = dict(hass_storage[STORE_KEY]["data"]["zones"]["z1"])
+    snapshot = snap(runtime)
+    assert runtime.reset_rogue("z1") is False
+    assert snap(runtime) is snapshot
+    assert zone_totals(runtime, "z1")["run_s"] > 0.0
+    assert hass_storage[STORE_KEY]["data"]["zones"]["z1"] == saved
+    assert runtime.answer is Outcome.DEFER
+
+
+async def test_a_runtime_that_has_not_started_cannot_reset_anything(home: Home) -> None:
+    runtime = home.make()
+    assert runtime.reset_rogue("z1") is False
+    assert runtime.snapshot is None
+
+
+async def test_a_reset_twice_in_a_row_is_harmless(home: Home, hass_storage: dict[str, Any]) -> None:
+    runtime = await rogue_house(home, hass_storage)
+    assert runtime.reset_rogue("z1") is True
+    assert runtime.reset_rogue("z1") is True
+    zone = view(runtime, "z1")
+    assert zone.run_s == 0.0
+    assert zone.asking_share is None
+
+
+async def test_a_reset_while_the_evaluation_fails_does_not_raise_into_the_caller(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    runtime = await rogue_house(home, hass_storage)
+    with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
+        result = runtime.reset_rogue("z1")
+    assert result is True  # the zone had its totals; the failed evaluation is the runtime's
+    assert runtime.answer is Outcome.DEFER  # VT decides while the evaluation fails
+    await home.advance(60)  # the next evaluations succeed again
+    assert runtime.failed is False
+
+
+async def test_a_reset_writes_nothing_to_vt(home: Home, hass_storage: dict[str, Any]) -> None:
+    runtime = await rogue_house(home, hass_storage)
+    calls: list[Event] = []
+
+    @callback
+    def record(event: Event) -> None:
+        calls.append(event)
+
+    home.hass.bus.async_listen(EVENT_CALL_SERVICE, record)
+    states = {s.entity_id: (s.state, dict(s.attributes)) for s in home.hass.states.async_all()}
+    assert runtime.reset_rogue("z1") is True
+    await home.hass.async_block_till_done()
+    assert calls == []
+    assert {
+        s.entity_id: (s.state, dict(s.attributes)) for s in home.hass.states.async_all()
+    } == states

@@ -359,6 +359,102 @@
       }
     }
   },
+  "issues": {
+    "vt_missing": {
+      "title": "Versatile Thermostat not found",
+      "description": "The plugin works with Versatile Thermostat's zones and central boiler, and Versatile Thermostat is not loaded. Install or enable it; the plugin waits and decides nothing meanwhile."
+    },
+    "vt_unsupported": {
+      "title": "Versatile Thermostat does not let the plugin read its zones",
+      "description": "This version of Versatile Thermostat does not accept the plugin's link to its thermostats, so no zone can be read and the plugin decides nothing. Update Versatile Thermostat, then reload it."
+    },
+    "boiler_missing": {
+      "title": "Versatile Thermostat's boiler sensor not found",
+      "fix_flow": {
+        "step": {
+          "pick": {
+            "title": "Versatile Thermostat's boiler sensor not found",
+            "description": "The plugin compares its answer with what Versatile Thermostat's central boiler does, and Versatile Thermostat's own boiler sensor is missing. Best: turn the central boiler on in Versatile Thermostat's central configuration — its sensor then appears and this repair goes by itself. If something else switches your boiler, pick here the entity that shows when the boiler heats (on/off). The plugin only reads it and restarts once to use it. Pick carefully: in this version a working choice cannot be changed; removing the plugin clears it. If the picked entity is removed or stops giving a state, this repair returns and lets you pick again.",
+            "data": {
+              "entity_id": "Boiler state entity"
+            },
+            "data_description": {
+              "entity_id": "Its state must be on while the boiler heats and off otherwise. Risk: a wrong entity makes the comparison wrong, never the heating."
+            }
+          }
+        },
+        "error": {
+          "not_found": "This entity does not exist.",
+          "own_entity": "Pick the boiler's entity, not one of this plugin's.",
+          "vt_sensor": "This is Versatile Thermostat's own boiler sensor, left behind while its central boiler is off: it shows nothing. Pick the entity that really shows when the boiler heats.",
+          "not_there": "This entity has no current state (it is disabled or no integration provides it). Pick one that is really there."
+        },
+        "abort": {
+          "entry_missing": "The plugin's configuration is not loaded; try again once it is.",
+          "boiler_found": "Versatile Thermostat's own boiler sensor is there now: nothing to pick."
+        }
+      }
+    },
+    "boiler_not_configured": {
+      "title": "Versatile Thermostat's central boiler has no command",
+      "description": "Versatile Thermostat cannot switch the boiler: no command is set in its central boiler. Set the commands in Versatile Thermostat's central configuration."
+    },
+    "thresholds_zero": {
+      "title": "Versatile Thermostat's thresholds are both off",
+      "description": "Both thresholds of Versatile Thermostat's central boiler (active devices and power) are zero or below one, which Versatile Thermostat treats as off, so it never starts the boiler on its own — nor would it while this plugin is silent. Set at least one to one or more in Versatile Thermostat."
+    },
+    "no_zones": {
+      "title": "Versatile Thermostat's central boiler counts no zone",
+      "description": "No thermostat is ticked for Versatile Thermostat's central boiler, so the plugin has no zone to watch and decides nothing. Tick the zones that heat from the boiler in each thermostat's settings in Versatile Thermostat."
+    },
+    "start_waiting": {
+      "title": "Start-up takes longer than it should",
+      "description": "Until every zone has been known for one of its cycles, the plugin leaves the decision to Versatile Thermostat. These zones have not been known that long: {zones}. Check that their thermostats and devices are available in Versatile Thermostat."
+    },
+    "settings_replaced": {
+      "title": "Some settings could not be used",
+      "description": "Some stored settings could not be used and are back at their defaults: {settings}. Open the plugin's options: the menu names the parts concerned; “Save and finish” stores the defaults and this repair goes."
+    },
+    "zone_unlinked": {
+      "title": "Zone {zone} cannot be reached",
+      "description": "The plugin cannot read zone {zone} through Versatile Thermostat. Reload Versatile Thermostat; if the thermostat's own entry shows an error, fix it there. Meanwhile the zone asks for nothing."
+    },
+    "zone_not_ready": {
+      "title": "Zone {zone} is not ready",
+      "description": "Versatile Thermostat has not reported zone {zone} ready for a long time — often a device of the zone that is unavailable. Check the thermostat's devices. Meanwhile the zone asks for nothing."
+    },
+    "zone_stale": {
+      "title": "Zone {zone}: its data are too old or unknown",
+      "description": "The temperature of zone {zone} has not been reported for too long, or its mode is not known. Check its temperature sensor and the thermostat's state in Versatile Thermostat. Meanwhile the zone asks for nothing."
+    },
+    "zone_safety": {
+      "title": "Zone {zone} is in Versatile Thermostat's safety mode",
+      "description": "Versatile Thermostat does not trust the data of zone {zone} and keeps it in its safety mode. The plugin does the same: the zone asks for nothing until Versatile Thermostat leaves its safety mode."
+    },
+    "zone_rogue": {
+      "title": "Zone {zone} keeps asking for heat",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Zone {zone} keeps asking for heat",
+            "description": "Zone {zone} has asked for heat {share} % of its running time over {hours} hours. Possible causes: a setpoint too high for the zone, an emitter too small, a sensor in a cold or draughty spot. Nothing changes in the decision. Once you have fixed the cause, confirm: the plugin counts the zone's time again from zero."
+          }
+        },
+        "abort": {
+          "entry_missing": "The plugin's configuration is not loaded; try again once it is.",
+          "zone_gone": "This zone is no longer counted: nothing to reset."
+        }
+      }
+    },
+    "zone_never_open": {
+      "title": "Zone {zone} asks, but is never open",
+      "description": "Zone {zone} has asked for heat for a long time without its valve or relay being counted as open, so it cannot start the boiler. Check its valve's opening threshold in Versatile Thermostat, or the plugin's opening delay against the relay's on time."
+    },
+    "zone_no_rule": {
+      "title": "Zone {zone} can never ask for heat",
+      "description": "Zone {zone} is running, but its temperature or setpoint is not known and its demand stays low, so no rule can make it ask. Check its sensor and setpoint in Versatile Thermostat."
+    }
+  },
   "options": {
     "step": {
       "general": {

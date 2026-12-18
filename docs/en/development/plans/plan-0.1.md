@@ -120,7 +120,7 @@ what it does and what it risks.
       zones.py         the only module reading the zones (vtherm_api)
       vt_boundary.py   the only module talking to VT's central boiler (vtherm_api)
       __init__.py manifest.json config_flow.py options.py const.py runtime.py
-      entity.py binary_sensor.py sensor.py diagnostics.py repairs.py icons.json
+      entity.py binary_sensor.py sensor.py diagnostics.py issues.py repairs.py icons.json
       translations/{en,pl}.json brand/
     sim/               the simulator, not shipped (P3)
     tests/core/        pure tests, no Home Assistant
@@ -219,10 +219,11 @@ recorded).
   at the advanced level, Advanced (requests and hysteresis, the boiler call and start-up, stale
   data); the menu shows what the plugin finds in VT; only changed values stored; saving restarts
   once, a change of the level alone restarts nothing.
-- E3: the entities, repairs, diagnostics; translations EN and PL — in two parts:
+- E3 ✅: the entities, repairs, diagnostics; translations EN and PL — in two parts:
   - E3a ✅: the heat call beside VT's boiler, the agreement with VT and the minutes they
     differed, a request sensor per zone, diagnostics; observing only.
-  - E3b: the repairs, the boiler pick, the reset of the zone that keeps asking.
+  - E3b ✅: the repairs (each after its cause has lasted), the boiler pick when VT's sensor is
+    not found, the reset of the zone that keeps asking.
 
 ### P5 — documentation EN and PL (item F)
 

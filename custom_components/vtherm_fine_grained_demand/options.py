@@ -11,6 +11,7 @@ The layout (``plan-0.1-e2.md`` §6.2.2)::
      "alone": ["<VT entry id>", ...],          # sorted, unique, non-empty str
      "zone": {"<field>": value, ...},          # only fields that differ from the defaults
      "house": {...}, "reading": {...},         # a group only when non-empty
+     "boiler_entity_id": "<entity id>",        # the boiler's repair only (E3b), not E2's
      <any other top-level key, kept as it was>}
 
 Pure logic: no Home Assistant import (the config flow builds the forms from these tables). Nothing
@@ -20,6 +21,7 @@ here raises, whatever it is given.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -48,6 +50,13 @@ POWER_OFF_SHARE: Final = 0.7
 draft."""
 E2_KEYS: Final = frozenset({"level", "alone", "zone", "house", "reading"})
 """The top-level keys of the options E2 owns; every other key is kept as it is stored."""
+BOILER: Final = "boiler_entity_id"
+"""The top-level key of the entity picked in the boiler's repair (not E2's: ``clean_options`` and
+``merged`` keep it as stored)."""
+BOILER_DOMAINS: Final = ("binary_sensor", "input_boolean", "switch")
+"""The domains a picked boiler state may come from: an on/off state."""
+_BOILER_PICK: Final = re.compile(r"(?:binary_sensor|input_boolean|switch)\.[a-z0-9_]+")
+"""A picked boiler state's entity id (``fullmatch``): one of ``BOILER_DOMAINS``."""
 
 
 class Group(StrEnum):
@@ -595,9 +604,23 @@ def _clean_group(group: Group, raw: object, note: Callable[[str], None]) -> dict
     }
 
 
+def valid_boiler_pick(value: object) -> bool:
+    """Whether ``value`` can be the picked boiler state: an entity id of ``BOILER_DOMAINS``."""
+    return isinstance(value, str) and _BOILER_PICK.fullmatch(value) is not None
+
+
 def settings_from_options(raw: object) -> tuple[Settings, tuple[str, ...]]:
-    """What the runtime judges with, from the stored options, and what could not be used."""
+    """What the runtime judges with, from the stored options, and what could not be used. A
+    stored pick that is not an entity id of ``BOILER_DOMAINS`` is ignored and named
+    (``"boiler_entity_id"``)."""
     options, problems = clean_options(raw)
+    boiler: str | None = None
+    if isinstance(raw, Mapping) and BOILER in raw:
+        stored = raw[BOILER]
+        if isinstance(stored, str) and valid_boiler_pick(stored):
+            boiler = stored
+        else:
+            problems = (*problems, BOILER)
     zone = cast(ZoneParams, _candidate(Group.ZONE, options.get(Group.ZONE.value, {})))
     house = cast(HouseParams, _candidate(Group.HOUSE, options.get(Group.HOUSE.value, {})))
     reading = cast(ReadingParams, _candidate(Group.READING, options.get(Group.READING.value, {})))
@@ -607,7 +630,7 @@ def settings_from_options(raw: object) -> tuple[Settings, tuple[str, ...]]:
         checks=CheckParams(),
         reading=reading,
         alone=frozenset(options[ALONE]),
-        boiler_entity_id=None,
+        boiler_entity_id=boiler,
     )
     return settings, problems
 
