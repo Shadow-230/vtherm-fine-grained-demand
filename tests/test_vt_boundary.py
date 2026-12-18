@@ -484,7 +484,7 @@ def test_a_threshold_is_off_for_vt_when_it_is_below_one(
 @pytest.mark.parametrize(
     "value",
     [math.nan, math.inf, -math.inf, "0", "0.5", "", [], (0,), {}, object(), False, 1j, 10**400],
-    ids=repr,
+    ids=lambda value: "object" if type(value) is object else repr(value)[:24],  # stable for xdist
 )
 def test_a_threshold_that_is_not_a_finite_number_is_never_called_off(value: Any) -> None:
     """Negative: wrong type or not finite — a text, a bool, NaN, infinity, a huge int — is no
