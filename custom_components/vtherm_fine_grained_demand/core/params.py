@@ -1,5 +1,5 @@
-"""The parameters of a zone, of the house and of the flags, with their cautious defaults and
-their checks.
+"""The parameters of a zone, of the house, of the flags and of the zones' reading, with their
+cautious defaults and their checks.
 
 The defaults are the draft values of plan-0.1, to be settled in the simulator (P3, O4, O5).
 Times are in seconds, temperatures in kelvin of difference, demand as a fraction 0–1, power in
@@ -106,6 +106,20 @@ class CheckParams:
     Draft until P3."""
 
 
+@dataclass(frozen=True, slots=True)
+class ReadingParams:
+    """When a zone's temperature is too old to trust. Every default is a draft until the owner's
+    test session (P6)."""
+
+    stale_cycles: float = 2.0
+    """Without VT's safety delay, a zone is stale after this many of its cycles (at least
+    ``stale_default_s``). Draft."""
+    stale_default_s: float = 3600.0
+    """Without VT's safety delay or a cycle, a zone is stale after this long. Draft."""
+    stale_max_s: float = 7200.0
+    """A zone's temperature is never trusted longer than this. Draft."""
+
+
 _ZONE_RANGES: dict[str, tuple[float, float]] = {
     "weight": (0.0, 3.0),
     "request_on": (0.5, 1.0),
@@ -151,6 +165,12 @@ _CHECK_RANGES: dict[str, tuple[float, float]] = {
     "rogue_min_run_s": (0.0, 3600000.0),
     "rogue_reset_run_s": (3600.0, 3600000.0),
     "never_s": (600.0, 86400.0),
+}
+
+_READING_RANGES: dict[str, tuple[float, float]] = {
+    "stale_cycles": (1.0, 10.0),
+    "stale_default_s": (300.0, 7200.0),
+    "stale_max_s": (600.0, 86400.0),
 }
 
 
@@ -225,8 +245,21 @@ def check_errors(params: CheckParams) -> list[str]:
     return _ordered(errors, CheckParams)
 
 
+def reading_errors(params: ReadingParams) -> list[str]:
+    """The fields of ``params`` that are wrong, in their order; empty when all are right."""
+    good = {
+        name: _within(getattr(params, name), *limits) for name, limits in _READING_RANGES.items()
+    }
+    errors = [name for name, value in good.items() if value is None]
+    default, maximum = good["stale_default_s"], good["stale_max_s"]
+    if default is not None and maximum is not None and default > maximum:
+        errors.append("stale_default_s")
+    return _ordered(errors, ReadingParams)
+
+
 def _ordered(
-    errors: list[str], owner: type[ZoneParams] | type[HouseParams] | type[CheckParams]
+    errors: list[str],
+    owner: type[ZoneParams] | type[HouseParams] | type[CheckParams] | type[ReadingParams],
 ) -> list[str]:
     """Each field once, in the order ``owner`` lists them (``persist_s`` is in both classes)."""
     order = [field.name for field in fields(owner)]
