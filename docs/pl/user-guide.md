@@ -72,9 +72,9 @@ zaawansowane)”. Zaznacz „Przywróć ustawienia zaawansowane do domyślnych�
 Ryzyko: Twoje strojenie przepada.
 
 **Strefy.** „Strefy, które mogą same uruchomić kocioł”. Zaznaczona strefa liczy się podwójnie:
-jej częściowe żądanie liczy się jak jedno pełne, co wystarcza, by samo wezwać kocioł przy standardowym progu wezwania (jedno pełne żądanie). Zaznacz
-tylko strefę, która inaczej się nie dogrzeje, na przykład małą strefę, której jeden próg VT nigdy
-nie obsługuje. Ryzyko: krótkie cykle pracy kotła przy małym obciążeniu. Każda inna strefa liczy
+jej częściowe żądanie liczy się jak jedno pełne, co wystarcza, by samo wezwać kocioł przy
+standardowym progu wezwania (jedno pełne żądanie). Zaznacz tylko strefę, która inaczej się nie
+dogrzeje, na przykład małą strefę, której jeden próg VT nigdy nie obsługuje. Ryzyko: krótkie cykle pracy kotła przy małym obciążeniu. Każda inna strefa liczy
 się raz. Lista pokazuje tylko strefy, które liczy kocioł centralny VT.
 
 **Kiedy grzać.** Kiedy strefa, która pozostaje zimna, prosi o ciepło niezależnie od tego, co mówi
@@ -82,13 +82,15 @@ jej własny regulator:
 
 - „Zimna strefa: niedogrzanie (K)” mówi, jak daleko poniżej nastawy musi być strefa, by zaczęło
   się ograniczone czekanie. „Zimna strefa: czekanie (min)” mówi, jak długo czeka ona na własny
-  regulator. Gdy czekanie się skończy, strefa prosi w pełni, cokolwiek mówi jej zawór; kocioł jest wzywany
-  nadal tylko wtedy, gdy jakaś strefa jest naprawdę otwarta (patrz [Wolne zawory (siłowniki
-  termiczne) i próg otwarcia](#wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)). Niżej i krócej: zimne strefy
-  obsłużone szybciej, więcej startów kotła. Wyżej i dłużej: strefa może dłużej zostać chłodna.
+  regulator. Gdy czekanie się skończy, strefa prosi w pełni, cokolwiek mówi jej zawór; kocioł
+  jest nadal wzywany tylko wtedy, gdy jakaś strefa jest naprawdę otwarta (patrz [Wolne zawory
+  (siłowniki termiczne) i próg otwarcia](#wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
+  Niżej i krócej: zimne strefy obsłużone szybciej, więcej startów kotła. Wyżej i dłużej: strefa
+  może dłużej zostać chłodna.
 - „Kryterium mocy: start od (W)” i „Kryterium mocy: stop poniżej (W)” włączają kryterium mocy VT:
-  kocioł jest też wzywany, gdy otwarte strefy poniżej nastawy osiągną razem tę moc. Wartość stopu musi
-  być niższa niż start. Zostaw start pusty, a kryterium jest wyłączone. Za niski start wzywa kocioł przy małych obciążeniach.
+  kocioł jest też wzywany, gdy otwarte strefy poniżej nastawy osiągną razem tę moc. Wartość
+  stopu musi być niższa niż start. Zostaw start pusty, a kryterium jest wyłączone. Za niski start
+  wzywa kocioł przy małych obciążeniach.
 
 **Zaawansowane.** Ma trzy części.
 
@@ -178,9 +180,9 @@ czytać:
 
 **Jeden czujnik prośby na strefę** (`sensor.vtherm_fine_grained_demand_prosba_strefy_strefa_a`), o
 nazwie „Prośba strefy Strefa A”. Jego stan to „Brak”, „Częściowa”, „Pełna” albo „Pominięta (strefa
-wyłączona lub otwarte okno)”. Jest nieznany, gdy strefy nie da się odczytać. Strefa dostaje swój czujnik prośby, gdy kocioł
-centralny VT zaczyna ją liczyć. Gdy VT przestaje ją liczyć, jej czujnik znika, a wraca, z tym
-samym identyfikatorem, gdy strefa jest znów liczona. Atrybuty mówią,
+wyłączona lub otwarte okno)”. Jest nieznany, gdy strefy nie da się odczytać. Strefa dostaje swój
+czujnik prośby, gdy kocioł centralny VT zaczyna ją liczyć. Gdy VT przestaje ją liczyć, jej
+czujnik znika, a wraca, z tym samym identyfikatorem, gdy strefa jest znów liczona. Atrybuty mówią,
 dlaczego: „Reguła” (która reguła kazała jej prosić), „Udział w wezwaniu kotła”, „Wstrzymana, bo”,
 „Problem”, „Może sama uruchomić kocioł”, „Naprawdę otwarta”, „Zapotrzebowanie (%)”, „Niedogrzanie
 (K)”, „Czeka od”, „Znana od pełnego cyklu”, „Udział czasu, gdy prosiła o ciepło (%)”, „Prosi o

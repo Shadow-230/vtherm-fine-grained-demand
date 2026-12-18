@@ -72,9 +72,9 @@ the menu then shows "General (some hidden advanced settings are active)". Tick "
 settings to their defaults" to put them all back. Risk: the tuning you made is lost.
 
 **Zones.** "Zones that may start the boiler alone". A ticked zone counts double: its partial
-request counts as one full request, which is enough to call the boiler by itself at the standard call level (one full request). Tick only a zone
-that would not get warm otherwise, for example a small zone that VT's single threshold never
-serves. Risk: short boiler burns for a small load. Every other zone counts once. The list shows
+request counts as one full request, which is enough to call the boiler by itself at the standard
+call level (one full request). Tick only a zone that would not get warm otherwise, for example a
+small zone that VT's single threshold never serves. Risk: short boiler burns for a small load. Every other zone counts once. The list shows
 only the zones VT's central boiler counts.
 
 **When to heat.** When a zone that stays cold asks for heat whatever its own regulator says:
@@ -83,13 +83,12 @@ only the zones VT's central boiler counts.
   wait. "Cold zone: wait (min)" is how long it waits for its own regulator. When the wait ends, the
   zone asks in full, whatever its valve says; the boiler is still called only while some zone is
   really open (see [Slow valves (thermal actuators) and the opening
-  threshold](#slow-valves-thermal-actuators-and-the-opening-threshold)). Lower and shorter: cold zones are served sooner, with more boiler starts.
-  Higher and longer: a zone may stay cool longer.
+  threshold](#slow-valves-thermal-actuators-and-the-opening-threshold)). Lower and shorter: cold
+  zones are served sooner, with more boiler starts. Higher and longer: a zone may stay cool longer.
 - "Power criterion: start at (W)" and "Power criterion: stop below (W)" switch on VT's power
   criterion: the boiler is also called once the open zones that are short of their setpoint reach
   that power together. The stop value must be below the start. Leave the start empty and the
-  criterion is off. Too low a start calls the
-  boiler for small loads.
+  criterion is off. Too low a start calls the boiler for small loads.
 
 **Advanced.** It has three parts.
 
