@@ -72,10 +72,9 @@ class _Fault:
 TIME_TOLERANCE_S = 60.0
 WORSE_SHARE = 0.05
 WARM_SHARE = 1.0 + WORSE_SHARE
-NO_WARM_BASELINE = "no baseline as warm as the plugin"
-"""GAS's and NEEDLESS's detail when no baseline keeps comfort and the house as warm: each passes
-(D-28, D-32)."""
-GAS_NO_BASELINE = NO_WARM_BASELINE
+NO_WARM_BASELINE = "no baseline as warm as the plugin; compared with vt_count"
+"""What GAS's and NEEDLESS's detail says when no baseline is as warm as the plugin: each is then
+judged against ``vt_count`` alone (D-33), never passed by default."""
 
 
 def _comfort_faults(run: RunMetrics, house: House) -> list[_Fault]:
@@ -267,21 +266,26 @@ def judge(
     )
 
     warm = warm_baselines(fgd, baselines, house)
+    pool = warm if warm else ("vt_count",)
+    note = "" if warm else f" ({NO_WARM_BASELINE})"
     needless: list[str] = []
-    if warm:
-        lowest = min(_needless_total(baselines[name]) for name in warm)
-        share, seconds = NEEDLESS_TOLERANCE
-        allowed = lowest + max(share * lowest, seconds)
-        needless_ok = "no more needless call"
-        own_needless = _needless_total(fgd)
-        if exceeds(own_needless, allowed):
-            needless.append(
-                f"{own_needless:.0f} s of needless call against {lowest:.0f} s of the "
-                f"baselines as warm (allowed {allowed:.0f} s)"
-            )
-    else:
-        needless_ok = NO_WARM_BASELINE
-    verdicts.append(_verdict(Criterion.NEEDLESS, needless, False, needless_ok))
+    lowest = min(_needless_total(baselines[name]) for name in pool)
+    share, seconds = NEEDLESS_TOLERANCE
+    allowed = lowest + max(share * lowest, seconds)
+    own_needless = _needless_total(fgd)
+    if exceeds(own_needless, allowed):
+        needless.append(
+            f"{own_needless:.0f} s of needless call against {lowest:.0f} s of the "
+            f"baselines as warm (allowed {allowed:.0f} s){note}"
+        )
+    verdicts.append(
+        _verdict(
+            Criterion.NEEDLESS,
+            needless,
+            False,
+            "no more needless call" if warm else NO_WARM_BASELINE,
+        )
+    )
 
     flicker = _flicker_faults(fgd, True)
     verdicts.append(
@@ -293,19 +297,15 @@ def judge(
         )
     )
 
-    warm = warm_baselines(fgd, baselines, house)
     gas: list[str] = []
-    if not warm:
-        gas_ok = GAS_NO_BASELINE
-    else:
-        leanest = min(warm, key=lambda name: baselines[name].gas_kwh)
-        gas_limit = (1.0 + GAS_TOLERANCE) * baselines[leanest].gas_kwh
-        gas_ok = f"no more gas than '{leanest}'"
-        if exceeds(fgd.gas_kwh, gas_limit):
-            gas.append(
-                f"{fgd.gas_kwh:.2f} kWh of gas against {baselines[leanest].gas_kwh:.2f} kWh of "
-                f"'{leanest}' (allowed {gas_limit:.2f} kWh)"
-            )
+    leanest = min(pool, key=lambda name: baselines[name].gas_kwh)
+    gas_limit = (1.0 + GAS_TOLERANCE) * baselines[leanest].gas_kwh
+    if exceeds(fgd.gas_kwh, gas_limit):
+        gas.append(
+            f"{fgd.gas_kwh:.2f} kWh of gas against {baselines[leanest].gas_kwh:.2f} kWh of "
+            f"'{leanest}' (allowed {gas_limit:.2f} kWh){note}"
+        )
+    gas_ok = f"no more gas than '{leanest}'" if warm else NO_WARM_BASELINE
     verdicts.append(_verdict(Criterion.GAS, gas, False, gas_ok))
 
     flagged = {name for name, found in fgd.flags.items() if found}

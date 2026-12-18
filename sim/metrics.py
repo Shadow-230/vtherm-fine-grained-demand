@@ -27,9 +27,11 @@ COMFORT_S = 3600.0
 NEED_K = 0.1
 """A zone this far short of its setpoint needs heat (VT #2345's figure)."""
 PLANT_ON = 0.95
-"""A zone whose demand reaches this asks the plant for heat (G36's hot-water plant request)…"""
-PLANT_OFF = 0.10
-"""…and keeps asking until its demand is under this. The judge's own figures, never the plugin's."""
+"""G36's reset request, Addendum h §5.6.8.3 c — a zone needs heat while its valve is wide open: on
+when its demand reaches this… (the judge's own figures, never the plugin's; not the plugin's
+95/10 plant request)"""
+PLANT_OFF = 0.85
+"""…and held until its demand is under this."""
 CHATTER_S = 60.0
 """A spell shorter than this is chatter (ISA-18.2's order)."""
 GAS_TOLERANCE = 0.01
@@ -444,8 +446,8 @@ class Accumulator:
                 self._burn_start = None
             self._burn_on = burning
         for name, acc in self._zones.items():
-            # the plant request the judge holds on VT's demand (D-28); the latch runs through the
-            # warm-up too, so its state at the start of the measured days is the real one
+            # G36's reset request the judge holds on VT's demand (D-28, D-33); the latch runs
+            # through the warm-up too, so its state at the start of the measured days is real
             demand = rec.demand[name]
             if demand is not None:
                 if demand >= PLANT_ON - EPS:

@@ -1142,9 +1142,10 @@ def _judge_all(done: list[_Done]) -> tuple[list[tuple[_Done, tuple[Verdict, ...]
         judged = judge(m, baselines, HOUSES[m.house]())
         verdicts.append((d, judged))
         for v in judged:
-            if v.criterion in (Criterion.GAS, Criterion.NEEDLESS) and v.detail == NO_WARM_BASELINE:
+            if v.criterion in (Criterion.GAS, Criterion.NEEDLESS) and NO_WARM_BASELINE in v.detail:
+                outcome = "passes" if v.passed else "FAILS"
                 notes.append(
-                    f"{v.criterion.value} passes, {NO_WARM_BASELINE}: {' '.join(_label(d))}"
+                    f"{v.criterion.value} {outcome}, {NO_WARM_BASELINE}: {' '.join(_label(d))}"
                 )
     return verdicts, notes
 
