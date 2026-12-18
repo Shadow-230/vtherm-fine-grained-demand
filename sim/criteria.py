@@ -71,6 +71,9 @@ class _Fault:
 
 TIME_TOLERANCE_S = 60.0
 WORSE_SHARE = 0.05
+WARM_SHARE = 1.0 + WORSE_SHARE
+GAS_NO_BASELINE = "no baseline as warm as the plugin"
+"""GAS's detail when no baseline keeps comfort and the house as warm: it passes (D-28)."""
 
 
 def _comfort_faults(run: RunMetrics, house: House) -> list[_Fault]:
@@ -183,6 +186,27 @@ def better_baseline(baselines: Mapping[str, RunMetrics], house: House) -> str:
     return min(keeping, key=lambda name: baselines[name].gas_kwh)
 
 
+def _warmth_s(run: RunMetrics, house: House) -> float:
+    """The time the non-broken zones were 0.1 K or more short, summed over the zones."""
+    healthy = _healthy(house)
+    return sum(z.short_01_s for z in run.zones if z.name in healthy)
+
+
+def warm_baselines(
+    fgd: RunMetrics, baselines: Mapping[str, RunMetrics], house: House
+) -> tuple[str, ...]:
+    """The baselines GAS compares with (D-28): those that keep the comfort criterion and keep the
+    house at least as warm as the plugin did (the time short of the setpoint, summed over the
+    non-broken zones, at most the plugin's × 1.05 + 60 s)."""
+    own = _warmth_s(fgd, house)
+    limit = WARM_SHARE * own + TIME_TOLERANCE_S
+    return tuple(
+        name
+        for name in comfort_baselines(baselines, house)
+        if not exceeds(_warmth_s(baselines[name], house), limit)
+    )
+
+
 def _verdict(
     criterion: Criterion, faults: Sequence[str | _Fault], also: bool, none: str
 ) -> Verdict:
@@ -256,15 +280,20 @@ def judge(
         )
     )
 
-    better = better_baseline(baselines, house)
-    gas_limit = (1.0 + GAS_TOLERANCE) * baselines[better].gas_kwh
+    warm = warm_baselines(fgd, baselines, house)
     gas: list[str] = []
-    if exceeds(fgd.gas_kwh, gas_limit):
-        gas.append(
-            f"{fgd.gas_kwh:.2f} kWh of gas against {baselines[better].gas_kwh:.2f} kWh of "
-            f"'{better}' (allowed {gas_limit:.2f} kWh)"
-        )
-    verdicts.append(_verdict(Criterion.GAS, gas, False, f"no more gas than '{better}'"))
+    if not warm:
+        gas_ok = GAS_NO_BASELINE
+    else:
+        leanest = min(warm, key=lambda name: baselines[name].gas_kwh)
+        gas_limit = (1.0 + GAS_TOLERANCE) * baselines[leanest].gas_kwh
+        gas_ok = f"no more gas than '{leanest}'"
+        if exceeds(fgd.gas_kwh, gas_limit):
+            gas.append(
+                f"{fgd.gas_kwh:.2f} kWh of gas against {baselines[leanest].gas_kwh:.2f} kWh of "
+                f"'{leanest}' (allowed {gas_limit:.2f} kWh)"
+            )
+    verdicts.append(_verdict(Criterion.GAS, gas, False, gas_ok))
 
     flagged = {name for name, found in fgd.flags.items() if found}
     flags: list[str] = []
