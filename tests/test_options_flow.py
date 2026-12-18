@@ -1,0 +1,1184 @@
+"""The options flow: the same parts as the setup in a menu of their own, "Save and finish" saving
+once and the plugin restarting once for a change that matters.
+
+Written from plan-0.1 item E2 (§5, §6.3, §8.4), not from the code. The entry is set up through Home
+Assistant (real setup, real reload); the flow is walked as the frontend would walk it. What is
+checked is what the user is told (the step, the error key on the field, the menu's description),
+what the entry stores, whether the plugin restarted (the runtime object is replaced) and what the
+runtime then judges with; texts are read from the translations file, never copied. Every default is
+read from the core's dataclasses at run time (D7 changes them in ``core/params.py`` only).
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import replace
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from homeassistant.config_entries import ConfigEntryState, OptionsFlowWithReload
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.vtherm_fine_grained_demand import options as options_module
+from custom_components.vtherm_fine_grained_demand.config_flow import (
+    FineGrainedDemandConfigFlow,
+    FineGrainedDemandOptionsFlow,
+    MenuState,
+    ZonesNote,
+)
+from custom_components.vtherm_fine_grained_demand.const import DOMAIN
+from custom_components.vtherm_fine_grained_demand.core.params import (
+    HouseParams,
+    ReadingParams,
+    ZoneParams,
+)
+from custom_components.vtherm_fine_grained_demand.options import (
+    ALONE,
+    LEVEL,
+    RESTORE,
+    Group,
+    OptionError,
+    Settings,
+)
+from custom_components.vtherm_fine_grained_demand.runtime import (
+    STORE_KEY,
+    STORE_VERSION,
+    FgdRuntime,
+)
+from tests.flows import (
+    ERROR_CASES,
+    MISSING,
+    ZONES,
+    check_lines,
+    default_of,
+    main_label,
+    menu_label,
+    patch_everywhere,
+    pick,
+    select_options,
+    selector_text,
+    send,
+    suggested_of,
+    vt_entries_unreadable,
+    vt_house,
+)
+from tests.vt_fakes import (
+    VT_DOMAIN,
+    FakeApi,
+    add_vt_entry,
+    reset_vtherm_api_class,
+    store_api,
+)
+
+LOGGER = "custom_components.vtherm_fine_grained_demand"
+SETTINGS_WARNING = "Some settings could not be used and are back at their defaults"
+NOT_BELOW = OptionError.NOT_BELOW_ON.value
+SIMPLE_MENU = ["general", "zones", "when"]
+ADVANCED_PARTS = ["advanced_requests", "advanced_call", "advanced_stale"]
+SUB_MENU = [*ADVANCED_PARTS, "back"]
+CANON: dict[str, Any] = {"level": "simple", "alone": []}
+CANON_ADVANCED: dict[str, Any] = {"level": "advanced", "alone": []}
+TOTALS = {"run_s": 100.0, "asked_s": 50.0, "no_rule_s": 7.0, "unopened_s": 3.0}
+
+
+@pytest.fixture(autouse=True)
+def _fresh_vt_api_class() -> Any:
+    reset_vtherm_api_class()
+    yield
+    reset_vtherm_api_class()
+
+
+# --- walking the options --------------------------------------------------------------------------
+
+
+def manager_of(hass: HomeAssistant) -> Any:
+    return hass.config_entries.options
+
+
+async def set_up(hass: HomeAssistant, options: Any) -> MockConfigEntry:
+    """The plugin's entry, with the given stored options, set up through Home Assistant."""
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options=options)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    return entry
+
+
+def runtime_of(entry: MockConfigEntry) -> FgdRuntime:
+    runtime = entry.runtime_data
+    assert isinstance(runtime, FgdRuntime)
+    return runtime
+
+
+async def open_init(hass: HomeAssistant, entry: MockConfigEntry) -> Any:
+    """The options flow's menu."""
+    menu = await manager_of(hass).async_init(entry.entry_id)
+    assert menu["type"] is FlowResultType.MENU
+    assert menu["step_id"] == "init"
+    return menu
+
+
+async def confirm(hass: HomeAssistant, menu: Any, option: str, answers: Any = None) -> Any:
+    """Open one part from a menu and submit it; return what comes next (the menu it came from)."""
+    form = await pick(manager_of(hass), menu, option)
+    assert form["type"] is FlowResultType.FORM, (option, form)
+    return await send(manager_of(hass), form, answers or {})
+
+
+async def confirm_advanced_part(
+    hass: HomeAssistant, menu: Any, part: str, answers: Any = None
+) -> Any:
+    """One Advanced part through the sub-menu; the sub-menu it returns to."""
+    sub = await pick(manager_of(hass), menu, "advanced")
+    assert sub["type"] is FlowResultType.MENU
+    assert sub["step_id"] == "advanced"
+    return await confirm(hass, sub, part, answers)
+
+
+async def save(hass: HomeAssistant, menu: Any) -> Any:
+    return await pick(manager_of(hass), menu, "save")
+
+
+def wait_shown_plus_one() -> float:
+    """The cold zone's wait as the form shows it (minutes), one minute longer than the default."""
+    return round(ZoneParams().wait_s / 60 + 1, 6)
+
+
+def wait_stored_plus_one() -> float:
+    return ZoneParams().wait_s + 60.0
+
+
+def item(menu: Any, option: str) -> str:
+    """The menu's item for a part: at the simple level with advanced values stored, General reads
+    ``general_hidden`` (plan §6.3); every other part is as it is."""
+    options = menu["menu_options"]
+    if option == "general" and "general" not in options:
+        assert "general_hidden" in options, options
+        return "general_hidden"
+    assert option in options, options
+    return option
+
+
+def state_of(menu: Any) -> str:
+    state: str = menu["description_placeholders"]["state"]
+    return state
+
+
+def unchanged_text() -> str:
+    return selector_text("menu_state", MenuState.UNCHANGED.value)
+
+
+def after(state: str, prefix: str) -> str:
+    """What the menu's state says after the sentence ``prefix`` (which it must start with)."""
+    assert state.startswith(prefix), (state, prefix)
+    return state[len(prefix) :]
+
+
+def vt_entries_data(hass: HomeAssistant) -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
+    return {
+        e.entry_id: (dict(e.data), dict(e.options))
+        for e in hass.config_entries.async_entries(VT_DOMAIN)
+    }
+
+
+@contextmanager
+def count_starts() -> Iterator[list[FgdRuntime]]:
+    """The runtimes started while it is open (a reload starts one)."""
+    started: list[FgdRuntime] = []
+    original = FgdRuntime.async_start
+
+    async def counting(self: FgdRuntime) -> None:
+        started.append(self)
+        await original(self)
+
+    with patch.object(FgdRuntime, "async_start", counting):
+        yield started
+
+
+def add_counted_zone(hass: HomeAssistant, uid: str) -> None:
+    """A VT thermostat the central boiler counts (VT's side of the house is a fake API)."""
+    store_api(hass, FakeApi())
+    add_vt_entry(hass, uid, counted=True, title=f"Zone {uid}")
+
+
+def stored_totals(hass_storage: dict[str, Any], zones: dict[str, Any]) -> None:
+    hass_storage[STORE_KEY] = {
+        "version": STORE_VERSION,
+        "minor_version": 1,
+        "key": STORE_KEY,
+        "data": {"zones": zones},
+    }
+
+
+def settings_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name.startswith(LOGGER) and r.levelno == logging.WARNING
+        if SETTINGS_WARNING in r.getMessage()
+    ]
+
+
+# --- the menu -------------------------------------------------------------------------------------
+
+
+async def test_the_menu_at_the_simple_level_has_the_main_parts_and_save(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, CANON)
+    menu = await open_init(hass, entry)
+    assert menu["menu_options"] == [*SIMPLE_MENU, "save"]
+    assert "advanced" not in menu["menu_options"]
+    assert state_of(menu) == unchanged_text()
+    assert menu["description_placeholders"]["checks"] == check_lines(("vt_missing", {}))
+
+
+async def test_the_menu_at_the_advanced_level_adds_one_advanced_item(hass: HomeAssistant) -> None:
+    entry = await set_up(hass, CANON_ADVANCED)
+    menu = await open_init(hass, entry)
+    assert menu["menu_options"] == [*SIMPLE_MENU, "advanced", "save"]
+
+
+async def test_the_advanced_item_opens_a_sub_menu_and_back_returns_to_the_main_menu(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, CANON_ADVANCED)
+    menu = await open_init(hass, entry)
+    sub = await pick(manager_of(hass), menu, "advanced")
+    assert sub["type"] is FlowResultType.MENU
+    assert sub["step_id"] == "advanced"
+    assert sub["menu_options"] == SUB_MENU
+    assert state_of(sub) == unchanged_text()
+    for part in ADVANCED_PARTS:
+        form = await pick(manager_of(hass), sub, part)
+        assert form["type"] is FlowResultType.FORM
+        assert form["step_id"] == part
+        sub = await send(manager_of(hass), form, {})
+        assert sub["step_id"] == "advanced"
+        assert state_of(sub) == unchanged_text()
+    back = await pick(manager_of(hass), sub, "back")
+    assert back["type"] is FlowResultType.MENU
+    assert back["step_id"] == "init"
+    assert back["menu_options"] == [*SIMPLE_MENU, "advanced", "save"]
+    assert state_of(back) == unchanged_text()
+
+
+async def test_a_part_confirmed_without_a_change_leaves_the_menu_unchanged(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, CANON_ADVANCED)
+    menu = await open_init(hass, entry)
+    for part in ("general", "zones", "when"):
+        menu = await confirm(hass, menu, part, {LEVEL: "advanced"} if part == "general" else {})
+        assert menu["step_id"] == "init"
+        assert state_of(menu) == unchanged_text()
+
+
+async def test_a_changed_part_is_named_in_the_menus_state(hass: HomeAssistant) -> None:
+    entry = await set_up(hass, CANON)
+    menu = await open_init(hass, entry)
+    menu = await confirm(hass, menu, "when", {"wait_min": wait_shown_plus_one()})
+    assert menu["step_id"] == "init"
+    state = state_of(menu)
+    named = after(state, selector_text("menu_state", MenuState.CHANGED.value))
+    assert main_label("options", "when") in named
+    assert main_label("options", "zones") not in named
+    assert main_label("options", "general") not in named
+    assert unchanged_text() not in state
+    # nothing is stored until "Save and finish"
+    assert entry.options == CANON
+
+
+async def test_a_changed_advanced_part_is_named_in_the_sub_menu_and_in_the_main_menu(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, CANON_ADVANCED)
+    menu = await open_init(hass, entry)
+    sub = await confirm_advanced_part(
+        hass, menu, "advanced_call", {"call_on": HouseParams().call_on + 0.5}
+    )
+    assert sub["step_id"] == "advanced"
+    named = after(state_of(sub), selector_text("menu_state", MenuState.CHANGED.value))
+    assert menu_label("options", "advanced", "advanced_call") in named
+    assert menu_label("options", "advanced", "advanced_requests") not in named
+    assert menu_label("options", "advanced", "advanced_stale") not in named
+    back = await pick(manager_of(hass), sub, "back")
+    named_main = after(state_of(back), selector_text("menu_state", MenuState.CHANGED.value))
+    assert main_label("options", "advanced") in named_main
+    assert main_label("options", "when") not in named_main
+
+
+async def test_a_level_change_names_general(hass: HomeAssistant) -> None:
+    entry = await set_up(hass, CANON)
+    menu = await open_init(hass, entry)
+    menu = await confirm(hass, menu, "general", {LEVEL: "advanced"})
+    named = after(state_of(menu), selector_text("menu_state", MenuState.CHANGED.value))
+    assert main_label("options", "general") in named
+    assert menu["menu_options"] == [*SIMPLE_MENU, "advanced", "save"]
+
+
+async def test_the_simple_level_with_a_stored_advanced_value_says_so_and_opens_general(
+    hass: HomeAssistant,
+) -> None:
+    options = {**CANON, "house": {"call_on": HouseParams().call_on + 0.5}}
+    entry = await set_up(hass, options)
+    menu = await open_init(hass, entry)
+    assert menu["menu_options"] == ["general_hidden", "zones", "when", "save"]
+    assert "advanced" not in menu["menu_options"]
+    form = await pick(manager_of(hass), menu, "general_hidden")
+    assert form["type"] is FlowResultType.FORM
+    assert form["step_id"] == "general"
+    assert default_of(form, LEVEL) == "simple"
+    assert default_of(form, RESTORE) is False
+
+
+# --- the forms show what is stored ----------------------------------------------------------------
+
+
+async def test_the_forms_show_the_stored_values_in_the_forms_units(hass: HomeAssistant) -> None:
+    options = {
+        "level": "advanced",
+        "alone": [],
+        "zone": {"wait_s": wait_stored_plus_one()},
+        "house": {"call_on": HouseParams().call_on + 0.5},
+    }
+    entry = await set_up(hass, options)
+    menu = await open_init(hass, entry)
+    assert menu["menu_options"] == [*SIMPLE_MENU, "advanced", "save"]  # the stored level shows
+    when = await pick(manager_of(hass), menu, "when")
+    assert default_of(when, "wait_min") == pytest.approx(wait_shown_plus_one())
+    assert default_of(when, "wait_on_k") == ZoneParams().wait_on_k
+    menu = await send(manager_of(hass), when, {})  # back to the menu: one form at a time
+    sub = await pick(manager_of(hass), menu, "advanced")
+    call = await pick(manager_of(hass), sub, "advanced_call")
+    assert default_of(call, "call_on") == pytest.approx(HouseParams().call_on + 0.5)
+    assert default_of(call, "call_off") == HouseParams().call_off
+    sub = await send(manager_of(hass), call, {})
+    menu = await pick(manager_of(hass), sub, "back")
+    general = await pick(manager_of(hass), menu, item(menu, "general"))
+    assert default_of(general, LEVEL) == "advanced"
+    assert default_of(general, RESTORE) is False
+    assert [v for v, _ in select_options(general, LEVEL)] == ["simple", "advanced"]
+
+
+async def test_an_optional_value_not_stored_is_not_suggested(hass: HomeAssistant) -> None:
+    entry = await set_up(hass, CANON)
+    menu = await open_init(hass, entry)
+    when = await pick(manager_of(hass), menu, "when")
+    assert suggested_of(when, "power_on_w") is MISSING
+    assert suggested_of(when, "power_off_w") is MISSING
+
+
+async def test_a_stored_power_pair_is_suggested(hass: HomeAssistant) -> None:
+    options = {**CANON, "house": {"power_on_w": 3000.0, "power_off_w": 2100.0}}
+    entry = await set_up(hass, options)
+    menu = await open_init(hass, entry)
+    when = await pick(manager_of(hass), menu, "when")
+    assert suggested_of(when, "power_on_w") == 3000.0
+    assert suggested_of(when, "power_off_w") == 2100.0
+
+
+# --- save and the restart -------------------------------------------------------------------------
+
+
+async def test_saving_with_nothing_changed_keeps_the_options_and_does_not_restart(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, CANON)
+    runtime = runtime_of(entry)
+    before = dict(entry.options)
+    with count_starts() as started:
+        result = await save(hass, await open_init(hass, entry))
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert dict(entry.options) == before
+    assert runtime_of(entry) is runtime
+    assert started == []
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_a_changed_wait_is_saved_in_seconds_and_restarts_the_plugin_once(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, CANON)
+    first = runtime_of(entry)
+    menu = await open_init(hass, entry)
+    menu = await confirm(hass, menu, "when", {"wait_min": wait_shown_plus_one()})
+    with count_starts() as started:
+        result = await save(hass, menu)
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {
+        "level": "simple",
+        "alone": [],
+        "zone": {"wait_s": pytest.approx(wait_stored_plus_one())},
+    }
+    assert len(started) == 1
+    assert runtime_of(entry) is started[0]
+    assert runtime_of(entry) is not first
+    assert first.stopped is True
+    assert entry.state is ConfigEntryState.LOADED
+    assert runtime_of(entry).settings.zone.wait_s == pytest.approx(wait_stored_plus_one())
+    assert runtime_of(entry).settings == Settings(
+        zone=replace(ZoneParams(), wait_s=entry.options["zone"]["wait_s"])
+    )
+
+
+async def test_the_checks_totals_survive_the_restart(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    """E1's store: totals saved for a counted zone before setup are, after the restart and an
+    unload, at least what they were."""
+    add_counted_zone(hass, "z1")
+    stored_totals(hass_storage, {"z1": dict(TOTALS)})
+    entry = await set_up(hass, CANON)
+    first = runtime_of(entry)
+    menu = await confirm(
+        hass, await open_init(hass, entry), "when", {"wait_min": wait_shown_plus_one()}
+    )
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert runtime_of(entry) is not first
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    saved = hass_storage[STORE_KEY]["data"]["zones"]["z1"]
+    for name, total in TOTALS.items():
+        assert saved[name] >= total, name
+
+
+async def test_a_level_only_change_is_saved_without_a_restart(hass: HomeAssistant) -> None:
+    entry = await set_up(hass, CANON)
+    runtime = runtime_of(entry)
+    menu = await confirm(hass, await open_init(hass, entry), "general", {LEVEL: "advanced"})
+    with count_starts() as started:
+        result = await save(hass, menu)
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == CANON_ADVANCED
+    assert runtime_of(entry) is runtime
+    assert started == []
+    # and the next options flow shows the advanced level
+    assert (await open_init(hass, entry))["menu_options"] == [*SIMPLE_MENU, "advanced", "save"]
+
+
+async def test_a_changed_advanced_value_is_saved_in_its_group_and_restarts_once(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, CANON_ADVANCED)
+    first = runtime_of(entry)
+    menu = await open_init(hass, entry)
+    sub = await confirm_advanced_part(
+        hass, menu, "advanced_call", {"call_on": HouseParams().call_on + 0.5}
+    )
+    menu = await pick(manager_of(hass), sub, "back")
+    with count_starts() as started:
+        await save(hass, menu)
+        await hass.async_block_till_done()
+    assert entry.options == {**CANON_ADVANCED, "house": {"call_on": HouseParams().call_on + 0.5}}
+    assert len(started) == 1
+    assert runtime_of(entry) is not first
+    assert runtime_of(entry).settings.house.call_on == HouseParams().call_on + 0.5
+
+
+async def test_a_value_set_back_to_its_default_is_not_stored(hass: HomeAssistant) -> None:
+    options = {**CANON, "zone": {"wait_s": wait_stored_plus_one()}}
+    entry = await set_up(hass, options)
+    default_minutes = ZoneParams().wait_s / 60
+    menu = await confirm(hass, await open_init(hass, entry), "when", {"wait_min": default_minutes})
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options == CANON
+    assert runtime_of(entry).settings == Settings()
+
+
+async def test_the_zones_chosen_are_saved_and_reach_the_runtime(hass: HomeAssistant) -> None:
+    vt_house(hass)
+    store_api(hass, FakeApi())
+    entry = await set_up(hass, CANON)
+    menu = await confirm(hass, await open_init(hass, entry), "zones", {ALONE: ["zb", "za"]})
+    named = after(state_of(menu), selector_text("menu_state", MenuState.CHANGED.value))
+    assert main_label("options", "zones") in named
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options == {**CANON, "alone": ["za", "zb"]}
+    assert runtime_of(entry).settings.alone == frozenset({"za", "zb"})
+
+
+async def test_a_save_writes_nothing_to_vts_entries(hass: HomeAssistant) -> None:
+    vt_house(hass)
+    store_api(hass, FakeApi())
+    entry = await set_up(hass, CANON)
+    before = vt_entries_data(hass)
+    assert before
+    menu = await confirm(hass, await open_init(hass, entry), "zones", {ALONE: ["za"]})
+    menu = await confirm(hass, menu, "when", {"wait_min": wait_shown_plus_one()})
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert vt_entries_data(hass) == before
+
+
+# --- restore defaults -----------------------------------------------------------------------------
+
+
+async def test_restoring_the_defaults_keeps_only_when_to_heat_and_the_zones(
+    hass: HomeAssistant,
+) -> None:
+    options = {
+        "level": "advanced",
+        "alone": ["za"],
+        "zone": {
+            "wait_s": wait_stored_plus_one(),
+            "opening_s": ZoneParams().opening_s + 30.0,
+        },
+        "house": {
+            "call_on": HouseParams().call_on + 0.5,
+            "power_on_w": 3000.0,
+            "power_off_w": 2100.0,
+        },
+    }
+    entry = await set_up(hass, options)
+    first = runtime_of(entry)
+    menu = await open_init(hass, entry)
+    menu = await confirm(hass, menu, "general", {LEVEL: "simple", RESTORE: True})
+    assert menu["type"] is FlowResultType.MENU
+    assert menu["menu_options"][0] == "general"
+    with count_starts() as started:
+        await save(hass, menu)
+        await hass.async_block_till_done()
+    assert entry.options == {
+        "level": "simple",
+        "alone": ["za"],
+        "zone": {"wait_s": pytest.approx(wait_stored_plus_one())},
+        "house": {"power_on_w": 3000.0, "power_off_w": 2100.0},
+    }
+    assert len(started) == 1
+    assert runtime_of(entry) is not first
+    settings = runtime_of(entry).settings
+    assert settings.zone.opening_s == ZoneParams().opening_s
+    assert settings.house.call_on == HouseParams().call_on
+    assert settings.zone.wait_s == pytest.approx(wait_stored_plus_one())
+
+
+async def test_restoring_at_the_advanced_level_keeps_the_level_and_empties_the_parts(
+    hass: HomeAssistant,
+) -> None:
+    options = {**CANON_ADVANCED, "house": {"call_on": HouseParams().call_on + 0.5}}
+    entry = await set_up(hass, options)
+    menu = await confirm(
+        hass, await open_init(hass, entry), "general", {LEVEL: "advanced", RESTORE: True}
+    )
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options == CANON_ADVANCED
+
+
+async def test_a_restore_that_clashes_with_when_to_heat_is_refused_on_the_box(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``defaults()`` patched (after the setup) so that restoring would bring back a release
+    (0.5) that the shortfall stored in When to heat (0.4) does not leave room for."""
+    options = {
+        **CANON_ADVANCED,
+        "zone": {"wait_on_k": 0.4, "wait_off_k": 0.3},
+    }
+    entry = await set_up(hass, options)
+    runtime = runtime_of(entry)
+    patched = {
+        Group.ZONE: replace(ZoneParams(), wait_on_k=0.7, wait_off_k=0.5),
+        Group.HOUSE: HouseParams(),
+        Group.READING: ReadingParams(),
+    }
+    monkeypatch.setattr(options_module, "defaults", lambda: dict(patched))
+    menu = await open_init(hass, entry)
+    form = await pick(manager_of(hass), menu, "general")
+    again = await send(manager_of(hass), form, {LEVEL: "simple", RESTORE: True})
+    assert again["type"] is FlowResultType.FORM
+    assert again["step_id"] == "general"
+    assert again["errors"] == {RESTORE: OptionError.RESTORE_CONFLICT.value}
+    # nothing changed: the flow goes on without the tick, and the entry is as it was
+    unticked = await send(manager_of(hass), again, {LEVEL: "advanced", RESTORE: False})
+    assert unticked["type"] is FlowResultType.MENU
+    assert state_of(unticked) == unchanged_text()
+    assert dict(entry.options) == options
+    assert runtime_of(entry) is runtime
+
+
+# --- stored options the core refuses --------------------------------------------------------------
+
+
+INVALID_STORED: dict[str, Any] = {
+    "level": "x",
+    "zone": {"weight": 0, "wait_on_k": -1.0},
+    "house": {"call_on": "x"},
+    "alone": "z1",
+}
+"""A hand edit: one wrong value in each of General, When to heat, Advanced and Zones (and the
+plan's own example ``weight`` 0, which E2 never stores)."""
+
+
+async def test_stored_options_the_core_refuses_are_logged_named_in_the_menu_and_saved_clean(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        entry = await set_up(hass, INVALID_STORED)
+    warnings = settings_warnings(caplog)
+    assert len(warnings) == 1
+    for name in ("level", "zone.weight", "zone.wait_on_k", "house.call_on", "alone"):
+        assert name in warnings[0]
+    runtime = runtime_of(entry)
+    assert runtime.settings == Settings()
+
+    menu = await open_init(hass, entry)
+    assert menu["menu_options"] == [*SIMPLE_MENU, "save"]  # the level reads as simple
+    state = state_of(menu)
+    named = after(state, selector_text("menu_state", MenuState.REPLACED.value))
+    # the simple menu has no Advanced item: the refused advanced value is named under General
+    labels = [
+        main_label("options", "general"),
+        main_label("options", "zones"),
+        main_label("options", "when"),
+    ]
+    positions = []
+    for label in labels:
+        assert named.count(label) == 1, (label, named)
+        positions.append(named.index(label))
+    assert positions == sorted(positions)  # each part once, in menu order
+    assert main_label("options", "advanced") not in named
+    assert unchanged_text() in state
+
+    # the forms show the defaults, not the refused values
+    when = await pick(manager_of(hass), menu, "when")
+    assert default_of(when, "wait_on_k") == ZoneParams().wait_on_k
+    menu = await send(manager_of(hass), when, {})  # back to the menu: one form at a time
+    general = await pick(manager_of(hass), menu, item(menu, "general"))
+    assert default_of(general, LEVEL) == "simple"
+    menu = await send(manager_of(hass), general, {})
+
+    # "Save and finish" stores the clean options; the plugin already judged with them
+    with count_starts() as started:
+        result = await save(hass, menu)
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == CANON
+    assert started == []
+    assert runtime_of(entry) is runtime
+
+
+@pytest.mark.parametrize(
+    ("level", "names_advanced"), [("simple", False), ("advanced", True)], ids=["simple", "advanced"]
+)
+async def test_the_replaced_line_names_advanced_only_where_the_menu_has_it(
+    hass: HomeAssistant, level: str, names_advanced: bool
+) -> None:
+    """One refused advanced value (a clashing pair in Requests and hysteresis): at the simple
+    level the menu has no Advanced item, so the line names General, which shows the hidden
+    values; at the advanced level it names Advanced."""
+    options = {"level": level, "alone": [], "zone": {"request_on": 0.5, "request_off": 0.5}}
+    entry = await set_up(hass, options)
+    menu = await open_init(hass, entry)
+    named = after(state_of(menu), selector_text("menu_state", MenuState.REPLACED.value))
+    advanced = main_label("options", "advanced")
+    general = main_label("options", "general")
+    if names_advanced:
+        assert advanced in named
+        assert general not in named
+        assert "advanced" in menu["menu_options"]
+    else:
+        assert general in named
+        assert advanced not in named
+        assert "advanced" not in menu["menu_options"]
+
+
+async def test_at_the_advanced_level_the_replaced_line_names_every_part_once_advanced_included(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, {**INVALID_STORED, "level": "advanced"})
+    menu = await open_init(hass, entry)
+    assert menu["menu_options"] == [*SIMPLE_MENU, "advanced", "save"]
+    named = after(state_of(menu), selector_text("menu_state", MenuState.REPLACED.value))
+    labels = [main_label("options", part) for part in ("general", "zones", "when", "advanced")]
+    positions = []
+    for label in labels:
+        assert named.count(label) == 1, (label, named)
+        positions.append(named.index(label))
+    assert positions == sorted(positions)
+
+
+HAND_EDITS: list[Any] = [
+    {},
+    {"level": "x"},
+    {"level": None},
+    {"alone": "z1"},
+    {"alone": [1, None, "b", "a", "a"]},
+    {"zone": {"request_on": 0.5, "request_off": 0.5}},
+    {"zone": {"wait_on_k": 0.4, "wait_off_k": 0.45}},
+    {"zone": {"lasting": 1, "partial_shortfall": "yes"}},
+    {"zone": {"wait_s": "1200"}, "house": {"call_on": True}},
+    {"house": {"power_on_w": 3000.0}},
+    {"house": {"power_off_w": 2000.0}},
+    {"house": {"persist_s": 0.0, "start_delay_s": 60.0}},
+    {"house": {"power_on_w": 3000.0, "power_off_w": 5000.0}},
+    {"house": {"call_on": math.nan, "call_off": math.inf}},
+    {"reading": {"stale_max_s": 600.0}},
+    {"reading": {"stale_cycles": math.nan, "stale_default_s": math.inf}},
+    {"zone": [], "house": "x", "reading": None},
+    {"zone": {"nope": 1, "wait_min": 10}},
+]
+HAND_IDS = [f"hand-{i}" for i in range(len(HAND_EDITS))]
+
+
+@pytest.mark.parametrize("raw", HAND_EDITS, ids=HAND_IDS)
+async def test_whatever_is_stored_the_menu_opens_the_forms_show_valid_values_and_save_works(
+    hass: HomeAssistant, raw: Any
+) -> None:
+    """Negative: nothing crashes, the runtime judges with valid settings, and saving leaves
+    options that the next options flow finds in order (no replacement named any more)."""
+    entry = await set_up(hass, raw)
+    settings = runtime_of(entry).settings
+    assert settings.zone.weight == ZoneParams().weight
+    menu = await open_init(hass, entry)
+    for part in ("general", "zones", "when"):
+        form = await pick(manager_of(hass), menu, item(menu, part))
+        assert form["type"] is FlowResultType.FORM
+        menu = await send(manager_of(hass), form, {})
+        assert menu["step_id"] == "init"
+    result = await save(hass, menu)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    again = await open_init(hass, entry)
+    assert selector_text("menu_state", MenuState.REPLACED.value) not in state_of(again)
+
+
+# --- keys that are not E2's -----------------------------------------------------------------------
+
+
+async def test_an_unknown_top_level_key_survives_a_save_untouched(hass: HomeAssistant) -> None:
+    later = {"a": [1, 2], "b": {"c": "d"}}
+    entry = await set_up(hass, {**CANON, "later_key": later})
+    menu = await confirm(
+        hass, await open_init(hass, entry), "when", {"wait_min": wait_shown_plus_one()}
+    )
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options["later_key"] == later
+    assert entry.options["zone"] == {"wait_s": pytest.approx(wait_stored_plus_one())}
+
+
+async def test_a_key_written_while_the_flow_is_open_is_kept(hass: HomeAssistant) -> None:
+    """E3's writes are kept: the entry's options as they are at save time, plus this flow's."""
+    entry = await set_up(hass, {**CANON, "later_key": "x"})
+    menu = await open_init(hass, entry)
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "later_key": "y"})
+    menu = await confirm(hass, menu, "when", {"wait_min": wait_shown_plus_one()})
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options["later_key"] == "y"
+    assert entry.options["zone"] == {"wait_s": pytest.approx(wait_stored_plus_one())}
+    assert entry.options["level"] == "simple"
+
+
+async def test_a_key_removed_while_the_flow_is_open_does_not_come_back(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, {**CANON, "later_key": "x"})
+    menu = await open_init(hass, entry)
+    hass.config_entries.async_update_entry(entry, options=dict(CANON))
+    menu = await confirm(hass, menu, "when", {"wait_min": wait_shown_plus_one()})
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert "later_key" not in entry.options
+    assert entry.options["zone"] == {"wait_s": pytest.approx(wait_stored_plus_one())}
+
+
+async def test_a_save_with_only_an_unknown_key_changed_does_not_restart(
+    hass: HomeAssistant,
+) -> None:
+    """A key that is not E2's is not "meaningful": the plugin keeps running."""
+    entry = await set_up(hass, {**CANON, "later_key": "x"})
+    runtime = runtime_of(entry)
+    menu = await open_init(hass, entry)
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "later_key": "y"})
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options["later_key"] == "y"
+    assert runtime_of(entry) is runtime
+
+
+# --- zones ----------------------------------------------------------------------------------------
+
+
+async def zones_stored(hass: HomeAssistant, alone: list[str]) -> tuple[MockConfigEntry, Any]:
+    """VT's three thermostats (the first two counted), the plugin's entry with ``alone`` stored
+    and the options flow's menu."""
+    vt_house(hass)
+    store_api(hass, FakeApi())
+    entry = await set_up(hass, {**CANON, "alone": alone})
+    return entry, await open_init(hass, entry)
+
+
+def count_zone(hass: HomeAssistant, entry_id: str, counted: bool) -> None:
+    """VT's central boiler counts the thermostat (or stops counting it)."""
+    vt_entry = hass.config_entries.async_get_entry(entry_id)
+    assert vt_entry is not None
+    hass.config_entries.async_update_entry(
+        vt_entry, data={**vt_entry.data, "used_by_controls_central_boiler": counted}
+    )
+
+
+async def test_a_mark_is_kept_when_the_form_shown_had_no_field_and_the_zone_is_counted_by_submit(
+    hass: HomeAssistant,
+) -> None:
+    """The form is read against what it showed: it offered nothing (zb was not counted), so
+    submitting it is no "untick" of zb, though VT counts zb by then."""
+    vt_house(hass, (("zb", "Zone B", False),))
+    store_api(hass, FakeApi())
+    entry = await set_up(hass, {**CANON, "alone": ["zb"]})
+    runtime = runtime_of(entry)
+    menu = await open_init(hass, entry)
+    form = await pick(manager_of(hass), menu, "zones")
+    assert form.get("data_schema") is None
+    count_zone(hass, "zb", True)
+    menu = await send(manager_of(hass), form, {})
+    assert state_of(menu) == unchanged_text()  # Zones is not marked as changed
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options["alone"] == ["zb"]
+    assert runtime_of(entry) is runtime
+
+
+@pytest.mark.parametrize("how", ["unreadable", "vt-unloaded"])
+async def test_a_zone_unticked_on_the_form_shown_is_unticked_though_vt_is_gone_by_submit(
+    hass: HomeAssistant, how: str
+) -> None:
+    """The form offered za and zb (zb ticked); VT cannot be read before the submit. The untick
+    of zb was on the shown form, so it applies; zc, never shown, stays; no zone that was not
+    shown is ticked; nothing crashes."""
+    entry, menu = await zones_stored(hass, ["zb", "zc"])
+    form = await pick(manager_of(hass), menu, "zones")
+    assert select_options(form, ALONE) == [("za", "Zone A"), ("zb", "Zone B")]
+    if how == "unreadable":
+        with vt_entries_unreadable(hass):
+            menu = await send(manager_of(hass), form, {ALONE: []})
+    else:
+        hass.config.components.remove(VT_DOMAIN)
+        menu = await send(manager_of(hass), form, {ALONE: []})
+    assert menu["type"] is FlowResultType.MENU
+    named = after(state_of(menu), selector_text("menu_state", MenuState.CHANGED.value))
+    assert main_label("options", "zones") in named
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options["alone"] == ["zc"]
+
+
+async def test_the_zones_form_offers_the_counted_zones_and_marks_the_stored_ones(
+    hass: HomeAssistant,
+) -> None:
+    _, menu = await zones_stored(hass, ["zb", "zc"])
+    form = await pick(manager_of(hass), menu, "zones")
+    assert select_options(form, ALONE) == [("za", "Zone A"), ("zb", "Zone B")]
+    assert suggested_of(form, ALONE) == ["zb"]
+    assert form["description_placeholders"]["note"] == selector_text(
+        "zones_note", ZonesNote.SOME.value
+    )
+
+
+async def test_a_stored_zone_vt_does_not_count_now_is_kept_while_its_thermostat_exists(
+    hass: HomeAssistant,
+) -> None:
+    entry, menu = await zones_stored(hass, ["zb", "zc"])
+    menu = await confirm(hass, menu, "zones", {ALONE: ["za"]})
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options["alone"] == ["za", "zc"]
+    assert runtime_of(entry).settings.alone == frozenset({"za", "zc"})
+
+
+async def test_a_stored_zone_whose_vt_entry_is_removed_is_dropped(hass: HomeAssistant) -> None:
+    entry, menu = await zones_stored(hass, ["zb", "zc"])
+    hass.config_entries._entries.pop("zc")
+    menu = await confirm(hass, menu, "zones", {ALONE: ["zb"]})
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options["alone"] == ["zb"]
+
+
+async def test_when_vts_thermostats_cannot_be_read_the_choice_is_kept_unchanged(
+    hass: HomeAssistant,
+) -> None:
+    entry, menu = await zones_stored(hass, ["zb", "zc"])
+    runtime = runtime_of(entry)
+    with vt_entries_unreadable(hass):
+        form = await pick(manager_of(hass), menu, "zones")
+        assert form.get("data_schema") is None
+        assert form["description_placeholders"]["note"] == selector_text(
+            "zones_note", ZonesNote.UNREADABLE.value
+        )
+        menu = await send(manager_of(hass), form, {})
+    assert menu["step_id"] == "init"
+    assert state_of(menu) == unchanged_text()
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options["alone"] == ["zb", "zc"]
+    assert runtime_of(entry) is runtime
+
+
+async def test_with_vt_not_loaded_the_zones_form_has_no_field_and_keeps_the_choice(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, {**CANON, "alone": ["zb"]})
+    menu = await open_init(hass, entry)
+    form = await pick(manager_of(hass), menu, "zones")
+    assert form.get("data_schema") is None
+    assert form["description_placeholders"]["note"] == selector_text(
+        "zones_note", ZonesNote.VT_MISSING.value
+    )
+    menu = await send(manager_of(hass), form, {})
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options["alone"] == ["zb"]
+
+
+async def test_a_zone_that_is_not_offered_is_refused_by_the_selector(
+    hass: HomeAssistant,
+) -> None:
+    entry, menu = await zones_stored(hass, [])
+    form = await pick(manager_of(hass), menu, "zones")
+    for bad in (["zc"], ["nowhere"], "za", [1]):
+        with pytest.raises(InvalidData):
+            await send(manager_of(hass), form, {ALONE: bad})
+    assert dict(entry.options) == CANON
+
+
+# --- closing --------------------------------------------------------------------------------------
+
+
+async def test_closing_the_flow_saves_nothing_and_does_not_restart(hass: HomeAssistant) -> None:
+    entry = await set_up(hass, CANON)
+    runtime = runtime_of(entry)
+    menu = await confirm(
+        hass, await open_init(hass, entry), "when", {"wait_min": wait_shown_plus_one()}
+    )
+    with count_starts() as started:
+        manager_of(hass).async_abort(menu["flow_id"])
+        await hass.async_block_till_done()
+    assert dict(entry.options) == CANON
+    assert runtime_of(entry) is runtime
+    assert started == []
+    assert manager_of(hass).async_progress() == []
+    # the next flow starts from what is stored
+    assert state_of(await open_init(hass, entry)) == unchanged_text()
+
+
+# --- "Save and finish" checks everything again ----------------------------------------------------
+
+
+async def test_save_opens_the_advanced_part_that_can_fix_it_at_the_advanced_level(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await set_up(hass, CANON_ADVANCED)
+    runtime = runtime_of(entry)
+    menu = await open_init(hass, entry)
+    active = {"on": True}
+    patch_everywhere(
+        monkeypatch,
+        "all_errors",
+        lambda options: {"call_off": NOT_BELOW} if active["on"] else {},
+    )
+    result = await save(hass, menu)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "advanced_call"
+    assert result["errors"] == {"call_off": NOT_BELOW}
+    assert dict(entry.options) == CANON_ADVANCED
+    active["on"] = False
+    done = await send(manager_of(hass), result, {})
+    assert done["type"] is FlowResultType.MENU
+    assert done["step_id"] == "advanced"
+    assert runtime_of(entry) is runtime
+
+
+async def test_save_never_opens_a_step_the_menus_do_not_offer_at_the_simple_level(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A problem in a hidden advanced value opens General, which says so."""
+    entry = await set_up(hass, CANON)
+    menu = await open_init(hass, entry)
+    patch_everywhere(monkeypatch, "all_errors", lambda options: {"call_off": NOT_BELOW})
+    result = await save(hass, menu)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "general"
+    assert result["errors"] == {LEVEL: OptionError.HIDDEN_CONFLICT.value}
+    assert dict(entry.options) == CANON
+
+
+async def test_save_shows_general_when_first_problem_names_a_hidden_step(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Plan §8.3, read literally: ``first_problem`` patched to an advanced step at the simple
+    level never opens that step."""
+    entry = await set_up(hass, CANON)
+    menu = await open_init(hass, entry)
+    patch_everywhere(
+        monkeypatch,
+        "first_problem",
+        lambda options: (options_module.Step.ADVANCED_CALL, {"call_off": NOT_BELOW}),
+    )
+    result = await save(hass, menu)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "general"
+    assert result["errors"] == {LEVEL: OptionError.HIDDEN_CONFLICT.value}
+    assert dict(entry.options) == CANON
+
+
+async def test_save_remaps_a_release_error_onto_the_cold_zones_shortfall(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = await set_up(hass, CANON)
+    menu = await open_init(hass, entry)
+    patch_everywhere(monkeypatch, "all_errors", lambda options: {"wait_off_k": NOT_BELOW})
+    result = await save(hass, menu)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "when"
+    assert result["errors"] == {"wait_on_k": OptionError.WAIT_NOT_ABOVE_RELEASE.value}
+    assert dict(entry.options) == CANON
+
+
+# --- wrong answers --------------------------------------------------------------------------------
+
+
+async def open_part(hass: HomeAssistant, entry: MockConfigEntry, option: str) -> tuple[Any, Any]:
+    """The flow's menu and the form of a part (an advanced part through the sub-menu)."""
+    menu = await open_init(hass, entry)
+    if option in ADVANCED_PARTS:
+        sub = await pick(manager_of(hass), menu, "advanced")
+        return sub, await pick(manager_of(hass), sub, option)
+    return menu, await pick(manager_of(hass), menu, option)
+
+
+@pytest.mark.parametrize(
+    ("level", "option", "answers", "errors"),
+    [case[1:] for case in ERROR_CASES],
+    ids=[case[0] for case in ERROR_CASES],
+)
+async def test_a_wrong_answer_shows_the_step_again_and_changes_nothing(
+    hass: HomeAssistant, level: str, option: str, answers: dict[str, Any], errors: dict[str, str]
+) -> None:
+    entry = await set_up(hass, {"level": level, "alone": []})
+    runtime = runtime_of(entry)
+    _, form = await open_part(hass, entry, option)
+    again = await send(manager_of(hass), form, answers)
+    assert again["type"] is FlowResultType.FORM
+    assert again["step_id"] == option
+    assert again["errors"] == errors
+    for key, typed in answers.items():
+        shown = default_of(again, key)
+        if shown is MISSING:
+            shown = suggested_of(again, key)
+        if isinstance(typed, float) and math.isnan(typed):
+            assert math.isnan(shown), key
+        else:
+            assert shown == typed, key
+    # the refusal changed nothing: the entry, the runtime, what a new menu says
+    manager_of(hass).async_abort(again["flow_id"])
+    assert dict(entry.options) == {"level": level, "alone": []}
+    assert runtime_of(entry) is runtime
+    back = await open_init(hass, entry)
+    assert state_of(back) == unchanged_text()
+
+
+async def test_a_refused_part_marks_nothing_changed_and_a_later_save_is_a_no_op(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, CANON)
+    runtime = runtime_of(entry)
+    menu = await open_init(hass, entry)
+    form = await pick(manager_of(hass), menu, "when")
+    again = await send(manager_of(hass), form, {"power_off_w": 2000})
+    assert again["errors"] == {"power_off_w": OptionError.POWER_OFF_WITHOUT_ON.value}
+    menu = await send(manager_of(hass), again, {})  # the corrected (empty) answer
+    assert menu["step_id"] == "init"
+    assert state_of(menu) == unchanged_text()
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert dict(entry.options) == CANON
+    assert runtime_of(entry) is runtime
+
+
+async def test_a_corrected_answer_goes_back_to_the_menu_it_came_from(hass: HomeAssistant) -> None:
+    entry = await set_up(hass, CANON_ADVANCED)
+    menu, form = await open_part(hass, entry, "advanced_call")
+    again = await send(manager_of(hass), form, {"call_on": 2.0, "call_off": 2.0})
+    assert again["errors"] == {"call_off": NOT_BELOW}
+    done = await send(manager_of(hass), again, {"call_on": 2.0, "call_off": 1.5})
+    assert done["type"] is FlowResultType.MENU
+    assert done["step_id"] == "advanced"
+    assert done["flow_id"] == menu["flow_id"]
+
+
+async def test_a_number_beyond_its_selectors_limit_is_refused_by_home_assistant(
+    hass: HomeAssistant,
+) -> None:
+    """Home Assistant's own message (English), not the plugin's: ``InvalidData``, the flow is
+    still at that step and nothing is changed."""
+    entry = await set_up(hass, CANON)
+    _, form = await open_part(hass, entry, "when")
+    for bad in (1e9, -1e9, math.inf, -math.inf):
+        with pytest.raises(InvalidData):
+            await send(manager_of(hass), form, {"wait_min": bad})
+        assert manager_of(hass).async_get(form["flow_id"])["step_id"] == "when"
+    assert dict(entry.options) == CANON
+
+
+@pytest.mark.parametrize("bad", ["x", None, [], {}], ids=repr)
+async def test_a_value_of_the_wrong_type_is_refused_by_the_form(
+    hass: HomeAssistant, bad: Any
+) -> None:
+    entry = await set_up(hass, CANON)
+    _, form = await open_part(hass, entry, "when")
+    with pytest.raises(InvalidData):
+        await send(manager_of(hass), form, {"wait_min": bad})
+    assert manager_of(hass).async_get(form["flow_id"])["step_id"] == "when"
+    assert dict(entry.options) == CANON
+
+
+# --- the flow's class -----------------------------------------------------------------------------
+
+
+def test_the_flow_reloads_the_entry_itself() -> None:
+    assert issubclass(FineGrainedDemandOptionsFlow, OptionsFlowWithReload)
+
+
+def test_the_config_flow_hands_out_the_options_flow() -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+    flow = FineGrainedDemandConfigFlow.async_get_options_flow(entry)
+    assert isinstance(flow, FineGrainedDemandOptionsFlow)
+
+
+async def test_the_plugin_adds_no_update_listener_to_its_entry(hass: HomeAssistant) -> None:
+    entry = await set_up(hass, CANON)
+    assert entry.update_listeners == []
+    menu = await confirm(
+        hass, await open_init(hass, entry), "when", {"wait_min": wait_shown_plus_one()}
+    )
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.update_listeners == []
+    assert entry.state is ConfigEntryState.LOADED
+
+
+# --- the menu's checks follow the language --------------------------------------------------------
+
+
+async def test_the_menus_checks_say_what_vt_looks_like_now(hass: HomeAssistant) -> None:
+    vt_house(hass, ZONES, count="1", power="0")
+    entry = await set_up(hass, CANON)
+    menu = await open_init(hass, entry)
+    lines = menu["description_placeholders"]["checks"].splitlines()
+    assert lines[0] == check_lines(("vt_found", {}))
+    assert check_lines(("zones_counted", {"counted": "2", "total": "3"})) in lines

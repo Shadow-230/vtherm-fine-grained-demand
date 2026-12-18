@@ -1,5 +1,5 @@
-"""The parameters of a zone, of the house and of the flags, with their cautious defaults and
-their checks.
+"""The parameters of a zone, of the house, of the flags and of the zones' reading, with their
+cautious defaults and their checks.
 
 The defaults are the draft values of plan-0.1, to be settled in the simulator (P3, O4, O5).
 Times are in seconds, temperatures in kelvin of difference, demand as a fraction 0–1, power in
@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, fields
+from typing import Final
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +112,20 @@ class CheckParams:
     Draft until P3."""
 
 
+@dataclass(frozen=True, slots=True)
+class ReadingParams:
+    """When a zone's temperature is too old to trust. Every default is a draft until the owner's
+    test session (P6)."""
+
+    stale_cycles: float = 2.0
+    """Without VT's safety delay, a zone is stale after this many of its cycles (at least
+    ``stale_default_s``). Draft."""
+    stale_default_s: float = 3600.0
+    """Without VT's safety delay or a cycle, a zone is stale after this long. Draft."""
+    stale_max_s: float = 7200.0
+    """A zone's temperature is never trusted longer than this. Draft."""
+
+
 _ZONE_RANGES: dict[str, tuple[float, float]] = {
     "weight": (0.0, 3.0),
     "request_on": (0.5, 1.0),
@@ -159,6 +174,34 @@ _CHECK_RANGES: dict[str, tuple[float, float]] = {
     "rogue_off": (0.5, 1.0),
     "never_s": (600.0, 86400.0),
 }
+
+_READING_RANGES: dict[str, tuple[float, float]] = {
+    "stale_cycles": (1.0, 10.0),
+    "stale_default_s": (300.0, 7200.0),
+    "stale_max_s": (600.0, 86400.0),
+}
+
+POWER_RANGE_W: Final = (1.0, 1e6)
+"""The power criterion's valid values, start and stop, in watts."""
+
+_POWER_FIELDS: Final = ("power_on_w", "power_off_w")
+
+
+def field_range(
+    owner: type[ZoneParams] | type[HouseParams] | type[CheckParams] | type[ReadingParams],
+    name: str,
+) -> tuple[float, float] | None:
+    """The closed range the check applies to a numeric field; ``POWER_RANGE_W`` for the power
+    pair; None for a flag or an unknown name."""
+    if owner is HouseParams and name in _POWER_FIELDS:
+        return POWER_RANGE_W
+    ranges: dict[type[object], dict[str, tuple[float, float]]] = {
+        ZoneParams: _ZONE_RANGES,
+        HouseParams: _HOUSE_RANGES,
+        CheckParams: _CHECK_RANGES,
+        ReadingParams: _READING_RANGES,
+    }
+    return ranges.get(owner, {}).get(name)
 
 
 def _number(value: object) -> float | None:
@@ -213,8 +256,8 @@ def house_errors(params: HouseParams) -> list[str]:
         errors.append("call_off")
     on, off = params.power_on_w, params.power_off_w
     if on is not None or off is not None:
-        on_w = _within(on, 1.0, 1e6) if on is not None else None
-        off_w = _within(off, 1.0, 1e6) if off is not None else None
+        on_w = _within(on, *POWER_RANGE_W) if on is not None else None
+        off_w = _within(off, *POWER_RANGE_W) if off is not None else None
         if on_w is None:
             errors.append("power_on_w")
         if off_w is None or (on_w is not None and off_w >= on_w):
@@ -235,8 +278,21 @@ def check_errors(params: CheckParams) -> list[str]:
     return _ordered(errors, CheckParams)
 
 
+def reading_errors(params: ReadingParams) -> list[str]:
+    """The fields of ``params`` that are wrong, in their order; empty when all are right."""
+    good = {
+        name: _within(getattr(params, name), *limits) for name, limits in _READING_RANGES.items()
+    }
+    errors = [name for name, value in good.items() if value is None]
+    default, maximum = good["stale_default_s"], good["stale_max_s"]
+    if default is not None and maximum is not None and default > maximum:
+        errors.append("stale_default_s")
+    return _ordered(errors, ReadingParams)
+
+
 def _ordered(
-    errors: list[str], owner: type[ZoneParams] | type[HouseParams] | type[CheckParams]
+    errors: list[str],
+    owner: type[ZoneParams] | type[HouseParams] | type[CheckParams] | type[ReadingParams],
 ) -> list[str]:
     """Each field once, in the order ``owner`` lists them (``persist_s`` is in both classes)."""
     order = [field.name for field in fields(owner)]

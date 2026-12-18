@@ -119,8 +119,9 @@ what it does and what it risks.
       core/            pure logic, no Home Assistant imports
       zones.py         the only module reading the zones (vtherm_api)
       vt_boundary.py   the only module talking to VT's central boiler (vtherm_api)
-      __init__.py manifest.json config_flow.py const.py
-      binary_sensor.py diagnostics.py repairs.py translations/{en,pl}.json brand/
+      __init__.py manifest.json config_flow.py options.py const.py runtime.py
+      entity.py binary_sensor.py sensor.py diagnostics.py issues.py repairs.py icons.json
+      translations/{en,pl}.json brand/
     sim/               the simulator, not shipped (P3)
     tests/core/        pure tests, no Home Assistant
     tests/             Home Assistant tests, with the real VT from vendor/
@@ -211,16 +212,30 @@ recorded).
 
 ### P4 — Home Assistant, observing only (items E1, E2, E3)
 
-- E1: the zones' reading through `vtherm_api` 0.14.1 (the counted zones, their data and freshness,
-  VT's off reasons), VT's boiler state, the house's loop (the answer kept in memory).
-- E2: the config flow and options (the menu above).
-- E3: the entities, repairs, diagnostics; translations EN and PL.
+- E1 ✅: the zones' reading through `vtherm_api` 0.14.1 (the counted zones, their data and freshness,
+  VT's off reasons and safety), VT's boiler state and central mode, the house's loop (every 30 s
+  and at the zones' changes, the answer kept in memory); observing only.
+- E2 ✅: the config flow and options (the menu above): General (the level), Zones, When to heat and,
+  at the advanced level, Advanced (requests and hysteresis, the boiler call and start-up, stale
+  data); the menu shows what the plugin finds in VT; only changed values stored; saving restarts
+  once, a change of the level alone restarts nothing.
+- E3 ✅: the entities, repairs, diagnostics; translations EN and PL — in two parts:
+  - E3a ✅: the heat call beside VT's boiler, the agreement with VT and the minutes they
+    differed, a request sensor per zone, diagnostics; observing only.
+  - E3b ✅: the repairs (each after its cause has lasted), the boiler pick when VT's sensor is
+    not found, the reset of the zone that keeps asking.
 
-### P5 — documentation EN and PL (item F)
+### P5 — documentation EN and PL (item F) ✅
 
 The user guide: what it does and what it does not (windows are VT's; boiler timers are Smart
 Boiler's or the boiler's; heat between zones is the regulator's); VT's settings it needs; with
 Smart Boiler and without; the entities and the repairs.
+
+- F ✅: `docs/en/user-guide.md` and its Polish twin `docs/pl/user-guide.md` — what it does and
+  does not, what VT needs, installation, the settings (slow valves and the opening threshold),
+  the entities with a statistics card, the repairs (the boiler pick, the reset), diagnostics,
+  with Smart Boiler, the known limitations, removal; linked from both READMEs. No default value
+  in the text: the defaults are the owner's (P3).
 
 ### P6 🔒 — tests on a test Home Assistant: the owner's separate session, from the scenarios in the pull requests' "Test impact"
 
