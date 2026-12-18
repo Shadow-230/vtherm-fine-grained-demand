@@ -3,11 +3,11 @@ shortfall, the real opening, the power criterion's demand, the shortfall grades 
 the zone's hard limits. A zone is one VT thermostat.
 
 Written from plan-0.1 item B (§5, §6.2, §8.2) and item C (§5, §6.2, §8.2: the start-up gate's
-"settled", at the end), not from the code. Every limit is a draft until the
-simulator (P3): the cases run at the plan's default values. Times are in seconds, a step every
-60 s unless a case says otherwise. Where a mean sits exactly at a limit, one interval per window
-is read (the demand at the window's start and at its end), because a sum of many float intervals
-is not exact.
+"settled", at the end), not from the code. The cases run at pinned values, the plan's draft before
+D-35 (``P``): they judge each rule's mechanics, not the defaults. Times are in seconds, a step
+every 60 s unless a case says otherwise. Where a mean sits exactly at a limit, one interval per
+window is read (the demand at the window's start and at its end), because a sum of many float
+intervals is not exact.
 """
 
 from __future__ import annotations
@@ -37,12 +37,32 @@ from custom_components.vtherm_fine_grained_demand.core.zone import (
     step_zone,
 )
 
-P = ZoneParams()
+P = ZoneParams(
+    wait_on_k=0.5,
+    wait_off_k=0.3,
+    wait_s=1200.0,
+    lasting=True,
+    lasting_off=0.10,
+    partial_on_k=0.3,
+    partial_off_k=0.1,
+    persist_s=300.0,
+    opening_s=0.0,
+    level2_shortfall_k=1.0,
+    level3_shortfall_k=2.0,
+    level_s=300.0,
+)
+"""The values the plan's draft started from (before D-35), pinned: these tests judge each rule's
+mechanics in minutes of their own (a wait of 20 minutes, a persistence of 5). The plugin's
+defaults are ``ZoneParams()``, fixed in ``test_params.py`` and shown by ``test_chain.py``."""
 FULL_ONLY = replace(P, lasting=False, partial_shortfall=False)  # only demand and the wait ask
 WAIT = FULL_ONLY  # the bounded wait's cases: demand 0.0, so only the wait can ask
 LAST = replace(P, partial_shortfall=False)  # the lasting demand alone (and the full rules)
 PART = replace(P, lasting=False)  # the moderate shortfall alone (and the full rules)
 SLOW = replace(P, opening_s=180.0)
+DEFAULT = ZoneParams()
+"""The plugin's defaults (D-35), for the few cases that judge them, not a rule's mechanics."""
+LAST_ON = replace(DEFAULT, lasting=True, partial_shortfall=False)
+"""The defaults with the lasting demand turned on (0.30 / 0.20) and nothing else asking."""
 
 
 def reading(**changes: Any) -> ZoneInput:
@@ -264,6 +284,29 @@ def test_a_zone_short_by_half_a_kelvin_for_20_minutes_asks_whatever_its_valve() 
     assert results[2].shortfall == pytest.approx(0.5)
 
 
+def test_at_the_defaults_a_zone_0_31_k_short_for_10_minutes_asks_fully_whatever_its_valve() -> None:
+    """D-35: the wait runs from 0.3 K for 600 s; the half (0.25 K, 120 s) comes first."""
+    cold = reading(demand=0.17, current=20.69)
+    results = run(
+        [(0.0, cold), (119.0, cold), (120.0, cold), (599.0, cold), (600.0, cold)], DEFAULT
+    )
+    assert asks(results) == [0.0, 0.0, 0.5, 0.5, 1.0]
+    assert results[2].reason is Reason.PARTIAL_SHORTFALL
+    assert results[4].reason is Reason.WAITED
+    assert results[4].waiting_s == 600.0
+
+
+def test_at_the_defaults_a_zone_0_29_k_short_never_asks_more_than_half() -> None:
+    """Negative: under the wait's 0.3 K the zone is only ever served by the half request; and
+    0.24 K, under the half's 0.25 K, asks nothing — for hours."""
+    results = run(series(3 * 3600, lambda t: reading(demand=0.17, current=20.71)), DEFAULT)
+    assert {r.request for r in results} == {0.0, 0.5}
+    assert not any(r.reason is Reason.WAITED for r in results)
+    quiet = run(series(3 * 3600, lambda t: reading(demand=0.17, current=20.76)), DEFAULT)
+    assert {r.request for r in quiet} == {0.0}
+    assert {r.reason for r in quiet} == {Reason.NONE}
+
+
 def test_a_zone_short_by_less_than_the_limit_never_waits() -> None:
     results = run(series(3600, lambda t: reading(current=20.51)), WAIT)
     assert all(r.request == 0.0 for r in results)
@@ -441,6 +484,41 @@ def test_a_brief_low_spell_does_not_release_a_lasting_demand() -> None:
     results = lasting(_after_a_lasting_window(lambda t: 0.05 if 3300 <= t <= 3840 else 0.40), 6000)
     assert results[3000.0].request == 0.5
     assert results[6000.0].request == 0.5
+
+
+def test_the_lasting_demand_is_off_by_default() -> None:
+    """D-35: with the defaults a steady demand of 0.45 over many windows asks nothing (it is
+    under the full request's 0.95), and no lasting state starts."""
+    results = by_time(series(3 * 3600, lambda t: lread(0.45)), DEFAULT)
+    assert all(r.request == 0.0 for r in results.values())
+    assert all(r.reason is Reason.NONE for r in results.values())
+    assert all(r.state.lasting is False for r in results.values())
+
+
+def test_at_the_defaults_with_the_lasting_demand_on_a_mean_of_0_15_after_a_peak_is_released() -> (
+    None
+):
+    """Negative: 0.15 for a whole window after a peak (over the draft's 0.10, under the defaults'
+    0.20): the demand is released at the window's end and asks nothing."""
+    steps = [(0.0, lread(0.40)), (3000.0, lread(0.15)), (6000.0, lread(0.15))]
+    results = run(steps, LAST_ON)
+    assert asks(results) == [0.0, 0.5, 0.0]
+    assert results[2].reason is Reason.NONE
+    assert results[2].state.lasting is False
+
+
+def test_at_the_defaults_a_mean_at_the_release_limit_keeps_the_request() -> None:
+    """0.20 read at a window's start and end: the mean is not under ``lasting_off``; a mean of
+    0.19 is, and releases it."""
+    held = [(0.0, lread(0.40)), (3000.0, lread(0.20)), (6000.0, lread(0.20))]
+    assert asks(run(held, LAST_ON)) == [0.0, 0.5, 0.5]
+    freed = [(0.0, lread(0.40)), (3000.0, lread(0.19)), (6000.0, lread(0.19))]
+    assert asks(run(freed, LAST_ON)) == [0.0, 0.5, 0.0]
+
+
+def test_at_the_defaults_a_mean_just_under_0_30_never_becomes_lasting() -> None:
+    results = by_time(series(3 * 3600, lambda t: lread(0.29)), LAST_ON)
+    assert all(r.request == 0.0 for r in results.values())
 
 
 @pytest.mark.parametrize(
@@ -833,6 +911,31 @@ def test_with_a_delay_the_emitter_must_stay_open_for_it() -> None:
         (440.0, reading(opening=True)),  # 180 s after the new start
     ]
     assert [r.open for r in run(steps, SLOW)] == [False, False, True, False, False, False, True]
+
+
+def test_at_the_defaults_the_emitter_is_open_after_180_seconds_and_not_before() -> None:
+    """D-35: the opening is 180 s by default (a thermal actuator's full stroke): the boundary is
+    read at 179 s and at 180 s, and the request is the zone's own, whether open or not."""
+    steps = [
+        (0.0, reading(demand=1.0, opening=True)),
+        (179.0, reading(demand=1.0, opening=True)),
+        (180.0, reading(demand=1.0, opening=True)),
+    ]
+    results = run(steps, DEFAULT)
+    assert [r.open for r in results] == [False, False, True]
+    assert asks(results) == [1.0, 1.0, 1.0]
+
+
+def test_at_the_defaults_pulses_shorter_than_180_seconds_never_open_the_zone() -> None:
+    """Negative: a relay on for 120 s of each 300 s (a short cycle) never reaches 180 s: the zone
+    asks (its demand is full) and is never counted."""
+    results = run(
+        series(3000, lambda t: reading(demand=1.0, cycle_s=300.0, opening=t % 300.0 < 120.0)),
+        DEFAULT,
+    )
+    assert not any(r.open for r in results)
+    assert all(r.request == 1.0 for r in results)
+    assert all(r.opening_known for r in results)
 
 
 @pytest.mark.parametrize("unknown", [None, "on", 1, 1.0, "true", 0, "", [True]])

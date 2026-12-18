@@ -308,8 +308,9 @@ def _served(
 @pytest.mark.parametrize(
     ("zone", "margin_steps"),
     [
-        ("a", 156),  # wait_s 1200 + persist_s 300 + 60 s = 1560 s
-        ("s", 216),  # a relay zone adds its cycle (600 s): 2160 s
+        # (a) the margin follows the defaults (D-35): they were 1200 + 300 + 60 s = 1560 s (156)
+        ("a", 78),  # wait_s 600 + persist_s 120 + 60 s = 780 s
+        ("s", 138),  # a relay zone adds its cycle (600 s): 1380 s
     ],
 )
 def test_served_at_the_margin_and_not_one_step_later(house: House, zone: str, margin_steps: int):
@@ -360,7 +361,7 @@ def test_every_episode_is_judged_on_its_own(house: House):
     zone = _zone(quiet(series).result(), "a")
     assert zone.episodes == 2
     assert zone.served == 1
-    assert zone.worst_wait_s >= 1560.0  # the worst of the two
+    assert zone.worst_wait_s >= 4000.0  # the worst of the two: the first, never served
 
 
 # --- the needless call -----------------------------------------------------------------

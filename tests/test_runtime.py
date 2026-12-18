@@ -975,7 +975,9 @@ INVALID_OPTIONS = [
     ({"house": {"power_off_w": 2000.0}}, ("house.power_off_w",)),
     ({"house": {"persist_s": 0.0, "start_delay_s": 60.0}}, ("house.start_delay_s",)),
     ({"zone": {"lasting": 1, "wait_min": 10}}, ("zone.lasting", "zone.wait_min")),
-    ({"zone": {"wait_on_k": 1.5}}, ("zone.wait_on_k",)),
+    # (D-35: the default grade is 2 K, the wait's own top, so no stored wait is "above the grade"
+    # any more; the wait's release above its start is the contradiction left)
+    ({"zone": {"wait_on_k": 0.4, "wait_off_k": 0.45}}, ("zone.wait_off_k",)),
 ]
 
 # plan §6.2.3: the stored fields a check names are dropped (back at their defaults) and the rest
@@ -985,6 +987,7 @@ INVALID_OPTIONS = [
 KEPT_WITH_THE_REFUSED_DROPPED: dict[int, Settings] = {
     5: Settings(zone=replace(ZoneParams(), request_on=0.5)),
     8: Settings(house=replace(HouseParams(), persist_s=0.0)),
+    10: Settings(zone=replace(ZoneParams(), wait_on_k=0.4)),
 }
 
 
@@ -1002,7 +1005,7 @@ KEPT_WITH_THE_REFUSED_DROPPED: dict[int, Settings] = {
         "stop-without-start",
         "delay-without-hold",
         "flag-and-form-key",
-        "above-the-grade",
+        "release-above-the-wait",
     ],
 )
 async def test_stored_options_the_core_refuses_are_replaced_by_the_defaults_and_logged_once(

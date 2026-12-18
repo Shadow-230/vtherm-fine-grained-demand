@@ -2,7 +2,8 @@
 flagged for the installer; the flag changes no decision.
 
 Written from plan-0.1 item C (§5, §6.5, §8.6), not from the code. Every limit is a draft until the
-simulator (P3): the cases run at the plan's default values (``never_s`` 7200 s). One step a minute
+simulator (P3): the cases run at pinned zone values (the draft before D-35) and the default
+``never_s`` of 7200 s. One step a minute
 from 0 unless a case says otherwise, so every total is a whole number of seconds.
 """
 
@@ -34,7 +35,22 @@ from custom_components.vtherm_fine_grained_demand.core.zone import (
     step_zone,
 )
 
-P = ZoneParams()
+P = ZoneParams(
+    wait_on_k=0.5,
+    wait_off_k=0.3,
+    wait_s=1200.0,
+    lasting=True,
+    lasting_off=0.10,
+    partial_on_k=0.3,
+    partial_off_k=0.1,
+    persist_s=300.0,
+    opening_s=0.0,
+    level2_shortfall_k=1.0,
+    level3_shortfall_k=2.0,
+    level_s=300.0,
+)
+"""The zone values the plan's draft started from (before D-35), pinned: the cases below judge
+which rules are able to ask and when a zone is flagged, in minutes of their own."""
 NO_LASTING = replace(P, lasting=False)
 SLOW = replace(P, opening_s=180.0)
 HP = CheckParams()
