@@ -21,7 +21,6 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.vtherm_fine_grained_demand import config_flow as config_flow_module
 from custom_components.vtherm_fine_grained_demand import options as options_module
-from custom_components.vtherm_fine_grained_demand.core.params import ZoneParams
 from custom_components.vtherm_fine_grained_demand.options import OptionError
 from tests.vt_fakes import VT_DOMAIN, add_central_boiler, add_threshold, add_vt_entry, vt_loaded
 
@@ -117,7 +116,6 @@ def vt_entries_unreadable(hass: HomeAssistant) -> Iterator[None]:
 
 _OOR = OptionError.OUT_OF_RANGE.value
 _NOT_BELOW = OptionError.NOT_BELOW_ON.value
-_GRADE = ZoneParams().level2_shortfall_k
 
 ERROR_CASES: list[tuple[str, str, str, dict[str, Any], dict[str, str]]] = [
     ("nan", "simple", "when", {"wait_min": math.nan}, {"wait_min": _OOR}),
@@ -136,13 +134,8 @@ ERROR_CASES: list[tuple[str, str, str, dict[str, Any], dict[str, str]]] = [
         {"power_on_w": 3000, "power_off_w": 3000},
         {"power_off_w": _NOT_BELOW},
     ),
-    (
-        "grade",
-        "simple",
-        "when",
-        {"wait_on_k": round(_GRADE + 0.05, 6)},
-        {"wait_on_k": OptionError.WAIT_ABOVE_GRADE.value},
-    ),
+    # No "wait above the grade" case here: at D-35's defaults the grade (2 K) is the wait's own top,
+    # so no value the form accepts is above it; ``test_options_flow.py`` stores a lower grade.
     (
         "stale-default",
         "advanced",

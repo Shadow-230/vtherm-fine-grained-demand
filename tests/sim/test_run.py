@@ -175,11 +175,6 @@ def test_two_variants_see_the_same_outdoor_noise_and_two_seeds_do_not():
 
 
 @pytest.mark.slow
-@pytest.mark.xfail(
-    strict=True,
-    reason="draft defaults latch a lasting request (two warm, ajar zones each send a half); "
-    "D6 Q2 decides, D7 removes this mark",
-)
 def test_the_plugin_calls_no_more_needlessly_than_vts_count_on_the_2345_house():
     """D-19's form: the plugin's total needless call is at most VT's count rule's plus the larger
     of one per cent and a minute, over a warm-up day and a measured day."""
@@ -566,15 +561,30 @@ def test_the_command_line_refuses_a_delay_or_an_overrun_that_is_no_time(
 
 
 @pytest.fixture(scope="module")
-def result_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+def judged_run(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The result folder of the plugin's run beside VT's count rule (about ten seconds), so that
-    the plugin's run is judged and has verdict rows: the base the comparisons start from."""
+    the plugin's run is judged and has verdict rows."""
     out = tmp_path_factory.mktemp("base") / "out"
     argv = ["--out", str(out), "--house", "ref_vt_2345", "--weather", "mild"]
     code = main([*argv, "--days", "1.3", "--variant", "vt_count", "--variant", "fgd_partial"])
     assert code in (0, 1)  # judged: a short run may well fail a criterion
     assert any(r["variant"] == "fgd_partial" for r in _rows(out / "verdicts.csv"))
     return out
+
+
+@pytest.fixture(scope="module")
+def result_folder(judged_run: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The base the comparisons start from: the judged run's folder with the two figures the
+    comparisons turn on fixed (the plugin's needless call 3600 s, the hall's longest cold spell
+    810 s) so that they do not move with the plugin's defaults — at D-35's defaults the plugin
+    calls no needless minute in this short run, and a half of nothing is no gain."""
+    fixed = tmp_path_factory.mktemp("fixed") / "out"
+    return _derive(
+        judged_run,
+        fixed,
+        runs={"needless_fgd_s": "3600.0", "needless_defer_s": "0.0"},
+        zones={"longest_cold_s": "810.0"},
+    )
 
 
 @pytest.fixture(scope="module")

@@ -1092,6 +1092,32 @@ async def test_a_wrong_answer_shows_the_step_again_and_changes_nothing(
     assert state_of(back) == unchanged_text()
 
 
+async def test_a_wait_above_a_lower_grade_is_refused_on_its_field_and_changes_nothing(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Negative: the default grade (2 K, D-35) is the wait's own top, so no form answer exceeds
+    it; ``defaults()`` patched (after the setup) to the draft's 1 K grade, 1.05 K is refused on
+    the field and 1 K is taken."""
+    entry = await set_up(hass, CANON)
+    runtime = runtime_of(entry)
+    patched = {
+        Group.ZONE: replace(ZoneParams(), level2_shortfall_k=1.0, level3_shortfall_k=2.0),
+        Group.HOUSE: HouseParams(),
+        Group.READING: ReadingParams(),
+    }
+    monkeypatch.setattr(options_module, "defaults", lambda: dict(patched))
+    _, form = await open_part(hass, entry, "when")
+    again = await send(manager_of(hass), form, {"wait_on_k": 1.05})
+    assert again["type"] is FlowResultType.FORM
+    assert again["step_id"] == "when"
+    assert again["errors"] == {"wait_on_k": OptionError.WAIT_ABOVE_GRADE.value}
+    accepted = await send(manager_of(hass), again, {"wait_on_k": 1.0})
+    assert accepted["type"] is FlowResultType.MENU
+    manager_of(hass).async_abort(accepted["flow_id"])
+    assert dict(entry.options) == CANON
+    assert runtime_of(entry) is runtime
+
+
 async def test_a_refused_part_marks_nothing_changed_and_a_later_save_is_a_no_op(
     hass: HomeAssistant,
 ) -> None:
