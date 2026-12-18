@@ -242,7 +242,12 @@ def read_central(hass: HomeAssistant, picked: str | None = None) -> VtCentral:
     else:
         source, boiler_id, boiler_state = BoilerSource.MISSING, None, None
     try:
-        boiler = _boiler_state(boiler_state, source is BoilerSource.FOUND)
+        # Home Assistant's placeholder is no reading, whatever state it says: missing.
+        boiler = (
+            BoilerState.MISSING
+            if restored
+            else _boiler_state(boiler_state, source is BoilerSource.FOUND)
+        )
     except Exception:
         _LOGGER.debug("Could not read VT's boiler state", exc_info=True)
         boiler = BoilerState.UNKNOWN
@@ -304,10 +309,14 @@ def threshold_off(value: object) -> bool | None:
     return 0.0 <= number < 1.0
 
 
-def is_vt_boiler(hass: HomeAssistant, entity_id: str) -> bool:
+def is_vt_boiler(hass: HomeAssistant, entity_id: object) -> bool:
     """Whether ``entity_id`` is VT's own boiler sensor (the entity id VT's fixed unique id
-    resolves to), there or left behind; False when the registry cannot be read. Never raises."""
-    return _entity_id(_registry(hass), "binary_sensor", BOILER_UNIQUE_ID) == entity_id
+    resolves to), there or left behind. False for anything but a non-empty string, without VT's
+    sensor in the registry, or when the registry cannot be read. Never raises."""
+    if not isinstance(entity_id, str) or not entity_id:
+        return False
+    found = _entity_id(_registry(hass), "binary_sensor", BOILER_UNIQUE_ID)
+    return found is not None and found == entity_id
 
 
 def really_there(hass: HomeAssistant, entity_id: str) -> bool:
