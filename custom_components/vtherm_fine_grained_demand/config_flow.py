@@ -286,6 +286,9 @@ class _Parts(ConfigEntryBaseFlow):
         self._pending: dict[Step, dict[str, str]] = {}
         """Errors for a form "Create" / "Save and finish" opens."""
         self._changed: set[Step] = set()
+        self._zones_shown: list[str] | None = None
+        """The zone ids the last shown Zones form offered (empty: the form without a field);
+        None before it is shown."""
 
     # The menus
 
@@ -438,13 +441,20 @@ class _Parts(ConfigEntryBaseFlow):
             if isinstance(item, str)
         ]
         if user_input is not None:
-            ticked = user_input.get(ALONE, []) if offered else []
-            chosen = {item for item in ticked if isinstance(item, str) and item in offered_ids}
-            alone = sorted(chosen | set(kept_alone(stored, offered_ids, existing)))
+            # The answer is read against what the shown form offered, not what VT offers now: a
+            # zone counted (or VT unloaded) between showing and submitting changes nothing.
+            shown = self._zones_shown if self._zones_shown is not None else offered_ids
+            self._zones_shown = None
+            ticked = user_input.get(ALONE, []) if shown else []
+            if not isinstance(ticked, list | tuple):
+                ticked = []
+            chosen = {item for item in ticked if isinstance(item, str) and item in shown}
+            alone = sorted(chosen | set(kept_alone(stored, shown, existing)))
             before = self._options
             self._options = {**self._options, ALONE: alone}
             return await self._async_confirmed(Step.ZONES, before)
         texts = await _async_texts(hass, "selector")
+        self._zones_shown = offered_ids
         if not offered:
             note = note or ZonesNote.NONE
             return self.async_show_form(
@@ -605,6 +615,9 @@ class FineGrainedDemandOptionsFlow(_Parts, OptionsFlowWithReload):
         lines: list[str] = []
         if self._problems:
             parts = {_part_of_problem(problem) for problem in self._problems}
+            if self._options.get(LEVEL) != LEVEL_ADVANCED and _ADVANCED in parts:
+                # The simple menu has no Advanced item: its hidden settings are General's.
+                parts = (parts - {_ADVANCED}) | {Step.GENERAL.value}
             replaced = [part for part in _MAIN_PARTS if part in parts]
             lines.append(await self._async_state(MenuState.REPLACED, replaced))
         changed = self._changed_parts() if self._options != self._original else []
