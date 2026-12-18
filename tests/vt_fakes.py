@@ -245,5 +245,45 @@ def climate_entity(entry_id: str) -> str:
     return f"climate.test_{entry_id}"
 
 
+CENTRAL_BOILER_ENTITY = "binary_sensor.test_central_boiler"
+"""Where ``add_central_boiler`` puts VT's boiler sensor."""
+THRESHOLD_ENTITIES = {
+    "count": "number.test_boiler_count_threshold",
+    "power": "number.test_boiler_power_threshold",
+}
+"""Where ``add_threshold`` puts VT's two thresholds."""
+
+
+def add_central_boiler(hass: HomeAssistant, *, state: str = "off", configured: Any = True) -> str:
+    """VT's central boiler sensor, found by the unique id VT gives it, with its state and its
+    ``is_central_boiler_configured`` attribute (``...`` leaves the attribute out)."""
+    from custom_components.vtherm_fine_grained_demand.vt_boundary import BOILER_UNIQUE_ID
+
+    er.async_get(hass).async_get_or_create(
+        "binary_sensor", VT_DOMAIN, BOILER_UNIQUE_ID, suggested_object_id="test_central_boiler"
+    )
+    attributes = {} if configured is ... else {"is_central_boiler_configured": configured}
+    hass.states.async_set(CENTRAL_BOILER_ENTITY, state, attributes)
+    return CENTRAL_BOILER_ENTITY
+
+
+def add_threshold(hass: HomeAssistant, kind: str, state: str | None) -> str:
+    """One of VT's thresholds (``"count"`` or ``"power"``) as a number entity with its state as
+    text (``None``: registered, but no state yet)."""
+    from custom_components.vtherm_fine_grained_demand import vt_boundary
+
+    unique_id = {
+        "count": vt_boundary.COUNT_THRESHOLD_UNIQUE_ID,
+        "power": vt_boundary.POWER_THRESHOLD_UNIQUE_ID,
+    }[kind]
+    entity_id = THRESHOLD_ENTITIES[kind]
+    er.async_get(hass).async_get_or_create(
+        "number", VT_DOMAIN, unique_id, suggested_object_id=entity_id.split(".")[1]
+    )
+    if state is not None:
+        hass.states.async_set(entity_id, state)
+    return entity_id
+
+
 def set_state(hass: HomeAssistant, entity_id: str, state: str, **attributes: Any) -> None:
     hass.states.async_set(entity_id, state, attributes)
