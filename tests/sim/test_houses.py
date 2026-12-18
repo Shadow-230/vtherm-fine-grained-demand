@@ -96,9 +96,11 @@ def test_valves_sit_on_trvs_and_floors_on_thermal_actuators(name: str):
             if zone.device is Device.SWITCH:
                 assert emitter.actuator is Actuator.THERMAL
                 assert emitter.travel_s == 180.0
+                assert emitter.dead_s == 90.0  # D-27: no water for 90 s after the relay closes
                 assert len(zone.emitters) == 1  # one relay (D-21)
             else:
                 assert emitter.actuator is Actuator.TRV
+                assert emitter.dead_s == 0.0
 
 
 def test_weathers_are_the_cold_and_the_mild_day():

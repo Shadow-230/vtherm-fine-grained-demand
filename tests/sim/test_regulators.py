@@ -215,16 +215,19 @@ def _run(
     commands: list[tuple[float, float]],
     until_s: float,
     dt_s: float = 10.0,
+    dead_s: float = 0.0,
 ) -> list[tuple[float, float]]:
-    """(time, position) each step, the command changing at the given times; a start at rest."""
+    """(time, flow position) each step, the command changing at the given times; a start at rest.
+
+    One history is kept across the steps, as the runner does: a thermal actuator keeps its state
+    in it."""
     history: deque[tuple[float, float]] = deque()
     position, command, trace = 0.0, 0.0, []
     changes = dict(commands)
     t = 0.0
     while t <= until_s:
         command = changes.get(t, command)
-        history.append((t, command))
-        position = actuator_step(position, command, actuator, travel_s, history, t, dt_s)
+        position = actuator_step(position, command, actuator, travel_s, history, t, dt_s, dead_s)
         trace.append((t, position))
         t += dt_s
     return trace
@@ -312,14 +315,88 @@ def test_a_wax_actuator_stays_within_zero_and_one_and_moves_a_step_at_a_time(tra
     assert max(steps) <= 10.0 / travel_s + 1e-9
 
 
-def test_a_wax_actuator_never_needs_the_history():
-    """The position follows from the power alone: an empty history gives the same answer."""
-    for powered in (1.0, 0.0):
-        with_history = actuator_step(
-            0.4, powered, Actuator.THERMAL, 180.0, deque([(0.0, 1.0)]), 5.0, 10.0
-        )
-        without = actuator_step(0.4, powered, Actuator.THERMAL, 180.0, deque(), 5.0, 10.0)
-        assert with_history == without
+DEAD, TRAVEL = 90.0, 180.0
+"""The draft's dead time and a wax actuator's stroke: the state rises by 1/270 per second."""
+
+
+def _wax(commands: list[tuple[float, float]], until_s: float) -> dict[float, float]:
+    return dict(_run(Actuator.THERMAL, TRAVEL, commands, until_s, dead_s=DEAD))
+
+
+def test_a_wax_actuator_with_a_dead_time_passes_no_water_before_it():
+    # Powered from 100 s: the dead time (90 s) and a third of the stroke are a state of 1/3,
+    # reached after 90 s of power, at about 190 s.
+    at = _wax([(100.0, 1.0)], 600.0)
+    for t in (0.0, 100.0, 150.0, 180.0):
+        assert at[t] == 0.0, t
+    assert at[200.0] > 0.0  # the stroke has begun
+
+
+def test_a_wax_actuator_with_a_dead_time_opens_over_the_stroke_and_is_whole_at_the_end():
+    at = _wax([(100.0, 1.0)], 600.0)
+    assert at[270.0] == pytest.approx(0.5, abs=0.06)  # half the stroke: 90 s into the 180 s
+    assert at[240.0] == pytest.approx(1.0 / 3.0, abs=0.06)  # 60 s into it
+    flows = [at[t] for t in sorted(at) if 100.0 <= t <= 370.0]
+    assert flows == sorted(flows)  # it only opens while powered
+    for t in (380.0, 450.0, 600.0):
+        assert at[t] == 1.0, t  # whole at dead_s + travel_s after the power, and no more
+
+
+def test_a_wax_actuator_closes_over_the_same_time_and_flow_stops_before_it_is_shut():
+    at = _wax([(100.0, 1.0), (400.0, 0.0)], 900.0)
+    assert at[400.0] < 1.0  # it begins to close at once
+    assert at[490.0] == pytest.approx(0.444, abs=0.06)
+    assert at[500.0] > 0.0
+    for t in (590.0, 650.0, 900.0):  # the wax is still part way down, but the flow is gone
+        assert at[t] == 0.0, t
+
+
+@pytest.mark.parametrize("pulse_s", [10.0, 50.0, 80.0, 90.0])
+def test_a_pulse_not_longer_than_the_dead_time_passes_no_water_at_all(pulse_s: float):
+    at = _wax([(100.0, 1.0), (100.0 + pulse_s, 0.0)], 900.0)
+    assert max(at.values()) == 0.0
+
+
+def test_a_pulse_over_the_dead_time_but_under_the_whole_opens_it_only_partly():
+    at = _wax([(100.0, 1.0), (280.0, 0.0)], 900.0)  # 180 s of power: state 2/3
+    top = max(at.values())
+    assert top == pytest.approx(0.5, abs=0.06)
+    assert at[900.0] == 0.0
+
+
+def test_repeated_short_pulses_add_up_in_the_wax():
+    """Two 90 s pulses 30 s apart: each alone passes nothing, but the wax has not cooled between
+    them, so the second one opens it."""
+    at = _wax([(100.0, 1.0), (190.0, 0.0), (220.0, 1.0), (310.0, 0.0)], 900.0)
+    assert max(at.values()) > 0.0
+    assert max(v for t, v in at.items() if t < 220.0) == 0.0  # the first pulse alone: none
+
+
+@pytest.mark.parametrize("dead_s", [0.0, 90.0])
+@pytest.mark.parametrize("actuator", [Actuator.TRV, Actuator.DIRECT])
+def test_a_dead_time_does_not_touch_a_trv_or_a_direct_actuator(actuator: Actuator, dead_s: float):
+    commands = [(0.0, 1.0), (300.0, 0.4)]
+    plain = _run(actuator, 60.0, commands, 600.0)
+    with_dead = _run(actuator, 60.0, commands, 600.0, dead_s=dead_s)
+    assert with_dead == plain
+
+
+def test_a_fresh_wax_actuator_that_is_closed_starts_cold():
+    """No history and a closed position: nothing flows for the dead time."""
+    flow = actuator_step(0.0, 1.0, Actuator.THERMAL, TRAVEL, deque(), 0.0, 10.0, DEAD)
+    assert flow == 0.0
+
+
+def test_a_fresh_wax_actuator_that_is_open_starts_from_its_flow():
+    """No history and an open position (a restart of the runner): the flow carries on from it."""
+    flow = actuator_step(0.5, 1.0, Actuator.THERMAL, TRAVEL, deque(), 0.0, 10.0, DEAD)
+    assert flow == pytest.approx(0.5 + 10.0 / TRAVEL, abs=0.01)
+
+
+def test_a_wax_actuator_without_a_dead_time_is_unchanged():
+    assert _run(Actuator.THERMAL, TRAVEL, [(100.0, 1.0)], 500.0) == _run(
+        Actuator.THERMAL, TRAVEL, [(100.0, 1.0)], 500.0, dead_s=0.0
+    )
 
 
 @pytest.mark.parametrize(

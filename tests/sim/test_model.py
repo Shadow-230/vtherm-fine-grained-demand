@@ -269,6 +269,32 @@ def test_check_house_refuses_an_overrun_that_is_no_time(
     assert "overrun_s" in str(caught.value)
 
 
+@pytest.mark.parametrize("bad", [-1.0, math.nan, math.inf, -math.inf])
+def test_check_house_refuses_a_dead_time_that_is_no_time(
+    house_factory: Callable[..., House], bad: float
+):
+    house = house_factory(("a", "b"), actuator=Actuator.THERMAL, travel_s=180.0)
+    wrong = replace(house, emitters=(replace(house.emitters[0], dead_s=bad), *house.emitters[1:]))
+    with pytest.raises(SimConfigError) as caught:
+        check_house(wrong, DT)
+    message = str(caught.value)
+    assert "dead_s" in message
+    assert house.emitters[0].name in message
+
+
+@pytest.mark.parametrize("fine", [0.0, 90.0, 300.0])
+def test_check_house_accepts_a_dead_time_of_zero_or_more(
+    house_factory: Callable[..., House], fine: float
+):
+    house = house_factory(("a", "b"), actuator=Actuator.THERMAL, travel_s=180.0)
+    fitted = replace(house, emitters=tuple(replace(e, dead_s=fine) for e in house.emitters))
+    check_house(fitted, DT)
+
+
+def test_an_emitter_has_no_dead_time_unless_given_one(house_factory: Callable[..., House]):
+    assert all(e.dead_s == 0.0 for e in house_factory(("a", "b")).emitters)
+
+
 @pytest.mark.parametrize("fine", [0.0, 60.0, 600.0])
 def test_check_house_accepts_an_overrun_of_zero_or_more(
     house_factory: Callable[..., House], fine: float
