@@ -6,7 +6,8 @@ boiler sensor or the entity picked instead) and the stored pick. VT's entry ids 
 random, and let a maintainer match VT's own diagnostics. Everything is plain data — enums as their
 values, sets as sorted lists, a number that is not finite as None — so Home Assistant's JSON
 encoder takes it. An entry that is not running gives what it can; nothing here needs a snapshot.
-No import of VT or ``vtherm_api``: VT's version comes from Home Assistant's integration loader.
+No import of VT or of its API library: VT's version comes from Home Assistant's integration
+loader.
 """
 
 from __future__ import annotations
