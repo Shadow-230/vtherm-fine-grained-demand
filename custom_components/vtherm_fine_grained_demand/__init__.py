@@ -4,7 +4,8 @@ Thermostat.
 For now it observes only (plan-0.1, O2): it reads VT's zones — the thermostats VT's central
 boiler counts — and VT's own boiler state, and computes its answer every 30 seconds and at the
 zones' changes, sending nothing to VT or the boiler (``runtime.py``). Its entities show that
-answer beside VT's boiler: the heat call (``binary_sensor.py``). Home Assistant is imported for
+answer beside VT's boiler: the heat call (``binary_sensor.py``), the agreement with VT and the
+minutes they differed, and each zone's request (``sensor.py``). Home Assistant is imported for
 type checking or inside functions only, so the pure logic in ``core`` can be imported and tested
 on its own.
 """
@@ -24,7 +25,7 @@ type FgdConfigEntry = ConfigEntry[FgdRuntime]
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: Final = ("binary_sensor",)
+PLATFORMS: Final = ("binary_sensor", "sensor")
 """The entity platforms, by Home Assistant's platform names (``Platform``'s values: no Home
 Assistant import at the package's top)."""
 
