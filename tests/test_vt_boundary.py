@@ -9,6 +9,7 @@ answer is "VT decides" (None), and nothing is written, none is raised.
 from __future__ import annotations
 
 import logging
+import math
 import sys
 from dataclasses import FrozenInstanceError
 from typing import Any
@@ -34,6 +35,7 @@ from custom_components.vtherm_fine_grained_demand.vt_boundary import (
     central_mode_entity_id,
     heating_allowed,
     read_central,
+    threshold_off,
 )
 
 BOILER = "binary_sensor.test_central_boiler"
@@ -446,6 +448,68 @@ async def test_the_thresholds_are_finite_numbers_or_nothing(
     central = read_central(hass)
     assert central.count_threshold == expected
     assert central.power_threshold == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, None),
+        (0, True),
+        (0.0, True),
+        (0.1, True),
+        (0.5, True),
+        (0.99, True),
+        (0.999999, True),
+        (1, False),
+        (1.0, False),
+        (1.01, False),
+        (2.5, False),
+        (1500.5, False),
+        (10000.0, False),
+        (-1, False),
+        (-0.5, False),
+        (-1e-9, False),
+    ],
+    ids=repr,
+)
+def test_a_threshold_is_off_for_vt_when_it_is_below_one(
+    value: float | None, expected: bool | None
+) -> None:
+    """E3-26: VT truncates a threshold to an integer and treats 0 as off, so 0 up to but not
+    including 1 is off; a value below 0 is outside VT's range and is not called off; no threshold
+    is no verdict."""
+    assert threshold_off(value) is expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [math.nan, math.inf, -math.inf, "0", "0.5", "", [], (0,), {}, object(), False, 1j, 10**400],
+    ids=repr,
+)
+def test_a_threshold_that_is_not_a_finite_number_is_never_called_off(value: Any) -> None:
+    """Negative: wrong type or not finite — a text, a bool, NaN, infinity, a huge int — is no
+    ground for saying VT's boiler is off; nothing raises."""
+    assert threshold_off(value) is not True
+
+
+@pytest.mark.parametrize(("state", "expected"), [("0", True), ("0.5", True), ("0.9", True)])
+async def test_vts_own_fractional_threshold_is_read_whole_and_is_off(
+    hass: HomeAssistant, state: str, expected: bool
+) -> None:
+    """VT's power threshold has a step of a tenth: a 0.5 set in its UI is read as 0.5 (never
+    rounded up) and is off for VT."""
+    thresholds(hass, state, state)
+    central = read_central(hass)
+    assert central.power_threshold == float(state)
+    assert threshold_off(central.power_threshold) is expected
+    assert threshold_off(central.count_threshold) is expected
+
+
+async def test_a_threshold_state_that_is_not_known_is_no_verdict(hass: HomeAssistant) -> None:
+    thresholds(hass, "unavailable", "banana")
+    central = read_central(hass)
+    assert threshold_off(central.count_threshold) is None
+    assert threshold_off(central.power_threshold) is None
 
 
 async def test_the_two_thresholds_are_read_apart(hass: HomeAssistant) -> None:

@@ -1626,6 +1626,11 @@ async def test_a_wrong_top_level_restores_nothing_and_warns_or_stays_quiet(
     await home.stop()
     saved = hass_storage[STORE_KEY]["data"]["zones"]["z1"]
     assert saved == dict.fromkeys(TOTALS, 0.0)
+    # E3-31, each part on its own: a "zones" that is absent says nothing (nothing stored of it),
+    # one that is not a mapping, or data that is not a mapping, says so once; None is no data
+    warned = [m for m in messages(caplog, logging.WARNING) if "could not be restored" in m]
+    quiet = top is None or (isinstance(top, dict) and "zones" not in top)
+    assert len(warned) == (0 if quiet else 1)
 
 
 @pytest.mark.parametrize("top", [[], "text", 5])
@@ -1907,3 +1912,519 @@ async def test_vt_leaving_the_components_is_vt_decides(home: Home) -> None:
     await home.advance(30)
     assert snap(runtime).decision.outcome is Outcome.DEFER
     assert snap(runtime).decision.reason is HouseReason.VT_UNKNOWN
+
+
+# --- the comparison with VT's boiler (E3a, plan-0.1-e3 §6.2, §8.2) ---
+
+SETTLED_S = 750
+"""Long enough for the start-up gate to open for a zone linked at the start (as the tests above)."""
+NO_ASK = {"on_percent": 0.0, "active": False, "current_temperature": 21.0}
+
+
+def compare_of(runtime: FgdRuntime) -> Any:
+    return snap(runtime).compare
+
+
+async def idle_house(home: Home, boiler: str | None) -> FgdRuntime:
+    """One zone that asks nothing, the gate open, VT's boiler as given."""
+    home.vt()
+    home.add_boiler(boiler)
+    home.add_zone("z1", **NO_ASK)
+    runtime = await home.start()
+    home.link("z1")
+    await home.advance(SETTLED_S)
+    assert snap(runtime).decision.outcome is Outcome.IDLE
+    return runtime
+
+
+async def asking_house(home: Home, boiler: str | None) -> FgdRuntime:
+    """One zone that asks and is open, the gate open, VT's boiler as given."""
+    home.vt()
+    home.add_boiler(boiler)
+    home.add_zone("z1", on_percent=1.0)
+    runtime = await home.start()
+    home.link("z1")
+    await home.advance(SETTLED_S)
+    assert snap(runtime).decision.outcome is Outcome.HEAT
+    return runtime
+
+
+async def test_vt_heating_while_the_zones_ask_nothing_counts_needless_call_minutes(
+    home: Home,
+) -> None:
+    runtime = await idle_house(home, "on")
+    assert compare_of(runtime).kind.value == "needless_call"
+    before = compare_of(runtime).needless_s
+    await home.advance(600)
+    assert compare_of(runtime).needless_s - before == pytest.approx(600.0, abs=30.0)
+    assert compare_of(runtime).waiting_s == 0.0
+    assert compare_of(runtime).needless_spells == 1
+
+
+async def test_the_plugin_heating_while_vt_is_off_counts_waiting_minutes(home: Home) -> None:
+    runtime = await asking_house(home, "off")
+    assert compare_of(runtime).kind.value == "zone_waiting"
+    before = compare_of(runtime).waiting_s
+    await home.advance(600)
+    assert compare_of(runtime).waiting_s - before == pytest.approx(600.0, abs=30.0)
+    assert compare_of(runtime).needless_s == 0.0
+    assert compare_of(runtime).waiting_spells == 1
+
+
+async def test_the_two_agreeing_counts_agreement_and_no_spell(home: Home) -> None:
+    runtime = await asking_house(home, "on")
+    before = compare_of(runtime).agree_s
+    await home.advance(300)
+    state = compare_of(runtime)
+    assert state.kind.value == "agree"
+    assert state.agree_s - before == pytest.approx(300.0, abs=30.0)
+    assert state.needless_s == state.waiting_s == 0.0
+    assert state.needless_spells == state.waiting_spells == 0
+
+
+async def test_while_the_house_defers_the_time_is_not_compared(home: Home) -> None:
+    home.vt()
+    home.add_boiler("on")
+    home.add_zone("z1", **NO_ASK)
+    runtime = await home.start()
+    home.link("z1")
+    await home.advance(300)
+    assert snap(runtime).decision.reason is HouseReason.STARTING
+    state = compare_of(runtime)
+    assert state.kind.value == "not_compared"
+    assert state.unjudged_s == pytest.approx(300.0, abs=60.0)
+    assert state.needless_s == state.waiting_s == state.agree_s == 0.0
+    assert state.needless_spells == state.waiting_spells == 0
+
+
+async def test_a_boiler_that_is_not_known_is_not_compared(home: Home) -> None:
+    runtime = await idle_house(home, "unavailable")
+    assert snap(runtime).central.boiler_on is None
+    assert compare_of(runtime).kind.value == "not_compared"
+    await home.advance(120)
+    assert compare_of(runtime).needless_s == compare_of(runtime).waiting_s == 0.0
+    assert compare_of(runtime).agree_s == 0.0
+
+
+async def test_the_comparison_follows_a_change_of_vts_boiler(home: Home) -> None:
+    runtime = await idle_house(home, "off")
+    assert compare_of(runtime).kind.value == "agree"
+    set_state(home.hass, BOILER, "on")
+    await home.advance(120)
+    assert compare_of(runtime).kind.value == "needless_call"
+    assert compare_of(runtime).needless_spells == 1
+    set_state(home.hass, BOILER, "off")
+    await home.advance(60)
+    assert compare_of(runtime).kind.value == "agree"
+    set_state(home.hass, BOILER, "on")
+    await home.advance(60)
+    assert compare_of(runtime).needless_spells == 2
+
+
+async def test_a_failed_evaluation_counts_no_time_in_any_total(home: Home) -> None:
+    """E3-24: the time until the next success is in no total; the 10 minutes are shorter than
+    the gap, so only this rule keeps them out."""
+    runtime = await idle_house(home, "on")
+    await home.advance(300)
+    before = compare_of(runtime)
+    assert before.kind.value == "needless_call"
+    with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
+        await home.advance(600)
+        assert runtime.failed is True
+        assert snap(runtime).compare is before  # the snapshot is as it was
+        assert runtime._compare.last is None  # the plan's field (§6.2): nothing carried over
+    await home.advance(30)  # the first success: the time since the failure is not added
+    assert runtime.failed is False
+    after_first = compare_of(runtime)
+    assert after_first.needless_s == before.needless_s
+    assert after_first.unjudged_s == before.unjudged_s
+    assert after_first.agree_s == before.agree_s
+    assert after_first.waiting_s == before.waiting_s
+    assert after_first.counted_since == before.counted_since
+    await home.advance(60)
+    assert compare_of(runtime).needless_s - before.needless_s == pytest.approx(60.0, abs=1.0)
+    assert compare_of(runtime).needless_spells == before.needless_spells  # no new spell
+
+
+async def test_a_failed_evaluation_changes_nothing_else_of_the_comparison(home: Home) -> None:
+    runtime = await idle_house(home, "on")
+    before = runtime._compare
+    with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
+        runtime.async_evaluate()
+    assert runtime._compare == replace(before, last=None)
+
+
+COMPARE = {
+    "counted_since": 1_700_000_000.0,
+    "agree_s": 10.0,
+    "needless_s": 600.0,
+    "waiting_s": 120.0,
+    "unjudged_s": 30.0,
+    "needless_spells": 3,
+    "waiting_spells": 2,
+}
+NOW_TS = 1_797_595_200.0  # 2026-12-18 12:00:00 UTC, the fixture's clock
+
+
+async def restored_compare(
+    home: Home, hass_storage: dict[str, Any], compare: Any, zones: Any = None
+) -> dict[str, Any]:
+    """Start (no zone: the house defers) with ``compare`` stored, stop at once, and return what
+    was saved under "compare"."""
+    stored(hass_storage, {"zones": {} if zones is None else zones, "compare": compare})
+    home.vt()
+    await home.start()
+    await home.stop()
+    saved = hass_storage[STORE_KEY]["data"]["compare"]
+    assert isinstance(saved, dict)
+    return saved
+
+
+async def test_the_store_holds_the_comparison_with_its_seven_keys(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    runtime = await idle_house(home, "on")
+    await home.advance(300)
+    await home.stop()
+    saved = hass_storage[STORE_KEY]["data"]
+    assert set(saved) == {"zones", "compare"}
+    assert set(saved["compare"]) == set(COMPARE)
+    live = compare_of(runtime)
+    assert saved["compare"]["needless_s"] == live.needless_s > 0.0
+    assert saved["compare"]["counted_since"] == live.counted_since
+    assert saved["compare"]["needless_spells"] == 1
+    assert "z1" in saved["zones"]  # the zones' part is as it was
+
+
+async def test_a_saved_comparison_is_restored(home: Home, hass_storage: dict[str, Any]) -> None:
+    assert await restored_compare(home, hass_storage, dict(COMPARE)) == COMPARE
+
+
+async def test_a_restored_comparison_is_in_the_snapshot_and_the_count_goes_on(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    stored(hass_storage, {"zones": {}, "compare": dict(COMPARE)})
+    home.vt()
+    runtime = await home.start()
+    state = compare_of(runtime)
+    assert state.counted_since == COMPARE["counted_since"]
+    assert state.needless_s == COMPARE["needless_s"]
+    assert state.waiting_s == COMPARE["waiting_s"]
+    assert state.agree_s == COMPARE["agree_s"]
+    assert state.needless_spells == 3
+    assert state.waiting_spells == 2
+    assert state.kind.value == "not_compared"  # the house defers: VT has no zone here
+    await home.advance(120)
+    assert compare_of(runtime).unjudged_s > COMPARE["unjudged_s"]
+    assert compare_of(runtime).needless_s == COMPARE["needless_s"]
+
+
+async def test_the_kind_the_last_and_the_spell_are_not_restored(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    """A spell does not continue across a restart: what the store may hold beyond the seven keys
+    is not read, and not written back."""
+    extra = {
+        **COMPARE,
+        "last": NOW_TS - 5.0,
+        "kind": "needless_call",
+        "since": 5.0,
+        "judged": "needless_call",
+    }
+    stored(hass_storage, {"zones": {}, "compare": extra})
+    home.vt()
+    runtime = await home.start()
+    state = compare_of(runtime)
+    assert state.judged is None
+    assert state.kind.value == "not_compared"
+    assert state.since == pytest.approx(NOW_TS, abs=2.0)
+    await home.stop()
+    assert set(hass_storage[STORE_KEY]["data"]["compare"]) == set(COMPARE)
+
+
+async def test_no_stored_comparison_starts_at_zero_without_a_warning(
+    home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    stored(hass_storage, {"zones": {"z1": dict(TOTALS)}})
+    home.vt()
+    home.add_zone("z1")
+    runtime = await home.start()
+    state = compare_of(runtime)
+    assert state.needless_s == state.waiting_s == state.agree_s == 0.0
+    assert state.needless_spells == state.waiting_spells == 0
+    assert [m for m in messages(caplog, logging.WARNING) if "could not be restored" in m] == []
+
+
+@pytest.mark.parametrize("bad", ["x", 5, [], True, 1.5], ids=repr)
+async def test_a_comparison_that_is_not_a_mapping_restarts_and_warns_once(
+    home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture, bad: Any
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    saved = await restored_compare(home, hass_storage, bad, zones={"z1": dict(TOTALS)})
+    assert saved["needless_s"] == saved["waiting_s"] == saved["agree_s"] == 0.0
+    assert saved["needless_spells"] == saved["waiting_spells"] == 0
+    warnings = [
+        m
+        for m in messages(caplog, logging.WARNING)
+        if "could not be restored" in m and "comparison" in m
+    ]
+    assert len(warnings) == 1
+
+
+@pytest.mark.parametrize("field", ["agree_s", "needless_s", "waiting_s", "unjudged_s"])
+@pytest.mark.parametrize(
+    "bad", [-1, -0.5, math.nan, math.inf, "5", True, False, None, [], 10**400], ids=repr
+)
+async def test_a_wrong_comparison_total_restores_as_zero(
+    home: Home, hass_storage: dict[str, Any], field: str, bad: Any
+) -> None:
+    """Negative: a negative, NaN, infinite, text, bool, missing, list or huge total is 0.0; the
+    others are kept."""
+    saved = await restored_compare(home, hass_storage, {**COMPARE, field: bad})
+    assert saved[field] == 0.0
+    for other in ("agree_s", "needless_s", "waiting_s", "unjudged_s"):
+        if other != field:
+            assert saved[other] == COMPARE[other]
+
+
+@pytest.mark.parametrize("field", ["needless_spells", "waiting_spells"])
+@pytest.mark.parametrize("bad", [2.5, 3.0, True, -1, "3", None, [], math.nan, 10**400], ids=repr)
+async def test_a_wrong_spell_count_restores_as_zero(
+    home: Home, hass_storage: dict[str, Any], field: str, bad: Any
+) -> None:
+    saved = await restored_compare(home, hass_storage, {**COMPARE, field: bad})
+    assert saved[field] == 0
+    assert isinstance(saved[field], int)
+    other = "waiting_spells" if field == "needless_spells" else "needless_spells"
+    assert saved[other] == COMPARE[other]
+
+
+@pytest.mark.parametrize("bad", [True, False, "x", math.nan, math.inf, 10**400, [], None], ids=repr)
+async def test_a_counted_since_that_is_not_a_finite_number_is_not_restored(
+    home: Home, hass_storage: dict[str, Any], bad: Any
+) -> None:
+    """Not restored (None): the first evaluation then starts the count now."""
+    saved = await restored_compare(home, hass_storage, {**COMPARE, "counted_since": bad})
+    assert saved["counted_since"] == pytest.approx(NOW_TS, abs=2.0)
+    assert saved["needless_s"] == COMPARE["needless_s"]
+
+
+async def test_a_missing_comparison_field_restores_as_zero(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    saved = await restored_compare(home, hass_storage, {"needless_s": 600.0})
+    assert saved["needless_s"] == 600.0
+    assert saved["waiting_s"] == 0.0
+    assert saved["needless_spells"] == 0
+    assert saved["counted_since"] == pytest.approx(NOW_TS, abs=2.0)
+
+
+async def test_an_integer_total_is_a_total(home: Home, hass_storage: dict[str, Any]) -> None:
+    saved = await restored_compare(home, hass_storage, {**COMPARE, "needless_s": 600})
+    assert saved["needless_s"] == 600.0
+
+
+async def test_a_broken_zones_part_does_not_block_the_comparison(
+    home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    """E3-31: each part is restored on its own."""
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    stored(hass_storage, {"zones": "x", "compare": dict(COMPARE)})
+    home.vt()
+    home.add_zone("z1")
+    await home.start()
+    await home.stop()
+    saved = hass_storage[STORE_KEY]["data"]
+    assert saved["zones"]["z1"] == dict.fromkeys(TOTALS, 0.0)
+    assert saved["compare"] == COMPARE
+    warnings = [m for m in messages(caplog, logging.WARNING) if "could not be restored" in m]
+    assert len(warnings) == 1
+    assert "check totals" in warnings[0]
+
+
+async def test_a_broken_comparison_part_does_not_block_the_zones(
+    home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    stored(hass_storage, {"zones": {"z1": dict(TOTALS)}, "compare": []})
+    home.vt()
+    home.add_zone("z1")
+    await home.start()
+    await home.stop()
+    saved = hass_storage[STORE_KEY]["data"]
+    assert saved["zones"]["z1"] == TOTALS
+    assert saved["compare"]["needless_s"] == 0.0
+    assert saved["compare"]["needless_spells"] == 0
+    warnings = [m for m in messages(caplog, logging.WARNING) if "could not be restored" in m]
+    assert len(warnings) == 1
+    assert "comparison" in warnings[0]
+
+
+async def test_both_parts_broken_warn_once_each(
+    home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    stored(hass_storage, {"zones": [], "compare": "x"})
+    home.vt()
+    runtime = await home.start()
+    assert runtime.failed is False
+    warnings = [m for m in messages(caplog, logging.WARNING) if "could not be restored" in m]
+    assert len(warnings) == 2
+    assert sum("comparison" in m for m in warnings) == 1
+
+
+async def test_a_missing_zones_part_is_silent_and_the_comparison_is_restored(
+    home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    stored(hass_storage, {"compare": dict(COMPARE)})
+    home.vt()
+    home.add_zone("z1")
+    await home.start()
+    await home.stop()
+    saved = hass_storage[STORE_KEY]["data"]
+    assert saved["zones"]["z1"] == dict.fromkeys(TOTALS, 0.0)
+    assert saved["compare"] == COMPARE
+    assert [m for m in messages(caplog, logging.WARNING) if "could not be restored" in m] == []
+
+
+@pytest.mark.parametrize("data", [[], "text", 5, None], ids=repr)
+async def test_data_that_is_not_a_mapping_restores_nothing_with_todays_warning(
+    home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture, data: Any
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    stored(hass_storage, data)
+    home.vt()
+    runtime = await home.start()
+    assert runtime.failed is False
+    state = compare_of(runtime)
+    assert state.needless_s == state.waiting_s == state.agree_s == 0.0
+    warnings = [m for m in messages(caplog, logging.WARNING) if "could not be restored" in m]
+    assert len(warnings) == (0 if data is None else 1)  # None: no data, as a clean start
+    assert all("check totals" in m for m in warnings)
+
+
+async def test_a_load_error_restores_neither_part(
+    home: Home, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    home.vt()
+    with patch.object(Store, "async_load", AsyncMock(side_effect=OSError("disk gone"))):
+        runtime = await home.start()
+    assert runtime.failed is False
+    assert compare_of(runtime).needless_s == 0.0
+    assert [m for m in messages(caplog, logging.WARNING) if "could not be restored" in m]
+
+
+async def test_a_store_older_than_the_last_state_shown_is_the_new_start(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    """After a crash the stored total may be lower than what was shown: it is taken as it is —
+    never refused, never reset to zero."""
+    runtime = await idle_house(home, "on")
+    await home.advance(900)
+    shown = compare_of(runtime).needless_s
+    await home.stop()
+    stored(hass_storage, {"zones": {}, "compare": {**COMPARE, "needless_s": shown - 300.0}})
+    again = await home.start()
+    assert compare_of(again).needless_s == shown - 300.0
+    assert compare_of(again).counted_since == COMPARE["counted_since"]
+
+
+# --- ZoneView: the asking share and the run time ---
+
+
+async def test_a_view_carries_the_asking_share_and_the_run_time_of_the_zones_totals(
+    home: Home,
+) -> None:
+    runtime = await asking_house(home, "on")
+    await home.advance(300)
+    zone = view(runtime, "z1")
+    totals = runtime.totals["zones"]["z1"]
+    assert zone.run_s == totals["run_s"] > 0.0
+    assert zone.asking_share is not None
+    assert zone.asking_share == pytest.approx(totals["asked_s"] / totals["run_s"])
+    assert 0.0 < zone.asking_share <= 1.0
+
+
+async def test_a_view_before_any_run_time_has_no_asking_share(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    runtime = await home.start()
+    zone = view(runtime, "z1")
+    assert zone.run_s == 0.0
+    assert zone.asking_share is None
+
+
+async def test_a_view_after_a_restore_starts_from_the_restored_totals(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    stored(hass_storage, {"zones": {"z1": {**TOTALS, "run_s": 200.0, "asked_s": 50.0}}})
+    home.vt()
+    home.add_zone("z1")
+    runtime = await home.start()
+    zone = view(runtime, "z1")
+    assert zone.run_s == 200.0
+    assert zone.asking_share == 0.25
+
+
+def test_the_new_fields_come_last_with_their_defaults() -> None:
+    fields = ZoneView.__dataclass_fields__
+    assert fields["asking_share"].default is None
+    assert fields["run_s"].default == 0.0
+    assert list(fields)[-2:] == ["asking_share", "run_s"]
+    assert list(Snapshot.__dataclass_fields__)[-1] == "compare"
+
+
+# --- the totals, read-only ---
+
+
+async def test_the_totals_are_a_read_only_view_equal_to_what_the_store_writes(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    runtime = await asking_house(home, "on")
+    await home.advance(120)
+    totals = runtime.totals
+    with pytest.raises(TypeError):
+        totals["zones"] = {}  # type: ignore[index]
+    with pytest.raises(AttributeError):
+        runtime.totals = {}  # type: ignore[misc]
+    await home.stop()
+    assert dict(runtime.totals) == hass_storage[STORE_KEY]["data"]
+    assert set(runtime.totals) == {"zones", "compare"}
+
+
+# --- the entry, the platforms and a failure ---
+
+
+async def test_a_setup_that_fails_at_the_platforms_stops_the_runtime_and_reraises(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """E3-28: the runtime has started when forwarding the platforms raises: it is stopped (no
+    timer, the factory unregistered, the totals saved) and Home Assistant sees the error."""
+    freezer.move_to("2026-12-18 12:00:00+00:00")
+    api = FakeApi()
+    store_api(hass, api)
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry.add_to_hass(hass)
+    with patch.object(
+        ConfigEntries, "async_forward_entry_setups", AsyncMock(side_effect=RuntimeError("boom"))
+    ):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    runtime = entry.runtime_data
+    assert isinstance(runtime, FgdRuntime)
+    assert runtime.stopped is True
+    assert runtime.answer is Outcome.DEFER
+    assert api.unregistered == [MANAGER_NAME]
+    assert hass.data.get(NOTIFY_KEY) is None
+    assert STORE_KEY in hass_storage  # the totals saved at the stop
+    at = runtime.snapshot.at if runtime.snapshot is not None else None
+    freezer.tick(timedelta(seconds=TICK.total_seconds() * 3))
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+    assert (runtime.snapshot.at if runtime.snapshot is not None else None) == at
