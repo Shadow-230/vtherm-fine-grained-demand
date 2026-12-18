@@ -397,7 +397,8 @@ async def test_setup_creates_one_service_device_with_the_entities_of_the_plan(si
     assert device.entry_type is DeviceEntryType.SERVICE
     assert device.name == entry.title
     assert device.manufacturer == "VTherm Fine-Grained Demand"
-    assert device.config_entries == {entry.entry_id}  # nothing of VT's devices is touched
+    for other in dr.async_get(site.hass).devices:  # nothing of VT's devices is touched
+        assert VT_DOMAIN not in {identifier[0] for identifier in other.identifiers}
     assert all(e.device_id == device.id for e in site.plugin_entries())
 
 
@@ -1492,6 +1493,8 @@ async def test_nothing_is_written_to_vt_the_boiler_or_the_devices(site: Site) ->
     added = {e.platform for e in registry.entities.values() if e.entity_id not in others_before}
     assert added == {DOMAIN}
     assert site.entry is not None
-    for device in dr.async_get(site.hass).devices.values():
+    for device in dr.async_get(site.hass).devices:
         assert VT_DOMAIN not in {identifier[0] for identifier in device.identifiers}
-        assert device.config_entries <= {site.entry.entry_id}
+        assert {identifier[0] for identifier in device.identifiers} <= {DOMAIN}
+    own = dr.async_entries_for_config_entry(dr.async_get(site.hass), site.entry.entry_id)
+    assert [d.identifiers for d in own] == [{(DOMAIN, site.entry.entry_id)}]
