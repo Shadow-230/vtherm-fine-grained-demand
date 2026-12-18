@@ -638,17 +638,18 @@ async def test_stored_options_the_core_refuses_are_logged_named_in_the_menu_and_
     assert menu["menu_options"] == [*SIMPLE_MENU, "save"]  # the level reads as simple
     state = state_of(menu)
     named = after(state, selector_text("menu_state", MenuState.REPLACED.value))
+    # the simple menu has no Advanced item: the refused advanced value is named under General
     labels = [
         main_label("options", "general"),
         main_label("options", "zones"),
         main_label("options", "when"),
-        main_label("options", "advanced"),
     ]
     positions = []
     for label in labels:
         assert named.count(label) == 1, (label, named)
         positions.append(named.index(label))
     assert positions == sorted(positions)  # each part once, in menu order
+    assert main_label("options", "advanced") not in named
     assert unchanged_text() in state
 
     # the forms show the defaults, not the refused values
@@ -667,6 +668,46 @@ async def test_stored_options_the_core_refuses_are_logged_named_in_the_menu_and_
     assert entry.options == CANON
     assert started == []
     assert runtime_of(entry) is runtime
+
+
+@pytest.mark.parametrize(
+    ("level", "names_advanced"), [("simple", False), ("advanced", True)], ids=["simple", "advanced"]
+)
+async def test_the_replaced_line_names_advanced_only_where_the_menu_has_it(
+    hass: HomeAssistant, level: str, names_advanced: bool
+) -> None:
+    """One refused advanced value (a clashing pair in Requests and hysteresis): at the simple
+    level the menu has no Advanced item, so the line names General, which shows the hidden
+    values; at the advanced level it names Advanced."""
+    options = {"level": level, "alone": [], "zone": {"request_on": 0.5, "request_off": 0.5}}
+    entry = await set_up(hass, options)
+    menu = await open_init(hass, entry)
+    named = after(state_of(menu), selector_text("menu_state", MenuState.REPLACED.value))
+    advanced = main_label("options", "advanced")
+    general = main_label("options", "general")
+    if names_advanced:
+        assert advanced in named
+        assert general not in named
+        assert "advanced" in menu["menu_options"]
+    else:
+        assert general in named
+        assert advanced not in named
+        assert "advanced" not in menu["menu_options"]
+
+
+async def test_at_the_advanced_level_the_replaced_line_names_every_part_once_advanced_included(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, {**INVALID_STORED, "level": "advanced"})
+    menu = await open_init(hass, entry)
+    assert menu["menu_options"] == [*SIMPLE_MENU, "advanced", "save"]
+    named = after(state_of(menu), selector_text("menu_state", MenuState.REPLACED.value))
+    labels = [main_label("options", part) for part in ("general", "zones", "when", "advanced")]
+    positions = []
+    for label in labels:
+        assert named.count(label) == 1, (label, named)
+        positions.append(named.index(label))
+    assert positions == sorted(positions)
 
 
 HAND_EDITS: list[Any] = [
@@ -780,6 +821,60 @@ async def zones_stored(hass: HomeAssistant, alone: list[str]) -> tuple[MockConfi
     store_api(hass, FakeApi())
     entry = await set_up(hass, {**CANON, "alone": alone})
     return entry, await open_init(hass, entry)
+
+
+def count_zone(hass: HomeAssistant, entry_id: str, counted: bool) -> None:
+    """VT's central boiler counts the thermostat (or stops counting it)."""
+    vt_entry = hass.config_entries.async_get_entry(entry_id)
+    assert vt_entry is not None
+    hass.config_entries.async_update_entry(
+        vt_entry, data={**vt_entry.data, "used_by_controls_central_boiler": counted}
+    )
+
+
+async def test_a_mark_is_kept_when_the_form_shown_had_no_field_and_the_zone_is_counted_by_submit(
+    hass: HomeAssistant,
+) -> None:
+    """The form is read against what it showed: it offered nothing (zb was not counted), so
+    submitting it is no "untick" of zb, though VT counts zb by then."""
+    vt_house(hass, (("zb", "Zone B", False),))
+    store_api(hass, FakeApi())
+    entry = await set_up(hass, {**CANON, "alone": ["zb"]})
+    runtime = runtime_of(entry)
+    menu = await open_init(hass, entry)
+    form = await pick(manager_of(hass), menu, "zones")
+    assert form.get("data_schema") is None
+    count_zone(hass, "zb", True)
+    menu = await send(manager_of(hass), form, {})
+    assert state_of(menu) == unchanged_text()  # Zones is not marked as changed
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options["alone"] == ["zb"]
+    assert runtime_of(entry) is runtime
+
+
+@pytest.mark.parametrize("how", ["unreadable", "vt-unloaded"])
+async def test_a_zone_unticked_on_the_form_shown_is_unticked_though_vt_is_gone_by_submit(
+    hass: HomeAssistant, how: str
+) -> None:
+    """The form offered za and zb (zb ticked); VT cannot be read before the submit. The untick
+    of zb was on the shown form, so it applies; zc, never shown, stays; no zone that was not
+    shown is ticked; nothing crashes."""
+    entry, menu = await zones_stored(hass, ["zb", "zc"])
+    form = await pick(manager_of(hass), menu, "zones")
+    assert select_options(form, ALONE) == [("za", "Zone A"), ("zb", "Zone B")]
+    if how == "unreadable":
+        with vt_entries_unreadable(hass):
+            menu = await send(manager_of(hass), form, {ALONE: []})
+    else:
+        hass.config.components.remove(VT_DOMAIN)
+        menu = await send(manager_of(hass), form, {ALONE: []})
+    assert menu["type"] is FlowResultType.MENU
+    named = after(state_of(menu), selector_text("menu_state", MenuState.CHANGED.value))
+    assert main_label("options", "zones") in named
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options["alone"] == ["zc"]
 
 
 async def test_the_zones_form_offers_the_counted_zones_and_marks_the_stored_ones(

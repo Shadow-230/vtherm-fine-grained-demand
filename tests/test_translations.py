@@ -18,6 +18,7 @@ from custom_components.vtherm_fine_grained_demand.options import (
     ALONE,
     FIELDS,
     LEVEL,
+    POWER_OFF_SHARE,
     RESTORE,
     OptionError,
     Step,
@@ -220,6 +221,18 @@ def test_the_states_and_notes_carry_no_placeholder() -> None:
 def test_the_setup_has_no_user_step_and_keeps_the_single_instance_abort() -> None:
     assert "user" not in SOURCE["config"]["step"]
     assert SOURCE["config"]["abort"]["single_instance_allowed"].strip()
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("language", ["en.json", *LANGUAGES])
+def test_the_empty_stops_share_in_the_text_is_the_constant(kind: str, language: str) -> None:
+    """``power_off_w`` says what an empty stop means: the share of the start the code applies,
+    as a whole percent with a space before the sign, as both files write it."""
+    percent = round(POWER_OFF_SHARE * 100)
+    assert percent == POWER_OFF_SHARE * 100  # a whole percent, or the text could not say it
+    data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
+    text = data[kind]["step"]["when"]["data_description"]["power_off_w"]
+    assert f"{percent} %" in text, (language, kind, text)
 
 
 # --- no description is only a bound ---------------------------------------------------------------

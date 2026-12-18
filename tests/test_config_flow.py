@@ -833,6 +833,43 @@ async def test_a_zone_vt_no_longer_counts_stays_ticked_and_comes_back_when_count
     assert result["options"]["alone"] == ["za", "zb"]
 
 
+async def test_a_mark_is_kept_when_the_form_shown_had_no_field_and_the_zone_is_counted_by_submit(
+    hass: HomeAssistant,
+) -> None:
+    """The form is read against what it showed: it offered nothing (zb no longer counted), so
+    submitting it is no "untick" of zb even though VT counts zb again by then."""
+    vt_house(hass, (("zb", "Zone B", True),))
+    _, form = await zones_form(hass)
+    menu = await send(manager_of(hass), form, {ALONE: ["zb"]})
+    zb = hass.config_entries.async_get_entry("zb")
+    assert zb is not None
+    original = dict(zb.data)
+    hass.config_entries.async_update_entry(
+        zb, data={**original, "used_by_controls_central_boiler": False}
+    )
+    form = await pick(manager_of(hass), menu, "zones")
+    assert form.get("data_schema") is None
+    hass.config_entries.async_update_entry(zb, data=original)
+    menu = await send(manager_of(hass), form, {})
+    result = await finish(hass, await confirm(hass, menu, "when"))
+    assert result["options"]["alone"] == ["zb"]
+
+
+async def test_a_zone_unticked_on_the_form_shown_is_unticked_though_vt_is_gone_by_submit(
+    hass: HomeAssistant,
+) -> None:
+    vt_house(hass)
+    _, form = await zones_form(hass)
+    menu = await send(manager_of(hass), form, {ALONE: ["zb"]})
+    form = await pick(manager_of(hass), menu, "zones")
+    assert select_options(form, ALONE) == [("za", "Zone A"), ("zb", "Zone B")]
+    with vt_entries_unreadable(hass):
+        menu = await send(manager_of(hass), form, {ALONE: ["za"]})
+    assert menu["type"] is FlowResultType.MENU
+    result = await finish(hass, await confirm(hass, menu, "when"))
+    assert result["options"]["alone"] == ["za"]
+
+
 async def test_a_zone_whose_thermostat_is_gone_is_dropped(hass: HomeAssistant) -> None:
     vt_house(hass)
     _, form = await zones_form(hass)
