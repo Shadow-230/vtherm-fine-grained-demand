@@ -895,14 +895,32 @@ def _read_number(row: dict[str, str], name: str, kind: str, path: Path, required
     text = row.get(name)
     if text is None or text == "":
         if required:
-            raise SimConfigError(f"--compare: {str(path)!r} has no column '{name}'")
+            what = (
+                "has no column" if text is None else f"has an empty cell in {_where(row)}, column"
+            )
+            raise SimConfigError(f"--compare: {str(path)!r} {what} '{name}'")
         return 0
+    where = _where(row)
     try:
-        return int(float(text)) if kind == "int" else float(text)
+        number = float(text)
     except ValueError:
         raise SimConfigError(
-            f"--compare: {str(path)!r}: '{name}' = {text!r} is not a number"
+            f"--compare: {str(path)!r}, {where}: '{name}' = {text!r} is not a number"
         ) from None
+    if not math.isfinite(number):
+        raise SimConfigError(
+            f"--compare: {str(path)!r}, {where}: '{name}' = {text!r} is not a finite number"
+        )
+    # every figure read is a time, a count, an energy or a shortfall: none is below 0
+    if number < 0.0:
+        raise SimConfigError(f"--compare: {str(path)!r}, {where}: '{name}' = {text!r} is negative")
+    return int(number) if kind == "int" else number
+
+
+def _where(row: dict[str, str]) -> str:
+    """The cell of a row, for a message."""
+    parts = [row.get(name, "?") for name in ("house", "weather", "variant", "seed", "zone")]
+    return "cell " + "/".join(part for part in parts if part != "?")
 
 
 def _cell(row: dict[str, str], path: Path) -> tuple[str, ...]:
@@ -920,10 +938,14 @@ def _zone_row(row: dict[str, str], path: Path) -> ZoneMetrics:
         number = _read_number(row, f.name, str(f.type), path, f.name in COMPARE_ZONE_KEYS)
         values[f.name] = number
     text = row.get("window_means", "")
-    means = tuple(float(part) for part in text.split(";")) if text else None
-    if means is not None and len(means) != 3:
+    try:
+        means = tuple(float(part) for part in text.split(";")) if text else None
+    except ValueError:
+        means = ()
+    if means is not None and (len(means) != 3 or not all(math.isfinite(m) for m in means)):
         raise SimConfigError(
-            f"--compare: {str(path)!r}: window_means {text!r} is not three numbers"
+            f"--compare: {str(path)!r}, {_where(row)}: 'window_means' = {text!r} "
+            "is not three finite numbers"
         )
     return ZoneMetrics(name=row.get("zone", ""), window_means=means, **values)
 
