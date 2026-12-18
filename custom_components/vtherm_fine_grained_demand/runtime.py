@@ -387,6 +387,29 @@ class FgdRuntime:
         return remove
 
     @callback
+    def reset_rogue(self, unique_id: str) -> bool:
+        """Start a zone's count of run and asking time again, as the user confirmed in the
+        repair of a zone that keeps asking (G36: "since the last reset"), then evaluate. False
+        when stopped or the zone has no count. The totals follow through the usual delayed save
+        (never ``Store.async_save``: it would cancel a pending delayed write)."""
+        if self._stopped:
+            return False
+        state = self._rogue.get(unique_id)
+        if state is None:
+            return False
+        # ``last`` cleared too: the time before the confirmation is not counted after it.
+        self._rogue[unique_id] = replace(state, run_s=0.0, asked_s=0.0, over_since=None, last=None)
+        # What a save writes follows at once, so the reset is kept even if the evaluation fails.
+        self._totals = _totals_data(self._rogue, self._never, self._compare)
+        views = self._snapshot.zones if self._snapshot is not None else ()
+        title = next((view.title for view in views if view.unique_id == unique_id), unique_id)
+        _LOGGER.info(
+            "The count of zone %s that keeps asking starts again, as the user confirmed", title
+        )
+        self.async_evaluate()
+        return True
+
+    @callback
     def async_evaluate(self) -> None:
         """One pass of the loop; never raises, never does I/O."""
         if self._stopped:
