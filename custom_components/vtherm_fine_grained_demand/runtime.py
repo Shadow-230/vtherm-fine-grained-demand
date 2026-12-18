@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Final
 
@@ -32,10 +32,10 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .core.house import Decision, HouseInput, HouseState, Outcome, ZoneCall, call_of, decide
 from .core.never import NeverCall, NeverState, never_reasons, observe_never
-from .core.params import CheckParams, HouseParams, ReadingParams, ZoneParams
 from .core.reading import Problem, ZoneReading, read
 from .core.rogue import RogueState, is_rogue, observe
 from .core.zone import ZoneResult, ZoneState, step_zone
+from .options import Settings as Settings
 from .vt_boundary import VT_DOMAIN, VtCentral, central_mode_entity_id, heating_allowed, read_central
 from .zones import (
     NOTIFY_KEY,
@@ -66,20 +66,6 @@ SAVE_DELAY_S: Final = 600
 """The totals are written at most this often while running, and at stop."""
 
 _TOTALS: Final = ("run_s", "asked_s", "no_rule_s", "unopened_s")
-
-
-@dataclass(frozen=True, slots=True)
-class Settings:
-    """What the runtime judges with; E2 fills it from the options."""
-
-    zone: ZoneParams = field(default_factory=ZoneParams)
-    house: HouseParams = field(default_factory=HouseParams)
-    checks: CheckParams = field(default_factory=CheckParams)
-    reading: ReadingParams = field(default_factory=ReadingParams)
-    alone: frozenset[str] = frozenset()
-    """Zone unique ids that may start the boiler alone (weight 2)."""
-    boiler_entity_id: str | None = None
-    """The entity picked in a repair when VT's boiler sensor is missing."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,6 +209,11 @@ class FgdRuntime:
     def snapshot(self) -> Snapshot | None:
         """The last successful evaluation."""
         return self._snapshot
+
+    @property
+    def settings(self) -> Settings:
+        """What the runtime judges with."""
+        return self._settings
 
     @property
     def failed(self) -> bool:
