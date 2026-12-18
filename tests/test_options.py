@@ -1770,3 +1770,193 @@ def test_a_change_of_a_value_is_meaningful() -> None:
     row = ROW["wait_min"]
     assert meaningful(CANON) != meaningful(with_value(row, moved_stored(row)))
     assert meaningful(CANON) != meaningful(opts(alone=("z1",)))
+
+
+# --- the boiler pick (E3b; plan-0.1 item E3 §6.10, §8.7, E3-17) -----------------------------------
+#
+# The pick is one top-level key of the plugin's own options, written by the repair's fix flow, not
+# by E2's forms: E2 keeps it as it is stored and never names it. A stored pick that cannot be
+# used is ignored and named; the heating is never judged on a wrong entity.
+
+PICK_KEY = "boiler_entity_id"
+
+
+def test_the_pick_names_are_the_plans() -> None:
+    assert options_module.BOILER == PICK_KEY
+    assert options_module.BOILER_DOMAINS == ("binary_sensor", "input_boolean", "switch")
+    assert options_module.BOILER not in E2_KEYS  # the key is not E2's (E3-17)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "switch.boiler",
+        "binary_sensor.x_1",
+        "input_boolean.a",
+        "switch.0",
+        "switch._",
+        "binary_sensor.a_b_c_9",
+        "switch." + "a" * 300,
+    ],
+    ids=lambda value: value if len(value) < 30 else "long",
+)
+def test_a_boiler_pick_of_the_three_domains_is_valid(value: str) -> None:
+    assert options_module.valid_boiler_pick(value) is True
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "light.x",
+        "sensor.boiler",
+        "climate.boiler",
+        "number.a",
+        "switch.",
+        "switch",
+        ".boiler",
+        "switch.X",
+        "Switch.a",
+        "SWITCH.a",
+        "switch.a b",
+        "switch.a-b",
+        "switch.a.b",
+        "switch.é",
+        "switch.a\n",
+        "switch.a\x00",
+        " switch.a",
+        "switch.a ",
+        "switch .a",
+        "switch..a",
+        "binary_sensor",
+        "input_boolean",
+        "input_boolean.",
+        "",
+        " ",
+        "none",
+        None,
+        1,
+        1.5,
+        True,
+        False,
+        ["switch.a"],
+        ("switch.a",),
+        {"entity_id": "switch.a"},
+        {"switch.a"},
+        b"switch.a",
+    ],
+    ids=repr,
+)
+def test_a_boiler_pick_that_is_not_an_entity_id_of_the_three_domains_is_not_valid(
+    value: Any,
+) -> None:
+    """Negative: another domain, a wrong shape, a wrong case, wrong characters, a wrong type."""
+    assert options_module.valid_boiler_pick(value) is False
+
+
+@pytest.mark.parametrize("value", ["switch.a", "binary_sensor.boiler_1", "input_boolean.x"])
+def test_a_stored_pick_that_passes_is_in_the_settings_with_no_problem(value: str) -> None:
+    settings, problems = settings_from_options({**CANON, PICK_KEY: value})
+    assert settings.boiler_entity_id == value
+    assert problems == ()
+    assert settings_from_options({PICK_KEY: value}) == (
+        replace(Settings(), boiler_entity_id=value),
+        (),
+    )
+
+
+def test_no_stored_pick_is_none_without_a_problem() -> None:
+    settings, problems = settings_from_options(CANON)
+    assert settings.boiler_entity_id is None
+    assert problems == ()
+    assert settings_from_options({})[0].boiler_entity_id is None
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "light.a",
+        "switch.A",
+        "",
+        "switch.",
+        "switch.a\n",
+        1,
+        1.5,
+        True,
+        None,
+        ["switch.a"],
+        {"id": "switch.a"},
+    ],
+    ids=repr,
+)
+def test_a_stored_pick_that_fails_is_ignored_and_named(bad: Any) -> None:
+    """Negative (a hand edit): never used, so the boiler is "not found" and the comparison and
+    the repair say so; the setup's warning names the key."""
+    settings, problems = settings_from_options({**CANON, PICK_KEY: bad})
+    assert settings.boiler_entity_id is None
+    assert PICK_KEY in problems
+    assert problems.count(PICK_KEY) == 1
+
+
+def test_a_bad_pick_does_not_spoil_the_other_settings() -> None:
+    raw = opts(alone=("z1", "z2"), house={"call_on": HouseParams().call_on + 0.5})
+    expected, no_problem = settings_from_options(raw)
+    assert no_problem == ()
+    settings, problems = settings_from_options({**raw, PICK_KEY: "light.a"})
+    assert problems == (PICK_KEY,)
+    assert replace(settings, boiler_entity_id=None) == expected
+    assert settings.alone == frozenset({"z1", "z2"})
+
+
+def test_a_bad_pick_comes_after_the_problems_of_the_e2_parts() -> None:
+    raw = {"level": "x", "alone": "z", PICK_KEY: 5}
+    settings, problems = settings_from_options(raw)
+    assert problems[-1] == PICK_KEY
+    assert problems[:-1] == clean_options(raw)[1]
+    assert settings.boiler_entity_id is None
+
+
+@pytest.mark.parametrize("raw", [None, [], "x", 5, True], ids=repr)
+def test_options_that_are_not_a_mapping_have_no_pick(raw: Any) -> None:
+    settings, _ = settings_from_options(raw)
+    assert settings.boiler_entity_id is None
+
+
+@pytest.mark.parametrize("value", ["switch.a", "light.a", 1, None], ids=repr)
+def test_clean_options_keeps_the_pick_as_stored_and_names_nothing(value: Any) -> None:
+    raw = {**CANON, PICK_KEY: value}
+    cleaned, problems = clean_options(raw)
+    assert cleaned == raw
+    assert cleaned[PICK_KEY] is value
+    assert problems == ()
+    assert clean_options(cleaned) == (cleaned, ())
+
+
+def test_merged_keeps_the_pick_the_options_hold_now() -> None:
+    flow = opts(alone=("z1",))  # the flow was opened before the pick was written
+    current = {**opts(alone=("z9",)), PICK_KEY: "switch.a"}
+    result = merged(flow, current)
+    assert result[PICK_KEY] == "switch.a"
+    assert result["alone"] == ["z1"]
+
+
+def test_merged_does_not_take_the_pick_from_the_flows_copy() -> None:
+    flow = {**opts(alone=("z1",)), PICK_KEY: "switch.old"}
+    assert PICK_KEY not in merged(flow, opts())
+    current = {**opts(), PICK_KEY: "switch.now"}
+    assert merged(flow, current)[PICK_KEY] == "switch.now"
+
+
+def test_the_forms_keep_the_pick_when_they_store_something_else() -> None:
+    row = ROW["wait_min"]
+    before = {**CANON, PICK_KEY: "switch.a"}
+    after = apply_form(before, row.step, {row.key: moved(row)})
+    assert after[PICK_KEY] == "switch.a"
+    assert apply_form(after, Step.GENERAL, {LEVEL: LEVEL_ADVANCED})[PICK_KEY] == "switch.a"
+    assert restore_advanced(after)[PICK_KEY] == "switch.a"
+    assert meaningful(after)[PICK_KEY] == "switch.a"
+
+
+def test_the_pick_is_not_a_form_field_and_no_step_shows_it() -> None:
+    assert PICK_KEY not in {item.key for item in FIELDS}
+    for step in Step:
+        assert PICK_KEY not in form_values({**CANON, PICK_KEY: "switch.a"}, step)

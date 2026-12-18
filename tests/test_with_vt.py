@@ -1048,3 +1048,107 @@ async def test_the_entities_change_nothing_in_vt(world: World) -> None:
     own = dr.async_entries_for_config_entry(dr.async_get(world.hass), world.plugin_entry.entry_id)
     assert len(own) == 1  # the plugin's own device, and no VT device carries its entry
     assert own[0].identifiers == {(DOMAIN, world.plugin_entry.entry_id)}
+
+
+# --- the repairs beside the real VT (E3b, plan-0.1-e3 §8.5, §8.8, §8.9) ---------------------------
+
+
+def plugin_issues(world: World) -> dict[str, Any]:
+    from homeassistant.helpers import issue_registry as ir
+
+    registry = ir.async_get(world.hass)
+    return {iid: issue for (domain, iid), issue in registry.issues.items() if domain == DOMAIN}
+
+
+async def test_a_healthy_house_beside_vt_raises_no_repair_after_the_hold(world: World) -> None:
+    from custom_components.vtherm_fine_grained_demand.issues import VT_HOLD
+
+    await world.vt_house()
+    await world.plugin()
+    await world.advance(VT_HOLD.raise_s + 300, step=60)
+    assert world.snap.registration is Registration.REGISTERED
+    assert world.snap.central.boiler_source is BoilerSource.FOUND
+    assert plugin_issues(world) == {}
+
+
+async def turn_vts_central_boiler_off(world: World) -> None:
+    """In VT's central configuration, then VT reloads: its boiler sensor is no longer provided."""
+    central = world.entries[CENTRAL]
+    world.hass.config_entries.async_update_entry(
+        central, data={**central.data, "use_central_boiler_feature": False}
+    )
+    await world.reload_vt()
+    await world.advance(30)
+
+
+async def test_vts_boiler_sensor_left_over_after_its_feature_is_turned_off_is_missing(
+    world: World,
+) -> None:
+    from custom_components.vtherm_fine_grained_demand.issues import VT_HOLD
+
+    await world.vt_house()
+    registry = er.async_get(world.hass)
+    entry = registry.async_get(BOILER_SENSOR)
+    assert entry is not None  # VT's own entry, enabled
+    await turn_vts_central_boiler_off(world)
+    left = world.hass.states.get(BOILER_SENSOR)
+    assert registry.async_get(BOILER_SENSOR) is not None  # the registry entry stays ...
+    assert left is not None
+    assert left.state == "unavailable"  # ... as Home Assistant's placeholder, not a sensor
+    assert left.attributes.get("restored") is True
+    await world.plugin()
+    await world.advance(VT_HOLD.raise_s + 120, step=60)
+    central = world.snap.central
+    assert central.boiler_source is BoilerSource.MISSING
+    assert central.boiler is BoilerState.MISSING
+    issue = plugin_issues(world)["boiler_missing"]
+    assert issue.is_fixable is True
+    assert issue.translation_key == "boiler_missing"
+
+
+async def test_the_pick_is_used_beside_vt_and_vts_own_sensor_wins_when_it_is_back(
+    world: World,
+) -> None:
+    from homeassistant.components.repairs import repairs_flow_manager
+
+    from custom_components.vtherm_fine_grained_demand.issues import VT_HOLD
+
+    await world.vt_house()
+    await turn_vts_central_boiler_off(world)
+    entry = await world.plugin()
+    await world.advance(VT_HOLD.raise_s + 120, step=60)
+    assert "boiler_missing" in plugin_issues(world)
+    vt_before = {
+        e.entry_id: (dict(e.data), dict(e.options))
+        for e in world.hass.config_entries.async_entries(VT)
+    }
+    assert await async_setup_component(world.hass, "repairs", {})
+    manager = repairs_flow_manager(world.hass)
+    flow = await manager.async_init(DOMAIN, context={"issue_id": "boiler_missing"})
+    assert flow["type"] is FlowResultType.FORM
+    done = await manager.async_configure(flow["flow_id"], {"entity_id": BOILER})
+    assert done["type"] is FlowResultType.CREATE_ENTRY
+    await world.hass.async_block_till_done()
+    assert entry.options["boiler_entity_id"] == BOILER  # the test's own boolean, a switch's twin
+    assert "boiler_missing" not in plugin_issues(world)
+    await world.advance(120, step=60)
+    assert world.snap.central.boiler_source is BoilerSource.PICKED
+    assert world.snap.central.boiler_entity_id == BOILER
+    assert world.snap.central.boiler is BoilerState.OFF
+    attrs = plugin_state(world, "binary_sensor", "heat_call").attributes
+    assert attrs["vt_boiler_source"] == BoilerSource.PICKED.value
+    assert {  # the pick wrote nothing of VT's
+        e.entry_id: (dict(e.data), dict(e.options))
+        for e in world.hass.config_entries.async_entries(VT)
+    } == vt_before
+    # VT's central boiler is turned on again: its own sensor is there and wins over the pick
+    central = world.entries[CENTRAL]
+    world.hass.config_entries.async_update_entry(
+        central, data={**central.data, "use_central_boiler_feature": True}
+    )
+    await world.reload_vt()
+    await world.advance(120, step=60)
+    again = world.snap.central
+    assert again.boiler_source is BoilerSource.FOUND
+    assert again.boiler_entity_id == BOILER_SENSOR
+    assert entry.options["boiler_entity_id"] == BOILER  # kept: nothing clears a pick in 0.1
