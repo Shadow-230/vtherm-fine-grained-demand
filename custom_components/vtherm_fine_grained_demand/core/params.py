@@ -102,8 +102,8 @@ class CheckParams:
     """A zone's run and asking times start again once its run time exceeds this (G36's 400
     hours). Draft until P3."""
     rogue_on: float = 0.95
-    """A zone's demand above which it starts asking for the check (G36's reset request, valve over
-    95 %). Standard."""
+    """A zone's demand at or above which it starts asking for the check (G36's reset request,
+    valve over 95 %). Standard."""
     rogue_off: float = 0.85
     """…and under which it stops (G36's 85 %). Standard."""
     never_s: float = 7200.0
@@ -156,7 +156,7 @@ _CHECK_RANGES: dict[str, tuple[float, float]] = {
     "rogue_min_run_s": (0.0, 3600000.0),
     "rogue_reset_run_s": (3600.0, 3600000.0),
     "rogue_on": (0.5, 1.0),
-    "rogue_off": (0.0, 1.0),
+    "rogue_off": (0.5, 1.0),
     "never_s": (600.0, 86400.0),
 }
 
