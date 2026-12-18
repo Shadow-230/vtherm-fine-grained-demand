@@ -1,0 +1,342 @@
+"""The criteria the plugin's values are judged by (O6 and the plan's §5.4), and D-12's rule for
+replacing a draft value.
+
+A criterion that ``vt_count`` fails as well, in the same house and weather, is a **house finding**
+(D-22): reported, not held against the plugin's values. NEEDLESS, GAS and FLAGS compare with or
+read the plugin's own run, so they never are.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import StrEnum
+
+from .metrics import (
+    COMFORT_K,
+    COMFORT_S,
+    GAS_TOLERANCE,
+    NEEDLESS_TOLERANCE,
+    RunMetrics,
+    ZoneMetrics,
+    exceeds,
+    reaches,
+)
+from .model import House
+
+BYPASS_S_PER_START = 10.0
+"""A call may start on a shut system this long before it counts (VT's own lag)."""
+REFERENCE_HOUSES = ("ref_vt_2345", "ref_floor_relay")
+COMFORT_WORSE_SHARE = 0.05
+COMFORT_WORSE_S = 60.0
+COMFORT_WORSE_K = 0.05
+GAIN_SHARE = 0.10
+
+
+class Criterion(StrEnum):
+    SERVED = "served"
+    COMFORT = "comfort"
+    NO_BYPASS = "no_bypass"
+    NEEDLESS = "needless"
+    FLICKER = "flicker"
+    GAS = "gas"
+    FLAGS = "flags"
+    REFERENCE = "reference"
+
+
+@dataclass(frozen=True, slots=True)
+class Verdict:
+    criterion: Criterion
+    passed: bool
+    house_finding: bool
+    detail: str
+
+
+def _healthy(house: House) -> set[str]:
+    return {zone.name for zone in house.zones if not zone.broken}
+
+
+def _comfort_faults(run: RunMetrics, house: House) -> list[str]:
+    healthy = _healthy(house)
+    return [
+        f"zone '{z.name}': {z.longest_cold_s:.0f} s more than {COMFORT_K} K short "
+        f"(limit {COMFORT_S:.0f} s)"
+        for z in run.zones
+        if z.name in healthy and exceeds(z.longest_cold_s, COMFORT_S)
+    ]
+
+
+def _served_faults(run: RunMetrics, house: House) -> list[str]:
+    healthy = _healthy(house)
+    return [
+        f"zone '{z.name}': {z.served} of {z.episodes} episodes served "
+        f"(worst wait {z.worst_wait_s:.0f} s)"
+        for z in run.zones
+        if z.name in healthy and z.served < z.episodes
+    ]
+
+
+def _bypass_faults(run: RunMetrics, own: bool) -> list[str]:
+    limit = BYPASS_S_PER_START * run.call_starts
+    fire = run.bypass_fire_fgd_s if own else run.bypass_fire_defer_s
+    unopen = run.call_unopen_fgd_s if own else run.call_unopen_defer_s
+    faults = []
+    if exceeds(fire, limit):
+        faults.append(f"burner fired {fire:.0f} s with no zone open (limit {limit:.0f} s)")
+    if exceeds(unopen, limit):
+        faults.append(f"call on {unopen:.0f} s with no zone open (limit {limit:.0f} s)")
+    return faults
+
+
+def _flicker_faults(run: RunMetrics, own: bool) -> list[str]:
+    faults = [
+        f"zone '{z.name}': {z.chatter} request spells under the chatter limit"
+        for z in run.zones
+        if z.chatter > 0
+    ]
+    spells = run.short_spells_fgd if own else run.short_spells_defer
+    if spells > 0:
+        faults.append(f"{spells} call spells under the chatter limit")
+    return faults
+
+
+def _needless_total(run: RunMetrics) -> float:
+    return run.needless_fgd_s + run.needless_defer_s
+
+
+def _same_cell(fgd: RunMetrics, baselines: Mapping[str, RunMetrics]) -> None:
+    for name, base in baselines.items():
+        for field_name in ("house", "weather", "pi_hold", "tpi_vt", "seed"):
+            if getattr(base, field_name) != getattr(fgd, field_name):
+                raise ValueError(
+                    f"baseline '{name}': {field_name} = {getattr(base, field_name)!r} — the run "
+                    f"judged has {getattr(fgd, field_name)!r}"
+                )
+
+
+def comfort_baselines(baselines: Mapping[str, RunMetrics], house: House) -> tuple[str, ...]:
+    """The baselines that keep the comfort criterion, in the mapping's order."""
+    return tuple(name for name, run in baselines.items() if not _comfort_faults(run, house))
+
+
+def better_baseline(baselines: Mapping[str, RunMetrics], house: House) -> str:
+    """The baseline with the least gas among those that keep the comfort criterion; ``vt_count``
+    when none does (D-9)."""
+    keeping = comfort_baselines(baselines, house)
+    if not keeping:
+        if "vt_count" not in baselines:
+            raise ValueError("no baseline keeps the comfort criterion and 'vt_count' is missing")
+        return "vt_count"
+    return min(keeping, key=lambda name: baselines[name].gas_kwh)
+
+
+def _verdict(criterion: Criterion, faults: list[str], also: bool, none: str) -> Verdict:
+    if not faults:
+        return Verdict(criterion, True, False, none)
+    return Verdict(criterion, False, also, "; ".join(faults))
+
+
+def judge(
+    fgd: RunMetrics, baselines: Mapping[str, RunMetrics], house: House
+) -> tuple[Verdict, ...]:
+    """The plugin's run against the criteria, with the baselines of the same house, weather,
+    ``pi_hold``, ``tpi_vt`` and seed. ``ValueError`` when a baseline is of another cell, or when
+    ``vt_count`` is missing."""
+    _same_cell(fgd, baselines)
+    if "vt_count" not in baselines:
+        raise ValueError("the baselines have no 'vt_count'")
+    ref = baselines["vt_count"]
+    verdicts: list[Verdict] = []
+
+    served = _served_faults(fgd, house)
+    verdicts.append(
+        _verdict(
+            Criterion.SERVED,
+            served,
+            bool(served) and bool(_served_faults(ref, house)),
+            "every servable episode served",
+        )
+    )
+    comfort = _comfort_faults(fgd, house)
+    verdicts.append(
+        _verdict(
+            Criterion.COMFORT,
+            comfort,
+            bool(comfort) and bool(_comfort_faults(ref, house)),
+            "no zone more than 0.5 K short for over an hour",
+        )
+    )
+    bypass = _bypass_faults(fgd, True)
+    verdicts.append(
+        _verdict(
+            Criterion.NO_BYPASS,
+            bypass,
+            bool(bypass) and bool(_bypass_faults(ref, False)),
+            "no call or burn on a shut system beyond the tolerance",
+        )
+    )
+
+    keeping = comfort_baselines(baselines, house)
+    pool = keeping if keeping else ("vt_count",)
+    lowest = min(_needless_total(baselines[name]) for name in pool)
+    share, seconds = NEEDLESS_TOLERANCE
+    allowed = lowest + max(share * lowest, seconds)
+    needless: list[str] = []
+    if exceeds(fgd.needless_fgd_s, allowed):
+        needless.append(
+            f"{fgd.needless_fgd_s:.0f} s of needless call against {lowest:.0f} s of the "
+            f"baselines that keep comfort (allowed {allowed:.0f} s)"
+        )
+    verdicts.append(_verdict(Criterion.NEEDLESS, needless, False, "no more needless call"))
+
+    flicker = _flicker_faults(fgd, True)
+    verdicts.append(
+        _verdict(
+            Criterion.FLICKER,
+            flicker,
+            bool(flicker) and bool(_flicker_faults(ref, False)),
+            "no chatter",
+        )
+    )
+
+    better = better_baseline(baselines, house)
+    gas_limit = (1.0 + GAS_TOLERANCE) * baselines[better].gas_kwh
+    gas: list[str] = []
+    if exceeds(fgd.gas_kwh, gas_limit):
+        gas.append(
+            f"{fgd.gas_kwh:.2f} kWh of gas against {baselines[better].gas_kwh:.2f} kWh of "
+            f"'{better}' (allowed {gas_limit:.2f} kWh)"
+        )
+    verdicts.append(_verdict(Criterion.GAS, gas, False, f"no more gas than '{better}'"))
+
+    flagged = {name for name, found in fgd.flags.items() if found}
+    flags: list[str] = []
+    for zone in house.zones:
+        if not zone.broken and zone.name in flagged:
+            names = ", ".join(reason for reason, _ in fgd.flags[zone.name])
+            flags.append(f"zone '{zone.name}' is healthy but flagged ({names})")
+        if zone.broken and zone.name not in flagged:
+            flags.append(f"zone '{zone.name}' is broken and not flagged")
+    verdicts.append(_verdict(Criterion.FLAGS, flags, False, "the flags are right"))
+
+    verdicts.append(_reference(fgd, house, verdicts))
+    return tuple(verdicts)
+
+
+def _reference(fgd: RunMetrics, house: House, verdicts: list[Verdict]) -> Verdict:
+    if house.name not in REFERENCE_HOUSES:
+        return Verdict(Criterion.REFERENCE, True, False, "not a reference house")
+    faults = [
+        f"{verdict.criterion.value} fails: {verdict.detail}"
+        for verdict in verdicts
+        if not verdict.passed and not verdict.house_finding
+    ]
+    if house.name == "ref_vt_2345" and fgd.warm_starts_fgd > 0:
+        faults.append(f"{fgd.warm_starts_fgd} calls started with every open zone at its setpoint")
+    if house.name == "ref_floor_relay":
+        limit = BYPASS_S_PER_START * fgd.call_starts
+        if exceeds(fgd.solo_unopen_fgd_s, limit):
+            faults.append(
+                f"{fgd.solo_unopen_fgd_s:.0f} s of call while the floor asked alone and was shut "
+                f"(limit {limit:.0f} s)"
+            )
+    return _verdict(Criterion.REFERENCE, faults, False, "the reference holds")
+
+
+# --- D-12: the rule for a value ----------------------------------------------------------
+
+type Key = tuple[str, str, str, bool, bool, int]
+
+
+@dataclass(frozen=True, slots=True)
+class Comparison:
+    """A draft's runs against another value's, over the same cells (D-12 (2) and (3); (1), every
+    criterion passing, is judged apart by ``judge``)."""
+
+    comfort_ok: bool
+    worsened: tuple[str, ...]
+    """Each comfort measure worse by more than its tolerance, with the figures."""
+    needless_draft_s: float
+    needless_other_s: float
+    gain_s: float
+    """The mean over the seeds of what the other value saves, s."""
+    gain_share: float
+    seed_spread_s: float
+    """The largest difference between the seeds' gains, s."""
+    gain: bool
+    replaces: bool
+    """``comfort_ok`` and ``gain``."""
+
+
+def _key(run: RunMetrics) -> Key:
+    return (run.house, run.weather, run.variant, run.pi_hold, run.tpi_vt, run.seed)
+
+
+def _index(runs: Sequence[RunMetrics], what: str) -> dict[Key, RunMetrics]:
+    found: dict[Key, RunMetrics] = {}
+    for run in runs:
+        key = _key(run)
+        if key in found:
+            raise ValueError(f"{what}: two runs for {key!r}")
+        found[key] = run
+    return found
+
+
+def _zone_worse(key: Key, draft: ZoneMetrics, other: ZoneMetrics) -> list[str]:
+    worse: list[str] = []
+    measures = (
+        ("short_01_s", draft.short_01_s, other.short_01_s, COMFORT_WORSE_S),
+        ("short_05_s", draft.short_05_s, other.short_05_s, COMFORT_WORSE_S),
+        ("worst_k", draft.worst_k, other.worst_k, COMFORT_WORSE_K),
+        ("longest_cold_s", draft.longest_cold_s, other.longest_cold_s, COMFORT_WORSE_S),
+        ("worst_wait_s", draft.worst_wait_s, other.worst_wait_s, COMFORT_WORSE_S),
+    )
+    for name, before, after, absolute in measures:
+        tolerance = max(COMFORT_WORSE_SHARE * before, absolute)
+        if exceeds(after - before, tolerance):
+            worse.append(
+                f"{key[0]}/{key[1]}/{key[2]}/seed {key[5]} zone '{draft.name}': {name} "
+                f"{before:.2f} -> {after:.2f} (tolerance {tolerance:.2f})"
+            )
+    return worse
+
+
+def compare(draft: Sequence[RunMetrics], other: Sequence[RunMetrics]) -> Comparison:
+    """D-12 on the plugin's runs of a draft value and of another, over the same cells: comfort no
+    worse than the draft's by more than max(5 %, 60 s or 0.05 K) in any measure of any zone, and a
+    gain in the total ``needless_fgd_s`` of at least 10 % that is also over the seed spread (the
+    largest difference between the seeds' gains). ``ValueError`` when the cells differ."""
+    before = _index(draft, "draft")
+    after = _index(other, "other")
+    if before.keys() != after.keys():
+        raise ValueError("the draft's and the other value's runs are not over the same cells")
+    worsened: list[str] = []
+    per_seed: dict[int, list[float]] = {}
+    for key, run in before.items():
+        twin = after[key]
+        twins = {z.name: z for z in twin.zones}
+        for zone in run.zones:
+            worsened.extend(_zone_worse(key, zone, twins[zone.name]))
+        pair = per_seed.setdefault(key[5], [0.0, 0.0])
+        pair[0] += run.needless_fgd_s
+        pair[1] += twin.needless_fgd_s
+    seeds = len(per_seed)
+    draft_total = sum(pair[0] for pair in per_seed.values())
+    other_total = sum(pair[1] for pair in per_seed.values())
+    gains = [pair[0] - pair[1] for pair in per_seed.values()]
+    mean_gain = sum(gains) / seeds if seeds else 0.0
+    spread = max(gains) - min(gains) if gains else 0.0
+    share = mean_gain / (draft_total / seeds) if draft_total > 0.0 else 0.0
+    gain = draft_total > 0.0 and reaches(share, GAIN_SHARE) and exceeds(mean_gain, spread)
+    comfort_ok = not worsened
+    return Comparison(
+        comfort_ok,
+        tuple(worsened),
+        draft_total,
+        other_total,
+        mean_gain,
+        share,
+        spread,
+        gain,
+        comfort_ok and gain,
+    )
