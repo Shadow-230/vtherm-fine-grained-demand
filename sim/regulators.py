@@ -105,8 +105,9 @@ def actuator_step(
     ``travel_s``) while the relay powers it (a command over 0) and falls by the same while not;
     it passes max(0, (h - d) / (1 - d)) of the flow, d = ``dead_s`` / (``dead_s`` + ``travel_s``),
     so a pulse shorter than ``dead_s`` passes none. The state h lives in ``history`` (one entry,
-    ``(t_s, h)``): the first step starts from ``position`` taken as the flow position (h = d + (1
-    - d) * position). ``t_s`` is otherwise unused."""
+    ``(t_s, h)``): the first step starts from ``position`` taken as the flow position: a closed
+    actuator (``position`` 0 or less) starts cold, h = 0, an open one at h = d + (1 - d) *
+    position. ``t_s`` is otherwise unused."""
     if actuator is Actuator.DIRECT:
         return command
     if actuator is Actuator.TRV:
@@ -116,7 +117,10 @@ def actuator_step(
         )
     total = dead_s + travel_s
     share = dead_s / total
-    state = history[-1][1] if history else share + (1.0 - share) * position
+    if history:
+        state = history[-1][1]
+    else:
+        state = share + (1.0 - share) * position if position > 0.0 else 0.0
     state = min(1.0, state + dt_s / total) if command > 0.0 else max(0.0, state - dt_s / total)
     history.clear()
     history.append((t_s + dt_s, state))
