@@ -546,7 +546,11 @@ async def test_a_link_with_a_unique_id_that_raises_is_returned_unregistered(
     assert await link.refresh_state() is False
 
 
-@pytest.mark.parametrize("unique_id", [5, None, 1.5, ["z1"], b"z1", object()], ids=repr)
+@pytest.mark.parametrize(
+    "unique_id",
+    [5, None, 1.5, ["z1"], b"z1", pytest.param(object(), id="object")],
+    ids=repr,
+)
 async def test_a_link_with_a_unique_id_that_is_not_a_text_is_not_registered(
     hass: HomeAssistant, unique_id: Any
 ) -> None:

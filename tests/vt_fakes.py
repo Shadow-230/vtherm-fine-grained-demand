@@ -22,7 +22,16 @@ VT_DOMAIN = "versatile_thermostat"
 """VT's domain (an interface fact)."""
 API_KEY = "vtherm_api"
 """The key under which VT stores its API in ``hass.data[VT_DOMAIN]`` (an interface fact)."""
-ABSENT: Any = object()
+
+
+class _Absent:
+    """The marker's type: a stable repr, so a parametrization's ids are the same in every worker."""
+
+    def __repr__(self) -> str:
+        return "ABSENT"
+
+
+ABSENT: Any = _Absent()
 """An optional property the double does not have at all."""
 
 

@@ -202,8 +202,8 @@ async def test_a_manager_whose_is_on_is_false_leaves_off_off(hass: HomeAssistant
 
 @pytest.mark.parametrize(
     "manager",
-    [[], ["is_on", None], "is_on: None", "", 5, None, True, {}, {"other": None}, {"is_on": "x"}],
-    ids=repr,
+    [[], ["is_on", None], "is_on: None", "", 5, None, True, {"is_on": "x"}],
+    ids=["list", "list_pair", "text", "empty_text", "int", "none", "true", "is_on_text"],
 )
 async def test_a_manager_attribute_that_is_not_a_dict_with_a_null_is_on_is_ignored(
     hass: HomeAssistant, manager: object
@@ -213,6 +213,18 @@ async def test_a_manager_attribute_that_is_not_a_dict_with_a_null_is_on_is_ignor
     central = read_central(hass)
     assert central.boiler is BoilerState.OFF
     assert central.boiler_on is False
+
+
+@pytest.mark.parametrize("manager", [{}, {"other": None}], ids=["empty", "other_key"])
+async def test_a_manager_dict_without_an_is_on_key_is_unknown(
+    hass: HomeAssistant, manager: dict[str, object]
+) -> None:
+    """VT publishes ``is_on`` whenever the manager is there: a dict without it is not VT's known
+    format, so the state is not trusted (taken by the main session: the cautious reading)."""
+    boiler(hass, "off", central_boiler_manager=manager)
+    central = read_central(hass)
+    assert central.boiler is BoilerState.UNKNOWN
+    assert central.boiler_on is None
 
 
 async def test_the_states_unavailable_and_unknown_come_before_the_attributes(

@@ -264,7 +264,7 @@ async def test_a_runtime_that_has_not_started_answers_vt_decides(home: Home) -> 
     assert runtime.snapshot is None
     assert runtime.failed is False
     assert runtime.answer is not None
-    assert runtime.answer.outcome is Outcome.DEFER
+    assert runtime.answer is Outcome.DEFER
     await runtime.async_stop()
 
 
@@ -276,7 +276,7 @@ async def test_with_no_vt_the_answer_is_vt_decides_and_vt_unknown(home: Home) ->
     assert snapshot.central.vt_loaded is False
     assert snapshot.registration is Registration.WAITING
     assert snapshot.zones == ()
-    assert runtime.answer.outcome is Outcome.DEFER
+    assert runtime.answer is Outcome.DEFER
     assert runtime.failed is False
     assert VT_DOMAIN not in home.hass.data
 
@@ -304,10 +304,10 @@ async def test_a_zone_that_is_ready_and_fresh_starts_closed_then_asks_for_heat(
     assert snap(runtime).decision.reason is HouseReason.STARTING
     await home.advance(300)
     assert snap(runtime).decision.reason is HouseReason.STARTING
-    assert runtime.answer.outcome is Outcome.DEFER
+    assert runtime.answer is Outcome.DEFER
     await home.advance(420)
     assert snap(runtime).decision.outcome is Outcome.HEAT
-    assert runtime.answer.outcome is Outcome.HEAT
+    assert runtime.answer is Outcome.HEAT
     assert view(runtime, "z1").problem is None
     assert view(runtime, "z1").linked is True
 
@@ -370,7 +370,7 @@ async def test_the_entry_set_up_through_home_assistant_runs_without_vt(
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.state is ConfigEntryState.NOT_LOADED
-    assert runtime.answer.outcome is Outcome.DEFER
+    assert runtime.answer is Outcome.DEFER
     assert hass.data.get(NOTIFY_KEY) is None
 
 
@@ -586,7 +586,7 @@ async def test_stopped_with_every_zone_obeying_is_idle_vt_stopped(home: Home) ->
     runtime = await ready_house(home, "Stopped")
     assert snap(runtime).decision.outcome is Outcome.IDLE
     assert snap(runtime).decision.reason is HouseReason.VT_STOPPED
-    assert runtime.answer.outcome is Outcome.IDLE
+    assert runtime.answer is Outcome.IDLE
 
 
 async def test_stopped_with_a_zone_that_ignores_the_central_mode_is_vt_decides(
@@ -810,7 +810,7 @@ async def test_vt_reloading_a_zone_defers_meanwhile_and_recovers(home: Home) -> 
     assert view(runtime, "z1").problem is Problem.UNLINKED
     assert snap(runtime).decision.outcome is Outcome.DEFER
     await home.advance(60)
-    assert runtime.answer.outcome is Outcome.DEFER
+    assert runtime.answer is Outcome.DEFER
     home.link("z1")
     await home.advance(3 * 3600)
     assert view(runtime, "z1").problem is None
@@ -854,7 +854,7 @@ async def test_a_wrong_house_setting_defers_with_bad_params_and_raises_nothing(
     assert snap(runtime).decision.outcome is Outcome.DEFER
     assert snap(runtime).decision.reason is HouseReason.BAD_PARAMS
     assert runtime.failed is False
-    assert runtime.answer.outcome is Outcome.DEFER
+    assert runtime.answer is Outcome.DEFER
 
 
 async def test_a_wrong_zone_setting_blocks_every_zone_and_defers(home: Home) -> None:
@@ -995,7 +995,7 @@ async def test_a_failing_read_defers_logs_error_once_and_recovers(
     with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
         await home.advance(90)
     assert runtime.failed is True
-    assert runtime.answer.outcome is Outcome.DEFER
+    assert runtime.answer is Outcome.DEFER
     assert runtime.snapshot is before
     assert calls.calls >= 3
     errors = [m for m in messages(caplog, logging.ERROR) if "evaluation failed" in m]
@@ -1004,7 +1004,7 @@ async def test_a_failing_read_defers_logs_error_once_and_recovers(
     await home.advance(30)
     assert runtime.failed is False
     assert runtime.snapshot is not before
-    assert runtime.answer.outcome in (Outcome.HEAT, Outcome.DEFER)
+    assert runtime.answer in (Outcome.HEAT, Outcome.DEFER)
     assert len([m for m in messages(caplog, logging.ERROR) if "evaluation failed" in m]) == 1
 
 
@@ -1031,7 +1031,7 @@ async def test_a_failure_before_any_snapshot_answers_vt_decides(home: Home) -> N
         await runtime.async_start()
     assert runtime.failed is True
     assert runtime.snapshot is None
-    assert runtime.answer.outcome is Outcome.DEFER
+    assert runtime.answer is Outcome.DEFER
 
 
 async def test_a_listener_that_raises_does_not_stop_the_others(home: Home) -> None:
@@ -1368,6 +1368,25 @@ async def test_the_totals_are_scheduled_for_saving_after_an_evaluation(
     assert set(hass_storage[STORE_KEY]["data"]["zones"]) == {"z1"}
 
 
+async def test_the_totals_reach_the_store_while_running_not_only_at_stop(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    """With an evaluation every 30 s, a save that is only delayed is put off at each evaluation and
+    never happens (Home Assistant's ``Store.async_delay_save``): the totals must be written at
+    least every ``SAVE_DELAY_S`` of running, not only at stop (a crash would lose them)."""
+    home.vt()
+    home.add_zone("z1", on_percent=1.0)
+    await home.start()
+    home.link("z1")
+    await home.advance(SAVE_DELAY_S + 120)
+    assert STORE_KEY in hass_storage  # before any stop
+    first = hass_storage[STORE_KEY]["data"]["zones"]["z1"]
+    assert set(first) >= {"run_s", "asked_s", "no_rule_s", "unopened_s"}
+    await home.advance(SAVE_DELAY_S + 60)
+    second = hass_storage[STORE_KEY]["data"]["zones"]["z1"]
+    assert second["run_s"] > first["run_s"]
+
+
 async def test_a_save_that_fails_at_stop_warns_and_stop_returns(
     home: Home, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1378,7 +1397,7 @@ async def test_a_save_that_fails_at_stop_warns_and_stop_returns(
     with patch.object(Store, "async_save", AsyncMock(side_effect=OSError("disk full"))):
         await runtime.async_stop()
     assert [m for m in messages(caplog, logging.WARNING) if "could not be saved" in m]
-    assert runtime.answer.outcome is Outcome.DEFER
+    assert runtime.answer is Outcome.DEFER
 
 
 async def test_a_delayed_save_firing_after_stop_never_raises(
@@ -1463,11 +1482,11 @@ async def test_after_stop_the_answer_is_vt_decides_even_with_a_snapshot_that_sai
     runtime = await home.start()
     home.link("z1")
     await home.advance(720)
-    assert runtime.answer.outcome is Outcome.HEAT
+    assert runtime.answer is Outcome.HEAT
     await runtime.async_stop()
     assert runtime.snapshot is not None
     assert runtime.snapshot.decision.outcome is Outcome.HEAT
-    assert runtime.answer.outcome is Outcome.DEFER
+    assert runtime.answer is Outcome.DEFER
 
 
 async def test_stopping_twice_is_no_error(home: Home) -> None:
@@ -1475,7 +1494,7 @@ async def test_stopping_twice_is_no_error(home: Home) -> None:
     runtime = await home.start()
     await runtime.async_stop()
     await runtime.async_stop()
-    assert runtime.answer.outcome is Outcome.DEFER
+    assert runtime.answer is Outcome.DEFER
     assert home.api.unregistered.count(MANAGER_NAME) >= 1
 
 
@@ -1483,7 +1502,7 @@ async def test_stopping_a_runtime_that_never_started_is_no_error(home: Home) -> 
     runtime = home.make()
     await runtime.async_stop()
     await runtime.async_stop()
-    assert runtime.answer.outcome is Outcome.DEFER
+    assert runtime.answer is Outcome.DEFER
 
 
 async def test_a_notify_set_by_a_newer_runtime_is_not_cleared_by_the_older_one(
@@ -1527,7 +1546,7 @@ async def test_the_runtime_survives_vt_removing_its_api(home: Home) -> None:
     del home.hass.data[VT_DOMAIN]
     await home.advance(60)
     assert runtime.failed is False
-    assert runtime.answer.outcome in (Outcome.DEFER, Outcome.HEAT)
+    assert runtime.answer in (Outcome.DEFER, Outcome.HEAT)
 
 
 async def test_vt_leaving_the_components_is_vt_decides(home: Home) -> None:

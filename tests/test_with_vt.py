@@ -274,7 +274,7 @@ async def test_the_plugin_set_up_before_vt_registers_when_vt_loads(world: World)
     # VT is not there: a state, not a failure; the plugin has not created VT's API
     assert world.snap.registration is Registration.WAITING
     assert world.snap.decision.reason is HouseReason.VT_UNKNOWN
-    assert world.runtime.answer.outcome is Outcome.DEFER
+    assert world.runtime.answer is Outcome.DEFER
     assert VT not in world.hass.data
     assert vtherm_api_hass() is None
     await world.vt_house()
@@ -452,7 +452,7 @@ async def test_cool_only_leaves_the_decision_to_vt(world: World) -> None:
     await world.advance(900)
     assert world.snap.central.central_mode == "Cool only"
     assert world.snap.decision.outcome is Outcome.DEFER
-    assert world.runtime.answer.outcome is Outcome.DEFER
+    assert world.runtime.answer is Outcome.DEFER
 
 
 # --- negative: what VT or the data get wrong ------------------------------------------------------
@@ -468,7 +468,7 @@ async def test_a_zone_whose_sensor_is_unavailable_is_stale_and_asks_nothing(worl
     await world.advance(60)
     assert world.zone(ZONE_A).problem is Problem.STALE
     assert world.zone(ZONE_A).result.request == 0.0
-    assert world.runtime.answer.outcome is not Outcome.HEAT
+    assert world.runtime.answer is not Outcome.HEAT
 
 
 async def test_a_counted_zone_vt_never_built_keeps_the_gate_closed(world: World) -> None:
@@ -484,7 +484,7 @@ async def test_a_counted_zone_vt_never_built_keeps_the_gate_closed(world: World)
     assert world.zone("zone_c").linked is False
     assert world.zone("zone_c").problem is Problem.UNLINKED
     # one zone in the house cannot be judged: the plugin does not say "heat"
-    assert world.runtime.answer.outcome is Outcome.DEFER
+    assert world.runtime.answer is Outcome.DEFER
 
 
 async def test_a_zone_vt_has_unloaded_is_unlinked_and_the_answer_is_defer(world: World) -> None:
@@ -498,7 +498,7 @@ async def test_a_zone_vt_has_unloaded_is_unlinked_and_the_answer_is_defer(world:
     await world.advance(30)
     assert ZONE_A not in links(world.hass)
     assert world.zone(ZONE_A).linked is False
-    assert world.runtime.answer.outcome is Outcome.DEFER
+    assert world.runtime.answer is Outcome.DEFER
     assert await world.hass.config_entries.async_setup(world.entries[ZONE_A].entry_id)
     await world.hass.async_block_till_done()
     await world.advance(30)
@@ -695,7 +695,7 @@ async def test_while_vt_reloads_the_answer_is_defer(world: World) -> None:
     await world.hass.async_block_till_done()
     await world.advance(30)
     assert len(links(world.hass)) == 0
-    assert world.runtime.answer.outcome is Outcome.DEFER
+    assert world.runtime.answer is Outcome.DEFER
     assert world.snap.decision.outcome is not Outcome.HEAT
 
 
@@ -764,4 +764,4 @@ async def test_unticking_the_counted_thermostat_leaves_no_zone_counted(world: Wo
     assert world.snap.zones == ()
     assert ZONE_A in world.snap.others
     assert world.snap.decision.reason is HouseReason.NO_ZONE_DATA
-    assert world.runtime.answer.outcome is Outcome.DEFER
+    assert world.runtime.answer is Outcome.DEFER
