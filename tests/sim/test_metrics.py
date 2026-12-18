@@ -375,25 +375,63 @@ def test_a_call_while_one_open_zone_is_clearly_short_is_not_needless(house: Hous
     assert metrics.needless_defer_s == 0.0
 
 
-def test_a_call_while_one_asking_zone_is_clearly_short_is_not_needless(house: House):
-    """Shut but asking: the call is what it needs to be opened for."""
+@pytest.mark.parametrize("source", ["fgd", "vt"])
+def test_a_call_while_a_shut_zone_that_is_short_has_demand_is_not_needless(
+    house: House, source: str
+):
+    """Shut but with demand as VT reads it: the call is what it needs to be opened for, and the
+    same for every source (not the plugin's own request)."""
     series = quiet(Series(house)).add(
-        10, called=True, short={"a": 0.125}, asked={"a": True}, requests={"a": 0.5}
+        10, called=True, source=source, short={"a": 0.125}, demand={"a": 0.25}
     )
     metrics = quiet(series).result()
     assert metrics.needless_fgd_s == 0.0
+    assert metrics.needless_defer_s == 0.0
 
 
-def test_a_short_zone_that_is_shut_and_asks_for_nothing_does_not_need_the_call(house: House):
-    series = quiet(Series(house)).add(10, called=True, short={"a": 1.0})
+@pytest.mark.parametrize("source", ["fgd", "vt"])
+def test_the_demand_counts_whatever_the_plugin_asked(house: House, source: str):
+    """The plugin's own flags and requests are no part of it: a baseline has none."""
+    series = quiet(Series(house)).add(
+        10,
+        called=True,
+        source=source,
+        short={"a": 0.125},
+        demand={"a": 0.25},
+        asked={"a": False},
+        requests={"a": 0.0},
+    )
     metrics = quiet(series).result()
-    assert metrics.needless_fgd_s == 100.0
+    assert metrics.needless_fgd_s + metrics.needless_defer_s == 0.0
+
+
+@pytest.mark.parametrize(("source", "own", "other"), [("fgd", 100.0, 0.0), ("vt", 0.0, 100.0)])
+def test_a_call_with_no_zone_open_or_asking_is_needless_for_every_source(
+    house: House, source: str, own: float, other: float
+):
+    """Zone a is short but shut with no demand at all."""
+    series = quiet(Series(house)).add(
+        10, called=True, source=source, short={"a": 1.0}, demand={"a": 0.0}
+    )
+    metrics = quiet(series).result()
+    assert metrics.needless_fgd_s == own
+    assert metrics.needless_defer_s == other
+
+
+def test_a_zone_without_a_demand_reading_does_not_need_the_call(house: House):
+    series = quiet(Series(house)).add(10, called=True, short={"a": 1.0}, demand={"a": None})
+    assert quiet(series).result().needless_fgd_s == 100.0
 
 
 def test_the_need_is_the_short_zones_own_not_another_zones_opening(house: House):
     """Zone a is short but shut and silent; zone b is open and asking but not short."""
     series = quiet(Series(house)).add(
-        10, called=True, short={"a": 1.0}, open_zones=frozenset({"b"}), asked={"b": True}
+        10,
+        called=True,
+        short={"a": 1.0},
+        demand={"a": 0.0},
+        open_zones=frozenset({"b"}),
+        asked={"b": True},
     )
     assert quiet(series).result().needless_fgd_s == 100.0
 
@@ -409,6 +447,7 @@ def test_a_broken_zone_cold_open_and_asking_does_not_make_a_call_needed(broken_a
         10,
         called=True,
         short={"a": 2.0},
+        demand={"a": 0.8},
         open_zones=frozenset({"a"}),
         asked={"a": True},
         requests={"a": 1.0},
@@ -482,7 +521,7 @@ def test_with_a_zone_open_neither_counts(house: House):
 
 
 @pytest.mark.parametrize(
-    ("design_w", "seconds"),
+    ("drawn_w", "seconds"),
     [
         (1000.0, 50.0),  # one small zone open: far under the burner's minimum output
         (7199.0, 50.0),
@@ -491,26 +530,39 @@ def test_with_a_zone_open_neither_counts(house: House):
     ],
 )
 def test_a_burner_firing_into_open_emitters_that_cannot_take_its_minimum_is_low_flow(
-    house: House, design_w: float, seconds: float
+    house: House, drawn_w: float, seconds: float
 ):
     assert house.boiler.min_w == 7200.0
     series = quiet(Series(house)).add(
-        5, called=True, burner_w=7200.0, open_zones=frozenset({"a"}), open_design_w=design_w
+        5, called=True, burner_w=7200.0, open_zones=frozenset({"a"}), emitted={"a": drawn_w}
     )
     metrics = quiet(series).result()
     assert metrics.lowflow_fire_s == seconds
     assert metrics.bypass_fire_fgd_s == 0.0  # it is not the bypass: a zone is open
 
 
+def test_low_flow_adds_up_what_every_open_emitter_gives(house: House):
+    """Two small draws that together reach the minimum are not low flow; apart, each is."""
+    open_both = frozenset({"a", "b"})
+    together = quiet(Series(house)).add(
+        5, called=True, burner_w=7200.0, open_zones=open_both, emitted={"a": 3600.0, "b": 3600.0}
+    )
+    assert quiet(together).result().lowflow_fire_s == 0.0
+    apart = quiet(Series(house)).add(
+        5, called=True, burner_w=7200.0, open_zones=open_both, emitted={"a": 3000.0, "b": 3000.0}
+    )
+    assert quiet(apart).result().lowflow_fire_s == 50.0
+
+
 def test_low_flow_is_not_counted_with_the_burner_off(house: House):
     series = quiet(Series(house)).add(
-        5, called=True, burner_w=0.0, open_zones=frozenset({"a"}), open_design_w=1000.0
+        5, called=True, burner_w=0.0, open_zones=frozenset({"a"}), emitted={"a": 1000.0}
     )
     assert quiet(series).result().lowflow_fire_s == 0.0
 
 
 def test_a_burn_with_every_valve_shut_is_the_bypass_and_not_low_flow(house: House):
-    series = quiet(Series(house)).add(5, called=True, burner_w=7200.0, open_design_w=0.0)
+    series = quiet(Series(house)).add(5, called=True, burner_w=7200.0)
     metrics = quiet(series).result()
     assert metrics.bypass_fire_fgd_s == 50.0
     assert metrics.lowflow_fire_s == 0.0
@@ -518,9 +570,9 @@ def test_a_burn_with_every_valve_shut_is_the_bypass_and_not_low_flow(house: Hous
 
 def test_low_flow_counts_only_the_measured_days(house: House):
     series = Series(house, measured_from_s=600.0).add(
-        60, called=True, burner_w=7200.0, open_zones=frozenset({"a"}), open_design_w=1000.0
+        60, called=True, burner_w=7200.0, open_zones=frozenset({"a"}), emitted={"a": 1000.0}
     )
-    series.add(5, called=True, burner_w=7200.0, open_zones=frozenset({"a"}), open_design_w=1000.0)
+    series.add(5, called=True, burner_w=7200.0, open_zones=frozenset({"a"}), emitted={"a": 1000.0})
     assert quiet(series).result().lowflow_fire_s == 50.0
 
 

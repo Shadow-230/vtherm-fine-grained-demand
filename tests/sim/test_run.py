@@ -176,10 +176,14 @@ def test_two_variants_see_the_same_outdoor_noise_and_two_seeds_do_not():
 
 @pytest.mark.slow
 def test_the_plugin_calls_no_more_needlessly_than_vts_count_on_the_2345_house():
-    long_enough = {"days_s": 6 * HOUR, "warmup_s": 6 * HOUR}
-    plugin, _ = run_one(spec(variant="fgd_partial", **long_enough))
-    count, _ = run_one(spec(variant="vt_count", **long_enough))
-    assert plugin.needless_fgd_s <= count.needless_fgd_s + count.needless_defer_s
+    """D-19's form: the plugin's total needless call is at most VT's count rule's plus the larger
+    of one per cent and a minute, over a warm-up day and a measured day."""
+    day = {"days_s": DAY, "warmup_s": DAY}
+    plugin, _ = run_one(spec(variant="fgd_partial", **day))
+    count, _ = run_one(spec(variant="vt_count", **day))
+    own = plugin.needless_fgd_s + plugin.needless_defer_s
+    theirs = count.needless_fgd_s + count.needless_defer_s
+    assert own <= theirs + max(0.01 * theirs, 60.0), (own, theirs)
 
 
 def test_the_small_floor_zone_on_a_relay_never_makes_the_plugin_burn_into_a_shut_circuit():
@@ -195,6 +199,22 @@ def test_the_small_floor_zone_on_a_relay_never_makes_the_plugin_burn_into_a_shut
     assert metrics.bypass_fire_fgd_s <= allowed
     assert metrics.call_unopen_fgd_s <= allowed
     assert metrics.solo_unopen_fgd_s <= allowed  # the floor asking alone is not called while shut
+
+
+def test_without_the_opening_wait_the_floor_asking_alone_is_called_while_shut():
+    """The same house with `opening_s` 0 (the plugin does not wait for the floor to open): the
+    relay closes, the wax has its dead time to run, and the plugin calls into a shut floor. This is
+    the fault the wait is there to prevent; it must show (D-27 1), not be tuned away."""
+    run = spec(
+        house="ref_floor_relay",
+        variant="fgd_partial",
+        days_s=6 * HOUR,
+        warmup_s=6 * HOUR,
+        overrides=(("zone.opening_s", 0.0),),
+    )
+    metrics, _ = run_one(run)
+    allowed = 10.0 * max(metrics.call_starts, 1)
+    assert metrics.solo_unopen_fgd_s > allowed
 
 
 # --- the pump --------------------------------------------------------------------------
@@ -542,13 +562,28 @@ def test_the_command_line_refuses_a_delay_or_an_overrun_that_is_no_time(
 
 @pytest.fixture(scope="module")
 def result_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The result folder of one plugin run (five seconds): the base the comparisons start from."""
+    """The result folder of the plugin's run beside VT's count rule (about ten seconds), so that
+    the plugin's run is judged and has verdict rows: the base the comparisons start from."""
     out = tmp_path_factory.mktemp("base") / "out"
     argv = ["--out", str(out), "--house", "ref_vt_2345", "--weather", "mild"]
-    code = main([*argv, "--days", "1.3", "--variant", "fgd_partial"])
-    assert code == 4  # only the plugin's run, nothing to judge it against: but the files are there
+    code = main([*argv, "--days", "1.3", "--variant", "vt_count", "--variant", "fgd_partial"])
+    assert code in (0, 1)  # judged: a short run may well fail a criterion
+    assert any(r["variant"] == "fgd_partial" for r in _rows(out / "verdicts.csv"))
+    return out
+
+
+@pytest.fixture(scope="module")
+def unjudged_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The result folder of a plugin run with no baseline: no verdict rows (exit 4)."""
+    out = tmp_path_factory.mktemp("unjudged") / "out"
+    argv = ["--out", str(out), "--house", "ref_vt_2345", "--weather", "mild"]
+    assert main([*argv, "--days", "1.3", "--variant", "fgd_partial"]) == 4
     assert (out / "runs.csv").exists()
     return out
+
+
+def _plugin_row(folder: Path) -> dict[str, str]:
+    return next(r for r in _rows(folder / "runs.csv") if r["variant"].startswith("fgd"))
 
 
 def _derive(
@@ -574,8 +609,12 @@ def _derive(
             for row in rows:
                 if row["zone"] == zone:
                     row.update(zones)
-        if name == "verdicts.csv" and verdicts is not None:
-            rows = verdicts
+        if name == "verdicts.csv":
+            if verdicts is not None:
+                rows = verdicts
+            else:  # the candidate's own criteria are not what these tests are about
+                for row in rows:
+                    row["passed"] = "True"
         with (into / name).open("w", newline="", encoding="utf-8") as handle:
             writer = csv.DictWriter(handle, fieldnames=header)
             writer.writeheader()
@@ -590,7 +629,7 @@ def _compare(
 
 
 def _needless(result_dir: Path) -> float:
-    return float(_rows(result_dir / "runs.csv")[0]["needless_fgd_s"])
+    return float(_plugin_row(result_dir)["needless_fgd_s"])
 
 
 def test_comparing_a_folder_with_itself_replaces_nothing(
@@ -664,7 +703,7 @@ def test_a_candidate_that_fails_a_criterion_of_its_own_does_not_replace(
     result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
     half = str(_needless(result_folder) / 2.0)
-    run = _rows(result_folder / "runs.csv")[0]
+    run = _plugin_row(result_folder)
     failed = {
         **{k: run[k] for k in ("house", "weather", "variant", "pi_hold", "tpi_vt", "seed")},
         "overrides": "",
@@ -685,7 +724,7 @@ def test_a_failure_that_is_the_houses_finding_does_not_stop_a_replacement(
     result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
     half = str(_needless(result_folder) / 2.0)
-    run = _rows(result_folder / "runs.csv")[0]
+    run = _plugin_row(result_folder)
     finding = {
         **{k: run[k] for k in ("house", "weather", "variant", "pi_hold", "tpi_vt", "seed")},
         "overrides": "",
@@ -723,6 +762,30 @@ def test_a_needless_figure_that_is_no_time_never_lets_a_candidate_replace(
     cand = _derive(result_folder, tmp_path / "cand", runs={"needless_fgd_s": bad})
     code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
     assert code in (1, 2), printed
+
+
+def test_compare_refuses_a_folder_whose_plugin_run_has_no_verdict_rows(
+    result_folder: Path,
+    unjudged_folder: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    """A run without baselines (exit 4) was never checked: it may not stand as a candidate."""
+    code, printed = _compare(capsys, result_folder, unjudged_folder, tmp_path / "cmp")
+    assert code == 2, printed
+    assert str(unjudged_folder) in printed
+    assert not (tmp_path / "cmp" / "compare.txt").exists()
+
+
+def test_compare_refuses_it_as_the_base_too(
+    result_folder: Path,
+    unjudged_folder: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    code, printed = _compare(capsys, unjudged_folder, result_folder, tmp_path / "cmp")
+    assert code == 2, printed
+    assert str(unjudged_folder) in printed
 
 
 def test_compare_refuses_a_folder_that_is_not_there(

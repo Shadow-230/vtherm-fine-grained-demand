@@ -443,6 +443,40 @@ def test_a_house_finding_only_where_the_plugin_is_no_worse_than_vt_count(
     assert verdict[Criterion.COMFORT].house_finding is finding
 
 
+def _zone_run(longest_s: float, short_05_s: float) -> RunMetrics:
+    zones = (zone("ok", longest_cold_s=longest_s, short_05_s=short_05_s), zone("ok2"))
+    return run(zones=(*zones, zone(BROKEN, short_05_s=259200.0)))
+
+
+@pytest.mark.parametrize(
+    ("count_short_s", "fgd_short_s", "finding"),
+    [
+        (10000.0, 10000.0, True),  # the same time short of half a kelvin
+        (10000.0, 10500.0, True),  # +500 s: 5 % of 10000, tolerated
+        (10000.0, 10600.0, False),  # 600 s more
+        (10000.0, 50000.0, False),  # five times as much: the plugin's failure
+        (100.0, 160.0, True),  # +60 s on a small figure
+        (100.0, 170.0, False),  # +70 s
+        (10000.0, 2000.0, True),  # far less than VT's rule
+    ],
+)
+def test_a_house_finding_needs_the_time_short_to_be_alike_as_well(
+    three: House, count_short_s: float, fgd_short_s: float, finding: bool
+):
+    """The longest spell is the same (3700 s on both), so only ``short_05_s`` can tell."""
+    fgd = _zone_run(3700.0, fgd_short_s)
+    count = replace(_zone_run(3700.0, count_short_s), variant="vt_count")
+    verdict = verdicts(fgd, {"vt_count": count}, three)[Criterion.COMFORT]
+    assert verdict.passed is False
+    assert verdict.house_finding is finding
+
+
+def test_a_longer_spell_with_the_same_time_short_is_still_the_plugins(three: House):
+    fgd = _zone_run(5000.0, 10000.0)
+    count = replace(_zone_run(3700.0, 10000.0), variant="vt_count")
+    assert verdicts(fgd, {"vt_count": count}, three)[Criterion.COMFORT].house_finding is False
+
+
 def test_a_failure_on_another_zone_than_vt_counts_is_the_plugins(three: House):
     fgd = _cold_zones(ok2=3700.0)
     count = replace(_cold_zones(ok=3700.0), variant="vt_count")
