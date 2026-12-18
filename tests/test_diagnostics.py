@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -39,6 +39,7 @@ from custom_components.vtherm_fine_grained_demand.core.params import HouseParams
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
 from custom_components.vtherm_fine_grained_demand.diagnostics import (
     async_get_config_entry_diagnostics,
+    plain,
 )
 from custom_components.vtherm_fine_grained_demand.runtime import FgdRuntime
 from tests.test_entities import BOILER, NO_ASK, SETTLED_S, TITLE, Site
@@ -60,7 +61,20 @@ TOP = {
     "snapshot",
     "totals",
 }
-SNAPSHOT_KEYS = {"at", "decision", "central", "registration", "others", "zones"}
+SNAPSHOT_KEYS = {"at", "decision", "central", "registration", "others", "zones", "compare"}
+COMPARE_KEYS = {
+    "last",
+    "kind",
+    "since",
+    "judged",
+    "counted_since",
+    "agree_s",
+    "needless_s",
+    "waiting_s",
+    "unjudged_s",
+    "needless_spells",
+    "waiting_spells",
+}
 REDACTED_KEYS = {"title", "entity_id", "boiler_entity_id"}
 PICK = "switch.test_picked_boiler"
 TITLES = {"z1": "Zone Alpha", "z2": "Zone Beta", "z3": "Zone Gamma"}
@@ -104,6 +118,13 @@ async def diagnostics(site: Site) -> dict[str, Any]:
     return await async_get_config_entry_diagnostics(site.hass, site.entry)
 
 
+def unwrap(node: Any) -> Any:
+    """Read-only views (the runtime hands out ``mappingproxy`` at every level) as plain dicts."""
+    if isinstance(node, Mapping):
+        return {key: unwrap(value) for key, value in node.items()}
+    return node
+
+
 def walk(node: Any) -> Iterator[tuple[str, Any]]:
     """Every (key, value) pair of nested mappings and lists."""
     if isinstance(node, dict):
@@ -134,9 +155,17 @@ async def test_a_running_entry_gives_every_section_of_the_plan(site: Site) -> No
         "stopped": False,
     }
     assert set(data["snapshot"]) == SNAPSHOT_KEYS
+    compare = data["snapshot"]["compare"]
+    assert set(compare) == COMPARE_KEYS  # the comparison with VT, as the plan's "in full"
+    live = site.snap.compare
+    assert compare["kind"] == live.kind.value
+    assert compare["since"] == live.since
+    assert compare["needless_spells"] == live.needless_spells
+    assert compare["waiting_spells"] == live.waiting_spells
+    assert compare["counted_since"] == live.counted_since
     assert data["snapshot"]["at"] == site.snap.at
     assert data["snapshot"]["registration"] == site.snap.registration.value
-    assert data["snapshot"]["others"] == ["z4"]
+    assert data["snapshot"]["others"] == len(site.snap.others) == 1  # a count (§5), not the ids
     assert data["snapshot"]["decision"]["outcome"] == site.snap.decision.outcome.value
     assert data["snapshot"]["central"]["boiler"] == site.snap.central.boiler.value
     assert data["snapshot"]["central"]["boiler_source"] == site.snap.central.boiler_source.value
@@ -184,10 +213,47 @@ async def test_stored_settings_that_cannot_be_used_are_named(site: Site) -> None
 async def test_the_totals_are_the_runtimes(site: Site) -> None:
     site = await house(site)
     data = await diagnostics(site)
-    live = json.loads(json.dumps(dict(site.runtime.totals)))
+    live = json.loads(json.dumps(unwrap(site.runtime.totals)))
     assert data["totals"] == live
     assert set(data["totals"]) == {"zones", "compare"}
     assert set(data["totals"]["zones"]) == {"z1", "z2", "z3"}
+
+
+async def test_the_comparison_holds_no_title_and_no_entity_id(site: Site) -> None:
+    """The comparison is numbers and a kind: nothing in it is redacted, and nothing needs to be."""
+    site = await house(site, options={"boiler_entity_id": PICK})
+    compare = (await diagnostics(site))["snapshot"]["compare"]
+    assert not {key for key, _ in walk(compare)} & REDACTED_KEYS
+    text = json.dumps(compare)
+    for title in (*TITLES.values(), "Zone Delta"):
+        assert title not in text
+    for entity_id in (BOILER, PICK, *(climate_entity(uid) for uid in TITLES)):
+        assert entity_id not in text
+    json_bytes(compare)
+
+
+class Unknown:
+    def __str__(self) -> str:
+        return "an unknown thing"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (Unknown(), "an unknown thing"),
+        (Path("some/where"), "some/where"),
+        (b"bytes", "b'bytes'"),
+        (1 + 2j, "(1+2j)"),
+    ],
+    ids=["object", "path", "bytes", "complex"],
+)
+def test_a_value_of_a_kind_the_plugin_does_not_know_is_given_as_its_text(
+    value: object, expected: str
+) -> None:
+    """Never a crash and never the object itself, which the JSON encoder could not write."""
+    assert plain(value) == expected
+    assert plain({"a": [value]}) == {"a": [expected]}
+    json_bytes(plain({"a": [value]}))
 
 
 async def test_a_failed_evaluation_is_said_and_the_last_snapshot_kept(site: Site) -> None:

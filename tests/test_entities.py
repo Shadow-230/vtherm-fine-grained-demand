@@ -21,7 +21,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, PropertyMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -36,6 +36,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.vtherm_fine_grained_demand import async_unload_entry
+from custom_components.vtherm_fine_grained_demand import binary_sensor as binary_sensor_module
 from custom_components.vtherm_fine_grained_demand import options as options_module
 from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
 from custom_components.vtherm_fine_grained_demand import sensor as sensor_module
@@ -465,10 +466,10 @@ async def test_the_entity_base_has_the_plans_identity(hass: HomeAssistant) -> No
     assert entity.should_poll is False
     info = entity.device_info
     assert info is not None
-    assert info["identifiers"] == {(DOMAIN, entry.entry_id)}
-    assert info["entry_type"] is DeviceEntryType.SERVICE
-    assert info["name"] == TITLE
-    assert info["manufacturer"] == "VTherm Fine-Grained Demand"
+    assert info.identifiers == {(DOMAIN, entry.entry_id)}
+    assert info.entry_type is DeviceEntryType.SERVICE
+    assert info.name == TITLE
+    assert info.manufacturer == "VTherm Fine-Grained Demand"
     other = FgdEntity(runtime, entry, "zone_request", unique_suffix="abc")
     assert other.unique_id == f"{entry.entry_id}_zone_request_abc"
     assert other.translation_key == "zone_request"
@@ -1498,3 +1499,78 @@ async def test_nothing_is_written_to_vt_the_boiler_or_the_devices(site: Site) ->
         assert {identifier[0] for identifier in device.identifiers} <= {DOMAIN}
     own = dr.async_entries_for_config_entry(dr.async_get(site.hass), site.entry.entry_id)
     assert [d.identifiers for d in own] == [{(DOMAIN, site.entry.entry_id)}]
+
+
+# --- entities without data, zones gone, times no date can hold ------------------------------------
+
+
+def unstarted(site: Site) -> tuple[FgdRuntime, MockConfigEntry]:
+    """A runtime that has not evaluated: it has no snapshot and answers "defer"."""
+    entry = MockConfigEntry(domain=DOMAIN, data={}, title=TITLE)
+    entry.add_to_hass(site.hass)
+    runtime = FgdRuntime(site.hass, entry)
+    assert runtime.snapshot is None
+    return runtime, entry
+
+
+async def test_every_entity_without_a_snapshot_has_no_value_and_no_attributes(site: Site) -> None:
+    """Nothing is decided on data that is not there: unknown, never "heat", no crash."""
+    site = await asking_site(site)
+    view = site.view("z1")
+    runtime, entry = unstarted(site)
+    heat = binary_sensor_module.HeatCallSensor(runtime, entry)
+    agreement = sensor_module.AgreementSensor(runtime, entry)
+    counters = [
+        sensor_module.MinutesSensor(runtime, entry, Agreement.NEEDLESS_CALL),
+        sensor_module.MinutesSensor(runtime, entry, Agreement.ZONE_WAITING),
+    ]
+    request = sensor_module.ZoneRequestSensor(runtime, entry, view)
+    assert heat.is_on is None
+    assert heat.extra_state_attributes is None
+    assert agreement.native_value is None
+    assert agreement.extra_state_attributes is None
+    for counter in counters:
+        assert counter.native_value is None
+        assert counter.last_reset is None
+        assert counter.extra_state_attributes is None
+    assert request.available is False
+    assert request.native_value is None
+    assert request.extra_state_attributes is None
+
+
+async def test_a_zone_that_is_not_in_the_snapshot_has_no_state_and_is_unavailable(
+    site: Site,
+) -> None:
+    """A request sensor outlives its zone for a moment (the zone is unticked): it reads as
+    unavailable, with no value and no attributes, rather than showing another zone's."""
+    site = await mixed_site(site)
+    gone = replace(site.view("z1"), unique_id="zone-that-is-not-counted")
+    request = sensor_module.ZoneRequestSensor(site.runtime, site.entry, gone)
+    assert request.available is False
+    assert request.native_value is None
+    assert request.extra_state_attributes is None
+    real = sensor_module.ZoneRequestSensor(site.runtime, site.entry, site.view("z1"))
+    assert real.available is True
+    assert real.native_value == site.state("sensor", "zone_request", "z1").state
+    assert real.extra_state_attributes is not None
+
+
+@pytest.mark.parametrize(
+    "counted_since",
+    [None, math.nan, math.inf, -math.inf, 1e30, -1e30, 10**400],
+    ids=["none", "nan", "inf", "minus_inf", "huge", "minus_huge", "beyond_a_float"],
+)
+async def test_a_counting_start_no_date_can_hold_gives_no_last_reset_and_no_crash(
+    site: Site, counted_since: float | None
+) -> None:
+    site = await asking_site(site)
+    snapshot = site.snap
+    odd = replace(snapshot, compare=replace(snapshot.compare, counted_since=counted_since))
+    counter = sensor_module.MinutesSensor(site.runtime, site.entry, Agreement.NEEDLESS_CALL)
+    with patch.object(FgdRuntime, "snapshot", new_callable=PropertyMock, return_value=odd):
+        assert counter.last_reset is None
+        assert isinstance(counter.native_value, int)
+        attributes = counter.extra_state_attributes
+        assert attributes is not None
+        assert attributes["counted_since"] is None
+        json_bytes(attributes)
