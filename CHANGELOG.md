@@ -34,3 +34,11 @@ All notable changes to this project are documented here. The format follows
   the zone's temperature sensor has reported recently; a zone in Versatile Thermostat's safety
   mode counts as unknown. With the central mode stopped and every zone following it, the answer
   is no heat.
+- Settings, when adding the integration and in its options: a menu with General (the level of
+  detail), Zones (the zones that may start the boiler alone), When to heat (a cold zone's
+  shortfall and wait; Versatile Thermostat's power criterion, off unless a start value is given)
+  and, at the advanced level, the requests and hysteresis, the boiler call and start-up, and stale
+  data. The menu shows what the plugin finds in Versatile Thermostat: that it is found, its
+  central boiler, its thresholds and the zones counted. Nothing is saved before "Create" or "Save
+  and finish"; saving restarts the plugin once, and a change of the level alone restarts nothing.
+  Only the values you change are stored: the others follow the plugin's defaults.

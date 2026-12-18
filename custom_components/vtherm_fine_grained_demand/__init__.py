@@ -10,6 +10,7 @@ inside functions only, so the pure logic in ``core`` can be imported and tested 
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -20,13 +21,23 @@ if TYPE_CHECKING:
 
 type FgdConfigEntry = ConfigEntry[FgdRuntime]
 
+_LOGGER = logging.getLogger(__name__)
+
 
 async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
-    """Start observing. VT missing is a state the runtime shows, not a failure: never "not
-    ready"."""
+    """Start observing with the settings from the options. VT missing is a state the runtime
+    shows, not a failure: never "not ready". A stored setting the plugin cannot use is back at
+    its default, logged once. No update listener: the options flow reloads the entry itself."""
+    from .options import settings_from_options
     from .runtime import FgdRuntime
 
-    runtime = FgdRuntime(hass, entry)
+    settings, problems = settings_from_options(entry.options)
+    if problems:
+        _LOGGER.warning(
+            "Some settings could not be used and are back at their defaults: %s",
+            ", ".join(problems),
+        )
+    runtime = FgdRuntime(hass, entry, settings)
     entry.runtime_data = runtime
     await runtime.async_start()
     return True

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import math
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -875,6 +876,184 @@ async def test_the_default_weight_is_one(home: Home) -> None:
     await home.advance(720)
     assert view(runtime, "z1").weight == 1.0
     assert snap(runtime).decision.zones[0].asked == 1.0
+
+
+async def set_up_entry(home: Home, options: Any) -> FgdRuntime:
+    """Set the home's entry up through Home Assistant with the given stored options, as the
+    options flow's save (or a hand edit) leaves them; return the runtime the entry holds."""
+    home.hass.config_entries.async_update_entry(home.entry, options=options)
+    assert await home.hass.config_entries.async_setup(home.entry.entry_id)
+    await home.hass.async_block_till_done()
+    assert home.entry.state is ConfigEntryState.LOADED
+    runtime = home.entry.runtime_data
+    assert isinstance(runtime, FgdRuntime)
+    home.runtimes.append(runtime)
+    return runtime
+
+
+SETTINGS_WARNING = "Some settings could not be used and are back at their defaults"
+
+
+def settings_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [m for m in messages(caplog, logging.WARNING) if SETTINGS_WARNING in m]
+
+
+async def test_a_runtime_exposes_the_settings_it_judges_with(home: Home) -> None:
+    """``FgdRuntime.settings`` is the one the runtime judges with (plan-0.1-e2 §6.4)."""
+    settings = Settings(alone=frozenset({"z1"}))
+    assert home.make(settings).settings is settings
+    assert home.make().settings == Settings()
+
+
+async def test_an_entry_set_up_with_options_judges_with_them(home: Home) -> None:
+    """E2: ``alone`` and a changed wait reach the runtime; a ticked zone weighs two, another one."""
+    home.vt()
+    home.add_zone("z1")
+    home.add_zone("z2", on_percent=0.0, current_temperature=21.0)
+    wait = ZoneParams().wait_s + 60.0
+    options = {"level": "advanced", "alone": ["z1"], "zone": {"wait_s": wait}}
+    runtime = await set_up_entry(home, options)
+    assert runtime.settings == Settings(
+        zone=replace(ZoneParams(), wait_s=wait), alone=frozenset({"z1"})
+    )
+    home.link("z1")
+    home.link("z2")
+    await home.advance(720)
+    assert view(runtime, "z1").weight == 2.0
+    assert view(runtime, "z2").weight == 1.0
+
+
+async def test_an_entry_with_no_options_judges_with_the_defaults(
+    home: Home, caplog: pytest.LogCaptureFixture
+) -> None:
+    home.vt()
+    home.add_zone("z1")
+    runtime = await set_up_entry(home, {})
+    assert runtime.settings == Settings()
+    home.link("z1")
+    await home.advance(720)
+    assert view(runtime, "z1").weight == 1.0
+    assert settings_warnings(caplog) == []
+
+
+async def test_valid_options_log_no_warning(home: Home, caplog: pytest.LogCaptureFixture) -> None:
+    home.vt()
+    home.add_zone("z1")
+    options = {"level": "simple", "alone": ["z1"], "zone": {"wait_s": ZoneParams().wait_s + 60.0}}
+    await set_up_entry(home, options)
+    assert settings_warnings(caplog) == []
+
+
+async def test_an_alone_id_of_no_zone_is_harmless(
+    home: Home, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Missing: a zone VT no longer has is named in ``alone``: nobody gets its weight, nothing
+    is logged, nothing fails."""
+    home.vt()
+    home.add_zone("z1")
+    runtime = await set_up_entry(home, {"alone": ["gone"]})
+    assert runtime.settings.alone == frozenset({"gone"})
+    home.link("z1")
+    await home.advance(720)
+    assert view(runtime, "z1").weight == 1.0
+    assert snap(runtime).decision.outcome is Outcome.HEAT
+    assert settings_warnings(caplog) == []
+
+
+INVALID_OPTIONS = [
+    (
+        {"zone": {"weight": 0, "request_off": 0.9}, "level": "x"},
+        ("level", "zone.weight", "zone.request_off"),
+    ),
+    ({"house": {"call_on": True}}, ("house.call_on",)),
+    ({"reading": {"stale_cycles": "x"}}, ("reading.stale_cycles",)),
+    ({"zone": []}, ("zone",)),
+    ({"alone": "z1"}, ("alone",)),
+    ({"zone": {"request_on": 0.5, "request_off": 0.5}}, ("zone.request_off",)),
+    ({"house": {"power_on_w": 3000.0}}, ("house.power_on_w",)),
+    ({"house": {"power_off_w": 2000.0}}, ("house.power_off_w",)),
+    ({"house": {"persist_s": 0.0, "start_delay_s": 60.0}}, ("house.start_delay_s",)),
+    ({"zone": {"lasting": 1, "wait_min": 10}}, ("zone.lasting", "zone.wait_min")),
+    ({"zone": {"wait_on_k": 1.5}}, ("zone.wait_on_k",)),
+]
+
+# plan §6.2.3: the stored fields a check names are dropped (back at their defaults) and the rest
+# of the stored values stay; only when no stored field is named does the group go. So for a
+# clashing pair the "off" value goes and the "on" value stays; for a start delay with no house
+# hold the delay goes and the hold (0) stays.
+KEPT_WITH_THE_REFUSED_DROPPED: dict[int, Settings] = {
+    5: Settings(zone=replace(ZoneParams(), request_on=0.5)),
+    8: Settings(house=replace(HouseParams(), persist_s=0.0)),
+}
+
+
+@pytest.mark.parametrize(
+    ("options", "named"),
+    INVALID_OPTIONS,
+    ids=[
+        "plans-example",
+        "bool-for-number",
+        "text-for-number",
+        "group-is-a-list",
+        "alone-is-text",
+        "pair-clash",
+        "start-without-stop",
+        "stop-without-start",
+        "delay-without-hold",
+        "flag-and-form-key",
+        "above-the-grade",
+    ],
+)
+async def test_stored_options_the_core_refuses_are_replaced_by_the_defaults_and_logged_once(
+    home: Home, caplog: pytest.LogCaptureFixture, options: dict[str, Any], named: tuple[str, ...]
+) -> None:
+    """Negative (hand edit, a narrower range after an update): one WARNING naming each, the
+    refused fields back at their defaults (the others kept, §6.2.3), and the answer is the one the
+    defaults give — never ``BAD_PARAMS``."""
+    home.vt()
+    home.add_zone("z1")
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        runtime = await set_up_entry(home, options)
+    warnings = settings_warnings(caplog)
+    assert len(warnings) == 1
+    for name in named:
+        assert name in warnings[0]
+    expected = KEPT_WITH_THE_REFUSED_DROPPED.get(INVALID_OPTIONS.index((options, named)))
+    assert runtime.settings == (expected if expected is not None else Settings())
+    assert runtime.failed is False
+    home.link("z1")
+    await home.advance(900)
+    assert snap(runtime).decision.reason is not HouseReason.BAD_PARAMS
+    assert view(runtime, "z1").result.blocked is not Block.BAD_PARAMS
+    assert view(runtime, "z1").problem is not Problem.BAD_PARAMS
+    assert snap(runtime).decision.outcome is Outcome.HEAT
+    assert settings_warnings(caplog) == warnings  # not repeated at every evaluation
+
+
+async def test_a_wrong_value_among_good_ones_is_replaced_alone(
+    home: Home, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The good values are kept, the refused one is back at its default."""
+    home.vt()
+    home.add_zone("z1")
+    wait = ZoneParams().wait_s + 60.0
+    runtime = await set_up_entry(
+        home, {"alone": ["z1"], "zone": {"wait_s": wait, "request_off": 0.9}}
+    )
+    assert runtime.settings == Settings(
+        zone=replace(ZoneParams(), wait_s=wait), alone=frozenset({"z1"})
+    )
+    warnings = settings_warnings(caplog)
+    assert len(warnings) == 1
+    assert "zone.request_off" in warnings[0]
+    assert "wait_s" not in warnings[0]
+
+
+async def test_the_plugin_adds_no_update_listener_to_its_entry(home: Home) -> None:
+    """The options flow reloads the entry; a listener would reload it twice."""
+    home.vt()
+    await set_up_entry(home, {"level": "simple", "alone": []})
+    assert home.entry.update_listeners == []
 
 
 async def test_a_wrong_house_setting_defers_with_bad_params_and_raises_nothing(

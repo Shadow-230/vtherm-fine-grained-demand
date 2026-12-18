@@ -8,17 +8,20 @@ from __future__ import annotations
 
 import dataclasses
 import math
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
 import pytest
 
 from custom_components.vtherm_fine_grained_demand.core.params import (
+    POWER_RANGE_W,
     CheckParams,
     HouseParams,
     ReadingParams,
     ZoneParams,
     check_errors,
+    field_range,
     house_errors,
     reading_errors,
     zone_errors,
@@ -908,3 +911,178 @@ def test_the_reading_check_does_not_change_its_input() -> None:
     before = dataclasses.astuple(params)
     assert reading_errors(params) == ["stale_default_s"]
     assert dataclasses.astuple(params) == before
+
+
+# --- E2 (plan-0.1-e2 §6.1, §8.1): the ranges the checks apply, for the options' forms -------------
+
+Owner = type[ZoneParams] | type[HouseParams] | type[CheckParams] | type[ReadingParams]
+
+HOUSE_RANGES: dict[str, tuple[float, float]] = {
+    "call_on": (1.0, 6.0),
+    "call_off": (0.0, 5.5),
+    "persist_s": (0.0, 1800.0),
+    "start_delay_s": (0.0, 3600.0),
+}
+# What else must change for an end to be valid (the "off" call limit is below the "on" one).
+HOUSE_ENDS: dict[str, tuple[Changes, Changes]] = {
+    "call_on": ({}, {}),
+    "call_off": ({}, {"call_on": 6.0}),
+    "persist_s": ({"start_delay_s": 0.0}, {}),
+    "start_delay_s": ({}, {}),
+}
+CHECKS: dict[Owner, Callable[[Any], list[str]]] = {
+    ZoneParams: zone_errors,
+    HouseParams: house_errors,
+    CheckParams: check_errors,
+    ReadingParams: reading_errors,
+}
+
+
+@dataclasses.dataclass(frozen=True)
+class RangeCase:
+    """One ranged field: its class, its name, the range the plan's tables give, and what else must
+    change for the low end and for the high end to be valid (None: no valid object has that end)."""
+
+    owner: Owner
+    name: str
+    limits: tuple[float, float]
+    low_changes: Changes
+    high_changes: Changes
+
+
+def _range_cases() -> list[RangeCase]:
+    cases = [RangeCase(ZoneParams, n, (r[0], r[1]), r[2], r[3]) for n, r in RANGES.items()]
+    cases += [
+        RangeCase(HouseParams, n, limits, *HOUSE_ENDS[n]) for n, limits in HOUSE_RANGES.items()
+    ]
+    cases += [
+        RangeCase(CheckParams, n, limits, *CHECK_ENDS[n]) for n, limits in CHECK_RANGES.items()
+    ]
+    cases += [
+        RangeCase(ReadingParams, n, limits, *READING_ENDS[n])
+        for n, limits in READING_RANGES.items()
+    ]
+    return cases
+
+
+RANGE_CASES = _range_cases()
+RANGE_IDS = [f"{case.owner.__name__}.{case.name}" for case in RANGE_CASES]
+
+
+def test_power_range_is_one_watt_to_a_million() -> None:
+    assert POWER_RANGE_W == (1.0, 1e6)
+
+
+@pytest.mark.parametrize("case", RANGE_CASES, ids=RANGE_IDS)
+def test_field_range_is_the_range_the_check_applies(case: RangeCase) -> None:
+    found = field_range(case.owner, case.name)
+    assert found == case.limits
+    assert found is not None
+    assert all(isinstance(end, float) for end in found)
+
+
+@pytest.mark.parametrize("case", RANGE_CASES, ids=RANGE_IDS)
+def test_the_ends_field_range_gives_are_accepted_or_a_contradiction(case: RangeCase) -> None:
+    """The closed range: both ends valid (with what else must change for the pair rules); where
+    no valid object has that end, the field itself is named."""
+    found = field_range(case.owner, case.name)
+    assert found is not None
+    check = CHECKS[case.owner]
+    # level 2 at the top of its range leaves no room for level 3: the contradiction names that
+    named = "level3_shortfall_k" if case.name == "level2_shortfall_k" else case.name
+    for end, changes in ((found[0], case.low_changes), (found[1], case.high_changes)):
+        if changes is None:
+            assert named in check(replace(case.owner(), **{case.name: end}))
+        else:
+            assert check(replace(case.owner(), **changes, **{case.name: end})) == []
+
+
+@pytest.mark.parametrize("case", RANGE_CASES, ids=RANGE_IDS)
+def test_just_outside_field_range_is_refused_and_only_the_field_is_named(case: RangeCase) -> None:
+    """Negative: just below and just above the range the function gives — each other field at its
+    default, so only the field's own range speaks."""
+    found = field_range(case.owner, case.name)
+    assert found is not None
+    check = CHECKS[case.owner]
+    for outside in (found[0] - 0.001, found[1] + 0.001):
+        assert check(replace(case.owner(), **{case.name: outside})) == [case.name]
+
+
+@pytest.mark.parametrize("owner", list(CHECKS), ids=lambda owner: owner.__name__)
+def test_every_numeric_field_has_a_range_and_every_flag_has_none(owner: Owner) -> None:
+    """A field a later change adds is judged here: a number gets a range, a flag gets None."""
+    for field in dataclasses.fields(owner):
+        found = field_range(owner, field.name)
+        if isinstance(field.default, bool):
+            assert found is None, field.name
+        else:
+            assert found is not None, field.name
+            assert found[0] < found[1], field.name
+
+
+@pytest.mark.parametrize(
+    ("owner", "name"),
+    [
+        (ZoneParams, "lasting"),
+        (ZoneParams, "partial_shortfall"),
+        (ZoneParams, "nope"),
+        (ZoneParams, ""),
+        (ZoneParams, "Weight"),
+        (ZoneParams, " weight"),
+        (ZoneParams, "__class__"),
+        (ZoneParams, "call_on"),  # a house field asked of the zone
+        (HouseParams, "wait_s"),  # a zone field asked of the house
+        (HouseParams, "stale_cycles"),
+        (CheckParams, "persist_s"),
+        (ReadingParams, "weight"),
+    ],
+    ids=lambda value: value.__name__ if isinstance(value, type) else repr(value),
+)
+def test_field_range_is_none_for_a_flag_an_unknown_name_or_a_name_of_another_class(
+    owner: Owner, name: str
+) -> None:
+    """Negative: a flag, a made-up name, a name with the wrong case, a name of another class."""
+    assert field_range(owner, name) is None
+
+
+def test_the_names_two_classes_share_have_each_their_own_range() -> None:
+    assert field_range(ZoneParams, "persist_s") == (0.0, 1800.0)
+    assert field_range(HouseParams, "persist_s") == (0.0, 1800.0)
+
+
+@pytest.mark.parametrize("name", ["power_on_w", "power_off_w"])
+def test_field_range_of_the_power_pair_is_the_power_range(name: str) -> None:
+    assert field_range(HouseParams, name) == POWER_RANGE_W
+
+
+def test_the_power_range_is_the_one_the_house_check_applies() -> None:
+    low, high = POWER_RANGE_W
+
+    def errors(on: float, off: float) -> list[str]:
+        return house_errors(replace(HouseParams(), power_on_w=on, power_off_w=off))
+
+    # the ends are valid for the start (the stop may be the one named) …
+    assert "power_on_w" not in errors(low, low)
+    assert "power_on_w" not in errors(high, low)
+    assert errors(high, high - 1.0) == []
+    assert errors(3000.0, low) == []
+    # … and just outside them is wrong, as before
+    assert "power_on_w" in errors(low - 0.001, low)
+    assert "power_on_w" in errors(high + 1.0, low)
+    assert errors(3000.0, low - 0.001) == ["power_off_w"]
+    assert errors(3000.0, high + 1.0) == ["power_off_w"]
+
+
+@pytest.mark.parametrize(
+    ("on", "off", "named"),
+    [
+        (1.0, 0.5, ["power_off_w"]),
+        (1e6, 1.0, []),
+        (0.999, 0.5, ["power_on_w", "power_off_w"]),
+        (1e6 + 1.0, 1.0, ["power_on_w"]),
+        (1e6 + 1.0, 1e6 + 1.0, ["power_on_w", "power_off_w"]),
+    ],
+    ids=["start-at-the-floor", "start-at-the-ceiling", "start-below", "start-above", "both-above"],
+)
+def test_the_power_range_behaviour_is_unchanged(on: float, off: float, named: list[str]) -> None:
+    assert house_errors(replace(HouseParams(), power_on_w=on, power_off_w=off)) == named

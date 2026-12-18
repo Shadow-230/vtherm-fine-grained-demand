@@ -4,9 +4,327 @@
       "single_instance_allowed": "VTherm Fine-Grained Demand is already set up: one entry serves the whole house."
     },
     "step": {
-      "user": {
+      "general": {
+        "title": "General",
+        "description": "Choose the level of detail. For now the plugin only observes: it works out when the boiler should heat and sends nothing to Versatile Thermostat or the boiler.",
+        "data": {
+          "level": "Level of detail",
+          "restore_defaults": "Restore advanced settings to their defaults"
+        },
+        "data_description": {
+          "level": "Simple shows the essentials; advanced adds the thresholds, hysteresis, start-up and stale data. The level changes only what you see, never how the plugin decides.",
+          "restore_defaults": "Ticked: every advanced setting goes back to the plugin's default; Zones and When to heat stay. Unticked, advanced settings you changed stay active even while hidden. Risk: tuning you made is lost."
+        }
+      },
+      "menu": {
         "title": "VTherm Fine-Grained Demand",
-        "description": "This early version only sets up the integration: it reads no zones and decides nothing yet. Versatile Thermostat's central boiler keeps deciding on its own thresholds."
+        "description": "What the plugin finds in Versatile Thermostat now:\n{checks}\n\nGo through each part: it returns here once confirmed, and nothing is created until you choose “Create”. Closing this window discards the setup. {state}",
+        "menu_options": {
+          "general": "General",
+          "general_hidden": "General (some hidden advanced settings are active)",
+          "zones": "Zones",
+          "when": "When to heat",
+          "advanced": "Advanced",
+          "finish": "Create",
+          "incomplete": "Configuration incomplete"
+        }
+      },
+      "advanced": {
+        "title": "Advanced",
+        "description": "{state}\n\nEach part returns here once confirmed.",
+        "menu_options": {
+          "advanced_requests": "Requests and hysteresis",
+          "advanced_call": "The boiler call and start-up",
+          "advanced_stale": "Stale data",
+          "back": "Back"
+        }
+      },
+      "zones": {
+        "title": "Zones",
+        "description": "{note}\n\nEvery other counted zone counts once. A zone that should never start the boiler is unticked from Versatile Thermostat's central boiler, not here.",
+        "data": {
+          "alone": "Zones that may start the boiler alone"
+        },
+        "data_description": {
+          "alone": "A ticked zone counts double: its partial request (a moderate shortfall; a lasting demand when that rule is on) counts as one full request, which starts the boiler alone at the standard call level (one full request). Risk: starts for a small load (short burns); tick only a zone that does not get warm otherwise."
+        }
+      },
+      "when": {
+        "title": "When to heat",
+        "description": "When a zone that stays cold asks for heat whatever its regulator says, and whether Versatile Thermostat's power criterion also calls the boiler. Temperature differences are in kelvin: 1 K = 1 °C of difference.",
+        "data": {
+          "wait_on_k": "Cold zone: shortfall (K)",
+          "wait_min": "Cold zone: wait (min)",
+          "power_on_w": "Power criterion: start at (W)",
+          "power_off_w": "Power criterion: stop below (W)"
+        },
+        "data_description": {
+          "wait_on_k": "A zone at least this far below its setpoint starts a bounded wait; when it ends the zone asks fully whatever its valve says (the boiler is still called only while some zone is really open). Lower: cold zones served sooner, more boiler starts; higher: a zone may stay cool longer. 1 K = 1 °C of difference.",
+          "wait_min": "How long a cold zone waits for its own regulator before it asks fully. Shorter: quicker heat, more calls it may not need; longer: it may stay cold longer.",
+          "power_on_w": "Empty: off. Given: the boiler is also called once the open zones short of their setpoint reach this power together (Versatile Thermostat's power criterion, counted zone by zone). Too low: calls for small loads.",
+          "power_off_w": "Below this the power criterion lets go; must be below the start. Empty: 70 % of the start. Close to the start: the criterion flickers on and off; far below it: the boiler keeps burning for loads it would not have started for."
+        }
+      },
+      "advanced_requests": {
+        "title": "Requests and hysteresis",
+        "description": "When a zone asks fully or partly, and when it stops. Each limit is a pair: it starts at its value and ends below a lower one, so a request does not flicker.",
+        "data": {
+          "request_on_pct": "Full request at demand (%)",
+          "request_off_pct": "Full request ends below (%)",
+          "wait_off_k": "Cold zone: released below (K)",
+          "lasting": "Partial request on a lasting demand",
+          "lasting_on_pct": "Lasting demand from (%)",
+          "lasting_off_pct": "Lasting demand ends below (%)",
+          "partial_shortfall": "Partial request on a moderate shortfall",
+          "partial_on_k": "Moderate shortfall from (K)",
+          "partial_off_k": "Moderate shortfall ends below (K)",
+          "power_short_on_k": "Power criterion counts a zone from (K)",
+          "power_short_off_k": "…until its shortfall falls below (K)",
+          "zone_persist_s": "Zone hold (s)",
+          "opening_s": "Opening delay (s)"
+        },
+        "data_description": {
+          "request_on_pct": "A zone asks fully once its regulator's demand reaches this (ASHRAE Guideline 36). Lower: more calls for zones almost satisfied; higher: a zone asks fully only when its valve is wide open.",
+          "request_off_pct": "Must be below the value above. Higher: requests end sooner; a zone may cool before it asks again; close to it: the request flickers.",
+          "wait_off_k": "A cold zone's request ends once its shortfall stays below this; must be below the cold zone's shortfall. Close to it: the request flickers; low: the boiler serves the zone until it is almost at its setpoint, longer burns.",
+          "lasting": "A zone whose demand over one of its cycles averages at least the next value asks partly (half). Off: small steady loads start the boiler only through their wait; on: more starts for small loads.",
+          "lasting_on_pct": "Lower: more partial requests, more starts for small loads; higher: small loads wait for their bounded wait.",
+          "lasting_off_pct": "Must be below the value above. Close to it: the request flickers; low: a partial request held while the demand has almost gone.",
+          "partial_shortfall": "A zone held this far below its setpoint asks partly. Off: it asks only through its demand or its wait, and may stay cool longer.",
+          "partial_on_k": "Lower: partial requests for small dips, more starts; higher: a zone stays cool longer before it asks.",
+          "partial_off_k": "Must be below the value above. Close to it: the request flickers; low: the request lasts until the zone is nearly at its setpoint.",
+          "power_short_on_k": "Only zones this far below their setpoint add their power, so warm zones holding their temperature do not. 0: every open zone counts, as in Versatile Thermostat; high: the criterion rarely fires.",
+          "power_short_off_k": "May be negative: the zone keeps counting a little above its setpoint — longer burns; close to the value above: the count flickers.",
+          "zone_persist_s": "How long a change must hold before a rule follows it, and a short gap's grace. Shorter: quicker, more flicker; longer: slower reaction, a zone waits longer for heat.",
+          "opening_s": "How long a valve or relay must be open before the zone counts as open. 0 follows a relay's ON phase; thermal actuators take minutes to open. Too short for such actuators: the boiler may be called before the valve is open (into the bypass); too long: zones with short ON phases never count."
+        }
+      },
+      "advanced_call": {
+        "title": "The boiler call and start-up",
+        "description": "When the zones' requests call the boiler, and how long Versatile Thermostat still decides after a start.",
+        "data": {
+          "call_on": "Call the boiler at (requests)",
+          "call_off": "Keep calling while above (requests)",
+          "call_persist_s": "House hold (s)",
+          "start_delay_min": "Start delay (min)",
+          "settle_max_min": "Longest settling at start-up (min)"
+        },
+        "data_description": {
+          "call_on": "The boiler is called once the zones' requests add up to this: a full request counts 1, a partial ½, double for a zone that may start alone. Higher: fewer calls; a cold zone may wait for others.",
+          "call_off": "Must be below the value above. 0: the call ends only when no open zone asks; higher: the call ends while some zones still ask partly, more starts.",
+          "call_persist_s": "How long the power criterion's change must hold, the grace of a short spell the plugin cannot judge, and after one how long it judges before answering again. Short: the answer may flicker; long: Versatile Thermostat decides longer after such a spell.",
+          "start_delay_min": "After a start, Versatile Thermostat still decides this long even when every zone has settled. Needs a house hold above 0. Long: the plugin's answer comes later after every restart.",
+          "settle_max_min": "Each zone must be known for one of its cycles, at most this long, before the plugin answers; until then Versatile Thermostat decides. 0: the plugin answers at once, on zones not yet known for a cycle — once it controls the boiler, that can withhold heat at start-up; long: Versatile Thermostat decides longer after a restart."
+        }
+      },
+      "advanced_stale": {
+        "title": "Stale data",
+        "description": "When a zone's temperature is too old to trust. A stale zone asks for nothing.",
+        "data": {
+          "stale_cycles": "Stale after (cycles)",
+          "stale_default_min": "Stale after, without a cycle (min)",
+          "stale_max_min": "Longest age (min)"
+        },
+        "data_description": {
+          "stale_cycles": "Without a safety delay in Versatile Thermostat, a zone's temperature is too old after this many of its cycles, at least the value below. A stale zone asks for nothing. Few: zones whose sensors report rarely go stale and ask nothing; many: decisions on old data.",
+          "stale_default_min": "Used when a zone has neither a safety delay nor a readable cycle; must not exceed the longest age. Short: such zones go stale and ask nothing; long: decisions on old data.",
+          "stale_max_min": "A temperature older than this is never trusted. Too long: decisions on old data; too short: zones whose sensors report rarely ask nothing."
+        }
+      }
+    },
+    "error": {
+      "out_of_range": "Outside the allowed range.",
+      "not_below_on": "Must be below the value that starts it: each limit has an on value and a lower off value.",
+      "wait_above_grade": "Must not exceed the shortfall at which a zone is reported as clearly cold.",
+      "wait_not_above_release": "Must be above the shortfall at which a cold zone's request ends (an advanced setting: “Cold zone: released below”).",
+      "stale_default_above_max": "Must not exceed the longest age.",
+      "power_off_without_on": "Give the start value too, or leave both empty (the power criterion off).",
+      "power_on_too_low": "Too low to leave room for a stop value below it: give a higher start or both values.",
+      "start_delay_needs_hold": "With the house hold at 0 the start delay would begin again at every pause: set the hold above 0 or the delay to 0.",
+      "restore_conflict": "Restoring the advanced defaults would clash with When to heat: its cold-zone shortfall must stay above the default release. Change it in When to heat first, or keep the advanced settings.",
+      "hidden_conflict": "An advanced setting, hidden at this level, does not fit the others: choose the advanced level to fix it, or restore the advanced settings to their defaults."
+    }
+  },
+  "options": {
+    "step": {
+      "general": {
+        "title": "General",
+        "description": "Choose the level of detail. For now the plugin only observes: it works out when the boiler should heat and sends nothing to Versatile Thermostat or the boiler.",
+        "data": {
+          "level": "Level of detail",
+          "restore_defaults": "Restore advanced settings to their defaults"
+        },
+        "data_description": {
+          "level": "Simple shows the essentials; advanced adds the thresholds, hysteresis, start-up and stale data. The level changes only what you see, never how the plugin decides.",
+          "restore_defaults": "Ticked: every advanced setting goes back to the plugin's default; Zones and When to heat stay. Unticked, advanced settings you changed stay active even while hidden. Risk: tuning you made is lost."
+        }
+      },
+      "init": {
+        "title": "VTherm Fine-Grained Demand options",
+        "description": "{checks}\n\n{state}\n\nEach part returns here once confirmed; nothing is saved until “Save and finish”, which checks everything, saves it and restarts the plugin once (changing only the level restarts nothing). Closing this window discards unsaved changes.",
+        "menu_options": {
+          "general": "General",
+          "general_hidden": "General (some hidden advanced settings are active)",
+          "zones": "Zones",
+          "when": "When to heat",
+          "advanced": "Advanced",
+          "save": "Save and finish"
+        }
+      },
+      "advanced": {
+        "title": "Advanced",
+        "description": "{state}\n\nEach part returns here once confirmed.",
+        "menu_options": {
+          "advanced_requests": "Requests and hysteresis",
+          "advanced_call": "The boiler call and start-up",
+          "advanced_stale": "Stale data",
+          "back": "Back"
+        }
+      },
+      "zones": {
+        "title": "Zones",
+        "description": "{note}\n\nEvery other counted zone counts once. A zone that should never start the boiler is unticked from Versatile Thermostat's central boiler, not here.",
+        "data": {
+          "alone": "Zones that may start the boiler alone"
+        },
+        "data_description": {
+          "alone": "A ticked zone counts double: its partial request (a moderate shortfall; a lasting demand when that rule is on) counts as one full request, which starts the boiler alone at the standard call level (one full request). Risk: starts for a small load (short burns); tick only a zone that does not get warm otherwise."
+        }
+      },
+      "when": {
+        "title": "When to heat",
+        "description": "When a zone that stays cold asks for heat whatever its regulator says, and whether Versatile Thermostat's power criterion also calls the boiler. Temperature differences are in kelvin: 1 K = 1 °C of difference.",
+        "data": {
+          "wait_on_k": "Cold zone: shortfall (K)",
+          "wait_min": "Cold zone: wait (min)",
+          "power_on_w": "Power criterion: start at (W)",
+          "power_off_w": "Power criterion: stop below (W)"
+        },
+        "data_description": {
+          "wait_on_k": "A zone at least this far below its setpoint starts a bounded wait; when it ends the zone asks fully whatever its valve says (the boiler is still called only while some zone is really open). Lower: cold zones served sooner, more boiler starts; higher: a zone may stay cool longer. 1 K = 1 °C of difference.",
+          "wait_min": "How long a cold zone waits for its own regulator before it asks fully. Shorter: quicker heat, more calls it may not need; longer: it may stay cold longer.",
+          "power_on_w": "Empty: off. Given: the boiler is also called once the open zones short of their setpoint reach this power together (Versatile Thermostat's power criterion, counted zone by zone). Too low: calls for small loads.",
+          "power_off_w": "Below this the power criterion lets go; must be below the start. Empty: 70 % of the start. Close to the start: the criterion flickers on and off; far below it: the boiler keeps burning for loads it would not have started for."
+        }
+      },
+      "advanced_requests": {
+        "title": "Requests and hysteresis",
+        "description": "When a zone asks fully or partly, and when it stops. Each limit is a pair: it starts at its value and ends below a lower one, so a request does not flicker.",
+        "data": {
+          "request_on_pct": "Full request at demand (%)",
+          "request_off_pct": "Full request ends below (%)",
+          "wait_off_k": "Cold zone: released below (K)",
+          "lasting": "Partial request on a lasting demand",
+          "lasting_on_pct": "Lasting demand from (%)",
+          "lasting_off_pct": "Lasting demand ends below (%)",
+          "partial_shortfall": "Partial request on a moderate shortfall",
+          "partial_on_k": "Moderate shortfall from (K)",
+          "partial_off_k": "Moderate shortfall ends below (K)",
+          "power_short_on_k": "Power criterion counts a zone from (K)",
+          "power_short_off_k": "…until its shortfall falls below (K)",
+          "zone_persist_s": "Zone hold (s)",
+          "opening_s": "Opening delay (s)"
+        },
+        "data_description": {
+          "request_on_pct": "A zone asks fully once its regulator's demand reaches this (ASHRAE Guideline 36). Lower: more calls for zones almost satisfied; higher: a zone asks fully only when its valve is wide open.",
+          "request_off_pct": "Must be below the value above. Higher: requests end sooner; a zone may cool before it asks again; close to it: the request flickers.",
+          "wait_off_k": "A cold zone's request ends once its shortfall stays below this; must be below the cold zone's shortfall. Close to it: the request flickers; low: the boiler serves the zone until it is almost at its setpoint, longer burns.",
+          "lasting": "A zone whose demand over one of its cycles averages at least the next value asks partly (half). Off: small steady loads start the boiler only through their wait; on: more starts for small loads.",
+          "lasting_on_pct": "Lower: more partial requests, more starts for small loads; higher: small loads wait for their bounded wait.",
+          "lasting_off_pct": "Must be below the value above. Close to it: the request flickers; low: a partial request held while the demand has almost gone.",
+          "partial_shortfall": "A zone held this far below its setpoint asks partly. Off: it asks only through its demand or its wait, and may stay cool longer.",
+          "partial_on_k": "Lower: partial requests for small dips, more starts; higher: a zone stays cool longer before it asks.",
+          "partial_off_k": "Must be below the value above. Close to it: the request flickers; low: the request lasts until the zone is nearly at its setpoint.",
+          "power_short_on_k": "Only zones this far below their setpoint add their power, so warm zones holding their temperature do not. 0: every open zone counts, as in Versatile Thermostat; high: the criterion rarely fires.",
+          "power_short_off_k": "May be negative: the zone keeps counting a little above its setpoint — longer burns; close to the value above: the count flickers.",
+          "zone_persist_s": "How long a change must hold before a rule follows it, and a short gap's grace. Shorter: quicker, more flicker; longer: slower reaction, a zone waits longer for heat.",
+          "opening_s": "How long a valve or relay must be open before the zone counts as open. 0 follows a relay's ON phase; thermal actuators take minutes to open. Too short for such actuators: the boiler may be called before the valve is open (into the bypass); too long: zones with short ON phases never count."
+        }
+      },
+      "advanced_call": {
+        "title": "The boiler call and start-up",
+        "description": "When the zones' requests call the boiler, and how long Versatile Thermostat still decides after a start.",
+        "data": {
+          "call_on": "Call the boiler at (requests)",
+          "call_off": "Keep calling while above (requests)",
+          "call_persist_s": "House hold (s)",
+          "start_delay_min": "Start delay (min)",
+          "settle_max_min": "Longest settling at start-up (min)"
+        },
+        "data_description": {
+          "call_on": "The boiler is called once the zones' requests add up to this: a full request counts 1, a partial ½, double for a zone that may start alone. Higher: fewer calls; a cold zone may wait for others.",
+          "call_off": "Must be below the value above. 0: the call ends only when no open zone asks; higher: the call ends while some zones still ask partly, more starts.",
+          "call_persist_s": "How long the power criterion's change must hold, the grace of a short spell the plugin cannot judge, and after one how long it judges before answering again. Short: the answer may flicker; long: Versatile Thermostat decides longer after such a spell.",
+          "start_delay_min": "After a start, Versatile Thermostat still decides this long even when every zone has settled. Needs a house hold above 0. Long: the plugin's answer comes later after every restart.",
+          "settle_max_min": "Each zone must be known for one of its cycles, at most this long, before the plugin answers; until then Versatile Thermostat decides. 0: the plugin answers at once, on zones not yet known for a cycle — once it controls the boiler, that can withhold heat at start-up; long: Versatile Thermostat decides longer after a restart."
+        }
+      },
+      "advanced_stale": {
+        "title": "Stale data",
+        "description": "When a zone's temperature is too old to trust. A stale zone asks for nothing.",
+        "data": {
+          "stale_cycles": "Stale after (cycles)",
+          "stale_default_min": "Stale after, without a cycle (min)",
+          "stale_max_min": "Longest age (min)"
+        },
+        "data_description": {
+          "stale_cycles": "Without a safety delay in Versatile Thermostat, a zone's temperature is too old after this many of its cycles, at least the value below. A stale zone asks for nothing. Few: zones whose sensors report rarely go stale and ask nothing; many: decisions on old data.",
+          "stale_default_min": "Used when a zone has neither a safety delay nor a readable cycle; must not exceed the longest age. Short: such zones go stale and ask nothing; long: decisions on old data.",
+          "stale_max_min": "A temperature older than this is never trusted. Too long: decisions on old data; too short: zones whose sensors report rarely ask nothing."
+        }
+      }
+    },
+    "error": {
+      "out_of_range": "Outside the allowed range.",
+      "not_below_on": "Must be below the value that starts it: each limit has an on value and a lower off value.",
+      "wait_above_grade": "Must not exceed the shortfall at which a zone is reported as clearly cold.",
+      "wait_not_above_release": "Must be above the shortfall at which a cold zone's request ends (an advanced setting: “Cold zone: released below”).",
+      "stale_default_above_max": "Must not exceed the longest age.",
+      "power_off_without_on": "Give the start value too, or leave both empty (the power criterion off).",
+      "power_on_too_low": "Too low to leave room for a stop value below it: give a higher start or both values.",
+      "start_delay_needs_hold": "With the house hold at 0 the start delay would begin again at every pause: set the hold above 0 or the delay to 0.",
+      "restore_conflict": "Restoring the advanced defaults would clash with When to heat: its cold-zone shortfall must stay above the default release. Change it in When to heat first, or keep the advanced settings.",
+      "hidden_conflict": "An advanced setting, hidden at this level, does not fit the others: choose the advanced level to fix it, or restore the advanced settings to their defaults."
+    }
+  },
+  "selector": {
+    "level": {
+      "options": {
+        "simple": "Simple",
+        "advanced": "Advanced"
+      }
+    },
+    "menu_state": {
+      "options": {
+        "left": "Still to confirm:",
+        "ready": "Every part is confirmed: choose “Create”.",
+        "changed": "Unsaved changes:",
+        "unchanged": "No unsaved changes.",
+        "replaced": "Some stored settings could not be used and are back at their defaults (“Save and finish” keeps that):",
+        "parts_done": "Every advanced part is confirmed."
+      }
+    },
+    "vt_check": {
+      "options": {
+        "vt_missing": "Versatile Thermostat: not found. The plugin waits for it and decides nothing meanwhile.",
+        "vt_found": "Versatile Thermostat: found.",
+        "boiler_missing": "Its central boiler: not found — turn it on in Versatile Thermostat's central configuration; without it there is nothing to compare.",
+        "boiler_not_configured": "Its central boiler: no command set — Versatile Thermostat cannot switch the boiler.",
+        "boiler_found": "Its central boiler: found.",
+        "thresholds_zero": "Its thresholds: both 0 — Versatile Thermostat never starts the boiler on its own, nor while this plugin is silent. Set at least one above 0.",
+        "thresholds_set": "Its thresholds (the fall-back): {count} active devices, power {power}.",
+        "thresholds_unknown": "Its thresholds: not readable now.",
+        "zones_counted": "Zones its central boiler counts: {counted} of {total}.",
+        "zones_none": "Zones its central boiler counts: none of {total}.",
+        "zones_unreadable": "Zones: Versatile Thermostat's thermostats could not be read now."
+      }
+    },
+    "zones_note": {
+      "options": {
+        "some": "Pick among the zones Versatile Thermostat's central boiler counts now.",
+        "none": "Versatile Thermostat's central boiler counts no zone yet: tick the central boiler in the thermostats that heat from the boiler, then come back. An earlier choice is kept.",
+        "unreadable": "Versatile Thermostat's thermostats could not be read just now; an earlier choice is kept.",
+        "vt_missing": "Versatile Thermostat is not loaded: there are no zones to pick yet. An earlier choice is kept."
       }
     }
   }

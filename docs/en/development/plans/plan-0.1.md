@@ -214,7 +214,10 @@ recorded).
 - E1 ✅: the zones' reading through `vtherm_api` 0.14.1 (the counted zones, their data and freshness,
   VT's off reasons and safety), VT's boiler state and central mode, the house's loop (every 30 s
   and at the zones' changes, the answer kept in memory); observing only.
-- E2: the config flow and options (the menu above).
+- E2 ✅: the config flow and options (the menu above): General (the level), Zones, When to heat and,
+  at the advanced level, Advanced (requests and hysteresis, the boiler call and start-up, stale
+  data); the menu shows what the plugin finds in VT; only changed values stored; saving restarts
+  once, a change of the level alone restarts nothing.
 - E3: the entities, repairs, diagnostics; translations EN and PL.
 
 ### P5 — documentation EN and PL (item F)
