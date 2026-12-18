@@ -32,7 +32,10 @@ pythonpath = [".", "vendor"]
 # Work stealing: with -n, an idle worker takes tests from a busy one.
 # -p no:respx: Home Assistant installs its httpx alias when it is imported; respx's pytest plugin
 # imports httpx first (pytest-homeassistant's own instructions).
-addopts = "--basetemp=.tmp/pytest --dist worksteal -p no:respx"
+# Long simulator runs (the houses' validation, the smoke comparison) are marked slow and left out
+# by default; run them with -m slow.
+addopts = "--basetemp=.tmp/pytest --dist worksteal -p no:respx -m 'not slow'"
+markers = ["slow: a long simulator run (sim/), left out by default; run with -m slow"]
 timeout = 300  # a test that hangs fails instead of holding up the run (pytest-timeout)
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
@@ -67,7 +70,7 @@ known-first-party = ["custom_components.vtherm_fine_grained_demand", "sim", "tes
 
 [tool.mypy]
 python_version = "3.14"
-packages = ["custom_components.vtherm_fine_grained_demand"]
+packages = ["custom_components.vtherm_fine_grained_demand", "sim"]
 strict = true
 warn_unreachable = true
 cache_dir = ".tmp/mypy"
