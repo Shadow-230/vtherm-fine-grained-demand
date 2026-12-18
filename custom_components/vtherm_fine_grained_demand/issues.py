@@ -354,7 +354,7 @@ class IssueWatcher:
         self._runtime = runtime
         self._holds: dict[str, HoldState] = {}
         self._keys: dict[str, str] = {}
-        """The key each raised repair was created (or adopted) with."""
+        """The key of every tracked hold, pending or raised; dropped with its hold."""
         self._unsub: Callable[[], None] | None = None
         self._started = False
         self._failure_logged = False
@@ -366,7 +366,8 @@ class IssueWatcher:
 
     @property
     def keys(self) -> Mapping[str, str]:
-        """The key each raised repair stands under, by issue id (read-only)."""
+        """The key each tracked repair stands under, pending or raised, by issue id
+        (read-only)."""
         return MappingProxyType(dict(self._keys))
 
     @callback
@@ -488,12 +489,16 @@ class IssueWatcher:
                     self._create(condition)
             elif before.raised and not after.raised:
                 ir.async_delete_issue(self._hass, DOMAIN, issue_id)
-                self._keys.pop(issue_id, None)
             if issue_id in gone and not after.raised:
                 self._holds.pop(issue_id, None)
                 self._keys.pop(issue_id, None)
-            else:
-                self._holds[issue_id] = after
+                continue
+            self._holds[issue_id] = after
+            # The key a tracked repair stands under: the condition's current one, but a raised
+            # repair whose condition is not true (or whose zone is gone) keeps the key it shows.
+            shown_kept = (after.raised and condition.value is not True) or issue_id in gone
+            if not (shown_kept and issue_id in self._keys):
+                self._keys[issue_id] = condition.key.value
 
     def _create(self, condition: Condition) -> None:
         ir.async_create_issue(
