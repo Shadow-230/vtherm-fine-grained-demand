@@ -65,6 +65,8 @@ class _Fault:
     measure: float
     tolerance: float
     """The absolute part of the tolerance for being "no worse" than ``vt_count`` (60 s, 0.05 K)."""
+    also: float = 0.0
+    """A second measure that must be no worse as well (COMFORT: the time over 0.5 K short)."""
 
 
 TIME_TOLERANCE_S = 60.0
@@ -80,6 +82,7 @@ def _comfort_faults(run: RunMetrics, house: House) -> list[_Fault]:
             f"(limit {COMFORT_S:.0f} s)",
             z.longest_cold_s,
             TIME_TOLERANCE_S,
+            z.short_05_s,
         )
         for z in run.zones
         if z.name in healthy and exceeds(z.longest_cold_s, COMFORT_S)
@@ -143,8 +146,10 @@ def _house_finding(own: list[_Fault], base: list[_Fault]) -> bool:
         twin = by_key.get(fault.key)
         if twin is None:
             return False
-        if exceeds(fault.measure, twin.measure + max(WORSE_SHARE * twin.measure, fault.tolerance)):
-            return False
+        for own_measure, base_measure in ((fault.measure, twin.measure), (fault.also, twin.also)):
+            allowed = base_measure + max(WORSE_SHARE * base_measure, fault.tolerance)
+            if exceeds(own_measure, allowed):
+                return False
     return True
 
 

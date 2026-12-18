@@ -343,7 +343,6 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
     restart_at = spec.restart_at_s
     restart_t = -1.0
     pump_until = -math.inf
-    designs = {z.name: z.device_power_w for z in house.zones}
     # the faults seen at the step before, to evaluate the plugin at every edge of one
     seen_known = True
     seen_gaps: dict[str, bool] = dict.fromkeys(names, False)
@@ -477,6 +476,7 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
                     histories[name],
                     t,
                     dt,
+                    emitter.dead_s,
                 )
         # (12) the record's state of the spaces is the one the step starts from
         true_c = {zr.name: physics.spaces_c[zr.zone.space] for zr in zone_runs}
@@ -506,7 +506,6 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
             defer_reason if source == "vt" and fgd is not None else None,
             {zr.name: sum(flows.emitted_w[name] for name in zr.emitters) for zr in zone_runs},
             outdoor,
-            sum(designs[name] for name in flows.open_zones),
         )
         accumulator.add(record)
         if trace is not None:
@@ -998,6 +997,27 @@ def _failed_criteria(folder: Path) -> list[str]:
     ]
 
 
+def _require_verdicts(folder: Path, runs: Sequence[RunMetrics]) -> None:
+    """Refuse a folder in which a plugin run has no verdict rows (made without baselines)."""
+    judged = {
+        tuple(row.get(name, "") for name in LABEL[:6]) for row in _read_csv(folder / "verdicts.csv")
+    }
+    for run in runs:
+        cell = (
+            run.house,
+            run.weather,
+            run.variant,
+            str(run.pi_hold),
+            str(run.tpi_vt),
+            str(run.seed),
+        )
+        if cell not in judged:
+            raise SimConfigError(
+                f"--compare: {str(folder)!r} has a plugin run without verdicts "
+                f"({'/'.join(cell)}): it was made without baselines"
+            )
+
+
 def _compare_main(base: Path, cand: Path, out: Path, arguments: Sequence[str]) -> int:
     """``--compare``: D-12 on two result folders; ``compare.txt`` into ``out``; exit 0 when the
     candidate replaces the base, 1 when not, 2 when refused."""
@@ -1006,6 +1026,7 @@ def _compare_main(base: Path, cand: Path, out: Path, arguments: Sequence[str]) -
         for folder, runs in ((base, draft), (cand, other)):
             if not runs:
                 raise SimConfigError(f"--compare: no plugin run in {str(folder)!r}")
+            _require_verdicts(folder, runs)
         result = compare(draft, other)
         failed = _failed_criteria(cand)
     except SimConfigError as exc:
