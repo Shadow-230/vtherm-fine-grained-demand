@@ -3,15 +3,16 @@ Thermostat.
 
 For now it observes only (plan-0.1, O2): it reads VT's zones — the thermostats VT's central
 boiler counts — and VT's own boiler state, and computes its answer every 30 seconds and at the
-zones' changes, sending nothing to VT or the boiler (``runtime.py``). Its entities come later in
-P4 (``docs/en/development/plans/plan-0.1.md``). Home Assistant is imported for type checking or
-inside functions only, so the pure logic in ``core`` can be imported and tested on its own.
+zones' changes, sending nothing to VT or the boiler (``runtime.py``). Its entities show that
+answer beside VT's boiler: the heat call (``binary_sensor.py``). Home Assistant is imported for
+type checking or inside functions only, so the pure logic in ``core`` can be imported and tested
+on its own.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -23,11 +24,17 @@ type FgdConfigEntry = ConfigEntry[FgdRuntime]
 
 _LOGGER = logging.getLogger(__name__)
 
+PLATFORMS: Final = ("binary_sensor",)
+"""The entity platforms, by Home Assistant's platform names (``Platform``'s values: no Home
+Assistant import at the package's top)."""
+
 
 async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
-    """Start observing with the settings from the options. VT missing is a state the runtime
-    shows, not a failure: never "not ready". A stored setting the plugin cannot use is back at
-    its default, logged once. No update listener: the options flow reloads the entry itself."""
+    """Start observing with the settings from the options, then set up the entities. VT missing
+    is a state the runtime shows, not a failure: never "not ready". A stored setting the plugin
+    cannot use is back at its default, logged once. No update listener: the options flow reloads
+    the entry itself. Should the entities' setup fail, the runtime is stopped before the error
+    reaches Home Assistant (E3-28)."""
     from .options import settings_from_options
     from .runtime import FgdRuntime
 
@@ -40,11 +47,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
     runtime = FgdRuntime(hass, entry, settings)
     entry.runtime_data = runtime
     await runtime.async_start()
+    try:
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except BaseException:
+        await runtime.async_stop()
+        raise
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
-    """Stop observing: the timer, the listeners and the registration with VT end; the totals are
-    saved."""
-    await entry.runtime_data.async_stop()
-    return True
+    """Remove the entities, then stop observing: the timer, the listeners and the registration
+    with VT end; the totals are saved. Should the entities not unload, the runtime keeps
+    running."""
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        await entry.runtime_data.async_stop()
+    return unloaded

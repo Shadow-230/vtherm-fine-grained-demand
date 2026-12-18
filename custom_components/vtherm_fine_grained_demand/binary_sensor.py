@@ -1,0 +1,62 @@
+"""The heat call: whether the plugin would heat now.
+
+On: the plugin would heat; off: it would not; unknown: it does not judge now and Versatile
+Thermostat decides. It is an observation, not a control signal (E3-32): in this version the
+plugin sends nothing, and VT sends the boiler's commands. Its attributes say why, set VT's boiler
+beside it, and name the zones asking with the rule of each (``entity.heat_call_attributes``).
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Final
+
+from homeassistant.components.binary_sensor import BinarySensorEntity
+
+from .core.house import Outcome
+from .entity import FgdEntity, heat_call_attributes
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+    from . import FgdConfigEntry
+    from .runtime import FgdRuntime
+
+PARALLEL_UPDATES = 0
+
+HEAT_CALL: Final = "heat_call"
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: FgdConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """The heat call, one per entry."""
+    runtime = entry.runtime_data
+    async_add_entities([HeatCallSensor(runtime, entry)])
+
+
+class HeatCallSensor(FgdEntity, BinarySensorEntity):
+    """Whether the plugin would heat: unknown while it lets VT decide."""
+
+    def __init__(self, runtime: FgdRuntime, entry: FgdConfigEntry) -> None:
+        super().__init__(runtime, entry, HEAT_CALL)
+
+    @property
+    def is_on(self) -> bool | None:
+        answer = self.runtime.answer
+        if answer is Outcome.HEAT:
+            return True
+        if answer is Outcome.IDLE:
+            return False
+        return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        snapshot = self.runtime.snapshot
+        if snapshot is None:
+            return None
+        return heat_call_attributes(
+            snapshot, self.runtime.answer, self.runtime.failed, self.runtime.settings
+        )
