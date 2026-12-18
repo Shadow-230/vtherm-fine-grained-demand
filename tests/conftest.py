@@ -18,12 +18,15 @@ assert getattr(custom_components, "__file__", None) is None, (
     "custom_components must stay a namespace package (no __init__.py) so vendor/ can join it"
 )
 
-_CORE_TESTS = Path(__file__).resolve().parent / "core"
+_HERE = Path(__file__).resolve().parent
+_PLAIN_TESTS = (_HERE / "core", _HERE / "sim")
+"""Tests that run without Home Assistant: the core's and the simulator's."""
 
 
 @pytest.fixture(autouse=True)
 def _custom_integrations(request: pytest.FixtureRequest) -> None:
-    """Every test outside ``tests/core`` may load custom integrations: this plugin and VT."""
-    if request.path.is_relative_to(_CORE_TESTS):
+    """Every test outside ``tests/core`` and ``tests/sim`` may load custom integrations: this
+    plugin and VT."""
+    if any(request.path.is_relative_to(folder) for folder in _PLAIN_TESTS):
         return
     request.getfixturevalue("enable_custom_integrations")
