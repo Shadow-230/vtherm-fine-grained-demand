@@ -601,6 +601,36 @@ async def test_an_evaluation_that_raises_is_unknown_with_the_reason_and_empty_li
     assert site.heat().attributes["zones_calling"] != []
 
 
+async def test_nothing_of_the_last_snapshot_is_shown_as_current_while_failed(site: Site) -> None:
+    """E3-25: while the last evaluation failed, VT's boiler, its source, the requests and the
+    power criterion are None, the three lists are empty, and every zone's attributes and state
+    are None; they come back with the next good evaluation."""
+    site = await mixed_site(site)
+    good = site.heat().attributes
+    for key in ("vt_boiler", "vt_boiler_source", "requests", "power_criterion"):
+        assert good[key] is not None, key
+    with evaluation_fails():
+        site.runtime.async_evaluate()
+        await site.hass.async_block_till_done()
+        assert site.runtime.failed is True
+        attrs = site.heat().attributes
+        for key in ("vt_boiler", "vt_boiler_source", "requests", "power_criterion"):
+            assert attrs[key] is None, key
+        for key in ("zones_calling", "zones_not_open", "zones_unreadable"):
+            assert attrs[key] == [], key
+        assert site.heat().state == "unknown"
+        for uid in site.fakes:
+            zone = site.zone_request(uid)
+            assert zone.state == "unknown", uid
+            assert ZONE_KEYS <= set(zone.attributes), uid
+            assert {k: zone.attributes[k] for k in ZONE_KEYS} == dict.fromkeys(ZONE_KEYS), uid
+    await site.advance(30)
+    assert site.runtime.failed is False
+    for key in ("vt_boiler", "vt_boiler_source", "requests", "power_criterion"):
+        assert site.heat().attributes[key] is not None, key
+    assert site.zone_request("z1").attributes["rule"] is not None
+
+
 async def test_the_zone_lists_name_the_asking_the_closed_and_the_unreadable(site: Site) -> None:
     site = await mixed_site(site)
     attrs = site.heat().attributes
@@ -1013,6 +1043,37 @@ async def test_after_a_failed_evaluation_the_agreement_is_not_compared(site: Sit
     assert site.agreement().state == Agreement.NEEDLESS_CALL.value
 
 
+async def test_the_agreement_after_a_failed_stretch_starts_again_and_counts_nothing_twice(
+    site: Site,
+) -> None:
+    """Needless from the start, evaluations fail for ten minutes, then it is needless still:
+    while failed the state is not compared and has no start; after the recovery the start is the
+    recovery, not the first needless moment; the minutes and the spell are those of before."""
+    site = await idle_site(site, "on")
+    await site.advance(300)
+    first = as_time(site.agreement().attributes["since"])
+    minutes = site.minutes("needless_call")
+    assert minutes.attributes["spells"] == 1
+    failed_at = dt_util.utcnow()
+    with evaluation_fails():
+        await site.advance(600)
+        assert site.runtime.failed is True
+        agreement = site.agreement()
+        assert agreement.state == Agreement.NOT_COMPARED.value
+        assert agreement.attributes["since"] is None
+    await site.advance(30)
+    assert site.runtime.failed is False
+    agreement = site.agreement()
+    assert agreement.state == Agreement.NEEDLESS_CALL.value
+    since = as_time(agreement.attributes["since"])
+    assert since > first
+    assert since >= failed_at + timedelta(seconds=600)
+    assert since <= dt_util.utcnow()
+    after = site.minutes("needless_call")
+    assert after.state == minutes.state  # the failed stretch is in no total
+    assert after.attributes["spells"] == minutes.attributes["spells"] == 1  # and is no new spell
+
+
 # --- the minutes ----------------------------------------------------------------------------------
 
 
@@ -1317,6 +1378,39 @@ async def test_a_failed_evaluation_adds_and_removes_no_sensor(site: Site) -> Non
     assert site.zone_request("z3").state != "unavailable"
 
 
+async def test_a_disabled_zone_sensor_and_then_the_zone_unticked_logs_nothing(
+    site: Site, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The user disables a zone's request sensor, the entry reloads, then the zone is unticked in
+    VT's central boiler: the plugin has nothing to remove for the sensor Home Assistant never
+    added, and logs no warning, no error and no forgotten task, now or on ticking it again."""
+    site = await asking_site(site, "off")
+    site.add_zone("z2", on_percent=1.0)
+    site.link("z2")
+    await site.advance(SETTLED_S)
+    registry = er.async_get(site.hass)
+    disabled = site.entity_id("sensor", "zone_request", "z2")
+    registry.async_update_entity(disabled, disabled_by=er.RegistryEntryDisabler.USER)
+    assert site.entry is not None
+    assert await site.hass.config_entries.async_reload(site.entry.entry_id)
+    await site.hass.async_block_till_done()
+    await site.advance(SETTLED_S)
+    assert site.hass.states.get(disabled) is None  # disabled: no state
+    assert site.zone_request("z1").state == "full"
+    caplog.clear()
+    for counted in (False, True, False):
+        site.set_counted("z2", counted)
+        await site.advance(90)
+        await site.hass.async_block_till_done()
+        assert site.runtime.failed is False
+        assert site.heat().state == "on"
+        assert site.hass.states.get(disabled) is None
+        assert site.zone_request("z1").state == "full"
+    noisy = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert [(r.name, r.getMessage()) for r in noisy] == []
+    assert "was never retrieved" not in caplog.text
+
+
 async def test_a_listener_that_cannot_update_the_sensors_never_stops_the_runtime(
     site: Site, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1424,6 +1518,28 @@ async def test_a_zone_with_an_empty_title_still_gets_a_sensor(site: Site) -> Non
     assert state.entity_id.startswith("sensor.")
     assert site.heat().attributes["zones_calling"][0]["zone"] == ""
     assert site.heat().state == "on"
+
+
+async def test_a_zone_with_an_empty_title_is_named_by_its_id_without_stray_spaces(
+    site: Site,
+) -> None:
+    """The name template holds the zone: an empty title would leave " request" with a leading
+    space; the sensor is named by VT's entry id instead."""
+    site.vt()
+    site.add_boiler("off")
+    site.add_zone("z1", title="", on_percent=1.0)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    name = TEXTS["sensor"]["zone_request"]["name"].format(zone="z1")
+    friendly = site.zone_request("z1").attributes["friendly_name"]
+    assert friendly == f"{TITLE} {name}"
+    assert "z1" in friendly
+    assert "  " not in friendly
+    assert friendly == friendly.strip()
+    entry = er.async_get(site.hass).async_get(site.entity_id("sensor", "zone_request", "z1"))
+    assert entry is not None
+    assert "z1" in entry.entity_id
 
 
 async def test_a_title_with_braces_is_shown_as_it_is(site: Site) -> None:

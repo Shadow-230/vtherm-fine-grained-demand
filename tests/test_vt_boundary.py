@@ -488,8 +488,8 @@ def test_a_threshold_is_off_for_vt_when_it_is_below_one(
 )
 def test_a_threshold_that_is_not_a_finite_number_is_never_called_off(value: Any) -> None:
     """Negative: wrong type or not finite — a text, a bool, NaN, infinity, a huge int — is no
-    ground for saying VT's boiler is off; nothing raises."""
-    assert threshold_off(value) is not True
+    ground for saying VT's boiler is off, nor on: no verdict (None); nothing raises."""
+    assert threshold_off(value) is None
 
 
 @pytest.mark.parametrize(("state", "expected"), [("0", True), ("0.5", True), ("0.9", True)])

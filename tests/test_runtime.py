@@ -34,6 +34,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
+from custom_components.vtherm_fine_grained_demand.core.compare import Agreement
 from custom_components.vtherm_fine_grained_demand.core.house import (
     HouseReason,
     Outcome,
@@ -2046,12 +2047,50 @@ async def test_a_failed_evaluation_counts_no_time_in_any_total(home: Home) -> No
     assert compare_of(runtime).needless_spells == before.needless_spells  # no new spell
 
 
-async def test_a_failed_evaluation_changes_nothing_else_of_the_comparison(home: Home) -> None:
+async def test_a_failed_evaluation_makes_the_kind_not_compared_and_changes_nothing_else(
+    home: Home,
+) -> None:
+    """E3-24 as amended: the kind found before the failure does not run on (not compared, its
+    start unknown); what was last judged and every total stay."""
     runtime = await idle_house(home, "on")
     before = runtime._compare
+    assert before.kind is Agreement.NEEDLESS_CALL
+    assert before.since is not None
     with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
         runtime.async_evaluate()
-    assert runtime._compare == replace(before, last=None)
+    assert runtime._compare == replace(before, last=None, kind=Agreement.NOT_COMPARED, since=None)
+    assert runtime._compare.judged == before.judged
+
+
+async def test_the_comparison_after_a_failed_stretch_starts_again_without_a_new_spell(
+    home: Home,
+) -> None:
+    """Needless before, evaluations fail, needless after: the agreement is not compared with no
+    start while failed; after the recovery its start is the recovery time, not the old one; the
+    minutes and the spells are those of before (the failed stretch counts nowhere, and the same
+    kind before and after is not a new spell)."""
+    runtime = await idle_house(home, "on")
+    await home.advance(300)
+    before = compare_of(runtime)
+    before_at = snap(runtime).at
+    assert before.kind is Agreement.NEEDLESS_CALL
+    with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
+        await home.advance(600)
+        assert runtime.failed is True
+        assert runtime._compare.kind is Agreement.NOT_COMPARED
+        assert runtime._compare.since is None
+    await home.advance(30)
+    assert runtime.failed is False
+    recovered = compare_of(runtime)
+    assert recovered.kind is Agreement.NEEDLESS_CALL
+    assert recovered.since is not None
+    assert before.since is not None
+    # the recovery, not t0: after the failed stretch, not later than the last evaluation
+    assert recovered.since >= before_at + 600
+    assert recovered.since <= snap(runtime).at
+    assert recovered.needless_s == before.needless_s
+    assert recovered.needless_spells == before.needless_spells
+    assert recovered.waiting_spells == before.waiting_spells
 
 
 COMPARE = {
