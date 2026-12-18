@@ -12,11 +12,9 @@ translations file, never copied. Every default is read from the core's dataclass
 from __future__ import annotations
 
 import math
-from collections.abc import Iterator
-from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant import config_entries
@@ -64,6 +62,7 @@ from custom_components.vtherm_fine_grained_demand.vt_boundary import (
 )
 from custom_components.vtherm_fine_grained_demand.zones import VtZone
 from tests.flows import (
+    ERROR_CASES,
     MISSING,
     ZONES,
     check_lines,
@@ -71,6 +70,7 @@ from tests.flows import (
     fields,
     main_label,
     menu_label,
+    patch_everywhere,
     pick,
     select_options,
     selector_config,
@@ -78,6 +78,7 @@ from tests.flows import (
     send,
     suggested_of,
     translations,
+    vt_entries_unreadable,
     vt_house,
 )
 from tests.vt_fakes import VT_DOMAIN
@@ -143,13 +144,6 @@ async def finish(hass: HomeAssistant, menu: Any) -> Any:
 
 def entries(hass: HomeAssistant) -> list[Any]:
     return hass.config_entries.async_entries(DOMAIN)
-
-
-def patch_everywhere(monkeypatch: pytest.MonkeyPatch, name: str, value: Any) -> None:
-    """Replace ``name`` in the options module and in the flow module when it imported it by name."""
-    monkeypatch.setattr(options_module, name, value)
-    if hasattr(config_flow_module, name):
-        monkeypatch.setattr(config_flow_module, name, value)
 
 
 def shown_percent(stored: float) -> float:
@@ -474,61 +468,6 @@ async def assert_refused(
     assert entries(hass) == []
 
 
-ERROR_CASES: list[tuple[str, str, str, dict[str, Any], dict[str, str]]] = [
-    ("nan", "simple", "when", {"wait_min": math.nan}, {"wait_min": OOR}),
-    ("nan-advanced", "advanced", "advanced_call", {"call_on": math.nan}, {"call_on": OOR}),
-    (
-        "pair",
-        "advanced",
-        "advanced_call",
-        {"call_on": 2.0, "call_off": 2.0},
-        {"call_off": NOT_BELOW},
-    ),
-    (
-        "power-pair",
-        "simple",
-        "when",
-        {"power_on_w": 3000, "power_off_w": 3000},
-        {"power_off_w": NOT_BELOW},
-    ),
-    (
-        "grade",
-        "simple",
-        "when",
-        {"wait_on_k": round(GRADE + 0.05, 6)},
-        {"wait_on_k": OptionError.WAIT_ABOVE_GRADE.value},
-    ),
-    (
-        "stale-default",
-        "advanced",
-        "advanced_stale",
-        {"stale_default_min": 70, "stale_max_min": 60},
-        {"stale_default_min": OptionError.STALE_DEFAULT_ABOVE_MAX.value},
-    ),
-    (
-        "stop-without-start",
-        "simple",
-        "when",
-        {"power_off_w": 2000},
-        {"power_off_w": OptionError.POWER_OFF_WITHOUT_ON.value},
-    ),
-    (
-        "start-too-low",
-        "simple",
-        "when",
-        {"power_on_w": 1},
-        {"power_on_w": OptionError.POWER_ON_TOO_LOW.value},
-    ),
-    (
-        "delay-without-hold",
-        "advanced",
-        "advanced_call",
-        {"call_persist_s": 0, "start_delay_min": 1},
-        {"start_delay_min": OptionError.START_DELAY_NEEDS_HOLD.value},
-    ),
-]
-
-
 @pytest.mark.parametrize(
     ("level", "option", "answers", "errors"),
     [case[1:] for case in ERROR_CASES],
@@ -810,20 +749,6 @@ async def test_with_no_thermostat_at_all_the_form_has_no_field(hass: HomeAssista
     assert form["description_placeholders"]["note"] == selector_text(
         "zones_note", ZonesNote.NONE.value
     )
-
-
-@contextmanager
-def vt_entries_unreadable(hass: HomeAssistant) -> Iterator[None]:
-    """VT's config entries cannot be listed (anything else is listed as it is)."""
-    original = hass.config_entries.async_entries
-
-    def listing(domain: str | None = None, *args: Any, **kwargs: Any) -> Any:
-        if domain == VT_DOMAIN:
-            raise RuntimeError("unreadable")
-        return original(domain, *args, **kwargs)
-
-    with patch.object(hass.config_entries, "async_entries", side_effect=listing):
-        yield
 
 
 async def test_when_vts_thermostats_cannot_be_read_the_form_has_no_field_and_says_so(
