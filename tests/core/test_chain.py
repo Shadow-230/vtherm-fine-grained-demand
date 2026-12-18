@@ -379,6 +379,106 @@ def test_at_the_defaults_a_relay_cycling_in_under_180_seconds_never_calls_for_a_
     assert {step.decision.reason for step in steps} == {HouseReason.NO_OPENING}
 
 
+# -- the house's persistence at the defaults (D-35: 180 s) --------------------------------------
+
+
+def lone_asker(**changes: Any) -> Zone:
+    """A lone zone asking fully on its demand, its valve open from the start, no cycle known (so
+    it settles only after the cap): at the defaults it counts from its third minute."""
+    return Zone(20.0, 21.0, 1.0, cycle_s=None, **changes)
+
+
+def test_at_the_defaults_the_resume_delay_after_a_defer_is_180_seconds() -> None:
+    """VT's state unknown for the one step at minute 10: "VT decides" there (``VT_UNKNOWN``), then
+    "resuming" for 180 s — minutes 11, 12 and 13 — and the call again, judged, at minute 14. The
+    call is kept all along."""
+    steps = run_new([lone_asker()], 20, vt=vt_gap(600.0, 600.0))
+    outcomes = [step.decision.outcome for step in steps]
+    assert outcomes[:3] == [Outcome.IDLE] * 3  # the valve counts from 180 s
+    assert [step.decision.reason for step in steps[:3]] == [HouseReason.NO_OPENING] * 3
+    assert outcomes[3:10] == [Outcome.HEAT] * 7
+    assert outcomes[10:14] == [Outcome.DEFER] * 4
+    assert steps[10].decision.reason is HouseReason.VT_UNKNOWN
+    assert [step.decision.reason for step in steps[11:14]] == [HouseReason.RESUMING] * 3
+    assert outcomes[14:] == [Outcome.HEAT] * 6
+    assert steps[14].decision.reason is HouseReason.REQUESTS
+    assert all(step.decision.state.heating for step in steps[10:])  # the judged call is kept
+
+
+@pytest.mark.parametrize(
+    ("last_unknown_s", "armed"),
+    [(660.0, False), (720.0, True)],
+    ids=["gap_120s_keeps_the_gate", "gap_180s_arms_it_again"],
+)
+def test_at_the_defaults_a_defer_of_180_seconds_or_more_arms_the_gate_again(
+    last_unknown_s: float, armed: bool
+) -> None:
+    """VT's state unknown from minute 10 to the given minute. The step after the unknown spell is
+    judged: the defer lasted 120 s (unknown at minutes 10 and 11) and the gate stays open — the
+    call resumes; or 180 s (10, 11 and 12) and the gate is armed again: "starting", with the
+    call gone, to the end (the zone has no cycle, so it settles only after an hour)."""
+    steps = run_new([lone_asker()], 30, vt=vt_gap(600.0, last_unknown_s))
+    after = steps[int(last_unknown_s / 60) + 1 :]
+    if armed:
+        assert {step.decision.reason for step in after} == {HouseReason.STARTING}
+        assert {step.decision.outcome for step in after} == {Outcome.DEFER}
+        assert not any(step.decision.state.heating for step in after)
+    else:
+        assert HouseReason.STARTING not in {step.decision.reason for step in steps}
+        assert steps[-1].decision.outcome is Outcome.HEAT
+
+
+def test_at_the_defaults_the_power_criterion_holds_180_seconds_each_way() -> None:
+    """0.15 K short at a demand of 0.9 on 2000 W (1800 W once the valve counts, minute 3): on after
+    180 s held, minute 6. The demand then falls to 0.25 (500 W, under the 600 W stop) at minute
+    20: off after 180 s held, minute 23."""
+    zone = Zone(20.85, 21.0, lambda now: 0.9 if now < 1200.0 else 0.25, power_w=2000.0)
+    steps = run_new(
+        [zone], 30, house_params=replace(NEW_HOUSE, power_on_w=1000.0, power_off_w=600.0)
+    )
+    assert steps[3].decision.power_w == pytest.approx(1800.0)
+    assert [step.decision.outcome for step in steps[:6]] == [Outcome.IDLE] * 6
+    assert heat_steps(steps) == list(range(6, 23))
+    assert steps[6].decision.reason is HouseReason.POWER
+    assert steps[22].decision.reason is HouseReason.POWER
+    assert steps[23].decision.reason is HouseReason.NO_REQUESTS
+
+
+def test_at_the_defaults_a_dip_of_the_power_shorter_than_180_seconds_does_not_stop_the_call() -> (
+    None
+):
+    """Negative: under the stop for 150 s (minutes 20 to 22.5) and back: the criterion is held, no
+    change of the answer."""
+    zone = Zone(20.85, 21.0, lambda now: 0.25 if 1200.0 <= now < 1350.0 else 0.9, power_w=2000.0)
+    house = replace(NEW_HOUSE, power_on_w=1000.0, power_off_w=600.0)
+    steps = run_new([zone], 30, step_s=30.0, house_params=house)
+    assert next(s.now for s in steps if s.heating) == 360.0
+    assert all(step.heating for step in steps[12:])  # on from 360 s, never off
+
+
+# -- the start-up gate with the default opening (D-35) -------------------------------------------
+
+
+def test_at_the_defaults_a_short_cycle_zone_waits_the_opening_after_the_gate_opens() -> None:
+    """A KNOWN GAP, recorded for a later item: a zone with a cycle under 180 s, asking fully and
+    open from t=0, settles after max(cycle, persistence) = 120 s, so the gate opens at 120 s —
+    but the valve counts as open only from 180 s. In between the house says "no opening" (idle):
+    60 s, no more than ``opening_s`` − ``persist_s``; it never calls with no zone open."""
+    zone = Zone(20.0, 21.0, 1.0, cycle_s=120.0)
+    steps = run_new([zone], 6, step_s=30.0, house=HouseState())
+    starting = [step.now for step in steps if step.decision.reason is HouseReason.STARTING]
+    assert starting == [0.0, 30.0, 60.0, 90.0]  # the zone settles at 120 s
+    gap = [step for step in steps if step.decision.reason is HouseReason.NO_OPENING]
+    assert [step.now for step in gap] == [120.0, 150.0]
+    assert {step.decision.outcome for step in gap} == {Outcome.IDLE}
+    first_heat = next(step.now for step in steps if step.heating)
+    assert first_heat == NEW_ZONE.opening_s == 180.0
+    assert first_heat - 120.0 <= NEW_ZONE.opening_s - NEW_ZONE.persist_s
+    for step in steps:
+        if step.heating:
+            assert any(result.open for result in step.results), step.now  # never with all shut
+
+
 # -- flapping data: A's §13 ---------------------------------------------------------------------
 
 

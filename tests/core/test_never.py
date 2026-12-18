@@ -12,7 +12,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import random
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -621,3 +621,71 @@ def test_a_garbled_run_never_raises_and_keeps_the_invariants() -> None:
         assert not (after.no_rule and after.unopened)
         assert never_reasons(after, 1.0, HP) is not None
         state = after
+
+
+# --- a relay zone against the default opening (D-35: 180 s) --------------------------------------
+
+DEFAULT_ZONE = ZoneParams()
+"""The plugin's defaults, for the cases that judge them (the rest of the file is pinned)."""
+
+
+def relay(
+    on_s: float, cycle_s: float = 300.0, long_on: float | None = None
+) -> Callable[[float], bool]:
+    """The relay as a function of the time: on for the first ``on_s`` of each ``cycle_s`` — and,
+    when ``long_on`` is given, for the first ``long_on`` seconds of every hour."""
+
+    def state(now: float) -> bool:
+        return now % cycle_s < on_s or (long_on is not None and now % 3600.0 < long_on)
+
+    return state
+
+
+def relay_run(
+    opening: Callable[[float], bool], hours: float, step: float = 30.0
+) -> list[NeverState]:
+    """A zone asking fully (demand 0.97) all the time, its relay as given, at the defaults."""
+    count = round(hours * 3600.0 / step) + 1
+    inputs = [asking(opening=opening(step * index)) for index in range(count)]
+    return run(inputs, DEFAULT_ZONE, step)
+
+
+def test_at_the_defaults_a_relay_zone_whose_on_phases_never_pass_180_s_is_flagged_never_open() -> (
+    None
+):
+    """A relay on for 150 s of each 300 s never reaches the 180-s opening delay: the zone asks
+    all the time and is never open — flagged once its asking time reaches ``never_s``."""
+    states = relay_run(relay(150.0), 2.5)
+    assert first(states, NeverCall.NEVER_OPEN) == 240  # 7200 s at a step of 30 s
+    assert reasons(states)[239] == ()
+    assert reasons(states)[240] == (NeverCall.NEVER_OPEN,)
+    assert states[240].unopened_s == pytest.approx(NEVER_S)
+
+
+def test_at_the_defaults_a_relay_zone_whose_on_phase_sometimes_passes_180_s_is_not_flagged() -> (
+    None
+):
+    """Today's behaviour, and a KNOWN LIMIT recorded for a later item: a brief opening resets the
+    count. A relay on for 150 s of each 300 s, and for 300 s at the start of every hour: the long
+    phase opens the zone for the steps after 180 s, ``unopened_s`` goes back to zero, and the
+    zone, which never opens in between, is never flagged — over six hours, with an hour between
+    two openings."""
+    states = relay_run(relay(150.0, long_on=300.0), 6)
+    assert states[6].unopened_s == 0.0  # open at 180 s of the first long phase
+    assert states[120 + 6].unopened_s == 0.0  # and at 180 s of the next hour's
+    assert max(state.unopened_s for state in states) < 3600.0
+    assert all(NeverCall.NEVER_OPEN not in found for found in reasons(states))
+
+
+def test_at_the_defaults_one_opening_only_restarts_the_count_and_the_flag_comes_later() -> None:
+    """Contrast: one long phase at the start only (open at 180 s), then 150-s phases for good:
+    the count restarts at that opening, so the flag comes 7200 s after it, not after the start."""
+
+    def opening(now: float) -> bool:
+        return now < 300.0 or now % 300.0 < 150.0
+
+    states = relay_run(opening, 3)
+    flag = first(states, NeverCall.NEVER_OPEN)
+    assert flag is not None
+    assert states[flag].unopened_s >= NEVER_S
+    assert flag * 30.0 > NEVER_S + 150.0  # counted from the last open step, 180 s in

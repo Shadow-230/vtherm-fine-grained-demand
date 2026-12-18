@@ -307,6 +307,84 @@ def test_at_the_defaults_a_zone_0_29_k_short_never_asks_more_than_half() -> None
     assert {r.reason for r in quiet} == {Reason.NONE}
 
 
+def _requests(shortfalls: Sequence[tuple[float, float]], params: ZoneParams) -> dict[float, float]:
+    """The zone at a steady demand of 0, a step every 30 s: its temperature (21 less the
+    shortfall) as given by (from-time, shortfall) pairs; the request at each step."""
+
+    def at(t: float) -> float:
+        return [s for start, s in shortfalls if start <= t][-1]
+
+    results = by_time(series(3600, lambda t: reading(current=21.0 - at(t)), step=30.0), params)
+    return {t: result.request for t, result in results.items()}
+
+
+NO_WAIT = replace(DEFAULT, wait_s=3600.0)
+"""The defaults with the bounded wait out of reach, so that only the half request asks."""
+
+
+def test_at_the_defaults_a_half_is_released_once_the_shortfall_is_under_0_2_k_for_120_s() -> None:
+    """Positive: on at 0.27 K (from 120 s), then 0.19 K from 300 s: still half at 390 s, none at
+    420 s (120 s under the 0.2 K release)."""
+    asked = _requests([(0.0, 0.27), (300.0, 0.19)], NO_WAIT)
+    assert asked[120.0] == 0.5
+    assert asked[390.0] == 0.5
+    assert asked[420.0] == 0.0
+    assert asked[3600.0] == 0.0
+
+
+def test_at_the_defaults_a_half_is_held_while_the_shortfall_stays_over_0_2_k() -> None:
+    """Negative: 0.21 K is over the release: the half is kept for an hour."""
+    asked = _requests([(0.0, 0.27), (300.0, 0.21)], NO_WAIT)
+    assert all(asked[t] == 0.5 for t in times(3600, 30.0, start=120.0))
+
+
+def test_at_the_defaults_a_dip_under_0_2_k_shorter_than_120_s_does_not_release_the_half() -> None:
+    """Negative: 0.19 K for 90 s only, then 0.27 K again: the half is never dropped."""
+    asked = _requests([(0.0, 0.27), (300.0, 0.19), (390.0, 0.27)], NO_WAIT)
+    assert all(asked[t] == 0.5 for t in times(3600, 30.0, start=120.0))
+
+
+def test_at_the_defaults_the_waited_request_is_released_under_0_15_k_held_120_s() -> None:
+    """Positive: 0.31 K asks fully at 600 s (the wait); 0.14 K from 900 s: still full at 990 s,
+    released at 1020 s (120 s under the 0.15 K release). The half is switched off here."""
+    wait = replace(DEFAULT, partial_shortfall=False)
+    asked = _requests([(0.0, 0.31), (900.0, 0.14)], wait)
+    assert asked[600.0] == 1.0
+    assert asked[990.0] == 1.0
+    assert asked[1020.0] == 0.0
+    assert asked[3600.0] == 0.0
+
+
+def test_at_the_defaults_the_waited_request_is_held_between_0_15_and_0_3_k() -> None:
+    """Negative: 0.16 K is over the release (and under the start): the full request is kept for
+    an hour; and 0.14 K for 90 s only changes nothing."""
+    wait = replace(DEFAULT, partial_shortfall=False)
+    held = _requests([(0.0, 0.31), (900.0, 0.16)], wait)
+    assert all(held[t] == 1.0 for t in times(3600, 30.0, start=600.0))
+    dip = _requests([(0.0, 0.31), (900.0, 0.14), (990.0, 0.31)], wait)
+    assert all(dip[t] == 1.0 for t in times(3600, 30.0, start=600.0))
+
+
+@pytest.mark.parametrize(
+    ("current", "held_s", "grade"),
+    [
+        (19.0, 120.0, 2),  # 2.0 K held 120 s
+        (19.0, 110.0, 0),  # … held 110 s: no grade yet
+        (19.1, 3600.0, 0),  # 1.9 K never
+        (18.0, 120.0, 3),  # 3.0 K held 120 s
+        (18.0, 110.0, 0),
+        (18.1, 120.0, 2),  # 2.9 K: grade 2, not 3
+    ],
+    ids=["2k_120s", "2k_110s", "1_9k", "3k_120s", "3k_110s", "2_9k"],
+)
+def test_at_the_defaults_a_grade_needs_its_shortfall_held_120_seconds(
+    current: float, held_s: float, grade: int
+) -> None:
+    """The grades 2 and 3 (information only) at 2 K and 3 K, held ``level_s`` 120 s."""
+    steps = [(0.0, reading(current=current)), (held_s, reading(current=current))]
+    assert run(steps, DEFAULT)[-1].grade == grade
+
+
 def test_a_zone_short_by_less_than_the_limit_never_waits() -> None:
     results = run(series(3600, lambda t: reading(current=20.51)), WAIT)
     assert all(r.request == 0.0 for r in results)
