@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- The repository's skeleton: the integration sets up and does nothing yet; tests on the supported
+- The repository's skeleton: the integration sets up; tests on the supported
   and the oldest supported Home Assistant, with the newest released Versatile Thermostat.
 - The mark: icons and logos for Home Assistant and HACS, light and dark, and the README banner.
 - Two diagrams in the README: one house-wide threshold against zone by zone, and where the plugin
@@ -26,3 +26,11 @@ All notable changes to this project are documented here. The format follows
   over days (ASHRAE Guideline 36's "rogue zone") and a zone that can never start the boiler are
   flagged; the flags change no decision. Minimum burn, rest and the delay before stopping stay
   with Smart Boiler or the boiler itself.
+- Observing in Home Assistant: the plugin reads Versatile Thermostat's zones — the thermostats
+  its central boiler counts — through Versatile Thermostat's plugin interface, with Versatile
+  Thermostat's own boiler state and central mode, and works out its answer every 30 seconds and
+  whenever a zone changes. It only observes: it sends nothing to Versatile Thermostat or the
+  boiler, and shows nothing yet. A zone counts as known only once Versatile Thermostat is ready and
+  the zone's temperature sensor has reported recently; a zone in Versatile Thermostat's safety
+  mode counts as unknown. With the central mode stopped and every zone following it, the answer
+  is no heat.
