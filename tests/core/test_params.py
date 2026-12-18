@@ -16,9 +16,11 @@ import pytest
 from custom_components.vtherm_fine_grained_demand.core.params import (
     CheckParams,
     HouseParams,
+    ReadingParams,
     ZoneParams,
     check_errors,
     house_errors,
+    reading_errors,
     zone_errors,
 )
 
@@ -759,3 +761,150 @@ def test_a_wrong_check_value_does_not_make_the_house_wrong() -> None:
     wrong = CheckParams(rogue_share=math.nan, never_s=0.0)
     assert check_errors(wrong) == ["rogue_share", "never_s"]
     assert house_errors(HouseParams()) == []
+
+
+# --- the reading's settings (E1, plan-e1 §6.1): when a zone's temperature is stale --------------
+
+READING_FIELDS = ("stale_cycles", "stale_default_s", "stale_max_s")
+READING_DEFAULTS: dict[str, Any] = {
+    "stale_cycles": 2.0,
+    "stale_default_s": 3600.0,
+    "stale_max_s": 7200.0,
+}
+# field: (low, high) of each number (§6.1).
+READING_RANGES: dict[str, tuple[float, float]] = {
+    "stale_cycles": (1.0, 10.0),
+    "stale_default_s": (300.0, 7200.0),
+    "stale_max_s": (600.0, 86400.0),
+}
+# What else must change for an end to be valid: the default may never exceed the cap.
+READING_ENDS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
+    "stale_cycles": ({}, {}),
+    "stale_default_s": ({}, {}),
+    "stale_max_s": ({"stale_default_s": 300.0}, {}),
+}
+
+
+def _wrong_reading_values(field: str) -> list[Any]:
+    low, high = READING_RANGES[field]
+    return [
+        low - 0.001,
+        high + 0.001,
+        math.nan,
+        math.inf,
+        -math.inf,
+        "3600",
+        True,
+        False,
+        None,
+        [],
+        10**400,
+        -(10**400),
+    ]
+
+
+def test_the_reading_params_are_the_three_fields_in_the_plans_order() -> None:
+    assert tuple(f.name for f in dataclasses.fields(ReadingParams)) == READING_FIELDS
+
+
+def test_the_reading_defaults_are_the_plans_and_valid() -> None:
+    params = ReadingParams()
+    for name, value in READING_DEFAULTS.items():
+        assert getattr(params, name) == value
+    assert reading_errors(params) == []
+
+
+def test_the_reading_params_are_frozen_and_slotted() -> None:
+    params = ReadingParams()
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        params.stale_cycles = 3.0  # type: ignore[misc]
+    assert not hasattr(params, "__dict__")
+
+
+@pytest.mark.parametrize("field", READING_RANGES)
+def test_a_reading_numbers_low_end_is_valid(field: str) -> None:
+    low = READING_RANGES[field][0]
+    changes = READING_ENDS[field][0]
+    assert reading_errors(replace(ReadingParams(), **changes, **{field: low})) == []
+
+
+@pytest.mark.parametrize("field", READING_RANGES)
+def test_a_reading_numbers_high_end_is_valid(field: str) -> None:
+    high = READING_RANGES[field][1]
+    changes = READING_ENDS[field][1]
+    assert reading_errors(replace(ReadingParams(), **changes, **{field: high})) == []
+
+
+@pytest.mark.parametrize("field", READING_RANGES)
+def test_a_reading_number_may_be_a_whole_number(field: str) -> None:
+    low = READING_RANGES[field][0]
+    changes = READING_ENDS[field][0]
+    assert reading_errors(replace(ReadingParams(), **changes, **{field: int(low)})) == []
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [(field, value) for field in READING_RANGES for value in _wrong_reading_values(field)],
+    ids=repr,
+)
+def test_a_wrong_reading_number_is_named_alone(field: str, value: Any) -> None:
+    """Negative: just outside the range, NaN, infinity, text, a bool, nothing, a list, a whole
+    number too large for a float — only the field is named, no crash."""
+    assert reading_errors(replace(ReadingParams(), **{field: value})) == [field]
+
+
+def test_a_default_above_the_cap_is_named_on_the_default() -> None:
+    """Negative, contradictory: the default can never be above the cap."""
+    params = ReadingParams(stale_default_s=7200.0, stale_max_s=3600.0)
+    assert reading_errors(params) == ["stale_default_s"]
+
+
+def test_a_default_equal_to_the_cap_is_valid() -> None:
+    assert reading_errors(ReadingParams(stale_default_s=3600.0, stale_max_s=3600.0)) == []
+
+
+def test_a_contradiction_is_not_added_to_a_wrong_cap() -> None:
+    """Negative: with the cap itself wrong, only the cap is named, not the default."""
+    params = ReadingParams(stale_default_s=7200.0, stale_max_s=math.nan)
+    assert reading_errors(params) == ["stale_max_s"]
+
+
+def test_a_contradiction_is_not_added_to_a_wrong_default() -> None:
+    params = ReadingParams(stale_default_s=math.inf, stale_max_s=600.0)
+    assert reading_errors(params) == ["stale_default_s"]
+
+
+def test_a_huge_default_and_a_low_cap_name_the_default_once() -> None:
+    params = ReadingParams(stale_default_s=10**400, stale_max_s=600.0)
+    assert reading_errors(params) == ["stale_default_s"]
+
+
+def test_everything_wrong_in_the_reading_names_each_field_once_in_order() -> None:
+    params = ReadingParams(stale_cycles=0.0, stale_default_s=0.0, stale_max_s=0.0)
+    assert reading_errors(params) == list(READING_FIELDS)
+
+
+def test_everything_wrong_in_the_reading_as_text_names_each_field_once() -> None:
+    params = ReadingParams(**dict.fromkeys(READING_FIELDS, "wrong"))  # type: ignore[arg-type]
+    assert reading_errors(params) == list(READING_FIELDS)
+
+
+def test_the_reading_errors_stand_in_the_reading_order() -> None:
+    params = replace(ReadingParams(), stale_max_s=1.0, stale_cycles=11.0)
+    assert reading_errors(params) == ["stale_cycles", "stale_max_s"]
+
+
+def test_a_wrong_reading_value_does_not_make_the_other_params_wrong() -> None:
+    """A wrong reading setting is the reading's own: the zone, house and check params stand."""
+    wrong = ReadingParams(stale_cycles=math.nan)
+    assert reading_errors(wrong) == ["stale_cycles"]
+    assert zone_errors(ZoneParams()) == []
+    assert house_errors(HouseParams()) == []
+    assert check_errors(CheckParams()) == []
+
+
+def test_the_reading_check_does_not_change_its_input() -> None:
+    params = ReadingParams(stale_cycles=2.0, stale_default_s=9000.0)
+    before = dataclasses.astuple(params)
+    assert reading_errors(params) == ["stale_default_s"]
+    assert dataclasses.astuple(params) == before
