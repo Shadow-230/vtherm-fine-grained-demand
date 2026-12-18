@@ -150,8 +150,9 @@ class Zone:
     broken: bool = False
     tpi: TpiSettings = TpiSettings()
     pi: PiSettings = PiSettings()
-    target_offset_k: float = 0.0
-    """The shortfall ``tune_tpi`` aims at (the settled temperature is setpoint − this)."""
+    target_offset_k: float | None = 0.0
+    """The shortfall ``tune_tpi`` aims at (the settled temperature is setpoint − this); None: the
+    zone keeps its own coefficients and is not tuned."""
     tune_outdoor_c: float | None = None
     """The outdoor temperature ``tune_tpi`` solves this zone at; None: the weather's mean."""
 
@@ -292,7 +293,8 @@ def _check_zone(zone: Zone, house: House, emitters: dict[str, Emitter]) -> None:
             )
         if emitters[zone.emitters[0]].actuator is Actuator.TRV:
             raise _fault("zone", name, "device", zone.device, "a switch zone cannot drive a TRV")
-    _finite("zone", name, "target_offset_k", zone.target_offset_k)
+    if zone.target_offset_k is not None:
+        _finite("zone", name, "target_offset_k", zone.target_offset_k)
     if zone.tune_outdoor_c is not None:
         _finite("zone", name, "tune_outdoor_c", zone.tune_outdoor_c)
     _non_negative("zone", name, "tpi.coef_int", zone.tpi.coef_int)

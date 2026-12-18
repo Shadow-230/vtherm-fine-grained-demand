@@ -191,10 +191,17 @@ def _need_w(house: House, space_name: str, temps: dict[str, float], outdoor: flo
     return need
 
 
+def _is_tuned(zone: Zone) -> bool:
+    """Whether ``tune_tpi`` sets the zone's coefficient: a healthy TPI zone that did not opt out
+    (``target_offset_k`` None keeps its own coefficients)."""
+    return zone.algorithm is Algorithm.TPI and not zone.broken and zone.target_offset_k is not None
+
+
 def tune_tpi(house: House, weather: Weather, offset_k: float = 0.0) -> House:
     """Set each healthy TPI zone's ``coef_ext`` so that, at the weather's mean temperature (or the
     zone's ``tune_outdoor_c``), the zone's own command settles its room at its setpoint minus an
-    offset: the zone's ``target_offset_k`` plus ``offset_k`` (0: on the setpoint).
+    offset: the zone's ``target_offset_k`` plus ``offset_k`` (0: on the setpoint). A zone whose
+    ``target_offset_k`` is None keeps its own coefficients.
 
     The steady state is solved with healthy spaces at that temperature, spaces of a broken zone at
     their own balance under their TPI, gains and airings at their daily means and the water at the
@@ -208,7 +215,7 @@ def tune_tpi(house: House, weather: Weather, offset_k: float = 0.0) -> House:
         {
             weather.mean_c if zone.tune_outdoor_c is None else zone.tune_outdoor_c
             for zone in house.zones
-            if zone.algorithm is Algorithm.TPI and not zone.broken
+            if _is_tuned(zone)
         }
     )
     tuned: dict[str, Zone] = {}
@@ -229,7 +236,7 @@ def _tune_at(house: House, weather: Weather, outdoor: float, offset_k: float) ->
     offset_of: dict[str, float] = {}
     for zone in reversed(house.zones):
         setpoint_of[zone.space] = zone.setpoint_c
-        if zone.algorithm is Algorithm.TPI and not zone.broken:
+        if zone.target_offset_k is not None and _is_tuned(zone):
             offset_of[zone.space] = zone.target_offset_k + offset_k
     temps = {
         space.name: setpoint_of.get(space.name, 21.0) - offset_of.get(space.name, 0.0)
@@ -271,7 +278,7 @@ def _tune_at(house: House, weather: Weather, outdoor: float, offset_k: float) ->
         total = sum(capacity.values())
         for zone in zones:
             own = weather.mean_c if zone.tune_outdoor_c is None else zone.tune_outdoor_c
-            if zone.algorithm is not Algorithm.TPI or own != outdoor:
+            if not _is_tuned(zone) or own != outdoor:
                 continue
             share = need * capacity[zone.name] / total if total > 0.0 else 0.0
             tuned[zone.name] = _tune_zone(
