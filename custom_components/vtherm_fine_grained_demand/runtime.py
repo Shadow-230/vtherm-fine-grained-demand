@@ -205,6 +205,8 @@ class FgdRuntime:
         self._house = HouseState()
         self._totals: dict[str, object] = {"zones": {}}
         """The totals as of the last evaluation: what a save writes."""
+        self._save_pending = False
+        """A delayed write is scheduled and has not taken its data yet."""
         self._snapshot: Snapshot | None = None
         self._failed = False
         self._failure_logged = False
@@ -482,13 +484,24 @@ class FgdRuntime:
                 _LOGGER.warning("A listener of the evaluation failed", exc_info=True)
 
     def _schedule_save(self) -> None:
+        """Write the totals ``SAVE_DELAY_S`` after the first evaluation since the last write.
+
+        Home Assistant's ``Store.async_delay_save`` pushes a pending write back on every call, so
+        calling it after each evaluation would never write while running: it is called only when
+        no write is pending, and the write takes the totals of the evaluation just before it."""
+        if self._stopped or self._save_pending:
+            return
+        self._save_pending = True
         try:
             self._store.async_delay_save(self._saved, SAVE_DELAY_S)
         except Exception:
+            self._save_pending = False
             _LOGGER.warning("The zones' check totals could not be saved", exc_info=True)
 
     def _saved(self) -> dict[str, object]:
-        """The data a save writes: the copy taken at the last evaluation."""
+        """The data a delayed write takes (called by the store when it writes, in the event
+        loop): the copy made at the last evaluation, never the live states. Never raises."""
+        self._save_pending = False
         return self._totals
 
     async def _async_load_totals(self) -> None:
