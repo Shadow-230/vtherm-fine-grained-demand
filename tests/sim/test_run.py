@@ -2,8 +2,9 @@
 whatever the variant, a spec and the command line refuse what cannot be run — each with its
 message, before any run — and a good run leaves its files.
 
-The fast tests use short specs (a few hours, no restart); the runs through the command line carry
-the default restart and so a day and a third at least: they are marked ``slow``.
+The tests use short specs (a few hours, no restart). The command line has no option for the
+restart, so its runs carry the default one (day 2, 06:30) and last a day and a third at least; the
+one that writes both variants' files is marked ``slow``.
 """
 
 from __future__ import annotations
@@ -326,7 +327,7 @@ def test_a_sweep_against_a_set_value_is_checked_too(
     assert "refused by the plugin's checks (wait_off_k)" in printed
 
 
-# --- the command line, a whole run: slow -----------------------------------------------
+# --- the command line, whole runs ------------------------------------------------------
 
 
 FILES = {"runs.csv", "zones.csv", "verdicts.csv", "summary.txt", "spec.txt"}
@@ -351,7 +352,6 @@ def test_a_good_run_writes_its_five_files(tmp_path: Path, capsys: pytest.Capture
     assert _rows(out / "zones.csv")  # a row for each zone of each run
 
 
-@pytest.mark.slow
 def test_max_runs_stops_with_exit_3_and_the_files_of_the_runs_done(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):

@@ -123,7 +123,7 @@ class Series:
                     demand=demands,
                     requests=asks_for,
                     weights=weights,
-                    emitted_w=dict(emitted or {}),
+                    emitted_w={**dict.fromkeys(self.names, 0.0), **(emitted or {})},
                     **base,
                 )
             )
@@ -510,29 +510,42 @@ def test_window_means_of_a_steady_demand(house: House):
 
 def test_halves_of_one_group_call_only_by_the_double_count(house: House):
     grouped = replace(house, groups=(("a", "b"),))
-    series = quiet(Series(grouped)).add(10, called=True, requests={"a": 0.5, "b": 0.5})
+    both = frozenset({"a", "b"})  # the house counts a request only while its zone is open
+    series = quiet(Series(grouped)).add(
+        10, called=True, open_zones=both, requests={"a": 0.5, "b": 0.5}
+    )
     assert quiet(series).result().group_only_s == 100.0  # ½ + ½ = 1 calls; the group's max ½ not
 
 
 def test_a_group_whose_largest_request_calls_alone_is_not_counted(house: House):
     grouped = replace(house, groups=(("a", "b"),))
-    series = quiet(Series(grouped)).add(10, called=True, requests={"a": 1.0, "b": 0.0})
+    both = frozenset({"a", "b"})
+    series = quiet(Series(grouped)).add(
+        10, called=True, open_zones=both, requests={"a": 1.0, "b": 0.0}
+    )
     assert quiet(series).result().group_only_s == 0.0
 
 
 def test_a_group_with_a_zone_outside_it_calls_by_the_sum_of_the_largest(house: House):
     grouped = replace(house, groups=(("a", "b"),))
     requests = {"a": 0.5, "b": 0.5, "s": 0.5}  # the group's ½ + s's ½ = 1: still calls
-    series = quiet(Series(grouped)).add(10, called=True, requests=requests)
+    series = quiet(Series(grouped)).add(
+        10, called=True, open_zones=frozenset({"a", "b", "s"}), requests=requests
+    )
     assert quiet(series).result().group_only_s == 0.0
 
 
 def test_without_groups_or_without_a_call_nothing_is_group_only(house: House):
-    series = quiet(Series(house)).add(10, called=True, requests={"a": 0.5, "b": 0.5})
-    assert series.result().group_only_s == 0.0
+    both = frozenset({"a", "b"})
+    series = quiet(Series(house)).add(
+        10, called=True, open_zones=both, requests={"a": 0.5, "b": 0.5}
+    )
+    assert quiet(series).result().group_only_s == 0.0
     grouped = replace(house, groups=(("a", "b"),))
-    idle = quiet(Series(grouped)).add(10, called=False, requests={"a": 0.5, "b": 0.5})
-    assert idle.result().group_only_s == 0.0
+    idle = quiet(Series(grouped)).add(
+        10, called=False, open_zones=both, requests={"a": 0.5, "b": 0.5}
+    )
+    assert quiet(idle).result().group_only_s == 0.0
 
 
 # --- gas, starts, burns ----------------------------------------------------------------
@@ -569,7 +582,9 @@ def test_burns_are_measured_from_start_to_stop(house: House):
 
 
 def test_the_heat_into_a_zone_is_its_emitters_output_over_time(house: House):
-    series = quiet(Series(house)).add(360, emitted={"a_em": 1000.0})  # 1 kW for an hour
+    # 1 kW for an hour; the plan's StepRecord leaves the key open: here the zone's name, as every
+    # other per-zone mapping of the record
+    series = quiet(Series(house)).add(360, emitted={"a": 1000.0})
     metrics = quiet(series).result()
     assert _zone(metrics, "a").heat_kwh == pytest.approx(1.0)
     assert _zone(metrics, "b").heat_kwh == 0.0
@@ -579,7 +594,7 @@ def test_the_heat_into_a_zone_is_its_emitters_output_over_time(house: House):
 def test_heat_into_a_zone_above_its_setpoint_plus_a_tenth_is_warm_heat(
     house: House, room: float, warm_kwh: float
 ):
-    series = quiet(Series(house)).add(360, true={"a": room}, emitted={"a_em": 1000.0})
+    series = quiet(Series(house)).add(360, true={"a": room}, emitted={"a": 1000.0})
     assert quiet(series).result().warm_heat_kwh == pytest.approx(warm_kwh)
 
 

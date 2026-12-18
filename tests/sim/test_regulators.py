@@ -145,9 +145,10 @@ def test_pi_dead_band_edge_is_inside_and_works_for_a_negative_error():
     at_edge = PiState()
     pi_step(at_edge, edge, 21.0, 20.75, 60.0, True)  # e = 0.25 exactly: still inside
     assert at_edge.integral == pytest.approx(0.1 * KI * 60.0 * 0.25)
-    above = PiState()
-    pi_step(above, SETTINGS, 21.0, 21.125, 60.0, True)  # e = −0.125 K: inside, integral falls
-    assert above.integral == pytest.approx(-0.1 * KI * 60.0 * 0.125)
+    # e = −0.125 K: inside, the integral falls (it starts at 0.5, so the output is not at 0)
+    above = PiState(integral=0.5)
+    pi_step(above, SETTINGS, 21.0, 21.125, 60.0, True)
+    assert above.integral == pytest.approx(0.5 - 0.1 * KI * 60.0 * 0.125)
 
 
 def test_pi_output_is_always_a_fraction():

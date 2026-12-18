@@ -13,8 +13,9 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
-SIM_DIR = ROOT / "sim"
+import sim
+
+SIM_DIR = Path(sim.__file__).resolve().parent  # wherever the package under test is
 CORE_PACKAGE = "custom_components.vtherm_fine_grained_demand.core"
 
 
