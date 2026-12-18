@@ -254,6 +254,12 @@ with a repair (O3); the mode in General, observe by default. P6 and P7 again bef
 the owner releases; if VT's release takes long, he may release 0.1.0 observing and move control to
 0.2.
 
+Before control, from the review of item D: a relay zone's opening on a short VT cycle (a zone
+whose "on" phases rarely pass the opening delay is counted too little, the "asks but never open"
+repair is reset by a brief opening, and the calls it makes are short); the start-up gate and the
+resume after a spell VT decides at least as long as the opening delay, so the answer has no gap
+before an asking zone counts as open.
+
 ### Later
 
 The automatic limits (off by default; after the manual version); zone groups (if P3 shows the
