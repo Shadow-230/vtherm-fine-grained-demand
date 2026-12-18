@@ -26,6 +26,10 @@ COMFORT_S = 3600.0
 """…and may be so for this long at most (O6)."""
 NEED_K = 0.1
 """A zone this far short of its setpoint needs heat (VT #2345's figure)."""
+PLANT_ON = 0.95
+"""A zone whose demand reaches this asks the plant for heat (G36's hot-water plant request)…"""
+PLANT_OFF = 0.10
+"""…and keeps asking until its demand is under this. The judge's own figures, never the plugin's."""
 CHATTER_S = 60.0
 """A spell shorter than this is chatter (ISA-18.2's order)."""
 GAS_TOLERANCE = 0.01
@@ -266,6 +270,7 @@ class _ZoneAcc:
         self.ep_run = 0.0
         self.ep_longest = 0.0
         self.prev_asked: bool | None = None
+        self.plant = False
         self.flips_total = 0
         self.flips_hour: dict[int, int] = {}
         self.spells = _Spells(CHATTER_S)
@@ -439,6 +444,14 @@ class Accumulator:
                 self._burn_start = None
             self._burn_on = burning
         for name, acc in self._zones.items():
+            # the plant request the judge holds on VT's demand (D-28); the latch runs through the
+            # warm-up too, so its state at the start of the measured days is the real one
+            demand = rec.demand[name]
+            if demand is not None:
+                if demand >= PLANT_ON - EPS:
+                    acc.plant = True
+                elif demand < PLANT_OFF - EPS:
+                    acc.plant = False
             asked = rec.asked[name]
             acc.spells.feed(asked, t, source, measured)
             if measured and acc.prev_asked is not None and asked != acc.prev_asked:
@@ -462,8 +475,13 @@ class Accumulator:
         if called:
             if not any(
                 not acc.zone.broken
-                and reaches(shortfalls[name], NEED_K)
-                and (name in rec.open_zones or _reads_demand(rec.demand[name]))
+                and (
+                    acc.plant
+                    or (
+                        reaches(shortfalls[name], NEED_K)
+                        and (name in rec.open_zones or _reads_demand(rec.demand[name]))
+                    )
+                )
                 for name, acc in self._zones.items()
             ):
                 self._needless[source] += dt
