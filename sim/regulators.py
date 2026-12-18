@@ -54,10 +54,11 @@ def on_time_s(percent: float, cycle_s: float, min_on_s: float) -> float:
 
 
 def valve_command(demand: float, threshold: float) -> float:
-    """What VT commands a valve: closed under its opening threshold, the demand from it up."""
-    if demand <= 0.0 or demand < threshold:
+    """What VT commands a valve: the demand in whole percent, closed under its opening threshold."""
+    percent = round(demand * 100.0)
+    if percent <= 0 or percent / 100.0 < threshold:
         return 0.0
-    return demand
+    return percent / 100.0
 
 
 @dataclass(slots=True)
@@ -97,23 +98,19 @@ def actuator_step(
     dt_s: float,
 ) -> float:
     """The actuator's physical position after the step. A TRV moves 1 / ``travel_s`` per second
-    toward the command; a thermal actuator shows the command ``travel_s`` earlier (``history``
-    keeps the commands in order); a direct one follows at once."""
+    toward the command; a thermal (wax) actuator rises by the same step while the relay powers it
+    (a command over 0) and falls by it while not, a pulse shorter than ``travel_s`` opening it
+    only partly; a direct one follows at once. ``history`` and ``t_s`` are kept for the
+    signature; the wax needs neither."""
+    del history, t_s
     if actuator is Actuator.DIRECT:
         return command
+    move = dt_s / travel_s
     if actuator is Actuator.TRV:
-        move = dt_s / travel_s
         return (
             min(command, position + move) if command > position else max(command, position - move)
         )
-    if not history or history[-1][1] != command:
-        history.append((t_s, command))
-    cutoff = t_s - travel_s
-    while len(history) > 1 and history[1][0] <= cutoff:
-        history.popleft()
-    if history[0][0] <= cutoff:
-        return history[0][1]
-    return position
+    return min(1.0, position + move) if command > 0.0 else max(0.0, position - move)
 
 
 # --- tuning -------------------------------------------------------------------------------
