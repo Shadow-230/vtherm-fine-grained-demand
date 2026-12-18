@@ -622,12 +622,28 @@ def test_the_boiler_pick_flow_has_its_step_its_errors_and_its_aborts() -> None:
     assert pick["description"].strip()
     assert pick["data"]["entity_id"].strip()
     assert pick["data_description"]["entity_id"].strip()
-    assert set(flow["error"]) == {"not_found", "own_entity"}
+    assert set(flow["error"]) == {"not_found", "own_entity", "vt_sensor", "not_there"}
     assert set(flow["abort"]) == {"entry_missing", "boiler_found"}
     for text in (*flow["error"].values(), *flow["abort"].values()):
         assert text.strip()
     for text in (pick["title"], pick["description"], pick["data"]["entity_id"]):
         assert placeholders(text) == set()
+
+
+def test_the_pick_errors_are_told_apart_and_name_no_placeholder() -> None:
+    errors = ISSUES["boiler_missing"]["fix_flow"]["error"]
+    assert len({text.strip() for text in errors.values()}) == len(errors)  # each says its own
+    for text in errors.values():
+        assert placeholders(text) == set()
+    assert "boiler" in errors["vt_sensor"].lower()  # VT's own sensor, named for what it is
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_every_language_has_the_pick_errors(language: str) -> None:
+    data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
+    errors = data["issues"]["boiler_missing"]["fix_flow"]["error"]
+    assert set(errors) == {"not_found", "own_entity", "vt_sensor", "not_there"}
+    assert all(text.strip() for text in errors.values())
 
 
 def test_the_pick_says_what_a_wrong_choice_risks_and_that_it_is_not_undone_later() -> None:

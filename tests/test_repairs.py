@@ -259,17 +259,178 @@ async def test_vts_own_sensor_wins_over_the_pick_once_it_is_really_there(
     assert options_of(site)["boiler_entity_id"] == PICK  # kept: in 0.1 nothing clears it
 
 
-async def test_a_registered_entity_without_a_state_may_be_picked(site: IssueSite) -> None:
-    """The pick must exist: a state or a registry entry (a switch that is off in the registry's
-    own way, an entity whose integration has not loaded yet)."""
+async def test_a_registered_entity_without_a_state_is_refused_as_not_there(
+    site: IssueSite,
+) -> None:
+    """A registry entry alone is not a sensor: nothing would ever show the boiler's state."""
     await missing_boiler_house(site)
     er.async_get(site.hass).async_get_or_create(
         "switch", "another_integration", "unique-1", suggested_object_id="test_registered_only"
     )
+    before = options_of(site)
     flow = await start(site, "boiler_missing")
-    result = await submit(site, flow["flow_id"], {"entity_id": "switch.test_registered_only"})
+    result = await refused(site, flow["flow_id"], {"entity_id": "switch.test_registered_only"})
+    assert result is not None
+    assert result["step_id"] == "pick"
+    assert result["errors"] == {"entity_id": "not_there"}
+    assert options_of(site) == before
+    assert "boiler_missing" in site.issues()
+
+
+@pytest.mark.parametrize(
+    "state", ["unavailable", "on", "off", "unknown"], ids=["unavailable", "on", "off", "unknown"]
+)
+async def test_an_entity_with_only_the_restored_placeholder_is_refused_as_not_there(
+    site: IssueSite, state: str
+) -> None:
+    await missing_boiler_house(site)
+    er.async_get(site.hass).async_get_or_create(
+        "switch", "another_integration", "unique-2", suggested_object_id="test_gone_switch"
+    )
+    set_state(site.hass, "switch.test_gone_switch", state, restored=True)
+    before = options_of(site)
+    flow = await start(site, "boiler_missing")
+    result = await refused(site, flow["flow_id"], {"entity_id": "switch.test_gone_switch"})
+    assert result is not None
+    assert result["errors"] == {"entity_id": "not_there"}
+    assert options_of(site) == before
+    assert "boiler_missing" in site.issues()
+
+
+async def test_vts_own_leftover_sensor_is_refused_with_its_own_error(site: IssueSite) -> None:
+    """After VT's central boiler is turned off its sensor stays in the registry, "unavailable"
+    and "restored"; picking it would silence the repair for ever."""
+    await missing_boiler_house(site)
+    before = options_of(site)
+    vt_before = vt_snapshot(site)
+    flow = await start(site, "boiler_missing")
+    result = await refused(site, flow["flow_id"], {"entity_id": BOILER})
+    assert result is not None
+    assert result["step_id"] == "pick"
+    errors = result["errors"]
+    assert list(errors) == ["entity_id"]
+    assert errors["entity_id"] == "vt_sensor"
+    assert errors["entity_id"] not in ("not_found", "own_entity", "not_there")
+    assert options_of(site) == before  # nothing stored
+    assert "boiler_missing" in site.issues()
+    assert vt_snapshot(site) == vt_before
+    done = await submit(site, flow["flow_id"], {"entity_id": PICK})  # the same flow goes on
+    assert done["type"] is FlowResultType.CREATE_ENTRY
+    assert options_of(site)["boiler_entity_id"] == PICK
+
+
+async def test_vts_leftover_sensor_is_refused_whatever_state_it_shows(site: IssueSite) -> None:
+    await missing_boiler_house(site)
+    before = options_of(site)
+    flow = await start(site, "boiler_missing")
+    for shown in ("on", "off", "unavailable"):
+        set_state(site.hass, BOILER, shown, restored=True)
+        result = await refused(site, flow["flow_id"], {"entity_id": BOILER})
+        assert result is not None
+        assert result["errors"] == {"entity_id": "vt_sensor"}, shown
+        assert options_of(site) == before
+
+
+@pytest.mark.parametrize(
+    "entity_id",
+    ["binary_sensor.test_real_sensor", "switch.test_real_switch", "input_boolean.test_real_flag"],
+)
+async def test_a_real_binary_sensor_switch_or_input_boolean_is_accepted(
+    site: IssueSite, entity_id: str
+) -> None:
+    await missing_boiler_house(site)
+    set_state(site.hass, entity_id, "off")
+    flow = await start(site, "boiler_missing")
+    result = await submit(site, flow["flow_id"], {"entity_id": entity_id})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert options_of(site)["boiler_entity_id"] == "switch.test_registered_only"
+    assert options_of(site)["boiler_entity_id"] == entity_id
+
+
+async def test_a_pick_that_is_really_unavailable_is_still_a_real_entity(site: IssueSite) -> None:
+    """Unavailable is a state (its integration is there, the device is not): only the
+    "restored" placeholder or no state at all is "not there"."""
+    await missing_boiler_house(site)
+    set_state(site.hass, "switch.test_offline", "unavailable")
+    flow = await start(site, "boiler_missing")
+    result = await submit(site, flow["flow_id"], {"entity_id": "switch.test_offline"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_a_state_with_restored_false_is_a_real_one(site: IssueSite) -> None:
+    await missing_boiler_house(site)
+    set_state(site.hass, "switch.test_flagged", "off", restored=False)
+    flow = await start(site, "boiler_missing")
+    result = await submit(site, flow["flow_id"], {"entity_id": "switch.test_flagged"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+# --- a stored pick that is no longer there: the repair comes back and the flow replaces it --------
+
+
+async def picked_house(site: IssueSite) -> IssueSite:
+    """VT's sensor an orphan, a pick stored and read: no repair."""
+    site.vt()
+    site.orphan_boiler()
+    site.add_zone("z1", **NO_ASK)
+    set_state(site.hass, PICK, "off")
+    await site.setup(options={"boiler_entity_id": PICK})
+    site.link("z1")
+    await site.advance(VT_HOLD.raise_s + 120)
+    assert site.snap.central.boiler_source is BoilerSource.PICKED
+    assert "boiler_missing" not in site.issues()
+    return site
+
+
+async def test_the_fix_flow_with_a_pick_already_stored_replaces_it_with_one_reload(
+    site: IssueSite,
+) -> None:
+    await picked_house(site)
+    site.hass.states.async_remove(PICK)  # the pick lost its state
+    await site.advance(VT_HOLD.raise_s + 120)
+    assert "boiler_missing" in site.issues()
+    assert site.issue("boiler_missing").is_fixable is True
+    before = options_of(site)
+    assert before["boiler_entity_id"] == PICK
+    runtime = site.runtime
+    set_state(site.hass, "switch.test_new_boiler", "off")
+    flow = await start(site, "boiler_missing")
+    assert flow["type"] is FlowResultType.FORM
+    with patch.object(
+        FgdRuntime, "async_start", autospec=True, side_effect=FgdRuntime.async_start
+    ) as started:
+        result = await submit(site, flow["flow_id"], {"entity_id": "switch.test_new_boiler"})
+        await site.hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert options_of(site) == {**before, "boiler_entity_id": "switch.test_new_boiler"}
+    assert started.call_count == 1
+    assert site.runtime is not runtime
+    assert "boiler_missing" not in site.issues()
+
+
+async def test_picking_the_same_lost_entity_again_is_refused(site: IssueSite) -> None:
+    await picked_house(site)
+    site.hass.states.async_remove(PICK)
+    await site.advance(VT_HOLD.raise_s + 120)
+    before = options_of(site)
+    flow = await start(site, "boiler_missing")
+    result = await refused(site, flow["flow_id"], {"entity_id": PICK})
+    assert result is not None
+    assert result["errors"] == {"entity_id": "not_found"}
+    assert options_of(site) == before
+    assert "boiler_missing" in site.issues()
+
+
+async def test_a_restored_pick_cannot_be_picked_again_either(site: IssueSite) -> None:
+    await picked_house(site)
+    set_state(site.hass, PICK, "unavailable", restored=True)
+    await site.advance(VT_HOLD.raise_s + 120)
+    assert "boiler_missing" in site.issues()
+    before = options_of(site)
+    flow = await start(site, "boiler_missing")
+    result = await refused(site, flow["flow_id"], {"entity_id": PICK})
+    assert result is not None
+    assert result["errors"] == {"entity_id": "not_there"}
+    assert options_of(site) == before
 
 
 @pytest.mark.parametrize(

@@ -435,3 +435,144 @@ def test_the_module_docstring_names_what_it_decides() -> None:
     from custom_components.vtherm_fine_grained_demand.core import persist
 
     assert (persist.__doc__ or "").strip()
+
+
+# --- a gap in the observations (E3b: the machine slept, the clock jumped) -------------------------
+#
+# Two observations further apart than ``GAP_S`` (900 s) say nothing about the time between them
+# (the machine was suspended, the clock was set, the plugin did not run): the gap neither advances
+# a pending spell nor resets it, and the time base moves on to the later observation. At or under
+# ``GAP_S`` the time counts as before. The gap is the same for a raise and for a clear spell.
+
+GAP = 900.0
+
+
+def test_the_gap_is_900_seconds() -> None:
+    from custom_components.vtherm_fine_grained_demand.core import persist
+
+    assert persist.GAP_S == GAP
+
+
+def test_a_gap_over_the_limit_neither_advances_nor_resets_a_pending_raise() -> None:
+    hold = Hold(raise_s=1000.0, clear_s=300.0)
+    states = run([(0, True), (500, True), (500 + GAP + 1, True)], hold)
+    after = states[2]
+    assert after.pending_s == 500.0  # not advanced, not reset
+    assert after.raised is False
+    assert after.last == T0 + 500.0 + GAP + 1  # the time base moved on
+
+
+def test_a_gap_of_hours_never_raises_a_pending_condition() -> None:
+    """The old reading would add four hours to a 500 s spell and raise it."""
+    hold = Hold(raise_s=1000.0, clear_s=300.0)
+    states = run([(0, True), (500, True), (500 + 4 * 3600, True)], hold)
+    assert states[2].raised is False
+    assert states[2].pending_s == 500.0
+
+
+def test_a_spell_goes_on_after_a_gap_with_the_time_it_had() -> None:
+    hold = Hold(raise_s=1000.0, clear_s=300.0)
+    jump = 500 + 3 * 3600
+    states = run(
+        [(0, True), (500, True), (jump, True), (jump + 499, True), (jump + 500, True)], hold
+    )
+    assert states[3].pending_s == 999.0
+    assert states[3].raised is False
+    assert states[4].raised is True  # 500 s before the gap, 500 s after it
+
+
+def test_a_gap_over_the_limit_neither_advances_nor_resets_a_pending_clear() -> None:
+    hold = Hold(raise_s=600.0, clear_s=1000.0)
+    states = run(
+        [(0, False), (400, False), (400 + 5 * 3600, False), (400 + 5 * 3600 + 599, False)],
+        hold,
+        state=HoldState(raised=True),
+    )
+    assert states[1].pending_s == 400.0
+    assert states[2].pending_s == 400.0
+    assert states[2].raised is True
+    assert states[2].last == T0 + 400.0 + 5 * 3600
+    assert states[3].pending_s == 999.0
+    assert states[3].raised is True
+    cleared = step_hold(states[3], False, T0 + 400.0 + 5 * 3600 + 600.0, hold)
+    assert cleared.raised is False
+
+
+@pytest.mark.parametrize("interval", [GAP - 1.0, GAP - 0.001, GAP], ids=repr)
+def test_an_interval_just_under_or_at_the_limit_counts_as_before(interval: float) -> None:
+    hold = Hold(raise_s=2000.0, clear_s=300.0)
+    first, second = run([(0, True), (interval, True)], hold)
+    assert first.pending_s == 0.0
+    assert second.pending_s == pytest.approx(interval)
+    assert second.raised is False
+
+
+@pytest.mark.parametrize("interval", [GAP + 0.001, GAP + 1.0, 2 * GAP, 86400.0], ids=repr)
+def test_an_interval_over_the_limit_adds_nothing(interval: float) -> None:
+    hold = Hold(raise_s=2000.0, clear_s=300.0)
+    first, second = run([(0, True), (interval, True)], hold)
+    assert second.pending_s == first.pending_s == 0.0
+    assert second.last == T0 + interval
+    assert second.raised is False
+
+
+def test_an_interval_at_the_limit_can_still_raise() -> None:
+    hold = Hold(raise_s=GAP, clear_s=300.0)
+    assert run([(0, True), (GAP, True)], hold)[1].raised is True
+
+
+def test_a_gap_cannot_raise_what_only_the_gap_would_have_raised() -> None:
+    hold = Hold(raise_s=GAP, clear_s=300.0)
+    assert run([(0, True), (GAP + 1, True)], hold)[1].raised is False
+
+
+def test_a_known_opposite_after_a_gap_still_ends_the_spell() -> None:
+    hold = Hold(raise_s=1000.0, clear_s=300.0)
+    pending = run([(0, True), (500, True)], hold)[-1]
+    ended = step_hold(pending, False, T0 + 500.0 + 3 * 3600, hold)
+    assert ended == HoldState(raised=False, pending_s=0.0, last=None)
+
+
+def test_zero_times_act_at_once_whatever_the_gap() -> None:
+    hold = Hold(0.0, 0.0)
+    states = run([(0, True), (10 * 3600, False), (20 * 3600, True)], hold)
+    assert [state.raised for state in states] == [True, False, True]
+
+
+def test_the_first_observation_after_an_unknown_is_not_a_gap_but_a_start() -> None:
+    hold = Hold(raise_s=1000.0, clear_s=300.0)
+    states = run([(0, True), (500, True), (600, None), (600 + 3 * 3600, True)], hold)
+    assert states[3].pending_s == 500.0
+    assert states[3].last == T0 + 600.0 + 3 * 3600
+
+
+def test_a_clock_gone_back_is_still_nothing_added_with_the_gap_rule() -> None:
+    states = run([(0, True), (500, True), (500 - 3 * 3600, True), (500 - 3 * 3600 + 100, True)])
+    assert states[2].pending_s == 500.0
+    assert states[2].last == T0 + 500.0 - 3 * 3600
+    assert states[3].raised is True  # 500 s before the jump back + 100 s after it reach HOLD's 600
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_over_random_sequences_with_gaps_a_gap_never_adds_time_and_never_resets(
+    seed: int,
+) -> None:
+    """Property: whatever the intervals, one step adds at most the interval when it is within
+    the gap, nothing when it is over; a known condition equal to the flag is the only thing that
+    resets; the flag changes only after the hold's own time of counted observations."""
+    rng = random.Random(900 + seed)
+    hold = Hold(raise_s=rng.choice([300.0, 1200.0]), clear_s=rng.choice([300.0, 1200.0]))
+    state = HoldState()
+    now = T0
+    for _ in range(300):
+        now += rng.choice([10.0, 300.0, GAP, GAP + 1.0, 4 * 3600.0])
+        condition = rng.choice([True, False, None])
+        after = step_hold(state, condition, now, hold)
+        if condition is not None and condition is not state.raised and after.raised is state.raised:
+            interval = now - state.last if state.last is not None else 0.0
+            added = after.pending_s - state.pending_s
+            assert added == (interval if 0.0 < interval <= GAP else 0.0)
+            assert after.pending_s >= state.pending_s  # never reset by a gap
+        if after.raised != state.raised:
+            assert condition is after.raised
+        state = after

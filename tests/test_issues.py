@@ -30,6 +30,7 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntries, ConfigEntryDisabler, ConfigEntryState
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -1680,3 +1681,237 @@ async def test_the_watchers_holds_are_the_issue_ids_it_tracks(site: IssueSite) -
     assert all(hold.raised is False for hold in holds.values())  # a healthy house
     assert site.snap.decision.zones[0].role is Role.COUNTED
     assert site.snap.central.boiler_source is BoilerSource.FOUND
+
+
+# --- boiler_missing also covers a pick that is not really there (E3b follow-up) -------------------
+#
+# A stored pick whose entity later has no state, or only Home Assistant's "restored" placeholder,
+# reads nothing: the repair is raised again after its hold and its flow replaces the pick. VT's own
+# sensor, once really there, wins (no repair). Nothing is decided while VT is not loaded.
+
+
+async def test_a_pick_without_a_state_or_with_a_placeholder_is_missing_in_the_table(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    for changes in (
+        {"boiler": BoilerState.MISSING},
+        {"boiler": BoilerState.UNAVAILABLE, "boiler_restored": True},
+        {"boiler": BoilerState.OFF, "boiler_restored": True},
+        {"boiler": BoilerState.ON, "boiler_restored": True},
+    ):
+        picked = with_central(snapshot, boiler_source=BoilerSource.PICKED, **changes)
+        cond = conds(picked, settings)["boiler_missing"]
+        assert cond.value is True, changes
+        assert cond.key is IssueKey.BOILER_MISSING
+        assert cond.hold == VT_HOLD
+        assert dict(cond.data or {}) == {"entry_id": ENTRY_ID}
+
+
+async def test_a_pick_that_is_really_there_is_not_missing_in_the_table(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    for state in (BoilerState.ON, BoilerState.OFF, BoilerState.UNAVAILABLE, BoilerState.UNKNOWN):
+        picked = with_central(snapshot, boiler_source=BoilerSource.PICKED, boiler=state)
+        assert conds(picked, settings)["boiler_missing"].value is False, state
+
+
+async def test_vts_own_sensor_there_wins_over_a_placeholder_flag_in_the_table(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    found = with_central(snapshot, boiler_source=BoilerSource.FOUND, boiler_restored=True)
+    assert conds(found, settings)["boiler_missing"].value is False
+
+
+async def test_an_unusable_pick_waits_while_vt_is_not_loaded_in_the_table(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    for changes in ({"boiler": BoilerState.MISSING}, {"boiler_restored": True}):
+        waiting = with_central(
+            snapshot, vt_loaded=False, boiler_source=BoilerSource.PICKED, **changes
+        )
+        assert conds(waiting, settings)["boiler_missing"].value is None, changes
+
+
+async def pick_house(site: IssueSite) -> IssueSite:
+    """VT's sensor an orphan, a pick stored (through the options) and really there."""
+    site.vt()
+    site.orphan_boiler()
+    set_state(site.hass, PICKED, "off")
+    site.add_zone("z1", **NO_ASK)
+    await site.setup(options={"boiler_entity_id": PICKED})
+    site.link("z1")
+    await site.advance(VT_HOLD.raise_s + 120)
+    assert site.snap.central.boiler_source is BoilerSource.PICKED
+    assert "boiler_missing" not in site.issues()
+    return site
+
+
+@pytest.mark.parametrize("loss", ["removed", "restored"])
+async def test_a_stored_pick_that_is_lost_brings_the_repair_back_after_its_hold(
+    site: IssueSite, loss: str
+) -> None:
+    await pick_house(site)
+    if loss == "removed":
+        site.hass.states.async_remove(PICKED)
+    else:
+        set_state(site.hass, PICKED, "unavailable", restored=True)
+    await site.advance(VT_HOLD.raise_s - 2 * 60, step=60)
+    assert "boiler_missing" not in site.issues()  # held, not yet raised
+    await site.advance(2 * 2 * 60, step=60)
+    issue = site.issue("boiler_missing")
+    assert issue.is_fixable is True
+    assert dict(issue.data or {}) == {"entry_id": site.entry.entry_id}  # type: ignore[union-attr]
+    assert not entity_ids_in(issue)
+
+
+async def test_the_repair_of_a_lost_pick_clears_when_the_pick_is_there_again(
+    site: IssueSite,
+) -> None:
+    await pick_house(site)
+    site.hass.states.async_remove(PICKED)
+    await site.advance(VT_HOLD.raise_s + 120)
+    assert "boiler_missing" in site.issues()
+    set_state(site.hass, PICKED, "off")  # really there again
+    await site.advance(VT_HOLD.clear_s - 2 * 60, step=60)
+    assert "boiler_missing" in site.issues()
+    await site.advance(2 * 2 * 60, step=60)
+    assert "boiler_missing" not in site.issues()
+
+
+async def test_a_pick_lost_for_less_than_the_hold_raises_nothing(site: IssueSite) -> None:
+    await pick_house(site)
+    set_state(site.hass, PICKED, "unavailable", restored=True)
+    await site.advance(VT_HOLD.raise_s - 2 * 60, step=60)
+    set_state(site.hass, PICKED, "on")
+    await site.advance(VT_HOLD.raise_s + VT_HOLD.clear_s, step=60)
+    assert "boiler_missing" not in site.issues()
+
+
+@pytest.mark.parametrize("loss", ["removed", "restored"])
+async def test_vts_own_sensor_really_there_means_no_repair_whatever_the_pick(
+    site: IssueSite, loss: str
+) -> None:
+    await pick_house(site)
+    set_state(site.hass, BOILER, "off", is_central_boiler_configured=True)  # VT provides it
+    if loss == "removed":
+        site.hass.states.async_remove(PICKED)
+    else:
+        set_state(site.hass, PICKED, "unavailable", restored=True)
+    await site.advance(VT_HOLD.raise_s + VT_HOLD.clear_s + 120, step=60)
+    assert site.snap.central.boiler_source is BoilerSource.FOUND
+    assert "boiler_missing" not in site.issues()
+
+
+async def test_a_lost_pick_raises_nothing_while_vt_is_not_loaded(site: IssueSite) -> None:
+    await pick_house(site)
+    site.hass.config.components.remove(VT_DOMAIN)
+    site.hass.states.async_remove(PICKED)
+    await site.advance(VT_HOLD.raise_s + 120, step=60)
+    assert "boiler_missing" not in site.issues()
+    assert "vt_missing" in site.issues()  # the one repair that says why
+
+
+# --- start-up and VT reloads: a short blind spell is not a repair ---------------------------------
+
+
+async def quiet_house(site: IssueSite, *, boiler_restored_at_start: bool = False) -> IssueSite:
+    site.healthy_vt()
+    site.add_zone("z1", on_percent=1.0)
+    site.add_zone("z2", **NO_ASK)
+    if boiler_restored_at_start:
+        set_state(site.hass, BOILER, "unavailable", restored=True)  # VT not up yet
+    await site.setup()
+    site.link("z1")
+    site.link("z2")
+    return site
+
+
+def real_boiler(site: IssueSite) -> None:
+    set_state(site.hass, BOILER, "off", is_central_boiler_configured=True)
+
+
+@pytest.mark.parametrize("blind", [60.0, VT_HOLD.raise_s / 2, VT_HOLD.raise_s - 2 * 60])
+async def test_a_boiler_sensor_restored_at_start_and_really_there_before_the_hold_raises_nothing(
+    site: IssueSite, blind: float
+) -> None:
+    await quiet_house(site, boiler_restored_at_start=True)
+    await site.advance(blind, step=60)
+    assert site.snap.central.boiler_source is BoilerSource.MISSING
+    real_boiler(site)
+    await site.advance(VT_HOLD.raise_s + VT_HOLD.clear_s + ZONE_HOLD.raise_s, step=300)
+    assert site.snap.central.boiler_source is BoilerSource.FOUND
+    assert "boiler_missing" not in site.issues()
+    assert site.issues() == {}
+
+
+@pytest.mark.parametrize("glitch", ["removed", "restored", "unregistered", "vt_not_loaded"])
+async def test_a_vt_reload_with_its_sensor_briefly_gone_raises_nothing(
+    site: IssueSite, glitch: str
+) -> None:
+    await quiet_house(site)
+    await site.advance(SETTLED_S)
+    assert site.issues() == {}
+    if glitch == "removed":
+        site.hass.states.async_remove(BOILER)
+    elif glitch == "restored":
+        set_state(site.hass, BOILER, "unavailable", restored=True)
+    elif glitch == "unregistered":
+        er.async_get(site.hass).async_remove(BOILER)
+        site.hass.states.async_remove(BOILER)
+    else:
+        site.hass.config.components.remove(VT_DOMAIN)
+        site.hass.states.async_remove(BOILER)
+    await site.advance(VT_HOLD.raise_s - 2 * 60, step=60)
+    assert "boiler_missing" not in site.issues()
+    if glitch == "unregistered":
+        site.add_boiler("off")
+    if glitch == "vt_not_loaded":
+        site.hass.config.components.add(VT_DOMAIN)
+    real_boiler(site)
+    await site.advance(VT_HOLD.raise_s + VT_HOLD.clear_s + ZONE_HOLD.raise_s, step=300)
+    assert site.snap.central.boiler_source is BoilerSource.FOUND
+    assert site.issues() == {}
+
+
+# --- a jump of the clock is not time held (E3b follow-up; core/persist.py's gap rule) ------------
+
+
+async def test_a_clock_jump_of_hours_does_not_raise_a_pending_boiler_repair(
+    site: IssueSite,
+) -> None:
+    await quiet_house(site, boiler_restored_at_start=True)
+    await site.advance(300, step=60)  # pending, far from the hold
+    await site.advance(5 * 3600, step=5 * 3600)  # the clock jumps (a suspended machine)
+    assert "boiler_missing" not in site.issues()
+    real_boiler(site)  # VT's sensor is really there when the plugin looks again
+    await site.advance(VT_HOLD.raise_s + VT_HOLD.clear_s, step=60)
+    assert "boiler_missing" not in site.issues()
+
+
+async def test_after_a_clock_jump_the_pending_time_before_it_still_counts(
+    site: IssueSite,
+) -> None:
+    await quiet_house(site, boiler_restored_at_start=True)
+    await site.advance(300, step=60)
+    await site.advance(5 * 3600, step=5 * 3600)
+    assert "boiler_missing" not in site.issues()
+    await site.advance(VT_HOLD.raise_s - 300 - 2 * 60, step=60)
+    assert "boiler_missing" not in site.issues()
+    await site.advance(2 * 2 * 60, step=60)
+    assert "boiler_missing" in site.issues()  # 300 s before the jump, the rest after it
+
+
+async def test_a_clock_jump_does_not_clear_a_raised_repair_either(site: IssueSite) -> None:
+    await quiet_house(site, boiler_restored_at_start=True)
+    await site.advance(VT_HOLD.raise_s + 120, step=60)
+    assert "boiler_missing" in site.issues()
+    real_boiler(site)
+    await site.advance(VT_HOLD.clear_s - 2 * 60, step=60)
+    await site.advance(5 * 3600, step=5 * 3600)
+    assert "boiler_missing" in site.issues()  # the jump is not time without the condition
+    await site.advance(VT_HOLD.clear_s, step=60)
+    assert "boiler_missing" not in site.issues()
