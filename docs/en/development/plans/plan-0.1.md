@@ -225,11 +225,17 @@ recorded).
   - E3b ✅: the repairs (each after its cause has lasted), the boiler pick when VT's sensor is
     not found, the reset of the zone that keeps asking.
 
-### P5 — documentation EN and PL (item F)
+### P5 — documentation EN and PL (item F) ✅
 
 The user guide: what it does and what it does not (windows are VT's; boiler timers are Smart
 Boiler's or the boiler's; heat between zones is the regulator's); VT's settings it needs; with
 Smart Boiler and without; the entities and the repairs.
+
+- F ✅: `docs/en/user-guide.md` and its Polish twin `docs/pl/user-guide.md` — what it does and
+  does not, what VT needs, installation, the settings (slow valves and the opening threshold),
+  the entities with a statistics card, the repairs (the boiler pick, the reset), diagnostics,
+  with Smart Boiler, the known limitations, removal; linked from both READMEs. No default value
+  in the text: the defaults are the owner's (P3).
 
 ### P6 🔒 — tests on a test Home Assistant: the owner's separate session, from the scenarios in the pull requests' "Test impact"
 

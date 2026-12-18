@@ -57,3 +57,6 @@ All notable changes to this project are documented here. The format follows
   sensor is not found, the repair lets you pick the entity that shows when the boiler heats; a pick
   that is later lost brings the repair back and can be replaced. For a zone that keeps asking, the
   repair's confirm step, once you have fixed the cause, starts counting its time again from zero.
+- The user guide, in English and Polish: what the plugin does and does not, what Versatile
+  Thermostat needs, the settings, the entities, the repairs, diagnostics, Smart Boiler, known
+  limitations.
