@@ -413,7 +413,7 @@ def test_the_zone_sensors_name_carries_the_zone_and_nothing_else_does() -> None:
         for key, text in flatten(SOURCE["entity"]).items()
         if placeholders(text)
     }
-    assert found == {"entity.sensor.zone_request.name": {"zone"}}
+    assert found == {"sensor.zone_request.name": {"zone"}}
 
 
 def test_the_heat_calls_attribute_names_say_what_the_plan_says() -> None:
