@@ -977,6 +977,15 @@ INVALID_OPTIONS = [
     ({"zone": {"wait_on_k": 1.5}}, ("zone.wait_on_k",)),
 ]
 
+# plan §6.2.3: the stored fields a check names are dropped (back at their defaults) and the rest
+# of the stored values stay; only when no stored field is named does the group go. So for a
+# clashing pair the "off" value goes and the "on" value stays; for a start delay with no house
+# hold the delay goes and the hold (0) stays.
+KEPT_WITH_THE_REFUSED_DROPPED: dict[int, Settings] = {
+    5: Settings(zone=replace(ZoneParams(), request_on=0.5)),
+    8: Settings(house=replace(HouseParams(), persist_s=0.0)),
+}
+
 
 @pytest.mark.parametrize(
     ("options", "named"),
@@ -999,7 +1008,8 @@ async def test_stored_options_the_core_refuses_are_replaced_by_the_defaults_and_
     home: Home, caplog: pytest.LogCaptureFixture, options: dict[str, Any], named: tuple[str, ...]
 ) -> None:
     """Negative (hand edit, a narrower range after an update): one WARNING naming each, the
-    defaults used, and the answer is the one the defaults give — never ``BAD_PARAMS``."""
+    refused fields back at their defaults (the others kept, §6.2.3), and the answer is the one the
+    defaults give — never ``BAD_PARAMS``."""
     home.vt()
     home.add_zone("z1")
     with caplog.at_level(logging.WARNING, logger=LOGGER):
@@ -1008,7 +1018,8 @@ async def test_stored_options_the_core_refuses_are_replaced_by_the_defaults_and_
     assert len(warnings) == 1
     for name in named:
         assert name in warnings[0]
-    assert runtime.settings == Settings()
+    expected = KEPT_WITH_THE_REFUSED_DROPPED.get(INVALID_OPTIONS.index((options, named)))
+    assert runtime.settings == (expected if expected is not None else Settings())
     assert runtime.failed is False
     home.link("z1")
     await home.advance(900)

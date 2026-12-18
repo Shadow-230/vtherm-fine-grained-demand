@@ -155,6 +155,17 @@ def wait_stored_plus_one() -> float:
     return ZoneParams().wait_s + 60.0
 
 
+def item(menu: Any, option: str) -> str:
+    """The menu's item for a part: at the simple level with advanced values stored, General reads
+    ``general_hidden`` (plan §6.3); every other part is as it is."""
+    options = menu["menu_options"]
+    if option == "general" and "general" not in options:
+        assert "general_hidden" in options, options
+        return "general_hidden"
+    assert option in options, options
+    return option
+
+
 def state_of(menu: Any) -> str:
     state: str = menu["description_placeholders"]["state"]
     return state
@@ -340,15 +351,18 @@ async def test_the_forms_show_the_stored_values_in_the_forms_units(hass: HomeAss
     }
     entry = await set_up(hass, options)
     menu = await open_init(hass, entry)
+    assert menu["menu_options"] == [*SIMPLE_MENU, "advanced", "save"]  # the stored level shows
     when = await pick(manager_of(hass), menu, "when")
     assert default_of(when, "wait_min") == pytest.approx(wait_shown_plus_one())
     assert default_of(when, "wait_on_k") == ZoneParams().wait_on_k
-    call = await pick(
-        manager_of(hass), await pick(manager_of(hass), menu, "advanced"), "advanced_call"
-    )
+    menu = await send(manager_of(hass), when, {})  # back to the menu: one form at a time
+    sub = await pick(manager_of(hass), menu, "advanced")
+    call = await pick(manager_of(hass), sub, "advanced_call")
     assert default_of(call, "call_on") == pytest.approx(HouseParams().call_on + 0.5)
     assert default_of(call, "call_off") == HouseParams().call_off
-    general = await pick(manager_of(hass), menu, "general")
+    sub = await send(manager_of(hass), call, {})
+    menu = await pick(manager_of(hass), sub, "back")
+    general = await pick(manager_of(hass), menu, item(menu, "general"))
     assert default_of(general, LEVEL) == "advanced"
     assert default_of(general, RESTORE) is False
     assert [v for v, _ in select_options(general, LEVEL)] == ["simple", "advanced"]
@@ -640,8 +654,10 @@ async def test_stored_options_the_core_refuses_are_logged_named_in_the_menu_and_
     # the forms show the defaults, not the refused values
     when = await pick(manager_of(hass), menu, "when")
     assert default_of(when, "wait_on_k") == ZoneParams().wait_on_k
-    general = await pick(manager_of(hass), menu, "general")
+    menu = await send(manager_of(hass), when, {})  # back to the menu: one form at a time
+    general = await pick(manager_of(hass), menu, item(menu, "general"))
     assert default_of(general, LEVEL) == "simple"
+    menu = await send(manager_of(hass), general, {})
 
     # "Save and finish" stores the clean options; the plugin already judged with them
     with count_starts() as started:
@@ -687,7 +703,7 @@ async def test_whatever_is_stored_the_menu_opens_the_forms_show_valid_values_and
     assert settings.zone.weight == ZoneParams().weight
     menu = await open_init(hass, entry)
     for part in ("general", "zones", "when"):
-        form = await pick(manager_of(hass), menu, part)
+        form = await pick(manager_of(hass), menu, item(menu, part))
         assert form["type"] is FlowResultType.FORM
         menu = await send(manager_of(hass), form, {})
         assert menu["step_id"] == "init"

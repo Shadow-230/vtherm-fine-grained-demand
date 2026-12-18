@@ -800,7 +800,8 @@ async def test_a_choice_survives_a_form_with_nothing_to_offer(hass: HomeAssistan
     with vt_entries_unreadable(hass):
         form = await pick(manager_of(hass), menu, "zones")
         menu = await send(manager_of(hass), form, {})
-    hass.config.components.discard(VT_DOMAIN)
+    if VT_DOMAIN in hass.config.components:
+        hass.config.components.remove(VT_DOMAIN)
     form = await pick(manager_of(hass), menu, "zones")
     assert form.get("data_schema") is None
     menu = await send(manager_of(hass), form, {})
