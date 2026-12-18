@@ -89,7 +89,7 @@ class HouseParams:
 class CheckParams:
     """When a zone is flagged — the zone that keeps asking, the zone that can never call. The flags
     change no decision, and neither does a wrong value here: it only stops the flags. Every
-    default is a draft until P3."""
+    default is a draft until P3, except those marked standard."""
 
     rogue_share: float = 0.7
     """A zone whose asking time exceeds this share of its run time is over (G36's 70 %). Draft
@@ -101,6 +101,11 @@ class CheckParams:
     rogue_reset_run_s: float = 1440000.0
     """A zone's run and asking times start again once its run time exceeds this (G36's 400
     hours). Draft until P3."""
+    rogue_on: float = 0.95
+    """A zone's demand above which it starts asking for the check (G36's reset request, valve over
+    95 %). Standard."""
+    rogue_off: float = 0.85
+    """…and under which it stops (G36's 85 %). Standard."""
     never_s: float = 7200.0
     """A zone with no rule able to ask, or asking but never open, is flagged after this long.
     Draft until P3."""
@@ -150,6 +155,8 @@ _CHECK_RANGES: dict[str, tuple[float, float]] = {
     "rogue_hold_s": (0.0, 86400.0),
     "rogue_min_run_s": (0.0, 3600000.0),
     "rogue_reset_run_s": (3600.0, 3600000.0),
+    "rogue_on": (0.5, 1.0),
+    "rogue_off": (0.0, 1.0),
     "never_s": (600.0, 86400.0),
 }
 
@@ -222,6 +229,9 @@ def check_errors(params: CheckParams) -> list[str]:
     min_run, reset_run = good["rogue_min_run_s"], good["rogue_reset_run_s"]
     if min_run is not None and reset_run is not None and min_run >= reset_run:
         errors.append("rogue_min_run_s")
+    rogue_on, rogue_off = good["rogue_on"], good["rogue_off"]
+    if rogue_on is not None and rogue_off is not None and rogue_off >= rogue_on:
+        errors.append("rogue_off")
     return _ordered(errors, CheckParams)
 
 
