@@ -201,15 +201,15 @@ def _warmth_s(run: RunMetrics, house: House) -> tuple[float, float]:
 def warm_baselines(
     fgd: RunMetrics, baselines: Mapping[str, RunMetrics], house: House
 ) -> tuple[str, ...]:
-    """The baselines GAS and NEEDLESS compare with (D-28, D-32): those that keep the comfort
-    criterion and keep the house at least as warm as the plugin did: the time short of the
-    setpoint by 0.1 K and by 0.5 K, each summed over the non-broken zones, at most the plugin's
-    × 1.05 + 60 s."""
+    """The baselines GAS and NEEDLESS compare with (D-28, D-32): those that keep the house at
+    least as warm as the plugin did: the time short of the setpoint by 0.1 K and by 0.5 K, each
+    summed over the non-broken zones, at most the plugin's × 1.05 + 60 s. Passing COMFORT is not
+    required (where no setting passes it, the two sums alone decide)."""
     own = _warmth_s(fgd, house)
     limits = tuple(WARM_SHARE * value + TIME_TOLERANCE_S for value in own)
     return tuple(
         name
-        for name in comfort_baselines(baselines, house)
+        for name in baselines
         if not any(
             exceeds(value, limit)
             for value, limit in zip(_warmth_s(baselines[name], house), limits, strict=True)
