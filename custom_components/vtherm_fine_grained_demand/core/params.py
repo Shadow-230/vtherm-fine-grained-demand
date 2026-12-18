@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, fields
+from typing import Final
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,6 +174,28 @@ _READING_RANGES: dict[str, tuple[float, float]] = {
     "stale_max_s": (600.0, 86400.0),
 }
 
+POWER_RANGE_W: Final = (1.0, 1e6)
+"""The power criterion's valid values, start and stop, in watts."""
+
+_POWER_FIELDS: Final = ("power_on_w", "power_off_w")
+
+
+def field_range(
+    owner: type[ZoneParams] | type[HouseParams] | type[CheckParams] | type[ReadingParams],
+    name: str,
+) -> tuple[float, float] | None:
+    """The closed range the check applies to a numeric field; ``POWER_RANGE_W`` for the power
+    pair; None for a flag or an unknown name."""
+    if owner is HouseParams and name in _POWER_FIELDS:
+        return POWER_RANGE_W
+    ranges: dict[type[object], dict[str, tuple[float, float]]] = {
+        ZoneParams: _ZONE_RANGES,
+        HouseParams: _HOUSE_RANGES,
+        CheckParams: _CHECK_RANGES,
+        ReadingParams: _READING_RANGES,
+    }
+    return ranges.get(owner, {}).get(name)
+
 
 def _number(value: object) -> float | None:
     """The value as a finite number; None for anything else (bool, text, NaN, infinity, an int
@@ -226,8 +249,8 @@ def house_errors(params: HouseParams) -> list[str]:
         errors.append("call_off")
     on, off = params.power_on_w, params.power_off_w
     if on is not None or off is not None:
-        on_w = _within(on, 1.0, 1e6) if on is not None else None
-        off_w = _within(off, 1.0, 1e6) if off is not None else None
+        on_w = _within(on, *POWER_RANGE_W) if on is not None else None
+        off_w = _within(off, *POWER_RANGE_W) if off is not None else None
         if on_w is None:
             errors.append("power_on_w")
         if off_w is None or (on_w is not None and off_w >= on_w):
