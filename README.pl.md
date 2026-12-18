@@ -53,6 +53,11 @@ Jeszcze nie: pierwsza beta zostanie wydana jako wersja testowa (pre-release) na 
 zainstalowana przez HACS jako repozytorium własne. Będzie wymagać Home Assistant 2026.11.0 lub
 nowszego oraz Versatile Thermostat ze skonfigurowanym kotłem centralnym.
 
+## Dokumentacja
+
+[Podręcznik użytkownika](docs/pl/user-guide.md): co wtyczka robi, a czego nie robi, czego potrzebuje
+Versatile Thermostat, ustawienia, encje, naprawy i znane ograniczenia.
+
 ## Współtworzenie
 
 Zobacz [CONTRIBUTING.md](CONTRIBUTING.md) (po angielsku).
