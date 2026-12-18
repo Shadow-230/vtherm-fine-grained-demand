@@ -257,6 +257,15 @@ def read_central(hass: HomeAssistant, picked: str | None = None) -> VtCentral:
     )
 
 
+def threshold_off(value: float | None) -> bool | None:
+    """Whether one of VT's boiler thresholds is off as VT reads it: VT truncates each threshold
+    to an integer and treats 0 as "this criterion off", so ``0 ≤ value < 1`` is off. None when
+    the value is not known; a value below 0 is outside VT's range and is not called off."""
+    if value is None:
+        return None
+    return 0 <= value < 1
+
+
 def central_mode_entity_id(hass: HomeAssistant) -> str | None:
     """The central-mode select's entity id, so its changes can be followed; None when not found
     or the registry cannot be read. Never raises."""
