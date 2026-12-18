@@ -10,7 +10,6 @@ one that writes both variants' files is marked ``slow``.
 from __future__ import annotations
 
 import csv
-import dataclasses
 import math
 from collections.abc import Sequence
 from pathlib import Path
@@ -148,21 +147,14 @@ def test_another_seed_is_another_day():
     assert first.gas_kwh != other.gas_kwh
 
 
-def _column(trace: object, word: str) -> list[float]:
-    names = [f.name for f in dataclasses.fields(trace)]  # type: ignore[arg-type]
-    for name in names:
-        if word in name.lower():
-            return list(getattr(trace, name))
-    pytest.skip(f"Trace has no '{word}' column in its fields {names}: the contract names none")
-
-
 def test_two_variants_see_the_same_outdoor_noise_and_two_seeds_do_not():
     short = {"days_s": 2 * HOUR, "warmup_s": HOUR / 2}
     _, count = run_one(spec(variant="vt_count", **short), keep_trace=True)
     _, plugin = run_one(spec(variant="fgd_partial", **short), keep_trace=True)
     _, other = run_one(spec(variant="vt_count", seed=2, **short), keep_trace=True)
     assert None not in (count, plugin, other)
-    same, again, different = (_column(t, "outdoor") for t in (count, plugin, other))
+    same, again, different = (list(t.outdoor_c) for t in (count, plugin, other))
+    assert len(same) > 100
     assert same == again
     assert same != different
 
@@ -170,13 +162,7 @@ def test_two_variants_see_the_same_outdoor_noise_and_two_seeds_do_not():
 # --- smoke: the plugin against VT's count rule -----------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "the draft defaults latch a lasting request in this house (demands of 0.13-0.2 stay above "
-        "lasting_off after the start-up transient); D7 sets the values and removes this mark"
-    ),
-)
+@pytest.mark.slow
 def test_the_plugin_calls_no_more_needlessly_than_vts_count_on_the_2345_house():
     long_enough = {"days_s": 6 * HOUR, "warmup_s": 6 * HOUR}
     plugin, _ = run_one(spec(variant="fgd_partial", **long_enough))

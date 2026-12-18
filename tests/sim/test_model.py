@@ -591,9 +591,6 @@ FLAT = Weather("flat", mean_c=0.0, amplitude_c=0.0, coldest_h=5.0, noise_k=0.0)
         (0.0, -0.15),  # warm, as D-24's b_warm and c_warm
         (100.0, -0.15),
         (0.0, 0.35),  # short, as D-24's a_cold
-        # Not (100, 0.35): with 100 W of gains the 0.35 K the proportional term alone gives (0.21)
-        # already exceeds the command that holds that room (about 0.2); the outdoor coefficient
-        # cannot go below 0, so the room settles warmer than asked and nothing is "tuned".
     ],
 )
 def test_tuned_tpi_holds_the_setpoint_less_the_offset_at_the_mean_temperature(
@@ -605,8 +602,7 @@ def test_tuned_tpi_holds_the_setpoint_less_the_offset_at_the_mean_temperature(
     base = house_factory(capacity_j_k=3.0e5, gains_w=gains_w)
     house = tune_tpi(base, FLAT) if offset_k is None else tune_tpi(base, FLAT, offset_k=offset_k)
     zone, emitter = house.zones[0], house.emitters[0]
-    # A short target with gains may need nothing of the outdoor term: the proportional one holds it
-    assert zone.tpi.coef_ext >= 0.0
+    assert zone.tpi.coef_ext > 0.0
     physics = initial_physics(house)
     burner = Burner()
     room: list[float] = []
@@ -639,6 +635,20 @@ def test_a_warm_offset_needs_more_outdoor_coefficient_and_a_short_one_less(
     level = tune_tpi(base, FLAT).zones[0].tpi.coef_ext
     short = tune_tpi(base, FLAT, offset_k=0.35).zones[0].tpi.coef_ext
     assert warm > level > short > 0.0
+
+
+def test_tune_tpi_refuses_a_target_the_proportional_term_alone_overshoots(
+    house_factory: Callable[..., House],
+):
+    """With 100 W of gains, the 0.35 K short the proportional term gives (0.6 × 0.35 = 0.21)
+    already exceeds the command that holds that room (about 0.2): the outdoor coefficient would
+    have to be negative. The target cannot be met, so nothing is tuned and the zone is named."""
+    base = house_factory(capacity_j_k=3.0e5, gains_w=100.0)
+    tune_tpi(base, FLAT, offset_k=0.0)  # the same house holds its setpoint
+    with pytest.raises(SimConfigError) as caught:
+        tune_tpi(base, FLAT, offset_k=0.35)
+    assert "'a'" in str(caught.value)
+    assert "0.35" in str(caught.value)
 
 
 def test_tune_tpi_refuses_a_need_over_the_zones_own_cap(house_factory: Callable[..., House]):
