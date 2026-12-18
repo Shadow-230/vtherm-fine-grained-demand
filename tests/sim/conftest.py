@@ -1,4 +1,6 @@
-"""Simulator tests: plain pytest, no Home Assistant (as ``tests/core``).
+"""Simulator tests: plain pytest, no Home Assistant (as ``tests/core``). That ``sim`` imports
+nothing of Home Assistant is proved in ``test_isolation.py`` — statically, and in a process of its
+own — since a runtime check of ``sys.modules`` in the test process depends on what ran before.
 
 Written from plan-0.1 item D (§5 the model, §6 the contract, §8 the tests), not from the code. The
 fixtures here build small houses and views of their own — generic numbers, nothing of any real
@@ -11,8 +13,7 @@ another checkout's root.
 
 from __future__ import annotations
 
-import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -29,19 +30,6 @@ from sim.model import (
     Zone,
 )
 from sim.vt import ZoneView
-
-
-@pytest.fixture(autouse=True, scope="session")
-def _no_home_assistant(pytestconfig: pytest.Config) -> Iterator[None]:
-    """Run on their own, the simulator tests import nothing of Home Assistant — neither the code
-    under test nor the tests themselves. In one run with the other tests, Home Assistant's plugin
-    has loaded it first, and there is nothing to check."""
-    yield
-    if pytestconfig.pluginmanager.has_plugin("homeassistant"):
-        return
-    loaded = sorted(name for name in sys.modules if name.split(".")[0] == "homeassistant")
-    assert not loaded, f"the simulator tests imported Home Assistant: {loaded[:5]}"
-
 
 HouseFactory = Callable[..., House]
 ViewFactory = Callable[..., ZoneView]
