@@ -581,13 +581,32 @@ def test_check_weather_accepts(changes: dict[str, float]):
 FLAT = Weather("flat", mean_c=0.0, amplitude_c=0.0, coldest_h=5.0, noise_k=0.0)
 
 
-@pytest.mark.parametrize("gains_w", [0.0, 100.0])
-def test_tuned_tpi_holds_the_setpoint_at_the_mean_temperature(
-    house_factory: Callable[..., House], gains_w: float
+@pytest.mark.parametrize(
+    ("gains_w", "offset_k"),
+    [
+        (0.0, None),  # the default offset
+        (100.0, None),
+        (0.0, 0.0),
+        (100.0, 0.0),
+        (0.0, -0.15),  # warm, as D-24's b_warm and c_warm
+        (100.0, -0.15),
+        (0.0, 0.35),  # short, as D-24's a_cold
+        # Not (100, 0.35): with 100 W of gains the 0.35 K the proportional term alone gives (0.21)
+        # already exceeds the command that holds that room (about 0.2); the outdoor coefficient
+        # cannot go below 0, so the room settles warmer than asked and nothing is "tuned".
+    ],
+)
+def test_tuned_tpi_holds_the_setpoint_less_the_offset_at_the_mean_temperature(
+    house_factory: Callable[..., House], gains_w: float, offset_k: float | None
 ):
-    house = tune_tpi(house_factory(capacity_j_k=3.0e5, gains_w=gains_w), FLAT)
+    """The settled temperature is the setpoint less ``offset_k`` (default 0) at the tuned outdoor
+    temperature. With TPI's own feedback (0.6 per kelvin) a mistuned command of a few hundredths
+    moves the room by a few hundredths of a kelvin: 0.05 K is the tolerance."""
+    base = house_factory(capacity_j_k=3.0e5, gains_w=gains_w)
+    house = tune_tpi(base, FLAT) if offset_k is None else tune_tpi(base, FLAT, offset_k=offset_k)
     zone, emitter = house.zones[0], house.emitters[0]
-    assert zone.tpi.coef_ext > 0.0
+    # A short target with gains may need nothing of the outdoor term: the proportional one holds it
+    assert zone.tpi.coef_ext >= 0.0
     physics = initial_physics(house)
     burner = Burner()
     room: list[float] = []
@@ -607,7 +626,37 @@ def test_tuned_tpi_holds_the_setpoint_at_the_mean_temperature(
         room.append(physics.spaces_c["a"])
         t += DT
     last_six_hours = room[-2160:]
-    assert sum(last_six_hours) / len(last_six_hours) == pytest.approx(21.0, abs=0.05)
+    settled = sum(last_six_hours) / len(last_six_hours)
+    assert settled == pytest.approx(zone.setpoint_c - (offset_k or 0.0), abs=0.05)
+
+
+def test_a_warm_offset_needs_more_outdoor_coefficient_and_a_short_one_less(
+    house_factory: Callable[..., House],
+):
+    """Holding the room warmer takes more heat, so more of the outdoor term; short, less."""
+    base = house_factory(capacity_j_k=3.0e5)
+    warm = tune_tpi(base, FLAT, offset_k=-0.15).zones[0].tpi.coef_ext
+    level = tune_tpi(base, FLAT).zones[0].tpi.coef_ext
+    short = tune_tpi(base, FLAT, offset_k=0.35).zones[0].tpi.coef_ext
+    assert warm > level > short > 0.0
+
+
+def test_tune_tpi_refuses_a_need_over_the_zones_own_cap(house_factory: Callable[..., House]):
+    base = house_factory(capacity_j_k=3.0e5)
+    capped = replace(
+        base, zones=(replace(base.zones[0], tpi=replace(base.zones[0].tpi, max_on_percent=0.05)),)
+    )
+    tune_tpi(base, FLAT)  # the same house without the cap can be held
+    with pytest.raises(SimConfigError, match="'a'"):
+        tune_tpi(capped, FLAT, offset_k=0.0)
+
+
+@pytest.mark.parametrize("offset_k", [math.nan, math.inf, -math.inf])
+def test_tune_tpi_refuses_an_offset_that_is_no_number(
+    house_factory: Callable[..., House], offset_k: float
+):
+    with pytest.raises(ValueError):  # noqa: PT011 - SimConfigError or its base, the plan names none
+        tune_tpi(house_factory(), FLAT, offset_k=offset_k)
 
 
 def test_tune_tpi_leaves_everything_but_the_coefficient_alone(

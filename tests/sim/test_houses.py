@@ -8,9 +8,12 @@ rule) runs the whole 1 + 3 days: ``slow``, run by the main session, not in CI.
 
 from __future__ import annotations
 
+import functools
+
 import pytest
 
 from sim.houses import HOUSES, WEATHERS
+from sim.metrics import RunMetrics, Trace
 from sim.model import (
     Actuator,
     Algorithm,
@@ -111,7 +114,14 @@ def test_weathers_are_the_cold_and_the_mild_day():
 def test_ref_vt_2345_has_one_cold_zone_beside_warm_ones():
     house = _house("ref_vt_2345")
     zones = {zone.name: zone for zone in house.zones}
-    assert all(zone.algorithm is Algorithm.PI for zone in zones.values())
+    # D-24: a PI removes the offset by design, so the zones held warm or short are TPI
+    assert {name: zone.algorithm for name, zone in zones.items()} == {
+        "hall": Algorithm.PI,
+        "e_quiet": Algorithm.PI,
+        "a_cold": Algorithm.TPI,
+        "b_warm": Algorithm.TPI,
+        "c_warm": Algorithm.TPI,
+    }
     assert all(zone.threshold == 0.10 and zone.cycle_s == 300.0 for zone in zones.values())
     spaces = {space.name: space for space in house.spaces}
     warm = {name: spaces[zones[name].space] for name in ("b_warm", "c_warm", "e_quiet")}
@@ -192,7 +202,7 @@ def test_keeps_asking_has_three_broken_zones_and_one_that_is_fine():
     assert emitters[zones["stuck"].emitters[0]].stuck is True
     assert emitters[zones["ok"].emitters[0]].stuck is False
     window = next(s for s in house.spaces if s.name == zones["window"].space)
-    assert window.window_w_k == 40.0
+    assert window.window_w_k in (80.0, 120.0, 160.0)  # D-24: raised from 40 W/K
     assert zones["starved"].tpi.max_on_percent == 0.30
     assert zones["starved"].threshold == 0.35  # it can never open
 
@@ -215,29 +225,109 @@ def test_pulses_are_daily_events_within_the_day():
 # --- the house validation: slow (§5.5, §8.1) ------------------------------------------------------
 
 MEASURED_S = 3 * 86400.0
+SETPOINT = 21.0
+
+
+@functools.cache
+def _validation_run(name: str, weather: str) -> tuple[RunMetrics, Trace]:
+    """One house under VT's count rule, 1 warm-up day + 3 measured days, with its trace."""
+    metrics, trace = run_one(RunSpec(house=name, variant="vt_count", weather=weather), True)
+    assert trace is not None
+    return metrics, trace
+
+
+def _measured(trace: Trace, name: str) -> tuple[list[float], list[float], list[float]]:
+    """(time, true temperature, demand) of a zone over the measured days.
+
+    The columns are the code's own (``Trace`` has no fields in the contract of §6.6)."""
+    start = trace.measured_from_s
+    rows = [
+        (t, true, demand)
+        for t, true, demand in zip(trace.t_s, trace.true_c[name], trace.demand[name], strict=True)
+        if t >= start
+    ]
+    times, trues, demands = (list(column) for column in zip(*rows, strict=True))
+    return times, trues, demands
+
+
+def _steps_s(trace: Trace) -> float:
+    return trace.t_s[1] - trace.t_s[0]
+
+
+def _longest_spell_s(trace: Trace, name: str, short_k: float) -> float:
+    """The longest run of steps in which the zone is more than ``short_k`` short of 21 °C."""
+    step = _steps_s(trace)
+    longest = run = 0.0
+    for true in _measured(trace, name)[1]:
+        run = run + step if SETPOINT - true > short_k else 0.0
+        longest = max(longest, run)
+    return longest
+
+
+def _mean(values: list[float]) -> float:
+    return sum(values) / len(values)
+
+
+def _check_healthy(trace: Trace, metrics: RunMetrics, name: str) -> None:
+    zone = next(z for z in metrics.zones if z.name == name)
+    assert zone.longest_cold_s < 3600.0, name
+    assert abs(_mean(_measured(trace, name)[1]) - SETPOINT) <= 0.3, name
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("weather", ["cold", "mild"])
-@pytest.mark.parametrize("name", sorted(NAMES))
+@pytest.mark.parametrize("name", sorted(NAMES - {"ref_vt_2345"}))
 def test_house_validation_under_vts_count_rule(name: str, weather: str):
-    metrics, _ = run_one(RunSpec(house=name, variant="vt_count", weather=weather))
-    house = _house(name)
-    broken = {zone.name for zone in house.zones if zone.broken}
+    metrics, trace = _validation_run(name, weather)
+    broken = {zone.name for zone in _house(name).zones if zone.broken}
     for zone in metrics.zones:
         if zone.name in broken:
             # never within 0.5 K of its setpoint: short of it for (nearly) all the measured time
             assert zone.short_05_s >= 0.99 * MEASURED_S, zone.name
         else:
-            # The plan also asks the mean true temperature within ±0.3 K of the setpoint; the
-            # contract's metrics carry no mean, so that part is not asserted here.
-            assert zone.longest_cold_s < 3600.0, zone.name
+            _check_healthy(trace, metrics, zone.name)
 
 
 @pytest.mark.slow
-def test_house_validation_reproduces_vt_2345_on_the_mild_day():
-    metrics, _ = run_one(RunSpec(house="ref_vt_2345", variant="vt_count", weather="mild"))
-    zones = {zone.name: zone for zone in metrics.zones}
-    assert zones["a_cold"].worst_k >= 0.3  # the cold zone is left short
-    # the boiler is called for the warm zones' sake: VT's count rule calls with no one needing it
+@pytest.mark.parametrize("weather", ["cold", "mild"])
+def test_ref_vt_2345_validation_hall_and_e_quiet_are_healthy(weather: str):
+    metrics, trace = _validation_run("ref_vt_2345", weather)
+    for name in ("hall", "e_quiet"):
+        _check_healthy(trace, metrics, name)
+
+
+@pytest.mark.slow
+def test_ref_vt_2345_on_the_cold_day_no_zone_is_over_a_kelvin_short_for_an_hour():
+    """A mistuned house, by design (D-24): it is only kept from failing outright."""
+    _, trace = _validation_run("ref_vt_2345", "cold")
+    for zone in _house("ref_vt_2345").zones:
+        assert _longest_spell_s(trace, zone.name, 1.0) <= 3600.0, zone.name
+
+
+@pytest.mark.slow
+def test_ref_vt_2345_reproduces_the_issue_on_the_mild_day():
+    metrics, trace = _validation_run("ref_vt_2345", "mild")
+    # b_warm and c_warm: at least 0.1 K above the setpoint, at a demand of 0.10 – 0.25, for at
+    # least half the time
+    for name in ("b_warm", "c_warm"):
+        _, trues, demands = _measured(trace, name)
+        held = [
+            true - SETPOINT >= 0.1 and 0.10 <= demand <= 0.25
+            for true, demand in zip(trues, demands, strict=True)
+        ]
+        assert sum(held) / len(held) >= 0.5, name
+    # a_cold: at least 0.3 K short at a demand under 0.30, for at least 20 minutes of each day
+    times, trues, demands = _measured(trace, "a_cold")
+    step = _steps_s(trace)
+    start = trace.measured_from_s
+    for day in range(3):
+        seconds = sum(
+            step
+            for t, true, demand in zip(times, trues, demands, strict=True)
+            if start + day * 86400.0 <= t < start + (day + 1) * 86400.0
+            and SETPOINT - true >= 0.3
+            and demand < 0.30
+        )
+        assert seconds >= 1200.0, f"day {day + 1}"
+    # VT's count rule calls with no one needing it
     assert metrics.needless_fgd_s + metrics.needless_defer_s > 0.0
