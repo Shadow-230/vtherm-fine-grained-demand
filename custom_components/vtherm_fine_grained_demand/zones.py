@@ -350,9 +350,16 @@ def _climate_disabled(registry: er.EntityRegistry | None, unique_id: str) -> boo
     return entry is not None and entry.disabled_by is not None
 
 
+class ZonesUnreadable(Exception):
+    """VT's config entries could not be read: the zones are unknown, not absent."""
+
+
 def vt_zones(hass: HomeAssistant) -> tuple[VtZone, ...]:
-    """Every VT thermostat but the central configuration, sorted by unique id; never raises
-    (nothing when VT's entries cannot be read)."""
+    """Every VT thermostat but the central configuration, sorted by unique id.
+
+    Raises ``ZonesUnreadable`` when VT's entries cannot be listed or read — never an empty
+    answer then, which would read as "no zones" and drop their states. A registry lookup that
+    fails for one entry leaves its climate counted as enabled (cautious: it stays a zone)."""
     try:
         entries = hass.config_entries.async_entries(VT_DOMAIN)
         registry = _registry(hass)
@@ -374,9 +381,8 @@ def vt_zones(hass: HomeAssistant) -> tuple[VtZone, ...]:
                     obeys_central_mode=data.get(CENTRAL_MODE_KEY) is not False,
                 )
             )
-    except Exception:
-        _LOGGER.debug("Could not read Versatile Thermostat's entries", exc_info=True)
-        return ()
+    except Exception as err:
+        raise ZonesUnreadable("Could not read Versatile Thermostat's entries") from err
     return tuple(sorted(found, key=lambda zone: zone.unique_id))
 
 
@@ -520,7 +526,11 @@ def read_zone(hass: HomeAssistant, link: ZoneLink | None, now: datetime) -> Zone
 
     def climate_attributes() -> Mapping[str, object]:
         entity_id = _attr(runtime, "entity_id")
-        if not isinstance(entity_id, str) or not entity_id:
+        if entity_id is None or entity_id == "":
+            # VT builds the link before Home Assistant gives the climate its entity id: nothing
+            # to read yet, so not ready — not a read error.
+            return {}
+        if not isinstance(entity_id, str):
             raise _ReadError("entity_id")
         climate = hass.states.get(entity_id)
         return climate.attributes if climate is not None else {}

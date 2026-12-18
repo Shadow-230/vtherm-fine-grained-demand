@@ -534,4 +534,7 @@ class FgdRuntime:
 
     @callback
     def _on_state_change(self, _event: Event[EventStateChangedData]) -> None:
-        self.async_request_evaluation()
+        """Home Assistant calls this inside the state write (VT's, for a zone's climate): the
+        evaluation is only requested for the next turn of the event loop, never run inline. A
+        call that comes after stop does nothing (``async_request_evaluation``)."""
+        self._hass.loop.call_soon(self.async_request_evaluation)
