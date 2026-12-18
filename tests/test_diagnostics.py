@@ -170,6 +170,7 @@ async def test_a_running_entry_gives_every_section_of_the_plan(site: Site) -> No
     assert data["snapshot"]["decision"]["outcome"] == site.snap.decision.outcome.value
     assert data["snapshot"]["central"]["boiler"] == site.snap.central.boiler.value
     assert data["snapshot"]["central"]["boiler_source"] == site.snap.central.boiler_source.value
+    assert data["snapshot"]["central"]["boiler_restored"] is site.snap.central.boiler_restored
 
 
 async def test_the_snapshot_holds_the_zones_readings_results_and_shares(site: Site) -> None:

@@ -1239,3 +1239,187 @@ async def test_reading_an_orphan_writes_nothing_and_creates_nothing(hass: HomeAs
         s.entity_id: (s.state, dict(s.attributes)) for s in hass.states.async_all()
     } == states_before
     assert {e.entity_id for e in er.async_get(hass).entities.values()} == registry_before
+
+
+# --- a pick that is not really there; VT's own leftover sensor (E3b follow-up) --------------------
+#
+# A pick whose entity lost its state, or whose state is Home Assistant's placeholder
+# (``restored: True``), is not a boiler sensor either: it is flagged ``boiler_restored`` or read as
+# missing, never as on. ``is_vt_boiler`` says whether an entity id is the one VT's fixed unique id
+# resolves to, there or left behind; ``really_there`` whether an entity has a real state.
+
+
+async def test_a_pick_that_lost_its_state_is_missing_not_on(hass: HomeAssistant) -> None:
+    orphan(hass)
+    hass.states.async_set(PICKED, "on")
+    assert read_central(hass, PICKED).boiler_on is True
+    hass.states.async_remove(PICKED)
+    central = read_central(hass, PICKED)
+    assert central.boiler is BoilerState.MISSING
+    assert central.boiler_on is None
+    assert central.boiler_source is not BoilerSource.FOUND
+
+
+async def test_a_pick_that_became_a_restored_placeholder_is_flagged_and_not_vts_sensor(
+    hass: HomeAssistant,
+) -> None:
+    orphan(hass)
+    hass.states.async_set(PICKED, "unavailable", {"restored": True})
+    central = read_central(hass, PICKED)
+    assert central.boiler_restored is True
+    assert central.boiler_source is not BoilerSource.FOUND
+    assert central.boiler_on is None
+
+
+@pytest.mark.parametrize("state", ["on", "off"])
+async def test_a_restored_placeholder_that_says_on_or_off_is_never_read_as_on(
+    hass: HomeAssistant, state: str
+) -> None:
+    """Home Assistant's placeholder is "unavailable"; a state that says more is wrong data."""
+    orphan(hass)
+    hass.states.async_set(PICKED, state, {"restored": True})
+    central = read_central(hass, PICKED)
+    assert central.boiler_restored is True
+    assert central.boiler_on is not True
+
+
+async def test_a_real_pick_is_not_flagged_restored(hass: HomeAssistant) -> None:
+    orphan(hass)
+    for value in (False, None, 0, "no"):
+        hass.states.async_set(PICKED, "off", {"restored": value})
+        assert read_central(hass, PICKED).boiler_restored is False, value
+    hass.states.async_remove(PICKED)
+    assert read_central(hass, PICKED).boiler_restored is False  # no state: missing, not restored
+    assert read_central(hass).boiler_restored is False  # no pick
+
+
+async def test_vts_real_sensor_wins_over_an_unusable_pick(hass: HomeAssistant) -> None:
+    boiler(hass, "off", is_central_boiler_configured=True)
+    hass.states.async_set(PICKED, "on", {"restored": True})
+    central = read_central(hass, PICKED)
+    assert central.boiler_source is BoilerSource.FOUND
+    assert central.boiler_on is False
+    assert central.boiler_restored is False
+
+
+async def test_the_vt_boiler_is_the_entity_vts_unique_id_resolves_to(hass: HomeAssistant) -> None:
+    orphan(hass)
+    assert boundary.is_vt_boiler(hass, BOILER) is True
+
+
+async def test_the_vt_boiler_is_so_whether_or_not_it_is_really_there(hass: HomeAssistant) -> None:
+    boiler(hass, "off", is_central_boiler_configured=True)
+    assert boundary.is_vt_boiler(hass, BOILER) is True
+    hass.states.async_remove(BOILER)
+    assert boundary.is_vt_boiler(hass, BOILER) is True
+
+
+async def test_a_disabled_vt_boiler_is_still_the_vt_boiler(hass: HomeAssistant) -> None:
+    entity_id = disabled_boiler(hass)
+    assert boundary.is_vt_boiler(hass, entity_id) is True
+
+
+async def test_no_other_entity_is_the_vt_boiler(hass: HomeAssistant) -> None:
+    orphan(hass)
+    hass.states.async_set(PICKED, "on")
+    other = register(hass, "binary_sensor", "another_unique_id", "test_other_vt_sensor")
+    foreign = register(
+        hass, "binary_sensor", BOILER_UNIQUE_ID, "test_foreign_boiler", platform="other_platform"
+    )
+    for entity_id in (PICKED, OTHER, other, foreign, SELECT, COUNT):
+        assert boundary.is_vt_boiler(hass, entity_id) is False, entity_id
+
+
+WRONG_ENTITY_IDS = [
+    None,
+    5,
+    1.5,
+    True,
+    [],
+    {},
+    ("binary_sensor.x",),
+    b"binary_sensor.x",
+    "",
+    " ",
+    "nonsense",
+    BOILER + "\n",
+    BOILER.upper(),
+    object(),
+]
+
+
+def wrong_id(value: object) -> str:
+    return "object" if type(value) is object else repr(value)
+
+
+@pytest.mark.parametrize("wrong", WRONG_ENTITY_IDS, ids=wrong_id)
+@pytest.mark.parametrize("registered", [True, False], ids=["vt-sensor-registered", "no-vt-sensor"])
+async def test_a_wrong_value_is_not_the_vt_boiler_and_never_raises(
+    hass: HomeAssistant, wrong: Any, registered: bool
+) -> None:
+    """Also with no VT sensor in the registry: nothing equals "no entity"."""
+    if registered:
+        orphan(hass)
+    assert boundary.is_vt_boiler(hass, wrong) is False
+
+
+async def test_without_a_registry_entry_nothing_is_the_vt_boiler(hass: HomeAssistant) -> None:
+    hass.states.async_set(BOILER, "on")
+    assert boundary.is_vt_boiler(hass, BOILER) is False
+
+
+async def test_a_registry_that_cannot_be_read_is_not_the_vt_boiler(hass: HomeAssistant) -> None:
+    orphan(hass)
+    with patch.object(er, "async_get", side_effect=RuntimeError("registry broken")):
+        assert boundary.is_vt_boiler(hass, BOILER) is False
+        assert boundary.is_vt_boiler(hass, None) is False  # type: ignore[arg-type]
+    with patch.object(
+        er.EntityRegistry, "async_get_entity_id", side_effect=RuntimeError("lookup broken")
+    ):
+        assert boundary.is_vt_boiler(hass, BOILER) is False
+        assert boundary.is_vt_boiler(hass, None) is False  # type: ignore[arg-type]
+
+
+async def test_really_there_is_a_real_state_and_no_placeholder(hass: HomeAssistant) -> None:
+    hass.states.async_set(PICKED, "off")
+    assert boundary.really_there(hass, PICKED) is True
+    hass.states.async_set(PICKED, "unavailable")  # really unavailable: a state
+    assert boundary.really_there(hass, PICKED) is True
+    hass.states.async_set(PICKED, "unavailable", {"restored": True})
+    assert boundary.really_there(hass, PICKED) is False
+    hass.states.async_set(PICKED, "off", {"restored": False})
+    assert boundary.really_there(hass, PICKED) is True
+    hass.states.async_remove(PICKED)
+    assert boundary.really_there(hass, PICKED) is False
+    assert boundary.really_there(hass, OTHER) is False
+
+
+@pytest.mark.parametrize("wrong", WRONG_ENTITY_IDS, ids=wrong_id)
+async def test_really_there_of_a_wrong_value_is_false_and_never_raises(
+    hass: HomeAssistant, wrong: Any
+) -> None:
+    assert boundary.really_there(hass, wrong) is False
+
+
+async def test_asking_about_an_entity_writes_nothing(hass: HomeAssistant) -> None:
+    orphan(hass)
+    events: list[Event] = []
+
+    @callback
+    def record(event: Event) -> None:
+        events.append(event)
+
+    hass.bus.async_listen(MATCH_ALL, record)
+    await hass.async_block_till_done()
+    states_before = {s.entity_id: (s.state, dict(s.attributes)) for s in hass.states.async_all()}
+    registry_before = {e.entity_id for e in er.async_get(hass).entities.values()}
+    events.clear()
+    for value in (BOILER, PICKED, None, 5):
+        boundary.is_vt_boiler(hass, value)  # type: ignore[arg-type]
+        boundary.really_there(hass, value)  # type: ignore[arg-type]
+    await hass.async_block_till_done()
+    assert events == []
+    assert {
+        s.entity_id: (s.state, dict(s.attributes)) for s in hass.states.async_all()
+    } == states_before
+    assert {e.entity_id for e in er.async_get(hass).entities.values()} == registry_before
