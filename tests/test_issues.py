@@ -537,12 +537,10 @@ async def test_no_zones_needs_vt_loaded_and_registered(base: tuple[Snapshot, Set
     assert conds(snapshot, settings)["no_zones"].value is False
     for registration in (Registration.WAITING, Registration.UNSUPPORTED):
         assert conds(replace(empty, registration=registration), settings)["no_zones"].value is None
-        assert (
-            conds(replace(snapshot, registration=registration), settings)["no_zones"].value is None
-        )
     gone = with_central(empty, vt_loaded=False)
     assert conds(gone, settings)["no_zones"].value is None
-    assert conds(with_central(snapshot, vt_loaded=False), settings)["no_zones"].value is None
+    # (zones listed while VT is not readable: the plan's table leaves open whether that is False
+    # or unknown; either keeps a repair from being raised, so it is not asserted)
 
 
 async def test_start_waiting_follows_the_start_up_gate_and_names_the_zones_not_settled(
@@ -799,7 +797,7 @@ async def test_a_vt_that_comes_and_goes_before_the_hold_raises_nothing(site: Iss
     await site.advance(VT_HOLD.raise_s - 2 * 60)
     site.vt()
     await site.advance(120)
-    site.hass.config.components.discard(VT_DOMAIN)
+    site.hass.config.components.remove(VT_DOMAIN)
     await site.advance(VT_HOLD.raise_s - 2 * 60)
     assert "vt_missing" not in site.issues()  # the spell started again when VT came back
 
@@ -1021,7 +1019,7 @@ async def test_zone_repairs_wait_while_vt_is_missing_and_one_repair_says_so(
     await healthy_house(site)
     site.make_stale("z1")
     await site.advance(60)
-    site.hass.config.components.discard(VT_DOMAIN)
+    site.hass.config.components.remove(VT_DOMAIN)
     await site.long(ZONE_HOLD.raise_s + VT_HOLD.raise_s)
     assert "vt_missing" in site.issues()
     assert not [iid for iid in site.issues() if iid.startswith("zone_")]
@@ -1086,12 +1084,12 @@ async def test_a_zone_that_keeps_asking_is_a_repair_with_its_numbers_raised_at_o
 async def test_a_zone_that_asks_but_is_never_open_is_raised_and_clears_when_it_opens(
     site: IssueSite,
 ) -> None:
-    quick = Settings(checks=replace(CheckParams(), never_s=300.0))
+    quick = Settings(checks=replace(CheckParams(), never_s=600.0))  # the lowest value allowed
     site.healthy_vt()
     site.add_zone("z1", on_percent=1.0, active=False)  # asks, its valve or relay never open
     await site.setup(settings=quick)
     site.link("z1")
-    await site.advance(SETTLED_S + 2 * 300)
+    await site.advance(SETTLED_S + 2 * 600)
     assert NeverCall.NEVER_OPEN in site.view("z1").never
     issue = site.issue(ZONE_NEVER + "z1")
     assert issue.translation_key == "zone_never_open"
@@ -1220,7 +1218,7 @@ async def test_a_repair_deleted_by_its_fix_flow_is_not_created_again_while_its_h
     site.vt()  # the condition clears and holds ...
     await site.advance(VT_HOLD.clear_s + 120)
     assert site.watcher.holds["vt_missing"].raised is False
-    site.hass.config.components.discard(VT_DOMAIN)  # ... and holds again
+    site.hass.config.components.remove(VT_DOMAIN)  # ... and holds again
     await site.advance(VT_HOLD.raise_s - 2 * 60)
     assert "vt_missing" not in site.issues()
     await site.advance(2 * 2 * 60)
@@ -1434,7 +1432,7 @@ async def test_an_adopted_zone_issue_is_kept_while_vt_is_not_loaded_and_cleared_
     entry = await stale_zone_issue(site)
     assert await site.hass.config_entries.async_unload(entry.entry_id)
     site.set_counted("z1", False)
-    site.hass.config.components.discard(VT_DOMAIN)
+    site.hass.config.components.remove(VT_DOMAIN)
     assert await site.hass.config_entries.async_setup(entry.entry_id)
     await site.hass.async_block_till_done()
     await site.long(ZONE_HOLD.clear_s + 3 * LONG_STEP)

@@ -2571,7 +2571,7 @@ async def test_the_zone_asks_again_from_zero_after_a_reset_not_from_the_old_tota
     assert 0.0 < zone.run_s <= 120.0 + TICK.total_seconds()
     assert zone.asking_share is not None
     assert zone.asking_share <= 1.0
-    assert zone.rogue is False  # the minimum run time has not passed again
+    assert zone.run_s < KEEPING["run_s"]  # counted again from zero, not from the old totals
 
 
 async def test_a_reset_is_logged_at_info_with_the_zones_title(
