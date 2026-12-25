@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DOMAIN = "vtherm_smart_boiler"
+DOMAIN = "vtherm_fine_grained_demand"
 PACKAGE = f"{DOMAIN}.zip"
 # A number with no leading zero: "0", "7", "10", never "07".
 _NUMBER = r"(?:0|[1-9][0-9]*)"
@@ -44,9 +44,11 @@ TAG = re.compile(
     rf"v(?P<version>(?P<major>{_NUMBER})\.(?P<minor>{_NUMBER})\.(?P<patch>{_NUMBER})"
     rf"(?:-(?P<kind>beta|rc)\.(?P<number>{_NUMBER}))?)"
 )
-PRODUCT = "Smart Boiler"
-REPOSITORY = "https://github.com/Shadow-230/vtherm-smart-boiler"
-GUIDE = REPOSITORY + "/blob/{tag}/docs/en/user-guide/user-guide.md#2-installation"
+PRODUCT = "VTherm Fine-Grained Demand"
+REPOSITORY = "https://github.com/Shadow-230/vtherm-fine-grained-demand"
+GUIDE = REPOSITORY + "/blob/{tag}/docs/en/user-guide.md#installation"
+# A regular version's filed section of the changelog: ``## [X.Y.Z]``, no beta or candidate.
+FILED = re.compile(rf"## \[{_NUMBER}\.{_NUMBER}\.{_NUMBER}\]")
 # A line that starts a block of its own in Markdown, rather than going on with the one above.
 BLOCK = re.compile(r"(#|\||>|```|[-*+] |\d+\. )")
 CHANGELOG = "CHANGELOG.md"
@@ -116,7 +118,9 @@ def _order(tag: str) -> tuple[int, int, int, int, int]:
 
 
 def parse_published(text: str) -> list[Published]:
-    """The published releases, one ``<tag> <true|false>`` per line, as ``gh api`` prints them."""
+    """The published releases, one ``<tag> <true|false>`` per line, as ``gh api`` prints them.
+    No line at all is an empty list: the repository's first release has none before it
+    (``check_changelog`` decides whether that is believable)."""
     published: list[Published] = []
     seen: set[str] = set()
     for number, line in enumerate(text.splitlines(), start=1):
@@ -144,8 +148,6 @@ def parse_published(text: str) -> list[Published]:
             )
         seen.add(tag)
         published.append(Published(tag, prerelease))
-    if not published:
-        raise ReleaseError(f"{PUBLISHED_ERROR} (no release listed)")
     return published
 
 
@@ -275,11 +277,17 @@ def unreleased(changelog: str) -> str:
 
 
 def check_changelog(changelog: str, tag: str, published: Sequence[Published]) -> str:
-    """Check the changelog for this tag; ``[Unreleased]``'s text, the release's notes."""
+    """Check the changelog for this tag; ``[Unreleased]``'s text, the release's notes. An empty
+    list of published releases passes only while the changelog has no filed regular version: this
+    repository's first release. Once one is filed, an empty list is a wrong read and is refused,
+    as the tag's order could not be checked."""
     version, _ = version_of(tag)
     text = unreleased(changelog)
-    if any(line.startswith(f"## [{version}]") for line in changelog.splitlines()):
+    lines = changelog.splitlines()
+    if any(line.startswith(f"## [{version}]") for line in lines):
         raise ReleaseError(f"CHANGELOG.md already has [{version}]: filed before")
+    if not published and any(FILED.match(line) for line in lines):
+        raise ReleaseError(f"{PUBLISHED_ERROR} (no release listed)")
     before = release_before(tag, published)
     if before is not None:
         before_version, _ = version_of(before)
@@ -407,8 +415,8 @@ def prepare(
     if MANIFEST not in tree:
         raise ReleaseError(NO_MANIFEST)
     _manifest(_git(root, "cat-file", "blob", tree[MANIFEST][1]))
-    # "Smart Boiler v<version>", a beta's and a release candidate's too (the owner, 2026-12-14); the
-    # notes begin with their sections, the title saying the version already.
+    # "VTherm Fine-Grained Demand v<version>", a beta's and a release candidate's too; the notes
+    # begin with their sections, the title saying the version already.
     title = f"{PRODUCT} {tag}"
     notes: list[str] = []
     if kind:
