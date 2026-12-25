@@ -118,7 +118,7 @@ def run(
     inputs: Iterable[ZoneInput], params: ZoneParams = P, step: float = MINUTE
 ) -> list[NeverState]:
     """The never-state after each step: the zone stepped, then observed, one every ``step``."""
-    zone, state = ZoneState(), NeverState()
+    zone, state = ZoneState(seen=True), NeverState()  # its first reading is past: an opening waits
     states = []
     for index, given in enumerate(inputs):
         now = step * index
@@ -1277,3 +1277,20 @@ def test_the_healthy_floor_is_reset_once_it_has_held_persist_s_at_its_setpoint()
     assert states[3].unopened_s == 90.0  # 1 K short for the first minute, warm from 90 s on
     assert states[6].unopened_s == 180.0  # 90 s warm: not yet reset
     assert states[7].unopened_s == 0.0  # 120 s warm, at 210 s: reset
+
+
+def test_a_valve_open_at_the_first_reading_only_restarts_the_count_once() -> None:
+    """The first reading counts an open valve open at once (item G): a relay on 240 s of each 300 s
+    is open for 240 s then, once; it is flagged all the same, one cycle later than otherwise."""
+    zone, state, flagged_at = ZoneState(), NeverState(), None
+    on = relay(240.0)
+    for index in range(400):
+        now = 30.0 * index
+        given = asking(opening=on(now))
+        result = step_zone(zone, given, DEFAULT_ZONE, now)
+        zone = result.state
+        state = observe_never(state, given, result, DEFAULT_ZONE, now)
+        if flagged_at is None and NeverCall.NEVER_OPEN in never_reasons(state, 1.0, HP):
+            flagged_at = now
+    assert flagged_at is not None
+    assert 9000.0 < flagged_at <= 9300.0

@@ -192,9 +192,10 @@ def test_two_hours_of_ticks_equal_a_direct_replay_of_the_core(
 
 
 def _busy(view_factory: Views, **given: object) -> list[ZoneView]:
+    both: dict[str, object] = {"demand": 1.0, "sensor_c": 19.0, "opening": True, **given}
     return [
-        view_factory(name="a", demand=1.0, sensor_c=19.0, opening=True, weight=1.0, **given),
-        view_factory(name="b", demand=1.0, sensor_c=19.0, opening=True, weight=2.0, **given),
+        view_factory(name="a", weight=1.0, **both),
+        view_factory(name="b", weight=2.0, **both),
     ]
 
 

@@ -245,7 +245,7 @@ def test_the_parameters_are_frozen() -> None:
 
 def test_the_range_table_covers_every_number_field() -> None:
     assert tuple(RANGES) == NUMBER_FIELDS
-    assert len(NUMBER_FIELDS) == 19
+    assert len(NUMBER_FIELDS) == 18
 
 
 def _wrong_values(field: str) -> list[Any]:
