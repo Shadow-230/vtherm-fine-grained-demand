@@ -21,7 +21,8 @@
         "no_requests": "Żadna strefa nie prosi o ciepło",
         "too_little": "To, o co proszą strefy, to za mało, by uruchomić kocioł",
         "none_readable_asks": "Żadna ze stref, które da się odczytać, nie prosi o ciepło",
-        "no_opening": "Strefy proszą o ciepło, ale żadna nie jest otwarta",
+        "no_opening": "Strefy proszą o ciepło, ale żadna nie jest otwarta albo jest otwarta zbyt krótko",
+        "too_weak": "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł",
         "opening_unknown": "Strefy proszą o ciepło, ale nie wiadomo, czy są otwarte",
         "no_zone_data": "Żadnej strefy nie da się odczytać",
         "no_zone": "Nie ma stref, które mogłyby prosić. Zaznacz w Versatile Thermostat strefy ogrzewane z kotła",
@@ -59,9 +60,14 @@
         "devices": "aktywne urządzenia {count}, próg {n}",
         "power": "moc {p}, próg {m}"
       },
+      "vt_callers": {
+        "heating": "Teraz grzeją: {names}",
+        "none": "Teraz nie grzeje żaden termostat"
+      },
       "zones": {
         "counted": "Strefy, które się liczą: {n} z {m}",
         "closed": "Nie liczą się, bo są zamknięte",
+        "opening": "Jeszcze nie liczą się, bo zawór dopiero się otworzył",
         "opening_unknown": "Nie liczą się, bo nie wiadomo, czy są otwarte",
         "unreadable": "Nie da się odczytać",
         "not_checked": "Strefy teraz niesprawdzone",
@@ -79,6 +85,8 @@
       "skipped": "Nie: strefa jest wyłączona albo okno jest otwarte",
       "closed_asks": "Prosi, ale się nie liczy: jest zamknięta",
       "unknown_asks": "Prosi, ale się nie liczy: nie wiadomo, czy jest otwarta",
+      "opening_asks": "Prosi o ciepło, zawór dopiero się otworzył: policzy się po krótkiej chwili",
+      "role_unknown": "Ta strona nie wie, jak liczy się ta strefa",
       "closed_power": "Liczyłaby się moc jej ogrzewania, ale jest zamknięta",
       "unknown_power": "Liczyłaby się moc jej ogrzewania, ale nie wiadomo, czy jest otwarta",
       "full": "Tak, prosi o ciepło",

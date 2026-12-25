@@ -1,7 +1,8 @@
 // What Versatile Thermostat's central boiler says, as the house widget shows it beside the plugin's
 // own answer (plan H §15.2). It is read in the browser from the entities of Versatile Thermostat's
 // central device, found through the dashboard's SDK (`getEntryEntities`): the boiler's on/off
-// sensor and its attributes, the sensor of the active devices and the sensor of their power. Only
+// sensor and its attributes, the sensor of the active devices and the sensor of their power, and,
+// from the climate entities' attributes, which thermostats it counts as heating now. Only
 // the entities' names and attributes are used, as Versatile Thermostat publishes them; nothing is
 // written back and nothing is asked of the server.
 import { getEntryEntities, type CentralContext, type Hass, type HassState } from "@vtherm/dashboard-sdk";
@@ -20,6 +21,10 @@ export interface VtBoiler {
   power: number | null;
   powerThreshold: number | null;
   powerUnit: string;
+  /** The names of the thermostats Versatile Thermostat counts as heating now (counted by its central
+   * boiler, active, not asleep), sorted; `null` when no climate entity says whether it is counted at
+   * all, so there is nothing to go by. */
+  callers: string[] | null;
 }
 
 function unknown(): VtBoiler {
@@ -32,6 +37,7 @@ function unknown(): VtBoiler {
     power: null,
     powerThreshold: null,
     powerUnit: "",
+    callers: null,
   };
 }
 
@@ -84,6 +90,29 @@ function readBoiler(hass: Hass, entryId: string): VtBoiler {
   return result;
 }
 
+const BY_NAME = new Intl.Collator("en");
+
+/** The thermostats Versatile Thermostat counts as active now, by the attributes of its climate
+ * entities: `configuration.is_used_by_central_boiler` true, `specific_states.is_device_active` true and
+ * `specific_states.is_sleeping` not true. A name is the entity's `friendly_name` (as text), else its id. */
+function readCallers(hass: Hass): string[] | null {
+  if (!isRecord(hass.states)) return null;
+  const names: string[] = [];
+  let known = false;
+  for (const [entityId, state] of Object.entries(hass.states)) {
+    if (!entityId.startsWith("climate.") || !isRecord(state) || !isRecord(state.attributes)) continue;
+    const configuration = state.attributes["configuration"];
+    if (!isRecord(configuration) || typeof configuration["is_used_by_central_boiler"] !== "boolean") continue;
+    known = true;
+    if (configuration["is_used_by_central_boiler"] !== true) continue;
+    const specific = state.attributes["specific_states"];
+    if (!isRecord(specific) || specific["is_device_active"] !== true || specific["is_sleeping"] === true) continue;
+    const name = state.attributes["friendly_name"];
+    names.push(typeof name === "string" && name.trim() !== "" ? name : entityId);
+  }
+  return known ? names.sort((a, b) => BY_NAME.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0)) : null;
+}
+
 /** Versatile Thermostat's central boiler as its own tile reads it. Never throws: without Home
  * Assistant's state, the central context or the registries, or with a figure of a wrong type, what
  * is not known is `unknown` or `null`. */
@@ -91,12 +120,20 @@ export function vtBoiler(hass: Hass | undefined, central: CentralContext | undef
   if (!isRecord(hass) || !isRecord(central) || typeof central.entryId !== "string" || central.entryId === "") {
     return unknown();
   }
+  let result: VtBoiler;
   try {
-    return readBoiler(hass, central.entryId);
+    result = readBoiler(hass, central.entryId);
   } catch {
     // The registries are the host's. One of a shape the SDK cannot read (an entry that is not an
     // object, an entity id that is not a text) means "not known", not a reason for the widget to
     // disappear; the plugin's own answer is drawn all the same.
-    return unknown();
+    result = unknown();
   }
+  try {
+    result.callers = readCallers(hass);
+  } catch {
+    // A state of a shape that cannot be read: nothing to go by for the thermostats that call.
+    result.callers = null;
+  }
+  return result;
 }

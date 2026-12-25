@@ -269,6 +269,7 @@ export class HouseWidget extends LitElement {
         ${card.boiler.map((one) => line(one, "small"))}
         ${card.limits.map((text) => html`<p class="grey small">${text}</p>`)}
         ${card.vtLimits === null ? nothing : line(card.vtLimits, "small")}
+        ${card.vtCallers === null ? nothing : html`<p class="grey small">${card.vtCallers}</p>`}
         ${zones !== null
           ? html`
               <h4>${t("dashboard.house.zones.counted", { n: zones.counted.length, m: zones.total })}</h4>
@@ -283,6 +284,7 @@ export class HouseWidget extends LitElement {
                 )}
               </ul>
               ${this.names(t("dashboard.house.zones.closed"), zones.closed)}
+              ${this.names(t("dashboard.house.zones.opening"), zones.opening)}
               ${this.names(t("dashboard.house.zones.opening_unknown"), zones.openingUnknown)}
               ${this.names(t("dashboard.house.zones.unreadable"), zones.unreadable)}
             `

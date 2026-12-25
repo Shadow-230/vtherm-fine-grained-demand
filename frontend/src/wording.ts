@@ -45,11 +45,16 @@ export interface HouseCard {
   limits: string[];
   /** Versatile Thermostat's own thresholds, named only where they decide. */
   vtLimits: Line | null;
+  /** Who heats now, as Versatile Thermostat counts it: set only together with `vtLimits`; `null`
+   * where nothing is known of it. */
+  vtCallers: string | null;
   /** `null`: the zones were not checked (no answer, or the last check failed). */
   zones: {
     counted: { title: string; rule: string; lack: string }[];
     total: number;
     closed: string[];
+    /** Zones that ask, whose valve has just opened: they count after a short delay. */
+    opening: string[];
     openingUnknown: string[];
     unreadable: string[];
   } | null;
@@ -64,6 +69,9 @@ export interface ZoneCard {
   /** A grey line, when the plugin does not decide about the boiler now. */
   note: string | null;
 }
+
+/** The roles of a zone in the boiler call that this page words (`unreadable` is worded before). */
+const KNOWN_ROLES: readonly string[] = ["counted", "power_only", "closed", "opening", "opening_unknown", "quiet"];
 
 const DASH = "—";
 const PLACEHOLDER = /\{\w+\}/;
@@ -147,6 +155,7 @@ function listsOf(zones: readonly ZoneRow[]) {
   return {
     counted: zones.filter((zone) => zone.role === "counted" || zone.role === "power_only"),
     closed: zones.filter((zone) => zone.role === "closed"),
+    opening: zones.filter((zone) => zone.role === "opening"),
     openingUnknown: zones.filter((zone) => zone.role === "opening_unknown"),
     unreadable: zones.filter((zone) => zone.role === "unreadable"),
   };
@@ -192,7 +201,9 @@ function headOf(view: View, listed: Listed, t: Translate): { head: Line; why: st
     const tooLittle = reason === "no_requests";
     let why: string;
     if (tooLittle) why = t(`dashboard.house.why.${listed === "unreadable" ? "none_readable_asks" : "too_little"}`);
-    else if (reason === "no_opening" || reason === "opening_unknown") why = t(`dashboard.house.why.${reason}`);
+    else if (reason === "no_opening" || reason === "opening_unknown" || reason === "too_weak") {
+      why = t(`dashboard.house.why.${reason}`);
+    }
     else if (reason === "no_zone_data") {
       why = t(view.zones.length > 0 ? "dashboard.house.why.no_zone_data" : "dashboard.house.why.no_zone");
     } else if (failed) why = t("dashboard.house.why.last_failed");
@@ -287,6 +298,14 @@ function vtLimitsLine(vt: VtBoiler, t: Translate, language: string): Line {
   return say("warning", "warning", parts.length === 0 ? head : `${head}: ${parts.join("; ")}`);
 }
 
+/** The thermostats Versatile Thermostat counts as heating now, named where its thresholds decide;
+ * `null` where nothing is known of it. The names are drawn as they are, never read as markup. */
+function vtCallersLine(vt: VtBoiler, t: Translate): string | null {
+  if (!Array.isArray(vt.callers)) return null;
+  if (vt.callers.length === 0) return t("dashboard.house.vt_callers.none");
+  return t("dashboard.house.vt_callers.heating", { names: vt.callers.join(", ") });
+}
+
 export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: string): HouseCard {
   const boiler = boilerLines(vt, t, language);
   if (shown.kind !== "view") {
@@ -299,6 +318,7 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
       limits: [],
       // Not running: Versatile Thermostat decides alone. Not readable or not asked yet: not known.
       vtLimits: shown.kind === "not_running" ? vtLimitsLine(vt, t, language) : null,
+      vtCallers: shown.kind === "not_running" ? vtCallersLine(vt, t) : null,
       zones: null,
     };
   }
@@ -307,7 +327,9 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
   const lists = failed ? null : listsOf(view.zones);
   let listed: Listed = "none";
   if (lists !== null) {
-    if (lists.counted.length + lists.closed.length + lists.openingUnknown.length > 0) listed = "some";
+    if (lists.counted.length + lists.closed.length + lists.opening.length + lists.openingUnknown.length > 0) {
+      listed = "some";
+    }
     else if (lists.unreadable.length > 0) listed = "unreadable";
   }
   const { head, why } = headOf(view, listed, t);
@@ -324,6 +346,7 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
     boiler,
     limits: ours && view.house !== null ? ownLimits(view.house, view.limits, t, language) : [],
     vtLimits: vtDecides ? vtLimitsLine(vt, t, language) : null,
+    vtCallers: vtDecides ? vtCallersLine(vt, t) : null,
     zones:
       lists === null
         ? null
@@ -335,6 +358,7 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
             })),
             total: view.zones.length,
             closed: lists.closed.map((zone) => zone.title),
+            opening: lists.opening.map((zone) => zone.title),
             openingUnknown: lists.openingUnknown.map((zone) => zone.title),
             unreadable: lists.unreadable.map((zone) => zone.title),
           },
@@ -376,6 +400,9 @@ interface Row {
 function zoneHead(zone: ZoneRow, view: View, t: Translate, language: string): Row {
   const asks = zone.state === "partial" || zone.state === "full";
   const plain = { rule: false, cooler: false, counted: false };
+  if (zone.role === "opening" && asks) {
+    return { head: say("pause", "idle", t("dashboard.zone.opening_asks")), ...plain, rule: true };
+  }
   if (zone.role === "closed" || zone.role === "opening_unknown") {
     const closed = zone.role === "closed";
     if (asks) {
@@ -428,6 +455,10 @@ export function zoneCard(shown: Shown, thermostatId: string, t: Translate, langu
   if (zone.state === "skipped") {
     const key = zone.blocked === "zone_off" ? "off" : zone.blocked === "window_open" ? "window_open" : "skipped";
     return bare(say("pause", "idle", t(`dashboard.zone.${key}`)));
+  }
+  // A role this page does not know: how the zone counts is not known, so it is never said to ask.
+  if (zone.role === null || !KNOWN_ROLES.includes(zone.role)) {
+    return { head: say("unknown", "unknown", t("dashboard.zone.role_unknown")), why: [], limits: [], note };
   }
   const row = zoneHead(zone, view, t, language);
   const why: string[] = [];

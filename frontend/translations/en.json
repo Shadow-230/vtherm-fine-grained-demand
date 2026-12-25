@@ -21,7 +21,8 @@
         "no_requests": "No zone asks for heat",
         "too_little": "What the zones ask for is too little to start the boiler",
         "none_readable_asks": "No zone that can be read asks for heat",
-        "no_opening": "Zones ask, but none is open",
+        "no_opening": "Zones ask, but none is open, or not long enough yet",
+        "too_weak": "Zones ask, but too weakly to call the boiler",
         "opening_unknown": "Zones ask, but it is not known whether they are open",
         "no_zone_data": "No zone can be read",
         "no_zone": "No zone to ask. Tick the zones that heat from the boiler in Versatile Thermostat",
@@ -59,9 +60,14 @@
         "devices": "active devices {count}, threshold {n}",
         "power": "power {p}, threshold {m}"
       },
+      "vt_callers": {
+        "heating": "Heating now: {names}",
+        "none": "No thermostat is heating now"
+      },
       "zones": {
         "counted": "Zones that count: {n} of {m}",
         "closed": "Not counted, because closed",
+        "opening": "Not counted yet, because their valve has just opened",
         "opening_unknown": "Not counted, because it is not known whether they are open",
         "unreadable": "Cannot be read",
         "not_checked": "Zones not checked now",
@@ -79,6 +85,8 @@
       "skipped": "No: the zone is off or its window is open",
       "closed_asks": "It asks, but does not count: it is closed",
       "unknown_asks": "It asks, but does not count: it is not known whether it is open",
+      "opening_asks": "Asks, its valve has just opened: counts after a short delay",
+      "role_unknown": "This page does not know how this zone counts",
       "closed_power": "It would count by the power of its heating, but it is closed",
       "unknown_power": "It would count by the power of its heating, but it is not known whether it is open",
       "full": "Yes, it asks for heat",
