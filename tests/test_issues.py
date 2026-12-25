@@ -2239,6 +2239,28 @@ async def test_a_boiler_left_on_for_less_than_the_hold_raises_nothing(site: Issu
     assert "boiler_left_on" not in site.issues()
 
 
+async def test_a_normal_stop_then_lost_commands_never_raise_the_left_on_repair(
+    site: IssueSite,
+) -> None:
+    """§17.1: the plugin stops the boiler in the normal way (VT switches it off), and VT's central
+    boiler loses its commands within 60 s: the boiler is off, so no repair says it is left on —
+    not after the hold, not after twice the hold."""
+    await healthy_house(site)
+    await site.ask()
+    assert site.boiler.burning is True
+    fake = site.fakes["z1"]
+    fake.on_percent = 0.0
+    fake.is_device_active = False
+    fake.current_temperature = 21.0
+    await site.advance(30)  # the plugin's next evaluation: the stop, VT is asked
+    assert site.boiler.burning is False
+    site.lose_commands()
+    await site.advance(2 * LEFT_ON_HOLD.raise_s + 60, step=30)
+    assert site.runtime.control.left_on is False
+    assert "boiler_left_on" not in site.issues()
+    assert site.boiler.burning is False
+
+
 async def test_a_healthy_house_never_has_the_boiler_left_on(site: IssueSite) -> None:
     await healthy_house(site)
     await site.long(LEFT_ON_HOLD.raise_s + 2 * LONG_STEP)

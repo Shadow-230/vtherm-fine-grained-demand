@@ -60,7 +60,6 @@ from custom_components.vtherm_fine_grained_demand.options import (
     first_problem,
     form_errors,
     form_values,
-    meaningful,
     merged,
     restore_advanced,
     settings_from_options,
@@ -1761,25 +1760,9 @@ def test_restore_advanced_does_not_change_its_input_and_is_idempotent() -> None:
     assert restore_advanced(CANON) == CANON
 
 
-def test_meaningful_drops_only_the_level() -> None:
-    options = rich_options()
-    expected = {k: v for k, v in options.items() if k != "level"}
-    assert meaningful(options) == expected
-    assert "level" not in meaningful(options)
-    assert meaningful(CANON) == {"alone": []}
-
-
-def test_a_change_of_the_level_alone_is_not_meaningful() -> None:
-    simple = rich_options()
-    advanced = {**simple, "level": LEVEL_SIMPLE}
-    assert simple["level"] != advanced["level"]
-    assert meaningful(simple) == meaningful(advanced)
-
-
-def test_a_change_of_a_value_is_meaningful() -> None:
-    row = ROW["wait_min"]
-    assert meaningful(CANON) != meaningful(with_value(row, moved_stored(row)))
-    assert meaningful(CANON) != meaningful(opts(alone=("z1",)))
+def test_meaningful_is_gone() -> None:
+    """§17.7: the options flow never reloads, so nothing compares what changed any more."""
+    assert not hasattr(options_module, "meaningful")
 
 
 # --- no mode (plan-0.1-g D-7): once set up, the plugin controls ---------------------------------

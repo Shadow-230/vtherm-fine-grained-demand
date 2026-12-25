@@ -68,8 +68,9 @@ def zone(
     power_w: object = None,
     readable: object = True,
     reason: object = Reason.NONE,
+    opening: object = False,
 ) -> ZoneCall:
-    """One zone as the house sees it: open and known by default."""
+    """One zone as the house sees it: open and known by default, its valve not just opened."""
     return ZoneCall(
         request=request,
         weight=weight,
@@ -79,6 +80,7 @@ def zone(
         power_demand=power_demand,
         power_w=power_w,
         reason=reason,
+        opening=opening,
     )
 
 
@@ -122,33 +124,41 @@ def roles(decision: Decision) -> list[Role]:
 # -- the contract's names ----------------------------------------------------------------------
 
 
-def test_the_reasons_are_exactly_the_nine_of_the_contract() -> None:
-    """G: ``STARTING``, ``RESUMING``, ``VT_STOPPED`` and ``VT_UNKNOWN`` are gone."""
-    assert [reason.value for reason in HouseReason] == [
+def test_the_reasons_are_exactly_the_ten_of_the_contract() -> None:
+    """G: ``STARTING``, ``RESUMING``, ``VT_STOPPED`` and ``VT_UNKNOWN`` are gone; §17.3 adds
+    ``TOO_WEAK``. The order the contract leaves open: compared as a set."""
+    assert {reason.value for reason in HouseReason} == {
         "requests",
         "held",
         "power",
         "no_requests",
+        "too_weak",
         "no_opening",
         "no_zone_data",
         "no_clock",
         "bad_params",
         "opening_unknown",
-    ]
+    }
+    assert len(HouseReason) == 10
+    assert HouseReason.TOO_WEAK == "too_weak"
     assert [outcome.value for outcome in Outcome] == ["heat", "idle", "defer"]
     for gone in ("STARTING", "RESUMING", "VT_STOPPED", "VT_UNKNOWN"):
         assert not hasattr(HouseReason, gone)
 
 
-def test_the_roles_are_exactly_the_six_of_the_contract() -> None:
-    assert [role.value for role in Role] == [
+def test_the_roles_are_exactly_the_seven_of_the_contract() -> None:
+    """§17.4 adds ``OPENING``; the order is left open: compared as a set."""
+    assert {role.value for role in Role} == {
         "counted",
         "power_only",
         "closed",
+        "opening",
         "opening_unknown",
         "quiet",
         "unreadable",
-    ]
+    }
+    assert len(Role) == 7
+    assert Role.OPENING == "opening"
 
 
 def test_the_call_the_input_the_state_and_the_decision_have_the_contracts_fields() -> None:
@@ -161,7 +171,9 @@ def test_the_call_the_input_the_state_and_the_decision_have_the_contracts_fields
         "power_demand",
         "power_w",
         "reason",
+        "opening",
     ]
+    assert ZoneCall(1.0, 1.0, True, True, True, 0.0, None, Reason.NONE).opening is False
     assert [f.name for f in dataclasses.fields(HouseInput)] == ["zones"]
     assert [f.name for f in dataclasses.fields(HouseState)] == [
         "heating",
@@ -200,7 +212,7 @@ def test_the_gate_and_the_resume_delay_are_gone() -> None:
     with pytest.raises(TypeError):
         HouseInput(zones=(), heating_allowed=True)  # type: ignore[call-arg]
     with pytest.raises(TypeError):
-        ZoneCall(1.0, 1.0, True, True, True, 0.0, None, Reason.NONE, True)  # type: ignore[call-arg]
+        ZoneCall(1.0, 1.0, True, True, True, 0.0, None, Reason.NONE, False, True)  # type: ignore[call-arg]
 
 
 def test_a_share_is_frozen() -> None:
@@ -236,13 +248,13 @@ def test_one_full_request_starts_the_boiler() -> None:
     ("zones", "expected", "reason", "weighted"),
     [
         ((zone(1.0),), "heat", HouseReason.REQUESTS, 1.0),
-        ((zone(0.5),), "idle", HouseReason.NO_REQUESTS, 0.5),  # one partial request is not a call
+        ((zone(0.5),), "idle", HouseReason.TOO_WEAK, 0.5),  # one partial request is not a call
         ((zone(0.5), zone(0.5)), "heat", HouseReason.REQUESTS, 1.0),
         ((zone(0.5, weight=2.0),), "heat", HouseReason.REQUESTS, 1.0),  # may start it alone
         ((zone(0.5, weight=3.0),), "heat", HouseReason.REQUESTS, 1.5),
         ((zone(1.0, weight=0.0),), "idle", HouseReason.NO_REQUESTS, 0.0),  # weight 0: never
-        ((zone(1.0, weight=0.5),), "idle", HouseReason.NO_REQUESTS, 0.5),
-        ((zone(0.5, weight=0.5), zone(0.5)), "idle", HouseReason.NO_REQUESTS, 0.75),
+        ((zone(1.0, weight=0.5),), "idle", HouseReason.TOO_WEAK, 0.5),
+        ((zone(0.5, weight=0.5), zone(0.5)), "idle", HouseReason.TOO_WEAK, 0.75),
         ((zone(1.0), zone(0.5), zone(0.0)), "heat", HouseReason.REQUESTS, 1.5),
         ((), "idle", HouseReason.NO_ZONE_DATA, 0.0),  # G: no zone to read is "no heat"
     ],
@@ -273,11 +285,11 @@ def test_a_call_with_a_wider_on_limit_needs_the_sum() -> None:
     decisions = run(steps, wide)
     assert outcomes(decisions) == ["idle", "heat", "heat", "idle", "idle"]
     assert reasons(decisions) == [
-        HouseReason.NO_REQUESTS,
+        HouseReason.TOO_WEAK,  # a sum of 1 under call_on 2
         HouseReason.REQUESTS,
         HouseReason.HELD,
-        HouseReason.NO_REQUESTS,
-        HouseReason.NO_REQUESTS,
+        HouseReason.TOO_WEAK,
+        HouseReason.TOO_WEAK,
     ]
 
 
@@ -296,8 +308,8 @@ def test_a_call_goes_on_while_any_request_remains_and_off_when_none_does() -> No
     assert reasons(decisions) == [
         HouseReason.REQUESTS,
         HouseReason.HELD,
-        HouseReason.NO_REQUESTS,
-        HouseReason.NO_REQUESTS,  # a partial request does not restart the call
+        HouseReason.NO_REQUESTS,  # nothing asked at all
+        HouseReason.TOO_WEAK,  # a partial request does not restart the call
     ]
     assert [d.state.heating for d in decisions] == [True, True, False, False]
 
@@ -306,7 +318,7 @@ def test_with_the_off_limit_raised_a_call_ends_at_that_sum() -> None:
     raised = replace(P, call_off=0.5)
     decisions = run([(0.0, house(zone(1.0))), (60.0, house(zone(0.5)))], raised)
     assert outcomes(decisions) == ["heat", "idle"]
-    assert decisions[1].reason is HouseReason.NO_REQUESTS
+    assert decisions[1].reason is HouseReason.TOO_WEAK  # a half is asked, and not enough
 
 
 def test_the_call_follows_the_requests_with_no_timer() -> None:
@@ -335,7 +347,7 @@ def test_a_full_request_with_a_closed_emitter_does_not_call() -> None:
 def test_a_partial_request_with_a_closed_emitter_is_no_request_at_all() -> None:
     decision = run([(0.0, house(zone(0.5, open=False)))])[0]
     assert decision.outcome is Outcome.IDLE
-    assert decision.reason is HouseReason.NO_REQUESTS
+    assert decision.reason is HouseReason.TOO_WEAK
 
 
 def test_an_open_partial_zone_that_may_start_alone_calls_beside_a_closed_full_one() -> None:
@@ -367,7 +379,7 @@ def test_a_call_held_by_a_half_ends_when_that_zone_closes_and_none_other_is_open
     assert outcomes(decisions) == ["heat", "heat", "idle", "idle"]
     assert decisions[1].reason is HouseReason.HELD
     assert decisions[2].reason is HouseReason.NO_OPENING
-    assert decisions[3].reason is HouseReason.NO_REQUESTS
+    assert decisions[3].reason is HouseReason.TOO_WEAK
 
 
 def test_a_call_held_by_a_half_goes_on_while_another_zone_is_open() -> None:
@@ -434,7 +446,7 @@ def test_the_zone_that_would_tip_the_call_if_open_is_named_but_does_not_call() -
 def test_an_unknown_half_alone_would_not_call_even_if_open() -> None:
     decision = run([(0.0, house(zone(0.5, open=False, opening_known=False)))])[0]
     assert decision.outcome is Outcome.IDLE
-    assert decision.reason is HouseReason.NO_REQUESTS
+    assert decision.reason is HouseReason.TOO_WEAK
 
 
 def test_an_unknown_zone_asking_nothing_is_no_reason_to_hand_over() -> None:
@@ -501,8 +513,8 @@ def test_an_unknown_opening_during_a_held_call_ends_it_and_a_partial_does_not_re
     assert outcomes(decisions) == ["heat", "heat", "idle", "idle", "idle"]
     assert decisions[2].reason is HouseReason.OPENING_UNKNOWN
     assert decisions[2].state.heating is False
-    assert decisions[3].reason is HouseReason.NO_REQUESTS
-    assert decisions[4].reason is HouseReason.NO_REQUESTS
+    assert decisions[3].reason is HouseReason.TOO_WEAK
+    assert decisions[4].reason is HouseReason.TOO_WEAK
 
 
 def test_the_step_after_an_unknown_opening_answers_at_once_with_no_delay() -> None:
@@ -655,6 +667,7 @@ def _check_invariants(
         assert decision.outcome is Outcome.IDLE, label
         assert (
             Role.CLOSED in roles(decision)
+            or Role.OPENING in roles(decision)
             or Role.OPENING_UNKNOWN in roles(decision)
             or (decision.power_on)
         ), label
@@ -702,6 +715,19 @@ def _check_explanation(
         if share.role is Role.POWER_ONLY:
             assert params.power_on_w is not None, label
             assert share.power_w > 0.0, label
+        if share.role is Role.OPENING:  # §17.4: only the exact True counts
+            assert call.opening is True, label
+            assert call.readable is True, label
+            assert call.open is not True, label
+            assert share.weighted == 0.0, label
+            assert share.asked > 0.0 or params.power_on_w is not None, label
+    asked = sum(share.asked for share in decision.zones)
+    if decision.reason is HouseReason.TOO_WEAK:  # §17.3: idle, something asked, not enough
+        assert decision.outcome is Outcome.IDLE, label
+        assert decision.state.heating is False, label
+        assert asked > 0.0, label
+    if decision.reason is HouseReason.NO_REQUESTS:  # only when nothing is asked
+        assert asked == 0.0, label
     assert sum(s.weighted for s in decision.zones) == pytest.approx(decision.weighted, abs=1e-9)
     assert sum(s.power_w for s in decision.zones) == pytest.approx(decision.power_w, abs=1e-6)
 
@@ -1228,6 +1254,7 @@ def _result(
     opening_known: bool = True,
     blocked: Block | None = None,
     power_demand: float = 0.4,
+    state: ZoneState | None = None,
 ) -> ZoneResult:
     """A zone's result built by hand, by keyword: only the fields the house reads matter."""
     return ZoneResult(
@@ -1241,7 +1268,7 @@ def _result(
         shortfall=0.2,
         power_demand=power_demand,
         waiting_s=0.0,
-        state=ZoneState(),
+        state=state if state is not None else ZoneState(),
     )
 
 
@@ -1304,6 +1331,7 @@ ODD = {
     "power_demand": [0.0, 0.5, 1.5, math.nan, True, None],
     "power_w": [None, 0.0, 2000.0, -2000.0, "2000", math.nan, math.inf],
     "reason": [*Reason, "demand", 1, None],
+    "opening": [False, False, True, None, 1, "yes"],
 }
 ODD_PARAMS = [P, POWER, replace(POWER, persist_s=0.0)]
 
@@ -1314,10 +1342,12 @@ def test_whatever_it_is_given_the_house_decides_nothing_wrong() -> None:
     parameters and a clock the house never defers (G)."""
     rng = random.Random(20261219)
     for _ in range(4000):
-        calls = [
-            ZoneCall(**{name: rng.choice(values) for name, values in ODD.items()})
-            for _ in range(rng.randint(0, 4))
-        ]
+        calls = []
+        for _ in range(rng.randint(0, 4)):
+            fields = {name: rng.choice(values) for name, values in ODD.items()}
+            if fields["opening_known"] is not True:
+                fields["opening"] = False  # ``opening`` is only ever set for a known emitter
+            calls.append(ZoneCall(**fields))
         state = HouseState(
             heating=rng.choice(BOOLS),
             power=rng.choice(BOOLS),
@@ -1347,6 +1377,7 @@ def test_whatever_it_is_given_the_house_decides_nothing_wrong() -> None:
         if decision.reason is HouseReason.NO_OPENING:
             assert (
                 Role.CLOSED in roles(decision)
+                or Role.OPENING in roles(decision)
                 or Role.OPENING_UNKNOWN in roles(decision)
                 or decision.power_on
             ), label
@@ -1578,6 +1609,14 @@ CASES = {
         1200.0,
     ),
     "closed": (zone(1.0, open=False, opening_known=True), P, Role.CLOSED, 1.0, 0.0, 0.0),
+    "opening": (
+        zone(1.0, weight=2.0, open=False, opening_known=True, opening=True),
+        P,
+        Role.OPENING,
+        2.0,
+        0.0,
+        0.0,
+    ),
     "opening_unknown": (
         zone(1.0, open=False, opening_known=None),
         P,
@@ -1720,3 +1759,232 @@ def test_the_shares_of_a_house_with_an_unknown_opening_still_sum_to_its_sums() -
     assert sum(share.power_w for share in decision.zones) == pytest.approx(decision.power_w)
     assert decision.weighted == pytest.approx(0.5)
     assert decision.power_w == pytest.approx(1000.0)
+
+
+# -- "too weak": something is asked and it is not enough (plan §17.3) ------------------------------
+
+
+@pytest.mark.parametrize(
+    ("zones", "reason"),
+    [
+        ((zone(0.5),), HouseReason.TOO_WEAK),
+        ((zone(0.5), zone(0.0)), HouseReason.TOO_WEAK),
+        ((zone(1.0, weight=0.25),), HouseReason.TOO_WEAK),
+        ((zone(0.5, open=False),), HouseReason.TOO_WEAK),  # asked, though shut
+        ((zone(0.5, readable=True), zone(1.0, readable=False)), HouseReason.TOO_WEAK),
+        ((zone(0.0),), HouseReason.NO_REQUESTS),
+        ((zone(0.0), zone(0.0)), HouseReason.NO_REQUESTS),
+        ((zone(1.0, weight=0.0),), HouseReason.NO_REQUESTS),  # weight 0: nothing asked
+        ((zone(1.0, readable=False), zone(0.0)), HouseReason.NO_REQUESTS),  # not readable: unasked
+        ((zone(0.0, power_demand=0.6, power_w=2000.0),), HouseReason.NO_REQUESTS),
+        ((zone(1.0, readable=False),), HouseReason.NO_ZONE_DATA),
+        ((), HouseReason.NO_ZONE_DATA),
+    ],
+    ids=[
+        "one_half",
+        "half_and_quiet",
+        "small_weight",
+        "half_but_shut",
+        "half_beside_unreadable_full",
+        "nothing_asked",
+        "two_quiet",
+        "weight_zero",
+        "unreadable_beside_quiet",
+        "power_demand_only",
+        "only_unreadable",
+        "no_zone",
+    ],
+)
+def test_idle_is_too_weak_when_a_readable_zone_asks_and_no_requests_when_nothing_is(
+    zones: tuple[ZoneCall, ...], reason: HouseReason
+) -> None:
+    decision = run([(0.0, house(*zones))])[0]
+    assert decision.outcome is Outcome.IDLE
+    assert decision.reason is reason
+    assert decision.state.heating is False
+
+
+def test_too_weak_changes_no_outcome_and_no_number() -> None:
+    """The reason is only the name: the same houses decide and sum as before."""
+    half = run([(0.0, house(zone(0.5)))])[0]
+    assert (half.outcome, half.weighted, half.power_w) == (Outcome.IDLE, 0.5, 0.0)
+    two = run([(0.0, house(zone(0.5), zone(0.5)))])[0]
+    assert (two.outcome, two.reason) == (Outcome.HEAT, HouseReason.REQUESTS)
+
+
+def test_a_call_ending_on_a_half_that_is_not_enough_is_too_weak() -> None:
+    raised = replace(P, call_off=0.5)
+    decisions = run([(0.0, house(zone(1.0))), (60.0, house(zone(0.5, weight=0.5)))], raised)
+    assert outcomes(decisions) == ["heat", "idle"]
+    assert decisions[1].reason is HouseReason.TOO_WEAK
+
+
+def test_too_weak_does_not_hide_a_closed_or_unknown_opening() -> None:
+    """Opening reasons come first where they apply: a full request that cannot count is not
+    "too weak"."""
+    assert run([(0.0, house(zone(1.0, open=False)))])[0].reason is HouseReason.NO_OPENING
+    unknown = run([(0.0, house(UNKNOWN_FULL))])[0]
+    assert unknown.reason is HouseReason.OPENING_UNKNOWN
+
+
+@pytest.mark.parametrize(
+    "request_", [math.nan, math.inf, -0.5, 2, "1", True, None, 10**400], ids=repr
+)
+def test_a_wrong_request_is_never_asked_so_never_too_weak(request_: object) -> None:
+    """Negative: a request that is not 0, 0.5 or 1 in range asks nothing: ``no_requests``."""
+    decision = run([(0.0, house(zone(request_), zone(0.0)))])[0]
+    assert decision.outcome is Outcome.IDLE
+    assert decision.reason is HouseReason.NO_REQUESTS
+
+
+@pytest.mark.parametrize(
+    "weight", [math.nan, -1, math.inf, "2", None, True, 4.0, 10**400], ids=repr
+)
+def test_a_wrong_weight_is_never_asked_so_never_too_weak(weight: object) -> None:
+    decision = run([(0.0, house(zone(0.5, weight=weight)))])[0]
+    assert decision.outcome is Outcome.IDLE
+    assert decision.reason is HouseReason.NO_REQUESTS
+
+
+# -- the zone's valve has just opened: the role ``opening`` (plan §17.4) ---------------------------
+
+
+def opening_call(**changes: Any) -> ZoneCall:
+    """A zone that asks fully, is not yet counted, and whose emitter VT reports active."""
+    values: dict[str, Any] = {"open": False, "opening_known": True, "opening": True}
+    values.update(changes)
+    return zone(1.0, **values)
+
+
+def test_a_zone_asking_with_its_valve_just_opened_has_the_role_opening() -> None:
+    decision = run([(0.0, house(opening_call(weight=2.0)))])[0]
+    assert roles(decision) == [Role.OPENING]
+    share = decision.zones[0]
+    assert (share.asked, share.weighted, share.power_w) == (2.0, 0.0, 0.0)
+
+
+def test_the_role_opening_changes_neither_the_outcome_nor_the_reason() -> None:
+    """Beside the same zone with a closed emitter: the same decision, the same numbers."""
+    for others in ((), (zone(0.5),), (zone(1.0),), (zone(0.0),), (UNKNOWN_FULL,)):
+        waiting = run([(0.0, house(opening_call(), *others))])[0]
+        closed = run([(0.0, house(opening_call(opening=False), *others))])[0]
+        assert (waiting.outcome, waiting.reason) == (closed.outcome, closed.reason)
+        assert (waiting.weighted, waiting.power_w) == (closed.weighted, closed.power_w)
+        assert waiting.state == closed.state
+    alone = run([(0.0, house(opening_call()))])[0]
+    assert (alone.outcome, alone.reason) == (Outcome.IDLE, HouseReason.NO_OPENING)
+
+
+def test_a_zone_that_is_open_is_counted_not_opening() -> None:
+    decision = run([(0.0, house(opening_call(open=True)))])[0]
+    assert roles(decision) == [Role.COUNTED]
+    assert decision.outcome is Outcome.HEAT
+
+
+def test_an_opening_zone_beside_an_open_one_keeps_its_own_role() -> None:
+    decision = run([(0.0, house(zone(1.0), opening_call()))])[0]
+    assert roles(decision) == [Role.COUNTED, Role.OPENING]
+    assert (decision.outcome, decision.reason) == (Outcome.HEAT, HouseReason.REQUESTS)
+    assert decision.weighted == 1.0
+
+
+def test_a_zone_that_asks_nothing_is_quiet_whatever_its_valve_does() -> None:
+    quiet = zone(0.0, open=False, opening_known=True, opening=True)
+    assert roles(run([(0.0, house(quiet))])[0]) == [Role.QUIET]
+    zero = zone(1.0, weight=0.0, open=False, opening_known=True, opening=True)
+    assert roles(run([(0.0, house(zero))])[0]) == [Role.QUIET]
+
+
+def test_an_unreadable_zone_is_never_opening() -> None:
+    decision = run([(0.0, house(opening_call(readable=False)))])[0]
+    assert roles(decision) == [Role.UNREADABLE]
+    assert decision.reason is HouseReason.NO_ZONE_DATA
+
+
+def test_the_role_opening_with_the_power_criterion_set() -> None:
+    """A zone short of its setpoint on a house with the power criterion: still its valve just
+    opened; the power it would add is not counted until it is open."""
+    call = opening_call(power_demand=0.6, power_w=2000.0)
+    decision = run([(0.0, house(call))], POWER)[0]
+    assert roles(decision) == [Role.OPENING]
+    assert decision.power_w == 0.0
+
+
+@pytest.mark.parametrize(
+    "wrong", [False, None, 1, 1.0, "yes", "True", [True], math.nan, 0], ids=repr
+)
+def test_only_the_exact_true_makes_the_role_opening(wrong: object) -> None:
+    """Negative: anything but ``True`` is read the cautious way, the zone stays ``closed``."""
+    decision = run([(0.0, house(opening_call(opening=wrong)))])[0]
+    assert roles(decision) == [Role.CLOSED]
+    assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.NO_OPENING)
+
+
+@pytest.mark.parametrize("wrong", [False, None, 1, "yes"], ids=repr)
+def test_a_wrong_opening_on_a_zone_with_an_unknown_opening_stays_unknown(wrong: object) -> None:
+    decision = run([(0.0, house(zone(1.0, open=False, opening_known=None, opening=wrong)))])[0]
+    assert roles(decision) == [Role.OPENING_UNKNOWN]
+    assert decision.reason is HouseReason.OPENING_UNKNOWN
+
+
+# -- call_of: ``opening`` from the zone's result ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("changes", "opening"),
+    [
+        ({"open": False, "opening_known": True, "state": ZoneState(open_since=5.0)}, True),
+        ({"open": True, "opening_known": True, "state": ZoneState(open_since=5.0)}, False),
+        ({"open": False, "opening_known": True, "state": ZoneState()}, False),
+        ({"open": False, "opening_known": False, "state": ZoneState(open_since=5.0)}, False),
+        ({"open": True, "opening_known": True, "state": ZoneState()}, False),
+    ],
+    ids=["waiting_for_the_delay", "open", "closed", "kept_through_a_gap", "open_from_the_start"],
+)
+def test_call_of_sets_opening_only_for_a_known_active_emitter_not_yet_open(
+    changes: dict[str, Any], opening: bool
+) -> None:
+    call = call_of(_result(request=1.0, reason=Reason.DEMAND, **changes), 1.0)
+    assert call.opening is opening
+
+
+def test_a_zone_built_by_step_zone_is_opening_for_its_delay_and_then_counted() -> None:
+    """End to end through the zone: the emitter reports active from 60 s; with a 180-s delay the
+    zone is ``opening`` until 240 s, then ``counted`` and the house heats."""
+    params = ZoneParams(opening_s=180.0)
+    given = ZoneInput(True, False, True, 1.0, 20.0, 21.0, True, 600.0)
+    closed = replace(given, opening=False)
+    state = ZoneState(seen=True)
+    seen: dict[float, tuple[Role, Outcome]] = {}
+    for now in (0.0, 60.0, 120.0, 239.0, 240.0, 300.0):
+        result = step_zone(state, closed if now == 0.0 else given, params, now)
+        state = result.state
+        decision = decide(FRESH, house(call_of(result, 1.0)), P, now)
+        seen[now] = (decision.zones[0].role, decision.outcome)
+    assert seen[0.0] == (Role.CLOSED, Outcome.IDLE)
+    for now in (60.0, 120.0, 239.0):
+        assert seen[now] == (Role.OPENING, Outcome.IDLE)
+    assert seen[240.0] == (Role.COUNTED, Outcome.HEAT)
+    assert seen[300.0] == (Role.COUNTED, Outcome.HEAT)
+
+
+def test_a_zone_in_a_gap_of_the_opening_is_unknown_not_opening() -> None:
+    """The kept start is not shown as an opening: with no verdict the role says so."""
+    params = ZoneParams(opening_s=180.0)
+    state = ZoneState(seen=True)
+    for now, opening in ((0.0, True), (60.0, None)):
+        result = step_zone(
+            state, ZoneInput(True, False, True, 1.0, 20.0, 21.0, opening, 600.0), params, now
+        )
+        state = result.state
+    decision = decide(FRESH, house(call_of(result, 1.0)), P, 60.0)
+    assert roles(decision) == [Role.OPENING_UNKNOWN]
+    assert decision.reason is HouseReason.OPENING_UNKNOWN
+
+
+def test_a_zone_off_or_stale_is_never_opening_through_call_of() -> None:
+    params = ZoneParams(opening_s=180.0)
+    base = ZoneInput(True, False, True, 1.0, 20.0, 21.0, True, 600.0)
+    for changes in ({"heating_allowed": False}, {"window_open": True}, {"fresh": False}):
+        result = step_zone(ZoneState(seen=True), replace(base, **changes), params, 0.0)
+        assert call_of(result, 1.0).opening is False, changes

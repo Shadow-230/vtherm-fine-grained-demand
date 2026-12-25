@@ -227,7 +227,11 @@ async def test_a_repair_that_is_not_fixable_cannot_be_opened(site: IssueSite) ->
 def test_the_errors_of_the_thresholds_form_have_their_texts() -> None:
     """The form's errors are keys of the translation: no raw key reaches the user."""
     fix_flow = translations()["issues"][THRESHOLDS_ZERO]["fix_flow"]
-    assert set(fix_flow["error"]) == {"thresholds_not_found", "thresholds_not_taken"}
+    assert set(fix_flow["error"]) == {
+        "thresholds_not_found",
+        "thresholds_not_known",
+        "thresholds_not_taken",
+    }
     assert "confirm" in fix_flow["step"]
 
 
@@ -362,13 +366,45 @@ async def test_a_threshold_that_is_on_by_the_time_of_the_confirmation_is_never_t
 async def test_a_threshold_that_is_not_known_by_the_confirmation_is_not_taken_for_off(
     site: IssueSite, count: str, power: str
 ) -> None:
-    """Negative: unavailable, unknown, text, NaN or infinity is no "off": nothing is written."""
+    """Negative (§17.2): unavailable, unknown, text, NaN or infinity is no "off", and with the
+    other off nothing is known to be on either: nothing is written, the form stays with its error
+    and the repair is still shown; once VT shows both off again a second confirmation sets 1."""
     service = await zero_house(site)
     flow = await start(site, THRESHOLDS_ZERO)
     add_threshold(site.hass, "count", count)
     add_threshold(site.hass, "power", power)
     result = await submit(site, flow["flow_id"], {})
-    assert result["type"] is FlowResultType.CREATE_ENTRY  # closes: not both known and off
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "confirm"
+    assert result["errors"] == {"base": "thresholds_not_known"}
+    assert service.calls == []
+    assert state_of(site, COUNT) == count
+    assert state_of(site, POWER) == power
+    assert THRESHOLDS_ZERO in site.issues()  # nothing was solved
+    site.hass.states.async_set(COUNT, "0")  # VT is running again, both off
+    site.hass.states.async_set(POWER, "0")
+    result = await submit(site, flow["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert len(service.calls) == 1
+    assert state_of(site, COUNT) == "1"
+    assert state_of(site, POWER) == "0"
+
+
+@pytest.mark.parametrize(
+    ("count", "power"),
+    [("unavailable", "2"), ("unknown", "1500"), ("3", "unavailable"), ("1", "nan"), ("-1", "5")],
+    ids=repr,
+)
+async def test_one_threshold_that_is_on_closes_the_flow_though_the_other_is_unknown(
+    site: IssueSite, count: str, power: str
+) -> None:
+    """§17.2: ``NOT_ZERO`` closes: the user has set one threshold, whatever the other shows."""
+    service = await zero_house(site)
+    flow = await start(site, THRESHOLDS_ZERO)
+    add_threshold(site.hass, "count", count)
+    add_threshold(site.hass, "power", power)
+    result = await submit(site, flow["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
     assert service.calls == []
     assert state_of(site, COUNT) == count
     assert state_of(site, POWER) == power
