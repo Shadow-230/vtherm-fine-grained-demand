@@ -108,7 +108,7 @@
           "call_persist_s": "Utrzymanie domu (s)"
         },
         "data_description": {
-          "call_on": "Kocioł jest wzywany, gdy żądania stref sumują się do tej wartości: pełne żądanie liczy się 1, częściowe ½, podwójnie dla strefy, która może sama uruchomić kocioł. Wyżej: mniej wezwań; zimna strefa może czekać na inne. Od 2 w górę jedna zimna strefa może sama nigdy nie dostać ciepła (chyba że może sama uruchomić kocioł).",
+          "call_on": "Kocioł jest wzywany, gdy żądania stref sumują się do tej wartości: pełne żądanie liczy się 1, częściowe ½, podwójnie dla strefy, która może sama uruchomić kocioł. Wyżej: mniej wezwań; zimna strefa może czekać na inne. Powyżej 1 jedna zimna strefa może sama nigdy nie dostać ciepła, a powyżej 2 nawet taka, która może sama uruchomić kocioł.",
           "call_off": "Musi być niższe niż wartość powyżej. 0: wezwanie kończy się dopiero, gdy żadna otwarta strefa nie prosi; wyżej: wezwanie kończy się, choć niektóre strefy jeszcze proszą częściowo, więcej startów.",
           "call_persist_s": "Jak długo zmiana kryterium mocy musi się utrzymać, zanim zostanie uwzględniona. Krótko: kryterium mocy może się włączać i wyłączać w kółko; długo: reaguje później. Nie służy do niczego innego."
         }
@@ -544,7 +544,7 @@
           "call_persist_s": "Utrzymanie domu (s)"
         },
         "data_description": {
-          "call_on": "Kocioł jest wzywany, gdy żądania stref sumują się do tej wartości: pełne żądanie liczy się 1, częściowe ½, podwójnie dla strefy, która może sama uruchomić kocioł. Wyżej: mniej wezwań; zimna strefa może czekać na inne. Od 2 w górę jedna zimna strefa może sama nigdy nie dostać ciepła (chyba że może sama uruchomić kocioł).",
+          "call_on": "Kocioł jest wzywany, gdy żądania stref sumują się do tej wartości: pełne żądanie liczy się 1, częściowe ½, podwójnie dla strefy, która może sama uruchomić kocioł. Wyżej: mniej wezwań; zimna strefa może czekać na inne. Powyżej 1 jedna zimna strefa może sama nigdy nie dostać ciepła, a powyżej 2 nawet taka, która może sama uruchomić kocioł.",
           "call_off": "Musi być niższe niż wartość powyżej. 0: wezwanie kończy się dopiero, gdy żadna otwarta strefa nie prosi; wyżej: wezwanie kończy się, choć niektóre strefy jeszcze proszą częściowo, więcej startów.",
           "call_persist_s": "Jak długo zmiana kryterium mocy musi się utrzymać, zanim zostanie uwzględniona. Krótko: kryterium mocy może się włączać i wyłączać w kółko; długo: reaguje później. Nie służy do niczego innego."
         }

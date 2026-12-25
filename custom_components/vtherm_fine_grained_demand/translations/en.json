@@ -108,7 +108,7 @@
           "call_persist_s": "House hold (s)"
         },
         "data_description": {
-          "call_on": "The boiler is called once the zones' requests add up to this: a full request counts 1, a partial ½, double for a zone that may start alone. Higher: fewer calls; a cold zone may wait for others. From 2 on, one cold zone alone may never get heat (unless it may start the boiler alone).",
+          "call_on": "The boiler is called once the zones' requests add up to this: a full request counts 1, a partial ½, double for a zone that may start alone. Higher: fewer calls; a cold zone may wait for others. Above 1, one cold zone alone may never get heat; above 2, not even one that may start alone.",
           "call_off": "Must be below the value above. 0: the call ends only when no open zone asks; higher: the call ends while some zones still ask partly, more starts.",
           "call_persist_s": "How long a change of the power criterion must hold before it counts. Short: the power criterion may flicker on and off; long: it reacts later. It has no other use."
         }
@@ -544,7 +544,7 @@
           "call_persist_s": "House hold (s)"
         },
         "data_description": {
-          "call_on": "The boiler is called once the zones' requests add up to this: a full request counts 1, a partial ½, double for a zone that may start alone. Higher: fewer calls; a cold zone may wait for others. From 2 on, one cold zone alone may never get heat (unless it may start the boiler alone).",
+          "call_on": "The boiler is called once the zones' requests add up to this: a full request counts 1, a partial ½, double for a zone that may start alone. Higher: fewer calls; a cold zone may wait for others. Above 1, one cold zone alone may never get heat; above 2, not even one that may start alone.",
           "call_off": "Must be below the value above. 0: the call ends only when no open zone asks; higher: the call ends while some zones still ask partly, more starts.",
           "call_persist_s": "How long a change of the power criterion must hold before it counts. Short: the power criterion may flicker on and off; long: it reacts later. It has no other use."
         }
