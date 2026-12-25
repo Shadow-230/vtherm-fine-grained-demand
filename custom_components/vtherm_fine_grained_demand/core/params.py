@@ -70,14 +70,15 @@ class ZoneParams:
     relay's ON phase (D11). (Thermal actuator makers: full stroke about 3 minutes; a zoning
     controller's maker delays the boiler 180 s.)"""
     level2_shortfall_k: float = 2.0
-    """Grade 2 once this far below setpoint for ``level_s``; information only. (ASHRAE G36
-    Addendum h §5.11.8.3: 2 °C.)"""
+    """Grade 2 once this far below setpoint for ``level_s``: the zone then asks fully without the
+    bounded wait. (ASHRAE G36 Addendum h §5.11.8.3 b: 2 °C, there for the supply air's reset, an
+    analogue.)"""
     level3_shortfall_k: float = 3.0
     """Grade 3 once this far below setpoint for ``level_s``; information only. (ASHRAE G36
     Addendum h §5.11.8.3: 3 °C.)"""
     level_s: float = 120.0
-    """How long a shortfall must hold before its grade is reported. (ASHRAE G36 Addendum h
-    §5.11.8.3: "for 2 minutes".)"""
+    """How long a shortfall must hold before its grade is reported, and before a very cold zone
+    asks. (ASHRAE G36 Addendum h §5.11.8.3: "for 2 minutes".)"""
     level_release_k: float = 0.3
     """A grade is released once the shortfall is this far below its threshold. (Own: G36 has no
     release margin; this one keeps the grade from flickering.)"""

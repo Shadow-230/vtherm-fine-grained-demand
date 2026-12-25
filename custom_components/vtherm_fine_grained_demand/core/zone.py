@@ -8,6 +8,10 @@ literature is silent). Before it has asked, a dip under ``wait_on_k`` restarts t
 the dip has held ``persist_s``; once it has asked, it is released only when the shortfall has
 stayed under ``wait_off_k`` for ``persist_s``.
 
+A **very cold** zone does not wait: ``level2_shortfall_k`` or more below its setpoint for
+``level_s`` — the shortfall of grade 2 — it asks fully at once, whatever its demand (own rule, on
+Guideline 36's shortfall for two requests). It is released as the wait is, not with the grade.
+
 Otherwise a zone asks **partly** (½) on a lasting demand or a moderate shortfall. The lasting
 demand is judged on the time-weighted mean of the demand over a window of max(the zone's cycle,
 ``persist_s``) — the behaviour definition's "the cycle's mean counts", since VT recomputes the
@@ -25,7 +29,8 @@ The opening never changes the request. The power criterion counts the zone's dem
 under ``power_short_off_k`` (VT #2345's 0.1 K); the house counts it only while the zone is open.
 
 The shortfall grades 2 and 3 (``level2_shortfall_k``, ``level3_shortfall_k`` held ``level_s``) are
-information only: they never enter the request.
+reported beside the request. Grade 2's shortfall, held, asks as above; the grade itself, kept
+until ``level_release_k`` under its threshold, asks nothing, and grade 3 is information only.
 
 **The first reading.** The first time a zone is known at all — fresh, and either heating with a
 demand or a shortfall and a known opening, or off, or with its window open — is remembered
@@ -87,6 +92,8 @@ class Reason(StrEnum):
     NONE = "none"
     DEMAND = "demand"
     WAITED = "waited"
+    VERY_COLD = "very_cold"
+    """The wait ended, or joined, by the shortfall of grade 2; kept until its release."""
     LASTING_DEMAND = "lasting_demand"
     PARTIAL_SHORTFALL = "partial_shortfall"
 
@@ -156,6 +163,8 @@ class ZoneState:
     """The zone has been known once: its first reading is past."""
     opening_unknown_since: float | None = None
     """The start of a gap in the opening: the opening, or the whole zone, unknown."""
+    very_cold: bool = False
+    """The asked wait was ended, or joined, by the shortfall of grade 2."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,7 +179,7 @@ class ZoneResult:
     opening_known: bool
     """VT's verdict on the opening is True or False."""
     grade: int
-    """0, 2 or 3; information only."""
+    """0, 2 or 3: how far below its setpoint the zone is; the request does not follow it."""
     blocked: Block | None
     demand: float | None
     shortfall: float | None
@@ -277,6 +286,7 @@ def _without_shortfall(state: ZoneState) -> ZoneState:
         level2_since=None,
         level3_since=None,
         grade=0,
+        very_cold=False,
     )
 
 
@@ -354,15 +364,34 @@ def _lasting(
     return _new_window(replace(state, lasting=lasting), demand, now)
 
 
-def _wait(state: ZoneState, short: float, params: ZoneParams, now: float) -> ZoneState:
-    """The bounded wait: runs at ``wait_on_k``; once asked, released under ``wait_off_k``."""
+def _wait(
+    state: ZoneState, short: float, params: ZoneParams, now: float, very_cold: bool
+) -> ZoneState:
+    """The bounded wait: runs at ``wait_on_k``, ended at once in a ``very_cold`` zone; once asked,
+    released under ``wait_off_k``."""
     cold = state.cold_since
     if cold is not None and cold > now:
         cold = now
+    if very_cold:
+        return replace(
+            state,
+            cold_since=_start(cold, now),
+            dip_since=None,
+            waited=True,
+            warm_since=None,
+            very_cold=True,
+        )
     if state.waited:
         warm = _since(state.warm_since, short < params.wait_off_k, now)
         if warm is not None and now - warm >= params.persist_s:
-            return replace(state, waited=False, cold_since=None, dip_since=None, warm_since=None)
+            return replace(
+                state,
+                waited=False,
+                cold_since=None,
+                dip_since=None,
+                warm_since=None,
+                very_cold=False,
+            )
         return replace(state, cold_since=cold, dip_since=None, warm_since=warm)
     if short >= params.wait_on_k:
         cold = _start(cold, now)
@@ -388,7 +417,7 @@ def _partial(state: ZoneState, short: float, params: ZoneParams, now: float) -> 
 
 
 def _grade(state: ZoneState, short: float, params: ZoneParams, now: float) -> ZoneState:
-    """The shortfall grade, 2 or 3 held ``level_s``; information only."""
+    """The shortfall grade, 2 or 3 held ``level_s``."""
     level2_since = _since(state.level2_since, short >= params.level2_shortfall_k, now)
     level3_since = _since(state.level3_since, short >= params.level3_shortfall_k, now)
 
@@ -472,8 +501,13 @@ def step_zone(state: ZoneState, given: ZoneInput, params: ZoneParams, now: objec
             zone = _without_shortfall(zone)
         zone = replace(zone, shortfall_unknown_since=since)
     else:
-        zone = replace(zone, shortfall_unknown_since=None)
-        zone = _wait(zone, shortfall, params, clock)
+        zone = _grade(replace(zone, shortfall_unknown_since=None), shortfall, params, clock)
+        grade = zone.grade
+        level2 = zone.level2_since
+        # the shortfall now, never the grade: kept under its threshold, it would ask again right
+        # after a release
+        very_cold = level2 is not None and clock - level2 >= params.level_s
+        zone = _wait(zone, shortfall, params, clock, very_cold)
         if zone.cold_since is not None:
             waiting_s = clock - zone.cold_since
         zone = _partial(zone, shortfall, params, clock)
@@ -481,14 +515,13 @@ def step_zone(state: ZoneState, given: ZoneInput, params: ZoneParams, now: objec
             eligible = not shortfall < params.power_short_off_k
         else:
             eligible = shortfall >= params.power_short_on_k
-        zone = _grade(replace(zone, eligible=eligible), shortfall, params, clock)
-        grade = zone.grade
+        zone = replace(zone, eligible=eligible)
 
     demand_known, shortfall_known = demand is not None, shortfall is not None
     if demand_known and zone.requesting:
         request, reason = 1.0, Reason.DEMAND
     elif shortfall_known and zone.waited:
-        request, reason = 1.0, Reason.WAITED
+        request, reason = 1.0, Reason.VERY_COLD if zone.very_cold else Reason.WAITED
     elif demand_known and zone.lasting:
         request, reason = 0.5, Reason.LASTING_DEMAND
     elif shortfall_known and zone.partial:
