@@ -38,12 +38,18 @@ as off.
 A zone that is off, has its window open, has wrong parameters or no usable clock asks nothing,
 and its timers are cleared. A zone that is stale, has no data, or whose mode or window is unknown
 is unknown: it asks nothing at once, but its state is kept for less than ``persist_s``, so a short
-gap neither starts nor restarts its timers — except the opening, which every gap restarts. The
-same holds for one signal alone: an unknown demand or shortfall asks nothing from the rules that
-use it, whose state is kept for less than ``persist_s``; a whole-zone gap counts as both signals
-unknown. ``seen`` survives all of these. A value of the wrong type, out of range, NaN or infinite
-is unknown — never read as a full valve or a cold zone. The defaults and their basis are in
-``params``.
+gap neither starts nor restarts its timers. The same holds for one signal alone: an unknown demand
+or shortfall asks nothing from the rules that use it, whose state is kept for less than
+``persist_s``; a whole-zone gap counts as both signals unknown. ``seen`` survives all of these. A
+value of the wrong type, out of range, NaN or infinite is unknown — never read as a full valve or
+a cold zone. The defaults and their basis are in ``params``.
+
+**A gap in the opening.** While the opening is unknown, or the whole zone is, the zone is not
+open, but the opening's start is kept as long as the gap, from its first step to now, is shorter
+than both ``persist_s`` and ``OPENING_GAP_S`` (own rule): an emitter active again after a short
+gap goes on with its delay, the gap's time counted, or is open at once if it had served it. A
+longer gap clears the start, and so does an emitter reported closed, even in a zone otherwise
+unknown: the next opening waits the whole delay.
 """
 
 from __future__ import annotations
@@ -60,6 +66,8 @@ CYCLE_MIN_S = 60.0
 """VT's shortest cycle, 1 min."""
 CYCLE_MAX_S = 60000.0
 """VT's longest cycle, 1000 min."""
+OPENING_GAP_S = 120.0
+"""A gap in the opening this long restarts it, however long ``persist_s`` is; a draft."""
 
 
 class Block(StrEnum):
@@ -88,8 +96,8 @@ class ZoneInput:
     """What is known of a zone at one moment, as read from VT (P4)."""
 
     heating_allowed: object
-    """True when VT lets the zone heat (heat mode, not stopped by VT); False blocks; anything else
-    is unknown."""
+    """True when VT lets the zone heat (a mode that heats, not stopped by VT); False blocks;
+    anything else is unknown."""
     window_open: object
     """False when the window is shut; True blocks; anything else is unknown."""
     fresh: object
@@ -136,6 +144,7 @@ class ZoneState:
     eligible: bool = False
     """Counted by the power criterion."""
     open_since: float | None = None
+    """The opening's start, kept through a short gap."""
     level2_since: float | None = None
     level3_since: float | None = None
     grade: int = 0
@@ -145,6 +154,8 @@ class ZoneState:
     shortfall_unknown_since: float | None = None
     seen: bool = False
     """The zone has been known once: its first reading is past."""
+    opening_unknown_since: float | None = None
+    """The start of a gap in the opening: the opening, or the whole zone, unknown."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,17 +280,32 @@ def _without_shortfall(state: ZoneState) -> ZoneState:
     )
 
 
-def _unknown(state: ZoneState, params: ZoneParams, now: float) -> ZoneState:
+def _opening_gap(state: ZoneState, params: ZoneParams, now: float) -> tuple[float | None, float]:
+    """In a gap of the opening, or at its end: the opening's start (None once the gap has been
+    too long) and the gap's start."""
+    since = _start(state.opening_unknown_since, now)
+    short = now - since < min(params.persist_s, OPENING_GAP_S)
+    return state.open_since if short else None, since
+
+
+def _unknown(state: ZoneState, closed: bool, params: ZoneParams, now: float) -> ZoneState:
     """A stale zone or one without data: its state kept under ``persist_s``, cleared from it.
 
     The spell counts as both signals unknown: each signal keeps its own unknown clock if it has
     one, else starts it with the spell's, and a signal unknown for ``persist_s`` loses its rules'
-    state (its clock kept).
+    state (its clock kept). The spell is a gap in the opening too; an emitter reported ``closed``
+    during it ends the opening at once.
     """
     since = _start(state.unknown_since, now)
+    open_since, gap_since = _opening_gap(state, params, now)
     if now - since >= params.persist_s:
-        return ZoneState(unknown_since=since, seen=state.seen)
-    kept = replace(_pause(state, now), unknown_since=since, open_since=None)
+        return ZoneState(unknown_since=since, seen=state.seen, opening_unknown_since=gap_since)
+    kept = replace(
+        _pause(state, now),
+        unknown_since=since,
+        open_since=None if closed else open_since,
+        opening_unknown_since=gap_since,
+    )
     demand_since = _signal_since(state.demand_unknown_since, since, now)
     if now - demand_since >= params.persist_s:
         kept = _without_demand(kept)
@@ -399,21 +425,30 @@ def step_zone(state: ZoneState, given: ZoneInput, params: ZoneParams, now: objec
         return _blocked(block, demand, shortfall, opening_known, off)
     known = given.heating_allowed is True and given.window_open is False
     if given.fresh is not True or not known:
-        kept = _unknown(state, params, clock)
+        kept = _unknown(state, given.opening is False, params, clock)
         return _blocked(Block.STALE, demand, shortfall, opening_known, kept)
     if demand is None and shortfall is None:
-        kept = _unknown(state, params, clock)
+        kept = _unknown(state, given.opening is False, params, clock)
         return _blocked(Block.NO_DATA, demand, shortfall, opening_known, kept)
 
     first_open = not state.seen and given.opening is True
+    open_since, gap_since = state.open_since, state.opening_unknown_since
+    if gap_since is not None or not opening_known:
+        open_since, gap_since = _opening_gap(state, params, clock)
     if first_open:
-        open_since: float | None = clock - params.opening_s
-    else:
-        open_since = _since(state.open_since, given.opening is True, clock)
+        open_since = clock - params.opening_s
+    elif opening_known:
+        open_since = _since(open_since, given.opening is True, clock)
     held = open_since is not None and clock - open_since >= params.opening_s
-    is_open = first_open or held  # the first subtraction may round just under opening_s
-    seen = state.seen or opening_known
-    zone = replace(state, unknown_since=None, open_since=open_since, seen=seen)
+    # the first subtraction may round just under opening_s; in a gap the kept start is not open
+    is_open = first_open or (opening_known and held)
+    zone = replace(
+        state,
+        unknown_since=None,
+        open_since=open_since,
+        seen=state.seen or opening_known,
+        opening_unknown_since=None if opening_known else gap_since,
+    )
 
     if demand is None:
         since = _start(state.demand_unknown_since, clock)
