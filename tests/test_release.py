@@ -154,6 +154,16 @@ def test_the_integration_it_reads_is_set_up_before_it_and_never_required() -> No
     assert "vtherm_smartpi" not in MANIFEST["after_dependencies"]
 
 
+def test_the_vtherm_dashboard_is_never_required() -> None:
+    """The VTherm Dashboard is set up first where it is installed, never needed; a missing
+    after-dependency of a custom integration stops nothing (Home Assistant's ``requirements.py``
+    passes over its ``IntegrationNotFound``)."""
+    from custom_components.vtherm_fine_grained_demand.dashboard import DASHBOARD_DOMAIN
+
+    assert DASHBOARD_DOMAIN in MANIFEST["after_dependencies"]
+    assert DASHBOARD_DOMAIN not in MANIFEST["dependencies"]
+
+
 def _imported_modules(tree: ast.AST) -> Iterator[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
@@ -607,8 +617,9 @@ def test_ci_runs_the_core_tests_on_their_own_then_the_rest_in_parts() -> None:
         assert "-p no:homeassistant" not in part(name) or name == "core"
     ids = _ids()
     required = workflow["jobs"][ids["versions"]]
-    # The parts' own result and the selection's outputs: no other job is judged here.
-    assert set(_needs(required)) == {ids[r] for r in ("select", "parts")}
+    # The dashboard's tiles and their browser tests too; the parts' own result and the selection's
+    # outputs as well.
+    assert set(_needs(required)) == {ids[r] for r in ("select", "parts", "page", "browser")}
     labels = [entry["label"] for entry in required["strategy"]["matrix"]["include"]]
     assert labels == list(VERSION_LABELS)
     checks = "\n".join(step.get("run", "") for step in required["steps"])
@@ -626,11 +637,43 @@ def test_ci_runs_the_core_tests_on_their_own_then_the_rest_in_parts() -> None:
     assert "floors.get(name, 95.0)" in checks
 
 
+def test_ci_runs_the_browser_tests_in_the_real_dashboard() -> None:
+    """The tiles in CI, in the real VTherm Dashboard — the packages from the lock file, then the
+    browser of the Playwright it pins, the dashboard's release through the script that checks its
+    SHA-256, the module built, and the browser tests with every suite required, so a missing
+    dashboard or browser fails the job instead of skipping; the screenshots are kept even when a
+    view fails. Skipped, as the page's job, for a documentation-only change."""
+    jobs = _workflow("tests.yml")["jobs"]
+    ids = _ids()
+    job = jobs[ids["browser"]]
+    assert _needs(job) == [ids["select"]]
+    assert job["if"] == jobs[ids["page"]]["if"]
+    assert job["defaults"]["run"]["working-directory"] == "frontend"
+    runs = [step.get("run", "").strip() for step in job["steps"]]
+
+    def at(text: str) -> int:
+        return next(i for i, run in enumerate(runs) if text in run)
+
+    assert runs.index("npm ci") < at("playwright install")
+    assert "--only-shell chromium" in runs[at("playwright install")]
+    assert at("scripts/bootstrap_dashboard.sh") < at("npm run e2e")
+    assert at("npm run build") < at("npm run e2e")
+    assert runs[at("npm run e2e")] == "E2E_REQUIRED=1 npm run e2e"
+    upload = next(s for s in job["steps"] if "upload-artifact" in s.get("uses", ""))
+    # Kept even when a view failed (``always()``), but not where nothing was run: on an accepted
+    # marker the job ran no browser.
+    marker_ok = f"needs.{ids['select']}.outputs.marker_ok"
+    assert _wants(upload["if"], {marker_ok: "false"}, failed=True)
+    assert _wants(upload["if"], {marker_ok: ""}, failed=True)
+    assert not _wants(upload["if"], {marker_ok: "true"}, failed=True)
+    assert upload["with"]["path"] == ".tmp/pictures/"
+    assert upload["with"]["include-hidden-files"] is True
+
+
 def test_no_job_waits_for_or_reads_a_job_that_does_not_exist() -> None:
-    """The page's, the browser's and the dashboard SDK's jobs wait for the VTherm Dashboard item
-    (plan GH, §4.1): until they are put back, no ``needs:`` and no ``needs.<job>`` expression of
-    ``tests.yml`` may name them — a required job waiting for a job that does not exist is skipped
-    for good, and GitHub counts a skipped required job as passed."""
+    """Every ``needs:`` and every ``needs.<job>`` expression of ``tests.yml`` names a job of the
+    file, and a job that reads another's result waits for it — a required job waiting for a job
+    that does not exist is skipped for good, and GitHub counts a skipped required job as passed."""
     jobs = _workflow("tests.yml")["jobs"]
     for job_id, job in jobs.items():
         assert set(_needs(job)) <= set(jobs) - {job_id}, (job_id, _needs(job))
@@ -704,6 +747,30 @@ def test_ci_cancels_only_an_outdated_pull_request_run() -> None:
         assert group.startswith("${{ github.workflow }}-"), name
         assert "format('pr-{0}', github.event.pull_request.number)" in group, name
         assert "format('run-{0}', github.run_id)" in group, name
+
+
+def test_ci_canary_runs_the_page_with_the_newest_dashboard_sdk() -> None:
+    """The newest VTherm Dashboard SDK, beside the pinned one, on the same triggers as the other
+    canaries — a failure is a finding: the dashboard's plugin API changed under the plugin. The
+    packages come from the lock file first, then only the SDK is raised; its tests and its build
+    run; the build is not compared with the committed module, which the pinned SDK makes."""
+    jobs = _workflow("tests.yml")["jobs"]
+    job = jobs["latest-dashboard-sdk"]
+    # On the same triggers as the others: the comparison job names the events, each early warning
+    # its own output of it.
+    _check_early_warning_condition(job, "dashboard_sdk")
+    assert job["defaults"]["run"]["working-directory"] == "frontend"
+    runs = [step.get("run", "").strip() for step in job["steps"]]
+    assert runs.index("npm ci") < next(
+        i for i, run in enumerate(runs) if "@vtherm/dashboard-sdk@latest" in run
+    )
+    assert "npm test" in runs
+    assert "npm run build" in runs
+    assert not any("git status" in run for run in runs)
+    # The newest SDK differs from the pinned one exactly when the canary matters: nothing in the
+    # job may judge the installed version against package.json's pin (``npm ls`` does, and failed
+    # before the tests ran).
+    assert not any("npm ls" in run for run in runs)
 
 
 def test_ci_fetches_upstream_by_full_commit_and_pins_actions() -> None:
@@ -2793,6 +2860,35 @@ def test_icons_follow_hassfest_rules() -> None:
     assert checker.problems == []
 
 
+def test_ci_builds_the_dashboards_tiles_as_committed() -> None:
+    """CI installs the packages from the lock file, runs the tiles' tests, builds them — their types
+    checked first — and fails where the module committed beside the plugin differs from what the
+    source builds; with the Node.js version ``scripts/bootstrap_node.sh`` puts on the developer's
+    machine."""
+    workflow = _workflow("tests.yml")
+    ids = _ids()
+    page = workflow["jobs"][ids["page"]]
+    assert _needs(page) == [ids["select"]]
+    assert page["if"] == f"needs.{ids['select']}.outputs.run == 'true'"
+    assert page["defaults"]["run"]["working-directory"] == "frontend"
+    setup = next(s for s in page["steps"] if s.get("uses", "").startswith("actions/setup-node@"))
+    script = (ROOT / "scripts" / "bootstrap_node.sh").read_text(encoding="utf-8")
+    pinned = re.search(r'^VERSION="v([0-9.]+)"', script, re.MULTILINE)
+    assert pinned is not None
+    assert str(setup["with"]["node-version"]) == pinned.group(1)
+    runs = [s.get("run", "") for s in page["steps"]]
+    commands = [run for run in runs if run in ("npm ci", "npm test", "npm run build")]
+    assert commands == ["npm ci", "npm test", "npm run build"]
+    check = next(i for i, run in enumerate(runs) if "git status --porcelain" in run)
+    assert (
+        "git status --porcelain -- ../custom_components/vtherm_fine_grained_demand/frontend"
+        in runs[check]
+    )
+    assert check > runs.index("npm run build")
+    package = json.loads((ROOT / "frontend" / "package.json").read_text(encoding="utf-8"))
+    assert package["scripts"]["build"] == "tsc --noEmit && node scripts/build.mjs"
+
+
 # --- the wiring of tests.yml ---------------------------------------------------------------------
 #
 # Written from the plan's §5.4 (the checks' names) and ``CONTRIBUTING.md``, "Checks", not from the
@@ -2877,6 +2973,10 @@ def _ids() -> dict[str, str]:
             role = "full_set"
         elif "Full set passed" in names:
             role = "marker"
+        elif "The dashboard's tiles in a browser" in names:
+            role = "browser"
+        elif "The dashboard's tiles" in names:
+            role = "page"
         elif VERSION_LABELS[0] in names:
             role = "versions"
         elif "ci_select.py compare-upstream" in _all_runs(job):
@@ -2887,7 +2987,7 @@ def _ids() -> dict[str, str]:
             continue
         assert role not in found, f"two jobs for {role}: {found[role]}, {job_id}"
         found[role] = job_id
-    wanted = {"select", "full_set", "marker", "versions", "upstream", "parts"}
+    wanted = {"select", "full_set", "marker", "page", "browser", "versions", "upstream", "parts"}
     assert set(found) == wanted, f"jobs not found: {sorted(wanted - set(found))}"
     return found
 
@@ -2903,6 +3003,7 @@ def _early_ids() -> dict[str, str]:
     found = {
         "vtherm_api": "latest-vtherm-api",
         "vt": "latest-vt",
+        "dashboard_sdk": "latest-dashboard-sdk",
     }
     for job_id in found.values():
         assert jobs[job_id]["name"].startswith(f"Early warning {DASH} ")
@@ -3044,7 +3145,7 @@ def _ctx(
     for name, value in outputs.items():
         context[f"needs.{ids['select']}.outputs.{name}"] = value
     states: dict[str, str | None] = dict.fromkeys(
-        ("select", "parts", "versions", "full_set"), "success"
+        ("select", "parts", "page", "browser", "versions", "full_set"), "success"
     )
     states["documents"] = "skipped"  # the lane's job, skipped unless the selection says so
     states.update(results or {})
@@ -3287,11 +3388,11 @@ def test_a_required_job_runs_whatever_became_of_the_jobs_before(role: str) -> No
 
 def test_the_required_jobs_wait_for_every_job_they_judge() -> None:
     ids = _ids()
-    judged = {ids[role] for role in ("select", "parts")}
+    judged = {ids[role] for role in ("select", "parts", "page", "browser")}
     assert judged <= set(_needs(_job("versions")))
     assert judged | {ids["versions"]} <= set(_needs(_job("full_set")))
     assert judged | {ids["versions"], ids["full_set"]} <= set(_needs(_job("marker")))
-    for role in ("parts", "upstream"):
+    for role in ("parts", "page", "browser", "upstream"):
         assert ids["select"] in _needs(_job(role)), role
     # Neither a required job nor the marker waits for an early warning, nor counts it.
     outside = {ids["upstream"], *_early_ids().values()}
@@ -3299,7 +3400,7 @@ def test_the_required_jobs_wait_for_every_job_they_judge() -> None:
         assert not outside & set(_needs(_job(role))), role
 
 
-@pytest.mark.parametrize("role", ["parts"])
+@pytest.mark.parametrize("role", ["parts", "page", "browser"])
 def test_a_job_that_tests_has_a_job_level_condition_on_run_alone(role: str) -> None:
     job = _job(role)
     key = f"needs.{_ids()['select']}.outputs.run"
@@ -3415,7 +3516,7 @@ def test_the_token_is_only_in_steps_that_call_gh_or_download_an_artifact() -> No
                 ), f"{job_id}: {step.get('name')}"
     assert holders >= 2  # the lookup, the download (and the comparison's fetch)
     ids = _ids()
-    for role in ("versions", "full_set", "marker", "parts"):
+    for role in ("versions", "full_set", "marker", "parts", "page", "browser"):
         for step in _job(role)["steps"]:
             blob = json.dumps({"env": step.get("env"), "with": step.get("with")})
             assert not token.search(blob), f"{ids[role]}: {step.get('name')}"
@@ -3487,7 +3588,7 @@ EXPECTED_OPTIONS: dict[str, set[str]] = {
     "split": {"part"},
     "check-record": {"part", "record"},
     "gate": {"selection-result", "documents-only", "documents", "refused", "run"},
-    "gather": {"group", "dir", "parts-result"},
+    "gather": {"group", "dir", "parts-result", "page-result", "browser-result"},
     "verdict": {
         "selection-result",
         "documents-only",
@@ -3496,6 +3597,8 @@ EXPECTED_OPTIONS: dict[str, set[str]] = {
         "run",
         "documents-result",
         "parts-result",
+        "page-result",
+        "browser-result",
         "ha-result",
         "ha-minimum-result",
     },
@@ -3509,6 +3612,8 @@ EXPECTED_OPTIONS: dict[str, set[str]] = {
         "run-date",
         "out",
         "parts-result",
+        "page-result",
+        "browser-result",
         "ha-result",
         "ha-minimum-result",
         "verdict-result",
@@ -3516,6 +3621,8 @@ EXPECTED_OPTIONS: dict[str, set[str]] = {
     "compare-upstream": {
         "pyproject",
         "action",
+        "lock",
+        "dashboard-script",
         "pypi",
         "newest",
         "event",
@@ -3854,7 +3961,7 @@ def test_the_parts_list_what_they_installed_straight_after_the_environment() -> 
 
 
 def test_no_step_of_the_parts_can_fail_unseen() -> None:
-    for job in (_job("parts"), _job("versions"), _job("full_set")):
+    for job in (_job("parts"), _job("page"), _job("browser"), _job("versions"), _job("full_set")):
         assert not job.get("continue-on-error")
         for step in job["steps"]:
             assert not step.get("continue-on-error"), step.get("name")
@@ -4428,6 +4535,43 @@ def test_an_early_warning_whose_record_does_not_hold_fails(
     assert check.code != 0, check.text
 
 
+# --- the dashboard's two jobs ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("role", ["page", "browser"])
+def test_the_page_jobs_skip_every_step_but_the_summary_on_marker_ok_alone(role: str) -> None:
+    """The packages come from the lock file with its checksums, part of the tree, so on an
+    accepted marker the job says so and skips the rest; anything but ``true`` runs it all."""
+    job = _job(role)
+    key = f"needs.{_ids()['select']}.outputs.marker_ok"
+    summary = _step_running(job, "GITHUB_STEP_SUMMARY")
+    for step in job["steps"]:
+        for failed in (False, True):
+            assert not _wants(step.get("if"), {key: "true"}, failed=failed) or step is summary
+        for value in ("false", "", None, "maybe", "0", "yes"):
+            assert _wants(step.get("if"), {key: value}) == (step is not summary), (
+                step.get("name"),
+                value,
+            )
+    marker = _job("marker")
+    expression = _step_running(marker, "ci_select.py write-marker")["env"]["MARKER_OK"]
+    assert expression.strip() == f"${{{{ {key} }}}}"  # the very output these jobs skip on
+
+
+@pytest.mark.parametrize("role", ["page", "browser"])
+def test_the_page_jobs_say_which_run_they_rely_on(role: str, tmp_path: Path) -> None:
+    box = _box(tmp_path)
+    step = _step_running(_job(role), "GITHUB_STEP_SUMMARY")
+    context = _ctx(
+        select={"marker_ok": "true", "marker_run": MARKER_RUN, "marker_evidence_date": STARTED},
+        **{"github.workspace": str(box)},
+    )
+    ran = _run(box, step, context)
+    assert ran.code == 0, ran.text
+    assert f"/actions/runs/{MARKER_RUN}" in ran.summary
+    assert STARTED in ran.summary
+
+
 # --- the marker's own output ------------------------------------------------------------------
 
 
@@ -4522,7 +4666,9 @@ def test_the_per_version_job_downloads_its_versions_parts_into_a_folder_of_its_o
         assert str(env[name]).strip() == f"${{{{ needs.{select}.outputs.{output} }}}}", name
     results = {str(v).strip() for k, v in env.items() if k not in MARKER_ENV}
     ids = _ids()
-    assert results >= {f"${{{{ needs.{ids['parts']}.result }}}}", "${{ matrix.group }}"}
+    assert results >= {
+        f"${{{{ needs.{ids[r]}.result }}}}" for r in ("parts", "page", "browser")
+    } | {"${{ matrix.group }}"}
 
 
 def test_the_floors_of_each_version_are_checked_only_where_its_parts_all_tested() -> None:
@@ -4579,7 +4725,7 @@ def test_a_run_of_documents_only_passes_with_nothing_downloaded(group: str, tmp_
         tmp_path,
         group,
         None,
-        results={"parts": "skipped"},
+        results={"parts": "skipped", "page": "skipped", "browser": "skipped"},
         select={"documents_only": "true", "run": "false"},
     )
     assert not failed, text
@@ -4589,7 +4735,7 @@ def test_a_run_of_documents_only_passes_with_nothing_downloaded(group: str, tmp_
 BAD_RESULTS = ("failure", "cancelled", "skipped", "")
 
 
-@pytest.mark.parametrize("which", ["parts"])
+@pytest.mark.parametrize("which", ["parts", "page", "browser"])
 @pytest.mark.parametrize("result", BAD_RESULTS)
 @pytest.mark.parametrize("kind", ["tested", "confirmed"])
 def test_a_job_that_did_not_pass_fails_the_version_though_every_parts_files_are_there(
@@ -4597,7 +4743,7 @@ def test_a_job_that_did_not_pass_fails_the_version_though_every_parts_files_are_
 ) -> None:
     """Artifacts stay with a run across its attempts: after a re-run a part that failed before
     its upload leaves its first attempt's file, and the files alone could pass with the parts
-    red. The parts' result is read first, in every case."""
+    red. The parts', the page's and the browser's results are read first, in every case."""
     files = _tested_files("ha") if kind == "tested" else _confirmed_files("ha")
     failed, outputs, text = _version_job(
         tmp_path, "ha", files, results={which: result}, select=_marker_select()
@@ -4607,7 +4753,7 @@ def test_a_job_that_did_not_pass_fails_the_version_though_every_parts_files_are_
     assert "Traceback" not in text
 
 
-@pytest.mark.parametrize("which", ["parts"])
+@pytest.mark.parametrize("which", ["parts", "page", "browser"])
 def test_a_job_that_did_not_pass_fails_the_version_in_the_mixed_case_too(
     which: str, tmp_path: Path
 ) -> None:
@@ -4944,7 +5090,7 @@ def test_the_full_set_reads_each_jobs_own_result_and_lists_the_matrix_job() -> N
     ids = _ids()
     step = _step_running(job, "ci_select.py verdict")
     values = {str(v).strip() for v in step["env"].values()}
-    for role in ("select", "parts", "versions"):
+    for role in ("select", "parts", "page", "browser", "versions"):
         assert f"${{{{ needs.{ids[role]}.result }}}}" in values, role
     for output in ("documents_only", "documents", "refused", "run"):
         assert f"${{{{ needs.{ids['select']}.outputs.{output} }}}}" in values
@@ -4970,18 +5116,24 @@ def test_the_full_set_passes_for_documents_only_whatever_the_skipped_jobs_say(
     ran = _full_set(
         tmp_path,
         select=select,
-        results={"parts": "skipped", "versions": "success"},
+        results={
+            "parts": "skipped",
+            "page": "skipped",
+            "browser": "skipped",
+            "versions": "success",
+        },
     )
     assert ran.code == 0, ran.text
 
 
-@pytest.mark.parametrize("which", ["parts", "versions"])
+@pytest.mark.parametrize("which", ["parts", "page", "browser", "versions"])
 @pytest.mark.parametrize("result", BAD_RESULTS)
 def test_the_full_set_fails_unless_each_job_it_judges_is_success(
     which: str, result: str, tmp_path: Path
 ) -> None:
-    """With ``run`` the parts and the per-version jobs must be ``success``; the per-version jobs
-    are one matrix job, whose result is not ``success`` where either version's job is not."""
+    """With ``run`` every one of the parts, the page, the browser and the per-version jobs must be
+    ``success``; the per-version jobs are one matrix job, whose result is not ``success`` where
+    either version's job is not."""
     ran = _full_set(tmp_path, results={which: result})
     assert ran.code != 0, ran.text
     assert "Traceback" not in ran.text
@@ -5011,13 +5163,13 @@ def test_the_full_set_fails_for_documents_only_where_the_selection_failed(tmp_pa
 # Written from the plan's §5.4 and ``CONTRIBUTING.md``, "Checks", not from the workflow: the job's
 # id, name, ``needs``, ``if``, time limit, steps, the ``env`` names and the options of ``gate`` and
 # ``verdict`` are the ones those fix. What the lane's run must not do is asserted as plainly as
-# what it does: it starts no part, no marker and no early warning, writes and uploads nothing, and
-# the required check passes only where the job ``documents`` did.
+# what it does: it starts no part, no page, no browser, no marker and no early warning, writes and
+# uploads nothing, and the required check passes only where the job ``documents`` did.
 
 DOCUMENTS_JOB = "documents"
 LANE_NAME = "Documents' tests – not the full set"
 LANE_SELECT = {"documents": "true", "run": "false"}  # a lane run's selection
-LANE_RESULTS = {"parts": "skipped", "documents": "success"}
+LANE_RESULTS = {"parts": "skipped", "page": "skipped", "browser": "skipped", "documents": "success"}
 FOUR_OUTPUTS = ("documents_only", "documents", "refused", "run")
 # Every way the four outputs are not exactly one true: two or more true, and none.
 NOT_ONE_TRUE: list[tuple[str, ...]] = [
@@ -5234,9 +5386,9 @@ def test_the_full_set_waits_for_the_lane_and_stays_the_required_check() -> None:
     always (a skipped lane job is its normal state), and keeps the name the rulesets require."""
     job = _job("full_set")
     ids = _ids()
-    assert set(_needs(job)) >= {ids[role] for role in ("select", "parts", "versions")} | {
-        DOCUMENTS_JOB
-    }
+    assert set(_needs(job)) >= {
+        ids[role] for role in ("select", "parts", "page", "browser", "versions")
+    } | {DOCUMENTS_JOB}
     assert job["name"] == "Tests – full set"
     assert job["name"].encode() == b"Tests \xe2\x80\x93 full set"
     assert str(job["if"]).strip() == "always()"
@@ -5288,7 +5440,7 @@ def test_the_marker_keeps_its_condition_on_run_so_a_lane_run_writes_none() -> No
     # Whatever the other jobs report, a run of the lane writes no marker.
     for results in (
         {},
-        {"parts": "skipped", "documents": "success"},
+        {"parts": "skipped", "page": "skipped", "browser": "skipped", "documents": "success"},
         {"parts": "success", "full_set": "success", "documents": "success"},
     ):
         assert not _wants(job["if"], _ctx(select=LANE_SELECT, results=results)), results
@@ -5303,7 +5455,7 @@ def test_the_comparison_job_does_not_run_in_a_lane_run(
 ) -> None:
     """The early warnings start only where ``run`` is true and a marker was accepted (or into
     ``main``, by hand, on the schedule): a lane run is none of these, so its comparison job — and
-    the two early warnings that wait for it — are skipped."""
+    the three early warnings that wait for it — are skipped."""
     job = _job("upstream")
     assert "needs.select.outputs.run == 'true'" in " ".join(str(job["if"]).split())
     context = _ctx(
@@ -5313,7 +5465,7 @@ def test_the_comparison_job_does_not_run_in_a_lane_run(
     assert not _wants(job["if"], context)
 
 
-@pytest.mark.parametrize("name", ["vtherm_api", "vt"])
+@pytest.mark.parametrize("name", ["vtherm_api", "vt", "dashboard_sdk"])
 def test_no_early_warning_needs_reads_or_waits_for_the_lane(name: str) -> None:
     job = _tests_yml()["jobs"][_early_ids()[name]]
     upstream = _ids()["upstream"]
@@ -5406,7 +5558,7 @@ def test_the_full_set_fails_for_a_refusal_whatever_the_lane_says(tmp_path: Path)
     assert ran.code != 0, ran.text
 
 
-@pytest.mark.parametrize("which", ["parts", "versions"])
+@pytest.mark.parametrize("which", ["parts", "page", "browser", "versions"])
 @pytest.mark.parametrize("result", BAD_RESULTS)
 def test_a_whole_run_with_one_job_not_success_fails_though_the_lane_job_says_success(
     which: str, result: str, tmp_path: Path
@@ -5427,7 +5579,7 @@ def test_pictures_alone_still_pass_with_the_lane_job_skipped(tmp_path: Path) -> 
     ran = _full_set(
         tmp_path,
         select={"documents_only": "true", "run": "false"},
-        results={"parts": "skipped"},
+        results={"parts": "skipped", "page": "skipped", "browser": "skipped"},
     )
     assert ran.code == 0, ran.text
     assert "documents' tests passed" not in ran.text  # pictures alone ran no test
@@ -5706,7 +5858,7 @@ def test_no_marker_is_written_where_any_job_confirmed_or_a_digest_differs(
     assert "Traceback" not in ran.text
 
 
-@pytest.mark.parametrize("which", ["parts", "versions", "full_set"])
+@pytest.mark.parametrize("which", ["parts", "page", "browser", "versions", "full_set"])
 @pytest.mark.parametrize("result", BAD_RESULTS)
 def test_no_marker_is_written_where_a_job_did_not_pass(
     which: str, result: str, tmp_path: Path
@@ -5786,7 +5938,7 @@ def test_the_comparison_fetches_into_the_files_the_script_reads() -> None:
     assert given["pypi"] in fetch["run"]
     assert given["newest"] in fetch["run"]
     assert set(given) == EXPECTED_OPTIONS["compare-upstream"]
-    for option in ("pyproject", "action"):
+    for option in ("pyproject", "action", "lock", "dashboard-script"):
         assert (ROOT / given[option]).is_file(), option
     assert fetch.get("continue-on-error") is True  # a failed fetch is a difference: it runs
     select = _ids()["select"]
@@ -5797,12 +5949,13 @@ def test_the_comparison_fetches_into_the_files_the_script_reads() -> None:
     }
     for name, value in expected.items():
         assert str(compare["env"][name]).strip() == value
-    for name in ("pypi.org", "releases/latest"):
+    for name in ("pypi.org", "releases/latest", "dist-tags.latest"):
         assert name in fetch["run"], name
     # The keys the script looks for: one misspelt would run that early warning every time.
-    written = re.search(r"jq -n .*'\{([^}]*)\}'", fetch["run"])
+    joined = re.sub(r"\\\n\s*", " ", fetch["run"])
+    written = re.search(r"jq -n .*'\{([^}]*)\}'", joined)
     assert written is not None
-    keys = [pair.split(":")[0].strip() for pair in written[1].split(",")]
+    keys = [pair.split(":")[0].strip().strip('"') for pair in written[1].split(",")]
     assert keys == [name for name in _ci_select_script().UPSTREAM if name != "vtherm-api"]
     assert set(job["outputs"]) == set(_early_ids())
     for name, value in job["outputs"].items():
@@ -5836,7 +5989,7 @@ def _check_early_warning_condition(job: Mapping[str, Any], output: str) -> None:
     assert not _wants(condition, {key: None, result: "failure"}, cancelled=True)
 
 
-@pytest.mark.parametrize("output", ["vtherm_api", "vt"])
+@pytest.mark.parametrize("output", ["vtherm_api", "vt", "dashboard_sdk"])
 def test_each_early_warning_waits_for_its_own_output_and_a_failed_comparison(output: str) -> None:
     job = _tests_yml()["jobs"][_early_ids()[output]]
     _check_early_warning_condition(job, output)
@@ -5861,6 +6014,9 @@ def test_the_early_warnings_run_the_same_parts_and_check_types_as_before() -> No
             assert _wants(check.get("if"), {"matrix.part": part}), part
         assert not _wants(check.get("if"), {"matrix.part": parts[-1]}, failed=True)
         assert not check.get("continue-on-error")
+    sdk = jobs[_early_ids()["dashboard_sdk"]]
+    assert any("npm test" in s.get("run", "") for s in sdk["steps"])
+    assert any("npm run build" in s.get("run", "") for s in sdk["steps"])
 
 
 def _part_template(count: int) -> str:
@@ -5875,6 +6031,8 @@ def test_the_checks_are_named_as_the_plan_fixes() -> None:
     ids = _ids()
     template = _part_template(PART_COUNT)
     assert jobs[ids["select"]]["name"] == "What to run"
+    assert jobs[ids["page"]]["name"] == "The dashboard's tiles"
+    assert jobs[ids["browser"]]["name"] == "The dashboard's tiles in a browser"
     parts = jobs[ids["parts"]]
     assert parts["name"] == f"${{{{ matrix.label }}}} {DASH} {template}"
     labels = {e["group"]: e["label"] for e in parts["strategy"]["matrix"]["include"]}
@@ -5905,21 +6063,25 @@ def test_the_checks_are_named_as_the_plan_fixes() -> None:
     assert jobs[early["vt"]]["name"] == (
         f"Early warning {DASH} newest Versatile Thermostat {DASH} {template}"
     )
+    assert jobs[early["dashboard_sdk"]]["name"] == (
+        f"Early warning {DASH} newest VTherm Dashboard SDK"
+    )
     # Each name is the name of one job: no check reported twice, none under a hyphen.
     names = [name for job in jobs.values() for name in _job_names(job)]
     assert not any(" - " in name for name in names), names
 
 
 def test_the_workflows_jobs_are_exactly_the_ones_the_plan_names() -> None:
-    """The jobs of ``tests.yml``: the selection, the parts, the documents' lane, the per-version
-    jobs, the required check, the marker, the comparison and the two early warnings — and none
-    for the page, the browser or the dashboard SDK until the VTherm Dashboard item (plan GH,
-    §4.1) puts them back, when this list is extended with them."""
+    """The jobs of ``tests.yml``: the selection, the parts, the dashboard's tiles and their browser
+    tests, the documents' lane, the per-version jobs, the required check, the marker, the
+    comparison and the three early warnings — and no other."""
     jobs = _tests_yml()["jobs"]
     ids = _ids()
     assert set(jobs) == {
         ids["select"],
         ids["parts"],
+        ids["page"],
+        ids["browser"],
         DOCUMENTS_JOB,
         ids["versions"],
         ids["full_set"],
@@ -5927,10 +6089,13 @@ def test_the_workflows_jobs_are_exactly_the_ones_the_plan_names() -> None:
         ids["upstream"],
         "latest-vtherm-api",
         "latest-vt",
+        "latest-dashboard-sdk",
     }
     assert set(_needs(jobs[ids["full_set"]])) == {
         ids["select"],
         ids["parts"],
+        ids["page"],
+        ids["browser"],
         DOCUMENTS_JOB,
         ids["versions"],
     }
@@ -6300,9 +6465,12 @@ def test_every_fetch_of_the_comparison_job_is_bound_by_a_time_limit() -> None:
     for line in joined.splitlines():
         if re.search(r"\bcurl\b", line):
             assert "--max-time" in line, line
-        for found in re.finditer(re.escape("gh api"), line):
-            assert line[: found.start()].rstrip().endswith("timeout 60"), line
-    assert len(re.findall(r"timeout 60 gh api", joined)) == len(re.findall(r"\bgh api\b", joined))
+        for tool in ("gh api", "npm view"):
+            for found in re.finditer(re.escape(tool), line):
+                assert line[: found.start()].rstrip().endswith("timeout 60"), line
+    assert len(re.findall(r"timeout 60 (?:gh api|npm view)", joined)) == len(
+        re.findall(r"\b(?:gh api|npm view)\b", joined)
+    )
 
 
 # --- a step that decides always runs, and every argument is the run's own value ----------------
@@ -6380,7 +6548,11 @@ def _tables() -> dict[str, tuple[str, dict[str, str]]]:
         "refused": out("refused"),
         "run": out("run"),
     }
-    results = {"parts-result": result("parts")}
+    results = {
+        "parts-result": result("parts"),
+        "page-result": result("page"),
+        "browser-result": result("browser"),
+    }
     return {
         "select": (
             "select",
@@ -6460,6 +6632,8 @@ def _tables() -> dict[str, tuple[str, dict[str, str]]]:
             {
                 "pyproject": "pyproject.toml",
                 "action": ".github/actions/test-env/action.yml",
+                "lock": "frontend/package-lock.json",
+                "dashboard-script": "scripts/bootstrap_dashboard.sh",
                 "pypi": ".tmp/upstream/pypi.json",
                 "newest": ".tmp/upstream/newest.json",
                 "event": event,
