@@ -291,5 +291,5 @@ Before control, from the review of item D (item G0):
 ### Later
 
 The automatic limits (off by default; after the manual version); the flicker diagnostic. Measured
-2026-12-25, no change proposed before the owner's tests: a warm zone that keeps the
+2026-12-25 and left as they are (the owner; the last again after his tests): a warm zone that keeps the
 call, the gap between two zones' requests, the "off" phase of a floor loop on a relay.
