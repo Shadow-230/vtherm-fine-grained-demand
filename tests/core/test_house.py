@@ -1,12 +1,12 @@
 """The house's decision: the zones' weighted requests (full and partial), the real opening, VT's
-power criterion kept, and the hard limits — and "VT decides" when the plugin cannot judge. No
-boiler timer: the boiler's run times are Smart Boiler's or the boiler's own.
+power criterion kept, and the hard limits. No boiler timer: the boiler's run times are Smart
+Boiler's or the boiler's own.
 
-Written from plan-0.1 item B (§5, §6.3, §8.3) and item C (§5, §6.3, §8.3: the start-up gate, the
-resume delay, the explanation), not from the code. Every limit is a draft until the simulator (P3):
-the cases run at pinned values (call on 1, off 0; power pair 1000 / 600 W; persistence 300 s, the
-draft before D-35; no start delay). Times are in seconds. B's cases start from a house whose gate
-is open (``HouseState(started=True)``) unless a case is about the gate.
+Written from plan-0.1 item B (§5, §6.3, §8.3), item C (the explanation) and item G (§4.6, §7.1:
+the plugin always answers heat or no heat; the start-up gate, the resume delay, VT's stopped and
+unknown states are gone; DEFER only for wrong parameters and no usable clock), not from the code.
+Every limit is a draft until the simulator (P3): the cases run at pinned values (call on 1, off 0;
+power pair 1000 / 600 W; persistence 300 s, the draft before D-35). Times are in seconds.
 """
 
 from __future__ import annotations
@@ -55,16 +55,8 @@ P = HouseParams(persist_s=300.0)
 """The house values the plan's draft started from (before D-35: the persistence 300 s, the
 defaults' is 180 s), pinned: the cases judge the persistence's mechanics in minutes of their own."""
 POWER = replace(P, power_on_w=1000.0, power_off_w=600.0)
-STARTED = HouseState(started=True)
-DIRTY = HouseState(
-    heating=True,
-    power=True,
-    power_since=10.0,
-    deferred_since=5.0,
-    started=True,
-    armed_since=7.0,
-    resume_since=8.0,
-)
+FRESH = HouseState()
+DIRTY = HouseState(heating=True, power=True, power_since=10.0)
 
 
 def zone(
@@ -76,9 +68,8 @@ def zone(
     power_w: object = None,
     readable: object = True,
     reason: object = Reason.NONE,
-    settled: object = True,
 ) -> ZoneCall:
-    """One zone as the house sees it: open, known and settled by default."""
+    """One zone as the house sees it: open and known by default."""
     return ZoneCall(
         request=request,
         weight=weight,
@@ -88,17 +79,16 @@ def zone(
         power_demand=power_demand,
         power_w=power_w,
         reason=reason,
-        settled=settled,
     )
 
 
-def house(*zones: ZoneCall, allowed: object = True) -> HouseInput:
-    return HouseInput(zones=tuple(zones), heating_allowed=allowed)
+def house(*zones: ZoneCall) -> HouseInput:
+    return HouseInput(zones=tuple(zones))
 
 
-def pz(demand: float, allowed: object = True, **changes: Any) -> HouseInput:
+def pz(demand: float, **changes: Any) -> HouseInput:
     """One zone of 2000 W asking nothing itself, its power demand as given."""
-    return house(zone(0.0, power_demand=demand, power_w=2000.0, **changes), allowed=allowed)
+    return house(zone(0.0, power_demand=demand, power_w=2000.0, **changes))
 
 
 def run(
@@ -106,9 +96,9 @@ def run(
     params: HouseParams = P,
     state: HouseState | None = None,
 ) -> list[Decision]:
-    """Each (time, input) in turn, the state carried over; the gate starts open unless a state
-    is given."""
-    state = state if state is not None else STARTED
+    """Each (time, input) in turn, the state carried over, from a fresh house unless a state is
+    given."""
+    state = state if state is not None else FRESH
     out = []
     for now, given in steps:
         decision = decide(state, given, params, now)
@@ -132,23 +122,22 @@ def roles(decision: Decision) -> list[Role]:
 # -- the contract's names ----------------------------------------------------------------------
 
 
-def test_the_reasons_are_exactly_the_thirteen_of_the_contract() -> None:
+def test_the_reasons_are_exactly_the_nine_of_the_contract() -> None:
+    """G: ``STARTING``, ``RESUMING``, ``VT_STOPPED`` and ``VT_UNKNOWN`` are gone."""
     assert [reason.value for reason in HouseReason] == [
         "requests",
         "held",
         "power",
         "no_requests",
         "no_opening",
-        "vt_stopped",
-        "vt_unknown",
         "no_zone_data",
         "no_clock",
         "bad_params",
         "opening_unknown",
-        "starting",
-        "resuming",
     ]
     assert [outcome.value for outcome in Outcome] == ["heat", "idle", "defer"]
+    for gone in ("STARTING", "RESUMING", "VT_STOPPED", "VT_UNKNOWN"):
+        assert not hasattr(HouseReason, gone)
 
 
 def test_the_roles_are_exactly_the_six_of_the_contract() -> None:
@@ -172,17 +161,12 @@ def test_the_call_the_input_the_state_and_the_decision_have_the_contracts_fields
         "power_demand",
         "power_w",
         "reason",
-        "settled",
     ]
-    assert [f.name for f in dataclasses.fields(HouseInput)] == ["zones", "heating_allowed"]
+    assert [f.name for f in dataclasses.fields(HouseInput)] == ["zones"]
     assert [f.name for f in dataclasses.fields(HouseState)] == [
         "heating",
         "power",
         "power_since",
-        "deferred_since",
-        "started",
-        "armed_since",
-        "resume_since",
     ]
     assert [f.name for f in dataclasses.fields(Decision)] == [
         "outcome",
@@ -199,28 +183,35 @@ def test_the_call_the_input_the_state_and_the_decision_have_the_contracts_fields
         "asked",
         "weighted",
         "power_w",
-        "settled",
     ]
-    assert HouseState() == HouseState(
-        heating=False,
-        power=False,
-        power_since=None,
-        deferred_since=None,
-        started=False,
-        armed_since=None,
-        resume_since=None,
-    )
+    assert HouseState() == HouseState(heating=False, power=False, power_since=None)
+
+
+def test_the_gate_and_the_resume_delay_are_gone() -> None:
+    """Negative (G §7.1): no start-up gate, no resume delay, no defer clock in the state; no input
+    from VT's central mode; no zone settling."""
+    for gone in ("deferred_since", "started", "armed_since", "resume_since"):
+        assert gone not in HouseState.__dataclass_fields__
+        with pytest.raises(TypeError):
+            HouseState(**{gone: True})
+    assert "heating_allowed" not in HouseInput.__dataclass_fields__
+    assert "settled" not in ZoneCall.__dataclass_fields__
+    assert "settled" not in ZoneShare.__dataclass_fields__
+    with pytest.raises(TypeError):
+        HouseInput(zones=(), heating_allowed=True)  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        ZoneCall(1.0, 1.0, True, True, True, 0.0, None, Reason.NONE, True)  # type: ignore[call-arg]
 
 
 def test_a_share_is_frozen() -> None:
-    share = ZoneShare(Role.QUIET, None, 0.0, 0.0, 0.0, True)
+    share = ZoneShare(Role.QUIET, None, 0.0, 0.0, 0.0)
     with pytest.raises(dataclasses.FrozenInstanceError):
         share.asked = 1.0  # type: ignore[misc]
 
 
 def test_the_house_has_no_boiler_timer() -> None:
-    """Negative: the house's state holds the call, the power criterion, a defer, the gate and the
-    resume delay — no hold, no rest, no delay before stopping, no starts budget."""
+    """Negative: the house's state holds the call and the power criterion — no hold, no rest, no
+    delay before stopping, no starts budget."""
     for old in ("min_burn_s", "min_off_s", "off_debounce_s", "starts"):
         assert old not in HouseState.__dataclass_fields__
         assert old not in HouseParams.__dataclass_fields__
@@ -238,7 +229,7 @@ def test_one_full_request_starts_the_boiler() -> None:
     assert decision.outcome is Outcome.HEAT
     assert decision.reason is HouseReason.REQUESTS
     assert decision.weighted == 1.0
-    assert decision.state == HouseState(heating=True, started=True)
+    assert decision.state == HouseState(heating=True)
 
 
 @pytest.mark.parametrize(
@@ -253,7 +244,7 @@ def test_one_full_request_starts_the_boiler() -> None:
         ((zone(1.0, weight=0.5),), "idle", HouseReason.NO_REQUESTS, 0.5),
         ((zone(0.5, weight=0.5), zone(0.5)), "idle", HouseReason.NO_REQUESTS, 0.75),
         ((zone(1.0), zone(0.5), zone(0.0)), "heat", HouseReason.REQUESTS, 1.5),
-        ((), "defer", HouseReason.NO_ZONE_DATA, 0.0),
+        ((), "idle", HouseReason.NO_ZONE_DATA, 0.0),  # G: no zone to read is "no heat"
     ],
 )
 def test_the_house_sums_weight_times_request(
@@ -309,7 +300,6 @@ def test_a_call_goes_on_while_any_request_remains_and_off_when_none_does() -> No
         HouseReason.NO_REQUESTS,  # a partial request does not restart the call
     ]
     assert [d.state.heating for d in decisions] == [True, True, False, False]
-    assert [d.state.deferred_since for d in decisions] == [None] * 4
 
 
 def test_with_the_off_limit_raised_a_call_ends_at_that_sum() -> None:
@@ -339,7 +329,7 @@ def test_a_full_request_with_a_closed_emitter_does_not_call() -> None:
     assert decision.outcome is Outcome.IDLE
     assert decision.reason is HouseReason.NO_OPENING
     assert decision.weighted == 0.0
-    assert decision.state == STARTED
+    assert decision.state == FRESH
 
 
 def test_a_partial_request_with_a_closed_emitter_is_no_request_at_all() -> None:
@@ -404,17 +394,18 @@ def test_an_open_emitter_with_no_request_adds_nothing() -> None:
     assert (decision.weighted, decision.power_w) == (0.0, 0.0)
 
 
-# -- an unknown opening: "VT decides" ------------------------------------------------------------
+# -- an unknown opening: "no heat" (G §4.6: an asking zone's unknown opening is not open) ----------
 
 UNKNOWN_FULL = zone(1.0, open=False, opening_known=False)
 
 
-def test_a_full_request_with_an_unknown_opening_and_no_other_zone_open_hands_over_to_vt() -> None:
+def test_a_full_request_with_an_unknown_opening_and_no_other_zone_open_is_no_heat() -> None:
+    """G: where the house used to defer to VT it says "no heat" and names the reason."""
     decision = run([(0.0, house(UNKNOWN_FULL))])[0]
-    assert decision.outcome is Outcome.DEFER
+    assert decision.outcome is Outcome.IDLE
     assert decision.reason is HouseReason.OPENING_UNKNOWN
     assert decision.weighted == 0.0
-    assert decision.state == HouseState(started=True, deferred_since=0.0)
+    assert decision.state.heating is False
 
 
 def test_the_same_zone_beside_an_open_one_asking_fully_is_a_call() -> None:
@@ -424,17 +415,20 @@ def test_the_same_zone_beside_an_open_one_asking_fully_is_a_call() -> None:
     assert decision.weighted == 1.0
 
 
-def test_an_unknown_zone_beside_a_known_closed_full_one_still_hands_over() -> None:
+def test_an_unknown_zone_beside_a_known_closed_full_one_is_still_no_heat() -> None:
     decision = run([(0.0, house(UNKNOWN_FULL, zone(1.0, open=False)))])[0]
-    assert decision.outcome is Outcome.DEFER
+    assert decision.outcome is Outcome.IDLE
     assert decision.reason is HouseReason.OPENING_UNKNOWN
+    assert decision.state.heating is False
 
 
-def test_the_zone_that_would_tip_the_call_if_open_hands_it_over() -> None:
-    """A known open half (weight 1) does not call; with the unknown zone it would: VT decides."""
+def test_the_zone_that_would_tip_the_call_if_open_is_named_but_does_not_call() -> None:
+    """A known open half (weight 1) does not call; with the unknown zone it would: still no heat
+    (the unknown opening counts as not open), and the reason says why."""
     decision = run([(0.0, house(UNKNOWN_FULL, zone(0.5)))])[0]
-    assert decision.outcome is Outcome.DEFER
+    assert decision.outcome is Outcome.IDLE
     assert decision.reason is HouseReason.OPENING_UNKNOWN
+    assert decision.weighted == 0.5
 
 
 def test_an_unknown_half_alone_would_not_call_even_if_open() -> None:
@@ -458,9 +452,10 @@ def test_an_unknown_zone_of_weight_zero_asks_nothing() -> None:
 
 @pytest.mark.parametrize("known", [None, "yes", 1, 1.0, 0, "", [True]])
 def test_a_wrong_opening_known_is_an_unknown_opening(known: object) -> None:
-    """Negative: anything but ``True`` is read the cautious way — the opening is not known."""
+    """Negative: anything but ``True`` is read the cautious way — the opening is not known, so no
+    heat."""
     decision = run([(0.0, house(zone(1.0, open=False, opening_known=known)))])[0]
-    assert decision.outcome is Outcome.DEFER
+    assert decision.outcome is Outcome.IDLE
     assert decision.reason is HouseReason.OPENING_UNKNOWN
     assert roles(decision) == [Role.OPENING_UNKNOWN]
 
@@ -473,16 +468,16 @@ def test_a_zone_open_is_counted_whatever_it_says_of_knowing(known: object) -> No
     assert decision.reason is HouseReason.REQUESTS
 
 
-def test_the_power_criterion_held_by_a_zone_whose_opening_turns_unknown_hands_over() -> None:
-    state = HouseState(heating=True, power=True, started=True)
+def test_the_power_criterion_held_by_a_zone_whose_opening_turns_unknown_is_no_heat() -> None:
+    state = HouseState(heating=True, power=True)
     unknown = zone(0.0, open=False, opening_known=False, power_demand=0.5, power_w=2000.0)
     decision = run([(0.0, house(unknown))], POWER, state)[0]
-    assert decision.outcome is Outcome.DEFER
+    assert decision.outcome is Outcome.IDLE
     assert decision.reason is HouseReason.OPENING_UNKNOWN
-    assert decision.state == replace(state, deferred_since=0.0)
+    assert decision.state.heating is False
 
 
-@pytest.mark.parametrize("state", [STARTED, HouseState(heating=True, started=True)])
+@pytest.mark.parametrize("state", [FRESH, HouseState(heating=True)])
 def test_without_the_power_criterion_the_same_zone_asks_nothing(state: HouseState) -> None:
     unknown = zone(0.0, open=False, opening_known=False, power_demand=0.5, power_w=2000.0)
     decision = run([(0.0, house(unknown))], P, state)[0]
@@ -491,55 +486,35 @@ def test_without_the_power_criterion_the_same_zone_asks_nothing(state: HouseStat
     assert decision.weighted == 0.0
 
 
-def test_an_unknown_opening_for_a_step_during_a_held_call_hands_over_then_resumes() -> None:
-    """The step after the defer judges again (a held call stays held) but answers RESUMING for
-    ``persist_s``, then the plugin's own answer."""
+def test_an_unknown_opening_during_a_held_call_ends_it_and_a_partial_does_not_restart_it() -> None:
+    """G: no defer, no resume delay. The held call (a half asking) stops at once when its opening
+    turns unknown, and a half alone does not start a call again; the plugin answers heat or no
+    heat at every step, never "VT decides"."""
     steps = [
         (0.0, house(zone(1.0))),
         (60.0, house(zone(0.5))),
         (120.0, house(zone(0.5, open=False, opening_known=False))),
         (180.0, house(zone(0.5))),
-        (479.0, house(zone(0.5))),
         (480.0, house(zone(0.5))),
     ]
     decisions = run(steps)
-    assert outcomes(decisions) == ["heat", "heat", "defer", "defer", "defer", "heat"]
+    assert outcomes(decisions) == ["heat", "heat", "idle", "idle", "idle"]
     assert decisions[2].reason is HouseReason.OPENING_UNKNOWN
-    assert decisions[2].state == HouseState(heating=True, started=True, deferred_since=120.0)
-    assert decisions[3].reason is HouseReason.RESUMING
-    assert decisions[3].state == HouseState(heating=True, started=True, resume_since=180.0)
-    assert decisions[4].reason is HouseReason.RESUMING
-    assert decisions[5].reason is HouseReason.HELD
-    assert decisions[5].state == HouseState(heating=True, started=True)
+    assert decisions[2].state.heating is False
+    assert decisions[3].reason is HouseReason.NO_REQUESTS
+    assert decisions[4].reason is HouseReason.NO_REQUESTS
 
 
-@pytest.mark.parametrize(("back", "outcome"), [(419.0, "heat"), (420.0, "idle")])
-def test_an_unknown_opening_for_the_persistence_starts_the_call_afresh(
-    back: float, outcome: str
-) -> None:
-    """Unknown from 120: back by 119 + 300 s the call is still held, from 300 s it starts afresh —
-    and a partial request does not start a call. Either way the first step back answers RESUMING,
-    carrying the judged state: the difference shows once the delay is over."""
-    unknown = house(zone(0.5, open=False, opening_known=False))
+def test_the_step_after_an_unknown_opening_answers_at_once_with_no_delay() -> None:
+    """A full request comes back known and open: heat at the very next step (no "resuming")."""
     steps = [
         (0.0, house(zone(1.0))),
-        (60.0, house(zone(0.5))),
-        (120.0, unknown),
-        (240.0, unknown),
-        (back, house(zone(0.5))),
-        (back + 300.0, house(zone(0.5))),
+        (60.0, house(UNKNOWN_FULL)),
+        (61.0, house(zone(1.0))),
     ]
     decisions = run(steps)
-    assert outcomes(decisions)[:4] == ["heat", "heat", "defer", "defer"]
-    assert decisions[3].state.deferred_since == 120.0  # kept through the whole spell
-    assert (decisions[4].outcome, decisions[4].reason) == (Outcome.DEFER, HouseReason.RESUMING)
-    assert decisions[4].state.heating is (outcome == "heat")
-    assert decisions[5].outcome.value == outcome
-    if outcome == "idle":
-        assert decisions[5].reason is HouseReason.NO_REQUESTS
-        assert decisions[5].state == STARTED
-    else:
-        assert decisions[5].reason is HouseReason.HELD
+    assert outcomes(decisions) == ["heat", "idle", "heat"]
+    assert decisions[2].reason is HouseReason.REQUESTS
 
 
 # -- contradictory calls, built by the zone ------------------------------------------------------
@@ -604,7 +579,7 @@ def test_a_zone_result_with_a_demand_feeds_the_house_and_a_closed_one_does_not()
     closed = run([(0.0, house(closed_call))])[0]
     assert (closed.outcome, closed.reason) == (Outcome.IDLE, HouseReason.NO_OPENING)
     unknown = run([(0.0, house(unknown_call))])[0]
-    assert (unknown.outcome, unknown.reason) == (Outcome.DEFER, HouseReason.OPENING_UNKNOWN)
+    assert (unknown.outcome, unknown.reason) == (Outcome.IDLE, HouseReason.OPENING_UNKNOWN)
 
 
 def test_a_zone_short_of_its_setpoint_feeds_the_power_criterion_when_open() -> None:
@@ -654,15 +629,17 @@ def _check_invariants(
 ) -> None:
     open_calls = [c for c in calls if c.readable is True and c.open is True]
     unknown_calls = [c for c in calls if c.readable is True and c.opening_known is not True]
+    # G: with valid parameters and a usable clock the house never defers.
+    assert decision.outcome is not Outcome.DEFER, label
     if decision.outcome is Outcome.HEAT:
         assert any(_adds(c, params) for c in open_calls), label
-        assert decision.state.started is True, label
-    # Liveness: VT allows it, the parameters and the clock are valid, and one readable open zone
-    # asks enough alone — the plugin calls (the grid's states hold no defer, so no resume delay).
+    # Liveness: the parameters and the clock are valid, and one readable open zone asks enough
+    # alone — the plugin calls.
     if any(c.weight * c.request >= params.call_on for c in open_calls):  # type: ignore[operator]
         assert decision.outcome is Outcome.HEAT, label
     if decision.reason is HouseReason.OPENING_UNKNOWN:
-        assert decision.outcome is Outcome.DEFER, label
+        assert decision.outcome is Outcome.IDLE, label
+        assert decision.state.heating is False, label
         assert any(_adds(c, params) for c in unknown_calls), label
         assert Role.OPENING_UNKNOWN in roles(decision), label
         consistent = all(c.open is not True for c in unknown_calls)  # open and unknown: a clash
@@ -701,7 +678,6 @@ def _check_explanation(
     assert isinstance(decision.power_on, bool), label
     for call, share in zip(calls, decision.zones, strict=True):
         assert isinstance(share.role, Role), label
-        assert share.settled is (call.settled is True), label
         assert share.reason is (call.reason if isinstance(call.reason, Reason) else None), label
         assert share.asked >= share.weighted >= 0.0, label
         assert share.power_w >= 0.0, label
@@ -736,11 +712,10 @@ def _grid_params() -> list[HouseParams]:
 
 def _grid_states(persist: float) -> list[HouseState]:
     return [
-        HouseState(heating=heating, power=power, power_since=since, started=started)
+        HouseState(heating=heating, power=power, power_since=since)
         for heating in BOOLS
         for power in BOOLS
         for since in (None, NOW - persist + 1.0)
-        for started in BOOLS
     ]
 
 
@@ -751,7 +726,7 @@ def _every_state_and_params() -> list[tuple[HouseState, HouseParams]]:
 
 
 def test_with_one_zone_every_heat_has_an_open_zone_that_adds() -> None:
-    """The full product: 144 calls × 16 states × 4 parameter sets."""
+    """The full product: 144 calls × 8 states × 4 parameter sets."""
     for call in CALLS:
         for state, params in _every_state_and_params():
             decision = decide(state, house(call), params, NOW)
@@ -794,7 +769,7 @@ def test_the_power_criterion_starts_after_the_persistence_and_holds_down_to_p_of
     assert decisions[2].power_w == pytest.approx(1000.0)
     assert decisions[2].power_on is True
     assert decisions[0].power_on is False
-    assert decisions[2].state == HouseState(heating=True, power=True, started=True)
+    assert decisions[2].state == HouseState(heating=True, power=True)
 
 
 def test_the_power_criterion_holds_between_its_limits() -> None:
@@ -815,7 +790,7 @@ def test_the_power_criterion_stops_after_the_persistence_under_p_off() -> None:
     decisions = run(steps, POWER)
     assert outcomes(decisions) == ["idle", "heat", "heat", "heat", "idle"]
     assert decisions[4].reason is HouseReason.NO_REQUESTS
-    assert decisions[4].state == STARTED
+    assert decisions[4].state == FRESH
     assert decisions[4].power_on is False
 
 
@@ -882,7 +857,7 @@ def test_a_closed_zone_or_a_zero_power_demand_adds_nothing() -> None:
 
 
 def test_a_request_while_the_power_criterion_holds_the_call_is_a_request() -> None:
-    state = HouseState(heating=True, power=True, started=True)
+    state = HouseState(heating=True, power=True)
     given = house(zone(1.0, power_demand=0.3, power_w=2000.0))
     decision = run([(0.0, given)], POWER, state)[0]
     assert decision.outcome is Outcome.HEAT
@@ -891,7 +866,7 @@ def test_a_request_while_the_power_criterion_holds_the_call_is_a_request() -> No
 
 def test_a_call_held_by_power_and_a_request_hands_over_to_the_request() -> None:
     """The request ends and the power criterion (state on) still holds the call."""
-    state = HouseState(heating=True, power=True, started=True)
+    state = HouseState(heating=True, power=True)
     steps = [
         (0.0, house(zone(1.0, power_demand=0.3, power_w=2000.0))),
         (60.0, house(zone(0.0, power_demand=0.3, power_w=2000.0))),
@@ -976,16 +951,17 @@ def test_a_zone_closed_beyond_the_persistence_ends_the_criterion() -> None:
     assert decisions[4].reason is HouseReason.NO_REQUESTS
 
 
-def test_the_power_criterion_held_by_a_zone_of_unknown_opening_hands_over_after_it_closes() -> None:
-    """The criterion on, the only zone's opening unknown: VT decides (not "no heat")."""
+def test_the_power_criterion_held_by_a_zone_of_unknown_opening_is_no_heat_after_it_closes() -> None:
+    """The criterion on, the only zone's opening unknown: no heat (G: not "VT decides")."""
     steps = [
         (0.0, pz(0.5)),
         (300.0, pz(0.5)),
         (360.0, pz(0.5, open=False, opening_known=False)),
     ]
     decisions = run(steps, POWER)
-    assert outcomes(decisions) == ["idle", "heat", "defer"]
+    assert outcomes(decisions) == ["idle", "heat", "idle"]
     assert decisions[2].reason is HouseReason.OPENING_UNKNOWN
+    assert decisions[2].state.heating is False
 
 
 def test_no_opening_held_by_the_power_criterion_names_the_closed_zone_and_the_power() -> None:
@@ -1033,40 +1009,11 @@ def test_no_opening_held_by_power_with_a_zone_that_asks_nothing_is_still_no_open
 # -- the hard limits -------------------------------------------------------------------------------
 
 
-def test_vt_stopped_ends_the_call_at_once_and_clears_the_call() -> None:
-    decisions = run([(0.0, house(zone(1.0))), (5.0, house(zone(1.0), allowed=False))])
-    assert outcomes(decisions) == ["heat", "idle"]
-    assert decisions[1].reason is HouseReason.VT_STOPPED
-    assert decisions[1].state == STARTED  # the call is gone; the gate stays as it was
-    assert decisions[1].weighted == 1.0  # the sums are still reported
-    assert decisions[1].power_on is False
-
-
-def test_vt_stopped_clears_the_call_but_leaves_the_gate_as_it_was() -> None:
-    decision = decide(DIRTY, house(zone(1.0), allowed=False), POWER, 100.0)
-    assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.VT_STOPPED)
-    assert decision.state == HouseState(started=True, armed_since=7.0)
-
-
-def test_vt_stopped_drops_the_held_power_criterion() -> None:
-    """After VT's own stop, the power criterion starts again from P_on, not from P_off."""
-    steps = [
-        (0.0, pz(0.5)),
-        (300.0, pz(0.5)),
-        (360.0, pz(0.5, allowed=False)),
-        (420.0, pz(0.3)),
-    ]
-    assert outcomes(run(steps, POWER)) == ["idle", "heat", "idle", "idle"]
-
-
-@pytest.mark.parametrize("allowed", [None, "on", 1, 0, "off", 1.0])
-def test_vt_state_unknown_lets_vt_decide(allowed: object) -> None:
-    """Negative: VT's own state unknown or wrongly typed — the plugin does not judge."""
-    decision = run([(0.0, house(zone(1.0), allowed=allowed))])[0]
-    assert decision.outcome is Outcome.DEFER
-    assert decision.reason is HouseReason.VT_UNKNOWN
-    assert decision.weighted == 1.0
-    assert decision.state == HouseState(started=True, deferred_since=0.0)
+def test_the_house_has_no_input_from_vts_state_any_more() -> None:
+    """G §7.1: VT stopped, VT unknown and the central mode are not the house's input at all: a
+    house is given its zones and nothing else, and decides on them."""
+    assert HouseInput(zones=(zone(1.0),)).zones[0].request == 1.0
+    assert run([(0.0, house(zone(1.0)))])[0].outcome is Outcome.HEAT
 
 
 @pytest.mark.parametrize(
@@ -1077,14 +1024,41 @@ def test_vt_state_unknown_lets_vt_decide(allowed: object) -> None:
         (zone(1.0, readable="yes"), zone(1.0, readable=None), zone(1.0, readable=1)),
     ],
 )
-def test_no_readable_zone_lets_vt_decide(zones: tuple[ZoneCall, ...]) -> None:
-    """Negative: when the plugin cannot see a single zone, VT's thresholds decide."""
+def test_no_readable_zone_is_no_heat(zones: tuple[ZoneCall, ...]) -> None:
+    """Negative: when the plugin cannot see a single zone it says "no heat" (G, D-1: all zones
+    unknown = no heat), never "heat" and no longer "VT decides"."""
     decision = run([(0.0, house(*zones))])[0]
-    assert decision.outcome is Outcome.DEFER
+    assert decision.outcome is Outcome.IDLE
     assert decision.reason is HouseReason.NO_ZONE_DATA
     assert decision.weighted == 0.0
-    assert decision.state == HouseState(started=True, deferred_since=0.0)
+    assert decision.state.heating is False
     assert roles(decision) == [Role.UNREADABLE] * len(zones)
+
+
+def test_every_zone_going_unreadable_ends_a_held_call() -> None:
+    """A call held by a half stops at the step no zone can be read, and a zone coming back with a
+    half does not restart it."""
+    steps = [
+        (0.0, house(zone(1.0))),
+        (60.0, house(zone(0.5))),
+        (120.0, house(zone(0.5, readable=False))),
+        (180.0, house(zone(0.5))),
+    ]
+    decisions = run(steps)
+    assert outcomes(decisions) == ["heat", "heat", "idle", "idle"]
+    assert decisions[2].reason is HouseReason.NO_ZONE_DATA
+    assert decisions[2].state.heating is False
+
+
+def test_every_zone_going_unreadable_ends_a_power_held_call() -> None:
+    """The power criterion's own hold does not keep a call with no zone to read."""
+    state = HouseState(heating=True, power=True)
+    decision = run(
+        [(0.0, house(zone(0.0, readable=False, power_demand=0.5, power_w=2000.0)))], POWER, state
+    )[0]
+    assert decision.outcome is Outcome.IDLE
+    assert decision.reason is HouseReason.NO_ZONE_DATA
+    assert decision.state.heating is False
 
 
 def test_an_unreadable_zone_asks_for_nothing() -> None:
@@ -1119,13 +1093,9 @@ def test_no_usable_clock_lets_vt_decide_and_clears_the_state(now: Any) -> None:
         replace(P, power_on_w=1000.0, power_off_w=0.999),
         replace(P, power_on_w=600.0, power_off_w=1000.0),
         replace(P, power_on_w=True, power_off_w=0.0),
-        # item C's fields: each wrong on its own
-        replace(P, start_delay_s=-1.0),
-        replace(P, start_delay_s=math.nan),
-        replace(P, start_delay_s=3600.1),
-        replace(P, start_delay_s=True),
-        replace(P, start_delay_s="600"),
-        replace(P, start_delay_s=10**400),
+        replace(P, persist_s=1800.1),
+        replace(P, persist_s="300"),
+        replace(P, persist_s=10**400),
     ],
 )
 def test_wrong_parameters_let_vt_decide_and_clear_the_state(params: HouseParams) -> None:
@@ -1148,7 +1118,7 @@ def test_a_wrong_setting_of_the_flags_does_not_stop_the_decision() -> None:
     assert check_errors(wrong) != []
     for field in ("rogue_share", "rogue_min_run_s", "never_s"):
         assert not hasattr(P, field)
-    decision = decide(STARTED, house(zone(1.0)), P, 100.0)
+    decision = decide(FRESH, house(zone(1.0)), P, 100.0)
     assert decision.outcome is Outcome.HEAT
     assert decision.reason is not HouseReason.BAD_PARAMS
     asked = RogueState(run_s=200000.0, asked_s=200000.0, last=0.0, over_since=0.0)
@@ -1160,144 +1130,42 @@ def test_a_wrong_setting_of_the_flags_does_not_stop_the_decision() -> None:
 
 
 def test_the_checks_come_in_the_contracts_order() -> None:
-    """Mixed-up: everything wrong at once — parameters first, then the clock, then VT, then the
-    zones."""
+    """Mixed-up: everything wrong at once — parameters first, then the clock, then the zones."""
     bad = replace(P, call_on=0.5)
-    nothing = house(zone(1.0, readable=False), allowed=None)
+    nothing = house(zone(1.0, readable=False))
     assert decide(DIRTY, nothing, bad, math.nan).reason is HouseReason.BAD_PARAMS
     assert decide(DIRTY, nothing, P, math.nan).reason is HouseReason.NO_CLOCK
-    assert decide(DIRTY, nothing, P, 100.0).reason is HouseReason.VT_UNKNOWN
-    stopped = house(zone(1.0, readable=False), allowed=False)
-    assert decide(DIRTY, stopped, P, 100.0).reason is HouseReason.VT_STOPPED
-    quiet = house(zone(1.0, readable=False))
-    assert decide(DIRTY, quiet, P, 100.0).reason is HouseReason.NO_ZONE_DATA
+    assert decide(DIRTY, nothing, P, 100.0).reason is HouseReason.NO_ZONE_DATA
 
 
-# -- the defer rule: a short defer keeps the state, a long one starts afresh --------------------
-
-
-def held_by_a_half() -> list[tuple[float, HouseInput]]:
-    return [(0.0, house(zone(1.0))), (30.0, house(zone(0.5)))]
-
-
-def test_a_defer_keeps_the_call_held_by_a_half_when_short() -> None:
-    """The step back judges again — the call is still held — but answers RESUMING until
-    ``persist_s`` has passed; then the plugin's own answer, the call kept."""
-    steps = [
-        *held_by_a_half(),
-        (60.0, house(zone(0.5), allowed=None)),
-        (120.0, house(zone(0.5))),
-        (419.0, house(zone(0.5))),
-        (420.0, house(zone(0.5))),
-    ]
-    decisions = run(steps)
-    assert outcomes(decisions) == ["heat", "heat", "defer", "defer", "defer", "heat"]
-    assert decisions[1].reason is HouseReason.HELD
-    assert decisions[2].reason is HouseReason.VT_UNKNOWN
-    assert decisions[2].state == HouseState(heating=True, started=True, deferred_since=60.0)
-    assert decisions[3].reason is HouseReason.RESUMING
-    assert decisions[3].state == HouseState(heating=True, started=True, resume_since=120.0)
-    assert decisions[4].reason is HouseReason.RESUMING
-    assert decisions[5].reason is HouseReason.HELD
-    assert decisions[5].state == HouseState(heating=True, started=True)
-
-
-@pytest.mark.parametrize(("back", "outcome"), [(359.0, "heat"), (360.0, "idle")])
-def test_a_defer_of_the_persistence_starts_the_call_afresh(back: float, outcome: str) -> None:
-    """Unknown from 60: back by 299 s the call is held, from 300 s a half does not start a call;
-    the step back answers RESUMING either way and the judged state shows the difference."""
-    unknown = house(zone(0.5), allowed=None)
-    steps = [
-        *held_by_a_half(),
-        (60.0, unknown),
-        (200.0, unknown),
-        (back, house(zone(0.5))),
-        (back + 300.0, house(zone(0.5))),
-    ]
-    decisions = run(steps)
-    assert outcomes(decisions)[2:4] == ["defer", "defer"]
-    assert decisions[3].state.deferred_since == 60.0
-    assert (decisions[4].outcome, decisions[4].reason) == (Outcome.DEFER, HouseReason.RESUMING)
-    assert decisions[4].state.heating is (outcome == "heat")
-    assert decisions[5].outcome.value == outcome
-    if outcome == "idle":
-        assert decisions[5].reason is HouseReason.NO_REQUESTS
-        assert decisions[5].state == STARTED
-
-
-def test_with_no_persistence_any_defer_starts_afresh() -> None:
-    """``persist_s`` 0: no grace for the state and no resume delay — B's behaviour."""
-    instant = replace(P, persist_s=0.0)
-    steps = [*held_by_a_half(), (60.0, house(zone(0.5), allowed=None)), (61.0, house(zone(0.5)))]
-    decisions = run(steps, instant)
-    assert outcomes(decisions) == ["heat", "heat", "defer", "idle"]
-    assert decisions[3].reason is HouseReason.NO_REQUESTS
-
-
-def test_a_power_criterion_held_between_its_limits_survives_a_short_defer_not_a_long_one() -> None:
-    def power_steps(back: float) -> list[tuple[float, HouseInput]]:
-        return [
-            (0.0, pz(0.5)),
-            (300.0, pz(0.5)),
-            (360.0, pz(0.3)),
-            (420.0, pz(0.3, allowed=None)),
-            (back, pz(0.3)),
-            (back + 300.0, pz(0.3)),
-        ]
-
-    short = run(power_steps(719.0), POWER)
-    assert outcomes(short) == ["idle", "heat", "heat", "defer", "defer", "heat"]
-    assert (short[4].reason, short[4].power_on) == (HouseReason.RESUMING, True)
-    assert short[5].reason is HouseReason.POWER
-    long = run(power_steps(720.0), POWER)
-    assert outcomes(long) == [
-        "idle",
-        "heat",
-        "heat",
-        "defer",
-        "defer",
-        "idle",
-    ]  # 600 W: not at P_on
-    assert (long[4].reason, long[4].power_on) == (HouseReason.RESUMING, False)
-    assert long[5].reason is HouseReason.NO_REQUESTS
-
-
-def test_a_clock_gone_back_past_the_defer_starts_afresh() -> None:
-    steps = [
-        *held_by_a_half(),
-        (1000.0, house(zone(0.5), allowed=None)),
-        (500.0, house(zone(0.5))),
-        (800.0, house(zone(0.5))),
-    ]
-    decisions = run(steps)
-    assert outcomes(decisions) == ["heat", "heat", "defer", "defer", "idle"]
-    assert decisions[3].reason is HouseReason.RESUMING
-    assert decisions[3].state == HouseState(started=True, resume_since=500.0)
-    assert decisions[4].reason is HouseReason.NO_REQUESTS
-    assert decisions[4].state == STARTED
-
-
-def test_a_defer_after_a_clock_gone_back_restarts_the_spell_at_the_earlier_time() -> None:
-    unknown = house(zone(0.5), allowed=None)
-    decisions = run([*held_by_a_half(), (1000.0, unknown), (500.0, unknown)])
-    assert decisions[2].state.deferred_since == 1000.0
-    assert decisions[3].state.deferred_since == 500.0
-
-
-def test_a_decision_that_is_not_a_defer_clears_the_spell() -> None:
-    steps = [*held_by_a_half(), (60.0, house(zone(0.5), allowed=None)), (90.0, house(zone(0.5)))]
-    assert run(steps)[3].state.deferred_since is None
+@pytest.mark.parametrize("params", [replace(P, call_on=0.5), replace(POWER, power_off_w=0.0)])
+def test_defer_is_only_for_wrong_parameters_and_no_clock(params: HouseParams) -> None:
+    """G §7.1: ``DEFER`` is left for ``BAD_PARAMS`` and ``NO_CLOCK`` and nothing else — however
+    the zones look, a house with right parameters and a clock says heat or no heat."""
+    assert decide(DIRTY, house(zone(1.0)), params, 100.0).outcome is Outcome.DEFER
+    assert decide(DIRTY, house(zone(1.0)), P, math.nan).outcome is Outcome.DEFER
+    for given in (
+        house(),
+        house(zone(1.0, readable=False)),
+        house(UNKNOWN_FULL),
+        house(zone(1.0, open=None, opening_known=None)),
+        house(zone("x", weight=math.nan)),
+        house(zone(1.0), UNKNOWN_FULL, zone(1.0, readable=None)),
+    ):
+        for state in (FRESH, DIRTY, HouseState(heating=True)):
+            decision = decide(state, given, P, 100.0)
+            assert decision.outcome in (Outcome.HEAT, Outcome.IDLE)
 
 
 def test_a_clock_gone_back_never_calls_at_once_on_power() -> None:
     """The persistence is not measured from a start in the future: no instant call."""
-    state = HouseState(power_since=5000.0, started=True)
+    state = HouseState(power_since=5000.0)
     decision = run([(100.0, pz(0.5))], POWER, state)[0]
     assert decision.outcome is Outcome.IDLE
 
 
 def test_a_clock_gone_back_never_stops_the_power_criterion_at_once() -> None:
-    state = HouseState(heating=True, power=True, power_since=5000.0, started=True)
+    state = HouseState(heating=True, power=True, power_since=5000.0)
     decision = run([(100.0, pz(0.29))], POWER, state)[0]
     assert decision.outcome is Outcome.HEAT
     assert decision.reason is HouseReason.POWER
@@ -1353,29 +1221,38 @@ def test_a_wrong_call_adds_nothing(call: ZoneCall) -> None:
 # -- call_of ---------------------------------------------------------------------------------------
 
 
+def _result(
+    request: float = 0.5,
+    reason: Reason = Reason.PARTIAL_SHORTFALL,
+    open: bool = True,
+    opening_known: bool = True,
+    blocked: Block | None = None,
+    power_demand: float = 0.4,
+) -> ZoneResult:
+    """A zone's result built by hand, by keyword: only the fields the house reads matter."""
+    return ZoneResult(
+        request=request,
+        reason=reason,
+        open=open,
+        opening_known=opening_known,
+        grade=2,
+        blocked=blocked,
+        demand=0.9,
+        shortfall=0.2,
+        power_demand=power_demand,
+        waiting_s=0.0,
+        state=ZoneState(),
+    )
+
+
 @pytest.mark.parametrize(
     "block",
     [None, *Block],
 )
-@pytest.mark.parametrize("settled", [True, False])
 def test_call_of_copies_the_result_and_reads_whether_the_zone_is_known(
-    block: Block | None, settled: bool
+    block: Block | None,
 ) -> None:
-    result = ZoneResult(
-        request=0.5,
-        reason=Reason.PARTIAL_SHORTFALL,
-        open=True,
-        opening_known=True,
-        grade=2,
-        blocked=block,
-        demand=0.9,
-        shortfall=0.2,
-        power_demand=0.4,
-        waiting_s=0.0,
-        settled=settled,
-        state=ZoneState(),
-    )
-    call = call_of(result, 2.0, 1500.0)
+    call = call_of(_result(blocked=block), 2.0, 1500.0)
     assert call == ZoneCall(
         request=0.5,
         weight=2.0,
@@ -1385,15 +1262,13 @@ def test_call_of_copies_the_result_and_reads_whether_the_zone_is_known(
         power_demand=0.4,
         power_w=1500.0,
         reason=Reason.PARTIAL_SHORTFALL,
-        settled=settled,
     )
     assert call.readable is (block in (None, Block.ZONE_OFF, Block.WINDOW_OPEN))
 
 
 @pytest.mark.parametrize("reason", list(Reason))
 def test_call_of_copies_every_reason(reason: Reason) -> None:
-    result = ZoneResult(1.0, reason, True, True, 0, None, 1.0, 0.0, 0.0, 0.0, True, ZoneState())
-    assert call_of(result, 1.0).reason is reason
+    assert call_of(_result(1.0, reason), 1.0).reason is reason
 
 
 def test_a_zone_off_is_known_a_zone_without_data_is_not() -> None:
@@ -1401,40 +1276,21 @@ def test_a_zone_off_is_known_a_zone_without_data_is_not() -> None:
 
 
 def test_call_of_copies_an_unknown_opening_and_the_power_default() -> None:
-    result = ZoneResult(
-        1.0, Reason.DEMAND, False, False, 0, None, 1.0, 0.0, 0.0, 0.0, False, ZoneState()
-    )
-    call = call_of(result, 1.0)
+    call = call_of(_result(1.0, Reason.DEMAND, open=False, opening_known=False), 1.0)
     assert call.open is False
     assert call.opening_known is False
     assert call.power_w is None
     assert call.request == 1.0
     assert call.reason is Reason.DEMAND
-    assert call.settled is False
 
 
-def test_a_zone_built_by_step_zone_carries_its_reason_and_its_settling_into_the_house() -> None:
+def test_a_zone_built_by_step_zone_carries_its_reason_into_the_house() -> None:
     result = zone_result(demand=1.0)
     assert result.reason is Reason.DEMAND
-    assert result.settled is False  # its first step: known for 0 s of its 600
     call = call_of(result, 1.0)
-    assert (call.reason, call.settled) == (Reason.DEMAND, False)
-    settled = step_zone(result.state, a_demanding_zone(), ZoneParams(), 600.0)
-    assert settled.settled is True
-    assert call_of(settled, 1.0).settled is True
-
-
-def a_demanding_zone() -> ZoneInput:
-    return ZoneInput(
-        heating_allowed=True,
-        window_open=False,
-        fresh=True,
-        demand=1.0,
-        current=20.0,
-        target=21.0,
-        opening=True,
-        cycle_s=600.0,
-    )
+    assert call.reason is Reason.DEMAND
+    assert not hasattr(call, "settled")
+    assert not hasattr(result, "settled")
 
 
 # -- never crashes, never decides wrong ------------------------------------------------------------
@@ -1448,14 +1304,14 @@ ODD = {
     "power_demand": [0.0, 0.5, 1.5, math.nan, True, None],
     "power_w": [None, 0.0, 2000.0, -2000.0, "2000", math.nan, math.inf],
     "reason": [*Reason, "demand", 1, None],
-    "settled": [True, True, True, False, None, "yes", 1],
 }
-ODD_PARAMS = [P, POWER, replace(P, start_delay_s=600.0), replace(POWER, persist_s=0.0)]
+ODD_PARAMS = [P, POWER, replace(POWER, persist_s=0.0)]
 
 
 def test_whatever_it_is_given_the_house_decides_nothing_wrong() -> None:
-    """A seeded sample of odd calls, states and parameters: no crash, and a heat always rests on a
-    zone that is readable, open and asks with a valid weight and request (or power)."""
+    """A seeded sample of odd calls, states and parameters: no crash, a heat always rests on a
+    zone that is readable, open and asks with a valid weight and request (or power), and with right
+    parameters and a clock the house never defers (G)."""
     rng = random.Random(20261219)
     for _ in range(4000):
         calls = [
@@ -1466,51 +1322,34 @@ def test_whatever_it_is_given_the_house_decides_nothing_wrong() -> None:
             heating=rng.choice(BOOLS),
             power=rng.choice(BOOLS),
             power_since=rng.choice([None, 900.0, 5000.0]),
-            deferred_since=rng.choice([None, 900.0, 5000.0]),
-            started=rng.choice(BOOLS),
-            armed_since=rng.choice([None, 0.0, 300.0, 900.0, 5000.0]),
-            resume_since=rng.choice([None, 900.0, 5000.0]),
         )
         params = rng.choice(ODD_PARAMS)
-        allowed = rng.choice([True, True, True, False, None, 1])
-        decision = decide(state, house(*calls, allowed=allowed), params, NOW)
-        label = (calls, state, params, allowed)
+        decision = decide(state, house(*calls), params, NOW)
+        label = (calls, state, params)
         assert isinstance(decision.outcome, Outcome)
+        assert decision.outcome in (Outcome.HEAT, Outcome.IDLE), label
         assert isinstance(decision.reason, HouseReason)
         assert math.isfinite(decision.weighted)
         assert math.isfinite(decision.power_w)
         assert decision.weighted >= 0.0
         assert decision.power_w >= 0.0
         if decision.outcome is Outcome.HEAT:
-            assert allowed is True
             valid = [c for c in calls if c.readable is True and c.open is True]
             assert valid, label
-            assert decision.state.started is True, label
-            assert decision.state.armed_since is None, label
-            if params.persist_s > 0.0:
-                assert state.deferred_since is None, label  # never right after a defer
         if decision.reason is HouseReason.OPENING_UNKNOWN:
+            assert decision.outcome is Outcome.IDLE, label
+            assert decision.state.heating is False, label
             assert any(c.readable is True and c.opening_known is not True for c in calls)
             assert Role.OPENING_UNKNOWN in roles(decision), label
-        if decision.reason is HouseReason.STARTING:
-            every_call_known = all(c.readable is True and c.settled is True for c in calls)
-            assert not every_call_known or params.start_delay_s > 0.0, label  # the delay runs
-            # tied to the input state: the gate was not open, or a defer (a long one re-arms it)
-            assert state.started is not True or state.deferred_since is not None, label
-            assert decision.state.started is False, label
-        if decision.reason is HouseReason.RESUMING:
-            assert decision.outcome is Outcome.DEFER
-            assert decision.state.started is True, label
-            # tied to the input state: a defer to resume from, or a resume still running
-            assert state.deferred_since is not None or state.resume_since is not None, label
+        if decision.reason is HouseReason.NO_ZONE_DATA:
+            assert decision.outcome is Outcome.IDLE, label
+            assert not any(c.readable is True for c in calls), label
         if decision.reason is HouseReason.NO_OPENING:
             assert (
                 Role.CLOSED in roles(decision)
                 or Role.OPENING_UNKNOWN in roles(decision)
                 or decision.power_on
             ), label
-        if decision.outcome is not Outcome.DEFER:
-            assert decision.state.deferred_since is None
         _check_explanation(decision, calls, params, label)
 
 
@@ -1519,7 +1358,7 @@ def test_whatever_it_is_given_the_house_decides_nothing_wrong() -> None:
 def test_a_weight_of_zero_gives_a_share_of_plus_zero(request_: float, weight: float) -> None:
     """C-20: a share is never ``-0.0`` (a weight of ``-0.0`` times a request is not shown as a
     negative zero); the sums are plus zero too."""
-    decision = decide(STARTED, house(zone(request_, weight=weight), zone(0.0)), P, 100.0)
+    decision = decide(FRESH, house(zone(request_, weight=weight), zone(0.0)), P, 100.0)
     share = decision.zones[0]
     for value in (share.asked, share.weighted, share.power_w, decision.weighted, decision.power_w):
         assert value == 0.0
@@ -1529,7 +1368,7 @@ def test_a_weight_of_zero_gives_a_share_of_plus_zero(request_: float, weight: fl
 
 
 def test_a_positive_weight_still_shows_its_asked_and_weighted_share() -> None:
-    decision = decide(STARTED, house(zone(0.5, weight=2.0)), P, 100.0)
+    decision = decide(FRESH, house(zone(0.5, weight=2.0)), P, 100.0)
     assert (decision.zones[0].asked, decision.zones[0].weighted) == (1.0, 1.0)
 
 
@@ -1541,9 +1380,9 @@ def test_a_request_call_is_not_held_by_a_power_sum_that_never_reached_the_on_lim
     request is not held by it once the request ends — the criterion was never on."""
     asking = house(zone(1.0, power_demand=0.45, power_w=2000.0))
     quiet = house(zone(0.0, power_demand=0.45, power_w=2000.0))
-    first = decide(STARTED, asking, POWER, 0.0)
+    first = decide(FRESH, asking, POWER, 0.0)
     assert (first.outcome, first.reason) == (Outcome.HEAT, HouseReason.REQUESTS)
-    assert first.state == HouseState(heating=True, started=True)
+    assert first.state == HouseState(heating=True)
     assert first.power_w == pytest.approx(900.0)
     assert first.power_on is False
     second = decide(first.state, quiet, POWER, 60.0)
@@ -1554,7 +1393,7 @@ def test_a_request_call_is_not_held_by_a_power_sum_that_never_reached_the_on_lim
 
 def test_the_twin_with_the_criterion_already_on_holds_the_call() -> None:
     quiet = house(zone(0.0, power_demand=0.45, power_w=2000.0))
-    state = HouseState(heating=True, power=True, started=True)
+    state = HouseState(heating=True, power=True)
     decision = decide(state, quiet, POWER, 60.0)
     assert (decision.outcome, decision.reason) == (Outcome.HEAT, HouseReason.POWER)
     assert decision.state.power is True
@@ -1565,17 +1404,17 @@ def test_the_twin_with_the_criterion_already_on_holds_the_call() -> None:
 
 
 @pytest.mark.parametrize("changes", [{"heating_allowed": None}, {"window_open": None}])
-def test_every_zone_with_an_unknown_mode_or_window_hands_the_decision_to_vt(
+def test_every_zone_with_an_unknown_mode_or_window_is_no_heat(
     changes: dict[str, Any],
 ) -> None:
-    """Negative: with every zone's mode (or window) unknown the house cannot judge: "VT decides",
-    not "no heat"."""
+    """Negative: with every zone's mode (or window) unknown the house says "no heat" (G, D-1), never
+    "heat" and no longer "VT decides"."""
     results = [zone_result(demand=0.5, **changes) for _ in range(3)]
     assert all(r.blocked is Block.STALE for r in results)
     calls = [call_of(r, 1.0, 1000.0) for r in results]
     assert all(c.readable is False for c in calls)
     decision = run([(0.0, house(*calls))], POWER)[0]
-    assert decision.outcome is Outcome.DEFER
+    assert decision.outcome is Outcome.IDLE
     assert decision.reason is HouseReason.NO_ZONE_DATA
     assert roles(decision) == [Role.UNREADABLE] * 3
 
@@ -1596,36 +1435,38 @@ def test_a_known_closed_full_zone_beside_an_unknown_half_is_no_opening_not_a_def
     """The unknown half (weight 1) cannot make the sum reach 1: the plugin's "no opening" stands."""
     decision = run([(0.0, house(CLOSED_FULL, zone(0.5, open=False, opening_known=False)))])[0]
     assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.NO_OPENING)
-    assert decision.state == STARTED
+    assert decision.state == FRESH
     assert roles(decision) == [Role.CLOSED, Role.OPENING_UNKNOWN]
 
 
-def test_a_known_closed_full_zone_beside_an_unknown_full_one_hands_over() -> None:
+def test_a_known_closed_full_zone_beside_an_unknown_full_one_is_named_unknown() -> None:
+    """G: where the house used to hand over to VT it says "no heat" with the reason unknown."""
     decision = run([(0.0, house(CLOSED_FULL, UNKNOWN_FULL))])[0]
-    assert (decision.outcome, decision.reason) == (Outcome.DEFER, HouseReason.OPENING_UNKNOWN)
+    assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.OPENING_UNKNOWN)
 
 
-def test_an_unknown_half_that_adds_up_with_an_open_half_hands_over() -> None:
+def test_an_unknown_half_that_adds_up_with_an_open_half_is_named_unknown() -> None:
     decision = run([(0.0, house(zone(0.5), zone(0.5, open=False, opening_known=False)))])[0]
-    assert (decision.outcome, decision.reason) == (Outcome.DEFER, HouseReason.OPENING_UNKNOWN)
+    assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.OPENING_UNKNOWN)
 
 
 def test_an_unknown_half_of_weight_two_could_decide_alone() -> None:
     unknown = zone(0.5, weight=2.0, open=False, opening_known=False)
     decision = run([(0.0, house(CLOSED_FULL, unknown))])[0]
-    assert (decision.outcome, decision.reason) == (Outcome.DEFER, HouseReason.OPENING_UNKNOWN)
+    assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.OPENING_UNKNOWN)
 
 
-HELD = HouseState(heating=True, started=True)
+HELD = HouseState(heating=True)
 
 
-def test_a_held_call_with_the_off_limit_at_zero_hands_over_for_any_unknown_request() -> None:
-    """``base.heating`` True: the sum only has to stay above ``call_off`` (0)."""
+def test_a_held_call_with_the_off_limit_at_zero_ends_for_any_unknown_request() -> None:
+    """The call was held; the sum only has to stay above ``call_off`` (0): an unknown asking zone
+    could keep it, so the reason names it — and the call ends, the plugin never guesses."""
     closed_half = zone(0.5, open=False)
     unknown_half = zone(0.5, open=False, opening_known=False)
     decision = run([(0.0, house(closed_half, unknown_half))], P, HELD)[0]
-    assert (decision.outcome, decision.reason) == (Outcome.DEFER, HouseReason.OPENING_UNKNOWN)
-    assert decision.state == replace(HELD, deferred_since=0.0)
+    assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.OPENING_UNKNOWN)
+    assert decision.state.heating is False
 
 
 def test_a_held_call_with_an_unknown_zone_that_asks_nothing_is_no_opening() -> None:
@@ -1635,37 +1476,39 @@ def test_a_held_call_with_an_unknown_zone_that_asks_nothing_is_no_opening() -> N
     assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.NO_OPENING)
 
 
-@pytest.mark.parametrize(("call_off", "outcome"), [(0.4, Outcome.DEFER), (0.5, Outcome.IDLE)])
-def test_a_held_call_hands_over_when_the_unknown_half_is_above_the_off_limit(
-    call_off: float, outcome: Outcome
+@pytest.mark.parametrize(
+    ("call_off", "reason"),
+    [(0.4, HouseReason.OPENING_UNKNOWN), (0.5, HouseReason.NO_OPENING)],
+)
+def test_a_held_call_names_the_unknown_half_only_above_the_off_limit(
+    call_off: float, reason: HouseReason
 ) -> None:
+    """Either way the answer is "no heat" (the closed full zone adds nothing); the reason says
+    whether the unknown half could have kept the call."""
     params = replace(P, call_off=call_off)
     unknown_half = zone(0.5, open=False, opening_known=False)
     decision = run([(0.0, house(CLOSED_FULL, unknown_half))], params, HELD)[0]
-    assert decision.outcome is outcome
-    expected = HouseReason.OPENING_UNKNOWN if outcome is Outcome.DEFER else HouseReason.NO_OPENING
-    assert decision.reason is expected
+    assert decision.outcome is Outcome.IDLE
+    assert decision.reason is reason
 
 
 # -- purity ----------------------------------------------------------------------------------------
 
 
 def test_the_input_and_state_are_never_changed() -> None:
-    given, state = house(zone(1.0), zone(0.5)), HouseState(heating=True, started=True)
+    given, state = house(zone(1.0), zone(0.5)), HouseState(heating=True)
     first = decide(state, given, P, 0.0)
     second = decide(state, given, P, 0.0)
     assert given == house(zone(1.0), zone(0.5))
-    assert state == HouseState(heating=True, started=True)
+    assert state == HouseState(heating=True)
     assert first == second
 
 
-def test_the_input_and_state_are_never_changed_at_a_gate_a_defer_or_a_resume() -> None:
-    gate_input = house(zone(1.0, settled=False))
+def test_the_input_and_state_are_never_changed_at_an_unknown_opening_or_no_zone() -> None:
     for state, given, now in [
-        (HouseState(), gate_input, 0.0),
-        (replace(STARTED, deferred_since=0.0), house(zone(1.0)), 60.0),
-        (replace(STARTED, resume_since=0.0), house(zone(1.0)), 60.0),
-        (DIRTY, house(zone(1.0), allowed=None), 60.0),
+        (FRESH, house(UNKNOWN_FULL), 0.0),
+        (DIRTY, house(zone(1.0, readable=False)), 60.0),
+        (DIRTY, house(), 60.0),
     ]:
         before = (state, given)
         first = decide(state, given, P, now)
@@ -1675,542 +1518,43 @@ def test_the_input_and_state_are_never_changed_at_a_gate_a_defer_or_a_resume() -
         assert isinstance(first.zones, tuple)
 
 
-# -- item C: the start-up gate ---------------------------------------------------------------------
-#
-# The house starts closed: until every counted zone is readable and settled, and ``start_delay_s``
-# has passed since the gate was armed, it answers DEFER / STARTING (VT decides). Once open it stays
-# open; it is armed again only by a fresh state — a restart, wrong parameters, no clock, or a defer
-# of ``persist_s`` or more. VT stopped leaves the gate as it was.
-
-GATE = HouseState()
-DELAYED = replace(P, start_delay_s=600.0)
-
-
-def test_a_house_with_every_zone_settled_judges_at_once() -> None:
-    decision = run([(0.0, house(zone(1.0), zone(0.0)))], state=GATE)[0]
-    assert (decision.outcome, decision.reason) == (Outcome.HEAT, HouseReason.REQUESTS)
-    assert decision.state == HouseState(heating=True, started=True)
-
-
-def test_a_house_with_a_zone_not_settled_lets_vt_decide_and_arms_the_gate() -> None:
-    decision = run([(0.0, house(zone(1.0), zone(0.0, settled=False)))], state=GATE)[0]
-    assert (decision.outcome, decision.reason) == (Outcome.DEFER, HouseReason.STARTING)
-    assert decision.state == HouseState(armed_since=0.0)
-    assert decision.power_on is False
-    assert [share.settled for share in decision.zones] == [True, False]
-    assert len(decision.zones) == 2
-
-
-@pytest.mark.parametrize("settled", [False, None, "yes", 1, 1.0, 0, "", [True], math.nan])
-def test_only_a_settled_of_true_opens_the_gate(settled: object) -> None:
-    """Negative: anything but ``True`` — a number, text, nothing — is not settled."""
-    decision = run([(0.0, house(zone(1.0, settled=settled), zone(0.0)))], state=GATE)[0]
-    assert (decision.outcome, decision.reason) == (Outcome.DEFER, HouseReason.STARTING)
-    assert decision.state.started is False
-    assert decision.state.heating is False
-    assert [share.settled for share in decision.zones] == [False, True]
-
-
-@pytest.mark.parametrize("readable", [False, None, "yes", 1])
-def test_an_unreadable_zone_keeps_the_gate_closed_though_it_says_settled(readable: object) -> None:
-    """The gate needs ``readable is True`` of every call as well as ``settled``."""
-    given = house(zone(1.0), zone(0.0, readable=readable, settled=True))
-    decision = run([(0.0, given)], state=GATE)[0]
-    assert (decision.outcome, decision.reason) == (Outcome.DEFER, HouseReason.STARTING)
-    assert roles(decision) == [Role.COUNTED, Role.UNREADABLE]
-
-
-def test_the_gate_waits_for_the_last_zone_and_judges_the_step_it_opens() -> None:
-    unsettled = house(zone(1.0), zone(0.0, settled=False))
-    settled = house(zone(1.0), zone(0.0))
-    decisions = run([(0.0, unsettled), (60.0, unsettled), (120.0, settled)], state=GATE)
-    assert outcomes(decisions) == ["defer", "defer", "heat"]
-    assert reasons(decisions) == [HouseReason.STARTING, HouseReason.STARTING, HouseReason.REQUESTS]
-    assert decisions[1].state == HouseState(armed_since=0.0)  # the first step, kept
-    assert decisions[2].state == HouseState(heating=True, started=True)
-
-
-def test_a_house_whose_first_step_is_settled_has_no_resume_delay() -> None:
-    decisions = run([(0.0, house(zone(1.0))), (60.0, house(zone(1.0)))], state=GATE)
-    assert reasons(decisions) == [HouseReason.REQUESTS, HouseReason.REQUESTS]
-
-
-def test_the_start_delay_runs_from_the_arming_and_counts_after_every_zone_is_settled() -> None:
-    settled = house(zone(1.0))
-    steps = [(0.0, settled), (300.0, settled), (599.0, settled), (600.0, settled)]
-    decisions = run(steps, DELAYED, GATE)
-    assert outcomes(decisions) == ["defer", "defer", "defer", "heat"]
-    assert reasons(decisions)[:3] == [HouseReason.STARTING] * 3
-    assert all(d.state == HouseState(armed_since=0.0) for d in decisions[:3])
-    assert decisions[3].state == HouseState(heating=True, started=True)
-
-
-def test_the_start_delay_is_measured_from_the_first_step_not_from_the_last_zone_settling() -> None:
-    unsettled = house(zone(1.0, settled=False))
-    settled = house(zone(1.0))
-    decisions = run(
-        [(0.0, unsettled), (400.0, settled), (599.0, settled), (600.0, settled)], DELAYED, GATE
-    )
-    assert reasons(decisions) == [
-        HouseReason.STARTING,
-        HouseReason.STARTING,
-        HouseReason.STARTING,
-        HouseReason.REQUESTS,
-    ]
-
-
-def test_with_a_delay_an_unsettled_zone_at_the_end_still_holds_the_gate() -> None:
-    unsettled = house(zone(1.0, settled=False))
-    decisions = run([(0.0, house(zone(1.0))), (700.0, unsettled)], DELAYED, GATE)
-    assert reasons(decisions) == [HouseReason.STARTING, HouseReason.STARTING]
-
-
-def test_a_gate_armed_in_the_future_is_armed_again_at_now() -> None:
-    """A clock gone back past the arming: the delay is not measured from a start in the future."""
-    state = HouseState(armed_since=5000.0)
-    decisions = run([(100.0, house(zone(1.0))), (700.0, house(zone(1.0)))], DELAYED, state)
-    assert decisions[0].reason is HouseReason.STARTING
-    assert decisions[0].state == HouseState(armed_since=100.0)
-    assert decisions[1].reason is HouseReason.REQUESTS
-
-
-def test_an_open_gate_stays_open_when_a_zone_is_later_not_settled() -> None:
-    decisions = run(
-        [(0.0, house(zone(1.0))), (60.0, house(zone(1.0), zone(0.0, settled=False)))], state=GATE
-    )
-    assert reasons(decisions) == [HouseReason.REQUESTS, HouseReason.REQUESTS]
-    assert decisions[1].state.started is True
-    assert [share.settled for share in decisions[1].zones] == [True, False]
-
-
-def test_an_open_gate_stays_open_when_a_zone_becomes_unreadable_among_others() -> None:
-    decisions = run(
-        [(0.0, house(zone(1.0))), (60.0, house(zone(1.0), zone(0.0, readable=False)))], state=GATE
-    )
-    assert reasons(decisions) == [HouseReason.REQUESTS, HouseReason.REQUESTS]
-
-
-def test_vt_stopped_during_the_gate_answers_idle_and_leaves_the_gate_as_it_was() -> None:
-    state = HouseState(armed_since=100.0)
-    decision = run([(200.0, house(zone(1.0), allowed=False))], state=state)[0]
-    assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.VT_STOPPED)
-    assert decision.state == HouseState(armed_since=100.0)
-    assert decision.state.started is False
-    never = run([(0.0, house(zone(1.0), allowed=False))], state=GATE)[0]
-    assert never.state == HouseState()
-    open_gate = run([(0.0, house(zone(1.0), allowed=False))], state=HouseState(started=True))[0]
-    assert open_gate.state == STARTED
-
-
-def test_the_gate_is_judged_again_after_vt_is_running_again() -> None:
-    steps = [
-        (0.0, house(zone(1.0, settled=False))),
-        (60.0, house(zone(1.0), allowed=False)),
-        (120.0, house(zone(1.0), zone(0.0, settled=False))),
-        (180.0, house(zone(1.0))),
-    ]
-    decisions = run(steps, state=GATE)
-    assert reasons(decisions) == [
-        HouseReason.STARTING,
-        HouseReason.VT_STOPPED,
-        HouseReason.STARTING,
-        HouseReason.REQUESTS,
-    ]
-    assert decisions[2].state == HouseState(armed_since=0.0)  # armed at the first step still
-
-
-def test_vt_stopped_after_a_long_defer_arms_the_gate_again() -> None:
-    """C-18: VT unknown for an hour (one call not settled), stopped, then running again: a long
-    loss of VT's state is a fresh start, whichever step follows it, so the gate is closed again."""
-    unsettled = house(zone(1.0), zone(0.0, settled=False))
-    steps = [
-        (60.0 * i, house(zone(1.0), zone(0.0, settled=False), allowed=None)) for i in range(61)
-    ]
-    steps += [(3660.0, house(zone(1.0), zone(0.0, settled=False), allowed=False))]
-    steps += [(3720.0, unsettled)]
-    decisions = run(steps)
-    assert set(reasons(decisions)[:61]) == {HouseReason.VT_UNKNOWN}
-    stop, back = decisions[61], decisions[62]
-    assert (stop.outcome, stop.reason) == (Outcome.IDLE, HouseReason.VT_STOPPED)
-    assert stop.state == HouseState()  # the gate is open no more, and nothing is armed yet
-    assert (back.outcome, back.reason) == (Outcome.DEFER, HouseReason.STARTING)
-    assert back.state == HouseState(armed_since=3720.0)
-    assert Role.COUNTED in roles(back)
-    assert [share.settled for share in back.zones] == [True, False]
-
-
-def test_vt_stopped_after_a_long_defer_then_every_zone_settled_judges_at_once() -> None:
-    """The twin: with every call settled the re-armed gate opens at the first running step, and
-    there is no resume delay after VT stopped."""
-    ok = house(zone(1.0))
-    steps = [(60.0 * i, house(zone(1.0), allowed=None)) for i in range(61)]
-    steps += [(3660.0, house(zone(1.0), allowed=False)), (3720.0, ok)]
-    decisions = run(steps)
-    assert (decisions[61].outcome, decisions[61].reason) == (Outcome.IDLE, HouseReason.VT_STOPPED)
-    assert decisions[61].state == HouseState()
-    assert (decisions[62].outcome, decisions[62].reason) == (Outcome.HEAT, HouseReason.REQUESTS)
-    assert decisions[62].state == HouseState(heating=True, started=True)
-
-
-def test_vt_stopped_after_a_long_defer_with_a_start_delay_waits_the_delay_again() -> None:
-    ok = house(zone(1.0))
-    steps = [(0.0, house(zone(1.0), allowed=None)), (400.0, house(zone(1.0), allowed=False))]
-    steps += [(460.0, ok), (1000.0, ok), (1060.0, ok)]
-    decisions = run(steps, DELAYED)
-    assert decisions[1].state == HouseState()
-    assert reasons(decisions)[2:] == [
-        HouseReason.STARTING,  # armed at 460
-        HouseReason.STARTING,  # 540 s
-        HouseReason.REQUESTS,  # 600 s
-    ]
-    assert decisions[2].state == HouseState(armed_since=460.0)
-
-
-def test_vt_stopped_after_a_short_defer_leaves_the_gate_open() -> None:
-    """C-18's twin: a defer shorter than ``persist_s`` before the stop does not lose VT's state:
-    the gate stays open, and the step after is judged, not STARTING."""
-    steps = [
-        (0.0, house(zone(1.0))),
-        (60.0, house(zone(1.0), allowed=None)),
-        (120.0, house(zone(1.0), allowed=None)),
-        (180.0, house(zone(1.0), zone(0.0, settled=False), allowed=False)),
-        (240.0, house(zone(1.0), zone(0.0, settled=False))),
-    ]
-    decisions = run(steps)
-    stop, back = decisions[3], decisions[4]
-    assert (stop.outcome, stop.reason) == (Outcome.IDLE, HouseReason.VT_STOPPED)
-    assert stop.state == HouseState(started=True)
-    assert back.reason is not HouseReason.STARTING
-    assert (back.outcome, back.reason) == (Outcome.HEAT, HouseReason.REQUESTS)
-    assert back.state.started is True
-
-
-@pytest.mark.parametrize(
-    ("stop_at", "armed_again"),
-    [(359.0, False), (360.0, True), (361.0, True), (120.0, False)],
-)
-def test_the_stop_rearms_the_gate_from_a_defer_of_persist_s(
-    stop_at: float, armed_again: bool
-) -> None:
-    """The edge: a defer from 60 s lasting 299 s keeps the gate, one of 300 s re-arms it (the
-    defer's own length is measured to the stop)."""
-    steps = [
-        (0.0, house(zone(1.0))),
-        (60.0, house(zone(1.0), allowed=None)),
-        (stop_at, house(zone(1.0), allowed=False)),
-    ]
-    stop = run(steps)[2]
-    assert (stop.outcome, stop.reason) == (Outcome.IDLE, HouseReason.VT_STOPPED)
-    if armed_again:
-        assert stop.state == HouseState()
-    else:
-        assert stop.state == HouseState(started=True)
-
-
-def test_the_stop_after_a_defer_of_a_persistence_of_zero_rearms_the_gate() -> None:
-    """No persistence: any defer is a long one."""
-    params = replace(P, persist_s=0.0)
-    steps = [
-        (0.0, house(zone(1.0))),
-        (60.0, house(zone(1.0), allowed=None)),
-        (120.0, house(zone(1.0), allowed=False)),
-    ]
-    assert run(steps, params)[2].state == HouseState()
-
-
-def test_the_stop_with_a_defer_started_in_the_future_rearms_the_gate() -> None:
-    """A clock gone back: a defer that began after now is not a short one."""
-    state = HouseState(started=True, armed_since=7.0, deferred_since=5000.0)
-    stop = run([(100.0, house(zone(1.0), allowed=False))], state=state)[0]
-    assert stop.reason is HouseReason.VT_STOPPED
-    assert stop.state == HouseState()
-
-
-def test_the_stop_with_no_defer_leaves_the_gate_as_it_was() -> None:
-    state = HouseState(started=True, armed_since=7.0)
-    stop = run([(100.0, house(zone(1.0), allowed=False))], state=state)[0]
-    assert stop.state == state
-    armed = HouseState(armed_since=7.0)
-    assert run([(100.0, house(zone(1.0), allowed=False))], state=armed)[0].state == armed
-
-
-def test_the_stop_after_a_long_defer_in_the_gate_clears_the_arming() -> None:
-    """The arming is lost with the rest: the gate is armed again at the next judged step."""
-    state = HouseState(armed_since=7.0, deferred_since=10.0)
-    stop = run([(1000.0, house(zone(1.0), allowed=False))], state=state)[0]
-    assert stop.state == HouseState()
-    nxt = run([(1060.0, house(zone(1.0), zone(0.0, settled=False)))], state=stop.state)[0]
-    assert nxt.state == HouseState(armed_since=1060.0)
-
-
-@pytest.mark.parametrize(("back", "kept"), [(359.0, True), (360.0, False)])
-def test_a_short_defer_during_the_gate_keeps_the_arming_and_a_long_one_clears_it(
-    back: float, kept: bool
-) -> None:
-    """With a 600-s delay: unknown VT for 299 s keeps the arming (the delay runs on from 0), for
-    300 s starts the delay afresh from the step back."""
-    settled = house(zone(1.0))
-    steps = [
-        (0.0, settled),
-        (60.0, house(zone(1.0), allowed=None)),
-        (back, settled),
-        (600.0, settled),
-        (960.0, settled),
-    ]
-    decisions = run(steps, DELAYED, GATE)
-    assert decisions[1].reason is HouseReason.VT_UNKNOWN
-    assert decisions[1].state == HouseState(armed_since=0.0, deferred_since=60.0)
-    assert decisions[2].reason is HouseReason.STARTING
-    assert decisions[2].state == HouseState(armed_since=0.0 if kept else back)
-    if kept:
-        assert decisions[3].reason is HouseReason.REQUESTS  # 600 s since 0
-    else:
-        assert decisions[3].reason is HouseReason.STARTING
-        assert decisions[4].reason is HouseReason.REQUESTS  # 600 s since 360
-
-
-def test_after_a_defer_of_the_persistence_the_gate_is_armed_again_with_a_zone_not_settled() -> None:
-    steps = [
-        (0.0, house(zone(1.0))),
-        (60.0, house(zone(1.0), allowed=None)),
-        (360.0, house(zone(1.0), zone(0.0, settled=False))),
-    ]
-    decisions = run(steps)
-    assert reasons(decisions) == [
-        HouseReason.REQUESTS,
-        HouseReason.VT_UNKNOWN,
-        HouseReason.STARTING,
-    ]
-    assert decisions[2].state == HouseState(armed_since=360.0)
-
-
-def test_after_a_defer_of_the_persistence_the_gate_with_every_zone_settled_opens_at_once() -> None:
-    """…and that step answers RESUMING: the judged state is the fresh one (the call dropped)."""
-    steps = [
-        (0.0, house(zone(1.0))),
-        (60.0, house(zone(1.0), allowed=None)),
-        (360.0, house(zone(1.0))),
-        (660.0, house(zone(1.0))),
-    ]
-    decisions = run(steps)
-    assert reasons(decisions) == [
-        HouseReason.REQUESTS,
-        HouseReason.VT_UNKNOWN,
-        HouseReason.RESUMING,
-        HouseReason.REQUESTS,
-    ]
-    assert decisions[2].state == HouseState(heating=True, started=True, resume_since=360.0)
-
-
-def test_after_a_short_defer_a_zone_not_settled_does_not_close_the_gate() -> None:
-    steps = [
-        (0.0, house(zone(1.0))),
-        (60.0, house(zone(1.0), allowed=None)),
-        (359.0, house(zone(1.0), zone(0.0, settled=False))),
-    ]
-    decisions = run(steps)
-    assert reasons(decisions)[2] is HouseReason.RESUMING
-    assert decisions[2].state.started is True
-
-
 @pytest.mark.parametrize("which", ["params", "clock"])
-def test_wrong_parameters_or_no_clock_clear_the_gate_and_the_next_step_arms_it_afresh(
+def test_wrong_parameters_or_no_clock_clear_the_state_and_the_next_step_answers_at_once(
     which: str,
 ) -> None:
-    started = HouseState(heating=True, started=True)
+    """There is no gate to arm afresh and no delay to run: after the one place that still defers,
+    the very next judged step answers heat or no heat."""
+    held = HouseState(heating=True)
     if which == "params":
-        bad = decide(started, house(zone(1.0)), replace(P, start_delay_s=-1.0), 100.0)
+        bad = decide(held, house(zone(1.0)), replace(P, call_on=0.5), 100.0)
         assert bad.reason is HouseReason.BAD_PARAMS
     else:
-        bad = decide(started, house(zone(1.0)), P, math.nan)
+        bad = decide(held, house(zone(1.0)), P, math.nan)
         assert bad.reason is HouseReason.NO_CLOCK
+    assert bad.outcome is Outcome.DEFER
     assert bad.state == HouseState()
     assert bad.zones == ()
-    after = decide(bad.state, house(zone(1.0, settled=False)), P, 160.0)
-    assert (after.outcome, after.reason) == (Outcome.DEFER, HouseReason.STARTING)
-    assert after.state == HouseState(armed_since=160.0)
+    after = decide(bad.state, house(zone(1.0)), P, 160.0)
+    assert (after.outcome, after.reason) == (Outcome.HEAT, HouseReason.REQUESTS)
 
 
-def test_during_starting_the_shares_still_say_what_each_zone_would_ask() -> None:
+def test_with_an_unknown_opening_the_shares_still_say_what_each_zone_asks() -> None:
+    """ "No heat" for an unknown opening still explains itself: the roles, the reasons, the sums."""
     given = house(
-        zone(1.0, weight=2.0, settled=False, reason=Reason.WAITED),
+        zone(1.0, weight=2.0, open=False, opening_known=False, reason=Reason.WAITED),
         zone(0.5, open=False, reason=Reason.PARTIAL_SHORTFALL),
         zone(0.0),
     )
-    decision = run([(0.0, given)], state=GATE)[0]
-    assert decision.reason is HouseReason.STARTING
-    assert roles(decision) == [Role.COUNTED, Role.CLOSED, Role.QUIET]
-    assert [share.settled for share in decision.zones] == [False, True, True]
+    decision = run([(0.0, given)])[0]
+    assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.OPENING_UNKNOWN)
+    assert roles(decision) == [Role.OPENING_UNKNOWN, Role.CLOSED, Role.QUIET]
     assert [share.reason for share in decision.zones] == [
         Reason.WAITED,
         Reason.PARTIAL_SHORTFALL,
         Reason.NONE,
     ]
-    assert decision.weighted == 2.0
-
-
-# -- item C: the resume delay ---------------------------------------------------------------------
-
-DEFERS = {
-    "vt_unknown": (house(zone(1.0), allowed=None), HouseReason.VT_UNKNOWN),
-    "no_zone_data": (house(zone(1.0, readable=False)), HouseReason.NO_ZONE_DATA),
-    "opening_unknown": (house(UNKNOWN_FULL), HouseReason.OPENING_UNKNOWN),
-}
-
-
-@pytest.mark.parametrize("name", list(DEFERS))
-def test_after_a_defer_for_want_of_data_the_plugin_judges_but_answers_resuming_for_persist_s(
-    name: str,
-) -> None:
-    """A single defer step at 60, the next at 120: ``RESUMING`` at 120 and at 419 (the delay counts
-    from the first judged step), the plugin's own answer at 420."""
-    given, why = DEFERS[name]
-    ok = house(zone(1.0))
-    steps = [(0.0, ok), (60.0, given), *[(t, ok) for t in (120.0, 180.0, 300.0, 419.0, 420.0)]]
-    decisions = run(steps)
-    assert decisions[1].reason is why
-    assert outcomes(decisions) == ["heat", "defer", "defer", "defer", "defer", "defer", "heat"]
-    assert reasons(decisions)[2:6] == [HouseReason.RESUMING] * 4
-    assert decisions[2].state == HouseState(heating=True, started=True, resume_since=120.0)
-    assert decisions[5].state == HouseState(heating=True, started=True, resume_since=120.0)
-    assert decisions[6].reason is HouseReason.REQUESTS
-    assert decisions[6].state == HouseState(heating=True, started=True)
-
-
-@pytest.mark.parametrize("name", list(DEFERS))
-def test_a_resuming_house_has_judged_so_its_shares_and_sums_are_the_judged_ones(name: str) -> None:
-    given, _ = DEFERS[name]
-    ok = house(zone(1.0), zone(0.0))
-    decisions = run([(0.0, ok), (60.0, given), (120.0, ok)])
-    assert decisions[2].reason is HouseReason.RESUMING
-    assert decisions[2].weighted == 1.0
-    assert roles(decisions[2]) == [Role.COUNTED, Role.QUIET]
-
-
-def test_a_new_defer_inside_the_resume_delay_restarts_it_from_the_next_judged_step() -> None:
-    ok = house(zone(1.0))
-    steps = [
-        (0.0, ok),
-        (60.0, house(zone(1.0), allowed=None)),
-        (120.0, ok),  # RESUMING from 120
-        (200.0, house(zone(1.0), allowed=None)),  # a new defer
-        (260.0, ok),  # RESUMING from 260
-        (559.0, ok),
-        (560.0, ok),
-    ]
-    decisions = run(steps)
-    assert reasons(decisions) == [
-        HouseReason.REQUESTS,
-        HouseReason.VT_UNKNOWN,
-        HouseReason.RESUMING,
-        HouseReason.VT_UNKNOWN,
-        HouseReason.RESUMING,
-        HouseReason.RESUMING,
-        HouseReason.REQUESTS,
-    ]
-    assert decisions[3].state.resume_since is None
-    assert decisions[4].state.resume_since == 260.0
-
-
-def test_without_a_persistence_there_is_no_resume_delay() -> None:
-    instant = replace(P, persist_s=0.0)
-    ok = house(zone(1.0))
-    decisions = run([(0.0, ok), (60.0, house(zone(1.0), allowed=None)), (61.0, ok)], instant)
-    assert reasons(decisions) == [
-        HouseReason.REQUESTS,
-        HouseReason.VT_UNKNOWN,
-        HouseReason.REQUESTS,
-    ]
-
-
-def test_a_resuming_house_carries_the_power_criterion_it_has_judged() -> None:
-    steps = [
-        (0.0, pz(0.5)),
-        (300.0, pz(0.5)),
-        (360.0, pz(0.5, allowed=None)),
-        (420.0, pz(0.5)),
-        (719.0, pz(0.5)),
-        (720.0, pz(0.5)),
-    ]
-    decisions = run(steps, POWER)
-    assert reasons(decisions) == [
-        HouseReason.NO_REQUESTS,
-        HouseReason.POWER,
-        HouseReason.VT_UNKNOWN,
-        HouseReason.RESUMING,
-        HouseReason.RESUMING,
-        HouseReason.POWER,
-    ]
-    assert decisions[3].power_on is True
-    assert decisions[3].state.power is True
-    assert decisions[3].power_w == pytest.approx(1000.0)
-    assert roles(decisions[3]) == [Role.POWER_ONLY]
-
-
-def test_there_is_no_resume_delay_after_the_gate() -> None:
-    unsettled = house(zone(1.0, settled=False))
-    decisions = run([(0.0, unsettled), (60.0, unsettled), (120.0, house(zone(1.0)))], state=GATE)
-    assert reasons(decisions) == [
-        HouseReason.STARTING,
-        HouseReason.STARTING,
-        HouseReason.REQUESTS,
-    ]
-
-
-def test_there_is_no_resume_delay_after_vt_was_stopped() -> None:
-    ok = house(zone(1.0))
-    decisions = run([(0.0, ok), (60.0, house(zone(1.0), allowed=False)), (120.0, ok)])
-    assert reasons(decisions) == [
-        HouseReason.REQUESTS,
-        HouseReason.VT_STOPPED,
-        HouseReason.REQUESTS,
-    ]
-
-
-def test_a_resume_start_in_the_future_restarts_the_delay_at_now() -> None:
-    """A clock gone back: the delay is not measured from a start that has not happened yet."""
-    state = HouseState(heating=True, started=True, resume_since=5000.0)
-    ok = house(zone(1.0))
-    decisions = run([(100.0, ok), (399.0, ok), (400.0, ok)], state=state)
-    assert reasons(decisions) == [HouseReason.RESUMING, HouseReason.RESUMING, HouseReason.REQUESTS]
-    assert decisions[0].state.resume_since == 100.0
-
-
-def test_a_resume_start_in_the_past_is_kept() -> None:
-    state = HouseState(heating=True, started=True, resume_since=100.0)
-    ok = house(zone(1.0))
-    decisions = run([(399.0, ok), (400.0, ok)], state=state)
-    assert reasons(decisions) == [HouseReason.RESUMING, HouseReason.REQUESTS]
-    assert decisions[0].state.resume_since == 100.0
-    assert decisions[1].state == HouseState(heating=True, started=True)
-
-
-def test_a_longer_persistence_lengthens_the_resume_delay() -> None:
-    slow = replace(P, persist_s=900.0)
-    ok = house(zone(1.0))
-    decisions = run(
-        [
-            (0.0, ok),
-            (60.0, house(zone(1.0), allowed=None)),
-            (120.0, ok),
-            (1019.0, ok),
-            (1020.0, ok),
-        ],
-        slow,
-    )
-    assert reasons(decisions)[2:] == [
-        HouseReason.RESUMING,
-        HouseReason.RESUMING,
-        HouseReason.REQUESTS,
-    ]
-
-
-def test_a_defer_that_keeps_idle_answers_resuming_too() -> None:
-    """The delay hides the plugin's idle as well as its heat: VT decides for ``persist_s``."""
-    quiet = house(zone(0.0))
-    decisions = run([(0.0, quiet), (60.0, house(zone(0.0), allowed=None)), (120.0, quiet)])
-    assert (decisions[2].outcome, decisions[2].reason) == (Outcome.DEFER, HouseReason.RESUMING)
-    assert decisions[2].state == HouseState(started=True, resume_since=120.0)
+    assert [share.asked for share in decision.zones] == [2.0, 0.5, 0.0]
+    assert decision.weighted == 0.0
 
 
 # -- item C: the explanation (the shares) ----------------------------------------------------------
@@ -2285,7 +1629,6 @@ def test_each_zone_has_a_share_with_its_role_and_its_numbers(name: str) -> None:
     assert share.asked == pytest.approx(asked)
     assert share.weighted == pytest.approx(weighted)
     assert share.power_w == pytest.approx(power_w)
-    assert share.settled is True
     assert share.reason is Reason.NONE
 
 
@@ -2339,20 +1682,14 @@ def test_a_share_has_no_reason_where_the_zone_gives_none_of_the_enum(reason: obj
     assert decision.outcome is Outcome.HEAT
 
 
-@pytest.mark.parametrize("settled", [True, False, None, "yes", 1])
-def test_a_share_is_settled_only_for_true(settled: object) -> None:
-    decision = run([(0.0, house(zone(1.0, settled=settled)))])[0]
-    assert decision.zones[0].settled is (settled is True)
-    assert decision.outcome is Outcome.HEAT  # B's open gate: settling is not a request
-
-
 @pytest.mark.parametrize("calls", [(), (zone(1.0),)], ids=["no_zone", "one_zone"])
 def test_there_are_no_shares_when_parameters_or_the_clock_are_wrong(
     calls: tuple[ZoneCall, ...],
 ) -> None:
-    bad = decide(STARTED, house(*calls), replace(P, call_on=0.5), 0.0)
-    no_clock = decide(STARTED, house(*calls), P, math.nan)
+    bad = decide(FRESH, house(*calls), replace(P, call_on=0.5), 0.0)
+    no_clock = decide(FRESH, house(*calls), P, math.nan)
     for decision in (bad, no_clock):
+        assert decision.outcome is Outcome.DEFER
         assert decision.zones == ()
         assert decision.power_on is False
 
@@ -2360,27 +1697,26 @@ def test_there_are_no_shares_when_parameters_or_the_clock_are_wrong(
 def test_the_shares_are_present_whenever_the_plugin_has_read_the_zones() -> None:
     quiet = zone(0.0)
     cases = {
-        HouseReason.VT_STOPPED: (house(quiet, allowed=False), STARTED),
-        HouseReason.VT_UNKNOWN: (house(quiet, allowed=None), STARTED),
-        HouseReason.NO_ZONE_DATA: (house(zone(0.0, readable=False)), STARTED),
-        HouseReason.STARTING: (house(zone(0.0, settled=False)), GATE),
-        HouseReason.RESUMING: (house(quiet), replace(STARTED, deferred_since=0.0)),
-        HouseReason.OPENING_UNKNOWN: (house(UNKNOWN_FULL), STARTED),
-        HouseReason.NO_OPENING: (house(CLOSED_FULL), STARTED),
-        HouseReason.NO_REQUESTS: (house(quiet), STARTED),
-        HouseReason.REQUESTS: (house(zone(1.0)), STARTED),
+        HouseReason.NO_ZONE_DATA: house(zone(0.0, readable=False)),
+        HouseReason.OPENING_UNKNOWN: house(UNKNOWN_FULL),
+        HouseReason.NO_OPENING: house(CLOSED_FULL),
+        HouseReason.NO_REQUESTS: house(quiet),
+        HouseReason.REQUESTS: house(zone(1.0)),
     }
-    for why, (given, state) in cases.items():
-        decision = decide(state, given, P, 60.0)
+    for why, given in cases.items():
+        decision = decide(FRESH, given, P, 60.0)
         assert decision.reason is why
         assert len(decision.zones) == len(given.zones), why
 
 
-def test_the_shares_of_a_decision_the_house_could_not_make_still_sum_to_its_sums() -> None:
-    given = house(zone(1.0, weight=2.0), zone(0.5, power_demand=0.5, power_w=2000.0), allowed=None)
+def test_the_shares_of_a_house_with_an_unknown_opening_still_sum_to_its_sums() -> None:
+    given = house(
+        zone(1.0, weight=2.0, open=False, opening_known=False),
+        zone(0.5, power_demand=0.5, power_w=2000.0),
+    )
     decision = run([(0.0, given)], POWER)[0]
-    assert decision.reason is HouseReason.VT_UNKNOWN
+    assert decision.reason is HouseReason.OPENING_UNKNOWN
     assert sum(share.weighted for share in decision.zones) == pytest.approx(decision.weighted)
     assert sum(share.power_w for share in decision.zones) == pytest.approx(decision.power_w)
-    assert decision.weighted == pytest.approx(2.5)
+    assert decision.weighted == pytest.approx(0.5)
     assert decision.power_w == pytest.approx(1000.0)

@@ -58,7 +58,6 @@ def result(demand: Any = 0.0, blocked: Block | None = None, request: Any = 0.0) 
         shortfall=None,
         power_demand=0.0,
         waiting_s=0.0,
-        settled=True,
         state=ZoneState(),
     )
 
