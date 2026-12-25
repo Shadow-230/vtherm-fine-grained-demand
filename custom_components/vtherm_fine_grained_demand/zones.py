@@ -496,17 +496,17 @@ def _regulated_valve_open(runtime: object) -> bool:
     climates to report heating, and some report idle while VT holds their valve open (VT's issue
     2322, open at 13.0.2). Its ``hvac_action`` follows the valve there, and on any other
     thermostat over climates it says what ``is_device_active`` says. A thermostat with relays or
-    valves of its own is left to ``is_device_active``. Raises when VT's properties do."""
-    if getattr(runtime, "valve_diagnostics", ()) or ():
+    valves of its own is left to ``is_device_active``, and so is one whose properties raise."""
+    if _optional(runtime, "valve_diagnostics"):
         return False
-    diagnostics = getattr(runtime, "underlying_diagnostics", None)
+    diagnostics = _optional(runtime, "underlying_diagnostics")
     if not isinstance(diagnostics, tuple):
         return False
     running = any(
         _mode_text(getattr(diagnostic, "observed_hvac_mode", None)) not in (None, "off")
         for diagnostic in diagnostics
     )
-    return running and _mode_text(getattr(runtime, "hvac_action", None)) == "heating"
+    return running and _mode_text(_optional(runtime, "hvac_action")) == "heating"
 
 
 def read_zone(hass: HomeAssistant, link: ZoneLink | None, now: datetime) -> ZoneRaw:

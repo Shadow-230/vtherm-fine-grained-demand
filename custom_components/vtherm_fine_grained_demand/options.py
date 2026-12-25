@@ -661,9 +661,3 @@ def restore_advanced(options: Mapping[str, Any]) -> dict[str, Any]:
             if isinstance(group, dict):
                 group.pop(item.name, None)
     return _shaped(result)
-
-
-def meaningful(options: Mapping[str, Any]) -> dict[str, Any]:
-    """The options without the level: what decides a restart (the level changes only what the
-    forms show)."""
-    return {key: value for key, value in options.items() if key != LEVEL}

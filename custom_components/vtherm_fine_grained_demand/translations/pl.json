@@ -46,7 +46,7 @@
           "alone": "Strefy, które mogą same uruchomić kocioł"
         },
         "data_description": {
-          "alone": "Zaznaczona strefa liczy się podwójnie: jej częściowe żądanie (umiarkowane niedogrzanie; trwałe zapotrzebowanie, gdy ta reguła jest włączona) liczy się jak jedno pełne żądanie, które samo uruchamia kocioł przy standardowym progu wezwania (jedno pełne żądanie). Ryzyko: uruchomienia przy małym obciążeniu (krótkie cykle pracy kotła); zaznacz tylko strefę, która inaczej się nie dogrzeje."
+          "alone": "Zaznaczona strefa liczy się podwójnie: jej częściowe żądanie (umiarkowane niedogrzanie; trwałe zapotrzebowanie, gdy ta reguła jest włączona) liczy się jak jedno pełne żądanie, które samo uruchamia kocioł przy standardowym progu wezwania (jedno pełne żądanie). Ryzyko: uruchomienia przy małym obciążeniu (krótkie cykle pracy kotła); zaznacz tylko strefę, która inaczej się nie dogrzeje. Niezaznaczona strefa też może uruchomić kocioł: gdy jej zawór jest prawie w pełni otwarty albo po 10 minutach niedogrzania o 0,3 °C (przy ustawieniach standardowych)."
         }
       },
       "when": {
@@ -108,7 +108,7 @@
           "call_persist_s": "Utrzymanie domu (s)"
         },
         "data_description": {
-          "call_on": "Kocioł jest wzywany, gdy żądania stref sumują się do tej wartości: pełne żądanie liczy się 1, częściowe ½, podwójnie dla strefy, która może sama uruchomić kocioł. Wyżej: mniej wezwań; zimna strefa może czekać na inne.",
+          "call_on": "Kocioł jest wzywany, gdy żądania stref sumują się do tej wartości: pełne żądanie liczy się 1, częściowe ½, podwójnie dla strefy, która może sama uruchomić kocioł. Wyżej: mniej wezwań; zimna strefa może czekać na inne. Powyżej 1 jedna zimna strefa może sama nigdy nie dostać ciepła, a powyżej 2 nawet taka, która może sama uruchomić kocioł.",
           "call_off": "Musi być niższe niż wartość powyżej. 0: wezwanie kończy się dopiero, gdy żadna otwarta strefa nie prosi; wyżej: wezwanie kończy się, choć niektóre strefy jeszcze proszą częściowo, więcej startów.",
           "call_persist_s": "Jak długo zmiana kryterium mocy musi się utrzymać, zanim zostanie uwzględniona. Krótko: kryterium mocy może się włączać i wyłączać w kółko; długo: reaguje później. Nie służy do niczego innego."
         }
@@ -164,8 +164,9 @@
               "held": "Strefy wciąż proszą o ciepło (zapotrzebowanie nie spadło jeszcze poniżej progu zakończenia)",
               "power": "Kryterium mocy",
               "no_requests": "Żadna strefa nie prosi o ciepło",
-              "no_opening": "Strefy proszą o ciepło, ale żadna nie jest naprawdę otwarta",
-              "no_zone_data": "Żadnej strefy nie da się odczytać: nie grzać",
+              "too_weak": "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł",
+              "no_opening": "Strefy proszą o ciepło, ale żadna nie jest otwarta albo jest otwarta zbyt krótko",
+              "no_zone_data": "Brak danych z jakiejkolwiek strefy: nie grzać",
               "no_clock": "Brak zegara, którego można użyć",
               "bad_params": "Ustawień nie da się użyć",
               "opening_unknown": "Strefa prosi o ciepło, ale nie wiadomo, czy jest otwarta: nie grzać",
@@ -176,7 +177,7 @@
           "control": {
             "name": "Sterowanie",
             "state": {
-              "active": "Versatile Thermostat słucha wtyczki",
+              "active": "Versatile Thermostat pyta wtyczkę",
               "waiting": "Czekanie, aż Versatile Thermostat zapyta wtyczkę",
               "unsupported": "Ten Versatile Thermostat nie umie zapytać wtyczki",
               "taken": "W Versatile Thermostat decyduje inna wtyczka",
@@ -191,7 +192,7 @@
             }
           },
           "vt_boiler": {
-            "name": "Ostatnia komenda kotła w Versatile Thermostat",
+            "name": "Komenda kotła przed ostatnim pytaniem Versatile Thermostat",
             "state": {
               "on": "Włączony",
               "off": "Wyłączony"
@@ -284,6 +285,7 @@
             "state": {
               "counted": "Liczona",
               "power_only": "Liczona tylko przez kryterium mocy",
+              "opening": "Prosi o ciepło, zawór dopiero się otworzył: policzy się po krótkiej chwili",
               "closed": "Prosi o ciepło, ale jest zamknięta",
               "opening_unknown": "Prosi o ciepło; nie wiadomo, czy jest otwarta",
               "quiet": "Nic nie wnosi",
@@ -383,6 +385,7 @@
           }
         },
         "error": {
+          "thresholds_not_known": "Progów Versatile Thermostat nie da się teraz odczytać. Spróbuj ponownie, gdy będzie działał.",
           "thresholds_not_found": "Nie znaleziono liczby aktywnych urządzeń kotła centralnego Versatile Thermostat albo jest wyłączona. Ustaw próg w Versatile Thermostat samodzielnie.",
           "thresholds_not_taken": "Versatile Thermostat nie przyjął nowej wartości. Spróbuj ponownie albo ustaw próg w Versatile Thermostat samodzielnie."
         }
@@ -479,7 +482,7 @@
           "alone": "Strefy, które mogą same uruchomić kocioł"
         },
         "data_description": {
-          "alone": "Zaznaczona strefa liczy się podwójnie: jej częściowe żądanie (umiarkowane niedogrzanie; trwałe zapotrzebowanie, gdy ta reguła jest włączona) liczy się jak jedno pełne żądanie, które samo uruchamia kocioł przy standardowym progu wezwania (jedno pełne żądanie). Ryzyko: uruchomienia przy małym obciążeniu (krótkie cykle pracy kotła); zaznacz tylko strefę, która inaczej się nie dogrzeje."
+          "alone": "Zaznaczona strefa liczy się podwójnie: jej częściowe żądanie (umiarkowane niedogrzanie; trwałe zapotrzebowanie, gdy ta reguła jest włączona) liczy się jak jedno pełne żądanie, które samo uruchamia kocioł przy standardowym progu wezwania (jedno pełne żądanie). Ryzyko: uruchomienia przy małym obciążeniu (krótkie cykle pracy kotła); zaznacz tylko strefę, która inaczej się nie dogrzeje. Niezaznaczona strefa też może uruchomić kocioł: gdy jej zawór jest prawie w pełni otwarty albo po 10 minutach niedogrzania o 0,3 °C (przy ustawieniach standardowych)."
         }
       },
       "when": {
@@ -541,7 +544,7 @@
           "call_persist_s": "Utrzymanie domu (s)"
         },
         "data_description": {
-          "call_on": "Kocioł jest wzywany, gdy żądania stref sumują się do tej wartości: pełne żądanie liczy się 1, częściowe ½, podwójnie dla strefy, która może sama uruchomić kocioł. Wyżej: mniej wezwań; zimna strefa może czekać na inne.",
+          "call_on": "Kocioł jest wzywany, gdy żądania stref sumują się do tej wartości: pełne żądanie liczy się 1, częściowe ½, podwójnie dla strefy, która może sama uruchomić kocioł. Wyżej: mniej wezwań; zimna strefa może czekać na inne. Powyżej 1 jedna zimna strefa może sama nigdy nie dostać ciepła, a powyżej 2 nawet taka, która może sama uruchomić kocioł.",
           "call_off": "Musi być niższe niż wartość powyżej. 0: wezwanie kończy się dopiero, gdy żadna otwarta strefa nie prosi; wyżej: wezwanie kończy się, choć niektóre strefy jeszcze proszą częściowo, więcej startów.",
           "call_persist_s": "Jak długo zmiana kryterium mocy musi się utrzymać, zanim zostanie uwzględniona. Krótko: kryterium mocy może się włączać i wyłączać w kółko; długo: reaguje później. Nie służy do niczego innego."
         }
@@ -597,7 +600,7 @@
         "boiler_not_configured": "Jego kocioł centralny: brak ustawionego polecenia — Versatile Thermostat nie może przełączać kotła.",
         "boiler_command_missing": "Jego kocioł centralny: brakuje jednej z dwóch komend, włączenia lub wyłączenia — Versatile Thermostat może przełączać kocioł tylko w jedną stronę.",
         "boiler_found": "Jego kocioł centralny: znaleziony, z obiema komendami.",
-        "decider_ready": "Wtyczka decyduje o kotle: Versatile Thermostat ją pyta.",
+        "decider_ready": "Versatile Thermostat pyta tę wtyczkę o kocioł.",
         "decider_unsupported": "Ta wersja Versatile Thermostat nie umie zapytać wtyczki o kocioł, więc decydują jego progi. Zaktualizuj Versatile Thermostat.",
         "decider_taken": "O kotle decyduje już inna wtyczka: ta do niego nie sięga.",
         "decider_waiting": "Versatile Thermostat jeszcze nie zapytał wtyczki o kocioł.",

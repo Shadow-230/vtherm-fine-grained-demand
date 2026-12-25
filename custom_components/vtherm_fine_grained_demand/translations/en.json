@@ -46,7 +46,7 @@
           "alone": "Zones that may start the boiler alone"
         },
         "data_description": {
-          "alone": "A ticked zone counts double: its partial request (a moderate shortfall; a lasting demand when that rule is on) counts as one full request, which starts the boiler alone at the standard call level (one full request). Risk: starts for a small load (short burns); tick only a zone that does not get warm otherwise."
+          "alone": "A ticked zone counts double: its partial request (a moderate shortfall; a lasting demand when that rule is on) counts as one full request, which starts the boiler alone at the standard call level (one full request). Risk: starts for a small load (short burns); tick only a zone that does not get warm otherwise. A zone that is not ticked can start the boiler too: with its valve almost fully open, or after 10 minutes 0.3 °C short of its setpoint (at the standard settings)."
         }
       },
       "when": {
@@ -108,7 +108,7 @@
           "call_persist_s": "House hold (s)"
         },
         "data_description": {
-          "call_on": "The boiler is called once the zones' requests add up to this: a full request counts 1, a partial ½, double for a zone that may start alone. Higher: fewer calls; a cold zone may wait for others.",
+          "call_on": "The boiler is called once the zones' requests add up to this: a full request counts 1, a partial ½, double for a zone that may start alone. Higher: fewer calls; a cold zone may wait for others. Above 1, one cold zone alone may never get heat; above 2, not even one that may start alone.",
           "call_off": "Must be below the value above. 0: the call ends only when no open zone asks; higher: the call ends while some zones still ask partly, more starts.",
           "call_persist_s": "How long a change of the power criterion must hold before it counts. Short: the power criterion may flicker on and off; long: it reacts later. It has no other use."
         }
@@ -164,8 +164,9 @@
               "held": "Still asking (not yet below the stop level)",
               "power": "The power criterion",
               "no_requests": "No zone asks",
-              "no_opening": "Zones ask, but none is really open",
-              "no_zone_data": "No zone can be read: no heat",
+              "too_weak": "Zones ask, but too weakly to call the boiler",
+              "no_opening": "Zones ask, but none is open, or not long enough yet",
+              "no_zone_data": "No zone to go by: no heat",
               "no_clock": "No usable clock",
               "bad_params": "The settings cannot be used",
               "opening_unknown": "A zone asks, but whether it is open is not known: no heat",
@@ -176,7 +177,7 @@
           "control": {
             "name": "Control",
             "state": {
-              "active": "Versatile Thermostat follows the plugin",
+              "active": "Versatile Thermostat asks the plugin",
               "waiting": "Waiting for Versatile Thermostat to ask the plugin",
               "unsupported": "This Versatile Thermostat cannot ask the plugin",
               "taken": "Another plugin decides in Versatile Thermostat",
@@ -191,7 +192,7 @@
             }
           },
           "vt_boiler": {
-            "name": "Versatile Thermostat's last boiler command",
+            "name": "Boiler command before Versatile Thermostat's last question",
             "state": {
               "on": "On",
               "off": "Off"
@@ -284,6 +285,7 @@
             "state": {
               "counted": "Counted",
               "power_only": "Counted by power only",
+              "opening": "Asks, its valve has just opened: counts after a short delay",
               "closed": "Asks, but is closed",
               "opening_unknown": "Asks; opening not known",
               "quiet": "Adds nothing",
@@ -383,6 +385,7 @@
           }
         },
         "error": {
+          "thresholds_not_known": "Versatile Thermostat's thresholds cannot be read now. Try again when it is running.",
           "thresholds_not_found": "The number of active devices of Versatile Thermostat's central boiler was not found, or it is disabled. Set a threshold in Versatile Thermostat yourself.",
           "thresholds_not_taken": "Versatile Thermostat did not take the new value. Try again, or set a threshold in Versatile Thermostat yourself."
         }
@@ -479,7 +482,7 @@
           "alone": "Zones that may start the boiler alone"
         },
         "data_description": {
-          "alone": "A ticked zone counts double: its partial request (a moderate shortfall; a lasting demand when that rule is on) counts as one full request, which starts the boiler alone at the standard call level (one full request). Risk: starts for a small load (short burns); tick only a zone that does not get warm otherwise."
+          "alone": "A ticked zone counts double: its partial request (a moderate shortfall; a lasting demand when that rule is on) counts as one full request, which starts the boiler alone at the standard call level (one full request). Risk: starts for a small load (short burns); tick only a zone that does not get warm otherwise. A zone that is not ticked can start the boiler too: with its valve almost fully open, or after 10 minutes 0.3 °C short of its setpoint (at the standard settings)."
         }
       },
       "when": {
@@ -541,7 +544,7 @@
           "call_persist_s": "House hold (s)"
         },
         "data_description": {
-          "call_on": "The boiler is called once the zones' requests add up to this: a full request counts 1, a partial ½, double for a zone that may start alone. Higher: fewer calls; a cold zone may wait for others.",
+          "call_on": "The boiler is called once the zones' requests add up to this: a full request counts 1, a partial ½, double for a zone that may start alone. Higher: fewer calls; a cold zone may wait for others. Above 1, one cold zone alone may never get heat; above 2, not even one that may start alone.",
           "call_off": "Must be below the value above. 0: the call ends only when no open zone asks; higher: the call ends while some zones still ask partly, more starts.",
           "call_persist_s": "How long a change of the power criterion must hold before it counts. Short: the power criterion may flicker on and off; long: it reacts later. It has no other use."
         }
@@ -597,7 +600,7 @@
         "boiler_not_configured": "Its central boiler: no command set — Versatile Thermostat cannot switch the boiler.",
         "boiler_command_missing": "Its central boiler: one of its two commands, on or off, is missing — Versatile Thermostat can switch the boiler in one direction only.",
         "boiler_found": "Its central boiler: found, with both commands.",
-        "decider_ready": "The plugin decides about the boiler: Versatile Thermostat asks it.",
+        "decider_ready": "Versatile Thermostat asks this plugin about the boiler.",
         "decider_unsupported": "This version of Versatile Thermostat cannot ask the plugin about the boiler, so its thresholds decide. Update Versatile Thermostat.",
         "decider_taken": "Another plugin already decides about the boiler: this one does not reach it.",
         "decider_waiting": "Versatile Thermostat has not asked the plugin about the boiler yet.",

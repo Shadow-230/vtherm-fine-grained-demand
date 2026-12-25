@@ -88,7 +88,8 @@ class FakeRuntime:
     it. ``last_temperature_measure`` starts present and fresh (an aware time, the clock's now at
     the construction): the plugin needs it, and a thermostat without it is a read error; a test sets
     ``ABSENT`` to show that. ``underlying_diagnostics`` is an optional capability and starts absent
-    (the attribute does not exist) until set.
+    (the attribute does not exist) until set; ``hvac_action`` is what VT's climate reports (None
+    until set: VT has no action to report).
     """
 
     unique_id = _Settable("z1")
@@ -107,6 +108,7 @@ class FakeRuntime:
     valve_diagnostics = _Settable(())
     last_temperature_measure = _Settable()
     underlying_diagnostics = _Settable(ABSENT)
+    hvac_action = _Settable(None)
 
     def __init__(self, hass: HomeAssistant, **values: Any) -> None:
         self.hass = hass
@@ -129,11 +131,14 @@ class FakeValve:
 
 @dataclass(frozen=True)
 class FakeUnderlying:
-    """What an underlying diagnostic carries, of the fields the plugin may read."""
+    """What an underlying diagnostic carries, of the fields the plugin may read.
+    ``observed_hvac_mode`` is the mode VT last saw of an underlying climate (None: not a climate,
+    or nothing seen yet)."""
 
     entity_id: str = "climate.test_underlying"
     is_initialized: bool = True
     is_available: bool = True
+    observed_hvac_mode: object = None
 
 
 class FakeApi:

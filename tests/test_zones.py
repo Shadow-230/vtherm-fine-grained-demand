@@ -1460,6 +1460,258 @@ async def test_an_active_emitter_with_an_unknown_underlying_is_still_open(
     assert read(raw, ReadingParams()).given.opening is True
 
 
+# --- a thermostat over climates whose valve VT drives (VT's issue 2322) ------------------------
+#
+# VT 13.0.2: where it regulates the climates' valves, ``is_device_active`` also asks each climate to
+# report heating, and a climate that reports idle with its valve held open makes it False, with no
+# valve diagnostics. VT's own ``hvac_action`` follows the valve there. The zone is open when
+# ``is_device_active`` is False, there are no valve diagnostics, a climate is neither off nor
+# unknown, and ``hvac_action`` is "heating". Everything else is as before. The names are invented.
+
+
+def trv_zone(hass: HomeAssistant, **changes: Any) -> tuple[ZoneLink, FakeRuntime]:
+    """A thermostat over two climates, one heating by its valve though it reports idle."""
+    values: dict[str, Any] = {
+        "is_device_active": False,
+        "valve_diagnostics": (),
+        "underlying_diagnostics": (
+            FakeUnderlying(entity_id="climate.test_trv_a", observed_hvac_mode="heat"),
+            FakeUnderlying(entity_id="climate.test_trv_b", observed_hvac_mode="off"),
+        ),
+        "hvac_action": "heating",
+    }
+    values.update(changes)
+    return zone(hass, **values)
+
+
+def opening_of(raw: ZoneRaw) -> bool | None:
+    return read(raw, ReadingParams()).given.opening
+
+
+async def test_a_trv_whose_valve_vt_holds_open_makes_the_zone_open(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    link, _runtime = trv_zone(hass)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.read_error is False
+    assert raw.device_active is True
+    assert raw.underlyings_unknown is False
+    assert opening_of(raw) is True
+
+
+@pytest.mark.parametrize("mode", ["heat", "auto", "heat_cool", "cool", Mode("heat")], ids=str)
+async def test_any_climate_mode_that_is_not_off_counts_as_a_running_climate(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, mode: Any
+) -> None:
+    link, _runtime = trv_zone(
+        hass, underlying_diagnostics=(FakeUnderlying(observed_hvac_mode=mode),)
+    )
+    assert read_zone(hass, link, now_is(freezer)).device_active is True
+
+
+async def test_one_running_climate_among_several_is_enough(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    link, _runtime = trv_zone(
+        hass,
+        underlying_diagnostics=(
+            FakeUnderlying(observed_hvac_mode="off"),
+            FakeUnderlying(observed_hvac_mode=None),
+            FakeUnderlying(observed_hvac_mode="heat"),
+        ),
+    )
+    assert read_zone(hass, link, now_is(freezer)).device_active is True
+
+
+async def test_the_valve_closed_the_trv_zone_is_closed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """VT's ``hvac_action`` follows the valve's own opening: closed, it is not "heating"."""
+    link, runtime = trv_zone(hass, hvac_action="idle")
+    now = now_is(freezer)
+    raw = read_zone(hass, link, now)
+    assert raw.device_active is False
+    assert opening_of(raw) is False
+    runtime.hvac_action = "heating"  # VT opens the valve again
+    assert opening_of(read_zone(hass, link, now)) is True
+
+
+@pytest.mark.parametrize(
+    "action",
+    ["idle", "off", "cooling", "drying", "fan", "", "HEAT", None, 5, True, ["heating"]],
+    ids=repr,
+)
+async def test_an_action_that_is_not_heating_is_closed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, action: Any
+) -> None:
+    link, _runtime = trv_zone(hass, hvac_action=action)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is False
+    assert opening_of(raw) is False
+
+
+@pytest.mark.parametrize("action", [ABSENT, RuntimeError("broken")], ids=repr)
+async def test_an_action_that_is_absent_or_raises_is_not_an_open_zone(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, action: Any
+) -> None:
+    """Negative: no action to read is no heat; the zone is never taken for open, and nothing is
+    raised into VT."""
+    link, _runtime = trv_zone(hass, hvac_action=action)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is False
+    assert opening_of(raw) is False
+
+
+@pytest.mark.parametrize(
+    "diagnostics",
+    [
+        (),
+        (FakeUnderlying(observed_hvac_mode="off"),),
+        (FakeUnderlying(observed_hvac_mode=None),),
+        (FakeUnderlying(observed_hvac_mode="off"), FakeUnderlying(observed_hvac_mode=None)),
+    ],
+    ids=repr,
+)
+async def test_without_a_climate_that_is_running_the_action_is_not_believed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, diagnostics: Any
+) -> None:
+    """Every climate off, or its mode unknown, or none at all: the "heating" is not a valve."""
+    link, _runtime = trv_zone(hass, underlying_diagnostics=diagnostics)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is False
+    assert opening_of(raw) is False
+
+
+@pytest.mark.parametrize(
+    "diagnostics",
+    [ABSENT, None, [FakeUnderlying(observed_hvac_mode="heat")], "text", 5, RuntimeError("broken")],
+    ids=repr,
+)
+async def test_diagnostics_that_are_absent_raise_or_are_no_tuple_leave_the_zone_closed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, diagnostics: Any
+) -> None:
+    """Negative: an older VT without them, a wrong type, a failing read: nothing proves a climate
+    runs, so the zone stays as VT's ``is_device_active`` said, closed."""
+    link, _runtime = trv_zone(hass, underlying_diagnostics=diagnostics)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is False
+    assert opening_of(raw) is False
+
+
+@pytest.mark.parametrize(
+    "valves",
+    [
+        (FakeValve(is_active=True),),
+        (FakeValve(is_active=False),),
+        (FakeValve(is_active=True), FakeValve(is_active=False)),
+    ],
+    ids=repr,
+)
+async def test_a_relay_or_valve_of_the_thermostats_own_is_left_to_vt(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, valves: Any
+) -> None:
+    """A thermostat with valves of its own: ``is_device_active`` is what VT says, whatever its
+    climates and its action say."""
+    link, _runtime = trv_zone(hass, valve_diagnostics=valves)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is False
+    assert opening_of(raw) is False
+
+
+async def test_a_valve_of_unknown_opening_beside_a_trv_is_unknown_not_open(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    link, _runtime = trv_zone(hass, valve_diagnostics=(FakeValve(is_active=None),))
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is False
+    assert raw.underlyings_unknown is True
+    assert opening_of(raw) is None
+
+
+async def test_what_is_active_for_vt_is_not_second_guessed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """An active emitter is open whatever the action says; nothing makes an open zone closed."""
+    link, runtime = trv_zone(hass, is_device_active=True, hvac_action="idle")
+    now = now_is(freezer)
+    assert read_zone(hass, link, now).device_active is True
+    runtime.underlying_diagnostics = ABSENT
+    runtime.hvac_action = RuntimeError("broken")
+    assert read_zone(hass, link, now).device_active is True
+
+
+@pytest.mark.parametrize("active", [None, RuntimeError("broken"), ABSENT], ids=repr)
+async def test_an_emitter_state_that_is_unknown_stays_unknown_beside_a_heating_action(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, active: Any
+) -> None:
+    """Negative: VT says nothing certain about the emitter: it is not read as open because the
+    action says heating (and not as closed either)."""
+    link, _runtime = trv_zone(hass, is_device_active=active)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is None
+    assert raw.read_error is False
+    assert opening_of(raw) is None
+
+
+@pytest.mark.parametrize("active", ["off", 0, "false", "yes"], ids=repr)
+async def test_an_emitter_state_that_is_not_a_boolean_is_not_turned_into_an_open_zone(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, active: Any
+) -> None:
+    link, _runtime = trv_zone(hass, is_device_active=active)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is not True
+    assert opening_of(raw) is not True
+
+
+async def test_an_open_trv_zone_with_an_unavailable_climate_stays_open_but_unknown_underlyings(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """The rule is only for the opening: unknown underlyings are reported as before, and the
+    core decides on them only where the zone is not open."""
+    link, _runtime = trv_zone(
+        hass,
+        underlying_diagnostics=(
+            FakeUnderlying(observed_hvac_mode="heat"),
+            FakeUnderlying(observed_hvac_mode="heat", is_available=False),
+        ),
+    )
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is True
+    assert raw.underlyings_unknown is True
+    assert opening_of(raw) is True
+
+
+async def test_a_closed_trv_zone_with_an_unavailable_climate_is_unknown(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    link, _runtime = trv_zone(
+        hass,
+        hvac_action="idle",
+        underlying_diagnostics=(FakeUnderlying(observed_hvac_mode="heat", is_available=False),),
+    )
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is False
+    assert raw.underlyings_unknown is True
+    assert opening_of(raw) is None
+
+
+async def test_the_trv_rule_reads_nothing_but_vts_api(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    link, _runtime = trv_zone(hass)
+    now = now_is(freezer)
+    looked_up: list[str] = []
+
+    def refuse(self: StateMachine, entity_id: str) -> Any:
+        looked_up.append(entity_id)
+        raise RuntimeError("states broken")
+
+    with patch.object(StateMachine, "get", refuse):
+        raw = read_zone(hass, link, now)
+    assert looked_up == []
+    assert raw.device_active is True
+
+
 # --- read_zone: the whole reading as the core's input ---------------------------------------------
 
 

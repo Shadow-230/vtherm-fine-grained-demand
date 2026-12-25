@@ -12,9 +12,10 @@ translations file, never copied. Every default is read from the core's dataclass
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import replace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, PropertyMock, patch
 
 import pytest
 from homeassistant import config_entries
@@ -55,11 +56,8 @@ from custom_components.vtherm_fine_grained_demand.options import (
     form_values,
     shown_range,
 )
-from custom_components.vtherm_fine_grained_demand.vt_boundary import (
-    BoilerSource,
-    BoilerState,
-    VtCentral,
-)
+from custom_components.vtherm_fine_grained_demand.runtime import ControlState, FgdRuntime
+from custom_components.vtherm_fine_grained_demand.vt_boundary import VtBoiler, VtCentral
 from custom_components.vtherm_fine_grained_demand.zones import VtZone
 from tests.flows import (
     ERROR_CASES,
@@ -81,7 +79,17 @@ from tests.flows import (
     vt_entries_unreadable,
     vt_house,
 )
-from tests.vt_fakes import VT_DOMAIN
+from tests.vt_fakes import (
+    ABSENT,
+    VT_DOMAIN,
+    FakeApi,
+    NumberService,
+    OtherDecider,
+    central_infos,
+    decider_api,
+    reset_vtherm_api_class,
+    store_api,
+)
 
 OOR = OptionError.OUT_OF_RANGE.value
 NOT_BELOW = OptionError.NOT_BELOW_ON.value
@@ -89,6 +97,14 @@ SIMPLE_MENU = ["general", "zones", "when"]
 ADVANCED_PARTS = ["advanced_requests", "advanced_call", "advanced_stale"]
 SUB_MENU = [*ADVANCED_PARTS, "back"]
 GRADE = ZoneParams().level2_shortfall_k
+
+
+@pytest.fixture(autouse=True)
+def _fresh_vt_api_class() -> Any:
+    """Each test starts and ends with no Home Assistant remembered by VT's API class."""
+    reset_vtherm_api_class()
+    yield
+    reset_vtherm_api_class()
 
 
 # --- walking the setup ----------------------------------------------------------------------------
@@ -950,16 +966,37 @@ SET_1_0 = ("thresholds_set", {"count": "1", "power": "0"})
 UNKNOWN = ("thresholds_unknown", {})
 CHECK_CASES: list[tuple[str, dict[str, Any], list[tuple[str, dict[str, str]]]]] = [
     ("vt-missing", {"loaded": False}, [("vt_missing", {})]),
-    ("no-boiler", {"boiler": False}, [VT_FOUND, ("boiler_missing", {}), COUNTED_OF_THREE]),
+    # before VT has made any link there is nothing to tell the commands from: no line, no verdict
+    ("no-link-no-boiler-line", {"boiler": False}, [VT_FOUND, SET_1_0, COUNTED_OF_THREE]),
     (
-        "boiler-not-configured",
-        {"configured": False},
+        "no-command-at-all",
+        {"infos": central_infos(activate=None, deactivate=None)},
         [VT_FOUND, ("boiler_not_configured", {}), SET_1_0, COUNTED_OF_THREE],
     ),
     (
-        "configured-not-readable",
-        {"configured": ...},
-        [VT_FOUND, BOILER_FOUND, SET_1_0, COUNTED_OF_THREE],
+        "no-keys-at-all",
+        {"infos": central_infos(activate=ABSENT, deactivate=ABSENT)},
+        [VT_FOUND, SET_1_0, COUNTED_OF_THREE],
+    ),
+    (
+        "no-switch-off",
+        {"infos": central_infos(deactivate=None)},
+        [VT_FOUND, ("boiler_command_missing", {}), SET_1_0, COUNTED_OF_THREE],
+    ),
+    (
+        "no-switch-on",
+        {"infos": central_infos(activate="  ")},
+        [VT_FOUND, ("boiler_command_missing", {}), SET_1_0, COUNTED_OF_THREE],
+    ),
+    (
+        "commands-not-readable",
+        {"infos": central_infos(activate=7, deactivate=["x"])},
+        [VT_FOUND, SET_1_0, COUNTED_OF_THREE],
+    ),
+    (
+        "one-command-missing-one-not-readable",
+        {"infos": central_infos(activate=None, deactivate=7)},
+        [VT_FOUND, ("boiler_command_missing", {}), SET_1_0, COUNTED_OF_THREE],
     ),
     (
         "both-zero",
@@ -1084,6 +1121,137 @@ async def test_async_checks_text_is_the_menus_checks_and_never_raises(hass: Home
     assert text.splitlines()[-1] == check_lines(("zones_unreadable", {}))
 
 
+@pytest.mark.parametrize(
+    "runtime_data",
+    [None, "not a runtime", 5, object(), {"control": "active"}],
+    ids=["none", "text", "number", "object", "mapping"],
+)
+async def test_an_entry_without_a_running_plugin_gives_no_line_about_the_decider(
+    hass: HomeAssistant, runtime_data: Any
+) -> None:
+    """Negative: an entry that is not set up, or whose runtime is anything but the plugin's: the
+    plugin's state toward VT cannot be told, so no line is made up for it."""
+    vt_house(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry.add_to_hass(hass)
+    if runtime_data is not None:
+        entry.runtime_data = runtime_data
+    without = check_lines(VT_FOUND, BOILER_FOUND, SET_1_0, COUNTED_OF_THREE)
+    assert await async_checks_text(hass, entry) == without
+    assert await async_checks_text(hass, None) == without
+    assert await async_checks_text(hass) == without
+
+
+async def test_a_running_plugin_adds_the_line_about_the_decider(hass: HomeAssistant) -> None:
+    store_api(hass, FakeApi())  # an API with no decider side: VT cannot ask the plugin
+    vt_house(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert await async_checks_text(hass, entry) == check_lines(
+        VT_FOUND, BOILER_FOUND, ("decider_unsupported", {}), SET_1_0, COUNTED_OF_THREE
+    )
+    # the setup's call, without the entry, says nothing about it
+    assert await async_checks_text(hass) == check_lines(
+        VT_FOUND, BOILER_FOUND, SET_1_0, COUNTED_OF_THREE
+    )
+
+
+async def test_the_decider_line_is_never_in_the_setup_menu(hass: HomeAssistant) -> None:
+    """The setup has no plugin running yet: even where another plugin holds VT's one place, the
+    menu says nothing about the decider."""
+    api = decider_api(hass)
+    api.register_central_boiler_decider(OtherDecider())
+    vt_house(hass)
+    menu = await open_menu(hass)
+    checks = menu["description_placeholders"]["checks"]
+    assert checks == check_lines(VT_FOUND, BOILER_FOUND, SET_1_0, COUNTED_OF_THREE)
+    for code in ("decider_ready", "decider_unsupported", "decider_taken", "decider_waiting"):
+        assert selector_text("vt_check", code) not in checks
+
+
+async def test_the_runtime_that_raises_when_asked_for_its_state_does_not_break_the_checks(
+    hass: HomeAssistant,
+) -> None:
+    vt_house(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    with patch.object(FgdRuntime, "control", new_callable=PropertyMock) as control:
+        control.side_effect = RuntimeError("unreadable")
+        text = await async_checks_text(hass, entry)
+    assert text == check_lines(VT_FOUND, BOILER_FOUND, SET_1_0, COUNTED_OF_THREE)
+
+
+# --- the setup's notice and what "Create" does ---------------------------------------------------
+
+
+def placeholders_of(text: str) -> set[str]:
+    """The ``{name}`` placeholders a translated text uses."""
+    return set(re.findall(r"\{(\w+)\}", text))
+
+
+async def test_the_menu_that_offers_create_carries_the_notice_with_every_placeholder_filled(
+    hass: HomeAssistant,
+) -> None:
+    """The notice is the description of the menu's own step (the page with "Create"): the text is
+    there, and the flow hands it every placeholder it uses."""
+    vt_house(hass)
+    menu = await confirm_basics(hass, await open_menu(hass))
+    assert menu["step_id"] == "menu"
+    assert menu["menu_options"][-1] == "finish"
+    description = translations()["config"]["step"]["menu"]["description"]
+    assert placeholders_of(description) == {"checks", "state"}
+    assert set(menu["description_placeholders"]) == placeholders_of(description)
+    assert menu["description_placeholders"]["state"] == selector_text(
+        "menu_state", MenuState.READY.value
+    )
+    # the same page offers "Create" and shows the checks: nothing blocks it
+    assert menu["description_placeholders"]["checks"]
+
+
+async def test_create_in_a_house_where_vt_asks_makes_the_plugin_decide_and_writes_nothing_to_vt(
+    hass: HomeAssistant,
+) -> None:
+    api = decider_api(hass)
+    vt_house(hass)
+    number = NumberService(hass).register()
+    vt_before = {
+        e.entry_id: (dict(e.data), dict(e.options))
+        for e in hass.config_entries.async_entries(VT_DOMAIN)
+    }
+    menu = await confirm_basics(hass, await open_menu(hass))
+    assert api.get_central_boiler_decider() is None  # nothing before "Create"
+    result = await finish(hass, menu)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    [entry] = entries(hass)
+    assert entry.state is ConfigEntryState.LOADED
+    assert api.get_central_boiler_decider() is not None  # the plugin decides at once
+    assert number.calls == []  # the flow, the setup and the decider never write to VT's numbers
+    assert {
+        e.entry_id: (dict(e.data), dict(e.options))
+        for e in hass.config_entries.async_entries(VT_DOMAIN)
+    } == vt_before
+
+
+async def test_create_with_vt_unable_to_ask_the_plugin_still_creates_the_entry(
+    hass: HomeAssistant,
+) -> None:
+    """The checks never block, and a VT that cannot ask is a state the plugin shows, not a refusal
+    to be added."""
+    store_api(hass, FakeApi())
+    vt_house(hass)
+    menu = await confirm_basics(hass, await open_menu(hass))
+    result = await finish(hass, menu)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    [entry] = entries(hass)
+    assert entry.state is ConfigEntryState.LOADED
+
+
 # --- language -------------------------------------------------------------------------------------
 
 
@@ -1180,22 +1348,16 @@ async def test_an_entry_with_empty_options_reads_as_all_defaults(hass: HomeAssis
 def central(**changes: Any) -> VtCentral:
     base: dict[str, Any] = {
         "vt_loaded": True,
-        "boiler_entity_id": "binary_sensor.test_boiler",
-        "boiler_source": BoilerSource.FOUND,
-        "boiler": BoilerState.OFF,
-        "boiler_on": False,
-        "configured": True,
+        "boiler": VtBoiler(activate=True, deactivate=True),
         "count_threshold": 1.0,
         "power_threshold": 0.0,
-        "central_mode": None,
-        "central_mode_found": True,
     }
     base.update(changes)
     return VtCentral(**base)
 
 
 def zone(uid: str, title: str, counted: bool = True) -> VtZone:
-    return VtZone(unique_id=uid, title=title, counted=counted, obeys_central_mode=True)
+    return VtZone(unique_id=uid, title=title, counted=counted)
 
 
 def codes(checks: tuple[tuple[VtCheck, dict[str, str]], ...]) -> list[str]:
@@ -1213,26 +1375,102 @@ def test_vt_not_loaded_is_the_only_line() -> None:
     assert checks == ((VtCheck.VT_MISSING, {}),)
 
 
-def test_vt_loaded_without_its_boiler_sensor_skips_the_thresholds() -> None:
-    checks = vt_checks(
-        central(boiler_source=BoilerSource.MISSING, boiler_entity_id=None, configured=None),
-        (zone("a", "A"),),
-    )
-    assert codes(checks) == ["vt_found", "boiler_missing", "zones_counted"]
+@pytest.mark.parametrize(
+    ("activate", "deactivate", "expected"),
+    [
+        (True, True, "boiler_found"),
+        (False, False, "boiler_not_configured"),
+        (False, True, "boiler_command_missing"),
+        (True, False, "boiler_command_missing"),
+        (False, None, "boiler_command_missing"),
+        (None, False, "boiler_command_missing"),
+        (None, None, None),
+        (True, None, None),
+        (None, True, None),
+    ],
+    ids=["both", "none", "no-on", "no-off", "no-on-other-unknown", "no-off-other-unknown",
+         "unknown", "on-other-unknown", "off-other-unknown"],
+)  # fmt: skip
+def test_the_boiler_line_follows_the_commands_and_is_absent_when_they_cannot_be_told(
+    activate: bool | None, deactivate: bool | None, expected: str | None
+) -> None:
+    boiler = VtBoiler(activate=activate, deactivate=deactivate)
+    result = codes(vt_checks(central(boiler=boiler), ()))
+    assert result[0] == "vt_found"
+    found = [code for code in result if code.startswith("boiler_")]
+    assert found == ([] if expected is None else [expected])
+
+
+def test_no_check_names_a_missing_boiler_sensor_any_more() -> None:
+    """The boiler's own sensor is not read at all: no line can say it is missing."""
+    assert "boiler_missing" not in {check.value for check in VtCheck}
+    assert "boiler_missing" not in translations()["selector"]["vt_check"]["options"]
+
+
+def test_vt_check_has_the_four_decider_lines_and_the_command_line() -> None:
+    assert {
+        "boiler_command_missing",
+        "decider_ready",
+        "decider_unsupported",
+        "decider_taken",
+        "decider_waiting",
+    } <= {check.value for check in VtCheck}
 
 
 @pytest.mark.parametrize(
-    ("configured", "expected"),
-    [(False, "boiler_not_configured"), (True, "boiler_found"), (None, "boiler_found")],
-    ids=["not-configured", "configured", "unknown"],
+    ("control", "expected"),
+    [
+        (ControlState.ACTIVE, "decider_ready"),
+        (ControlState.UNSUPPORTED, "decider_unsupported"),
+        (ControlState.TAKEN, "decider_taken"),
+        (ControlState.WAITING, "decider_waiting"),
+    ],
+    ids=lambda value: str(getattr(value, "value", value)),
 )
-def test_the_boiler_line_follows_vts_flag(configured: bool | None, expected: str) -> None:
-    assert codes(vt_checks(central(configured=configured), ()))[1] == expected
+def test_the_control_state_adds_its_line_after_the_boiler_line(
+    control: ControlState, expected: str
+) -> None:
+    result = codes(vt_checks(central(), (zone("a", "A"),), control))
+    assert result == [
+        "vt_found",
+        "boiler_found",
+        expected,
+        "thresholds_set",
+        "zones_counted",
+    ]
 
 
-def test_a_picked_boiler_counts_as_found() -> None:
-    checks = vt_checks(central(boiler_source=BoilerSource.PICKED, configured=None), ())
-    assert codes(checks)[1] == "boiler_found"
+def test_without_a_control_state_there_is_no_line_about_it() -> None:
+    """The setup has none: the plugin is not running yet."""
+    result = codes(vt_checks(central(), (zone("a", "A"),)))
+    assert result == ["vt_found", "boiler_found", "thresholds_set", "zones_counted"]
+    assert vt_checks(central(), (), None) == vt_checks(central(), ())
+
+
+@pytest.mark.parametrize(
+    ("boiler", "expected"),
+    [
+        (VtBoiler(True, True), ["boiler_not_configured"]),
+        (VtBoiler(None, None), ["boiler_not_configured"]),
+        (VtBoiler(False, False), ["boiler_not_configured"]),
+        (VtBoiler(False, True), ["boiler_command_missing"]),
+        (VtBoiler(True, None), ["boiler_not_configured"]),
+    ],
+    ids=["both-there", "unknown", "none", "one-missing", "one-unknown"],
+)
+def test_a_vt_that_does_not_work_with_the_plugin_is_never_called_found(
+    boiler: VtBoiler, expected: list[str]
+) -> None:
+    """``not_configured``: VT took no request or does not ask. Whatever the commands look like,
+    the line is the cautious one, never "found"; and the state has no decider line of its own."""
+    result = codes(vt_checks(central(boiler=boiler), (), ControlState.NOT_CONFIGURED))
+    assert [code for code in result if code.startswith("boiler_")] == expected
+    assert not [code for code in result if code.startswith("decider_")]
+
+
+def test_the_control_state_adds_nothing_while_vt_is_missing() -> None:
+    checks = vt_checks(central(vt_loaded=False), (), ControlState.ACTIVE)
+    assert checks == ((VtCheck.VT_MISSING, {}),)
 
 
 @pytest.mark.parametrize(

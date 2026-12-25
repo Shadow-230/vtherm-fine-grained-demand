@@ -132,6 +132,24 @@ def zone_data(key: str, counted: object = True) -> dict[str, Any]:
     }
 
 
+ZONE_T = "zone_t"
+TRV = "climate.test_trv"
+TRV_VALVE = "number.test_trv_opening"
+
+
+def trv_data() -> dict[str, Any]:
+    """A thermostat over a climate (a radiator valve's head, invented) whose valve VT drives."""
+    return {
+        **zone_data("zone_t", True),
+        "thermostat_type": "thermostat_over_climate",
+        "underlying_entity_ids": [TRV],
+        "auto_regulation_mode": "auto_regulation_valve",
+        "opening_degree_entity_ids": [TRV_VALVE],
+        "auto_regulation_dtemp": 0.5,
+        "auto_regulation_periode_min": 5,
+    }
+
+
 @pytest.fixture(autouse=True)
 def _fresh_vt_api_class() -> Any:
     """No test sees another's Home Assistant through VT's API class (vtherm_api.py:27, :44)."""
@@ -213,6 +231,24 @@ class World:
         await self.add(ZONE_B, zone_data("zone_b", counted_b))
         if boiler:
             await self.call("number", "set_value", entity_id=THRESHOLD, value=1)
+
+    def trv(self, *, mode: str = "heat", action: str | None = "idle", opening: float = 100) -> None:
+        """The radiator head and its valve as the device reports them (the test is the device)."""
+        attributes: dict[str, Any] = {
+            "hvac_modes": ["off", "heat"],
+            "temperature": 21.0,
+            "current_temperature": 15.0,
+            "min_temp": 5.0,
+            "max_temp": 30.0,
+        }
+        if action is not None:
+            attributes["hvac_action"] = action
+        self.hass.states.async_set(TRV, mode, attributes)
+        self.hass.states.async_set(TRV_VALVE, str(opening), {"min": 0, "max": 100, "step": 1})
+
+    async def add_trv(self, **device: Any) -> MockConfigEntry:
+        self.trv(**device)
+        return await self.add(ZONE_T, trv_data())
 
     async def call(self, domain: str, service: str, **data: Any) -> None:
         await self.hass.services.async_call(domain, service, data, blocking=True)
@@ -894,6 +930,90 @@ async def test_unticking_the_counted_thermostat_leaves_no_zone_counted_and_no_he
     assert ZONE_A in world.snap.others
     assert world.snap.decision.reason is HouseReason.NO_ZONE_DATA
     assert world.runtime.command is False  # no counted zone: no heat, not none
+
+
+# --- a thermostat over a climate whose valve VT drives (VT's issue 2322) ---------------------
+#
+# VT 13.0.2: such a thermostat is "active" only while its climate does not report idle, so a head
+# that reports idle with its valve held open makes VT's ``is_device_active`` False, with no valve
+# diagnostics. The plugin reads VT's own ``hvac_action``, which follows the valve. The test is the
+# device: it sets the states of the head and of its valve; VT's commands to them are not obeyed.
+
+
+async def trv_house(world: World, **device: Any) -> None:
+    """VT, its central boiler, the counted relay thermostat (off) and a counted thermostat over a
+    head with a valve, in a cold room asked for 21 degrees."""
+    await world.vt()
+    await world.add(CENTRAL, central_data())
+    await world.call("number", "set_value", entity_id=THRESHOLD, value=1)
+    world.temp(ZONE_T, "15.0")
+    await world.add_trv(**device)
+    await world.heat(ZONE_T, 21.0)
+    world.trv(**device)  # VT's commands to the head are not obeyed: it reports what the test says
+
+
+def vt_view(world: World) -> Any:
+    return links(world.hass)[ZONE_T].runtime
+
+
+async def test_vt_calls_a_head_that_reports_idle_with_its_valve_open_not_active_but_acts_on_it(
+    world: World,
+) -> None:
+    """The fact the rule rests on, as VT 13.0.2 has it: not active, no valve diagnostics, a head
+    that is on, and an action of "heating" that follows the valve."""
+    await trv_house(world, action="idle", opening=100)
+    await world.plugin()
+    await world.advance(60)
+    thermostat = vt_view(world)
+    assert thermostat.is_device_active is False
+    assert thermostat.valve_diagnostics == ()
+    assert thermostat.hvac_action == "heating"
+    assert [str(u.observed_hvac_mode) for u in thermostat.underlying_diagnostics] == ["heat"]
+
+
+async def test_the_zone_is_open_and_the_plugin_answers_heat_for_a_cold_room_with_such_a_head(
+    world: World,
+) -> None:
+    await trv_house(world, action="idle", opening=100)
+    runtime = await world.plugin()
+    await world.advance(120)
+    assert world.zone(ZONE_T).problem is None
+    assert world.zone(ZONE_T).reading.given.opening is True
+    assert runtime.command is True
+    assert runtime.answer is Outcome.HEAT
+
+
+async def test_the_valve_closed_the_zone_is_closed_and_there_is_no_heat(world: World) -> None:
+    await trv_house(world, action="idle", opening=100)
+    runtime = await world.plugin()
+    await world.advance(120)
+    assert runtime.command is True
+    world.trv(action="idle", opening=0)  # the valve closes
+    await world.advance(900)
+    thermostat = vt_view(world)
+    assert thermostat.is_device_active is False
+    assert thermostat.hvac_action != "heating"
+    assert world.zone(ZONE_T).problem is None  # known and closed, not unknown
+    assert world.zone(ZONE_T).reading.given.opening is False
+    assert runtime.command is False
+
+
+async def test_a_head_that_is_off_is_closed_whatever_the_valve_reports(world: World) -> None:
+    await trv_house(world, mode="off", action="off", opening=100)
+    runtime = await world.plugin()
+    await world.advance(900)
+    assert vt_view(world).is_device_active is False
+    assert world.zone(ZONE_T).reading.given.opening is False
+    assert runtime.command is False
+
+
+async def test_a_head_that_reports_heating_is_open_as_vt_says_it(world: World) -> None:
+    await trv_house(world, action="heating", opening=100)
+    runtime = await world.plugin()
+    await world.advance(120)
+    assert vt_view(world).is_device_active is True
+    assert world.zone(ZONE_T).reading.given.opening is True
+    assert runtime.command is True
 
 
 # --- the thresholds' button against VT's own number ------------------------------------------

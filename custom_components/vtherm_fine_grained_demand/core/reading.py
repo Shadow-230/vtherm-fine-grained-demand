@@ -5,10 +5,11 @@ reason, its temperature and that temperature's age, its demand, its emitter — 
 values (``ZoneRaw``), each ``None`` when it could not be read, and leaves as a ``ZoneInput`` with
 the first problem found, if any.
 
-- **Mode.** ``heat`` lets the zone heat. A zone that VT's window detection turned off while its
-  requested mode is ``heat`` has its window open. Any other known mode — off by the user, by VT's
-  central mode, by an inhibition, ``sleep``, ``cool`` — does not let it heat. An unknown mode is
-  unknown.
+- **Mode.** ``heat``, ``heat_cool`` and ``auto`` let the zone heat (a cooling device in ``auto``
+  asks nothing: its room is not short of its setpoint). A zone that VT's window detection turned
+  off while its requested mode is one of these has its window open. Any other known mode — off by
+  the user, by VT's central mode, by an inhibition, ``sleep``, ``cool`` — does not let it heat. An
+  unknown mode is unknown.
 - **VT's safety.** A zone VT's safety turned off is off, and the problem names it. Safety while the
   zone still heats (VT holds a small opening) is not looked for: the zone asks by its own demand
   while its own temperature is fresh, whatever the age of the outdoor one.
@@ -41,8 +42,8 @@ SAFETY_OFF_REASON: Final = "hvac_off_safety_detection"
 """VT's off reason when its safety turned the zone off."""
 KILOWATT_UNITS: Final = frozenset({"kw", "kW"})
 """The power units VT reads as kilowatts; every other is watts."""
-HEAT: Final = "heat"
-"""The mode in which a zone heats."""
+HEATING_MODES: Final = frozenset({"heat", "heat_cool", "auto"})
+"""The modes in which a zone may heat."""
 UNKNOWN_MODES: Final = frozenset({"", "unknown", "unavailable", "none"})
 """A mode read as one of these is unknown."""
 
@@ -201,9 +202,9 @@ def read(raw: ZoneRaw, params: ReadingParams) -> ZoneReading:
     window_open: bool | None
     if mode is None:
         heating_allowed, window_open = None, None
-    elif mode == HEAT:
+    elif mode in HEATING_MODES:
         heating_allowed, window_open = True, False
-    elif reason == WINDOW_OFF_REASON and requested == HEAT:
+    elif reason == WINDOW_OFF_REASON and requested in HEATING_MODES:
         heating_allowed, window_open = True, True
     else:
         heating_allowed, window_open = False, False

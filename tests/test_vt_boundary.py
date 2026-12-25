@@ -305,7 +305,12 @@ def test_a_request_that_is_not_one_still_gets_the_answer_and_is_remembered_as_un
     assert decider.asked.answer is True
 
 
-@pytest.mark.parametrize("wrong", ["yes", 1, 0, "on", [], object()], ids=repr)
+WRONG_BOOLS = ["yes", 1, 0, "on", [], object()]
+
+
+@pytest.mark.parametrize(
+    "wrong", WRONG_BOOLS, ids=["text", "one", "zero", "on", "a list", "an object"]
+)
 def test_a_threshold_decision_or_state_that_is_not_a_bool_is_remembered_as_unknown(
     wrong: Any,
 ) -> None:
