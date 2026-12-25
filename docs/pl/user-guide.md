@@ -102,8 +102,8 @@ podtrzymania.
 
 **Po restarcie.** Nic nie jest pamiętane: liczą się tylko świeże odczyty. Na starcie nikt nie
 prosi. Każda strefa liczy się, gdy tylko poda świeże dane, bez czekania na inne. Przy pierwszym
-odczycie strefy otwarty zawór liczy się jako otwarty od razu; późniejsze otwarcia czekają 3
-minuty. Ceną jest od czasu do czasu jeden dodatkowy start kotła, z około 3 minutami pracy, zanim
+odczycie strefy zawór, który jest już otwarty, liczy się jako otwarty od razu. Zawór, który
+otworzy się dopiero potem, liczy się jak zawsze po swoich 3 minutach. Ceną jest od czasu do czasu jeden dodatkowy start kotła, z około 3 minutami pracy, zanim
 woda zdąży popłynąć. Po przeładowaniu VT kocioł staje na około 3 minuty, aż zawory znów będą się
 liczyć jako otwarte. Po restarcie strefa, której tylko trochę brakuje, może poczekać z prośbą
 dłużej niż zwykle.
@@ -186,7 +186,7 @@ standardowym progu wezwania (jedno pełne żądanie). Zaznacz tylko strefę, kt�
 dogrzeje, na przykład małą strefę, której jeden próg VT nigdy nie obsługuje. Ryzyko: krótkie
 cykle pracy kotła przy małym obciążeniu. Każda inna strefa liczy się raz, a mimo to może sama
 uruchomić kocioł, gdy jej zawór jest prawie w pełni otwarty, po 10 minutach z brakiem 0,3 K do
-nastawy albo od razu, gdy brakuje jej 2 K. Lista pokazuje tylko strefy, które liczy kocioł
+nastawy albo po 2 minutach, gdy brakuje jej 2 K. Lista pokazuje tylko strefy, które liczy kocioł
 centralny VT. Każda z tych stref ma też przełącznik (patrz „Przełącznik każdej strefy”).
 
 **Kiedy grzać.** Kiedy strefa, która pozostaje zimna, prosi o ciepło niezależnie od tego, co mówi
@@ -197,14 +197,14 @@ jej własny regulator:
   regulator. Gdy czekanie się skończy, strefa prosi w pełni, cokolwiek mówi jej zawór; kocioł
   jest nadal wzywany tylko wtedy, gdy jakaś strefa jest naprawdę otwarta (patrz [Wolne zawory
   (siłowniki termiczne) i próg otwarcia](#wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
-  Strefa, której brakuje 2 K lub więcej do nastawy, nie czeka: prosi w pełni po 2 minutach.
+  Strefa chłodniejsza od nastawy o 2 °C lub więcej nie czeka: prosi w pełni po 2 minutach.
   Niżej i krócej: zimne strefy obsłużone szybciej, więcej startów kotła. Wyżej i dłużej: strefa
   może dłużej zostać chłodna. Jeśli wykrywanie okna w VT przeoczy otwarte okno, spadająca
   temperatura może sprawić, że strefa poprosi po około 3 minutach; zostaw wykrywanie okna w VT
   włączone.
 - „Kryterium mocy: start od (W)” i „Kryterium mocy: stop poniżej (W)” włączają kryterium mocy VT:
   kocioł jest też wzywany, gdy otwarte strefy poniżej nastawy osiągną razem tę moc. Wartość
-  stopu musi być niższa niż start. Zostaw start pusty, a kryterium jest wyłączone. Za niski start
+  stopu musi być niższa niż start; puste to 70 % startu. Zostaw start pusty, a kryterium jest wyłączone. Za niski start
   wzywa kocioł przy małych obciążeniach.
 
 **Zaawansowane.** Ma trzy części.
@@ -231,7 +231,7 @@ Assistanta.
 ### Przełącznik każdej strefy
 
 Każda strefa, którą liczy kocioł centralny VT, ma przełącznik „… może wzywać kocioł” (dla strefy
-o nazwie „Strefa A”: „Strefa Strefa A może wzywać kocioł”). Jest dla Twoich automatyzacji: pokój
+o nazwie „Salon”: „Strefa Salon może wzywać kocioł”). Jest dla Twoich automatyzacji: pokój
 gościnny, z którego nikt nie korzysta, gabinet używany o stałych porach.
 
 - **Włączony** (domyślnie): strefa jest oceniana tak, jak mówią ustawienia.
@@ -244,9 +244,9 @@ gościnny, z którego nikt nie korzysta, gabinet używany o stałych porach.
   siebie nie daje żadnej ochrony przed mrozem. Włącz go z powrotem, gdy pokój jest potrzebny.
 - **Wyłączony wygrywa z zaznaczeniem „sama”** w ustawieniach. Kontrola „Prosi o ciepło niemal bez
   przerwy” nie jest prowadzona, gdy przełącznik jest wyłączony.
-- **Kilka przełączników przestawionych w jednym skrypcie** jest ocenianych razem, sekundę po
-  ostatnim. Przekazanie z jednej strefy do drugiej w jednym skrypcie nie zatrzymuje kotła
-  pomiędzy.
+- **Kilka przełączników przestawionych w ciągu sekundy od pierwszego** jest ocenianych razem,
+  sekundę po pierwszym. Przekazanie z jednej strefy do drugiej w tej sekundzie nie zatrzymuje
+  kotła pomiędzy.
 - **Nic się nie przeładowuje.** Przełącznik zachowuje ustawienie po restartach i po tym, jak
   strefa zostanie odznaczona i znów zaznaczona w VT. Ustawienie jest zapisane w opcjach wtyczki.
 - **Nie robi nic, gdy decydują progi VT** (starszy VT, wyłączona wtyczka). Progi VT go nie znają i
@@ -256,13 +256,13 @@ gościnny, z którego nikt nie korzysta, gabinet używany o stałych porach.
   urządzenie, jej nie rusza, więc ogrzewanie pokoju nie zatrzyma się przypadkiem. Usługa, która
   wymienia encję, ją obejmuje, podobnie jak `entity_id: all`, więc uważaj z tym ostatnim.
 
-Przykład: Strefa A to pokój gościnny, który ma wzywać kocioł tylko wtedy, gdy są goście. Pomocnik
+Przykład: strefa „Gościnny” to pokój gościnny, który ma wzywać kocioł tylko wtedy, gdy są goście. Pomocnik
 „goście” (przełącznik logiczny, input boolean) mówi o tym wtyczce. Zamień identyfikatory na te z
 Twojego Home Assistanta.
 
 ```yaml
 automation:
-  - alias: Strefa A może wzywać kocioł, gdy są goście
+  - alias: Gościnny może wzywać kocioł, gdy są goście
     triggers:
       - trigger: state
         entity_id: input_boolean.goscie
@@ -270,8 +270,8 @@ automation:
     actions:
       - action: switch.turn_on
         target:
-          entity_id: switch.vtherm_fine_grained_demand_strefa_strefa_a_moze_wzywac_kociol
-  - alias: Strefa A nie może wzywać kotła, gdy gości nie ma
+          entity_id: switch.vtherm_fine_grained_demand_strefa_goscinny_moze_wzywac_kociol
+  - alias: Gościnny nie może wzywać kotła, gdy gości nie ma
     triggers:
       - trigger: state
         entity_id: input_boolean.goscie
@@ -279,11 +279,12 @@ automation:
     actions:
       - action: switch.turn_off
         target:
-          entity_id: switch.vtherm_fine_grained_demand_strefa_strefa_a_moze_wzywac_kociol
+          entity_id: switch.vtherm_fine_grained_demand_strefa_goscinny_moze_wzywac_kociol
 ```
 
-Żeby przekazać z Strefy A do Strefy B, wyłącz Strefę A i włącz Strefę B w jednym skrypcie:
-wtyczka ocenia obie zmiany razem, sekundę później.
+Żeby przekazać ze strefy Gościnny do strefy Salon, wywołaj obie usługi jedną zaraz po drugiej w
+jednym skrypcie (Gościnny wyłączony, Salon włączony): wtyczka ocenia obie zmiany razem, sekundę po
+pierwszej.
 
 **Grupy pokoi.** Wtyczka nie ma własnych grup. Żeby przełączać kilka pokoi razem, na przykład dwa
 pokoje gościnne, zrób w Home Assistancie pomocnika „Grupa” typu „Przełącznik” (Ustawienia,
@@ -335,12 +336,13 @@ wtyczki nie powiodło się”, zgodność pokazuje „Nie porównano”, a czujn
 mają puste wszystkie atrybuty. Przełączniki pozostają dostępne.
 
 Poniższe identyfikatory to te, które Home Assistant wygenerowałby z polskich nazw dla wpisu
-wtyczki i strefy o nazwie „Strefa A”. Sprawdź identyfikatory w swoim Home Assistancie.
+wtyczki i strefy o nazwie „Salon”. Sprawdź identyfikatory w swoim Home Assistancie.
 
 **Wezwanie do grzania** (`binary_sensor.vtherm_fine_grained_demand_wezwanie_do_grzania`). Odpowiedź
-wtyczki dla VT: „Grzać” albo „Nie grzać”. Pokazuje stan nieznany, gdy wtyczka nie działa, a
-decydują progi VT. To jest to, co VT dostaje, gdy pyta; nie sygnał sterujący, według którego
-trzeba działać. Atrybuty mówią, dlaczego:
+wtyczki dla VT: „Grzać” albo „Nie grzać”. Pokazuje stan nieznany, gdy wtyczka nie ma odpowiedzi,
+której można zaufać, i wtedy decydują progi VT. Przy VT, który nie umie zapytać wtyczki, nadal
+pokazuje jej odpowiedź, ale VT jej nie słucha. To jest to, co VT dostaje, gdy pyta; nie sygnał
+sterujący, według którego trzeba działać. Atrybuty mówią, dlaczego:
 
 - „Odpowiedź wtyczki”: „Grzać”, „Nie grzać” albo „Decydują progi Versatile Thermostat”.
 - „Dlaczego”: powód, słowami. Na przykład „Strefy proszą o ciepło”, „Strefy proszą o ciepło, ale za
@@ -383,8 +385,8 @@ czytać:
   nadal ją liczą.
 - Restart Home Assistanta albo wtyczki zachowuje sumy.
 
-**Jeden czujnik prośby na strefę** (`sensor.vtherm_fine_grained_demand_prosba_strefy_strefa_a`), o
-nazwie „Prośba strefy Strefa A”. Jego stan to „Brak”, „Częściowa”, „Pełna” albo „Pominięta (strefa
+**Jeden czujnik prośby na strefę** (`sensor.vtherm_fine_grained_demand_prosba_strefy_salon`), o
+nazwie „Prośba strefy Salon”. Jego stan to „Brak”, „Częściowa”, „Pełna” albo „Pominięta (strefa
 wyłączona lub otwarte okno)”. Jest nieznany, gdy strefy nie da się odczytać. Strefa dostaje swój
 czujnik prośby, gdy kocioł centralny VT zaczyna ją liczyć. Gdy VT przestaje ją liczyć, jej
 czujnik znika, a wraca, z tym samym identyfikatorem, gdy strefa jest znów liczona. Atrybuty mówią,
@@ -398,8 +400,8 @@ ciepło niemal bez przerwy” i „Nigdy nie wezwie kotła”. Czujniki stref to
 Strefa przemianowana w VT zachowuje nazwę swojego czujnika, dopóki wtyczka się nie przeładuje;
 encję można też przemianować ręcznie.
 
-**Jeden przełącznik na strefę** (`switch.vtherm_fine_grained_demand_strefa_strefa_a_moze_wzywac_kociol`),
-o nazwie „Strefa Strefa A może wzywać kocioł”. Opisuje go „Przełącznik każdej strefy”. To encja
+**Jeden przełącznik na strefę** (`switch.vtherm_fine_grained_demand_strefa_salon_moze_wzywac_kociol`),
+o nazwie „Strefa Salon może wzywać kocioł”. Opisuje go „Przełącznik każdej strefy”. To encja
 konfiguracyjna, domyślnie włączona.
 
 **Karta statystyk.** Liczniki minut zasilają długoterminowe statystyki Home Assistanta. Ta karta
@@ -420,7 +422,7 @@ entities:
 
 ## W VTherm Dashboard
 
-Jeśli używasz VTherm Dashboard (wersja 0.5.2 lub nowsza; wtyczkę sprawdzono z 0.5.2), wtyczka
+Jeśli używasz VTherm Dashboard (wersja 0.5.2 lub nowsza, poniżej 1.0; wtyczkę sprawdzono z 0.5.2), wtyczka
 dodaje do niego dwa kafelki. Dashboard jest opcjonalny: bez niego niczego nie tracisz, a
 ogrzewanie nigdy od niego nie zależy.
 

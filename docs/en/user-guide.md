@@ -98,7 +98,8 @@ stays off, look in VT's log, at the command and at the keep-alive.
 
 **After a restart.** Nothing is remembered: only fresh readings count. At the start nobody asks.
 Each zone counts as soon as it reports fresh data, without waiting for the others. At a zone's
-first reading, a valve that is open counts as open at once; later openings wait the 3 minutes.
+first reading, a valve that is already open counts as open at once. A valve that opens only after
+that, as at any other time, counts after its 3 minutes.
 The price is one extra start of the boiler now and then, with up to about 3 minutes of burning
 before the water can flow. After a reload of VT the boiler stops for about 3 minutes, until the
 valves count as open again. After a restart a zone that is only a little cool may wait longer
@@ -180,7 +181,7 @@ request counts as one full request, which is enough to call the boiler by itself
 call level (one full request). Tick only a zone that would not get warm otherwise, for example a
 small zone that VT's single threshold never serves. Risk: short boiler burns for a small load.
 Every other zone counts once, and can still start the boiler alone with a valve almost fully open,
-after 10 minutes 0.3 K short of its setpoint, or at once when 2 K short. The list shows only the
+after 10 minutes 0.3 K short of its setpoint, or after 2 minutes when 2 K short. The list shows only the
 zones VT's central boiler counts. Each of these zones also has a switch (see "The switch for each
 zone").
 
@@ -197,8 +198,8 @@ zone").
   3 minutes; keep VT's window detection on.
 - "Power criterion: start at (W)" and "Power criterion: stop below (W)" switch on VT's power
   criterion: the boiler is also called once the open zones that are short of their setpoint reach
-  that power together. The stop value must be below the start. Leave the start empty and the
-  criterion is off. Too low a start calls the boiler for small loads.
+  that power together. The stop value must be below the start; left empty, it is 70 % of the
+  start. Leave the start empty and the criterion is off. Too low a start calls the boiler for small loads.
 
 **Advanced.** It has three parts.
 
@@ -235,8 +236,9 @@ guest room, an office used at set hours.
   of its own. Turn it on again when the room is needed.
 - **Off wins over the "alone" tick** in the settings. The "Keeps asking" check is not judged
   while the switch is off.
-- **Several switches turned in one script** are judged together, one second after the last.
-  Handing over from one zone to another in one script does not stop the boiler in between.
+- **Several switches turned within one second of the first** are judged together, one second
+  after the first. Handing over from one zone to another inside that second does not stop the
+  boiler in between.
 - **Nothing is reloaded.** The switch keeps its setting through restarts, and through a zone being
   unticked and ticked again in VT. The setting is stored in the plugin's options.
 - **It does nothing while VT's thresholds decide** (an older VT, a disabled plugin). VT's
@@ -272,8 +274,8 @@ automation:
           entity_id: switch.vtherm_fine_grained_demand_zone_a_may_call_the_boiler
 ```
 
-To hand over from Zone A to Zone B, turn Zone A off and Zone B on in one script: the plugin judges
-the two changes together, one second later.
+To hand over from Zone A to Zone B, call both services one right after the other in one script
+(Zone A off, Zone B on): the plugin judges the two changes together, one second after the first.
 
 **Groups of rooms.** The plugin has no groups of its own. To switch several rooms together, for
 example two guest rooms, make a "Group" helper of type "Switch" in Home Assistant (Settings,
@@ -323,8 +325,9 @@ The ids below are what Home Assistant would generate from the English names for 
 and a zone called "Zone A". Check the ids in your own Home Assistant.
 
 **Heat call** (`binary_sensor.vtherm_fine_grained_demand_heat_call`). The plugin's answer to VT:
-"Heat" or "No heat". It shows unknown when the plugin does not work and VT's thresholds decide.
-It is what VT gets when it asks, not a control signal to act on. The attributes say why:
+"Heat" or "No heat". It shows unknown when the plugin has no answer it can trust, and VT's
+thresholds decide then. With a VT that cannot ask the plugin it still shows the plugin's answer,
+but VT does not follow it. It is what VT gets when it asks, not a control signal to act on. The attributes say why:
 
 - "Answer": "Heat", "No heat" or "Versatile Thermostat's thresholds decide".
 - "Why": the reason, in words. For example "Zones ask for heat", "Zones ask, but too weakly to
@@ -398,7 +401,7 @@ entities:
 
 ## In the VTherm Dashboard
 
-If you use the VTherm Dashboard (version 0.5.2 or newer; the plugin was tested with 0.5.2), the
+If you use the VTherm Dashboard (version 0.5.2 or newer, below 1.0; the plugin was tested with 0.5.2), the
 plugin adds two tiles to it. The dashboard is optional: without it nothing is lost, and the
 heating never depends on it.
 
