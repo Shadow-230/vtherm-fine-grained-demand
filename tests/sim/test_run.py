@@ -600,6 +600,8 @@ def test_the_command_line_runs_the_floor_on_a_cycle_of_its_own(
     code, printed = cli(capsys, base(tmp_path, *more))
     assert code == 3, printed
     assert len(_rows(tmp_path / "out" / "runs.csv")) == 1
+    # the run's spec is written, the cycle in it
+    assert "cycle=('floor', 300.0)" in (tmp_path / "out" / "spec.txt").read_text()
 
 
 # --- exit 4: nothing of the plugin was judged ------------------------------------------
@@ -922,6 +924,41 @@ def test_compare_refuses_folders_with_another_seed(
     cand = _derive(result_folder, tmp_path / "cand", runs={"seed": "2"})
     code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
     assert code == 2, printed
+
+
+@pytest.fixture(scope="module")
+def floor_folders(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    """Two result folders of the floor house over the same cells: the floor on its own cycle, and
+    on a cycle of 300 s (``--cycle floor,300``)."""
+    folders = []
+    for extra in ([], ["--cycle", "floor,300"]):
+        out = tmp_path_factory.mktemp("floor") / "out"
+        argv = ["--out", str(out), "--house", "ref_floor_relay", "--weather", "mild"]
+        code = main(
+            [*argv, "--days", "1.3", "--variant", "vt_count", "--variant", "fgd_partial", *extra]
+        )
+        assert code in (0, 1)
+        folders.append(out)
+    return folders[0], folders[1]
+
+
+def test_compare_does_not_pair_folders_run_on_different_cycles(
+    floor_folders: tuple[Path, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    own, short = floor_folders
+    for base_dir, cand in ((own, short), (short, own)):
+        code, printed = _compare(capsys, base_dir, cand, tmp_path / f"cmp-{base_dir.parent.name}")
+        assert code == 2, printed
+        assert "cycle" in printed.lower()
+
+
+def test_compare_pairs_folders_run_on_the_same_cycle(
+    floor_folders: tuple[Path, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    for index, folder in enumerate(floor_folders):
+        cand = _derive(folder, tmp_path / f"cand-{index}")
+        code, printed = _compare(capsys, folder, cand, tmp_path / f"cmp-{index}")
+        assert code in (0, 1), printed
 
 
 def test_compare_names_a_figure_that_is_not_a_number(
