@@ -8,13 +8,14 @@ the service calls are real. The clock is frozen and moved by the test. Generic t
 
 Each test is at control's level: what the fake VT's boiler gets (it burns, or it does not, and what
 VT was told), not what the core computes inside. A zone switched off may not start the boiler
-alone: its request counts only while an open zone that may call asks too, and while it is 2 K or
-more below its setpoint (held 2 minutes) it counts as if the switch were on. Switching reloads
-nothing, keeps VT's registration and every zone's timers.
+alone, however cold it is (the owner's decision of 2026-12-25: no exception): its request counts
+only while an open zone that may call asks too. Switching reloads nothing, keeps VT's registration
+and every zone's timers.
 
 The zones, at the standard settings and a setpoint of 21: ``full`` asks fully (demand 1, 1.5 K
 short), ``half`` asks half (0.26 K short, demand low), ``closed`` asks but its emitter is not
-active, ``cold`` is 2.5 K short with a low demand, ``quiet`` asks nothing.
+active, ``cold`` is 2.5 K short with a low demand, ``very_cold`` 5 K short, ``edge`` exactly 2 K
+short, ``quiet`` asks nothing.
 """
 
 from __future__ import annotations
@@ -64,6 +65,8 @@ KINDS: dict[str, dict[str, Any]] = {
     "closed": {"on_percent": 1.0, "active": False},
     "cold": {"on_percent": 0.1, "current_temperature": 18.5},
     "short_1_9": {"on_percent": 0.1, "current_temperature": 19.1},
+    "very_cold": {"on_percent": 0.1, "current_temperature": 16.0},
+    "edge": {"on_percent": 0.1, "current_temperature": 19.0},
     "quiet": dict(NO_ASK),
 }
 
@@ -583,17 +586,38 @@ CASES = [
         HouseReason.NO_OPENING,
         id="the-free-zone-asks-but-is-closed",
     ),
-    pytest.param({"z1": "cold"}, ("z1",), {}, True, HouseReason.REQUESTS, id="off-cold-alone"),
+    pytest.param({"z1": "cold"}, ("z1",), {}, False, HouseReason.ONLY_JOINING, id="off-cold-alone"),
     pytest.param(
-        {"z1": "cold"}, ("z1",), CALL_ON_2, False, HouseReason.TOO_WEAK, id="off-cold-call-on-2"
+        {"z1": "very_cold"},
+        ("z1",),
+        {},
+        False,
+        HouseReason.ONLY_JOINING,
+        id="off-very-cold-alone",
+    ),
+    pytest.param(
+        {"z1": "cold"},
+        ("z1",),
+        CALL_ON_2,
+        False,
+        HouseReason.ONLY_JOINING,
+        id="off-cold-call-on-2",
     ),
     pytest.param(
         {"z1": "cold"},
         ("z1",),
         {**CALL_ON_2, "alone": ["z1"]},
-        True,
-        HouseReason.REQUESTS,
+        False,
+        HouseReason.ONLY_JOINING,
         id="off-cold-ticked-call-on-2",
+    ),
+    pytest.param(
+        {"z1": "very_cold"},
+        ("z1",),
+        {"alone": ["z1"]},
+        False,
+        HouseReason.ONLY_JOINING,
+        id="off-very-cold-ticked",
     ),
     pytest.param(
         {"z1": "short_1_9"}, ("z1",), {}, False, HouseReason.ONLY_JOINING, id="off-1-9-k-short"
@@ -722,27 +746,37 @@ async def test_a_held_zone_keeps_the_call_with_a_free_one_and_the_free_one_alone
     assert burns(site) == [True, False]
 
 
-# --- control: the exception while it is very cold -------------------------------------------------
+# --- control: a zone switched off, however cold it is ---------------------------------------------
 
 
-async def test_a_zone_switched_off_counts_from_two_kelvin_short_held_two_minutes_and_ends_under_1_7(
-    site: Site,
+@pytest.mark.parametrize(
+    "extra",
+    [
+        pytest.param({}, id="plain"),
+        pytest.param({"alone": ["z1"]}, id="ticked-alone-weight-2"),
+    ],
+)
+@pytest.mark.parametrize(
+    "kind",
+    [
+        pytest.param("cold", id="2.5-k-short"),
+        pytest.param("very_cold", id="5-k-short"),
+        pytest.param("edge", id="2.0-k-held-120-s"),
+    ],
+)
+async def test_a_zone_switched_off_never_starts_the_boiler_alone_however_cold_for_an_hour(
+    site: Site, kind: str, extra: dict[str, Any]
 ) -> None:
-    """2.0 K for 120 s starts it; it stays at 1.75 K, and is over at 1.65 K (the plan leaves open
-    whether the end is held, so it is looked at three and a half minutes later)."""
-    await build(site, {"z1": {"on_percent": 0.1, "current_temperature": 19.0}}, off=("z1",))
-    await site.advance(90)
-    assert heating(site) is False  # not held 120 s yet
-    await site.advance(60)
-    assert heating(site) is True
-    site.fakes["z1"].current_temperature = 19.25  # 1.75 K: grade 2 still holds
-    await site.advance(300)
-    assert heating(site) is True
-    site.fakes["z1"].current_temperature = 19.35  # 1.65 K: over
-    await site.advance(210)
-    assert heating(site) is False
-    assert burns(site) == [True, False]
-    assert site.snap.decision.reason is not HouseReason.NO_ZONE_DATA
+    await build(site, {"z1": kind}, off=("z1",), options=extra)
+    for _ in range(12):  # an hour, looked at every five minutes
+        await site.advance(300)
+        assert heating(site) is False
+        assert site.runtime.answer is not Outcome.HEAT
+    assert burns(site) == []
+    assert True not in site.boiler.commands
+    assert site.snap.decision.reason is HouseReason.ONLY_JOINING
+    assert site.heat().attributes["reason"] == HouseReason.ONLY_JOINING.value
+    assert site.share("z1").role is Role.JOINS
 
 
 async def test_a_zone_switched_off_and_1_99_k_short_does_not_count_however_long(
@@ -754,9 +788,7 @@ async def test_a_zone_switched_off_and_1_99_k_short_does_not_count_however_long(
     assert burns(site) == []
 
 
-async def test_the_zone_switched_on_is_not_held_by_the_exception_and_asks_as_ever(
-    site: Site,
-) -> None:
+async def test_the_zone_switched_on_and_very_cold_asks_as_ever(site: Site) -> None:
     await build(site, {"z1": "cold"})
     await site.advance(90)
     assert heating(site) is False
@@ -766,59 +798,123 @@ async def test_the_zone_switched_on_is_not_held_by_the_exception_and_asks_as_eve
     assert site.zone_request("z1").attributes["may_call"] is True
 
 
-async def test_a_zone_switched_off_within_the_exception_shows_it_asks_and_counts(
+async def test_a_very_cold_zone_switched_off_still_shows_its_grade_and_is_listed_as_held(
     site: Site,
 ) -> None:
     await build(site, {"z1": "cold", "z2": "quiet"}, off=("z1",))
     await site.advance(300)
     assert site.zone_request("z1").attributes["may_call"] is False
     assert site.zone_request("z1").attributes["rule"] == Reason.VERY_COLD.value
-    assert site.share("z1").role is Role.COUNTED
+    assert site.share("z1").role is Role.JOINS
+    assert site.heat().attributes["zones_joining"] == ["Zone z1"]
+    assert site.heat().attributes["zones_calling"] == []
+    assert heating(site) is False
+
+
+async def test_two_zones_switched_off_and_both_very_cold_give_no_heat_beside_a_quiet_one(
+    site: Site,
+) -> None:
+    await build(site, {"z1": "very_cold", "z2": "cold", "z3": "quiet"}, off=("z1", "z2"))
+    await site.advance(1800)
+    assert heating(site) is False
+    assert burns(site) == []
+    assert site.heat().attributes["reason"] == HouseReason.ONLY_JOINING.value
+    assert site.share("z1").role is Role.JOINS
+    assert site.share("z2").role is Role.JOINS
+
+
+async def test_all_zones_switched_off_and_very_cold_give_no_heat(site: Site) -> None:
+    await build(site, {"z1": "very_cold", "z2": "cold"}, off=("z1", "z2"))
+    await site.advance(1800)
+    assert heating(site) is False
+    assert burns(site) == []
+    assert site.heat().attributes["reason"] == HouseReason.ONLY_JOINING.value
+    assert sorted(site.heat().attributes["zones_joining"]) == ["Zone z1", "Zone z2"]
+
+
+async def test_a_very_cold_zone_switched_off_beside_an_open_free_one_counts_with_its_full_weight(
+    site: Site,
+) -> None:
+    await build(site, {"z1": "half", "z2": "very_cold"}, off=("z2",))
+    await site.advance(300)
+    assert heating(site) is True
+    assert site.share("z2").role is Role.COUNTED
+    assert site.heat().attributes["requests"] == 1.5  # a half and a whole
     assert site.heat().attributes["zones_joining"] == []
 
 
-@pytest.mark.parametrize(
-    ("unknown_s", "heat"),
-    [pytest.param(30, True, id="one-step"), pytest.param(180, False, id="three-minutes")],
-)
-async def test_the_setpoint_unknown_within_the_exception_while_the_demand_asks(
-    site: Site, unknown_s: int, heat: bool
-) -> None:
-    """The zone asks by its demand and is very cold: one step without its setpoint keeps the call,
-    two minutes or more end it (the grade is not kept without a setpoint)."""
-    await build(site, {"z1": {"on_percent": 1.0, "current_temperature": 18.5}}, off=("z1",))
-    await site.advance(SETTLED_S)
-    assert heating(site) is True
-    site.fakes["z1"].target_temperature = None
-    await site.advance(unknown_s)
-    assert heating(site) is heat
-    site.fakes["z1"].target_temperature = SETPOINT
-    await site.advance(30)
-    if not heat:
-        assert burns(site)[-1:] == [False]
-
-
-async def test_a_restart_within_the_exception_gives_no_heat_until_it_is_two_kelvin_short_again(
+async def test_the_free_zone_ends_while_a_very_cold_one_switched_off_asks_and_the_heat_stops(
     site: Site,
 ) -> None:
-    await build(site, {"z1": {"on_percent": 1.0, "current_temperature": 18.5}}, off=("z1",))
+    await build(site, {"z1": "half", "z2": "very_cold"}, off=("z2",))
+    await site.advance(300)
+    assert heating(site) is True
+    site.fakes["z1"].current_temperature = SETPOINT  # warm: its request ends after its hold
+    await site.advance(30)
+    assert heating(site) is True  # the hold has not ended: no break
+    await site.advance(180)
+    assert heating(site) is False  # the cold zone is held back alone: it does not keep the boiler
+    assert burns(site) == [True, False]
+    assert site.heat().attributes["reason"] == HouseReason.ONLY_JOINING.value
+
+
+async def test_switched_off_in_mid_burn_3_k_short_alone_the_boiler_goes_off_at_that_evaluation(
+    site: Site,
+) -> None:
+    await build(site, {"z1": {"on_percent": 0.1, "current_temperature": 18.0}})
     await site.advance(SETTLED_S)
     assert heating(site) is True
-    site.fakes["z1"].current_temperature = 19.2  # 1.8 K: still inside the exception
-    await site.advance(120)
+    await turn(site, "z1", False)  # no clock moved
+    assert heating(site) is False
+    assert burns(site) == [True, False]
+    assert site.heat().attributes["reason"] == HouseReason.ONLY_JOINING.value
+    await site.advance(1800)
+    assert heating(site) is False
+    assert burns(site) == [True, False]
+
+
+async def test_switched_on_again_while_very_cold_the_zone_calls_at_the_next_evaluation_with_no_wait(
+    site: Site,
+) -> None:
+    await build(site, {"z1": "very_cold"}, off=("z1",))
+    await site.advance(1800)
+    assert heating(site) is False
+    await turn(site, "z1", True)  # no clock moved: it had asked all along
     assert heating(site) is True
+    assert burns(site) == [True]
+
+
+async def test_a_restart_with_the_zone_off_and_very_cold_gives_no_heat_from_the_first_evaluation(
+    site: Site,
+) -> None:
+    await build(site, {"z1": "very_cold"})
+    await site.advance(SETTLED_S)
+    assert heating(site) is True
+    await turn(site, "z1", False)
+    assert heating(site) is False
+    asked = len(site.boiler.asks)
     assert site.entry is not None
     assert await site.hass.config_entries.async_reload(site.entry.entry_id)
     await site.hass.async_block_till_done()
+    assert site.view("z1").may_call is False  # at the very first evaluation
+    assert site.runtime.command is not True
     site.link("z1")
-    await site.advance(300)
-    assert heating(site) is False  # the grade is not remembered over a restart
+    await site.advance(1800)
+    assert heating(site) is False
+    assert burns(site) == [True, False]
+    assert all(d.answer is not True for d in site.boiler.asks[asked:])
     assert site.heat().attributes["reason"] == HouseReason.ONLY_JOINING.value
-    site.fakes["z1"].current_temperature = 19.0  # 2.0 K again
-    await site.advance(60)
-    assert heating(site) is False  # held 120 s first
-    await site.advance(120)
-    assert heating(site) is True
+
+
+async def test_a_start_with_the_zone_off_and_very_cold_never_heats_from_the_first_evaluation(
+    site: Site,
+) -> None:
+    """VT keeps its links over the plugin's restart: the zone is readable at the first run."""
+    await build(site, {"z1": "very_cold", "z2": "quiet"}, off=("z1",), link_first=True)
+    assert site.snap.decision.outcome is not Outcome.HEAT
+    await site.advance(1800)
+    assert burns(site) == []
+    assert all(d.answer is not True for d in site.boiler.asks)
 
 
 # --- control: switching in a running house --------------------------------------------------------
@@ -1027,8 +1123,8 @@ async def test_with_vt_unable_to_ask_the_switch_is_still_kept_and_changes_nothin
 @pytest.mark.parametrize(
     "zone",
     [
-        pytest.param({"on_percent": 1.0}, id="below-the-exception"),
-        pytest.param({"on_percent": 1.0, "current_temperature": 18.5}, id="within-the-exception"),
+        pytest.param({"on_percent": 1.0}, id="1-5-k-short"),
+        pytest.param({"on_percent": 1.0, "current_temperature": 18.5}, id="very-cold"),
     ],
 )
 async def test_a_zone_switched_off_adds_no_asking_time_and_the_count_goes_on_when_on(
