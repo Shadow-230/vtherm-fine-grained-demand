@@ -16,6 +16,7 @@ export function translator(language: string): Translate {
 
 /** Versatile Thermostat's boiler as it says nothing at all. */
 export const VT_SILENT: VtBoiler = {
+  present: false,
   state: "unknown",
   notReady: false,
   startsIn: null,
@@ -27,9 +28,9 @@ export const VT_SILENT: VtBoiler = {
   callers: null,
 };
 
-/** Versatile Thermostat's boiler with some parts said. */
+/** Versatile Thermostat's boiler as it is there (its entity is known to the tile), with some parts said. */
 export function vt(part: Partial<VtBoiler> = {}): VtBoiler {
-  return { ...VT_SILENT, ...part };
+  return { ...VT_SILENT, present: true, ...part };
 }
 
 /** The house card of a shared answer (with parts replaced). */

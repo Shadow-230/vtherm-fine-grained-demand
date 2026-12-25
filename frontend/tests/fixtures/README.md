@@ -6,7 +6,7 @@ here and compare the command's answer with the file exactly. A zone's id is `ent
 is the name. Where the line says nothing, the settings are the defaults (`core/params.py`), the unit
 is °C, `control` is `active`, and every zone has VT's default weight 1.
 
-Figures are as the entities give them: `demand` whole %, `shortfall` one decimal (kelvin, then `unit`),
+Figures are as the entities give them: `demand` whole %, `shortfall` up to two decimals (converted from the unrounded kelvin, then rounded; plan H §15.8 item 6),
 `waiting_min` whole minutes, `requests` two decimals, `power_w` whole W. `zones` are sorted as §6.1
 says (largest shortfall first, unknown last, then by title).
 
@@ -26,6 +26,7 @@ heat call's `zones_joining` and, with only such zones asking, the reason is `onl
 | `heat-fahrenheit.json` | unit °F: Living room full (1.0 K below its setpoint, 1.8 °F), Bedroom partial (0.5 K, 0.9 °F); limits `wait_on` 0.3 K = 0.54 °F, `partial_on` 0.25 K = 0.45 °F; heat `requests`, 1.5 |
 | `heat-failed.json` | the last evaluation failed while the answer is still heat: reason `evaluation_failed`, no zones, `house` null; `entry-garage` and the repair `thresholds_zero` as known |
 | `defer-failed.json` | the same with the answer `defer` |
+| `defer-active-full-zone.json` | the answer is `defer` while the zones can be read (the plugin is judging again after a gap, not yet trusted); `control` `active`; Living room asks full by demand, open and counted (requests 1); reason `requests` |
 | `defer-not-readable.json` | blind: Bedroom and Living room both unlinked from VT (unreadable); defer `vt_not_readable`; repairs `zone_unlinked` for both |
 | `idle-no-requests.json` | nothing listed: Bedroom 0.3 °C below for 1 min, Living room at its setpoint, Pantry above it, Cellar off, Guest room window open; `control` `waiting`; idle `no_requests` |
 | `idle-too-little.json` | only Hallway asks partly (0.5, below `call_on` 1); two quiet zones; idle `too_weak` (a request above 0, not enough) |

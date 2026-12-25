@@ -31,6 +31,9 @@ export const CASES = {
   many: { generate: "many", boiler: ON, thermostat: "entry-living" },
   // Zones held back by their switch ask, and nothing else does: the boiler is not called, they are named.
   held_back: { fixture: "idle-only-joining", boiler: OFF, thermostat: "entry-study" },
+  // The plugin hands the decision over (no answer now) while a zone asks in full and control is active: the house
+  // and the thermostat's tile both say that Versatile Thermostat decides (plan H §15.8 item 1).
+  deferred: { fixture: "defer-active-full-zone", boiler: OFF, thermostat: "entry-living" },
   // The plugin is not running: Versatile Thermostat's thresholds are named.
   not_running: { error: { code: "not_running", message: "The plugin is not running" }, boiler: OFF, thermostat: "entry-living" },
 };
@@ -44,6 +47,7 @@ export const EXPECTED = {
   not_counted: { house: { en: ["Heat needed"], pl: ["Ciepło potrzebne"] }, zone: { en: ["does not count this thermostat"], pl: ["nie liczy tego termostatu"] } },
   many: { house: { en: ["Heat needed", "Zones that count: 12 of 20"], pl: ["Ciepło potrzebne", "Strefy, które się liczą: 12 z 20"] }, zone: { en: ["Yes, it asks for heat"], pl: ["Tak, prosi o ciepło"] } },
   held_back: { house: { en: ["The boiler is not called", "Only zones that may not call the boiler alone now ask", "Ask, but may not call the boiler alone now: Study, Attic"], pl: ["Kocioł nie jest wzywany", "Proszą tylko strefy, które teraz nie mogą same wzywać kotła", "Proszą, ale teraz nie mogą same wzywać kotła: Study, Attic"] }, zone: { en: ["Asks, but may not call the boiler alone now"], pl: ["Prosi o ciepło, ale teraz nie może sama wzywać kotła"] } },
+  deferred: { house: { en: ["No answer now", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Teraz brak odpowiedzi", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["Yes, it asks for heat", "The plugin does not decide about the boiler now"], pl: ["Tak, prosi o ciepło", "Wtyczka nie decyduje teraz o kotle"] } },
   not_running: { house: { en: ["The plugin is not running", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Wtyczka nie działa", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["The plugin is not running"], pl: ["Wtyczka nie działa"] } },
 };
 

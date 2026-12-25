@@ -171,6 +171,9 @@ class H:
     """The repairs raised before the start: ``(issue id, translation key, placeholders)``."""
     fail_for_s: int = 0
     """The evaluation fails for this long at the end (the last answer stands for a while)."""
+    recover_s: int = 0
+    """With ``fail_for_s``: the evaluation works again this long before the question, so the plugin
+    judges again but is not trusted yet (its answer is ``defer``) while the zones can be read."""
     others: tuple[str, ...] = ()
     """VT thermostats not ticked for the central boiler, by entry id."""
     horizon_s: int = HORIZON_S
@@ -252,6 +255,13 @@ HOUSES: dict[str, H] = {
         others=("entry-garage",),
         repairs=(REPAIR_ZERO,),
         fail_for_s=180,
+    ),
+    "defer-active-full-zone": H(
+        # the plugin judged, then failed for 150 s (longer than its answer lives), then judged again
+        # for 60 s: not trusted yet (180 s), so the answer is defer while its zone asks in full
+        zones=(Z("entry-living", "Living room", lack=1.2, demand=0.97, cold_min=5),),
+        fail_for_s=210,
+        recover_s=60,
     ),
     "defer-not-readable": H(
         zones=(
@@ -494,9 +504,11 @@ async def build(home: Home, house: H, *, ask: bool = True) -> FgdRuntime:
         if house.fail_for_s and elapsed == house.horizon_s - house.fail_for_s:
             failing.start()
             home.cleanups.append(failing.stop)
+        if house.recover_s and elapsed == house.horizon_s - house.recover_s:
+            failing.stop()
         await home.advance(TICK_S)
         elapsed += TICK_S
-    if ask and house.asked and not house.fail_for_s:
+    if ask and house.asked and (not house.fail_for_s or house.recover_s):
         home.boiler.decide()
         await hass.async_block_till_done()
     return runtime
@@ -787,6 +799,75 @@ async def test_the_very_cold_level_is_a_difference_in_the_users_unit(
     assert limits["very_cold_on"] == expected
     assert isinstance(limits["very_cold_on"], float)
     assert limits["very_cold_on"] > limits["wait_on"]
+
+
+@pytest.mark.parametrize(
+    ("lack", "unit", "expected"),
+    [
+        (0.3, "°C", 0.3),
+        (0.25, "°C", 0.25),
+        (0.04, "°C", 0.04),
+        (0.3, "°F", 0.54),  # the wait's limit, as a difference: 0.3 K = 0.54 °F, not 0.5
+        (0.25, "°F", 0.45),  # the partial request's limit: 0.45 °F, not 0.4 or 0.5
+        (0.04, "°F", 0.07),  # 0.072: not rounded to 0.0 on the way
+        (1.2, "°F", 2.16),
+    ],
+)
+async def test_the_shortfall_is_converted_from_the_unrounded_value_with_two_decimals(
+    home: Home, ask: Asker, lack: float, unit: str, expected: float
+) -> None:
+    """Plan H §15.8 item 6: the shortfall is converted by Home Assistant's delta converter from the
+    value as it is, and rounded once, to two decimals, as the limits are — so a shortfall at its
+    limit reads the same as the limit, and a small one is not a rounded zero."""
+    house = H(
+        zones=(Z("entry-living", "Living room", lack=lack, demand=0.30),), unit=unit, horizon_s=600
+    )
+    await build(home, house)
+    answer = await ask()
+    assert_whole_answer(answer)
+    assert answer["unit"] == unit
+    assert [zone["shortfall"] for zone in answer["zones"]] == [expected]
+    assert isinstance(answer["zones"][0]["shortfall"], float)
+
+
+@pytest.mark.parametrize("unit", ["°C", "°F"])
+@pytest.mark.parametrize(("lack", "limit"), [(0.3, "wait_on"), (0.25, "partial_on")])
+async def test_a_shortfall_at_a_limit_reads_the_same_as_the_limit(
+    home: Home, ask: Asker, unit: str, lack: float, limit: str
+) -> None:
+    house = H(
+        zones=(Z("entry-living", "Living room", lack=lack, demand=0.30),), unit=unit, horizon_s=600
+    )
+    await build(home, house)
+    answer = await ask()
+    assert answer["zones"][0]["shortfall"] == pytest.approx(answer["limits"][limit], abs=1e-9)
+
+
+@pytest.mark.parametrize("lack", [-0.04, -0.3])
+async def test_a_shortfall_above_the_setpoint_is_negative_with_its_decimals(
+    home: Home, ask: Asker, lack: float
+) -> None:
+    house = H(zones=(Z("entry-living", "Living room", lack=lack, demand=0.0),), horizon_s=600)
+    await build(home, house)
+    assert (await ask())["zones"][0]["shortfall"] == lack
+
+
+async def test_defer_with_control_active_and_a_full_zone_is_what_the_plugin_really_sends(
+    home: Home, ask: Asker
+) -> None:
+    """The shared answer ``defer-active-full-zone``: the plugin judged the zones again after a gap
+    but is not trusted yet; VT is asking it (``active``), the zone asks in full. The widgets say
+    "Versatile Thermostat decides" for the house and the thermostat alike."""
+    await build(home, HOUSES["defer-active-full-zone"])
+    answer = await ask()
+    assert answer["answer"] == "defer"
+    assert answer["control"] == "active"
+    assert answer["reason"] != "evaluation_failed"
+    assert [(zone["id"], zone["state"], zone["role"]) for zone in answer["zones"]] == [
+        ("entry-living", "full", "counted")
+    ]
+    assert answer["house"] is not None
+    assert answer == shared("defer-active-full-zone")
 
 
 async def test_a_zone_held_back_with_no_title_is_still_named_by_its_id(

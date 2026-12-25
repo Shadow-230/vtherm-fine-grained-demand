@@ -20,7 +20,7 @@ describe("the shared answers are described", () => {
   });
 
   it("the fixtures module holds every file of the folder and no other", () => {
-    expect(NAMES).toHaveLength(20);
+    expect(NAMES).toHaveLength(21);
   });
 });
 
@@ -60,7 +60,8 @@ describe.each(NAMES)("%s", (name) => {
         const value = zone[key];
         if (typeof value === "number") expect(Number.isInteger(value), key).toBe(true);
       }
-      if (typeof zone["shortfall"] === "number") expect(Math.round(zone["shortfall"] * 10) / 10).toBe(zone["shortfall"]);
+      // Up to two decimals (the shortfall is converted from the unrounded value: plan H §15.8 item 6).
+      if (typeof zone["shortfall"] === "number") expect(Math.round(zone["shortfall"] * 100) / 100).toBe(zone["shortfall"]);
     }
   });
 
@@ -160,7 +161,8 @@ describe.each(NAMES)("%s", (name) => {
       if (zone["state"] === "partial") expect(["partial_shortfall", "lasting_demand"], where).toContain(zone["rule"]);
       // A zone that asks is counted, held back by its switch, closed, just opening or of unknown opening; one that does not is quiet (or only its power counts).
       if (asks) expect(["counted", "joins", "closed", "opening", "opening_unknown"], where).toContain(zone["role"]);
-      if (zone["role"] === "joins") expect(asks, where).toBe(true);
+      // A held-back zone may also not ask (state none): it then adds only its power (plan I §12.3).
+      if (zone["role"] === "joins") expect(["full", "partial", "none"], where).toContain(zone["state"]);
       if (zone["role"] === "opening") expect(asks, where).toBe(true);
       if (zone["role"] === "power_only") expect(zone["state"], where).toBe("none");
       // A zone waiting at all has been cooler than its setpoint by the wait threshold.
