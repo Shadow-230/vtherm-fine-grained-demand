@@ -1,4 +1,4 @@
-"""The plugin beside the real VT (12.1.1, from ``vendor/``) on a real Home Assistant.
+"""The plugin beside the real VT (13.0.2, from ``vendor/``) on a real Home Assistant.
 
 Written from plan-0.1 item E1 (§8.5). The set-up is the test's own: VT's central configuration with
 its central boiler on (commands on a test ``input_boolean``), two over_switch proportional
@@ -974,7 +974,7 @@ async def test_the_entities_state_what_the_runtime_decided_beside_vt(world: Worl
     )
     await world.advance(wait)
     snapshot = world.snap
-    # VT 12.1.1's zone is two degrees short and heating, so its own boiler is on ...
+    # VT 13.0.2's zone is two degrees short and heating, so its own boiler is on ...
     assert world.state(BOILER_SENSOR) == "on"
     # ... and the plugin, judging the same zone, calls for heat: the two agree
     assert snapshot.decision.reason is not HouseReason.STARTING
