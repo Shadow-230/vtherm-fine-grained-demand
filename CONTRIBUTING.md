@@ -54,7 +54,7 @@ boiler.
 - A mistake found after publication is the owner's to fix: the notes with `gh release edit`, the
   zip with `gh release upload --clobber`. A wrong tag is never moved; the next patch version is
   released instead.
-- HACS and the Marketplace install the release's zip: `hacs.json` sets `zip_release` with the file
+- HACS installs the release's zip: `hacs.json` sets `zip_release` with the file
   name `vtherm_fine_grained_demand.zip`, so the version Home Assistant shows is the one written in
   the zip. `main` has no zip: a release is installed, not the branch.
 
@@ -142,7 +142,9 @@ Every pull request runs these checks on GitHub Actions:
   weekly runs and runs started by hand are never cancelled.
 - Merging into `qas` needs `Tests – full set` green, the whole run finished (the marker is
   written last), and the branch up to date with `qas`; it needs no approval. Merging into `main`
-  needs the same check green and the repository owner's approval, and only the owner merges.
+  needs the same check green and the repository owner's approval, which also covers the last push,
+  and only the owner merges. The owner approves only after that pull request's own run has
+  finished: a green check may still be the one an earlier run left on the same commit.
   `main` takes pull requests from `qas` only.
 
 ## Before a pull request

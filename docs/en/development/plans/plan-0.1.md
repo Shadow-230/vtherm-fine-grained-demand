@@ -149,6 +149,7 @@ skeleton; Smart Boiler read-only); the bot's push access checked (2026-12-14).
 | P1.7 ✅ | CI: tests on the supported and the oldest Home Assistant, the docs-only short path, coverage floors, early warnings (newest VT, newest `vtherm_api`), hassfest, HACS, release drafting | the first run green (pull request #1, 2026-12-14) |
 | P1.8 ✅ | the first push creates `main` and `dev` (2026-12-14); the workflows follow in a pull request into `dev` once the owner grants the bot the `workflow` scope for that push | the branches on GitHub |
 | P1.9 🔒 ✅ | the owner reviews the skeleton and applies the rulesets (`.github/rulesets/`) | accepted and applied, 2026-12-14 |
+| P1.10 | the set-up on GitHub taken from Smart Boiler (the owner, 2026-12-25): no `dev`, working branch → `qas` → `main`, one required check, the full test set in parts; later steps that say `dev` mean `qas` | the rulesets applied and `dev` gone |
 
 The mark (`brand/`, the owner's choice of 2026-12-14): a flame of horizontal bars cut by the
 decision line, drawn by `scripts/brand.py`; light and dark icons and logos, the README banner.

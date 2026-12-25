@@ -7,7 +7,7 @@ newer than every published release, the changelog's ``[Unreleased]`` holding its
 regular release before it filed under its own section. It then zips the integration's folder
 from the tag's tree in git, never the working folder, with the tag's version written into the
 zip's ``manifest.json``, reopens the zip and compares it with the tree, and writes the notes from
-``[Unreleased]``. HACS and the Marketplace install that zip. The workflow drafts the release from
+``[Unreleased]``. HACS installs that zip. The workflow drafts the release from
 them; the owner reads the draft and publishes it. A refusal writes neither notes nor zip.
 
     release.py <tag> --published <file> [--ref <ref>] --notes <file> --package <file>

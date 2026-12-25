@@ -275,7 +275,7 @@ def test_the_release_script_names_this_plugin_and_no_other() -> None:
 
 
 def test_hacs_installs_the_releases_zip() -> None:
-    """HACS and the Marketplace install the release's zip (its manifest carries the tag's
+    """HACS installs the release's zip (its manifest carries the tag's
     version); the default branch stays offered (plan GH, §3)."""
     hacs = _load(ROOT / "hacs.json")
     assert hacs["zip_release"] is True

@@ -67,18 +67,20 @@ Each topic lives only in its file; do not copy it here.
 
 ### Git and GitHub
 
-- Commit after every completed step. Flow: `claude/<topic>` (from `dev`) → `dev` → `qas` → `main`.
-  Claude pushes only to its own working branches, opens a pull request to `dev` and merges it once
-  the checks pass, deleting the branch (`gh pr merge --delete-branch`). One pull request open at a
-  time. Never push to `dev`, `qas` or `main` (except their first creation, before the rulesets),
-  never force-push or delete them, never tag or release, never merge another's pull request.
-  `dev → qas` and `qas → main` only on the owner's word; he approves, merges and releases.
+- Commit after every completed step. Flow, as in Smart Boiler: `claude/<topic>` (from
+  `qas`) → `qas` → `main`; there is no `dev`. Claude pushes only to its own working branches, opens
+  a pull request to `qas` and merges it once "Tests – full set" is green **and the whole run has
+  finished** (the marker of a passed full run is written last), deleting the branch
+  (`gh pr merge --delete-branch`). One pull request open at a time; work put off waits on its
+  branch. Never push to `qas` or `main`, never force-push or delete them, never tag or release,
+  never merge another's pull request. `qas → main` only on the owner's word: the owner approves it
+  after that pull request's own run has finished, merges and releases.
 - Every pull request ends with "Test impact": the scenarios to repeat on the test HA, or "none". A
   pull request names no release; changelog entries under `[Unreleased]`.
 - The bot's token has no `workflow` scope: a push that changes `.github/workflows/` waits until the
   owner grants it for that push (`gh auth refresh -h github.com -s workflow`) and removes it at
   once (`gh auth refresh -h github.com --remove-scopes workflow`); check `gh auth status` after.
-- Early warnings (the newest VT and `vtherm_api`) started by hand on `dev` when the last run is
+- Early warnings (the newest VT and `vtherm_api`) started by hand on `qas` when the last run is
   over 7 days old.
 - An issue or comment on GitHub (VT's included) only with the owner's consent.
 
@@ -150,12 +152,16 @@ Each topic lives only in its file; do not copy it here.
 - Once, when the change is potentially finished, before its pull request, through
   `scripts/env.sh`: the core tests without Home Assistant
   (`python -m pytest -q -p no:homeassistant --disable-socket --allow-unix-socket tests/core`), the
-  others (`python -m pytest -q -n 2 --ignore=tests/core`), `ruff check .`,
-  `ruff format --check .`, `mypy`.
+  others that the change touches, and always the guard tests, which read the whole repository
+  (`python -m pytest -q -n 2 tests/test_layout.py tests/test_translations.py tests/test_docs.py
+  "tests/test_ci_select.py::test_lane_guard_finds_nothing_in_the_real_repository"
+  "tests/test_release.py::test_imported_integrations_are_declared"`), `ruff check .`,
+  `ruff format --check .`, `mypy`. GitHub runs every test; a change across the plugin runs them all
+  here too (`python -m pytest -q -n 2 --ignore=tests/core`).
 
 ## Releases
 
-The preparation in a pull request to `dev`; `dev → qas → main` on the owner's word; the owner
+The preparation in a pull request to `qas`; `qas → main` on the owner's word; the owner
 makes the tag on `main` through `gh api …/git/refs` (never by GitHub's "Draft a new release" with a
 new tag); the workflow **Release** checks the tag (`scripts/release.py`) and drafts the release
 with the changelog's section and the zip; the owner publishes. Versions `X.Y.Z`, `-beta.N`,

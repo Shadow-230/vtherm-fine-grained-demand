@@ -8,7 +8,7 @@ name: Release
 # 0.0.0). The owner reads the draft and publishes it; no file changes for a release. A release
 # made with GitHub's form instead (its tag made on publishing) gets the zip added, unless it is
 # published with the zip already.
-# HACS and the Marketplace install the release's zip (hacs.json: zip_release, filename).
+# HACS installs the release's zip (hacs.json: zip_release, filename).
 on:
   push:
     tags:
