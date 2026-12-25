@@ -1101,9 +1101,10 @@ async def test_a_zone_that_asks_but_is_never_open_is_raised_and_clears_when_it_o
     await site.advance(NEVER_HOLD.clear_s - 2 * 60, step=60)
     assert site.view("z1").never == ()
     assert ZONE_NEVER + "z1" in site.issues()
-    # (a) D-35: the valve counts as open only 180 s after VT reports it active, so the issue's
-    # clearing hold starts that much later
-    await site.advance(2 * 2 * 60 + ZoneParams().opening_s, step=60)
+    # (a) D-35, G0: the valve counts as open 180 s after VT reports it active, and the count is
+    # reset only once it has stayed open for another 180 s, so the issue's clearing hold starts
+    # two opening delays after the valve's report
+    await site.advance(2 * 2 * 60 + 2 * ZoneParams().opening_s, step=60)
     assert ZONE_NEVER + "z1" not in site.issues()
 
 
