@@ -118,7 +118,7 @@ class BoilerDecider:
 
     def decide_central_boiler(self, request: object) -> bool | None:
         """True to heat, False not to, None to let VT's thresholds decide; never raises."""
-        answer = self._answer()
+        answer, good = self._answer()
         try:
             at = float(self._clock())
         except Exception:
@@ -134,29 +134,32 @@ class BoilerDecider:
             answer=answer,
             at=at,
         )
+        if good:
+            self._failure_logged = False  # the run of failures is over: the next one warns again
         return answer
 
-    def _answer(self) -> bool | None:
-        """The command when it is an answer; None for anything else, also when it raises."""
+    def _answer(self) -> tuple[bool | None, bool]:
+        """The command, and True, when it is an answer (None included); None, and False, for
+        anything else, also when it raises."""
         try:
             answer: object = self._command()
             if answer is None or isinstance(answer, bool):
-                return answer
+                return answer, True
             if inspect.iscoroutine(answer):
                 answer.close()  # never awaited: closed, so Python does not complain about it
         except Exception:
             self._warn(
                 "The answer to Versatile Thermostat failed; its thresholds decide", exc_info=True
             )
-            return None
+            return None, False
         self._warn(
             "The answer to Versatile Thermostat is a %s, not a bool; its thresholds decide",
             type(answer).__name__,
         )
-        return None
+        return None, False
 
     def _warn(self, message: str, *args: object, exc_info: bool = False) -> None:
-        """One warning per run, the rest at DEBUG: VT may ask at any time."""
+        """One warning per run of failures, the rest at DEBUG: VT may ask at any time."""
         log = _LOGGER.debug if self._failure_logged else _LOGGER.warning
         self._failure_logged = True
         log(message, *args, exc_info=exc_info)
@@ -259,7 +262,8 @@ class DeciderRegistration:
         self._api: object | None = None
         """The API last asked for a registration: what is remembered below is its answer."""
         self._remove: Callable[..., object] | None = None
-        """Removes our registration from ``_api``; None while not registered."""
+        """Removes our registration from ``_api``; None while not registered, or when the API gave
+        no function for it."""
         self._unsupported = False
         self._taken = False
         """Another decider was there: kept until ``stop``, also when it goes."""
@@ -278,9 +282,8 @@ class DeciderRegistration:
         return self._taken_by if self._status is DeciderStatus.TAKEN else None
 
     def start(self) -> None:
-        """Register from now on, the first time at once; never raises."""
+        """Let ``check`` register from now on. Nothing is asked of VT here."""
         self._started = True
-        self.check()
 
     def check(self) -> DeciderStatus:
         """Register with the API VT stored now, unless done; OFF, and nothing done, before
@@ -299,9 +302,11 @@ class DeciderRegistration:
         api = stored_api(self._hass) if _vt_loaded(self._hass) else None
         if api is None:
             return DeciderStatus.WAITING
-        register = _method(api, "register_central_boiler_decider")
         errors = _decider_errors()
-        if register is None or errors is None:
+        if errors is None:  # a library without the decider: none of its methods is touched
+            return DeciderStatus.UNSUPPORTED
+        register = _method(api, "register_central_boiler_decider")
+        if register is None:
             return DeciderStatus.UNSUPPORTED
         if api is not self._api:
             # recheck: VT 88cda8f, M8 (VT's API object survives VT's own reload)
@@ -311,10 +316,11 @@ class DeciderRegistration:
             self._decider.forget()
         if self._taken:
             return DeciderStatus.TAKEN
-        if self._remove is not None:
-            return DeciderStatus.REGISTERED
         if self._unsupported:
             return DeciderStatus.UNSUPPORTED
+        if self._ours(api):
+            return DeciderStatus.REGISTERED
+        self._remove = None  # if there was a registration of ours, it is gone
         try:
             remove = register(self._decider)
         except errors.not_supported:
@@ -325,11 +331,26 @@ class DeciderRegistration:
             self._taken, self._taken_by = True, _registered_name(api)
             _LOGGER.debug("Versatile Thermostat has another decider: %s", self._taken_by)
             return DeciderStatus.TAKEN
-        if not callable(remove):
+        if callable(remove):
+            self._remove = remove
+        elif self._ours(api):
+            _LOGGER.warning(
+                "Versatile Thermostat registered the plugin but gave no function to remove it with"
+            )
+        else:
             raise TypeError("Versatile Thermostat's API returned no function to unregister with")
-        self._remove = remove
         _LOGGER.info("Registered as the decider of Versatile Thermostat's central boiler")
         return DeciderStatus.REGISTERED
+
+    def _ours(self, api: object) -> bool:
+        """Whether VT has our decider: as its API says, else as we remember it."""
+        getter = _method(api, "get_central_boiler_decider")
+        if getter is not None:
+            try:
+                return getter() is self._decider
+            except Exception:
+                _LOGGER.debug("Could not read the registered decider", exc_info=True)
+        return self._remove is not None
 
     def request(self) -> Request:
         """Ask VT to decide again; VT does so after the caller returned. Never raises, never to be
