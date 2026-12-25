@@ -110,7 +110,6 @@ def hand(
         shortfall=shortfall,
         power_demand=0.0,
         waiting_s=0.0,
-        settled=True,
         state=ZoneState(),
     )
 
@@ -582,7 +581,7 @@ def test_no_usable_clock_leaves_the_state_unchanged(now: Any) -> None:
         replace(P, weight=-1.0),
         replace(P, weight=True),  # type: ignore[arg-type]
         replace(P, lasting_on=None),  # type: ignore[arg-type]
-        replace(P, settle_max_s=-1.0),
+        replace(P, level_s=-1.0),
         replace(P, persist_s=10**400),
     ],
 )
@@ -1143,7 +1142,7 @@ def test_no_usable_clock_leaves_a_state_with_a_spell_unchanged(now: Any) -> None
 def decisions_whatever(never: NeverState) -> list[tuple[Outcome, HouseReason, HouseState]]:
     """A zone on a 5-minute relay cycle through the house at the defaults, its never-state
     observed all along from ``never`` and read by nothing: the house's decisions."""
-    zone, house, out = ZoneState(), HouseState(started=True), []
+    zone, house, out = ZoneState(), HouseState(), []
     on = relay(240.0)
     for index in range(120):
         now = 30.0 * index
@@ -1151,7 +1150,7 @@ def decisions_whatever(never: NeverState) -> list[tuple[Outcome, HouseReason, Ho
         result = step_zone(zone, given, DEFAULT_ZONE, now)
         zone = result.state
         never = observe_never(never, given, result, DEFAULT_ZONE, now)
-        decision = decide(house, HouseInput((call_of(result, 1.0),), True), HouseParams(), now)
+        decision = decide(house, HouseInput((call_of(result, 1.0),)), HouseParams(), now)
         house = decision.state
         out.append((decision.outcome, decision.reason, decision.state))
     return out

@@ -48,7 +48,6 @@ ZONE_FIELDS = (
     "level3_shortfall_k",
     "level_s",
     "level_release_k",
-    "settle_max_s",
 )
 HOUSE_FIELDS = (
     "call_on",
@@ -56,7 +55,6 @@ HOUSE_FIELDS = (
     "power_on_w",
     "power_off_w",
     "persist_s",
-    "start_delay_s",
 )
 CHECK_FIELDS = (
     "rogue_share",
@@ -89,7 +87,6 @@ ZONE_DEFAULTS: dict[str, Any] = {
     "level3_shortfall_k": 3.0,
     "level_s": 120.0,
     "level_release_k": 0.3,
-    "settle_max_s": 3600.0,
 }
 HOUSE_DEFAULTS: dict[str, Any] = {
     "call_on": 1.0,
@@ -97,7 +94,6 @@ HOUSE_DEFAULTS: dict[str, Any] = {
     "power_on_w": None,
     "power_off_w": None,
     "persist_s": 180.0,
-    "start_delay_s": 0.0,
 }
 CHECK_DEFAULTS: dict[str, Any] = {
     "rogue_share": 0.7,
@@ -145,7 +141,6 @@ RANGES: dict[str, tuple[float, float, Changes, Changes]] = {
     "level3_shortfall_k": (0.2, 5.0, None, {}),
     "level_s": (0.0, 3600.0, {}, {}),
     "level_release_k": (0.0, 2.0, {}, {"level2_shortfall_k": 3.0, "level3_shortfall_k": 4.0}),
-    "settle_max_s": (0.0, 7200.0, {}, {}),
 }
 
 
@@ -186,8 +181,8 @@ def test_the_three_classes_list_exactly_the_contracts_fields_in_order() -> None:
     assert tuple(field.name for field in dataclasses.fields(ZoneParams)) == ZONE_FIELDS
     assert tuple(field.name for field in dataclasses.fields(HouseParams)) == HOUSE_FIELDS
     assert tuple(field.name for field in dataclasses.fields(CheckParams)) == CHECK_FIELDS
-    assert len(ZONE_FIELDS) == 21
-    assert len(HOUSE_FIELDS) == 6
+    assert len(ZONE_FIELDS) == 20  # G: no settle cap
+    assert len(HOUSE_FIELDS) == 5  # G: no start delay
     assert len(CHECK_FIELDS) == 7  # D-29: the reset request's start and end
 
 
@@ -573,7 +568,6 @@ def test_each_house_error_is_named_once_in_field_order() -> None:
         power_on_w=-1.0,
         power_off_w=-2.0,
         persist_s=-1.0,
-        start_delay_s=-1.0,
     )
     assert house_errors(params) == list(HOUSE_FIELDS)
 
@@ -585,8 +579,8 @@ def test_everything_wrong_in_the_house_as_text_names_each_field_once() -> None:
 
 def test_the_house_check_follows_the_house_order_not_the_zone_order() -> None:
     """``persist_s`` is in both classes: in the house's list it stands after the power pair."""
-    params = replace(HouseParams(), persist_s=-1.0, call_off=-1.0, start_delay_s=-1.0)
-    assert house_errors(params) == ["call_off", "persist_s", "start_delay_s"]
+    params = replace(HouseParams(), persist_s=-1.0, call_off=-1.0)
+    assert house_errors(params) == ["call_off", "persist_s"]
     params = replace(HouseParams(), persist_s=-1.0, power_on_w=0.0, power_off_w=-1.0)
     assert house_errors(params) == ["power_on_w", "power_off_w", "persist_s"]
 
@@ -602,42 +596,36 @@ def test_the_checks_do_not_change_their_input() -> None:
     assert checks == CheckParams(rogue_share=0.0)
 
 
-# --- item C: the start delay, the settle cap, and the flags' own settings -------------------------
+# --- G: the start-up gate's settings are gone ----------------------------------------------------
 
 
-def test_a_wrong_start_delay_is_named_alone() -> None:
-    """Negative: just outside the range, NaN, infinity, text, a bool, nothing, a list, a whole
-    number too large for a float — only the field is named, nothing raises."""
-    for value in (
-        -0.001,
-        3600.001,
-        math.nan,
-        math.inf,
-        -math.inf,
-        "600",
-        True,
-        False,
-        None,
-        [],
-        10**400,
-        -(10**400),
-    ):
-        assert house_errors(replace(HouseParams(), start_delay_s=value)) == ["start_delay_s"]
+def test_the_start_up_gates_settings_are_gone() -> None:
+    """G removes the gate and the settling: neither a zone's settle cap nor the house's start delay
+    is a parameter any longer, and nothing accepts them under the old name."""
+    assert "settle_max_s" not in {f.name for f in dataclasses.fields(ZoneParams)}
+    assert "start_delay_s" not in {f.name for f in dataclasses.fields(HouseParams)}
+    assert not hasattr(ZoneParams(), "settle_max_s")
+    assert not hasattr(HouseParams(), "start_delay_s")
+    with pytest.raises(TypeError):
+        ZoneParams(**{"settle_max_s": 600.0})
+    with pytest.raises(TypeError):
+        HouseParams(**{"start_delay_s": 600.0})
+    assert "settle_max_s" not in dataclasses.asdict(ZoneParams())
+    assert "start_delay_s" not in dataclasses.asdict(HouseParams())
 
 
-@pytest.mark.parametrize("value", [0.0, 0, 3600.0, 3600, 600.0])
-def test_the_start_delay_accepts_its_range(value: float) -> None:
-    assert house_errors(replace(HouseParams(), start_delay_s=value)) == []
+@pytest.mark.parametrize(
+    "value", [-0.001, 1800.001, math.nan, math.inf, "180", True, None, [], 10**400], ids=repr
+)
+def test_the_house_persistence_stays_for_the_power_criterion_and_is_checked(value: Any) -> None:
+    """The house's ``persist_s`` is still a field and still range-checked (the power criterion's
+    hold); only the gate's other field went. Negative: a wrong one is named alone."""
+    assert house_errors(replace(HouseParams(), persist_s=value)) == ["persist_s"]
 
 
-def test_the_new_zone_number_is_the_last_field_and_a_wrong_one_is_named_in_its_place() -> None:
-    params = replace(ZoneParams(), settle_max_s=-1.0, level_s=-1.0, weight=-1.0)
-    assert zone_errors(params) == ["weight", "level_s", "settle_max_s"]
-
-
-@pytest.mark.parametrize("value", [0, 0.0, 7200, 7200.0, 3600, 1.0e-3])
-def test_the_settle_cap_accepts_its_range(value: float) -> None:
-    assert zone_errors(replace(ZoneParams(), settle_max_s=value)) == []
+@pytest.mark.parametrize("value", [0.0, 0, 180.0, 1800.0, 1800])
+def test_the_house_persistence_accepts_its_range(value: float) -> None:
+    assert house_errors(replace(HouseParams(), persist_s=value)) == []
 
 
 # --- the flags' settings (C-19): their own class, their own check -------------------------------
@@ -834,11 +822,6 @@ def test_both_rogue_band_fields_wrong_are_each_named_once_without_a_contradictio
     assert check_errors(replace(CheckParams(), rogue_on=on, rogue_off=off)) == errors
 
 
-def test_the_house_errors_stand_in_the_house_order_with_the_start_delay_last() -> None:
-    params = replace(HouseParams(), start_delay_s=-1.0, persist_s=-1.0, call_off=-1.0)
-    assert house_errors(params) == ["call_off", "persist_s", "start_delay_s"]
-
-
 def test_each_check_error_is_named_once_in_field_order() -> None:
     """Negative: everything wrong at once — each field once, in the order the dataclass lists."""
     params = CheckParams(
@@ -1026,14 +1009,12 @@ HOUSE_RANGES: dict[str, tuple[float, float]] = {
     "call_on": (1.0, 6.0),
     "call_off": (0.0, 5.5),
     "persist_s": (0.0, 1800.0),
-    "start_delay_s": (0.0, 3600.0),
 }
 # What else must change for an end to be valid (the "off" call limit is below the "on" one).
 HOUSE_ENDS: dict[str, tuple[Changes, Changes]] = {
     "call_on": ({}, {}),
     "call_off": ({}, {"call_on": 6.0}),
-    "persist_s": ({"start_delay_s": 0.0}, {}),
-    "start_delay_s": ({}, {}),
+    "persist_s": ({}, {}),
 }
 CHECKS: dict[Owner, Callable[[Any], list[str]]] = {
     ZoneParams: zone_errors,

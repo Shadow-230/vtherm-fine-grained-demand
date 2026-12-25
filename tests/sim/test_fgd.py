@@ -2,7 +2,10 @@
 
 The adapter must add nothing of its own: what it feeds the core, tick by tick, is what a direct
 replay with ``step_zone``, ``call_of``, ``decide`` and the two flag observers would feed it, and
-the results must be the same ones. Restart and VT-unknown follow the core's own rules.
+the results must be the same ones. A restart follows the core's own rules (no start-up gate: the
+zones' first readings count open valves at once, plan G §4.7). While VT's state is not known
+(``vt_known`` False: the plugin is blind, plan G §4.3, §7.1) the adapter answers ``None`` — VT's
+thresholds decide — and steps the zones as unknown.
 """
 
 from __future__ import annotations
@@ -150,9 +153,8 @@ def test_two_hours_of_ticks_equal_a_direct_replay_of_the_core(
 
     for k in range(240):  # 2 h at the 30-s tick
         t = k * TICK_S
-        known = k % 60 not in (20, 21)  # VT's own state unknown for a minute every half hour
         views = _views(view_factory, rng_fgd, k)
-        decision = fgd_step(fgd, views, known, t)
+        decision = fgd_step(fgd, views, True, t)
 
         replay = _views(view_factory, rng_replay, k)
         calls = []
@@ -175,7 +177,7 @@ def test_two_hours_of_ticks_equal_a_direct_replay_of_the_core(
             )
             calls.append(call_of(result, view.weight, view.power_w))
             assert fgd.results[view.name] == result, (k, view.name)
-        expected = decide(house_state, HouseInput(calls, True if known else None), house_params, t)
+        expected = decide(house_state, HouseInput(calls), house_params, t)
         house_state = expected.state
 
         assert decision == expected, k
@@ -222,17 +224,41 @@ def test_restart_clears_the_zones_and_the_house_but_keeps_the_flags(
     assert fgd.never == never_before
 
 
-def test_after_a_restart_the_first_answer_is_defer_starting(
+def test_after_a_restart_the_first_answer_is_heat_at_once_for_open_valves(
     house_factory: HouseMaker, view_factory: Views
 ):
+    """No start-up gate (G §4.6): the first answer after a restart is the call, the valves found
+    open at the zones' first readings counting at once (G §4.7)."""
     _, fgd = _fgd(house_factory)
     t = _run(fgd, view_factory, 60)
     assert fgd.last is not None
     assert fgd.last.outcome is Outcome.HEAT  # two zones fully asking and open: calling
     restart(fgd)
     decision = fgd_step(fgd, _busy(view_factory), True, t)
-    assert decision.outcome is Outcome.DEFER
-    assert decision.reason is HouseReason.STARTING
+    assert decision is not None
+    assert decision.outcome is Outcome.HEAT
+    assert decision.reason is HouseReason.REQUESTS
+
+
+def test_after_a_restart_a_valve_found_closed_waits_for_its_delay(
+    house_factory: HouseMaker, view_factory: Views
+):
+    """A restart gives the first-reading exception back: a closed first reading uses it up, the
+    valve that opens a tick later waits the opening delay (180 s) from then."""
+    _, fgd = _fgd(house_factory)
+    t = _run(fgd, view_factory, 60)
+    restart(fgd)
+    decision = fgd_step(fgd, _busy(view_factory, opening=False), True, t)
+    assert decision is not None
+    assert decision.outcome is Outcome.IDLE
+    outcomes = []
+    for _ in range(8):
+        t += TICK_S
+        decision = fgd_step(fgd, _busy(view_factory), True, t)
+        assert decision is not None
+        outcomes.append(decision.outcome)
+    # opened at the first of these ticks: counted 180 s later, six ticks on
+    assert outcomes == [Outcome.IDLE] * 6 + [Outcome.HEAT] * 2
 
 
 def test_zones_not_fresh_after_a_restart_never_make_the_plugin_heat(
@@ -243,23 +269,72 @@ def test_zones_not_fresh_after_a_restart_never_make_the_plugin_heat(
     restart(fgd)
     for _ in range(4):  # the 120-s gap, at the 30-s tick
         decision = fgd_step(fgd, _busy(view_factory, fresh=False), True, t)
-        assert decision.outcome is Outcome.DEFER
-        assert decision.reason in {HouseReason.NO_ZONE_DATA, HouseReason.STARTING}
+        assert decision is not None
+        assert decision.outcome is Outcome.IDLE  # no zone data is no heat, not a hand-over
+        assert decision.reason is HouseReason.NO_ZONE_DATA
         t += TICK_S
 
 
-def test_vt_unknown_defers_at_those_ticks_only(house_factory: HouseMaker, view_factory: Views):
+def test_vt_unknown_makes_the_plugin_blind_at_those_ticks_only(
+    house_factory: HouseMaker, view_factory: Views
+):
+    """``vt_known`` False: no decision (VT's thresholds decide), at those ticks only."""
     _, fgd = _fgd(house_factory)
-    t = _run(fgd, view_factory, 40)  # the gate is open and the plugin is calling
+    t = _run(fgd, view_factory, 40)  # the plugin is calling
     unknown_ticks = {2, 3}
-    reasons: list[HouseReason] = []
+    decisions = []
     for k in range(10):
-        decision = fgd_step(fgd, _busy(view_factory), k not in unknown_ticks, t)
-        reasons.append(decision.reason)
-        if k in unknown_ticks:
-            assert decision.outcome is Outcome.DEFER
+        decisions.append(fgd_step(fgd, _busy(view_factory), k not in unknown_ticks, t))
         t += TICK_S
-    assert [k for k, reason in enumerate(reasons) if reason is HouseReason.VT_UNKNOWN] == [2, 3]
+    assert [k for k, decision in enumerate(decisions) if decision is None] == [2, 3]
+    assert all(
+        decision.outcome in {Outcome.HEAT, Outcome.IDLE} for decision in decisions if decision
+    )
+    assert all(decision.outcome is Outcome.HEAT for decision in decisions[:2] if decision)
+
+
+def test_a_blind_tick_steps_the_zones_as_unknown_so_no_valve_is_remembered_open(
+    house_factory: HouseMaker, view_factory: Views
+):
+    """G §4.7: no valve is remembered as open while it is not watched. After a blind spell of two
+    ticks the valves have to prove their opening again — 180 s: six ticks idle with "no opening",
+    then the call — though the zones are the same and the first reading's exception is used up."""
+    _, fgd = _fgd(house_factory)
+    t = _run(fgd, view_factory, 40)
+    for _ in range(2):
+        assert fgd_step(fgd, _busy(view_factory), False, t) is None
+        t += TICK_S
+    after = []
+    for _ in range(8):
+        decision = fgd_step(fgd, _busy(view_factory), True, t)
+        assert decision is not None
+        after.append((decision.outcome, decision.reason))
+        t += TICK_S
+    assert after[:5] == [(Outcome.IDLE, HouseReason.NO_OPENING)] * 5
+    assert after[-1] == (Outcome.HEAT, HouseReason.REQUESTS)
+
+
+def test_a_long_blind_spell_never_heats_and_the_first_known_tick_does_not_either(
+    house_factory: HouseMaker, view_factory: Views
+):
+    """Blind for ten minutes: every answer None; the first known tick after it cannot call (its
+    valves are not proved open), whatever the zones asked before."""
+    _, fgd = _fgd(house_factory)
+    t = _run(fgd, view_factory, 40)
+    for _ in range(20):
+        assert fgd_step(fgd, _busy(view_factory), False, t) is None
+        t += TICK_S
+    decision = fgd_step(fgd, _busy(view_factory), True, t)
+    assert decision is not None
+    assert decision.outcome is Outcome.IDLE
+
+
+def test_a_blind_house_from_the_start_never_answers(house_factory: HouseMaker, view_factory: Views):
+    _, fgd = _fgd(house_factory)
+    t = 0.0
+    for _ in range(100):
+        assert fgd_step(fgd, _busy(view_factory), False, t) is None
+        t += TICK_S
 
 
 def test_wrong_data_never_makes_the_plugin_heat(house_factory: HouseMaker, view_factory: Views):
@@ -279,5 +354,6 @@ def test_wrong_data_never_makes_the_plugin_heat(house_factory: HouseMaker, view_
                 for n, w in (("a", 1.0), ("b", 2.0))
             ]
             decision = fgd_step(fgd, views, True, t)
+            assert decision is not None
             assert decision.outcome is not Outcome.HEAT, given
             t += TICK_S

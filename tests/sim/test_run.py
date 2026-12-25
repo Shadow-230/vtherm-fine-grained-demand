@@ -327,28 +327,68 @@ def test_the_pump_does_not_stop_while_the_boiler_is_called():
 # --- faults ----------------------------------------------------------------------------
 
 
-def test_vt_unknown_makes_the_plugin_defer_for_that_time_only():
+def test_vt_unknown_makes_the_plugin_blind_for_that_time_only():
+    """G §4.3, §7.1: VT's state unknown is the plugin blind: VT's thresholds decide, with the
+    reason "blind" (the old "vt_unknown" is gone)."""
     metrics, _ = run_one(spec(vt_unknown=(HOUR, 60.0)))
-    unknown = metrics.defer_s.get("vt_unknown", 0.0)
-    assert 240.0 <= unknown <= 480.0  # a minute an hour for six hours, to the 30-s tick
+    blind = metrics.defer_s.get("blind", 0.0)
+    assert 240.0 <= blind <= 480.0  # a minute an hour for six hours, to the 30-s tick
+    assert "vt_unknown" not in metrics.defer_s
 
 
 def test_a_vt_unknown_spell_shorter_than_a_tick_is_still_seen():
     """Ten seconds every seven minutes never meets a 30-s tick by chance for long: the plugin is
     also evaluated at the edges of the fault, so each spell shows."""
     metrics, _ = run_one(spec(vt_unknown=(420.0, 10.0)))
-    unknown = metrics.defer_s.get("vt_unknown", 0.0)
-    assert unknown >= 250.0  # about 51 spells in six hours, each at least most of its 10 s
-    assert unknown <= 900.0  # and never more than a tick's worth for each
+    blind = metrics.defer_s.get("blind", 0.0)
+    assert blind >= 250.0  # about 51 spells in six hours, each at least most of its 10 s
+    assert blind <= 900.0  # and never more than a tick's worth for each
 
 
-def test_a_vt_unknown_spell_is_deferred_whatever_its_phase_against_the_tick():
+def test_a_vt_unknown_spell_is_blind_whatever_its_phase_against_the_tick():
     """Moving the fault by a tick's third does not make it invisible."""
     seen = []
     for every in (420.0, 425.0, 435.0):
         metrics, _ = run_one(spec(vt_unknown=(every, 10.0)))
-        seen.append(metrics.defer_s.get("vt_unknown", 0.0))
+        seen.append(metrics.defer_s.get("blind", 0.0))
     assert all(s > 0.0 for s in seen), seen
+
+
+def test_no_run_defers_for_any_start_up_or_resume_reason():
+    """The start-up gate and the resume delay are gone (G §4.6): nothing is ever deferred for
+    "starting", "resuming" or "vt_stopped", whatever faults the run carries."""
+    gone = {"starting", "resuming", "vt_stopped", "vt_unknown"}
+    for changes in (
+        {},
+        {"restart_at_s": 2 * HOUR},
+        {"vt_unknown": (HOUR, 60.0)},
+        {"sensor_gap": ("hall", HOUR, 600.0)},
+    ):
+        metrics, _ = run_one(spec(**changes))
+        assert not gone & set(metrics.defer_s), changes
+
+
+def test_while_blind_the_call_is_vts_and_nowhere_else():
+    """Inside a blind spell the call comes from VT's thresholds (not the plugin's), marked
+    "blind"; outside it the plugin's own answer stands and nothing is marked."""
+    spell = 600.0
+    _, trace = run_one(spec(vt_unknown=(HOUR, spell)), keep_trace=True)
+    assert trace is not None
+    checked_in = checked_out = 0
+    for i, t in enumerate(trace.t_s):
+        phase = math.fmod(t, HOUR)
+        if t < HOUR:  # the first period: the plugin's first evaluation is not the test's concern
+            continue
+        if phase >= HOUR - spell + 30.0:  # inside the spell, a tick clear of its edge
+            assert trace.fgd[i] == 0, t
+            assert trace.defer[i] == "blind", t
+            checked_in += 1
+        elif phase < HOUR - spell - 30.0:  # outside it, a tick clear of its edge
+            assert trace.fgd[i] == 1, t
+            assert trace.defer[i] is None, t
+            checked_out += 1
+    assert checked_in > 100
+    assert checked_out > 100
 
 
 def test_a_sensor_gap_shorter_than_a_tick_runs_and_decides_nothing_wrong():
@@ -390,17 +430,16 @@ def test_vts_activation_delay_never_delays_the_plugins_own_heat():
     assert firsts[600.0] == firsts[0.0]
 
 
-def test_vts_activation_delay_delays_the_plugins_fall_back_to_vt():
-    """When the plugin defers to VT, the call is VT's, with VT's delay: no call from VT in the
-    plugin's first minutes (the gate is closed) can come earlier than the delay allows."""
-    _, now = run_one(spec(variant="fgd_partial", warmup_s=0.0), keep_trace=True)
-    _, late = run_one(spec(variant="fgd_partial", warmup_s=0.0, vt_delay_s=600.0), keep_trace=True)
-    vt_now = [c and not f for c, f in zip(now.called, now.fgd, strict=True)]
-    vt_late = [c and not f for c, f in zip(late.called, late.fgd, strict=True)]
-    first_late = _first(vt_late, late.t_s)
-    assert _first(vt_now, now.t_s) <= 60.0
-    assert first_late >= 600.0 - 10.0
-    assert sum(vt_late) < sum(vt_now)
+def test_the_plugin_is_working_from_the_first_step_and_vt_decides_nothing_then():
+    """G §4.6: no start-up gate, so with VT's state known the plugin answers at once and VT's own
+    thresholds (and its delay) are not the call: no step of a clean run is VT's."""
+    for delay in (0.0, 600.0):
+        _, trace = run_one(
+            spec(variant="fgd_partial", warmup_s=0.0, vt_delay_s=delay), keep_trace=True
+        )
+        assert trace is not None
+        assert all(trace.fgd[i] == 1 for i in range(len(trace.t_s)))
+        assert all(reason is None for reason in trace.defer)
 
 
 def test_vts_own_decision_is_not_affected_by_its_state_being_unknown():
@@ -411,11 +450,16 @@ def test_vts_own_decision_is_not_affected_by_its_state_being_unknown():
     assert faulty.starts == clean.starts
 
 
-def test_a_restart_closes_the_gate_for_at_least_a_cycle():
+def test_a_restart_closes_no_gate_and_defers_to_nobody():
+    """G §4.6: the plugin's start is no start-up gate: after a restart the plugin answers at once
+    (heat or no heat, even no zone data is "no heat"), never "VT decides"."""
     plain, _ = run_one(spec())
-    restarted, _ = run_one(spec(restart_at_s=HOUR + 2 * HOUR))
-    assert plain.defer_s.get("starting", 0.0) == 0.0  # the warm-up opened the gate
-    assert restarted.defer_s.get("starting", 0.0) >= 300.0
+    restarted, trace = run_one(spec(restart_at_s=HOUR + 2 * HOUR), keep_trace=True)
+    assert trace is not None
+    assert sum(plain.defer_s.values()) == 0.0
+    assert sum(restarted.defer_s.values()) == 0.0
+    assert "starting" not in restarted.defer_s
+    assert all(trace.fgd[i] == 1 for i in range(len(trace.t_s)))
 
 
 def test_after_a_restart_a_tpi_zone_reads_no_demand_but_a_pi_zone_keeps_its_own():

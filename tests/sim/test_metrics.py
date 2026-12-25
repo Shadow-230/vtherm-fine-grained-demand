@@ -895,16 +895,19 @@ def test_heat_into_a_zone_above_its_setpoint_plus_a_tenth_is_warm_heat(
 
 def test_defer_time_is_summed_by_reason(house: House):
     series = quiet(Series(house))
-    series.add(10, source="vt", defer_reason="starting")
-    series.add(5, source="vt", defer_reason="vt_unknown")
+    # the reasons the simulator gives now: the plugin blind (VT's thresholds decide), and the
+    # core's own two (wrong parameters, no clock); the start-up gate's reasons are gone
+    series.add(10, source="vt", defer_reason="blind")
+    series.add(5, source="vt", defer_reason="bad_params")
     series.add(10)
-    series.add(3, source="vt", defer_reason="resuming")
-    series.add(4, source="vt", defer_reason="starting")
+    series.add(3, source="vt", defer_reason="no_clock")
+    series.add(4, source="vt", defer_reason="blind")
     defers = quiet(series).result().defer_s
-    assert defers["starting"] == 140.0
-    assert defers["vt_unknown"] == 50.0
-    assert defers["resuming"] == 30.0
+    assert defers["blind"] == 140.0
+    assert defers["bad_params"] == 50.0
+    assert defers["no_clock"] == 30.0
     assert sum(defers.values()) == 220.0  # the steps with no reason are not defers
+    assert not {"starting", "resuming", "vt_unknown"} & set(defers)
 
 
 def test_a_run_with_no_defer_has_none_to_report(house: House):
