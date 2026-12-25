@@ -69,6 +69,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
     entry.async_on_unload(entry.add_update_listener(_async_apply_options))
     entry.async_on_unload(runtime.stop_decider)
     runtime.start_decider()
+    # The widgets in the VTherm Dashboard come last, apart and in the background: nothing here may
+    # delay, cancel or break the control above, whatever fails.
+    try:
+        from .const import DOMAIN
+        from .dashboard import DashboardPlugin
+
+        plugin = DashboardPlugin(hass)
+        entry.async_on_unload(plugin.stop)
+        entry.async_create_background_task(hass, plugin.async_start(), f"{DOMAIN} dashboard")
+    except Exception:
+        _LOGGER.warning(
+            "The plugin's widgets in the VTherm Dashboard could not be set up", exc_info=True
+        )
     return True
 
 
