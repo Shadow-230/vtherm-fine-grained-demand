@@ -7,9 +7,10 @@
 //   `control` alone.
 // - A code this page does not know gets a general text, never the words of a code it knows: never
 //   "asks", never "follows this plugin".
-// - Versatile Thermostat's own thresholds are named as deciding only where they do decide; the
-//   plugin's thresholds only where its answer is used. Where the plugin's answer is not used (another
-//   plugin decides, Versatile Thermostat's central boiler is not set up), neither is named.
+// - Versatile Thermostat's own thresholds are named as deciding only where they do decide and its
+//   central boiler is there; the plugin's thresholds only while Versatile Thermostat follows its
+//   answer (`control` `active`). Where the plugin's answer is not used (another plugin decides,
+//   Versatile Thermostat's central boiler is not set up), neither is named.
 // - A value that is not known is "—", never a guess; a raw key or an unfilled `{placeholder}` is
 //   never shown.
 import type { TranslationParams } from "@vtherm/dashboard-sdk";
@@ -168,7 +169,7 @@ function listsOf(zones: readonly ZoneRow[]) {
 function lackText(zone: ZoneRow, view: View, t: Translate, language: string): string {
   if (zone.shortfall === null) return DASH;
   if (zone.shortfall <= 0) return t("dashboard.house.zones.at_setpoint");
-  return t("dashboard.house.zones.below", { lack: degrees(zone.shortfall, view.unit, language, 1, 1) });
+  return t("dashboard.house.zones.below", { lack: degrees(zone.shortfall, view.unit, language, 2, 1) });
 }
 
 function ruleOfRow(zone: ZoneRow, t: Translate): string {
@@ -325,9 +326,10 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
       decides: null,
       boiler,
       limits: [],
-      // Not running: Versatile Thermostat decides alone. Not readable or not asked yet: not known.
-      vtLimits: shown.kind === "not_running" ? vtLimitsLine(vt, t, language) : null,
-      vtCallers: shown.kind === "not_running" ? vtCallersLine(vt, t) : null,
+      // Not running: Versatile Thermostat decides alone, named only where its central boiler is there.
+      // Not readable or not asked yet: not known.
+      vtLimits: shown.kind === "not_running" && vt.present ? vtLimitsLine(vt, t, language) : null,
+      vtCallers: shown.kind === "not_running" && vt.present ? vtCallersLine(vt, t) : null,
       zones: null,
     };
   }
@@ -344,9 +346,9 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
   }
   const { head, why } = headOf(view, listed, t);
   const used = view.control === "active" || view.control === "waiting";
-  // The plugin's thresholds only where its answer is used; where the plugin hands the decision to
-  // Versatile Thermostat (`defer`) they are not what decides.
-  const ours = view.house !== null && used && view.answer !== "defer";
+  // The plugin's thresholds only while Versatile Thermostat follows its answer (`active`); where the
+  // plugin hands the decision to Versatile Thermostat (`defer`) they are not what decides.
+  const ours = view.house !== null && view.control === "active" && view.answer !== "defer";
   const vtDecides = view.control === "unsupported" || (view.answer === "defer" && used);
   return {
     repairs: view.issues.map((issue) => repairText(t, issue.key, issue.placeholders)),
@@ -355,8 +357,8 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
     decides: view.answer === "defer" && view.control === "active" ? null : decidesOf(view.control, t),
     boiler,
     limits: ours && view.house !== null ? ownLimits(view.house, view.limits, t, language) : [],
-    vtLimits: vtDecides ? vtLimitsLine(vt, t, language) : null,
-    vtCallers: vtDecides ? vtCallersLine(vt, t) : null,
+    vtLimits: vtDecides && vt.present ? vtLimitsLine(vt, t, language) : null,
+    vtCallers: vtDecides && vt.present ? vtCallersLine(vt, t) : null,
     zones:
       lists === null
         ? null
@@ -388,7 +390,7 @@ function zoneLimits(zone: ZoneRow, view: View, t: Translate, language: string): 
   });
   const atSetpoint = zone.shortfall !== null && zone.shortfall <= 0;
   const params = {
-    lack: degrees(zone.shortfall, view.unit, language, 1, 1),
+    lack: degrees(zone.shortfall, view.unit, language, 2, 1),
     wait_on: degrees(limits.wait_on, view.unit, language, 2),
     wait_min: number(limits.wait_min, language, 0),
     very_cold_on: degrees(limits.very_cold_on, view.unit, language, 2),
@@ -425,6 +427,8 @@ function zoneHead(zone: ZoneRow, view: View, t: Translate, language: string): Ro
     return { head: say("pause", "idle", t(`dashboard.zone.${key}`)), ...plain };
   }
   if (zone.role === "joins") {
+    // Held back and not asking: it adds only its power, so there is no rule to name.
+    if (!asks) return { head: say("pause", "idle", t("dashboard.zone.joins_none")), ...plain };
     return { head: say("pause", "idle", t("dashboard.zone.joins")), ...plain, rule: true };
   }
   if (zone.role === "power_only") {
@@ -454,7 +458,8 @@ function zoneHead(zone: ZoneRow, view: View, t: Translate, language: string): Ro
 export function zoneCard(shown: Shown, thermostatId: string, t: Translate, language: string): ZoneCard {
   if (shown.kind !== "view") return { head: withoutView(shown, t), why: [], limits: [], note: null };
   const view = shown.view;
-  const note = view.control === "active" ? null : t("dashboard.zone.note");
+  // The plugin decides about the boiler only while it answers and Versatile Thermostat follows.
+  const note = view.control === "active" && view.answer !== "defer" ? null : t("dashboard.zone.note");
   const bare = (head: Line): ZoneCard => ({ head, why: [], limits: [], note });
   if (view.reason === "evaluation_failed") return bare(say("unknown", "unknown", t("dashboard.zone.failed")));
   const zone = view.zones.find((one) => one.id === thermostatId);

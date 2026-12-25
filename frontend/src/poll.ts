@@ -3,6 +3,9 @@
 // the answer follows from what has happened:
 // - the plugin is not running (no entry, or the command is not known): `not_running`;
 // - any other failure keeps the last good answer until it is `STALE_MS` old, then `unreadable`;
+// - at every tick before asking, and when the page becomes visible again, an answer older than
+//   `STALE_MS` (or none within `STALE_MS` of the first ask) is shown as `unreadable`; a late good
+//   answer brings the view back;
 // - an answer overtaken by a newer one is dropped;
 // - once removed, nothing is asked, no timer runs and nothing is drawn.
 import type { Hass } from "@vtherm/dashboard-sdk";
@@ -54,6 +57,13 @@ export class Poll implements ReactiveController {
   private goodAt: number | undefined;
   /** The last good answer. */
   private last: Shown | undefined;
+  /** When the first ask of this connection was made: with no good answer yet, the answer's age is
+   * counted from here. */
+  private firstAskAt: number | undefined;
+  /** Called when the page becomes visible again: the timers of a hidden page are slowed or paused. */
+  private readonly onVisibility = (): void => {
+    if (globalThis.document?.visibilityState === "visible") this.expire();
+  };
 
   constructor(private readonly host: PollHost) {
     host.addController(this);
@@ -61,13 +71,16 @@ export class Poll implements ReactiveController {
 
   hostConnected(): void {
     this.connected = true;
-    if (this.timer === undefined) this.timer = setInterval(() => void this.ask(), REFRESH_MS);
+    if (this.timer === undefined) this.timer = setInterval(() => void this.tick(), REFRESH_MS);
+    globalThis.document?.addEventListener("visibilitychange", this.onVisibility);
     if (this.host.hass !== undefined) this.begin();
   }
 
   hostDisconnected(): void {
     this.connected = false;
     this.started = false;
+    this.firstAskAt = undefined;
+    globalThis.document?.removeEventListener("visibilitychange", this.onVisibility);
     if (this.timer !== undefined) clearInterval(this.timer);
     this.timer = undefined;
     // An answer still on its way is overtaken by the removal: it is dropped when it arrives.
@@ -83,7 +96,27 @@ export class Poll implements ReactiveController {
   begin(): void {
     if (this.started || !this.connected || this.host.hass === undefined) return;
     this.started = true;
+    this.firstAskAt = Date.now();
     void this.ask();
+  }
+
+  /** The plugin's tick: first say that an answer that never came, or has grown old, cannot be
+   * read, then ask. */
+  private async tick(): Promise<void> {
+    this.expire();
+    await this.ask();
+  }
+
+  /** What is not current is not shown as current: an answer older than `STALE_MS`, or none at all
+   * within `STALE_MS` of the first ask, is shown as unreadable. The plugin not running stays what it
+   * is; a late good answer brings the view back. */
+  private expire(): void {
+    if (!this.connected) return;
+    const kind = this.shown.kind;
+    if (kind === "not_running" || kind === "unreadable") return;
+    const since = this.goodAt ?? this.firstAskAt;
+    if (since === undefined || Date.now() - since <= STALE_MS) return;
+    this.show({ kind: "unreadable" });
   }
 
   /** Ask the plugin now. Never rejects: what goes wrong becomes what the widget shows. */

@@ -45,7 +45,8 @@ PLUGIN_ID: Final = DOMAIN
 """The plugin's id in the dashboard: its domain, which its widgets' ids start with."""
 DASHBOARD_DOMAIN: Final = "vtherm_dashboard"
 DASHBOARD_VERSIONS: Final = ">=0.5.2,<1.0"
-"""The dashboard versions the widgets were built and tested for."""
+"""The dashboard version the widgets were tested with is 0.5.2. The range stays open up to the
+next major version, as Smart Boiler's does; a newer one is not tested here."""
 LOAD_AFTER: Final = ("core_central_boiler",)
 """The dashboard's own plugin whose tiles the widgets replace: it is loaded first."""
 FRONTEND_DIR: Final = Path(__file__).parent / "frontend"

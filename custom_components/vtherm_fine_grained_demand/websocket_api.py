@@ -131,7 +131,7 @@ def _zones(snapshot: Snapshot, settings: Settings, unit: str) -> list[dict[str, 
                 "problem": attributes["problem"],
                 "alone": attributes["alone"],
                 "demand": attributes["demand"],
-                "shortfall": _delta(attributes["shortfall"], unit, 1),
+                "shortfall": _delta(view.result.shortfall, unit, 2),
                 "waiting_min": _waiting_min(view, snapshot),
             }
         )

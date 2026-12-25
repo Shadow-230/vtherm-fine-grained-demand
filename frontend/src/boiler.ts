@@ -8,6 +8,9 @@
 import { getEntryEntities, type CentralContext, type Hass, type HassState } from "@vtherm/dashboard-sdk";
 
 export interface VtBoiler {
+  /** Versatile Thermostat's central boiler is there: its entity is known to the tile, whatever its
+   * state. Without it Versatile Thermostat's thresholds are not named as deciding. */
+  present: boolean;
   /** The boiler's state as Versatile Thermostat shows it; a missing or unavailable entity is `unknown`. */
   state: "on" | "off" | "unknown";
   /** Versatile Thermostat says the central boiler is not ready (`is_central_boiler_ready` is false). */
@@ -29,6 +32,7 @@ export interface VtBoiler {
 
 function unknown(): VtBoiler {
   return {
+    present: false,
     state: "unknown",
     notReady: false,
     startsIn: null,
@@ -74,6 +78,7 @@ function readBoiler(hass: Hass, entryId: string): VtBoiler {
   );
   const boiler = stateOf(states, found.byKey["central_boiler_state"]);
   if (boiler !== undefined) {
+    result.present = true;
     if (boiler.state === "on" || boiler.state === "off") result.state = boiler.state;
     const attributes: Record<string, unknown> = isRecord(boiler.attributes) ? boiler.attributes : {};
     result.notReady = attributes["is_central_boiler_ready"] === false;

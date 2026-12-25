@@ -29,7 +29,7 @@ export interface ZoneRow {
   alone: boolean;
   /** A whole percentage. */
   demand: number | null;
-  /** In the answer's `unit`, one decimal; negative above the setpoint. */
+  /** In the answer's `unit`, two decimals; negative above the setpoint. */
   shortfall: number | null;
   /** Whole minutes from the wait's start to the snapshot. */
   waiting_min: number | null;
