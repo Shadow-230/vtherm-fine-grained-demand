@@ -385,9 +385,6 @@
         "error": {
           "thresholds_not_found": "The number of active devices of Versatile Thermostat's central boiler was not found, or it is disabled. Set a threshold in Versatile Thermostat yourself.",
           "thresholds_not_taken": "Versatile Thermostat did not take the new value. Try again, or set a threshold in Versatile Thermostat yourself."
-        },
-        "abort": {
-          "entry_missing": "The plugin's configuration is not loaded; try again once it is."
         }
       }
     },

@@ -385,9 +385,6 @@
         "error": {
           "thresholds_not_found": "Nie znaleziono liczby aktywnych urządzeń kotła centralnego Versatile Thermostat albo jest wyłączona. Ustaw próg w Versatile Thermostat samodzielnie.",
           "thresholds_not_taken": "Versatile Thermostat nie przyjął nowej wartości. Spróbuj ponownie albo ustaw próg w Versatile Thermostat samodzielnie."
-        },
-        "abort": {
-          "entry_missing": "Konfiguracja wtyczki nie jest załadowana; spróbuj ponownie, gdy będzie."
         }
       }
     },
