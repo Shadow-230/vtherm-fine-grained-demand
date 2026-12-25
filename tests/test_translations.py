@@ -2,6 +2,12 @@
 placeholders, and no empty text; and (plan-0.1 item E2, §6.5 and §8.5) the source holds the texts
 the configuration and options flows need: every form's fields, every error, every state, note and
 check line, every menu's items, with no description that is only a bound.
+
+And (the control plan, plan-0.1-g §7.6, §7.7, §9): every code the entities, the checks, the repairs
+and the fix flows can give has a text in both languages and no text is left for a code that is gone
+(the observing mode, the start-up wait and its repairs, the boiler pick); the thresholds' fix flow
+has its confirm step and both errors and no abort; and no visible text still says that the plugin
+only observes or sends nothing.
 """
 
 from __future__ import annotations
@@ -13,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from custom_components.vtherm_fine_grained_demand import repairs as repairs_module
 from custom_components.vtherm_fine_grained_demand.config_flow import MenuState, VtCheck, ZonesNote
 from custom_components.vtherm_fine_grained_demand.core.compare import Agreement
 from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome, Role
@@ -21,7 +28,7 @@ from custom_components.vtherm_fine_grained_demand.core.reading import Problem
 from custom_components.vtherm_fine_grained_demand.core.zone import Block, Reason
 from custom_components.vtherm_fine_grained_demand.entity import (
     FAILED_REASON,
-    MODE_OBSERVE,
+    NOT_READABLE_REASON,
     PowerCriterion,
     ZoneRequest,
 )
@@ -34,7 +41,8 @@ from custom_components.vtherm_fine_grained_demand.options import (
     OptionError,
     Step,
 )
-from custom_components.vtherm_fine_grained_demand.vt_boundary import BoilerSource, BoilerState
+from custom_components.vtherm_fine_grained_demand.runtime import ControlState
+from custom_components.vtherm_fine_grained_demand.vt_boundary import ThresholdResult
 
 TRANSLATIONS = (
     Path(__file__).resolve().parents[1]
@@ -314,10 +322,10 @@ def values(enum: Any) -> set[str]:
 
 HEAT_CALL_STATES: dict[str, set[str] | None] = {
     "answer": values(Outcome),
-    "reason": {*values(HouseReason), FAILED_REASON},
-    "mode": {MODE_OBSERVE},
-    "vt_boiler": values(BoilerState),
-    "vt_boiler_source": values(BoilerSource),
+    "reason": {*values(HouseReason), FAILED_REASON, NOT_READABLE_REASON},
+    "control": values(ControlState),
+    "vt_thresholds": {"on", "off"},
+    "vt_boiler": {"on", "off"},
     "requests": None,
     "power_criterion": values(PowerCriterion),
     "zones_calling": None,
@@ -337,7 +345,6 @@ ZONE_STATES: dict[str, set[str] | None] = {
     "demand": None,
     "shortfall": None,
     "waiting_since": None,
-    "settled": None,
     "asking_share": None,
     "rogue": None,
     "never": values(NeverCall),
@@ -428,10 +435,27 @@ def test_the_heat_calls_attribute_names_say_what_the_plan_says() -> None:
 
 
 def test_the_heat_call_is_not_offered_as_a_signal_to_act_on() -> None:
-    """E3-32: it is an observation; nothing in its texts calls it a trigger or a command."""
-    texts = " ".join(flatten(entity_node("binary_sensor", "heat_call")).values()).lower()
-    for word in ("trigger", "automation", "command", "switch the boiler", "signal"):
-        assert word not in texts, word
+    """E3-32: it is what VT gets, shown; nothing in its texts calls it a trigger or a command to
+    act on. The one "command" is VT's own last boiler command, which the attribute names."""
+    flat = flatten(entity_node("binary_sensor", "heat_call"))
+    for key, text in flat.items():
+        for word in ("trigger", "automation", "switch the boiler", "signal"):
+            assert word not in text.lower(), (key, word)
+        if "command" in text.lower():
+            assert key == "state_attributes.vt_boiler.name", key
+
+
+def test_the_heat_call_names_what_it_is_the_plugins_answer_not_an_observation() -> None:
+    """The plugin decides: the state texts say heat or no heat, and the attributes say whether VT
+    follows. Nothing calls it a mode or a source (both are gone)."""
+    node = entity_node("binary_sensor", "heat_call")
+    assert set(node["state"]) == {"on", "off"}
+    assert set(node["state_attributes"]) == set(HEAT_CALL_STATES)
+    assert "mode" not in node["state_attributes"]
+    assert "vt_boiler_source" not in node["state_attributes"]
+    answer = node["state_attributes"]["answer"]["state"]
+    assert set(answer) == values(Outcome)
+    assert "threshold" in answer["defer"].lower()  # "defer" says whose thresholds decide
 
 
 @pytest.mark.parametrize("language", ["en.json", *LANGUAGES])
@@ -462,12 +486,15 @@ def test_there_is_no_text_for_a_zone_weight_repair() -> None:
     )
 
 
-def test_the_thresholds_zero_check_says_zero_or_below_one_in_words() -> None:
-    """E3-26: VT treats a threshold below one as off; the menu's line says so, in words."""
+def test_the_thresholds_zero_check_says_both_are_off_and_what_follows() -> None:
+    """The menu's line (plan-0.1-g §7.7: as the repair): both thresholds are off, and while the
+    plugin does not work there is no heat at all — also after it is disabled or removed."""
     options = SOURCE["selector"]["vt_check"]["options"]
-    text = options["thresholds_zero"]
-    assert "zero" in text.lower()
-    assert "below one" in text.lower()
+    text = options["thresholds_zero"].lower()
+    assert "both" in text
+    assert "off" in text
+    assert "no heat at all" in text
+    assert "disable or remove" in text
     assert placeholders(text) == set()  # the key and its placeholders are E2's
 
 
@@ -537,11 +564,12 @@ NO_PLACEHOLDER: set[str] = set()
 ISSUE_PLACEHOLDERS: dict[str, set[str]] = {
     "vt_missing": NO_PLACEHOLDER,
     "vt_unsupported": NO_PLACEHOLDER,
-    "boiler_missing": NO_PLACEHOLDER,
+    "control_unsupported": NO_PLACEHOLDER,
+    "control_taken": {"decider"},
+    "boiler_left_on": NO_PLACEHOLDER,
     "boiler_not_configured": NO_PLACEHOLDER,
     "thresholds_zero": NO_PLACEHOLDER,
     "no_zones": NO_PLACEHOLDER,
-    "start_waiting": {"zones"},
     "settings_replaced": {"settings"},
     "zone_unlinked": {"zone"},
     "zone_not_ready": {"zone"},
@@ -551,8 +579,11 @@ ISSUE_PLACEHOLDERS: dict[str, set[str]] = {
     "zone_never_open": {"zone"},
     "zone_no_rule": {"zone"},
 }
-"""The placeholders each repair's texts use (§6.8's table); the rogue one's flow adds two."""
-FIXABLE_KEYS = {"boiler_missing", "zone_rogue"}
+"""The placeholders each repair's texts use (§6.8's table, the control plan's §7.6); the rogue one's
+flow adds two."""
+FIXABLE_KEYS = {"thresholds_zero", "zone_rogue"}
+GONE_REPAIRS = {"boiler_missing", "start_waiting"}
+"""The repairs of the older build that went with the boiler pick and the start-up wait."""
 
 
 def issue_keys() -> set[str]:
@@ -563,12 +594,14 @@ def issue_keys() -> set[str]:
 
 def test_the_table_here_is_the_issue_keys_of_the_code() -> None:
     assert set(ISSUE_PLACEHOLDERS) == issue_keys()
-    assert len(ISSUE_PLACEHOLDERS) == 15
+    assert len(ISSUE_PLACEHOLDERS) == 16
+    assert not GONE_REPAIRS & issue_keys()
 
 
 def test_the_issues_tree_holds_exactly_the_keys_of_the_plan() -> None:
     assert set(ISSUES) == issue_keys()
     assert "zone_weight_zero" not in ISSUES
+    assert not GONE_REPAIRS & set(ISSUES)  # no text is left for a repair that is gone
 
 
 @pytest.mark.parametrize("key", sorted(ISSUE_PLACEHOLDERS))
@@ -582,19 +615,41 @@ def test_every_issue_that_is_not_fixable_has_a_description_and_no_fix_flow(key: 
     assert "fix_flow" not in ISSUES[key]
 
 
+def test_the_thresholds_repair_has_a_description_and_the_rogue_one_has_its_text_in_its_flow() -> (
+    None
+):
+    assert ISSUES["thresholds_zero"]["description"].strip()
+    assert "fix_flow" in ISSUES["thresholds_zero"]
+    assert "description" not in ISSUES["zone_rogue"]
+    assert "fix_flow" in ISSUES["zone_rogue"]
+
+
 @pytest.mark.parametrize("key", sorted(ISSUE_PLACEHOLDERS))
 def test_each_issues_placeholders_are_exactly_those_of_the_plan(key: str) -> None:
-    node = ISSUES[key]
+    """Every text of the repair, its flow's included."""
     used: set[str] = set()
-    for name in ("title", "description"):
-        if name in node:
-            used |= placeholders(node[name])
-    if key == "zone_rogue":
-        used |= placeholders(node["fix_flow"]["step"]["confirm"]["description"])
-        expected = {"zone", "share", "hours"}
-    else:
-        expected = ISSUE_PLACEHOLDERS[key]
+    for text in flatten(ISSUES[key]).values():
+        used |= placeholders(text)
+    expected = {"zone", "share", "hours"} if key == "zone_rogue" else ISSUE_PLACEHOLDERS[key]
     assert used == expected
+
+
+def test_the_taken_places_repair_names_the_other_decider_in_its_text() -> None:
+    assert "decider" in placeholders(ISSUES["control_taken"]["description"])
+
+
+def test_the_control_repairs_say_what_the_user_does() -> None:
+    """Each says what to do, and no text is a bare statement of fault."""
+    assert "update" in ISSUES["control_unsupported"]["description"].lower()
+    assert "decides about the boiler at once" in ISSUES["control_unsupported"]["description"]
+    assert "restart" in ISSUES["control_taken"]["description"].lower()
+    assert "by hand" in ISSUES["boiler_left_on"]["description"].lower()
+    assert "reload" in ISSUES["boiler_not_configured"]["description"].lower()
+    assert "both commands" in ISSUES["boiler_not_configured"]["description"].lower()
+
+
+def test_the_no_zones_repair_says_the_plugin_never_asks_for_heat() -> None:
+    assert "never asks for heat" in ISSUES["no_zones"]["description"]
 
 
 @pytest.mark.parametrize(
@@ -615,45 +670,76 @@ def test_the_rogue_repairs_title_and_its_flow_name_the_zone() -> None:
     assert placeholders(step["title"]) <= {"zone"}
 
 
-def test_the_boiler_pick_flow_has_its_step_its_errors_and_its_aborts() -> None:
-    flow = ISSUES["boiler_missing"]["fix_flow"]
-    pick = flow["step"]["pick"]
-    assert pick["title"].strip()
-    assert pick["description"].strip()
-    assert pick["data"]["entity_id"].strip()
-    assert pick["data_description"]["entity_id"].strip()
-    assert set(flow["error"]) == {"not_found", "own_entity", "vt_sensor", "not_there"}
-    assert set(flow["abort"]) == {"entry_missing", "boiler_found"}
-    for text in (*flow["error"].values(), *flow["abort"].values()):
-        assert text.strip()
-    for text in (pick["title"], pick["description"], pick["data"]["entity_id"]):
+THRESHOLD_ERRORS = {"thresholds_not_found", "thresholds_not_taken"}
+"""The two results of setting VT's number that leave the form open (``ThresholdResult.NOT_FOUND``,
+``NOT_TAKEN``); ``DONE`` and ``NOT_ZERO`` close the flow, and need no text."""
+
+
+def thresholds_flow(language: str = "en.json") -> dict[str, Any]:
+    data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
+    flow = data["issues"]["thresholds_zero"]["fix_flow"]
+    assert isinstance(flow, dict)
+    return flow
+
+
+@pytest.mark.parametrize("language", ["en.json", *LANGUAGES])
+def test_the_thresholds_flow_has_its_confirm_step_and_both_errors_and_no_abort(
+    language: str,
+) -> None:
+    flow = thresholds_flow(language)
+    assert set(flow) == {"step", "error"}  # no abort: the flow never makes one
+    assert set(flow["step"]) == {"confirm"}
+    confirm = flow["step"]["confirm"]
+    assert confirm["title"].strip()
+    assert confirm["description"].strip()
+    assert set(confirm) == {"title", "description"}  # no fields: a button, not a form
+    assert set(flow["error"]) == THRESHOLD_ERRORS
+    assert all(text.strip() for text in flow["error"].values())
+    for text in (*confirm.values(), *flow["error"].values()):
         assert placeholders(text) == set()
 
 
-def test_the_pick_errors_are_told_apart_and_name_no_placeholder() -> None:
-    errors = ISSUES["boiler_missing"]["fix_flow"]["error"]
+def test_the_thresholds_flows_errors_are_the_ones_the_code_shows() -> None:
+    """The form's errors are exactly those the text tree holds, one for each result that leaves it
+    open; nothing else is shown."""
+    shown = set(repairs_module._THRESHOLD_ERRORS.values())
+    assert shown == THRESHOLD_ERRORS
+    assert set(repairs_module._THRESHOLD_ERRORS) == {
+        ThresholdResult.NOT_FOUND,
+        ThresholdResult.NOT_TAKEN,
+    }
+    assert shown == set(thresholds_flow()["error"])
+
+
+def test_the_thresholds_errors_are_told_apart_and_say_what_the_user_can_do() -> None:
+    errors = thresholds_flow()["error"]
     assert len({text.strip() for text in errors.values()}) == len(errors)  # each says its own
     for text in errors.values():
-        assert placeholders(text) == set()
-    assert "boiler" in errors["vt_sensor"].lower()  # VT's own sensor, named for what it is
+        assert "yourself" in text.lower()  # the way out that needs no button
+    assert "try again" in errors["thresholds_not_taken"].lower()
 
 
-@pytest.mark.parametrize("language", LANGUAGES)
-def test_every_language_has_the_pick_errors(language: str) -> None:
-    data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
-    errors = data["issues"]["boiler_missing"]["fix_flow"]["error"]
-    assert set(errors) == {"not_found", "own_entity", "vt_sensor", "not_there"}
-    assert all(text.strip() for text in errors.values())
+def test_the_thresholds_button_says_what_it_does_and_what_it_risks() -> None:
+    """The button sets the number of active devices to one, in words (no digit), and says that
+    while the plugin does not work VT may then start the boiler when a zone is heating."""
+    confirm = thresholds_flow()["step"]["confirm"]
+    text = confirm["description"].lower()
+    assert "number of active devices" in text
+    assert "one" in text
+    assert "does not work" in text
+    assert "start the boiler" in text
+    assert not re.search(r"\d", confirm["description"])
+    repair = ISSUES["thresholds_zero"]["description"].lower()
+    assert "no heat at all" in repair  # the reason for the button
+    assert "disable or remove" in repair
 
 
-def test_the_pick_says_what_a_wrong_choice_risks_and_that_it_is_not_undone_later() -> None:
-    """E3-11, E3-20: the risk is in the field's text, and the description says the pick cannot be
-    changed afterwards in this version — in whatever words the texts use."""
-    pick = ISSUES["boiler_missing"]["fix_flow"]["step"]["pick"]
-    risk = pick["data_description"]["entity_id"].lower()
-    assert "wrong" in risk
-    text = pick["description"].lower()
-    assert "chang" in text or "clear" in text or "remov" in text
+def test_no_text_is_left_for_the_boiler_pick() -> None:
+    """The pick of the boiler is gone: no repair, no flow, no error, no abort, no field."""
+    text = json.dumps(SOURCE).lower()
+    for gone in ("boiler_missing", "own_entity", "vt_sensor", "not_there", "boiler_entity_id"):
+        assert gone not in text, gone
+    assert "boiler_found" in text  # ... but the check line "found, with both commands" stays
 
 
 def test_the_rogue_reset_flow_has_its_aborts() -> None:
@@ -676,3 +762,243 @@ def test_every_language_has_the_issue_tree_with_the_same_placeholders(language: 
     data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
     assert differences(flatten(ISSUES, "issues"), flatten(data.get("issues", {}), "issues")) == []
     assert set(data.get("issues", {})) == set(ISSUES)
+
+
+# --- the control plan's texts (plan-0.1-g §7.7) ---------------------------------------------------
+
+ALL_LANGUAGES = ["en.json", *LANGUAGES]
+
+
+def tree_of(language: str) -> dict[str, Any]:
+    tree = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
+    assert isinstance(tree, dict)
+    return tree
+
+
+def segments(tree: dict[str, Any]) -> set[str]:
+    """Every key of the tree, at any depth, one name at a time."""
+    return {part for path in flatten(tree) for part in path.split(".")}
+
+
+GONE_NAMES = {
+    # the observing mode and the boiler pick
+    "mode",
+    "vt_boiler_source",
+    "boiler_entity_id",
+    "boiler_missing",
+    # the start-up wait, the settle time and the repair that told of the wait
+    "start_waiting",
+    "start_delay_min",
+    "settle_max_min",
+    "start_delay_s",
+    "settle_max_s",
+    "start_delay_needs_hold",
+    "settled",
+    # the reasons that went with them
+    "starting",
+    "resuming",
+    "vt_stopped",
+    "vt_unknown",
+}
+"""Names no key of any translation may have any more."""
+OBSERVING = {
+    "en.json": ("observ", "sends nothing"),
+    "pl.json": ("obserw", "nic nie wysy"),
+}
+"""What no visible text may say any more: the plugin only observes, or sends nothing (the plan names
+"observ", "sends nothing", "obserw" and "nic nie wysyła"; the Polish is cut so that no form of the
+verb slips past)."""
+
+
+def found_in(texts: dict[str, str], words: tuple[str, ...]) -> list[str]:
+    """The keys of the texts that hold one of the words, in any letter case."""
+    return sorted(key for key, text in texts.items() if any(w in text.lower() for w in words))
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_no_key_is_left_for_a_code_that_is_gone(language: str) -> None:
+    left = GONE_NAMES & segments(tree_of(language))
+    assert left == set(), left
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_no_visible_text_still_says_the_plugin_only_observes_or_sends_nothing(
+    language: str,
+) -> None:
+    words = OBSERVING.get(language, ())
+    texts = flatten(tree_of(language))
+    assert found_in(texts, words) == []
+
+
+def test_the_check_for_the_observing_words_finds_each_of_them() -> None:
+    """Negative: the check itself — a text that says it, in either language, is found."""
+    texts = {
+        "a": "The plugin only observes.",
+        "b": "It Sends Nothing to the boiler.",
+        "c": "Wtyczka tylko obserwuje.",
+        "d": "Nic nie wysyła do kotła.",
+        "e": "The plugin decides about the boiler.",
+    }
+    assert found_in(texts, OBSERVING["en.json"]) == ["a", "b"]
+    assert found_in(texts, OBSERVING["pl.json"]) == ["c", "d"]
+
+
+def test_the_check_for_gone_names_finds_a_key_at_any_depth() -> None:
+    tree = {"issues": {"start_waiting": {"title": "x"}}, "entity": {"a": {"mode": {"name": "y"}}}}
+    assert GONE_NAMES & segments(tree) == {"start_waiting", "mode"}
+    assert GONE_NAMES & segments({"a": {"mode_unknown": "z"}}) == set()  # a name, not a part of one
+
+
+def test_no_text_calls_the_plugins_answer_the_start_up_or_a_settling() -> None:
+    """The en source: nothing about the start-up wait or settling is left."""
+    texts = flatten(SOURCE)
+    assert found_in(texts, ("start-up", "start up", "settle", "settling")) == []
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_setups_notice_stands_on_the_page_with_create(language: str) -> None:
+    """The notice is in the menu's description, between the checks and the parts, and the checks
+    and the state stay its placeholders; the options' menu has no such notice."""
+    tree = tree_of(language)
+    text = tree["config"]["step"]["menu"]["description"]
+    assert placeholders(text) == {"checks", "state"}
+    assert text.index("{checks}") < text.index("**") < text.index("{state}")
+    assert text.count("**") == 2  # one bold sentence
+    assert "**" not in tree["options"]["step"]["init"]["description"]
+
+
+def test_the_setups_notice_says_what_the_plan_says() -> None:
+    text = SOURCE["config"]["step"]["menu"]["description"]
+    bold = text.split("**")[1]
+    assert bold == "When you choose “Create”, the plugin decides about the boiler at once"
+    for sentence in (
+        "where this version of Versatile Thermostat can ask it",
+        "is checked after “Create” and shown in Repairs",
+        "A zone without current data does not ask for heat.",
+        "Versatile Thermostat's thresholds decide only while the plugin does not work, also after "
+        "you disable or remove it: keep them at values that are safe on their own.",
+    ):
+        assert sentence in text, sentence
+
+
+def test_the_polish_notice_has_the_same_four_claims() -> None:
+    """Checked by its anchors only: the create button, Repairs, the thresholds as the fall-back,
+    the safe values."""
+    text = tree_of("pl.json")["config"]["step"]["menu"]["description"]
+    bold = text.split("**")[1]
+    assert "„Utwórz”" in bold
+    assert "od razu" in bold  # at once
+    assert "Napraw" in text  # Repairs
+    assert "Progi" in text  # the thresholds
+    assert "bezpieczne" in text  # safe
+    assert "bez aktualnych danych" in text  # a zone without current data
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_markup_of_every_text_is_the_same_in_every_language(language: str) -> None:
+    """Bold marks, new lines and quotation marks of Home Assistant's markdown: as many in each
+    language as in the source, so that no text loses a line or a bold part in translation."""
+    source, other = flatten(SOURCE), flatten(tree_of(language))
+    for key, text in source.items():
+        assert text.count("**") == other[key].count("**"), key
+        assert text.count("\n") == other[key].count("\n"), key
+
+
+def test_the_general_step_only_asks_for_the_level() -> None:
+    for kind in KINDS:
+        step = text_at(kind, "step", "general")
+        assert step["description"] == "Choose the level of detail."
+        assert "start-up" not in step["data_description"]["level"].lower()
+        assert "start" not in step["description"].lower()
+
+
+def test_the_options_menu_says_saving_applies_everything_at_once() -> None:
+    text = text_at("options", "step", "init", "description")
+    assert "“Save and finish”" in text
+    assert "applies it at once" in text
+    assert "nothing restarts" in text
+    assert "{checks}" in text
+    assert "{state}" in text
+
+
+def test_the_boiler_call_page_is_about_the_requests_that_call_the_boiler() -> None:
+    for kind in KINDS:
+        assert text_at(kind, "step", "advanced", "menu_options", "advanced_call") == (
+            "The boiler call"
+        )
+        step = text_at(kind, "step", "advanced_call")
+        assert step["title"] == "The boiler call"
+        assert step["description"] == "When the zones' requests call the boiler."
+        assert set(step["data"]) == {"call_on", "call_off", "call_persist_s"}  # no start delay
+        assert "start" not in step["data_description"]["call_persist_s"].lower()
+        assert "power criterion" in step["data_description"]["call_persist_s"].lower()
+
+
+def test_the_zones_and_the_opening_texts_do_not_mention_a_wait_before_the_first_call() -> None:
+    """The opening delay stays (a zone counts as open after it); the start delay and the settle
+    time have no field and no text in either flow."""
+    for kind in KINDS:
+        for step in ("advanced_requests", "advanced_call", "advanced_stale", "when"):
+            node = text_at(kind, "step", step)
+            assert not {"start_delay_min", "settle_max_min"} & set(node["data"]), (kind, step)
+            assert not {"start_delay_min", "settle_max_min"} & set(node["data_description"])
+    assert "opening_s" in text_at("config", "step", "advanced_requests", "data")
+
+
+def test_the_check_lines_of_the_control_say_what_the_plan_says() -> None:
+    options = SOURCE["selector"]["vt_check"]["options"]
+    assert "both commands" in options["boiler_found"]
+    assert "no command" in options["boiler_not_configured"]
+    assert "one of its two commands" in options["boiler_command_missing"]
+    assert "decides about the boiler" in options["decider_ready"]
+    assert "cannot ask the plugin" in options["decider_unsupported"]
+    assert "Update" in options["decider_unsupported"]
+    assert "Another plugin" in options["decider_taken"]
+    assert "has not asked" in options["decider_waiting"]
+    assert "boiler_missing" not in options  # gone: a missing boiler is its commands now
+    for code in ("decider_ready", "decider_unsupported", "decider_taken", "decider_waiting"):
+        assert placeholders(options[code]) == set(), code
+
+
+def test_each_check_line_has_a_text_in_every_language() -> None:
+    for language in ALL_LANGUAGES:
+        options = tree_of(language)["selector"]["vt_check"]["options"]
+        assert set(options) == {code.value for code in VtCheck}, language
+        assert all(text.strip() for text in options.values()), language
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_every_code_an_entity_can_show_has_a_text_in_every_language(language: str) -> None:
+    """The heat call's reasons, controls and on/off states; the zones' rules, roles, blocks,
+    problems and never-reasons; each entity's states — in the language, not only in the source."""
+    entities = tree_of(language)["entity"]
+    heat = entities["binary_sensor"]["heat_call"]["state_attributes"]
+    for name, expected in HEAT_CALL_STATES.items():
+        if expected is not None:
+            assert set(heat[name]["state"]) == expected, (language, name)
+    zone = entities["sensor"]["zone_request"]["state_attributes"]
+    for name, expected in ZONE_STATES.items():
+        if expected is not None:
+            assert set(zone[name]["state"]) == expected, (language, name)
+    for (domain, key), states in STATES_OF.items():
+        assert set(entities[domain][key]["state"]) == states, (language, domain, key)
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_every_repair_the_code_can_raise_has_its_text_in_every_language(language: str) -> None:
+    issues = tree_of(language)["issues"]
+    assert set(issues) == issue_keys()
+    for key in issue_keys():
+        assert issues[key]["title"].strip(), (language, key)
+    for key in issue_keys() - FIXABLE_KEYS:
+        assert issues[key]["description"].strip(), (language, key)
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_control_attribute_names_say_whose_thresholds_and_whose_command(language: str) -> None:
+    """VT's thresholds and VT's last boiler command: the names are VT's, in both languages."""
+    attributes = tree_of(language)["entity"]["binary_sensor"]["heat_call"]["state_attributes"]
+    for name in ("control", "vt_thresholds", "vt_boiler"):
+        assert attributes[name]["name"].strip(), (language, name)
+        assert "Versatile Thermostat" in attributes[name]["name"] or name == "control"
+    assert set(attributes["control"]["state"]) == values(ControlState)
