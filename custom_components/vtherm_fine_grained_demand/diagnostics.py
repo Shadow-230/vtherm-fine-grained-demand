@@ -2,8 +2,11 @@
 its last snapshot in full, its stored totals and its repairs (each one's hold, key, and whether
 Home Assistant shows it or the user ignored it; no placeholder, so no zone title).
 
-Redacted (E3-14): the zones' titles (they may name people), every entity id (VT's climates, VT's
-boiler sensor or the entity picked instead) and the stored pick. VT's entry ids stay: they are
+Besides the snapshot, the runtime's part holds what VT gets and whether it follows: the command,
+the answer and its age, whether the plugin is blind, and the control with its state.
+
+Redacted (E3-14): the zones' titles (they may name people), every entity id (VT's climates) and a
+boiler pick stored by an older build. VT's entry ids stay: they are
 random, and let a maintainer match VT's own diagnostics. Everything is plain data — enums as their
 values, sets as sorted lists, a number that is not finite as None — so Home Assistant's JSON
 encoder takes it. An entry that is not running gives what it can; nothing here needs a snapshot.
@@ -112,8 +115,13 @@ async def async_get_config_entry_diagnostics(
         _settings, problems = settings_from_options(entry.options)
         data["settings"] = plain(runtime.settings)
         data["settings_problems"] = list(problems)
+        control = runtime.control
         data["runtime"] = {
+            "command": runtime.command,
             "answer": plain(runtime.answer),
+            "answer_age_s": plain(runtime.answer_age_s),
+            "blind": runtime.blind,
+            "control": {**plain(control), "state": control.state.value},
             "failed": runtime.failed,
             "stopped": runtime.stopped,
         }
