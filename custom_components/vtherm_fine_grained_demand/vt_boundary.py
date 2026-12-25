@@ -1,40 +1,46 @@
-"""VT's central state, as the plugin observes it: VT's boiler, its thresholds, its central mode.
+"""VT's central boiler: the plugin's answers to VT, and what the plugin knows of VT's boiler.
 
-The only module that reads VT's central boiler. It reads Home Assistant's entity registry and
-states only — never VT's objects — and writes nothing: no service, no state, no event. VT's own
-boiler sensor is found by its fixed unique id, and counts only when it is really there: enabled,
-with a state that is not Home Assistant's "restored" placeholder (E3-20). When it is missing, the
-entity the user picked in a repair (E3) is read instead, its state only.
+The only module that talks to VT's central boiler, and only through ``vtherm_api``:
 
-The house's gate (``heating_allowed``) follows VT's central mode: VT not loaded, or the mode not
-readable, leaves the decision to VT; "Stopped" means no heat only when every counted zone obeys
-the central mode (a zone that ignores it is still heated by VT); "Cool only" leaves the decision
-to VT, since VT's boiler counts a cooling zone's active device too; the heating modes, or no
-central configuration at all, let the zones' own state decide.
+- **The decider** (``BoilerDecider``): the object VT asks "heat or not?". It answers from memory
+  with the command it is given — ``True`` heat, ``False`` no heat, ``None`` VT's thresholds decide
+  — and remembers what VT passed. Whatever fails, or is not one of the three, is ``None``.
+- **Its registration** (``DeciderRegistration``) with the API VT stored for itself. An older
+  ``vtherm_api`` has no decider, and a present method proves nothing: only the library's typed
+  error says that the running VT cannot ask. VT keeps one decider at a time; another one there is
+  neither replaced nor taken over later.
+- **What VT's central configuration says of the boiler** (``read_central``): whether its two
+  commands are there and the activation delay, from a thermostat's merged configuration; and VT's
+  two thresholds, the only values read from entities' states.
+- **The plugin's only write** (``set_count_threshold``): when the user confirmed it in a repair,
+  and only while both thresholds are off, VT's number of active devices is set to 1.
 
-Nothing here raises: whatever cannot be read is unknown, logged at DEBUG.
+VT sends the boiler's commands, never this module. Nothing here raises: whatever cannot be read is
+unknown.
 """
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NamedTuple
 
-from homeassistant.const import (
-    ATTR_RESTORED,
-    STATE_OFF,
-    STATE_ON,
-    STATE_UNAVAILABLE,
-    STATE_UNKNOWN,
-)
+from homeassistant.components.number import ATTR_VALUE, SERVICE_SET_VALUE
+from homeassistant.components.number import DOMAIN as NUMBER_DOMAIN
+from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_state_change_event
+
+from .zones import entry_infos, links, stored_api
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant, State
+    from homeassistant.core import Event, EventStateChangedData, HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,119 +55,190 @@ def _vt_domain() -> str:
 
 
 VT_DOMAIN: Final[str] = _vt_domain()
-BOILER_UNIQUE_ID: Final = "central_boiler_state"
-"""VT's boiler sensor (platform ``binary_sensor``, VT's domain)."""
 COUNT_THRESHOLD_UNIQUE_ID: Final = "boiler_activation_threshold"
 """VT's threshold of active devices (platform ``number``, VT's domain)."""
 POWER_THRESHOLD_UNIQUE_ID: Final = "boiler_power_activation_threshold"
 """VT's threshold of active power (platform ``number``, VT's domain)."""
-CENTRAL_MODE_UNIQUE_ID: Final = "central_mode"
-"""VT's central mode (platform ``select``, VT's domain)."""
-MODES_HEATING: Final = frozenset({"Auto", "Heat only", "Frost protection"})
-"""Central modes in which VT lets the zones heat by their own state."""
-MODES_STOPPING: Final = frozenset({"Stopped"})
-"""Central modes in which VT turns every obeying zone off."""
+ACTIVATE_KEY: Final = "central_boiler_activation_service"
+DEACTIVATE_KEY: Final = "central_boiler_deactivation_service"
+DELAY_KEY: Final = "central_boiler_activation_delay_sec"
+"""VT's own names in its central configuration, not the API's: any may be absent."""
+COUNT_THRESHOLD_SET: Final = 1.0
+"""What the repair sets VT's threshold of active devices to."""
+THRESHOLD_WAIT_S: Final = 5.0
+"""How long the number may take to show the value it was set to."""
 
-_READY_ATTR: Final = "is_central_boiler_ready"
-_CONFIGURED_ATTR: Final = "is_central_boiler_configured"
-_MANAGER_ATTR: Final = "central_boiler_manager"
-_MANAGER_IS_ON: Final = "is_on"
-
-
-class BoilerSource(StrEnum):
-    """Where VT's boiler state is read from."""
-
-    FOUND = "found"
-    """VT's own sensor, by its unique id."""
-    PICKED = "picked"
-    """The entity the user picked in a repair."""
-    MISSING = "missing"
-    """Neither."""
+_DELAY_RANGE_S: Final = (0.0, 600.0)
+"""The activation delays VT's form accepts, seconds."""
 
 
-class BoilerState(StrEnum):
-    """VT's boiler, as read."""
-
-    ON = "on"
-    OFF = "off"
-    UNKNOWN = "unknown"
-    NOT_READY = "not_ready"
-    UNAVAILABLE = "unavailable"
-    MISSING = "missing"
+# --- the decider ---------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
-class VtCentral:
-    """VT's central state at one moment."""
+class VtAsk:
+    """What VT passed, and got, the last time it asked."""
 
-    vt_loaded: bool
-    boiler_entity_id: str | None
-    boiler_source: BoilerSource
-    boiler: BoilerState
+    thresholds: bool | None
+    """What VT's thresholds would decide; None when VT passed no bool."""
     boiler_on: bool | None
-    """True only for ``BoilerState.ON``, False only for ``BoilerState.OFF``."""
-    configured: bool | None
-    """VT's sensor's ``is_central_boiler_configured`` when a bool, else None."""
-    count_threshold: float | None
-    power_threshold: float | None
-    central_mode: str | None
-    """The central-mode select's state as read; None when it has no state, is not found, or
-    cannot be read."""
-    central_mode_found: bool
-    """The select exists, enabled, in the entity registry; True also when the registry cannot be
-    read (then ``central_mode`` is None: unknown, not absent)."""
-    boiler_restored: bool = False
-    """The picked entity's state is Home Assistant's "restored" placeholder: registered, but no
-    integration provides it (not really there). False for VT's own sensor and without a pick."""
+    """The last command VT had sent before this question — not a reading of the boiler."""
+    answer: bool | None
+    at: float
+    """When, on the runtime's clock."""
 
 
-def _registry(hass: HomeAssistant) -> er.EntityRegistry | None:
+def _bool_of(source: object, name: str) -> bool | None:
+    """The attribute when it is a bool; None for anything else, also when reading it raises."""
     try:
-        return er.async_get(hass)
-    except Exception:  # anything unreadable is unknown, never raised into a caller
-        _LOGGER.debug("Could not read the entity registry", exc_info=True)
-        return None
-
-
-def _lookup(
-    registry: er.EntityRegistry | None, domain: str, unique_id: str
-) -> tuple[str | None, bool]:
-    """The entity id VT registered under ``unique_id`` in ``domain`` (None when not found), and
-    whether the registry could be read at all."""
-    if registry is None:
-        return None, False
-    try:
-        entity_id = registry.async_get_entity_id(domain, VT_DOMAIN, unique_id)
+        value = getattr(source, name, None)
     except Exception:
-        _LOGGER.debug("Could not look up %s.%s", domain, unique_id, exc_info=True)
-        return None, False
-    return (entity_id if isinstance(entity_id, str) and entity_id else None), True
+        _LOGGER.debug("Could not read %s of VT's question", name, exc_info=True)
+        return None
+    return value if isinstance(value, bool) else None
 
 
-def _entity_id(registry: er.EntityRegistry | None, domain: str, unique_id: str) -> str | None:
-    """The entity id VT registered under ``unique_id`` in ``domain``; None when not found or the
-    registry cannot be read."""
-    return _lookup(registry, domain, unique_id)[0]
+class BoilerDecider:
+    """What VT asks about its central boiler. It answers from memory: no input, no output."""
+
+    def __init__(self, command: Callable[[], bool | None], clock: Callable[[], float]) -> None:
+        self._command = command
+        self._clock = clock
+        self._asked: VtAsk | None = None
+        self._failure_logged = False
+
+    @property
+    def asked(self) -> VtAsk | None:
+        """The last question and its answer; None while VT has not asked."""
+        return self._asked
+
+    def forget(self) -> None:
+        """Drop the last question: it was another VT's."""
+        self._asked = None
+
+    def decide_central_boiler(self, request: object) -> bool | None:
+        """True to heat, False not to, None to let VT's thresholds decide; never raises."""
+        answer = self._answer()
+        try:
+            at = float(self._clock())
+        except Exception:
+            self._warn(
+                "The clock of the plugin failed; Versatile Thermostat's thresholds decide",
+                exc_info=True,
+            )
+            self._asked = None  # a question without its time is worth none: VT got None
+            return None
+        self._asked = VtAsk(
+            thresholds=_bool_of(request, "threshold_decision"),
+            boiler_on=_bool_of(request, "is_on"),
+            answer=answer,
+            at=at,
+        )
+        return answer
+
+    def _answer(self) -> bool | None:
+        """The command when it is an answer; None for anything else, also when it raises."""
+        try:
+            answer: object = self._command()
+            if answer is None or isinstance(answer, bool):
+                return answer
+            if inspect.iscoroutine(answer):
+                answer.close()  # never awaited: closed, so Python does not complain about it
+        except Exception:
+            self._warn(
+                "The answer to Versatile Thermostat failed; its thresholds decide", exc_info=True
+            )
+            return None
+        self._warn(
+            "The answer to Versatile Thermostat is a %s, not a bool; its thresholds decide",
+            type(answer).__name__,
+        )
+        return None
+
+    def _warn(self, message: str, *args: object, exc_info: bool = False) -> None:
+        """One warning per run, the rest at DEBUG: VT may ask at any time."""
+        log = _LOGGER.debug if self._failure_logged else _LOGGER.warning
+        self._failure_logged = True
+        log(message, *args, exc_info=exc_info)
 
 
-def _enabled(registry: er.EntityRegistry, entity_id: str) -> bool | None:
-    """Whether the registry entry exists and is enabled; None when it cannot be read."""
+# --- its registration ----------------------------------------------------------------------------
+
+
+class DeciderStatus(StrEnum):
+    """The decider's registration with VT."""
+
+    OFF = "off"
+    """Not started, or stopped."""
+    WAITING = "waiting"
+    """VT not loaded, or no API stored yet."""
+    UNSUPPORTED = "unsupported"
+    """This VT, or its library, cannot ask a plugin."""
+    TAKEN = "taken"
+    """Another decider is registered."""
+    REFUSED = "refused"
+    """The registration failed for another reason; tried again at the next check."""
+    REGISTERED = "registered"
+
+
+class Request(StrEnum):
+    """What came of asking VT to decide again."""
+
+    ACCEPTED = "accepted"
+    """VT decides once the caller has returned, or as soon as it can."""
+    NOT_CONFIGURED = "not_configured"
+    """VT's central boiler has no command, or its central configuration is not loaded."""
+    FAILED = "failed"
+    """Not registered, or VT refused for another reason."""
+
+
+class _Errors(NamedTuple):
+    """The library's typed errors the registration tells apart."""
+
+    not_supported: type[Exception]
+    not_configured: type[Exception]
+    already_registered: type[Exception]
+
+
+def _decider_errors() -> _Errors | None:
+    """The decider's errors in ``vtherm_api``; None in a version without the decider (0.14.1)."""
     try:
-        entry = registry.async_get(entity_id)
-    except Exception:
-        _LOGGER.debug("Could not read the registry entry of %s", entity_id, exc_info=True)
+        from vtherm_api.central_boiler import (
+            CentralBoilerDeciderAlreadyRegisteredError,
+            CentralBoilerDeciderNotConfiguredError,
+            CentralBoilerDeciderNotSupportedError,
+        )
+    except ImportError:
         return None
-    return entry is not None and entry.disabled_by is None
+    return _Errors(
+        not_supported=CentralBoilerDeciderNotSupportedError,
+        not_configured=CentralBoilerDeciderNotConfiguredError,
+        already_registered=CentralBoilerDeciderAlreadyRegisteredError,
+    )
 
 
-def _state(hass: HomeAssistant, entity_id: str | None) -> State | None:
-    if entity_id is None:
+def _method(api: object, name: str) -> Callable[..., object] | None:
+    try:
+        method = getattr(api, name, None)
+    except Exception:
+        _LOGGER.debug("VT's API could not be asked for %s", name, exc_info=True)
+        return None
+    return method if callable(method) else None
+
+
+def _registered_name(api: object) -> str | None:
+    """The module and class of the decider VT has; None when it cannot be told."""
+    getter = _method(api, "get_central_boiler_decider")
+    if getter is None:
         return None
     try:
-        return hass.states.get(entity_id)
+        decider = getter()
     except Exception:
-        _LOGGER.debug("Could not read the state of %s", entity_id, exc_info=True)
+        _LOGGER.debug("Could not read the registered decider", exc_info=True)
         return None
+    if decider is None:
+        return None
+    return f"{type(decider).__module__}.{type(decider).__qualname__}"
 
 
 def _vt_loaded(hass: HomeAssistant) -> bool:
@@ -172,124 +249,159 @@ def _vt_loaded(hass: HomeAssistant) -> bool:
         return False
 
 
-def _really_there(state: State | None) -> bool:
-    """Whether VT's boiler sensor is really provided: it has a state, and not Home Assistant's
-    placeholder (``restored: True``) for a registered entity no integration provides — as after
-    VT's central boiler was turned off (E3-20). Attributes that cannot be read leave the sensor
-    there, its state unknown (``_boiler_state`` reads them again), as before E3-20."""
-    if state is None:
-        return False
-    try:
-        return state.attributes.get(ATTR_RESTORED) is not True
-    except Exception:
-        _LOGGER.debug("Could not read the attributes of VT's boiler sensor", exc_info=True)
-        return True
+class DeciderRegistration:
+    """Registers the decider with the API VT stored, and again with a new one VT stores."""
 
+    def __init__(self, hass: HomeAssistant, decider: BoilerDecider) -> None:
+        self._hass = hass
+        self._decider = decider
+        self._started = False
+        self._api: object | None = None
+        """The API last asked for a registration: what is remembered below is its answer."""
+        self._remove: Callable[..., object] | None = None
+        """Removes our registration from ``_api``; None while not registered."""
+        self._unsupported = False
+        self._taken = False
+        """Another decider was there: kept until ``stop``, also when it goes."""
+        self._taken_by: str | None = None
+        self._warned = False
+        self._status = DeciderStatus.OFF
 
-def _boiler_state(state: State | None, found: bool) -> BoilerState:
-    """The boiler as its entity shows it; VT's own attributes only for VT's own sensor."""
-    if state is None:
-        return BoilerState.MISSING
-    value = state.state
-    if value == STATE_UNAVAILABLE:
-        return BoilerState.UNAVAILABLE
-    if value == STATE_UNKNOWN:
-        return BoilerState.UNKNOWN
-    if found:
-        attributes = state.attributes
-        if attributes.get(_READY_ATTR) is False:
-            return BoilerState.NOT_READY
-        manager = attributes.get(_MANAGER_ATTR)
-        if isinstance(manager, Mapping) and manager.get(_MANAGER_IS_ON) is None:
-            return BoilerState.UNKNOWN
-    if value == STATE_ON:
-        return BoilerState.ON
-    if value == STATE_OFF:
-        return BoilerState.OFF
-    return BoilerState.UNKNOWN
+    @property
+    def status(self) -> DeciderStatus:
+        """What the last check found."""
+        return self._status
 
+    @property
+    def other(self) -> str | None:
+        """The other decider's module and class, while ``TAKEN`` and when VT names it."""
+        return self._taken_by if self._status is DeciderStatus.TAKEN else None
 
-def _threshold(
-    hass: HomeAssistant, registry: er.EntityRegistry | None, unique_id: str
-) -> float | None:
-    """A threshold number's state as a finite number; None for anything else."""
-    state = _state(hass, _entity_id(registry, "number", unique_id))
-    if state is None:
-        return None
-    try:
-        number = float(state.state)
-    except TypeError, ValueError:
-        return None
-    return number if math.isfinite(number) else None
+    def start(self) -> None:
+        """Register from now on, the first time at once; never raises."""
+        self._started = True
+        self.check()
 
-
-def read_central(hass: HomeAssistant, picked: str | None = None) -> VtCentral:
-    """VT's central state from Home Assistant's registry and states; never raises."""
-    vt_loaded = _vt_loaded(hass)
-    registry = _registry(hass)
-
-    boiler_id = _entity_id(registry, "binary_sensor", BOILER_UNIQUE_ID)
-    boiler_state: State | None = None
-    restored = False
-    if boiler_id is not None and registry is not None and _enabled(registry, boiler_id) is True:
-        boiler_state = _state(hass, boiler_id)
-    if boiler_id is not None and _really_there(boiler_state):
-        source = BoilerSource.FOUND
-    elif isinstance(picked, str) and picked:
-        source, boiler_id = BoilerSource.PICKED, picked
-        boiler_state = _state(hass, boiler_id)
-        restored = boiler_state is not None and not _really_there(boiler_state)
-    else:
-        source, boiler_id, boiler_state = BoilerSource.MISSING, None, None
-    try:
-        # Home Assistant's placeholder is no reading, whatever state it says: missing.
-        boiler = (
-            BoilerState.MISSING
-            if restored
-            else _boiler_state(boiler_state, source is BoilerSource.FOUND)
-        )
-    except Exception:
-        _LOGGER.debug("Could not read VT's boiler state", exc_info=True)
-        boiler = BoilerState.UNKNOWN
-    configured: bool | None = None
-    if source is BoilerSource.FOUND and boiler_state is not None:
+    def check(self) -> DeciderStatus:
+        """Register with the API VT stored now, unless done; OFF, and nothing done, before
+        ``start`` and after ``stop``. Never raises."""
+        if not self._started:
+            self._status = DeciderStatus.OFF
+            return self._status
         try:
-            value = boiler_state.attributes.get(_CONFIGURED_ATTR)
+            self._status = self._check()
         except Exception:
-            _LOGGER.debug("Could not read VT's boiler configuration", exc_info=True)
-            value = None
-        configured = value if isinstance(value, bool) else None
+            self._warn("The decider's registration with Versatile Thermostat failed")
+            self._status = DeciderStatus.REFUSED
+        return self._status
 
-    # A registry that cannot be read does not prove the select absent: it counts as found with
-    # its mode unknown, so the house's gate leaves the decision to VT.
-    mode_id, mode_readable = _lookup(registry, "select", CENTRAL_MODE_UNIQUE_ID)
-    enabled = _enabled(registry, mode_id) if registry is not None and mode_id else None
-    mode_found = not mode_readable or (mode_id is not None and enabled is not False)
-    central_mode: str | None = None
-    if mode_id is not None and enabled is True:
-        mode_state = _state(hass, mode_id)
-        if mode_state is not None and isinstance(mode_state.state, str):
-            central_mode = mode_state.state
+    def _check(self) -> DeciderStatus:
+        api = stored_api(self._hass) if _vt_loaded(self._hass) else None
+        if api is None:
+            return DeciderStatus.WAITING
+        register = _method(api, "register_central_boiler_decider")
+        errors = _decider_errors()
+        if register is None or errors is None:
+            return DeciderStatus.UNSUPPORTED
+        if api is not self._api:
+            # recheck: VT 88cda8f, M8 (VT's API object survives VT's own reload)
+            self._unregister()
+            self._api = api
+            self._unsupported = False
+            self._decider.forget()
+        if self._taken:
+            return DeciderStatus.TAKEN
+        if self._remove is not None:
+            return DeciderStatus.REGISTERED
+        if self._unsupported:
+            return DeciderStatus.UNSUPPORTED
+        try:
+            remove = register(self._decider)
+        except errors.not_supported:
+            _LOGGER.debug("This version of Versatile Thermostat cannot ask a plugin")
+            self._unsupported = True
+            return DeciderStatus.UNSUPPORTED
+        except errors.already_registered:
+            self._taken, self._taken_by = True, _registered_name(api)
+            _LOGGER.debug("Versatile Thermostat has another decider: %s", self._taken_by)
+            return DeciderStatus.TAKEN
+        if not callable(remove):
+            raise TypeError("Versatile Thermostat's API returned no function to unregister with")
+        self._remove = remove
+        _LOGGER.info("Registered as the decider of Versatile Thermostat's central boiler")
+        return DeciderStatus.REGISTERED
 
-    boiler_on: bool | None = None
-    if boiler is BoilerState.ON:
-        boiler_on = True
-    elif boiler is BoilerState.OFF:
-        boiler_on = False
+    def request(self) -> Request:
+        """Ask VT to decide again; VT does so after the caller returned. Never raises, never to be
+        called from inside the decider's answer (VT refuses it)."""
+        errors = _decider_errors()
+        if self._status is not DeciderStatus.REGISTERED or self._api is None or errors is None:
+            return Request.FAILED
+        request = _method(self._api, "request_central_boiler_decision")
+        if request is None:
+            return Request.FAILED
+        try:
+            request()
+        except errors.not_configured:
+            _LOGGER.debug("Versatile Thermostat's central boiler is not configured")
+            return Request.NOT_CONFIGURED
+        except Exception:
+            self._warn("Versatile Thermostat refused to decide about its central boiler again")
+            return Request.FAILED
+        # recheck: VT 88cda8f, M4 (accepted also while VT is not asking yet)
+        return Request.ACCEPTED
 
-    return VtCentral(
-        vt_loaded=vt_loaded,
-        boiler_entity_id=boiler_id,
-        boiler_source=source,
-        boiler=boiler,
-        boiler_on=boiler_on,
-        configured=configured,
-        count_threshold=_threshold(hass, registry, COUNT_THRESHOLD_UNIQUE_ID),
-        power_threshold=_threshold(hass, registry, POWER_THRESHOLD_UNIQUE_ID),
-        central_mode=central_mode,
-        central_mode_found=mode_found,
-        boiler_restored=restored,
-    )
+    def stop(self) -> None:
+        """Remove the registration, so VT's thresholds decide at once, and forget what VT
+        answered: ``start`` begins anew. Never raises; a second call does nothing."""
+        self._started = False
+        self._status = DeciderStatus.OFF
+        self._unregister()
+        self._api = None
+        self._unsupported = False
+        self._taken, self._taken_by = False, None
+
+    def _unregister(self) -> None:
+        remove, self._remove = self._remove, None
+        if remove is None:
+            return
+        try:
+            remove()
+        except Exception:
+            self._warn("The decider could not be removed from Versatile Thermostat")
+            return
+        _LOGGER.info("No longer the decider of Versatile Thermostat's central boiler")
+
+    def _warn(self, message: str) -> None:
+        """Log the exception being handled: the first as a warning, the rest at DEBUG."""
+        log = _LOGGER.debug if self._warned else _LOGGER.warning
+        self._warned = True
+        log(message, exc_info=True)
+
+
+# --- VT's central configuration and thresholds ---------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class VtBoiler:
+    """VT's central boiler as VT's configuration says; None: absent or unusable."""
+
+    activate: bool | None = None
+    """The command that switches the boiler on is there."""
+    deactivate: bool | None = None
+    """The command that switches the boiler off is there."""
+    delay_s: float | None = None
+    """VT's activation delay, seconds."""
+
+
+@dataclass(frozen=True, slots=True)
+class VtCentral:
+    """VT's central state at one moment."""
+
+    vt_loaded: bool
+    boiler: VtBoiler
+    count_threshold: float | None
+    power_threshold: float | None
 
 
 def _finite(value: object) -> float | None:
@@ -302,6 +414,80 @@ def _finite(value: object) -> float | None:
     except OverflowError:
         return None
     return number if math.isfinite(number) else None
+
+
+def _command_there(infos: Mapping[str, object], key: str) -> bool | None:
+    """Whether a command is configured: a text or a mapping that is not empty. Absent, None or
+    empty is VT's "no command"; anything else cannot be judged (None)."""
+    value = infos.get(key)
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    return bool(value) if isinstance(value, Mapping) else None
+
+
+def _read_boiler(hass: HomeAssistant) -> VtBoiler:
+    """VT's boiler from the first link, by unique id, whose configuration names a command: VT
+    merges its central configuration into every thermostat's."""
+    for _unique_id, link in sorted(links(hass).items(), key=lambda item: item[0]):
+        infos = entry_infos(link.runtime)
+        if infos is None or (ACTIVATE_KEY not in infos and DEACTIVATE_KEY not in infos):
+            continue
+        delay = _finite(infos.get(DELAY_KEY))
+        return VtBoiler(
+            activate=_command_there(infos, ACTIVATE_KEY),
+            deactivate=_command_there(infos, DEACTIVATE_KEY),
+            delay_s=(
+                delay
+                if delay is not None and _DELAY_RANGE_S[0] <= delay <= _DELAY_RANGE_S[1]
+                else None
+            ),
+        )
+    return VtBoiler()
+
+
+def _number_id(hass: HomeAssistant, unique_id: str) -> str | None:
+    """The entity id of VT's number registered under ``unique_id``; None when it is not there, is
+    disabled, or the registry cannot be read."""
+    try:
+        registry = er.async_get(hass)
+        entity_id = registry.async_get_entity_id(NUMBER_DOMAIN, VT_DOMAIN, unique_id)
+        entry = registry.async_get(entity_id) if entity_id is not None else None
+    except Exception:
+        _LOGGER.debug("Could not look up VT's number %s", unique_id, exc_info=True)
+        return None
+    return entry.entity_id if entry is not None and entry.disabled_by is None else None
+
+
+def _number(hass: HomeAssistant, entity_id: str | None) -> float | None:
+    """A number entity's state as a finite number; None for anything else."""
+    if entity_id is None:
+        return None
+    try:
+        state = hass.states.get(entity_id)
+        number = float(state.state) if state is not None else None
+    except TypeError, ValueError:
+        return None
+    except Exception:
+        _LOGGER.debug("Could not read the state of %s", entity_id, exc_info=True)
+        return None
+    return _finite(number)
+
+
+def read_central(hass: HomeAssistant) -> VtCentral:
+    """VT's central state; never raises."""
+    try:
+        boiler = _read_boiler(hass)
+    except Exception:
+        _LOGGER.debug("Could not read VT's central configuration", exc_info=True)
+        boiler = VtBoiler()
+    return VtCentral(
+        vt_loaded=_vt_loaded(hass),
+        boiler=boiler,
+        count_threshold=_number(hass, _number_id(hass, COUNT_THRESHOLD_UNIQUE_ID)),
+        power_threshold=_number(hass, _number_id(hass, POWER_THRESHOLD_UNIQUE_ID)),
+    )
 
 
 def count_threshold_off(value: object) -> bool | None:
@@ -323,40 +509,64 @@ def power_threshold_off(value: object) -> bool | None:
     return None if number is None else number == 0.0
 
 
-def is_vt_boiler(hass: HomeAssistant, entity_id: object) -> bool:
-    """Whether ``entity_id`` is VT's own boiler sensor (the entity id VT's fixed unique id
-    resolves to), there or left behind. False for anything but a non-empty string, without VT's
-    sensor in the registry, or when the registry cannot be read. Never raises."""
-    if not isinstance(entity_id, str) or not entity_id:
+# --- the plugin's only write ---------------------------------------------------------------------
+
+
+class ThresholdResult(StrEnum):
+    """What came of setting VT's threshold of active devices."""
+
+    DONE = "done"
+    """The number shows the new value."""
+    NOT_ZERO = "not_zero"
+    """Not both thresholds are known and off: nothing was touched."""
+    NOT_FOUND = "not_found"
+    """VT's number is not there, or disabled: nothing was touched."""
+    NOT_TAKEN = "not_taken"
+    """The number refused the value, or does not show it."""
+
+
+async def set_count_threshold(hass: HomeAssistant) -> ThresholdResult:
+    """Set VT's threshold of active devices to 1, only while both thresholds are off, and check
+    that VT took it. For the user's confirmation in the repair, never by itself. Never raises."""
+    entity_id = _number_id(hass, COUNT_THRESHOLD_UNIQUE_ID)
+    if entity_id is None:
+        return ThresholdResult.NOT_FOUND
+    count = _number(hass, entity_id)
+    power = _number(hass, _number_id(hass, POWER_THRESHOLD_UNIQUE_ID))
+    if count_threshold_off(count) is not True or power_threshold_off(power) is not True:
+        return ThresholdResult.NOT_ZERO
+    try:
+        await hass.services.async_call(
+            NUMBER_DOMAIN,
+            SERVICE_SET_VALUE,
+            {ATTR_ENTITY_ID: entity_id, ATTR_VALUE: COUNT_THRESHOLD_SET},
+            blocking=True,
+        )
+        taken = await _shows(hass, entity_id, COUNT_THRESHOLD_SET)
+    except Exception:
+        _LOGGER.warning(
+            "Versatile Thermostat's number of active devices could not be set", exc_info=True
+        )
+        return ThresholdResult.NOT_TAKEN
+    return ThresholdResult.DONE if taken else ThresholdResult.NOT_TAKEN
+
+
+async def _shows(hass: HomeAssistant, entity_id: str, value: float) -> bool:
+    """Whether the number shows ``value`` now or within ``THRESHOLD_WAIT_S``."""
+    shown = asyncio.Event()
+
+    @callback
+    def look(_event: Event[EventStateChangedData] | None = None) -> None:
+        if _number(hass, entity_id) == value:
+            shown.set()
+
+    unsubscribe = async_track_state_change_event(hass, entity_id, look)
+    try:
+        look()
+        async with asyncio.timeout(THRESHOLD_WAIT_S):
+            await shown.wait()
+    except TimeoutError:
         return False
-    found = _entity_id(_registry(hass), "binary_sensor", BOILER_UNIQUE_ID)
-    return found is not None and found == entity_id
-
-
-def really_there(hass: HomeAssistant, entity_id: str) -> bool:
-    """Whether ``entity_id`` is really provided: a state, and not Home Assistant's "restored"
-    placeholder for a registered entity no integration provides. Never raises."""
-    return _really_there(_state(hass, entity_id))
-
-
-def central_mode_entity_id(hass: HomeAssistant) -> str | None:
-    """The central-mode select's entity id, so its changes can be followed; None when not found
-    or the registry cannot be read. Never raises."""
-    return _entity_id(_registry(hass), "select", CENTRAL_MODE_UNIQUE_ID)
-
-
-def heating_allowed(central: VtCentral, all_obey: bool) -> bool | None:
-    """The house's gate from VT's central mode: True lets the zones decide, False is "no heat",
-    None leaves the decision to VT. ``all_obey``: every counted zone obeys the central mode."""
-    if not central.vt_loaded:
-        return None
-    if not central.central_mode_found:
-        return True
-    mode = central.central_mode
-    if mode is None or mode in (STATE_UNKNOWN, STATE_UNAVAILABLE):
-        return None
-    if mode in MODES_HEATING:
-        return True
-    if mode in MODES_STOPPING:
-        return False if all_obey is True else None
-    return None
+    finally:
+        unsubscribe()
+    return True
