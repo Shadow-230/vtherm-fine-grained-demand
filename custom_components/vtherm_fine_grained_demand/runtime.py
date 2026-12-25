@@ -1,28 +1,36 @@
-"""The house's loop: read every zone and VT's central state, step the core, keep the answer.
+"""The house's loop: read every zone, step the core, keep the answer, and have VT follow it.
 
-Observing only (plan-0.1, O2): nothing is sent to VT or the boiler. Every 30 seconds, and —
-debounced 5 seconds — at a state change of a zone's climate, of VT's boiler sensor or of its
-central-mode select, at a link created or removed and at the end of a VT control cycle, the
-runtime reads each counted zone, steps it, observes the two checks (the zone that keeps asking,
-the zone that can never call) for every zone, decides, and keeps the result as a snapshot. The
-answer is read from memory, never with I/O. A link never evaluates inside VT's calls: it only
+Every 30 seconds, and — debounced 5 seconds — at a state change of a zone's climate, at a link
+created or removed and at the end of a VT control cycle, the runtime reads each counted zone,
+steps it, observes the two checks (the zone that keeps asking, the zone that can never call),
+decides, and keeps the result as a snapshot. A link never evaluates inside VT's calls: it only
 schedules an evaluation for the next turn of the event loop.
 
-Each evaluation also sets the answer beside VT's own boiler (``core/compare.py``): the minutes VT
-heated when the plugin would not, and those the plugin would have heated while VT did not.
+**The answer** (``core/answer.py``) is that of the last evaluation that could judge the house. One
+that raised, that found the plugin's own settings or clock unusable, or that was **blind** — VT
+does not take the plugin's links, or no counted zone at all can be read — judges nothing: the last
+answer stands until it is too old, then there is none and VT's thresholds decide. Silent sensors
+are not blindness: such a zone does not ask.
 
-An evaluation that raises leaves the snapshot and every state as they were, and the answer
-"defer" (VT decides) until one succeeds again; the time until then is counted in no comparison
-total. The two checks' totals and the comparison's totals are kept across restarts, each part
-restored on its own; everything else starts afresh — the core's start-up gate waits until every
-zone has settled.
+**VT follows.** The command VT gets when it asks is the answer at that moment, from memory, its
+age measured then. VT asks only when something changes on its side, so after every evaluation,
+also a failed one, the runtime asks VT to decide again when the command is not the one VT last
+got, when VT's boiler does not follow it in time, or when VT was reloaded. Nothing else is ever
+sent: VT commands the boiler.
+
+Each evaluation also sets the answer beside what VT's own thresholds would decide
+(``core/compare.py``), where VT asks.
+
+An evaluation that raises leaves the snapshot and every state as they were; the time until the
+next success is counted in no comparison total. The two checks' totals and the comparison's totals
+are kept across restarts, each part restored on its own; everything else starts afresh.
 """
 
 from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from types import MappingProxyType
@@ -36,23 +44,34 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from .core.answer import ANSWER_MAX_AGE_S, AnswerState, answer_at, ask_again, judged
 from .core.compare import Agreement, CompareState, observe_compare
 from .core.house import Decision, HouseInput, HouseState, Outcome, ZoneCall, call_of, decide
 from .core.never import NeverCall, NeverState, never_reasons, observe_never
-from .core.reading import Problem, ZoneReading, read
+from .core.reading import Problem, ZoneRaw, ZoneReading, read
 from .core.rogue import RogueState, cumulative, is_rogue, observe
-from .core.zone import ZoneResult, ZoneState, step_zone
+from .core.zone import Block, ZoneResult, ZoneState, step_zone
 from .options import Settings as Settings
-from .vt_boundary import VT_DOMAIN, VtCentral, central_mode_entity_id, heating_allowed, read_central
+from .vt_boundary import (
+    VT_DOMAIN,
+    BoilerDecider,
+    DeciderRegistration,
+    DeciderStatus,
+    Request,
+    VtAsk,
+    VtCentral,
+    read_central,
+)
 from .zones import (
     NOTIFY_KEY,
     FactoryRegistration,
     Registration,
-    VtZone,
     climate_entity_id,
     links,
+    links_token,
     read_zone,
     set_notify,
+    stored_api,
     vt_zones,
 )
 
@@ -75,9 +94,12 @@ SAVE_DELAY_S: Final = 600
 _TOTALS: Final = ("run_s", "asked_s", "no_rule_s", "unopened_s")
 _COMPARE_TOTALS: Final = ("agree_s", "needless_s", "waiting_s", "unjudged_s")
 _COMPARE_SPELLS: Final = ("needless_spells", "waiting_spells")
+_COMPARE_BASIS: Final = "thresholds"
+"""What the stored comparison was made with: VT's thresholds. Totals without it were made with the
+state of an entity, and start again."""
 _ZONES_NOT_RESTORED: Final = "The zones' check totals could not be restored; they start again"
 _COMPARE_NOT_RESTORED: Final = (
-    "The comparison with Versatile Thermostat's boiler could not be restored; it starts again"
+    "The comparison with Versatile Thermostat's rule could not be restored; it starts again"
 )
 
 
@@ -115,7 +137,46 @@ class Snapshot:
     central: VtCentral
     registration: Registration
     compare: CompareState = field(default_factory=CompareState)
-    """The answer beside VT's boiler, as of this evaluation."""
+    """The answer beside VT's own rule, as of this evaluation."""
+
+
+@dataclass(frozen=True, slots=True)
+class ControlView:
+    """Whether VT follows the plugin, at one moment."""
+
+    status: DeciderStatus
+    other: str | None
+    """The other decider's module and class, while there is one and VT names it."""
+    asked: VtAsk | None
+    """What VT passed, and got, the last time it asked."""
+    configured: bool | None
+    """VT's central boiler is configured: VT asked, or took a request (True), or refused one for
+    want of it (False); None while neither has happened since VT was last reloaded."""
+    left_on: bool
+    """VT's central boiler was turned off while the boiler was on, as far as VT's commands tell."""
+
+
+@dataclass(slots=True)
+class _Exchange:
+    """What passed between VT and the plugin since the decider was registered with VT's API. VT's
+    questions are told apart by their ``VtAsk``: each is a new object."""
+
+    links: frozenset[int]
+    """The links at the last accepted request; before any, at the registration, which makes VT
+    decide by itself."""
+    accepted: bool | None = None
+    """The command at the last accepted request."""
+    accepted_at: float | None = None
+    accepted_after: VtAsk | None = None
+    """VT's last question before that request."""
+    refused: bool = False
+    """The last request found VT's central boiler not configured."""
+    refused_after: VtAsk | None = None
+    """VT's last question before that request."""
+    configured: bool | None = None
+    """What the last request said; None since VT was reloaded."""
+    configured_after: VtAsk | None = None
+    """VT's last question when ``configured`` was set: any newer one says True."""
 
 
 def _finite(value: object) -> float | None:
@@ -169,15 +230,18 @@ def _restore_zones(
 
 
 def _restore_compare(data: Mapping[str, object]) -> CompareState:
-    """The comparison's totals from the stored data's ``"compare"`` part. Absent: a fresh start,
-    silently; not a mapping: a fresh start and a WARNING. Each total a finite number ≥ 0, else 0;
-    each spell count an int ≥ 0, else 0; the time counting began a finite number, else None. The
-    current kind and its start are never restored: a spell does not continue across a restart."""
+    """The comparison's totals from the stored data's ``"compare"`` part. Absent, or not made with
+    VT's thresholds (``"basis"``): a fresh start, silently; not a mapping: a fresh start and a
+    WARNING. Each total a finite number ≥ 0, else 0; each spell count an int ≥ 0, else 0; the time
+    counting began a finite number, else None. The current kind and its start are never restored:
+    a spell does not continue across a restart."""
     if "compare" not in data:
         return CompareState()
     part = data["compare"]
     if not isinstance(part, Mapping):
         _LOGGER.warning(_COMPARE_NOT_RESTORED)
+        return CompareState()
+    if part.get("basis") != _COMPARE_BASIS:
         return CompareState()
     return CompareState(
         counted_since=_finite(part.get("counted_since")),
@@ -211,7 +275,10 @@ def _restore(
 
 def _compare_data(compare: CompareState) -> dict[str, object]:
     """What the store keeps of the comparison."""
-    data: dict[str, object] = {"counted_since": compare.counted_since}
+    data: dict[str, object] = {
+        "basis": _COMPARE_BASIS,
+        "counted_since": compare.counted_since,
+    }
     for name in _COMPARE_TOTALS:
         data[name] = getattr(compare, name)
     for name in _COMPARE_SPELLS:
@@ -257,15 +324,56 @@ def _zone_line(view: ZoneView) -> tuple[object, ...]:
     )
 
 
+def _is_blind(registered: bool, views: Sequence[ZoneView]) -> bool:
+    """Whether the plugin sees nothing of VT: VT does not take its links, or there are counted
+    zones and none of them can be read. A zone without current data is not blindness."""
+    return not registered or (
+        bool(views)
+        and all(view.problem in (Problem.UNLINKED, Problem.READ_ERROR) for view in views)
+    )
+
+
+def _at_fault(decision: Decision, views: Sequence[ZoneView]) -> bool:
+    """Whether the core could not judge for the plugin's own reasons: wrong settings — the
+    house's, the zones' or their reading's — or no usable clock."""
+    return decision.outcome is Outcome.DEFER or any(
+        view.problem is Problem.BAD_PARAMS
+        or view.result.blocked in (Block.BAD_PARAMS, Block.NO_CLOCK)
+        for view in views
+    )
+
+
+def _outcome_of(heat: bool | None) -> Outcome:
+    if heat is None:
+        return Outcome.DEFER
+    return Outcome.HEAT if heat else Outcome.IDLE
+
+
 class FgdRuntime:
-    """The plugin's loop for one entry: observing only."""
+    """The plugin's loop for one entry, and its answer to VT."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry, settings: Settings | None = None
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        settings: Settings | None = None,
+        clock: Callable[[], float] | None = None,
     ) -> None:
         self._hass = hass
         self._entry = entry
         self._settings = settings if settings is not None else Settings()
+        self._clock: Callable[[], float] = clock if clock is not None else hass.loop.time
+        """The answer's clock, seconds: monotonic, unlike the core's, which is the time of day."""
+        self._answered = AnswerState()
+        self._blind = False
+        self._decider = BoilerDecider(lambda: self.command, self._clock)
+        self._decider_registration = DeciderRegistration(hass, self._decider)
+        self._api: object | None = None
+        """The API the decider was last found registered with."""
+        self._exchange: _Exchange | None = None
+        """None until the decider is registered."""
+        self._links: frozenset[int] = frozenset()
+        """The links at the last look: others mean that VT was reloaded."""
         self._debouncer: Debouncer[None] = Debouncer(
             hass, _LOGGER, cooldown=DEBOUNCE_S, immediate=True, function=self.async_evaluate
         )
@@ -284,6 +392,7 @@ class FgdRuntime:
         self._snapshot: Snapshot | None = None
         self._failed = False
         self._failure_logged = False
+        self._follow_failure_logged = False
         self._started = False
         self._stopped = False
         self._listeners: list[Callable[[], None]] = []
@@ -319,12 +428,74 @@ class FgdRuntime:
         return MappingProxyType({key: _read_only(item) for key, item in self._totals.items()})
 
     @property
+    def command(self) -> bool | None:
+        """What VT gets when it asks, measured now: heat, no heat, or None — the plugin does not
+        work, or is stopped, and VT's thresholds decide."""
+        return None if self._stopped else answer_at(self._answered, self._now())
+
+    @property
     def answer(self) -> Outcome:
-        """The plugin's answer: "defer" without a snapshot, after a failed evaluation or once
-        stopped."""
-        if self._stopped or self._failed or self._snapshot is None:
-            return Outcome.DEFER
-        return self._snapshot.decision.outcome
+        """The command as an outcome: "defer" when there is none."""
+        return _outcome_of(self.command)
+
+    @property
+    def answer_age_s(self) -> float | None:
+        """How long ago the plugin last judged the house, seconds, also when that is too long ago
+        to answer; None before the first time."""
+        at, now = self._answered.at, self._now()
+        return None if at is None or now is None else now - at
+
+    @property
+    def blind(self) -> bool:
+        """Whether the last evaluation that did not fail could read nothing of VT."""
+        return self._blind
+
+    @property
+    def control(self) -> ControlView:
+        """Whether VT follows the plugin."""
+        registration, exchange, asked = (
+            self._decider_registration,
+            self._exchange,
+            self._decider.asked,
+        )
+        configured: bool | None = None
+        if exchange is not None and registration.status is DeciderStatus.REGISTERED:
+            newer = asked is not None and asked is not exchange.configured_after
+            configured = True if newer else exchange.configured
+        return ControlView(
+            status=registration.status,
+            other=registration.other,
+            asked=asked,
+            configured=configured,
+            left_on=self._left_on(),
+        )
+
+    def _now(self) -> float | None:
+        """The answer's clock; None when it fails, and then there is no answer."""
+        try:
+            return self._clock()
+        except Exception:
+            _LOGGER.debug("The clock of the answer failed", exc_info=True)
+            return None
+
+    def _delay_s(self) -> float | None:
+        """VT's activation delay as last read; None when unknown."""
+        return self._snapshot.central.boiler.delay_s if self._snapshot is not None else None
+
+    def _left_on(self) -> bool:
+        """Whether VT refused the last request for want of a central boiler while the boiler was
+        on: by the command VT had sent before its last question, or because VT decided to heat
+        then, long enough ago to have started it. VT does not say when it stops commanding."""
+        exchange, asked = self._exchange, self._decider.asked
+        if exchange is None or not exchange.refused or asked is None:
+            return False
+        if asked is not exchange.refused_after:  # VT has asked since: it commands the boiler again
+            return False
+        if asked.boiler_on is True:
+            return True
+        decided = asked.answer if asked.answer is not None else asked.thresholds
+        # ``ask_again`` with an unknown boiler state: has the time VT may take for a start passed?
+        return decided is True and ask_again(True, None, asked.at, self._delay_s(), self._now())
 
     async def async_start(self) -> None:
         """Restore the totals, register with VT, follow the events and the timer, evaluate."""
@@ -346,11 +517,38 @@ class FgdRuntime:
         )
         self.async_evaluate()
 
+    @callback
+    def start_decider(self) -> None:
+        """Let VT ask the plugin from now on. The last step of the setup, after the first
+        evaluation: registering makes VT decide at once."""
+        if self._stopped:
+            return
+        self._decider_registration.start()
+        self._check_decider()
+        self._call_listeners()
+
+    @callback
+    def stop_decider(self) -> None:
+        """Take the plugin back from VT, whose thresholds then decide at once. Idempotent."""
+        self._decider_registration.stop()
+        self._api, self._exchange = None, None
+
+    @callback
+    def apply_settings(self, settings: Settings) -> None:
+        """Judge with ``settings`` from now on, and evaluate: nothing is reloaded, every zone's
+        timers and the registration with VT stay."""
+        if self._stopped:
+            return
+        self._settings = settings
+        self.async_evaluate()
+
     async def async_stop(self) -> None:
-        """Stop for good: no evaluation from now on, the answer "defer", the totals saved."""
+        """Stop for good: VT's thresholds decide at once, no evaluation from now on, the answer
+        "defer", the totals saved."""
         if self._stopped:
             return
         self._stopped = True
+        self.stop_decider()
         for unsub in self._unsubs:
             try:
                 unsub()
@@ -411,7 +609,8 @@ class FgdRuntime:
 
     @callback
     def async_evaluate(self) -> None:
-        """One pass of the loop; never raises, never does I/O."""
+        """One pass of the loop: judge the house, then — also when that failed — see that VT
+        follows. Never raises, never does I/O."""
         if self._stopped:
             return
         try:
@@ -427,24 +626,90 @@ class FgdRuntime:
             if self._failure_logged:
                 _LOGGER.debug("The evaluation failed again", exc_info=True)
             else:
-                _LOGGER.error("The evaluation failed; Versatile Thermostat decides", exc_info=True)
+                _LOGGER.error(
+                    "The evaluation failed; the last answer stands for %d seconds at most, then "
+                    "Versatile Thermostat's thresholds decide",
+                    ANSWER_MAX_AGE_S,
+                    exc_info=True,
+                )
                 self._failure_logged = True
-            self._call_listeners()
-            return
-        self._failed = False
-        self._failure_logged = False
-        self._schedule_save()
+        else:
+            self._failed = False
+            self._failure_logged = False
+            self._schedule_save()
+        self._follow_up()
         self._call_listeners()
+
+    def _follow_up(self) -> None:
+        """Register the decider where it is not yet, and ask VT to decide again if needed; never
+        raises. Should this fail, VT is asked all the same: it must not keep an old answer."""
+        try:
+            if self._check_decider():
+                self._ask_vt()
+        except Exception:
+            log = _LOGGER.debug if self._follow_failure_logged else _LOGGER.warning
+            self._follow_failure_logged = True
+            log("Could not check whether Versatile Thermostat follows", exc_info=True)
+            self._decider_registration.request()
+
+    def _check_decider(self) -> bool:
+        """Whether the decider is registered with the API VT stored now. Other links mean that VT
+        was reloaded: whether its boiler is configured is unknown again."""
+        status = self._decider_registration.check()
+        token = links_token(self._hass)
+        if token != self._links:
+            self._links = token
+            if self._exchange is not None:
+                self._exchange.configured = None
+                self._exchange.configured_after = self._decider.asked
+        if status is not DeciderStatus.REGISTERED:
+            return False
+        api = stored_api(self._hass)
+        if self._exchange is None or api is not self._api:
+            self._api, self._exchange = api, _Exchange(links=token)
+        return True
+
+    def _ask_vt(self) -> None:
+        """Ask VT to decide again, once, if it does not have the command, does not follow it in
+        time, or was reloaded. A request VT does not accept is tried again at each evaluation."""
+        exchange = self._exchange
+        if exchange is None:
+            return
+        # Read before the request: any later question came after it.
+        command, now, asked = self.command, self._now(), self._decider.asked
+        got: bool | None
+        since: float | None
+        if asked is not None and asked is not exchange.accepted_after:
+            got, since = asked.answer, asked.at
+        else:
+            got, since = exchange.accepted, exchange.accepted_at
+        boiler_on = asked.boiler_on if asked is not None else None
+        if (
+            command is got
+            and self._links == exchange.links
+            and not ask_again(command, boiler_on, since, self._delay_s(), now)
+        ):
+            return
+        result = self._decider_registration.request()
+        _LOGGER.debug("Asked Versatile Thermostat to decide again (%s): %s", command, result)
+        if result is Request.ACCEPTED:
+            exchange.links = self._links
+            exchange.accepted, exchange.accepted_at = command, now
+            exchange.accepted_after = asked
+            exchange.refused, exchange.refused_after = False, None
+            exchange.configured, exchange.configured_after = True, asked
+        elif result is Request.NOT_CONFIGURED:
+            exchange.refused, exchange.refused_after = True, asked
+            exchange.configured, exchange.configured_after = False, asked
 
     def _evaluate(self) -> None:
         """Compute everything first; commit only once nothing can fail."""
         hass, settings = self._hass, self._settings
         now = dt_util.utcnow()
         t = now.timestamp()
-        self._registration.check()
-        central = read_central(hass, settings.boiler_entity_id)
+        registered = self._registration.check()
+        central = read_central(hass)
         every = vt_zones(hass)
-        zones = [zone for zone in every if zone.counted]
         others = tuple(zone.unique_id for zone in every if not zone.counted)
         link_of = links(hass)
 
@@ -453,13 +718,20 @@ class FgdRuntime:
         never: dict[str, NeverState] = {}
         calls: list[ZoneCall] = []
         views: list[ZoneView] = []
-        for zone in zones:
+        for zone in every:
             uid = zone.unique_id
-            link = link_of.get(uid)
-            reading = read(read_zone(hass, link, now), settings.reading)
             weight = 2.0 if uid in settings.alone else settings.zone.weight
             params = replace(settings.zone, weight=weight)
-            result = step_zone(self._zones.get(uid, ZoneState()), reading.given, params, t)
+            before = self._zones.get(uid, ZoneState())
+            if not zone.counted:
+                # Not watched now, so unknown: no opening is remembered for when it is counted
+                # again, and a first reading it has had stays used up.
+                unwatched = read(ZoneRaw(), settings.reading).given
+                states[uid] = step_zone(before, unwatched, params, t).state
+                continue
+            link = link_of.get(uid)
+            reading = read(read_zone(hass, link, now), settings.reading)
+            result = step_zone(before, reading.given, params, t)
             calls.append(call_of(result, weight, reading.power_w))
             rogue[uid] = observe(self._rogue.get(uid, RogueState()), result, t, settings.checks)
             never[uid] = observe_never(
@@ -482,14 +754,13 @@ class FgdRuntime:
                     run_s=rogue[uid].run_s,
                 )
             )
-        all_obey = all(zone.obeys_central_mode for zone in zones)
-        decision = decide(
-            self._house,
-            HouseInput(tuple(calls), heating_allowed(central, all_obey)),
-            settings.house,
-            t,
-        )
-        compare = observe_compare(self._compare, decision.outcome, central.boiler_on, t)
+        decision = decide(self._house, HouseInput(tuple(calls)), settings.house, t)
+        blind = _is_blind(registered, views)
+        answered, clock = self._answered, self._now()
+        if not blind and not _at_fault(decision, views):
+            answered = judged(answered, decision.outcome is Outcome.HEAT, clock)
+        answer = _outcome_of(answer_at(answered, clock))
+        compare = observe_compare(self._compare, answer, self._thresholds(), t)
         snapshot = Snapshot(
             at=t,
             decision=decision,
@@ -499,22 +770,15 @@ class FgdRuntime:
             registration=self._registration.state,
             compare=compare,
         )
-        tracked = frozenset(
-            entity_id
-            for entity_id in (
-                *(view.entity_id for view in views),
-                central.boiler_entity_id,
-                central_mode_entity_id(hass),
-            )
-            if entity_id is not None
-        )
+        tracked = frozenset(view.entity_id for view in views if view.entity_id is not None)
         totals = _totals_data(rogue, never, compare)
-        house_line, zone_lines, log = self._log_lines(snapshot, zones, len(every))
+        house_line, zone_lines, log = self._log_lines(snapshot, answer, len(every))
         self._track(tracked)
 
         # The commit: nothing below can fail.
         self._zones, self._rogue, self._never = states, rogue, never
         self._house = decision.state
+        self._answered, self._blind = answered, blind
         self._compare = compare
         self._snapshot = snapshot
         self._totals = totals
@@ -522,21 +786,28 @@ class FgdRuntime:
         for message, args in log:
             _LOGGER.debug(message, *args)
 
+    def _thresholds(self) -> bool | None:
+        """What VT's thresholds would decide, as VT said at its last question; None while VT does
+        not ask."""
+        asked = self._decider.asked
+        if asked is None or self._decider_registration.status is not DeciderStatus.REGISTERED:
+            return None
+        return asked.thresholds
+
     def _log_lines(
-        self, snapshot: Snapshot, zones: list[VtZone], total: int
+        self, snapshot: Snapshot, answer: Outcome, total: int
     ) -> tuple[
         tuple[object, ...], dict[str, tuple[object, ...]], list[tuple[str, tuple[object, ...]]]
     ]:
         """The house's line and each zone's, with the messages for those that changed."""
-        decision, central = snapshot.decision, snapshot.central
+        decision = snapshot.decision
         problems = tuple(
             (view.unique_id, view.problem) for view in snapshot.zones if view.problem is not None
         )
         house_line: tuple[object, ...] = (
             decision.outcome,
             decision.reason,
-            central.boiler,
-            central.central_mode,
+            answer,
             problems,
         )
         log: list[tuple[str, tuple[object, ...]]] = []
@@ -546,14 +817,12 @@ class FgdRuntime:
             )
             log.append(
                 (
-                    "Observing: %s (%s); Versatile Thermostat's boiler: %s; central mode: %s; "
-                    "zones counted %d of %d; not readable: %s",
+                    "House: %s (%s); answer: %s; zones counted %d of %d; not readable: %s",
                     (
                         decision.outcome,
                         decision.reason,
-                        central.boiler,
-                        central.central_mode,
-                        len(zones),
+                        answer,
+                        len(snapshot.zones),
                         total,
                         unreadable or "none",
                     ),
