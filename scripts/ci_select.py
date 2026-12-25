@@ -80,7 +80,7 @@ _LINK_MODES = ("120000", "160000")
 # the runner's Python 3.12 cannot parse.
 _PARSE_ERRORS = (SyntaxError, ValueError, RecursionError, MemoryError)
 DOCUMENTS_REASON = "documents changed alone: the documents' tests, not the full set"
-UPSTREAM = ("vtherm-api", "versatile_thermostat")
+UPSTREAM = ("vtherm-api", "versatile_thermostat", "dashboard-sdk", "dashboard")
 GIT_TIMEOUT = 60
 # The selection's marker per group, as the workflow hands it to a job's environment: each name in
 # full, so a search finds it. The script reads no other variable but MARKER_OK, MARKER_RUN,
@@ -98,9 +98,12 @@ _SEPARATORS = re.compile(r"[-_.]+")
 # integer strings; a longer one is not a number, and each caller's cautious outcome follows.
 _DIGITS = "[0-9]{1,18}"
 _FINAL = re.compile(rf"({_DIGITS}(?:\.{_DIGITS})*)(?:\.post({_DIGITS}))?")
+_NPM_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?")
 _FETCH = re.compile(
     r"^[ \t]*scripts/vendor\.sh[ \t]+[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+)[ \t]+(\S+)", re.MULTILINE
 )
+_SCRIPT_VERSION = re.compile(r"^VERSION=(.*)$", re.MULTILINE)
+_SCRIPT_VALUE = re.compile(r"""(["']?)([0-9][0-9A-Za-z.+-]*)\1[ \t]*(?:#.*)?""")
 _PIN = re.compile(r"vtherm[-_.]api[ \t]*==[ \t]*([A-Za-z0-9][A-Za-z0-9.+!_-]*)", re.IGNORECASE)
 _NAMES_PIN = re.compile(r"vtherm[-_.]api", re.IGNORECASE)
 _RUN_FILE = re.compile(rf"run-({_DIGITS})\.json")
@@ -465,8 +468,8 @@ def evidence_date(
     page_confirmed: bool,
     accepted_evidence: datetime.datetime | None,
 ) -> datetime.datetime | None:
-    """The new marker's evidence date: the run's where no marker was accepted, else the accepted
-    marker's; None (no marker) where that has none."""
+    """The new marker's evidence date: the run's where every job tested, the accepted marker's
+    where the page's jobs confirmed on it; None (no marker) where they confirmed on none."""
     if page_confirmed is False:
         return _aware(run_date)
     return _aware(accepted_evidence)
@@ -733,8 +736,8 @@ def gather(
     ``failed``, with its message. Any doubt fails it; it never passes for a part that did not."""
     if group not in GROUPS:
         return "failed", f"unknown group {group!r}"
-    if not _success(results, "parts"):
-        return "failed", "the parts did not succeed"
+    if not _success(results, "parts", "page", "browser"):
+        return "failed", "the parts, the page or the browser did not succeed"
     if not isinstance(files, Mapping) or not all(isinstance(name, str) for name in files):
         return "failed", "the parts' files could not be read"
     expected = {f"{kind}{group}-{part}" for kind in ("coverage.", "confirmed.") for part in PARTS}
@@ -790,7 +793,7 @@ def verdict(
         return False, "main takes pull requests from qas only"
     if outcome != "run":
         return False, "the selection failed or its outputs are not exactly one true"
-    if _success(results, "parts", "ha", "ha-minimum"):
+    if _success(results, "parts", "page", "browser", "ha", "ha-minimum"):
         return True, "the full set passed"
     return False, "a job of the full set did not succeed"
 
@@ -839,8 +842,8 @@ def build_marker(
     once; else None and why (no marker is a cost, never less tested)."""
     page_confirmed = marker_ok is not False
     if page_confirmed and _aware(accepted_evidence) is None:
-        return None, "a marker was accepted without a readable evidence date"
-    if not _success(results, "parts", "ha", "ha-minimum", "verdict"):
+        return None, "the page's jobs confirmed with no accepted marker"
+    if not _success(results, "parts", "page", "browser", "ha", "ha-minimum", "verdict"):
         return None, "a job did not succeed"
     if (
         _object_id(tree) is None
@@ -935,13 +938,36 @@ def _action_pins(text: str) -> dict[str, str | None]:
     return {key: next(iter(value)) if len(value) == 1 else None for key, value in found.items()}
 
 
-def pins_from(pyproject: str, action: str) -> dict[str, str | None]:
-    """The pins the early warnings compare: ``vtherm-api`` and ``versatile_thermostat``; each None
-    where not found or malformed, so its warning runs."""
+def _lock_pin(text: str) -> str | None:
+    """The dashboard SDK's installed version in the npm lock file."""
+    data = _json(text)
+    lock = data.get("packages") if isinstance(data, dict) else None
+    entry = lock.get("node_modules/@vtherm/dashboard-sdk") if isinstance(lock, dict) else None
+    version = entry.get("version") if isinstance(entry, dict) else None
+    return version if isinstance(version, str) and _NPM_VERSION.fullmatch(version) else None
+
+
+def _script_pin(text: str) -> str | None:
+    """The dashboard zip's ``VERSION=`` in its bootstrap script."""
+    values: set[str | None] = set()
+    for match in _SCRIPT_VERSION.finditer(text):
+        value = _SCRIPT_VALUE.fullmatch(match[1])
+        values.add(value[2] if value else None)
+    return values.pop() if len(values) == 1 else None
+
+
+def pins_from(
+    pyproject: str, action: str, lock: str, dashboard_script: str
+) -> dict[str, str | None]:
+    """The pins the early warnings compare: ``vtherm-api``, ``versatile_thermostat``,
+    ``dashboard-sdk``, ``dashboard``; each None where not found or malformed, so its warning
+    runs."""
     actions = _action_pins(action) if isinstance(action, str) else {}
     return {
         "vtherm-api": _pyproject_pin(pyproject) if isinstance(pyproject, str) else None,
         "versatile_thermostat": actions.get("versatile_thermostat"),
+        "dashboard-sdk": _lock_pin(lock) if isinstance(lock, str) else None,
+        "dashboard": _script_pin(dashboard_script) if isinstance(dashboard_script, str) else None,
     }
 
 
@@ -997,6 +1023,7 @@ def early_warnings(
     compared = {
         "vtherm_api": changed("vtherm-api"),
         "vt": changed("versatile_thermostat"),
+        "dashboard_sdk": changed("dashboard-sdk", "dashboard"),
     }
     every = dict.fromkeys(compared, True)
     if not isinstance(event, Event) or event.name == "schedule":
@@ -1387,7 +1414,7 @@ def _command_document_tests(args: argparse.Namespace) -> int:
 
 def _command_gather(args: argparse.Namespace) -> int:
     marker_ok, marker_run, marker_digest = _marker_env(args.group)
-    results = {"parts": args.parts_result}
+    results = {"parts": args.parts_result, "page": args.page_result, "browser": args.browser_result}
     case, message = gather(
         args.group, results, marker_ok, marker_run, marker_digest, _read_folder(args.dir)
     )
@@ -1399,6 +1426,8 @@ def _command_gather(args: argparse.Namespace) -> int:
 def _command_verdict(args: argparse.Namespace) -> int:
     results = {
         "parts": args.parts_result,
+        "page": args.page_result,
+        "browser": args.browser_result,
         "ha": args.ha_result,
         "ha-minimum": args.ha_minimum_result,
         "documents": args.documents_result,
@@ -1431,6 +1460,8 @@ def _command_write_marker(args: argparse.Namespace) -> int:
                 accepted_evidence=accepted,
                 results={
                     "parts": args.parts_result,
+                    "page": args.page_result,
+                    "browser": args.browser_result,
                     "ha": args.ha_result,
                     "ha-minimum": args.ha_minimum_result,
                     "verdict": args.verdict_result,
@@ -1458,7 +1489,7 @@ def _command_compare_upstream(args: argparse.Namespace) -> int:
         warnings = _compare_upstream(args)
     except Exception as error:  # the comparison failed: every early warning runs, said here
         _say(f"The comparison failed ({error!r}): every early warning runs.")
-        warnings = dict.fromkeys(("vtherm_api", "vt"), True)
+        warnings = dict.fromkeys(("vtherm_api", "vt", "dashboard_sdk"), True)
     for name, value in warnings.items():
         _out(name, value)
     return 0
@@ -1466,7 +1497,12 @@ def _command_compare_upstream(args: argparse.Namespace) -> int:
 
 def _compare_upstream(args: argparse.Namespace) -> dict[str, bool]:
     """The pins against the newest releases, and which early warnings run."""
-    pins = pins_from(_read(args.pyproject) or "", _read(args.action) or "")
+    pins = pins_from(
+        _read(args.pyproject) or "",
+        _read(args.action) or "",
+        _read(args.lock) or "",
+        _read(args.dashboard_script) or "",
+    )
     fetched = _read_json(args.newest)
     newest: dict[str, str | None] = {"vtherm-api": newest_pypi(_read_json(args.pypi))}
     for key in UPSTREAM[1:]:
@@ -1495,7 +1531,7 @@ def _parser() -> argparse.ArgumentParser:
             command.add_argument(option)
         return command
 
-    results = ("--parts-result",)
+    results = ("--parts-result", "--page-result", "--browser-result")
     outputs = ("--documents-only", "--documents", "--refused", "--run")
     add(
         "select",
@@ -1550,6 +1586,8 @@ def _parser() -> argparse.ArgumentParser:
         "compare-upstream",
         "--pyproject",
         "--action",
+        "--lock",
+        "--dashboard-script",
         "--pypi",
         "--newest",
         "--event",
