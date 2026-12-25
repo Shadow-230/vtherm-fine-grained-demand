@@ -32,6 +32,11 @@ The shortfall grades 2 and 3 (``level2_shortfall_k``, ``level3_shortfall_k`` hel
 reported beside the request. Grade 2's shortfall, held, asks as above; the grade itself, kept
 until ``level_release_k`` under its threshold, asks nothing, and grade 3 is information only.
 
+A shortfall is the difference of two decimal temperatures, which floating point rounds: 17.4 − 15.4
+comes out just under 2. The limits of the wait and of the grades are therefore met from
+``SHORTFALL_TOLERANCE_K`` below them, and their releases begin only under that same mark, so a
+start and a release never hold at once.
+
 **The first reading.** The first time a zone is known at all — fresh, and either heating with a
 demand or a shortfall and a known opening, or off, or with its window open — is remembered
 (``seen``) for as long as its state is carried. An emitter VT reports active at that very reading
@@ -73,6 +78,9 @@ CYCLE_MAX_S = 60000.0
 """VT's longest cycle, 1000 min."""
 OPENING_GAP_S = 120.0
 """A gap in the opening this long restarts it, however long ``persist_s`` is; a draft."""
+SHORTFALL_TOLERANCE_K = 1e-6
+"""How far under a limit a shortfall still meets it: far above the rounding of a subtraction, far
+below what a sensor tells apart."""
 
 
 class Block(StrEnum):
@@ -229,6 +237,13 @@ def _since(previous: float | None, holds: bool, now: float) -> float | None:
     return _start(previous, now) if holds else None
 
 
+def _reaches(short: float, limit: float) -> bool:
+    """Whether the shortfall is at least ``limit``, its rounding allowed for. A release "under" a
+    limit is exactly the opposite: with the start's limit at or above the release's, the two never
+    hold at once, however near they are."""
+    return short >= limit - SHORTFALL_TOLERANCE_K
+
+
 def _blocked(
     block: Block,
     demand: float | None,
@@ -382,7 +397,7 @@ def _wait(
             very_cold=True,
         )
     if state.waited:
-        warm = _since(state.warm_since, short < params.wait_off_k, now)
+        warm = _since(state.warm_since, not _reaches(short, params.wait_off_k), now)
         if warm is not None and now - warm >= params.persist_s:
             return replace(
                 state,
@@ -393,7 +408,7 @@ def _wait(
                 very_cold=False,
             )
         return replace(state, cold_since=cold, dip_since=None, warm_since=warm)
-    if short >= params.wait_on_k:
+    if _reaches(short, params.wait_on_k):
         cold = _start(cold, now)
         waited = now - cold >= params.wait_s
         return replace(state, cold_since=cold, dip_since=None, waited=waited, warm_since=None)
@@ -418,12 +433,12 @@ def _partial(state: ZoneState, short: float, params: ZoneParams, now: float) -> 
 
 def _grade(state: ZoneState, short: float, params: ZoneParams, now: float) -> ZoneState:
     """The shortfall grade, 2 or 3 held ``level_s``."""
-    level2_since = _since(state.level2_since, short >= params.level2_shortfall_k, now)
-    level3_since = _since(state.level3_since, short >= params.level3_shortfall_k, now)
+    level2_since = _since(state.level2_since, _reaches(short, params.level2_shortfall_k), now)
+    level3_since = _since(state.level3_since, _reaches(short, params.level3_shortfall_k), now)
 
     def held(grade: int, threshold: float, since: float | None) -> bool:
         reached = since is not None and now - since >= params.level_s
-        kept = state.grade >= grade and short >= threshold - params.level_release_k
+        kept = state.grade >= grade and _reaches(short, threshold - params.level_release_k)
         return reached or kept
 
     if held(3, params.level3_shortfall_k, level3_since):

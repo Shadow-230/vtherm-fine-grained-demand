@@ -8,7 +8,10 @@ rooms' heating alone, and only a service naming the entity (or ``all``) reaches 
 
 Its state is an option (``options.JOINING``, the ids of the zones switched off), not a restored
 state: the setting is there when the first evaluation after a restart is made, it applies in the
-running loop without a reload, and an options form open at the time does not overwrite it.
+running loop without a reload, and an options form open at the time does not overwrite it. The
+house is judged again a second later, once for all the switches turned meanwhile
+(``runtime.JOINING_EVALUATE_S``): a script handing over from one zone to another does not stop the
+boiler in between.
 Switching touches nothing else: not VT's registration, not a timer, not another zone. Added when
 VT's central boiler starts counting a zone, removed when it stops (its registry entry stays, so the
 same entity comes back with its setting).
@@ -22,7 +25,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import EntityCategory
 
 from .entity import FgdZoneEntity, ZoneEntities
-from .options import joining_of, with_may_call
+from .options import joining_of, settings_from_options, with_may_call
 from .zones import ZonesUnreadable, vt_zones
 
 if TYPE_CHECKING:
@@ -77,12 +80,21 @@ class ZoneMayCallSwitch(FgdZoneEntity, SwitchEntity):
         self._switch(False)
 
     def _switch(self, may_call: bool) -> None:
-        """Write the zone's setting into the options; the update listener applies it in the
-        running loop. Nothing is awaited between reading the options and writing them, so two
-        switches turned at once lose nothing, and the same value again writes nothing."""
+        """Write the zone's setting into the options, unless it is there already; the update
+        listener applies it in the running loop. Should the loop still judge with another one, it
+        is applied here. The switch is then shown as it is now: the evaluation that writes the
+        other entities comes later."""
+        if (self.zone not in joining_of(self._entry.options)) != may_call:
+            self._store(may_call)
+        if self.is_on != may_call:
+            settings, _problems = settings_from_options(self._entry.options)
+            self.runtime.apply_settings(settings)
+        self.async_write_ha_state()
+
+    def _store(self, may_call: bool) -> None:
+        """Write the zone's setting into the options. Nothing is awaited between reading the
+        options and writing them, so two switches turned at once lose nothing."""
         entry = self._entry
-        if (self.zone not in joining_of(entry.options)) == may_call:
-            return
         try:
             existing: frozenset[str] | None = frozenset(
                 zone.unique_id for zone in vt_zones(self.hass)
