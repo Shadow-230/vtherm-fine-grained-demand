@@ -465,8 +465,8 @@ def evidence_date(
     page_confirmed: bool,
     accepted_evidence: datetime.datetime | None,
 ) -> datetime.datetime | None:
-    """The new marker's evidence date: the run's where every job tested, the accepted marker's
-    where a job confirmed on it; None (no marker) where they confirmed on none."""
+    """The new marker's evidence date: the run's where no marker was accepted, else the accepted
+    marker's; None (no marker) where that has none."""
     if page_confirmed is False:
         return _aware(run_date)
     return _aware(accepted_evidence)

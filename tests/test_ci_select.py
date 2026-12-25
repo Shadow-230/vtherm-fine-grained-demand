@@ -7124,7 +7124,7 @@ def test_pure_functions_over_long_numbers_do_not_raise(ci: Any) -> None:
 def test_cli_compare_upstream_an_over_long_pypi_version_still_prints_its_outputs(
     ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Negative: a 5000-digit version in PyPI's document → the three outputs, exit 0 (the
+    """Negative: a 5000-digit version in PyPI's document → both outputs, exit 0 (the
     comparison either finds the number or fails, so its warning runs; it never crashes)."""
     document = {"releases": {"1.0": FILE_OK, "1." + "9" * 5000: FILE_OK}}
     res = cli(ci, capsys, upstream_argv(tmp_path, pypi_doc=document))

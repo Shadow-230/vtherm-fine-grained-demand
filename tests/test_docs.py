@@ -52,9 +52,14 @@ _FORBIDDEN: tuple[tuple[str, str], ...] = (
     # "not released", "not yet released", "has not been released", "was not yet been released",
     # "isn't released": `not` (or `n't`), then `yet` and `been` in any order, then `released`.
     ("en", r"(?:\bnot|n['’]t)\s+(?:(?:yet|been)\s+){0,2}released\b"),  # noqa: RUF001
+    # "there is no release yet", "no releases so far".
+    ("en", r"\bno\s+releases?\s+(?:yet|so\s+far)\b"),
     ("pl", r"przed\s+pierwszym\s+wydaniem"),
+    # "wydania jeszcze nie ma", "nie ma jeszcze wydania", "jeszcze nie ma wydań".
+    ("pl", r"\bwyda(?:nia|ń)\s+(?:jeszcze\s+nie\s+ma|nie\s+ma\s+jeszcze)\b"),
+    ("pl", r"\b(?:nie\s+ma\s+jeszcze|jeszcze\s+nie\s+ma)(?:\s+\w+)?\s+wyda(?:nia|ń)\b"),
     # "nie wyszła", "jeszcze nie wyszło", "nie wyszedł" (the version): not "nie wyszły osobno"
-    # (the plural, "did not come out apart", of the board's note on 0.1 and 0.2).
+    # (the plural, "did not come out apart").
     ("pl", r"\bnie(?:\s+jeszcze)?\s+wysz(?:ła|ło|edł)\b"),
     # "niewydane", "nie wydano", "nie jest wydany"; not "włącznie wydane" nor the noun "nie
     # wydanie" ("not the release").
@@ -1354,6 +1359,8 @@ TYPOGRAPHIC_APOSTROPHE = chr(0x2019)
         ("The plugin isn't released.", "n't released"),
         ("The plugin hasn" + TYPOGRAPHIC_APOSTROPHE + "t been released.", "t been released"),
         ("It is not\nyet released.", "not yet released"),
+        ("There is no release yet.", "no release yet"),
+        ("There are no releases\nso far.", "no releases so far"),
         ("It is not yet\nbeen released.", "not yet been released"),
     ],
 )
@@ -1376,6 +1383,7 @@ def test_the_forms_of_not_yet_released_in_english_fail_at_their_line(
         "The unreleased notes are not unreleased text.",
         "It is not releasing, nor released-to-all.",
         "The plugin has been released, not hidden.",
+        "While the page lists no release, there is nothing to install.",
         "Do not yet release it: wait.",
         "The notes were released not yet.",
         "A cannot-be-released plan, the knot released it.",
@@ -1397,6 +1405,10 @@ def test_english_words_that_only_look_like_not_released_pass(tmp_path: Path, tex
         "Ta wersja nie wyszedł.",
         "Ta wersja NIE WYSZŁA.",
         "Wersja nie\njeszcze wyszła.",
+        "Wydania jeszcze nie ma.",
+        "Wydania nie ma jeszcze.",
+        "Nie ma jeszcze żadnego wydania.",
+        "Jeszcze nie ma\nwydania.",
     ],
 )
 def test_the_polish_forms_of_not_yet_out_fail_at_their_line(tmp_path: Path, text: str) -> None:
@@ -1416,6 +1428,7 @@ def test_the_polish_forms_of_not_yet_out_fail_at_their_line(tmp_path: Path, text
         "0.1 i 0.2 nie wyszły osobno: wyszły razem.",
         "Użytkownik wyszedł z domu i jeszcze nie wrócił.",
         "Wyszła nowa wersja; jeszcze nie ma opisu.",
+        "Dopóki na stronie nie ma wydania, nie ma czego instalować.",
         "To nie wydanie, lecz plan; wydane są wersje do 0.2.3 włącznie.",
         "Nie wyjdzie bez zgody właściciela; wyszło dobrze.",
         "Zanim nie wyjdzie wersja, nic się nie zmienia.",

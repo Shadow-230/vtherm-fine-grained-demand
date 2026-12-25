@@ -30,9 +30,10 @@
 # (--part K/N, tests/parts.py). The parts are those of PARTS in scripts/ci_select.py: no command
 # here writes their number — each part asks the script for its K/N (split) and hands on a record of
 # what it collected and what it kept, and the gathering passes only where the records are of that N
-# and add up to every test, once. Then a job per version gathers the parts' coverage and checks
-# every module's floor, and the one job the rulesets require, "Tests – full set", reports the whole
-# (the two jobs per version carry names no ruleset requires). Each part lists its slowest tests.
+# and add up to every test, once (the simulator's slow runs are left out: pyproject.toml). Then a
+# job per version gathers the parts' coverage and checks every module's floor, and the one job the
+# rulesets require, "Tests – full set", reports the whole (the two jobs per version carry names no
+# ruleset requires). Each part lists its slowest tests.
 # The two early warnings run every test in the same parts, side by side, and each checks its own
 # record.
 name: Tests
@@ -55,7 +56,7 @@ permissions:
   contents: read
 
 # A newer commit on the same pull request cancels the run it makes outdated; pushes, the schedule
-# and manual runs are never cancelled — each is a group of its own (2026-12-07).
+# and manual runs are never cancelled — each is a group of its own.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -352,7 +353,7 @@ jobs:
         if: steps.gate.outputs.outcome == 'run'
         with:
           # Only this version's parts: "coverage-ha-*" matched "coverage-ha-minimum-*" too, so
-          # the supported version's floor counted the oldest version's coverage (2026-12-07).
+          # the supported version's floor counted the oldest version's coverage.
           pattern: coverage-*-${{ matrix.group }}
           merge-multiple: true
           # A folder used for nothing else: no other file can be taken for a part's.
@@ -451,10 +452,9 @@ jobs:
   # The marker a later run on this exact tree confirms by: written only where every Python
   # job tested and passed in this run — none confirmed —, each version's parts installed the
   # same packages and their records add up, and every job above succeeded. It carries each
-  # version's packages and the evidence date: this run's where it tested everything, the
-  # accepted marker's where they confirmed on it, so 7 days never begin anew for what was only
-  # confirmed. No marker is a cost, never a failure: the summary says why. Nothing here waits
-  # for the early warnings.
+  # version's packages and the evidence date: this run's, or the accepted marker's
+  # where one was accepted, so 7 days never begin anew on another run's word. No marker is a cost,
+  # never a failure: the summary says why. Nothing here waits for the early warnings.
   marker:
     name: Full set passed
     needs: [select, parts, tests, full-set]
@@ -645,7 +645,6 @@ jobs:
           scripts/vendor.sh "$repo" "$commit" versatile_thermostat-latest versatile_thermostat
       - name: The newest vtherm_api and VT's requirements
         run: |
-          set -euo pipefail
           uv pip install --system -U vtherm-api
           python - <<'PY' > .tmp/upstream-requirements.txt
           import json

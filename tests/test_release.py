@@ -20,6 +20,7 @@ import shutil
 import string
 import subprocess
 import sys
+import tomllib
 import zipfile
 from collections.abc import Iterator, Mapping, Sequence
 from itertools import combinations, pairwise
@@ -681,6 +682,13 @@ def test_ci_canaries_run_weekly_on_demand_and_check_types() -> None:
     newest = "\n".join(step.get("run", "") for step in jobs["latest-vt"]["steps"])
     assert "releases/latest" in newest
     assert "vtherm-api" in newest
+    # By the commit the tag points at, checked to be one: never by the tag, which can move.
+    fetch = next(
+        r for r in (s.get("run", "") for s in jobs["latest-vt"]["steps"]) if "vendor.sh" in r
+    )
+    call = 'scripts/vendor.sh "$repo" "$commit" versatile_thermostat-latest versatile_thermostat'
+    assert fetch.index('case "$commit" in') < fetch.index("exit 1") < fetch.index(call)
+    assert fetch.count("vendor.sh") == 1
     assert "smartpi" not in newest.lower()  # nothing here loads SmartPI (plan GH, §4.2)
     assert "workflow_dispatch" in _workflow("validate.yml")[True]
 
@@ -738,8 +746,8 @@ def test_ci_fetches_upstream_by_full_commit_and_pins_actions() -> None:
 
 
 def test_hacs_checks_the_brand() -> None:
-    """P93: since Home Assistant 2026.3 the brand ships in the integration's ``brand/`` folder,
-    which the HACS action checks — no longer ignored (the icon itself is R2)."""
+    """Since Home Assistant 2026.3 the brand ships in the integration's ``brand/`` folder,
+    which the HACS action checks — no longer ignored."""
     workflow = (ROOT / ".github/workflows/validate.yml").read_text(encoding="utf-8")
     assert "ignore:" not in workflow
 
@@ -3909,8 +3917,8 @@ _PYTHONS = {"python", "python3"}
 
 
 def _options_that_deselect(script: str) -> list[str]:
-    """The tokens of a shell script that narrow a pytest run after the collection hook of
-    ``tests/conftest.py`` has counted it: ``-k``, ``-m`` (not ``python -m``), ``--deselect``,
+    """The tokens of a shell script that narrow a pytest run before the collection hook of
+    ``tests/conftest.py`` counts it: ``-k``, ``-m`` (not ``python -m``), ``--deselect``,
     ``--lf`` and ``--last-failed``, alone or joined to their value (``-k"x"``, ``--deselect=x``,
     ``-qk``). A line continuation is read as the one line it is, comments are dropped."""
     lexer = shlex.shlex(script.replace("\\\n", " "), posix=True)
@@ -3926,10 +3934,28 @@ def _options_that_deselect(script: str) -> list[str]:
     return found
 
 
+def test_only_the_slow_simulator_runs_are_left_out_of_the_full_set() -> None:
+    """The parts' records count the tests left after the project's own options: those may leave out
+    the ``slow`` tests and nothing else, and only the simulator's tests may be slow."""
+    options = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    addopts = options["tool"]["pytest"]["ini_options"]["addopts"]
+    assert _options_that_deselect(addopts) == ["-m"]
+    words = shlex.split(addopts)
+    assert words[words.index("-m") + 1] == "not slow"
+    assert not [word for word in words if word.startswith("--ignore")]
+    slow = {
+        path.relative_to(ROOT).parts[:2]
+        for path in (ROOT / "tests").rglob("*.py")
+        if re.search(r"\bmark\.slow\b", path.read_text(encoding="utf-8"))
+        and path != Path(__file__).resolve()
+    }
+    assert slow == {("tests", "sim")}
+
+
 def test_no_part_run_of_the_workflow_narrows_its_tests_beside_part() -> None:
-    """The record's ``kept`` is counted in the collection hook, before pytest's own ``-k``, ``-m``
-    and ``--deselect`` (and ``--lf``) act: a command that passed one beside ``--part`` would
-    write a record claiming its whole share while running fewer tests. No ``run`` script that
+    """The record counts what is left after pytest's own ``-k``, ``-m`` and ``--deselect`` (and
+    ``--lf``): a command that passed one beside ``--part`` would run fewer tests, and the parts'
+    records would still add up. No ``run`` script that
     passes ``--part`` to pytest — the job ``parts`` and the two early warnings — passes any of
     them, on a continuation line too."""
     scripts = {
@@ -5773,6 +5799,11 @@ def test_the_comparison_fetches_into_the_files_the_script_reads() -> None:
         assert str(compare["env"][name]).strip() == value
     for name in ("pypi.org", "releases/latest"):
         assert name in fetch["run"], name
+    # The keys the script looks for: one misspelt would run that early warning every time.
+    written = re.search(r"jq -n .*'\{([^}]*)\}'", fetch["run"])
+    assert written is not None
+    keys = [pair.split(":")[0].strip() for pair in written[1].split(",")]
+    assert keys == [name for name in _ci_select_script().UPSTREAM if name != "vtherm-api"]
     assert set(job["outputs"]) == set(_early_ids())
     for name, value in job["outputs"].items():
         assert str(value).strip() == f"${{{{ steps.{compare['id']}.outputs.{name} }}}}"
