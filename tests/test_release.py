@@ -1,4 +1,5 @@
-"""What Home Assistant's hassfest and HACS check before a release (P18, P54, P90, P93, P94, P98).
+"""What Home Assistant's hassfest and HACS check before a release, the release script, and the
+wiring of the workflows that test and release (``CONTRIBUTING.md``, "Checks" and "Releases").
 
 hassfest is not part of the installed Home Assistant package, so its rules for the manifest, the
 translations and the icons (Home Assistant 2026.9.3) are written here from what they require;
@@ -32,11 +33,10 @@ from homeassistant.const import Platform
 from homeassistant.helpers import config_validation as cv
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPONENT = ROOT / "custom_components/vtherm_smart_boiler"
+COMPONENT = ROOT / "custom_components/vtherm_fine_grained_demand"
 TRANSLATIONS = sorted((COMPONENT / "translations").glob("*.json"))
-# The newest VT (13.0.0, as 12.1.1 before it) needs Home Assistant 2026.11.0 (its hacs.json): the
-# plugin's minimum follows it (the user, 2026-11-17; the owner, 2026-12-15 — 2026.10.4 before, as VT
-# 12.0.0 and 10.6.5 needed; 2026.9.0 from 2026-09-25).
+# The newest VT (13.0.2) needs Home Assistant 2026.11.0 (its hacs.json): the plugin's minimum
+# follows it.
 MIN_HOME_ASSISTANT = "2026.11.0"
 
 
@@ -96,16 +96,16 @@ VERSION_STRATEGIES = [
 
 
 def test_manifest_version_is_the_placeholder_a_release_replaces() -> None:
-    """W36: the repository holds ``0.0.0`` as SmartPI's does; the release workflow writes the
-    tag's version into the zip's copy, so no file changes for a release (the owner, 2026-12-17).
-    P94: Home Assistant still refuses a custom integration without a valid version."""
+    """The repository holds ``0.0.0``; the release workflow writes the tag's version into the
+    zip's copy, so no file changes for a release (plan GH, §3). Home Assistant still refuses a
+    custom integration without a valid version."""
     assert MANIFEST["version"] == "0.0.0"
     AwesomeVersion(MANIFEST["version"], ensure_strategy=VERSION_STRATEGIES)
 
 
 def test_a_pre_release_version_is_one_home_assistant_accepts() -> None:
-    """T12: a beta (-beta.N), a release candidate (-rc.N) and the release are SemVer, in that
-    order, the tag's leading v aside (the user, 2026-11-29); the placeholder is SemVer too."""
+    """A beta (-beta.N), a release candidate (-rc.N) and the release are SemVer, in that order,
+    the tag's leading v aside; the placeholder is SemVer too."""
     versions = [AwesomeVersion(v) for v in ("0.2.3-beta.1", "0.2.3-beta.2", "0.2.3-rc.1", "0.2.3")]
     for version in versions:
         AwesomeVersion(version, ensure_strategy=[AwesomeVersionStrategy.SEMVER])
@@ -121,7 +121,7 @@ def test_a_pre_release_version_is_one_home_assistant_accepts() -> None:
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 def test_session_summaries_are_ignored() -> None:
-    """P-108: a session summary is the user's own file and never enters the repository."""
+    """A session summary is the user's own file and never enters the repository."""
     result = subprocess.run(
         ["git", "check-ignore", "-q", "session-summary-x.md"],
         cwd=ROOT,
@@ -133,8 +133,8 @@ def test_session_summaries_are_ignored() -> None:
 
 
 def test_requires_the_vtherm_api_its_contract_was_checked_on() -> None:
-    # VT 10.6.5's own floor: the plugin still runs with it; the newest VT needs 0.14.1, above it.
-    assert MANIFEST["requirements"] == ["vtherm_api>=0.9.0"]
+    # The newest VT's own floor (13.0.2 needs 0.14.1): the plugin reads VT only through it.
+    assert MANIFEST["requirements"] == ["vtherm_api>=0.14.1"]
 
 
 def test_manifest_links_to_the_repository() -> None:
@@ -144,43 +144,13 @@ def test_manifest_links_to_the_repository() -> None:
     assert MANIFEST["codeowners"]
 
 
-def test_integrations_it_uses_are_set_up_before_it() -> None:
-    """P90: when present, the integrations it reads or calls start first."""
-    from custom_components.vtherm_smart_boiler.const import VT_DOMAIN
-    from custom_components.vtherm_smart_boiler.transport.writers import OPENTHERM_GW
-
-    used = {"mqtt", OPENTHERM_GW, "recorder", VT_DOMAIN, "weather"}
-    assert used <= set(MANIFEST["after_dependencies"])
-    # I12.9: nothing of SmartPI is read or called any more.
+def test_the_integration_it_reads_is_set_up_before_it_and_never_required() -> None:
+    """Versatile Thermostat starts first where it is installed (an after-dependency); the
+    plugin is set up without it and says so, so VT is never a hard dependency. Nothing of
+    SmartPI is read or called."""
+    assert "versatile_thermostat" in MANIFEST["after_dependencies"]
+    assert "versatile_thermostat" not in MANIFEST["dependencies"]
     assert "vtherm_smartpi" not in MANIFEST["after_dependencies"]
-
-
-def test_the_vtherm_dashboard_is_never_required() -> None:
-    """plan-vd-vtherm-dashboard.md, Rules: set up first where it is installed, never needed; a
-    missing after-dependency of a custom integration stops nothing (Home Assistant's
-    ``requirements.py`` passes over its ``IntegrationNotFound``)."""
-    from custom_components.vtherm_smart_boiler.dashboard import DASHBOARD_DOMAIN
-
-    assert DASHBOARD_DOMAIN in MANIFEST["after_dependencies"]
-    assert DASHBOARD_DOMAIN not in MANIFEST["dependencies"]
-
-
-def test_gateway_integrations_stay_optional_after_dependencies() -> None:
-    """PB-61: mqtt and opentherm_gw are after-dependencies, not dependencies: they start
-    first where they are set up (the start order the write paths need), and the plugin sets up
-    without them. Home Assistant still installs an after-dependency's own requirements (its
-    ``requirements.py`` walks ``dependencies + after_dependencies``), so on an installation
-    without network a failed pip install of their client packages would block the plugin's
-    setup — accepted for the start order; the user guide's known limitations say so."""
-    import inspect
-
-    from homeassistant import requirements
-
-    source = inspect.getsource(requirements.RequirementsManager._async_process_integration)
-    assert "integration.dependencies + integration.after_dependencies" in source
-    for domain in ("mqtt", "opentherm_gw"):
-        assert domain in MANIFEST["after_dependencies"]
-        assert domain not in MANIFEST["dependencies"]
 
 
 def _imported_modules(tree: ast.AST) -> Iterator[str]:
@@ -195,9 +165,10 @@ def _imported_modules(tree: ast.AST) -> Iterator[str]:
 def test_imported_integrations_are_declared() -> None:
     """hassfest: code from another integration needs it among the (after) dependencies;
     entity platforms excepted, Home Assistant's core integrations, and an integration the plugin
-    has a platform for — its ``llm.py`` for ``llm`` (``plan-m-mcp.md``), which Home Assistant
-    gathers lazily, set-up order apart (hassfest's ``dependencies.py``, 2026.10.4 and
-    2026.11.3: ``CORE_INTEGRATIONS``, "These have a platform specified in this integration")."""
+    has a platform for (a file of the plugin named as the integration — ``repairs.py``,
+    ``diagnostics.py``), which Home Assistant gathers lazily, set-up order apart (hassfest's
+    ``dependencies.py``, 2026.10.4 and 2026.11.3: ``CORE_INTEGRATIONS``, "These have a platform
+    specified in this integration")."""
     allowed = (
         {platform.value for platform in Platform}
         | {"homeassistant", "persistent_notification"}
@@ -218,24 +189,23 @@ def test_imported_integrations_are_declared() -> None:
 
 def _release_problems(root: Path) -> list[str]:
     """What a release from ``root`` would wrongly carry: anything in ``custom_components/`` but
-    the plugin, and a manifest of the test-only gateway stub or simulator under it."""
+    the plugin, and a manifest of another integration under it."""
     components = root / "custom_components"
     problems = [
         f"{path.name} in custom_components"
         for path in sorted(components.iterdir())
-        if path.name != "vtherm_smart_boiler" and path.name != "__pycache__"
+        if path.name != "vtherm_fine_grained_demand" and path.name != "__pycache__"
     ]
-    for manifest in sorted(components.rglob("manifest.json")):
+    for manifest in sorted((components / "vtherm_fine_grained_demand").rglob("manifest.json")):
         domain = _load(manifest).get("domain")
-        if domain in ("opentherm_gw", "boiler_sim"):
+        if domain != "vtherm_fine_grained_demand":
             problems.append(f"{manifest.relative_to(root)}: {domain}")
     return problems
 
 
 def test_the_release_holds_only_the_plugin() -> None:
-    """TB-37: HACS installs what ``custom_components/`` holds — the plugin alone; the test-only
-    ``opentherm_gw`` stub and ``boiler_sim`` stay in ``sim/`` (P-37). An ``opentherm_gw`` shipped
-    there would override Home Assistant's own on the user's system."""
+    """HACS installs what ``custom_components/`` holds — the plugin alone; a test stub or the
+    simulator (``sim/``) shipped there would override a real integration on the user's system."""
     assert _release_problems(ROOT) == []
 
 
@@ -249,17 +219,18 @@ def test_the_license_travels_with_the_integration() -> None:
 
 
 def test_the_release_check_finds_a_stub(tmp_path: Path) -> None:
-    """Negative: a stub copied in, or a gateway manifest under the plugin, is found."""
-    plugin = tmp_path / "custom_components/vtherm_smart_boiler"
+    """Negative: another integration copied in beside the plugin, or its manifest under the
+    plugin, is found."""
+    plugin = tmp_path / "custom_components/vtherm_fine_grained_demand"
     plugin.mkdir(parents=True)
-    (plugin / "manifest.json").write_text(json.dumps({"domain": "vtherm_smart_boiler"}))
+    (plugin / "manifest.json").write_text(json.dumps({"domain": "vtherm_fine_grained_demand"}))
     assert _release_problems(tmp_path) == []
     (plugin / "sub").mkdir()
-    (plugin / "sub/manifest.json").write_text(json.dumps({"domain": "opentherm_gw"}))
-    (tmp_path / "custom_components/boiler_sim").mkdir()
+    (plugin / "sub/manifest.json").write_text(json.dumps({"domain": "some_stub"}))
+    (tmp_path / "custom_components/other_integration").mkdir()
     assert _release_problems(tmp_path) == [
-        "boiler_sim in custom_components",
-        "custom_components/vtherm_smart_boiler/sub/manifest.json: opentherm_gw",
+        "other_integration in custom_components",
+        "custom_components/vtherm_fine_grained_demand/sub/manifest.json: some_stub",
     ]
 
 
@@ -267,7 +238,7 @@ def test_the_release_check_finds_a_stub(tmp_path: Path) -> None:
 
 
 def test_hacs_manifest() -> None:
-    """P54: HACS offers the release only from the Home Assistant version it was tested on."""
+    """HACS offers the release only from the Home Assistant version it was tested on."""
     hacs = _load(ROOT / "hacs.json")
     allowed = {
         "name",
@@ -286,24 +257,40 @@ def test_hacs_manifest() -> None:
     AwesomeVersion(hacs["homeassistant"], ensure_strategy=[AwesomeVersionStrategy.CALVER])
 
 
+def test_the_release_script_names_this_plugin_and_no_other() -> None:
+    """Plan GH, §5.2: the script's names are this plugin's — the folder the zip's files come
+    from is the integration's domain, the title the product's, the links this repository's. The
+    repository's own manifest and ``hacs.json`` say the same."""
+    release = _release_script()
+    assert release.DOMAIN == "vtherm_fine_grained_demand" == MANIFEST["domain"]
+    assert release.PRODUCT == "VTherm Fine-Grained Demand" == MANIFEST["name"]
+    assert release.REPOSITORY == "https://github.com/Shadow-230/vtherm-fine-grained-demand"
+    assert MANIFEST["documentation"] == release.REPOSITORY
+    assert release.GUIDE == release.REPOSITORY + "/blob/{tag}/docs/en/user-guide.md#installation"
+    assert release.PACKAGE == "vtherm_fine_grained_demand.zip"
+    for name in ("DOMAIN", "PRODUCT", "REPOSITORY", "GUIDE", "PACKAGE"):
+        assert "smart" not in getattr(release, name).lower(), name
+        assert "boiler" not in getattr(release, name).lower(), name
+
+
 def test_hacs_installs_the_releases_zip() -> None:
-    """W36: HACS and the Marketplace install the release's zip (its manifest carries the tag's
-    version); the default branch stays offered, as SmartPI's does (W36-Q5, the owner,
-    2026-12-17)."""
+    """HACS and the Marketplace install the release's zip (its manifest carries the tag's
+    version); the default branch stays offered (plan GH, §3)."""
     hacs = _load(ROOT / "hacs.json")
     assert hacs["zip_release"] is True
     assert hacs["filename"] == _release_script().PACKAGE
+    assert hacs["filename"] == "vtherm_fine_grained_demand.zip"
     assert hacs["filename"].endswith(".zip")
     assert "hide_default_branch" not in hacs
 
 
 def _ci_select_script() -> Any:
     """``scripts/ci_select.py`` loaded by path, as ``_release_script`` loads ``release.py``: the
-    number of parts is read from its ``PARTS``, never written here (W52)."""
+    number of parts is read from its ``PARTS``, never written here (plan GH, §4.4)."""
     import importlib.util
     import sys
 
-    name = "vtherm_smart_boiler_ci_select_for_the_release_tests"
+    name = "vtherm_fine_grained_demand_ci_select_for_the_release_tests"
     if name in sys.modules:
         return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, ROOT / "scripts/ci_select.py")
@@ -319,8 +306,8 @@ def _ci_select_script() -> Any:
     return module
 
 
-# W52 (``plan-w52-six-parts.md``, "The number checked at run time"): each tests step asks the
-# script for its part's K/N, passes it to pytest and has pytest write the part's record.
+# Each tests step asks the script for its part's K/N, passes it to pytest and has pytest write
+# the part's record (``CONTRIBUTING.md``, "Checks").
 SPLIT_CALL = 'part="$(python scripts/ci_select.py split --part="$PART")"'
 FULL_SET_RECORD = '--part-record=".tmp/record.$GROUP-$PART.json"'
 EARLY_RECORD = "--part-record=.tmp/record.json"
@@ -346,10 +333,10 @@ def _tests_step(job: Mapping[str, Any]) -> dict[str, Any]:
 
 def _check_parts_shape(workflow: Mapping[str, Any], parts: Sequence[str]) -> None:
     """The parts' matrix, names and commands against ``PARTS``: the three matrices (the parts,
-    and the two early warnings that run every test, W52-Q2 (a)) equal ``PARTS`` — the core and
-    ``"1"`` to ``"N"``; the names say ``of N``; each tests step takes K/N from ``split`` and
-    passes ``--part-record``; no command writes a number after ``$PART/``; the parts upload
-    their records; each early warning checks its own record right after its tests."""
+    and the two early warnings that run every test) equal ``PARTS`` — the core and ``"1"`` to
+    ``"N"``; the names say ``of N``; each tests step takes K/N from ``split`` and passes
+    ``--part-record``; no command writes a number after ``$PART/``; the parts upload their
+    records; each early warning checks its own record right after its tests."""
     parts = list(parts)
     count = len(parts) - 1
     assert count >= 1, parts
@@ -357,7 +344,7 @@ def _check_parts_shape(workflow: Mapping[str, Any], parts: Sequence[str]) -> Non
     jobs = workflow["jobs"]
     label = f"format('part {{0}} of {count}', matrix.part)"
     full_set = jobs["parts"]
-    early = [jobs["latest-vtherm-api"], jobs["latest-vt-smartpi"]]
+    early = [jobs["latest-vtherm-api"], jobs["latest-vt"]]
     for job in (full_set, *early):
         assert job["strategy"]["matrix"]["part"] == parts, job.get("name")
         assert label in job["name"], job["name"]
@@ -400,11 +387,12 @@ def _check_parts_shape(workflow: Mapping[str, Any], parts: Sequence[str]) -> Non
 
 
 def test_the_parts_of_the_workflow_are_the_parts_of_the_script() -> None:
-    """W52: the three matrices are ``PARTS`` (read from the script), the core and ``"1"`` to
-    ``"6"`` (W52-Q1 (a)); the names count from it; no command writes the number; the record of
-    each part is written, uploaded and, in the early warnings, checked."""
+    """The three matrices are ``PARTS`` (read from the script), the core and ``"1"`` to ``"2"``
+    (plan GH, §4.4); the names count from it; no command writes the number; the record of each
+    part is written, uploaded and, in the early warnings, checked."""
     script_parts = tuple(_ci_select_script().PARTS)
     assert script_parts == CI_PARTS
+    assert script_parts == ("core", "1", "2")  # the one place that says the number itself
     _check_parts_shape(_tests_yml(), script_parts)
 
 
@@ -457,28 +445,43 @@ def _rename(workflow: dict[str, Any], job: str, old: str, new: str) -> None:
     target["name"] = target["name"].replace(old, new)
 
 
-SIX = ["core", "1", "2", "3", "4", "5", "6"]
+# The one place that says the number of parts (plan GH, §4.4): the core tests and two parts of the
+# others. Every other test of the number derives from these: the last dealt part, N, N - 1, N + 1.
+CI_PARTS = ("core", "1", "2")
+ALL_PARTS = list(CI_PARTS)
+LAST_PART = ALL_PARTS[-1]
+PART_COUNT = len(ALL_PARTS) - 1
 WRONG_SHAPES: dict[str, Any] = {
-    "the parts' matrix one part short": lambda w: _matrix(w, "parts", SIX[:-1]),
-    "the parts' matrix one part more": lambda w: _matrix(w, "parts", [*SIX, "7"]),
-    "the parts' matrix with a part twice": lambda w: _matrix(w, "parts", [*SIX[:-1], "5"]),
-    "the parts' matrix without the core": lambda w: _matrix(w, "parts", SIX[1:]),
-    "the parts' matrix out of order": lambda w: _matrix(w, "parts", ["core", "2", "1", *SIX[3:]]),
-    "an early warning at four parts": lambda w: _matrix(w, "latest-vtherm-api", SIX[:5]),
-    "the other early warning at eight": lambda w: _matrix(w, "latest-vt-smartpi", [*SIX, "7", "8"]),
-    "a written number in the full set's command": lambda w: _replace_in(
-        w, "parts", '--part "$part"', '--part "$PART/6"'
+    "the parts' matrix one part short": lambda w: _matrix(w, "parts", ALL_PARTS[:-1]),
+    "the parts' matrix one part more": lambda w: _matrix(
+        w, "parts", [*ALL_PARTS, str(PART_COUNT + 1)]
     ),
-    "the old command at four": lambda w: _replace_in(
-        w, "parts", '--part "$part"', '--part "$PART/4"'
+    "the parts' matrix with a part twice": lambda w: _matrix(
+        w, "parts", [*ALL_PARTS[:-1], ALL_PARTS[-2]]
+    ),
+    "the parts' matrix without the core": lambda w: _matrix(w, "parts", ALL_PARTS[1:]),
+    "the parts' matrix out of order": lambda w: _matrix(
+        w, "parts", [ALL_PARTS[0], *reversed(ALL_PARTS[1:])]
+    ),
+    "an early warning one part short": lambda w: _matrix(w, "latest-vtherm-api", ALL_PARTS[:-1]),
+    "the other early warning two parts more": lambda w: _matrix(
+        w, "latest-vt", [*ALL_PARTS, str(PART_COUNT + 1), str(PART_COUNT + 2)]
+    ),
+    "a written number in the full set's command": lambda w: _replace_in(
+        w, "parts", '--part "$part"', f'--part "$PART/{PART_COUNT}"'
+    ),
+    "the old command at one part short": lambda w: _replace_in(
+        w, "parts", '--part "$part"', f'--part "$PART/{PART_COUNT - 1}"'
     ),
     "a number without the variable": lambda w: _replace_in(
-        w, "parts", '--part "$part"', '--part "3/6"'
+        w, "parts", '--part "$part"', f'--part "{LAST_PART}/{PART_COUNT}"'
     ),
     "a written number in an early warning": lambda w: _replace_in(
-        w, "latest-vt-smartpi", '--part "$part"', '--part "$PART/6"'
+        w, "latest-vt", '--part "$part"', f'--part "$PART/{PART_COUNT}"'
     ),
-    "the split not asked": lambda w: _replace_in(w, "parts", SPLIT_CALL, 'part="$PART/6"'),
+    "the split not asked": lambda w: _replace_in(
+        w, "parts", SPLIT_CALL, f'part="$PART/{PART_COUNT}"'
+    ),
     "the split asked for another part": lambda w: _replace_in(
         w, "latest-vtherm-api", SPLIT_CALL, SPLIT_CALL.replace('"$PART"', '"1"')
     ),
@@ -490,17 +493,40 @@ WRONG_SHAPES: dict[str, Any] = {
         w, "latest-vtherm-api", EARLY_RECORD, ""
     ),
     "the records not uploaded": _upload_without_records,
-    "no check of the record": lambda w: _drop_check_record(w, "latest-vt-smartpi"),
+    "no check of the record": lambda w: _drop_check_record(w, "latest-vt"),
     "the check also in the core part": lambda w: _edit_check_record(
         w, "latest-vtherm-api", **{"if": None}
     ),
     "the check only in the core part": lambda w: _edit_check_record(
         w, "latest-vtherm-api", **{"if": "matrix.part == 'core'"}
     ),
-    "the check before the tests": lambda w: _move_check_record_last(w, "latest-vt-smartpi"),
-    "the job's name at four": lambda w: _rename(w, "parts", "of 6'", "of 4'"),
-    "an early warning's name at four": lambda w: _rename(w, "latest-vtherm-api", "of 6'", "of 4'"),
+    "the check before the tests": lambda w: _move_check_record_last(w, "latest-vt"),
+    "the job's name one part short": lambda w: _rename(
+        w, "parts", f"of {PART_COUNT}'", f"of {PART_COUNT - 1}'"
+    ),
+    "an early warning's name one part short": lambda w: _rename(
+        w, "latest-vtherm-api", f"of {PART_COUNT}'", f"of {PART_COUNT - 1}'"
+    ),
+    "an early warning's name one part more": lambda w: _rename(
+        w, "latest-vt", f"of {PART_COUNT}'", f"of {PART_COUNT + 1}'"
+    ),
 }
+
+
+def test_every_wrong_shape_really_differs_from_the_real_workflow() -> None:
+    """With two parts a slice of the good list can come out the same or empty; every case is
+    asserted to change the workflow, and every list a case puts into a matrix to differ from
+    ``PARTS``, so no case passes by changing nothing."""
+    import copy
+
+    for case, change in WRONG_SHAPES.items():
+        workflow = copy.deepcopy(_tests_yml())
+        change(workflow)
+        assert workflow != _tests_yml(), case
+    assert ALL_PARTS[:-1] != ALL_PARTS
+    assert [*ALL_PARTS[:-1], ALL_PARTS[-2]] != ALL_PARTS
+    assert ALL_PARTS[1:] != ALL_PARTS
+    assert [ALL_PARTS[0], *reversed(ALL_PARTS[1:])] != ALL_PARTS
 
 
 @pytest.mark.parametrize("case", sorted(WRONG_SHAPES))
@@ -520,33 +546,35 @@ def test_a_workflow_whose_parts_differ_from_the_scripts_fails_the_tie(case: str)
 @pytest.mark.parametrize(
     "parts",
     [
-        ("core", "1", "2", "3", "4"),
-        ("core", "1", "2", "3", "4", "5", "6", "7", "8"),
-        ("core",),
-        ("1", "2", "3", "4", "5", "6"),
-        ("core", "1", "2", "3", "4", "5", "5"),
+        CI_PARTS[:-1],
+        (*CI_PARTS, str(PART_COUNT + 1)),
+        (*CI_PARTS, str(PART_COUNT + 1), str(PART_COUNT + 2)),
+        CI_PARTS[:1],
+        CI_PARTS[1:],
+        (*CI_PARTS, CI_PARTS[-1]),
+        (CI_PARTS[0], *reversed(CI_PARTS[1:])),
     ],
     ids=repr,
 )
 def test_a_script_whose_parts_differ_from_the_workflows_fails_the_tie(
     parts: tuple[str, ...],
 ) -> None:
-    """Negative: ``PARTS`` at four, at eight, empty beside the core, without the core, or with a
-    part twice, against the workflow at six → the check fails."""
+    """Negative: ``PARTS`` one part short, one or two more, empty beside the core, without the
+    core, with the last part twice or out of order, against the workflow → the check fails."""
+    assert parts != CI_PARTS
     _check_parts_shape(_tests_yml(), CI_PARTS)  # the real pair passes, so the change counts
     with pytest.raises(AssertionError):
         _check_parts_shape(_tests_yml(), parts)
 
 
 def test_ci_runs_the_core_tests_on_their_own_then_the_rest_in_parts() -> None:
-    """P-120: CI runs the core tests without Home Assistant's pytest plugin — layer 1, "no Home
-    Assistant", sockets closed — and every other test with it. Since 2026-11-18 side by side in
-    parts, for each Home Assistant version; since 2026-12-07 the core tests and equal parts of
-    the others, each every N-th test (``--part K/N``, ``tests/parts.py``), K/N from the script's
-    ``PARTS`` since W52, which leave out only the core tests — every test once, as each part's
-    record shows; coverage with branches in each part, no floor there, and the floor judged once,
-    in the job the rulesets require, over the parts combined, which it checks all passed. Each
-    part lists its slowest tests."""
+    """CI runs the core tests without Home Assistant's pytest plugin — "no Home Assistant",
+    sockets closed — and every other test with it, side by side in parts for each Home Assistant
+    version: the core tests and equal parts of the others, each every N-th test (``--part K/N``,
+    ``tests/parts.py``), K/N from the script's ``PARTS``, which leave out only the core tests —
+    every test once, as each part's record shows; coverage with branches in each part, no floor
+    there, and the floor judged once, in the job the rulesets require, over the parts combined,
+    which it checks all passed. Each part lists its slowest tests."""
     workflow = _workflow("tests.yml")
     parts = workflow["jobs"]["parts"]
     assert parts["strategy"]["matrix"]["group"] == ["ha", "ha-minimum"]
@@ -578,9 +606,8 @@ def test_ci_runs_the_core_tests_on_their_own_then_the_rest_in_parts() -> None:
         assert "-p no:homeassistant" not in part(name) or name == "core"
     ids = _ids()
     required = workflow["jobs"][ids["versions"]]
-    # The Boiler page's job too (I10.1), and its browser tests (plan-u-dashboard-ui.md, U7); since
-    # W37 the parts' own result and the selection's outputs as well.
-    assert set(_needs(required)) == {ids[r] for r in ("select", "parts", "page", "browser")}
+    # The parts' own result and the selection's outputs: no other job is judged here.
+    assert set(_needs(required)) == {ids[r] for r in ("select", "parts")}
     labels = [entry["label"] for entry in required["strategy"]["matrix"]["include"]]
     assert labels == list(VERSION_LABELS)
     checks = "\n".join(step.get("run", "") for step in required["steps"])
@@ -598,37 +625,18 @@ def test_ci_runs_the_core_tests_on_their_own_then_the_rest_in_parts() -> None:
     assert "floors.get(name, 95.0)" in checks
 
 
-def test_ci_runs_the_browser_tests_in_the_real_dashboard() -> None:
-    """U7 (``plan-u-dashboard-ui.md``): T2 and T3 in CI — the page's packages from the lock file,
-    then the browser of the Playwright it pins, the VTherm Dashboard's release through the script
-    that checks its SHA-256, the page built, and the browser tests with every suite required, so
-    a missing dashboard or browser fails the job instead of skipping; the screenshots are kept
-    even when a view fails. Skipped, as the page's job, for a documentation-only change."""
+def test_no_job_waits_for_or_reads_a_job_that_does_not_exist() -> None:
+    """The page's, the browser's and the dashboard SDK's jobs wait for the VTherm Dashboard item
+    (plan GH, §4.1): until they are put back, no ``needs:`` and no ``needs.<job>`` expression of
+    ``tests.yml`` may name them — a required job waiting for a job that does not exist is skipped
+    for good, and GitHub counts a skipped required job as passed."""
     jobs = _workflow("tests.yml")["jobs"]
-    ids = _ids()
-    job = jobs[ids["browser"]]
-    assert _needs(job) == [ids["select"]]
-    assert job["if"] == jobs[ids["page"]]["if"]
-    assert job["defaults"]["run"]["working-directory"] == "frontend"
-    runs = [step.get("run", "").strip() for step in job["steps"]]
-
-    def at(text: str) -> int:
-        return next(i for i, run in enumerate(runs) if text in run)
-
-    assert runs.index("npm ci") < at("playwright install")
-    assert "--only-shell chromium" in runs[at("playwright install")]
-    assert at("scripts/bootstrap_dashboard.sh") < at("npm run e2e")
-    assert at("npm run build") < at("npm run e2e")
-    assert runs[at("npm run e2e")] == "E2E_REQUIRED=1 npm run e2e"
-    upload = next(s for s in job["steps"] if "upload-artifact" in s.get("uses", ""))
-    # Kept even when a view failed (``always()``), but not where nothing was run: on an accepted
-    # marker the job ran no browser.
-    marker_ok = f"needs.{ids['select']}.outputs.marker_ok"
-    assert _wants(upload["if"], {marker_ok: "false"}, failed=True)
-    assert _wants(upload["if"], {marker_ok: ""}, failed=True)
-    assert not _wants(upload["if"], {marker_ok: "true"}, failed=True)
-    assert upload["with"]["path"] == ".tmp/screenshots/"
-    assert upload["with"]["include-hidden-files"] is True
+    for job_id, job in jobs.items():
+        assert set(_needs(job)) <= set(jobs) - {job_id}, (job_id, _needs(job))
+        text = json.dumps(job, default=str)
+        for referred in re.findall(r"needs\.([A-Za-z0-9_-]+)\.", text):
+            assert referred in jobs, (job_id, referred)
+            assert referred in _needs(job), (job_id, referred)
 
 
 def _workflow(name: str) -> dict[Any, Any]:
@@ -641,20 +649,20 @@ def _workflow(name: str) -> dict[Any, Any]:
 
 
 def test_ci_canaries_run_weekly_on_demand_and_check_types() -> None:
-    """PB-85: the upstream canaries run on a weekly schedule and on demand, not only on a push;
-    the newest-vtherm_api job runs mypy; a job runs the newest VT and SmartPI releases."""
+    """The upstream canaries run on a weekly schedule and on demand, not only on a push; the
+    newest-vtherm_api job runs mypy; a job runs the newest VT release."""
     workflow = _workflow("tests.yml")
     triggers = workflow[True]  # YAML 1.1 reads the key ``on`` as true
     assert triggers["schedule"]
     assert "workflow_dispatch" in triggers
     jobs = workflow["jobs"]
-    for job in ("latest-vtherm-api", "latest-vt-smartpi"):
+    for job in ("latest-vtherm-api", "latest-vt"):
         runs = [step.get("run", "") for step in jobs[job]["steps"]]
         assert "mypy" in [run.strip() for run in runs]
         assert any("pytest" in run for run in runs)
-        # Since 2026-12-07 in the tests' parts, side by side: types and the core tests in the
-        # core part, every other test in the full set's equal parts (W52-Q2 (a)) — every test
-        # once, K/N from the script, and the part's record checked after its tests.
+        # In the tests' parts, side by side: types and the core tests in the core part, every
+        # other test in the full set's equal parts — every test once, K/N from the script, and
+        # the part's record checked after its tests.
         assert (
             jobs[job]["strategy"]["matrix"]["part"] == jobs["parts"]["strategy"]["matrix"]["part"]
         )
@@ -670,9 +678,10 @@ def test_ci_canaries_run_weekly_on_demand_and_check_types() -> None:
         assert SPLIT_CALL in others
         assert others.rstrip().endswith(EARLY_RECORD)
         assert any(CHECK_RECORD in run for run in runs)
-    newest = "\n".join(step.get("run", "") for step in jobs["latest-vt-smartpi"]["steps"])
+    newest = "\n".join(step.get("run", "") for step in jobs["latest-vt"]["steps"])
     assert "releases/latest" in newest
     assert "vtherm-api" in newest
+    assert "smartpi" not in newest.lower()  # nothing here loads SmartPI (plan GH, §4.2)
     assert "workflow_dispatch" in _workflow("validate.yml")[True]
 
 
@@ -689,37 +698,13 @@ def test_ci_cancels_only_an_outdated_pull_request_run() -> None:
         assert "format('run-{0}', github.run_id)" in group, name
 
 
-def test_ci_canary_runs_the_page_with_the_newest_dashboard_sdk() -> None:
-    """VD7 (``plan-vd-vtherm-dashboard.md``): the newest VTherm Dashboard SDK, beside the pinned
-    one, on the same triggers as the other canaries — a failure is a finding: the dashboard's plugin
-    API changed under the plugin. The page's packages come from the lock file first, then only
-    the SDK is raised; its tests and its build run; the build is not compared with the
-    committed bundle, which the pinned SDK makes."""
-    jobs = _workflow("tests.yml")["jobs"]
-    job = jobs["latest-dashboard-sdk"]
-    # On the same triggers as the others: the comparison job names the events (W37), each early
-    # warning its own output of it.
-    _check_early_warning_condition(job, "dashboard_sdk")
-    assert job["defaults"]["run"]["working-directory"] == "frontend"
-    runs = [step.get("run", "").strip() for step in job["steps"]]
-    assert runs.index("npm ci") < next(
-        i for i, run in enumerate(runs) if "@vtherm/dashboard-sdk@latest" in run
-    )
-    assert "npm test" in runs
-    assert "npm run build" in runs
-    assert not any("git status" in run for run in runs)
-    # The newest SDK differs from the pinned one exactly when the canary matters: nothing in the
-    # job may judge the installed version against package.json's pin (``npm ls`` does, and failed
-    # on 0.3.1 before the tests ran, 2026-12-07).
-    assert not any("npm ls" in run for run in runs)
-
-
 def test_ci_fetches_upstream_by_full_commit_and_pins_actions() -> None:
-    """PB-86: VT and SmartPI are fetched by the full commit, not by a tag that can move — in the
-    shared test environment (`.github/actions/test-env`), which the parts and the newest-
+    """VT is fetched by the full commit, not by a tag that can move — in the shared test
+    environment (`.github/actions/test-env`), through ``scripts/vendor.sh`` called on one line
+    (the script that reads the pin reads line by line), which the parts and the newest-
     vtherm_api canary use as it is — and every action runs from a full commit, not from a branch
-    or tag; only the repository's own action is used by its path. SmartPI only for the test
-    bench's deploy (I12.9)."""
+    or tag; only the repository's own action is used by its path. Nothing of SmartPI is
+    fetched."""
     import yaml
 
     commit = re.compile(r"[0-9a-f]{40}")
@@ -727,10 +712,11 @@ def test_ci_fetches_upstream_by_full_commit_and_pins_actions() -> None:
         (ROOT / ".github/actions/test-env/action.yml").read_text(encoding="utf-8")
     )
     fetch = "\n".join(step.get("run", "") for step in action["runs"]["steps"])
-    assert "archive/$commit.tar.gz" in fetch
     assert "refs/tags" not in fetch
-    assert re.search(r"versatile_thermostat [0-9a-f]{40}", fetch)
-    assert re.search(r"vtherm_smartpi [0-9a-f]{40}", fetch)
+    assert re.search(
+        r"^\s*scripts/vendor\.sh [\w.-]+/versatile_thermostat [0-9a-f]{40}\b", fetch, re.MULTILINE
+    ), fetch
+    assert "smartpi" not in fetch.lower()
     tests = _workflow("tests.yml")
     for job in ("parts", "latest-vtherm-api"):
         local = [
@@ -762,7 +748,7 @@ def _release_script() -> Any:
     import importlib.util
     import sys
 
-    name = "vtherm_smart_boiler_release_script"
+    name = "vtherm_fine_grained_demand_release_script"
     if name in sys.modules:
         return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, ROOT / "scripts/release.py")
@@ -774,7 +760,7 @@ def _release_script() -> Any:
     return module
 
 
-# --- the release script (W36): a release from main with no file changed ----------------------
+# --- the release script: a release from main with no file changed ----------------------------
 #
 # The tests that need git make a repository of their own in ``tmp_path``: a minimal plugin folder
 # whose manifest says 0.0.0, a changelog, a commit and a tag. They set a name and an email on each
@@ -783,8 +769,8 @@ def _release_script() -> Any:
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 
 _MANIFEST_AT_TAG: dict[str, Any] = {
-    "domain": "vtherm_smart_boiler",
-    "name": "Smart Boiler — a test copy",
+    "domain": "vtherm_fine_grained_demand",
+    "name": "VTherm Fine-Grained Demand — a test copy",
     "version": "0.0.0",
     "requirements": ["zeta>=1", "alpha>=2"],
     "codeowners": ["@someone"],
@@ -849,7 +835,7 @@ def _make_repo(
     ``manifest``: a dict (written as the plugin's own file is), a string (written as it is) or
     None (no file)."""
     repo = tmp_path / name
-    component = repo / "custom_components/vtherm_smart_boiler"
+    component = repo / "custom_components/vtherm_fine_grained_demand"
     (component / "brand").mkdir(parents=True)
     (component / "translations").mkdir()
     (component / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
@@ -961,8 +947,6 @@ def test_the_published_releases_are_read_from_the_file_gh_writes() -> None:
 
 
 _BAD_PUBLISHED = {
-    "nothing at all": "",
-    "only blank lines": "\n\n  \n",
     "a line that is no tag": "latest true\n",
     "a bad line among good ones": "v0.2.6 false\nlatest true\nv0.2.5 false\n",
     "no flag": "v0.2.6\n",
@@ -980,11 +964,20 @@ _BAD_PUBLISHED = {
 
 @pytest.mark.parametrize("text", list(_BAD_PUBLISHED.values()), ids=list(_BAD_PUBLISHED))
 def test_published_releases_that_cannot_be_trusted_are_refused(text: str) -> None:
-    """Negative: nothing is checked against a list that is empty, malformed, contradictory or
-    that names a tag twice — the run stops and drafts nothing."""
+    """Negative: nothing is checked against a list that is malformed, contradictory or that
+    names a tag twice — the run stops and drafts nothing."""
     release = _release_script()
     with pytest.raises(release.ReleaseError, match=_ERROR_PUBLISHED):
         release.parse_published(text)
+
+
+@pytest.mark.parametrize("text", ["", "\n", "\n\n  \n", "\t\n"], ids=repr)
+def test_no_published_release_at_all_is_an_empty_list_not_an_error(text: str) -> None:
+    """Plan GH, §4.3 (1): a repository that has published nothing has an empty list — the first
+    release's run reads it (SB refuses it). ``check_changelog`` decides whether that is
+    believable (see below)."""
+    release = _release_script()
+    assert release.parse_published(text) == []
 
 
 def test_the_published_releases_file_is_read(tmp_path: Path) -> None:
@@ -997,13 +990,22 @@ def test_the_published_releases_file_is_read(tmp_path: Path) -> None:
 def test_a_published_releases_file_that_is_missing_or_unreadable_is_refused(
     tmp_path: Path,
 ) -> None:
-    """Negative: no file named, a file that is not there, a folder in its place, an empty file."""
+    """Negative: no file named, a file that is not there, a folder in its place — a failed read
+    stops the run even where an empty list is allowed."""
     release = _release_script()
-    (tmp_path / "empty.txt").write_text("", encoding="utf-8")
     (tmp_path / "folder").mkdir()
-    for path in (None, tmp_path / "absent.txt", tmp_path / "folder", tmp_path / "empty.txt"):
+    for path in (None, tmp_path / "absent.txt", tmp_path / "folder"):
         with pytest.raises(release.ReleaseError, match=_ERROR_PUBLISHED):
             release.read_published(path)
+
+
+def test_an_empty_published_releases_file_reads_as_the_empty_list(tmp_path: Path) -> None:
+    """The file the workflow's ``gh`` call writes is empty where nothing was ever published: it
+    reads as the text does — an empty list."""
+    release = _release_script()
+    file = tmp_path / "published.txt"
+    file.write_text("", encoding="utf-8")
+    assert release.read_published(file) == release.parse_published("") == []
 
 
 def test_a_published_releases_file_that_is_no_text_is_refused(tmp_path: Path) -> None:
@@ -1146,11 +1148,44 @@ def test_the_changelog_passes_for_the_next_tag() -> None:
     release = _release_script()
     published = _published(*_REGULAR)
     assert release.check_changelog(_changelog(), "v0.2.7", published) == _UNRELEASED.strip()
-    # a beta needs no section for a beta before it (W36-Q4 (a)): only the newest regular release
+    # a beta needs no section for a beta before it: only the newest regular release
     beta = _published(("v0.2.7-beta.1", True), *_REGULAR)
     assert release.check_changelog(_changelog(), "v0.2.7-rc.1", beta) == _UNRELEASED.strip()
     # the first release: no release before, no section asked for
     assert release.check_changelog(_changelog(filed=""), "v0.1.0", []) == _UNRELEASED.strip()
+
+
+@pytest.mark.parametrize("tag", ["v0.1.0", "v0.1.0-beta.1", "v0.1.0-rc.1"])
+def test_the_first_release_passes_with_nothing_published_and_nothing_filed(tag: str) -> None:
+    """Plan GH, §4.3 (1): an empty list of published releases passes while the changelog has no
+    filed ``## [X.Y.Z]`` section — a repository's first release, a beta or a release."""
+    release = _release_script()
+    assert release.check_changelog(_changelog(filed=""), tag, []) == _UNRELEASED.strip()
+    # a filed pre-release heading is no filed regular release
+    beta_filed = _changelog(filed="## [0.0.9-beta.1] — 2026-12-16\n\n### Fixed\n\n- x.\n")
+    assert release.check_changelog(beta_filed, tag, []) == _UNRELEASED.strip()
+
+
+@pytest.mark.parametrize(
+    "filed",
+    [
+        "## [0.2.6] — 2026-12-16\n\n### Fixed\n\n- **Old**: an old fix.\n",
+        "## [0.2.6]\n\n### Fixed\n\n- **Old**: an old fix.\n",
+        _FILED,
+        "## [0.0.1] — 2026-12-01\n\n- x.\n",
+    ],
+    ids=["dated", "undated", "two", "an older one"],
+)
+@pytest.mark.parametrize("tag", ["v0.2.7", "v0.2.7-beta.1", "v0.3.0"])
+def test_an_empty_list_with_a_filed_release_is_refused(tag: str, filed: str) -> None:
+    """Negative: a changelog that has filed a release while the list of published ones is empty
+    is a list that cannot be believed (a read that succeeded but wrongly listed nothing): the
+    check of the tag's order would be skipped, so the run stops, as SB's does for any empty
+    list — the very error ``read_published`` raises for a failed read."""
+    release = _release_script()
+    with pytest.raises(release.ReleaseError, match=_ERROR_PUBLISHED) as caught:
+        release.check_changelog(_changelog(filed=filed), tag, [])
+    assert "(no release listed)" in str(caught.value)
 
 
 def test_a_version_filed_before_cannot_be_released_again() -> None:
@@ -1188,12 +1223,12 @@ def test_the_release_before_must_be_filed_first() -> None:
 def test_a_release_takes_its_notes_from_unreleased(tmp_path: Path) -> None:
     """The notes are ``[Unreleased]``'s text, its wrapped lines joined, no heading repeating the
     version (the owner, 2026-12-14), ending with the link comparing the release with the newest
-    published regular release; the title is "Smart Boiler v<version>"."""
+    published regular release; the title is "VTherm Fine-Grained Demand v<version>"."""
     release = _release_script()
     repo = _make_repo(tmp_path)
     done = release.prepare("v0.2.7", _published(*_REGULAR), repo)
     assert (done.tag, done.version, done.prerelease) == ("v0.2.7", "0.2.7", False)
-    assert done.title == "Smart Boiler v0.2.7"
+    assert done.title == "VTherm Fine-Grained Demand v0.2.7"
     assert done.notes.startswith("### Changed\n\n" + _INSTALLATION_FLAT + "\n\n### Fixed\n\n")
     assert _FIX in done.notes
     assert "an old fix" not in done.notes  # a filed section is not the notes
@@ -1210,7 +1245,7 @@ def test_a_release_takes_its_notes_from_unreleased(tmp_path: Path) -> None:
 def test_a_beta_and_a_release_candidate_are_pre_releases_with_the_same_notes(
     tmp_path: Path,
 ) -> None:
-    """W36-Q4 (a): a beta's and a release candidate's notes are ``[Unreleased]`` too, opened by
+    """A beta's and a release candidate's notes are ``[Unreleased]`` too, opened by
     the pre-release sentence; their release before is the newest regular release, whatever
     pre-releases were published between, and nothing of theirs has to be filed."""
     release = _release_script()
@@ -1219,10 +1254,13 @@ def test_a_beta_and_a_release_candidate_are_pre_releases_with_the_same_notes(
     published = _published(("v0.2.7-beta.1", True), *_REGULAR)
     beta = release.prepare("v0.2.7-beta.2", published, repo)
     assert (beta.version, beta.prerelease) == ("0.2.7-beta.2", True)
-    assert beta.title == "Smart Boiler v0.2.7-beta.2"
+    assert beta.title == "VTherm Fine-Grained Demand v0.2.7-beta.2"
     assert beta.notes.startswith("A pre-release, for testing.")
     assert "pre-release switch" in beta.notes
-    assert "/blob/v0.2.7-beta.2/docs/en/user-guide/user-guide.md#2-installation" in beta.notes
+    assert (
+        "https://github.com/Shadow-230/vtherm-fine-grained-demand"
+        "/blob/v0.2.7-beta.2/docs/en/user-guide.md#installation"
+    ) in beta.notes
     first_block, _, rest = beta.notes.partition("\n\n")
     assert "\n" not in first_block
     assert rest.startswith("### Changed\n\n" + _INSTALLATION_FLAT)
@@ -1232,7 +1270,7 @@ def test_a_beta_and_a_release_candidate_are_pre_releases_with_the_same_notes(
     rc = release.prepare(
         "v0.2.7-rc.1", [*published, release.Published("v0.2.7-beta.2", True)], repo
     )
-    assert (rc.prerelease, rc.title) == (True, "Smart Boiler v0.2.7-rc.1")
+    assert (rc.prerelease, rc.title) == (True, "VTherm Fine-Grained Demand v0.2.7-rc.1")
     assert rc.notes.startswith("A pre-release, for testing.")
     assert _INSTALLATION_FLAT in rc.notes
     assert rc.notes.rstrip().endswith("/compare/v0.2.6...v0.2.7-rc.1")
@@ -1246,6 +1284,29 @@ def test_the_first_release_has_no_link_and_needs_no_section_before_it(tmp_path: 
     done = release.prepare("v0.3.0-beta.2", _published(("v0.3.0-beta.1", True)), repo)
     assert "Full Changelog" not in done.notes
     assert _INSTALLATION_FLAT in done.notes
+
+
+@needs_git
+@pytest.mark.parametrize("tag", ["v0.1.0-beta.1", "v0.1.0"])
+def test_the_first_ever_release_is_drafted_with_nothing_published(tmp_path: Path, tag: str) -> None:
+    """Plan GH, §4.3 (1): nothing published yet and nothing filed — the notes, the zip and the
+    outputs are written, no link to compare with, and the pre-release flag is the tag's."""
+    release = _release_script()
+    repo = _make_repo(tmp_path, changelog=_changelog(filed=""), tag=tag)
+    done = release.prepare(tag, [], repo)
+    assert done.title == f"VTherm Fine-Grained Demand {tag}"
+    assert done.prerelease is (tag != "v0.1.0")
+    assert "Full Changelog" not in done.notes
+    assert _INSTALLATION_FLAT in done.notes
+    published = tmp_path / "published.txt"
+    published.write_text("", encoding="utf-8")  # what ``gh`` writes for no release
+    argv = _argv(tmp_path, tag, published, "--output", str(tmp_path / "outputs"))
+    assert release.main(argv, root=repo) == 0
+    assert (tmp_path / "notes.md").is_file()
+    assert (tmp_path / "p.zip").is_file()
+    assert f"prerelease={'false' if tag == 'v0.1.0' else 'true'}" in (
+        tmp_path / "outputs"
+    ).read_text(encoding="utf-8")
 
 
 @needs_git
@@ -1299,7 +1360,7 @@ def test_the_files_come_from_the_ref_not_the_working_folder(tmp_path: Path) -> N
     assert _INSTALLATION_FLAT not in from_commit.notes
     # a tag that was never made is no obstacle where the ref is given
     new = release.prepare("v0.2.9", _published(*_REGULAR), repo, ref=later)
-    assert new.title == "Smart Boiler v0.2.9"
+    assert new.title == "VTherm Fine-Grained Demand v0.2.9"
 
 
 @needs_git
@@ -1307,7 +1368,7 @@ def test_a_manifest_in_the_working_folder_does_not_stand_for_the_trees(tmp_path:
     """Negative: the tag's tree has no manifest; a good one beside it, untracked, is not read."""
     release = _release_script()
     repo = _make_repo(tmp_path, manifest=None)
-    component = repo / "custom_components/vtherm_smart_boiler"
+    component = repo / "custom_components/vtherm_fine_grained_demand"
     (component / "manifest.json").write_text('{"version": "0.0.0"}', encoding="utf-8")
     with pytest.raises(release.ReleaseError, match=r"manifest\.json"):
         release.prepare("v0.2.7", _published(*_REGULAR), repo)
@@ -1415,7 +1476,7 @@ _MANIFESTS = {
     "empty": "",
     "a list": "[]",
     "a string": '"0.0.0"',
-    "no version": '{"domain": "vtherm_smart_boiler"}',
+    "no version": '{"domain": "vtherm_fine_grained_demand"}',
     "version null": '{"version": null}',
     "version a number": '{"version": 7}',
     "version a list": '{"version": ["0.0.0"]}',
@@ -1437,6 +1498,17 @@ _REFUSALS: dict[str, dict[str, Any]] = {
     "no --published": _refusal(published="@none", match=_ERROR_PUBLISHED),
     "--published absent": _refusal(published="@absent", match=_ERROR_PUBLISHED),
     "--published a folder": _refusal(published="@folder", match=_ERROR_PUBLISHED),
+    # An empty list is believed only where the changelog has filed no release (plan GH, §4.3):
+    # the default changelog of ``_make_repo`` has two.
+    "nothing published, yet releases filed": _refusal(
+        published="", match=rf"{_ERROR_PUBLISHED} \(no release listed\)"
+    ),
+    "nothing but blank lines published, yet releases filed": _refusal(
+        published="\n  \n", match=rf"{_ERROR_PUBLISHED} \(no release listed\)"
+    ),
+    "nothing published, a beta tag, yet a release filed": _refusal(
+        tag="v0.2.7-beta.1", published="", match=rf"{_ERROR_PUBLISHED} \(no release listed\)"
+    ),
     **{
         f"published: {name}": _refusal(published=text, match=_ERROR_PUBLISHED)
         for name, text in _BAD_PUBLISHED.items()
@@ -1550,7 +1622,7 @@ def test_a_refused_tag_stops_the_run_with_an_error_and_writes_nothing(
 
 # --- the zip: the ref's tree, the tag's version in its manifest ---------------------------------
 
-_COMPONENT = "custom_components/vtherm_smart_boiler"
+_COMPONENT = "custom_components/vtherm_fine_grained_demand"
 _COMPONENT_FILES = [
     "LICENSE",
     "__init__.py",
@@ -1566,9 +1638,9 @@ def test_the_zip_holds_the_trees_files_at_its_top_with_the_tags_version(
     tmp_path: Path, version: str
 ) -> None:
     """The integration's folder at the ref, its files at the zip's top (a manual installation
-    or HACS's extract goes into ``custom_components/vtherm_smart_boiler/``), names sorted; the
-    manifest is the tree's JSON with only ``version`` set — keys in their order, two-space indent,
-    a final newline — and nothing outside the plugin's folder comes along."""
+    or HACS's extract goes into ``custom_components/vtherm_fine_grained_demand/``), names sorted;
+    the manifest is the tree's JSON with only ``version`` set — keys in their order, two-space
+    indent, a final newline — and nothing outside the plugin's folder comes along."""
     release = _release_script()
     repo = _make_repo(tmp_path)
     target = tmp_path / "out.zip"
@@ -1886,7 +1958,7 @@ def test_main_writes_the_notes_the_zip_and_the_outputs(
     assert release.main(argv, root=repo) == 0
     assert outputs.read_text(encoding="utf-8").splitlines() == [
         "earlier=1",
-        "title=Smart Boiler v0.2.7",
+        "title=VTherm Fine-Grained Demand v0.2.7",
         "prerelease=false",
     ]
     notes = (tmp_path / "notes.md").read_text(encoding="utf-8")
@@ -1906,7 +1978,9 @@ def test_main_prints_the_outputs_without_an_output_file(
     repo = _make_repo(tmp_path, tag="v0.2.7-rc.1")
     published = _published_file(tmp_path, "v0.2.6 false\nv0.2.5 false\nv0.2.7-beta.1 true\n")
     assert release.main(_argv(tmp_path, "v0.2.7-rc.1", published), root=repo) == 0
-    assert capsys.readouterr().out == "title=Smart Boiler v0.2.7-rc.1\nprerelease=true\n"
+    assert (
+        capsys.readouterr().out == "title=VTherm Fine-Grained Demand v0.2.7-rc.1\nprerelease=true\n"
+    )
     assert (tmp_path / "notes.md").read_text(encoding="utf-8").startswith("A pre-release")
     version = json.loads(_zip_entries(tmp_path / "p.zip")["manifest.json"])["version"]
     assert version == "0.2.7-rc.1"
@@ -1958,7 +2032,8 @@ def test_a_zip_that_fails_its_check_is_deleted_and_nothing_is_drafted(
     [
         "older than the newest published",
         "no --published",
-        "published: nothing at all",
+        "nothing published, yet releases filed",
+        "published: a flag that is no bool",
         "manifest missing",
         "manifest version a number",
         "the tag missing locally",
@@ -2124,7 +2199,7 @@ def _file_repo(
 
 @needs_git
 def test_filing_moves_each_item_held_at_the_tag_and_keeps_the_later_ones(tmp_path: Path) -> None:
-    """W36.2: the items ``[Unreleased]`` held at the tag go, one by one, under the same headings
+    """The items ``[Unreleased]`` held at the tag go, one by one, under the same headings
     in ``## [<version>] — <date>`` right after it; a heading left empty goes; an item added since
     stays under its heading; the sections below and the text above are untouched."""
     release = _release_script()
@@ -2233,8 +2308,8 @@ def test_a_release_that_cannot_be_filed_changes_nothing(
     tmp_path: Path, case: dict[str, Any]
 ) -> None:
     """Negative: an item at the tag missing from the current ``[Unreleased]`` (it was filed or
-    reworded by hand), the section already there, a beta or a release candidate (W36-Q4 (a): they
-    are not filed), a tag missing here, nothing to file, a date that is none — the error says why
+    reworded by hand), the section already there, a beta or a release candidate (they are not
+    filed), a tag missing here, nothing to file, a date that is none — the error says why
     and the changelog is as it was, byte for byte, with no file left beside it."""
     release = _release_script()
     repo, tag, date = _file_case(tmp_path, case)
@@ -2328,18 +2403,20 @@ def test_release_notes_join_the_changelogs_wrapped_lines() -> None:
 def test_the_changelog_is_ready_for_the_next_release() -> None:
     """The repository's own changelog: ``[Unreleased]`` is its first section and every section
     heading appears once; where ``[Unreleased]`` holds items, they unwrap with no line left over
-    and the changelog's guards pass for the next patch tag after the newest section — that
-    section's tag given as the newest published release. Right after a release's bookkeeping
-    ``[Unreleased]`` is empty, and this never fails for that."""
+    and the changelog's guards pass for the next tag. While no regular release is filed (the
+    first release is still to come) the next tag is ``v0.1.0`` and nothing is published; after
+    that it is the next patch tag after the newest section, that section's tag given as the
+    newest published release. Right after a release's bookkeeping ``[Unreleased]`` is empty, and
+    this never fails for that."""
     release = _release_script()
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    headings = [line for line in text.splitlines() if line.startswith("## [")]
+    lines = text.splitlines()
+    headings = [line for line in lines if line.startswith("## [")]
     assert headings[0].startswith("## [Unreleased]")
     names = [heading.split("]")[0] for heading in headings]
     assert len(names) == len(set(names)), "a section heading appears twice"
-    lines = text.splitlines()
     start = lines.index(headings[0])
-    end = lines.index(headings[1])
+    end = lines.index(headings[1]) if len(headings) > 1 else len(lines)
     body = "\n".join(lines[start + 1 : end]).strip()
     held = [line for line in body.splitlines() if line.strip() and not line.startswith("###")]
     if not held:
@@ -2350,6 +2427,11 @@ def test_the_changelog_is_ready_for_the_next_release() -> None:
         x for x in notes.splitlines() if x.startswith(" ") and not release.BLOCK.match(x.strip())
     ]
     assert left == []
+    regular = [h for h in headings[1:] if re.fullmatch(r"## \[\d+\.\d+\.\d+\].*", h)]
+    if not regular:
+        # Nothing filed yet: the first release. Its list of published releases is empty.
+        assert release.check_changelog(text, "v0.1.0", []) == body
+        return
     newest = re.fullmatch(r"## \[(\d+)\.(\d+)\.(\d+)\].*", headings[1])
     assert newest is not None, f"the newest section is no release: {headings[1]}"
     major, minor, patch = (int(part) for part in newest.groups())
@@ -2361,7 +2443,7 @@ def test_the_release_workflow_drafts_from_a_tag_on_main() -> None:
     """The release workflow runs only on a pushed version tag, writes only with its own job's
     token, refuses a tag that is not on main, reads the published releases, checks the tag
     against them with scripts/release.py and makes a draft — the owner publishes; a release
-    already made with GitHub's form gets the zip only (W36: the zip carries the tag's version)."""
+    already made with GitHub's form gets the zip only (the zip carries the tag's version)."""
     workflow = _workflow("release.yml")
     triggers = workflow[True]  # YAML 1.1 reads the key ``on`` as true
     assert list(triggers) == ["push"]
@@ -2442,9 +2524,9 @@ def _png_size(path: Path) -> tuple[int, int]:
 
 
 def test_the_brand_images_meet_home_assistants_sizes() -> None:
-    """K1: the icon square at 256 and 512 pixels; the logo's shortest side 128-256 pixels, its
+    """The icon square at 256 and 512 pixels; the logo's shortest side 128-256 pixels, its
     @2x 256-512 (Home Assistant's brand rules)."""
-    brand = ROOT / "custom_components/vtherm_smart_boiler/brand"
+    brand = ROOT / "custom_components/vtherm_fine_grained_demand/brand"
     assert _png_size(brand / "icon.png") == (256, 256)
     assert _png_size(brand / "icon@2x.png") == (512, 512)
     assert 128 <= min(_png_size(brand / "logo.png")) <= 256
@@ -2462,7 +2544,7 @@ URL = re.compile(r"\b[a-z][a-z0-9+.-]*://|\bwww\.", re.IGNORECASE)
 
 TOP_KEYS = {
     "title", "config", "options", "selector", "device", "entity", "exceptions", "issues",
-    "services",  # I11.2: the action for automations
+    "services",  # an action for automations
 }  # fmt: skip
 FLOW_KEYS = {"step", "error", "abort", "progress", "create_entry"}
 STEP_KEYS = {
@@ -2521,7 +2603,7 @@ class _Checker:
             if not field.isidentifier():
                 self.problems.append(f"{where}: placeholder {field!r} is not an identifier")
         if "[%" in value or "%]" in value:
-            # P-128: Home Assistant resolves ``[%key:…%]`` references only in a core
+            # Home Assistant resolves ``[%key:…%]`` references only in a core
             # integration's strings.json, when it builds its translations; a custom
             # integration's translation files are read as they are, so any reference — even a
             # whole value — would reach the user as its raw text.
@@ -2591,13 +2673,13 @@ class _Checker:
                         self.key(f"{where}.state", state)
                         self.text(f"{where}.state.{state}", value, placeholders=False)
         for key, device in strings.get("device", {}).items():
-            # hassfest: a device's translated name only (verified 2026-10-06, PB-83).
+            # hassfest: a device's translated name only (verified 2026-10-06).
             self.key("device", key)
             device = self.keys(f"device.{key}", device, {"name"})
             if "name" in device:
                 self.text(f"device.{key}.name", device["name"], placeholders=False)
         for key, action in strings.get("services", {}).items():
-            # hassfest: an action's name and description, and each field's (I11.2).
+            # hassfest: an action's name and description, and each field's.
             self.key("services", key, SLUG)
             action = self.keys(f"services.{key}", action, {"name", "description", "fields"})
             for part in ("name", "description"):
@@ -2703,42 +2785,10 @@ def test_icons_follow_hassfest_rules() -> None:
     assert checker.problems == []
 
 
-def test_ci_builds_the_boiler_page_as_committed() -> None:
-    """I10.1 (``docs/en/development/plans/plan-i10-boiler-page.md``): CI installs the page's
-    packages from the lock file, runs its tests, builds it — its types checked first — and fails
-    where the files committed beside the plugin differ from what the source builds; with the Node.js
-    version ``scripts/bootstrap_node.sh`` puts on the developer's machine. The build makes both
-    modules — the page's and the VTherm Dashboard's (plan-vd-vtherm-dashboard.md, VD2) — and the
-    licenses of what either bundles (``frontend/scripts/build.mjs``)."""
-    import re
-
-    workflow = _workflow("tests.yml")
-    ids = _ids()
-    page = workflow["jobs"][ids["page"]]
-    assert _needs(page) == [ids["select"]]
-    assert page["if"] == f"needs.{ids['select']}.outputs.run == 'true'"
-    assert page["defaults"]["run"]["working-directory"] == "frontend"
-    setup = next(s for s in page["steps"] if s.get("uses", "").startswith("actions/setup-node@"))
-    script = (ROOT / "scripts" / "bootstrap_node.sh").read_text(encoding="utf-8")
-    pinned = re.search(r'^VERSION="v([0-9.]+)"', script, re.MULTILINE)
-    assert pinned is not None
-    assert str(setup["with"]["node-version"]) == pinned.group(1)
-    runs = [s.get("run", "") for s in page["steps"]]
-    commands = [run for run in runs if run in ("npm ci", "npm test", "npm run build")]
-    assert commands == ["npm ci", "npm test", "npm run build"]
-    check = next(i for i, run in enumerate(runs) if "git status --porcelain" in run)
-    assert (
-        "git status --porcelain -- ../custom_components/vtherm_smart_boiler/frontend" in runs[check]
-    )
-    assert check > runs.index("npm run build")
-    package = json.loads((ROOT / "frontend" / "package.json").read_text(encoding="utf-8"))
-    assert package["scripts"]["build"] == "tsc --noEmit && node scripts/build.mjs"
-
-
-# --- the wiring of tests.yml (W37.4, plan-w37-ci-stages.md) ---------------------------------------
+# --- the wiring of tests.yml ---------------------------------------------------------------------
 #
-# Written from the plan's "The tests", "What each event runs", "The required check", "How a later
-# run knows this exact code passed" and "The script's interface", not from the workflow: the jobs
+# Written from the plan's §5.4 (the checks' names) and ``CONTRIBUTING.md``, "Checks", not from the
+# workflow: the jobs
 # are found by their names (the plan fixes those), the steps by what they run. CI's equivalent of
 # control's outcome, asserted by the negative tests: doubt never makes less run, and a required
 # check never passes for a job that did not pass. Steps that call the selection's script are
@@ -2748,21 +2798,22 @@ def test_ci_builds_the_boiler_page_as_committed() -> None:
 
 DASH = "–"  # the en dash (U+2013) the rulesets' contexts carry
 FULL_SET = f"Tests {DASH} full set"
-# The two per-version jobs' names since W37.8: no ruleset requires them (``Tests – full set`` is
-# the one required check), so they can be renamed or reshaped without blocking a merge.
+# The two per-version jobs' names: no ruleset requires them (``Tests – full set`` is the one
+# required check), so they can be renamed or reshaped without blocking a merge.
 VERSION_LABELS = (
     f"Parts and floors {DASH} supported Home Assistant version",
     f"Parts and floors {DASH} oldest supported Home Assistant version",
 )
-# Their names up to W37.8, when the rulesets could still have required them: gone since.
+# The names the plugin's own earlier set-up gave them, when the rulesets required them
+# (``Tests – supported …``): required by no ruleset now, and in no workflow.
 OLD_VERSION_LABELS = (
     f"Tests {DASH} supported Home Assistant version",
     f"Tests {DASH} oldest supported Home Assistant version",
 )
 GITHUB_ACTIONS_APP = 15368
 CI_GROUPS = ("ha", "ha-minimum")
-# W52-Q1 (a): the core tests and six parts of the others; tied to the script's PARTS above.
-CI_PARTS = ("core", "1", "2", "3", "4", "5", "6")
+# ``CI_PARTS`` (the core tests and two parts of the others, tied to the script's PARTS) is
+# defined above, with the one statement of the number.
 CI_DEALT = CI_PARTS[1:]
 CI_BEYOND = str(len(CI_DEALT) + 1)
 CI_COLLECTED = 61  # the tests every part collected before they were dealt (invented)
@@ -2818,10 +2869,6 @@ def _ids() -> dict[str, str]:
             role = "full_set"
         elif "Full set passed" in names:
             role = "marker"
-        elif "The Boiler page in a browser" in names:
-            role = "browser"
-        elif "The Boiler page" in names:
-            role = "page"
         elif VERSION_LABELS[0] in names:
             role = "versions"
         elif "ci_select.py compare-upstream" in _all_runs(job):
@@ -2832,7 +2879,7 @@ def _ids() -> dict[str, str]:
             continue
         assert role not in found, f"two jobs for {role}: {found[role]}, {job_id}"
         found[role] = job_id
-    wanted = {"select", "full_set", "marker", "page", "browser", "versions", "upstream", "parts"}
+    wanted = {"select", "full_set", "marker", "versions", "upstream", "parts"}
     assert set(found) == wanted, f"jobs not found: {sorted(wanted - set(found))}"
     return found
 
@@ -2847,8 +2894,7 @@ def _early_ids() -> dict[str, str]:
     jobs = _tests_yml()["jobs"]
     found = {
         "vtherm_api": "latest-vtherm-api",
-        "vt_smartpi": "latest-vt-smartpi",
-        "dashboard_sdk": "latest-dashboard-sdk",
+        "vt": "latest-vt",
     }
     for job_id in found.values():
         assert jobs[job_id]["name"].startswith(f"Early warning {DASH} ")
@@ -2974,7 +3020,7 @@ def _ctx(
     context: dict[str, str | None] = {"matrix.group": group, "matrix.part": part}
     outputs: dict[str, str | None] = {
         "documents_only": "false",
-        "documents": "false",  # W49: the lane
+        "documents": "false",  # the lane
         "refused": "false",
         "run": "true",
         "marker_ok": "false",
@@ -2990,9 +3036,9 @@ def _ctx(
     for name, value in outputs.items():
         context[f"needs.{ids['select']}.outputs.{name}"] = value
     states: dict[str, str | None] = dict.fromkeys(
-        ("select", "parts", "page", "browser", "versions", "full_set"), "success"
+        ("select", "parts", "versions", "full_set"), "success"
     )
-    states["documents"] = "skipped"  # W49: the lane's job, skipped unless the selection says so
+    states["documents"] = "skipped"  # the lane's job, skipped unless the selection says so
     states.update(results or {})
     for role, value in states.items():
         # The lane's job is found by its id, which the plan fixes: ``documents``.
@@ -3159,7 +3205,7 @@ def _marker_select() -> dict[str, str | None]:
 
 
 def test_the_required_check_full_set_reports_beside_the_two_per_version_jobs() -> None:
-    """W37-Q8 (b), steps (i) and (iii): ``Tests – full set`` is the one required check; beside it
+    """``Tests – full set`` is the one required check; beside it
     the two per-version jobs report under names of their own, ``Parts and floors – …``, which no
     ruleset requires. The names match byte for byte, the en dash (U+2013) included: a hyphen typed
     in its place would name a check no run reports and block every merge."""
@@ -3178,7 +3224,7 @@ def test_the_required_check_full_set_reports_beside_the_two_per_version_jobs() -
 
 
 def test_the_old_names_of_the_per_version_jobs_are_gone_from_every_workflow() -> None:
-    """After W37.8 neither ``Tests – supported …`` nor ``Tests – oldest supported …`` names a job
+    """Neither ``Tests – supported …`` nor ``Tests – oldest supported …`` names a job
     of ``tests.yml`` or appears in any workflow file — not with a hyphen in the dash's place
     either."""
     jobs = _tests_yml()["jobs"]
@@ -3233,11 +3279,11 @@ def test_a_required_job_runs_whatever_became_of_the_jobs_before(role: str) -> No
 
 def test_the_required_jobs_wait_for_every_job_they_judge() -> None:
     ids = _ids()
-    judged = {ids[role] for role in ("select", "parts", "page", "browser")}
+    judged = {ids[role] for role in ("select", "parts")}
     assert judged <= set(_needs(_job("versions")))
     assert judged | {ids["versions"]} <= set(_needs(_job("full_set")))
     assert judged | {ids["versions"], ids["full_set"]} <= set(_needs(_job("marker")))
-    for role in ("parts", "page", "browser", "upstream"):
+    for role in ("parts", "upstream"):
         assert ids["select"] in _needs(_job(role)), role
     # Neither a required job nor the marker waits for an early warning, nor counts it.
     outside = {ids["upstream"], *_early_ids().values()}
@@ -3245,7 +3291,7 @@ def test_the_required_jobs_wait_for_every_job_they_judge() -> None:
         assert not outside & set(_needs(_job(role))), role
 
 
-@pytest.mark.parametrize("role", ["parts", "page", "browser"])
+@pytest.mark.parametrize("role", ["parts"])
 def test_a_job_that_tests_has_a_job_level_condition_on_run_alone(role: str) -> None:
     job = _job(role)
     key = f"needs.{_ids()['select']}.outputs.run"
@@ -3306,7 +3352,7 @@ def test_the_workflow_runs_on_the_events_the_plan_names() -> None:
 
 
 def test_no_trigger_or_condition_names_a_branch_but_qas_and_main() -> None:
-    """So the switch (W37.6), which moves the work to ``qas``, changes no workflow file."""
+    """So the owner's switch, which makes every shortcut off, changes no workflow file."""
     text = json.dumps(_tests_yml())
     named = re.findall(
         r"(?:ref_name|base_ref|head_ref|github\.ref)\s*[=!]=\s*'([^']*)'"
@@ -3361,7 +3407,7 @@ def test_the_token_is_only_in_steps_that_call_gh_or_download_an_artifact() -> No
                 ), f"{job_id}: {step.get('name')}"
     assert holders >= 2  # the lookup, the download (and the comparison's fetch)
     ids = _ids()
-    for role in ("versions", "full_set", "marker", "parts", "page", "browser"):
+    for role in ("versions", "full_set", "marker", "parts"):
         for step in _job(role)["steps"]:
             blob = json.dumps({"env": step.get("env"), "with": step.get("with")})
             assert not token.search(blob), f"{ids[role]}: {step.get('name')}"
@@ -3373,7 +3419,7 @@ def test_the_token_is_only_in_steps_that_call_gh_or_download_an_artifact() -> No
 
 def test_only_the_selections_download_reads_another_runs_artifact() -> None:
     """The marker's content: ``actions/download-artifact`` with ``run-id`` and ``github-token``
-    (fact 19), by the tree's own name, into a folder of its own, where the lookup found one."""
+    by the tree's own name, into a folder of its own, where the lookup found one."""
     job = _job("select")
     (download,) = _steps_using(job, "actions/download-artifact")
     given = download["with"]
@@ -3433,7 +3479,7 @@ EXPECTED_OPTIONS: dict[str, set[str]] = {
     "split": {"part"},
     "check-record": {"part", "record"},
     "gate": {"selection-result", "documents-only", "documents", "refused", "run"},
-    "gather": {"group", "dir", "parts-result", "page-result", "browser-result"},
+    "gather": {"group", "dir", "parts-result"},
     "verdict": {
         "selection-result",
         "documents-only",
@@ -3442,8 +3488,6 @@ EXPECTED_OPTIONS: dict[str, set[str]] = {
         "run",
         "documents-result",
         "parts-result",
-        "page-result",
-        "browser-result",
         "ha-result",
         "ha-minimum-result",
     },
@@ -3457,8 +3501,6 @@ EXPECTED_OPTIONS: dict[str, set[str]] = {
         "run-date",
         "out",
         "parts-result",
-        "page-result",
-        "browser-result",
         "ha-result",
         "ha-minimum-result",
         "verdict-result",
@@ -3466,8 +3508,6 @@ EXPECTED_OPTIONS: dict[str, set[str]] = {
     "compare-upstream": {
         "pyproject",
         "action",
-        "lock",
-        "dashboard-script",
         "pypi",
         "newest",
         "event",
@@ -3484,10 +3524,10 @@ COMMAND_OF_ROLE = {
     "marker": {"write-marker"},
     "upstream": {"compare-upstream"},
 }
-# W52: the two early warnings that run every test ask for their K/N and check their record.
+# The two early warnings that run every test ask for their K/N and check their record.
 COMMAND_OF_EARLY_WARNING = {
     "vtherm_api": {"split", "check-record"},
-    "vt_smartpi": {"split", "check-record"},
+    "vt": {"split", "check-record"},
 }
 
 
@@ -3522,8 +3562,8 @@ def _invocations(run: str) -> list[tuple[str, list[str]]]:
 def test_every_value_reaches_the_script_as_name_equals_value() -> None:
     """``--name=value`` only, so that an empty value or one that begins with a dash is still a
     value (a dash-led value passed as a separate argument is a wrong command line); the options
-    of each sub-command are exactly the interface's — ``select`` takes no upstream input (W37-Q9
-    (a)) — and every ``$NAME`` an argument reads is declared by the step's ``env``."""
+    of each sub-command are exactly the interface's — ``select`` takes no upstream input — and
+    every ``$NAME`` an argument reads is declared by the step's ``env``."""
     seen: dict[str, set[str]] = {}
     for role, job, commands in _script_jobs():
         used: set[str] = set()
@@ -3806,7 +3846,7 @@ def test_the_parts_list_what_they_installed_straight_after_the_environment() -> 
 
 
 def test_no_step_of_the_parts_can_fail_unseen() -> None:
-    for job in (_job("parts"), _job("page"), _job("browser"), _job("versions"), _job("full_set")):
+    for job in (_job("parts"), _job("versions"), _job("full_set")):
         assert not job.get("continue-on-error")
         for step in job["steps"]:
             assert not step.get("continue-on-error"), step.get("name")
@@ -3862,7 +3902,7 @@ def test_the_lint_the_types_and_the_tests_are_among_the_steps_that_skip() -> Non
     # The part that does not lint still tests: the test step has no part condition of its own.
     tests = next(s for s in after if "pytest" in s.get("run", ""))
     key = f"steps.{compare['id']}.outputs.same"
-    assert _wants(tests.get("if"), {**_ctx(part="3"), key: "false"})
+    assert _wants(tests.get("if"), {**_ctx(part=LAST_PART), key: "false"})
 
 
 _PYTHONS = {"python", "python3"}
@@ -3898,7 +3938,7 @@ def test_no_part_run_of_the_workflow_narrows_its_tests_beside_part() -> None:
         for step in job.get("steps", [])
         if "pytest" in step.get("run", "") and "--part" in step["run"]
     }
-    assert {name for name, _ in scripts} == {"parts", "latest-vtherm-api", "latest-vt-smartpi"}
+    assert {name for name, _ in scripts} == {"parts", "latest-vtherm-api", "latest-vt"}
     for (name, step), script in scripts.items():
         assert _options_that_deselect(script) == [], (name, step)
 
@@ -3934,7 +3974,7 @@ def test_the_parts_upload_their_files_and_the_check_of_hacs_json_runs_either_way
         ".tmp/record.*",
     ]
     # The record is never taken for a part's coverage by the floors' combine.
-    assert not fnmatch.fnmatch("record.ha-6.json", "coverage.*")
+    assert not fnmatch.fnmatch(f"record.ha-{LAST_PART}.json", "coverage.*")
     assert given["if-no-files-found"] == "error"
     assert given["include-hidden-files"] is True
     hacs = next(s for s in job["steps"] if "hacs.json" in s.get("run", ""))
@@ -4064,12 +4104,12 @@ def test_any_doubt_about_the_packages_runs_the_tests(group: str, case: str, tmp_
     — and leaves the part's list for the marker's writer, never a ``confirmed`` file."""
     listing, over = NOT_THE_SAME[case](group)
     select = {**_marker_select(), **over}
-    ran, box = _compare(tmp_path, group, "2", listing, select=select)
+    ran, box = _compare(tmp_path, group, LAST_PART, listing, select=select)
     assert ran.code == 0, ran.text
     assert ran.output_text.splitlines() == ["same=false"], case
     written = sorted(p.name for p in (box / ".tmp").iterdir() if p.name != "freeze.txt")
     assert not any(name.startswith("confirmed.") for name in written), case
-    assert all(name == f"installed.{group}-2.txt" for name in written), (case, written)
+    assert all(name == f"installed.{group}-{LAST_PART}.txt" for name in written), (case, written)
     for name in written:
         assert not fnmatch.fnmatch(name, "coverage.*")
         assert fnmatch.fnmatch(name, "installed.*.txt")
@@ -4099,7 +4139,7 @@ def test_a_part_that_tests_writes_the_list_the_marker_is_made_of(tmp_path: Path)
 def test_a_freeze_that_fails_runs_the_tests_though_it_printed_the_right_list(
     code: int, tmp_path: Path
 ) -> None:
-    ran, _ = _compare(tmp_path, "ha", "3", FREEZE["ha"], code=code)
+    ran, _ = _compare(tmp_path, "ha", LAST_PART, FREEZE["ha"], code=code)
     assert ran.code == 0, ran.text
     assert ran.output_text.splitlines() == ["same=false"]
 
@@ -4118,7 +4158,7 @@ CRASHES = {
 def test_a_script_that_crashes_or_says_nothing_clear_runs_the_tests(
     case: str, tmp_path: Path
 ) -> None:
-    ran, _ = _compare(tmp_path, "ha", "4", FREEZE["ha"], script=CRASHES[case])
+    ran, _ = _compare(tmp_path, "ha", LAST_PART, FREEZE["ha"], script=CRASHES[case])
     assert ran.code == 0, ran.text
     assert ran.output_text.splitlines() == ["same=false"], case
 
@@ -4195,12 +4235,12 @@ def _run_tests_step(
 
 
 @pytest.mark.parametrize("group", CI_GROUPS)
-@pytest.mark.parametrize("part", ["core", "2", CI_PARTS[-1]])
+@pytest.mark.parametrize("part", ["core", CI_PARTS[1], LAST_PART])
 def test_a_failing_test_run_fails_its_step_and_leaves_no_coverage_for_the_gathering(
     group: str, part: str, tmp_path: Path
 ) -> None:
     """The tests step: the core runs ``tests/core`` with no ``--part``; any other part takes its
-    K/N from the script — ``6/6`` for the last — and leaves its record beside its coverage; a
+    K/N from the script — ``N/N`` for the last — and leaves its record beside its coverage; a
     test run that fails fails the step and leaves no coverage for the gathering."""
     tests = _tests_step(_job("parts"))
     ok, box, calls = _run_tests_step(tmp_path / "ok", tests, group, part)
@@ -4228,7 +4268,7 @@ def test_a_failing_test_run_fails_its_step_and_leaves_no_coverage_for_the_gather
     assert not _wants(upload.get("if"), {}, failed=True)
 
 
-@pytest.mark.parametrize("part", [CI_BEYOND, "0", "", "1/6", "core2"])
+@pytest.mark.parametrize("part", [CI_BEYOND, "0", "", f"1/{PART_COUNT}", "core2"])
 def test_a_part_the_script_does_not_hold_stops_the_tests_step_before_pytest(
     part: str, tmp_path: Path
 ) -> None:
@@ -4281,15 +4321,21 @@ def test_the_records_the_tests_steps_leave_pass_the_gathering(group: str, tmp_pa
     "edit",
     [
         pytest.param({"mode": "missing"}, id="the-last-record-missing"),
-        pytest.param({"mode": "named", "named": f"{CI_PARTS[-1]}/4"}, id="the-last-record-6-of-4"),
-        pytest.param({"mode": "named", "named": f"{CI_PARTS[-1]}/8"}, id="the-last-record-6-of-8"),
+        pytest.param(
+            {"mode": "named", "named": f"{LAST_PART}/{PART_COUNT - 1}"}, id="the-last-record-N-1"
+        ),
+        pytest.param(
+            {"mode": "named", "named": f"{LAST_PART}/{PART_COUNT + 1}"}, id="the-last-record-N+1"
+        ),
     ],
 )
 def test_a_record_missing_or_at_another_n_fails_the_gathering(
     edit: dict[str, str], tmp_path: Path
 ) -> None:
-    """Negative: the last part's tests step leaves no record, or one naming ``6/4`` (a command
-    at four) or ``6/8`` → the version fails: never ``tested``, so no floor and no marker."""
+    """Negative: the last part's tests step leaves no record, or one naming ``N/(N-1)`` (a
+    command at one part fewer) or ``N/(N+1)`` → the version fails: never ``tested``, so no floor
+    and no marker."""
+    assert edit.get("named") != f"{LAST_PART}/{PART_COUNT}"  # not the good record
     files = _gathered_from_the_tests_steps(tmp_path / "parts", "ha", {CI_PARTS[-1]: edit})
     failed, outputs, text = _version_job(tmp_path / "job", "ha", files)
     assert failed, text
@@ -4310,8 +4356,8 @@ def _early_check(root: Path, job_id: str, part: str, **edit: str) -> tuple[_Ran,
     return ran, _run(box, check, _ctx(part=part), tag="check")
 
 
-@pytest.mark.parametrize("job_id", ["latest-vtherm-api", "latest-vt-smartpi"])
-@pytest.mark.parametrize("part", ["1", CI_PARTS[-1]])
+@pytest.mark.parametrize("job_id", ["latest-vtherm-api", "latest-vt"])
+@pytest.mark.parametrize("part", ["1", LAST_PART])
 def test_an_early_warning_checks_its_own_record(job_id: str, part: str, tmp_path: Path) -> None:
     """Positive: the part's record is good → the tests step and the check pass."""
     ran, check = _early_check(tmp_path, job_id, part)
@@ -4320,67 +4366,53 @@ def test_an_early_warning_checks_its_own_record(job_id: str, part: str, tmp_path
     assert check.code == 0, check.text
 
 
-@pytest.mark.parametrize("job_id", ["latest-vtherm-api", "latest-vt-smartpi"])
+@pytest.mark.parametrize("job_id", ["latest-vtherm-api", "latest-vt"])
 def test_an_early_warning_runs_no_check_in_its_core_part(job_id: str, tmp_path: Path) -> None:
     ran, check = _early_check(tmp_path, job_id, "core")
     assert ran.code == 0, ran.text
     assert check is None
 
 
-@pytest.mark.parametrize("job_id", ["latest-vtherm-api", "latest-vt-smartpi"])
+@pytest.mark.parametrize("job_id", ["latest-vtherm-api", "latest-vt"])
 @pytest.mark.parametrize(
     "edit",
     [
         pytest.param({"mode": "missing"}, id="record-missing"),
-        pytest.param({"mode": "named", "named": f"{CI_PARTS[-1]}/4"}, id="record-6-of-4"),
-        pytest.param({"mode": "named", "named": "5/6"}, id="record-of-another-part"),
+        pytest.param(
+            {"mode": "named", "named": f"{LAST_PART}/{PART_COUNT - 1}"}, id="record-at-N-1"
+        ),
+        pytest.param(
+            {"mode": "named", "named": f"{LAST_PART}/{PART_COUNT + 1}"}, id="record-at-N+1"
+        ),
+        pytest.param(
+            {"mode": "named", "named": f"{PART_COUNT - 1}/{PART_COUNT}"},
+            id="record-of-another-part",
+        ),
     ],
 )
 def test_an_early_warning_whose_record_does_not_hold_fails(
     job_id: str, edit: dict[str, str], tmp_path: Path
 ) -> None:
-    """Negative: the record missing, naming ``6/4`` or another part → the check fails the job."""
-    ran, check = _early_check(tmp_path, job_id, CI_PARTS[-1], **edit)
+    """Negative: the record missing, naming another N or another part → the check fails the
+    job."""
+    assert edit.get("named", "") != f"{LAST_PART}/{PART_COUNT}"
+    ran, check = _early_check(tmp_path, job_id, LAST_PART, **edit)
     assert ran.code == 0, ran.text
     assert check is not None
     assert check.code != 0, check.text
 
 
-# --- the page's two jobs ---------------------------------------------------------------------
+# --- the marker's own output ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("role", ["page", "browser"])
-def test_the_page_jobs_skip_every_step_but_the_summary_on_marker_ok_alone(role: str) -> None:
-    """The page's packages come from the lock file with its checksums, part of the tree, so on
-    an accepted marker the job says so and skips the rest; anything but ``true`` runs it all."""
-    job = _job(role)
+def test_the_marker_is_written_from_the_output_the_parts_skip_on() -> None:
+    """The very output the parts skip their steps on (``marker_ok``) is the one the marker's
+    writer is given, so a marker is never made on an accepted marker's say-so alone."""
     key = f"needs.{_ids()['select']}.outputs.marker_ok"
-    summary = _step_running(job, "GITHUB_STEP_SUMMARY")
-    for step in job["steps"]:
-        for failed in (False, True):
-            assert not _wants(step.get("if"), {key: "true"}, failed=failed) or step is summary
-        for value in ("false", "", None, "maybe", "0", "yes"):
-            assert _wants(step.get("if"), {key: value}) == (step is not summary), (
-                step.get("name"),
-                value,
-            )
-    marker = _job("marker")
-    expression = _step_running(marker, "ci_select.py write-marker")["env"]["MARKER_OK"]
-    assert expression.strip() == f"${{{{ {key} }}}}"  # the very output these jobs skip on
-
-
-@pytest.mark.parametrize("role", ["page", "browser"])
-def test_the_page_jobs_say_which_run_they_rely_on(role: str, tmp_path: Path) -> None:
-    box = _box(tmp_path)
-    step = _step_running(_job(role), "GITHUB_STEP_SUMMARY")
-    context = _ctx(
-        select={"marker_ok": "true", "marker_run": MARKER_RUN, "marker_evidence_date": STARTED},
-        **{"github.workspace": str(box)},
-    )
-    ran = _run(box, step, context)
-    assert ran.code == 0, ran.text
-    assert f"/actions/runs/{MARKER_RUN}" in ran.summary
-    assert STARTED in ran.summary
+    expression = _step_running(_job("marker"), "ci_select.py write-marker")["env"]["MARKER_OK"]
+    assert expression.strip() == f"${{{{ {key} }}}}"
+    compare = _compare_step()
+    assert str(compare["env"]["MARKER_OK"]).strip() == f"${{{{ {key} }}}}"
 
 
 # --- the two jobs per version ---------------------------------------------------------------
@@ -4464,9 +4496,7 @@ def test_the_per_version_job_downloads_its_versions_parts_into_a_folder_of_its_o
         assert str(env[name]).strip() == f"${{{{ needs.{select}.outputs.{output} }}}}", name
     results = {str(v).strip() for k, v in env.items() if k not in MARKER_ENV}
     ids = _ids()
-    assert results >= {
-        f"${{{{ needs.{ids[r]}.result }}}}" for r in ("parts", "page", "browser")
-    } | {"${{ matrix.group }}"}
+    assert results >= {f"${{{{ needs.{ids['parts']}.result }}}}", "${{ matrix.group }}"}
 
 
 def test_the_floors_of_each_version_are_checked_only_where_its_parts_all_tested() -> None:
@@ -4523,7 +4553,7 @@ def test_a_run_of_documents_only_passes_with_nothing_downloaded(group: str, tmp_
         tmp_path,
         group,
         None,
-        results={"parts": "skipped", "page": "skipped", "browser": "skipped"},
+        results={"parts": "skipped"},
         select={"documents_only": "true", "run": "false"},
     )
     assert not failed, text
@@ -4533,7 +4563,7 @@ def test_a_run_of_documents_only_passes_with_nothing_downloaded(group: str, tmp_
 BAD_RESULTS = ("failure", "cancelled", "skipped", "")
 
 
-@pytest.mark.parametrize("which", ["parts", "page", "browser"])
+@pytest.mark.parametrize("which", ["parts"])
 @pytest.mark.parametrize("result", BAD_RESULTS)
 @pytest.mark.parametrize("kind", ["tested", "confirmed"])
 def test_a_job_that_did_not_pass_fails_the_version_though_every_parts_files_are_there(
@@ -4541,7 +4571,7 @@ def test_a_job_that_did_not_pass_fails_the_version_though_every_parts_files_are_
 ) -> None:
     """Artifacts stay with a run across its attempts: after a re-run a part that failed before
     its upload leaves its first attempt's file, and the files alone could pass with the parts
-    red. The parts', the page's and the browser's results are read first, in every case."""
+    red. The parts' result is read first, in every case."""
     files = _tested_files("ha") if kind == "tested" else _confirmed_files("ha")
     failed, outputs, text = _version_job(
         tmp_path, "ha", files, results={which: result}, select=_marker_select()
@@ -4551,13 +4581,13 @@ def test_a_job_that_did_not_pass_fails_the_version_though_every_parts_files_are_
     assert "Traceback" not in text
 
 
-@pytest.mark.parametrize("which", ["parts", "page", "browser"])
+@pytest.mark.parametrize("which", ["parts"])
 def test_a_job_that_did_not_pass_fails_the_version_in_the_mixed_case_too(
     which: str, tmp_path: Path
 ) -> None:
     files = {
-        **_tested_files("ha", ("core", "1", "2")),
-        **_confirmed_files("ha", CI_PARTS[3:]),
+        **_tested_files("ha", CI_PARTS[:-1]),
+        **_confirmed_files("ha", CI_PARTS[-1:]),
     }
     failed, _, text = _version_job(
         tmp_path, "ha", files, results={which: "failure"}, select=_marker_select()
@@ -4565,16 +4595,33 @@ def test_a_job_that_did_not_pass_fails_the_version_in_the_mixed_case_too(
     assert failed, text
 
 
+def _mixed_splits() -> list[tuple[tuple[str, ...], tuple[str, ...]]]:
+    """Every way the parts (the core included) can split into the ones that tested and the ones
+    that confirmed, each side holding at least one: with two parts and the core, six splits."""
+    splits = []
+    for size in range(1, len(CI_PARTS)):
+        for tested in combinations(CI_PARTS, size):
+            splits.append((tested, tuple(p for p in CI_PARTS if p not in tested)))
+    return splits
+
+
 @pytest.mark.parametrize("group", CI_GROUPS)
+@pytest.mark.parametrize(
+    ("tested", "confirmed"), _mixed_splits(), ids=lambda parts: "+".join(parts) or "-"
+)
 def test_parts_that_tested_and_parts_that_confirmed_fail_asking_for_a_rerun(
-    group: str, tmp_path: Path
+    group: str, tested: tuple[str, ...], confirmed: tuple[str, ...], tmp_path: Path
 ) -> None:
     """A package released in the seconds while the jobs were starting: a re-run of the failed
-    jobs alone would find the same mix, so the message says to re-run all jobs."""
-    files = {
-        **_tested_files(group, ("core", "1", "2")),
-        **_confirmed_files(group, CI_PARTS[3:]),
-    }
+    jobs alone would find the same mix, so the message says to re-run all jobs. Every split of
+    the parts into the tested and the confirmed — one part tested and the rest confirmed, one
+    confirmed and the rest tested, the core on either side — is the mixed case."""
+    assert tested
+    assert confirmed
+    assert sorted(tested + confirmed) == sorted(CI_PARTS)
+    files = {**_tested_files(group, tested), **_confirmed_files(group, confirmed)}
+    assert files != _tested_files(group)
+    assert files != _confirmed_files(group)
     failed, outputs, text = _version_job(tmp_path, group, files, select=_marker_select())
     assert failed
     assert outputs.get("case") == "mixed"
@@ -4585,7 +4632,7 @@ def _without(files: dict[str, str], name: str) -> dict[str, str]:
     return {k: v for k, v in files.items() if k != name}
 
 
-_LAST = CI_PARTS[-1]
+_LAST = LAST_PART
 
 
 def _records_at(group: str, count: int) -> dict[str, str]:
@@ -4598,53 +4645,87 @@ def _records_at(group: str, count: int) -> dict[str, str]:
     }
 
 
-def _four_part_run(group: str) -> dict[str, str]:
-    """The files of a run at four parts only — core and 1–4 tested, their records at ``K/4`` —
-    under six-part PARTS: parts 5 and 6 never ran."""
-    files = _tested_files(group, CI_PARTS[:5])
-    files.update({k: v for k, v in _records_at(group, 4).items() if k in files})
+def _one_part_short_run(group: str) -> dict[str, str]:
+    """The files of a run at one part fewer than ``PARTS`` — the core and every dealt part but
+    the last tested, their records at ``K/(N-1)`` — as if the workflow ran at N − 1: the last
+    part never ran."""
+    files = _tested_files(group, CI_PARTS[:-1])
+    files.update({k: v for k, v in _records_at(group, PART_COUNT - 1).items() if k in files})
+    return files
+
+
+def _swapped_records(group: str) -> dict[str, str]:
+    """The first and the last dealt part's records, each in the other's file: both whole, their
+    shares adding up, the names the wrong way round."""
+    first, last = CI_DEALT[0], CI_DEALT[-1]
+    files = _tested_files(group)
+    one, other = files[f"record.{group}-{first}.json"], files[f"record.{group}-{last}.json"]
+    assert one != other  # nothing swapped otherwise
+    files[f"record.{group}-{first}.json"], files[f"record.{group}-{last}.json"] = other, one
     return files
 
 
 WRONG_FILES: dict[str, Any] = {
     "one part fewer tested, the last missing": lambda g: _tested_files(g, CI_PARTS[:-1]),
     "one part fewer confirmed, the last missing": lambda g: _confirmed_files(g, CI_PARTS[:-1]),
-    "a four-part run's files only, tested": _four_part_run,
-    "a four-part run's files only, confirmed": lambda g: _confirmed_files(g, CI_PARTS[:5]),
-    "every record at four": lambda g: {**_tested_files(g), **_records_at(g, 4)},
-    "every record at eight": lambda g: {**_tested_files(g), **_records_at(g, 8)},
+    "a run at one part fewer, its files only, tested": _one_part_short_run,
+    "every record at N - 1": lambda g: {**_tested_files(g), **_records_at(g, PART_COUNT - 1)},
+    "every record at N + 1": lambda g: {**_tested_files(g), **_records_at(g, PART_COUNT + 1)},
+    "one record at N + 1": lambda g: {
+        **_tested_files(g),
+        f"record.{g}-{CI_DEALT[0]}.json": _part_record_text(
+            CI_DEALT[0],
+            spec=f"{CI_DEALT[0]}/{PART_COUNT + 1}",
+            kept=_kept_of(int(CI_DEALT[0]), PART_COUNT + 1),
+        ),
+    },
+    "one record at N - 1": lambda g: {
+        **_tested_files(g),
+        f"record.{g}-{_LAST}.json": _part_record_text(
+            _LAST,
+            spec=f"{_LAST}/{PART_COUNT - 1}",
+            kept=_kept_of(int(_LAST), PART_COUNT - 1),
+        ),
+    },
+    "two records swapped": _swapped_records,
     "the last record missing": lambda g: _without(_tested_files(g), f"record.{g}-{_LAST}.json"),
+    "the first record missing": lambda g: _without(
+        _tested_files(g), f"record.{g}-{CI_DEALT[0]}.json"
+    ),
     "no record at all": lambda g: {
         k: v for k, v in _tested_files(g).items() if not k.startswith("record.")
     },
-    "the last record at four": lambda g: {
+    "the last record at N - 1": lambda g: {
         **_tested_files(g),
-        f"record.{g}-{_LAST}.json": _part_record_text(_LAST, spec=f"{_LAST}/4"),
+        f"record.{g}-{_LAST}.json": _part_record_text(_LAST, spec=f"{_LAST}/{PART_COUNT - 1}"),
     },
     "a record of another part": lambda g: {
         **_tested_files(g),
-        f"record.{g}-2.json": _part_record_text("3"),
+        f"record.{g}-{_LAST}.json": _part_record_text(CI_DEALT[0]),
     },
-    "a record that is no JSON": lambda g: {**_tested_files(g), f"record.{g}-2.json": "not json"},
+    "a record that is no JSON": lambda g: {
+        **_tested_files(g),
+        f"record.{g}-{_LAST}.json": "not json",
+    },
     "a record whose kept do not add up": lambda g: {
         **_tested_files(g),
-        f"record.{g}-2.json": _part_record_text("2", kept=0),
+        f"record.{g}-{_LAST}.json": _part_record_text(_LAST, kept=0),
     },
     "a record whose collected differs": lambda g: {
         **_tested_files(g),
-        f"record.{g}-2.json": _part_record_text("2", collected=CI_COLLECTED + 1),
+        f"record.{g}-{_LAST}.json": _part_record_text(_LAST, collected=CI_COLLECTED + 1),
     },
     "a record beside a confirmed part": lambda g: {
         **_confirmed_files(g),
-        f"record.{g}-2.json": _part_record_text("2"),
+        f"record.{g}-{_LAST}.json": _part_record_text(_LAST),
     },
     "a record for the core": lambda g: {
         **_tested_files(g),
-        f"record.{g}-core.json": _part_record_text("1"),
+        f"record.{g}-core.json": _part_record_text(CI_DEALT[0]),
     },
     "a record beyond the count": lambda g: {
         **_tested_files(g),
-        f"record.{g}-{CI_BEYOND}.json": _part_record_text("1"),
+        f"record.{g}-{CI_BEYOND}.json": _part_record_text(CI_DEALT[0]),
     },
     "a record of the other version": lambda g: {
         **_tested_files(g),
@@ -4653,7 +4734,7 @@ WRONG_FILES: dict[str, Any] = {
     "no file at all": lambda g: {},
     "a part both tested and confirmed": lambda g: {
         **_tested_files(g),
-        f"confirmed.{g}-1": _confirmed_text(g, "1"),
+        f"confirmed.{g}-{CI_DEALT[0]}": _confirmed_text(g, CI_DEALT[0]),
     },
     "a confirmed file naming another run": lambda g: {
         **_confirmed_files(g, CI_PARTS[:-1]),
@@ -4683,14 +4764,14 @@ WRONG_FILES: dict[str, Any] = {
     },
     "a list of the other version": lambda g: {
         **_tested_files(g),
-        f"installed.{'ha-minimum' if g == 'ha' else 'ha'}-2.txt": _installed_text(
-            "ha-minimum" if g == "ha" else "ha", "2", CI_LISTS["ha"]
+        f"installed.{'ha-minimum' if g == 'ha' else 'ha'}-{_LAST}.txt": _installed_text(
+            "ha-minimum" if g == "ha" else "ha", _LAST, CI_LISTS["ha"]
         ),
     },
     "a confirmed file of the other version, every part tested": lambda g: {
         **_tested_files(g),
-        f"confirmed.{'ha-minimum' if g == 'ha' else 'ha'}-3": _confirmed_text(
-            "ha-minimum" if g == "ha" else "ha", "3"
+        f"confirmed.{'ha-minimum' if g == 'ha' else 'ha'}-{_LAST}": _confirmed_text(
+            "ha-minimum" if g == "ha" else "ha", _LAST
         ),
     },
     "a coverage file of another part": lambda g: {
@@ -4706,6 +4787,17 @@ WRONG_FILES: dict[str, Any] = {
         f"confirmed.{g}-x": _confirmed_text(g, "x"),
     },
 }
+
+
+@pytest.mark.parametrize("case", sorted(WRONG_FILES))
+@pytest.mark.parametrize("group", CI_GROUPS)
+def test_every_wrong_set_of_files_really_differs_from_the_good_ones(group: str, case: str) -> None:
+    """With two parts a slice, a "last" and an "N - 1" can coincide with the good set and a case
+    then tests nothing: every changed set is asserted to differ from both good ones, the parts
+    that tested and the parts that confirmed (their files themselves are tested to pass)."""
+    wrong = WRONG_FILES[case](group)
+    assert wrong != _tested_files(group), case
+    assert wrong != _confirmed_files(group), case
 
 
 @pytest.mark.parametrize("case", sorted(WRONG_FILES))
@@ -4775,7 +4867,7 @@ SELECTION_FAILS: dict[str, Any] = {
         {},
         dict.fromkeys(("documents_only", "documents", "refused", "run"), ""),
     ),
-    # W49: the lane is the fourth output; exactly one of the four is true.
+    # The lane is the fourth output; exactly one of the four is true.
     "the lane and run": ({}, {"documents": "true"}),
     "the lane and documents only": (
         {},
@@ -4826,11 +4918,11 @@ def test_the_full_set_reads_each_jobs_own_result_and_lists_the_matrix_job() -> N
     ids = _ids()
     step = _step_running(job, "ci_select.py verdict")
     values = {str(v).strip() for v in step["env"].values()}
-    for role in ("select", "parts", "page", "browser", "versions"):
+    for role in ("select", "parts", "versions"):
         assert f"${{{{ needs.{ids[role]}.result }}}}" in values, role
     for output in ("documents_only", "documents", "refused", "run"):
         assert f"${{{{ needs.{ids['select']}.outputs.{output} }}}}" in values
-    assert "${{ needs.documents.result }}" in values  # W49: the lane's job, by its id
+    assert "${{ needs.documents.result }}" in values  # the lane's job, by its id
     assert ids["versions"] in _needs(job)
     assert job["steps"][0]["uses"].startswith("actions/checkout@")
 
@@ -4852,24 +4944,18 @@ def test_the_full_set_passes_for_documents_only_whatever_the_skipped_jobs_say(
     ran = _full_set(
         tmp_path,
         select=select,
-        results={
-            "parts": "skipped",
-            "page": "skipped",
-            "browser": "skipped",
-            "versions": "success",
-        },
+        results={"parts": "skipped", "versions": "success"},
     )
     assert ran.code == 0, ran.text
 
 
-@pytest.mark.parametrize("which", ["parts", "page", "browser", "versions"])
+@pytest.mark.parametrize("which", ["parts", "versions"])
 @pytest.mark.parametrize("result", BAD_RESULTS)
 def test_the_full_set_fails_unless_each_job_it_judges_is_success(
     which: str, result: str, tmp_path: Path
 ) -> None:
-    """With ``run`` every one of the parts, the page, the browser and the per-version jobs must be
-    ``success``; the per-version jobs are one matrix job, whose result is not ``success`` where
-    either version's job is not."""
+    """With ``run`` the parts and the per-version jobs must be ``success``; the per-version jobs
+    are one matrix job, whose result is not ``success`` where either version's job is not."""
     ran = _full_set(tmp_path, results={which: result})
     assert ran.code != 0, ran.text
     assert "Traceback" not in ran.text
@@ -4894,19 +4980,18 @@ def test_the_full_set_fails_for_documents_only_where_the_selection_failed(tmp_pa
     assert ran.code != 0, ran.text
 
 
-# --- the lane for documents alone (W49.3, plan-w49-documents-lane.md) ---------------------------
+# --- the lane for documents alone ---------------------------------------------------------------
 #
-# Written from the plan's "The forms, pinned for the writers" and "The wiring", not from the
-# workflow: the job's id, name, ``needs``, ``if``, time limit, steps, the ``env`` names and the
-# options of ``gate`` and ``verdict`` are the ones that paragraph fixes. What the lane's run must
-# not do is asserted as plainly as what it does: it starts no part, no page, no browser, no marker
-# and no early warning, writes and uploads nothing, and the required check passes only where the
-# job ``documents`` did.
+# Written from the plan's §5.4 and ``CONTRIBUTING.md``, "Checks", not from the workflow: the job's
+# id, name, ``needs``, ``if``, time limit, steps, the ``env`` names and the options of ``gate`` and
+# ``verdict`` are the ones those fix. What the lane's run must not do is asserted as plainly as
+# what it does: it starts no part, no marker and no early warning, writes and uploads nothing, and
+# the required check passes only where the job ``documents`` did.
 
 DOCUMENTS_JOB = "documents"
 LANE_NAME = "Documents' tests – not the full set"
 LANE_SELECT = {"documents": "true", "run": "false"}  # a lane run's selection
-LANE_RESULTS = {"parts": "skipped", "page": "skipped", "browser": "skipped", "documents": "success"}
+LANE_RESULTS = {"parts": "skipped", "documents": "success"}
 FOUR_OUTPUTS = ("documents_only", "documents", "refused", "run")
 # Every way the four outputs are not exactly one true: two or more true, and none.
 NOT_ONE_TRUE: list[tuple[str, ...]] = [
@@ -4917,7 +5002,7 @@ NOT_ONE_TRUE: list[tuple[str, ...]] = [
 
 def _lane() -> dict[str, Any]:
     jobs = _tests_yml()["jobs"]
-    assert DOCUMENTS_JOB in jobs, "tests.yml has no job `documents` (W49.4)"
+    assert DOCUMENTS_JOB in jobs, "tests.yml has no job `documents`"
     job: dict[str, Any] = jobs[DOCUMENTS_JOB]
     return job
 
@@ -4982,7 +5067,7 @@ def test_the_lane_job_checks_out_sets_up_the_environment_and_runs_one_step_of_te
     assert len(steps) == 3
     assert steps[0]["uses"].startswith("actions/checkout@")
     assert steps[1]["uses"] == "./.github/actions/test-env"
-    assert steps[1]["with"] == {"group": "ha"}  # the supported version; the pinned VT and SmartPI
+    assert steps[1]["with"] == {"group": "ha"}  # the supported version; the pinned VT
     assert steps[2] == _lane_tests_step()
     for step in steps:
         assert "if" not in step, step
@@ -5051,9 +5136,7 @@ def _lane_run(
 
 
 LANE_LIST = (
-    "tests/test_docs.py\n"
-    "tests/integration/test_guide_hot_water.py\n"
-    "tests/test_release.py::test_the_changelog_is_ready_for_the_next_release\n"
+    "tests/test_docs.py\ntests/test_release.py::test_the_changelog_is_ready_for_the_next_release\n"
 )
 
 
@@ -5101,7 +5184,7 @@ def test_the_lane_job_uploads_nothing_writes_no_marker_measures_nothing_and_has_
     assert not re.search(r"--cov|coverage|--durations|--part\b", dump, re.I)  # no measure, no split
     assert "strategy" not in job
     assert "matrix" not in dump
-    assert "no:homeassistant" not in dump  # the shared conftest needs Home Assistant (fact 11)
+    assert "no:homeassistant" not in dump  # the shared conftest needs Home Assistant
     assert not re.search(r"github\.token|secrets\.|GH_TOKEN|GITHUB_TOKEN|github-token", dump)
     assert not re.search(r"\bgh\s+api\b|\bcurl\b", dump)  # no network read of its own
 
@@ -5125,9 +5208,9 @@ def test_the_full_set_waits_for_the_lane_and_stays_the_required_check() -> None:
     always (a skipped lane job is its normal state), and keeps the name the rulesets require."""
     job = _job("full_set")
     ids = _ids()
-    assert set(_needs(job)) >= {
-        ids[role] for role in ("select", "parts", "page", "browser", "versions")
-    } | {DOCUMENTS_JOB}
+    assert set(_needs(job)) >= {ids[role] for role in ("select", "parts", "versions")} | {
+        DOCUMENTS_JOB
+    }
     assert job["name"] == "Tests – full set"
     assert job["name"].encode() == b"Tests \xe2\x80\x93 full set"
     assert str(job["if"]).strip() == "always()"
@@ -5159,7 +5242,7 @@ def test_the_per_version_gate_and_the_verdict_are_given_the_lane() -> None:
     assert "DOCUMENTS_RESULT" not in gate["env"]  # the gate reads the selection, not the lane
 
 
-@pytest.mark.parametrize("role", ["parts", "page", "browser"])
+@pytest.mark.parametrize("role", ["parts"])
 def test_the_jobs_that_test_keep_their_condition_on_run_so_a_lane_run_starts_none(
     role: str,
 ) -> None:
@@ -5179,7 +5262,7 @@ def test_the_marker_keeps_its_condition_on_run_so_a_lane_run_writes_none() -> No
     # Whatever the other jobs report, a run of the lane writes no marker.
     for results in (
         {},
-        {"parts": "skipped", "page": "skipped", "browser": "skipped", "documents": "success"},
+        {"parts": "skipped", "documents": "success"},
         {"parts": "success", "full_set": "success", "documents": "success"},
     ):
         assert not _wants(job["if"], _ctx(select=LANE_SELECT, results=results)), results
@@ -5194,7 +5277,7 @@ def test_the_comparison_job_does_not_run_in_a_lane_run(
 ) -> None:
     """The early warnings start only where ``run`` is true and a marker was accepted (or into
     ``main``, by hand, on the schedule): a lane run is none of these, so its comparison job — and
-    the three early warnings that wait for it — are skipped."""
+    the two early warnings that wait for it — are skipped."""
     job = _job("upstream")
     assert "needs.select.outputs.run == 'true'" in " ".join(str(job["if"]).split())
     context = _ctx(
@@ -5204,7 +5287,7 @@ def test_the_comparison_job_does_not_run_in_a_lane_run(
     assert not _wants(job["if"], context)
 
 
-@pytest.mark.parametrize("name", ["vtherm_api", "vt_smartpi", "dashboard_sdk"])
+@pytest.mark.parametrize("name", ["vtherm_api", "vt"])
 def test_no_early_warning_needs_reads_or_waits_for_the_lane(name: str) -> None:
     job = _tests_yml()["jobs"][_early_ids()[name]]
     upstream = _ids()["upstream"]
@@ -5216,7 +5299,7 @@ def test_no_early_warning_needs_reads_or_waits_for_the_lane(name: str) -> None:
     assert not _wants(job["if"], {key: None, f"needs.{upstream}.result": "skipped"})
 
 
-@pytest.mark.parametrize("role", ["select", "parts", "page", "browser", "upstream"])
+@pytest.mark.parametrize("role", ["select", "parts", "upstream"])
 def test_no_job_that_decides_what_runs_waits_for_the_lane(role: str) -> None:
     assert DOCUMENTS_JOB not in _needs(_job(role))
 
@@ -5236,8 +5319,8 @@ def test_a_lane_run_starts_exactly_the_selection_the_lane_and_the_two_required_j
 ) -> None:
     """Every job's own condition, read as GitHub reads it, for the selection of a lane run: the
     four that start are the selection, the lane's job, the per-version jobs (which pass at once)
-    and the required check. The parts, the page, the browser, the marker, the comparison and the
-    early warnings do not."""
+    and the required check. The parts, the marker, the comparison and the early warnings do
+    not."""
     ids = _ids()
     context = _ctx(
         select=LANE_SELECT,
@@ -5297,7 +5380,7 @@ def test_the_full_set_fails_for_a_refusal_whatever_the_lane_says(tmp_path: Path)
     assert ran.code != 0, ran.text
 
 
-@pytest.mark.parametrize("which", ["parts", "page", "browser", "versions"])
+@pytest.mark.parametrize("which", ["parts", "versions"])
 @pytest.mark.parametrize("result", BAD_RESULTS)
 def test_a_whole_run_with_one_job_not_success_fails_though_the_lane_job_says_success(
     which: str, result: str, tmp_path: Path
@@ -5318,7 +5401,7 @@ def test_pictures_alone_still_pass_with_the_lane_job_skipped(tmp_path: Path) -> 
     ran = _full_set(
         tmp_path,
         select={"documents_only": "true", "run": "false"},
-        results={"parts": "skipped", "page": "skipped", "browser": "skipped"},
+        results={"parts": "skipped"},
     )
     assert ran.code == 0, ran.text
     assert "documents' tests passed" not in ran.text  # pictures alone ran no test
@@ -5495,8 +5578,9 @@ def test_the_marker_is_written_where_every_python_job_tested_and_passed(tmp_path
 def test_the_evidence_date_of_a_marker_made_on_an_accepted_one_is_the_accepted_ones(
     tmp_path: Path,
 ) -> None:
-    """Where the page's jobs only confirmed, so the 7 days never begin anew for what was only
-    confirmed; the Python jobs all tested."""
+    """Beside an accepted marker the new one carries that marker's date, so the 7 days (counted
+    from the evidence) never begin anew for what was only confirmed; the Python jobs all
+    tested."""
     select = {
         "marker_ok": "true",
         "marker_run": MARKER_RUN,
@@ -5514,54 +5598,74 @@ NO_MARKER = {
         **{
             k: v
             for k, v in _both_tested().items()
-            if k not in ("coverage.ha-2", "installed.ha-2.txt", "record.ha-2.json")
+            if k
+            not in (
+                f"coverage.ha-{_LAST}",
+                f"installed.ha-{_LAST}.txt",
+                f"record.ha-{_LAST}.json",
+            )
         },
-        **_confirmed_files("ha", ("2",)),
+        **_confirmed_files("ha", (_LAST,)),
     },
     "a confirmed file beside a part that tested": lambda: {
         **_both_tested(),
-        **_confirmed_files("ha-minimum", ("2",)),
+        **_confirmed_files("ha-minimum", (_LAST,)),
     },
     "a whole version confirmed": lambda: {**_confirmed_files("ha"), **_tested_files("ha-minimum")},
     "everything confirmed": lambda: {**_confirmed_files("ha"), **_confirmed_files("ha-minimum")},
-    "a list missing": lambda: _without(_both_tested(), "installed.ha-3.txt"),
+    "a list missing": lambda: _without(_both_tested(), f"installed.ha-{CI_DEALT[0]}.txt"),
     "a part missing": lambda: {
         **_tested_files("ha"),
         **_tested_files("ha-minimum", CI_PARTS[:-1]),
     },
     "the last part's record missing": lambda: _without(
-        _both_tested(), f"record.ha-minimum-{CI_PARTS[-1]}.json"
+        _both_tested(), f"record.ha-minimum-{_LAST}.json"
     ),
-    "a four-part run's files in one version": lambda: {
+    "the files of a run at N - 1 in one version": lambda: {
         **_tested_files("ha"),
-        **_four_part_run("ha-minimum"),
+        **_one_part_short_run("ha-minimum"),
     },
-    "every record at four": lambda: {**_both_tested(), **_records_at("ha", 4)},
-    "every record at eight": lambda: {**_both_tested(), **_records_at("ha-minimum", 8)},
+    "every record at N - 1": lambda: {**_both_tested(), **_records_at("ha", PART_COUNT - 1)},
+    "every record at N + 1": lambda: {
+        **_both_tested(),
+        **_records_at("ha-minimum", PART_COUNT + 1),
+    },
+    "two records swapped": lambda: {**_both_tested(), **_swapped_records("ha")},
     "the kept not adding up": lambda: {
         **_both_tested(),
-        "record.ha-3.json": _part_record_text("3", kept=_kept_of(3, 6) + 1),
+        f"record.ha-{_LAST}.json": _part_record_text(
+            _LAST, kept=_kept_of(int(_LAST), PART_COUNT) + 1
+        ),
     },
-    "a record that is cut": lambda: {**_both_tested(), "record.ha-1.json": "{"},
+    "a record that is cut": lambda: {**_both_tested(), f"record.ha-{CI_DEALT[0]}.json": "{"},
     "no file at all": lambda: {},
-    "a list that is empty": lambda: {**_both_tested(), "installed.ha-1.txt": ""},
+    "a list that is empty": lambda: {**_both_tested(), f"installed.ha-{CI_DEALT[0]}.txt": ""},
     "a list whose digest is not its own": lambda: {
         **_both_tested(),
-        "installed.ha-1.txt": _installed_text("ha", "1", CI_LISTS["ha"], digest="0" * 64),
+        f"installed.ha-{CI_DEALT[0]}.txt": _installed_text(
+            "ha", CI_DEALT[0], CI_LISTS["ha"], digest="0" * 64
+        ),
     },
     "a version whose parts disagree": lambda: {
         **_both_tested(),
-        "installed.ha-2.txt": _installed_text("ha", "2", [*CI_LISTS["ha"], "zeta==1"]),
+        f"installed.ha-{_LAST}.txt": _installed_text("ha", _LAST, [*CI_LISTS["ha"], "zeta==1"]),
     },
     "the other version's list in a part": lambda: {
         **_both_tested(),
-        "installed.ha-minimum-4.txt": _installed_text("ha-minimum", "4", CI_LISTS["ha"]),
+        f"installed.ha-minimum-{_LAST}.txt": _installed_text("ha-minimum", _LAST, CI_LISTS["ha"]),
     },
     "a list in the wrong group": lambda: {
         **_both_tested(),
-        "installed.ha-2.txt": _installed_text("ha-minimum", "2", CI_LISTS["ha"]),
+        f"installed.ha-{_LAST}.txt": _installed_text("ha-minimum", _LAST, CI_LISTS["ha"]),
     },
 }
+
+
+@pytest.mark.parametrize("case", sorted(NO_MARKER))
+def test_every_no_marker_case_really_differs_from_the_good_files(case: str) -> None:
+    """With two parts "the last" and "N - 1" can coincide with the good set: every case is
+    asserted to change the files the marker's writer gets (the good ones pass, tested above)."""
+    assert NO_MARKER[case]() != _both_tested(), case
 
 
 @pytest.mark.parametrize("case", sorted(NO_MARKER))
@@ -5576,7 +5680,7 @@ def test_no_marker_is_written_where_any_job_confirmed_or_a_digest_differs(
     assert "Traceback" not in ran.text
 
 
-@pytest.mark.parametrize("which", ["parts", "page", "browser", "versions", "full_set"])
+@pytest.mark.parametrize("which", ["parts", "versions", "full_set"])
 @pytest.mark.parametrize("result", BAD_RESULTS)
 def test_no_marker_is_written_where_a_job_did_not_pass(
     which: str, result: str, tmp_path: Path
@@ -5655,7 +5759,8 @@ def test_the_comparison_fetches_into_the_files_the_script_reads() -> None:
     given = dict(a[2:].split("=", 1) for a in arguments)
     assert given["pypi"] in fetch["run"]
     assert given["newest"] in fetch["run"]
-    for option in ("pyproject", "action", "lock", "dashboard-script"):
+    assert set(given) == EXPECTED_OPTIONS["compare-upstream"]
+    for option in ("pyproject", "action"):
         assert (ROOT / given[option]).is_file(), option
     assert fetch.get("continue-on-error") is True  # a failed fetch is a difference: it runs
     select = _ids()["select"]
@@ -5700,7 +5805,7 @@ def _check_early_warning_condition(job: Mapping[str, Any], output: str) -> None:
     assert not _wants(condition, {key: None, result: "failure"}, cancelled=True)
 
 
-@pytest.mark.parametrize("output", ["vtherm_api", "vt_smartpi", "dashboard_sdk"])
+@pytest.mark.parametrize("output", ["vtherm_api", "vt"])
 def test_each_early_warning_waits_for_its_own_output_and_a_failed_comparison(output: str) -> None:
     job = _tests_yml()["jobs"][_early_ids()[output]]
     _check_early_warning_condition(job, output)
@@ -5709,13 +5814,13 @@ def test_each_early_warning_waits_for_its_own_output_and_a_failed_comparison(out
 
 
 def test_the_early_warnings_run_the_same_parts_and_check_types_as_before() -> None:
-    """W52-Q2 (a): the two early warnings that run every test run the full set's parts, which
-    are the script's ``PARTS``; each checks its own record after its tests (no gathering job
-    sums them, and they gate nothing)."""
+    """The two early warnings that run every test run the full set's parts, which are the
+    script's ``PARTS``; each checks its own record after its tests (no gathering job sums them,
+    and they gate nothing)."""
     jobs = _tests_yml()["jobs"]
     parts = _job("parts")["strategy"]["matrix"]["part"]
     assert parts == list(_ci_select_script().PARTS)
-    for name in ("vtherm_api", "vt_smartpi"):
+    for name in ("vtherm_api", "vt"):
         job = jobs[_early_ids()[name]]
         assert job["strategy"]["matrix"]["part"] == parts
         assert any(s.get("run", "").strip() == "mypy" for s in job["steps"])
@@ -5725,9 +5830,89 @@ def test_the_early_warnings_run_the_same_parts_and_check_types_as_before() -> No
             assert _wants(check.get("if"), {"matrix.part": part}), part
         assert not _wants(check.get("if"), {"matrix.part": parts[-1]}, failed=True)
         assert not check.get("continue-on-error")
-    sdk = jobs[_early_ids()["dashboard_sdk"]]
-    assert any("npm test" in s.get("run", "") for s in sdk["steps"])
-    assert any("npm run build" in s.get("run", "") for s in sdk["steps"])
+
+
+def _part_template(count: int) -> str:
+    shown = f"format('part {{0}} of {count}', matrix.part)"
+    return f"${{{{ matrix.part == 'core' && 'core' || {shown} }}}}"
+
+
+def test_the_checks_are_named_as_the_plan_fixes() -> None:
+    """The plan's §5.4: the names GitHub reports, byte for byte (the en dash U+2013 included),
+    the parts' and the early warnings' counting the parts as ``PARTS`` does."""
+    jobs = _tests_yml()["jobs"]
+    ids = _ids()
+    template = _part_template(PART_COUNT)
+    assert jobs[ids["select"]]["name"] == "What to run"
+    parts = jobs[ids["parts"]]
+    assert parts["name"] == f"${{{{ matrix.label }}}} {DASH} {template}"
+    labels = {e["group"]: e["label"] for e in parts["strategy"]["matrix"]["include"]}
+    assert labels == {
+        "ha": "Supported Home Assistant",
+        "ha-minimum": "Oldest supported Home Assistant",
+    }
+    rendered = [
+        f"{label} {DASH} " + ("core" if part == "core" else f"part {part} of {PART_COUNT}")
+        for label in labels.values()
+        for part in parts["strategy"]["matrix"]["part"]
+    ]
+    assert f"Supported Home Assistant {DASH} part 1 of {PART_COUNT}" in rendered
+    assert f"Oldest supported Home Assistant {DASH} core" in rendered
+    assert len(rendered) == len(set(rendered)) == 2 * len(CI_PARTS)
+    assert jobs[DOCUMENTS_JOB]["name"] == f"Documents' tests {DASH} not the full set"
+    assert _job_names(jobs[ids["versions"]]) == [
+        f"Parts and floors {DASH} supported Home Assistant version",
+        f"Parts and floors {DASH} oldest supported Home Assistant version",
+    ]
+    assert jobs[ids["full_set"]]["name"] == f"Tests {DASH} full set"
+    assert jobs[ids["marker"]]["name"] == "Full set passed"
+    assert jobs[ids["upstream"]]["name"] == "Newer releases upstream?"
+    early = _early_ids()
+    assert jobs[early["vtherm_api"]]["name"] == (
+        f"Early warning {DASH} newest vtherm_api {DASH} {template}"
+    )
+    assert jobs[early["vt"]]["name"] == (
+        f"Early warning {DASH} newest Versatile Thermostat {DASH} {template}"
+    )
+    # Each name is the name of one job: no check reported twice, none under a hyphen.
+    names = [name for job in jobs.values() for name in _job_names(job)]
+    assert not any(" - " in name for name in names), names
+
+
+def test_the_workflows_jobs_are_exactly_the_ones_the_plan_names() -> None:
+    """The jobs of ``tests.yml``: the selection, the parts, the documents' lane, the per-version
+    jobs, the required check, the marker, the comparison and the two early warnings — and none
+    for the page, the browser or the dashboard SDK until the VTherm Dashboard item (plan GH,
+    §4.1) puts them back, when this list is extended with them."""
+    jobs = _tests_yml()["jobs"]
+    ids = _ids()
+    assert set(jobs) == {
+        ids["select"],
+        ids["parts"],
+        DOCUMENTS_JOB,
+        ids["versions"],
+        ids["full_set"],
+        ids["marker"],
+        ids["upstream"],
+        "latest-vtherm-api",
+        "latest-vt",
+    }
+    assert set(_needs(jobs[ids["full_set"]])) == {
+        ids["select"],
+        ids["parts"],
+        DOCUMENTS_JOB,
+        ids["versions"],
+    }
+
+
+def test_hacs_json_names_the_zip_the_release_workflow_builds() -> None:
+    """``hacs.json``'s ``filename`` is the file the release workflow uploads (a name HACS would
+    ask for and the release does not hold is an error at every install)."""
+    hacs = _load(ROOT / "hacs.json")
+    text = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    assert hacs["filename"] in text
+    assert text.count(hacs["filename"]) >= 1
+    assert hacs["filename"] == _release_script().PACKAGE
 
 
 # --- the rulesets, validate.yml and release.yml ---------------------------------------------
@@ -5765,9 +5950,9 @@ def test_every_required_check_is_the_name_of_a_job_that_always_runs() -> None:
 
 
 def test_the_rulesets_require_the_full_set_alone_and_no_per_version_job() -> None:
-    """W37-Q8 (b), step (iii): the one required check of ``qas`` and ``main`` is ``Tests – full
-    set``, from GitHub Actions (15368), and nothing else — the two per-version jobs, under their
-    old names or their new ones, are required by no ruleset, so renaming them blocks no merge."""
+    """The one required check of ``qas`` and ``main`` is ``Tests – full set``, from GitHub
+    Actions (15368), and nothing else — the two per-version jobs, under their old names or their
+    new ones, are required by no ruleset, so renaming them blocks no merge."""
     rulesets = {path.name: path for path in (ROOT / ".github/rulesets").glob("*.json")}
     assert {"qas.json", "main.json"} <= set(rulesets)
     per_version = {*VERSION_LABELS, *OLD_VERSION_LABELS}
@@ -5785,9 +5970,56 @@ def test_the_rulesets_require_the_full_set_alone_and_no_per_version_job() -> Non
     assert FULL_SET.encode("utf-8") == b"Tests \xe2\x80\x93 full set"  # U+2013, not a hyphen
 
 
+def test_no_ruleset_names_the_branch_dev_and_none_is_left_for_it() -> None:
+    """The flow is ``claude/<topic>`` → ``qas`` → ``main`` (plan GH, §1): ``dev`` goes, its
+    ruleset file with it, and no ruleset still names it — a rule for a branch that is gone, or a
+    required check on it, would only mislead."""
+    paths = sorted((ROOT / ".github/rulesets").glob("*.json"))
+    assert paths
+    assert "dev.json" not in {path.name for path in paths}
+    for path in paths:
+        text = path.read_text("utf-8")
+        assert not re.search(r"refs/heads/dev\b|\"dev\"|\bdev\b", text), path.name
+        ruleset = json.loads(text)
+        assert ruleset["target"] in ("branch", "tag"), path.name
+    included = {
+        path.name: json.loads(path.read_text("utf-8"))["conditions"]["ref_name"]["include"]
+        for path in paths
+        if path.name in {"qas.json", "main.json"}
+    }
+    assert included == {"qas.json": ["refs/heads/qas"], "main.json": ["refs/heads/main"]}
+
+
+def _rule(name: str, kind: str) -> dict[str, Any]:
+    rules = json.loads((ROOT / ".github/rulesets" / name).read_text("utf-8"))["rules"]
+    (found,) = [rule for rule in rules if rule["type"] == kind]
+    return dict(found.get("parameters", {}))
+
+
+def test_qas_asks_for_no_approval_and_main_for_the_owners() -> None:
+    """Claude merges its own pull requests into ``qas`` once the one required check is green; the
+    owner approves ``qas`` → ``main`` (code owner review); the branch must be up to date with
+    ``qas`` before a merge, not with ``main``'s sources (plan GH, §2)."""
+    qas, main = _rule("qas.json", "pull_request"), _rule("main.json", "pull_request")
+    assert qas["required_approving_review_count"] == 0
+    assert main["required_approving_review_count"] >= 1
+    assert main["require_code_owner_review"] is True
+    assert (ROOT / ".github/CODEOWNERS").is_file()
+    strict = {
+        name: _rule(name, "required_status_checks")["strict_required_status_checks_policy"]
+        for name in ("qas.json", "main.json")
+    }
+    assert strict == {"qas.json": True, "main.json": False}
+    for name in ("qas.json", "main.json"):
+        kinds = {
+            r["type"] for r in json.loads((ROOT / ".github/rulesets" / name).read_text())["rules"]
+        }
+        assert {"deletion", "non_fast_forward"} <= kinds, name  # never deleted, never forced
+
+
 def test_validate_and_release_leave_the_selection_alone() -> None:
-    """``validate.yml`` and ``release.yml`` are unchanged by W37.4: neither uses the selection or
-    the marker, and ``validate.yml`` keeps its own triggers."""
+    """``validate.yml`` and ``release.yml`` neither use the selection nor the marker, and
+    ``validate.yml`` keeps its own triggers."""
     for name in ("validate.yml", "release.yml"):
         text = (ROOT / ".github/workflows" / name).read_text("utf-8")
         for word in ("ci_select", "full-set", "marker", "Tests –"):
@@ -6037,12 +6269,9 @@ def test_every_fetch_of_the_comparison_job_is_bound_by_a_time_limit() -> None:
     for line in joined.splitlines():
         if re.search(r"\bcurl\b", line):
             assert "--max-time" in line, line
-        for tool in ("gh api", "npm view"):
-            for found in re.finditer(re.escape(tool), line):
-                assert line[: found.start()].rstrip().endswith("timeout 60"), line
-    assert len(re.findall(r"timeout 60 (?:gh api|npm view)", joined)) == len(
-        re.findall(r"\b(?:gh api|npm view)\b", joined)
-    )
+        for found in re.finditer(re.escape("gh api"), line):
+            assert line[: found.start()].rstrip().endswith("timeout 60"), line
+    assert len(re.findall(r"timeout 60 gh api", joined)) == len(re.findall(r"\bgh api\b", joined))
 
 
 # --- a step that decides always runs, and every argument is the run's own value ----------------
@@ -6120,11 +6349,7 @@ def _tables() -> dict[str, tuple[str, dict[str, str]]]:
         "refused": out("refused"),
         "run": out("run"),
     }
-    results = {
-        "parts-result": result("parts"),
-        "page-result": result("page"),
-        "browser-result": result("browser"),
-    }
+    results = {"parts-result": result("parts")}
     return {
         "select": (
             "select",
@@ -6161,7 +6386,7 @@ def _tables() -> dict[str, tuple[str, dict[str, str]]]:
                 "out-dir": ".tmp",
             },
         ),
-        # W52: the parts' tests step and the early warnings' — each from the matrix's part.
+        # The parts' tests step and the early warnings' — each from the matrix's part.
         "split": ("parts", {"part": "${{ matrix.part }}"}),
         "check-record": (
             "vtherm_api",
@@ -6204,8 +6429,6 @@ def _tables() -> dict[str, tuple[str, dict[str, str]]]:
             {
                 "pyproject": "pyproject.toml",
                 "action": ".github/actions/test-env/action.yml",
-                "lock": "frontend/package-lock.json",
-                "dashboard-script": "scripts/bootstrap_dashboard.sh",
                 "pypi": ".tmp/upstream/pypi.json",
                 "newest": ".tmp/upstream/newest.json",
                 "event": event,
