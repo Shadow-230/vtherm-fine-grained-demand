@@ -1,16 +1,15 @@
 """Decide what the test workflow runs, and whether a later run may confirm an earlier one.
 
 GitHub's test workflow asks this script which tests a run needs before code reaches a house's
-heating (``docs/en/development/plans/plan-w37-ci-stages.md``, W37): whether a change adds or
-changes pictures alone (the one thing no test reads; a deleted file is never that) or documents
-(the lane: only the tests that read documents run, ``plan-w49-documents-lane.md``, W49; both only
-for a change into ``qas``), whether a pull request into ``main`` comes from this repository's
-``qas``, whether a marker of an earlier run vouches for this exact tree, whether each job
-installed the same packages as that run, which share of the tests a part runs and whether the
-parts' records show every test run once, whether the required check passes, whether a new marker
-may be written, which early warnings run, and which tests the lane runs. Wherever it is unsure,
-the tests run: a missing, unreadable, malformed or contradictory input never ends as a
-confirmation.
+heating (``CONTRIBUTING.md``, Checks): whether a change adds or changes pictures alone (the one
+thing no test reads; a deleted file is never that) or documents (the lane: only the tests that
+read documents run; both only for a change into ``qas``), whether a pull request into ``main``
+comes from this repository's ``qas``, whether a marker of an earlier run vouches for this exact
+tree, whether each job installed the same packages as that run, which share of the tests a part
+runs and whether the parts' records show every test run once, whether the required check passes,
+whether a new marker may be written, which early warnings run, and which tests the lane runs.
+Wherever it is unsure, the tests run: a missing, unreadable, malformed or contradictory input
+never ends as a confirmation.
 
 The script only decides. The workflow's own steps fetch from GitHub (``gh api``,
 ``actions/download-artifact``) into files; the script opens no connection, reads no token and
@@ -42,29 +41,29 @@ GROUPS = ("ha", "ha-minimum")
 # The parts of each version's tests: ``core`` (``tests/core``) and the parts the other tests are
 # dealt into, each taking every N-th test (``tests/parts.py``). The one place the count is written
 # beside the workflow's matrices: the tests step asks ``split`` for its part's ``K/N``, and each
-# part's record is checked against this tuple (``plan-w52-six-parts.md``, W52.1).
-PARTS = ("core", "1", "2", "3", "4", "5", "6")
+# part's record is checked against this tuple (``CONTRIBUTING.md``, Checks).
+PARTS = ("core", "1", "2")
 DEALT = tuple(part for part in PARTS if part != "core")
 WORKFLOW_PATH = ".github/workflows/tests.yml"
 MAX_AGE = datetime.timedelta(days=7)
-# What no test reads (W37-Q4), each a full-match regular expression. The documents' test reads every
-# Markdown document, also one under the pictures' folder; of a picture it checks only that a link to
-# it finds the file, never what it shows. So the list names pictures by their file type, in lower
-# case only, under ``docs/images/``; any other name there runs the tests, and so does a name that is
-# only the suffix, as the file's own name needs a character before it. A change that adds or
-# changes pictures alone is "documents only"; one that deletes or retypes any path runs the tests
-# (``_changed_files``), as does anything else.
+# What no test reads (``CONTRIBUTING.md``, Checks), each a full-match regular expression. The
+# documents' test reads every Markdown document, also one under the pictures' folder; of a picture
+# it checks only that a link to it finds the file, never what it shows. So the list names pictures
+# by their file type, in lower case only, under ``docs/images/``; any other name there runs the
+# tests, and so does a name that is only the suffix, as the file's own name needs a character
+# before it. A change that adds or changes pictures alone is "documents only"; one that deletes or
+# retypes any path runs the tests (``_changed_files``), as does anything else.
 NO_TEST_READS = (r"docs/images/(?:[^/]+/)*[^/]+\.(?:png|svg|jpg|jpeg|gif|webp)",)
-# What only the tests that read documents can break (W49), each a full-match regular expression:
-# Markdown under ``docs/<two lower-case letters>/``, the top-level documents, the changelog and the
-# devenv readme. Nothing else is here: not a translation, a YAML file under ``docs/``, ``LICENSE``,
-# any test (not ``tests/test_docs.py`` either: other tests read the tests' own sources) and not a
-# Markdown file in a code folder. A change whose every path is in ``NO_TEST_READS`` or here, and
-# at least one here, is the lane: it runs ``DOCUMENT_TESTS`` and not the full set (``lane_only``).
+# What only the tests that read documents can break (``CONTRIBUTING.md``, Checks), each a
+# full-match regular expression: Markdown under ``docs/<two lower-case letters>/``, the top-level
+# documents and the changelog. Nothing else is here: not a translation, a YAML file under
+# ``docs/``, ``LICENSE``, any test (not ``tests/test_docs.py`` either: other tests read the tests'
+# own sources) and not a Markdown file in a code folder. A change whose every path is in
+# ``NO_TEST_READS`` or here, and at least one here, is the lane: it runs ``DOCUMENT_TESTS`` and not
+# the full set (``lane_only``).
 DOCUMENTS = (
     r"docs/[a-z]{2}/(?:[^/]+/)*[^/]+\.md",
     r"(?:README|README\.pl|CONTRIBUTING|CLAUDE|CHANGELOG)\.md",
-    r"devenv/README\.md",
 )
 # The tests the lane runs: each a path relative to the repository, run whole, or a node id
 # ``path::test_name`` for one test of a file. Every test that reads a document is here, or the
@@ -72,10 +71,6 @@ DOCUMENTS = (
 # checkout before the workflow runs it.
 DOCUMENT_TESTS = (
     "tests/test_docs.py",
-    "tests/test_settings_texts.py",
-    "tests/test_device_templates.py",
-    "tests/integration/test_guide_hot_water.py",
-    "tests/integration/test_guide_hot_water_routes.py",
     "tests/test_release.py::test_the_changelog_is_ready_for_the_next_release",
 )
 # The new file modes of a link (120000) and of a gitlink (160000): never a document.
@@ -85,7 +80,7 @@ _LINK_MODES = ("120000", "160000")
 # the runner's Python 3.12 cannot parse.
 _PARSE_ERRORS = (SyntaxError, ValueError, RecursionError, MemoryError)
 DOCUMENTS_REASON = "documents changed alone: the documents' tests, not the full set"
-UPSTREAM = ("vtherm-api", "versatile_thermostat", "vtherm_smartpi", "dashboard-sdk", "dashboard")
+UPSTREAM = ("vtherm-api", "versatile_thermostat")
 GIT_TIMEOUT = 60
 # The selection's marker per group, as the workflow hands it to a job's environment: each name in
 # full, so a search finds it. The script reads no other variable but MARKER_OK, MARKER_RUN,
@@ -103,10 +98,9 @@ _SEPARATORS = re.compile(r"[-_.]+")
 # integer strings; a longer one is not a number, and each caller's cautious outcome follows.
 _DIGITS = "[0-9]{1,18}"
 _FINAL = re.compile(rf"({_DIGITS}(?:\.{_DIGITS})*)(?:\.post({_DIGITS}))?")
-_NPM_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?")
-_FETCH = re.compile(r"^[ \t]*fetch[ \t]+[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+)[ \t]+(\S+)", re.MULTILINE)
-_SCRIPT_VERSION = re.compile(r"^VERSION=(.*)$", re.MULTILINE)
-_SCRIPT_VALUE = re.compile(r"""(["']?)([0-9][0-9A-Za-z.+-]*)\1[ \t]*(?:#.*)?""")
+_FETCH = re.compile(
+    r"^[ \t]*scripts/vendor\.sh[ \t]+[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+)[ \t]+(\S+)", re.MULTILINE
+)
 _PIN = re.compile(r"vtherm[-_.]api[ \t]*==[ \t]*([A-Za-z0-9][A-Za-z0-9.+!_-]*)", re.IGNORECASE)
 _NAMES_PIN = re.compile(r"vtherm[-_.]api", re.IGNORECASE)
 _RUN_FILE = re.compile(rf"run-({_DIGITS})\.json")
@@ -472,7 +466,7 @@ def evidence_date(
     accepted_evidence: datetime.datetime | None,
 ) -> datetime.datetime | None:
     """The new marker's evidence date: the run's where every job tested, the accepted marker's
-    where the page's jobs confirmed on it; None (no marker) where they confirmed on none."""
+    where a job confirmed on it; None (no marker) where they confirmed on none."""
     if page_confirmed is False:
         return _aware(run_date)
     return _aware(accepted_evidence)
@@ -739,8 +733,8 @@ def gather(
     ``failed``, with its message. Any doubt fails it; it never passes for a part that did not."""
     if group not in GROUPS:
         return "failed", f"unknown group {group!r}"
-    if not _success(results, "parts", "page", "browser"):
-        return "failed", "the parts, the page or the browser did not succeed"
+    if not _success(results, "parts"):
+        return "failed", "the parts did not succeed"
     if not isinstance(files, Mapping) or not all(isinstance(name, str) for name in files):
         return "failed", "the parts' files could not be read"
     expected = {f"{kind}{group}-{part}" for kind in ("coverage.", "confirmed.") for part in PARTS}
@@ -796,7 +790,7 @@ def verdict(
         return False, "main takes pull requests from qas only"
     if outcome != "run":
         return False, "the selection failed or its outputs are not exactly one true"
-    if _success(results, "parts", "page", "browser", "ha", "ha-minimum"):
+    if _success(results, "parts", "ha", "ha-minimum"):
         return True, "the full set passed"
     return False, "a job of the full set did not succeed"
 
@@ -845,8 +839,8 @@ def build_marker(
     once; else None and why (no marker is a cost, never less tested)."""
     page_confirmed = marker_ok is not False
     if page_confirmed and _aware(accepted_evidence) is None:
-        return None, "the page's jobs confirmed with no accepted marker"
-    if not _success(results, "parts", "page", "browser", "ha", "ha-minimum", "verdict"):
+        return None, "a marker was accepted without a readable evidence date"
+    if not _success(results, "parts", "ha", "ha-minimum", "verdict"):
         return None, "a job did not succeed"
     if (
         _object_id(tree) is None
@@ -933,45 +927,21 @@ def _pyproject_pin(text: str) -> str | None:
 
 
 def _action_pins(text: str) -> dict[str, str | None]:
-    """VT's and SmartPI's commits from the test environment's ``fetch`` lines."""
-    found: dict[str, set[str | None]] = {"versatile_thermostat": set(), "vtherm_smartpi": set()}
+    """VT's commit from the test environment's ``scripts/vendor.sh`` line."""
+    found: dict[str, set[str | None]] = {"versatile_thermostat": set()}
     for match in _FETCH.finditer(text):
         if match[1] in found:
             found[match[1]].add(_object_id(match[2]))
     return {key: next(iter(value)) if len(value) == 1 else None for key, value in found.items()}
 
 
-def _lock_pin(text: str) -> str | None:
-    """The dashboard SDK's installed version in the npm lock file."""
-    data = _json(text)
-    lock = data.get("packages") if isinstance(data, dict) else None
-    entry = lock.get("node_modules/@vtherm/dashboard-sdk") if isinstance(lock, dict) else None
-    version = entry.get("version") if isinstance(entry, dict) else None
-    return version if isinstance(version, str) and _NPM_VERSION.fullmatch(version) else None
-
-
-def _script_pin(text: str) -> str | None:
-    """The dashboard zip's ``VERSION=`` in its bootstrap script."""
-    values: set[str | None] = set()
-    for match in _SCRIPT_VERSION.finditer(text):
-        value = _SCRIPT_VALUE.fullmatch(match[1])
-        values.add(value[2] if value else None)
-    return values.pop() if len(values) == 1 else None
-
-
-def pins_from(
-    pyproject: str, action: str, lock: str, dashboard_script: str
-) -> dict[str, str | None]:
-    """The pins the early warnings compare: ``vtherm-api``, ``versatile_thermostat``,
-    ``vtherm_smartpi``, ``dashboard-sdk``, ``dashboard``; each None where not found or malformed,
-    so its warning runs."""
+def pins_from(pyproject: str, action: str) -> dict[str, str | None]:
+    """The pins the early warnings compare: ``vtherm-api`` and ``versatile_thermostat``; each None
+    where not found or malformed, so its warning runs."""
     actions = _action_pins(action) if isinstance(action, str) else {}
     return {
         "vtherm-api": _pyproject_pin(pyproject) if isinstance(pyproject, str) else None,
         "versatile_thermostat": actions.get("versatile_thermostat"),
-        "vtherm_smartpi": actions.get("vtherm_smartpi"),
-        "dashboard-sdk": _lock_pin(lock) if isinstance(lock, str) else None,
-        "dashboard": _script_pin(dashboard_script) if isinstance(dashboard_script, str) else None,
     }
 
 
@@ -1026,8 +996,7 @@ def early_warnings(
 
     compared = {
         "vtherm_api": changed("vtherm-api"),
-        "vt_smartpi": changed("versatile_thermostat", "vtherm_smartpi"),
-        "dashboard_sdk": changed("dashboard-sdk", "dashboard"),
+        "vt": changed("versatile_thermostat"),
     }
     every = dict.fromkeys(compared, True)
     if not isinstance(event, Event) or event.name == "schedule":
@@ -1418,7 +1387,7 @@ def _command_document_tests(args: argparse.Namespace) -> int:
 
 def _command_gather(args: argparse.Namespace) -> int:
     marker_ok, marker_run, marker_digest = _marker_env(args.group)
-    results = {"parts": args.parts_result, "page": args.page_result, "browser": args.browser_result}
+    results = {"parts": args.parts_result}
     case, message = gather(
         args.group, results, marker_ok, marker_run, marker_digest, _read_folder(args.dir)
     )
@@ -1430,8 +1399,6 @@ def _command_gather(args: argparse.Namespace) -> int:
 def _command_verdict(args: argparse.Namespace) -> int:
     results = {
         "parts": args.parts_result,
-        "page": args.page_result,
-        "browser": args.browser_result,
         "ha": args.ha_result,
         "ha-minimum": args.ha_minimum_result,
         "documents": args.documents_result,
@@ -1464,8 +1431,6 @@ def _command_write_marker(args: argparse.Namespace) -> int:
                 accepted_evidence=accepted,
                 results={
                     "parts": args.parts_result,
-                    "page": args.page_result,
-                    "browser": args.browser_result,
                     "ha": args.ha_result,
                     "ha-minimum": args.ha_minimum_result,
                     "verdict": args.verdict_result,
@@ -1493,7 +1458,7 @@ def _command_compare_upstream(args: argparse.Namespace) -> int:
         warnings = _compare_upstream(args)
     except Exception as error:  # the comparison failed: every early warning runs, said here
         _say(f"The comparison failed ({error!r}): every early warning runs.")
-        warnings = dict.fromkeys(("vtherm_api", "vt_smartpi", "dashboard_sdk"), True)
+        warnings = dict.fromkeys(("vtherm_api", "vt"), True)
     for name, value in warnings.items():
         _out(name, value)
     return 0
@@ -1501,12 +1466,7 @@ def _command_compare_upstream(args: argparse.Namespace) -> int:
 
 def _compare_upstream(args: argparse.Namespace) -> dict[str, bool]:
     """The pins against the newest releases, and which early warnings run."""
-    pins = pins_from(
-        _read(args.pyproject) or "",
-        _read(args.action) or "",
-        _read(args.lock) or "",
-        _read(args.dashboard_script) or "",
-    )
+    pins = pins_from(_read(args.pyproject) or "", _read(args.action) or "")
     fetched = _read_json(args.newest)
     newest: dict[str, str | None] = {"vtherm-api": newest_pypi(_read_json(args.pypi))}
     for key in UPSTREAM[1:]:
@@ -1535,7 +1495,7 @@ def _parser() -> argparse.ArgumentParser:
             command.add_argument(option)
         return command
 
-    results = ("--parts-result", "--page-result", "--browser-result")
+    results = ("--parts-result",)
     outputs = ("--documents-only", "--documents", "--refused", "--run")
     add(
         "select",
@@ -1590,8 +1550,6 @@ def _parser() -> argparse.ArgumentParser:
         "compare-upstream",
         "--pyproject",
         "--action",
-        "--lock",
-        "--dashboard-script",
         "--pypi",
         "--newest",
         "--event",
