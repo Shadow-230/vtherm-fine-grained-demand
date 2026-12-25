@@ -1,4 +1,4 @@
-// ../../fgd-h-front/frontend/node_modules/@vtherm/dashboard-sdk/dist/types.js
+// node_modules/@vtherm/dashboard-sdk/dist/types.js
 var e = [
 	"top_tab",
 	"tab_page",
@@ -221,7 +221,7 @@ function ae(e) {
 	let t = ie(e);
 	if (t.length > 0) throw new r(t);
 }
-// ../../fgd-h-front/frontend/node_modules/@vtherm/dashboard-sdk/dist/registry.js
+// node_modules/@vtherm/dashboard-sdk/dist/registry.js
 var oe = class extends Error {
 	constructor() {
 		super("The Versatile Thermostat dashboard was not found in this page: window.VThermUiPluginRegistry is missing. A plugin module must be loaded by the dashboard."), this.name = "DashboardNotFoundError";
@@ -235,7 +235,7 @@ function ce() {
 function le(e) {
 	ae(e), ce().register(e);
 }
-// ../../fgd-h-front/frontend/node_modules/@vtherm/dashboard-sdk/dist/translations.js
+// node_modules/@vtherm/dashboard-sdk/dist/translations.js
 function ue(e) {
 	return e.trim().toLowerCase().replace(/_/g, "-");
 }
@@ -383,7 +383,7 @@ var ve = {
 					no_requests: "No zone asks",
 					only_joining: "Only zones that may not call the boiler alone now ask",
 					too_weak: "Zones ask, but too weakly to call the boiler",
-					no_opening: "Zones ask, but none is open, or not long enough yet",
+					no_opening: "Zones ask, but none that may call the boiler is open, or not long enough yet",
 					no_zone_data: "No zone to go by: no heat",
 					no_clock: "No usable clock",
 					bad_params: "The settings cannot be used",
@@ -486,7 +486,7 @@ var ve = {
 						opening: "Asks, its valve has just opened: counts after a short delay",
 						closed: "Asks, but is closed",
 						opening_unknown: "Asks; opening not known",
-						joins: "Asks, but may not call the boiler alone now: counts once a zone that may call asks too",
+						joins: "Asks, but may not call the boiler alone now: counts once an open zone that may call asks too",
 						quiet: "Adds nothing",
 						unreadable: "Not readable"
 					}
@@ -644,7 +644,7 @@ var ve = {
 					no_requests: "Żadna strefa nie prosi o ciepło",
 					only_joining: "Proszą tylko strefy, które teraz nie mogą same wzywać kotła",
 					too_weak: "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł",
-					no_opening: "Strefy proszą o ciepło, ale żadna nie jest otwarta albo jest otwarta zbyt krótko",
+					no_opening: "Strefy proszą o ciepło, ale żadna, która może wzywać kocioł, nie jest otwarta albo jest otwarta zbyt krótko",
 					no_zone_data: "Brak danych z jakiejkolwiek strefy: nie grzać",
 					no_clock: "Brak zegara, którego można użyć",
 					bad_params: "Ustawień nie da się użyć",
@@ -747,7 +747,7 @@ var ve = {
 						opening: "Prosi o ciepło, zawór dopiero się otworzył: policzy się po krótkiej chwili",
 						closed: "Prosi o ciepło, ale jest zamknięta",
 						opening_unknown: "Prosi o ciepło; nie wiadomo, czy jest otwarta",
-						joins: "Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi też strefa, która może",
+						joins: "Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi też otwarta strefa, która może",
 						quiet: "Nic nie wnosi",
 						unreadable: "Nie da się jej odczytać"
 					}
@@ -970,7 +970,8 @@ var ve = {
 		unknown_asks: "It asks, but does not count: it is not known whether it is open",
 		opening_asks: "Asks, its valve has just opened: counts after a short delay",
 		role_unknown: "This page does not know how this zone counts",
-		joins: "Asks, but may not call the boiler alone now: counts once a zone that may call asks too",
+		joins: "Asks, but may not call the boiler alone now: counts once an open zone that may call asks too",
+		joins_none: "Does not ask; may not call the boiler alone now",
 		closed_power: "It would count by the power of its heating, but it is closed",
 		unknown_power: "It would count by the power of its heating, but it is not known whether it is open",
 		full: "Yes, it asks for heat",
@@ -1083,7 +1084,8 @@ var ve = {
 		unknown_asks: "Prosi, ale się nie liczy: nie wiadomo, czy jest otwarta",
 		opening_asks: "Prosi o ciepło, zawór dopiero się otworzył: policzy się po krótkiej chwili",
 		role_unknown: "Ta strona nie wie, jak liczy się ta strefa",
-		joins: "Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi też strefa, która może",
+		joins: "Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi też otwarta strefa, która może",
+		joins_none: "Nie prosi; teraz nie może sama wzywać kotła",
 		closed_power: "Liczyłaby się moc jej ogrzewania, ale jest zamknięta",
 		unknown_power: "Liczyłaby się moc jej ogrzewania, ale nie wiadomo, czy jest otwarta",
 		full: "Tak, prosi o ciepło",
@@ -1374,7 +1376,7 @@ var S = class extends HTMLElement {
 	firstUpdated(e) {}
 };
 S.elementStyles = [], S.shadowRootOptions = { mode: "open" }, S[x("elementProperties")] = /* @__PURE__ */ new Map(), S[x("finalized")] = /* @__PURE__ */ new Map(), Ve?.({ ReactiveElement: S }), (b.reactiveElementVersions ??= []).push("2.1.2");
-// ../../fgd-h-front/frontend/node_modules/lit-html/lit-html.js
+// node_modules/lit-html/lit-html.js
 var Ge = globalThis, Ke = (e) => e, C = Ge.trustedTypes, qe = C ? C.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, Je = "$lit$", w = `lit$${Math.random().toFixed(9).slice(2)}$`, Ye = "?" + w, Xe = `<${Ye}>`, T = document, E = () => T.createComment(""), D = (e) => e === null || typeof e != "object" && typeof e != "function", Ze = Array.isArray, Qe = (e) => Ze(e) || typeof e?.[Symbol.iterator] == "function", O = "[ 	\n\f\r]", k = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, $e = /-->/g, et = />/g, A = RegExp(`>|${O}(?:([^\\s"'>=/]+)(${O}*=${O}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), tt = /'/g, nt = /"/g, rt = /^(?:script|style|textarea|title)$/i, it = (e) => (t, ...n) => ({
 	_$litType$: e,
 	strings: t,
@@ -1632,6 +1634,7 @@ vt?.({ LitElement: R }), (L.litElementVersions ??= []).push("4.2.2");
 // src/boiler.ts
 function z() {
 	return {
+		present: !1,
 		state: "unknown",
 		notReady: !1,
 		startsIn: null,
@@ -1666,7 +1669,7 @@ function St(e, t) {
 		entities: B(e.entities) ? e.entities : void 0
 	}, t), a = xt(r, i.byKey.central_boiler_state);
 	if (a !== void 0) {
-		(a.state === "on" || a.state === "off") && (n.state = a.state);
+		n.present = !0, (a.state === "on" || a.state === "off") && (n.state = a.state);
 		let e = B(a.attributes) ? a.attributes : {};
 		n.notReady = e.is_central_boiler_ready === !1;
 		let t = B(e.central_boiler_manager) ? e.central_boiler_manager : {};
@@ -1828,19 +1831,31 @@ function Rt(e, t = 0) {
 }
 var zt = class {
 	constructor(e) {
-		this.host = e, this.shown = { kind: "loading" }, this.connected = !1, this.started = !1, this.latest = 0, this.applied = 0, e.addController(this);
+		this.host = e, this.shown = { kind: "loading" }, this.connected = !1, this.started = !1, this.latest = 0, this.applied = 0, this.onVisibility = () => {
+			globalThis.document?.visibilityState === "visible" && this.expire();
+		}, e.addController(this);
 	}
 	hostConnected() {
-		this.connected = !0, this.timer === void 0 && (this.timer = setInterval(() => void this.ask(), It)), this.host.hass !== void 0 && this.begin();
+		this.connected = !0, this.timer === void 0 && (this.timer = setInterval(() => void this.tick(), It)), globalThis.document?.addEventListener("visibilitychange", this.onVisibility), this.host.hass !== void 0 && this.begin();
 	}
 	hostDisconnected() {
-		this.connected = !1, this.started = !1, this.timer !== void 0 && clearInterval(this.timer), this.timer = void 0, this.latest += 1, this.applied = this.latest;
+		this.connected = !1, this.started = !1, this.firstAskAt = void 0, globalThis.document?.removeEventListener("visibilitychange", this.onVisibility), this.timer !== void 0 && clearInterval(this.timer), this.timer = void 0, this.latest += 1, this.applied = this.latest;
 	}
 	hostUpdate() {
 		this.connected && this.host.hass !== void 0 && this.begin();
 	}
 	begin() {
-		!this.started && this.connected && this.host.hass !== void 0 && (this.started = !0, this.ask());
+		!this.started && this.connected && this.host.hass !== void 0 && (this.started = !0, this.firstAskAt = Date.now(), this.ask());
+	}
+	async tick() {
+		this.expire(), await this.ask();
+	}
+	expire() {
+		if (!this.connected) return;
+		let e = this.shown.kind;
+		if (e === "not_running" || e === "unreadable") return;
+		let t = this.goodAt ?? this.firstAskAt;
+		t === void 0 || Date.now() - t <= 9e4 || this.show({ kind: "unreadable" });
 	}
 	async ask() {
 		let e = this.host.hass;
@@ -1932,12 +1947,12 @@ function Zt(e) {
 		closed: e.filter((e) => e.role === "closed"),
 		opening: e.filter((e) => e.role === "opening"),
 		openingUnknown: e.filter((e) => e.role === "opening_unknown"),
-		joining: e.filter((e) => e.role === "joins"),
+		joining: e.filter((e) => e.role === "joins" && (e.state === "full" || e.state === "partial")),
 		unreadable: e.filter((e) => e.role === "unreadable")
 	};
 }
 function Qt(e, t, n, r) {
-	return e.shortfall === null ? K : e.shortfall <= 0 ? n("dashboard.house.zones.at_setpoint") : n("dashboard.house.zones.below", { lack: Y(e.shortfall, t.unit, r, 1, 1) });
+	return e.shortfall === null ? K : e.shortfall <= 0 ? n("dashboard.house.zones.at_setpoint") : n("dashboard.house.zones.below", { lack: Y(e.shortfall, t.unit, r, 2, 1) });
 }
 function $t(e, t) {
 	return e.role === "power_only" ? t("dashboard.house.zones.power_only") : qt(t, e.rule) ?? K;
@@ -2024,13 +2039,13 @@ function sn(e, t, n, r) {
 		decides: null,
 		boiler: i,
 		limits: [],
-		vtLimits: e.kind === "not_running" ? an(t, n, r) : null,
-		vtCallers: e.kind === "not_running" ? on(t, n) : null,
+		vtLimits: e.kind === "not_running" && t.present ? an(t, n, r) : null,
+		vtCallers: e.kind === "not_running" && t.present ? on(t, n) : null,
 		zones: null
 	};
 	let a = e.view, o = a.reason === "evaluation_failed" ? null : Zt(a.zones), s = "none";
 	o !== null && (o.counted.length + o.closed.length + o.opening.length + o.openingUnknown.length + o.joining.length > 0 ? s = "some" : o.unreadable.length > 0 && (s = "unreadable"));
-	let { head: c, why: l } = en(a, s, n), u = a.control === "active" || a.control === "waiting", d = a.house !== null && u && a.answer !== "defer", f = a.control === "unsupported" || a.answer === "defer" && u;
+	let { head: c, why: l } = en(a, s, n), u = a.control === "active" || a.control === "waiting", d = a.house !== null && a.control === "active" && a.answer !== "defer", f = a.control === "unsupported" || a.answer === "defer" && u;
 	return {
 		repairs: a.issues.map((e) => Yt(n, e.key, e.placeholders)),
 		head: c,
@@ -2038,8 +2053,8 @@ function sn(e, t, n, r) {
 		decides: a.answer === "defer" && a.control === "active" ? null : tn(a.control, n),
 		boiler: i,
 		limits: d && a.house !== null ? rn(a.house, a.limits, n, r) : [],
-		vtLimits: f ? an(t, n, r) : null,
-		vtCallers: f ? on(t, n) : null,
+		vtLimits: f && t.present ? an(t, n, r) : null,
+		vtCallers: f && t.present ? on(t, n) : null,
 		zones: o === null ? null : {
 			counted: o.counted.map((e) => ({
 				title: e.title,
@@ -2061,7 +2076,7 @@ function cn(e, t, n, r) {
 		demand_on: Kt(i.demand_on, r),
 		demand_off: Kt(i.demand_off, r)
 	}), o = e.shortfall !== null && e.shortfall <= 0, s = {
-		lack: Y(e.shortfall, t.unit, r, 1, 1),
+		lack: Y(e.shortfall, t.unit, r, 2, 1),
 		wait_on: Y(i.wait_on, t.unit, r, 2),
 		wait_min: J(i.wait_min, r, 0),
 		very_cold_on: Y(i.very_cold_on, t.unit, r, 2),
@@ -2091,10 +2106,13 @@ function ln(e, t, n, r) {
 			...a
 		};
 	}
-	if (e.role === "joins") return {
+	if (e.role === "joins") return i ? {
 		head: X("pause", "idle", n("dashboard.zone.joins")),
 		...a,
 		rule: !0
+	} : {
+		head: X("pause", "idle", n("dashboard.zone.joins_none")),
+		...a
 	};
 	if (e.role === "power_only") return {
 		head: X("flame", "heat", n("dashboard.zone.power_only")),
@@ -2129,7 +2147,7 @@ function un(e, t, n, r) {
 		limits: [],
 		note: null
 	};
-	let i = e.view, a = i.control === "active" ? null : n("dashboard.zone.note"), o = (e) => ({
+	let i = e.view, a = i.control === "active" && i.answer !== "defer" ? null : n("dashboard.zone.note"), o = (e) => ({
 		head: e,
 		why: [],
 		limits: [],
