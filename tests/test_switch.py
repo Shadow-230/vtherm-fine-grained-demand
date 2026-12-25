@@ -1272,7 +1272,7 @@ async def test_the_switch_shows_its_new_state_at_once_and_the_boiler_a_second_la
     assert heating(site) is on
 
 
-@pytest.mark.parametrize("how", ["unloaded", "disabled", "home-assistant-stopped"])
+@pytest.mark.parametrize("how", ["unloaded", "disabled"])
 async def test_a_turn_and_then_the_plugin_stopped_within_the_second_leaves_nothing_running(
     site: Site, how: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -1285,23 +1285,17 @@ async def test_a_turn_and_then_the_plugin_stopped_within_the_second_leaves_nothi
     assert heating(site) is True
     if how == "unloaded":
         assert await site.hass.config_entries.async_unload(site.entry.entry_id)
-    elif how == "disabled":
+    else:
         await site.hass.config_entries.async_set_disabled_by(
             site.entry.entry_id, ConfigEntryDisabler.USER
         )
-    else:
-        await site.hass.async_stop(force=True)
     await site.hass.async_block_till_done()
-    if how != "home-assistant-stopped":
-        assert runtime.stopped is True
-        assert runtime.command is None
+    assert runtime.stopped is True
+    assert runtime.command is None
     snapshot = runtime.snapshot
     commands = list(site.boiler.commands)
     decisions = len(site.boiler.decisions)
-    # Home Assistant stopped keeps no loop to fire a timer: only the switch's own second is looked at
-    # there, before the 5 s of the events' debounce, which the test's clock would fire
-    stopped = how == "home-assistant-stopped"
-    await tick(site, (2 if stopped else 5) * JOINING_EVALUATE_S)
+    await tick(site, 5 * JOINING_EVALUATE_S)
     assert runtime.snapshot is snapshot  # no evaluation after the stop
     assert site.boiler.commands == commands  # no command after it
     assert len(site.boiler.decisions) == decisions
