@@ -33,9 +33,9 @@ Wtyczka działa przez VT, więc VT musi być ustawiony wcześniej:
 - **Kocioł centralny** jest skonfigurowany w konfiguracji centralnej VT, razem z jego poleceniami
   (poleceniami, które włączają i wyłączają kocioł). Bez poleceń VT nie przełączy kotła.
 - **Progi** kotła centralnego (liczba aktywnych urządzeń i moc) są ustawione na jeden lub więcej.
-  To rezerwa VT: VT z niej korzysta, gdy wtyczka milczy, zawiedzie albo nie umie ocenić. VT
-  traktuje wartość mniejszą niż jeden jak wyłączenie, a przy obu progach wyłączonych VT nigdy sam
-  nie uruchomi kotła.
+  To rezerwa VT: VT z niej korzysta, gdy wtyczka milczy, zawiedzie albo nie umie ocenić. Mniej
+  niż jedno aktywne urządzenie albo moc równą zero VT traktuje jak wyłączenie. Przy obu progach
+  wyłączonych VT nigdy sam nie uruchomi kotła.
 - **Strefy** to termostaty, które grzeją z kotła. Zaznacz w każdym z nich kocioł centralny, w VT.
   Te termostaty to strefy wtyczki.
 - **Strefę, która nigdy nie powinna uruchamiać kotła**, odznacza się w kotle centralnym w VT, nie

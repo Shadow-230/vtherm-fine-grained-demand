@@ -34,8 +34,8 @@ The plugin works through VT, so VT must be set up first:
   commands that switch the boiler on and off). Without commands VT cannot switch the boiler.
 - **The thresholds** of the central boiler (the number of active devices, and the power) are
   set to one or more. They are VT's fall-back: VT uses them whenever the plugin is silent, fails
-  or cannot judge. VT reads a value below one as off, and with both thresholds off VT never starts
-  the boiler on its own.
+  or cannot judge. VT reads fewer than one active device, or a power of zero, as off. With both
+  thresholds off VT never starts the boiler on its own.
 - **The zones** are the thermostats that heat from the boiler. Tick the central boiler in each of
   them, in VT. Those thermostats are the plugin's zones.
 - **A zone that should never start the boiler** is unticked from the central boiler in VT, not in
