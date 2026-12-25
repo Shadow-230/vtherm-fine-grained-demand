@@ -1,6 +1,8 @@
 """The plugin's core, driven as the plugin will drive it: each zone's request, the house's decision,
 the two flags. A thin adapter: what the zones' views say goes into the core's inputs one to one,
-and nothing of the core is changed.
+and nothing of the core is changed. The age limit on the plugin's answers and its recovery time
+(``core/answer.py``) are not modelled: once blind it stops answering at once, and once not, it
+answers again at once.
 """
 
 from __future__ import annotations
@@ -34,6 +36,10 @@ from .model import House
 from .vt import ZoneView
 
 
+UNKNOWN = ZoneInput(None, None, None, None, None, None, None, None)
+"""A zone of which nothing is known."""
+
+
 @dataclass(slots=True)
 class Fgd:
     zone_params: dict[str, ZoneParams]
@@ -45,6 +51,7 @@ class Fgd:
     never: dict[str, NeverState]
     results: dict[str, ZoneResult]
     last: Decision | None
+    """What the last evaluation answered; None before the first and while blind."""
 
 
 def new_fgd(house: House, zone: ZoneParams, house_params: HouseParams, check: CheckParams) -> Fgd:
@@ -77,11 +84,12 @@ def zone_input(view: ZoneView) -> ZoneInput:
     )
 
 
-def fgd_step(fgd: Fgd, views: Sequence[ZoneView], vt_known: bool, t_s: float) -> Decision:
-    """One evaluation at ``t_s``: every zone, the house, the flags' observations."""
+def fgd_step(fgd: Fgd, views: Sequence[ZoneView], vt_known: bool, t_s: float) -> Decision | None:
+    """One evaluation at ``t_s``: every zone, the house, the flags' observations. None while VT is
+    not known: the plugin is blind and answers nothing, its zones and house stepped as unknown."""
     calls: list[ZoneCall] = []
     for view in views:
-        given = zone_input(view)
+        given = zone_input(view) if vt_known else UNKNOWN
         params = fgd.zone_params[view.name]
         result = step_zone(fgd.zones[view.name], given, params, t_s)
         fgd.zones[view.name] = result.state
@@ -89,15 +97,10 @@ def fgd_step(fgd: Fgd, views: Sequence[ZoneView], vt_known: bool, t_s: float) ->
         fgd.rogue[view.name] = observe(fgd.rogue[view.name], result, t_s, fgd.check_params)
         fgd.never[view.name] = observe_never(fgd.never[view.name], given, result, params, t_s)
         calls.append(call_of(result, params.weight, view.power_w))
-    decision = decide(
-        fgd.house,
-        HouseInput(calls, True if vt_known else None),
-        fgd.house_params,
-        t_s,
-    )
+    decision = decide(fgd.house, HouseInput(calls), fgd.house_params, t_s)
     fgd.house = decision.state
-    fgd.last = decision
-    return decision
+    fgd.last = decision if vt_known else None
+    return fgd.last
 
 
 def restart(fgd: Fgd) -> None:

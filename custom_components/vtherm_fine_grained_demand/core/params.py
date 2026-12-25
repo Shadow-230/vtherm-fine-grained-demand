@@ -81,9 +81,6 @@ class ZoneParams:
     level_release_k: float = 0.3
     """A grade is released once the shortfall is this far below its threshold. (Own: G36 has no
     release margin; this one keeps the grade from flickering.)"""
-    settle_max_s: float = 3600.0
-    """The start-up gate: a zone is settled once known for one of its cycles, at least
-    ``persist_s``, at most this. (VT's own safety delay's default, 60 minutes.)"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,12 +100,8 @@ class HouseParams:
     """…off once it falls below this (at least 1 W), held. Both None: off. (Off by default, as VT
     ships it.)"""
     persist_s: float = 180.0
-    """How long the power criterion's change must hold; a defer's grace; and, after a defer, how
-    long the plugin judges before it answers again. (ASHRAE G36 Addendum y §5.21.2.3 a: requests
-    at or under the ignores "for 3 minutes", an analogue.)"""
-    start_delay_s: float = 0.0
-    """How long VT still decides after the gate is armed (a start or a fresh state), even when
-    every zone settles sooner. (Own: the gate already waits for every zone to settle.)"""
+    """How long the power criterion's change must hold. (ASHRAE G36 Addendum y §5.21.2.3 a:
+    requests at or under the ignores "for 3 minutes", an analogue.)"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,7 +163,6 @@ _ZONE_RANGES: dict[str, tuple[float, float]] = {
     "level3_shortfall_k": (0.2, 5.0),
     "level_s": (0.0, 3600.0),
     "level_release_k": (0.0, 2.0),
-    "settle_max_s": (0.0, 7200.0),
 }
 _ZONE_FLAGS = ("lasting", "partial_shortfall")
 
@@ -187,7 +179,6 @@ _HOUSE_RANGES: dict[str, tuple[float, float]] = {
     "call_on": (1.0, 6.0),
     "call_off": (0.0, 5.5),
     "persist_s": (0.0, 1800.0),
-    "start_delay_s": (0.0, 3600.0),
 }
 
 _CHECK_RANGES: dict[str, tuple[float, float]] = {

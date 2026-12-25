@@ -82,6 +82,8 @@ EXIT_FAILED = 1
 EXIT_REFUSED = 2
 EXIT_STOPPED = 3
 EXIT_NO_FGD = 4
+BLIND = "blind"
+"""Why VT's thresholds decide while the plugin cannot see VT."""
 
 Override = tuple[str, float | bool]
 
@@ -457,11 +459,16 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
         if fgd is not None and (k % tick_every == 0 or first_tick or edge):
             first_tick = False
             decision = fgd_step(fgd, views, vt_known, t)
-            if decision.outcome is Outcome.DEFER and outcome is not Outcome.DEFER:
+            # blind: no decision, VT's thresholds decide as on a defer
+            decided = Outcome.DEFER if decision is None else decision.outcome
+            if decided is Outcome.DEFER and outcome is not Outcome.DEFER:
                 vt_state.on = applied
                 vt_state.pending_since = None
-            outcome = decision.outcome
-            defer_reason = decision.reason.value if outcome is Outcome.DEFER else None
+            outcome = decided
+            if outcome is Outcome.DEFER:
+                defer_reason = BLIND if decision is None else decision.reason.value
+            else:
+                defer_reason = None
             for zr in zone_runs:
                 weight = fgd.zone_params[zr.name].weight
                 if is_rogue(fgd.rogue[zr.name], t, check_params, weight):
