@@ -505,8 +505,13 @@ async def test_thresholds_zero_means_both_off_as_vt_reads_them(
     cases: list[tuple[Any, Any, bool | None]] = [
         (0, 0, True),
         (0.0, 0.0, True),
-        (0.5, 0, True),  # a fraction below one is off for VT
-        (0.99, 0.5, True),
+        (0.5, 0, True),  # a count fraction below one is off for VT
+        (0.99, 0.0, True),
+        (0.99, 0.5, False),  # GT: 0.5 kW is a real power threshold, not off
+        (0, 0.5, False),
+        (0, 0.1, False),
+        (0.5, 0.5, False),
+        (0, 0.99, False),
         (1, 0, False),
         (0, 1, False),
         (2.5, 1500.0, False),
@@ -517,6 +522,12 @@ async def test_thresholds_zero_means_both_off_as_vt_reads_them(
         (1, None, None),  # one side not known: the plan answers only for both known
         (float("nan"), 0, None),
         (0, float("inf"), None),
+        (0, -float("inf"), None),
+        (0, "0", None),  # a text is no threshold
+        (0, True, None),
+        (True, 0, None),
+        (-0.5, 0, False),
+        (0, -0.5, False),
     ]
     for count, power, expected in cases:
         shown = with_central(snapshot, count_threshold=count, power_threshold=power)
