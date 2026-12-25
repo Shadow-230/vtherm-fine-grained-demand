@@ -33,6 +33,7 @@ import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
@@ -44,7 +45,14 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .core.answer import ANSWER_MAX_AGE_S, AnswerState, answer_at, ask_again, judged
+from .core.answer import (
+    ANSWER_MAX_AGE_S,
+    FOLLOW_MARGIN_S,
+    AnswerState,
+    answer_at,
+    ask_again,
+    judged,
+)
 from .core.compare import Agreement, CompareState, observe_compare
 from .core.house import Decision, HouseInput, HouseState, Outcome, ZoneCall, call_of, decide
 from .core.never import NeverCall, NeverState, never_reasons, observe_never
@@ -140,6 +148,22 @@ class Snapshot:
     """The answer beside VT's own rule, as of this evaluation."""
 
 
+class ControlState(StrEnum):
+    """Whether VT follows the plugin, in one word: for the entities, the repairs and the
+    diagnostics."""
+
+    ACTIVE = "active"
+    """VT asks the plugin."""
+    WAITING = "waiting"
+    """VT is not there yet, or does not ask."""
+    UNSUPPORTED = "unsupported"
+    """This VT cannot ask a plugin, or refused this one."""
+    TAKEN = "taken"
+    """Another decider is registered."""
+    NOT_CONFIGURED = "not_configured"
+    """VT's central boiler has no command, or its central configuration is not loaded."""
+
+
 @dataclass(frozen=True, slots=True)
 class ControlView:
     """Whether VT follows the plugin, at one moment."""
@@ -154,6 +178,23 @@ class ControlView:
     want of it (False); None while neither has happened since VT was last reloaded."""
     left_on: bool
     """VT's central boiler was turned off while the boiler was on, as far as VT's commands tell."""
+    unanswered: bool
+    """VT takes the requests but has asked nothing for ``FOLLOW_MARGIN_S`` since the first."""
+
+    @property
+    def state(self) -> ControlState:
+        """The first that holds; the only place that names the state."""
+        if self.status in (DeciderStatus.OFF, DeciderStatus.WAITING):
+            return ControlState.WAITING
+        if self.status in (DeciderStatus.UNSUPPORTED, DeciderStatus.REFUSED):
+            return ControlState.UNSUPPORTED
+        if self.status is DeciderStatus.TAKEN:
+            return ControlState.TAKEN
+        if self.configured is False:
+            return ControlState.NOT_CONFIGURED
+        if self.asked is None or self.unanswered:
+            return ControlState.WAITING
+        return ControlState.ACTIVE
 
 
 @dataclass(slots=True)
@@ -169,6 +210,8 @@ class _Exchange:
     accepted_at: float | None = None
     accepted_after: VtAsk | None = None
     """VT's last question before that request."""
+    unanswered_since: float | None = None
+    """The first request accepted after VT's last question; a repeated one does not move it."""
     refused: bool = False
     """The last request found VT's central boiler not configured."""
     refused_after: VtAsk | None = None
@@ -468,6 +511,7 @@ class FgdRuntime:
             asked=asked,
             configured=configured,
             left_on=self._left_on(),
+            unanswered=self._unanswered(),
         )
 
     def _now(self) -> float | None:
@@ -481,6 +525,17 @@ class FgdRuntime:
     def _delay_s(self) -> float | None:
         """VT's activation delay as last read; None when unknown."""
         return self._snapshot.central.boiler.delay_s if self._snapshot is not None else None
+
+    def _unanswered(self) -> bool:
+        """Whether VT has taken requests and asked nothing since, for ``FOLLOW_MARGIN_S``. VT's
+        activation delay plays no part: it delays the command, not the question."""
+        exchange, now = self._exchange, self._now()
+        if exchange is None or exchange.unanswered_since is None or now is None:
+            return False
+        if self._decider.asked is not exchange.accepted_after:  # VT has asked since
+            return False
+        # recheck: VT 88cda8f, M6 (the question follows an accepted request without delay)
+        return now - exchange.unanswered_since >= FOLLOW_MARGIN_S
 
     def _left_on(self) -> bool:
         """Whether VT refused the last request for want of a central boiler while the boiler was
@@ -694,6 +749,8 @@ class FgdRuntime:
         _LOGGER.debug("Asked Versatile Thermostat to decide again (%s): %s", command, result)
         if result is Request.ACCEPTED:
             exchange.links = self._links
+            if exchange.unanswered_since is None or asked is not exchange.accepted_after:
+                exchange.unanswered_since = now
             exchange.accepted, exchange.accepted_at = command, now
             exchange.accepted_after = asked
             exchange.refused, exchange.refused_after = False, None

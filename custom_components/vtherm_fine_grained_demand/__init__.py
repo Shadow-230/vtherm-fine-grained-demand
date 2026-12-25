@@ -81,9 +81,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool
     """Remove the entities, then stop the repairs and the loop: VT's thresholds decide at once,
     the timer, the listeners and the registrations with VT end; the totals are saved. The repairs
     stay for the next start to adopt, but a disabled plugin's are deleted (E3-10). Should the
-    entities not unload, the repairs and the runtime keep running and VT keeps asking (E3-35)."""
+    entities not unload, the repairs and the runtime keep running and VT keeps asking (E3-35) —
+    but not a disabled plugin: it is taken back from VT first, whatever its entities do."""
     from .issues import WATCHER_KEY
 
+    if entry.disabled_by is not None:
+        entry.runtime_data.stop_decider()
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         watcher = hass.data.pop(WATCHER_KEY, None)
@@ -91,3 +94,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool
             watcher.async_stop(forget=entry.disabled_by is not None)
         await entry.runtime_data.async_stop()
     return unloaded
+
+
+async def async_remove_entry(_hass: HomeAssistant, entry: FgdConfigEntry) -> None:
+    """The plugin was removed. Home Assistant calls this also when the entities did not unload:
+    then the runtime is still there and is taken back from VT, whose thresholds decide at once.
+    Never raises."""
+    runtime: FgdRuntime | None = getattr(entry, "runtime_data", None)
+    if runtime is not None:
+        runtime.stop_decider()
