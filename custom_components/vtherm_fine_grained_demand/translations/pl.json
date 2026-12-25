@@ -60,7 +60,7 @@
         },
         "data_description": {
           "wait_on_k": "Strefa co najmniej tyle poniżej swojej nastawy zaczyna ograniczone czekanie; gdy się skończy, strefa prosi w pełni, cokolwiek mówi jej zawór (kocioł jest wzywany tylko wtedy, gdy jakaś strefa jest naprawdę otwarta). Niżej: zimne strefy obsłużone szybciej, więcej startów kotła; wyżej: strefa może dłużej zostać chłodna. 1 K = 1 °C różnicy.",
-          "wait_min": "Jak długo zimna strefa czeka na własny regulator, zanim poprosi w pełni. Krócej: szybsze ciepło, więcej wezwań, które mogą być zbędne; dłużej: może dłużej zostać zimna. Strefa, która ma o 2 °C lub więcej mniej, niż ustawiono, nie czeka.",
+          "wait_min": "Jak długo zimna strefa czeka na własny regulator, zanim poprosi w pełni. Krócej: szybsze ciepło, więcej wezwań, które mogą być zbędne; dłużej: może dłużej zostać zimna. Strefa chłodniejsza od nastawy o 2 °C lub więcej nie czeka.",
           "power_on_w": "Puste: wyłączone. Podane: kocioł jest też wzywany, gdy otwarte strefy poniżej nastawy osiągną razem tę moc (kryterium mocy Versatile Thermostat, liczone strefa po strefie). Za nisko: wezwania przy małych obciążeniach.",
           "power_off_w": "Poniżej tej wartości kryterium mocy się wyłącza; musi być niższa niż start. Puste: 70 % startu. Blisko startu: kryterium włącza się i wyłącza w kółko; daleko poniżej: kocioł grzeje dalej dla obciążeń, dla których by nie wystartował."
         }
@@ -509,7 +509,7 @@
         },
         "data_description": {
           "wait_on_k": "Strefa co najmniej tyle poniżej swojej nastawy zaczyna ograniczone czekanie; gdy się skończy, strefa prosi w pełni, cokolwiek mówi jej zawór (kocioł jest wzywany tylko wtedy, gdy jakaś strefa jest naprawdę otwarta). Niżej: zimne strefy obsłużone szybciej, więcej startów kotła; wyżej: strefa może dłużej zostać chłodna. 1 K = 1 °C różnicy.",
-          "wait_min": "Jak długo zimna strefa czeka na własny regulator, zanim poprosi w pełni. Krócej: szybsze ciepło, więcej wezwań, które mogą być zbędne; dłużej: może dłużej zostać zimna. Strefa, która ma o 2 °C lub więcej mniej, niż ustawiono, nie czeka.",
+          "wait_min": "Jak długo zimna strefa czeka na własny regulator, zanim poprosi w pełni. Krócej: szybsze ciepło, więcej wezwań, które mogą być zbędne; dłużej: może dłużej zostać zimna. Strefa chłodniejsza od nastawy o 2 °C lub więcej nie czeka.",
           "power_on_w": "Puste: wyłączone. Podane: kocioł jest też wzywany, gdy otwarte strefy poniżej nastawy osiągną razem tę moc (kryterium mocy Versatile Thermostat, liczone strefa po strefie). Za nisko: wezwania przy małych obciążeniach.",
           "power_off_w": "Poniżej tej wartości kryterium mocy się wyłącza; musi być niższa niż start. Puste: 70 % startu. Blisko startu: kryterium włącza się i wyłącza w kółko; daleko poniżej: kocioł grzeje dalej dla obciążeń, dla których by nie wystartował."
         }

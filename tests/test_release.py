@@ -157,6 +157,8 @@ def test_the_integration_it_reads_is_set_up_before_it_and_never_required() -> No
 def test_the_vtherm_dashboard_is_never_required() -> None:
     """The dashboard is optional, and Home Assistant is not even told to wait for it: a display
     add-on that hangs at its start must not hold back the heating."""
+    from custom_components.vtherm_fine_grained_demand.dashboard import DASHBOARD_DOMAIN
+
     for key in ("dependencies", "after_dependencies", "requirements"):
         assert not any(DASHBOARD_DOMAIN in entry for entry in MANIFEST[key]), key
 

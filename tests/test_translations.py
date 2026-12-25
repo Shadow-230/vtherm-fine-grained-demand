@@ -636,7 +636,7 @@ def test_the_alone_tick_says_that_the_switch_wins_and_the_wait_text_the_two_degr
     alone_pl = path_text("pl.json", flow, "step", "zones", "data_description", "alone")
     assert "Wyłączony przełącznik strefy ma pierwszeństwo przed tym zaznaczeniem." in alone_pl
     wait_pl = path_text("pl.json", flow, "step", "when", "data_description", "wait_min")
-    assert wait_pl.endswith("Strefa, która ma o 2 °C lub więcej mniej, niż ustawiono, nie czeka.")
+    assert wait_pl.endswith("Strefa chłodniejsza od nastawy o 2 °C lub więcej nie czeka.")
 
 
 def test_no_visible_text_promises_a_cold_zone_switched_off_starts_the_boiler() -> None:
