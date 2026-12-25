@@ -72,6 +72,7 @@ Every pull request runs these checks on GitHub Actions:
 | HACS repository check | same | no |
 | Early warning – newest vtherm_api | weekly, on demand, and where something newer exists upstream (see below) | no |
 | Early warning – newest Versatile Thermostat | same | no |
+| Early warning – newest VTherm Dashboard SDK | same | no |
 
 - Each of the two "Parts and floors" checks gathers the parts of its Home Assistant version,
   which run side by side. One part, `core`, holds lint (`ruff`), formatting, types (`mypy`) and
@@ -85,10 +86,17 @@ Every pull request runs these checks on GitHub Actions:
 - Each part hands on what it collected and what it kept. The run passes only where those records
   are of the right number of parts and add up to every test, once. So a slip in the number cannot
   leave tests unrun behind a green result.
-- "Tests – full set" reports the whole: both Home Assistant versions with their floors. It is the
-  one check the rulesets of `qas` and `main` require. It needs the two checks above, which still
-  run and report. For a change to documents alone it passes where "Documents' tests – not the
-  full set" passed, and its summary says the full set did not run.
+- "Tests – full set" reports the whole: both Home Assistant versions with their floors, the
+  dashboard's tiles and the tiles in a browser. It is the one check the rulesets of `qas` and
+  `main` require. It needs the two checks above, which still run and report. For a change to
+  documents alone it passes where "Documents' tests – not the full set" passed, and its summary
+  says the full set did not run.
+- The dashboard's tiles have a job of their own, "The dashboard's tiles": their tests, their
+  types, and the built module committed beside the plugin (which HACS installs) checked against
+  its source. "The dashboard's tiles in a browser" is a job of its own too: the tiles in the real
+  VTherm Dashboard, in a headless browser. The dashboard's release is the one
+  `scripts/bootstrap_dashboard.sh` names, checked against its SHA-256; a suite that cannot run
+  fails there. The test checks pass only when both jobs did.
 - A run does not always test. There are three cases:
   1. A pull request into `qas` that changes documents alone, and the push to `qas` after its
      merge, run little or nothing. Into any other branch the full set runs. A pull request from
@@ -124,8 +132,10 @@ Every pull request runs these checks on GitHub Actions:
 - A pull request into `main` must come from `qas`. From any other branch the test checks fail
   with "main takes pull requests from qas only".
 - An early warning tests this integration against the newest releases of the projects it works
-  with: `vtherm_api` and Versatile Thermostat. Its failure is not a fault of the pull request: it
-  says that something upstream changed and needs a look. A small job, "Newer releases
+  with: `vtherm_api`, Versatile Thermostat and the VTherm Dashboard SDK. Its failure is not a fault
+  of the pull request: it says that something upstream changed and needs a look. The SDK's early
+  warning runs the tiles' tests and build with the newest SDK from npm, beside the pinned one,
+  and does not compare the build with the committed module. A small job, "Newer releases
   upstream?", compares the newest releases with the versions this repository pins. An early
   warning runs only where its own differs. This is checked on a pull request into `main`, on a
   run that confirms (it found a marker), and when started by hand. Every one of them runs on the
@@ -135,7 +145,8 @@ Every pull request runs these checks on GitHub Actions:
   own; each part checks its own record right after its tests.
 - Besides the two "Parts and floors" checks and "Tests – full set", a pull request shows each part
   as a check of its own (for example "Supported Home Assistant – part 2 of 2", "Oldest supported
-  Home Assistant – core"), and three small ones: "What to run" (decides which of the three cases
+  Home Assistant – core"), "The dashboard's tiles" and "The dashboard's tiles in a browser", and
+  three small ones: "What to run" (decides which of the three cases
   applies), "Full set passed" (leaves the marker) and, where it applies, "Newer releases
   upstream?". Only "Tests – full set" must be green to merge.
 - A newer commit on a pull request cancels the runs the commit before it started; pushes, the
@@ -174,6 +185,15 @@ Every pull request runs these checks on GitHub Actions:
     `python -m pytest -q -p no:homeassistant --disable-socket --allow-unix-socket tests/core`;
   - the test files your change touches, and the ones that name a module you changed (find them
     with `grep -rl "<module>" tests/`): `python -m pytest -q -n 2 <those files>`.
+- A change to the dashboard's tiles (`frontend/`): `npm test` and `npm run build` there, commit
+  the built module under `custom_components/vtherm_fine_grained_demand/frontend/`, and run
+  `tests/test_frontend.py` for it. If you changed what the tiles show or draw, also run their
+  browser tests: `npm run e2e` in `frontend/`. The tools come into `.tools/` through
+  `scripts/bootstrap_node.sh` (Node.js), `scripts/bootstrap_browser.sh` (a headless Chromium;
+  needs `npm ci` in `frontend/` first) and `scripts/bootstrap_dashboard.sh` (the VTherm
+  Dashboard's release), each run through `scripts/env.sh`. Build the module only where
+  `frontend/node_modules` is a real folder, never a link: otherwise the module's comments name a
+  path outside `frontend/`, and `tests/test_frontend.py` and CI refuse it.
 - A translation: `tests/test_translations.py`.
 - A workflow, a ruleset or `scripts/ci_select.py`: `tests/test_release.py` and
   `tests/test_ci_select.py`.

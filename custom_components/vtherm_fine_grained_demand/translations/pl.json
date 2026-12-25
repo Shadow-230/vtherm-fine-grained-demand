@@ -619,7 +619,7 @@
         "decider_waiting": "Versatile Thermostat jeszcze nie zapytał wtyczki o kocioł.",
         "thresholds_zero": "Jego progi: oba są wyłączone. Gdy wtyczka nie działa, nie ma żadnego ogrzewania, także po jej wyłączeniu lub usunięciu. Naprawa proponuje ustawić liczbę aktywnych urządzeń na jeden.",
         "thresholds_set": "Jego progi (rezerwa): {count} aktywnych urządzeń, moc {power}.",
-        "thresholds_unknown": "Jego progi: teraz nieczytelne.",
+        "thresholds_unknown": "Jego progi: teraz nie da się ich odczytać.",
         "zones_counted": "Strefy liczone przez jego kocioł centralny: {counted} z {total}.",
         "zones_none": "Strefy liczone przez jego kocioł centralny: żadna z {total}.",
         "zones_unreadable": "Strefy: nie udało się teraz odczytać termostatów Versatile Thermostat."
@@ -629,7 +629,7 @@
       "options": {
         "some": "Wybierz spośród stref, które kocioł centralny Versatile Thermostat teraz liczy.",
         "none": "Kocioł centralny Versatile Thermostat nie liczy jeszcze żadnej strefy: zaznacz kocioł centralny w termostatach grzejących z kotła i wróć tutaj. Wcześniejszy wybór zostaje.",
-        "unreadable": "Nie udało się właśnie odczytać termostatów Versatile Thermostat; wcześniejszy wybór zostaje.",
+        "unreadable": "Teraz nie da się odczytać termostatów Versatile Thermostat; wcześniejszy wybór zostaje.",
         "vt_missing": "Versatile Thermostat nie jest załadowany: nie ma jeszcze stref do wyboru. Wcześniejszy wybór zostaje."
       }
     }

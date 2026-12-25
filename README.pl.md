@@ -9,8 +9,9 @@ Decyduje, kiedy kocioł grzeje, strefa po strefie, dla [Versatile Thermostat][vt
 
 [English](README.md)
 
-> **Stan: w budowie.** Wtyczka tylko obserwuje: pokazuje, co by zdecydowała, obok tego, co zrobił
-> Versatile Thermostat, i niczym nie steruje.
+> **Stan: w budowie.** Po skonfigurowaniu wtyczka decyduje o kotle, ale potrzebuje wydania
+> Versatile Thermostat, które umie ją zapytać; żadne do 13.0.2 tego nie ma. Do tego czasu decydują
+> własne progi Versatile Thermostat.
 
 ## Po co
 
@@ -39,10 +40,14 @@ pracował tylko wtedy, gdy strefa naprawdę pobiera ciepło.
 - **Przez Versatile Thermostat, nie obok niego.** Kocioł centralny Versatile Thermostat zostaje i
   działa bez tej wtyczki. Wtyczka przekazuje swoją decyzję Versatile Thermostat, który dalej
   wysyła kotłowi polecenia. Wtyczka nigdy sama nie przełącza kotła.
-- Gdy wtyczki nie ma, zawiedzie albo nie odpowie na czas, Versatile Thermostat wraca do własnych
-  progów — dlatego zostaw je ustawione.
-- Sterowanie wymaga wersji Versatile Thermostat z punktem rozszerzenia dla kotła centralnego,
-  który powstaje u autora VT. Do jego wydania wtyczka tylko obserwuje.
+- Gdy wtyczki nie ma, jest wyłączona, zawiedzie albo nie odpowie na czas, Versatile Thermostat
+  wraca do własnych progów — dlatego zostaw je ustawione.
+- Wtyczka potrzebuje wydania Versatile Thermostat z punktem rozszerzenia dla kotła centralnego.
+  Żadne wydanie do 13.0.2 go nie ma. Przy starszym wtyczka mówi o tym w Naprawach, a progi
+  Versatile Thermostat decydują dalej.
+- Dla Twoich automatyzacji: przełącznik każdej strefy, „… może wzywać kocioł”, odbiera strefie
+  możliwość samodzielnego uruchomienia kotła.
+- Jej kafelki pokazują się w VTherm Dashboard, jeśli go używasz.
 - Działa ze [Smart Boilerem][sb] i bez niego: Smart Boiler dalej podąża za kotłem centralnym
   Versatile Thermostat.
 
@@ -63,7 +68,8 @@ Kroki są w [podręczniku użytkownika](docs/pl/user-guide.md#instalacja).
 ## Dokumentacja
 
 [Podręcznik użytkownika](docs/pl/user-guide.md): co wtyczka robi, a czego nie robi, czego potrzebuje
-Versatile Thermostat, ustawienia, encje, naprawy i znane ograniczenia.
+Versatile Thermostat, kto kiedy decyduje, ustawienia, encje, kafelki dashboardu, naprawy i znane
+ograniczenia.
 
 ## Współtworzenie
 
