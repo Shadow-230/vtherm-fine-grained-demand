@@ -134,7 +134,14 @@ def test_the_names_are_the_plans() -> None:
         "REGISTERED",
     }
     assert {s.name for s in Request} == {"ACCEPTED", "NOT_CONFIGURED", "FAILED"}
-    assert {s.name for s in ThresholdResult} == {"DONE", "NOT_ZERO", "NOT_FOUND", "NOT_TAKEN"}
+    assert {s.name for s in ThresholdResult} == {
+        "DONE",
+        "NOT_ZERO",
+        "NOT_KNOWN",
+        "NOT_FOUND",
+        "NOT_TAKEN",
+    }
+    assert ThresholdResult.NOT_KNOWN == "not_known"
     assert VT_DOMAIN == boundary.VT_DOMAIN == "versatile_thermostat"
 
 
@@ -1569,6 +1576,12 @@ async def test_a_non_zero_threshold_is_never_touched(
     assert {entity: hass.states.get(entity).state for entity in (COUNT, POWER)} == states  # type: ignore[union-attr]
 
 
+def shown_states(hass: HomeAssistant) -> dict[str, str | None]:
+    """What both thresholds show now (None: no state)."""
+    found = {entity: hass.states.get(entity) for entity in (COUNT, POWER)}
+    return {entity: state.state if state is not None else None for entity, state in found.items()}
+
+
 @pytest.mark.parametrize(
     ("count", "power"),
     [
@@ -1593,19 +1606,80 @@ async def test_a_non_zero_threshold_is_never_touched(
 async def test_a_threshold_that_is_unknown_is_never_taken_for_zero(
     hass: HomeAssistant, count: str | None, power: str | None
 ) -> None:
-    """Negative: what cannot be read as off is not off: the button does nothing."""
+    """Negative (§17.2): neither threshold is known to be on and one cannot be read — missing,
+    unavailable, NaN, infinite, out of range: ``NOT_KNOWN``, nothing touched. What cannot be read
+    as off is not off."""
     thresholds(hass, count, power)
     service = NumberService(hass).register()
+    states = shown_states(hass)
     result = await set_count_threshold(hass)
-    assert result is ThresholdResult.NOT_ZERO
+    assert result is ThresholdResult.NOT_KNOWN
+    assert service.calls == []
+    assert shown_states(hass) == states
+
+
+@pytest.mark.parametrize(
+    ("count", "power"),
+    [
+        ("unknown", "2"),
+        ("unavailable", "1"),
+        ("abc", "3"),
+        ("nan", "1500"),
+        ("-1", "1"),
+        ("2", "unknown"),
+        ("1", "unavailable"),
+        ("5", "nan"),
+        ("3", "inf"),
+        ("1", "-1"),
+        (None, "1"),
+        ("2", None),
+    ],
+    ids=repr,
+)
+async def test_one_threshold_known_to_be_on_closes_the_button_whatever_the_other_is(
+    hass: HomeAssistant, count: str | None, power: str | None
+) -> None:
+    """§17.2: ``NOT_ZERO`` — the user has set one — as soon as one threshold is known and not off,
+    though the other cannot be read. Nothing is touched."""
+    thresholds(hass, count, power)
+    service = NumberService(hass).register()
+    assert await set_count_threshold(hass) is ThresholdResult.NOT_ZERO
     assert service.calls == []
 
 
 async def test_a_missing_power_number_is_unknown_not_zero(hass: HomeAssistant) -> None:
+    """The power number missing beside a zero count: nothing can be said of it — ``NOT_KNOWN``."""
     add_threshold(hass, "count", "0")
+    service = NumberService(hass).register()
+    assert await set_count_threshold(hass) is ThresholdResult.NOT_KNOWN
+    assert service.calls == []
+
+
+async def test_a_missing_power_number_beside_a_count_that_is_on_is_not_zero(
+    hass: HomeAssistant,
+) -> None:
+    add_threshold(hass, "count", "2")
     service = NumberService(hass).register()
     assert await set_count_threshold(hass) is ThresholdResult.NOT_ZERO
     assert service.calls == []
+
+
+async def test_a_power_number_without_a_state_yet_is_not_known(hass: HomeAssistant) -> None:
+    """VT is still starting: the entity is registered, its state is not there yet."""
+    thresholds(hass, "0", None)
+    service = NumberService(hass).register()
+    assert await set_count_threshold(hass) is ThresholdResult.NOT_KNOWN
+    assert service.calls == []
+
+
+async def test_not_known_leaves_the_door_open_for_a_later_try(hass: HomeAssistant) -> None:
+    """Nothing was touched, so once VT shows both numbers off the same call sets the count."""
+    thresholds(hass, "unavailable", "0")
+    service = NumberService(hass).register()
+    assert await set_count_threshold(hass) is ThresholdResult.NOT_KNOWN
+    hass.states.async_set(COUNT, "0")  # VT is running again
+    assert await set_count_threshold(hass) is ThresholdResult.DONE
+    assert len(service.calls) == 1
 
 
 async def test_no_number_at_all_is_not_found(hass: HomeAssistant) -> None:
@@ -1660,8 +1734,7 @@ async def test_a_disabled_number_is_never_called(hass: HomeAssistant) -> None:
     )
     add_threshold(hass, "power", "0")
     service = NumberService(hass).register()
-    result = await set_count_threshold(hass)
-    assert result in (ThresholdResult.NOT_FOUND, ThresholdResult.NOT_ZERO)
+    assert await set_count_threshold(hass) is ThresholdResult.NOT_FOUND  # VT's count: not there
     assert service.calls == []
 
 
@@ -1702,7 +1775,7 @@ async def test_a_registry_that_cannot_be_read_touches_nothing(hass: HomeAssistan
     service = NumberService(hass).register()
     with patch.object(er, "async_get", side_effect=RuntimeError("no registry")):
         result = await set_count_threshold(hass)
-    assert result in (ThresholdResult.NOT_FOUND, ThresholdResult.NOT_ZERO)
+    assert result in (ThresholdResult.NOT_FOUND, ThresholdResult.NOT_KNOWN)
     assert service.calls == []
 
 
@@ -1711,7 +1784,7 @@ async def test_a_state_machine_that_cannot_be_read_touches_nothing(hass: HomeAss
     service = NumberService(hass).register()
     with patch.object(StateMachine, "get", side_effect=RuntimeError("states broken")):
         result = await set_count_threshold(hass)
-    assert result in (ThresholdResult.NOT_ZERO, ThresholdResult.NOT_FOUND)
+    assert result in (ThresholdResult.NOT_KNOWN, ThresholdResult.NOT_FOUND)
     assert service.calls == []
 
 
@@ -1890,6 +1963,27 @@ async def test_the_fake_boiler_keeps_the_boiler_while_its_configuration_is_unloa
     api.boiler.central_loaded()
     assert api.boiler.is_on is False
     assert api.boiler.commands == [True, False]
+
+
+async def test_the_fake_boiler_keeps_is_on_over_a_reload_unless_the_commands_changed(
+    hass: HomeAssistant,
+) -> None:
+    """§17.8 (VT 88cda8f): a reload of VT's central configuration keeps ``is_on``; only changed
+    commands make it unknown, and VT's next question then passes None."""
+    api = decider_api(hass)
+    decider = other(True)
+    api.register_central_boiler_decider(decider)
+    await hass.async_block_till_done()
+    assert api.boiler.is_on is True
+    api.boiler.reload_central()
+    api.boiler.central_loaded()
+    assert api.boiler.is_on is True
+    assert api.boiler.decisions[-1].is_on is True  # the question of the reload: still on
+    assert api.boiler.commands == [True]  # nothing sent again
+    api.boiler.reload_central()
+    api.boiler.central_loaded(commands_changed=True)
+    assert api.boiler.decisions[-1].is_on is None
+    assert api.boiler.commands == [True, True]  # unknown state: the start is sent again
 
 
 async def test_a_command_failing_at_the_call_leaves_is_on_and_is_sent_again(

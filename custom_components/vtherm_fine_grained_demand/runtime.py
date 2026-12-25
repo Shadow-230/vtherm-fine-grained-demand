@@ -597,6 +597,11 @@ class FgdRuntime:
         evaluation: registering makes VT decide at once."""
         if self._stopped:
             return
+        if self._unsub_joining is not None:
+            # A switch was turned during the setup and is not judged yet. VT asks as soon as the
+            # decider is registered: it would get the answer of the old setting, and could start
+            # the boiler for the second until the pending evaluation.
+            self.async_evaluate()
         self._decider_registration.start()
         self._check_decider()
         self._call_listeners()
