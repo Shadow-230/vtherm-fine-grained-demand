@@ -294,15 +294,16 @@ def test_vt_unknown_makes_the_plugin_blind_at_those_ticks_only(
     assert all(decision.outcome is Outcome.HEAT for decision in decisions[:2] if decision)
 
 
-def test_a_blind_tick_steps_the_zones_as_unknown_so_no_valve_is_remembered_open(
+def test_a_long_blind_tick_run_steps_the_zones_as_unknown_so_the_valves_prove_their_opening(
     house_factory: HouseMaker, view_factory: Views
 ):
-    """G §4.7: no valve is remembered as open while it is not watched. After a blind spell of two
-    ticks the valves have to prove their opening again — 180 s: six ticks idle with "no opening",
-    then the call — though the zones are the same and the first reading's exception is used up."""
+    """G §4.7 with §16.2: a blind spell is a gap of the whole zone. One of four ticks (120 s, the
+    limit) clears the opening: the valves have to prove it again — 180 s: six ticks idle with "no
+    opening", then the call — though the zones are the same and the first reading's exception is
+    used up."""
     _, fgd = _fgd(house_factory)
     t = _run(fgd, view_factory, 40)
-    for _ in range(2):
+    for _ in range(4):
         assert fgd_step(fgd, _busy(view_factory), False, t) is None
         t += TICK_S
     after = []
@@ -311,8 +312,25 @@ def test_a_blind_tick_steps_the_zones_as_unknown_so_no_valve_is_remembered_open(
         assert decision is not None
         after.append((decision.outcome, decision.reason))
         t += TICK_S
-    assert after[:5] == [(Outcome.IDLE, HouseReason.NO_OPENING)] * 5
+    assert after[:6] == [(Outcome.IDLE, HouseReason.NO_OPENING)] * 6
     assert after[-1] == (Outcome.HEAT, HouseReason.REQUESTS)
+
+
+def test_a_short_blind_spell_keeps_the_openings_it_had_proved(
+    house_factory: HouseMaker, view_factory: Views
+):
+    """§16.2: two blind ticks (60 s) are a gap shorter than the limit: the valves that had served
+    their delay count again at the first tick that knows them — no idle ticks, no wait."""
+    _, fgd = _fgd(house_factory)
+    t = _run(fgd, view_factory, 40)
+    for _ in range(2):
+        assert fgd_step(fgd, _busy(view_factory), False, t) is None
+        t += TICK_S
+    for _ in range(6):
+        decision = fgd_step(fgd, _busy(view_factory), True, t)
+        assert decision is not None
+        assert (decision.outcome, decision.reason) == (Outcome.HEAT, HouseReason.REQUESTS)
+        t += TICK_S
 
 
 def test_a_long_blind_spell_never_heats_and_the_first_known_tick_does_not_either(

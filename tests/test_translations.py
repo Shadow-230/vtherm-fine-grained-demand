@@ -670,9 +670,9 @@ def test_the_rogue_repairs_title_and_its_flow_name_the_zone() -> None:
     assert placeholders(step["title"]) <= {"zone"}
 
 
-THRESHOLD_ERRORS = {"thresholds_not_found", "thresholds_not_taken"}
-"""The two results of setting VT's number that leave the form open (``ThresholdResult.NOT_FOUND``,
-``NOT_TAKEN``); ``DONE`` and ``NOT_ZERO`` close the flow, and need no text."""
+THRESHOLD_ERRORS = {"thresholds_not_found", "thresholds_not_known", "thresholds_not_taken"}
+"""The three results of setting VT's number that leave the form open (``ThresholdResult.NOT_FOUND``,
+``NOT_KNOWN``, ``NOT_TAKEN``); ``DONE`` and ``NOT_ZERO`` close the flow, and need no text."""
 
 
 def thresholds_flow(language: str = "en.json") -> dict[str, Any]:
@@ -706,6 +706,7 @@ def test_the_thresholds_flows_errors_are_the_ones_the_code_shows() -> None:
     assert shown == THRESHOLD_ERRORS
     assert set(repairs_module._THRESHOLD_ERRORS) == {
         ThresholdResult.NOT_FOUND,
+        ThresholdResult.NOT_KNOWN,
         ThresholdResult.NOT_TAKEN,
     }
     assert shown == set(thresholds_flow()["error"])
@@ -714,9 +715,22 @@ def test_the_thresholds_flows_errors_are_the_ones_the_code_shows() -> None:
 def test_the_thresholds_errors_are_told_apart_and_say_what_the_user_can_do() -> None:
     errors = thresholds_flow()["error"]
     assert len({text.strip() for text in errors.values()}) == len(errors)  # each says its own
-    for text in errors.values():
-        assert "yourself" in text.lower()  # the way out that needs no button
+    for key, text in errors.items():
+        if key != "thresholds_not_known":  # that one has no way out of its own: wait for VT
+            assert "yourself" in text.lower(), key  # the way out that needs no button
     assert "try again" in errors["thresholds_not_taken"].lower()
+    assert "try again" in errors["thresholds_not_known"].lower()
+
+
+def test_the_thresholds_not_known_error_says_it_in_both_languages() -> None:
+    """§17.2: the plugin cannot read VT's thresholds now; try again when VT is running."""
+    assert thresholds_flow()["error"]["thresholds_not_known"] == (
+        "Versatile Thermostat's thresholds cannot be read now. Try again when it is running."
+    )
+    assert thresholds_flow("pl.json")["error"]["thresholds_not_known"] == (
+        "Progów Versatile Thermostat nie da się teraz odczytać. Spróbuj ponownie, gdy będzie "
+        "działał."
+    )
 
 
 def test_the_thresholds_button_says_what_it_does_and_what_it_risks() -> None:
@@ -950,7 +964,7 @@ def test_the_check_lines_of_the_control_say_what_the_plan_says() -> None:
     assert "both commands" in options["boiler_found"]
     assert "no command" in options["boiler_not_configured"]
     assert "one of its two commands" in options["boiler_command_missing"]
-    assert "decides about the boiler" in options["decider_ready"]
+    assert "asks this plugin about the boiler" in options["decider_ready"]  # §17.5: VT asks
     assert "cannot ask the plugin" in options["decider_unsupported"]
     assert "Update" in options["decider_unsupported"]
     assert "Another plugin" in options["decider_taken"]
@@ -1002,3 +1016,112 @@ def test_the_control_attribute_names_say_whose_thresholds_and_whose_command(lang
         assert attributes[name]["name"].strip(), (language, name)
         assert "Versatile Thermostat" in attributes[name]["name"] or name == "control"
     assert set(attributes["control"]["state"]) == values(ControlState)
+
+
+# --- the texts of the review (plan-0.1-g §17.3 to §17.5) -----------------------------------------
+
+
+def heat_attributes(language: str) -> dict[str, Any]:
+    node = tree_of(language)["entity"]["binary_sensor"]["heat_call"]["state_attributes"]
+    assert isinstance(node, dict)
+    return node
+
+
+WORDS_OF_THE_REVIEW = {
+    "en.json": {
+        "too_weak": "Zones ask, but too weakly to call the boiler",
+        "no_opening": "Zones ask, but none is open, or not long enough yet",
+        "no_zone_data": "No zone to go by: no heat",
+        "active": "Versatile Thermostat asks the plugin",
+    },
+    "pl.json": {
+        "too_weak": "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł",
+        "no_opening": (
+            "Strefy proszą o ciepło, ale żadna nie jest otwarta albo jest otwarta zbyt krótko"
+        ),
+        "no_zone_data": "Brak danych z jakiejkolwiek strefy: nie grzać",
+        "active": "Versatile Thermostat pyta wtyczkę",
+    },
+}
+"""The plan's wording, in both languages (the owner approved it)."""
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_reasons_and_the_control_state_of_the_review_have_the_plans_words(
+    language: str,
+) -> None:
+    attributes = heat_attributes(language)
+    words = WORDS_OF_THE_REVIEW[language]
+    reasons = attributes["reason"]["state"]
+    for key in ("too_weak", "no_opening", "no_zone_data"):
+        assert reasons[key] == words[key], (language, key)
+    assert attributes["control"]["state"]["active"] == words["active"]
+    assert "too_weak" in values(HouseReason)  # the reason exists in the code, too
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_role_opening_says_the_valve_has_just_opened(language: str) -> None:
+    """§17.4: EN "Asks, its valve has just opened: counts after …"; the number of minutes only
+    where the place takes a placeholder, else "a short delay" (no digit in an entity text)."""
+    roles = tree_of(language)["entity"]["sensor"]["zone_request"]["state_attributes"]["role"]
+    text = roles["state"]["opening"]
+    start = {
+        "en.json": "Asks, its valve has just opened: counts after",
+        "pl.json": "Prosi o ciepło, zawór dopiero się otworzył: policzy się po",
+    }[language]
+    assert text.startswith(start), (language, text)
+    assert "opening" in values(Role)
+    assert roles["state"]["opening"] != roles["state"]["closed"]
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_state_of_the_boiler_command_is_told_to_be_the_one_before_vts_last_question(
+    language: str,
+) -> None:
+    """§17.5: ``vt_boiler`` is the command before VT's last question (not its state now)."""
+    name = heat_attributes(language)["vt_boiler"]["name"].lower()
+    assert ("before" in name and "question" in name) or ("przed" in name and "pytani" in name)
+
+
+def test_the_check_line_of_a_ready_decider_says_vt_asks_this_plugin() -> None:
+    assert SOURCE["selector"]["vt_check"]["options"]["decider_ready"].endswith(
+        "asks this plugin about the boiler."
+    )
+    pl = tree_of("pl.json")["selector"]["vt_check"]["options"]["decider_ready"]
+    assert "pyta" in pl
+    assert "kocioł" in pl
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_call_level_says_that_one_cold_zone_alone_may_never_get_heat(language: str) -> None:
+    """§17.5: ``call_on``'s description, in every form that has it, says it (and says where)."""
+    texts = {
+        key: text
+        for key, text in flatten(tree_of(language)).items()
+        if key.endswith("data_description.call_on")
+    }
+    assert texts, language
+    needle = {"en.json": "one cold zone alone may never get heat", "pl.json": "nigdy nie dostać"}
+    for key, text in texts.items():
+        assert needle[language] in text, key
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_alone_description_says_a_zone_not_ticked_can_start_the_boiler_too(
+    language: str,
+) -> None:
+    """§17.5: one sentence more; the label stays (the owner's wording)."""
+    tree = flatten(tree_of(language))
+    texts = {k: t for k, t in tree.items() if k.endswith("data_description.alone")}
+    labels = {k: t for k, t in tree.items() if k.endswith(".data.alone")}
+    assert texts, language
+    assert labels, language
+    for key, text in texts.items():
+        if language == "en.json":
+            assert "not ticked" in text, key
+            assert "valve" in text, key
+            assert "10 minutes" in text, key
+        else:
+            assert "10 minut" in text, key
+    if language == "en.json":
+        assert set(labels.values()) == {"Zones that may start the boiler alone"}
