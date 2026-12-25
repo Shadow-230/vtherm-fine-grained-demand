@@ -1,0 +1,28 @@
+{
+  "answer": "heat",
+  "reason": "held",
+  "control": "active",
+  "unit": "°C",
+  "zones": [
+    {
+      "id": "entry-hallway", "title": "Hallway",
+      "state": "partial", "role": "counted", "rule": "partial_shortfall", "blocked": null, "problem": null,
+      "alone": false, "demand": 30, "shortfall": 0.4, "waiting_min": 6
+    },
+    {
+      "id": "entry-living", "title": "Living room",
+      "state": "none", "role": "quiet", "rule": "none", "blocked": null, "problem": null,
+      "alone": false, "demand": 20, "shortfall": 0.1, "waiting_min": null
+    }
+  ],
+  "others": [],
+  "issues": [],
+  "house": {"requests": 0.5, "power_w": null},
+  "limits": {
+    "call_on": 1.0, "call_off": 0.0,
+    "power_on_w": null, "power_off_w": null,
+    "demand_on": 95, "demand_off": 10,
+    "wait_on": 0.3, "wait_min": 10,
+    "partial_on": 0.25
+  }
+}

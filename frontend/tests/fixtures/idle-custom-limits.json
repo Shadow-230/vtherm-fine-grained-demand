@@ -1,0 +1,28 @@
+{
+  "answer": "idle",
+  "reason": "no_requests",
+  "control": "active",
+  "unit": "°C",
+  "zones": [
+    {
+      "id": "entry-living", "title": "Living room",
+      "state": "full", "role": "counted", "rule": "demand", "blocked": null, "problem": null,
+      "alone": false, "demand": 92, "shortfall": 1.2, "waiting_min": 7
+    },
+    {
+      "id": "entry-bedroom", "title": "Bedroom",
+      "state": "full", "role": "counted", "rule": "waited", "blocked": null, "problem": null,
+      "alone": false, "demand": 40, "shortfall": 0.8, "waiting_min": 16
+    }
+  ],
+  "others": [],
+  "issues": [],
+  "house": {"requests": 2.0, "power_w": 1320},
+  "limits": {
+    "call_on": 2.5, "call_off": 1.0,
+    "power_on_w": 2000, "power_off_w": 1500,
+    "demand_on": 90, "demand_off": 15,
+    "wait_on": 0.5, "wait_min": 15,
+    "partial_on": null
+  }
+}
