@@ -39,6 +39,7 @@ from custom_components.vtherm_fine_grained_demand.options import (
     ALONE,
     E2_KEYS,
     FIELDS,
+    JOINING,
     LEVEL,
     LEVEL_ADVANCED,
     LEVEL_SIMPLE,
@@ -60,12 +61,14 @@ from custom_components.vtherm_fine_grained_demand.options import (
     first_problem,
     form_errors,
     form_values,
+    joining_of,
     merged,
     restore_advanced,
     settings_from_options,
     shown_range,
     to_shown,
     to_stored,
+    with_may_call,
 )
 
 OOR = OptionError.OUT_OF_RANGE.value
@@ -316,11 +319,14 @@ def test_runtime_settings_is_the_options_settings() -> None:
 
 def test_settings_keep_the_runtimes_fields_and_are_frozen() -> None:
     names = [field.name for field in dataclasses.fields(Settings)]
-    assert names == ["zone", "house", "checks", "reading", "alone"]
+    assert names == ["zone", "house", "checks", "reading", "alone", "joining"]  # plan I §5.3
     settings = Settings()
     assert settings.alone == frozenset()
+    assert settings.joining == frozenset()
     with pytest.raises(dataclasses.FrozenInstanceError):
         settings.alone = frozenset({"z1"})  # type: ignore[misc]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        settings.joining = frozenset({"z1"})  # type: ignore[misc]
 
 
 def test_the_boiler_pick_and_the_start_settings_are_gone() -> None:
@@ -1985,3 +1991,282 @@ def test_a_gone_group_value_is_not_a_form_field_to_check() -> None:
         for key in ("start_delay_min", "settle_max_min"):
             assert apply_form(CANON, step, {key: 5}) == CANON
             assert form_errors(CANON, step, {key: 5}) == {}
+
+
+# --- the zones switched off (plan-0.1-i §5.3): ``joining`` -------------------------------------
+#
+# The switch of each zone writes the key; no form does. It is not one of E2's keys: a form's save,
+# "Restore advanced settings" and every other key's rule leave it as it is. Whatever is stored
+# there, the zone counts by itself when in doubt, and nothing crashes.
+
+
+def test_the_key_is_joining_and_is_not_one_of_e2s() -> None:
+    assert JOINING == "joining"
+    assert JOINING not in E2_KEYS
+    assert all(item.key != JOINING and item.name != JOINING for item in FIELDS)
+
+
+def test_the_new_setting_is_the_last_field_and_defaults_to_nobody() -> None:
+    assert [f.name for f in dataclasses.fields(Settings)][-1] == "joining"
+    assert Settings().joining == frozenset()
+    assert Settings(joining=frozenset({"z1"})).joining == frozenset({"z1"})
+    assert isinstance(Settings().joining, frozenset)
+
+
+# joining_of ---------------------------------------------------------------------------------------
+
+
+def test_joining_of_reads_a_list_or_a_tuple_of_ids() -> None:
+    assert joining_of({JOINING: ["z2", "z1"]}) == frozenset({"z1", "z2"})
+    assert joining_of({JOINING: ("z1",)}) == frozenset({"z1"})
+    assert joining_of({JOINING: []}) == frozenset()
+    assert joining_of({JOINING: ["z1", "z1", "z1"]}) == frozenset({"z1"})
+    assert isinstance(joining_of({JOINING: ["z1"]}), frozenset)
+
+
+def test_joining_of_reads_a_read_only_mapping_and_does_not_change_it() -> None:
+    stored = MappingProxyType({JOINING: ["z1"], "level": "simple"})
+    assert joining_of(stored) == frozenset({"z1"})
+    assert stored[JOINING] == ["z1"]
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "z1",
+        "",
+        7,
+        3.5,
+        True,
+        None,
+        {"z1": True},
+        {"z1"},
+        frozenset({"z1"}),
+        b"z1",
+        math.nan,
+    ],
+    ids=repr,
+)
+def test_joining_of_anything_but_a_list_or_tuple_holds_nobody_back(stored: object) -> None:
+    """Negative: a text, a number, None, a set, a dict, NaN is no list; when in doubt the zone
+    counts, and no problem is named (only the switch writes the key)."""
+    assert joining_of({JOINING: stored}) == frozenset()
+    settings, problems = settings_from_options({**CANON, JOINING: stored})
+    assert settings.joining == frozenset()
+    assert problems == ()
+
+
+@pytest.mark.parametrize(
+    "options",
+    [None, "joining", 7, [("joining", ["z1"])], ["joining"], (), math.nan, object()],
+    ids=repr,
+)
+def test_joining_of_anything_but_a_mapping_holds_nobody_back(options: object) -> None:
+    assert joining_of(options) == frozenset()
+
+
+def test_joining_of_leaves_out_what_is_not_a_non_empty_text() -> None:
+    """Negative: ids that are empty, numbers, None, bool, lists or NaN are left out; the good ones
+    among them hold their zones back; the same id twice is one."""
+    stored = ["z1", "", None, 7, 2.5, True, ["z2"], ("z3",), {"z4"}, math.nan, "z1", "z5"]
+    assert joining_of({JOINING: stored}) == frozenset({"z1", "z5"})
+
+
+def test_joining_of_with_the_key_absent_is_nobody_an_older_versions_options() -> None:
+    """An older version's options have no such key: nothing is held back."""
+    older = {"level": "simple", "alone": ["z1"], "zone": {"wait_s": 900.0}}
+    assert joining_of(older) == frozenset()
+    assert joining_of({}) == frozenset()
+
+
+# with_may_call ------------------------------------------------------------------------------------
+
+
+def test_switching_off_adds_the_zone_sorted_and_unique() -> None:
+    result = with_may_call({JOINING: ["z3"]}, "z1", False, None)
+    assert result[JOINING] == ["z1", "z3"]
+    assert with_may_call(result, "z1", False, None)[JOINING] == ["z1", "z3"]
+
+
+def test_switching_on_removes_the_zone_and_the_key_when_the_list_is_empty() -> None:
+    assert with_may_call({JOINING: ["z1", "z3"]}, "z1", True, None)[JOINING] == ["z3"]
+    assert JOINING not in with_may_call({JOINING: ["z1"]}, "z1", True, None)
+    assert JOINING not in with_may_call({}, "z1", True, None)  # nothing to remove: no key added
+    assert JOINING not in with_may_call({JOINING: ["z2"], "level": "simple"}, "z2", True, None)
+
+
+def test_switching_returns_a_new_dict_and_changes_nothing_it_was_given() -> None:
+    before = {"level": "simple", "alone": ["z1"], JOINING: ["z2"]}
+    snapshot = copy.deepcopy(before)
+    result = with_may_call(before, "z3", False, {"z2", "z3"})
+    assert before == snapshot
+    assert result is not before
+    assert result[JOINING] is not before[JOINING]
+    read_only = MappingProxyType(before)
+    assert with_may_call(read_only, "z3", False, None)[JOINING] == ["z2", "z3"]
+    assert before == snapshot
+
+
+def test_switching_keeps_every_other_key_as_it_was() -> None:
+    options = rich_options()
+    result = with_may_call(options, "z1", False, None)
+    assert {k: v for k, v in result.items() if k != JOINING} == options
+    assert with_may_call(result, "z1", True, None) == options
+
+
+@pytest.mark.parametrize("may_call", [True, False])
+def test_ids_that_vt_no_longer_has_are_dropped_except_the_zone_itself(may_call: bool) -> None:
+    options = {JOINING: ["gone", "z1", "z2"]}
+    result = with_may_call(options, "z2", may_call, {"z1", "z2", "z3"})
+    expected = ["z1"] if may_call else ["z1", "z2"]
+    assert result[JOINING] == expected
+
+
+def test_the_zone_itself_is_kept_even_when_it_is_not_in_the_existing_ones() -> None:
+    """A thermostat not read in the instant VT's list changes: what the user asked for is stored,
+    and the next write drops the id if VT no longer has it."""
+    assert with_may_call({}, "z9", False, {"z1"})[JOINING] == ["z9"]
+    assert with_may_call({JOINING: ["z8"]}, "z9", False, {"z1"})[JOINING] == ["z9"]
+
+
+def test_an_existing_of_none_means_unknown_and_every_id_is_kept() -> None:
+    options = {JOINING: ["a", "b", "c"]}
+    assert with_may_call(options, "d", False, None)[JOINING] == ["a", "b", "c", "d"]
+    assert with_may_call(options, "a", True, None)[JOINING] == ["b", "c"]
+
+
+def test_an_empty_existing_drops_every_id_but_the_zone_itself() -> None:
+    """Not None: VT has no thermostat now, so nothing else is held back."""
+    assert with_may_call({JOINING: ["a", "b"]}, "c", False, set())[JOINING] == ["c"]
+    assert JOINING not in with_may_call({JOINING: ["a", "b"]}, "c", True, set())
+
+
+def test_existing_may_be_any_collection_of_ids() -> None:
+    for existing in (["a"], ("a",), {"a"}, frozenset({"a"}), {"a": 1}.keys()):
+        assert with_may_call({JOINING: ["a", "gone"]}, "a", False, existing)[JOINING] == ["a"]
+
+
+@pytest.mark.parametrize("stored", ["z1", 7, None, {"z1"}, ["z1", "", None, 5, "z2"]], ids=repr)
+def test_a_stored_list_that_is_not_usable_is_rewritten_clean_by_the_next_switch(
+    stored: object,
+) -> None:
+    """Negative: whatever was stored, the new list holds only non-empty texts, sorted."""
+    result = with_may_call({JOINING: stored}, "z3", False, None)
+    assert result[JOINING] == (["z1", "z2", "z3"] if isinstance(stored, list) else ["z3"])
+    assert all(isinstance(item, str) and item for item in result[JOINING])
+
+
+def test_switching_on_a_zone_that_was_never_off_changes_nothing() -> None:
+    options = rich_options()
+    assert with_may_call(options, "z1", True, None) == options
+    assert JOINING not in with_may_call(options, "z1", True, {"z1"})
+
+
+def test_with_may_call_for_an_empty_id_is_not_stored_as_a_zone() -> None:
+    """Negative: the id of a thermostat is never empty; an empty one must not hold nobody back
+    by name, nor crash."""
+    result = with_may_call({}, "", False, None)
+    assert joining_of(result) == frozenset()
+
+
+def test_the_list_written_is_read_back_by_joining_of_and_the_settings() -> None:
+    options = with_may_call(with_may_call(CANON, "z2", False, None), "z1", False, None)
+    assert options[JOINING] == ["z1", "z2"]
+    assert joining_of(options) == frozenset({"z1", "z2"})
+    settings, problems = settings_from_options(options)
+    assert settings.joining == frozenset({"z1", "z2"})
+    assert problems == ()
+
+
+# settings_from_options, clean_options -------------------------------------------------------
+
+
+def test_settings_from_options_fills_joining_and_leaves_the_rest_alone() -> None:
+    plain, _ = settings_from_options(CANON)
+    with_joining, problems = settings_from_options({**CANON, JOINING: ["z1"]})
+    assert problems == ()
+    assert with_joining.joining == frozenset({"z1"})
+    assert replace(with_joining, joining=frozenset()) == plain
+    assert plain.joining == frozenset()
+
+
+def test_options_without_the_key_are_what_they_were_and_get_no_key() -> None:
+    options, problems = clean_options(CANON)
+    assert options == CANON
+    assert problems == ()
+    assert JOINING not in options
+
+
+def test_clean_options_keeps_the_key_as_stored_and_names_no_problem() -> None:
+    """The key is outside E2's: kept as it is, a bad value included (``joining_of`` reads it)."""
+    for stored in (["z1"], "z1", 7, None, ["z1", 2]):
+        options, problems = clean_options({**CANON, JOINING: stored})
+        assert options[JOINING] == stored
+        assert problems == ()
+
+
+def test_the_key_is_no_problem_for_the_checks_of_the_forms() -> None:
+    for stored in (["z1"], "z1", 7, None, math.nan):
+        options = {**CANON, JOINING: stored}
+        assert all_errors(options) == {}
+        assert first_problem(options) is None
+        assert form_values(options, Step.ZONES) == {ALONE: []}
+        assert form_values(options, Step.GENERAL) == {LEVEL: LEVEL_SIMPLE}
+
+
+# the forms, "Save and finish", restore ----------------------------------------------------
+
+
+def test_a_forms_answers_leave_joining_as_it_is() -> None:
+    options = {**CANON, JOINING: ["z2"], ALONE: ["z1"]}
+    for step in (Step.GENERAL, Step.ZONES, Step.WHEN, *ADVANCED_STEPS):
+        assert apply_form(options, step, {})[JOINING] == ["z2"], step
+        assert apply_form(options, step, {JOINING: ["z9"]})[JOINING] == ["z2"], step  # no answer
+
+
+def test_restoring_the_advanced_settings_does_not_touch_the_zones_switched_off() -> None:
+    options = {**rich_options(), JOINING: ["z2", "z3"]}
+    assert restore_advanced(options)[JOINING] == ["z2", "z3"]
+    shown = apply_form(options, Step.GENERAL, {LEVEL: LEVEL_ADVANCED, RESTORE: True})
+    assert shown[JOINING] == ["z2", "z3"]
+    assert advanced_stored(shown) is False
+    assert restore_advanced(restore_advanced(options)) == restore_advanced(options)
+
+
+def test_save_and_finish_keeps_the_key_the_flow_never_had() -> None:
+    """The flow's copy of the options was taken before the switch was turned; the save takes the
+    key from the entry as it is now."""
+    flow = {"level": LEVEL_ADVANCED, "alone": ["z1"]}  # no ``joining`` at all
+    current = {"level": LEVEL_SIMPLE, "alone": [], JOINING: ["z2"]}
+    assert merged(flow, current) == {"level": LEVEL_ADVANCED, "alone": ["z1"], JOINING: ["z2"]}
+
+
+def test_save_and_finish_does_not_bring_back_the_flows_old_copy_of_the_key() -> None:
+    """A switch turned on while the form is open: the flow still holds the zone as off; the save
+    must not switch it off again."""
+    flow = {"level": LEVEL_SIMPLE, "alone": [], JOINING: ["z2", "z3"]}
+    current = {"level": LEVEL_SIMPLE, "alone": [], JOINING: ["z3"]}
+    assert merged(flow, current)[JOINING] == ["z3"]
+    assert joining_of(merged(flow, current)) == frozenset({"z3"})
+
+
+def test_save_and_finish_with_the_key_gone_from_the_entry_does_not_resurrect_it() -> None:
+    flow = {"level": LEVEL_SIMPLE, "alone": [], JOINING: ["z2"]}
+    current = {"level": LEVEL_SIMPLE, "alone": []}
+    assert JOINING not in merged(flow, current)
+
+
+def test_save_and_finish_keeps_a_stored_key_whatever_it_holds() -> None:
+    """Negative: a value that is no list is kept as it is, for the next switch to rewrite."""
+    for stored in ("z1", 7, None):
+        assert merged({"level": LEVEL_SIMPLE}, {JOINING: stored})[JOINING] == stored
+
+
+def test_a_switch_turned_while_the_form_is_open_and_the_save_after_it_agree() -> None:
+    entry_options = {**CANON, ALONE: ["z1"]}
+    flow_copy = copy.deepcopy(entry_options)  # taken when the form opened
+    entry_options = with_may_call(entry_options, "z2", False, {"z1", "z2"})  # the switch, meanwhile
+    flow_copy[ALONE] = ["z1", "z2"]  # the form's answer
+    saved = merged(flow_copy, entry_options)
+    assert saved[ALONE] == ["z1", "z2"]
+    assert saved[JOINING] == ["z2"]

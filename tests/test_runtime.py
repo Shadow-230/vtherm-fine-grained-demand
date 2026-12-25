@@ -398,7 +398,7 @@ def test_settings_default_to_the_cores_defaults() -> None:
 def test_there_is_no_mode_and_no_boiler_pick_in_the_settings() -> None:
     """D-7 and D-4: the plugin controls once set up; no entity's state is read for the boiler."""
     names = {f.name for f in fields(Settings)}
-    assert names == {"zone", "house", "checks", "reading", "alone"}
+    assert names == {"zone", "house", "checks", "reading", "alone", "joining"}  # plan I §5.3
     assert not hasattr(Settings(), "control")
 
 
@@ -3912,7 +3912,8 @@ def test_the_new_fields_come_last_with_their_defaults() -> None:
     zone_fields = ZoneView.__dataclass_fields__
     assert zone_fields["asking_share"].default is None
     assert zone_fields["run_s"].default == 0.0
-    assert list(zone_fields)[-2:] == ["asking_share", "run_s"]
+    assert zone_fields["may_call"].default is True  # plan I §5.4: the switch, on by default
+    assert list(zone_fields)[-3:] == ["asking_share", "run_s", "may_call"]
     assert list(Snapshot.__dataclass_fields__)[-1] == "compare"
 
 

@@ -332,6 +332,7 @@ HEAT_CALL_STATES: dict[str, set[str] | None] = {
     "zones_not_open": None,
     "zones_unreadable": None,
     "zones_counted": None,
+    "zones_joining": None,  # plan I §5.5, after ``zones_not_open``
 }
 """Each attribute of the heat call, with the values whose texts it needs (None: a number or a
 list, no state text)."""
@@ -341,6 +342,7 @@ ZONE_STATES: dict[str, set[str] | None] = {
     "blocked": values(Block),
     "problem": values(Problem),
     "alone": None,
+    "may_call": None,  # plan I §5.5: the zone's switch, after ``alone``
     "open": None,
     "demand": None,
     "shortfall": None,
@@ -374,8 +376,9 @@ def entity_node(domain: str, key: str, language: str = "en.json") -> dict[str, A
 def test_the_entity_tree_holds_exactly_the_entities_of_the_plan() -> None:
     tree = SOURCE.get("entity")
     assert isinstance(tree, dict)
-    assert set(tree) == {"binary_sensor", "sensor"}
+    assert set(tree) == {"binary_sensor", "sensor", "switch"}
     assert set(tree["binary_sensor"]) == {"heat_call"}
+    assert set(tree["switch"]) == {"zone_may_call"}
     assert set(tree["sensor"]) == {
         "vt_agreement",
         "needless_call_time",
@@ -413,14 +416,25 @@ def test_the_minute_counters_have_no_state_text(key: str) -> None:
     assert "state" not in entity_node("sensor", key)
 
 
-def test_the_zone_sensors_name_carries_the_zone_and_nothing_else_does() -> None:
+def test_the_zone_entities_names_carry_the_zone_and_nothing_else_does() -> None:
     assert placeholders(entity_node("sensor", "zone_request")["name"]) == {"zone"}
+    assert placeholders(entity_node("switch", "zone_may_call")["name"]) == {"zone"}
     found = {
         key: placeholders(text)
         for key, text in flatten(SOURCE["entity"]).items()
         if placeholders(text)
     }
-    assert found == {"sensor.zone_request.name": {"zone"}}
+    assert found == {
+        "sensor.zone_request.name": {"zone"},
+        "switch.zone_may_call.name": {"zone"},
+    }
+
+
+def test_the_switch_has_a_name_and_no_state_text_of_its_own() -> None:
+    """Home Assistant gives a switch "on" and "off"; the plugin adds no state text."""
+    for language in ("en.json", *LANGUAGES):
+        node = entity_node("switch", "zone_may_call", language)
+        assert set(node) == {"name"}, language
 
 
 def test_the_heat_calls_attribute_names_say_what_the_plan_says() -> None:
@@ -503,6 +517,138 @@ def test_the_thresholds_zero_check_holds_no_digit(language: str) -> None:
     data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
     text = data["selector"]["vt_check"]["options"]["thresholds_zero"]
     assert not re.search(r"\d", text), language
+
+
+# --- the texts of item I (plan-0.1-i §5.6, §12.3 and the owner's decision of 2026-12-25) ---------
+
+
+def path_text(language: str, *path: str) -> str:
+    node: Any = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
+    for key in path:
+        assert key in node, (language, path, key)
+        node = node[key]
+    assert isinstance(node, str)
+    return node
+
+
+ZONE_REQUEST = ("entity", "sensor", "zone_request", "state_attributes")
+HEAT_CALL = ("entity", "binary_sensor", "heat_call", "state_attributes")
+ITEM_I_TEXTS: dict[tuple[str, ...], dict[str, str]] = {
+    ("entity", "switch", "zone_may_call", "name"): {
+        "en.json": "{zone} may call the boiler",
+        "pl.json": "Strefa {zone} może wzywać kocioł",
+    },
+    (*ZONE_REQUEST, "rule", "state", "very_cold"): {
+        "en.json": "Very cold: asks until it has warmed up",
+        "pl.json": "Bardzo zimna: prosi, aż się dogrzeje",
+    },
+    (*ZONE_REQUEST, "role", "state", "joins"): {
+        "en.json": (
+            "Asks, but may not call the boiler alone now: counts once an open zone that may "
+            "call asks too"
+        ),
+        "pl.json": (
+            "Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi "
+            "też otwarta strefa, która może"
+        ),
+    },
+    (*ZONE_REQUEST, "may_call", "name"): {
+        "en.json": "May call the boiler (its switch)",
+        "pl.json": "Może wzywać kocioł (jej przełącznik)",
+    },
+    (*HEAT_CALL, "reason", "state", "only_joining"): {
+        "en.json": "Only zones that may not call the boiler alone now ask",
+        "pl.json": "Proszą tylko strefy, które teraz nie mogą same wzywać kotła",
+    },
+    (*HEAT_CALL, "zones_joining", "name"): {
+        "en.json": "Zones asking that may not call alone now",
+        "pl.json": "Strefy proszące o ciepło, które teraz nie mogą same wzywać kotła",
+    },
+}
+"""Each text of the plan's table, as the plan words it (§12.3 changed ``joins``)."""
+
+
+@pytest.mark.parametrize("path", sorted(ITEM_I_TEXTS))
+@pytest.mark.parametrize("language", ["en.json", "pl.json"])
+def test_the_texts_of_item_i_say_what_the_plan_says(language: str, path: tuple[str, ...]) -> None:
+    assert path_text(language, *path) == ITEM_I_TEXTS[path][language]
+
+
+@pytest.mark.parametrize(
+    ("language", "start", "end"),
+    [
+        ("en.json", "Zones ask, but none that may call the boiler is open", "not long enough yet"),
+        (
+            "pl.json",
+            "żadna, która może wzywać kocioł, nie jest otwarta",
+            "zbyt krótko",
+        ),
+    ],
+)
+def test_no_opening_is_true_beside_an_open_zone_held_back(
+    language: str, start: str, end: str
+) -> None:
+    """§12.3: the reason ``no_opening`` can hold with an open zone that may not call the boiler,
+    so the text says that none that *may call* is open; the rest of the sentence as it was."""
+    text = path_text(language, *HEAT_CALL, "reason", "state", "no_opening")
+    assert start in text
+    assert text.startswith("Zones ask" if language == "en.json" else "Strefy proszą")
+    assert text.endswith(end)
+
+
+@pytest.mark.parametrize("flow", ["config", "options"])
+@pytest.mark.parametrize("language", ["en.json", "pl.json"])
+def test_the_zones_step_describes_the_switch_and_has_no_exception(language: str, flow: str) -> None:
+    """The owner's decision (🔒 1 (c)): the text ends the switch's sentences at "…asks too." and
+    adds "However cold the zone gets, it does not start the boiler alone."; nothing says that a cold
+    zone counts as if switched on."""
+    text = path_text(language, flow, "step", "zones", "description")
+    if language == "en.json":
+        assert "switch" in text
+        assert "does not start the boiler alone" in text
+        assert "asks too. However cold the zone gets, it does not start the boiler alone." in text
+        assert "as if switched on" not in text
+        assert "2 °C or more below its setpoint it counts" not in text
+        assert "unticked" in text  # "A zone that should never start the boiler is unticked in VT"
+    else:
+        assert "przełącznik" in text
+        assert "Nawet gdy strefa mocno się wychłodzi, sama nie uruchomi kotła." in text
+        assert "liczy się jak włączona" not in text
+        assert "wystarczy, by uruchomić kocioł" not in text
+
+
+@pytest.mark.parametrize("language", ["en.json", "pl.json"])
+def test_the_two_flows_say_the_same_of_the_zones_step(language: str) -> None:
+    config = path_text(language, "config", "step", "zones", "description")
+    options = path_text(language, "options", "step", "zones", "description")
+    assert config == options
+
+
+@pytest.mark.parametrize("flow", ["config", "options"])
+def test_the_alone_tick_says_that_the_switch_wins_and_the_wait_text_the_two_degrees(
+    flow: str,
+) -> None:
+    alone = path_text("en.json", flow, "step", "zones", "data_description", "alone")
+    assert alone.endswith("Its switch, when off, wins over this tick.")
+    assert "without that wait when 2 °C short" in alone
+    wait = path_text("en.json", flow, "step", "when", "data_description", "wait_min")
+    assert wait.endswith("A zone 2 °C or more below its setpoint does not wait.")
+    alone_pl = path_text("pl.json", flow, "step", "zones", "data_description", "alone")
+    assert "Wyłączony przełącznik strefy ma pierwszeństwo przed tym zaznaczeniem." in alone_pl
+    wait_pl = path_text("pl.json", flow, "step", "when", "data_description", "wait_min")
+    assert wait_pl.endswith("Strefa, która ma o 2 °C lub więcej mniej, niż ustawiono, nie czeka.")
+
+
+def test_no_visible_text_promises_a_cold_zone_switched_off_starts_the_boiler() -> None:
+    """No exception exists: nothing in a visible text says a zone switched off counts alone from
+    some shortfall (searched in both languages' whole trees)."""
+    for language in ("en.json", "pl.json"):
+        flat = flatten(json.loads((TRANSLATIONS / language).read_text(encoding="utf-8")))
+        for key, text in flat.items():
+            low = text.lower()
+            assert "as if switched on" not in low, (language, key)
+            assert "counts as if" not in low, (language, key)
+            assert "liczy się jak włączona" not in low, (language, key)
 
 
 # --- the icons (E3a, §6.4) ------------------------------------------------------------------------
