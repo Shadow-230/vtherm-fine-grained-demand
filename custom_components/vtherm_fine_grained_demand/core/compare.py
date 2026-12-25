@@ -1,10 +1,10 @@
-"""The comparison with VT: does VT's boiler do what the plugin would answer?
+"""The comparison with VT: would VT's own rule decide what the plugin answers?
 
-While the plugin observes only (plan-0.1, O2), each evaluation sets its answer beside VT's own
-boiler state. Four kinds: **agree** (heat while VT's boiler is on, no heat while it is off),
-**needless call** (VT's boiler on while the plugin would not heat), **zone waiting** (the plugin
-would heat while VT's boiler is off) and **not compared** (the plugin lets VT decide, or VT's
-boiler state is unknown).
+Whenever VT asks the plugin, it says what its thresholds would decide. Each evaluation sets the
+plugin's answer beside that, observing and in control alike. Four kinds: **agree** (both would
+heat, or neither), **needless call** (VT's rule would heat, the plugin would not), **zone
+waiting** (the plugin would heat, VT's rule would not) and **not compared** (the plugin has no
+answer, or VT does not ask, so its rule's result is unknown).
 
 Each interval between two observations is counted as the kind found at its start, as the checks
 do (``core/rogue.py``: the sampled integration of G36's request-hours). An interval longer than
@@ -14,9 +14,10 @@ kind that was judged — not "not compared" — was another; so needless, not co
 one spell, and needless, agree, needless two. The last judged kind is not kept across a restart:
 a spell across a restart counts twice.
 
-VT acts at its zones' cycle ends and after its activation delay, so a few minutes at each change
-are timing, not a wrong decision: the minutes are counted raw, and the spells tell a lag from a
-lasting difference. Every value is a draft until the owner's test session (P6).
+VT's zones act at their cycles' ends, so a few minutes at each change are timing, not a wrong
+decision: the minutes are counted raw, and the spells tell a lag from a lasting difference. VT's
+side is its thresholds' result, not the state of the boiler: VT's activation delay is not in it.
+Every value is a draft until the owner's test session (P6).
 """
 
 from __future__ import annotations
@@ -30,15 +31,15 @@ from .rogue import GAP_S
 
 
 class Agreement(StrEnum):
-    """The plugin's answer beside VT's boiler."""
+    """The plugin's answer beside VT's own rule."""
 
     AGREE = "agree"
     NEEDLESS_CALL = "needless_call"
-    """VT's boiler on, the plugin would not heat."""
+    """VT's rule would heat, the plugin would not."""
     ZONE_WAITING = "zone_waiting"
-    """The plugin would heat, VT's boiler off."""
+    """The plugin would heat, VT's rule would not."""
     NOT_COMPARED = "not_compared"
-    """The plugin defers, or VT's boiler is unknown."""
+    """The plugin defers, or VT's rule is unknown."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,8 +87,8 @@ def _outcome(answer: object) -> Outcome | None:
 
 
 def agreement(answer: object, boiler_on: object) -> Agreement:
-    """The kind at one moment: ``answer`` an ``Outcome`` or its value; ``boiler_on`` counts only
-    when it is True or False."""
+    """The kind at one moment: ``answer`` an ``Outcome`` or its value; ``boiler_on``, whether VT's
+    rule would have the boiler on, counts only when it is True or False."""
     outcome = _outcome(answer)
     if outcome is None or outcome is Outcome.DEFER:
         return Agreement.NOT_COMPARED

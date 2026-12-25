@@ -27,6 +27,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
+from itertools import count
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
@@ -124,6 +125,10 @@ def _links(hass: HomeAssistant) -> dict[str, ZoneLink]:
     return registry
 
 
+_SERIALS: Final = count(1)
+"""The links' serial numbers: none is given twice, unlike ``id()``, which Python may reuse."""
+
+
 class ZoneLink:
     """VT's feature manager for one thermostat: it holds the thermostat's runtime for the plugin
     and does nothing in VT."""
@@ -132,6 +137,12 @@ class ZoneLink:
         self._hass = hass
         self._thermostat = thermostat
         self._unique_id = _readable_id(thermostat)
+        self._serial = next(_SERIALS)
+
+    @property
+    def serial(self) -> int:
+        """This link's own number: no other link, before or after it, has it."""
+        return self._serial
 
     @property
     def runtime(self) -> object:
@@ -390,9 +401,9 @@ def links(hass: HomeAssistant) -> Mapping[str, ZoneLink]:
 
 
 def links_token(hass: HomeAssistant) -> frozenset[int]:
-    """Which link objects there are: VT creates new ones when it reloads a thermostat, so another
-    token means VT was reloaded, at least in part."""
-    return frozenset(id(link) for link in links(hass).values())
+    """Which links there are, by serial number: VT creates new ones when it reloads a thermostat,
+    so another token means VT was reloaded, at least in part."""
+    return frozenset(link.serial for link in links(hass).values())
 
 
 def climate_entity_id(hass: HomeAssistant, unique_id: str) -> str | None:
