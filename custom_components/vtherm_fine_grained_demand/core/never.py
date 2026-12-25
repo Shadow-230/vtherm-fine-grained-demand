@@ -7,12 +7,16 @@
   under ``lasting_on``). The core's bounded wait cannot be switched off and runs on any known
   shortfall, so in practice this is "the temperature or setpoint unknown for ``never_s``, with a
   low demand".
-- **Never open:** asking for ``never_s`` of asking time without once being counted open — a valve
-  held under its threshold, an opening delay longer than a relay's ON phase.
+- **Never open:** asking for ``never_s`` of asking time without being open long enough — a valve
+  held under its threshold, a relay's ON phase too short for the opening delay. Two things start
+  the count again: the zone counted open for ``opening_s`` without a break (so about twice the
+  opening delay after its emitter turned on; a shorter spell neither adds nor resets), or the zone
+  running with a known shortfall under ``partial_off_k`` — a warm zone needs no repair.
 
 Times are integrated between observations as in ``rogue`` (an interval over ``GAP_S`` or a clock
-gone back is not counted). ``never_s`` is ``CheckParams``': a wrong value there stops the flag,
-never a decision. The defaults and their basis are in ``params``.
+gone back is not counted, and breaks a spell of being open). ``never_s`` is ``CheckParams``': a
+wrong value there stops the flag, never a decision. The defaults and their basis are in
+``params``.
 """
 
 from __future__ import annotations
@@ -47,7 +51,10 @@ class NeverState:
     no_rule_s: float = 0.0
     """Running time with no rule able to ask, since a rule last could."""
     unopened_s: float = 0.0
-    """Asking time without being open, since the zone was last open."""
+    """Asking time without being open, since the zone was last open long enough, or warm."""
+    opened_since: float | None = None
+    """The first observation of the current unbroken spell of being counted open; None when the last
+    observation did not find the zone open."""
 
 
 def _finite(value: object) -> float | None:
@@ -59,6 +66,15 @@ def _finite(value: object) -> float | None:
     except OverflowError:
         return None
     return number if math.isfinite(number) else None
+
+
+def _opened_since(state: NeverState, result: ZoneResult, clock: float) -> float | None:
+    """The start of the unbroken spell of being counted open; None when the zone is not open."""
+    if result.open is not True:
+        return None
+    since = _finite(state.opened_since)
+    unbroken = state.last is not None and 0.0 <= clock - state.last <= GAP_S
+    return since if unbroken and since is not None and since <= clock else clock
 
 
 def observe_never(
@@ -95,10 +111,14 @@ def observe_never(
     no_rule = running and not can_ask
     if running and can_ask:
         no_rule_s = 0.0
-    if result.open is True:
+    opened_since = _opened_since(state, result, clock)
+    open_enough = opened_since is not None and clock - opened_since >= params.opening_s
+    shortfall = _finite(result.shortfall)
+    warm = running and shortfall is not None and shortfall < params.partial_off_k
+    if open_enough or warm:
         unopened_s = 0.0
     unopened = asking and result.open is not True
-    return NeverState(clock, no_rule, unopened, no_rule_s, unopened_s)
+    return NeverState(clock, no_rule, unopened, no_rule_s, unopened_s, opened_since)
 
 
 def never_reasons(state: NeverState, weight: object, params: CheckParams) -> tuple[NeverCall, ...]:
