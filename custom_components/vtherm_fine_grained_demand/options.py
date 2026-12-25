@@ -11,7 +11,11 @@ The layout (``plan-0.1-e2.md`` §6.2.2)::
      "alone": ["<VT entry id>", ...],          # sorted, unique, non-empty str
      "zone": {"<field>": value, ...},          # only fields that differ from the defaults
      "house": {...}, "reading": {...},         # a group only when non-empty
+     "joining": ["<VT entry id>", ...],        # the zones switched off; written by the switch
      <any other top-level key, kept as it was>}
+
+``joining`` is no setting of the forms: the zones' switches write it (``with_may_call``), the forms
+never touch it, and "Save and finish" keeps it as it is stored at that moment (``merged``).
 
 A setting the plugin no longer has (the start delay, the settle limit, the picked boiler state) is
 dropped when found stored, without a word: it is no problem of the user's.
@@ -23,7 +27,7 @@ here raises, whatever it is given.
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Final, cast
@@ -44,6 +48,9 @@ LEVEL_SIMPLE: Final = "simple"
 LEVEL_ADVANCED: Final = "advanced"
 LEVELS: Final = (LEVEL_SIMPLE, LEVEL_ADVANCED)
 ALONE: Final = "alone"
+JOINING: Final = "joining"
+"""The key of the zones switched off ("may call the boiler" off): not in ``E2_KEYS``, so the forms,
+"Restore advanced settings" and "Save and finish" leave it as it is stored."""
 RESTORE: Final = "restore_defaults"
 """A form key of General (both flows): restore every advanced setting to its default."""
 POWER_OFF_SHARE: Final = 0.7
@@ -160,7 +167,8 @@ NOT_SHOWN: Final[frozenset[tuple[Group, str]]] = frozenset(
     }
 )
 """The core's fields no form shows: they stay at their defaults (the weight is Zones' "alone";
-the shortfall grades are information only). ``CheckParams`` has no options group at all."""
+grade 2's shortfall and its time make a very cold zone ask at once and let a zone switched off
+count, grade 3 is information only). ``CheckParams`` has no options group at all."""
 
 GONE: Final[frozenset[tuple[Group, str]]] = frozenset(
     {(Group.ZONE, "settle_max_s"), (Group.HOUSE, "start_delay_s")}
@@ -215,6 +223,46 @@ class Settings:
     reading: ReadingParams = field(default_factory=ReadingParams)
     alone: frozenset[str] = frozenset()
     """Zone unique ids that may start the boiler alone (weight 2)."""
+    joining: frozenset[str] = frozenset()
+    """Zone unique ids switched off ("may call the boiler" off): they may not start the boiler
+    alone; their request counts only beside an open zone that may call."""
+
+
+def joining_of(options: object) -> frozenset[str]:
+    """The zones switched off, from the stored options. Anything but a list or tuple of non-empty
+    texts is left out, without a problem named (only the switch writes it): when in doubt the zone
+    counts. Never raises."""
+    if not isinstance(options, Mapping):
+        return frozenset()
+    stored = options.get(JOINING)
+    if not isinstance(stored, list | tuple):
+        return frozenset()
+    return frozenset(item for item in stored if isinstance(item, str) and item)
+
+
+def with_may_call(
+    options: Mapping[str, Any],
+    unique_id: str,
+    may_call: bool,
+    existing: Collection[str] | None,
+) -> dict[str, Any]:
+    """New options (``options`` is not changed) with the zone ``unique_id`` switched on
+    (``may_call``) or off. The list is sorted and unique, the key left out when empty; an id not in
+    ``existing`` (VT's thermostats now) is dropped, except ``unique_id`` itself; ``existing`` None
+    means unknown, and every id is kept. Every other key stays as it was. Never raises."""
+    joining = set(joining_of(options))
+    if may_call:
+        joining.discard(unique_id)
+    else:
+        joining.add(unique_id)
+    if existing is not None:
+        joining = {item for item in joining if item == unique_id or item in existing}
+    result = dict(options)
+    if joining:
+        result[JOINING] = sorted(joining)
+    else:
+        result.pop(JOINING, None)
+    return result
 
 
 def defaults() -> dict[Group, ZoneParams | HouseParams | ReadingParams]:
@@ -604,6 +652,7 @@ def settings_from_options(raw: object) -> tuple[Settings, tuple[str, ...]]:
         checks=CheckParams(),
         reading=reading,
         alone=frozenset(options[ALONE]),
+        joining=joining_of(options),
     )
     return settings, problems
 

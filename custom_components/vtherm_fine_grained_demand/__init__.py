@@ -6,9 +6,10 @@ It reads VT's zones — the thermostats VT's central boiler counts — and compu
 for the central boiler (``vt_boundary.py``) and commands the boiler itself: it gets heat or no
 heat, and its own thresholds decide only while the plugin does not work or VT cannot ask. The
 entities show the answer beside VT's own rule: the heat call (``binary_sensor.py``), the agreement
-with VT and the minutes they differed, and each zone's request (``sensor.py``). Home Assistant is
-imported for type checking or inside functions only, so the pure logic in ``core`` can be imported
-and tested on its own.
+with VT and the minutes they differed, and each zone's request (``sensor.py``). Each zone also has
+a switch, "may call the boiler" (``switch.py``): off, the zone does not start the boiler alone.
+Home Assistant is imported for type checking or inside functions only, so the pure logic in
+``core`` can be imported and tested on its own.
 """
 
 from __future__ import annotations
@@ -27,23 +28,27 @@ type FgdConfigEntry = ConfigEntry[FgdRuntime]
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: Final = ("binary_sensor", "sensor")
+PLATFORMS: Final = ("binary_sensor", "sensor", "switch")
 """The entity platforms, by Home Assistant's platform names (``Platform``'s values: no Home
 Assistant import at the package's top)."""
 
 
-def _settings_of(entry: FgdConfigEntry) -> Settings:
-    """The settings from the entry's options. A stored setting the plugin cannot use is back at
-    its default, and named in a warning."""
+def _settings_of(
+    entry: FgdConfigEntry, last: tuple[str, ...] | None = None
+) -> tuple[Settings, tuple[str, ...]]:
+    """The settings from the entry's options, and what could not be used. A stored setting the
+    plugin cannot use is back at its default, and named in a warning: at a start (``last`` None),
+    and later only when the list differs from ``last``, since every zone's switch writes the
+    options and the same problem would be named at each. An empty list is not logged."""
     from .options import settings_from_options
 
     settings, problems = settings_from_options(entry.options)
-    if problems:
+    if problems and problems != last:
         _LOGGER.warning(
             "Some settings could not be used and are back at their defaults: %s",
             ", ".join(problems),
         )
-    return settings
+    return settings, problems
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
@@ -55,7 +60,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
     from .issues import WATCHER_KEY, IssueWatcher
     from .runtime import FgdRuntime
 
-    runtime = FgdRuntime(hass, entry, _settings_of(entry))
+    settings, problems = _settings_of(entry)
+    runtime = FgdRuntime(hass, entry, settings)
+    runtime.settings_problems = problems
     entry.runtime_data = runtime
     try:
         await runtime.async_start()
@@ -74,7 +81,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
 
 async def _async_apply_options(_hass: HomeAssistant, entry: FgdConfigEntry) -> None:
     """The entry was changed: its settings apply at once, in the running loop."""
-    entry.runtime_data.apply_settings(_settings_of(entry))
+    runtime = entry.runtime_data
+    settings, problems = _settings_of(entry, runtime.settings_problems)
+    runtime.settings_problems = problems
+    runtime.apply_settings(settings)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
