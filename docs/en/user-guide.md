@@ -124,8 +124,15 @@ because each "on" phase then lasts well beyond the opening delay. For a fast mot
 a shorter delay suits. The field's own text says the same: at zero the plugin follows the relay's
 on phase.
 
-If a zone asks for heat but is never counted as open, check VT's opening threshold for its valve
-as well. The repair "Zone ... asks, but is never open" points to both.
+A relay zone on a short VT cycle needs care. VT's default cycle is short. At the default opening
+delay such a zone counts as open only briefly in each cycle, and only when the relay is on for most
+of it. So the boiler is called seldom, and the zone may stay cool. This is the rule working as
+intended: a room short of heat with its valve closed is reported, not served by the boiler. The
+cure is in VT: for gas or oil central heating, VT's own guide advises a cycle of 30 to 60 minutes
+and a minimum activation delay of 300 seconds. Each "on" phase then outlasts the opening delay.
+
+If a zone asks for heat but is not counted as open for long enough, check VT's opening threshold
+for its valve as well. The repair "Zone ... asks, but is not open long enough" points to both.
 
 ## Entities
 
@@ -234,8 +241,12 @@ reason.
 While one of these four lasts, the plugin leaves the zone out of the boiler call.
 
 - "Zone ... keeps asking for heat": see "A zone that keeps asking" below.
-- "Zone ... asks, but is never open": check the valve's opening threshold in VT, or the plugin's
-  opening delay against the relay's on time.
+- "Zone ... asks, but is not open long enough": the zone has asked for a long time without staying
+  open long enough for the boiler to heat it. With a relay, lengthen the zone's cycle in VT (see
+  "Slow valves") or check the plugin's opening delay against the relay's on time. With a valve,
+  check its opening threshold in VT. The repair goes once the zone has been open for long enough
+  without a break (one "on" phase of about twice the opening delay) or is nearly at its setpoint
+  again.
 - "Zone ... can never ask for heat": its temperature or setpoint is not known and its demand
   stays low. Check its sensor and setpoint in VT.
 

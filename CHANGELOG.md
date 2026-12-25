@@ -52,8 +52,8 @@ All notable changes to this project are documented here. The format follows
 - Repairs in Home Assistant's Repairs: Versatile Thermostat not found or too old for the plugin;
   its central boiler's sensor not found; its central boiler without a command; both its thresholds
   off; no zone counted by its central boiler; a zone that cannot be reached, is not ready, has
-  stale data or is in safety mode; a zone that keeps asking for heat, a zone that asks but is never
-  open and a zone that can never ask; a start-up that takes too long; stored settings replaced by
+  stale data or is in safety mode; a zone that keeps asking for heat, a zone that asks but is not open
+  long enough and a zone that can never ask; a start-up that takes too long; stored settings replaced by
   defaults. Most appear only after their cause has lasted, and go once it is over. When the boiler
   sensor is not found, the repair lets you pick the entity that shows when the boiler heats; a pick
   that is later lost brings the repair back and can be replaced. For a zone that keeps asking, the
