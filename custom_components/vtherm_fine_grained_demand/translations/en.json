@@ -6,19 +6,19 @@
     "step": {
       "general": {
         "title": "General",
-        "description": "Choose the level of detail. For now the plugin only observes: it works out when the boiler should heat and sends nothing to Versatile Thermostat or the boiler.",
+        "description": "Choose the level of detail.",
         "data": {
           "level": "Level of detail",
           "restore_defaults": "Restore advanced settings to their defaults"
         },
         "data_description": {
-          "level": "Simple shows the essentials; advanced adds the thresholds, hysteresis, start-up and stale data. The level changes only what you see, never how the plugin decides.",
+          "level": "Simple shows the essentials; advanced adds the thresholds, hysteresis and stale data. The level changes only what you see, never how the plugin decides.",
           "restore_defaults": "Ticked: every advanced setting goes back to the plugin's default; Zones and When to heat stay. Unticked, advanced settings you changed stay active even while hidden. Risk: tuning you made is lost."
         }
       },
       "menu": {
         "title": "VTherm Fine-Grained Demand",
-        "description": "What the plugin finds in Versatile Thermostat now:\n{checks}\n\nGo through each part: it returns here once confirmed, and nothing is created until you choose “Create”. Closing this window discards the setup. {state}",
+        "description": "What the plugin finds in Versatile Thermostat now:\n{checks}\n\n**When you choose “Create”, the plugin decides about the boiler at once**, where this version of Versatile Thermostat can ask it. Whether it can, and whether both boiler commands are set, is checked after “Create” and shown in Repairs. A zone without current data does not ask for heat. Versatile Thermostat's thresholds decide only while the plugin does not work, also after you disable or remove it: keep them at values that are safe on their own.\n\nGo through each part: it returns here once confirmed, and nothing is created until you choose “Create”. Closing this window discards the setup. {state}",
         "menu_options": {
           "general": "General",
           "general_hidden": "General (some hidden advanced settings are active)",
@@ -34,7 +34,7 @@
         "description": "{state}\n\nEach part returns here once confirmed.",
         "menu_options": {
           "advanced_requests": "Requests and hysteresis",
-          "advanced_call": "The boiler call and start-up",
+          "advanced_call": "The boiler call",
           "advanced_stale": "Stale data",
           "back": "Back"
         }
@@ -100,21 +100,17 @@
         }
       },
       "advanced_call": {
-        "title": "The boiler call and start-up",
-        "description": "When the zones' requests call the boiler, and how long Versatile Thermostat still decides after a start.",
+        "title": "The boiler call",
+        "description": "When the zones' requests call the boiler.",
         "data": {
           "call_on": "Call the boiler at (requests)",
           "call_off": "Keep calling while above (requests)",
-          "call_persist_s": "House hold (s)",
-          "start_delay_min": "Start delay (min)",
-          "settle_max_min": "Longest settling at start-up (min)"
+          "call_persist_s": "House hold (s)"
         },
         "data_description": {
           "call_on": "The boiler is called once the zones' requests add up to this: a full request counts 1, a partial ½, double for a zone that may start alone. Higher: fewer calls; a cold zone may wait for others.",
           "call_off": "Must be below the value above. 0: the call ends only when no open zone asks; higher: the call ends while some zones still ask partly, more starts.",
-          "call_persist_s": "How long the power criterion's change must hold, the grace of a short spell the plugin cannot judge, and after one how long it judges before answering again. Short: the answer may flicker; long: Versatile Thermostat decides longer after such a spell.",
-          "start_delay_min": "After a start, Versatile Thermostat still decides this long even when every zone has settled. Needs a house hold above 0. Long: the plugin's answer comes later after every restart.",
-          "settle_max_min": "Each zone must be known for one of its cycles, at most this long, before the plugin answers; until then Versatile Thermostat decides. 0: the plugin answers at once, on zones not yet known for a cycle — once it controls the boiler, that can withhold heat at start-up; long: Versatile Thermostat decides longer after a restart."
+          "call_persist_s": "How long a change of the power criterion must hold before it counts. Short: the power criterion may flicker on and off; long: it reacts later. It has no other use."
         }
       },
       "advanced_stale": {
@@ -140,7 +136,6 @@
       "stale_default_above_max": "Must not exceed the longest age.",
       "power_off_without_on": "Give the start value too, or leave both empty (the power criterion off).",
       "power_on_too_low": "Too low to leave room for a stop value below it: give a higher start or both values.",
-      "start_delay_needs_hold": "With the house hold at 0 the start delay would begin again at every pause: set the hold above 0 or the delay to 0.",
       "restore_conflict": "Restoring the advanced defaults would clash with When to heat: its cold-zone shortfall must stay above the default release. Change it in When to heat first, or keep the advanced settings.",
       "hidden_conflict": "An advanced setting, hidden at this level, does not fit the others: choose the advanced level to fix it, or restore the advanced settings to their defaults."
     }
@@ -159,7 +154,7 @@
             "state": {
               "heat": "Heat",
               "idle": "No heat",
-              "defer": "Versatile Thermostat decides"
+              "defer": "Versatile Thermostat's thresholds decide"
             }
           },
           "reason": {
@@ -170,40 +165,36 @@
               "power": "The power criterion",
               "no_requests": "No zone asks",
               "no_opening": "Zones ask, but none is really open",
-              "vt_stopped": "Versatile Thermostat is stopped or its central mode is off",
-              "vt_unknown": "Versatile Thermostat's state is not known",
-              "no_zone_data": "No zone can be read",
+              "no_zone_data": "No zone can be read: no heat",
               "no_clock": "No usable clock",
               "bad_params": "The settings cannot be used",
-              "opening_unknown": "Whether the asking zones are open is not known",
-              "starting": "Starting: waiting until every zone is known",
-              "resuming": "Waiting a moment after data came back",
-              "evaluation_failed": "The plugin's last check failed"
+              "opening_unknown": "A zone asks, but whether it is open is not known: no heat",
+              "evaluation_failed": "The plugin's last check failed",
+              "vt_not_readable": "The plugin cannot read Versatile Thermostat's zones"
             }
           },
-          "mode": {
-            "name": "Mode",
+          "control": {
+            "name": "Control",
             "state": {
-              "observe": "Observing only (sends nothing)"
+              "active": "Versatile Thermostat follows the plugin",
+              "waiting": "Waiting for Versatile Thermostat to ask the plugin",
+              "unsupported": "This Versatile Thermostat cannot ask the plugin",
+              "taken": "Another plugin decides in Versatile Thermostat",
+              "not_configured": "Versatile Thermostat's central boiler is not set up for the plugin"
+            }
+          },
+          "vt_thresholds": {
+            "name": "What Versatile Thermostat's thresholds say",
+            "state": {
+              "on": "Heat",
+              "off": "No heat"
             }
           },
           "vt_boiler": {
-            "name": "Versatile Thermostat's boiler",
+            "name": "Versatile Thermostat's last boiler command",
             "state": {
               "on": "On",
-              "off": "Off",
-              "unknown": "Unknown",
-              "not_ready": "Not ready",
-              "unavailable": "Unavailable",
-              "missing": "Not found"
-            }
-          },
-          "vt_boiler_source": {
-            "name": "Boiler state read from",
-            "state": {
-              "found": "Versatile Thermostat's boiler sensor",
-              "picked": "The entity picked in the repair",
-              "missing": "Nowhere (not found)"
+              "off": "Off"
             }
           },
           "requests": {
@@ -234,11 +225,11 @@
     },
     "sensor": {
       "vt_agreement": {
-        "name": "Agreement with Versatile Thermostat",
+        "name": "Agreement with Versatile Thermostat's rule",
         "state": {
           "agree": "Agree",
-          "needless_call": "VT heats, the plugin would not",
-          "zone_waiting": "The plugin would heat, VT does not",
+          "needless_call": "VT's rule says heat, the plugin does not",
+          "zone_waiting": "The plugin says heat, VT's rule does not",
           "not_compared": "Not compared"
         },
         "state_attributes": {
@@ -248,7 +239,7 @@
         }
       },
       "needless_call_time": {
-        "name": "VT heated, the plugin would not",
+        "name": "VT's rule said heat, the plugin did not",
         "state_attributes": {
           "spells": {
             "name": "Number of times"
@@ -259,7 +250,7 @@
         }
       },
       "zone_waiting_time": {
-        "name": "The plugin would have heated, VT did not",
+        "name": "The plugin said heat, VT's rule did not",
         "state_attributes": {
           "spells": {
             "name": "Number of times"
@@ -338,9 +329,6 @@
           "waiting_since": {
             "name": "Waiting since"
           },
-          "settled": {
-            "name": "Known for a full cycle"
-          },
           "asking_share": {
             "name": "Share of time at full demand (%)"
           },
@@ -362,54 +350,50 @@
   "issues": {
     "vt_missing": {
       "title": "Versatile Thermostat not found",
-      "description": "The plugin works with Versatile Thermostat's zones and central boiler, and Versatile Thermostat is not loaded. Install or enable it; the plugin waits and decides nothing meanwhile."
+      "description": "The plugin works with Versatile Thermostat's zones and central boiler, and Versatile Thermostat is not loaded. Install or enable it; the plugin waits for it."
     },
     "vt_unsupported": {
       "title": "Versatile Thermostat does not let the plugin read its zones",
-      "description": "This version of Versatile Thermostat does not accept the plugin's link to its thermostats, so no zone can be read and the plugin decides nothing. Update Versatile Thermostat, then reload it."
+      "description": "This version of Versatile Thermostat does not accept the plugin's link to its thermostats, so no zone can be read and the plugin cannot decide: Versatile Thermostat's thresholds do. Update Versatile Thermostat, then reload it."
     },
-    "boiler_missing": {
-      "title": "Versatile Thermostat's boiler sensor not found",
-      "fix_flow": {
-        "step": {
-          "pick": {
-            "title": "Versatile Thermostat's boiler sensor not found",
-            "description": "The plugin compares its answer with what Versatile Thermostat's central boiler does, and Versatile Thermostat's own boiler sensor is missing. Best: turn the central boiler on in Versatile Thermostat's central configuration — its sensor then appears and this repair goes by itself. If something else switches your boiler, pick here the entity that shows when the boiler heats (on/off). The plugin only reads it and restarts once to use it. Pick carefully: in this version a working choice cannot be changed; removing the plugin clears it. If the picked entity is removed or stops giving a state, this repair returns and lets you pick again.",
-            "data": {
-              "entity_id": "Boiler state entity"
-            },
-            "data_description": {
-              "entity_id": "Its state must be on while the boiler heats and off otherwise. Risk: a wrong entity makes the comparison wrong, never the heating."
-            }
-          }
-        },
-        "error": {
-          "not_found": "This entity does not exist.",
-          "own_entity": "Pick the boiler's entity, not one of this plugin's.",
-          "vt_sensor": "This is Versatile Thermostat's own boiler sensor, left behind while its central boiler is off: it shows nothing. Pick the entity that really shows when the boiler heats.",
-          "not_there": "This entity has no current state (it is disabled or no integration provides it). Pick one that is really there."
-        },
-        "abort": {
-          "entry_missing": "The plugin's configuration is not loaded; try again once it is.",
-          "boiler_found": "Versatile Thermostat's own boiler sensor is there now: nothing to pick."
-        }
-      }
+    "control_unsupported": {
+      "title": "Versatile Thermostat does not follow the plugin",
+      "description": "This version of Versatile Thermostat cannot ask a plugin about the boiler, or it refused the plugin (see the log). So the plugin does not reach the boiler, and Versatile Thermostat's thresholds decide. Update Versatile Thermostat. Once it is updated, the plugin decides about the boiler at once."
+    },
+    "control_taken": {
+      "title": "Another plugin already decides about the boiler",
+      "description": "Versatile Thermostat lets one plugin decide, and {decider} is registered. Keep one of them, then restart this plugin."
+    },
+    "boiler_left_on": {
+      "title": "The boiler may be left on",
+      "description": "Versatile Thermostat's central boiler was turned off while the boiler was on. Nothing switches the boiler off now: turn it off by hand. This message goes when the central boiler is turned on again in Versatile Thermostat, or when Home Assistant restarts."
     },
     "boiler_not_configured": {
-      "title": "Versatile Thermostat's central boiler has no command",
-      "description": "Versatile Thermostat cannot switch the boiler: no command is set in its central boiler. Set the commands in Versatile Thermostat's central configuration."
+      "title": "Versatile Thermostat's central boiler does not work with the plugin",
+      "description": "Versatile Thermostat does not ask the plugin, or cannot switch the boiler. Check in Versatile Thermostat that its central boiler has both commands, on and off, and that none of its central boiler's entities is disabled. Then reload Versatile Thermostat."
     },
     "thresholds_zero": {
       "title": "Versatile Thermostat's thresholds are both off",
-      "description": "Both thresholds of Versatile Thermostat's central boiler are off (active devices below one, power at zero), so it never starts the boiler on its own — nor would it while this plugin is silent. Set at least one to one or more in Versatile Thermostat."
+      "description": "Both thresholds of Versatile Thermostat's central boiler are off. While the plugin does not work there is no heat at all, also after you disable or remove the plugin. This repair can set the number of active devices to one for you, or you can set a threshold in Versatile Thermostat yourself.",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Set the number of active devices",
+            "description": "Sets the number of active devices to one. While the plugin does not work, Versatile Thermostat may then start the boiler when a zone is heating."
+          }
+        },
+        "error": {
+          "thresholds_not_found": "The number of active devices of Versatile Thermostat's central boiler was not found, or it is disabled. Set a threshold in Versatile Thermostat yourself.",
+          "thresholds_not_taken": "Versatile Thermostat did not take the new value. Try again, or set a threshold in Versatile Thermostat yourself."
+        },
+        "abort": {
+          "entry_missing": "The plugin's configuration is not loaded; try again once it is."
+        }
+      }
     },
     "no_zones": {
       "title": "Versatile Thermostat's central boiler counts no zone",
-      "description": "No thermostat is ticked for Versatile Thermostat's central boiler, so the plugin has no zone to watch and decides nothing. Tick the zones that heat from the boiler in each thermostat's settings in Versatile Thermostat."
-    },
-    "start_waiting": {
-      "title": "Start-up takes longer than it should",
-      "description": "Until every zone has been known for one of its cycles, the plugin leaves the decision to Versatile Thermostat. These zones have not been known that long: {zones}. Check that their thermostats and devices are available in Versatile Thermostat."
+      "description": "No thermostat is ticked for Versatile Thermostat's central boiler, so the plugin never asks for heat. Tick the zones that heat from the boiler in each thermostat's settings in Versatile Thermostat."
     },
     "settings_replaced": {
       "title": "Some settings could not be used",
@@ -459,19 +443,19 @@
     "step": {
       "general": {
         "title": "General",
-        "description": "Choose the level of detail. For now the plugin only observes: it works out when the boiler should heat and sends nothing to Versatile Thermostat or the boiler.",
+        "description": "Choose the level of detail.",
         "data": {
           "level": "Level of detail",
           "restore_defaults": "Restore advanced settings to their defaults"
         },
         "data_description": {
-          "level": "Simple shows the essentials; advanced adds the thresholds, hysteresis, start-up and stale data. The level changes only what you see, never how the plugin decides.",
+          "level": "Simple shows the essentials; advanced adds the thresholds, hysteresis and stale data. The level changes only what you see, never how the plugin decides.",
           "restore_defaults": "Ticked: every advanced setting goes back to the plugin's default; Zones and When to heat stay. Unticked, advanced settings you changed stay active even while hidden. Risk: tuning you made is lost."
         }
       },
       "init": {
         "title": "VTherm Fine-Grained Demand options",
-        "description": "{checks}\n\n{state}\n\nEach part returns here once confirmed; nothing is saved until “Save and finish”, which checks everything, saves it and restarts the plugin once (changing only the level restarts nothing). Closing this window discards unsaved changes.",
+        "description": "{checks}\n\n{state}\n\nEach part returns here once confirmed; nothing is saved until “Save and finish”, which checks everything, saves it and applies it at once; nothing restarts. Closing this window discards unsaved changes.",
         "menu_options": {
           "general": "General",
           "general_hidden": "General (some hidden advanced settings are active)",
@@ -486,7 +470,7 @@
         "description": "{state}\n\nEach part returns here once confirmed.",
         "menu_options": {
           "advanced_requests": "Requests and hysteresis",
-          "advanced_call": "The boiler call and start-up",
+          "advanced_call": "The boiler call",
           "advanced_stale": "Stale data",
           "back": "Back"
         }
@@ -552,21 +536,17 @@
         }
       },
       "advanced_call": {
-        "title": "The boiler call and start-up",
-        "description": "When the zones' requests call the boiler, and how long Versatile Thermostat still decides after a start.",
+        "title": "The boiler call",
+        "description": "When the zones' requests call the boiler.",
         "data": {
           "call_on": "Call the boiler at (requests)",
           "call_off": "Keep calling while above (requests)",
-          "call_persist_s": "House hold (s)",
-          "start_delay_min": "Start delay (min)",
-          "settle_max_min": "Longest settling at start-up (min)"
+          "call_persist_s": "House hold (s)"
         },
         "data_description": {
           "call_on": "The boiler is called once the zones' requests add up to this: a full request counts 1, a partial ½, double for a zone that may start alone. Higher: fewer calls; a cold zone may wait for others.",
           "call_off": "Must be below the value above. 0: the call ends only when no open zone asks; higher: the call ends while some zones still ask partly, more starts.",
-          "call_persist_s": "How long the power criterion's change must hold, the grace of a short spell the plugin cannot judge, and after one how long it judges before answering again. Short: the answer may flicker; long: Versatile Thermostat decides longer after such a spell.",
-          "start_delay_min": "After a start, Versatile Thermostat still decides this long even when every zone has settled. Needs a house hold above 0. Long: the plugin's answer comes later after every restart.",
-          "settle_max_min": "Each zone must be known for one of its cycles, at most this long, before the plugin answers; until then Versatile Thermostat decides. 0: the plugin answers at once, on zones not yet known for a cycle — once it controls the boiler, that can withhold heat at start-up; long: Versatile Thermostat decides longer after a restart."
+          "call_persist_s": "How long a change of the power criterion must hold before it counts. Short: the power criterion may flicker on and off; long: it reacts later. It has no other use."
         }
       },
       "advanced_stale": {
@@ -592,7 +572,6 @@
       "stale_default_above_max": "Must not exceed the longest age.",
       "power_off_without_on": "Give the start value too, or leave both empty (the power criterion off).",
       "power_on_too_low": "Too low to leave room for a stop value below it: give a higher start or both values.",
-      "start_delay_needs_hold": "With the house hold at 0 the start delay would begin again at every pause: set the hold above 0 or the delay to 0.",
       "restore_conflict": "Restoring the advanced defaults would clash with When to heat: its cold-zone shortfall must stay above the default release. Change it in When to heat first, or keep the advanced settings.",
       "hidden_conflict": "An advanced setting, hidden at this level, does not fit the others: choose the advanced level to fix it, or restore the advanced settings to their defaults."
     }
@@ -616,12 +595,16 @@
     },
     "vt_check": {
       "options": {
-        "vt_missing": "Versatile Thermostat: not found. The plugin waits for it and decides nothing meanwhile.",
+        "vt_missing": "Versatile Thermostat: not found. The plugin waits for it.",
         "vt_found": "Versatile Thermostat: found.",
-        "boiler_missing": "Its central boiler: not found — turn it on in Versatile Thermostat's central configuration; without it there is nothing to compare.",
         "boiler_not_configured": "Its central boiler: no command set — Versatile Thermostat cannot switch the boiler.",
-        "boiler_found": "Its central boiler: found.",
-        "thresholds_zero": "Its thresholds: both off (active devices below one, power at zero) — Versatile Thermostat never starts the boiler on its own, nor while this plugin is silent. Set at least one to one or more.",
+        "boiler_command_missing": "Its central boiler: one of its two commands, on or off, is missing — Versatile Thermostat can switch the boiler in one direction only.",
+        "boiler_found": "Its central boiler: found, with both commands.",
+        "decider_ready": "The plugin decides about the boiler: Versatile Thermostat asks it.",
+        "decider_unsupported": "This version of Versatile Thermostat cannot ask the plugin about the boiler, so its thresholds decide. Update Versatile Thermostat.",
+        "decider_taken": "Another plugin already decides about the boiler: this one does not reach it.",
+        "decider_waiting": "Versatile Thermostat has not asked the plugin about the boiler yet.",
+        "thresholds_zero": "Its thresholds: both off. While the plugin does not work there is no heat at all, also after you disable or remove it. A repair offers to set the number of active devices to one.",
         "thresholds_set": "Its thresholds (the fall-back): {count} active devices, power {power}.",
         "thresholds_unknown": "Its thresholds: not readable now.",
         "zones_counted": "Zones its central boiler counts: {counted} of {total}.",
