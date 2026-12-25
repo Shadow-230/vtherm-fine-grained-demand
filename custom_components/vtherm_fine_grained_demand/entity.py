@@ -6,9 +6,11 @@ enum values, whole or rounded numbers, UTC times in ISO 8601 — translated by H
 the entity's ``state`` and ``state_attributes`` texts; the zones' titles are VT's own, read at run
 time. No value names an entity id.
 
-The plugin observes only (plan-0.1, O2): what these entities show is what the plugin would do,
-not a signal to act on (E3-32). While the last evaluation failed, the zones are not shown as
-present ones: the heat call's lists are empty and each zone's request is unknown (E3-25).
+What these entities show is what the plugin answers Versatile Thermostat (VT) and whether VT
+follows; they are not a signal to act on (E3-32). The heat call's state is the answer VT gets, not
+the last evaluation's result: while the plugin is blind, its last evaluation failed or it
+recovers, the two differ. While the last evaluation failed, the zones are not shown as present
+ones: the heat call's lists are empty and each zone's request is unknown (E3-25).
 """
 
 from __future__ import annotations
@@ -31,12 +33,12 @@ if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
 
     from .options import Settings
-    from .runtime import FgdRuntime, Snapshot, ZoneView
+    from .runtime import ControlView, FgdRuntime, Snapshot, ZoneView
 
 __all__ = [
     "FAILED_REASON",
     "MANUFACTURER",
-    "MODE_OBSERVE",
+    "NOT_READABLE_REASON",
     "SKIPPED_BLOCKS",
     "UNREADABLE_BLOCKS",
     "FgdEntity",
@@ -50,10 +52,10 @@ __all__ = [
 
 SKIPPED_BLOCKS: Final = frozenset({Block.ZONE_OFF, Block.WINDOW_OPEN})
 """A zone blocked for these is known not to need heat: its request is "skipped"."""
-MODE_OBSERVE: Final = "observe"
-"""The plugin's mode in 0.1: it observes only."""
 FAILED_REASON: Final = "evaluation_failed"
 """The heat call's reason while the last evaluation failed."""
+NOT_READABLE_REASON: Final = "vt_not_readable"
+"""The heat call's reason while the plugin is blind: it can read nothing of VT's zones."""
 MANUFACTURER: Final = "VTherm Fine-Grained Demand"
 """The device's manufacturer: the product's proper name, not translated."""
 
@@ -123,24 +125,52 @@ def _pairs(snapshot: Snapshot) -> list[tuple[ZoneView, ZoneShare]]:
     return list(zip(snapshot.zones, shares, strict=True))
 
 
+def _on_off(value: bool | None) -> str | None:
+    """A yes/no VT passed or sent as "on" or "off"; None when VT has not said."""
+    if value is None:
+        return None
+    return "on" if value else "off"
+
+
+def _reason(decision_reason: str, failed: bool, blind: bool) -> str:
+    """Why the answer is what it is. A failed evaluation is named before blindness: it says the
+    snapshot is not current, which is the more basic fact."""
+    if failed:
+        return FAILED_REASON
+    if blind:
+        return NOT_READABLE_REASON
+    return decision_reason
+
+
 def heat_call_attributes(
-    snapshot: Snapshot, answer: Outcome, failed: bool, settings: Settings
+    snapshot: Snapshot,
+    answer: Outcome,
+    failed: bool,
+    settings: Settings,
+    control: ControlView | None = None,
+    blind: bool = False,
 ) -> dict[str, Any]:
-    """The heat call's attributes: the answer, why, VT's boiler beside it, and the zones. While
-    the last evaluation failed, nothing of the last snapshot is shown as current: VT's boiler,
-    its source, the requests and the power criterion are None, the zone lists empty."""
-    decision, central = snapshot.decision, snapshot.central
+    """The heat call's attributes: the answer VT gets, why, whether VT follows (``control``) and
+    what VT said at its last question, and the zones. The answer is the runtime's, not the
+    decision's: they differ while the plugin is blind, failed or recovering.
+
+    While the last evaluation failed, nothing of the last snapshot is shown as current: the
+    requests and the power criterion are None, the zone lists empty. The control and VT's last
+    question are not of the snapshot (they are as VT last said), so they stay; without a ``control``
+    they are None."""
+    decision = snapshot.decision
     pairs = [] if failed else _pairs(snapshot)
+    asked = control.asked if control is not None else None
     if settings.house.power_on_w is None:
         power = PowerCriterion.NOT_SET
     else:
         power = PowerCriterion.ON if decision.power_on else PowerCriterion.OFF
     return {
         "answer": answer.value,
-        "reason": FAILED_REASON if failed else decision.reason.value,
-        "mode": MODE_OBSERVE,
-        "vt_boiler": None if failed else central.boiler.value,
-        "vt_boiler_source": None if failed else central.boiler_source.value,
+        "reason": _reason(decision.reason.value, failed, blind),
+        "control": control.state.value if control is not None else None,
+        "vt_thresholds": _on_off(asked.thresholds) if asked is not None else None,
+        "vt_boiler": _on_off(asked.boiler_on) if asked is not None else None,
         "requests": None if failed else _rounded(decision.weighted, 2),
         "power_criterion": None if failed else power.value,
         "zones_calling": [
@@ -187,7 +217,6 @@ def zone_attributes(view: ZoneView, share: ZoneShare | None, settings: Settings)
         "demand": _percent(result.demand),
         "shortfall": _rounded(result.shortfall, 1),
         "waiting_since": iso(result.state.cold_since),
-        "settled": result.settled,
         "asking_share": _percent(view.asking_share),
         "rogue": view.rogue,
         "never": [reason.value for reason in view.never],
