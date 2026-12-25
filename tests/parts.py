@@ -5,7 +5,7 @@ collection, from the K-th: one file's tests sit together in the collection, so e
 heavy one too — spreads over every part, and a new test lands in a part without a list to keep.
 Every pytest-xdist worker collects the same tests in the same order and so keeps the same ones.
 
-W52 (``plan-w52-six-parts.md``): with ``--part-record=<file>`` a part also writes what it ran — its
+``CONTRIBUTING.md``, Checks: with ``--part-record=<file>`` a part also writes what it ran — its
 ``K/N``, the tests collected before they were dealt and the tests it kept — so that the gathering
 can prove that N is the number of parts and that every test ran once.
 """
