@@ -1,18 +1,23 @@
 """The repairs the plugin raises: what each condition is, and how a repair is held and cleared.
 
 Written from plan-0.1 item E3 (§5, §6.8, §8.8, E3-8, E3-9, E3-10, E3-22, E3-27, E3-29, E3-34,
-E3-35), not from the code. The first part judges ``conditions`` on snapshots (one real snapshot of a
-small house, changed with ``dataclasses.replace`` one field at a time); the second sets the plugin
-up through Home Assistant with VT's side as fakes (``tests/vt_fakes.py``) and watches Home
-Assistant's issue registry as the user would see it: Settings → Repairs.
+E3-35) and the control plan (item G, §7.6), not from the code. The first part judges
+``conditions`` on snapshots (one real snapshot of a small house, changed with
+``dataclasses.replace`` one field at a time) and on views of VT's control built by hand; the second
+sets the plugin up through Home Assistant with VT's side as fakes (``tests/vt_fakes.py``: the real
+``VThermAPI`` with a central boiler that asks the registered decider) and watches Home Assistant's
+issue registry as the user would see it: Settings → Repairs.
 
 What is checked: a repair is raised only once its condition has held for its time and cleared once
 it has been false for its time; a condition that is not known (VT not readable, an evaluation that
-failed) neither raises nor clears and its time counts toward neither; the repairs of zones wait
-while VT is missing or does not accept the plugin; a reload keeps the repairs shown (and a user's
-"ignore"), disabling the plugin removes them; nothing in an issue names an entity id, and none of
-it is stored with a zone's title. Times are read from the module's constants (drafts until the
-owner's test session), never copied as numbers.
+failed, VT's control not readable) neither raises nor clears and its time counts toward neither;
+the repairs of zones wait while VT is missing or does not accept the plugin; the repairs about VT's
+control (it cannot ask, another plugin holds the place, the boiler left on, the central boiler does
+not work with the plugin) stand on the runtime's view of control alone; a reload keeps the repairs
+shown (and a user's "ignore"), disabling the plugin removes them; the repairs of the older build
+that are gone are deleted at the start; nothing in an issue names an entity id, and none of it is
+stored with a zone's title. Times are read from the module's constants (drafts until the owner's
+test session) and, once, compared with the plan's.
 """
 
 from __future__ import annotations
@@ -20,38 +25,39 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import replace
+from datetime import timedelta
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import PropertyMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntries, ConfigEntryDisabler, ConfigEntryState
 from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
-from pytest_homeassistant.common import MockConfigEntry
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.vtherm_fine_grained_demand import async_unload_entry
 from custom_components.vtherm_fine_grained_demand import options as options_module
+from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome, Role
+from custom_components.vtherm_fine_grained_demand.core.house import Outcome, Role
 from custom_components.vtherm_fine_grained_demand.core.never import NeverCall
-from custom_components.vtherm_fine_grained_demand.core.params import (
-    CheckParams,
-    HouseParams,
-    ZoneParams,
-)
+from custom_components.vtherm_fine_grained_demand.core.params import CheckParams, ZoneParams
 from custom_components.vtherm_fine_grained_demand.core.persist import Hold, hold_errors
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
 from custom_components.vtherm_fine_grained_demand.issues import (
     AT_ONCE,
+    CONTROL_HOLD,
+    DECIDER_MAX,
     FIXABLE,
+    LEFT_ON_HOLD,
     NEVER_HOLD,
     ROGUE_HOLD,
-    START_MARGIN_S,
     VT_HOLD,
     WATCHER_KEY,
     ZONE_HOLD,
@@ -66,44 +72,58 @@ from custom_components.vtherm_fine_grained_demand.issues import (
 from custom_components.vtherm_fine_grained_demand.runtime import (
     STORE_KEY,
     STORE_VERSION,
+    ControlState,
+    ControlView,
+    FgdRuntime,
     Settings,
     Snapshot,
+    ZoneView,
 )
-from custom_components.vtherm_fine_grained_demand.vt_boundary import BoilerSource, BoilerState
-from custom_components.vtherm_fine_grained_demand.zones import Registration
-from tests.test_entities import (
-    BOILER,
-    NO_ASK,
-    PICKED,
-    SETTLED_S,
-    TITLE,
-    Site,
-    evaluation_fails,
-)
+from custom_components.vtherm_fine_grained_demand.vt_boundary import DeciderStatus, VtAsk
+from custom_components.vtherm_fine_grained_demand.zones import Registration, ZoneLinkFactory
 from tests.vt_fakes import (
     VT_DOMAIN,
     BareApi,
+    FakeRuntime,
+    OtherDecider,
+    RecordingApi,
     add_threshold,
+    add_vt_entry,
+    central_infos,
     climate_entity,
+    decider_api,
     reset_vtherm_api_class,
     set_state,
+    store_api,
 )
 
 LOGGER = "custom_components.vtherm_fine_grained_demand"
 ENTRY_ID = "entry-for-the-conditions"
+TITLE = "Fine-Grained Demand"
+"""The entry's title, hence the device's name."""
+NO_ASK = {"on_percent": 0.0, "active": False, "current_temperature": 21.0}
+"""A zone that asks nothing: no demand, warm, its valve shut."""
+SETTLED_S = 120
+"""A few evaluations: there is no start-up gate to wait out."""
 HOUSE_IDS = {
     "vt_missing",
     "vt_unsupported",
-    "boiler_missing",
+    "control_unsupported",
+    "control_taken",
+    "boiler_left_on",
     "boiler_not_configured",
     "thresholds_zero",
     "no_zones",
-    "start_waiting",
     "settings_replaced",
 }
+GONE_IDS = {"boiler_missing", "start_waiting"}
+"""The older build's repairs that are no longer raised."""
+CONTROL_IDS = {"control_unsupported", "control_taken", "boiler_left_on", "boiler_not_configured"}
+"""The repairs that stand on the runtime's view of VT's control."""
 LONG_STEP = 300
 """A step for the long advances (a repair's hold is minutes or an hour): one evaluation per step."""
 ENTITY_ID = re.compile(r"\b[a-z_]+\.[a-z0-9_]+\b")
+ASKED = VtAsk(thresholds=True, boiler_on=False, answer=True, at=0.0)
 
 
 @pytest.fixture(autouse=True)
@@ -116,15 +136,16 @@ def _fresh_vt_api_class() -> Any:
 # --- the names are the plan's ---------------------------------------------------------------------
 
 
-def test_the_fifteen_keys_are_the_plans() -> None:
+def test_the_sixteen_keys_are_the_plans() -> None:
     assert {key.value for key in IssueKey} == {
         "vt_missing",
         "vt_unsupported",
-        "boiler_missing",
+        "control_unsupported",
+        "control_taken",
+        "boiler_left_on",
         "boiler_not_configured",
         "thresholds_zero",
         "no_zones",
-        "start_waiting",
         "settings_replaced",
         "zone_unlinked",
         "zone_not_ready",
@@ -134,12 +155,13 @@ def test_the_fifteen_keys_are_the_plans() -> None:
         "zone_never_open",
         "zone_no_rule",
     }
-    assert len(IssueKey) == 15
+    assert len(IssueKey) == 16
     assert isinstance(IssueKey.VT_MISSING, str)
+    assert not GONE_IDS & {key.value for key in IssueKey}
 
 
-def test_only_the_boiler_pick_and_the_rogue_reset_are_fixable() -> None:
-    assert frozenset({IssueKey.BOILER_MISSING, IssueKey.ZONE_ROGUE}) == FIXABLE
+def test_only_the_thresholds_and_the_rogue_reset_are_fixable() -> None:
+    assert frozenset({IssueKey.THRESHOLDS_ZERO, IssueKey.ZONE_ROGUE}) == FIXABLE
 
 
 def test_the_zone_issue_ids_are_a_prefix_and_the_vt_entry_id() -> None:
@@ -149,7 +171,7 @@ def test_the_zone_issue_ids_are_a_prefix_and_the_vt_entry_id() -> None:
 
 
 def test_the_holds_are_valid_and_ordered_as_the_plan_says() -> None:
-    for hold in (VT_HOLD, ZONE_HOLD, ROGUE_HOLD, NEVER_HOLD, AT_ONCE):
+    for hold in (VT_HOLD, CONTROL_HOLD, LEFT_ON_HOLD, ZONE_HOLD, ROGUE_HOLD, NEVER_HOLD, AT_ONCE):
         assert hold_errors(hold) == []
     assert ZONE_HOLD.raise_s > VT_HOLD.raise_s  # a zone's own staleness has waited already
     assert ROGUE_HOLD.raise_s == 0.0  # the core holds G36's hour before it flags
@@ -157,7 +179,13 @@ def test_the_holds_are_valid_and_ordered_as_the_plan_says() -> None:
     assert ROGUE_HOLD.clear_s > 0.0
     assert NEVER_HOLD.clear_s > 0.0
     assert AT_ONCE == Hold(0.0, 0.0)
-    assert START_MARGIN_S > 0.0
+
+
+def test_the_control_holds_are_the_plans() -> None:
+    """The plan's table (§7.6): the times are drafts, but these are the ones it names."""
+    assert CONTROL_HOLD == Hold(0.0, 300.0)  # control_unsupported (UNSUPPORTED), control_taken
+    assert LEFT_ON_HOLD == Hold(300.0, 0.0)  # boiler_left_on
+    assert DECIDER_MAX == 100
 
 
 def test_the_watchers_key_is_the_domains() -> None:
@@ -175,20 +203,99 @@ def test_a_condition_has_empty_placeholders_and_no_data_by_default() -> None:
 # --- the harness ----------------------------------------------------------------------------------
 
 
-class IssueSite(Site):
-    """The plugin set up through Home Assistant; the settings (when given) stay patched for the
-    whole test, so a reload of the entry keeps them."""
+STALE_AGE = timedelta(days=1)
+"""How old a zone's last temperature is made when it goes silent."""
+
+
+class IssueSite:
+    """VT's side as fakes — the real ``VThermAPI`` whose central boiler asks the registered decider,
+    zones with their entries and runtimes — and the plugin's entry, set up through Home Assistant.
+    The settings (when given) stay patched for the whole test, so a reload of the entry keeps
+    them."""
 
     def __init__(self, hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
-        super().__init__(hass, freezer)
+        self.hass = hass
+        self.freezer = freezer
+        self.api: Any = None
+        """VT's API: None until ``vt`` makes the one with the decider's side; a test may put
+        another there first (``BareApi()``, a ``RecordingApi``)."""
+        self.fakes: dict[str, FakeRuntime] = {}
+        self.vt_entries: dict[str, MockConfigEntry] = {}
+        self.entry: MockConfigEntry | None = None
+        self.silent: set[str] = set()
+        """The zones whose temperature sensor reports no more."""
+        self.commands: dict[str, Any] = central_infos()
         self._patch: Any = None
         self.events: list[tuple[str, str]] = []
         hass.bus.async_listen(ir.EVENT_REPAIRS_ISSUE_REGISTRY_UPDATED, self._registry_event)
 
-    @callback
-    def _registry_event(self, event: Event) -> None:
-        if event.data["domain"] == DOMAIN:
-            self.events.append((event.data["action"], event.data["issue_id"]))
+    # VT's side
+
+    def vt(self) -> None:
+        """VT is loaded and has stored its API (with the decider's side, unless a test chose
+        another)."""
+        if self.api is None:
+            self.api = decider_api(self.hass)
+        else:
+            store_api(self.hass, self.api)
+
+    @property
+    def boiler(self) -> Any:
+        assert self.api is not None
+        return self.api.boiler
+
+    def set_commands(
+        self, activate: Any = "script.test_on", deactivate: Any = "script.test_off"
+    ) -> None:
+        """What VT's central boiler has for its two commands (``None``: none), in the thermostats'
+        merged settings and in the fake boiler."""
+        self.commands = central_infos(activate=activate, deactivate=deactivate)
+        for fake in self.fakes.values():
+            fake.entry_infos = {**fake.entry_infos, **self.commands}
+        if self.api is not None and hasattr(self.api, "boiler"):
+            self.boiler.has_activate = bool(activate)
+            self.boiler.has_deactivate = bool(deactivate)
+
+    def add_zone(
+        self,
+        uid: str,
+        *,
+        counted: bool = True,
+        title: str | None = None,
+        on_percent: float = 1.0,
+        active: bool = True,
+        **values: Any,
+    ) -> FakeRuntime:
+        name = f"Zone {uid}" if title is None else title
+        entry = add_vt_entry(self.hass, uid, counted=counted, title=name or "x")
+        if name == "":
+            self.hass.config_entries.async_update_entry(entry, title="")
+        self.vt_entries[uid] = entry
+        values.setdefault("current_temperature", 19.5)
+        fake = FakeRuntime(
+            self.hass,
+            unique_id=uid,
+            entity_id=climate_entity(uid),
+            entry_infos={**self.commands, "safety_delay_min": 60},
+            on_percent=on_percent,
+            is_device_active=active,
+            last_temperature_measure=dt_util.utcnow(),
+            **values,
+        )
+        self.fakes[uid] = fake
+        set_state(self.hass, climate_entity(uid), "heat")
+        return fake
+
+    def link(self, uid: str) -> Any:
+        """VT makes the thermostat's link through the factory the plugin registered."""
+        return ZoneLinkFactory(self.hass).create(self.fakes[uid])
+
+    def set_counted(self, uid: str, counted: bool) -> None:
+        entry = self.vt_entries[uid]
+        data = {**entry.data, "used_by_controls_central_boiler": counted}
+        self.hass.config_entries.async_update_entry(entry, data=data)
+
+    # the plugin's side
 
     async def setup(self, options: Any = None, *, settings: Settings | None = None) -> Any:
         if settings is not None and self._patch is None:
@@ -203,6 +310,47 @@ class IssueSite(Site):
         await self.hass.async_block_till_done()
         assert entry.state is ConfigEntryState.LOADED
         return entry
+
+    @property
+    def runtime(self) -> FgdRuntime:
+        assert self.entry is not None
+        runtime = self.entry.runtime_data
+        assert isinstance(runtime, FgdRuntime)
+        return runtime
+
+    @property
+    def snap(self) -> Snapshot:
+        snapshot = self.runtime.snapshot
+        assert snapshot is not None
+        return snapshot
+
+    def view(self, uid: str) -> ZoneView:
+        found = [z for z in self.snap.zones if z.unique_id == uid]
+        assert len(found) == 1, [z.unique_id for z in self.snap.zones]
+        return found[0]
+
+    # time
+
+    def refresh_sensors(self) -> None:
+        """Every temperature sensor that is not silent reports again: VT's clock moves."""
+        for uid, fake in self.fakes.items():
+            if uid not in self.silent:
+                fake.last_temperature_measure = dt_util.utcnow()
+
+    async def advance(self, seconds: float, step: float = 30.0) -> None:
+        left = seconds
+        while left > 0:
+            part = min(step, left)
+            self.freezer.tick(timedelta(seconds=part))
+            self.refresh_sensors()
+            async_fire_time_changed(self.hass, dt_util.utcnow())
+            await self.hass.async_block_till_done()
+            left -= part
+
+    @callback
+    def _registry_event(self, event: Event) -> None:
+        if event.data["domain"] == DOMAIN:
+            self.events.append((event.data["action"], event.data["issue_id"]))
 
     def close(self) -> None:
         if self._patch is not None:
@@ -230,24 +378,31 @@ class IssueSite(Site):
     def ignore(self, issue_id: str) -> None:
         ir.async_ignore_issue(self.hass, DOMAIN, issue_id, True)
 
-    # VT's side
-
-    def healthy_vt(self, *, boiler: str = "off", configured: Any = True) -> None:
-        """VT with a boiler sensor that is configured and a threshold that is on."""
+    def healthy_vt(self) -> None:
+        """VT with a central boiler that has both commands and a threshold that is on."""
         self.vt()
-        self.add_boiler(boiler)
-        set_state(self.hass, BOILER, boiler, is_central_boiler_configured=configured)
         add_threshold(self.hass, "count", "1")
         add_threshold(self.hass, "power", "0")
 
-    def orphan_boiler(self) -> None:
-        """VT's boiler sensor as Home Assistant leaves it after VT's central boiler was turned
-        off: registered, an unavailable placeholder state."""
-        self.add_boiler("unavailable")
-        set_state(self.hass, BOILER, "unavailable", restored=True)
-
     def make_stale(self, uid: str) -> None:
-        set_state(self.hass, f"sensor.test_temp_{uid}", "unavailable")
+        """The zone's temperature sensor reports no more, and its last report is old."""
+        self.silent.add(uid)
+        self.fakes[uid].last_temperature_measure = dt_util.utcnow() - STALE_AGE
+
+    def make_fresh(self, uid: str) -> None:
+        self.silent.discard(uid)
+        self.fakes[uid].last_temperature_measure = dt_util.utcnow()
+
+    # VT's central boiler, as the decider sees it
+
+    def lose_commands(self) -> None:
+        """VT's central boiler loses both commands (its central configuration was changed)."""
+        self.set_commands(None, None)
+
+    async def ask(self) -> None:
+        """VT decides about its boiler now (a change on its side), and the plugin takes it up."""
+        self.boiler.decide()
+        await self.hass.async_block_till_done()
 
 
 @pytest.fixture
@@ -256,6 +411,9 @@ async def site(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> AsyncIter
     harness = IssueSite(hass, freezer)
     yield harness
     harness.close()
+    entry = harness.entry
+    if entry is not None and entry.state is ConfigEntryState.LOADED:
+        await hass.config_entries.async_unload(entry.entry_id)  # the decider leaves VT cleanly
 
 
 async def healthy_house(site: IssueSite, **setup: Any) -> IssueSite:
@@ -280,6 +438,13 @@ def entity_ids_in(issue: ir.IssueEntry) -> list[str]:
     return found
 
 
+@contextmanager
+def evaluation_fails() -> Iterator[None]:
+    """The runtime's check of VT fails (it raises), so no evaluation succeeds."""
+    with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
+        yield
+
+
 # --- conditions: the rows of the table, one field changed at a time -------------------------------
 
 
@@ -295,8 +460,40 @@ def conds(
     *,
     failed: bool = False,
     problems: tuple[str, ...] = (),
+    control: ControlView | None = None,
 ) -> dict[str, Condition]:
-    return by_id(conditions(snapshot, failed, settings, problems, ENTRY_ID))
+    return by_id(conditions(snapshot, failed, settings, problems, ENTRY_ID, control))
+
+
+def view_of(
+    status: DeciderStatus = DeciderStatus.REGISTERED,
+    *,
+    other: str | None = None,
+    asked: VtAsk | None = ASKED,
+    configured: bool | None = True,
+    left_on: bool = False,
+    unanswered: bool = False,
+) -> ControlView:
+    """VT's control as the runtime would show it, built by hand: by default VT follows the
+    plugin (registered, asked, configured)."""
+    return ControlView(status, other, asked, configured, left_on, unanswered)
+
+
+ACTIVE_VIEW = view_of()
+"""VT follows the plugin: nothing about control is wrong."""
+VIEWS: dict[ControlState, ControlView] = {
+    ControlState.ACTIVE: ACTIVE_VIEW,
+    ControlState.WAITING: view_of(DeciderStatus.WAITING, asked=None, configured=None),
+    ControlState.UNSUPPORTED: view_of(DeciderStatus.UNSUPPORTED, asked=None, configured=None),
+    ControlState.TAKEN: view_of(DeciderStatus.TAKEN, other="other_plugin.Decider", asked=None),
+    ControlState.NOT_CONFIGURED: view_of(configured=False, asked=None),
+}
+"""One view for each state of ``ControlView.state`` (checked in ``test_the_views_are_in_...``)."""
+
+
+def test_the_views_are_in_the_states_they_stand_for() -> None:
+    for state, view in VIEWS.items():
+        assert view.state is state
 
 
 def with_central(snapshot: Snapshot, **changes: Any) -> Snapshot:
@@ -317,10 +514,6 @@ def with_share(snapshot: Snapshot, uid: str, **changes: Any) -> Snapshot:
     return replace(snapshot, decision=replace(snapshot.decision, zones=tuple(shares)))
 
 
-def with_reason(snapshot: Snapshot, reason: HouseReason) -> Snapshot:
-    return replace(snapshot, decision=replace(snapshot.decision, reason=reason))
-
-
 @pytest.fixture
 async def base(site: IssueSite) -> tuple[Snapshot, Settings]:
     """A snapshot of a healthy house (z1 asking and open, z2 quiet) and the settings it ran on."""
@@ -334,8 +527,9 @@ def values(found: Mapping[str, Condition], ids: set[str] | None = None) -> dict[
 
 async def test_a_healthy_house_has_no_condition_true(base: tuple[Snapshot, Settings]) -> None:
     snapshot, settings = base
-    found = conds(snapshot, settings)
+    found = conds(snapshot, settings, control=ACTIVE_VIEW)
     assert {iid for iid in found if iid in HOUSE_IDS} == HOUSE_IDS
+    assert not set(found) & GONE_IDS
     for uid in ("z1", "z2"):
         for prefix in (ZONE_UNREADABLE, ZONE_ROGUE, ZONE_NEVER):
             assert prefix + uid in found
@@ -343,6 +537,8 @@ async def test_a_healthy_house_has_no_condition_true(base: tuple[Snapshot, Setti
     assert found["vt_missing"].value is False
     assert found["no_zones"].value is False
     assert found["settings_replaced"].value is False
+    for iid in CONTROL_IDS:
+        assert found[iid].value is False, iid
 
 
 async def test_the_conditions_name_every_zone_of_the_snapshot_and_no_more(
@@ -380,6 +576,25 @@ async def test_after_a_failed_evaluation_every_condition_but_the_settings_is_unk
         if iid != "settings_replaced":
             assert cond.value is None, iid
     assert found["settings_replaced"].value is False
+
+
+async def test_without_a_snapshot_or_after_a_failure_only_the_control_repairs_stand_on_control(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    """The repairs about VT's control stand on the runtime's view of it alone: the ones that read
+    VT's configuration or its zones stay unknown, the ones that do not still know."""
+    snapshot, settings = base
+    broken = replace(VIEWS[ControlState.UNSUPPORTED], left_on=True)
+    for shown, failed in ((None, False), (snapshot, True)):
+        found = conds(shown, settings, failed=failed, control=broken)
+        assert found["control_unsupported"].value is True
+        assert found["control_taken"].value is False
+        assert found["boiler_left_on"].value is True
+        # what needs VT's configuration or its zones is not known
+        for iid in ("vt_missing", "vt_unsupported", "boiler_not_configured", "thresholds_zero"):
+            assert found[iid].value is None, iid
+        assert found["no_zones"].value is None
+        assert found["settings_replaced"].value is False
 
 
 @pytest.mark.parametrize("failed", [True, False])
@@ -439,63 +654,190 @@ async def test_vt_unsupported_needs_vt_loaded_and_an_answer_about_the_interface(
         assert cond.hold == VT_HOLD
 
 
-async def test_boiler_missing_is_true_when_neither_vts_sensor_nor_a_pick_is_read(
+async def test_the_repairs_of_the_older_build_are_no_longer_conditions(
     base: tuple[Snapshot, Settings],
 ) -> None:
     snapshot, settings = base
-    missing = with_central(
-        snapshot,
-        boiler_source=BoilerSource.MISSING,
-        boiler=BoilerState.MISSING,
-        boiler_entity_id=None,
-        boiler_on=None,
-        configured=None,
-    )
-    cond = conds(missing, settings)["boiler_missing"]
+    for control in (None, *VIEWS.values()):
+        assert not set(conds(snapshot, settings, control=control)) & GONE_IDS
+
+
+# --- the control repairs (plan §7.6) --------------------------------------------------------------
+
+
+async def test_control_unsupported_follows_the_status_with_its_hold(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    cases: list[tuple[ControlView | None, bool | None, Hold]] = [
+        (view_of(DeciderStatus.UNSUPPORTED), True, CONTROL_HOLD),
+        (view_of(DeciderStatus.REFUSED), True, VT_HOLD),
+        (view_of(DeciderStatus.REGISTERED), False, CONTROL_HOLD),
+        (view_of(DeciderStatus.TAKEN, other="o.D"), False, CONTROL_HOLD),
+        (view_of(DeciderStatus.WAITING, asked=None), None, CONTROL_HOLD),
+        (view_of(DeciderStatus.OFF, asked=None), None, CONTROL_HOLD),
+        (None, None, CONTROL_HOLD),
+    ]
+    for control, expected, hold in cases:
+        cond = conds(snapshot, settings, control=control)["control_unsupported"]
+        assert cond.value is expected, control
+        assert cond.key is IssueKey.CONTROL_UNSUPPORTED
+        assert cond.hold == hold, control
+        assert not cond.data
+    # the one refused by VT waits as long as VT's own repairs; the one VT cannot ask, not at all
+    assert VT_HOLD.raise_s > CONTROL_HOLD.raise_s == 0.0
+    assert CONTROL_HOLD.clear_s > 0.0
+
+
+async def test_control_taken_names_the_other_decider_and_waits_while_the_state_is_waiting(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    cases: dict[ControlState, bool | None] = {
+        ControlState.TAKEN: True,
+        ControlState.ACTIVE: False,
+        ControlState.UNSUPPORTED: False,
+        ControlState.NOT_CONFIGURED: False,
+        ControlState.WAITING: None,
+    }
+    for state, expected in cases.items():
+        cond = conds(snapshot, settings, control=VIEWS[state])["control_taken"]
+        assert cond.value is expected, state
+        assert cond.key is IssueKey.CONTROL_TAKEN
+        assert cond.hold == CONTROL_HOLD
+        assert not cond.data
+    taken = conds(snapshot, settings, control=VIEWS[ControlState.TAKEN])["control_taken"]
+    assert dict(taken.placeholders) == {"decider": "other_plugin.Decider"}
+    assert conds(snapshot, settings, control=None)["control_taken"].value is None
+
+
+@pytest.mark.parametrize(
+    ("other", "shown"),
+    [
+        (None, "?"),
+        ("", "?"),
+        ("   ", "?"),
+        (5, "?"),
+        (["a"], "?"),
+        ("  mod.Class  ", "mod.Class"),
+        ("m" * 250, "m" * DECIDER_MAX),
+        ("m" * DECIDER_MAX, "m" * DECIDER_MAX),
+        ("m" * (DECIDER_MAX + 1), "m" * DECIDER_MAX),
+    ],
+    ids=["none", "empty", "blank", "number", "list", "trimmed", "long", "exact", "one-over"],
+)
+async def test_the_name_of_the_other_decider_is_always_a_short_text(
+    base: tuple[Snapshot, Settings], other: Any, shown: str
+) -> None:
+    """Negative: what VT names as the other decider cannot be trusted to be a name: nothing wrong
+    is shown, the text stays short, and the placeholder is never missing."""
+    snapshot, settings = base
+    taken = view_of(DeciderStatus.TAKEN, other=other, asked=None)
+    cond = conds(snapshot, settings, control=taken)["control_taken"]
     assert cond.value is True
-    assert cond.key is IssueKey.BOILER_MISSING
-    assert cond.hold == VT_HOLD
-    assert dict(cond.data or {}) == {"entry_id": ENTRY_ID}
-    # a pick whose entity has no state is still "not found"
-    picked = with_central(missing, boiler_source=BoilerSource.PICKED, boiler_entity_id="x.y")
-    assert conds(picked, settings)["boiler_missing"].value is True
+    assert dict(cond.placeholders) == {"decider": shown}
+    assert len(cond.placeholders["decider"]) <= DECIDER_MAX
 
 
-async def test_boiler_missing_is_false_when_the_boiler_is_read_from_either_source(
+async def test_boiler_left_on_follows_the_view_and_waits_when_it_cannot_be_read(
     base: tuple[Snapshot, Settings],
 ) -> None:
     snapshot, settings = base
-    assert snapshot.central.boiler_source is BoilerSource.FOUND
-    assert conds(snapshot, settings)["boiler_missing"].value is False
-    for state in (BoilerState.ON, BoilerState.OFF, BoilerState.UNAVAILABLE, BoilerState.UNKNOWN):
-        picked = with_central(snapshot, boiler_source=BoilerSource.PICKED, boiler=state)
-        assert conds(picked, settings)["boiler_missing"].value is False, state
-    found_without_state = with_central(snapshot, boiler=BoilerState.MISSING)
-    assert conds(found_without_state, settings)["boiler_missing"].value is False
+    for left_on, expected in ((True, True), (False, False)):
+        control = view_of(left_on=left_on)
+        cond = conds(snapshot, settings, control=control)["boiler_left_on"]
+        assert cond.value is expected
+        assert cond.key is IssueKey.BOILER_LEFT_ON
+        assert cond.hold == LEFT_ON_HOLD
+        assert not cond.data
+    assert conds(snapshot, settings, control=None)["boiler_left_on"].value is None
 
 
-async def test_boiler_missing_is_unknown_while_vt_is_not_loaded(
-    base: tuple[Snapshot, Settings],
-) -> None:
+async def test_boiler_left_on_does_not_need_a_snapshot(base: tuple[Snapshot, Settings]) -> None:
+    _, settings = base
+    assert conds(None, settings, control=view_of(left_on=True))["boiler_left_on"].value is True
+
+
+async def test_boiler_not_configured_has_three_triggers(base: tuple[Snapshot, Settings]) -> None:
+    """VT is loaded and: the state is ``not_configured``, or either command is known to be
+    missing, or the decider is registered and VT has not asked (``waiting``)."""
     snapshot, settings = base
-    shown = with_central(
-        snapshot, vt_loaded=False, boiler_source=BoilerSource.MISSING, boiler=BoilerState.MISSING
-    )
-    assert conds(shown, settings)["boiler_missing"].value is None
+    both = snapshot.central.boiler
+    assert both.activate is True
+    assert both.deactivate is True
 
-
-async def test_boiler_not_configured_follows_vts_flag(base: tuple[Snapshot, Settings]) -> None:
-    snapshot, settings = base
-    cases = {False: True, True: False, None: None}
-    for configured, expected in cases.items():
-        cond = conds(with_central(snapshot, configured=configured), settings)[
-            "boiler_not_configured"
-        ]
-        assert cond.value is expected, configured
+    def value(control: ControlView | None, **boiler: Any) -> bool | None:
+        shown = with_central(snapshot, boiler=replace(both, **boiler))
+        cond = conds(shown, settings, control=control)["boiler_not_configured"]
         assert cond.key is IssueKey.BOILER_NOT_CONFIGURED
         assert cond.hold == VT_HOLD
-    not_loaded = with_central(snapshot, vt_loaded=False, configured=False)
-    assert conds(not_loaded, settings)["boiler_not_configured"].value is None
+        assert not cond.data
+        return cond.value
+
+    # the first: VT refused a request for want of a command, or does not ask
+    assert value(VIEWS[ControlState.NOT_CONFIGURED]) is True
+    # the second: a command known to be missing, whatever the plugin's state
+    for control in (ACTIVE_VIEW, VIEWS[ControlState.UNSUPPORTED], VIEWS[ControlState.TAKEN], None):
+        assert value(control, activate=False) is True, control
+        assert value(control, deactivate=False) is True, control
+        assert value(control, activate=False, deactivate=False) is True, control
+    # the third: registered and nothing asked
+    waiting = view_of(asked=None, configured=None)
+    assert waiting.state is ControlState.WAITING
+    assert value(waiting) is True
+    # not registered: waiting is not "VT does not ask", so none of the three holds
+    for status in (DeciderStatus.WAITING, DeciderStatus.OFF):
+        assert value(view_of(status, asked=None, configured=None)) is False
+    # nothing wrong: VT asks, or both commands are there and nothing says otherwise
+    assert value(ACTIVE_VIEW) is False
+    assert value(VIEWS[ControlState.UNSUPPORTED]) is False
+    assert value(VIEWS[ControlState.TAKEN]) is False
+
+
+async def test_boiler_not_configured_is_unknown_while_the_commands_cannot_be_told(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    """Unknown commands and a plugin state that says nothing: neither raised nor cleared."""
+    snapshot, settings = base
+    unknown = with_central(snapshot, boiler=replace(snapshot.central.boiler, activate=None))
+    for control in (None, view_of(DeciderStatus.WAITING, asked=None, configured=None)):
+        assert conds(unknown, settings, control=control)["boiler_not_configured"].value is None
+    # one command known missing is enough, the other unknown does not hide it
+    half = with_central(
+        snapshot, boiler=replace(snapshot.central.boiler, activate=None, deactivate=False)
+    )
+    assert conds(half, settings, control=None)["boiler_not_configured"].value is True
+    # but VT asking settles it: a mistaken "unknown" command does not outweigh the question
+    assert conds(unknown, settings, control=ACTIVE_VIEW)["boiler_not_configured"].value is False
+
+
+async def test_boiler_not_configured_waits_while_vt_is_not_loaded(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    gone = with_central(
+        snapshot, vt_loaded=False, boiler=replace(snapshot.central.boiler, activate=False)
+    )
+    for control in (None, ACTIVE_VIEW, *VIEWS.values()):
+        assert conds(gone, settings, control=control)["boiler_not_configured"].value is None
+
+
+async def test_every_control_state_is_one_view_of_the_repairs(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    """Each state, the repairs it raises (and no others): the cases of the plan's table."""
+    snapshot, settings = base
+    expected: dict[ControlState, set[str]] = {
+        ControlState.ACTIVE: set(),
+        ControlState.WAITING: set(),
+        ControlState.UNSUPPORTED: {"control_unsupported"},
+        ControlState.TAKEN: {"control_taken"},
+        ControlState.NOT_CONFIGURED: {"boiler_not_configured"},
+    }
+    for state, view in VIEWS.items():
+        found = conds(snapshot, settings, control=view)
+        raised = {iid for iid in CONTROL_IDS if found[iid].value is True}
+        assert raised == expected[state], state
 
 
 async def test_thresholds_zero_means_both_off_as_vt_reads_them(
@@ -535,6 +877,8 @@ async def test_thresholds_zero_means_both_off_as_vt_reads_them(
         assert cond.value is expected, (count, power)
         assert cond.key is IssueKey.THRESHOLDS_ZERO
         assert cond.hold == VT_HOLD
+        # the repair has a button: its flow is found through the entry
+        assert dict(cond.data or {}) == {"entry_id": ENTRY_ID}
     not_loaded = with_central(snapshot, vt_loaded=False, count_threshold=0, power_threshold=0)
     assert conds(not_loaded, settings)["thresholds_zero"].value is None
 
@@ -553,52 +897,6 @@ async def test_no_zones_needs_vt_loaded_and_registered(base: tuple[Snapshot, Set
     assert conds(gone, settings)["no_zones"].value is None
     # (zones listed while VT is not readable: the plan's table leaves open whether that is False
     # or unknown; either keeps a repair from being raised, so it is not asserted)
-
-
-async def test_start_waiting_follows_the_start_up_gate_and_names_the_zones_not_settled(
-    base: tuple[Snapshot, Settings],
-) -> None:
-    snapshot, settings = base
-    starting = with_reason(snapshot, HouseReason.STARTING)
-    starting = with_share(with_share(starting, "z1", settled=False), "z2", settled=True)
-    cond = conds(starting, settings)["start_waiting"]
-    assert cond.value is True
-    assert cond.key is IssueKey.START_WAITING
-    assert cond.placeholders["zones"] == snapshot.zones[0].title
-    expected = Hold(settings.zone.settle_max_s + settings.house.start_delay_s + START_MARGIN_S, 0.0)
-    assert cond.hold == expected
-    both = with_share(starting, "z2", settled=False)
-    names = conds(both, settings)["start_waiting"].placeholders["zones"]
-    assert snapshot.zones[0].title in names
-    assert snapshot.zones[1].title in names
-    assert ", " in names
-    for reason in HouseReason:
-        if reason is HouseReason.STARTING:
-            continue
-        assert conds(with_reason(snapshot, reason), settings)["start_waiting"].value is False
-    assert (
-        conds(with_reason(snapshot, HouseReason.STARTING), settings)["start_waiting"].value is True
-    )
-
-
-async def test_the_start_waiting_hold_follows_the_settings_not_a_constant(
-    base: tuple[Snapshot, Settings],
-) -> None:
-    snapshot, settings = base
-    moved = replace(
-        settings,
-        zone=replace(ZoneParams(), settle_max_s=ZoneParams().settle_max_s - 600.0),
-        house=replace(HouseParams(), start_delay_s=0.0),
-    )
-    first = conds(snapshot, settings)["start_waiting"].hold
-    second = conds(snapshot, moved)["start_waiting"].hold
-    assert first.raise_s - second.raise_s == pytest.approx(
-        settings.zone.settle_max_s
-        - moved.zone.settle_max_s
-        + settings.house.start_delay_s
-        - moved.house.start_delay_s
-    )
-    assert second.clear_s == 0.0
 
 
 PROBLEM_KEYS = {
@@ -746,8 +1044,8 @@ async def test_the_conditions_never_name_an_entity_id_in_their_placeholders_or_d
     shown = with_zone(
         snapshot, "z1", problem=Problem.STALE, rogue=True, run_s=36000.0, asking_share=0.9
     )
-    shown = with_central(shown, boiler_source=BoilerSource.PICKED, boiler_entity_id=PICKED)
-    for cond in conds(shown, settings, problems=("zone",)).values():
+    taken = view_of(DeciderStatus.TAKEN, other="other_plugin.Decider", left_on=True)
+    for cond in conds(shown, settings, problems=("zone",), control=taken).values():
         for part in (cond.placeholders, cond.data):
             for text in (part or {}).values():
                 assert not ENTITY_ID.findall(str(text)), (cond.issue_id, text)
@@ -835,61 +1133,72 @@ async def test_the_interface_missing_in_vt_is_raised_and_the_zones_wait(site: Is
     assert site.issue("vt_unsupported").is_fixable is False
 
 
-async def test_the_boiler_sensor_left_in_the_registry_is_missing_and_the_pick_repair_is_offered(
-    site: IssueSite,
+@pytest.mark.parametrize(
+    "missing",
+    [
+        {"activate": None, "deactivate": None},
+        {"activate": None},
+        {"deactivate": None},
+        {"activate": ""},
+        {"deactivate": "   "},
+    ],
+    ids=["both", "no-on", "no-off", "empty-on", "blank-off"],
+)
+async def test_a_boiler_without_a_command_is_raised_after_its_hold_and_clears_when_set(
+    site: IssueSite, missing: dict[str, Any]
 ) -> None:
-    site.vt()
-    site.orphan_boiler()
+    """Either command missing, or both: VT cannot switch the boiler the way the plugin decides.
+    The repair is VT_HOLD's, it has no button, and it names no boiler."""
+    site.healthy_vt()
+    site.set_commands(**missing)
     site.add_zone("z1", **NO_ASK)
     await site.setup()
     site.link("z1")
-    await site.advance(VT_HOLD.raise_s + 120)
-    assert site.snap.central.boiler_source is BoilerSource.MISSING
-    issue = site.issue("boiler_missing")
-    assert issue.is_fixable is True
-    assert dict(issue.data or {}) == {"entry_id": site.entry.entry_id}  # type: ignore[union-attr]
-    assert issue.translation_key == "boiler_missing"
+    await site.advance(VT_HOLD.raise_s - 2 * 60)
+    assert "boiler_not_configured" not in site.issues()
+    await site.advance(2 * 2 * 60)
+    issue = site.issue("boiler_not_configured")
+    assert issue.is_fixable is False
+    assert issue.severity is ir.IssueSeverity.WARNING
+    assert issue.translation_key == "boiler_not_configured"
     assert not entity_ids_in(issue)
+    assert not GONE_IDS & set(site.issues())
+    site.set_commands()  # VT's central boiler has both commands again
+    await site.ask()
+    await site.advance(VT_HOLD.clear_s - 2 * 60)
+    assert "boiler_not_configured" in site.issues()
+    await site.advance(2 * 2 * 60)
+    assert "boiler_not_configured" not in site.issues()
 
 
-async def test_a_pick_that_is_read_means_no_boiler_repair(site: IssueSite) -> None:
-    site.vt()
-    site.orphan_boiler()
-    set_state(site.hass, PICKED, "off")
-    site.add_zone("z1", **NO_ASK)
-    await site.setup(settings=Settings(boiler_entity_id=PICKED))
-    site.link("z1")
-    await site.advance(VT_HOLD.raise_s + 120)
-    assert site.snap.central.boiler_source is BoilerSource.PICKED
-    assert "boiler_missing" not in site.issues()
+async def test_a_boiler_with_both_commands_raises_no_boiler_repair(site: IssueSite) -> None:
+    await healthy_house(site)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "boiler_not_configured" not in site.issues()
+    assert site.runtime.control.state is ControlState.ACTIVE
 
 
-async def test_vts_own_sensor_appearing_clears_the_boiler_repair_after_its_hold(
+async def test_a_decider_registered_that_vt_never_asks_is_a_repair_after_its_hold(
     site: IssueSite,
 ) -> None:
+    """The third trigger: VT takes the requests but never asks (not ready, or its central boiler
+    off in a way the plugin cannot see): VT does not work with the plugin."""
+    site.healthy_vt()
     site.vt()
-    site.orphan_boiler()
-    site.add_zone("z1", **NO_ASK)
+    site.boiler.starting = True  # accepts the requests, never asks
+    site.add_zone("z1", on_percent=1.0)
     await site.setup()
     site.link("z1")
-    await site.advance(VT_HOLD.raise_s + 120)
-    assert "boiler_missing" in site.issues()
-    set_state(site.hass, BOILER, "off", is_central_boiler_configured=True)  # VT provides it again
-    await site.advance(VT_HOLD.clear_s + 120)
-    assert "boiler_missing" not in site.issues()
-    assert site.snap.central.boiler_source is BoilerSource.FOUND
-
-
-async def test_a_boiler_without_a_command_is_raised_and_clears_when_set(site: IssueSite) -> None:
-    site.healthy_vt(configured=False)
-    site.add_zone("z1", **NO_ASK)
-    await site.setup()
-    site.link("z1")
-    await site.advance(VT_HOLD.raise_s + 120)
-    assert site.issue("boiler_not_configured").is_fixable is False
-    assert "boiler_missing" not in site.issues()
-    set_state(site.hass, BOILER, "off", is_central_boiler_configured=True)
-    await site.advance(VT_HOLD.clear_s + 120)
+    await site.advance(VT_HOLD.raise_s - 2 * 60)
+    assert site.runtime.control.status is DeciderStatus.REGISTERED
+    assert site.runtime.control.state is ControlState.WAITING
+    assert "boiler_not_configured" not in site.issues()
+    await site.advance(2 * 2 * 60)
+    assert "boiler_not_configured" in site.issues()
+    assert "control_unsupported" not in site.issues()
+    site.boiler.finish_starting()  # VT asks at last
+    await site.advance(VT_HOLD.clear_s + 2 * 60)
+    assert site.runtime.control.state is ControlState.ACTIVE
     assert "boiler_not_configured" not in site.issues()
 
 
@@ -898,12 +1207,10 @@ async def test_a_boiler_without_a_command_is_raised_and_clears_when_set(site: Is
     [("0", "0"), ("0.5", "0")],
     ids=["zero", "fraction-count"],
 )
-async def test_both_thresholds_off_are_raised_and_one_on_clears_it(
+async def test_both_thresholds_off_are_raised_with_the_button_and_one_on_clears_it(
     site: IssueSite, count: str, power: str
 ) -> None:
     site.vt()
-    site.add_boiler("off")
-    set_state(site.hass, BOILER, "off", is_central_boiler_configured=True)
     add_threshold(site.hass, "count", count)
     add_threshold(site.hass, "power", power)
     site.add_zone("z1", **NO_ASK)
@@ -912,7 +1219,11 @@ async def test_both_thresholds_off_are_raised_and_one_on_clears_it(
     await site.advance(VT_HOLD.raise_s - 2 * 60)
     assert "thresholds_zero" not in site.issues()
     await site.advance(2 * 2 * 60)
-    assert site.issue("thresholds_zero").is_fixable is False
+    issue = site.issue("thresholds_zero")
+    assert issue.is_fixable is True
+    assert dict(issue.data or {}) == {"entry_id": site.entry.entry_id}  # type: ignore[union-attr]
+    assert issue.translation_key == "thresholds_zero"
+    assert not entity_ids_in(issue)
     add_threshold(site.hass, "count", "1")
     await site.advance(VT_HOLD.clear_s + 120)
     assert "thresholds_zero" not in site.issues()
@@ -928,8 +1239,6 @@ async def test_a_power_threshold_above_zero_is_on_so_nothing_is_raised(
 ) -> None:
     """GT: VT's power threshold has a step of a tenth of a kW: only 0 is off."""
     site.vt()
-    site.add_boiler("off")
-    set_state(site.hass, BOILER, "off", is_central_boiler_configured=True)
     add_threshold(site.hass, "count", count)
     add_threshold(site.hass, "power", power)
     site.add_zone("z1", **NO_ASK)
@@ -942,8 +1251,6 @@ async def test_a_power_threshold_above_zero_is_on_so_nothing_is_raised(
 async def test_thresholds_not_known_raise_nothing(site: IssueSite) -> None:
     """Missing, unavailable or unknown thresholds are not "off": nothing is said."""
     site.vt()
-    site.add_boiler("off")
-    set_state(site.hass, BOILER, "off", is_central_boiler_configured=True)
     add_threshold(site.hass, "count", "unavailable")
     add_threshold(site.hass, "power", None)
     site.add_zone("z1", **NO_ASK)
@@ -996,7 +1303,7 @@ async def test_a_zone_whose_problem_changes_keeps_its_issue_with_the_new_key(
     site.events.clear()
     await site.long(2 * LONG_STEP)
     assert site.events == []  # the same key: not created again, not updated
-    set_state(site.hass, climate_entity("z1"), "heat", is_ready=False, preset_mode="none")
+    site.fakes["z1"].current_temperature = None  # VT has no temperature yet
     await site.advance(60)
     assert site.view("z1").problem is Problem.NOT_READY
     await site.advance(60)
@@ -1011,7 +1318,7 @@ async def test_a_zone_back_clears_its_repair_after_the_clear_time(site: IssueSit
     site.make_stale("z1")
     await site.long(ZONE_HOLD.raise_s + 2 * LONG_STEP)
     assert ZONE_UNREADABLE + "z1" in site.issues()
-    set_state(site.hass, "sensor.test_temp_z1", "19.5")
+    site.make_fresh("z1")
     await site.advance(60)
     assert site.view("z1").problem is None
     await site.advance(ZONE_HOLD.clear_s - 2 * 60, step=60)
@@ -1129,7 +1436,6 @@ async def test_a_zone_that_asks_but_is_never_open_is_raised_and_clears_when_it_o
     assert dict(issue.translation_placeholders or {}) == {"zone": site.view("z1").title}
     assert issue.is_fixable is False
     site.fakes["z1"].is_device_active = True
-    set_state(site.hass, "switch.test_heater_z1", "on")
     opening = ZoneParams().opening_s
     # G0: counted open from 180 s on, but the count is reset only once it has stayed open for
     # another 180 s: at 300 s the zone is open for 120 s and is still flagged
@@ -1171,30 +1477,17 @@ async def test_a_zone_that_asks_but_is_never_open_clears_when_it_is_warm(
     assert ZONE_NEVER + "z1" not in site.issues()
 
 
-async def test_the_start_up_gate_that_never_opens_is_raised_naming_the_zone_and_clears(
+async def test_a_house_that_waits_for_nothing_raises_no_start_up_repair_whatever_the_zones_do(
     site: IssueSite,
 ) -> None:
-    quick = Settings(zone=replace(ZoneParams(), settle_max_s=600.0))
-    hold = quick.zone.settle_max_s + quick.house.start_delay_s + START_MARGIN_S
+    """There is no start-up gate and no repair for one: a zone that cannot be read for want of
+    its opening holds nobody back, and nothing about it is raised."""
     site.healthy_vt()
-    site.add_zone(
-        "z1", vtherm_hvac_mode="off", hvac_off_reason="hvac_off_central_mode", active=False
-    )
-    set_state(site.hass, "switch.test_heater_z1", "unavailable")  # its opening is not known
-    await site.setup(settings=quick)
+    site.add_zone("z1", vtherm_hvac_mode="off", hvac_off_reason="hvac_off_central_mode")
+    await site.setup()
     site.link("z1")
-    await site.advance(hold - 2 * 60, step=60)
-    assert site.snap.decision.reason is HouseReason.STARTING
-    assert "start_waiting" not in site.issues()
-    await site.advance(2 * 2 * 60, step=60)
-    assert site.snap.decision.reason is HouseReason.STARTING
-    issue = site.issue("start_waiting")
-    assert issue.is_fixable is False
-    assert dict(issue.translation_placeholders or {}) == {"zones": site.view("z1").title}
-    set_state(site.hass, "switch.test_heater_z1", "off")  # known now
-    await site.advance(SETTLED_S + 600, step=60)
-    assert site.snap.decision.reason is not HouseReason.STARTING
-    assert "start_waiting" not in site.issues()  # no clear time: it goes at once
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert not GONE_IDS & set(site.issues())
 
 
 async def test_stored_settings_replaced_by_defaults_are_a_repair_at_once_and_go_when_clean(
@@ -1716,7 +2009,6 @@ async def test_the_repairs_write_nothing_to_vt(site: IssueSite) -> None:
 
 async def test_no_repair_of_the_plugin_names_an_entity_id(site: IssueSite) -> None:
     site.vt()
-    site.orphan_boiler()
     add_threshold(site.hass, "count", "0")
     add_threshold(site.hass, "power", "0")
     site.add_zone("z1", on_percent=1.0)
@@ -1726,15 +2018,9 @@ async def test_no_repair_of_the_plugin_names_an_entity_id(site: IssueSite) -> No
     site.make_stale("z1")
     await site.long(ZONE_HOLD.raise_s + 2 * LONG_STEP)
     issues = site.issues()
-    assert {
-        "boiler_missing",
-        "thresholds_zero",
-        "settings_replaced",
-        ZONE_UNREADABLE + "z1",
-    } <= set(issues)
+    assert {"thresholds_zero", "settings_replaced", ZONE_UNREADABLE + "z1"} <= set(issues)
     for issue in issues.values():
         assert entity_ids_in(issue) == [], issue.issue_id
-        assert BOILER not in json.dumps([issue.translation_placeholders, issue.data], default=str)
 
 
 async def test_the_watchers_holds_are_the_issue_ids_it_tracks(site: IssueSite) -> None:
@@ -1744,240 +2030,451 @@ async def test_the_watchers_holds_are_the_issue_ids_it_tracks(site: IssueSite) -
         prefix + uid for uid in ("z1", "z2") for prefix in (ZONE_UNREADABLE, ZONE_ROGUE, ZONE_NEVER)
     }
     assert set(holds) <= known  # only ids of the plan's kinds, none invented
+    assert not set(holds) & GONE_IDS
     assert all(hold.raised is False for hold in holds.values())  # a healthy house
     assert site.snap.decision.zones[0].role is Role.COUNTED
-    assert site.snap.central.boiler_source is BoilerSource.FOUND
 
 
-# --- boiler_missing also covers a pick that is not really there (E3b follow-up) -------------------
-#
-# A stored pick whose entity later has no state, or only Home Assistant's "restored" placeholder,
-# reads nothing: the repair is raised again after its hold and its flow replaces the pick. VT's own
-# sensor, once really there, wins (no repair). Nothing is decided while VT is not loaded.
+# --- the repairs about VT's control (plan §7.6) ---------------------------------------------------
 
 
-async def test_a_pick_without_a_state_or_with_a_placeholder_is_missing_in_the_table(
-    base: tuple[Snapshot, Settings],
+class _NoDeciderApi:
+    """VT's API of a library with the feature managers but no decider's side."""
+
+    def register_feature_manager(self, factory: Any) -> None:
+        pass
+
+    def unregister_feature_manager(self, name: str) -> None:
+        pass
+
+
+def named(cls: type) -> str:
+    """The module and class of another plugin's decider, as the repair names it."""
+    return f"{cls.__module__}.{cls.__qualname__}"
+
+
+@pytest.mark.parametrize("kind", ["bare", "no-decider-side", "core-does-not-consult"])
+async def test_a_vt_that_cannot_ask_a_plugin_is_a_repair_at_once(
+    site: IssueSite, kind: str
 ) -> None:
-    snapshot, settings = base
-    for changes in (
-        {"boiler": BoilerState.MISSING},
-        {"boiler": BoilerState.UNAVAILABLE, "boiler_restored": True},
-        {"boiler": BoilerState.OFF, "boiler_restored": True},
-        {"boiler": BoilerState.ON, "boiler_restored": True},
-    ):
-        picked = with_central(snapshot, boiler_source=BoilerSource.PICKED, **changes)
-        cond = conds(picked, settings)["boiler_missing"]
-        assert cond.value is True, changes
-        assert cond.key is IssueKey.BOILER_MISSING
-        assert cond.hold == VT_HOLD
-        assert dict(cond.data or {}) == {"entry_id": ENTRY_ID}
-
-
-async def test_a_pick_that_is_really_there_is_not_missing_in_the_table(
-    base: tuple[Snapshot, Settings],
-) -> None:
-    snapshot, settings = base
-    for state in (BoilerState.ON, BoilerState.OFF, BoilerState.UNAVAILABLE, BoilerState.UNKNOWN):
-        picked = with_central(snapshot, boiler_source=BoilerSource.PICKED, boiler=state)
-        assert conds(picked, settings)["boiler_missing"].value is False, state
-
-
-async def test_vts_own_sensor_there_wins_over_a_placeholder_flag_in_the_table(
-    base: tuple[Snapshot, Settings],
-) -> None:
-    snapshot, settings = base
-    found = with_central(snapshot, boiler_source=BoilerSource.FOUND, boiler_restored=True)
-    assert conds(found, settings)["boiler_missing"].value is False
-
-
-async def test_an_unusable_pick_waits_while_vt_is_not_loaded_in_the_table(
-    base: tuple[Snapshot, Settings],
-) -> None:
-    snapshot, settings = base
-    for changes in ({"boiler": BoilerState.MISSING}, {"boiler_restored": True}):
-        waiting = with_central(
-            snapshot, vt_loaded=False, boiler_source=BoilerSource.PICKED, **changes
-        )
-        assert conds(waiting, settings)["boiler_missing"].value is None, changes
-
-
-async def pick_house(site: IssueSite) -> IssueSite:
-    """VT's sensor an orphan, a pick stored (through the options) and really there."""
+    """UNSUPPORTED is raised without a hold: it is a state only an update of VT ends. Three ways
+    to be one: an API without the feature managers, one without the decider's side, a core that
+    does not consult a decider."""
+    if kind == "bare":
+        site.api = BareApi()
+    elif kind == "no-decider-side":
+        site.api = _NoDeciderApi()
+    else:
+        site.vt()
+        site.api.supported = False
     site.vt()
-    site.orphan_boiler()
-    set_state(site.hass, PICKED, "off")
     site.add_zone("z1", **NO_ASK)
-    await site.setup(options={"boiler_entity_id": PICKED})
-    site.link("z1")
-    await site.advance(VT_HOLD.raise_s + 120)
-    assert site.snap.central.boiler_source is BoilerSource.PICKED
-    assert "boiler_missing" not in site.issues()
-    return site
-
-
-@pytest.mark.parametrize("loss", ["removed", "restored"])
-async def test_a_stored_pick_that_is_lost_brings_the_repair_back_after_its_hold(
-    site: IssueSite, loss: str
-) -> None:
-    await pick_house(site)
-    if loss == "removed":
-        site.hass.states.async_remove(PICKED)
-    else:
-        set_state(site.hass, PICKED, "unavailable", restored=True)
-    await site.advance(VT_HOLD.raise_s - 2 * 60, step=60)
-    assert "boiler_missing" not in site.issues()  # held, not yet raised
-    await site.advance(2 * 2 * 60, step=60)
-    issue = site.issue("boiler_missing")
-    assert issue.is_fixable is True
-    assert dict(issue.data or {}) == {"entry_id": site.entry.entry_id}  # type: ignore[union-attr]
-    assert not entity_ids_in(issue)
-
-
-async def test_the_repair_of_a_lost_pick_clears_when_the_pick_is_there_again(
-    site: IssueSite,
-) -> None:
-    await pick_house(site)
-    site.hass.states.async_remove(PICKED)
-    await site.advance(VT_HOLD.raise_s + 120)
-    assert "boiler_missing" in site.issues()
-    set_state(site.hass, PICKED, "off")  # really there again
-    await site.advance(VT_HOLD.clear_s - 2 * 60, step=60)
-    assert "boiler_missing" in site.issues()
-    await site.advance(2 * 2 * 60, step=60)
-    assert "boiler_missing" not in site.issues()
-
-
-async def test_a_pick_lost_for_less_than_the_hold_raises_nothing(site: IssueSite) -> None:
-    await pick_house(site)
-    set_state(site.hass, PICKED, "unavailable", restored=True)
-    await site.advance(VT_HOLD.raise_s - 2 * 60, step=60)
-    set_state(site.hass, PICKED, "on")
-    await site.advance(VT_HOLD.raise_s + VT_HOLD.clear_s, step=60)
-    assert "boiler_missing" not in site.issues()
-
-
-@pytest.mark.parametrize("loss", ["removed", "restored"])
-async def test_vts_own_sensor_really_there_means_no_repair_whatever_the_pick(
-    site: IssueSite, loss: str
-) -> None:
-    await pick_house(site)
-    set_state(site.hass, BOILER, "off", is_central_boiler_configured=True)  # VT provides it
-    if loss == "removed":
-        site.hass.states.async_remove(PICKED)
-    else:
-        set_state(site.hass, PICKED, "unavailable", restored=True)
-    await site.advance(VT_HOLD.raise_s + VT_HOLD.clear_s + 120, step=60)
-    assert site.snap.central.boiler_source is BoilerSource.FOUND
-    assert "boiler_missing" not in site.issues()
-
-
-async def test_a_lost_pick_raises_nothing_while_vt_is_not_loaded(site: IssueSite) -> None:
-    await pick_house(site)
-    site.hass.config.components.remove(VT_DOMAIN)
-    site.hass.states.async_remove(PICKED)
-    await site.advance(VT_HOLD.raise_s + 120, step=60)
-    assert "boiler_missing" not in site.issues()
-    assert "vt_missing" in site.issues()  # the one repair that says why
-
-
-# --- start-up and VT reloads: a short blind spell is not a repair ---------------------------------
-
-
-async def quiet_house(site: IssueSite, *, boiler_restored_at_start: bool = False) -> IssueSite:
-    site.healthy_vt()
-    site.add_zone("z1", on_percent=1.0)
-    site.add_zone("z2", **NO_ASK)
-    if boiler_restored_at_start:
-        set_state(site.hass, BOILER, "unavailable", restored=True)  # VT not up yet
     await site.setup()
     site.link("z1")
-    site.link("z2")
+    await site.advance(60)
+    assert site.runtime.control.state is ControlState.UNSUPPORTED
+    issue = site.issue("control_unsupported")
+    assert issue.translation_key == "control_unsupported"
+    assert issue.severity is ir.IssueSeverity.WARNING
+    assert issue.is_fixable is False
+    assert issue.is_persistent is False
+    assert issue.config_entry_id == site.entry.entry_id  # type: ignore[union-attr]
+    assert not entity_ids_in(issue)
+    assert "control_taken" not in site.issues()
+
+
+async def test_control_unsupported_clears_once_vt_is_updated_and_asks_the_plugin(
+    site: IssueSite,
+) -> None:
+    site.api = BareApi()
+    site.vt()
+    site.add_zone("z1", **NO_ASK)
+    await site.setup()
+    site.link("z1")
+    await site.advance(60)
+    assert "control_unsupported" in site.issues()
+    site.hass.data[VT_DOMAIN].pop("vtherm_api", None)  # VT stores a new API, now with the decider
+    site.api = decider_api(site.hass)
+    await site.advance(30)
+    assert site.runtime.control.state is ControlState.ACTIVE
+    assert "control_unsupported" in site.issues()  # the clear time has not passed
+    await site.advance(CONTROL_HOLD.clear_s - 2 * 60, step=60)
+    assert "control_unsupported" in site.issues()
+    await site.advance(4 * 60, step=60)
+    assert "control_unsupported" not in site.issues()
+
+
+async def test_a_vt_that_refuses_the_plugin_is_a_repair_after_vts_hold(site: IssueSite) -> None:
+    """REFUSED (the registration failed for a reason VT does not name) may be a restart of VT in
+    the making: it waits VT's own time before it is raised."""
+    api = decider_api(site.hass, RecordingApi)
+    api.fail_register = RuntimeError("refused")
+    site.api = api
+    site.vt()
+    site.add_zone("z1", **NO_ASK)
+    await site.setup()
+    site.link("z1")
+    await site.advance(VT_HOLD.raise_s - 2 * 60, step=60)
+    assert site.runtime.control.status is DeciderStatus.REFUSED
+    assert "control_unsupported" not in site.issues()
+    await site.advance(2 * 2 * 60, step=60)
+    issue = site.issue("control_unsupported")
+    assert issue.translation_key == "control_unsupported"
+    api.fail_register = None  # the next check registers
+    await site.advance(60, step=30)
+    assert site.runtime.control.status is DeciderStatus.REGISTERED
+    await site.advance(CONTROL_HOLD.clear_s + 2 * 60, step=60)
+    assert "control_unsupported" not in site.issues()
+
+
+async def test_another_decider_in_vts_one_place_is_a_repair_at_once_naming_it(
+    site: IssueSite,
+) -> None:
+    api = decider_api(site.hass)
+    api.register_central_boiler_decider(OtherDecider())
+    site.api = api
+    site.vt()
+    site.add_zone("z1", **NO_ASK)
+    await site.setup()
+    site.link("z1")
+    await site.advance(60)
+    assert site.runtime.control.state is ControlState.TAKEN
+    issue = site.issue("control_taken")
+    assert issue.translation_key == "control_taken"
+    assert dict(issue.translation_placeholders or {}) == {"decider": named(OtherDecider)}
+    assert issue.severity is ir.IssueSeverity.WARNING
+    assert issue.is_fixable is False
+    assert "control_unsupported" not in site.issues()
+    assert api.get_central_boiler_decider().__class__ is OtherDecider  # the plugin took nothing
+
+
+async def test_the_taken_repair_stays_after_the_other_has_gone_until_the_plugin_restarts(
+    site: IssueSite,
+) -> None:
+    api = decider_api(site.hass)
+    remove = api.register_central_boiler_decider(OtherDecider())
+    site.api = api
+    site.vt()
+    site.add_zone("z1", **NO_ASK)
+    entry = await site.setup()
+    site.link("z1")
+    await site.advance(60)
+    assert "control_taken" in site.issues()
+    remove()  # the other plugin is gone
+    await site.long(CONTROL_HOLD.clear_s + 2 * LONG_STEP)
+    assert "control_taken" in site.issues()  # the plugin did not take over by itself
+    assert api.get_central_boiler_decider() is None
+    assert await site.hass.config_entries.async_reload(entry.entry_id)
+    await site.hass.async_block_till_done()
+    site.link("z1")
+    await site.advance(30)
+    assert site.runtime.control.status is DeciderStatus.REGISTERED
+    assert "control_taken" in site.issues()  # adopted: not cleared by the restart itself
+    await site.advance(CONTROL_HOLD.clear_s - 2 * 60, step=60)
+    assert "control_taken" in site.issues()
+    await site.advance(4 * 60, step=60)
+    assert "control_taken" not in site.issues()
+
+
+async def test_the_name_of_another_decider_is_cut_in_the_repair(site: IssueSite) -> None:
+    class LongNamed(OtherDecider):
+        pass
+
+    LongNamed.__qualname__ = "L" * 300
+    api = decider_api(site.hass)
+    api.register_central_boiler_decider(LongNamed())
+    site.api = api
+    site.vt()
+    site.add_zone("z1", **NO_ASK)
+    await site.setup()
+    site.link("z1")
+    await site.advance(60)
+    shown = site.issue("control_taken").translation_placeholders or {}
+    assert 0 < len(shown["decider"]) <= DECIDER_MAX
+
+
+async def left_on_house(site: IssueSite) -> IssueSite:
+    """The boiler burns for z1; then VT's central boiler loses both commands and z1 stops asking:
+    VT can no longer be told to switch the boiler off."""
+    await healthy_house(site)
+    await site.ask()  # VT asks again, and says the boiler is on
+    assert site.boiler.burning is True
+    assert site.runtime.control.asked is not None
+    assert site.runtime.control.asked.boiler_on is True
+    site.lose_commands()
+    fake = site.fakes["z1"]
+    fake.on_percent = 0.0
+    fake.is_device_active = False
+    fake.current_temperature = 21.0
     return site
 
 
-def real_boiler(site: IssueSite) -> None:
-    set_state(site.hass, BOILER, "off", is_central_boiler_configured=True)
+async def test_a_boiler_left_on_is_a_repair_after_five_minutes_and_clears_at_once(
+    site: IssueSite,
+) -> None:
+    await left_on_house(site)
+    await site.advance(LEFT_ON_HOLD.raise_s - 2 * 60, step=30)
+    assert site.runtime.control.left_on is True
+    assert "boiler_left_on" not in site.issues()
+    await site.advance(2 * 2 * 60, step=30)
+    issue = site.issue("boiler_left_on")
+    assert issue.translation_key == "boiler_left_on"
+    assert issue.severity is ir.IssueSeverity.WARNING
+    assert issue.is_fixable is False  # nothing the plugin can do: VT's commands are gone
+    assert not entity_ids_in(issue)
+    site.set_commands()  # the central boiler is turned on again in VT
+    await site.ask()
+    await site.advance(30)
+    assert site.runtime.control.left_on is False
+    assert "boiler_left_on" not in site.issues()  # no clear time
+
+
+async def test_a_boiler_left_on_for_less_than_the_hold_raises_nothing(site: IssueSite) -> None:
+    await left_on_house(site)
+    await site.advance(LEFT_ON_HOLD.raise_s - 2 * 60, step=30)
+    assert site.runtime.control.left_on is True
+    site.set_commands()
+    await site.ask()
+    await site.advance(LEFT_ON_HOLD.raise_s + 120, step=30)
+    assert "boiler_left_on" not in site.issues()
+
+
+async def test_a_healthy_house_never_has_the_boiler_left_on(site: IssueSite) -> None:
+    await healthy_house(site)
+    await site.long(LEFT_ON_HOLD.raise_s + 2 * LONG_STEP)
+    assert site.runtime.control.left_on is False
+    assert "boiler_left_on" not in site.issues()
+
+
+class _StubRuntime:
+    """What a watcher needs of a runtime, with VT's control a test can make unreadable."""
+
+    def __init__(self, snapshot: Snapshot, settings: Settings) -> None:
+        self.snapshot: Snapshot | None = snapshot
+        self.failed = False
+        self.settings = settings
+        self.view: ControlView | Exception = RuntimeError("unreadable")
+
+    @property
+    def control(self) -> ControlView:
+        if isinstance(self.view, Exception):
+            raise self.view
+        return self.view
+
+    def async_add_listener(self, update: Any) -> Any:
+        return lambda: None
+
+
+async def test_the_control_repairs_wait_while_the_view_of_control_cannot_be_read(
+    site: IssueSite,
+) -> None:
+    """Negative: ``runtime.control`` raising holds up only the repairs that stand on it. None is
+    raised, one shown stays, the others go on, and nothing crashes."""
+    await healthy_house(site)
+    zero = with_central(site.snap, count_threshold=0.0, power_threshold=0.0)
+    other = MockConfigEntry(domain=DOMAIN, data={}, title="Another")
+    other.add_to_hass(site.hass)
+    runtime = _StubRuntime(zero, site.runtime.settings)
+    watcher = IssueWatcher(site.hass, other, runtime)  # type: ignore[arg-type]
+    watcher.async_start()
+
+    def mine() -> set[str]:
+        registry = ir.async_get(site.hass)
+        return {
+            issue.issue_id
+            for issue in registry.issues.values()
+            if issue.domain == DOMAIN and issue.config_entry_id == other.entry_id
+        }
+
+    def tick(seconds: float) -> None:
+        for _ in range(int(seconds / LONG_STEP) + 1):
+            site.freezer.tick(timedelta(seconds=LONG_STEP))
+            watcher.update()
+
+    tick(VT_HOLD.raise_s + LONG_STEP)
+    assert "thresholds_zero" in mine()  # what does not stand on control goes on
+    assert not CONTROL_IDS & mine()  # not known: not raised
+    runtime.view = replace(VIEWS[ControlState.UNSUPPORTED], left_on=True)
+    tick(LONG_STEP)
+    assert {"control_unsupported", "control_taken"} & mine() == {"control_unsupported"}
+    assert "boiler_not_configured" not in mine()
+    runtime.view = RuntimeError("unreadable again")
+    tick(CONTROL_HOLD.clear_s + 3 * LONG_STEP)
+    assert "control_unsupported" in mine()  # not cleared on what is not known
+    runtime.view = ACTIVE_VIEW
+    tick(CONTROL_HOLD.clear_s + 2 * LONG_STEP)
+    assert not CONTROL_IDS & mine()  # known and fine: cleared after its hold
+    assert "thresholds_zero" in mine()
+    watcher.async_stop(forget=True)
+
+
+async def test_a_control_repair_shown_stays_while_the_view_cannot_be_read(
+    site: IssueSite,
+) -> None:
+    site.api = BareApi()
+    site.vt()
+    site.add_zone("z1", **NO_ASK)
+    await site.setup()
+    site.link("z1")
+    await site.advance(60)
+    assert "control_unsupported" in site.issues()
+    with patch.object(FgdRuntime, "control", new_callable=PropertyMock) as control:
+        control.side_effect = RuntimeError("unreadable")
+        for _ in range(int(CONTROL_HOLD.clear_s / LONG_STEP) + 3):
+            site.freezer.tick(timedelta(seconds=LONG_STEP))
+            site.watcher.update()
+        assert "control_unsupported" in site.issues()  # nothing known: nothing cleared
+
+
+async def test_a_watcher_whose_runtime_has_no_control_still_judges_the_rest(
+    site: IssueSite,
+) -> None:
+    site.vt()
+    add_threshold(site.hass, "count", "0")
+    add_threshold(site.hass, "power", "0")
+    site.add_zone("z1", **NO_ASK)
+    await site.setup()
+    site.link("z1")
+    with patch.object(FgdRuntime, "control", new_callable=PropertyMock) as control:
+        control.side_effect = AttributeError("no control")
+        for _ in range(int(VT_HOLD.raise_s / LONG_STEP) + 2):
+            site.freezer.tick(timedelta(seconds=LONG_STEP))
+            site.watcher.update()
+    assert "thresholds_zero" in site.issues()
+    assert not CONTROL_IDS & set(site.issues())
+
+
+# --- the repairs of the older build are deleted at the start -------------------------------------
+
+
+@pytest.mark.parametrize("old", sorted(GONE_IDS))
+async def test_a_repair_of_the_older_build_is_deleted_at_the_start_and_the_others_stay(
+    site: IssueSite, old: str
+) -> None:
+    entry = await site.setup()  # VT missing
+    await site.advance(VT_HOLD.raise_s + 120)
+    assert "vt_missing" in site.issues()
+    assert await site.hass.config_entries.async_unload(entry.entry_id)
+    ir.async_create_issue(
+        site.hass,
+        DOMAIN,
+        old,
+        config_entry_id=entry.entry_id,
+        data={"entry_id": entry.entry_id},
+        is_fixable=old == "boiler_missing",
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=old,
+    )
+    assert old in site.issues()
+    site.events.clear()
+    assert await site.hass.config_entries.async_setup(entry.entry_id)
+    await site.hass.async_block_till_done()
+    assert old not in site.issues()
+    assert ("remove", old) in site.events
+    assert old not in site.watcher.holds
+    assert "vt_missing" in site.issues()  # a repair the plugin still raises is adopted
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert old not in site.issues()  # and it is not raised again
+
+
+# --- the thresholds repair writes nothing by itself ----------------------------------------------
+
+
+async def test_the_thresholds_repair_alone_writes_nothing_to_vt(site: IssueSite) -> None:
+    """The button is the user's: the repair being raised, shown and left alone never calls VT's
+    number, whatever the plugin decides meanwhile."""
+    site.vt()
+    add_threshold(site.hass, "count", "0")
+    add_threshold(site.hass, "power", "0")
+    site.add_zone("z1", on_percent=1.0)
+    calls: list[Event] = []
+
+    @callback
+    def record(event: Event) -> None:
+        calls.append(event)
+
+    site.hass.bus.async_listen(EVENT_CALL_SERVICE, record)
+    await site.setup()
+    site.link("z1")
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "thresholds_zero" in site.issues()
+    assert calls == []
+    for entity_id in ("number.test_boiler_count_threshold", "number.test_boiler_power_threshold"):
+        state = site.hass.states.get(entity_id)
+        assert state is not None
+        assert state.state == "0"
+
+
+# --- a short blind spell is not a repair ---------------------------------------------------------
 
 
 @pytest.mark.parametrize("blind", [60.0, VT_HOLD.raise_s / 2, VT_HOLD.raise_s - 2 * 60])
-async def test_a_boiler_sensor_restored_at_start_and_really_there_before_the_hold_raises_nothing(
+async def test_vts_commands_briefly_missing_before_the_hold_raise_no_boiler_repair(
     site: IssueSite, blind: float
 ) -> None:
-    await quiet_house(site, boiler_restored_at_start=True)
+    """VT's own reload leaves its central boiler without commands for a moment."""
+    await healthy_house(site)
+    site.set_commands(None, None)
     await site.advance(blind, step=60)
-    assert site.snap.central.boiler_source is BoilerSource.MISSING
-    real_boiler(site)
+    site.set_commands()
+    await site.ask()
     await site.advance(VT_HOLD.raise_s + VT_HOLD.clear_s + ZONE_HOLD.raise_s, step=300)
-    assert site.snap.central.boiler_source is BoilerSource.FOUND
-    assert "boiler_missing" not in site.issues()
-    assert site.issues() == {}
+    assert "boiler_not_configured" not in site.issues()
 
 
-@pytest.mark.parametrize("glitch", ["removed", "restored", "unregistered", "vt_not_loaded"])
-async def test_a_vt_reload_with_its_sensor_briefly_gone_raises_nothing(
+@pytest.mark.parametrize("glitch", ["vt_not_loaded", "no_api"])
+async def test_a_vt_that_is_briefly_not_there_raises_no_control_repair(
     site: IssueSite, glitch: str
 ) -> None:
-    await quiet_house(site)
-    await site.advance(SETTLED_S)
-    assert site.issues() == {}
-    if glitch == "removed":
-        site.hass.states.async_remove(BOILER)
-    elif glitch == "restored":
-        set_state(site.hass, BOILER, "unavailable", restored=True)
-    elif glitch == "unregistered":
-        er.async_get(site.hass).async_remove(BOILER)
-        site.hass.states.async_remove(BOILER)
-    else:
-        site.hass.config.components.remove(VT_DOMAIN)
-        site.hass.states.async_remove(BOILER)
-    await site.advance(VT_HOLD.raise_s - 2 * 60, step=60)
-    assert "boiler_missing" not in site.issues()
-    if glitch == "unregistered":
-        site.add_boiler("off")
+    await healthy_house(site)
     if glitch == "vt_not_loaded":
-        site.hass.config.components.add(VT_DOMAIN)
-    real_boiler(site)
-    await site.advance(VT_HOLD.raise_s + VT_HOLD.clear_s + ZONE_HOLD.raise_s, step=300)
-    assert site.snap.central.boiler_source is BoilerSource.FOUND
-    assert site.issues() == {}
+        site.hass.config.components.remove(VT_DOMAIN)
+    else:
+        site.hass.data[VT_DOMAIN].pop("vtherm_api")
+    await site.advance(CONTROL_HOLD.clear_s + 2 * LONG_STEP, step=60)
+    assert not CONTROL_IDS & set(site.issues())  # waiting is not a state to be told about
 
 
-# --- a jump of the clock is not time held (E3b follow-up; core/persist.py's gap rule) ------------
+# --- a jump of the clock is not time held (core/persist.py's gap rule) ---------------------------
 
 
 async def test_a_clock_jump_of_hours_does_not_raise_a_pending_boiler_repair(
     site: IssueSite,
 ) -> None:
-    await quiet_house(site, boiler_restored_at_start=True)
+    await healthy_house(site)
+    site.set_commands(None, None)
     await site.advance(300, step=60)  # pending, far from the hold
     await site.advance(5 * 3600, step=5 * 3600)  # the clock jumps (a suspended machine)
-    assert "boiler_missing" not in site.issues()
-    real_boiler(site)  # VT's sensor is really there when the plugin looks again
+    assert "boiler_not_configured" not in site.issues()
+    site.set_commands()  # VT's central boiler has its commands when the plugin looks again
+    await site.ask()
     await site.advance(VT_HOLD.raise_s + VT_HOLD.clear_s, step=60)
-    assert "boiler_missing" not in site.issues()
+    assert "boiler_not_configured" not in site.issues()
 
 
 async def test_after_a_clock_jump_the_pending_time_before_it_still_counts(
     site: IssueSite,
 ) -> None:
-    await quiet_house(site, boiler_restored_at_start=True)
+    await healthy_house(site)
+    site.set_commands(None, None)
     await site.advance(300, step=60)
     await site.advance(5 * 3600, step=5 * 3600)
-    assert "boiler_missing" not in site.issues()
+    assert "boiler_not_configured" not in site.issues()
     await site.advance(VT_HOLD.raise_s - 300 - 2 * 60, step=60)
-    assert "boiler_missing" not in site.issues()
+    assert "boiler_not_configured" not in site.issues()
     await site.advance(2 * 2 * 60, step=60)
-    assert "boiler_missing" in site.issues()  # 300 s before the jump, the rest after it
+    assert "boiler_not_configured" in site.issues()  # 300 s before the jump, the rest after it
 
 
 async def test_a_clock_jump_does_not_clear_a_raised_repair_either(site: IssueSite) -> None:
-    await quiet_house(site, boiler_restored_at_start=True)
+    await healthy_house(site)
+    site.set_commands(None, None)
     await site.advance(VT_HOLD.raise_s + 120, step=60)
-    assert "boiler_missing" in site.issues()
-    real_boiler(site)
+    assert "boiler_not_configured" in site.issues()
+    site.set_commands()
+    await site.ask()
     await site.advance(VT_HOLD.clear_s - 2 * 60, step=60)
     await site.advance(5 * 3600, step=5 * 3600)
-    assert "boiler_missing" in site.issues()  # the jump is not time without the condition
+    assert "boiler_not_configured" in site.issues()  # the jump is not time without the condition
     await site.advance(VT_HOLD.clear_s, step=60)
-    assert "boiler_missing" not in site.issues()
+    assert "boiler_not_configured" not in site.issues()
