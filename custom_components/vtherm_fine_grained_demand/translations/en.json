@@ -390,12 +390,11 @@
     },
     "thresholds_zero": {
       "title": "Versatile Thermostat's thresholds are both off",
-      "description": "Both thresholds of Versatile Thermostat's central boiler are off. While the plugin does not work there is no heat at all, also after you disable or remove the plugin. This repair can set the number of active devices to one for you, or you can set a threshold in Versatile Thermostat yourself.",
       "fix_flow": {
         "step": {
           "confirm": {
             "title": "Set the number of active devices",
-            "description": "Sets the number of active devices to one. While the plugin does not work, Versatile Thermostat may then start the boiler when a zone is heating."
+            "description": "Both thresholds of Versatile Thermostat's central boiler are off. While the plugin does not work there is no heat at all, also after you disable or remove the plugin.\n\nConfirm, and the number of active devices is set to one: while the plugin does not work, Versatile Thermostat may then start the boiler when a zone is heating. You can also set a threshold in Versatile Thermostat yourself."
           }
         },
         "error": {

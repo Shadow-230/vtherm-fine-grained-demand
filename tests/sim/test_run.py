@@ -308,10 +308,12 @@ def test_once_the_call_and_the_burner_are_over_no_water_reaches_the_emitters(hou
 
 
 def test_the_pump_runs_on_after_the_call_for_the_overrun_it_is_given():
-    """A longer overrun keeps the water moving for longer, so the heat the zones get differs."""
+    """A longer overrun keeps the water moving for longer, so the heat the zones get differs. A
+    whole day: the first call, for very cold zones, lasts longer than the short spec's 6 h."""
 
     def heat(**changes: Any) -> float:
-        metrics, _ = run_one(spec(variant="fgd_partial", **changes))
+        metrics, _ = run_one(spec(variant="fgd_partial", days_s=24 * HOUR, **changes))
+        assert metrics.call_starts > 0  # calls ended in between, so the overrun ran
         return sum(zone.heat_kwh for zone in metrics.zones)
 
     assert heat(overrun_s=0.0) != heat(overrun_s=600.0)

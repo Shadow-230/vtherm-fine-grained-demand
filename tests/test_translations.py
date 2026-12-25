@@ -761,10 +761,9 @@ def test_every_issue_that_is_not_fixable_has_a_description_and_no_fix_flow(key: 
     assert "fix_flow" not in ISSUES[key]
 
 
-def test_the_thresholds_repair_has_a_description_and_the_rogue_one_has_its_text_in_its_flow() -> (
-    None
-):
-    assert ISSUES["thresholds_zero"]["description"].strip()
+def test_the_repairs_with_a_button_have_their_text_in_the_flow_alone() -> None:
+    # hassfest allows a description or a fix flow, never both: the dialog says it all
+    assert "description" not in ISSUES["thresholds_zero"]
     assert "fix_flow" in ISSUES["thresholds_zero"]
     assert "description" not in ISSUES["zone_rogue"]
     assert "fix_flow" in ISSUES["zone_rogue"]
@@ -889,7 +888,7 @@ def test_the_thresholds_button_says_what_it_does_and_what_it_risks() -> None:
     assert "does not work" in text
     assert "start the boiler" in text
     assert not re.search(r"\d", confirm["description"])
-    repair = ISSUES["thresholds_zero"]["description"].lower()
+    repair = ISSUES["thresholds_zero"]["fix_flow"]["step"]["confirm"]["description"].lower()
     assert "no heat at all" in repair  # the reason for the button
     assert "disable or remove" in repair
 
@@ -1176,14 +1175,17 @@ def heat_attributes(language: str) -> dict[str, Any]:
 WORDS_OF_THE_REVIEW = {
     "en.json": {
         "too_weak": "Zones ask, but too weakly to call the boiler",
-        "no_opening": "Zones ask, but none is open, or not long enough yet",
+        "no_opening": (
+            "Zones ask, but none that may call the boiler is open, or not long enough yet"
+        ),
         "no_zone_data": "No zone to go by: no heat",
         "active": "Versatile Thermostat asks the plugin",
     },
     "pl.json": {
         "too_weak": "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł",
         "no_opening": (
-            "Strefy proszą o ciepło, ale żadna nie jest otwarta albo jest otwarta zbyt krótko"
+            "Strefy proszą o ciepło, ale żadna, która może wzywać kocioł, nie jest otwarta "
+            "albo jest otwarta zbyt krótko"
         ),
         "no_zone_data": "Brak danych z jakiejkolwiek strefy: nie grzać",
         "active": "Versatile Thermostat pyta wtyczkę",

@@ -7301,6 +7301,10 @@ LANE_GUARD_EXCUSES = {
     "no document",
     "scripts/readme_images.py": "writes the README's pictures (.svg) into docs/images/; reads "
     "no document",
+    "frontend/e2e/browser.mjs": "writes the views' screenshots (.png) into .tmp/pictures/; reads "
+    "no document",
+    "frontend/e2e/server.mjs": "names the media types it serves (.svg, .png) to the browser; "
+    "reads no document",
 }
 CHANGELOG_TEST = "tests/test_release.py::test_the_changelog_is_ready_for_the_next_release"
 

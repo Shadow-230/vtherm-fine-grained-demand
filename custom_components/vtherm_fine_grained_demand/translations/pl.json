@@ -390,12 +390,11 @@
     },
     "thresholds_zero": {
       "title": "Oba progi Versatile Thermostat są wyłączone",
-      "description": "Oba progi kotła centralnego Versatile Thermostat są wyłączone. Gdy wtyczka nie działa, nie ma żadnego ogrzewania, także po jej wyłączeniu lub usunięciu. Ta naprawa może ustawić liczbę aktywnych urządzeń na jeden albo możesz sam ustawić próg w Versatile Thermostat.",
       "fix_flow": {
         "step": {
           "confirm": {
             "title": "Ustaw liczbę aktywnych urządzeń",
-            "description": "Ustawia liczbę aktywnych urządzeń na jeden. Gdy wtyczka nie działa, Versatile Thermostat może wtedy uruchomić kocioł, gdy jakaś strefa grzeje."
+            "description": "Oba progi kotła centralnego Versatile Thermostat są wyłączone. Gdy wtyczka nie działa, nie ma żadnego ogrzewania, także po jej wyłączeniu lub usunięciu.\n\nPo potwierdzeniu liczba aktywnych urządzeń zostanie ustawiona na jeden: gdy wtyczka nie działa, Versatile Thermostat może wtedy uruchomić kocioł, gdy jakaś strefa grzeje. Możesz też samodzielnie ustawić próg w Versatile Thermostat."
           }
         },
         "error": {
