@@ -54,9 +54,14 @@ export function dashboardMissing() {
   return null;
 }
 
-/** Waits until every command asked has its answer, and none came for half a second. */
-async function quiet(page) {
+/**
+ * Waits for the plugin's widget `tag` (a slow machine loads the dashboard late; a widget that never
+ * comes is the checks' to name), then until every command asked has its answer and none came for half
+ * a second.
+ */
+async function quiet(page, tag) {
   await page.waitForFunction(() => window.harness !== undefined, null, { timeout: 15000 });
+  await page.locator(tag).first().waitFor({ state: "attached", timeout: 15000 }).catch(() => {});
   let still = 0;
   let last = -1;
   for (let i = 0; i < 150 && still < 5; i += 1) {
@@ -146,7 +151,7 @@ export async function runDashboard(browser, origin) {
     try {
       const path = kind.path(CASES[caseName].thermostat);
       await page.goto(`${origin}${path}?case=${caseName}&lang=${lang}${dark ? "&dark=1" : ""}`);
-      await quiet(page);
+      await quiet(page, TAGS[kind.kind]);
       await fit(page, width);
       problems.push(
         ...(await page.evaluate(dashboardProblems, {
