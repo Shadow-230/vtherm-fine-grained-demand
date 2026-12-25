@@ -9,8 +9,9 @@ Decides when the boiler heats, zone by zone, for [Versatile Thermostat][vt].
 
 [Polski](README.pl.md)
 
-> **Status: in development.** The plugin only observes: it shows what it would decide beside what
-> Versatile Thermostat did, and controls nothing.
+> **Status: in development.** Once set up, the plugin decides about the boiler, but it needs a
+> Versatile Thermostat release that can ask it; none up to 13.0.2 does. Until then Versatile
+> Thermostat's own thresholds decide.
 
 ## What it is for
 
@@ -39,10 +40,14 @@ runs only when a zone really takes heat.
   place and keeps working without this plugin. The plugin gives its decision to Versatile
   Thermostat, which still sends the boiler its commands. The plugin never switches the boiler
   itself.
-- If the plugin is missing, fails or does not answer in time, Versatile Thermostat falls back on
-  its own thresholds — so keep them set.
-- Control needs a Versatile Thermostat release with an extension point for the central boiler,
-  being built upstream. Until it is released, the plugin observes only.
+- If the plugin is missing, disabled, fails or does not answer in time, Versatile Thermostat falls
+  back on its own thresholds — so keep them set.
+- It needs a Versatile Thermostat release with an extension point for the central boiler. No
+  release up to 13.0.2 has one. With an older one the plugin says so in Repairs and Versatile
+  Thermostat's thresholds go on deciding.
+- A switch for each zone, "… may call the boiler", keeps a zone from starting the boiler alone,
+  for your automations.
+- Its tiles show in the VTherm Dashboard, if you use it.
 - It works with [Smart Boiler][sb] and without it: Smart Boiler keeps following Versatile
   Thermostat's central boiler.
 
@@ -64,7 +69,8 @@ The steps are in the [user guide](docs/en/user-guide.md#installation).
 ## Documentation
 
 The [user guide](docs/en/user-guide.md): what the plugin does and does not, what Versatile
-Thermostat needs, the settings, the entities, the repairs and the known limitations.
+Thermostat needs, who decides when, the settings, the entities, the dashboard tiles, the repairs
+and the known limitations.
 
 ## Contributing
 

@@ -13,55 +13,56 @@ All notable changes to this project are documented here. The format follows
 - The mark: icons and logos for Home Assistant and HACS, light and dark, and the README banner.
 - Two diagrams in the README: one house-wide threshold against zone by zone, and where the plugin
   sits between the zones, Versatile Thermostat and the boiler.
-- The decision logic, not yet connected to Home Assistant: each zone asks fully on its demand or
-  after a bounded wait, and partly on a moderate shortfall and, when that option is on, on a
-  lasting demand; a zone may be allowed to start the boiler alone. A zone counts only while its
-  valve or relay is really open, so the boiler is never called with every zone shut. Every limit
-  has an on and an off value and a short persistence. The house calls at one full request and
-  stops only when no open zone asks.
-  Versatile Thermostat's power criterion is kept, counting only open zones short of their
-  setpoint. Whenever the plugin cannot judge (also when it cannot tell whether an asking zone is
-  open), it lets Versatile Thermostat decide. After a restart it does the same until every zone
-  has reported for one of its cycles. After a spell in which it cannot judge, it waits a short
-  time before answering again, so a short flap of the data does not make its answer alternate.
-  Each answer names the zones counted and the rule for each. A zone whose regulator asks for
-  its valve fully open most of the time over days (ASHRAE Guideline 36's "rogue zone") and a zone
-  that can never start the boiler are flagged; the flags change no decision. Minimum burn, rest and the delay before
-  stopping stay with Smart Boiler or the boiler itself.
-- Observing in Home Assistant: the plugin reads Versatile Thermostat's zones — the thermostats
-  its central boiler counts — through Versatile Thermostat's plugin interface, with Versatile
-  Thermostat's own boiler state and central mode, and works out its answer every 30 seconds and
-  whenever a zone changes. It only observes: it sends nothing to Versatile Thermostat or the
-  boiler. A zone counts as known only once Versatile Thermostat is ready and the zone's
-  temperature sensor has reported recently; a zone in Versatile Thermostat's safety mode counts as
-  unknown. With the central mode stopped and every zone following it, the answer is no heat.
+- The plugin decides about the boiler as soon as it is set up; Versatile Thermostat still sends
+  the commands, and the plugin never does. It needs a Versatile Thermostat release that can ask a
+  plugin about the boiler: none up to 13.0.2 can. With an older one the plugin says so in
+  Repairs, and Versatile Thermostat's own thresholds go on deciding. Whenever the plugin does not
+  work (disabled, removed, failing, or not asked), Versatile Thermostat's thresholds decide, so
+  they should not both be off.
+- How a zone asks: fully on its demand, or after a bounded wait below its setpoint; partly on a
+  moderate shortfall; a zone 2 K or more below its setpoint for 2 minutes asks fully at once. A
+  zone may be allowed to start the boiler alone. A zone counts only after its valve or relay has
+  been reported open for 3 minutes (Versatile Thermostat's activation delay comes on top); a
+  short gap in its reading does not restart this. The boiler is called at one full request and
+  the call ends when no open zone asks. Versatile Thermostat's power criterion is kept, off unless
+  a start value is given. A zone in "heat", "auto" or "heat_cool" can ask. Minimum burn, rest and
+  the delay before stopping stay with Smart Boiler or the boiler itself.
+- After a restart nothing is remembered: only fresh readings count, each zone as soon as it
+  reports; an open valve counts as open at its first reading. One extra start of the boiler can
+  follow.
+- A switch for each zone, "… may call the boiler", for automations. Off, the zone does not start
+  the boiler alone, however cold it gets, and counts only beside an open zone that may call. Several
+  switches turned together are judged together. A switch left off can leave a room cold.
+- A repair for both thresholds of Versatile Thermostat being off has a button that, once
+  confirmed, sets the number of active devices to one. Non-zero thresholds are never touched.
 - Settings, when adding the integration and in its options: a menu with General (the level of
   detail), Zones (the zones that may start the boiler alone), When to heat (a cold zone's
   shortfall and wait; Versatile Thermostat's power criterion, off unless a start value is given)
-  and, at the advanced level, the requests and hysteresis, the boiler call and start-up, and stale
-  data. The menu shows what the plugin finds in Versatile Thermostat: that it is found, its
-  central boiler, its thresholds and the zones counted. Nothing is saved before "Create" or "Save
-  and finish"; saving restarts the plugin once, and a change of the level alone restarts nothing.
-  Only the values you change are stored: the others follow the plugin's defaults.
-- Entities: the heat call (whether the plugin would heat now, unknown while it lets Versatile
-  Thermostat decide, with the zones asking, the rule for each and Versatile Thermostat's boiler
-  beside it; it is an observation, not a command), the agreement with Versatile Thermostat, the
-  minutes Versatile Thermostat heated when the plugin would not and the minutes a zone waited
-  while the plugin would have heated (kept across restarts, with daily sums in Home Assistant's
-  statistics), and a request sensor for each zone (none, partial, full or skipped, and why). A
-  diagnostics download, with entity ids and zone names removed.
-- Repairs in Home Assistant's Repairs: Versatile Thermostat not found or too old for the plugin;
-  its central boiler's sensor not found; its central boiler without a command; both its thresholds
-  off; no zone counted by its central boiler; a zone that cannot be reached, is not ready, has
-  stale data or is in safety mode; a zone that keeps asking for heat, a zone that asks but is not open
-  long enough and a zone that can never ask; a start-up that takes too long; stored settings replaced by
-  defaults. Most appear only after their cause has lasted, and go once it is over. When the boiler
-  sensor is not found, the repair lets you pick the entity that shows when the boiler heats; a pick
-  that is later lost brings the repair back and can be replaced. For a zone that keeps asking, the
-  repair's confirm step, once you have fixed the cause, starts counting its time again from zero.
+  and, at the advanced level, the requests and hysteresis, the boiler call, and stale data. The
+  menu shows what the plugin finds in Versatile Thermostat, including whether it asks the plugin.
+  Nothing is saved before "Create" or "Save and finish"; saved settings apply at once, and nothing
+  restarts. Only the values you change are stored: the others follow the plugin's defaults.
+- Entities: the heat call (the plugin's answer to Versatile Thermostat, unknown while Versatile
+  Thermostat's thresholds decide, with the reason, whether Versatile Thermostat follows, the zones
+  asking and the rule for each), the agreement with Versatile Thermostat's rule, the minutes the
+  plugin and that rule differed (kept across restarts, with daily sums in Home Assistant's
+  statistics), a request sensor for each zone (none, partial, full or skipped, and why) and the
+  zone switch. A diagnostics download, with entity ids and zone names removed.
+- Tiles in the VTherm Dashboard (tested with 0.5.2), if it is installed: one for the house and
+  one for each thermostat. They replace Versatile Thermostat's three boiler tiles while the
+  plugin is set up, show what the plugin decides and why, and change nothing.
+- Repairs in Home Assistant's Repairs: Versatile Thermostat not found, not letting the plugin read
+  its zones, not following the plugin, or with another plugin deciding; its central boiler not
+  working with the plugin, turned off while the boiler was on, or counting no zone; both its
+  thresholds off; a zone that cannot be reached, is not ready, has stale data or is in safety
+  mode; a zone that keeps asking for heat, a zone that asks but is not open long enough and a zone
+  that can never ask; stored settings replaced by defaults. Most appear only after their cause has
+  lasted, and go once it is over. For a zone that keeps asking, the repair's confirm step, once you
+  have fixed the cause, starts counting its time again from zero.
 - The default values come from ASHRAE Guideline 36 and from thermal actuator makers' data where
   they give one. Where the literature is silent, they come from the plugin's own simulator, run
   against Versatile Thermostat's thresholds on several model houses.
-- The user guide, in English and Polish: what the plugin does and does not, what Versatile
-  Thermostat needs, the settings, the entities, the repairs, diagnostics, Smart Boiler, known
+- The user guide, in English and Polish: what the plugin does and does not, when it calls the
+  boiler, who decides when, what Versatile Thermostat needs, the settings, the zone switch and
+  groups of rooms, the entities, the dashboard tiles, the repairs, diagnostics, Smart Boiler, known
   limitations.
