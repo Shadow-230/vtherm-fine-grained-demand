@@ -42,9 +42,6 @@ from custom_components.vtherm_fine_grained_demand.options import (
     LEVEL,
     LEVEL_ADVANCED,
     LEVEL_SIMPLE,
-    MODE,
-    MODE_CONTROL,
-    MODE_OBSERVE,
     NOT_SHOWN,
     POWER_OFF_SHARE,
     RESTORE,
@@ -274,10 +271,7 @@ def test_the_constants_are_the_plans() -> None:
     assert ALONE == "alone"
     assert RESTORE == "restore_defaults"
     assert POWER_OFF_SHARE == 0.7
-    assert (MODE, MODE_OBSERVE, MODE_CONTROL) == ("mode", "observe", "control")
-    # the mode is set in General with the level, so "Save and finish" takes it from the flow (the
-    # plan names no E2 key set: this is the reading, see the report)
-    assert frozenset({"level", "mode", "alone", "zone", "house", "reading"}) == E2_KEYS
+    assert frozenset({"level", "alone", "zone", "house", "reading"}) == E2_KEYS
 
 
 def test_the_enums_hold_the_texts_the_translations_key_on() -> None:
@@ -323,14 +317,11 @@ def test_runtime_settings_is_the_options_settings() -> None:
 
 def test_settings_keep_the_runtimes_fields_and_are_frozen() -> None:
     names = [field.name for field in dataclasses.fields(Settings)]
-    assert sorted(names) == ["alone", "checks", "control", "house", "reading", "zone"]
+    assert names == ["zone", "house", "checks", "reading", "alone"]
     settings = Settings()
     assert settings.alone == frozenset()
-    assert settings.control is False
     with pytest.raises(dataclasses.FrozenInstanceError):
         settings.alone = frozenset({"z1"})  # type: ignore[misc]
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        settings.control = True  # type: ignore[misc]
 
 
 def test_the_boiler_pick_and_the_start_settings_are_gone() -> None:
@@ -778,7 +769,6 @@ def rich_options() -> dict[str, Any]:
             "persist_s": moved_stored(ROW["call_persist_s"]),
         },
         reading={"stale_cycles": moved_stored(ROW["stale_cycles"])},
-        mode=MODE_CONTROL,
         later_key="x",
     )
 
@@ -805,7 +795,6 @@ def test_restore_removes_every_advanced_value_and_keeps_the_rest() -> None:
     result = apply_form(before, Step.GENERAL, {LEVEL: LEVEL_SIMPLE, RESTORE: True})
     assert result["level"] == LEVEL_SIMPLE
     assert result["alone"] == ["z1"]
-    assert result["mode"] == MODE_CONTROL  # the restore leaves the mode
     assert result["later_key"] == "x"
     assert result["zone"] == {"wait_s": before["zone"]["wait_s"]}
     assert result["house"] == {"power_on_w": 3000.0, "power_off_w": 2100.0}
@@ -1663,9 +1652,6 @@ def test_cleaned_options_pass_every_check_and_judge_with_valid_settings(raw: Any
     assert reading_errors(settings.reading) == []
     assert settings.checks == CheckParams()
     assert settings.zone.weight == ZoneParams().weight
-    # control only for a stored mode that is exactly "control"
-    stored_mode = raw.get(MODE) if isinstance(raw, Mapping) else None
-    assert settings.control is (isinstance(stored_mode, str) and stored_mode == MODE_CONTROL)
 
 
 # --- settings_from_options ------------------------------------------------------------------------
@@ -1693,7 +1679,6 @@ def test_settings_from_options_fill_the_right_dataclasses_in_the_cores_units() -
         checks=CheckParams(),
         reading=replace(ReadingParams(), stale_cycles=cycles),
         alone=frozenset({"z1", "z2"}),
-        control=False,
     )
     assert isinstance(settings.alone, frozenset)
     # the two persist_s are not mixed up
@@ -1756,7 +1741,6 @@ def test_restore_advanced_removes_exactly_the_advanced_fields() -> None:
         alone=("z1",),
         zone={"wait_s": before["zone"]["wait_s"]},
         house={"power_on_w": 3000.0, "power_off_w": 2100.0},
-        mode=MODE_CONTROL,
         later_key="x",
     )
     assert advanced_stored(after) is False
@@ -1798,285 +1782,120 @@ def test_a_change_of_a_value_is_meaningful() -> None:
     assert meaningful(CANON) != meaningful(opts(alone=("z1",)))
 
 
-# --- the mode (plan-0.1-g item 3, §7.4): observe or control -------------------------------------
+# --- no mode (plan-0.1-g D-7): once set up, the plugin controls ---------------------------------
 #
-# Stored only as "control". Whatever else is stored (a typo, a wrong type, "observe" itself) means
-# observe: nothing is ever decided for the boiler on a value that is not exactly "control". Only
-# "observe" is a value the plugin might have written itself, so only the others are named.
+# There is no observing mode and no mode setting. An older or hand-made stored ``mode`` is an
+# unknown top-level key like any other: kept as it is, no problem named, no setting changed, never
+# a form field, and no crash whatever it holds.
 
-WRONG_MODES: list[Any] = [
+STRAY_MODES: list[Any] = [
+    "observe",
+    "control",
     "Control",
-    "CONTROL",
-    "control ",
-    " control",
-    "control\n",
-    "controll",
-    "contro",
-    "ctrl",
-    "on",
-    "true",
-    "1",
-    "off",
-    "heat",
-    "",
-    " ",
-    "Observe",
     "OBSERVE",
-    "observe ",
-    "controle",
+    "monitor",
+    "",
     None,
     True,
     False,
     0,
-    1,
-    2.0,
+    1.5,
     math.nan,
     math.inf,
     ["control"],
-    ("control",),
+    ("observe",),
     {"control"},
     {"mode": "control"},
     b"control",
-    object(),
 ]
-WRONG_MODE_IDS = [f"wrong-{index}" for index in range(len(WRONG_MODES))]
-"""Stable ids: an ``object()`` has an address in its repr, which differs from process to process."""
+STRAY_MODE_IDS = [f"stray-{index}" for index in range(len(STRAY_MODES))]
+OLD_MODE = "mode"
+"""The key an earlier draft stored; written out here because the plugin has no name for it."""
 
 
-def test_a_stored_control_means_control_and_names_nothing() -> None:
-    settings, problems = settings_from_options({**CANON, MODE: MODE_CONTROL})
-    assert settings.control is True
+def test_there_is_no_mode_in_the_options_module_or_the_settings() -> None:
+    for gone in ("MODE", "MODE_OBSERVE", "MODE_CONTROL"):
+        assert not hasattr(options_module, gone), gone
+    assert OLD_MODE not in E2_KEYS
+    assert not hasattr(Settings(), "control")
+    assert "control" not in {f.name for f in dataclasses.fields(Settings)}
+    assert OLD_MODE not in {item.key for item in FIELDS}
+    assert OLD_MODE not in {item.name for item in FIELDS}
+    assert OLD_MODE not in {group.value for group in Group}
+    assert field_of(OLD_MODE) is None
+
+
+@pytest.mark.parametrize("stray", STRAY_MODES, ids=STRAY_MODE_IDS)
+def test_a_stray_stored_mode_changes_no_setting_and_names_no_problem(stray: Any) -> None:
+    """Negative (a hand edit, an old value): the settings are the defaults, nothing is named."""
+    raw = {**CANON, OLD_MODE: stray}
+    assert settings_from_options(raw) == (Settings(), ())
+    assert settings_from_options({OLD_MODE: stray}) == (Settings(), ())
+    cleaned, problems = clean_options(raw)
     assert problems == ()
-    assert settings == replace(Settings(), control=True)
-    assert settings_from_options({MODE: "control"}) == (replace(Settings(), control=True), ())
+    assert cleaned[LEVEL] == LEVEL_SIMPLE
+    assert cleaned[ALONE] == []
+    assert clean_options(cleaned) == (cleaned, ())  # a fixed point, whatever the key holds
+    assert all_errors(raw) == {}
+    assert first_problem(raw) is None
 
 
-def test_no_stored_mode_means_observe_without_a_problem() -> None:
-    settings, problems = settings_from_options(CANON)
-    assert settings.control is False
-    assert problems == ()
-    assert settings_from_options({})[0].control is False
+@pytest.mark.parametrize("stray", STRAY_MODES, ids=STRAY_MODE_IDS)
+def test_a_stray_stored_mode_does_not_spoil_the_other_settings(stray: Any) -> None:
+    raw = opts(
+        alone=("z1", "z2"),
+        zone={"wait_s": ZoneParams().wait_s + 60.0},
+        house={"call_on": HouseParams().call_on + 0.5},
+    )
+    expected = settings_from_options(raw)
+    assert expected[1] == ()
+    assert settings_from_options({**raw, OLD_MODE: stray}) == expected
+    assert expected[0].alone == frozenset({"z1", "z2"})
 
 
-def test_a_stored_observe_means_observe_without_a_problem() -> None:
-    """The one other value that is no problem: the name of the default."""
-    settings, problems = settings_from_options({**CANON, MODE: MODE_OBSERVE})
-    assert settings.control is False
-    assert problems == ()
-
-
-@pytest.mark.parametrize("bad", WRONG_MODES, ids=WRONG_MODE_IDS)
-def test_a_stored_mode_that_is_not_exactly_control_means_observe_and_is_named(bad: Any) -> None:
-    """Negative (a hand edit, an old or a future value): never control, one problem, no crash."""
-    settings, problems = settings_from_options({**CANON, MODE: bad})
-    assert settings.control is False
-    assert problems == (MODE,)
-    # nothing else is spoiled
-    assert replace(settings, control=False) == Settings()
-
-
-@pytest.mark.parametrize("bad", WRONG_MODES, ids=WRONG_MODE_IDS)
-def test_a_wrong_mode_is_not_kept_in_the_cleaned_options(bad: Any) -> None:
-    """Stored only as "control": a value the plugin could not have written does not survive."""
-    cleaned, problems = clean_options({**CANON, MODE: bad})
-    assert cleaned == CANON
-    assert problems == (MODE,)
-    assert clean_options(cleaned) == (cleaned, ())
-
-
-def test_control_is_kept_by_clean_options_and_observe_is_not_stored() -> None:
-    assert clean_options({**CANON, MODE: MODE_CONTROL}) == ({**CANON, MODE: MODE_CONTROL}, ())
-    assert clean_options({**CANON, MODE: MODE_OBSERVE}) == (CANON, ())
-    assert clean_options(CANON) == (CANON, ())
-
-
-@pytest.mark.parametrize("bad", WRONG_MODES, ids=WRONG_MODE_IDS)
-def test_a_wrong_mode_does_not_spoil_the_other_settings(bad: Any) -> None:
-    raw = opts(alone=("z1", "z2"), house={"call_on": HouseParams().call_on + 0.5})
-    expected, no_problem = settings_from_options(raw)
-    assert no_problem == ()
-    settings, problems = settings_from_options({**raw, MODE: bad})
-    assert problems == (MODE,)
-    assert settings == expected
-    assert settings.alone == frozenset({"z1", "z2"})
-
-
-def test_the_mode_is_judged_on_its_own_beside_other_wrong_settings() -> None:
-    """Other wrong settings neither turn control on nor off, and the mode's problem is named once
-    beside theirs (the plan does not fix where in the order)."""
-    raw = {"level": "x", "alone": "z", "zone": {"weight": 0}, MODE: MODE_CONTROL}
-    settings, problems = settings_from_options(raw)
-    assert settings.control is True
-    assert problems == ("level", "alone", "zone.weight")
-    settings, problems = settings_from_options({**raw, MODE: "Control"})
-    assert settings.control is False
-    assert sorted(problems) == sorted(["level", "alone", "zone.weight", MODE])
+def test_a_stray_mode_beside_real_problems_names_only_the_real_ones() -> None:
+    raw = {"level": "x", "alone": "z", "zone": {"weight": 0}, OLD_MODE: "control"}
+    assert settings_from_options(raw)[1] == ("level", "alone", "zone.weight")
 
 
 @pytest.mark.parametrize("raw", [None, [], "x", 5, True, ("mode",), {"mode"}], ids=repr)
-def test_options_that_are_not_a_mapping_never_mean_control(raw: Any) -> None:
-    settings, problems = settings_from_options(raw)
-    assert settings.control is False
-    assert problems == ("options",)
+def test_options_that_are_not_a_mapping_stay_the_defaults(raw: Any) -> None:
+    assert settings_from_options(raw) == (Settings(), ("options",))
 
 
-def test_a_read_only_mapping_carries_the_mode() -> None:
+def test_a_read_only_mapping_with_a_stray_mode_reads_as_the_defaults() -> None:
     """Home Assistant hands over its options as a read-only mapping."""
-    raw = MappingProxyType({"level": "simple", "alone": [], MODE: MODE_CONTROL})
-    assert settings_from_options(raw) == (replace(Settings(), control=True), ())
+    raw = MappingProxyType({"level": "simple", "alone": [], OLD_MODE: "control"})
+    assert settings_from_options(raw) == (Settings(), ())
 
 
-def test_the_mode_is_not_a_form_field_and_no_group_or_field_holds_it() -> None:
-    assert MODE not in {item.key for item in FIELDS}
-    assert MODE not in {item.name for item in FIELDS}
-    assert field_of(MODE) is None
-    assert MODE not in {group.value for group in Group}
-    for step in (Step.WHEN, *ADVANCED_STEPS, Step.ZONES):
-        assert MODE not in form_values({**CANON, MODE: MODE_CONTROL}, step)
-
-
-def test_a_stored_mode_is_no_error_of_any_form() -> None:
-    """The checks are the settings' ranges: a mode (right or wrong) is not one of them."""
-    for stored in (MODE_CONTROL, MODE_OBSERVE, "Control", None, 5):
-        options = {**CANON, MODE: stored}
-        assert all_errors(options) == {}
-        assert first_problem(options) is None
-
-
-# --- the mode in the forms: General -------------------------------------------------------------
-
-
-def test_general_stores_control_only_as_control_and_removes_observe() -> None:
-    chosen = apply_form(CANON, Step.GENERAL, {MODE: MODE_CONTROL})
-    assert chosen == {**CANON, MODE: MODE_CONTROL}
-    back = apply_form(chosen, Step.GENERAL, {MODE: MODE_OBSERVE})
-    assert back == CANON
-    assert MODE not in back  # observe is the default: nothing is stored for it
-    # observe on options that never had a mode changes nothing
-    assert apply_form(CANON, Step.GENERAL, {MODE: MODE_OBSERVE}) == CANON
-
-
-def test_general_sets_mode_and_level_together() -> None:
-    result = apply_form(CANON, Step.GENERAL, {LEVEL: LEVEL_ADVANCED, MODE: MODE_CONTROL})
-    assert result == {**CANON, LEVEL: LEVEL_ADVANCED, MODE: MODE_CONTROL}
-
-
-@pytest.mark.parametrize("stored", [None, MODE_CONTROL])
-def test_general_without_the_mode_leaves_it_as_stored(stored: str | None) -> None:
-    before = {**CANON, **({MODE: stored} if stored else {})}
-    assert apply_form(before, Step.GENERAL, {}) == before
-    assert apply_form(before, Step.GENERAL, {LEVEL: LEVEL_ADVANCED}) == {
-        **before,
-        LEVEL: LEVEL_ADVANCED,
-    }
-
-
-@pytest.mark.parametrize("bad", WRONG_MODES, ids=WRONG_MODE_IDS)
-def test_general_never_stores_a_mode_that_is_not_control(bad: Any) -> None:
-    """Negative: whatever the answer holds, only "control" can end up stored, and an answer that
-    is not exactly "control" never turns control on; nothing raises."""
-    from_observe = apply_form(CANON, Step.GENERAL, {MODE: bad})
-    assert MODE not in from_observe
-    assert from_observe == CANON
-    from_control = apply_form({**CANON, MODE: MODE_CONTROL}, Step.GENERAL, {MODE: bad})
-    assert from_control.get(MODE, MODE_CONTROL) == MODE_CONTROL  # stays as stored, or goes
-    assert settings_from_options(from_observe)[0].control is False
-
-
-def test_the_other_steps_leave_the_mode_alone() -> None:
+@pytest.mark.parametrize("stray", STRAY_MODES, ids=STRAY_MODE_IDS)
+def test_no_form_shows_or_changes_a_stray_mode(stray: Any) -> None:
+    """The forms neither show the key nor touch it: it stays as stored, like any unknown key."""
+    options = {**CANON, OLD_MODE: stray}
+    snapshot = copy.deepcopy(options)
+    for step in Step:
+        assert OLD_MODE not in form_values(options, step)
+        assert form_errors(options, step, {}) == {}
+    # an answer under that key is no field of any step
+    for step in Step:
+        assert OLD_MODE not in apply_form(CANON, step, {OLD_MODE: stray})
+        assert form_errors(CANON, step, {OLD_MODE: stray}) == {}
     row = ROW["wait_min"]
-    before = {**CANON, MODE: MODE_CONTROL}
-    after = apply_form(before, row.step, {row.key: moved(row), MODE: MODE_OBSERVE})
-    assert after[MODE] == MODE_CONTROL
-    assert apply_form(CANON, row.step, {row.key: moved(row), MODE: MODE_CONTROL}) == apply_form(
-        CANON, row.step, {row.key: moved(row)}
-    )
-    zones = apply_form(before, Step.ZONES, {ALONE: ["z1"], MODE: MODE_OBSERVE})
-    assert zones[MODE] == MODE_CONTROL
+    after = apply_form(options, row.step, {row.key: moved(row)})
+    assert after[OLD_MODE] is options[OLD_MODE] or after[OLD_MODE] == options[OLD_MODE]
+    assert apply_form(options, Step.GENERAL, {LEVEL: LEVEL_ADVANCED})[LEVEL] == LEVEL_ADVANCED
+    assert OLD_MODE in restore_advanced(options)
+    assert OLD_MODE in apply_form(options, Step.GENERAL, {RESTORE: True})
+    assert options == snapshot  # nothing changed in place (a NaN is the same object in both)
 
 
-def test_the_restore_leaves_the_mode() -> None:
-    before = rich_options()
-    assert before[MODE] == MODE_CONTROL
-    assert restore_advanced(before)[MODE] == MODE_CONTROL
-    ticked = apply_form(before, Step.GENERAL, {RESTORE: True})
-    assert ticked[MODE] == MODE_CONTROL
-    both = apply_form(before, Step.GENERAL, {RESTORE: True, MODE: MODE_OBSERVE})
-    assert MODE not in both  # the answer for the mode is still taken
-    assert not advanced_stored(both)
-    assert restore_advanced(CANON) == CANON
-
-
-def test_the_forms_keep_the_mode_when_they_store_something_else() -> None:
-    row = ROW["wait_min"]
-    before = {**CANON, MODE: MODE_CONTROL}
-    after = apply_form(before, row.step, {row.key: moved(row)})
-    assert after[MODE] == MODE_CONTROL
-    assert apply_form(after, Step.GENERAL, {LEVEL: LEVEL_ADVANCED})[MODE] == MODE_CONTROL
-
-
-def test_apply_form_with_a_mode_does_not_change_its_input() -> None:
-    before = {**CANON, MODE: MODE_CONTROL}
-    snapshot = copy.deepcopy(before)
-    apply_form(before, Step.GENERAL, {MODE: MODE_OBSERVE, LEVEL: LEVEL_ADVANCED})
-    assert before == snapshot
-
-
-def test_a_mode_answer_never_makes_an_error_on_general() -> None:
-    """Refusing control (not running, taken, ...) is the flow's, not the stored settings'."""
-    assert form_errors(CANON, Step.GENERAL, {MODE: MODE_CONTROL}) == {}
-    assert form_errors({**CANON, MODE: MODE_CONTROL}, Step.GENERAL, {MODE: MODE_OBSERVE}) == {}
-    assert form_errors(CANON, Step.GENERAL, {MODE: "nonsense"}) == {}
-
-
-def test_a_restore_that_clashes_still_refuses_with_a_mode_in_the_answers(
-    patch_defaults: Callable[..., None],
-) -> None:
-    patch_defaults(zone={"wait_off_k": 0.5})
-    options = {**CANON, "level": LEVEL_ADVANCED, "zone": {"wait_on_k": 0.4, "wait_off_k": 0.3}}
-    answers = {LEVEL: LEVEL_SIMPLE, RESTORE: True, MODE: MODE_CONTROL}
-    assert form_errors(options, Step.GENERAL, answers) == {
-        RESTORE: OptionError.RESTORE_CONFLICT.value
-    }
-
-
-def test_the_general_form_shows_the_stored_mode_as_observe_or_control() -> None:
-    """What General is filled with: control only for a stored "control", else observe."""
-    assert form_values({**CANON, MODE: MODE_CONTROL}, Step.GENERAL)[MODE] == MODE_CONTROL
-    assert form_values(CANON, Step.GENERAL)[MODE] == MODE_OBSERVE
-    assert form_values({**CANON, MODE: MODE_OBSERVE}, Step.GENERAL)[MODE] == MODE_OBSERVE
-    # the level is still shown beside it
-    assert form_values({**CANON, MODE: MODE_CONTROL}, Step.GENERAL)[LEVEL] == LEVEL_SIMPLE
-
-
-@pytest.mark.parametrize("bad", WRONG_MODES, ids=WRONG_MODE_IDS)
-def test_the_general_form_never_shows_control_for_a_wrong_stored_mode(bad: Any) -> None:
-    """Negative: a form that showed "control" for a hand-edited value would, saved, turn it on."""
-    assert form_values({**CANON, MODE: bad}, Step.GENERAL)[MODE] == MODE_OBSERVE
-
-
-def test_merged_takes_the_mode_from_the_flow() -> None:
-    """The mode is set in the flow with the level: "Save and finish" stores the flow's choice,
-    and a mode the flow no longer has (observe) is not kept from the stored options."""
-    flow = {**CANON, MODE: MODE_CONTROL}
-    assert merged(flow, {**CANON}) == {**CANON, MODE: MODE_CONTROL}
-    assert merged(flow, {**CANON, MODE: MODE_CONTROL}) == {**CANON, MODE: MODE_CONTROL}
-    assert MODE not in merged(CANON, {**CANON, MODE: MODE_CONTROL})
-    assert merged(flow, {**CANON, "later_key": "x"})["later_key"] == "x"
-
-
-def test_merged_of_equal_options_with_a_mode_is_the_same_options() -> None:
-    options = {**CANON, MODE: MODE_CONTROL}
-    assert merged(options, options) == options
-
-
-@pytest.mark.parametrize("bad", WRONG_MODES, ids=WRONG_MODE_IDS)
-def test_merged_never_turns_a_wrong_mode_into_control(bad: Any) -> None:
-    """Negative: the flow's copy can only be what clean_options let through; even a hand-made one
-    with a wrong value reads as observe once the settings are read."""
-    result = merged({**CANON, MODE: bad}, {**CANON})
-    settings, _ = settings_from_options(result)
-    assert settings.control is False
+def test_merged_takes_a_stray_mode_as_it_is_now_not_from_the_flow() -> None:
+    """Not an E2 key: like any other key it is kept as stored now, never taken from the flow."""
+    flow = {**CANON, OLD_MODE: "control"}
+    assert OLD_MODE not in merged(flow, CANON)
+    assert merged(flow, {**CANON, OLD_MODE: "observe"})[OLD_MODE] == "observe"
+    assert merged(CANON, {**CANON, OLD_MODE: "observe"})[OLD_MODE] == "observe"
 
 
 # --- the settings that are gone (plan-0.1-g §7.4) -----------------------------------------------
@@ -2135,7 +1954,6 @@ def test_a_gone_setting_does_not_spoil_the_stored_settings_that_remain(
         alone=("z1",),
         zone={"wait_s": wait},
         house={"persist_s": hold},
-        mode=MODE_CONTROL,
     )
     raw = copy.deepcopy(clean)
     for group, values in stored.items():
@@ -2145,13 +1963,13 @@ def test_a_gone_setting_does_not_spoil_the_stored_settings_that_remain(
             raw[group] = values
     expected, expected_problems = settings_from_options(clean)
     assert expected_problems == ()
-    assert expected.control is True
+    assert expected.alone == frozenset({"z1"})
     assert settings_from_options(raw) == (expected, ())
     cleaned, problems = clean_options(raw)
     assert problems == ()
     assert cleaned["zone"] == {"wait_s": wait}
     assert cleaned["house"] == {"persist_s": hold}
-    assert cleaned["mode"] == MODE_CONTROL
+    assert cleaned["alone"] == ["z1"]
 
 
 def test_a_stored_delay_beside_a_hold_of_zero_leaves_the_hold_alone() -> None:
@@ -2170,11 +1988,10 @@ def test_a_gone_setting_beside_a_real_problem_names_only_the_real_one() -> None:
         "house": {"start_delay_s": 60.0, "call_on": NAN},
         "zone": {"settle_max_s": 600.0},
         "boiler_entity_id": "switch.a",
-        MODE: "Control",
+        OLD_MODE: "control",
     }
     settings, problems = settings_from_options(raw)
-    assert sorted(problems) == sorted(["house.call_on", MODE])
-    assert settings.control is False
+    assert problems == ("house.call_on",)
     assert settings.house == HouseParams()
     assert settings.zone == ZoneParams()
 
