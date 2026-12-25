@@ -59,6 +59,8 @@ NOT_READABLE_REASON: Final = "vt_not_readable"
 MANUFACTURER: Final = "VTherm Fine-Grained Demand"
 """The device's manufacturer: the product's proper name, not translated."""
 
+_NOT_OPEN: Final = frozenset({Role.OPENING, Role.CLOSED, Role.OPENING_UNKNOWN})
+"""The roles of a zone that asks but does not count as open."""
 _FULL: Final = 1.0
 _PARTIAL: Final = 0.5
 
@@ -182,9 +184,7 @@ def heat_call_attributes(
             for view, share in pairs
             if share.role is Role.COUNTED and share.weighted > 0
         ],
-        "zones_not_open": [
-            view.title for view, share in pairs if share.role in (Role.CLOSED, Role.OPENING_UNKNOWN)
-        ],
+        "zones_not_open": [view.title for view, share in pairs if share.role in _NOT_OPEN],
         "zones_unreadable": [view.title for view, share in pairs if share.role is Role.UNREADABLE],
         "zones_counted": len(snapshot.zones),
     }

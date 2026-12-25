@@ -15,7 +15,9 @@ while no open zone adds to the sum or the power; the power criterion's own state
 its persistence, so the call resumes when a zone reopens. A zone whose opening is unknown counts
 as not open. Where the call is withheld only for want of an opening and such zones could decide it
 — held by the power criterion with such a zone asking, or with their requests counted the sum
-would call — the reason is "opening unknown"; where they could not, "no opening".
+would call — the reason is "opening unknown"; where they could not, "no opening". Requests that
+would not be enough with every zone open are "too weak"; "no requests" is said only when nothing
+is asked.
 
 **What is not known does not ask.** Every house gets an answer, heat or no heat: a zone the plugin
 cannot read adds nothing and holds nobody back; with no zone it can read there is no heat, and a
@@ -25,9 +27,11 @@ No minimum burn, no minimum rest, no delay before stopping: the boiler's run tim
 Boiler's or the boiler's own, not this plugin's (D1).
 
 **The shares.** Every decision after the clock check names each zone given, in the order given:
-its role (counted, power only, closed, opening unknown, quiet, unreadable), its rule, its weight ×
-request and what of it counts, its power counted; and whether the power criterion is on. Enums and
-numbers only; the plugin's text is made of them elsewhere.
+its role (counted, power only, opening, closed, opening unknown, quiet, unreadable), its rule, its
+weight × request and what of it counts, its power counted; and whether the power criterion is on.
+Enums and numbers only; the plugin's text is made of them elsewhere. A zone still opening — VT
+reports its emitter active, not yet for the zone's opening delay — is told apart from a closed one
+only there: neither counts.
 
 Only wrong parameters or no usable clock give "defer", with the state cleared: the plugin itself
 does not work then, and VT's own thresholds are the safety net the installer sets. The defaults
@@ -65,6 +69,9 @@ class HouseReason(StrEnum):
     HELD = "held"
     POWER = "power"
     NO_REQUESTS = "no_requests"
+    """Nothing is asked."""
+    TOO_WEAK = "too_weak"
+    """A zone the plugin can read asks, but all requests together are not enough, open or not."""
     NO_OPENING = "no_opening"
     NO_ZONE_DATA = "no_zone_data"
     """No zone the plugin can read."""
@@ -81,6 +88,8 @@ class Role(StrEnum):
     """Open, adds to the sum."""
     POWER_ONLY = "power_only"
     """Open, adds only to a power criterion that is set."""
+    OPENING = "opening"
+    """Asks, its emitter active, but not yet for the zone's opening delay."""
     CLOSED = "closed"
     """Asks, known not open."""
     OPENING_UNKNOWN = "opening_unknown"
@@ -126,6 +135,9 @@ class ZoneCall:
     """The zone's emitter power in watts, for the power criterion."""
     reason: object
     """The zone's rule, a ``Reason``."""
+    opening: object = False
+    """True when VT reports the zone's emitter active, but not yet for its opening delay. Shown
+    only: it never changes the decision."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +181,7 @@ def call_of(result: ZoneResult, weight: float, power_w: object = None) -> ZoneCa
         power_demand=result.power_demand,
         power_w=power_w,
         reason=result.reason,
+        opening=(result.opening_known and not result.open and result.state.open_since is not None),
     )
 
 
@@ -220,7 +233,10 @@ def _share(call: ZoneCall, params: HouseParams) -> ZoneShare:
     elif opened and params.power_on_w is not None and power_w > 0.0:
         role = Role.POWER_ONLY
     elif not opened and _asks(call, params):
-        role = Role.CLOSED if call.opening_known is True else Role.OPENING_UNKNOWN
+        if call.opening_known is not True:
+            role = Role.OPENING_UNKNOWN
+        else:
+            role = Role.OPENING if call.opening is True else Role.CLOSED
     else:
         role = Role.QUIET
     reason = call.reason if isinstance(call.reason, Reason) else None
@@ -281,7 +297,8 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
         outcome = Outcome.IDLE
         why = HouseReason.OPENING_UNKNOWN if decisive else HouseReason.NO_OPENING
     elif not heating:
-        outcome, why = Outcome.IDLE, HouseReason.NO_REQUESTS
+        outcome = Outcome.IDLE
+        why = HouseReason.TOO_WEAK if asked > 0.0 else HouseReason.NO_REQUESTS
     elif weighted >= params.call_on:
         outcome, why = Outcome.HEAT, HouseReason.REQUESTS
     elif judged.power:

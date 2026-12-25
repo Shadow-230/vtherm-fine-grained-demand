@@ -539,16 +539,18 @@ class FgdRuntime:
 
     def _left_on(self) -> bool:
         """Whether VT refused the last request for want of a central boiler while the boiler was
-        on: by the command VT had sent before its last question, or because VT decided to heat
-        then, long enough ago to have started it. VT does not say when it stops commanding."""
+        on: it was on before VT's last question and VT did not decide then to stop it, or VT
+        decided to heat then, long enough ago to have started it. VT does not say when it stops
+        commanding."""
+        # recheck: VT 88cda8f, M9 (VT's central boiler turned off leaves the boiler as it is)
         exchange, asked = self._exchange, self._decider.asked
         if exchange is None or not exchange.refused or asked is None:
             return False
         if asked is not exchange.refused_after:  # VT has asked since: it commands the boiler again
             return False
-        if asked.boiler_on is True:
-            return True
         decided = asked.answer if asked.answer is not None else asked.thresholds
+        if asked.boiler_on is True:  # before that question: a stop decided then has followed
+            return decided is not False
         # ``ask_again`` with an unknown boiler state: has the time VT may take for a start passed?
         return decided is True and ask_again(True, None, asked.at, self._delay_s(), self._now())
 
@@ -739,6 +741,8 @@ class FgdRuntime:
         else:
             got, since = exchange.accepted, exchange.accepted_at
         boiler_on = asked.boiler_on if asked is not None else None
+        # recheck: VT 88cda8f, M7 (VT repeats a command it could not send only at its next
+        # decision) and M13 (a repeated decision with the same result sends nothing)
         if (
             command is got
             and self._links == exchange.links
