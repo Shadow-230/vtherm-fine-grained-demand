@@ -37,7 +37,7 @@ from .core.never import NeverCall
 from .core.persist import Hold, HoldState, step_hold
 from .core.reading import Problem
 from .options import Settings, clean_options
-from .vt_boundary import BoilerSource, BoilerState, threshold_off
+from .vt_boundary import BoilerSource, BoilerState, count_threshold_off, power_threshold_off
 from .zones import Registration
 
 if TYPE_CHECKING:
@@ -193,8 +193,8 @@ def _house(snapshot: Snapshot) -> list[tuple[IssueKey, bool | None, Mapping[str,
     elif central.configured is True:
         not_configured = False
 
-    count_off = threshold_off(central.count_threshold)
-    power_off = threshold_off(central.power_threshold)
+    count_off = count_threshold_off(central.count_threshold)
+    power_off = power_threshold_off(central.power_threshold)
     thresholds_zero: bool | None = None
     if count_off is not None and power_off is not None:
         if not (count_off and power_off):

@@ -401,7 +401,7 @@
     },
     "thresholds_zero": {
       "title": "Oba progi Versatile Thermostat są wyłączone",
-      "description": "Oba progi kotła centralnego Versatile Thermostat (aktywne urządzenia i moc) są zerowe albo mniejsze niż jeden, co Versatile Thermostat uznaje za wyłączenie, więc nigdy sam nie uruchomi kotła — także gdy ta wtyczka milczy. Ustaw w Versatile Thermostat przynajmniej jeden próg na jeden lub więcej."
+      "description": "Oba progi kotła centralnego Versatile Thermostat są wyłączone (aktywne urządzenia poniżej jednego, moc równa zero), więc nigdy sam nie uruchomi kotła — także gdy ta wtyczka milczy. Ustaw w Versatile Thermostat przynajmniej jeden próg na jeden lub więcej."
     },
     "no_zones": {
       "title": "Kocioł centralny Versatile Thermostat nie liczy żadnej strefy",
@@ -621,7 +621,7 @@
         "boiler_missing": "Jego kocioł centralny: nie znaleziono — włącz go w konfiguracji centralnej Versatile Thermostat; bez niego nie ma z czym porównywać.",
         "boiler_not_configured": "Jego kocioł centralny: brak ustawionego polecenia — Versatile Thermostat nie może przełączać kotła.",
         "boiler_found": "Jego kocioł centralny: znaleziony.",
-        "thresholds_zero": "Jego progi: oba są zerowe albo mniejsze niż jeden. Versatile Thermostat uznaje to za wyłączenie, więc nigdy sam nie uruchomi kotła, także gdy ta wtyczka milczy. Ustaw przynajmniej jeden próg na jeden lub więcej.",
+        "thresholds_zero": "Jego progi: oba są wyłączone (aktywne urządzenia poniżej jednego, moc równa zero). Versatile Thermostat nigdy sam nie uruchomi kotła, także gdy ta wtyczka milczy. Ustaw przynajmniej jeden próg na jeden lub więcej.",
         "thresholds_set": "Jego progi (rezerwa): {count} aktywnych urządzeń, moc {power}.",
         "thresholds_unknown": "Jego progi: teraz nieczytelne.",
         "zones_counted": "Strefy liczone przez jego kocioł centralny: {counted} z {total}.",
