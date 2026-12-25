@@ -468,6 +468,20 @@ async def test_nothing_is_dropped_while_vts_thermostats_cannot_be_read(site: Sit
     assert switch_state(site, "z2") == "off"
 
 
+async def test_a_loop_that_judges_with_another_setting_takes_the_stored_one(site: Site) -> None:
+    """The option already says "off", the running loop does not: turning the zone off writes
+    nothing and the loop judges with what is stored, so the zone alone does not start the boiler."""
+    await build(site, {"z1": "full"}, off=("z1",))
+    site.runtime.apply_settings(replace(site.runtime.settings, joining=frozenset()))
+    assert site.runtime.settings.joining == frozenset()
+    await turn(site, "z1", False)
+    assert stored(site) == ["z1"]
+    assert site.runtime.settings.joining == frozenset({"z1"})
+    assert switch_state(site, "z1") == "off"
+    await site.advance(SETTLED_S)
+    assert not site.boiler.is_on
+
+
 @pytest.mark.parametrize(
     "value",
     [

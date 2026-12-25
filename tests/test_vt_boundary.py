@@ -261,6 +261,18 @@ def test_a_failing_command_warns_once_per_run(caplog: pytest.LogCaptureFixture) 
     assert len(plugin_records(caplog, logging.WARNING)) == 2
 
 
+def test_a_clock_that_raises_leaves_the_thresholds_to_vt(caplog: pytest.LogCaptureFixture) -> None:
+    """Negative: an answer without its time is not given and not remembered; VT decides itself."""
+
+    def broken() -> float:
+        raise RuntimeError("no clock")
+
+    decider = BoilerDecider(Command(True), broken)
+    assert ask(decider, thresholds=True, is_on=True) is None
+    assert decider.asked is None
+    assert len(plugin_records(caplog, logging.WARNING)) == 1
+
+
 def test_a_cancellation_is_not_swallowed() -> None:
     """Only ``Exception`` is caught, never ``BaseException`` (the contract's own rule)."""
     decider = BoilerDecider(Command(asyncio.CancelledError()), FakeClock())
@@ -703,6 +715,31 @@ async def test_another_decider_is_not_replaced_and_is_named(hass: HomeAssistant)
     await hass.async_block_till_done()
     assert other.asked >= 1
     assert decider.asked is None
+
+
+async def test_another_decider_that_cannot_be_read_is_taken_without_a_name(
+    hass: HomeAssistant,
+) -> None:
+    """Negative: VT refuses the plugin and cannot say whose decider it has: it is left in place."""
+    api, registration, _decider, _command = make(hass)
+    other = OtherDecider()
+    api.register_central_boiler_decider(other)
+    registration.start()
+    with patch.object(api, "get_central_boiler_decider", side_effect=RuntimeError("unreadable")):
+        assert registration.check() is DeciderStatus.TAKEN
+    assert registration.other is None
+    assert api.get_central_boiler_decider() is other
+
+
+async def test_our_registration_is_remembered_when_vt_cannot_say(hass: HomeAssistant) -> None:
+    """Negative: once registered, an API that cannot be read does not make it register again."""
+    api, registration, decider, _command = make(hass, RecordingApi)
+    registration.start()
+    assert registration.check() is DeciderStatus.REGISTERED
+    with patch.object(api, "get_central_boiler_decider", side_effect=RuntimeError("unreadable")):
+        assert registration.check() is DeciderStatus.REGISTERED
+    assert api.calls.count("register") == 1
+    assert api.get_central_boiler_decider() is decider
 
 
 async def test_taken_stays_taken_after_the_other_has_gone_until_a_restart(
