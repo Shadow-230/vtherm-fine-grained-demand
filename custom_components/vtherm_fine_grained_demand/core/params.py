@@ -133,8 +133,8 @@ class CheckParams:
     rogue_off: float = 0.85
     """…and under which it stops. (ASHRAE G36 Addendum h's reset request: until under 85 %.)"""
     never_s: float = 7200.0
-    """A zone with no rule able to ask, or asking but never open, is flagged after this long.
-    (Own: the literature is silent.)"""
+    """A zone with no rule able to ask, or asking but not open long enough, is flagged after
+    this long. (Own: the literature is silent.)"""
 
 
 @dataclass(frozen=True, slots=True)

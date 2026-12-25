@@ -60,7 +60,14 @@ from .options import (
     merged,
     shown_range,
 )
-from .vt_boundary import VT_DOMAIN, BoilerSource, VtCentral, read_central, threshold_off
+from .vt_boundary import (
+    VT_DOMAIN,
+    BoilerSource,
+    VtCentral,
+    count_threshold_off,
+    power_threshold_off,
+    read_central,
+)
 from .zones import VtZone, ZonesUnreadable, vt_zones
 
 if TYPE_CHECKING:
@@ -136,7 +143,7 @@ def vt_checks(
         count, power = central.count_threshold, central.power_threshold
         if count is None or power is None:
             checks.append((VtCheck.THRESHOLDS_UNKNOWN, {}))
-        elif threshold_off(count) and threshold_off(power):
+        elif count_threshold_off(count) and power_threshold_off(power):
             checks.append((VtCheck.THRESHOLDS_ZERO, {}))
         else:
             values = {"count": f"{count:g}", "power": f"{power:g}"}

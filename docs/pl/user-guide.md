@@ -33,9 +33,9 @@ Wtyczka działa przez VT, więc VT musi być ustawiony wcześniej:
 - **Kocioł centralny** jest skonfigurowany w konfiguracji centralnej VT, razem z jego poleceniami
   (poleceniami, które włączają i wyłączają kocioł). Bez poleceń VT nie przełączy kotła.
 - **Progi** kotła centralnego (liczba aktywnych urządzeń i moc) są ustawione na jeden lub więcej.
-  To rezerwa VT: VT z niej korzysta, gdy wtyczka milczy, zawiedzie albo nie umie ocenić. VT
-  traktuje wartość mniejszą niż jeden jak wyłączenie, a przy obu progach wyłączonych VT nigdy sam
-  nie uruchomi kotła.
+  To rezerwa VT: VT z niej korzysta, gdy wtyczka milczy, zawiedzie albo nie umie ocenić. Mniej
+  niż jedno aktywne urządzenie albo moc równą zero VT traktuje jak wyłączenie. Przy obu progach
+  wyłączonych VT nigdy sam nie uruchomi kotła.
 - **Strefy** to termostaty, które grzeją z kotła. Zaznacz w każdym z nich kocioł centralny, w VT.
   Te termostaty to strefy wtyczki.
 - **Strefę, która nigdy nie powinna uruchamiać kotła**, odznacza się w kotle centralnym w VT, nie
@@ -128,8 +128,19 @@ dłuższy cykl strefy w VT, bo każda faza „włączony” trwa wtedy znacznie 
 otwarcia. Dla szybkiego zaworu strefowego z napędem silnikowym lepsze jest krótsze opóźnienie.
 Tekst samego pola mówi to samo: przy zerze wtyczka idzie za fazą włączenia przekaźnika.
 
-Jeśli strefa prosi o ciepło, ale nigdy nie jest uznawana za otwartą, sprawdź też próg otwarcia jej
-zaworu w VT. Naprawa „Strefa ... prosi o ciepło, ale nigdy nie jest otwarta” wskazuje oba.
+Strefa z przekaźnikiem na krótkim cyklu VT wymaga uwagi. Domyślny cykl VT jest krótki. Przy
+domyślnym opóźnieniu otwarcia taka strefa liczy się jako otwarta dopiero wtedy, gdy przekaźnik
+pozostaje włączony przez całe opóźnienie, więc w każdym cyklu jest otwarta tylko krótko albo wcale.
+Kocioł jest więc wzywany rzadko, a strefa może pozostać chłodna. Tak ma to działać: strefa, której
+brakuje ciepła, a zawór jest zamknięty, jest zgłaszana, ale kocioł dla niej nie grzeje. Rozwiązanie
+jest w VT: dla ogrzewania gazowego lub olejowego poradnik VT zaleca cykl 30–60 minut i minimalne
+opóźnienie aktywacji 300 sekund. Każda faza „włączony” trwa wtedy dłużej niż opóźnienie otwarcia.
+Żeby naprawa zniknęła, jedna faza „włączony” musi trwać około dwóch opóźnień, więc strefa o małym
+zapotrzebowaniu może potrzebować dłuższego z tych cykli.
+
+Jeśli strefa prosi o ciepło, ale nie jest otwarta dość długo, sprawdź też próg otwarcia jej zaworu
+w VT. Naprawa „Strefa ... prosi o ciepło, ale nie jest otwarta dość długo”
+wskazuje oba.
 
 ## Encje
 
@@ -245,8 +256,12 @@ wtedy każda strefa wyglądałaby na zepsutą z tej samej przyczyny.
 Dopóki trwa któraś z tych czterech, wtyczka pomija strefę w wezwaniu kotła.
 
 - „Strefa ... ciągle prosi o ciepło”: patrz „Strefa, która ciągle prosi” niżej.
-- „Strefa ... prosi o ciepło, ale nigdy nie jest otwarta”: sprawdź próg otwarcia zaworu w VT albo
-  opóźnienie otwarcia we wtyczce względem czasu włączenia przekaźnika.
+- „Strefa ... prosi o ciepło, ale nie jest otwarta dość długo”: strefa długo prosi o ciepło, ale nie
+  pozostaje otwarta na tyle długo, by kocioł ją ogrzał. Przy przekaźniku wydłuż cykl strefy w VT (patrz
+  „Wolne zawory”) albo sprawdź opóźnienie otwarcia we wtyczce względem czasu włączenia przekaźnika.
+  Przy zaworze sprawdź jego próg otwarcia w VT. Naprawa znika, gdy strefa pozostanie otwarta dość długo bez
+  przerwy (jedna faza „włączony” trwająca około dwóch opóźnień otwarcia) albo znów będzie blisko
+  nastawy.
 - „Strefa ... nigdy nie może poprosić o ciepło”: jej temperatura lub nastawa jest nieznana, a
   zapotrzebowanie pozostaje niskie. Sprawdź jej czujnik i nastawę w VT.
 

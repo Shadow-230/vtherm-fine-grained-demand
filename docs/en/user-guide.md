@@ -34,8 +34,8 @@ The plugin works through VT, so VT must be set up first:
   commands that switch the boiler on and off). Without commands VT cannot switch the boiler.
 - **The thresholds** of the central boiler (the number of active devices, and the power) are
   set to one or more. They are VT's fall-back: VT uses them whenever the plugin is silent, fails
-  or cannot judge. VT reads a value below one as off, and with both thresholds off VT never starts
-  the boiler on its own.
+  or cannot judge. VT reads fewer than one active device, or a power of zero, as off. With both
+  thresholds off VT never starts the boiler on its own.
 - **The zones** are the thermostats that heat from the boiler. Tick the central boiler in each of
   them, in VT. Those thermostats are the plugin's zones.
 - **A zone that should never start the boiler** is unticked from the central boiler in VT, not in
@@ -124,8 +124,17 @@ because each "on" phase then lasts well beyond the opening delay. For a fast mot
 a shorter delay suits. The field's own text says the same: at zero the plugin follows the relay's
 on phase.
 
-If a zone asks for heat but is never counted as open, check VT's opening threshold for its valve
-as well. The repair "Zone ... asks, but is never open" points to both.
+A relay zone on a short VT cycle needs care. VT's default cycle is short. At the default opening
+delay such a zone counts as open only once its relay has stayed on for the whole delay, so in each
+cycle it is open only briefly, or not at all. So the boiler is called seldom, and the zone may stay
+cool. This is the rule working as intended: a zone short of heat with its valve closed is reported,
+not served by the boiler. The cure is in VT: for gas or oil central heating, VT's own guide advises a cycle of 30 to 60 minutes
+and a minimum activation delay of 300 seconds. Each "on" phase then outlasts the opening delay.
+For the repair to clear, one "on" phase must last about twice the delay, so a zone with a low demand
+may need the longer of these cycles.
+
+If a zone asks for heat but is not counted as open for long enough, check VT's opening threshold
+for its valve as well. The repair "Zone ... asks, but is not open long enough" points to both.
 
 ## Entities
 
@@ -234,8 +243,12 @@ reason.
 While one of these four lasts, the plugin leaves the zone out of the boiler call.
 
 - "Zone ... keeps asking for heat": see "A zone that keeps asking" below.
-- "Zone ... asks, but is never open": check the valve's opening threshold in VT, or the plugin's
-  opening delay against the relay's on time.
+- "Zone ... asks, but is not open long enough": the zone has asked for a long time without staying
+  open long enough for the boiler to heat it. With a relay, lengthen the zone's cycle in VT (see
+  "Slow valves") or check the plugin's opening delay against the relay's on time. With a valve,
+  check its opening threshold in VT. The repair goes once the zone has been open for long enough
+  without a break (one "on" phase of about twice the opening delay) or is nearly at its setpoint
+  again.
 - "Zone ... can never ask for heat": its temperature or setpoint is not known and its demand
   stays low. Check its sensor and setpoint in VT.
 

@@ -33,9 +33,10 @@ from custom_components.vtherm_fine_grained_demand.vt_boundary import (
     BoilerState,
     VtCentral,
     central_mode_entity_id,
+    count_threshold_off,
     heating_allowed,
+    power_threshold_off,
     read_central,
-    threshold_off,
 )
 
 BOILER = "binary_sensor.test_central_boiler"
@@ -477,44 +478,104 @@ async def test_the_thresholds_are_finite_numbers_or_nothing(
     ],
     ids=repr,
 )
-def test_a_threshold_is_off_for_vt_when_it_is_below_one(
+def test_the_count_threshold_is_off_for_vt_when_it_is_below_one(
     value: float | None, expected: bool | None
 ) -> None:
-    """E3-26: VT truncates a threshold to an integer and treats 0 as off, so 0 up to but not
-    including 1 is off; a value below 0 is outside VT's range and is not called off; no threshold
-    is no verdict."""
-    assert threshold_off(value) is expected
+    """E3-26, GT: VT truncates the count threshold to an integer and treats 0 as off, so 0 up to
+    but not including 1 is off; a value below 0 is outside VT's range and is not called off; no
+    threshold is no verdict."""
+    assert count_threshold_off(value) is expected
 
 
 @pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, None),
+        (0, True),
+        (0.0, True),
+        (-0.0, True),
+        (0.1, False),
+        (0.5, False),
+        (0.99, False),
+        (0.999999, False),
+        (1e-9, False),
+        (1, False),
+        (1.0, False),
+        (2.5, False),
+        (1500.5, False),
+        (10000.0, False),
+        (-1, False),
+        (-0.5, False),
+        (-1e-9, False),
+    ],
+    ids=repr,
+)
+def test_the_power_threshold_is_off_for_vt_only_at_zero(
+    value: float | None, expected: bool | None
+) -> None:
+    """GT: the power threshold is in kW with a step of a tenth, so 0.1 and 0.5 kW are real
+    thresholds: only 0 is off. A value below 0 is outside VT's range and is not called off; no
+    threshold is no verdict."""
+    assert power_threshold_off(value) is expected
+
+
+@pytest.mark.parametrize("off", [count_threshold_off, power_threshold_off])
+@pytest.mark.parametrize(
     "value",
-    [math.nan, math.inf, -math.inf, "0", "0.5", "", [], (0,), {}, object(), False, 1j, 10**400],
+    [
+        math.nan,
+        math.inf,
+        -math.inf,
+        "0",
+        "0.5",
+        "",
+        "unknown",
+        "unavailable",
+        [],
+        (0,),
+        {},
+        object(),
+        False,
+        True,
+        1j,
+        10**400,
+        -(10**400),
+    ],
     ids=lambda value: "object" if type(value) is object else repr(value)[:24],  # stable for xdist
 )
-def test_a_threshold_that_is_not_a_finite_number_is_never_called_off(value: Any) -> None:
+def test_a_threshold_that_is_not_a_finite_number_is_never_called_off(off: Any, value: Any) -> None:
     """Negative: wrong type or not finite — a text, a bool, NaN, infinity, a huge int — is no
     ground for saying VT's boiler is off, nor on: no verdict (None); nothing raises."""
-    assert threshold_off(value) is None
+    assert off(value) is None
 
 
-@pytest.mark.parametrize(("state", "expected"), [("0", True), ("0.5", True), ("0.9", True)])
-async def test_vts_own_fractional_threshold_is_read_whole_and_is_off(
-    hass: HomeAssistant, state: str, expected: bool
+@pytest.mark.parametrize(
+    ("state", "count_off", "power_off"),
+    [("0", True, True), ("0.5", True, False), ("0.9", True, False), ("1", False, False)],
+)
+async def test_vts_own_fractional_threshold_is_read_whole_and_off_by_its_own_rule(
+    hass: HomeAssistant, state: str, count_off: bool, power_off: bool
 ) -> None:
     """VT's power threshold has a step of a tenth: a 0.5 set in its UI is read as 0.5 (never
-    rounded up) and is off for VT."""
+    rounded up) and is a real threshold for the power criterion, while the count threshold
+    truncates it to 0 (off)."""
     thresholds(hass, state, state)
     central = read_central(hass)
     assert central.power_threshold == float(state)
-    assert threshold_off(central.power_threshold) is expected
-    assert threshold_off(central.count_threshold) is expected
+    assert count_threshold_off(central.count_threshold) is count_off
+    assert power_threshold_off(central.power_threshold) is power_off
 
 
 async def test_a_threshold_state_that_is_not_known_is_no_verdict(hass: HomeAssistant) -> None:
     thresholds(hass, "unavailable", "banana")
     central = read_central(hass)
-    assert threshold_off(central.count_threshold) is None
-    assert threshold_off(central.power_threshold) is None
+    assert count_threshold_off(central.count_threshold) is None
+    assert power_threshold_off(central.power_threshold) is None
+    hass.states.async_set(COUNT, "unknown")
+    hass.states.async_set(POWER, "unknown")
+    central = read_central(hass)
+    assert count_threshold_off(central.count_threshold) is None
+    assert power_threshold_off(central.power_threshold) is None
 
 
 async def test_the_two_thresholds_are_read_apart(hass: HomeAssistant) -> None:

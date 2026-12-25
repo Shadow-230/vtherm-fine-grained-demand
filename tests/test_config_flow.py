@@ -967,13 +967,28 @@ CHECK_CASES: list[tuple[str, dict[str, Any], list[tuple[str, dict[str, str]]]]] 
         [VT_FOUND, BOILER_FOUND, ("thresholds_zero", {}), COUNTED_OF_THREE],
     ),
     (
-        "power-fraction",
+        "power-fraction",  # GT: 0.5 kW is a real power threshold, not off
         {"count": "0", "power": "0.5"},
-        [VT_FOUND, BOILER_FOUND, ("thresholds_zero", {}), COUNTED_OF_THREE],
+        [
+            VT_FOUND,
+            BOILER_FOUND,
+            ("thresholds_set", {"count": "0", "power": "0.5"}),
+            COUNTED_OF_THREE,
+        ],
     ),
     (
         "both-fractions",
         {"count": "0.5", "power": "0.9"},
+        [
+            VT_FOUND,
+            BOILER_FOUND,
+            ("thresholds_set", {"count": "0.5", "power": "0.9"}),
+            COUNTED_OF_THREE,
+        ],
+    ),
+    (
+        "count-fraction-power-zero",
+        {"count": "0.5", "power": "0"},
         [VT_FOUND, BOILER_FOUND, ("thresholds_zero", {}), COUNTED_OF_THREE],
     ),
     (
@@ -1230,11 +1245,14 @@ def test_a_picked_boiler_counts_as_found() -> None:
         (None, 0.0, ("thresholds_unknown", {})),
         (1.0, None, ("thresholds_unknown", {})),
         (None, None, ("thresholds_unknown", {})),
-        # E3-26: VT truncates a threshold to an integer and treats 0 as off, so below one is off
-        (0.5, 0.9, ("thresholds_zero", {})),
+        # E3-26, GT: VT truncates the count threshold to an integer, so below one is off; the
+        # power threshold is in tenths of a kW, so only 0 is off
+        (0.5, 0.9, ("thresholds_set", {"count": "0.5", "power": "0.9"})),
         (0.99, 0.0, ("thresholds_zero", {})),
-        (0.0, 0.5, ("thresholds_zero", {})),
-        (0.0, 0.99, ("thresholds_zero", {})),
+        (0.5, 0.0, ("thresholds_zero", {})),
+        (0.0, 0.5, ("thresholds_set", {"count": "0", "power": "0.5"})),
+        (0.0, 0.1, ("thresholds_set", {"count": "0", "power": "0.1"})),
+        (0.0, 0.99, ("thresholds_set", {"count": "0", "power": "0.99"})),
         (0.0, 1.0, ("thresholds_set", {"count": "0", "power": "1"})),
         (1.0, 0.5, ("thresholds_set", {"count": "1", "power": "0.5"})),
         (0.5, 1.0, ("thresholds_set", {"count": "0.5", "power": "1"})),
@@ -1250,10 +1268,12 @@ def test_a_picked_boiler_counts_as_found() -> None:
         "no-count",
         "no-power",
         "neither",
-        "both-fractions",
+        "both-fractions-power-is-set",
         "count-just-below-one",
-        "power-fraction",
-        "power-just-below-one",
+        "count-fraction-power-zero",
+        "power-fraction-is-set",
+        "power-tenth-is-set",
+        "power-just-below-one-is-set",
         "power-one-count-zero",
         "count-one-power-fraction",
         "count-fraction-power-one",

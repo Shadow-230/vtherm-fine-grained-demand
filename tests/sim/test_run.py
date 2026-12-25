@@ -10,6 +10,7 @@ one that writes both variants' files is marked ``slow``.
 from __future__ import annotations
 
 import csv
+import functools
 import math
 from collections.abc import Sequence
 from pathlib import Path
@@ -76,6 +77,30 @@ REFUSED: list[tuple[str, dict[str, Any], str]] = [
     ("sensor_gap every <= for", {"sensor_gap": ("hall", 60.0, 60.0)}, "sensor_gap"),
     ("sensor_gap inf", {"sensor_gap": ("hall", math.inf, 60.0)}, "sensor_gap"),
     ("sensor_gap nan", {"sensor_gap": ("hall", 3600.0, math.nan)}, "sensor_gap"),
+    ("cycle unknown zone", {"house": "ref_floor_relay", "cycle": ("ghost", 300.0)}, "cycle"),
+    ("cycle zone of another house", {"cycle": ("floor", 300.0)}, "cycle"),
+    ("cycle zone no name", {"house": "ref_floor_relay", "cycle": (5, 300.0)}, "cycle"),
+    ("cycle zero", {"house": "ref_floor_relay", "cycle": ("floor", 0.0)}, "cycle"),
+    (
+        "cycle 90 s is no whole minute",
+        {"house": "ref_floor_relay", "cycle": ("floor", 90.0)},
+        "cycle",
+    ),
+    ("cycle 59 s", {"house": "ref_floor_relay", "cycle": ("floor", 59.0)}, "cycle"),
+    ("cycle 300.5 s", {"house": "ref_floor_relay", "cycle": ("floor", 300.5)}, "cycle"),
+    ("cycle negative", {"house": "ref_floor_relay", "cycle": ("floor", -300.0)}, "cycle"),
+    ("cycle nan", {"house": "ref_floor_relay", "cycle": ("floor", math.nan)}, "cycle"),
+    ("cycle inf", {"house": "ref_floor_relay", "cycle": ("floor", math.inf)}, "cycle"),
+    ("cycle -inf", {"house": "ref_floor_relay", "cycle": ("floor", -math.inf)}, "cycle"),
+    ("cycle text", {"house": "ref_floor_relay", "cycle": ("floor", "300")}, "cycle"),
+    ("cycle nothing", {"house": "ref_floor_relay", "cycle": ("floor", None)}, "cycle"),
+    ("cycle a bool", {"house": "ref_floor_relay", "cycle": ("floor", True)}, "cycle"),
+    ("cycle over 1000 min", {"house": "ref_floor_relay", "cycle": ("floor", 60060.0)}, "cycle"),
+    (
+        "cycle too large for a float",
+        {"house": "ref_floor_relay", "cycle": ("floor", 10**400)},
+        "cycle",
+    ),
     ("vt_delay negative", {"vt_delay_s": -1.0}, "vt_delay_s"),
     ("vt_delay nan", {"vt_delay_s": math.nan}, "vt_delay_s"),
     ("vt_delay inf", {"vt_delay_s": math.inf}, "vt_delay_s"),
@@ -124,10 +149,48 @@ def test_check_spec_refuses_and_says_what(changes: dict[str, Any], mentions: str
         {"overrun_s": 180.0},
         {"overrides": (("zone.wait_s", 900.0), ("house.persist_s", 120.0))},
         {"overrides": (("check.never_s", 3600.0), ("zone.lasting", False))},
+        {"house": "ref_floor_relay", "cycle": ("floor", 60.0)},
+        {"house": "ref_floor_relay", "cycle": ("floor", 120.0)},
+        {"house": "ref_floor_relay", "cycle": ("floor", 300.0)},
+        {"house": "ref_floor_relay", "cycle": ("floor", 2400.0)},
+        {"house": "ref_floor_relay", "cycle": ("floor", 60000.0)},
+        {"house": "ref_floor_relay", "cycle": ("floor", 300)},
     ],
 )
 def test_check_spec_accepts_what_can_be_run(changes: dict[str, Any]):
     check_spec(spec(**changes))
+
+
+# --- G0: the zone's cycle for one run (--cycle) ----------------------------------------
+
+
+def test_a_spec_has_no_cycle_by_default():
+    assert spec().cycle is None
+    assert RunSpec(house="ref_vt_2345", variant="vt_count", weather="mild").cycle is None
+
+
+@functools.cache
+def floor_run(variant: str, cycle_s: float | None) -> Any:
+    """The metrics of a short run of the floor house, the floor's cycle as given (None: the
+    house's own)."""
+    cycle = None if cycle_s is None else ("floor", cycle_s)
+    metrics, _ = run_one(spec(house="ref_floor_relay", variant=variant, cycle=cycle))
+    return metrics
+
+
+def test_the_floors_own_cycle_given_explicitly_changes_no_number():
+    """Default: today's results, number for number (the floor's cycle in the house is 40 min)."""
+    assert floor_run("fgd_partial", 2400.0) == floor_run("fgd_partial", None)
+
+
+def test_a_shorter_cycle_for_the_floor_is_a_different_run_and_a_repeatable_one():
+    assert floor_run("fgd_partial", 300.0) != floor_run("fgd_partial", None)
+    again, _ = run_one(spec(house="ref_floor_relay", variant="fgd_partial", cycle=("floor", 300.0)))
+    assert again == floor_run("fgd_partial", 300.0)
+
+
+def test_the_cycle_holds_for_every_variant():
+    assert floor_run("vt_count", 300.0) != floor_run("vt_count", None)
 
 
 # --- a run -----------------------------------------------------------------------------
@@ -414,6 +477,18 @@ def base(out: Path, *more: str) -> list[str]:
         (["--set", "zone.wait_s"], "wait_s"),
         (["--set", "wait_s=900"], "wait_s"),
         (["--max-runs", "x"], "max-runs"),
+        (["--house", "ref_floor_relay", "--cycle", "ghost,300"], "cycle"),
+        (["--cycle", "floor,300"], "cycle"),  # the floor is not a zone of this house
+        (["--house", "ref_floor_relay", "--cycle", "floor,0"], "cycle"),
+        (["--house", "ref_floor_relay", "--cycle", "floor,90"], "cycle"),
+        (["--house", "ref_floor_relay", "--cycle", "floor,-300"], "cycle"),
+        (["--house", "ref_floor_relay", "--cycle", "floor,nan"], "cycle"),
+        (["--house", "ref_floor_relay", "--cycle", "floor,inf"], "cycle"),
+        (["--house", "ref_floor_relay", "--cycle", "floor,abc"], "cycle"),
+        (["--house", "ref_floor_relay", "--cycle", "floor,60060"], "cycle"),
+        (["--house", "ref_floor_relay", "--cycle", "floor"], "cycle"),
+        (["--house", "ref_floor_relay", "--cycle", "floor,300,1"], "cycle"),
+        (["--house", "ref_floor_relay", "--cycle", ""], "cycle"),
     ],
 )
 def test_the_command_line_refuses_with_exit_2_and_a_message(
@@ -422,6 +497,7 @@ def test_the_command_line_refuses_with_exit_2_and_a_message(
     code, printed = cli(capsys, base(tmp_path, *more))
     assert code == 2
     assert mentions in printed
+    assert "unrecognized" not in printed  # refused for its value, not for being an unknown option
     assert not (tmp_path / "out" / "runs.csv").exists()  # nothing was run
 
 
@@ -513,6 +589,19 @@ def test_max_runs_stops_with_exit_3_and_the_files_of_the_runs_done(
     out = tmp_path / "out"
     assert {p.name for p in out.iterdir()} >= FILES
     assert len(_rows(out / "runs.csv")) == 1
+
+
+def test_the_command_line_runs_the_floor_on_a_cycle_of_its_own(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    """``--cycle floor,300`` for the floor house: every variant runs; a run is made (here the
+    first of two, stopped at once by --max-runs: exit 3, one row)."""
+    more = ["--house", "ref_floor_relay", "--cycle", "floor,300", *RUN, "--max-runs", "1"]
+    code, printed = cli(capsys, base(tmp_path, *more))
+    assert code == 3, printed
+    assert len(_rows(tmp_path / "out" / "runs.csv")) == 1
+    # the run's spec is written, the cycle in it
+    assert "cycle=('floor', 300.0)" in (tmp_path / "out" / "spec.txt").read_text()
 
 
 # --- exit 4: nothing of the plugin was judged ------------------------------------------
@@ -835,6 +924,41 @@ def test_compare_refuses_folders_with_another_seed(
     cand = _derive(result_folder, tmp_path / "cand", runs={"seed": "2"})
     code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
     assert code == 2, printed
+
+
+@pytest.fixture(scope="module")
+def floor_folders(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    """Two result folders of the floor house over the same cells: the floor on its own cycle, and
+    on a cycle of 300 s (``--cycle floor,300``)."""
+    folders = []
+    for extra in ([], ["--cycle", "floor,300"]):
+        out = tmp_path_factory.mktemp("floor") / "out"
+        argv = ["--out", str(out), "--house", "ref_floor_relay", "--weather", "mild"]
+        code = main(
+            [*argv, "--days", "1.3", "--variant", "vt_count", "--variant", "fgd_partial", *extra]
+        )
+        assert code in (0, 1)
+        folders.append(out)
+    return folders[0], folders[1]
+
+
+def test_compare_does_not_pair_folders_run_on_different_cycles(
+    floor_folders: tuple[Path, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    own, short = floor_folders
+    for base_dir, cand in ((own, short), (short, own)):
+        code, printed = _compare(capsys, base_dir, cand, tmp_path / f"cmp-{base_dir.parent.name}")
+        assert code == 2, printed
+        assert "cycle" in printed.lower()
+
+
+def test_compare_pairs_folders_run_on_the_same_cycle(
+    floor_folders: tuple[Path, Path], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    for index, folder in enumerate(floor_folders):
+        cand = _derive(folder, tmp_path / f"cand-{index}")
+        code, printed = _compare(capsys, folder, cand, tmp_path / f"cmp-{index}")
+        assert code in (0, 1), printed
 
 
 def test_compare_names_a_figure_that_is_not_a_number(

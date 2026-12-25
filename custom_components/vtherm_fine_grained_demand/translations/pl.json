@@ -352,7 +352,7 @@
             "state": {
               "weight_zero": "Jest liczona, ale bez wagi",
               "no_rule": "Żadna reguła nie sprawi, że poprosi o ciepło",
-              "never_open": "Prosi o ciepło, ale nigdy nie jest otwarta"
+              "never_open": "Prosi o ciepło, ale nie jest otwarta dość długo"
             }
           }
         }
@@ -401,7 +401,7 @@
     },
     "thresholds_zero": {
       "title": "Oba progi Versatile Thermostat są wyłączone",
-      "description": "Oba progi kotła centralnego Versatile Thermostat (aktywne urządzenia i moc) są zerowe albo mniejsze niż jeden, co Versatile Thermostat uznaje za wyłączenie, więc nigdy sam nie uruchomi kotła — także gdy ta wtyczka milczy. Ustaw w Versatile Thermostat przynajmniej jeden próg na jeden lub więcej."
+      "description": "Oba progi kotła centralnego Versatile Thermostat są wyłączone (aktywne urządzenia poniżej jednego, moc równa zero), więc nigdy sam nie uruchomi kotła — także gdy ta wtyczka milczy. Ustaw w Versatile Thermostat przynajmniej jeden próg na jeden lub więcej."
     },
     "no_zones": {
       "title": "Kocioł centralny Versatile Thermostat nie liczy żadnej strefy",
@@ -447,8 +447,8 @@
       }
     },
     "zone_never_open": {
-      "title": "Strefa {zone} prosi o ciepło, ale nigdy nie jest otwarta",
-      "description": "Strefa {zone} od dawna prosi o ciepło, a jej zawór lub przekaźnik nie jest uznawany za otwarty, więc nie może uruchomić kotła. Sprawdź próg otwarcia jej zaworu w Versatile Thermostat albo opóźnienie otwarcia we wtyczce względem czasu włączenia przekaźnika."
+      "title": "Strefa {zone} prosi o ciepło, ale nie jest otwarta dość długo",
+      "description": "Strefa {zone} od dawna prosi o ciepło, ale jej zawór lub przekaźnik nie pozostaje otwarty na tyle długo, by kocioł ją ogrzał. Przy przekaźniku wydłuż cykl strefy w Versatile Thermostat (jego poradnik zaleca dla ogrzewania gazowego lub olejowego cykl dużo dłuższy od domyślnego) albo sprawdź opóźnienie otwarcia we wtyczce względem czasu włączenia przekaźnika. Przy zaworze sprawdź jego próg otwarcia w Versatile Thermostat."
     },
     "zone_no_rule": {
       "title": "Strefa {zone} nigdy nie może poprosić o ciepło",
@@ -621,7 +621,7 @@
         "boiler_missing": "Jego kocioł centralny: nie znaleziono — włącz go w konfiguracji centralnej Versatile Thermostat; bez niego nie ma z czym porównywać.",
         "boiler_not_configured": "Jego kocioł centralny: brak ustawionego polecenia — Versatile Thermostat nie może przełączać kotła.",
         "boiler_found": "Jego kocioł centralny: znaleziony.",
-        "thresholds_zero": "Jego progi: oba są zerowe albo mniejsze niż jeden. Versatile Thermostat uznaje to za wyłączenie, więc nigdy sam nie uruchomi kotła, także gdy ta wtyczka milczy. Ustaw przynajmniej jeden próg na jeden lub więcej.",
+        "thresholds_zero": "Jego progi: oba są wyłączone (aktywne urządzenia poniżej jednego, moc równa zero). Versatile Thermostat nigdy sam nie uruchomi kotła, także gdy ta wtyczka milczy. Ustaw przynajmniej jeden próg na jeden lub więcej.",
         "thresholds_set": "Jego progi (rezerwa): {count} aktywnych urządzeń, moc {power}.",
         "thresholds_unknown": "Jego progi: teraz nieczytelne.",
         "zones_counted": "Strefy liczone przez jego kocioł centralny: {counted} z {total}.",

@@ -33,6 +33,7 @@ from custom_components.vtherm_fine_grained_demand.core.params import (
     zone_errors,
 )
 from custom_components.vtherm_fine_grained_demand.core.rogue import is_rogue
+from custom_components.vtherm_fine_grained_demand.core.zone import CYCLE_MAX_S, CYCLE_MIN_S
 
 from .criteria import NO_WARM_BASELINE, Criterion, Verdict, compare, judge
 from .fgd import Fgd, fgd_step, new_fgd, restart
@@ -106,6 +107,8 @@ class RunSpec:
     """The pump's overrun after the boiler is called no more; ``None``: the house's own."""
     vt_delay_s: float = 0.0
     """VT's activation delay, for the baselines and the plugin's fall-back, never for its HEAT."""
+    cycle: tuple[str, float] | None = None
+    """A zone and its VT cycle in seconds for this run; ``None``: the house's own."""
 
 
 # --- checks -------------------------------------------------------------------------------
@@ -210,6 +213,21 @@ def check_spec(spec: RunSpec) -> None:
             raise _fault(spec, "sensor_gap", spec.sensor_gap, f"unknown zone {zone!r}")
         if not _finite(every) or not _finite(length) or length < 0.0 or every <= length:
             raise _fault(spec, "sensor_gap", spec.sensor_gap, "needs finite 0 <= for_s < every_s")
+    if spec.cycle is not None:
+        zone, cycle_s = spec.cycle
+        if zone not in {z.name for z in house.zones}:
+            raise _fault(spec, "cycle", spec.cycle, f"unknown zone {zone!r}")
+        if (
+            not _finite(cycle_s)
+            or not CYCLE_MIN_S <= cycle_s <= CYCLE_MAX_S
+            or math.fmod(cycle_s, 60.0) != 0.0
+        ):
+            raise _fault(
+                spec,
+                "cycle",
+                spec.cycle,
+                f"must be whole minutes, {CYCLE_MIN_S:g} to {CYCLE_MAX_S:g} s",
+            )
     unknown, refused = override_errors(spec.overrides)
     if unknown:
         raise _fault(spec, "overrides", unknown, "unknown field")
@@ -289,6 +307,12 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
                 replace(z, pi=replace(z.pi, hold=True)) if z.algorithm is Algorithm.PI else z
                 for z in house.zones
             ),
+        )
+    if spec.cycle is not None:
+        name, cycle_s = spec.cycle
+        house = replace(
+            house,
+            zones=tuple(replace(z, cycle_s=cycle_s) if z.name == name else z for z in house.zones),
         )
     if spec.overrun_s is not None:
         house = replace(house, boiler=replace(house.boiler, overrun_s=spec.overrun_s))
@@ -599,6 +623,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--vt-unknown", help="EVERY,FOR seconds")
     parser.add_argument("--sensor-gap", help="ZONE,EVERY,FOR seconds")
+    parser.add_argument(
+        "--cycle", help="ZONE,SECONDS: the zone's VT cycle, for every variant (whole minutes)"
+    )
     parser.add_argument("--set", action="append", default=[], dest="sets", help="zone.F=V")
     parser.add_argument("--sweep", action="append", default=[], help="zone.F=V1,V2 (at most two)")
     parser.add_argument("--trace", action="store_true", help="also write a per-minute CSV per run")
@@ -683,6 +710,10 @@ def _plan(args: argparse.Namespace) -> list[RunSpec]:
         zone, _, rest = args.sensor_gap.partition(",")
         every, length = _numbers(rest, 2, "--sensor-gap")
         sensor_gap = (zone, every, length)
+    cycle = None
+    if args.cycle is not None:
+        zone, _, rest = args.cycle.partition(",")
+        cycle = (zone, _numbers(rest, 1, "--cycle")[0])
     has_pi = any(z.algorithm is Algorithm.PI for z in house.zones)
     has_tpi = any(z.algorithm is Algorithm.TPI for z in house.zones)
     days_s = args.days * DAY_S
@@ -721,6 +752,7 @@ def _plan(args: argparse.Namespace) -> list[RunSpec]:
                         overrides=overrides if kinds.get(name) is Kind.FGD else (),
                         overrun_s=args.overrun,
                         vt_delay_s=args.vt_delay,
+                        cycle=cycle,
                     )
                     check_spec(spec)
                     specs.append(spec)
@@ -764,10 +796,17 @@ def _label(done: _Done) -> list[str]:
         str(metrics.tpi_vt),
         str(metrics.seed),
         _overrides_text(spec),
+        "" if spec.cycle is None else f"{spec.cycle[0]}={_number(float(spec.cycle[1]))}",
     ]
 
 
-LABEL = ["house", "weather", "variant", "pi_hold", "tpi_vt", "seed", "overrides"]
+LABEL = ["house", "weather", "variant", "pi_hold", "tpi_vt", "seed", "overrides", "cycle"]
+
+
+def _label_text(done: _Done) -> str:
+    """The label in one line of text; the cycle only when one was given."""
+    *label, cycle = _label(done)
+    return " ".join([*label, f"cycle {cycle}"] if cycle else label)
 
 
 def _write_outputs(
@@ -833,7 +872,7 @@ def _write_outputs(
     lines.extend(notes)
     for d, vs in verdicts:
         failed = [v for v in vs if not v.passed]
-        label = " ".join(_label(d))
+        label = _label_text(d)
         if not failed:
             lines.append(f"{label}: all criteria pass")
         for v in failed:
@@ -1018,6 +1057,27 @@ def _require_verdicts(folder: Path, runs: Sequence[RunMetrics]) -> None:
             )
 
 
+def _cycles(folder: Path) -> dict[tuple[str, ...], str]:
+    """The zone cycle (``--cycle``, empty: the house's own) of each plugin run of a folder."""
+    path = folder / "runs.csv"
+    return {
+        _cell(row, path)[:6]: row["cycle"] or ""
+        for row in _read_csv(path)
+        if row.get("variant", "").startswith("fgd")
+    }
+
+
+def _require_same_cycles(base: Path, cand: Path) -> None:
+    """Refuse two folders whose runs of the same cell were made with different zone cycles."""
+    other = _cycles(cand)
+    for cell, cycle in _cycles(base).items():
+        if other.get(cell, cycle) != cycle:
+            raise SimConfigError(
+                f"--compare: cycle differs in cell {'/'.join(cell)}: "
+                f"{cycle or 'not set'} in the base, {other[cell] or 'not set'} in the candidate"
+            )
+
+
 def _compare_main(base: Path, cand: Path, out: Path, arguments: Sequence[str]) -> int:
     """``--compare``: D-12 on two result folders; ``compare.txt`` into ``out``; exit 0 when the
     candidate replaces the base, 1 when not, 2 when refused."""
@@ -1027,6 +1087,7 @@ def _compare_main(base: Path, cand: Path, out: Path, arguments: Sequence[str]) -
             if not runs:
                 raise SimConfigError(f"--compare: no plugin run in {str(folder)!r}")
             _require_verdicts(folder, runs)
+        _require_same_cycles(base, cand)
         result = compare(draft, other)
         failed = _failed_criteria(cand)
     except SimConfigError as exc:
@@ -1137,16 +1198,14 @@ def _judge_all(done: list[_Done]) -> tuple[list[tuple[_Done, tuple[Verdict, ...]
             continue
         baselines = cells.get((m.house, m.weather, m.pi_hold, m.tpi_vt, m.seed), {})
         if "vt_count" not in baselines:
-            notes.append(f"not judged (no vt_count baseline ran): {' '.join(_label(d))}")
+            notes.append(f"not judged (no vt_count baseline ran): {_label_text(d)}")
             continue
         judged = judge(m, baselines, HOUSES[m.house]())
         verdicts.append((d, judged))
         for v in judged:
             if v.criterion in (Criterion.GAS, Criterion.NEEDLESS) and NO_WARM_BASELINE in v.detail:
                 outcome = "passes" if v.passed else "FAILS"
-                notes.append(
-                    f"{v.criterion.value} {outcome}, {NO_WARM_BASELINE}: {' '.join(_label(d))}"
-                )
+                notes.append(f"{v.criterion.value} {outcome}, {NO_WARM_BASELINE}: {_label_text(d)}")
     return verdicts, notes
 
 

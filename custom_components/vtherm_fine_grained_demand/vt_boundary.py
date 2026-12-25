@@ -292,21 +292,35 @@ def read_central(hass: HomeAssistant, picked: str | None = None) -> VtCentral:
     )
 
 
-def threshold_off(value: object) -> bool | None:
-    """Whether one of VT's boiler thresholds is off as VT reads it: VT truncates each threshold
-    to an integer and treats 0 as "this criterion off", so ``0 ≤ value < 1`` is off. None — no
-    verdict — when the value is not a finite number (None, a bool, text, NaN, infinity, an int
-    too large for a float); a value below 0 is outside VT's range and is not called off. Never
-    raises."""
+def _finite(value: object) -> float | None:
+    """``value`` as a finite number; None for anything else (None, a bool, text, NaN, infinity,
+    an int too large for a float)."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
     try:
         number = float(value)
     except OverflowError:
         return None
-    if not math.isfinite(number):
-        return None
-    return 0.0 <= number < 1.0
+    return number if math.isfinite(number) else None
+
+
+def count_threshold_off(value: object) -> bool | None:
+    """Whether VT's threshold of active devices is off as VT reads it: VT truncates it to an
+    integer and treats 0 as "this criterion off", so ``0 ≤ value < 1`` is off (the same in VT
+    12.1.1 and 13.0.2). None — no verdict — when the value is not a finite number; a value below
+    0 is outside VT's range and is not called off. Never raises."""
+    number = _finite(value)
+    return None if number is None else 0.0 <= number < 1.0
+
+
+def power_threshold_off(value: object) -> bool | None:
+    """Whether VT's power threshold is off as VT 13.0.2 reads it: VT keeps the decimals and only
+    0 is "this criterion off", so half a kilowatt is a working threshold. VT 12.1.1 still
+    truncated it to an integer, so there a value between 0 and 1 is off too, and this function
+    does not say so. None — no verdict — when the value is not a finite number; a value below 0
+    is outside VT's range and is not called off. Never raises."""
+    number = _finite(value)
+    return None if number is None else number == 0.0
 
 
 def is_vt_boiler(hass: HomeAssistant, entity_id: object) -> bool:

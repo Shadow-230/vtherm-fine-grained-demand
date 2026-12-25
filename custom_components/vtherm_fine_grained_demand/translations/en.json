@@ -352,7 +352,7 @@
             "state": {
               "weight_zero": "Counted with no weight",
               "no_rule": "No rule can make it ask",
-              "never_open": "Asks, but is never open"
+              "never_open": "Asks, but is not open long enough"
             }
           }
         }
@@ -401,7 +401,7 @@
     },
     "thresholds_zero": {
       "title": "Versatile Thermostat's thresholds are both off",
-      "description": "Both thresholds of Versatile Thermostat's central boiler (active devices and power) are zero or below one, which Versatile Thermostat treats as off, so it never starts the boiler on its own — nor would it while this plugin is silent. Set at least one to one or more in Versatile Thermostat."
+      "description": "Both thresholds of Versatile Thermostat's central boiler are off (active devices below one, power at zero), so it never starts the boiler on its own — nor would it while this plugin is silent. Set at least one to one or more in Versatile Thermostat."
     },
     "no_zones": {
       "title": "Versatile Thermostat's central boiler counts no zone",
@@ -447,8 +447,8 @@
       }
     },
     "zone_never_open": {
-      "title": "Zone {zone} asks, but is never open",
-      "description": "Zone {zone} has asked for heat for a long time without its valve or relay being counted as open, so it cannot start the boiler. Check its valve's opening threshold in Versatile Thermostat, or the plugin's opening delay against the relay's on time."
+      "title": "Zone {zone} asks, but is not open long enough",
+      "description": "Zone {zone} has asked for heat for a long time, but its valve or relay has not stayed open long enough for the boiler to heat it. With a relay: lengthen the zone's cycle in Versatile Thermostat (its guide suggests a much longer cycle for gas or oil central heating than the default), or check the plugin's opening delay against the relay's on time. With a valve: check its opening threshold in Versatile Thermostat."
     },
     "zone_no_rule": {
       "title": "Zone {zone} can never ask for heat",
@@ -621,7 +621,7 @@
         "boiler_missing": "Its central boiler: not found — turn it on in Versatile Thermostat's central configuration; without it there is nothing to compare.",
         "boiler_not_configured": "Its central boiler: no command set — Versatile Thermostat cannot switch the boiler.",
         "boiler_found": "Its central boiler: found.",
-        "thresholds_zero": "Its thresholds: both zero or below one — Versatile Thermostat treats that as off and never starts the boiler on its own, nor while this plugin is silent. Set at least one to one or more.",
+        "thresholds_zero": "Its thresholds: both off (active devices below one, power at zero) — Versatile Thermostat never starts the boiler on its own, nor while this plugin is silent. Set at least one to one or more.",
         "thresholds_set": "Its thresholds (the fall-back): {count} active devices, power {power}.",
         "thresholds_unknown": "Its thresholds: not readable now.",
         "zones_counted": "Zones its central boiler counts: {counted} of {total}.",

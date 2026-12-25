@@ -505,8 +505,13 @@ async def test_thresholds_zero_means_both_off_as_vt_reads_them(
     cases: list[tuple[Any, Any, bool | None]] = [
         (0, 0, True),
         (0.0, 0.0, True),
-        (0.5, 0, True),  # a fraction below one is off for VT
-        (0.99, 0.5, True),
+        (0.5, 0, True),  # a count fraction below one is off for VT
+        (0.99, 0.0, True),
+        (0.99, 0.5, False),  # GT: 0.5 kW is a real power threshold, not off
+        (0, 0.5, False),
+        (0, 0.1, False),
+        (0.5, 0.5, False),
+        (0, 0.99, False),
         (1, 0, False),
         (0, 1, False),
         (2.5, 1500.0, False),
@@ -517,6 +522,12 @@ async def test_thresholds_zero_means_both_off_as_vt_reads_them(
         (1, None, None),  # one side not known: the plan answers only for both known
         (float("nan"), 0, None),
         (0, float("inf"), None),
+        (0, -float("inf"), None),
+        (0, "0", None),  # a text is no threshold
+        (0, True, None),
+        (True, 0, None),
+        (-0.5, 0, False),
+        (0, -0.5, False),
     ]
     for count, power, expected in cases:
         shown = with_central(snapshot, count_threshold=count, power_threshold=power)
@@ -884,8 +895,8 @@ async def test_a_boiler_without_a_command_is_raised_and_clears_when_set(site: Is
 
 @pytest.mark.parametrize(
     ("count", "power"),
-    [("0", "0"), ("0.5", "0"), ("0", "0.9"), ("0.5", "0.5")],
-    ids=["zero", "fraction-count", "fraction-power", "both-fractions"],
+    [("0", "0"), ("0.5", "0")],
+    ids=["zero", "fraction-count"],
 )
 async def test_both_thresholds_off_are_raised_and_one_on_clears_it(
     site: IssueSite, count: str, power: str
@@ -904,6 +915,27 @@ async def test_both_thresholds_off_are_raised_and_one_on_clears_it(
     assert site.issue("thresholds_zero").is_fixable is False
     add_threshold(site.hass, "count", "1")
     await site.advance(VT_HOLD.clear_s + 120)
+    assert "thresholds_zero" not in site.issues()
+
+
+@pytest.mark.parametrize(
+    ("count", "power"),
+    [("0", "0.1"), ("0", "0.9"), ("0.5", "0.5"), ("0.5", "1")],
+    ids=["power-tenth", "fraction-power", "both-fractions", "power-one"],
+)
+async def test_a_power_threshold_above_zero_is_on_so_nothing_is_raised(
+    site: IssueSite, count: str, power: str
+) -> None:
+    """GT: VT's power threshold has a step of a tenth of a kW: only 0 is off."""
+    site.vt()
+    site.add_boiler("off")
+    set_state(site.hass, BOILER, "off", is_central_boiler_configured=True)
+    add_threshold(site.hass, "count", count)
+    add_threshold(site.hass, "power", power)
+    site.add_zone("z1", **NO_ASK)
+    await site.setup()
+    site.link("z1")
+    await site.advance(VT_HOLD.raise_s + 2 * 2 * 60)
     assert "thresholds_zero" not in site.issues()
 
 
@@ -1098,12 +1130,44 @@ async def test_a_zone_that_asks_but_is_never_open_is_raised_and_clears_when_it_o
     assert issue.is_fixable is False
     site.fakes["z1"].is_device_active = True
     set_state(site.hass, "switch.test_heater_z1", "on")
-    await site.advance(NEVER_HOLD.clear_s - 2 * 60, step=60)
+    opening = ZoneParams().opening_s
+    # G0: counted open from 180 s on, but the count is reset only once it has stayed open for
+    # another 180 s: at 300 s the zone is open for 120 s and is still flagged
+    await site.advance(opening + 2 * 60, step=60)
+    assert NeverCall.NEVER_OPEN in site.view("z1").never
+    assert ZONE_NEVER + "z1" in site.issues()
+    await site.advance(NEVER_HOLD.clear_s - 2 * 60 - (opening + 2 * 60), step=60)
     assert site.view("z1").never == ()
     assert ZONE_NEVER + "z1" in site.issues()
-    # (a) D-35: the valve counts as open only 180 s after VT reports it active, so the issue's
-    # clearing hold starts that much later
-    await site.advance(2 * 2 * 60 + ZoneParams().opening_s, step=60)
+    # (a) D-35, G0: the valve counts as open 180 s after VT reports it active, and the count is
+    # reset only once it has stayed open for another 180 s, so the issue's clearing hold starts
+    # two opening delays after the valve's report: one delay before it is over, it is still there
+    await site.advance(2 * 60 + opening, step=60)
+    assert ZONE_NEVER + "z1" in site.issues()
+    await site.advance(2 * 60 + opening, step=60)
+    assert ZONE_NEVER + "z1" not in site.issues()
+
+
+async def test_a_zone_that_asks_but_is_never_open_clears_when_it_is_warm(
+    site: IssueSite,
+) -> None:
+    """G0: a zone at its setpoint needs no repair: its shortfall known and under 0.2 K for the
+    zone's ``persist_s`` resets the count, and the repair clears after its clear time."""
+    quick = Settings(checks=replace(CheckParams(), never_s=600.0))
+    site.healthy_vt()
+    site.add_zone("z1", on_percent=1.0, active=False)  # asks, 1.5 K short, never open
+    await site.setup(settings=quick)
+    site.link("z1")
+    await site.advance(SETTLED_S + 2 * 600)
+    assert NeverCall.NEVER_OPEN in site.view("z1").never
+    assert ZONE_NEVER + "z1" in site.issues()
+    site.fakes["z1"].current_temperature = 21.0  # the setpoint: warm
+    await site.advance(60, step=30)  # under persist_s (120 s): still flagged
+    assert NeverCall.NEVER_OPEN in site.view("z1").never
+    await site.advance(ZoneParams().persist_s + 2 * 30, step=30)
+    assert site.view("z1").never == ()
+    assert ZONE_NEVER + "z1" in site.issues()  # the clear time has not passed
+    await site.advance(NEVER_HOLD.clear_s + 2 * 60, step=60)
     assert ZONE_NEVER + "z1" not in site.issues()
 
 
