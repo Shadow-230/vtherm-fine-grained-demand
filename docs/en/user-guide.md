@@ -46,10 +46,22 @@ Repairs (see below).
 
 ## Installation
 
-There is no release yet. When the first beta is published, you install it through HACS as a
-custom repository. It needs Home Assistant 2026.11.0 or newer and Versatile Thermostat with its
-central boiler configured. After the installation, go to the integrations page and choose "Add
-integration".
+The plugin is installed from its releases, listed on the
+[releases page](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases). While that
+page is empty, there is nothing to install. It needs Home Assistant 2026.11.0 or newer and
+Versatile Thermostat with its central boiler configured.
+
+Pick a release, not the branch `main`. The branch has no zip file, and the download stops with an
+error.
+
+- **Through HACS:** add this repository as a custom repository, of the type "Integration", then
+  download a release. Betas and release candidates are listed only when HACS's switch for
+  pre-releases is on for this repository. Restart Home Assistant afterwards.
+- **By hand:** download `vtherm_fine_grained_demand.zip` from a release. Unpack it into
+  `custom_components/vtherm_fine_grained_demand/` in your Home Assistant configuration folder, then
+  restart Home Assistant.
+
+After the restart, go to the integrations page and choose "Add integration".
 
 ## Settings
 
