@@ -19,10 +19,11 @@ structure).
 
 The request is the zone's own; whether the house counts it is the opening's matter: ``open`` is
 True once VT has reported the zone's emitter active for ``opening_s`` (0: the call follows the
-relay's ON phase). An unknown opening is not open. The opening never changes the request. The
-power criterion counts the zone's demand (``power_demand``) only while it is ``power_short_on_k``
-short of its setpoint, until it falls under ``power_short_off_k`` (VT #2345's 0.1 K); the house
-counts it only while the zone is open.
+relay's ON phase). An unknown opening is not open. While the emitter is active but the zone not yet
+counted open, ``opening_since`` tells the house when that opening began (the hand-over from "VT
+decides"). The opening never changes the request. The power criterion counts the zone's demand
+(``power_demand``) only while it is ``power_short_on_k`` short of its setpoint, until it falls
+under ``power_short_off_k`` (VT #2345's 0.1 K); the house counts it only while the zone is open.
 
 The shortfall grades 2 and 3 (``level2_shortfall_k``, ``level3_shortfall_k`` held ``level_s``) are
 information only: they never enter the request.
@@ -168,6 +169,9 @@ class ZoneResult:
     settled: bool
     """Known for ``settle_hold``: the start-up gate may count the zone; never the request."""
     state: ZoneState
+    opening_since: float | None = None
+    """When the opening under way began: VT reports the emitter active, the zone not yet counted
+    open. None once open, and while closed, unknown or blocked."""
 
 
 def _finite(value: object) -> float | None:
@@ -500,4 +504,5 @@ def step_zone(state: ZoneState, given: ZoneInput, params: ZoneParams, now: objec
         waiting_s,
         settled,
         zone,
+        None if is_open else open_since,
     )
