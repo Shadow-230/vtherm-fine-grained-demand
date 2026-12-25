@@ -796,10 +796,17 @@ def _label(done: _Done) -> list[str]:
         str(metrics.tpi_vt),
         str(metrics.seed),
         _overrides_text(spec),
+        "" if spec.cycle is None else f"{spec.cycle[0]}={_number(float(spec.cycle[1]))}",
     ]
 
 
-LABEL = ["house", "weather", "variant", "pi_hold", "tpi_vt", "seed", "overrides"]
+LABEL = ["house", "weather", "variant", "pi_hold", "tpi_vt", "seed", "overrides", "cycle"]
+
+
+def _label_text(done: _Done) -> str:
+    """The label in one line of text; the cycle only when one was given."""
+    *label, cycle = _label(done)
+    return " ".join([*label, f"cycle {cycle}"] if cycle else label)
 
 
 def _write_outputs(
@@ -865,7 +872,7 @@ def _write_outputs(
     lines.extend(notes)
     for d, vs in verdicts:
         failed = [v for v in vs if not v.passed]
-        label = " ".join(_label(d))
+        label = _label_text(d)
         if not failed:
             lines.append(f"{label}: all criteria pass")
         for v in failed:
@@ -1050,6 +1057,27 @@ def _require_verdicts(folder: Path, runs: Sequence[RunMetrics]) -> None:
             )
 
 
+def _cycles(folder: Path) -> dict[tuple[str, ...], str]:
+    """The zone cycle (``--cycle``, empty: the house's own) of each plugin run of a folder."""
+    path = folder / "runs.csv"
+    return {
+        _cell(row, path)[:6]: row["cycle"] or ""
+        for row in _read_csv(path)
+        if row.get("variant", "").startswith("fgd")
+    }
+
+
+def _require_same_cycles(base: Path, cand: Path) -> None:
+    """Refuse two folders whose runs of the same cell were made with different zone cycles."""
+    other = _cycles(cand)
+    for cell, cycle in _cycles(base).items():
+        if other.get(cell, cycle) != cycle:
+            raise SimConfigError(
+                f"--compare: cycle differs in cell {'/'.join(cell)}: "
+                f"{cycle or 'not set'} in the base, {other[cell] or 'not set'} in the candidate"
+            )
+
+
 def _compare_main(base: Path, cand: Path, out: Path, arguments: Sequence[str]) -> int:
     """``--compare``: D-12 on two result folders; ``compare.txt`` into ``out``; exit 0 when the
     candidate replaces the base, 1 when not, 2 when refused."""
@@ -1059,6 +1087,7 @@ def _compare_main(base: Path, cand: Path, out: Path, arguments: Sequence[str]) -
             if not runs:
                 raise SimConfigError(f"--compare: no plugin run in {str(folder)!r}")
             _require_verdicts(folder, runs)
+        _require_same_cycles(base, cand)
         result = compare(draft, other)
         failed = _failed_criteria(cand)
     except SimConfigError as exc:
@@ -1169,16 +1198,14 @@ def _judge_all(done: list[_Done]) -> tuple[list[tuple[_Done, tuple[Verdict, ...]
             continue
         baselines = cells.get((m.house, m.weather, m.pi_hold, m.tpi_vt, m.seed), {})
         if "vt_count" not in baselines:
-            notes.append(f"not judged (no vt_count baseline ran): {' '.join(_label(d))}")
+            notes.append(f"not judged (no vt_count baseline ran): {_label_text(d)}")
             continue
         judged = judge(m, baselines, HOUSES[m.house]())
         verdicts.append((d, judged))
         for v in judged:
             if v.criterion in (Criterion.GAS, Criterion.NEEDLESS) and NO_WARM_BASELINE in v.detail:
                 outcome = "passes" if v.passed else "FAILS"
-                notes.append(
-                    f"{v.criterion.value} {outcome}, {NO_WARM_BASELINE}: {' '.join(_label(d))}"
-                )
+                notes.append(f"{v.criterion.value} {outcome}, {NO_WARM_BASELINE}: {_label_text(d)}")
     return verdicts, notes
 
 
