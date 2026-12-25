@@ -401,7 +401,7 @@
     },
     "thresholds_zero": {
       "title": "Versatile Thermostat's thresholds are both off",
-      "description": "Both thresholds of Versatile Thermostat's central boiler (active devices and power) are zero or below one, which Versatile Thermostat treats as off, so it never starts the boiler on its own — nor would it while this plugin is silent. Set at least one to one or more in Versatile Thermostat."
+      "description": "Both thresholds of Versatile Thermostat's central boiler are off (active devices below one, power at zero), so it never starts the boiler on its own — nor would it while this plugin is silent. Set at least one to one or more in Versatile Thermostat."
     },
     "no_zones": {
       "title": "Versatile Thermostat's central boiler counts no zone",
@@ -621,7 +621,7 @@
         "boiler_missing": "Its central boiler: not found — turn it on in Versatile Thermostat's central configuration; without it there is nothing to compare.",
         "boiler_not_configured": "Its central boiler: no command set — Versatile Thermostat cannot switch the boiler.",
         "boiler_found": "Its central boiler: found.",
-        "thresholds_zero": "Its thresholds: both zero or below one — Versatile Thermostat treats that as off and never starts the boiler on its own, nor while this plugin is silent. Set at least one to one or more.",
+        "thresholds_zero": "Its thresholds: both off (active devices below one, power at zero) — Versatile Thermostat never starts the boiler on its own, nor while this plugin is silent. Set at least one to one or more.",
         "thresholds_set": "Its thresholds (the fall-back): {count} active devices, power {power}.",
         "thresholds_unknown": "Its thresholds: not readable now.",
         "zones_counted": "Zones its central boiler counts: {counted} of {total}.",
