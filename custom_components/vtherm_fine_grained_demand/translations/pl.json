@@ -176,7 +176,7 @@
               "no_clock": "Brak zegara, którego można użyć",
               "bad_params": "Ustawień nie da się użyć",
               "opening_unknown": "Nie wiadomo, czy strefy, które proszą o ciepło, są otwarte",
-              "starting": "Start: wtyczka czeka, aż każda strefa się zgłosi",
+              "starting": "Start: wtyczka czeka, aż każda strefa się zgłosi albo zawór się otworzy",
               "resuming": "Chwila oczekiwania po powrocie danych",
               "evaluation_failed": "Ostatnie sprawdzenie wtyczki nie powiodło się"
             }
@@ -352,7 +352,7 @@
             "state": {
               "weight_zero": "Jest liczona, ale bez wagi",
               "no_rule": "Żadna reguła nie sprawi, że poprosi o ciepło",
-              "never_open": "Prosi o ciepło, ale nigdy nie jest otwarta"
+              "never_open": "Prosi o ciepło, ale nie jest otwarta dość długo"
             }
           }
         }
@@ -447,8 +447,8 @@
       }
     },
     "zone_never_open": {
-      "title": "Strefa {zone} prosi o ciepło, ale nigdy nie jest otwarta",
-      "description": "Strefa {zone} od dawna prosi o ciepło, a jej zawór lub przekaźnik nie jest uznawany za otwarty, więc nie może uruchomić kotła. Sprawdź próg otwarcia jej zaworu w Versatile Thermostat albo opóźnienie otwarcia we wtyczce względem czasu włączenia przekaźnika."
+      "title": "Strefa {zone} prosi o ciepło, ale nie jest otwarta dość długo",
+      "description": "Strefa {zone} od dawna prosi o ciepło, ale jej zawór lub przekaźnik nie pozostaje otwarty na tyle długo, by kocioł ją ogrzał. Przekaźnik: wydłuż cykl strefy w Versatile Thermostat (jego poradnik podaje 30–60 minut dla ogrzewania gazowego lub olejowego) albo sprawdź opóźnienie otwarcia we wtyczce względem czasu włączenia przekaźnika. Zawór: sprawdź jego próg otwarcia w Versatile Thermostat."
     },
     "zone_no_rule": {
       "title": "Strefa {zone} nigdy nie może poprosić o ciepło",
