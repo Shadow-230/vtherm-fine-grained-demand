@@ -129,15 +129,15 @@ otwarcia. Dla szybkiego zaworu strefowego z napędem silnikowym lepsze jest kró
 Tekst samego pola mówi to samo: przy zerze wtyczka idzie za fazą włączenia przekaźnika.
 
 Strefa z przekaźnikiem na krótkim cyklu VT wymaga uwagi. Domyślny cykl VT jest krótki. Przy
-domyślnym opóźnieniu otwarcia taka strefa liczy się jako otwarta tylko krótko w każdym cyklu i
-tylko wtedy, gdy przekaźnik jest włączony przez większość cyklu. Kocioł jest więc wzywany rzadko,
-a strefa może pozostać chłodna. Tak ma działać reguła: pomieszczenie bez ciepła i z zamkniętym
-zaworem jest zgłaszane, a nie obsługiwane przez kocioł. Lekarstwo jest w VT: dla ogrzewania
-gazowego lub olejowego poradnik VT zaleca cykl 30–60 minut i minimalne opóźnienie aktywacji 300
-sekund. Każda faza „włączony” trwa wtedy dłużej niż opóźnienie otwarcia.
+domyślnym opóźnieniu otwarcia taka strefa liczy się jako otwarta dopiero wtedy, gdy przekaźnik
+pozostaje włączony przez całe opóźnienie, więc w każdym cyklu jest otwarta tylko krótko albo wcale.
+Kocioł jest więc wzywany rzadko, a strefa może pozostać chłodna. Tak ma to działać: strefa, której
+brakuje ciepła, a zawór jest zamknięty, jest zgłaszana, ale kocioł dla niej nie grzeje. Rozwiązanie
+jest w VT: dla ogrzewania gazowego lub olejowego poradnik VT zaleca cykl 30–60 minut i minimalne
+opóźnienie aktywacji 300 sekund. Każda faza „włączony” trwa wtedy dłużej niż opóźnienie otwarcia.
 
-Jeśli strefa prosi o ciepło, ale nie jest uznawana za otwartą wystarczająco długo, sprawdź też próg
-otwarcia jej zaworu w VT. Naprawa „Strefa ... prosi o ciepło, ale nie jest otwarta dość długo”
+Jeśli strefa prosi o ciepło, ale nie jest otwarta dość długo, sprawdź też próg otwarcia jej zaworu
+w VT. Naprawa „Strefa ... prosi o ciepło, ale nie jest otwarta dość długo”
 wskazuje oba.
 
 ## Encje
@@ -255,9 +255,9 @@ Dopóki trwa któraś z tych czterech, wtyczka pomija strefę w wezwaniu kotła.
 
 - „Strefa ... ciągle prosi o ciepło”: patrz „Strefa, która ciągle prosi” niżej.
 - „Strefa ... prosi o ciepło, ale nie jest otwarta dość długo”: strefa długo prosi o ciepło, ale nie
-  pozostaje otwarta na tyle długo, by kocioł ją ogrzał. Przekaźnik: wydłuż cykl strefy w VT (patrz
+  pozostaje otwarta na tyle długo, by kocioł ją ogrzał. Przy przekaźniku wydłuż cykl strefy w VT (patrz
   „Wolne zawory”) albo sprawdź opóźnienie otwarcia we wtyczce względem czasu włączenia przekaźnika.
-  Zawór: sprawdź jego próg otwarcia w VT. Naprawa znika, gdy strefa pozostanie otwarta dość długo bez
+  Przy zaworze sprawdź jego próg otwarcia w VT. Naprawa znika, gdy strefa pozostanie otwarta dość długo bez
   przerwy (jedna faza „włączony” trwająca około dwóch opóźnień otwarcia) albo znów będzie blisko
   nastawy.
 - „Strefa ... nigdy nie może poprosić o ciepło”: jej temperatura lub nastawa jest nieznana, a

@@ -125,10 +125,10 @@ a shorter delay suits. The field's own text says the same: at zero the plugin fo
 on phase.
 
 A relay zone on a short VT cycle needs care. VT's default cycle is short. At the default opening
-delay such a zone counts as open only briefly in each cycle, and only when the relay is on for most
-of it. So the boiler is called seldom, and the zone may stay cool. This is the rule working as
-intended: a room short of heat with its valve closed is reported, not served by the boiler. The
-cure is in VT: for gas or oil central heating, VT's own guide advises a cycle of 30 to 60 minutes
+delay such a zone counts as open only once its relay has stayed on for the whole delay, so in each
+cycle it is open only briefly, or not at all. So the boiler is called seldom, and the zone may stay
+cool. This is the rule working as intended: a zone short of heat with its valve closed is reported,
+not served by the boiler. The cure is in VT: for gas or oil central heating, VT's own guide advises a cycle of 30 to 60 minutes
 and a minimum activation delay of 300 seconds. Each "on" phase then outlasts the opening delay.
 
 If a zone asks for heat but is not counted as open for long enough, check VT's opening threshold
