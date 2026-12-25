@@ -9,9 +9,8 @@ Decyduje, kiedy kocioł grzeje, strefa po strefie, dla [Versatile Thermostat][vt
 
 [English](README.md)
 
-> **Stan: w budowie — na razie nie ma czego instalować.** Żadna wersja nie została wydana.
-> Pierwsza beta będzie tylko obserwować: pokaże, co by zdecydowała, obok tego, co zrobił Versatile
-> Thermostat, i niczym nie będzie sterować.
+> **Stan: w budowie.** Wtyczka tylko obserwuje: pokazuje, co by zdecydowała, obok tego, co zrobił
+> Versatile Thermostat, i niczym nie steruje.
 
 ## Po co
 
@@ -49,9 +48,17 @@ pracował tylko wtedy, gdy strefa naprawdę pobiera ciepło.
 
 ## Instalacja
 
-Jeszcze nie: pierwsza beta zostanie wydana jako wersja testowa (pre-release) na GitHubie i
-zainstalowana przez HACS jako repozytorium własne. Będzie wymagać Home Assistant 2026.11.0 lub
-nowszego oraz Versatile Thermostat ze skonfigurowanym kotłem centralnym.
+Wtyczkę instaluje się z jej [wydań](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases);
+dopóki ta strona jest pusta, nie ma czego instalować. Wtyczka potrzebuje Home Assistant 2026.11.0
+lub nowszego oraz Versatile Thermostat ze skonfigurowanym kotłem centralnym.
+
+- Przez HACS, jako repozytorium własne. Wersje beta i kandydaci na wydanie są na liście tylko
+  wtedy, gdy w HACS jest włączony przełącznik wersji testowych dla tego repozytorium.
+- Wybierz wydanie, a nie gałąź `main`: gałąź nie ma pliku zip, więc pobieranie kończy się błędem.
+- Ręcznie: rozpakuj `vtherm_fine_grained_demand.zip` z wydania do
+  `custom_components/vtherm_fine_grained_demand/`, potem uruchom Home Assistant ponownie.
+
+Kroki są w [podręczniku użytkownika](docs/pl/user-guide.md#instalacja).
 
 ## Dokumentacja
 

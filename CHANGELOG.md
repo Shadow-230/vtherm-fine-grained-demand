@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - The repository's skeleton: the integration sets up; tests on the supported
   and the oldest supported Home Assistant, with the newest released Versatile Thermostat.
+- HACS installs a release's zip file, `vtherm_fine_grained_demand.zip`, not the branch's files.
 - The mark: icons and logos for Home Assistant and HACS, light and dark, and the README banner.
 - Two diagrams in the README: one house-wide threshold against zone by zone, and where the plugin
   sits between the zones, Versatile Thermostat and the boiler.
