@@ -22,7 +22,14 @@ from homeassistant.core import HomeAssistant
 from custom_components.vtherm_fine_grained_demand import config_flow as config_flow_module
 from custom_components.vtherm_fine_grained_demand import options as options_module
 from custom_components.vtherm_fine_grained_demand.options import OptionError
-from tests.vt_fakes import VT_DOMAIN, add_central_boiler, add_threshold, add_vt_entry, vt_loaded
+from tests.vt_fakes import (
+    VT_DOMAIN,
+    add_link,
+    add_threshold,
+    add_vt_entry,
+    central_infos,
+    vt_loaded,
+)
 
 TRANSLATIONS = (
     Path(__file__).resolve().parents[1]
@@ -80,12 +87,14 @@ def vt_house(
     loaded: bool = True,
     central: bool = True,
     boiler: bool = True,
-    configured: Any = True,
+    infos: Mapping[str, Any] | None = None,
     count: str | None = "1",
     power: str | None = "0",
 ) -> None:
     """VT, as the plugin reads it: loaded or not, its central configuration, its thermostats
-    (entry id, title, counted), its boiler sensor and its two thresholds (``None``: not there)."""
+    (entry id, title, counted), one link that carries VT's merged configuration (``boiler``: with
+    both commands, or ``infos`` as given; False: no link yet, as in the setup before VT has made
+    any) and its two thresholds (``None``: not there)."""
     if loaded:
         vt_loaded(hass)
     if central:
@@ -93,7 +102,7 @@ def vt_house(
     for entry_id, title, counted in zones:
         add_vt_entry(hass, entry_id, counted=counted, title=title)
     if boiler:
-        add_central_boiler(hass, configured=configured)
+        add_link(hass, "link-a", entry_infos=central_infos() if infos is None else dict(infos))
     if count is not None:
         add_threshold(hass, "count", count)
     if power is not None:
@@ -156,13 +165,6 @@ ERROR_CASES: list[tuple[str, str, str, dict[str, Any], dict[str, str]]] = [
         "when",
         {"power_on_w": 1},
         {"power_on_w": OptionError.POWER_ON_TOO_LOW.value},
-    ),
-    (
-        "delay-without-hold",
-        "advanced",
-        "advanced_call",
-        {"call_persist_s": 0, "start_delay_min": 1},
-        {"start_delay_min": OptionError.START_DELAY_NEEDS_HOLD.value},
     ),
 ]
 """Wrong answers a part refuses, in either flow: (id, level, step, what is typed, the errors on

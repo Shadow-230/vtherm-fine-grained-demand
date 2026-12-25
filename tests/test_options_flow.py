@@ -1,12 +1,13 @@
 """The options flow: the same parts as the setup in a menu of their own, "Save and finish" saving
-once and the plugin restarting once for a change that matters.
+once, the running plugin applying the new settings at once.
 
-Written from plan-0.1 item E2 (§5, §6.3, §8.4), not from the code. The entry is set up through Home
-Assistant (real setup, real reload); the flow is walked as the frontend would walk it. What is
-checked is what the user is told (the step, the error key on the field, the menu's description),
-what the entry stores, whether the plugin restarted (the runtime object is replaced) and what the
-runtime then judges with; texts are read from the translations file, never copied. Every default is
-read from the core's dataclasses at run time (D7 changes them in ``core/params.py`` only).
+Written from plan-0.1 item E2 (§5, §6.3, §8.4) and the control plan (item G, §7.6), not from the
+code. The entry is set up through Home Assistant (real setup); the flow is walked as the frontend
+would walk it. What is checked is what the user is told (the step, the error key on the field, the
+menu's description), what the entry stores, that nothing restarts or reloads (the runtime object is
+the same, VT's registration and the boiler's run go on) and what the runtime then judges with;
+texts are read from the translations file, never copied. Every default is read from the core's
+dataclasses at run time (D7 changes them in ``core/params.py`` only).
 """
 
 from __future__ import annotations
@@ -17,10 +18,15 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import PropertyMock, patch
 
 import pytest
-from homeassistant.config_entries import ConfigEntryState, OptionsFlowWithReload
+from homeassistant.config_entries import (
+    ConfigEntries,
+    ConfigEntryState,
+    OptionsFlow,
+    OptionsFlowWithReload,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from pytest_homeassistant.common import MockConfigEntry
@@ -49,14 +55,18 @@ from custom_components.vtherm_fine_grained_demand.options import (
 from custom_components.vtherm_fine_grained_demand.runtime import (
     STORE_KEY,
     STORE_VERSION,
+    ControlState,
+    ControlView,
     FgdRuntime,
 )
+from custom_components.vtherm_fine_grained_demand.vt_boundary import DeciderStatus, VtAsk
 from tests.flows import (
     ERROR_CASES,
     MISSING,
     ZONES,
     check_lines,
     default_of,
+    fields,
     main_label,
     menu_label,
     patch_everywhere,
@@ -69,9 +79,14 @@ from tests.flows import (
     vt_house,
 )
 from tests.vt_fakes import (
+    ABSENT,
     VT_DOMAIN,
     FakeApi,
+    OtherDecider,
+    RecordingApi,
     add_vt_entry,
+    central_infos,
+    decider_api,
     reset_vtherm_api_class,
     store_api,
 )
@@ -404,14 +419,14 @@ async def test_saving_with_nothing_changed_keeps_the_options_and_does_not_restar
     assert entry.state is ConfigEntryState.LOADED
 
 
-async def test_a_changed_wait_is_saved_in_seconds_and_restarts_the_plugin_once(
+async def test_a_changed_wait_is_saved_in_seconds_and_applies_at_once_without_a_reload(
     hass: HomeAssistant,
 ) -> None:
     entry = await set_up(hass, CANON)
     first = runtime_of(entry)
     menu = await open_init(hass, entry)
     menu = await confirm(hass, menu, "when", {"wait_min": wait_shown_plus_one()})
-    with count_starts() as started:
+    with count_starts() as started, patch.object(ConfigEntries, "async_schedule_reload") as sched:
         result = await save(hass, menu)
         await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -420,10 +435,11 @@ async def test_a_changed_wait_is_saved_in_seconds_and_restarts_the_plugin_once(
         "alone": [],
         "zone": {"wait_s": pytest.approx(wait_stored_plus_one())},
     }
-    assert len(started) == 1
-    assert runtime_of(entry) is started[0]
-    assert runtime_of(entry) is not first
-    assert first.stopped is True
+    # the same runtime judges with the new settings: nothing restarted, nothing reloaded
+    assert started == []
+    sched.assert_not_called()
+    assert runtime_of(entry) is first
+    assert first.stopped is False
     assert entry.state is ConfigEntryState.LOADED
     assert runtime_of(entry).settings.zone.wait_s == pytest.approx(wait_stored_plus_one())
     assert runtime_of(entry).settings == Settings(
@@ -431,11 +447,11 @@ async def test_a_changed_wait_is_saved_in_seconds_and_restarts_the_plugin_once(
     )
 
 
-async def test_the_checks_totals_survive_the_restart(
+async def test_the_checks_totals_are_kept_through_a_save_and_saved_at_the_unload(
     hass: HomeAssistant, hass_storage: dict[str, Any]
 ) -> None:
-    """E1's store: totals saved for a counted zone before setup are, after the restart and an
-    unload, at least what they were."""
+    """E1's store: totals saved for a counted zone before setup are, after a save (which does not
+    restart the plugin) and an unload, at least what they were."""
     add_counted_zone(hass, "z1")
     stored_totals(hass_storage, {"z1": dict(TOTALS)})
     entry = await set_up(hass, CANON)
@@ -445,7 +461,7 @@ async def test_the_checks_totals_survive_the_restart(
     )
     await save(hass, menu)
     await hass.async_block_till_done()
-    assert runtime_of(entry) is not first
+    assert runtime_of(entry) is first
     assert await hass.config_entries.async_unload(entry.entry_id)
     saved = hass_storage[STORE_KEY]["data"]["zones"]["z1"]
     for name, total in TOTALS.items():
@@ -467,7 +483,7 @@ async def test_a_level_only_change_is_saved_without_a_restart(hass: HomeAssistan
     assert (await open_init(hass, entry))["menu_options"] == [*SIMPLE_MENU, "advanced", "save"]
 
 
-async def test_a_changed_advanced_value_is_saved_in_its_group_and_restarts_once(
+async def test_a_changed_advanced_value_is_saved_in_its_group_and_applies_at_once(
     hass: HomeAssistant,
 ) -> None:
     entry = await set_up(hass, CANON_ADVANCED)
@@ -481,8 +497,9 @@ async def test_a_changed_advanced_value_is_saved_in_its_group_and_restarts_once(
         await save(hass, menu)
         await hass.async_block_till_done()
     assert entry.options == {**CANON_ADVANCED, "house": {"call_on": HouseParams().call_on + 0.5}}
-    assert len(started) == 1
-    assert runtime_of(entry) is not first
+    assert started == []
+    assert runtime_of(entry) is first
+    assert first.stopped is False
     assert runtime_of(entry).settings.house.call_on == HouseParams().call_on + 0.5
 
 
@@ -557,8 +574,8 @@ async def test_restoring_the_defaults_keeps_only_when_to_heat_and_the_zones(
         "zone": {"wait_s": pytest.approx(wait_stored_plus_one())},
         "house": {"power_on_w": 3000.0, "power_off_w": 2100.0},
     }
-    assert len(started) == 1
-    assert runtime_of(entry) is not first
+    assert started == []
+    assert runtime_of(entry) is first
     settings = runtime_of(entry).settings
     assert settings.zone.opening_s == ZoneParams().opening_s
     assert settings.house.call_on == HouseParams().call_on
@@ -1176,8 +1193,9 @@ async def test_a_value_of_the_wrong_type_is_refused_by_the_form(
 # --- the flow's class -----------------------------------------------------------------------------
 
 
-def test_the_flow_reloads_the_entry_itself() -> None:
-    assert issubclass(FineGrainedDemandOptionsFlow, OptionsFlowWithReload)
+def test_the_flow_is_a_plain_options_flow_that_never_reloads_the_entry() -> None:
+    assert issubclass(FineGrainedDemandOptionsFlow, OptionsFlow)
+    assert not issubclass(FineGrainedDemandOptionsFlow, OptionsFlowWithReload)
 
 
 def test_the_config_flow_hands_out_the_options_flow() -> None:
@@ -1186,15 +1204,18 @@ def test_the_config_flow_hands_out_the_options_flow() -> None:
     assert isinstance(flow, FineGrainedDemandOptionsFlow)
 
 
-async def test_the_plugin_adds_no_update_listener_to_its_entry(hass: HomeAssistant) -> None:
+async def test_the_plugin_has_one_update_listener_and_a_save_adds_none(
+    hass: HomeAssistant,
+) -> None:
+    """The saved options reach the running plugin through the listener, not through a reload."""
     entry = await set_up(hass, CANON)
-    assert entry.update_listeners == []
+    assert len(entry.update_listeners) == 1
     menu = await confirm(
         hass, await open_init(hass, entry), "when", {"wait_min": wait_shown_plus_one()}
     )
     await save(hass, menu)
     await hass.async_block_till_done()
-    assert entry.update_listeners == []
+    assert len(entry.update_listeners) == 1
     assert entry.state is ConfigEntryState.LOADED
 
 
@@ -1208,3 +1229,297 @@ async def test_the_menus_checks_say_what_vt_looks_like_now(hass: HomeAssistant) 
     lines = menu["description_placeholders"]["checks"].splitlines()
     assert lines[0] == check_lines(("vt_found", {}))
     assert check_lines(("zones_counted", {"counted": "2", "total": "3"})) in lines
+
+
+# --- a save while the plugin decides (control plan, item 5) ---------------------------------------
+
+
+def lines_of(menu: Any) -> list[str]:
+    """The menu's check lines."""
+    checks: str = menu["description_placeholders"]["checks"]
+    return checks.splitlines()
+
+
+def has_line(menu: Any, code: str) -> bool:
+    return check_lines((code, {})) in lines_of(menu)
+
+
+def decider_lines(menu: Any) -> list[str]:
+    """The codes of the decider lines the menu shows."""
+    return [
+        code
+        for code in ("decider_ready", "decider_unsupported", "decider_taken", "decider_waiting")
+        if has_line(menu, code)
+    ]
+
+
+def boiler_lines(menu: Any) -> list[str]:
+    """The codes of the lines about VT's boiler commands the menu shows."""
+    return [
+        code
+        for code in ("boiler_found", "boiler_not_configured", "boiler_command_missing")
+        if has_line(menu, code)
+    ]
+
+
+def view_in(state: ControlState) -> ControlView:
+    """A view of VT's control that is in ``state``, built from what the state is defined by."""
+    asked = VtAsk(thresholds=True, boiler_on=False, answer=True, at=0.0)
+    views = {
+        ControlState.ACTIVE: ControlView(DeciderStatus.REGISTERED, None, asked, True, False, False),
+        ControlState.UNSUPPORTED: ControlView(
+            DeciderStatus.UNSUPPORTED, None, None, None, False, False
+        ),
+        ControlState.TAKEN: ControlView(
+            DeciderStatus.TAKEN, "other_plugin.Decider", None, None, False, False
+        ),
+        ControlState.WAITING: ControlView(DeciderStatus.WAITING, None, None, None, False, False),
+        ControlState.NOT_CONFIGURED: ControlView(
+            DeciderStatus.REGISTERED, None, None, False, False, False
+        ),
+    }
+    view = views[state]
+    assert view.state is state
+    return view
+
+
+async def registered_house(hass: HomeAssistant) -> tuple[MockConfigEntry, RecordingApi]:
+    """VT with its decider side, a house the plugin counts, and the plugin set up in it: its
+    decider is registered and VT has asked."""
+    api = decider_api(hass, RecordingApi)
+    vt_house(hass)
+    entry = await set_up(hass, CANON)
+    await hass.async_block_till_done()
+    return entry, api
+
+
+async def test_a_save_applies_at_once_and_leaves_vts_registration_and_the_boiler_alone(
+    hass: HomeAssistant,
+) -> None:
+    entry, api = await registered_house(hass)
+    runtime = runtime_of(entry)
+    assert runtime.control.status is DeciderStatus.REGISTERED
+    registered = api.get_central_boiler_decider()
+    assert registered is not None
+    api.calls.clear()
+    commands = list(api.boiler.commands)
+    trace = list(api.boiler.trace)
+    menu = await confirm(
+        hass, await open_init(hass, entry), "when", {"wait_min": wait_shown_plus_one()}
+    )
+    result = await save(hass, menu)
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert runtime_of(entry) is runtime
+    assert runtime.settings.zone.wait_s == pytest.approx(wait_stored_plus_one())
+    # VT's side is as it was: the same decider, no registration, nothing sent to the boiler
+    assert api.get_central_boiler_decider() is registered
+    assert "register" not in api.calls
+    assert api.boiler.commands == commands
+    assert api.boiler.trace == trace
+    assert runtime.control.status is DeciderStatus.REGISTERED
+
+
+async def test_a_save_in_mid_burn_does_not_switch_the_boiler_off_by_itself(
+    hass: HomeAssistant,
+) -> None:
+    """The boiler burns; a save that changes nothing the plugin judges with makes VT send no
+    command: the save itself never switches the boiler off."""
+    entry, api = await registered_house(hass)
+    api.boiler.is_on = True
+    api.boiler.trace.append(True)
+    commands = list(api.boiler.commands)
+    menu = await confirm(hass, await open_init(hass, entry), "general", {LEVEL: "advanced"})
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert api.boiler.commands == commands
+    assert api.boiler.burning is True
+
+
+async def test_a_save_when_vt_cannot_ask_the_plugin_is_saved_and_applied_all_the_same(
+    hass: HomeAssistant,
+) -> None:
+    """An API with no decider side: the plugin cannot decide; the options are saved, applied, and
+    nothing is raised."""
+    store_api(hass, FakeApi())
+    vt_house(hass)
+    entry = await set_up(hass, CANON)
+    runtime = runtime_of(entry)
+    assert runtime.control.status is DeciderStatus.UNSUPPORTED
+    menu = await confirm(
+        hass, await open_init(hass, entry), "when", {"wait_min": wait_shown_plus_one()}
+    )
+    result = await save(hass, menu)
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["zone"] == {"wait_s": pytest.approx(wait_stored_plus_one())}
+    assert runtime_of(entry) is runtime
+    assert runtime.settings.zone.wait_s == pytest.approx(wait_stored_plus_one())
+    assert entry.state is ConfigEntryState.LOADED
+
+
+# --- the older build's options (control plan §7.4) ------------------------------------------------
+
+OLDER_CALL_ON = HouseParams().call_on + 0.5
+OLDER_BUILD: dict[str, Any] = {
+    **CANON_ADVANCED,
+    "boiler_entity_id": "switch.test_old_pick",
+    "house": {"start_delay_s": 60.0, "call_on": OLDER_CALL_ON},
+    "zone": {"settle_max_s": 600.0},
+}
+"""Stored by the build that had a boiler pick, a start delay and a settling maximum."""
+
+
+async def test_options_of_the_older_build_open_without_a_problem_and_a_save_drops_what_is_gone(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        entry = await set_up(hass, OLDER_BUILD)
+    assert settings_warnings(caplog) == []
+    runtime = runtime_of(entry)
+    assert runtime.settings == Settings(house=replace(HouseParams(), call_on=OLDER_CALL_ON))
+    menu = await open_init(hass, entry)
+    assert state_of(menu) == unchanged_text()  # no "replaced" line: the owner did nothing wrong
+    sub = await pick(manager_of(hass), menu, "advanced")
+    call = await pick(manager_of(hass), sub, "advanced_call")
+    assert not {"start_delay_min", "settle_max_min"} & set(fields(call))
+    assert default_of(call, "call_on") == pytest.approx(OLDER_CALL_ON)
+    sub = await send(manager_of(hass), call, {})
+    menu = await pick(manager_of(hass), sub, "back")
+    with count_starts() as started:
+        await save(hass, menu)
+        await hass.async_block_till_done()
+    assert entry.options == {**CANON_ADVANCED, "house": {"call_on": OLDER_CALL_ON}}
+    assert started == []
+    assert runtime_of(entry) is runtime
+
+
+async def test_an_older_stored_value_of_the_wrong_kind_is_dropped_all_the_same(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    options = {
+        **CANON,
+        "boiler_entity_id": 5,
+        "house": {"start_delay_s": math.nan},
+        "zone": {"settle_max_s": [1]},
+    }
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        entry = await set_up(hass, options)
+    assert settings_warnings(caplog) == []
+    assert runtime_of(entry).settings == Settings()
+    menu = await open_init(hass, entry)
+    assert state_of(menu) == unchanged_text()
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options == CANON
+
+
+# --- the menu's lines about VT and the plugin's control -------------------------------------------
+
+
+async def test_the_options_menu_says_the_decider_is_ready_when_vt_asks(
+    hass: HomeAssistant,
+) -> None:
+    entry, _api = await registered_house(hass)
+    assert runtime_of(entry).control.state is ControlState.ACTIVE
+    menu = await open_init(hass, entry)
+    assert menu["description_placeholders"]["checks"] == check_lines(
+        ("vt_found", {}),
+        ("boiler_found", {}),
+        ("decider_ready", {}),
+        ("thresholds_set", {"count": "1", "power": "0"}),
+        ("zones_counted", {"counted": "2", "total": "3"}),
+    )
+
+
+async def test_the_options_menu_says_so_when_vt_cannot_ask_the_plugin(hass: HomeAssistant) -> None:
+    store_api(hass, FakeApi())
+    vt_house(hass)
+    entry = await set_up(hass, CANON)
+    menu = await open_init(hass, entry)
+    assert decider_lines(menu) == ["decider_unsupported"]
+    assert boiler_lines(menu) == ["boiler_found"]  # the commands are there; the decider is not
+
+
+async def test_the_options_menu_says_so_when_another_plugin_holds_the_place(
+    hass: HomeAssistant,
+) -> None:
+    api = decider_api(hass)
+    api.register_central_boiler_decider(OtherDecider())
+    vt_house(hass)
+    entry = await set_up(hass, CANON)
+    assert runtime_of(entry).control.status is DeciderStatus.TAKEN
+    assert decider_lines(await open_init(hass, entry)) == ["decider_taken"]
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        (ControlState.ACTIVE, ["decider_ready"]),
+        (ControlState.UNSUPPORTED, ["decider_unsupported"]),
+        (ControlState.TAKEN, ["decider_taken"]),
+        (ControlState.WAITING, ["decider_waiting"]),
+        (ControlState.NOT_CONFIGURED, []),
+    ],
+    ids=lambda value: str(getattr(value, "value", value)),
+)
+async def test_every_control_state_has_its_one_line_in_the_options(
+    hass: HomeAssistant, state: ControlState, expected: list[str]
+) -> None:
+    vt_house(hass)
+    entry = await set_up(hass, CANON)
+    with patch.object(FgdRuntime, "control", new_callable=PropertyMock) as control:
+        control.return_value = view_in(state)
+        menu = await open_init(hass, entry)
+    assert decider_lines(menu) == expected
+
+
+async def test_a_boiler_vt_does_not_work_with_is_the_boiler_line_not_a_decider_line(
+    hass: HomeAssistant,
+) -> None:
+    """``not_configured`` (VT does not ask, or cannot switch the boiler): the cautious boiler line
+    replaces "found", and the plugin's state has no line of its own."""
+    vt_house(hass)
+    entry = await set_up(hass, CANON)
+    with patch.object(FgdRuntime, "control", new_callable=PropertyMock) as control:
+        control.return_value = view_in(ControlState.NOT_CONFIGURED)
+        menu = await open_init(hass, entry)
+    assert boiler_lines(menu) == ["boiler_not_configured"]
+    assert decider_lines(menu) == []
+
+
+async def test_a_control_state_that_cannot_be_read_leaves_its_line_out_and_does_not_crash(
+    hass: HomeAssistant,
+) -> None:
+    vt_house(hass)
+    entry = await set_up(hass, CANON)
+    with patch.object(FgdRuntime, "control", new_callable=PropertyMock) as control:
+        control.side_effect = RuntimeError("unreadable")
+        menu = await open_init(hass, entry)
+    assert decider_lines(menu) == []
+    assert lines_of(menu)[0] == check_lines(("vt_found", {}))
+    assert menu["menu_options"] == [*SIMPLE_MENU, "save"]
+
+
+@pytest.mark.parametrize(
+    ("infos", "expected"),
+    [
+        (central_infos(), ["boiler_found"]),
+        (central_infos(activate=None, deactivate=None), ["boiler_not_configured"]),
+        (central_infos(activate=ABSENT, deactivate=ABSENT, unrelated=1), []),
+        (central_infos(deactivate=None), ["boiler_command_missing"]),
+        (central_infos(activate=""), ["boiler_command_missing"]),
+        (central_infos(activate=ABSENT), ["boiler_command_missing"]),
+        (central_infos(activate=5), []),
+        (central_infos(deactivate=["x"]), []),
+    ],
+    ids=["both", "none", "no-keys", "no-off", "empty-on", "absent-on", "number-on", "list-off"],
+)
+async def test_the_boiler_line_follows_the_commands_vt_has_and_says_nothing_when_unsure(
+    hass: HomeAssistant, infos: dict[str, Any], expected: list[str]
+) -> None:
+    vt_house(hass, infos=infos)
+    entry = await set_up(hass, CANON)
+    menu = await open_init(hass, entry)
+    assert boiler_lines(menu) == expected
+    assert lines_of(menu)[0] == check_lines(("vt_found", {}))
