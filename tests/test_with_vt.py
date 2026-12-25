@@ -1096,7 +1096,7 @@ async def test_the_button_changes_nothing_else_in_vt(world: World) -> None:
 async def test_a_zone_switched_off_does_not_call_the_boiler_alone_in_the_plugins_answer(
     world: World,
 ) -> None:
-    """VT's duty is full (20.5 against a room of 19.0: 1.5 K short, under the exception's 2 K)."""
+    """VT's duty is full (20.5 against a room of 19.0: 1.5 K short); the zone is held back."""
     await world.vt_house()
     await world.heat(ZONE_A, 20.5)
     runtime = await world.plugin(settings=Settings(joining=frozenset({ZONE_A})))
@@ -1123,16 +1123,18 @@ async def test_vt_13_0_2_still_decides_by_its_thresholds_whatever_the_switch_say
     assert world.state(BOILER_SENSOR) == "on"
 
 
-async def test_a_zone_switched_off_that_is_two_kelvin_or_more_short_still_counts(
+async def test_a_zone_switched_off_that_is_three_kelvin_short_is_still_held_back_alone(
     world: World,
 ) -> None:
     await world.vt_house()
     await world.heat(ZONE_A, 22.0)  # a room of 19.0: 3 K short
-    await world.plugin(settings=Settings(joining=frozenset({ZONE_A})))
-    await world.advance(300)
+    runtime = await world.plugin(settings=Settings(joining=frozenset({ZONE_A})))
+    await world.advance(1800)
     assert world.zone(ZONE_A).may_call is False
-    assert world.snap.decision.outcome is Outcome.HEAT
-    assert world.runtime.command is True
+    assert world.snap.decision.outcome is Outcome.IDLE
+    assert world.snap.decision.reason is HouseReason.ONLY_JOINING
+    assert runtime.command is False
+    assert runtime.failed is False
 
 
 async def test_the_zone_counts_at_once_when_the_settings_without_the_switch_apply(
