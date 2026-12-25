@@ -68,7 +68,15 @@ function vtStates(boiler) {
         power_percent: t.power,
         is_device_active: t.action === "heating",
         is_used_by_central_boiler: t.id !== "entry-garage",
-        specific_states: { is_on: true, messages: [], device_actives: t.action === "heating" ? [t.switch] : [] },
+        // As Versatile Thermostat 13.0.2 publishes it, where the plugin's widget reads who is heating.
+        configuration: { is_used_by_central_boiler: t.id !== "entry-garage" },
+        specific_states: {
+          is_on: true,
+          is_device_active: t.action === "heating",
+          is_sleeping: false,
+          messages: [],
+          device_actives: t.action === "heating" ? [t.switch] : [],
+        },
       }),
       state(t.switch, t.action === "heating" ? "on" : "off", { friendly_name: `${t.name} heater` }),
     );

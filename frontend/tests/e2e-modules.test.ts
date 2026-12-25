@@ -80,6 +80,29 @@ describe("the cases the browser runs", () => {
     expect(role(CASES.not_counted.thermostat)).not.toBe("counted");
   });
 
+  it("where Versatile Thermostat decides, the house page names who heats, in both languages; where the plugin decides, it does not", async () => {
+    const { CASES, CASE_NAMES, EXPECTED, THERMOSTATS } = await import(/* @vite-ignore */ join(E2E, "harness/cases.js"));
+    const heating = THERMOSTATS.filter((one: { action: string; id: string }) => one.action === "heating" && one.id !== "entry-garage");
+    expect(heating.map((one: { name: string }) => one.name)).toEqual(["Living room"]);
+    const asks = { en: "Heating now: Living room", pl: "Teraz grzeją: Living room" };
+    for (const name of CASE_NAMES) {
+      const found = CASES[name];
+      const answer = found.fixture === undefined ? undefined : (FIXTURES[found.fixture as keyof typeof FIXTURES] as { answer: string; control: string });
+      const vtDecides = found.error !== undefined || answer?.answer === "defer" || answer?.control === "unsupported";
+      for (const lang of ["en", "pl"] as const) {
+        const said = (EXPECTED[name].house[lang] as string[]).includes(asks[lang]);
+        expect(said, `${name} ${lang}`).toBe(vtDecides);
+      }
+    }
+  });
+
+  it("the fake dashboard publishes its climates as Versatile Thermostat 13.0.2 does, where the widget reads who heats", () => {
+    const source = readFileSync(join(E2E, "harness/dashboard-host.js"), "utf8");
+    expect(source).toMatch(/configuration:\s*\{\s*is_used_by_central_boiler:/);
+    expect(source).toMatch(/specific_states:\s*\{[^}]*is_device_active:/s);
+    expect(source).toMatch(/specific_states:\s*\{[^}]*is_sleeping:/s);
+  });
+
   it("the generated answer of 20 zones is whole, unique and as the words say", async () => {
     const { manyAnswer, EXPECTED } = await import(/* @vite-ignore */ join(E2E, "harness/cases.js"));
     const answer = manyAnswer();

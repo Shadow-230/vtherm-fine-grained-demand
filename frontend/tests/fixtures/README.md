@@ -23,9 +23,11 @@ says (largest shortfall first, unknown last, then by title).
 | `defer-failed.json` | the same with the answer `defer` |
 | `defer-not-readable.json` | blind: Bedroom and Living room both unlinked from VT (unreadable); defer `vt_not_readable`; repairs `zone_unlinked` for both |
 | `idle-no-requests.json` | nothing listed: Bedroom 0.3 °C below for 1 min, Living room at its setpoint, Pantry above it, Cellar off, Guest room window open; `control` `waiting`; idle `no_requests` |
-| `idle-too-little.json` | only Hallway asks partly (0.5, below `call_on` 1); two quiet zones; idle `no_requests` |
+| `idle-too-little.json` | only Hallway asks partly (0.5, below `call_on` 1); two quiet zones; idle `too_weak` (a request above 0, not enough) |
+| `idle-too-weak.json` | `call_on` 3, `call_off` 1: Living room full by demand, Bedroom full after the wait, Hallway partial, all open and counted (requests 2.5 < 3); idle `too_weak` |
+| `idle-opening.json` | Living room asks full, its emitter active but not yet for the opening delay (role `opening`), Bedroom asks full and is known closed, Hallway quiet (requests 0); idle `no_opening` |
 | `idle-no-opening.json` | Living room and Bedroom ask full, both known closed (requests 0); idle `no_opening` |
 | `idle-opening-unknown.json` | Living room asks full, its opening not known; Kitchen quiet; idle `opening_unknown` |
 | `idle-no-zone-data.json` | Loft (VT not ready) and Study (stale) both unreadable; repairs `zone_not_ready`, `zone_stale`; idle `no_zone_data` |
 | `idle-no-zones.json` | no counted zone; `entry-cellar` and `entry-garage` not counted by VT; house repair `no_zones`; idle `no_zone_data` |
-| `idle-custom-limits.json` | settings: `call_on` 2.5, `call_off` 1.0, power 2000 / 1500 W, request on/off 90 / 15 %, wait on 0.5 °C after 900 s, partial requests off; Living room full by demand (92 %), Bedroom full after the wait, both with emitters of 1000 W (power 920 + 400 = 1320 W); sum 2.0 < 2.5: idle `no_requests` |
+| `idle-custom-limits.json` | settings: `call_on` 2.5, `call_off` 1.0, power 2000 / 1500 W, request on/off 90 / 15 %, wait on 0.5 °C after 900 s, partial requests off; Living room full by demand (92 %), Bedroom full after the wait, both with emitters of 1000 W (power 920 + 400 = 1320 W); sum 2.0 < 2.5: idle `too_weak` |

@@ -24,6 +24,7 @@ export const VT_SILENT: VtBoiler = {
   power: null,
   powerThreshold: null,
   powerUnit: "",
+  callers: null,
 };
 
 /** Versatile Thermostat's boiler with some parts said. */

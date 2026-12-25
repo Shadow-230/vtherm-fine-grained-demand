@@ -20,7 +20,7 @@ describe("the shared answers are described", () => {
   });
 
   it("the fixtures module holds every file of the folder and no other", () => {
-    expect(NAMES).toHaveLength(17);
+    expect(NAMES).toHaveLength(19);
   });
 });
 
@@ -155,8 +155,9 @@ describe.each(NAMES)("%s", (name) => {
       expect(asks, where).toBe(zone["rule"] !== "none" && zone["rule"] !== undefined && !unreadable);
       if (zone["state"] === "full") expect(["demand", "waited"], where).toContain(zone["rule"]);
       if (zone["state"] === "partial") expect(["partial_shortfall", "lasting_demand"], where).toContain(zone["rule"]);
-      // A zone that asks is counted, closed or of unknown opening; one that does not is quiet (or only its power counts).
-      if (asks) expect(["counted", "closed", "opening_unknown"], where).toContain(zone["role"]);
+      // A zone that asks is counted, closed, just opening or of unknown opening; one that does not is quiet (or only its power counts).
+      if (asks) expect(["counted", "closed", "opening", "opening_unknown"], where).toContain(zone["role"]);
+      if (zone["role"] === "opening") expect(asks, where).toBe(true);
       if (zone["role"] === "power_only") expect(zone["state"], where).toBe("none");
       // A zone waiting at all has been cooler than its setpoint by the wait threshold.
       const limits = answer(name)["limits"] as Record<string, number | null>;
@@ -179,5 +180,48 @@ describe.each(NAMES)("%s", (name) => {
       .filter((zone) => zone["role"] === "counted")
       .reduce((sum, zone) => sum + (zone["state"] === "full" ? 1 : 0.5) * (zone["alone"] === true ? 2 : 1), 0);
     expect(house.requests).toBeCloseTo(total, 2);
+  });
+
+  it("holds an idle reason that its zones and figures can give (plan G §17.3 and §17.4)", () => {
+    const a = one();
+    if (a["answer"] !== "idle" || a["house"] === null) return;
+    const readableAsking = zonesOf(name).filter((zone) => zone["role"] !== "unreadable" && (zone["state"] === "full" || zone["state"] === "partial"));
+    const requests = (a["house"] as { requests: number }).requests;
+    const callOn = (a["limits"] as Record<string, number>)["call_on"] as number;
+    if (a["reason"] === "no_requests") expect(readableAsking, "nothing asks").toEqual([]);
+    if (a["reason"] === "too_weak") {
+      expect(readableAsking.length, "something asks").toBeGreaterThan(0);
+      expect(requests, "what counts is not enough").toBeLessThan(callOn);
+      // Every zone that asks counts: the call is only too weak.
+      for (const zone of readableAsking) expect(zone["role"], String(zone["title"])).toBe("counted");
+    }
+    if (a["reason"] === "no_opening") {
+      expect(readableAsking.some((zone) => zone["role"] === "closed" || zone["role"] === "opening")).toBe(true);
+      expect(requests).toBeLessThan(callOn);
+    }
+  });
+
+  it("holds the role `opening` only for a zone that asks, and a reason that is not the heat", () => {
+    for (const zone of zonesOf(name).filter((one) => one["role"] === "opening")) {
+      expect(["full", "partial"], String(zone["title"])).toContain(zone["state"]);
+      expect(answer(name)["answer"]).not.toBe("heat");
+    }
+  });
+});
+
+describe("the fixtures of plan G §17.3 and §17.4", () => {
+  it("one has the reason too_weak and one a zone with the role opening, each in the README", () => {
+    expect(NAMES.filter((name) => answer(name)["reason"] === "too_weak").length).toBeGreaterThanOrEqual(1);
+    expect(NAMES.filter((name) => zonesOf(name).some((zone) => zone["role"] === "opening")).length).toBeGreaterThanOrEqual(1);
+    expect(readme).toContain("`too_weak`");
+    expect(readme).toContain("`opening`");
+  });
+
+  it("no answer says no_requests while a zone that can be read asks", () => {
+    for (const name of NAMES) {
+      if (answer(name)["reason"] !== "no_requests") continue;
+      const asking = zonesOf(name).filter((zone) => zone["role"] !== "unreadable" && (zone["state"] === "full" || zone["state"] === "partial"));
+      expect(asking, name).toEqual([]);
+    }
   });
 });

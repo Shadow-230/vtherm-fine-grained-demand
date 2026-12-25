@@ -463,3 +463,219 @@ describe("a widget that is removed", () => {
     expect(asked()).toBe(6);
   });
 });
+
+/** The attributes of one of Versatile Thermostat's climate entities. */
+function climateAttributes(name: unknown, counted: unknown, active: unknown, sleeping?: unknown): Record<string, unknown> {
+  return {
+    friendly_name: name,
+    configuration: { is_used_by_central_boiler: counted },
+    specific_states: { is_device_active: active, ...(sleeping === undefined ? {} : { is_sleeping: sleeping }) },
+  };
+}
+
+/** A plugin answering `name`, with climate entities in the state. */
+function houseWithClimates(name: FixtureName, patch: Answer, climates: Record<string, Record<string, unknown>>): FakeHass {
+  const { hass } = pluginAnswering(whole(name, patch));
+  for (const [entityId, attributes] of Object.entries(climates)) hass.setState(entityId, "heat", attributes);
+  return hass;
+}
+
+describe("the house widget: who calls when Versatile Thermostat decides", () => {
+  const TWO = {
+    "climate.b": climateAttributes("Living room", true, true),
+    "climate.a": climateAttributes("Bedroom", true, true),
+    "climate.c": climateAttributes("Hallway", true, false),
+    "climate.d": climateAttributes("Garage", false, true),
+    "climate.e": climateAttributes("Study", true, true, true),
+  };
+
+  it("names the thermostats that are heating, sorted, where Versatile Thermostat decides (English)", async () => {
+    const hass = houseWithClimates("defer-failed", {}, TWO);
+    const element = await show(HOUSE_TAG, houseProps(hass));
+    const text = drawn(element);
+    expect(text).toContain("Versatile Thermostat's own thresholds decide now");
+    expect(text).toContain("Heating now: Bedroom, Living room");
+    expect(text).not.toMatch(/Hallway|Garage|Study/);
+  });
+
+  it("the same in Polish", async () => {
+    const hass = houseWithClimates("defer-failed", {}, TWO);
+    const text = drawn(await show(HOUSE_TAG, houseProps(hass, { language: "pl" })));
+    expect(text).toContain("Teraz grzeją: Bedroom, Living room");
+    expect(text).not.toContain("Heating now");
+  });
+
+  it("says that no thermostat is heating, when none is", async () => {
+    const hass = houseWithClimates("defer-failed", {}, { "climate.c": climateAttributes("Hallway", true, false) });
+    expect(drawn(await show(HOUSE_TAG, houseProps(hass)))).toContain("No thermostat is heating now");
+    const pl = houseWithClimates("defer-failed", {}, { "climate.c": climateAttributes("Hallway", true, false) });
+    expect(drawn(await show(HOUSE_TAG, houseProps(pl, { language: "pl" })))).toContain("Teraz nie grzeje żaden termostat");
+  });
+
+  it("says nothing of who calls where no thermostat says it is counted", async () => {
+    const hass = houseWithClimates("defer-failed", {}, { "climate.other": { friendly_name: "Not VT's" } });
+    const text = drawn(await show(HOUSE_TAG, houseProps(hass)));
+    expect(text).toContain("Versatile Thermostat's own thresholds decide now");
+    expect(text).not.toMatch(/Heating now|No thermostat is heating now|Not VT's/);
+    const bare = createFakeHass();
+    bare.setWebSocketHandler(() => answerOf("defer-failed"));
+    expect(drawn(await show(HOUSE_TAG, houseProps(bare)))).not.toMatch(/Heating now|No thermostat is heating now/);
+  });
+
+  it("also where control is unsupported, and while the plugin is not running", async () => {
+    const hass = houseWithClimates("heat-requests", { control: "unsupported" }, TWO);
+    expect(drawn(await show(HOUSE_TAG, houseProps(hass)))).toContain("Heating now: Bedroom, Living room");
+    const off = createFakeHass();
+    off.setWebSocketHandler(() => {
+      throw { code: "not_running" };
+    });
+    for (const [entityId, attributes] of Object.entries(TWO)) off.setState(entityId, "heat", attributes);
+    expect(drawn(await show(HOUSE_TAG, houseProps(off)))).toContain("Heating now: Bedroom, Living room");
+  });
+
+  it("is never shown while the plugin decides", async () => {
+    for (const [name, patch] of [
+      ["heat-requests", {}],
+      ["idle-too-weak", {}],
+      ["idle-no-opening", {}],
+      ["heat-requests", { control: "waiting" }],
+      ["heat-control-taken", {}],
+      ["defer-failed", { control: "taken" }],
+      ["defer-failed", { control: "not_configured" }],
+    ] as [FixtureName, Answer][]) {
+      const hass = houseWithClimates(name, patch, TWO);
+      const text = drawn(await show(HOUSE_TAG, houseProps(hass)));
+      expect(text, `${name} ${JSON.stringify(patch)}`).not.toMatch(/Heating now|No thermostat is heating now/);
+    }
+  });
+
+  it("draws the names as text, never as markup", async () => {
+    const hass = houseWithClimates("defer-failed", {}, {
+      "climate.a": climateAttributes("<img src=x onerror=alert(1)>", true, true),
+      "climate.b": climateAttributes("<script>alert(1)</script>", true, true),
+      "climate.c": climateAttributes('" onmouseover="alert(1)', true, true),
+    });
+    const element = await show(HOUSE_TAG, houseProps(hass));
+    const root = element.shadowRoot as ShadowRoot;
+    expect(root.querySelector("img")).toBeNull();
+    expect(root.querySelector("script")).toBeNull();
+    expect(root.querySelector("[onmouseover]")).toBeNull();
+    expect(drawn(element)).toContain("<img src=x onerror=alert(1)>");
+    expect(drawn(element)).toContain("<script>alert(1)</script>");
+    expect(drawn(element)).toContain('" onmouseover="alert(1)');
+  });
+
+  it("draws again, asking nothing, when the list changes", async () => {
+    const { hass, asked } = pluginAnswering(whole("defer-failed"));
+    hass.setState("climate.a", "heat", climateAttributes("Bedroom", true, false));
+    hass.setState("climate.b", "heat", climateAttributes("Living room", true, false));
+    const element = await show(HOUSE_TAG, houseProps(hass));
+    expect(drawn(element)).toContain("No thermostat is heating now");
+    hass.setState("climate.a", "heat", climateAttributes("Bedroom", true, true));
+    (element as unknown as { hass: Hass }).hass = hass;
+    await settle(element);
+    expect(drawn(element)).toContain("Heating now: Bedroom");
+    expect(drawn(element)).not.toContain("No thermostat is heating now");
+    hass.setState("climate.b", "heat", climateAttributes("Living room", true, true));
+    (element as unknown as { hass: Hass }).hass = hass;
+    await settle(element);
+    expect(drawn(element)).toContain("Heating now: Bedroom, Living room");
+    hass.setState("climate.a", "heat", climateAttributes("Bedroom", true, true, true));
+    (element as unknown as { hass: Hass }).hass = hass;
+    await settle(element);
+    expect(drawn(element)).toContain("Heating now: Living room");
+    expect(drawn(element)).not.toContain("Bedroom");
+    expect(asked()).toBe(1);
+  });
+
+  it("draws nothing new, and asks nothing, while the list stays as it is", async () => {
+    const { hass, asked } = pluginAnswering(whole("defer-failed"));
+    hass.setState("climate.a", "heat", climateAttributes("Bedroom", true, true));
+    const element = await show(HOUSE_TAG, houseProps(hass));
+    const before = drawn(element);
+    for (let i = 0; i < 3; i += 1) (element as unknown as { hass: Hass }).hass = hass;
+    await settle(element);
+    expect(drawn(element)).toBe(before);
+    expect(asked()).toBe(1);
+  });
+
+  it("the line is gone again when the plugin starts deciding", async () => {
+    let name: FixtureName = "defer-failed";
+    const hass = createFakeHass();
+    hass.setWebSocketHandler(() => answerOf(name));
+    hass.setState("climate.a", "heat", climateAttributes("Bedroom", true, true));
+    vi.useFakeTimers();
+    const element = await show(HOUSE_TAG, houseProps(hass));
+    expect(drawn(element)).toContain("Heating now: Bedroom");
+    name = "heat-requests";
+    await vi.advanceTimersByTimeAsync(30_000);
+    await settle(element);
+    expect(drawn(element)).toContain("Heat needed");
+    expect(drawn(element)).not.toContain("Heating now");
+  });
+});
+
+describe.each(["en", "pl"])("the new codes of plan G §17, in both widgets (%s)", (language) => {
+  const en = language === "en";
+  const TOO_WEAK = en ? "Zones ask, but too weakly to call the boiler" : "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł";
+  const NO_OPENING = en
+    ? "Zones ask, but none is open, or not long enough yet"
+    : "Strefy proszą o ciepło, ale żadna nie jest otwarta albo jest otwarta zbyt krótko";
+  const OPENING_ASKS = en
+    ? "Asks, its valve has just opened: counts after a short delay"
+    : "Prosi o ciepło, zawór dopiero się otworzył: policzy się po krótkiej chwili";
+  const OPENING_LIST = en ? "Not counted yet, because their valve has just opened" : "Jeszcze nie liczą się, bo zawór dopiero się otworzył";
+  const UNKNOWN_ROLE = en ? "This page does not know how this zone counts" : "Ta strona nie wie, jak liczy się ta strefa";
+
+  it("the house widget: too_weak is said as it is, as a warning, not as 'no heat needed'", async () => {
+    const { hass } = pluginAnswering(whole("idle-too-weak"));
+    const element = await show(HOUSE_TAG, houseProps(hass, { language }));
+    const text = drawn(element);
+    expect(text).toContain(TOO_WEAK);
+    expect(text).toContain(en ? "The boiler is not called" : "Kocioł nie jest wzywany");
+    expect(text).not.toMatch(/No heat needed|Ciepło niepotrzebne|No zone asks for heat|Żadna strefa nie prosi/);
+    expect(element.shadowRoot?.querySelector(".line.head.warning")).not.toBeNull();
+    expect(text).toContain(en ? "Zones that count: 3 of 3" : "Strefy, które się liczą: 3 z 3");
+  });
+
+  it("the house widget: a zone whose valve has just opened is listed as not counted yet", async () => {
+    const { hass } = pluginAnswering(whole("idle-opening"));
+    const text = drawn(await show(HOUSE_TAG, houseProps(hass, { language })));
+    expect(text).toContain(NO_OPENING);
+    expect(text).toContain(`${OPENING_LIST}: Living room`);
+    expect(text).toContain(en ? "Not counted, because closed: Bedroom" : "Nie liczą się, bo są zamknięte: Bedroom");
+    expect(text).not.toMatch(/\{\w*\}|dashboard\./);
+  });
+
+  it("the zone widget: a zone whose valve has just opened says that it asks, and counts after a short delay", async () => {
+    const { hass } = pluginAnswering(whole("idle-opening"));
+    const text = drawn(await show(ZONE_TAG, zoneProps(hass, "entry-living", { language })));
+    expect(text).toContain(OPENING_ASKS);
+    expect(text).not.toContain(UNKNOWN_ROLE);
+    expect(text).not.toMatch(/closed|zamknięta/);
+  });
+
+  it("the zone widget: a zone in a house that is too weak is worded as an ordinary zone that asks", async () => {
+    const { hass } = pluginAnswering(whole("idle-too-weak"));
+    const text = drawn(await show(ZONE_TAG, zoneProps(hass, "entry-living", { language })));
+    expect(text).toContain(en ? "Yes, it asks for heat" : "Tak, prosi o ciepło");
+  });
+
+  it("the zone widget: a role it does not know is never said to ask", async () => {
+    const rows = answerOf("heat-requests")["zones"] as Record<string, unknown>[];
+    Object.assign(rows[0] as object, { role: "from_the_future" });
+    const { hass } = pluginAnswering(() => answerOf("heat-requests", { zones: rows }));
+    const text = drawn(await show(ZONE_TAG, zoneProps(hass, "entry-living", { language })));
+    expect(text).toContain(UNKNOWN_ROLE);
+    expect(text).not.toMatch(/Yes, it asks|It asks|Tak, prosi|Prosi, ale/);
+  });
+
+  it("the house widget: a role it does not know is listed nowhere and no reason is invented", async () => {
+    const rows = answerOf("idle-opening")["zones"] as Record<string, unknown>[];
+    Object.assign(rows[0] as object, { role: "from_the_future" });
+    const { hass } = pluginAnswering(() => answerOf("idle-opening", { zones: rows }));
+    const text = drawn(await show(HOUSE_TAG, houseProps(hass, { language })));
+    expect(text).not.toContain(OPENING_LIST);
+    expect(text).not.toMatch(/from_the_future/);
+  });
+});

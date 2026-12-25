@@ -1,0 +1,33 @@
+{
+  "answer": "idle",
+  "reason": "too_weak",
+  "control": "active",
+  "unit": "°C",
+  "zones": [
+    {
+      "id": "entry-living", "title": "Living room",
+      "state": "full", "role": "counted", "rule": "demand", "blocked": null, "problem": null,
+      "alone": false, "demand": 97, "shortfall": 1.2, "waiting_min": 5
+    },
+    {
+      "id": "entry-bedroom", "title": "Bedroom",
+      "state": "full", "role": "counted", "rule": "waited", "blocked": null, "problem": null,
+      "alone": false, "demand": 40, "shortfall": 0.6, "waiting_min": 12
+    },
+    {
+      "id": "entry-hallway", "title": "Hallway",
+      "state": "partial", "role": "counted", "rule": "partial_shortfall", "blocked": null, "problem": null,
+      "alone": false, "demand": 30, "shortfall": 0.4, "waiting_min": 4
+    }
+  ],
+  "others": [],
+  "issues": [],
+  "house": {"requests": 2.5, "power_w": null},
+  "limits": {
+    "call_on": 3.0, "call_off": 1.0,
+    "power_on_w": null, "power_off_w": null,
+    "demand_on": 95, "demand_off": 10,
+    "wait_on": 0.3, "wait_min": 10,
+    "partial_on": 0.25
+  }
+}

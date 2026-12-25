@@ -1,6 +1,6 @@
 {
   "answer": "idle",
-  "reason": "no_requests",
+  "reason": "too_weak",
   "control": "active",
   "unit": "°C",
   "zones": [

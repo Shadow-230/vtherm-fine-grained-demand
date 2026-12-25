@@ -402,3 +402,84 @@ describe.each(LANGUAGES)("no raw key, no {placeholder} (%s)", (language) => {
     }
   });
 });
+
+describe.each(LANGUAGES)("the role `opening` and a role this page does not know (%s)", (language) => {
+  const say = (words: Words) => words[language];
+  const OPENING: Words = {
+    en: "Asks, its valve has just opened: counts after a short delay",
+    pl: "Prosi o ciepło, zawór dopiero się otworzył: policzy się po krótkiej chwili",
+  };
+  const UNKNOWN: Words = { en: "This page does not know how this zone counts", pl: "Ta strona nie wie, jak liczy się ta strefa" };
+  const ASKS = /^(Yes, it asks|It asks|Tak, prosi|Prosi, ale)/;
+
+  it("a zone that asks and whose valve has just opened: it asks, counts after a short delay, with its rule", () => {
+    const card = zone("idle-opening", "Living room", {}, language);
+    expect(card.head.text).toBe(say(OPENING));
+    expect(card.head.tone).toBe("idle");
+    expect(card.why).toEqual([say({ en: "High demand", pl: "Wysokie zapotrzebowanie" })]);
+    expect(card.limits).toHaveLength(2);
+  });
+
+  it("is not told apart from a zone that is closed", () => {
+    const opening = zone("idle-opening", "Living room", {}, language).head.text;
+    const closed = zone("idle-opening", "Bedroom", {}, language).head.text;
+    expect(opening).not.toBe(closed);
+    expect(closed).toBe(say({ en: "It asks, but does not count: it is closed", pl: "Prosi, ale się nie liczy: jest zamknięta" }));
+  });
+
+  it("says nothing of a closed or an unknown opening", () => {
+    const text = zone("idle-opening", "Living room", {}, language).head.text;
+    expect(text).not.toMatch(/closed|zamknięta|not known|nie wiadomo/);
+  });
+
+  it("keeps the grey line where the plugin does not decide", () => {
+    expect(zone("idle-opening", "Living room", {}, language, { control: "taken" }).note).not.toBeNull();
+    expect(zone("idle-opening", "Living room", {}, language).note).toBeNull();
+  });
+
+  it("opening without a request does not say it asks", () => {
+    const card = zone("idle-opening", "Living room", { state: "none", rule: "none" }, language);
+    expect(card.head.text).not.toBe(say(OPENING));
+    expect(card.head.text).not.toMatch(ASKS);
+  });
+
+  it.each<[string, unknown]>([
+    ["a code of the future", "from_the_future"],
+    ["an empty text", ""],
+    ["null", null],
+    ["a number", 5],
+    ["a list", ["counted"]],
+    ["a code of the right words, wrong case", "Counted"],
+  ])("a role that is %s: the general text, never 'asks'", (_label, role) => {
+    for (const state of ["full", "partial"]) {
+      const card = zone("heat-requests", "Living room", { role, state }, language);
+      expect(card.head.text).toBe(say(UNKNOWN));
+      expect(card.head.text).not.toMatch(ASKS);
+      expect(card.head.tone).toBe("unknown");
+      expect(card.why).toEqual([]);
+      expect(card.limits).toEqual([]);
+    }
+  });
+
+  it("a role it does not know, with the plugin not deciding: the general text and the grey line", () => {
+    const card = zone("heat-requests", "Living room", { role: "from_the_future" }, language, { control: "taken" });
+    expect(card.head.text).toBe(say(UNKNOWN));
+    expect(card.note).not.toBeNull();
+  });
+
+  it("the known roles never get the general text", () => {
+    for (const role of ["counted", "power_only", "closed", "opening", "opening_unknown", "quiet"]) {
+      for (const state of ["none", "partial", "full"]) {
+        const card = zone("heat-requests", "Living room", { role, state }, language);
+        expect(card.head.text, `${role} ${state}`).not.toBe(say(UNKNOWN));
+      }
+    }
+  });
+
+  it("a zone that cannot be read, or is skipped, is worded before the role is looked at", () => {
+    const unreadable = zone("heat-requests", "Living room", { role: "unreadable", state: null }, language);
+    expect(unreadable.head.text).toBe(say({ en: "Not known now", pl: "Teraz nie wiadomo" }));
+    const skipped = zone("heat-requests", "Living room", { role: "from_the_future", state: "skipped", blocked: "zone_off" }, language);
+    expect(skipped.head.text).toBe(say({ en: "No: the zone is off", pl: "Nie: strefa jest wyłączona" }));
+  });
+});

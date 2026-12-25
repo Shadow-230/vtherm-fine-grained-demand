@@ -38,10 +38,10 @@ export const CASE_NAMES = Object.keys(CASES);
 /** The words each case must show in each language (a few, not the whole screen). */
 export const EXPECTED = {
   asking: { house: { en: ["Heat needed", "Zones that count: 3 of 5", "Cannot be read: Study"], pl: ["Ciepło potrzebne", "Strefy, które się liczą: 3 z 5", "Nie da się odczytać: Study"] }, zone: { en: ["Yes, it asks for heat"], pl: ["Tak, prosi o ciepło"] } },
-  no_answer: { house: { en: ["No answer now", "Versatile Thermostat's own thresholds decide now"], pl: ["Teraz brak odpowiedzi", "Teraz decydują progi Versatile Thermostat"] }, zone: { en: ["Not known now"], pl: ["Teraz nie wiadomo"] } },
+  no_answer: { house: { en: ["No answer now", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Teraz brak odpowiedzi", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["Not known now"], pl: ["Teraz nie wiadomo"] } },
   not_counted: { house: { en: ["Heat needed"], pl: ["Ciepło potrzebne"] }, zone: { en: ["does not count this thermostat"], pl: ["nie liczy tego termostatu"] } },
   many: { house: { en: ["Heat needed", "Zones that count: 12 of 20"], pl: ["Ciepło potrzebne", "Strefy, które się liczą: 12 z 20"] }, zone: { en: ["Yes, it asks for heat"], pl: ["Tak, prosi o ciepło"] } },
-  not_running: { house: { en: ["The plugin is not running", "Versatile Thermostat's own thresholds decide now"], pl: ["Wtyczka nie działa", "Teraz decydują progi Versatile Thermostat"] }, zone: { en: ["The plugin is not running"], pl: ["Wtyczka nie działa"] } },
+  not_running: { house: { en: ["The plugin is not running", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Wtyczka nie działa", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["The plugin is not running"], pl: ["Wtyczka nie działa"] } },
 };
 
 const LONG = [

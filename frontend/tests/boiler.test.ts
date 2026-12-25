@@ -22,6 +22,7 @@ const NOTHING = {
   power: null,
   powerThreshold: null,
   powerUnit: "",
+  callers: null,
 };
 
 interface Setup {
@@ -84,6 +85,7 @@ describe("vtBoiler, what Versatile Thermostat says", () => {
       power: 1800.5,
       powerThreshold: 1500,
       powerUnit: "W",
+      callers: null,
     });
   });
 
@@ -280,5 +282,254 @@ describe("vtBoiler never throws", () => {
     expect(() => vtBoiler(broken, CENTRAL)).not.toThrow();
     const result = vtBoiler(broken, CENTRAL);
     expect(["on", "off", "unknown"]).toContain(result.state);
+  });
+});
+
+// Who calls when Versatile Thermostat decides (plan H §15.7): the thermostats its central boiler counts
+// as heating now, read from the attributes of its climate entities.
+interface Thermostat {
+  name?: unknown;
+  counted?: unknown;
+  active?: unknown;
+  sleeping?: unknown;
+}
+
+/** The attributes of one of Versatile Thermostat's climate entities. An `undefined` part is left out. */
+function climate(one: Thermostat = {}): Record<string, unknown> {
+  const attributes: Record<string, unknown> = {};
+  if (one.name !== undefined) attributes["friendly_name"] = one.name;
+  const configuration: Record<string, unknown> = {};
+  if (one.counted !== undefined) configuration["is_used_by_central_boiler"] = one.counted;
+  attributes["configuration"] = configuration;
+  const specific: Record<string, unknown> = {};
+  if (one.active !== undefined) specific["is_device_active"] = one.active;
+  if (one.sleeping !== undefined) specific["is_sleeping"] = one.sleeping;
+  attributes["specific_states"] = specific;
+  return attributes;
+}
+
+/** A Home Assistant with these climate entities (by id) and nothing else. */
+function climates(entities: Record<string, Record<string, unknown>>): FakeHass {
+  const hass = createFakeHass();
+  for (const [entityId, attributes] of Object.entries(entities)) hass.setState(entityId, "heat", attributes);
+  return hass;
+}
+
+const HEATING: Thermostat = { counted: true, active: true };
+
+describe("vtBoiler, who calls when Versatile Thermostat decides", () => {
+  it("names a thermostat that its central boiler counts, that is active and not asleep", () => {
+    const hass = climates({ "climate.a": climate({ ...HEATING, name: "Living room" }) });
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual(["Living room"]);
+  });
+
+  it("names them sorted by name, whatever the order of the states", () => {
+    const hass = climates({
+      "climate.z": climate({ ...HEATING, name: "Study" }),
+      "climate.a": climate({ ...HEATING, name: "Bedroom" }),
+      "climate.m": climate({ ...HEATING, name: "Attic" }),
+    });
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual(["Attic", "Bedroom", "Study"]);
+  });
+
+  it("sorts by the name, not by the entity id", () => {
+    const hass = climates({
+      "climate.a": climate({ ...HEATING, name: "Zeta" }),
+      "climate.z": climate({ ...HEATING, name: "Alpha" }),
+    });
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual(["Alpha", "Zeta"]);
+  });
+
+  it("uses the entity id where there is no friendly name", () => {
+    const hass = climates({ "climate.no_name": climate(HEATING) });
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual(["climate.no_name"]);
+  });
+
+  it.each<[string, unknown]>([
+    ["a number", 5],
+    ["null", null],
+    ["a list", ["Living room"]],
+    ["an object", { name: "x" }],
+    ["an empty text", ""],
+  ])("uses the entity id where the friendly name is %s", (_label, name) => {
+    const hass = climates({ "climate.odd": climate({ ...HEATING, name }) });
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual(["climate.odd"]);
+  });
+
+  it("an empty list when thermostats are known but none is heating", () => {
+    const hass = climates({
+      "climate.a": climate({ counted: true, active: false, name: "Living room" }),
+      "climate.b": climate({ counted: true, active: false, name: "Bedroom" }),
+    });
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual([]);
+  });
+
+  it("does not name a thermostat the central boiler does not count, and an empty list is still known", () => {
+    const hass = climates({ "climate.a": climate({ counted: false, active: true, name: "Garage" }) });
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual([]);
+  });
+
+  it("does not name one that is not active", () => {
+    const hass = climates({
+      "climate.a": climate({ counted: true, active: false, name: "Quiet" }),
+      "climate.b": climate({ counted: true, name: "Active unknown" }),
+      "climate.c": climate({ ...HEATING, name: "Heating" }),
+    });
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual(["Heating"]);
+  });
+
+  it("does not name one that is asleep, and does when it is not", () => {
+    const hass = climates({
+      "climate.a": climate({ ...HEATING, sleeping: true, name: "Asleep" }),
+      "climate.b": climate({ ...HEATING, sleeping: false, name: "Awake" }),
+      "climate.c": climate({ ...HEATING, name: "Never said" }),
+    });
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual(["Awake", "Never said"]);
+  });
+
+  it("does not take an entity that is not a climate, whatever its attributes say", () => {
+    const hass = climates({
+      "sensor.a": climate({ ...HEATING, name: "A sensor" }),
+      "switch.b": climate({ ...HEATING, name: "A switch" }),
+      "climate_x.c": climate({ ...HEATING, name: "Almost a climate" }),
+      "climate.d": climate({ ...HEATING, name: "A climate" }),
+    });
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual(["A climate"]);
+  });
+
+  it("a climate that is not Versatile Thermostat's (no such attributes) is not counted and not known", () => {
+    const hass = climates({ "climate.other": { friendly_name: "Not VT's", hvac_action: "heating" } });
+    expect(vtBoiler(hass, CENTRAL).callers).toBeNull();
+  });
+
+  it("a climate that is not Versatile Thermostat's does not hide the ones that are", () => {
+    const hass = climates({
+      "climate.other": { friendly_name: "Not VT's", hvac_action: "heating" },
+      "climate.vt": climate({ ...HEATING, name: "Bedroom" }),
+    });
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual(["Bedroom"]);
+  });
+
+  it("nothing to go by: null with no states, with no climate and with climates that say nothing of the boiler", () => {
+    expect(vtBoiler(createFakeHass(), CENTRAL).callers).toBeNull();
+    expect(vtBoiler(climates({ "sensor.a": climate(HEATING) }), CENTRAL).callers).toBeNull();
+    expect(vtBoiler(climates({ "climate.a": {} }), CENTRAL).callers).toBeNull();
+    expect(vtBoiler(climates({ "climate.a": { configuration: {}, specific_states: { is_device_active: true } } }), CENTRAL).callers).toBeNull();
+  });
+
+  it("is null, not an empty list, when nothing says whether a thermostat is counted", () => {
+    const hass = climates({ "climate.a": { friendly_name: "A", specific_states: { is_device_active: true } } });
+    expect(vtBoiler(hass, CENTRAL).callers).toBeNull();
+  });
+
+  it.each<[string, unknown]>([
+    ["a text", "true"],
+    ["1", 1],
+    ["null", null],
+    ["a list", [true]],
+  ])("does not count a thermostat whose 'counted' is %s", (_label, counted) => {
+    const hass = climates({ "climate.a": climate({ counted, active: true, name: "Odd" }) });
+    expect(vtBoiler(hass, CENTRAL).callers ?? []).toEqual([]);
+  });
+
+  it.each<[string, unknown]>([
+    ["a text", "true"],
+    ["1", 1],
+    ["null", null],
+    ["a list", [true]],
+  ])("does not take 'active' that is %s for active", (_label, active) => {
+    const hass = climates({ "climate.a": climate({ counted: true, active, name: "Odd" }) });
+    expect(vtBoiler(hass, CENTRAL).callers ?? []).toEqual([]);
+  });
+
+  it.each<[string, unknown]>([
+    ["a text", "true"],
+    ["1", 1],
+    ["null", null],
+  ])("does not take 'asleep' that is %s for asleep (only a true says so)", (_label, sleeping) => {
+    const hass = climates({ "climate.a": climate({ ...HEATING, sleeping, name: "Odd" }) });
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual(["Odd"]);
+  });
+
+  it("keeps a name as it is: markup is text for the widget to draw as text", () => {
+    const hass = climates({
+      "climate.a": climate({ ...HEATING, name: "<img src=x onerror=alert(1)>" }),
+      "climate.b": climate({ ...HEATING, name: "<b>bold</b> & {braces}" }),
+    });
+    const callers = vtBoiler(hass, CENTRAL).callers;
+    expect(callers).toHaveLength(2);
+    expect(callers).toContain("<img src=x onerror=alert(1)>");
+    expect(callers).toContain("<b>bold</b> & {braces}");
+  });
+
+  it("follows the entities when they change", () => {
+    const hass = climates({
+      "climate.a": climate({ counted: true, active: false, name: "Bedroom" }),
+      "climate.b": climate({ counted: true, active: false, name: "Attic" }),
+    });
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual([]);
+    hass.setState("climate.a", "heat", climate({ ...HEATING, name: "Bedroom" }));
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual(["Bedroom"]);
+    hass.setState("climate.b", "heat", climate({ ...HEATING, name: "Attic" }));
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual(["Attic", "Bedroom"]);
+    hass.setState("climate.a", "heat", climate({ ...HEATING, sleeping: true, name: "Bedroom" }));
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual(["Attic"]);
+  });
+
+  it("does not depend on the boiler's own entities", () => {
+    const hass = hassWith({ boiler: "on", attributes: manager() });
+    hass.setState("climate.a", "heat", climate({ ...HEATING, name: "Bedroom" }));
+    expect(vtBoiler(hass, CENTRAL)).toMatchObject({ state: "on", callers: ["Bedroom"] });
+  });
+
+  it("a thermostat's own state ('off', 'unavailable') does not decide: the attributes do", () => {
+    const hass = createFakeHass();
+    hass.setState("climate.a", "unavailable", climate({ ...HEATING, name: "Gone" }));
+    hass.setState("climate.b", "off", climate({ ...HEATING, name: "Off" }));
+    const callers = vtBoiler(hass, CENTRAL).callers;
+    expect(callers).not.toBeNull();
+    expect(callers).toBeInstanceOf(Array);
+  });
+
+  it.each<[string, (hass: FakeHass) => Record<string, unknown>]>([
+    ["a state is null", () => ({ "climate.a": null })],
+    ["a state is a text", () => ({ "climate.a": "heat" })],
+    ["attributes are null", () => ({ "climate.a": { state: "heat", attributes: null } })],
+    ["attributes are a text", () => ({ "climate.a": { state: "heat", attributes: "x" } })],
+    ["attributes are a list", () => ({ "climate.a": { state: "heat", attributes: [1] } })],
+    ["configuration is a text", () => ({ "climate.a": { state: "heat", attributes: { configuration: "x" } } })],
+    ["configuration is a list", () => ({ "climate.a": { state: "heat", attributes: { configuration: [true] } } })],
+    [
+      "specific_states is null",
+      () => ({ "climate.a": { state: "heat", attributes: { configuration: { is_used_by_central_boiler: true }, specific_states: null } } }),
+    ],
+    [
+      "specific_states is a number",
+      () => ({ "climate.a": { state: "heat", attributes: { configuration: { is_used_by_central_boiler: true }, specific_states: 3 } } }),
+    ],
+  ])("never throws when %s, and names nobody from it", (_label, states) => {
+    const base = createFakeHass();
+    const broken = { ...base, states: states(base) } as unknown as Hass;
+    expect(() => vtBoiler(broken, CENTRAL)).not.toThrow();
+    expect(vtBoiler(broken, CENTRAL).callers ?? []).toEqual([]);
+  });
+
+  it("never throws when the states are not an object, and knows nobody", () => {
+    for (const states of [null, "x", 3, [], undefined]) {
+      const broken = { ...createFakeHass(), states } as unknown as Hass;
+      expect(() => vtBoiler(broken, CENTRAL)).not.toThrow();
+      expect(vtBoiler(broken, CENTRAL).callers).toBeNull();
+    }
+  });
+
+  it("a broken thermostat does not hide the others", () => {
+    const base = createFakeHass();
+    const states = {
+      "climate.broken": null,
+      "climate.also": { state: "heat", attributes: { configuration: "x" } },
+      "climate.good": { state: "heat", attributes: climate({ ...HEATING, name: "Good" }) },
+    };
+    const broken = { ...base, states } as unknown as Hass;
+    expect(vtBoiler(broken, CENTRAL).callers).toEqual(["Good"]);
   });
 });
