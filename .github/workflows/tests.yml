@@ -16,26 +16,30 @@
 # tree (the artifact full-set-<tree>, kept 7 days), and a later run on the same tree — the push
 # after a merge, the pull request from qas into main — confirms: each job installs its packages as
 # always and skips its lint, types and tests only where it installed the very packages the marked
-# run tested with. Any doubt runs the tests. The owner's repository variable
-# CI_FULL_SET_EVERYWHERE, set to true, runs the full set everywhere, with no marker.
+# run tested with; the dashboard tiles' two jobs skip theirs on the marker. Any doubt runs the
+# tests. The owner's repository variable CI_FULL_SET_EVERYWHERE, set to true, runs the full set
+# everywhere, with no marker.
 #
-# The early warnings (newest vtherm_api; newest VT release) tell of a change upstream, not of
-# ours: a small job compares the newest releases with the pins, and each early warning runs where
-# its own differs — on a pull request into main, on a run that found a marker, and by hand; every
-# one on the weekly schedule, which GitHub runs from the default branch, main, and by hand with
-# early_warnings set to always. The tests run on every CPU (pytest-xdist). Actions are pinned to
-# full commits; the comment names the version.
-# The tests are split across jobs side by side: for each Home Assistant version, the lint, types
-# and core tests, and every other test dealt into equal parts — part K of N takes every N-th test
-# (--part K/N, tests/parts.py). The parts are those of PARTS in scripts/ci_select.py: no command
-# here writes their number — each part asks the script for its K/N (split) and hands on a record of
-# what it collected and what it kept, and the gathering passes only where the records are of that N
-# and add up to every test, once (the simulator's slow runs are left out: pyproject.toml). Then a
-# job per version gathers the parts' coverage and checks every module's floor, and the one job the
-# rulesets require, "Tests – full set", reports the whole (the two jobs per version carry names no
-# ruleset requires). Each part lists its slowest tests.
-# The two early warnings run every test in the same parts, side by side, and each checks its own
-# record.
+# The early warnings (newest vtherm_api; newest VT release; newest VTherm Dashboard SDK) tell of a
+# change upstream, not of ours: a small job compares the newest releases with the pins, and each
+# early warning runs where its own differs — on a pull request into main, on a run that found a
+# marker, and by hand; every one on the weekly schedule, which GitHub runs from the default branch,
+# main, and by hand with early_warnings set to always. The tests run on every CPU (pytest-xdist).
+# Actions are pinned to full commits; the comment names the version. The tests are split across jobs
+# side by side: for each Home Assistant version, the lint, types and core tests, and every other
+# test dealt into equal parts — part K of N takes every N-th test (--part K/N, tests/parts.py). The
+# parts are those of PARTS in scripts/ci_select.py: no command here writes their number — each part
+# asks the script for its K/N (split) and hands on a record of what it collected and what it kept,
+# and the gathering passes only where the records are of that N and add up to every test, once (the
+# simulator's slow runs are left out: pyproject.toml). Then a job per version gathers the parts'
+# coverage and checks every module's floor, and the one job the rulesets require, "Tests – full
+# set", reports the whole (the two jobs per version carry names no ruleset requires). Each part
+# lists its slowest tests. The two early warnings that run every test run them in the same parts,
+# side by side, and each checks its own record. The tiles in the VTherm Dashboard have a job of
+# their own — their tests, their types, and the module beside the plugin exactly as its source
+# builds it — and one in a browser: the plugin in the real VTherm Dashboard, the release
+# scripts/bootstrap_dashboard.sh names, fetched on GitHub's servers by its SHA-256, in headless
+# Chromium, the screenshots kept with the run. The required job waits for both.
 name: Tests
 
 on:
@@ -281,6 +285,114 @@ jobs:
           overwrite: true
           retention-days: 1
 
+  # The dashboard's tiles: their tests, their types (the build checks them first), and the module
+  # committed beside the plugin, which HACS installs, the same as its source builds it. Its packages
+  # come from the lock file with its checksums, part of the tree, so on an accepted marker every
+  # step but the first is skipped.
+  page:
+    name: The dashboard's tiles
+    needs: select
+    if: needs.select.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Passed in full by an earlier run
+        if: needs.select.outputs.marker_ok == 'true'
+        working-directory: ${{ github.workspace }}
+        env:
+          MARKER_RUN: ${{ needs.select.outputs.marker_run }}
+          EVIDENCE: ${{ needs.select.outputs.marker_evidence_date }}
+        run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$MARKER_RUN"
+          said="This exact code passed in full in run [$MARKER_RUN]($run), tested $EVIDENCE:"
+          echo "$said not run again here." | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.select.outputs.marker_ok != 'true'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: needs.select.outputs.marker_ok != 'true'
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Packages, as the lock file pins them
+        if: needs.select.outputs.marker_ok != 'true'
+        run: npm ci
+      - name: Tests
+        if: needs.select.outputs.marker_ok != 'true'
+        run: npm test
+      - name: Build
+        if: needs.select.outputs.marker_ok != 'true'
+        run: npm run build
+      - name: The committed module is the one its source builds
+        if: needs.select.outputs.marker_ok != 'true'
+        run: |
+          changed="$(git status --porcelain -- ../custom_components/vtherm_fine_grained_demand/frontend)"
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            echo "Build the module (npm run build in frontend/) and commit its files." >&2
+            exit 1
+          fi
+
+  # The tiles in the real VTherm Dashboard: the browser of the Playwright the lock file pins, the
+  # dashboard's release checked against its SHA-256 (scripts/bootstrap_dashboard.sh); a suite that
+  # cannot run fails here (E2E_REQUIRED). On an accepted marker every step but the first is
+  # skipped, as in the page's job.
+  browser:
+    name: The dashboard's tiles in a browser
+    needs: select
+    if: needs.select.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Passed in full by an earlier run
+        if: needs.select.outputs.marker_ok == 'true'
+        working-directory: ${{ github.workspace }}
+        env:
+          MARKER_RUN: ${{ needs.select.outputs.marker_run }}
+          EVIDENCE: ${{ needs.select.outputs.marker_evidence_date }}
+        run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$MARKER_RUN"
+          said="This exact code passed in full in run [$MARKER_RUN]($run), tested $EVIDENCE:"
+          echo "$said not run again here." | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.select.outputs.marker_ok != 'true'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: needs.select.outputs.marker_ok != 'true'
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Packages, as the lock file pins them
+        if: needs.select.outputs.marker_ok != 'true'
+        run: npm ci
+      - name: Chromium, for the pinned Playwright
+        if: needs.select.outputs.marker_ok != 'true'
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: The VTherm Dashboard's release, checked against its SHA-256
+        if: needs.select.outputs.marker_ok != 'true'
+        run: ../scripts/bootstrap_dashboard.sh
+      - name: Build
+        if: needs.select.outputs.marker_ok != 'true'
+        run: npm run build
+      - name: The tiles in the dashboard, in the browser
+        if: needs.select.outputs.marker_ok != 'true'
+        run: E2E_REQUIRED=1 npm run e2e
+      - name: Screenshots
+        if: always() && needs.select.outputs.marker_ok != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshots
+          path: .tmp/pictures/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
+
   # The documents' tests: the one job that tests in a run whose change is documents alone
   # — a pull request into qas, or the push after its merge. Its list is DOCUMENT_TESTS in
   # scripts/ci_select.py, which the script checks before a test starts: a list it cannot vouch
@@ -314,8 +426,8 @@ jobs:
 
   # The two jobs per Home Assistant version. No ruleset requires them by name (the
   # rulesets require "Tests – full set", below, which needs both). Each fails first unless the
-  # selection ran through and, with run, the parts all succeeded: the parts' files alone never
-  # pass it, as a file can outlive a failed attempt. Then, by the files
+  # selection ran through and, with run, the parts, the page and the browser all succeeded: the
+  # parts' files alone never pass it, as a file can outlive a failed attempt. Then, by the files
   # of its version's parts: all tested, their records adding up to every test once — every
   # module at least 95 % with branches over them all, the config and options flows 100 %;
   # all confirmed — passed, where each names the accepted marker's run and this version's
@@ -323,7 +435,7 @@ jobs:
   # changed during the run, re-run all jobs.
   tests:
     name: ${{ matrix.label }}
-    needs: [select, parts]
+    needs: [select, parts, page, browser]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -367,13 +479,16 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           PARTS: ${{ needs.parts.result }}
+          PAGE: ${{ needs.page.result }}
+          BROWSER: ${{ needs.browser.result }}
           MARKER_OK: ${{ needs.select.outputs.marker_ok }}
           MARKER_RUN: ${{ needs.select.outputs.marker_run }}
           MARKER_DIGEST_HA: ${{ needs.select.outputs.digest_ha }}
           MARKER_DIGEST_HA_MINIMUM: ${{ needs.select.outputs.digest_ha_minimum }}
         run: |
           python3 scripts/ci_select.py gather --group="$GROUP" --dir=.tmp/parts \
-            --parts-result="$PARTS" >> "$GITHUB_OUTPUT"
+            --parts-result="$PARTS" --page-result="$PAGE" --browser-result="$BROWSER" \
+            >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         if: steps.gather.outputs.case == 'tested'
         with:
@@ -410,12 +525,12 @@ jobs:
           PY
 
   # The one check the rulesets require: the full set on both Home Assistant versions with their
-  # floors — or, for documents alone, the documents' tests (for pictures alone, nothing) — or the
-  # refusal. It reads every job's own result, the parts' too, and passes only where each is
-  # success; for documents alone, only where the documents' tests are.
+  # floors, the dashboard's tiles and the browser — or, for documents alone, the documents' tests
+  # (for pictures alone, nothing) — or the refusal. It reads every job's own result, the parts' too,
+  # and passes only where each is success; for documents alone, only where the documents' tests are.
   full-set:
     name: "Tests – full set"
-    needs: [select, parts, documents, tests]
+    needs: [select, parts, page, browser, documents, tests]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -439,25 +554,29 @@ jobs:
           REFUSED: ${{ needs.select.outputs.refused }}
           RUN: ${{ needs.select.outputs.run }}
           PARTS: ${{ needs.parts.result }}
+          PAGE: ${{ needs.page.result }}
+          BROWSER: ${{ needs.browser.result }}
           DOCUMENTS_RESULT: ${{ needs.documents.result }}
           # One result for the two jobs per version: success only where both are.
           VERSIONS: ${{ needs.tests.result }}
         run: |
           python3 scripts/ci_select.py verdict --selection-result="$SELECTION" \
             --documents-only="$DOCUMENTS_ONLY" --documents="$DOCUMENTS" \
-            --refused="$REFUSED" --run="$RUN" --parts-result="$PARTS" \
+            --refused="$REFUSED" --run="$RUN" \
+            --parts-result="$PARTS" --page-result="$PAGE" --browser-result="$BROWSER" \
             --documents-result="$DOCUMENTS_RESULT" \
             --ha-result="$VERSIONS" --ha-minimum-result="$VERSIONS"
 
   # The marker a later run on this exact tree confirms by: written only where every Python
   # job tested and passed in this run — none confirmed —, each version's parts installed the
   # same packages and their records add up, and every job above succeeded. It carries each
-  # version's packages and the evidence date: this run's, or the accepted marker's
-  # where one was accepted, so 7 days never begin anew on another run's word. No marker is a cost,
-  # never a failure: the summary says why. Nothing here waits for the early warnings.
+  # version's packages and the evidence date: this run's where the page's jobs tested too, the
+  # accepted marker's where they confirmed on it, so 7 days never begin anew for what was only
+  # confirmed. No marker is a cost, never a failure: the summary says why. Nothing here waits for
+  # the early warnings.
   marker:
     name: Full set passed
-    needs: [select, parts, tests, full-set]
+    needs: [select, parts, page, browser, tests, full-set]
     if: >-
       ${{ !cancelled() && needs.select.outputs.run == 'true' && needs.parts.result == 'success'
       && needs.full-set.result == 'success' }}
@@ -484,6 +603,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           STARTED: ${{ needs.select.outputs.started }}
           PARTS: ${{ needs.parts.result }}
+          PAGE: ${{ needs.page.result }}
+          BROWSER: ${{ needs.browser.result }}
           VERSIONS: ${{ needs.tests.result }}
           VERDICT: ${{ needs.full-set.result }}
           MARKER_OK: ${{ needs.select.outputs.marker_ok }}
@@ -493,7 +614,7 @@ jobs:
           python3 scripts/ci_select.py write-marker --dir=.tmp/full-set --tree="$TREE" \
             --commit="$COMMIT" --run-id="$RUN_ID" --run-attempt="$RUN_ATTEMPT" \
             --event="$EVENT" --run-date="$STARTED" --out=.tmp/marker/marker.json \
-            --parts-result="$PARTS" \
+            --parts-result="$PARTS" --page-result="$PAGE" --browser-result="$BROWSER" \
             --ha-result="$VERSIONS" --ha-minimum-result="$VERSIONS" \
             --verdict-result="$VERDICT" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -507,10 +628,11 @@ jobs:
           retention-days: 7
 
   # The newest releases upstream against the pins: which early warnings run. The first step
-  # fetches — PyPI's list for vtherm_api; the commit of VT's newest release — and the script only
-  # compares: a value it cannot read counts as a difference, so that early warning runs. A newer
-  # release makes no pinned test run again: its early warning tests it. On the schedule and by hand
-  # it runs whatever became of the selection.
+  # fetches — PyPI's list for vtherm_api; the commit of VT's newest release; the dashboard SDK's
+  # newest version on npm; the dashboard's newest release — and the script only compares: a value it
+  # cannot read counts as a difference, so that early warning runs. A newer release makes no pinned
+  # test run again: its early warning tests it. On the schedule and by hand it runs whatever became
+  # of the selection.
   upstream:
     name: Newer releases upstream?
     needs: select
@@ -524,6 +646,7 @@ jobs:
     outputs:
       vtherm_api: ${{ steps.compare.outputs.vtherm_api }}
       vt: ${{ steps.compare.outputs.vt }}
+      dashboard_sdk: ${{ steps.compare.outputs.dashboard_sdk }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The newest releases
@@ -542,7 +665,13 @@ jobs:
             echo "$sha"
           }
           vt="$(commit jmcollin78/versatile_thermostat)"
-          jq -n --arg vt "$vt" '{versatile_thermostat: $vt}' > .tmp/upstream/newest.json
+          sdk="$(timeout 60 npm view @vtherm/dashboard-sdk dist-tags.latest 2>/dev/null)" \
+            || sdk=""
+          dashboard="$(timeout 60 gh api repos/bontiv/vtherm_dashboard/releases/latest \
+            --jq .tag_name)" || dashboard=""
+          jq -n --arg vt "$vt" --arg sdk "$sdk" --arg dashboard "$dashboard" \
+            '{versatile_thermostat: $vt, "dashboard-sdk": $sdk, dashboard: $dashboard}' \
+            > .tmp/upstream/newest.json
       - name: Which early warnings run
         id: compare
         env:
@@ -552,7 +681,8 @@ jobs:
           MODE: ${{ inputs.early_warnings }}
         run: |
           python3 scripts/ci_select.py compare-upstream --pyproject=pyproject.toml \
-            --action=.github/actions/test-env/action.yml --pypi=.tmp/upstream/pypi.json \
+            --action=.github/actions/test-env/action.yml --lock=frontend/package-lock.json \
+            --dashboard-script=scripts/bootstrap_dashboard.sh --pypi=.tmp/upstream/pypi.json \
             --newest=.tmp/upstream/newest.json --event="$EVENT" --base="$BASE" \
             --marker-ok="$MARKER_OK" --mode="$MODE" >> "$GITHUB_OUTPUT"
 
@@ -605,6 +735,40 @@ jobs:
         env:
           PART: ${{ matrix.part }}
         run: python scripts/ci_select.py check-record --part="$PART" --record=.tmp/record.json
+
+  # The newest VTherm Dashboard SDK, beside the pinned one — a failure here is a finding: the
+  # dashboard's plugin API changed under the plugin. The build is not compared with the committed
+  # module, which the pinned SDK makes.
+  latest-dashboard-sdk:
+    name: Early warning – newest VTherm Dashboard SDK
+    needs: upstream
+    if: >-
+      ${{ !cancelled() && (needs.upstream.outputs.dashboard_sdk == 'true' ||
+      needs.upstream.result == 'failure' || needs.upstream.result == 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.3
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Packages, as the lock file pins them
+        run: npm ci
+      - name: The newest VTherm Dashboard SDK
+        run: |
+          npm install --no-save @vtherm/dashboard-sdk@latest
+          # The version installed, printed only: it differs from the pin exactly when this job
+          # matters, and a check against the pin would fail on that before the tests run.
+          node -p "'@vtherm/dashboard-sdk ' + require('./node_modules/@vtherm/dashboard-sdk/package.json').version"
+      - name: Tests
+        run: npm test
+      - name: Build
+        run: npm run build
 
   # The newest VT release (and the newest vtherm_api VT runs with) — a failure here is a finding:
   # VT changed under the plugin, not a broken change of ours. The release tag is resolved to its
