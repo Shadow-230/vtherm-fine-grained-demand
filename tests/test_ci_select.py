@@ -1,18 +1,23 @@
-"""W37.3: the script that decides which tests GitHub runs (``scripts/ci_select.py``).
+"""The script that decides which tests GitHub runs (``scripts/ci_select.py``).
 
-Written from the plan's "The script's interface (W37.3)" and "The tests"
-(``docs/en/development/plans/plan-w37-ci-stages.md``), not from the script. The outcome every
-negative test asserts is CI's equivalent of control's: doubt never makes less run — the full set
-(``run`` with ``marker_ok`` false, ``same`` false, not documents only), a warning that runs, a
-refusal or a failed gathering, never a confirmation. All names, ids, versions and digests below are
-invented.
+Taken from Smart Boiler's tests (its commit ``eeacfb1``) and changed only where the step plan GH
+(sections 4, 5.1 and 6) says this repository differs: two parts of the other tests beside the core
+(every test of the count derives from ``PARTS``, and ``test_constants`` states the number once),
+no page or browser job and no SmartPI or dashboard pin (they wait for the VTherm Dashboard item),
+one vendor call as the VT pin, the lane's documents and tests as ours, and the guarded folders
+without Smart Boiler's J4 bench. The outcome every negative test asserts is CI's equivalent of
+control's: doubt never makes less run — the full set (``run`` with ``marker_ok`` false, ``same``
+false, not documents only), a warning that runs, a refusal or a failed gathering, never a
+confirmation. All names, ids, versions and digests below are invented.
 
-W49 (``docs/en/development/plans/plan-w49-documents-lane.md``, W49.2) adds the lane: a change to
-documents alone, into qas, runs the documents' tests and not the full set. The selection has four
-outputs, exactly one true — ``documents_only`` (pictures alone: nothing runs), ``documents`` (the
-lane), ``refused``, ``run`` —, and the tests below assert which is true and whether the required
-check passes, for every input that could let code reach qas with only the documents' tests run.
-Written from the plan's "The forms, pinned for the writers", not from the script.
+The selection has four outputs, exactly one true — ``documents_only`` (pictures alone: nothing
+runs), ``documents`` (the lane: a change to documents alone, into qas, runs the documents' tests
+and not the full set), ``refused``, ``run`` —, and the tests below assert which is true and whether
+the required check passes, for every input that could let code reach qas with only the documents'
+tests run.
+
+With two parts a slice or a position of Smart Boiler's six would be empty or missing and prove
+nothing: so every altered set of files, records or results is asserted to differ from the good one.
 
 The script is loaded by path, as ``tests/test_release.py`` loads ``release.py``, inside the ``ci``
 fixture: a missing script fails these tests, never the collection of the others.
@@ -47,7 +52,7 @@ UTC = dt.UTC
 def _load_script() -> Any:
     import importlib.util
 
-    name = "vtherm_smart_boiler_ci_select_script"
+    name = "vtherm_fine_grained_demand_ci_select_script"
     if name in sys.modules:
         return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, SCRIPT)
@@ -86,23 +91,26 @@ OTHER_TREE = "fedcba9876543210fedcba9876543210fedcba98"
 COMMIT = "89abcdef0123456789abcdef0123456789abcdef"
 WORKFLOW = ".github/workflows/tests.yml"
 GROUP_NAMES = ("ha", "ha-minimum")
-# W52-Q1 (a): the core tests and six parts of the others (plan-w52-six-parts.md).
-PART_NAMES = ("core", "1", "2", "3", "4", "5", "6")
+# The core tests and two parts of the others (the step plan GH, 4.4). Everything below that
+# depends on the number derives from PART_NAMES; `test_constants` states the number itself, once.
+PART_NAMES = ("core", "1", "2")
 DEALT = PART_NAMES[1:]  # the parts dealt by `--part K/N`, each with its record
-LAST = PART_NAMES[-1]
-BEYOND = str(len(DEALT) + 1)  # a part the count does not hold
+FIRST = DEALT[0]
+LAST = DEALT[-1]
+COUNT = len(DEALT)  # N of `--part K/N`
+BEYOND = str(COUNT + 1)  # a part the count does not hold
 COLLECTED = 61  # the tests every part collected before they were dealt (invented)
 LISTS = {
     "ha": ["alpha==1.0", "beta==2.0.1", "gamma-delta==3.1+cpu"],
     "ha-minimum": ["alpha==0.9", "beta==2.0.1", "epsilon==5"],
 }
-CODE = ["custom_components/vtherm_smart_boiler/climate.py"]
-# Documents no test reads: since DC5 only the pictures (the list's one pattern).
+CODE = ["custom_components/vtherm_fine_grained_demand/climate.py"]
+# Documents no test reads: only the pictures (the list's one pattern).
 DOCS = ["docs/images/boiler/screen.png", "docs/images/a.png"]
 # Every Markdown file is read by `tests/test_docs.py`, so each changes the tests' run.
 FORMER_MEMBERS = [
     "docs/en/development/plan.md",
-    "docs/en/development/plans/plan-w37-ci-stages.md",
+    "docs/en/development/plans/plan-0.1.md",
     "docs/pl/development/plans/plan-dc-docs-corrections.md",
     "docs/en/testing/reports/unreleased.md",
     "docs/pl/testing/reports/0.2.7.md",
@@ -114,9 +122,8 @@ FORMER_MEMBERS = [
     "README.pl.md",
     "CLAUDE.md",
     "CONTRIBUTING.md",
-    "devenv/README.md",
 ]
-# The lane (W49): every row of the plan's table, beside the changelog (W49-Q2 (a)); each a
+# The lane (`CONTRIBUTING.md`, Checks): every kind of document, beside the changelog; each a
 # document only the documents' tests read.
 LANE_PATHS = [
     *FORMER_MEMBERS,
@@ -124,7 +131,7 @@ LANE_PATHS = [
     "docs/en/specification/device-connections.md",
     "docs/pl/user-guide/user-guide.md",
     "docs/en/user-guide/hot-water.md",
-    "docs/en/development/plans/plan-w49-documents-lane.md",
+    "docs/en/development/plans/plan-gh.md",
     "docs/xx/a/b/c/d/deep.md",
     "docs/en/a.md",
     "docs/en/sub/README.md",
@@ -146,13 +153,13 @@ NOT_LANE = [
     "frontend/translations/en.json",
     "frontend/translations/pl.json",
     "hacs.json",
-    "custom_components/vtherm_smart_boiler/manifest.json",
-    "custom_components/vtherm_smart_boiler/device_files/some_device.yaml",
+    "custom_components/vtherm_fine_grained_demand/manifest.json",
+    "custom_components/vtherm_fine_grained_demand/device_files/some_device.yaml",
     "pyproject.toml",
     ".github/workflows/tests.yml",
     "scripts/ci_select.py",
-    "custom_components/vtherm_smart_boiler/climate.py",
-    "custom_components/vtherm_smart_boiler/NOTES.md",
+    "custom_components/vtherm_fine_grained_demand/climate.py",
+    "custom_components/vtherm_fine_grained_demand/NOTES.md",
     "frontend/README.md",
     "frontend/src/NOTES.md",
     "tests/README.md",
@@ -160,8 +167,8 @@ NOT_LANE = [
     "sim/README.md",
     ".github/README.md",
     ".github/pull_request_template.md",
-    "devenv/j4/README.md",
-    "devenv/j4/notes.md",
+    "devenv/README.md",
+    "devenv/notes.md",
     "tests/test_docs.py",
     "tests/test_docs_more.py",
     "tests/core/test_docs.py",
@@ -379,8 +386,11 @@ def both_groups_tested() -> dict[str, str | None]:
     return {**coverage_files("ha"), **coverage_files("ha-minimum")}
 
 
-GOOD_RESULTS = {"parts": "success", "page": "success", "browser": "success"}
+GOOD_RESULTS = {"parts": "success"}
 ALL_RESULTS = {**GOOD_RESULTS, "ha": "success", "ha-minimum": "success", "verdict": "success"}
+# The jobs the verdict reads where the full set ran (the page's and the browser's wait for the
+# VTherm Dashboard item, 4.1): each must be exactly `success`.
+VERDICT_JOBS = ["parts", "ha", "ha-minimum"]
 
 
 OUTPUT_NAMES = ("documents_only", "documents", "refused", "run")  # exactly one is true
@@ -394,11 +404,13 @@ def one_true(which: str) -> dict[str, str]:
 
 
 def test_constants(ci: Any) -> None:
-    """The contract's constants: the groups, the parts (W52-Q1: the core and six), the
-    workflow's path, the 7 days."""
+    """The contract's constants: the groups, the parts (the core and two: the only test that
+    states the number), the workflow's path, the 7 days."""
     assert tuple(ci.GROUPS) == GROUP_NAMES
     assert tuple(ci.PARTS) == PART_NAMES
-    assert PART_NAMES == ("core", *(str(k) for k in range(1, 7)))
+    assert tuple(ci.PARTS) == ("core", "1", "2")
+    assert COUNT == 2
+    assert FIRST != LAST
     assert ci.WORKFLOW_PATH == WORKFLOW
     assert ci.MAX_AGE == dt.timedelta(days=7)
 
@@ -447,7 +459,7 @@ def _no_test_reads_patterns(ci: Any) -> list[str]:
 def test_no_test_reads_list(ci: Any) -> None:
     """The list of documents no test reads is exactly one full-match pattern, and it names the
     pictures by file type: the six suffixes under `docs/images/`, at any depth, and nothing else.
-    Every Markdown document is read by the documents' test (DC5, DC-D10 (a)). Asserted on
+    Every Markdown document is read by the documents' test. Asserted on
     behaviour, not on the pattern's text."""
     patterns = _no_test_reads_patterns(ci)
     assert len(patterns) == 1
@@ -537,7 +549,7 @@ def test_a_file_in_the_pictures_folder_that_is_no_picture_runs_the_tests(
 @pytest.mark.parametrize("path", FORMER_MEMBERS)
 def test_a_former_member_of_the_list_alone_now_runs_the_tests(ci: Any, path: str) -> None:
     """Negative: each document the old list covered — a plan, a report, the technical document in
-    each language, a map, the READMEs, `CLAUDE.md`, `CONTRIBUTING.md`, the devenv README — is read
+    each language, the READMEs, `CLAUDE.md`, `CONTRIBUTING.md` — is read
     by the documents' test now, so alone it is not documents only."""
     assert ci.documents_only([path]) is False
 
@@ -545,7 +557,7 @@ def test_a_former_member_of_the_list_alone_now_runs_the_tests(ci: Any, path: str
 @pytest.mark.parametrize("path", FORMER_MEMBERS)
 @pytest.mark.parametrize("event", ["pull_request", "push"])
 def test_a_former_member_alone_is_the_lane_at_the_selection(ci: Any, path: str, event: str) -> None:
-    """At the selection's level (W49): a pull request into qas or a push to qas with no marker that
+    """At the selection's level: a pull request into qas or a push to qas with no marker that
     changes only such a Markdown document runs the lane — the documents' tests, not the full set
     (documents, not run, not documents only, not refused)."""
     sel = ci.select(make_event(ci, event, "qas", "claude/t", REPO_ID), [path], False, None)
@@ -558,7 +570,7 @@ def test_a_former_member_alone_is_the_lane_at_the_selection(ci: Any, path: str, 
 
 @pytest.mark.parametrize("path", FORMER_MEMBERS)
 def test_a_picture_with_a_markdown_file_is_the_lane(ci: Any, path: str) -> None:
-    """Pictures together with Markdown run the lane (W49), in either order — never "documents
+    """Pictures together with Markdown run the lane, in either order — never "documents
     only", which is pictures alone."""
     assert ci.documents_only(["docs/images/a.png", path]) is False
     assert ci.documents_only([path, "docs/images/a.png"]) is False
@@ -634,14 +646,15 @@ def test_a_path_that_only_looks_like_a_picture_runs_the_tests(ci: Any, path: str
         "docs/en/developmentx/a.md",
         "docs/images/",
         "docs/images",
-        "devenv/j4/runner.py",
+        "devenv/runner.py",
+        "devenv/README.md",
         "devenv/README.md/x",
         ".github/workflows/tests.yml",
         ".github/rulesets/main.json",
         "hacs.json",
         "pyproject.toml",
         "scripts/ci_select.py",
-        "custom_components/vtherm_smart_boiler/climate.py",
+        "custom_components/vtherm_fine_grained_demand/climate.py",
         "frontend/src/main.ts",
         "",
     ],
@@ -667,8 +680,8 @@ def test_other_paths_are_not_documents_only(ci: Any, path: str) -> None:
         ["docs/images/a.png", "CHANGELOG.md"],
         ["docs/images/a.png", ".github/workflows/tests.yml"],
         ["docs/images/a.png", "docs/en/user-guide/hot-water.md"],
-        ["docs/images/a.png", "custom_components/vtherm_smart_boiler/climate.py"],
-        ["custom_components/vtherm_smart_boiler/climate.py", "docs/images/a.png"],
+        ["docs/images/a.png", "custom_components/vtherm_fine_grained_demand/climate.py"],
+        ["custom_components/vtherm_fine_grained_demand/climate.py", "docs/images/a.png"],
         ["docs/images/a.png", "README.md"],
         ["docs/en/development/x.md", "docs/images/a.png"],
     ],
@@ -680,7 +693,7 @@ def test_documents_only_doubt_runs_everything(ci: Any, files: Any) -> None:
     assert ci.documents_only(files) is False
 
 
-# --- the lane (W49): documents alone run the documents' tests, not the full set -------------
+# --- the lane: documents alone run the documents' tests, not the full set -------------
 
 LANE_REASON = "the documents' tests, not the full set"
 
@@ -700,10 +713,11 @@ def lane_selection(
 
 
 def test_the_lanes_lists(ci: Any) -> None:
-    """The lane's lists beside the pictures' (W49.1): `DOCUMENTS` and `DOCUMENT_TESTS` are tuples of
+    """The lane's lists beside the pictures': `DOCUMENTS` and `DOCUMENT_TESTS` are tuples of
     text; `DOCUMENTS` are full-match patterns that cover no picture (pictures alone run nothing,
-    so the two never overlap); `DOCUMENT_TESTS` holds the five test files, each run whole, and the
-    changelog's one test as a node id (W49-Q2 (a)); `NO_TEST_READS` is as it was."""
+    so the two never overlap); `DOCUMENT_TESTS` holds the documents' test file, run whole, and the
+    changelog's one test as a node id (the step plan GH, 5.1); `NO_TEST_READS` is as it was. Here
+    there is no devenv README among the documents (4.2)."""
     assert isinstance(ci.DOCUMENTS, tuple)
     assert isinstance(ci.DOCUMENT_TESTS, tuple)
     assert ci.DOCUMENTS
@@ -711,14 +725,11 @@ def test_the_lanes_lists(ci: Any) -> None:
     patterns = [re.compile(p) for p in ci.DOCUMENTS]
     for picture in (*LANE_PICTURES, "docs/images/a.jpg", "docs/images/a.webp"):
         assert not any(p.fullmatch(picture) for p in patterns), picture
+    assert not any(p.fullmatch("devenv/README.md") for p in patterns)
     assert len(_no_test_reads_patterns(ci)) == 1
     assert sorted(ci.DOCUMENT_TESTS) == sorted(
         [
             "tests/test_docs.py",
-            "tests/test_settings_texts.py",
-            "tests/test_device_templates.py",
-            "tests/integration/test_guide_hot_water.py",
-            "tests/integration/test_guide_hot_water_routes.py",
             "tests/test_release.py::test_the_changelog_is_ready_for_the_next_release",
         ]
     )
@@ -727,7 +738,7 @@ def test_the_lanes_lists(ci: Any) -> None:
 @pytest.mark.parametrize("path", LANE_PATHS)
 def test_each_document_of_the_lane_alone_is_lane_only(ci: Any, path: str) -> None:
     """Positive: every row of the plan's table, alone — a Markdown file under `docs/<two-letter
-    language>/` at any depth, a top-level document, the devenv README, the changelog — is the
+    language>/` at any depth, a top-level document, the changelog — is the
     lane's, and no picture, so not "documents only" (which is pictures alone)."""
     assert ci.lane_only([path]) is True
     assert ci.documents_only([path]) is False
@@ -782,7 +793,7 @@ def test_many_documents_with_pictures_are_the_lane_at_the_selection(
 def test_pictures_alone_still_run_nothing_at_the_selection(
     ci: Any, event: str, base: str, head: str | None, head_repo: int | None
 ) -> None:
-    """Positive: pictures alone keep the answer of DC5 — `documents_only`, not the lane — and the
+    """Positive: pictures alone keep their answer — `documents_only`, not the lane — and the
     reason "documents only"."""
     sel = lane_selection(ci, LANE_PICTURES, event=event, base=base, head=head, head_repo=head_repo)
     assert [sel.documents_only, sel.documents, sel.refused, sel.run] == [True, False, False, False]
@@ -795,7 +806,7 @@ def test_a_path_that_is_no_document_of_the_lane_runs_the_whole_set(ci: Any, path
     """Negative, not a document: the device template (users copy it as a device file), the
     licence, every translation, the manifests, a device file, `pyproject.toml`, the workflow, the
     selection script, a Markdown file in a code folder (`custom_components/` ships in the zip), and
-    any test file, `tests/test_docs.py` too (W49-Q3 (b)) — alone, beside a document of the lane
+    any test file, `tests/test_docs.py` too — alone, beside a document of the lane
     and beside a picture, in either order, never the lane."""
     assert ci.lane_only([path]) is False
     assert ci.lane_only(["README.md", path]) is False
@@ -887,7 +898,7 @@ WRONG_PATH_FORMS = [
     "devenv/./README.md",
     "x/devenv/README.md",
     "devenv/README.md/x",
-    "devenv/j4/README.md",
+    "devenv/README.md",  # the devenv README is no document of the lane here (4.2)
     "",
 ]
 
@@ -962,8 +973,8 @@ def test_a_wrong_file_list_is_never_the_lane(ci: Any, files: Any) -> None:
 @pytest.mark.parametrize(
     "mixed",
     [
-        ["README.md", "custom_components/vtherm_smart_boiler/climate.py"],
-        ["custom_components/vtherm_smart_boiler/climate.py", "README.md"],
+        ["README.md", "custom_components/vtherm_fine_grained_demand/climate.py"],
+        ["custom_components/vtherm_fine_grained_demand/climate.py", "README.md"],
         ["docs/en/a.md", "scripts/ci_select.py", "docs/pl/a.md"],
         ["docs/en/a.md", ".github/workflows/tests.yml"],
         [".github/workflows/tests.yml", "docs/en/a.md"],
@@ -1029,7 +1040,7 @@ LANE_FILE_SETS = {
 def test_a_pull_request_into_another_base_runs_the_whole_set(
     ci: Any, base: str | None, name: str
 ) -> None:
-    """Negative, the base (W49): "documents only" and the lane are for a pull request into `qas`
+    """Negative, the base: "documents only" and the lane are for a pull request into `qas`
     alone — a base changed to `qas` later brings no earlier green check with it. Into a work
     branch, `dev`, a base spelt a little differently, an empty or a missing base, the whole set
     runs, pictures alone included."""
@@ -1193,7 +1204,7 @@ def test_switch_is_on_for_anything_else(ci: Any, raw: str) -> None:
 # --- select --------------------------------------------------------------------------------
 
 GUIDE = ["docs/images/a.png", "docs/en/user-guide/hot-water.md"]
-REN = ["docs/images/moved.png", "custom_components/vtherm_smart_boiler/old.py"]
+REN = ["docs/images/moved.png", "custom_components/vtherm_fine_grained_demand/old.py"]
 EV = "pull_request"
 
 # (id, event name, base, head branch, head repository id, files, marker_ok, switch, kind)
@@ -1204,7 +1215,7 @@ SELECT_CASES: list[tuple[Any, ...]] = [
     ("pr-other-base", EV, "feature/x", "claude/t", REPO_ID, CODE, False, "false", "run"),
     ("pr-qas-docs", EV, "qas", "claude/t", REPO_ID, DOCS, False, None, "docs"),
     ("pr-qas-docs-marker-given", EV, "qas", "claude/t", REPO_ID, DOCS, True, None, "docs"),
-    # W49: "documents only" is for a pull request into qas alone; into any other base, pictures
+    # "Documents only" is for a pull request into qas alone; into any other base, pictures
     # included, the whole set runs.
     ("pr-dev-docs", EV, "dev", "claude/t", REPO_ID, DOCS, False, None, "run"),
     ("pr-work-base-docs", EV, "feature/x", "claude/t", REPO_ID, DOCS, False, None, "run"),
@@ -1835,13 +1846,14 @@ def test_a_newer_marker_with_bad_content_is_not_replaced_by_the_older(ci: Any) -
         (False, EVIDENCE, NOW),
         (True, EVIDENCE, EVIDENCE),
     ],
-    ids=["every-job-tested", "tested-ignores-an-accepted-date", "page-confirmed"],
+    ids=["every-job-tested", "tested-ignores-an-accepted-date", "confirmed"],
 )
 def test_evidence_date(
     ci: Any, page_confirmed: bool, accepted: dt.datetime | None, want: dt.datetime
 ) -> None:
-    """Every job tested → the run's date; the page's jobs confirmed → the accepted marker's, so a
-    chain of confirmations never renews the 7 days."""
+    """Every job tested → the run's date; the jobs confirmed → the accepted marker's, so a
+    chain of confirmations never renews the 7 days. The parameter keeps SB's name,
+    `page_confirmed` (5.1), and its behaviour."""
     assert ci.evidence_date(NOW, page_confirmed, accepted) == want
 
 
@@ -2070,33 +2082,30 @@ def put_file(name: str, value: Any) -> Callable[[dict[str, Any]], None]:
 
 
 BAD_CONFIRMED = [
-    pytest.param(lambda f: f.pop("confirmed.ha-3"), id="one-file-fewer"),
+    pytest.param(lambda f: f.pop(f"confirmed.ha-{FIRST}"), id="one-file-fewer"),
     pytest.param(lambda f: f.pop(f"confirmed.ha-{LAST}"), id="the-last-part-missing"),
-    pytest.param(
-        lambda f: [f.pop(f"confirmed.ha-{part}") for part in PART_NAMES[5:]],
-        id="a-four-part-runs-files-only",
-    ),
+    pytest.param(lambda f: f.pop("confirmed.ha-core"), id="the-core-missing"),
     pytest.param(lambda f: f.clear(), id="no-files"),
-    pytest.param(put_file("confirmed.ha-2", None), id="file-unreadable"),
-    pytest.param(put_file("confirmed.ha-2", ""), id="file-empty"),
-    pytest.param(put_file("confirmed.ha-2", "not json"), id="file-not-json"),
-    pytest.param(put_file("confirmed.ha-2", "[1, 2]"), id="file-a-list"),
-    pytest.param(put_file("confirmed.ha-2", '"text"'), id="file-a-string"),
-    pytest.param(put_file("confirmed.ha-2", "null"), id="file-null"),
-    pytest.param(put_file("confirmed.ha-2", "{"), id="file-cut"),
-    pytest.param(edit_file("2", marker_run=RUN_ID + 1), id="file-another-run"),
-    pytest.param(edit_file("2", marker_run=str(RUN_ID)), id="file-run-text"),
-    pytest.param(edit_file("2", marker_run=None), id="file-run-null"),
-    pytest.param(edit_file("2", marker_run=True), id="file-run-bool"),
-    pytest.param(edit_file("2", digest=D2), id="file-another-versions-digest"),
-    pytest.param(edit_file("2", digest="0" * 64), id="file-unknown-digest"),
-    pytest.param(edit_file("2", digest=D1.upper()), id="file-digest-upper-case"),
-    pytest.param(edit_file("2", group="ha-minimum"), id="file-another-group"),
-    pytest.param(edit_file("2", group=5), id="file-group-number"),
-    pytest.param(edit_file("2", part="3"), id="file-another-part"),
-    pytest.param(edit_file("2", part=2), id="file-part-number"),
+    pytest.param(put_file(f"confirmed.ha-{FIRST}", None), id="file-unreadable"),
+    pytest.param(put_file(f"confirmed.ha-{FIRST}", ""), id="file-empty"),
+    pytest.param(put_file(f"confirmed.ha-{FIRST}", "not json"), id="file-not-json"),
+    pytest.param(put_file(f"confirmed.ha-{FIRST}", "[1, 2]"), id="file-a-list"),
+    pytest.param(put_file(f"confirmed.ha-{FIRST}", '"text"'), id="file-a-string"),
+    pytest.param(put_file(f"confirmed.ha-{FIRST}", "null"), id="file-null"),
+    pytest.param(put_file(f"confirmed.ha-{FIRST}", "{"), id="file-cut"),
+    pytest.param(edit_file(FIRST, marker_run=RUN_ID + 1), id="file-another-run"),
+    pytest.param(edit_file(FIRST, marker_run=str(RUN_ID)), id="file-run-text"),
+    pytest.param(edit_file(FIRST, marker_run=None), id="file-run-null"),
+    pytest.param(edit_file(FIRST, marker_run=True), id="file-run-bool"),
+    pytest.param(edit_file(FIRST, digest=D2), id="file-another-versions-digest"),
+    pytest.param(edit_file(FIRST, digest="0" * 64), id="file-unknown-digest"),
+    pytest.param(edit_file(FIRST, digest=D1.upper()), id="file-digest-upper-case"),
+    pytest.param(edit_file(FIRST, group="ha-minimum"), id="file-another-group"),
+    pytest.param(edit_file(FIRST, group=5), id="file-group-number"),
+    pytest.param(edit_file(FIRST, part=LAST), id="file-another-part"),
+    pytest.param(edit_file(FIRST, part=int(FIRST)), id="file-part-number"),
     pytest.param(
-        lambda f: f.update({"confirmed.ha-2": json.dumps({"group": "ha", "part": "2"})}),
+        lambda f: f.update({f"confirmed.ha-{FIRST}": json.dumps({"group": "ha", "part": FIRST})}),
         id="file-without-run-and-digest",
     ),
     pytest.param(edit_file(LAST, marker_run=RUN_ID + 1), id="the-last-part-another-run"),
@@ -2112,7 +2121,7 @@ BAD_CONFIRMED = [
         ),
         id="a-part-that-does-not-exist",
     ),
-    pytest.param(put_file(record_name("ha", "2"), record_text("2")), id="a-record-beside"),
+    pytest.param(put_file(record_name("ha", FIRST), record_text(FIRST)), id="a-record-beside"),
     pytest.param(
         lambda f: f.update({"confirmed.ha-minimum-core": confirmed_text("ha-minimum", "core")}),
         id="another-versions-file-beside",
@@ -2126,11 +2135,12 @@ BAD_CONFIRMED = [
 
 @pytest.mark.parametrize("mutate", BAD_CONFIRMED)
 def test_confirmed_ok_refuses_a_bad_file_set(ci: Any, mutate: Callable[..., Any]) -> None:
-    """Negative: a file fewer (a four-part run's files among them), an empty or unreadable one,
+    """Negative: a file fewer (the last part's, or the core's), an empty or unreadable one,
     another run or digest, a mix-up of version or part, a part beyond the count, or an extra file
     (a record too) → false, so the per-version job fails rather than passes."""
     files = confirmed_files("ha")
     mutate(files)
+    assert files != confirmed_files("ha")  # each altered set differs from the good one
     assert confirmed_ok(ci, files) is False
 
 
@@ -2210,7 +2220,7 @@ def test_gate_broken_where_the_outputs_are_not_exactly_one_true(
 
 
 def test_verdict_passes(ci: Any) -> None:
-    """Positive: documents only passes with no jobs; run passes where all five are success."""
+    """Positive: documents only passes with no jobs; run passes where all three are success."""
     assert ci.verdict("success", one_true("documents_only"), {})[0] is True
     ok, message = ci.verdict(
         "success", one_true("run"), {**GOOD_RESULTS, "ha": "success", "ha-minimum": "success"}
@@ -2221,11 +2231,11 @@ def test_verdict_passes(ci: Any) -> None:
 
 LANE_PASSED = "documents only: the documents' tests passed — the full set did not run"
 # What the other jobs report where the lane ran: the per-version jobs and the rest are skipped.
-LANE_OTHERS = dict.fromkeys(("parts", "page", "browser", "ha", "ha-minimum"), "skipped")
+LANE_OTHERS = dict.fromkeys(VERDICT_JOBS, "skipped")
 
 
 def test_verdict_passes_where_the_lane_passed(ci: Any) -> None:
-    """Positive (W49): `documents` with the job `documents` at `success` passes, and says that
+    """Positive: `documents` with the job `documents` at `success` passes, and says that
     the documents' tests passed and the full set did not run."""
     ok, message = ci.verdict(
         "success", one_true("documents"), {**LANE_OTHERS, "documents": "success"}
@@ -2240,7 +2250,7 @@ def test_verdict_passes_where_the_lane_passed(ci: Any) -> None:
     "value", ["failure", "cancelled", "skipped", "", "Success", " success", MISSING]
 )
 def test_verdict_fails_unless_the_lane_succeeded(ci: Any, value: Any) -> None:
-    """Negative (W49): `documents` with the job at anything but exactly `success` — failure,
+    """Negative: `documents` with the job at anything but exactly `success` — failure,
     cancelled, skipped (the job never ran), empty, another spelling or missing — fails, and the
     message names the documents' tests."""
     results = {**LANE_OTHERS, "documents": "success"}
@@ -2262,7 +2272,7 @@ def test_verdict_fails_where_the_lane_ran_with_no_results_at_all(ci: Any) -> Non
 
 @pytest.mark.parametrize("documents", ["success", "skipped", "failure", MISSING])
 def test_verdict_with_run_does_not_read_the_documents_result(ci: Any, documents: Any) -> None:
-    """With `run` the lane did not run; its result is not read: all five jobs `success` pass —
+    """With `run` the lane did not run; its result is not read: all three jobs `success` pass —
     `skipped`, as the workflow reports an unstarted job, or missing — and a job that failed still
     fails, whatever `documents` says, even `success`."""
     results = {**GOOD_RESULTS, "ha": "success", "ha-minimum": "success"}
@@ -2272,7 +2282,7 @@ def test_verdict_with_run_does_not_read_the_documents_result(ci: Any, documents:
     assert ci.verdict("success", one_true("run"), broken)[0] is False
 
 
-@pytest.mark.parametrize("job", ["parts", "page", "browser", "ha", "ha-minimum"])
+@pytest.mark.parametrize("job", VERDICT_JOBS)
 def test_verdict_a_lane_success_never_stands_for_the_full_set(ci: Any, job: str) -> None:
     """Negative: `run` with every job but one successful and `documents` at `success` still fails —
     the documents' tests are not the full set."""
@@ -2305,10 +2315,10 @@ def test_verdict_fails_where_the_outputs_are_not_exactly_one_true(
     assert ci.verdict("success", outputs, results)[0] is False
 
 
-@pytest.mark.parametrize("job", ["parts", "page", "browser", "ha", "ha-minimum"])
+@pytest.mark.parametrize("job", VERDICT_JOBS)
 @pytest.mark.parametrize("value", ["failure", "skipped", "cancelled", "", "Success", MISSING])
 def test_verdict_fails_unless_every_job_succeeded(ci: Any, job: str, value: Any) -> None:
-    """Negative: with `run`, any of the five jobs not exactly `success` (or missing) → fail."""
+    """Negative: with `run`, any of the three jobs not exactly `success` (or missing) → fail."""
     results = {**GOOD_RESULTS, "ha": "success", "ha-minimum": "success"}
     set_key(results, job, value)
     ok, message = ci.verdict("success", one_true("run"), results)
@@ -2379,7 +2389,7 @@ def test_gather_all_tested(ci: Any, marker_ok: bool) -> None:
 def test_the_good_records_add_up_to_the_collected_tests() -> None:
     """The invented records hold what a good run leaves: N the count, kept adding up."""
     records = [json.loads(str(text)) for text in record_files("ha").values()]
-    assert [r["part"] for r in records] == [f"{k}/6" for k in DEALT]
+    assert [r["part"] for r in records] == [f"{k}/{COUNT}" for k in DEALT]
     assert sum(r["kept"] for r in records) == COLLECTED
     assert {r["collected"] for r in records} == {COLLECTED}
 
@@ -2398,16 +2408,18 @@ def test_gather_all_confirmed(ci: Any) -> None:
     assert case == "confirmed"
 
 
-@pytest.mark.parametrize("job", ["parts", "page", "browser"])
+@pytest.mark.parametrize("job", sorted(GOOD_RESULTS))
 @pytest.mark.parametrize("value", ["failure", "skipped", "cancelled", "", MISSING])
 @pytest.mark.parametrize("kind", ["tested", "confirmed"])
 def test_gather_fails_where_a_result_is_not_success(
     ci: Any, job: str, value: Any, kind: str
 ) -> None:
-    """Negative: artifacts outlive an attempt, so files alone prove nothing: the parts', page's
-    or browser's result not success → failed, with every part's files in place."""
+    """Negative: artifacts outlive an attempt, so files alone prove nothing: the parts' result
+    not success → failed, with every part's files in place."""
+    assert job == "parts"
     results = dict(GOOD_RESULTS)
     set_key(results, job, value)
+    assert results != GOOD_RESULTS
     files = coverage_files("ha") if kind == "tested" else confirmed_files("ha")
     case, message = gather(ci, files, results=results)
     assert case == "failed"
@@ -2417,7 +2429,7 @@ def test_gather_fails_where_a_result_is_not_success(
 def test_gather_mixed_asks_for_all_jobs_to_run_again(ci: Any) -> None:
     """Negative: some parts tested, some confirmed (a package released during the start) → mixed,
     and the message says to re-run all jobs."""
-    kinds = {**dict.fromkeys(PART_NAMES, "confirmed"), "core": "tested", "1": "tested"}
+    kinds = {**dict.fromkeys(PART_NAMES, "confirmed"), "core": "tested", FIRST: "tested"}
     files = part_files("ha", kinds)
     case, message = gather(ci, files)
     assert case == "mixed"
@@ -2426,6 +2438,15 @@ def test_gather_mixed_asks_for_all_jobs_to_run_again(ci: Any) -> None:
     assert gather(ci, one)[0] == "mixed"
     last = part_files("ha", {**dict.fromkeys(PART_NAMES, "tested"), LAST: "confirmed"})
     assert gather(ci, last)[0] == "mixed"
+    # With few parts every case must still be a real mixture: tested and confirmed side by side,
+    # and each differs from the all-tested and the all-confirmed set.
+    all_tested = part_files("ha", dict.fromkeys(PART_NAMES, "tested"))
+    all_confirmed = part_files("ha", dict.fromkeys(PART_NAMES, "confirmed"))
+    for mixture in (files, one, last):
+        assert mixture != all_tested
+        assert mixture != all_confirmed
+        assert any(name.startswith("confirmed.") for name in mixture)
+        assert any(name.startswith("coverage.") for name in mixture)
 
 
 @pytest.mark.parametrize(
@@ -2450,9 +2471,9 @@ def test_gather_confirmed_without_the_marker_it_names_fails(
 
 
 BAD_PART_SETS = [
-    pytest.param({**dict.fromkeys(PART_NAMES, "tested"), "3": "none"}, id="one-part-missing"),
+    pytest.param({**dict.fromkeys(PART_NAMES, "tested"), FIRST: "none"}, id="one-part-missing"),
     pytest.param({**dict.fromkeys(PART_NAMES, "tested"), LAST: "none"}, id="the-last-part-missing"),
-    pytest.param({**dict.fromkeys(PART_NAMES, "tested"), "3": "both"}, id="one-part-both"),
+    pytest.param({**dict.fromkeys(PART_NAMES, "tested"), FIRST: "both"}, id="one-part-both"),
     pytest.param(dict.fromkeys(PART_NAMES, "both"), id="all-both"),
     pytest.param(dict.fromkeys(PART_NAMES, "none"), id="no-files"),
     pytest.param(
@@ -2470,6 +2491,8 @@ def test_gather_fails_where_a_part_has_both_files_or_neither(
     ci: Any, kinds: dict[str, str]
 ) -> None:
     """Negative: a part with its coverage and its confirmed file, or with neither → failed."""
+    assert kinds != dict.fromkeys(PART_NAMES, "tested")  # each set differs from the good one
+    assert kinds != dict.fromkeys(PART_NAMES, "confirmed")
     case, message = gather(ci, part_files("ha", kinds))
     assert case == "failed"
     assert message
@@ -2509,7 +2532,7 @@ def test_gather_fails_on_a_file_of_another_version_or_part(ci: Any, name: str, k
     assert gather(ci, files)[0] == "failed"
 
 
-# The record (W52, "The number checked at run time"): each part dealt by `--part K/N` that tested
+# The record (the number checked at run time): each part dealt by `--part K/N` that tested
 # leaves `record.<group>-<part>.json`; the gathering refuses a missing or unreadable one, K other
 # than its part, N other than the count, `collected` differing between parts, or `kept` figures
 # that do not add up to `collected` — so a command at the wrong N never passes with tests unrun.
@@ -2547,29 +2570,37 @@ def swap_records(first: str, second: str) -> Callable[[dict[str, Any]], None]:
     return edit
 
 
-def four_part_run(files: dict[str, Any]) -> None:
-    """What a run at `--part K/4` leaves under six-part PARTS: the core and parts 1–4 tested,
-    their records saying `K/4` and adding up; parts 5 and 6 never ran."""
-    for part in PART_NAMES[5:]:
+SHORT = COUNT - 1  # N − 1: one part fewer than the count
+LONG = COUNT + 1  # N + 1: one part more
+SPEC = f"{FIRST}/{COUNT}"  # the first part's `part` field as the good record writes it
+KEPT_FIRST = kept_of(int(FIRST), COUNT)
+KEPT_LAST = kept_of(int(LAST), COUNT)
+
+
+def a_run_at_one_fewer(files: dict[str, Any]) -> None:
+    """What a run at `--part K/(N−1)` leaves under N-part PARTS: the core and the first N−1 parts
+    tested, their records saying `K/(N−1)` and adding up; the last part never ran."""
+    for part in DEALT[SHORT:]:
         for name in (f"coverage.ha-{part}", f"installed.ha-{part}.txt", record_name("ha", part)):
             files.pop(name)
-    for part in PART_NAMES[1:5]:
+    for part in DEALT[:SHORT]:
         files[record_name("ha", part)] = record_text(
-            part, spec=f"{part}/4", kept=kept_of(int(part), 4)
+            part, spec=f"{part}/{SHORT}", kept=kept_of(int(part), SHORT)
         )
 
 
-def a_command_at_four(files: dict[str, Any]) -> None:
-    """Every part of six ran, but its command said `/4` (the critic's case): N too small, and
-    parts 5 and 6 cannot be K of 4."""
-    every_record(spec=lambda p: f"{p}/4", kept=lambda p: kept_of(int(p), 4) if int(p) <= 4 else 0)(
-        files
-    )
+def a_command_at_one_fewer(files: dict[str, Any]) -> None:
+    """Every part ran, but its command said `/(N−1)`: N too small, and the last part cannot be K
+    of N − 1."""
+    every_record(
+        spec=lambda p: f"{p}/{SHORT}",
+        kept=lambda p: kept_of(int(p), SHORT) if int(p) <= SHORT else 0,
+    )(files)
 
 
 def counts_that_hold_as_numbers(collected: Any, kept: Any) -> Callable[[dict[str, Any]], None]:
-    """Six records whose kept add up to collected only if a bool or a float counts as a whole
-    number: six tests, one per part."""
+    """N records whose kept add up to collected only if a bool or a float counts as a whole
+    number: N tests, one per part."""
 
     def edit(files: dict[str, Any]) -> None:
         for part in DEALT:
@@ -2579,119 +2610,137 @@ def counts_that_hold_as_numbers(collected: Any, kept: Any) -> Callable[[dict[str
 
 
 BAD_RECORDS = [
-    # N other than the count, K other than the part.
-    pytest.param(every_record(spec=lambda p: f"{p}/4"), id="n-too-small-everywhere"),
-    pytest.param(a_command_at_four, id="a-command-at-four"),
-    pytest.param(four_part_run, id="a-four-part-run-only"),
-    pytest.param(every_record(spec=lambda p: f"{p}/8"), id="n-too-large-everywhere"),
+    # N other than the count (N − 1, 0, N + 1), K other than the part.
+    pytest.param(every_record(spec=lambda p: f"{p}/{SHORT}"), id="n-one-fewer-everywhere"),
+    pytest.param(a_command_at_one_fewer, id="a-command-at-one-fewer"),
+    pytest.param(a_run_at_one_fewer, id="a-run-at-one-fewer-only"),
+    pytest.param(every_record(spec=lambda p: f"{p}/0", kept=lambda p: 0), id="n-zero-everywhere"),
+    pytest.param(every_record(spec=lambda p: f"{p}/{LONG}"), id="n-one-more-everywhere"),
     pytest.param(
-        every_record(spec=lambda p: f"{p}/8", kept=lambda p: kept_of(int(p), 8)),
-        id="n-too-large-its-own-shares",
+        every_record(spec=lambda p: f"{p}/{LONG}", kept=lambda p: kept_of(int(p), LONG)),
+        id="n-one-more-its-own-shares",
     ),
-    pytest.param(every_record(spec=lambda p: f"{p}/5"), id="n-one-fewer-everywhere"),
-    pytest.param(one_record_with("3", spec="3/4"), id="n-wrong-in-one-part"),
-    pytest.param(one_record_with(LAST, spec=f"{LAST}/7"), id="n-wrong-in-the-last-part"),
-    pytest.param(one_record_with("2", spec="3/6"), id="k-other-than-its-part"),
-    pytest.param(swap_records("2", "3"), id="k-two-records-swapped"),
-    pytest.param(every_record(spec=lambda p: "1/6"), id="k-every-record-says-part-1"),
-    pytest.param(one_record_with("2", spec="0/6"), id="k-zero"),
-    pytest.param(one_record_with("2", spec=f"{BEYOND}/6"), id="k-beyond-n"),
-    # The form of `part`.
-    pytest.param(one_record_with("2", spec="2"), id="part-without-n"),
-    pytest.param(one_record_with("2", spec="2/6/1"), id="part-three-numbers"),
-    pytest.param(one_record_with("2", spec=" 2/6"), id="part-with-a-space"),
-    pytest.param(one_record_with("2", spec="2/6\n"), id="part-with-a-line-end"),
-    pytest.param(one_record_with("2", spec=""), id="part-empty"),
-    pytest.param(one_record_with("2", spec=2), id="part-a-number"),
     pytest.param(
-        one_record("2", json.dumps({"part": None, "collected": COLLECTED, "kept": kept_of(2, 6)})),
+        one_record_with(FIRST, spec=f"{FIRST}/{SHORT}"), id="n-one-fewer-in-the-first-part"
+    ),
+    pytest.param(one_record_with(LAST, spec=f"{LAST}/{LONG}"), id="n-one-more-in-the-last-part"),
+    pytest.param(one_record_with(FIRST, spec=f"{LAST}/{COUNT}"), id="k-other-than-its-part"),
+    pytest.param(swap_records(FIRST, LAST), id="k-two-records-swapped"),
+    pytest.param(every_record(spec=lambda p: f"{FIRST}/{COUNT}"), id="k-every-record-says-part-1"),
+    pytest.param(one_record_with(FIRST, spec=f"0/{COUNT}"), id="k-zero"),
+    pytest.param(one_record_with(FIRST, spec=f"{BEYOND}/{COUNT}"), id="k-beyond-n"),
+    # The form of `part`.
+    pytest.param(one_record_with(FIRST, spec=FIRST), id="part-without-n"),
+    pytest.param(one_record_with(FIRST, spec=f"{SPEC}/1"), id="part-three-numbers"),
+    pytest.param(one_record_with(FIRST, spec=f" {SPEC}"), id="part-with-a-space"),
+    pytest.param(one_record_with(FIRST, spec=f"{SPEC}\n"), id="part-with-a-line-end"),
+    pytest.param(one_record_with(FIRST, spec=""), id="part-empty"),
+    pytest.param(one_record_with(FIRST, spec=int(FIRST)), id="part-a-number"),
+    pytest.param(
+        one_record(FIRST, json.dumps({"part": None, "collected": COLLECTED, "kept": KEPT_FIRST})),
         id="part-null",
     ),
-    pytest.param(one_record_with("2", spec=["2", "6"]), id="part-a-list"),
+    pytest.param(one_record_with(FIRST, spec=[FIRST, str(COUNT)]), id="part-a-list"),
     # Missing or unreadable.
-    pytest.param(drop_record("3"), id="a-record-missing"),
+    pytest.param(drop_record(FIRST), id="a-record-missing"),
     pytest.param(drop_record(LAST), id="the-last-record-missing"),
     pytest.param(lambda f: [f.pop(record_name("ha", p)) for p in DEALT], id="no-record-at-all"),
-    pytest.param(one_record("2", None), id="record-unreadable"),
-    pytest.param(one_record("2", ""), id="record-empty"),
-    pytest.param(one_record("2", "not json"), id="record-not-json"),
-    pytest.param(one_record("2", "{"), id="record-cut"),
-    pytest.param(one_record("2", "[1, 2]"), id="record-a-list"),
-    pytest.param(one_record("2", '"2/6"'), id="record-a-string"),
-    pytest.param(one_record("2", "null"), id="record-null"),
-    pytest.param(one_record("2", "{}"), id="record-an-empty-object"),
+    pytest.param(one_record(FIRST, None), id="record-unreadable"),
+    pytest.param(one_record(FIRST, ""), id="record-empty"),
+    pytest.param(one_record(FIRST, "not json"), id="record-not-json"),
+    pytest.param(one_record(FIRST, "{"), id="record-cut"),
+    pytest.param(one_record(FIRST, "[1, 2]"), id="record-a-list"),
+    pytest.param(one_record(FIRST, f'"{SPEC}"'), id="record-a-string"),
+    pytest.param(one_record(FIRST, "null"), id="record-null"),
+    pytest.param(one_record(FIRST, "{}"), id="record-an-empty-object"),
     pytest.param(
-        one_record("2", json.dumps({"part": "2/6", "kept": kept_of(2, 6)})), id="no-collected"
+        one_record(FIRST, json.dumps({"part": SPEC, "kept": KEPT_FIRST})), id="no-collected"
     ),
     pytest.param(
-        one_record("2", json.dumps({"part": "2/6", "collected": COLLECTED})), id="no-kept"
+        one_record(FIRST, json.dumps({"part": SPEC, "collected": COLLECTED})), id="no-kept"
     ),
     pytest.param(
-        one_record("2", json.dumps({"collected": COLLECTED, "kept": kept_of(2, 6)})),
+        one_record(FIRST, json.dumps({"collected": COLLECTED, "kept": KEPT_FIRST})),
         id="no-part",
     ),
     # The counts: wrong type, NaN, range.
-    pytest.param(one_record_with("2", collected=str(COLLECTED)), id="collected-as-text"),
-    pytest.param(one_record_with("2", kept=str(kept_of(2, 6))), id="kept-as-text"),
-    pytest.param(one_record_with("2", collected=None), id="collected-null"),
-    pytest.param(one_record_with("2", kept=None), id="kept-null"),
+    pytest.param(one_record_with(FIRST, collected=str(COLLECTED)), id="collected-as-text"),
+    pytest.param(one_record_with(FIRST, kept=str(KEPT_FIRST)), id="kept-as-text"),
+    pytest.param(one_record_with(FIRST, collected=None), id="collected-null"),
+    pytest.param(one_record_with(FIRST, kept=None), id="kept-null"),
     pytest.param(
-        one_record("2", f'{{"part": "2/6", "collected": NaN, "kept": {kept_of(2, 6)}}}'),
+        one_record(FIRST, f'{{"part": "{SPEC}", "collected": NaN, "kept": {KEPT_FIRST}}}'),
         id="collected-nan",
     ),
     pytest.param(
-        one_record("2", f'{{"part": "2/6", "collected": {COLLECTED}, "kept": NaN}}'),
+        one_record(FIRST, f'{{"part": "{SPEC}", "collected": {COLLECTED}, "kept": NaN}}'),
         id="kept-nan",
     ),
     pytest.param(
-        one_record("2", f'{{"part": "2/6", "collected": Infinity, "kept": {kept_of(2, 6)}}}'),
+        one_record(FIRST, f'{{"part": "{SPEC}", "collected": Infinity, "kept": {KEPT_FIRST}}}'),
         id="collected-infinite",
     ),
-    pytest.param(counts_that_hold_as_numbers(6, True), id="kept-as-true-adding-up"),
-    pytest.param(counts_that_hold_as_numbers(6.0, 1.0), id="counts-as-floats-adding-up"),
+    pytest.param(counts_that_hold_as_numbers(COUNT, True), id="kept-as-true-adding-up"),
+    pytest.param(counts_that_hold_as_numbers(float(COUNT), 1.0), id="counts-as-floats-adding-up"),
     pytest.param(counts_that_hold_as_numbers(True, 1), id="collected-as-true"),
     # A key more than the three, or one written twice (as text: a dict cannot hold it).
-    pytest.param(one_record_with("2", stale=True), id="an-extra-key"),
+    pytest.param(one_record_with(FIRST, stale=True), id="an-extra-key"),
     pytest.param(
         one_record(
-            "2",
-            f'{{"part": "3/6", "part": "2/6", "collected": {COLLECTED}, "kept": {kept_of(2, 6)}}}',
+            FIRST,
+            f'{{"part": "{LAST}/{COUNT}", "part": "{SPEC}", "collected": {COLLECTED}, '
+            f'"kept": {KEPT_FIRST}}}',
         ),
         id="part-twice",
     ),
     pytest.param(
         one_record(
-            "2",
-            f'{{"part": "2/6", "collected": {COLLECTED + 1}, "collected": {COLLECTED}, '
-            f'"kept": {kept_of(2, 6)}}}',
+            FIRST,
+            f'{{"part": "{SPEC}", "collected": {COLLECTED + 1}, "collected": {COLLECTED}, '
+            f'"kept": {KEPT_FIRST}}}',
         ),
         id="collected-twice",
     ),
     # Contradictory: `collected` differs, `kept` does not add up.
-    pytest.param(one_record_with("3", collected=COLLECTED + 1), id="collected-differs-in-one"),
+    pytest.param(one_record_with(LAST, collected=COLLECTED + 1), id="collected-differs-in-one"),
     pytest.param(
         every_record(collected=lambda p: COLLECTED + int(p)), id="collected-differs-everywhere"
     ),
-    pytest.param(one_record_with("2", kept=kept_of(2, 6) - 1), id="kept-adding-up-to-less"),
-    pytest.param(one_record_with("2", kept=kept_of(2, 6) + 1), id="kept-adding-up-to-more"),
+    pytest.param(one_record_with(FIRST, kept=KEPT_FIRST - 1), id="kept-adding-up-to-less"),
+    pytest.param(one_record_with(FIRST, kept=KEPT_FIRST + 1), id="kept-adding-up-to-more"),
     pytest.param(
         every_record(collected=lambda p: COLLECTED * 2), id="collected-twice-what-was-kept"
     ),
     pytest.param(
         lambda f: (
-            one_record_with("2", kept=-1)(f),
-            one_record_with("3", kept=kept_of(3, 6) + kept_of(2, 6) + 1)(f),
+            one_record_with(FIRST, kept=-1)(f),
+            one_record_with(LAST, kept=KEPT_LAST + KEPT_FIRST + 1)(f),
         ),
         id="kept-negative-the-sum-holding",
     ),
     pytest.param(
         lambda f: (
-            one_record_with("2", kept=0)(f),
-            one_record_with("3", kept=kept_of(3, 6) + kept_of(2, 6))(f),
+            one_record_with(FIRST, kept=0)(f),
+            one_record_with(LAST, kept=KEPT_LAST + KEPT_FIRST)(f),
         ),
         id="one-part-kept-all-of-anothers-the-sum-holding",
     ),
 ]
+
+
+def test_the_good_records_stand_for_the_count_and_each_bad_set_differs_from_them() -> None:
+    """With two parts a slice or a lookup of SB's six would be empty and prove nothing: so every
+    altered set of records is asserted to differ from the good one — a mutation that changed
+    nothing would pass the test below for the wrong reason."""
+    assert COUNT >= 2 > SHORT >= 1
+    assert len({SHORT, COUNT, LONG}) == 3
+    assert KEPT_FIRST + KEPT_LAST == COLLECTED
+    good = coverage_files("ha")
+    for case in BAD_RECORDS:
+        mutate = case.values[0]
+        files = coverage_files("ha")
+        mutate(files)
+        assert files != good, case.id
 
 
 @pytest.mark.parametrize("mutate", BAD_RECORDS)
@@ -2699,8 +2748,8 @@ def test_gather_fails_on_a_record_that_does_not_prove_every_test_ran_once(
     ci: Any, mutate: Callable[..., Any]
 ) -> None:
     """Negative: every part tested, but a record missing, unreadable or of the wrong form, N or K
-    wrong (a command at `/4` or `/8`), `collected` differing, or `kept` not adding up → failed,
-    never tested: the floors are not reached and no marker follows."""
+    wrong (a command at N − 1, 0 or N + 1), `collected` differing, or `kept` not adding up →
+    failed, never tested: the floors are not reached and no marker follows."""
     files = coverage_files("ha")
     mutate(files)
     case, message = gather(ci, files)
@@ -2718,13 +2767,13 @@ def test_gather_fails_where_no_test_was_collected(ci: Any) -> None:
 
 
 @pytest.mark.parametrize(
-    "name", [record_name("ha", "2"), record_name("ha", LAST), record_name("ha", "core")]
+    "name", [record_name("ha", FIRST), record_name("ha", LAST), record_name("ha", "core")]
 )
 def test_gather_a_record_beside_a_confirmed_file_is_a_stray_file(ci: Any, name: str) -> None:
     """Negative: a confirmed part ran no test, so a record beside it (or one for the core) is a
     stray file → failed, never confirmed."""
     files = confirmed_files("ha")
-    files[name] = record_text("2")
+    files[name] = record_text(FIRST)
     case, message = gather(ci, files)
     assert case == "failed"
     assert message
@@ -2850,7 +2899,7 @@ BAD_BUILDS = [
         id="a-confirmed-file-2",
     ),
     pytest.param(_drop_file("installed.ha-core.txt"), id="installed-missing"),
-    pytest.param(_drop_file("installed.ha-minimum-3.txt"), id="installed-minimum-missing"),
+    pytest.param(_drop_file(f"installed.ha-minimum-{FIRST}.txt"), id="installed-minimum-missing"),
     pytest.param(_drop_file(f"installed.ha-{LAST}.txt"), id="the-last-parts-list-missing"),
     pytest.param(
         _drop_file(f"installed.ha-minimum-{LAST}.txt"), id="the-last-minimum-list-missing"
@@ -2861,10 +2910,12 @@ BAD_BUILDS = [
     ),
     pytest.param(_drop_file(record_name("ha", LAST)), id="the-last-record-missing"),
     pytest.param(_drop_file(record_name("ha-minimum", LAST)), id="the-last-minimum-record-missing"),
-    pytest.param(_put(record_name("ha-minimum", "2"), None), id="a-record-unreadable"),
-    pytest.param(_put(record_name("ha", "2"), "{"), id="a-record-cut"),
-    pytest.param(_put(record_name("ha", "core"), record_text("1")), id="a-record-for-the-core"),
-    pytest.param(_put(record_name("ha", BEYOND), record_text("1")), id="a-record-beyond-the-count"),
+    pytest.param(_put(record_name("ha-minimum", FIRST), None), id="a-record-unreadable"),
+    pytest.param(_put(record_name("ha", FIRST), "{"), id="a-record-cut"),
+    pytest.param(_put(record_name("ha", "core"), record_text(FIRST)), id="a-record-for-the-core"),
+    pytest.param(
+        _put(record_name("ha", BEYOND), record_text(FIRST)), id="a-record-beyond-the-count"
+    ),
     pytest.param(_put("installed.ha-1.txt", None), id="installed-unreadable"),
     pytest.param(_put("installed.ha-1.txt", ""), id="installed-empty"),
     pytest.param(_put("installed.ha-1.txt", "# digest: " + D1 + "\n"), id="installed-no-packages"),
@@ -2881,7 +2932,9 @@ BAD_BUILDS = [
         _put("installed.ha-2.txt", installed_text("ha", "2", LISTS["ha"]) + "-e .\n"),
         id="installed-an-editable-line",
     ),
-    pytest.param(_another_list("installed.ha-3.txt", "ha", "3"), id="one-part-another-list"),
+    pytest.param(
+        _another_list(f"installed.ha-{FIRST}.txt", "ha", FIRST), id="one-part-another-list"
+    ),
     pytest.param(
         _another_list("installed.ha-minimum-core.txt", "ha-minimum", "core"),
         id="one-minimum-part-another-list",
@@ -2895,6 +2948,7 @@ def test_build_marker_writes_none_on_a_bad_file(ci: Any, mutate: Callable[..., A
     that is not its own fingerprint, or parts' digests that differ → no marker, and a reason."""
     files = both_groups_tested()
     mutate(files)
+    assert files != both_groups_tested()  # each altered set differs from the good one
     marker, message = build(ci, files=files)
     assert marker is None
     assert message
@@ -2950,10 +3004,10 @@ def test_build_marker_confirmed_without_an_accepted_evidence_date(ci: Any) -> No
     assert message
 
 
-@pytest.mark.parametrize("job", ["parts", "page", "browser", "ha", "ha-minimum", "verdict"])
+@pytest.mark.parametrize("job", [*VERDICT_JOBS, "verdict"])
 @pytest.mark.parametrize("value", ["failure", "skipped", "cancelled", "", MISSING])
 def test_build_marker_writes_none_unless_every_job_succeeded(ci: Any, job: str, value: Any) -> None:
-    """Negative: any of the six results not success (or missing) → no marker."""
+    """Negative: any of the four results not success (or missing) → no marker."""
     results = dict(ALL_RESULTS)
     set_key(results, job, value)
     marker, message = build(ci, results=results)
@@ -2998,66 +3052,54 @@ def test_package_changes_of_equal_and_empty_lists(ci: Any) -> None:
 # --- pins_from, newest_pypi, differs, early_warnings ---------------------------------------
 
 VT_COMMIT = "0123456789abcdef0123456789abcdef01234567"
-SP_COMMIT = "fedcba9876543210fedcba9876543210fedcba98"
+NEWER_COMMIT = "fedcba9876543210fedcba9876543210fedcba98"
 PYPROJECT = (
     '[dependency-groups]\ntest = [\n    "vtherm-api==7.8.9",\n    "ruff==1.0.0",\n]\n'
     'ha = ["pytest-homeassistant==2026.1.1"]\n'
 )
+# The VT pin's form (the step plan GH, 4.3 and 5.1): the call of `scripts/vendor.sh` with the
+# owner and name, the commit and the rest, all on one line.
+VENDOR_CALL = "scripts/vendor.sh jmcollin78/versatile_thermostat {vt} versatile_thermostat-1.2.3"
 ACTION = (
     "runs:\n  using: composite\n  steps:\n    - run: |\n"
-    "        fetch jmcollin78/versatile_thermostat {vt} \\\n          versatile_thermostat-1.2.3\n"
-    "        fetch KipK/vtherm_smartpi {sp} vtherm_smartpi-4.5.6\n"
+    f"        {VENDOR_CALL} versatile_thermostat\n"
 )
-LOCK = json.dumps(
-    {
-        "name": "page",
-        "lockfileVersion": 3,
-        "packages": {
-            "": {"dependencies": {"@vtherm/dashboard-sdk": "2.3.4", "lit": "3.3.3"}},
-            "node_modules/@vtherm/dashboard-sdk": {
-                "version": "2.3.4",
-                "resolved": "https://registry.example.invalid/sdk-2.3.4.tgz",
-            },
-        },
-    },
-    indent=2,
+# What the real action file looked like before the call went on one line: a call broken over two
+# lines gives no pin, so the early warning runs.
+ACTION_BROKEN = (
+    "runs:\n  using: composite\n  steps:\n    - run: |\n"
+    "        scripts/vendor.sh jmcollin78/versatile_thermostat \\\n"
+    "          {vt} versatile_thermostat-1.2.3 versatile_thermostat\n"
 )
-DASH = '#!/usr/bin/env bash\nset -euo pipefail\n\nVERSION="5.6.7"\nSHA256="{sha}"\n'
 GOOD_PINS = {
     "vtherm-api": "7.8.9",
     "versatile_thermostat": VT_COMMIT,
-    "vtherm_smartpi": SP_COMMIT,
-    "dashboard-sdk": "2.3.4",
-    "dashboard": "5.6.7",
 }
 
 
 def pins(ci: Any, **over: str) -> dict[str, str | None]:
     texts = {
         "pyproject": PYPROJECT,
-        "action": ACTION.format(vt=VT_COMMIT, sp=SP_COMMIT),
-        "lock": LOCK,
-        "dashboard_script": DASH.format(sha="a" * 64),
+        "action": ACTION.format(vt=VT_COMMIT),
     }
     texts.update(over)
-    return ci.pins_from(
-        texts["pyproject"], texts["action"], texts["lock"], texts["dashboard_script"]
-    )
+    return ci.pins_from(texts["pyproject"], texts["action"])
 
 
 def test_pins_from_finds_every_pin(ci: Any) -> None:
-    """Positive: the five pins from the four files' forms."""
+    """Positive: the two pins from the two files' forms, and only those two."""
     assert pins(ci) == GOOD_PINS
+    assert tuple(pins(ci)) == tuple(GOOD_PINS)
+    assert tuple(ci.UPSTREAM) == ("vtherm-api", "versatile_thermostat")
 
 
-def test_pins_from_the_real_repository_finds_every_pin(ci: Any) -> None:
-    """The real files' form: every pin found (not None), and equal to what an independent read of
-    each file says — so a change of those files' form shows here."""
+def test_pins_from_the_real_repository_finds_both_pins(ci: Any) -> None:
+    """The real files' form: both pins found (not None), and equal to what an independent read of
+    each file says — so a change of those files' form shows here. (The action file's call must be
+    on one line, as the plan says: `ci_select.py` reads the pin line by line.)"""
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     action = (ROOT / ".github/actions/test-env/action.yml").read_text(encoding="utf-8")
-    lock = (ROOT / "frontend/package-lock.json").read_text(encoding="utf-8")
-    script = (ROOT / "scripts/bootstrap_dashboard.sh").read_text(encoding="utf-8")
-    found = ci.pins_from(pyproject, action, lock, script)
+    found = ci.pins_from(pyproject, action)
     assert set(found) == set(GOOD_PINS)
     assert all(found[key] for key in GOOD_PINS), found
     api = [
@@ -3066,12 +3108,19 @@ def test_pins_from_the_real_repository_finds_every_pin(ci: Any) -> None:
         if isinstance(r, str) and r.startswith("vtherm-api==")
     ]
     assert found["vtherm-api"] == api[0]
-    commits = re.findall(r"fetch \S+/(versatile_thermostat|vtherm_smartpi) ([0-9a-f]{40})", action)
+    commits = re.findall(
+        r"^[ \t]*scripts/vendor\.sh[ \t]+\S+/(versatile_thermostat)[ \t]+([0-9a-f]{40})\b",
+        action,
+        re.M,
+    )
+    assert len(commits) == 1, "the VT pin is one call of scripts/vendor.sh, on one line"
     assert found["versatile_thermostat"] == dict(commits)["versatile_thermostat"]
-    assert found["vtherm_smartpi"] == dict(commits)["vtherm_smartpi"]
-    sdk = json.loads(lock)["packages"]["node_modules/@vtherm/dashboard-sdk"]["version"]
-    assert found["dashboard-sdk"] == sdk
-    assert found["dashboard"] == re.search(r'^VERSION="([^"]+)"', script, re.M).group(1)  # type: ignore[union-attr]
+
+
+def test_pins_from_the_same_commit_twice_is_that_commit(ci: Any) -> None:
+    """Positive: the same call twice gives the one commit (nothing contradicts)."""
+    action = ACTION.format(vt=VT_COMMIT) + f"        {VENDOR_CALL.format(vt=VT_COMMIT)}\n"
+    assert pins(ci, action=action)["versatile_thermostat"] == VT_COMMIT
 
 
 @pytest.mark.parametrize(
@@ -3091,41 +3140,65 @@ def test_pins_from_the_real_repository_finds_every_pin(ci: Any) -> None:
             },
             "vtherm-api",
         ),
-        ({"action": ACTION.format(vt="abc123", sp=SP_COMMIT)}, "versatile_thermostat"),
-        ({"action": ACTION.format(vt=VT_COMMIT + "0", sp=SP_COMMIT)}, "versatile_thermostat"),
-        ({"action": ACTION.format(vt="v1.2.3", sp=SP_COMMIT)}, "versatile_thermostat"),
-        ({"action": ACTION.format(vt=VT_COMMIT, sp="main")}, "vtherm_smartpi"),
-        ({"action": ACTION.format(vt=VT_COMMIT, sp="")}, "vtherm_smartpi"),
+        ({"action": ACTION.format(vt="abc123")}, "versatile_thermostat"),
+        ({"action": ACTION.format(vt=VT_COMMIT + "0")}, "versatile_thermostat"),
+        ({"action": ACTION.format(vt="v1.2.3")}, "versatile_thermostat"),
+        ({"action": ACTION.format(vt="main")}, "versatile_thermostat"),
+        ({"action": ACTION.format(vt="")}, "versatile_thermostat"),
+        # The vendor call over two lines: no pin, so the early warning runs (5.1).
+        ({"action": ACTION_BROKEN.format(vt=VT_COMMIT)}, "versatile_thermostat"),
         (
             {
-                "action": ACTION.format(vt=VT_COMMIT, sp=SP_COMMIT).replace(
-                    "fetch KipK/", "# fetch KipK/"
+                "action": ACTION.format(vt=VT_COMMIT).replace(
+                    "scripts/vendor.sh jmcollin78/", "scripts/vendor.sh \\\n          jmcollin78/"
                 )
             },
-            "vtherm_smartpi",
+            "versatile_thermostat",
         ),
-        ({"action": ""}, "versatile_thermostat+vtherm_smartpi"),
-        ({"lock": "not json"}, "dashboard-sdk"),
-        ({"lock": ""}, "dashboard-sdk"),
-        ({"lock": "[]"}, "dashboard-sdk"),
-        ({"lock": json.dumps({"packages": {}})}, "dashboard-sdk"),
-        ({"lock": LOCK.replace('"version": "2.3.4"', '"version": ""')}, "dashboard-sdk"),
-        ({"lock": LOCK.replace('"version": "2.3.4"', '"version": 5')}, "dashboard-sdk"),
-        ({"lock": LOCK.replace('"version": "2.3.4"', '"version": "latest"')}, "dashboard-sdk"),
-        ({"dashboard_script": "#!/bin/sh\n"}, "dashboard"),
-        ({"dashboard_script": DASH.format(sha="x").replace('"5.6.7"', '""')}, "dashboard"),
-        ({"dashboard_script": DASH.format(sha="x").replace('"5.6.7"', '"5 6"')}, "dashboard"),
-        ({"dashboard_script": DASH.format(sha="x").replace("VERSION", "# VERSION")}, "dashboard"),
-        ({"dashboard_script": ""}, "dashboard"),
+        # A call in a comment, in another script or of another repository is no pin.
+        (
+            {
+                "action": ACTION.format(vt=VT_COMMIT).replace(
+                    "scripts/vendor.sh", "# scripts/vendor.sh"
+                )
+            },
+            "versatile_thermostat",
+        ),
+        (
+            {
+                "action": ACTION.format(vt=VT_COMMIT).replace(
+                    "scripts/vendor.sh", "tools/scripts/vendor.sh"
+                )
+            },
+            "versatile_thermostat",
+        ),
+        (
+            {
+                "action": ACTION.format(vt=VT_COMMIT).replace(
+                    "jmcollin78/versatile_thermostat", "someone/another_repository"
+                )
+            },
+            "versatile_thermostat",
+        ),
+        # Two different commits: no one pin.
+        (
+            {
+                "action": ACTION.format(vt=VT_COMMIT)
+                + f"        {VENDOR_CALL.format(vt=NEWER_COMMIT)}\n"
+            },
+            "versatile_thermostat",
+        ),
+        ({"action": ""}, "versatile_thermostat"),
     ],
     ids=lambda v: repr(v)[:50] if not isinstance(v, dict) else next(iter(v)),
 )
 def test_pins_from_a_pin_not_found_or_malformed_is_none(
     ci: Any, override: dict[str, str], lost: str
 ) -> None:
-    """Negative: a pin not found or malformed is None (so its early warning runs), and the
-    others are still found (an empty action file loses both pins it holds: `a+b`)."""
+    """Negative: a pin not found, malformed, or contradicted by a second one is None (so its early
+    warning runs), and the other is still found."""
     got = pins(ci, **override)
+    assert got != GOOD_PINS  # each altered case differs from the good one
     lost_keys = lost.split("+")
     for key in lost_keys:
         assert got[key] is None, key
@@ -3207,7 +3280,7 @@ def test_newest_pypi_finds_nothing_in_a_bad_or_empty_document(ci: Any, document:
 def test_differs_equal_is_no_warning_and_any_difference_is(ci: Any) -> None:
     """Positive: equal → False; newer or older → True; a leading v is dropped."""
     pin = {"a": "1.0", "b": "1.0", "c": "v2.0", "d": VT_COMMIT}
-    newest = {"a": "1.0", "b": "1.1", "c": "2.0", "d": SP_COMMIT}
+    newest = {"a": "1.0", "b": "1.1", "c": "2.0", "d": NEWER_COMMIT}
     assert ci.differs(pin, newest) == {"a": False, "b": True, "c": False, "d": True}
     assert ci.differs({"a": "1.0"}, {"a": "0.9"}) == {"a": True}
     assert ci.differs({"a": "1.0"}, {"a": "v1.0"}) == {"a": False}
@@ -3238,8 +3311,8 @@ def test_differs_a_pin_with_no_newest_entry_runs_its_warning(ci: Any) -> None:
     assert ci.differs({"a": "1", "b": "2"}, {"a": "1", "z": "9"}) == {"a": False, "b": True}
 
 
-ALL_FALSE = {"vtherm_api": False, "vt_smartpi": False, "dashboard_sdk": False}
-ALL_TRUE = {"vtherm_api": True, "vt_smartpi": True, "dashboard_sdk": True}
+ALL_FALSE = {"vtherm_api": False, "vt": False}
+ALL_TRUE = {"vtherm_api": True, "vt": True}
 NO_DIFF = dict.fromkeys(GOOD_PINS, False)
 
 
@@ -3265,7 +3338,7 @@ def test_early_warnings_by_hand(ci: Any) -> None:
     """Positive: by hand `if-newer` runs those that differ; anything else runs every one."""
     one = {**NO_DIFF, "versatile_thermostat": True}
     got = warn(ci, one, event="workflow_dispatch", base="qas", mode="if-newer")
-    assert got == {"vtherm_api": False, "vt_smartpi": True, "dashboard_sdk": False}
+    assert got == {"vtherm_api": False, "vt": True}
     assert warn(ci, NO_DIFF, event="workflow_dispatch", mode="if-newer") == ALL_FALSE
 
 
@@ -3277,16 +3350,13 @@ def test_early_warnings_by_hand_any_other_mode_is_always(ci: Any, mode: str | No
     assert warn(ci, NO_DIFF, event="workflow_dispatch", mode=mode) == ALL_TRUE
 
 
-def test_early_warnings_aggregate_vt_and_smartpi_and_the_sdk_and_zip(ci: Any) -> None:
-    """vt_smartpi is VT or SmartPI differing; dashboard_sdk is the SDK or the zip."""
+def test_early_warnings_each_pin_starts_its_own_warning(ci: Any) -> None:
+    """`vt` is VT's pin differing, `vtherm_api` is the API's: neither starts the other, and no
+    third warning exists (no SmartPI, no dashboard here: 4.1 and 4.2)."""
     kw = {"event": "workflow_dispatch", "mode": "if-newer"}
-    assert warn(ci, {**NO_DIFF, "vtherm_smartpi": True}, **kw) == {**ALL_FALSE, "vt_smartpi": True}
-    assert warn(ci, {**NO_DIFF, "dashboard": True}, **kw) == {**ALL_FALSE, "dashboard_sdk": True}
-    assert warn(ci, {**NO_DIFF, "dashboard-sdk": True}, **kw) == {
-        **ALL_FALSE,
-        "dashboard_sdk": True,
-    }
+    assert warn(ci, {**NO_DIFF, "versatile_thermostat": True}, **kw) == {**ALL_FALSE, "vt": True}
     assert warn(ci, {**NO_DIFF, "vtherm-api": True}, **kw) == {**ALL_FALSE, "vtherm_api": True}
+    assert set(warn(ci, NO_DIFF, **kw)) == {"vtherm_api", "vt"}
 
 
 def test_early_warnings_on_a_pull_request_into_main_or_with_a_marker(ci: Any) -> None:
@@ -3317,11 +3387,11 @@ def test_early_warnings_comparison_failed_runs_every_warning(
 
 def test_early_warnings_missing_keys_count_as_different(ci: Any) -> None:
     """Negative: a key missing in `differ` counts as True, per warning."""
-    partial = {k: v for k, v in NO_DIFF.items() if k != "dashboard"}
-    assert warn(ci, partial, base="main") == {**ALL_FALSE, "dashboard_sdk": True}
+    partial = {k: v for k, v in NO_DIFF.items() if k != "versatile_thermostat"}
+    assert warn(ci, partial, base="main") == {**ALL_FALSE, "vt": True}
     assert warn(ci, {}, base="main") == ALL_TRUE
-    partial = {k: v for k, v in NO_DIFF.items() if k != "vtherm_smartpi"}
-    assert warn(ci, partial, base="qas", marker_ok=True) == {**ALL_FALSE, "vt_smartpi": True}
+    partial = {k: v for k, v in NO_DIFF.items() if k != "vtherm-api"}
+    assert warn(ci, partial, base="qas", marker_ok=True) == {**ALL_FALSE, "vtherm_api": True}
 
 
 def test_early_warnings_upstream_release_beside_a_good_marker_runs_that_warning(ci: Any) -> None:
@@ -3329,8 +3399,8 @@ def test_early_warnings_upstream_release_beside_a_good_marker_runs_that_warning(
     marker stays as the marker says (the selection does not read upstream)."""
     sel = ci.select(make_event(ci), CODE, True, None)
     assert sel.marker_ok is True
-    one = {**NO_DIFF, "dashboard-sdk": True}
-    assert warn(ci, one, marker_ok=sel.marker_ok) == {**ALL_FALSE, "dashboard_sdk": True}
+    one = {**NO_DIFF, "versatile_thermostat": True}
+    assert warn(ci, one, marker_ok=sel.marker_ok) == {**ALL_FALSE, "vt": True}
 
 
 # --- the command line ----------------------------------------------------------------------
@@ -3540,12 +3610,12 @@ def test_cli_gate_broken_exits_1(
 def verdict_argv(selection: str, which: str, **over: str) -> list[str]:
     results = {
         "parts": "success",
-        "page": "success",
-        "browser": "success",
         "ha": "success",
         "ha-minimum": "success",
         "documents": "skipped",  # as the workflow reports the job where the lane did not run
     }
+    unknown = {k.replace("_", "-") for k in over} - set(results)
+    assert not unknown, f"no such job here: {unknown}"  # the page's and browser's wait (4.1)
     results.update({k.replace("_", "-"): v for k, v in over.items()})
     flags = {k: ("true" if k == which else "false") for k in OUTPUT_NAMES}
     return [
@@ -3562,10 +3632,6 @@ def verdict_argv(selection: str, which: str, **over: str) -> list[str]:
         flags["run"],
         "--parts-result",
         results["parts"],
-        "--page-result",
-        results["page"],
-        "--browser-result",
-        results["browser"],
         "--ha-result",
         results["ha"],
         "--ha-minimum-result",
@@ -3588,15 +3654,13 @@ def test_cli_verdict_passes(
 def test_cli_verdict_passes_where_the_lane_passed(
     ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch
 ) -> None:
-    """Positive (W49): `--documents=true` with `--documents-result=success`, the per-version jobs
+    """Positive: `--documents=true` with `--documents-result=success`, the per-version jobs
     skipped as they are in the lane, exits 0 and prints nothing on standard output."""
     argv = verdict_argv(
         "success",
         "documents",
         documents="success",
         parts="skipped",
-        page="skipped",
-        browser="skipped",
         ha="skipped",
         ha_minimum="skipped",
     )
@@ -3609,7 +3673,7 @@ def test_cli_verdict_passes_where_the_lane_passed(
 def test_cli_verdict_fails_unless_the_lane_succeeded(
     ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, value: str
 ) -> None:
-    """Negative (W49): the lane with its job anything but `success` → exit 1, even where every
+    """Negative: the lane with its job anything but `success` → exit 1, even where every
     other job reports `success`."""
     res = cli(ci, capsys, verdict_argv("success", "documents", documents=value))
     assert res.code == 1
@@ -3626,7 +3690,7 @@ def test_cli_verdict_a_lane_success_never_stands_for_the_full_set(
     assert cli(ci, capsys, verdict_argv("success", "run", documents="success")).code == 0
 
 
-@pytest.mark.parametrize("job", ["parts", "page", "browser", "ha", "ha_minimum"])
+@pytest.mark.parametrize("job", ["parts", "ha", "ha_minimum"])
 @pytest.mark.parametrize("value", ["failure", "skipped", "cancelled", ""])
 def test_cli_verdict_fails_unless_every_job_succeeded(
     ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, job: str, value: str
@@ -3644,6 +3708,19 @@ def test_cli_verdict_fails_on_refusal_and_a_broken_selection(
     assert cli(ci, capsys, verdict_argv("failure", "run")).code == 1
     assert cli(ci, capsys, verdict_argv("skipped", "documents_only")).code == 1
     assert cli(ci, capsys, verdict_argv("failure", "documents", documents="success")).code == 1
+
+
+@pytest.mark.parametrize("option", ["--page-result", "--browser-result"])
+def test_cli_verdict_takes_no_option_of_the_waiting_jobs(
+    ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, option: str
+) -> None:
+    """Negative: the page's and the browser's jobs wait for the VTherm Dashboard item (4.1): an
+    option naming them is a wrong command line (exit 2, nothing printed), never a result that is
+    silently left out of the verdict."""
+    argv = [*verdict_argv("success", "run"), option, "success"]
+    res = cli(ci, capsys, argv)
+    assert res.code == 2
+    assert res.text == ""
 
 
 @pytest.mark.parametrize(
@@ -3755,11 +3832,11 @@ def test_cli_compare_oldest_version_uses_its_own_digest(
         ci,
         capsys,
         compare_argv(
-            freeze_file(tmp_path, listing(LISTS["ha-minimum"])), out_dir, "ha-minimum", "3"
+            freeze_file(tmp_path, listing(LISTS["ha-minimum"])), out_dir, "ha-minimum", LAST
         ),
     )
     assert res.lines == ["same=true"]
-    assert written(out_dir) == ["confirmed.ha-minimum-3"]
+    assert written(out_dir) == [f"confirmed.ha-minimum-{LAST}"]
 
 
 def test_cli_compare_without_a_marker_writes_the_installed_file(
@@ -3932,15 +4009,16 @@ def test_cli_compare_swapped_digests_between_versions(
         assert_no_confirmation(res, out_dir)
 
 
-@pytest.mark.parametrize("part", [LAST, "5"])
-def test_cli_compare_takes_the_new_parts(
+@pytest.mark.parametrize("part", DEALT)
+def test_cli_compare_takes_the_dealt_parts(
     ci: Any,
     capsys: pytest.CaptureFixture[str],
     env: pytest.MonkeyPatch,
     tmp_path: Path,
     part: str,
 ) -> None:
-    """Positive: `--part 6` (and 5) are parts now: the same packages confirm, the file names it."""
+    """Positive: each part dealt by `--part K/N`, the first and the last, is a part: the same
+    packages confirm, the file names it."""
     marker_env(env)
     out_dir = tmp_path / "out"
     out_dir.mkdir()
@@ -3961,8 +4039,9 @@ def test_cli_compare_takes_the_new_parts(
         ["--part", "9"],
         ["--part", ""],
         ["--part", BEYOND],
+        ["--part", "6"],  # SB's last part: no part here
         ["--part", "0"],
-        ["--part", "6/6"],
+        ["--part", f"{COUNT}/{COUNT}"],
     ],
     ids=repr,
 )
@@ -3989,7 +4068,8 @@ def test_cli_compare_an_unknown_group_or_part_never_confirms(
 
 
 def gather_argv(directory: Path, group: str = "ha", **over: str) -> list[str]:
-    results = {"parts": "success", "page": "success", "browser": "success"}
+    results = {"parts": "success"}
+    assert set(over) <= set(results), "the page's and the browser's jobs wait (4.1)"
     results.update(over)
     return [
         "gather",
@@ -3999,10 +4079,6 @@ def gather_argv(directory: Path, group: str = "ha", **over: str) -> list[str]:
         str(directory),
         "--parts-result",
         results["parts"],
-        "--page-result",
-        results["page"],
-        "--browser-result",
-        results["browser"],
     ]
 
 
@@ -4029,12 +4105,13 @@ def test_cli_gather_tested(
     "mutate",
     [
         pytest.param(drop_record(LAST), id="the-last-record-missing"),
-        pytest.param(every_record(spec=lambda p: f"{p}/4"), id="n-too-small"),
-        pytest.param(every_record(spec=lambda p: f"{p}/8"), id="n-too-large"),
-        pytest.param(swap_records("2", "3"), id="k-swapped"),
-        pytest.param(one_record_with("2", kept=kept_of(2, 6) + 1), id="kept-adding-up-to-more"),
-        pytest.param(one_record_with("3", collected=COLLECTED - 1), id="collected-differs"),
-        pytest.param(four_part_run, id="a-four-part-run-only"),
+        pytest.param(every_record(spec=lambda p: f"{p}/{SHORT}"), id="n-one-fewer"),
+        pytest.param(every_record(spec=lambda p: f"{p}/{LONG}"), id="n-one-more"),
+        pytest.param(one_record_with(LAST, spec=f"{LAST}/{LONG}"), id="n-one-more-in-one"),
+        pytest.param(swap_records(FIRST, LAST), id="k-swapped"),
+        pytest.param(one_record_with(FIRST, kept=KEPT_FIRST + 1), id="kept-adding-up-to-more"),
+        pytest.param(one_record_with(LAST, collected=COLLECTED - 1), id="collected-differs"),
+        pytest.param(a_run_at_one_fewer, id="a-run-at-one-fewer-only"),
     ],
 )
 def test_cli_gather_a_bad_record_exits_1(
@@ -4049,6 +4126,7 @@ def test_cli_gather_a_bad_record_exits_1(
     marker_env(env, ok="false")
     files = coverage_files("ha")
     mutate(files)
+    assert files != coverage_files("ha")  # the altered set differs from the good one
     res = cli(ci, capsys, gather_argv(put_dir(tmp_path / "d", files)))
     assert res.lines == ["case=failed"]
     assert res.code == 1
@@ -4061,7 +4139,7 @@ def test_cli_gather_an_unreadable_record_exits_1(
     """Negative: a record that is not valid UTF-8, or a folder in its place → failed, exit 1."""
     marker_env(env, ok="false")
     directory = put_dir(tmp_path / "d", coverage_files("ha"))
-    (directory / record_name("ha", "2")).write_bytes(b"\xff\xfe\x00")
+    (directory / record_name("ha", FIRST)).write_bytes(b"\xff\xfe\x00")
     res = cli(ci, capsys, gather_argv(directory))
     assert res.lines == ["case=failed"]
     assert res.code == 1
@@ -4106,7 +4184,7 @@ def test_cli_gather_mixed_exits_1(
     assert "re-run all jobs" in res.err
 
 
-@pytest.mark.parametrize("job", ["parts", "page", "browser"])
+@pytest.mark.parametrize("job", ["parts"])
 @pytest.mark.parametrize("kind", ["tested", "confirmed"])
 def test_cli_gather_a_result_not_success_exits_1(
     ci: Any,
@@ -4116,8 +4194,7 @@ def test_cli_gather_a_result_not_success_exits_1(
     job: str,
     kind: str,
 ) -> None:
-    """Negative: a failed parts, page or browser job with every part's files in place → failed,
-    exit 1."""
+    """Negative: a failed parts job with every part's files in place → failed, exit 1."""
     marker_env(env)
     files = coverage_files("ha") if kind == "tested" else confirmed_files("ha")
     res = cli(ci, capsys, gather_argv(put_dir(tmp_path / "d", files), **{job: "failure"}))
@@ -4195,8 +4272,6 @@ def write_marker_argv(directory: Path, out: Path, **over: str) -> list[str]:
         "event": "pull_request",
         "run-date": ts(NOW),
         "parts-result": "success",
-        "page-result": "success",
-        "browser-result": "success",
         "ha-result": "success",
         "ha-minimum-result": "success",
         "verdict-result": "success",
@@ -4256,11 +4331,11 @@ def test_cli_write_marker_a_confirmed_file_writes_none(
     assert_not_written(cli(ci, capsys, write_marker_argv(put_dir(tmp_path / "d", files), out)), out)
 
 
-@pytest.mark.parametrize("job", ["parts", "page", "browser", "ha", "ha-minimum", "verdict"])
+@pytest.mark.parametrize("job", [*VERDICT_JOBS, "verdict"])
 def test_cli_write_marker_a_job_not_success_writes_none(
     ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, tmp_path: Path, job: str
 ) -> None:
-    """Negative: any one of the six results not success → no marker, exit 0."""
+    """Negative: any one of the four results not success → no marker, exit 0."""
     env.setenv("MARKER_OK", "false")
     out = tmp_path / "marker.json"
     argv = write_marker_argv(
@@ -4317,7 +4392,7 @@ def test_cli_write_marker_digests_that_differ_within_a_version_write_none(
     """Negative: one part of a version installed another list → no marker."""
     env.setenv("MARKER_OK", "false")
     files = both_groups_tested()
-    files["installed.ha-3.txt"] = installed_text("ha", "3", [*LISTS["ha"], "zeta==9"])
+    files[f"installed.ha-{FIRST}.txt"] = installed_text("ha", FIRST, [*LISTS["ha"], "zeta==9"])
     out = tmp_path / "marker.json"
     assert_not_written(cli(ci, capsys, write_marker_argv(put_dir(tmp_path / "d", files), out)), out)
 
@@ -4328,19 +4403,32 @@ def test_cli_write_marker_digests_that_differ_within_a_version_write_none(
         pytest.param(lambda f: f.pop(record_name("ha", LAST)), id="the-last-record-missing"),
         pytest.param(
             lambda f: f.update(
-                {record_name("ha-minimum", p): record_text(p, spec=f"{p}/4") for p in DEALT}
+                {record_name("ha-minimum", p): record_text(p, spec=f"{p}/{SHORT}") for p in DEALT}
             ),
-            id="n-too-small",
+            id="n-one-fewer",
         ),
         pytest.param(
             lambda f: f.update(
-                {record_name("ha", p): record_text(p, spec=f"{p}/8") for p in DEALT}
+                {record_name("ha", p): record_text(p, spec=f"{p}/{LONG}") for p in DEALT}
             ),
-            id="n-too-large",
+            id="n-one-more",
         ),
         pytest.param(
-            lambda f: f.update({record_name("ha", "2"): record_text("2", kept=0)}),
+            lambda f: f.update({record_name("ha", LAST): record_text(LAST, spec=f"{LAST}/{LONG}")}),
+            id="n-one-more-in-one-record",
+        ),
+        pytest.param(
+            lambda f: f.update({record_name("ha", FIRST): record_text(FIRST, kept=0)}),
             id="kept-not-adding-up",
+        ),
+        pytest.param(
+            lambda f: f.update(
+                {
+                    record_name("ha", FIRST): f.get(record_name("ha", LAST)),
+                    record_name("ha", LAST): f.get(record_name("ha", FIRST)),
+                }
+            ),
+            id="two-records-swapped",
         ),
     ],
 )
@@ -4356,11 +4444,12 @@ def test_cli_write_marker_a_record_that_does_not_hold_writes_none(
     env.setenv("MARKER_OK", "false")
     files = both_groups_tested()
     edit(files)
+    assert files != both_groups_tested()  # the altered set differs from the good one
     out = tmp_path / "marker.json"
     assert_not_written(cli(ci, capsys, write_marker_argv(put_dir(tmp_path / "d", files), out)), out)
 
 
-# -- split, check-record (W52: the parts' K/N from one place, and its record checked) --
+# -- split, check-record (the parts' K/N from one place, and its record checked) --
 
 
 class Raw:
@@ -4389,7 +4478,7 @@ def test_cli_split_prints_k_of_the_count(
     ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, part: str
 ) -> None:
     """Positive: `split --part=K` prints `K/N` and a line end, N the number of parts beside the
-    core — six —, and exits 0."""
+    core, and exits 0."""
     res = raw_cli(ci, capsys, ["split", "--part", part])
     assert res.code == 0, res.err
     assert res.text == f"{part}/{len(DEALT)}\n"
@@ -4397,7 +4486,8 @@ def test_cli_split_prints_k_of_the_count(
 
 
 @pytest.mark.parametrize(
-    "part", ["core", "0", BEYOND, "", "9", "1/6", "01", " 1", "1 ", "-1", "a", "CORE"]
+    "part",
+    ["core", "0", BEYOND, "", "9", "6", f"{FIRST}/{COUNT}", "01", " 1", "1 ", "-1", "a", "CORE"],
 )
 def test_cli_split_refuses_the_core_and_unknown_parts(
     ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, part: str
@@ -4428,7 +4518,7 @@ def test_cli_split_a_wrong_command_line_prints_nothing(
 
 def test_split_runs_as_a_program_as_the_tests_step_calls_it(tmp_path: Path) -> None:
     """`part="$(python scripts/ci_select.py split --part="$PART")"`: the last part prints
-    `6/6`; the core prints nothing and exits non-zero, so `set -e` stops the step."""
+    `N/N`; the core prints nothing and exits non-zero, so `set -e` stops the step."""
     clean = {k: v for k, v in os.environ.items() if k not in ENV_NAMES}
 
     def run(part: str) -> subprocess.CompletedProcess[str]:
@@ -4444,7 +4534,7 @@ def test_split_runs_as_a_program_as_the_tests_step_calls_it(tmp_path: Path) -> N
 
     good = run(LAST)
     assert good.returncode == 0, good.stderr
-    assert good.stdout == f"{LAST}/{LAST}\n"
+    assert good.stdout == f"{LAST}/{COUNT}\n"
     for part in ("core", BEYOND, ""):
         bad = run(part)
         assert bad.returncode != 0, part
@@ -4466,51 +4556,65 @@ def check_record(
 def test_cli_check_record_passes_a_good_record(
     ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, tmp_path: Path, part: str
 ) -> None:
-    """Positive: the record names this part of six and keeps at least one test → exit 0."""
+    """Positive: the record names this part of N and keeps at least one test → exit 0."""
     res = check_record(ci, capsys, tmp_path, part, record_text(part))
     assert res.code == 0, res.err
 
 
 BAD_SINGLE_RECORDS = [
-    pytest.param("2", record_text("2", spec="2/4"), id="n-too-small"),
-    pytest.param(LAST, record_text(LAST, spec=f"{LAST}/4"), id="the-last-part-of-four"),
-    pytest.param("2", record_text("2", spec="2/8"), id="n-too-large"),
-    pytest.param("2", record_text("2", spec="2/5"), id="n-one-fewer"),
-    pytest.param("2", record_text("3"), id="k-of-another-part"),
-    pytest.param("2", record_text("2", spec="2"), id="part-without-n"),
-    pytest.param("2", record_text("2", spec=2), id="part-a-number"),
-    pytest.param("2", record_text("2", spec=" 2/6"), id="part-with-a-space"),
-    pytest.param("2", record_text("2", kept=0), id="no-test-kept"),
-    pytest.param("2", record_text("2", collected=0, kept=0), id="nothing-collected"),
-    pytest.param("2", record_text("2", kept=-1), id="kept-negative"),
-    pytest.param("2", record_text("2", kept=COLLECTED + 1), id="kept-more-than-collected"),
-    pytest.param("2", record_text("2", kept="10"), id="kept-as-text"),
-    pytest.param("2", record_text("2", kept=True), id="kept-as-true"),
-    pytest.param("2", record_text("2", kept=10.0), id="kept-as-a-float"),
-    pytest.param("2", record_text("2", stale=True), id="an-extra-key"),
+    pytest.param(FIRST, record_text(FIRST, spec=f"{FIRST}/{SHORT}"), id="n-one-fewer"),
+    pytest.param(LAST, record_text(LAST, spec=f"{LAST}/{SHORT}"), id="the-last-part-of-one-fewer"),
+    pytest.param(FIRST, record_text(FIRST, spec=f"{FIRST}/{LONG}"), id="n-one-more"),
+    pytest.param(FIRST, record_text(FIRST, spec=f"{FIRST}/0", kept=0), id="n-zero"),
+    pytest.param(FIRST, record_text(LAST), id="k-of-another-part"),
+    pytest.param(FIRST, record_text(FIRST, spec=FIRST), id="part-without-n"),
+    pytest.param(FIRST, record_text(FIRST, spec=int(FIRST)), id="part-a-number"),
+    pytest.param(FIRST, record_text(FIRST, spec=f" {SPEC}"), id="part-with-a-space"),
+    pytest.param(FIRST, record_text(FIRST, kept=0), id="no-test-kept"),
+    pytest.param(FIRST, record_text(FIRST, collected=0, kept=0), id="nothing-collected"),
+    pytest.param(FIRST, record_text(FIRST, kept=-1), id="kept-negative"),
+    pytest.param(FIRST, record_text(FIRST, kept=COLLECTED + 1), id="kept-more-than-collected"),
+    pytest.param(FIRST, record_text(FIRST, kept=str(KEPT_FIRST)), id="kept-as-text"),
+    pytest.param(FIRST, record_text(FIRST, kept=True), id="kept-as-true"),
+    pytest.param(FIRST, record_text(FIRST, kept=float(KEPT_FIRST)), id="kept-as-a-float"),
+    pytest.param(FIRST, record_text(FIRST, stale=True), id="an-extra-key"),
     pytest.param(
-        "2",
-        '{"part": "3/6", "part": "2/6", "collected": 61, "kept": 10}',
+        FIRST,
+        f'{{"part": "{LAST}/{COUNT}", "part": "{SPEC}", "collected": {COLLECTED}, '
+        f'"kept": {KEPT_FIRST}}}',
         id="part-twice",
     ),
     pytest.param(
-        "2",
-        '{"part": "2/6", "collected": 62, "collected": 61, "kept": 10}',
+        FIRST,
+        f'{{"part": "{SPEC}", "collected": {COLLECTED + 1}, "collected": {COLLECTED}, '
+        f'"kept": {KEPT_FIRST}}}',
         id="collected-twice",
     ),
-    pytest.param("2", record_text("2", collected=None), id="collected-null"),
-    pytest.param("2", '{"part": "2/6", "collected": NaN, "kept": 10}', id="collected-nan"),
-    pytest.param("2", '{"part": "2/6", "collected": 61, "kept": NaN}', id="kept-nan"),
-    pytest.param("2", json.dumps({"part": "2/6", "collected": 61}), id="no-kept"),
-    pytest.param("2", json.dumps({"collected": 61, "kept": 10}), id="no-part"),
-    pytest.param("2", None, id="missing"),
-    pytest.param("2", "", id="empty"),
-    pytest.param("2", "not json", id="not-json"),
-    pytest.param("2", "{", id="cut"),
-    pytest.param("2", "[1, 2]", id="a-list"),
-    pytest.param("2", "null", id="null"),
-    pytest.param("2", b"\xff\xfe\x00", id="not-utf8"),
+    pytest.param(FIRST, record_text(FIRST, collected=None), id="collected-null"),
+    pytest.param(
+        FIRST, f'{{"part": "{SPEC}", "collected": NaN, "kept": {KEPT_FIRST}}}', id="collected-nan"
+    ),
+    pytest.param(
+        FIRST, f'{{"part": "{SPEC}", "collected": {COLLECTED}, "kept": NaN}}', id="kept-nan"
+    ),
+    pytest.param(FIRST, json.dumps({"part": SPEC, "collected": COLLECTED}), id="no-kept"),
+    pytest.param(FIRST, json.dumps({"collected": COLLECTED, "kept": KEPT_FIRST}), id="no-part"),
+    pytest.param(FIRST, None, id="missing"),
+    pytest.param(FIRST, "", id="empty"),
+    pytest.param(FIRST, "not json", id="not-json"),
+    pytest.param(FIRST, "{", id="cut"),
+    pytest.param(FIRST, "[1, 2]", id="a-list"),
+    pytest.param(FIRST, "null", id="null"),
+    pytest.param(FIRST, b"\xff\xfe\x00", id="not-utf8"),
 ]
+
+
+def test_every_bad_single_record_differs_from_the_good_one() -> None:
+    """With two parts a case copied from SB's six could be the good record by accident: no bad
+    record equals the good record of the part it is checked for."""
+    for case in BAD_SINGLE_RECORDS:
+        part, text = case.values
+        assert text != record_text(part), case.id
 
 
 @pytest.mark.parametrize(("part", "text"), BAD_SINGLE_RECORDS)
@@ -4522,7 +4626,7 @@ def test_cli_check_record_fails_a_record_that_does_not_hold(
     part: str,
     text: str | bytes | None,
 ) -> None:
-    """Negative: N too small or too large, K wrong, no test kept, a count of the wrong type,
+    """Negative: N one fewer, zero or one more, K wrong, no test kept, a count of the wrong type,
     NaN or out of range, a missing or unreadable record → the early warning's job fails (exit
     1), saying why on standard error."""
     res = check_record(ci, capsys, tmp_path, part, text)
@@ -4540,7 +4644,7 @@ def test_cli_check_record_a_folder_in_the_records_place_fails(
     assert res.code != 0
 
 
-@pytest.mark.parametrize("part", ["core", BEYOND, "0", "", "1/6", "9"])
+@pytest.mark.parametrize("part", ["core", BEYOND, "0", "", f"{FIRST}/{COUNT}", "6", "9"])
 def test_cli_check_record_refuses_the_core_and_unknown_parts(
     ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, tmp_path: Path, part: str
 ) -> None:
@@ -4576,7 +4680,7 @@ def test_the_texts_check_finds_a_count(text: str) -> None:
 
 
 def test_no_message_of_the_script_names_a_number_of_parts() -> None:
-    """W52 ("The texts stop counting"): no message, docstring or other text of the script counts
+    """No message, docstring or other text of the script counts
     the parts, their files or the Python jobs, so that a later change of the count touches only
     PARTS and the matrices."""
     found = [
@@ -5048,7 +5152,7 @@ def test_cli_select_a_marker_is_accepted_and_its_data_handed_on(
 CHANGE_KINDS = [
     ("code", "run"),
     ("docs", "docs"),
-    # W49: a Markdown document (also with pictures, or the changelog) added or modified alone is
+    # A Markdown document (also with pictures, or the changelog) added or modified alone is
     # the lane: the documents' tests, not the full set.
     ("plan", "lane"),
     ("readme", "lane"),
@@ -5090,7 +5194,7 @@ CHANGE_KINDS = [
     ("docs-and-code", "run"),
     ("add-picture-and-code", "run"),
     # An added or a modified picture alone is documents only; a deleted or a renamed one is
-    # doubt (the old name is a deletion), so the tests run (DC5.4, DC-D10 (a)).
+    # doubt (the old name is a deletion), so the tests run.
     ("add-picture", "docs"),
     ("add-nested-picture", "docs"),
     ("delete-picture", "run"),
@@ -5269,7 +5373,7 @@ def test_a_git_failure_on_the_third_call_alone_runs_the_tests_at_the_selection(
 def test_a_failure_of_the_modes_read_alone_runs_the_whole_set(
     ci: Any, monkeypatch: pytest.MonkeyPatch, failure: Any, event: str
 ) -> None:
-    """Negative (W49): the changed names and the other-status names are good, and only the read of
+    """Negative: the changed names and the other-status names are good, and only the read of
     the files' modes (`git diff --raw`: a link is mode 120000, a gitlink 160000) fails or is
     unreadable → no list, so a document change is not the lane; through to the selection, the
     whole set. Each call is answered by what it asks, not by its place in the order."""
@@ -5511,7 +5615,7 @@ def test_cli_select_documents_into_main_are_never_the_lane(
     repo_factory: Any,
     change: str,
 ) -> None:
-    """Negative (W49): a change of documents into main — from this repository's qas the whole set,
+    """Negative: a change of documents into main — from this repository's qas the whole set,
     from a work branch or a fork's qas refused; a push to main the whole set. Never the lane,
     never "documents only"."""
     repo, base_sha, tree = repo_factory(change)
@@ -5549,7 +5653,7 @@ def test_cli_select_documents_into_another_base_run_the_whole_set(
     change: str,
     base: str,
 ) -> None:
-    """Negative (W49, the base): a pull request into a work branch, `dev` or another spelling of
+    """Negative (the base): a pull request into a work branch, `dev` or another spelling of
     qas runs the whole set — pictures alone included — whatever its files."""
     repo, base_sha, tree = repo_factory(change)
     env.chdir(repo)
@@ -5874,6 +5978,9 @@ def test_cli_select_a_repository_id_that_is_not_a_number(
 # -- compare-upstream --
 
 
+NEWEST_KEYS = ("versatile_thermostat",)  # what the newest-release file names (PyPI covers the API)
+
+
 def upstream_argv(
     tmp_path: Path,
     *,
@@ -5888,18 +5995,13 @@ def upstream_argv(
     found = {
         "pyproject": ROOT / "pyproject.toml",
         "action": ROOT / ".github/actions/test-env/action.yml",
-        "lock": ROOT / "frontend/package-lock.json",
-        "dashboard-script": ROOT / "scripts/bootstrap_dashboard.sh",
     }
     found.update({k.replace("_", "-"): v for k, v in paths.items()})
     real = pins_of_the_repository()
     if pypi_doc is MISSING:
         pypi_doc = {"releases": {real["vtherm-api"]: FILE_OK}}
     if newest is MISSING:
-        newest = {
-            k: real[k]
-            for k in ("versatile_thermostat", "vtherm_smartpi", "dashboard-sdk", "dashboard")
-        }
+        newest = {k: real[k] for k in NEWEST_KEYS}
     pypi_file = tmp_path / "pypi.json"
     newest_file = tmp_path / "newest.json"
     pypi_file.write_text(
@@ -5914,10 +6016,6 @@ def upstream_argv(
         str(found["pyproject"]),
         "--action",
         str(found["action"]),
-        "--lock",
-        str(found["lock"]),
-        "--dashboard-script",
-        str(found["dashboard-script"]),
         "--pypi",
         str(pypi_file),
         "--newest",
@@ -5943,24 +6041,18 @@ def pins_of_the_repository() -> dict[str, str]:
     )
     action = (ROOT / ".github/actions/test-env/action.yml").read_text(encoding="utf-8")
     commits = dict(
-        re.findall(r"fetch \S+/(versatile_thermostat|vtherm_smartpi) ([0-9a-f]{40})", action)
+        re.findall(
+            r"^[ \t]*scripts/vendor\.sh[ \t]+\S+/(versatile_thermostat)[ \t]+([0-9a-f]{40})\b",
+            action,
+            re.M,
+        )
     )
-    lock = json.loads((ROOT / "frontend/package-lock.json").read_text(encoding="utf-8"))
-    script = (ROOT / "scripts/bootstrap_dashboard.sh").read_text(encoding="utf-8")
-    match = re.search(r'^VERSION="([^"]+)"', script, re.M)
-    assert match is not None
-    return {
-        "vtherm-api": api,
-        "versatile_thermostat": commits["versatile_thermostat"],
-        "vtherm_smartpi": commits["vtherm_smartpi"],
-        "dashboard-sdk": lock["packages"]["node_modules/@vtherm/dashboard-sdk"]["version"],
-        "dashboard": match.group(1),
-    }
+    return {"vtherm-api": api, "versatile_thermostat": commits["versatile_thermostat"]}
 
 
 def upstream_values(res: Out) -> dict[str, str]:
     assert res.code == 0
-    assert set(res.values) == {"vtherm_api", "vt_smartpi", "dashboard_sdk"}
+    assert set(res.values) == {"vtherm_api", "vt"}
     assert all(v in ("true", "false") for v in res.values.values())
     return res.values
 
@@ -5981,29 +6073,52 @@ def test_cli_compare_upstream_nothing_newer(
 def test_cli_compare_upstream_each_newer_release_runs_its_warning(
     ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Positive: a newer PyPI release → vtherm_api; another VT or SmartPI commit → vt_smartpi; a
-    newer SDK or zip → dashboard_sdk. `v` in front of a tag is dropped."""
+    """Positive: a newer PyPI release → vtherm_api; another VT commit → vt; each starts its own
+    warning alone. `v` in front of a tag is dropped."""
     real = pins_of_the_repository()
     newer_api = {"releases": {real["vtherm-api"]: FILE_OK, "999.0": FILE_OK}}
     got = upstream_values(cli(ci, capsys, upstream_argv(tmp_path, pypi_doc=newer_api)))
-    assert got == {"vtherm_api": "true", "vt_smartpi": "false", "dashboard_sdk": "false"}
-    base = {
-        k: real[k] for k in ("versatile_thermostat", "vtherm_smartpi", "dashboard-sdk", "dashboard")
-    }
-    for key, field in (
-        ("versatile_thermostat", "vt_smartpi"),
-        ("vtherm_smartpi", "vt_smartpi"),
-        ("dashboard-sdk", "dashboard_sdk"),
-        ("dashboard", "dashboard_sdk"),
-    ):
-        newest = {**base, key: "9" * 40 if "_" in key else "999.0.0"}
-        got = upstream_values(cli(ci, capsys, upstream_argv(tmp_path, newest=newest)))
-        assert got[field] == "true", key
-        assert list(got.values()).count("true") == 1, key
-    tagged = {**base, "dashboard": "v" + real["dashboard"]}
+    assert got == {"vtherm_api": "true", "vt": "false"}
+    base = {k: real[k] for k in NEWEST_KEYS}
+    newest = {**base, "versatile_thermostat": "9" * 40}
+    got = upstream_values(cli(ci, capsys, upstream_argv(tmp_path, newest=newest)))
+    assert got == {"vtherm_api": "false", "vt": "true"}
+    tagged = {**base, "versatile_thermostat": "v" + real["versatile_thermostat"]}
     assert set(
         upstream_values(cli(ci, capsys, upstream_argv(tmp_path, newest=tagged))).values()
     ) == {"false"}
+
+
+@pytest.mark.parametrize("option", ["--lock", "--dashboard-script"])
+def test_cli_compare_upstream_takes_no_option_of_the_waiting_pins(
+    ci: Any,
+    capsys: pytest.CaptureFixture[str],
+    env: pytest.MonkeyPatch,
+    tmp_path: Path,
+    option: str,
+) -> None:
+    """Negative: the dashboard's pins wait for its item (4.1): their options are a wrong command
+    line (exit 2, nothing printed), never silently left out of the comparison."""
+    res = cli(ci, capsys, [*upstream_argv(tmp_path), option, str(tmp_path / "x")])
+    assert res.code == 2
+    assert res.text == ""
+
+
+def test_cli_compare_upstream_a_vendor_call_over_two_lines_runs_the_vt_warning(
+    ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Negative (5.1): the call of `scripts/vendor.sh` broken over two lines gives no pin, so the
+    VT warning runs although the newest commit equals the one written there — and the other
+    comparison is untouched."""
+    real = pins_of_the_repository()
+    action = tmp_path / "broken.yml"
+    action.write_text(ACTION_BROKEN.format(vt=real["versatile_thermostat"]), encoding="utf-8")
+    got = upstream_values(cli(ci, capsys, upstream_argv(tmp_path, action=action)))
+    assert got == {"vtherm_api": "false", "vt": "true"}
+    whole = tmp_path / "whole.yml"
+    whole.write_text(ACTION.format(vt=real["versatile_thermostat"]), encoding="utf-8")
+    got = upstream_values(cli(ci, capsys, upstream_argv(tmp_path, action=whole)))
+    assert got == {"vtherm_api": "false", "vt": "false"}
 
 
 def test_cli_compare_upstream_pull_request_into_main(
@@ -6039,16 +6154,14 @@ def test_cli_compare_upstream_pull_request_into_main(
         ("pypi-not-json", {"vtherm_api": "true"}),
         ("pypi-only-prereleases", {"vtherm_api": "true"}),
         ("pypi-only-yanked", {"vtherm_api": "true"}),
-        ("newest-missing", {"vt_smartpi": "true", "dashboard_sdk": "true"}),
-        ("newest-not-json", {"vt_smartpi": "true", "dashboard_sdk": "true"}),
-        ("newest-a-list", {"vt_smartpi": "true", "dashboard_sdk": "true"}),
-        ("newest-empty-values", {"vt_smartpi": "true", "dashboard_sdk": "true"}),
-        ("newest-no-dashboard", {"dashboard_sdk": "true"}),
-        ("newest-no-vt", {"vt_smartpi": "true"}),
+        ("newest-missing", {"vt": "true"}),
+        ("newest-not-json", {"vt": "true"}),
+        ("newest-a-list", {"vt": "true"}),
+        ("newest-empty-values", {"vt": "true"}),
+        ("newest-no-vt", {"vt": "true"}),
         ("pyproject-missing", {"vtherm_api": "true"}),
-        ("action-missing", {"vt_smartpi": "true"}),
-        ("lock-missing", {"dashboard_sdk": "true"}),
-        ("script-missing", {"dashboard_sdk": "true"}),
+        ("action-missing", {"vt": "true"}),
+        ("everything-missing", {"vtherm_api": "true", "vt": "true"}),
     ],
 )
 def test_cli_compare_upstream_a_comparison_that_failed_runs_its_warning(
@@ -6065,9 +6178,7 @@ def test_cli_compare_upstream_a_comparison_that_failed_runs_its_warning(
     real = pins_of_the_repository()
     kwargs: dict[str, Any] = {}
     nothing = tmp_path / "does-not-exist"
-    base = {
-        k: real[k] for k in ("versatile_thermostat", "vtherm_smartpi", "dashboard-sdk", "dashboard")
-    }
+    base = {k: real[k] for k in NEWEST_KEYS}
     if what == "pypi-not-json":
         kwargs["pypi_doc"] = "<html>"
     elif what == "pypi-only-prereleases":
@@ -6080,22 +6191,18 @@ def test_cli_compare_upstream_a_comparison_that_failed_runs_its_warning(
         kwargs["newest"] = []
     elif what == "newest-empty-values":
         kwargs["newest"] = dict.fromkeys(base, "")
-    elif what == "newest-no-dashboard":
-        kwargs["newest"] = {k: v for k, v in base.items() if k != "dashboard"}
     elif what == "newest-no-vt":
         kwargs["newest"] = {k: v for k, v in base.items() if k != "versatile_thermostat"}
     elif what == "pyproject-missing":
         kwargs["pyproject"] = nothing
     elif what == "action-missing":
         kwargs["action"] = nothing
-    elif what == "lock-missing":
-        kwargs["lock"] = nothing
-    elif what == "script-missing":
-        kwargs["dashboard_script"] = nothing
+    elif what == "everything-missing":
+        kwargs.update(pyproject=nothing, action=nothing)
     argv = upstream_argv(tmp_path, **kwargs)
-    if what == "pypi-missing":
+    if what in ("pypi-missing", "everything-missing"):
         (tmp_path / "pypi.json").unlink()
-    if what == "newest-missing":
+    if what in ("newest-missing", "everything-missing"):
         (tmp_path / "newest.json").unlink()
     got = upstream_values(cli(ci, capsys, argv))
     for name, value in got.items():
@@ -6149,7 +6256,7 @@ def test_the_script_runs_as_a_program(tmp_path: Path) -> None:
     assert wrong.stdout == ""
 
 
-# --- document-tests (W49): the lane's list, checked ----------------------------------------
+# --- document-tests: the lane's list, checked ----------------------------------------
 
 CHECKOUT = {
     "tests/test_a.py": (
@@ -6633,7 +6740,7 @@ def test_cli_write_marker_anything_but_exactly_false_writes_none(
 ) -> None:
     """Negative: with every job tested and every result success, a MARKER_OK that is unset,
     empty or anything but exactly `false` — and no MARKER_EVIDENCE_DATE — writes no marker. Only
-    `false` says the page's jobs tested; anything else means they may have confirmed, and a
+    `false` says the jobs tested; anything else means they may have confirmed, and a
     marker written then would carry the run's date as its evidence, so the 7 days would renew
     themselves."""
     if raw is not None:
@@ -6689,23 +6796,24 @@ def test_build_marker_a_foreign_file_beside_the_good_ones_writes_none(ci: Any, n
 
 @pytest.mark.parametrize(
     ("group", "part"),
-    [("ha-minimum", "2"), ("ha", "3")],
+    [("ha-minimum", LAST), ("ha", FIRST)],
     ids=["content-says-the-other-group", "content-says-another-part"],
 )
 def test_build_marker_an_installed_file_naming_another_group_or_part_writes_none(
     ci: Any, group: str, part: str
 ) -> None:
-    """Negative: `installed.ha-2.txt` whose own header says another group or another part — a
-    file in the wrong place, whatever its digest — → no marker."""
+    """Negative: the last part's installed file whose own header says another group or another
+    part — a file in the wrong place, whatever its digest — → no marker."""
     files = both_groups_tested()
-    files["installed.ha-2.txt"] = installed_text(group, part, LISTS["ha"])
+    assert (group, part) != ("ha", LAST)  # not the file's own header
+    files[f"installed.ha-{LAST}.txt"] = installed_text(group, part, LISTS["ha"])
     marker, message = build(ci, files=files)
     assert marker is None
     assert message
 
 
 PATH_SEGMENTS = [
-    # The first group (under `docs/en/`) is refused by the list itself since DC5, whatever the
+    # The first group (under `docs/en/`) is refused by the list itself, whatever the
     # segment check does: list-level negatives, kept as extra cover. The `docs/images/` samples
     # below them are the ones that reach the segment check.
     "docs/en/development/../../custom_components/x.py",
@@ -7025,7 +7133,7 @@ def test_cli_compare_upstream_an_over_long_pypi_version_still_prints_its_outputs
 
 # --- the lane's guard ----------------------------------------------------------------------
 #
-# The lane runs the tests that read documents (`DOCUMENT_TESTS`, W49). This guard keeps that list
+# The lane runs the tests that read documents (`DOCUMENT_TESTS`). This guard keeps that list
 # true, heuristically (a missed read only delays a finding: the next whole run shows it, and
 # nothing reaches `main` untested): every file of the guarded folders that holds a code string
 # naming a document is a listed test (or a node id's file), or is excused here with its reason.
@@ -7036,7 +7144,9 @@ def test_cli_compare_upstream_an_over_long_pypi_version_still_prints_its_outputs
 # address read nothing. A picture is read by the link check of `tests/test_docs.py` alone.
 # This file is left out: its own strings are the examples.
 
-GUARDED_FOLDERS = ["tests", "frontend/src", "frontend/e2e", "scripts", "sim", "devenv/j4"]
+# `frontend/src` and `frontend/e2e` stay for the VTherm Dashboard item (a folder that does not
+# exist is skipped); `devenv/j4` is gone with SB's J4 bench (the step plan GH, 4.2, 6).
+GUARDED_FOLDERS = ["tests", "frontend/src", "frontend/e2e", "scripts", "sim"]
 SELF = "tests/test_ci_select.py"
 SELECTOR = "scripts/ci_select.py"  # holds the lane's lists itself, as data
 CODE_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".mjs"}
@@ -7185,21 +7295,12 @@ def tree_with(tmp_path: Path, files: Mapping[str, str]) -> Path:
 # Files that name a document and are not in the lane, each with why (searched by hand in this
 # repository, each hit read): none of them reads a document the lane's tests would have to cover.
 LANE_GUARD_EXCUSES = {
-    "devenv/j4/run.py": "names the results file it writes into research/ (-j4-results.md); "
-    "reads no document",
-    "frontend/e2e/browser.mjs": "names the screenshots it writes (`<name>.png`) under .tmp/; "
-    "reads no document",
-    "frontend/e2e/server.mjs": "maps file endings (.svg, .png) to content types for the page it "
-    "serves; reads no document",
     "scripts/release.py": "reads CHANGELOG.md at a tag, on main; its one test of the real "
-    "changelog is in the lane's list (W49-Q2 (a))",
-    "tests/integration/test_config_flow.py": "expects the user guide's address in the plugin's "
-    "menus (a URL path); reads no document",
-    "tests/test_deploy.py": "a link at docs/link in a temporary repository it builds; reads no "
-    "document",
-    "tests/test_device_template_example.py": "reads docs/<language>/specification/"
-    "device-template.yaml through the plugin's loader: a YAML file users copy as a device file, "
-    "so a change to it runs the whole set (W49 table)",
+    "changelog is in the lane's list (the step plan GH, 5.1)",
+    "scripts/brand.py": "writes the pictures (icons, logos, banners) into docs/images/; reads "
+    "no document",
+    "scripts/readme_images.py": "writes the README's pictures (.svg) into docs/images/; reads "
+    "no document",
 }
 CHANGELOG_TEST = "tests/test_release.py::test_the_changelog_is_ready_for_the_next_release"
 
@@ -7212,8 +7313,18 @@ def test_lane_guard_finds_nothing_in_the_real_repository(ci: Any) -> None:
     assert lane_guard_findings(ROOT, ci.DOCUMENT_TESTS, LANE_GUARD_EXCUSES) == []
 
 
+def test_lane_guard_guards_the_folders_of_this_repository() -> None:
+    """The guarded folders: the tests, the scripts and the simulator, and the page's folders for
+    the dashboard item to come — and not SB's `devenv/j4`."""
+    assert GUARDED_FOLDERS == ["tests", "frontend/src", "frontend/e2e", "scripts", "sim"]
+    assert not any(folder.startswith("devenv") for folder in GUARDED_FOLDERS)
+
+
 def test_lane_guard_every_excuse_of_the_real_repository_has_a_reason() -> None:
-    """The excuses are real files and each says why: an empty reason is what the guard refuses."""
+    """The excuses are real files and each says why: an empty reason is what the guard refuses.
+    The scripts that write the pictures into `docs/images/` are excused by name, with that
+    reason (the step plan GH, 6)."""
+    assert {"scripts/brand.py", "scripts/readme_images.py"} <= set(LANE_GUARD_EXCUSES)
     for relative, reason in LANE_GUARD_EXCUSES.items():
         assert (ROOT / relative).is_file(), relative
         assert len(reason.split()) >= 4, relative
@@ -7221,7 +7332,7 @@ def test_lane_guard_every_excuse_of_the_real_repository_has_a_reason() -> None:
 
 def test_lane_guard_the_changelogs_test_is_in_the_lane(ci: Any) -> None:
     """`scripts/release.py` names `CHANGELOG.md` and is excused only because the one test that reads
-    the real file is in the lane's list (W49-Q2 (a)); without it the excuse would hide a gap."""
+    the real file is in the lane's list; without it the excuse would hide a gap."""
     assert "scripts/release.py" in LANE_GUARD_EXCUSES
     assert CHANGELOG_TEST in ci.DOCUMENT_TESTS
 
@@ -7242,7 +7353,6 @@ LANE_READS = {
     "contributing-joined-to-the-root": 'text = ROOT.joinpath("CONTRIBUTING.md").read_text()\n',
     "claude-md": 'text = Path("CLAUDE.md").read_text()\n',
     "the-changelog": 'text = (ROOT / "CHANGELOG.md").read_text()\n',
-    "the-devenv-readme": 'text = open("devenv/README.md").read()\n',
     "os-path-join": 'text = open(os.path.join("docs", "pl", "technical", "t.md")).read()\n',
     "the-docs-folder-walked": 'files = list((ROOT / "docs").rglob("*"))\n',
     "a-bare-docs-segment": 'folder = ROOT / "docs" / language\n',
@@ -7254,7 +7364,7 @@ LANE_READS = {
 
 
 @pytest.mark.parametrize("name", sorted(LANE_READS))
-@pytest.mark.parametrize("folder", ["tests", "tests/core", "scripts", "sim", "devenv/j4"])
+@pytest.mark.parametrize("folder", ["tests", "tests/core", "scripts", "sim"])
 def test_lane_guard_finds_a_python_read_of_a_document_not_in_the_lane(
     tmp_path: Path, name: str, folder: str
 ) -> None:
@@ -7308,7 +7418,7 @@ def test_lane_guard_a_picture_is_read_by_the_link_check_alone(
 ) -> None:
     """Negative: code that names the pictures' folder is found whatever else is said of the file —
     listed for the lane or excused with a reason. The link check (`tests/test_docs.py`) is the one
-    file that may: a picture added or changed alone runs no test (W49, the table)."""
+    file that may: a picture added or changed alone runs no test."""
     name = "tests/test_made_up.py"
     base = tree_with(tmp_path, {name: source})
     listed = [name] if state == "listed" else []
@@ -7342,7 +7452,7 @@ QUIET = {
     "frontend/e2e/page.mjs": "const a = 1;\n",
     "scripts/tool.py": 'print("see README.md for details")\n',
     "sim/thing.py": "VALUE = 1\n",
-    "devenv/j4/step.py": 'NAME = "docs-free"\n',
+    "devenv/step.py": 'NAME = "docs-free"\n',
 }
 
 
@@ -7449,6 +7559,7 @@ def test_lane_guard_does_not_search_what_is_not_code_or_is_not_its_folders(
             "frontend/src/node_modules/pkg/index.js": 'read("docs/en/x.md")\n',
             "tests/__pycache__/test_x.py": 'open("docs/en/x.md")\n',
             "custom_components/x.py": 'open("docs/en/x.md")\n',
+            "devenv/read.py": 'open("docs/en/x.md")\n',  # devenv is no guarded folder here
             "tests/test_imported.py": imported,
         },
     )
