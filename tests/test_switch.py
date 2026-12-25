@@ -15,7 +15,7 @@ and every zone's timers.
 The zones, at the standard settings and a setpoint of 21: ``full`` asks fully (demand 1, 1.5 K
 short), ``half`` asks half (0.26 K short, demand low), ``closed`` asks but its emitter is not
 active, ``cold`` is 2.5 K short with a low demand, ``very_cold`` 5 K short, ``edge`` exactly 2 K
-short, ``quiet`` asks nothing.
+short, ``quiet`` asks nothing, ``power_only`` asks nothing but adds to the power criterion.
 """
 
 from __future__ import annotations
@@ -25,19 +25,23 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
+from homeassistant.const import EVENT_STATE_CHANGED, EntityCategory
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.vtherm_fine_grained_demand import options as options_module
 from custom_components.vtherm_fine_grained_demand import switch as switch_module
@@ -46,10 +50,15 @@ from custom_components.vtherm_fine_grained_demand.core.house import HouseReason,
 from custom_components.vtherm_fine_grained_demand.core.params import CheckParams
 from custom_components.vtherm_fine_grained_demand.core.zone import Reason
 from custom_components.vtherm_fine_grained_demand.issues import ZONE_ROGUE
-from custom_components.vtherm_fine_grained_demand.runtime import STORE_KEY, STORE_VERSION
+from custom_components.vtherm_fine_grained_demand.runtime import (
+    JOINING_EVALUATE_S,
+    STORE_KEY,
+    STORE_VERSION,
+)
 from custom_components.vtherm_fine_grained_demand.zones import ZonesUnreadable
 from tests.test_entities import NO_ASK, SETTLED_S, TEXTS, TITLE, Site, evaluation_fails
 from tests.test_issues import KEEPING, IssueSite
+from tests.test_options_flow import open_init, save
 from tests.vt_fakes import RecordingApi, reset_vtherm_api_class
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,6 +77,7 @@ KINDS: dict[str, dict[str, Any]] = {
     "very_cold": {"on_percent": 0.1, "current_temperature": 16.0},
     "edge": {"on_percent": 0.1, "current_temperature": 19.0},
     "quiet": dict(NO_ASK),
+    "power_only": {"on_percent": 0.5, "current_temperature": 20.85},
 }
 
 
@@ -864,7 +874,8 @@ async def test_switched_off_in_mid_burn_3_k_short_alone_the_boiler_goes_off_at_t
     await build(site, {"z1": {"on_percent": 0.1, "current_temperature": 18.0}})
     await site.advance(SETTLED_S)
     assert heating(site) is True
-    await turn(site, "z1", False)  # no clock moved
+    await turn(site, "z1", False)
+    await site.advance(JOINING_EVALUATE_S)  # the house is judged a second after the turn
     assert heating(site) is False
     assert burns(site) == [True, False]
     assert site.heat().attributes["reason"] == HouseReason.ONLY_JOINING.value
@@ -879,7 +890,8 @@ async def test_switched_on_again_while_very_cold_the_zone_calls_at_the_next_eval
     await build(site, {"z1": "very_cold"}, off=("z1",))
     await site.advance(1800)
     assert heating(site) is False
-    await turn(site, "z1", True)  # no clock moved: it had asked all along
+    await turn(site, "z1", True)  # it had asked all along: no wait, only the second
+    await site.advance(JOINING_EVALUATE_S)
     assert heating(site) is True
     assert burns(site) == [True]
 
@@ -891,6 +903,7 @@ async def test_a_restart_with_the_zone_off_and_very_cold_gives_no_heat_from_the_
     await site.advance(SETTLED_S)
     assert heating(site) is True
     await turn(site, "z1", False)
+    await site.advance(JOINING_EVALUATE_S)
     assert heating(site) is False
     asked = len(site.boiler.asks)
     assert site.entry is not None
@@ -930,10 +943,12 @@ async def test_switched_off_in_mid_burn_alone_the_boiler_goes_off_at_that_evalua
     decider = site.api.get_central_boiler_decider()
     registrations = site.api.calls.count("register")
     snapshots = site.snap
-    await turn(site, "z1", False)  # no clock moved
+    await turn(site, "z1", False)
+    assert heating(site) is True  # the house is judged a second after the turn, not at once
+    await site.advance(JOINING_EVALUATE_S)
     assert heating(site) is False
     assert burns(site) == [True, False]
-    assert site.snap is not snapshots  # evaluated at once
+    assert site.snap is not snapshots  # evaluated
     assert site.heat().attributes["reason"] == HouseReason.ONLY_JOINING.value
     # nothing was reloaded: the same runtime, the same registration, no second registration
     assert site.runtime is runtime
@@ -965,7 +980,8 @@ async def test_switched_on_again_the_zone_that_asks_calls_at_the_next_evaluation
     await turn(site, "z1", False)
     await site.advance(600)
     assert heating(site) is False
-    await turn(site, "z1", True)  # no clock moved: it had asked all along
+    await turn(site, "z1", True)  # it had asked all along: no new delay, only the second
+    await site.advance(JOINING_EVALUATE_S)
     assert heating(site) is True
     assert burns(site) == [True, False, True]
 
@@ -981,6 +997,7 @@ async def test_a_zone_that_began_to_ask_while_off_counts_at_once_when_switched_o
     assert heating(site) is False
     assert site.heat().attributes["reason"] == HouseReason.ONLY_JOINING.value
     await turn(site, "z1", True)
+    await site.advance(JOINING_EVALUATE_S)
     assert heating(site) is True
 
 
@@ -1076,6 +1093,288 @@ async def test_the_disabled_switch_entity_of_a_zone_that_is_off_still_holds_it_b
     assert heating(site) is False
 
 
+# --- control: the second between a turn and the judgement ----------------------------------------
+
+
+async def tick(site: Site, seconds: float) -> None:
+    """The clock moved on and only the timers fire: no sensor reports, so the evaluations that
+    come are the ones the plugin schedules itself."""
+    site.freezer.tick(timedelta(seconds=seconds))
+    async_fire_time_changed(site.hass, dt_util.utcnow())
+    await site.hass.async_block_till_done()
+
+
+async def script(site: Site, *steps: tuple[str, bool]) -> None:
+    """Switches turned one after another as one script does: no time passes and nothing is waited
+    for between the calls."""
+    for uid, on in steps:
+        await site.hass.services.async_call(
+            "switch",
+            "turn_on" if on else "turn_off",
+            {"entity_id": switch_id(site, uid)},
+            blocking=True,
+        )
+    await site.hass.async_block_till_done()
+
+
+def agree(site: Site, uid: str, on: bool) -> None:
+    """The switch as shown, the stored option and the settings the loop judges with say the same."""
+    assert site.entry is not None
+    assert switch_state(site, uid) == ("on" if on else "off")
+    assert (uid in options_module.joining_of(site.entry.options)) is (not on)
+    assert (uid in site.runtime.settings.joining) is (not on)
+    assert site.view(uid).may_call is on
+
+
+@pytest.mark.parametrize("link_first", [False, True])
+@pytest.mark.parametrize("turning_off", [True, False], ids=["turned-off", "turned-on"])
+async def test_a_switch_turned_while_the_plugin_is_being_set_up_is_shown_stored_and_judged_alike(
+    site: Site, turning_off: bool, link_first: bool
+) -> None:
+    """An automation on the switch becoming available turns it before the set-up is over."""
+    fired: list[str] = []
+
+    @callback
+    def automation(event: Event[Any]) -> None:
+        entity_id = event.data["entity_id"]
+        found = er.async_get(site.hass).async_get(entity_id)
+        if (
+            found is None
+            or found.platform != DOMAIN
+            or "_zone_may_call_" not in found.unique_id
+            or entity_id in fired
+        ):
+            return
+        fired.append(entity_id)
+        site.hass.async_create_task(
+            site.hass.services.async_call(
+                "switch",
+                "turn_off" if turning_off else "turn_on",
+                {"entity_id": entity_id},
+                blocking=True,
+            )
+        )
+
+    unsubscribe = site.hass.bus.async_listen(EVENT_STATE_CHANGED, automation)
+    try:
+        await build(site, {"z1": "full"}, off=() if turning_off else ("z1",), link_first=link_first)
+    finally:
+        unsubscribe()
+    assert len(fired) == 1  # the automation did run, while the set-up was going on
+    await site.advance(SETTLED_S)
+    agree(site, "z1", not turning_off)
+    assert site.zone_request("z1").attributes["may_call"] is (not turning_off)
+    assert heating(site) is (not turning_off)
+    if turning_off:
+        assert burns(site) == []
+        assert site.heat().attributes["reason"] == HouseReason.ONLY_JOINING.value
+    else:
+        assert burns(site) == [True]
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        pytest.param((("z1", False), ("z2", True)), id="off-then-on"),
+        pytest.param((("z2", True), ("z1", False)), id="on-then-off"),
+    ],
+)
+async def test_a_script_handing_over_from_one_zone_to_another_never_stops_the_boiler(
+    site: Site, steps: tuple[tuple[str, bool], ...]
+) -> None:
+    """z1 and z2 both ask and the boiler burns for z1; the script switches z1 off and z2 on."""
+    await build(site, {"z1": "full", "z2": "full"}, off=("z2",))
+    await site.advance(SETTLED_S)
+    assert heating(site) is True
+    sent = len(site.boiler.commands)
+    await script(site, *steps)
+    assert heating(site) is True
+    await site.advance(JOINING_EVALUATE_S)
+    assert heating(site) is True
+    await site.advance(600)
+    assert heating(site) is True
+    assert site.boiler.commands[sent:] == []  # never False, True: nothing sent at all
+    assert burns(site) == [True]
+    agree(site, "z1", False)
+    agree(site, "z2", True)
+    assert stored(site) == ["z1"]
+    assert site.share("z2").role is Role.COUNTED
+    assert site.share("z1").role is Role.COUNTED  # held back, but it joins an open free zone
+
+
+async def test_two_zones_turned_in_opposite_directions_twice_within_the_second_never_stop_it(
+    site: Site,
+) -> None:
+    await build(site, {"z1": "full", "z2": "full"}, off=("z2",))
+    await site.advance(SETTLED_S)
+    sent = len(site.boiler.commands)
+    await script(site, ("z1", False), ("z2", True), ("z1", True), ("z2", False))
+    assert heating(site) is True
+    await site.advance(JOINING_EVALUATE_S)
+    await site.advance(600)
+    assert heating(site) is True
+    assert site.boiler.commands[sent:] == []
+    assert burns(site) == [True]
+    agree(site, "z1", True)
+    agree(site, "z2", False)
+    assert stored(site) == ["z2"]
+
+
+async def test_a_turn_and_another_evaluation_within_the_second_decide_with_the_new_setting_once(
+    site: Site,
+) -> None:
+    await build(site, {"z1": "full"})
+    await site.advance(SETTLED_S)
+    assert heating(site) is True
+    await turn(site, "z1", False)
+    assert heating(site) is True  # not judged yet
+    site.runtime.async_evaluate()  # another evaluation within the second takes the new setting
+    await site.hass.async_block_till_done()
+    assert heating(site) is False
+    assert site.heat().attributes["reason"] == HouseReason.ONLY_JOINING.value
+    sent = len(site.boiler.commands)
+    await tick(site, 2 * JOINING_EVALUATE_S)  # the second is over: nothing from an old setting
+    assert site.boiler.commands[sent:] == []
+    assert heating(site) is False
+    assert burns(site) == [True, False]
+    agree(site, "z1", False)
+
+
+async def test_a_second_turn_within_the_second_does_not_put_the_judgement_off(site: Site) -> None:
+    """The evaluation comes a second after the first turn, for all the turns until then; a turn at
+    half a second does not move it to a second and a half."""
+    await build(site, {"z1": "full", "z2": "quiet"})
+    await site.advance(SETTLED_S)
+    await turn(site, "z1", False)
+    await tick(site, 0.5)
+    await turn(site, "z2", False)
+    await tick(site, 0.6)  # 1.1 s after the first turn: z1 is judged by now
+    assert heating(site) is False
+    assert burns(site) == [True, False]
+    agree(site, "z1", False)
+    await tick(site, JOINING_EVALUATE_S)  # a second after the last turn: z2 is judged too
+    agree(site, "z2", False)
+    assert burns(site) == [True, False]
+
+
+@pytest.mark.parametrize("on", [False, True], ids=["turned-off", "turned-on"])
+async def test_the_switch_shows_its_new_state_at_once_and_the_boiler_a_second_later(
+    site: Site, on: bool
+) -> None:
+    await build(site, {"z1": "full"}, off=("z1",) if on else ())  # turned the other way round
+    await site.advance(SETTLED_S)
+    assert heating(site) is (not on)
+    await turn(site, "z1", on)
+    assert switch_state(site, "z1") == ("on" if on else "off")  # no clock moved
+    assert site.runtime.settings.joining == (frozenset() if on else frozenset({"z1"}))
+    await site.advance(JOINING_EVALUATE_S)
+    agree(site, "z1", on)
+    assert heating(site) is on
+
+
+@pytest.mark.parametrize("how", ["unloaded", "disabled", "home-assistant-stopped"])
+async def test_a_turn_and_then_the_plugin_stopped_within_the_second_leaves_nothing_running(
+    site: Site, how: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    await build(site, {"z1": "full"})
+    await site.advance(SETTLED_S)
+    assert heating(site) is True
+    assert site.entry is not None
+    runtime = site.runtime
+    await turn(site, "z1", False)  # the judgement is due in a second
+    assert heating(site) is True
+    if how == "unloaded":
+        assert await site.hass.config_entries.async_unload(site.entry.entry_id)
+    elif how == "disabled":
+        await site.hass.config_entries.async_set_disabled_by(
+            site.entry.entry_id, ConfigEntryDisabler.USER
+        )
+    else:
+        await site.hass.async_stop(force=True)
+    await site.hass.async_block_till_done()
+    if how != "home-assistant-stopped":
+        assert runtime.stopped is True
+        assert runtime.command is None
+    snapshot = runtime.snapshot
+    commands = list(site.boiler.commands)
+    decisions = len(site.boiler.decisions)
+    await tick(site, 5 * JOINING_EVALUATE_S)
+    assert runtime.snapshot is snapshot  # no evaluation after the stop
+    assert site.boiler.commands == commands  # no command after it
+    assert len(site.boiler.decisions) == decisions
+    assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
+
+
+@pytest.mark.parametrize("turn_off", [True, False], ids=["turned-off", "turned-on"])
+async def test_a_switch_turned_while_the_options_form_is_open_and_saved_within_the_second_holds(
+    site: Site, turn_off: bool
+) -> None:
+    await build(site, {"z1": "full"}, off=() if turn_off else ("z1",))
+    await site.advance(SETTLED_S)
+    assert site.entry is not None
+    menu = await open_init(site.hass, site.entry)
+    await turn(site, "z1", not turn_off)
+    result = await save(site.hass, menu)  # no clock moved
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await site.hass.async_block_till_done()
+    await site.advance(JOINING_EVALUATE_S)
+    await site.advance(120)
+    agree(site, "z1", not turn_off)
+    assert heating(site) is (not turn_off)
+    assert burns(site) == ([True, False] if turn_off else [True])
+
+
+# --- control: the power criterion with a zone held back -------------------------------------------
+
+POWER = {"house": {"power_on_w": 1500.0, "power_off_w": 800.0}}
+"""Each zone of ``power_only`` adds 1000 W (2000 W at half its demand) and asks nothing: one of
+them is under the start value, two are over it."""
+
+
+def give_power(site: Site, *uids: str) -> None:
+    for uid in uids:
+        site.fakes[uid].entry_infos["device_power"] = 2000.0
+
+
+@pytest.mark.parametrize(
+    ("zones", "off", "heat"),
+    [
+        pytest.param(("f",), (), False, id="a-free-zone-alone-is-under-the-start-value"),
+        pytest.param(("h",), ("h",), False, id="held-back-power-alone-gives-no-heat"),
+        pytest.param(("h", "i"), ("h", "i"), False, id="two-held-back-zones-give-no-heat"),
+        pytest.param(("f", "h"), ("h",), True, id="beside-a-free-zones-power-it-counts"),
+        pytest.param(("f", "h"), (), True, id="both-free"),
+    ],
+)
+async def test_the_power_criterion_counts_a_held_back_zones_power_only_beside_a_free_ones(
+    site: Site, zones: tuple[str, ...], off: tuple[str, ...], heat: bool
+) -> None:
+    await build(site, dict.fromkeys(zones, "power_only"), off=off, options=POWER)
+    give_power(site, *zones)
+    await site.advance(900)
+    assert site.heat().attributes["requests"] == 0.0  # no zone asks: the power decides
+    assert site.snap.decision.power_on is heat
+    assert heating(site) is heat
+    assert site.heat().state == ("on" if heat else "off")
+    assert burns(site)[:1] == ([True] if heat else [])
+
+
+async def test_the_free_zones_power_gone_the_held_back_zones_power_ends_the_call_at_that_step(
+    site: Site,
+) -> None:
+    await build(site, {"f": "power_only", "h": "power_only"}, off=("h",), options=POWER)
+    give_power(site, "f", "h")
+    await site.advance(900)
+    assert heating(site) is True
+    site.fakes["f"].on_percent = 0.0  # the free zone's power is gone; h still adds 1000 W
+    await site.advance(30)
+    assert heating(site) is False
+    assert burns(site) == [True, False]
+    await site.advance(900)
+    assert heating(site) is False
+    assert burns(site) == [True, False]
+
+
 # --- control: the plugin stopped, VT not asking ---------------------------------------------------
 
 
@@ -1110,6 +1409,7 @@ async def test_with_vt_unable_to_ask_the_switch_is_still_kept_and_changes_nothin
     assert site.heat().attributes["control"] == "unsupported"
     assert site.runtime.answer is Outcome.HEAT  # its own answer, for the entities
     await turn(site, "z1", False)
+    await site.advance(JOINING_EVALUATE_S)
     assert entry.options["joining"] == ["z1"]
     assert switch_state(site, "z1") == "off"
     assert site.runtime.failed is False
@@ -1135,13 +1435,18 @@ async def test_a_zone_switched_off_adds_no_asking_time_and_the_count_goes_on_whe
     before = site.view("z1").run_s
     assert before > 0
     await turn(site, "z1", False)
+    await site.advance(JOINING_EVALUATE_S)
     held = (site.view("z1").run_s, site.view("z1").asking_share)
     await site.advance(600)
     assert (site.view("z1").run_s, site.view("z1").asking_share) == held
     assert site.view("z1").rogue is False
     await turn(site, "z1", True)
+    assert site.view("z1").run_s == held[0]  # right after switching on: nothing added yet
+    await site.advance(JOINING_EVALUATE_S)
+    assert site.view("z1").run_s == held[0]  # the time off is not counted
     await site.advance(300)
-    assert site.view("z1").run_s > held[0]
+    grown = site.view("z1").run_s - held[0]
+    assert 270 <= grown <= 301  # the time since switching on, not the 600 s it was off
 
 
 @pytest.fixture
@@ -1199,6 +1504,7 @@ async def test_the_keeps_asking_repair_clears_with_the_switch_off_and_needs_its_
             "switch", "turn_off", {"entity_id": switch}, blocking=True
         )
         await site.hass.async_block_till_done()
+        await site.advance(JOINING_EVALUATE_S)
         assert ZONE_ROGUE + "z1" not in site.issues()  # cleared at the first evaluation
         await site.advance(600)
         assert site.view("z1").rogue is False

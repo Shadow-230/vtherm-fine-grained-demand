@@ -50,6 +50,7 @@ from custom_components.vtherm_fine_grained_demand.core.house import HouseReason,
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
 from custom_components.vtherm_fine_grained_demand.options import Settings
 from custom_components.vtherm_fine_grained_demand.runtime import (
+    JOINING_EVALUATE_S,
     FgdRuntime,
     Snapshot,
     ZoneView,
@@ -1137,7 +1138,7 @@ async def test_a_zone_switched_off_that_is_three_kelvin_short_is_still_held_back
     assert runtime.failed is False
 
 
-async def test_the_zone_counts_at_once_when_the_settings_without_the_switch_apply(
+async def test_the_zone_counts_a_second_after_the_settings_without_the_switch_apply(
     world: World,
 ) -> None:
     await world.vt_house()
@@ -1147,6 +1148,8 @@ async def test_the_zone_counts_at_once_when_the_settings_without_the_switch_appl
     assert runtime.command is False
     runtime.apply_settings(Settings())
     await world.hass.async_block_till_done()
+    assert runtime.command is False  # the house is judged a second after a change of the switches
+    await world.advance(JOINING_EVALUATE_S)
     assert world.zone(ZONE_A).may_call is True
     assert world.snap.decision.outcome is Outcome.HEAT
     assert runtime.command is True
