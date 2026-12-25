@@ -8,7 +8,6 @@ core's own: a change there reaches the forms without a change here.
 The layout (``plan-0.1-e2.md`` §6.2.2)::
 
     {"level": "simple" | "advanced",
-     "mode": "control",                        # only when chosen; absent means observe
      "alone": ["<VT entry id>", ...],          # sorted, unique, non-empty str
      "zone": {"<field>": value, ...},          # only fields that differ from the defaults
      "house": {...}, "reading": {...},         # a group only when non-empty
@@ -45,16 +44,12 @@ LEVEL_SIMPLE: Final = "simple"
 LEVEL_ADVANCED: Final = "advanced"
 LEVELS: Final = (LEVEL_SIMPLE, LEVEL_ADVANCED)
 ALONE: Final = "alone"
-MODE: Final = "mode"
-MODE_OBSERVE: Final = "observe"
-MODE_CONTROL: Final = "control"
-MODES: Final = (MODE_OBSERVE, MODE_CONTROL)
 RESTORE: Final = "restore_defaults"
 """A form key of General (both flows): restore every advanced setting to its default."""
 POWER_OFF_SHARE: Final = 0.7
 """The power criterion's stop left empty: this share of the start (definition §14.3, B-9);
 draft."""
-E2_KEYS: Final = frozenset({"level", "mode", "alone", "zone", "house", "reading"})
+E2_KEYS: Final = frozenset({"level", "alone", "zone", "house", "reading"})
 """The top-level keys of the options E2 owns; every other key is kept as it is stored."""
 GONE_KEYS: Final = frozenset({"boiler_entity_id"})
 """Top-level keys of an older version: dropped without a word when found stored."""
@@ -220,8 +215,6 @@ class Settings:
     reading: ReadingParams = field(default_factory=ReadingParams)
     alone: frozenset[str] = frozenset()
     """Zone unique ids that may start the boiler alone (weight 2)."""
-    control: bool = False
-    """Whether Versatile Thermostat asks the plugin (stored mode "control"); False observes only."""
 
 
 def defaults() -> dict[Group, ZoneParams | HouseParams | ReadingParams]:
@@ -371,12 +364,6 @@ def apply_form(
         level = answers.get(LEVEL)
         if isinstance(level, str) and level in LEVELS:
             result[LEVEL] = str(level)
-        if MODE in answers:
-            # Only "control" is stored; any other answer observes (the cautious reading).
-            if answers[MODE] == MODE_CONTROL:
-                result[MODE] = MODE_CONTROL
-            else:
-                result.pop(MODE, None)
         if answers.get(RESTORE) is True:
             return restore_advanced(_shaped(result))
         return _shaped(result)
@@ -546,12 +533,6 @@ def clean_options(raw: object) -> tuple[dict[str, Any], tuple[str, ...]]:
     else:
         result[LEVEL] = LEVEL_SIMPLE
         note(LEVEL)
-    if MODE in raw:
-        mode = raw[MODE]
-        if isinstance(mode, str) and mode == MODE_CONTROL:
-            result[MODE] = MODE_CONTROL
-        elif not (isinstance(mode, str) and mode == MODE_OBSERVE):
-            note(MODE)  # anything but "control" observes
     result[ALONE] = _clean_alone(raw, note)
     for group in Group:
         if group.value not in raw:
@@ -612,9 +593,7 @@ def _clean_group(group: Group, raw: object, note: Callable[[str], None]) -> dict
 
 
 def settings_from_options(raw: object) -> tuple[Settings, tuple[str, ...]]:
-    """What the runtime judges with, from the stored options, and what could not be used. Only
-    the stored mode ``"control"`` controls; any other value observes (named, unless it is
-    ``"observe"``)."""
+    """What the runtime judges with, from the stored options, and what could not be used."""
     options, problems = clean_options(raw)
     zone = cast(ZoneParams, _candidate(Group.ZONE, options.get(Group.ZONE.value, {})))
     house = cast(HouseParams, _candidate(Group.HOUSE, options.get(Group.HOUSE.value, {})))
@@ -625,7 +604,6 @@ def settings_from_options(raw: object) -> tuple[Settings, tuple[str, ...]]:
         checks=CheckParams(),
         reading=reading,
         alone=frozenset(options[ALONE]),
-        control=options.get(MODE) == MODE_CONTROL,
     )
     return settings, problems
 
@@ -635,11 +613,7 @@ def form_values(options: Mapping[str, Any], step: Step) -> dict[str, Any]:
     pair None when not stored."""
     if step is Step.GENERAL:
         level = options.get(LEVEL)
-        mode = MODE_CONTROL if options.get(MODE) == MODE_CONTROL else MODE_OBSERVE
-        return {
-            LEVEL: level if isinstance(level, str) and level in LEVELS else LEVEL_SIMPLE,
-            MODE: mode,
-        }
+        return {LEVEL: level if isinstance(level, str) and level in LEVELS else LEVEL_SIMPLE}
     if step is Step.ZONES:
         alone = options.get(ALONE)
         return {ALONE: list(alone) if isinstance(alone, list | tuple) else []}
