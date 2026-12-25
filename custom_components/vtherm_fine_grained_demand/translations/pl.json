@@ -166,7 +166,7 @@
               "no_requests": "Żadna strefa nie prosi o ciepło",
               "only_joining": "Proszą tylko strefy, które teraz nie mogą same wzywać kotła",
               "too_weak": "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł",
-              "no_opening": "Strefy proszą, ale żadna, która może wzywać kocioł, nie jest otwarta albo jest otwarta zbyt krótko",
+              "no_opening": "Strefy proszą o ciepło, ale żadna, która może wzywać kocioł, nie jest otwarta albo jest otwarta zbyt krótko",
               "no_zone_data": "Brak danych z jakiejkolwiek strefy: nie grzać",
               "no_clock": "Brak zegara, którego można użyć",
               "bad_params": "Ustawień nie da się użyć",
