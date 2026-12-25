@@ -967,13 +967,28 @@ CHECK_CASES: list[tuple[str, dict[str, Any], list[tuple[str, dict[str, str]]]]] 
         [VT_FOUND, BOILER_FOUND, ("thresholds_zero", {}), COUNTED_OF_THREE],
     ),
     (
-        "power-fraction",
+        "power-fraction",  # GT: 0.5 kW is a real power threshold, not off
         {"count": "0", "power": "0.5"},
-        [VT_FOUND, BOILER_FOUND, ("thresholds_zero", {}), COUNTED_OF_THREE],
+        [
+            VT_FOUND,
+            BOILER_FOUND,
+            ("thresholds_set", {"count": "0", "power": "0.5"}),
+            COUNTED_OF_THREE,
+        ],
     ),
     (
         "both-fractions",
         {"count": "0.5", "power": "0.9"},
+        [
+            VT_FOUND,
+            BOILER_FOUND,
+            ("thresholds_set", {"count": "0.5", "power": "0.9"}),
+            COUNTED_OF_THREE,
+        ],
+    ),
+    (
+        "count-fraction-power-zero",
+        {"count": "0.5", "power": "0"},
         [VT_FOUND, BOILER_FOUND, ("thresholds_zero", {}), COUNTED_OF_THREE],
     ),
     (
