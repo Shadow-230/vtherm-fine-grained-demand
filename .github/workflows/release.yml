@@ -1,13 +1,14 @@
 name: Release
 
 # The repository owner pushes a tag v<version> on main; the ruleset "release tags: the owner
-# only" lets nobody else make one. This job checks the tag (on main, the manifest's version, its
-# section in the changelog) and drafts the GitHub release: a pre-release for -beta.N and -rc.N,
-# the changelog's section as its notes, and the integration's folder zipped for a manual
-# installation. The owner reads the draft, edits it and publishes it. A release made with
-# GitHub's form instead (its tag made on publishing) only gets the zip added.
-# HACS and the Marketplace install the tag's files, not the zip: hacs.json has no zip_release,
-# since with only a pre-release the first install takes main, which has no zip.
+# only" lets nobody else make one. This job checks the tag (on main, newer than every published
+# release, the changelog's [Unreleased] ready) and drafts the GitHub release: a pre-release for
+# -beta.N and -rc.N, the changelog's [Unreleased] as its notes, and the integration's folder at
+# the tag zipped with the tag's version written into its manifest.json (the repository's says
+# 0.0.0). The owner reads the draft and publishes it; no file changes for a release. A release
+# made with GitHub's form instead (its tag made on publishing) gets the zip added, unless it is
+# published with the zip already.
+# HACS and the Marketplace install the release's zip (hacs.json: zip_release, filename).
 on:
   push:
     tags:
@@ -36,12 +37,23 @@ jobs:
             exit 1
           fi
 
+      # The tag's order and the release before it rest on the published releases, drafts left
+      # out; a failed read stops the run, nothing drafted.
+      - name: The published releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate
+          --jq '.[] | select(.draft | not) | "\(.tag_name) \(.prerelease)"'
+          > "$RUNNER_TEMP/published.txt"
+
       - name: Check the tag, write the notes, package the integration
         id: release
         run: >-
           python3 scripts/release.py "$GITHUB_REF_NAME"
+          --published "$RUNNER_TEMP/published.txt"
           --notes "$RUNNER_TEMP/notes.md"
-          --package "$RUNNER_TEMP/vtherm_fine_grained_demand.zip"
+          --package "$RUNNER_TEMP/vtherm_smart_boiler.zip"
           --output "$GITHUB_OUTPUT"
 
       - name: Draft the release
@@ -50,8 +62,19 @@ jobs:
           TITLE: ${{ steps.release.outputs.title }}
           PRERELEASE: ${{ steps.release.outputs.prerelease }}
         run: |
-          zip="$RUNNER_TEMP/vtherm_fine_grained_demand.zip"
+          zip="$RUNNER_TEMP/vtherm_smart_boiler.zip"
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            # A release made with GitHub's form. A published one that carries the zip keeps it:
+            # --clobber deletes the old file before the upload, and a failed upload would leave
+            # the release every update installs with none. Claude checks that zip against the
+            # tag's tree after publication.
+            draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)"
+            held="$(gh release view "$GITHUB_REF_NAME" --json assets \
+              --jq '[.assets[].name] | any(. == "vtherm_smart_boiler.zip")')"
+            if [ "$draft" = false ] && [ "$held" = true ]; then
+              echo "::notice::$GITHUB_REF_NAME is published with its zip: left as it is"
+              exit 0
+            fi
             gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
             exit 0
           fi

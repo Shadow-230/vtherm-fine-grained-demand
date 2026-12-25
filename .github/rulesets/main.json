@@ -50,11 +50,7 @@
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
           {
-            "context": "Tests – supported Home Assistant version",
-            "integration_id": 15368
-          },
-          {
-            "context": "Tests – oldest supported Home Assistant version",
+            "context": "Tests – full set",
             "integration_id": 15368
           }
         ],
