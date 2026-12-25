@@ -46,6 +46,8 @@ PLUGIN_ID: Final = DOMAIN
 DASHBOARD_DOMAIN: Final = "vtherm_dashboard"
 DASHBOARD_VERSIONS: Final = ">=0.5.2,<1.0"
 """The dashboard versions the widgets were built and tested for."""
+LOAD_AFTER: Final = ("core_central_boiler",)
+"""The dashboard's own plugin whose tiles the widgets replace: it is loaded first."""
 FRONTEND_DIR: Final = Path(__file__).parent / "frontend"
 MODULE: Final = "vtherm-fine-grained-demand-dashboard.js"
 STATIC_URL: Final = f"/{DOMAIN}_frontend"
@@ -166,7 +168,7 @@ class DashboardPlugin:
         if api is None:
             return True
         try:
-            api.register_ui_plugin(PLUGIN_ID, url, DASHBOARD_VERSIONS)
+            api.register_ui_plugin(PLUGIN_ID, url, DASHBOARD_VERSIONS, load_after=LOAD_AFTER)
         except Exception as err:
             self._refused(err)
             return True
