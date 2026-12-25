@@ -33,6 +33,7 @@ from custom_components.vtherm_fine_grained_demand.core.params import (
     zone_errors,
 )
 from custom_components.vtherm_fine_grained_demand.core.rogue import is_rogue
+from custom_components.vtherm_fine_grained_demand.core.zone import CYCLE_MAX_S, CYCLE_MIN_S
 
 from .criteria import NO_WARM_BASELINE, Criterion, Verdict, compare, judge
 from .fgd import Fgd, fgd_step, new_fgd, restart
@@ -106,6 +107,8 @@ class RunSpec:
     """The pump's overrun after the boiler is called no more; ``None``: the house's own."""
     vt_delay_s: float = 0.0
     """VT's activation delay, for the baselines and the plugin's fall-back, never for its HEAT."""
+    cycle: tuple[str, float] | None = None
+    """A zone and its VT cycle in seconds for this run; ``None``: the house's own."""
 
 
 # --- checks -------------------------------------------------------------------------------
@@ -210,6 +213,21 @@ def check_spec(spec: RunSpec) -> None:
             raise _fault(spec, "sensor_gap", spec.sensor_gap, f"unknown zone {zone!r}")
         if not _finite(every) or not _finite(length) or length < 0.0 or every <= length:
             raise _fault(spec, "sensor_gap", spec.sensor_gap, "needs finite 0 <= for_s < every_s")
+    if spec.cycle is not None:
+        zone, cycle_s = spec.cycle
+        if zone not in {z.name for z in house.zones}:
+            raise _fault(spec, "cycle", spec.cycle, f"unknown zone {zone!r}")
+        if (
+            not _finite(cycle_s)
+            or not CYCLE_MIN_S <= cycle_s <= CYCLE_MAX_S
+            or math.fmod(cycle_s, 60.0) != 0.0
+        ):
+            raise _fault(
+                spec,
+                "cycle",
+                spec.cycle,
+                f"must be whole minutes, {CYCLE_MIN_S:g} to {CYCLE_MAX_S:g} s",
+            )
     unknown, refused = override_errors(spec.overrides)
     if unknown:
         raise _fault(spec, "overrides", unknown, "unknown field")
@@ -289,6 +307,12 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
                 replace(z, pi=replace(z.pi, hold=True)) if z.algorithm is Algorithm.PI else z
                 for z in house.zones
             ),
+        )
+    if spec.cycle is not None:
+        name, cycle_s = spec.cycle
+        house = replace(
+            house,
+            zones=tuple(replace(z, cycle_s=cycle_s) if z.name == name else z for z in house.zones),
         )
     if spec.overrun_s is not None:
         house = replace(house, boiler=replace(house.boiler, overrun_s=spec.overrun_s))
@@ -599,6 +623,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--vt-unknown", help="EVERY,FOR seconds")
     parser.add_argument("--sensor-gap", help="ZONE,EVERY,FOR seconds")
+    parser.add_argument(
+        "--cycle", help="ZONE,SECONDS: the zone's VT cycle, for every variant (whole minutes)"
+    )
     parser.add_argument("--set", action="append", default=[], dest="sets", help="zone.F=V")
     parser.add_argument("--sweep", action="append", default=[], help="zone.F=V1,V2 (at most two)")
     parser.add_argument("--trace", action="store_true", help="also write a per-minute CSV per run")
@@ -683,6 +710,10 @@ def _plan(args: argparse.Namespace) -> list[RunSpec]:
         zone, _, rest = args.sensor_gap.partition(",")
         every, length = _numbers(rest, 2, "--sensor-gap")
         sensor_gap = (zone, every, length)
+    cycle = None
+    if args.cycle is not None:
+        zone, _, rest = args.cycle.partition(",")
+        cycle = (zone, _numbers(rest, 1, "--cycle")[0])
     has_pi = any(z.algorithm is Algorithm.PI for z in house.zones)
     has_tpi = any(z.algorithm is Algorithm.TPI for z in house.zones)
     days_s = args.days * DAY_S
@@ -721,6 +752,7 @@ def _plan(args: argparse.Namespace) -> list[RunSpec]:
                         overrides=overrides if kinds.get(name) is Kind.FGD else (),
                         overrun_s=args.overrun,
                         vt_delay_s=args.vt_delay,
+                        cycle=cycle,
                     )
                     check_spec(spec)
                     specs.append(spec)
