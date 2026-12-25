@@ -36,7 +36,8 @@ export interface HouseCard {
   repairs: string[];
   head: Line;
   why: string | null;
-  /** Who decides, from `control`; `null` without an answer. */
+  /** Who decides, from `control`; `null` without a view, and where the plugin hands the decision to
+   * Versatile Thermostat (`defer`) that follows it: `vtLimits` says who decides then. */
   decides: Line | null;
   /** Versatile Thermostat's central boiler as Versatile Thermostat says it. */
   boiler: Line[];
@@ -163,7 +164,10 @@ function ruleOfRow(zone: ZoneRow, t: Translate): string {
   return ruleText(t, zone.rule) ?? DASH;
 }
 
-function headOf(view: View, listed: boolean, t: Translate): { head: Line; why: string } {
+/** Which zones the house lists: none; none but zones that cannot be read; any other. */
+type Listed = "none" | "unreadable" | "some";
+
+function headOf(view: View, listed: Listed, t: Translate): { head: Line; why: string } {
   const reason = view.reason;
   const failed = reason === "evaluation_failed";
   const blind = reason === "vt_not_readable";
@@ -179,7 +183,7 @@ function headOf(view: View, listed: boolean, t: Translate): { head: Line; why: s
     return { head: say("flame", "heat", t("dashboard.house.head.heat")), why };
   }
   if (view.answer === "idle") {
-    if (reason === "no_requests" && !listed) {
+    if (reason === "no_requests" && listed === "none") {
       return {
         head: say("pause", "idle", t("dashboard.house.head.no_heat")),
         why: t("dashboard.house.why.no_requests"),
@@ -187,7 +191,7 @@ function headOf(view: View, listed: boolean, t: Translate): { head: Line; why: s
     }
     const tooLittle = reason === "no_requests";
     let why: string;
-    if (tooLittle) why = t("dashboard.house.why.too_little");
+    if (tooLittle) why = t(`dashboard.house.why.${listed === "unreadable" ? "none_readable_asks" : "too_little"}`);
     else if (reason === "no_opening" || reason === "opening_unknown") why = t(`dashboard.house.why.${reason}`);
     else if (reason === "no_zone_data") {
       why = t(view.zones.length > 0 ? "dashboard.house.why.no_zone_data" : "dashboard.house.why.no_zone");
@@ -301,8 +305,11 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
   const view = shown.view;
   const failed = view.reason === "evaluation_failed";
   const lists = failed ? null : listsOf(view.zones);
-  // "Nothing listed": no zone counts, is closed, has its opening unknown or cannot be read.
-  const listed = lists !== null && Object.values(lists).some((zones) => zones.length > 0);
+  let listed: Listed = "none";
+  if (lists !== null) {
+    if (lists.counted.length + lists.closed.length + lists.openingUnknown.length > 0) listed = "some";
+    else if (lists.unreadable.length > 0) listed = "unreadable";
+  }
   const { head, why } = headOf(view, listed, t);
   const used = view.control === "active" || view.control === "waiting";
   // The plugin's thresholds only where its answer is used; where the plugin hands the decision to
@@ -313,7 +320,7 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
     repairs: view.issues.map((issue) => repairText(t, issue.key, issue.placeholders)),
     head,
     why,
-    decides: decidesOf(view.control, t),
+    decides: view.answer === "defer" && view.control === "active" ? null : decidesOf(view.control, t),
     boiler,
     limits: ours && view.house !== null ? ownLimits(view.house, view.limits, t, language) : [],
     vtLimits: vtDecides ? vtLimitsLine(vt, t, language) : null,
