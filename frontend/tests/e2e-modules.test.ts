@@ -223,8 +223,10 @@ describe("what the server reads from the plugin's Python", () => {
     expect(Array.isArray(listOption(dashboard, "load_after"))).toBe(true);
   });
 
-  it.skipIf(!existsSync(BUILT))("the plugin's entry in the dashboard's list is after the native ones", async () => {
-    const { uiPlugins } = await load("server.mjs");
+  it.skipIf(!existsSync(BUILT))("the plugin's entry in the dashboard's list is after the native ones", async (context) => {
+    const { uiPlugins, DASHBOARD_DIR } = await load("server.mjs");
+    // The dashboard's release is unpacked only where the browser tests run, and they build the same list.
+    context.skip(!existsSync(join(DASHBOARD_DIR, "native_plugins.py")), "the VTherm Dashboard is not unpacked here");
     const { plugins } = uiPlugins();
     const ours = plugins.at(-1);
     expect(ours.id).toBe("vtherm_fine_grained_demand");
