@@ -489,6 +489,26 @@ def _underlyings_unknown(runtime: object) -> bool:
     return False
 
 
+def _regulated_valve_open(runtime: object) -> bool:
+    """Whether VT itself says a thermostat over climates heats, with a climate that is not off.
+
+    Where VT drives the opening of the climates' valves, its ``is_device_active`` also asks the
+    climates to report heating, and some report idle while VT holds their valve open (VT's issue
+    2322, open at 13.0.2). Its ``hvac_action`` follows the valve there, and on any other
+    thermostat over climates it says what ``is_device_active`` says. A thermostat with relays or
+    valves of its own is left to ``is_device_active``. Raises when VT's properties do."""
+    if getattr(runtime, "valve_diagnostics", ()) or ():
+        return False
+    diagnostics = getattr(runtime, "underlying_diagnostics", None)
+    if not isinstance(diagnostics, tuple):
+        return False
+    running = any(
+        _mode_text(getattr(diagnostic, "observed_hvac_mode", None)) not in (None, "off")
+        for diagnostic in diagnostics
+    )
+    return running and _mode_text(getattr(runtime, "hvac_action", None)) == "heating"
+
+
 def read_zone(hass: HomeAssistant, link: ZoneLink | None, now: datetime) -> ZoneRaw:
     """What can be read of a zone at ``now`` (an aware UTC datetime); never raises. Without a
     link, nothing (``linked`` False)."""
@@ -517,6 +537,8 @@ def read_zone(hass: HomeAssistant, link: ZoneLink | None, now: datetime) -> Zone
 
     try:
         device_active: object = _attr(runtime, "is_device_active")
+        if device_active is False:
+            device_active = _regulated_valve_open(runtime)
     except Exception:
         _LOGGER.debug("Could not read whether a zone's emitter is active", exc_info=True)
         device_active = None
