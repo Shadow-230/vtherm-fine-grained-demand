@@ -16,8 +16,9 @@ Reading a zone gathers raw values (``ZoneRaw``) for the pure rules in ``core.rea
 the thermostat's runtime view and never from an entity's state: VT's mode, requested mode and off
 reason, the demand, the temperatures in °C, the temperature's age by VT's own clock
 (``last_temperature_measure``), VT's emitter verdict and whether an underlying is unknown, the
-power and VT's safety delay. Optional properties of newer VT versions are read with ``getattr``
-inside their own ``try``: absent or raising, they are skipped.
+power and VT's safety delay. The temperature's clock is needed: a VT that does not offer
+``last_temperature_measure``, or raises at it, cannot be read (``read_error``). Only
+``underlying_diagnostics`` is optional: absent or raising, it is skipped.
 """
 
 from __future__ import annotations
@@ -117,9 +118,10 @@ def _readable_id(thermostat: object) -> str | None:
 
 
 def _links(hass: HomeAssistant) -> dict[str, ZoneLink]:
-    """The links' registry, created once and kept across the plugin's reloads."""
+    """The links' registry, created once and kept across the plugin's reloads; anything else in its
+    place is replaced, or no zone could be linked again."""
     registry = hass.data.get(LINKS_KEY)
-    if registry is None:
+    if not isinstance(registry, dict):
         registry = {}
         hass.data[LINKS_KEY] = registry
     return registry
@@ -395,9 +397,9 @@ def vt_zones(hass: HomeAssistant) -> tuple[VtZone, ...]:
 
 
 def links(hass: HomeAssistant) -> Mapping[str, ZoneLink]:
-    """The links by thermostat unique id, read-only."""
+    """The links by thermostat unique id, read-only; none when the registry is not one."""
     registry = hass.data.get(LINKS_KEY)
-    return MappingProxyType(registry if registry is not None else {})
+    return MappingProxyType(registry if isinstance(registry, dict) else {})
 
 
 def links_token(hass: HomeAssistant) -> frozenset[int]:
@@ -537,7 +539,7 @@ def read_zone(hass: HomeAssistant, link: ZoneLink | None, now: datetime) -> Zone
         target_c=needed("its setpoint", lambda: temperature("target_temperature")),
         temperature_age_s=needed(
             "its temperature's age",
-            lambda: _age_s(now, _optional(runtime, "last_temperature_measure")),
+            lambda: _age_s(now, _attr(runtime, "last_temperature_measure")),
         ),
         cycle_min=needed("its cycle", lambda: _attr(runtime, "cycle_min")),
         device_active=device_active,
