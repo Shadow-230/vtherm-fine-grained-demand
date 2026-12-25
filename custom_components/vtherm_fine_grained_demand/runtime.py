@@ -105,9 +105,6 @@ _COMPARE_SPELLS: Final = ("needless_spells", "waiting_spells")
 _COMPARE_BASIS: Final = "thresholds"
 """What the stored comparison was made with: VT's thresholds. Totals without it were made with the
 state of an entity, and start again."""
-_VERY_COLD_GRADE: Final = 2
-"""A zone at this grade or above (the core's grade 2: 2 K short for 2 minutes) counts although its
-switch is off."""
 _ZONES_NOT_RESTORED: Final = "The zones' check totals could not be restored; they start again"
 _COMPARE_NOT_RESTORED: Final = (
     "The comparison with Versatile Thermostat's rule could not be restored; it starts again"
@@ -134,7 +131,7 @@ class ZoneView:
     """The zone's run time since the last reset."""
     may_call: bool = True
     """The zone's switch: False when it is switched off, so it may not start the boiler alone
-    (its request counts only beside an open zone that may call, or while it is very cold)."""
+    (its request counts only beside an open zone that may call)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -804,16 +801,14 @@ class FgdRuntime:
             result = step_zone(before, reading.given, params, t)
             # The switch is read from the settings of this evaluation, which are the options as
             # they were when it began: no step between reading and judging. A zone switched off
-            # still counts as free while it is very cold (grade 2, from the zone's state, not the
-            # result's grade, which is 0 at one unknown setpoint).
+            # may not start the boiler alone, however cold it is.
             may_call = uid not in settings.joining
-            free = may_call or result.state.grade >= _VERY_COLD_GRADE
-            calls.append(call_of(result, weight, reading.power_w, free))
+            calls.append(call_of(result, weight, reading.power_w, may_call))
             checked = self._rogue.get(uid, RogueState())
             if may_call:
                 rogue[uid] = observe(checked, result, t, settings.checks)
             else:
-                # Not observed while switched off, not even within the exception: the totals stay,
+                # Not observed while switched off: the totals stay,
                 # the count goes on when it is switched on again, and no hour over the share runs.
                 rogue[uid] = replace(checked, last=None, over_since=None)
             never[uid] = observe_never(

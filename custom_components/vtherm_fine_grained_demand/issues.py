@@ -330,9 +330,9 @@ def _zone(view: ZoneView, unknown: bool, settings: Settings, entry_id: str) -> l
     if unknown:
         rogue = None
     elif not view.may_call:
-        # Switched off: its asking time is not judged (not within the exception either), so a
-        # repair shown clears at this evaluation, and a share still over 70 % does not leave the
-        # condition unknown below. Switched on, the hour over the share runs again.
+        # Switched off: its asking time is not judged, so a repair shown clears at this
+        # evaluation, and a share still over 70 % does not leave the condition unknown below.
+        # Switched on, the hour over the share runs again.
         rogue = False
         rogue_hold = AT_ONCE
     elif view.rogue:

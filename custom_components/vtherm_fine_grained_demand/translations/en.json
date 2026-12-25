@@ -41,7 +41,7 @@
       },
       "zones": {
         "title": "Zones",
-        "description": "{note}\n\nEvery other counted zone counts once. Each counted zone also has a switch, “… may call the boiler”, for your automations. Switched off, the zone does not start the boiler alone: it counts only while another open zone that may call asks too. While it is 2 °C or more below its setpoint it counts as if switched on: at the standard call level that is enough to start the boiler, at a higher one it may not be. A zone that should never start the boiler is unticked from Versatile Thermostat's central boiler, not here.",
+        "description": "{note}\n\nEvery other counted zone counts once. Each counted zone also has a switch, “… may call the boiler”, for your automations. Switched off, the zone does not start the boiler alone: it counts only while another open zone that may call asks too. However cold the zone gets, it does not start the boiler alone. A zone that should never start the boiler is unticked from Versatile Thermostat's central boiler, not here.",
         "data": {
           "alone": "Zones that may start the boiler alone"
         },
@@ -491,7 +491,7 @@
       },
       "zones": {
         "title": "Zones",
-        "description": "{note}\n\nEvery other counted zone counts once. Each counted zone also has a switch, “… may call the boiler”, for your automations. Switched off, the zone does not start the boiler alone: it counts only while another open zone that may call asks too. While it is 2 °C or more below its setpoint it counts as if switched on: at the standard call level that is enough to start the boiler, at a higher one it may not be. A zone that should never start the boiler is unticked from Versatile Thermostat's central boiler, not here.",
+        "description": "{note}\n\nEvery other counted zone counts once. Each counted zone also has a switch, “… may call the boiler”, for your automations. Switched off, the zone does not start the boiler alone: it counts only while another open zone that may call asks too. However cold the zone gets, it does not start the boiler alone. A zone that should never start the boiler is unticked from Versatile Thermostat's central boiler, not here.",
         "data": {
           "alone": "Zones that may start the boiler alone"
         },

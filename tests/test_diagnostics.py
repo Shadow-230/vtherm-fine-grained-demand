@@ -209,8 +209,48 @@ async def test_the_settings_are_plain_data_with_alone_a_sorted_list(site: Site) 
     assert settings["alone"] == ["z1", "z2"]
     assert isinstance(settings["alone"], list)
     assert settings["house"]["call_on"] == HouseParams().call_on  # read, never a literal
-    assert set(settings) == {"zone", "house", "checks", "reading", "alone"}  # no pick, no mode
+    # no pick, no mode; the zones switched off are the settings' last part
+    assert set(settings) == {"zone", "house", "checks", "reading", "alone", "joining"}
+    assert settings["joining"] == []
     assert data["settings_problems"] == []
+
+
+async def test_the_zones_switched_off_are_a_sorted_list_in_the_settings_and_the_options(
+    site: Site,
+) -> None:
+    site = await house(site, options={"joining": ["z3", "z2"]})
+    data = await diagnostics(site)
+    assert data["settings"]["joining"] == ["z2", "z3"]
+    assert isinstance(data["settings"]["joining"], list)
+    assert data["entry"]["options"]["joining"] == ["z3", "z2"]  # as stored
+    assert data["settings_problems"] == []  # the key is no setting of the forms: no problem
+    zones = {z["unique_id"]: z for z in data["snapshot"]["zones"]}
+    assert zones["z1"]["may_call"] is True
+    assert zones["z2"]["may_call"] is False
+    assert zones["z3"]["may_call"] is False
+    json_bytes(data)
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        pytest.param("z1", id="a-text"),
+        pytest.param(5, id="a-number"),
+        pytest.param({"z1": True}, id="a-mapping"),
+        pytest.param(None, id="none"),
+        pytest.param([1, None, "", ["z1"]], id="a-list-of-no-texts"),
+    ],
+)
+async def test_a_stored_list_of_zones_switched_off_that_is_unusable_leaves_every_zone_counting(
+    site: Site, stored: Any
+) -> None:
+    site = await house(site, options={"joining": stored})
+    data = await diagnostics(site)
+    assert data["settings"]["joining"] == []
+    assert data["settings_problems"] == []
+    assert all(z["may_call"] is True for z in data["snapshot"]["zones"])
+    assert site.snap.decision.outcome is Outcome.HEAT  # the zone that asks and is open counts
+    json_bytes(data)
 
 
 async def test_the_options_of_the_older_build_are_dropped_silently_and_the_pick_is_redacted(

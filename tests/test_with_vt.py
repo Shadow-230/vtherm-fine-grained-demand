@@ -48,6 +48,7 @@ from custom_components.vtherm_fine_grained_demand.const import DOMAIN
 from custom_components.vtherm_fine_grained_demand.core.answer import ANSWER_MAX_AGE_S
 from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
+from custom_components.vtherm_fine_grained_demand.options import Settings
 from custom_components.vtherm_fine_grained_demand.runtime import (
     FgdRuntime,
     Snapshot,
@@ -264,11 +265,11 @@ class World:
 
     # --- the plugin ---
 
-    async def plugin(self, *, decider: bool = True) -> FgdRuntime:
+    async def plugin(self, *, decider: bool = True, settings: Settings | None = None) -> FgdRuntime:
         """The plugin's runtime, set up as the entry's setup does: start, then the decider."""
         entry = MockConfigEntry(domain=DOMAIN, data={})
         entry.add_to_hass(self.hass)
-        runtime = FgdRuntime(self.hass, entry, clock=self.clock)
+        runtime = FgdRuntime(self.hass, entry, settings, clock=self.clock)
         await runtime.async_start()
         if decider:
             runtime.start_decider()
@@ -1087,3 +1088,78 @@ async def test_the_button_changes_nothing_else_in_vt(world: World) -> None:
         e.entry_id: (dict(e.data), dict(e.options))
         for e in world.hass.config_entries.async_entries(VT)
     } == before
+
+
+# --- the zones' switch beside the real VT ---------------------------------------------------------
+
+
+async def test_a_zone_switched_off_does_not_call_the_boiler_alone_in_the_plugins_answer(
+    world: World,
+) -> None:
+    """VT's duty is full (20.5 against a room of 19.0: 1.5 K short); the zone is held back."""
+    await world.vt_house()
+    await world.heat(ZONE_A, 20.5)
+    runtime = await world.plugin(settings=Settings(joining=frozenset({ZONE_A})))
+    await world.advance(300)
+    assert world.zone(ZONE_A).may_call is False
+    assert world.zone(ZONE_A).result.request >= 1.0  # it asks; the switch only holds it back
+    assert world.snap.decision.outcome is Outcome.IDLE
+    assert world.snap.decision.reason is HouseReason.ONLY_JOINING
+    assert runtime.command is False
+    assert runtime.failed is False
+
+
+async def test_vt_13_0_2_still_decides_by_its_thresholds_whatever_the_switch_says(
+    world: World,
+) -> None:
+    """VT cannot ask the plugin: the switch does nothing to VT's boiler, as the guide says."""
+    await world.vt_house()
+    await world.heat(ZONE_A, 20.5)
+    runtime = await world.plugin(settings=Settings(joining=frozenset({ZONE_A})))
+    await world.advance(300)
+    assert runtime.control.status is DeciderStatus.UNSUPPORTED
+    assert world.api.get_central_boiler_decider() is None
+    assert world.state(BOILER) == "on"  # VT's own rule: one zone on, threshold one
+    assert world.state(BOILER_SENSOR) == "on"
+
+
+async def test_a_zone_switched_off_that_is_three_kelvin_short_is_still_held_back_alone(
+    world: World,
+) -> None:
+    await world.vt_house()
+    await world.heat(ZONE_A, 22.0)  # a room of 19.0: 3 K short
+    runtime = await world.plugin(settings=Settings(joining=frozenset({ZONE_A})))
+    await world.advance(1800)
+    assert world.zone(ZONE_A).may_call is False
+    assert world.snap.decision.outcome is Outcome.IDLE
+    assert world.snap.decision.reason is HouseReason.ONLY_JOINING
+    assert runtime.command is False
+    assert runtime.failed is False
+
+
+async def test_the_zone_counts_at_once_when_the_settings_without_the_switch_apply(
+    world: World,
+) -> None:
+    await world.vt_house()
+    await world.heat(ZONE_A, 20.5)
+    runtime = await world.plugin(settings=Settings(joining=frozenset({ZONE_A})))
+    await world.advance(300)
+    assert runtime.command is False
+    runtime.apply_settings(Settings())
+    await world.hass.async_block_till_done()
+    assert world.zone(ZONE_A).may_call is True
+    assert world.snap.decision.outcome is Outcome.HEAT
+    assert runtime.command is True
+
+
+async def test_an_id_that_is_no_thermostat_of_vt_among_the_switched_off_changes_nothing(
+    world: World,
+) -> None:
+    """Mixed up: a stale option naming a thermostat VT no longer has holds nobody back."""
+    await world.vt_house()
+    await world.heat(ZONE_A, 20.5)
+    runtime = await world.plugin(settings=Settings(joining=frozenset({"gone", ZONE_B})))
+    await world.advance(300)
+    assert world.zone(ZONE_A).may_call is True
+    assert world.snap.decision.outcome is Outcome.HEAT
+    assert runtime.command is True

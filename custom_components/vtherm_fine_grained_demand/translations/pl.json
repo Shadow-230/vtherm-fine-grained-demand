@@ -41,7 +41,7 @@
       },
       "zones": {
         "title": "Strefy",
-        "description": "{note}\n\nKażda inna liczona strefa liczy się raz. Każda liczona strefa ma też przełącznik „Strefa … może wzywać kocioł” dla Twoich automatyzacji. Po wyłączeniu strefa sama nie uruchomi kotła: liczy się tylko wtedy, gdy prosi też inna otwarta strefa, która może go wzywać. Gdy ma o 2 °C lub więcej mniej, niż ustawiono, liczy się jak włączona: przy standardowym progu wezwania to wystarczy, by uruchomić kocioł, przy wyższym może nie wystarczyć. Strefę, która nigdy nie powinna uruchamiać kotła, odznacza się w kotle centralnym Versatile Thermostat, nie tutaj.",
+        "description": "{note}\n\nKażda inna liczona strefa liczy się raz. Każda liczona strefa ma też przełącznik „Strefa … może wzywać kocioł” dla Twoich automatyzacji. Po wyłączeniu strefa sama nie uruchomi kotła: liczy się tylko wtedy, gdy prosi też inna otwarta strefa, która może go wzywać. Nawet gdy strefa mocno się wychłodzi, sama nie uruchomi kotła. Strefę, która nigdy nie powinna uruchamiać kotła, odznacza się w kotle centralnym Versatile Thermostat, nie tutaj.",
         "data": {
           "alone": "Strefy, które mogą same uruchomić kocioł"
         },
@@ -491,7 +491,7 @@
       },
       "zones": {
         "title": "Strefy",
-        "description": "{note}\n\nKażda inna liczona strefa liczy się raz. Każda liczona strefa ma też przełącznik „Strefa … może wzywać kocioł” dla Twoich automatyzacji. Po wyłączeniu strefa sama nie uruchomi kotła: liczy się tylko wtedy, gdy prosi też inna otwarta strefa, która może go wzywać. Gdy ma o 2 °C lub więcej mniej, niż ustawiono, liczy się jak włączona: przy standardowym progu wezwania to wystarczy, by uruchomić kocioł, przy wyższym może nie wystarczyć. Strefę, która nigdy nie powinna uruchamiać kotła, odznacza się w kotle centralnym Versatile Thermostat, nie tutaj.",
+        "description": "{note}\n\nKażda inna liczona strefa liczy się raz. Każda liczona strefa ma też przełącznik „Strefa … może wzywać kocioł” dla Twoich automatyzacji. Po wyłączeniu strefa sama nie uruchomi kotła: liczy się tylko wtedy, gdy prosi też inna otwarta strefa, która może go wzywać. Nawet gdy strefa mocno się wychłodzi, sama nie uruchomi kotła. Strefę, która nigdy nie powinna uruchamiać kotła, odznacza się w kotle centralnym Versatile Thermostat, nie tutaj.",
         "data": {
           "alone": "Strefy, które mogą same uruchomić kocioł"
         },

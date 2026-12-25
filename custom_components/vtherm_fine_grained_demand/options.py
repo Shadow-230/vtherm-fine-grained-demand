@@ -167,8 +167,8 @@ NOT_SHOWN: Final[frozenset[tuple[Group, str]]] = frozenset(
     }
 )
 """The core's fields no form shows: they stay at their defaults (the weight is Zones' "alone";
-grade 2's shortfall and its time make a very cold zone ask at once and let a zone switched off
-count, grade 3 is information only). ``CheckParams`` has no options group at all."""
+grade 2's shortfall and its time make a very cold zone ask at once, grade 3 is information
+only). ``CheckParams`` has no options group at all."""
 
 GONE: Final[frozenset[tuple[Group, str]]] = frozenset(
     {(Group.ZONE, "settle_max_s"), (Group.HOUSE, "start_delay_s")}

@@ -1,7 +1,7 @@
 """The zone switches: "may call the boiler", one per zone VT's central boiler counts.
 
 On (the default), the zone is judged as the settings say. Off, it may not start the boiler alone:
-its request counts only while an open zone that may call asks too, or while it is very cold
+its request counts only while an open zone that may call asks too, however cold it is
 (``core/house.py``). The switch is for the user's automations (a room nobody uses, guests coming);
 it is a configuration entity, so "turn everything off" aimed at an area or a floor leaves the
 rooms' heating alone, and only a service naming the entity (or ``all``) reaches it.
