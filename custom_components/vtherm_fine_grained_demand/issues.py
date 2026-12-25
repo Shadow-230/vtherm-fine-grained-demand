@@ -1,20 +1,23 @@
-"""What the user is told in Settings → Repairs: VT missing or not accepting the plugin, VT's
-central boiler not usable, a zone that cannot be read, keeps asking or can never call, a start-up
-that takes too long, stored settings replaced.
+"""What the user is told in Settings → Repairs: VT missing or not accepting the plugin, VT unable
+to ask the plugin about the boiler (or another plugin holding the one place), VT's central boiler
+not working with the plugin, the boiler left on, VT's thresholds both off, a zone that cannot be
+read, keeps asking or can never call, stored settings replaced.
 
-Each repair has a condition, read from the runtime's last snapshot after every evaluation, and a
-hold (``core/persist.py``): it is raised once its condition has held for the raise time and
-cleared once it has been false for the clear time; an unknown condition neither raises nor
-clears, and its time counts toward neither. Zone repairs wait (unknown) while VT itself is not
-loaded or does not accept the plugin, so a VT outage is one repair. The times are drafts until the
-owner's test session (P6).
+Each repair has a condition, read from the runtime's last snapshot and its view of VT's control
+after every evaluation, and a hold (``core/persist.py``): it is raised once its condition has held
+for the raise time and cleared once it has been false for the clear time; an unknown condition
+neither raises nor clears, and its time counts toward neither. Zone repairs wait (unknown) while
+VT itself is not loaded or does not accept the plugin, so a VT outage is one repair. There is no
+repair for a boiler that did not follow: what VT does with its commands is VT's. The times are
+drafts until the owner's test session (P6).
 
 Across a reload the repairs stay: the next watcher adopts every active repair of the entry —
 also one whose zone is gone, which then clears. Disabling the plugin deletes them; removing it
 lets Home Assistant delete them. A repair deleted by its fix flow is not raised again until its
 condition has cleared and held again. The repairs are not persistent: Home Assistant stores them
-without their placeholders, so no zone title is kept in its files (E3-34). Nothing here writes
-to VT.
+without their placeholders, so no zone title is kept in its files (E3-34). A repair of an older
+version that the plugin no longer raises is deleted at the start. Nothing here writes to VT; the
+one repair with a button (the thresholds) is settled by ``repairs.py``.
 """
 
 from __future__ import annotations
@@ -32,19 +35,19 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN
-from .core.house import HouseReason
 from .core.never import NeverCall
 from .core.persist import Hold, HoldState, step_hold
 from .core.reading import Problem
 from .options import Settings, clean_options
-from .vt_boundary import BoilerSource, BoilerState, count_threshold_off, power_threshold_off
+from .runtime import ControlState
+from .vt_boundary import DeciderStatus, VtCentral, count_threshold_off, power_threshold_off
 from .zones import Registration
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
 
-    from .runtime import FgdRuntime, Snapshot, ZoneView
+    from .runtime import ControlView, FgdRuntime, Snapshot, ZoneView
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,11 +57,12 @@ class IssueKey(StrEnum):
 
     VT_MISSING = "vt_missing"
     VT_UNSUPPORTED = "vt_unsupported"
-    BOILER_MISSING = "boiler_missing"
+    CONTROL_UNSUPPORTED = "control_unsupported"
+    CONTROL_TAKEN = "control_taken"
+    BOILER_LEFT_ON = "boiler_left_on"
     BOILER_NOT_CONFIGURED = "boiler_not_configured"
     THRESHOLDS_ZERO = "thresholds_zero"
     NO_ZONES = "no_zones"
-    START_WAITING = "start_waiting"
     SETTINGS_REPLACED = "settings_replaced"
     ZONE_UNLINKED = "zone_unlinked"
     ZONE_NOT_READY = "zone_not_ready"
@@ -69,7 +73,7 @@ class IssueKey(StrEnum):
     ZONE_NO_RULE = "zone_no_rule"
 
 
-FIXABLE: Final = frozenset({IssueKey.BOILER_MISSING, IssueKey.ZONE_ROGUE})
+FIXABLE: Final = frozenset({IssueKey.THRESHOLDS_ZERO, IssueKey.ZONE_ROGUE})
 """The repairs with a fix flow (``repairs.py``)."""
 ZONE_UNREADABLE: Final = "zone_unreadable_"
 """A zone's issue id prefixes; the zone's VT entry id follows (never its title)."""
@@ -78,17 +82,25 @@ ZONE_NEVER: Final = "zone_never_"
 HOUSE_KEYS: Final = (
     IssueKey.VT_MISSING,
     IssueKey.VT_UNSUPPORTED,
-    IssueKey.BOILER_MISSING,
+    IssueKey.CONTROL_UNSUPPORTED,
+    IssueKey.CONTROL_TAKEN,
+    IssueKey.BOILER_LEFT_ON,
     IssueKey.BOILER_NOT_CONFIGURED,
     IssueKey.THRESHOLDS_ZERO,
     IssueKey.NO_ZONES,
-    IssueKey.START_WAITING,
     IssueKey.SETTINGS_REPLACED,
 )
 """The repairs that are not a zone's: each issue id is its key."""
 
 VT_HOLD: Final = Hold(900.0, 300.0)
 """VT's own repairs: longer than a VT or Home Assistant restart. Draft."""
+CONTROL_HOLD: Final = Hold(0.0, 300.0)
+"""A VT that cannot ask, or another plugin in its one place: raised at once, a state that only
+a restart of VT or of the plugin ends. Draft."""
+LEFT_ON_HOLD: Final = Hold(300.0, 0.0)
+"""The boiler left on: raised once the condition has held this long, cleared at once. Draft."""
+DECIDER_MAX: Final = 100
+"""The most characters of the other decider's name in a repair."""
 ZONE_HOLD: Final = Hold(3600.0, 600.0)
 """A zone not readable: its own staleness has already waited its limit. Draft."""
 ROGUE_HOLD: Final = Hold(0.0, 3600.0)
@@ -96,8 +108,6 @@ ROGUE_HOLD: Final = Hold(0.0, 3600.0)
 NEVER_HOLD: Final = Hold(0.0, 600.0)
 """The core holds the flag itself; the clear is the plugin's. Draft."""
 AT_ONCE: Final = Hold(0.0, 0.0)
-START_MARGIN_S: Final = 900.0
-"""Beyond the start-up gate's longest legitimate wait, before its repair. Draft."""
 
 WATCHER_KEY: HassKey[IssueWatcher] = HassKey(f"{DOMAIN}_issues")
 
@@ -166,35 +176,91 @@ def _whole(value: float) -> str:
         return ""
 
 
-def _house(snapshot: Snapshot) -> list[tuple[IssueKey, bool | None, Mapping[str, str]]]:
-    """The repairs that are not a zone's (but ``settings_replaced``), from a usable snapshot."""
-    central = snapshot.central
-    loaded = central.vt_loaded
-    registration = snapshot.registration
+def _control_state(control: ControlView | None) -> ControlState | None:
+    """The plugin's state toward VT; None when it could not be read."""
+    return control.state if control is not None else None
 
+
+def _decider_name(other: str | None) -> str:
+    """The other decider's module and class for the repair's text, cut at ``DECIDER_MAX``
+    characters; "?" while VT does not name it."""
+    if not isinstance(other, str) or not other.strip():
+        return "?"
+    return other.strip()[:DECIDER_MAX]
+
+
+def _control_unsupported(control: ControlView | None) -> tuple[bool | None, Hold]:
+    """VT cannot ask the plugin (at once), or refused it (after VT's hold): True; registered or
+    another decider there: False; not decided yet (VT not loaded, not started): unknown."""
+    if control is None:
+        return None, CONTROL_HOLD
+    status = control.status
+    if status is DeciderStatus.UNSUPPORTED:
+        return True, CONTROL_HOLD
+    if status is DeciderStatus.REFUSED:
+        return True, VT_HOLD
+    if status in (DeciderStatus.REGISTERED, DeciderStatus.TAKEN):
+        return False, CONTROL_HOLD
+    return None, CONTROL_HOLD
+
+
+def _control_taken(control: ControlView | None) -> bool | None:
+    """Another decider has VT's one place: True; the plugin's state is any other known one:
+    False; waiting (VT not loaded, not started) or unknown: unknown."""
+    state = _control_state(control)
+    if state is None or state is ControlState.WAITING:
+        return None
+    return state is ControlState.TAKEN
+
+
+def _not_configured(control: ControlView | None, central: VtCentral | None) -> bool | None:
+    """VT is loaded and does not work with the plugin: its state ``not_configured``, or a command
+    known to be missing, or the decider registered and VT still not asking (``waiting``). False
+    once VT asks, or both commands are there; else unknown."""
+    if central is None or not central.vt_loaded:
+        return None
+    state = _control_state(control)
+    boiler = central.boiler
+    if (
+        state is ControlState.NOT_CONFIGURED
+        or boiler.activate is False
+        or boiler.deactivate is False
+    ):
+        return True
+    if (
+        control is not None
+        and control.status is DeciderStatus.REGISTERED
+        and state is ControlState.WAITING
+    ):
+        return True
+    if state is ControlState.ACTIVE or (boiler.activate is True and boiler.deactivate is True):
+        return False
+    return None
+
+
+def _house(
+    snapshot: Snapshot | None, control: ControlView | None, entry_id: str
+) -> list[Condition]:
+    """The repairs that are not a zone's (but ``settings_replaced``). The ones that read VT wait
+    (unknown) without a usable ``snapshot``; the ones about VT's control stand on ``control``
+    alone, unknown only when it could not be read."""
+    central = snapshot.central if snapshot is not None else None
+    loaded = central.vt_loaded if central is not None else None
+    registration = snapshot.registration if snapshot is not None else None
+
+    vt_missing: bool | None = None if loaded is None else not loaded
     vt_unsupported: bool | None = None
     if loaded and registration is Registration.UNSUPPORTED:
         vt_unsupported = True
     elif loaded and registration is Registration.REGISTERED:
         vt_unsupported = False
 
-    # VT's boiler state read from nowhere, or from a pick that is not really there (no state, or
-    # Home Assistant's "restored" placeholder): the repair, whose flow then replaces the pick.
-    boiler_missing: bool | None = None
-    if loaded:
-        boiler_missing = central.boiler_source is BoilerSource.MISSING or (
-            central.boiler_source is BoilerSource.PICKED
-            and (central.boiler is BoilerState.MISSING or central.boiler_restored)
-        )
+    unsupported, unsupported_hold = _control_unsupported(control)
+    state = _control_state(control)
+    left_on: bool | None = control.left_on if control is not None else None
 
-    not_configured: bool | None = None
-    if loaded and central.configured is False:
-        not_configured = True
-    elif central.configured is True:
-        not_configured = False
-
-    count_off = count_threshold_off(central.count_threshold)
-    power_off = power_threshold_off(central.power_threshold)
+    count_off = count_threshold_off(central.count_threshold) if central is not None else None
+    power_off = power_threshold_off(central.power_threshold) if central is not None else None
     thresholds_zero: bool | None = None
     if count_off is not None and power_off is not None:
         if not (count_off and power_off):
@@ -203,29 +269,48 @@ def _house(snapshot: Snapshot) -> list[tuple[IssueKey, bool | None, Mapping[str,
             thresholds_zero = True
 
     no_zones: bool | None = None
-    if snapshot.zones:
-        no_zones = False
-    elif loaded and registration is Registration.REGISTERED:
-        no_zones = True
+    if snapshot is not None:
+        if snapshot.zones:
+            no_zones = False
+        elif loaded and registration is Registration.REGISTERED:
+            no_zones = True
 
-    waiting: list[str] = []
-    if len(snapshot.decision.zones) == len(snapshot.zones):
-        waiting = [
-            _name(view)
-            for view, share in zip(snapshot.zones, snapshot.decision.zones, strict=True)
-            if not share.settled
-        ]
-    starting = snapshot.decision.reason is HouseReason.STARTING
-
+    taken: Mapping[str, str] = MappingProxyType(
+        {"decider": _decider_name(control.other if control is not None else None)}
+    )
     empty: Mapping[str, str] = MappingProxyType({})
     return [
-        (IssueKey.VT_MISSING, not loaded, empty),
-        (IssueKey.VT_UNSUPPORTED, vt_unsupported, empty),
-        (IssueKey.BOILER_MISSING, boiler_missing, empty),
-        (IssueKey.BOILER_NOT_CONFIGURED, not_configured, empty),
-        (IssueKey.THRESHOLDS_ZERO, thresholds_zero, empty),
-        (IssueKey.NO_ZONES, no_zones, empty),
-        (IssueKey.START_WAITING, starting, MappingProxyType({"zones": ", ".join(waiting)})),
+        Condition(IssueKey.VT_MISSING.value, IssueKey.VT_MISSING, vt_missing, VT_HOLD),
+        Condition(IssueKey.VT_UNSUPPORTED.value, IssueKey.VT_UNSUPPORTED, vt_unsupported, VT_HOLD),
+        Condition(
+            IssueKey.CONTROL_UNSUPPORTED.value,
+            IssueKey.CONTROL_UNSUPPORTED,
+            unsupported,
+            unsupported_hold,
+        ),
+        Condition(
+            IssueKey.CONTROL_TAKEN.value,
+            IssueKey.CONTROL_TAKEN,
+            _control_taken(control),
+            CONTROL_HOLD,
+            taken if state is ControlState.TAKEN else empty,
+        ),
+        Condition(IssueKey.BOILER_LEFT_ON.value, IssueKey.BOILER_LEFT_ON, left_on, LEFT_ON_HOLD),
+        Condition(
+            IssueKey.BOILER_NOT_CONFIGURED.value,
+            IssueKey.BOILER_NOT_CONFIGURED,
+            _not_configured(control, central),
+            VT_HOLD,
+        ),
+        Condition(
+            IssueKey.THRESHOLDS_ZERO.value,
+            IssueKey.THRESHOLDS_ZERO,
+            thresholds_zero,
+            VT_HOLD,
+            empty,
+            MappingProxyType({"entry_id": entry_id}),
+        ),
+        Condition(IssueKey.NO_ZONES.value, IssueKey.NO_ZONES, no_zones, VT_HOLD),
     ]
 
 
@@ -301,32 +386,14 @@ def conditions(
     settings: Settings,
     problems: Sequence[str],
     entry_id: str,
+    control: ControlView | None = None,
 ) -> list[Condition]:
-    """Every repair's condition from the runtime's last snapshot: the house's, then each counted
-    zone's. Without a snapshot, or after a failed check, every condition is unknown but
-    ``settings_replaced``, which ``problems`` (the options' own cleaning) decides."""
-    start_hold = Hold(
-        settings.zone.settle_max_s + settings.house.start_delay_s + START_MARGIN_S, 0.0
-    )
-    boiler_data: Mapping[str, str] = MappingProxyType({"entry_id": entry_id})
+    """Every repair's condition from the runtime's last snapshot and its ``control`` view of VT:
+    the house's, then each counted zone's. Without a snapshot, or after a failed check, every
+    condition that reads VT is unknown; the ones about VT's control stand on ``control`` (None:
+    unknown). ``settings_replaced`` is ``problems``' (the options' own cleaning)."""
     usable = snapshot is not None and not failed
-    house: list[tuple[IssueKey, bool | None, Mapping[str, str]]]
-    if snapshot is not None and usable:
-        house = _house(snapshot)
-    else:
-        empty: Mapping[str, str] = MappingProxyType({})
-        house = [(key, None, empty) for key in HOUSE_KEYS if key is not IssueKey.SETTINGS_REPLACED]
-    result = [
-        Condition(
-            key.value,
-            key,
-            value,
-            start_hold if key is IssueKey.START_WAITING else VT_HOLD,
-            placeholders,
-            boiler_data if key is IssueKey.BOILER_MISSING else None,
-        )
-        for key, value, placeholders in house
-    ]
+    result = _house(snapshot if usable else None, control, entry_id)
     result.append(
         Condition(
             IssueKey.SETTINGS_REPLACED.value,
@@ -445,12 +512,23 @@ class IssueWatcher:
             if isinstance(key, str):
                 self._keys[issue_id] = key
 
+    def _control(self) -> ControlView | None:
+        """The runtime's view of VT's control; None when it cannot be read, so that only the
+        repairs about it wait."""
+        try:
+            return self._runtime.control
+        except Exception:
+            _LOGGER.debug("VT's control could not be read for the repairs", exc_info=True)
+            return None
+
     def _update(self) -> None:
         now = dt_util.utcnow().timestamp()
         runtime = self._runtime
         snapshot, failed = runtime.snapshot, runtime.failed
         _options, problems = clean_options(self._entry.options)
-        found = conditions(snapshot, failed, runtime.settings, problems, self._entry.entry_id)
+        found = conditions(
+            snapshot, failed, runtime.settings, problems, self._entry.entry_id, self._control()
+        )
         listed = {condition.issue_id for condition in found}
 
         # A zone held (or adopted) that is no longer counted: unknown while VT is not loaded,
