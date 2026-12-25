@@ -53,7 +53,7 @@ jobs:
           python3 scripts/release.py "$GITHUB_REF_NAME"
           --published "$RUNNER_TEMP/published.txt"
           --notes "$RUNNER_TEMP/notes.md"
-          --package "$RUNNER_TEMP/vtherm_smart_boiler.zip"
+          --package "$RUNNER_TEMP/vtherm_fine_grained_demand.zip"
           --output "$GITHUB_OUTPUT"
 
       - name: Draft the release
@@ -62,7 +62,7 @@ jobs:
           TITLE: ${{ steps.release.outputs.title }}
           PRERELEASE: ${{ steps.release.outputs.prerelease }}
         run: |
-          zip="$RUNNER_TEMP/vtherm_smart_boiler.zip"
+          zip="$RUNNER_TEMP/vtherm_fine_grained_demand.zip"
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
             # A release made with GitHub's form. A published one that carries the zip keeps it:
             # --clobber deletes the old file before the upload, and a failed upload would leave
@@ -70,7 +70,7 @@ jobs:
             # tag's tree after publication.
             draft="$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)"
             held="$(gh release view "$GITHUB_REF_NAME" --json assets \
-              --jq '[.assets[].name] | any(. == "vtherm_smart_boiler.zip")')"
+              --jq '[.assets[].name] | any(. == "vtherm_fine_grained_demand.zip")')"
             if [ "$draft" = false ] && [ "$held" = true ]; then
               echo "::notice::$GITHUB_REF_NAME is published with its zip: left as it is"
               exit 0

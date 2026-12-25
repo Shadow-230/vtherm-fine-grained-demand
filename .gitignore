@@ -1,6 +1,7 @@
 # Private — never committed
 research/
 data/
+session-summary-*.md
 devenv/local.env
 devenv/ssh/
 
