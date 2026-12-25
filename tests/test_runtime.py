@@ -18,25 +18,21 @@ from __future__ import annotations
 
 import logging
 import math
-import sys
-import types
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import fields, replace
 from datetime import timedelta
 from enum import StrEnum
 from itertools import pairwise
-from typing import Any, ClassVar
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import (
-    HANDLERS,
     ConfigEntries,
     ConfigEntryDisabler,
     ConfigEntryState,
-    ConfigFlow,
 )
 from homeassistant.const import (
     EVENT_CALL_SERVICE,
@@ -70,6 +66,7 @@ from custom_components.vtherm_fine_grained_demand.core.params import (
 )
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
 from custom_components.vtherm_fine_grained_demand.core.zone import Block
+from custom_components.vtherm_fine_grained_demand.issues import WATCHER_KEY, IssueWatcher
 from custom_components.vtherm_fine_grained_demand.runtime import (
     DEBOUNCE_S,
     SAVE_DELAY_S,
@@ -98,6 +95,7 @@ from tests.vt_fakes import (
     FakeApi,
     FakeClock,
     FakeRuntime,
+    FakeUnderlying,
     FakeValve,
     OtherDecider,
     RecordingApi,
@@ -624,6 +622,139 @@ async def test_a_closed_valve_at_the_first_reading_waits_the_opening_delay_once_
     assert runtime.command is False
     await home.advance(OPENING_S)
     assert runtime.command is True
+
+
+# --- a thermostat over climates whose valve VT drives (VT's issue 2322) --------------------------
+#
+# VT says such a zone is not active while a climate reports idle with its valve held open; its
+# ``hvac_action`` follows the valve. A cold room with one asks for heat; the same room with the
+# valve closed does not. The climates' names are invented.
+
+
+def trv_values(**changes: Any) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        "active": False,
+        "valve_diagnostics": (),
+        "underlying_diagnostics": (
+            FakeUnderlying(entity_id="climate.test_trv_a", observed_hvac_mode="heat"),
+        ),
+        "hvac_action": "heating",
+    }
+    values.update(changes)
+    return values
+
+
+async def test_a_cold_room_with_a_trv_whose_valve_vt_holds_open_makes_heat(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1", **trv_values())
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(120)
+    assert view(runtime, "z1").problem is None
+    assert runtime.command is True  # counted at its first reading: its valve is open
+    assert home.boiler.trace[-1] is True
+    assert asks_of(home)[-1].answer is True
+
+
+async def test_the_same_room_with_the_valve_closed_makes_no_heat_until_it_has_opened(
+    home: Home,
+) -> None:
+    home.vt()
+    z1 = home.add_zone("z1", **trv_values(hvac_action="idle"))
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(120)
+    assert runtime.command is False  # known, asks, valve closed
+    assert True not in home.boiler.commands
+    z1.hvac_action = "heating"  # VT opens the valve
+    await home.advance(OPENING_S - 60)
+    assert runtime.command is False
+    await home.advance(OPENING_S)
+    assert runtime.command is True
+    z1.hvac_action = "idle"  # the valve closes again
+    await home.advance(PERSIST_S + 120)
+    assert runtime.command is False
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"underlying_diagnostics": (FakeUnderlying(observed_hvac_mode="off"),)},
+        {"underlying_diagnostics": (FakeUnderlying(observed_hvac_mode=None),)},
+        {"underlying_diagnostics": ()},
+        {"valve_diagnostics": (FakeValve(is_active=False),)},
+        {"hvac_action": "idle"},
+        {"hvac_action": "off"},
+        {"hvac_action": "cooling"},
+        {"hvac_action": None},
+        {"hvac_action": 5},
+    ],
+    ids=repr,
+)
+async def test_a_trv_zone_whose_valve_nothing_shows_open_makes_no_heat(
+    home: Home, changes: dict[str, Any]
+) -> None:
+    """Negative: a climate off, no climate known, a relay or valve of the thermostat's own, or an
+    action that is not "heating": VT's own "not active" stands, and a cold room does not call."""
+    home.vt()
+    home.add_zone("z1", **trv_values(**changes))
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(300)
+    assert runtime.failed is False
+    assert runtime.command is False
+    assert True not in home.boiler.commands
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"hvac_action": ABSENT},
+        {"hvac_action": RuntimeError("broken")},
+        {"underlying_diagnostics": ABSENT},
+        {"underlying_diagnostics": RuntimeError("broken")},
+        {"underlying_diagnostics": [FakeUnderlying(observed_hvac_mode="heat")]},
+    ],
+    ids=repr,
+)
+async def test_a_trv_zone_whose_action_or_climates_cannot_be_read_never_makes_heat(
+    home: Home, changes: dict[str, Any]
+) -> None:
+    """Negative: what VT's API cannot say is no proof of an open valve; nothing is decided as heat,
+    nothing crashes, the plugin goes on working."""
+    home.vt()
+    home.add_zone("z1", **trv_values(**changes))
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(300)
+    assert runtime.failed is False
+    assert runtime.command is not True
+    assert True not in home.boiler.commands
+
+
+async def test_a_zone_whose_emitter_state_is_unknown_is_not_helped_by_a_heating_action(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone("z1", **trv_values(active=None))
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(300)
+    assert runtime.command is not True
+    assert True not in home.boiler.commands
+
+
+async def test_a_trv_zone_beside_a_relay_zone_in_the_same_house(home: Home) -> None:
+    """The relay zone's valve is closed and the TRV's is open: the house heats for the one that
+    is open."""
+    home.vt()
+    home.add_zone("z1", **NO_ASK)
+    home.add_zone("z2", **trv_values())
+    home.link_all()
+    runtime = await home.start()
+    await home.advance(300)
+    assert runtime.command is True
+    assert view(runtime, "z2").problem is None
 
 
 async def test_an_off_zone_that_is_switched_on_has_to_open_its_valve_first(home: Home) -> None:
@@ -1822,59 +1953,41 @@ async def test_settings_applied_to_a_stopped_runtime_do_nothing(home: Home) -> N
 
 # --- the entry: setup, settings from the options, letting go ----------------------------------
 #
-# Items 5 and 6 (``issues.py``, the entities) are not part of this item: the repairs' watcher is
-# stood in for by a stub module, and Home Assistant's forwarding of the platforms is a mock. What is
-# tested is the setup's own order and what it leaves with VT.
-
-
-class StubWatcher:
-    """What ``issues.IssueWatcher`` is to the setup: started and stopped, nothing else."""
-
-    instances: ClassVar[list[StubWatcher]] = []
-
-    def __init__(self, hass: HomeAssistant, entry: Any, runtime: FgdRuntime) -> None:
-        self.runtime = runtime
-        self.started = False
-        self.stopped_with: list[bool] = []
-        self.on_start: Callable[[], None] | None = None
-        StubWatcher.instances.append(self)
-
-    def async_start(self) -> None:
-        if self.on_start is not None:
-            self.on_start()
-        self.started = True
-
-    def async_stop(self, forget: bool = False) -> None:
-        self.stopped_with.append(forget)
+# The real config flow, the real repairs' watcher and the real entities are set up with the entry.
+# Home Assistant's forwarding of the platforms is only watched (``parts``): it runs as it is, and a
+# test makes it fail or refuse where the case needs it. What is tested here is the setup's own
+# order and what it leaves with VT.
 
 
 class Parts:
-    """The setup's collaborators outside this item."""
+    """The platforms' forwarding and unloading as Home Assistant does them, watched. A test sets
+    ``forward.side_effect`` to run something before the real forwarding or to make it fail, and
+    ``unload.return_value`` to a boolean to make Home Assistant's unload of the platforms give that
+    answer in place of its own (the platforms stay set up)."""
 
     def __init__(self) -> None:
-        self.forward = AsyncMock()
-        self.unload = AsyncMock(return_value=True)
+        self.forward = AsyncMock(return_value=None)
+        self.unload = AsyncMock(return_value=None)
 
 
 @pytest.fixture
 def parts(monkeypatch: pytest.MonkeyPatch) -> Parts:
-    StubWatcher.instances = []
-    module = types.ModuleType(f"{LOGGER}.issues")
-    module.WATCHER_KEY = f"{DOMAIN}_test_watcher"  # type: ignore[attr-defined]
-    module.IssueWatcher = StubWatcher  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, f"{LOGGER}.issues", module)
-    # Home Assistant imports the config flow before it sets an entry up; item 5 owns it.
-    flow = types.ModuleType(f"{LOGGER}.config_flow")
-
-    class StubFlow(ConfigFlow):
-        VERSION = 1
-
-    flow.ConfigFlow = StubFlow  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, f"{LOGGER}.config_flow", flow)
-    monkeypatch.setitem(HANDLERS, DOMAIN, StubFlow)
     found = Parts()
-    monkeypatch.setattr(ConfigEntries, "async_forward_entry_setups", found.forward)
-    monkeypatch.setattr(ConfigEntries, "async_unload_platforms", found.unload)
+    real_forward = ConfigEntries.async_forward_entry_setups
+    real_unload = ConfigEntries.async_unload_platforms
+
+    async def forward(self: ConfigEntries, entry: Any, platforms: Any) -> None:
+        await found.forward(entry, platforms)
+        await real_forward(self, entry, platforms)
+
+    async def unload(self: ConfigEntries, entry: Any, platforms: Any) -> bool:
+        forced = await found.unload(entry, platforms)
+        if forced is not None:
+            return bool(forced)
+        return await real_unload(self, entry, platforms)
+
+    monkeypatch.setattr(ConfigEntries, "async_forward_entry_setups", forward)
+    monkeypatch.setattr(ConfigEntries, "async_unload_platforms", unload)
     return found
 
 
@@ -1909,24 +2022,21 @@ async def test_the_setup_registers_the_decider_last_after_the_first_evaluation(
         runtime = home.entry.runtime_data
         seen["platforms"] = (api.get_central_boiler_decider(), runtime.snapshot)
 
-    def at_watcher() -> None:
-        seen["watcher"] = api.get_central_boiler_decider()
-
     parts.forward.side_effect = at_platforms
-    original = StubWatcher.async_start
+    original = IssueWatcher.async_start
 
-    def watcher_start(self: StubWatcher) -> None:
-        at_watcher()
+    def watcher_start(self: IssueWatcher) -> None:
+        seen["watcher"] = api.get_central_boiler_decider()
         original(self)
 
-    with patch.object(StubWatcher, "async_start", watcher_start):
+    with patch.object(IssueWatcher, "async_start", watcher_start):
         runtime = await set_up_entry(home)
     assert seen["platforms"][0] is None  # nothing registered yet
     assert seen["platforms"][1] is not None  # the first evaluation came first
     assert seen["watcher"] is None
     assert api.get_central_boiler_decider() is not None
     assert runtime.control.status is DeciderStatus.REGISTERED
-    assert StubWatcher.instances[0].started is True
+    assert isinstance(home.hass.data[WATCHER_KEY], IssueWatcher)
     assert [a.answer for a in asks_of(home)][-1] is False  # VT asked at once: no zone, no heat
 
 
@@ -2175,6 +2285,13 @@ async def test_unloading_the_entry_takes_the_decider_back_and_vt_decides_at_once
     home.link("z1")
     runtime = await set_up_entry(home)
     assert home.boiler.is_on is True
+    plugin_entities = [
+        e.entity_id
+        for e in er.async_entries_for_config_entry(er.async_get(home.hass), home.entry.entry_id)
+    ]
+    assert plugin_entities  # the entities were set up
+    for entity_id in plugin_entities:
+        assert home.hass.states.get(entity_id) is not None
     assert await home.hass.config_entries.async_unload(home.entry.entry_id)
     await home.hass.async_block_till_done()
     assert home.entry.state is ConfigEntryState.NOT_LOADED
@@ -2187,7 +2304,10 @@ async def test_unloading_the_entry_takes_the_decider_back_and_vt_decides_at_once
     assert home.boiler.decisions[-1].asked is False
     assert home.boiler.is_on is False  # the thresholds' own decision, at that moment
     assert home.hass.data.get(NOTIFY_KEY) is None
-    assert StubWatcher.instances[0].stopped_with == [False]
+    assert WATCHER_KEY not in home.hass.data  # the repairs' watcher is stopped
+    for entity_id in plugin_entities:  # none shows a value any more (a restored one is unavailable)
+        state = home.hass.states.get(entity_id)
+        assert state is None or state.state == "unavailable"
 
 
 async def test_a_failing_setup_never_registers_and_stops_the_runtime(
@@ -2218,7 +2338,7 @@ async def test_a_watcher_that_cannot_start_fails_the_setup_without_a_registratio
     def boom() -> None:
         raise RuntimeError("watcher broke")
 
-    with patch.object(StubWatcher, "async_start", side_effect=boom):
+    with patch.object(IssueWatcher, "async_start", side_effect=boom):
         assert not await home.hass.config_entries.async_setup(home.entry.entry_id)
         await home.hass.async_block_till_done()
     assert home.entry.state is ConfigEntryState.SETUP_ERROR
@@ -2247,7 +2367,7 @@ async def test_a_refused_unload_of_a_plugin_that_stays_keeps_the_registration(
     await home.advance(120)
     assert runtime.command is True  # it goes on working
     assert asks_of(home)[-1].answer is True
-    assert StubWatcher.instances[0].stopped_with == []
+    assert isinstance(home.hass.data[WATCHER_KEY], IssueWatcher)  # the watcher goes on, too
 
 
 async def test_disabling_with_a_refused_unload_takes_the_decider_back_all_the_same(
