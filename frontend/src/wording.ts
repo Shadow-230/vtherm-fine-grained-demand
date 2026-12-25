@@ -160,7 +160,8 @@ function listsOf(zones: readonly ZoneRow[]) {
     closed: zones.filter((zone) => zone.role === "closed"),
     opening: zones.filter((zone) => zone.role === "opening"),
     openingUnknown: zones.filter((zone) => zone.role === "opening_unknown"),
-    joining: zones.filter((zone) => zone.role === "joins"),
+    // Held back and asking only; one with no request adds only its power and is in no list.
+    joining: zones.filter((zone) => zone.role === "joins" && (zone.state === "full" || zone.state === "partial")),
     unreadable: zones.filter((zone) => zone.role === "unreadable"),
   };
 }
