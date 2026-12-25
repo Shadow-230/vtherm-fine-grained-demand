@@ -1,7 +1,7 @@
 """CI's equal parts (``tests/parts.py``): every test in exactly one part, each file spread over
 all of them, and a part named wrong refused instead of running nothing.
 
-W52 (``plan-w52-six-parts.md``, "The tests"): with ``--part-record`` each part writes what it ran
+``CONTRIBUTING.md``, Checks: with ``--part-record`` each part writes what it ran
 — its ``K/N``, the tests collected before they were dealt and those it kept —, whole or not at
 all, by one process; a record that cannot be written fails the run, never a silent skip. The
 hook's tests run pytest itself, from the repository, on this file's own pure tests."""
@@ -343,4 +343,106 @@ def test_an_earlier_record_never_stands_for_a_run_that_wrote_none(tmp_path: Path
         target="tests/test_parts.py::no_such_test",
     )
     assert ran.code != 0, ran.output
+    assert not path.exists()
+
+
+# --- the tests this repository leaves out by default (the ``slow`` marker) ------------------------
+
+# The simulator's long runs are marked ``slow`` and left out by pyproject's ``-m 'not slow'``. The
+# dealing hook runs last (``trylast``), so a part counts and deals what will run, never the slow
+# ones: its record then adds up to the tests that ran. Collection only, so no simulator run starts.
+SIM = "tests/sim"
+_NODE_ID = re.compile(r"^tests/[\w/.-]+\.py::\S.*$")
+
+
+def _ids(output: str) -> list[str]:
+    return [line for line in output.splitlines() if _NODE_ID.match(line)]
+
+
+def _collected(tmp_path: Path, tag: str, *args: str, target: str = SIM) -> tuple[_Done, list[str]]:
+    ran = _pytest(tmp_path, tag, "--collect-only", *args, target=target)
+    assert ran.code == 0, ran.output
+    return ran, _ids(ran.output)
+
+
+def test_a_part_deals_the_tests_that_will_run_and_never_a_slow_one(tmp_path: Path) -> None:
+    """Positive: with the default ``-m 'not slow'`` the parts' records count no slow test; the
+    kept tests of the parts are exactly the tests that run, each in one part."""
+    folder = tmp_path / "records"
+    folder.mkdir()
+    _, running = _collected(tmp_path, "all")
+    _, slow = _collected(tmp_path, "slow", "-m", "slow")
+    assert running
+    assert slow
+    assert not set(running) & set(slow)
+
+    dealt: list[list[str]] = []
+    for index in (1, 2):
+        _, ids = _collected(
+            tmp_path,
+            f"p{index}",
+            "--part",
+            f"{index}/2",
+            f"--part-record={folder / f'record.{index}.json'}",
+        )
+        record = _load(folder / f"record.{index}.json")
+        assert record == {"part": f"{index}/2", "collected": len(running), "kept": len(ids)}
+        assert not set(ids) & set(slow)
+        dealt.append(ids)
+
+    assert not set(dealt[0]) & set(dealt[1])
+    assert sorted(dealt[0] + dealt[1]) == sorted(running)
+    assert dealt[0] == running[0::2]
+    assert dealt[1] == running[1::2]
+
+
+def test_asked_for_the_slow_tests_a_part_deals_those_and_no_others(tmp_path: Path) -> None:
+    """Positive: ``-m slow`` beside ``--part`` deals the slow tests only, and the record counts
+    them (the record is the tests that will run, whatever the marker expression is)."""
+    path = tmp_path / "record.json"
+    _, slow = _collected(tmp_path, "slow", "-m", "slow")
+    _, ids = _collected(tmp_path, "p", "-m", "slow", "--part", "1/2", f"--part-record={path}")
+    assert ids == slow[0::2]
+    assert _load(path) == {"part": "1/2", "collected": len(slow), "kept": len(ids)}
+
+
+def test_a_selection_by_name_is_counted_before_the_parts_are_dealt(tmp_path: Path) -> None:
+    """Mixed-up: ``-k`` beside ``--part`` (CI passes none) is applied first, so the record still
+    says what the part will run, not the whole file: ``collected`` is the selection's size."""
+    path = tmp_path / "record.json"
+    target = "tests/test_parts.py"
+    _, chosen = _collected(tmp_path, "k", "-k", "test_a_wrong_part_is_refused", target=target)
+    assert len(chosen) == len(WRONG_PARTS)
+    _, ids = _collected(
+        tmp_path,
+        "kp",
+        "-k",
+        "test_a_wrong_part_is_refused",
+        "--part",
+        "2/3",
+        f"--part-record={path}",
+        target=target,
+    )
+    assert ids == chosen[1::3]
+    assert _load(path) == {"part": "2/3", "collected": len(chosen), "kept": len(ids)}
+
+
+def test_a_wrong_part_beside_the_slow_marker_is_still_refused(tmp_path: Path) -> None:
+    """Negative: the marker does not soften the part's own check: a wrong K/N stops the run at its
+    start whatever else is asked, and writes no record."""
+    path = tmp_path / "record.json"
+    ran = _pytest(
+        tmp_path,
+        "w",
+        "--collect-only",
+        "-m",
+        "slow",
+        "--part",
+        "3/2",
+        f"--part-record={path}",
+        target=SIM,
+    )
+    assert ran.code == pytest.ExitCode.USAGE_ERROR, ran.output
+    assert "--part takes K/N" in ran.output
+    assert not _ids(ran.output)
     assert not path.exists()
