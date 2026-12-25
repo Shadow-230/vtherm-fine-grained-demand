@@ -135,6 +135,8 @@ Kocioł jest więc wzywany rzadko, a strefa może pozostać chłodna. Tak ma to 
 brakuje ciepła, a zawór jest zamknięty, jest zgłaszana, ale kocioł dla niej nie grzeje. Rozwiązanie
 jest w VT: dla ogrzewania gazowego lub olejowego poradnik VT zaleca cykl 30–60 minut i minimalne
 opóźnienie aktywacji 300 sekund. Każda faza „włączony” trwa wtedy dłużej niż opóźnienie otwarcia.
+Żeby naprawa zniknęła, jedna faza „włączony” musi trwać około dwóch opóźnień, więc strefa o małym
+zapotrzebowaniu może potrzebować dłuższego z tych cykli.
 
 Jeśli strefa prosi o ciepło, ale nie jest otwarta dość długo, sprawdź też próg otwarcia jej zaworu
 w VT. Naprawa „Strefa ... prosi o ciepło, ale nie jest otwarta dość długo”
