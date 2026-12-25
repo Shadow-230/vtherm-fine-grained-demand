@@ -561,11 +561,10 @@ var ve = {
 	},
 	thresholds_zero: {
 		title: "Versatile Thermostat's thresholds are both off",
-		description: "Both thresholds of Versatile Thermostat's central boiler are off. While the plugin does not work there is no heat at all, also after you disable or remove the plugin. This repair can set the number of active devices to one for you, or you can set a threshold in Versatile Thermostat yourself.",
 		fix_flow: {
 			step: { confirm: {
 				title: "Set the number of active devices",
-				description: "Sets the number of active devices to one. While the plugin does not work, Versatile Thermostat may then start the boiler when a zone is heating."
+				description: "Both thresholds of Versatile Thermostat's central boiler are off. While the plugin does not work there is no heat at all, also after you disable or remove the plugin.\n\nConfirm, and the number of active devices is set to one: while the plugin does not work, Versatile Thermostat may then start the boiler when a zone is heating. You can also set a threshold in Versatile Thermostat yourself."
 			} },
 			error: {
 				thresholds_not_known: "Versatile Thermostat's thresholds cannot be read now. Try again when it is running.",
@@ -822,11 +821,10 @@ var ve = {
 	},
 	thresholds_zero: {
 		title: "Oba progi Versatile Thermostat są wyłączone",
-		description: "Oba progi kotła centralnego Versatile Thermostat są wyłączone. Gdy wtyczka nie działa, nie ma żadnego ogrzewania, także po jej wyłączeniu lub usunięciu. Ta naprawa może ustawić liczbę aktywnych urządzeń na jeden albo możesz sam ustawić próg w Versatile Thermostat.",
 		fix_flow: {
 			step: { confirm: {
 				title: "Ustaw liczbę aktywnych urządzeń",
-				description: "Ustawia liczbę aktywnych urządzeń na jeden. Gdy wtyczka nie działa, Versatile Thermostat może wtedy uruchomić kocioł, gdy jakaś strefa grzeje."
+				description: "Oba progi kotła centralnego Versatile Thermostat są wyłączone. Gdy wtyczka nie działa, nie ma żadnego ogrzewania, także po jej wyłączeniu lub usunięciu.\n\nPo potwierdzeniu liczba aktywnych urządzeń zostanie ustawiona na jeden: gdy wtyczka nie działa, Versatile Thermostat może wtedy uruchomić kocioł, gdy jakaś strefa grzeje. Możesz też samodzielnie ustawić próg w Versatile Thermostat."
 			} },
 			error: {
 				thresholds_not_known: "Progów Versatile Thermostat nie da się teraz odczytać. Spróbuj ponownie, gdy będzie działał.",
@@ -902,7 +900,7 @@ var ve = {
 			no_requests: "No zone asks for heat",
 			too_little: "What the zones ask for is too little to start the boiler",
 			none_readable_asks: "No zone that can be read asks for heat",
-			no_opening: "Zones ask, but none is open, or not long enough yet",
+			no_opening: "Zones ask, but none that may call the boiler is open, or not long enough yet",
 			too_weak: "Zones ask, but too weakly to call the boiler",
 			only_joining: "Only zones that may not call the boiler alone now ask",
 			opening_unknown: "Zones ask, but it is not known whether they are open",
@@ -1016,7 +1014,7 @@ var ve = {
 			no_requests: "Żadna strefa nie prosi o ciepło",
 			too_little: "To, o co proszą strefy, to za mało, by uruchomić kocioł",
 			none_readable_asks: "Żadna ze stref, które da się odczytać, nie prosi o ciepło",
-			no_opening: "Strefy proszą o ciepło, ale żadna nie jest otwarta albo jest otwarta zbyt krótko",
+			no_opening: "Strefy proszą o ciepło, ale żadna, która może wzywać kocioł, nie jest otwarta albo jest otwarta zbyt krótko",
 			too_weak: "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł",
 			only_joining: "Proszą tylko strefy, które teraz nie mogą same wzywać kotła",
 			opening_unknown: "Strefy proszą o ciepło, ale nie wiadomo, czy są otwarte",

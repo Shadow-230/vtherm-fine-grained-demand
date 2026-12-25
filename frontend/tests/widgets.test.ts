@@ -747,8 +747,8 @@ describe.each(["en", "pl"])("the new codes of plan G §17, in both widgets (%s)"
   const en = language === "en";
   const TOO_WEAK = en ? "Zones ask, but too weakly to call the boiler" : "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł";
   const NO_OPENING = en
-    ? "Zones ask, but none is open, or not long enough yet"
-    : "Strefy proszą o ciepło, ale żadna nie jest otwarta albo jest otwarta zbyt krótko";
+    ? "Zones ask, but none that may call the boiler is open, or not long enough yet"
+    : "Strefy proszą o ciepło, ale żadna, która może wzywać kocioł, nie jest otwarta albo jest otwarta zbyt krótko";
   const OPENING_ASKS = en
     ? "Asks, its valve has just opened: counts after a short delay"
     : "Prosi o ciepło, zawór dopiero się otworzył: policzy się po krótkiej chwili";

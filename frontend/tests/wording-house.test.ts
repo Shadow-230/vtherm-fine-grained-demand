@@ -89,15 +89,15 @@ describe.each(LANGUAGES)("the house's head and its reason (%s)", (language) => {
     });
 
     it.each<FixtureName>(["idle-no-opening", "idle-opening"])(
-      "no_opening: zones ask, but none is open, or not long enough yet (a warning), %s",
+      "no_opening: zones ask, but none that may call is open, or not long enough yet (a warning), %s",
       (name) => {
         const card = house(name, {}, language);
         expect(card.head.text).toBe(say(HEAD["not_called"] as Words));
         expect(card.head.tone).toBe("warning");
         expect(card.why).toBe(
           language === "en"
-            ? "Zones ask, but none is open, or not long enough yet"
-            : "Strefy proszą o ciepło, ale żadna nie jest otwarta albo jest otwarta zbyt krótko",
+            ? "Zones ask, but none that may call the boiler is open, or not long enough yet"
+            : "Strefy proszą o ciepło, ale żadna, która może wzywać kocioł, nie jest otwarta albo jest otwarta zbyt krótko",
         );
       },
     );

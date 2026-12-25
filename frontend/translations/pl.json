@@ -21,7 +21,7 @@
         "no_requests": "Żadna strefa nie prosi o ciepło",
         "too_little": "To, o co proszą strefy, to za mało, by uruchomić kocioł",
         "none_readable_asks": "Żadna ze stref, które da się odczytać, nie prosi o ciepło",
-        "no_opening": "Strefy proszą o ciepło, ale żadna nie jest otwarta albo jest otwarta zbyt krótko",
+        "no_opening": "Strefy proszą o ciepło, ale żadna, która może wzywać kocioł, nie jest otwarta albo jest otwarta zbyt krótko",
         "too_weak": "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł",
         "only_joining": "Proszą tylko strefy, które teraz nie mogą same wzywać kotła",
         "opening_unknown": "Strefy proszą o ciepło, ale nie wiadomo, czy są otwarte",

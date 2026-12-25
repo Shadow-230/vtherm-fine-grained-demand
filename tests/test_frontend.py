@@ -126,6 +126,28 @@ def test_the_built_module_holds_no_path_outside_the_frontend_folder() -> None:
     assert not found, f"a path outside frontend/ is in the module: {found[:3]}"
 
 
+@pytest.mark.parametrize("language", ["en", "pl"])
+def test_the_built_module_holds_the_texts_as_they_are_now(language: str) -> None:
+    """The module bundles the plugin's own entity and repair texts beside the tiles': a text changed
+    without a new build would show the old words, and CI would refuse the module."""
+    body = built(MODULE)
+    plugin = json.loads((PACKAGE / f"translations/{language}.json").read_text(encoding="utf-8"))
+    tiles = json.loads((FRONT / f"translations/{language}.json").read_text(encoding="utf-8"))
+
+    def texts(node: Any) -> list[str]:
+        return [node] if isinstance(node, str) else [t for n in node.values() for t in texts(n)]
+
+    wanted = texts({key: plugin[key] for key in ("entity", "issues")})
+    wanted += texts(tiles["dashboard"])
+    missing = [
+        text
+        for text in wanted
+        if json.dumps(text, ensure_ascii=False) not in body
+        and json.dumps(text, ensure_ascii=False)[1:-1].replace('\\"', '"') not in body
+    ]
+    assert not missing, f"build the module again (npm run build in frontend/): {missing[:3]}"
+
+
 def test_the_digest_python_declares_is_the_built_modules() -> None:
     assert dashboard_module.FRONTEND_DIR == BUILT
     assert dashboard_module.MODULE == MODULE.name
