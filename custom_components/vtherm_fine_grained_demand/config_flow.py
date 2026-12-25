@@ -6,7 +6,9 @@ Each part returns to its menu once its checks pass; nothing is saved before "Cre
 "Save and finish" (the options), which check everything again. The menu's description lists what
 the plugin finds in Versatile Thermostat now; those checks never block. What is stored, shown and
 refused is ``options.py``'s; VT is read only through ``zones.py`` and ``vt_boundary.py``. The
-plugin observes only: nothing here writes to VT, its entities or the boiler.
+plugin decides about the boiler once it is set up: the setup's notice stands on the page with
+"Create", and saved options apply live, without a reload. The flows write nothing to VT, its
+entities or the boiler.
 
 The generated lines (the checks, the menus' states, the Zones note) are read in Home Assistant's
 system language, as Smart Boiler does; the static texts follow the user's profile language.
@@ -17,6 +19,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Collection, Mapping, Sequence
 from enum import StrEnum
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 import probatio
@@ -24,7 +27,7 @@ from homeassistant.config_entries import (
     ConfigEntryBaseFlow,
     ConfigFlow,
     ConfigFlowResult,
-    OptionsFlowWithReload,
+    OptionsFlow,
 )
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
@@ -56,13 +59,12 @@ from .options import (
     first_problem,
     form_errors,
     form_values,
-    meaningful,
     merged,
     shown_range,
 )
+from .runtime import ControlState, FgdRuntime
 from .vt_boundary import (
     VT_DOMAIN,
-    BoilerSource,
     VtCentral,
     count_threshold_off,
     power_threshold_off,
@@ -93,9 +95,13 @@ class VtCheck(StrEnum):
 
     VT_MISSING = "vt_missing"
     VT_FOUND = "vt_found"
-    BOILER_MISSING = "boiler_missing"
     BOILER_NOT_CONFIGURED = "boiler_not_configured"
+    BOILER_COMMAND_MISSING = "boiler_command_missing"
     BOILER_FOUND = "boiler_found"
+    DECIDER_READY = "decider_ready"
+    DECIDER_UNSUPPORTED = "decider_unsupported"
+    DECIDER_TAKEN = "decider_taken"
+    DECIDER_WAITING = "decider_waiting"
     THRESHOLDS_ZERO = "thresholds_zero"
     THRESHOLDS_SET = "thresholds_set"
     THRESHOLDS_UNKNOWN = "thresholds_unknown"
@@ -125,29 +131,60 @@ class MenuState(StrEnum):
     """The Advanced sub-menu: all three parts confirmed."""
 
 
+_DECIDER_CHECKS: Final[Mapping[ControlState, VtCheck]] = MappingProxyType(
+    {
+        ControlState.ACTIVE: VtCheck.DECIDER_READY,
+        ControlState.UNSUPPORTED: VtCheck.DECIDER_UNSUPPORTED,
+        ControlState.TAKEN: VtCheck.DECIDER_TAKEN,
+        ControlState.WAITING: VtCheck.DECIDER_WAITING,
+    }
+)
+"""The options' line about the decider, by the control state. ``not_configured`` has none of its
+own: it is the boiler's line (VT does not ask, or cannot switch the boiler)."""
+
+
+def _boiler_check(central: VtCentral, control: ControlState | None) -> VtCheck | None:
+    """The line about VT's boiler commands: both there, none, or one missing; None (no line) while
+    they cannot be told (the setup, before any link; an unusable value). A control state
+    ``not_configured`` — VT took no request or does not ask — is no "found": the cautious line."""
+    activate, deactivate = central.boiler.activate, central.boiler.deactivate
+    check: VtCheck | None = None
+    if activate is True and deactivate is True:
+        check = VtCheck.BOILER_FOUND
+    elif activate is False and deactivate is False:
+        check = VtCheck.BOILER_NOT_CONFIGURED
+    elif activate is False or deactivate is False:
+        check = VtCheck.BOILER_COMMAND_MISSING
+    if control is ControlState.NOT_CONFIGURED and check in (None, VtCheck.BOILER_FOUND):
+        check = VtCheck.BOILER_NOT_CONFIGURED
+    return check
+
+
 def vt_checks(
-    central: VtCentral, zones: tuple[VtZone, ...] | None
+    central: VtCentral,
+    zones: tuple[VtZone, ...] | None,
+    control: ControlState | None = None,
 ) -> tuple[tuple[VtCheck, dict[str, str]], ...]:
     """What the plugin finds in VT now, each check with its placeholders; ``zones`` None when
-    VT's thermostats could not be read."""
+    VT's thermostats could not be read. ``control``: the plugin's state toward VT, given by the
+    options only (the setup has none, so no line about it)."""
     if not central.vt_loaded:
         return ((VtCheck.VT_MISSING, {}),)
     checks: list[tuple[VtCheck, dict[str, str]]] = [(VtCheck.VT_FOUND, {})]
-    if central.boiler_source is BoilerSource.MISSING:
-        checks.append((VtCheck.BOILER_MISSING, {}))
+    boiler = _boiler_check(central, control)
+    if boiler is not None:
+        checks.append((boiler, {}))
+    decider = _DECIDER_CHECKS.get(control) if control is not None else None
+    if decider is not None:
+        checks.append((decider, {}))
+    count, power = central.count_threshold, central.power_threshold
+    if count is None or power is None:
+        checks.append((VtCheck.THRESHOLDS_UNKNOWN, {}))
+    elif count_threshold_off(count) and power_threshold_off(power):
+        checks.append((VtCheck.THRESHOLDS_ZERO, {}))
     else:
-        if central.configured is False:
-            checks.append((VtCheck.BOILER_NOT_CONFIGURED, {}))
-        else:
-            checks.append((VtCheck.BOILER_FOUND, {}))
-        count, power = central.count_threshold, central.power_threshold
-        if count is None or power is None:
-            checks.append((VtCheck.THRESHOLDS_UNKNOWN, {}))
-        elif count_threshold_off(count) and power_threshold_off(power):
-            checks.append((VtCheck.THRESHOLDS_ZERO, {}))
-        else:
-            values = {"count": f"{count:g}", "power": f"{power:g}"}
-            checks.append((VtCheck.THRESHOLDS_SET, values))
+        values = {"count": f"{count:g}", "power": f"{power:g}"}
+        checks.append((VtCheck.THRESHOLDS_SET, values))
     if zones is None:
         checks.append((VtCheck.ZONES_UNREADABLE, {}))
     else:
@@ -238,9 +275,21 @@ def _option_text(texts: Mapping[str, str], selector: str, value: str) -> str:
     return text if isinstance(text, str) and text else value
 
 
-async def async_checks_text(hass: HomeAssistant) -> str:
-    """The menu's lines about VT: one "- " line per check, in Home Assistant's language; never
-    raises."""
+def _control_state(entry: ConfigEntry | None) -> ControlState | None:
+    """The plugin's state toward VT while its entry runs; None when it does not (or cannot be
+    told): the options then have no line about it. Never raises."""
+    try:
+        runtime = getattr(entry, "runtime_data", None) if entry is not None else None
+        if isinstance(runtime, FgdRuntime):
+            return runtime.control.state
+    except Exception:
+        _LOGGER.debug("Could not read the plugin's state toward VT", exc_info=True)
+    return None
+
+
+async def async_checks_text(hass: HomeAssistant, entry: ConfigEntry | None = None) -> str:
+    """The menu's lines about VT: one "- " line per check, in Home Assistant's language. The
+    options pass their ``entry``, for the line about the decider. Never raises."""
     central = read_central(hass)
     zones: tuple[VtZone, ...] | None
     try:
@@ -249,7 +298,7 @@ async def async_checks_text(hass: HomeAssistant) -> str:
         zones = None
     texts = await _async_texts(hass, "selector")
     lines: list[str] = []
-    for code, values in vt_checks(central, zones):
+    for code, values in vt_checks(central, zones, _control_state(entry)):
         text = _option_text(texts, _VT_CHECK, code.value)
         for name, value in values.items():
             text = text.replace("{" + name + "}", value)
@@ -495,7 +544,7 @@ class _Parts(ConfigEntryBaseFlow):
     async def async_step_advanced_call(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Advanced: the boiler call and start-up."""
+        """Advanced: the boiler call."""
         return await self._async_field_step(Step.ADVANCED_CALL, user_input)
 
     async def async_step_advanced_stale(
@@ -588,10 +637,10 @@ class FineGrainedDemandConfigFlow(_Parts, ConfigFlow, domain=DOMAIN):
         return FineGrainedDemandOptionsFlow()
 
 
-class FineGrainedDemandOptionsFlow(_Parts, OptionsFlowWithReload):
+class FineGrainedDemandOptionsFlow(_Parts, OptionsFlow):
     """The options: a menu of the parts, each returning to it; "Save and finish" saves them
-    together and restarts the plugin once, unless only the level changed. Never an update
-    listener: this flow reloads the entry."""
+    together. A save never reloads the entry: the running plugin applies the new settings through
+    its update listener, and its registration with VT and the boiler's run go on."""
 
     _CATEGORY: ClassVar[str] = "options"
     _MAIN: ClassVar[str] = "init"
@@ -636,7 +685,7 @@ class FineGrainedDemandOptionsFlow(_Parts, OptionsFlowWithReload):
             step_id=self._MAIN,
             menu_options=[*self._main_items(), "save"],
             description_placeholders={
-                "checks": await async_checks_text(self.hass),
+                "checks": await async_checks_text(self.hass, self.config_entry),
                 "state": " ".join(lines),
             },
         )
@@ -650,12 +699,11 @@ class FineGrainedDemandOptionsFlow(_Parts, OptionsFlowWithReload):
 
     async def async_step_save(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Check everything again, then save once: E2's keys from this flow, every other key as
-        stored now. The plugin restarts when anything but the level changed."""
+        stored now. Nothing reloads."""
         self._load()
         problem = first_problem(self._options)
         if problem is not None:
             return await self._async_problem(problem)
         current = self.config_entry.options
         data = merged(self._options, current)
-        self.automatic_reload = meaningful(data) != meaningful(clean_options(current)[0])
         return self.async_create_entry(data=data)
