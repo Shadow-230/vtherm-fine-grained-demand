@@ -33,9 +33,9 @@ reported beside the request. Grade 2's shortfall, held, asks as above; the grade
 until ``level_release_k`` under its threshold, asks nothing, and grade 3 is information only.
 
 A shortfall is the difference of two decimal temperatures, which floating point rounds: 17.4 − 15.4
-comes out just under 2. The limits of the wait and of the grades are therefore met from
-``SHORTFALL_TOLERANCE_K`` below them, and their releases begin only under that same mark, so a
-start and a release never hold at once.
+comes out just under 2. Every limit on the shortfall is therefore met from
+``SHORTFALL_TOLERANCE_K`` below it, and every release begins only under that same mark, so a start
+and a release never hold at once.
 
 **The first reading.** The first time a zone is known at all — fresh, and either heating with a
 demand or a shortfall and a known opening, or off, or with its window open — is remembered
@@ -424,7 +424,10 @@ def _partial(state: ZoneState, short: float, params: ZoneParams, now: float) -> 
     """The moderate shortfall: on at ``partial_on_k``, off under ``partial_off_k``, each held."""
     if not params.partial_shortfall:
         return replace(state, partial=False, partial_since=None)
-    changing = short < params.partial_off_k if state.partial else short >= params.partial_on_k
+    if state.partial:
+        changing = not _reaches(short, params.partial_off_k)
+    else:
+        changing = _reaches(short, params.partial_on_k)
     since = _since(state.partial_since, changing, now)
     if since is not None and now - since >= params.persist_s:
         return replace(state, partial=not state.partial, partial_since=None)
@@ -526,11 +529,8 @@ def step_zone(state: ZoneState, given: ZoneInput, params: ZoneParams, now: objec
         if zone.cold_since is not None:
             waiting_s = clock - zone.cold_since
         zone = _partial(zone, shortfall, params, clock)
-        if zone.eligible:
-            eligible = not shortfall < params.power_short_off_k
-        else:
-            eligible = shortfall >= params.power_short_on_k
-        zone = replace(zone, eligible=eligible)
+        limit = params.power_short_off_k if zone.eligible else params.power_short_on_k
+        zone = replace(zone, eligible=_reaches(shortfall, limit))
 
     demand_known, shortfall_known = demand is not None, shortfall is not None
     if demand_known and zone.requesting:
