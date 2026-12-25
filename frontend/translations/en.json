@@ -1,0 +1,104 @@
+{
+  "dashboard": {
+    "loading": "Loading…",
+    "not_running": "The plugin is not running",
+    "unreadable": "Cannot be read now; trying again",
+    "rule_unknown": "A rule this page does not know",
+    "problem_unknown": "A problem this page does not know",
+    "repair_unknown": "A problem is reported; see Repairs",
+    "house": {
+      "title": "Fine-Grained Demand: what the zones ask",
+      "head": {
+        "heat": "Heat needed",
+        "no_heat": "No heat needed",
+        "not_called": "The boiler is not called",
+        "defer": "No answer now"
+      },
+      "why": {
+        "requests": "Zones ask for heat",
+        "held": "Zones still ask for some heat",
+        "power": "The open zones together take enough heat",
+        "no_requests": "No zone asks for heat",
+        "too_little": "What the zones ask for is too little to start the boiler",
+        "no_opening": "Zones ask, but none is open",
+        "opening_unknown": "Zones ask, but it is not known whether they are open",
+        "no_zone_data": "No zone can be read",
+        "no_zone": "No zone to ask. Tick the zones that heat from the boiler in Versatile Thermostat",
+        "last_failed": "The last answer; the newest check failed",
+        "last_blind": "The last answer; Versatile Thermostat cannot be read now",
+        "defer_failed": "The check failed",
+        "defer_blind": "Versatile Thermostat cannot be read",
+        "defer_bad_params": "The settings cannot be used",
+        "defer_no_clock": "The clock cannot be used",
+        "defer_other": "The plugin waits until it can judge again",
+        "unknown": "The reason is not known to this page"
+      },
+      "control": {
+        "active": "Versatile Thermostat follows this plugin. Its own counts and thresholds are only the backup",
+        "waiting": "Versatile Thermostat is not asking this plugin now",
+        "unsupported": "This answer is not used: Versatile Thermostat's thresholds decide. Update Versatile Thermostat, or see Repairs",
+        "taken": "This answer is not used: another plugin decides",
+        "not_configured": "This answer is not used: the central boiler is not set up in Versatile Thermostat",
+        "unknown": "This page does not know how Versatile Thermostat treats this answer"
+      },
+      "boiler": {
+        "on": "The boiler is on",
+        "off": "The boiler is off",
+        "unknown": "The boiler's state is not known",
+        "not_ready": "Versatile Thermostat says the boiler is not ready",
+        "starts_in": "Starts in up to {n} s"
+      },
+      "limits": {
+        "requests": "Requests: {requests}. The boiler starts at {call_on} and stays on while they are above {call_off}",
+        "power": "Power asked: {power} W. The boiler starts at {on} W and stops below {off} W",
+        "weights": "A full request counts 1, a partial one ½"
+      },
+      "vt_limits": {
+        "head": "Versatile Thermostat's own thresholds decide now",
+        "devices": "active devices {count}, threshold {n}",
+        "power": "power {p}, threshold {m}"
+      },
+      "zones": {
+        "counted": "Zones that count: {n} of {m}",
+        "closed": "Not counted, because closed",
+        "opening_unknown": "Not counted, because it is not known whether they are open",
+        "unreadable": "Cannot be read",
+        "not_checked": "Zones not checked now",
+        "power_only": "The power of its heating counts",
+        "below": "{lack} below",
+        "at_setpoint": "at its setpoint"
+      }
+    },
+    "zone": {
+      "title": "Fine-Grained Demand: does this zone ask for heat?",
+      "failed": "Not known now: the last check failed",
+      "unknown": "Not known now",
+      "off": "No: the zone is off",
+      "window_open": "No: its window is open",
+      "skipped": "No: the zone is off or its window is open",
+      "closed_asks": "It asks, but does not count: it is closed",
+      "unknown_asks": "It asks, but does not count: it is not known whether it is open",
+      "closed_power": "It would count by the power of its heating, but it is closed",
+      "unknown_power": "It would count by the power of its heating, but it is not known whether it is open",
+      "full": "Yes, it asks for heat",
+      "partial_heat": "Partly: it helps keep the heat on",
+      "partial_other": "Partly: its request alone is usually not enough",
+      "power_only": "It does not ask, but the power of its heating counts",
+      "waiting": "Not yet: cooler than its setpoint for {n} min",
+      "not_enough": "Not enough to ask",
+      "not_enough_both": "Not enough to ask: close to its setpoint, and its demand is not high",
+      "not_enough_close": "Not enough to ask: close to its setpoint",
+      "not_enough_demand": "Not enough to ask: its demand is not high",
+      "others": "No: Versatile Thermostat's central boiler does not count this thermostat. Tick it there if it heats from the boiler",
+      "neither": "Not known yet",
+      "cooler": "Cooler than its setpoint for {n} min",
+      "double": "This zone counts double",
+      "note": "The plugin does not decide about the boiler now; see the Overview",
+      "demand": "Demand: {demand} (asks from {demand_on}, until below {demand_off})",
+      "below": "{lack} below its setpoint (asks from {wait_on} after {wait_min} min; helps from {partial_on})",
+      "below_no_partial": "{lack} below its setpoint (asks from {wait_on} after {wait_min} min)",
+      "at_setpoint": "At its setpoint (asks from {wait_on} after {wait_min} min; helps from {partial_on})",
+      "at_setpoint_no_partial": "At its setpoint (asks from {wait_on} after {wait_min} min)"
+    }
+  }
+}

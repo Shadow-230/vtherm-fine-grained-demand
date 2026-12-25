@@ -1,0 +1,61 @@
+// The module the VTherm Dashboard imports (plan H §6.3 and §15.1): it defines the plugin's two
+// elements, then declares them, while the module is still loading, as the dashboard requires. The
+// plugin serves it (`dashboard.py`) and declares it to the dashboard in Python under the same id.
+//
+// The widgets take the place of Versatile Thermostat's own boiler tiles, which show its thresholds
+// and counts, and the plugin's own thresholds are shown there instead: the house widget replaces
+// the boiler tile, the zone widget replaces the thermostat's tile, and the boiler power tile is
+// removed (the house widget shows the power). Versatile Thermostat's tiles come back when the plugin
+// is not declared and the page is loaded anew; they stay the backup, and its settings stay in
+// Versatile Thermostat.
+import { registerUiPlugin, type UiPluginDefinition } from "@vtherm/dashboard-sdk";
+import { translations } from "./texts";
+import { HOUSE_TAG, HouseWidget, ZONE_TAG, ZoneWidget } from "./widgets";
+
+/** The plugin's identifier in the dashboard: the one it registers in Python (`PLUGIN_ID`). */
+export const PLUGIN_ID = "vtherm_fine_grained_demand";
+
+export const HOUSE_ID = `${PLUGIN_ID}.widget.house`;
+export const ZONE_ID = `${PLUGIN_ID}.widget.zone`;
+export const REMOVE_BOILER_POWER_ID = `${PLUGIN_ID}.remove.boiler_power`;
+
+/** Versatile Thermostat's tiles in the dashboard's core plugin, whose places the widgets take. */
+export const VT_BOILER_ID = "core_central_boiler.widget.boiler";
+export const VT_BOILER_POWER_ID = "core_central_boiler.widget.boiler_power";
+export const VT_THERMOSTAT_ID = "core_central_boiler.widget.thermostat";
+
+export const definition = {
+  id: PLUGIN_ID,
+  translations,
+  contributions: {
+    global_widget: [
+      {
+        id: HOUSE_ID,
+        component: HOUSE_TAG,
+        size: { columns: "full" },
+        placement: { replace: VT_BOILER_ID },
+      },
+      {
+        id: REMOVE_BOILER_POWER_ID,
+        placement: { remove: VT_BOILER_POWER_ID },
+      },
+    ],
+    thermostat_widget: [
+      {
+        id: ZONE_ID,
+        component: ZONE_TAG,
+        size: { columns: 1, rows: 2 },
+        placement: { replace: VT_THERMOSTAT_ID },
+      },
+    ],
+  },
+} satisfies UiPluginDefinition;
+
+/** Define each element once: the module may be imported again by a page that loads it anew. */
+export function defineElements(): void {
+  if (!customElements.get(HOUSE_TAG)) customElements.define(HOUSE_TAG, HouseWidget);
+  if (!customElements.get(ZONE_TAG)) customElements.define(ZONE_TAG, ZoneWidget);
+}
+
+defineElements();
+registerUiPlugin(definition);

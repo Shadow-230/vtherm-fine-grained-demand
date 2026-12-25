@@ -1,0 +1,104 @@
+{
+  "dashboard": {
+    "loading": "Ładowanie…",
+    "not_running": "Wtyczka nie działa",
+    "unreadable": "Nie da się teraz odczytać; próbuję dalej",
+    "rule_unknown": "Reguła, której ta strona nie zna",
+    "problem_unknown": "Problem, którego ta strona nie zna",
+    "repair_unknown": "Zgłoszono problem; zajrzyj do Napraw",
+    "house": {
+      "title": "Fine-Grained Demand: o co proszą strefy",
+      "head": {
+        "heat": "Ciepło potrzebne",
+        "no_heat": "Ciepło niepotrzebne",
+        "not_called": "Kocioł nie jest wzywany",
+        "defer": "Teraz brak odpowiedzi"
+      },
+      "why": {
+        "requests": "Strefy proszą o ciepło",
+        "held": "Strefy wciąż trochę proszą o ciepło",
+        "power": "Otwarte strefy razem odbiorą dość ciepła",
+        "no_requests": "Żadna strefa nie prosi o ciepło",
+        "too_little": "To, o co proszą strefy, to za mało, by uruchomić kocioł",
+        "no_opening": "Strefy proszą o ciepło, ale żadna nie jest otwarta",
+        "opening_unknown": "Strefy proszą o ciepło, ale nie wiadomo, czy są otwarte",
+        "no_zone_data": "Żadnej strefy nie da się odczytać",
+        "no_zone": "Nie ma stref, które mogłyby prosić. Zaznacz w Versatile Thermostat strefy ogrzewane z kotła",
+        "last_failed": "To ostatnia odpowiedź; najnowsze sprawdzenie się nie udało",
+        "last_blind": "To ostatnia odpowiedź; nie da się teraz odczytać Versatile Thermostat",
+        "defer_failed": "Sprawdzenie się nie udało",
+        "defer_blind": "Nie da się odczytać Versatile Thermostat",
+        "defer_bad_params": "Ustawień nie da się użyć",
+        "defer_no_clock": "Zegara nie da się użyć",
+        "defer_other": "Wtyczka czeka, aż znowu będzie mogła ocenić",
+        "unknown": "Ta strona nie zna powodu"
+      },
+      "control": {
+        "active": "Versatile Thermostat słucha tej wtyczki. Jego własne liczniki i progi to tylko zapas",
+        "waiting": "Versatile Thermostat nie pyta teraz tej wtyczki",
+        "unsupported": "Ta odpowiedź nie jest używana: decydują progi Versatile Thermostat. Zaktualizuj Versatile Thermostat albo zajrzyj do Napraw",
+        "taken": "Ta odpowiedź nie jest używana: decyduje inna wtyczka",
+        "not_configured": "Ta odpowiedź nie jest używana: w Versatile Thermostat nie ustawiono kotła centralnego",
+        "unknown": "Ta strona nie wie, jak Versatile Thermostat traktuje tę odpowiedź"
+      },
+      "boiler": {
+        "on": "Kocioł jest włączony",
+        "off": "Kocioł jest wyłączony",
+        "unknown": "Stan kotła nieznany",
+        "not_ready": "Versatile Thermostat zgłasza, że kocioł nie jest gotowy",
+        "starts_in": "Ruszy najdalej za {n} s"
+      },
+      "limits": {
+        "requests": "Prośby stref: {requests}. Kocioł rusza od {call_on} i grzeje, póki jest ich więcej niż {call_off}",
+        "power": "Żądana moc: {power} W. Kocioł rusza od {on} W, a staje poniżej {off} W",
+        "weights": "Pełna prośba liczy się za 1, częściowa za ½"
+      },
+      "vt_limits": {
+        "head": "Teraz decydują progi Versatile Thermostat",
+        "devices": "aktywne urządzenia {count}, próg {n}",
+        "power": "moc {p}, próg {m}"
+      },
+      "zones": {
+        "counted": "Strefy, które się liczą: {n} z {m}",
+        "closed": "Nie liczą się, bo są zamknięte",
+        "opening_unknown": "Nie liczą się, bo nie wiadomo, czy są otwarte",
+        "unreadable": "Nie da się odczytać",
+        "not_checked": "Strefy teraz niesprawdzone",
+        "power_only": "Liczy się moc jej ogrzewania",
+        "below": "{lack} poniżej",
+        "at_setpoint": "ma tyle, ile ustawiono"
+      }
+    },
+    "zone": {
+      "title": "Fine-Grained Demand: czy ta strefa prosi o ciepło?",
+      "failed": "Teraz nie wiadomo: ostatnie sprawdzenie się nie udało",
+      "unknown": "Teraz nie wiadomo",
+      "off": "Nie: strefa jest wyłączona",
+      "window_open": "Nie: okno jest otwarte",
+      "skipped": "Nie: strefa jest wyłączona albo okno jest otwarte",
+      "closed_asks": "Prosi, ale się nie liczy: jest zamknięta",
+      "unknown_asks": "Prosi, ale się nie liczy: nie wiadomo, czy jest otwarta",
+      "closed_power": "Liczyłaby się moc jej ogrzewania, ale jest zamknięta",
+      "unknown_power": "Liczyłaby się moc jej ogrzewania, ale nie wiadomo, czy jest otwarta",
+      "full": "Tak, prosi o ciepło",
+      "partial_heat": "Częściowo: pomaga utrzymać grzanie",
+      "partial_other": "Częściowo: sama jej prośba zwykle nie wystarcza",
+      "power_only": "Nie prosi, ale liczy się moc jej ogrzewania",
+      "waiting": "Jeszcze nie: od {n} min chłodniejsza, niż ustawiono",
+      "not_enough": "Za mało, by prosić",
+      "not_enough_both": "Za mało, by prosić: blisko temperatury zadanej, a zapotrzebowanie nie jest duże",
+      "not_enough_close": "Za mało, by prosić: blisko temperatury zadanej",
+      "not_enough_demand": "Za mało, by prosić: zapotrzebowanie nie jest duże",
+      "others": "Nie: kocioł centralny w Versatile Thermostat nie liczy tego termostatu. Zaznacz go tam, jeśli grzeje z kotła",
+      "neither": "Jeszcze nie wiadomo",
+      "cooler": "Od {n} min chłodniejsza, niż ustawiono",
+      "double": "Ta strefa liczy się podwójnie",
+      "note": "Wtyczka nie decyduje teraz o kotle; zobacz stronę Przegląd",
+      "demand": "Zapotrzebowanie: {demand} (prosi od {demand_on}, przestaje poniżej {demand_off})",
+      "below": "{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min; pomaga od {partial_on})",
+      "below_no_partial": "{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min)",
+      "at_setpoint": "Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min; pomaga od {partial_on})",
+      "at_setpoint_no_partial": "Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min)"
+    }
+  }
+}
