@@ -154,12 +154,14 @@ with the changelog's section and the zip; the owner publishes. Versions `X.Y.Z`,
 Checked 2026-12-14 unless dated otherwise; the reference's §14 holds the rest, each to be checked
 again in the released sources before code relies on it.
 
-- Newest releases (GitHub "latest", not flagged pre-release): VT **12.1.1** (2026-12-14, commit
-  `b81c03f52fc97cab9f42ec7b05b9389a3060c858`; its manifest needs `vtherm_api>=0.14.1`, its
-  `hacs.json` Home Assistant 2026.11.0; its notes open with "Pre-release — please test", yet
-  GitHub marks it released), `vtherm_api` **0.14.1**, SmartPI 1.1.3.
-- VT 12.1.x has **no** central-boiler extension point: until it is released the plugin observes
-  only (plan-0.1, decision O2).
+- Newest releases (GitHub "latest", checked 2026-12-25): VT **13.0.2** (2026-12-25, commit
+  `ccf4fb451f369e11a81bcbd41c572a293e041bff`; its manifest needs `vtherm_api>=0.14.1`, its
+  `hacs.json` Home Assistant 2026.11.0), `vtherm_api` **0.15.0** (2026-12-23). SmartPI 1.1.3 was
+  the newest on 2026-12-14.
+- The central boiler's extension point: `vtherm_api` 0.15.0 has the plugin's side (the decider,
+  `vtherm_api/central_boiler.py`); VT's side is merged into VT's `main` (pull request #2358,
+  2026-12-25, commit `88cda8f`) but is in **no** release up to 13.0.2. Until one holds it the
+  plugin observes only (plan-0.1, decision O2).
 - Home Assistant 2026.12's config flow types `data_schema` as `probatio.schema.Schema`; a form
   without fields passes no schema, which both 2026.11 and 2026.12 accept.
 - Licences: this plugin AGPL-3.0-only (as Smart Boiler); VT and `vtherm_api` MIT; SmartPI
