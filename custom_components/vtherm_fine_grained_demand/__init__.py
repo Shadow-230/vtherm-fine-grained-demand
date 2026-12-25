@@ -56,7 +56,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
     last let VT ask: registering makes VT decide at once. VT missing is a state the runtime shows,
     not a failure: never "not ready". Should a step before the last fail, the runtime is stopped
     before the error reaches Home Assistant (E3-28), and nothing was registered as the decider.
-    Saved settings apply while running: nothing is reloaded."""
+    Saved settings apply while running, nothing is reloaded; they are followed from before the
+    entities exist, so a switch turned while the rest is still being set up applies too."""
     from .issues import WATCHER_KEY, IssueWatcher
     from .runtime import FgdRuntime
 
@@ -66,6 +67,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
     entry.runtime_data = runtime
     try:
         await runtime.async_start()
+        entry.async_on_unload(entry.add_update_listener(_async_apply_options))
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         watcher = IssueWatcher(hass, entry, runtime)
         hass.data[WATCHER_KEY] = watcher
@@ -73,7 +75,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
     except BaseException:
         await runtime.async_stop()
         raise
-    entry.async_on_unload(entry.add_update_listener(_async_apply_options))
     entry.async_on_unload(runtime.stop_decider)
     runtime.start_decider()
     # The widgets in the VTherm Dashboard come last, apart and in the background: nothing here may
@@ -93,7 +94,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
 
 
 async def _async_apply_options(_hass: HomeAssistant, entry: FgdConfigEntry) -> None:
-    """The entry was changed: its settings apply at once, in the running loop."""
+    """The entry was changed: its settings apply in the running loop, without a reload."""
     runtime = entry.runtime_data
     settings, problems = _settings_of(entry, runtime.settings_problems)
     runtime.settings_problems = problems

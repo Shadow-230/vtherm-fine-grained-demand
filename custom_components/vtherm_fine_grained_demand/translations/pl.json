@@ -166,7 +166,7 @@
               "no_requests": "Żadna strefa nie prosi o ciepło",
               "only_joining": "Proszą tylko strefy, które teraz nie mogą same wzywać kotła",
               "too_weak": "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł",
-              "no_opening": "Strefy proszą o ciepło, ale żadna nie jest otwarta albo jest otwarta zbyt krótko",
+              "no_opening": "Strefy proszą o ciepło, ale żadna, która może wzywać kocioł, nie jest otwarta albo jest otwarta zbyt krótko",
               "no_zone_data": "Brak danych z jakiejkolwiek strefy: nie grzać",
               "no_clock": "Brak zegara, którego można użyć",
               "bad_params": "Ustawień nie da się użyć",
@@ -298,7 +298,7 @@
               "opening": "Prosi o ciepło, zawór dopiero się otworzył: policzy się po krótkiej chwili",
               "closed": "Prosi o ciepło, ale jest zamknięta",
               "opening_unknown": "Prosi o ciepło; nie wiadomo, czy jest otwarta",
-              "joins": "Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi też strefa, która może",
+              "joins": "Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi też otwarta strefa, która może",
               "quiet": "Nic nie wnosi",
               "unreadable": "Nie da się jej odczytać"
             }

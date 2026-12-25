@@ -4,7 +4,9 @@ Every 30 seconds, and — debounced 5 seconds — at a state change of a zone's 
 created or removed and at the end of a VT control cycle, the runtime reads each counted zone,
 steps it, observes the two checks (the zone that keeps asking, the zone that can never call),
 decides, and keeps the result as a snapshot. A link never evaluates inside VT's calls: it only
-schedules an evaluation for the next turn of the event loop.
+schedules an evaluation for the next turn of the event loop. A zone's switch turned
+(``Settings.joining``) is judged ``JOINING_EVALUATE_S`` later, together with the others turned
+meanwhile, unless another evaluation comes first.
 
 **The answer** (``core/answer.py``) is that of the last evaluation that could judge the house. One
 that raised, that found the plugin's own settings or clock unusable, or that was **blind** — VT
@@ -38,9 +40,13 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from homeassistant.const import EVENT_COMPONENT_LOADED
-from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, callback
+from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HassJob, callback
 from homeassistant.helpers.debounce import Debouncer
-from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_time_interval,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -94,6 +100,9 @@ TICK: Final = timedelta(seconds=30)
 """The loop's period."""
 DEBOUNCE_S: Final = 5.0
 """Events re-evaluate at once when idle, then at most once per this many seconds."""
+JOINING_EVALUATE_S: Final = 1.0
+"""How long after a zone's switch is turned the house is judged again: one evaluation for all the
+switches a script turns, so handing over between zones does not stop the boiler in between."""
 STORE_VERSION: Final = 1
 STORE_KEY: Final = f"{DOMAIN}.checks"
 SAVE_DELAY_S: Final = 600
@@ -447,6 +456,8 @@ class FgdRuntime:
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []
         self._unsub_states: CALLBACK_TYPE | None = None
+        self._unsub_joining: CALLBACK_TYPE | None = None
+        """Cancels the evaluation the zones' switches wait for; None while none is pending."""
         self._tracked: frozenset[str] = frozenset()
         self._house_line: tuple[object, ...] | None = None
         self._zone_lines: dict[str, tuple[object, ...]] = {}
@@ -599,11 +610,32 @@ class FgdRuntime:
     @callback
     def apply_settings(self, settings: Settings) -> None:
         """Judge with ``settings`` from now on, and evaluate: nothing is reloaded, every zone's
-        timers and the registration with VT stay."""
+        timers and the registration with VT stay. Where only the zones' switches differ, the
+        evaluation comes ``JOINING_EVALUATE_S`` after the first one turned, with the settings as
+        they are then."""
         if self._stopped:
             return
-        self._settings = settings
-        self.async_evaluate()
+        before, self._settings = self._settings, settings
+        if settings != before and replace(settings, joining=before.joining) == before:
+            self._evaluate_joining_later()
+        else:
+            self.async_evaluate()
+
+    def _evaluate_joining_later(self) -> None:
+        """One evaluation for all the switches turned until it comes. A pending one is not moved,
+        so switches turned again and again cannot put it off."""
+        if self._unsub_joining is None:
+            self._unsub_joining = async_call_later(
+                self._hass,
+                JOINING_EVALUATE_S,
+                HassJob(self._on_joining, f"{DOMAIN} switches", cancel_on_shutdown=True),
+            )
+
+    def _cancel_joining(self) -> None:
+        """No evaluation is pending for the zones' switches any more."""
+        unsub, self._unsub_joining = self._unsub_joining, None
+        if unsub is not None:
+            unsub()
 
     async def async_stop(self) -> None:
         """Stop for good: VT's thresholds decide at once, no evaluation from now on, the answer
@@ -611,6 +643,7 @@ class FgdRuntime:
         if self._stopped:
             return
         self._stopped = True
+        self._cancel_joining()
         self.stop_decider()
         for unsub in self._unsubs:
             try:
@@ -676,6 +709,7 @@ class FgdRuntime:
         follows. Never raises, never does I/O."""
         if self._stopped:
             return
+        self._cancel_joining()  # this one judges with the switches as they are now
         try:
             self._evaluate()
         except Exception:
@@ -991,6 +1025,10 @@ class FgdRuntime:
         if self._stopped or event.data.get("component") != VT_DOMAIN:
             return
         self._registration.check()
+        self.async_evaluate()
+
+    @callback
+    def _on_joining(self, _now: datetime) -> None:
         self.async_evaluate()
 
     @callback

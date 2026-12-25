@@ -23,7 +23,8 @@ is asked.
 one. Its request counts only while an open zone that may call asks too, its power only while such
 a zone adds power: requests lead requests, power leads power. Alone, or with others held back, it
 neither starts nor keeps the boiler, and it takes nothing from the zones that may call. Where the
-boiler is not called and only such zones ask, the reason is "only joining".
+boiler is not called and only such zones ask, the reason is "only joining"; also when one of them
+is "power only", its power led by a zone that may call but asks nothing itself.
 
 **What is not known does not ask.** Every house gets an answer, heat or no heat: a zone the plugin
 cannot read adds nothing and holds nobody back; with no zone it can read there is no heat, and a
@@ -327,6 +328,8 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
     # each sum is above 0 only with an open free zone in it: that zone leads those held back
     shares = tuple(_share(call, params, weighted > 0.0, power > 0.0) for call in given.zones)
     joining = any(share.role is Role.JOINS for share in shares)
+    # a zone held back asks whatever its role: led by power alone, it is "power only"
+    held_asks = any(not _free(call) and _weighted(call) > 0.0 for call in readable)
 
     judged = _power_on(state, power, params, clock)
     if state.heating:
@@ -360,8 +363,10 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
         outcome = Outcome.IDLE
         if asked > 0.0:
             why = HouseReason.TOO_WEAK
+        elif joining or held_asks:
+            why = HouseReason.ONLY_JOINING
         else:
-            why = HouseReason.ONLY_JOINING if joining else HouseReason.NO_REQUESTS
+            why = HouseReason.NO_REQUESTS
     elif weighted >= params.call_on:
         outcome, why = Outcome.HEAT, HouseReason.REQUESTS
     elif judged.power:
