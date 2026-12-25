@@ -202,6 +202,24 @@ async def test_the_snapshot_holds_the_zones_readings_results_and_shares(site: Si
     assert len(shares) == 3
 
 
+async def test_the_snapshot_names_the_new_role_and_reason_in_plain_words(site: Site) -> None:
+    """§17.4: a valve that has just opened is the role ``opening``; it comes out as the enum's
+    text, in plain JSON (the reason ``too_weak`` is checked in the entities' tests)."""
+    site.vt()
+    site.add_zone("z1", title=TITLES["z1"], on_percent=1.0, active=False)
+    site.add_zone("z2", title=TITLES["z2"], on_percent=0.1, current_temperature=20.72)
+    await site.setup()
+    site.link("z1")
+    site.link("z2")
+    await site.advance(SETTLED_S + 120)
+    site.fakes["z1"].is_device_active = True
+    await site.advance(60)
+    snapshot = (await diagnostics(site))["snapshot"]
+    assert next(share["role"] for share in snapshot["decision"]["zones"]) == "opening"
+    assert snapshot["decision"]["reason"] == "no_opening"  # the valve is not counted yet
+    json_bytes(snapshot)  # plain data, whatever the enums are
+
+
 async def test_the_settings_are_plain_data_with_alone_a_sorted_list(site: Site) -> None:
     site = await house(site, options={"alone": ["z2", "z1"]})
     data = await diagnostics(site)

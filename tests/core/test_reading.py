@@ -34,7 +34,7 @@ from custom_components.vtherm_fine_grained_demand.core.params import (
     ZoneParams,
 )
 from custom_components.vtherm_fine_grained_demand.core.reading import (
-    HEAT,
+    HEATING_MODES,
     KILOWATT_UNITS,
     SAFETY_OFF_REASON,
     UNKNOWN_MODES,
@@ -104,7 +104,8 @@ def reading_of(**changes: Any) -> ZoneReading:
 def test_the_constants_are_the_plans() -> None:
     assert WINDOW_OFF_REASON == "hvac_off_window_detection"
     assert SAFETY_OFF_REASON == "hvac_off_safety_detection"
-    assert HEAT == "heat"
+    assert frozenset({"heat", "heat_cool", "auto"}) == HEATING_MODES
+    assert isinstance(HEATING_MODES, frozenset)
     assert frozenset({"kw", "kW"}) == KILOWATT_UNITS
     assert frozenset({"", "unknown", "unavailable", "none"}) == UNKNOWN_MODES
 
@@ -563,7 +564,7 @@ def test_an_unknown_mode_makes_the_zone_unknown(mode: object) -> None:
 
 
 @pytest.mark.parametrize(
-    "mode", ["off", "cool", "fan_only", "sleep", "heat_cool", "auto", "dry", "OFF", " Cool "]
+    "mode", ["off", "cool", "fan_only", "sleep", "dry", "OFF", " Cool ", "heating", "automatic"]
 )
 def test_any_other_known_mode_is_not_allowed_and_fresh(mode: str) -> None:
     """The user, VT's central mode, inhibition, sleep, cool: a known zone that needs no heat."""
@@ -571,6 +572,98 @@ def test_any_other_known_mode_is_not_allowed_and_fresh(mode: str) -> None:
     assert result.given == given_of(heating_allowed=False, window_open=False, fresh=True)
     assert result.problem is None
     assert result.stale_limit_s is None
+
+
+HEATING = ["heat", "heat_cool", "auto"]
+
+
+@pytest.mark.parametrize("mode", HEATING)
+def test_each_heating_mode_lets_the_zone_heat(mode: str) -> None:
+    """Plan §16.1: ``auto`` and ``heat_cool`` (a thermostat over a climate that passes them on)
+    heat like ``heat``; the reading is the base zone's."""
+    result = reading_of(mode=mode)
+    assert result.given == BASE_INPUT
+    assert result.problem is None
+    assert result.stale_limit_s == LIMIT
+
+
+@pytest.mark.parametrize("mode", ["AUTO", " auto ", "Heat_Cool", "\tHEAT_COOL\n"], ids=repr)
+def test_a_heating_mode_is_read_lower_cased_and_stripped(mode: str) -> None:
+    result = reading_of(mode=mode)
+    assert result.given == BASE_INPUT
+    assert result.problem is None
+
+
+@pytest.mark.parametrize("mode", HEATING)
+def test_a_heating_mode_is_judged_for_age_as_heat_is(mode: str) -> None:
+    """Freshness is judged for each heating mode, not only for ``heat``."""
+    assert reading_of(mode=mode, temperature_age_s=LIMIT).given.fresh is True
+    stale = reading_of(mode=mode, temperature_age_s=LIMIT + 1)
+    assert stale.given.fresh is False
+    assert stale.problem is Problem.STALE
+    assert stale.stale_limit_s == LIMIT
+    future = reading_of(mode=mode, temperature_age_s=-(LIMIT + 1))
+    assert future.given.fresh is False
+    assert future.problem is Problem.STALE
+
+
+@pytest.mark.parametrize("mode", HEATING)
+@pytest.mark.parametrize("age", [None, math.nan, "60", True], ids=repr)
+def test_a_heating_mode_without_a_usable_age_is_not_fresh(mode: str, age: object) -> None:
+    """Negative: no timestamp, no heat from any heating mode."""
+    result = reading_of(mode=mode, temperature_age_s=age)
+    assert result.given.fresh is False
+    assert result.problem is Problem.NO_TIMESTAMP
+
+
+@pytest.mark.parametrize("mode", HEATING)
+def test_a_heating_mode_without_a_room_temperature_is_not_ready(mode: str) -> None:
+    result = reading_of(mode=mode, current_c=None)
+    assert result.given.fresh is False
+    assert result.problem is Problem.NOT_READY
+
+
+@pytest.mark.parametrize("requested", HEATING)
+def test_off_by_the_window_with_a_heating_mode_requested_is_a_window_open_zone(
+    requested: str,
+) -> None:
+    """VT's window detection turned the zone off while the user's mode was ``auto`` or
+    ``heat_cool``: its window is open, as for ``heat``."""
+    result = reading_of(mode="off", off_reason=WINDOW_OFF_REASON, requested_mode=requested)
+    assert result.given == given_of(heating_allowed=True, window_open=True, fresh=True)
+    assert result.problem is None
+
+
+@pytest.mark.parametrize("requested", ["cool", "dry", "fan_only", "sleep", "automatic", "unknown"])
+def test_off_by_the_window_with_another_mode_requested_is_just_off(requested: str) -> None:
+    """Negative: only a heating mode asked for gives a window; every other known or unknown mode
+    is just off."""
+    result = reading_of(mode="off", off_reason=WINDOW_OFF_REASON, requested_mode=requested)
+    assert result.given == given_of(heating_allowed=False, window_open=False, fresh=True)
+
+
+@pytest.mark.parametrize("mode", HEATING)
+def test_the_window_reason_in_a_heating_mode_is_a_stale_reason(mode: str) -> None:
+    """Contradictory: the mode already heats, so the window is shut now."""
+    result = reading_of(mode=mode, off_reason=WINDOW_OFF_REASON, requested_mode=mode)
+    assert result.given == BASE_INPUT
+
+
+@pytest.mark.parametrize("mode", HEATING)
+def test_a_safety_reason_in_a_heating_mode_is_not_looked_for(mode: str) -> None:
+    result = reading_of(mode=mode, off_reason=SAFETY_OFF_REASON)
+    assert result.given == BASE_INPUT
+    assert result.problem is None
+
+
+@pytest.mark.parametrize("mode", [None, "unknown", "unavailable", "", 7, "none"], ids=repr)
+@pytest.mark.parametrize("requested", HEATING)
+def test_an_unknown_mode_stays_unknown_whatever_is_requested(mode: object, requested: str) -> None:
+    """Negative: a heating mode requested does not make an unknown mode known."""
+    result = reading_of(mode=mode, requested_mode=requested, off_reason=WINDOW_OFF_REASON)
+    assert result.given.heating_allowed is None
+    assert result.given.window_open is None
+    assert result.problem is Problem.MODE_UNKNOWN
 
 
 def test_a_known_off_mode_stays_known_whatever_the_rest() -> None:
@@ -1188,3 +1281,52 @@ def test_an_off_zone_with_an_unknown_opening_holds_nobody_back() -> None:
     for _, decision in _run([_asking(), unknown_off], 2 * 3600.0):
         assert decision.outcome is Outcome.HEAT
         assert decision.reason is HouseReason.REQUESTS
+
+
+# --- control level: the heating modes (plan §16.1) -----------------------------------------------
+
+
+@pytest.mark.parametrize("mode", HEATING)
+def test_a_cold_zone_in_a_heating_mode_with_its_valve_open_heats(mode: str) -> None:
+    """A thermostat in ``auto`` or ``heat_cool`` that VT counts when active is read as heating: the
+    boiler is told to heat, as for ``heat``."""
+    zone = _asking(mode=mode, requested_mode=mode, current_c=18.0)
+    answers = _run([zone], 600.0)
+    assert all(d.outcome is Outcome.HEAT and d.reason is HouseReason.REQUESTS for _, d in answers)
+
+
+@pytest.mark.parametrize("mode", ["auto", "heat_cool"])
+def test_a_zone_in_a_heating_mode_at_its_setpoint_asks_nothing(mode: str) -> None:
+    """A cooling device in ``auto`` is not short of its setpoint: no request, no heat."""
+    zone = raw(mode=mode, requested_mode=mode, on_percent=0.0, device_active=True, current_c=22.0)
+    for _, decision in _run([zone], 1800.0):
+        assert decision.outcome is Outcome.IDLE
+        assert decision.reason is HouseReason.NO_REQUESTS
+
+
+@pytest.mark.parametrize("mode", ["auto", "heat_cool"])
+@pytest.mark.parametrize("age", [LIMIT + 1, 10 * HOUR, None, math.nan], ids=repr)
+def test_a_stale_zone_in_a_heating_mode_never_asks(mode: str, age: object) -> None:
+    """Negative: old or missing data in ``auto`` or ``heat_cool`` is no heat, as in ``heat``."""
+    zone = _asking(mode=mode, requested_mode=mode, temperature_age_s=age, current_c=15.0)
+    given = read(zone, PARAMS).given
+    assert given.fresh is False
+    for _, decision in _run([zone], 3600.0):
+        assert decision.outcome is not Outcome.HEAT
+
+
+@pytest.mark.parametrize("mode", ["cool", "dry", "fan_only", "sleep"])
+def test_a_zone_in_another_mode_never_heats(mode: str) -> None:
+    """Negative: only the heating modes let a cold zone ask."""
+    zone = _asking(mode=mode, requested_mode=mode, current_c=15.0)
+    for _, decision in _run([zone], 1800.0):
+        assert decision.outcome is Outcome.IDLE
+
+
+@pytest.mark.parametrize("requested", HEATING)
+def test_a_window_open_zone_requested_in_a_heating_mode_asks_nothing(requested: str) -> None:
+    zone = _asking(mode="off", off_reason=WINDOW_OFF_REASON, requested_mode=requested)
+    result = step_zone(ZoneState(), read(zone, PARAMS).given, ZoneParams(), 0.0)
+    assert result.blocked is Block.WINDOW_OPEN
+    for _, decision in _run([zone], 1800.0):
+        assert decision.outcome is Outcome.IDLE

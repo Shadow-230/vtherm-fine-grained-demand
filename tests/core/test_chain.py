@@ -197,7 +197,8 @@ def test_the_cold_zone_at_a_low_valve_opening_is_served_after_its_bounded_wait()
     assert cold[4].request == 0.0
     assert (cold[5].request, cold[5].reason) == (0.5, Reason.PARTIAL_SHORTFALL)
     assert all(step.decision.outcome is Outcome.IDLE for step in steps[:20])
-    assert steps[19].decision.reason is HouseReason.NO_REQUESTS
+    assert steps[4].decision.reason is HouseReason.NO_REQUESTS  # nothing asked yet
+    assert steps[19].decision.reason is HouseReason.TOO_WEAK  # a half is asked, not enough
     assert (cold[20].request, cold[20].reason) == (1.0, Reason.WAITED)
     assert steps[20].decision.reason is HouseReason.REQUESTS
 
@@ -497,21 +498,75 @@ def test_at_the_defaults_a_short_cycle_zone_asking_fully_calls_at_its_first_step
 # -- flapping data: A's §13 ---------------------------------------------------------------------
 
 
-def test_a_flapping_zone_still_finishes_its_wait_and_its_opening_is_proved_again() -> None:
-    """The cold zone's data are stale at minutes 3, 7, 11, 15 and 19: its wait is not restarted
-    (it asks fully at 20), but its opening is re-proved after the last gap, so the call waits for
-    the delay (minutes 20–22 idle with ``NO_OPENING``, the first heat at 23)."""
+def test_a_flapping_zone_still_finishes_its_wait_and_keeps_its_opening() -> None:
+    """The cold zone's data are stale at minutes 3, 7, 11, 15 and 19, a minute each: its wait is
+    not restarted (it asks fully at 20) and, since each gap is shorter than two minutes (plan
+    §16.2), neither is its opening: the call comes at 20, with no wait for the delay."""
     gaps = {180.0, 420.0, 660.0, 900.0, 1140.0}
     cold = Zone(20.2, 21.0, 0.17, fresh=lambda now: now not in gaps)
     steps = run([*warm_zones(), cold], 40, gain=0.03, loss=0.01, zone_params=SLOW)
     cold_results = [step.results[-1] for step in steps]
     assert [cold_results[m].blocked for m in (3, 7, 11, 15, 19)] == [Block.STALE] * 5
     assert (cold_results[20].request, cold_results[20].reason) == (1.0, Reason.WAITED)
+    assert cold_results[20].open is True
+    assert steps[20].decision.outcome is Outcome.HEAT
+    assert steps[20].decision.reason is HouseReason.REQUESTS
+    assert heat_steps(steps)[0] == 20
+
+
+def test_a_flapping_zone_whose_last_gap_lasts_two_minutes_proves_its_opening_again() -> None:
+    """Stale at minutes 18 and 19: the gap is two minutes at the first good reading, so the wait
+    is kept (it asks fully at 20) but the opening starts again: minutes 20–22 idle with
+    ``NO_OPENING``, the first heat at 23."""
+    gaps = {180.0, 420.0, 660.0, 900.0, 1080.0, 1140.0}
+    cold = Zone(20.2, 21.0, 0.17, fresh=lambda now: now not in gaps)
+    steps = run([*warm_zones(), cold], 40, gain=0.03, loss=0.01, zone_params=SLOW)
+    cold_results = [step.results[-1] for step in steps]
+    assert (cold_results[20].request, cold_results[20].reason) == (1.0, Reason.WAITED)
     assert cold_results[20].open is False
     for minute in (20, 21, 22):
         assert steps[minute].decision.outcome is Outcome.IDLE
         assert steps[minute].decision.reason is HouseReason.NO_OPENING
     assert heat_steps(steps)[0] == 23
+
+
+def hour_of_gaps(gap_s: float) -> list[Step]:
+    """A cold zone at the defaults, a step every 30 s: its emitter reads closed at the start (the
+    first reading is used up), then open, but unknown for the first ``gap_s`` seconds of every
+    150."""
+
+    def opening(now: float) -> object:
+        if now == 0.0:
+            return False
+        return None if now % 150.0 < gap_s else True
+
+    return run_new([Zone(20.0, 21.0, 1.0, opening=opening)], 60, step_s=30.0)
+
+
+@pytest.mark.parametrize("gap_s", [30.0, 90.0], ids=["gap_30s", "gap_90s"])
+def test_an_opening_unknown_every_150_seconds_for_an_hour_still_calls(gap_s: float) -> None:
+    """Plan §16.2: gaps shorter than the limit never restart the delay, so the zone proves its
+    opening once (180 s after the first known open reading) and then calls at every reading that
+    knows it; at the readings with no verdict it does not count, and the house says why."""
+    steps = hour_of_gaps(gap_s)
+    counted_from = gap_s + 180.0
+    known = [step.now for step in steps if step.now % 150.0 >= gap_s and step.now > 0.0]
+    assert [step.now for step in steps if step.heating] == [t for t in known if t >= counted_from]
+    unknown = [step for step in steps if 0.0 < step.now and step.now % 150.0 < gap_s]
+    assert unknown
+    for step in unknown:
+        assert step.decision.outcome is Outcome.IDLE
+        assert step.decision.reason is HouseReason.OPENING_UNKNOWN
+        assert step.decision.zones[0].role is Role.OPENING_UNKNOWN
+
+
+def test_an_opening_unknown_for_two_minutes_of_every_150_seconds_never_calls() -> None:
+    """Negative: a gap that reaches the limit restarts the delay each time and the window of
+    known readings is shorter than the delay: no call in the hour, and never one with the zone
+    unproved."""
+    steps = hour_of_gaps(120.0)
+    assert heat_steps(steps) == []
+    assert all(step.decision.outcome is Outcome.IDLE for step in steps)
 
 
 def test_without_any_persistence_the_same_gaps_would_restart_the_wait() -> None:
@@ -710,7 +765,9 @@ def test_reference_vt_2345_with_the_defaults_the_cold_zone_asks_half_and_nothing
     from the start and minute 2 is counted at once; a half alone never calls."""
     steps = run_new(pattern(), 120)
     assert {step.decision.outcome for step in steps} == {Outcome.IDLE}
-    assert {step.decision.reason for step in steps} == {HouseReason.NO_REQUESTS}
+    assert [step.decision.reason for step in steps] == [HouseReason.NO_REQUESTS] * 2 + [
+        HouseReason.TOO_WEAK  # a half is asked from minute 2: counted, and not enough
+    ] * 118
     for minute, step in enumerate(steps):
         a, others = step.decision.zones[0], step.decision.zones[1:]
         assert step.results[0].open is True
@@ -747,7 +804,9 @@ def test_reference_vt_2345_the_power_criterion_counts_only_the_zone_short_of_its
     assert vt_sum > POWER_400.power_on_w  # type: ignore[operator]
     steps = run_new(zones, 120, house_params=POWER_400)
     assert {step.decision.outcome for step in steps} == {Outcome.IDLE}
-    assert {step.decision.reason for step in steps} == {HouseReason.NO_REQUESTS}
+    assert [step.decision.reason for step in steps] == [HouseReason.NO_REQUESTS] * 2 + [
+        HouseReason.TOO_WEAK  # the half the cold zone asks from minute 2
+    ] * 118
     for minute, step in enumerate(steps):
         shares = step.decision.zones
         assert shares[0].power_w == pytest.approx(170.0), minute
@@ -883,7 +942,8 @@ def test_reference_floor_zone_of_weight_two_calls_in_its_open_minutes_on_its_sho
                 Outcome.IDLE,
                 HouseReason.NO_OPENING,
             )
-            assert (floor.role, floor.reason) == (Role.CLOSED, Reason.PARTIAL_SHORTFALL)
+            role = Role.OPENING if relay_on(minute) else Role.CLOSED  # §17.4
+            assert (floor.role, floor.reason) == (role, Reason.PARTIAL_SHORTFALL)
             assert floor.asked == 1.0
             assert floor.weighted == 0.0
 
@@ -923,7 +983,8 @@ def test_reference_floor_zone_with_the_lasting_demand_on_calls_after_its_first_w
                 Outcome.IDLE,
                 HouseReason.NO_OPENING,
             )
-            assert (floor.role, floor.reason) == (Role.CLOSED, Reason.LASTING_DEMAND)
+            role = Role.OPENING if relay_on(minute) else Role.CLOSED  # §17.4
+            assert (floor.role, floor.reason) == (role, Reason.LASTING_DEMAND)
             assert floor.asked == 1.0
             assert floor.weighted == 0.0
 
@@ -932,12 +993,16 @@ def test_reference_floor_zone_of_weight_one_alone_never_calls() -> None:
     """(a) A half of weight 1 is 0.5: under the call's 1. Counted in its open minutes only."""
     steps = run_new(floor_house(small_zone(weight=1.0, temperature=20.72, power_w=250.0)), 160)
     assert heat_steps(steps) == []
-    assert {step.decision.reason for step in steps} == {HouseReason.NO_REQUESTS}
+    assert {step.decision.reason for step in steps[:2]} == {HouseReason.NO_REQUESTS}
+    # from minute 2 the floor asks half: asked, and not enough, whether it counts or not
+    assert {step.decision.reason for step in steps[2:]} == {HouseReason.TOO_WEAK}
     for minute in (2, 3, 10, 17, 43, 50, 57):  # a half in its open ON minutes, first phase too
         floor = steps[minute].decision.zones[3]
         assert (floor.role, floor.weighted) == (Role.COUNTED, 0.5)
-    for minute in (20, 42, 60):  # relay on for under 180 s (a later phase), or off
+    for minute in (20, 60):  # relay off
         assert steps[minute].decision.zones[3].role is Role.CLOSED
+    for minute in (40, 41, 42):  # relay on for under 180 s (a later phase): its valve just opened
+        assert steps[minute].decision.zones[3].role is Role.OPENING
 
 
 def test_reference_floor_zone_of_weight_one_beside_a_radiator_calls_and_is_then_held() -> None:
@@ -1202,4 +1267,4 @@ def test_a_call_held_by_a_half_is_dropped_by_one_gap_of_that_zone_and_not_starte
     assert {step.decision.outcome for step in steps[15:]} == {Outcome.IDLE}
     assert steps[15].decision.reason is HouseReason.NO_REQUESTS
     assert steps[16].results[0].request == 0.5
-    assert steps[16].decision.reason is HouseReason.NO_REQUESTS
+    assert steps[16].decision.reason is HouseReason.TOO_WEAK

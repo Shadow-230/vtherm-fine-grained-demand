@@ -89,6 +89,7 @@ from tests.vt_fakes import (
     DeciderApi,
     FakeApi,
     FakeRuntime,
+    FakeValve,
     OtherDecider,
     add_vt_entry,
     central_infos,
@@ -107,6 +108,8 @@ TEXTS = json.loads(TRANSLATIONS.read_text(encoding="utf-8")).get("entity", {})
 """The entity names; empty while the file lacks them, so the tests that need them fail alone."""
 SETTLED_S = 150
 """Long enough for the first judged evaluation, VT's question that follows and the one after."""
+OPENING_S = ZoneParams().opening_s
+"""How long VT must report a valve active before the zone counts as open."""
 STALE_AFTER_S = 2 * 3600
 """Older than the safety delay the fake zones carry (60 minutes): a silent temperature."""
 TITLE = "Fine-Grained Demand"
@@ -577,6 +580,82 @@ async def test_nothing_asking_is_off_with_the_reason(site: Site) -> None:
     assert state.attributes["reason"] == HouseReason.NO_REQUESTS.value
     assert state.attributes["zones_calling"] == []
     assert state.attributes["requests"] == 0
+
+
+async def test_a_zone_asking_too_weakly_is_off_with_the_reason_too_weak(site: Site) -> None:
+    """§17.3: a half request from a readable zone is asked, and not enough: ``too_weak``, not
+    ``no_requests``; the answer is the same (no heat)."""
+    site.vt()
+    site.add_zone("z1", on_percent=0.1, current_temperature=20.72)  # 0.28 K short, valve ajar
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S + 120)
+    assert site.share("z1").reason is Reason.PARTIAL_SHORTFALL
+    state = site.heat()
+    assert state.state == "off"
+    assert state.attributes["answer"] == Outcome.IDLE.value
+    assert state.attributes["reason"] == HouseReason.TOO_WEAK.value == "too_weak"
+    assert state.attributes["requests"] == 0.5  # what was asked, counted: not enough
+    assert site.runtime.answer is Outcome.IDLE
+
+
+async def test_a_zone_asking_nothing_beside_a_weak_one_does_not_change_the_reason(
+    site: Site,
+) -> None:
+    site.vt()
+    site.add_zone("z1", on_percent=0.1, current_temperature=20.72)
+    site.add_zone("z2", **NO_ASK)
+    await site.setup()
+    site.link("z1")
+    site.link("z2")
+    await site.advance(SETTLED_S + 120)
+    assert site.heat().attributes["reason"] == HouseReason.TOO_WEAK.value
+
+
+async def test_a_valve_that_has_just_opened_is_the_role_opening_until_it_counts(
+    site: Site,
+) -> None:
+    """§17.4: asks, VT reports its emitter active, but not yet for ``opening_s``: the role is
+    ``opening`` (not ``closed``), the heat call stays off with ``no_opening``; after the delay the
+    zone is counted and the call is on."""
+    site.vt()
+    site.add_zone("z1", on_percent=1.0, active=False)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    assert site.share("z1").role is Role.CLOSED
+    assert site.heat().attributes["reason"] == HouseReason.NO_OPENING.value
+    site.fakes["z1"].is_device_active = True  # the valve starts to open
+    await site.advance(60)
+    assert site.share("z1").role is Role.OPENING
+    attrs = zone_attributes(site.view("z1"), site.share("z1"), site.runtime.settings)
+    assert attrs["role"] == Role.OPENING.value == "opening"
+    state = site.heat()
+    assert state.state == "off"
+    assert state.attributes["reason"] == HouseReason.NO_OPENING.value
+    await site.advance(OPENING_S + 60)
+    assert site.share("z1").role is Role.COUNTED
+    assert site.heat().state == "on"
+
+
+async def test_a_valve_reported_closed_or_unknown_is_never_the_role_opening(site: Site) -> None:
+    """Negative: the role needs VT's verdict "active" (the exact true); a closed valve is
+    ``closed``, a valve of unknown state is ``opening_unknown``, a reading that failed is
+    ``unreadable``."""
+    site.vt()
+    site.add_zone("z1", on_percent=1.0, active=False)
+    site.add_zone(
+        "z2", on_percent=1.0, active=False, valve_diagnostics=(FakeValve(is_active=None),)
+    )
+    site.add_zone("z3", on_percent=1.0, active=False)
+    await site.setup()
+    for uid in ("z1", "z2", "z3"):
+        site.link(uid)
+    site.break_read("z3")
+    await site.advance(SETTLED_S)
+    assert site.share("z1").role is Role.CLOSED
+    assert site.share("z2").role is Role.OPENING_UNKNOWN
+    assert site.share("z3").role is Role.UNREADABLE
 
 
 async def test_the_first_reading_of_an_asking_zone_is_heat_at_once_no_start_up_wait(
