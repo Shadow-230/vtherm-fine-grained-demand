@@ -56,6 +56,8 @@ export interface HouseCard {
     /** Zones that ask, whose valve has just opened: they count after a short delay. */
     opening: string[];
     openingUnknown: string[];
+    /** Zones that ask but may not call the boiler alone now (their switch is off). */
+    joining: string[];
     unreadable: string[];
   } | null;
 }
@@ -71,7 +73,7 @@ export interface ZoneCard {
 }
 
 /** The roles of a zone in the boiler call that this page words (`unreadable` is worded before). */
-const KNOWN_ROLES: readonly string[] = ["counted", "power_only", "closed", "opening", "opening_unknown", "quiet"];
+const KNOWN_ROLES: readonly string[] = ["counted", "power_only", "closed", "opening", "opening_unknown", "joins", "quiet"];
 
 const DASH = "—";
 const PLACEHOLDER = /\{\w+\}/;
@@ -157,6 +159,7 @@ function listsOf(zones: readonly ZoneRow[]) {
     closed: zones.filter((zone) => zone.role === "closed"),
     opening: zones.filter((zone) => zone.role === "opening"),
     openingUnknown: zones.filter((zone) => zone.role === "opening_unknown"),
+    joining: zones.filter((zone) => zone.role === "joins"),
     unreadable: zones.filter((zone) => zone.role === "unreadable"),
   };
 }
@@ -201,7 +204,12 @@ function headOf(view: View, listed: Listed, t: Translate): { head: Line; why: st
     const tooLittle = reason === "no_requests";
     let why: string;
     if (tooLittle) why = t(`dashboard.house.why.${listed === "unreadable" ? "none_readable_asks" : "too_little"}`);
-    else if (reason === "no_opening" || reason === "opening_unknown" || reason === "too_weak") {
+    else if (
+      reason === "no_opening"
+      || reason === "opening_unknown"
+      || reason === "too_weak"
+      || reason === "only_joining"
+    ) {
       why = t(`dashboard.house.why.${reason}`);
     }
     else if (reason === "no_zone_data") {
@@ -209,8 +217,9 @@ function headOf(view: View, listed: Listed, t: Translate): { head: Line; why: st
     } else if (failed) why = t("dashboard.house.why.last_failed");
     else if (blind) why = t("dashboard.house.why.last_blind");
     else why = t("dashboard.house.why.unknown");
+    const calm = tooLittle || reason === "only_joining";
     return {
-      head: say(tooLittle ? "pause" : "warning", tooLittle ? "idle" : "warning", t("dashboard.house.head.not_called")),
+      head: say(calm ? "pause" : "warning", calm ? "idle" : "warning", t("dashboard.house.head.not_called")),
       why,
     };
   }
@@ -327,7 +336,8 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
   const lists = failed ? null : listsOf(view.zones);
   let listed: Listed = "none";
   if (lists !== null) {
-    if (lists.counted.length + lists.closed.length + lists.opening.length + lists.openingUnknown.length > 0) {
+    const asking = lists.counted.length + lists.closed.length + lists.opening.length + lists.openingUnknown.length;
+    if (asking + lists.joining.length > 0) {
       listed = "some";
     }
     else if (lists.unreadable.length > 0) listed = "unreadable";
@@ -360,6 +370,7 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
             closed: lists.closed.map((zone) => zone.title),
             opening: lists.opening.map((zone) => zone.title),
             openingUnknown: lists.openingUnknown.map((zone) => zone.title),
+            joining: lists.joining.map((zone) => zone.title),
             unreadable: lists.unreadable.map((zone) => zone.title),
           },
   };
@@ -380,6 +391,7 @@ function zoneLimits(zone: ZoneRow, view: View, t: Translate, language: string): 
     lack: degrees(zone.shortfall, view.unit, language, 1, 1),
     wait_on: degrees(limits.wait_on, view.unit, language, 2),
     wait_min: number(limits.wait_min, language, 0),
+    very_cold_on: degrees(limits.very_cold_on, view.unit, language, 2),
     partial_on: degrees(limits.partial_on, view.unit, language, 2),
   };
   const partial = limits.partial_on !== null;
@@ -411,6 +423,9 @@ function zoneHead(zone: ZoneRow, view: View, t: Translate, language: string): Ro
     }
     const key = closed ? "closed_power" : "unknown_power";
     return { head: say("pause", "idle", t(`dashboard.zone.${key}`)), ...plain };
+  }
+  if (zone.role === "joins") {
+    return { head: say("pause", "idle", t("dashboard.zone.joins")), ...plain, rule: true };
   }
   if (zone.role === "power_only") {
     return { head: say("flame", "heat", t("dashboard.zone.power_only")), ...plain };

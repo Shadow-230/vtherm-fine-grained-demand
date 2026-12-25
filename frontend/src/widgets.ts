@@ -287,6 +287,7 @@ export class HouseWidget extends LitElement {
               ${this.names(t("dashboard.house.zones.closed"), zones.closed)}
               ${this.names(t("dashboard.house.zones.opening"), zones.opening)}
               ${this.names(t("dashboard.house.zones.opening_unknown"), zones.openingUnknown)}
+              ${this.names(t("dashboard.house.zones.joining"), zones.joining)}
               ${this.names(t("dashboard.house.zones.unreadable"), zones.unreadable)}
             `
           : shown.kind === "view"

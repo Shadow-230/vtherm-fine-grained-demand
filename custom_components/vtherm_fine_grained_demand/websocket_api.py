@@ -187,6 +187,7 @@ def _limits(runtime: FgdRuntime, unit: str) -> dict[str, Any]:
         "demand_off": _scaled(zone.request_off, 100.0),
         "wait_on": _delta(zone.wait_on_k, unit, 2),
         "wait_min": _scaled(zone.wait_s, 1.0 / 60.0),
+        "very_cold_on": _delta(zone.level2_shortfall_k, unit, 2),
         "partial_on": _delta(zone.partial_on_k, unit, 2) if zone.partial_shortfall else None,
     }
 

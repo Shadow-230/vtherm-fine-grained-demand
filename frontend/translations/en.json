@@ -23,6 +23,7 @@
         "none_readable_asks": "No zone that can be read asks for heat",
         "no_opening": "Zones ask, but none is open, or not long enough yet",
         "too_weak": "Zones ask, but too weakly to call the boiler",
+        "only_joining": "Only zones that may not call the boiler alone now ask",
         "opening_unknown": "Zones ask, but it is not known whether they are open",
         "no_zone_data": "No zone can be read",
         "no_zone": "No zone to ask. Tick the zones that heat from the boiler in Versatile Thermostat",
@@ -69,6 +70,7 @@
         "closed": "Not counted, because closed",
         "opening": "Not counted yet, because their valve has just opened",
         "opening_unknown": "Not counted, because it is not known whether they are open",
+        "joining": "Ask, but may not call the boiler alone now",
         "unreadable": "Cannot be read",
         "not_checked": "Zones not checked now",
         "power_only": "The power of its heating counts",
@@ -87,6 +89,7 @@
       "unknown_asks": "It asks, but does not count: it is not known whether it is open",
       "opening_asks": "Asks, its valve has just opened: counts after a short delay",
       "role_unknown": "This page does not know how this zone counts",
+      "joins": "Asks, but may not call the boiler alone now: counts once a zone that may call asks too",
       "closed_power": "It would count by the power of its heating, but it is closed",
       "unknown_power": "It would count by the power of its heating, but it is not known whether it is open",
       "full": "Yes, it asks for heat",
@@ -104,10 +107,10 @@
       "double": "This zone counts double",
       "note": "The plugin does not decide about the boiler now; see the Overview",
       "demand": "Demand: {demand} (asks from {demand_on}, until below {demand_off})",
-      "below": "{lack} below its setpoint (asks from {wait_on} after {wait_min} min; helps from {partial_on})",
-      "below_no_partial": "{lack} below its setpoint (asks from {wait_on} after {wait_min} min)",
-      "at_setpoint": "At its setpoint (asks from {wait_on} after {wait_min} min; helps from {partial_on})",
-      "at_setpoint_no_partial": "At its setpoint (asks from {wait_on} after {wait_min} min)"
+      "below": "{lack} below its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting; helps from {partial_on})",
+      "below_no_partial": "{lack} below its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting)",
+      "at_setpoint": "At its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting; helps from {partial_on})",
+      "at_setpoint_no_partial": "At its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting)"
     }
   }
 }

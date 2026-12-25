@@ -63,6 +63,8 @@ export interface Limits {
   /** In the answer's `unit`, two decimals; whole minutes. */
   wait_on: number | null;
   wait_min: number | null;
+  /** The shortfall from which a zone asks without waiting, in the answer's `unit`, two decimals. */
+  very_cold_on: number | null;
   /** `null` when partial requests are off. */
   partial_on: number | null;
 }
@@ -166,6 +168,7 @@ function limitsOf(value: unknown): Limits {
     demand_off: figure(value.demand_off),
     wait_on: figure(value.wait_on),
     wait_min: figure(value.wait_min),
+    very_cold_on: figure(value.very_cold_on),
     partial_on: figure(value.partial_on),
   };
 }

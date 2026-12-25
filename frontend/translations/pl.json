@@ -23,6 +23,7 @@
         "none_readable_asks": "Żadna ze stref, które da się odczytać, nie prosi o ciepło",
         "no_opening": "Strefy proszą o ciepło, ale żadna nie jest otwarta albo jest otwarta zbyt krótko",
         "too_weak": "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł",
+        "only_joining": "Proszą tylko strefy, które teraz nie mogą same wzywać kotła",
         "opening_unknown": "Strefy proszą o ciepło, ale nie wiadomo, czy są otwarte",
         "no_zone_data": "Żadnej strefy nie da się odczytać",
         "no_zone": "Nie ma stref, które mogłyby prosić. Zaznacz w Versatile Thermostat strefy ogrzewane z kotła",
@@ -69,6 +70,7 @@
         "closed": "Nie liczą się, bo są zamknięte",
         "opening": "Jeszcze nie liczą się, bo zawór dopiero się otworzył",
         "opening_unknown": "Nie liczą się, bo nie wiadomo, czy są otwarte",
+        "joining": "Proszą, ale teraz nie mogą same wzywać kotła",
         "unreadable": "Nie da się odczytać",
         "not_checked": "Strefy teraz niesprawdzone",
         "power_only": "Liczy się moc jej ogrzewania",
@@ -87,6 +89,7 @@
       "unknown_asks": "Prosi, ale się nie liczy: nie wiadomo, czy jest otwarta",
       "opening_asks": "Prosi o ciepło, zawór dopiero się otworzył: policzy się po krótkiej chwili",
       "role_unknown": "Ta strona nie wie, jak liczy się ta strefa",
+      "joins": "Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi też strefa, która może",
       "closed_power": "Liczyłaby się moc jej ogrzewania, ale jest zamknięta",
       "unknown_power": "Liczyłaby się moc jej ogrzewania, ale nie wiadomo, czy jest otwarta",
       "full": "Tak, prosi o ciepło",
@@ -104,10 +107,10 @@
       "double": "Ta strefa liczy się podwójnie",
       "note": "Wtyczka nie decyduje teraz o kotle; zobacz stronę Przegląd",
       "demand": "Zapotrzebowanie: {demand} (prosi od {demand_on}, przestaje poniżej {demand_off})",
-      "below": "{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min; pomaga od {partial_on})",
-      "below_no_partial": "{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min)",
-      "at_setpoint": "Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min; pomaga od {partial_on})",
-      "at_setpoint_no_partial": "Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min)"
+      "below": "{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania; pomaga od {partial_on})",
+      "below_no_partial": "{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania)",
+      "at_setpoint": "Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania; pomaga od {partial_on})",
+      "at_setpoint_no_partial": "Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania)"
     }
   }
 }
