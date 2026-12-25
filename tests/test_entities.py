@@ -1,13 +1,19 @@
 """The plugin's entities: the heat call, the agreement with VT, the two minute counters and one
 request sensor per counted zone.
 
-Written from plan-0.1 item E3 (§5, §6.3, §6.4, §8.3, E3-21, E3-23, E3-25, E3-28, E3-34), not from
-the code. VT is stood in for by fakes (``tests/vt_fakes.py``); the plugin's entry is set up through
-Home Assistant, so the platforms really add the entities. The clock is frozen and moved by the
-test. Generic titles only; texts are read from the translations file, never copied. The heat call
-is an observation: nothing is sent to VT or the boiler, nothing of VT's is written. Wrong, missing
-or unknown data shows as unknown or unavailable, never as "heat", and no state or attribute
-carries an entity id.
+Written from plan-0.1 item E3 (§5, §6.3, §6.4, §8.3, E3-21, E3-23, E3-25, E3-28, E3-34) and from
+the control plan (plan-0.1-g §4, §7.5, §7.7, §9), not from the code. VT is stood in for by
+``tests/vt_fakes.py`` (``DeciderApi``, the real ``vtherm_api`` API with its central boiler as a
+fake; ``FakeApi`` for a VT that cannot ask a plugin); the plugin's entry is set up through Home
+Assistant, so the platforms really add the entities. The clock is frozen and moved by the test.
+Generic titles only; texts are read from the translations file, never copied.
+
+The heat call's state is the answer VT gets (``runtime.answer``), not the last evaluation's
+result: the tests where the two differ are the blind, the failed and the recovering plugin. Its
+attributes say whether VT follows (``control``) and what VT's thresholds and boiler were at VT's
+last question. Wrong, missing or unknown data shows as unknown or unavailable, never as "heat", and
+no state or attribute carries an entity id. The plugin writes nothing to VT: it answers when VT
+asks and asks VT to decide again; VT sends the commands.
 """
 
 from __future__ import annotations
@@ -20,6 +26,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, PropertyMock, patch
 
@@ -37,6 +44,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.vtherm_fine_grained_demand import async_unload_entry
 from custom_components.vtherm_fine_grained_demand import binary_sensor as binary_sensor_module
+from custom_components.vtherm_fine_grained_demand import entity as entity_module
 from custom_components.vtherm_fine_grained_demand import options as options_module
 from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
 from custom_components.vtherm_fine_grained_demand import sensor as sensor_module
@@ -49,12 +57,12 @@ from custom_components.vtherm_fine_grained_demand.core.house import (
     ZoneShare,
 )
 from custom_components.vtherm_fine_grained_demand.core.never import NeverCall
-from custom_components.vtherm_fine_grained_demand.core.params import HouseParams
+from custom_components.vtherm_fine_grained_demand.core.params import HouseParams, ZoneParams
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
 from custom_components.vtherm_fine_grained_demand.core.zone import Block, Reason
 from custom_components.vtherm_fine_grained_demand.entity import (
     FAILED_REASON,
-    MODE_OBSERVE,
+    NOT_READABLE_REASON,
     SKIPPED_BLOCKS,
     UNREADABLE_BLOCKS,
     FgdEntity,
@@ -67,18 +75,25 @@ from custom_components.vtherm_fine_grained_demand.entity import (
 )
 from custom_components.vtherm_fine_grained_demand.runtime import (
     STORE_KEY,
+    ControlState,
     FgdRuntime,
     Settings,
     Snapshot,
     ZoneView,
 )
-from custom_components.vtherm_fine_grained_demand.vt_boundary import BoilerSource, BoilerState
+from custom_components.vtherm_fine_grained_demand.vt_boundary import DeciderStatus, VtAsk
+from custom_components.vtherm_fine_grained_demand.zones import MANAGER_NAME, ZoneLinkFactory
 from tests.vt_fakes import (
+    ABSENT,
     VT_DOMAIN,
+    DeciderApi,
     FakeApi,
     FakeRuntime,
+    OtherDecider,
     add_vt_entry,
+    central_infos,
     climate_entity,
+    decider_api,
     reset_vtherm_api_class,
     set_state,
     store_api,
@@ -90,10 +105,10 @@ TRANSLATIONS = (
 )
 TEXTS = json.loads(TRANSLATIONS.read_text(encoding="utf-8")).get("entity", {})
 """The entity names; empty while the file lacks them, so the tests that need them fail alone."""
-BOILER = "binary_sensor.test_central_boiler"
-PICKED = "binary_sensor.test_picked_boiler"
-SETTLED_S = 750
-"""Long enough for the start-up gate to open for zones linked at the start."""
+SETTLED_S = 150
+"""Long enough for the first judged evaluation, VT's question that follows and the one after."""
+STALE_AFTER_S = 2 * 3600
+"""Older than the safety delay the fake zones carry (60 minutes): a silent temperature."""
 TITLE = "Fine-Grained Demand"
 """The entry's title, hence the device's name."""
 NO_ASK = {"on_percent": 0.0, "active": False, "current_temperature": 21.0}
@@ -101,9 +116,9 @@ NO_ASK = {"on_percent": 0.0, "active": False, "current_temperature": 21.0}
 HEAT_CALL_KEYS = {
     "answer",
     "reason",
-    "mode",
+    "control",
+    "vt_thresholds",
     "vt_boiler",
-    "vt_boiler_source",
     "requests",
     "power_criterion",
     "zones_calling",
@@ -121,7 +136,6 @@ ZONE_KEYS = {
     "demand",
     "shortfall",
     "waiting_since",
-    "settled",
     "asking_share",
     "rogue",
     "never",
@@ -139,21 +153,36 @@ def _fresh_vt_api_class() -> Any:
 
 
 class Site:
-    """VT's side as fakes (an API, zones, a boiler sensor) and the plugin's entry, set up through
-    Home Assistant."""
+    """VT's side as fakes (an API with VT's central boiler, zones) and the plugin's entry, set up
+    through Home Assistant."""
 
     def __init__(self, hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
         self.hass = hass
         self.freezer = freezer
-        self.api = FakeApi()
+        self.api: Any = None
         self.fakes: dict[str, FakeRuntime] = {}
+        self.silent: set[str] = set()
+        """Zones whose temperature reports no more: VT's clock for them stands still."""
         self.vt_entries: dict[str, MockConfigEntry] = {}
         self.entry: MockConfigEntry | None = None
 
     # VT's side
 
-    def vt(self) -> None:
+    def vt(self, cls: type[DeciderApi] = DeciderApi) -> Any:
+        """VT is loaded and has stored its API: one with a central boiler that asks the decider."""
+        self.api = decider_api(self.hass, cls)
+        return self.api
+
+    def vt_without_decider(self) -> FakeApi:
+        """VT as a release without the extension point: its API has no decider methods."""
+        self.api = FakeApi()
         store_api(self.hass, self.api)
+        return self.api
+
+    @property
+    def boiler(self) -> Any:
+        assert isinstance(self.api, DeciderApi)
+        return self.api.boiler
 
     def add_zone(
         self,
@@ -164,6 +193,7 @@ class Site:
         ready: bool = True,
         on_percent: float = 1.0,
         active: bool = True,
+        commands: bool | None = True,
         **values: Any,
     ) -> FakeRuntime:
         name = f"Zone {uid}" if title is None else title
@@ -171,43 +201,64 @@ class Site:
         if name == "":
             self.hass.config_entries.async_update_entry(entry, title="")
         self.vt_entries[uid] = entry
-        sensor, heater = f"sensor.test_temp_{uid}", f"switch.test_heater_{uid}"
+        if commands is True:
+            wanted: dict[str, Any] = {}
+        elif commands is False:  # VT's central boiler has no command: the keys are there, empty
+            wanted = {"activate": "", "deactivate": ""}
+        else:  # the keys are not in VT's settings at all
+            wanted = {"activate": ABSENT, "deactivate": ABSENT}
+        infos = central_infos(delay=0, safety_delay_min=60, **wanted)
+        values.setdefault("current_temperature", 19.5 if ready else None)
+        if "last_temperature_measure" in values:
+            self.silent.add(uid)  # the test set it: the clock does not mend it
+        values.setdefault("last_temperature_measure", dt_util.utcnow())
         fake = FakeRuntime(
             self.hass,
             unique_id=uid,
             entity_id=climate_entity(uid),
-            entry_infos={
-                "temperature_sensor_entity_id": sensor,
-                "underlying_entity_ids": [heater],
-                "safety_delay_min": 60,
-            },
+            entry_infos=infos,
             on_percent=on_percent,
             is_device_active=active,
             **values,
         )
         self.fakes[uid] = fake
-        set_state(self.hass, sensor, "19.5")
-        set_state(self.hass, heater, "on" if active else "off")
-        set_state(self.hass, climate_entity(uid), "heat", is_ready=ready, preset_mode="none")
+        set_state(self.hass, climate_entity(uid), "heat")
         return fake
 
     def link(self, uid: str) -> Any:
-        return self.api.registered[-1].create(self.fakes[uid])
+        """VT builds the thermostat's feature manager through the factory the plugin registered."""
+        if isinstance(self.api, FakeApi):
+            factory = self.api.registered[-1] if self.api.registered else ZoneLinkFactory(self.hass)
+            return factory.create(self.fakes[uid])
+        # Before the plugin's setup nothing is registered: a factory made the same way serves.
+        factory = self.api.get_feature_manager(MANAGER_NAME) or ZoneLinkFactory(self.hass)
+        return factory.create(self.fakes[uid])
 
     def set_counted(self, uid: str, counted: bool) -> None:
         entry = self.vt_entries[uid]
         data = {**entry.data, "used_by_controls_central_boiler": counted}
         self.hass.config_entries.async_update_entry(entry, data=data)
 
-    def add_boiler(self, state: str | None = "off") -> None:
-        er.async_get(self.hass).async_get_or_create(
-            "binary_sensor",
-            VT_DOMAIN,
-            "central_boiler_state",
-            suggested_object_id="test_central_boiler",
-        )
-        if state is not None:
-            set_state(self.hass, BOILER, state)
+    def go_silent(self, uid: str, *, stale: bool = True) -> None:
+        """The zone's temperature reports no more (and, with ``stale``, is long out of date)."""
+        self.silent.add(uid)
+        if stale:
+            self.fakes[uid].last_temperature_measure = dt_util.utcnow() - timedelta(
+                seconds=STALE_AFTER_S
+            )
+
+    def break_read(self, uid: str) -> None:
+        """The zone's temperature clock cannot be read at all (VT's runtime raises)."""
+        self.silent.add(uid)
+        self.fakes[uid].last_temperature_measure = RuntimeError("cannot be read")
+
+    def fix_read(self, uid: str) -> None:
+        self.silent.discard(uid)
+        self.fakes[uid].last_temperature_measure = dt_util.utcnow()
+
+    def thresholds(self, heat: bool) -> None:
+        """VT's thresholds change: VT decides (and asks the plugin)."""
+        self.boiler.set_thresholds(heat)
 
     # the plugin's side
 
@@ -251,14 +302,14 @@ class Site:
     # time
 
     def refresh_sensors(self) -> None:
-        for uid in self.fakes:
-            sensor = f"sensor.test_temp_{uid}"
-            state = self.hass.states.get(sensor)
-            if state is not None and state.state in ("unknown", "unavailable"):
-                continue
-            set_state(self.hass, sensor, "19.5")
+        """Every temperature that is not silent reports again: VT's clock for it moves."""
+        for uid, fake in self.fakes.items():
+            if uid not in self.silent:
+                fake.last_temperature_measure = dt_util.utcnow()
 
     async def advance(self, seconds: float, step: float = 30.0) -> None:
+        """Move the clock on, ``step`` seconds at a time: the sensors report, the timer fires, the
+        decisions VT queued run."""
         left = seconds
         while left > 0:
             part = min(step, left)
@@ -309,34 +360,37 @@ async def site(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Site:
     return Site(hass, freezer)
 
 
-async def asking_site(site: Site, boiler: str | None = "off", **setup: Any) -> Site:
-    """One zone that asks fully and is open (the zone is ticked, so is counted), the gate open."""
+async def asking_site(site: Site, thresholds: bool = False, **setup: Any) -> Site:
+    """One zone that asks fully and is open, and VT that asks the plugin, its thresholds saying
+    ``thresholds``; VT has followed."""
     site.vt()
-    site.add_boiler(boiler)
+    site.boiler.threshold_decision = thresholds
     site.add_zone("z1", on_percent=1.0)
     await site.setup(**setup)
     site.link("z1")
     await site.advance(SETTLED_S)
     assert site.snap.decision.outcome is Outcome.HEAT
+    assert site.runtime.answer is Outcome.HEAT
     return site
 
 
-async def idle_site(site: Site, boiler: str | None = "off", **setup: Any) -> Site:
-    """One zone that asks nothing, the gate open."""
+async def idle_site(site: Site, thresholds: bool = False, **setup: Any) -> Site:
+    """One zone that asks nothing, and VT that asks the plugin, its thresholds saying
+    ``thresholds``."""
     site.vt()
-    site.add_boiler(boiler)
+    site.boiler.threshold_decision = thresholds
     site.add_zone("z1", **NO_ASK)
     await site.setup(**setup)
     site.link("z1")
     await site.advance(SETTLED_S)
     assert site.snap.decision.outcome is Outcome.IDLE
+    assert site.runtime.answer is Outcome.IDLE
     return site
 
 
 async def mixed_site(site: Site) -> Site:
-    """z1 asks and is open; z2 asks and is closed; z3 settled, then its sensor goes silent."""
+    """z1 asks and is open; z2 asks and is closed; z3 reads, then its temperature goes silent."""
     site.vt()
-    site.add_boiler("off")
     site.add_zone("z1", on_percent=1.0)
     site.add_zone("z2", on_percent=1.0, active=False)
     site.add_zone("z3", **NO_ASK)
@@ -344,7 +398,7 @@ async def mixed_site(site: Site) -> Site:
     for uid in ("z1", "z2", "z3"):
         site.link(uid)
     await site.advance(SETTLED_S)
-    set_state(site.hass, "sensor.test_temp_z3", "unavailable")
+    site.go_silent("z3")
     await site.advance(60)
     assert site.view("z1").problem is None
     assert site.share("z1").role is Role.COUNTED
@@ -376,7 +430,6 @@ def moment(seconds: float) -> datetime:
 
 async def test_setup_creates_one_service_device_with_the_entities_of_the_plan(site: Site) -> None:
     site.vt()
-    site.add_boiler("off")
     site.add_zone("z1")
     site.add_zone("z2", title="Zone B")
     site.add_zone("z3", counted=False)  # a VT thermostat the central boiler does not count
@@ -405,7 +458,6 @@ async def test_setup_creates_one_service_device_with_the_entities_of_the_plan(si
 
 async def test_the_categories_and_the_names_are_the_plans(site: Site) -> None:
     site.vt()
-    site.add_boiler("off")
     site.add_zone("z1", title="Zone A")
     await site.setup()
     registry = er.async_get(site.hass)
@@ -438,10 +490,10 @@ async def test_the_categories_and_the_names_are_the_plans(site: Site) -> None:
 
 
 async def test_the_zone_sensors_state_and_the_entities_carry_no_entity_id(site: Site) -> None:
-    site = await asking_site(site, "off")
+    site = await asking_site(site)
     climate = site.view("z1").entity_id
     assert climate is not None
-    forbidden = [climate, BOILER, "climate.", "switch.test", "sensor.test", "binary_sensor.test"]
+    forbidden = [climate, "climate.", "switch.", "sensor.", "binary_sensor.", "number.", "script."]
     states = (
         site.heat(),
         site.agreement(),
@@ -495,17 +547,18 @@ async def test_an_entity_is_unavailable_before_the_first_evaluation_and_after_th
 
 
 async def test_a_zone_asking_fully_and_open_is_on_and_named_with_its_rule(site: Site) -> None:
-    site = await asking_site(site, "off")
+    site = await asking_site(site)
     state = site.heat()
     assert state.state == "on"
     attrs = state.attributes
     assert HEAT_CALL_KEYS <= set(attrs)
     assert attrs["answer"] == Outcome.HEAT.value
     assert attrs["reason"] == HouseReason.REQUESTS.value
-    assert attrs["mode"] == MODE_OBSERVE == "observe"
-    assert attrs["vt_boiler"] == BoilerState.OFF.value
-    assert attrs["vt_boiler_source"] == BoilerSource.FOUND.value
+    assert attrs["control"] == ControlState.ACTIVE.value == "active"
+    assert attrs["vt_thresholds"] == "off"  # what VT's own rule said at its last question
     assert attrs["power_criterion"] == PowerCriterion.NOT_SET.value
+    for gone in ("mode", "vt_boiler_source"):
+        assert gone not in attrs
     assert attrs["requests"] == round(site.snap.decision.weighted, 2)
     assert attrs["zones_counted"] == 1
     rule = site.share("z1").reason
@@ -517,7 +570,7 @@ async def test_a_zone_asking_fully_and_open_is_on_and_named_with_its_rule(site: 
 
 
 async def test_nothing_asking_is_off_with_the_reason(site: Site) -> None:
-    site = await idle_site(site, "off")
+    site = await idle_site(site)
     state = site.heat()
     assert state.state == "off"
     assert state.attributes["answer"] == Outcome.IDLE.value
@@ -526,99 +579,430 @@ async def test_nothing_asking_is_off_with_the_reason(site: Site) -> None:
     assert state.attributes["requests"] == 0
 
 
-async def test_the_start_up_is_unknown_not_off_and_not_unavailable(site: Site) -> None:
+async def test_the_first_reading_of_an_asking_zone_is_heat_at_once_no_start_up_wait(
+    site: Site,
+) -> None:
+    """D-2: an open valve counts at its first reading; there is no start-up state any more."""
     site.vt()
-    site.add_boiler("off")
+    site.add_zone("z1", on_percent=1.0)
+    site.link("z1")
+    await site.setup()
+    state = site.heat()
+    assert state.state == "on"
+    assert state.attributes["answer"] == Outcome.HEAT.value
+    assert state.attributes["reason"] == HouseReason.REQUESTS.value
+    assert state.attributes["reason"] != "starting"
+    assert site.zone_request("z1").state == "full"
+
+
+def test_there_is_no_observing_mode_left_in_what_the_entities_show() -> None:
+    """The plugin decides: no mode is shown, and no docstring of what is shown says it only
+    watches."""
+    assert not hasattr(entity_module, "MODE_OBSERVE")
+    for module in (entity_module, binary_sensor_module, sensor_module):
+        text = (module.__doc__ or "").lower()
+        assert text
+        assert "observing mode" not in text
+        assert "sends nothing" not in text
+        assert "only observes" not in text
+
+
+def test_the_reasons_of_the_start_up_and_the_settle_are_gone() -> None:
+    names = {reason.value for reason in HouseReason}
+    assert names.isdisjoint({"starting", "resuming", "vt_stopped", "vt_unknown"})
+
+
+async def test_without_vt_the_heat_call_is_unknown_blind_and_nothing_is_asked(
+    site: Site,
+) -> None:
+    await site.setup()
+    state = site.heat()
+    assert state.state == "unknown"
+    attrs = state.attributes
+    assert attrs["answer"] == Outcome.DEFER.value
+    assert attrs["reason"] == NOT_READABLE_REASON == "vt_not_readable"
+    assert attrs["control"] == ControlState.WAITING.value == "waiting"
+    assert attrs["vt_thresholds"] is None
+    assert attrs["vt_boiler"] is None
+    assert attrs["zones_counted"] == 0
+    assert attrs["zones_calling"] == []
+    assert site.runtime.blind is True
+
+
+async def test_a_vt_that_cannot_ask_a_plugin_still_shows_the_answer_and_says_unsupported(
+    site: Site,
+) -> None:
+    """VT 13.0.2: the extension point is not there. The entities work, the control says so, and
+    nothing is known of what VT's rule says."""
+    site.vt_without_decider()
     site.add_zone("z1", on_percent=1.0)
     await site.setup()
     site.link("z1")
-    await site.advance(60)
+    await site.advance(SETTLED_S)
     state = site.heat()
-    assert state.state == "unknown"
-    assert state.attributes["answer"] == Outcome.DEFER.value
-    assert state.attributes["reason"] == HouseReason.STARTING.value
+    assert state.state == "on"  # what the plugin would answer
+    attrs = state.attributes
+    assert attrs["control"] == ControlState.UNSUPPORTED.value == "unsupported"
+    assert attrs["vt_thresholds"] is None
+    assert attrs["vt_boiler"] is None
+    assert site.runtime.control.status is DeciderStatus.UNSUPPORTED
     assert site.agreement().state == Agreement.NOT_COMPARED.value
 
 
-async def test_without_vt_the_heat_call_is_unknown_and_the_boiler_nowhere(site: Site) -> None:
+async def test_another_decider_makes_the_control_taken_and_the_answer_is_still_shown(
+    site: Site,
+) -> None:
+    api = site.vt()
+    other = OtherDecider(answer=False)
+    api.register_central_boiler_decider(other)
+    site.add_zone("z1", on_percent=1.0)
     await site.setup()
-    state = site.heat()
-    assert state.state == "unknown"
-    assert state.attributes["answer"] == Outcome.DEFER.value
-    assert state.attributes["vt_boiler"] == BoilerState.MISSING.value
-    assert state.attributes["vt_boiler_source"] == BoilerSource.MISSING.value
-    assert state.attributes["zones_counted"] == 0
-    assert state.attributes["zones_calling"] == []
-
-
-async def test_a_pick_in_the_settings_is_the_boilers_source(site: Site) -> None:
-    site.vt()
-    set_state(site.hass, PICKED, "on")
-    site.add_zone("z1", **NO_ASK)
-    await site.setup(settings=Settings(boiler_entity_id=PICKED))
     site.link("z1")
     await site.advance(SETTLED_S)
     attrs = site.heat().attributes
-    assert attrs["vt_boiler_source"] == BoilerSource.PICKED.value
-    assert attrs["vt_boiler"] == BoilerState.ON.value
-    assert PICKED not in json.dumps(dict(attrs))
-    assert site.agreement().state == Agreement.NEEDLESS_CALL.value
+    assert attrs["control"] == ControlState.TAKEN.value == "taken"
+    assert site.heat().state == "on"
+    assert site.runtime.control.status is DeciderStatus.TAKEN
+    assert api.get_central_boiler_decider() is other
+    json_bytes(dict(attrs))
+    assert "OtherDecider" not in json.dumps(dict(attrs))  # the other's name is not in an attribute
 
 
-async def test_vts_boiler_sensor_wins_over_a_pick(site: Site) -> None:
+async def test_both_boiler_commands_missing_make_the_control_not_configured(site: Site) -> None:
     site.vt()
-    site.add_boiler("off")
-    set_state(site.hass, PICKED, "on")
-    site.add_zone("z1", **NO_ASK)
-    await site.setup(settings=Settings(boiler_entity_id=PICKED))
-    assert site.heat().attributes["vt_boiler_source"] == BoilerSource.FOUND.value
-    assert site.heat().attributes["vt_boiler"] == BoilerState.OFF.value
+    site.boiler.has_activate = False
+    site.boiler.has_deactivate = False
+    site.add_zone("z1", on_percent=1.0, commands=False)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    attrs = site.heat().attributes
+    assert attrs["control"] == ControlState.NOT_CONFIGURED.value == "not_configured"
+    assert site.heat().state == "on"  # the plugin decides all the same
+    assert site.boiler.commands == []  # and VT could send nothing
 
 
-async def test_an_evaluation_that_raises_is_unknown_with_the_reason_and_empty_lists(
+async def test_a_vt_that_takes_requests_but_never_asks_is_waiting(site: Site) -> None:
+    site.vt()
+    site.boiler.starting = True  # VT accepts requests and does not ask
+    site.add_zone("z1", on_percent=1.0)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    attrs = site.heat().attributes
+    assert attrs["control"] == ControlState.WAITING.value == "waiting"
+    assert attrs["vt_thresholds"] is None
+    assert attrs["vt_boiler"] is None
+    assert site.runtime.control.asked is None
+    site.boiler.finish_starting()  # VT asks at last
+    await site.advance(30)
+    assert site.heat().attributes["control"] == ControlState.ACTIVE.value
+
+
+async def test_the_heat_calls_control_is_the_one_place_that_names_the_state(site: Site) -> None:
+    site = await asking_site(site)
+    control = site.runtime.control
+    assert site.heat().attributes["control"] == control.state.value
+    assert control.state is ControlState.ACTIVE
+
+
+async def test_the_thresholds_and_the_boiler_are_what_vt_said_at_its_last_question(
     site: Site,
 ) -> None:
-    """E3-25: the last snapshot's zones are not shown as the present ones; the entity stays
-    available (the plugin is there, it just cannot judge) and the answer is "VT decides"."""
+    site = await asking_site(site, thresholds=False)
+    assert site.boiler.burning  # VT followed the answer: it started the boiler
+    site.boiler.decide()  # VT asks again: its rule says no heat, its boiler is on
+    site.runtime.async_evaluate()
+    await site.hass.async_block_till_done()
+    attrs = site.heat().attributes
+    assert (attrs["vt_thresholds"], attrs["vt_boiler"]) == ("off", "on")
+    site.thresholds(True)  # VT's rule changes and VT asks again
+    site.runtime.async_evaluate()
+    await site.hass.async_block_till_done()
+    attrs = site.heat().attributes
+    assert (attrs["vt_thresholds"], attrs["vt_boiler"]) == ("on", "on")
+    site.boiler.is_on = False  # VT's boiler is off at its next question
+    site.boiler.decide()
+    assert site.boiler.asks[-1].is_on is False
+    site.runtime.async_evaluate()
+    await site.hass.async_block_till_done()
+    attrs = site.heat().attributes
+    assert (attrs["vt_thresholds"], attrs["vt_boiler"]) == ("on", "off")
+    json_bytes(dict(attrs))
+
+
+@pytest.mark.parametrize(
+    ("thresholds", "boiler_on", "expected"),
+    [
+        (True, True, ("on", "on")),
+        (False, False, ("off", "off")),
+        (True, False, ("on", "off")),
+        (False, True, ("off", "on")),
+        (None, None, (None, None)),
+    ],
+)
+async def test_vts_last_question_is_shown_as_on_off_or_nothing(
+    site: Site, thresholds: bool | None, boiler_on: bool | None, expected: tuple[str | None, ...]
+) -> None:
+    """Pure: ``vt_thresholds`` and ``vt_boiler`` are "on", "off" or None, whatever the types the
+    question carried."""
+    site = await mixed_site(site)
+    asked = VtAsk(thresholds=thresholds, boiler_on=boiler_on, answer=True, at=10.0)
+    control = replace(site.runtime.control, asked=asked)
+    attrs = heat_call_attributes(
+        site.snap, Outcome.HEAT, False, site.runtime.settings, control, False
+    )
+    assert (attrs["vt_thresholds"], attrs["vt_boiler"]) == expected
+    json_bytes(attrs)
+
+
+class _Hostile:
+    """A question whose fields cannot be read."""
+
+    @property
+    def threshold_decision(self) -> bool:
+        raise RuntimeError("no thresholds")
+
+    @property
+    def is_on(self) -> bool:
+        raise RuntimeError("no boiler")
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [
+        SimpleNamespace(threshold_decision="on", is_on="off"),
+        SimpleNamespace(threshold_decision=1, is_on=0),
+        SimpleNamespace(threshold_decision=math.nan, is_on=[True]),
+        SimpleNamespace(),
+        _Hostile(),
+        None,
+    ],
+    ids=["text", "numbers", "nan_and_list", "empty", "unreadable", "none"],
+)
+async def test_a_question_of_the_wrong_type_shows_nothing_of_it_and_crashes_nothing(
+    site: Site, request_: object
+) -> None:
+    """Wrong or mixed up: what VT passes that is not a bool is not shown as "on" or "off"; the heat
+    call still shows the plugin's answer and the control stays "active" (VT did ask)."""
+    site = await asking_site(site)
+    decider = site.api.get_central_boiler_decider()
+    assert decider is not None
+    assert decider.decide_central_boiler(request_) is True  # the answer VT gets is the same
+    site.runtime.async_evaluate()
+    await site.hass.async_block_till_done()
+    state = site.heat()
+    assert state.state == "on"
+    assert state.attributes["vt_thresholds"] is None
+    assert state.attributes["vt_boiler"] is None
+    assert state.attributes["control"] == ControlState.ACTIVE.value
+    json_bytes(dict(state.attributes))
+
+
+async def test_without_a_control_the_control_and_the_vts_question_are_nothing(
+    site: Site,
+) -> None:
+    site = await mixed_site(site)
+    attrs = heat_call_attributes(site.snap, Outcome.HEAT, False, site.runtime.settings)
+    assert attrs["control"] is None
+    assert attrs["vt_thresholds"] is None
+    assert attrs["vt_boiler"] is None
+    # VT has not asked: the control is "waiting" and there is nothing of VT's question
+    never_asked = replace(site.runtime.control, asked=None)
+    attrs = heat_call_attributes(site.snap, Outcome.HEAT, False, site.runtime.settings, never_asked)
+    assert attrs["control"] == ControlState.WAITING.value
+    assert attrs["vt_thresholds"] is None
+    assert attrs["vt_boiler"] is None
+
+
+async def test_an_evaluation_that_raises_keeps_the_answer_for_a_while_with_the_reason(
+    site: Site,
+) -> None:
+    """E3-25 and the control plan: the state is what VT gets. While the last answer stands (under
+    120 s) it is shown, though the evaluation failed; the reason says the plugin cannot judge now,
+    the zones are not shown as present ones, and what VT said stays."""
     site = await mixed_site(site)
     assert site.heat().attributes["zones_calling"] != []
+    before = site.heat().attributes
     with evaluation_fails():
         site.runtime.async_evaluate()
         await site.hass.async_block_till_done()
-    assert site.runtime.failed is True
-    state = site.heat()
-    assert state.state == "unknown"  # never "on", although the last snapshot said heat
-    assert state.attributes["answer"] == Outcome.DEFER.value
-    assert state.attributes["reason"] == FAILED_REASON == "evaluation_failed"
-    assert state.attributes["zones_calling"] == []
-    assert state.attributes["zones_not_open"] == []
-    assert state.attributes["zones_unreadable"] == []
-    assert state.attributes["zones_counted"] == 3
-    assert site.agreement().state == Agreement.NOT_COMPARED.value
+        assert site.runtime.failed is True
+        assert site.runtime.answer is Outcome.HEAT
+        state = site.heat()
+        assert state.state == "on"  # what VT gets, not what the last evaluation could judge
+        attrs = state.attributes
+        assert attrs["answer"] == Outcome.HEAT.value
+        assert attrs["reason"] == FAILED_REASON == "evaluation_failed"
+        assert attrs["zones_calling"] == []
+        assert attrs["zones_not_open"] == []
+        assert attrs["zones_unreadable"] == []
+        assert attrs["zones_counted"] == 3
+        for key in ("control", "vt_thresholds", "vt_boiler"):
+            assert attrs[key] == before[key], key  # of VT's last question, not of the snapshot
+        assert site.agreement().state == Agreement.NOT_COMPARED.value
     await site.advance(30)  # it recovers at the next good evaluation
     assert site.runtime.failed is False
     assert site.heat().state == "on"
     assert site.heat().attributes["zones_calling"] != []
+    assert site.heat().attributes["reason"] == HouseReason.REQUESTS.value
+
+
+async def test_failing_for_too_long_makes_the_heat_call_unknown_not_off(site: Site) -> None:
+    """Missing: after 120 s without a judged evaluation the plugin gives VT no answer, so the heat
+    call is unknown (never "off", which would be an answer); VT's thresholds decide."""
+    site = await asking_site(site)
+    with evaluation_fails():
+        await site.advance(90)
+        assert site.runtime.failed is True
+        assert site.heat().state == "on"  # the answer is 90 s old: it stands
+        await site.advance(60)  # 150 s
+        assert site.runtime.command is None
+        state = site.heat()
+        assert state.state == "unknown"
+        assert state.attributes["answer"] == Outcome.DEFER.value
+        assert state.attributes["reason"] == FAILED_REASON
+        assert site.boiler.threshold_decision is False
+    await site.advance(30)
+    # judged again, but not trusted for the recovery time: still no answer
+    assert site.runtime.failed is False
+    assert site.heat().state == "unknown"
+    assert site.heat().attributes["reason"] == HouseReason.REQUESTS.value
+
+
+async def test_a_plugin_that_cannot_read_vts_zones_shows_the_standing_answer_then_unknown(
+    site: Site,
+) -> None:
+    """Blind: VT's zones cannot be read. The last answer stands for 120 s (the state shows it, the
+    reason says why the plugin does not judge), then there is none and the state is unknown."""
+    site = await asking_site(site)
+    site.break_read("z1")
+    await site.advance(60)
+    assert site.runtime.blind is True
+    state = site.heat()
+    assert state.state == "on"
+    assert state.attributes["answer"] == Outcome.HEAT.value
+    assert state.attributes["reason"] == NOT_READABLE_REASON == "vt_not_readable"
+    assert state.attributes["control"] == ControlState.ACTIVE.value
+    await site.advance(90)  # 150 s without a judged evaluation
+    state = site.heat()
+    assert state.state == "unknown"
+    assert state.attributes["answer"] == Outcome.DEFER.value
+    assert state.attributes["reason"] == NOT_READABLE_REASON
+    assert site.runtime.command is None
+
+
+async def test_the_recovering_plugin_is_unknown_with_the_decisions_reason_then_on(
+    site: Site,
+) -> None:
+    """Recovering: judged again, but the answer comes only after RECOVER_S of judged evaluations.
+    The state is unknown while the decision already says heat (the two differ); the reason is the
+    decision's, no longer "vt_not_readable". (The opening delay is cut to nothing so that the
+    decision says heat at once, as it would for a zone VT keeps open.)"""
+    site = await asking_site(site, settings=Settings(zone=ZoneParams(opening_s=0.0)))
+    site.break_read("z1")
+    await site.advance(150)
+    assert site.heat().state == "unknown"
+    site.fix_read("z1")
+    await site.advance(30)
+    assert site.runtime.blind is False
+    assert site.snap.decision.outcome is Outcome.HEAT  # the decision says heat ...
+    state = site.heat()
+    assert state.state == "unknown"  # ... but VT gets no answer yet
+    assert state.attributes["answer"] == Outcome.DEFER.value
+    assert state.attributes["reason"] == HouseReason.REQUESTS.value
+    await site.advance(120)  # 150 s of judged evaluations: not yet
+    assert site.heat().state == "unknown"
+    await site.advance(90)  # more than 180 s
+    assert site.heat().state == "on"
+    assert site.heat().attributes["answer"] == Outcome.HEAT.value
+
+
+@pytest.mark.parametrize("clock", [ABSENT, RuntimeError("no clock")], ids=["absent", "raising"])
+async def test_zones_whose_temperature_clock_cannot_be_read_leave_the_plugin_blind(
+    site: Site, clock: object
+) -> None:
+    """Missing: VT's runtime has no ``last_temperature_measure`` (an older VT) or it raises: every
+    zone is a read error, the plugin sees nothing and gives no heat call, whatever the demand."""
+    site.vt()
+    site.add_zone("z1", on_percent=1.0, last_temperature_measure=clock)
+    site.link("z1")
+    await site.setup()
+    await site.advance(SETTLED_S)
+    assert site.runtime.blind is True
+    state = site.heat()
+    assert state.state == "unknown"  # never "on" on data nobody could read
+    assert state.attributes["reason"] == NOT_READABLE_REASON
+    assert site.view("z1").problem is Problem.READ_ERROR
+    assert site.zone_request("z1").state == "unknown"
+    assert True not in site.boiler.commands  # no start: VT's thresholds say no heat
+
+
+@pytest.mark.parametrize(
+    "clock",
+    [None, datetime(2026, 12, 18, 12, 0), "yesterday"],
+    ids=["none", "naive", "text"],
+)
+async def test_a_temperature_clock_that_is_no_time_is_a_zone_without_data_not_blindness(
+    site: Site, clock: object
+) -> None:
+    """Wrong: a clock that is None, naive or a text is "no timestamp": the zone is unreadable and
+    counts for nothing, but the plugin sees VT: "no heat" is its answer (not "VT decides")."""
+    site.vt()
+    site.add_zone("z1", on_percent=1.0, last_temperature_measure=clock)
+    site.link("z1")
+    await site.setup()
+    await site.advance(SETTLED_S)
+    assert site.runtime.blind is False
+    assert site.view("z1").problem is Problem.NO_TIMESTAMP
+    state = site.heat()
+    assert state.state == "off"
+    assert state.attributes["answer"] == Outcome.IDLE.value
+    assert state.attributes["zones_unreadable"] == ["Zone z1"]
+    assert site.zone_request("z1").state == "unknown"
+    assert True not in site.boiler.commands
+
+
+async def test_zones_that_are_not_linked_leave_the_plugin_blind_and_the_call_unknown(
+    site: Site,
+) -> None:
+    site.vt()
+    site.add_zone("z1", on_percent=1.0)
+    site.add_zone("z2", on_percent=1.0)
+    await site.setup()  # VT has not made a link: nothing of the zones can be read
+    await site.advance(SETTLED_S)
+    assert site.runtime.blind is True
+    state = site.heat()
+    assert state.state == "unknown"
+    assert state.attributes["reason"] == NOT_READABLE_REASON
+    assert state.attributes["zones_counted"] == 2
+    assert True not in site.boiler.commands
+    site.link("z1")  # one of two readable: not blind any more
+    await site.advance(SETTLED_S)
+    assert site.runtime.blind is False
+    assert site.heat().state == "on"
 
 
 async def test_nothing_of_the_last_snapshot_is_shown_as_current_while_failed(site: Site) -> None:
-    """E3-25: while the last evaluation failed, VT's boiler, its source, the requests and the
-    power criterion are None, the three lists are empty, and every zone's attributes and state
-    are None; they come back with the next good evaluation."""
+    """E3-25: while the last evaluation failed, the requests and the power criterion are None, the
+    three lists are empty, and every zone's attributes and state are None; they come back with the
+    next good evaluation. The control and VT's last question are of VT, not of the snapshot: they
+    stay."""
     site = await mixed_site(site)
     good = site.heat().attributes
-    for key in ("vt_boiler", "vt_boiler_source", "requests", "power_criterion"):
+    for key in ("control", "vt_thresholds", "vt_boiler", "requests", "power_criterion"):
         assert good[key] is not None, key
     with evaluation_fails():
         site.runtime.async_evaluate()
         await site.hass.async_block_till_done()
         assert site.runtime.failed is True
         attrs = site.heat().attributes
-        for key in ("vt_boiler", "vt_boiler_source", "requests", "power_criterion"):
+        for key in ("requests", "power_criterion"):
             assert attrs[key] is None, key
+        for key in ("control", "vt_thresholds", "vt_boiler"):
+            assert attrs[key] == good[key], key
         for key in ("zones_calling", "zones_not_open", "zones_unreadable"):
             assert attrs[key] == [], key
-        assert site.heat().state == "unknown"
         for uid in site.fakes:
             zone = site.zone_request(uid)
             assert zone.state == "unknown", uid
@@ -626,9 +1010,26 @@ async def test_nothing_of_the_last_snapshot_is_shown_as_current_while_failed(sit
             assert {k: zone.attributes[k] for k in ZONE_KEYS} == dict.fromkeys(ZONE_KEYS), uid
     await site.advance(30)
     assert site.runtime.failed is False
-    for key in ("vt_boiler", "vt_boiler_source", "requests", "power_criterion"):
+    for key in ("requests", "power_criterion"):
         assert site.heat().attributes[key] is not None, key
     assert site.zone_request("z1").attributes["rule"] is not None
+
+
+@pytest.mark.parametrize("failed", [False, True])
+@pytest.mark.parametrize("blind", [False, True])
+async def test_the_reason_comes_in_the_plans_order(site: Site, failed: bool, blind: bool) -> None:
+    """``evaluation_failed`` before ``vt_not_readable`` before the decision's."""
+    site = await mixed_site(site)
+    attrs = heat_call_attributes(
+        site.snap, Outcome.DEFER, failed, site.runtime.settings, site.runtime.control, blind
+    )
+    if failed:
+        expected = "evaluation_failed"
+    elif blind:
+        expected = "vt_not_readable"
+    else:
+        expected = site.snap.decision.reason.value
+    assert attrs["reason"] == expected
 
 
 async def test_the_zone_lists_name_the_asking_the_closed_and_the_unreadable(site: Site) -> None:
@@ -645,7 +1046,6 @@ async def test_the_zone_lists_name_the_asking_the_closed_and_the_unreadable(site
 async def test_wrong_parameters_leave_the_lists_empty_and_crash_nothing(site: Site) -> None:
     """``decision.zones`` is empty on wrong parameters: the three lists are then empty."""
     site.vt()
-    site.add_boiler("off")
     site.add_zone("z1", on_percent=1.0)
     await site.setup(settings=Settings(house=HouseParams(call_on=math.nan)))
     site.link("z1")
@@ -655,6 +1055,9 @@ async def test_wrong_parameters_leave_the_lists_empty_and_crash_nothing(site: Si
     state = site.heat()
     assert state.state == "unknown"
     assert state.attributes["reason"] == HouseReason.BAD_PARAMS.value
+    assert site.runtime.command is None  # the plugin cannot judge: VT's thresholds decide
+    assert [ask.answer for ask in site.boiler.asks][-1] is None
+    assert True not in site.boiler.commands
     assert state.attributes["zones_calling"] == []
     assert state.attributes["zones_not_open"] == []
     assert state.attributes["zones_unreadable"] == []
@@ -663,7 +1066,6 @@ async def test_wrong_parameters_leave_the_lists_empty_and_crash_nothing(site: Si
 
 async def test_a_power_start_value_shows_the_power_criterion(site: Site) -> None:
     site.vt()
-    site.add_boiler("off")
     site.add_zone("z1", **NO_ASK)
     settings = Settings(house=HouseParams(power_on_w=1000.0, power_off_w=500.0))
     await site.setup(settings=settings)
@@ -685,12 +1087,20 @@ async def test_every_attribute_of_every_entity_is_json_serialisable(site: Site) 
 
 async def test_the_heat_call_attributes_have_exactly_the_plans_keys(site: Site) -> None:
     site = await mixed_site(site)
+    control = site.runtime.control
     for answer in Outcome:
         for failed in (False, True):
-            attrs = heat_call_attributes(site.snap, answer, failed, site.runtime.settings)
-            assert set(attrs) == HEAT_CALL_KEYS
-            assert attrs["answer"] == answer.value
-            json_bytes(attrs)
+            for blind in (False, True):
+                attrs = heat_call_attributes(
+                    site.snap, answer, failed, site.runtime.settings, control, blind
+                )
+                assert set(attrs) == HEAT_CALL_KEYS
+                assert attrs["answer"] == answer.value
+                assert attrs["control"] == control.state.value
+                json_bytes(attrs)
+    bare = heat_call_attributes(site.snap, Outcome.HEAT, False, site.runtime.settings)
+    assert set(bare) == HEAT_CALL_KEYS
+    assert not {"mode", "vt_boiler_source"} & set(bare)
 
 
 async def test_the_reason_is_the_decisions_unless_the_check_failed(site: Site) -> None:
@@ -828,7 +1238,7 @@ async def test_the_zone_attributes_have_exactly_the_plans_keys_and_values(site: 
     cold = view.result.state.cold_since
     assert cold is not None
     assert as_time(attrs["waiting_since"]) == moment(cold)
-    assert attrs["settled"] is view.result.settled
+    assert "settled" not in attrs  # gone: the zone counts from its first reading
     assert attrs["rogue"] is False
     assert attrs["never"] == []
     json_bytes(attrs)
@@ -998,9 +1408,9 @@ def test_the_blocks_the_states_are_built_on_are_the_cores() -> None:
 async def test_vt_heating_with_the_house_idle_is_needless_call_since_the_change(
     site: Site,
 ) -> None:
-    site = await idle_site(site, "off")
+    site = await idle_site(site)
     assert site.agreement().state == Agreement.AGREE.value
-    set_state(site.hass, BOILER, "on")
+    site.thresholds(True)  # VT's own rule would heat now; the plugin answers no heat
     await site.advance(120)
     state = site.agreement()
     assert state.state == Agreement.NEEDLESS_CALL.value
@@ -1015,25 +1425,49 @@ async def test_vt_heating_with_the_house_idle_is_needless_call_since_the_change(
 
 
 async def test_the_plugin_heating_while_vt_is_off_is_a_zone_waiting(site: Site) -> None:
-    site = await asking_site(site, "off")
+    site = await asking_site(site)  # VT's rule says no heat, the plugin says heat
     assert site.agreement().state == Agreement.ZONE_WAITING.value
-    set_state(site.hass, BOILER, "on")
+    site.thresholds(True)
     await site.advance(60)
     assert site.agreement().state == Agreement.AGREE.value
 
 
-@pytest.mark.parametrize("boiler", ["unavailable", "unknown", "banana", None], ids=repr)
-async def test_a_boiler_that_is_not_known_is_not_compared(site: Site, boiler: str | None) -> None:
-    """Missing or wrong: nothing is judged on it, neither a needless call nor a waiting zone."""
-    site = await idle_site(site, boiler)
+@pytest.mark.parametrize("case", ["no_vt", "cannot_ask", "never_asks", "taken"])
+async def test_where_vt_does_not_ask_the_plugin_nothing_is_compared(site: Site, case: str) -> None:
+    """Missing: VT's rule is known only from its questions. Without them nothing is judged,
+    neither a needless call nor a waiting zone."""
+    if case == "cannot_ask":
+        site.vt_without_decider()
+    elif case != "no_vt":
+        api = site.vt()
+        if case == "never_asks":
+            site.boiler.starting = True
+        else:
+            api.register_central_boiler_decider(OtherDecider(answer=None))
+    site.add_zone("z1", **NO_ASK)
+    if case != "no_vt":
+        site.link("z1")
+    await site.setup()
+    await site.advance(SETTLED_S)
     assert site.agreement().state == Agreement.NOT_COMPARED.value
     await site.advance(120)
     assert site.minutes("needless_call").state == "0"
     assert site.minutes("zone_waiting").state == "0"
 
 
+async def test_while_the_plugin_has_no_answer_nothing_is_compared(site: Site) -> None:
+    """The plugin gives VT no answer (it cannot read the zones for too long): there is nothing to
+    set beside VT's rule."""
+    site = await idle_site(site, thresholds=True)
+    assert site.agreement().state == Agreement.NEEDLESS_CALL.value
+    site.break_read("z1")
+    await site.advance(150)
+    assert site.runtime.command is None
+    assert site.agreement().state == Agreement.NOT_COMPARED.value
+
+
 async def test_after_a_failed_evaluation_the_agreement_is_not_compared(site: Site) -> None:
-    site = await idle_site(site, "on")
+    site = await idle_site(site, thresholds=True)
     assert site.agreement().state == Agreement.NEEDLESS_CALL.value
     with evaluation_fails():
         site.runtime.async_evaluate()
@@ -1046,10 +1480,11 @@ async def test_after_a_failed_evaluation_the_agreement_is_not_compared(site: Sit
 async def test_the_agreement_after_a_failed_stretch_starts_again_and_counts_nothing_twice(
     site: Site,
 ) -> None:
-    """Needless from the start, evaluations fail for ten minutes, then it is needless still:
-    while failed the state is not compared and has no start; after the recovery the start is the
-    recovery, not the first needless moment; the minutes and the spell are those of before."""
-    site = await idle_site(site, "on")
+    """Needless from the start, evaluations fail for ten minutes, then it is needless still: while
+    failed the state is not compared and has no start; the plugin gives no answer for a while after
+    (it recovers: nothing to compare); then the start is that moment, not the first needless
+    one; the minutes and the spell are those of before, plus the time after it."""
+    site = await idle_site(site, thresholds=True)
     await site.advance(300)
     first = as_time(site.agreement().attributes["since"])
     minutes = site.minutes("needless_call")
@@ -1063,6 +1498,9 @@ async def test_the_agreement_after_a_failed_stretch_starts_again_and_counts_noth
         assert agreement.attributes["since"] is None
     await site.advance(30)
     assert site.runtime.failed is False
+    assert site.runtime.command is None  # recovering: VT's thresholds decide, nothing to compare
+    assert site.agreement().state == Agreement.NOT_COMPARED.value
+    await site.advance(240)
     agreement = site.agreement()
     assert agreement.state == Agreement.NEEDLESS_CALL.value
     since = as_time(agreement.attributes["since"])
@@ -1070,7 +1508,8 @@ async def test_the_agreement_after_a_failed_stretch_starts_again_and_counts_noth
     assert since >= failed_at + timedelta(seconds=600)
     assert since <= dt_util.utcnow()
     after = site.minutes("needless_call")
-    assert after.state == minutes.state  # the failed stretch is in no total
+    # the failed stretch and the recovery are in no total: only the time since the answer is back
+    assert int(minutes.state) <= int(after.state) <= int(minutes.state) + 1
     assert after.attributes["spells"] == minutes.attributes["spells"] == 1  # and is no new spell
 
 
@@ -1080,7 +1519,7 @@ async def test_the_agreement_after_a_failed_stretch_starts_again_and_counts_noth
 async def test_ten_minutes_of_needless_call_are_ten_whole_minutes_in_one_spell(
     site: Site,
 ) -> None:
-    site = await idle_site(site, "on")
+    site = await idle_site(site, thresholds=True)
     before = site.snap.compare.needless_s
     await site.advance(600)
     state = site.minutes("needless_call")
@@ -1099,7 +1538,7 @@ async def test_ten_minutes_of_needless_call_are_ten_whole_minutes_in_one_spell(
 
 
 async def test_the_waiting_minutes_count_a_zone_waiting_for_vt(site: Site) -> None:
-    site = await asking_site(site, "off")
+    site = await asking_site(site)
     await site.advance(600)
     state = site.minutes("zone_waiting")
     assert state.state == str(int(site.snap.compare.waiting_s // 60))
@@ -1112,7 +1551,7 @@ async def test_the_minute_counters_are_totals_with_a_start_time_never_a_meter(
     site: Site,
 ) -> None:
     """E3-21: ``total_increasing`` would read a total restored a little lower as a reset."""
-    site = await idle_site(site, "on")
+    site = await idle_site(site, thresholds=True)
     registry = er.async_get(site.hass)
     for kind in ("needless_call", "zone_waiting"):
         state = site.minutes(kind)
@@ -1123,7 +1562,7 @@ async def test_the_minute_counters_are_totals_with_a_start_time_never_a_meter(
 
 
 async def test_the_minutes_are_whole_minutes_only(site: Site) -> None:
-    site = await idle_site(site, "on")
+    site = await idle_site(site, thresholds=True)
     await site.advance(90)
     assert site.minutes("needless_call").state.isdigit()  # whole minutes, never "1.5"
 
@@ -1131,7 +1570,7 @@ async def test_the_minutes_are_whole_minutes_only(site: Site) -> None:
 async def test_the_minutes_continue_after_a_restart_with_the_same_start_time(
     site: Site,
 ) -> None:
-    site = await idle_site(site, "on")
+    site = await idle_site(site, thresholds=True)
     await site.advance(900)
     before = site.minutes("needless_call")
     entity_id = before.entity_id
@@ -1153,7 +1592,7 @@ async def test_a_lower_restored_total_is_taken_and_last_reset_is_unchanged(
     """E3-21: a crash can leave the store older than the last state shown: the new state is
     lower, and `last_reset` does not move, so the statistics read a small negative change, never
     a meter reset."""
-    site = await idle_site(site, "on")
+    site = await idle_site(site, thresholds=True)
     await site.advance(1200)
     before = site.minutes("needless_call")
     assert site.entry is not None
@@ -1178,14 +1617,13 @@ async def zones_site(site: Site) -> Site:
     """Eight counted zones in the states the sensor shows: asking, quiet, window open, zone off,
     silent sensor, never linked, in VT's safety, not ready."""
     site.vt()
-    site.add_boiler("off")
     site.add_zone("full", on_percent=1.0)
     site.add_zone("none", **NO_ASK)
     window = site.add_zone("window", on_percent=1.0)
     site.add_zone("off", vtherm_hvac_mode="off", requested_hvac_mode="off", hvac_off_reason="m")
     site.add_zone("stale", **NO_ASK)
     site.add_zone("unlinked", on_percent=1.0)
-    site.add_zone("safety", **NO_ASK)
+    safety = site.add_zone("safety", **NO_ASK)
     site.add_zone("unready", ready=False)
     await site.setup()
     links = {uid: site.link(uid) for uid in site.fakes if uid != "unlinked"}
@@ -1194,15 +1632,11 @@ async def zones_site(site: Site) -> Site:
     window.requested_hvac_mode = "heat"
     window.hvac_off_reason = "hvac_off_window_detection"
     await links["window"].refresh_state()
-    set_state(site.hass, "sensor.test_temp_stale", "unavailable")
-    set_state(
-        site.hass,
-        climate_entity("safety"),
-        "heat",
-        is_ready=True,
-        preset_mode="none",
-        safety_manager={"safety_state": "on"},
-    )
+    site.go_silent("stale")
+    safety.vtherm_hvac_mode = "off"  # VT's safety turned the zone off, the user asked for heat
+    safety.requested_hvac_mode = "heat"
+    safety.hvac_off_reason = "hvac_off_safety_detection"
+    await links["safety"].refresh_state()
     await site.advance(90)
     return site
 
@@ -1256,7 +1690,6 @@ async def test_a_zones_attributes_are_the_snapshots(site: Site) -> None:
 
 async def test_alone_follows_the_zones_option_whatever_the_weight(site: Site) -> None:
     site.vt()
-    site.add_boiler("off")
     site.add_zone("z1", on_percent=1.0)
     site.add_zone("z2", on_percent=1.0)
     await site.setup(options={"alone": ["z1"]})
@@ -1286,7 +1719,6 @@ async def test_the_state_of_every_zone_is_unknown_after_a_failed_evaluation(site
 async def test_a_zone_sensor_holds_no_request_for_a_zone_nobody_can_read(site: Site) -> None:
     """Unlinked: nothing is known of it, so nothing is claimed: unknown, never "none"."""
     site.vt()
-    site.add_boiler("off")
     site.add_zone("z1", **NO_ASK)
     await site.setup()
     await site.advance(60)
@@ -1300,7 +1732,7 @@ async def test_a_zone_sensor_holds_no_request_for_a_zone_nobody_can_read(site: S
 async def test_a_zone_ticked_in_vt_later_gets_its_sensor_at_the_next_evaluation(
     site: Site,
 ) -> None:
-    site = await asking_site(site, "off")
+    site = await asking_site(site)
     site.add_zone("z2", on_percent=1.0, counted=False)
     site.link("z2")
     await site.advance(30)
@@ -1324,7 +1756,7 @@ async def test_a_zone_ticked_in_vt_later_gets_its_sensor_at_the_next_evaluation(
 async def test_a_zone_unticked_loses_its_sensor_and_it_comes_back_with_the_same_entity_id(
     site: Site,
 ) -> None:
-    site = await asking_site(site, "off")
+    site = await asking_site(site)
     site.add_zone("z2", on_percent=1.0)
     site.link("z2")
     await site.advance(60)
@@ -1345,7 +1777,7 @@ async def test_a_zone_unticked_loses_its_sensor_and_it_comes_back_with_the_same_
 
 
 async def test_the_zones_that_stay_are_not_touched_when_another_goes(site: Site) -> None:
-    site = await asking_site(site, "off")
+    site = await asking_site(site)
     site.add_zone("z2", on_percent=1.0)
     site.link("z2")
     await site.advance(60)
@@ -1357,7 +1789,7 @@ async def test_the_zones_that_stay_are_not_touched_when_another_goes(site: Site)
 
 
 async def test_a_failed_evaluation_adds_and_removes_no_sensor(site: Site) -> None:
-    site = await asking_site(site, "off")
+    site = await asking_site(site)
     site.add_zone("z2", on_percent=1.0, counted=False)
     site.link("z2")
     await site.advance(30)
@@ -1384,7 +1816,7 @@ async def test_a_disabled_zone_sensor_and_then_the_zone_unticked_logs_nothing(
     """The user disables a zone's request sensor, the entry reloads, then the zone is unticked in
     VT's central boiler: the plugin has nothing to remove for the sensor Home Assistant never
     added, and logs no warning, no error and no forgotten task, now or on ticking it again."""
-    site = await asking_site(site, "off")
+    site = await asking_site(site)
     site.add_zone("z2", on_percent=1.0)
     site.link("z2")
     await site.advance(SETTLED_S)
@@ -1422,7 +1854,7 @@ async def test_a_listener_that_cannot_update_the_sensors_never_stops_the_runtime
 ) -> None:
     """Missing or wrong: Home Assistant refuses the new entities; the evaluation, the heat call
     and the other sensors go on."""
-    site = await asking_site(site, "off")
+    site = await asking_site(site)
     site.add_zone("z2", on_percent=1.0, counted=False)
     site.link("z2")
     await site.advance(30)
@@ -1444,7 +1876,7 @@ async def test_a_listener_that_cannot_update_the_sensors_never_stops_the_runtime
 async def test_unload_removes_the_listeners_and_makes_the_entities_unavailable(
     site: Site,
 ) -> None:
-    site = await asking_site(site, "off")
+    site = await asking_site(site)
     runtime = site.runtime
     ids = [e.entity_id for e in site.plugin_entries()]
     assert len(ids) == 5
@@ -1464,7 +1896,7 @@ async def test_unload_removes_the_listeners_and_makes_the_entities_unavailable(
 
 
 async def test_a_platform_that_fails_to_unload_leaves_the_runtime_running(site: Site) -> None:
-    site = await asking_site(site, "off")
+    site = await asking_site(site)
     runtime = site.runtime
     assert site.entry is not None
     with patch.object(ConfigEntries, "async_unload_platforms", AsyncMock(return_value=False)):
@@ -1477,7 +1909,7 @@ async def test_a_platform_that_fails_to_unload_leaves_the_runtime_running(site: 
 
 
 async def test_a_reload_gives_the_same_entities(site: Site) -> None:
-    site = await asking_site(site, "off")
+    site = await asking_site(site)
     before = {e.unique_id: e.entity_id for e in site.plugin_entries()}
     assert site.entry is not None
     assert await site.hass.config_entries.async_reload(site.entry.entry_id)
@@ -1495,7 +1927,6 @@ async def test_two_zones_with_the_same_title_are_two_sensors_each_with_its_own_s
 ) -> None:
     """Mixed up: VT lets two thermostats share a title; their unique ids differ."""
     site.vt()
-    site.add_boiler("off")
     site.add_zone("z1", title="Zone A", on_percent=1.0)
     site.add_zone("z2", title="Zone A", **NO_ASK)
     await site.setup()
@@ -1513,7 +1944,6 @@ async def test_two_zones_with_the_same_title_are_two_sensors_each_with_its_own_s
 
 async def test_a_zone_with_an_empty_title_still_gets_a_sensor(site: Site) -> None:
     site.vt()
-    site.add_boiler("off")
     site.add_zone("z1", title="", on_percent=1.0)
     await site.setup()
     site.link("z1")
@@ -1532,7 +1962,6 @@ async def test_a_zone_with_an_empty_title_is_named_by_its_id_without_stray_space
     """The name template holds the zone: an empty title would leave " request" with a leading
     space; the sensor is named by VT's entry id instead."""
     site.vt()
-    site.add_boiler("off")
     site.add_zone("z1", title="", on_percent=1.0)
     await site.setup()
     site.link("z1")
@@ -1550,7 +1979,6 @@ async def test_a_zone_with_an_empty_title_is_named_by_its_id_without_stray_space
 
 async def test_a_title_with_braces_is_shown_as_it_is(site: Site) -> None:
     site.vt()
-    site.add_boiler("off")
     site.add_zone("z1", title="Zone {A} %s", on_percent=1.0)
     await site.setup()
     site.link("z1")
@@ -1564,7 +1992,6 @@ async def test_a_title_with_braces_is_shown_as_it_is(site: Site) -> None:
 
 async def test_nothing_is_written_to_vt_the_boiler_or_the_devices(site: Site) -> None:
     site.vt()
-    site.add_boiler("off")
     site.add_zone("z1", on_percent=1.0)
     events: list[Event] = []
 
@@ -1582,19 +2009,17 @@ async def test_nothing_is_written_to_vt_the_boiler_or_the_devices(site: Site) ->
 
     registry = er.async_get(site.hass)
     others_before = {e.entity_id: (e.platform, e.unique_id) for e in registry.entities.values()}
-    vt_states = {
-        entity_id: site.hass.states.get(entity_id)
-        for entity_id in (BOILER, climate_entity("z1"), "sensor.test_temp_z1")
-    }
+    vt_states = {climate_entity("z1"): site.hass.states.get(climate_entity("z1"))}
     with patch.object(ConfigEntries, "async_update_entry", watching):
         await site.setup()
         site.link("z1")
-        for state in ("on", "off", "on"):
+        for heat in (True, False, True):
             await site.advance(300)
-            set_state(site.hass, BOILER, state)
+            site.thresholds(heat)  # VT's own rule changes: VT asks the plugin each time
         await site.advance(300)
     assert site.heat().state == "on"
-    assert [e for e in events if e.event_type == EVENT_CALL_SERVICE] == []
+    assert site.boiler.asks  # VT did ask the plugin
+    assert [e for e in events if e.event_type == EVENT_CALL_SERVICE] == []  # no service at all
     assert VT_DOMAIN not in updated
     plugin_ids = {e.entity_id for e in site.plugin_entries()}
     changed = {
@@ -1602,13 +2027,9 @@ async def test_nothing_is_written_to_vt_the_boiler_or_the_devices(site: Site) ->
         for e in events
         if e.event_type == "state_changed" and e.data["entity_id"] not in plugin_ids
     }
-    assert changed <= {BOILER}  # the test's own change of VT's boiler, nothing else of VT's
+    assert changed == set()  # nothing of VT's changes state: the boiler is VT's own call
     for entity_id, before in vt_states.items():
-        after = site.hass.states.get(entity_id)
-        assert after is not None
-        assert before is not None
-        if entity_id != BOILER:
-            assert after == before
+        assert site.hass.states.get(entity_id) == before
     for entity_id, (platform, unique_id) in others_before.items():
         entry = registry.async_get(entity_id)
         assert entry is not None
