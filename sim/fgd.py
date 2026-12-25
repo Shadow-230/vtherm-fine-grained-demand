@@ -35,7 +35,6 @@ from custom_components.vtherm_fine_grained_demand.core.zone import (
 from .model import House
 from .vt import ZoneView
 
-
 UNKNOWN = ZoneInput(None, None, None, None, None, None, None, None)
 """A zone of which nothing is known."""
 
