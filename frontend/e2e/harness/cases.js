@@ -29,6 +29,8 @@ export const CASES = {
   not_counted: { fixture: "heat-requests", boiler: ON, thermostat: "entry-garage" },
   // 20 zones with long names.
   many: { generate: "many", boiler: ON, thermostat: "entry-living" },
+  // Zones held back by their switch ask, and nothing else does: the boiler is not called, they are named.
+  held_back: { fixture: "idle-only-joining", boiler: OFF, thermostat: "entry-study" },
   // The plugin is not running: Versatile Thermostat's thresholds are named.
   not_running: { error: { code: "not_running", message: "The plugin is not running" }, boiler: OFF, thermostat: "entry-living" },
 };
@@ -41,6 +43,7 @@ export const EXPECTED = {
   no_answer: { house: { en: ["No answer now", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Teraz brak odpowiedzi", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["Not known now"], pl: ["Teraz nie wiadomo"] } },
   not_counted: { house: { en: ["Heat needed"], pl: ["Ciepło potrzebne"] }, zone: { en: ["does not count this thermostat"], pl: ["nie liczy tego termostatu"] } },
   many: { house: { en: ["Heat needed", "Zones that count: 12 of 20"], pl: ["Ciepło potrzebne", "Strefy, które się liczą: 12 z 20"] }, zone: { en: ["Yes, it asks for heat"], pl: ["Tak, prosi o ciepło"] } },
+  held_back: { house: { en: ["The boiler is not called", "Only zones that may not call the boiler alone now ask", "Ask, but may not call the boiler alone now: Study, Attic"], pl: ["Kocioł nie jest wzywany", "Proszą tylko strefy, które teraz nie mogą same wzywać kotła", "Proszą, ale teraz nie mogą same wzywać kotła: Study, Attic"] }, zone: { en: ["Asks, but may not call the boiler alone now"], pl: ["Prosi o ciepło, ale teraz nie może sama wzywać kotła"] } },
   not_running: { house: { en: ["The plugin is not running", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Wtyczka nie działa", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["The plugin is not running"], pl: ["Wtyczka nie działa"] } },
 };
 
@@ -116,6 +119,7 @@ export function manyAnswer() {
       demand_off: 10,
       wait_on: 0.3,
       wait_min: 10,
+      very_cold_on: 2.0,
       partial_on: 0.25,
     },
   };

@@ -50,6 +50,7 @@ describe("viewOf, the shared answers", () => {
       demand_off: 10,
       wait_on: 0.3,
       wait_min: 10,
+      very_cold_on: 2,
       partial_on: 0.25,
     });
     const repairs = viewOf(answerOf("heat-requests")).issues;
@@ -229,10 +230,36 @@ describe("viewOf, a figure that is not finite is not known", () => {
       demand_off: bad,
       wait_on: bad,
       wait_min: bad,
+      very_cold_on: bad,
       partial_on: bad,
     };
     const view = viewOf(answerOf("heat-requests", { limits }));
-    expect(Object.values(view.limits)).toEqual(Array(9).fill(null));
+    expect(Object.values(view.limits)).toEqual(Array(10).fill(null));
+  });
+
+  it("the very cold level: kept in both units, and not known when missing, null, a text or not finite", () => {
+    expect(viewOf(answerOf("heat-requests")).limits.very_cold_on).toBe(2);
+    expect(viewOf(answerOf("heat-fahrenheit")).limits.very_cold_on).toBe(3.6);
+    const base = answerOf("heat-requests")["limits"] as Record<string, unknown>;
+    const without = { ...base };
+    delete without["very_cold_on"];
+    // An older answer, or a broken one: the key missing, null, a text, a list, a flag, an object.
+    for (const bad of [undefined, null, "2.0", "", [2], true, { k: 2 }, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const limits = bad === undefined ? without : { ...base, very_cold_on: bad };
+      const view = viewOf(answerOf("heat-requests", { limits }));
+      expect(view.limits.very_cold_on, String(bad)).toBeNull();
+      // Nothing else is touched.
+      expect(view.limits.wait_on).toBe(0.3);
+      expect(view.limits.partial_on).toBe(0.25);
+      expect(view.zones).toHaveLength(5);
+    }
+  });
+
+  it("a zone held back keeps its role, and a role this page does not know is kept as it is", () => {
+    const answer = answerOf("idle-only-joining");
+    expect(viewOf(answer).zones.map((zone) => zone.role)).toEqual(["joins", "joins", "quiet"]);
+    Object.assign(zoneOf(answer, "Study"), { role: "held_in_the_future" });
+    expect(viewOf(answer).zones[0]?.role).toBe("held_in_the_future");
   });
 
   it("a limit that is a text is not known either", () => {

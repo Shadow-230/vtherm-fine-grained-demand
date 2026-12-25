@@ -20,7 +20,7 @@ describe("the shared answers are described", () => {
   });
 
   it("the fixtures module holds every file of the folder and no other", () => {
-    expect(NAMES).toHaveLength(19);
+    expect(NAMES).toHaveLength(20);
   });
 });
 
@@ -36,7 +36,7 @@ describe.each(NAMES)("%s", (name) => {
       expect(Object.keys(zone).sort()).toEqual(["alone", "blocked", "demand", "id", "problem", "role", "rule", "shortfall", "state", "title", "waiting_min"]);
     }
     expect(Object.keys(one()["limits"] as Row).sort()).toEqual([
-      "call_off", "call_on", "demand_off", "demand_on", "partial_on", "power_off_w", "power_on_w", "wait_min", "wait_on",
+      "call_off", "call_on", "demand_off", "demand_on", "partial_on", "power_off_w", "power_on_w", "very_cold_on", "wait_min", "wait_on",
     ]);
     const house = one()["house"] as Row | null;
     if (house !== null) expect(Object.keys(house).sort()).toEqual(["power_w", "requests"]);
@@ -133,6 +133,9 @@ describe.each(NAMES)("%s", (name) => {
     const factor = one()["unit"] === "°F" ? 1.8 : 1;
     expect(get("wait_on")).toBeGreaterThanOrEqual(0.2 * factor - 1e-9);
     expect(get("wait_on")).toBeLessThanOrEqual(2 * factor + 1e-9);
+    // The very cold level is the fixed 2.0 K (plan I §3), a difference: 2.0 in °C, 3.6 in °F, and above the wait's.
+    expect(get("very_cold_on")).toBeCloseTo(2 * factor, 9);
+    expect(get("very_cold_on")).toBeGreaterThan(get("wait_on"));
     if (limits["partial_on"] !== null) {
       expect(get("partial_on")).toBeGreaterThanOrEqual(0.1 * factor - 1e-9);
       expect(get("partial_on")).toBeLessThanOrEqual(2 * factor + 1e-9);
@@ -155,8 +158,9 @@ describe.each(NAMES)("%s", (name) => {
       expect(asks, where).toBe(zone["rule"] !== "none" && zone["rule"] !== undefined && !unreadable);
       if (zone["state"] === "full") expect(["demand", "waited"], where).toContain(zone["rule"]);
       if (zone["state"] === "partial") expect(["partial_shortfall", "lasting_demand"], where).toContain(zone["rule"]);
-      // A zone that asks is counted, closed, just opening or of unknown opening; one that does not is quiet (or only its power counts).
-      if (asks) expect(["counted", "closed", "opening", "opening_unknown"], where).toContain(zone["role"]);
+      // A zone that asks is counted, held back by its switch, closed, just opening or of unknown opening; one that does not is quiet (or only its power counts).
+      if (asks) expect(["counted", "joins", "closed", "opening", "opening_unknown"], where).toContain(zone["role"]);
+      if (zone["role"] === "joins") expect(asks, where).toBe(true);
       if (zone["role"] === "opening") expect(asks, where).toBe(true);
       if (zone["role"] === "power_only") expect(zone["state"], where).toBe("none");
       // A zone waiting at all has been cooler than its setpoint by the wait threshold.
@@ -195,6 +199,12 @@ describe.each(NAMES)("%s", (name) => {
       // Every zone that asks counts: the call is only too weak.
       for (const zone of readableAsking) expect(zone["role"], String(zone["title"])).toBe("counted");
     }
+    if (a["reason"] === "only_joining") {
+      // Only zones held back by their switch ask: one at least joins, none counts, the sum is empty.
+      expect(readableAsking.length, "something asks").toBeGreaterThan(0);
+      for (const zone of readableAsking) expect(zone["role"], String(zone["title"])).toBe("joins");
+      expect(requests).toBe(0);
+    }
     if (a["reason"] === "no_opening") {
       expect(readableAsking.some((zone) => zone["role"] === "closed" || zone["role"] === "opening")).toBe(true);
       expect(requests).toBeLessThan(callOn);
@@ -215,6 +225,13 @@ describe("the fixtures of plan G §17.3 and §17.4", () => {
     expect(NAMES.filter((name) => zonesOf(name).some((zone) => zone["role"] === "opening")).length).toBeGreaterThanOrEqual(1);
     expect(readme).toContain("`too_weak`");
     expect(readme).toContain("`opening`");
+  });
+
+  it("one has the reason only_joining and zones with the role joins, in the README (plan I §5.7)", () => {
+    expect(NAMES.filter((name) => answer(name)["reason"] === "only_joining").length).toBeGreaterThanOrEqual(1);
+    expect(NAMES.filter((name) => zonesOf(name).some((zone) => zone["role"] === "joins")).length).toBeGreaterThanOrEqual(1);
+    expect(readme).toContain("`only_joining`");
+    expect(readme).toContain("`joins`");
   });
 
   it("no answer says no_requests while a zone that can be read asks", () => {

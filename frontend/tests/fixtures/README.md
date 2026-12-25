@@ -10,6 +10,11 @@ Figures are as the entities give them: `demand` whole %, `shortfall` one decimal
 `waiting_min` whole minutes, `requests` two decimals, `power_w` whole W. `zones` are sorted as §6.1
 says (largest shortfall first, unknown last, then by title).
 
+`limits.very_cold_on` (after `wait_min`) is the shortfall from which a zone asks without waiting
+(plan I §3), a temperature difference like `wait_on` and `partial_on`: 2.0 in °C, 3.6 in °F (the
+fixed 2.0 K), in every file. A zone held back by its switch has the role `joins`; it is listed in the
+heat call's `zones_joining` and, with only such zones asking, the reason is `only_joining`.
+
 | File | House (zones, settings, unit, answer) |
 |---|---|
 | `heat-requests.json` | Living room full by demand, Bedroom full after the wait, Hallway partial by shortfall, Kitchen asks but is closed, Study unreadable (stale); `entry-garage` not counted by VT; repairs `thresholds_zero` and Study's `zone_stale`; heat `requests`, 2.5 |
@@ -30,4 +35,5 @@ says (largest shortfall first, unknown last, then by title).
 | `idle-opening-unknown.json` | Living room asks full, its opening not known; Kitchen quiet; idle `opening_unknown` |
 | `idle-no-zone-data.json` | Loft (VT not ready) and Study (stale) both unreadable; repairs `zone_not_ready`, `zone_stale`; idle `no_zone_data` |
 | `idle-no-zones.json` | no counted zone; `entry-cellar` and `entry-garage` not counted by VT; house repair `no_zones`; idle `no_zone_data` |
+| `idle-only-joining.json` | Study (full by demand) and Attic (full after the wait) ask, but their switches are off (role `joins`); Living room quiet; requests 0; idle `only_joining` |
 | `idle-custom-limits.json` | settings: `call_on` 2.5, `call_off` 1.0, power 2000 / 1500 W, request on/off 90 / 15 %, wait on 0.5 °C after 900 s, partial requests off; Living room full by demand (92 %), Bedroom full after the wait, both with emitters of 1000 W (power 920 + 400 = 1320 W); sum 2.0 < 2.5: idle `too_weak` |

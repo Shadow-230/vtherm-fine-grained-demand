@@ -113,6 +113,32 @@ describe.each(LANGUAGES)("the house's head and its reason (%s)", (language) => {
       );
     });
 
+    it("only_joining: the boiler is not called, only zones that may not call it alone ask (idle tone, not a warning)", () => {
+      const card = house("idle-only-joining", {}, language);
+      expect(card.head.text).toBe(say(HEAD["not_called"] as Words));
+      expect(card.head.tone).toBe("idle");
+      expect(card.why).toBe(
+        language === "en"
+          ? "Only zones that may not call the boiler alone now ask"
+          : "Proszą tylko strefy, które teraz nie mogą same wzywać kotła",
+      );
+    });
+
+    it("only_joining is never 'No heat needed' and never 'No zone asks for heat', whatever is listed", () => {
+      for (const name of NAMES) {
+        const card = house(name, { answer: "idle", reason: "only_joining" }, language);
+        expect(card.head.text, name).not.toBe(say(HEAD["no_heat"] as Words));
+        expect(card.why, name).not.toMatch(/No zone asks|Żadna strefa nie prosi/);
+      }
+    });
+
+    it("only_joining with a heat answer or a defer is not worded as the idle reason", () => {
+      for (const answer of ["heat", "defer"]) {
+        const card = house("heat-requests", { answer, reason: "only_joining" }, language);
+        expect(card.why, answer).not.toMatch(/may not call|nie mogą same wzywać/);
+      }
+    });
+
     it("no_zone_data with zones: no zone can be read", () => {
       const card = house("idle-no-zone-data", {}, language);
       expect(card.head.text).toBe(say(HEAD["not_called"] as Words));
@@ -143,7 +169,7 @@ describe.each(LANGUAGES)("the house's head and its reason (%s)", (language) => {
     });
 
     it("says no heat is needed only for no_requests with nothing listed", () => {
-      const reasons = ["no_requests", "too_weak", "no_opening", "opening_unknown", "no_zone_data", "bad_params", "no_clock", "vt_not_readable", "evaluation_failed", "from_the_future"];
+      const reasons = ["no_requests", "too_weak", "no_opening", "opening_unknown", "only_joining", "no_zone_data", "bad_params", "no_clock", "vt_not_readable", "evaluation_failed", "from_the_future"];
       for (const name of NAMES) {
         for (const reason of reasons) {
           const patch = { answer: "idle", reason };
@@ -229,7 +255,7 @@ describe.each(LANGUAGES)("the house's head and its reason (%s)", (language) => {
  * are not listed). */
 function listedNothing(shown: Shown): boolean {
   if (shown.kind !== "view") return true;
-  const listed = ["counted", "power_only", "closed", "opening", "opening_unknown", "unreadable"];
+  const listed = ["counted", "power_only", "closed", "opening", "opening_unknown", "joins", "unreadable"];
   return !shown.view.zones.some((zone) => listed.includes(zone.role ?? ""));
 }
 
@@ -842,6 +868,77 @@ describe.each(LANGUAGES)("the zones whose valve has just opened (%s)", (language
   it("count as listed zones: with no_requests the head is not 'No heat needed'", () => {
     const card = house("idle-opening", { reason: "no_requests" }, language);
     expect(card.head.text).not.toBe((HEAD["no_heat"] as Words)[language]);
+  });
+});
+
+describe.each(LANGUAGES)("the zones held back by their switch (%s)", (language) => {
+  const rowsOf = (name: FixtureName): Record<string, unknown>[] => answerOf(name)["zones"] as Record<string, unknown>[];
+
+  it("are listed on their own, by name in the answer's order, not among those that count, nor the closed", () => {
+    const zones = house("idle-only-joining", {}, language).zones;
+    expect(zones?.joining).toEqual(["Study", "Attic"]);
+    expect(zones?.counted).toEqual([]);
+    expect(zones?.closed).toEqual([]);
+    expect(zones?.opening).toEqual([]);
+    expect(zones?.openingUnknown).toEqual([]);
+    expect(zones?.unreadable).toEqual([]);
+    expect(zones?.total).toBe(3);
+  });
+
+  it("go by role, whatever the state", () => {
+    const rows = rowsOf("idle-only-joining");
+    rows.forEach((row) => (row["state"] = null));
+    expect(house("idle-only-joining", { zones: rows }, language).zones?.joining).toEqual(["Study", "Attic"]);
+  });
+
+  it("are none in the answers that have none", () => {
+    for (const name of NAMES) {
+      const hasOne = rowsOf(name).some((row) => row["role"] === "joins");
+      const listed = house(name, {}, language).zones?.joining ?? [];
+      expect(listed.length > 0, name).toBe(hasOne);
+    }
+  });
+
+  it("count as listed zones: with no_requests the head is not 'No heat needed'", () => {
+    const card = house("idle-only-joining", { reason: "no_requests" }, language);
+    expect(card.head.text).not.toBe((HEAD["no_heat"] as Words)[language]);
+  });
+
+  it("one beside a zone that counts is listed in its own list, the counted one keeps its row", () => {
+    const rows = rowsOf("heat-requests");
+    Object.assign(rows[1] as object, { role: "joins" });
+    const zones = house("heat-requests", { zones: rows }, language).zones;
+    expect(zones?.joining).toEqual(["Bedroom"]);
+    expect(zones?.counted.map((row) => row.title)).toEqual(["Living room", "Hallway"]);
+  });
+
+  it("one with no name is listed by its id, never as an empty name", () => {
+    for (const title of ["", "   "]) {
+      const rows = rowsOf("idle-only-joining");
+      Object.assign(rows[0] as object, { title });
+      expect(house("idle-only-joining", { zones: rows }, language).zones?.joining).toEqual(["entry-study", "Attic"]);
+    }
+  });
+
+  it("one with no title at all is an answer that is not whole: refused, not drawn", () => {
+    const rows = rowsOf("idle-only-joining");
+    delete (rows[0] as Record<string, unknown>)["title"];
+    expect(() => shownOf("idle-only-joining", { zones: rows })).toThrow();
+  });
+
+  it("a role this page does not know is in no list, and the house does not claim it is held back", () => {
+    const rows = rowsOf("idle-only-joining");
+    for (const role of ["joining", "Joins", "", null, 5, ["joins"]]) {
+      Object.assign(rows[0] as object, { role });
+      const card = house("idle-only-joining", { zones: rows }, language);
+      expect(card.zones?.joining, String(role)).toEqual(["Attic"]);
+    }
+  });
+
+  it("titles are kept as typed", () => {
+    const rows = rowsOf("idle-only-joining");
+    Object.assign(rows[0] as object, { title: "<b>Study</b> & {n}" });
+    expect(house("idle-only-joining", { zones: rows }, language).zones?.joining[0]).toBe("<b>Study</b> & {n}");
   });
 });
 

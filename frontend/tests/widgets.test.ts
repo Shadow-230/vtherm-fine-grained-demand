@@ -271,6 +271,18 @@ describe("the house widget", () => {
     expect(drawn(element)).not.toContain("Heat needed");
   });
 
+  it("zones held back by their switch: the boiler is not called, with their names in their own list (plan I §5.7)", async () => {
+    const { hass } = pluginAnswering(whole("idle-only-joining"));
+    const element = await show(HOUSE_TAG, houseProps(hass));
+    const text = drawn(element);
+    expect(text).toContain("The boiler is not called");
+    expect(text).toContain("Only zones that may not call the boiler alone now ask");
+    expect(text).toContain("Ask, but may not call the boiler alone now: Study, Attic");
+    expect(text).not.toMatch(/No heat needed|No zone asks/);
+    const polish = await show(HOUSE_TAG, houseProps(hass, { language: "pl" }));
+    expect(drawn(polish)).toContain("Proszą, ale teraz nie mogą same wzywać kotła: Study, Attic");
+  });
+
   it("shows no heat claim before the first answer", async () => {
     const hass = createFakeHass();
     hass.setWebSocketHandler(() => new Promise(() => undefined));
@@ -340,8 +352,18 @@ describe("the zone widget", () => {
     expect(text).toContain("Yes, it asks for heat");
     expect(text).toContain("High demand");
     expect(text).toContain("Demand: 97% (asks from 95%, until below 10%)");
-    expect(text).toContain("1.2 °C below its setpoint (asks from 0.3 °C after 10 min; helps from 0.25 °C)");
+    expect(text).toContain("1.2 °C below its setpoint (asks from 0.3 °C after 10 min, from 2 °C without waiting; helps from 0.25 °C)");
     expect(text).not.toContain("The plugin does not decide about the boiler now");
+  });
+
+  it("a zone held back by its switch: says so, with the rule and the very cold level (plan I §5.7)", async () => {
+    const { hass } = pluginAnswering(whole("idle-only-joining"));
+    const element = await show(ZONE_TAG, zoneProps(hass, "entry-attic"));
+    const text = drawn(element);
+    expect(text).toContain("Asks, but may not call the boiler alone now: counts once a zone that may call asks too");
+    expect(text).toContain("Below its setpoint for long");
+    expect(text).toContain("0.8 °C below its setpoint (asks from 0.3 °C after 10 min, from 2 °C without waiting; helps from 0.25 °C)");
+    expect(text).not.toContain("Yes, it asks for heat");
   });
 
   it("draws it in Polish", async () => {

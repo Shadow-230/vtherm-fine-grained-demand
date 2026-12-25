@@ -99,6 +99,7 @@ LIMIT_KEYS = {
     "demand_off",
     "wait_on",
     "wait_min",
+    "very_cold_on",
     "partial_on",
 }
 
@@ -328,6 +329,14 @@ HOUSES: dict[str, H] = {
     "idle-no-zones": H(
         others=("entry-cellar", "entry-garage"),
         repairs=(("no_zones", "no_zones", {}),),
+    ),
+    "idle-only-joining": H(
+        zones=(
+            Z("entry-study", "Study", lack=1.2, demand=0.97, cold_min=5),
+            Z("entry-attic", "Attic", lack=0.8, demand=0.40, cold_min=14),
+            Z("entry-living", "Living room", lack=0.0, demand=0.10),
+        ),
+        options={"joining": ["entry-attic", "entry-study"]},
     ),
     "idle-custom-limits": H(
         zones=(
@@ -732,6 +741,7 @@ async def test_the_limits_are_the_options_just_saved_without_a_reload(
         "demand_off": 10,
         "wait_on": 0.3,
         "wait_min": 10,
+        "very_cold_on": 2.0,
         "partial_on": 0.25,
     }
     home.hass.config_entries.async_update_entry(
@@ -758,6 +768,42 @@ async def test_the_limits_are_the_options_just_saved_without_a_reload(
     assert after["wait_min"] == 20
     assert after["partial_on"] is None  # partial requests are off
     assert (after["demand_on"], after["demand_off"]) == (95, 10)  # untouched
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("heat-requests", 2.0),
+        ("idle-custom-limits", 2.0),  # no setting of the forms moves the very cold level
+        ("heat-fahrenheit", 3.6),
+    ],
+)
+async def test_the_very_cold_level_is_a_difference_in_the_users_unit(
+    home: Home, ask: Asker, name: str, expected: float
+) -> None:
+    """Plan I §3 and §5.7: 2.0 K is the fixed level; a difference is only scaled, never offset."""
+    await build(home, HOUSES[name])
+    limits = (await ask())["limits"]
+    assert limits["very_cold_on"] == expected
+    assert isinstance(limits["very_cold_on"], float)
+    assert limits["very_cold_on"] > limits["wait_on"]
+
+
+async def test_a_zone_held_back_with_no_title_is_still_named_by_its_id(
+    home: Home, ask: Asker
+) -> None:
+    """Its switch is off and it asks: role ``joins``, the house idle ``only_joining``, one name."""
+    house = replace(
+        ASKING,
+        zones=(replace(ASKING.zones[0], title=""),),
+        options={"joining": ["entry-living"]},
+    )
+    await build(home, house)
+    answer = await ask()
+    assert (answer["answer"], answer["reason"]) == ("idle", "only_joining")
+    assert [(zone["id"], zone["title"], zone["role"]) for zone in answer["zones"]] == [
+        ("entry-living", "entry-living", "joins")
+    ]
 
 
 async def test_a_reload_of_the_entry_gives_the_same_command_again(home: Home, ask: Asker) -> None:

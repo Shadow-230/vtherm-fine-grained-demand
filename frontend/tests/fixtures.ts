@@ -14,6 +14,7 @@ import heat_requests from "./fixtures/heat-requests.json";
 import idle_custom_limits from "./fixtures/idle-custom-limits.json";
 import idle_no_opening from "./fixtures/idle-no-opening.json";
 import idle_no_requests from "./fixtures/idle-no-requests.json";
+import idle_only_joining from "./fixtures/idle-only-joining.json";
 import idle_opening from "./fixtures/idle-opening.json";
 import idle_too_weak from "./fixtures/idle-too-weak.json";
 import idle_no_zone_data from "./fixtures/idle-no-zone-data.json";
@@ -39,6 +40,7 @@ export const FIXTURES = {
   "idle-no-requests": idle_no_requests,
   "idle-no-zone-data": idle_no_zone_data,
   "idle-no-zones": idle_no_zones,
+  "idle-only-joining": idle_only_joining,
   "idle-opening": idle_opening,
   "idle-opening-unknown": idle_opening_unknown,
   "idle-too-little": idle_too_little,

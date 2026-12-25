@@ -80,6 +80,24 @@ describe("the cases the browser runs", () => {
     expect(role(CASES.not_counted.thermostat)).not.toBe("counted");
   });
 
+  it("the held-back case opens a zone that the plugin holds back, and words it in both languages", async () => {
+    const { CASES, EXPECTED } = await import(/* @vite-ignore */ join(E2E, "harness/cases.js"));
+    const found = CASES.held_back as { fixture: string; thermostat: string };
+    const answer = FIXTURES[found.fixture as keyof typeof FIXTURES] as { reason: string; zones: { id: string; role: string }[] };
+    expect(answer.reason).toBe("only_joining");
+    expect(answer.zones.find((zone) => zone.id === found.thermostat)?.role).toBe("joins");
+    expect(EXPECTED.held_back.house.en.join(" ")).toContain("may not call the boiler alone now");
+    expect(EXPECTED.held_back.house.pl.join(" ")).toContain("nie mogą same wzywać kotła");
+    expect(EXPECTED.held_back.zone.en.join(" ")).toContain("may not call the boiler alone now");
+    expect(EXPECTED.held_back.zone.pl.join(" ")).toContain("nie może sama wzywać kotła");
+  });
+
+  it("the generated answer keeps the very cold level, as every shared answer does", async () => {
+    const { manyAnswer } = await import(/* @vite-ignore */ join(E2E, "harness/cases.js"));
+    expect(manyAnswer().limits.very_cold_on).toBe(2);
+    expect(viewOf(manyAnswer()).limits.very_cold_on).toBe(2);
+  });
+
   it("where Versatile Thermostat decides, the house page names who heats, in both languages; where the plugin decides, it does not", async () => {
     const { CASES, CASE_NAMES, EXPECTED, THERMOSTATS } = await import(/* @vite-ignore */ join(E2E, "harness/cases.js"));
     const heating = THERMOSTATS.filter((one: { action: string; id: string }) => one.action === "heating" && one.id !== "entry-garage");

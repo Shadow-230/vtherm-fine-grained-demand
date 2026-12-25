@@ -267,6 +267,7 @@ def websocket_api_keys() -> dict[str, set[str]]:
             "demand_off",
             "wait_on",
             "wait_min",
+            "very_cold_on",
             "partial_on",
         },
     }

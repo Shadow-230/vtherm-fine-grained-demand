@@ -22,7 +22,7 @@
     "call_on": 2.5, "call_off": 1.0,
     "power_on_w": 2000, "power_off_w": 1500,
     "demand_on": 90, "demand_off": 15,
-    "wait_on": 0.5, "wait_min": 15,
+    "wait_on": 0.5, "wait_min": 15, "very_cold_on": 2.0,
     "partial_on": null
   }
 }

@@ -272,8 +272,8 @@ describe.each(LANGUAGES)("the plugin's own thresholds for the zone (%s)", (langu
     expect(card.limits).toEqual([
       pl ? "Zapotrzebowanie: 97% (prosi od 95%, przestaje poniżej 10%)" : "Demand: 97% (asks from 95%, until below 10%)",
       pl
-        ? "1,2 °C poniżej temperatury zadanej (prosi od 0,3 °C po 10 min; pomaga od 0,25 °C)"
-        : "1.2 °C below its setpoint (asks from 0.3 °C after 10 min; helps from 0.25 °C)",
+        ? "1,2 °C poniżej temperatury zadanej (prosi od 0,3 °C po 10 min, od 2 °C bez czekania; pomaga od 0,25 °C)"
+        : "1.2 °C below its setpoint (asks from 0.3 °C after 10 min, from 2 °C without waiting; helps from 0.25 °C)",
     ]);
   });
 
@@ -282,8 +282,8 @@ describe.each(LANGUAGES)("the plugin's own thresholds for the zone (%s)", (langu
     expect(card.limits).toEqual([
       pl ? "Zapotrzebowanie: 40% (prosi od 90%, przestaje poniżej 15%)" : "Demand: 40% (asks from 90%, until below 15%)",
       pl
-        ? "0,8 °C poniżej temperatury zadanej (prosi od 0,5 °C po 15 min)"
-        : "0.8 °C below its setpoint (asks from 0.5 °C after 15 min)",
+        ? "0,8 °C poniżej temperatury zadanej (prosi od 0,5 °C po 15 min, od 2 °C bez czekania)"
+        : "0.8 °C below its setpoint (asks from 0.5 °C after 15 min, from 2 °C without waiting)",
     ]);
   });
 
@@ -291,13 +291,15 @@ describe.each(LANGUAGES)("the plugin's own thresholds for the zone (%s)", (langu
     const card = zone("heat-fahrenheit", "Living room", {}, language);
     expect(card.limits[1]).toBe(
       pl
-        ? "1,8 °F poniżej temperatury zadanej (prosi od 0,54 °F po 10 min; pomaga od 0,45 °F)"
-        : "1.8 °F below its setpoint (asks from 0.54 °F after 10 min; helps from 0.45 °F)",
+        ? "1,8 °F poniżej temperatury zadanej (prosi od 0,54 °F po 10 min, od 3,6 °F bez czekania; pomaga od 0,45 °F)"
+        : "1.8 °F below its setpoint (asks from 0.54 °F after 10 min, from 3.6 °F without waiting; helps from 0.45 °F)",
     );
   });
 
   it("at or above its setpoint: at its setpoint, the bracket kept", () => {
-    const bracket = pl ? "(prosi od 0,3 °C po 10 min; pomaga od 0,25 °C)" : "(asks from 0.3 °C after 10 min; helps from 0.25 °C)";
+    const bracket = pl
+      ? "(prosi od 0,3 °C po 10 min, od 2 °C bez czekania; pomaga od 0,25 °C)"
+      : "(asks from 0.3 °C after 10 min, from 2 °C without waiting; helps from 0.25 °C)";
     const at = pl ? "Ma tyle, ile ustawiono" : "At its setpoint";
     for (const shortfall of [0, -0.4]) {
       const card = zone("idle-no-requests", "Living room", { shortfall }, language);
@@ -310,8 +312,8 @@ describe.each(LANGUAGES)("the plugin's own thresholds for the zone (%s)", (langu
     expect(card.limits).toEqual([
       pl ? "Zapotrzebowanie: — (prosi od 95%, przestaje poniżej 10%)" : "Demand: — (asks from 95%, until below 10%)",
       pl
-        ? "— poniżej temperatury zadanej (prosi od 0,3 °C po 10 min; pomaga od 0,25 °C)"
-        : "— below its setpoint (asks from 0.3 °C after 10 min; helps from 0.25 °C)",
+        ? "— poniżej temperatury zadanej (prosi od 0,3 °C po 10 min, od 2 °C bez czekania; pomaga od 0,25 °C)"
+        : "— below its setpoint (asks from 0.3 °C after 10 min, from 2 °C without waiting; helps from 0.25 °C)",
     ]);
   });
 
@@ -468,7 +470,7 @@ describe.each(LANGUAGES)("the role `opening` and a role this page does not know 
   });
 
   it("the known roles never get the general text", () => {
-    for (const role of ["counted", "power_only", "closed", "opening", "opening_unknown", "quiet"]) {
+    for (const role of ["counted", "power_only", "closed", "opening", "opening_unknown", "joins", "quiet"]) {
       for (const state of ["none", "partial", "full"]) {
         const card = zone("heat-requests", "Living room", { role, state }, language);
         expect(card.head.text, `${role} ${state}`).not.toBe(say(UNKNOWN));
@@ -481,5 +483,143 @@ describe.each(LANGUAGES)("the role `opening` and a role this page does not know 
     expect(unreadable.head.text).toBe(say({ en: "Not known now", pl: "Teraz nie wiadomo" }));
     const skipped = zone("heat-requests", "Living room", { role: "from_the_future", state: "skipped", blocked: "zone_off" }, language);
     expect(skipped.head.text).toBe(say({ en: "No: the zone is off", pl: "Nie: strefa jest wyłączona" }));
+  });
+});
+
+describe.each(LANGUAGES)("the role `joins`: a zone held back by its switch (%s)", (language) => {
+  const say = (words: Words) => words[language];
+  const JOINS: Words = {
+    en: "Asks, but may not call the boiler alone now: counts once a zone that may call asks too",
+    pl: "Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi też strefa, która może",
+  };
+  const UNKNOWN: Words = { en: "This page does not know how this zone counts", pl: "Ta strona nie wie, jak liczy się ta strefa" };
+
+  it("says it asks, may not call the boiler alone now, and counts once a zone that may call asks too, with its rule", () => {
+    const card = zone("idle-only-joining", "Attic", {}, language);
+    expect(card.head.text).toBe(say(JOINS));
+    expect(card.head.tone).toBe("idle");
+    expect(card.why).toEqual([say({ en: "Below its setpoint for long", pl: "Długo poniżej temperatury zadanej" })]);
+    expect(card.limits).toHaveLength(2);
+    expect(card.note).toBeNull();
+    const demand = zone("idle-only-joining", "Study", {}, language);
+    expect(demand.head.text).toBe(say(JOINS));
+    expect(demand.why).toEqual([say({ en: "High demand", pl: "Wysokie zapotrzebowanie" })]);
+  });
+
+  it("is the general text for neither a zone that asks and counts, nor an unknown role", () => {
+    expect(say(JOINS)).not.toBe(say(UNKNOWN));
+    const joins = zone("idle-only-joining", "Attic", {}, language).head.text;
+    expect(joins).not.toBe(zone("heat-requests", "Living room", {}, language).head.text);
+    expect(joins).not.toBe(zone("idle-opening", "Living room", {}, language).head.text);
+    expect(joins).not.toBe(zone("idle-only-joining", "Attic", { role: "from_the_future" }, language).head.text);
+  });
+
+  it("keeps the grey line where the plugin does not decide", () => {
+    expect(zone("idle-only-joining", "Attic", {}, language, { control: "taken" }).note).not.toBeNull();
+  });
+
+  it("is not told to count double, whatever the zone's own tick says", () => {
+    const text = textsOf(zone("idle-only-joining", "Attic", { alone: true }, language)).join(" ");
+    expect(text).not.toMatch(/double|podwójnie/);
+  });
+
+  it("a zone that cannot be read or is skipped is worded before the role", () => {
+    const unreadable = zone("idle-only-joining", "Attic", { state: null, role: "unreadable" }, language);
+    expect(unreadable.head.text).toBe(say({ en: "Not known now", pl: "Teraz nie wiadomo" }));
+    const skipped = zone("idle-only-joining", "Attic", { state: "skipped", blocked: "zone_off" }, language);
+    expect(skipped.head.text).toBe(say({ en: "No: the zone is off", pl: "Nie: strefa jest wyłączona" }));
+    const stateless = zone("idle-only-joining", "Attic", { state: null }, language);
+    expect(stateless.head.text).toBe(say({ en: "Not known now", pl: "Teraz nie wiadomo" }));
+  });
+
+  it("a zone with no name is found by its id and worded as any other", () => {
+    const rows = answerOf("idle-only-joining")["zones"] as Record<string, unknown>[];
+    Object.assign(rows[1] as object, { title: "" });
+    const card = zoneById("idle-only-joining", "entry-attic", language, { zones: rows });
+    expect(card.head.text).toBe(say(JOINS));
+  });
+
+  it("the last check failed: not known now, whatever the role", () => {
+    const card = zone("idle-only-joining", "Attic", {}, language, { reason: "evaluation_failed" });
+    expect(card.head.text).toBe(say({ en: "Not known now: the last check failed", pl: "Teraz nie wiadomo: ostatnie sprawdzenie się nie udało" }));
+  });
+
+  it("a role of nearly the same name is the general text, never the held-back text", () => {
+    for (const role of ["join", "joining", "Joins", " joins", "joins ", ""]) {
+      const card = zone("idle-only-joining", "Attic", { role }, language);
+      expect(card.head.text, role).toBe(say(UNKNOWN));
+    }
+  });
+});
+
+describe.each(LANGUAGES)("the very cold level in the thresholds (%s)", (language) => {
+  const pl = language === "pl";
+  const bracket = (level: string, partial = true): string => {
+    const wait = pl ? `prosi od 0,3 °C po 10 min, od ${level} bez czekania` : `asks from 0.3 °C after 10 min, from ${level} without waiting`;
+    return partial ? `(${wait}; ${pl ? "pomaga od 0,25 °C" : "helps from 0.25 °C"})` : `(${wait})`;
+  };
+
+  it("is named after the wait, in degrees Celsius", () => {
+    const card = zone("heat-requests", "Living room", {}, language);
+    expect(card.limits[1]).toContain(bracket("2 °C"));
+  });
+
+  it("is named without the partial help when partial requests are off", () => {
+    const limits = { ...(answerOf("heat-requests")["limits"] as object), partial_on: null };
+    const card = zone("heat-requests", "Living room", {}, language, { limits });
+    expect(card.limits[1]).toBe(`${pl ? "1,2 °C poniżej temperatury zadanej" : "1.2 °C below its setpoint"} ${pl ? "(prosi od 0,3 °C po 10 min, od 2 °C bez czekania)" : "(asks from 0.3 °C after 10 min, from 2 °C without waiting)"}`);
+  });
+
+  it("is named in degrees Fahrenheit as a difference: 3.6, not 2 and not 35.6", () => {
+    const card = zone("heat-fahrenheit", "Living room", {}, language);
+    expect(card.limits[1]).toContain(
+      pl
+        ? "(prosi od 0,54 °F po 10 min, od 3,6 °F bez czekania; pomaga od 0,45 °F)"
+        : "(asks from 0.54 °F after 10 min, from 3.6 °F without waiting; helps from 0.45 °F)",
+    );
+    expect(card.limits[1]).not.toMatch(/35[.,]6|[^.,\d]2 °F/);
+  });
+
+  it("follows the answer's figure, not a number of the page", () => {
+    for (const [value, shown] of [[2.5, "2,5"], [1.75, "1,75"], [4, "4"]] as const) {
+      const limits = { ...(answerOf("heat-requests")["limits"] as object), very_cold_on: value };
+      const card = zone("heat-requests", "Living room", {}, language, { limits });
+      expect(card.limits[1], String(value)).toContain(`${pl ? shown : shown.replace(",", ".")} °C ${pl ? "bez czekania" : "without waiting"}`);
+    }
+  });
+
+  it("is the same line at its setpoint, and with the shortfall not known", () => {
+    for (const change of [{ shortfall: 0 }, { shortfall: null }]) {
+      const card = zone("idle-no-requests", "Living room", change, language);
+      expect(card.limits[1]).toContain(bracket("2 °C"));
+    }
+  });
+
+  it.each<[string, unknown]>([
+    ["null", null],
+    ["not a number", Number.NaN],
+    ["infinity", Number.POSITIVE_INFINITY],
+    ["a text", "2.0"],
+    ["a list", [2]],
+    ["a flag", true],
+  ])("a level that is %s is a dash, the rest of the line kept, never nonsense", (_label, level) => {
+    const limits = { ...(answerOf("heat-requests")["limits"] as object), very_cold_on: level };
+    const card = zone("heat-requests", "Living room", {}, language, { limits });
+    expect(card.limits[1]).toBe(
+      pl
+        ? "1,2 °C poniżej temperatury zadanej (prosi od 0,3 °C po 10 min, od — bez czekania; pomaga od 0,25 °C)"
+        : "1.2 °C below its setpoint (asks from 0.3 °C after 10 min, from — without waiting; helps from 0.25 °C)",
+    );
+    for (const text of card.limits) expect(text).not.toMatch(/NaN|null|undefined|Infinity|\{/);
+  });
+
+  it("a level missing from an older answer is a dash too, and the rest of the answer is drawn", () => {
+    const limits = { ...(answerOf("heat-requests")["limits"] as Record<string, unknown>) };
+    delete limits["very_cold_on"];
+    const card = zone("heat-requests", "Living room", {}, language, { limits });
+    expect(card.head.text).toBe(pl ? "Tak, prosi o ciepło" : "Yes, it asks for heat");
+    expect(card.limits[0]).toBe(pl ? "Zapotrzebowanie: 97% (prosi od 95%, przestaje poniżej 10%)" : "Demand: 97% (asks from 95%, until below 10%)");
+    expect(card.limits[1]).toContain(pl ? "od — bez czekania" : "from — without waiting");
+    expect(card.limits[1]).not.toMatch(/NaN|null|undefined|\{/);
   });
 });
