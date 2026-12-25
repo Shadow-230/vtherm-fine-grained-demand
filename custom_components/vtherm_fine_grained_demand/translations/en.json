@@ -176,7 +176,7 @@
               "no_clock": "No usable clock",
               "bad_params": "The settings cannot be used",
               "opening_unknown": "Whether the asking zones are open is not known",
-              "starting": "Starting: waiting until every zone is known, or a valve is still opening",
+              "starting": "Starting: waiting until every zone is known",
               "resuming": "Waiting a moment after data came back",
               "evaluation_failed": "The plugin's last check failed"
             }

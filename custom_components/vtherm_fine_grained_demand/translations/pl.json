@@ -176,7 +176,7 @@
               "no_clock": "Brak zegara, którego można użyć",
               "bad_params": "Ustawień nie da się użyć",
               "opening_unknown": "Nie wiadomo, czy strefy, które proszą o ciepło, są otwarte",
-              "starting": "Start: wtyczka czeka, aż każda strefa się zgłosi albo zawór się otworzy",
+              "starting": "Start: wtyczka czeka, aż każda strefa się zgłosi",
               "resuming": "Chwila oczekiwania po powrocie danych",
               "evaluation_failed": "Ostatnie sprawdzenie wtyczki nie powiodło się"
             }
