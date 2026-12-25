@@ -9,9 +9,8 @@ Decides when the boiler heats, zone by zone, for [Versatile Thermostat][vt].
 
 [Polski](README.pl.md)
 
-> **Status: in development — nothing to install yet.** No version has been released. The first
-> beta will only observe: it will show what it would decide beside what Versatile Thermostat did,
-> and control nothing.
+> **Status: in development.** The plugin only observes: it shows what it would decide beside what
+> Versatile Thermostat did, and controls nothing.
 
 ## What it is for
 
@@ -49,9 +48,18 @@ runs only when a zone really takes heat.
 
 ## Installation
 
-Not yet: the first beta will be published as a GitHub pre-release and installed through HACS as a
-custom repository. It will need Home Assistant 2026.11.0 or newer and Versatile Thermostat with
-its central boiler configured.
+The plugin is installed from its [releases](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases);
+while that page is empty, there is nothing to install. It needs Home Assistant 2026.11.0 or newer
+and Versatile Thermostat with its central boiler configured.
+
+- Through HACS, as a custom repository. Betas and release candidates are listed only with HACS's
+  switch for pre-releases on for this repository.
+- Pick a release, not the branch `main`: the branch has no zip file, and the download stops with an
+  error.
+- By hand: unpack `vtherm_fine_grained_demand.zip` from a release into
+  `custom_components/vtherm_fine_grained_demand/`, then restart Home Assistant.
+
+The steps are in the [user guide](docs/en/user-guide.md#installation).
 
 ## Documentation
 

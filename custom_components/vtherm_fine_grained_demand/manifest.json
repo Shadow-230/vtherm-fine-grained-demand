@@ -20,5 +20,5 @@
     "vtherm_api>=0.14.1"
   ],
   "single_config_entry": true,
-  "version": "0.1.0"
+  "version": "0.0.0"
 }

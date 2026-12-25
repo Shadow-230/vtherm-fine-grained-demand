@@ -46,10 +46,21 @@ niżej).
 
 ## Instalacja
 
-Wydania jeszcze nie ma. Gdy pierwsza beta zostanie opublikowana, zainstalujesz ją przez HACS jako
-repozytorium własne. Potrzebuje Home Assistant 2026.11.0 lub nowszego oraz Versatile Thermostat ze
-skonfigurowanym kotłem centralnym. Po instalacji wejdź na stronę integracji i wybierz „Dodaj
-integrację”.
+Wtyczkę instaluje się z jej wydań, wymienionych na
+[stronie wydań](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases). Dopóki ta
+strona jest pusta, nie ma czego instalować. Wtyczka potrzebuje Home Assistant 2026.11.0 lub
+nowszego oraz Versatile Thermostat ze skonfigurowanym kotłem centralnym.
+
+Wybierz wydanie, a nie gałąź `main`. Gałąź nie ma pliku zip, więc pobieranie kończy się błędem.
+
+- **Przez HACS:** dodaj to repozytorium jako repozytorium własne, typu „Integration”, potem pobierz
+  wydanie. Wersje beta i kandydaci na wydanie są na liście tylko wtedy, gdy w HACS jest włączony
+  przełącznik wersji testowych dla tego repozytorium. Potem uruchom Home Assistant ponownie.
+- **Ręcznie:** pobierz z wydania plik `vtherm_fine_grained_demand.zip`. Rozpakuj go do
+  `custom_components/vtherm_fine_grained_demand/` w folderze konfiguracji Home Assistanta, potem
+  uruchom Home Assistant ponownie.
+
+Po ponownym uruchomieniu wejdź na stronę integracji i wybierz „Dodaj integrację”.
 
 ## Ustawienia
 
