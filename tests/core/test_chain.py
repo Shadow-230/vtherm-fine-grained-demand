@@ -235,15 +235,20 @@ def test_a_wide_open_valve_that_never_warms_the_zone_keeps_the_call_all_the_time
     assert all(step.decision.reason is HouseReason.REQUESTS for step in steps)
 
 
-def test_a_big_shortfall_at_a_shut_valve_is_served_after_the_wait_and_then_released() -> None:
+def test_a_big_shortfall_at_a_shut_valve_is_served_at_once_and_then_released() -> None:
+    """Plan I §3: 3 K short is past grade 2 (1 K for 5 minutes at the pinned draft): it asks fully
+    at minute 5, not after the bounded wait's 20 minutes, and is released as the wait is."""
     steps = run([*warm_zones(), Zone(18.0, 21.0, 0.0)], 180, gain=0.05)
     heating = heat_steps(steps)
-    assert heating[0] == 20
-    assert heating == list(range(20, heating[-1] + 1))
+    assert heating[0] == 5
+    assert heating == list(range(5, heating[-1] + 1))
     assert steps[-1].decision.outcome is Outcome.IDLE
-    # the grade (information) never became a request on its own: 3 K short at minute 5
+    # nothing asked before the 300 s of grade 2; then fully, as "very cold", not the half of the
+    # moderate shortfall that is due at the same minute
+    assert steps[4].results[-1].request == 0.0
     assert steps[5].results[-1].grade == 3
-    assert steps[5].results[-1].request == 0.5
+    assert (steps[5].results[-1].request, steps[5].results[-1].reason) == (1.0, Reason.VERY_COLD)
+    assert steps[5].decision.reason is HouseReason.REQUESTS
 
 
 # -- a small switch zone: counted in its relay's ON phase -------------------------------------
@@ -570,13 +575,17 @@ def test_an_opening_unknown_for_two_minutes_of_every_150_seconds_never_calls() -
 
 
 def test_without_any_persistence_the_same_gaps_would_restart_the_wait() -> None:
-    """The contrast: a zone whose data flap every four minutes would never be served."""
+    """The contrast: a zone whose data flap every four minutes is never served by the wait; only
+    once the gaps stop and it is 1 K short for 300 s does the very cold rule (plan I §3) ask."""
     gaps = {180.0, 420.0, 660.0, 900.0, 1140.0}
     cold = Zone(20.2, 21.0, 0.17, fresh=lambda now: now not in gaps)
     steps = run(
         [*warm_zones(), cold], 39, gain=0.03, loss=0.01, zone_params=replace(ZONE, persist_s=0.0)
     )
-    assert heat_steps(steps) == []
+    cold_results = [step.results[-1] for step in steps]
+    assert all(result.reason is not Reason.WAITED for result in cold_results)
+    assert heat_steps(steps)[0] >= 25  # 1 K short from minute 20, held 300 s
+    assert {result.reason for result in cold_results if result.request == 1.0} == {Reason.VERY_COLD}
 
 
 # -- a zone's data gone (VT's own state is no input of the house any more, G §4.6) --------------

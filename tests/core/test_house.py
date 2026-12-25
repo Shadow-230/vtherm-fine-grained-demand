@@ -69,8 +69,10 @@ def zone(
     readable: object = True,
     reason: object = Reason.NONE,
     opening: object = False,
+    may_call: object = True,
 ) -> ZoneCall:
-    """One zone as the house sees it: open and known by default, its valve not just opened."""
+    """One zone as the house sees it: open and known by default, its valve not just opened, free
+    to call by itself."""
     return ZoneCall(
         request=request,
         weight=weight,
@@ -81,6 +83,7 @@ def zone(
         power_w=power_w,
         reason=reason,
         opening=opening,
+        may_call=may_call,
     )
 
 
@@ -124,30 +127,34 @@ def roles(decision: Decision) -> list[Role]:
 # -- the contract's names ----------------------------------------------------------------------
 
 
-def test_the_reasons_are_exactly_the_ten_of_the_contract() -> None:
+def test_the_reasons_are_exactly_the_eleven_of_the_contract() -> None:
     """G: ``STARTING``, ``RESUMING``, ``VT_STOPPED`` and ``VT_UNKNOWN`` are gone; §17.3 adds
-    ``TOO_WEAK``. The order the contract leaves open: compared as a set."""
+    ``TOO_WEAK``; plan I §5.2 adds ``ONLY_JOINING``. The order the contract leaves open:
+    compared as a set."""
     assert {reason.value for reason in HouseReason} == {
         "requests",
         "held",
         "power",
         "no_requests",
         "too_weak",
+        "only_joining",
         "no_opening",
         "no_zone_data",
         "no_clock",
         "bad_params",
         "opening_unknown",
     }
-    assert len(HouseReason) == 10
+    assert len(HouseReason) == 11
     assert HouseReason.TOO_WEAK == "too_weak"
+    assert HouseReason.ONLY_JOINING == "only_joining"
     assert [outcome.value for outcome in Outcome] == ["heat", "idle", "defer"]
     for gone in ("STARTING", "RESUMING", "VT_STOPPED", "VT_UNKNOWN"):
         assert not hasattr(HouseReason, gone)
 
 
-def test_the_roles_are_exactly_the_seven_of_the_contract() -> None:
-    """§17.4 adds ``OPENING``; the order is left open: compared as a set."""
+def test_the_roles_are_exactly_the_eight_of_the_contract() -> None:
+    """§17.4 adds ``OPENING``; plan I §5.2 adds ``JOINS``; the order is left open: compared as a
+    set."""
     assert {role.value for role in Role} == {
         "counted",
         "power_only",
@@ -155,10 +162,12 @@ def test_the_roles_are_exactly_the_seven_of_the_contract() -> None:
         "opening",
         "opening_unknown",
         "quiet",
+        "joins",
         "unreadable",
     }
-    assert len(Role) == 7
+    assert len(Role) == 8
     assert Role.OPENING == "opening"
+    assert Role.JOINS == "joins"
 
 
 def test_the_call_the_input_the_state_and_the_decision_have_the_contracts_fields() -> None:
@@ -172,8 +181,10 @@ def test_the_call_the_input_the_state_and_the_decision_have_the_contracts_fields
         "power_w",
         "reason",
         "opening",
+        "may_call",  # plan I §5.2: the new last field
     ]
     assert ZoneCall(1.0, 1.0, True, True, True, 0.0, None, Reason.NONE).opening is False
+    assert ZoneCall(1.0, 1.0, True, True, True, 0.0, None, Reason.NONE).may_call is True
     assert [f.name for f in dataclasses.fields(HouseInput)] == ["zones"]
     assert [f.name for f in dataclasses.fields(HouseState)] == [
         "heating",
@@ -212,7 +223,7 @@ def test_the_gate_and_the_resume_delay_are_gone() -> None:
     with pytest.raises(TypeError):
         HouseInput(zones=(), heating_allowed=True)  # type: ignore[call-arg]
     with pytest.raises(TypeError):
-        ZoneCall(1.0, 1.0, True, True, True, 0.0, None, Reason.NONE, False, True)  # type: ignore[call-arg]
+        ZoneCall(1.0, 1.0, True, True, True, 0.0, None, Reason.NONE, False, True, True)  # type: ignore[call-arg]
 
 
 def test_a_share_is_frozen() -> None:

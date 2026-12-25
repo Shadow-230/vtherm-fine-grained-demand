@@ -132,11 +132,13 @@ def test_the_blocks_are_exactly_the_six_of_the_contract() -> None:
     ]
 
 
-def test_the_reasons_are_exactly_the_five_of_the_contract() -> None:
+def test_the_reasons_are_exactly_the_six_of_the_contract() -> None:
+    """Plan I §5.1: ``VERY_COLD`` is new, after ``WAITED``."""
     assert [reason.value for reason in Reason] == [
         "none",
         "demand",
         "waited",
+        "very_cold",
         "lasting_demand",
         "partial_shortfall",
     ]
@@ -169,8 +171,11 @@ def test_the_input_result_and_state_have_the_contracts_fields_in_order() -> None
     ]
     names = [f.name for f in dataclasses.fields(ZoneState)]
     assert "seen" in names  # G: where it stands is the contract's choice
-    assert names[-1] == "opening_unknown_since"  # §16.2: the new last field
-    assert [name for name in names if name not in ("seen", "opening_unknown_since")] == [
+    assert names[-1] == "very_cold"  # plan I §5.1: the new last field
+    assert names[-2] == "opening_unknown_since"  # §16.2: the one before it
+    assert [
+        name for name in names if name not in ("seen", "opening_unknown_since", "very_cold")
+    ] == [
         "requesting",
         "cold_since",
         "dip_since",
@@ -1554,7 +1559,9 @@ def test_wrong_parameters_or_clock_add_no_power() -> None:
 # -- the shortfall grades (information only) -----------------------------------------------------
 
 
-def test_a_large_shortfall_held_five_minutes_is_grade_two_then_three_and_asks_half() -> None:
+def test_a_large_shortfall_held_five_minutes_is_grade_two_then_three_and_grade_two_asks() -> None:
+    """Plan I §3: grade 2 (1 K held 300 s at the pinned draft) asks fully, as "very cold"; grade 3
+    adds nothing to the request."""
     results = run(
         [
             (0.0, reading(current=19.9)),
@@ -1564,19 +1571,32 @@ def test_a_large_shortfall_held_five_minutes_is_grade_two_then_three_and_asks_ha
         ]
     )
     assert [r.grade for r in results] == [0, 2, 2, 3]
-    # the grade informs; the request is the moderate shortfall's half
-    assert asks(results) == [0.0, 0.5, 0.5, 0.5]
-    assert results[1].reason is Reason.PARTIAL_SHORTFALL
+    assert asks(results) == [0.0, 1.0, 1.0, 1.0]
+    assert [r.reason for r in results] == [
+        Reason.NONE,
+        Reason.VERY_COLD,
+        Reason.VERY_COLD,
+        Reason.VERY_COLD,
+    ]
 
 
-def test_a_grade_is_never_a_request() -> None:
+def test_grade_three_is_never_a_request_by_itself() -> None:
+    """Grade 3 stays information (plan I §5.1): with it out of reach, every request and reason
+    is the same; the full request comes from grade 2's shortfall, at its own 300 s."""
     results = run(series(1500, lambda t: reading(current=18.5)))
     assert all(r.grade in (0, 2, 3) for r in results)
     assert results[5].grade == 3
     assert all(r.request in (0.0, 0.5, 1.0) for r in results)
-    assert results[5].request == 0.5
-    assert results[20].request == 1.0  # the bounded wait, at 1200 s
-    assert results[20].grade == 3
+    assert results[4].request == 0.0
+    assert results[4].grade == 0
+    assert (results[5].request, results[5].reason) == (1.0, Reason.VERY_COLD)
+    assert (results[20].request, results[20].reason) == (1.0, Reason.VERY_COLD)
+    without_three = run(
+        series(1500, lambda t: reading(current=18.5)), replace(P, level3_shortfall_k=5.0)
+    )
+    assert all(r.grade in (0, 2) for r in without_three)
+    assert asks(without_three) == asks(results)
+    assert [r.reason for r in without_three] == [r.reason for r in results]
 
 
 def test_a_shortfall_of_half_a_kelvin_is_no_grade() -> None:
