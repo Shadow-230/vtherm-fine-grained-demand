@@ -1,9 +1,9 @@
-"""The heat call: whether the plugin would heat now.
+"""The heat call: the plugin's answer to Versatile Thermostat (VT) about the boiler.
 
-On: the plugin would heat; off: it would not; unknown: it does not judge now and Versatile
-Thermostat decides. It is an observation, not a control signal (E3-32): in this version the
-plugin sends nothing, and VT sends the boiler's commands. Its attributes say why, set VT's boiler
-beside it, and name the zones asking with the rule of each (``entity.heat_call_attributes``).
+On: heat; off: no heat; unknown: the plugin does not work now and VT's thresholds decide. It is
+what VT gets when it asks, not a control signal to act on (E3-32): VT sends the boiler's commands.
+Its attributes say why, whether VT follows, what VT's thresholds said at its last question, and
+name the zones asking with the rule of each (``entity.heat_call_attributes``).
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ async def async_setup_entry(
 
 
 class HeatCallSensor(FgdEntity, BinarySensorEntity):
-    """Whether the plugin would heat: unknown while it lets VT decide."""
+    """The plugin's answer: unknown while it does not work and VT's thresholds decide."""
 
     def __init__(self, runtime: FgdRuntime, entry: FgdConfigEntry) -> None:
         super().__init__(runtime, entry, HEAT_CALL)
@@ -57,6 +57,12 @@ class HeatCallSensor(FgdEntity, BinarySensorEntity):
         snapshot = self.runtime.snapshot
         if snapshot is None:
             return None
+        runtime = self.runtime
         return heat_call_attributes(
-            snapshot, self.runtime.answer, self.runtime.failed, self.runtime.settings
+            snapshot,
+            runtime.answer,
+            runtime.failed,
+            runtime.settings,
+            runtime.control,
+            runtime.blind,
         )

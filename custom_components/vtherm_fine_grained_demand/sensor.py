@@ -1,17 +1,19 @@
 """The sensors: the agreement with VT, the minutes the two differed, and each zone's request.
 
-- **Agreement with VT** (an enum): agree, VT heats needlessly, a zone waits, or not compared —
-  with the time the current state began.
-- **Two minute counters**: the minutes VT's boiler heated while the plugin would not, and those
-  the plugin would have heated while VT's boiler was off; each with its number of spells and the
-  time counting began. A total with ``last_reset`` = that time (E3-21), so Home Assistant's
+- **Agreement with VT's rule** (an enum): agree, VT's rule says heat and the plugin does not, the
+  plugin says heat and VT's rule does not, or not compared — with the time the current state began.
+  VT's rule is what its thresholds decide, as VT says at each question; it is compared only where
+  VT asks.
+- **Two minute counters**: the minutes VT's rule said heat while the plugin did not, and those the
+  plugin said heat while VT's rule did not; each with its number of spells and the time counting
+  began. A total with ``last_reset`` = that time (E3-21), so Home Assistant's
   statistics give the daily and weekly sums, and a total restored a little lower after a crash is
   not read as a meter reset.
 - **One request sensor per counted zone** (diagnostic): none, partial, full or skipped, and why.
   Added when VT's central boiler starts counting a zone, removed when it stops (its registry
   entry stays, so the same entity comes back when the zone is counted again).
 
-The plugin observes only (plan-0.1, O2): nothing here is sent anywhere.
+These sensors only show; the answer VT gets is the heat call's.
 """
 
 from __future__ import annotations
@@ -68,7 +70,7 @@ async def async_setup_entry(
 
 
 class AgreementSensor(FgdEntity, SensorEntity):
-    """The plugin's answer beside VT's boiler; not compared while the last evaluation failed."""
+    """The plugin's answer beside VT's rule; not compared while the last evaluation failed."""
 
     _attr_device_class = SensorDeviceClass.ENUM
 

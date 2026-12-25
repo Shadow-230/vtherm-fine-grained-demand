@@ -25,6 +25,7 @@ from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
 from vtherm_api.central_boiler import CentralBoilerDecisionRequest
 from vtherm_api.vtherm_api import VThermAPI
@@ -84,8 +85,10 @@ class FakeRuntime:
     """A plain stand-in for a thermostat's runtime view.
 
     Every property is a settable attribute; set an ``Exception`` instance and reading it raises
-    it. ``last_temperature_measure`` and ``underlying_diagnostics`` are optional capabilities and
-    start absent (the attribute does not exist) until set.
+    it. ``last_temperature_measure`` starts present and fresh (an aware time, the clock's now at
+    the construction): the plugin needs it, and a thermostat without it is a read error; a test sets
+    ``ABSENT`` to show that. ``underlying_diagnostics`` is an optional capability and starts absent
+    (the attribute does not exist) until set.
     """
 
     unique_id = _Settable("z1")
@@ -102,12 +105,13 @@ class FakeRuntime:
     cycle_min = _Settable(10)
     is_device_active = _Settable(False)
     valve_diagnostics = _Settable(())
-    last_temperature_measure = _Settable(ABSENT)
+    last_temperature_measure = _Settable()
     underlying_diagnostics = _Settable(ABSENT)
 
     def __init__(self, hass: HomeAssistant, **values: Any) -> None:
         self.hass = hass
         self.entry_infos = {}
+        self.last_temperature_measure = dt_util.utcnow()
         for key, value in values.items():
             if not hasattr(type(self), key):
                 raise AttributeError(f"FakeRuntime has no property {key!r}")

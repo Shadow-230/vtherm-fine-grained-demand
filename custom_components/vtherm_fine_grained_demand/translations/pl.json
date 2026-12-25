@@ -6,19 +6,19 @@
     "step": {
       "general": {
         "title": "Ogólne",
-        "description": "Wybierz poziom szczegółowości. Na razie wtyczka tylko obserwuje: wylicza, kiedy kocioł powinien grzać, i nie wysyła niczego do Versatile Thermostat ani do kotła.",
+        "description": "Wybierz poziom szczegółowości.",
         "data": {
           "level": "Poziom szczegółowości",
           "restore_defaults": "Przywróć ustawienia zaawansowane do domyślnych"
         },
         "data_description": {
-          "level": "Prosty pokazuje to, co najważniejsze; zaawansowany dodaje progi, histerezę, rozruch i nieaktualne dane. Poziom zmienia tylko to, co widzisz, nigdy sposób, w jaki wtyczka decyduje.",
+          "level": "Prosty pokazuje to, co najważniejsze; zaawansowany dodaje progi, histerezę i nieaktualne dane. Poziom zmienia tylko to, co widzisz, nigdy sposób, w jaki wtyczka decyduje.",
           "restore_defaults": "Zaznaczone: każde ustawienie zaawansowane wraca do domyślnego wtyczki; Strefy i Kiedy grzać zostają. Niezaznaczone: zmienione ustawienia zaawansowane działają dalej, także ukryte. Ryzyko: Twoje strojenie przepada."
         }
       },
       "menu": {
         "title": "VTherm Fine-Grained Demand",
-        "description": "Co wtyczka znajduje teraz w Versatile Thermostat:\n{checks}\n\nPrzejdź przez każdą część: po zatwierdzeniu wraca tutaj, a nic nie zostanie utworzone, dopóki nie wybierzesz „Utwórz”. Zamknięcie tego okna porzuca konfigurację. {state}",
+        "description": "Co wtyczka znajduje teraz w Versatile Thermostat:\n{checks}\n\n**Gdy wybierzesz „Utwórz”, wtyczka od razu zacznie decydować o kotle**, o ile ta wersja Versatile Thermostat potrafi ją zapytać. Czy potrafi i czy ustawione są obie komendy kotła, sprawdza się po „Utwórz” i pokazuje w Naprawach. Strefa bez aktualnych danych nie prosi o ciepło. Progi Versatile Thermostat decydują tylko wtedy, gdy wtyczka nie działa, także po jej wyłączeniu lub usunięciu: ustaw je na wartości, które są bezpieczne same w sobie.\n\nPrzejdź przez każdą część: po zatwierdzeniu wraca tutaj, a nic nie zostanie utworzone, dopóki nie wybierzesz „Utwórz”. Zamknięcie tego okna porzuca konfigurację. {state}",
         "menu_options": {
           "general": "Ogólne",
           "general_hidden": "Ogólne (działają ukryte ustawienia zaawansowane)",
@@ -34,7 +34,7 @@
         "description": "{state}\n\nKażda część po zatwierdzeniu wraca tutaj.",
         "menu_options": {
           "advanced_requests": "Żądania i histereza",
-          "advanced_call": "Wezwanie kotła i rozruch",
+          "advanced_call": "Wezwanie kotła",
           "advanced_stale": "Nieaktualne dane",
           "back": "Wstecz"
         }
@@ -100,21 +100,17 @@
         }
       },
       "advanced_call": {
-        "title": "Wezwanie kotła i rozruch",
-        "description": "Kiedy żądania stref wzywają kocioł i jak długo po starcie decyduje jeszcze Versatile Thermostat.",
+        "title": "Wezwanie kotła",
+        "description": "Kiedy żądania stref wzywają kocioł.",
         "data": {
           "call_on": "Wezwij kocioł od (żądań)",
           "call_off": "Wzywaj dalej powyżej (żądań)",
-          "call_persist_s": "Utrzymanie domu (s)",
-          "start_delay_min": "Opóźnienie startowe (min)",
-          "settle_max_min": "Najdłuższe ustalanie przy rozruchu (min)"
+          "call_persist_s": "Utrzymanie domu (s)"
         },
         "data_description": {
           "call_on": "Kocioł jest wzywany, gdy żądania stref sumują się do tej wartości: pełne żądanie liczy się 1, częściowe ½, podwójnie dla strefy, która może sama uruchomić kocioł. Wyżej: mniej wezwań; zimna strefa może czekać na inne.",
           "call_off": "Musi być niższe niż wartość powyżej. 0: wezwanie kończy się dopiero, gdy żadna otwarta strefa nie prosi; wyżej: wezwanie kończy się, choć niektóre strefy jeszcze proszą częściowo, więcej startów.",
-          "call_persist_s": "Jak długo zmiana kryterium mocy musi się utrzymać, tolerancja krótkiego okresu, którego wtyczka nie umie ocenić, i jak długo po nim ocenia, zanim znów odpowie. Krótko: odpowiedź może się przełączać w kółko; długo: Versatile Thermostat dłużej decyduje po takim okresie.",
-          "start_delay_min": "Po starcie Versatile Thermostat decyduje jeszcze tak długo, nawet gdy każda strefa się ustaliła. Wymaga utrzymania domu powyżej 0. Długo: odpowiedź wtyczki przychodzi później po każdym restarcie.",
-          "settle_max_min": "Każda strefa musi być znana przez jeden swój cykl, najwyżej tak długo, zanim wtyczka odpowie; do tego czasu decyduje Versatile Thermostat. 0: wtyczka odpowiada od razu, na strefach jeszcze nieznanych przez cykl — gdy będzie sterować kotłem, może to wstrzymać ciepło przy rozruchu; długo: Versatile Thermostat dłużej decyduje po restarcie."
+          "call_persist_s": "Jak długo zmiana kryterium mocy musi się utrzymać, zanim zostanie uwzględniona. Krótko: kryterium mocy może się włączać i wyłączać w kółko; długo: reaguje później. Nie służy do niczego innego."
         }
       },
       "advanced_stale": {
@@ -140,7 +136,6 @@
       "stale_default_above_max": "Nie może przekraczać najdłuższego wieku.",
       "power_off_without_on": "Podaj też wartość startu albo zostaw obie puste (kryterium mocy wyłączone).",
       "power_on_too_low": "Za nisko, by zmieścić poniżej wartość stopu: podaj wyższy start albo obie wartości.",
-      "start_delay_needs_hold": "Przy utrzymaniu domu równym 0 opóźnienie startowe zaczynałoby się od nowa przy każdej przerwie: ustaw utrzymanie powyżej 0 albo opóźnienie na 0.",
       "restore_conflict": "Przywrócenie domyślnych ustawień zaawansowanych kłóciłoby się z Kiedy grzać: niedogrzanie zimnej strefy musi zostać powyżej domyślnego zwolnienia. Najpierw zmień go w Kiedy grzać albo zachowaj ustawienia zaawansowane.",
       "hidden_conflict": "Ustawienie zaawansowane, ukryte na tym poziomie, nie pasuje do pozostałych: wybierz poziom zaawansowany, by je poprawić, albo przywróć ustawienia zaawansowane do domyślnych."
     }
@@ -150,8 +145,8 @@
       "heat_call": {
         "name": "Wezwanie do grzania",
         "state": {
-          "on": "Grzałoby",
-          "off": "Nie grzałoby"
+          "on": "Grzać",
+          "off": "Nie grzać"
         },
         "state_attributes": {
           "answer": {
@@ -159,7 +154,7 @@
             "state": {
               "heat": "Grzać",
               "idle": "Nie grzać",
-              "defer": "Decyduje Versatile Thermostat"
+              "defer": "Decydują progi Versatile Thermostat"
             }
           },
           "reason": {
@@ -170,40 +165,36 @@
               "power": "Kryterium mocy",
               "no_requests": "Żadna strefa nie prosi o ciepło",
               "no_opening": "Strefy proszą o ciepło, ale żadna nie jest naprawdę otwarta",
-              "vt_stopped": "Versatile Thermostat jest zatrzymany albo jego tryb centralny jest wyłączony",
-              "vt_unknown": "Nie wiadomo, w jakim stanie jest Versatile Thermostat",
-              "no_zone_data": "Żadnej strefy nie da się odczytać",
+              "no_zone_data": "Żadnej strefy nie da się odczytać: nie grzać",
               "no_clock": "Brak zegara, którego można użyć",
               "bad_params": "Ustawień nie da się użyć",
-              "opening_unknown": "Nie wiadomo, czy strefy, które proszą o ciepło, są otwarte",
-              "starting": "Start: wtyczka czeka, aż każda strefa się zgłosi",
-              "resuming": "Chwila oczekiwania po powrocie danych",
-              "evaluation_failed": "Ostatnie sprawdzenie wtyczki nie powiodło się"
+              "opening_unknown": "Strefa prosi o ciepło, ale nie wiadomo, czy jest otwarta: nie grzać",
+              "evaluation_failed": "Ostatnie sprawdzenie wtyczki nie powiodło się",
+              "vt_not_readable": "Wtyczka nie może odczytać stref z Versatile Thermostat"
             }
           },
-          "mode": {
-            "name": "Tryb",
+          "control": {
+            "name": "Sterowanie",
             "state": {
-              "observe": "Tylko obserwacja (wtyczka nic nie wysyła)"
+              "active": "Versatile Thermostat słucha wtyczki",
+              "waiting": "Czekanie, aż Versatile Thermostat zapyta wtyczkę",
+              "unsupported": "Ten Versatile Thermostat nie umie zapytać wtyczki",
+              "taken": "W Versatile Thermostat decyduje inna wtyczka",
+              "not_configured": "Kocioł centralny w Versatile Thermostat nie jest ustawiony dla wtyczki"
+            }
+          },
+          "vt_thresholds": {
+            "name": "Co mówią progi Versatile Thermostat",
+            "state": {
+              "on": "Grzać",
+              "off": "Nie grzać"
             }
           },
           "vt_boiler": {
-            "name": "Kocioł w Versatile Thermostat",
+            "name": "Ostatnia komenda kotła w Versatile Thermostat",
             "state": {
               "on": "Włączony",
-              "off": "Wyłączony",
-              "unknown": "Nieznany",
-              "not_ready": "Niegotowy",
-              "unavailable": "Niedostępny",
-              "missing": "Nie znaleziono"
-            }
-          },
-          "vt_boiler_source": {
-            "name": "Stan kotła odczytany z",
-            "state": {
-              "found": "Czujnika kotła w Versatile Thermostat",
-              "picked": "Encji wybranej w naprawie",
-              "missing": "Nie wiadomo skąd (nie znaleziono)"
+              "off": "Wyłączony"
             }
           },
           "requests": {
@@ -234,11 +225,11 @@
     },
     "sensor": {
       "vt_agreement": {
-        "name": "Zgodność z Versatile Thermostat",
+        "name": "Zgodność z regułą Versatile Thermostat",
         "state": {
           "agree": "Zgodne",
-          "needless_call": "Versatile Thermostat grzeje, wtyczka by nie grzała",
-          "zone_waiting": "Wtyczka by grzała, Versatile Thermostat nie grzeje",
+          "needless_call": "Reguła Versatile Thermostat mówi grzać, wtyczka nie",
+          "zone_waiting": "Wtyczka mówi grzać, reguła Versatile Thermostat nie",
           "not_compared": "Nie porównano"
         },
         "state_attributes": {
@@ -248,7 +239,7 @@
         }
       },
       "needless_call_time": {
-        "name": "Czas grzania przez Versatile Thermostat, gdy wtyczka by nie grzała",
+        "name": "Czas, gdy reguła Versatile Thermostat mówiła grzać, a wtyczka nie",
         "state_attributes": {
           "spells": {
             "name": "Liczba przypadków"
@@ -259,7 +250,7 @@
         }
       },
       "zone_waiting_time": {
-        "name": "Czas czekania strefy, gdy wtyczka by grzała",
+        "name": "Czas, gdy wtyczka mówiła grzać, a reguła Versatile Thermostat nie",
         "state_attributes": {
           "spells": {
             "name": "Liczba przypadków"
@@ -338,9 +329,6 @@
           "waiting_since": {
             "name": "Czeka od"
           },
-          "settled": {
-            "name": "Znana od pełnego cyklu"
-          },
           "asking_share": {
             "name": "Udział czasu z pełnym zapotrzebowaniem (%)"
           },
@@ -362,54 +350,47 @@
   "issues": {
     "vt_missing": {
       "title": "Nie znaleziono Versatile Thermostat",
-      "description": "Wtyczka pracuje ze strefami i kotłem centralnym Versatile Thermostat, a Versatile Thermostat nie jest załadowany. Zainstaluj go lub włącz; do tego czasu wtyczka czeka i niczego nie rozstrzyga."
+      "description": "Wtyczka pracuje ze strefami i kotłem centralnym Versatile Thermostat, a Versatile Thermostat nie jest załadowany. Zainstaluj go lub włącz; wtyczka na niego czeka."
     },
     "vt_unsupported": {
       "title": "Versatile Thermostat nie pozwala wtyczce odczytać swoich stref",
-      "description": "Ta wersja Versatile Thermostat nie przyjmuje połączenia wtyczki z jego termostatami, więc żadnej strefy nie da się odczytać i wtyczka niczego nie rozstrzyga. Zaktualizuj Versatile Thermostat, a potem go przeładuj."
+      "description": "Ta wersja Versatile Thermostat nie przyjmuje połączenia wtyczki z jego termostatami, więc żadnej strefy nie da się odczytać i wtyczka nie może decydować: decydują progi Versatile Thermostat. Zaktualizuj Versatile Thermostat, a potem go przeładuj."
     },
-    "boiler_missing": {
-      "title": "Nie znaleziono czujnika kotła Versatile Thermostat",
-      "fix_flow": {
-        "step": {
-          "pick": {
-            "title": "Nie znaleziono czujnika kotła Versatile Thermostat",
-            "description": "Wtyczka porównuje swoją odpowiedź z tym, co robi kocioł centralny Versatile Thermostat, a własnego czujnika kotła Versatile Thermostat brakuje. Najlepiej: włącz kocioł centralny w konfiguracji centralnej Versatile Thermostat — jego czujnik wtedy się pojawi, a ta naprawa zniknie sama. Jeśli kotłem przełącza coś innego, wskaż tu encję, która pokazuje, kiedy kocioł grzeje (włączona/wyłączona). Wtyczka tylko ją odczytuje i raz uruchamia się ponownie, żeby jej użyć. Wybierz uważnie: w tej wersji działającego wyboru nie da się zmienić; czyści go dopiero usunięcie wtyczki. Jeśli wybrana encja zniknie albo przestanie podawać stan, ta naprawa wróci i pozwoli wybrać ponownie.",
-            "data": {
-              "entity_id": "Encja stanu kotła"
-            },
-            "data_description": {
-              "entity_id": "Jej stan musi być włączony, gdy kocioł grzeje, i wyłączony w pozostałym czasie. Ryzyko: zła encja psuje porównanie, nigdy ogrzewanie."
-            }
-          }
-        },
-        "error": {
-          "not_found": "Ta encja nie istnieje.",
-          "own_entity": "Wskaż encję kotła, nie jedną z encji tej wtyczki.",
-          "vt_sensor": "To własny czujnik kotła Versatile Thermostat, pozostawiony po wyłączeniu jego kotła centralnego: niczego nie pokazuje. Wskaż encję, która naprawdę pokazuje, kiedy kocioł grzeje.",
-          "not_there": "Ta encja nie ma bieżącego stanu (jest wyłączona albo nie dostarcza jej żadna integracja). Wskaż taką, która naprawdę jest."
-        },
-        "abort": {
-          "entry_missing": "Konfiguracja wtyczki nie jest załadowana; spróbuj ponownie, gdy będzie.",
-          "boiler_found": "Własny czujnik kotła Versatile Thermostat już jest: nie ma czego wybierać."
-        }
-      }
+    "control_unsupported": {
+      "title": "Versatile Thermostat nie słucha wtyczki",
+      "description": "Ta wersja Versatile Thermostat nie umie zapytać wtyczki o kocioł albo odrzuciła wtyczkę (zobacz dziennik). Wtyczka nie sięga więc do kotła, a decydują progi Versatile Thermostat. Zaktualizuj Versatile Thermostat. Gdy będzie zaktualizowany, wtyczka od razu zacznie decydować o kotle."
+    },
+    "control_taken": {
+      "title": "O kotle decyduje już inna wtyczka",
+      "description": "Versatile Thermostat pozwala decydować jednej wtyczce, a zarejestrowana jest {decider}. Zostaw jedną z nich, potem uruchom tę wtyczkę ponownie."
+    },
+    "boiler_left_on": {
+      "title": "Kocioł mógł zostać włączony",
+      "description": "Kocioł centralny w Versatile Thermostat został wyłączony, gdy kocioł pracował. Teraz nic go nie wyłączy: wyłącz go ręcznie. Ta wiadomość zniknie, gdy kocioł centralny w Versatile Thermostat znów zostanie włączony albo gdy Home Assistant się zrestartuje."
     },
     "boiler_not_configured": {
-      "title": "Kocioł centralny Versatile Thermostat nie ma polecenia",
-      "description": "Versatile Thermostat nie może przełączać kotła: w jego kotle centralnym nie ustawiono polecenia. Ustaw polecenia w konfiguracji centralnej Versatile Thermostat."
+      "title": "Kocioł centralny Versatile Thermostat nie współpracuje z wtyczką",
+      "description": "Versatile Thermostat nie pyta wtyczki albo nie może przełączać kotła. Sprawdź w Versatile Thermostat, czy jego kocioł centralny ma obie komendy, włączenia i wyłączenia, i czy żadna z encji kotła centralnego nie jest wyłączona. Potem przeładuj Versatile Thermostat."
     },
     "thresholds_zero": {
       "title": "Oba progi Versatile Thermostat są wyłączone",
-      "description": "Oba progi kotła centralnego Versatile Thermostat są wyłączone (aktywne urządzenia poniżej jednego, moc równa zero), więc nigdy sam nie uruchomi kotła — także gdy ta wtyczka milczy. Ustaw w Versatile Thermostat przynajmniej jeden próg na jeden lub więcej."
+      "description": "Oba progi kotła centralnego Versatile Thermostat są wyłączone. Gdy wtyczka nie działa, nie ma żadnego ogrzewania, także po jej wyłączeniu lub usunięciu. Ta naprawa może ustawić liczbę aktywnych urządzeń na jeden albo możesz sam ustawić próg w Versatile Thermostat.",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Ustaw liczbę aktywnych urządzeń",
+            "description": "Ustawia liczbę aktywnych urządzeń na jeden. Gdy wtyczka nie działa, Versatile Thermostat może wtedy uruchomić kocioł, gdy jakaś strefa grzeje."
+          }
+        },
+        "error": {
+          "thresholds_not_found": "Nie znaleziono liczby aktywnych urządzeń kotła centralnego Versatile Thermostat albo jest wyłączona. Ustaw próg w Versatile Thermostat samodzielnie.",
+          "thresholds_not_taken": "Versatile Thermostat nie przyjął nowej wartości. Spróbuj ponownie albo ustaw próg w Versatile Thermostat samodzielnie."
+        }
+      }
     },
     "no_zones": {
       "title": "Kocioł centralny Versatile Thermostat nie liczy żadnej strefy",
-      "description": "Żaden termostat nie jest zaznaczony dla kotła centralnego Versatile Thermostat, więc wtyczka nie ma strefy do obserwowania i niczego nie rozstrzyga. Zaznacz kocioł centralny w ustawieniach każdego termostatu strefy grzanej z kotła w Versatile Thermostat."
-    },
-    "start_waiting": {
-      "title": "Start trwa dłużej, niż powinien",
-      "description": "Dopóki każda strefa nie jest znana przez jeden swój cykl, wtyczka zostawia decyzję Versatile Thermostat. Te strefy nie są znane wystarczająco długo: {zones}. Sprawdź, czy ich termostaty i urządzenia są dostępne w Versatile Thermostat."
+      "description": "Żaden termostat nie jest zaznaczony dla kotła centralnego Versatile Thermostat, więc wtyczka nigdy nie prosi o ciepło. Zaznacz kocioł centralny w ustawieniach każdego termostatu strefy grzanej z kotła w Versatile Thermostat."
     },
     "settings_replaced": {
       "title": "Części ustawień nie dało się użyć",
@@ -459,19 +440,19 @@
     "step": {
       "general": {
         "title": "Ogólne",
-        "description": "Wybierz poziom szczegółowości. Na razie wtyczka tylko obserwuje: wylicza, kiedy kocioł powinien grzać, i nie wysyła niczego do Versatile Thermostat ani do kotła.",
+        "description": "Wybierz poziom szczegółowości.",
         "data": {
           "level": "Poziom szczegółowości",
           "restore_defaults": "Przywróć ustawienia zaawansowane do domyślnych"
         },
         "data_description": {
-          "level": "Prosty pokazuje to, co najważniejsze; zaawansowany dodaje progi, histerezę, rozruch i nieaktualne dane. Poziom zmienia tylko to, co widzisz, nigdy sposób, w jaki wtyczka decyduje.",
+          "level": "Prosty pokazuje to, co najważniejsze; zaawansowany dodaje progi, histerezę i nieaktualne dane. Poziom zmienia tylko to, co widzisz, nigdy sposób, w jaki wtyczka decyduje.",
           "restore_defaults": "Zaznaczone: każde ustawienie zaawansowane wraca do domyślnego wtyczki; Strefy i Kiedy grzać zostają. Niezaznaczone: zmienione ustawienia zaawansowane działają dalej, także ukryte. Ryzyko: Twoje strojenie przepada."
         }
       },
       "init": {
         "title": "Opcje VTherm Fine-Grained Demand",
-        "description": "{checks}\n\n{state}\n\nKażda część po zatwierdzeniu wraca tutaj; nic nie jest zapisywane przed „Zapisz i zakończ”, które wszystko sprawdza, zapisuje i raz restartuje wtyczkę (sama zmiana poziomu niczego nie restartuje). Zamknięcie tego okna porzuca niezapisane zmiany.",
+        "description": "{checks}\n\n{state}\n\nKażda część po zatwierdzeniu wraca tutaj; nic nie jest zapisywane przed „Zapisz i zakończ”, które wszystko sprawdza, zapisuje i stosuje od razu; nic się nie restartuje. Zamknięcie tego okna porzuca niezapisane zmiany.",
         "menu_options": {
           "general": "Ogólne",
           "general_hidden": "Ogólne (działają ukryte ustawienia zaawansowane)",
@@ -486,7 +467,7 @@
         "description": "{state}\n\nKażda część po zatwierdzeniu wraca tutaj.",
         "menu_options": {
           "advanced_requests": "Żądania i histereza",
-          "advanced_call": "Wezwanie kotła i rozruch",
+          "advanced_call": "Wezwanie kotła",
           "advanced_stale": "Nieaktualne dane",
           "back": "Wstecz"
         }
@@ -552,21 +533,17 @@
         }
       },
       "advanced_call": {
-        "title": "Wezwanie kotła i rozruch",
-        "description": "Kiedy żądania stref wzywają kocioł i jak długo po starcie decyduje jeszcze Versatile Thermostat.",
+        "title": "Wezwanie kotła",
+        "description": "Kiedy żądania stref wzywają kocioł.",
         "data": {
           "call_on": "Wezwij kocioł od (żądań)",
           "call_off": "Wzywaj dalej powyżej (żądań)",
-          "call_persist_s": "Utrzymanie domu (s)",
-          "start_delay_min": "Opóźnienie startowe (min)",
-          "settle_max_min": "Najdłuższe ustalanie przy rozruchu (min)"
+          "call_persist_s": "Utrzymanie domu (s)"
         },
         "data_description": {
           "call_on": "Kocioł jest wzywany, gdy żądania stref sumują się do tej wartości: pełne żądanie liczy się 1, częściowe ½, podwójnie dla strefy, która może sama uruchomić kocioł. Wyżej: mniej wezwań; zimna strefa może czekać na inne.",
           "call_off": "Musi być niższe niż wartość powyżej. 0: wezwanie kończy się dopiero, gdy żadna otwarta strefa nie prosi; wyżej: wezwanie kończy się, choć niektóre strefy jeszcze proszą częściowo, więcej startów.",
-          "call_persist_s": "Jak długo zmiana kryterium mocy musi się utrzymać, tolerancja krótkiego okresu, którego wtyczka nie umie ocenić, i jak długo po nim ocenia, zanim znów odpowie. Krótko: odpowiedź może się przełączać w kółko; długo: Versatile Thermostat dłużej decyduje po takim okresie.",
-          "start_delay_min": "Po starcie Versatile Thermostat decyduje jeszcze tak długo, nawet gdy każda strefa się ustaliła. Wymaga utrzymania domu powyżej 0. Długo: odpowiedź wtyczki przychodzi później po każdym restarcie.",
-          "settle_max_min": "Każda strefa musi być znana przez jeden swój cykl, najwyżej tak długo, zanim wtyczka odpowie; do tego czasu decyduje Versatile Thermostat. 0: wtyczka odpowiada od razu, na strefach jeszcze nieznanych przez cykl — gdy będzie sterować kotłem, może to wstrzymać ciepło przy rozruchu; długo: Versatile Thermostat dłużej decyduje po restarcie."
+          "call_persist_s": "Jak długo zmiana kryterium mocy musi się utrzymać, zanim zostanie uwzględniona. Krótko: kryterium mocy może się włączać i wyłączać w kółko; długo: reaguje później. Nie służy do niczego innego."
         }
       },
       "advanced_stale": {
@@ -592,7 +569,6 @@
       "stale_default_above_max": "Nie może przekraczać najdłuższego wieku.",
       "power_off_without_on": "Podaj też wartość startu albo zostaw obie puste (kryterium mocy wyłączone).",
       "power_on_too_low": "Za nisko, by zmieścić poniżej wartość stopu: podaj wyższy start albo obie wartości.",
-      "start_delay_needs_hold": "Przy utrzymaniu domu równym 0 opóźnienie startowe zaczynałoby się od nowa przy każdej przerwie: ustaw utrzymanie powyżej 0 albo opóźnienie na 0.",
       "restore_conflict": "Przywrócenie domyślnych ustawień zaawansowanych kłóciłoby się z Kiedy grzać: niedogrzanie zimnej strefy musi zostać powyżej domyślnego zwolnienia. Najpierw zmień go w Kiedy grzać albo zachowaj ustawienia zaawansowane.",
       "hidden_conflict": "Ustawienie zaawansowane, ukryte na tym poziomie, nie pasuje do pozostałych: wybierz poziom zaawansowany, by je poprawić, albo przywróć ustawienia zaawansowane do domyślnych."
     }
@@ -616,12 +592,16 @@
     },
     "vt_check": {
       "options": {
-        "vt_missing": "Versatile Thermostat: nie znaleziono. Wtyczka na niego czeka i do tego czasu niczego nie decyduje.",
+        "vt_missing": "Versatile Thermostat: nie znaleziono. Wtyczka na niego czeka.",
         "vt_found": "Versatile Thermostat: znaleziony.",
-        "boiler_missing": "Jego kocioł centralny: nie znaleziono — włącz go w konfiguracji centralnej Versatile Thermostat; bez niego nie ma z czym porównywać.",
         "boiler_not_configured": "Jego kocioł centralny: brak ustawionego polecenia — Versatile Thermostat nie może przełączać kotła.",
-        "boiler_found": "Jego kocioł centralny: znaleziony.",
-        "thresholds_zero": "Jego progi: oba są wyłączone (aktywne urządzenia poniżej jednego, moc równa zero). Versatile Thermostat nigdy sam nie uruchomi kotła, także gdy ta wtyczka milczy. Ustaw przynajmniej jeden próg na jeden lub więcej.",
+        "boiler_command_missing": "Jego kocioł centralny: brakuje jednej z dwóch komend, włączenia lub wyłączenia — Versatile Thermostat może przełączać kocioł tylko w jedną stronę.",
+        "boiler_found": "Jego kocioł centralny: znaleziony, z obiema komendami.",
+        "decider_ready": "Wtyczka decyduje o kotle: Versatile Thermostat ją pyta.",
+        "decider_unsupported": "Ta wersja Versatile Thermostat nie umie zapytać wtyczki o kocioł, więc decydują jego progi. Zaktualizuj Versatile Thermostat.",
+        "decider_taken": "O kotle decyduje już inna wtyczka: ta do niego nie sięga.",
+        "decider_waiting": "Versatile Thermostat jeszcze nie zapytał wtyczki o kocioł.",
+        "thresholds_zero": "Jego progi: oba są wyłączone. Gdy wtyczka nie działa, nie ma żadnego ogrzewania, także po jej wyłączeniu lub usunięciu. Naprawa proponuje ustawić liczbę aktywnych urządzeń na jeden.",
         "thresholds_set": "Jego progi (rezerwa): {count} aktywnych urządzeń, moc {power}.",
         "thresholds_unknown": "Jego progi: teraz nieczytelne.",
         "zones_counted": "Strefy liczone przez jego kocioł centralny: {counted} z {total}.",
