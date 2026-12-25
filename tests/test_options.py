@@ -2059,7 +2059,7 @@ def test_joining_of_anything_but_a_list_or_tuple_holds_nobody_back(stored: objec
 @pytest.mark.parametrize(
     "options",
     [None, "joining", 7, [("joining", ["z1"])], ["joining"], (), math.nan, object()],
-    ids=repr,
+    ids=["none", "text", "number", "pairs", "list", "empty-tuple", "nan", "object"],
 )
 def test_joining_of_anything_but_a_mapping_holds_nobody_back(options: object) -> None:
     assert joining_of(options) == frozenset()
