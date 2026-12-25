@@ -12,12 +12,12 @@ A link observes only: it adds nothing to VT's thermostat, tells VT "no change", 
 evaluates inside VT's calls — it schedules the plugin's evaluation for the next turn of the event
 loop. Every method catches every exception: nothing of the plugin's reaches VT.
 
-Reading a zone gathers raw values (``ZoneRaw``) for the pure rules in ``core.reading``: VT's mode,
-requested mode and off reason, its readiness, safety state and preset from the climate's state,
-the demand, the temperatures in °C, the temperature's age from its sensor's last report (a sensor
-repeating its value moves only that), VT's emitter verdict and whether an underlying is unknown,
-the power and VT's safety delay. Optional properties of newer VT versions are read with
-``getattr`` inside their own ``try``: absent or raising, they are skipped.
+Reading a zone gathers raw values (``ZoneRaw``) for the pure rules in ``core.reading``, all from
+the thermostat's runtime view and never from an entity's state: VT's mode, requested mode and off
+reason, the demand, the temperatures in °C, the temperature's age by VT's own clock
+(``last_temperature_measure``), VT's emitter verdict and whether an underlying is unknown, the
+power and VT's safety delay. Optional properties of newer VT versions are read with ``getattr``
+inside their own ``try``: absent or raising, they are skipped.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
+from homeassistant.const import UnitOfTemperature
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.hass_dict import HassKey
 from homeassistant.util.unit_conversion import TemperatureConverter
@@ -39,7 +39,7 @@ from .const import DOMAIN
 from .core.reading import ZoneRaw
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant, State
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -72,22 +72,11 @@ LINKS_KEY: HassKey[dict[str, ZoneLink]] = HassKey(f"{DOMAIN}_links")
 NOTIFY_KEY: HassKey[Callable[[], None]] = HassKey(f"{DOMAIN}_notify")
 """The runtime's request for an evaluation, set while it runs."""
 COUNTED_KEY: Final = "used_by_controls_central_boiler"
-CENTRAL_MODE_KEY: Final = "use_central_mode"
-"""Absent or None: the thermostat obeys VT's central mode."""
 TYPE_KEY: Final = "thermostat_type"
 CENTRAL_TYPE: Final = "thermostat_central_config"
-SENSOR_KEY: Final = "temperature_sensor_entity_id"
-LAST_SEEN_KEY: Final = "last_seen_temperature_sensor_entity_id"
-UNDERLYING_KEYS: Final = ("underlying_entity_ids", "opening_degree_entity_ids")
 SAFETY_DELAY_KEY: Final = "safety_delay_min"
 POWER_KEY: Final = "device_power"
 UNIT_KEY: Final = "power_unit"
-SAFETY_ATTR: Final = "safety_manager"
-SAFETY_STATE_KEY: Final = "safety_state"
-PRESET_ATTR: Final = "preset_mode"
-READY_ATTR: Final = "is_ready"
-
-_NO_STATE: Final = frozenset({STATE_UNKNOWN, STATE_UNAVAILABLE})
 
 
 class Registration(StrEnum):
@@ -108,8 +97,6 @@ class VtZone:
     title: str
     counted: bool
     """VT's central boiler counts it: entry and climate enabled, the flag ticked."""
-    obeys_central_mode: bool
-    """It follows VT's central mode."""
 
 
 def _notify(hass: HomeAssistant) -> None:
@@ -155,6 +142,17 @@ class ZoneLink:
     def unique_id(self) -> str | None:
         """The thermostat's unique id (its VT entry's id); None when unreadable."""
         return self._unique_id
+
+    @property
+    def entity_id(self) -> str | None:
+        """The climate's entity id; None while Home Assistant has given it none, or when it is
+        unreadable."""
+        try:
+            entity_id = getattr(self._thermostat, "entity_id", None)
+        except Exception:
+            _LOGGER.debug("Could not read a thermostat's entity id", exc_info=True)
+            return None
+        return entity_id if isinstance(entity_id, str) and entity_id else None
 
     def post_init(self, entry_infos: object) -> None:
         return None
@@ -378,7 +376,6 @@ def vt_zones(hass: HomeAssistant) -> tuple[VtZone, ...]:
                     unique_id=entry.entry_id,
                     title=str(entry.title),
                     counted=counted,
-                    obeys_central_mode=data.get(CENTRAL_MODE_KEY) is not False,
                 )
             )
     except Exception as err:
@@ -392,9 +389,18 @@ def links(hass: HomeAssistant) -> Mapping[str, ZoneLink]:
     return MappingProxyType(registry if registry is not None else {})
 
 
+def links_token(hass: HomeAssistant) -> frozenset[int]:
+    """Which link objects there are: VT creates new ones when it reloads a thermostat, so another
+    token means VT was reloaded, at least in part."""
+    return frozenset(id(link) for link in links(hass).values())
+
+
 def climate_entity_id(hass: HomeAssistant, unique_id: str) -> str | None:
-    """The climate entity of a VT thermostat; None when not registered or unreadable."""
-    return _climate_id(_registry(hass), unique_id)
+    """The climate entity of a VT thermostat, by its link, else by the entity registry: to follow
+    its changes, never to read it. None when neither knows it."""
+    link = links(hass).get(unique_id)
+    entity_id = link.entity_id if link is not None else None
+    return entity_id if entity_id is not None else _climate_id(_registry(hass), unique_id)
 
 
 def set_notify(hass: HomeAssistant, notify: Callable[[], None] | None) -> None:
@@ -442,13 +448,9 @@ def _optional(runtime: object, name: str) -> object:
         return None
 
 
-def _state(hass: HomeAssistant, entity_id: object) -> State | None:
-    if not isinstance(entity_id, str) or not entity_id:
-        return None
-    return hass.states.get(entity_id)
-
-
-def _entry_infos(runtime: object) -> Mapping[str, object] | None:
+def entry_infos(runtime: object) -> Mapping[str, object] | None:
+    """A thermostat's configuration, merged by VT with its central one; None when it cannot be
+    read or is no mapping. The keys are VT's: any may be absent. Never raises."""
     try:
         infos = _attr(runtime, "entry_infos")
     except Exception:
@@ -457,31 +459,9 @@ def _entry_infos(runtime: object) -> Mapping[str, object] | None:
     return infos if isinstance(infos, Mapping) else None
 
 
-def _age(
-    hass: HomeAssistant, runtime: object, infos: Mapping[str, object] | None, now: datetime
-) -> tuple[float | None, bool | None]:
-    """The temperature's age in seconds and whether its sensor is unknown or unavailable."""
-    sensor = _state(hass, infos.get(SENSOR_KEY)) if infos is not None else None
-    if sensor is not None and sensor.state in _NO_STATE:
-        return None, True
-    if sensor is not None:
-        age, unavailable = _age_s(now, sensor.last_reported), False
-    else:
-        age = _age_s(now, _optional(runtime, "last_temperature_measure"))
-        unavailable = None
-    if age is not None and infos is not None:
-        seen = _state(hass, infos.get(LAST_SEEN_KEY))
-        if seen is not None and seen.state not in _NO_STATE:
-            seen_age = _age_s(now, seen.last_reported)
-            if seen_age is not None:
-                age = min(age, seen_age)
-    return age, unavailable
-
-
-def _underlyings_unknown(
-    hass: HomeAssistant, runtime: object, infos: Mapping[str, object] | None
-) -> bool:
-    """Whether one of the zone's underlyings is unknown — VT folds that into "not active"."""
+def _underlyings_unknown(runtime: object) -> bool:
+    """Whether VT says one of the zone's valves or underlying climates is unknown — VT folds that
+    into "not active". A relay VT cannot read is not told apart from one that is off."""
     for valve in getattr(runtime, "valve_diagnostics", ()) or ():
         if getattr(valve, "is_active", None) is None:
             return True
@@ -493,17 +473,6 @@ def _underlyings_unknown(
                 and getattr(diagnostic, "is_available", None) is True
             ):
                 return True
-    if infos is not None:
-        for key in UNDERLYING_KEYS:
-            entity_ids = infos.get(key)
-            if not isinstance(entity_ids, list):
-                continue
-            for entity_id in entity_ids:
-                if not isinstance(entity_id, str):
-                    continue
-                state = _state(hass, entity_id)
-                if state is None or state.state in _NO_STATE:
-                    return True
     return False
 
 
@@ -524,29 +493,8 @@ def read_zone(hass: HomeAssistant, link: ZoneLink | None, now: datetime) -> Zone
             errors.append(name)
             return None
 
-    def climate_attributes() -> Mapping[str, object]:
-        entity_id = _attr(runtime, "entity_id")
-        if entity_id is None or entity_id == "":
-            # VT builds the link before Home Assistant gives the climate its entity id: nothing
-            # to read yet, so not ready — not a read error.
-            return {}
-        if not isinstance(entity_id, str):
-            raise _ReadError("entity_id")
-        climate = hass.states.get(entity_id)
-        return climate.attributes if climate is not None else {}
-
-    attributes = needed("its climate state", climate_attributes)
-    ready: object = None
-    safety_state: object = None
-    preset: object = None
-    if isinstance(attributes, Mapping):
-        ready = attributes.get(READY_ATTR)
-        safety = attributes.get(SAFETY_ATTR)
-        safety_state = safety.get(SAFETY_STATE_KEY) if isinstance(safety, Mapping) else None
-        preset = attributes.get(PRESET_ATTR)
-
     unit = needed("Home Assistant's unit", lambda: str(hass.config.units.temperature_unit))
-    infos = _entry_infos(runtime)
+    infos = entry_infos(runtime)
 
     def temperature(name: str) -> object:
         value = _attr(runtime, name)
@@ -554,36 +502,32 @@ def read_zone(hass: HomeAssistant, link: ZoneLink | None, now: datetime) -> Zone
             raise _ReadError(name)
         return _to_celsius(value, unit)
 
-    age_read = needed("its temperature's age", lambda: _age(hass, runtime, infos, now))
-    age, unavailable = age_read if isinstance(age_read, tuple) else (None, None)
-
     try:
         device_active: object = _attr(runtime, "is_device_active")
     except Exception:
         _LOGGER.debug("Could not read whether a zone's emitter is active", exc_info=True)
         device_active = None
     try:
-        underlyings_unknown: bool | None = _underlyings_unknown(hass, runtime, infos)
+        underlyings_unknown: bool | None = _underlyings_unknown(runtime)
     except Exception:
         _LOGGER.debug("Could not read a zone's underlyings", exc_info=True)
         underlyings_unknown = None
 
     raw = ZoneRaw(
         linked=True,
-        ready=ready,
         mode=needed("its mode", lambda: _mode_text(_attr(runtime, "vtherm_hvac_mode"))),
         requested_mode=needed(
             "its requested mode", lambda: _mode_text(_attr(runtime, "requested_hvac_mode"))
         ),
         off_reason=needed("its off reason", lambda: _attr(runtime, "hvac_off_reason")),
-        safety_state=safety_state,
-        preset=preset,
         has_prop=needed("its algorithm", lambda: _attr(runtime, "has_prop")),
         on_percent=needed("its demand", lambda: _attr(runtime, "on_percent")),
         current_c=needed("its temperature", lambda: temperature("current_temperature")),
         target_c=needed("its setpoint", lambda: temperature("target_temperature")),
-        temperature_age_s=age,
-        sensor_unavailable=unavailable,
+        temperature_age_s=needed(
+            "its temperature's age",
+            lambda: _age_s(now, _optional(runtime, "last_temperature_measure")),
+        ),
         cycle_min=needed("its cycle", lambda: _attr(runtime, "cycle_min")),
         device_active=device_active,
         underlyings_unknown=underlyings_unknown,
