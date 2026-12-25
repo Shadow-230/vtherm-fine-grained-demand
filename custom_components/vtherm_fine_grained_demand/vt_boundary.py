@@ -539,11 +539,19 @@ class ThresholdResult(StrEnum):
     DONE = "done"
     """The number shows the new value."""
     NOT_ZERO = "not_zero"
-    """Not both thresholds are known and off: nothing was touched."""
+    """A threshold is known and not off: nothing was touched."""
+    NOT_KNOWN = "not_known"
+    """No threshold is known to be on, and at least one is not known: nothing was touched."""
     NOT_FOUND = "not_found"
     """VT's number is not there, or disabled: nothing was touched."""
     NOT_TAKEN = "not_taken"
     """The number refused the value, or does not show it."""
+
+
+def _threshold_on(value: float | None, off: bool | None) -> bool:
+    """Whether a threshold is known and not off, given its verdict ``off``; a value below 0 is
+    outside VT's range, so not known."""
+    return off is False and value is not None and value > 0.0
 
 
 async def set_count_threshold(hass: HomeAssistant) -> ThresholdResult:
@@ -554,8 +562,11 @@ async def set_count_threshold(hass: HomeAssistant) -> ThresholdResult:
         return ThresholdResult.NOT_FOUND
     count = _number(hass, entity_id)
     power = _number(hass, _number_id(hass, POWER_THRESHOLD_UNIQUE_ID))
-    if count_threshold_off(count) is not True or power_threshold_off(power) is not True:
+    count_off, power_off = count_threshold_off(count), power_threshold_off(power)
+    if _threshold_on(count, count_off) or _threshold_on(power, power_off):
         return ThresholdResult.NOT_ZERO
+    if count_off is not True or power_off is not True:
+        return ThresholdResult.NOT_KNOWN
     try:
         await hass.services.async_call(
             NUMBER_DOMAIN,

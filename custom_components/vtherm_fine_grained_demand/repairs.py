@@ -3,7 +3,8 @@
 - VT's thresholds both off (``thresholds_zero``): once the user confirms, the plugin sets VT's
   number of active devices to 1 and checks that VT took it. It is the plugin's only write to VT,
   made only while both thresholds are known and off (``vt_boundary.set_count_threshold``): a
-  non-zero threshold is never touched, and nothing is written without the confirmation.
+  non-zero threshold is never touched, and nothing is written without the confirmation. While a
+  threshold cannot be read, and none is known to be on, the form stays and says so.
 - A zone that keeps asking: once the user has fixed the cause and confirms, the zone's run and
   asking time start again from zero (G36: "since the last reset").
 
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
 _THRESHOLD_ERRORS = {
+    ThresholdResult.NOT_KNOWN: "thresholds_not_known",
     ThresholdResult.NOT_FOUND: "thresholds_not_found",
     ThresholdResult.NOT_TAKEN: "thresholds_not_taken",
 }
@@ -48,7 +50,7 @@ class ThresholdsFlow(RepairsFlow):
             result = await set_count_threshold(self.hass)
             error = _THRESHOLD_ERRORS.get(result)
             if error is None:
-                # Done, or a threshold is not off any more: there is nothing left to set.
+                # Done, or a threshold is known not to be off any more: nothing is left to set.
                 return self.async_create_entry(data={})
             return self.async_show_form(step_id="confirm", errors={"base": error})
         return self.async_show_form(step_id="confirm")
