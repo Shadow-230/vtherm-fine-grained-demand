@@ -90,9 +90,12 @@ Each topic lives only in its file; do not copy it here.
 ### Autonomous work and agents
 
 - Phases in order; stop at every 🔒; each finished step marked ✅ in its plan and committed.
+- GitHub's settings and workflows (branches, rulesets, tests, release) are taken from Smart
+  Boiler, not made anew (the owner, 2026-12-25); its files on `qas` are the source, read-only. The
+  rules on sub-agents and local tests below follow its current ones too.
 - Sub-agents bound by these rules, given in full; a multi-agent workflow only when the owner
-  asks; small pieces; every stop reports the tokens sub-agents used; every finding checked by the
-  main session before it reaches the owner. Use the Explore sub-agent for repository searches.
+  asks; small pieces; every finding checked by the main session before it reaches the owner.
+  Use the Explore sub-agent for repository searches.
 - **Building a step with sub-agents** (the owner, 2026-12-17, as in Smart Boiler). A work item is
   built by seven sub-agents, each with its own role, model and guard (defined on this machine;
   `CLAUDE.local.md` lists them): `fgd-planner` writes the step plan (private in `research/plans/`
@@ -106,10 +109,18 @@ Each topic lives only in its file; do not copy it here.
   code. A finding's fix goes to a new sub-agent of the role that owns the files (a small one to the
   same). The main session checks every finding, merges the branches, runs the full checks and
   opens one pull request; it alone writes `CLAUDE.md`, `.github/`, `pyproject.toml` and the public
-  plans. **At most two sub-agents at once**, one of them on heavy work (the owner, 2026-12-17).
+  plans. One exception: a small fix of tests alone, while the code they test does not change, is
+  the main session's. Up to five sub-agents at once, at most two of them on heavy work (the full
+  test suite).
+- **A change is tested and sent when it is potentially finished, never piece by piece:** its
+  pieces are committed on the working branch with no test run. The coder runs no tests, the test
+  writer only its own files; the main session runs the local checks once, when everything the
+  change needs is done, and only when they pass opens the pull request. Small fixes that belong
+  together go into one pull request.
 - Parallel agents split by files (where the owner asks): one per area of files, its own and the
   others' files named in its task, each in its own worktree under `.claude/worktrees/` on its own
-  branch; within the limit of two.
+  branch; within the limit of five. Work is not queued on one agent: a new finding goes to a new
+  one, and to the files' owner only when small.
 - Tests on a real Home Assistant are the owner's separate session's: here only the scenarios to
   repeat there (each step plan; each pull request's "Test impact").
 - Memory: the machine has 8 GB shared with other sessions — no heavy commands in parallel.
@@ -136,7 +147,8 @@ Each topic lives only in its file; do not copy it here.
 - Negative tests at every input boundary (wrong type, range, unit, NaN; missing, unavailable,
   stale; swapped, duplicated, contradictory), asserting the outcome at control's level: nothing
   wrong decided, a clear message, no crash.
-- Before a commit, through `scripts/env.sh`: the core tests without Home Assistant
+- Once, when the change is potentially finished, before its pull request, through
+  `scripts/env.sh`: the core tests without Home Assistant
   (`python -m pytest -q -p no:homeassistant --disable-socket --allow-unix-socket tests/core`), the
   others (`python -m pytest -q -n 2 --ignore=tests/core`), `ruff check .`,
   `ruff format --check .`, `mypy`.
