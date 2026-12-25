@@ -8,11 +8,14 @@ core's own: a change there reaches the forms without a change here.
 The layout (``plan-0.1-e2.md`` §6.2.2)::
 
     {"level": "simple" | "advanced",
+     "mode": "control",                        # only when chosen; absent means observe
      "alone": ["<VT entry id>", ...],          # sorted, unique, non-empty str
      "zone": {"<field>": value, ...},          # only fields that differ from the defaults
      "house": {...}, "reading": {...},         # a group only when non-empty
-     "boiler_entity_id": "<entity id>",        # the boiler's repair only (E3b), not E2's
      <any other top-level key, kept as it was>}
+
+A setting the plugin no longer has (the start delay, the settle limit, the picked boiler state) is
+dropped when found stored, without a word: it is no problem of the user's.
 
 Pure logic: no Home Assistant import (the config flow builds the forms from these tables). Nothing
 here raises, whatever it is given.
@@ -21,7 +24,6 @@ here raises, whatever it is given.
 from __future__ import annotations
 
 import math
-import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -43,20 +45,19 @@ LEVEL_SIMPLE: Final = "simple"
 LEVEL_ADVANCED: Final = "advanced"
 LEVELS: Final = (LEVEL_SIMPLE, LEVEL_ADVANCED)
 ALONE: Final = "alone"
+MODE: Final = "mode"
+MODE_OBSERVE: Final = "observe"
+MODE_CONTROL: Final = "control"
+MODES: Final = (MODE_OBSERVE, MODE_CONTROL)
 RESTORE: Final = "restore_defaults"
 """A form key of General (both flows): restore every advanced setting to its default."""
 POWER_OFF_SHARE: Final = 0.7
 """The power criterion's stop left empty: this share of the start (definition §14.3, B-9);
 draft."""
-E2_KEYS: Final = frozenset({"level", "alone", "zone", "house", "reading"})
+E2_KEYS: Final = frozenset({"level", "mode", "alone", "zone", "house", "reading"})
 """The top-level keys of the options E2 owns; every other key is kept as it is stored."""
-BOILER: Final = "boiler_entity_id"
-"""The top-level key of the entity picked in the boiler's repair (not E2's: ``clean_options`` and
-``merged`` keep it as stored)."""
-BOILER_DOMAINS: Final = ("binary_sensor", "input_boolean", "switch")
-"""The domains a picked boiler state may come from: an on/off state."""
-_BOILER_PICK: Final = re.compile(r"(?:binary_sensor|input_boolean|switch)\.[a-z0-9_]+")
-"""A picked boiler state's entity id (``fullmatch``): one of ``BOILER_DOMAINS``."""
+GONE_KEYS: Final = frozenset({"boiler_entity_id"})
+"""Top-level keys of an older version: dropped without a word when found stored."""
 
 
 class Group(StrEnum):
@@ -102,7 +103,6 @@ class OptionError(StrEnum):
     STALE_DEFAULT_ABOVE_MAX = "stale_default_above_max"
     POWER_OFF_WITHOUT_ON = "power_off_without_on"
     POWER_ON_TOO_LOW = "power_on_too_low"
-    START_DELAY_NEEDS_HOLD = "start_delay_needs_hold"
     RESTORE_CONFLICT = "restore_conflict"
     HIDDEN_CONFLICT = "hidden_conflict"
 
@@ -149,8 +149,6 @@ FIELDS: Final[tuple[OptionField, ...]] = (
     OptionField("call_on", _H, "call_on", _AC, Unit.COUNT, 0.5),
     OptionField("call_off", _H, "call_off", _AC, Unit.COUNT, 0.5),
     OptionField("call_persist_s", _H, "persist_s", _AC, Unit.SECONDS, 10),
-    OptionField("start_delay_min", _H, "start_delay_s", _AC, Unit.MINUTES, 1),
-    OptionField("settle_max_min", _Z, "settle_max_s", _AC, Unit.MINUTES, 5),
     OptionField("stale_cycles", _R, "stale_cycles", _AS, Unit.COUNT, 0.5),
     OptionField("stale_default_min", _R, "stale_default_s", _AS, Unit.MINUTES, 5),
     OptionField("stale_max_min", _R, "stale_max_s", _AS, Unit.MINUTES, 10),
@@ -168,6 +166,11 @@ NOT_SHOWN: Final[frozenset[tuple[Group, str]]] = frozenset(
 )
 """The core's fields no form shows: they stay at their defaults (the weight is Zones' "alone";
 the shortfall grades are information only). ``CheckParams`` has no options group at all."""
+
+GONE: Final[frozenset[tuple[Group, str]]] = frozenset(
+    {(Group.ZONE, "settle_max_s"), (Group.HOUSE, "start_delay_s")}
+)
+"""Stored settings of an older version the core no longer has: dropped without a word."""
 
 _BY_KEY: Final = {item.key: item for item in FIELDS}
 _BY_NAME: Final = {(item.group, item.name): item for item in FIELDS}
@@ -201,7 +204,6 @@ _PARTNERS: Final[dict[Group, dict[str, str]]] = {
     Group.HOUSE: {
         "call_on": "call_off",
         "power_on_w": "power_off_w",
-        "start_delay_s": "persist_s",
     },
     Group.READING: {"stale_default_s": "stale_max_s"},
 }
@@ -218,8 +220,8 @@ class Settings:
     reading: ReadingParams = field(default_factory=ReadingParams)
     alone: frozenset[str] = frozenset()
     """Zone unique ids that may start the boiler alone (weight 2)."""
-    boiler_entity_id: str | None = None
-    """The entity picked in a repair when VT's boiler sensor is missing."""
+    control: bool = False
+    """Whether Versatile Thermostat asks the plugin (stored mode "control"); False observes only."""
 
 
 def defaults() -> dict[Group, ZoneParams | HouseParams | ReadingParams]:
@@ -369,6 +371,12 @@ def apply_form(
         level = answers.get(LEVEL)
         if isinstance(level, str) and level in LEVELS:
             result[LEVEL] = str(level)
+        if MODE in answers:
+            # Only "control" is stored; any other answer observes (the cautious reading).
+            if answers[MODE] == MODE_CONTROL:
+                result[MODE] = MODE_CONTROL
+            else:
+                result.pop(MODE, None)
         if answers.get(RESTORE) is True:
             return restore_advanced(_shaped(result))
         return _shaped(result)
@@ -403,21 +411,12 @@ def _candidate(group: Group, values: Mapping[str, Any]) -> ZoneParams | HousePar
 
 
 def _named(group: Group, candidate: ZoneParams | HouseParams | ReadingParams) -> list[str]:
-    """The core's check of a group, with the house rule: a start delay needs a house hold."""
+    """The core's check of a group."""
     if group is Group.ZONE:
         return zone_errors(cast(ZoneParams, candidate))
     if group is Group.READING:
         return reading_errors(cast(ReadingParams, candidate))
-    house = cast(HouseParams, candidate)
-    named = house_errors(house)
-    if _start_delay_without_hold(house) and "start_delay_s" not in named:
-        named.append("start_delay_s")
-    return named
-
-
-def _start_delay_without_hold(house: HouseParams) -> bool:
-    persist, delay = _finite(house.persist_s), _finite(house.start_delay_s)
-    return persist is not None and delay is not None and persist == 0.0 and delay > 0.0
+    return house_errors(cast(HouseParams, candidate))
 
 
 def all_errors(options: Mapping[str, Any]) -> dict[str, str]:
@@ -463,8 +462,6 @@ def _error_of(item: OptionField, value: object) -> OptionError:
         return OptionError.WAIT_ABOVE_GRADE
     if (item.group, item.name) == (Group.READING, "stale_default_s"):
         return OptionError.STALE_DEFAULT_ABOVE_MAX
-    if (item.group, item.name) == (Group.HOUSE, "start_delay_s"):
-        return OptionError.START_DELAY_NEEDS_HOLD
     return OptionError.OUT_OF_RANGE
 
 
@@ -540,13 +537,21 @@ def clean_options(raw: object) -> tuple[dict[str, Any], tuple[str, ...]]:
         if problem not in problems:
             problems.append(problem)
 
-    result: dict[str, Any] = {key: value for key, value in raw.items() if key not in E2_KEYS}
+    result: dict[str, Any] = {
+        key: value for key, value in raw.items() if key not in E2_KEYS and key not in GONE_KEYS
+    }
     level = raw.get(LEVEL, LEVEL_SIMPLE)
     if isinstance(level, str) and level in LEVELS:
         result[LEVEL] = str(level)
     else:
         result[LEVEL] = LEVEL_SIMPLE
         note(LEVEL)
+    if MODE in raw:
+        mode = raw[MODE]
+        if isinstance(mode, str) and mode == MODE_CONTROL:
+            result[MODE] = MODE_CONTROL
+        elif not (isinstance(mode, str) and mode == MODE_OBSERVE):
+            note(MODE)  # anything but "control" observes
     result[ALONE] = _clean_alone(raw, note)
     for group in Group:
         if group.value not in raw:
@@ -578,6 +583,8 @@ def _clean_group(group: Group, raw: object, note: Callable[[str], None]) -> dict
     kept: dict[str, Any] = {}
     for name, value in raw.items():
         item = _BY_NAME.get((group, name)) if isinstance(name, str) else None
+        if (group, name) in GONE:
+            continue
         if item is None:
             note(f"{group.value}.{name}")
         elif not _same(item, value, _default_of(item)):
@@ -604,23 +611,11 @@ def _clean_group(group: Group, raw: object, note: Callable[[str], None]) -> dict
     }
 
 
-def valid_boiler_pick(value: object) -> bool:
-    """Whether ``value`` can be the picked boiler state: an entity id of ``BOILER_DOMAINS``."""
-    return isinstance(value, str) and _BOILER_PICK.fullmatch(value) is not None
-
-
 def settings_from_options(raw: object) -> tuple[Settings, tuple[str, ...]]:
-    """What the runtime judges with, from the stored options, and what could not be used. A
-    stored pick that is not an entity id of ``BOILER_DOMAINS`` is ignored and named
-    (``"boiler_entity_id"``)."""
+    """What the runtime judges with, from the stored options, and what could not be used. Only
+    the stored mode ``"control"`` controls; any other value observes (named, unless it is
+    ``"observe"``)."""
     options, problems = clean_options(raw)
-    boiler: str | None = None
-    if isinstance(raw, Mapping) and BOILER in raw:
-        stored = raw[BOILER]
-        if isinstance(stored, str) and valid_boiler_pick(stored):
-            boiler = stored
-        else:
-            problems = (*problems, BOILER)
     zone = cast(ZoneParams, _candidate(Group.ZONE, options.get(Group.ZONE.value, {})))
     house = cast(HouseParams, _candidate(Group.HOUSE, options.get(Group.HOUSE.value, {})))
     reading = cast(ReadingParams, _candidate(Group.READING, options.get(Group.READING.value, {})))
@@ -630,7 +625,7 @@ def settings_from_options(raw: object) -> tuple[Settings, tuple[str, ...]]:
         checks=CheckParams(),
         reading=reading,
         alone=frozenset(options[ALONE]),
-        boiler_entity_id=boiler,
+        control=options.get(MODE) == MODE_CONTROL,
     )
     return settings, problems
 
@@ -640,7 +635,11 @@ def form_values(options: Mapping[str, Any], step: Step) -> dict[str, Any]:
     pair None when not stored."""
     if step is Step.GENERAL:
         level = options.get(LEVEL)
-        return {LEVEL: level if isinstance(level, str) and level in LEVELS else LEVEL_SIMPLE}
+        mode = MODE_CONTROL if options.get(MODE) == MODE_CONTROL else MODE_OBSERVE
+        return {
+            LEVEL: level if isinstance(level, str) and level in LEVELS else LEVEL_SIMPLE,
+            MODE: mode,
+        }
     if step is Step.ZONES:
         alone = options.get(ALONE)
         return {ALONE: list(alone) if isinstance(alone, list | tuple) else []}
@@ -660,8 +659,10 @@ def form_values(options: Mapping[str, Any], step: Step) -> dict[str, Any]:
 
 def merged(e2: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
     """What "Save and finish" stores: E2's keys from the flow, every other key as it is stored now
-    (a key E3 wrote while the flow was open is kept)."""
-    result = {key: value for key, value in current.items() if key not in E2_KEYS}
+    (a key E3 wrote while the flow was open is kept; a key of ``GONE_KEYS`` is not)."""
+    result = {
+        key: value for key, value in current.items() if key not in E2_KEYS and key not in GONE_KEYS
+    }
     result.update({key: value for key, value in e2.items() if key in E2_KEYS})
     return result
 
