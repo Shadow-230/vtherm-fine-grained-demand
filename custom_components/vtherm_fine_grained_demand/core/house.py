@@ -19,6 +19,12 @@ would call — the reason is "opening unknown"; where they could not, "no openin
 would not be enough with every zone open are "too weak"; "no requests" is said only when nothing
 is asked.
 
+**A zone held back** — one that may not call the boiler by itself — joins a call and never makes
+one. Its request counts only while an open zone that may call asks too, its power only while such
+a zone adds power: requests lead requests, power leads power. Alone, or with others held back, it
+neither starts nor keeps the boiler, and it takes nothing from the zones that may call. Where the
+boiler is not called and only such zones ask, the reason is "only joining".
+
 **What is not known does not ask.** Every house gets an answer, heat or no heat: a zone the plugin
 cannot read adds nothing and holds nobody back; with no zone it can read there is no heat, and a
 call under way ends. Nothing waits at a start: each zone counts as soon as it is read.
@@ -27,8 +33,9 @@ No minimum burn, no minimum rest, no delay before stopping: the boiler's run tim
 Boiler's or the boiler's own, not this plugin's (D1).
 
 **The shares.** Every decision after the clock check names each zone given, in the order given:
-its role (counted, power only, opening, closed, opening unknown, quiet, unreadable), its rule, its
-weight × request and what of it counts, its power counted; and whether the power criterion is on.
+its role (counted, power only, opening, closed, opening unknown, quiet, joins, unreadable), its
+rule, its weight × request and what of it counts, its power counted; and whether the power
+criterion is on.
 Enums and numbers only; the plugin's text is made of them elsewhere. A zone still opening — VT
 reports its emitter active, not yet for the zone's opening delay — is told apart from a closed one
 only there: neither counts.
@@ -41,7 +48,7 @@ and their basis are in ``params``.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -72,6 +79,8 @@ class HouseReason(StrEnum):
     """Nothing is asked."""
     TOO_WEAK = "too_weak"
     """A zone the plugin can read asks, but all requests together are not enough, open or not."""
+    ONLY_JOINING = "only_joining"
+    """Only zones held back ask; they do not call the boiler by themselves."""
     NO_OPENING = "no_opening"
     NO_ZONE_DATA = "no_zone_data"
     """No zone the plugin can read."""
@@ -96,6 +105,8 @@ class Role(StrEnum):
     """Asks, its opening unknown."""
     QUIET = "quiet"
     """Adds nothing."""
+    JOINS = "joins"
+    """Asks, but is held back: no open zone that may call asks."""
     UNREADABLE = "unreadable"
     """Its state unknown."""
 
@@ -108,11 +119,12 @@ class ZoneShare:
     reason: Reason | None
     """The zone's rule; None when the call carried none."""
     asked: float
-    """Its weight × request while readable."""
+    """Its weight × request while readable, held back or not."""
     weighted: float
-    """What of it counts: ``asked`` while open."""
+    """What of it counts: ``asked`` while open; held back, only beside an open zone that may call
+    and asks."""
     power_w: float
-    """Its power × demand, counted while open."""
+    """Its power × demand, counted while open; held back, only beside such a zone's power."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +150,9 @@ class ZoneCall:
     opening: object = False
     """True when VT reports the zone's emitter active, but not yet for its opening delay. Shown
     only: it never changes the decision."""
+    may_call: object = True
+    """False holds the zone back: it counts only beside an open zone that may call. Anything else
+    lets it call by itself."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,7 +185,9 @@ class Decision:
     """The power criterion as judged; False on wrong parameters or no clock."""
 
 
-def call_of(result: ZoneResult, weight: float, power_w: object = None) -> ZoneCall:
+def call_of(
+    result: ZoneResult, weight: float, power_w: object = None, may_call: bool = True
+) -> ZoneCall:
     """The house's view of a zone's request."""
     return ZoneCall(
         request=result.request,
@@ -182,6 +199,7 @@ def call_of(result: ZoneResult, weight: float, power_w: object = None) -> ZoneCa
         power_w=power_w,
         reason=result.reason,
         opening=(result.opening_known and not result.open and result.state.open_since is not None),
+        may_call=may_call,
     )
 
 
@@ -214,24 +232,61 @@ def _power(call: ZoneCall) -> float:
     return power * demand
 
 
+def _free(call: ZoneCall) -> bool:
+    """Whether the zone may call by itself: only an exact False holds it back."""
+    return call.may_call is not False
+
+
+def _led(amounts: Iterable[tuple[float, bool]]) -> float:
+    """The sum of (amount, free) pairs; the amounts held back only beside a free one above 0."""
+    free_sum = held_sum = 0.0
+    for amount, free in amounts:
+        if free:
+            free_sum += amount
+        else:
+            held_sum += amount
+    return free_sum + held_sum if free_sum > 0.0 else 0.0
+
+
+def requests_of(calls: Iterable[ZoneCall]) -> float:
+    """Σ weight × request of the calls; those held back only beside a free one that asks."""
+    return _led((_weighted(call), _free(call)) for call in calls)
+
+
+def power_of(calls: Iterable[ZoneCall]) -> float:
+    """Σ power × demand of the calls; those held back only beside a free one that adds power."""
+    return _led((_power(call), _free(call)) for call in calls)
+
+
 def _asks(call: ZoneCall, params: HouseParams) -> bool:
     """Whether the call would add to the sum, or to a power criterion that is set."""
     return _weighted(call) > 0.0 or (params.power_on_w is not None and _power(call) > 0.0)
 
 
-def _share(call: ZoneCall, params: HouseParams) -> ZoneShare:
-    """The call's part in the decision."""
+def _joins(call: ZoneCall, params: HouseParams, requests_led: bool, power_led: bool) -> bool:
+    """Whether the call asks, but is held back with no open free zone leading for what it asks."""
+    if _free(call) or not _asks(call, params):
+        return False
+    by_request = requests_led and _weighted(call) > 0.0
+    by_power = power_led and params.power_on_w is not None and _power(call) > 0.0
+    return not (by_request or by_power)
+
+
+def _share(call: ZoneCall, params: HouseParams, requests_led: bool, power_led: bool) -> ZoneShare:
+    """The call's part in the decision; led: an open free zone asks, or adds power."""
     readable = call.readable is True
     opened = readable and call.open is True
     asked = _weighted(call) if readable else 0.0
-    weighted = asked if opened else 0.0
-    power_w = _power(call) if opened else 0.0
+    weighted = asked if opened and (requests_led or _free(call)) else 0.0
+    power_w = _power(call) if opened and (power_led or _free(call)) else 0.0
     if not readable:
         role = Role.UNREADABLE
     elif opened and weighted > 0.0:
         role = Role.COUNTED
     elif opened and params.power_on_w is not None and power_w > 0.0:
         role = Role.POWER_ONLY
+    elif _joins(call, params, requests_led, power_led):
+        role = Role.JOINS
     elif not opened and _asks(call, params):
         if call.opening_known is not True:
             role = Role.OPENING_UNKNOWN
@@ -265,12 +320,13 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
     if clock is None:
         return Decision(Outcome.DEFER, HouseReason.NO_CLOCK, 0.0, 0.0, HouseState(), (), False)
 
-    shares = tuple(_share(call, params) for call in given.zones)
     readable = [call for call in given.zones if call.readable is True]
     opened = [call for call in readable if call.open is True]
-    weighted = sum((share.weighted for share in shares), 0.0)
-    asked = sum((share.asked for share in shares), 0.0)
-    power = sum((share.power_w for share in shares), 0.0)
+    weighted, power = requests_of(opened), power_of(opened)
+    asked = requests_of(readable)
+    # each sum is above 0 only with an open free zone in it: that zone leads those held back
+    shares = tuple(_share(call, params, weighted > 0.0, power > 0.0) for call in given.zones)
+    joining = any(share.role is Role.JOINS for share in shares)
 
     judged = _power_on(state, power, params, clock)
     if state.heating:
@@ -280,25 +336,32 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
         heating = weighted >= params.call_on or judged.power
         would = asked >= params.call_on or judged.power
 
-    adds = any(_weighted(call) > 0.0 or _power(call) > 0.0 for call in opened)
+    adds = weighted > 0.0 or power > 0.0
     held_up = heating and not adds
     if not readable:
         heating = False
         outcome, why = Outcome.IDLE, HouseReason.NO_ZONE_DATA
     elif held_up or (not heating and would):
-        unknown = [call for call in readable if call.opening_known is not True]
+        free_asks = [call for call in readable if _free(call) and _asks(call, params)]
         if held_up:
-            decisive = any(_asks(call, params) for call in unknown)
+            decisive = any(call.opening_known is not True for call in free_asks)
         else:
-            closed = [call for call in unknown if call.open is not True]
-            if_open = weighted + sum(_weighted(call) for call in closed)
+            if_open = requests_of(
+                call for call in readable if call.open is True or call.opening_known is not True
+            )
             decisive = if_open > params.call_off if state.heating else if_open >= params.call_on
-        heating = False
         outcome = Outcome.IDLE
-        why = HouseReason.OPENING_UNKNOWN if decisive else HouseReason.NO_OPENING
+        if held_up and joining and not free_asks:
+            why = HouseReason.ONLY_JOINING
+        else:
+            why = HouseReason.OPENING_UNKNOWN if decisive else HouseReason.NO_OPENING
+        heating = False
     elif not heating:
         outcome = Outcome.IDLE
-        why = HouseReason.TOO_WEAK if asked > 0.0 else HouseReason.NO_REQUESTS
+        if asked > 0.0:
+            why = HouseReason.TOO_WEAK
+        else:
+            why = HouseReason.ONLY_JOINING if joining else HouseReason.NO_REQUESTS
     elif weighted >= params.call_on:
         outcome, why = Outcome.HEAT, HouseReason.REQUESTS
     elif judged.power:

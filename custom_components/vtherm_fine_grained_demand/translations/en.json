@@ -41,12 +41,12 @@
       },
       "zones": {
         "title": "Zones",
-        "description": "{note}\n\nEvery other counted zone counts once. A zone that should never start the boiler is unticked from Versatile Thermostat's central boiler, not here.",
+        "description": "{note}\n\nEvery other counted zone counts once. Each counted zone also has a switch, “… may call the boiler”, for your automations. Switched off, the zone does not start the boiler alone: it counts only while another open zone that may call asks too. While it is 2 °C or more below its setpoint it counts as if switched on: at the standard call level that is enough to start the boiler, at a higher one it may not be. A zone that should never start the boiler is unticked from Versatile Thermostat's central boiler, not here.",
         "data": {
           "alone": "Zones that may start the boiler alone"
         },
         "data_description": {
-          "alone": "A ticked zone counts double: its partial request (a moderate shortfall; a lasting demand when that rule is on) counts as one full request, which starts the boiler alone at the standard call level (one full request). Risk: starts for a small load (short burns); tick only a zone that does not get warm otherwise. A zone that is not ticked can start the boiler too: with its valve almost fully open, or after 10 minutes 0.3 °C short of its setpoint (at the standard settings)."
+          "alone": "A ticked zone counts double: its partial request (a moderate shortfall; a lasting demand when that rule is on) counts as one full request, which starts the boiler alone at the standard call level (one full request). Risk: starts for a small load (short burns); tick only a zone that does not get warm otherwise. A zone that is not ticked can start the boiler too: with its valve almost fully open, after 10 minutes 0.3 °C short of its setpoint, or without that wait when 2 °C short (at the standard settings). Its switch, when off, wins over this tick."
         }
       },
       "when": {
@@ -60,7 +60,7 @@
         },
         "data_description": {
           "wait_on_k": "A zone at least this far below its setpoint starts a bounded wait; when it ends the zone asks fully whatever its valve says (the boiler is still called only while some zone is really open). Lower: cold zones served sooner, more boiler starts; higher: a zone may stay cool longer. 1 K = 1 °C of difference.",
-          "wait_min": "How long a cold zone waits for its own regulator before it asks fully. Shorter: quicker heat, more calls it may not need; longer: it may stay cold longer.",
+          "wait_min": "How long a cold zone waits for its own regulator before it asks fully. Shorter: quicker heat, more calls it may not need; longer: it may stay cold longer. A zone 2 °C or more below its setpoint does not wait.",
           "power_on_w": "Empty: off. Given: the boiler is also called once the open zones short of their setpoint reach this power together (Versatile Thermostat's power criterion, counted zone by zone). Too low: calls for small loads.",
           "power_off_w": "Below this the power criterion lets go; must be below the start. Empty: 70 % of the start. Close to the start: the criterion flickers on and off; far below it: the boiler keeps burning for loads it would not have started for."
         }
@@ -164,6 +164,7 @@
               "held": "Still asking (not yet below the stop level)",
               "power": "The power criterion",
               "no_requests": "No zone asks",
+              "only_joining": "Only zones that may not call the boiler alone now ask",
               "too_weak": "Zones ask, but too weakly to call the boiler",
               "no_opening": "Zones ask, but none is open, or not long enough yet",
               "no_zone_data": "No zone to go by: no heat",
@@ -215,6 +216,9 @@
           "zones_not_open": {
             "name": "Zones asking but not open"
           },
+          "zones_joining": {
+            "name": "Zones asking that may not call alone now"
+          },
           "zones_unreadable": {
             "name": "Zones not readable"
           },
@@ -222,6 +226,11 @@
             "name": "Zones counted"
           }
         }
+      }
+    },
+    "switch": {
+      "zone_may_call": {
+        "name": "{zone} may call the boiler"
       }
     },
     "sensor": {
@@ -276,6 +285,7 @@
               "none": "None",
               "demand": "High demand",
               "waited": "Below its setpoint for long",
+              "very_cold": "Very cold: asks until it has warmed up",
               "lasting_demand": "Lasting demand",
               "partial_shortfall": "Somewhat below its setpoint"
             }
@@ -288,6 +298,7 @@
               "opening": "Asks, its valve has just opened: counts after a short delay",
               "closed": "Asks, but is closed",
               "opening_unknown": "Asks; opening not known",
+              "joins": "Asks, but may not call the boiler alone now: counts once a zone that may call asks too",
               "quiet": "Adds nothing",
               "unreadable": "Not readable"
             }
@@ -318,6 +329,9 @@
           },
           "alone": {
             "name": "May start the boiler alone"
+          },
+          "may_call": {
+            "name": "May call the boiler (its switch)"
           },
           "open": {
             "name": "Really open"
@@ -477,12 +491,12 @@
       },
       "zones": {
         "title": "Zones",
-        "description": "{note}\n\nEvery other counted zone counts once. A zone that should never start the boiler is unticked from Versatile Thermostat's central boiler, not here.",
+        "description": "{note}\n\nEvery other counted zone counts once. Each counted zone also has a switch, “… may call the boiler”, for your automations. Switched off, the zone does not start the boiler alone: it counts only while another open zone that may call asks too. While it is 2 °C or more below its setpoint it counts as if switched on: at the standard call level that is enough to start the boiler, at a higher one it may not be. A zone that should never start the boiler is unticked from Versatile Thermostat's central boiler, not here.",
         "data": {
           "alone": "Zones that may start the boiler alone"
         },
         "data_description": {
-          "alone": "A ticked zone counts double: its partial request (a moderate shortfall; a lasting demand when that rule is on) counts as one full request, which starts the boiler alone at the standard call level (one full request). Risk: starts for a small load (short burns); tick only a zone that does not get warm otherwise. A zone that is not ticked can start the boiler too: with its valve almost fully open, or after 10 minutes 0.3 °C short of its setpoint (at the standard settings)."
+          "alone": "A ticked zone counts double: its partial request (a moderate shortfall; a lasting demand when that rule is on) counts as one full request, which starts the boiler alone at the standard call level (one full request). Risk: starts for a small load (short burns); tick only a zone that does not get warm otherwise. A zone that is not ticked can start the boiler too: with its valve almost fully open, after 10 minutes 0.3 °C short of its setpoint, or without that wait when 2 °C short (at the standard settings). Its switch, when off, wins over this tick."
         }
       },
       "when": {
@@ -496,7 +510,7 @@
         },
         "data_description": {
           "wait_on_k": "A zone at least this far below its setpoint starts a bounded wait; when it ends the zone asks fully whatever its valve says (the boiler is still called only while some zone is really open). Lower: cold zones served sooner, more boiler starts; higher: a zone may stay cool longer. 1 K = 1 °C of difference.",
-          "wait_min": "How long a cold zone waits for its own regulator before it asks fully. Shorter: quicker heat, more calls it may not need; longer: it may stay cold longer.",
+          "wait_min": "How long a cold zone waits for its own regulator before it asks fully. Shorter: quicker heat, more calls it may not need; longer: it may stay cold longer. A zone 2 °C or more below its setpoint does not wait.",
           "power_on_w": "Empty: off. Given: the boiler is also called once the open zones short of their setpoint reach this power together (Versatile Thermostat's power criterion, counted zone by zone). Too low: calls for small loads.",
           "power_off_w": "Below this the power criterion lets go; must be below the start. Empty: 70 % of the start. Close to the start: the criterion flickers on and off; far below it: the boiler keeps burning for loads it would not have started for."
         }

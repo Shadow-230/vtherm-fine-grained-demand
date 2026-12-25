@@ -18,18 +18,23 @@ These sensors only show; the answer VT gets is the heat call's.
 
 from __future__ import annotations
 
-import logging
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import EntityCategory, UnitOfTime
-from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
 from .core.compare import Agreement, CompareState
-from .core.house import ZoneShare
-from .entity import FgdEntity, ZoneRequest, iso, zone_attributes, zone_request_state
+from .entity import (
+    FgdEntity,
+    FgdZoneEntity,
+    ZoneEntities,
+    ZoneRequest,
+    iso,
+    zone_attributes,
+    zone_request_state,
+)
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -37,8 +42,6 @@ if TYPE_CHECKING:
 
     from . import FgdConfigEntry
     from .runtime import FgdRuntime, ZoneView
-
-_LOGGER = logging.getLogger(__name__)
 
 PARALLEL_UPDATES = 0
 
@@ -64,7 +67,13 @@ async def async_setup_entry(
             MinutesSensor(runtime, entry, Agreement.ZONE_WAITING),
         ]
     )
-    zones = ZoneRequests(hass, runtime, entry, async_add_entities)
+    zones = ZoneEntities(
+        hass,
+        runtime,
+        entry,
+        async_add_entities,
+        lambda view: ZoneRequestSensor(runtime, entry, view),
+    )
     entry.async_on_unload(runtime.async_add_listener(zones.update))
     zones.update()
 
@@ -150,30 +159,15 @@ class MinutesSensor(FgdEntity, SensorEntity):
         return {"spells": spells, "counted_since": iso(snapshot.compare.counted_since)}
 
 
-class ZoneRequestSensor(FgdEntity, SensorEntity):
+class ZoneRequestSensor(FgdZoneEntity, SensorEntity):
     """One counted zone's request to the boiler, and why; available while the zone is counted."""
 
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, runtime: FgdRuntime, entry: FgdConfigEntry, view: ZoneView) -> None:
-        super().__init__(runtime, entry, ZONE_REQUEST, unique_suffix=view.unique_id)
+        super().__init__(runtime, entry, ZONE_REQUEST, view)
         self._attr_options = [request.value for request in ZoneRequest]
-        self.zone = view.unique_id
-        # A zone without a title is named by VT's entry id rather than " request".
-        self._attr_translation_placeholders = {"zone": view.title or view.unique_id}
-
-    def _find(self) -> tuple[ZoneView, ZoneShare | None] | None:
-        """The zone in the last snapshot, with its share when the decision names the zones."""
-        snapshot = self.runtime.snapshot
-        if snapshot is None:
-            return None
-        shares = snapshot.decision.zones
-        aligned = len(shares) == len(snapshot.zones)
-        for index, view in enumerate(snapshot.zones):
-            if view.unique_id == self.zone:
-                return view, shares[index] if aligned else None
-        return None
 
     @property
     def available(self) -> bool:
@@ -198,67 +192,3 @@ class ZoneRequestSensor(FgdEntity, SensorEntity):
             # Nothing of the last snapshot is shown as current (E3-25).
             return dict.fromkeys(attributes, None)
         return attributes
-
-
-async def _async_remove(sensor: ZoneRequestSensor) -> None:
-    """Remove a zone's sensor; a failure is logged, never left in an unawaited task."""
-    try:
-        await sensor.async_remove()
-    except Exception:
-        _LOGGER.debug(
-            "The request sensor of zone %s could not be removed", sensor.zone, exc_info=True
-        )
-
-
-class ZoneRequests:
-    """Keeps one request sensor per zone VT's central boiler counts: after each evaluation, adds
-    the zones newly counted and removes those no longer counted. A failed evaluation changes
-    nothing. Never raises."""
-
-    def __init__(
-        self,
-        hass: HomeAssistant,
-        runtime: FgdRuntime,
-        entry: FgdConfigEntry,
-        async_add_entities: AddConfigEntryEntitiesCallback,
-    ) -> None:
-        self._hass = hass
-        self._runtime = runtime
-        self._entry = entry
-        self._add = async_add_entities
-        self._sensors: dict[str, ZoneRequestSensor] = {}
-        self._warned = False
-
-    @callback
-    def update(self) -> None:
-        try:
-            self._update()
-        except Exception:
-            if self._warned:
-                _LOGGER.debug("The zones' request sensors could not be updated", exc_info=True)
-            else:
-                _LOGGER.warning("The zones' request sensors could not be updated", exc_info=True)
-                self._warned = True
-            return
-        self._warned = False
-
-    def _update(self) -> None:
-        runtime = self._runtime
-        snapshot = runtime.snapshot
-        if snapshot is None or runtime.failed or runtime.stopped:
-            return
-        counted = {view.unique_id: view for view in snapshot.zones}
-        for unique_id in [uid for uid in self._sensors if uid not in counted]:
-            sensor = self._sensors.pop(unique_id)
-            # One whose adding Home Assistant aborted (disabled in the registry, or failed) has
-            # nothing to remove: it is only dropped from the map.
-            if sensor.hass is not None and sensor.platform is not None:
-                self._hass.async_create_task(_async_remove(sensor))
-        added: list[ZoneRequestSensor] = []
-        for unique_id, view in counted.items():
-            if unique_id not in self._sensors:
-                sensor = ZoneRequestSensor(runtime, self._entry, view)
-                self._sensors[unique_id] = sensor
-                added.append(sensor)
-        if added:
-            self._add(added)

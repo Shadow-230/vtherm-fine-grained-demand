@@ -326,8 +326,15 @@ def _zone(view: ZoneView, unknown: bool, settings: Settings, entry_id: str) -> l
     checks = settings.checks
     share = view.asking_share
     rogue: bool | None
+    rogue_hold = ROGUE_HOLD
     if unknown:
         rogue = None
+    elif not view.may_call:
+        # Switched off: its asking time is not judged (not within the exception either), so a
+        # repair shown clears at this evaluation, and a share still over 70 % does not leave the
+        # condition unknown below. Switched on, the hour over the share runs again.
+        rogue = False
+        rogue_hold = AT_ONCE
     elif view.rogue:
         rogue = True
     elif share is not None and view.run_s > checks.rogue_min_run_s and share > checks.rogue_share:
@@ -366,7 +373,7 @@ def _zone(view: ZoneView, unknown: bool, settings: Settings, entry_id: str) -> l
             f"{ZONE_ROGUE}{uid}",
             IssueKey.ZONE_ROGUE,
             rogue,
-            ROGUE_HOLD,
+            rogue_hold,
             rogue_placeholders,
             MappingProxyType({"entry_id": entry_id, "zone": uid}),
         ),

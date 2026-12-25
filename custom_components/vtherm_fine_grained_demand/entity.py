@@ -15,7 +15,9 @@ ones: the heat call's lists are empty and each zone's request is unknown (E3-25)
 
 from __future__ import annotations
 
+import logging
 import math
+from collections.abc import Callable
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
@@ -31,6 +33,8 @@ from .core.zone import Block
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
     from .options import Settings
     from .runtime import ControlView, FgdRuntime, Snapshot, ZoneView
@@ -42,13 +46,17 @@ __all__ = [
     "SKIPPED_BLOCKS",
     "UNREADABLE_BLOCKS",
     "FgdEntity",
+    "FgdZoneEntity",
     "PowerCriterion",
+    "ZoneEntities",
     "ZoneRequest",
     "heat_call_attributes",
     "iso",
     "zone_attributes",
     "zone_request_state",
 ]
+
+_LOGGER = logging.getLogger(__name__)
 
 SKIPPED_BLOCKS: Final = frozenset({Block.ZONE_OFF, Block.WINDOW_OPEN})
 """A zone blocked for these is known not to need heat: its request is "skipped"."""
@@ -185,6 +193,7 @@ def heat_call_attributes(
             if share.role is Role.COUNTED and share.weighted > 0
         ],
         "zones_not_open": [view.title for view, share in pairs if share.role in _NOT_OPEN],
+        "zones_joining": [view.title for view, share in pairs if share.role is Role.JOINS],
         "zones_unreadable": [view.title for view, share in pairs if share.role is Role.UNREADABLE],
         "zones_counted": len(snapshot.zones),
     }
@@ -213,6 +222,7 @@ def zone_attributes(view: ZoneView, share: ZoneShare | None, settings: Settings)
         "blocked": result.blocked.value if result.blocked is not None else None,
         "problem": view.problem.value if view.problem is not None else None,
         "alone": view.unique_id in settings.alone,
+        "may_call": view.may_call,
         "open": result.open,
         "demand": _percent(result.demand),
         "shortfall": _rounded(result.shortfall, 1),
@@ -262,3 +272,98 @@ class FgdEntity(Entity):
     @callback
     def _handle_update(self) -> None:
         self.async_write_ha_state()
+
+
+class FgdZoneEntity(FgdEntity):
+    """An entity of one counted zone: named with the zone's title, found in each snapshot by the
+    zone's VT entry id. Its unique id is the entry's, the entity's key and that id, so renaming a
+    zone changes nothing; the name follows at the plugin's next start."""
+
+    def __init__(
+        self,
+        runtime: FgdRuntime,
+        entry: ConfigEntry,
+        key: str,
+        view: ZoneView,
+    ) -> None:
+        super().__init__(runtime, entry, key, unique_suffix=view.unique_id)
+        self.zone = view.unique_id
+        # A zone without a title is named by VT's entry id rather than an empty name.
+        self._attr_translation_placeholders = {"zone": view.title or view.unique_id}
+
+    def _find(self) -> tuple[ZoneView, ZoneShare | None] | None:
+        """The zone in the last snapshot, with its share when the decision names the zones."""
+        snapshot = self.runtime.snapshot
+        if snapshot is None:
+            return None
+        shares = snapshot.decision.zones
+        aligned = len(shares) == len(snapshot.zones)
+        for index, view in enumerate(snapshot.zones):
+            if view.unique_id == self.zone:
+                return view, shares[index] if aligned else None
+        return None
+
+
+async def _async_remove(entity: FgdZoneEntity) -> None:
+    """Remove a zone's entity; a failure is logged, never left in an unawaited task."""
+    try:
+        await entity.async_remove()
+    except Exception:
+        _LOGGER.debug("The entity of zone %s could not be removed", entity.zone, exc_info=True)
+
+
+class ZoneEntities:
+    """Keeps one entity per zone VT's central boiler counts, made by ``make``: after each
+    evaluation, adds the zones newly counted and removes those no longer counted (their registry
+    entries stay, so the same entity comes back when the zone is counted again). A failed
+    evaluation changes nothing. Never raises."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        runtime: FgdRuntime,
+        entry: ConfigEntry,
+        async_add_entities: AddConfigEntryEntitiesCallback,
+        make: Callable[[ZoneView], FgdZoneEntity],
+    ) -> None:
+        self._hass = hass
+        self._runtime = runtime
+        self._entry = entry
+        self._add = async_add_entities
+        self._make = make
+        self._entities: dict[str, FgdZoneEntity] = {}
+        self._warned = False
+
+    @callback
+    def update(self) -> None:
+        try:
+            self._update()
+        except Exception:
+            if self._warned:
+                _LOGGER.debug("The zones' entities could not be updated", exc_info=True)
+            else:
+                _LOGGER.warning("The zones' entities could not be updated", exc_info=True)
+                self._warned = True
+            return
+        self._warned = False
+
+    def _update(self) -> None:
+        runtime = self._runtime
+        snapshot = runtime.snapshot
+        if snapshot is None or runtime.failed or runtime.stopped:
+            return
+        counted = {view.unique_id: view for view in snapshot.zones}
+        for unique_id in [uid for uid in self._entities if uid not in counted]:
+            entity = self._entities.pop(unique_id)
+            # One whose adding Home Assistant aborted (disabled in the registry, or failed) has
+            # nothing to remove: it is only dropped from the map.
+            if entity.hass is not None and entity.platform is not None:
+                self._hass.async_create_task(_async_remove(entity))
+        added: list[FgdZoneEntity] = []
+        for unique_id, view in counted.items():
+            if unique_id not in self._entities:
+                entity = self._make(view)
+                self._entities[unique_id] = entity
+                added.append(entity)
+        if added:
+            self._add(added)
