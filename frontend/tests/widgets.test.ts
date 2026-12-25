@@ -73,12 +73,18 @@ async function show(tag: string, props: Props): Promise<HTMLElement> {
 
 const CENTRAL: CentralContext = { entryId: "central-entry", values: {} };
 
+/** Home Assistant in the language the props name: the widgets follow the profile's. */
+function speaking(hass: Hass, language: string | undefined): Hass {
+  if (language !== undefined && hass.language !== language) (hass as FakeHass).setLanguage(language);
+  return hass;
+}
+
 function houseProps(hass: Hass, extra: Partial<Props> = {}): Props {
-  return { hass, narrow: false, language: "en", central: CENTRAL, ...extra };
+  return { hass: speaking(hass, extra.language), narrow: false, language: "en", central: CENTRAL, ...extra };
 }
 
 function zoneProps(hass: Hass, thermostatId: string, extra: Partial<Props> = {}): Props {
-  return { hass, narrow: false, language: "en", thermostatId, ...extra };
+  return { hass: speaking(hass, extra.language), narrow: false, language: "en", thermostatId, ...extra };
 }
 
 describe("both widgets take the host's whole props, twice, and draw", () => {
@@ -159,6 +165,14 @@ describe("the house widget", () => {
     expect(text).toContain("Nie liczą się, bo są zamknięte: Kitchen");
     expect(text).toContain("Nie da się odczytać: Study");
     expect(text).not.toMatch(/Heat needed|Zones that count/);
+  });
+
+  it.each([HOUSE_TAG, ZONE_TAG])("%s: Home Assistant's profile wins over the language the dashboard hands", async (tag) => {
+    // The dashboard 0.5.2 has no Polish and hands "en" to a Polish user.
+    const { hass } = pluginAnswering(whole("heat-requests"));
+    hass.setLanguage("pl");
+    const element = await show(tag, { hass, narrow: false, language: "en", thermostatId: "entry-living", central: CENTRAL });
+    expect(drawn(element)).toContain(tag === HOUSE_TAG ? "Ciepło potrzebne" : "Tak, prosi o ciepło");
   });
 
   it("takes the language of Home Assistant's profile when the host gives none", async () => {

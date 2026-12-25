@@ -154,6 +154,8 @@ function dashboardCommands(plugins) {
     "vtherm_dashboard/get_config": (message) => config(message.entry_id) ?? refuse("not_found", "No Versatile Thermostat configuration has this identifier"),
     "vtherm_dashboard/get_central_config": () => config(CENTRAL.id),
     "vtherm_dashboard/get_presets": () => ({ presets: [] }),
+    // Home Assistant's own, for the curves of the dashboard's thermostat page: no history here.
+    "history/history_during_period": () => ({}),
   };
 }
 

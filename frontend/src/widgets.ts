@@ -186,10 +186,11 @@ const STYLES = css`
   }
 `;
 
-/** The texts in the user's language. The dashboard's own `language` property wins; without it the
- * language of Home Assistant's profile, then the one the dashboard last gave the catalogs. */
+/** The texts in the user's language. The one of Home Assistant's profile comes first: the
+ * dashboard's `language` property is only one it has texts in itself (English for a Polish user of
+ * 0.5.2, seen in the browser test). Then that property, then the one last given to the catalogs. */
 function languageOf(language: string | undefined, hass: Hass | undefined): string {
-  return language || hass?.language || translations.language;
+  return hass?.language || language || translations.language;
 }
 
 function translate(language: string): Translate {
