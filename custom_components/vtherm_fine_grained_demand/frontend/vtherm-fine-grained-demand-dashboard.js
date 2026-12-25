@@ -381,6 +381,7 @@ var ve = {
 					held: "Still asking (not yet below the stop level)",
 					power: "The power criterion",
 					no_requests: "No zone asks",
+					only_joining: "Only zones that may not call the boiler alone now ask",
 					too_weak: "Zones ask, but too weakly to call the boiler",
 					no_opening: "Zones ask, but none is open, or not long enough yet",
 					no_zone_data: "No zone to go by: no heat",
@@ -426,10 +427,12 @@ var ve = {
 			},
 			zones_calling: { name: "Zones asking (open)" },
 			zones_not_open: { name: "Zones asking but not open" },
+			zones_joining: { name: "Zones asking that may not call alone now" },
 			zones_unreadable: { name: "Zones not readable" },
 			zones_counted: { name: "Zones counted" }
 		}
 	} },
+	switch: { zone_may_call: { name: "{zone} may call the boiler" } },
 	sensor: {
 		vt_agreement: {
 			name: "Agreement with Versatile Thermostat's rule",
@@ -470,6 +473,7 @@ var ve = {
 						none: "None",
 						demand: "High demand",
 						waited: "Below its setpoint for long",
+						very_cold: "Very cold: asks until it has warmed up",
 						lasting_demand: "Lasting demand",
 						partial_shortfall: "Somewhat below its setpoint"
 					}
@@ -482,6 +486,7 @@ var ve = {
 						opening: "Asks, its valve has just opened: counts after a short delay",
 						closed: "Asks, but is closed",
 						opening_unknown: "Asks; opening not known",
+						joins: "Asks, but may not call the boiler alone now: counts once a zone that may call asks too",
 						quiet: "Adds nothing",
 						unreadable: "Not readable"
 					}
@@ -511,6 +516,7 @@ var ve = {
 					}
 				},
 				alone: { name: "May start the boiler alone" },
+				may_call: { name: "May call the boiler (its switch)" },
 				open: { name: "Really open" },
 				demand: { name: "Demand (%)" },
 				shortfall: { name: "Below its setpoint (K)" },
@@ -636,6 +642,7 @@ var ve = {
 					held: "Strefy wciąż proszą o ciepło (zapotrzebowanie nie spadło jeszcze poniżej progu zakończenia)",
 					power: "Kryterium mocy",
 					no_requests: "Żadna strefa nie prosi o ciepło",
+					only_joining: "Proszą tylko strefy, które teraz nie mogą same wzywać kotła",
 					too_weak: "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł",
 					no_opening: "Strefy proszą o ciepło, ale żadna nie jest otwarta albo jest otwarta zbyt krótko",
 					no_zone_data: "Brak danych z jakiejkolwiek strefy: nie grzać",
@@ -681,10 +688,12 @@ var ve = {
 			},
 			zones_calling: { name: "Strefy proszące o ciepło (otwarte)" },
 			zones_not_open: { name: "Strefy proszące o ciepło, ale nieotwarte" },
+			zones_joining: { name: "Strefy proszące o ciepło, które teraz nie mogą same wzywać kotła" },
 			zones_unreadable: { name: "Strefy, których nie da się odczytać" },
 			zones_counted: { name: "Strefy brane pod uwagę" }
 		}
 	} },
+	switch: { zone_may_call: { name: "Strefa {zone} może wzywać kocioł" } },
 	sensor: {
 		vt_agreement: {
 			name: "Zgodność z regułą Versatile Thermostat",
@@ -725,6 +734,7 @@ var ve = {
 						none: "Brak",
 						demand: "Wysokie zapotrzebowanie",
 						waited: "Długo poniżej temperatury zadanej",
+						very_cold: "Bardzo zimna: prosi, aż się dogrzeje",
 						lasting_demand: "Długotrwałe zapotrzebowanie",
 						partial_shortfall: "Trochę poniżej temperatury zadanej"
 					}
@@ -737,6 +747,7 @@ var ve = {
 						opening: "Prosi o ciepło, zawór dopiero się otworzył: policzy się po krótkiej chwili",
 						closed: "Prosi o ciepło, ale jest zamknięta",
 						opening_unknown: "Prosi o ciepło; nie wiadomo, czy jest otwarta",
+						joins: "Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi też strefa, która może",
 						quiet: "Nic nie wnosi",
 						unreadable: "Nie da się jej odczytać"
 					}
@@ -766,6 +777,7 @@ var ve = {
 					}
 				},
 				alone: { name: "Może sama uruchomić kocioł" },
+				may_call: { name: "Może wzywać kocioł (jej przełącznik)" },
 				open: { name: "Naprawdę otwarta" },
 				demand: { name: "Zapotrzebowanie (%)" },
 				shortfall: { name: "Niedogrzanie (K)" },
@@ -892,6 +904,7 @@ var ve = {
 			none_readable_asks: "No zone that can be read asks for heat",
 			no_opening: "Zones ask, but none is open, or not long enough yet",
 			too_weak: "Zones ask, but too weakly to call the boiler",
+			only_joining: "Only zones that may not call the boiler alone now ask",
 			opening_unknown: "Zones ask, but it is not known whether they are open",
 			no_zone_data: "No zone can be read",
 			no_zone: "No zone to ask. Tick the zones that heat from the boiler in Versatile Thermostat",
@@ -938,6 +951,7 @@ var ve = {
 			closed: "Not counted, because closed",
 			opening: "Not counted yet, because their valve has just opened",
 			opening_unknown: "Not counted, because it is not known whether they are open",
+			joining: "Ask, but may not call the boiler alone now",
 			unreadable: "Cannot be read",
 			not_checked: "Zones not checked now",
 			power_only: "The power of its heating counts",
@@ -956,6 +970,7 @@ var ve = {
 		unknown_asks: "It asks, but does not count: it is not known whether it is open",
 		opening_asks: "Asks, its valve has just opened: counts after a short delay",
 		role_unknown: "This page does not know how this zone counts",
+		joins: "Asks, but may not call the boiler alone now: counts once a zone that may call asks too",
 		closed_power: "It would count by the power of its heating, but it is closed",
 		unknown_power: "It would count by the power of its heating, but it is not known whether it is open",
 		full: "Yes, it asks for heat",
@@ -973,10 +988,10 @@ var ve = {
 		double: "This zone counts double",
 		note: "The plugin does not decide about the boiler now; see the Overview",
 		demand: "Demand: {demand} (asks from {demand_on}, until below {demand_off})",
-		below: "{lack} below its setpoint (asks from {wait_on} after {wait_min} min; helps from {partial_on})",
-		below_no_partial: "{lack} below its setpoint (asks from {wait_on} after {wait_min} min)",
-		at_setpoint: "At its setpoint (asks from {wait_on} after {wait_min} min; helps from {partial_on})",
-		at_setpoint_no_partial: "At its setpoint (asks from {wait_on} after {wait_min} min)"
+		below: "{lack} below its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting; helps from {partial_on})",
+		below_no_partial: "{lack} below its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting)",
+		at_setpoint: "At its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting; helps from {partial_on})",
+		at_setpoint_no_partial: "At its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting)"
 	}
 }, Ce = {
 	loading: "Ładowanie…",
@@ -1002,6 +1017,7 @@ var ve = {
 			none_readable_asks: "Żadna ze stref, które da się odczytać, nie prosi o ciepło",
 			no_opening: "Strefy proszą o ciepło, ale żadna nie jest otwarta albo jest otwarta zbyt krótko",
 			too_weak: "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł",
+			only_joining: "Proszą tylko strefy, które teraz nie mogą same wzywać kotła",
 			opening_unknown: "Strefy proszą o ciepło, ale nie wiadomo, czy są otwarte",
 			no_zone_data: "Żadnej strefy nie da się odczytać",
 			no_zone: "Nie ma stref, które mogłyby prosić. Zaznacz w Versatile Thermostat strefy ogrzewane z kotła",
@@ -1048,6 +1064,7 @@ var ve = {
 			closed: "Nie liczą się, bo są zamknięte",
 			opening: "Jeszcze nie liczą się, bo zawór dopiero się otworzył",
 			opening_unknown: "Nie liczą się, bo nie wiadomo, czy są otwarte",
+			joining: "Proszą, ale teraz nie mogą same wzywać kotła",
 			unreadable: "Nie da się odczytać",
 			not_checked: "Strefy teraz niesprawdzone",
 			power_only: "Liczy się moc jej ogrzewania",
@@ -1066,6 +1083,7 @@ var ve = {
 		unknown_asks: "Prosi, ale się nie liczy: nie wiadomo, czy jest otwarta",
 		opening_asks: "Prosi o ciepło, zawór dopiero się otworzył: policzy się po krótkiej chwili",
 		role_unknown: "Ta strona nie wie, jak liczy się ta strefa",
+		joins: "Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi też strefa, która może",
 		closed_power: "Liczyłaby się moc jej ogrzewania, ale jest zamknięta",
 		unknown_power: "Liczyłaby się moc jej ogrzewania, ale nie wiadomo, czy jest otwarta",
 		full: "Tak, prosi o ciepło",
@@ -1083,10 +1101,10 @@ var ve = {
 		double: "Ta strefa liczy się podwójnie",
 		note: "Wtyczka nie decyduje teraz o kotle; zobacz stronę Przegląd",
 		demand: "Zapotrzebowanie: {demand} (prosi od {demand_on}, przestaje poniżej {demand_off})",
-		below: "{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min; pomaga od {partial_on})",
-		below_no_partial: "{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min)",
-		at_setpoint: "Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min; pomaga od {partial_on})",
-		at_setpoint_no_partial: "Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min)"
+		below: "{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania; pomaga od {partial_on})",
+		below_no_partial: "{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania)",
+		at_setpoint: "Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania; pomaga od {partial_on})",
+		at_setpoint_no_partial: "Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania)"
 	}
 };
 // src/texts.ts
@@ -1765,6 +1783,7 @@ function jt(e) {
 		demand_off: U(e.demand_off),
 		wait_on: U(e.wait_on),
 		wait_min: U(e.wait_min),
+		very_cold_on: U(e.very_cold_on),
 		partial_on: U(e.partial_on)
 	};
 }
@@ -1855,6 +1874,7 @@ var zt = class {
 	"closed",
 	"opening",
 	"opening_unknown",
+	"joins",
 	"quiet"
 ], K = "—", Vt = /\{\w+\}/, Ht = "entity.sensor.zone_request.state_attributes.rule.state.", Ut = "entity.sensor.zone_request.state_attributes.problem.state.";
 function Wt(e, t, n) {
@@ -1912,6 +1932,7 @@ function Zt(e) {
 		closed: e.filter((e) => e.role === "closed"),
 		opening: e.filter((e) => e.role === "opening"),
 		openingUnknown: e.filter((e) => e.role === "opening_unknown"),
+		joining: e.filter((e) => e.role === "joins"),
 		unreadable: e.filter((e) => e.role === "unreadable")
 	};
 }
@@ -1936,8 +1957,10 @@ function en(e, t, n) {
 			why: n("dashboard.house.why.no_requests")
 		};
 		let o = r === "no_requests", s;
-		return s = n(o ? `dashboard.house.why.${t === "unreadable" ? "none_readable_asks" : "too_little"}` : r === "no_opening" || r === "opening_unknown" || r === "too_weak" ? `dashboard.house.why.${r}` : r === "no_zone_data" ? e.zones.length > 0 ? "dashboard.house.why.no_zone_data" : "dashboard.house.why.no_zone" : i ? "dashboard.house.why.last_failed" : a ? "dashboard.house.why.last_blind" : "dashboard.house.why.unknown"), {
-			head: X(o ? "pause" : "warning", o ? "idle" : "warning", n("dashboard.house.head.not_called")),
+		s = n(o ? `dashboard.house.why.${t === "unreadable" ? "none_readable_asks" : "too_little"}` : r === "no_opening" || r === "opening_unknown" || r === "too_weak" || r === "only_joining" ? `dashboard.house.why.${r}` : r === "no_zone_data" ? e.zones.length > 0 ? "dashboard.house.why.no_zone_data" : "dashboard.house.why.no_zone" : i ? "dashboard.house.why.last_failed" : a ? "dashboard.house.why.last_blind" : "dashboard.house.why.unknown");
+		let c = o || r === "only_joining";
+		return {
+			head: X(c ? "pause" : "warning", c ? "idle" : "warning", n("dashboard.house.head.not_called")),
 			why: s
 		};
 	}
@@ -2006,7 +2029,7 @@ function sn(e, t, n, r) {
 		zones: null
 	};
 	let a = e.view, o = a.reason === "evaluation_failed" ? null : Zt(a.zones), s = "none";
-	o !== null && (o.counted.length + o.closed.length + o.opening.length + o.openingUnknown.length > 0 ? s = "some" : o.unreadable.length > 0 && (s = "unreadable"));
+	o !== null && (o.counted.length + o.closed.length + o.opening.length + o.openingUnknown.length + o.joining.length > 0 ? s = "some" : o.unreadable.length > 0 && (s = "unreadable"));
 	let { head: c, why: l } = en(a, s, n), u = a.control === "active" || a.control === "waiting", d = a.house !== null && u && a.answer !== "defer", f = a.control === "unsupported" || a.answer === "defer" && u;
 	return {
 		repairs: a.issues.map((e) => Yt(n, e.key, e.placeholders)),
@@ -2027,6 +2050,7 @@ function sn(e, t, n, r) {
 			closed: o.closed.map((e) => e.title),
 			opening: o.opening.map((e) => e.title),
 			openingUnknown: o.openingUnknown.map((e) => e.title),
+			joining: o.joining.map((e) => e.title),
 			unreadable: o.unreadable.map((e) => e.title)
 		}
 	};
@@ -2040,6 +2064,7 @@ function cn(e, t, n, r) {
 		lack: Y(e.shortfall, t.unit, r, 1, 1),
 		wait_on: Y(i.wait_on, t.unit, r, 2),
 		wait_min: J(i.wait_min, r, 0),
+		very_cold_on: Y(i.very_cold_on, t.unit, r, 2),
 		partial_on: Y(i.partial_on, t.unit, r, 2)
 	}, c = i.partial_on !== null;
 	return [a, n(`dashboard.zone.${o ? "at_setpoint" : "below"}${c ? "" : "_no_partial"}`, s)];
@@ -2066,6 +2091,11 @@ function ln(e, t, n, r) {
 			...a
 		};
 	}
+	if (e.role === "joins") return {
+		head: X("pause", "idle", n("dashboard.zone.joins")),
+		...a,
+		rule: !0
+	};
 	if (e.role === "power_only") return {
 		head: X("flame", "heat", n("dashboard.zone.power_only")),
 		...a
@@ -2360,6 +2390,7 @@ var vn = class extends R {
               ${this.names(t("dashboard.house.zones.closed"), i.closed)}
               ${this.names(t("dashboard.house.zones.opening"), i.opening)}
               ${this.names(t("dashboard.house.zones.opening_unknown"), i.openingUnknown)}
+              ${this.names(t("dashboard.house.zones.joining"), i.joining)}
               ${this.names(t("dashboard.house.zones.unreadable"), i.unreadable)}
             `}
       </div>
