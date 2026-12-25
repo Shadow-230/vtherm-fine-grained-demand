@@ -597,14 +597,20 @@ async def test_without_links_the_token_is_empty(hass: HomeAssistant) -> None:
     assert token == frozenset()
 
 
-async def test_the_token_is_the_identity_of_each_link_object(hass: HomeAssistant) -> None:
+async def test_the_token_is_one_never_reused_number_for_each_link_object(
+    hass: HomeAssistant,
+) -> None:
+    """Built from serial numbers, not ``id()`` (which Python may reuse): two links, two numbers,
+    the same links the same token."""
     factory = await registered_factory(hass)
     first = factory.create(FakeRuntime(hass, unique_id="z1"))
     second = factory.create(FakeRuntime(hass, unique_id="z2"))
     token = links_token(hass)
-    assert token == frozenset({id(first), id(second)})
+    assert len(token) == 2
     assert all(isinstance(item, int) for item in token)
     assert links_token(hass) == token
+    assert first is not second
+    assert links_token(hass) == token  # asking changes nothing
 
 
 async def test_a_reload_of_vt_changes_the_token(hass: HomeAssistant) -> None:
@@ -615,10 +621,11 @@ async def test_a_reload_of_vt_changes_the_token(hass: HomeAssistant) -> None:
     before = links_token(hass)
     old.stop_listening()
     assert links_token(hass) == frozenset()
-    new = factory.create(FakeRuntime(hass, unique_id="z1"))
+    factory.create(FakeRuntime(hass, unique_id="z1"))
     after = links_token(hass)
-    assert after == frozenset({id(new)})
+    assert len(after) == 1
     assert after != before
+    assert after.isdisjoint(before)  # a new object never takes the number of an old one
 
 
 async def test_a_new_link_for_the_same_id_changes_the_token_without_a_stop(
@@ -629,8 +636,23 @@ async def test_a_new_link_for_the_same_id_changes_the_token_without_a_stop(
     before = links_token(hass)
     new = factory.create(FakeRuntime(hass, unique_id="z1"))
     assert old is not new
-    assert links_token(hass) == frozenset({id(new)})
+    assert len(links_token(hass)) == 1
     assert links_token(hass) != before
+    assert links_token(hass).isdisjoint(before)
+
+
+async def test_numbers_are_not_reused_when_python_reuses_an_address(hass: HomeAssistant) -> None:
+    """Many links made and dropped: no token ever holds a number an earlier one held."""
+    factory = await registered_factory(hass)
+    seen: set[int] = set()
+    for _ in range(50):
+        link = factory.create(FakeRuntime(hass, unique_id="z1"))
+        token = links_token(hass)
+        assert len(token) == 1
+        assert token.isdisjoint(seen)
+        seen |= token
+        link.stop_listening()
+        del link
 
 
 async def test_a_reload_of_the_plugin_leaves_the_token_alone(hass: HomeAssistant) -> None:
@@ -1224,19 +1246,21 @@ async def test_a_vt_timestamp_that_is_not_an_aware_datetime_gives_no_age(
 
 
 @pytest.mark.parametrize("measure", [ABSENT, RuntimeError("broken")], ids=repr)
-async def test_a_vt_timestamp_that_is_absent_or_raises_gives_no_age_and_never_a_fresh_zone(
+async def test_a_vt_timestamp_that_is_absent_or_raises_is_a_read_error(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, measure: Any
 ) -> None:
-    """Negative: an older VT without the property, or one that raises: no age, no crash, and the
-    zone is not fresh whichever way the failure is told (no timestamp, or a read error)."""
+    """Negative: a VT without the property (it does not offer what the plugin needs), or one that
+    raises: no age, no crash, a read error — exactly, never a missing time stamp — and the zone is
+    unknown (§4.2, §7.2)."""
     link, runtime = zone(hass)
     now = now_is(freezer)
     runtime.last_temperature_measure = measure
     raw = read_zone(hass, link, now)
     assert raw.temperature_age_s is None
+    assert raw.read_error is True
     reading = read(raw, ReadingParams())
-    assert reading.problem in (Problem.NO_TIMESTAMP, Problem.READ_ERROR)
-    assert reading.given.fresh is not True
+    assert reading.problem is Problem.READ_ERROR
+    assert reading.given.fresh is None
 
 
 @pytest.mark.parametrize("sensor_state", ["unknown", "unavailable", "19.5", "abc", None], ids=repr)
