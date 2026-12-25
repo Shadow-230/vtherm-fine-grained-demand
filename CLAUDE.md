@@ -67,18 +67,20 @@ Each topic lives only in its file; do not copy it here.
 
 ### Git and GitHub
 
-- Commit after every completed step. Flow: `claude/<topic>` (from `dev`) → `dev` → `qas` → `main`.
-  Claude pushes only to its own working branches, opens a pull request to `dev` and merges it once
-  the checks pass, deleting the branch (`gh pr merge --delete-branch`). One pull request open at a
-  time. Never push to `dev`, `qas` or `main` (except their first creation, before the rulesets),
-  never force-push or delete them, never tag or release, never merge another's pull request.
-  `dev → qas` and `qas → main` only on the owner's word; he approves, merges and releases.
+- Commit after every completed step. Flow, as in Smart Boiler: `claude/<topic>` (from
+  `qas`) → `qas` → `main`; there is no `dev`. Claude pushes only to its own working branches, opens
+  a pull request to `qas` and merges it once "Tests – full set" is green **and the whole run has
+  finished** (the marker of a passed full run is written last), deleting the branch
+  (`gh pr merge --delete-branch`). One pull request open at a time; work put off waits on its
+  branch. Never push to `qas` or `main`, never force-push or delete them, never tag or release,
+  never merge another's pull request. `qas → main` only on the owner's word: the owner approves it
+  after that pull request's own run has finished, merges and releases.
 - Every pull request ends with "Test impact": the scenarios to repeat on the test HA, or "none". A
   pull request names no release; changelog entries under `[Unreleased]`.
 - The bot's token has no `workflow` scope: a push that changes `.github/workflows/` waits until the
   owner grants it for that push (`gh auth refresh -h github.com -s workflow`) and removes it at
   once (`gh auth refresh -h github.com --remove-scopes workflow`); check `gh auth status` after.
-- Early warnings (the newest VT and `vtherm_api`) started by hand on `dev` when the last run is
+- Early warnings (the newest VT and `vtherm_api`) started by hand on `qas` when the last run is
   over 7 days old.
 - An issue or comment on GitHub (VT's included) only with the owner's consent.
 
@@ -90,9 +92,12 @@ Each topic lives only in its file; do not copy it here.
 ### Autonomous work and agents
 
 - Phases in order; stop at every 🔒; each finished step marked ✅ in its plan and committed.
+- GitHub's settings and workflows (branches, rulesets, tests, release) are taken from Smart
+  Boiler, not made anew (the owner, 2026-12-25); its files on `qas` are the source, read-only. The
+  rules on sub-agents and local tests below follow its current ones too.
 - Sub-agents bound by these rules, given in full; a multi-agent workflow only when the owner
-  asks; small pieces; every stop reports the tokens sub-agents used; every finding checked by the
-  main session before it reaches the owner. Use the Explore sub-agent for repository searches.
+  asks; small pieces; every finding checked by the main session before it reaches the owner.
+  Use the Explore sub-agent for repository searches.
 - **Building a step with sub-agents** (the owner, 2026-12-17, as in Smart Boiler). A work item is
   built by seven sub-agents, each with its own role, model and guard (defined on this machine;
   `CLAUDE.local.md` lists them): `fgd-planner` writes the step plan (private in `research/plans/`
@@ -106,10 +111,18 @@ Each topic lives only in its file; do not copy it here.
   code. A finding's fix goes to a new sub-agent of the role that owns the files (a small one to the
   same). The main session checks every finding, merges the branches, runs the full checks and
   opens one pull request; it alone writes `CLAUDE.md`, `.github/`, `pyproject.toml` and the public
-  plans. **At most two sub-agents at once**, one of them on heavy work (the owner, 2026-12-17).
+  plans. One exception: a small fix of tests alone, while the code they test does not change, is
+  the main session's. Up to five sub-agents at once, at most two of them on heavy work (the full
+  test suite).
+- **A change is tested and sent when it is potentially finished, never piece by piece:** its
+  pieces are committed on the working branch with no test run. The coder runs no tests, the test
+  writer only its own files; the main session runs the local checks once, when everything the
+  change needs is done, and only when they pass opens the pull request. Small fixes that belong
+  together go into one pull request.
 - Parallel agents split by files (where the owner asks): one per area of files, its own and the
   others' files named in its task, each in its own worktree under `.claude/worktrees/` on its own
-  branch; within the limit of two.
+  branch; within the limit of five. Work is not queued on one agent: a new finding goes to a new
+  one, and to the files' owner only when small.
 - Tests on a real Home Assistant are the owner's separate session's: here only the scenarios to
   repeat there (each step plan; each pull request's "Test impact").
 - Memory: the machine has 8 GB shared with other sessions — no heavy commands in parallel.
@@ -136,14 +149,19 @@ Each topic lives only in its file; do not copy it here.
 - Negative tests at every input boundary (wrong type, range, unit, NaN; missing, unavailable,
   stale; swapped, duplicated, contradictory), asserting the outcome at control's level: nothing
   wrong decided, a clear message, no crash.
-- Before a commit, through `scripts/env.sh`: the core tests without Home Assistant
+- Once, when the change is potentially finished, before its pull request, through
+  `scripts/env.sh`: the core tests without Home Assistant
   (`python -m pytest -q -p no:homeassistant --disable-socket --allow-unix-socket tests/core`), the
-  others (`python -m pytest -q -n 2 --ignore=tests/core`), `ruff check .`,
-  `ruff format --check .`, `mypy`.
+  others that the change touches, and always the guard tests, which read the whole repository
+  (`python -m pytest -q -n 2 tests/test_layout.py tests/test_translations.py tests/test_docs.py
+  "tests/test_ci_select.py::test_lane_guard_finds_nothing_in_the_real_repository"
+  "tests/test_release.py::test_imported_integrations_are_declared"`), `ruff check .`,
+  `ruff format --check .`, `mypy`. GitHub runs every test; a change across the plugin runs them all
+  here too (`python -m pytest -q -n 2 --ignore=tests/core`).
 
 ## Releases
 
-The preparation in a pull request to `dev`; `dev → qas → main` on the owner's word; the owner
+The preparation in a pull request to `qas`; `qas → main` on the owner's word; the owner
 makes the tag on `main` through `gh api …/git/refs` (never by GitHub's "Draft a new release" with a
 new tag); the workflow **Release** checks the tag (`scripts/release.py`) and drafts the release
 with the changelog's section and the zip; the owner publishes. Versions `X.Y.Z`, `-beta.N`,

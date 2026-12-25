@@ -39,8 +39,7 @@ runs:
       if: inputs.vendor == 'pinned'
       shell: bash
       run: |
-        scripts/vendor.sh jmcollin78/versatile_thermostat \
-          ccf4fb451f369e11a81bcbd41c572a293e041bff versatile_thermostat-13.0.2 versatile_thermostat
+        scripts/vendor.sh jmcollin78/versatile_thermostat ccf4fb451f369e11a81bcbd41c572a293e041bff versatile_thermostat-13.0.2 versatile_thermostat
     - name: The Home Assistant version tested
       shell: bash
       run: python -c 'from homeassistant.const import __version__; print(f"Home Assistant {__version__}")' | tee -a "$GITHUB_STEP_SUMMARY"
