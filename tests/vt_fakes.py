@@ -373,12 +373,17 @@ class FakeBoiler:
 
     def reload_central(self) -> None:
         """VT's central configuration is unloaded (its reload): the boiler stays as it is while a
-        decider is registered (M5); ``is_on`` is unknown again after it loads."""
+        decider is registered (M5); ``central_loaded`` brings it back, ``is_on`` kept unless the
+        commands changed."""
         self.loaded = False
 
-    def central_loaded(self) -> None:
+    def central_loaded(self, *, commands_changed: bool = False) -> None:
+        """VT's central configuration is loaded again and VT decides. ``is_on`` is kept over a
+        reload (VT 88cda8f); only when the commands themselves changed (``commands_changed``) is
+        it unknown again, since VT cannot know what the new commands left."""
         self.loaded = True
-        self.is_on = None
+        if commands_changed:
+            self.is_on = None
         self.decide()
 
 

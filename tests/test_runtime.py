@@ -398,7 +398,7 @@ def test_settings_default_to_the_cores_defaults() -> None:
 def test_there_is_no_mode_and_no_boiler_pick_in_the_settings() -> None:
     """D-7 and D-4: the plugin controls once set up; no entity's state is read for the boiler."""
     names = {f.name for f in fields(Settings)}
-    assert names == {"zone", "house", "checks", "reading", "alone"}
+    assert names == {"zone", "house", "checks", "reading", "alone", "joining"}  # plan I §5.3
     assert not hasattr(Settings(), "control")
 
 
@@ -796,7 +796,7 @@ async def test_a_zone_unticked_with_its_valve_open_and_ticked_again_waits_the_op
     home.hass.config_entries.async_update_entry(
         entry, data={**entry.data, "used_by_controls_central_boiler": False}
     )
-    await home.advance(60)
+    await home.advance(150)  # a gap of two minutes or more (§16.2): the opening is not kept
     assert "z1" not in {z.unique_id for z in snap(runtime).zones}
     assert runtime.command is False  # no counted zone: no heat
     home.hass.config_entries.async_update_entry(
@@ -805,6 +805,31 @@ async def test_a_zone_unticked_with_its_valve_open_and_ticked_again_waits_the_op
     await home.advance(60)
     assert runtime.command is False  # watched again, its valve open, but no first reading left
     await home.advance(OPENING_S + 60)
+    assert runtime.command is True
+
+
+async def test_a_zone_unticked_for_a_minute_keeps_the_opening_it_had_proved(
+    home: Home,
+) -> None:
+    """§16.2: a spell shorter than two minutes is a short gap: the valve that had served its delay
+    counts again at the first reading after it, with no new wait."""
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(OPENING_S + 60)
+    assert runtime.command is True
+    entry = home.hass.config_entries.async_get_entry("z1")
+    assert entry is not None
+    home.hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "used_by_controls_central_boiler": False}
+    )
+    await home.advance(30)
+    assert runtime.command is False  # no counted zone: no heat
+    home.hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "used_by_controls_central_boiler": True}
+    )
+    await home.advance(60)
     assert runtime.command is True
 
 
@@ -1755,7 +1780,7 @@ async def test_a_start_decided_long_ago_counts_as_on_when_vt_never_told_the_stat
     """``asked.boiler_on`` is None (VT reloaded), VT was told to heat, and more than the allowed
     time has passed: the boiler is taken to be on."""
     runtime = await house(home, True, thresholds=False)
-    home.boiler.central_loaded()  # VT's configuration loads again: ``is_on`` unknown, VT asks
+    home.boiler.central_loaded(commands_changed=True)  # loads again: ``is_on`` unknown, VT asks
     await home.hass.async_block_till_done()
     asked = runtime.control.asked
     assert asked is not None
@@ -1771,6 +1796,124 @@ async def test_a_start_decided_long_ago_counts_as_on_when_vt_never_told_the_stat
     assert runtime.control.left_on is False  # decided a moment ago: VT may still be starting it
     await home.advance(ALLOWED_S + TICK.total_seconds())
     assert runtime.control.left_on is True
+
+
+async def test_a_normal_stop_followed_by_lost_commands_does_not_leave_the_boiler_on(
+    home: Home,
+) -> None:
+    """§17.1: ``asked.boiler_on`` is the state before VT's last question. The plugin stopped the
+    boiler normally (VT answered False and switched it off); VT's commands are lost within 60 s;
+    the follow-up request finds VT not configured. The boiler is off: not left on."""
+    runtime = await house(home, True, thresholds=False)
+    assert home.boiler.is_on is True
+    await flip(home, runtime, False)  # the stop: VT is asked, answers, switches off
+    await home.hass.async_block_till_done()
+    assert home.boiler.is_on is False
+    asked = runtime.control.asked
+    assert asked is not None
+    assert (asked.boiler_on, asked.answer) == (True, False)  # the state before the question
+    home.boiler.has_activate = False
+    home.boiler.has_deactivate = False  # within 60 s of the stop
+    for _ in range(40):  # 20 minutes, one tick at a time
+        await home.advance(TICK.total_seconds())
+        assert runtime.control.left_on is False
+    assert runtime.control.configured is False  # the follow-up request did find VT unconfigured
+    assert home.boiler.is_on is False
+    assert runtime.failed is False
+
+
+async def test_a_stop_by_the_thresholds_then_lost_commands_does_not_leave_the_boiler_on(
+    home: Home,
+) -> None:
+    """§17.1: the plugin's answer is None (its evaluations fail) and VT's thresholds say no heat:
+    VT switched the boiler off; its commands are lost; a new request finds VT not configured. The
+    boiler is not left on."""
+    runtime = await house(home, True, thresholds=False)
+    assert home.boiler.is_on is True
+    with fail_evaluations():
+        await home.advance(ANSWER_MAX_AGE_S + 2 * TICK.total_seconds())
+        assert runtime.command is None
+        assert home.boiler.is_on is False  # the thresholds took over
+        asked = runtime.control.asked
+        assert asked is not None
+        assert (asked.boiler_on, asked.answer, asked.thresholds) == (True, None, False)
+        home.boiler.has_activate = False
+        home.boiler.has_deactivate = False
+        links(home.hass)["z1"].stop_listening()
+        home.link("z1")  # VT built the link again: the plugin asks (until VT accepts)
+        for _ in range(10):
+            await home.advance(TICK.total_seconds())
+            assert runtime.control.left_on is False
+        assert runtime.control.configured is False
+    assert home.boiler.is_on is False
+
+
+async def test_a_boiler_still_on_by_the_thresholds_when_the_commands_are_lost_is_left_on(
+    home: Home,
+) -> None:
+    """The existing rule stays where the boiler really is on: the plugin does not work, VT's
+    thresholds say heat, the commands are lost and a request finds VT not configured."""
+    runtime = await house(home, True, thresholds=True)
+    with fail_evaluations():
+        await home.advance(ANSWER_MAX_AGE_S + 2 * TICK.total_seconds())
+        assert runtime.command is None
+        assert home.boiler.is_on is True
+        home.boiler.has_activate = False
+        home.boiler.has_deactivate = False
+        links(home.hass)["z1"].stop_listening()
+        home.link("z1")
+        await home.advance(2 * TICK.total_seconds())
+        assert runtime.control.configured is False
+        assert runtime.control.left_on is True
+
+
+async def test_a_reload_of_vts_central_configuration_in_mid_burn_keeps_the_boiler_and_its_state(
+    home: Home,
+) -> None:
+    """§17.8 (VT 88cda8f keeps ``is_on`` over a reload): VT's configuration goes and comes back
+    while the boiler burns for a zone that goes on asking: nothing is switched, the plugin's
+    answer stays True, VT still says the boiler is on."""
+    runtime = await house(home, True, thresholds=False)
+    assert home.boiler.is_on is True
+    burnt = list(home.boiler.trace)
+    sent = list(home.boiler.commands)
+    home.boiler.reload_central()
+    await home.advance(120)
+    assert home.boiler.is_on is True  # VT leaves the boiler alone while its configuration is away
+    home.boiler.central_loaded()
+    await home.hass.async_block_till_done()
+    assert home.boiler.is_on is True
+    asked = runtime.control.asked
+    assert asked is not None
+    assert (asked.boiler_on, asked.answer) == (True, True)  # not None: the state was kept
+    assert runtime.control.configured is True
+    assert runtime.control.left_on is False
+    await home.advance(600)
+    assert home.boiler.trace == burnt
+    assert home.boiler.commands == sent  # not one command more: the burner never stopped
+    assert runtime.control.left_on is False
+    assert runtime.command is True
+
+
+async def test_a_stop_while_vts_central_configuration_is_away_is_taken_up_when_it_is_back(
+    home: Home,
+) -> None:
+    """§17.8: the zone stops asking during the reload; VT cannot be told, the boiler goes on; when
+    the configuration is back VT asks, gets False and switches the boiler off."""
+    runtime = await house(home, True, thresholds=False)
+    home.boiler.reload_central()
+    await flip(home, runtime, False)
+    assert home.boiler.is_on is True
+    assert runtime.control.configured is False
+    home.boiler.central_loaded()
+    await home.hass.async_block_till_done()
+    await home.advance(TICK.total_seconds())
+    assert home.boiler.is_on is False
+    assert runtime.control.configured is True
+    assert runtime.control.left_on is False
+    asked = runtime.control.asked
+    assert asked is not None
+    assert (asked.boiler_on, asked.answer) == (True, False)
 
 
 # --- ControlView.state and unanswered ---------------------------------------------------------
@@ -3769,7 +3912,8 @@ def test_the_new_fields_come_last_with_their_defaults() -> None:
     zone_fields = ZoneView.__dataclass_fields__
     assert zone_fields["asking_share"].default is None
     assert zone_fields["run_s"].default == 0.0
-    assert list(zone_fields)[-2:] == ["asking_share", "run_s"]
+    assert zone_fields["may_call"].default is True  # plan I §5.4: the switch, on by default
+    assert list(zone_fields)[-3:] == ["asking_share", "run_s", "may_call"]
     assert list(Snapshot.__dataclass_fields__)[-1] == "compare"
 
 

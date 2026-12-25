@@ -985,6 +985,67 @@ async def test_the_modes_are_their_string_form(
     assert raw.off_reason == "hvac_off_window_detection"
 
 
+@pytest.mark.parametrize(
+    "mode",
+    ["auto", "heat_cool", Mode("auto"), Mode("heat_cool")],
+    ids=["auto", "heat_cool", "auto_object", "heat_cool_object"],
+)
+async def test_a_thermostat_in_auto_or_heat_cool_is_read_as_heating(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, mode: Any
+) -> None:
+    """§16.1: a thermostat over a climate that passes ``auto`` on counts when VT counts it: the
+    zone may heat and is judged for the age of its room temperature, like ``heat``."""
+    link, _runtime = zone(hass, vtherm_hvac_mode=mode, requested_hvac_mode=mode)
+    raw = read_zone(hass, link, now_is(freezer))
+    given = read(raw, ReadingParams()).given
+    assert (given.heating_allowed, given.window_open, given.fresh) == (True, False, True)
+
+
+@pytest.mark.parametrize("mode", ["auto", "heat_cool"])
+async def test_a_stale_thermostat_in_auto_is_not_fresh_and_not_heating_anything(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, mode: str
+) -> None:
+    """Negative: the room temperature's clock decides for ``auto`` as for ``heat``."""
+    link, _runtime = zone(
+        hass,
+        vtherm_hvac_mode=mode,
+        requested_hvac_mode=mode,
+        last_temperature_measure=NOW - timedelta(hours=5),
+    )
+    raw = read_zone(hass, link, now_is(freezer))
+    reading = read(raw, ReadingParams())
+    assert reading.given.fresh is False
+    assert reading.problem is Problem.STALE
+
+
+@pytest.mark.parametrize(
+    "requested",
+    ["auto", "heat_cool", Mode("auto")],
+    ids=["auto", "heat_cool", "auto_object"],
+)
+async def test_off_by_the_window_with_auto_requested_is_a_window_open_zone(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, requested: Any
+) -> None:
+    link, _runtime = zone(
+        hass,
+        vtherm_hvac_mode="off",
+        requested_hvac_mode=requested,
+        hvac_off_reason="hvac_off_window_detection",
+    )
+    raw = read_zone(hass, link, now_is(freezer))
+    given = read(raw, ReadingParams()).given
+    assert (given.heating_allowed, given.window_open) == (True, True)
+
+
+@pytest.mark.parametrize("mode", ["cool", "dry", "fan_only", "off"])
+async def test_a_thermostat_in_another_mode_is_not_read_as_heating(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, mode: str
+) -> None:
+    link, _runtime = zone(hass, vtherm_hvac_mode=mode, requested_hvac_mode=mode)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert read(raw, ReadingParams()).given.heating_allowed is False
+
+
 async def test_a_missing_mode_is_none_not_the_text_none(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
