@@ -14,6 +14,7 @@ const COUNT = "sensor.devices_active";
 const POWER = "sensor.power_active";
 
 const NOTHING = {
+  present: false,
   state: "unknown",
   notReady: false,
   startsIn: null,
@@ -77,6 +78,7 @@ describe("vtBoiler, what Versatile Thermostat says", () => {
       powerAttributes: { unit_of_measurement: "W" },
     });
     expect(vtBoiler(hass, CENTRAL)).toEqual({
+      present: true,
       state: "on",
       notReady: false,
       startsIn: null,
@@ -185,6 +187,30 @@ describe("vtBoiler, what is not known", () => {
     expect(vtBoiler(hassWith({ boiler: null, count: null, power: null }), CENTRAL)).toEqual(NOTHING);
   });
 
+  // Whether Versatile Thermostat's boiler is there (plan H §15.8 item 3): its entity is known to the tile,
+  // whatever its state says. Only then may the page name Versatile Thermostat's thresholds as deciding.
+  it.each(["on", "off", "unknown", "unavailable"])("takes the boiler as there when its state is %j", (state) => {
+    expect(vtBoiler(hassWith({ boiler: state, attributes: manager() }), CENTRAL).present).toBe(true);
+  });
+
+  it("does not take the boiler as there when only the count and the power are", () => {
+    const hass = hassWith({ count: "2", power: "100", powerAttributes: { unit_of_measurement: "W" } });
+    expect(vtBoiler(hass, CENTRAL)).toMatchObject({ present: false, count: 2, power: 100 });
+  });
+
+  it("does not take the boiler as there when its entity has no state, or its state is not a text", () => {
+    expect(vtBoiler(hassWith({ boiler: null }), CENTRAL).present).toBe(false);
+    const base = hassWith({ boiler: "on", attributes: manager() });
+    const broken = { ...base, states: { [BOILER]: { state: 1, attributes: {} } } } as unknown as Hass;
+    expect(vtBoiler(broken, CENTRAL).present).toBe(false);
+  });
+
+  it("does not take the boiler of another entry or of another integration as there", () => {
+    const hass = hassWith({ boiler: "on", attributes: manager() });
+    expect(vtBoiler(hass, { entryId: "another-entry", values: {} }).present).toBe(false);
+    expect(vtBoiler(undefined, CENTRAL).present).toBe(false);
+  });
+
   it("takes an unavailable count and power as not known", () => {
     const hass = hassWith({ boiler: "on", attributes: manager(), count: "unavailable", power: "unavailable" });
     expect(vtBoiler(hass, CENTRAL)).toMatchObject({ count: null, power: null });
@@ -196,7 +222,7 @@ describe("vtBoiler, what is not known", () => {
 
   it("takes attributes that are missing as not known, and keeps the state", () => {
     const hass = hassWith({ boiler: "on", attributes: {} });
-    expect(vtBoiler(hass, CENTRAL)).toEqual({ ...NOTHING, state: "on" });
+    expect(vtBoiler(hass, CENTRAL)).toEqual({ ...NOTHING, present: true, state: "on" });
   });
 
   it.each<[string, unknown]>([
@@ -206,7 +232,7 @@ describe("vtBoiler, what is not known", () => {
     ["a list", [1, 2]],
   ])("takes the manager's attributes as %s for not known", (_label, value) => {
     const hass = hassWith({ boiler: "on", attributes: { is_central_boiler_ready: true, central_boiler_manager: value } });
-    expect(vtBoiler(hass, CENTRAL)).toEqual({ ...NOTHING, state: "on" });
+    expect(vtBoiler(hass, CENTRAL)).toEqual({ ...NOTHING, present: true, state: "on" });
   });
 
   it.each<[string, unknown]>([

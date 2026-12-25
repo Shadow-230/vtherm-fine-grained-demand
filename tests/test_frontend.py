@@ -117,6 +117,15 @@ def test_the_built_module_loads_nothing_from_the_network_and_names_no_source_map
     assert "sourceMappingURL" not in body
 
 
+def test_the_built_module_holds_no_path_outside_the_frontend_folder() -> None:
+    """Plan H §15.8 item 8: built where ``frontend/node_modules`` is a real folder, never a link, so
+    no comment of the bundler names a path outside ``frontend/`` (the build place of one machine).
+    No ``../`` stands before a ``node_modules`` anywhere in the module."""
+    body = built(MODULE)
+    found = [line[:120] for line in body.splitlines() if re.search(r"\.\./.*node_modules", line)]
+    assert not found, f"a path outside frontend/ is in the module: {found[:3]}"
+
+
 def test_the_digest_python_declares_is_the_built_modules() -> None:
     assert dashboard_module.FRONTEND_DIR == BUILT
     assert dashboard_module.MODULE == MODULE.name

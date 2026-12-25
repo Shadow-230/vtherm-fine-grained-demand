@@ -507,3 +507,277 @@ describe("Poll, a reload and a removal", () => {
     expect(element.updates).toBeGreaterThan(first);
   });
 });
+
+// Plan H §15.8 item 2: an answer that never comes is not shown as current. At every tick, before asking,
+// and when the page becomes visible again, a view whose last good answer is older than `STALE_MS` (or
+// none at all within `STALE_MS` of the first ask) is `unreadable`; a late good answer brings it back.
+
+/** The few parts of `document` the controller uses: the page's visibility, and its listeners. */
+class FakeDocument {
+  visibilityState: "visible" | "hidden" = "visible";
+  private readonly listeners = new Map<string, Set<() => void>>();
+  addEventListener(type: string, listener: () => void): void {
+    const set = this.listeners.get(type) ?? new Set<() => void>();
+    set.add(listener);
+    this.listeners.set(type, set);
+  }
+  removeEventListener(type: string, listener: () => void): void {
+    this.listeners.get(type)?.delete(listener);
+  }
+  count(type: string): number {
+    return this.listeners.get(type)?.size ?? 0;
+  }
+  /** The page is hidden or shown, and the browser says so. */
+  become(state: "visible" | "hidden"): void {
+    this.visibilityState = state;
+    for (const listener of [...(this.listeners.get("visibilitychange") ?? [])]) listener();
+  }
+}
+
+describe("Poll, an answer that never comes", () => {
+  let page: FakeDocument;
+  /** The questions that have not been answered: each resolved or rejected by the test. */
+  let pending: { resolve: (value: unknown) => void; reject: (error: unknown) => void }[];
+
+  beforeEach(() => {
+    page = new FakeDocument();
+    vi.stubGlobal("document", page);
+    pending = [];
+  });
+  afterEach(() => {
+    poll.hostDisconnected();
+    vi.unstubAllGlobals();
+  });
+
+  /** From now on the plugin takes every question and answers none. */
+  function hang(): void {
+    plugin.next = () =>
+      new Promise((resolve, reject) => {
+        pending.push({ resolve, reject });
+      });
+  }
+
+  it("never any answer: loading while it is within 90 s of the first question, cannot be read after", async () => {
+    made();
+    hang();
+    poll.hostConnected();
+    await settle();
+    await vi.advanceTimersByTimeAsync(89_000);
+    page.become("visible");
+    expect(poll.shown).toEqual({ kind: "loading" });
+    await vi.advanceTimersByTimeAsync(2_000);
+    page.become("visible");
+    expect(poll.shown).toEqual({ kind: "unreadable" });
+  });
+
+  it("never any answer: through the ticks, the one at 120 s says it cannot be read", async () => {
+    made();
+    hang();
+    poll.hostConnected();
+    await settle();
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(poll.shown).toEqual({ kind: "loading" });
+    await vi.advanceTimersByTimeAsync(REFRESH_MS);
+    expect(poll.shown).toEqual({ kind: "unreadable" });
+    // and it asks again all the same
+    expect(plugin.asked.length).toBeGreaterThan(3);
+  });
+
+  it("a good answer before, then no answer: that one for 89 s, cannot be read at 91 s", async () => {
+    connected();
+    await settle();
+    const good = poll.shown;
+    expect(good.kind).toBe("view");
+    hang();
+    await vi.advanceTimersByTimeAsync(89_000);
+    page.become("visible");
+    expect(poll.shown).toBe(good);
+    await vi.advanceTimersByTimeAsync(2_000);
+    page.become("visible");
+    expect(poll.shown).toEqual({ kind: "unreadable" });
+  });
+
+  it("a good answer before, then no answer: through the ticks, cannot be read at the tick after 90 s", async () => {
+    connected();
+    await settle();
+    const good = poll.shown;
+    hang();
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(poll.shown).toBe(good);
+    await vi.advanceTimersByTimeAsync(REFRESH_MS);
+    expect(poll.shown).toEqual({ kind: "unreadable" });
+  });
+
+  it("the widget is told to draw when it stops showing the old answer", async () => {
+    connected();
+    await settle();
+    hang();
+    await vi.advanceTimersByTimeAsync(90_000);
+    const updates = element.updates;
+    await vi.advanceTimersByTimeAsync(REFRESH_MS);
+    expect(element.updates).toBeGreaterThan(updates);
+  });
+
+  it("a late good answer brings the view back", async () => {
+    connected();
+    await settle();
+    hang();
+    await vi.advanceTimersByTimeAsync(REFRESH_MS * 5);
+    expect(poll.shown).toEqual({ kind: "unreadable" });
+    expect(pending.length).toBeGreaterThan(0);
+    pending[pending.length - 1]?.resolve(answerOf("idle-no-requests"));
+    await settle();
+    expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "idle", reason: "no_requests" } });
+  });
+
+  it("a late good answer brings the view back also when none ever came", async () => {
+    made();
+    hang();
+    poll.hostConnected();
+    await settle();
+    await vi.advanceTimersByTimeAsync(REFRESH_MS * 5);
+    expect(poll.shown).toEqual({ kind: "unreadable" });
+    pending[pending.length - 1]?.resolve(answerOf("heat-requests"));
+    await settle();
+    expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "heat" } });
+  });
+
+  it("a late answer of an older question does not take the place of a newer one that was used", async () => {
+    connected();
+    await settle();
+    hang();
+    await vi.advanceTimersByTimeAsync(REFRESH_MS * 5);
+    const [oldest] = pending;
+    pending[pending.length - 1]?.resolve(answerOf("idle-no-requests"));
+    await settle();
+    oldest?.resolve(answerOf("heat-requests"));
+    await settle();
+    expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "idle" } });
+  });
+
+  it("a failure of the questions that hang does not bring an old answer back", async () => {
+    connected();
+    await settle();
+    hang();
+    await vi.advanceTimersByTimeAsync(REFRESH_MS * 5);
+    expect(poll.shown).toEqual({ kind: "unreadable" });
+    for (const one of pending) one.reject(new Error("socket closed"));
+    await settle();
+    expect(poll.shown).toEqual({ kind: "unreadable" });
+  });
+
+  it("the page visible again after a sleep: an answer from before it is not shown as current", async () => {
+    connected();
+    await settle();
+    expect(poll.shown.kind).toBe("view");
+    page.become("hidden");
+    // The machine sleeps: the clock moves on, no timer runs.
+    vi.setSystemTime(new Date(Date.now() + 10 * 60_000));
+    const updates = element.updates;
+    page.become("visible");
+    expect(poll.shown).toEqual({ kind: "unreadable" });
+    expect(element.updates).toBeGreaterThan(updates);
+    // and the next good answer shows again
+    plugin.next = () => answerOf("heat-requests");
+    await poll.ask();
+    expect(poll.shown.kind).toBe("view");
+  });
+
+  it("the page visible again within 90 s of the answer: it stays as it is", async () => {
+    connected();
+    await settle();
+    const good = poll.shown;
+    page.become("hidden");
+    vi.setSystemTime(new Date(Date.now() + 80_000));
+    page.become("visible");
+    expect(poll.shown).toBe(good);
+  });
+
+  it("the page hidden does not change what is shown", async () => {
+    connected();
+    await settle();
+    const good = poll.shown;
+    vi.setSystemTime(new Date(Date.now() + 10 * 60_000));
+    page.become("hidden");
+    expect(poll.shown).toBe(good);
+  });
+
+  it("the plugin not running stays what it is when the page becomes visible again", async () => {
+    connected();
+    plugin.next = () => {
+      throw { code: "not_running" };
+    };
+    await poll.ask();
+    vi.setSystemTime(new Date(Date.now() + 10 * 60_000));
+    page.become("visible");
+    expect(poll.shown).toEqual({ kind: "not_running" });
+  });
+
+  it("nothing is asked when the page becomes visible again: it only stops showing what is old", async () => {
+    connected();
+    await settle();
+    const asked = plugin.asked.length;
+    vi.setSystemTime(new Date(Date.now() + 10 * 60_000));
+    page.become("visible");
+    expect(plugin.asked).toHaveLength(asked);
+  });
+
+  it("disconnected, then connected again after a long time: the old answer is not current, a new one is", async () => {
+    connected();
+    await settle();
+    poll.hostDisconnected();
+    expect(page.count("visibilitychange")).toBe(0);
+    vi.setSystemTime(new Date(Date.now() + 10 * 60_000));
+    plugin.next = () => {
+      throw new Error("connection lost");
+    };
+    poll.hostConnected();
+    await settle();
+    expect(poll.shown).toEqual({ kind: "unreadable" });
+    plugin.next = () => answerOf("idle-no-requests");
+    await vi.advanceTimersByTimeAsync(REFRESH_MS);
+    expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "idle" } });
+  });
+
+  it("disconnected, then connected again with no answer: the old answer goes at the next tick, not later", async () => {
+    connected();
+    await settle();
+    poll.hostDisconnected();
+    vi.setSystemTime(new Date(Date.now() + 10 * 60_000));
+    hang();
+    poll.hostConnected();
+    await settle();
+    await vi.advanceTimersByTimeAsync(REFRESH_MS);
+    expect(poll.shown).toEqual({ kind: "unreadable" });
+  });
+
+  it("connected again, the page is watched once: one listener, and none after the removal", () => {
+    connected();
+    expect(page.count("visibilitychange")).toBe(1);
+    poll.hostConnected();
+    expect(page.count("visibilitychange")).toBe(1);
+    poll.hostDisconnected();
+    expect(page.count("visibilitychange")).toBe(0);
+    poll.hostConnected();
+    expect(page.count("visibilitychange")).toBe(1);
+  });
+
+  it("a page that becomes visible after the removal draws nothing", async () => {
+    connected();
+    await settle();
+    poll.hostDisconnected();
+    const updates = element.updates;
+    vi.setSystemTime(new Date(Date.now() + 10 * 60_000));
+    page.become("visible");
+    expect(element.updates).toBe(updates);
+  });
+
+  it("without a page to watch (no document) it still follows the ticks", async () => {
+    vi.unstubAllGlobals();
+    connected();
+    await settle();
+    hang();
+    await vi.advanceTimersByTimeAsync(90_000 + REFRESH_MS);
+    expect(poll.shown).toEqual({ kind: "unreadable" });
+  });
+});

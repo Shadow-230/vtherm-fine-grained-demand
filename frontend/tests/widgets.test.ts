@@ -360,10 +360,22 @@ describe("the zone widget", () => {
     const { hass } = pluginAnswering(whole("idle-only-joining"));
     const element = await show(ZONE_TAG, zoneProps(hass, "entry-attic"));
     const text = drawn(element);
-    expect(text).toContain("Asks, but may not call the boiler alone now: counts once a zone that may call asks too");
+    expect(text).toContain("Asks, but may not call the boiler alone now: counts once an open zone that may call asks too");
     expect(text).toContain("Below its setpoint for long");
     expect(text).toContain("0.8 °C below its setpoint (asks from 0.3 °C after 10 min, from 2 °C without waiting; helps from 0.25 °C)");
     expect(text).not.toContain("Yes, it asks for heat");
+  });
+
+  it("a zone held back by its switch that does not ask: says so, no rule line (plan H §15.8 item 5)", async () => {
+    const rows = answerOf("idle-only-joining")["zones"] as Record<string, unknown>[];
+    const attic = rows.find((row) => row["id"] === "entry-attic") as Record<string, unknown>;
+    Object.assign(attic, { state: "none", rule: "none", waiting_min: null });
+    const { hass } = pluginAnswering(whole("idle-only-joining", { zones: rows }));
+    const text = drawn(await show(ZONE_TAG, zoneProps(hass, "entry-attic")));
+    expect(text).toContain("Does not ask; may not call the boiler alone now");
+    expect(text).not.toMatch(/Asks, but|counts once|Below its setpoint for long|Yes, it asks/);
+    const pl = drawn(await show(ZONE_TAG, zoneProps(hass, "entry-attic", { language: "pl" })));
+    expect(pl).toContain("Nie prosi; teraz nie może sama wzywać kotła");
   });
 
   it("draws it in Polish", async () => {
@@ -509,9 +521,18 @@ function climateAttributes(name: unknown, counted: unknown, active: unknown, sle
   };
 }
 
-/** A plugin answering `name`, with climate entities in the state. */
+/** Versatile Thermostat's central boiler is there: its device, its entity and a state (plan H §15.8 item 3). */
+function withVtBoiler(hass: FakeHass, state = "off", attributes: Record<string, unknown> = {}): FakeHass {
+  hass.setDevice({ id: "dev-central", identifiers: [["versatile_thermostat", CENTRAL.entryId]] });
+  hass.setEntity({ entity_id: "binary_sensor.boiler", device_id: "dev-central", translation_key: "central_boiler_state" });
+  hass.setState("binary_sensor.boiler", state, attributes);
+  return hass;
+}
+
+/** A plugin answering `name`, with climate entities in the state, and Versatile Thermostat's boiler. */
 function houseWithClimates(name: FixtureName, patch: Answer, climates: Record<string, Record<string, unknown>>): FakeHass {
   const { hass } = pluginAnswering(whole(name, patch));
+  withVtBoiler(hass);
   for (const [entityId, attributes] of Object.entries(climates)) hass.setState(entityId, "heat", attributes);
   return hass;
 }
@@ -565,8 +586,77 @@ describe("the house widget: who calls when Versatile Thermostat decides", () => 
     off.setWebSocketHandler(() => {
       throw { code: "not_running" };
     });
+    withVtBoiler(off);
     for (const [entityId, attributes] of Object.entries(TWO)) off.setState(entityId, "heat", attributes);
     expect(drawn(await show(HOUSE_TAG, houseProps(off)))).toContain("Heating now: Bedroom, Living room");
+  });
+
+  // Plan H §15.8 item 3: Versatile Thermostat's thresholds, and who heats, are named only when its central
+  // boiler is there. Without it nothing of its thresholds is said, whatever decides.
+  it.each<[string, FixtureName, Answer]>([
+    ["defer", "defer-failed", {}],
+    ["defer with control active and a full zone", "defer-active-full-zone", {}],
+    ["control unsupported", "heat-requests", { control: "unsupported" }],
+  ])("no boiler of Versatile Thermostat, %s: no line on its thresholds, none on who heats", async (_label, name, patch) => {
+    const { hass } = pluginAnswering(whole(name, patch));
+    for (const [entityId, attributes] of Object.entries(TWO)) hass.setState(entityId, "heat", attributes);
+    const text = drawn(await show(HOUSE_TAG, houseProps(hass)));
+    expect(text).not.toMatch(/own thresholds decide|Heating now|No thermostat is heating now/);
+  });
+
+  it("no boiler of Versatile Thermostat, the plugin not running: no line on its thresholds, and the boiler's state is not known", async () => {
+    const off = createFakeHass();
+    off.setWebSocketHandler(() => {
+      throw { code: "not_running" };
+    });
+    for (const [entityId, attributes] of Object.entries(TWO)) off.setState(entityId, "heat", attributes);
+    const text = drawn(await show(HOUSE_TAG, houseProps(off)));
+    expect(text).toContain("The plugin is not running");
+    expect(text).toContain("The boiler's state is not known");
+    expect(text).not.toMatch(/own thresholds decide|Heating now|No thermostat is heating now/);
+  });
+
+  it("the boiler's entity there but its state unavailable: its thresholds are named, the state is not known", async () => {
+    const off = withVtBoiler(createFakeHass(), "unavailable");
+    off.setWebSocketHandler(() => {
+      throw { code: "not_running" };
+    });
+    const text = drawn(await show(HOUSE_TAG, houseProps(off)));
+    expect(text).toContain("The boiler's state is not known");
+    expect(text).toContain("Versatile Thermostat's own thresholds decide now");
+  });
+
+  it("the boiler's entity appears later: its thresholds are named from then on, asking nothing", async () => {
+    const { hass, asked } = pluginAnswering(whole("defer-failed"));
+    const element = await show(HOUSE_TAG, houseProps(hass));
+    expect(drawn(element)).not.toContain("own thresholds decide");
+    withVtBoiler(hass);
+    (element as unknown as { hass: Hass }).hass = hass;
+    await settle(element);
+    expect(drawn(element)).toContain("Versatile Thermostat's own thresholds decide now");
+    expect(asked()).toBe(1);
+  });
+
+  it("defer with control active and a full zone: the house says Versatile Thermostat decides, the thermostat's tile says the plugin does not", async () => {
+    const { hass } = pluginAnswering(whole("defer-active-full-zone"));
+    withVtBoiler(hass, "off", { central_boiler_manager: { nb_active_device_for_boiler_threshold: 2 } });
+    const house = drawn(await show(HOUSE_TAG, houseProps(hass)));
+    expect(house).toContain("No answer now");
+    expect(house).toContain("Versatile Thermostat's own thresholds decide now");
+    expect(house).not.toMatch(/Heat needed|follows this plugin|Requests:/);
+    const zone = drawn(await show(ZONE_TAG, zoneProps(hass, "entry-living")));
+    expect(zone).toContain("Yes, it asks for heat");
+    expect(zone).toContain("The plugin does not decide about the boiler now");
+  });
+
+  it("control waiting: none of the plugin's thresholds are drawn", async () => {
+    const { hass } = pluginAnswering(whole("heat-requests", { control: "waiting" }));
+    const text = drawn(await show(HOUSE_TAG, houseProps(withVtBoiler(hass))));
+    expect(text).toContain("Heat needed");
+    expect(text).toContain("Versatile Thermostat is not asking this plugin now");
+    expect(text).not.toMatch(/Requests: |The boiler starts at|A full request counts/);
+    const pl = pluginAnswering(whole("heat-requests", { control: "waiting" })).hass;
+    expect(drawn(await show(HOUSE_TAG, houseProps(withVtBoiler(pl), { language: "pl" })))).not.toMatch(/Prośby stref|Kocioł rusza od|Pełna prośba/);
   });
 
   it("is never shown while the plugin decides", async () => {
@@ -603,6 +693,7 @@ describe("the house widget: who calls when Versatile Thermostat decides", () => 
 
   it("draws again, asking nothing, when the list changes", async () => {
     const { hass, asked } = pluginAnswering(whole("defer-failed"));
+    withVtBoiler(hass);
     hass.setState("climate.a", "heat", climateAttributes("Bedroom", true, false));
     hass.setState("climate.b", "heat", climateAttributes("Living room", true, false));
     const element = await show(HOUSE_TAG, houseProps(hass));
@@ -639,6 +730,7 @@ describe("the house widget: who calls when Versatile Thermostat decides", () => 
     let name: FixtureName = "defer-failed";
     const hass = createFakeHass();
     hass.setWebSocketHandler(() => answerOf(name));
+    withVtBoiler(hass);
     hass.setState("climate.a", "heat", climateAttributes("Bedroom", true, true));
     vi.useFakeTimers();
     const element = await show(HOUSE_TAG, houseProps(hass));

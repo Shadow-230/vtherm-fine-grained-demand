@@ -326,7 +326,7 @@ describe.each(LANGUAGES)("every answer with every control (%s)", (language) => {
     idle: "idle-too-little",
     defer: "defer-not-readable",
   };
-  const BOILER = vt({ state: "on", count: 2, countThreshold: 2, power: 1800, powerThreshold: 1500, powerUnit: "W" });
+  const BOILER = vt({ state: "on", count: 2, countThreshold: 2, power: 1800, powerThreshold: 1500, powerUnit: "W", callers: ["Bedroom"] });
 
   describe.each(ANSWERS)("answer %s", (answer) => {
     it.each(CONTROLS)("with control %s", (control) => {
@@ -340,11 +340,41 @@ describe.each(LANGUAGES)("every answer with every control (%s)", (language) => {
       expect(card.why).toBe(followed.why);
 
       const used = control === "active" || control === "waiting";
-      // The plugin's own thresholds: only where its answer is used and it gives one.
-      expect(card.limits.length > 0).toBe(used && answer !== "defer");
+      // The plugin's own thresholds: only while Versatile Thermostat follows its answer (active), and
+      // the answer is not defer (plan H §15.8 item 4: "or waiting" is withdrawn).
+      expect(card.limits.length > 0).toBe(control === "active" && answer !== "defer");
       // Versatile Thermostat's thresholds: only where Versatile Thermostat decides by itself.
       expect(card.vtLimits !== null).toBe((answer === "defer" && used) || control === "unsupported");
+      expect(card.vtCallers !== null).toBe(card.vtLimits !== null);
+
+      // Without Versatile Thermostat's central boiler there is nothing to name: no thresholds line,
+      // no callers' line, whatever the answer and the control (item 3); ours are as before.
+      const absent = house(name, patch, language, VT_SILENT);
+      expect(absent.vtLimits).toBeNull();
+      expect(absent.vtCallers).toBeNull();
+      expect(absent.limits).toEqual(card.limits);
     });
+  });
+
+  it("defer with control active and a full zone: the house says Versatile Thermostat decides, not the plugin", () => {
+    // The answer of the shared file `defer-active-full-zone`: the plugin hands the decision over while its
+    // zone asks in full; the house must not say it asks, nor show its own thresholds.
+    const card = house("defer-active-full-zone", {}, language, BOILER);
+    expect(card.head.text).toBe((HEAD["defer"] as Words)[language]);
+    expect(card.limits).toEqual([]);
+    expect(card.decides).toBeNull();
+    expect(card.vtLimits?.text).toMatch(language === "en" ? /^Versatile Thermostat's own thresholds decide now/ : /^Teraz decydują progi Versatile Thermostat/);
+    expect(card.vtLimits?.tone).toBe("warning");
+    const texts = textsOf(card).join(" | ");
+    expect(texts).not.toMatch(/Heat needed|Ciepło potrzebne|follows this plugin|słucha tej wtyczki|Requests:|Prośby stref/);
+  });
+
+  it("defer with control active, a full zone, and no boiler of Versatile Thermostat: no line on its thresholds", () => {
+    const card = house("defer-active-full-zone", {}, language);
+    expect(card.vtLimits).toBeNull();
+    expect(card.vtCallers).toBeNull();
+    expect(card.limits).toEqual([]);
+    expect(card.head.text).toBe((HEAD["defer"] as Words)[language]);
   });
 
   it("names Versatile Thermostat's thresholds never while heat or idle and control active", () => {
@@ -416,10 +446,19 @@ describe.each(LANGUAGES)("what the plugin cannot show (%s)", (language) => {
         : "Teraz decydują progi Versatile Thermostat: aktywne urządzenia 1, próg 2; moc 700 W, próg 1500",
     );
     expect(card.vtLimits?.tone).toBe("warning");
-    const bare = houseShown({ kind: "not_running" }, language);
+    const bare = houseShown({ kind: "not_running" }, language, vt({ state: "unknown" }));
     expect(bare.vtLimits?.text).toBe(
       language === "en" ? "Versatile Thermostat's own thresholds decide now" : "Teraz decydują progi Versatile Thermostat",
     );
+  });
+
+  it("not running, no boiler of Versatile Thermostat: no line on its thresholds, and none on who heats", () => {
+    const card = houseShown({ kind: "not_running" }, language, vt({ present: false, count: 1, countThreshold: 2, callers: ["Bedroom"] }));
+    expect(card.vtLimits).toBeNull();
+    expect(card.vtCallers).toBeNull();
+    expect(textsOf(card).join(" ")).not.toMatch(/own thresholds decide|Teraz decydują progi|Heating now|Teraz grzeją/);
+    // What the page does not know is not claimed: the head still says the plugin is not running.
+    expect(card.head.text).toBe(language === "en" ? "The plugin is not running" : "Wtyczka nie działa");
   });
 
   it("not running or not readable: Versatile Thermostat's boiler still shows, as it says", () => {
@@ -531,11 +570,22 @@ describe.each(LANGUAGES)("the plugin's own thresholds (%s)", (language) => {
     );
   });
 
-  it("shows for control active and waiting, and for no other", () => {
+  it("shows for control active, and for no other (waiting is withdrawn: plan H §15.8 item 4)", () => {
     for (const control of CONTROLS) {
-      const card = house("heat-requests", { control }, language);
-      expect(card.limits.length > 0).toBe(control === "active" || control === "waiting");
+      for (const name of ["heat-requests", "heat-power", "idle-too-little"] as const) {
+        const card = house(name, { control }, language);
+        expect(card.limits.length > 0, `${name} ${control}`).toBe(control === "active");
+      }
     }
+  });
+
+  it("is not shown for a control this page does not know", () => {
+    expect(house("heat-requests", { control: "from_the_future" }, language).limits).toEqual([]);
+  });
+
+  it("is not shown under defer with control active either: the plugin hands the decision over", () => {
+    expect(house("heat-requests", { answer: "defer", control: "active" }, language).limits).toEqual([]);
+    expect(house("defer-active-full-zone", {}, language).limits).toEqual([]);
   });
 
   it("is not shown while the check failed (the house is not known)", () => {
@@ -720,6 +770,25 @@ describe.each(LANGUAGES)("the zones of the house (%s)", (language) => {
     );
   });
 
+  it.each<[number, string]>([
+    [0.54, "0.54 °F below"],
+    [0.25, "0.25 °F below"],
+    [0.09, "0.09 °F below"],
+    [0.3, "0.3 °F below"],
+  ])("the lack of %s in two decimals, as the limits are (plan H §15.8 item 6)", (shortfall, expected) => {
+    const rows = answerOf("heat-fahrenheit")["zones"] as Record<string, unknown>[];
+    Object.assign(rows[0] as object, { shortfall });
+    const lack = house("heat-fahrenheit", { zones: rows }, language).zones?.counted.find((row) => row.title === "Living room")?.lack;
+    expect(lack).toBe(language === "en" ? expected : expected.replace(".", ",").replace("below", "poniżej"));
+  });
+
+  it("the lack 0.04 °C is not rounded to 0.0 °C, nor to nothing", () => {
+    const rows = answerOf("heat-requests")["zones"] as Record<string, unknown>[];
+    Object.assign(rows[0] as object, { shortfall: 0.04 });
+    const lack = house("heat-requests", { zones: rows }, language).zones?.counted.find((row) => row.title === "Living room")?.lack;
+    expect(lack).toBe(language === "en" ? "0.04 °C below" : "0,04 °C poniżej");
+  });
+
   it("a zone that counts without a rule this page knows gets a general text, not a raw key", () => {
     const rows = answerOf("heat-requests")["zones"] as Record<string, unknown>[];
     Object.assign(rows[0] as object, { rule: "from_the_future" });
@@ -885,10 +954,35 @@ describe.each(LANGUAGES)("the zones held back by their switch (%s)", (language) 
     expect(zones?.total).toBe(3);
   });
 
-  it("go by role, whatever the state", () => {
+  // Plan H §15.8 item 9: the list holds only the held-back zones that ask (state full or partial); one that
+  // adds only its power (state none), or whose state is not known, is in no list but the total.
+  it("holds only those whose state is full or partial", () => {
+    for (const state of ["full", "partial"]) {
+      const rows = rowsOf("idle-only-joining");
+      rows.forEach((row) => (row["state"] = state));
+      expect(house("idle-only-joining", { zones: rows }, language).zones?.joining, state).toEqual(["Study", "Attic"]);
+    }
+  });
+
+  it.each(["none", null, "skipped"])("leaves out a held-back zone whose state is %j: in no list but the total", (state) => {
     const rows = rowsOf("idle-only-joining");
-    rows.forEach((row) => (row["state"] = null));
-    expect(house("idle-only-joining", { zones: rows }, language).zones?.joining).toEqual(["Study", "Attic"]);
+    Object.assign(rows[0] as object, { state, rule: "none" });
+    const zones = house("idle-only-joining", { zones: rows }, language).zones;
+    expect(zones?.joining).toEqual(["Attic"]);
+    expect(zones?.total).toBe(3);
+    expect(zones?.counted).toEqual([]);
+    expect(zones?.closed).toEqual([]);
+    expect(zones?.unreadable).toEqual([]);
+    expect(JSON.stringify(zones)).not.toContain("Study");
+  });
+
+  it("a held-back zone that does not ask, alone, is in no list at all", () => {
+    const rows = rowsOf("idle-only-joining");
+    rows.forEach((row) => Object.assign(row, { state: "none", rule: "none" }));
+    const zones = house("idle-only-joining", { zones: rows }, language).zones;
+    expect(zones?.joining).toEqual([]);
+    expect(zones?.total).toBe(3);
+    expect(JSON.stringify(zones?.counted)).toBe("[]");
   });
 
   it("are none in the answers that have none", () => {

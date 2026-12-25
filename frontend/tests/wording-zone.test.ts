@@ -3,7 +3,7 @@
 // grey line when the plugin does not decide about the boiler now. Each row in English and in Polish.
 import { describe, expect, it } from "vitest";
 import { FIXTURES, answerOf, shownOf, type FixtureName } from "./fixtures";
-import { LANGUAGES, textsOf, translator, zone, zoneById, type Language } from "./support";
+import { LANGUAGES, houseShown, textsOf, translator, vt, zone, zoneById, type Language } from "./support";
 import { zoneCard } from "../src/wording";
 
 type Words = Record<Language, string>;
@@ -296,6 +296,27 @@ describe.each(LANGUAGES)("the plugin's own thresholds for the zone (%s)", (langu
     );
   });
 
+  // Plan H §15.8 item 6: the shortfall comes with two decimals, as the limits do, so that a shortfall at
+  // the threshold reads the same as the threshold.
+  it.each<[string, string, number, string, string]>([
+    ["heat-fahrenheit", "Living room", 0.54, "0.54 °F", "0,54 °F"],
+    ["heat-requests", "Living room", 0.25, "0.25 °C", "0,25 °C"],
+    ["heat-requests", "Living room", 0.04, "0.04 °C", "0,04 °C"],
+    ["heat-requests", "Living room", 0.3, "0.3 °C", "0,3 °C"],
+    ["heat-fahrenheit", "Living room", 0.09, "0.09 °F", "0,09 °F"],
+  ])("the shortfall beside its limit, in two decimals: %s %s %s", (name, title, shortfall, en, pl) => {
+    const card = zone(name as FixtureName, title, { shortfall }, language);
+    expect(card.limits[1]?.startsWith(`${language === "pl" ? pl : en} ${language === "pl" ? "poniżej" : "below"}`)).toBe(true);
+    expect(card.limits[1]).not.toMatch(/NaN|null|undefined/);
+  });
+
+  it("a shortfall of 0.3 K in degrees Fahrenheit reads 0.54 beside the limit 0.54, not 0.5", () => {
+    const card = zone("heat-fahrenheit", "Living room", { shortfall: 0.54 }, language);
+    const [lack, limit] = [/^([\d.,]+) °F/.exec(card.limits[1] ?? "")?.[1], /asks from ([\d.,]+) °F|prosi od ([\d.,]+) °F/.exec(card.limits[1] ?? "")];
+    expect(lack).toBe(language === "pl" ? "0,54" : "0.54");
+    expect(limit?.[1] ?? limit?.[2]).toBe(lack);
+  });
+
   it("at or above its setpoint: at its setpoint, the bracket kept", () => {
     const bracket = pl
       ? "(prosi od 0,3 °C po 10 min, od 2 °C bez czekania; pomaga od 0,25 °C)"
@@ -368,6 +389,37 @@ describe.each(LANGUAGES)("the grey line when the plugin does not decide about th
 
   it("a control this page does not know: the line, and not 'active'", () => {
     expect(zone("heat-requests", "Living room", {}, language, { control: "from_the_future" }).note).toBe(note);
+  });
+
+  // Plan H §15.8 item 1: under defer the plugin does not decide, whatever `control` says.
+  it.each(["active", "waiting", "unsupported", "taken", "not_configured"])("answer defer with control %s: the line", (control) => {
+    const card = zone("heat-requests", "Living room", {}, language, { answer: "defer", control });
+    expect(card.note).toBe(note);
+  });
+
+  it("defer with control active and a full zone: the zone asks, the tile says the plugin does not decide", () => {
+    const card = zone("defer-active-full-zone", "Living room", {}, language);
+    expect(card.head.text).toBe(language === "en" ? "Yes, it asks for heat" : "Tak, prosi o ciepło");
+    expect(card.note).toBe(note);
+  });
+
+  it("defer with control active: the house and the zone tile say the same, that Versatile Thermostat decides", () => {
+    const answer = shownOf("defer-active-full-zone");
+    const zoneTile = zoneCard(answer, "entry-living", translator(language), language);
+    const houseTile = houseShown(answer, language, vt({ state: "off", count: 1, countThreshold: 2 }));
+    // The house names Versatile Thermostat's thresholds as deciding, the zone says the plugin does not.
+    expect(zoneTile.note).toBe(note);
+    expect(houseTile.vtLimits?.text).toMatch(language === "en" ? /^Versatile Thermostat's own thresholds decide now/ : /^Teraz decydują progi Versatile Thermostat/);
+    expect(houseTile.limits).toEqual([]);
+    expect(houseTile.head.text).toBe(language === "en" ? "No answer now" : "Teraz brak odpowiedzi");
+    // Neither says the plugin decides, nor follows it.
+    expect(textsOf(houseTile).join(" ")).not.toMatch(/follows this plugin|słucha tej wtyczki|Heat needed|Ciepło potrzebne/);
+  });
+
+  it("no note, as before, while the plugin answers heat or idle and control is active", () => {
+    for (const answer of ["heat", "idle"]) {
+      expect(zone("heat-requests", "Living room", {}, language, { answer, control: "active" }).note, answer).toBeNull();
+    }
   });
 });
 
@@ -489,8 +541,13 @@ describe.each(LANGUAGES)("the role `opening` and a role this page does not know 
 describe.each(LANGUAGES)("the role `joins`: a zone held back by its switch (%s)", (language) => {
   const say = (words: Words) => words[language];
   const JOINS: Words = {
-    en: "Asks, but may not call the boiler alone now: counts once a zone that may call asks too",
-    pl: "Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi też strefa, która może",
+    en: "Asks, but may not call the boiler alone now: counts once an open zone that may call asks too",
+    pl: "Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi też otwarta strefa, która może",
+  };
+  // Plan H §15.8 item 5: held back and not asking, it adds only its power.
+  const JOINS_NONE: Words = {
+    en: "Does not ask; may not call the boiler alone now",
+    pl: "Nie prosi; teraz nie może sama wzywać kotła",
   };
   const UNKNOWN: Words = { en: "This page does not know how this zone counts", pl: "Ta strona nie wie, jak liczy się ta strefa" };
 
@@ -504,6 +561,46 @@ describe.each(LANGUAGES)("the role `joins`: a zone held back by its switch (%s)"
     const demand = zone("idle-only-joining", "Study", {}, language);
     expect(demand.head.text).toBe(say(JOINS));
     expect(demand.why).toEqual([say({ en: "High demand", pl: "Wysokie zapotrzebowanie" })]);
+  });
+
+  it("state partial: as for full, the same words and its rule", () => {
+    const card = zone("idle-only-joining", "Attic", { state: "partial", rule: "partial_shortfall" }, language);
+    expect(card.head.text).toBe(say(JOINS));
+    expect(card.why).toEqual([say({ en: "Somewhat below its setpoint", pl: "Trochę poniżej temperatury zadanej" })]);
+  });
+
+  it("state none: it does not ask, may not call alone now, and no rule line", () => {
+    const card = zone("idle-only-joining", "Attic", { state: "none", rule: "none", waiting_min: null }, language);
+    expect(card.head.text).toBe(say(JOINS_NONE));
+    expect(card.head.tone).toBe("idle");
+    expect(card.why).toEqual([]);
+    expect(card.note).toBeNull();
+    expect(textsOf(card).join(" ")).not.toMatch(/Asks|Prosi o ciepło|counts once|policzy się/);
+  });
+
+  it("state none: no rule line even where the answer still carries a rule, nor 'cooler for n min'", () => {
+    const card = zone("idle-only-joining", "Attic", { state: "none", rule: "waited", waiting_min: 14 }, language);
+    expect(card.head.text).toBe(say(JOINS_NONE));
+    expect(card.why).toEqual([]);
+  });
+
+  it("state none: the thresholds of the zone are still shown, as for any zone whose state is known", () => {
+    const card = zone("idle-only-joining", "Attic", { state: "none", rule: "none" }, language);
+    expect(card.limits).toHaveLength(2);
+    expect(card.limits[0]).toMatch(language === "en" ? /^Demand: 40%/ : /^Zapotrzebowanie: 40%/);
+  });
+
+  it("state none keeps the grey line where the plugin does not decide, and says nothing of counting double", () => {
+    const taken = zone("idle-only-joining", "Attic", { state: "none", rule: "none", alone: true }, language, { control: "taken" });
+    expect(taken.note).not.toBeNull();
+    expect(taken.head.text).toBe(say(JOINS_NONE));
+    expect(textsOf(taken).join(" ")).not.toMatch(/double|podwójnie/);
+  });
+
+  it("state none is not the words of a zone that asks, nor of one that is quiet", () => {
+    const none = zone("idle-only-joining", "Attic", { state: "none", rule: "none" }, language).head.text;
+    expect(none).not.toBe(say(JOINS));
+    expect(none).not.toBe(zone("idle-no-requests", "Living room", {}, language).head.text);
   });
 
   it("is the general text for neither a zone that asks and counts, nor an unknown role", () => {

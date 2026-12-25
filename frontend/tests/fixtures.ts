@@ -1,6 +1,7 @@
 // The shared answers of the command (`tests/fixtures/*.json`, described in its README): the Python
 // tests build each house and compare the command's answer with the same file, so what the widgets are
 // tested with is what the plugin really sends.
+import defer_active_full_zone from "./fixtures/defer-active-full-zone.json";
 import defer_failed from "./fixtures/defer-failed.json";
 import defer_not_readable from "./fixtures/defer-not-readable.json";
 import heat_alone from "./fixtures/heat-alone.json";
@@ -25,6 +26,7 @@ import { viewOf, type Shown, type View } from "../src/answer";
 
 /** Every shared answer, by its file name without `.json`. */
 export const FIXTURES = {
+  "defer-active-full-zone": defer_active_full_zone,
   "defer-failed": defer_failed,
   "defer-not-readable": defer_not_readable,
   "heat-alone": heat_alone,
