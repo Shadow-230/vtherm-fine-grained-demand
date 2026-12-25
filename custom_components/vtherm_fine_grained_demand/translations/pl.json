@@ -448,7 +448,7 @@
     },
     "zone_never_open": {
       "title": "Strefa {zone} prosi o ciepło, ale nie jest otwarta dość długo",
-      "description": "Strefa {zone} od dawna prosi o ciepło, ale jej zawór lub przekaźnik nie pozostaje otwarty na tyle długo, by kocioł ją ogrzał. Przekaźnik: wydłuż cykl strefy w Versatile Thermostat (jego poradnik podaje 30–60 minut dla ogrzewania gazowego lub olejowego) albo sprawdź opóźnienie otwarcia we wtyczce względem czasu włączenia przekaźnika. Zawór: sprawdź jego próg otwarcia w Versatile Thermostat."
+      "description": "Strefa {zone} od dawna prosi o ciepło, ale jej zawór lub przekaźnik nie pozostaje otwarty na tyle długo, by kocioł ją ogrzał. Przekaźnik: wydłuż cykl strefy w Versatile Thermostat (jego poradnik zaleca dla ogrzewania gazowego lub olejowego cykl znacznie dłuższy niż domyślny) albo sprawdź opóźnienie otwarcia we wtyczce względem czasu włączenia przekaźnika. Zawór: sprawdź jego próg otwarcia w Versatile Thermostat."
     },
     "zone_no_rule": {
       "title": "Strefa {zone} nigdy nie może poprosić o ciepło",

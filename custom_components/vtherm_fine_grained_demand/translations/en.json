@@ -448,7 +448,7 @@
     },
     "zone_never_open": {
       "title": "Zone {zone} asks, but is not open long enough",
-      "description": "Zone {zone} has asked for heat for a long time, but its valve or relay has not stayed open long enough for the boiler to heat it. With a relay: lengthen the zone's cycle in Versatile Thermostat (its guide suggests 30 to 60 minutes for gas or oil central heating), or check the plugin's opening delay against the relay's on time. With a valve: check its opening threshold in Versatile Thermostat."
+      "description": "Zone {zone} has asked for heat for a long time, but its valve or relay has not stayed open long enough for the boiler to heat it. With a relay: lengthen the zone's cycle in Versatile Thermostat (its guide suggests a much longer cycle for gas or oil central heating than the default), or check the plugin's opening delay against the relay's on time. With a valve: check its opening threshold in Versatile Thermostat."
     },
     "zone_no_rule": {
       "title": "Zone {zone} can never ask for heat",
