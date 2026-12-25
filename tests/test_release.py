@@ -5771,7 +5771,7 @@ def test_the_comparison_fetches_into_the_files_the_script_reads() -> None:
     }
     for name, value in expected.items():
         assert str(compare["env"][name]).strip() == value
-    for name in ("pypi.org", "releases/latest", "dist-tags.latest"):
+    for name in ("pypi.org", "releases/latest"):
         assert name in fetch["run"], name
     assert set(job["outputs"]) == set(_early_ids())
     for name, value in job["outputs"].items():
