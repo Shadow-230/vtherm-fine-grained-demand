@@ -123,6 +123,7 @@ HEAT_CALL_KEYS = {
     "power_criterion",
     "zones_calling",
     "zones_not_open",
+    "zones_joining",
     "zones_unreadable",
     "zones_counted",
 }
@@ -132,6 +133,7 @@ ZONE_KEYS = {
     "blocked",
     "problem",
     "alone",
+    "may_call",
     "open",
     "demand",
     "shortfall",
@@ -442,6 +444,8 @@ async def test_setup_creates_one_service_device_with_the_entities_of_the_plan(si
         ("sensor", f"{entry.entry_id}_zone_waiting_time"),
         ("sensor", f"{entry.entry_id}_zone_request_z1"),
         ("sensor", f"{entry.entry_id}_zone_request_z2"),
+        ("switch", f"{entry.entry_id}_zone_may_call_z1"),
+        ("switch", f"{entry.entry_id}_zone_may_call_z2"),
     }
     assert entries == expected  # no entity for the thermostat that is not counted
     devices = dr.async_entries_for_config_entry(dr.async_get(site.hass), entry.entry_id)
@@ -1110,7 +1114,52 @@ async def test_the_reason_is_the_decisions_unless_the_check_failed(site: Site) -
     bad = heat_call_attributes(site.snap, Outcome.DEFER, True, site.runtime.settings)
     assert bad["reason"] == FAILED_REASON
     assert bad["zones_calling"] == bad["zones_not_open"] == bad["zones_unreadable"] == []
+    assert bad["zones_joining"] == []
     assert bad["zones_counted"] == len(site.snap.zones) == 3
+
+
+async def test_the_zones_that_ask_but_may_not_call_alone_are_named_and_none_while_failed(
+    site: Site,
+) -> None:
+    """A zone switched off that asks beside no open zone that may call: ``joins``, listed by its
+    title under ``zones_joining`` (and not under ``zones_calling``); an evaluation that failed
+    shows the list empty, as the others."""
+    site.vt()
+    site.add_zone("z1", title="Zone A", on_percent=1.0)
+    site.add_zone("z2", title="Zone B", **NO_ASK)
+    await site.setup(options={"joining": ["z1"]})
+    site.link("z1")
+    site.link("z2")
+    await site.advance(SETTLED_S)
+    attrs = site.heat().attributes
+    assert attrs["reason"] == HouseReason.ONLY_JOINING.value
+    assert attrs["zones_joining"] == ["Zone A"]
+    assert attrs["zones_calling"] == []
+    assert site.share("z1").role is Role.JOINS
+    assert site.share("z2").role is not Role.JOINS
+    bad = heat_call_attributes(site.snap, Outcome.DEFER, True, site.runtime.settings)
+    assert bad["zones_joining"] == []
+    json_bytes(attrs)
+
+
+async def test_a_zone_attribute_says_whether_its_switch_lets_it_call_the_boiler(
+    site: Site,
+) -> None:
+    site.vt()
+    site.add_zone("z1", on_percent=1.0)
+    site.add_zone("z2", on_percent=1.0)
+    await site.setup(options={"joining": ["z2"]})
+    site.link("z1")
+    site.link("z2")
+    await site.advance(SETTLED_S)
+    assert site.zone_request("z1").attributes["may_call"] is True
+    assert site.zone_request("z2").attributes["may_call"] is False
+    settings = site.runtime.settings
+    assert zone_attributes(site.view("z1"), site.share("z1"), settings)["may_call"] is True
+    assert zone_attributes(site.view("z2"), site.share("z2"), settings)["may_call"] is False
+    # the request itself is not changed by the switch: it still asks fully
+    assert site.zone_request("z2").state == "full"
+    assert site.zone_request("z2").attributes["role"] == Role.COUNTED.value
 
 
 async def test_the_requests_are_rounded_to_two_digits(site: Site) -> None:
@@ -1866,7 +1915,7 @@ async def test_a_listener_that_cannot_update_the_sensors_never_stops_the_runtime
     warnings = [
         r
         for r in caplog.records
-        if r.levelno == logging.WARNING and "request sensors could not be updated" in r.getMessage()
+        if r.levelno == logging.WARNING and "zones' entities could not be updated" in r.getMessage()
     ]
     assert len(warnings) == 1  # logged once, not at every evaluation
     await site.advance(30)  # the next evaluation tries again, and now it works
@@ -1879,7 +1928,7 @@ async def test_unload_removes_the_listeners_and_makes_the_entities_unavailable(
     site = await asking_site(site)
     runtime = site.runtime
     ids = [e.entity_id for e in site.plugin_entries()]
-    assert len(ids) == 5
+    assert len(ids) == 6  # the four of the house, the zone's request sensor and its switch
     assert site.entry is not None
     assert await site.hass.config_entries.async_unload(site.entry.entry_id)
     await site.hass.async_block_till_done()

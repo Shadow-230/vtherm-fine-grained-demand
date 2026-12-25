@@ -29,6 +29,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.vtherm_fine_grained_demand import options as options_module
@@ -828,6 +829,162 @@ async def test_a_save_with_only_an_unknown_key_changed_does_not_restart(
     assert runtime_of(entry) is runtime
 
 
+# --- the zones switched off (the switch's option, not the forms') ---------------------------------
+
+
+def switch_of(hass: HomeAssistant, entry: MockConfigEntry, uid: str) -> str:
+    found = er.async_get(hass).async_get_entity_id(
+        "switch", DOMAIN, f"{entry.entry_id}_zone_may_call_{uid}"
+    )
+    assert found is not None, uid
+    return found
+
+
+async def turn(hass: HomeAssistant, entity_id: str, on: bool) -> None:
+    await hass.services.async_call(
+        "switch", "turn_on" if on else "turn_off", {"entity_id": entity_id}, blocking=True
+    )
+    await hass.async_block_till_done()
+
+
+async def test_a_switch_turned_while_the_form_is_open_is_kept_by_save_and_finish(
+    hass: HomeAssistant,
+) -> None:
+    """The switch writes ``joining``; a form opened before it must not store the old value."""
+    entry, _api = await registered_house(hass)
+    runtime = runtime_of(entry)
+    menu = await open_init(hass, entry)
+    assert "joining" not in entry.options
+    await turn(hass, switch_of(hass, entry, "za"), False)
+    assert entry.options["joining"] == ["za"]
+    menu = await confirm(hass, menu, "when", {"wait_min": wait_shown_plus_one()})
+    with count_starts() as started:
+        await save(hass, menu)
+        await hass.async_block_till_done()
+    assert entry.options["joining"] == ["za"]
+    assert entry.options["zone"] == {"wait_s": pytest.approx(wait_stored_plus_one())}
+    assert runtime.settings.joining == frozenset({"za"})
+    assert runtime.settings.zone.wait_s == pytest.approx(wait_stored_plus_one())
+    state = hass.states.get(switch_of(hass, entry, "za"))
+    assert state is not None
+    assert state.state == "off"
+    assert started == []
+    assert runtime_of(entry) is runtime
+
+
+async def test_a_switch_turned_on_while_the_form_is_open_does_not_come_back_off(
+    hass: HomeAssistant,
+) -> None:
+    entry, _api = await registered_house(hass, {**CANON, "joining": ["za", "zb"]})
+    menu = await open_init(hass, entry)
+    await turn(hass, switch_of(hass, entry, "za"), True)
+    assert entry.options["joining"] == ["zb"]
+    menu = await confirm(hass, menu, "when", {"wait_min": wait_shown_plus_one()})
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options["joining"] == ["zb"]
+    assert runtime_of(entry).settings.joining == frozenset({"zb"})
+    state = hass.states.get(switch_of(hass, entry, "za"))
+    assert state is not None
+    assert state.state == "on"
+
+
+async def test_the_last_switch_turned_on_while_the_form_is_open_leaves_no_key_after_the_save(
+    hass: HomeAssistant,
+) -> None:
+    entry, _api = await registered_house(hass, {**CANON, "joining": ["za"]})
+    menu = await open_init(hass, entry)
+    await turn(hass, switch_of(hass, entry, "za"), True)
+    assert "joining" not in entry.options
+    menu = await confirm(hass, menu, "when", {"wait_min": wait_shown_plus_one()})
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert "joining" not in entry.options
+    assert runtime_of(entry).settings.joining == frozenset()
+
+
+async def test_restoring_the_defaults_leaves_the_zones_switched_off_as_they_are(
+    hass: HomeAssistant,
+) -> None:
+    options = {
+        **CANON_ADVANCED,
+        "joining": ["za"],
+        "house": {"call_on": HouseParams().call_on + 0.5},
+    }
+    entry, _api = await registered_house(hass, options)
+    menu = await confirm(
+        hass, await open_init(hass, entry), "general", {LEVEL: "advanced", RESTORE: True}
+    )
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options == {**CANON_ADVANCED, "joining": ["za"]}
+    assert runtime_of(entry).settings.joining == frozenset({"za"})
+    assert runtime_of(entry).settings.house.call_on == HouseParams().call_on
+
+
+async def test_a_save_that_changes_only_a_switch_does_not_restart_and_keeps_the_boiler_alone(
+    hass: HomeAssistant,
+) -> None:
+    entry, api = await registered_house(hass, {**CANON, "joining": ["za"]})
+    runtime = runtime_of(entry)
+    api.boiler.is_on = True
+    api.boiler.trace.append(True)
+    commands = list(api.boiler.commands)
+    registered = api.get_central_boiler_decider()
+    menu = await open_init(hass, entry)
+    await turn(hass, switch_of(hass, entry, "zb"), False)
+    with count_starts() as started:
+        await save(hass, menu)
+        await hass.async_block_till_done()
+    assert entry.options["joining"] == ["za", "zb"]
+    assert started == []
+    assert runtime_of(entry) is runtime
+    assert api.get_central_boiler_decider() is registered
+    assert api.boiler.commands == commands
+    assert api.boiler.burning is True
+
+
+async def test_a_switch_does_not_make_the_menu_say_anything_was_replaced(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        entry, _api = await registered_house(hass, {**CANON, "joining": ["za"]})
+        await turn(hass, switch_of(hass, entry, "zb"), False)
+        menu = await open_init(hass, entry)
+    assert state_of(menu) == unchanged_text()
+    assert settings_warnings(caplog) == []
+    assert entry.options["joining"] == ["za", "zb"]
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        pytest.param("za", id="a-text"),
+        pytest.param(7, id="a-number"),
+        pytest.param(math.nan, id="nan"),
+        pytest.param({"za": True}, id="a-mapping"),
+        pytest.param([1, None, ""], id="a-list-of-no-texts"),
+    ],
+)
+async def test_a_stored_switch_list_that_is_unusable_is_no_problem_and_every_zone_counts(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, stored: Any
+) -> None:
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        entry, _api = await registered_house(hass, {**CANON, "joining": stored})
+    assert settings_warnings(caplog) == []
+    runtime = runtime_of(entry)
+    assert runtime.settings.joining == frozenset()
+    menu = await open_init(hass, entry)
+    assert state_of(menu) == unchanged_text()
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert runtime_of(entry) is runtime
+    for uid in ("za", "zb"):
+        state = hass.states.get(switch_of(hass, entry, uid))
+        assert state is not None
+        assert state.state == "on"
+
+
 # --- zones ----------------------------------------------------------------------------------------
 
 
@@ -1283,12 +1440,14 @@ def view_in(state: ControlState) -> ControlView:
     return view
 
 
-async def registered_house(hass: HomeAssistant) -> tuple[MockConfigEntry, RecordingApi]:
+async def registered_house(
+    hass: HomeAssistant, options: Any = CANON
+) -> tuple[MockConfigEntry, RecordingApi]:
     """VT with its decider side, a house the plugin counts, and the plugin set up in it: its
     decider is registered and VT has asked."""
     api = decider_api(hass, RecordingApi)
     vt_house(hass)
-    entry = await set_up(hass, CANON)
+    entry = await set_up(hass, options)
     await hass.async_block_till_done()
     return entry, api
 
