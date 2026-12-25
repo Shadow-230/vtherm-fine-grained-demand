@@ -41,12 +41,12 @@
       },
       "zones": {
         "title": "Strefy",
-        "description": "{note}\n\nKażda inna liczona strefa liczy się raz. Strefę, która nigdy nie powinna uruchamiać kotła, odznacza się w kotle centralnym Versatile Thermostat, nie tutaj.",
+        "description": "{note}\n\nKażda inna liczona strefa liczy się raz. Każda liczona strefa ma też przełącznik „Strefa … może wzywać kocioł” dla Twoich automatyzacji. Po wyłączeniu strefa sama nie uruchomi kotła: liczy się tylko wtedy, gdy prosi też inna otwarta strefa, która może go wzywać. Gdy ma o 2 °C lub więcej mniej, niż ustawiono, liczy się jak włączona: przy standardowym progu wezwania to wystarczy, by uruchomić kocioł, przy wyższym może nie wystarczyć. Strefę, która nigdy nie powinna uruchamiać kotła, odznacza się w kotle centralnym Versatile Thermostat, nie tutaj.",
         "data": {
           "alone": "Strefy, które mogą same uruchomić kocioł"
         },
         "data_description": {
-          "alone": "Zaznaczona strefa liczy się podwójnie: jej częściowe żądanie (umiarkowane niedogrzanie; trwałe zapotrzebowanie, gdy ta reguła jest włączona) liczy się jak jedno pełne żądanie, które samo uruchamia kocioł przy standardowym progu wezwania (jedno pełne żądanie). Ryzyko: uruchomienia przy małym obciążeniu (krótkie cykle pracy kotła); zaznacz tylko strefę, która inaczej się nie dogrzeje. Niezaznaczona strefa też może uruchomić kocioł: gdy jej zawór jest prawie w pełni otwarty albo po 10 minutach niedogrzania o 0,3 °C (przy ustawieniach standardowych)."
+          "alone": "Zaznaczona strefa liczy się podwójnie: jej częściowe żądanie (umiarkowane niedogrzanie; trwałe zapotrzebowanie, gdy ta reguła jest włączona) liczy się jak jedno pełne żądanie, które samo uruchamia kocioł przy standardowym progu wezwania (jedno pełne żądanie). Ryzyko: uruchomienia przy małym obciążeniu (krótkie cykle pracy kotła); zaznacz tylko strefę, która inaczej się nie dogrzeje. Niezaznaczona strefa też może uruchomić kocioł: gdy jej zawór jest prawie w pełni otwarty, po 10 minutach niedogrzania o 0,3 °C albo bez tego czekania przy 2 °C (przy ustawieniach standardowych). Wyłączony przełącznik strefy ma pierwszeństwo przed tym zaznaczeniem."
         }
       },
       "when": {
@@ -60,7 +60,7 @@
         },
         "data_description": {
           "wait_on_k": "Strefa co najmniej tyle poniżej swojej nastawy zaczyna ograniczone czekanie; gdy się skończy, strefa prosi w pełni, cokolwiek mówi jej zawór (kocioł jest wzywany tylko wtedy, gdy jakaś strefa jest naprawdę otwarta). Niżej: zimne strefy obsłużone szybciej, więcej startów kotła; wyżej: strefa może dłużej zostać chłodna. 1 K = 1 °C różnicy.",
-          "wait_min": "Jak długo zimna strefa czeka na własny regulator, zanim poprosi w pełni. Krócej: szybsze ciepło, więcej wezwań, które mogą być zbędne; dłużej: może dłużej zostać zimna.",
+          "wait_min": "Jak długo zimna strefa czeka na własny regulator, zanim poprosi w pełni. Krócej: szybsze ciepło, więcej wezwań, które mogą być zbędne; dłużej: może dłużej zostać zimna. Strefa, która ma o 2 °C lub więcej mniej, niż ustawiono, nie czeka.",
           "power_on_w": "Puste: wyłączone. Podane: kocioł jest też wzywany, gdy otwarte strefy poniżej nastawy osiągną razem tę moc (kryterium mocy Versatile Thermostat, liczone strefa po strefie). Za nisko: wezwania przy małych obciążeniach.",
           "power_off_w": "Poniżej tej wartości kryterium mocy się wyłącza; musi być niższa niż start. Puste: 70 % startu. Blisko startu: kryterium włącza się i wyłącza w kółko; daleko poniżej: kocioł grzeje dalej dla obciążeń, dla których by nie wystartował."
         }
@@ -164,6 +164,7 @@
               "held": "Strefy wciąż proszą o ciepło (zapotrzebowanie nie spadło jeszcze poniżej progu zakończenia)",
               "power": "Kryterium mocy",
               "no_requests": "Żadna strefa nie prosi o ciepło",
+              "only_joining": "Proszą tylko strefy, które teraz nie mogą same wzywać kotła",
               "too_weak": "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł",
               "no_opening": "Strefy proszą o ciepło, ale żadna nie jest otwarta albo jest otwarta zbyt krótko",
               "no_zone_data": "Brak danych z jakiejkolwiek strefy: nie grzać",
@@ -215,6 +216,9 @@
           "zones_not_open": {
             "name": "Strefy proszące o ciepło, ale nieotwarte"
           },
+          "zones_joining": {
+            "name": "Strefy proszące o ciepło, które teraz nie mogą same wzywać kotła"
+          },
           "zones_unreadable": {
             "name": "Strefy, których nie da się odczytać"
           },
@@ -222,6 +226,11 @@
             "name": "Strefy brane pod uwagę"
           }
         }
+      }
+    },
+    "switch": {
+      "zone_may_call": {
+        "name": "Strefa {zone} może wzywać kocioł"
       }
     },
     "sensor": {
@@ -276,6 +285,7 @@
               "none": "Brak",
               "demand": "Wysokie zapotrzebowanie",
               "waited": "Długo poniżej temperatury zadanej",
+              "very_cold": "Bardzo zimna: prosi, aż się dogrzeje",
               "lasting_demand": "Długotrwałe zapotrzebowanie",
               "partial_shortfall": "Trochę poniżej temperatury zadanej"
             }
@@ -288,6 +298,7 @@
               "opening": "Prosi o ciepło, zawór dopiero się otworzył: policzy się po krótkiej chwili",
               "closed": "Prosi o ciepło, ale jest zamknięta",
               "opening_unknown": "Prosi o ciepło; nie wiadomo, czy jest otwarta",
+              "joins": "Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi też strefa, która może",
               "quiet": "Nic nie wnosi",
               "unreadable": "Nie da się jej odczytać"
             }
@@ -318,6 +329,9 @@
           },
           "alone": {
             "name": "Może sama uruchomić kocioł"
+          },
+          "may_call": {
+            "name": "Może wzywać kocioł (jej przełącznik)"
           },
           "open": {
             "name": "Naprawdę otwarta"
@@ -477,12 +491,12 @@
       },
       "zones": {
         "title": "Strefy",
-        "description": "{note}\n\nKażda inna liczona strefa liczy się raz. Strefę, która nigdy nie powinna uruchamiać kotła, odznacza się w kotle centralnym Versatile Thermostat, nie tutaj.",
+        "description": "{note}\n\nKażda inna liczona strefa liczy się raz. Każda liczona strefa ma też przełącznik „Strefa … może wzywać kocioł” dla Twoich automatyzacji. Po wyłączeniu strefa sama nie uruchomi kotła: liczy się tylko wtedy, gdy prosi też inna otwarta strefa, która może go wzywać. Gdy ma o 2 °C lub więcej mniej, niż ustawiono, liczy się jak włączona: przy standardowym progu wezwania to wystarczy, by uruchomić kocioł, przy wyższym może nie wystarczyć. Strefę, która nigdy nie powinna uruchamiać kotła, odznacza się w kotle centralnym Versatile Thermostat, nie tutaj.",
         "data": {
           "alone": "Strefy, które mogą same uruchomić kocioł"
         },
         "data_description": {
-          "alone": "Zaznaczona strefa liczy się podwójnie: jej częściowe żądanie (umiarkowane niedogrzanie; trwałe zapotrzebowanie, gdy ta reguła jest włączona) liczy się jak jedno pełne żądanie, które samo uruchamia kocioł przy standardowym progu wezwania (jedno pełne żądanie). Ryzyko: uruchomienia przy małym obciążeniu (krótkie cykle pracy kotła); zaznacz tylko strefę, która inaczej się nie dogrzeje. Niezaznaczona strefa też może uruchomić kocioł: gdy jej zawór jest prawie w pełni otwarty albo po 10 minutach niedogrzania o 0,3 °C (przy ustawieniach standardowych)."
+          "alone": "Zaznaczona strefa liczy się podwójnie: jej częściowe żądanie (umiarkowane niedogrzanie; trwałe zapotrzebowanie, gdy ta reguła jest włączona) liczy się jak jedno pełne żądanie, które samo uruchamia kocioł przy standardowym progu wezwania (jedno pełne żądanie). Ryzyko: uruchomienia przy małym obciążeniu (krótkie cykle pracy kotła); zaznacz tylko strefę, która inaczej się nie dogrzeje. Niezaznaczona strefa też może uruchomić kocioł: gdy jej zawór jest prawie w pełni otwarty, po 10 minutach niedogrzania o 0,3 °C albo bez tego czekania przy 2 °C (przy ustawieniach standardowych). Wyłączony przełącznik strefy ma pierwszeństwo przed tym zaznaczeniem."
         }
       },
       "when": {
@@ -496,7 +510,7 @@
         },
         "data_description": {
           "wait_on_k": "Strefa co najmniej tyle poniżej swojej nastawy zaczyna ograniczone czekanie; gdy się skończy, strefa prosi w pełni, cokolwiek mówi jej zawór (kocioł jest wzywany tylko wtedy, gdy jakaś strefa jest naprawdę otwarta). Niżej: zimne strefy obsłużone szybciej, więcej startów kotła; wyżej: strefa może dłużej zostać chłodna. 1 K = 1 °C różnicy.",
-          "wait_min": "Jak długo zimna strefa czeka na własny regulator, zanim poprosi w pełni. Krócej: szybsze ciepło, więcej wezwań, które mogą być zbędne; dłużej: może dłużej zostać zimna.",
+          "wait_min": "Jak długo zimna strefa czeka na własny regulator, zanim poprosi w pełni. Krócej: szybsze ciepło, więcej wezwań, które mogą być zbędne; dłużej: może dłużej zostać zimna. Strefa, która ma o 2 °C lub więcej mniej, niż ustawiono, nie czeka.",
           "power_on_w": "Puste: wyłączone. Podane: kocioł jest też wzywany, gdy otwarte strefy poniżej nastawy osiągną razem tę moc (kryterium mocy Versatile Thermostat, liczone strefa po strefie). Za nisko: wezwania przy małych obciążeniach.",
           "power_off_w": "Poniżej tej wartości kryterium mocy się wyłącza; musi być niższa niż start. Puste: 70 % startu. Blisko startu: kryterium włącza się i wyłącza w kółko; daleko poniżej: kocioł grzeje dalej dla obciążeń, dla których by nie wystartował."
         }

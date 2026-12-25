@@ -105,6 +105,9 @@ _COMPARE_SPELLS: Final = ("needless_spells", "waiting_spells")
 _COMPARE_BASIS: Final = "thresholds"
 """What the stored comparison was made with: VT's thresholds. Totals without it were made with the
 state of an entity, and start again."""
+_VERY_COLD_GRADE: Final = 2
+"""A zone at this grade or above (the core's grade 2: 2 K short for 2 minutes) counts although its
+switch is off."""
 _ZONES_NOT_RESTORED: Final = "The zones' check totals could not be restored; they start again"
 _COMPARE_NOT_RESTORED: Final = (
     "The comparison with Versatile Thermostat's rule could not be restored; it starts again"
@@ -129,6 +132,9 @@ class ZoneView:
     """The zone's asking time over its run time since the last reset; None before any run."""
     run_s: float = 0.0
     """The zone's run time since the last reset."""
+    may_call: bool = True
+    """The zone's switch: False when it is switched off, so it may not start the boiler alone
+    (its request counts only beside an open zone that may call, or while it is very cold)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -405,6 +411,9 @@ class FgdRuntime:
         self._hass = hass
         self._entry = entry
         self._settings = settings if settings is not None else Settings()
+        self.settings_problems: tuple[str, ...] = ()
+        """What the stored options could not give at the last read (set by ``__init__.py``): the
+        warning about it is logged again only when this list differs."""
         self._clock: Callable[[], float] = clock if clock is not None else hass.loop.time
         """The answer's clock, seconds: monotonic, unlike the core's, which is the time of day."""
         self._answered = AnswerState()
@@ -793,8 +802,20 @@ class FgdRuntime:
             link = link_of.get(uid)
             reading = read(read_zone(hass, link, now), settings.reading)
             result = step_zone(before, reading.given, params, t)
-            calls.append(call_of(result, weight, reading.power_w))
-            rogue[uid] = observe(self._rogue.get(uid, RogueState()), result, t, settings.checks)
+            # The switch is read from the settings of this evaluation, which are the options as
+            # they were when it began: no step between reading and judging. A zone switched off
+            # still counts as free while it is very cold (grade 2, from the zone's state, not the
+            # result's grade, which is 0 at one unknown setpoint).
+            may_call = uid not in settings.joining
+            free = may_call or result.state.grade >= _VERY_COLD_GRADE
+            calls.append(call_of(result, weight, reading.power_w, free))
+            checked = self._rogue.get(uid, RogueState())
+            if may_call:
+                rogue[uid] = observe(checked, result, t, settings.checks)
+            else:
+                # Not observed while switched off, not even within the exception: the totals stay,
+                # the count goes on when it is switched on again, and no hour over the share runs.
+                rogue[uid] = replace(checked, last=None, over_since=None)
             never[uid] = observe_never(
                 self._never.get(uid, NeverState()), reading.given, result, params, t
             )
@@ -813,6 +834,7 @@ class FgdRuntime:
                     never=never_reasons(never[uid], weight, settings.checks),
                     asking_share=cumulative(rogue[uid]),
                     run_s=rogue[uid].run_s,
+                    may_call=may_call,
                 )
             )
         decision = decide(self._house, HouseInput(tuple(calls)), settings.house, t)
