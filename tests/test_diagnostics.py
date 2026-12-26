@@ -37,15 +37,25 @@ from pytest_homeassistant.components.diagnostics import get_diagnostics_for_conf
 from custom_components.vtherm_fine_grained_demand import diagnostics as diagnostics_module
 from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
+from custom_components.vtherm_fine_grained_demand.core.heat import HeatReason, Pump
 from custom_components.vtherm_fine_grained_demand.core.house import Outcome
-from custom_components.vtherm_fine_grained_demand.core.params import HouseParams
+from custom_components.vtherm_fine_grained_demand.core.params import HeatParams, HouseParams
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
 from custom_components.vtherm_fine_grained_demand.diagnostics import (
     async_get_config_entry_diagnostics,
     plain,
 )
+from custom_components.vtherm_fine_grained_demand.heat import HeatWatch
 from custom_components.vtherm_fine_grained_demand.runtime import ControlState, FgdRuntime
-from tests.test_entities import NO_ASK, SETTLED_S, TITLE, Site
+from tests.test_entities import (
+    NO_ASK,
+    PUMP_ID,
+    SETTLED_S,
+    TITLE,
+    Site,
+    idle_the_zone,
+    until_the_boiler_stops,
+)
 from tests.vt_fakes import (
     VT_DOMAIN,
     OtherDecider,
@@ -72,7 +82,9 @@ TOP = {
     "snapshot",
     "totals",
     "issues",  # E3b: the repairs the plugin tracks (§6.5)
+    "heat",  # K: the "Heat unavailable" sensor's watch, beside runtime and snapshot
 }
+HEAT_KEYS = {"unavailable", "reason", "pump", "boiler", "off_for_s"}
 SNAPSHOT_KEYS = {"at", "decision", "central", "registration", "others", "zones", "compare"}
 RUNTIME_KEYS = {"command", "answer", "answer_age_s", "blind", "control", "failed", "stopped"}
 CONTROL_KEYS = {"status", "other", "asked", "configured", "left_on", "unanswered", "state"}
@@ -92,7 +104,7 @@ COMPARE_KEYS = {
     "needless_spells",
     "waiting_spells",
 }
-REDACTED_KEYS = {"title", "entity_id", "boiler_entity_id"}
+REDACTED_KEYS = {"title", "entity_id", "boiler_entity_id", "pump_entity_id"}
 PICK = "switch.test_picked_boiler"
 TITLES = {"z1": "Zone Alpha", "z2": "Zone Beta", "z3": "Zone Gamma"}
 
@@ -232,7 +244,8 @@ async def test_the_settings_are_plain_data_with_alone_a_sorted_list(site: Site) 
     assert isinstance(settings["alone"], list)
     assert settings["house"]["call_on"] == HouseParams().call_on  # read, never a literal
     # no pick, no mode; the zones switched off are the settings' last part
-    assert set(settings) == {"zone", "house", "checks", "alone", "joining"}
+    assert set(settings) == {"zone", "house", "checks", "alone", "joining", "heat"}
+    assert settings["heat"] == {"overrun_s": HeatParams().overrun_s, "pump_entity_id": None}
     assert settings["joining"] == []
     assert data["settings_problems"] == []
 
@@ -824,6 +837,7 @@ async def test_a_runtime_without_a_snapshot_gives_none_and_does_not_raise(
     data = await async_get_config_entry_diagnostics(hass, entry)
     assert set(data) == TOP
     assert data["snapshot"] is None
+    assert data["heat"] is None  # no watch was made for this runtime
     assert data["runtime"]["answer"] == "defer"
     assert data["runtime"]["stopped"] is False
     assert data["issues"] == {}  # no watcher: no repair tracked
@@ -1019,3 +1033,135 @@ async def test_the_issues_section_names_no_zone_title_and_no_entity_id(site: Sit
     for entity_id in (*COMMAND_IDS, *(climate_entity(uid) for uid in TITLES)):
         assert entity_id not in text
     json_bytes(data)
+
+
+# --- the "Heat unavailable" sensor's section (plan K §5) -----------------------------------------
+
+
+def test_the_pumps_entity_id_is_redacted_wherever_it_occurs() -> None:
+    assert "pump_entity_id" in diagnostics_module.TO_REDACT
+    assert {"title", "entity_id", "boiler_entity_id"} <= diagnostics_module.TO_REDACT
+
+
+async def test_the_heat_section_stands_beside_the_runtime_and_the_snapshot(site: Site) -> None:
+    site = await house(site)
+    data = await diagnostics(site)
+    assert set(data) == TOP
+    assert set(data["heat"]) == HEAT_KEYS
+    assert data["heat"] == {
+        "unavailable": False,
+        "reason": HeatReason.BOILER_ON.value,
+        "pump": Pump.NOT_SET.value,
+        "boiler": True,
+        "off_for_s": None,
+    }
+    json_bytes(data)
+    json.dumps(data, allow_nan=False)
+
+
+async def test_the_heat_section_counts_the_seconds_since_the_boiler_stopped(site: Site) -> None:
+    site = await house(site)
+    idle_the_zone(site)
+    await until_the_boiler_stops(site)
+    await site.advance(60)
+    heat = (await diagnostics(site))["heat"]
+    assert heat["boiler"] is False
+    assert heat["unavailable"] is False
+    assert heat["reason"] == HeatReason.OVERRUN.value
+    assert isinstance(heat["off_for_s"], float)
+    assert 59.0 <= heat["off_for_s"] <= 61.0
+    await site.advance(HeatParams().overrun_s)
+    heat = (await diagnostics(site))["heat"]
+    assert heat["unavailable"] is True
+    assert heat["reason"] == HeatReason.MINUTES_OVER.value
+
+
+async def test_a_chosen_pump_is_shown_by_its_state_and_its_id_is_nowhere(site: Site) -> None:
+    site.hass.states.async_set(PUMP_ID, "on")
+    site = await house(site, options={"heat": {"pump_entity_id": PUMP_ID, "overrun_s": 600.0}})
+    data = await diagnostics(site)
+    assert data["heat"]["pump"] == Pump.RUNNING.value
+    assert data["settings"]["heat"] == {"overrun_s": 600.0, "pump_entity_id": REDACTED}
+    assert data["entry"]["options"]["heat"] == {"overrun_s": 600.0, "pump_entity_id": REDACTED}
+    text = json.dumps(data, default=str)
+    assert PUMP_ID not in text
+    assert "test_pump" not in text
+    assert "pump_entity_id" in {key for key, _ in walk(data)}  # the key is there, the value not
+
+
+async def test_a_stored_pump_that_cannot_be_used_is_named_and_not_shown(site: Site) -> None:
+    site = await house(site, options={"heat": {"pump_entity_id": "sensor.not_a_pump"}})
+    data = await diagnostics(site)
+    assert "heat.pump_entity_id" in data["settings_problems"]
+    assert data["settings"]["heat"]["pump_entity_id"] is None
+    assert data["heat"]["pump"] == Pump.NOT_SET.value
+    assert "not_a_pump" not in json.dumps(data, default=str)
+
+
+async def test_without_a_watch_the_heat_section_is_none_and_the_rest_is_there(
+    site: Site,
+) -> None:
+    with patch.object(HeatWatch, "async_start", side_effect=RuntimeError("cannot start")):
+        site = await house(site)
+    data = await diagnostics(site)
+    assert set(data) == TOP
+    assert data["heat"] is None
+    assert data["runtime"]["answer"] == Outcome.HEAT.value
+    json_bytes(data)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [math.nan, math.inf, -math.inf, "soon", [], {"a": 1}, 10**400],
+    ids=["nan", "inf", "minus-inf", "text", "list", "dict", "beyond-a-float"],
+)
+async def test_a_number_of_the_watch_that_is_no_finite_number_is_none_not_a_crash(
+    site: Site, bad: Any
+) -> None:
+    site = await house(site)
+    with patch.object(HeatWatch, "off_for_s", new_callable=PropertyMock, return_value=bad):
+        data = await diagnostics(site)
+    json_bytes(data)
+    json.dumps(data, allow_nan=False)
+    assert data["heat"]["off_for_s"] is None
+    assert set(data["heat"]) == HEAT_KEYS
+
+
+@pytest.mark.parametrize("name", ["unavailable", "reason", "pump", "boiler", "off_for_s"])
+async def test_a_watch_that_raises_leaves_the_download_whole(site: Site, name: str) -> None:
+    """Missing or wrong: whatever the watch does, the download is still made, JSON, with the other
+    sections as they are."""
+    site = await house(site)
+    with patch.object(
+        HeatWatch, name, new_callable=PropertyMock, side_effect=RuntimeError("broken")
+    ):
+        data = await diagnostics(site)
+    json_bytes(data)
+    assert data["heat"] is None or set(data["heat"]) == HEAT_KEYS
+    assert data["runtime"]["answer"] == Outcome.HEAT.value
+    assert set(data["snapshot"]) == SNAPSHOT_KEYS
+
+
+async def test_the_heat_section_of_an_entry_that_is_not_running_is_not_there(
+    hass: HomeAssistant,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options={"heat": {"overrun_s": 600.0}})
+    entry.add_to_hass(hass)
+    data = await async_get_config_entry_diagnostics(hass, entry)
+    assert set(data) == BASE
+    assert "heat" not in data
+
+
+async def test_the_diagnostics_do_not_move_the_watch(site: Site) -> None:
+    site = await house(site)
+    idle_the_zone(site)
+    await until_the_boiler_stops(site)
+    first = (await diagnostics(site))["heat"]
+    again = (await diagnostics(site))["heat"]
+    assert again == first  # nothing moves with the clock: reading is not stepping
+    assert {key: first[key] for key in ("unavailable", "reason", "pump", "boiler")} == {
+        "unavailable": False,
+        "reason": HeatReason.OVERRUN.value,
+        "pump": Pump.NOT_SET.value,
+        "boiler": False,
+    }
