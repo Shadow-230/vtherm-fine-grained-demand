@@ -127,8 +127,8 @@ once**, so check VT's thresholds first: they are the fall-back.
 ## 4. How it works
 
 The plugin watches your house zone by zone. A zone is one [Versatile Thermostat][vt] (VT)
-thermostat that VT's central boiler counts. For each zone the plugin works out whether the zone
-really needs the boiler. From that it decides whether the boiler should heat now, and it tells VT.
+thermostat that VT's central boiler counts. The zone's regulator decides how much heat it
+needs. The plugin decides when to start the boiler for it, and it tells VT.
 
 **The plugin decides, VT sends the commands.** The answer is "heat" or "no heat". VT asks for it and
 switches the boiler; the plugin never does. To stop the plugin, disable it or remove it
@@ -155,7 +155,7 @@ alone does not. The settings can change all of this; their default values are in
 
 **What gives a zone one vote**
 
-- **It is too cold for too long.** The zone has been 0.2 °C or more below its setpoint for 5 minutes, unless
+- **It is below its setpoint for too long.** The zone has been 0.2 °C or more below its setpoint for 5 minutes, unless
   you set other values in "When to heat". It does not matter what its regulator says.
 - **It is very cold.** A zone 2 °C or more below its setpoint for 2 minutes does not wait any
   longer.
@@ -721,8 +721,8 @@ lost.
 | Setting | Default | What it does | What a wrong value risks |
 |---|---|---|---|
 | "How far below its setpoint a zone may be" | 0.2 °C | From this gap the plugin starts counting the time | Too small: the boiler starts often. Too large: a zone stays cool |
-| "How long to wait before it calls the boiler" | 5 minutes | A zone may be too cold for this many minutes, then it asks | Too short: more starts. Too long: the zone waits in the cold |
-| "Take the setpoint as reached once it is short by less than" (advanced level) | 0.05 °C | Where a zone that asks stops asking; 0 means exactly at the setpoint | Too small: the boiler may run longer. Too large: zones end a little cool |
+| "How long to wait before it calls the boiler" | 5 minutes | A zone may be below this limit for this many minutes, then the boiler starts | Too short: more starts. Too long: the zone waits in the cold |
+| "End the zone's request once it is short of its setpoint by less than" (advanced level) | 0.05 °C | Where a zone that asks stops asking; 0 means exactly at the setpoint | Too small: the boiler may run longer. Too large: zones end a little cool |
 
 The first two work together. A zone 2 °C or more below its setpoint waits only 2 minutes. If VT's
 window detection misses an open window, the falling temperature makes the zone ask like any cold zone,

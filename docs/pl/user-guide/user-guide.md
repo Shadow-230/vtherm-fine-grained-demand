@@ -128,8 +128,8 @@ kotle**, więc najpierw sprawdź progi VT: to one są rezerwą.
 ## 4. Jak to działa
 
 Wtyczka obserwuje dom strefa po strefie. Strefa to jeden termostat [Versatile Thermostat][vt]
-(VT), który liczy kocioł centralny VT. Dla każdej strefy wtyczka wylicza, czy naprawdę potrzebuje
-ona kotła. Z tego decyduje, czy kocioł powinien teraz grzać, i mówi o tym VT.
+(VT), który liczy kocioł centralny VT. Regulator strefy decyduje, ile ciepła jej trzeba. Wtyczka
+decyduje, kiedy uruchomić dla niej kocioł, i mówi o tym VT.
 
 **Decyduje wtyczka, polecenia wysyła VT.** Odpowiedź to „grzać” albo „nie grzać”. VT o nią pyta i
 przełącza kocioł; wtyczka nigdy tego nie robi. Żeby ją zatrzymać, wyłącz ją albo usuń
@@ -155,7 +155,7 @@ można zmienić w ustawieniach; wartości domyślne są w [12](#12-opcje-i-ryzyk
 
 **Co daje strefie cały głos**
 
-- **Jest za zimna zbyt długo.** Strefie od 5 minut brakuje do nastawy 0,2 °C lub więcej, chyba że w
+- **Zbyt długo jest poniżej nastawy.** Strefie od 5 minut brakuje do nastawy 0,2 °C lub więcej, chyba że w
   „Kiedy grzać” ustawisz inne wartości. Nie ma znaczenia, co mówi jej regulator.
 - **Jest bardzo zimna.** Strefa, której przez 2 minuty brakuje 2 °C lub więcej, dłużej nie czeka.
 - **Jej regulator chce prawie pełnej mocy.** Regulator to część VT, która ustala, jak mocno strefa
@@ -736,8 +736,8 @@ Twoje zmiany w nich przepadają.
 | Ustawienie | Domyślnie | Co robi | Czym grozi zła wartość |
 |---|---|---|---|
 | „O ile strefa może być poniżej nastawy” | 0,2 °C | Od takiej różnicy wtyczka zaczyna liczyć czas | Za mała: kocioł często rusza. Za duża: strefa pozostaje chłodna |
-| „Jak długo czekać, zanim wezwie kocioł” | 5 minut | Tyle minut strefa może być za zimna, potem prosi | Za krótko: więcej startów. Za długo: strefa czeka w chłodzie |
-| „Uznaj nastawę za osiągniętą, gdy brakuje mniej niż” (poziom zaawansowany) | 0,05 °C | Kiedy strefa, która prosi, przestaje; 0 znaczy dokładnie na nastawie | Za mała: kocioł może pracować dłużej. Za duża: strefy kończą trochę chłodne |
+| „Jak długo czekać, zanim wezwie kocioł” | 5 minut | Tyle minut strefa może być poniżej tego progu, potem kocioł rusza | Za krótko: więcej startów. Za długo: strefa czeka w chłodzie |
+| „Zakończ prośbę strefy, gdy do nastawy brakuje mniej niż” (poziom zaawansowany) | 0,05 °C | Kiedy strefa, która prosi, przestaje; 0 znaczy dokładnie na nastawie | Za mała: kocioł może pracować dłużej. Za duża: strefy kończą trochę chłodne |
 
 Pierwsze dwa działają razem. Strefa, której brakuje 2 °C lub więcej, czeka tylko 2 minuty. Jeśli
 wykrywanie okna w VT przeoczy otwarte okno, spadająca temperatura sprawi, że strefa poprosi jak każda

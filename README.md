@@ -15,7 +15,8 @@
 </p>
 
 <p align="center"><b>
-Decides when the boiler heats, zone by zone, from what Versatile Thermostat's zones really need.
+Decides when the boiler heats, zone by zone, from the regulators' requests, the temperatures
+and the open valves.
 </b></p>
 
 > **Once set up, the plugin decides about the boiler, and Versatile Thermostat sends the commands.**
@@ -37,7 +38,7 @@ your Home Assistant.
 **One threshold fits few houses.** VT's central boiler starts the boiler on one house-wide
 threshold: the number of active devices (valves, switches), or their total power. Set high, a small
 zone alone never starts the boiler. Set low, every short call and every slightly open valve starts
-it. The plugin judges each zone instead.
+it. The plugin looks at each zone on its own instead.
 
 <img src="docs/images/problem-en.svg" alt="One high threshold, one low threshold, and zone by zone" width="100%">
 

@@ -15,8 +15,8 @@
 </p>
 
 <p align="center"><b>
-Decyduje, kiedy kocioł grzeje, strefa po strefie, według tego, czego naprawdę potrzebują strefy
-Versatile Thermostat.
+Decyduje, kiedy kocioł grzeje, strefa po strefie, według próśb regulatorów, temperatur
+i otwartych zaworów.
 </b></p>
 
 > **Po skonfigurowaniu wtyczka decyduje o kotle, a polecenia wysyła Versatile Thermostat.**
@@ -38,7 +38,8 @@ ustawia temperatury wody w kotle, nie steruje zaworami, pompami ani pompami ciep
 **Jeden próg pasuje do niewielu domów.** Kocioł centralny VT włącza kocioł według jednego progu dla
 całego domu: liczby aktywnych urządzeń (zaworów, przełączników) albo ich łącznej mocy. Gdy próg jest
 wysoki, sama mała strefa nigdy nie uruchomi kotła. Gdy jest niski, uruchamia go każde krótkie
-wezwanie i każdy lekko uchylony zawór. Wtyczka ocenia zamiast tego każdą strefę.
+wezwanie i każdy lekko uchylony zawór. Wtyczka bierze pod uwagę każdą strefę
+osobno.
 
 <img src="docs/images/problem-pl.svg" alt="Jeden wysoki próg, jeden niski próg i strefa po strefie" width="100%">
 
