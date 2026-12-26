@@ -4,7 +4,8 @@
 // zone's name is only ever text. Also the two step lines it draws with (`stepPath`, `stepArea`).
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CHART_TAG, HistoryChart, defineChart, stepArea, stepPath } from "../src/chart";
-import { clockText, dayClockText, historyOf, type HistoryView, type VotesSpan } from "../src/history";
+import { clockText, dayClockText, historyOf, modelOf, readoutAt, readoutText, type HistoryView, type VotesSpan } from "../src/history";
+import { translations } from "../src/texts";
 import { AT, DAY, FROM, NOW, busyRecord, filledRecord, recordOf, row } from "./history-support";
 
 // The clock of the tests is Warsaw's (read when the process starts).
@@ -21,6 +22,7 @@ const mounted: HTMLElement[] = [];
 afterEach(() => {
   for (const element of mounted.splice(0)) element.remove();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 interface Props {
@@ -375,12 +377,78 @@ describe("what the rows tell a reader who cannot see them", () => {
   });
 });
 
+/** The clock of the page (only `Date`), so that "today" is a day the test says. */
+function clockAt(seconds: number): void {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(seconds * 1000));
+}
+
+/** The right edge of the time axis: what stands where 'now' stands. */
+const edge = (chart: HistoryChart): string => {
+  const texts = [...(all(chart, "svg").at(-1) as Element).querySelectorAll("text")];
+  return words(texts[texts.length - 1] as Element);
+};
+
 describe("a failed refresh", () => {
   it("says the record is older than it looks, with the time of its end", async () => {
+    clockAt(NOW + 3600);
     const chart = await chartOf(viewOf(), { failed: true });
     expect(words(one(chart, ".note"))).toBe(`The record could not be refreshed; this is how it was at ${clockText(NOW, "en")}.`);
     const polish = await chartOf(viewOf(), { failed: true, language: "pl" });
     expect(words(one(polish, ".note"))).toBe(`Nie udało się odświeżyć zapisu; to stan z ${clockText(NOW, "pl")}.`);
+  });
+
+  it("names the day with the time when the record's end is not today", async () => {
+    clockAt(NOW + 2 * DAY);
+    const chart = await chartOf(viewOf(), { failed: true });
+    const said = dayClockText(NOW, NOW + 2 * DAY, "en");
+    expect(said).not.toBe(clockText(NOW, "en"));
+    expect(words(one(chart, ".note"))).toBe(`The record could not be refreshed; this is how it was at ${said}.`);
+    const polish = await chartOf(viewOf(), { failed: true, language: "pl" });
+    expect(words(one(polish, ".note"))).toBe(`Nie udało się odświeżyć zapisu; to stan z ${dayClockText(NOW, NOW + 2 * DAY, "pl")}.`);
+  });
+
+  it("today: the time alone, without a day", async () => {
+    clockAt(NOW + 600);
+    const chart = await chartOf(viewOf(), { failed: true });
+    expect(words(one(chart, ".note"))).toBe(`The record could not be refreshed; this is how it was at ${clockText(NOW, "en")}.`);
+  });
+
+  it("the right edge of the axis shows the record's time instead of 'now', in both languages", async () => {
+    clockAt(NOW + 3600);
+    for (const language of ["en", "pl"]) {
+      const fresh = await chartOf(viewOf(), { language });
+      expect(edge(fresh), language).toBe(language === "en" ? "now" : "teraz");
+      const old = await chartOf(viewOf(), { failed: true, language });
+      expect(edge(old), language).toContain(clockText(NOW, language));
+      expect(edge(old), language).not.toBe(language === "en" ? "now" : "teraz");
+    }
+  });
+
+  it("the edge on another day carries the day too", async () => {
+    clockAt(NOW + 2 * DAY);
+    const chart = await chartOf(viewOf(), { failed: true });
+    expect(edge(chart)).toContain(clockText(NOW, "en"));
+    expect(edge(chart)).not.toBe("now");
+  });
+
+  it("the edge and the note follow `failed` both ways: 'now' comes back with a good refresh", async () => {
+    clockAt(NOW + 3600);
+    const chart = await chartOf(viewOf());
+    chart.failed = true;
+    await chart.updateComplete;
+    expect(edge(chart)).not.toBe("now");
+    chart.failed = false;
+    await chart.updateComplete;
+    expect(edge(chart)).toBe("now");
+    expect(all(chart, ".note")).toHaveLength(0);
+  });
+
+  it("the time at the right edge does not crowd the marks before it", async () => {
+    clockAt(NOW + 3600);
+    const chart = await chartOf(viewOf(), { failed: true });
+    const texts = [...(all(chart, "svg").at(-1) as Element).querySelectorAll("text")];
+    for (const text of texts.slice(0, -1)) expect(Number(text.getAttribute("x"))).toBeLessThan(640 - 12 - 44);
   });
 
   it("says nothing when the refresh worked, and draws the record all the same when it failed", async () => {
@@ -488,10 +556,9 @@ describe("a zone's name is only ever text", () => {
 // ------------------------------------------------------------------------------------ keyboard, touch
 
 describe("a moment in words: keyboard, mouse and touch", () => {
-  it("until a moment is chosen there is a hint, in a live region, and no cursor", async () => {
+  it("until a moment is chosen there is a hint, and no cursor", async () => {
     const chart = await chartOf(viewOf());
     expect(words(one(chart, ".hint"))).toBe("Tap the chart to read a moment in words, or focus it and use the arrow keys.");
-    expect(one(chart, ".hint").getAttribute("aria-live")).toBe("polite");
     expect(all(chart, "line.cursor")).toHaveLength(0);
     expect(readoutTime(chart)).toBeNull();
   });
@@ -500,16 +567,15 @@ describe("a moment in words: keyboard, mouse and touch", () => {
     const chart = await chartOf(viewOf());
     const plot = one(chart, ".plot");
     expect(plot.getAttribute("tabindex")).toBe("0");
-    expect(plot.getAttribute("role")).toBe("group");
+    expect(plot.getAttribute("role")).toBe("slider");
     expect(plot.getAttribute("aria-label")).toBe("Chart of the last 24 hours");
   });
 
-  it("an arrow key puts the cursor 15 minutes before the end, the first time, and the words are a live region", async () => {
+  it("an arrow key puts the cursor 15 minutes before the end, the first time, and the words are written out", async () => {
     const chart = await chartOf(viewOf());
     const event = await press(chart, "ArrowLeft");
     expect(event.defaultPrevented).toBe(true);
     expect(readoutTime(chart)).toBe(dayClockText(NOW - 900, NOW, "en"));
-    expect(one(chart, ".readout").getAttribute("aria-live")).toBe("polite");
     // the cursor line is on every chart and bar, at the same place
     const lines = all(chart, "line.cursor");
     expect(lines).toHaveLength(4);
@@ -668,6 +734,113 @@ describe("a moment in words: keyboard, mouse and touch", () => {
 });
 
 // ---------------------------------------------------------------------------------------- its place
+
+describe("the chart for a screen reader: a slider that says its moment, no live region", () => {
+  const say = (language: string) => (key: string, params?: Record<string, string | number>) => translations.resolve(language, key, params);
+  const plot = (chart: HistoryChart): Element => one(chart, ".plot");
+  const attr = (chart: HistoryChart, name: string): string => plot(chart).getAttribute(name) ?? "";
+  const textAt = (view: HistoryView, time: number, language = "en"): string => readoutText(readoutAt(modelOf(view), time, say(language), language));
+
+  it("the plot is a slider with its range (the record's first and last second), a label, and can be focused", async () => {
+    const view = viewOf();
+    const model = modelOf(view);
+    const chart = await chartOf(view);
+    expect(plot(chart).getAttribute("role")).toBe("slider");
+    expect(Number(attr(chart, "aria-valuemin"))).toBe(model.from);
+    expect(Number(attr(chart, "aria-valuemax"))).toBe(model.to);
+    expect(attr(chart, "aria-label")).toBe("Chart of the last 24 hours");
+    expect(attr(chart, "tabindex")).toBe("0");
+  });
+
+  it("before a moment is chosen it stands at the newest one, and says it in words", async () => {
+    const view = viewOf();
+    const chart = await chartOf(view);
+    const now = Number(attr(chart, "aria-valuenow"));
+    expect(Number.isFinite(now)).toBe(true);
+    expect(now).toBeGreaterThanOrEqual(Number(attr(chart, "aria-valuemin")));
+    expect(now).toBeLessThanOrEqual(Number(attr(chart, "aria-valuemax")));
+    expect(attr(chart, "aria-valuenow")).toMatch(/^-?\d+(\.\d+)?$/);
+    expect(attr(chart, "aria-valuetext")).toBe(textAt(view, now));
+    expect(attr(chart, "aria-valuetext")).not.toBe("");
+  });
+
+  it("the keys move the value and its words: Home, End, an arrow, a page", async () => {
+    const view = viewOf();
+    const chart = await chartOf(view);
+    const model = modelOf(view);
+    for (const [key, time] of [["Home", model.from], ["End", model.to], ["ArrowLeft", model.to - 900], ["PageDown", model.to - 900 - 3600], ["ArrowRight", model.to - 3600]] as const) {
+      await press(chart, key);
+      expect(Number(attr(chart, "aria-valuenow")), key).toBe(time);
+      expect(attr(chart, "aria-valuetext"), key).toBe(textAt(view, time));
+    }
+  });
+
+  it("the words are the readout's words: the votes, the zones, the call", async () => {
+    const view = viewOf();
+    const chart = await chartOf(view);
+    await press(chart, "Home");
+    expect(attr(chart, "aria-valuetext")).toContain(readoutTime(chart) ?? "unreachable");
+    await press(chart, "End");
+    expect(attr(chart, "aria-valuetext")).toContain("Living room");
+    expect(attr(chart, "aria-valuetext")).toContain("Votes");
+    expect(attr(chart, "aria-valuetext")).not.toMatch(/dashboard\.|\{\w+\}|undefined|NaN/);
+  });
+
+  it("a tap puts the value there too", async () => {
+    const view = viewOf();
+    const chart = await chartOf(view);
+    const area = one(chart, ".plot");
+    area.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 5 }));
+    await chart.updateComplete;
+    expect(Number(attr(chart, "aria-valuenow"))).toBe(modelOf(view).from);
+    expect(attr(chart, "aria-valuetext")).toBe(textAt(view, modelOf(view).from));
+  });
+
+  it("Escape takes the cursor away and the value goes back to the newest moment", async () => {
+    const view = viewOf();
+    const chart = await chartOf(view);
+    const start = attr(chart, "aria-valuenow");
+    await press(chart, "Home");
+    await press(chart, "Escape");
+    expect(attr(chart, "aria-valuenow")).toBe(start);
+    expect(readoutTime(chart)).toBeNull();
+  });
+
+  it("in Polish, the words are Polish", async () => {
+    const view = viewOf();
+    const chart = await chartOf(view, { language: "pl" });
+    await press(chart, "End");
+    expect(attr(chart, "aria-valuetext")).toBe(textAt(view, modelOf(view).to, "pl"));
+    expect(attr(chart, "aria-valuetext")).toContain("Living room");
+    expect(attr(chart, "aria-valuetext")).not.toContain("Votes");
+  });
+
+  it("a new record: the range and the words are the new record's", async () => {
+    const chart = await chartOf(viewOf());
+    const next = viewOf(recordOf({ from: FROM + 600, to: NOW + 600, points: [row(AT.first, 0.5, false, 1, 0, "plugin", [[0, "none"], [1, "half"]])] }));
+    chart.history = next;
+    await chart.updateComplete;
+    expect(Number(attr(chart, "aria-valuemin"))).toBe(FROM + 600);
+    expect(Number(attr(chart, "aria-valuemax"))).toBe(NOW + 600);
+    expect(attr(chart, "aria-valuetext")).toBe(textAt(next, Number(attr(chart, "aria-valuenow"))));
+  });
+
+  it("no live region anywhere in the chart: nothing is announced by itself at each move", async () => {
+    const chart = await chartOf(viewOf(), { failed: true });
+    expect(all(chart, "[aria-live]")).toHaveLength(0);
+    expect(all(chart, "[role=status], [role=alert], [role=log], [role=marquee], [role=timer]")).toHaveLength(0);
+    await press(chart, "ArrowLeft");
+    expect(all(chart, "[aria-live]")).toHaveLength(0);
+    expect(all(chart, "[role=status], [role=alert], [role=log]")).toHaveLength(0);
+    // the words themselves are still on the page, for those who see it
+    expect(words(one(chart, ".readout")).length).toBeGreaterThan(10);
+  });
+
+  it("an empty record has no slider (nothing to move over)", async () => {
+    const chart = await chartOf(viewOf(recordOf()));
+    expect(all(chart, "[role=slider]")).toHaveLength(0);
+  });
+});
 
 describe("the chart is as wide as its place", () => {
   /** A ResizeObserver the test drives. */

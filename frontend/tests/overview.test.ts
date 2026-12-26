@@ -8,7 +8,7 @@ import type { Hass } from "@vtherm/dashboard-sdk";
 import { createFakeHass, type FakeHass } from "@vtherm/dashboard-sdk/testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { viewOf, type Shown } from "../src/answer";
-import { HISTORY_REFRESH_MS } from "../src/history";
+import { HISTORY_REFRESH_MS, clockText } from "../src/history";
 import { OVERVIEW_TAG, OverviewPage, arcPoint, defineOverview, gaugeOf, zoneRowsOf } from "../src/overview";
 import { REFRESH_MS } from "../src/poll";
 import { formatted, languageOf, localeOf } from "../src/shared";
@@ -110,11 +110,13 @@ describe("gaugeOf", () => {
     expect(gauge).toMatchObject({ value: 0, valueText: "0", label: "Votes: 0. The boiler starts from 1." });
   });
 
-  it("no house figures, or a check that failed: no gauge to draw", () => {
-    expect(gaugeOf(viewWith(null), en, "en")).toBeNull();
-    expect(gaugeOf(viewOfFixture("heat-failed"), en, "en")).toBeNull();
+  it("no house figures, or a check that failed: no votes to show (no gauge, or one whose sum is not known)", () => {
+    const none = (gauge: ReturnType<typeof gaugeOf>): boolean => gauge === null || (gauge.value === null && gauge.valueText === "—");
+    expect(none(gaugeOf(viewWith(null), en, "en"))).toBe(true);
+    expect(none(gaugeOf(viewOfFixture("heat-failed"), en, "en"))).toBe(true);
+    expect(none(gaugeOf(viewOfFixture("defer-failed"), en, "en"))).toBe(true);
     // even where the answer still carries figures
-    expect(gaugeOf(viewWith({ requests: 2, power_w: null }, {}, "heat-requests", { reason: "evaluation_failed" }), en, "en")).toBeNull();
+    expect(none(gaugeOf(viewWith({ requests: 2, power_w: null }, {}, "heat-requests", { reason: "evaluation_failed" }), en, "en"))).toBe(true);
   });
 
   it("the scale is finite whatever the answer says", () => {
@@ -122,6 +124,93 @@ describe("gaugeOf", () => {
       const gauge = gaugeOf(viewWith({ requests, power_w: null }), en, "en");
       expect(Number.isFinite(gauge?.max)).toBe(true);
     }
+  });
+});
+
+describe("gaugeOf, where the votes are not what decides or are not known", () => {
+  const unknown = (gauge: ReturnType<typeof gaugeOf>): void => {
+    expect(gauge).not.toBeNull();
+    expect(gauge?.value).toBeNull();
+    expect(gauge?.valueText).toBe("—");
+    expect(gauge?.label).toBe("The votes are not known now.");
+  };
+
+  it("a zone the plugin cannot read (reason no_zone_data, zones listed): the sum is not known, never the 0 the house figures say", () => {
+    const view = viewOfFixture("idle-no-zone-data");
+    expect(view.zones.length).toBeGreaterThan(0);
+    expect(view.house?.requests).toBe(0);
+    unknown(gaugeOf(view, en, "en"));
+  });
+
+  it("blind (defer, Versatile Thermostat cannot be read): the sum is not known, never the 0 the house figures say", () => {
+    const view = viewOfFixture("defer-not-readable");
+    expect(view.house?.requests).toBe(0);
+    unknown(gaugeOf(view, en, "en"));
+  });
+
+  it("any deferred answer: Versatile Thermostat decides, the plugin's sum is not the one that counts, even with votes in it", () => {
+    const view = viewOfFixture("defer-active-full-zone");
+    expect(view.house?.requests).toBe(1);
+    unknown(gaugeOf(view, en, "en"));
+    unknown(gaugeOf(viewWith({ requests: 2.5, power_w: null }, {}, "heat-requests", { answer: "defer" }), en, "en"));
+  });
+
+  it("the same in Polish: a dash and the words for 'not known'", () => {
+    const gauge = gaugeOf(viewOfFixture("defer-not-readable"), pl, "pl");
+    expect(gauge?.value).toBeNull();
+    expect(gauge?.valueText).toBe("—");
+    expect(gauge?.label).toBe(pl("dashboard.overview.gauge.aria_unknown"));
+    expect(gauge?.label).not.toBe("");
+  });
+
+  it("no counted zone at all (reason no_zone_data, no zone listed): the sum is the 0 it is", () => {
+    const view = viewOfFixture("idle-no-zones");
+    expect(view.zones).toEqual([]);
+    expect(gaugeOf(view, en, "en")).toMatchObject({ value: 0, valueText: "0" });
+  });
+
+  it("a house that answers (heat, idle with a reason that is not a lack of data) keeps its sum", () => {
+    expect(gaugeOf(viewOfFixture("heat-requests"), en, "en")?.value).toBe(2.5);
+    expect(gaugeOf(viewOfFixture("idle-too-weak"), en, "en")?.value).toBe(2.5);
+    expect(gaugeOf(viewOfFixture("idle-no-requests"), en, "en")?.value).toBe(0);
+  });
+
+  describe("the caption 'the boiler starts from N' is said only while the plugin decides (control active)", () => {
+    const starts = (text: string): boolean => /starts from|rusza od/.test(text);
+
+    it("active: it is said", () => {
+      expect(gaugeOf(viewOfFixture("heat-requests"), en, "en")?.caption).toBe("the boiler starts from 1");
+      expect(gaugeOf(viewOfFixture("idle-no-zone-data"), en, "en")).not.toBeNull();
+    });
+
+    it.each(["waiting", "taken", "unsupported", "not_configured", "from_a_later_version"])("control %s: it is not said", (control) => {
+      for (const [say, language] of [[en, "en"], [pl, "pl"]] as const) {
+        const gauge = gaugeOf(viewOfFixture("heat-requests", { control }), say, language);
+        expect(gauge, control).not.toBeNull();
+        expect(starts(gauge?.caption ?? ""), `${control} ${language}: ${gauge?.caption}`).toBe(false);
+        // the sum is still the plugin's; only what it means is not claimed
+        expect(gauge?.value).toBe(2.5);
+      }
+    });
+
+    it("what it says instead is in the house tile's words, or nothing, never a key or a placeholder", () => {
+      for (const control of ["waiting", "taken", "unsupported"]) {
+        for (const [say, language] of [[en, "en"], [pl, "pl"]] as const) {
+          const caption = gaugeOf(viewOfFixture("heat-requests", { control }), say, language)?.caption ?? "";
+          expect(caption, control).not.toMatch(/dashboard\.|\{\w+\}|undefined|null/);
+        }
+      }
+      const waiting = gaugeOf(viewOfFixture("idle-no-requests"), en, "en");
+      expect(waiting?.value).toBe(0);
+      expect(waiting?.caption).not.toBe("the boiler starts from 1");
+    });
+
+    it("a limit that is not known is said so only where the plugin decides", () => {
+      const active = gaugeOf(viewWith({ requests: 1.5, power_w: null }, { call_on: null }), en, "en");
+      expect(active?.caption).toBe("the start limit is not known");
+      const taken = gaugeOf(viewWith({ requests: 1.5, power_w: null }, { call_on: null }, "heat-requests", { control: "taken" }), en, "en");
+      expect(taken?.caption).not.toBe("the start limit is not known");
+    });
   });
 });
 
@@ -407,13 +496,42 @@ describe("the page, with the plugin running", () => {
     expect(words(gauge.querySelector(".big"))).toBe("0");
   });
 
-  it("a check that failed: no gauge, and it says so; the rest of the page stays", async () => {
+  it("a check that failed: no number for the votes, and it says so; the rest of the page stays", async () => {
     const backend = new Backend();
     backend.dashboard = () => answerOf("heat-failed");
     const element = await page(backend);
-    expect(shadow(element).querySelector("svg.gauge")).toBeNull();
-    expect(words(shadow(element))).toContain("No votes to show now.");
+    const gauge = shadow(element).querySelector("svg.gauge");
+    if (gauge === null) expect(words(shadow(element))).toContain("No votes to show now.");
+    else {
+      expect(words(gauge.querySelector(".big"))).toBe("—");
+      expect(gauge.querySelector("path.filled")).toBeNull();
+    }
     expect(chartOf(element)).not.toBeNull();
+  });
+
+  it.each([
+    ["a zone that cannot be read (no zone data)", "idle-no-zone-data"],
+    ["blind (Versatile Thermostat cannot be read)", "defer-not-readable"],
+    ["a deferred answer that still has votes", "defer-active-full-zone"],
+  ] as const)("%s: the gauge says the votes are not known, a dash, no arc filled to a sum that is not one", async (_label, fixture) => {
+    const backend = new Backend();
+    backend.dashboard = () => answerOf(fixture);
+    const element = await page(backend);
+    const gauge = shadow(element).querySelector("svg.gauge") as Element;
+    expect(words(gauge.querySelector(".big"))).toBe("—");
+    expect(gauge.querySelector("path.filled")).toBeNull();
+    expect(gauge.getAttribute("aria-label")).toBe("The votes are not known now.");
+    // the rest of the page still says what it says
+    expect(headings(element)).toHaveLength(4);
+  });
+
+  it("control not active: the gauge does not say where the boiler starts, the sum stays", async () => {
+    const backend = new Backend();
+    backend.dashboard = () => answerOf("heat-requests", { control: "taken" });
+    const element = await page(backend);
+    const gauge = shadow(element).querySelector("svg.gauge") as Element;
+    expect(words(gauge.querySelector(".big"))).toBe("2.5");
+    expect(words(gauge.querySelector(".small"))).not.toMatch(/starts from/);
   });
 
   it("draws the record in the chart, with the language and the narrowness it was given", async () => {
@@ -545,25 +663,73 @@ describe("the page, when it is not whole", () => {
   });
 
   it.each([
-    ["the plugin's answer", (backend: Backend) => (backend.dashboard = () => { throw { code: "not_running" }; })],
-    ["the record", (backend: Backend) => (backend.history = () => { throw { code: "not_running" }; })],
-    ["a command the plugin does not have (an older plugin)", (backend: Backend) => (backend.history = () => { throw { code: "unknown_command" }; })],
-  ])("not running told by %s alone: the same, and nothing else is drawn", async (_label, change) => {
+    ["not_running", { code: "not_running" }],
+    ["unknown_command (an older plugin)", { code: "unknown_command" }],
+  ])("the plugin's answer says %s: that is said for the whole page, and nothing else is drawn", async (_label, error) => {
     const backend = new Backend();
-    change(backend);
+    backend.dashboard = () => {
+      throw error;
+    };
     const element = await page(backend);
     expect(words(shadow(element))).toBe("The plugin is not running");
     expect(shadow(element).querySelector("svg.gauge")).toBeNull();
     expect(chartOf(element)).toBeNull();
   });
 
-  it("in Polish: 'Wtyczka nie działa'", async () => {
+  it.each([
+    ["not_running", { code: "not_running" }],
+    ["unknown_command (an older plugin)", { code: "unknown_command" }],
+    ["the result around a code", { error: { code: "not_running" } }],
+  ])("the record alone says %s: the page is whole, and the chart's card says there is no record to show", async (_label, error) => {
+    const backend = new Backend();
+    backend.history = () => {
+      throw error;
+    };
+    const element = await page(backend);
+    expect(words(shadow(element))).not.toContain("The plugin is not running");
+    expect(headings(element)).toEqual(["Now", "Votes of the zones", "The last 24 hours", "Zones"]);
+    expect(words(shadow(element).querySelector(".head"))).toBe("Heat needed");
+    expect(shadow(element).querySelector("svg.gauge")).not.toBeNull();
+    expect(shadow(element).querySelectorAll(".zones li")).toHaveLength(5);
+    expect(chartOf(element)).toBeNull();
+    const day = words(shadow(element).querySelectorAll("section.card")[2] ?? null);
+    expect(day).toMatch(/^The last 24 hours .*no record to show/i);
+    expect(day).not.toContain("Loading");
+    expect(day).not.toMatch(/dashboard\.|\{\w+\}/);
+  });
+
+  it("the same in Polish: the page stays, the chart's card says it in Polish", async () => {
     const backend = new Backend("pl");
     backend.history = () => {
       throw { code: "not_running" };
     };
     const element = await page(backend, { language: "pl" });
+    expect(words(shadow(element))).not.toContain("Wtyczka nie działa");
+    expect(headings(element)).toEqual(["Teraz", "Głosy stref", "Ostatnie 24 godziny", "Strefy"]);
+    const day = words(shadow(element).querySelectorAll("section.card")[2] ?? null);
+    expect(day.startsWith("Ostatnie 24 godziny ")).toBe(true);
+    expect(day).not.toMatch(/no record|Loading|dashboard\./);
+    expect(day.length).toBeGreaterThan("Ostatnie 24 godziny ".length + 5);
+  });
+
+  it("in Polish, the plugin's answer says it: 'Wtyczka nie działa'", async () => {
+    const backend = new Backend("pl");
+    backend.dashboard = () => {
+      throw { code: "not_running" };
+    };
+    const element = await page(backend, { language: "pl" });
     expect(words(shadow(element))).toBe("Wtyczka nie działa");
+  });
+
+  it("the record that is only not readable (not a missing command) still says it cannot be read, as before", async () => {
+    const backend = new Backend();
+    backend.history = () => {
+      throw new Error("down");
+    };
+    const element = await page(backend);
+    expect(words(shadow(element).querySelectorAll("section.card")[2] ?? null)).toBe(
+      "The last 24 hours The record of the last 24 hours cannot be read now; trying again.",
+    );
   });
 
   it("the plugin's answer cannot be read: it says so in the zones, and the record is still drawn", async () => {
@@ -756,6 +922,227 @@ describe("the two reads of the page", () => {
     waiting[1]?.(filledRecord());
     await settle(element);
     expect(words(shadow(element).querySelectorAll("section.card")[3] ?? null)).toBe("Zones Loading…");
+  });
+});
+
+describe("the zones' card after a check that failed", () => {
+  const zonesCard = (element: OverviewPage): string => words(shadow(element).querySelectorAll("section.card")[3] ?? null);
+
+  it.each(["heat-failed", "defer-failed"] as const)("%s: it says the zones were not checked, not that there is no zone", async (fixture) => {
+    const backend = new Backend();
+    backend.dashboard = () => answerOf(fixture);
+    const element = await page(backend);
+    expect(zonesCard(element)).toBe("Zones Zones not checked now");
+    expect(shadow(element).querySelector(".zones")).toBeNull();
+    expect(zonesCard(element)).not.toContain("No zone to show");
+  });
+
+  it("in Polish", async () => {
+    const backend = new Backend("pl");
+    backend.dashboard = () => answerOf("heat-failed");
+    const element = await page(backend, { language: "pl" });
+    expect(zonesCard(element)).toBe("Strefy Strefy teraz niesprawdzone");
+  });
+
+  it("a house with no zone to count still says so, and a house whose zones are listed lists them", async () => {
+    const none = new Backend();
+    none.dashboard = () => answerOf("idle-no-zones");
+    expect(zonesCard(await page(none))).toBe("Zones No zone to show");
+    const listed = new Backend();
+    listed.dashboard = () => answerOf("idle-no-zone-data");
+    const element = await page(listed);
+    expect(shadow(element).querySelectorAll(".zones li")).toHaveLength(2);
+    expect(zonesCard(element)).not.toContain("not checked");
+  });
+
+  it("a check that works again brings the list back", async () => {
+    vi.useFakeTimers();
+    const backend = new Backend();
+    backend.dashboard = () => answerOf("heat-failed");
+    const element = await page(backend);
+    expect(zonesCard(element)).toBe("Zones Zones not checked now");
+    backend.dashboard = () => answerOf("heat-requests");
+    await vi.advanceTimersByTimeAsync(REFRESH_MS);
+    await settle(element);
+    expect(shadow(element).querySelectorAll(".zones li")).toHaveLength(5);
+  });
+});
+
+describe("the record asked again when the page can be trusted again", () => {
+  it("the plugin's answer comes back after a failure: the record is asked again at once, not 5 minutes later", async () => {
+    vi.useFakeTimers();
+    const backend = new Backend();
+    let down: unknown = { code: "not_running" };
+    backend.dashboard = () => {
+      if (down !== undefined) throw down;
+      return answerOf("heat-requests");
+    };
+    const element = await page(backend);
+    expect(words(shadow(element))).toBe("The plugin is not running");
+    expect(backend.asked.history).toBe(1);
+    down = undefined;
+    await vi.advanceTimersByTimeAsync(REFRESH_MS);
+    await settle(element);
+    expect(backend.asked.dashboard).toBe(2);
+    expect(backend.asked.history).toBe(2);
+    expect(headings(element)).toHaveLength(4);
+    expect(chartOf(element)).not.toBeNull();
+  });
+
+  it("the same after a failure that is not 'not running'", async () => {
+    vi.useFakeTimers();
+    const backend = new Backend();
+    let down = true;
+    backend.dashboard = () => {
+      if (down) throw new Error("down");
+      return answerOf("heat-requests");
+    };
+    const element = await page(backend);
+    down = false;
+    await vi.advanceTimersByTimeAsync(REFRESH_MS);
+    await settle(element);
+    expect(backend.asked.history).toBe(2);
+  });
+
+  it("the record that failed (a missing command, a lost connection) is asked again when the plugin's answer works, and the chart comes", async () => {
+    for (const error of [{ code: "unknown_command" }, new Error("down")]) {
+      vi.useFakeTimers();
+      const backend = new Backend();
+      let broken = true;
+      backend.history = () => {
+        if (broken) throw error;
+        return filledRecord();
+      };
+      const element = await page(backend);
+      expect(chartOf(element)).toBeNull();
+      broken = false;
+      await vi.advanceTimersByTimeAsync(REFRESH_MS);
+      await settle(element);
+      expect(backend.asked.history, JSON.stringify(error)).toBe(2);
+      expect(chartOf(element), JSON.stringify(error)).not.toBeNull();
+      element.remove();
+      vi.useRealTimers();
+    }
+  });
+
+  it("while the plugin's answer keeps failing, the record is not asked more than its own 5 minutes allow", async () => {
+    vi.useFakeTimers();
+    const backend = new Backend();
+    backend.dashboard = () => {
+      throw { code: "not_running" };
+    };
+    await page(backend);
+    await vi.advanceTimersByTimeAsync(HISTORY_REFRESH_MS - 1);
+    expect(backend.asked.history).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(backend.asked.history).toBe(2);
+  });
+
+  it("when nothing failed, the answer's every 30 s does not ask the record (it keeps its 5 minutes)", async () => {
+    vi.useFakeTimers();
+    const backend = new Backend();
+    await page(backend);
+    await vi.advanceTimersByTimeAsync(REFRESH_MS * 5);
+    expect(backend.asked.dashboard).toBe(6);
+    expect(backend.asked.history).toBe(1);
+  });
+});
+
+describe("a record that is older than it looks", () => {
+  const SAME_DAY = (NOW_S: number): Date => new Date((NOW_S + 60) * 1000);
+  const NOW_S = Date.UTC(2026, 11, 26, 12, 0, 0) / 1000;
+  const axisEdge = (element: OverviewPage): string => {
+    const texts = [...(chartRoot(element).querySelector("svg[aria-hidden=true]")?.querySelectorAll("text") ?? [])];
+    return words(texts[texts.length - 1] ?? null);
+  };
+  const hang = (): Promise<never> => new Promise(() => undefined);
+
+  it("a record whose refresh hangs: after 60 seconds the note says how old it is and the right edge shows its time, not 'now'", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(SAME_DAY(NOW_S));
+    const backend = new Backend();
+    const element = await page(backend);
+    expect(axisEdge(element)).toBe("now");
+    expect(chartRoot(element).querySelector(".note")).toBeNull();
+    backend.history = hang;
+    await vi.advanceTimersByTimeAsync(HISTORY_REFRESH_MS + 59_000);
+    await settle(element);
+    expect(chartRoot(element).querySelector(".note"), "not yet: the request may still answer").toBeNull();
+    expect(axisEdge(element)).toBe("now");
+    await vi.advanceTimersByTimeAsync(2_000);
+    await settle(element);
+    expect(words(chartRoot(element).querySelector(".note"))).toBe(`The record could not be refreshed; this is how it was at ${clockText(NOW_S, "en")}.`);
+    expect(axisEdge(element)).not.toBe("now");
+    expect(axisEdge(element)).toContain(clockText(NOW_S, "en"));
+    // the record is still drawn
+    expect(chartRoot(element).querySelectorAll("svg").length).toBeGreaterThan(3);
+  });
+
+  it("the same in Polish: 'teraz' becomes the time", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(SAME_DAY(NOW_S));
+    const backend = new Backend("pl");
+    const element = await page(backend, { language: "pl" });
+    expect(axisEdge(element)).toBe("teraz");
+    backend.history = hang;
+    await vi.advanceTimersByTimeAsync(HISTORY_REFRESH_MS + 61_000);
+    await settle(element);
+    expect(axisEdge(element)).toContain(clockText(NOW_S, "pl"));
+    expect(words(chartRoot(element).querySelector(".note"))).toContain(clockText(NOW_S, "pl"));
+  });
+
+  it("a refresh that works again brings 'now' back and takes the note away", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(SAME_DAY(NOW_S));
+    const backend = new Backend();
+    const element = await page(backend);
+    backend.history = hang;
+    await vi.advanceTimersByTimeAsync(HISTORY_REFRESH_MS + 61_000);
+    await settle(element);
+    expect(chartRoot(element).querySelector(".note")).not.toBeNull();
+    backend.history = () => filledRecord();
+    await vi.advanceTimersByTimeAsync(HISTORY_REFRESH_MS);
+    await settle(element);
+    expect(chartRoot(element).querySelector(".note")).toBeNull();
+    expect(axisEdge(element)).toBe("now");
+  });
+
+  it("a refresh that fails with an error does the same at once", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(SAME_DAY(NOW_S));
+    const backend = new Backend();
+    const element = await page(backend);
+    backend.history = () => {
+      throw new Error("down");
+    };
+    await vi.advanceTimersByTimeAsync(HISTORY_REFRESH_MS);
+    await settle(element);
+    expect(chartRoot(element).querySelector(".note")).not.toBeNull();
+    expect(axisEdge(element)).toContain(clockText(NOW_S, "en"));
+  });
+
+  it("a page that slept for a quarter of an hour (no timer ran) and wakes with the record's read pending: it does not pretend the record is now", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(SAME_DAY(NOW_S));
+    const backend = new Backend();
+    const element = await page(backend);
+    backend.history = hang;
+    vi.setSystemTime(new Date(Date.now() + 15 * 60_000));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle(element);
+    expect(chartRoot(element).querySelector(".note")).not.toBeNull();
+    expect(axisEdge(element)).not.toBe("now");
+  });
+
+  it("a record that is only a few minutes old, and read fine, is 'now'", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(SAME_DAY(NOW_S));
+    const backend = new Backend();
+    const element = await page(backend);
+    await vi.advanceTimersByTimeAsync(HISTORY_REFRESH_MS * 2);
+    await settle(element);
+    expect(chartRoot(element).querySelector(".note")).toBeNull();
+    expect(axisEdge(element)).toBe("now");
   });
 });
 

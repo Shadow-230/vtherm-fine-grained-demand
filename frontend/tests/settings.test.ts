@@ -347,15 +347,52 @@ describe("a number as it is typed", () => {
     [",5", 0.5],
     [".5", 0.5],
     ["007", 7],
-    ["1,000", 1], // a comma is the decimal mark: never a thousand
-    ["1.000", 1],
     ["0,05", 0.05],
+    // One mark and three digits is ambiguous only after a whole part other than 0: below that it is a decimal.
+    ["0,125", 0.125],
+    ["0.125", 0.125],
+    ["-0.125", -0.125],
+    ["-0,125", -0.125],
+    ["0,000", 0],
+    // Two, four or more digits after the mark are never a thousands group.
+    ["1,50", 1.5],
+    ["1.50", 1.5],
+    ["12,5", 12.5],
+    ["1,5000", 1.5],
+    ["1,2345", 1.2345],
+    ["1,05", 1.05],
+    // The Arabic decimal mark, with Latin digits.
+    ["0٫3", 0.3],
+    ["1٫5", 1.5],
+    ["-1٫5", -1.5],
+    ["٫5", 0.5],
+    ["0٫125", 0.125],
   ])("%j is %d", (text, expected) => {
     expect(value(text)).toBe(expected);
   });
 
-  it("1,000 is not a thousand", () => {
-    expect(value("1,000")).not.toBe(1000);
+  it.each(["1,500", "1.500", "12,000", "12.000", "1,000", "1.000", "100,500", "9,999", "-1,500", "+1.500", "−1,500", " 1,500 "])(
+    "%j is ambiguous (a thousand, or one and a half?): refused, never read as either",
+    (text) => {
+      expect(parseNumber(text)).toEqual({ kind: "ambiguous" });
+    },
+  );
+
+  it("an ambiguous number is neither of the two numbers it might be", () => {
+    const result = parseNumber("1,500");
+    expect(result.kind).toBe("ambiguous");
+    expect(result).not.toHaveProperty("value");
+  });
+
+  it("the same number written without the mark, or with the other digits, is fine", () => {
+    expect(value("1500")).toBe(1500);
+    expect(value("1,5")).toBe(1.5);
+    expect(value("1.5")).toBe(1.5);
+    expect(value("1500,5")).toBe(1500.5);
+  });
+
+  it.each(["1,500,000", "1.500.000", "1,500.5", "1.500,5", "1,500 °C", "1 500", "1,50x"])("%j is still not a number, never 'ambiguous'", (text) => {
+    expect(parseNumber(text)).toEqual({ kind: "invalid" });
   });
 
   it("minus zero is zero, not a negative zero", () => {
@@ -381,6 +418,10 @@ describe("a number as it is typed", () => {
     "1,2,3",
     "1.2.3",
     "1,2.3",
+    "1٫2٫3", // the Arabic mark is one mark like the others
+    "1٫2,3",
+    "1٫",
+    "٫",
     "5.",
     "5,",
     "--1",
@@ -431,6 +472,26 @@ describe("what a field starts from", () => {
 
   it("a minus zero is written without the minus", () => {
     expect(draftValueOf(f(number(), -0), "en")).toBe("0");
+  });
+
+  it.each(["ar-EG", "ar-SA", "ar", "fa", "fa-IR", "bn", "mr", "ne", "my", "ckb"])(
+    "in %s the draft is written with Latin digits, so that what the page wrote it can read back",
+    (language) => {
+      for (const n of [0, 0.05, 0.3, 1.5, 12.25, 21, 1500, -0.9, 100.5]) {
+        const text = String(draftValueOf(f(number(), n), language));
+        expect(text, `${n} in ${language}`).toMatch(/^-?[0-9]+(?:[.,٫][0-9]+)?$/);
+        const back = parseNumber(text);
+        expect(back.kind === "value" ? back.value : back.kind, `${n} in ${language}: ${text}`).toBe(n);
+      }
+    },
+  );
+
+  it("a draft with a thousand-like fraction is never written so that it reads back ambiguous", () => {
+    // 1.5 and 0.125 have no whole thousand, but 1500 must not become "1,500" in any language
+    for (const language of ["en", "pl", "de", "fr", "ar-EG", "fa"]) {
+      expect(parseNumber(String(draftValueOf(f(number(), 1500), language))), language).toEqual({ kind: "value", value: 1500 });
+      expect(parseNumber(String(draftValueOf(f(number(), 1.5), language))), language).toEqual({ kind: "value", value: 1.5 });
+    }
   });
 
   it.each<[string, unknown]>([
@@ -537,6 +598,23 @@ describe("the values of a page for the saving command", () => {
     expect(problems).toEqual({});
   });
 
+  it("an ambiguous number (one mark, three digits) is a problem of its own: named, nothing sent for it, the other fields untouched", () => {
+    for (const bad of ["1,500", "1.500", "12,000"]) {
+      const { values, problems } = valuesOf(when, { alpha: bad, beta: "5", gamma: "" }, SIMPLE);
+      expect(Object.keys(problems), bad).toEqual(["alpha"]);
+      expect(problems["alpha"], bad).not.toBe("not_a_number");
+      expect(problems["alpha"], bad).not.toBe("empty");
+      expect(values, bad).not.toHaveProperty("alpha");
+      expect(values["beta"], bad).toBe(5);
+    }
+    // an optional field is not read as empty by it
+    const optional = valuesOf(when, { alpha: "1", beta: "2", gamma: "2,000" }, SIMPLE);
+    expect(Object.keys(optional.problems)).toEqual(["gamma"]);
+    expect(optional.values).not.toHaveProperty("gamma");
+    // the unambiguous neighbours go through
+    expect(valuesOf(when, { alpha: "1,50", beta: "0,125", gamma: "" }, SIMPLE)).toEqual({ values: { alpha: 1.5, beta: 0.125, gamma: null }, problems: {} });
+  });
+
   it("a text, an exponent, a thousand mark: no value, the field named, nothing sent for it", () => {
     for (const bad of ["abc", "1e3", "1 000", "12 °C", "NaN", "Infinity"]) {
       const { values, problems } = valuesOf(when, { alpha: bad, beta: "5", gamma: "" }, SIMPLE);
@@ -640,6 +718,16 @@ describe("what was typed", () => {
     expect(pageChanged(advanced.pages[2] as Page, drafts, baseline, ADVANCED, ADVANCED)).toBe(false);
   });
 
+  it("an ambiguous number typed over a value is a change (the page is not quietly left as it was), also from one to another", () => {
+    const drafts = edited({ when: { alpha: "1,500" } });
+    expect(typedOf(advanced, drafts, baseline).map((one) => one.field.key)).toEqual(["alpha"]);
+    expect(pageChanged(advanced.pages[1] as Page, drafts, baseline, ADVANCED, ADVANCED)).toBe(true);
+    const field = fieldOf(view(), "when", "alpha");
+    expect(sameDraft(field, "1,500", "2,500")).toBe(false);
+    expect(sameDraft(field, "1,500", "1,500")).toBe(true);
+    expect(sameDraft(field, "1,500", "1500")).toBe(false);
+  });
+
   it("a field the page cannot draw is never typed", () => {
     const raw = view();
     fieldList(raw).push(field("odd", { entity: {} }, "x"));
@@ -656,6 +744,33 @@ describe("what was typed", () => {
     expect(drafts["when"]).toEqual({ alpha: "0,9", beta: "5", gamma: "" });
     expect(base["when"]).toEqual({ alpha: "0.4", beta: "5", gamma: "" });
     expect(drafts["extra"]?.["flag"]).toBe(false);
+  });
+
+  it("a new answer in another unit of temperature: what was typed in a temperature field is not carried, and is listed as lost; the rest is carried", () => {
+    const typed = typedOf(advanced, edited({ when: { alpha: "0,9", beta: "6" }, extra: { flag: false } }), baseline);
+    const next = parsed(view(ADVANCED, { revision: "r2", unit: "°F", alpha: 0.54 }));
+    const result = carryOver(next, typed, "en", "°C");
+    expect(result.drafts["when"]?.["alpha"]).toBe("0.54");
+    expect(result.drafts["when"]?.["beta"]).toBe("6");
+    expect(result.drafts["extra"]?.["flag"]).toBe(false);
+    expect(result.lost.map((one) => [one.page, one.field.key, one.value])).toEqual([["when", "alpha", "0,9"]]);
+    expect(result.parked.map((one) => one.field.key)).not.toContain("beta");
+  });
+
+  it("the same unit, or no unit before (the first read): everything typed is carried, nothing is lost", () => {
+    const typed = typedOf(advanced, edited({ when: { alpha: "0,9", beta: "6" } }), baseline);
+    const same = parsed(view(ADVANCED, { revision: "r2" }));
+    for (const before of ["°C", undefined]) {
+      const result = carryOver(same, typed, "en", before);
+      expect(result.drafts["when"]).toEqual({ alpha: "0,9", beta: "6", gamma: "" });
+      expect(result.lost).toEqual([]);
+    }
+    expect(carryOver(same, typed, "en").lost).toEqual([]);
+  });
+
+  it("a new unit with nothing typed loses nothing", () => {
+    const next = parsed(view(ADVANCED, { revision: "r2", unit: "°F" }));
+    expect(carryOver(next, [], "en", "°C").lost).toEqual([]);
   });
 
   it("what was typed in a setting that is not in the new answer is parked, never dropped", () => {
@@ -1074,11 +1189,62 @@ describe("saving", () => {
       },
     });
     const element = await show(server.hass);
-    for (const text of ["0.45", "0,45", " 0,45 ", "-0,45", "−0,45", "1,000", "+3"]) {
+    for (const text of ["0.45", "0,45", " 0,45 ", "-0,45", "−0,45", "0,125", "1,50", "1500", "+3", "0٫45"]) {
       await type(element, "alpha", text);
       await save(element, "when");
     }
-    expect(sent).toEqual([0.45, 0.45, 0.45, -0.45, -0.45, 1, 3]);
+    expect(sent).toEqual([0.45, 0.45, 0.45, -0.45, -0.45, 0.125, 1.5, 1500, 3, 0.45]);
+  });
+
+  it.each(["1,500", "1.500", "12,000", "-1,500"])("%j typed at a field: ambiguous, never sent, said at the field with its own words, in both languages", async (text) => {
+    for (const language of LANGUAGES) {
+      const server = plugin({ language });
+      const element = await show(server.hass);
+      await type(element, "alpha", text);
+      await save(element, "when");
+      expect(server.saves(), language).toEqual([]);
+      const error = card(element, "when").querySelector('[data-field="alpha"] .error');
+      expect(error?.textContent?.trim(), language).toBe(
+        language === "en" ? "Write this without a thousands mark: 1500, or 1.5" : "Wpisz bez znaku tysięcy: 1500 albo 1,5",
+      );
+      expect(error?.textContent?.trim()).not.toBe(S("not_a_number", language));
+      expect(input(element, "alpha").getAttribute("aria-invalid")).toBe("true");
+      expect(root(element).activeElement).toBe(input(element, "alpha"));
+      expect(drawn(element)).not.toContain(S("saved", language));
+      expect(drawn(element)).toContain(S("page_refused", language));
+      // What was typed stays as it is, to be corrected.
+      expect(input(element, "alpha").value).toBe(text);
+      // Written the other way the same page is sent.
+      await type(element, "alpha", "1500");
+      await save(element, "when");
+      expect(server.saves().map((one) => (one["values"] as Raw)["alpha"])).toEqual([1500]);
+    }
+  });
+
+  it("an ambiguous number counts as typed: the page is changed, the warning at leaving is on", async () => {
+    const element = await show(plugin().hass);
+    await type(element, "alpha", "1,500");
+    expect(card(element, "when").textContent).toContain(S("unsaved"));
+    expect(button(element, "when", "undo").disabled).toBe(false);
+  });
+
+  it("a wrong word and an ambiguous number on one page: each at its own field with its own words", async () => {
+    const element = await show(plugin().hass);
+    await type(element, "alpha", "abc");
+    await type(element, "beta", "1,500");
+    await save(element, "when");
+    const text = (key: string): string | undefined => card(element, "when").querySelector(`[data-field="${key}"] .error`)?.textContent?.trim();
+    expect(text("alpha")).toBe(S("not_a_number"));
+    expect(text("beta")).toBe("Write this without a thousands mark: 1500, or 1.5");
+  });
+
+  it("an optional field with an ambiguous number is not sent as nothing", async () => {
+    const server = plugin();
+    const element = await show(server.hass);
+    await type(element, "gamma", "2,000");
+    await save(element, "when");
+    expect(server.saves()).toEqual([]);
+    expect(card(element, "when").querySelector('[data-field="gamma"] .error')).not.toBeNull();
   });
 
   it.each(["abc", "1e3", "1 000", "NaN", "Infinity", "1,5 °C", "--1", "0x1"])("%j typed at a field: not sent, said at the field, which has the focus", async (text) => {
@@ -2014,6 +2180,251 @@ describe("a setting the page cannot draw", () => {
   });
 });
 
+// ---------------------------------------------------------------- the dashboard's review of 2026-12-26
+
+/** A page with no field: one section with none, or no section at all. */
+const emptyPage = (id: string, sections: Raw[] = [{ id: null, name: "", description: "", fields: [] }]): Raw => ({ id, title: `Title of ${id}`, description: "", sections });
+
+describe("a card with no field to change", () => {
+  it("has no Save and no Undo (there is nothing to save), and still shows what it says", async () => {
+    const raw = view();
+    (raw["pages"] as Raw[]).push(emptyPage("bare"), emptyPage("hollow", []));
+    const element = await show(plugin({ read: () => raw }).hass);
+    for (const id of ["bare", "hollow"]) {
+      expect(hasCard(element, id), id).toBe(true);
+      expect(card(element, id).querySelector("h3")?.textContent?.trim()).toBe(`Title of ${id}`);
+      expect(card(element, id).querySelector("button"), id).toBeNull();
+      expect(card(element, id).querySelector('button[data-action="save"]'), id).toBeNull();
+      expect(card(element, id).querySelector('button[data-action="undo"]'), id).toBeNull();
+    }
+  });
+
+  it("the cards that have a field keep both buttons", async () => {
+    const raw = view(ADVANCED);
+    (raw["pages"] as Raw[]).push(emptyPage("bare"));
+    const element = await show(plugin({ read: () => raw }).hass);
+    for (const id of ["general", "when", "extra"]) {
+      expect(button(element, id, "save").textContent?.trim(), id).toBe(S("save"));
+      expect(button(element, id, "undo").textContent?.trim(), id).toBe(S("undo"));
+    }
+  });
+
+  it("a card of fields the page cannot draw only is not a card without fields: it keeps its buttons as before", async () => {
+    const raw = view();
+    (raw["pages"] as Raw[]).push(emptyPage("odd", [{ id: null, name: "", description: "", fields: [field("odd", { entity: {} }, "x")] }]));
+    const element = await show(plugin({ read: () => raw }).hass);
+    expect(card(element, "odd").querySelector('[data-field="odd"]')).not.toBeNull();
+    expect(card(element, "odd").querySelector('button[data-action="save"]')).not.toBeNull();
+  });
+});
+
+describe("the page of the zones: it always says which zones it offered", () => {
+  const zonesPage = (options: unknown[], value: unknown[], id = "zones", key = "alone"): Raw => ({
+    id,
+    title: "Small zones",
+    description: "",
+    sections: [{ id: null, name: "", description: "", fields: [field(key, select(options, true), value)] }],
+  });
+  const viewWith = (...extra: Raw[]): Raw => ({ ...view(ADVANCED), pages: [...pages(ADVANCED), ...extra] });
+
+  it("with zones on offer it sends the ids it offered, as before", async () => {
+    const server = plugin({ read: () => viewWith(zonesPage([{ value: "z1", label: "A" }, { value: "z2", label: "B" }], ["z1"])) });
+    const element = await show(server.hass);
+    await save(element, "zones");
+    expect(server.saves()[0]).toMatchObject({ page: "zones", values: { alone: ["z1"] }, offered: ["z1", "z2"] });
+  });
+
+  it("with no zone on offer it still sends `offered`, an empty list (so a zone that appeared meanwhile is not read as ticked off, nor on)", async () => {
+    const server = plugin({ read: () => viewWith(zonesPage([], [])) });
+    const element = await show(server.hass);
+    await save(element, "zones");
+    expect(server.saves()).toHaveLength(1);
+    expect(server.saves()[0]).toHaveProperty("offered", []);
+    expect(server.saves()[0]).toMatchObject({ page: "zones", values: { alone: [] } });
+  });
+
+  it("only the page with the field `alone` does: another page with an empty choice sends none", async () => {
+    const server = plugin({ read: () => viewWith(zonesPage([], [], "elsewhere", "other")) });
+    const element = await show(server.hass);
+    await save(element, "elsewhere");
+    expect(server.saves()[0]).not.toHaveProperty("offered");
+    await save(element, "when");
+    expect(server.saves()[1]).not.toHaveProperty("offered");
+  });
+});
+
+describe("a change of the unit between two reads", () => {
+  /** The answer in the unit the test holds now, the temperature's number as that unit writes it. */
+  function inUnit(state: { unit: string }) {
+    return (message: Message): unknown =>
+      view(typeof message["level"] === "string" ? message["level"] : SIMPLE, { unit: state.unit, alpha: state.unit === "°F" ? 0.54 : 0.3 });
+  }
+
+  it("what was typed in a temperature field is not carried to the new unit: the plugin's number is drawn, the typed one listed as lost", async () => {
+    const state = { unit: "°C" };
+    const server = plugin({ read: inUnit(state) });
+    const element = await show(server.hass);
+    await type(element, "alpha", "0,4");
+    await type(element, "beta", "12");
+    state.unit = "°F";
+    await tick(element, LEVEL_KEY, true);
+    expect(drawn(element)).toContain("°F");
+    expect(input(element, "alpha").value).toBe("0.54");
+    expect(drawn(element)).toContain("When to heat: Name of alpha: 0,4");
+    // what is not a temperature goes on as typed, and is not listed as lost
+    expect(input(element, "beta").value).toBe("12");
+    expect(drawn(element)).not.toContain("Name of beta: 12");
+  });
+
+  it("the number typed in the old unit does not come back by a later read, once the unit is the same again", async () => {
+    const state = { unit: "°C" };
+    const server = plugin({ read: inUnit(state) });
+    const element = await show(server.hass);
+    await type(element, "alpha", "0,4");
+    state.unit = "°F";
+    await tick(element, LEVEL_KEY, true);
+    await tick(element, LEVEL_KEY, false);
+    await tick(element, LEVEL_KEY, true);
+    expect(input(element, "alpha").value).toBe("0.54");
+    // and a save sends what is shown, not what was typed in the other unit
+    await save(element, "when");
+    expect((server.saves()[0]?.["values"] as Raw)["alpha"]).toBe(0.54);
+  });
+
+  it("also from °F to °C", async () => {
+    const state = { unit: "°F" };
+    const server = plugin({ read: inUnit(state) });
+    const element = await show(server.hass);
+    await type(element, "alpha", "0,9");
+    state.unit = "°C";
+    await tick(element, LEVEL_KEY, true);
+    expect(input(element, "alpha").value).toBe("0.3");
+    expect(drawn(element)).toContain("When to heat: Name of alpha: 0,9");
+  });
+
+  it("the same unit: what was typed is carried, as before", async () => {
+    const server = plugin({ read: inUnit({ unit: "°C" }) });
+    const element = await show(server.hass);
+    await type(element, "alpha", "0,4");
+    await tick(element, LEVEL_KEY, true);
+    expect(input(element, "alpha").value).toBe("0,4");
+    expect(drawn(element)).not.toContain("Name of alpha: 0,4");
+  });
+
+  it("nothing typed: nothing is listed as lost, whatever the unit does", async () => {
+    const state = { unit: "°C" };
+    const element = await show(plugin({ read: inUnit(state) }).hass);
+    state.unit = "°F";
+    await tick(element, LEVEL_KEY, true);
+    expect(input(element, "alpha").value).toBe("0.54");
+    expect(root(element).querySelector(".note.warning")).toBeNull();
+  });
+});
+
+describe("a change of language while the page is reading", () => {
+  interface Gate {
+    message: Message;
+    open: Deferred<unknown>;
+  }
+
+  /** A plugin whose reads wait for the test; each answer is titled in the language it was asked in. */
+  function gated(): { server: ReturnType<typeof plugin>; gates: Gate[] } {
+    const gates: Gate[] = [];
+    const server = plugin({
+      read: (message) => {
+        const open = deferred<unknown>();
+        gates.push({ message, open });
+        return open.promise;
+      },
+    });
+    return { server, gates };
+  }
+
+  const titled = (message: Message): Raw => {
+    const raw = view(typeof message["level"] === "string" ? message["level"] : SIMPLE);
+    (raw["pages"] as Raw[])[1]!["title"] = message["language"] === "pl" ? "Kiedy grzać" : "When to heat";
+    return raw;
+  };
+
+  /** Answer every read that is waiting, in the order asked, until no new one comes. */
+  async function drain(element: HTMLElement, gates: Gate[]): Promise<void> {
+    let done = 0;
+    for (let round = 0; round < 6; round += 1) {
+      while (done < gates.length) {
+        const gate = gates[done] as Gate;
+        done += 1;
+        gate.open.resolve(titled(gate.message));
+        await settle(element);
+      }
+      await settle(element);
+    }
+  }
+
+  const switchTo = async (element: HTMLElement, server: ReturnType<typeof plugin>, language: string): Promise<void> => {
+    (element as unknown as { hass: Hass }).hass = { ...(server.hass as object), language } as unknown as Hass;
+    await settle(element);
+  };
+
+  it("during the very first read: the answer in the old language is not the last word, one more read follows in the new one", async () => {
+    const { server, gates } = gated();
+    const element = await show(server.hass);
+    await switchTo(element, server, "pl");
+    await drain(element, gates);
+    expect(server.reads().at(-1)?.["language"]).toBe("pl");
+    expect(card(element, "when").querySelector("h3")?.textContent?.trim()).toBe("Kiedy grzać");
+    expect(drawn(element)).toContain(S("save", "pl"));
+  });
+
+  it("during a read of the person's own (the switch of the level): one more read follows, at the level shown, what was typed staying", async () => {
+    const { server, gates } = gated();
+    const element = await show(server.hass);
+    await drain(element, gates);
+    await type(element, "beta", "12");
+    await tick(element, LEVEL_KEY, true); // a read waits
+    await switchTo(element, server, "pl"); // the language changes under it
+    await drain(element, gates);
+    const reads = server.reads();
+    expect(reads.map((one) => one["language"])).toContain("en");
+    expect(reads.at(-1)?.["language"]).toBe("pl");
+    expect(card(element, "when").querySelector("h3")?.textContent?.trim()).toBe("Kiedy grzać");
+    expect(hasCard(element, "extra")).toBe(true);
+    expect(input(element, "beta").value).toBe("12");
+    expect(drawn(element)).toContain(S("save", "pl"));
+  });
+
+  it("a new state of Home Assistant in the same language during a read asks nothing more", async () => {
+    const { server, gates } = gated();
+    const element = await show(server.hass);
+    await drain(element, gates);
+    await tick(element, LEVEL_KEY, true);
+    const asked = server.reads().length;
+    await switchTo(element, server, "en");
+    await switchTo(element, server, "en");
+    await drain(element, gates);
+    expect(server.reads()).toHaveLength(asked);
+    expect(card(element, "when").querySelector("h3")?.textContent?.trim()).toBe("When to heat");
+  });
+
+  it("with no read in flight it is as before: one read in the new language", async () => {
+    const { server, gates } = gated();
+    const element = await show(server.hass);
+    await drain(element, gates);
+    await switchTo(element, server, "pl");
+    await drain(element, gates);
+    expect(server.reads().map((one) => one["language"])).toEqual(["en", "pl"]);
+  });
+});
+
+describe("a refused save reads nothing", () => {
+  it("the plugin's refusal of a page is shown at its fields and no read follows", async () => {
+    const server = plugin({ save: () => ({ saved: false, errors: { alpha: "Too high." } }) });
+    const element = await show(server.hass);
+    await type(element, "alpha", "9");
+    await save(element, "when");
+    expect(server.reads()).toHaveLength(1);
+  });
+});
+
 describe("the unit of temperature", () => {
   it("the unit written after a number is the plugin's: °F stays °F, no °C anywhere", async () => {
     const raw = view(SIMPLE, { unit: "°F", alpha: 0.54 });
@@ -2071,7 +2482,7 @@ describe.each(LANGUAGES)("both languages (%s)", (language) => {
   });
 
   it("every sentence the page may say exists, with its placeholders put in", () => {
-    for (const key of ["advanced", "unauthorized", "unreadable", "retry", "save", "saving", "undo", "unsaved", "saved", "page_refused", "page_error", "save_failed", "reread_failed", "not_a_number", "empty", "optional", "read_only", "empty_value", "on", "off", "changed", "bad_page", "lost", "hidden", "restore_title", "restore_text", "restore_confirm", "restore_cancel"]) {
+    for (const key of ["advanced", "unauthorized", "unreadable", "retry", "save", "saving", "undo", "unsaved", "saved", "page_refused", "page_error", "save_failed", "reread_failed", "not_a_number", "ambiguous", "empty", "optional", "read_only", "empty_value", "on", "off", "changed", "bad_page", "lost", "hidden", "restore_title", "restore_text", "restore_confirm", "restore_cancel"]) {
       const text = S(key, language);
       expect(text, key).not.toBe(`dashboard.settings.${key}`);
       expect(text.trim(), key).not.toBe("");
@@ -2141,7 +2552,8 @@ describe("the page's source knows no setting of the plugin's", () => {
   });
 
   it("no key of a setting stands in the page's code, as a word, apart from the documented vocabulary", () => {
-    const vocabulary = new Set(["level", "restore_defaults"]); // the commands' own: the argument and the tick
+    // the commands' own: the argument, the tick, and the zones page's field (it always sends `offered` for it)
+    const vocabulary = new Set(["level", "restore_defaults", "alone"]);
     const found = keys().filter((key) => !vocabulary.has(key) && new RegExp(`(?<![A-Za-z0-9_])${key}(?![A-Za-z0-9_])`).test(code));
     expect(found).toEqual([]);
   });
@@ -2167,6 +2579,12 @@ describe("the page's source knows no setting of the plugin's", () => {
     expect(code).not.toMatch(/°[CF]|kelvin/i);
     expect(code).not.toMatch(/\b(?:min|max|step)\b\s*[:=]/);
     expect(code).not.toMatch(/\bdefault(?:s)?\s*[:=]\s*[0-9]/i);
+  });
+
+  it("its opening comment does not list a refused save among the things that read again (it reads nothing)", () => {
+    const opening = source.slice(0, source.indexOf("\nimport "));
+    const reads = /the only things that read again[\s\S]*?;/.exec(opening)?.[0] ?? "";
+    expect(reads).not.toMatch(/refused save/i);
   });
 
   it("every text it asks for exists in both languages", () => {
