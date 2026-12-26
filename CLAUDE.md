@@ -11,9 +11,8 @@ step without ✅ in [`plan-0.1.md`][plan-0.1]; phases run in order and stop at e
   (`research/2026-12-17-behaviour/definition.md`, which replaces `research/logic-draft.md`; the
   step plans in `research/plans/`): nothing of the plugin's logic is described publicly before it
   is defined or built.
-- **Where it came from:** the owner's reference of 2026-12-14 in Smart Boiler's
-  `research/2026-12-14-0.3-priorities/HANDOVER-fine-grained-demand.md` (read-only, with the
-  owner's consent).
+- **Where it came from:** the owner's reference of 2026-12-14 (kept outside this repository;
+  read-only, with the owner's consent).
 
 Each topic lives only in its file; do not copy it here.
 
@@ -47,7 +46,11 @@ Each topic lives only in its file; do not copy it here.
   never writes to the boiler or VT's helper.
 - Verify facts in VT's, `vtherm_api`'s and SmartPI's code or docs before relying on them; mark what
   is assumed. **Released versions only** (VT, `vtherm_api`, SmartPI): no reliance on a pre-release.
-- Heating circuits are Smart Boiler's work, not this plugin's.
+- Heating circuits are not this plugin's work.
+- **The plugin's data are simply available** (the owner, 2026-12-26): texts and documents say which
+  data there are, not who may read them. No other plugin of the owner's is named, detected or
+  relied on in the code, texts, tests, documents or pull requests; VT, `vtherm_api`, SmartPI and
+  VTherm Dashboard are named where the plugin works with them.
 
 ### Where Claude may work
 
@@ -79,7 +82,7 @@ Each topic lives only in its file; do not copy it here.
 
 ### Git and GitHub
 
-- Commit after every completed step. Flow, as in Smart Boiler: `claude/<topic>` (from
+- Commit after every completed step. Flow: `claude/<topic>` (from
   `qas`) → `qas` → `main`; there is no `dev`. Claude pushes only to its own working branches, opens
   a pull request to `qas` and merges it once "Tests – full set" is green **and the whole run has
   finished** (the marker of a passed full run is written last), deleting the branch
@@ -95,7 +98,9 @@ Each topic lives only in its file; do not copy it here.
   conversation.
 - Every pull request ends with "Test impact": the scenarios to repeat on the test HA, or "none". Only
   scenarios that can bring the changed situation about are named; where none can, it says what covers
-  the change instead. A pull request names no release; changelog entries under `[Unreleased]`.
+  the change instead. A pull request is about a function or a change, never a version: no
+  version number of the plugin in its title or description (the owner, 2026-12-26);
+  changelog entries under `[Unreleased]`.
 - The bot's token has no `workflow` scope: a push that changes `.github/workflows/` waits until the
   owner grants it for that push (`gh auth refresh -h github.com -s workflow`) and removes it at
   once (`gh auth refresh -h github.com --remove-scopes workflow`); check `gh auth status` after.
@@ -118,7 +123,7 @@ Each topic lives only in its file; do not copy it here.
   asks; small pieces, short reports, large files read in parts; every finding checked by the main
   session before it reaches the owner.
   Use the Explore sub-agent for repository searches.
-- **Building a step with sub-agents** (the owner, 2026-12-17, as in Smart Boiler). A work item is
+- **Building a step with sub-agents** (the owner, 2026-12-17). A work item is
   built by seven sub-agents, each with its own role, model and guard (defined on this machine;
   `CLAUDE.local.md` lists them): `fgd-planner` writes the step plan (private in `research/plans/`
   until the step is built), with a contract the coder and the test writer share;
@@ -150,8 +155,9 @@ Each topic lives only in its file; do not copy it here.
 
 - Never use code from another application (VT and SAT in particular): nothing copied, adapted or
   translated; another project's code read only for interface facts; SAT's code not read at all.
-  Nothing from the `vtherm/` workspace (VT's code) or `vendor/` is copied here. Smart Boiler's own
-  files may be copied and adapted (the owner holds its copyright; his consent of 2026-12-14).
+  Nothing from the `vtherm/` workspace (VT's code) or `vendor/` is copied here. Files of
+  the owner's own other projects may be copied and adapted (the owner holds their copyright and
+  consented on 2026-12-14).
 - Python 3.14, `from __future__ import annotations`, types everywhere.
 - `core/` pure logic, no Home Assistant imports (`tests/core/test_core_isolation.py`); decision
   laws are pure functions with unit tests; changes in `core/` start with a test. The package's
@@ -212,5 +218,5 @@ again in the released sources before code relies on it.
   control (built 2026-12-25) waits on its own branch (plan-0.1, D-6); there is no observing mode.
 - Home Assistant 2026.12's config flow types `data_schema` as `probatio.schema.Schema`; a form
   without fields passes no schema, which both 2026.11 and 2026.12 accept.
-- Licences: this plugin AGPL-3.0-only (as Smart Boiler); VT and `vtherm_api` MIT; SmartPI
+- Licences: this plugin AGPL-3.0-only; VT and `vtherm_api` MIT; SmartPI
   Apache-2.0; SAT GPL-3.0 (code never read).

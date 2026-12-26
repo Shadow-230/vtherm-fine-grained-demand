@@ -3,8 +3,8 @@
 # .github/actions/test-env/action.yml, so this header names no version) is not in the repository:
 # CI fetches it on GitHub's servers by the full commit its release tag pointed at
 # (scripts/vendor.sh), so a tag moved later changes nothing, and so runs the real-VT tests.
-# Coverage counts branches, and every module keeps its own floor. The set-up is Smart Boiler's
-# (CONTRIBUTING.md, "Checks").
+# Coverage counts branches, and every module keeps its own floor. The whole
+# set-up: CONTRIBUTING.md, "Checks".
 #
 # What a run does: the job "What to run" decides, with scripts/ci_select.py. A pull request into
 # qas that changes only pictures no test reads runs nothing. One that changes only documents (the
@@ -182,7 +182,7 @@ jobs:
   # and that list is the one the marked run tested with does it skip its lint, types and tests,
   # and hand on a "confirmed" file in the place of its coverage.
   parts:
-    name: ${{ matrix.label }} – ${{ matrix.part == 'core' && 'core' || format('part {0} of 2', matrix.part) }}
+    name: ${{ matrix.label }} – ${{ matrix.part == 'core' && 'core' || format('part {0} of 4', matrix.part) }}
     needs: select
     if: needs.select.outputs.run == 'true'
     runs-on: ubuntu-latest
@@ -191,7 +191,7 @@ jobs:
       fail-fast: false
       matrix:
         group: [ha, ha-minimum]
-        part: [core, "1", "2"]
+        part: [core, "1", "2", "3", "4"]
         include:
           - group: ha
             label: Supported Home Assistant
@@ -248,7 +248,7 @@ jobs:
       - name: Types of the selection's script, for Python 3.12
         if: matrix.part == 'core' && steps.packages.outputs.same != 'true'
         run: mypy --python-version 3.12 scripts/ci_select.py
-      - name: Tests, ${{ matrix.part == 'core' && 'core' || format('part {0} of 2', matrix.part) }}
+      - name: Tests, ${{ matrix.part == 'core' && 'core' || format('part {0} of 4', matrix.part) }}
         if: steps.packages.outputs.same != 'true'
         env:
           GROUP: ${{ matrix.group }}
@@ -497,6 +497,7 @@ jobs:
         if: steps.gather.outputs.case == 'tested'
         with:
           enable-cache: true
+          save-cache: ${{ github.ref == 'refs/heads/qas' || github.ref == 'refs/heads/main' }}
           cache-dependency-glob: pyproject.toml
           cache-suffix: coverage
       - name: Coverage, as the parts measured it
@@ -690,7 +691,7 @@ jobs:
   # changed under the plugin. Each early warning runs where the comparison above says its
   # upstream differs from the pin, or where that comparison itself failed or was cut short.
   latest-vtherm-api:
-    name: Early warning – newest vtherm_api – ${{ matrix.part == 'core' && 'core' || format('part {0} of 2', matrix.part) }}
+    name: Early warning – newest vtherm_api – ${{ matrix.part == 'core' && 'core' || format('part {0} of 4', matrix.part) }}
     needs: upstream
     if: >-
       ${{ !cancelled() && (needs.upstream.outputs.vtherm_api == 'true' ||
@@ -700,7 +701,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [core, "1", "2"]
+        part: [core, "1", "2", "3", "4"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/test-env
@@ -713,7 +714,7 @@ jobs:
       - name: Types
         if: matrix.part == 'core'
         run: mypy
-      - name: Tests, ${{ matrix.part == 'core' && 'core' || format('part {0} of 2', matrix.part) }}
+      - name: Tests, ${{ matrix.part == 'core' && 'core' || format('part {0} of 4', matrix.part) }}
         env:
           PART: ${{ matrix.part }}
         run: |
@@ -774,7 +775,7 @@ jobs:
   # VT changed under the plugin, not a broken change of ours. The release tag is resolved to its
   # commit and fetched by that commit; GitHub's "latest" is never a pre-release.
   latest-vt:
-    name: Early warning – newest Versatile Thermostat – ${{ matrix.part == 'core' && 'core' || format('part {0} of 2', matrix.part) }}
+    name: Early warning – newest Versatile Thermostat – ${{ matrix.part == 'core' && 'core' || format('part {0} of 4', matrix.part) }}
     needs: upstream
     if: >-
       ${{ !cancelled() && (needs.upstream.outputs.vt == 'true' ||
@@ -784,7 +785,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [core, "1", "2"]
+        part: [core, "1", "2", "3", "4"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/test-env
@@ -820,7 +821,7 @@ jobs:
       - name: Types
         if: matrix.part == 'core'
         run: mypy
-      - name: Tests, ${{ matrix.part == 'core' && 'core' || format('part {0} of 2', matrix.part) }}
+      - name: Tests, ${{ matrix.part == 'core' && 'core' || format('part {0} of 4', matrix.part) }}
         env:
           PART: ${{ matrix.part }}
         run: |

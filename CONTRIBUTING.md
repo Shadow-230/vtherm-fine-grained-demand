@@ -77,7 +77,7 @@ Every pull request runs these checks on GitHub Actions:
 - Each of the two "Parts and floors" checks gathers the parts of its Home Assistant version,
   which run side by side. One part, `core`, holds lint (`ruff`), formatting, types (`mypy`) and
   the core tests without Home Assistant. The other tests are dealt into equal parts, each part
-  taking every N-th test (two parts today; the number is `PARTS` in `scripts/ci_select.py`, each
+  taking every N-th test (four parts today; the number is `PARTS` in `scripts/ci_select.py`, each
   part asks the script for its `K/N`, and `tests/parts.py` does the dealing). The simulator's
   `slow` runs are left out before the dealing, so a part counts only the tests that run. The check
   passes only when all the parts did. Then it checks the coverage floor over all the parts: every
@@ -144,7 +144,7 @@ Every pull request runs these checks on GitHub Actions:
   runs every test in the same parts as the two "Parts and floors" checks, each part a check of its
   own; each part checks its own record right after its tests.
 - Besides the two "Parts and floors" checks and "Tests – full set", a pull request shows each part
-  as a check of its own (for example "Supported Home Assistant – part 2 of 2", "Oldest supported
+  as a check of its own (for example "Supported Home Assistant – part 2 of 4", "Oldest supported
   Home Assistant – core"), "The dashboard's tiles" and "The dashboard's tiles in a browser", and
   three small ones: "What to run" (decides which of the three cases
   applies), "Full set passed" (leaves the marker) and, where it applies, "Newer releases

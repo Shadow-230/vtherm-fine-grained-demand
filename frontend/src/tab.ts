@@ -1,6 +1,5 @@
 // The plugin's own tab in the dashboard's top bar, "Fine-Grained Demand", and its pages (plan J
-// §D.2 and §D.4): the Overview now, the settings page later (stage J3) as one more entry of the
-// tab's left menu. The tab stands right before the dashboard's "VT add-ons", as Smart Boiler's does
+// §D.2, §D.4 and §D.5): the Overview and the Settings, two entries of the tab's left menu. The tab stands right before the dashboard's "VT add-ons", as Smart Boiler's does
 // (their order between them follows the plugins' loading). The dashboard hands a page only `hass`
 // and `narrow`.
 //
@@ -8,6 +7,7 @@
 // validates and places (`dashboard.ts` puts them in its definition).
 import type { Contributions, TabPageContribution } from "@vtherm/dashboard-sdk";
 import { OVERVIEW_TAG } from "./overview";
+import { SETTINGS_TAG } from "./settings";
 
 /** The plugin's identifier in the dashboard: the one it registers in Python (`PLUGIN_ID`). */
 const PLUGIN = "vtherm_fine_grained_demand";
@@ -22,7 +22,10 @@ export const ADD_ONS_TAB = "core_complements.top.complements";
 
 /** The tab's pages in order: each one's name (its title's key under `dashboard.tab.` and its id's
  * end), icon and element. The settings page comes after the overview. */
-export const PAGES = [{ name: "overview", icon: "mdi:chart-line", component: OVERVIEW_TAG }] as const;
+export const PAGES = [
+  { name: "overview", icon: "mdi:chart-line", component: OVERVIEW_TAG },
+  { name: "settings", icon: "mdi:cog-outline", component: SETTINGS_TAG },
+] as const;
 
 const pageId = (name: string): string => `${TAB_ID}.${name}`;
 

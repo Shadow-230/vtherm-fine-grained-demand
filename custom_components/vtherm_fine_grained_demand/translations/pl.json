@@ -491,6 +491,9 @@
     }
   },
   "options": {
+    "abort": {
+      "changed_elsewhere": "Ustawienia zmieniono gdzie indziej, gdy to okno było otwarte, więc nic nie zapisano. Otwórz opcje jeszcze raz."
+    },
     "step": {
       "general": {
         "title": "Ogólne",
@@ -702,6 +705,12 @@
         "none": "Kocioł centralny Versatile Thermostat nie liczy jeszcze żadnej strefy. Zaznacz go w ustawieniach termostatów grzejących z kotła i wróć tutaj.",
         "unreadable": "Teraz nie da się odczytać stref; wcześniejszy wybór zostaje.",
         "vt_missing": "Versatile Thermostat nie jest załadowany; wcześniejszy wybór zostaje."
+      }
+    },
+    "settings_error": {
+      "options": {
+        "unknown_field": "Tego ustawienia nie ma na tej stronie. Nic nie zapisano.",
+        "wrong_type": "„{field}”: ustawienie nie może mieć takiej wartości."
       }
     }
   }

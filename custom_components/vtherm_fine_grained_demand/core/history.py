@@ -5,7 +5,8 @@ limits, the call, who decided, each zone's state and the power. Only what change
 
 **How many points.** At most one a minute: the minute's last change stands, at its own time, and
 one that turned back within the minute leaves none. Beside it every change of the call is kept at
-its time, and so is the first point after a gap. Never more than ``MAX_POINTS``: the oldest go.
+its time, and so are the first point after a gap and the state the record's first change of the
+call began from. Never more than ``MAX_POINTS``: the oldest go.
 
 **How long.** ``WINDOW_S``, and the last point before it, which says what held at its start.
 Before the first point nothing is known.
@@ -28,10 +29,10 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sized
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Any, Final
+from typing import Any, Final, TypeGuard
 
 from .answer import ANSWER_MAX_AGE_S
 
@@ -230,6 +231,8 @@ def _with_change(
             break
         if old.at in ends or (index > 0 and points[index - 1].call is not old.call):
             continue  # the first after a gap, or a change of the call: kept
+        if index == 0 and len(points) > 1 and points[1].call is not old.call:
+            break  # the record's first point, alone in saying what the call changed from: kept
         points = points[:index] + points[index + 1 :]
         break
     if points and _same(points[-1], point):
@@ -336,18 +339,17 @@ def _stored_zones(value: object) -> list[tuple[str, str] | None]:
     return zones
 
 
-def _place[T](places: list[T] | tuple[T, ...], index: object) -> T | None:
-    """What stands at ``index``; None for anything that is not a place."""
-    if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(places):
-        return None
-    return places[index]
+def _is_place(index: object, places: Sized) -> TypeGuard[int]:
+    """Whether ``index`` is a place in ``places``: a whole number, not a bool, within it."""
+    return isinstance(index, int) and not isinstance(index, bool) and 0 <= index < len(places)
 
 
 def _stored_point(
     text: object, zones: list[tuple[str, str] | None], marks: Mapping[str, ZoneMark]
 ) -> tuple[HistoryPoint, dict[str, ZoneMark]] | None:
     """A stored point and every zone's state from it on, ``marks`` before it; None when it is
-    damaged."""
+    damaged. A code that cannot be read damages the whole point: which zone changed, or to what,
+    is then not known. A zone whose own entry in the list is wrong is only left out."""
     if not isinstance(text, str):
         return None
     try:
@@ -357,16 +359,21 @@ def _stored_point(
     if not isinstance(row, list) or len(row) != 8:
         return None
     at, votes, call, call_on, call_off, decider, codes, power_w = row
-    decided_by = _place(_DECIDERS, decider)
-    if decided_by is None or not isinstance(codes, list) or len(codes) % 2:
+    if not _is_place(decider, _DECIDERS) or not isinstance(codes, list) or len(codes) % 2:
         return None
     after = dict(marks)
     for index, code in zip(codes[::2], codes[1::2], strict=True):
-        zone = _place(zones, index)
+        if not zones:
+            break  # the list itself is lost: no zone is known, the votes and the call still are
+        if not _is_place(index, zones) or not _is_place(code, _MARKS):
+            return None
+        zone = zones[index]
         if zone is not None:
-            after[zone[0]] = _place(_MARKS, code) or ZoneMark.UNKNOWN
-    # every value of the row is checked there
-    point = _clean(HistoryPoint(at, votes, call_on, call_off, call, decided_by, (), power_w), after)
+            after[zone[0]] = _MARKS[code]
+    # every other value of the row is checked there
+    point = _clean(
+        HistoryPoint(at, votes, call_on, call_off, call, _DECIDERS[decider], (), power_w), after
+    )
     return None if point is None else (point, after)
 
 

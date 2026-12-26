@@ -107,7 +107,13 @@ REFUSED: list[tuple[str, dict[str, Any], str]] = [
     ("overrun negative", {"overrun_s": -1.0}, "overrun_s"),
     ("overrun nan", {"overrun_s": math.nan}, "overrun_s"),
     ("overrun inf", {"overrun_s": math.inf}, "overrun_s"),
-    ("override breaking a pair", {"overrides": (("zone.wait_off_k", 0.9),)}, "wait_off_k"),
+    ("override breaking a pair", {"overrides": (("zone.reached_k", 0.45),)}, "reached_k"),
+    ("an end gone from the plugin", {"overrides": (("zone.wait_off_k", 0.1),)}, "wait_off_k"),
+    ("the other end gone too", {"overrides": (("zone.partial_off_k", 0.1),)}, "partial_off_k"),
+    ("the rule's switch as a number", {"overrides": (("zone.demand_rule", 1.0),)}, "demand_rule"),
+    ("the shared end out of range", {"overrides": (("zone.reached_k", 0.51),)}, "reached_k"),
+    ("the shared end negative", {"overrides": (("zone.reached_k", -0.01),)}, "reached_k"),
+    ("the shared end nan", {"overrides": (("zone.reached_k", math.nan),)}, "reached_k"),
     ("override out of range", {"overrides": (("zone.wait_s", 5.0),)}, "wait_s"),
     ("override nan", {"overrides": (("zone.wait_s", math.nan),)}, "wait_s"),
     ("override inf", {"overrides": (("zone.wait_s", math.inf),)}, "wait_s"),
@@ -517,7 +523,9 @@ def base(out: Path, *more: str) -> list[str]:
         (["--vt-unknown", "abc"], "unknown"),
         (["--sensor-gap", "ghost,3600,60"], "ghost"),
         (["--sensor-gap", "hall,3600"], "sensor"),
-        (["--set", "zone.wait_off_k=0.9"], "wait_off_k"),
+        (["--set", "zone.reached_k=0.45"], "reached_k"),
+        (["--set", "zone.wait_off_k=0.1"], "wait_off_k"),
+        (["--set", "zone.demand_rule=maybe"], "demand_rule"),
         (["--set", "zone.nothing=1"], "nothing"),
         (["--set", "zone.wait_s=abc"], "wait_s"),
         (["--set", "zone.wait_s"], "wait_s"),
@@ -584,22 +592,22 @@ def test_three_sweep_fields_are_refused(tmp_path: Path, capsys: pytest.CaptureFi
 def test_a_refused_sweep_combination_stops_everything_before_the_first_run(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
-    more = ["--sweep", "zone.wait_on_k=0.5,0.8", "--sweep", "zone.wait_off_k=0.3,0.5"]
+    more = ["--sweep", "zone.wait_on_k=0.5,0.8", "--sweep", "zone.reached_k=0.1,0.5"]
     code, printed = cli(capsys, base(tmp_path, *more))
     assert code == 2
-    assert "zone.wait_off_k = 0.5" in printed
+    assert "zone.reached_k = 0.5" in printed
     assert "zone.wait_on_k = 0.5" in printed
-    assert "refused by the plugin's checks (wait_off_k)" in printed
+    assert "refused by the plugin's checks (reached_k)" in printed
     assert not (tmp_path / "out" / "runs.csv").exists()
 
 
 def test_a_sweep_against_a_set_value_is_checked_too(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
-    more = ["--sweep", "zone.wait_on_k=0.5,0.8", "--set", "zone.wait_off_k=0.5"]
+    more = ["--sweep", "zone.wait_on_k=0.5,0.8", "--set", "zone.reached_k=0.5"]
     code, printed = cli(capsys, base(tmp_path, *more))
     assert code == 2
-    assert "refused by the plugin's checks (wait_off_k)" in printed
+    assert "refused by the plugin's checks (reached_k)" in printed
 
 
 # --- the command line, whole runs ------------------------------------------------------

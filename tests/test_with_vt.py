@@ -587,6 +587,67 @@ async def test_all_sensors_silent_past_vts_safety_delay_give_no_heat_not_none(
     assert world.runtime.command is False  # not None: the plugin works, nothing is known
 
 
+async def own_delay_house(world: World, **delay: Any) -> None:
+    """VT's central configuration and one thermostat of its own, whose safety delay is as given
+    (a key left out is a thermostat with none)."""
+    await world.vt()
+    await world.add(CENTRAL, central_data())
+    data = zone_data("zone_a", True)
+    data.pop("safety_delay_min")
+    data.update(delay)
+    await world.add(ZONE_A, data)
+    await world.call("number", "set_value", entity_id=THRESHOLD, value=1)
+
+
+async def test_a_long_safety_delay_in_vt_is_trusted_as_long_as_it_is_and_no_longer(
+    world: World,
+) -> None:
+    """VT's own value is the limit, uncut: 150 minutes of silence is fresh under a delay of 180
+    (the plugin used to stop at two hours) and stale past it."""
+    await own_delay_house(world, safety_delay_min=180)
+    await world.heat(ZONE_A, 30.0)
+    await world.plugin()
+    await world.advance(120)
+    assert world.runtime.command is True
+    await world.advance(150 * 60, report=False)
+    assert world.zone(ZONE_A).problem is None
+    assert world.zone(ZONE_A).reading.delay_missing is False
+    assert world.runtime.command is True
+    await world.advance(45 * 60, report=False)
+    assert world.zone(ZONE_A).problem in (Problem.STALE, Problem.SAFETY)
+    assert world.runtime.command is False
+
+
+async def test_a_short_safety_delay_in_vt_is_taken_as_it_is(world: World) -> None:
+    await own_delay_house(world, safety_delay_min=10)
+    await world.heat(ZONE_A, 30.0)
+    await world.plugin()
+    await world.advance(120)
+    assert world.runtime.command is True
+    await world.advance(15 * 60, report=False)
+    assert world.zone(ZONE_A).problem in (Problem.STALE, Problem.SAFETY)
+    assert world.runtime.command is False
+
+
+async def test_a_thermostat_without_a_safety_delay_is_told_missing_and_judged_by_an_hour(
+    world: World,
+) -> None:
+    """The reading says the delay is missing (the repair for the house hangs on it); the plugin
+    judges the zone by its own hour, and nothing is decided on the missing value."""
+    await own_delay_house(world)
+    await world.heat(ZONE_A, 30.0)
+    await world.plugin()
+    await world.advance(120)
+    assert world.zone(ZONE_A).reading.delay_missing is True
+    assert world.runtime.command is True
+    await world.advance(3300, report=False)
+    assert world.zone(ZONE_A).problem is None
+    assert world.runtime.command is True
+    await world.advance(900, report=False)
+    assert world.zone(ZONE_A).problem in (Problem.STALE, Problem.SAFETY)
+    assert world.runtime.command is False
+
+
 async def test_a_sensor_that_repeats_the_same_value_looks_old_after_the_safety_delay(
     world: World,
 ) -> None:

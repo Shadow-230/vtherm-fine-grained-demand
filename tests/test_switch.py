@@ -47,7 +47,7 @@ from custom_components.vtherm_fine_grained_demand import options as options_modu
 from custom_components.vtherm_fine_grained_demand import switch as switch_module
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
 from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome, Role
-from custom_components.vtherm_fine_grained_demand.core.params import CheckParams
+from custom_components.vtherm_fine_grained_demand.core.params import CheckParams, ZoneParams
 from custom_components.vtherm_fine_grained_demand.core.zone import Reason
 from custom_components.vtherm_fine_grained_demand.issues import ZONE_ROGUE
 from custom_components.vtherm_fine_grained_demand.runtime import (
@@ -546,15 +546,38 @@ async def test_ten_switchings_name_an_unusable_setting_once_and_a_new_problem_ag
         assert len(messages(caplog, logging.WARNING)) == 1
         assert site.entry is not None
         site.hass.config_entries.async_update_entry(
-            site.entry, options={**site.entry.options, "reading": {"stale_cycles": "x"}}
+            site.entry, options={**site.entry.options, "zone": {"reached_k": "x"}}
         )
         await site.hass.async_block_till_done()
         warnings = messages(caplog, logging.WARNING)
         assert len(warnings) == 2
-        assert "reading.stale_cycles" in warnings[1]
+        assert "zone.reached_k" in warnings[1]
         await turn(site, "z1", False)
         await turn(site, "z1", True)
         assert len(messages(caplog, logging.WARNING)) == 2
+
+
+async def test_switching_keeps_the_other_settings_the_demand_rule_off_included(
+    site: Site,
+) -> None:
+    """The switch writes one list into the options and nothing else: a rule switched off, a wait
+    the owner chose and the level stay, and the loop goes on judging with them."""
+    chosen = {
+        "level": "advanced",
+        "zone": {"demand_rule": False, "wait_s": ZoneParams().wait_s + 600.0},
+    }
+    await build(site, {"z1": "quiet", "z2": "quiet"}, options=chosen)
+    await turn(site, "z1", False)
+    await turn(site, "z1", True)
+    await turn(site, "z2", False)
+    assert site.entry is not None
+    assert site.entry.options["level"] == "advanced"
+    assert site.entry.options["zone"] == chosen["zone"]
+    assert site.entry.options["joining"] == ["z2"]
+    settings = site.runtime.settings
+    assert settings.zone.demand_rule is False
+    assert settings.zone.wait_s == ZoneParams().wait_s + 600.0
+    assert settings.joining == frozenset({"z2"})
 
 
 async def test_a_clean_list_of_problems_is_never_logged(

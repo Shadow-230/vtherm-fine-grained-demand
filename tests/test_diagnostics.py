@@ -30,6 +30,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.json import json_bytes
 from homeassistant.loader import IntegrationNotFound
 from homeassistant.setup import async_setup_component
+from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.components.diagnostics import get_diagnostics_for_config_entry
 
@@ -59,9 +60,12 @@ PLUGIN_VERSION = json.loads(
 VT_VERSION = json.loads(
     (ROOT / "vendor/custom_components/versatile_thermostat/manifest.json").read_text("utf-8")
 )["version"]
+BASE = {"versions", "entry", "temperature_differences"}
+"""What every download holds, whether or not the plugin runs."""
 TOP = {
     "versions",
     "entry",
+    "temperature_differences",
     "settings",
     "settings_problems",
     "runtime",
@@ -228,7 +232,7 @@ async def test_the_settings_are_plain_data_with_alone_a_sorted_list(site: Site) 
     assert isinstance(settings["alone"], list)
     assert settings["house"]["call_on"] == HouseParams().call_on  # read, never a literal
     # no pick, no mode; the zones switched off are the settings' last part
-    assert set(settings) == {"zone", "house", "checks", "reading", "alone", "joining"}
+    assert set(settings) == {"zone", "house", "checks", "alone", "joining"}
     assert settings["joining"] == []
     assert data["settings_problems"] == []
 
@@ -736,6 +740,35 @@ async def test_vt_not_installed_or_unreadable_is_a_none_version_never_a_crash(
     assert set(data) == TOP
 
 
+@pytest.mark.parametrize(
+    "system", [METRIC_SYSTEM, US_CUSTOMARY_SYSTEM], ids=["celsius", "fahrenheit"]
+)
+async def test_every_temperature_difference_is_said_to_be_in_kelvin_whatever_homes_unit(
+    site: Site, system: Any
+) -> None:
+    """The settings, the options and the snapshot hold differences in kelvin; one line says so, in
+    a Celsius home and in a Fahrenheit one alike."""
+    site.hass.config.units = system
+    data = await diagnostics(await house(site, options={"zone": {"wait_on_k": 0.4}}))
+    assert data["temperature_differences"] == "kelvin"
+    assert data["settings"]["zone"]["wait_on_k"] == 0.4  # kelvin, never converted
+    assert data["entry"]["options"]["zone"] == {"wait_on_k": 0.4}
+    json.dumps(data, allow_nan=False)
+
+
+async def test_a_download_of_an_entry_not_running_says_the_unit_of_its_options_too(
+    hass: HomeAssistant,
+) -> None:
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={}, options={"zone": {"wait_on_k": 0.4}}, title=TITLE
+    )
+    entry.add_to_hass(hass)
+    data = await async_get_config_entry_diagnostics(hass, entry)
+    assert data["temperature_differences"] == "kelvin"
+    assert data["entry"]["options"]["zone"] == {"wait_on_k": 0.4}  # as stored, in kelvin
+
+
 # --- an entry that is not running -----------------------------------------------------------------
 
 
@@ -747,7 +780,8 @@ async def test_an_entry_that_was_never_set_up_gives_the_versions_and_the_entry(
     )
     entry.add_to_hass(hass)
     data = await async_get_config_entry_diagnostics(hass, entry)
-    assert set(data) == {"versions", "entry"}
+    assert set(data) == BASE
+    assert data["temperature_differences"] == "kelvin"
     assert data["entry"]["state"] == ConfigEntryState.NOT_LOADED.value
     assert data["entry"]["options"]["boiler_entity_id"] == REDACTED
     assert data["entry"]["options"]["alone"] == ["z1"]
@@ -765,7 +799,7 @@ async def test_a_setup_that_failed_gives_the_versions_and_the_entry(
         assert not await hass.config_entries.async_setup(entry.entry_id)
     assert entry.state is ConfigEntryState.SETUP_ERROR
     data = await async_get_config_entry_diagnostics(hass, entry)
-    assert set(data) == {"versions", "entry"}
+    assert set(data) == BASE
     assert data["entry"]["state"] == ConfigEntryState.SETUP_ERROR.value
 
 
@@ -778,7 +812,7 @@ async def test_a_runtime_data_that_is_not_the_plugins_runtime_is_not_running(
     for wrong in ("text", 5, {"snapshot": 1}, object()):
         entry.runtime_data = wrong
         data = await async_get_config_entry_diagnostics(hass, entry)
-        assert set(data) == {"versions", "entry"}
+        assert set(data) == BASE
 
 
 async def test_a_runtime_without_a_snapshot_gives_none_and_does_not_raise(
