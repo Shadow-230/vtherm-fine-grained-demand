@@ -153,6 +153,11 @@
         "inhibition": "control withdrawn by a plugin"
       }
     },
+    "zones": {
+      "note": {
+        "waiting": "Versatile Thermostat has not asked the plugin yet, so these votes do not decide"
+      }
+    },
     "tab": {
       "title": "Fine-Grained Demand",
       "overview": "Overview",

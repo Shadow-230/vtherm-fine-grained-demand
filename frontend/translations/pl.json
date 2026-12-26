@@ -153,6 +153,11 @@
         "inhibition": "wtyczka wstrzymała sterowanie"
       }
     },
+    "zones": {
+      "note": {
+        "waiting": "Versatile Thermostat jeszcze nie zapytał wtyczki, więc te głosy nie decydują"
+      }
+    },
     "tab": {
       "title": "Fine-Grained Demand",
       "overview": "Podgląd",

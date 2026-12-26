@@ -111,17 +111,20 @@ function noteOf(shown: Shown, voting: View | null, t: Translate): TileNote | nul
     const failed = shown.kind === "view" && shown.view.reason === "evaluation_failed";
     return { text: t(failed ? "dashboard.tile.unreadable" : "dashboard.tile.defer"), tone: "unknown" };
   }
-  const used = voting.control === "active" || voting.control === "waiting";
-  return used ? null : { text: t("dashboard.tile.not_used"), tone: "warning" };
+  // Only `active` is a boiler that follows the plugin; `waiting` says so in words of its own.
+  if (voting.control === "active") return null;
+  if (voting.control === "waiting") return { text: t("dashboard.zones.note.waiting"), tone: "warning" };
+  return { text: t("dashboard.tile.not_used"), tone: "warning" };
 }
 
 /** A thermostat's part of the bar with the plugin's votes: off and unavailable by Home Assistant
- * first; then the plugin's request. A zone outside the boiler's control, or one the plugin has no
- * row for, asks for nothing; one it cannot read is "not known". */
-function voteOf(thermostat: Thermostat, rows: ReadonlyMap<string, ZoneRow>): SegmentKind {
+ * first; then the plugin's request. A thermostat Versatile Thermostat's central boiler does not
+ * count (the answer's `others`), or whose row says it does not ask, has no vote; one it cannot read,
+ * or has neither a row nor a place in `others` for, is "not known". */
+function voteOf(thermostat: Thermostat, rows: ReadonlyMap<string, ZoneRow>, others: ReadonlySet<string>): SegmentKind {
   if (thermostat.condition === "off" || thermostat.condition === "unavailable") return thermostat.condition;
   const row = thermostat.entryId === null ? undefined : rows.get(thermostat.entryId);
-  if (row === undefined) return "none";
+  if (row === undefined) return thermostat.entryId !== null && others.has(thermostat.entryId) ? "none" : "unknown";
   if (row.state === null) return "unknown";
   // Only a request that counts is a vote: one that asks but is closed, still opening or held back is not.
   if (row.role === "counted" && row.state === "full") return "full";
@@ -147,9 +150,10 @@ function segmentsOf(
   t: Translate,
 ): Segment[] {
   const counts = new Map<SegmentKind, number>();
+  const others = new Set(voting?.others ?? []);
   for (const thermostat of thermostats) {
     const kind: SegmentKind =
-      voting !== null ? voteOf(thermostat, rows) : thermostat.condition;
+      voting !== null ? voteOf(thermostat, rows, others) : thermostat.condition;
     counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
   const order = voting !== null ? VOTE_ORDER : PLAIN_ORDER;
