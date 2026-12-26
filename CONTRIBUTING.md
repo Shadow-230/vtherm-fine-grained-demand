@@ -8,7 +8,7 @@ boiler.
 
 | Branch | Holds | How changes arrive |
 |---|---|---|
-| your own branch (`feature/…`, `fix/…`; the maintainer's automation uses `claude/…`) | one change | your commits |
+| your own branch, named by what it changes (`feature/…`, `fix/…`, `docs/…` for documents alone, such as `docs/panel-new-look`) | one change | your commits |
 | `qas` | the next version in the making; the source of the test Home Assistant | pull requests from working branches, merged once `Tests – full set` is green and the branch is up to date |
 | `main` (default) | the code ready for a release, and the documentation; it may be ahead of the newest release | pull requests from `qas` only, approved and merged by the repository owner |
 

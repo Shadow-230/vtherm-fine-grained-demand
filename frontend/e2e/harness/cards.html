@@ -1,0 +1,74 @@
+<!doctype html>
+<!--
+  The page the browser tests open for the plugin's cards (plan "cards"): a bare page, no VTherm Dashboard, with
+  a grid of cards as a dashboard lays them out, and Home Assistant's theme variables as its default theme sets
+  them. The built cards module is loaded as the frontend loads it. The query:
+    ?case=asking|zones_off|many|all_off|not_running   what the plugin answers (cards-cases.js)
+    ?settings=default|changed   the cards as just added, or with their title, hours and hide_off changed
+    ?lang=en|pl   the profile's language          ?dark=1   the dark theme
+    ?theme=odd    a theme with other values for the card's variables (the card must follow them)
+    ?twin=1       a second zones card with the other settings, beside the three
+    ?module=<address>   where the built cards module is served
+  Generic sample values only — no real installation.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The cards of VTherm Fine-Grained Demand on a bare page</title>
+<style>
+  html, body { margin: 0; }
+  body { background: var(--primary-background-color); color: var(--primary-text-color); }
+  body {
+    --primary-color: #03a9f4; --primary-background-color: #fafafa; --secondary-background-color: #e5e5e5;
+    --card-background-color: #fff; --primary-text-color: #212121; --secondary-text-color: #727272;
+    --divider-color: rgba(0, 0, 0, 0.12); --text-primary-color: #fff; --disabled-color: #bdbdbd;
+    --error-color: #db4437; --warning-color: #ffa600; --success-color: #43a047; --info-color: #039be5;
+    --state-climate-heat-color: #ff8100;
+    /* The card's own: the default theme's values. */
+    --ha-card-background: var(--card-background-color);
+    --ha-card-border-radius: 12px;
+    --ha-card-border-width: 1px;
+    --ha-card-border-color: var(--divider-color);
+    --ha-card-box-shadow: none;
+    font-family: Roboto, system-ui, sans-serif;
+  }
+  body.dark {
+    --primary-background-color: #111; --secondary-background-color: #282828;
+    --card-background-color: #1c1c1c; --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b;
+    --divider-color: rgba(225, 225, 225, 0.12); --disabled-color: #6f6f6f;
+  }
+  /* A theme that sets the card's variables to values nobody would write by accident. */
+  body.odd {
+    --ha-card-background: rgb(10, 20, 30);
+    --ha-card-border-radius: 3px;
+    --ha-card-border-width: 4px;
+    --ha-card-border-color: rgb(200, 100, 50);
+    --ha-card-box-shadow: 1px 2px 3px 4px rgb(1, 2, 3);
+    --card-background-color: rgb(10, 20, 30);
+  }
+  /* A dashboard's grid: as many columns as fit, a gap between the cards. */
+  #grid { display: grid; gap: 8px; padding: 8px; box-sizing: border-box;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; }
+</style>
+</head>
+<body>
+<div id="grid"></div>
+<script type="module">
+  const query = new URLSearchParams(location.search);
+  if (query.get("dark")) document.body.classList.add("dark");
+  if (query.get("theme") === "odd") document.body.classList.add("odd");
+  const lang = query.get("lang") || "en";
+  document.documentElement.lang = lang;
+  const { mount } = await import("/e2e/cards-host.js");
+  await mount({
+    lang,
+    dark: Boolean(query.get("dark")),
+    caseName: query.get("case") || "asking",
+    settings: query.get("settings") || "default",
+    moduleUrl: query.get("module"),
+    twin: Boolean(query.get("twin")),
+  });
+</script>
+</body>
+</html>

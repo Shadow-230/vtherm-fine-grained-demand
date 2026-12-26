@@ -22,13 +22,17 @@ otherwise with a ``ValueError``: a refusal, or any error of the API, is logged o
 Assistant and never raised; a declaration this plugin did not make is never withdrawn. Without the
 dashboard nothing happens and nothing is logged.
 
-The module's address carries a digest of its content, so a browser never keeps an old copy.
+The module's address carries a digest of its content, so a browser never keeps an old copy. The
+folder is served by ``async_serve``, which the cards' module (``cards.py``) uses too: whichever
+starts first serves it, once.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
@@ -55,14 +59,32 @@ MODULE: Final = "vtherm-fine-grained-demand-dashboard.js"
 STATIC_URL: Final = f"/{DOMAIN}_frontend"
 """Where ``FRONTEND_DIR`` is served."""
 _DATA: Final = f"{DOMAIN}_dashboard"
-"""What lasts the whole run of Home Assistant: the folder is served, a refusal is logged."""
+"""Where ``_Shared`` is kept."""
 
 
-def module_version() -> str:
-    """The first 12 hex digits of the module's SHA-256, "missing" where it cannot be read. Reads
-    the file: run it in the executor."""
+@dataclass(slots=True)
+class _Shared:
+    """What lasts the whole run of Home Assistant."""
+
+    served: bool = False
+    """The folder is served."""
+    logged: bool = False
+    """A refusal is logged."""
+    serving: asyncio.Lock = field(default_factory=asyncio.Lock)
+    """Held while the folder is being served."""
+
+
+def _shared(hass: HomeAssistant) -> _Shared:
+    shared: _Shared = hass.data.setdefault(_DATA, _Shared())
+    return shared
+
+
+def module_version(module: str = MODULE) -> str:
+    """The first 12 hex digits of a built module's SHA-256 (the dashboard's by default; the cards'
+    module is read the same way), "missing" where it cannot be read. Reads the file: run it in the
+    executor."""
     try:
-        return hashlib.sha256((FRONTEND_DIR / MODULE).read_bytes()).hexdigest()[:12]
+        return hashlib.sha256((FRONTEND_DIR / module).read_bytes()).hexdigest()[:12]
     except OSError:
         return "missing"
 
@@ -70,6 +92,23 @@ def module_version() -> str:
 def frontend_running(hass: HomeAssistant) -> bool:
     """Whether Home Assistant's frontend and HTTP server are up to serve the module."""
     return "frontend" in hass.config.components and getattr(hass, "http", None) is not None
+
+
+async def async_serve(hass: HomeAssistant) -> None:
+    """Serve the folder of the built modules, once per run of Home Assistant: it cannot be undone.
+    The dashboard's declaration and the cards' module share it, whichever starts first: the second
+    waits until the folder is served, and tries itself if the first could not."""
+    shared = _shared(hass)
+    # Defined there; Home Assistant's package does not re-export it in every release.
+    from homeassistant.components.http.server import StaticPathConfig
+
+    async with shared.serving:
+        if shared.served:
+            return
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), cache_headers=True)]
+        )
+        shared.served = True
 
 
 def _taking_api(hass: HomeAssistant) -> Any | None:
@@ -98,9 +137,7 @@ class DashboardPlugin:
         """The API the plugin was declared to by this run; None before, and after the withdrawal."""
         self._unsub: CALLBACK_TYPE | None = None
         self._stopped = False
-        self._shared: dict[str, bool] = hass.data.setdefault(
-            _DATA, {"served": False, "logged": False}
-        )
+        self._shared = _shared(hass)
 
     @property
     def stopped(self) -> bool:
@@ -133,21 +170,9 @@ class DashboardPlugin:
             self._unsub = hass.bus.async_listen(EVENT_COMPONENT_LOADED, self._on_loaded)
 
     async def _serve(self) -> None:
-        """Serve the folder, once per run of Home Assistant: it cannot be undone. Marked first, so
-        that a second start meanwhile does not serve it again; unmarked again if it failed."""
-        if self._shared["served"]:
-            return
-        # Defined there; Home Assistant's package does not re-export it in every release.
-        from homeassistant.components.http.server import StaticPathConfig
-
-        self._shared["served"] = True
-        try:
-            await self._hass.http.async_register_static_paths(
-                [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), cache_headers=True)]
-            )
-        except BaseException:
-            self._shared["served"] = False
-            raise
+        """Serve the folder, once per run of Home Assistant (``async_serve``, which the cards'
+        module shares)."""
+        await async_serve(self._hass)
 
     @callback
     def _on_loaded(self, event: Event[Any]) -> None:
@@ -180,10 +205,10 @@ class DashboardPlugin:
     def _refused(self, err: Exception) -> None:
         """A refusal of the API: one warning per run of Home Assistant, then only in the debug
         log."""
-        if self._shared["logged"]:
+        if self._shared.logged:
             _LOGGER.debug("The VTherm Dashboard's plugin was refused again: %s", err)
             return
-        self._shared["logged"] = True
+        self._shared.logged = True
         if isinstance(err, ValueError):
             _LOGGER.warning(
                 "The plugin's widgets are not shown in the VTherm Dashboard: VT's API already "

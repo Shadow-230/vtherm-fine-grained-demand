@@ -7,12 +7,14 @@
     {
       "id": "entry-hallway", "title": "Hallway",
       "state": "partial", "role": "counted", "rule": "partial_shortfall", "blocked": null, "problem": null,
-      "alone": false, "demand": 30, "shortfall": 0.4, "waiting_min": 4
+      "alone": false, "demand": 30,
+      "temperature": 20.6, "setpoint": 21.0, "shortfall": 0.4, "waiting_min": 4
     },
     {
       "id": "entry-living", "title": "Living room",
       "state": "none", "role": "quiet", "rule": "none", "blocked": null, "problem": null,
-      "alone": false, "demand": 20, "shortfall": 0.1, "waiting_min": null
+      "alone": false, "demand": 20,
+      "temperature": 20.9, "setpoint": 21.0, "shortfall": 0.1, "waiting_min": null
     }
   ],
   "others": [],

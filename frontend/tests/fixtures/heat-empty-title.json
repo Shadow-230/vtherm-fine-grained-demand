@@ -7,7 +7,8 @@
     {
       "id": "entry-loft", "title": "entry-loft",
       "state": "full", "role": "counted", "rule": "demand", "blocked": null, "problem": null,
-      "alone": false, "demand": 99, "shortfall": 0.7, "waiting_min": 3
+      "alone": false, "demand": 99,
+      "temperature": 20.3, "setpoint": 21.0, "shortfall": 0.7, "waiting_min": 3
     }
   ],
   "others": [],

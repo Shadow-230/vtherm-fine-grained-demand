@@ -7,7 +7,8 @@
     {
       "id": "entry-living", "title": "Living room",
       "state": "full", "role": "counted", "rule": "demand", "blocked": null, "problem": null,
-      "alone": false, "demand": 97, "shortfall": 1.2, "waiting_min": 4
+      "alone": false, "demand": 97,
+      "temperature": 19.8, "setpoint": 21.0, "shortfall": 1.2, "waiting_min": 4
     }
   ],
   "others": [],

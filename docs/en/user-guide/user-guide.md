@@ -281,9 +281,11 @@ the page "Overview" only show; the page "Settings" changes the plugin's settings
 **On the dashboard's Overview**
 
 - **The house tile** says whether heat is needed and why; whether the boiler is on, off or not ready,
-  and how long its start may take; the votes and from how many the boiler starts; and the zones:
-  which count, which ask but do not count yet, and which cannot be read. The plugin's open repairs
-  stand at its top, each a link to Repairs.
+  and how long its start may take. A gauge shows the votes and marks from how many the boiler starts;
+  a small chart shows the votes and the plugin's call to the boiler over the last 6 hours. Below are
+  the names of the zones that count, of those that ask but do not count yet, and of those that cannot
+  be read; with every zone off, the tile says so. The link "More on the page “Overview”" leads to the
+  reasons. The plugin's open repairs stand at its top, each a link to Repairs.
 - **The tile "Zones"** takes the place of the dashboard's "Thermostats" tile. It counts the zones
   with a full vote, with half a vote and with none, and those that are off or unavailable. Under them
   it lists alerts: a zone in safety mode, a heating failure, equipment that is unavailable. Selecting
@@ -292,10 +294,17 @@ the page "Overview" only show; the page "Settings" changes the plugin's settings
 **On each thermostat** one tile says whether this zone asks for heat, and why: how hard it heats, how
 far it is below its setpoint, and from where it asks.
 
-**The tab "Fine-Grained Demand"** has two pages. "Overview" shows the answer now, a gauge of the votes with
-the point where the boiler starts, a chart of the last 24 hours (the votes, each zone, the plugin's
-call to the boiler, and the power when it is used) and the list of zones with the reason of each. The
-chart shows the call, not the flame.
+**The tab "Fine-Grained Demand"** has two pages. "Overview" shows:
+
+- **Now**: the answer and why.
+- **Votes of the zones**: a gauge with the point where the boiler starts.
+- **The last hours**: a chart of the votes, each zone, the plugin's call to the boiler, and the power
+  when it is used. Choose the last 1, 6 or 24 hours; it opens with 6. A shorter record begins where
+  the data begin. Beside each row stands its last state with the time it was read; the chart is read
+  again every 5 minutes. The start limit is drawn only where the plugin decided about the boiler. The
+  chart shows the call, not the flame.
+- **Zones**: whether each asks for heat and why, its temperature, its setpoint and how much is missing.
+  A temperature older than VT's safety delay for the zone is left out, also for a zone that is off.
 
 "Settings" holds the same settings as the plugin's options ([12](#12-options-and-risks)), for
 administrators only. Each page is saved with its own "Save" and works at once. If a value cannot be
@@ -306,6 +315,45 @@ The boiler pump's entity is only shown there; change it in the plugin's options.
 The tiles **replace** VT's three boiler tiles (the boiler, the boiler's power, and the thermostat's
 boiler tile) while the plugin is set up. While VT's thresholds decide, the house tile says so and
 names them. VT's tiles come back when the plugin is removed and the page is loaded again.
+
+### 4.6 Cards on your own dashboard
+
+The plugin also gives three cards for any dashboard of yours in Home Assistant. They do not need the
+VTherm Dashboard. They only show, and every user may see them.
+
+| Card | What it shows | Its settings |
+|---|---|---|
+| Fine-Grained Demand: boiler | whether the plugin asks for heat and why, the gauge of the votes, the names of the zones that count, the plugin's open repairs | title |
+| Fine-Grained Demand: chart | the votes, each zone and the plugin's call to the boiler, as on the page "Overview" | title; "Hours shown when the card opens": 1, 6 (the default) or 24 |
+| Fine-Grained Demand: zones | whether each zone asks and why, its temperature and its setpoint | title; "Hide zones that are off", off by default |
+
+**To add one:**
+
+1. After you install or update the plugin, refresh the page in the browser once.
+2. Open your dashboard for editing and add a card. Search the list for "Fine-Grained Demand".
+3. Set it in the visual editor. An empty title means the card's own title. On the chart you can still
+   change the hours at any time.
+
+In YAML the settings are `title`, `hours` and `hide_off`:
+
+```yaml
+type: custom:vtherm-fine-grained-demand-chart-card
+title: The boiler today
+hours: 24
+```
+
+```yaml
+type: custom:vtherm-fine-grained-demand-zones-card
+hide_off: true
+```
+
+The boiler's card is `custom:vtherm-fine-grained-demand-boiler-card`.
+
+- With "Hide zones that are off" and every zone off, the card says "No zone is on".
+- The boiler's card links its repairs to Repairs for administrators only.
+- With the plugin disabled, a page that is already open says "The plugin is not running". After a
+  refresh Home Assistant does not know the cards and shows an error in their place. They come back when
+  the plugin runs and the page is refreshed.
 
 <a id="link-with-vt"></a>
 
@@ -600,7 +648,7 @@ wrong.
   ends a control cycle.
 - A zone's switch is judged **1 s** after it is turned, together with the others turned meanwhile.
 - Every entity is written after each check. What the plugin shows in the
-  VTherm Dashboard is refreshed every **30 s**, its 24-hour chart every **5 minutes**.
+  VTherm Dashboard and on its cards is refreshed every **30 s**, the chart every **5 minutes**.
 - "Heat unavailable" does not wait for a check: it follows VT's command and the pump at once. SmartPI
   reads it once in each of its cycles.
 - An answer is good for **2 minutes**. Without a newer one VT's thresholds decide
@@ -780,6 +828,8 @@ entities:
 - **The plugin does not list a zone.** Tick the central boiler in that thermostat, in VT.
 - **Power never starts the boiler.** Enter the zones' power in VT
   ([1](#1-prerequisites)).
+- **A card is missing from the list, or shows an error.** Refresh the page in the browser. If that does
+  not help, check that the plugin is enabled ([4.6](#46-cards-on-your-own-dashboard)).
 - **A repair is open.** [Repairs](#7-repairs) says what each means and what to do.
 - **Logs.** Debug logging:
 
@@ -809,7 +859,7 @@ stay: they are random, and let a maintainer match them to VT's own diagnostics.
   by hand.
 - The menu's generated lines (the check list and what is left to confirm) follow Home Assistant's
   system language, not your user's.
-- The dashboard's chart starts empty, and a crash or a power cut leaves a gap in it.
+- The chart starts empty, and a crash or a power cut leaves a gap in it.
 - Each reload of the plugin restarts the repairs' waiting time.
 - "Heat unavailable" follows VT's last command, not the boiler. It does not see a boiler in lockout, one
   that does not obey, or one that heats the hot water. A command VT could not send is noticed only at

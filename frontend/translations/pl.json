@@ -19,6 +19,7 @@
         "held": "Strefy wciąż trochę proszą o ciepło",
         "power": "Otwarte strefy razem odbiorą dość ciepła",
         "no_requests": "Żadna strefa nie prosi o ciepło",
+        "all_off": "Wszystkie strefy są wyłączone",
         "too_little": "To, o co proszą strefy, to za mało, by uruchomić kocioł",
         "none_readable_asks": "Żadna ze stref, które da się odczytać, nie prosi o ciepło",
         "no_opening": "Strefy proszą o ciepło, ale żadna, która może wzywać kocioł, nie jest otwarta albo jest otwarta zbyt krótko",
@@ -72,11 +73,9 @@
         "opening_unknown": "Nie liczą się, bo nie wiadomo, czy są otwarte",
         "joining": "Proszą, ale teraz nie mogą same wzywać kotła",
         "unreadable": "Nie da się odczytać",
-        "not_checked": "Strefy teraz niesprawdzone",
-        "power_only": "Liczy się moc jej ogrzewania",
-        "below": "{lack} poniżej",
-        "at_setpoint": "ma tyle, ile ustawiono"
-      }
+        "not_checked": "Strefy teraz niesprawdzone"
+      },
+      "more": "Więcej na stronie „Podgląd”"
     },
     "zone": {
       "title": "Fine-Grained Demand: czy ta strefa prosi o ciepło?",
@@ -166,7 +165,7 @@
     "overview": {
       "now": "Teraz",
       "votes": "Głosy stref",
-      "day": "Ostatnie 24 godziny",
+      "day": "Ostatnie godziny",
       "zones": "Strefy",
       "repairs": "Problemy zgłoszone przez wtyczkę",
       "no_zones": "Brak stref do pokazania",
@@ -177,6 +176,14 @@
         "aria_unknown": "Głosów teraz nie znamy.",
         "aria_unused": "Głosy: {votes}. {why}",
         "none": "Teraz nie ma głosów do pokazania."
+      },
+      "zone": {
+        "asks": "Prosi o ciepło?",
+        "temperature": "Temperatura",
+        "setpoint": "nastawa {setpoint}",
+        "missing": "brakuje {lack}",
+        "reached": "niczego nie brakuje",
+        "unknown": "nie wiadomo"
       }
     },
     "chart": {
@@ -186,12 +193,17 @@
       "failed": "Nie udało się odświeżyć zapisu; to stan z {time}.",
       "now": "teraz",
       "hint": "Dotknij wykresu, żeby przeczytać wybraną chwilę, albo wejdź w niego i użyj strzałek.",
-      "slider": "Wykres z ostatnich 24 godzin",
+      "range": "Ile godzin pokazać",
+      "since": "Początek zapisu: {time}.",
+      "slider": "Wykres ostatnich godzin",
       "votes_title": "Głosy i próg startu kotła",
-      "votes_aria": "Głosy w ostatnich 24 godzinach z progiem startu takim, jaki był wtedy. Wiersze niżej mówią, co robiła każda strefa i wezwanie kotła.",
+      "votes_aria": "Głosy w ostatnich godzinach z progiem startu takim, jaki był wtedy. Wiersze niżej mówią, co robiła każda strefa i wezwanie kotła.",
+      "votes_aria_compact": "Głosy w ostatnich godzinach z progiem startu takim, jaki był wtedy.",
+      "limit_label": "kocioł rusza od {n}",
+      "zones_title": "Prośby stref",
       "call_row": "Wezwanie kotła (wezwanie wtyczki, nie płomień)",
       "power_title": "Moc, o którą proszą strefy",
-      "power_aria": "Moc w ostatnich 24 godzinach. Kocioł rusza od {on} W i staje poniżej {off} W.",
+      "power_aria": "Moc w ostatnich godzinach. Kocioł rusza od {on} W i staje poniżej {off} W.",
       "power_on": "Rusza od {n} W",
       "power_off": "Staje poniżej {n} W",
       "legend": {
@@ -228,12 +240,43 @@
         "both": "{h} godz. {m} min"
       },
       "readout": {
-        "votes": "Głosy: {votes}; kocioł rusza od {on} i grzeje, dopóki jest więcej niż {off} ({range})",
-        "votes_unknown": "Głosy: brak danych ({range})",
+        "title": "Wybrana chwila: {time}",
+        "note": "W nawiasie: od kiedy do kiedy tak było.",
+        "votes_label": "Głosy",
+        "votes": "{votes}; kocioł rusza od {on} i grzeje, dopóki jest więcej niż {off} ({range})",
         "zone": "{state} ({range})",
-        "call": "Wezwanie kotła: {state} ({range})",
-        "power": "Moc {power} W ({range})",
-        "power_unknown": "Moc: brak danych ({range})"
+        "call_label": "Wezwanie kotła",
+        "call": "{state} ({range})",
+        "power_label": "Moc",
+        "power": "{power} W ({range})",
+        "unknown": "brak danych ({range})"
+      }
+    },
+    "cards": {
+      "boiler": {
+        "title": "Fine-Grained Demand: kocioł",
+        "description": "Czy wtyczka prosi o ciepło i dlaczego, głosy stref i to, które strefy się liczą."
+      },
+      "chart": {
+        "title": "Fine-Grained Demand: wykres",
+        "description": "Głosy, każda strefa i wezwanie kotła z ostatniej godziny, 6 godzin lub doby."
+      },
+      "zones": {
+        "title": "Fine-Grained Demand: strefy",
+        "description": "Każda strefa: czy i dlaczego prosi o ciepło, jej temperatura i temperatura zadana.",
+        "none_on": "Żadna strefa nie jest włączona"
+      },
+      "form": {
+        "title": "Tytuł",
+        "title_help": "Zostaw puste, a karta będzie miała swój zwykły tytuł.",
+        "hours": "Ile ostatnich godzin pokazać po otwarciu",
+        "hide_off": "Ukryj wyłączone strefy"
+      },
+      "error": {
+        "config": "Nie da się użyć ustawień karty.",
+        "title": "Tytuł musi być tekstem.",
+        "hours": "Liczba godzin musi wynosić 1, 6 albo 24.",
+        "hide_off": "„Ukryj wyłączone strefy” musi być włączone albo wyłączone."
       }
     },
     "settings": {

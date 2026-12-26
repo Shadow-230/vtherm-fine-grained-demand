@@ -286,9 +286,11 @@ i strona „Podgląd” tylko pokazują; strona „Ustawienia” zmienia ustawie
 **Na stronie przeglądu dashboardu**
 
 - **Kafelek domu** mówi, czy ciepło jest potrzebne i dlaczego; czy kocioł jest włączony, wyłączony albo
-  niegotowy i jak długo może trwać jego start; ile jest głosów i od ilu kocioł rusza; oraz strefy:
-  które się liczą, które proszą, ale jeszcze się nie liczą, i których nie da się odczytać. Na górze
-  stoją otwarte naprawy wtyczki, każda z odnośnikiem do Napraw.
+  niegotowy i jak długo może trwać jego start. Wskaźnik pokazuje głosy i zaznacza, od ilu kocioł rusza,
+  a mały wykres głosy i wezwanie kotła przez wtyczkę z ostatnich 6 godzin. Niżej są nazwy stref, które
+  się liczą, które proszą, ale jeszcze się nie liczą, i których nie da się odczytać; gdy wszystkie
+  strefy są wyłączone, kafelek to mówi. Odnośnik „Więcej na stronie „Podgląd”” prowadzi do powodów. Na
+  górze stoją otwarte naprawy wtyczki, każda z odnośnikiem do Napraw.
 - **Kafelek „Strefy”** zajmuje miejsce kafelka „Termostaty” z dashboardu. Liczy strefy z całym głosem,
   z połową głosu i bez głosu oraz te wyłączone lub niedostępne. Pod nimi wymienia alerty: strefę w
   trybie bezpieczeństwa, awarię grzania, niedostępne urządzenie. Wybranie alertu otwiera termostat.
@@ -296,9 +298,18 @@ i strona „Podgląd” tylko pokazują; strona „Ustawienia” zmienia ustawie
 **Na każdym termostacie** jeden kafelek mówi, czy ta strefa prosi o ciepło i dlaczego: jak mocno grzeje,
 ile brakuje jej do nastawy i od jakiej wartości prosi.
 
-**Zakładka „Fine-Grained Demand”** ma dwie strony. „Podgląd” pokazuje odpowiedź teraz, wskaźnik głosów
-z miejscem, od którego rusza kocioł, wykres ostatnich 24 godzin (głosy, każda strefa, wezwanie kotła przez wtyczkę i
-moc, gdy jest używana) oraz listę stref z powodem każdej. Wykres pokazuje wezwanie, nie płomień.
+**Zakładka „Fine-Grained Demand”** ma dwie strony. „Podgląd” pokazuje:
+
+- **Teraz**: odpowiedź i jej powód.
+- **Głosy stref**: wskaźnik z miejscem, od którego rusza kocioł.
+- **Ostatnie godziny**: wykres głosów, każdej strefy, wezwania kotła przez wtyczkę i mocy, gdy jest
+  używana. Do wyboru są ostatnie 1, 6 lub 24 godziny; na start jest 6. Krótszy zapis zaczyna się tam, gdzie
+  zaczynają się dane. Przy każdym wierszu stoi jego ostatni stan z godziną odczytu; wykres odczytuje
+  zapis na nowo co 5 minut. Próg startu jest narysowany tylko tam, gdzie o kotle decydowała wtyczka.
+  Wykres pokazuje wezwanie, nie płomień.
+- **Strefy**: czy każda prosi o ciepło i dlaczego, jej temperatura, nastawa i ile brakuje. Temperatury
+  starszej niż opóźnienie bezpieczeństwa VT dla tej strefy strona nie pokazuje, także gdy strefa jest
+  wyłączona.
 
 „Ustawienia” to te same ustawienia co w opcjach wtyczki ([12](#12-opcje-i-ryzyko)), tylko dla
 administratorów. Każdą stronę zapisuje jej własny przycisk „Zapisz” i działa ona od razu. Gdy jakiejś
@@ -310,6 +321,46 @@ Encję pompy kotła strona tylko pokazuje; zmienisz ją w opcjach wtyczki.
 Kafelki **zastępują** trzy kafelki kotła z VT (kocioł, moc kotła i kafelek kotła na termostacie),
 dopóki wtyczka jest skonfigurowana. Gdy decydują progi VT, kafelek domu mówi o tym i je podaje.
 Kafelki VT wracają, gdy wtyczka zostanie usunięta, a strona załadowana na nowo.
+
+### 4.6 Karty na własnym dashboardzie
+
+Wtyczka daje też trzy karty na dowolny Twój dashboard w Home Assistant. Nie potrzebują VTherm
+Dashboard. Tylko pokazują i widzi je każdy użytkownik.
+
+| Karta | Co pokazuje | Jej ustawienia |
+|---|---|---|
+| Fine-Grained Demand: kocioł | czy wtyczka prosi o ciepło i dlaczego, wskaźnik głosów, nazwy stref, które się liczą, otwarte naprawy wtyczki | tytuł |
+| Fine-Grained Demand: wykres | głosy, każda strefa i wezwanie kotła przez wtyczkę, jak na stronie „Podgląd” | tytuł; „Ile ostatnich godzin pokazać po otwarciu”: 1, 6 (domyślnie) lub 24 |
+| Fine-Grained Demand: strefy | czy każda strefa prosi i dlaczego, jej temperatura i nastawa | tytuł; „Ukryj wyłączone strefy”, domyślnie nie |
+
+**Jak dodać kartę:**
+
+1. Po instalacji lub aktualizacji wtyczki odśwież raz stronę w przeglądarce.
+2. Otwórz swój dashboard do edycji i dodaj kartę. Wyszukaj na liście „Fine-Grained Demand”.
+3. Ustaw ją w edytorze wizualnym. Pusty tytuł znaczy zwykły tytuł karty. Na wykresie godziny i tak
+   możesz zmienić w każdej chwili.
+
+W YAML ustawienia to `title`, `hours` i `hide_off`:
+
+```yaml
+type: custom:vtherm-fine-grained-demand-chart-card
+title: Kocioł dzisiaj
+hours: 24
+```
+
+```yaml
+type: custom:vtherm-fine-grained-demand-zones-card
+hide_off: true
+```
+
+Karta kotła to `custom:vtherm-fine-grained-demand-boiler-card`.
+
+- Gdy ukrywasz wyłączone strefy, a wyłączone są wszystkie, karta pisze „Żadna strefa nie jest
+  włączona”.
+- Na karcie kotła odnośnik do Napraw mają tylko administratorzy.
+- Gdy wtyczka jest wyłączona, strona, która była już otwarta, pisze „Wtyczka nie działa”. Po odświeżeniu
+  Home Assistant nie zna tych kart i w ich miejscu pokazuje błąd. Wracają, gdy wtyczka działa, a strona
+  zostanie odświeżona.
 
 <a id="link-with-vt"></a>
 
@@ -613,7 +664,7 @@ VT: czujnik mówiłby „brak ciepła” przy ciepłych grzejnikach, a SmartPI �
 - Przełącznik strefy jest oceniany **1 s** po przestawieniu, razem z innymi przestawionymi w tym
   czasie.
 - Każda encja jest zapisywana po każdym sprawdzeniu. To, co wtyczka pokazuje w VTherm
-  Dashboard, odświeża się co **30 s**, a jego wykres 24 godzin co **5 minut**.
+  Dashboard i na jej kartach, odświeża się co **30 s**, a wykres co **5 minut**.
 - „Brak ciepła z kotła” nie czeka na sprawdzenie: od razu idzie za poleceniem VT i za pompą. SmartPI
   czyta go raz w każdym swoim cyklu.
 - Odpowiedź jest ważna **2 minuty**. Bez nowszej decydują progi VT ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
@@ -794,6 +845,8 @@ entities:
   go uruchamiać.
 - **Wtyczka nie wymienia strefy.** Zaznacz kocioł centralny w tym termostacie, w VT.
 - **Moc nigdy nie uruchamia kotła.** Wpisz moc stref w VT ([1](#1-wymagania)).
+- **Karty nie ma na liście albo pokazuje błąd.** Odśwież stronę w przeglądarce. Gdy to nie pomoże, sprawdź,
+  czy wtyczka jest włączona ([4.6](#46-karty-na-własnym-dashboardzie)).
 - **Jest otwarta naprawa.** Co znaczy każda i co zrobić, mówi rozdział [Naprawy](#7-naprawy).
 - **Dziennik.** Szczegółowe zapisy:
 
@@ -825,7 +878,7 @@ która utrzymuje wtyczkę, dopasować je do diagnostyki samego VT.
   Encję można przemianować ręcznie.
 - Wiersze menu, które wtyczka sama generuje (lista sprawdzeń i to, co jeszcze do zatwierdzenia),
   idą za językiem systemowym Home Assistanta, nie Twoim.
-- Wykres w dashboardzie zaczyna się pusty, a awaria albo zanik prądu zostawia w nim przerwę.
+- Wykres zaczyna się pusty, a awaria albo zanik prądu zostawia w nim przerwę.
 - Każde przeładowanie wtyczki zaczyna od nowa czas oczekiwania napraw.
 - „Brak ciepła z kotła” idzie za ostatnim poleceniem VT, nie za kotłem. Nie widzi kotła zablokowanego przez
   awarię, kotła, który nie słucha, ani kotła, który grzeje wodę użytkową. Polecenie, którego VT nie zdołał

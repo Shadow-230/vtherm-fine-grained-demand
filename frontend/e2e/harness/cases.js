@@ -19,23 +19,35 @@ export const THERMOSTATS = [
 const ON = { state: "on", ready: true, count: 2, countThreshold: 2, power: 1.8, powerThreshold: 4 };
 const OFF = { state: "off", ready: true, count: 1, countThreshold: 2, power: 0.7, powerThreshold: 4 };
 
-/** The cases. `thermostat` is the thermostat whose page the tests open. */
+/** The zones of the record of a case: the ids and names of the thermostats the shared answer has. */
+const ZONES_OF_ANSWER = [
+  { id: "entry-living", title: "Living room" },
+  { id: "entry-bedroom", title: "Bedroom" },
+  { id: "entry-hallway", title: "Hallway" },
+];
+
+/** Those of the answer in which no zone asks. */
+const ZONES_OF_IDLE = [{ id: "entry-living", title: "Living room" }, { id: "entry-bedroom", title: "Bedroom" }, { id: "entry-pantry", title: "Pantry" }];
+
+/** The cases. `history` and `zones`: the record beside the answer, as in the tab's cases below. `thermostat` is the thermostat whose page the tests open. */
 export const CASES = {
   // The plugin asks for heat: the sample of the plan (three zones count, one is closed, one cannot be read).
-  asking: { fixture: "heat-requests", boiler: ON, thermostat: "entry-living" },
+  asking: { fixture: "heat-requests", boiler: ON, thermostat: "entry-living", history: "filled", zones: ZONES_OF_ANSWER },
   // No answer now: Versatile Thermostat cannot be read, its thresholds decide.
-  no_answer: { fixture: "defer-not-readable", boiler: OFF, thermostat: "entry-living" },
+  no_answer: { fixture: "defer-not-readable", boiler: OFF, thermostat: "entry-living", history: "filled", zones: ZONES_OF_ANSWER },
   // A thermostat Versatile Thermostat's central boiler does not count, beside a house that asks.
-  not_counted: { fixture: "heat-requests", boiler: ON, thermostat: "entry-garage" },
+  not_counted: { fixture: "heat-requests", boiler: ON, thermostat: "entry-garage", history: "empty", zones: ZONES_OF_ANSWER },
   // 20 zones with long names.
-  many: { generate: "many", boiler: ON, thermostat: "entry-living" },
+  many: { generate: "many", boiler: ON, thermostat: "entry-living", history: "busy", zones: "many" },
+  // Every zone switched off (a summer, a house away), after an hour and a half with short calls.
+  all_off: { generate: "all_off", boiler: OFF, thermostat: "entry-living", history: "young", zones: ZONES_OF_IDLE },
   // Zones held back by their switch ask, and nothing else does: the boiler is not called, they are named.
-  held_back: { fixture: "idle-only-joining", boiler: OFF, thermostat: "entry-study" },
+  held_back: { fixture: "idle-only-joining", boiler: OFF, thermostat: "entry-study", history: "young", zones: ZONES_OF_IDLE },
   // The plugin hands the decision over (no answer now) while a zone asks in full and control is active: the house
   // and the thermostat's tile both say that Versatile Thermostat decides (plan H §15.8 item 1).
-  deferred: { fixture: "defer-active-full-zone", boiler: OFF, thermostat: "entry-living" },
+  deferred: { fixture: "defer-active-full-zone", boiler: OFF, thermostat: "entry-living", history: "filled", zones: ZONES_OF_ANSWER },
   // The plugin is not running: Versatile Thermostat's thresholds are named.
-  not_running: { error: { code: "not_running", message: "The plugin is not running" }, boiler: OFF, thermostat: "entry-living" },
+  not_running: { error: { code: "not_running", message: "The plugin is not running" }, boiler: OFF, thermostat: "entry-living", history: { error: { code: "not_running", message: "The plugin is not running" } }, zones: ZONES_OF_ANSWER },
 };
 
 export const CASE_NAMES = Object.keys(CASES);
@@ -46,6 +58,7 @@ export const EXPECTED = {
   no_answer: { house: { en: ["No answer now", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Teraz brak odpowiedzi", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["Not known now"], pl: ["Teraz nie wiadomo"] } },
   not_counted: { house: { en: ["Heat needed"], pl: ["Ciepło potrzebne"] }, zone: { en: ["does not count this thermostat"], pl: ["nie liczy tego termostatu"] } },
   many: { house: { en: ["Heat needed", "Zones that count: 12 of 20"], pl: ["Ciepło potrzebne", "Strefy, które się liczą: 12 z 20"] }, zone: { en: ["Yes, it asks for heat"], pl: ["Tak, prosi o ciepło"] } },
+  all_off: { house: { en: ["No heat needed", "All zones are off", "the boiler starts from 1", "Zones that count: 0 of 3", "More on the page"], pl: ["Ciepło niepotrzebne", "Wszystkie strefy są wyłączone", "kocioł rusza od 1", "Strefy, które się liczą: 0 z 3", "Więcej na stronie"] }, zone: { en: ["No: the zone is off"], pl: ["Nie: strefa jest wyłączona"] } },
   held_back: { house: { en: ["The boiler is not called", "Only zones that may not call the boiler alone now ask", "Ask, but may not call the boiler alone now: Study, Attic"], pl: ["Kocioł nie jest wzywany", "Proszą tylko strefy, które teraz nie mogą same wzywać kotła", "Proszą, ale teraz nie mogą same wzywać kotła: Study, Attic"] }, zone: { en: ["Asks, but may not call the boiler alone now"], pl: ["Prosi o ciepło, ale teraz nie może sama wzywać kotła"] } },
   deferred: { house: { en: ["No answer now", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Teraz brak odpowiedzi", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["Yes, it asks for heat", "The plugin does not decide about the boiler now"], pl: ["Tak, prosi o ciepło", "Wtyczka nie decyduje teraz o kotle"] } },
   not_running: { house: { en: ["The plugin is not running", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Wtyczka nie działa", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["The plugin is not running"], pl: ["Wtyczka nie działa"] } },
@@ -72,6 +85,7 @@ const TILE_MORE = {
   not_counted: { en: ["Full vote"], pl: ["Cały głos"] },
   many: { en: ["Full vote"], pl: ["Cały głos"] },
   held_back: { en: ["No vote"], pl: ["Bez głosu"] },
+  all_off: { en: ["No vote"], pl: ["Bez głosu"] },
   deferred: { en: ["gives no answer now, Versatile Thermostat decides", "Heating 1"], pl: ["nie daje teraz odpowiedzi, decyduje Versatile Thermostat", "Grzeją 1"] },
   not_running: { en: ["The plugin is not running, Versatile Thermostat decides", "Heating 1"], pl: ["Wtyczka nie działa, decyduje Versatile Thermostat", "Grzeją 1"] },
 };
@@ -110,6 +124,8 @@ export function manyAnswer() {
     demand: 97,
     shortfall: 1.2,
     waiting_min: null,
+    setpoint: 21,
+    temperature: Math.round((21 - (extra.shortfall ?? 1.2)) * 100) / 100,
     ...extra,
   });
   for (let i = 0; i < 12; i += 1) {
@@ -157,6 +173,15 @@ export function manyAnswer() {
   };
 }
 
+/** The answer of a house whose three zones are all switched off. */
+export function allOffAnswer() {
+  const zones = ZONES_OF_IDLE.map((zone) => ({
+    ...zone, state: "skipped", role: "quiet", rule: "none", blocked: "zone_off", problem: null, alone: false,
+    demand: 0, temperature: 20.8, setpoint: 7, shortfall: -13.8, waiting_min: null,
+  }));
+  return { ...manyAnswer(), answer: "idle", reason: "no_requests", zones, issues: [], house: { requests: 0, power_w: null } };
+}
+
 // ------------------------------------------------------------------------------------------ the tab
 //
 // The plugin's own tab, "Fine-Grained Demand", and its page "Overview" (plan J §D.4). It asks two commands:
@@ -167,14 +192,7 @@ export function manyAnswer() {
 /** The plugin's second websocket command (`history.py`, `COMMAND`). */
 export const HISTORY_COMMAND = "vtherm_fine_grained_demand/history";
 
-/** The zones of the record of a case: the ids and names of the thermostats the shared answer has. */
-const ZONES_OF_ANSWER = [
-  { id: "entry-living", title: "Living room" },
-  { id: "entry-bedroom", title: "Bedroom" },
-  { id: "entry-hallway", title: "Hallway" },
-];
-
-/** The cases of the tab. `history`: `filled`, `empty`, `busy` (many zones and points) or `{ error }` for a
+/** The cases of the tab. `history`: `filled`, `young`, `empty`, `busy` (many zones and points) or `{ error }` for a
  * refusal; `power`: the power criterion is on in the record; `zones`: those of the record. */
 export const TAB_CASES = {
   // A day with something in it: the votes change, a gap, a stretch Versatile Thermostat decided, the start limit
@@ -188,8 +206,10 @@ export const TAB_CASES = {
     boiler: OFF,
     history: "empty",
     power: false,
-    zones: [{ id: "entry-living", title: "Living room" }, { id: "entry-bedroom", title: "Bedroom" }, { id: "entry-pantry", title: "Pantry" }],
+    zones: ZONES_OF_IDLE,
   },
+  // A record that began not an hour and a half ago, with short calls: the chart begins with it. One zone is off.
+  tab_young: { fixture: "idle-no-requests", boiler: OFF, history: "young", power: false, zones: ZONES_OF_IDLE },
   // 20 zones with long names and 1500 points: the layout under load.
   tab_busy: { generate: "many", boiler: ON, history: "busy", power: true, zones: "many" },
   // The plugin is not running (both commands refused): the page says so and shows nothing else.
@@ -209,9 +229,9 @@ export function caseOf(name) {
   return CASES[name] ?? TAB_CASES[name];
 }
 
-/** The zones of a tab case's record. */
+/** The zones of a case's record. */
 export function tabZones(name) {
-  const found = TAB_CASES[name];
+  const found = caseOf(name);
   if (found.zones === "many") return manyAnswer().zones.map((zone) => ({ id: zone.id, title: zone.title }));
   return found.zones;
 }
@@ -228,7 +248,7 @@ function seeded(seed) {
 /**
  * The record of the last 24 hours as `history.py` sends it, built for `now` (UTC seconds): `{ from, to, zones:
  * [{ id, title }], points: [[t, votes, call, call_on, call_off, decided_by, [[zone index, state]]]], power:
- * null | { on_w, off_w, points: [[t, w]] }, gaps: [[from, to]] }`. `kind`: `filled`, `empty` or `busy`.
+ * null | { on_w, off_w, points: [[t, w]] }, gaps: [[from, to]] }`. `kind`: `filled`, `young`, `empty` or `busy`.
  */
 export function historyAnswer(kind, now, zones, power) {
   const to = Math.floor(now);
@@ -260,6 +280,25 @@ export function historyAnswer(kind, now, zones, power) {
       power: { on_w: 1500, off_w: 500, points: points.filter((_, at) => at % 5 === 0).map((one) => [one[0], Math.floor(random() * 2000)]) },
     };
   }
+  if (kind === "young") {
+    const row = (minutes, votes, call, ...marks) => [to - minutes * 60, votes, call, 1, 0, "plugin", marks.map((mark, index) => [index, mark])];
+    return {
+      ...base,
+      points: [
+        row(82, 0, false, "none", "none", "none"),
+        row(75, 1, true, "full", "none", "none"),
+        row(68, 0, false, "none", "none", "none"),
+        row(50, 0.5, false, "half", "none", "none"),
+        row(46, 1, true, "full", "none", "none"),
+        row(41, 2, true, "full", "none", "full"),
+        row(37, 1.5, true, "full", "half", "none"),
+        row(31, 0, false, "none", "none", "none"),
+        row(12, 1, true, "full", "none", "none"),
+        row(7, 0.5, true, "half", "none", "none"),
+        row(3, 0, false, "none", "none", "none"),
+      ],
+    };
+  }
   // filled: the votes of the three zones of the sample answer (the third is `Hallway`).
   const state = (...marks) => marks.map((mark, index) => [index, mark]).filter(([index]) => index < zones.length);
   const points = [
@@ -285,15 +324,15 @@ export function historyAnswer(kind, now, zones, power) {
 
 /** What the record of a case is, for the harness at `now`: the answer, or the refusal as `{ error }`. */
 export function historyOfCase(name, now) {
-  const found = TAB_CASES[name];
+  const found = caseOf(name);
   if (found.history?.error) return { error: found.history.error };
-  return historyAnswer(found.history, now, tabZones(name), found.power);
+  return historyAnswer(found.history, now, tabZones(name), found.power === true);
 }
 
 /** The words each tab case must show, in each language, on the page and in the chart (not the whole screen). */
 const HEADINGS = {
-  en: ["Now", "Votes of the zones", "The last 24 hours", "Zones"],
-  pl: ["Teraz", "Głosy stref", "Ostatnie 24 godziny", "Strefy"],
+  en: ["Now", "Votes of the zones", "The last hours", "Zones"],
+  pl: ["Teraz", "Głosy stref", "Ostatnie godziny", "Strefy"],
 };
 const CHART = {
   en: ["Votes and the boiler's start limit", "Boiler call (the plugin's call, not the flame)", "No data", "Versatile Thermostat or another plugin decided", "Asks, but does not count"],
@@ -301,17 +340,18 @@ const CHART = {
 };
 export const TAB_EXPECTED = {
   tab_filled: {
-    en: [...HEADINGS.en, ...CHART.en, "Power the zones ask for", "Starts at 1500 W", "Stops below 500 W", "Living room", "Bedroom", "Hallway", "Heat needed", "1.2 °C below"],
-    pl: [...HEADINGS.pl, ...CHART.pl, "Moc, o którą proszą strefy", "Rusza od 1500 W", "Staje poniżej 500 W", "Living room", "Bedroom", "Hallway", "Ciepło potrzebne", "1,2 °C poniżej"],
+    en: [...HEADINGS.en, ...CHART.en, "Power the zones ask for", "Starts at 1500 W", "Stops below 500 W", "Living room", "Bedroom", "Hallway", "Heat needed", "set to 21 °C, 1.2 °C missing"],
+    pl: [...HEADINGS.pl, ...CHART.pl, "Moc, o którą proszą strefy", "Rusza od 1500 W", "Staje poniżej 500 W", "Living room", "Bedroom", "Hallway", "Ciepło potrzebne", "nastawa 21 °C, brakuje 1,2 °C"],
   },
   tab_fahrenheit: {
-    en: [...HEADINGS.en, ...CHART.en, "Living room", "Bedroom", "1.8 °F below", "0.9 °F below"],
-    pl: [...HEADINGS.pl, ...CHART.pl, "Living room", "Bedroom", "1,8 °F poniżej", "0,9 °F poniżej"],
+    en: [...HEADINGS.en, ...CHART.en, "Living room", "Bedroom", "1.8 °F missing", "0.9 °F missing"],
+    pl: [...HEADINGS.pl, ...CHART.pl, "Living room", "Bedroom", "brakuje 1,8 °F", "brakuje 0,9 °F"],
   },
   tab_empty: {
     en: [...HEADINGS.en, "The chart fills with time: nothing has been recorded yet.", "No heat needed", "No zone asks for heat"],
     pl: [...HEADINGS.pl, "Wykres wypełni się z czasem: nic jeszcze nie zapisano.", "Ciepło niepotrzebne", "Żadna strefa nie prosi o ciepło"],
   },
+  tab_young: { en: [...HEADINGS.en, ...CHART.en, "No: the zone is off"], pl: [...HEADINGS.pl, ...CHART.pl, "Nie: strefa jest wyłączona"] },
   tab_busy: {
     en: [...HEADINGS.en, ...CHART.en, "Power the zones ask for", "Upstairs guest bedroom above the garage number 1"],
     pl: [...HEADINGS.pl, ...CHART.pl, "Moc, o którą proszą strefy", "Upstairs guest bedroom above the garage number 1"],
@@ -319,14 +359,15 @@ export const TAB_EXPECTED = {
   tab_not_running: { en: ["The plugin is not running"], pl: ["Wtyczka nie działa"] },
 };
 
-/** What the chart's words say of a moment after the reader presses the left arrow on it once (a quarter of an
- * hour before the end of the day, where the last point of the record still holds). */
+/** What the chart's words say of a moment after the reader presses the left arrow on it once (a few minutes
+ * before the end of the day, where the last point of the record still holds). */
 export const TAB_READOUT = {
-  tab_filled: { en: ["Votes 2; the boiler starts from 1.5", "Boiler call: the plugin calls the boiler"], pl: ["Głosy: 2; kocioł rusza od 1,5", "Wezwanie kotła: wtyczka wzywa kocioł"] },
-  tab_fahrenheit: { en: ["Votes 2; the boiler starts from 1.5"], pl: ["Głosy: 2; kocioł rusza od 1,5"] },
+  tab_filled: { en: ["Votes: 2; the boiler starts from 1.5", "Boiler call: the plugin calls the boiler"], pl: ["Głosy: 2; kocioł rusza od 1,5", "Wezwanie kotła: wtyczka wzywa kocioł"] },
+  tab_fahrenheit: { en: ["Votes: 2; the boiler starts from 1.5"], pl: ["Głosy: 2; kocioł rusza od 1,5"] },
+  tab_young: { en: ["the boiler starts from 1 ", "Boiler call: the plugin"], pl: ["kocioł rusza od 1 ", "Wezwanie kotła: wtyczka"] },
   tab_busy: { en: ["Boiler call:"], pl: ["Wezwanie kotła:"] },
 };
 
 /** Whether each tab case has a chart on the page: `chart` (drawn), `empty` (the words that it fills with
  * time), or `none`. */
-export const TAB_CHART = { tab_filled: "chart", tab_fahrenheit: "chart", tab_empty: "empty", tab_busy: "chart", tab_not_running: "none" };
+export const TAB_CHART = { tab_filled: "chart", tab_fahrenheit: "chart", tab_young: "chart", tab_empty: "empty", tab_busy: "chart", tab_not_running: "none" };

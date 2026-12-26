@@ -1,4 +1,4 @@
-The VTherm Dashboard module bundles these packages.
+The VTherm Dashboard module and the cards module bundle these packages.
 
 @lit/reactive-element 2.1.2 (BSD-3-Clause)
 
