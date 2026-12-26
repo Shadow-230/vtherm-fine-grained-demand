@@ -45,8 +45,7 @@ Assistant pokazuje na ekranie.
   mówi ([14](#14-rozwiązywanie-problemów)).
 - Biblioteka `vtherm_api`, 0.14.1 lub nowsza. Home Assistant instaluje ją z VT i wtyczką.
 - **VTherm Dashboard** jest opcjonalny: 0.5.2 lub nowszy, przed 1.0
-  ([4.6](#46-w-vtherm-dashboard)).
-- **Smart Boiler** jest opcjonalny ([4.5](#45-ze-smart-boilerem-i-bez-niego)).
+  ([4.5](#45-w-vtherm-dashboard)).
 
 Wtyczka działa przez VT, więc VT musi być ustawiony wcześniej:
 
@@ -139,7 +138,7 @@ Co zostaje po stronie innych:
 - **Okna** należą do VT. Wykrywanie otwartego okna w VT wyłącza strefę; wtyczka to odczytuje i
   liczy strefę jako pominiętą.
 - **Czasy kotła** (minimalny czas pracy, odpoczynek, opóźnienie przed zatrzymaniem) należą do
-  Smart Boilera albo do samego kotła. Wtyczka żadnych nie ma.
+  kotła albo do tego, co nim steruje. Wtyczka żadnych nie ma.
 - **Ciepło między strefami** to praca regulatorów samych stref (TPI i SmartPI z VT i tym
   podobne). Wtyczka nie zmienia tego, jak strefa reguluje; tylko odczytuje, ile strefa prosi.
 - **Pomp, obiegów grzewczych i zaworów** wtyczka nie rusza. Dwa termostaty w jednym pokoju to dwie
@@ -275,15 +274,7 @@ woda zdąży popłynąć. Po przeładowaniu VT kocioł staje na około 3 minuty,
 liczyć jako otwarte. Po restarcie strefa, której tylko trochę brakuje, może poczekać z prośbą
 dłużej niż zwykle.
 
-### 4.5 Ze Smart Boilerem i bez niego
-
-Wtyczka działa ze [Smart Boilerem][sb] i bez niego. Smart Boiler dalej podąża za kotłem
-centralnym VT, więc nie ma w nim nic do zmiany. Czasy kotła (minimalny czas pracy, odpoczynek,
-opóźnienie przed zatrzymaniem) zostają przy Smart Boilerze. Bez Smart Boilera zostają przy
-własnych układach sterowania kotła. Start, który wstrzymuje Smart Boiler, to sprawa samego Smart
-Boilera; wtyczka go nie widzi.
-
-### 4.6 W VTherm Dashboard
+### 4.5 W VTherm Dashboard
 
 Jeśli używasz VTherm Dashboard (wersja 0.5.2 lub nowsza, poniżej 1.0), wtyczka dodaje do niego swoje
 kafelki i własną zakładkę. Dashboard jest opcjonalny: ogrzewanie nigdy od niego nie zależy. To, co
@@ -338,8 +329,7 @@ podtrzymania.
 otwarcie zaworu ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
 
 **Czego wtyczka nie widzi.** Przełącznika, który zawodzi w trakcie działania, kotła, który nie
-reaguje, kotła przełączonego ręcznie, startu wstrzymanego gdzie indziej (na przykład przez Smart
-Boilera). Nie ma naprawy dla kotła, który nie poszedł za poleceniem: VT zapisuje w dzienniku, co
+reaguje, kotła przełączonego ręcznie, startu wstrzymanego gdzie indziej. Nie ma naprawy dla kotła, który nie poszedł za poleceniem: VT zapisuje w dzienniku, co
 robi ze swoimi poleceniami. Jedyny przypadek, o którym wtyczka mówi, to wyłączenie kotła
 centralnego VT, gdy kocioł pracował („Kocioł mógł zostać włączony”).
 
@@ -482,8 +472,8 @@ Uwagi do diagramu:
 - Gdy jej miejsce zajmuje inna wtyczka albo VT nie umie zapytać, progi decydują cały czas.
 - Po przerwie dłuższej niż 2 minuty wtyczka odpowiada znów, gdy jej sprawdzenia przechodzą bez
   przerwy przez 3 minuty. Pierwsze sprawdzenie po starcie odpowiada od razu.
-- „Grzać” i „Nie grzać” to odpowiedź wtyczki, a nie płomień: polecenie wysyła VT, a kocioł albo
-  Smart Boiler może je wstrzymać.
+- „Grzać” i „Nie grzać” to odpowiedź wtyczki, a nie płomień: polecenie wysyła VT, a własne
+  sterowanie kotła może je wstrzymać.
 
 <a id="entities"></a>
 
@@ -788,4 +778,3 @@ urządzenie i encje znikają razem z nią. VT dalej działa na własnych progach
 instalacją wtyczki.
 
 [vt]: https://github.com/jmcollin78/versatile_thermostat
-[sb]: https://github.com/Shadow-230/vtherm-smart-boiler

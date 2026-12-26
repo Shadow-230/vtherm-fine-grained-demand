@@ -54,7 +54,6 @@ wezwanie i każdy lekko uchylony zawór. Wtyczka ocenia zamiast tego każdą str
 | `vtherm_api` | 0.14.1 lub nowsza, instalowana z VT i wtyczką |
 | SmartPI, Auto-TPI | opcjonalne; działa każdy algorytm stref VT. Strefa, której algorytm nie podaje zapotrzebowania w procentach, prosi tylko z powodu temperatury |
 | VTherm Dashboard | opcjonalny; 0.5.2 lub nowszy, przed 1.0 |
-| Smart Boiler | opcjonalny; wtyczka działa ze [Smart Boilerem][sb] i bez niego |
 
 Nadaje się każdy kocioł, który VT potrafi włączać i wyłączać jako kocioł centralny. Wtyczka czyta strefy VT przez
 jego własny interfejs wtyczek i nigdy sama nie przełącza kotła. Co najpierw ustawić w VT:
@@ -111,7 +110,9 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
   jego progi wyłączone, strefa, której nie da się odczytać, która ciągle prosi o ciepło albo nigdy
   nie jest otwarta dość długo.
 - **Czasy kotła zostają na swoim miejscu.** Minimalny czas pracy, odpoczynek i opóźnienie przed
-  zatrzymaniem należą do [Smart Boilera][sb] albo samego kotła. Okna należą do VT.
+  zatrzymaniem nie należą do tej wtyczki. Okna należą do VT.
+- **Dane, które udostępnia:** wezwanie do grzania z powodem, zgodność z regułą VT, dwa liczniki minut, a
+  dla każdej strefy jej prośba i jej przełącznik.
 - Każda opcja ma ostrożną wartość domyślną i opis, który mówi, co robi i czym ryzykuje.
 
 # Jak to wygląda
@@ -154,8 +155,6 @@ wartości by prosiła.
   zdążył się otworzyć, więc woda ma dokąd płynąć, gdy kocioł rusza.
 - **Coś jest nie tak z pokojem.** Za mały grzejnik, zablokowany zawór, czujnik w przeciągu: strefa
   ciągle prosi, a naprawa podaje jej nazwę.
-- **Razem ze Smart Boilerem.** Ta wtyczka decyduje, kiedy dom potrzebuje ciepła; Smart Boiler dba o
-  temperaturę wody i czasy pracy kotła.
 
 # Dokumentacja
 
@@ -222,7 +221,6 @@ zmieniać ją i udostępniać za darmo, a kto wbuduje ją we własne oprogramowa
 przez sieć, udostępnia swój kod na tej samej licencji.
 
 [vt]: https://github.com/jmcollin78/versatile_thermostat
-[sb]: https://github.com/Shadow-230/vtherm-smart-boiler
 [qas]: https://github.com/Shadow-230/vtherm-fine-grained-demand/tree/qas
 [contributing]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/CONTRIBUTING.md
 [license]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/LICENSE

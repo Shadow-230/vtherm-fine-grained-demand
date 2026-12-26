@@ -53,7 +53,6 @@ it. The plugin judges each zone instead.
 | `vtherm_api` | 0.14.1 or later, installed with VT and the plugin |
 | SmartPI, Auto-TPI | optional; any VT zone algorithm works. A zone whose algorithm gives no demand in percent asks by its temperature alone |
 | VTherm Dashboard | optional; 0.5.2 or later, before 1.0 |
-| Smart Boiler | optional; the plugin works with [Smart Boiler][sb] and without it |
 
 Any boiler that VT's central boiler can switch will do. The plugin reads VT's zones through VT's own
 plugin interface and never switches the boiler itself. What to set up in VT first:
@@ -109,7 +108,9 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
   thresholds off, a zone that cannot be read, one that keeps asking for heat, one that never opens
   for long enough.
 - **Boiler timers stay where they belong.** Minimum burn, rest and the delay before stopping are
-  [Smart Boiler's][sb] or the boiler's own. Windows are VT's.
+  not this plugin's. Windows are VT's.
+- **The data it makes available:** the heat call with its reason, the agreement with VT's rule, two
+  minute counters, and for each zone its request and its switch.
 - Every option has a cautious default and a text that says what it does and what it risks.
 
 # How it looks
@@ -152,8 +153,6 @@ would.
   to open, so the water has somewhere to go when the boiler starts.
 - **Something is wrong with a room.** A radiator that is too small, a valve that is stuck, a sensor in
   a draught: the zone keeps asking, and a repair names it.
-- **Together with Smart Boiler.** This plugin decides when the house needs heat; Smart Boiler looks
-  after the water temperature and the boiler's timers.
 
 # Documentation
 
@@ -220,7 +219,6 @@ change and share it for free, and whoever builds it into their own software or o
 network shares their source under the same license.
 
 [vt]: https://github.com/jmcollin78/versatile_thermostat
-[sb]: https://github.com/Shadow-230/vtherm-smart-boiler
 [qas]: https://github.com/Shadow-230/vtherm-fine-grained-demand/tree/qas
 [contributing]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/CONTRIBUTING.md
 [license]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/LICENSE

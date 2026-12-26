@@ -44,8 +44,7 @@ Assistant shows on screen.
   only works out its answer and shows it, VT's own thresholds decide as they did without the plugin,
   and a repair says so ([14](#14-troubleshooting)).
 - The `vtherm_api` library, 0.14.1 or later. Home Assistant installs it with VT and the plugin.
-- **VTherm Dashboard** is optional: 0.5.2 or later, before 1.0 ([4.6](#46-in-the-vtherm-dashboard)).
-- **Smart Boiler** is optional ([4.5](#45-with-smart-boiler-and-without)).
+- **VTherm Dashboard** is optional: 0.5.2 or later, before 1.0 ([4.5](#45-in-the-vtherm-dashboard)).
 
 The plugin works through VT, so VT must be set up first:
 
@@ -138,8 +137,8 @@ What stays with others:
 
 - **Windows** are VT's. VT's window detection turns a zone off; the plugin reads that and counts
   the zone as skipped.
-- **Boiler timers** (minimum burn time, rest time, delay before stopping) are Smart Boiler's or
-  the boiler's own. The plugin has none.
+- **Boiler timers** (minimum burn time, rest time, delay before stopping) belong to the
+  boiler or to what controls it. The plugin has none.
 - **Heat between zones** is the zones' own regulators' work (VT's TPI, SmartPI, and so on). The
   plugin does not change how a zone regulates; it only reads how much a zone asks.
 - **Pumps, heating circuits and valves** are not touched. Two thermostats in one room are two
@@ -270,14 +269,7 @@ before the water can flow. After a reload of VT the boiler stops for about 3 min
 valves count as open again. After a restart a zone that is only a little cool may wait longer
 than usual before it asks.
 
-### 4.5 With Smart Boiler and without
-
-The plugin works with [Smart Boiler][sb] and without it. Smart Boiler keeps following VT's central
-boiler, so there is nothing to change in it. The boiler's timers (minimum burn, rest, delay before
-stopping) stay with Smart Boiler. Without Smart Boiler, they stay with the boiler's own controls.
-A start that Smart Boiler holds back is Smart Boiler's own matter; the plugin does not see it.
-
-### 4.6 In the VTherm Dashboard
+### 4.5 In the VTherm Dashboard
 
 If you use the VTherm Dashboard (version 0.5.2 or newer, below 1.0), the plugin adds its tiles and a
 tab of its own to it. The dashboard is optional: the heating never depends on it. What the plugin
@@ -333,7 +325,7 @@ stays off, look in VT's log, at the command and at the keep-alive.
 the valve to open ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)).
 
 **What the plugin does not see.** A switch that fails while it runs, a boiler that does not
-react, a boiler switched by hand, a start held back elsewhere (by Smart Boiler, for example).
+react, a boiler switched by hand, a start held back elsewhere.
 There is no repair for a boiler that did not follow: VT logs what it does with its commands. The
 one case the plugin reports is VT's central boiler being turned off while the boiler was on ("The
 boiler may be left on").
@@ -477,7 +469,7 @@ Notes on the diagram:
 - After a break of more than 2 minutes the plugin answers again once its checks have worked for
   3 minutes in a row. The first check after a start answers at once.
 - "Heat" and "No heat" are the plugin's answer, not the flame: VT sends the command, and the
-  boiler or Smart Boiler may hold it back.
+  boiler's own controls may hold it back.
 
 <a id="entities"></a>
 
@@ -768,4 +760,3 @@ device and entities go with it. VT keeps working on its own thresholds, as it di
 installed the plugin.
 
 [vt]: https://github.com/jmcollin78/versatile_thermostat
-[sb]: https://github.com/Shadow-230/vtherm-smart-boiler

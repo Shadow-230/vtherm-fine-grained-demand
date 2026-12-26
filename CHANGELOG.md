@@ -27,7 +27,7 @@ All notable changes to this project are documented here. The format follows
   Each answer names the zones counted and the rule for each. A zone whose regulator asks for
   its valve fully open most of the time over days (ASHRAE Guideline 36's "rogue zone") and a zone
   that can never start the boiler are flagged; the flags change no decision. Minimum burn, rest and the delay before
-  stopping stay with Smart Boiler or the boiler itself.
+  stopping are not the plugin's.
 - Observing in Home Assistant: the plugin reads Versatile Thermostat's zones — the thermostats
   its central boiler counts — through Versatile Thermostat's plugin interface, with Versatile
   Thermostat's own boiler state and central mode, and works out its answer every 30 seconds and

@@ -30,8 +30,7 @@ Each topic lives only in its file; do not copy it here.
 - **The documentation's standard** (the owner, 2026-12-26): the README pair and the user guide keep
   their sections, order and level of detail; short sentences and common words. They describe the
   target version 0.1 (the plugin decides; there is no observing mode); the state of the work stands
-  only on the board. Smart Boiler is named there, and in pull requests, only where the two plugins
-  work together, never as the pattern.
+  only on the board. 
 
 ### Language and replies
 

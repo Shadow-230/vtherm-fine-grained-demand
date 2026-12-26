@@ -67,7 +67,6 @@ TEXT = {
         "boiler": (["Boiler"], []),
         "fallback": "No answer from the plugin: VT's own thresholds decide.",
         "older": "With an older VT, which does not ask plugins, its own thresholds decide.",
-        "sb": "Smart Boiler, if installed, keeps following VT's central boiler.",
     },
     "pl": {
         "high": "Jeden wysoki próg",
@@ -87,7 +86,6 @@ TEXT = {
         "boiler": (["Kocioł"], []),
         "fallback": "Brak odpowiedzi wtyczki: decydują własne progi VT.",
         "older": "Starszy VT nie pyta wtyczek: decydują jego własne progi.",
-        "sb": "Smart Boiler, jeśli jest, dalej podąża za kotłem centralnym VT.",
     },
 }
 
@@ -258,11 +256,11 @@ def how(lang: str, theme: str) -> str:
         box(838, y, 140, h, t["boiler"], c),
         f'<path d="{FLAME}" transform="translate(908,{y + h / 2 + 30:g})" fill="{c["burn"]}"/>',
     ]
-    notes = [t["fallback"], t["older"], t["sb"]]
+    notes = [t["fallback"], t["older"]]
     for i, note in enumerate(notes):
         out.append(f'<circle cx="30" cy="{166 + i * 30:g}" r="4" fill="{c["burn"]}"/>')
         out.append(text(44, 171 + i * 30, [note], c["muted"], 15, anchor="start"))
-    return svg(990, 250, "".join(out))
+    return svg(990, 220, "".join(out))
 
 
 def svg(w: int, h: int, body: str) -> str:
