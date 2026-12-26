@@ -73,6 +73,8 @@ const BAR_MIDDLE = 18;
 /** The narrowest a stretch is drawn, and the narrowest that holds the words "no data". */
 const LEAST_MARK = 1.5;
 const LEAST_WORDS = 90;
+/** Under this width the chart has fewer hour marks and is lower. */
+const SLIM_WIDTH = 480;
 /** The room the start limit's words need, in pixels. */
 const LIMIT_WORDS = 170;
 const AXIS_HEIGHT = 22;
@@ -482,6 +484,11 @@ export class HistoryChart extends LitElement {
 
   // ----------------------------------------------------------------------------------- the cursor
 
+  /** Little room: the dashboard says so, or the chart stands in a narrow column or card. */
+  private get slim(): boolean {
+    return this.narrow || this.width < SLIM_WIDTH;
+  }
+
   private get plotWidth(): number {
     return this.width - PAD_LEFT - PAD_RIGHT;
   }
@@ -542,7 +549,7 @@ export class HistoryChart extends LitElement {
   }
 
   private ticks(model: HistoryModel): { at: number; label: string }[] {
-    return ticksOf(model.from, model.to, tickStep(model.from, model.to, this.narrow ? 4 : 6), this.language);
+    return ticksOf(model.from, model.to, tickStep(model.from, model.to, this.slim ? 4 : 6), this.language);
   }
 
   /** A stretch without data: an even pale ground, with its words where they fit. */
@@ -562,7 +569,7 @@ export class HistoryChart extends LitElement {
 
   /** The votes, the two limits as they were, and who decided. */
   private votesChart(model: HistoryModel, t: ReturnType<typeof translate>): TemplateResult {
-    const height = this.compact ? VOTES_HEIGHT_COMPACT : this.narrow ? VOTES_HEIGHT_NARROW : VOTES_HEIGHT;
+    const height = this.compact ? VOTES_HEIGHT_COMPACT : this.slim ? VOTES_HEIGHT_NARROW : VOTES_HEIGHT;
     const top = PLOT_TOP;
     const bottom = height - PLOT_BOTTOM;
     // What does not depend on the cursor is drawn once per record, width, layout and language.

@@ -25,7 +25,7 @@ import { defineChart } from "./chart";
 import { GAUGE_STYLES, gaugeDrawing, gaugeOf } from "./gauge";
 import { FIRST_RANGE, HistoryPoll, RANGES } from "./history";
 import { REPAIRS_PATH, STYLES, line, zonesThatCount } from "./lines";
-import { Poll } from "./poll";
+import { Poll, REFRESH_MS } from "./poll";
 import { formatted, languageOf, translate, type Translate } from "./shared";
 import { houseCard } from "./wording";
 import { ZONE_LIST_STYLES, zoneList, zoneRowsOf } from "./zone_list";
@@ -71,7 +71,7 @@ export function hoursOf(value: unknown): number | null {
 
 /** The settings of `config` that the card `name` has, checked; the others are not looked at. Throws an
  * `Error` with a sentence in `t`'s language for a config that is no object or a setting of the wrong
- * type or value. Nothing is needed but `type`. */
+ * type or value. Nothing is needed but `type`; a setting left empty (`null`) is not given. */
 export function settingsOf(name: CardName, config: unknown, t: Translate): CardSettings {
   if (typeof config !== "object" || config === null || Array.isArray(config)) {
     throw new Error(t("dashboard.cards.error.config"));
@@ -83,12 +83,12 @@ export function settingsOf(name: CardName, config: unknown, t: Translate): CardS
     if (typeof title !== "string") throw new Error(t("dashboard.cards.error.title"));
     if (title.trim() !== "") settings.title = title;
   }
-  if (name === "chart" && given["hours"] !== undefined) {
+  if (name === "chart" && given["hours"] !== undefined && given["hours"] !== null) {
     const hours = hoursOf(given["hours"]);
     if (hours === null) throw new Error(t("dashboard.cards.error.hours"));
     settings.hours = hours;
   }
-  if (name === "zones" && given["hide_off"] !== undefined) {
+  if (name === "zones" && given["hide_off"] !== undefined && given["hide_off"] !== null) {
     if (typeof given["hide_off"] !== "boolean") throw new Error(t("dashboard.cards.error.hide_off"));
     settings.hideOff = given["hide_off"];
   }
@@ -209,16 +209,22 @@ abstract class PluginCard extends LitElement {
   private current: Hass | undefined;
 
   /** Home Assistant's state, handed at each change. It asks nothing (the first state starts the card's
-   * asking); it draws only when the language changes. */
+   * asking); it draws only when the language or the user's rights change. */
   get hass(): Hass | undefined {
     return this.current;
   }
 
   set hass(hass: Hass | undefined) {
     const before = languageOf(pageLanguage(), this.current);
+    const admin = this.admin;
     this.current = hass;
-    if (languageOf(pageLanguage(), hass) !== before) this.requestUpdate();
+    if (languageOf(pageLanguage(), hass) !== before || this.admin !== admin) this.requestUpdate();
     this.begin();
+  }
+
+  /** Whether the user may open Home Assistant's settings (Repairs): not where it says they may not. */
+  protected get admin(): boolean {
+    return this.current?.user?.is_admin !== false;
   }
 
   /** Start asking, once the card is connected and has Home Assistant's state. */
@@ -278,9 +284,10 @@ export class BoilerCard extends PluginCard {
     const known = shown.kind === "view" ? gaugeOf(shown.view, t, language) : null;
     const gauge = known === null || known.value === null ? null : known;
     return html`<div class="stack">
-      ${card.repairs.map(
-        (text) => html`<a class="repair" href=${REPAIRS_PATH}>${line({ icon: "warning", text, tone: "warning" })}</a>`,
-      )}
+      ${card.repairs.map((text) => {
+        const said = line({ icon: "warning", text, tone: "warning" });
+        return this.admin ? html`<a class="repair" href=${REPAIRS_PATH}>${said}</a>` : said;
+      })}
       ${line(card.head, "head")} ${card.why === null ? nothing : html`<p class="why">${card.why}</p>`}
       ${card.decides === null || card.decides.icon === "check" ? nothing : line(card.decides, "small")}
       ${gauge === null
@@ -294,7 +301,7 @@ export class BoilerCard extends PluginCard {
 /** The chart of the last hours in a card. */
 export class ChartCard extends PluginCard {
   protected readonly name = "chart";
-  private readonly history = new HistoryPoll(this);
+  private readonly history = new HistoryPoll(this, REFRESH_MS);
 
   static getStubConfig(): Record<string, unknown> {
     return {};
@@ -358,7 +365,7 @@ export class ZonesCard extends PluginCard {
 
   getCardSize(): number {
     const shown = this.poll.shown;
-    const zones = shown.kind === "view" ? shown.view.zones.length : 0;
+    const zones = zoneRowsOf(shown, translate("en"), "en", this.settings.hideOff).length;
     return 2 + 2 * Math.max(1, zones);
   }
 }
@@ -393,9 +400,9 @@ export function defineElements(): void {
  * is when the picker opens. Other cards' entries stay. */
 export function listCards(language: () => string = pageLanguage): void {
   const listed = window as unknown as { customCards?: CardEntry[] };
-  listed.customCards = listed.customCards ?? [];
+  if (!Array.isArray(listed.customCards)) listed.customCards = [];
   for (const card of CARDS) {
-    if (listed.customCards.some((entry) => entry.type === card.tag)) continue;
+    if (listed.customCards.some((entry) => entry?.type === card.tag)) continue;
     const entry = { type: card.tag, preview: true, documentationURL: DOCUMENTATION_URL } as CardEntry;
     Object.defineProperties(entry, {
       name: { enumerable: true, get: () => translate(language())(`dashboard.cards.${card.name}.title`) },

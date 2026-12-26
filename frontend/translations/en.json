@@ -269,14 +269,14 @@
       "form": {
         "title": "Title",
         "title_help": "Leave it empty to use the card's own title.",
-        "hours": "Hours shown first",
+        "hours": "Hours shown when the card opens",
         "hide_off": "Hide zones that are off"
       },
       "error": {
         "config": "The card's settings cannot be used.",
         "title": "The title must be text.",
         "hours": "Hours must be 1, 6 or 24.",
-        "hide_off": "\"Hide zones that are off\" must be on or off."
+        "hide_off": "“Hide zones that are off” must be on or off."
       }
     },
     "settings": {

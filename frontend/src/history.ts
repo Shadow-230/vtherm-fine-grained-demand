@@ -188,7 +188,8 @@ export type HistoryShown =
 /** Asks for the history once the element is connected and has Home Assistant's state, then every
  * `HISTORY_REFRESH_MS`, and again when the page becomes visible after that long (a hidden page's
  * timers are slowed or paused). An answer overtaken by a newer one is dropped; once removed nothing
- * is asked, no timer runs and nothing is drawn. */
+ * is asked, no timer runs and nothing is drawn. `retryMs`: after an ask that failed, ask again this soon
+ * (a page that reads the plugin's answer too asks again when that one recovers, and gives none). */
 export class HistoryPoll implements ReactiveController {
   shown: HistoryShown = { kind: "loading" };
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -207,7 +208,12 @@ export class HistoryPoll implements ReactiveController {
     this.host.requestUpdate(); // the record on show may be `old` by now
   };
 
-  constructor(private readonly host: PollHost) {
+  private retry: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(
+    private readonly host: PollHost,
+    private readonly retryMs?: number,
+  ) {
     host.addController(this);
   }
 
@@ -226,6 +232,7 @@ export class HistoryPoll implements ReactiveController {
     this.timer = undefined;
     for (const giveUp of this.giveUps) clearTimeout(giveUp);
     this.giveUps.clear();
+    clearTimeout(this.retry);
     // An answer still on its way is overtaken by the removal: it is dropped when it arrives.
     this.latest += 1;
     this.applied = this.latest;
@@ -270,6 +277,10 @@ export class HistoryPoll implements ReactiveController {
       } else {
         this.show({ kind: "unreadable" });
       }
+      if (this.retryMs !== undefined) {
+        clearTimeout(this.retry);
+        this.retry = setTimeout(() => void this.ask(), this.retryMs);
+      }
       return;
     } finally {
       clearTimeout(giveUp);
@@ -278,6 +289,7 @@ export class HistoryPoll implements ReactiveController {
     if (!this.connected || turn < this.applied) return;
     this.applied = turn;
     this.goodAt = Date.now();
+    clearTimeout(this.retry);
     this.show({ kind: "view", view, failed: false });
   }
 

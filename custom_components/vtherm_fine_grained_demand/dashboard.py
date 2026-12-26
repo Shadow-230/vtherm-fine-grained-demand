@@ -29,8 +29,10 @@ starts first serves it, once.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
@@ -57,7 +59,24 @@ MODULE: Final = "vtherm-fine-grained-demand-dashboard.js"
 STATIC_URL: Final = f"/{DOMAIN}_frontend"
 """Where ``FRONTEND_DIR`` is served."""
 _DATA: Final = f"{DOMAIN}_dashboard"
-"""What lasts the whole run of Home Assistant: the folder is served, a refusal is logged."""
+"""Where ``_Shared`` is kept."""
+
+
+@dataclass(slots=True)
+class _Shared:
+    """What lasts the whole run of Home Assistant."""
+
+    served: bool = False
+    """The folder is served."""
+    logged: bool = False
+    """A refusal is logged."""
+    serving: asyncio.Lock = field(default_factory=asyncio.Lock)
+    """Held while the folder is being served."""
+
+
+def _shared(hass: HomeAssistant) -> _Shared:
+    shared: _Shared = hass.data.setdefault(_DATA, _Shared())
+    return shared
 
 
 def module_version(module: str = MODULE) -> str:
@@ -77,23 +96,19 @@ def frontend_running(hass: HomeAssistant) -> bool:
 
 async def async_serve(hass: HomeAssistant) -> None:
     """Serve the folder of the built modules, once per run of Home Assistant: it cannot be undone.
-    The dashboard's declaration and the cards' module share it, whichever starts first. Marked
-    first, so that a second start meanwhile does not serve it again; unmarked again if it
-    failed."""
-    shared: dict[str, bool] = hass.data.setdefault(_DATA, {"served": False, "logged": False})
-    if shared["served"]:
-        return
+    The dashboard's declaration and the cards' module share it, whichever starts first: the second
+    waits until the folder is served, and tries itself if the first could not."""
+    shared = _shared(hass)
     # Defined there; Home Assistant's package does not re-export it in every release.
     from homeassistant.components.http.server import StaticPathConfig
 
-    shared["served"] = True
-    try:
+    async with shared.serving:
+        if shared.served:
+            return
         await hass.http.async_register_static_paths(
             [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), cache_headers=True)]
         )
-    except BaseException:
-        shared["served"] = False
-        raise
+        shared.served = True
 
 
 def _taking_api(hass: HomeAssistant) -> Any | None:
@@ -122,9 +137,7 @@ class DashboardPlugin:
         """The API the plugin was declared to by this run; None before, and after the withdrawal."""
         self._unsub: CALLBACK_TYPE | None = None
         self._stopped = False
-        self._shared: dict[str, bool] = hass.data.setdefault(
-            _DATA, {"served": False, "logged": False}
-        )
+        self._shared = _shared(hass)
 
     @property
     def stopped(self) -> bool:
@@ -192,10 +205,10 @@ class DashboardPlugin:
     def _refused(self, err: Exception) -> None:
         """A refusal of the API: one warning per run of Home Assistant, then only in the debug
         log."""
-        if self._shared["logged"]:
+        if self._shared.logged:
             _LOGGER.debug("The VTherm Dashboard's plugin was refused again: %s", err)
             return
-        self._shared["logged"] = True
+        self._shared.logged = True
         if isinstance(err, ValueError):
             _LOGGER.warning(
                 "The plugin's widgets are not shown in the VTherm Dashboard: VT's API already "

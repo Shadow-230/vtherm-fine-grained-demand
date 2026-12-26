@@ -263,13 +263,13 @@
       },
       "zones": {
         "title": "Fine-Grained Demand: strefy",
-        "description": "Każda strefa z powodem, temperaturą i temperaturą zadaną.",
+        "description": "Każda strefa: czy i dlaczego prosi o ciepło, jej temperatura i temperatura zadana.",
         "none_on": "Żadna strefa nie jest włączona"
       },
       "form": {
         "title": "Tytuł",
-        "title_help": "Zostaw puste, aby użyć własnego tytułu karty.",
-        "hours": "Godziny widoczne na początku",
+        "title_help": "Zostaw puste, a karta będzie miała swój zwykły tytuł.",
+        "hours": "Ile ostatnich godzin pokazać po otwarciu",
         "hide_off": "Ukryj wyłączone strefy"
       },
       "error": {
