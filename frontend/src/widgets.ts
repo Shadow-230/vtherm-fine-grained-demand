@@ -274,7 +274,9 @@ export class HouseWidget extends LitElement {
   private pictures(t: Translate, language: string): TemplateResult | typeof nothing {
     const shown = this.poll.shown;
     if (shown.kind !== "view") return nothing;
-    const gauge = gaugeOf(shown.view, t, language);
+    // Where the sum is not known there is nothing to draw: the head says why.
+    const known = gaugeOf(shown.view, t, language);
+    const gauge = known === null || known.value === null ? null : known;
     const stored = this.history.shown;
     if (gauge === null && stored.kind !== "view") return nothing;
     return html`<div class=${this.narrow ? "pictures narrow" : "pictures"}>

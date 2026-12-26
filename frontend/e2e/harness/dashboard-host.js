@@ -11,7 +11,7 @@
 // Generic sample values only — no real installation. A command nobody answers here is refused as
 // Home Assistant refuses it, and listed in `window.harness.unknown` for the tests to report.
 
-import { STATE_TWEAKS, THERMOSTATS, caseOf, historyOfCase, manyAnswer } from "./cases.js";
+import { STATE_TWEAKS, THERMOSTATS, allOffAnswer, caseOf, historyOfCase, manyAnswer } from "./cases.js";
 import { SETTINGS_COMMAND, SETTINGS_SAVE_COMMAND, newSettingsState, settingsCommand } from "./settings-cases.js";
 import { defineStandIns } from "./ha-stand-ins.js";
 
@@ -171,6 +171,7 @@ function pluginCommand(harness, caseName) {
   return async () => {
     if (found.error) return refuse(found.error.code, found.error.message);
     if (found.generate === "many") return manyAnswer();
+    if (found.generate === "all_off") return allOffAnswer();
     const response = await fetch(`/e2e/fixtures/${found.fixture}.json`);
     if (!response.ok) {
       harness.unknown.push(`${COMMAND} (no shared answer ${found.fixture}.json)`);

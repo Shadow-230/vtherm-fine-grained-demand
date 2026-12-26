@@ -7,6 +7,7 @@ import { createFakeHass, type FakeHass, type FakeHost } from "@vtherm/dashboard-
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { hostWithNatives } from "./dashboard-host";
 import { answerOf, type Answer, type FixtureName } from "./fixtures";
+import { filledRecord } from "./history-support";
 
 const HOUSE_TAG = "vtherm-fine-grained-demand-house";
 const ZONE_TAG = "vtherm-fine-grained-demand-zone";
@@ -143,14 +144,12 @@ describe("the house widget", () => {
     expect(text).toContain("Fine-Grained Demand: what the zones ask");
     expect(text).toContain("Heat needed");
     expect(text).toContain("Zones ask for heat");
-    expect(text).toContain("Zones that count: 3 of 5");
-    expect(text).toContain("Living room");
-    expect(text).toContain("Its regulator asks for heat");
-    expect(text).toContain("1.2 °C below");
+    expect(text).toContain("Zones that count: 3 of 5: Living room, Bedroom, Hallway");
     expect(text).toContain("Not counted, because closed: Kitchen");
     expect(text).toContain("Cannot be read: Study");
-    expect(text).toContain("Versatile Thermostat follows this plugin");
-    expect(text).toContain("Zones' votes: 2.5. The boiler starts from 1 and heats while there are more than 0");
+    // the votes are the gauge's; that all is as it should be needs no words
+    expect(element.shadowRoot?.querySelector("svg.gauge")?.getAttribute("aria-label")).toBe("Votes: 2.5. The boiler starts from 1.");
+    expect(text).not.toMatch(/follows this plugin|Zones' votes: |has one vote/);
   });
 
   it("draws the answer in Polish", async () => {
@@ -159,8 +158,7 @@ describe("the house widget", () => {
     const text = drawn(element);
     expect(text).toContain("Fine-Grained Demand: o co proszą strefy");
     expect(text).toContain("Ciepło potrzebne");
-    expect(text).toContain("Strefy, które się liczą: 3 z 5");
-    expect(text).toContain("1,2 °C poniżej");
+    expect(text).toContain("Strefy, które się liczą: 3 z 5: Living room, Bedroom, Hallway");
     expect(text).toContain("Nie liczą się, bo są zamknięte: Kitchen");
     expect(text).toContain("Nie da się odczytać: Study");
     expect(text).not.toMatch(/Heat needed|Zones that count/);
@@ -184,7 +182,7 @@ describe("the house widget", () => {
   it("the repairs on top, each a link to the Repairs page", async () => {
     const { hass } = pluginAnswering(whole("heat-requests"));
     const element = await show(HOUSE_TAG, houseProps(hass));
-    const links = [...(element.shadowRoot?.querySelectorAll("a") ?? [])];
+    const links = [...(element.shadowRoot?.querySelectorAll("a.repair") ?? [])];
     expect(links.map((link) => link.getAttribute("href"))).toEqual(["/config/repairs", "/config/repairs"]);
     expect(links.map((link) => link.textContent?.trim())).toEqual([
       "Versatile Thermostat's thresholds are both off",
@@ -197,17 +195,50 @@ describe("the house widget", () => {
   it("draws no repair link when there is no repair", async () => {
     const { hass } = pluginAnswering(whole("heat-held"));
     const element = await show(HOUSE_TAG, houseProps(hass));
-    expect(element.shadowRoot?.querySelectorAll("a")).toHaveLength(0);
+    expect(element.shadowRoot?.querySelectorAll("a.repair")).toHaveLength(0);
   });
 
-  it("one column on a phone, the rule under the zone's name", async () => {
+  it("leads to the plugin's own page, at the dashboard's route for it", async () => {
+    const { TAB_ID, PAGES } = await import("../src/tab");
     const { hass } = pluginAnswering(whole("heat-requests"));
-    const wide = await show(HOUSE_TAG, houseProps(hass, { narrow: false }));
-    const narrow = await show(HOUSE_TAG, houseProps(hass, { narrow: true }));
-    expect(wide.shadowRoot?.querySelector("ul")?.classList.contains("narrow")).toBe(false);
-    expect(narrow.shadowRoot?.querySelector("ul")?.classList.contains("narrow")).toBe(true);
-    const row = narrow.shadowRoot?.querySelector("li");
-    expect([...(row?.children ?? [])].map((cell) => cell.className)).toEqual(["name", "rule", "lack"]);
+    const element = await show(HOUSE_TAG, houseProps(hass, { language: "pl" }));
+    const more = element.shadowRoot?.querySelector("a.more");
+    expect(more?.getAttribute("href")).toBe(`/vtherm/${TAB_ID}/${TAB_ID}.${PAGES[0].name}`);
+    expect(more?.textContent).toBe("Więcej na stronie „Podgląd”");
+  });
+
+  it("the small chart of the last hours: the votes, the call and the axis, with nothing to choose", async () => {
+    const hass = createFakeHass();
+    hass.setWebSocketHandler((message) => (message["type"] === COMMAND ? answerOf("heat-requests") : filledRecord(true)));
+    const element = await show(HOUSE_TAG, houseProps(hass));
+    const chart = element.shadowRoot?.querySelector<HTMLElement>("vtherm-fine-grained-demand-chart");
+    await settle(chart as HTMLElement);
+    const root = chart?.shadowRoot as ShadowRoot;
+    expect(root.querySelectorAll("svg")).toHaveLength(3);
+    expect(root.querySelectorAll("button, [role=slider], .legend, .readout, .hint")).toHaveLength(0);
+    expect(root.querySelector(".limit-text")?.textContent).toMatch(/^the boiler starts from /);
+    expect(root.querySelectorAll(".row-label")).toHaveLength(1);
+  });
+
+  it("without the record, or without the plugin's answer, there is no chart; the rest stays", async () => {
+    const { hass } = pluginAnswering(whole("heat-requests"));
+    const element = await show(HOUSE_TAG, houseProps(hass));
+    expect(element.shadowRoot?.querySelector("vtherm-fine-grained-demand-chart")).toBeNull();
+    expect(element.shadowRoot?.querySelector("svg.gauge")).not.toBeNull();
+    const silent = createFakeHass();
+    silent.setWebSocketHandler((message) => {
+      if (message["type"] === COMMAND) throw { code: "not_running" };
+      return filledRecord();
+    });
+    const off = await show(HOUSE_TAG, houseProps(silent));
+    expect(off.shadowRoot?.querySelector("vtherm-fine-grained-demand-chart, svg.gauge, a.more")).toBeNull();
+    expect(drawn(off)).toContain("The plugin is not running");
+  });
+
+  it("a sum of votes that is not known has no gauge", async () => {
+    const { hass } = pluginAnswering(whole("defer-active-full-zone"));
+    const element = await show(HOUSE_TAG, houseProps(hass));
+    expect(element.shadowRoot?.querySelector("svg.gauge")).toBeNull();
   });
 
   it("every state has an icon and words", async () => {
@@ -306,7 +337,8 @@ describe("the house widget", () => {
   it("draws again, asking nothing, when what Versatile Thermostat says of its boiler changes", async () => {
     const hass = createFakeHass();
     let asked = 0;
-    hass.setWebSocketHandler(() => {
+    hass.setWebSocketHandler((message) => {
+      if (message["type"] !== COMMAND) throw { code: "unknown_command" };
       asked += 1;
       return answerOf("heat-requests");
     });
@@ -461,7 +493,7 @@ describe("a name is drawn as text, never as HTML", () => {
     expect(root.querySelector("b")).toBeNull();
     expect(drawn(element)).toContain(NAME);
     expect(drawn(element)).toContain("<script>alert(1)</script>");
-    expect(root.querySelector("li .name")?.textContent).toBe(NAME);
+    expect(root.querySelector(".counted .names")?.textContent).toContain(NAME);
     expect(root.querySelector("a.repair")?.textContent).toContain(NAME);
   });
 
@@ -655,7 +687,7 @@ describe("the house widget: who calls when Versatile Thermostat decides", () => 
     expect(text).toContain("Versatile Thermostat is not asking this plugin now");
     expect(text).not.toMatch(/Zones' votes: |The boiler starts from|A cold zone has one vote/);
     const pl = pluginAnswering(whole("heat-requests", { control: "waiting" })).hass;
-    expect(drawn(await show(HOUSE_TAG, houseProps(withVtBoiler(pl), { language: "pl" })))).not.toMatch(/Głosy stref|Kocioł rusza od|Zimna strefa ma jeden głos/);
+    expect(drawn(await show(HOUSE_TAG, houseProps(withVtBoiler(pl), { language: "pl" })))).not.toMatch(/Głosy stref:|[Kk]ocioł rusza od|Zimna strefa ma jeden głos/);
   });
 
   it("is never shown while the plugin decides", async () => {
