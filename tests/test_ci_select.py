@@ -1,7 +1,7 @@
 """The script that decides which tests GitHub runs (``scripts/ci_select.py``).
 
 Taken from Smart Boiler's tests (its commit ``eeacfb1``) and changed only where the step plan GH
-(sections 4, 5.1 and 6) says this repository differs: two parts of the other tests beside the core
+(sections 4, 5.1 and 6) says this repository differs: four parts of the other tests beside the core
 (every test of the count derives from ``PARTS``, and ``test_constants`` states the number once),
 no SmartPI, the dashboard's SDK and zip as the two pins beside VT's and the API's,
 one vendor call as the VT pin, the lane's documents and tests as ours, and the guarded folders
@@ -16,7 +16,7 @@ and not the full set), ``refused``, ``run`` —, and the tests below assert whic
 the required check passes, for every input that could let code reach qas with only the documents'
 tests run.
 
-With two parts a slice or a position of Smart Boiler's six would be empty or missing and prove
+With fewer parts a slice or a position of Smart Boiler's six would be empty or missing and prove
 nothing: so every altered set of files, records or results is asserted to differ from the good one.
 
 The script is loaded by path, as ``tests/test_release.py`` loads ``release.py``, inside the ``ci``
@@ -91,9 +91,9 @@ OTHER_TREE = "fedcba9876543210fedcba9876543210fedcba98"
 COMMIT = "89abcdef0123456789abcdef0123456789abcdef"
 WORKFLOW = ".github/workflows/tests.yml"
 GROUP_NAMES = ("ha", "ha-minimum")
-# The core tests and two parts of the others (the step plan GH, 4.4). Everything below that
+# The core tests and four parts of the others (the step plan GH, 4.4). Everything below that
 # depends on the number derives from PART_NAMES; `test_constants` states the number itself, once.
-PART_NAMES = ("core", "1", "2")
+PART_NAMES = ("core", "1", "2", "3", "4")
 DEALT = PART_NAMES[1:]  # the parts dealt by `--part K/N`, each with its record
 FIRST = DEALT[0]
 LAST = DEALT[-1]
@@ -403,12 +403,12 @@ def one_true(which: str) -> dict[str, str]:
 
 
 def test_constants(ci: Any) -> None:
-    """The contract's constants: the groups, the parts (the core and two: the only test that
+    """The contract's constants: the groups, the parts (the core and four: the only test that
     states the number), the workflow's path, the 7 days."""
     assert tuple(ci.GROUPS) == GROUP_NAMES
     assert tuple(ci.PARTS) == PART_NAMES
-    assert tuple(ci.PARTS) == ("core", "1", "2")
-    assert COUNT == 2
+    assert tuple(ci.PARTS) == ("core", "1", "2", "3", "4")
+    assert COUNT == 4
     assert FIRST != LAST
     assert ci.WORKFLOW_PATH == WORKFLOW
     assert ci.MAX_AGE == dt.timedelta(days=7)
@@ -2726,7 +2726,7 @@ BAD_RECORDS = [
 
 
 def test_the_good_records_stand_for_the_count_and_each_bad_set_differs_from_them() -> None:
-    """With two parts a slice or a lookup of SB's six would be empty and prove nothing: so every
+    """With fewer parts a slice or a lookup of SB's six would be empty and prove nothing: so every
     altered set of records is asserted to differ from the good one — a mutation that changed
     nothing would pass the test below for the wrong reason."""
     assert COUNT >= 2 > SHORT >= 1
@@ -4656,7 +4656,7 @@ BAD_SINGLE_RECORDS = [
 
 
 def test_every_bad_single_record_differs_from_the_good_one() -> None:
-    """With two parts a case copied from SB's six could be the good record by accident: no bad
+    """With fewer parts a case copied from SB's six could be the good record by accident: no bad
     record equals the good record of the part it is checked for."""
     for case in BAD_SINGLE_RECORDS:
         part, text = case.values

@@ -42,7 +42,7 @@ GROUPS = ("ha", "ha-minimum")
 # dealt into, each taking every N-th test (``tests/parts.py``). The one place the count is written
 # beside the workflow's matrices: the tests step asks ``split`` for its part's ``K/N``, and each
 # part's record is checked against this tuple (``CONTRIBUTING.md``, Checks).
-PARTS = ("core", "1", "2")
+PARTS = ("core", "1", "2", "3", "4")
 DEALT = tuple(part for part in PARTS if part != "core")
 WORKFLOW_PATH = ".github/workflows/tests.yml"
 MAX_AGE = datetime.timedelta(days=7)
