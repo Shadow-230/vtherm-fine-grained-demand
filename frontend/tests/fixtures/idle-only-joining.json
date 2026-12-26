@@ -7,17 +7,20 @@
     {
       "id": "entry-study", "title": "Study",
       "state": "full", "role": "joins", "rule": "demand", "blocked": null, "problem": null,
-      "alone": false, "demand": 97, "shortfall": 1.2, "waiting_min": 3
+      "alone": false, "demand": 97,
+      "temperature": 19.8, "setpoint": 21.0, "shortfall": 1.2, "waiting_min": 3
     },
     {
       "id": "entry-attic", "title": "Attic",
       "state": "full", "role": "joins", "rule": "waited", "blocked": null, "problem": null,
-      "alone": false, "demand": 40, "shortfall": 0.8, "waiting_min": 14
+      "alone": false, "demand": 40,
+      "temperature": 20.2, "setpoint": 21.0, "shortfall": 0.8, "waiting_min": 14
     },
     {
       "id": "entry-living", "title": "Living room",
       "state": "none", "role": "quiet", "rule": "none", "blocked": null, "problem": null,
-      "alone": false, "demand": 10, "shortfall": 0.0, "waiting_min": null
+      "alone": false, "demand": 10,
+      "temperature": 21.0, "setpoint": 21.0, "shortfall": 0.0, "waiting_min": null
     }
   ],
   "others": [],

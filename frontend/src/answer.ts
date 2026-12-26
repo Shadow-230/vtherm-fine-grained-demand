@@ -29,6 +29,10 @@ export interface ZoneRow {
   alone: boolean;
   /** A whole percentage. */
   demand: number | null;
+  /** The zone's temperature and its setpoint, in the answer's `unit`, two decimals; `null` where they are
+   * not known or not recent. An answer of an older plugin has neither. */
+  temperature: number | null;
+  setpoint: number | null;
   /** In the answer's `unit`, two decimals; negative above the setpoint. */
   shortfall: number | null;
   /** Whole minutes from the wait's start to the snapshot. */
@@ -135,6 +139,8 @@ function zoneOf(value: unknown): ZoneRow {
     problem: text(value.problem),
     alone: value.alone === true,
     demand: figure(value.demand),
+    temperature: figure(value.temperature),
+    setpoint: figure(value.setpoint),
     shortfall: figure(value.shortfall),
     waiting_min: figure(value.waiting_min),
   };

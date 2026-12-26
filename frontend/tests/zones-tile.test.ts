@@ -808,7 +808,7 @@ describe("the element", () => {
 describe("what the browser test expects of the tile is what the tile says", () => {
   it("each case's words for the zones tile, in both languages, on the harness's thermostats", async () => {
     const here = dirname(fileURLToPath(import.meta.url));
-    const { CASES, CASE_NAMES, EXPECTED, STATE_TWEAKS, THERMOSTATS, manyAnswer } = await import(/* @vite-ignore */ join(here, "../e2e/harness/cases.js"));
+    const { CASES, CASE_NAMES, EXPECTED, STATE_TWEAKS, THERMOSTATS, allOffAnswer, manyAnswer } = await import(/* @vite-ignore */ join(here, "../e2e/harness/cases.js"));
     // Home Assistant as the harness builds it: each thermostat's climate, its device and the entity registry.
     const states: Record<string, unknown> = {};
     const entities: Record<string, unknown> = {};
@@ -835,7 +835,7 @@ describe("what the browser test expects of the tile is what the tile says", () =
       const shown: Shown =
         one.error !== undefined
           ? { kind: "not_running" }
-          : { kind: "view", view: viewOf(one.generate === "many" ? manyAnswer() : FIXTURES[one.fixture as keyof typeof FIXTURES]) };
+          : { kind: "view", view: viewOf(one.generate === "many" ? manyAnswer() : one.generate === "all_off" ? allOffAnswer() : FIXTURES[one.fixture as keyof typeof FIXTURES]) };
       for (const language of ["en", "pl"] as const) {
         const result = card(shown, found, language);
         const said = [result.title, result.head, ...result.segments.map((part) => `${part.label} ${part.count}`), result.note?.text ?? "", ...result.alerts.map((line) => `${line.zone}: ${line.alert}`)].join(" | ");
