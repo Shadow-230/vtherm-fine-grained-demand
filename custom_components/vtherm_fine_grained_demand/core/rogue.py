@@ -7,14 +7,14 @@ and allowed to heat (not blocked; G36: any mode but Unoccupied) — and the **as
 time with G36's **reset request** on the zone's demand (valve over 95 %, held until under 85 %,
 Addendum h §5.6.8.3 c; ``rogue_on``, ``rogue_off``): FGD's full request is G36's plant request
 (held until 10 % and the setpoint), which a healthy zone holds all day on a cold day. The reset
-request follows the demand only while the zone runs: a blocked zone's demand neither sets nor releases
-it, and a blocked zone neither runs nor asks; a running zone whose demand is unknown keeps the request but
-does not ask (unknown data is no request). Cumulative = asking / run. A zone is
+request follows the demand only while the zone runs: a blocked zone's demand neither sets nor
+releases it, and a blocked zone neither runs nor asks; a running zone whose demand is unknown keeps
+the request but does not ask (unknown data is no request). Cumulative = asking / run. A zone is
 flagged when its weight is above 0, its run time exceeds ``rogue_min_run_s`` (40 h) and Cumulative
 has exceeded ``rogue_share`` (70 %) continuously for ``rogue_hold_s`` (1 h). A run time above
 ``rogue_reset_run_s`` (400 h) starts both again (the reset request, the zone's present state,
-stays); a manual reset (``runtime.reset_rogue``) clears the totals and keeps the latch. So a
-cold morning no longer flags a zone.
+stays); a manual reset (``runtime.reset_rogue``) clears the totals and keeps the latch. So a cold
+morning no longer flags a zone.
 
 Each interval between two observations is integrated (G36 samples every 5 min; the same in the
 limit). An interval longer than ``GAP_S``, or a clock gone back, is not counted; the totals stay.
