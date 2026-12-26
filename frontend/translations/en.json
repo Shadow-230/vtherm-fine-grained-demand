@@ -113,6 +113,45 @@
       "below_no_partial": "{lack} below its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting)",
       "at_setpoint": "At its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting; helps from {partial_on})",
       "at_setpoint_no_partial": "At its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting)"
+    },
+    "tile": {
+      "title": "Zones",
+      "none": "No Versatile Thermostat thermostat found",
+      "thermostats": {
+        "one": "{count} thermostat",
+        "few": "{count} thermostats",
+        "many": "{count} thermostats",
+        "other": "{count} thermostats"
+      },
+      "head": "{total}, heating: {heating}",
+      "state": {
+        "full": "Full vote",
+        "half": "Half vote",
+        "none": "No vote",
+        "unknown": "Not known",
+        "heating": "Heating",
+        "idle": "Not heating",
+        "off": "Off",
+        "unavailable": "Unavailable"
+      },
+      "count_item": "{label}: {n}",
+      "bar": "Thermostats by state: {parts}",
+      "total": "Together {requests} votes, the boiler starts from {call_on}",
+      "not_running": "The plugin is not running, Versatile Thermostat decides. The counts are from Home Assistant",
+      "unreadable": "The plugin's answer cannot be read now; the counts are from Home Assistant",
+      "defer": "The plugin gives no answer now, Versatile Thermostat decides. The counts are from Home Assistant",
+      "not_used": "The boiler does not use these votes now; the plugin's other tile says why",
+      "alerts": "Alerts",
+      "alert_open": "Open this thermostat",
+      "alert": {
+        "safety_detected": "safety mode",
+        "heating_failure": "heating failure",
+        "cooling_failure": "cooling failure",
+        "underlying_unavailable": "equipment unavailable",
+        "overpowering_detected": "too much power drawn",
+        "not_ready": "thermostat not ready",
+        "inhibition": "control withdrawn by a plugin"
+      }
     }
   }
 }
