@@ -911,15 +911,29 @@ def _clean_alone(raw: Mapping[str, Any], note: Callable[[str], None]) -> list[st
 def _culprits(
     group: Group, candidate: ZoneParams | HouseParams, kept: Mapping[str, Any], named: list[str]
 ) -> list[str]:
-    """The stored fields that make a default "off" end wrong: each stored "on" the named "off"
-    field is not below. A pair's end may be shared (two starts, one end): only a start that really
-    clashes is named."""
+    """The stored fields that make a default field wrong, each once: a stored "on" the named "off"
+    field is not below (a pair's end may be shared, two starts and one end: only a start that
+    really clashes is named), or the one stored value of a pair that needs both (the power pair,
+    whose default is neither: the lone value is the one to put back)."""
     found: list[str] = []
     for pair_group, on, off in _PAIRS:
-        if pair_group is not group or off not in named or on not in kept or on in found:
+        if pair_group is not group or (on not in named and off not in named):
             continue
-        start, end = _finite(getattr(candidate, on)), _finite(getattr(candidate, off))
-        if start is not None and end is not None and end >= start:
+        start, end = getattr(candidate, on), getattr(candidate, off)
+        if (start is None) != (end is None):
+            lone = on if end is None else off
+            if lone in kept and lone not in found:
+                found.append(lone)
+            continue
+        low, high = _finite(start), _finite(end)
+        if (
+            off in named
+            and on in kept
+            and on not in found
+            and low is not None
+            and high is not None
+            and high >= low
+        ):
             found.append(on)
     return found
 
