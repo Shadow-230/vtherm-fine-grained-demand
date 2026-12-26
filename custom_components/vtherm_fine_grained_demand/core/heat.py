@@ -165,7 +165,7 @@ def _start(state: HeatState, delay_s: float | None, at: float) -> HeatState:
     )
 
 
-def _old_count(state: HeatState, at: float, start_lost: bool) -> HeatState:
+def _old_count(state: HeatState, at: float) -> HeatState:
     """The assumed start did not happen: the boiler is off as before, the old count goes on."""
     return replace(
         state,
@@ -173,7 +173,6 @@ def _old_count(state: HeatState, at: float, start_lost: bool) -> HeatState:
         off_since=state.off_since if state.off_since is not None else at,
         start_at=None,
         proof_at=None,
-        start_lost=start_lost,
     )
 
 
@@ -182,14 +181,14 @@ def _decided_off(state: HeatState, on: bool | None, at: float) -> HeatState:
     out in the same decision."""
     if on is True:
         if state.decided is not False:
-            return replace(_new_count(state, at), start_lost=False)
+            return _new_count(state, at)
         since = state.off_since
         if state.boiler is False and since is not None and at < since + SAME_DECISION_S:
             return state
         # The stop was not taken: the boiler is on, and no count runs until VT says otherwise.
         return _confirmed_on(state)
     if on is False and state.boiler is True and state.proof_at is not None:
-        return _old_count(state, at, state.start_lost or at >= state.proof_at)
+        return _old_count(state, at)
     if state.boiler is False:
         return replace(state, start_at=None, proof_at=None)
     return _new_count(state, at)
@@ -200,7 +199,7 @@ def _decided_on(state: HeatState, on: bool | None, delay_s: float | None, at: fl
     if on is True:
         return _confirmed_on(state)
     if on is False and state.proof_at is not None and at >= state.proof_at:
-        return _old_count(state, at, True)
+        return replace(_old_count(state, at), start_lost=True)
     if state.proof_at is not None or state.start_lost:
         return state
     if on is None:
@@ -227,8 +226,10 @@ def asked(
     if decided is None or clock is None:
         return forget(state)
     on = _bool(boiler_on)
-    after = _decided_on(state, on, delay_s, clock) if decided else _decided_off(state, on, clock)
-    return replace(after, decided=decided)
+    if decided:
+        return replace(_decided_on(state, on, delay_s, clock), decided=True)
+    # A start decided after a decided stop is a new attempt: a lost one is remembered no longer.
+    return replace(_decided_off(state, on, clock), decided=False, start_lost=False)
 
 
 def forget(state: HeatState) -> HeatState:

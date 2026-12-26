@@ -713,7 +713,13 @@ class FgdRuntime:
         if self._stopped:
             return
         for listener in self._ask_listeners:
-            self._hass.loop.call_soon(listener, ask)
+            self._hass.loop.call_soon(self._tell_asked, listener, ask)
+
+    @callback
+    def _tell_asked(self, listener: Callable[[VtAsk], None], ask: VtAsk) -> None:
+        """Tell one listener, unless it was removed or the runtime stopped meanwhile."""
+        if not self._stopped and listener in self._ask_listeners:
+            listener(ask)
 
     @callback
     def reset_rogue(self, unique_id: str) -> bool:

@@ -253,12 +253,13 @@ class HeatWatch:
         if entity_id == self._pump_id:
             return
         unsub, self._unsub_pump = self._unsub_pump, None
-        self._pump_id = entity_id
+        self._pump_id = None
         self._state = new_pump(self._state)
         if unsub is not None:
             unsub()
         if entity_id is not None:
             self._unsub_pump = async_track_state_change_event(self._hass, entity_id, self._on_pump)
+        self._pump_id = entity_id  # only now: a failed subscription is tried again
 
     def _set_timer(self, due: float | None, now: float | None) -> None:
         """One timer, at the moment the clock alone may change the verdict."""
