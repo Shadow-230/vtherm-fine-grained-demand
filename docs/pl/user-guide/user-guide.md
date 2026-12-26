@@ -38,12 +38,12 @@ Assistant pokazuje na ekranie.
 
 ## 1. Wymagania
 
-- **Home Assistant 2026.11.0 lub nowszy.** Wymaga go też najnowszy Versatile Thermostat (13.0.2).
-- **Wydanie Versatile Thermostat, które umie zapytać wtyczkę o kocioł**, z kotłem centralnym
-  ustawionym jak niżej. Żadne wydanie do 13.0.2 nie umie zapytać. Z takim wydaniem wtyczka tylko
-  wylicza odpowiedź i ją pokazuje, decydują własne progi VT, tak jak bez wtyczki, a naprawa o tym
-  mówi ([14](#14-rozwiązywanie-problemów)).
-- Biblioteka `vtherm_api`, 0.14.1 lub nowsza. Home Assistant instaluje ją z VT i wtyczką.
+- **Home Assistant 2026.11.0 lub nowszy.**
+- **Versatile Thermostat nowszy niż 13.0.2**: wydanie, które umie zapytać wtyczkę o kocioł,
+  z kotłem centralnym ustawionym jak niżej. Z 13.0.2 lub starszym wtyczka nie steruje kotłem:
+  decydują własne progi VT, tak jak bez niej, a naprawa o tym mówi
+  ([14](#14-rozwiązywanie-problemów)).
+- **Biblioteka `vtherm_api` 0.15.0 lub nowsza.** Home Assistant instaluje ją z wtyczką.
 - **VTherm Dashboard** jest opcjonalny: 0.5.2 lub nowszy, przed 1.0
   ([4.5](#45-w-vtherm-dashboard)).
 
@@ -393,9 +393,9 @@ samej przyczyny.
 - „Nie znaleziono Versatile Thermostat”: VT nie jest załadowany. Zainstaluj go lub włącz.
 - „Versatile Thermostat nie pozwala wtyczce odczytać swoich stref”: ta wersja VT nie przyjmuje
   połączenia wtyczki. Zaktualizuj VT i przeładuj go.
-- „Versatile Thermostat nie słucha wtyczki”: ten VT nie umie zapytać wtyczki o kocioł (żadne
-  wydanie do 13.0.2 nie umie) albo ją odrzucił. Decydują progi VT. Zaktualizuj VT; wtyczka od razu
-  zacznie decydować, gdy będzie mogła.
+- „Versatile Thermostat nie słucha wtyczki”: ten VT nie umie zapytać wtyczki o kocioł (13.0.2
+  i starsze nie umieją) albo ją odrzucił. Decydują progi VT. Zaktualizuj VT do wydania nowszego niż
+  13.0.2; wtyczka od razu zacznie decydować, gdy będzie mogła.
 - „O kotle decyduje już inna wtyczka”: VT ma jedno miejsce na decydenta, a zajmuje je inna
   wtyczka. Zostaw jedną, potem uruchom tę wtyczkę ponownie.
 - „Kocioł mógł zostać włączony”: kocioł centralny został wyłączony w VT, gdy kocioł pracował. Teraz
@@ -779,10 +779,9 @@ entities:
 
 - **Kocioł nie idzie za wtyczką.** Spójrz na atrybut „Sterowanie” wezwania do grzania
   ([9](#9-encje)). „Ten Versatile Thermostat nie umie zapytać wtyczki” znaczy, że decydują własne
-  progi VT, dokładnie tak jak bez wtyczki; żadne wydanie do 13.0.2 nie umie zapytać. Wtyczka nadal
-  wylicza odpowiedź i ją pokazuje. Zaktualizuj VT: gdy będzie umiał zapytać, wtyczka od razu zacznie
-  decydować. „W Versatile Thermostat decyduje inna
-  wtyczka”: zostaw jedną z nich.
+  progi VT, dokładnie tak jak bez wtyczki. Zaktualizuj VT do wydania nowszego niż 13.0.2: gdy będzie
+  umiał zapytać, wtyczka od razu zacznie decydować. „W Versatile Thermostat decyduje inna wtyczka”:
+  zostaw jedną z nich.
 - **Wezwanie mówi „Grzać”, a kocioł stoi.** VT wysyła polecenie po swoim opóźnieniu aktywacji. Potem
   zajrzyj do dziennika VT, do polecenia i do podtrzymania
   ([5](#5-połączenie-z-versatile-thermostat)).

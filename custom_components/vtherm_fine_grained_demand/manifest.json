@@ -17,7 +17,7 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/Shadow-230/vtherm-fine-grained-demand/issues",
   "requirements": [
-    "vtherm_api>=0.14.1"
+    "vtherm_api>=0.15.0"
   ],
   "single_config_entry": true,
   "version": "0.0.0"

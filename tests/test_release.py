@@ -134,8 +134,8 @@ def test_session_summaries_are_ignored() -> None:
 
 
 def test_requires_the_vtherm_api_its_contract_was_checked_on() -> None:
-    # The newest VT's own floor (13.0.2 needs 0.14.1): the plugin reads VT only through it.
-    assert MANIFEST["requirements"] == ["vtherm_api>=0.14.1"]
+    # The first release with the decider's side (``vtherm_api.central_boiler``): control needs it.
+    assert MANIFEST["requirements"] == ["vtherm_api>=0.15.0"]
 
 
 def test_manifest_links_to_the_repository() -> None:

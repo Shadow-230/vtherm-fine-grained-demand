@@ -8,9 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - The plugin decides about the boiler zone by zone as soon as it is set up; Versatile Thermostat
-  still sends the commands. It needs a Versatile Thermostat release that can ask a plugin about the
-  boiler (none up to 13.0.2 can): with an older one it says so in Repairs and Versatile
-  Thermostat's own thresholds go on deciding. When to call the boiler, and who decides when, are
+  still sends the commands. It needs a Versatile Thermostat newer than 13.0.2, a release that can
+  ask a plugin about the boiler, and `vtherm_api` 0.15.0 or later: with an older Versatile
+  Thermostat it says so in Repairs and Versatile Thermostat's own thresholds go on deciding. When to call the boiler, and who decides when, are
   in the [user guide](docs/en/user-guide/user-guide.md).
 - A switch for each zone, "… may call the boiler": off, the zone does not start the boiler alone,
   however cold it gets, and counts only beside an open zone that may call. A switch left off can
