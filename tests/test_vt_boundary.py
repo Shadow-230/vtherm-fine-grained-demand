@@ -341,6 +341,168 @@ def test_a_threshold_decision_or_state_that_is_not_a_bool_is_remembered_as_unkno
     assert decider.asked.boiler_on is None
 
 
+# --- the decider's listener of questions (plan K §5) -------------------------------------
+
+
+class Heard:
+    """A listener of questions: what it was passed, in order, and what the decider remembered at
+    that moment; it raises what is set."""
+
+    def __init__(self, decider: list[BoilerDecider] | None = None) -> None:
+        self.asks: list[VtAsk] = []
+        self.remembered: list[VtAsk | None] = []
+        self.raises: BaseException | None = None
+        self._decider = decider
+
+    def __call__(self, asked: VtAsk) -> None:
+        self.asks.append(asked)
+        if self._decider:
+            self.remembered.append(self._decider[0].asked)
+        if self.raises is not None:
+            raise self.raises
+
+
+def listening(
+    command: Command | None = None, clock: FakeClock | None = None
+) -> tuple[BoilerDecider, Heard]:
+    heard = Heard([])
+    decider = BoilerDecider(command or Command(True), clock or FakeClock(), heard)
+    assert heard._decider is not None
+    heard._decider.append(decider)
+    return decider, heard
+
+
+@pytest.mark.parametrize("answer", [True, False, None], ids=["heat", "no-heat", "thresholds"])
+def test_a_listener_gets_each_question_once_after_it_is_remembered(answer: bool | None) -> None:
+    clock = FakeClock(500.0)
+    decider, heard = listening(Command(answer), clock)
+    assert ask(decider, thresholds=True, is_on=False) is answer
+    clock.advance(30)
+    assert ask(decider, thresholds=False, is_on=True) is answer
+    assert heard.asks == [
+        VtAsk(thresholds=True, boiler_on=False, answer=answer, at=500.0),
+        VtAsk(thresholds=False, boiler_on=True, answer=answer, at=530.0),
+    ]
+    # called last: what the decider remembered was already the question passed on
+    assert heard.remembered == heard.asks
+
+
+def test_the_answer_is_the_same_with_a_listener_and_without() -> None:
+    for answer in (True, False, None, 1, "on", RuntimeError("x")):
+        plain = BoilerDecider(Command(answer), FakeClock())
+        heard_decider, _ = listening(Command(answer), FakeClock())
+        for thresholds, is_on in ((True, None), (False, True), (False, False)):
+            assert ask(heard_decider, thresholds, is_on) is ask(plain, thresholds, is_on)
+            assert heard_decider.asked == plain.asked
+
+
+def test_a_listener_is_not_called_when_the_clock_failed() -> None:
+    """The question was not remembered (no time): nobody downstream gets a question without it."""
+
+    def broken() -> float:
+        raise RuntimeError("no clock")
+
+    heard = Heard()
+    decider = BoilerDecider(Command(True), broken, heard)
+    assert ask(decider) is None
+    assert heard.asks == []
+
+
+def test_a_listener_is_given_a_question_even_when_the_command_failed() -> None:
+    heard = Heard()
+    decider = BoilerDecider(Command(RuntimeError("x")), FakeClock(), heard)
+    assert ask(decider, thresholds=True, is_on=False) is None
+    assert heard.asks == [VtAsk(thresholds=True, boiler_on=False, answer=None, at=1000.0)]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [RuntimeError("x"), ValueError("x"), KeyError("x"), TypeError("x"), ZeroDivisionError()],
+    ids=repr,
+)
+def test_a_listener_that_raises_never_changes_the_answer_and_warns_once_per_run(
+    error: Exception, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Negative: VT gets what it would have got, the question is remembered, one WARNING for the
+    run of failures and DEBUG after, never an exception into VT."""
+    heard = Heard()
+    heard.raises = error
+    decider = BoilerDecider(Command(True), FakeClock(), heard)
+    for _ in range(5):
+        assert ask(decider, thresholds=False, is_on=True) is True
+    assert decider.asked is not None
+    assert decider.asked.answer is True
+    assert len(heard.asks) == 5
+    assert len(plugin_records(caplog, logging.WARNING)) == 1
+
+
+def test_a_listener_that_recovers_warns_again_at_its_next_failure(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    heard = Heard()
+    decider = BoilerDecider(Command(True), FakeClock(), heard)
+    heard.raises = RuntimeError("one")
+    ask(decider)
+    ask(decider)
+    assert len(plugin_records(caplog, logging.WARNING)) == 1
+    heard.raises = None
+    ask(decider)
+    heard.raises = RuntimeError("two")
+    assert ask(decider) is True
+    assert len(plugin_records(caplog, logging.WARNING)) == 2
+
+
+def test_the_listeners_flag_and_the_answers_are_apart(caplog: pytest.LogCaptureFixture) -> None:
+    """A good answer does not reset the listener's run of failures, a failing listener does not
+    hide the answer's next warning, and the other way round."""
+    command = Command(True)
+    heard = Heard()
+    heard.raises = RuntimeError("listener")
+    decider = BoilerDecider(command, FakeClock(), heard)
+    for _ in range(4):  # good answers, a listener that keeps failing: one warning in all
+        assert ask(decider) is True
+    assert len(plugin_records(caplog, logging.WARNING)) == 1
+    command.value = RuntimeError("answer")  # the answer fails now: its own first warning
+    assert ask(decider) is None
+    assert len(plugin_records(caplog, logging.WARNING)) == 2
+    for _ in range(3):  # both keep failing: nothing more
+        assert ask(decider) is None
+    assert len(plugin_records(caplog, logging.WARNING)) == 2
+    heard.raises = None  # the listener recovers; the answer still fails: still nothing
+    assert ask(decider) is None
+    assert len(plugin_records(caplog, logging.WARNING)) == 2
+    command.value = True  # the answer recovers; and fails again: warns again, the listener's not
+    assert ask(decider) is True
+    command.value = RuntimeError("again")
+    assert ask(decider) is None
+    assert len(plugin_records(caplog, logging.WARNING)) == 3
+
+
+def test_a_listener_that_raises_is_not_the_answers_failure(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The answer failing first does not use up the listener's warning either."""
+    heard = Heard()
+    decider = BoilerDecider(Command(RuntimeError("answer")), FakeClock(), heard)
+    heard.raises = RuntimeError("listener")
+    ask(decider)
+    assert len(plugin_records(caplog, logging.WARNING)) == 2
+
+
+def test_a_listener_is_optional_and_a_decider_without_one_works_as_before() -> None:
+    decider = BoilerDecider(Command(True), FakeClock(), None)
+    assert ask(decider) is True
+    assert decider.asked is not None
+
+
+def test_a_listener_does_not_see_the_deciders_forgetting() -> None:
+    decider, heard = listening()
+    ask(decider)
+    decider.forget()
+    assert len(heard.asks) == 1
+    assert decider.asked is None
+
+
 # --- the registration with VT's API -------------------------------------------------
 
 

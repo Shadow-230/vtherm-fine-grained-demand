@@ -47,7 +47,11 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.vtherm_fine_grained_demand import settings_api
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.params import HouseParams, ZoneParams
+from custom_components.vtherm_fine_grained_demand.core.params import (
+    HeatParams,
+    HouseParams,
+    ZoneParams,
+)
 from custom_components.vtherm_fine_grained_demand.options import (
     CELSIUS,
     FAHRENHEIT,
@@ -84,7 +88,10 @@ OMIT: Any = object()
 """A key of a message the test leaves out."""
 
 PAGES_SIMPLE = ["general", "when"]
-PAGES_ADVANCED = ["general", "when", "advanced_requests", "advanced_call", "zones"]
+PAGES_ADVANCED = ["general", "when", "advanced_requests", "advanced_call", "zones", "advanced_heat"]
+PUMP = "switch.pump"
+"""A pump's entity (generic: nothing checks that it exists). The plugin's settings API shows it
+and never saves it (plan K §6.4)."""
 ADVANCED: dict[str, Any] = {"level": "advanced"}
 NO_ASK = {"on_percent": 0.0, "is_device_active": False, "current_temperature": 21.0}
 
@@ -126,6 +133,7 @@ PAGE_OF = {
     "zone_persist_s": "advanced_requests",
     "call_on": "advanced_call",
     "call_off": "advanced_call",
+    "overrun_min": "advanced_heat",
 }
 FLAGS = ("demand_rule", "lasting", "partial_shortfall")
 NUMBERS = tuple(key for key in PAGE_OF if key not in FLAGS)
@@ -149,8 +157,10 @@ RANGES: dict[str, tuple[float, float]] = {
     "zone_persist_s": (0, 1800),
     "call_on": (1, 6),
     "call_off": (0, 5.5),
+    "overrun_min": (0, 60),
 }
-"""The plan's table (A.2), in the shown unit of °C: both ends belong to the range."""
+"""The plan's table (A.2; plan K §6 for the heat minutes), in the shown unit of °C: both ends
+belong to the range."""
 
 EDGES: list[tuple[str, dict[str, Any]]] = [
     ("when", {"wait_on_k": 0.2}),
@@ -181,6 +191,8 @@ EDGES: list[tuple[str, dict[str, Any]]] = [
     ("advanced_call", {"call_on": 1}),
     ("advanced_call", {"call_on": 6, "call_off": 5.5}),
     ("advanced_call", {"call_on": 6, "call_off": 0}),
+    ("advanced_heat", {"overrun_min": 0}),
+    ("advanced_heat", {"overrun_min": 60}),
 ]
 """Every end of every range, accepted, with the companion a pair needs (the plan's A.2)."""
 
@@ -188,6 +200,7 @@ COMPANION = {
     "when": {"wait_min": 17},
     "advanced_requests": {"opening_s": 77},
     "advanced_call": {"call_off": 0.5},
+    "advanced_heat": {"overrun_min": 7},
 }
 """A good value of the same page, which a refusal must not store either."""
 
@@ -520,9 +533,17 @@ def all_fields(view: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
     return {item["key"]: item for page in view["pages"] for item in fields_of(page)}
 
 
+READ_ONLY = ("pump_entity",)
+"""The fields the page shows and never sends back (the pump's entity: plan K §6.4)."""
+
+
 def values_of(view: Mapping[str, Any], page_id: str) -> dict[str, Any]:
-    """What the page sends back when nothing was changed."""
-    return {item["key"]: item["value"] for item in fields_of(page_of(view, page_id))}
+    """What the page sends back when nothing was changed (a read-only field is not sent)."""
+    return {
+        item["key"]: item["value"]
+        for item in fields_of(page_of(view, page_id))
+        if item["key"] not in READ_ONLY
+    }
 
 
 def every_text(view: Any) -> list[str]:
@@ -607,6 +628,7 @@ def default_shown(key: str, per_k: float = 1.0) -> Any:
         "zone_persist_s": ZONE.persist_s,
         "call_on": HOUSE_PARAMS.call_on,
         "call_off": HOUSE_PARAMS.call_off,
+        "overrun_min": HeatParams().overrun_s / 60,
     }
     value = plain[key]
     return round(value, 6) if isinstance(value, float) else value
@@ -670,7 +692,7 @@ async def test_the_advanced_level_reads_every_setting_on_its_page_and_section_in
     view = await tab.read()
     assert [page["id"] for page in view["pages"]] == PAGES_ADVANCED
     assert (view["level"], view["stored_level"]) == ("advanced", "advanced")
-    for page_id in ("when", "advanced_requests", "advanced_call"):
+    for page_id in ("when", "advanced_requests", "advanced_call", "advanced_heat"):
         expected = [item for item in FIELDS if item.step.value == page_id]
         assert [item["key"] for item in fields_of(page_of(view, page_id))] == [
             item.key for item in expected
@@ -690,6 +712,7 @@ async def test_the_advanced_level_reads_every_setting_on_its_page_and_section_in
         "delays",
     ]
     assert [s["id"] for s in page_of(view, "advanced_call")["sections"]] == [None]
+    assert [s["id"] for s in page_of(view, "advanced_heat")["sections"]] == [None]
     assert set(PAGE_OF) <= set(all_fields(view))
     assert {key: item["value"] for key, item in all_fields(view).items() if key in PAGE_OF} == {
         key: default_shown(key) for key in PAGE_OF
@@ -1231,7 +1254,7 @@ async def test_a_page_that_does_not_exist_is_refused_and_nothing_is_stored(
     house.assert_untouched(mark)
 
 
-@pytest.mark.parametrize("page", ["advanced_requests", "advanced_call", "zones"])
+@pytest.mark.parametrize("page", ["advanced_requests", "advanced_call", "zones", "advanced_heat"])
 async def test_an_advanced_page_is_refused_at_the_simple_level(
     house: House, tab: Tab, page: str
 ) -> None:
@@ -1243,7 +1266,7 @@ async def test_an_advanced_page_is_refused_at_the_simple_level(
     house.assert_untouched(mark)
 
 
-@pytest.mark.parametrize("page", ["advanced_requests", "advanced_call", "zones"])
+@pytest.mark.parametrize("page", ["advanced_requests", "advanced_call", "zones", "advanced_heat"])
 async def test_the_stored_level_does_not_open_an_advanced_page_the_draft_level_hides(
     house: House, tab: Tab, page: str
 ) -> None:
@@ -1270,6 +1293,14 @@ async def test_the_stored_level_does_not_open_an_advanced_page_the_draft_level_h
         ("general", "alone"),
         ("zones", "level"),
         ("zones", "wait_min"),
+        ("when", "overrun_min"),
+        ("advanced_call", "overrun_min"),
+        ("general", "overrun_min"),
+        ("zones", "overrun_min"),
+        ("advanced_heat", "call_on"),
+        ("advanced_heat", "wait_min"),
+        ("advanced_heat", "level"),
+        ("advanced_heat", "alone"),
     ],
 )
 async def test_a_key_of_another_page_is_refused_with_a_text_and_the_whole_page_is_not_stored(
@@ -2095,6 +2126,15 @@ INITIAL_ADVANCED: dict[str, Any] = {
     },
 }
 
+INITIAL_PUMP: dict[str, Any] = {
+    **INITIAL_ADVANCED,
+    "heat": {"overrun_s": 600.0, "pump_entity_id": PUMP},
+}
+INITIAL_SIMPLE_PUMP: dict[str, Any] = {
+    **INITIAL_SIMPLE,
+    "heat": {"overrun_s": 600.0, "pump_entity_id": PUMP},
+}
+
 SCENARIOS: list[tuple[str, dict[str, Any], str, dict[str, Any], bool]] = [
     ("simple-when", INITIAL_SIMPLE, "when", {"wait_on_k": 0.5, "wait_min": 10}, True),
     ("simple-when-same", INITIAL_SIMPLE, "when", {}, False),
@@ -2144,6 +2184,26 @@ SCENARIOS: list[tuple[str, dict[str, Any], str, dict[str, Any], bool]] = [
     ("advanced-zones-none", INITIAL_ADVANCED, "zones", {"alone": []}, True),
     ("advanced-restore", INITIAL_ADVANCED, "general", {"restore_defaults": True}, True),
     ("advanced-to-simple", INITIAL_ADVANCED, "general", {"level": "simple"}, True),
+    ("advanced-heat", INITIAL_ADVANCED, "advanced_heat", {"overrun_min": 10}, True),
+    ("advanced-heat-same", INITIAL_ADVANCED, "advanced_heat", {}, False),
+    ("advanced-heat-zero", INITIAL_ADVANCED, "advanced_heat", {"overrun_min": 0}, True),
+    ("advanced-heat-pump-minutes", INITIAL_PUMP, "advanced_heat", {"overrun_min": 3}, True),
+    ("advanced-heat-pump-same", INITIAL_PUMP, "advanced_heat", {}, False),
+    (
+        "advanced-heat-pump-default-minutes",
+        INITIAL_PUMP,
+        "advanced_heat",
+        {"overrun_min": HeatParams().overrun_s / 60},
+        True,
+    ),
+    ("advanced-restore-with-a-pump", INITIAL_PUMP, "general", {"restore_defaults": True}, True),
+    (
+        "simple-restore-with-a-pump",
+        INITIAL_SIMPLE_PUMP,
+        "general",
+        {"restore_defaults": True},
+        True,
+    ),
 ]
 
 
@@ -2187,8 +2247,11 @@ async def test_a_save_in_the_tab_stores_exactly_what_the_options_flow_stores_for
     await hass.async_block_till_done()
     walk = Walk(house)
     await walk.open()
-    advanced = page in ("advanced_requests", "advanced_call", "zones")
+    advanced = page in ("advanced_requests", "advanced_call", "zones", "advanced_heat")
     form = answers if page in ("general", "zones") else nested(page_of(view, page), answers)
+    if page == "advanced_heat" and "pump_entity_id" in start.get("heat", {}):
+        # the tab never sends the pump and keeps it; the form shows it and is sent it back
+        form = {**form, "pump_entity": start["heat"]["pump_entity_id"]}
     await walk.part(page, form, advanced=advanced)
     saved = await walk.save()
     assert saved["type"] is FlowResultType.CREATE_ENTRY, saved
@@ -2639,7 +2702,280 @@ async def test_a_saved_setting_reaches_the_running_settings_as_the_options_flow_
     assert settings.alone == frozenset({"z1"})
 
 
+# --- the heat sensor's page (plan K §6.4) --------------------------------------------------------
+
+
+def heat_page(view: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    return {item["key"]: item for item in fields_of(page_of(view, "advanced_heat"))}
+
+
+def with_pump(minutes: float | None = None) -> dict[str, Any]:
+    heat: dict[str, Any] = {"pump_entity_id": PUMP}
+    if minutes is not None:
+        heat["overrun_s"] = minutes * 60
+    return {**ADVANCED, "heat": heat}
+
+
+async def test_the_heat_page_has_the_minutes_as_a_number_and_the_pump_as_an_entity(
+    house: House, tab: Tab
+) -> None:
+    await running(house, ADVANCED)
+    view = await tab.read()
+    shown = heat_page(view)
+    assert list(shown) == ["overrun_min", "pump_entity"]
+    minutes = shown["overrun_min"]
+    assert minutes["value"] == HeatParams().overrun_s / 60
+    number = minutes["selector"]["number"]
+    assert (number["mode"], number["unit_of_measurement"], number["step"]) == ("box", "min", 1)
+    assert "min" not in number
+    assert "max" not in number  # the server checks and says the range
+    pump = shown["pump_entity"]
+    assert pump["selector"] == {"entity": {}}
+    assert pump["value"] is None
+    assert pump["optional"] is True
+    for key in shown:
+        assert shown[key]["name"] == label(key), key
+        assert shown[key]["description"], key
+    assert (
+        page_of(view, "advanced_heat")["title"]
+        == (translations()["options"]["step"]["advanced_heat"]["title"])
+    )
+    json.dumps(view, allow_nan=False)
+
+
+async def test_the_heat_page_is_not_in_the_simple_level_view(house: House, tab: Tab) -> None:
+    await running(house, with_pump(10))
+    view = await tab.read(level="simple")
+    assert [page["id"] for page in view["pages"]] == PAGES_SIMPLE
+    assert "pump_entity" not in all_fields(view)
+    assert "overrun_min" not in all_fields(view)
+
+
+async def test_a_stored_number_of_minutes_is_shown_in_minutes(house: House, tab: Tab) -> None:
+    await running(house, with_pump(12))
+    shown = heat_page(await tab.read())
+    assert shown["overrun_min"]["value"] == 12
+
+
+PUMP_NAMES: list[tuple[str, dict[str, Any] | None, str]] = [
+    ("friendly-name", {"friendly_name": "Boiler pump"}, "Boiler pump"),
+    ("markup-is-text", {"friendly_name": "<b>Pump</b> & co"}, "<b>Pump</b> & co"),
+    ("no-name", {}, PUMP),
+    ("empty-name", {"friendly_name": ""}, PUMP),
+    ("name-not-text", {"friendly_name": 5}, PUMP),
+    ("name-none", {"friendly_name": None}, PUMP),
+    ("gone", None, PUMP),
+]
+
+
+@pytest.mark.parametrize(
+    ("attributes", "shown"),
+    [item[1:] for item in PUMP_NAMES],
+    ids=[item[0] for item in PUMP_NAMES],
+)
+async def test_the_pump_is_shown_by_its_friendly_name_else_by_its_id(
+    house: House, tab: Tab, attributes: dict[str, Any] | None, shown: str
+) -> None:
+    if attributes is not None:
+        house.hass.states.async_set(PUMP, "on", attributes)
+    await running(house, with_pump())
+    pump = heat_page(await tab.read())["pump_entity"]
+    assert pump["value"] == shown
+    assert pump["selector"] == {"entity": {}}
+    json.dumps(pump, allow_nan=False)
+
+
+async def test_the_pump_shown_follows_a_rename_and_a_removal(house: House, tab: Tab) -> None:
+    house.hass.states.async_set(PUMP, "on", {"friendly_name": "First"})
+    await running(house, with_pump())
+    assert heat_page(await tab.read())["pump_entity"]["value"] == "First"
+    house.hass.states.async_set(PUMP, "on", {"friendly_name": "Second"})
+    assert heat_page(await tab.read())["pump_entity"]["value"] == "Second"
+    house.hass.states.async_remove(PUMP)
+    assert heat_page(await tab.read())["pump_entity"]["value"] == PUMP
+
+
+async def test_the_minutes_are_saved_in_seconds_and_the_pump_is_kept(
+    house: House, tab: Tab
+) -> None:
+    runtime = await running(house, with_pump())
+    await tab.read()
+    result = await tab.ok("advanced_heat", {"overrun_min": 10})
+    assert house.options["heat"] == {"overrun_s": 600.0, "pump_entity_id": PUMP}
+    assert runtime.settings.heat == HeatParams(overrun_s=600.0, pump_entity_id=PUMP)
+    shown = heat_page(result["view"])
+    assert shown["overrun_min"]["value"] == 10
+    assert shown["pump_entity"]["value"] == PUMP
+    assert result["view"] == await tab.read()
+
+
+async def test_minutes_saved_with_no_pump_store_no_pump(house: House, tab: Tab) -> None:
+    runtime = await running(house, ADVANCED)
+    await tab.read()
+    await tab.ok("advanced_heat", {"overrun_min": 15})
+    assert house.options["heat"] == {"overrun_s": 900.0}
+    assert runtime.settings.heat == HeatParams(overrun_s=900.0)
+
+
+async def test_minutes_set_back_to_the_default_leave_the_pump_alone_in_the_group(
+    house: House, tab: Tab
+) -> None:
+    await running(house, with_pump(10))
+    await tab.read()
+    await tab.ok("advanced_heat", {"overrun_min": HeatParams().overrun_s / 60})
+    assert house.options["heat"] == {"pump_entity_id": PUMP}
+
+
+async def test_a_page_saved_with_no_values_keeps_the_minutes_and_the_pump(
+    house: House, tab: Tab
+) -> None:
+    await running(house, with_pump(10))
+    await tab.read()
+    mark = house.mark()
+    await tab.ok("advanced_heat", {})
+    assert house.options["heat"] == {"overrun_s": 600.0, "pump_entity_id": PUMP}
+    assert house.options == mark[0]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [PUMP, "switch.other", "sensor.pump", None, "", 5, True, ["switch.pump"], {"entity": PUMP}],
+    ids=lambda item: f"{type(item).__name__}-{item}",
+)
+async def test_a_save_that_carries_the_pump_is_refused_whatever_it_says_and_nothing_is_stored(
+    house: House, tab: Tab, value: Any
+) -> None:
+    await running(house, with_pump(10))
+    await tab.read()
+    mark = house.mark()
+    errors = await tab.errors("advanced_heat", {"overrun_min": 20, "pump_entity": value})
+    assert set(errors) == {"pump_entity"}
+    assert (
+        errors["pump_entity"]
+        == (translations()["selector"]["settings_error"]["options"]["unknown_field"])
+    )
+    house.assert_untouched(mark)
+    assert house.options["heat"] == {"overrun_s": 600.0, "pump_entity_id": PUMP}
+
+
+async def test_a_save_that_carries_the_pump_on_another_page_is_refused_too(
+    house: House, tab: Tab
+) -> None:
+    await running(house, ADVANCED)
+    await tab.read()
+    mark = house.mark()
+    for page in ("when", "advanced_call", "advanced_requests", "general"):
+        errors = await tab.errors(page, {**COMPANION.get(page, {}), "pump_entity": PUMP})
+        assert set(errors) == {"pump_entity"}, page
+        house.assert_untouched(mark)
+    assert "heat" not in house.options
+
+
+async def test_the_pump_sent_beside_a_wrong_minute_count_changes_nothing(
+    house: House, tab: Tab
+) -> None:
+    await running(house, ADVANCED)
+    await tab.read()
+    mark = house.mark()
+    errors = await tab.errors("advanced_heat", {"overrun_min": 99, "pump_entity": PUMP})
+    assert "pump_entity" in errors  # a key the page does not take is named first (as for any key)
+    house.assert_untouched(mark)
+
+
+async def test_an_old_revision_after_the_pump_was_changed_is_refused_as_changed(
+    house: House, tab: Tab
+) -> None:
+    await running(house, with_pump(10))
+    old = await tab.read()
+    options = house.options
+    house.hass.config_entries.async_update_entry(
+        house.entry, options={**options, "heat": {**options["heat"], "pump_entity_id": "switch.b"}}
+    )
+    await house.hass.async_block_till_done()
+    tab.view = old
+    mark = house.mark()
+    error = await tab.failure("advanced_heat", {"overrun_min": 3})
+    assert error["code"] == settings_api.CHANGED
+    house.assert_untouched(mark)
+    await tab.read()  # a new reading shows the new pump and can be saved again
+    await tab.ok("advanced_heat", {"overrun_min": 3})
+    assert house.options["heat"] == {"overrun_s": 180.0, "pump_entity_id": "switch.b"}
+
+
+def test_the_revision_follows_the_pump_and_the_minutes() -> None:
+    base: dict[str, Any] = {"level": "advanced"}
+    first = settings_api.view_revision(base, CELSIUS)
+    with_minutes = settings_api.view_revision({**base, "heat": {"overrun_s": 600.0}}, CELSIUS)
+    with_pump_only = settings_api.view_revision({**base, "heat": {"pump_entity_id": PUMP}}, CELSIUS)
+    other_pump = settings_api.view_revision(
+        {**base, "heat": {"pump_entity_id": "switch.b"}}, CELSIUS
+    )
+    assert len({first, with_minutes, with_pump_only, other_pump}) == 4
+    assert settings_api.view_revision({**base, "heat": {}}, CELSIUS) == first
+
+
+@pytest.mark.parametrize("heat", ["x", [], 5, {"overrun_s": "x"}, {"pump_entity_id": 5}])
+async def test_a_damaged_stored_heat_group_reads_as_the_default_and_a_save_stores_it_clean(
+    house: House, tab: Tab, heat: Any
+) -> None:
+    await running(house, {**ADVANCED, "heat": heat})
+    shown = heat_page(await tab.read())
+    assert shown["overrun_min"]["value"] == HeatParams().overrun_s / 60
+    assert shown["pump_entity"]["value"] is None
+    await tab.ok("advanced_heat", {"overrun_min": 8})
+    assert house.options["heat"] == {"overrun_s": 480.0}
+
+
+async def test_restoring_the_defaults_in_the_tab_resets_the_minutes_and_keeps_the_pump(
+    house: House, tab: Tab
+) -> None:
+    runtime = await running(house, with_pump(10))
+    await tab.read()
+    result = await tab.ok("general", {"level": "advanced", "restore_defaults": True})
+    assert house.options["heat"] == {"pump_entity_id": PUMP}
+    assert runtime.settings.heat == HeatParams(pump_entity_id=PUMP)
+    assert heat_page(result["view"])["overrun_min"]["value"] == HeatParams().overrun_s / 60
+    assert heat_page(result["view"])["pump_entity"]["value"] == PUMP
+
+
+async def test_a_save_of_the_heat_page_applies_at_once_without_a_reload(
+    house: House, tab: Tab
+) -> None:
+    runtime = await running(house, with_pump())
+    registrations = house.api.calls.count("register")
+    await tab.read()
+    await tab.ok("advanced_heat", {"overrun_min": 3})
+    assert runtime.settings.heat == HeatParams(overrun_s=180.0, pump_entity_id=PUMP)
+    assert house.entry.runtime_data is runtime
+    assert house.entry.state is ConfigEntryState.LOADED
+    assert house.api.calls.count("register") == registrations
+
+
 # --- the log ------------------------------------------------------------------------------------
+
+
+async def test_the_pump_is_never_written_to_the_log_by_the_settings_api(
+    house: House, tab: Tab, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    secret_id = "switch.secret_pump_3371"
+    secret_name = "SECRET-PUMP-NAME-8842"
+    house.hass.states.async_set(secret_id, "on", {"friendly_name": secret_name})
+    house.add_zone("z1")
+    await house.setup({**ADVANCED, "heat": {"pump_entity_id": secret_id}})
+    await tab.read(language="pl")
+    await tab.ok("advanced_heat", {"overrun_min": 11})
+    await tab.errors("advanced_heat", {"overrun_min": 11, "pump_entity": secret_id})
+    await tab.errors("advanced_heat", {"overrun_min": secret_name})
+    await tab.ok("general", {"level": "advanced", "restore_defaults": True})
+    ours = [r for r in caplog.records if r.name.startswith(PACKAGE)]
+    assert ours
+    for record in ours:
+        text = " ".join(
+            [record.getMessage(), record.exc_text or "", str(record.args), str(record.__dict__)]
+        )
+        assert secret_id not in text, record.getMessage()
+        assert secret_name not in text, record.getMessage()
 
 
 async def test_no_value_of_the_user_is_ever_written_to_the_log(

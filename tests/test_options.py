@@ -26,10 +26,13 @@ import pytest
 from custom_components.vtherm_fine_grained_demand import options as options_module
 from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
 from custom_components.vtherm_fine_grained_demand.core.params import (
+    PUMP_DOMAINS,
     CheckParams,
+    HeatParams,
     HouseParams,
     ZoneParams,
     field_range,
+    heat_errors,
     house_errors,
     zone_errors,
 )
@@ -105,7 +108,9 @@ class Row(NamedTuple):
 
 
 WHEN, REQ, CALL = Step.WHEN, Step.ADVANCED_REQUESTS, Step.ADVANCED_CALL
+HEATP = Step.ADVANCED_HEAT
 Z, H = Group.ZONE, Group.HOUSE
+HEAT = Group.HEAT
 DEG, S, MIN, W, PCT, V = (
     Unit.DEGREES,
     Unit.SECONDS,
@@ -166,9 +171,15 @@ ADVANCED_ROWS = [row for row in ROWS if row.advanced]
 SIMPLE_ROWS = [row for row in ROWS if not row.advanced]
 DEGREE_ROWS = [row for row in ROWS if row.unit is DEG]
 FIELD_STEPS = [WHEN, REQ, CALL]
+"""The steps of the table's ROWS; the heat page (plan K) has its own tests below."""
+HEAT_KEYS = ["overrun_min", "pump_entity"]
 
-CORE: dict[Group, Any] = {Z: ZoneParams, H: HouseParams}
-CORE_CHECK: dict[Group, Callable[[Any], list[str]]] = {Z: zone_errors, H: house_errors}
+CORE: dict[Group, Any] = {Z: ZoneParams, H: HouseParams, HEAT: HeatParams}
+CORE_CHECK: dict[Group, Callable[[Any], list[str]]] = {
+    Z: zone_errors,
+    H: house_errors,
+    HEAT: heat_errors,
+}
 NOT_SHOWN_EXPECTED = {
     (Z, "weight"),
     (Z, "level2_shortfall_k"),
@@ -299,6 +310,7 @@ def patch_defaults(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
         groups = {
             Z: replace(ZoneParams(), **(zone or {})),
             H: replace(HouseParams(), **(house or {})),
+            HEAT: HeatParams(),
         }
         monkeypatch.setattr(options_module, "defaults", lambda: dict(groups))
 
@@ -313,21 +325,27 @@ def test_the_constants_are_the_plans() -> None:
     assert ALONE == "alone"
     assert RESTORE == "restore_defaults"
     assert POWER_OFF_SHARE == 0.7
-    assert frozenset({"level", "alone", "zone", "house"}) == E2_KEYS
+    assert frozenset({"level", "alone", "zone", "house", "heat"}) == E2_KEYS
     assert frozenset({"boiler_entity_id", "reading"}) == GONE_KEYS
     assert NO_DRIFT_TOLERANCE == 1e-9
 
 
 def test_the_enums_hold_the_texts_the_translations_key_on() -> None:
-    assert {member.value for member in Group} == {"zone", "house"}
+    assert {member.value for member in Group} == {"zone", "house", "heat"}
     assert {member.name: member.value for member in Step} == {
         "GENERAL": "general",
         "ZONES": "zones",
         "WHEN": "when",
         "ADVANCED_REQUESTS": "advanced_requests",
         "ADVANCED_CALL": "advanced_call",
+        "ADVANCED_HEAT": "advanced_heat",
     }
-    assert ADVANCED_STEPS == (Step.ADVANCED_REQUESTS, Step.ADVANCED_CALL, Step.ZONES)
+    assert ADVANCED_STEPS == (
+        Step.ADVANCED_REQUESTS,
+        Step.ADVANCED_CALL,
+        Step.ZONES,
+        Step.ADVANCED_HEAT,
+    )
     assert {member.name: member.value for member in Section} == {
         "COLD": "cold",
         "REACHED": "reached",
@@ -360,6 +378,8 @@ def test_the_enums_hold_the_texts_the_translations_key_on() -> None:
         "POWER_ON_TOO_LOW": "power_on_too_low",
         "RESTORE_CONFLICT": "restore_conflict",
         "HIDDEN_CONFLICT": "hidden_conflict",
+        "WRONG_ENTITY": "wrong_entity",
+        "OWN_ENTITY": "own_entity",
     }
 
 
@@ -378,7 +398,9 @@ def test_runtime_settings_is_the_options_settings() -> None:
 
 def test_settings_keep_the_runtimes_fields_and_are_frozen() -> None:
     names = [field.name for field in dataclasses.fields(Settings)]
-    assert names == ["zone", "house", "checks", "alone", "joining"]  # no reading group any more
+    # no reading group any more; plan K: the heat settings, last
+    assert names == ["zone", "house", "checks", "alone", "joining", "heat"]
+    assert Settings().heat == HeatParams()
     settings = Settings()
     assert settings.alone == frozenset()
     assert settings.joining == frozenset()
@@ -451,7 +473,7 @@ def test_no_check_param_is_a_field_and_there_is_no_check_group() -> None:
     check_names = {field.name for field in dataclasses.fields(CheckParams)}
     assert not {field.name for field in FIELDS} & check_names
     assert not {name for _, name in NOT_SHOWN} & check_names
-    assert {group.value for group in Group} == {"zone", "house"}
+    assert {group.value for group in Group} == {"zone", "house", "heat"}
 
 
 def test_the_form_keys_are_unique() -> None:
@@ -462,7 +484,7 @@ def test_the_form_keys_are_unique() -> None:
 def test_every_numeric_field_has_a_range() -> None:
     for field in FIELDS:
         found = field_range(CORE[field.group], field.name)
-        if field.flag:
+        if field.flag or field.entity:
             assert found is None, field.key
             assert shown_range(field) is None, field.key
         else:
@@ -472,13 +494,37 @@ def test_every_numeric_field_has_a_range() -> None:
 
 def test_every_field_belongs_to_when_or_an_advanced_step() -> None:
     for field in FIELDS:
-        assert field.step in FIELD_STEPS, field.key
+        assert field.step in [*FIELD_STEPS, HEATP], field.key
 
 
 def test_the_table_is_the_plans_exactly_in_order() -> None:
+    """The table's rows, then the heat page's two fields (plan K §6.2) at the end."""
+    rest = [f for f in FIELDS if f.group is not HEAT]
     assert [
-        (f.step, f.key, f.group, f.name, f.flag, f.optional, f.section, f.advanced) for f in FIELDS
+        (f.step, f.key, f.group, f.name, f.flag, f.optional, f.section, f.advanced) for f in rest
     ] == [(r.step, r.key, r.group, r.name, r.flag, r.optional, r.section, r.advanced) for r in ROWS]
+    assert [f.key for f in FIELDS[-2:]] == HEAT_KEYS
+    assert [f.group for f in FIELDS[-2:]] == [HEAT, HEAT]
+
+
+def test_the_heat_pages_two_fields_are_the_plans() -> None:
+    minutes, pump = field_of("overrun_min"), field_of("pump_entity")
+    assert minutes is not None
+    assert pump is not None
+    assert (minutes.step, minutes.group, minutes.name) == (HEATP, HEAT, "overrun_s")
+    assert (pump.step, pump.group, pump.name) == (HEATP, HEAT, "pump_entity_id")
+    assert minutes.unit is MIN
+    assert minutes.step_size == 1
+    assert (minutes.flag, minutes.optional, minutes.entity) == (False, False, False)
+    assert (pump.flag, pump.optional, pump.entity) == (False, True, True)
+    assert minutes.advanced is True
+    assert pump.advanced is True
+    assert minutes.section is None
+    assert pump.section is None
+    assert OptionField.__dataclass_fields__["entity"].default is False
+    assert [f.key for f in FIELDS if f.entity] == ["pump_entity"]
+    assert shown_range(minutes) == (0.0, 60.0)
+    assert shown_range(pump) is None
 
 
 def test_a_section_stands_on_one_step_and_its_fields_follow_each_other() -> None:
@@ -498,7 +544,7 @@ def test_a_section_stands_on_one_step_and_its_fields_follow_each_other() -> None
 
 
 def test_the_votes_page_has_no_section_and_the_simple_level_has_the_two_cold_fields() -> None:
-    assert [f.key for f in FIELDS if f.section is None] == ["call_on", "call_off"]
+    assert [f.key for f in FIELDS if f.section is None] == ["call_on", "call_off", *HEAT_KEYS]
     assert [f.key for f in FIELDS if not f.advanced] == ["wait_on_k", "wait_min"]
 
 
@@ -512,7 +558,7 @@ def test_each_fields_unit_and_step_size_are_the_plans(key: str) -> None:
 
 
 def test_only_the_power_pair_is_optional_and_only_three_fields_are_flags() -> None:
-    assert [f.key for f in FIELDS if f.optional] == ["power_on_w", "power_off_w"]
+    assert [f.key for f in FIELDS if f.optional] == ["power_on_w", "power_off_w", "pump_entity"]
     assert [f.key for f in FIELDS if f.flag] == ["demand_rule", "lasting", "partial_shortfall"]
 
 
@@ -579,9 +625,10 @@ def test_a_level_that_is_not_advanced_shows_the_simple_fields(level: Any) -> Non
 def test_defaults_are_fresh_instances_of_the_cores_classes() -> None:
     first, second = defaults(), defaults()
     assert first == second
-    assert set(first) == {Z, H}
+    assert set(first) == {Z, H, HEAT}
     assert first[Z] == ZoneParams()
     assert first[H] == HouseParams()
+    assert first[HEAT] == HeatParams()
     for group in first:
         assert first[group] is not second[group]
 
@@ -2923,7 +2970,8 @@ def test_the_key_is_joining_and_is_not_one_of_e2s() -> None:
 
 
 def test_the_new_setting_is_the_last_field_and_defaults_to_nobody() -> None:
-    assert [f.name for f in dataclasses.fields(Settings)][-1] == "joining"
+    names = [f.name for f in dataclasses.fields(Settings)]
+    assert names[names.index("joining") :] == ["joining", "heat"]  # plan K: heat after it
     assert Settings().joining == frozenset()
     assert Settings(joining=frozenset({"z1"})).joining == frozenset({"z1"})
     assert isinstance(Settings().joining, frozenset)
@@ -3186,3 +3234,345 @@ def test_a_switch_turned_while_the_form_is_open_and_the_save_after_it_agree() ->
     saved = merged(flow_copy, entry_options)
     assert saved[ALONE] == ["z1", "z2"]
     assert saved[JOINING] == ["z2"]
+
+
+# --- the heat sensor's page (plan K §6.2): the minutes and the pump ---------------------------
+#
+# Two fields on their own advanced page: ``overrun_min`` (minutes, stored as ``heat.overrun_s``)
+# and ``pump_entity`` (an entity id, stored as ``heat.pump_entity_id``). The pump is an entity,
+# not a number: an absent answer keeps what is stored, None removes it, a text is stored as given
+# and checked (``wrong_entity``, ``own_entity``).
+
+WRONG = OptionError.WRONG_ENTITY.value
+OWN = OptionError.OWN_ENTITY.value
+PUMP_ID = "binary_sensor.test_pump"
+OTHER_PUMP_ID = "switch.test_other_pump"
+MINUTES_SHOWN = ref_shown(MIN, HeatParams().overrun_s)
+"""The default minutes as the form shows them (read from the core, never a number here)."""
+
+
+def heat_opts(level: str = LEVEL_ADVANCED, **heat: Any) -> dict[str, Any]:
+    out: dict[str, Any] = {"level": level, "alone": []}
+    if heat:
+        out["heat"] = dict(heat)
+    return out
+
+
+def a_valid_minutes_value() -> float:
+    """Shown minutes that differ from the default and are inside the range."""
+    low, high = shown_range(ROW_FIELD_HEAT["overrun_min"]) or (0.0, 0.0)
+    return low if MINUTES_SHOWN != low else high
+
+
+ROW_FIELD_HEAT: dict[str, OptionField] = {item.key: item for item in FIELDS if item.group is HEAT}
+
+
+def test_the_heat_form_shows_the_defaults_and_no_pump() -> None:
+    assert form_values(ADV, HEATP) == {"overrun_min": MINUTES_SHOWN, "pump_entity": None}
+    assert form_values(CANON, HEATP) == {"overrun_min": MINUTES_SHOWN, "pump_entity": None}
+    assert [f.key for f in shown_fields(ADV, HEATP)] == HEAT_KEYS
+
+
+def test_a_stored_minutes_value_and_pump_show_as_stored() -> None:
+    options = heat_opts(overrun_s=600.0, pump_entity_id=PUMP_ID)
+    assert form_values(options, HEATP) == {"overrun_min": 10.0, "pump_entity": PUMP_ID}
+
+
+@pytest.mark.parametrize("level", [LEVEL_SIMPLE, "expert", None, 5], ids=repr)
+def test_the_heat_page_is_for_the_advanced_level_only(level: Any) -> None:
+    options = {"level": level, "alone": []}
+    assert shown_fields(options, HEATP) == ()
+    answers = {"overrun_min": 10, "pump_entity": PUMP_ID}
+    assert apply_form(options, HEATP, answers) == options
+    assert form_errors(options, HEATP, {"overrun_min": -5, "pump_entity": "sensor.x"}) == {}
+
+
+def test_a_minutes_answer_is_stored_in_seconds_and_nothing_else_with_it() -> None:
+    result = apply_form(ADV, HEATP, {"overrun_min": 10})
+    assert result == {**ADV, "heat": {"overrun_s": 600.0}}
+    assert "pump_entity_id" not in result["heat"]
+
+
+@pytest.mark.parametrize("shown", [0, 60, 0.5, 59.5], ids=repr)
+def test_the_ends_of_the_minutes_range_are_accepted(shown: float) -> None:
+    answers = {"overrun_min": shown}
+    assert form_errors(ADV, HEATP, answers) == {}
+    stored = apply_form(ADV, HEATP, answers)["heat"]["overrun_s"]
+    assert stored == shown * 60
+    assert heat_errors(HeatParams(overrun_s=stored)) == []
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [-1, -0.01, 61, 60.01, NAN, math.inf, -math.inf, "10", True, False, None, [], 10**400],
+    ids=[
+        "minus-1",
+        "minus-0.01",
+        "61",
+        "60.01",
+        "nan",
+        "inf",
+        "minus-inf",
+        "text",
+        "true",
+        "false",
+        "none",
+        "list",
+        "huge",
+    ],
+)
+def test_a_wrong_minutes_answer_is_out_of_range_and_nothing_crashes(bad: Any) -> None:
+    errors = form_errors(ADV, HEATP, {"overrun_min": bad})
+    assert errors == {"overrun_min": OOR}
+    assert error_values(ADV, HEATP, "overrun_min", OOR) == {"low": 0.0, "high": 60.0}
+
+
+def test_a_wrong_stored_minutes_value_is_named_by_all_errors() -> None:
+    for bad in (-1.0, 3601.0, NAN, "x", True):
+        assert all_errors({**ADV, "heat": {"overrun_s": bad}}) == {"overrun_min": OOR}
+
+
+@pytest.mark.parametrize("domain", PUMP_DOMAINS)
+def test_a_pump_of_each_domain_is_stored_as_given(domain: str) -> None:
+    pump = f"{domain}.test_pump"
+    assert form_errors(ADV, HEATP, {"pump_entity": pump}) == {}
+    assert apply_form(ADV, HEATP, {"pump_entity": pump}) == {
+        **ADV,
+        "heat": {"pump_entity_id": pump},
+    }
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "sensor.x",
+        "climate.x",
+        "binary_sensor.",
+        "0a1b2c3d4e5f60718293a4b5c6d7e8f9",
+        "",
+        ["switch.pump"],
+        5,
+        True,
+        False,
+        1.5,
+        NAN,
+        "switch.a switch.b",
+        "switch.a,switch.b",
+        "Switch.pump",
+        "switch.pump\n",
+        {"entity_id": "switch.pump"},
+    ],
+    ids=[
+        "sensor",
+        "climate",
+        "no-object",
+        "uuid",
+        "empty-text",
+        "list",
+        "number",
+        "true",
+        "false",
+        "float",
+        "nan",
+        "two-ids-space",
+        "two-ids-comma",
+        "upper-case",
+        "trailing-newline",
+        "dict",
+    ],
+)
+def test_a_wrong_pump_answer_is_wrong_entity_and_nothing_crashes(bad: Any) -> None:
+    errors = form_errors(ADV, HEATP, {"pump_entity": bad})
+    assert errors == {"pump_entity": WRONG}
+    assert error_values(ADV, HEATP, "pump_entity", WRONG) == {}
+
+
+def test_a_pump_that_is_one_of_the_plugins_own_entities_is_own_entity() -> None:
+    errors = form_errors(ADV, HEATP, {"pump_entity": PUMP_ID}, own_entities={PUMP_ID})
+    assert errors == {"pump_entity": OWN}
+    assert error_values(ADV, HEATP, "pump_entity", OWN) == {}
+    # not in the plugin's own: fine; and with no list given, nothing is own
+    assert form_errors(ADV, HEATP, {"pump_entity": OTHER_PUMP_ID}, own_entities={PUMP_ID}) == {}
+    assert form_errors(ADV, HEATP, {"pump_entity": PUMP_ID}) == {}
+
+
+def test_a_wrong_pump_beats_the_own_check_and_only_the_form_finds_own() -> None:
+    both = {"pump_entity": "sensor.x"}
+    assert form_errors(ADV, HEATP, both, own_entities={"sensor.x"}) == {"pump_entity": WRONG}
+    stored = heat_opts(pump_entity_id=PUMP_ID)
+    assert all_errors(stored) == {}  # no other check knows the plugin's entities
+    assert first_problem(stored) is None
+
+
+def test_a_pump_and_wrong_minutes_are_both_named() -> None:
+    answers = {"overrun_min": -1, "pump_entity": "sensor.x"}
+    assert form_errors(ADV, HEATP, answers) == {"overrun_min": OOR, "pump_entity": WRONG}
+
+
+def test_an_unchanged_heat_form_stores_nothing() -> None:
+    shown = form_values(ADV, HEATP)
+    answers = {key: value for key, value in shown.items() if value is not None}
+    assert apply_form(ADV, HEATP, answers) == ADV
+    assert apply_form(ADV, HEATP, {**answers, "pump_entity": None}) == ADV
+    assert apply_form(ADV, HEATP, {}) == ADV
+
+
+def test_a_minutes_answer_equal_to_the_default_removes_the_stored_one() -> None:
+    stored = heat_opts(overrun_s=a_valid_minutes_value() * 60)
+    assert apply_form(stored, HEATP, {"overrun_min": MINUTES_SHOWN}) == ADV
+
+
+def test_the_pump_answer_absent_keeps_none_removes_and_a_text_stores() -> None:
+    stored = heat_opts(overrun_s=600.0, pump_entity_id=PUMP_ID)
+    kept = apply_form(stored, HEATP, {"overrun_min": 10})
+    assert kept["heat"] == {"overrun_s": 600.0, "pump_entity_id": PUMP_ID}
+    kept = apply_form(stored, HEATP, {})
+    assert kept["heat"] == {"overrun_s": 600.0, "pump_entity_id": PUMP_ID}
+    removed = apply_form(stored, HEATP, {"overrun_min": 10, "pump_entity": None})
+    assert removed["heat"] == {"overrun_s": 600.0}
+    only = apply_form(heat_opts(pump_entity_id=PUMP_ID), HEATP, {"pump_entity": None})
+    assert only == ADV  # the group goes when it is empty
+    changed = apply_form(stored, HEATP, {"pump_entity": OTHER_PUMP_ID})
+    assert changed["heat"] == {"overrun_s": 600.0, "pump_entity_id": OTHER_PUMP_ID}
+
+
+def test_a_wrong_pump_is_stored_as_given_for_the_checks_to_name_never_converted() -> None:
+    for bad in (5, ["x"], True, "sensor.x"):
+        result = apply_form(ADV, HEATP, {"pump_entity": bad})
+        assert result["heat"]["pump_entity_id"] == bad
+        assert type(result["heat"]["pump_entity_id"]) is type(bad)
+
+
+def test_the_heat_form_leaves_every_other_key_alone() -> None:
+    options = {**rich_options(), JOINING: ["z2"]}
+    result = apply_form(options, HEATP, {"overrun_min": 10, "pump_entity": PUMP_ID})
+    assert result[JOINING] == ["z2"]
+    assert result["later_key"] == "x"
+    assert result["zone"] == options["zone"]
+    assert result["house"] == options["house"]
+    assert result[ALONE] == options[ALONE]
+
+
+def test_stored_wrong_heat_values_are_dropped_and_named_the_other_kept() -> None:
+    raw = heat_opts(overrun_s=NAN, pump_entity_id=PUMP_ID)
+    cleaned, problems = clean_options(raw)
+    assert cleaned == heat_opts(pump_entity_id=PUMP_ID)
+    assert problems == ("heat.overrun_s",)
+    raw = heat_opts(overrun_s=600.0, pump_entity_id="sensor.x")
+    cleaned, problems = clean_options(raw)
+    assert cleaned == heat_opts(overrun_s=600.0)
+    assert problems == ("heat.pump_entity_id",)
+    raw = heat_opts(overrun_s=-5.0, pump_entity_id=5)
+    cleaned, problems = clean_options(raw)
+    assert cleaned == ADV
+    assert set(problems) == {"heat.overrun_s", "heat.pump_entity_id"}
+
+
+@pytest.mark.parametrize("bad", [[], "x", None, 5, True, ("a",)], ids=repr)
+def test_a_heat_group_that_is_not_a_mapping_is_dropped_with_its_name(bad: Any) -> None:
+    assert clean_options({"level": "simple", "alone": [], "heat": bad}) == (CANON, ("heat",))
+    settings, problems = settings_from_options({"level": "simple", "alone": [], "heat": bad})
+    assert settings.heat == HeatParams()
+    assert problems == ("heat",)
+
+
+@pytest.mark.parametrize("bad", [[], "x", None, 5, True], ids=repr)
+def test_a_heat_group_that_is_not_a_mapping_makes_both_keys_wrong(bad: Any) -> None:
+    assert all_errors({**CANON, "heat": bad}) == {"overrun_min": OOR, "pump_entity": WRONG}
+
+
+def test_a_heat_value_equal_to_its_default_is_removed_without_a_problem() -> None:
+    raw = heat_opts(level=LEVEL_SIMPLE, overrun_s=HeatParams().overrun_s)
+    assert clean_options(raw) == (CANON, ())
+    assert clean_options({**CANON, "heat": {}}) == (CANON, ())
+
+
+def test_a_stored_pump_of_every_domain_is_kept() -> None:
+    for domain in PUMP_DOMAINS:
+        raw = heat_opts(pump_entity_id=f"{domain}.pump")
+        assert clean_options(raw) == (raw, ())
+
+
+def test_the_settings_carry_the_heat_values_the_runtime_runs_on() -> None:
+    settings, problems = settings_from_options(heat_opts(overrun_s=600.0, pump_entity_id=PUMP_ID))
+    assert problems == ()
+    assert settings.heat == HeatParams(overrun_s=600.0, pump_entity_id=PUMP_ID)
+    settings, problems = settings_from_options(heat_opts(overrun_s=NAN, pump_entity_id=PUMP_ID))
+    assert problems == ("heat.overrun_s",)
+    assert settings.heat == HeatParams(pump_entity_id=PUMP_ID)
+    settings, problems = settings_from_options(heat_opts(overrun_s=600.0, pump_entity_id="x.y"))
+    assert problems == ("heat.pump_entity_id",)
+    assert settings.heat == HeatParams(overrun_s=600.0)
+    assert settings_from_options({}) == (Settings(), ())
+
+
+def test_an_error_on_the_heat_page_opens_that_page_at_the_advanced_level() -> None:
+    assert first_problem(heat_opts(overrun_s=NAN)) == (HEATP, {"overrun_min": OOR})
+    assert first_problem(heat_opts(pump_entity_id="sensor.x")) == (HEATP, {"pump_entity": WRONG})
+
+
+def test_a_heat_error_at_the_simple_level_goes_to_general_never_to_a_hidden_step() -> None:
+    options = {**CANON, "heat": {"overrun_s": NAN}}
+    assert first_problem(options) == (Step.GENERAL, {LEVEL: OptionError.HIDDEN_CONFLICT.value})
+
+
+def test_restoring_resets_the_minutes_and_keeps_the_pump() -> None:
+    options = {**rich_options(), "heat": {"overrun_s": 600.0, "pump_entity_id": PUMP_ID}}
+    for restored in (
+        restore_advanced(options),
+        apply_form(options, Step.GENERAL, {LEVEL: LEVEL_ADVANCED, RESTORE: True}),
+    ):
+        assert restored["heat"] == {"pump_entity_id": PUMP_ID}
+        assert restored[ALONE] == []
+        assert "zone" not in restored or "opening_s" not in restored["zone"]
+    only_minutes = heat_opts(overrun_s=600.0)
+    assert "heat" not in restore_advanced(only_minutes)
+    assert restore_advanced(restore_advanced(options)) == restore_advanced(options)
+
+
+def test_a_stored_pump_alone_is_no_hidden_setting_but_stored_minutes_are() -> None:
+    assert advanced_stored(heat_opts(pump_entity_id=PUMP_ID)) is False
+    assert advanced_stored(heat_opts(overrun_s=600.0)) is True
+    assert advanced_stored(heat_opts(overrun_s=600.0, pump_entity_id=PUMP_ID)) is True
+    restored = restore_advanced(heat_opts(overrun_s=600.0, pump_entity_id=PUMP_ID))
+    assert advanced_stored(restored) is False  # the menu never names what a restore cannot remove
+    assert restored["heat"] == {"pump_entity_id": PUMP_ID}
+
+
+def test_restoring_a_pump_alone_changes_nothing_and_the_simple_level_hides_it_not() -> None:
+    options = heat_opts(pump_entity_id=PUMP_ID)
+    assert restore_advanced(options) == options
+    simple = heat_opts(level=LEVEL_SIMPLE, pump_entity_id=PUMP_ID)
+    assert simple["heat"] == {"pump_entity_id": PUMP_ID}
+    assert settings_from_options(simple)[0].heat.pump_entity_id == PUMP_ID
+
+
+def test_the_revision_changes_with_each_heat_value() -> None:
+    from custom_components.vtherm_fine_grained_demand.options import revision
+
+    base = revision(ADV)
+    minutes = revision(heat_opts(overrun_s=600.0))
+    pump = revision(heat_opts(pump_entity_id=PUMP_ID))
+    other_pump = revision(heat_opts(pump_entity_id=OTHER_PUMP_ID))
+    both = revision(heat_opts(overrun_s=600.0, pump_entity_id=PUMP_ID))
+    assert len({base, minutes, pump, other_pump, both}) == 5
+    assert revision(heat_opts(overrun_s=600.0)) == minutes  # the same settings, the same revision
+    assert revision({**ADV, "heat": {}}) == base  # an empty group is none
+    assert revision(heat_opts(overrun_s=HeatParams().overrun_s)) == base
+
+
+def test_save_and_finish_takes_the_heat_group_from_the_flow_like_zone_and_house() -> None:
+    flow = {"level": LEVEL_ADVANCED, "alone": [], "heat": {"pump_entity_id": PUMP_ID}}
+    current = {"level": LEVEL_ADVANCED, "alone": [], "heat": {"overrun_s": 600.0}, JOINING: ["z2"]}
+    result = merged(flow, current)
+    assert result["heat"] == {"pump_entity_id": PUMP_ID}
+    assert result[JOINING] == ["z2"]
+    assert "heat" not in merged({"level": LEVEL_ADVANCED, "alone": []}, current)
+
+
+def test_the_heat_form_never_touches_the_zones_switched_off() -> None:
+    options = {**CANON, JOINING: ["z2"]}
+    adv = {**options, "level": LEVEL_ADVANCED}
+    assert apply_form(adv, HEATP, {"overrun_min": 10})[JOINING] == ["z2"]
+    assert apply_form(adv, HEATP, {JOINING: ["z9"]})[JOINING] == ["z2"]
+    assert joining_of(apply_form(adv, HEATP, {"pump_entity": PUMP_ID})) == frozenset({"z2"})

@@ -22,6 +22,7 @@ import pytest
 from custom_components.vtherm_fine_grained_demand import repairs as repairs_module
 from custom_components.vtherm_fine_grained_demand.config_flow import MenuState, VtCheck, ZonesNote
 from custom_components.vtherm_fine_grained_demand.core.compare import Agreement
+from custom_components.vtherm_fine_grained_demand.core.heat import HeatReason, Pump
 from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome, Role
 from custom_components.vtherm_fine_grained_demand.core.never import NeverCall
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
@@ -105,6 +106,7 @@ STEPS_WITH_FIELDS = [
     Step.WHEN,
     Step.ADVANCED_REQUESTS,
     Step.ADVANCED_CALL,
+    Step.ADVANCED_HEAT,  # plan K: the heat sensor's page, last
 ]
 SHARED_STEPS = [*(step.value for step in STEPS_WITH_FIELDS), "advanced"]
 """The steps both flows have (the main menus differ: ``menu`` against ``init``)."""
@@ -112,8 +114,9 @@ MAIN_MENU = {
     "config": ("menu", {"general", "general_hidden", "when", "advanced", "finish", "incomplete"}),
     "options": ("init", {"general", "general_hidden", "when", "advanced", "save"}),
 }
-SUB_MENU = {"advanced_requests", "advanced_call", "zones", "back"}
-"""The Advanced sub-menu (J.4): small zones moved in, the stale page is gone."""
+SUB_MENU = {"advanced_requests", "advanced_call", "zones", "advanced_heat", "back"}
+"""The Advanced sub-menu (J.4): small zones moved in, the stale page is gone; plan K adds the heat
+sensor's page."""
 
 
 def step_fields(step: Step) -> set[str]:
@@ -241,6 +244,19 @@ def test_the_menus_items_are_exactly_the_plans(kind: str) -> None:
     sub = text_at(kind, "step", "advanced", "menu_options")
     assert set(sub) == SUB_MENU
     assert all(isinstance(text, str) and text.strip() for text in sub.values())
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_heat_page_has_no_section_and_its_menu_item_names_its_title(kind: str) -> None:
+    """Plan K §7: two fields on a page of their own, no section; the sub-menu's item says what
+    the page's title says, so the user finds the page by the name."""
+    assert step_sections(Step.ADVANCED_HEAT) == {}
+    assert step_fields(Step.ADVANCED_HEAT) == {"overrun_min", "pump_entity"}
+    node = text_at(kind, "step", "advanced_heat")
+    assert "sections" not in node
+    item = text_at(kind, "step", "advanced", "menu_options", "advanced_heat")
+    assert item == node["title"]
+    assert item.strip()
 
 
 @pytest.mark.parametrize(
@@ -409,6 +425,10 @@ ZONE_STATES: dict[str, set[str] | None] = {
 }
 ATTRIBUTES_OF: dict[tuple[str, str], dict[str, set[str] | None]] = {
     ("binary_sensor", "heat_call"): HEAT_CALL_STATES,
+    ("binary_sensor", "heat_unavailable"): {
+        "reason": values(HeatReason),  # plan K: why the sensor is what it is
+        "pump": values(Pump),
+    },
     ("sensor", "vt_agreement"): {"since": None},
     ("sensor", "needless_call_time"): {"spells": None, "counted_since": None},
     ("sensor", "zone_waiting_time"): {"spells": None, "counted_since": None},
@@ -416,6 +436,7 @@ ATTRIBUTES_OF: dict[tuple[str, str], dict[str, set[str] | None]] = {
 }
 STATES_OF: dict[tuple[str, str], set[str]] = {
     ("binary_sensor", "heat_call"): {"on", "off"},
+    ("binary_sensor", "heat_unavailable"): {"on", "off"},
     ("sensor", "vt_agreement"): values(Agreement),
     ("sensor", "zone_request"): values(ZoneRequest),
 }
@@ -433,7 +454,7 @@ def test_the_entity_tree_holds_exactly_the_entities_of_the_plan() -> None:
     tree = SOURCE.get("entity")
     assert isinstance(tree, dict)
     assert set(tree) == {"binary_sensor", "sensor", "switch"}
-    assert set(tree["binary_sensor"]) == {"heat_call"}
+    assert set(tree["binary_sensor"]) == {"heat_call", "heat_unavailable"}
     assert set(tree["switch"]) == {"zone_may_call"}
     assert set(tree["sensor"]) == {
         "vt_agreement",
@@ -642,6 +663,217 @@ def test_the_texts_of_item_i_say_what_the_plan_says(language: str, path: tuple[s
     assert path_text(language, *path) == ITEM_I_TEXTS[path][language]
 
 
+HEAT_UNAVAILABLE = ("entity", "binary_sensor", "heat_unavailable")
+HEAT_PAGE = ("step", "advanced_heat")
+ITEM_K_TEXTS: dict[tuple[str, ...], dict[str, str]] = {
+    (*HEAT_UNAVAILABLE, "name"): {
+        "en.json": "Heat unavailable",
+        "pl.json": "Brak ciepła z kotła",
+    },
+    (*HEAT_UNAVAILABLE, "state", "on"): {
+        "en.json": "No heat from the boiler",
+        "pl.json": "Brak ciepła",
+    },
+    (*HEAT_UNAVAILABLE, "state", "off"): {
+        "en.json": "Heat available",
+        "pl.json": "Ciepło dostępne",
+    },
+    (*HEAT_UNAVAILABLE, "state_attributes", "reason", "name"): {
+        "en.json": "Why",
+        "pl.json": "Dlaczego",
+    },
+    (*HEAT_UNAVAILABLE, "state_attributes", "reason", "state", "boiler_on"): {
+        "en.json": "Versatile Thermostat has switched the boiler on",
+        "pl.json": "Versatile Thermostat włączył kocioł",
+    },
+    (*HEAT_UNAVAILABLE, "state_attributes", "reason", "state", "overrun"): {
+        "en.json": "The boiler is off, the water still heats",
+        "pl.json": "Kocioł wyłączony, woda jeszcze grzeje",
+    },
+    (*HEAT_UNAVAILABLE, "state_attributes", "reason", "state", "pump_running"): {
+        "en.json": "The boiler is off, its pump still runs",
+        "pl.json": "Kocioł wyłączony, pompa jeszcze pracuje",
+    },
+    (*HEAT_UNAVAILABLE, "state_attributes", "reason", "state", "minutes_over"): {
+        "en.json": "The boiler is off and the set minutes are over",
+        "pl.json": "Kocioł wyłączony, ustawione minuty minęły",
+    },
+    (*HEAT_UNAVAILABLE, "state_attributes", "reason", "state", "pump_stopped"): {
+        "en.json": "The boiler is off and its pump has stopped",
+        "pl.json": "Kocioł wyłączony, pompa stanęła",
+    },
+    (*HEAT_UNAVAILABLE, "state_attributes", "reason", "state", "pump_too_long"): {
+        "en.json": "The boiler has been off for long, though its pump still runs",
+        "pl.json": "Kocioł od dawna wyłączony, choć pompa wciąż pracuje",
+    },
+    (*HEAT_UNAVAILABLE, "state_attributes", "reason", "state", "not_known"): {
+        "en.json": (
+            "Versatile Thermostat does not ask the plugin, or the boiler's state is not known"
+        ),
+        "pl.json": "Versatile Thermostat nie pyta wtyczki albo stan kotła nie jest znany",
+    },
+    (*HEAT_UNAVAILABLE, "state_attributes", "pump", "name"): {
+        "en.json": "The boiler's pump",
+        "pl.json": "Pompa kotła",
+    },
+    (*HEAT_UNAVAILABLE, "state_attributes", "pump", "state", "running"): {
+        "en.json": "Running",
+        "pl.json": "Pracuje",
+    },
+    (*HEAT_UNAVAILABLE, "state_attributes", "pump", "state", "stopped"): {
+        "en.json": "Stopped",
+        "pl.json": "Stoi",
+    },
+    (*HEAT_UNAVAILABLE, "state_attributes", "pump", "state", "unreadable"): {
+        "en.json": "Cannot be read",
+        "pl.json": "Nie da się odczytać",
+    },
+    (*HEAT_UNAVAILABLE, "state_attributes", "pump", "state", "not_set"): {
+        "en.json": "Not chosen",
+        "pl.json": "Nie wybrano",
+    },
+}
+"""Each text of plan K's §7 table, as the plan words it (the heat page's own are below)."""
+HEAT_PAGE_TEXTS: dict[tuple[str, ...], dict[str, str]] = {
+    ("title",): {"en.json": "Heat unavailable sensor", "pl.json": "Czujnik braku ciepła"},
+    ("description",): {
+        "en.json": (
+            "A sensor that is on while the radiators get no heat from the boiler. By itself it "
+            "changes nothing in the heating. A regulator that uses it may ask for heat later. In "
+            "SmartPI choose it in the field **Heating unavailable entity**. If anything besides "
+            "Versatile Thermostat switches the boiler on, do not give this sensor to SmartPI."
+        ),
+        "pl.json": (
+            "Czujnik jest włączony, gdy grzejniki nie dostają ciepła z kotła. Sam niczego nie "
+            "zmienia w grzaniu. Regulator, który z niego korzysta, może później poprosić o "
+            "ciepło. W SmartPI wybierz go w polu **Heating unavailable entity**. Jeśli kocioł "
+            "włącza coś jeszcze poza Versatile Thermostat, nie podawaj tego czujnika w SmartPI."
+        ),
+    },
+    ("data", "overrun_min"): {
+        "en.json": "How many minutes the water still heats after the boiler stops",
+        "pl.json": "Ile minut po zatrzymaniu kotła woda jeszcze grzeje",
+    },
+    ("data_description", "overrun_min"): {
+        "en.json": (
+            "Counted from the moment Versatile Thermostat switches the boiler off. If you choose "
+            "the pump's entity below, the minutes count only when the pump is not running then, "
+            "or cannot be read."
+        ),
+        "pl.json": (
+            "Liczone od chwili, gdy Versatile Thermostat wyłączy kocioł. Jeśli niżej wybierzesz "
+            "encję pompy, minuty liczą się tylko wtedy, gdy pompa wtedy nie pracuje albo nie da "
+            "się jej odczytać."
+        ),
+    },
+    ("data", "pump_entity"): {
+        "en.json": "The boiler pump's entity (optional)",
+        "pl.json": "Encja pompy kotła (opcjonalnie)",
+    },
+    ("data_description", "pump_entity"): {
+        "en.json": (
+            "It must be on whenever the pump runs: while the boiler heats and for the minutes "
+            "the pump runs on afterwards. When the pump stops after heating, the heat has ended. "
+            "A pump that never stops counts for an hour at most. Empty: the minutes count."
+        ),
+        "pl.json": (
+            "Ma być włączona zawsze, gdy pompa pracuje: gdy kocioł grzeje i jeszcze przez te "
+            "minuty po jego wyłączeniu. Gdy pompa po grzaniu stanie, ciepło się skończyło. "
+            "Pompa, która nigdy nie staje, liczy się najwyżej godzinę. Puste: liczą się minuty."
+        ),
+    },
+}
+"""The heat page's texts of the plan's §7, the same in the configuration and the options flow."""
+ERROR_TEXTS: dict[str, dict[str, str]] = {
+    "wrong_entity": {
+        "en.json": (
+            "“{field}”: choose an entity that is on or off: a binary sensor, a toggle helper or "
+            "a switch."
+        ),
+        "pl.json": (
+            "„{field}”: wybierz encję, która jest włączona albo wyłączona: czujnik binarny, "
+            "pomocnik typu przełącznik albo encja przełącznika."
+        ),
+    },
+    "own_entity": {
+        "en.json": "“{field}”: this entity belongs to this plugin. Choose the pump's own.",
+        "pl.json": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy.",
+    },
+}
+RESTORE_TAIL = {
+    "en.json": "The boiler pump's entity stays.",
+    "pl.json": "Encja pompy kotła zostaje.",
+}
+"""The restore button's description ends with the pump's sentence (plan §7: "the present text,
+then")."""
+
+
+@pytest.mark.parametrize("path", sorted(ITEM_K_TEXTS))
+@pytest.mark.parametrize("language", ["en.json", "pl.json"])
+def test_the_entity_texts_of_item_k_say_what_the_plan_says(
+    language: str, path: tuple[str, ...]
+) -> None:
+    assert path_text(language, *path) == ITEM_K_TEXTS[path][language]
+
+
+@pytest.mark.parametrize("path", sorted(HEAT_PAGE_TEXTS))
+@pytest.mark.parametrize("flow", ["config", "options"])
+@pytest.mark.parametrize("language", ["en.json", "pl.json"])
+def test_the_heat_page_says_what_the_plan_says_in_both_flows(
+    language: str, flow: str, path: tuple[str, ...]
+) -> None:
+    assert path_text(language, flow, *HEAT_PAGE, *path) == HEAT_PAGE_TEXTS[path][language]
+
+
+@pytest.mark.parametrize("code", sorted(ERROR_TEXTS))
+@pytest.mark.parametrize("flow", ["config", "options"])
+@pytest.mark.parametrize("language", ["en.json", "pl.json"])
+def test_the_two_new_errors_say_what_the_plan_says(language: str, flow: str, code: str) -> None:
+    assert path_text(language, flow, "error", code) == ERROR_TEXTS[code][language]
+    assert placeholders(ERROR_TEXTS[code][language]) == {"field"}
+
+
+@pytest.mark.parametrize("flow", ["config", "options"])
+@pytest.mark.parametrize("language", ["en.json", "pl.json"])
+def test_the_restore_button_says_the_pump_stays(language: str, flow: str) -> None:
+    text = path_text(language, flow, "step", "general", "data_description", "restore_defaults")
+    assert text.endswith(RESTORE_TAIL[language])
+    assert len(text) > len(RESTORE_TAIL[language]) + 40  # the present text is still there
+
+
+@pytest.mark.parametrize("flow", ["config", "options"])
+def test_the_heat_pages_texts_name_smartpi_with_the_field_in_bold_and_no_quote(flow: str) -> None:
+    """Plan §7: a quoted name must be a label, and SmartPI's field is none of ours, so it stands in
+    bold, unquoted — in both languages the same field name, SmartPI's own."""
+    for language in ("en.json", "pl.json"):
+        text = path_text(language, flow, *HEAT_PAGE, "description")
+        assert "**Heating unavailable entity**" in text, language
+        assert "SmartPI" in text, language
+        assert "“Heating unavailable entity”" not in text, language
+        assert "„Heating unavailable entity”" not in text, language
+
+
+@pytest.mark.parametrize("language", ["en.json", "pl.json"])
+def test_the_dashboard_says_where_a_read_only_setting_is_changed(language: str) -> None:
+    """Plan §7: ``dashboard.settings.read_only`` is longer; the pump's entity is shown but cannot
+    be changed there, and the text tells where it can. Both languages hold the same keys."""
+    path = TRANSLATIONS.parents[2] / "frontend" / "translations" / language
+    data = json.loads(path.read_text(encoding="utf-8"))
+    english = json.loads((path.parent / "en.json").read_text(encoding="utf-8"))
+    assert set(flatten(data)) == set(flatten(english))
+    text = data["dashboard"]["settings"]["read_only"]
+    expected = {
+        "en.json": (
+            "This setting cannot be changed here. Change it in the plugin's options in Home "
+            "Assistant."
+        ),
+        "pl.json": (
+            "Tego ustawienia nie można tu zmienić. Zmienisz je w opcjach wtyczki w Home Assistant."
+        ),
+    }
+    assert text == expected[language]
+
+
 @pytest.mark.parametrize(
     ("language", "start", "end"),
     [
@@ -733,6 +965,7 @@ def test_no_visible_text_promises_a_cold_zone_switched_off_starts_the_boiler() -
 ICONS = TRANSLATIONS.parent / "icons.json"
 STATE_ICONS: dict[tuple[str, str], set[str]] = {
     ("binary_sensor", "heat_call"): {"on", "off"},
+    ("binary_sensor", "heat_unavailable"): {"on", "off"},
     ("sensor", "vt_agreement"): values(Agreement),
     ("sensor", "zone_request"): values(ZoneRequest),
 }
@@ -768,6 +1001,9 @@ def test_the_icons_of_the_plan() -> None:
     heat = tree["binary_sensor"]["heat_call"]
     assert heat["default"] == "mdi:fire"
     assert heat["state"]["off"] == "mdi:fire-off"
+    unavailable = tree["binary_sensor"]["heat_unavailable"]
+    assert unavailable["default"] == "mdi:radiator-off"  # no heat is the sensor's "on"
+    assert unavailable["state"] == {"off": "mdi:radiator"}
     agreement = tree["sensor"]["vt_agreement"]
     assert agreement["default"] == "mdi:scale-balance"
     assert agreement["state"][Agreement.NEEDLESS_CALL.value] == "mdi:fire-alert"
@@ -975,7 +1211,7 @@ def test_the_thresholds_button_says_what_it_does_and_what_it_risks() -> None:
 def test_no_text_is_left_for_the_boiler_pick() -> None:
     """The pick of the boiler is gone: no repair, no flow, no error, no abort, no field."""
     text = json.dumps(SOURCE).lower()
-    for gone in ("boiler_missing", "own_entity", "vt_sensor", "not_there", "boiler_entity_id"):
+    for gone in ("boiler_missing", "vt_sensor", "not_there", "boiler_entity_id"):  # own_entity: K
         assert gone not in text, gone
     assert "boiler_found" in text  # ... but the check line "found, with both commands" stays
 

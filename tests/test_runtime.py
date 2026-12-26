@@ -62,6 +62,7 @@ from custom_components.vtherm_fine_grained_demand.core.house import (
 from custom_components.vtherm_fine_grained_demand.core.params import (
     NO_SAFETY_DELAY_S,
     CheckParams,
+    HeatParams,
     HouseParams,
     ZoneParams,
 )
@@ -394,12 +395,15 @@ def test_settings_default_to_the_cores_defaults() -> None:
     assert settings.checks == CheckParams()
     assert not hasattr(settings, "reading")
     assert settings.alone == frozenset()
+    assert settings.heat == HeatParams()  # plan K: the sensor's two settings
 
 
 def test_there_is_no_mode_and_no_boiler_pick_in_the_settings() -> None:
     """D-7 and D-4: the plugin controls once set up; no entity's state is read for the boiler."""
     names = {f.name for f in fields(Settings)}
-    assert names == {"zone", "house", "checks", "alone", "joining"}  # plan J.1: no "reading"
+    # plan J.1: no "reading"; plan K: "heat", the last field
+    assert names == {"zone", "house", "checks", "alone", "joining", "heat"}
+    assert [f.name for f in fields(Settings)][-1] == "heat"
     assert not hasattr(Settings(), "control")
 
 
@@ -4517,3 +4521,223 @@ async def test_a_relay_zone_calls_only_if_it_stays_on_longer_than_the_opening_de
     await home.advance(30)
     assert (True in home.boiler.commands) is calls
     assert runtime.failed is False
+
+
+# --- what the heat sensor reads of the runtime (plan K §5) -------------------------------------
+
+
+async def test_the_runtimes_clock_and_vts_delay_are_public(home: Home) -> None:
+    runtime = home.make()
+    assert runtime.now() == home.clock.now
+    assert runtime.vt_delay_s is None  # nothing read yet
+    home.clock.advance(12.5)
+    assert runtime.now() == home.clock.now
+    await runtime.async_stop()
+
+
+async def test_a_clock_that_fails_gives_no_time_and_no_crash(home: Home) -> None:
+    def broken() -> float:
+        raise RuntimeError("no clock")
+
+    runtime = FgdRuntime(home.hass, home.entry, None, clock=broken)
+    assert runtime.now() is None
+    await runtime.async_stop()
+
+
+@pytest.mark.parametrize(
+    ("delay", "known"), [(0, 0.0), (60, 60.0), (ABSENT, None), ("x", None)], ids=str
+)
+async def test_vts_delay_is_what_the_last_evaluation_read(
+    home: Home, delay: Any, known: float | None
+) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.infos(**{DELAY_KEY: delay})
+    if delay is ABSENT:
+        for fake in home.fakes.values():
+            fake.entry_infos = central_infos(delay=ABSENT, safety_delay_min=SAFETY_DELAY_MIN)
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(60)
+    assert runtime.vt_delay_s == known
+
+
+async def test_a_listener_of_questions_gets_each_one_in_order_and_never_inline(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = home.make()
+    await runtime.async_start()
+    first: list[Any] = []
+    second: list[Any] = []
+    inside: list[bool] = []
+
+    def hear(into: list[Any]) -> Callable[[Any], None]:
+        def listener(ask: Any) -> None:
+            inside.append(bool(getattr(home.boiler, "_in_answer", False)))
+            into.append(ask)
+
+        return listener
+
+    assert runtime.async_add_ask_listener(hear(first)) is not None
+    assert runtime.async_add_ask_listener(hear(second)) is not None
+    runtime.start_decider()
+    await home.hass.async_block_till_done()
+    await home.advance(SETTLED_S)
+    await flip(home, runtime, False)
+    await flip(home, runtime, True)
+    await home.advance(SETTLED_S)
+    asked = asks_of(home)
+    assert len(asked) >= 3
+    assert [a.answer for a in first] == [a.answer for a in asked]  # every question, in order
+    assert [a.boiler_on for a in first] == [a.is_on for a in asked]
+    assert second == first
+    assert inside
+    assert not any(inside)  # never from inside VT's question
+    times = [a.at for a in first]
+    assert times == sorted(times)
+
+
+async def test_a_listener_is_scheduled_after_the_question_not_run_in_it(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1", **NO_ASK)
+    home.link("z1")
+    runtime = home.make()
+    await runtime.async_start()
+    runtime.start_decider()
+    await home.hass.async_block_till_done()
+    heard: list[Any] = []
+    assert runtime.async_add_ask_listener(heard.append) is not None
+    home.boiler.decide()  # VT asks, synchronously
+    assert heard == []  # the listener waits for the loop's next turn
+    await home.hass.async_block_till_done()
+    assert len(heard) == 1
+    assert heard[0].answer is False
+
+
+async def test_a_removed_listener_hears_nothing_more(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    heard: list[Any] = []
+    remove = runtime.async_add_ask_listener(heard.append)
+    assert remove is not None
+    home.boiler.decide()
+    await home.hass.async_block_till_done()
+    assert len(heard) == 1
+    remove()
+    remove()  # twice is harmless
+    home.boiler.decide()
+    await home.hass.async_block_till_done()
+    assert len(heard) == 1
+
+
+async def test_a_listener_removed_in_the_turn_of_a_question_is_told_nothing(home: Home) -> None:
+    """The question is scheduled for the listener; it is removed before the loop's next turn:
+    it hears nothing of that question, and another listener still does."""
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    gone: list[Any] = []
+    stays: list[Any] = []
+    remove = runtime.async_add_ask_listener(gone.append)
+    assert remove is not None
+    assert runtime.async_add_ask_listener(stays.append) is not None
+    home.boiler.decide()  # scheduled, not yet told
+    remove()
+    await home.hass.async_block_till_done()
+    assert gone == []
+    assert len(stays) == 1
+
+
+async def test_a_stopped_runtime_takes_no_listener_and_tells_none(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    heard: list[Any] = []
+    assert runtime.async_add_ask_listener(heard.append) is not None
+    await runtime.async_stop()
+    assert runtime.async_add_ask_listener(heard.append) is None
+    home.boiler.decide()
+    await home.hass.async_block_till_done()
+    assert heard == []
+
+
+async def test_a_question_that_is_in_flight_when_the_runtime_stops_is_not_told(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    heard: list[Any] = []
+    assert runtime.async_add_ask_listener(heard.append) is not None
+    home.boiler.decide()  # scheduled, not yet told
+    await runtime.async_stop()
+    await home.hass.async_block_till_done()
+    assert heard == []
+
+
+async def test_a_listener_that_raises_leaves_the_answer_and_the_other_listeners(
+    home: Home,
+) -> None:
+    """Negative: whatever a listener does, VT gets its answer, the runtime goes on and the next
+    question is told to the others."""
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    heard: list[Any] = []
+
+    def broken(_ask: Any) -> None:
+        raise RuntimeError("listener")
+
+    assert runtime.async_add_ask_listener(broken) is not None
+    assert runtime.async_add_ask_listener(heard.append) is not None
+    with loop_errors(home.hass):
+        home.boiler.decide()
+        await home.hass.async_block_till_done()
+        home.boiler.decide()
+        await home.hass.async_block_till_done()
+    assert len(heard) == 2
+    assert asks_of(home)[-1].answer is True
+    assert runtime.failed is False
+    assert runtime.command is True
+
+
+async def test_a_listener_changes_no_request_no_command_and_no_answer(home: Home) -> None:
+    """The same heating cycle twice, the second with listeners: VT is asked, answered and
+    commanded the same, and the plugin makes the same requests."""
+    runtime = await house(home, False, thresholds=False)
+    await home.advance(300)
+
+    async def cycle() -> dict[str, Any]:
+        base = (len(requests(home)), len(home.boiler.commands), len(home.boiler.trace))
+        base_asks = len(asks_of(home))
+        await flip(home, runtime, True)
+        await home.advance(600)
+        await flip(home, runtime, False)
+        await home.advance(600)
+        return {
+            "requests": len(requests(home)) - base[0],
+            "commands": home.boiler.commands[base[1] :],
+            "trace": home.boiler.trace[base[2] :],
+            "answers": [a.answer for a in asks_of(home)[base_asks:]],
+            "is_on": [a.is_on for a in asks_of(home)[base_asks:]],
+        }
+
+    without = await cycle()
+    heard: list[Any] = []
+    assert runtime.async_add_ask_listener(heard.append) is not None
+    assert runtime.async_add_ask_listener(lambda _ask: None) is not None
+    with_listeners = await cycle()
+    assert with_listeners == without
+    assert without["commands"] == [True, False]
+    assert len(heard) == len(with_listeners["answers"])
+    assert home.api is not None
+    assert home.api.requested_in_answer == 0

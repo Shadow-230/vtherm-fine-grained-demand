@@ -41,7 +41,14 @@ from custom_components.vtherm_fine_grained_demand.config_flow import (
     ZonesNote,
 )
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.params import HouseParams, ZoneParams
+from custom_components.vtherm_fine_grained_demand.core.heat import Pump
+from custom_components.vtherm_fine_grained_demand.core.params import (
+    PUMP_DOMAINS,
+    HeatParams,
+    HouseParams,
+    ZoneParams,
+)
+from custom_components.vtherm_fine_grained_demand.heat import HEAT_KEY
 from custom_components.vtherm_fine_grained_demand.options import (
     ALONE,
     LEVEL,
@@ -69,10 +76,12 @@ from tests.flows import (
     menu_label,
     patch_everywhere,
     pick,
+    sections_of,
     select_options,
     selector_config,
     selector_text,
     send,
+    shown_of,
     suggested_of,
     vt_entries_unreadable,
     vt_house,
@@ -95,8 +104,11 @@ SETTINGS_WARNING = "Some settings could not be used and are back at their defaul
 NOT_BELOW = OptionError.NOT_BELOW_ON.value
 NOT_ABOVE = OptionError.NOT_ABOVE_REACHED.value
 SIMPLE_MENU = ["general", "when"]
-ADVANCED_PARTS = ["advanced_requests", "advanced_call", "zones"]
+ADVANCED_PARTS = ["advanced_requests", "advanced_call", "zones", "advanced_heat"]
 SUB_MENU = [*ADVANCED_PARTS, "back"]
+PUMP = "switch.pump"
+"""A pump's entity as the owner would choose it (a generic id: the form never checks that it
+exists)."""
 CANON: dict[str, Any] = {"level": "simple", "alone": []}
 CANON_ADVANCED: dict[str, Any] = {"level": "advanced", "alone": []}
 TOTALS = {"run_s": 100.0, "asked_s": 50.0, "no_rule_s": 7.0, "unopened_s": 3.0}
@@ -365,8 +377,9 @@ async def test_the_simple_level_with_a_stored_advanced_value_says_so_and_opens_g
         {"house": {"power_on_w": 3000.0, "power_off_w": 2100.0}},
         {"zone": {"reached_k": 0.1}},
         {"alone": ["z1"]},
+        {"heat": {"overrun_s": 600.0}},
     ],
-    ids=["power-pair", "end-of-requests", "small-zone"],
+    ids=["power-pair", "end-of-requests", "small-zone", "heat-minutes"],
 )
 async def test_every_advanced_value_stored_at_the_simple_level_says_so(
     hass: HomeAssistant, stored: dict[str, Any]
@@ -695,6 +708,7 @@ async def test_a_restore_that_clashes_with_when_to_heat_is_refused_on_the_box(
     patched = {
         Group.ZONE: replace(ZoneParams(), reached_k=0.45),
         Group.HOUSE: HouseParams(),
+        Group.HEAT: HeatParams(),
     }
     monkeypatch.setattr(options_module, "defaults", lambda: dict(patched))
     menu = await open_init(hass, entry)
@@ -820,6 +834,9 @@ async def test_at_the_advanced_level_the_replaced_line_names_every_part_once_adv
         ("simple", {"alone": "z1"}, "general"),
         ("advanced", {"house": {"power_off_w": 2000.0}}, "advanced"),
         ("simple", {"zone": {"wait_s": 1.0}}, "when"),
+        ("advanced", {"heat": {"overrun_s": 4000.0}}, "advanced"),
+        ("simple", {"heat": {"overrun_s": 4000.0}}, "general"),
+        ("advanced", {"heat": {"pump_entity_id": "sensor.pump"}}, "advanced"),
     ],
     ids=lambda value: str(value) if not isinstance(value, dict) else "-".join(value),
 )
@@ -896,6 +913,14 @@ HAND_EDITS: list[Any] = [
     {"zone": {"nope": 1, "wait_min": 10}},
     {"level": "advanced", "zone": {"reached_k": 0.2, "partial_on_k": 0.2}},
     {"level": "advanced", "house": {"power_off_w": 2000.0, "call_on": 2.5}},
+    {"heat": "x"},
+    {"heat": []},
+    {"heat": {"overrun_s": math.nan, "pump_entity_id": 5}},
+    {"heat": {"overrun_s": 4000.0, "pump_entity_id": "sensor.pump"}},
+    {"heat": {"overrun_s": -1.0, "pump_entity_id": "switch.a switch.b"}},
+    {"heat": {"overrun_s": "300", "pump_entity_id": ["switch.pump"]}},
+    {"level": "advanced", "heat": {"overrun_s": math.inf, "pump_entity_id": True}},
+    {"level": "advanced", "heat": {"pump_entity_id": "switch.pump_", "nope": 1}},
 ]
 HAND_IDS = [f"hand-{i}" for i in range(len(HAND_EDITS))]
 
@@ -909,6 +934,7 @@ async def test_whatever_is_stored_the_menu_opens_the_forms_show_valid_values_and
     entry = await set_up(hass, raw)
     settings = runtime_of(entry).settings
     assert settings.zone.weight == ZoneParams().weight
+    assert settings.heat == HeatParams()  # every wrong heat value above is dropped, none judged
     menu = await open_init(hass, entry)
     for part in ("general", "when"):
         form = await pick(manager_of(hass), menu, item(menu, part))
@@ -927,6 +953,362 @@ async def test_whatever_is_stored_the_menu_opens_the_forms_show_valid_values_and
     assert entry.state is ConfigEntryState.LOADED
     again = await open_init(hass, entry)
     assert selector_text("menu_state", MenuState.REPLACED.value) not in state_of(again)
+
+
+# --- the heat sensor's page (plan K §6) -----------------------------------------------------------
+
+
+async def open_heat(hass: HomeAssistant, entry: MockConfigEntry) -> tuple[Any, Any]:
+    """The Advanced sub-menu and the heat page's form."""
+    sub = await pick(manager_of(hass), await open_init(hass, entry), "advanced")
+    return sub, await pick(manager_of(hass), sub, "advanced_heat")
+
+
+def own_ids(hass: HomeAssistant) -> list[str]:
+    """The ids of every registry entry of this plugin (disabled ones too), sorted."""
+    return sorted(e.entity_id for e in er.async_get(hass).entities.values() if e.platform == DOMAIN)
+
+
+def register_own(hass: HomeAssistant, unique_id: str, *, disabled: bool = False) -> str:
+    """One more registry entry of this plugin; its entity id."""
+    return (
+        er.async_get(hass)
+        .async_get_or_create(
+            "binary_sensor",
+            DOMAIN,
+            unique_id,
+            suggested_object_id=unique_id,
+            disabled_by=er.RegistryEntryDisabler.USER if disabled else None,
+        )
+        .entity_id
+    )
+
+
+def domains_of(form: Any) -> set[str]:
+    domain = selector_config(form, "pump_entity")["domain"]
+    return {domain} if isinstance(domain, str) else set(domain)
+
+
+async def test_the_heat_page_is_the_last_advanced_part(hass: HomeAssistant) -> None:
+    entry = await set_up(hass, CANON_ADVANCED)
+    sub, form = await open_heat(hass, entry)
+    assert sub["menu_options"] == SUB_MENU
+    assert sub["menu_options"][-2:] == ["advanced_heat", "back"]
+    assert form["type"] is FlowResultType.FORM
+    assert form["step_id"] == "advanced_heat"
+
+
+async def test_the_simple_level_has_no_way_to_the_heat_page(hass: HomeAssistant) -> None:
+    entry = await set_up(hass, CANON)
+    menu = await open_init(hass, entry)
+    assert "advanced" not in menu["menu_options"]
+    assert "advanced_heat" not in menu["menu_options"]
+
+
+async def test_the_heat_page_shows_two_fields_without_a_section_and_the_defaults(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, CANON_ADVANCED)
+    _, form = await open_heat(hass, entry)
+    assert set(fields(form)) == {"overrun_min", "pump_entity"}
+    assert sections_of(form) == {}
+    assert default_of(form, "overrun_min") == HeatParams().overrun_s / 60
+    assert suggested_of(form, "pump_entity") is MISSING  # none stored: none suggested
+    assert domains_of(form) == set(PUMP_DOMAINS)
+    config = selector_config(form, "overrun_min")
+    assert config["min"] == 0
+    assert config["max"] == 60
+    assert config["step"] == 1
+
+
+async def test_the_heat_page_shows_what_is_stored(hass: HomeAssistant) -> None:
+    options = {**CANON_ADVANCED, "heat": {"overrun_s": 600.0, "pump_entity_id": PUMP}}
+    entry = await set_up(hass, options)
+    _, form = await open_heat(hass, entry)
+    assert default_of(form, "overrun_min") == 10.0
+    assert shown_of(form, "pump_entity") == PUMP
+
+
+async def test_the_pump_selector_leaves_out_every_entity_of_the_plugin_disabled_ones_too(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, CANON_ADVANCED)
+    disabled = register_own(hass, "extra_disabled", disabled=True)
+    live = er.async_get(hass).async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{entry.entry_id}_heat_unavailable"
+    )
+    assert live is not None
+    _, form = await open_heat(hass, entry)
+    excluded = list(selector_config(form, "pump_entity")["exclude_entities"])
+    assert excluded == own_ids(hass)
+    assert {live, disabled} <= set(excluded)
+    # one of them sent by hand: Home Assistant's own refusal, nothing stored
+    with pytest.raises(InvalidData):
+        await send(manager_of(hass), form, {"pump_entity": live})
+    assert manager_of(hass).async_get(form["flow_id"])["step_id"] == "advanced_heat"
+    assert dict(entry.options) == CANON_ADVANCED
+
+
+async def test_a_minute_count_is_saved_in_seconds_applies_at_once_and_keeps_the_pump(
+    hass: HomeAssistant,
+) -> None:
+    options = {**CANON_ADVANCED, "heat": {"pump_entity_id": PUMP}}
+    entry = await set_up(hass, options)
+    first = runtime_of(entry)
+    sub, form = await open_heat(hass, entry)
+    sub = await send(manager_of(hass), form, {"overrun_min": 10, "pump_entity": PUMP})
+    named = after(state_of(sub), selector_text("menu_state", MenuState.CHANGED.value))
+    assert menu_label("options", "advanced", "advanced_heat") in named
+    menu = await pick(manager_of(hass), sub, "back")
+    with count_starts() as started:
+        await save(hass, menu)
+        await hass.async_block_till_done()
+    assert entry.options == {**CANON_ADVANCED, "heat": {"overrun_s": 600.0, "pump_entity_id": PUMP}}
+    assert started == []
+    assert runtime_of(entry) is first
+    assert first.settings.heat == HeatParams(overrun_s=600.0, pump_entity_id=PUMP)
+
+
+async def test_a_chosen_pump_is_saved_and_the_watch_follows_it_at_once(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, CANON_ADVANCED)
+    watch = hass.data[HEAT_KEY]
+    assert watch.pump is Pump.NOT_SET
+    hass.states.async_set(PUMP, "on")
+    _, form = await open_heat(hass, entry)
+    sub = await send(manager_of(hass), form, {"pump_entity": PUMP})
+    menu = await pick(manager_of(hass), sub, "back")
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options == {**CANON_ADVANCED, "heat": {"pump_entity_id": PUMP}}
+    assert runtime_of(entry).settings.heat == HeatParams(pump_entity_id=PUMP)
+    watch.update()
+    assert watch.pump is Pump.RUNNING
+    assert hass.data[HEAT_KEY] is watch  # no reload: the same watch
+
+
+async def test_a_pump_changed_and_then_cleared_is_followed_and_removed(
+    hass: HomeAssistant,
+) -> None:
+    other = "input_boolean.other_pump"
+    options = {**CANON_ADVANCED, "heat": {"pump_entity_id": PUMP}}
+    entry = await set_up(hass, options)
+    watch = hass.data[HEAT_KEY]
+    hass.states.async_set(PUMP, "on")
+    hass.states.async_set(other, "off")
+    _, form = await open_heat(hass, entry)
+    sub = await send(manager_of(hass), form, {"pump_entity": other})
+    await save(hass, await pick(manager_of(hass), sub, "back"))
+    await hass.async_block_till_done()
+    assert entry.options["heat"] == {"pump_entity_id": other}
+    watch.update()
+    assert watch.pump is Pump.STOPPED
+    # emptied: the frontend leaves the field out
+    _, form = await open_heat(hass, entry)
+    assert shown_of(form, "pump_entity") == other
+    sub = await send(manager_of(hass), form, {})
+    named = after(state_of(sub), selector_text("menu_state", MenuState.CHANGED.value))
+    assert menu_label("options", "advanced", "advanced_heat") in named
+    await save(hass, await pick(manager_of(hass), sub, "back"))
+    await hass.async_block_till_done()
+    assert entry.options == CANON_ADVANCED  # the group is left out when empty
+    assert runtime_of(entry).settings.heat == HeatParams()
+    watch.update()
+    assert watch.pump is Pump.NOT_SET
+
+
+async def test_the_page_confirmed_with_what_it_shows_changes_nothing(hass: HomeAssistant) -> None:
+    options = {**CANON_ADVANCED, "heat": {"overrun_s": 600.0, "pump_entity_id": PUMP}}
+    entry = await set_up(hass, options)
+    _, form = await open_heat(hass, entry)
+    sub = await send(manager_of(hass), form, {"overrun_min": 10, "pump_entity": PUMP})
+    assert state_of(sub) == unchanged_text()
+    await save(hass, await pick(manager_of(hass), sub, "back"))
+    await hass.async_block_till_done()
+    assert dict(entry.options) == options
+
+
+async def test_minutes_set_back_to_the_default_are_not_stored(hass: HomeAssistant) -> None:
+    options = {**CANON_ADVANCED, "heat": {"overrun_s": 600.0}}
+    entry = await set_up(hass, options)
+    _, form = await open_heat(hass, entry)
+    default_minutes = HeatParams().overrun_s / 60
+    sub = await send(manager_of(hass), form, {"overrun_min": default_minutes})
+    await save(hass, await pick(manager_of(hass), sub, "back"))
+    await hass.async_block_till_done()
+    assert entry.options == CANON_ADVANCED
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["sensor.pump", "climate.pump", "light.pump", "binary_sensor.", "pump", 5, True, ["switch.a"]],
+    ids=lambda value: f"{type(value).__name__}-{value}",
+)
+async def test_a_pump_that_is_no_switch_like_entity_is_refused_and_nothing_is_stored(
+    hass: HomeAssistant, bad: Any
+) -> None:
+    entry = await set_up(hass, CANON_ADVANCED)
+    runtime = runtime_of(entry)
+    _, form = await open_heat(hass, entry)
+    with pytest.raises(InvalidData):
+        await send(manager_of(hass), form, {"pump_entity": bad})
+    assert manager_of(hass).async_get(form["flow_id"])["step_id"] == "advanced_heat"
+    assert dict(entry.options) == CANON_ADVANCED
+    assert runtime_of(entry) is runtime
+    assert runtime.settings.heat == HeatParams()
+
+
+@pytest.mark.parametrize("domain", PUMP_DOMAINS)
+async def test_a_pump_of_each_allowed_domain_is_accepted(hass: HomeAssistant, domain: str) -> None:
+    entry = await set_up(hass, CANON_ADVANCED)
+    _, form = await open_heat(hass, entry)
+    sub = await send(manager_of(hass), form, {"pump_entity": f"{domain}.pump"})
+    await save(hass, await pick(manager_of(hass), sub, "back"))
+    await hass.async_block_till_done()
+    assert entry.options["heat"] == {"pump_entity_id": f"{domain}.pump"}
+
+
+@pytest.mark.parametrize("bad", [61, -1, 1e9, -1e9, math.inf, -math.inf], ids=repr)
+async def test_minutes_beyond_the_selectors_range_are_refused_by_home_assistant(
+    hass: HomeAssistant, bad: float
+) -> None:
+    """The page has no section, so the selector carries the range (as on the votes page)."""
+    entry = await set_up(hass, CANON_ADVANCED)
+    _, form = await open_heat(hass, entry)
+    with pytest.raises(InvalidData):
+        await send(manager_of(hass), form, {"overrun_min": bad})
+    assert manager_of(hass).async_get(form["flow_id"])["step_id"] == "advanced_heat"
+    assert dict(entry.options) == CANON_ADVANCED
+
+
+@pytest.mark.parametrize("bad", ["x", None, [], {}], ids=repr)
+async def test_minutes_of_the_wrong_type_are_refused_by_the_form(
+    hass: HomeAssistant, bad: Any
+) -> None:
+    entry = await set_up(hass, CANON_ADVANCED)
+    _, form = await open_heat(hass, entry)
+    with pytest.raises(InvalidData):
+        await send(manager_of(hass), form, {"overrun_min": bad})
+    assert dict(entry.options) == CANON_ADVANCED
+
+
+async def test_a_pump_that_became_the_plugins_own_after_the_form_was_shown_is_refused(
+    hass: HomeAssistant,
+) -> None:
+    """The selector did not know the entity when the form was drawn: the plugin's own check at the
+    submit names it, keeps what was typed and stores nothing."""
+    entry = await set_up(hass, CANON_ADVANCED)
+    runtime = runtime_of(entry)
+    _, form = await open_heat(hass, entry)
+    late = register_own(hass, "registered_late")
+    assert late not in selector_config(form, "pump_entity")["exclude_entities"]
+    again = await send(manager_of(hass), form, {"overrun_min": 12, "pump_entity": late})
+    assert again["type"] is FlowResultType.FORM
+    assert again["step_id"] == "advanced_heat"
+    assert again["errors"] == {"pump_entity": OptionError.OWN_ENTITY.value}
+    assert default_of(again, "overrun_min") == 12
+    assert shown_of(again, "pump_entity") == late
+    assert dict(entry.options) == CANON_ADVANCED
+    assert runtime.settings.heat == HeatParams()
+    # a corrected answer goes on to the menu it came from
+    done = await send(manager_of(hass), again, {"overrun_min": 12, "pump_entity": PUMP})
+    assert done["type"] is FlowResultType.MENU
+    assert done["step_id"] == "advanced"
+    await save(hass, await pick(manager_of(hass), done, "back"))
+    await hass.async_block_till_done()
+    assert entry.options["heat"] == {"overrun_s": 720.0, "pump_entity_id": PUMP}
+
+
+async def test_a_wrong_heat_answer_changes_nothing_in_the_entry_or_the_runtime(
+    hass: HomeAssistant,
+) -> None:
+    options = {**CANON_ADVANCED, "heat": {"pump_entity_id": PUMP}}
+    entry = await set_up(hass, options)
+    runtime = runtime_of(entry)
+    _, form = await open_heat(hass, entry)
+    again = await send(manager_of(hass), form, {"overrun_min": math.nan, "pump_entity": PUMP})
+    assert again["errors"] == {"overrun_min": OptionError.OUT_OF_RANGE.value}
+    assert shown_of(again, "pump_entity") == PUMP
+    manager_of(hass).async_abort(again["flow_id"])
+    assert dict(entry.options) == options
+    assert runtime_of(entry) is runtime
+    assert runtime.settings.heat == HeatParams(pump_entity_id=PUMP)
+    assert state_of(await open_init(hass, entry)) == unchanged_text()
+
+
+async def test_a_stored_pump_alone_is_no_hidden_setting_at_the_simple_level(
+    hass: HomeAssistant,
+) -> None:
+    entry = await set_up(hass, {**CANON, "heat": {"pump_entity_id": PUMP}})
+    menu = await open_init(hass, entry)
+    assert menu["menu_options"] == [*SIMPLE_MENU, "save"]  # "General", not "General (hidden)"
+    assert runtime_of(entry).settings.heat == HeatParams(pump_entity_id=PUMP)
+
+
+async def test_restoring_the_defaults_resets_the_minutes_and_keeps_the_pump(
+    hass: HomeAssistant,
+) -> None:
+    options = {**CANON_ADVANCED, "heat": {"overrun_s": 600.0, "pump_entity_id": PUMP}}
+    entry = await set_up(hass, options)
+    first = runtime_of(entry)
+    menu = await confirm(
+        hass, await open_init(hass, entry), "general", {LEVEL: "advanced", RESTORE: True}
+    )
+    with count_starts() as started:
+        await save(hass, menu)
+        await hass.async_block_till_done()
+    assert entry.options == {**CANON_ADVANCED, "heat": {"pump_entity_id": PUMP}}
+    assert started == []
+    assert runtime_of(entry) is first
+    assert first.settings.heat == HeatParams(pump_entity_id=PUMP)
+
+
+async def test_after_a_restore_at_the_simple_level_the_menu_says_general_not_hidden(
+    hass: HomeAssistant,
+) -> None:
+    """The minutes hide at the simple level; a restore clears them, and the pump it keeps does
+    not make the menu name hidden settings."""
+    options = {**CANON, "heat": {"overrun_s": 600.0, "pump_entity_id": PUMP}}
+    entry = await set_up(hass, options)
+    menu = await open_init(hass, entry)
+    assert menu["menu_options"][0] == "general_hidden"
+    menu = await confirm(hass, menu, "general_hidden", {LEVEL: "simple", RESTORE: True})
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options == {**CANON, "heat": {"pump_entity_id": PUMP}}
+    assert (await open_init(hass, entry))["menu_options"][0] == "general"
+
+
+async def test_a_stored_wrong_heat_value_is_named_and_dropped_the_other_one_kept(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    options = {**CANON_ADVANCED, "heat": {"overrun_s": 4000.0, "pump_entity_id": PUMP}}
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        entry = await set_up(hass, options)
+    [warning] = settings_warnings(caplog)
+    assert "heat.overrun_s" in warning
+    assert "heat.pump_entity_id" not in warning
+    assert runtime_of(entry).settings.heat == HeatParams(pump_entity_id=PUMP)
+    menu = await open_init(hass, entry)
+    await save(hass, menu)
+    await hass.async_block_till_done()
+    assert entry.options == {**CANON_ADVANCED, "heat": {"pump_entity_id": PUMP}}
+
+
+async def test_a_stored_wrong_pump_is_named_and_dropped_and_nothing_is_judged_with_it(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    options = {**CANON_ADVANCED, "heat": {"overrun_s": 600.0, "pump_entity_id": "sensor.pump"}}
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        entry = await set_up(hass, options)
+    [warning] = settings_warnings(caplog)
+    assert "heat.pump_entity_id" in warning
+    assert runtime_of(entry).settings.heat == HeatParams(overrun_s=600.0)
+    assert hass.data[HEAT_KEY].pump is Pump.NOT_SET
+    _, form = await open_heat(hass, entry)
+    assert suggested_of(form, "pump_entity") is MISSING
+    assert default_of(form, "overrun_min") == 10.0
 
 
 # --- keys that are not E2's -----------------------------------------------------------------------
@@ -1474,6 +1856,7 @@ async def test_a_wait_above_a_lower_grade_is_refused_on_its_field_and_changes_no
     patched = {
         Group.ZONE: replace(ZoneParams(), level2_shortfall_k=1.0, level3_shortfall_k=2.0),
         Group.HOUSE: HouseParams(),
+        Group.HEAT: HeatParams(),
     }
     monkeypatch.setattr(options_module, "defaults", lambda: dict(patched))
     _, form = await open_part(hass, entry, "when")
