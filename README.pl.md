@@ -137,7 +137,7 @@ nastawy.
 **Jedna strefa, na stronie jej termostatu.** Czy ta strefa prosi o ciepło, dlaczego i od jakiej
 wartości by prosiła.
 
-![Kafelek jednej strefy: prosi o ciepło, jej zapotrzebowanie i ile brakuje jej do nastawy](docs/images/dashboard-zone-pl.png)
+<img src="docs/images/dashboard-zone-pl.png" alt="Kafelek jednej strefy: prosi o ciepło, jej zapotrzebowanie i ile brakuje jej do nastawy" width="340">
 
 # Do czego się przydaje
 

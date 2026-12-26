@@ -135,7 +135,7 @@ it is below its setpoint.
 **One zone, on its thermostat's page.** Whether this zone asks for heat, why, and from where it
 would.
 
-![The tile for one zone: it asks for heat, with its demand and how far it is below its setpoint](docs/images/dashboard-zone-en.png)
+<img src="docs/images/dashboard-zone-en.png" alt="The tile for one zone: it asks for heat, with its demand and how far it is below its setpoint" width="340">
 
 # Use cases
 
