@@ -101,6 +101,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
         entry.async_create_background_task(hass, recorder.async_start(), "history")
     except Exception:
         _LOGGER.warning("The history for the dashboard could not be set up", exc_info=True)
+    # The settings page of the dashboard's tab: two commands for administrators, registered once.
+    try:
+        from .settings_api import async_register
+
+        async_register(hass)
+    except Exception:
+        _LOGGER.warning("The settings page for the dashboard could not be set up", exc_info=True)
     return True
 
 
