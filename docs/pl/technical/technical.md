@@ -163,7 +163,7 @@ opisuje [rozdział 4](#4-jedna-ocena).
   przed „Utwórz” albo „Zapisz i zakończ”.
 - `settings_api.py` podaje te same strony zakładce w dashboardzie, tylko administratorom. Strona
   zapisuje się cała albo wcale, a zapis zrobiony z ustawień, które od tego czasu się zmieniły, jest
-  odrzucany.
+  odrzucany. Zapis, który nic nie mówi o małych strefach, zostawia ich zaznaczenia bez zmian.
 - `units.py` to jedyne miejsce, które zna jednostkę temperatury użytkownika. Wewnątrz różnica jest
   zawsze w kelwinach.
 

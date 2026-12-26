@@ -250,8 +250,10 @@ wymagać dłuższego z tych cykli.
 
 **Dwa opóźnienia się sumują.** VT ma własne opóźnienie przed startem kotła (opóźnienie aktywacji w
 konfiguracji centralnej). Dochodzi ono do czasu wtyczki, a faza „włączony” musi przetrwać oba razem.
-Wtyczka sama czeka na zawory, więc opóźnienie w VT możesz ustawić na 0. Wtedy, gdy wtyczka nie działa,
-VT uruchamia kocioł bez opóźnienia. Naprawa podaje obie wartości.
+Wtyczka sama czeka na zawory, więc gdy VT już pyta wtyczkę, opóźnienie w VT możesz ustawić na 0. Wtedy,
+gdy wtyczka nie działa, VT uruchamia kocioł bez opóźnienia. Naprawa podaje obie wartości; pojawia się
+tylko wtedy, gdy VT słucha wtyczki. Tam, gdzie decydują własne progi VT, zostaw opóźnienie VT bez zmian:
+to wtedy jedyne czekanie na zawory.
 
 Jeśli strefa prosi o ciepło, ale nie jest otwarta dość długo, sprawdź też próg otwarcia jej zaworu
 w VT. Naprawa „Strefa ... prosi o ciepło, ale jej zawór lub przekaźnik działa za krótko” wskazuje
@@ -404,7 +406,7 @@ samej przyczyny.
   temperaturze stref, które wymienia, i przyjmuje 60 minut. Wpisz zwłokę trybu bezpiecznego w
   ustawieniach zaawansowanych VT, centralnych albo strefy.
 - „Opóźnienia startu kotła się sumują”: opóźnienie aktywacji w VT i czas wtyczki na otwarcie zaworu są
-  oba większe od zera ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)). Ustaw opóźnienie w
+  oba większe od zera, a VT słucha wtyczki ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)). Ustaw opóźnienie w
   VT na 0 albo zignoruj naprawę, jeśli chcesz obu.
 - „Oba progi Versatile Thermostat są wyłączone”: patrz [Bezpieczeństwo](#6-bezpieczeństwo-kto-kiedy-decyduje). Otwórz
   naprawę i potwierdź „Ustaw liczbę aktywnych urządzeń”: liczba będzie wtedy równa jeden.

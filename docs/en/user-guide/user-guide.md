@@ -246,8 +246,10 @@ that needs little heat may need the longer of these cycles.
 
 **Two delays add up.** VT has a delay of its own before it starts the boiler (the activation delay in
 its central configuration). It comes on top of the plugin's time, and an "on" phase must outlast
-both together. The plugin waits for the valves itself, so you can set VT's delay to 0. Then, while
-the plugin does not work, VT starts the boiler without a delay. A repair names the two values.
+both together. The plugin waits for the valves itself, so once VT asks the plugin you can set VT's
+delay to 0. Then, while the plugin does not work, VT starts the boiler without a delay. A repair names
+the two values; it comes only while VT follows the plugin. Where VT's own thresholds decide, leave VT's
+delay as it is: it is then the only wait for the valves.
 
 If a zone asks for heat but is not counted as open for long enough, check VT's opening threshold
 for its valve as well. The repair "Zone ... asks for heat, but its valve or relay does not work long
@@ -400,7 +402,7 @@ every zone would look broken for the same reason.
   temperature of the zones it names, and uses 60 minutes. Enter the safety delay in VT's advanced
   settings, central or the zone's own.
 - "The boiler's start delays add up": VT's activation delay and the plugin's time for the valve to
-  open are both above zero ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)). Set
+  open are both above zero, and VT follows the plugin ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)). Set
   VT's delay to 0, or ignore the repair if you want both.
 - "Versatile Thermostat's thresholds are both off": see [Safety](#6-safety-who-decides-when). Open the
   repair and confirm "Set the number of active devices": the number is then one.

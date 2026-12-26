@@ -158,7 +158,8 @@ whether VT follows: `active`, `waiting`, `unsupported`, `taken` or `not_configur
 - `config_flow.py` draws the setup and the options from that table, as menus of parts. Nothing is
   saved before "Create" or "Save and finish".
 - `settings_api.py` serves the same pages to the dashboard's tab, for administrators only. A page is
-  saved whole or not at all, and a save made from settings that have changed since is refused.
+  saved whole or not at all, and a save made from settings that have changed since is refused. A save
+  that says nothing of the small zones leaves their ticks as they are.
 - `units.py` is the one place that knows the user's temperature unit. Inside, a difference is always
   in kelvin.
 
