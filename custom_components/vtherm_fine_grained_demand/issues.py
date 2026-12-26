@@ -518,6 +518,9 @@ class IssueWatcher:
         self._vt_field = DELAY_KEY
         """VT's name of its activation delay field; its key until the translation is read."""
         self._vt_field_task: asyncio.Task[None] | None = None
+        self._vt_field_asked = False
+        """Set before the load task is created: a task may run at once (eagerly) and update
+        before ``_vt_field_task`` is assigned, so the task itself cannot tell it was started."""
         self._started = False
         self._failure_logged = False
 
@@ -651,13 +654,10 @@ class IssueWatcher:
             self._control(),
             self._vt_field,
         )
-        if self._vt_field_task is None and any(
+        wants_field = not self._vt_field_asked and any(
             condition.key is IssueKey.DELAYS_ADD_UP and condition.value is True
             for condition in found
-        ):
-            self._vt_field_task = self._entry.async_create_background_task(
-                self._hass, self._async_load_vt_field(), f"{DOMAIN} VT's field name"
-            )
+        )
         listed = {condition.issue_id for condition in found}
 
         # A zone held (or adopted) that is no longer counted: unknown while VT is not loaded,
@@ -716,6 +716,16 @@ class IssueWatcher:
             shown_kept = (after.raised and condition.value is not True) or issue_id in gone
             if not (shown_kept and issue_id in self._keys):
                 self._keys[issue_id] = condition.key.value
+
+        # Last, once this evaluation is fully applied: a task that runs at once (eagerly) updates
+        # again inside the call, and must find the holds and the repairs as this one left them.
+        # The flag is set first, so that update does not ask again, and stays set when the load
+        # fails: the repair stands with the field's key, the load is not repeated.
+        if wants_field:
+            self._vt_field_asked = True
+            self._vt_field_task = self._entry.async_create_background_task(
+                self._hass, self._async_load_vt_field(), f"{DOMAIN} VT's field name"
+            )
 
     def _create(self, condition: Condition) -> None:
         ir.async_create_issue(
