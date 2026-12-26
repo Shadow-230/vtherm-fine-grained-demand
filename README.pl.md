@@ -20,7 +20,7 @@ Versatile Thermostat.
 </b></p>
 
 > **Po skonfigurowaniu wtyczka decyduje o kotle, a polecenia wysyła Versatile Thermostat.**
-> Potrzebuje wydania Versatile Thermostat, które umie ją zapytać: [Wymagania](#wymagania).
+> Potrzebuje Versatile Thermostat nowszego niż 13.0.2: [Wymagania](#wymagania).
 > Zgłaszaj, co widzisz: [zgłoszenia][issues].
 > Gdzie jesteśmy: [Stan](#stan) · co dalej: [Plan rozwoju](#plan-rozwoju).
 
@@ -46,9 +46,9 @@ wezwanie i każdy lekko uchylony zawór. Wtyczka ocenia zamiast tego każdą str
 
 | Wymaganie | Wersja |
 |---|---|
-| Home Assistant | 2026.11.0 lub nowszy — wymaga go najnowszy VT (13.0.2) |
-| Versatile Thermostat | wydanie, które umie zapytać wtyczkę o kocioł, z ustawionym kotłem centralnym. Żadne do 13.0.2 nie umie; przy nich decydują dalej własne progi VT, a wtyczka tylko pokazuje swoją odpowiedź |
-| `vtherm_api` | 0.14.1 lub nowsza, instalowana z VT i wtyczką |
+| Home Assistant | 2026.11.0 lub nowszy |
+| Versatile Thermostat | nowszy niż 13.0.2: wydanie, które umie zapytać wtyczkę o kocioł. Kocioł centralny musi być w nim ustawiony |
+| `vtherm_api` | 0.15.0 lub nowsza; Home Assistant instaluje ją z wtyczką |
 | SmartPI, Auto-TPI | opcjonalne; działa każdy algorytm stref VT. Strefa, której algorytm nie podaje zapotrzebowania w procentach, prosi tylko z powodu temperatury |
 | VTherm Dashboard | opcjonalny; 0.5.2 lub nowszy, przed 1.0 |
 

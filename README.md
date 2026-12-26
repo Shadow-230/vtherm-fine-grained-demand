@@ -19,7 +19,7 @@ Decides when the boiler heats, zone by zone, from what Versatile Thermostat's zo
 </b></p>
 
 > **Once set up, the plugin decides about the boiler, and Versatile Thermostat sends the commands.**
-> It needs a Versatile Thermostat release that can ask it: [Requirements](#requirements).
+> It needs a Versatile Thermostat newer than 13.0.2: [Requirements](#requirements).
 > Please report what you see: [issues][issues].
 > Where it stands: [Status](#status) · what comes next: [Roadmap](#roadmap).
 
@@ -45,9 +45,9 @@ it. The plugin judges each zone instead.
 
 | Requirement | Version |
 |---|---|
-| Home Assistant | 2026.11.0 or later — the newest VT (13.0.2) needs it |
-| Versatile Thermostat | a release that can ask a plugin about the boiler, with its central boiler set up. No release up to 13.0.2 can; with those VT's own thresholds go on deciding and the plugin only shows its answer |
-| `vtherm_api` | 0.14.1 or later, installed with VT and the plugin |
+| Home Assistant | 2026.11.0 or later |
+| Versatile Thermostat | newer than 13.0.2: a release that can ask a plugin about the boiler. Its central boiler must be set up |
+| `vtherm_api` | 0.15.0 or later; Home Assistant installs it with the plugin |
 | SmartPI, Auto-TPI | optional; any VT zone algorithm works. A zone whose algorithm gives no demand in percent asks by its temperature alone |
 | VTherm Dashboard | optional; 0.5.2 or later, before 1.0 |
 
