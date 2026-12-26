@@ -644,6 +644,9 @@ async def test_a_call_that_ends_within_vts_delay_never_starts_the_boiler(world: 
     assert (asked.thresholds, asked.answer) == (True, False)
     await world.advance(600)
     assert [state for _, state in boiler_states(recorder.stop()) if state == "on"] == []
+    # the threshold no longer met, so that VT starts no delay of its own once the plugin stops
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="off")
+    await world.advance(30)
 
 
 # --- an older VT cannot ask: the decider is unsupported, VT decides as ever ------------------
