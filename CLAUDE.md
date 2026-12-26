@@ -104,6 +104,8 @@ Each topic lives only in its file; do not copy it here.
 - Nobody asks the owner for a review on GitHub or assigns them to a pull request (the owner,
   2026-12-26); `.github/CODEOWNERS` names nobody for that reason. What needs the owner is said in the
   conversation.
+- A pull request has no "Requested by" line and no link to the conversation or the project it came
+  from (the owner, 2026-12-26), whatever a session is told by default.
 - Every pull request ends with "Test impact": the scenarios to repeat on the test HA, or "none". Only
   scenarios that can bring the changed situation about are named; where none can, it says what covers
   the change instead. A pull request is about a function or a change, never a version: no
