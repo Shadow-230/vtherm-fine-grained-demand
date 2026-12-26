@@ -5,7 +5,7 @@
 import { assertCompleteTranslations, type FakeHost } from "@vtherm/dashboard-sdk/testing";
 import type { PlacedEntry } from "@vtherm/dashboard-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SMART_BOILER, VT_BOILER, VT_POWER, VT_SUMMARY, VT_THERMOSTAT, hostWithNatives } from "./dashboard-host";
+import { ADD_ONS_PAGES, ADD_ONS_TAB, SMART_BOILER, VT_BOILER, VT_POWER, VT_SUMMARY, VT_THERMOSTAT, hostWithNatives } from "./dashboard-host";
 
 const HOUSE = "vtherm_fine_grained_demand.widget.house";
 const ZONE = "vtherm_fine_grained_demand.widget.zone";
@@ -128,7 +128,8 @@ describe("the widgets' places", () => {
     const contributions = module.definition.contributions;
     expect(contributions.global_widget.map((entry) => entry.id)).toEqual([HOUSE, REMOVE, ZONES]);
     expect(contributions.thermostat_widget.map((entry) => entry.id)).toEqual([ZONE]);
-    expect(Object.keys(contributions).sort()).toEqual(["global_widget", "thermostat_widget"]);
+    // the widgets' hooks and the tab's two (the tab: `describe("the plugin's own tab")` below)
+    expect(Object.keys(contributions).sort()).toEqual(["global_widget", "tab_page", "thermostat_widget", "top_tab"]);
     expect(contributions.global_widget[0]?.placement).toEqual({ replace: VT_BOILER });
     expect(contributions.global_widget[1]?.placement).toEqual({ remove: VT_POWER });
     expect(contributions.global_widget[2]?.placement).toEqual({ replace: VT_SUMMARY });
@@ -150,11 +151,131 @@ describe("the widgets' places", () => {
     }
   });
 
-  it("no tab, page, configuration or other hook of its own", async () => {
+  it("no page of the Dashboard tab, no configuration section of its own: only widgets, and its own tab", async () => {
     const { module } = await loaded();
-    expect(Object.keys(module.definition.contributions)).not.toEqual(
-      expect.arrayContaining(["top_tab", "tab_page", "global_page", "general_config", "thermostat_config"]),
-    );
+    const hooks = Object.keys(module.definition.contributions);
+    for (const hook of ["global_page", "general_config", "thermostat_config"]) expect(hooks).not.toContain(hook);
+  });
+});
+
+const TAB = "vtherm_fine_grained_demand.tab";
+const PAGE = "vtherm_fine_grained_demand.tab.overview";
+const OVERVIEW_TAG = "vtherm-fine-grained-demand-overview";
+const CHART_TAG = "vtherm-fine-grained-demand-chart";
+
+describe("the plugin's own tab", () => {
+  it("one tab, \"Fine-Grained Demand\", with one page, \"Overview\", in the places the plan names", async () => {
+    const { module } = await loaded();
+    const { top_tab: tabs, tab_page: pages } = module.definition.contributions;
+    expect(tabs.map((entry) => entry.id)).toEqual([TAB]);
+    expect(tabs[0]).toMatchObject({ title: "dashboard.tab.title", placement: { before: ADD_ONS_TAB } });
+    expect(pages.map((entry) => entry.id)).toEqual([PAGE]);
+    expect(pages[0]).toMatchObject({ tab: TAB, title: "dashboard.tab.overview", component: OVERVIEW_TAG, placement: { first: true } });
+  });
+
+  it("the ids start with the plugin's and a dot, and are not those of the tiles", async () => {
+    const { module } = await loaded();
+    for (const entry of [...module.definition.contributions.top_tab, ...module.definition.contributions.tab_page]) {
+      expect(entry.id.startsWith("vtherm_fine_grained_demand.")).toBe(true);
+    }
+    expect(TAB).not.toBe(PAGE);
+  });
+
+  it("the tab stands in the top bar right after Thermostats and before \"VT add-ons\" (which follows Thermostats)", async () => {
+    const { host: fake } = await loaded();
+    expect(ids(fake.resolved("top_tab"))).toEqual([
+      "core.top.dashboard",
+      "core.top.thermostats",
+      TAB,
+      ADD_ONS_TAB,
+      "core.top.configuration",
+    ]);
+    // (the widgets' warnings of an undeclared load order are the Python side's to settle; none is about the tab)
+    expect(fake.issues().filter((issue) => issue.contributionId === TAB || issue.contributionId === PAGE)).toEqual([]);
+  });
+
+  it("the tab's menu holds the overview, alone, with its icon and the element that is defined", async () => {
+    const { host: fake } = await loaded();
+    const menu = fake.menu(TAB);
+    expect(ids(menu)).toEqual([PAGE]);
+    expect(menu[0]?.contribution).toMatchObject({ component: OVERVIEW_TAG, icon: expect.stringMatching(/^mdi:/) });
+    expect(customElements.get(OVERVIEW_TAG)).toBeDefined();
+    expect(customElements.get(CHART_TAG)).toBeDefined();
+  });
+
+  it("does not take anything from the dashboard's own tabs: theirs keep their menus", async () => {
+    const { host: fake } = await loaded();
+    expect(ids(fake.menu(ADD_ONS_TAB))).toEqual(ADD_ONS_PAGES);
+    expect(ids(fake.menu("core.top.configuration"))).not.toContain(PAGE);
+  });
+
+  it("comes back to the end of the bar, with a warning and no refusal, where the dashboard has no \"VT add-ons\" tab", async () => {
+    host = hostWithNatives([], { boiler: true }, false);
+    await import("../src/dashboard"); // it registers itself while it loads
+    const issues = host.issues();
+    expect(issues.filter((issue) => issue.level === "error")).toEqual([]);
+    expect(issues.filter((issue) => issue.code === "target_missing").map((issue) => issue.contributionId)).toEqual([TAB]);
+    expect(issues.filter((issue) => issue.code === "target_missing").every((issue) => issue.level === "warning")).toBe(true);
+    const tabs = ids(host.resolved("top_tab"));
+    expect(tabs).toContain(TAB);
+    expect(tabs.indexOf(TAB)).toBeGreaterThan(tabs.indexOf("core.top.thermostats"));
+    // the tab and its page are there all the same
+    expect(ids(host.menu(TAB))).toEqual([PAGE]);
+  });
+
+  it("stands beside Smart Boiler's tab, both before \"VT add-ons\", whichever loads first, with no warning", async () => {
+    const { host: fake } = await loaded(["vtherm_smart_boiler"]);
+    expect(fake.registerPlugin(SMART_BOILER)).toEqual([]);
+    const tabs = ids(fake.resolved("top_tab"));
+    expect(tabs).toContain("vtherm_smart_boiler.tab");
+    for (const tab of [TAB, "vtherm_smart_boiler.tab"]) {
+      expect(tabs.indexOf(tab), tab).toBeGreaterThan(tabs.indexOf("core.top.thermostats"));
+      expect(tabs.indexOf(tab), tab).toBeLessThan(tabs.indexOf(ADD_ONS_TAB));
+    }
+    expect(fake.issues().filter((issue) => issue.level === "error")).toEqual([]);
+    expect(fake.issues().filter((issue) => [TAB, PAGE, "vtherm_smart_boiler.tab", "vtherm_smart_boiler.tab.main"].includes(issue.contributionId ?? ""))).toEqual([]);
+    // each tab keeps its own pages
+    expect(ids(fake.menu(TAB))).toEqual([PAGE]);
+    expect(ids(fake.menu("vtherm_smart_boiler.tab"))).toEqual(["vtherm_smart_boiler.tab.main"]);
+  });
+
+  it("is shown for an administrator, as the dashboard has it: it adds no visibility rule of its own", async () => {
+    const { module, host: fake } = await loaded();
+    for (const entry of [...module.definition.contributions.top_tab, ...module.definition.contributions.tab_page]) {
+      expect(entry).not.toHaveProperty("visible");
+      expect(entry).not.toHaveProperty("on_missing");
+    }
+    expect(ids(fake.visible(fake.resolved("top_tab"), { hass: fake.hass }))).toContain(TAB);
+  });
+
+  it("the page is drawn by the dashboard's own call, wide and as on a phone, in both languages", async () => {
+    const { host: fake } = await loaded();
+    const entry = fake.menu(TAB)[0];
+    expect(entry).toBeDefined();
+    if (entry === undefined) return;
+    for (const narrow of [false, true]) {
+      const element = await fake.render(entry, { narrow });
+      expect(element.localName).toBe(OVERVIEW_TAG);
+      expect((element as unknown as { narrow: boolean }).narrow).toBe(narrow);
+      element.remove();
+    }
+  });
+
+  it("the titles are in both languages, in the plugin's own words", async () => {
+    const { module } = await loaded();
+    const translations = module.definition.translations;
+    expect(translations.english["dashboard.tab.title"]).toBe("Fine-Grained Demand");
+    expect(translations.english["dashboard.tab.overview"]).toBe("Overview");
+    expect(translations.resolve("pl", "dashboard.tab.title")).toBe("Fine-Grained Demand");
+    expect(translations.resolve("pl", "dashboard.tab.overview")).toBe("Podgląd");
+  });
+});
+
+describe("a dashboard where the tab is not shown", () => {
+  it("a dashboard that never loads the plugin has no tab of ours, and \"VT add-ons\" stands where it stood", async () => {
+    host = hostWithNatives();
+    expect(ids(host.resolved("top_tab"))).toEqual(["core.top.dashboard", "core.top.thermostats", ADD_ONS_TAB, "core.top.configuration"]);
+    expect(ids(host.menu(TAB))).toEqual([]);
   });
 });
 

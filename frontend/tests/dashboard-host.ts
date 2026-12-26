@@ -1,9 +1,11 @@
 // A stand-in for the VTherm Dashboard's own plugins our widgets are placed among (its documented
 // contributions: `core` with the central mode, `core_central_boiler` with the boiler, the boiler power
-// and the thermostat's tile), and for Smart Boiler's widgets, which are placed after them. Only for the
+// and the thermostat's tile, `core_complements` with the tab "VT add-ons" the plugin's tab stands before),
+// and for Smart Boiler's widgets, which are placed after them. Only for the
 // tests: the real dashboard is the browser test's.
 import type { UiPluginDefinition } from "@vtherm/dashboard-sdk";
 import { defineTranslations } from "@vtherm/dashboard-sdk";
+import { CORE_TOP_TABS } from "@vtherm/dashboard-sdk";
 import { createFakeHost, type FakeHost } from "@vtherm/dashboard-sdk/testing";
 
 export const VT_BOILER = "core_central_boiler.widget.boiler";
@@ -19,13 +21,56 @@ export interface Central {
   boiler: boolean;
 }
 
-export function natives(central: Central = { boiler: true }): UiPluginDefinition[] {
+/** The top tab of the dashboard's own "VT add-ons" (its `core_complements` plugin), which the plugin's tab
+ * stands right before, and its two pages. */
+export const ADD_ONS_TAB = "core_complements.top.complements";
+export const ADD_ONS_PAGES = ["core_complements.page.installed", "core_complements.page.catalog"];
+
+/** What the dashboard's own plugin "VT add-ons" contributes (a stand-in: a tab after "Thermostats", for
+ * administrators, with two pages; its real code is the dashboard's). */
+function complements(): UiPluginDefinition {
+  return {
+    id: "core_complements",
+    translations: empty,
+    contributions: {
+      top_tab: [
+        {
+          id: ADD_ONS_TAB,
+          title: "top.complements",
+          icon: "mdi:puzzle-outline",
+          zone: "start",
+          placement: { after: CORE_TOP_TABS.thermostats },
+          visible: (context) => context.hass.user?.is_admin === true,
+        },
+      ],
+      tab_page: [
+        { id: ADD_ONS_PAGES[0] ?? "", tab: ADD_ONS_TAB, title: "page.installed", icon: "mdi:check-circle-outline", component: "x-installed" },
+        {
+          id: ADD_ONS_PAGES[1] ?? "",
+          tab: ADD_ONS_TAB,
+          title: "page.catalog",
+          icon: "mdi:store-outline",
+          component: "x-catalog",
+          placement: { after: ADD_ONS_PAGES[0] ?? "" },
+        },
+      ],
+    },
+  };
+}
+
+export function natives(central: Central = { boiler: true }, withComplements = true): UiPluginDefinition[] {
   const visible = () => central.boiler;
   return [
     {
       id: "core",
       translations: empty,
       contributions: {
+        // The three top tabs the dashboard's own `core` plugin provides (the engine does not make them).
+        top_tab: [
+          { id: CORE_TOP_TABS.dashboard, title: "top.dashboard", icon: "mdi:view-dashboard", zone: "start", placement: { first: true } },
+          { id: CORE_TOP_TABS.thermostats, title: "top.thermostats", icon: "mdi:thermostat", zone: "start", placement: { after: CORE_TOP_TABS.dashboard } },
+          { id: CORE_TOP_TABS.configuration, title: "top.configuration", icon: "mdi:cog", zone: "end" },
+        ],
         global_widget: [
           { id: "core.widget.central_mode", component: "x-central-mode", placement: { first: true } },
           // Always shown (it needs no central boiler); a stand-in, its real place is the dashboard's.
@@ -47,6 +92,7 @@ export function natives(central: Central = { boiler: true }): UiPluginDefinition
         ],
       },
     },
+    ...(withComplements ? [complements()] : []),
   ];
 }
 
@@ -62,12 +108,19 @@ export const SMART_BOILER: UiPluginDefinition = {
       { id: "vtherm_smart_boiler.widget.last_24h", component: "x-sb-day", size: { columns: "full" }, placement: { after: "vtherm_smart_boiler.widget.boiler_now" } },
     ],
     thermostat_widget: [{ id: "vtherm_smart_boiler.widget.room", component: "x-sb-room", placement: { last: true } }],
+    // Its own tab "Smart Boiler" stands before "VT add-ons" too (as the plugin's does).
+    top_tab: [{ id: "vtherm_smart_boiler.tab", title: "tab.title", icon: "mdi:water-boiler", placement: { before: ADD_ONS_TAB } }],
+    tab_page: [{ id: "vtherm_smart_boiler.tab.main", tab: "vtherm_smart_boiler.tab", title: "tab.main", component: "x-sb-main", placement: { first: true } }],
   },
 };
 
 /** A fake dashboard with its own plugins, installed in the page; `uninstall` it when the test ends. */
-export function hostWithNatives(extra: readonly string[] = [], central: Central = { boiler: true }): FakeHost {
-  const list = natives(central);
+export function hostWithNatives(
+  extra: readonly string[] = [],
+  central: Central = { boiler: true },
+  withComplements = true,
+): FakeHost {
+  const list = natives(central, withComplements);
   const host = createFakeHost({ dashboardVersion: "0.5.2", knownPlugins: [...list.map((plugin) => plugin.id), "vtherm_fine_grained_demand", ...extra] });
   for (const plugin of list) {
     const issues = host.registerPlugin(plugin);
