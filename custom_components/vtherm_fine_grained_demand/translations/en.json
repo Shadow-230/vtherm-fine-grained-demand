@@ -311,7 +311,7 @@
             "name": "Rule",
             "state": {
               "none": "None",
-              "demand": "High demand",
+              "demand": "Its regulator asks for heat",
               "waited": "Below its setpoint for long",
               "very_cold": "Very cold: asks until it has warmed up",
               "lasting_demand": "Lasting demand",

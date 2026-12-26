@@ -311,7 +311,7 @@
             "name": "Reguła",
             "state": {
               "none": "Brak",
-              "demand": "Wysokie zapotrzebowanie",
+              "demand": "Regulator prosi o ciepło",
               "waited": "Długo poniżej temperatury zadanej",
               "very_cold": "Bardzo zimna: prosi, aż się dogrzeje",
               "lasting_demand": "Długotrwałe zapotrzebowanie",

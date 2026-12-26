@@ -11,8 +11,9 @@ plugin applies it live through the entry's update listener, without a reload.
 
 **Safe by what it refuses.** A key not shown on the page, a value of the wrong type, a value out of
 its range or a pair that does not fit: the answer is ``{"saved": false, "errors": {...}}`` with a
-text for each, and nothing is stored (one page is saved whole or not at all, and a pair that
-depends on each other stands on one page). A save made from older settings (another editor, or
+text for each, and nothing is stored (all of a save's fields or none, and a pair that
+depends on each other stands on one page). A save carries every field its page shows; the zones'
+ticks left out stay as they are stored. A save made from older settings (another editor, or
 another unit) is refused with the error ``changed``: the revision the page was read with covers the
 stored settings and the temperature unit. The zones' switches' ``joining`` is outside the revision
 and is always kept (``merged``). The level a page is shown at is the page's draft: a save stores

@@ -2873,6 +2873,29 @@ async def test_the_two_delays_both_above_zero_are_a_repair_after_fifteen_minutes
     decides(site)
 
 
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        (ControlState.ACTIVE, True),
+        (ControlState.WAITING, None),
+        (ControlState.UNSUPPORTED, False),
+        (ControlState.TAKEN, False),
+        (ControlState.NOT_CONFIGURED, False),
+        (None, None),
+    ],
+)
+async def test_the_delays_add_up_only_while_vt_follows_the_plugin(
+    site: IssueSite, state: ControlState | None, expected: bool | None
+) -> None:
+    """Where VT decides alone, its delay is the only wait for the valves: never advised away."""
+    await delayed_house(site, 180, 180.0)
+    snapshot = site.runtime.snapshot
+    assert snapshot is not None
+    control = VIEWS[state] if state is not None else None
+    found = conds(snapshot, opening_settings(180.0), control=control)
+    assert found["delays_add_up"].value is expected
+
+
 async def test_the_plugins_wait_at_zero_or_vts_delay_at_zero_is_no_repair(site: IssueSite) -> None:
     await delayed_house(site, 180, 0.0)  # the plugin's wait 0, VT's 180
     await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)

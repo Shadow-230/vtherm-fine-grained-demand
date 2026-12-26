@@ -366,15 +366,23 @@ def _safety_delay(snapshot: Snapshot | None) -> Condition:
     )
 
 
-def _delays_add_up(snapshot: Snapshot | None, settings: Settings, vt_field: str) -> Condition:
-    """The plugin's own wait for the valves and VT's activation delay both run: raised while both
-    are above 0; cleared when either is 0. VT's delay missing, unreadable or outside what its
-    form accepts (or no usable ``snapshot``): unknown, nothing guessed. The repair changes no
-    decision."""
+def _delays_add_up(
+    snapshot: Snapshot | None, settings: Settings, control: ControlView | None, vt_field: str
+) -> Condition:
+    """The plugin's own wait for the valves and VT's activation delay both run: raised while VT
+    follows the plugin and both are above 0; cleared when either is 0, or when VT does not follow
+    the plugin (then only VT's delay runs, and it must stay). Waiting for VT, or VT's delay
+    missing, unreadable or outside what its form accepts (or no usable ``snapshot``): unknown,
+    nothing guessed. The repair changes no decision."""
+    state = _control_state(control)
     opening = settings.zone.opening_s
     delay = snapshot.central.boiler.delay_s if snapshot is not None else None
     value: bool | None = None
     if not math.isfinite(opening) or opening <= 0.0:
+        value = False
+    elif state is None or state is ControlState.WAITING:
+        value = None
+    elif state is not ControlState.ACTIVE:
         value = False
     elif delay is not None and math.isfinite(delay):
         value = delay > 0.0
@@ -483,7 +491,7 @@ def conditions(
     seen = snapshot if usable else None
     result = _house(seen, control, entry_id)
     result.append(_safety_delay(seen))
-    result.append(_delays_add_up(seen, settings, vt_field))
+    result.append(_delays_add_up(seen, settings, control, vt_field))
     result.append(
         Condition(
             IssueKey.SETTINGS_REPLACED.value,
