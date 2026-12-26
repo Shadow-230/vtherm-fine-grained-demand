@@ -491,6 +491,9 @@
     }
   },
   "options": {
+    "abort": {
+      "changed_elsewhere": "The settings were changed elsewhere while this window was open, so nothing was saved. Open the options again."
+    },
     "step": {
       "general": {
         "title": "General",
@@ -702,6 +705,12 @@
         "none": "Versatile Thermostat's central boiler counts no zone yet. Tick it in the settings of the thermostats heated by the boiler, then come back.",
         "unreadable": "The zones cannot be read now; your earlier choice stays.",
         "vt_missing": "Versatile Thermostat is not loaded; your earlier choice stays."
+      }
+    },
+    "settings_error": {
+      "options": {
+        "unknown_field": "This setting is not on this page. Nothing was saved.",
+        "wrong_type": "“{field}”: this is not a value the setting can have."
       }
     }
   }

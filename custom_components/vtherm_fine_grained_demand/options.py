@@ -31,6 +31,8 @@ here raises, whatever it is given.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field, replace
@@ -1032,6 +1034,17 @@ def merged(e2: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
     }
     result.update({key: value for key, value in e2.items() if key in E2_KEYS})
     return result
+
+
+def revision(options: object) -> str:
+    """A digest of the settings the forms own (the keys of ``E2_KEYS``, cleaned as ``clean_options``
+    makes them): the same for the same settings, another once one of them changes. Whoever edits
+    keeps the revision it read; a save with an older one means the settings changed meanwhile.
+    ``joining`` (the zones' switches) and every other key are outside it. Never raises."""
+    cleaned, _problems = clean_options(options)
+    owned = {key: cleaned[key] for key in sorted(E2_KEYS) if key in cleaned}
+    text = json.dumps(owned, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 def advanced_stored(options: Mapping[str, Any]) -> bool:
