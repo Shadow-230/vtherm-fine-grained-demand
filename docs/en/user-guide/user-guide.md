@@ -269,7 +269,8 @@ that, as at any other time, counts after its 3 minutes.
 The price is one extra start of the boiler now and then, with up to about 3 minutes of burning
 before the water can flow. After a reload of VT the boiler stops for about 3 minutes, until the
 valves count as open again. After a restart a zone that is only a little cool may wait longer
-than usual before it asks.
+than usual before it asks. The sensor "Heat unavailable" ([9.1](#91-heat-unavailable-and-smartpi)) counts
+its minutes from the start again, and may be unknown until VT asks the plugin.
 
 ### 4.5 In the VTherm Dashboard
 
@@ -300,6 +301,7 @@ chart shows the call, not the flame.
 administrators only. Each page is saved with its own "Save" and works at once. If a value cannot be
 used, nothing is saved and the page says which one and why. If the settings were changed elsewhere in
 the meantime, nothing is saved either: the page reads them again and lists what you had typed.
+The boiler pump's entity is only shown there; change it in the plugin's options.
 
 The tiles **replace** VT's three boiler tiles (the boiler, the boiler's power, and the thermostat's
 boiler tile) while the plugin is set up. While VT's thresholds decide, the house tile says so and
@@ -553,7 +555,42 @@ plugin reloads; the entity can also be renamed by hand.
 "Zone A may call the boiler". It is described in [4.2](#42-the-switch-for-each-zone). It is a
 configuration entity, on by default.
 
+**Heat unavailable** (`binary_sensor.vtherm_fine_grained_demand_heat_unavailable`). Whether the radiators
+get no heat from the boiler. "No heat from the boiler" is the sensor's "on", "Heat available" its "off".
+The plugin's own decision does not depend on it.
+
+- It turns off as soon as VT switches the boiler on.
+- After VT switches the boiler off, the water still heats for a while. The sensor turns on after the
+  minutes you set, 5 by default. If you chose the boiler pump's entity, it turns on once the pump has
+  stood still for a minute, or after an hour if the pump never stops. The settings are in
+  [12.3](#123-advanced).
+- It is unknown while VT does not ask the plugin, or while the boiler's state is not known.
+- "Why" gives the reason, for example "The boiler is off, the water still heats" or "The boiler is off
+  and the set minutes are over". "The boiler's pump" says "Running", "Stopped", "Cannot be read" or
+  "Not chosen". While the pump cannot be read, the minutes count.
+
 A card with the change per day is among the [examples](#13-automation-examples).
+
+### 9.1 "Heat unavailable" and SmartPI
+
+SmartPI, a regulator for VT's thermostats, learns how each room warms up. While the boiler rests, a
+valve may be open and the room still gets no heat. The sensor tells SmartPI so. In SmartPI, choose it in
+the field **Heating unavailable entity**.
+
+**What SmartPI does while the sensor is on.** It counts the heating power as zero, so it does not learn
+from a radiator without heat. It also stops adding up the room's shortfall (its integral), and goes on
+holding it for a while after the heat returns. A cooling zone's demand then rises more slowly, so the
+zone may ask for the boiler a little later. If it gets too cold, it asks by its temperature as always.
+
+**Calibration may not find its time.** SmartPI puts a calibration off when, at the same hours of one of the
+two days before, the sensor was on for more than half an hour in a row or for more than a quarter of the
+time. In mild weather a boiler rests that long in most hours. So ask for a calibration at hours when
+the boiler usually runs. Taking the sensor out of SmartPI helps only if the sensor is off at that moment,
+and only after three days.
+
+**Do not give the sensor to SmartPI if anything besides VT switches the boiler on.** The plugin knows only
+VT's commands: the sensor would say "no heat" while the radiators are warm, and SmartPI would learn
+wrong.
 
 <a id="data-updates"></a>
 
@@ -564,6 +601,8 @@ A card with the change per day is among the [examples](#13-automation-examples).
 - A zone's switch is judged **1 s** after it is turned, together with the others turned meanwhile.
 - Every entity is written after each check. What the plugin shows in the
   VTherm Dashboard is refreshed every **30 s**, its 24-hour chart every **5 minutes**.
+- "Heat unavailable" does not wait for a check: it follows VT's command and the pump at once. SmartPI
+  reads it once in each of its cycles.
 - An answer is good for **2 minutes**. Without a newer one VT's thresholds decide
   ([6](#6-safety-who-decides-when)).
 - A zone's temperature is too old once it passes VT's safety delay for that zone
@@ -606,7 +645,8 @@ is found, its central boiler, whether VT asks the plugin, its thresholds and the
 you see, never how the plugin decides. If you change advanced settings and go back to "Simple", they
 stay active although hidden; the menu then shows "General (some hidden advanced settings are
 active)". **"Restore advanced settings to their defaults"** undoes them all, with the power values and
-the zones ticked in "Small zones". Risk: the changes you made there are lost.
+the zones ticked in "Small zones". The boiler pump's entity stays. Risk: the changes you made there are
+lost.
 
 ### 12.2 When to heat
 
@@ -620,9 +660,13 @@ The first two work together. A zone 2 °C or more below its setpoint waits only 
 window detection misses an open window, the falling temperature makes the zone ask like any cold zone,
 so keep VT's window detection on.
 
+**If the rooms are too cool in frost,** you can lower the first value from 0.3 to 0.2 °C, and "Slightly cold
+from" in [Advanced](#123-advanced) from 0.25 to 0.15 °C. In the simulation this cost up to about 1 % more
+gas in mild weather, and more starts of the boiler. It does not help where the radiators are too small.
+
 ### 12.3 Advanced
 
-Usually nothing here needs changing. The part is shown at the "Advanced" level and has three pages.
+Usually nothing here needs changing. The part is shown at the "Advanced" level and has four pages.
 "Back" returns to the main menu.
 
 **"Other reasons to heat"**
@@ -651,6 +695,16 @@ Usually nothing here needs changing. The part is shown at the "Advanced" level a
 cold zone starts it alone. When it starts from 1 vote, little changes: a ticked zone starts it a
 little sooner, already when slightly cold. The tick has no effect while the zone's switch is off
 ([4.2](#42-the-switch-for-each-zone)). Tick sparingly. Risk: more short runs of the boiler.
+
+**"Heat unavailable sensor"**
+
+These two settings change only the sensor "Heat unavailable" ([9.1](#91-heat-unavailable-and-smartpi)), never
+when the boiler heats.
+
+| Setting | Default | What it does | What a wrong value risks |
+|---|---|---|---|
+| "How many minutes the water still heats after the boiler stops" | 5 minutes | How long after VT switches the boiler off the sensor waits before it says "no heat"; 0 to 60 | Too few: SmartPI is told "no heat" while the water still heats, and learns wrong. Too many: SmartPI learns from radiators that have already lost their heat, as without the sensor |
+| "The boiler pump's entity (optional)" | empty | The pump decides instead of the minutes: the heat ends when the pump stops. A binary sensor, a toggle helper or a switch that is on whenever the pump runs | An entity that is not on whenever the pump runs: the sensor changes at the wrong time |
 
 <a id="automation-examples"></a>
 
@@ -757,6 +811,16 @@ stay: they are random, and let a maintainer match them to VT's own diagnostics.
   system language, not your user's.
 - The dashboard's chart starts empty, and a crash or a power cut leaves a gap in it.
 - Each reload of the plugin restarts the repairs' waiting time.
+- "Heat unavailable" follows VT's last command, not the boiler. It does not see a boiler in lockout, one
+  that does not obey, or one that heats the hot water. A command VT could not send is noticed only at
+  VT's next question, about two minutes later, for a start after VT's activation delay as well.
+- It is one sensor for the whole house: a zone whose own valve is closed is not seen.
+- Its count may start again after a restart, a reload of the plugin or a save of VT's central
+  configuration.
+- A pump that runs for hot water around the moment the heating stops looks like the heating's own pump,
+  for an hour at most.
+- If you rename the pump's entity, choose it again in the options. Until then the minutes count and the
+  sensor says that the pump cannot be read. There is no repair for it.
 
 <a id="removal"></a>
 

@@ -109,7 +109,8 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
 - **Czasy kotła zostają na swoim miejscu.** Minimalny czas pracy, odpoczynek i opóźnienie przed
   zatrzymaniem nie należą do tej wtyczki. Okna należą do VT.
 - **Dane, które udostępnia:** wezwanie do grzania z powodem, zgodność z regułą VT, dwa liczniki minut, a
-  dla każdej strefy jej prośba i jej przełącznik.
+  dla każdej strefy jej prośba i jej przełącznik, oraz „Brak ciepła z kotła”: czy grzejniki nie dostają
+  ciepła z kotła, dla regulatora takiego jak SmartPI.
 - Każda opcja ma ostrożną wartość domyślną i opis, który mówi, co robi i czym ryzykuje.
 
 # Jak to wygląda

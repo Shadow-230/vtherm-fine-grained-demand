@@ -104,6 +104,7 @@ docs/                                            the documentation, one folder p
 | `rogue.py` | The flag of a zone that keeps asking for heat |
 | `never.py` | The flag of a zone that can never call the boiler |
 | `persist.py` | How long a condition must hold before a repair is raised or cleared |
+| `heat.py` | Whether the radiators get no heat from the boiler, worked out from VT's questions, the pump and the clock |
 | `history.py` | The last 24 hours as points, gaps included, for the chart |
 | `params.py` | Every parameter with its default, its basis, its range and its checks |
 
@@ -168,7 +169,8 @@ whether VT follows: `active`, `waiting`, `unsupported`, `taken` or `not_configur
 | Module | What it does |
 |---|---|
 | `entity.py` | The base of the entities and the one place that words a snapshot as states and attributes |
-| `binary_sensor.py` | The heat call: the answer VT gets |
+| `binary_sensor.py` | The heat call: the answer VT gets; "Heat unavailable" |
+| `heat.py` | `HeatWatch`: feeds the rule of `core/heat.py` with VT's questions, the pump's entity and the clock, for the sensor "Heat unavailable" |
 | `sensor.py` | The agreement with VT's rule, the two minute counters, each zone's request |
 | `switch.py` | "May call the boiler" for each zone; its state is an option, so it is there from the first evaluation after a restart |
 | `issues.py` | The repairs: `IssueWatcher` reads each condition after every evaluation and raises or clears it after its hold time |
@@ -237,6 +239,10 @@ flowchart TD
   got another answer, VT was reloaded, or the last command VT is known to have sent still differs
   from the answer after 90 seconds (`FOLLOW_MARGIN_S`), for a start with VT's activation delay on
   top. VT then puts its question as at any other time.
+- **"Heat unavailable" is apart from this.** `HeatWatch` is told of each question of VT's in the next turn of
+  the event loop, and has a timer of its own. It asks VT nothing and changes nothing in the answer. VT's
+  question carries the command sent before it, so a start is only assumed until a later question confirms
+  it; one that never went out leaves the old count as it was.
 - **After the decision.** Entities, repairs and the chart's record are listeners. One that fails is
   logged and stops neither the others nor the answer.
 
@@ -247,7 +253,8 @@ flowchart TD
 1. The settings are read from the options. One that cannot be used goes back to its default, and a
    repair says so.
 2. The runtime restores its totals, registers its links with VT and makes the first evaluation.
-3. The entities and the repairs start.
+3. The watch of "Heat unavailable", the entities and the repairs start. If the watch fails, the plugin runs
+   without that sensor.
 4. The decider is registered: from now on VT asks the plugin.
 5. The dashboard's module, the 24-hour record and the settings commands start last. Whatever fails
    there is logged and leaves the heating alone.
@@ -286,7 +293,8 @@ removing also deletes the 24-hour record.
   stay.
 - **The record** has at most one point a minute, besides every change of the call, and never more
   than 3000. A time nobody watched is a gap, not a zero. A damaged file can only empty the chart.
-- **Nothing that decides is stored.** Requests, waiting times, openings and the call begin afresh at
+- **Nothing that decides is stored.** Requests, waiting times, openings, the call and the count of "Heat
+  unavailable" begin afresh at
   every start, so no old state can start or hold the boiler. A crash loses at most 10 minutes of the
   totals and of the chart.
 - Of these three, only the 24-hour record holds zone names.

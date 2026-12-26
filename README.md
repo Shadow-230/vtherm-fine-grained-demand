@@ -107,7 +107,8 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
 - **Boiler timers stay where they belong.** Minimum burn, rest and the delay before stopping are
   not this plugin's. Windows are VT's.
 - **The data it makes available:** the heat call with its reason, the agreement with VT's rule, two
-  minute counters, and for each zone its request and its switch.
+  minute counters, for each zone its request and its switch, and "Heat unavailable": whether the
+  radiators get no heat from the boiler, for a regulator such as SmartPI.
 - Every option has a cautious default and a text that says what it does and what it risks.
 
 # How it looks

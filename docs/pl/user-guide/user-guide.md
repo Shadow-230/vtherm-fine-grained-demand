@@ -274,7 +274,8 @@ odczycie strefy zawór, który jest już otwarty, liczy się jako otwarty od raz
 otworzy się dopiero potem, liczy się jak zawsze po swoich 3 minutach. Ceną jest od czasu do czasu jeden dodatkowy start kotła, z około 3 minutami pracy, zanim
 woda zdąży popłynąć. Po przeładowaniu VT kocioł staje na około 3 minuty, aż zawory znów będą się
 liczyć jako otwarte. Po restarcie strefa, której tylko trochę brakuje, może poczekać z prośbą
-dłużej niż zwykle.
+dłużej niż zwykle. Czujnik „Brak ciepła z kotła” ([9.1](#91-brak-ciepła-z-kotła-i-smartpi)) liczy swoje minuty od
+nowa i może być nieznany, dopóki VT nie zapyta wtyczki.
 
 ### 4.5 W VTherm Dashboard
 
@@ -304,6 +305,7 @@ administratorów. Każdą stronę zapisuje jej własny przycisk „Zapisz” i d
 wartości nie da się użyć, nic się nie zapisuje, a strona mówi, której i dlaczego. Gdy ustawienia
 zmieniono w międzyczasie gdzie indziej, też nic się nie zapisuje: strona odczytuje je jeszcze raz i
 wymienia to, co było wpisane.
+Encję pompy kotła strona tylko pokazuje; zmienisz ją w opcjach wtyczki.
 
 Kafelki **zastępują** trzy kafelki kotła z VT (kocioł, moc kotła i kafelek kotła na termostacie),
 dopóki wtyczka jest skonfigurowana. Gdy decydują progi VT, kafelek domu mówi o tym i je podaje.
@@ -566,7 +568,41 @@ encję można też przemianować ręcznie.
 o nazwie „Strefa Salon może wzywać kocioł”. Opisuje go [4.2](#42-przełącznik-każdej-strefy). To encja
 konfiguracyjna, domyślnie włączona.
 
+**Brak ciepła z kotła** (`binary_sensor.vtherm_fine_grained_demand_brak_ciepla_z_kotla`). Czy grzejniki nie
+dostają ciepła z kotła. „Brak ciepła” to stan „włączony” tego czujnika, „Ciepło dostępne” to „wyłączony”.
+Własna decyzja wtyczki od niego nie zależy.
+
+- Wyłącza się, gdy tylko VT włączy kocioł.
+- Gdy VT wyłączy kocioł, woda jeszcze przez jakiś czas grzeje. Czujnik włącza się po ustawionych
+  minutach, domyślnie 5. Jeśli wybierzesz encję pompy kotła, włącza się, gdy pompa stoi od minuty, a gdy
+  pompa nigdy nie staje, po godzinie. Ustawienia są w [12.3](#123-zaawansowane).
+- Jest nieznany, gdy VT nie pyta wtyczki albo stan kotła nie jest znany.
+- „Dlaczego” podaje powód, na przykład „Kocioł wyłączony, woda jeszcze grzeje” albo „Kocioł wyłączony,
+  ustawione minuty minęły”. „Pompa kotła” mówi „Pracuje”, „Stoi”, „Nie da się odczytać” albo „Nie
+  wybrano”. Gdy pompy nie da się odczytać, liczą się minuty.
+
 Karta ze zmianą na dobę jest wśród [przykładów](#13-przykłady-automatyzacji).
+
+### 9.1 „Brak ciepła z kotła” i SmartPI
+
+SmartPI, regulator dla termostatów VT, uczy się, jak nagrzewa się każdy pokój. Gdy kocioł odpoczywa,
+zawór może być otwarty, a pokój i tak nie dostaje ciepła. Czujnik mówi o tym SmartPI. W SmartPI wybierz
+go w polu **Heating unavailable entity**.
+
+**Co robi SmartPI, gdy czujnik jest włączony.** Liczy moc grzania jako zero, więc nie uczy się na
+grzejniku bez ciepła. Przestaje też sumować to, ile pokojowi brakuje (wstrzymuje całkowanie), i trzyma to
+jeszcze przez chwilę po powrocie ciepła. Zapotrzebowanie stygnącej strefy rośnie wtedy wolniej, więc
+strefa może poprosić o kocioł trochę później. Gdy zrobi się za zimna, poprosi jak zawsze z powodu
+temperatury.
+
+**Kalibracja może nie znaleźć terminu.** SmartPI odkłada kalibrację, jeśli o tych samych godzinach w jednym
+z dwóch poprzednich dni czujnik był włączony dłużej niż pół godziny bez przerwy albo przez ponad jedną
+czwartą czasu. W łagodną pogodę kocioł odpoczywa tyle w większości godzin. Zamawiaj więc kalibrację w
+godzinach, w których kocioł zwykle pracuje. Usunięcie czujnika z SmartPI pomaga tylko wtedy, gdy czujnik
+jest w tej chwili wyłączony, i dopiero po trzech dniach.
+
+**Nie podawaj czujnika w SmartPI, jeśli kocioł włącza coś jeszcze poza VT.** Wtyczka zna tylko polecenia
+VT: czujnik mówiłby „brak ciepła” przy ciepłych grzejnikach, a SmartPI źle by się uczył.
 
 <a id="data-updates"></a>
 
@@ -578,6 +614,8 @@ Karta ze zmianą na dobę jest wśród [przykładów](#13-przykłady-automatyzac
   czasie.
 - Każda encja jest zapisywana po każdym sprawdzeniu. To, co wtyczka pokazuje w VTherm
   Dashboard, odświeża się co **30 s**, a jego wykres 24 godzin co **5 minut**.
+- „Brak ciepła z kotła” nie czeka na sprawdzenie: od razu idzie za poleceniem VT i za pompą. SmartPI
+  czyta go raz w każdym swoim cyklu.
 - Odpowiedź jest ważna **2 minuty**. Bez nowszej decydują progi VT ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
 - Temperatura strefy jest za stara, gdy przekroczy jej zwłokę trybu bezpiecznego w VT
   ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)).
@@ -619,8 +657,8 @@ jego kocioł centralny, czy VT pyta wtyczkę, jego progi i liczone strefy.
 Zmienia tylko to, co widzisz, nigdy sposób, w jaki wtyczka decyduje. Jeśli zmienisz ustawienia
 zaawansowane i wrócisz do poziomu „Prosty”, działają dalej, choć ukryte; menu pokazuje wtedy „Ogólne
 (działają ukryte ustawienia zaawansowane)”. **„Przywróć ustawienia zaawansowane do domyślnych”** cofa je
-wszystkie, także wartości mocy i strefy zaznaczone w „Małe strefy”. Ryzyko: Twoje zmiany w nich
-przepadają.
+wszystkie, także wartości mocy i strefy zaznaczone w „Małe strefy”. Encja pompy kotła zostaje. Ryzyko:
+Twoje zmiany w nich przepadają.
 
 ### 12.2 Kiedy grzać
 
@@ -634,9 +672,13 @@ Pierwsze dwa działają razem. Strefa, której brakuje 2 °C lub więcej, czeka 
 wykrywanie okna w VT przeoczy otwarte okno, spadająca temperatura sprawi, że strefa poprosi jak każda
 zimna strefa, więc zostaw wykrywanie okna w VT włączone.
 
+**Jeśli w mróz w pokojach jest za chłodno,** możesz obniżyć pierwszą wartość z 0,3 do 0,2 °C, a „Trochę
+zimna od” w [Zaawansowanych](#123-zaawansowane) z 0,25 do 0,15 °C. W symulacji kosztowało to do około 1 %
+więcej gazu w łagodną pogodę i więcej startów kotła. Nie pomaga tam, gdzie grzejniki są za małe.
+
 ### 12.3 Zaawansowane
 
-Zwykle nie trzeba tu nic zmieniać. Ta część jest widoczna na poziomie „Zaawansowany” i ma trzy strony.
+Zwykle nie trzeba tu nic zmieniać. Ta część jest widoczna na poziomie „Zaawansowany” i ma cztery strony.
 „Wstecz” wraca do menu głównego.
 
 **„Inne powody grzania”**
@@ -666,6 +708,16 @@ zimna strefa uruchamia go sama. Gdy rusza od 1 głosu, zmienia się niewiele: za
 go trochę wcześniej, już gdy jest trochę zimna. Zaznaczenie nie działa, gdy przełącznik strefy jest
 wyłączony ([4.2](#42-przełącznik-każdej-strefy)). Zaznaczaj oszczędnie. Ryzyko: więcej krótkich startów
 kotła.
+
+**„Czujnik braku ciepła”**
+
+Te dwa ustawienia zmieniają tylko czujnik „Brak ciepła z kotła” ([9.1](#91-brak-ciepła-z-kotła-i-smartpi)), nigdy
+to, kiedy kocioł grzeje.
+
+| Ustawienie | Domyślnie | Co robi | Czym grozi zła wartość |
+|---|---|---|---|
+| „Ile minut po zatrzymaniu kotła woda jeszcze grzeje” | 5 minut | Ile czujnik czeka od wyłączenia kotła przez VT, zanim powie „brak ciepła”; od 0 do 60 | Za mało: SmartPI słyszy „brak ciepła”, gdy woda jeszcze grzeje, i źle się uczy. Za dużo: SmartPI uczy się na grzejnikach, które już straciły ciepło, tak jak bez czujnika |
+| „Encja pompy kotła (opcjonalnie)” | puste | Zamiast minut decyduje pompa: ciepło kończy się, gdy pompa stanie. Czujnik binarny, pomocnik typu przełącznik albo encja przełącznika, włączone zawsze, gdy pompa pracuje | Encja, która nie zawsze jest włączona, gdy pompa pracuje: czujnik zmienia się w złej chwili |
 
 <a id="automation-examples"></a>
 
@@ -776,6 +828,17 @@ która utrzymuje wtyczkę, dopasować je do diagnostyki samego VT.
   idą za językiem systemowym Home Assistanta, nie Twoim.
 - Wykres w dashboardzie zaczyna się pusty, a awaria albo zanik prądu zostawia w nim przerwę.
 - Każde przeładowanie wtyczki zaczyna od nowa czas oczekiwania napraw.
+- „Brak ciepła z kotła” idzie za ostatnim poleceniem VT, nie za kotłem. Nie widzi kotła zablokowanego przez
+  awarię, kotła, który nie słucha, ani kotła, który grzeje wodę użytkową. Polecenie, którego VT nie zdołał
+  wysłać, wychodzi na jaw dopiero przy następnym pytaniu VT, około dwóch minut później, a przy starcie
+  jeszcze po opóźnieniu aktywacji VT.
+- To jeden czujnik na cały dom: nie widzi strefy, której własny zawór jest zamknięty.
+- Jego liczenie może zacząć się od nowa po restarcie, przeładowaniu wtyczki albo zapisie konfiguracji
+  centralnej VT.
+- Pompa, która pracuje dla wody użytkowej w chwili, gdy kończy się grzanie, wygląda jak pompa ogrzewania,
+  najwyżej przez godzinę.
+- Gdy zmienisz identyfikator encji pompy, wybierz ją w opcjach jeszcze raz. Do tego czasu liczą się minuty,
+  a czujnik mówi, że pompy nie da się odczytać. Nie ma o tym naprawy.
 
 <a id="removal"></a>
 

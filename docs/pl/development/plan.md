@@ -14,13 +14,13 @@ Status: aktualny.
 |---|---|---|---|---|
 | G, H, I | Sterowanie: o kotle decyduje odpowiedź wtyczki, przez Versatile Thermostat; kafelki w VTherm Dashboard; przełącznik każdej strefy; bardzo zimna strefa prosi prawie od razu | Zbudowane na osobnej gałęzi | wydanie Versatile Thermostat, które umie zapytać wtyczkę o kocioł (żadne do 13.0.2), a potem słowo właściciela | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |
 | J | Korekty właściciela przed pierwszą betą: prostsze ustawienia, jaśniejsze teksty, głosy, każda strefa dogrzana do nastawy, zakładka w dashboardzie z ostatnimi 24 godzinami | W budowie na tej samej gałęzi | jak wyżej | opublikowany, gdy będzie zbudowany |
+| K | Czujnik „Brak ciepła z kotła”: czy grzejniki nie dostają ciepła z kotła, dla regulatora takiego jak SmartPI | Zbudowany na osobnej gałęzi | jak wyżej | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md) |
 | DOC | Dokumentacja wersji 0.1: README, przewodnik, dokumentacja techniczna, mapa dokumentacji, ta tablica | Wszystkie opisują wersję 0.1 taką, jaka zostanie wydana, z wartościami domyślnymi, które potwierdziła symulacja | J | — |
 
 ## Do zrobienia
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
-| 0.1 | — | Czujnik „ciepło niedostępne”: pokazuje, że ciepło nie dociera do grzejników, i można go wskazać tam, gdzie regulator pyta o taką encję (w SmartPI pole „Heating unavailable entity”) | opublikowany, gdy będzie zbudowany |
 | 0.1 | P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
 | 0.1 | P7 | Pierwsza beta | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P7 |
 | 0.1 | DOC-2 | Specyfikacja: zakres, literatura, kody odnośników używane w kodzie | — |

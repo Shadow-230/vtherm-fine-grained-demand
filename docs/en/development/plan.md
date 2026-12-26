@@ -13,13 +13,13 @@ Status: current.
 |---|---|---|---|---|
 | G, H, I | Control: the plugin's answer decides through Versatile Thermostat; the tiles in the VTherm Dashboard; a switch for each zone; a very cold zone asks almost at once | Built on a branch of its own | a Versatile Thermostat release that can ask a plugin about the boiler (none up to 13.0.2), then the owner's word | [`plan-0.1.md`](plans/plan-0.1.md), P8 |
 | J | The owner's corrections before the first beta: simpler settings, clearer texts, votes, every zone heated to its setpoint, a tab in the dashboard with the last 24 hours | Being built on the same branch | as above | published once built |
+| K | The sensor "Heat unavailable": whether the radiators get no heat from the boiler, for a regulator such as SmartPI | Built on a branch of its own | as above | [`plan-0.1.md`](plans/plan-0.1.md) |
 | DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as it will be released, with the default values the simulation confirmed | J | — |
 
 ## To do
 
 | Aimed at | Code | What | Plan |
 |---|---|---|---|
-| 0.1 | — | A sensor "heat not available": it shows that heat does not reach the radiators, and can be picked where a regulator asks for such an entity (SmartPI's "Heating unavailable entity") | published once built |
 | 0.1 | P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
 | 0.1 | P7 | The first beta | [`plan-0.1.md`](plans/plan-0.1.md), P7 |
 | 0.1 | DOC-2 | The specification: the scope, the literature, the reference codes used in the code | — |

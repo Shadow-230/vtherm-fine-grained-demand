@@ -106,6 +106,7 @@ repozytorium.
 | `rogue.py` | Oznaczenie strefy, która wciąż prosi o ciepło |
 | `never.py` | Oznaczenie strefy, która nigdy nie może wezwać kotła |
 | `persist.py` | Jak długo warunek musi trwać, zanim naprawa się pojawi albo zniknie |
+| `heat.py` | Czy grzejniki nie dostają ciepła z kotła, ustalone z pytań VT, pompy i zegara |
 | `history.py` | Ostatnie 24 godziny jako punkty, razem z przerwami, na wykres |
 | `params.py` | Każdy parametr: wartość domyślna, uzasadnienie, zakres i sprawdzenia |
 
@@ -172,7 +173,8 @@ opisuje [rozdział 4](#4-jedna-ocena).
 | Moduł | Co robi |
 |---|---|
 | `entity.py` | Podstawa encji i jedyne miejsce, które zamienia wynik na stany i atrybuty |
-| `binary_sensor.py` | Wezwanie do grzania: odpowiedź, którą dostaje VT |
+| `binary_sensor.py` | Wezwanie do grzania: odpowiedź, którą dostaje VT; „Brak ciepła z kotła” |
+| `heat.py` | `HeatWatch`: podaje regule z `core/heat.py` pytania VT, encję pompy i zegar, dla czujnika „Brak ciepła z kotła” |
 | `sensor.py` | Zgodność z regułą VT, dwa liczniki minut, prośba każdej strefy |
 | `switch.py` | Przełącznik „może wzywać kocioł” dla każdej strefy; jego stan jest opcją, więc jest znany od pierwszej oceny po restarcie |
 | `issues.py` | Naprawy: `IssueWatcher` czyta każdy warunek po każdej ocenie i pokazuje naprawę albo ją usuwa po jej czasie |
@@ -242,6 +244,10 @@ flowchart TD
   przypadkach: VT dostał ostatnio inną odpowiedź, VT został przeładowany albo ostatnie znane
   polecenie VT wciąż różni się od odpowiedzi po 90 sekundach (`FOLLOW_MARGIN_S`), a przy starcie
   jeszcze po opóźnieniu załączenia VT. VT zadaje wtedy swoje pytanie jak zawsze.
+- **„Brak ciepła z kotła” działa obok.** `HeatWatch` dowiaduje się o każdym pytaniu VT w następnym obrocie
+  pętli zdarzeń i ma własny zegar. O nic nie prosi VT i nic nie zmienia w odpowiedzi. Pytanie VT niesie
+  polecenie wysłane przed nim, więc start jest tylko założony, dopóki nie potwierdzi go późniejsze pytanie;
+  start, którego VT w końcu nie wysłał, zostawia dawne liczenie bez zmian.
 - **Po decyzji.** Encje, naprawy i zapis do wykresu to słuchacze. Ten, który zawiedzie, trafia do
   dziennika i nie zatrzymuje ani pozostałych, ani odpowiedzi.
 
@@ -253,7 +259,8 @@ razu decyduje:
 1. Ustawienia są czytane z opcji. To, którego nie da się użyć, wraca do wartości domyślnej, a
    naprawa o tym mówi.
 2. Pętla odtwarza sumy, rejestruje łącza w VT i robi pierwszą ocenę.
-3. Ruszają encje i naprawy.
+3. Ruszają: `HeatWatch` czujnika „Brak ciepła z kotła”, encje i naprawy. Gdy `HeatWatch` zawiedzie, wtyczka
+   działa bez tego czujnika.
 4. Wtyczka zgłasza się do decyzji: od tej chwili VT ją pyta.
 5. Na końcu ruszają moduł dashboardu, zapis 24 godzin i polecenia ustawień. Cokolwiek tam zawiedzie,
    trafia do dziennika i nie rusza ogrzewania.
@@ -293,8 +300,8 @@ wyłączenie je kasuje, a usunięcie kasuje też zapis 24 godzin.
 - **Zapis 24 godzin** ma najwyżej jeden punkt na minutę, a oprócz tego każdą zmianę wezwania, i nigdy
   nie więcej niż 3000. Czas, którego nikt nie obserwował, to przerwa, a nie zero. Uszkodzony plik
   może co najwyżej opróżnić wykres.
-- **Nie zapisuje się nic, co decyduje.** Prośby, czasy oczekiwania, otwarcia i wezwanie zaczynają
-  się od nowa przy każdym starcie, więc żaden stary stan nie uruchomi ani nie podtrzyma kotła. Nagłe
+- **Nie zapisuje się nic, co decyduje.** Prośby, czasy oczekiwania, otwarcia, wezwanie i liczenie
+  czujnika „Brak ciepła z kotła” zaczynają się od nowa przy każdym starcie, więc żaden stary stan nie uruchomi ani nie podtrzyma kotła. Nagłe
   przerwanie pracy zabiera najwyżej 10 minut sum i wykresu.
 - Z tych trzech tylko zapis 24 godzin zawiera nazwy stref.
 
