@@ -178,16 +178,35 @@ describe.each(LANGUAGES)("the votes from the plugin's answer (%s)", (language) =
     }
   });
 
-  it("a thermostat outside the boiler's control has no vote: the plugin names it among the others, or not at all", () => {
+  it("a thermostat outside the boiler's control has no vote: the plugin names it among the others", () => {
     const shown = viewShown([counted("a", "full")], { others: ["outside"] });
     const result = card(shown, [thermostat("a", "heating"), thermostat("outside", "heating")], language);
     expect(kinds(result)).toEqual([["full", 1], ["none", 1]]);
     expect(result.head).toBe(language === "en" ? "2 thermostats, heating: 2" : "2 termostaty, grzeją: 2");
   });
 
-  it("a thermostat whose entry is not known (no registry) is counted as no vote, never as a vote", () => {
+  it("a thermostat the answer does not name at all (no row, not among the others) is not known, never 'no vote'", () => {
+    const shown = viewShown([counted("a", "full")], { others: ["outside"] });
+    const result = card(shown, [thermostat("a", "heating"), thermostat("outside", "heating"), thermostat("stranger", "heating")], language);
+    expect(kinds(result)).toEqual([["full", 1], ["none", 1], ["unknown", 1]]);
+    expect(labels(result)).toEqual([`${say["full"]} 1`, `${say["none"]} 1`, `${say["unknown"]} 1`]);
+    expect(result.barLabel).toContain(`${say["unknown"]}: 1`);
+  });
+
+  it("a thermostat whose entry is not known (no registry) is not known, never a vote and never 'no vote'", () => {
     const shown = viewShown([counted("a", "full")]);
-    expect(kinds(card(shown, [thermostat(null, "heating")], language))).toEqual([["none", 1]]);
+    expect(kinds(card(shown, [thermostat(null, "heating")], language))).toEqual([["unknown", 1]]);
+    expect(kinds(card(viewShown([counted("a", "full")], { others: [""] }), [thermostat(null, "heating")], language))).toEqual([["unknown", 1]]);
+  });
+
+  it("a thermostat that is off or unavailable is that, named by the answer or not", () => {
+    const shown = viewShown([counted("a", "full")]);
+    expect(kinds(card(shown, [thermostat("stranger", "off"), thermostat(null, "unavailable")], language))).toEqual([["off", 1], ["unavailable", 1]]);
+  });
+
+  it("a thermostat with a row that says nothing is asked is still 'no vote': the row says so", () => {
+    const shown = viewShown([{ id: "a", state: "none", role: "quiet" }]);
+    expect(kinds(card(shown, [thermostat("a", "idle")], language))).toEqual([["none", 1]]);
   });
 
   it("a zone the plugin has and Home Assistant has no thermostat for is not counted", () => {
@@ -238,9 +257,28 @@ describe.each(LANGUAGES)("the votes from the plugin's answer (%s)", (language) =
     }
   });
 
-  it("control active or waiting: no such line", () => {
-    for (const control of ["active", "waiting"]) {
-      expect(card(viewShown([counted("a", "full")], { control }), [thermostat("a", "heating")], language).note, control).toBeNull();
+  it("control active: no such line", () => {
+    expect(card(viewShown([counted("a", "full")], { control: "active" }), [thermostat("a", "heating")], language).note).toBeNull();
+  });
+
+  it("control waiting (Versatile Thermostat has not asked yet): the votes are shown, a note of its own says they do not decide, no total", () => {
+    const text =
+      language === "en"
+        ? "Versatile Thermostat has not asked the plugin yet, so these votes do not decide"
+        : "Versatile Thermostat jeszcze nie zapytał wtyczki, więc te głosy nie decydują";
+    const shown = viewShown([counted("a", "full")], { control: "waiting" });
+    const result = card(shown, [thermostat("a", "heating")], language, true);
+    expect(kinds(result)).toEqual([["full", 1]]);
+    expect(result.note?.text).toBe(text);
+    expect(result.note?.text).not.toBe(card(viewShown([counted("a", "full")], { control: "taken" }), [thermostat("a", "heating")], language).note?.text);
+    expect(result.total).toBeNull();
+    expect(words(result).join(" ")).not.toMatch(/dashboard\.|\{\w+\}/);
+  });
+
+  it("the other controls keep their own line, not the waiting one", () => {
+    for (const control of ["taken", "unsupported", "not_configured", "from_a_later_version"]) {
+      const result = card(viewShown([counted("a", "full")], { control }), [thermostat("a", "heating")], language);
+      expect(result.note?.text, control).not.toContain(language === "en" ? "has not asked the plugin yet" : "jeszcze nie zapytał");
     }
   });
 });

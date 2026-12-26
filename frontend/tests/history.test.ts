@@ -1809,18 +1809,96 @@ describe("HistoryPoll", () => {
     });
   });
 
-  describe("an answer that never comes", () => {
-    it("the page keeps saying 'loading' (the plan has no time-out), and a later answer is shown", async () => {
+  describe("an answer that never comes: given up after 60 seconds", () => {
+    const GIVE_UP = 60_000;
+
+    it("with no record before: 'loading' for 60 seconds, then 'cannot be read'; a later answer is shown", async () => {
       made();
       const waiting = held();
       poll.hostConnected();
       await settle();
-      await vi.advanceTimersByTimeAsync(HISTORY_REFRESH_MS * 3);
+      await vi.advanceTimersByTimeAsync(GIVE_UP - 1);
       expect(poll.shown).toEqual({ kind: "loading" });
-      expect(waiting.length).toBeGreaterThan(1);
-      waiting[waiting.length - 1]?.resolve(recordOf());
+      await vi.advanceTimersByTimeAsync(1);
+      expect(poll.shown).toEqual({ kind: "unreadable" });
+      // the next ask, 5 minutes after the first, is a new request, and its answer is shown
+      await vi.advanceTimersByTimeAsync(HISTORY_REFRESH_MS - GIVE_UP);
+      expect(waiting).toHaveLength(2);
+      waiting[1]?.resolve(recordOf());
       await settle();
       expect(poll.shown).toMatchObject({ kind: "view", failed: false });
+    });
+
+    it("with a record before: it stays, marked as not refreshed, once the request is given up (not before)", async () => {
+      connected();
+      await settle();
+      const good = poll.shown;
+      held();
+      await vi.advanceTimersByTimeAsync(HISTORY_REFRESH_MS);
+      await vi.advanceTimersByTimeAsync(GIVE_UP - 1);
+      expect(poll.shown).toMatchObject({ kind: "view", failed: false });
+      await vi.advanceTimersByTimeAsync(1);
+      expect(poll.shown).toMatchObject({ kind: "view", failed: true });
+      if (poll.shown.kind === "view" && good.kind === "view") expect(poll.shown.view).toBe(good.view);
+    });
+
+    it("an answer that comes in time is not given up on, and nothing is left to give up", async () => {
+      connected();
+      await settle();
+      expect(vi.getTimerCount()).toBe(1); // only the five-minute timer
+      const waiting = held();
+      await vi.advanceTimersByTimeAsync(HISTORY_REFRESH_MS);
+      waiting[0]?.resolve(recordOf());
+      await settle();
+      expect(poll.shown).toMatchObject({ kind: "view", failed: false });
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(GIVE_UP * 2);
+      expect(poll.shown).toMatchObject({ kind: "view", failed: false });
+    });
+
+    it("a failure that comes in time is a failure at once, and leaves no timer behind", async () => {
+      connectedWith(() => {
+        throw new Error("down");
+      });
+      await settle();
+      expect(poll.shown).toEqual({ kind: "unreadable" });
+      expect(vi.getTimerCount()).toBe(1);
+    });
+
+    it("a request given up on, whose answer comes late, does not bring the page back to an older state", async () => {
+      connected();
+      await settle();
+      const waiting = held();
+      await vi.advanceTimersByTimeAsync(HISTORY_REFRESH_MS + GIVE_UP);
+      expect(poll.shown).toMatchObject({ failed: true });
+      await vi.advanceTimersByTimeAsync(HISTORY_REFRESH_MS - GIVE_UP);
+      // a newer request is out; the older one answers after it
+      expect(waiting).toHaveLength(2);
+      waiting[1]?.resolve(recordOf());
+      await settle();
+      expect(poll.shown).toMatchObject({ kind: "view", failed: false, view: { points: [] } });
+      waiting[0]?.resolve(filledRecord());
+      await settle();
+      expect(poll.shown).toMatchObject({ kind: "view", failed: false, view: { points: [] } });
+    });
+
+    it("a page removed while a request is out: no timer is left running", async () => {
+      made();
+      held();
+      poll.hostConnected();
+      await settle();
+      poll.hostDisconnected();
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(GIVE_UP * 3);
+      expect(poll.shown).toEqual({ kind: "loading" });
+    });
+
+    it("the plugin not running is still 'not running' at once, with no wait", async () => {
+      connectedWith(() => {
+        throw { code: "not_running" };
+      });
+      await settle();
+      expect(poll.shown).toEqual({ kind: "not_running" });
     });
   });
 });
