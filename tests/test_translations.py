@@ -1358,7 +1358,8 @@ def test_the_setups_notice_says_what_the_plan_says() -> None:
     bold = text.split("**")[1]
     assert bold == ("After “Create” the plugin decides about the boiler at once.")
     for sentence in (
-        f"It needs Versatile Thermostat {VT_REQUIRED} or newer; with an older one Repairs will say so.",
+        f"It needs Versatile Thermostat {VT_REQUIRED} or newer; "
+        "with an older one Repairs will say so.",
         "Set safe thresholds in Versatile Thermostat: they decide when the plugin does not work.",
     ):
         assert sentence in text, sentence
