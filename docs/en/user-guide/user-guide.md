@@ -733,8 +733,8 @@ so keep VT's window detection on.
 
 **If the boiler starts too often,** you can raise the first value from 0.2 to 0.3 °C, and "Slightly cold
 from" in [Advanced](#123-advanced) from 0.15 to 0.25 °C. The rooms will then be cooler, most of all in frost.
-In the simulation the default values cost on average about 1 % more gas in mild weather than these higher ones,
-in single houses up to about 7 %.
+In the simulator, with Auto TPI and with SmartPI, the gas used did not differ measurably on average between
+the two; with the lower default values one small house used a few percent more in mild weather.
 
 **The thermometer's step matters.** The default values suit thermometers that show steps of 0.1 or
 0.2 °C. With steps of 0.5 °C, in frost in the simulator:
