@@ -36,12 +36,13 @@ relay's ON phase), at once at the zone's first reading (below). An unknown openi
 The opening never changes the request.
 
 **A short OFF phase.** A valve on a thermal actuator closes about as slowly as it opens (assumed),
-so a relay that goes off for a moment has not shut it. A zone that counts as open stays so while its emitter is reported closed, for less than ``opening_s`` and only where the
-OFF phase to expect, (1 − demand) × cycle, is shorter than that; the emitter active again, the
-opening goes on. Before, on VT's default 5-minute cycle, each boiler run lasted the ON phase less
-``opening_s``, 2 minutes at most (own rule, the simulator; the owner, 2026-12-26). Where a longer
-OFF phase is to come, the demand is 0, or the demand or the cycle is unknown, the zone is closed at
-once, and so it is where it had not counted yet.
+so a relay that goes off for a moment has not shut it. A zone that counts as open stays so while
+its emitter is reported closed, for less than ``opening_s`` and only where the OFF phase to expect,
+(1 − demand) × cycle, is shorter than that; the emitter active again, the opening goes on. Before,
+on VT's default 5-minute cycle, each boiler run lasted the ON phase less ``opening_s``, 2 minutes
+at most (own rule, the simulator; the owner, 2026-12-26). Where a longer OFF phase is to come, the
+demand is 0, or the demand or the cycle is unknown, the zone is closed at once, and so it is where
+it had not counted yet.
 
 The power criterion counts the zone's demand
 (``power_demand``) only while it is ``power_short_on_k`` short of its setpoint, until it falls
