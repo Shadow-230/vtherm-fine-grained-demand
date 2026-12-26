@@ -24,13 +24,14 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from typing import Any
-from unittest.mock import PropertyMock, patch
+from unittest.mock import AsyncMock, PropertyMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -47,7 +48,11 @@ from custom_components.vtherm_fine_grained_demand import runtime as runtime_modu
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
 from custom_components.vtherm_fine_grained_demand.core.house import Outcome, Role
 from custom_components.vtherm_fine_grained_demand.core.never import NeverCall
-from custom_components.vtherm_fine_grained_demand.core.params import CheckParams, ZoneParams
+from custom_components.vtherm_fine_grained_demand.core.params import (
+    NO_SAFETY_DELAY_S,
+    CheckParams,
+    ZoneParams,
+)
 from custom_components.vtherm_fine_grained_demand.core.persist import Hold, hold_errors
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
 from custom_components.vtherm_fine_grained_demand.issues import (
@@ -82,6 +87,8 @@ from custom_components.vtherm_fine_grained_demand.runtime import (
 from custom_components.vtherm_fine_grained_demand.vt_boundary import DeciderStatus, VtAsk
 from custom_components.vtherm_fine_grained_demand.zones import Registration, ZoneLinkFactory
 from tests.vt_fakes import (
+    ABSENT,
+    DELAY_KEY,
     VT_DOMAIN,
     BareApi,
     FakeRuntime,
@@ -114,6 +121,8 @@ HOUSE_IDS = {
     "boiler_not_configured",
     "thresholds_zero",
     "no_zones",
+    "safety_delay_missing",
+    "delays_add_up",
     "settings_replaced",
 }
 GONE_IDS = {"boiler_missing", "start_waiting"}
@@ -136,7 +145,7 @@ def _fresh_vt_api_class() -> Any:
 # --- the names are the plan's ---------------------------------------------------------------------
 
 
-def test_the_sixteen_keys_are_the_plans() -> None:
+def test_the_eighteen_keys_are_the_plans() -> None:
     assert {key.value for key in IssueKey} == {
         "vt_missing",
         "vt_unsupported",
@@ -146,6 +155,8 @@ def test_the_sixteen_keys_are_the_plans() -> None:
         "boiler_not_configured",
         "thresholds_zero",
         "no_zones",
+        "safety_delay_missing",
+        "delays_add_up",
         "settings_replaced",
         "zone_unlinked",
         "zone_not_ready",
@@ -155,7 +166,7 @@ def test_the_sixteen_keys_are_the_plans() -> None:
         "zone_never_open",
         "zone_no_rule",
     }
-    assert len(IssueKey) == 16
+    assert len(IssueKey) == 18
     assert isinstance(IssueKey.VT_MISSING, str)
     assert not GONE_IDS & {key.value for key in IssueKey}
 
@@ -914,7 +925,7 @@ async def test_a_zones_problem_names_the_key_of_its_repair(
     base: tuple[Snapshot, Settings],
 ) -> None:
     snapshot, settings = base
-    assert set(Problem) - set(PROBLEM_KEYS) == {Problem.BAD_PARAMS}
+    assert set(Problem) == set(PROBLEM_KEYS)  # the reading has no settings of its own to be wrong
     zone = snapshot.zones[0]
     for problem, key in PROBLEM_KEYS.items():
         found = conds(with_zone(snapshot, "z1", problem=problem), settings)
@@ -927,13 +938,10 @@ async def test_a_zones_problem_names_the_key_of_its_repair(
         assert found[ZONE_UNREADABLE + "z2"].value is False  # the other zone, no problem
 
 
-async def test_a_zone_with_no_problem_or_wrong_parameters_has_no_repair(
-    base: tuple[Snapshot, Settings],
-) -> None:
+async def test_a_zone_with_no_problem_has_no_repair(base: tuple[Snapshot, Settings]) -> None:
     snapshot, settings = base
-    for problem in (None, Problem.BAD_PARAMS):
-        cond = conds(with_zone(snapshot, "z1", problem=problem), settings)[ZONE_UNREADABLE + "z1"]
-        assert cond.value is False, problem
+    cond = conds(with_zone(snapshot, "z1", problem=None), settings)[ZONE_UNREADABLE + "z1"]
+    assert cond.value is False
 
 
 async def test_zone_repairs_wait_while_vt_is_missing_or_does_not_accept_the_plugin(
@@ -2500,3 +2508,504 @@ async def test_a_clock_jump_does_not_clear_a_raised_repair_either(site: IssueSit
     assert "boiler_not_configured" in site.issues()  # the jump is not time without the condition
     await site.advance(VT_HOLD.clear_s, step=60)
     assert "boiler_not_configured" not in site.issues()
+
+
+# --- VT gives a zone no safety delay (part E) ------------------------------------------------
+
+MINUTES = str(round(NO_SAFETY_DELAY_S / 60.0))
+"""What the repair tells the plugin assumes meanwhile, as the user reads it."""
+
+
+def delay_missing_of(snapshot: Snapshot, **verdicts: bool | None) -> Snapshot:
+    """The snapshot with each named zone's reading saying ``delay_missing`` as given."""
+    shown = snapshot
+    for uid, verdict in verdicts.items():
+        zone = next(view for view in snapshot.zones if view.unique_id == uid)
+        shown = with_zone(shown, uid, reading=replace(zone.reading, delay_missing=verdict))
+    return shown
+
+
+def test_the_holds_of_vts_own_repairs_are_fifteen_minutes_and_five() -> None:
+    assert VT_HOLD == Hold(15 * 60.0, 5 * 60.0)
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "expected"),
+    [
+        (True, True, True),
+        (True, False, True),
+        (False, True, True),
+        (True, None, True),  # one missing and one unknown: raised
+        (None, True, True),
+        (False, False, False),
+        (False, None, False),  # one known and one unknown: cleared
+        (None, False, False),
+        (None, None, None),  # none known: unchanged
+    ],
+    ids=repr,
+)
+async def test_the_safety_delay_condition_is_raised_cleared_or_unknown_by_the_zones_verdicts(
+    base: tuple[Snapshot, Settings], first: bool | None, second: bool | None, expected: bool | None
+) -> None:
+    snapshot, settings = base
+    shown = delay_missing_of(snapshot, z1=first, z2=second)
+    cond = conds(shown, settings)["safety_delay_missing"]
+    assert cond.value is expected
+    assert cond.key is IssueKey.SAFETY_DELAY_MISSING
+    assert cond.hold == VT_HOLD
+    assert not cond.data
+
+
+async def test_the_safety_delay_condition_lists_the_missing_zones_sorted_with_the_minutes_assumed(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    shown = with_zone(snapshot, "z1", title="Beta")
+    shown = with_zone(shown, "z2", title="Alpha")
+    shown = delay_missing_of(shown, z1=True, z2=True)
+    cond = conds(shown, settings)["safety_delay_missing"]
+    assert dict(cond.placeholders) == {"zones": "Alpha, Beta", "minutes": MINUTES}
+    only = conds(delay_missing_of(shown, z2=False), settings)["safety_delay_missing"]
+    assert dict(only.placeholders) == {"zones": "Beta", "minutes": MINUTES}
+    nobody = conds(delay_missing_of(shown, z1=False, z2=False), settings)["safety_delay_missing"]
+    assert nobody.placeholders["zones"] == ""
+
+
+async def test_a_zone_with_no_title_is_named_by_its_unique_id_in_the_safety_delay_repair(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    shown = delay_missing_of(with_zone(snapshot, "z1", title=""), z1=True, z2=False)
+    assert conds(shown, settings)["safety_delay_missing"].placeholders["zones"] == "z1"
+
+
+async def test_a_zone_switched_off_or_in_the_mode_off_counts_for_the_safety_delay_repair(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    """The delay is VT's central setting: a zone that does not heat has it missing all the same."""
+    snapshot, settings = base
+    zone = snapshot.zones[0]
+    off = replace(zone.reading, given=replace(zone.reading.given, heating_allowed=False))
+    shown = with_zone(snapshot, "z1", reading=off, may_call=False)
+    shown = delay_missing_of(shown, z1=True, z2=False)
+    assert conds(shown, settings)["safety_delay_missing"].value is True
+
+
+@pytest.mark.parametrize(
+    "shown",
+    ["no-snapshot", "failed", "vt-gone", "waiting", "unsupported"],
+)
+async def test_the_safety_delay_condition_waits_while_vt_cannot_be_read(
+    base: tuple[Snapshot, Settings], shown: str
+) -> None:
+    snapshot, settings = base
+    missing = delay_missing_of(snapshot, z1=True, z2=True)
+    found = {
+        "no-snapshot": lambda: conds(None, settings),
+        "failed": lambda: conds(missing, settings, failed=True),
+        "vt-gone": lambda: conds(with_central(missing, vt_loaded=False), settings),
+        "waiting": lambda: conds(replace(missing, registration=Registration.WAITING), settings),
+        "unsupported": lambda: conds(
+            replace(missing, registration=Registration.UNSUPPORTED), settings
+        ),
+    }[shown]()
+    assert found["safety_delay_missing"].value is None
+
+
+async def test_a_healthy_house_has_no_safety_delay_repair_and_no_delays_repair(
+    site: IssueSite,
+) -> None:
+    await healthy_house(site)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "safety_delay_missing" not in site.issues()
+    assert "delays_add_up" not in site.issues()
+
+
+def set_delay_of(site: IssueSite, uid: str, value: Any) -> None:
+    """What VT's merged settings hold as the zone's safety delay (``ABSENT``: no such key)."""
+    infos = {k: v for k, v in site.fakes[uid].entry_infos.items() if k != "safety_delay_min"}
+    if value is not ABSENT:
+        infos["safety_delay_min"] = value
+    site.fakes[uid].entry_infos = infos
+
+
+def decides(site: IssueSite) -> None:
+    """No repair touches the decision: the zone that asks still makes the boiler's call, and
+    nothing failed."""
+    assert site.runtime.failed is False
+    assert site.snap.decision.outcome is Outcome.HEAT
+
+
+async def two_zones(site: IssueSite, **delays: Any) -> None:
+    """z1 asks, z2 asks nothing; each zone's safety delay as given (``ABSENT`` for none)."""
+    site.healthy_vt()
+    site.add_zone("z1", on_percent=1.0, title="Alpha")
+    site.add_zone("z2", title="Beta", **NO_ASK)
+    for uid, value in delays.items():
+        set_delay_of(site, uid, value)
+    await site.setup()
+    site.link("z1")
+    site.link("z2")
+    await site.advance(SETTLED_S)
+
+
+async def test_a_zone_vt_gives_no_delay_is_one_repair_after_fifteen_minutes(
+    site: IssueSite,
+) -> None:
+    await two_zones(site, z2=ABSENT)
+    await site.advance(VT_HOLD.raise_s - 2 * 60)
+    assert "safety_delay_missing" not in site.issues()
+    await site.advance(2 * 2 * 60)
+    issue = site.issue("safety_delay_missing")
+    assert dict(issue.translation_placeholders or {}) == {"zones": "Beta", "minutes": MINUTES}
+    assert issue.severity is ir.IssueSeverity.WARNING
+    assert issue.is_fixable is False
+    assert issue.is_persistent is False
+    assert issue.translation_key == "safety_delay_missing"
+    assert not entity_ids_in(issue)
+    assert [iid for iid in site.issues() if iid.startswith("zone_")] == []
+    decides(site)
+
+
+async def test_every_zone_without_a_delay_is_listed_sorted_in_the_one_repair(
+    site: IssueSite,
+) -> None:
+    await two_zones(site, z1=ABSENT, z2=ABSENT)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    issue = site.issue("safety_delay_missing")
+    assert dict(issue.translation_placeholders or {})["zones"] == "Alpha, Beta"
+    assert [iid for iid in site.issues() if iid == "safety_delay_missing"] == [
+        "safety_delay_missing"
+    ]
+    decides(site)
+
+
+@pytest.mark.parametrize(
+    "value", [0, 0.0, -1, "60", "soon", None, True, math.nan, math.inf, 10**400], ids=repr
+)
+async def test_a_delay_vt_holds_wrongly_is_a_missing_one(site: IssueSite, value: Any) -> None:
+    """Negative: zero, negative, text, a bool, NaN, infinity, a number too large."""
+    await two_zones(site, z2=value)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert site.issue("safety_delay_missing").translation_placeholders["zones"] == "Beta"  # type: ignore[index]
+    decides(site)
+
+
+@pytest.mark.parametrize("value", [1, 5, 60, 180, 1440, 100_000, 0.5], ids=repr)
+async def test_any_finite_delay_above_zero_raises_no_repair(site: IssueSite, value: Any) -> None:
+    """Even a very short one: the plugin takes VT's word (the known gap is in the guide)."""
+    await two_zones(site, z1=value, z2=value)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "safety_delay_missing" not in site.issues()
+    decides(site)
+
+
+async def test_a_delay_set_in_vt_clears_the_repair_after_five_minutes(site: IssueSite) -> None:
+    await two_zones(site, z2=ABSENT)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "safety_delay_missing" in site.issues()
+    set_delay_of(site, "z2", 60)
+    await site.advance(VT_HOLD.clear_s - 2 * 60, step=60)
+    assert "safety_delay_missing" in site.issues()
+    await site.advance(2 * 2 * 60, step=60)
+    assert "safety_delay_missing" not in site.issues()
+    decides(site)
+
+
+async def test_a_change_of_the_zone_list_renews_the_text_without_clearing_the_repair(
+    site: IssueSite,
+) -> None:
+    await two_zones(site, z1=ABSENT, z2=ABSENT)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert site.issue("safety_delay_missing").translation_placeholders["zones"] == "Alpha, Beta"  # type: ignore[index]
+    site.events.clear()
+    set_delay_of(site, "z2", 60)
+    await site.advance(120, step=60)
+    assert site.issue("safety_delay_missing").translation_placeholders["zones"] == "Alpha"  # type: ignore[index]
+    assert ("remove", "safety_delay_missing") not in site.events
+    site.add_zone("z3", title="Gamma", **NO_ASK)
+    set_delay_of(site, "z3", ABSENT)
+    site.link("z3")
+    await site.advance(120, step=60)
+    assert site.issue("safety_delay_missing").translation_placeholders["zones"] == "Alpha, Gamma"  # type: ignore[index]
+    assert ("remove", "safety_delay_missing") not in site.events
+
+
+async def test_a_zone_that_is_off_or_in_the_mode_off_counts_in_the_repair(site: IssueSite) -> None:
+    site.healthy_vt()
+    site.add_zone("z1", on_percent=1.0, title="Alpha")
+    site.add_zone("z2", title="Beta", vtherm_hvac_mode="off", requested_hvac_mode="off", **NO_ASK)
+    set_delay_of(site, "z2", ABSENT)
+    await site.setup()
+    site.link("z1")
+    site.link("z2")
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    issue = site.issue("safety_delay_missing")
+    assert issue.translation_placeholders["zones"] == "Beta"  # type: ignore[index]
+    decides(site)
+
+
+async def test_a_zone_vt_does_not_count_is_left_out_of_the_repair(site: IssueSite) -> None:
+    site.healthy_vt()
+    site.add_zone("z1", on_percent=1.0, title="Alpha")
+    site.add_zone("z2", title="Beta", counted=False, **NO_ASK)
+    set_delay_of(site, "z2", ABSENT)
+    await site.setup()
+    site.link("z1")
+    site.link("z2")
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "safety_delay_missing" not in site.issues()
+    site.set_counted("z2", True)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "safety_delay_missing" in site.issues()  # once it is counted, it is
+    decides(site)
+
+
+async def test_a_zone_whose_configuration_cannot_be_read_says_nothing_either_way(
+    site: IssueSite,
+) -> None:
+    """Missing and unknown: raised. Known and unknown: nothing raised. Every zone unknown: a
+    repair stays as it was."""
+    await two_zones(site, z1=60, z2=60)
+    site.fakes["z2"].entry_infos = RuntimeError("broken")
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "safety_delay_missing" not in site.issues()  # one known, one unknown
+    set_delay_of(site, "z1", ABSENT)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "safety_delay_missing" in site.issues()  # one missing, one unknown
+    site.fakes["z1"].entry_infos = RuntimeError("broken too")
+    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert "safety_delay_missing" in site.issues()  # none known: unchanged
+    assert site.runtime.failed is False
+
+
+async def test_a_raised_repair_stays_while_vt_is_gone_or_the_check_fails(site: IssueSite) -> None:
+    await two_zones(site, z2=ABSENT)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "safety_delay_missing" in site.issues()
+    with evaluation_fails():
+        await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert "safety_delay_missing" in site.issues()
+    site.hass.config.components.remove(VT_DOMAIN)
+    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert "safety_delay_missing" in site.issues()
+
+
+async def test_the_safety_delay_repair_is_gone_with_the_disabled_plugin(site: IssueSite) -> None:
+    await two_zones(site, z2=ABSENT)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "safety_delay_missing" in site.issues()
+    assert site.entry is not None
+    await site.hass.config_entries.async_set_disabled_by(
+        site.entry.entry_id, ConfigEntryDisabler.USER
+    )
+    await site.hass.async_block_till_done()
+    assert "safety_delay_missing" not in site.issues()
+
+
+async def test_a_two_minute_delay_with_a_ten_minute_sensor_is_no_repair_and_no_vote(
+    site: IssueSite,
+) -> None:
+    """The known gap, pinned: VT's value is taken as it is. The sensor is stale between its
+    reports, the zone never holds its request, nothing is reported and the boiler is not called."""
+    await two_zones(site, z1=2)
+    site.silent.add("z1")
+    await site.advance(4 * 60, step=60)  # the first reading has aged past its two minutes
+    commands = len(site.boiler.commands)
+    for _ in range(12):
+        site.fakes["z1"].last_temperature_measure = dt_util.utcnow()
+        await site.advance(9 * 60, step=60)  # almost the next report: nine minutes old
+        assert site.view("z1").problem is Problem.STALE
+        assert site.snap.decision.outcome is not Outcome.HEAT
+        await site.advance(60, step=60)
+    assert "safety_delay_missing" not in site.issues()
+    assert not [iid for iid in site.issues() if iid.startswith("zone_")]
+    assert True not in site.boiler.commands[commands:]  # no call from this zone's reports
+    assert site.runtime.failed is False
+
+
+# --- the plugin's wait for the valves is added to VT's delay (delays_add_up) ----------------
+
+
+def set_vt_delay(site: IssueSite, value: Any) -> None:
+    """VT's central activation delay in every thermostat's merged settings (``ABSENT``: no key)."""
+    for fake in site.fakes.values():
+        infos = {k: v for k, v in fake.entry_infos.items() if k != DELAY_KEY}
+        if value is not ABSENT:
+            infos[DELAY_KEY] = value
+        fake.entry_infos = infos
+
+
+def opening_settings(opening_s: float) -> Settings:
+    return Settings(zone=replace(ZoneParams(), opening_s=opening_s))
+
+
+async def delayed_house(site: IssueSite, vt_delay: Any, opening_s: float = 180.0) -> None:
+    site.healthy_vt()
+    site.add_zone("z1", on_percent=1.0)
+    site.add_zone("z2", **NO_ASK)
+    set_vt_delay(site, vt_delay)
+    await site.setup(settings=opening_settings(opening_s))
+    site.link("z1")
+    site.link("z2")
+    await site.advance(SETTLED_S)
+
+
+async def test_the_two_delays_both_above_zero_are_a_repair_after_fifteen_minutes(
+    site: IssueSite,
+) -> None:
+    await delayed_house(site, 180, 180.0)
+    await site.advance(VT_HOLD.raise_s - 2 * 60)
+    assert "delays_add_up" not in site.issues()
+    await site.advance(2 * 2 * 60)
+    issue = site.issue("delays_add_up")
+    placeholders = dict(issue.translation_placeholders or {})
+    assert {k: placeholders[k] for k in ("opening", "vt_delay", "total")} == {
+        "opening": "180",
+        "vt_delay": "180",
+        "total": "360",
+    }
+    assert placeholders["vt_field"]
+    assert issue.severity is ir.IssueSeverity.WARNING
+    assert issue.is_fixable is False
+    assert issue.translation_key == "delays_add_up"
+    assert not entity_ids_in(issue)
+    decides(site)
+
+
+async def test_the_plugins_wait_at_zero_or_vts_delay_at_zero_is_no_repair(site: IssueSite) -> None:
+    await delayed_house(site, 180, 0.0)  # the plugin's wait 0, VT's 180
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "delays_add_up" not in site.issues()
+    decides(site)
+
+
+async def test_vts_delay_at_zero_is_no_repair(site: IssueSite) -> None:
+    await delayed_house(site, 0, 180.0)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "delays_add_up" not in site.issues()
+    decides(site)
+
+
+async def test_either_delay_set_to_zero_clears_the_repair_after_five_minutes(
+    site: IssueSite,
+) -> None:
+    await delayed_house(site, 180, 180.0)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "delays_add_up" in site.issues()
+    set_vt_delay(site, 0)
+    await site.advance(VT_HOLD.clear_s - 2 * 60, step=60)
+    assert "delays_add_up" in site.issues()
+    await site.advance(2 * 2 * 60, step=60)
+    assert "delays_add_up" not in site.issues()
+    set_vt_delay(site, 180)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "delays_add_up" in site.issues()
+    site.runtime.apply_settings(opening_settings(0.0))
+    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert "delays_add_up" not in site.issues()
+    decides(site)
+
+
+@pytest.mark.parametrize(
+    "value", [ABSENT, None, math.nan, math.inf, "60", "", -1, True, False, [60]], ids=repr
+)
+async def test_a_delay_vt_does_not_give_validly_raises_no_repair_and_guesses_nothing(
+    site: IssueSite, value: Any
+) -> None:
+    """Negative: missing, None, NaN, infinity, text, negative, a bool: no repair, no crash, the
+    decision untouched."""
+    await delayed_house(site, value, 180.0)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "delays_add_up" not in site.issues()
+    decides(site)
+
+
+async def test_a_raised_repair_stays_while_vts_delay_cannot_be_read(site: IssueSite) -> None:
+    await delayed_house(site, 180, 180.0)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    set_vt_delay(site, "unreadable")
+    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert "delays_add_up" in site.issues()  # unknown: neither cleared nor changed
+    decides(site)
+
+
+async def test_a_changed_number_renews_the_text_in_place(site: IssueSite) -> None:
+    await delayed_house(site, 180, 180.0)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    site.events.clear()
+    set_vt_delay(site, 120)
+    await site.advance(120, step=60)
+    placeholders = dict(site.issue("delays_add_up").translation_placeholders or {})
+    assert (placeholders["vt_delay"], placeholders["total"]) == ("120", "300")
+    assert ("remove", "delays_add_up") not in site.events
+    site.runtime.apply_settings(opening_settings(60.0))
+    await site.advance(120, step=60)
+    placeholders = dict(site.issue("delays_add_up").translation_placeholders or {})
+    assert (placeholders["opening"], placeholders["vt_delay"], placeholders["total"]) == (
+        "60",
+        "120",
+        "180",
+    )
+    decides(site)
+
+
+async def test_an_ignored_repair_stays_ignored_when_its_numbers_change(site: IssueSite) -> None:
+    await delayed_house(site, 180, 180.0)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    site.ignore("delays_add_up")
+    assert site.issue("delays_add_up").dismissed_version is not None
+    set_vt_delay(site, 90)
+    await site.advance(120, step=60)
+    issue = site.issue("delays_add_up")
+    assert issue.translation_placeholders["vt_delay"] == "90"  # type: ignore[index]
+    assert issue.dismissed_version is not None
+    decides(site)
+
+
+async def test_a_reload_keeps_the_ignored_delays_repair_ignored(site: IssueSite) -> None:
+    await delayed_house(site, 180, 180.0)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    site.ignore("delays_add_up")
+    assert site.entry is not None
+    assert await site.hass.config_entries.async_reload(site.entry.entry_id)
+    await site.hass.async_block_till_done()
+    site.link("z1")
+    site.link("z2")
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert site.issue("delays_add_up").dismissed_version is not None
+
+
+VT_LABEL_KEY = f"component.{VT_DOMAIN}.config.step.central_boiler.data.{DELAY_KEY}"
+
+
+@pytest.mark.parametrize(
+    ("texts", "label"),
+    [
+        ({VT_LABEL_KEY: "Delay of the boiler"}, "Delay of the boiler"),
+        ({}, None),
+        ({VT_LABEL_KEY: "   "}, None),
+        (RuntimeError("no translations"), None),
+    ],
+    ids=["found", "missing", "blank", "raises"],
+)
+async def test_vts_own_name_of_the_field_is_used_when_it_is_found_and_never_breaks_the_repair(
+    site: IssueSite, texts: Any, label: str | None
+) -> None:
+    """The label missing, blank or unreadable: the repair is raised all the same, with something
+    to find the field by."""
+    translations = AsyncMock(side_effect=texts) if isinstance(texts, Exception) else AsyncMock()
+    if not isinstance(texts, Exception):
+        translations.return_value = texts
+    with patch(
+        "custom_components.vtherm_fine_grained_demand.issues.async_get_translations", translations
+    ):
+        await delayed_house(site, 180, 180.0)
+        await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+        await site.advance(120, step=60)
+    field = site.issue("delays_add_up").translation_placeholders["vt_field"]  # type: ignore[index]
+    assert field
+    if label is not None:
+        assert field == label
+    assert site.runtime.failed is False
+    decides(site)

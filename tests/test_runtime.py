@@ -41,6 +41,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
@@ -59,9 +60,9 @@ from custom_components.vtherm_fine_grained_demand.core.house import (
     Role,
 )
 from custom_components.vtherm_fine_grained_demand.core.params import (
+    NO_SAFETY_DELAY_S,
     CheckParams,
     HouseParams,
-    ReadingParams,
     ZoneParams,
 )
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
@@ -391,14 +392,14 @@ def test_settings_default_to_the_cores_defaults() -> None:
     assert settings.zone == ZoneParams()
     assert settings.house == HouseParams()
     assert settings.checks == CheckParams()
-    assert settings.reading == ReadingParams()
+    assert not hasattr(settings, "reading")
     assert settings.alone == frozenset()
 
 
 def test_there_is_no_mode_and_no_boiler_pick_in_the_settings() -> None:
     """D-7 and D-4: the plugin controls once set up; no entity's state is read for the boiler."""
     names = {f.name for f in fields(Settings)}
-    assert names == {"zone", "house", "checks", "reading", "alone", "joining"}  # plan I §5.3
+    assert names == {"zone", "house", "checks", "alone", "joining"}  # plan J.1: no "reading"
     assert not hasattr(Settings(), "control")
 
 
@@ -1332,19 +1333,6 @@ async def test_a_wrong_zone_setting_blocks_every_zone_and_gives_no_answer(home: 
     runtime = await home.start(Settings(zone=ZoneParams(request_on=math.inf)))
     await home.advance(300)
     assert view(runtime, "z1").result.blocked is Block.BAD_PARAMS
-    assert runtime.command is None
-    assert runtime.failed is False
-
-
-async def test_a_wrong_reading_setting_makes_every_zone_unknown_and_gives_no_answer(
-    home: Home,
-) -> None:
-    home.vt()
-    home.add_zone("z1")
-    home.link("z1")
-    runtime = await home.start(Settings(reading=ReadingParams(stale_cycles=math.nan)))
-    await home.advance(300)
-    assert view(runtime, "z1").problem is Problem.BAD_PARAMS
     assert runtime.command is None
     assert runtime.failed is False
 
@@ -2343,7 +2331,7 @@ INVALID_OPTIONS = [
         None,
     ),
     ("bool-for-number", {"house": {"call_on": True}}, ("house.call_on",), None),
-    ("text-for-number", {"reading": {"stale_cycles": "x"}}, ("reading.stale_cycles",), None),
+    ("text-for-number", {"zone": {"reached_k": "x"}}, ("zone.reached_k",), None),
     ("group-is-a-list", {"zone": []}, ("zone",), None),
     ("alone-is-text", {"alone": "z1"}, ("alone",), None),
     (
@@ -2356,11 +2344,18 @@ INVALID_OPTIONS = [
     ("stop-without-start", {"house": {"power_off_w": 2000.0}}, ("house.power_off_w",), None),
     ("flag-and-form-key", {"zone": {"lasting": 1, "wait_min": 10}}, ("zone.lasting",), None),
     (
-        "release-above-the-wait",
-        {"zone": {"wait_on_k": 0.4, "wait_off_k": 0.45}},
-        ("zone.wait_off_k",),
+        "end-above-the-wait",
+        {"zone": {"wait_on_k": 0.4, "reached_k": 0.45}},
+        ("zone.reached_k",),
         Settings(zone=replace(ZoneParams(), wait_on_k=0.4)),
     ),
+    (
+        "end-above-the-slightly-cold-start",
+        {"zone": {"partial_on_k": 0.4, "reached_k": 0.4}},
+        ("zone.reached_k",),
+        Settings(zone=replace(ZoneParams(), partial_on_k=0.4)),
+    ),
+    ("flag-for-the-rule", {"zone": {"demand_rule": "no"}}, ("zone.demand_rule",), None),
 ]
 
 
@@ -2391,7 +2386,7 @@ async def test_stored_options_the_core_refuses_are_replaced_by_the_defaults_and_
     assert runtime.failed is False
     await home.advance(120)
     assert snap(runtime).decision.reason is not HouseReason.BAD_PARAMS
-    assert view(runtime, "z1").problem is not Problem.BAD_PARAMS
+    assert view(runtime, "z1").result.blocked is not Block.BAD_PARAMS
     assert runtime.command is True
     assert settings_warnings(caplog) == warnings
 
@@ -2411,6 +2406,67 @@ async def test_a_wrong_value_among_good_ones_is_replaced_alone(
     assert len(warnings) == 1
     assert "zone.request_off" in warnings[0]
     assert "wait_s" not in warnings[0]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"reading": {"stale_cycles": 3.0, "stale_min_s": 3600.0}},
+        {"reading": "damaged"},
+        {"reading": {}},
+        {"reading": None},
+        {"zone": {"wait_off_k": 0.2, "partial_off_k": 0.3}},
+        {"zone": {"wait_off_k": "x", "partial_off_k": math.nan}},
+    ],
+    ids=["reading", "reading-damaged", "reading-empty", "reading-none", "old-ends", "old-ends-bad"],
+)
+async def test_the_keys_of_an_older_version_are_dropped_without_a_word_or_a_repair(
+    home: Home, parts: Parts, caplog: pytest.LogCaptureFixture, options: dict[str, Any]
+) -> None:
+    """Stored settings the core no longer has (the reading's, the two old ends): gone, whatever
+    they hold; no warning, no "settings replaced" repair, the defaults in force."""
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        runtime = await set_up_entry(home, options)
+    assert runtime.settings == Settings()
+    assert settings_warnings(caplog) == []
+    await home.advance(120)
+    raised = [issue_id for (domain, issue_id) in ir.async_get(home.hass).issues if domain == DOMAIN]
+    assert "settings_replaced" not in raised
+    assert runtime.failed is False
+
+
+@pytest.mark.parametrize("factor", [2.0, 1.0], ids=["an-old-value-stays", "the-new-default-drops"])
+async def test_a_stored_wait_stays_unless_it_equals_the_default(
+    home: Home, parts: Parts, factor: float
+) -> None:
+    home.vt()
+    wait = ZoneParams().wait_s * factor
+    runtime = await set_up_entry(home, {"zone": {"wait_s": wait}})
+    assert runtime.settings.zone.wait_s == wait
+    assert (runtime.settings == Settings()) is (factor == 1.0)
+
+
+@pytest.mark.parametrize(
+    "power", [{"power_on_w": 3000.0}, {"power_off_w": 2000.0}], ids=["start-alone", "stop-alone"]
+)
+async def test_one_power_value_without_its_pair_is_replaced_alone_and_costs_no_other_setting(
+    home: Home, parts: Parts, caplog: pytest.LogCaptureFixture, power: dict[str, float]
+) -> None:
+    """Negative (a hand edit): the half pair is the one field named and put back; the house's other
+    stored settings stay, as every other refused field leaves them."""
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    call_on = HouseParams().call_on + 1.0
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        runtime = await set_up_entry(home, {"house": {"call_on": call_on, **power}})
+    assert runtime.settings.house == replace(HouseParams(), call_on=call_on)
+    warnings = settings_warnings(caplog)
+    assert len(warnings) == 1
+    assert f"house.{next(iter(power))}" in warnings[0]
 
 
 async def test_a_runtime_exposes_the_settings_it_judges_with(home: Home) -> None:
@@ -4219,3 +4275,245 @@ async def test_a_reset_writes_nothing_to_vt(home: Home, hass_storage: dict[str, 
         s.entity_id: (s.state, dict(s.attributes)) for s in home.hass.states.async_all()
     } == states
     assert home.boiler.commands == commands
+
+
+# --- step J1: VT's safety delay is the limit, the shared end, the demand rule, the wait ----------
+#
+# What each does to the boiler's call. The limits are set here, not read from the defaults, where a
+# number decides the outcome: the simulation may move them.
+
+SHORT_K = 0.1
+"""A shortfall under every start these tests set; a demand of 1.0 beside it asks."""
+
+
+def judged(**changes: Any) -> Settings:
+    """The settings of these tests: every start well above ``SHORT_K`` and every end under it."""
+    values: dict[str, Any] = {
+        "wait_on_k": 0.5,
+        "partial_on_k": 0.5,
+        "reached_k": 0.05,
+        "wait_s": 600.0,
+        "opening_s": 180.0,
+    }
+    values.update(changes)
+    return Settings(zone=replace(ZoneParams(), **values))
+
+
+@pytest.mark.parametrize(
+    ("minutes", "silent_min", "asks"),
+    [(180, 170, True), (180, 190, False), (10, 9, True), (10, 12, False), (1440, 600, True)],
+    ids=lambda v: str(v),
+)
+async def test_a_temperature_is_trusted_as_long_as_vt_says_and_no_longer(
+    home: Home, minutes: int, silent_min: int, asks: bool
+) -> None:
+    """VT's safety delay for the zone, uncut, is how long a silent sensor's last value counts: a
+    zone short of heat asks while it is fresh and, once the delay has run out, no longer."""
+    home.vt()
+    home.add_zone("z1")
+    home.infos(safety_delay_min=minutes)
+    home.link("z1")
+    runtime = await home.start(judged())
+    await home.advance(300)
+    assert runtime.command is True
+    home.silent.add("z1")
+    await home.advance(silent_min * 60 + (0 if asks else PERSIST_S + 60), step=60)
+    assert runtime.command is asks
+    assert (view(runtime, "z1").problem is Problem.STALE) is (not asks)
+
+
+@pytest.mark.parametrize("delay", [ABSENT, None, 0, -5, "60", True, math.nan, math.inf], ids=repr)
+async def test_a_zone_without_a_usable_safety_delay_is_trusted_by_the_plugins_own_limit(
+    home: Home, delay: Any
+) -> None:
+    """Negative: whatever VT gives wrongly, the limit is the plugin's own (fresh a little under it,
+    stale a little over) and the call follows; nothing is guessed from the wrong value."""
+    home.vt()
+    home.add_zone("z1")
+    infos = {k: v for k, v in home.fakes["z1"].entry_infos.items() if k != "safety_delay_min"}
+    if delay is not ABSENT:
+        infos["safety_delay_min"] = delay
+    home.fakes["z1"].entry_infos = infos
+    home.link("z1")
+    runtime = await home.start(judged())
+    await home.advance(300)
+    assert runtime.command is True
+    home.silent.add("z1")
+    await home.advance(NO_SAFETY_DELAY_S - 600, step=60)
+    assert runtime.command is True
+    assert view(runtime, "z1").reading.delay_missing is True
+    await home.advance(NO_SAFETY_DELAY_S, step=60)
+    assert runtime.command is False
+    assert view(runtime, "z1").problem is Problem.STALE
+
+
+async def test_a_zone_vt_gives_no_delay_leaves_the_house_able_to_decide(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1", on_percent=0.0, current_temperature=21.0)
+    home.add_zone("z2")
+    home.fakes["z2"].entry_infos = central_infos(delay=0)  # no safety delay at all
+    home.link_all()
+    runtime = await home.start(judged())
+    await home.advance(300)
+    assert view(runtime, "z1").reading.delay_missing is False
+    assert view(runtime, "z2").reading.delay_missing is True
+    assert runtime.command is True  # z2 asks: its limit is the plugin's own
+    assert runtime.failed is False
+
+
+async def test_a_vt_configuration_that_cannot_be_read_gives_no_delay_verdict_and_still_judges(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.fakes["z1"].entry_infos = RuntimeError("broken")
+    home.link("z1")
+    runtime = await home.start(judged())
+    await home.advance(300)
+    assert view(runtime, "z1").reading.delay_missing is None
+    assert runtime.command is True
+    assert runtime.failed is False
+
+
+async def test_the_demand_rule_off_a_full_demand_with_a_small_shortfall_asks_nothing(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone("z1", current_temperature=21.0 - SHORT_K)
+    home.link("z1")
+    runtime = await home.start(judged(demand_rule=False))
+    await home.advance(900)
+    assert runtime.command is False
+    assert view(runtime, "z1").result.request == 0.0
+    assert True not in home.boiler.commands
+
+
+async def test_the_same_zone_with_the_demand_rule_on_asks(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1", current_temperature=21.0 - SHORT_K)
+    home.link("z1")
+    runtime = await home.start(judged())
+    await home.advance(300)
+    assert runtime.command is True
+
+
+async def test_the_demand_rule_switched_off_in_a_held_request_ends_it_and_the_call(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone("z1", current_temperature=21.0 - SHORT_K)
+    home.link("z1")
+    runtime = await home.start(judged())
+    await home.advance(300)
+    assert runtime.command is True
+    runtime.apply_settings(judged(demand_rule=False))
+    await home.advance(120)
+    assert view(runtime, "z1").result.request == 0.0
+    assert runtime.command is False
+
+
+async def test_the_demand_rule_off_leaves_the_other_rules_calling(home: Home) -> None:
+    """A zone far below its setpoint still asks by the wait, whatever its demand."""
+    home.vt()
+    home.add_zone("z1", on_percent=0.0, current_temperature=20.0)
+    home.link("z1")
+    runtime = await home.start(judged(demand_rule=False, partial_shortfall=False))
+    await home.advance(1200)
+    assert runtime.command is True
+
+
+async def test_the_bounded_wait_asks_after_its_length_and_not_before(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1", on_percent=0.0, current_temperature=20.0)
+    home.link("z1")
+    runtime = await home.start(judged(partial_shortfall=False))
+    await home.advance(600 - 90)
+    assert runtime.command is False
+    await home.advance(PERSIST_S + 180)
+    assert runtime.command is True
+
+
+async def test_a_dip_of_two_minutes_in_the_shortfall_restarts_the_wait(home: Home) -> None:
+    home.vt()
+    z1 = home.add_zone("z1", on_percent=0.0, current_temperature=20.0)
+    home.link("z1")
+    runtime = await home.start(judged(partial_shortfall=False))
+    await home.advance(450)
+    z1.current_temperature = 21.0  # reached
+    await home.advance(PERSIST_S + 60)
+    z1.current_temperature = 20.0
+    await home.advance(300)
+    assert runtime.command is False  # the 450 s already waited do not count
+    await home.advance(600 + PERSIST_S)
+    assert runtime.command is True
+
+
+@pytest.mark.parametrize("reached", [0.0, 0.05, 0.1])
+async def test_a_regulators_request_is_kept_until_the_zone_is_within_the_shared_end(
+    home: Home, reached: float
+) -> None:
+    """The demand falls to nothing while the room is still short by more than the end: the vote is
+    kept; once the room is within the end (at the setpoint, for 0) it goes."""
+    home.vt()
+    z1 = home.add_zone("z1", current_temperature=21.0 - 0.6)
+    home.link("z1")
+    runtime = await home.start(judged(reached_k=reached, wait_s=3600.0))
+    await home.advance(300)
+    assert runtime.command is True
+    z1.on_percent = 0.0
+    z1.current_temperature = 21.0 - (reached + 0.05)  # just above the end
+    await home.advance(600)
+    assert runtime.command is True
+    z1.current_temperature = 21.0 - reached / 2.0  # under the end
+    await home.advance(PERSIST_S + 180)
+    assert runtime.command is False
+
+
+async def test_a_regulators_request_at_the_setpoint_is_kept_while_its_demand_is_high(
+    home: Home,
+) -> None:
+    home.vt()
+    z1 = home.add_zone("z1", current_temperature=21.0 - 0.6)
+    home.link("z1")
+    runtime = await home.start(judged(request_off=0.3, wait_s=3600.0))
+    await home.advance(300)
+    z1.current_temperature = 21.0
+    z1.on_percent = 0.5
+    await home.advance(900)
+    assert runtime.command is True
+    z1.on_percent = 0.0
+    await home.advance(PERSIST_S + 180)
+    assert runtime.command is False
+
+
+async def test_a_zone_switched_off_for_calling_does_not_call_alone_however_cold(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1", current_temperature=18.0)
+    home.link("z1")
+    settings = replace(judged(), joining=frozenset({"z1"}))
+    runtime = await home.start(settings)
+    await home.advance(900)
+    assert view(runtime, "z1").may_call is False
+    assert runtime.command is False
+    assert True not in home.boiler.commands
+
+
+@pytest.mark.parametrize(
+    ("on_s", "calls"), [(300, True), (60, False)], ids=["on-longer", "on-shorter"]
+)
+async def test_a_relay_zone_calls_only_if_it_stays_on_longer_than_the_opening_delay(
+    home: Home, on_s: int, calls: bool
+) -> None:
+    """A 30-minute cycle of a relay: its ON phase is the opening; shorter than the delay it never
+    counts, longer it does."""
+    home.vt()
+    z1 = home.add_zone("z1", active=False, cycle_min=30, current_temperature=19.0)
+    home.link("z1")
+    runtime = await home.start(judged())
+    await home.advance(120)
+    z1.is_device_active = True
+    await home.advance(on_s, step=30)
+    z1.is_device_active = False
+    await home.advance(30)
+    assert (True in home.boiler.commands) is calls
+    assert runtime.failed is False
