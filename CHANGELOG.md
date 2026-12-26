@@ -15,15 +15,20 @@ All notable changes to this project are documented here. The format follows
 - A switch for each zone, "… may call the boiler": off, the zone does not start the boiler alone,
   however cold it gets, and counts only beside an open zone that may call. A switch left off can
   leave a room cold.
-- Settings in the integration's menu, applied at once without a restart: when a cold zone asks,
-  Versatile Thermostat's power criterion, and, at the advanced level, the limits, the boiler call
-  and stale data.
+- A zone's request ends only when the zone has reached its setpoint, or is as near to it as the
+  tolerance you set (0.05 °C, 0 allowed); a zone slightly too cold asks after 5 minutes.
+- Settings in the integration's menu, applied at once without a restart and in Home Assistant's
+  temperature unit: when a cold zone asks, Versatile Thermostat's power criterion, and, at the
+  advanced level, the limits, the boiler call and stale data.
 - Entities: the heat call (the plugin's answer and why), the agreement with Versatile Thermostat's
   rule, the minutes the two differed, and a request sensor for each zone.
 - Tiles in the VTherm Dashboard (0.5.2 or newer), if it is installed: they replace Versatile
   Thermostat's boiler tiles with what the plugin decides and why, and change nothing.
+- A tab of its own in the VTherm Dashboard: the boiler and every zone at a glance, a chart of the
+  heat calls, and, for administrators, the plugin's settings.
 - Repairs for what needs attention: Versatile Thermostat missing or not following the plugin, its
-  central boiler or thresholds not set up as the plugin needs, and zones that cannot be read, keep
-  asking or never get heat. When both thresholds are off, the repair's button sets the number of
-  active devices to one once you confirm.
+  central boiler or thresholds not set up as the plugin needs, two start delays that add up, zones
+  without a safety delay, and zones that cannot be read, keep asking or never get heat. When both
+  thresholds are off, the repair's button sets the number of active devices to one once you
+  confirm.
 - The user guide, in English and Polish.
