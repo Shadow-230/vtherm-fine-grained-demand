@@ -81,7 +81,8 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
   jakiegoś miejsca poniżej.
 - **Uruchamia kocioł tylko dla otwartej strefy.** Strefa liczy się, gdy jej zawór lub przekaźnik jest
   otwarty wystarczająco długo, więc kocioł nigdy nie rusza w domu, w którym wszystkie zawory są
-  zamknięte. Ten czas można dobrać do wolnych siłowników termicznych albo szybkich zaworów z napędem.
+  zamknięte. Potem krótkie przerwy przekaźnika nie przerywają tego liczenia. Ten czas można dobrać do
+  wolnych siłowników termicznych albo szybkich zaworów z napędem.
 - **Bez migotania.** Każdy próg ma początek i koniec, a zmiana musi potrwać, zanim odpowiedź za nią
   pójdzie.
 - **Przełącznik każdej strefy,** „Strefa … może wzywać kocioł”, dla Twoich automatyzacji. Gdy jest

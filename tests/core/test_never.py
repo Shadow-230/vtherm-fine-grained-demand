@@ -509,14 +509,28 @@ def test_a_relay_on_long_enough_for_the_delay_is_counted_open() -> None:
 
 def test_a_relay_on_240_s_of_600_is_open_too_briefly_and_is_flagged() -> None:
     """The negative twin: a 240-s ON phase is counted open for one step, not for the 180 s the
-    count needs to be reset."""
+    count needs to be reset. The zone's cycle is long (10000 s: an OFF phase to expect of 300 s,
+    over the delay), so its valve is not held through the relay's break (plan L)."""
+
+    def relay(minute: int) -> ZoneInput:
+        return asking(opening=(minute * 60) % 600 < 240, cycle_s=10000.0)
+
+    states = run([relay(m) for m in range(400)], SLOW)
+    assert first(states, NeverCall.NEVER_OPEN) is not None
+    assert states[-1].unopened_s >= NEVER_S
+
+
+def test_the_same_relay_on_a_short_cycle_is_held_open_long_enough_and_is_not_flagged() -> None:
+    """Plan L: at a demand of 0.97 on a 600-s cycle (an OFF phase to expect of 18 s) the zone
+    counted open for 180 s and 240 s is held 180 s after its relay goes off: open from 180 s to
+    419 s, a spell of 240 s, which resets the count in every cycle."""
 
     def relay(minute: int) -> ZoneInput:
         return asking(opening=(minute * 60) % 600 < 240)
 
     states = run([relay(m) for m in range(400)], SLOW)
-    assert first(states, NeverCall.NEVER_OPEN) is not None
-    assert states[-1].unopened_s >= NEVER_S
+    assert reasons(states) == [()] * 400
+    assert max(state.unopened_s for state in states) < NEVER_S
 
 
 # -- more than one reason ------------------------------------------------------------------------
@@ -730,12 +744,23 @@ def relay(
 
 
 def relay_run(
-    opening: Callable[[float], bool], hours: float, step: float = 30.0
+    opening: Callable[[float], bool],
+    hours: float,
+    step: float = 30.0,
+    cycle_s: float | None = None,
 ) -> list[NeverState]:
-    """A zone asking fully (demand 0.97) all the time, its relay as given, at the defaults."""
+    """A zone asking fully (demand 0.97) all the time, its relay as given, at the defaults. Its
+    cycle is ``asking``'s (600 s: an OFF phase to expect of 18 s, so a zone counted open is held
+    through a break under the 180-s delay, plan L) unless ``cycle_s`` says otherwise."""
     count = round(hours * 3600.0 / step) + 1
-    inputs = [asking(opening=opening(step * index)) for index in range(count)]
+    changes = {} if cycle_s is None else {"cycle_s": cycle_s}
+    inputs = [asking(opening=opening(step * index), **changes) for index in range(count)]
     return run(inputs, DEFAULT_ZONE, step)
+
+
+LONG_CYCLE_S = 10000.0
+"""A cycle whose OFF phase to expect, at a demand of 0.97, is 300 s: over the 180-s delay, so
+nothing is held through the relay's break and the call follows the relay as before plan L."""
 
 
 def test_at_the_defaults_a_relay_zone_whose_on_phases_never_pass_180_s_is_flagged_never_open() -> (
@@ -768,16 +793,32 @@ def test_at_the_defaults_a_relay_zone_whose_on_phase_sometimes_passes_180_s_is_n
 
 def test_at_the_defaults_one_opening_only_restarts_the_count_and_the_flag_comes_later() -> None:
     """Contrast: one long phase at the start only (open at 180 s), then 150-s phases for good:
-    the count restarts at that opening, so the flag comes 7200 s after it, not after the start."""
+    the count restarts at that opening, so the flag comes 7200 s after it, not after the start.
+    On a long cycle: the valve is not held through the relay's break (plan L)."""
 
     def opening(now: float) -> bool:
         return now < 300.0 or now % 300.0 < 150.0
 
-    states = relay_run(opening, 3)
+    states = relay_run(opening, 3, cycle_s=LONG_CYCLE_S)
     flag = first(states, NeverCall.NEVER_OPEN)
     assert flag is not None
     assert states[flag].unopened_s >= NEVER_S
     assert flag * 30.0 > NEVER_S + 150.0  # counted from the last open step, 180 s in
+
+
+def test_at_the_defaults_one_long_phase_then_150_s_phases_on_a_short_cycle_is_never_flagged() -> (
+    None
+):
+    """Plan L: the same relay on a 600-s cycle at a demand of 0.97: the zone counted open from 180 s
+    is held through each 150-s break (under the delay) and each phase of 150 s returns within the
+    hold: it is open all along, so the count is reset and the zone never flagged."""
+
+    def opening(now: float) -> bool:
+        return now < 300.0 or now % 300.0 < 150.0
+
+    states = relay_run(opening, 6)
+    assert all(NeverCall.NEVER_OPEN not in found for found in reasons(states))
+    assert max(state.unopened_s for state in states) <= 180.0
 
 
 # --- G0: the count is reset by a spell counted open for the whole delay, or by a warm zone -------
@@ -823,11 +864,56 @@ def test_a_relay_on_240_s_of_each_300_s_is_flagged_after_7200_s_of_asking_not_op
     """The relay is counted open for 30 s of each cycle (from 180 s to its end), never for 180 s
     at a stretch: 240 s of each 300 s count as asking not open, so 7200 s are reached at 9000 s on
     the clock. Before G0 the one open step reset the count every cycle: never flagged."""
-    states = relay_run(relay(240.0), 3)
+    states = relay_run(relay(240.0), 3, cycle_s=LONG_CYCLE_S)
     assert states[299].unopened_s == 7170.0
     assert states[300].unopened_s == 7200.0
     assert first(states, NeverCall.NEVER_OPEN) == 300
     assert reasons(states)[299] == ()
+
+
+def test_a_relay_on_240_s_of_each_300_s_on_a_short_cycle_is_held_open_and_never_flagged() -> None:
+    """Plan L: the same relay at a demand of 0.97 on a 600-s cycle: counted open from 180 s, held
+    through each 60-s break (under the delay), back on within the hold: open all along, so the
+    count is reset at 360 s and the zone never flagged — 80 % on 300 s, the owner's case."""
+    states = relay_run(relay(240.0), 3)
+    assert states[6].unopened_s == 180.0  # open from 180 s: nothing reset yet
+    assert states[12].unopened_s == 0.0  # open for 180 s at 360 s
+    assert max(state.unopened_s for state in states) <= 180.0
+    assert reasons(states) == [()] * len(states)
+
+
+def test_after_the_flag_a_relay_held_through_its_short_breaks_clears_it() -> None:
+    """Flagged at 7200 s with the relay never on; the relay then runs 240 s of each 300 s from
+    8040 s: counted open from 8220 s and held through its breaks, so the count is reset at 8400 s
+    and stays reset."""
+
+    def opening(now: float) -> bool:
+        return now >= 8040.0 and (now - 8040.0) % 300.0 < 240.0
+
+    states = relay_run(opening, 2.6)
+    assert first(states, NeverCall.NEVER_OPEN) == 240
+    assert NeverCall.NEVER_OPEN in reasons(states)[279]  # 8370 s
+    assert all(found == () for found in reasons(states)[280:])
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [
+        pytest.param(relay(20.0, 40.0), id="20 s on of 40"),
+        pytest.param(relay(100.0, 150.0), id="100 s on of 150"),
+        pytest.param(relay(150.0, 300.0), id="50 % on 300 s"),
+        pytest.param(relay(170.0, 300.0), id="170 s on of 300"),
+    ],
+)
+def test_a_relay_that_never_serves_the_delay_is_flagged_however_short_its_breaks(
+    opening: Callable[[float], bool],
+) -> None:
+    """Plan L: nothing is held for an opening that never counted, so a chattering relay's zone is
+    flagged as before, at its demand of 0.97 on the 600-s cycle where a break is far under the
+    delay."""
+    states = relay_run(opening, 2.5)
+    assert first(states, NeverCall.NEVER_OPEN) == 240
+    assert states[240].unopened_s == pytest.approx(NEVER_S)
 
 
 @pytest.mark.parametrize(("length", "reset"), [(180.0, True), (179.0, False)])
@@ -1181,12 +1267,14 @@ def test_no_usable_clock_leaves_a_state_with_a_spell_unchanged(now: Any) -> None
 
 def decisions_whatever(never: NeverState) -> list[tuple[Outcome, HouseReason, HouseState]]:
     """A zone on a 5-minute relay cycle through the house at the defaults, its never-state
-    observed all along from ``never`` and read by nothing: the house's decisions."""
+    observed all along from ``never`` and read by nothing: the house's decisions. Its cycle is long
+    (10000 s), so the zone is not held through the relay's break and the house calls and stops
+    by turns (plan L)."""
     zone, house, out = ZoneState(), HouseState(), []
     on = relay(240.0)
     for index in range(120):
         now = 30.0 * index
-        given = asking(opening=on(now))
+        given = asking(opening=on(now), cycle_s=LONG_CYCLE_S)
         result = step_zone(zone, given, DEFAULT_ZONE, now)
         zone = result.state
         never = observe_never(never, given, result, DEFAULT_ZONE, now)
@@ -1321,16 +1409,33 @@ def test_the_healthy_floor_is_reset_once_it_has_held_persist_s_at_its_setpoint()
 
 def test_a_valve_open_at_the_first_reading_only_restarts_the_count_once() -> None:
     """The first reading counts an open valve open at once (item G): a relay on 240 s of each 300 s
-    is open for 240 s then, once; it is flagged all the same, one cycle later than otherwise."""
-    zone, state, flagged_at = ZoneState(), NeverState(), None
+    is open for 240 s then, once; it is flagged all the same, one cycle later than otherwise. On a
+    long cycle: the valve is not held through the relay's break (plan L)."""
+    flagged_at = flagged_when(LONG_CYCLE_S)
+    assert flagged_at is not None
+    assert 9000.0 < flagged_at <= 9300.0
+
+
+def flagged_when(cycle_s: float) -> float | None:
+    """When a zone asking fully on a relay on 240 s of each 300 s, its first reading in the ON
+    phase, is first flagged "never open"; None if it is not within 400 steps of 30 s."""
+    zone, state = ZoneState(), NeverState()
     on = relay(240.0)
     for index in range(400):
         now = 30.0 * index
-        given = asking(opening=on(now))
+        given = asking(opening=on(now), cycle_s=cycle_s)
         result = step_zone(zone, given, DEFAULT_ZONE, now)
         zone = result.state
         state = observe_never(state, given, result, DEFAULT_ZONE, now)
-        if flagged_at is None and NeverCall.NEVER_OPEN in never_reasons(state, 1.0, HP):
-            flagged_at = now
-    assert flagged_at is not None
-    assert 9000.0 < flagged_at <= 9300.0
+        if NeverCall.NEVER_OPEN in never_reasons(state, 1.0, HP):
+            return now
+    return None
+
+
+def test_a_valve_open_at_the_first_reading_is_held_through_its_short_breaks_and_not_flagged() -> (
+    None
+):
+    """Plan L: the zone counted at its first reading, on a 600-s cycle at a demand of 0.97 (an OFF
+    phase to expect of 18 s), is held through each 60-s break and is open all along: never
+    flagged. (The plan's rule 1 counts the first reading's opening; see the report.)"""
+    assert flagged_when(600.0) is None

@@ -7,7 +7,8 @@ weights and whole requests, ``call_on`` 1 is G36's "requests > ignores" with ign
 partial request does not call.
 
 A request counts only while its zone is really open — VT reports the zone's emitter active, held
-the zone's opening delay — so the boiler is never called with every zone shut. VT's power
+the zone's opening delay; through a relay's OFF phase shorter than that delay the zone stays open
+(``zone``) — so the boiler is not called with every zone shut. VT's power
 criterion is kept: Σ(power × demand) over the zones that are open, not blocked and short of their
 setpoint turns it on once it stays at ``power_on_w`` or more for ``persist_s``, and off once it
 stays below ``power_off_w`` for ``persist_s``. Whatever holds the call, it is dropped at once
@@ -30,8 +31,8 @@ is "power only", its power led by a zone that may call but asks nothing itself.
 cannot read adds nothing and holds nobody back; with no zone it can read there is no heat, and a
 call under way ends. Nothing waits at a start: each zone counts as soon as it is read.
 
-No minimum burn, no minimum rest, no delay before stopping: the boiler's run times are Smart
-Boiler's or the boiler's own, not this plugin's (D1).
+No minimum burn, no minimum rest, no delay before stopping: the boiler's run times are its own
+or its controller's, not this plugin's (D1).
 
 **The shares.** Every decision after the clock check names each zone given, in the order given:
 its role (counted, power only, opening, closed, opening unknown, quiet, joins, unreadable), its

@@ -40,6 +40,12 @@ Each topic lives only in its file; do not copy it here.
 - Replies to the owner in plain, less technical Polish: what was done, what it means for the house
   and the boiler, what needs an answer, with a clear recommendation. Documentation in plain words.
 
+- **A status after every finished stage** (the owner, 2026-12-26): once a stage is done (runs, code,
+  tests, criticism, documentation, a pull request, a merge into `qas`), the thread tells the project's
+  coordinator, who at once writes a short status in the project's chat: what is done, what is
+  running, what is needed from the owner. Also while the owner is away, and without being asked. Small
+  steps are not reported; stages finished at the same time go into one status.
+
 ### What we build
 
 - A universal plugin: never installation-specific data (entity ids, device names, the owner's
@@ -104,6 +110,8 @@ Each topic lives only in its file; do not copy it here.
 - Nobody asks the owner for a review on GitHub or assigns them to a pull request (the owner,
   2026-12-26); `.github/CODEOWNERS` names nobody for that reason. What needs the owner is said in the
   conversation.
+- A pull request has no "Requested by" line and no link to the conversation or the project it came
+  from (the owner, 2026-12-26), whatever a session is told by default.
 - Every pull request ends with "Test impact": the scenarios to repeat on the test HA, or "none". Only
   scenarios that can bring the changed situation about are named; where none can, it says what covers
   the change instead. A pull request is about a function or a change, never a version: no

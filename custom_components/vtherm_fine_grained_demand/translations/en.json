@@ -67,7 +67,7 @@
           },
           "reached": {
             "name": "When a zone stops asking",
-            "description": "A zone that already asks for the boiler goes on until its setpoint, whatever its reason. When its valve closes, its vote stops counting at once.",
+            "description": "A zone that already asks for the boiler goes on until its setpoint, whatever its reason. When its valve closes, its vote stops counting; only a short break of its relay does not stop it.",
             "data": {
               "reached_k": "Take the setpoint as reached once it is short by less than"
             },
@@ -139,7 +139,7 @@
               "zone_persist_s": "How long a change of temperature must last"
             },
             "data_description": {
-              "opening_s": "How long a valve must be open or a relay on before the zone counts. **A zone whose relay switches on for less never calls the boiler.** It adds to the boiler's delay in Versatile Thermostat.",
+              "opening_s": "How long a valve must be open or a relay on before the zone counts. **A zone whose relay is never on for that long does not start to count.** Once it counts, relay breaks shorter than this do not stop it. It adds to the boiler's delay in Versatile Thermostat.",
               "zone_persist_s": "The plugin ignores shorter changes. Longer: calmer, but slower to react."
             }
           }
@@ -147,7 +147,7 @@
       },
       "advanced_call": {
         "title": "How many votes start the boiler",
-        "description": "A cold zone has one vote, a slightly cold one half, and one ticked in “Small zones” twice that. The votes of zones with an open valve or a relay on count.",
+        "description": "A cold zone has one vote, a slightly cold one half, and one ticked in “Small zones” twice that. The votes of zones with an open valve or a working relay count.",
         "data": {
           "call_on": "Start the boiler from",
           "call_off": "Keep heating above"
@@ -602,7 +602,7 @@
           },
           "reached": {
             "name": "When a zone stops asking",
-            "description": "A zone that already asks for the boiler goes on until its setpoint, whatever its reason. When its valve closes, its vote stops counting at once.",
+            "description": "A zone that already asks for the boiler goes on until its setpoint, whatever its reason. When its valve closes, its vote stops counting; only a short break of its relay does not stop it.",
             "data": {
               "reached_k": "Take the setpoint as reached once it is short by less than"
             },
@@ -674,7 +674,7 @@
               "zone_persist_s": "How long a change of temperature must last"
             },
             "data_description": {
-              "opening_s": "How long a valve must be open or a relay on before the zone counts. **A zone whose relay switches on for less never calls the boiler.** It adds to the boiler's delay in Versatile Thermostat.",
+              "opening_s": "How long a valve must be open or a relay on before the zone counts. **A zone whose relay is never on for that long does not start to count.** Once it counts, relay breaks shorter than this do not stop it. It adds to the boiler's delay in Versatile Thermostat.",
               "zone_persist_s": "The plugin ignores shorter changes. Longer: calmer, but slower to react."
             }
           }
@@ -682,7 +682,7 @@
       },
       "advanced_call": {
         "title": "How many votes start the boiler",
-        "description": "A cold zone has one vote, a slightly cold one half, and one ticked in “Small zones” twice that. The votes of zones with an open valve or a relay on count.",
+        "description": "A cold zone has one vote, a slightly cold one half, and one ticked in “Small zones” twice that. The votes of zones with an open valve or a working relay count.",
         "data": {
           "call_on": "Start the boiler from",
           "call_off": "Keep heating above"
