@@ -52,9 +52,9 @@
         "starts_in": "Ruszy najdalej za {n} s"
       },
       "limits": {
-        "requests": "Prośby stref: {requests}. Kocioł rusza od {call_on} i grzeje, póki jest ich więcej niż {call_off}",
+        "requests": "Głosy stref: {requests}. Kocioł rusza od {call_on} i grzeje, póki jest ich więcej niż {call_off}",
         "power": "Żądana moc: {power} W. Kocioł rusza od {on} W, a staje poniżej {off} W",
-        "weights": "Pełna prośba liczy się za 1, częściowa za ½"
+        "weights": "Zimna strefa ma jeden głos, trochę zimna pół"
       },
       "vt_limits": {
         "head": "Teraz decydują progi Versatile Thermostat",
@@ -108,6 +108,7 @@
       "double": "Ta strefa liczy się podwójnie",
       "note": "Wtyczka nie decyduje teraz o kotle; zobacz stronę Przegląd",
       "demand": "Zapotrzebowanie: {demand} (prosi od {demand_on}, przestaje poniżej {demand_off})",
+      "demand_no_rule": "Zapotrzebowanie: {demand} (wtyczka na nie teraz nie reaguje: wyłączone w ustawieniach)",
       "below": "{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania; pomaga od {partial_on})",
       "below_no_partial": "{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania)",
       "at_setpoint": "Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania; pomaga od {partial_on})",

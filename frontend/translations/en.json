@@ -52,9 +52,9 @@
         "starts_in": "Starts in up to {n} s"
       },
       "limits": {
-        "requests": "Requests: {requests}. The boiler starts at {call_on} and stays on while they are above {call_off}",
+        "requests": "Zones' votes: {requests}. The boiler starts from {call_on} and heats while there are more than {call_off}",
         "power": "Power asked: {power} W. The boiler starts at {on} W and stops below {off} W",
-        "weights": "A full request counts 1, a partial one ½"
+        "weights": "A cold zone has one vote, a slightly cold one half"
       },
       "vt_limits": {
         "head": "Versatile Thermostat's own thresholds decide now",
@@ -108,6 +108,7 @@
       "double": "This zone counts double",
       "note": "The plugin does not decide about the boiler now; see the Overview",
       "demand": "Demand: {demand} (asks from {demand_on}, until below {demand_off})",
+      "demand_no_rule": "Demand: {demand} (the plugin does not react to it now: switched off in the settings)",
       "below": "{lack} below its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting; helps from {partial_on})",
       "below_no_partial": "{lack} below its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting)",
       "at_setpoint": "At its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting; helps from {partial_on})",
