@@ -7,12 +7,14 @@
     {
       "id": "entry-loft", "title": "Loft",
       "state": null, "role": "unreadable", "rule": "none", "blocked": "stale", "problem": "not_ready",
-      "alone": false, "demand": null, "shortfall": null, "waiting_min": null
+      "alone": false, "demand": null,
+      "temperature": null, "setpoint": null, "shortfall": null, "waiting_min": null
     },
     {
       "id": "entry-study", "title": "Study",
       "state": null, "role": "unreadable", "rule": "none", "blocked": "stale", "problem": "stale",
-      "alone": false, "demand": null, "shortfall": null, "waiting_min": null
+      "alone": false, "demand": null,
+      "temperature": null, "setpoint": null, "shortfall": null, "waiting_min": null
     }
   ],
   "others": [],

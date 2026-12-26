@@ -20,7 +20,7 @@ import { HistoryPoll } from "./history";
 import { Poll, type Shown } from "./poll";
 import { formatted, languageOf, localeOf, translate, type Translate } from "./shared";
 import { REPAIRS_PATH, STYLES as WIDGET_STYLES, line } from "./widgets";
-import { decidesOf, houseCard, lackText, zoneCard } from "./wording";
+import { decidesOf, houseCard, temperatureText, zoneCard } from "./wording";
 
 /** The page's element: the dashboard's definition names it (`tab.ts`). */
 export const OVERVIEW_TAG = "vtherm-fine-grained-demand-overview";
@@ -84,15 +84,14 @@ export interface ZoneListRow {
   reason: string;
   /** The rule and what else is said of it; `null` for none. */
   detail: string | null;
-  /** How far below its setpoint, in the answer's unit; "—" where it is not known. */
-  lack: string;
+  /** The zone's temperature, its setpoint and how much is missing, in the answer's unit. */
+  temperature: string;
 }
 
-/** The zones of an answer, by name, each with the words of the zone widget and its shortfall. */
+/** The zones of an answer, by name, each with the words of the zone widget and its temperature. */
 export function zoneRowsOf(shown: Shown, t: Translate, language: string): ZoneListRow[] {
   if (shown.kind !== "view") return [];
   const view = shown.view;
-  const failed = view.reason === "evaluation_failed";
   const byName = new Intl.Collator(localeOf(language));
   return [...view.zones]
     .sort((a, b) => byName.compare(a.title, b.title) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
@@ -103,7 +102,7 @@ export function zoneRowsOf(shown: Shown, t: Translate, language: string): ZoneLi
         title: zone.title,
         reason: card.head.text,
         detail: card.why.length === 0 ? null : card.why.join(" · "),
-        lack: failed ? DASH : lackText(zone, view, t, language),
+        temperature: temperatureText(zone, view, t, language),
       };
     });
 }
@@ -190,22 +189,34 @@ const STYLES = [
       margin: 0;
       padding: 0;
       list-style: none;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
     }
     .zones li {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
-      gap: 2px 12px;
-      align-items: baseline;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+      gap: 4px 12px;
+      padding: 10px 0;
       min-width: 0;
+    }
+    .zones li + li {
+      border-top: 1px solid var(--divider-color, #cccccc);
     }
     .zones .name {
       font-weight: 600;
       overflow-wrap: anywhere;
     }
-    .zones .reason {
+    .zones dl {
+      display: grid;
+      grid-template-columns: 9em minmax(0, 1fr);
+      gap: 2px 12px;
+      margin: 0;
+      min-width: 0;
+    }
+    .zones dt {
+      color: var(--secondary-text-color);
+      overflow-wrap: anywhere;
+    }
+    .zones dd {
+      margin: 0;
       min-width: 0;
       overflow-wrap: anywhere;
     }
@@ -214,34 +225,12 @@ const STYLES = [
       color: var(--secondary-text-color);
       font-size: 13px;
     }
-    .zones .lack {
-      text-align: end;
-      white-space: nowrap;
-    }
     .page.narrow .zones li {
-      grid-template-columns: minmax(0, 1fr) auto;
-    }
-    .page.narrow .zones .reason {
-      grid-column: 1;
-      grid-row: 2;
-    }
-    .page.narrow .zones .lack {
-      grid-column: 2;
-      grid-row: 1;
-      white-space: normal;
+      grid-template-columns: minmax(0, 1fr);
     }
     @container (max-width: 640px) {
       .zones li {
-        grid-template-columns: minmax(0, 1fr) auto;
-      }
-      .zones .reason {
-        grid-column: 1;
-        grid-row: 2;
-      }
-      .zones .lack {
-        grid-column: 2;
-        grid-row: 1;
-        white-space: normal;
+        grid-template-columns: minmax(0, 1fr);
       }
     }
     .grey {
@@ -391,8 +380,12 @@ export class OverviewPage extends LitElement {
       ${rows.map(
         (row) => html`<li>
           <span class="name">${row.title}</span>
-          <span class="reason">${row.reason}${row.detail === null ? nothing : html`<span class="detail">${row.detail}</span>`}</span>
-          <span class="lack">${row.lack}</span>
+          <dl>
+            <dt>${t("dashboard.overview.zone.asks")}</dt>
+            <dd class="reason">${row.reason}${row.detail === null ? nothing : html`<span class="detail">${row.detail}</span>`}</dd>
+            <dt>${t("dashboard.overview.zone.temperature")}</dt>
+            <dd class="temperature">${row.temperature}</dd>
+          </dl>
         </li>`,
       )}
     </ul>`;

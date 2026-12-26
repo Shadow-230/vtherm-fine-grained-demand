@@ -152,6 +152,27 @@ export function lackText(zone: ZoneRow, view: View, t: Translate, language: stri
   return t("dashboard.house.zones.below", { lack: degrees(zone.shortfall, view.unit, language, 2, 1) });
 }
 
+/** A zone's temperature in words: what it is, what it is set to and how much is missing. A zone that is
+ * off has no setpoint to reach, and one with its window open is not judged by it. */
+export function temperatureText(zone: ZoneRow, view: View, t: Translate, language: string): string {
+  const parts: string[] = [];
+  if (zone.state !== null && zone.role !== "unreadable" && view.reason !== "evaluation_failed") {
+    const degreesOf = (value: number, least: number): string => degrees(value, view.unit, language, 2, least);
+    if (zone.temperature !== null) parts.push(degreesOf(zone.temperature, 0));
+    if (zone.setpoint !== null && zone.blocked !== "zone_off") {
+      parts.push(t("dashboard.overview.zone.setpoint", { setpoint: degreesOf(zone.setpoint, 0) }));
+    }
+    if (zone.shortfall !== null && zone.state !== "skipped") {
+      parts.push(
+        zone.shortfall > 0
+          ? t("dashboard.overview.zone.missing", { lack: degreesOf(zone.shortfall, 1) })
+          : t("dashboard.overview.zone.reached"),
+      );
+    }
+  }
+  return parts.length === 0 ? t("dashboard.overview.zone.unknown") : parts.join(", ");
+}
+
 function ruleOfRow(zone: ZoneRow, t: Translate): string {
   if (zone.role === "power_only") return t("dashboard.house.zones.power_only");
   return ruleText(t, zone.rule) ?? DASH;

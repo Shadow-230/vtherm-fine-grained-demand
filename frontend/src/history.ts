@@ -486,6 +486,43 @@ export function modelOf(view: HistoryView): HistoryModel {
   };
 }
 
+/** The hours the chart can show, and those it shows first. */
+export const RANGES: readonly number[] = [1, 6, 24];
+export const FIRST_RANGE = 6;
+/** The chart is never narrower than this, however young the record is. */
+const LEAST_WINDOW_S = 900;
+
+/** Where the record begins to know something: the first stretch with votes, a decider, a zone's state or a
+ * call; the window's start where nothing is known at all. */
+export function knownFrom(model: HistoryModel): number {
+  const starts = [
+    model.votes.find((span) => !span.gap && (span.votes !== null || span.decidedBy === "vt")),
+    model.call.find((span) => span.kind !== "nodata"),
+    ...model.zones.map((zone) => zone.spans.find((span) => span.kind !== "nodata" && span.kind !== "unknown")),
+  ].flatMap((span) => (span === undefined ? [] : [span.from]));
+  return starts.length === 0 ? model.from : Math.min(...starts);
+}
+
+function clipped<T extends { from: number; to: number }>(spans: readonly T[], from: number): T[] {
+  return spans.filter((span) => span.to > from).map((span) => (span.from < from ? { ...span, from } : span));
+}
+
+/** The last `hours` of a model, for drawing. It begins where the record does when that is later, so a young
+ * record is not pressed against the edge. The words of a moment read the whole model, not this. */
+export function windowOf(model: HistoryModel, hours: number): HistoryModel {
+  const start = Math.min(Math.max(model.to - hours * 3600, knownFrom(model)), model.to - LEAST_WINDOW_S);
+  const from = Math.max(model.from, start);
+  if (from === model.from) return model;
+  return {
+    ...model,
+    from,
+    votes: clipped(model.votes, from),
+    zones: model.zones.map((zone) => ({ ...zone, spans: clipped(zone.spans, from) })),
+    call: clipped(model.call, from),
+    power: model.power === null ? null : { ...model.power, spans: clipped(model.power.spans, from) },
+  };
+}
+
 /** The span of a list that tiles the window, at `time` (clamped to the window). */
 export function spanAt<T extends { from: number; to: number }>(spans: readonly T[], time: number): T | undefined {
   if (spans.length === 0) return undefined;
@@ -600,17 +637,43 @@ export function clockText(at: number, language: string): string {
 
 /** The same with the weekday ("pt. 14:32") for a time that is not on the day of `reference`. */
 export function dayClockText(at: number, reference: number, language: string): string {
+  return sameDay(at, reference, language) ? clockText(at, language) : weekClockText(at, language);
+}
+
+function sameDay(one: number, other: number, language: string): boolean {
   const day = clockFormat(language, { year: "numeric", month: "numeric", day: "numeric" }, "day");
-  if (day.format(new Date(at * 1000)) === day.format(new Date(reference * 1000))) return clockText(at, language);
+  return day.format(new Date(one * 1000)) === day.format(new Date(other * 1000));
+}
+
+/** The time with its weekday, whatever the day. */
+function weekClockText(at: number, language: string): string {
   const week = clockFormat(language, { weekday: "short" }, "week").format(new Date(at * 1000));
   return `${week} ${clockText(at, language)}`;
 }
 
-/** The marks of the time axis: every `hours`th hour of the browser's time zone, in the window. */
+/** The steps of the time axis, in hours: from five minutes to six hours. */
+const TICK_STEPS: readonly number[] = [1 / 12, 1 / 6, 1 / 4, 1 / 2, 1, 2, 3, 4, 6];
+
+/** The step that gives a window of that length at most `most` marks. */
+export function tickStep(from: number, to: number, most: number): number {
+  return TICK_STEPS.find((step) => (to - from) / (step * 3600) <= most) ?? 6;
+}
+
+/** The marks of the time axis: every `hours`th hour of the browser's time zone, in the window; for a part of
+ * an hour, every so many minutes from the full hour. */
 export function ticksOf(from: number, to: number, hours: number, language: string): { at: number; label: string }[] {
   const ticks: { at: number; label: string }[] = [];
   const date = new Date(from * 1000);
   date.setMinutes(0, 0, 0);
+  if (hours < 1) {
+    const step = Math.round(hours * 60) * 60;
+    const last = Math.floor((to - date.getTime() / 1000) / step);
+    for (let at = 0; at <= Math.min(last, 60); at += 1) {
+      const time = date.getTime() / 1000 + at * step;
+      if (time >= from) ticks.push({ at: time, label: clockText(time, language) });
+    }
+    return ticks;
+  }
   // At most 26 steps of one hour; a clock's change of summer time moves by an hour, not by 3600 s.
   for (let step = 0; step < 27 && date.getTime() / 1000 <= to; step += 1) {
     const at = date.getTime() / 1000;
@@ -649,9 +712,10 @@ export function summaryOf<K extends string>(
 
 // ----------------------------------------------------------------------------------- the moment in words
 
-/** A line of the words of a moment: the zone's name stands apart from the sentence. */
+/** A line of the words of a moment: what it is about stands apart from the sentence. */
 export interface ReadoutLine {
-  /** A zone's name, as it is, to be drawn as text; `null` for the lines that are not a zone's. */
+  /** A zone's name, as it is, to be drawn as text, or "Votes", "Boiler call", "Power"; `null` for a line
+   * that goes with the one before it. */
   label: string | null;
   text: string;
 }
@@ -672,7 +736,9 @@ export function callWords(kind: CallKind, t: Translate): string {
   return t(`dashboard.chart.call.${kind}`);
 }
 
+/** A stretch of time. One that ends on another day than it began names both days ("pt. 12:50–sob. 12:48"). */
 function range(from: number, to: number, reference: number, language: string): string {
+  if (!sameDay(from, to, language)) return `${weekClockText(from, language)}–${weekClockText(to, language)}`;
   return `${dayClockText(from, reference, language)}–${clockText(to, language)}`;
 }
 
@@ -684,13 +750,14 @@ export function readoutAt(model: HistoryModel, time: number, t: Translate, langu
   const reference = model.to;
   const lines: ReadoutLine[] = [];
   const votes = spanAt(model.votes, at);
+  const votesLabel = t("dashboard.chart.readout.votes_label");
   if (votes !== undefined) {
     const stretch = range(votes.from, votes.to, reference, language);
     if (votes.gap || votes.votes === null) {
-      lines.push({ label: null, text: t("dashboard.chart.readout.votes_unknown", { range: stretch }) });
+      lines.push({ label: votesLabel, text: t("dashboard.chart.readout.unknown", { range: stretch }) });
     } else {
       lines.push({
-        label: null,
+        label: votesLabel,
         text: t("dashboard.chart.readout.votes", {
           votes: formatted(votes.votes, language, 2),
           on: votes.callOn === null ? "—" : formatted(votes.callOn, language, 2),
@@ -715,7 +782,7 @@ export function readoutAt(model: HistoryModel, time: number, t: Translate, langu
   const call = spanAt(model.call, at);
   if (call !== undefined) {
     lines.push({
-      label: null,
+      label: t("dashboard.chart.readout.call_label"),
       text: t("dashboard.chart.readout.call", {
         state: callWords(call.kind, t),
         range: range(call.from, call.to, reference, language),
@@ -727,10 +794,10 @@ export function readoutAt(model: HistoryModel, time: number, t: Translate, langu
     if (span !== undefined) {
       const stretch = range(span.from, span.to, reference, language);
       lines.push({
-        label: null,
+        label: t("dashboard.chart.readout.power_label"),
         text:
           span.watts === null
-            ? t("dashboard.chart.readout.power_unknown", { range: stretch })
+            ? t("dashboard.chart.readout.unknown", { range: stretch })
             : t("dashboard.chart.readout.power", { power: formatted(span.watts, language, 0), range: stretch }),
       });
     }

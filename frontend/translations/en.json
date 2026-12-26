@@ -166,7 +166,7 @@
     "overview": {
       "now": "Now",
       "votes": "Votes of the zones",
-      "day": "The last 24 hours",
+      "day": "The last hours",
       "zones": "Zones",
       "repairs": "Problems the plugin reports",
       "no_zones": "No zone to show",
@@ -177,6 +177,14 @@
         "aria_unknown": "The votes are not known now.",
         "aria_unused": "Votes: {votes}. {why}",
         "none": "No votes to show now."
+      },
+      "zone": {
+        "asks": "Asks for heat?",
+        "temperature": "Temperature",
+        "setpoint": "set to {setpoint}",
+        "missing": "{lack} missing",
+        "reached": "nothing missing",
+        "unknown": "not known"
       }
     },
     "chart": {
@@ -186,12 +194,16 @@
       "failed": "The record could not be refreshed; this is how it was at {time}.",
       "now": "now",
       "hint": "Tap the chart to read a moment in words, or focus it and use the arrow keys.",
-      "slider": "Chart of the last 24 hours",
+      "range": "Hours to show",
+      "since": "The record begins at {time}, and so does the chart.",
+      "slider": "Chart of the last hours",
       "votes_title": "Votes and the boiler's start limit",
-      "votes_aria": "Votes over the last 24 hours, with the start limit as it was then. The rows below say what each zone and the boiler's call did.",
+      "votes_aria": "Votes over the last hours, with the start limit as it was then. The rows below say what each zone and the boiler's call did.",
+      "limit_label": "the boiler starts from {n}",
+      "zones_title": "Requests of the zones",
       "call_row": "Boiler call (the plugin's call, not the flame)",
       "power_title": "Power the zones ask for",
-      "power_aria": "Power over the last 24 hours. The boiler starts at {on} W and stops below {off} W.",
+      "power_aria": "Power over the last hours. The boiler starts at {on} W and stops below {off} W.",
       "power_on": "Starts at {n} W",
       "power_off": "Stops below {n} W",
       "legend": {
@@ -228,12 +240,16 @@
         "both": "{h} h {m} min"
       },
       "readout": {
-        "votes": "Votes {votes}; the boiler starts from {on} and heats while there are more than {off} ({range})",
-        "votes_unknown": "Votes: no data ({range})",
+        "title": "The chosen moment: {time}",
+        "note": "In brackets: from when to when it was so.",
+        "votes_label": "Votes",
+        "votes": "{votes}; the boiler starts from {on} and heats while there are more than {off} ({range})",
         "zone": "{state} ({range})",
-        "call": "Boiler call: {state} ({range})",
-        "power": "Power {power} W ({range})",
-        "power_unknown": "Power: no data ({range})"
+        "call_label": "Boiler call",
+        "call": "{state} ({range})",
+        "power_label": "Power",
+        "power": "{power} W ({range})",
+        "unknown": "no data ({range})"
       }
     },
     "settings": {

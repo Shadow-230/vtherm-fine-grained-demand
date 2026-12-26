@@ -174,7 +174,7 @@ const ZONES_OF_ANSWER = [
   { id: "entry-hallway", title: "Hallway" },
 ];
 
-/** The cases of the tab. `history`: `filled`, `empty`, `busy` (many zones and points) or `{ error }` for a
+/** The cases of the tab. `history`: `filled`, `young`, `empty`, `busy` (many zones and points) or `{ error }` for a
  * refusal; `power`: the power criterion is on in the record; `zones`: those of the record. */
 export const TAB_CASES = {
   // A day with something in it: the votes change, a gap, a stretch Versatile Thermostat decided, the start limit
@@ -190,6 +190,8 @@ export const TAB_CASES = {
     power: false,
     zones: [{ id: "entry-living", title: "Living room" }, { id: "entry-bedroom", title: "Bedroom" }, { id: "entry-pantry", title: "Pantry" }],
   },
+  // A record that began not an hour and a half ago, with short calls: the chart begins with it. One zone is off.
+  tab_young: { fixture: "idle-no-requests", boiler: OFF, history: "young", power: false, zones: ZONES_OF_ANSWER },
   // 20 zones with long names and 1500 points: the layout under load.
   tab_busy: { generate: "many", boiler: ON, history: "busy", power: true, zones: "many" },
   // The plugin is not running (both commands refused): the page says so and shows nothing else.
@@ -228,7 +230,7 @@ function seeded(seed) {
 /**
  * The record of the last 24 hours as `history.py` sends it, built for `now` (UTC seconds): `{ from, to, zones:
  * [{ id, title }], points: [[t, votes, call, call_on, call_off, decided_by, [[zone index, state]]]], power:
- * null | { on_w, off_w, points: [[t, w]] }, gaps: [[from, to]] }`. `kind`: `filled`, `empty` or `busy`.
+ * null | { on_w, off_w, points: [[t, w]] }, gaps: [[from, to]] }`. `kind`: `filled`, `young`, `empty` or `busy`.
  */
 export function historyAnswer(kind, now, zones, power) {
   const to = Math.floor(now);
@@ -258,6 +260,25 @@ export function historyAnswer(kind, now, zones, power) {
       points,
       gaps: [[hour(4), hour(5)], [hour(13), hour(13.5)]],
       power: { on_w: 1500, off_w: 500, points: points.filter((_, at) => at % 5 === 0).map((one) => [one[0], Math.floor(random() * 2000)]) },
+    };
+  }
+  if (kind === "young") {
+    const row = (minutes, votes, call, ...marks) => [to - minutes * 60, votes, call, 1, 0, "plugin", marks.map((mark, index) => [index, mark])];
+    return {
+      ...base,
+      points: [
+        row(82, 0, false, "none", "none", "none"),
+        row(75, 1, true, "full", "none", "none"),
+        row(68, 0, false, "none", "none", "none"),
+        row(50, 0.5, false, "half", "none", "none"),
+        row(46, 1, true, "full", "none", "none"),
+        row(41, 2, true, "full", "none", "full"),
+        row(37, 1.5, true, "full", "half", "none"),
+        row(31, 0, false, "none", "none", "none"),
+        row(12, 1, true, "full", "none", "none"),
+        row(7, 0.5, true, "half", "none", "none"),
+        row(3, 0, false, "none", "none", "none"),
+      ],
     };
   }
   // filled: the votes of the three zones of the sample answer (the third is `Hallway`).
@@ -292,8 +313,8 @@ export function historyOfCase(name, now) {
 
 /** The words each tab case must show, in each language, on the page and in the chart (not the whole screen). */
 const HEADINGS = {
-  en: ["Now", "Votes of the zones", "The last 24 hours", "Zones"],
-  pl: ["Teraz", "Głosy stref", "Ostatnie 24 godziny", "Strefy"],
+  en: ["Now", "Votes of the zones", "The last hours", "Zones"],
+  pl: ["Teraz", "Głosy stref", "Ostatnie godziny", "Strefy"],
 };
 const CHART = {
   en: ["Votes and the boiler's start limit", "Boiler call (the plugin's call, not the flame)", "No data", "Versatile Thermostat or another plugin decided", "Asks, but does not count"],
@@ -301,17 +322,18 @@ const CHART = {
 };
 export const TAB_EXPECTED = {
   tab_filled: {
-    en: [...HEADINGS.en, ...CHART.en, "Power the zones ask for", "Starts at 1500 W", "Stops below 500 W", "Living room", "Bedroom", "Hallway", "Heat needed", "1.2 °C below"],
-    pl: [...HEADINGS.pl, ...CHART.pl, "Moc, o którą proszą strefy", "Rusza od 1500 W", "Staje poniżej 500 W", "Living room", "Bedroom", "Hallway", "Ciepło potrzebne", "1,2 °C poniżej"],
+    en: [...HEADINGS.en, ...CHART.en, "Power the zones ask for", "Starts at 1500 W", "Stops below 500 W", "Living room", "Bedroom", "Hallway", "Heat needed", "set to 21 °C, 1.2 °C missing"],
+    pl: [...HEADINGS.pl, ...CHART.pl, "Moc, o którą proszą strefy", "Rusza od 1500 W", "Staje poniżej 500 W", "Living room", "Bedroom", "Hallway", "Ciepło potrzebne", "nastawa 21 °C, brakuje 1,2 °C"],
   },
   tab_fahrenheit: {
-    en: [...HEADINGS.en, ...CHART.en, "Living room", "Bedroom", "1.8 °F below", "0.9 °F below"],
-    pl: [...HEADINGS.pl, ...CHART.pl, "Living room", "Bedroom", "1,8 °F poniżej", "0,9 °F poniżej"],
+    en: [...HEADINGS.en, ...CHART.en, "Living room", "Bedroom", "1.8 °F missing", "0.9 °F missing"],
+    pl: [...HEADINGS.pl, ...CHART.pl, "Living room", "Bedroom", "brakuje 1,8 °F", "brakuje 0,9 °F"],
   },
   tab_empty: {
     en: [...HEADINGS.en, "The chart fills with time: nothing has been recorded yet.", "No heat needed", "No zone asks for heat"],
     pl: [...HEADINGS.pl, "Wykres wypełni się z czasem: nic jeszcze nie zapisano.", "Ciepło niepotrzebne", "Żadna strefa nie prosi o ciepło"],
   },
+  tab_young: { en: [...HEADINGS.en, ...CHART.en, "The record begins at"], pl: [...HEADINGS.pl, ...CHART.pl, "Zapis zaczyna się o"] },
   tab_busy: {
     en: [...HEADINGS.en, ...CHART.en, "Power the zones ask for", "Upstairs guest bedroom above the garage number 1"],
     pl: [...HEADINGS.pl, ...CHART.pl, "Moc, o którą proszą strefy", "Upstairs guest bedroom above the garage number 1"],
@@ -319,14 +341,14 @@ export const TAB_EXPECTED = {
   tab_not_running: { en: ["The plugin is not running"], pl: ["Wtyczka nie działa"] },
 };
 
-/** What the chart's words say of a moment after the reader presses the left arrow on it once (a quarter of an
- * hour before the end of the day, where the last point of the record still holds). */
+/** What the chart's words say of a moment after the reader presses the left arrow on it once (a few minutes
+ * before the end of the day, where the last point of the record still holds). */
 export const TAB_READOUT = {
-  tab_filled: { en: ["Votes 2; the boiler starts from 1.5", "Boiler call: the plugin calls the boiler"], pl: ["Głosy: 2; kocioł rusza od 1,5", "Wezwanie kotła: wtyczka wzywa kocioł"] },
-  tab_fahrenheit: { en: ["Votes 2; the boiler starts from 1.5"], pl: ["Głosy: 2; kocioł rusza od 1,5"] },
+  tab_filled: { en: ["Votes: 2; the boiler starts from 1.5", "Boiler call: the plugin calls the boiler"], pl: ["Głosy: 2; kocioł rusza od 1,5", "Wezwanie kotła: wtyczka wzywa kocioł"] },
+  tab_fahrenheit: { en: ["Votes: 2; the boiler starts from 1.5"], pl: ["Głosy: 2; kocioł rusza od 1,5"] },
   tab_busy: { en: ["Boiler call:"], pl: ["Wezwanie kotła:"] },
 };
 
 /** Whether each tab case has a chart on the page: `chart` (drawn), `empty` (the words that it fills with
  * time), or `none`. */
-export const TAB_CHART = { tab_filled: "chart", tab_fahrenheit: "chart", tab_empty: "empty", tab_busy: "chart", tab_not_running: "none" };
+export const TAB_CHART = { tab_filled: "chart", tab_fahrenheit: "chart", tab_young: "chart", tab_empty: "empty", tab_busy: "chart", tab_not_running: "none" };

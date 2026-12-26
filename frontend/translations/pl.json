@@ -75,7 +75,7 @@
         "not_checked": "Strefy teraz niesprawdzone",
         "power_only": "Liczy się moc jej ogrzewania",
         "below": "{lack} poniżej",
-        "at_setpoint": "ma tyle, ile ustawiono"
+        "at_setpoint": "nastawa osiągnięta"
       }
     },
     "zone": {
@@ -166,7 +166,7 @@
     "overview": {
       "now": "Teraz",
       "votes": "Głosy stref",
-      "day": "Ostatnie 24 godziny",
+      "day": "Ostatnie godziny",
       "zones": "Strefy",
       "repairs": "Problemy zgłoszone przez wtyczkę",
       "no_zones": "Brak stref do pokazania",
@@ -177,6 +177,14 @@
         "aria_unknown": "Głosów teraz nie znamy.",
         "aria_unused": "Głosy: {votes}. {why}",
         "none": "Teraz nie ma głosów do pokazania."
+      },
+      "zone": {
+        "asks": "Prosi o ciepło?",
+        "temperature": "Temperatura",
+        "setpoint": "nastawa {setpoint}",
+        "missing": "brakuje {lack}",
+        "reached": "nic nie brakuje",
+        "unknown": "nie wiadomo"
       }
     },
     "chart": {
@@ -186,12 +194,16 @@
       "failed": "Nie udało się odświeżyć zapisu; to stan z {time}.",
       "now": "teraz",
       "hint": "Dotknij wykresu, żeby przeczytać wybraną chwilę, albo wejdź w niego i użyj strzałek.",
-      "slider": "Wykres z ostatnich 24 godzin",
+      "range": "Ile godzin pokazać",
+      "since": "Zapis zaczyna się o {time}, więc wykres też.",
+      "slider": "Wykres ostatnich godzin",
       "votes_title": "Głosy i próg startu kotła",
-      "votes_aria": "Głosy w ostatnich 24 godzinach z progiem startu takim, jaki był wtedy. Wiersze niżej mówią, co robiła każda strefa i wezwanie kotła.",
+      "votes_aria": "Głosy w ostatnich godzinach z progiem startu takim, jaki był wtedy. Wiersze niżej mówią, co robiła każda strefa i wezwanie kotła.",
+      "limit_label": "kocioł rusza od {n}",
+      "zones_title": "Prośby stref",
       "call_row": "Wezwanie kotła (wezwanie wtyczki, nie płomień)",
       "power_title": "Moc, o którą proszą strefy",
-      "power_aria": "Moc w ostatnich 24 godzinach. Kocioł rusza od {on} W i staje poniżej {off} W.",
+      "power_aria": "Moc w ostatnich godzinach. Kocioł rusza od {on} W i staje poniżej {off} W.",
       "power_on": "Rusza od {n} W",
       "power_off": "Staje poniżej {n} W",
       "legend": {
@@ -228,12 +240,16 @@
         "both": "{h} godz. {m} min"
       },
       "readout": {
-        "votes": "Głosy: {votes}; kocioł rusza od {on} i grzeje, dopóki jest więcej niż {off} ({range})",
-        "votes_unknown": "Głosy: brak danych ({range})",
+        "title": "Wybrana chwila: {time}",
+        "note": "W nawiasie: od kiedy do kiedy tak było.",
+        "votes_label": "Głosy",
+        "votes": "{votes}; kocioł rusza od {on} i grzeje, dopóki jest więcej niż {off} ({range})",
         "zone": "{state} ({range})",
-        "call": "Wezwanie kotła: {state} ({range})",
-        "power": "Moc {power} W ({range})",
-        "power_unknown": "Moc: brak danych ({range})"
+        "call_label": "Wezwanie kotła",
+        "call": "{state} ({range})",
+        "power_label": "Moc",
+        "power": "{power} W ({range})",
+        "unknown": "brak danych ({range})"
       }
     },
     "settings": {
