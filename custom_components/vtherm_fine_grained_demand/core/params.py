@@ -72,8 +72,9 @@ class ZoneParams:
     §5.11.8.3: a zone's shortfall "for 2 minutes", an analogue.)"""
     opening_s: float = 180.0
     """How long VT must report the emitter active before the zone counts as open; 0 follows the
-    relay's ON phase (D11). (Thermal actuator makers: full stroke about 3 minutes; a zoning
-    controller's maker delays the boiler 180 s.)"""
+    relay's ON phase. A zone that counts stays counted through a relay's OFF phase shorter than
+    this: the valve closes about as slowly. (Thermal actuator makers: full stroke about 3 minutes;
+    a zoning controller's maker delays the boiler 180 s.)"""
     level2_shortfall_k: float = 2.0
     """Grade 2 once this far below setpoint for ``level_s``: the zone then asks fully without the
     bounded wait. (ASHRAE G36 Addendum h §5.11.8.3 b: 2 °C, there for the supply air's reset, an

@@ -17,6 +17,9 @@ All notable changes to this project are documented here. The format follows
   leave a room cold.
 - A zone's request ends only when the zone has reached its setpoint, or is as near to it as the
   tolerance you set (0.05 °C, 0 allowed); a zone slightly too cold asks after 5 minutes.
+- A zone on a relay counts once the relay has been on for the "Time for the valve to open" (3 minutes),
+  and stays counted while the relay is off for less than that. On Versatile Thermostat's 5-minute cycle
+  the boiler then runs on through the relay's short breaks instead of stopping at each of them.
 - Settings in the integration's menu, applied at once without a restart and in Home Assistant's
   temperature unit: when a cold zone asks, Versatile Thermostat's power criterion, and, at the
   advanced level, the limits, the boiler call and stale data.

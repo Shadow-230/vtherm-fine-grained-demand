@@ -343,17 +343,30 @@ def test_a_five_minute_cycle_zone_calls_at_every_relay_on_step_after_its_first_w
 def test_with_a_delay_of_180_seconds_a_150_second_on_phase_is_never_counted() -> None:
     """(b) A relay on for 150 s never reaches a 180 s delay: the zone is never counted. (The draft
     defaulted to 0 s for this reason; D-35's 180 s keeps it, for the actuators it is made for.)
-    The one exception is G §4.7: the first on phase, found on at the zone's first reading, counts as
-    open at once — but the zone asks nothing before its first 300 s window is over."""
-    steps = run([*warm_zones(), quick_zone()], 60, step_s=30.0, zone_params=SLOW)
+    A zone seen before: its first reading is no exception (G §4.7 counts a relay found on at the
+    first reading, and plan L then holds it through its breaks: the next test)."""
+    quick = quick_zone()
+    quick.state = ZoneState(seen=True)
+    steps = run([*warm_zones(), quick], 60, step_s=30.0, zone_params=SLOW)
     assert heat_steps(steps) == []
     assert all(step.decision.outcome is Outcome.IDLE for step in steps)
-    assert [step.results[-1].open for step in steps[:5]] == [True] * 5  # the first phase, 0-120 s
     assert all(step.results[-1].request == 0.0 for step in steps[:10])
-    assert all(not step.results[-1].open for step in steps[5:])
+    assert all(not step.results[-1].open for step in steps)
     late = steps[20:]
     assert all(step.results[-1].request == 0.5 for step in late)  # it asks all the same
     assert all(step.decision.reason is HouseReason.NO_OPENING for step in late)
+
+
+def test_a_five_minute_cycle_zone_found_on_at_its_first_reading_is_held_through_its_breaks() -> (
+    None
+):
+    """Plan L, rule 1 read literally (the plan leaves it open): the first on phase counts as open
+    at once (G §4.7), the OFF phase to expect at a demand of 0.5 on 300 s is 150 s (under the 180-s
+    delay) and each 150-s break is shorter than the delay: the zone is open all along, and the
+    house calls from the zone's first request, after its 300 s window, without a break."""
+    steps = run([*warm_zones(), quick_zone()], 60, step_s=30.0, zone_params=SLOW)
+    assert all(step.results[-1].open for step in steps)
+    assert heat_steps(steps) == list(range(10, 120))
 
 
 # -- the opening at the defaults (D-35: 180 s) ---------------------------------------------------
@@ -374,12 +387,40 @@ def test_at_the_defaults_a_relay_zone_asking_fully_counts_only_once_its_relay_wa
 ) -> None:
     """A zone asking fully on its demand, its relay on from 600 s for ``length`` seconds, steps of
     30 s: the boiler is called only in the steps at or after 180 s of the relay being on; before,
-    the house answers "no opening" and does not call for it alone."""
-    zone = Zone(20.0, 21.0, 1.0, cycle_s=600.0, opening=lambda now: 600.0 <= now < 600.0 + length)
+    the house answers "no opening" and does not call for it alone. The zone's cycle is unknown, so
+    nothing is held through the relay's break (plan L: the next test holds it)."""
+    zone = Zone(20.0, 21.0, 1.0, cycle_s=None, opening=lambda now: 600.0 <= now < 600.0 + length)
     steps = run_new([*warm_zones(), zone], 20, step_s=30.0)
     assert [step.now for step in steps if step.heating] == counted
     asked = steps[0].results[-1]
     assert (asked.request, asked.open) == (1.0, False)
+    for step in steps:
+        if not step.heating:
+            assert step.decision.outcome is Outcome.IDLE
+            assert step.decision.reason is HouseReason.NO_OPENING
+        else:
+            assert step.decision.reason is HouseReason.REQUESTS
+
+
+@pytest.mark.parametrize(
+    ("length", "counted"),
+    [
+        (150.0, []),
+        (180.0, []),
+        (210.0, [780.0, 810.0, 840.0, 870.0, 900.0, 930.0, 960.0]),  # held until 990 s
+        (300.0, [780.0 + 30.0 * i for i in range(10)]),  # off from 900 s, held until 1080 s
+    ],
+    ids=["pulse_150s", "pulse_180s", "pulse_210s", "pulse_300s"],
+)
+def test_at_the_defaults_a_relay_zone_served_the_delay_is_held_through_its_break(
+    length: float, counted: list[float]
+) -> None:
+    """Plan L: the same zone with a cycle of 600 s at a demand of 1 (no OFF phase to expect): once
+    its relay has been on 180 s, it stays open 180 s after the relay goes off; a pulse that never
+    serves the delay is never held."""
+    zone = Zone(20.0, 21.0, 1.0, cycle_s=600.0, opening=lambda now: 600.0 <= now < 600.0 + length)
+    steps = run_new([*warm_zones(), zone], 20, step_s=30.0)
+    assert [step.now for step in steps if step.heating] == counted
     for step in steps:
         if not step.heating:
             assert step.decision.outcome is Outcome.IDLE
@@ -394,8 +435,10 @@ def test_at_the_defaults_a_relay_cycling_in_under_180_seconds_calls_only_in_its_
     """Negative: a short cycle (300 s, the relay on for 150 s each) never reaches the delay: the
     zone asks fully all the time and the boiler is never called for it — except in the first
     phase, found on at the zone's first reading and so counted open at once (G §4.7, the price the
-    plan accepts): steps 0 to 120 s, never again."""
-    zone = Zone(20.0, 21.0, 1.0, cycle_s=300.0, opening=lambda now: now % 300.0 < 150.0)
+    plan accepts): steps 0 to 120 s, never again. The zone's cycle is unknown here, so nothing is
+    held through the relay's breaks (plan L; with a cycle, the first phase is held: the next
+    tests)."""
+    zone = Zone(20.0, 21.0, 1.0, cycle_s=None, opening=lambda now: now % 300.0 < 150.0)
     steps = run_new([*warm_zones(), zone], 60, step_s=30.0)
     assert heat_steps(steps) == [0, 1, 2, 3, 4]
     assert all(step.results[-1].request == 1.0 for step in steps)
@@ -403,6 +446,21 @@ def test_at_the_defaults_a_relay_cycling_in_under_180_seconds_calls_only_in_its_
     assert all(not step.results[-1].open for step in steps[5:])
     assert {step.decision.reason for step in steps[5:]} == {HouseReason.NO_OPENING}
     assert {step.decision.reason for step in steps[:5]} == {HouseReason.REQUESTS}
+
+
+def test_a_relay_cycling_in_under_180_seconds_found_on_is_held_through_its_breaks() -> None:
+    """Plan L, rule 1 read literally (the plan leaves it open): the same zone with its cycle known,
+    300 s at a demand of 1 (no OFF phase to expect): counted at its first reading, then back on
+    within every 150-s break: open all along, the boiler called all along. Seen before, the same
+    zone is never counted and never calls."""
+    cycling = Zone(20.0, 21.0, 1.0, cycle_s=300.0, opening=lambda now: now % 300.0 < 150.0)
+    steps = run_new([*warm_zones(), cycling], 60, step_s=30.0)
+    assert heat_steps(steps) == list(range(120))
+    seen = Zone(20.0, 21.0, 1.0, cycle_s=300.0, opening=lambda now: now % 300.0 < 150.0)
+    seen.state = ZoneState(seen=True)
+    steps = run_new([*warm_zones(), seen], 60, step_s=30.0)
+    assert heat_steps(steps) == []
+    assert not any(step.results[-1].open for step in steps)
 
 
 # -- the house's persistence at the defaults (D-35: 180 s) --------------------------------------

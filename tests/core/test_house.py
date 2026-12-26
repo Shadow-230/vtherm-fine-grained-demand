@@ -15,7 +15,7 @@ import dataclasses
 import itertools
 import math
 import random
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -1999,3 +1999,206 @@ def test_a_zone_off_or_stale_is_never_opening_through_call_of() -> None:
     for changes in ({"heating_allowed": False}, {"window_open": True}, {"fresh": False}):
         result = step_zone(ZoneState(seen=True), replace(base, **changes), params, 0.0)
         assert call_of(result, 1.0).opening is False, changes
+
+
+# -- a relay's short OFF phase, through the house (plan L) ----------------------------------------
+#
+# Written from plan L, not from the code. A zone on a relay stays counted through an OFF phase
+# shorter than the opening delay (its emitter closed for less than ``opening_s`` and the OFF phase
+# to expect, ``(1 - demand) * max(cycle_s, 300)``, shorter than it too): the house then calls
+# without a break.
+# The zones below are 2.5 K short with ``level_s`` 0, so they ask fully at their first reading
+# whatever their demand: what differs between the cases is the opening alone. The relay is stepped
+# every 10 s and every 30 s. Every zone has been seen before, so the first-reading exception is
+# used up and each opening waits ``opening_s`` (180 s).
+
+RELAY_ZONE = ZoneParams(opening_s=180.0, level_s=0.0)
+
+
+@dataclasses.dataclass(frozen=True)
+class RelayZone:
+    """A zone on a relay: what VT reports of its emitter, its demand and its cycle, over time."""
+
+    on: Callable[[float], object]
+    demand: Callable[[float], object]
+    cycle_s: object
+    power_w: object = None
+
+
+def relay_on(on_s: float, cycle_s: float, start_s: float = 0.0) -> Callable[[float], bool]:
+    """On for the first ``on_s`` of each ``cycle_s`` from ``start_s``, off before it."""
+    return lambda now: now >= start_s and (now - start_s) % cycle_s < on_s
+
+
+def steady(demand: float) -> Callable[[float], object]:
+    return lambda now: demand
+
+
+Trace = list[tuple[float, Decision, list[ZoneResult]]]
+
+
+def relay_house(
+    zones: Sequence[RelayZone],
+    stop: float,
+    step_s: float,
+    house_params: HouseParams = P,
+) -> Trace:
+    """The zones stepped and the house decided at each step from 0 to ``stop``."""
+    states = [ZoneState(seen=True) for _ in zones]
+    house_state = FRESH
+    out: Trace = []
+    for index in range(round(stop / step_s) + 1):
+        now = step_s * index
+        results = []
+        for number, relay in enumerate(zones):
+            given = ZoneInput(
+                heating_allowed=True,
+                window_open=False,
+                fresh=True,
+                demand=relay.demand(now),
+                current=18.5,
+                target=21.0,
+                opening=relay.on(now),
+                cycle_s=relay.cycle_s,
+            )
+            result = step_zone(states[number], given, RELAY_ZONE, now)
+            states[number] = result.state
+            results.append(result)
+        calls = [
+            call_of(result, 1.0, relay.power_w)
+            for result, relay in zip(results, zones, strict=True)
+        ]
+        decision = decide(house_state, house(*calls), house_params, now)
+        house_state = decision.state
+        out.append((now, decision, results))
+    return out
+
+
+def heat_at(trace: Trace) -> list[float]:
+    return [now for now, decision, _ in trace if decision.outcome is Outcome.HEAT]
+
+
+def grid(stop: float, step_s: float, start: float = 0.0) -> list[float]:
+    return [start + step_s * i for i in range(round((stop - start) / step_s) + 1)]
+
+
+@pytest.mark.parametrize("step_s", [10.0, 30.0])
+def test_a_zone_at_80_percent_on_300_s_calls_without_a_break_after_its_first_180_s(
+    step_s: float,
+) -> None:
+    """Its relay is on 240 s and off 60 s of each 300 s: the OFF phase is under the delay."""
+    zone = RelayZone(relay_on(240.0, 300.0), steady(0.8), 300.0)
+    trace = relay_house([zone], 3000.0, step_s)
+    assert heat_at(trace) == grid(3000.0, step_s, 180.0)
+    for now, decision, _ in trace:
+        if now < 180.0:
+            assert decision.outcome is Outcome.IDLE
+            assert decision.zones[0].role is Role.OPENING
+        else:
+            assert decision.zones[0].role is Role.COUNTED
+            assert decision.reason in (HouseReason.REQUESTS, HouseReason.HELD)
+
+
+@pytest.mark.parametrize("step_s", [10.0, 30.0])
+def test_a_zone_at_30_percent_on_1800_s_calls_only_while_its_relay_is_on_past_the_delay(
+    step_s: float,
+) -> None:
+    """On 540 s, off 1260 s: the OFF phase is over the delay, so the call ends with the relay, and
+    each new opening waits its 180 s again."""
+    zone = RelayZone(relay_on(540.0, 1800.0), steady(0.3), 1800.0)
+    trace = relay_house([zone], 5400.0, step_s)
+    expected = [now for now in grid(5400.0, step_s) if 180.0 <= now % 1800.0 < 540.0]
+    assert heat_at(trace) == expected
+    assert trace[round(540.0 / step_s)][1].outcome is Outcome.IDLE  # the relay is off: no call
+
+
+@pytest.mark.parametrize("step_s", [10.0, 30.0])
+def test_a_zone_at_50_percent_on_300_s_is_never_counted_and_the_house_never_calls(
+    step_s: float,
+) -> None:
+    """Its ON phase of 150 s never serves the 180 s: nothing is held, whatever the demand."""
+    zone = RelayZone(relay_on(150.0, 300.0), steady(0.5), 300.0)
+    trace = relay_house([zone], 3000.0, step_s)
+    assert heat_at(trace) == []
+    assert not any(result.open for _, _, results in trace for result in results)
+    assert {decision.reason for _, decision, _ in trace} == {HouseReason.NO_OPENING}
+
+
+def test_the_demand_falling_to_0_during_a_hold_ends_the_call_at_once() -> None:
+    """The relay goes off at 240 s; the demand is 0 from 270 s: the call ends at that step, and
+    the relay's next opening (from 300 s) waits its 180 s whole."""
+    zone = RelayZone(relay_on(240.0, 300.0), lambda now: 0.8 if now < 270.0 else 0.0, 300.0)
+    trace = relay_house([zone], 700.0, 10.0)
+    assert heat_at(trace) == [*grid(260.0, 10.0, 180.0), *grid(530.0, 10.0, 480.0)]
+    assert trace[26][1].outcome is Outcome.HEAT  # 260 s: in the hold, the demand still 0.8
+    assert trace[27][1].outcome is Outcome.IDLE  # 270 s: the demand is 0
+    assert trace[27][1].zones[0].role is not Role.COUNTED
+
+
+@pytest.mark.parametrize("bad", [None, math.nan, "0.8", 45, -0.1, math.inf], ids=repr)
+def test_a_demand_that_is_unreadable_during_a_hold_ends_the_call_at_once(bad: object) -> None:
+    """Nothing is held on a demand the plugin cannot judge; the demand coming back does not bring
+    the call back."""
+    zone = RelayZone(relay_on(240.0, 300.0), lambda now: bad if now == 260.0 else 0.8, 300.0)
+    trace = relay_house([zone], 450.0, 10.0)
+    assert heat_at(trace) == grid(250.0, 10.0, 180.0)
+
+
+def test_two_zones_the_held_one_keeps_the_call_whatever_the_other_does() -> None:
+    held = RelayZone(relay_on(240.0, 300.0), steady(0.8), 300.0)
+    long_cycle = RelayZone(relay_on(540.0, 1800.0), steady(0.3), 1800.0)
+    trace = relay_house([held, long_cycle], 3600.0, 10.0)
+    assert heat_at(trace) == grid(3600.0, 10.0, 180.0)
+
+
+def test_two_zones_a_shut_one_adds_nothing_and_the_held_one_alone_calls() -> None:
+    held = RelayZone(relay_on(240.0, 300.0), steady(0.8), 300.0)
+    shut = RelayZone(relay_on(150.0, 300.0), steady(0.5), 300.0)
+    trace = relay_house([held, shut], 1500.0, 10.0)
+    assert heat_at(trace) == grid(1500.0, 10.0, 180.0)
+    for now, decision, _ in trace[18:]:
+        assert decision.zones[1].role is not Role.COUNTED, now
+        assert decision.weighted == 1.0, now  # only the held zone counts
+
+
+def test_two_zones_with_relays_out_of_step_are_both_held_and_both_count() -> None:
+    first = RelayZone(relay_on(240.0, 300.0), steady(0.8), 300.0)
+    second = RelayZone(relay_on(240.0, 300.0, 150.0), steady(0.8), 300.0)
+    trace = relay_house([first, second], 2100.0, 30.0)
+    assert heat_at(trace) == grid(2100.0, 30.0, 180.0)
+    decision = trace[-1][1]
+    assert [share.role for share in decision.zones] == [Role.COUNTED, Role.COUNTED]
+    assert decision.weighted == 2.0
+
+
+def test_the_power_criterion_counts_the_held_zone_while_it_is_held() -> None:
+    """A zone 2.5 K short at a demand of 0.8 on 2000 W: 1600 W in its hold, as when its relay is
+    on; at 30 % on 1800 s, 600 W while its relay is on and nothing once it is off."""
+    held = relay_house(
+        [RelayZone(relay_on(240.0, 300.0), steady(0.8), 300.0, 2000.0)], 600.0, 10.0, POWER
+    )
+    assert held[27][1].power_w == pytest.approx(1600.0)  # 270 s: off since 240 s, held
+    assert held[27][1].zones[0].power_w == pytest.approx(1600.0)
+    long = relay_house(
+        [RelayZone(relay_on(540.0, 1800.0), steady(0.3), 1800.0, 2000.0)], 900.0, 10.0, POWER
+    )
+    assert long[30][1].power_w == pytest.approx(600.0)  # 300 s: on, counted
+    assert long[60][1].power_w == 0.0  # 600 s: off, closed with the relay
+
+
+@pytest.mark.parametrize("unknown", [None, "off", 1, 0], ids=repr)
+def test_an_unknown_opening_in_a_hold_makes_no_call_and_says_so(unknown: object) -> None:
+    zone = RelayZone(lambda now: unknown if now == 260.0 else now < 240.0, steady(0.8), 300.0)
+    trace = relay_house([zone], 300.0, 10.0)
+    decision = trace[26][1]
+    assert decision.outcome is Outcome.IDLE
+    assert decision.reason is HouseReason.OPENING_UNKNOWN
+    assert decision.zones[0].role is Role.OPENING_UNKNOWN
+
+
+@pytest.mark.parametrize("cycle", [None, 0.0, math.nan, "300", 59.0, 60001.0], ids=repr)
+def test_a_cycle_that_is_unusable_gives_the_call_that_follows_the_relay(cycle: object) -> None:
+    """No cycle to judge the OFF phase by: no hold, as before plan L; every opening waits."""
+    zone = RelayZone(relay_on(240.0, 300.0), steady(0.8), cycle)
+    trace = relay_house([zone], 900.0, 10.0)
+    assert heat_at(trace) == [now for now in grid(900.0, 10.0) if 180.0 <= now % 300.0 < 240.0]

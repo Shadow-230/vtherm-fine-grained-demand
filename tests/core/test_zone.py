@@ -173,10 +173,13 @@ def test_the_input_result_and_state_have_the_contracts_fields_in_order() -> None
     ]
     names = [f.name for f in dataclasses.fields(ZoneState)]
     assert "seen" in names  # G: where it stands is the contract's choice
-    assert names[-1] == "very_cold"  # plan I §5.1: the new last field
-    assert names[-2] == "opening_unknown_since"  # §16.2: the one before it
+    assert names[-2:] == ["counted", "closed_since"]  # plan L: the two new last fields
+    assert names[-3] == "very_cold"  # plan I §5.1: the one before them
+    assert names[-4] == "opening_unknown_since"  # §16.2: the one before it
     assert [
-        name for name in names if name not in ("seen", "opening_unknown_since", "very_cold")
+        name
+        for name in names
+        if name not in ("seen", "opening_unknown_since", "very_cold", "counted", "closed_since")
     ] == [
         "requesting",
         "cold_since",
@@ -208,6 +211,8 @@ def test_a_new_state_holds_nothing() -> None:
         value = getattr(state, field.name)
         assert value in (None, False, 0, 0.0), field.name
     assert state.seen is False
+    assert state.counted is False  # plan L
+    assert state.closed_since is None
     assert state.lasting_area == 0.0
     assert state.lasting_known_s == 0.0
     assert state.grade == 0
@@ -1092,9 +1097,10 @@ def test_at_the_defaults_pulses_shorter_than_180_seconds_never_open_the_zone() -
 
 def test_a_relay_whose_first_reading_is_in_its_on_phase_is_counted_once_then_not() -> None:
     """The accepted price (§4.7): one pulse read as the first reading counts at once; the pulses
-    after it, shorter than the delay, do not."""
+    after it, shorter than the delay, do not. The relay's OFF phase is long (a demand of 30 % on a
+    300-s cycle: 210 s, over the delay), so the zone is not held through it (plan L)."""
     results = run(
-        series(1800, lambda t: reading(demand=1.0, cycle_s=300.0, opening=t % 300.0 < 120.0)),
+        series(1800, lambda t: reading(demand=0.3, cycle_s=300.0, opening=t % 300.0 < 90.0)),
         DEFAULT,
     )
     assert [r.open for r in results[:3]] == [True, True, False]  # the on phase of the first cycle
@@ -2666,3 +2672,575 @@ def test_a_zone_with_one_signal_unknown_is_known_with_data_and_is_seen() -> None
 def test_an_asking_zone_asks_whatever_its_first_reading(opening: object) -> None:
     result = run([(0.0, reading(demand=1.0, opening=opening))])[0]
     assert (result.request, result.reason) == (1.0, Reason.DEMAND)
+
+
+# -- a short OFF phase of the relay: the zone stays open (plan L) ----------------------------------
+#
+# Written from plan L, not from the code. A zone counted open whose emitter VT then reports closed
+# stays open while (1) it had counted as open in this opening, (2) the emitter has been closed for
+# less than ``opening_s`` (at exactly ``opening_s`` it is closed), (3) the OFF phase to expect,
+# ``(1 - demand) * max(cycle_s, 300)`` (a cycle under 5 minutes counts as 5 minutes), is shorter
+# than ``opening_s`` (equal up to 1e-6 s is not shorter); a demand of 0 or an unknown demand or
+# cycle: no hold. (4) The emitter active again once ``opening_s`` or more has passed since it was
+# first reported closed starts a new opening, the whole delay waited. ``SLOW`` has a delay of
+# 180 s and a persistence of 300 s (its gap limit is 120 s). Every zone below has been seen before
+# (``SEEN``) unless a case says otherwise, so the first-reading exception is used up; one step
+# every 10 s, so every boundary is read exactly.
+# The default relay below: demand 0.8 on a 300-s cycle (60 s off per cycle to expect).
+
+
+def relay_on(on_s: float, cycle_s: float, start_s: float = 0.0) -> Callable[[float], bool]:
+    """The relay's ON phase: on for the first ``on_s`` of each ``cycle_s`` from ``start_s``, off
+    before it."""
+    return lambda t: t >= start_s and (t - start_s) % cycle_s < on_s
+
+
+def trace(
+    on: Callable[[float], object],
+    stop: float,
+    step_s: float = 10.0,
+    params: ZoneParams = SLOW,
+    state: ZoneState | None = SEEN,
+    extra: Callable[[float], dict[str, Any]] | None = None,
+    **changes: Any,
+) -> dict[float, ZoneResult]:
+    """The zone's result at each step from 0 to ``stop``: VT reports the emitter as ``on`` says,
+    the demand 0.8 and the cycle 300 s unless ``changes`` say otherwise; ``extra`` adds to one
+    step's reading."""
+    base: dict[str, Any] = {"demand": 0.8, "cycle_s": 300.0, **changes}
+
+    def make(t: float) -> ZoneInput:
+        given = reading(**{**base, "opening": on(t)})
+        return replace(given, **extra(t)) if extra is not None else given
+
+    steps = series(stop, make, step_s)
+    return dict(zip((t for t, _ in steps), run(steps, params, state), strict=True))
+
+
+def open_at(results: dict[float, ZoneResult]) -> list[float]:
+    """The times at which the zone counts as open."""
+    return [t for t, result in results.items() if result.open]
+
+
+def test_a_counted_zone_whose_relay_goes_off_stays_open_for_less_than_opening_s() -> None:
+    """80 % on 300 s, the relay on until 230 s: counted from 180 s, closed from 240 s; held until
+    the emitter has been closed 180 s — open at 419 s (here 410 s), closed at 420 s."""
+    results = trace(lambda t: t < 240.0, 500.0)
+    assert open_at(results) == times(410.0, 10.0, 180.0)
+    assert all(result.opening_known for result in results.values())  # the hold knows the verdict
+    assert all(result.blocked is None for result in results.values())
+
+
+@pytest.mark.parametrize(
+    ("opening_s", "demand", "cycle_s"),
+    [
+        (60.0, 0.9, 300.0),
+        (180.0, 0.8, 300.0),
+        (180.0, 1.0, 600.0),
+        (600.0, 0.5, 1000.0),
+    ],
+    ids=["60 s", "180 s", "180 s at a demand of 1", "600 s"],
+)
+def test_the_hold_lasts_opening_s_from_the_first_closed_reading(
+    opening_s: float, demand: float, cycle_s: float
+) -> None:
+    off_at = opening_s + 50.0
+    results = trace(
+        lambda t: t < off_at,
+        off_at + opening_s + 40.0,
+        params=replace(SLOW, opening_s=opening_s),
+        demand=demand,
+        cycle_s=cycle_s,
+    )
+    assert open_at(results) == times(off_at + opening_s - 10.0, 10.0, opening_s)
+
+
+def test_with_opening_s_0_the_call_follows_the_relay_exactly() -> None:
+    """No delay, no hold: a demand of 1 on a 10-minute cycle expects no OFF phase at all, and the
+    zone closes with its relay."""
+    results = trace(
+        lambda t: t < 240.0,
+        500.0,
+        params=replace(SLOW, opening_s=0.0),
+        demand=1.0,
+        cycle_s=600.0,
+    )
+    assert open_at(results) == times(230.0, 10.0, 0.0)
+
+
+def test_the_steps_every_30_seconds_hold_the_same_way() -> None:
+    results = trace(lambda t: t < 240.0, 500.0, step_s=30.0)
+    assert open_at(results) == times(390.0, 30.0, 180.0)  # 420 s is closed (exactly 180 s)
+
+
+def test_an_on_phase_under_opening_s_never_counts_and_nothing_is_held() -> None:
+    """A relay on for 170 s: never counted, so its OFF phase is no break — the zone is not open at
+    any step, a demand of 1 and a short cycle notwithstanding."""
+    results = trace(lambda t: t < 170.0, 600.0, demand=1.0, cycle_s=300.0)
+    assert open_at(results) == []
+    assert not any(result.state.counted for result in results.values())
+
+
+@pytest.mark.parametrize(
+    ("on_s", "cycle_s", "demand"),
+    [(150.0, 300.0, 0.5), (170.0, 300.0, 0.4), (100.0, 120.0, 0.8), (20.0, 60.0, 0.5)],
+    ids=["50 % on 300 s", "57 % on 300 s", "chatter 100/20", "chatter 20/40"],
+)
+def test_an_on_phase_under_opening_s_never_counts_however_often_it_returns(
+    on_s: float, cycle_s: float, demand: float
+) -> None:
+    results = trace(relay_on(on_s, cycle_s), 3000.0, demand=demand, cycle_s=cycle_s)
+    assert open_at(results) == []
+
+
+def test_the_emitter_active_again_within_the_hold_is_open_all_along_and_its_start_is_kept() -> None:
+    """Off from 240 s, active again at 290 s: open at once and all along, no new delay; the
+    opening's start (0 s) is the same before, in and after the break. Off again at 480 s: a new
+    hold of 180 s."""
+    results = trace(lambda t: t < 240.0 or 290.0 <= t < 480.0, 700.0)
+    assert open_at(results) == times(650.0, 10.0, 180.0)
+    assert {results[t].state.open_since for t in times(650.0, 10.0, 180.0)} == {0.0}
+
+
+def test_a_relay_that_chatters_after_the_delay_is_served_stays_open_all_along() -> None:
+    results = trace(lambda t: t < 200.0 or (t - 200.0) % 40.0 < 20.0, 3000.0)
+    assert open_at(results) == times(3000.0, 10.0, 180.0)
+
+
+def test_a_hold_that_is_over_closes_the_zone_and_the_next_opening_waits_the_whole_delay() -> None:
+    results = trace(lambda t: t < 240.0 or t >= 500.0, 900.0)
+    assert open_at(results) == [*times(410.0, 10.0, 180.0), *times(900.0, 10.0, 680.0)]
+
+
+def test_a_hold_never_starts_again_without_a_new_served_opening() -> None:
+    """The relay on again from 500 s to 590 s (under the delay): its break after is no hold."""
+    results = trace(lambda t: t < 240.0 or 500.0 <= t < 600.0, 900.0)
+    assert open_at(results) == times(410.0, 10.0, 180.0)
+
+
+@pytest.mark.parametrize(
+    ("demand", "cycle_s"),
+    [
+        (0.5, 360.0),  # the OFF phase to expect is exactly 180 s: closed
+        (0.5, 600.0),
+        (0.3, 1800.0),  # 30 % on 30 minutes: the call ends with the relay
+        (0.0, 300.0),
+        (0.0, 60.0),
+        # exactly opening_s up to rounding (1 - 0.8 is not exact in binary): not shorter
+        (0.8, 900.0),
+        (0.9, 1800.0),
+        (0.4, 300.0),
+        (0.7, 600.0),
+        (0.85, 1200.0),
+        # a cycle under 5 minutes counts as 5 minutes: 285 s and 240 s are over the delay
+        (0.05, 60.0),
+        (0.05, 120.0),
+        (0.2, 60.0),
+        (0.2, 120.0),
+    ],
+    ids=[
+        "exactly opening_s",
+        "300 s off",
+        "30 % on 1800 s",
+        "demand 0",
+        "demand 0, short cycle",
+        "0.8 on 900 s",
+        "0.9 on 1800 s",
+        "0.4 on 300 s",
+        "0.7 on 600 s",
+        "0.85 on 1200 s",
+        "0.05 on 60 s",
+        "0.05 on 120 s",
+        "0.2 on 60 s",
+        "0.2 on 120 s",
+    ],
+)
+def test_an_off_phase_to_expect_of_opening_s_or_more_closes_the_zone_with_its_relay(
+    demand: float, cycle_s: float
+) -> None:
+    results = trace(lambda t: t < 240.0, 500.0, demand=demand, cycle_s=cycle_s)
+    assert open_at(results) == times(230.0, 10.0, 180.0)
+
+
+@pytest.mark.parametrize(
+    ("demand", "cycle_s"),
+    [
+        (0.5, 359.0),  # 179.5 s: held
+        (0.8, 300.0),
+        (0.8, CYCLE_MIN_S),
+        (1.0, CYCLE_MAX_S),
+        (0.9999, 600.0),
+        (0.9, 60.0),  # a short cycle counts as 300 s: 30 s
+        (0.9, 120.0),
+        (0.41, 300.0),  # just over 0.4 on 300 s: 177 s
+        (0.5, 300.0),
+    ],
+)
+def test_an_off_phase_to_expect_under_opening_s_is_held_through(
+    demand: float, cycle_s: float
+) -> None:
+    results = trace(lambda t: t < 240.0, 500.0, demand=demand, cycle_s=cycle_s)
+    assert open_at(results) == times(410.0, 10.0, 180.0)
+
+
+def test_the_emitter_active_again_after_opening_s_of_closed_time_starts_a_new_opening() -> None:
+    """Closed from 200 s, held until 380 s, the verdict unknown from 371 s (a gap of 109 s keeps
+    the opening's start), active again at 480 s: 280 s since it was first reported closed, so a
+    new opening, the whole delay waited — open from 660 s, not before."""
+    steps: list[tuple[float, ZoneInput]] = [
+        *((t, reading(demand=0.8, opening=t < 200.0)) for t in times(370.0, 10.0)),
+        (371.0, reading(demand=0.8, opening=None)),
+        *((t, reading(demand=0.8, opening=True)) for t in times(800.0, 10.0, 480.0)),
+    ]
+    results = dict(zip((t for t, _ in steps), run(steps, SLOW, SEEN), strict=True))
+    assert [t for t, r in results.items() if r.open] == [
+        *times(370.0, 10.0, 180.0),
+        *times(800.0, 10.0, 660.0),
+    ]
+
+
+def test_the_emitter_active_again_at_a_late_evaluation_starts_a_new_opening() -> None:
+    """Closed at 200 s and the next evaluation at 385 s with the relay on: 185 s since it was
+    first reported closed, so a new opening — open from 565 s, not before."""
+    steps: list[tuple[float, ZoneInput]] = [
+        *((t, reading(demand=0.8, opening=t < 200.0)) for t in times(200.0, 10.0)),
+        *((t, reading(demand=0.8, opening=True)) for t in times(800.0, 10.0, 385.0)),
+    ]
+    results = dict(zip((t for t, _ in steps), run(steps, SLOW, SEEN), strict=True))
+    assert [t for t, r in results.items() if r.open] == [
+        *times(200.0, 10.0, 180.0),
+        *times(800.0, 10.0, 565.0),
+    ]
+
+
+@pytest.mark.parametrize("back_at", [370.0, 379.0])
+def test_the_emitter_active_again_within_opening_s_of_closed_time_is_open_all_along(
+    back_at: float,
+) -> None:
+    """The edge of the same rule: active again 170 s or 179 s after it was first reported closed,
+    the zone is still held, so it is open at once and goes on."""
+    steps: list[tuple[float, ZoneInput]] = [
+        *((t, reading(demand=0.8, opening=t < 200.0)) for t in times(190.0, 10.0)),
+        (200.0, reading(demand=0.8, opening=False)),
+        (back_at, reading(demand=0.8, opening=True)),
+        (back_at + 10.0, reading(demand=0.8, opening=True)),
+    ]
+    results = run(steps, SLOW, SEEN)
+    assert [r.open for r in results[-2:]] == [True, True]
+
+
+def test_a_zone_counted_at_its_first_reading_at_a_demand_of_half_on_300_s_goes_on_counting() -> (
+    None
+):
+    """The plan accepts it: found on at the first reading, 0.5 on 300 s expects a 150 s break, under
+    the delay, so the zone is held through every break and counts all along."""
+    results = trace(relay_on(150.0, 300.0), 3000.0, demand=0.5, cycle_s=300.0, state=ZoneState())
+    assert open_at(results) == times(3000.0, 10.0, 0.0)
+
+
+BAD_DEMANDS: list[object] = [
+    None,
+    math.nan,
+    math.inf,
+    -math.inf,
+    "0.8",
+    45,
+    -0.1,
+    1.5,
+    True,
+    False,
+    [],
+    0.0,
+    0,
+]
+BAD_CYCLES: list[object] = [
+    None,
+    0.0,
+    0,
+    math.nan,
+    math.inf,
+    -math.inf,
+    "300",
+    59.0,
+    59.99,
+    60001.0,
+    -300.0,
+    True,
+    [],
+]
+
+
+@pytest.mark.parametrize("demand", BAD_DEMANDS, ids=repr)
+@pytest.mark.parametrize("when", [240.0, 260.0], ids=["at the first OFF step", "in the hold"])
+def test_a_demand_that_is_zero_or_unknown_ends_the_hold_at_once_for_good(
+    demand: object, when: float
+) -> None:
+    """The demand falling to 0 during a hold ends it at once; a demand that is not 0–1 (a
+    percentage, negative, NaN, text, None) is unknown, which never holds. The demand coming back
+    does not bring the hold back."""
+    results = trace(
+        lambda t: t < 240.0,
+        500.0,
+        extra=lambda t: {"demand": demand} if t == when else {},
+    )
+    assert open_at(results) == times(when - 10.0, 10.0, 180.0)
+    assert all(result.blocked is None for result in results.values())  # no crash, nothing blocked
+
+
+@pytest.mark.parametrize("cycle_s", BAD_CYCLES, ids=repr)
+@pytest.mark.parametrize("when", [240.0, 260.0], ids=["at the first OFF step", "in the hold"])
+def test_a_cycle_that_is_unknown_or_out_of_range_ends_the_hold_at_once_for_good(
+    cycle_s: object, when: float
+) -> None:
+    results = trace(
+        lambda t: t < 240.0,
+        500.0,
+        extra=lambda t: {"cycle_s": cycle_s} if t == when else {},
+    )
+    assert open_at(results) == times(when - 10.0, 10.0, 180.0)
+
+
+@pytest.mark.parametrize("cycle_s", BAD_CYCLES, ids=repr)
+def test_with_no_usable_cycle_the_call_follows_the_relay_all_along(cycle_s: object) -> None:
+    results = trace(lambda t: t < 240.0, 500.0, cycle_s=cycle_s)
+    assert open_at(results) == times(230.0, 10.0, 180.0)
+
+
+@pytest.mark.parametrize("demand", BAD_DEMANDS, ids=repr)
+def test_with_no_usable_demand_the_call_follows_the_relay_all_along(demand: object) -> None:
+    results = trace(lambda t: t < 240.0, 500.0, demand=demand, current=20.0)
+    assert open_at(results) == times(230.0, 10.0, 180.0)
+
+
+def test_the_hold_changes_neither_the_request_nor_its_reason_nor_the_rest_of_the_result() -> None:
+    """The same readings with and without the hold (``opening_s`` 0 follows the relay): a zone 0.6 K
+    short at a demand of 0.97 asks the same, with the same demand for the power criterion, and
+    only ``open`` differs."""
+    held = trace(lambda t: t < 240.0, 500.0, demand=0.97, cycle_s=600.0, current=20.4)
+    plain = trace(
+        lambda t: t < 240.0,
+        500.0,
+        params=replace(SLOW, opening_s=0.0),
+        demand=0.97,
+        cycle_s=600.0,
+        current=20.4,
+    )
+    for t in times(500.0, 10.0):
+        a, b = held[t], plain[t]
+        assert (a.request, a.reason, a.grade, a.demand, a.shortfall) == (
+            b.request,
+            b.reason,
+            b.grade,
+            b.demand,
+            b.shortfall,
+        ), t
+        assert (a.power_demand, a.waiting_s, a.blocked) == (b.power_demand, b.waiting_s, b.blocked)
+    assert held[300.0].open is True
+    assert plain[300.0].open is False
+    assert held[300.0].request == 1.0
+    assert held[300.0].reason is Reason.DEMAND
+
+
+def test_the_power_criterion_counts_the_held_zones_demand() -> None:
+    """A zone 0.6 K short passes its demand to the power criterion while it is held, as when it is
+    open; the house applies the opening."""
+    results = trace(lambda t: t < 240.0, 500.0, demand=0.9, cycle_s=600.0, current=20.4)
+    assert results[200.0].power_demand == results[300.0].power_demand == 0.9
+    assert results[300.0].open is True
+
+
+# -- a gap in the opening, a stale zone and the blocks do not carry the hold ---------------------
+
+
+@pytest.mark.parametrize("unknown", [None, "off", "on", 1, 0, "", "false", [False], 0.0], ids=repr)
+def test_an_unknown_opening_in_a_hold_is_not_open_and_the_closed_time_counts_from_the_gap(
+    unknown: object,
+) -> None:
+    """Counted until 230 s; the verdict unknown from 240 s (two steps), reported closed at 260 s:
+    the closed time counts from the gap's start, 240 s — open from 260 s until 419 s."""
+    results = trace(lambda t: unknown if 240.0 <= t < 260.0 else t < 240.0, 500.0)
+    assert open_at(results) == [*times(230.0, 10.0, 180.0), *times(410.0, 10.0, 260.0)]
+    for t in (240.0, 250.0):
+        assert results[t].open is False
+        assert results[t].opening_known is False
+        assert results[t].blocked is None
+
+
+def test_an_emitter_already_closed_before_a_gap_counts_its_closed_time_from_then() -> None:
+    """Off from 240 s (held), the verdict unknown at 250–260 s, closed again at 270 s: the closed
+    time counts from 240 s, so the hold ends at 420 s."""
+    results = trace(lambda t: None if 250.0 <= t < 270.0 else t < 240.0, 500.0)
+    expected = [t for t in times(410.0, 10.0, 180.0) if t not in (250.0, 260.0)]
+    assert open_at(results) == expected
+
+
+def test_a_gap_as_long_as_the_limit_loses_the_opening_and_the_closed_emitter_is_closed() -> None:
+    """The gap's rules as before: 120 s of unknown opening clears the opening's start (the limit is
+    ``min(persist_s, OPENING_GAP_S)``); the emitter then reported closed is closed at once."""
+    results = trace(lambda t: None if 240.0 <= t < 360.0 else t < 240.0, 600.0)
+    assert open_at(results) == times(230.0, 10.0, 180.0)
+
+
+def test_an_unknown_opening_after_a_counted_zone_goes_on_unknown_is_never_open() -> None:
+    results = trace(lambda t: None if t >= 240.0 else True, 700.0)
+    assert open_at(results) == times(230.0, 10.0, 180.0)
+
+
+@pytest.mark.parametrize("unknown", [None, "off", 1, 0], ids=repr)
+def test_a_zone_with_an_unknown_opening_from_its_start_is_never_open_or_held(
+    unknown: object,
+) -> None:
+    results = trace(lambda t: unknown, 1000.0, demand=1.0)
+    assert open_at(results) == []
+    assert not any(result.opening_known for result in results.values())
+
+
+def test_a_stale_zone_whose_emitter_is_reported_closed_loses_its_opening_as_before() -> None:
+    """Off from 240 s (held); stale at 250 s with the emitter reported closed: the opening is lost
+    and the zone is closed at its next fresh reading."""
+    results = trace(
+        lambda t: t < 240.0, 500.0, extra=lambda t: {"fresh": False} if t == 250.0 else {}
+    )
+    assert results[250.0].blocked is Block.STALE
+    assert results[250.0].open is False
+    assert open_at(results) == times(240.0, 10.0, 180.0)
+
+
+def test_a_stale_zone_that_reports_its_emitter_active_is_a_gap_and_the_hold_follows_it() -> None:
+    """Stale at 250 s with the emitter reported active, closed again at 260 s: the closed time
+    counts from the gap's start (250 s), so the hold ends at 430 s."""
+    results = trace(
+        lambda t: t <= 250.0, 600.0, extra=lambda t: {"fresh": False} if t == 250.0 else {}
+    )
+    assert open_at(results) == [*times(240.0, 10.0, 180.0), *times(420.0, 10.0, 260.0)]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [{"heating_allowed": False}, {"window_open": True}],
+    ids=["the zone off", "its window open"],
+)
+def test_a_zone_off_or_with_its_window_open_is_not_open_and_the_hold_is_gone_after(
+    changes: dict[str, Any],
+) -> None:
+    results = trace(lambda t: t < 240.0, 500.0, extra=lambda t: changes if t == 250.0 else {})
+    assert results[250.0].open is False
+    assert results[250.0].blocked in (Block.ZONE_OFF, Block.WINDOW_OPEN)
+    assert open_at(results) == times(240.0, 10.0, 180.0)
+
+
+def test_wrong_parameters_in_a_hold_close_the_zone_and_the_hold_is_gone_after() -> None:
+    bad = replace(SLOW, wait_s=-1.0)
+    state, opened = SEEN, []
+    for t in times(500.0, 10.0):
+        params = bad if t == 250.0 else SLOW
+        result = step_zone(state, reading(demand=0.8, opening=t < 240.0), params, t)
+        state = result.state
+        if t == 250.0:
+            assert result.blocked is Block.BAD_PARAMS
+            assert result.open is False
+        if result.open:
+            opened.append(t)
+    assert opened == times(240.0, 10.0, 180.0)
+
+
+@pytest.mark.parametrize("clock", [math.nan, math.inf, "250", None], ids=repr)
+def test_no_clock_in_a_hold_closes_the_zone_and_the_hold_is_gone_after(clock: object) -> None:
+    state, opened = SEEN, []
+    for t in times(500.0, 10.0):
+        now = clock if t == 250.0 else t
+        result = step_zone(state, reading(demand=0.8, opening=t < 240.0), SLOW, now)
+        state = result.state
+        if t == 250.0:
+            assert result.blocked is Block.NO_CLOCK
+            assert result.open is False
+        if result.open:
+            opened.append(t)
+    assert opened == times(240.0, 10.0, 180.0)
+
+
+def test_a_clock_gone_back_never_lengthens_the_hold_beyond_opening_s_from_the_new_time() -> None:
+    """Off from 240 s, the clock back to 100 s at the step after 300 s: from there the hold is
+    at most 180 s, whatever the closed time stored."""
+    before = [(t, reading(demand=0.8, opening=t < 240.0)) for t in times(300.0, 10.0)]
+    after = [(t, reading(demand=0.8, opening=False)) for t in times(500.0, 10.0, 100.0)]
+    results = run(before + after, SLOW, SEEN)[len(before) :]
+    for (t, _), result in zip(after, results, strict=True):
+        if t >= 100.0 + 180.0:
+            assert result.open is False, t
+        assert result.blocked is None
+
+
+def test_the_hold_starts_from_the_first_closed_reading_and_the_state_records_it() -> None:
+    results = trace(lambda t: t < 240.0, 500.0)
+    assert [results[t].state.counted for t in (170.0, 180.0, 230.0)] == [False, True, True]
+    for t in (240.0, 300.0, 410.0):
+        held = results[t]
+        assert held.open is True
+        assert held.opening_known is True
+        assert held.state.counted is True
+        assert held.state.closed_since == 240.0
+    assert results[420.0].open is False
+    assert results[420.0].state.counted is False
+
+
+def test_the_state_stays_frozen_in_a_hold() -> None:
+    state = trace(lambda t: t < 240.0, 300.0)[300.0].state
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        state.counted = False  # type: ignore[misc]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        state.closed_since = 1.0  # type: ignore[misc]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        ZoneState().counted = True  # type: ignore[misc]
+
+
+def test_a_zone_counted_at_its_first_reading_is_held_through_a_short_off_phase() -> None:
+    """Plan L, rule 1, read literally: "it had counted as open (``ZoneResult.open`` True)": the
+    first reading's exception counts (the plan accepts it, point 4 of its changes). Relay on
+    0–110 s, then off: open until 299 s."""
+    results = trace(lambda t: t < 120.0, 500.0, state=ZoneState())
+    assert open_at(results) == times(290.0, 10.0, 0.0)
+
+
+def test_a_zone_first_read_closed_was_never_counted_so_it_is_never_held() -> None:
+    results = trace(lambda t: False, 500.0, state=ZoneState())
+    assert open_at(results) == []
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_wrong_readings_never_raise_and_nothing_is_held_that_the_rule_does_not_allow(
+    seed: int,
+) -> None:
+    """A random walk over wrong and right readings: nothing raises; a zone open with its emitter
+    not reported active has a known closed emitter, a delay, a demand above 0 and a cycle whose
+    OFF phase to expect is shorter than the delay."""
+    rng = random.Random(seed)
+    demands = [0.0, 0.3, 0.8, 1.0, None, math.nan, 45, -0.1, "0.8", True]
+    cycles = [60.0, 300.0, 1800.0, None, 0.0, math.nan, 59.0, 60001.0, "300"]
+    openings: list[object] = [True, True, False, False, None, "off", 1, 0]
+    state = ZoneState(seen=rng.random() < 0.5)
+    for now in times(6000.0, 30.0):
+        given = reading(
+            demand=rng.choice(demands),
+            cycle_s=rng.choice(cycles),
+            opening=rng.choice(openings),
+            fresh=rng.random() < 0.9,
+            heating_allowed=rng.random() < 0.95,
+            window_open=rng.random() > 0.95,
+        )
+        params = replace(SLOW, opening_s=rng.choice([0.0, 60.0, 180.0, 600.0]))
+        result = step_zone(state, given, params, now)
+        state = result.state
+        assert isinstance(result.open, bool)
+        assert isinstance(state.counted, bool)
+        if result.open:
+            assert result.blocked is None
+            assert result.opening_known
+        if result.open and given.opening is not True:
+            demand = given.demand
+            assert given.opening is False
+            assert isinstance(demand, float)
+            assert 0.0 < demand <= 1.0
+            cycle = cycle_of(given.cycle_s)
+            assert cycle is not None
+            assert (1.0 - demand) * max(cycle, 300.0) < params.opening_s
