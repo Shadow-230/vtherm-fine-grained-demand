@@ -11,7 +11,7 @@ Status: current.
 
 | Code | What | State | Waits for | Plan |
 |---|---|---|---|---|
-| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | The whole plugin is ready on `qas` | a Versatile Thermostat release that can ask a plugin about the boiler (none up to 13.0.2) | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
+| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | The whole plugin is ready on `qas` | the test Home Assistant with Versatile Thermostat 13.1.0, the first release that can ask a plugin about the boiler (a pre-release since 2026-12-26) | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
 | DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as it will be released, with the default values the simulation confirmed | P6 | — |
 
 ## To do

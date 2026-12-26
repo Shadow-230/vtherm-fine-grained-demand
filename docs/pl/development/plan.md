@@ -12,7 +12,7 @@ Status: aktualny.
 
 | Kod | Co | Stan | Czeka na | Plan |
 |---|---|---|---|---|
-| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Cała wtyczka jest gotowa na `qas` | wydanie Versatile Thermostat, które umie zapytać wtyczkę o kocioł (żadne do 13.0.2) | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
+| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Cała wtyczka jest gotowa na `qas` | testowy Home Assistant z Versatile Thermostat 13.1.0, pierwszym wydaniem, które umie zapytać wtyczkę o kocioł (od 2026-12-26 jako wersja przedpremierowa) | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
 | DOC | Dokumentacja wersji 0.1: README, przewodnik, dokumentacja techniczna, mapa dokumentacji, ta tablica | Wszystkie opisują wersję 0.1 taką, jaka zostanie wydana, z wartościami domyślnymi, które potwierdziła symulacja | P6 | — |
 
 ## Do zrobienia

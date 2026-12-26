@@ -39,9 +39,9 @@ Assistant shows on screen.
 ## 1. Prerequisites
 
 - **Home Assistant 2026.11.0 or later.**
-- **Versatile Thermostat newer than 13.0.2**: a release that can ask a plugin about the boiler, with
-  its central boiler set up as listed below. With 13.0.2 or older the plugin does not control the
-  boiler: VT's own thresholds decide as they did without it, and a repair says so
+- **Versatile Thermostat 13.1.0 or newer**: 13.1.0 is the first release that can ask a plugin about
+  the boiler. Its central boiler must be set up as listed below. With an older one the plugin does not
+  control the boiler: VT's own thresholds decide as they did without it, and a repair says so
   ([14](#14-troubleshooting)).
 - **The `vtherm_api` library, 0.15.0 or later.** Home Assistant installs it with the plugin.
 - **VTherm Dashboard** is optional: 0.5.2 or later, before 1.0 ([4.5](#45-in-the-vtherm-dashboard)).
@@ -454,12 +454,13 @@ every zone would look broken for the same reason.
 
 **Versatile Thermostat**
 
-- "Versatile Thermostat not found": VT is not loaded. Install or enable it.
+- "Versatile Thermostat not found": VT is not loaded. Install or enable it (13.1.0 or newer).
 - "Versatile Thermostat does not let the plugin read its zones": this VT version does not accept
-  the plugin's link. Update VT and reload it.
-- "Versatile Thermostat does not follow the plugin": this VT cannot ask a plugin about the
-  boiler (13.0.2 and older cannot), or it refused this one. VT's thresholds decide. Update VT to a
-  release newer than 13.0.2; the plugin decides at once when it can.
+  the plugin's link. Update VT to 13.1.0 or newer and restart Home Assistant.
+- "Versatile Thermostat does not follow the plugin": this VT is older than 13.1.0 and
+  cannot ask a plugin about the boiler, or it refused this one. VT's thresholds decide. The repair
+  names your version of VT. Update VT to 13.1.0 or newer and restart Home Assistant: the plugin then
+  decides at once. If yours is new enough, look in the log.
 - "Another plugin already decides about the boiler": VT has one place for a decider, and another
   plugin holds it. Keep one, then restart this plugin.
 - "The boiler may be left on": VT's central boiler was turned off in VT while the boiler was on.
@@ -876,8 +877,8 @@ entities:
 
 - **The boiler does not follow the plugin.** Look at the heat call's attribute "Control"
   ([9](#9-entities)). "This Versatile Thermostat cannot ask the plugin" means that VT's own
-  thresholds decide, exactly as without the plugin. Update VT to a release newer than 13.0.2: once it
-  can ask, the plugin decides at once. "Another plugin decides in Versatile Thermostat": keep one of
+  thresholds decide, exactly as without the plugin. Update VT to 13.1.0 or newer and
+  restart Home Assistant: the plugin then decides at once. "Another plugin decides in Versatile Thermostat": keep one of
   them.
 - **The heat call says "Heat" and the boiler stays off.** VT sends the command after its activation
   delay. After that, look in VT's log, at the command and at the keep-alive

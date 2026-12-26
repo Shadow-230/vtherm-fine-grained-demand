@@ -81,6 +81,10 @@ _LINK_MODES = ("120000", "160000")
 _PARSE_ERRORS = (SyntaxError, ValueError, RecursionError, MemoryError)
 DOCUMENTS_REASON = "documents changed alone: the documents' tests, not the full set"
 UPSTREAM = ("vtherm-api", "versatile_thermostat", "dashboard-sdk", "dashboard")
+# VT 13.0.2: GitHub's "latest" as long as the pinned 13.1.0 is marked a pre-release. It is older
+# than the pin and cannot ask a plugin, so a run against it would tell nothing. To be removed once
+# GitHub names another release the latest.
+VT_OLDER_THAN_THE_PIN = "ccf4fb451f369e11a81bcbd41c572a293e041bff"
 GIT_TIMEOUT = 60
 # The selection's marker per group, as the workflow hands it to a job's environment: each name in
 # full, so a search finds it. The script reads no other variable but MARKER_OK, MARKER_RUN,
@@ -1514,7 +1518,11 @@ def _compare_upstream(args: argparse.Namespace) -> dict[str, bool]:
         _say(f"{key}: pinned {pins[key] or 'unknown'}, newest {newest[key] or 'unknown'}: {state}")
     event = Event(args.event or "", args.base or None, None, None, 0)
     marker_ok = args.marker_ok not in ("false", "", None)
-    return early_warnings(differ, event, marker_ok, args.mode)
+    warnings = early_warnings(differ, event, marker_ok, args.mode)
+    if newest["versatile_thermostat"] == VT_OLDER_THAN_THE_PIN:
+        _say("versatile_thermostat: the newest release is older than the pin: no early warning.")
+        warnings["vt"] = False
+    return warnings
 
 
 def _parser() -> argparse.ArgumentParser:

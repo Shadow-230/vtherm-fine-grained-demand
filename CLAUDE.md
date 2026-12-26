@@ -229,15 +229,15 @@ with the changelog's section and the zip; the owner publishes. Versions `X.Y.Z`,
 Checked 2026-12-14 unless dated otherwise; the reference's §14 holds the rest, each to be checked
 again in the released sources before code relies on it.
 
-- Newest releases (GitHub "latest", checked 2026-12-25): VT **13.0.2** (2026-12-25, commit
-  `ccf4fb451f369e11a81bcbd41c572a293e041bff`; its manifest needs `vtherm_api>=0.14.1`, its
-  `hacs.json` Home Assistant 2026.11.0), `vtherm_api` **0.15.0** (2026-12-23). SmartPI 1.1.3 was
+- VT **13.1.0** (2026-12-26, a pre-release, commit `c017446397c4dd75dd892281072574ad2343a363`; its
+  manifest needs `vtherm_api>=0.15.0`, its `hacs.json` Home Assistant 2026.11.0) is what 0.1 requires
+  and the tests run against (the owner, 2026-12-26). GitHub's "latest" is still **13.0.2**
+  (2026-12-25, commit `ccf4fb451f369e11a81bcbd41c572a293e041bff`). `vtherm_api` **0.15.0** (2026-12-23). SmartPI 1.1.3 was
   the newest on 2026-12-14.
 - The central boiler's extension point: `vtherm_api` 0.15.0 has the plugin's side (the decider,
-  `vtherm_api/central_boiler.py`); VT's side is merged into VT's `main` (pull request #2358,
-  2026-12-25, commit `88cda8f`) but is in **no** release up to 13.0.2. Until one holds it,
-  VT's own thresholds decide; control is in `qas` (the owner, 2026-12-26) and is released only after
-  such a VT release (plan-0.1, D-6); there is no observing mode.
+  `vtherm_api/central_boiler.py`); VT's side (pull request #2358, commit `88cda8f`) is in VT from
+  13.1.0. An older VT decides by its own thresholds, and a repair says so (plan-0.1, D-6, D-8);
+  there is no observing mode.
 - Home Assistant 2026.12's config flow types `data_schema` as `probatio.schema.Schema`; a form
   without fields passes no schema, which both 2026.11 and 2026.12 accept.
 - Licences: this plugin AGPL-3.0-only; VT and `vtherm_api` MIT; SmartPI

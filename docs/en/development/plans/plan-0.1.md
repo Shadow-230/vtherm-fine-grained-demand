@@ -53,6 +53,7 @@ They win over what the plan says elsewhere.
 | D-4 | Data | through VT's API alone, the thresholds excepted |
 | D-5 | Holding back a boiler's start | not the plugin's: a separate matter |
 | D-6 | When | control built now and kept in `qas` (the owner, 2026-12-26; until then it waited on its own branch); released only after a VT release holds the extension point |
+| D-8 | The VT it needs | 13.1.0 or newer, required by 0.1 (the owner, 2026-12-26): the first with the extension point, that day a pre-release, tested against by its commit. Whether a VT can ask is asked of VT, not read from its version; an older one leaves the decision to VT's thresholds, and a repair names both versions |
 | D-7 | Observing (O2, O3, the mode in General) | **withdrawn**: the plugin decides as soon as it is set up; with a VT that cannot ask, VT's thresholds decide and a repair says so |
 | — | The VTherm Dashboard | in 0.1: two tiles, for the house and for a thermostat, in place of VT's three boiler tiles while the plugin is set up |
 | — | A very cold zone | 2 °C short for 2 minutes asks without the wait |
@@ -76,7 +77,7 @@ They win over what the plan says elsewhere.
 
 ## Architecture
 
-### Through VT's extension point (merged upstream, in no VT release up to 13.0.2)
+### Through VT's extension point (in VT from 13.1.0)
 
 - The plugin registers as the central boiler's decider (one at a time). At every central-boiler
   decision VT asks it: heat or no heat; "VT decides" (`None`) only where the plugin has no answer it

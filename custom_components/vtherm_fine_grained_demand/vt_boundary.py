@@ -36,7 +36,9 @@ from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.loader import async_get_loaded_integration
 
+from .const import VT_REQUIRED
 from .zones import entry_infos, links, stored_api
 
 if TYPE_CHECKING:
@@ -277,6 +279,17 @@ def _vt_loaded(hass: HomeAssistant) -> bool:
         return False
 
 
+def vt_version(hass: HomeAssistant) -> str | None:
+    """The loaded VT's version as Home Assistant's loader knows it; None when VT is not loaded or
+    has none."""
+    try:
+        version = async_get_loaded_integration(hass, VT_DOMAIN).version
+    except Exception:
+        _LOGGER.debug("Could not read VT's version", exc_info=True)
+        return None
+    return str(version) if version is not None else None
+
+
 class DeciderRegistration:
     """Registers the decider with the API VT stored, and again with a new one VT stores."""
 
@@ -349,7 +362,12 @@ class DeciderRegistration:
         try:
             remove = register(self._decider)
         except errors.not_supported:
-            _LOGGER.debug("This version of Versatile Thermostat cannot ask a plugin")
+            _LOGGER.warning(
+                "Versatile Thermostat %s cannot ask a plugin about the boiler: its own thresholds "
+                "decide. The plugin needs Versatile Thermostat %s or newer",
+                vt_version(self._hass) or "(version unknown)",
+                VT_REQUIRED,
+            )
             self._unsupported = True
             return DeciderStatus.UNSUPPORTED
         except errors.already_registered:
@@ -448,6 +466,8 @@ class VtCentral:
     boiler: VtBoiler
     count_threshold: float | None
     power_threshold: float | None
+    version: str | None = None
+    """The loaded VT's version, for the texts; None while it cannot be read."""
 
 
 def _finite(value: object) -> float | None:
@@ -533,6 +553,7 @@ def read_central(hass: HomeAssistant) -> VtCentral:
         boiler=boiler,
         count_threshold=_number(hass, _number_id(hass, COUNT_THRESHOLD_UNIQUE_ID)),
         power_threshold=_number(hass, _number_id(hass, POWER_THRESHOLD_UNIQUE_ID)),
+        version=vt_version(hass),
     )
 
 
