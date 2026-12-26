@@ -11,19 +11,26 @@
 //   says each in words.
 // - A gap, a stretch before the record and an unknown value are drawn as "no data", never as zero.
 // - Every moment has words: a tap, a click, a mouse over the chart or the arrow keys put a cursor on
-//   it and the text below (a live region) says the votes, the limits, who decided, each zone and the
-//   call; each bar also has its summary of how long each state lasted, for a screen reader.
+//   it and the text below says the votes, the limits, who decided, each zone and the call; the plot is
+//   a slider (no live region) whose value text is the same words; each bar also has its summary of
+//   how long each state lasted, for a screen reader.
+// - What does not depend on the cursor is drawn once for a record, a width, a layout and a language;
+//   a move of the cursor redraws only its line and the words.
+// - A record older than two reads, for whatever reason, says its own time (with its day) where "now"
+//   would stand, and in the note.
 // - Every name is drawn as text. The chart is as wide as its place (it is measured), so the text
 //   stays readable on a phone; a bar of more stretches than pixels is drawn by pixel columns (the
 //   words keep the exact stretches).
 // - The element removes its observer when it is disconnected; it has no timer of its own.
 import { LitElement, css, html, nothing, svg, type PropertyValues, type TemplateResult } from "lit";
 import {
+  HISTORY_REFRESH_MS,
   callWords,
-  clockText,
+  dayClockText,
   modelOf,
   powerScale,
   readoutAt,
+  readoutText,
   reducedCall,
   reducedZone,
   summaryOf,
@@ -332,6 +339,9 @@ export class HistoryChart extends LitElement {
   private model: HistoryModel | null = null;
   /** The record the model was made of. */
   private modelFor: HistoryView | null = null;
+  /** The drawings that do not depend on the cursor, by name, and the key they were made for. */
+  private readonly drawings = new Map<string, unknown>();
+  private cacheKey: readonly unknown[] = [];
   private observer: ResizeObserver | undefined;
   private readonly uid = ++nextChart;
 
@@ -441,25 +451,20 @@ export class HistoryChart extends LitElement {
     const height = this.narrow ? VOTES_HEIGHT_NARROW : VOTES_HEIGHT;
     const top = PLOT_TOP;
     const bottom = height - PLOT_BOTTOM;
-    const scale = votesScale(model.votes);
-    const y = (value: number): number => bottom - (value / scale.max) * (bottom - top);
-    const x = (time: number): number => this.x(time);
-    const id = `fgd${this.uid}-votes`;
-    const votes = (span: VotesSpan): number | null => (span.gap ? null : span.votes);
-    const limit = (pick: (span: VotesSpan) => number | null) => (span: VotesSpan): number | null =>
-      span.gap ? null : pick(span);
-    const hatched = model.votes.filter((span) => span.gap || span.votes === null);
-    const vt = model.votes.filter((span) => !span.gap && span.decidedBy === "vt");
-    const span = (one: VotesSpan, fill: string, extra: string) =>
-      svg`<rect class=${extra} x=${px(x(one.from))} y=${top} width=${px(Math.max(0.6, x(one.to) - x(one.from)))} height=${bottom - top} fill=${fill}></rect>`;
-    return html`<svg
-      width=${this.width}
-      height=${height}
-      viewBox="0 0 ${this.width} ${height}"
-      role="img"
-      aria-label=${t("dashboard.chart.votes_aria")}
-    >
-      ${patterns(id)}
+    // What does not depend on the cursor is drawn once per record, width, layout and language.
+    const body = this.cached("votes", () => {
+      const scale = votesScale(model.votes);
+      const y = (value: number): number => bottom - (value / scale.max) * (bottom - top);
+      const x = (time: number): number => this.x(time);
+      const id = `fgd${this.uid}-votes`;
+      const votes = (span: VotesSpan): number | null => (span.gap ? null : span.votes);
+      const limit = (pick: (span: VotesSpan) => number | null) => (span: VotesSpan): number | null =>
+        span.gap ? null : pick(span);
+      const hatched = model.votes.filter((span) => span.gap || span.votes === null);
+      const vt = model.votes.filter((span) => !span.gap && span.decidedBy === "vt");
+      const span = (one: VotesSpan, fill: string, extra: string) =>
+        svg`<rect class=${extra} x=${px(x(one.from))} y=${top} width=${px(Math.max(0.6, x(one.to) - x(one.from)))} height=${bottom - top} fill=${fill}></rect>`;
+      return svg`${patterns(id)}
       ${scale.ticks.map(
         (tick) => svg`<line class="grid" x1=${PAD_LEFT} x2=${this.width - PAD_RIGHT} y1=${px(y(tick))} y2=${px(y(tick))}></line>
           <text class="axis-text" x=${PAD_LEFT - 6} y=${px(y(tick)) + 4} text-anchor="end">${formatted(tick, this.language, 0)}</text>`,
@@ -470,18 +475,27 @@ export class HistoryChart extends LitElement {
       <path class="votes-area" d=${stepArea(model.votes, votes, x, y, y(0))}></path>
       <path class="votes-line" d=${stepPath(model.votes, votes, x, y)}></path>
       <path class="limit-off" d=${stepPath(model.votes, limit((one) => one.callOff), x, y)}></path>
-      <path class="limit-on" d=${stepPath(model.votes, limit((one) => one.callOn), x, y)}></path>
-      ${this.cursorLine(top, bottom)}
+      <path class="limit-on" d=${stepPath(model.votes, limit((one) => one.callOn), x, y)}></path>`;
+    });
+    return html`<svg
+      width=${this.width}
+      height=${height}
+      viewBox="0 0 ${this.width} ${height}"
+      role="img"
+      aria-label=${t("dashboard.chart.votes_aria")}
+    >
+      ${body} ${this.cursorLine(top, bottom)}
     </svg>`;
   }
 
-  /** A bar of one row: a zone's, or the call's. `shape` says how each kind looks. */
+  /** A bar of one row: a zone's, or the call's. `shape` says how each kind looks. `spans` and `label`
+   * are asked for only when the drawing is not cached yet. */
   private bar(
     id: string,
-    spans: readonly Span<string>[],
+    spans: () => readonly Span<string>[],
     model: HistoryModel,
     hours: number,
-    label: string,
+    label: () => string,
   ): TemplateResult {
     const rect = (one: Span<string>): TemplateResult | typeof nothing => {
       const x0 = px(this.x(one.from));
@@ -505,15 +519,18 @@ export class HistoryChart extends LitElement {
           return svg`<rect x=${x0} y="3" width=${w} height="16" fill="url(#${id}-nodata)"></rect>`;
       }
     };
+    const drawn = this.cached(id, () => ({
+      label: label(),
+      body: svg`${patterns(id)} ${this.verticals(model, 0, BAR_HEIGHT, hours)} ${spans().map(rect)}`,
+    }));
     return html`<svg
       width=${this.width}
       height=${BAR_HEIGHT}
       viewBox="0 0 ${this.width} ${BAR_HEIGHT}"
       role="img"
-      aria-label=${label}
+      aria-label=${drawn.label}
     >
-      ${patterns(id)} ${this.verticals(model, 0, BAR_HEIGHT, hours)} ${spans.map(rect)}
-      ${this.cursorLine(0, BAR_HEIGHT)}
+      ${drawn.body} ${this.cursorLine(0, BAR_HEIGHT)}
     </svg>`;
   }
 
@@ -523,26 +540,41 @@ export class HistoryChart extends LitElement {
     if (power === null) return nothing;
     const top = PLOT_TOP;
     const bottom = POWER_HEIGHT - PLOT_BOTTOM;
-    const scale = powerScale(power.spans, power.onW, power.offW);
-    const y = (value: number): number => bottom - (value / scale.max) * (bottom - top);
-    const id = `fgd${this.uid}-power`;
-    const hatched = power.spans.filter((one) => one.watts === null);
-    const line = (value: number | null) =>
-      value === null
-        ? nothing
-        : svg`<line class=${value === power.onW ? "limit-on" : "limit-off"} x1=${PAD_LEFT} x2=${this.width - PAD_RIGHT} y1=${px(y(value))} y2=${px(y(value))}></line>`;
-    // The spans are shaped as the votes' for the same step line.
-    const asVotes: VotesSpan[] = power.spans.map((one) => ({
-      from: one.from,
-      to: one.to,
-      gap: one.watts === null,
-      votes: one.watts,
-      callOn: null,
-      callOff: null,
-      decidedBy: "unknown",
-    }));
-    const x = (time: number): number => this.x(time);
-    const watts = (one: VotesSpan): number | null => one.votes;
+    const body = this.cached("power", () => {
+      const scale = powerScale(power.spans, power.onW, power.offW);
+      const y = (value: number): number => bottom - (value / scale.max) * (bottom - top);
+      const id = `fgd${this.uid}-power`;
+      const hatched = power.spans.filter((one) => one.watts === null);
+      const line = (value: number | null) =>
+        value === null
+          ? nothing
+          : svg`<line class=${value === power.onW ? "limit-on" : "limit-off"} x1=${PAD_LEFT} x2=${this.width - PAD_RIGHT} y1=${px(y(value))} y2=${px(y(value))}></line>`;
+      // The spans are shaped as the votes' for the same step line.
+      const asVotes: VotesSpan[] = power.spans.map((one) => ({
+        from: one.from,
+        to: one.to,
+        gap: one.watts === null,
+        votes: one.watts,
+        callOn: null,
+        callOff: null,
+        decidedBy: "unknown",
+      }));
+      const x = (time: number): number => this.x(time);
+      const watts = (one: VotesSpan): number | null => one.votes;
+      return svg`${patterns(id)}
+        ${scale.ticks.map(
+          (tick) => svg`<line class="grid" x1=${PAD_LEFT} x2=${this.width - PAD_RIGHT} y1=${px(y(tick))} y2=${px(y(tick))}></line>
+            <text class="axis-text" x=${PAD_LEFT - 6} y=${px(y(tick)) + 4} text-anchor="end">${formatted(tick, this.language, 0)}</text>`,
+        )}
+        ${this.verticals(model, top, bottom, this.narrow ? 6 : 4)}
+        ${hatched.map(
+          (one) =>
+            svg`<rect x=${px(x(one.from))} y=${top} width=${px(Math.max(0.6, x(one.to) - x(one.from)))} height=${bottom - top} fill="url(#${id}-nodata)"></rect>`,
+        )}
+        <path class="votes-area" d=${stepArea(asVotes, watts, x, y, y(0))}></path>
+        <path class="votes-line" d=${stepPath(asVotes, watts, x, y)}></path>
+        ${line(power.offW)} ${line(power.onW)}`;
+    });
     return html`
       <h4 class="title">${t("dashboard.chart.power_title")}</h4>
       <svg
@@ -555,19 +587,7 @@ export class HistoryChart extends LitElement {
           off: power.offW === null ? "—" : formatted(power.offW, this.language, 0),
         })}
       >
-        ${patterns(id)}
-        ${scale.ticks.map(
-          (tick) => svg`<line class="grid" x1=${PAD_LEFT} x2=${this.width - PAD_RIGHT} y1=${px(y(tick))} y2=${px(y(tick))}></line>
-            <text class="axis-text" x=${PAD_LEFT - 6} y=${px(y(tick)) + 4} text-anchor="end">${formatted(tick, this.language, 0)}</text>`,
-        )}
-        ${this.verticals(model, top, bottom, this.narrow ? 6 : 4)}
-        ${hatched.map(
-          (one) =>
-            svg`<rect x=${px(x(one.from))} y=${top} width=${px(Math.max(0.6, x(one.to) - x(one.from)))} height=${bottom - top} fill="url(#${id}-nodata)"></rect>`,
-        )}
-        <path class="votes-area" d=${stepArea(asVotes, watts, x, y, y(0))}></path>
-        <path class="votes-line" d=${stepPath(asVotes, watts, x, y)}></path>
-        ${line(power.offW)} ${line(power.onW)} ${this.cursorLine(top, bottom)}
+        ${body} ${this.cursorLine(top, bottom)}
       </svg>
       <ul class="legend">
         <li><span class="sw dashed"></span>${t("dashboard.chart.power_on", { n: power.onW === null ? "—" : formatted(power.onW, this.language, 0) })}</li>
@@ -576,16 +596,20 @@ export class HistoryChart extends LitElement {
     `;
   }
 
-  private axis(model: HistoryModel, t: ReturnType<typeof translate>): TemplateResult {
+  /** The time axis. Its right edge says "now" while the record is current, else the record's own time
+   * (`edge`, with its day when it is not today), so a record that stopped is never shown as now. */
+  private axis(model: HistoryModel, edge: string): TemplateResult {
     const hours = this.narrow ? 6 : 4;
     const right = this.width - PAD_RIGHT;
-    const ticks = ticksOf(model.from, model.to, hours, this.language).filter((tick) => this.x(tick.at) < right - 44);
-    return html`<svg width=${this.width} height=${AXIS_HEIGHT} viewBox="0 0 ${this.width} ${AXIS_HEIGHT}" aria-hidden="true">
-      ${ticks.map(
-        (tick) => svg`<text class="axis-text" x=${px(this.x(tick.at))} y="14" text-anchor="middle">${tick.label}</text>`,
-      )}
-      <text class="axis-text" x=${right} y="14" text-anchor="end">${t("dashboard.chart.now")}</text>
-    </svg>`;
+    return this.cached(`axis|${edge}`, () => {
+      const ticks = ticksOf(model.from, model.to, hours, this.language).filter((tick) => this.x(tick.at) < right - 44);
+      return html`<svg width=${this.width} height=${AXIS_HEIGHT} viewBox="0 0 ${this.width} ${AXIS_HEIGHT}" aria-hidden="true">
+        ${ticks.map(
+          (tick) => svg`<text class="axis-text" x=${px(this.x(tick.at))} y="14" text-anchor="middle">${tick.label}</text>`,
+        )}
+        <text class="axis-text" x=${right} y="14" text-anchor="end">${edge}</text>
+      </svg>`;
+    });
   }
 
   private legend(t: ReturnType<typeof translate>): TemplateResult {
@@ -599,14 +623,32 @@ export class HistoryChart extends LitElement {
     </ul>`;
   }
 
+  /** The words under the chart. Not a live region: the plot is a slider whose `aria-valuetext` says the
+   * moment, so a screen reader reads it once, not twice. */
   private readout(model: HistoryModel, t: ReturnType<typeof translate>): TemplateResult {
-    // A live region: the arrow keys move the cursor and the words are read out.
-    if (this.cursor === null) return html`<p class="hint" aria-live="polite">${t("dashboard.chart.hint")}</p>`;
+    if (this.cursor === null) return html`<p class="hint">${t("dashboard.chart.hint")}</p>`;
     const words: Readout = readoutAt(model, this.cursor, t, this.language);
-    return html`<ul class="readout" aria-live="polite">
+    return html`<ul class="readout">
       <li class="time">${words.time}</li>
       ${words.lines.map((line) => html`<li>${line.label === null ? "" : html`<strong>${line.label}:</strong> `}${line.text}</li>`)}
     </ul>`;
+  }
+
+  /** What the drawing depends on: a change in any of them redraws it whole, a move of the cursor does not. */
+  private sync(model: HistoryModel): void {
+    const key = [model, this.width, this.narrow, this.language];
+    if (key.length !== this.cacheKey.length || key.some((part, at) => part !== this.cacheKey[at])) {
+      this.cacheKey = key;
+      this.drawings.clear();
+    }
+  }
+
+  /** The drawing of `name`, made once while `sync`'s key stays. */
+  private cached<T>(name: string, make: () => T): T {
+    if (this.drawings.has(name)) return this.drawings.get(name) as T;
+    const made = make();
+    this.drawings.set(name, made);
+    return made;
   }
 
   render(): TemplateResult {
@@ -614,17 +656,28 @@ export class HistoryChart extends LitElement {
     const model = this.model;
     if (model === null) return html``;
     if (model.empty) return html`<p class="empty">${t("dashboard.chart.empty")}</p>`;
+    this.sync(model);
     const hours = this.narrow ? 6 : 4;
-    const row = (id: string, spans: readonly Span<string>[], label: string, summary: string) =>
-      html`<div class="row-label">${label}</div>${this.bar(id, spans, model, hours, `${label}: ${summary}`)}`;
+    const row = (id: string, spans: () => readonly Span<string>[], label: string, summary: () => string) =>
+      html`<div class="row-label">${label}</div>${this.bar(id, spans, model, hours, () => `${label}: ${summary()}`)}`;
     const reduced = Math.max(1, Math.floor(this.plotWidth));
+    // The record older than two reads, for whatever reason (a read that failed, one that hangs), is not
+    // "now": the edge of the axis and the note give its own time, with its day where it is not today.
+    const now = Date.now() / 1000;
+    const stale = this.failed || now - model.to > 2 * (HISTORY_REFRESH_MS / 1000);
+    const edge = stale ? dayClockText(model.to, now, this.language) : t("dashboard.chart.now");
+    const at = this.cursor ?? model.to;
     return html`
-      ${this.failed ? html`<p class="note">${t("dashboard.chart.failed", { time: clockText(model.to, this.language) })}</p>` : nothing}
+      ${stale ? html`<p class="note">${t("dashboard.chart.failed", { time: edge })}</p>` : nothing}
       <div
         class="plot"
         tabindex="0"
-        role="group"
+        role="slider"
         aria-label=${t("dashboard.chart.slider")}
+        aria-valuemin=${model.from}
+        aria-valuemax=${model.to}
+        aria-valuenow=${at}
+        aria-valuetext=${readoutText(readoutAt(model, at, t, this.language))}
         @click=${this.pick}
         @pointermove=${this.hover}
         @keydown=${this.move}
@@ -634,18 +687,18 @@ export class HistoryChart extends LitElement {
         ${model.zones.map((zone, index) =>
           row(
             `fgd${this.uid}-z${index}`,
-            reducedZone(zone.spans, model.from, model.to, reduced),
+            () => reducedZone(zone.spans, model.from, model.to, reduced),
             zone.title,
-            summaryOf<ZoneKind>(zone.spans, (kind) => zoneWords(kind, t), t, this.language),
+            () => summaryOf<ZoneKind>(zone.spans, (kind) => zoneWords(kind, t), t, this.language),
           ),
         )}
         ${row(
           `fgd${this.uid}-call`,
-          reducedCall(model.call, model.from, model.to, reduced),
+          () => reducedCall(model.call, model.from, model.to, reduced),
           t("dashboard.chart.call_row"),
-          summaryOf<CallKind>(model.call, (kind) => callWords(kind, t), t, this.language),
+          () => summaryOf<CallKind>(model.call, (kind) => callWords(kind, t), t, this.language),
         )}
-        ${this.axis(model, t)} ${this.powerChart(model, t)}
+        ${this.axis(model, edge)} ${this.powerChart(model, t)}
       </div>
       ${this.readout(model, t)} ${this.legend(t)}
     `;
