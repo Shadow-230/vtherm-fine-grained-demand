@@ -171,7 +171,7 @@ ERROR_CASES: list[tuple[str, str, str, dict[str, Any], dict[str, str]]] = [
         "regulator-pair-in-its-section",
         "advanced",
         "advanced_requests",
-        {"request_on_pct": 60, "request_off_pct": 60},
+        {"request_on_pct": 50, "request_off_pct": 50},
         {"regulator": _NOT_BELOW},
     ),
 ]
