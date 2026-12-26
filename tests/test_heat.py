@@ -26,6 +26,7 @@ from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
+from custom_components.vtherm_fine_grained_demand import heat as heat_module
 from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
 from custom_components.vtherm_fine_grained_demand.core.heat import HeatReason, Pump
@@ -927,3 +928,45 @@ async def test_the_own_entities_are_empty_when_the_registry_cannot_be_read(
 ) -> None:
     with patch.object(er, "async_get", side_effect=RuntimeError("no registry")):
         assert own_entities(hass) == frozenset()
+
+
+# --- a failure of the watch itself --------------------------------------------------------------
+
+
+async def test_a_verdict_that_fails_is_unknown_with_one_warning_and_comes_back(
+    home: Home, caplog: pytest.LogCaptureFixture
+) -> None:
+    r = await rig(home)
+    told: list[tuple[bool | None, HeatReason]] = []
+    r.watch.async_add_listener(lambda: told.append(r.shown()))
+    commands = list(home.boiler.commands)
+    with (
+        caplog.at_level(logging.WARNING, logger=heat_module.__name__),
+        patch.object(heat_module, "step", side_effect=RuntimeError("broken")),
+    ):
+        await home.advance(120)
+        assert r.shown() == (None, NOT_KNOWN)
+        assert home.boiler.commands == commands  # the plugin controls as before
+        assert r.runtime.control.state is ControlState.ACTIVE
+    warned = [rec for rec in caplog.records if rec.name == heat_module.__name__]
+    assert len(warned) == 1
+    await home.advance(30)
+    assert r.shown() == (OFF, BOILER_ON)
+    assert told == [(None, NOT_KNOWN), (OFF, BOILER_ON)]
+
+
+async def test_a_question_that_cannot_be_taken_leaves_the_boiler_unknown_until_the_next(
+    home: Home,
+) -> None:
+    r = await rig(home)
+    with patch.object(heat_module, "asked", side_effect=RuntimeError("broken")):
+        home.boiler.decide()
+        await home.hass.async_block_till_done()
+        assert r.shown() == (None, NOT_KNOWN)
+    r.watch.update()
+    assert r.shown() == (None, NOT_KNOWN)  # what followed from the earlier questions is forgotten
+    assert r.watch.boiler is None
+    assert r.watch.off_for_s is None
+    home.boiler.decide()
+    await home.hass.async_block_till_done()
+    assert r.shown() == (OFF, BOILER_ON)
