@@ -320,8 +320,9 @@ def test_the_wait_asks_at_300_seconds_and_not_at_299() -> None:
 
 def test_a_shortfall_of_0_29_k_never_waits_and_a_120_second_dip_restarts_the_wait() -> None:
     """J.4: 0.29 K (under ``wait_on_k`` 0.3) never asks by the wait; a dip under 0.3 K that has
-    held ``persist_s`` (120 s: readings from 150 s to 270 s) restarts the wait, which then asks 300 s
-    after the first reading back over 0.3 K (300 s): at 600 s; a dip of 90 s restarts nothing."""
+    held ``persist_s`` (120 s: readings from 150 s to 270 s) restarts the wait, which then asks
+    300 s after the first reading back over 0.3 K (300 s): at 600 s; a dip of 90 s restarts
+    nothing."""
     params = replace(FULL_ONLY, wait_s=300.0, wait_on_k=0.3, persist_s=120.0, reached_k=0.05)
     never = run(series(3600, lambda t: reading(demand=0.17, current=20.71), step=30.0), params)
     assert all(r.request == 0.0 for r in never)

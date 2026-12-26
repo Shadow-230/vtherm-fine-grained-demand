@@ -23,6 +23,7 @@ from typing import Any
 import pytest
 
 from custom_components.vtherm_fine_grained_demand.core.house import (
+    Decision,
     HouseInput,
     HouseReason,
     HouseState,
@@ -379,7 +380,7 @@ def test_the_weak_heating_with_an_unknown_shortfall_is_kept_until_its_gap_is_per
 
 def house_step(
     results: Sequence[ZoneResult], weights: Sequence[float] = (1.0,), call_on: float = 1.0
-):
+) -> Decision:
     calls = tuple(call_of(r, w) for r, w in zip(results, weights, strict=True))
     return decide(HouseState(), HouseInput(calls), HouseParams(call_on=call_on, call_off=0.0), 0.0)
 
