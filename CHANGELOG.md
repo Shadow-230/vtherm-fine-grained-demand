@@ -30,6 +30,10 @@ All notable changes to this project are documented here. The format follows
   Thermostat's boiler tiles with what the plugin decides and why, and change nothing.
 - A tab of its own in the VTherm Dashboard: the boiler and every zone at a glance, a chart of the
   heat calls, and, for administrators, the plugin's settings.
+- Three cards for your own Home Assistant dashboards, in the card picker as "Fine-Grained Demand":
+  the boiler with the votes, the chart of the last hours and the list of the zones. Each has a title of
+  its own if you wish; the chart opens at 1, 6 or 24 hours, and the list can hide the zones that are
+  off. They do not need the VTherm Dashboard and change nothing.
 - Repairs for what needs attention: Versatile Thermostat missing or not following the plugin, its
   central boiler or thresholds not set up as the plugin needs, two start delays that add up, zones
   without a safety delay, and zones that cannot be read, keep asking or never get heat. When both

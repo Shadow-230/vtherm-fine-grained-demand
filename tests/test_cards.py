@@ -884,7 +884,7 @@ async def test_the_cards_work_whatever_the_dashboards_part_does(
             patch.object(
                 dashboard_module.DashboardPlugin,
                 "async_start",
-                new=Mock(side_effect=RuntimeError("no")),
+                new=MagicMock(side_effect=RuntimeError("no")),
             )
         )
     for one in patches:
@@ -922,7 +922,7 @@ async def test_the_dashboard_is_declared_whenever_the_cards_start_raises(
     home.vt()
     dashboard_loaded(home.hass)
     # raised by the call itself, and inside the background task
-    broken = Mock(side_effect=RuntimeError("no"))
+    broken = MagicMock(side_effect=RuntimeError("no"))
     with patch.object(cards_module.CardsModule, name, new=broken):
         await start(home)
     broken.assert_called_once()
@@ -1009,7 +1009,7 @@ async def test_the_second_part_waits_until_the_folder_is_served_and_tries_itself
             await going.wait()
             raise OSError("no")
 
-    with patch.object(hass, "http", Mock(async_register_static_paths=register), create=True):
+    with patch.object(hass, "http", MagicMock(async_register_static_paths=register), create=True):
         first = asyncio.create_task(dashboard_module.async_serve(hass))
         second = asyncio.create_task(dashboard_module.async_serve(hass))
         await asyncio.sleep(0)
