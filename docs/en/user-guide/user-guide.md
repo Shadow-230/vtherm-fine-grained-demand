@@ -233,15 +233,24 @@ from being called into a house where every valve is shut.
 Thermal actuators (the small heads on a manifold) take minutes to open. For such zones "Time for the
 valve to open" (Advanced, "Other reasons to heat") may need to be longer than its default 3 minutes.
 If it is too short, the boiler may start before the valve is open. If it is too long, a zone whose
-relay switches on only briefly never counts. With thermal actuators, a longer cycle for the zone in
+relay switches on only briefly never counts. The boiler may also heat for up to this time after the
+relay has gone off. With thermal actuators, a longer cycle for the zone in
 VT helps, because each "on" phase then lasts longer. For a fast motorised valve a shorter time suits.
 At zero the zone counts as soon as its valve opens or its relay switches on.
 
-A zone with a relay on a short VT cycle needs care. VT's default cycle is short, so the relay may
-never stay on for the whole time, and the zone then never starts the boiler and may stay cool. The
-rule means this: a zone whose valve is closed cannot take the heat, so it is reported, not served.
-The cure is in VT: for gas or oil central heating, VT's own guide advises a cycle of 30 to 60 minutes. The
-zone then reacts more slowly. For the repair to go, one "on" phase must last about twice the time for the valve to open, so a zone
+**Zones with a relay: set a cycle of at least 30 minutes in VT.** VT's default cycle is 5 minutes, and
+that is too short for a boiler:
+
+- The relay must stay on for the whole "Time for the valve to open" before the zone counts. With 3
+  minutes of 5, a zone that heats at less than about 60 % never starts the boiler and may stay cool. A
+  zone whose valve is closed cannot take the heat, so it is reported, not served.
+- Once the zone counts, a pause of the relay shorter than that time does not end it, because an
+  actuator closes about as slowly as it opens. The boiler then runs on through the pause, instead of
+  starting for about 2 minutes in every cycle. After a longer pause the zone waits the whole time again.
+- So with a cycle of 10 minutes the boiler may still start for a few minutes only.
+
+For gas or oil central heating, VT's own guide advises a cycle of 30 to 60 minutes. The zone then
+reacts more slowly. For the repair to go, one "on" phase must last about twice the time for the valve to open, so a zone
 that needs little heat may need the longer of these cycles.
 
 **Two delays add up.** VT has a delay of its own before it starts the boiler (the activation delay in

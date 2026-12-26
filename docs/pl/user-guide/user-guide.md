@@ -235,16 +235,24 @@ temu kocioł nie jest wzywany do domu, w którym wszystkie zawory są zamknięte
 Siłowniki termiczne (małe główki na rozdzielaczu) otwierają się minutami. Dla takich stref „Czas na
 otwarcie zaworu” (Zaawansowane, „Inne powody grzania”) może wymagać dłuższej wartości niż domyślne 3
 minuty. Za krótki: kocioł może ruszyć, zanim zawór się otworzy. Za długi: strefa, której przekaźnik
-włącza się tylko na krótko, nigdy się nie liczy. Przy siłownikach termicznych pomaga dłuższy cykl
+włącza się tylko na krótko, nigdy się nie liczy. Kocioł może też grzać jeszcze przez najwyżej ten czas
+po wyłączeniu przekaźnika. Przy siłownikach termicznych pomaga dłuższy cykl
 strefy w VT, bo każda faza „włączony” trwa wtedy dłużej. Dla szybkiego zaworu z napędem lepszy jest
 krótszy czas. Przy zerze strefa liczy się od razu, gdy jej zawór się otworzy albo przekaźnik włączy.
 
-Strefa z przekaźnikiem na krótkim cyklu VT wymaga uwagi. Domyślny cykl VT jest krótki, więc przekaźnik
-może nigdy nie być włączony przez cały ten czas, a strefa nigdy wtedy nie uruchomi kotła i może
-pozostać chłodna. Taki jest sens tej reguły: strefa z zamkniętym zaworem nie odbierze ciepła, więc
-jest zgłaszana, a kocioł dla niej nie grzeje. Rozwiązanie jest w VT: dla ogrzewania gazowego lub
-olejowego poradnik VT zaleca cykl 30–60 minut.
-Strefa reaguje wtedy wolniej. Żeby naprawa zniknęła, jedna faza „włączony” musi trwać
+**Strefy z przekaźnikiem: ustaw w VT cykl co najmniej 30 minut.** Domyślny cykl VT to 5 minut, a to za
+krótko dla kotła:
+
+- Przekaźnik musi być włączony przez cały „Czas na otwarcie zaworu”, zanim strefa się liczy. Przy 3
+  minutach z 5 strefa, która grzeje słabiej niż na około 60 %, nigdy nie uruchomi kotła i może
+  pozostać chłodna. Strefa z zamkniętym zaworem nie odbierze ciepła, więc jest zgłaszana, a kocioł
+  dla niej nie grzeje.
+- Gdy strefa już się liczy, przerwa przekaźnika krótsza niż ten czas tego nie kończy, bo siłownik zamyka
+  się mniej więcej tak wolno, jak otwiera. Kocioł pracuje wtedy dalej przez przerwę, zamiast ruszać na
+  około 2 minuty w każdym cyklu. Po dłuższej przerwie strefa znów czeka cały ten czas.
+- Dlatego przy cyklu 10 minut kocioł może nadal ruszać tylko na kilka minut.
+
+Dla ogrzewania gazowego lub olejowego poradnik VT zaleca cykl 30–60 minut. Strefa reaguje wtedy wolniej. Żeby naprawa zniknęła, jedna faza „włączony” musi trwać
 około dwa razy dłużej niż czas na otwarcie zaworu, więc strefa, która potrzebuje mało ciepła, może
 wymagać dłuższego z tych cykli.
 
