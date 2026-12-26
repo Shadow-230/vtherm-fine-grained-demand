@@ -13,7 +13,7 @@
         },
         "data_description": {
           "level": "Simple shows the main ones, advanced shows all. It changes only what you see, not how the plugin works.",
-          "restore_defaults": "Undoes your changes in “Advanced”, power and the ticks in “Small zones” too. In “When to heat” it undoes only the value at which a zone stops asking."
+          "restore_defaults": "Undoes your changes in “Advanced”, power and the ticks in “Small zones” too. In “When to heat” it undoes only the value at which a zone stops asking. The boiler pump's entity stays."
         }
       },
       "menu": {
@@ -35,6 +35,7 @@
           "advanced_requests": "Other reasons to heat",
           "advanced_call": "How many votes start the boiler",
           "zones": "Small zones",
+          "advanced_heat": "Heat unavailable sensor",
           "back": "Back"
         }
       },
@@ -155,6 +156,18 @@
           "call_on": "1: one cold zone is enough. **More than 1: a single cold zone may get no heat at all, even a very cold one.** At 2 the boiler waits for a second one. Above 2 a zone from “Small zones” is not enough either.",
           "call_off": "0: the boiler runs while at least one zone that counts asks. More: it stops sooner."
         }
+      },
+      "advanced_heat": {
+        "title": "Heat unavailable sensor",
+        "description": "A sensor that is on while the radiators get no heat from the boiler. By itself it changes nothing in the heating. A regulator that uses it may ask for heat later. In SmartPI choose it in the field **Heating unavailable entity**. If anything besides Versatile Thermostat switches the boiler on, do not give this sensor to SmartPI.",
+        "data": {
+          "overrun_min": "How many minutes the water still heats after the boiler stops",
+          "pump_entity": "The boiler pump's entity (optional)"
+        },
+        "data_description": {
+          "overrun_min": "Counted from the moment Versatile Thermostat switches the boiler off. If you choose the pump's entity below, the minutes count only when the pump is not running then, or cannot be read.",
+          "pump_entity": "It must be on whenever the pump runs: while the boiler heats and for the minutes the pump runs on afterwards. When the pump stops after heating, the heat has ended. A pump that never stops counts for an hour at most. Empty: the minutes count."
+        }
       }
     },
     "error": {
@@ -165,7 +178,9 @@
       "power_off_without_on": "Give “Start from” too, or leave both power fields empty.",
       "power_on_too_low": "“Start from”: at least {low}, to leave room for a stop value below it.",
       "restore_conflict": "After restoring, “How far below its setpoint a zone may be” would not fit the rest. Change it in “When to heat” first.",
-      "hidden_conflict": "A hidden advanced setting does not fit the others. Choose the advanced level or restore the defaults."
+      "hidden_conflict": "A hidden advanced setting does not fit the others. Choose the advanced level or restore the defaults.",
+      "wrong_entity": "“{field}”: choose an entity that is on or off: a binary sensor, a toggle helper or a switch.",
+      "own_entity": "“{field}”: this entity belongs to this plugin. Choose the pump's own."
     }
   },
   "entity": {
@@ -252,6 +267,36 @@
           },
           "zones_counted": {
             "name": "Zones counted"
+          }
+        }
+      },
+      "heat_unavailable": {
+        "name": "Heat unavailable",
+        "state": {
+          "on": "No heat from the boiler",
+          "off": "Heat available"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Why",
+            "state": {
+              "boiler_on": "Versatile Thermostat has switched the boiler on",
+              "overrun": "The boiler is off, the water still heats",
+              "pump_running": "The boiler is off, its pump still runs",
+              "minutes_over": "The boiler is off and the set minutes are over",
+              "pump_stopped": "The boiler is off and its pump has stopped",
+              "pump_too_long": "The boiler has been off for long, though its pump still runs",
+              "not_known": "Versatile Thermostat does not ask the plugin, or the boiler's state is not known"
+            }
+          },
+          "pump": {
+            "name": "The boiler's pump",
+            "state": {
+              "running": "Running",
+              "stopped": "Stopped",
+              "unreadable": "Cannot be read",
+              "not_set": "Not chosen"
+            }
           }
         }
       }
@@ -504,7 +549,7 @@
         },
         "data_description": {
           "level": "Simple shows the main ones, advanced shows all. It changes only what you see, not how the plugin works.",
-          "restore_defaults": "Undoes your changes in “Advanced”, power and the ticks in “Small zones” too. In “When to heat” it undoes only the value at which a zone stops asking."
+          "restore_defaults": "Undoes your changes in “Advanced”, power and the ticks in “Small zones” too. In “When to heat” it undoes only the value at which a zone stops asking. The boiler pump's entity stays."
         }
       },
       "init": {
@@ -525,6 +570,7 @@
           "advanced_requests": "Other reasons to heat",
           "advanced_call": "How many votes start the boiler",
           "zones": "Small zones",
+          "advanced_heat": "Heat unavailable sensor",
           "back": "Back"
         }
       },
@@ -645,6 +691,18 @@
           "call_on": "1: one cold zone is enough. **More than 1: a single cold zone may get no heat at all, even a very cold one.** At 2 the boiler waits for a second one. Above 2 a zone from “Small zones” is not enough either.",
           "call_off": "0: the boiler runs while at least one zone that counts asks. More: it stops sooner."
         }
+      },
+      "advanced_heat": {
+        "title": "Heat unavailable sensor",
+        "description": "A sensor that is on while the radiators get no heat from the boiler. By itself it changes nothing in the heating. A regulator that uses it may ask for heat later. In SmartPI choose it in the field **Heating unavailable entity**. If anything besides Versatile Thermostat switches the boiler on, do not give this sensor to SmartPI.",
+        "data": {
+          "overrun_min": "How many minutes the water still heats after the boiler stops",
+          "pump_entity": "The boiler pump's entity (optional)"
+        },
+        "data_description": {
+          "overrun_min": "Counted from the moment Versatile Thermostat switches the boiler off. If you choose the pump's entity below, the minutes count only when the pump is not running then, or cannot be read.",
+          "pump_entity": "It must be on whenever the pump runs: while the boiler heats and for the minutes the pump runs on afterwards. When the pump stops after heating, the heat has ended. A pump that never stops counts for an hour at most. Empty: the minutes count."
+        }
       }
     },
     "error": {
@@ -655,7 +713,9 @@
       "power_off_without_on": "Give “Start from” too, or leave both power fields empty.",
       "power_on_too_low": "“Start from”: at least {low}, to leave room for a stop value below it.",
       "restore_conflict": "After restoring, “How far below its setpoint a zone may be” would not fit the rest. Change it in “When to heat” first.",
-      "hidden_conflict": "A hidden advanced setting does not fit the others. Choose the advanced level or restore the defaults."
+      "hidden_conflict": "A hidden advanced setting does not fit the others. Choose the advanced level or restore the defaults.",
+      "wrong_entity": "“{field}”: choose an entity that is on or off: a binary sensor, a toggle helper or a switch.",
+      "own_entity": "“{field}”: this entity belongs to this plugin. Choose the pump's own."
     }
   },
   "selector": {

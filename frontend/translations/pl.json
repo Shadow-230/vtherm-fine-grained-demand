@@ -254,7 +254,7 @@
       "ambiguous": "Wpisz bez znaku tysięcy: 1500 albo 1,5",
       "empty": "Wpisz wartość.",
       "optional": "opcjonalne",
-      "read_only": "Tego ustawienia nie można tu zmienić.",
+      "read_only": "Tego ustawienia nie można tu zmienić. Zmienisz je w opcjach wtyczki w Home Assistant.",
       "empty_value": "puste",
       "on": "włączone",
       "off": "wyłączone",

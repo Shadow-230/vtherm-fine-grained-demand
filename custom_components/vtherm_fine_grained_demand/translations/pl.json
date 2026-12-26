@@ -13,7 +13,7 @@
         },
         "data_description": {
           "level": "Prosty pokazuje najważniejsze, zaawansowany wszystkie. Zmienia tylko widok, nie działanie wtyczki.",
-          "restore_defaults": "Cofa Twoje zmiany w „Zaawansowane”, także moc i zaznaczenia w „Małe strefy”. W „Kiedy grzać” cofa tylko wartość, przy której strefa przestaje prosić."
+          "restore_defaults": "Cofa Twoje zmiany w „Zaawansowane”, także moc i zaznaczenia w „Małe strefy”. W „Kiedy grzać” cofa tylko wartość, przy której strefa przestaje prosić. Encja pompy kotła zostaje."
         }
       },
       "menu": {
@@ -35,6 +35,7 @@
           "advanced_requests": "Inne powody grzania",
           "advanced_call": "Ile głosów uruchamia kocioł",
           "zones": "Małe strefy",
+          "advanced_heat": "Czujnik braku ciepła",
           "back": "Wstecz"
         }
       },
@@ -155,6 +156,18 @@
           "call_on": "1: wystarczy jedna zimna strefa. **Więcej niż 1: jedna zimna strefa może w ogóle nie dostać ciepła, nawet bardzo zimna.** Przy 2 kocioł czeka na drugą. Powyżej 2 nie wystarczy też strefa z „Małe strefy”.",
           "call_off": "0: kocioł pracuje, dopóki prosi choć jedna strefa, która się liczy. Więcej: przestaje wcześniej."
         }
+      },
+      "advanced_heat": {
+        "title": "Czujnik braku ciepła",
+        "description": "Czujnik jest włączony, gdy grzejniki nie dostają ciepła z kotła. Sam niczego nie zmienia w grzaniu. Regulator, który z niego korzysta, może później poprosić o ciepło. W SmartPI wybierz go w polu **Heating unavailable entity**. Jeśli kocioł włącza coś jeszcze poza Versatile Thermostat, nie podawaj tego czujnika w SmartPI.",
+        "data": {
+          "overrun_min": "Ile minut po zatrzymaniu kotła woda jeszcze grzeje",
+          "pump_entity": "Encja pompy kotła (opcjonalnie)"
+        },
+        "data_description": {
+          "overrun_min": "Liczone od chwili, gdy Versatile Thermostat wyłączy kocioł. Jeśli niżej wybierzesz encję pompy, minuty liczą się tylko wtedy, gdy pompa wtedy nie pracuje albo nie da się jej odczytać.",
+          "pump_entity": "Ma być włączona zawsze, gdy pompa pracuje: gdy kocioł grzeje i jeszcze przez te minuty po jego wyłączeniu. Gdy pompa po grzaniu stanie, ciepło się skończyło. Pompa, która nigdy nie staje, liczy się najwyżej godzinę. Puste: liczą się minuty."
+        }
       }
     },
     "error": {
@@ -165,7 +178,9 @@
       "power_off_without_on": "Podaj też „Uruchom od” albo zostaw oba pola mocy puste.",
       "power_on_too_low": "„Uruchom od”: co najmniej {low}, by zmieściła się pod nim wartość zatrzymania.",
       "restore_conflict": "Po przywróceniu „O ile strefa może być poniżej nastawy” nie pasowałoby do reszty. Zmień je najpierw w „Kiedy grzać”.",
-      "hidden_conflict": "Ukryte ustawienie zaawansowane nie pasuje do pozostałych. Włącz poziom zaawansowany albo przywróć ustawienia domyślne."
+      "hidden_conflict": "Ukryte ustawienie zaawansowane nie pasuje do pozostałych. Włącz poziom zaawansowany albo przywróć ustawienia domyślne.",
+      "wrong_entity": "„{field}”: wybierz encję, która jest włączona albo wyłączona: czujnik binarny, pomocnik typu przełącznik albo encja przełącznika.",
+      "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy."
     }
   },
   "entity": {
@@ -252,6 +267,36 @@
           },
           "zones_counted": {
             "name": "Strefy brane pod uwagę"
+          }
+        }
+      },
+      "heat_unavailable": {
+        "name": "Brak ciepła z kotła",
+        "state": {
+          "on": "Brak ciepła",
+          "off": "Ciepło dostępne"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Dlaczego",
+            "state": {
+              "boiler_on": "Versatile Thermostat włączył kocioł",
+              "overrun": "Kocioł wyłączony, woda jeszcze grzeje",
+              "pump_running": "Kocioł wyłączony, pompa jeszcze pracuje",
+              "minutes_over": "Kocioł wyłączony, ustawione minuty minęły",
+              "pump_stopped": "Kocioł wyłączony, pompa stanęła",
+              "pump_too_long": "Kocioł od dawna wyłączony, choć pompa wciąż pracuje",
+              "not_known": "Versatile Thermostat nie pyta wtyczki albo stan kotła nie jest znany"
+            }
+          },
+          "pump": {
+            "name": "Pompa kotła",
+            "state": {
+              "running": "Pracuje",
+              "stopped": "Stoi",
+              "unreadable": "Nie da się odczytać",
+              "not_set": "Nie wybrano"
+            }
           }
         }
       }
@@ -504,7 +549,7 @@
         },
         "data_description": {
           "level": "Prosty pokazuje najważniejsze, zaawansowany wszystkie. Zmienia tylko widok, nie działanie wtyczki.",
-          "restore_defaults": "Cofa Twoje zmiany w „Zaawansowane”, także moc i zaznaczenia w „Małe strefy”. W „Kiedy grzać” cofa tylko wartość, przy której strefa przestaje prosić."
+          "restore_defaults": "Cofa Twoje zmiany w „Zaawansowane”, także moc i zaznaczenia w „Małe strefy”. W „Kiedy grzać” cofa tylko wartość, przy której strefa przestaje prosić. Encja pompy kotła zostaje."
         }
       },
       "init": {
@@ -525,6 +570,7 @@
           "advanced_requests": "Inne powody grzania",
           "advanced_call": "Ile głosów uruchamia kocioł",
           "zones": "Małe strefy",
+          "advanced_heat": "Czujnik braku ciepła",
           "back": "Wstecz"
         }
       },
@@ -645,6 +691,18 @@
           "call_on": "1: wystarczy jedna zimna strefa. **Więcej niż 1: jedna zimna strefa może w ogóle nie dostać ciepła, nawet bardzo zimna.** Przy 2 kocioł czeka na drugą. Powyżej 2 nie wystarczy też strefa z „Małe strefy”.",
           "call_off": "0: kocioł pracuje, dopóki prosi choć jedna strefa, która się liczy. Więcej: przestaje wcześniej."
         }
+      },
+      "advanced_heat": {
+        "title": "Czujnik braku ciepła",
+        "description": "Czujnik jest włączony, gdy grzejniki nie dostają ciepła z kotła. Sam niczego nie zmienia w grzaniu. Regulator, który z niego korzysta, może później poprosić o ciepło. W SmartPI wybierz go w polu **Heating unavailable entity**. Jeśli kocioł włącza coś jeszcze poza Versatile Thermostat, nie podawaj tego czujnika w SmartPI.",
+        "data": {
+          "overrun_min": "Ile minut po zatrzymaniu kotła woda jeszcze grzeje",
+          "pump_entity": "Encja pompy kotła (opcjonalnie)"
+        },
+        "data_description": {
+          "overrun_min": "Liczone od chwili, gdy Versatile Thermostat wyłączy kocioł. Jeśli niżej wybierzesz encję pompy, minuty liczą się tylko wtedy, gdy pompa wtedy nie pracuje albo nie da się jej odczytać.",
+          "pump_entity": "Ma być włączona zawsze, gdy pompa pracuje: gdy kocioł grzeje i jeszcze przez te minuty po jego wyłączeniu. Gdy pompa po grzaniu stanie, ciepło się skończyło. Pompa, która nigdy nie staje, liczy się najwyżej godzinę. Puste: liczą się minuty."
+        }
       }
     },
     "error": {
@@ -655,7 +713,9 @@
       "power_off_without_on": "Podaj też „Uruchom od” albo zostaw oba pola mocy puste.",
       "power_on_too_low": "„Uruchom od”: co najmniej {low}, by zmieściła się pod nim wartość zatrzymania.",
       "restore_conflict": "Po przywróceniu „O ile strefa może być poniżej nastawy” nie pasowałoby do reszty. Zmień je najpierw w „Kiedy grzać”.",
-      "hidden_conflict": "Ukryte ustawienie zaawansowane nie pasuje do pozostałych. Włącz poziom zaawansowany albo przywróć ustawienia domyślne."
+      "hidden_conflict": "Ukryte ustawienie zaawansowane nie pasuje do pozostałych. Włącz poziom zaawansowany albo przywróć ustawienia domyślne.",
+      "wrong_entity": "„{field}”: wybierz encję, która jest włączona albo wyłączona: czujnik binarny, pomocnik typu przełącznik albo encja przełącznika.",
+      "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy."
     }
   },
   "selector": {

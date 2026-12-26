@@ -254,7 +254,7 @@
       "ambiguous": "Write this without a thousands mark: 1500, or 1.5",
       "empty": "Enter a value.",
       "optional": "optional",
-      "read_only": "This setting cannot be changed here.",
+      "read_only": "This setting cannot be changed here. Change it in the plugin's options in Home Assistant.",
       "empty_value": "empty",
       "on": "on",
       "off": "off",
