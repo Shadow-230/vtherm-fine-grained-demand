@@ -62,14 +62,14 @@
             },
             "data_description": {
               "wait_on_k": "E.g. {gap}: with a setpoint of {setpoint} the time counts from {from}. The less, the sooner and more often the boiler starts.",
-              "wait_min": "A zone may be too cold for this many minutes. When it is {very_cold} or more short, it waits only {very_cold_min} minutes."
+              "wait_min": "A zone may be below this limit for this many minutes. Then the boiler starts. When it is {very_cold} or more short, it waits only {very_cold_min} minutes."
             }
           },
           "reached": {
             "name": "When a zone stops asking",
             "description": "A zone that already asks for the boiler goes on until its setpoint, whatever its reason. When its valve closes, its vote stops counting; only a short break of its relay does not stop it.",
             "data": {
-              "reached_k": "Take the setpoint as reached once it is short by less than"
+              "reached_k": "End the zone's request once it is short of its setpoint by less than"
             },
             "data_description": {
               "reached_k": "0: the zone asks until it is exactly at its setpoint. A smaller value heats zones more exactly, but the boiler may run longer."
@@ -93,7 +93,7 @@
               "lasting_off_pct": "Weak heating: stop below"
             },
             "data_description": {
-              "demand_rule": "On: when the regulator wants almost full power (the field “Ask from”), the zone asks for the boiler at once, even if it is not too cold yet. Off: the zone asks only once it is too cold, so it may be cooler, and the boiler may run less.",
+              "demand_rule": "On: when the regulator wants almost full power (the field “Ask from”), the boiler starts at once, even if the zone is only a little below its setpoint. Off: the boiler starts for the zone only after the time in “When to heat”, so the zone may be cooler, and the boiler may run less.",
               "request_on_pct": "From this percentage the zone asks for the boiler. Less: the boiler also starts for zones that are almost warm.",
               "request_off_pct": "The zone goes on asking until the regulator falls below this and the zone reaches its setpoint.",
               "lasting": "A zone that heats weakly but steadily gets half a vote. The boiler starts more often.",
@@ -174,7 +174,7 @@
       "out_of_range": "“{field}”: allowed from {low} to {high}.",
       "not_below_on": "“{field}” must be less than “{other}”.",
       "wait_above_grade": "“{field}”: {high} at most.",
-      "not_above_reached": "“{field}” must be more than {low}: that is “Take the setpoint as reached once it is short by less than” in “When to heat”, shown at the advanced level.",
+      "not_above_reached": "“{field}” must be more than {low}: that is “End the zone's request once it is short of its setpoint by less than” in “When to heat”, shown at the advanced level.",
       "power_off_without_on": "Give “Start from” too, or leave both power fields empty.",
       "power_on_too_low": "“Start from”: at least {low}, to leave room for a stop value below it.",
       "restore_conflict": "After restoring, “How far below its setpoint a zone may be” would not fit the rest. Change it in “When to heat” first.",
@@ -593,14 +593,14 @@
             },
             "data_description": {
               "wait_on_k": "E.g. {gap}: with a setpoint of {setpoint} the time counts from {from}. The less, the sooner and more often the boiler starts.",
-              "wait_min": "A zone may be too cold for this many minutes. When it is {very_cold} or more short, it waits only {very_cold_min} minutes."
+              "wait_min": "A zone may be below this limit for this many minutes. Then the boiler starts. When it is {very_cold} or more short, it waits only {very_cold_min} minutes."
             }
           },
           "reached": {
             "name": "When a zone stops asking",
             "description": "A zone that already asks for the boiler goes on until its setpoint, whatever its reason. When its valve closes, its vote stops counting; only a short break of its relay does not stop it.",
             "data": {
-              "reached_k": "Take the setpoint as reached once it is short by less than"
+              "reached_k": "End the zone's request once it is short of its setpoint by less than"
             },
             "data_description": {
               "reached_k": "0: the zone asks until it is exactly at its setpoint. A smaller value heats zones more exactly, but the boiler may run longer."
@@ -624,7 +624,7 @@
               "lasting_off_pct": "Weak heating: stop below"
             },
             "data_description": {
-              "demand_rule": "On: when the regulator wants almost full power (the field “Ask from”), the zone asks for the boiler at once, even if it is not too cold yet. Off: the zone asks only once it is too cold, so it may be cooler, and the boiler may run less.",
+              "demand_rule": "On: when the regulator wants almost full power (the field “Ask from”), the boiler starts at once, even if the zone is only a little below its setpoint. Off: the boiler starts for the zone only after the time in “When to heat”, so the zone may be cooler, and the boiler may run less.",
               "request_on_pct": "From this percentage the zone asks for the boiler. Less: the boiler also starts for zones that are almost warm.",
               "request_off_pct": "The zone goes on asking until the regulator falls below this and the zone reaches its setpoint.",
               "lasting": "A zone that heats weakly but steadily gets half a vote. The boiler starts more often.",
@@ -705,7 +705,7 @@
       "out_of_range": "“{field}”: allowed from {low} to {high}.",
       "not_below_on": "“{field}” must be less than “{other}”.",
       "wait_above_grade": "“{field}”: {high} at most.",
-      "not_above_reached": "“{field}” must be more than {low}: that is “Take the setpoint as reached once it is short by less than” in “When to heat”, shown at the advanced level.",
+      "not_above_reached": "“{field}” must be more than {low}: that is “End the zone's request once it is short of its setpoint by less than” in “When to heat”, shown at the advanced level.",
       "power_off_without_on": "Give “Start from” too, or leave both power fields empty.",
       "power_on_too_low": "“Start from”: at least {low}, to leave room for a stop value below it.",
       "restore_conflict": "After restoring, “How far below its setpoint a zone may be” would not fit the rest. Change it in “When to heat” first.",

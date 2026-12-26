@@ -127,8 +127,8 @@ once**, so check VT's thresholds first: they are the fall-back.
 ## 4. How it works
 
 The plugin watches your house zone by zone. A zone is one [Versatile Thermostat][vt] (VT)
-thermostat that VT's central boiler counts. For each zone the plugin works out whether the zone
-really needs the boiler. From that it decides whether the boiler should heat now, and it tells VT.
+thermostat that VT's central boiler counts. The zone's regulator decides how much heat it
+needs. The plugin decides when to start the boiler for it, and it tells VT.
 
 **The plugin decides, VT sends the commands.** The answer is "heat" or "no heat". VT asks for it and
 switches the boiler; the plugin never does. To stop the plugin, disable it or remove it
@@ -155,7 +155,7 @@ alone does not. The settings can change all of this; their default values are in
 
 **What gives a zone one vote**
 
-- **It is too cold for too long.** The zone has been 0.2 °C or more below its setpoint for 5 minutes, unless
+- **It is below its setpoint for too long.** The zone has been 0.2 °C or more below its setpoint for 5 minutes, unless
   you set other values in "When to heat". It does not matter what its regulator says.
 - **It is very cold.** A zone 2 °C or more below its setpoint for 2 minutes does not wait any
   longer.
@@ -721,8 +721,8 @@ lost.
 | Setting | Default | What it does | What a wrong value risks |
 |---|---|---|---|
 | "How far below its setpoint a zone may be" | 0.2 °C | From this gap the plugin starts counting the time | Too small: the boiler starts often. Too large: a zone stays cool |
-| "How long to wait before it calls the boiler" | 5 minutes | A zone may be too cold for this many minutes, then it asks | Too short: more starts. Too long: the zone waits in the cold |
-| "Take the setpoint as reached once it is short by less than" (advanced level) | 0.05 °C | Where a zone that asks stops asking; 0 means exactly at the setpoint | Too small: the boiler may run longer. Too large: zones end a little cool |
+| "How long to wait before it calls the boiler" | 5 minutes | A zone may be below this limit for this many minutes, then the boiler starts | Too short: more starts. Too long: the zone waits in the cold |
+| "End the zone's request once it is short of its setpoint by less than" (advanced level) | 0.05 °C | Where a zone that asks stops asking; 0 means exactly at the setpoint | Too small: the boiler may run longer. Too large: zones end a little cool |
 
 The first two work together. A zone 2 °C or more below its setpoint waits only 2 minutes. If VT's
 window detection misses an open window, the falling temperature makes the zone ask like any cold zone,
@@ -733,6 +733,16 @@ from" in [Advanced](#123-advanced) from 0.15 to 0.25 °C. The rooms will then be
 In the simulation the default values cost on average about 1 % more gas in mild weather than these higher ones,
 in single houses up to about 7 %.
 
+**The thermometer's step matters.** The default values suit thermometers that show steps of 0.1 or
+0.2 °C. With steps of 0.5 °C, in frost in the simulator:
+
+- **With Auto TPI, choose setpoints the thermometer can show,** such as 21 or 21.5 °C. At 21.2 °C the
+  burner started about 57 times a day, at such setpoints 38. The rooms may then be a little cooler.
+- **With SmartPI, a finer thermometer is better.** With steps of 0.5 °C zones were clearly too cold,
+  whatever the setpoint.
+- **Raising the two limits to 0.3 and 0.25 °C, as above, did not help** with Auto TPI at 21.2 °C: there were
+  fewer starts, but the rooms were much cooler.
+
 ### 12.3 Advanced
 
 Usually nothing here needs changing. The part is shown at the "Advanced" level and has four pages.
@@ -742,7 +752,7 @@ Usually nothing here needs changing. The part is shown at the "Advanced" level a
 
 | Setting | Default | What it does | What a wrong value risks |
 |---|---|---|---|
-| "React to the regulator's request", with "Ask from" and "Stop below" | on; 95 %; 30 % | A zone whose regulator wants almost full power asks at once. It stops once it has reached its setpoint and the regulator wants less than "Stop below" | Off: a zone asks only once it is too cold, so it may be cooler. A low "Ask from": the boiler also starts for zones that are almost warm. A low "Stop below": the boiler heats longer for zones that are already warm. A high one: slow floor heating may be cooler in frost. If yours is, lower this value towards 10 % ([12.5](#125-how-to-choose-stop-below)) |
+| "React to the regulator's request", with "Ask from" and "Stop below" | on; 95 %; 30 % | A zone whose regulator wants almost full power asks at once. It stops once it has reached its setpoint and the regulator wants less than "Stop below" | Off: the boiler starts for the zone only after the time in "When to heat", so the zone may be cooler. A low "Ask from": the boiler also starts for zones that are almost warm. A low "Stop below": the boiler heats longer for zones that are already warm. A high one: slow floor heating may be cooler in frost. If yours is, lower this value towards 10 % ([12.5](#125-how-to-choose-stop-below)) |
 | "Also count weak, steady heating" and its two limits | off; 30 %; 20 % | A zone that heats weakly but steadily has half a vote | On: the boiler starts more often |
 | "Count slightly cold zones" and "Slightly cold from" | on; 0.15 °C | A zone only a little short has half a vote | Off: such a zone has no vote until it is cold by "When to heat" |
 | "Power": "Start from" and "Power: stop below" | empty (off) | The boiler also starts when the open, cold zones together need this much power; empty means off | Too low: the boiler starts for small loads. A stop left empty is 70 % of the start ([12.4](#124-how-to-choose-the-power)) |

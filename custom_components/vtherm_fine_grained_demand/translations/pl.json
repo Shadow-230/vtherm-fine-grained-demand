@@ -62,14 +62,14 @@
             },
             "data_description": {
               "wait_on_k": "Np. {gap}: przy nastawie {setpoint} czas liczy się od {from}. Im mniej, tym szybciej i częściej rusza kocioł.",
-              "wait_min": "Tyle minut strefa może być za zimna. Gdy brakuje jej {very_cold} lub więcej, czeka tylko {very_cold_min} minuty."
+              "wait_min": "Tyle minut strefa może być poniżej tego progu. Potem kocioł rusza. Gdy brakuje jej {very_cold} lub więcej, czeka tylko {very_cold_min} minuty."
             }
           },
           "reached": {
             "name": "Kiedy strefa przestaje prosić",
             "description": "Strefa, która już prosi o kocioł, prosi aż do nastawy, bez względu na powód. Gdy jej zawór się zamknie, jej głos przestaje się liczyć; nie przerywa go tylko krótka przerwa przekaźnika.",
             "data": {
-              "reached_k": "Uznaj nastawę za osiągniętą, gdy brakuje mniej niż"
+              "reached_k": "Zakończ prośbę strefy, gdy do nastawy brakuje mniej niż"
             },
             "data_description": {
               "reached_k": "0: strefa prosi, aż dojdzie dokładnie do nastawy. Mniejsza wartość dokładniej dogrzewa strefy, ale kocioł może pracować dłużej."
@@ -93,7 +93,7 @@
               "lasting_off_pct": "Słabe grzanie: przestań poniżej"
             },
             "data_description": {
-              "demand_rule": "Włączone: gdy regulator chce prawie pełnej mocy (pole „Proś od”), strefa od razu prosi o kocioł, nawet jeśli nie jest jeszcze za zimna. Wyłączone: strefa prosi dopiero, gdy zrobi się za zimna, więc może być chłodniejsza, a kocioł może pracować krócej.",
+              "demand_rule": "Włączone: gdy regulator chce prawie pełnej mocy (pole „Proś od”), kocioł rusza od razu, nawet gdy do nastawy brakuje niewiele. Wyłączone: kocioł rusza dla strefy dopiero po czasie z „Kiedy grzać”, więc strefa może być chłodniejsza, a kocioł może pracować krócej.",
               "request_on_pct": "Od tylu procent strefa prosi o kocioł. Mniej: kocioł rusza też dla prawie ciepłych stref.",
               "request_off_pct": "Strefa prosi dalej, dopóki regulator nie zejdzie poniżej tej wartości, a strefa nie dojdzie do nastawy.",
               "lasting": "Strefa, która grzeje słabo, ale stale, dostaje pół głosu. Kocioł rusza częściej.",
@@ -174,7 +174,7 @@
       "out_of_range": "„{field}”: dozwolone od {low} do {high}.",
       "not_below_on": "„{field}” musi być mniejsze niż „{other}”.",
       "wait_above_grade": "„{field}”: najwyżej {high}.",
-      "not_above_reached": "„{field}” musi być większe niż {low}: tyle wynosi „Uznaj nastawę za osiągniętą, gdy brakuje mniej niż” w „Kiedy grzać”, widoczne na poziomie zaawansowanym.",
+      "not_above_reached": "„{field}” musi być większe niż {low}: tyle wynosi „Zakończ prośbę strefy, gdy do nastawy brakuje mniej niż” w „Kiedy grzać”, widoczne na poziomie zaawansowanym.",
       "power_off_without_on": "Podaj też „Uruchom od” albo zostaw oba pola mocy puste.",
       "power_on_too_low": "„Uruchom od”: co najmniej {low}, by zmieściła się pod nim wartość zatrzymania.",
       "restore_conflict": "Po przywróceniu „O ile strefa może być poniżej nastawy” nie pasowałoby do reszty. Zmień je najpierw w „Kiedy grzać”.",
@@ -593,14 +593,14 @@
             },
             "data_description": {
               "wait_on_k": "Np. {gap}: przy nastawie {setpoint} czas liczy się od {from}. Im mniej, tym szybciej i częściej rusza kocioł.",
-              "wait_min": "Tyle minut strefa może być za zimna. Gdy brakuje jej {very_cold} lub więcej, czeka tylko {very_cold_min} minuty."
+              "wait_min": "Tyle minut strefa może być poniżej tego progu. Potem kocioł rusza. Gdy brakuje jej {very_cold} lub więcej, czeka tylko {very_cold_min} minuty."
             }
           },
           "reached": {
             "name": "Kiedy strefa przestaje prosić",
             "description": "Strefa, która już prosi o kocioł, prosi aż do nastawy, bez względu na powód. Gdy jej zawór się zamknie, jej głos przestaje się liczyć; nie przerywa go tylko krótka przerwa przekaźnika.",
             "data": {
-              "reached_k": "Uznaj nastawę za osiągniętą, gdy brakuje mniej niż"
+              "reached_k": "Zakończ prośbę strefy, gdy do nastawy brakuje mniej niż"
             },
             "data_description": {
               "reached_k": "0: strefa prosi, aż dojdzie dokładnie do nastawy. Mniejsza wartość dokładniej dogrzewa strefy, ale kocioł może pracować dłużej."
@@ -624,7 +624,7 @@
               "lasting_off_pct": "Słabe grzanie: przestań poniżej"
             },
             "data_description": {
-              "demand_rule": "Włączone: gdy regulator chce prawie pełnej mocy (pole „Proś od”), strefa od razu prosi o kocioł, nawet jeśli nie jest jeszcze za zimna. Wyłączone: strefa prosi dopiero, gdy zrobi się za zimna, więc może być chłodniejsza, a kocioł może pracować krócej.",
+              "demand_rule": "Włączone: gdy regulator chce prawie pełnej mocy (pole „Proś od”), kocioł rusza od razu, nawet gdy do nastawy brakuje niewiele. Wyłączone: kocioł rusza dla strefy dopiero po czasie z „Kiedy grzać”, więc strefa może być chłodniejsza, a kocioł może pracować krócej.",
               "request_on_pct": "Od tylu procent strefa prosi o kocioł. Mniej: kocioł rusza też dla prawie ciepłych stref.",
               "request_off_pct": "Strefa prosi dalej, dopóki regulator nie zejdzie poniżej tej wartości, a strefa nie dojdzie do nastawy.",
               "lasting": "Strefa, która grzeje słabo, ale stale, dostaje pół głosu. Kocioł rusza częściej.",
@@ -705,7 +705,7 @@
       "out_of_range": "„{field}”: dozwolone od {low} do {high}.",
       "not_below_on": "„{field}” musi być mniejsze niż „{other}”.",
       "wait_above_grade": "„{field}”: najwyżej {high}.",
-      "not_above_reached": "„{field}” musi być większe niż {low}: tyle wynosi „Uznaj nastawę za osiągniętą, gdy brakuje mniej niż” w „Kiedy grzać”, widoczne na poziomie zaawansowanym.",
+      "not_above_reached": "„{field}” musi być większe niż {low}: tyle wynosi „Zakończ prośbę strefy, gdy do nastawy brakuje mniej niż” w „Kiedy grzać”, widoczne na poziomie zaawansowanym.",
       "power_off_without_on": "Podaj też „Uruchom od” albo zostaw oba pola mocy puste.",
       "power_on_too_low": "„Uruchom od”: co najmniej {low}, by zmieściła się pod nim wartość zatrzymania.",
       "restore_conflict": "Po przywróceniu „O ile strefa może być poniżej nastawy” nie pasowałoby do reszty. Zmień je najpierw w „Kiedy grzać”.",
