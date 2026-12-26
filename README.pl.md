@@ -1,77 +1,262 @@
+[English version](README.md)
+
+[![Commit activity on qas][commits-shield]][commits]
+[![License][license-shield]][license]
+[![HACS][hacs-shield]](#instalacja)
+[![Buy me a coffee][bmc-shield]][bmc]
+
 # VTherm Fine-Grained Demand
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
-  <img src="docs/images/banner-light.png" alt="VTherm Fine-Grained Demand" width="600">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
+    <img src="docs/images/banner-light.png" alt="VTherm Fine-Grained Demand" width="600">
+  </picture>
+</p>
 
-Decyduje, kiedy kocioł grzeje, strefa po strefie, dla [Versatile Thermostat][vt].
+<p align="center"><b>
+Decyduje, kiedy kocioł grzeje, strefa po strefie, według tego, czego naprawdę potrzebują strefy
+Versatile Thermostat.
+</b></p>
 
-[English](README.md)
+> **Na razie wtyczka tylko obserwuje.**
+> Pokazuje, co by zdecydowała, obok tego, co robi Versatile Thermostat, i niczym nie steruje:
+> ogrzewanie działa jak dotąd. Sterowanie jest zbudowane i czeka na wydanie Versatile Thermostat,
+> które umie zapytać wtyczkę o kocioł; żadne do 13.0.2 nie umie.
+> Zgłaszaj, co widzisz: [zgłoszenia][issues].
+> Gdzie jesteśmy: [Stan](#stan) · co dalej: [Plan rozwoju](#plan-rozwoju).
 
-> **Stan: w budowie.** Wtyczka tylko obserwuje: pokazuje, co by zdecydowała, obok tego, co zrobił
-> Versatile Thermostat, i niczym nie steruje.
+**VTherm Fine-Grained Demand** to wtyczka do [Versatile Thermostat][vt] (VT) — nie jest częścią VT
+ani dziełem jego autorów — która wylicza, strefa po strefie, czy dom potrzebuje teraz kotła. Strefa
+to jeden termostat VT, który liczy kocioł centralny VT. Cel: każda strefa, której brakuje ciepła, je
+dostaje, a kocioł jest wzywany tylko wtedy, gdy jakaś strefa naprawdę może to ciepło odebrać — bez
+małej strefy marznącej za wysokim progiem i bez palenia dla lekko uchylonego zaworu. Kocioł
+centralny VT zostaje: to on wysyła kotłowi polecenia, dziś według własnych progów, później według
+odpowiedzi wtyczki.
 
-## Po co
+To **nie** jest regulator pomieszczeń (pomieszczenia zostają przy VT i jego algorytmach). Nie
+ustawia temperatury wody w kotle, nie steruje zaworami, pompami ani pompami ciepła i nie wysyła
+żadnych danych poza Twój Home Assistant.
 
-Kocioł centralny Versatile Thermostat włącza kocioł według jednego progu dla całego domu: liczby
-aktywnych urządzeń grzewczych (zaworów, przełączników) albo ich łącznej mocy. Jeden próg pasuje do niewielu domów: ustawiony
-wysoko — mała strefa nigdy nie uruchomi kotła; ustawiony nisko — kocioł startuje przy każdym
-krótkim wezwaniu i lekko uchylonym zaworze.
-
-VTherm Fine-Grained Demand patrzy na każdą strefę, czyli jeden termostat Versatile
-Thermostat, który Versatile Thermostat liczy do kotła centralnego. Decyduje, strefa po strefie,
-czy dom potrzebuje kotła — tak, by każda strefa, której brakuje ciepła, je dostała, a kocioł
-pracował tylko wtedy, gdy strefa naprawdę pobiera ciepło.
+**Jeden próg pasuje do niewielu domów.** Kocioł centralny VT włącza kocioł według jednego progu dla
+całego domu: liczby aktywnych urządzeń (zaworów, przełączników) albo ich łącznej mocy. Gdy próg jest
+wysoki, sama mała strefa nigdy nie uruchomi kotła. Gdy jest niski, uruchamia go każde krótkie
+wezwanie i każdy lekko uchylony zawór. Wtyczka ocenia zamiast tego każdą strefę.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/problem-pl-dark.svg">
   <img src="docs/images/problem-pl-light.svg" alt="Jeden wysoki próg, jeden niski próg i strefa po strefie" width="100%">
 </picture>
 
-## Jak współpracuje z Versatile Thermostat
+# Wymagania
+
+| Wymaganie | Wersja |
+|---|---|
+| Home Assistant | 2026.11.0 lub nowszy — wymaga go najnowszy VT (13.0.2) |
+| Versatile Thermostat | z ustawionym kotłem centralnym; wtyczka jest testowana na najnowszym VT, teraz 13.0.2. Do sterowania potrzebne jest wydanie, które umie zapytać wtyczkę o kocioł: żadne do 13.0.2 nie umie |
+| `vtherm_api` | 0.14.1 lub nowsza, instalowana z VT i wtyczką |
+| SmartPI, Auto-TPI | opcjonalne; działa każdy algorytm stref VT. Strefa, której algorytm nie podaje zapotrzebowania w procentach, prosi tylko z powodu temperatury |
+| VTherm Dashboard | opcjonalny; kafelki wtyczki przyjdą razem ze sterowaniem (0.5.2 lub nowszy, przed 1.0) |
+| Smart Boiler | opcjonalny; wtyczka działa ze [Smart Boilerem][sb] i bez niego |
+
+Nadaje się każdy kocioł, który potrafi przełączać kocioł centralny VT. Wtyczka czyta strefy VT przez
+jego własny interfejs wtyczek i niczego nie zapisuje. Co najpierw ustawić w VT:
+[przewodnik, część 1][guide-prerequisites].
+
+# Instalacja
+
+Zainstaluj najnowsze wydanie ze [strony wydań][releases]; dopóki ta strona jest pusta, nie ma czego
+instalować. W skrócie:
+
+1. Dodaj `Shadow-230/vtherm-fine-grained-demand` z linku: w Marketplace (Home Assistant 2026.11 i
+   nowszy). Ten przycisk otwiera je w Twoim Home Assistancie:
+
+   [![Otwórz to repozytorium w Marketplace Twojego Home Assistanta][marketplace-badge]][marketplace-link]
+2. Zainstaluj: Home Assistant proponuje najnowsze wydanie.
+3. Uruchom ponownie Home Assistant.
+
+Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
+[szybki start][guide-start] prowadzi przez ustawienia.
+
+# Co robi
+
+- **Obserwuje, zanim o czymkolwiek zdecyduje.** Kładzie swoją odpowiedź obok tego, co robi kocioł
+  centralny VT, mówi, czy się zgadzają, i liczy minuty, gdy się różnią: te, w których VT grzał, a
+  wtyczka by nie grzała, i te, w których strefa czekała, a wtyczka by grzała. Statystyki Home
+  Assistanta przechowują je dzień po dniu, więc możesz najpierw ocenić wtyczkę na własnym domu.
+- **Ocenia strefa po strefie.** Strefa prosi o kocioł w pełni, gdy jej regulator chce prawie pełnego
+  grzania albo gdy przez pewien czas brakuje jej ciepła do nastawy, cokolwiek mówi regulator. Strefa,
+  której brakuje niewiele, prosi w połowie: dwie takie strefy razem wzywają kocioł, jedna sama nie.
+- **Wzywa tylko dla otwartej strefy.** Strefa liczy się, gdy jej zawór lub przekaźnik jest otwarty
+  wystarczająco długo, więc kocioł nigdy nie jest wzywany do domu, w którym wszystkie zawory są
+  zamknięte. To opóźnienie można dobrać do wolnych siłowników termicznych albo szybkich zaworów z
+  napędem.
+- **Bez migotania.** Każdy próg ma początek i niższy koniec, a zmiana musi potrwać, zanim odpowiedź
+  za nią pójdzie.
+- **Małe strefy obsłużone.** Strefa, którą zaznaczysz, może sama uruchomić kocioł, nawet częściową
+  prośbą.
+- **Kryterium mocy VT zostaje,** wyłączone, dopóki nie podasz wartości startu. Liczy tylko otwarte
+  strefy, którym brakuje ciepła do nastawy.
+- **Mówi dlaczego, słowami.** Wezwanie do grzania podaje powód odpowiedzi i wymienia strefy, które
+  proszą, które są zamknięte i których nie da się odczytać. Każda strefa ma własny czujnik: o co
+  prosi, według jakiej reguły i co ją wstrzymuje.
+- **Przez VT, nie obok niego.** Kocioł centralny VT działa dalej także bez wtyczki. Wtyczka nigdy
+  sama nie przełącza kotła, ani teraz, ani później, a progi VT zostają zabezpieczeniem.
+- **Ostrożna wobec złych danych.** Strefa ze starą temperaturą albo w trybie bezpieczeństwa VT jest
+  pomijana. Gdy wtyczka nie umie ocenić, zostawia decyzję VT.
+- **Naprawy prostym językiem,** gdy potrzebna jest Twoja reakcja: kocioł centralny VT bez poleceń, oba
+  jego progi wyłączone, strefa, której nie da się odczytać, która ciągle prosi o ciepło albo nigdy
+  nie jest otwarta dość długo.
+- **Czasy kotła zostają na swoim miejscu.** Minimalny czas pracy, odpoczynek i opóźnienie przed
+  zatrzymaniem należą do [Smart Boilera][sb] albo samego kotła. Okna należą do VT.
+- Każda opcja ma ostrożną wartość domyślną i opis, który mówi, co robi i czym ryzykuje.
+
+**Zbudowane, przyjdzie ze sterowaniem:** o kotle decyduje odpowiedź wtyczki zamiast progów VT; strefa
+dużo poniżej nastawy prosi prawie od razu; przełącznik każdej strefy, „Strefa … może wzywać kocioł”,
+dla Twoich automatyzacji; oraz dwa kafelki w VTherm Dashboard, pokazane niżej.
+
+# Jak to wygląda
+
+**Jak części do siebie pasują.** Wtyczka czyta strefy VT; polecenia do kotła wysyła VT. Ze
+sterowaniem VT najpierw zapyta wtyczkę.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-pl-dark.svg">
   <img src="docs/images/how-pl-light.svg" alt="Strefy, wtyczka, kocioł centralny Versatile Thermostat i kocioł" width="100%">
 </picture>
 
-- **Przez Versatile Thermostat, nie obok niego.** Kocioł centralny Versatile Thermostat zostaje i
-  działa bez tej wtyczki. Wtyczka przekazuje swoją decyzję Versatile Thermostat, który dalej
-  wysyła kotłowi polecenia. Wtyczka nigdy sama nie przełącza kotła.
-- Gdy wtyczki nie ma, zawiedzie albo nie odpowie na czas, Versatile Thermostat wraca do własnych
-  progów — dlatego zostaw je ustawione.
-- Sterowanie wymaga wersji Versatile Thermostat z punktem rozszerzenia dla kotła centralnego,
-  który powstaje u autora VT. Do jego wydania wtyczka tylko obserwuje.
-- Działa ze [Smart Boilerem][sb] i bez niego: Smart Boiler dalej podąża za kotłem centralnym
-  Versatile Thermostat.
+Dwa obrazki niżej pokazują to, co przyjdzie ze sterowaniem: kafelki wtyczki w prawdziwym VTherm
+Dashboard, z wymyślonymi strefami.
 
-## Instalacja
+**Dom, na stronie przeglądu dashboardu.** Czy ciepło jest potrzebne i dlaczego, czy VT słucha wtyczki,
+kiedy kocioł rusza i staje oraz strefy, które się liczą, każda z powodem i z tym, ile jej brakuje do
+nastawy.
 
-Wtyczkę instaluje się z jej [wydań](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases);
-dopóki ta strona jest pusta, nie ma czego instalować. Wtyczka potrzebuje Home Assistant 2026.11.0
-lub nowszego oraz Versatile Thermostat ze skonfigurowanym kotłem centralnym.
+![Kafelek domu: ciepło potrzebne, powód, kocioł i strefy, które się liczą](docs/images/dashboard-house-pl.png)
 
-- Przez HACS, jako repozytorium własne. Wersje beta i kandydaci na wydanie są na liście tylko
-  wtedy, gdy w HACS jest włączony przełącznik wersji testowych dla tego repozytorium.
-- Wybierz wydanie, a nie gałąź `main`: gałąź nie ma pliku zip, więc pobieranie kończy się błędem.
-- Ręcznie: rozpakuj `vtherm_fine_grained_demand.zip` z wydania do
-  `custom_components/vtherm_fine_grained_demand/`, potem uruchom Home Assistant ponownie.
+**Jedna strefa, na stronie jej termostatu.** Czy ta strefa prosi o ciepło, dlaczego i od jakiej
+wartości by prosiła.
 
-Kroki są w [podręczniku użytkownika](docs/pl/user-guide.md#instalacja).
+![Kafelek jednej strefy: prosi o ciepło, jej zapotrzebowanie i ile brakuje jej do nastawy](docs/images/dashboard-zone-pl.png)
 
-## Dokumentacja
+# Do czego się przydaje
 
-[Podręcznik użytkownika](docs/pl/user-guide.md): co wtyczka robi, a czego nie robi, czego potrzebuje
-Versatile Thermostat, ustawienia, encje, naprawy i znane ograniczenia.
+- **Czy pomogłaby w moim domu?** Zainstaluj ją i zostaw ogrzewanie bez zmian. Po tygodniu lub dwóch
+  liczniki powiedzą, jak długo VT grzał bez potrzeby i jak długo strefa czekała w chłodzie. Nic nie
+  trafia do kotła.
+- **Mała strefa, która pozostaje zimna.** Sama łazienka nigdy nie sięga progu dla całego domu. Wtyczka
+  pokazuje, kiedy łazienka prosi i dlaczego; ze sterowaniem dostanie kocioł.
+- **Kocioł, który rusza dla każdego lekko uchylonego zaworu.** W ocenie wtyczki ciepłe strefy, które
+  trzymają zawory lekko uchylone, nie wzywają kotła; wzywa go strefa, której naprawdę brakuje ciepła.
+- **Podłogówka na wolnych siłownikach termicznych.** Strefa liczy się dopiero wtedy, gdy jej zawór
+  zdążył się otworzyć, więc woda ma dokąd płynąć, gdy kocioł rusza.
+- **Coś jest nie tak z pokojem.** Za mały grzejnik, zablokowany zawór, czujnik w przeciągu: strefa
+  ciągle prosi, a naprawa podaje jej nazwę.
+- **Razem ze Smart Boilerem.** Ta wtyczka mówi, kiedy dom potrzebuje ciepła; Smart Boiler dba o
+  temperaturę wody i czasy pracy kotła.
 
-## Współtworzenie
+# Dokumentacja
 
-Zobacz [CONTRIBUTING.md](CONTRIBUTING.md) (po angielsku).
+Wszystko, czego potrzebuje użytkownik, jest w **przewodniku** — 🇵🇱 [Przewodnik
+użytkownika][guide] · 🇬🇧 [User guide][guide-en]:
 
-## Licencja
+| Co chcesz wiedzieć | Gdzie w przewodniku |
+|---|---|
+| [Co jest potrzebne][guide-prerequisites], [jak zainstalować][guide-install], [pierwsze ustawienia][guide-start] | 1–3 |
+| [Jak to działa: kiedy kocioł byłby wzywany, wolne zawory, ze Smart Boilerem][guide-how] | 4 |
+| [Połączenie z Versatile Thermostat: co jest czytane i wybór stanu kotła][guide-link] | 5 |
+| [Bezpieczeństwo: kto kiedy decyduje i co zostaje w razie awarii][guide-safety] | 6 |
+| [Co znaczy każda naprawa][guide-repairs] | 7 |
+| [Stany odpowiedzi wtyczki na diagramie][guide-states] | 8 |
+| [Encje][guide-entities] | 9 |
+| [Jak często odświeżają się dane][guide-updates] i [co zostaje lokalnie][guide-local] | 10, 11 |
+| [Opcje i czym każda ryzykuje][guide-options] | 12 |
+| [Przykłady automatyzacji][guide-automations] | 13 |
+| [Rozwiązywanie problemów][guide-troubleshooting] | 14 |
+| [Znane ograniczenia][guide-limitations] | 15 |
+| [Usuwanie][guide-removal] | 16 |
 
-[GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only).
+Plany wydań i wszystkie inne dokumenty są wymienione na [mapie dokumentacji][docs-map].
+
+Gałąź `main` zawiera kod gotowy do wydania i te dokumenty; rozwijany kod jest na gałęzi [`qas`][qas].
+
+# Stan
+
+| Etap | Stan |
+|---|---|
+| Reguły | zbudowane, z literatury (ASHRAE Guideline 36) i danych producentów zaworów |
+| Symulator | zbudowany; reguły porównane z progami VT na modelowych domach |
+| Obserwowanie w Home Assistancie: ustawienia, encje, naprawy | zbudowane |
+| Sterowanie, przełącznik każdej strefy, kafelki dashboardu | zbudowane na osobnej gałęzi; dołączą, gdy wydanie VT będzie umiało zapytać wtyczkę |
+| Testy na testowym Home Assistant, potem pierwsza beta | po tym wydaniu VT |
+
+Co się zmienia, pozycja po pozycji: [CHANGELOG.md](CHANGELOG.md). Każde wydanie będzie na
+[stronie wydań][releases].
+
+# Plan rozwoju
+
+| Wydanie | Zawartość |
+|---|---|
+| 0.1 Wezwanie kotła | decyzja strefa po strefie przez VT, przełącznik każdej strefy, encje, naprawy i kafelki dashboardu |
+| Później, w kolejności ustalanej przy planowaniu | progi, które same się dostrajają, domyślnie wyłączone; zgłoszenie, gdy wezwanie kotła zmienia się zbyt często |
+
+Cele są zamierzeniami, nie zobowiązaniami. Co jest zrobione i co do zrobienia, krok po kroku:
+[plan 0.1][plan] (po angielsku).
+
+# Współtworzenie
+
+Wkład jest mile widziany — otwieraj pull requesty do `qas`. Najpierw przeczytaj
+[`CONTRIBUTING.md`][contributing] (po angielsku): ta integracja decyduje, kiedy grzeje kocioł w domu,
+więc każda zmiana jest mała, przetestowana i przejrzana.
+
+# ☕ Wsparcie
+
+Jeśli VTherm Fine-Grained Demand Ci się przydaje, możesz wesprzeć jego rozwój tutaj:
+
+<a href="https://buymeacoffee.com/shadow23"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="50"></a>
+
+# Autorzy
+
+[@Shadow-230](https://github.com/Shadow-230)
+
+# Licencja
+
+[GNU Affero General Public License v3.0][license] (AGPL-3.0-only): każdy może używać wtyczki,
+zmieniać ją i udostępniać za darmo, a kto wbuduje ją we własne oprogramowanie albo udostępni
+przez sieć, udostępnia swój kod na tej samej licencji.
 
 [vt]: https://github.com/jmcollin78/versatile_thermostat
 [sb]: https://github.com/Shadow-230/vtherm-smart-boiler
+[qas]: https://github.com/Shadow-230/vtherm-fine-grained-demand/tree/qas
+[contributing]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/CONTRIBUTING.md
+[license]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/LICENSE
+[releases]: https://github.com/Shadow-230/vtherm-fine-grained-demand/releases
+[issues]: https://github.com/Shadow-230/vtherm-fine-grained-demand/issues
+[commits]: https://github.com/Shadow-230/vtherm-fine-grained-demand/commits/qas
+[plan]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/en/development/plans/plan-0.1.md
+[marketplace-link]: https://my.home-assistant.io/redirect/marketplace_repository/?owner=Shadow-230&repository=vtherm-fine-grained-demand&category=integration
+[bmc]: https://buymeacoffee.com/shadow23
+[guide]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md
+[guide-prerequisites]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#prerequisites
+[guide-install]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#installation
+[guide-start]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#quick-start
+[guide-how]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#how-it-works
+[guide-link]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#link-with-vt
+[guide-safety]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#safety
+[guide-repairs]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#repairs
+[guide-states]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#state-diagram
+[guide-entities]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#entities
+[guide-updates]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#data-updates
+[guide-local]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#what-stays-local
+[guide-options]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#options-and-risks
+[guide-automations]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#automation-examples
+[guide-troubleshooting]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#troubleshooting
+[guide-limitations]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#known-limitations
+[guide-removal]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#removal
+[guide-en]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/en/user-guide/user-guide.md
+[docs-map]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/README.md
+[commits-shield]: https://img.shields.io/github/commit-activity/m/Shadow-230/vtherm-fine-grained-demand/qas.svg?style=for-the-badge
+[license-shield]: https://img.shields.io/badge/license-AGPL--3.0-blue.svg?style=for-the-badge
+[hacs-shield]: https://img.shields.io/badge/HACS-custom%20repository-orange.svg?style=for-the-badge
+[marketplace-badge]: https://my.home-assistant.io/badges/marketplace_repository.svg
+[bmc-shield]: https://img.shields.io/badge/buy%20me%20a%20coffee-shadow23-ffdd00.svg?style=for-the-badge&logo=buymeacoffee&logoColor=black

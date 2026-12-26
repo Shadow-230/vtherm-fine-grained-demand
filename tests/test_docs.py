@@ -568,8 +568,8 @@ def test_the_checks_read_the_real_repository_and_do_not_pass_for_want_of_input()
         "README.md",
         "README.pl.md",
         "CONTRIBUTING.md",
-        "docs/en/user-guide.md",
-        "docs/pl/user-guide.md",
+        "docs/en/user-guide/user-guide.md",
+        "docs/pl/user-guide/user-guide.md",
     ):
         assert expected in current, expected
     # history, the rules and the changelog are not current documents
@@ -581,7 +581,7 @@ def test_the_checks_read_the_real_repository_and_do_not_pass_for_want_of_input()
     # the pairs the twins check compares are really there, on both sides
     pairs = twin_pairs(tree)
     assert ("README.md", "README.pl.md") in pairs
-    assert ("docs/en/user-guide.md", "docs/pl/user-guide.md") in pairs
+    assert ("docs/en/user-guide/user-guide.md", "docs/pl/user-guide/user-guide.md") in pairs
     for en_path, pl_path in pairs:
         assert en_path in tree.file_set, en_path
         assert pl_path in tree.file_set, pl_path

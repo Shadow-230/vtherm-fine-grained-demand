@@ -149,7 +149,7 @@ skeleton; Smart Boiler read-only); the bot's push access checked (2026-12-14).
 | P1.7 ✅ | CI: tests on the supported and the oldest Home Assistant, the docs-only short path, coverage floors, early warnings (newest VT, newest `vtherm_api`), hassfest, HACS, release drafting | the first run green (pull request #1, 2026-12-14) |
 | P1.8 ✅ | the first push creates `main` and `dev` (2026-12-14); the workflows follow in a pull request into `dev` once the owner grants the bot the `workflow` scope for that push | the branches on GitHub |
 | P1.9 🔒 ✅ | the owner reviews the skeleton and applies the rulesets (`.github/rulesets/`) | accepted and applied, 2026-12-14 |
-| P1.10 | the set-up on GitHub taken from Smart Boiler (the owner, 2026-12-25): no `dev`, working branch → `qas` → `main`, one required check, the full test set in parts; later steps that say `dev` mean `qas` | the rulesets applied and `dev` gone |
+| P1.10 ✅ | the set-up on GitHub taken from Smart Boiler (the owner, 2026-12-25): no `dev`, working branch → `qas` → `main`, one required check, the full test set in parts; later steps that say `dev` mean `qas` | the rulesets applied and `dev` gone |
 
 The mark (`brand/`, the owner's choice of 2026-12-26, in place of the flame of 2026-12-14): a white
 house on a dark blue square, four rooms, two of them warm in red and orange, drawn by
@@ -238,7 +238,7 @@ The user guide: what it does and what it does not (windows are VT's; boiler time
 Boiler's or the boiler's; heat between zones is the regulator's); VT's settings it needs; with
 Smart Boiler and without; the entities and the repairs.
 
-- F ✅: `docs/en/user-guide.md` and its Polish twin `docs/pl/user-guide.md` — what it does and
+- F ✅: `docs/en/user-guide/user-guide.md` and its Polish twin — what it does and
   does not, what VT needs, installation, the settings (slow valves and the opening threshold),
   the entities with a statistics card, the repairs (the boiler pick, the reset), diagnostics,
   with Smart Boiler, the known limitations, removal; linked from both READMEs. No default value

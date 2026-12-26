@@ -267,7 +267,10 @@ def test_the_release_script_names_this_plugin_and_no_other() -> None:
     assert release.PRODUCT == "VTherm Fine-Grained Demand" == MANIFEST["name"]
     assert release.REPOSITORY == "https://github.com/Shadow-230/vtherm-fine-grained-demand"
     assert MANIFEST["documentation"] == release.REPOSITORY
-    assert release.GUIDE == release.REPOSITORY + "/blob/{tag}/docs/en/user-guide.md#installation"
+    assert (
+        release.GUIDE
+        == release.REPOSITORY + "/blob/{tag}/docs/en/user-guide/user-guide.md#installation"
+    )
     assert release.PACKAGE == "vtherm_fine_grained_demand.zip"
     for name in ("DOMAIN", "PRODUCT", "REPOSITORY", "GUIDE", "PACKAGE"):
         assert "smart" not in getattr(release, name).lower(), name
@@ -1267,7 +1270,7 @@ def test_a_beta_and_a_release_candidate_are_pre_releases_with_the_same_notes(
     assert "pre-release switch" in beta.notes
     assert (
         "https://github.com/Shadow-230/vtherm-fine-grained-demand"
-        "/blob/v0.2.7-beta.2/docs/en/user-guide.md#installation"
+        "/blob/v0.2.7-beta.2/docs/en/user-guide/user-guide.md#installation"
     ) in beta.notes
     first_block, _, rest = beta.notes.partition("\n\n")
     assert "\n" not in first_block

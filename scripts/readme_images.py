@@ -76,9 +76,9 @@ TEXT = {
         "high_note": ["Sama mała strefa", "nigdy nie uruchomi kotła."],
         "low_note": ["Każde krótkie wezwanie go włącza:", "wiele krótkich spaleń."],
         "zone_note": [
-            "Cel: każda strefa, której",
-            "brakuje ciepła, dostaje je,",
-            "i kocioł nie pali na pusto.",
+            "Cel: ciepło dla każdej strefy,",
+            "której go brakuje, i żadnego",
+            "palenia na zamknięte zawory.",
         ],
         "hour": "godzina pracy palnika",
         "zones": (["Strefy"], ["termostaty", "Versatile Thermostat"]),

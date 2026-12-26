@@ -62,6 +62,6 @@ All notable changes to this project are documented here. The format follows
 - The default values come from ASHRAE Guideline 36 and from thermal actuator makers' data where
   they give one. Where the literature is silent, they come from the plugin's own simulator, run
   against Versatile Thermostat's thresholds on several model houses.
-- The user guide, in English and Polish: what the plugin does and does not, what Versatile
-  Thermostat needs, the settings, the entities, the repairs, diagnostics, Smart Boiler, known
-  limitations.
+- The documentation, in English and Polish: a README with what the plugin does, what it needs, how it
+  looks and where it stands; a user guide in sixteen chapters, from the prerequisites and a quick
+  start to troubleshooting and removal; and a map of every document.
