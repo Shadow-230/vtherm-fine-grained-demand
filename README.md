@@ -65,7 +65,8 @@ nothing to install. In short:
    2026.11 and later). This button opens it in your Home Assistant:
 
    [![Open this repository in your Home Assistant's Marketplace][marketplace-badge]][marketplace-link]
-2. Install it: Home Assistant offers the newest release.
+2. Install it: Home Assistant offers the newest release. While only a beta is out, first choose
+   **Include pre-releases** in the menu on the plugin's page.
 3. Restart Home Assistant.
 
 Step by step, and by hand: [user guide, section 2][guide-install]. Then the

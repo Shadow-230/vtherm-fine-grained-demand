@@ -52,7 +52,7 @@ They win over what the plan says elsewhere.
 | D-3 | VT's thresholds | they decide only while the plugin does not work; both off is a repair whose button, once confirmed, sets the number of active devices to one; a threshold in use is never touched |
 | D-4 | Data | through VT's API alone, the thresholds excepted |
 | D-5 | Holding back a boiler's start | not the plugin's: a separate matter |
-| D-6 | When | control built now and kept in `qas` (the owner, 2026-12-26; until then it waited on its own branch); released only after a VT release holds the extension point |
+| D-6 | When | control built now and kept in `qas` (the owner, 2026-12-26; until then it waited on its own branch); 0.1.0 is released only after a VT release holds the extension point; betas go out before it, while VT 13.1.0 is a pre-release (the owner, 2026-12-26) |
 | D-7 | Observing (O2, O3, the mode in General) | **withdrawn**: the plugin decides as soon as it is set up; with a VT that cannot ask, VT's thresholds decide and a repair says so |
 | D-8 | The VT it needs | 13.1.0 or newer, required by 0.1 (the owner, 2026-12-26): the first with the extension point, that day a pre-release, tested against by its commit. Whether a VT can ask is asked of VT, not read from its version; an older one leaves the decision to VT's thresholds, and a repair names both versions |
 | — | The VTherm Dashboard | in 0.1: two tiles, for the house and for a thermostat, in place of VT's three boiler tiles while the plugin is set up |
@@ -262,9 +262,9 @@ the entities and the repairs.
   the known limitations, removal; linked from both READMEs. No default value
   in the text: the defaults are the owner's (P3).
 
-### P6 🔒 — tests on a test Home Assistant: the owner's separate session, from the scenarios in the pull requests' "Test impact", after VT's release
+### P6 🔒 — tests on a test Home Assistant: the owner's separate session, from the scenarios in the pull requests' "Test impact", with VT 13.1.0, a pre-release
 
-### P7 🔒 — the first beta, with control: after VT's release; the owner tags and publishes
+### P7 🔒 — the first beta, with control: after P6, without waiting for VT's full release (the owner, 2026-12-26); the owner tags and publishes
 
 ### P8 — control, the tiles and the switch (items G, H, I; released versions only)
 
