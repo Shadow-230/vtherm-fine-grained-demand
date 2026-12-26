@@ -120,16 +120,17 @@ sends the commands to the boiler.
 
 The pictures below are the plugin in the real VTherm Dashboard, with made-up zones.
 
-**The house, on the dashboard's overview.** Whether heat is needed and why, whether VT follows the
-plugin, where the boiler starts and stops, and the zones that count, each with its reason and how far
-it is below its setpoint.
+**The house, on the dashboard's overview.** Whether heat is needed and why, a warning when VT does
+not follow the plugin, a gauge of the votes with the point where the boiler starts, a small chart of the last hours, and
+the names of the zones that count. A link opens the plugin's own page, "Overview".
 
-![The tile for the house: heat needed, the reason, the boiler and the zones that count](docs/images/dashboard-house-en.png)
+![The tile for the house: heat needed, the gauge of the votes, a small chart of the last hours and the zones that count](docs/images/dashboard-house-en.png)
 
-**The last 24 hours, on the plugin's own tab.** The answer now, the votes and the point where the
-boiler starts, and what each zone asked through the day.
+**The last hours, on the plugin's own tab.** The answer now, the votes and the point where the boiler
+starts, what each zone asked over the last 1, 6 or 24 hours, and each zone's temperature, setpoint and
+reason.
 
-![The tab's page Overview: the answer now, the gauge of the votes, the chart of the last 24 hours and the zones](docs/images/dashboard-overview-en.png)
+![The tab's page Overview: the answer now, the gauge of the votes, the chart of the last hours and the zones with their temperatures](docs/images/dashboard-overview-en.png)
 
 **One zone, on its thermostat's page.** Whether this zone asks for heat, why, and from where it
 would.

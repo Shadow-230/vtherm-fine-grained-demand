@@ -10,8 +10,8 @@ All notable changes to this project are documented here. The format follows
 - The plugin decides about the boiler zone by zone as soon as it is set up; Versatile Thermostat
   still sends the commands. It needs a Versatile Thermostat newer than 13.0.2, a release that can
   ask a plugin about the boiler, and `vtherm_api` 0.15.0 or later: with an older Versatile
-  Thermostat it says so in Repairs and Versatile Thermostat's own thresholds go on deciding. When to call the boiler, and who decides when, are
-  in the [user guide](docs/en/user-guide/user-guide.md).
+  Thermostat it says so in Repairs and Versatile Thermostat's own thresholds go on deciding. When to
+  call the boiler, and who decides when, are in the [user guide](docs/en/user-guide/user-guide.md).
 - A switch for each zone, "… may call the boiler": off, the zone does not start the boiler alone,
   however cold it gets, and counts only beside an open zone that may call. A switch left off can
   leave a room cold.
@@ -28,8 +28,9 @@ All notable changes to this project are documented here. The format follows
   stop learning then; the heat call does not depend on it.
 - Tiles in the VTherm Dashboard (0.5.2 or newer), if it is installed: they replace Versatile
   Thermostat's boiler tiles with what the plugin decides and why, and change nothing.
-- A tab of its own in the VTherm Dashboard: the boiler and every zone at a glance, a chart of the
-  heat calls, and, for administrators, the plugin's settings.
+- A tab of its own in the VTherm Dashboard: the boiler and every zone at a glance, with its
+  temperature and setpoint, a chart of the last 1, 6 or 24 hours, and, for administrators, the
+  plugin's settings.
 - Repairs for what needs attention: Versatile Thermostat missing or not following the plugin, its
   central boiler or thresholds not set up as the plugin needs, two start delays that add up, zones
   without a safety delay, and zones that cannot be read, keep asking or never get heat. When both

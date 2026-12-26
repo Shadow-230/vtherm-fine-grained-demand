@@ -87,7 +87,10 @@ Each topic lives only in its file; do not copy it here.
 
 ### Git and GitHub
 
-- Commit after every completed step. Flow: `claude/<topic>` (from
+- **A branch's name says what it changes** (the owner, 2026-12-26): `feature/<topic>`, `fix/<topic>`,
+  or `docs/<topic>` for documents alone, such as `docs/panel-new-look`; never `claude/…`, a thread's
+  or a session's id. It holds against any other default name a session is given.
+- Commit after every completed step. Flow: the working branch (from
   `qas`) → `qas` → `main`; there is no `dev`. Claude pushes only to its own working branches, opens
   a pull request to `qas` and merges it once "Tests – full set" is green **and the whole run has
   finished** (the marker of a passed full run is written last), deleting the branch

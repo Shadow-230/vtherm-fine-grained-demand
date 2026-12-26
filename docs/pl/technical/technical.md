@@ -195,7 +195,7 @@ wpisy w rejestrze zostają, więc wracają te same encje.
 
 | Polecenie | Kto może pytać | Co daje |
 |---|---|---|
-| `vtherm_fine_grained_demand/dashboard` | każdy zalogowany użytkownik | to, co teraz pokazują encje i naprawy |
+| `vtherm_fine_grained_demand/dashboard` | każdy zalogowany użytkownik | to, co teraz pokazują encje i naprawy, z temperaturą i nastawą każdej strefy w jednostce HA |
 | `vtherm_fine_grained_demand/history` | każdy zalogowany użytkownik | ostatnie 24 godziny na wykres |
 | `vtherm_fine_grained_demand/settings` | administratorzy | strony ustawień z tekstami, wartościami i zakresami |
 | `vtherm_fine_grained_demand/settings/save` | administratorzy | zapisuje jedną stronę albo mówi, co jest w niej źle |
