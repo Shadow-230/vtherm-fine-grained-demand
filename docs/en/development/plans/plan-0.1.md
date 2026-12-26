@@ -285,7 +285,7 @@ VT release holds the extension point: until one does, VT's own thresholds decide
 - L ✅ built 2026-12-26: a zone on a relay stays counted through a short OFF phase (the decision
   above). In the simulator, four radiator zones on relays at VT's default 5-minute cycle: the
   burner starts 29 times on a cold day and 32 on a mild one, before 281 and 161; the coldest room
-  0.42 and 0.43 °C short on average, before 0.74 and 0.89; the burner on with every valve shut for
+  0.42 and 0.44 °C short on average, before 0.74 and 0.89; the burner on with every valve shut for
   under 2 minutes a day. A 10-minute cycle hardly changes and a 30-minute one not at all: a longer
   cycle is still the advice. A cycle under 5 minutes is judged as 5: the zone is held only above a
   demand of 0.4. Known and accepted: a zone at a demand of 0.4 to 0.6 on such a cycle starts to
