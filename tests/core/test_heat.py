@@ -252,7 +252,7 @@ def test_row4_a_stop_asked_again_after_the_second_was_not_taken() -> None:
     got = ask(base, False, True, 1000.0 + SAME_DECISION_S)
     assert got.boiler is True
     assert got.decided is False
-    assert got.start_lost is True
+    assert got.start_lost is False  # plain ON: VT itself says the boiler is on
     assert got.off_since is None
     assert got.gone is None
     assert got.start_at is None
@@ -260,12 +260,22 @@ def test_row4_a_stop_asked_again_after_the_second_was_not_taken() -> None:
     assert got.pump_ran is False
 
 
-def test_row4_again_while_the_boiler_is_on_stays_on_and_lost() -> None:
+def test_row4_again_while_the_boiler_is_on_stays_on() -> None:
     state = ask(count_state(off_since=0.0), False, True, 100.0)
     again = ask(state, False, True, 200.0)
     assert again == state
     assert again.boiler is True
-    assert again.start_lost is True
+    assert again.start_lost is False
+
+
+def test_after_a_stop_that_was_not_taken_the_next_real_start_is_assumed_as_usual() -> None:
+    state = ask(count_state(off_since=0.0), False, True, 100.0)
+    state = ask(state, False, False, 900.0)  # VT stops it at last: a new count
+    assert state.off_since == 900.0
+    state = ask(state, True, False, 1500.0)
+    state, verdict = stepped(state, 1500.0)
+    assert state.boiler is True
+    assert (verdict.unavailable, verdict.reason) == (False, HeatReason.BOILER_ON)
 
 
 @pytest.mark.parametrize("before", [True, None], ids=["decided-true", "decided-none"])
@@ -1497,7 +1507,7 @@ def test_the_count_of_a_stop_starts_from_the_first_question_whatever_its_command
     for at in (100.0, 200.0, 300.0):
         state = ask(state, False, True, at)
     assert state.boiler is True
-    assert state.start_lost is True
+    assert state.start_lost is False
 
 
 @pytest.mark.parametrize("delay", [0.0, 60.0], ids=["delay-0", "delay-60"])
@@ -1694,11 +1704,15 @@ def test_a_pump_stop_before_with_or_after_the_switching_off(offset: int) -> None
         assert trace.verdicts[offset + 59] == (False, OVERRUN_R)
         assert trace.verdicts[offset + 60] == (True, STOPPED_R)
     else:
-        # at one instant: both orders are "off, the water still heats" at that instant
-        assert trace.verdicts[0] == (False, OVERRUN_R)
+        # at one instant the heat has not ended yet, and it has ended long after (by the pump or
+        # by the minutes: which, the order decides)
+        assert trace.verdicts[0][0] is False
+        assert trace.verdicts[999][0] is True
 
 
-def test_a_pump_stop_and_the_switching_off_at_one_instant_agree_at_that_instant() -> None:
+def test_a_pump_stop_and_the_switching_off_at_one_instant_end_in_the_same_on_or_off() -> None:
+    """Plan K §9: for the two orders of the two events at one instant only the final on or off is
+    the same; the reason and the moment are the tables'."""
     pump_first = run(
         [p(-100, Pump.RUNNING), q(-50, T, T), p(0, Pump.STOPPED), q(0, F, T)],
         OVERRUN,
@@ -1711,9 +1725,10 @@ def test_a_pump_stop_and_the_switching_off_at_one_instant_agree_at_that_instant(
         1000,
         every_second=True,
     )
-    assert pump_first.verdicts[0] == stop_first.verdicts[0] == (False, OVERRUN_R)
-    # after it, each order follows the table: the pump that had stopped before the stop leaves the
-    # minutes; the pump seen running at the stop decides
+    assert pump_first.verdicts[0][0] is stop_first.verdicts[0][0] is False
+    assert pump_first.verdicts[1000][0] is stop_first.verdicts[1000][0] is True
+    # each order follows the table: the pump that had stopped before the stop leaves the minutes;
+    # the pump seen running at the stop decides
     assert pump_first.verdicts[300] == (True, MINUTES)
     assert stop_first.verdicts[60] == (True, STOPPED_R)
 
