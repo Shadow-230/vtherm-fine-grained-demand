@@ -4,8 +4,7 @@ Plain file reads, no Home Assistant, a few seconds long. Every check is a functi
 root folder and returns findings (file, line, message), so the same check runs on the real
 repository and on made-up document trees that hold the fault it looks for.
 
-The checks (their numbers are Smart Boiler's; its checks 3, 4 and 6 are about documents this
-repository has not, so they are not here):
+The checks (numbered; 3, 4 and 6 are not used here):
 
 1. every internal link and anchor of every tracked Markdown file resolves: Markdown links and
    pictures, the ``src`` and ``href`` of ``<img>`` and ``<a>``, and the full GitHub addresses of
@@ -40,7 +39,7 @@ LANGUAGES = ("en", "pl")
 LINK_ALLOW_LIST: Mapping[tuple[str, str], str] = {}
 
 # Documents outside docs/ that are current too. CLAUDE.md and the changelog are not among them.
-# CONTRIBUTING.md is English only, as in Smart Boiler.
+# CONTRIBUTING.md is English only.
 TOP_LEVEL_CURRENT = ("README.md", "README.pl.md", "CONTRIBUTING.md")
 
 # The folder of a language where history lives (the plans): not current, with no twin.
@@ -568,8 +567,8 @@ def test_the_checks_read_the_real_repository_and_do_not_pass_for_want_of_input()
         "README.md",
         "README.pl.md",
         "CONTRIBUTING.md",
-        "docs/en/user-guide.md",
-        "docs/pl/user-guide.md",
+        "docs/en/user-guide/user-guide.md",
+        "docs/pl/user-guide/user-guide.md",
     ):
         assert expected in current, expected
     # history, the rules and the changelog are not current documents
@@ -581,7 +580,7 @@ def test_the_checks_read_the_real_repository_and_do_not_pass_for_want_of_input()
     # the pairs the twins check compares are really there, on both sides
     pairs = twin_pairs(tree)
     assert ("README.md", "README.pl.md") in pairs
-    assert ("docs/en/user-guide.md", "docs/pl/user-guide.md") in pairs
+    assert ("docs/en/user-guide/user-guide.md", "docs/pl/user-guide/user-guide.md") in pairs
     for en_path, pl_path in pairs:
         assert en_path in tree.file_set, en_path
         assert pl_path in tree.file_set, pl_path
@@ -1018,7 +1017,7 @@ def test_a_github_address_of_another_repository_with_the_same_owner_is_not_follo
     root = build(tmp_path)
     _readme(
         root,
-        "[a](https://github.com/Shadow-230/vtherm-smart-boiler/blob/main/docs/gone.md)",
+        "[a](https://github.com/Shadow-230/another-repository/blob/main/docs/gone.md)",
         "[b](https://github.com.example.invalid/Shadow-230/vtherm-fine-grained-demand/blob/main/x.md)",
     )
     assert check_links(root) == []
