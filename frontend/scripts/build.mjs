@@ -1,5 +1,5 @@
-// `npm run build`: the module the plugin serves to the VTherm Dashboard (vite.config.ts), then
-// THIRD_PARTY_LICENSES.txt beside it: each npm package bundled into it, with its license and,
+// `npm run build`: the modules the plugin serves (vite.config.ts), each whole in one file, then
+// THIRD_PARTY_LICENSES.txt beside them: each npm package bundled into them, with its license and,
 // where it has one, its NOTICE (Apache-2.0, 4(d)).
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
@@ -11,10 +11,19 @@ const outDir = resolve(root, "../custom_components/vtherm_fine_grained_demand/fr
 const LICENSE_FILES = ["LICENSE", "LICENSE.md", "LICENSE.txt", "license"];
 const NOTICE_FILES = ["NOTICE", "NOTICE.md", "NOTICE.txt"];
 
-const result = await build({ root, configFile: join(root, "vite.config.ts") });
-const outputs = (Array.isArray(result) ? result : [result]).flatMap((one) => one.output);
+/** The entry of each module and the file it becomes: the VTherm Dashboard's, and the cards'. */
+const MODULES = [
+  ["src/dashboard.ts", "vtherm-fine-grained-demand-dashboard.js"],
+  ["src/cards.ts", "vtherm-fine-grained-demand-cards.js"],
+];
+const outputs = [];
+for (const [entry, file] of MODULES) {
+  const lib = { entry: join(root, entry), formats: ["es"], fileName: () => file };
+  const result = await build({ root, configFile: join(root, "vite.config.ts"), build: { lib } });
+  outputs.push(...(Array.isArray(result) ? result : [result]).flatMap((one) => one.output));
+}
 
-/** Each npm package bundled into the module, by name, with its folder. */
+/** Each npm package bundled into the modules, by name, with its folder. */
 const marker = `${sep}node_modules${sep}`;
 const packages = new Map();
 for (const chunk of outputs) {
@@ -42,5 +51,5 @@ const sections = [...packages.keys()].sort().map((name) => {
 });
 writeFileSync(
   join(outDir, "THIRD_PARTY_LICENSES.txt"),
-  `The VTherm Dashboard module bundles these packages.\n\n${sections.join(`\n${"-".repeat(72)}\n\n`)}`,
+  `The VTherm Dashboard module and the cards module bundle these packages.\n\n${sections.join(`\n${"-".repeat(72)}\n\n`)}`,
 );

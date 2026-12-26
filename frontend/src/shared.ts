@@ -1,21 +1,39 @@
 // What the plugin's elements and wording share: the language of the texts, the translating
 // function, and numbers and times in the language's own form. Pure, apart from reading the
-// translation catalogs; nothing here draws.
+// translation catalogs (`catalogs.ts`); nothing here draws. No part of the dashboard's SDK is a
+// value here (only types): the cards' module imports this file too.
 import type { Hass, TranslationParams } from "@vtherm/dashboard-sdk";
-import { translations } from "./texts";
+import { resolveText } from "./catalogs";
 
-/** The translating function of `texts.ts` (`t`), or a stand-in with the same shape. */
+/** The translating function of the catalogs, or a stand-in with the same shape. */
 export type Translate = (key: string, params?: TranslationParams) => string;
+
+/** Where the language comes from when neither Home Assistant nor the element names one, and what
+ * reads the texts: English and the plugin's own reader (`catalogs.ts`), unless the dashboard's
+ * module says otherwise (`useDashboardTexts`). */
+let fallbackLanguage: () => string = () => "en";
+let resolver: (language: string, key: string, params?: TranslationParams) => string = resolveText;
+
+/** What the dashboard's module sets, so that its elements read their texts through the dashboard's own
+ * catalogs (the SDK's reader, which records a missing text) and fall back to the language the
+ * dashboard last gave them. The cards' module never calls it. */
+export function useDashboardTexts(texts: {
+  readonly language: string;
+  resolve(language: string, key: string, params?: TranslationParams): string;
+}): void {
+  fallbackLanguage = () => texts.language;
+  resolver = (language, key, params) => texts.resolve(language, key, params);
+}
 
 /** The texts in the user's language. The one of Home Assistant's profile comes first: the
  * dashboard's `language` property is only one it has texts in itself (English for a Polish user of
- * 0.5.2, seen in the browser test). Then that property, then the one last given to the catalogs. */
+ * 0.5.2, seen in the browser test). Then that property, then the fallback. */
 export function languageOf(language: string | undefined, hass: Hass | undefined): string {
-  return hass?.language || language || translations.language;
+  return hass?.language || language || fallbackLanguage();
 }
 
 export function translate(language: string): Translate {
-  return (key, params) => translations.resolve(language, key, params);
+  return (key, params) => resolver(language, key, params);
 }
 
 /** A language tag `Intl` accepts, else English: a tag it refuses must not stop an element drawing. */

@@ -252,6 +252,33 @@
         "unknown": "brak danych ({range})"
       }
     },
+    "cards": {
+      "boiler": {
+        "title": "Fine-Grained Demand: kocioł",
+        "description": "Czy wtyczka prosi o ciepło i dlaczego, głosy stref i to, które strefy się liczą."
+      },
+      "chart": {
+        "title": "Fine-Grained Demand: wykres",
+        "description": "Głosy, każda strefa i wezwanie kotła z ostatniej godziny, 6 godzin lub doby."
+      },
+      "zones": {
+        "title": "Fine-Grained Demand: strefy",
+        "description": "Każda strefa: czy i dlaczego prosi o ciepło, jej temperatura i temperatura zadana.",
+        "none_on": "Żadna strefa nie jest włączona"
+      },
+      "form": {
+        "title": "Tytuł",
+        "title_help": "Zostaw puste, a karta będzie miała swój zwykły tytuł.",
+        "hours": "Ile ostatnich godzin pokazać po otwarciu",
+        "hide_off": "Ukryj wyłączone strefy"
+      },
+      "error": {
+        "config": "Nie da się użyć ustawień karty.",
+        "title": "Tytuł musi być tekstem.",
+        "hours": "Liczba godzin musi wynosić 1, 6 albo 24.",
+        "hide_off": "„Ukryj wyłączone strefy” musi być włączone albo wyłączone."
+      }
+    },
     "settings": {
       "advanced": "Pokaż ustawienia zaawansowane",
       "unauthorized": "Ustawienia mogą zmieniać tylko administratorzy.",

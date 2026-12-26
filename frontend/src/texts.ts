@@ -1,35 +1,18 @@
-// The widgets' texts (plan H §6.3). The catalogs are made of three parts, each in English and
-// Polish: the plugin's own entity texts (`entity`: the rules, the problems), its repairs' titles
-// (`issues`), both read from the plugin's translations so a rule or a repair is worded in one place
-// only, and the widgets' own sentences (`dashboard`, `frontend/translations`). The dashboard takes
-// flat keys ("dashboard.house.title"); the files nest them. Only these sections are imported, so the
-// module carries none of the plugin's other texts.
-import { defineTranslations, type Catalog } from "@vtherm/dashboard-sdk";
-import { entity as entityEn, issues as issuesEn } from "../../custom_components/vtherm_fine_grained_demand/translations/en.json";
-import { entity as entityPl, issues as issuesPl } from "../../custom_components/vtherm_fine_grained_demand/translations/pl.json";
-import { dashboard as dashboardEn } from "../translations/en.json";
-import { dashboard as dashboardPl } from "../translations/pl.json";
+// The widgets' texts for the dashboard (plan H §6.3): the catalogs of `catalogs.ts` (the plugin's
+// entity texts, its repairs' titles, the widgets' own sentences, each in English and Polish) given to
+// the dashboard's SDK, which takes flat keys ("dashboard.house.title"). Only the dashboard's module
+// imports this file; the cards' module reads the catalogs through `catalogs.ts` and carries none
+// of the SDK.
+import { defineTranslations } from "@vtherm/dashboard-sdk";
+import { ENGLISH, LANGUAGES, OTHERS, catalogOf } from "./catalogs";
+import { useDashboardTexts } from "./shared";
 
-interface Section {
-  readonly [key: string]: string | Section;
-}
+export { LANGUAGES, catalogOf };
 
-/** A nested section as the dashboard's flat catalog: `{house: {title}}` → `{"house.title"}`. */
-export function catalogOf(section: Section, prefix = ""): Catalog {
-  const catalog: Record<string, string> = {};
-  for (const [name, value] of Object.entries(section)) {
-    if (typeof value === "string") catalog[`${prefix}${name}`] = value;
-    else Object.assign(catalog, catalogOf(value, `${prefix}${name}.`));
-  }
-  return catalog;
-}
+export const translations = defineTranslations(ENGLISH, { pl: OTHERS.pl });
 
-/** The languages of the plugin's texts besides English: each complete. */
-export const LANGUAGES = ["pl"] as const;
-
-export const translations = defineTranslations(
-  catalogOf({ entity: entityEn, issues: issuesEn, dashboard: dashboardEn }),
-  { pl: catalogOf({ entity: entityPl, issues: issuesPl, dashboard: dashboardPl }) },
-);
+// The widgets read their texts through these catalogs (the SDK's reader, which records a missing
+// text), and fall back to the language the dashboard last gave them.
+useDashboardTexts(translations);
 
 export const { t } = translations;

@@ -73,9 +73,13 @@ const BAR_MIDDLE = 18;
 /** The narrowest a stretch is drawn, and the narrowest that holds the words "no data". */
 const LEAST_MARK = 1.5;
 const LEAST_WORDS = 90;
+/** Under this width the chart has fewer hour marks and is lower. */
+const SLIM_WIDTH = 480;
 /** The room the start limit's words need, in pixels. */
 const LIMIT_WORDS = 170;
 const AXIS_HEIGHT = 22;
+/** The width of a character of the time axis, at most on average. */
+const AXIS_CHAR = 7;
 const PLOT_TOP = 8;
 const PLOT_BOTTOM = 8;
 /** The cursor's steps with the arrow keys and with Page Up and Page Down, seconds, for a window up to so long. */
@@ -403,7 +407,7 @@ export class HistoryChart extends LitElement {
     compact: { attribute: false },
     width: { state: true },
     cursor: { state: true },
-    range: { state: true },
+    hours: { attribute: false },
   };
 
   declare history: HistoryView | null;
@@ -417,8 +421,10 @@ export class HistoryChart extends LitElement {
   /** Only the votes, the call and the time axis, over the hours shown first: a picture for a widget, with
    * nothing to choose. */
   declare compact: boolean;
-  /** The hours on show. */
-  private declare range: number;
+  /** The hours on show: 1, 6 or 24, and 6 where not given. It is where the chart opens (the card's
+   * setting), and the reader's own choice with the buttons writes it too. A value that is none of
+   * those is read as 6. */
+  declare hours: number;
   /** The whole record: the words of a moment read it. */
   private whole: HistoryModel | null = null;
   /** The part of it on show: what is drawn. */
@@ -440,7 +446,12 @@ export class HistoryChart extends LitElement {
     this.compact = false;
     this.width = DEFAULT_WIDTH;
     this.cursor = null;
-    this.range = FIRST_RANGE;
+    this.hours = FIRST_RANGE;
+  }
+
+  /** The hours on show: `hours` where it is one of the choices, else the first. */
+  private get range(): number {
+    return RANGES.includes(this.hours) ? this.hours : FIRST_RANGE;
   }
 
   connectedCallback(): void {
@@ -463,17 +474,23 @@ export class HistoryChart extends LitElement {
   }
 
   protected willUpdate(changed: PropertyValues): void {
+    this.hours = this.range; // anything but a choice is the first one
     const anew = changed.has("history") && this.history !== this.modelFor;
     if (anew) {
       this.modelFor = this.history;
       this.whole = this.history === null ? null : modelOf(this.history);
     }
-    if (anew || changed.has("range")) this.model = this.whole === null ? null : windowOf(this.whole, this.range);
+    if (anew || changed.has("hours")) this.model = this.whole === null ? null : windowOf(this.whole, this.range);
     // A moment that is no longer on show has no cursor.
     if (this.cursor !== null && this.model !== null && this.cursor < this.model.from) this.cursor = null;
   }
 
   // ----------------------------------------------------------------------------------- the cursor
+
+  /** Little room: the dashboard says so, or the chart stands in a narrow column or card. */
+  private get slim(): boolean {
+    return this.narrow || this.width < SLIM_WIDTH;
+  }
 
   private get plotWidth(): number {
     return this.width - PAD_LEFT - PAD_RIGHT;
@@ -535,7 +552,7 @@ export class HistoryChart extends LitElement {
   }
 
   private ticks(model: HistoryModel): { at: number; label: string }[] {
-    return ticksOf(model.from, model.to, tickStep(model.from, model.to, this.narrow ? 4 : 6), this.language);
+    return ticksOf(model.from, model.to, tickStep(model.from, model.to, this.slim ? 4 : 6), this.language);
   }
 
   /** A stretch without data: an even pale ground, with its words where they fit. */
@@ -555,7 +572,7 @@ export class HistoryChart extends LitElement {
 
   /** The votes, the two limits as they were, and who decided. */
   private votesChart(model: HistoryModel, t: ReturnType<typeof translate>): TemplateResult {
-    const height = this.compact ? VOTES_HEIGHT_COMPACT : this.narrow ? VOTES_HEIGHT_NARROW : VOTES_HEIGHT;
+    const height = this.compact ? VOTES_HEIGHT_COMPACT : this.slim ? VOTES_HEIGHT_NARROW : VOTES_HEIGHT;
     const top = PLOT_TOP;
     const bottom = height - PLOT_BOTTOM;
     // What does not depend on the cursor is drawn once per record, width, layout and language.
@@ -735,7 +752,9 @@ export class HistoryChart extends LitElement {
   private axis(model: HistoryModel, edge: string): TemplateResult {
     const right = this.width - PAD_RIGHT;
     return this.cached(`axis|${edge}`, () => {
-      const ticks = this.ticks(model).filter((tick) => this.x(tick.at) < right - 44);
+      // A mark too near the edge's own words is left out: half its width, theirs and a space between.
+      const room = (label: string): number => Math.max(44, (label.length / 2 + edge.length) * AXIS_CHAR + 8);
+      const ticks = this.ticks(model).filter((tick) => this.x(tick.at) < right - room(tick.label));
       return html`<svg width=${this.width} height=${AXIS_HEIGHT} viewBox="0 0 ${this.width} ${AXIS_HEIGHT}" aria-hidden="true">
         ${ticks.map(
           (tick) => svg`<text class="axis-text" x=${px(this.x(tick.at))} y="14" text-anchor="middle">${tick.label}</text>`,
@@ -793,7 +812,7 @@ export class HistoryChart extends LitElement {
     return html`<div class="ranges" role="group" aria-label=${t("dashboard.chart.range")}>
       ${RANGES.map(
         (hours) =>
-          html`<button type="button" aria-pressed=${this.range === hours ? "true" : "false"} @click=${() => (this.range = hours)}>
+          html`<button type="button" aria-pressed=${this.range === hours ? "true" : "false"} @click=${() => (this.hours = hours)}>
             ${t("dashboard.chart.duration.hours", { h: formatted(hours, this.language, 0) })}
           </button>`,
       )}
