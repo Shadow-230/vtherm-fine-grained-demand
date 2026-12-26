@@ -9,6 +9,8 @@ import { createFakeHost, type FakeHost } from "@vtherm/dashboard-sdk/testing";
 export const VT_BOILER = "core_central_boiler.widget.boiler";
 export const VT_POWER = "core_central_boiler.widget.boiler_power";
 export const VT_THERMOSTAT = "core_central_boiler.widget.thermostat";
+/** The dashboard's own summary tile ("Thermostats": counts and alerts), of its `core` plugin. */
+export const VT_SUMMARY = "core.widget.summary";
 
 const empty = defineTranslations({});
 
@@ -24,7 +26,11 @@ export function natives(central: Central = { boiler: true }): UiPluginDefinition
       id: "core",
       translations: empty,
       contributions: {
-        global_widget: [{ id: "core.widget.central_mode", component: "x-central-mode", placement: { first: true } }],
+        global_widget: [
+          { id: "core.widget.central_mode", component: "x-central-mode", placement: { first: true } },
+          // Always shown (it needs no central boiler); a stand-in, its real place is the dashboard's.
+          { id: VT_SUMMARY, component: "x-summary", size: { columns: 1, rows: 2 }, placement: { after: "core.widget.central_mode" } },
+        ],
         thermostat_widget: [{ id: "core.widget.state", component: "x-state", placement: { first: true } }],
       },
     },
@@ -33,7 +39,7 @@ export function natives(central: Central = { boiler: true }): UiPluginDefinition
       translations: empty,
       contributions: {
         global_widget: [
-          { id: VT_BOILER, component: "x-boiler", size: { columns: 1, rows: 2 }, placement: { after: "core.widget.central_mode" }, visible },
+          { id: VT_BOILER, component: "x-boiler", size: { columns: 1, rows: 2 }, placement: { after: VT_SUMMARY }, visible },
           { id: VT_POWER, component: "x-boiler-power", size: { columns: 2, rows: 2 }, placement: { after: VT_BOILER }, visible },
         ],
         thermostat_widget: [

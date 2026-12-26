@@ -5,6 +5,7 @@
   with this page). The query:
     ?case=asking|no_answer|not_counted|many|not_running   what the plugin answers (dashboard-host.js)
     ?lang=en|pl   the profile's language          ?dark=1   the dark theme
+    ?plugin=absent   the plugin is not declared to the dashboard (the dashboard's own tiles come back)
   Generic sample values only — no real installation.
 -->
 <html lang="en">
@@ -40,7 +41,7 @@
   const lang = query.get("lang") || "en";
   document.documentElement.lang = lang;
   const { mount } = await import("/e2e/dashboard-host.js");
-  await mount({ lang, dark: Boolean(query.get("dark")), caseName: query.get("case") || "asking" });
+  await mount({ lang, dark: Boolean(query.get("dark")), caseName: query.get("case") || "asking", withoutPlugin: query.get("plugin") === "absent" });
 </script>
 </body>
 </html>
