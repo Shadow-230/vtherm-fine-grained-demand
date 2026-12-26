@@ -155,7 +155,8 @@
     },
     "tab": {
       "title": "Fine-Grained Demand",
-      "overview": "Overview"
+      "overview": "Overview",
+      "settings": "Settings"
     },
     "overview": {
       "now": "Now",
@@ -227,6 +228,37 @@
         "power": "Power {power} W ({range})",
         "power_unknown": "Power: no data ({range})"
       }
+    },
+    "settings": {
+      "advanced": "Show advanced settings",
+      "unauthorized": "Only administrators can change these settings.",
+      "unreadable": "The settings cannot be read now.",
+      "retry": "Try again",
+      "save": "Save",
+      "saving": "Saving…",
+      "undo": "Undo",
+      "unsaved": "Unsaved changes are lost when you leave this page.",
+      "saved": "Saved.",
+      "page_refused": "Nothing was saved. Fix the marked settings and save again.",
+      "page_error": "Nothing was saved: this page could not be saved. Try again.",
+      "save_failed": "The settings could not be saved. Nothing was marked as saved; try again.",
+      "reread_failed": "The settings could not be read again. What you see is as it was.",
+      "not_a_number": "This is not a number. Write digits, with a comma or a point for the decimals.",
+      "empty": "Enter a value.",
+      "optional": "optional",
+      "read_only": "This setting cannot be changed here.",
+      "empty_value": "empty",
+      "on": "on",
+      "off": "off",
+      "changed": "The settings were changed elsewhere in the meantime. Nothing was saved. They have been read again, so enter your changes again.",
+      "bad_page": "This page of settings is no longer offered. The settings have been read again.",
+      "lost": "What you had typed and not saved:",
+      "lost_item": "{page}: {name}: {value}",
+      "hidden": "Values you typed in settings that are hidden now are kept until you leave this page. They are saved only if you show the advanced settings again and save:",
+      "restore_title": "Undo your changes in the advanced settings?",
+      "restore_text": "Saving this page now sets the advanced settings back to their defaults. It cannot be undone.",
+      "restore_confirm": "Restore defaults",
+      "restore_cancel": "Do not restore"
     }
   }
 }

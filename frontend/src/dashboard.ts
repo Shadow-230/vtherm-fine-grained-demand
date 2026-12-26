@@ -11,6 +11,7 @@
 // overview of the last 24 hours (`tab.ts`, `overview.ts`, `chart.ts`).
 import { registerUiPlugin, type UiPluginDefinition } from "@vtherm/dashboard-sdk";
 import { defineOverview } from "./overview";
+import { defineSettings } from "./settings";
 import { tabContributions } from "./tab";
 import { translations } from "./texts";
 import { HOUSE_TAG, HouseWidget, ZONE_TAG, ZoneWidget } from "./widgets";
@@ -62,7 +63,7 @@ export const definition = {
         placement: { replace: VT_THERMOSTAT_ID },
       },
     ],
-    // The plugin's own tab, "Fine-Grained Demand", with its page "Overview" (`tab.ts`).
+    // The plugin's own tab, "Fine-Grained Demand", with its pages "Overview" and "Settings" (`tab.ts`).
     ...tabContributions,
   },
 } satisfies UiPluginDefinition;
@@ -73,6 +74,7 @@ export function defineElements(): void {
   if (!customElements.get(ZONE_TAG)) customElements.define(ZONE_TAG, ZoneWidget);
   if (!customElements.get(ZONES_TAG)) customElements.define(ZONES_TAG, ZonesTile);
   defineOverview();
+  defineSettings();
 }
 
 defineElements();
