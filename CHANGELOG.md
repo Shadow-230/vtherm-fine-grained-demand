@@ -36,7 +36,7 @@ All notable changes to this project are documented here. The format follows
   against Versatile Thermostat's thresholds on several model houses.
 - HACS installs a release's zip file, `vtherm_fine_grained_demand.zip`, not the branch's files.
 - The mark: icons and logos for Home Assistant and HACS, light and dark, and the README banner.
-- The documentation, in English and Polish: a README with what the plugin does, what it needs, how
-  it looks and where it stands; a user guide, from the prerequisites and a quick start to
-  troubleshooting and removal; a map of every document; and a board of what is done, in work and
-  to do.
+- The documentation, in English and Polish: a README with what the plugin does, what it needs, how it
+  looks and where it stands; a user guide in sixteen chapters, from the prerequisites and a quick
+  start to troubleshooting and removal; a technical document on how the plugin is built; a map of
+  every document; and a board of what is done, in work and to do.

@@ -149,12 +149,12 @@ Co zostaje po stronie innych:
 Każda strefa, której brakuje ciepła, ma **głos**. Zimna strefa ma jeden głos, trochę zimna pół głosu.
 Wtyczka dodaje głosy stref, które są naprawdę otwarte, i uruchamia kocioł od jednego głosu. Jedna
 zimna strefa uruchamia więc kocioł, dwie trochę zimne też, a jedna trochę zimna sama nie. Wszystko to
-można zmienić w ustawieniach ([12](#12-opcje-i-ryzyko)); ich formularze pokazują wartości domyślne.
+można zmienić w ustawieniach; wartości domyślne są w [12](#12-opcje-i-ryzyko).
 
 **Co daje strefie cały głos**
 
-- **Jest za zimna zbyt długo.** Strefie brakuje trochę do nastawy i minął czas, który ustawiasz w
-  „Kiedy grzać”. Nie ma znaczenia, co mówi jej regulator.
+- **Jest za zimna zbyt długo.** Strefie od 5 minut brakuje do nastawy 0,3 °C lub więcej, chyba że w
+  „Kiedy grzać” ustawisz inne wartości. Nie ma znaczenia, co mówi jej regulator.
 - **Jest bardzo zimna.** Strefa, której przez 2 minuty brakuje 2 °C lub więcej, dłużej nie czeka.
 - **Jej regulator chce prawie pełnej mocy.** Regulator to część VT, która ustala, jak mocno strefa
   grzeje, od 0 do 100 %. Od 95 % strefa prosi od razu. Ten powód można wyłączyć. Potrzebuje on
@@ -162,11 +162,11 @@ można zmienić w ustawieniach ([12](#12-opcje-i-ryzyko)); ich formularze pokazu
 
 **Co daje strefie pół głosu**
 
-- **Jest trochę zimna.** Strefie przez 2 minuty brakuje niewiele. Ten powód można wyłączyć.
+- **Jest trochę zimna.** Strefie przez 2 minuty brakuje, domyślnie, 0,25 °C lub więcej. Ten powód można wyłączyć.
 - **Grzeje słabo, ale stale.** Ten powód jest wyłączony, dopóki go nie włączysz.
 
 **Kiedy strefa przestaje prosić.** Strefa, która już prosi, prosi aż do nastawy, bez względu na powód.
-W ustawieniach wybierasz, jak blisko nastawy to już „osiągnięta”. Gdy zawór strefy się zamknie, jej
+Domyślnie nastawa jest osiągnięta, gdy brakuje mniej niż 0,05 °C. Gdy zawór strefy się zamknie, jej
 głos od razu przestaje się liczyć.
 
 **Liczą się tylko otwarte strefy.** Strefa liczy się dopiero wtedy, gdy VT zgłasza jej zawór lub
@@ -250,8 +250,10 @@ wymagać dłuższego z tych cykli.
 
 **Dwa opóźnienia się sumują.** VT ma własne opóźnienie przed startem kotła (opóźnienie aktywacji w
 konfiguracji centralnej). Dochodzi ono do czasu wtyczki, a faza „włączony” musi przetrwać oba razem.
-Wtyczka sama czeka na zawory, więc opóźnienie w VT możesz ustawić na 0. Wtedy, gdy wtyczka nie działa,
-VT uruchamia kocioł bez opóźnienia. Naprawa podaje obie wartości.
+Wtyczka sama czeka na zawory, więc gdy VT już pyta wtyczkę, opóźnienie w VT możesz ustawić na 0. Wtedy,
+gdy wtyczka nie działa, VT uruchamia kocioł bez opóźnienia. Naprawa podaje obie wartości; pojawia się
+tylko wtedy, gdy VT słucha wtyczki. Tam, gdzie decydują własne progi VT, zostaw opóźnienie VT bez zmian:
+to wtedy jedyne czekanie na zawory.
 
 Jeśli strefa prosi o ciepło, ale nie jest otwarta dość długo, sprawdź też próg otwarcia jej zaworu
 w VT. Naprawa „Strefa ... prosi o ciepło, ale jej zawór lub przekaźnik działa za krótko” wskazuje
@@ -277,8 +279,8 @@ dłużej niż zwykle.
 ### 4.5 W VTherm Dashboard
 
 Jeśli używasz VTherm Dashboard (wersja 0.5.2 lub nowsza, poniżej 1.0), wtyczka dodaje do niego swoje
-kafelki i własną zakładkę. Dashboard jest opcjonalny: ogrzewanie nigdy od niego nie zależy. To, co
-wtyczka w nim dodaje, tylko pokazuje; niczego nie zmienia.
+kafelki i własną zakładkę. Dashboard jest opcjonalny: ogrzewanie nigdy od niego nie zależy. Kafelki
+i strona „Podgląd” tylko pokazują; strona „Ustawienia” zmienia ustawienia wtyczki.
 
 **Na stronie przeglądu dashboardu**
 
@@ -293,9 +295,15 @@ wtyczka w nim dodaje, tylko pokazuje; niczego nie zmienia.
 **Na każdym termostacie** jeden kafelek mówi, czy ta strefa prosi o ciepło i dlaczego: jak mocno grzeje,
 ile brakuje jej do nastawy i od jakiej wartości prosi.
 
-**Zakładka „Fine-Grained Demand”** ma stronę „Podgląd”: odpowiedź teraz, wskaźnik głosów z miejscem, od
-którego rusza kocioł, wykres ostatnich 24 godzin (głosy, każda strefa, wezwanie kotła przez wtyczkę i
+**Zakładka „Fine-Grained Demand”** ma dwie strony. „Podgląd” pokazuje odpowiedź teraz, wskaźnik głosów
+z miejscem, od którego rusza kocioł, wykres ostatnich 24 godzin (głosy, każda strefa, wezwanie kotła przez wtyczkę i
 moc, gdy jest używana) oraz listę stref z powodem każdej. Wykres pokazuje wezwanie, nie płomień.
+
+„Ustawienia” to te same ustawienia co w opcjach wtyczki ([12](#12-opcje-i-ryzyko)), tylko dla
+administratorów. Każdą stronę zapisuje jej własny przycisk „Zapisz” i działa ona od razu. Gdy jakiejś
+wartości nie da się użyć, nic się nie zapisuje, a strona mówi, której i dlaczego. Gdy ustawienia
+zmieniono w międzyczasie gdzie indziej, też nic się nie zapisuje: strona odczytuje je jeszcze raz i
+wymienia to, co było wpisane.
 
 Kafelki **zastępują** trzy kafelki kotła z VT (kocioł, moc kotła i kafelek kotła na termostacie),
 dopóki wtyczka jest skonfigurowana. Gdy decydują progi VT, kafelek domu mówi o tym i je podaje.
@@ -398,7 +406,7 @@ samej przyczyny.
   temperaturze stref, które wymienia, i przyjmuje 60 minut. Wpisz zwłokę trybu bezpiecznego w
   ustawieniach zaawansowanych VT, centralnych albo strefy.
 - „Opóźnienia startu kotła się sumują”: opóźnienie aktywacji w VT i czas wtyczki na otwarcie zaworu są
-  oba większe od zera ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)). Ustaw opóźnienie w
+  oba większe od zera, a VT słucha wtyczki ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)). Ustaw opóźnienie w
   VT na 0 albo zignoruj naprawę, jeśli chcesz obu.
 - „Oba progi Versatile Thermostat są wyłączone”: patrz [Bezpieczeństwo](#6-bezpieczeństwo-kto-kiedy-decyduje). Otwórz
   naprawę i potwierdź „Ustaw liczbę aktywnych urządzeń”: liczba będzie wtedy równa jeden.
@@ -598,6 +606,7 @@ jego kocioł centralny, czy VT pyta wtyczkę, jego progi i liczone strefy.
   ostatni wiersz to zawsze „Zapisz i zakończ”.
 - Nic nie jest zapisywane, dopóki nie wybierzesz tego ostatniego wiersza. Zamknięcie okna porzuca
   zmiany.
+- Te same ustawienia są w VTherm Dashboard, w zakładce wtyczki ([4.5](#45-w-vtherm-dashboard)).
 - Zapisane ustawienia działają od razu. Nic się nie restartuje, a zapis nie wyłącza kotła.
 - Zapisywane są tylko wartości, które zmienisz. Pozostałe idą za domyślnymi wtyczki.
 - Temperatury są w jednostce Twojego Home Assistanta, °C albo °F.
@@ -615,11 +624,11 @@ przepadają.
 
 ### 12.2 Kiedy grzać
 
-| Ustawienie | Co robi | Czym grozi zła wartość |
-|---|---|---|
-| „O ile strefa może być poniżej nastawy” | Od takiej różnicy wtyczka zaczyna liczyć czas | Za mała: kocioł często rusza. Za duża: strefa pozostaje chłodna |
-| „Jak długo czekać, zanim wezwie kocioł” | Tyle minut strefa może być za zimna, potem prosi | Za krótko: więcej startów. Za długo: strefa czeka w chłodzie |
-| „Uznaj nastawę za osiągniętą, gdy brakuje mniej niż” (poziom zaawansowany) | Kiedy strefa, która prosi, przestaje; 0 znaczy dokładnie na nastawie | Za mała: kocioł może pracować dłużej. Za duża: strefy kończą trochę chłodne |
+| Ustawienie | Domyślnie | Co robi | Czym grozi zła wartość |
+|---|---|---|---|
+| „O ile strefa może być poniżej nastawy” | 0,3 °C | Od takiej różnicy wtyczka zaczyna liczyć czas | Za mała: kocioł często rusza. Za duża: strefa pozostaje chłodna |
+| „Jak długo czekać, zanim wezwie kocioł” | 5 minut | Tyle minut strefa może być za zimna, potem prosi | Za krótko: więcej startów. Za długo: strefa czeka w chłodzie |
+| „Uznaj nastawę za osiągniętą, gdy brakuje mniej niż” (poziom zaawansowany) | 0,05 °C | Kiedy strefa, która prosi, przestaje; 0 znaczy dokładnie na nastawie | Za mała: kocioł może pracować dłużej. Za duża: strefy kończą trochę chłodne |
 
 Pierwsze dwa działają razem. Strefa, której brakuje 2 °C lub więcej, czeka tylko 2 minuty. Jeśli
 wykrywanie okna w VT przeoczy otwarte okno, spadająca temperatura sprawi, że strefa poprosi jak każda
@@ -632,23 +641,23 @@ Zwykle nie trzeba tu nic zmieniać. Ta część jest widoczna na poziomie „Zaa
 
 **„Inne powody grzania”**
 
-| Ustawienie | Co robi | Czym grozi zła wartość |
-|---|---|---|
-| „Reaguj na prośbę regulatora” oraz „Proś od” i „Przestań poniżej” | Strefa, której regulator chce prawie pełnej mocy, prosi od razu | Wyłączone: strefa prosi dopiero, gdy jest za zimna, więc może być chłodniejsza. Niskie „Proś od”: kocioł rusza też dla prawie ciepłych stref |
-| „Licz też słabe, stałe grzanie” i jego dwie granice | Strefa, która grzeje słabo, ale stale, ma pół głosu | Włączone: kocioł rusza częściej |
-| „Licz trochę zimne strefy” i „Trochę zimna od” | Strefa, której brakuje niewiele, ma pół głosu | Wyłączone: taka strefa nie ma głosu, dopóki nie stanie się zimna według „Kiedy grzać” |
-| „Moc”: „Uruchom od” i „Moc: przestań poniżej” | Kocioł rusza też, gdy otwarte, zimne strefy razem potrzebują tyle mocy; puste znaczy wyłączone | Za nisko: kocioł rusza dla małych obciążeń. Puste zatrzymanie to 70 % startu |
-| „Moc”: dwie granice, kiedy moc strefy się liczy | Pomijają moc stref, które są ciepłe | 0 lub mniej: ciepłe strefy też się liczą |
-| „Jak długo zmiana mocy musi trwać” | Krótsze zmiany mocy są pomijane | Za krótko: szybkie starty i zatrzymania. Za długo: wolna reakcja |
-| „Czas na otwarcie zaworu” | Strefa liczy się dopiero, gdy jej zawór jest otwarty albo przekaźnik włączony przez tyle czasu | Za krótko: kocioł rusza, zanim woda może płynąć. Za długo: strefa z przekaźnikiem może nigdy nie uruchomić kotła ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)) |
-| „Jak długo zmiana temperatury musi trwać” | Krótsze zmiany temperatury są pomijane | Za krótko: więcej startów. Za długo: wolna reakcja |
+| Ustawienie | Domyślnie | Co robi | Czym grozi zła wartość |
+|---|---|---|---|
+| „Reaguj na prośbę regulatora” oraz „Proś od” i „Przestań poniżej” | włączone; 95 %; 10 % | Strefa, której regulator chce prawie pełnej mocy, prosi od razu | Wyłączone: strefa prosi dopiero, gdy jest za zimna, więc może być chłodniejsza. Niskie „Proś od”: kocioł rusza też dla prawie ciepłych stref |
+| „Licz też słabe, stałe grzanie” i jego dwie granice | wyłączone; 30 %; 20 % | Strefa, która grzeje słabo, ale stale, ma pół głosu | Włączone: kocioł rusza częściej |
+| „Licz trochę zimne strefy” i „Trochę zimna od” | włączone; 0,25 °C | Strefa, której brakuje niewiele, ma pół głosu | Wyłączone: taka strefa nie ma głosu, dopóki nie stanie się zimna według „Kiedy grzać” |
+| „Moc”: „Uruchom od” i „Moc: przestań poniżej” | puste (wyłączone) | Kocioł rusza też, gdy otwarte, zimne strefy razem potrzebują tyle mocy; puste znaczy wyłączone | Za nisko: kocioł rusza dla małych obciążeń. Puste zatrzymanie to 70 % startu |
+| „Moc”: dwie granice, kiedy moc strefy się liczy | 0,1 °C; 0 °C | Pomijają moc stref, które są ciepłe | Pierwsza równa 0: strefa dokładnie na nastawie też się liczy. Druga poniżej 0: strefa liczy się jeszcze trochę powyżej nastawy |
+| „Jak długo zmiana mocy musi trwać” | 3 minuty | Krótsze zmiany mocy są pomijane | Za krótko: szybkie starty i zatrzymania. Za długo: wolna reakcja |
+| „Czas na otwarcie zaworu” | 3 minuty | Strefa liczy się dopiero, gdy jej zawór jest otwarty albo przekaźnik włączony przez tyle czasu | Za krótko: kocioł rusza, zanim woda może płynąć. Za długo: strefa z przekaźnikiem może nigdy nie uruchomić kotła ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)) |
+| „Jak długo zmiana temperatury musi trwać” | 2 minuty | Krótsze zmiany temperatury są pomijane | Za krótko: więcej startów. Za długo: wolna reakcja |
 
 **„Ile głosów uruchamia kocioł”**
 
-| Ustawienie | Co robi | Czym grozi zła wartość |
-|---|---|---|
-| „Uruchom kocioł od” | Od tylu głosów kocioł rusza; 1 znaczy, że wystarczy jedna zimna strefa | **Więcej niż 1: jedna zimna strefa może w ogóle nie dostać ciepła, nawet bardzo zimna.** Powyżej 2 nawet strefa z „Małe strefy” |
-| „Grzej dalej powyżej” | Kocioł grzeje, dopóki głosów jest więcej; 0 znaczy, że dopóki prosi choć jedna strefa, która się liczy | Więcej niż 0: kocioł staje, gdy jakaś strefa jeszcze prosi |
+| Ustawienie | Domyślnie | Co robi | Czym grozi zła wartość |
+|---|---|---|---|
+| „Uruchom kocioł od” | 1 głos | Od tylu głosów kocioł rusza; 1 znaczy, że wystarczy jedna zimna strefa | **Więcej niż 1: jedna zimna strefa może w ogóle nie dostać ciepła, nawet bardzo zimna.** Powyżej 2 nawet strefa z „Małe strefy” |
+| „Grzej dalej powyżej” | 0 głosów | Kocioł grzeje, dopóki głosów jest więcej; 0 znaczy, że dopóki prosi choć jedna strefa, która się liczy | Więcej niż 0: kocioł staje, gdy jakaś strefa jeszcze prosi |
 
 **„Małe strefy”**
 
