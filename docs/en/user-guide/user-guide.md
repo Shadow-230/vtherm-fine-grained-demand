@@ -631,7 +631,7 @@ Usually nothing here needs changing. The part is shown at the "Advanced" level a
 | "Also count weak, steady heating" and its two limits | off; 30 %; 20 % | A zone that heats weakly but steadily has half a vote | On: the boiler starts more often |
 | "Count slightly cold zones" and "Slightly cold from" | on; 0.25 °C | A zone only a little short has half a vote | Off: such a zone has no vote until it is cold by "When to heat" |
 | "Power": "Start from" and "Power: stop below" | empty (off) | The boiler also starts when the open, cold zones together need this much power; empty means off | Too low: the boiler starts for small loads. A stop left empty is 70 % of the start |
-| "Power": the two limits of when a zone's power counts | 0.1 °C; 0 °C | Leave out the power of zones that are warm | The first at 0 or less: warm zones count too |
+| "Power": the two limits of when a zone's power counts | 0.1 °C; 0 °C | Leave out the power of zones that are warm | The first at 0: a zone right at its setpoint counts too. The second below 0: a zone counts a little above it |
 | "How long a change of power must last" | 3 minutes | Shorter changes of power are ignored | Too short: starts and stops in quick turns. Too long: a slow reaction |
 | "Time for the valve to open" | 3 minutes | A zone counts only once its valve has been open, or its relay on, for this long | Too short: the boiler starts before the water can flow. Too long: a zone with a relay may never start the boiler ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)) |
 | "How long a change of temperature must last" | 2 minutes | Shorter changes of temperature are ignored | Too short: more starts. Too long: a slow reaction |
