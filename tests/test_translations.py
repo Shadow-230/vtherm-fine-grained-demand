@@ -105,24 +105,45 @@ STEPS_WITH_FIELDS = [
     Step.WHEN,
     Step.ADVANCED_REQUESTS,
     Step.ADVANCED_CALL,
-    Step.ADVANCED_STALE,
 ]
 SHARED_STEPS = [*(step.value for step in STEPS_WITH_FIELDS), "advanced"]
 """The steps both flows have (the main menus differ: ``menu`` against ``init``)."""
 MAIN_MENU = {
-    "config": (
-        "menu",
-        {"general", "general_hidden", "zones", "when", "advanced", "finish", "incomplete"},
-    ),
-    "options": ("init", {"general", "general_hidden", "zones", "when", "advanced", "save"}),
+    "config": ("menu", {"general", "general_hidden", "when", "advanced", "finish", "incomplete"}),
+    "options": ("init", {"general", "general_hidden", "when", "advanced", "save"}),
 }
-SUB_MENU = {"advanced_requests", "advanced_call", "advanced_stale", "back"}
+SUB_MENU = {"advanced_requests", "advanced_call", "zones", "back"}
+"""The Advanced sub-menu (J.4): small zones moved in, the stale page is gone."""
 
 
 def step_fields(step: Step) -> set[str]:
     """The keys a step's form has: the table's, and the two the table does not hold."""
     special = {Step.GENERAL: {LEVEL, RESTORE}, Step.ZONES: {ALONE}}.get(step, set())
     return special | {field.key for field in FIELDS if field.step is step}
+
+
+def step_sections(step: Step) -> dict[str, set[str]]:
+    """The sections a step's form has, each with the keys of its fields (the table's)."""
+    found: dict[str, set[str]] = {}
+    for field in FIELDS:
+        if field.step is step and field.section is not None:
+            found.setdefault(field.section.value, set()).add(field.key)
+    return found
+
+
+def labels_of(node: dict[str, Any]) -> dict[str, str]:
+    """The labels of a step's fields, in its sections or directly in it."""
+    found = dict(node.get("data", {}))
+    for part in node.get("sections", {}).values():
+        found.update(part.get("data", {}))
+    return found
+
+
+def descriptions_of(node: dict[str, Any]) -> dict[str, str]:
+    found = dict(node.get("data_description", {}))
+    for part in node.get("sections", {}).values():
+        found.update(part.get("data_description", {}))
+    return found
 
 
 def text_at(kind: str, *path: str) -> Any:
@@ -146,11 +167,44 @@ def test_the_table_the_texts_are_checked_against_names_every_key_once() -> None:
 def test_a_step_translates_exactly_its_fields(kind: str, step: Step) -> None:
     node = text_at(kind, "step", step.value)
     expected = step_fields(step)
-    assert set(node["data"]) == expected
-    assert set(node["data_description"]) == expected
+    labels, described = labels_of(node), descriptions_of(node)
+    assert set(labels) == expected
+    assert set(described) == expected
     for key in expected:
-        assert node["data"][key].strip(), key
-        assert node["data_description"][key].strip(), key
+        assert labels[key].strip(), key
+        assert described[key].strip(), key
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("step", STEPS_WITH_FIELDS)
+def test_a_step_has_its_sections_and_each_field_stands_in_its_own(kind: str, step: Step) -> None:
+    """J.1: the sections of the table, each with a name and a description; a field is labelled in
+    the section it stands in, never beside it in the step (Home Assistant would not find it)."""
+    node = text_at(kind, "step", step.value)
+    sections = step_sections(step)
+    assert set(node.get("sections", {})) == set(sections)
+    for name, keys in sections.items():
+        part = node["sections"][name]
+        assert part["name"].strip(), name
+        assert part["description"].strip(), name
+        assert set(part["data"]) == keys, name
+        assert set(part["data_description"]) == keys, name
+    outside = step_fields(step) - {key for keys in sections.values() for key in keys}
+    assert set(node.get("data", {})) == outside
+    assert set(node.get("data_description", {})) == outside
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_the_sections_exist_in_every_language(language: str) -> None:
+    """The names and descriptions of the sections are there in each file (key parity does the
+    rest)."""
+    data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
+    for kind in KINDS:
+        for step in STEPS_WITH_FIELDS:
+            for name in step_sections(step):
+                part = data[kind]["step"][step.value]["sections"][name]
+                assert part["name"].strip(), (kind, name)
+                assert part["description"].strip(), (kind, name)
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -251,7 +305,8 @@ def test_the_empty_stops_share_in_the_text_is_the_constant(kind: str, language: 
     percent = round(POWER_OFF_SHARE * 100)
     assert percent == POWER_OFF_SHARE * 100  # a whole percent, or the text could not say it
     data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
-    text = data[kind]["step"]["when"]["data_description"]["power_off_w"]
+    section = data[kind]["step"]["advanced_requests"]["sections"]["power"]
+    text = section["data_description"]["power_off_w"]
     assert f"{percent} %" in text, (language, kind, text)
 
 
@@ -346,6 +401,7 @@ ZONE_STATES: dict[str, set[str] | None] = {
     "open": None,
     "demand": None,
     "shortfall": None,
+    "temperature_unit": None,  # plan J.1: the unit the shortfall is in
     "waiting_since": None,
     "asking_share": None,
     "rogue": None,
@@ -474,11 +530,23 @@ def test_the_heat_call_names_what_it_is_the_plugins_answer_not_an_observation() 
 
 @pytest.mark.parametrize("language", ["en.json", *LANGUAGES])
 def test_no_entity_or_issue_text_holds_a_digit(language: str) -> None:
-    """No default number in any text (D7 is pending), the mock-up's numbers included."""
+    """No default number in any text (D7 is pending), the mock-up's numbers included. The one
+    exception is the plan's own: ``delays_add_up`` tells the user they can set VT's delay to 0
+    (plan J.1's table), a value that is no default of the plugin."""
     data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
     for tree in ("entity", "issues"):
         for key, text in flatten(data.get(tree, {}), tree).items():
+            if key == "issues.delays_add_up.description":
+                text = re.sub(r"(?<![\d.,])0(?!\d|[.,]\d)", "", text, count=1)
             assert not re.search(r"\d", text), (language, key, text)
+
+
+@pytest.mark.parametrize("language", ["en.json", *LANGUAGES])
+def test_the_one_digit_the_delays_text_holds_is_a_zero(language: str) -> None:
+    """The exception above is exactly one zero, no other number."""
+    data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
+    text = data["issues"]["delays_add_up"]["description"]
+    assert re.findall(r"\d+", text) == ["0"]
 
 
 @pytest.mark.parametrize("language", ["en.json", *LANGUAGES])
@@ -598,23 +666,25 @@ def test_no_opening_is_true_beside_an_open_zone_held_back(
 
 @pytest.mark.parametrize("flow", ["config", "options"])
 @pytest.mark.parametrize("language", ["en.json", "pl.json"])
-def test_the_zones_step_describes_the_switch_and_has_no_exception(language: str, flow: str) -> None:
-    """The owner's decision (🔒 1 (c)): the text ends the switch's sentences at "…asks too." and
-    adds "However cold the zone gets, it does not start the boiler alone."; nothing says that a cold
-    zone counts as if switched on."""
+def test_the_zones_step_is_about_the_double_vote_and_the_long_switch_text_has_gone(
+    language: str, flow: str
+) -> None:
+    """Plan J.1, B.5 (the owner, 01:19 UTC): the page keeps the note and says a double vote for a
+    small zone; the longer explanation of the switch left the form (the guide has it); nothing says
+    that a cold zone counts as if switched on."""
     text = path_text(language, flow, "step", "zones", "description")
+    assert text.startswith("{note}\n\n")
+    assert placeholders(text) == {"note"}
     if language == "en.json":
-        assert "switch" in text
-        assert "does not start the boiler alone" in text
-        assert "asks too. However cold the zone gets, it does not start the boiler alone." in text
+        assert "A double vote for a small zone" in text
+        assert "only from 2 votes" in text
+        assert "switch" not in text
         assert "as if switched on" not in text
-        assert "2 °C or more below its setpoint it counts" not in text
-        assert "unticked" in text  # "A zone that should never start the boiler is unticked in VT"
     else:
-        assert "przełącznik" in text
-        assert "Nawet gdy strefa mocno się wychłodzi, sama nie uruchomi kotła." in text
+        assert "Podwójny głos dla małej strefy" in text
+        assert "od 2 głosów" in text
+        assert "przełącznik" not in text
         assert "liczy się jak włączona" not in text
-        assert "wystarczy, by uruchomić kocioł" not in text
 
 
 @pytest.mark.parametrize("language", ["en.json", "pl.json"])
@@ -625,18 +695,25 @@ def test_the_two_flows_say_the_same_of_the_zones_step(language: str) -> None:
 
 
 @pytest.mark.parametrize("flow", ["config", "options"])
-def test_the_alone_tick_says_that_the_switch_wins_and_the_wait_text_the_two_degrees(
+def test_the_alone_tick_says_the_switch_counts_and_the_wait_text_carries_the_very_cold_names(
     flow: str,
 ) -> None:
+    """Plan J.1: the tick has no effect while the zone's switch is off; the wait text no longer
+    fixes a number of degrees: it carries ``{very_cold}`` and ``{very_cold_min}``, which the flow
+    fills in the user's unit."""
     alone = path_text("en.json", flow, "step", "zones", "data_description", "alone")
-    assert alone.endswith("Its switch, when off, wins over this tick.")
-    assert "without that wait when 2 °C short" in alone
-    wait = path_text("en.json", flow, "step", "when", "data_description", "wait_min")
-    assert wait.endswith("A zone 2 °C or more below its setpoint does not wait.")
+    assert "It has no effect while the zone's switch is off." in alone
+    assert "Tick sparingly" in alone
+    wait = path_text(
+        "en.json", flow, "step", "when", "sections", "cold", "data_description", "wait_min"
+    )
+    assert placeholders(wait) == {"very_cold", "very_cold_min"}
     alone_pl = path_text("pl.json", flow, "step", "zones", "data_description", "alone")
-    assert "Wyłączony przełącznik strefy ma pierwszeństwo przed tym zaznaczeniem." in alone_pl
-    wait_pl = path_text("pl.json", flow, "step", "when", "data_description", "wait_min")
-    assert wait_pl.endswith("Strefa chłodniejsza od nastawy o 2 °C lub więcej nie czeka.")
+    assert "Nie działa, gdy przełącznik strefy jest wyłączony." in alone_pl
+    wait_pl = path_text(
+        "pl.json", flow, "step", "when", "sections", "cold", "data_description", "wait_min"
+    )
+    assert placeholders(wait_pl) == {"very_cold", "very_cold_min"}
 
 
 def test_no_visible_text_promises_a_cold_zone_switched_off_starts_the_boiler() -> None:
@@ -724,6 +801,8 @@ ISSUE_PLACEHOLDERS: dict[str, set[str]] = {
     "zone_rogue": {"zone"},
     "zone_never_open": {"zone"},
     "zone_no_rule": {"zone"},
+    "safety_delay_missing": {"zones", "minutes"},  # plan J.1
+    "delays_add_up": {"opening", "vt_delay", "total", "vt_field"},  # plan J.1
 }
 """The placeholders each repair's texts use (§6.8's table, the control plan's §7.6); the rogue one's
 flow adds two."""
@@ -740,7 +819,7 @@ def issue_keys() -> set[str]:
 
 def test_the_table_here_is_the_issue_keys_of_the_code() -> None:
     assert set(ISSUE_PLACEHOLDERS) == issue_keys()
-    assert len(ISSUE_PLACEHOLDERS) == 16
+    assert len(ISSUE_PLACEHOLDERS) == 18
     assert not GONE_REPAIRS & issue_keys()
 
 
@@ -1029,28 +1108,29 @@ def test_the_setups_notice_stands_on_the_page_with_create(language: str) -> None
 def test_the_setups_notice_says_what_the_plan_says() -> None:
     text = SOURCE["config"]["step"]["menu"]["description"]
     bold = text.split("**")[1]
-    assert bold == "When you choose “Create”, the plugin decides about the boiler at once"
+    assert bold == (
+        "After “Create” the plugin decides about the boiler at once, if this version of "
+        "Versatile Thermostat can ask it."
+    )
     for sentence in (
-        "where this version of Versatile Thermostat can ask it",
-        "is checked after “Create” and shown in Repairs",
-        "A zone without current data does not ask for heat.",
-        "Versatile Thermostat's thresholds decide only while the plugin does not work, also after "
-        "you disable or remove it: keep them at values that are safe on their own.",
+        "If it cannot, Repairs will say so.",
+        "Set safe thresholds in Versatile Thermostat: they decide when the plugin does not work.",
     ):
         assert sentence in text, sentence
 
 
-def test_the_polish_notice_has_the_same_four_claims() -> None:
-    """Checked by its anchors only: the create button, Repairs, the thresholds as the fall-back,
-    the safe values."""
+def test_the_polish_notice_has_the_same_three_claims() -> None:
+    """Checked by its anchors only: the create button and "at once", Repairs when it cannot, the
+    safe thresholds as the fall-back. (The sentence on a zone without current data left the notice
+    with plan J.1.)"""
     text = tree_of("pl.json")["config"]["step"]["menu"]["description"]
     bold = text.split("**")[1]
     assert "„Utwórz”" in bold
     assert "od razu" in bold  # at once
     assert "Napraw" in text  # Repairs
-    assert "Progi" in text  # the thresholds
+    assert "progi" in text  # the thresholds
     assert "bezpieczne" in text  # safe
-    assert "bez aktualnych danych" in text  # a zone without current data
+    assert "bez aktualnych danych" not in text
 
 
 @pytest.mark.parametrize("language", ALL_LANGUAGES)
@@ -1064,9 +1144,11 @@ def test_the_markup_of_every_text_is_the_same_in_every_language(language: str) -
 
 
 def test_the_general_step_only_asks_for_the_level() -> None:
+    """Plan J.1 (B.1): the page asks how many settings the user wants to see, and nothing about the
+    start-up."""
     for kind in KINDS:
         step = text_at(kind, "step", "general")
-        assert step["description"] == "Choose the level of detail."
+        assert step["description"] == "How many settings you want to see."
         assert "start-up" not in step["data_description"]["level"].lower()
         assert "start" not in step["description"].lower()
 
@@ -1074,34 +1156,36 @@ def test_the_general_step_only_asks_for_the_level() -> None:
 def test_the_options_menu_says_saving_applies_everything_at_once() -> None:
     text = text_at("options", "step", "init", "description")
     assert "“Save and finish”" in text
-    assert "applies it at once" in text
-    assert "nothing restarts" in text
-    assert "{checks}" in text
-    assert "{state}" in text
+    assert "Changes work at once after “Save and finish”." in text
+    assert "Closing the window discards them." in text
+    assert placeholders(text) == {"checks", "state"}
 
 
-def test_the_boiler_call_page_is_about_the_requests_that_call_the_boiler() -> None:
+def test_the_votes_page_is_about_how_many_votes_start_the_boiler() -> None:
+    """Plan J.1 (B.4): the page and its menu item are named by the question the user answers; the
+    delays are on other pages and the persistence of the power is a field of the votes page."""
     for kind in KINDS:
         assert text_at(kind, "step", "advanced", "menu_options", "advanced_call") == (
-            "The boiler call"
+            "How many votes start the boiler"
         )
         step = text_at(kind, "step", "advanced_call")
-        assert step["title"] == "The boiler call"
-        assert step["description"] == "When the zones' requests call the boiler."
-        assert set(step["data"]) == {"call_on", "call_off", "call_persist_s"}  # no start delay
-        assert "start" not in step["data_description"]["call_persist_s"].lower()
-        assert "power criterion" in step["data_description"]["call_persist_s"].lower()
+        assert step["title"] == "How many votes start the boiler"
+        assert set(step["data"]) == {"call_on", "call_off"}
+        assert set(step["data_description"]) == {"call_on", "call_off"}
+        assert "{" not in step["description"]  # no placeholder: the form fills none
+        power = text_at(kind, "step", "advanced_requests", "sections", "power")
+        assert "call_persist_s" in power["data"]
 
 
-def test_the_zones_and_the_opening_texts_do_not_mention_a_wait_before_the_first_call() -> None:
+def test_no_step_has_a_field_for_a_wait_before_the_first_call() -> None:
     """The opening delay stays (a zone counts as open after it); the start delay and the settle
     time have no field and no text in either flow."""
     for kind in KINDS:
-        for step in ("advanced_requests", "advanced_call", "advanced_stale", "when"):
+        for step in ("advanced_requests", "advanced_call", "when", "zones"):
             node = text_at(kind, "step", step)
-            assert not {"start_delay_min", "settle_max_min"} & set(node["data"]), (kind, step)
-            assert not {"start_delay_min", "settle_max_min"} & set(node["data_description"])
-    assert "opening_s" in text_at("config", "step", "advanced_requests", "data")
+            assert not {"start_delay_min", "settle_max_min"} & set(labels_of(node)), (kind, step)
+            assert not {"start_delay_min", "settle_max_min"} & set(descriptions_of(node))
+    assert "opening_s" in labels_of(text_at("config", "step", "advanced_requests"))
 
 
 def test_the_check_lines_of_the_control_say_what_the_plan_says() -> None:
@@ -1249,16 +1333,21 @@ def test_the_call_level_says_that_one_cold_zone_alone_may_never_get_heat(languag
         if key.endswith("data_description.call_on")
     }
     assert texts, language
-    needle = {"en.json": "one cold zone alone may never get heat", "pl.json": "nigdy nie dostać"}
+    needle = {
+        "en.json": "a single cold zone may get no heat at all",
+        "pl.json": "jedna zimna strefa może w ogóle nie dostać ciepła",
+    }
     for key, text in texts.items():
         assert needle[language] in text, key
 
 
 @pytest.mark.parametrize("language", ALL_LANGUAGES)
-def test_the_alone_description_says_a_zone_not_ticked_can_start_the_boiler_too(
+def test_the_alone_tick_is_a_double_vote_and_says_what_it_does_at_one_vote_and_at_two(
     language: str,
 ) -> None:
-    """§17.5: one sentence more; the label stays (the owner's wording)."""
+    """Plan J.1 (B.5, the owner's wording): the label is "Zones with a double vote"; the
+    description tells what the tick does when the boiler starts from 2 votes and from 1, that the
+    zone's switch off cancels it, and to tick sparingly."""
     tree = flatten(tree_of(language))
     texts = {k: t for k, t in tree.items() if k.endswith("data_description.alone")}
     labels = {k: t for k, t in tree.items() if k.endswith(".data.alone")}
@@ -1266,10 +1355,119 @@ def test_the_alone_description_says_a_zone_not_ticked_can_start_the_boiler_too(
     assert labels, language
     for key, text in texts.items():
         if language == "en.json":
-            assert "not ticked" in text, key
-            assert "valve" in text, key
-            assert "10 minutes" in text, key
+            assert "starts from 2 votes" in text, key
+            assert "At 1 vote" in text, key
+            assert "switch is off" in text, key
+            assert "sparingly" in text, key
         else:
-            assert "10 minut" in text, key
-    if language == "en.json":
-        assert set(labels.values()) == {"Zones that may start the boiler alone"}
+            assert "od 2 głosów" in text, key
+            assert "Przy 1 głosie" in text, key
+            assert "przełącznik strefy jest wyłączony" in text, key
+            assert "oszczędnie" in text, key
+    expected = {"en.json": "Zones with a double vote", "pl.json": "Strefy z podwójnym głosem"}
+    assert set(labels.values()) == {expected[language]}
+
+
+# --- the names the texts quote, and the unit no text fixes (plan J.1, J.4) ------------------------
+
+LABEL_KEY = re.compile(r"(^|\.)(title|name)$|\.data\.[^.]+$|\.menu_options\.[^.]+$")
+"""The keys that hold a label or a title the user sees: step and section titles, field labels,
+menu items."""
+QUOTED = {"en.json": re.compile(r"“([^”]+)”"), "pl.json": re.compile(r"„([^”]+)”")}
+VT_NAMES = {
+    "en.json": {"Safety delay"},
+    "pl.json": {"Zwłoka trybu bezpiecznego"},
+}
+"""Versatile Thermostat's own names, which our texts quote so that the user finds them there."""
+UNIT_PATTERNS = (
+    re.compile(r"°"),
+    re.compile(r"(?<![\w{])K(?![\w}])"),
+    re.compile(r"\b(kelvin|celsius|fahrenheit)\w*", re.IGNORECASE),
+)
+PLAN_ERRORS = [
+    "out_of_range",
+    "not_below_on",
+    "wait_above_grade",
+    "not_above_reached",
+    "power_off_without_on",
+    "power_on_too_low",
+    "restore_conflict",
+    "hidden_conflict",
+]
+"""The errors both flows carry (plan J.1 with part M): ``not_above_reached`` took the place of
+``wait_not_above_release``."""
+
+
+def quoted_names(language: str) -> list[tuple[str, str]]:
+    """Every name a text of ours puts between quotation marks, with the key of the text; a name
+    with a placeholder (``“{field}”``) is filled in by the flow and checked there."""
+    found = []
+    for key, text in flatten(tree_of(language)).items():
+        if LABEL_KEY.search(key):
+            continue
+        for name in QUOTED[language].findall(text):
+            if "{" not in name:
+                found.append((key, name))
+    return found
+
+
+@pytest.mark.parametrize("language", ["en.json", "pl.json"])
+def test_every_name_a_text_quotes_exists_as_a_label_or_a_title(language: str) -> None:
+    """A user told to open “Small zones” or to change “Start from” finds that name on a page:
+    every quoted name of an error, a description or a repair is a title, a menu item, a section's
+    name or a field's label of the same language, or one of Versatile Thermostat's own."""
+    tree = flatten(tree_of(language))
+    known = {text for key, text in tree.items() if LABEL_KEY.search(key)} | VT_NAMES[language]
+    quoted = quoted_names(language)
+    assert len(quoted) > 15  # the check really reads the texts
+    for key, name in quoted:
+        assert name in known, (language, key, name)
+
+
+def test_the_check_of_quoted_names_finds_a_name_that_is_no_label() -> None:
+    """The check above is not blind: a name nobody labels is not in its set of known names, and
+    Versatile Thermostat's is there only through the short list."""
+    tree = flatten(tree_of("en.json"))
+    known = {text for key, text in tree.items() if LABEL_KEY.search(key)}
+    assert "Small zones" in known
+    assert "Not a name of any page" not in known
+    assert "Safety delay" not in known
+    assert ("issues.safety_delay_missing.description", "Safety delay") in quoted_names("en.json")
+
+
+def has_a_unit(text: str) -> bool:
+    return any(pattern.search(text) for pattern in UNIT_PATTERNS)
+
+
+@pytest.mark.parametrize("language", ["en.json", "pl.json"])
+def test_no_text_fixes_a_unit_of_temperature(language: str) -> None:
+    """J.4: the form tells the user's own unit through its placeholders; no text of ours says
+    "K", "°C" or "°F"."""
+    for key, text in flatten(tree_of(language)).items():
+        assert not has_a_unit(text), (language, key, text)
+
+
+def test_the_unit_check_finds_each_unit_and_spares_the_placeholders() -> None:
+    for text in ("0.3 K", "2 °C", "70 °F", "in Kelvin", "in Celsius", "Fahrenheit"):
+        assert has_a_unit(text), text
+    for text in ("{gap}", "{very_cold}", "Keep heating above", "kocioł", "Kiedy grzać"):
+        assert not has_a_unit(text), text
+
+
+def test_the_votes_selector_has_its_unit_text_in_every_language() -> None:
+    """J.1: the votes fields' selector carries the unit text "votes" (Polish "głosów")."""
+    for language, expected in (("en.json", "votes"), ("pl.json", "głosów")):
+        text = path_text(language, "selector", "votes", "unit_of_measurement", "votes")
+        assert text == expected
+
+
+@pytest.mark.parametrize("language", ["en.json", "pl.json"])
+@pytest.mark.parametrize("code", PLAN_ERRORS)
+def test_the_errors_of_the_plan_are_in_both_flows_and_the_gone_ones_are_not(
+    language: str, code: str
+) -> None:
+    tree = tree_of(language)
+    for kind in KINDS:
+        errors = tree[kind]["error"]
+        assert errors[code].strip(), (language, kind, code)
+        assert not {"wait_not_above_release", "stale_default_above_max"} & set(errors)
