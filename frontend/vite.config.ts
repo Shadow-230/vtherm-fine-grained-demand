@@ -1,5 +1,6 @@
-// The build of the one module the plugin serves to the VTherm Dashboard, written beside its code.
-// `npm run build` builds it and writes the licenses of the packages bundled into it
+// The build of the modules the plugin serves, written beside its code: the one for the VTherm Dashboard
+// (here) and the one with the cards for a user's own dashboards. `npm run build` builds each on its own,
+// so that neither needs a file of the other, and writes the licenses of the packages bundled into them
 // (scripts/build.mjs).
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

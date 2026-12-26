@@ -184,13 +184,13 @@ describe("what changes the drawing draws it again", () => {
   it("a narrow screen: the lower chart, whatever was kept", async () => {
     const chart = await chartOf(historyOf(filledRecord()));
     await press(chart, "ArrowLeft");
-    expect(root(chart).querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 640 150");
+    expect(root(chart).querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 640 170");
     chart.narrow = true;
     await chart.updateComplete;
-    expect(root(chart).querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 640 120");
+    expect(root(chart).querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 640 140");
     chart.narrow = false;
     await chart.updateComplete;
-    expect(root(chart).querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 640 150");
+    expect(root(chart).querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 640 170");
   });
 
   it("a refresh that failed: the right edge and the note change, whatever was kept; the cursor stays", async () => {

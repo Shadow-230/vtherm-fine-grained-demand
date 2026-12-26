@@ -7,12 +7,14 @@
     {
       "id": "entry-bedroom", "title": "Bedroom",
       "state": null, "role": "unreadable", "rule": "none", "blocked": "stale", "problem": "unlinked",
-      "alone": false, "demand": null, "shortfall": null, "waiting_min": null
+      "alone": false, "demand": null,
+      "temperature": null, "setpoint": null, "shortfall": null, "waiting_min": null
     },
     {
       "id": "entry-living", "title": "Living room",
       "state": null, "role": "unreadable", "rule": "none", "blocked": "stale", "problem": "unlinked",
-      "alone": false, "demand": null, "shortfall": null, "waiting_min": null
+      "alone": false, "demand": null,
+      "temperature": null, "setpoint": null, "shortfall": null, "waiting_min": null
     }
   ],
   "others": [],

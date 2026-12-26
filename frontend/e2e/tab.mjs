@@ -137,6 +137,22 @@ function focusPlot() {
   return true;
 }
 
+/** Press the chart's button of 24 hours (the last of its choice). */
+function showDay() {
+  const find = (root) => {
+    for (const el of root.querySelectorAll("*")) {
+      if (!el.shadowRoot) continue;
+      const buttons = el.shadowRoot.querySelectorAll(".ranges button");
+      const found = buttons[buttons.length - 1] ?? find(el.shadowRoot);
+      if (found) return found;
+    }
+    return null;
+  };
+  const button = find(document);
+  button?.click();
+  return button !== null;
+}
+
 /** What the chart reads out of the moment its cursor stands on (the live region's words), or `null`. */
 function readoutOf() {
   const find = (root) => {
@@ -188,8 +204,8 @@ export async function runTab(browser, origin) {
       );
       problems.push(...lacking(await page.evaluate(ownText, OWN_PREFIX), caseName, lang));
       problems.push(...(await page.evaluate(layoutProblems, { prefix: OVERVIEW, inset: TEXT_INSET_PX, expect: null })));
-      // The keyboard: the plot takes the focus, the left arrow puts the cursor a quarter of an hour before the
-      // end of the day, and the words that are read out name the moment.
+      // The keyboard: the plot takes the focus, the left arrow puts the cursor a few minutes before the
+      // end, and the words that are read out name the moment.
       if (TAB_CHART[caseName] === "chart") {
         if (!(await page.evaluate(focusPlot))) problems.push("the chart's plot was not found to focus");
         else {
@@ -205,6 +221,15 @@ export async function runTab(browser, origin) {
         }
       }
       shot = await picture(page, name);
+      // The whole day, by its button: laid out as well as the hours shown first.
+      if (TAB_CHART[caseName] === "chart") {
+        if (!(await page.evaluate(showDay))) problems.push("the button of 24 hours was not found");
+        else {
+          await page.waitForTimeout(200);
+          problems.push(...(await page.evaluate(layoutProblems, { prefix: OVERVIEW, inset: TEXT_INSET_PX, expect: null })));
+          await picture(page, `${name}-24h`);
+        }
+      }
       problems.push(...errors);
     } catch (error) {
       problems.push(`the view could not be run: ${String(error?.message ?? error).split("\n")[0]}`);

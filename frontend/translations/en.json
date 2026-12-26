@@ -19,6 +19,7 @@
         "held": "Zones still ask for some heat",
         "power": "The open zones together take enough heat",
         "no_requests": "No zone asks for heat",
+        "all_off": "All zones are off",
         "too_little": "What the zones ask for is too little to start the boiler",
         "none_readable_asks": "No zone that can be read asks for heat",
         "no_opening": "Zones ask, but none that may call the boiler is open, or not long enough yet",
@@ -72,11 +73,9 @@
         "opening_unknown": "Not counted, because it is not known whether they are open",
         "joining": "Ask, but may not call the boiler alone now",
         "unreadable": "Cannot be read",
-        "not_checked": "Zones not checked now",
-        "power_only": "The power of its heating counts",
-        "below": "{lack} below",
-        "at_setpoint": "at its setpoint"
-      }
+        "not_checked": "Zones not checked now"
+      },
+      "more": "More on the page “Overview”"
     },
     "zone": {
       "title": "Fine-Grained Demand: does this zone ask for heat?",
@@ -166,7 +165,7 @@
     "overview": {
       "now": "Now",
       "votes": "Votes of the zones",
-      "day": "The last 24 hours",
+      "day": "The last hours",
       "zones": "Zones",
       "repairs": "Problems the plugin reports",
       "no_zones": "No zone to show",
@@ -177,6 +176,14 @@
         "aria_unknown": "The votes are not known now.",
         "aria_unused": "Votes: {votes}. {why}",
         "none": "No votes to show now."
+      },
+      "zone": {
+        "asks": "Asks for heat?",
+        "temperature": "Temperature",
+        "setpoint": "set to {setpoint}",
+        "missing": "{lack} missing",
+        "reached": "nothing missing",
+        "unknown": "not known"
       }
     },
     "chart": {
@@ -186,12 +193,17 @@
       "failed": "The record could not be refreshed; this is how it was at {time}.",
       "now": "now",
       "hint": "Tap the chart to read a moment in words, or focus it and use the arrow keys.",
-      "slider": "Chart of the last 24 hours",
+      "range": "Hours to show",
+      "since": "The record begins: {time}.",
+      "slider": "Chart of the last hours",
       "votes_title": "Votes and the boiler's start limit",
-      "votes_aria": "Votes over the last 24 hours, with the start limit as it was then. The rows below say what each zone and the boiler's call did.",
+      "votes_aria": "Votes over the last hours, with the start limit as it was then. The rows below say what each zone and the boiler's call did.",
+      "votes_aria_compact": "Votes over the last hours, with the start limit as it was then.",
+      "limit_label": "the boiler starts from {n}",
+      "zones_title": "Requests of the zones",
       "call_row": "Boiler call (the plugin's call, not the flame)",
       "power_title": "Power the zones ask for",
-      "power_aria": "Power over the last 24 hours. The boiler starts at {on} W and stops below {off} W.",
+      "power_aria": "Power over the last hours. The boiler starts at {on} W and stops below {off} W.",
       "power_on": "Starts at {n} W",
       "power_off": "Stops below {n} W",
       "legend": {
@@ -228,12 +240,43 @@
         "both": "{h} h {m} min"
       },
       "readout": {
-        "votes": "Votes {votes}; the boiler starts from {on} and heats while there are more than {off} ({range})",
-        "votes_unknown": "Votes: no data ({range})",
+        "title": "The chosen moment: {time}",
+        "note": "In brackets: from when to when it was so.",
+        "votes_label": "Votes",
+        "votes": "{votes}; the boiler starts from {on} and heats while there are more than {off} ({range})",
         "zone": "{state} ({range})",
-        "call": "Boiler call: {state} ({range})",
-        "power": "Power {power} W ({range})",
-        "power_unknown": "Power: no data ({range})"
+        "call_label": "Boiler call",
+        "call": "{state} ({range})",
+        "power_label": "Power",
+        "power": "{power} W ({range})",
+        "unknown": "no data ({range})"
+      }
+    },
+    "cards": {
+      "boiler": {
+        "title": "Fine-Grained Demand: boiler",
+        "description": "Whether the plugin asks for heat and why, the votes of the zones and which zones count."
+      },
+      "chart": {
+        "title": "Fine-Grained Demand: chart",
+        "description": "The votes, each zone and the call to the boiler over the last hour, 6 hours or day."
+      },
+      "zones": {
+        "title": "Fine-Grained Demand: zones",
+        "description": "Each zone with the reason it gives, its temperature and its setpoint.",
+        "none_on": "No zone is on"
+      },
+      "form": {
+        "title": "Title",
+        "title_help": "Leave it empty to use the card's own title.",
+        "hours": "Hours shown when the card opens",
+        "hide_off": "Hide zones that are off"
+      },
+      "error": {
+        "config": "The card's settings cannot be used.",
+        "title": "The title must be text.",
+        "hours": "Hours must be 1, 6 or 24.",
+        "hide_off": "“Hide zones that are off” must be on or off."
       }
     },
     "settings": {

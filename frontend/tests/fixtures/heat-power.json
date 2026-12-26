@@ -7,17 +7,20 @@
     {
       "id": "entry-guest", "title": "Guest room",
       "state": "skipped", "role": "quiet", "rule": "none", "blocked": "window_open", "problem": null,
-      "alone": false, "demand": 0, "shortfall": 0.5, "waiting_min": null
+      "alone": false, "demand": 0,
+      "temperature": 20.5, "setpoint": 21.0, "shortfall": 0.5, "waiting_min": null
     },
     {
       "id": "entry-annex", "title": "Annex",
       "state": "none", "role": "closed", "rule": "none", "blocked": null, "problem": null,
-      "alone": false, "demand": 70, "shortfall": 0.2, "waiting_min": null
+      "alone": false, "demand": 70,
+      "temperature": 20.8, "setpoint": 21.0, "shortfall": 0.2, "waiting_min": null
     },
     {
       "id": "entry-floor", "title": "Floor",
       "state": "none", "role": "power_only", "rule": "none", "blocked": null, "problem": null,
-      "alone": false, "demand": 60, "shortfall": 0.2, "waiting_min": null
+      "alone": false, "demand": 60,
+      "temperature": 20.8, "setpoint": 21.0, "shortfall": 0.2, "waiting_min": null
     }
   ],
   "others": [],

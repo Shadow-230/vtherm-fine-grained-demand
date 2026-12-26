@@ -7,27 +7,32 @@
     {
       "id": "entry-bedroom", "title": "Bedroom",
       "state": "none", "role": "quiet", "rule": "none", "blocked": null, "problem": null,
-      "alone": false, "demand": 15, "shortfall": 0.3, "waiting_min": 1
+      "alone": false, "demand": 15,
+      "temperature": 20.7, "setpoint": 21.0, "shortfall": 0.3, "waiting_min": 1
     },
     {
       "id": "entry-living", "title": "Living room",
       "state": "none", "role": "quiet", "rule": "none", "blocked": null, "problem": null,
-      "alone": false, "demand": 12, "shortfall": 0.0, "waiting_min": null
+      "alone": false, "demand": 12,
+      "temperature": 21.0, "setpoint": 21.0, "shortfall": 0.0, "waiting_min": null
     },
     {
       "id": "entry-pantry", "title": "Pantry",
       "state": "none", "role": "quiet", "rule": "none", "blocked": null, "problem": null,
-      "alone": false, "demand": 0, "shortfall": -0.4, "waiting_min": null
+      "alone": false, "demand": 0,
+      "temperature": 21.4, "setpoint": 21.0, "shortfall": -0.4, "waiting_min": null
     },
     {
       "id": "entry-cellar", "title": "Cellar",
       "state": "skipped", "role": "quiet", "rule": "none", "blocked": "zone_off", "problem": null,
-      "alone": false, "demand": null, "shortfall": null, "waiting_min": null
+      "alone": false, "demand": null,
+      "temperature": 21.0, "setpoint": null, "shortfall": null, "waiting_min": null
     },
     {
       "id": "entry-guest", "title": "Guest room",
       "state": "skipped", "role": "quiet", "rule": "none", "blocked": "window_open", "problem": null,
-      "alone": false, "demand": 0, "shortfall": null, "waiting_min": null
+      "alone": false, "demand": 0,
+      "temperature": 21.0, "setpoint": null, "shortfall": null, "waiting_min": null
     }
   ],
   "others": [],

@@ -15,11 +15,13 @@ import {
   HISTORY_COMMAND,
   HISTORY_REFRESH_MS,
   HistoryPoll,
+  RANGES,
   callWords,
   clockText,
   dayClockText,
   durationText,
   historyOf,
+  knownFrom,
   mergedGaps,
   modelOf,
   powerScale,
@@ -29,8 +31,10 @@ import {
   reducedZone,
   spanAt,
   summaryOf,
+  tickStep,
   ticksOf,
   votesScale,
+  windowOf,
   zoneWords,
   type CallKind,
   type HistoryModel,
@@ -1080,8 +1084,8 @@ describe("a day of 23 and of 25 hours in the readout of the model", () => {
     expect(readoutAt(model, Date.UTC(2026, 9, 25, 0, 30) / 1000, en, "en").time).toMatch(/^02:30\s?AM$/);
     expect(readoutAt(model, Date.UTC(2026, 9, 25, 1, 30) / 1000, en, "en").time).toMatch(/^02:30\s?AM$/);
     // the stretches are told apart by their words (the votes of each)
-    expect(readoutAt(model, Date.UTC(2026, 9, 25, 0, 30) / 1000, en, "en").lines[0]?.text).toContain("Votes 2;");
-    expect(readoutAt(model, Date.UTC(2026, 9, 25, 1, 30) / 1000, en, "en").lines[0]?.text).toContain("Votes 3;");
+    expect(readoutAt(model, Date.UTC(2026, 9, 25, 0, 30) / 1000, en, "en").lines[0]?.text).toContain("2; the boiler");
+    expect(readoutAt(model, Date.UTC(2026, 9, 25, 1, 30) / 1000, en, "en").lines[0]?.text).toContain("3; the boiler");
   });
 });
 
@@ -1187,6 +1191,55 @@ describe("zoneWords and callWords", () => {
   });
 });
 
+describe("knownFrom and windowOf", () => {
+  const recordFrom = (offset: number) =>
+    modelOf(historyOf(recordOf({ points: [row(FROM + offset, 1, true, 1, 0, "plugin", [[0, "full"], [1, "none"]])] })));
+
+  it("the record begins where anything is first known", () => {
+    expect(knownFrom(recordFrom(3600))).toBe(FROM + 3600);
+    const unknown = row(FROM + 100, null, null, null, null, "unknown", [[0, "unknown"], [1, "unknown"]]);
+    const later = modelOf(historyOf(recordOf({ points: [unknown, row(FROM + 7200, null, null, null, null, "unknown", [[1, "none"]])] })));
+    expect(knownFrom(later)).toBe(FROM + 7200);
+    expect(knownFrom(modelOf(historyOf(recordOf({ points: [unknown] }))))).toBe(FROM);
+  });
+
+  it("the window is the last hours, or begins with a younger record", () => {
+    expect(windowOf(recordFrom(3600), 6).from).toBe(NOW - 6 * 3600);
+    expect(windowOf(recordFrom(3600), 24).from).toBe(FROM + 3600);
+    expect(windowOf(recordFrom(DAY - 7200), 6).from).toBe(NOW - 7200);
+  });
+
+  it("a record of a minute still has a quarter of an hour", () => {
+    expect(windowOf(recordFrom(DAY - 60), 6).from).toBe(NOW - 900);
+  });
+
+  it("every list tiles the window, and the model itself is left as it was", () => {
+    const whole = modelOf(historyOf(filledRecord(true)));
+    const before = JSON.stringify(whole);
+    for (const hours of RANGES) {
+      const part = windowOf(whole, hours);
+      for (const spans of [part.votes, part.call, part.power?.spans ?? [], ...part.zones.map((zone) => zone.spans)]) {
+        expect(spans[0]?.from).toBe(part.from);
+        expect(spans.at(-1)?.to).toBe(whole.to);
+      }
+    }
+    expect(JSON.stringify(whole)).toBe(before);
+  });
+});
+
+describe("tickStep and the marks of a part of an hour", () => {
+  it.each([[900, 6, 1 / 12], [3600, 6, 1 / 6], [3600, 4, 1 / 4], [6 * 3600, 6, 1], [6 * 3600, 4, 2], [DAY, 6, 4], [DAY, 4, 6]])(
+    "%s s with at most %s marks: every %s h",
+    (length, most, step) => expect(tickStep(0, length, most)).toBeCloseTo(step),
+  );
+
+  it("marks stand on the clock's own quarters", () => {
+    const labels = ticksOf(FROM + 60, FROM + 3600, 1 / 4, "pl").map((tick) => tick.label);
+    expect(labels).toHaveLength(4);
+    expect(labels.map((label) => label.slice(-2))).toEqual(["15", "30", "45", "00"]);
+  });
+});
+
 describe("readoutAt and readoutText", () => {
   const model: HistoryModel = modelOf(viewFor(filledRecord(true)));
   const at = (offset: number, say = en, language = "en") => readoutAt(model, FROM + offset, say, language);
@@ -1194,41 +1247,41 @@ describe("readoutAt and readoutText", () => {
   it("in a gap: no data for the votes, the zones and the call, and no figure of any of them", () => {
     const readout = at(16_000);
     const text = readoutText(readout);
-    expect(readout.lines[0]?.text).toMatch(/^Votes: no data \(/);
-    expect(readout.lines.filter((line) => line.label !== null).map((line) => line.text.split(" (")[0])).toEqual(["no data", "no data"]);
+    expect(readout.lines[0]?.text).toMatch(/^no data \(/);
+    expect(readout.lines.filter((line) => ["Living room", "Bedroom"].includes(line.label ?? "")).map((line) => line.text.split(" (")[0])).toEqual(["no data", "no data"]);
     expect(text).toContain("Boiler call: no data");
     expect(text).toContain("Power: no data");
-    expect(text).not.toMatch(/Votes 0|Power 0 W/);
+    expect(text).not.toMatch(/Votes: 0|Power: 0 W/);
   });
 
   it("before the first point: no data, as in a gap", () => {
-    expect(at(100).lines[0]?.text).toMatch(/^Votes: no data/);
+    expect(at(100).lines[0]?.text).toMatch(/^no data/);
     expect(readoutText(at(100))).toContain("Power: no data");
   });
 
   it("with data: the votes with the limits of that time, each zone and the call, each with its stretch", () => {
     const readout = at(5000);
-    expect(readout.lines[0]?.text).toMatch(/^Votes 1\.5; the boiler starts from 1 and heats while there are more than 0 \(.+–.+\)$/);
-    expect(readout.lines.slice(1).map((line) => line.label)).toEqual(["Living room", "Bedroom", null, null]);
+    expect(readout.lines[0]?.text).toMatch(/^1\.5; the boiler starts from 1 and heats while there are more than 0 \(.+–.+\)$/);
+    expect(readout.lines.map((line) => line.label)).toEqual(["Votes", "Living room", "Bedroom", "Boiler call", "Power"]);
     expect(readout.lines[1]?.text).toMatch(/^has a vote \(/);
     expect(readout.lines[2]?.text).toMatch(/^half a vote \(/);
-    expect(readout.lines[3]?.text).toMatch(/^Boiler call: the plugin calls the boiler \(/);
-    expect(readout.lines[4]?.text).toMatch(/^Power 0 W \(/);
+    expect(readout.lines[3]?.text).toMatch(/^the plugin calls the boiler \(/);
+    expect(readout.lines[4]?.text).toMatch(/^0 W \(/);
     // the other limit, after the change
-    expect(at(40_000).lines[0]?.text).toMatch(/^Votes 2; the boiler starts from 1\.5 and heats/);
+    expect(at(40_000).lines[0]?.text).toMatch(/^2; the boiler starts from 1\.5 and heats/);
   });
 
   it("in Polish: the decimal comma and the Polish sentences", () => {
     const readout = at(5000, pl, "pl");
-    expect(readout.lines[0]?.text).toMatch(/^Głosy: 1,5; kocioł rusza od 1 i grzeje, dopóki jest więcej niż 0 \(/);
-    expect(readout.lines[3]?.text).toMatch(/^Wezwanie kotła: wtyczka wzywa kocioł \(/);
+    expect(readout.lines[0]?.text).toMatch(/^1,5; kocioł rusza od 1 i grzeje, dopóki jest więcej niż 0 \(/);
+    expect(readout.lines[3]?.text).toMatch(/^wtyczka wzywa kocioł \(/);
     expect(readoutText(at(16_000, pl, "pl"))).toContain("Głosy: brak danych");
   });
 
   it("a limit that was not known is a dash, not 0", () => {
     const view = historyOf(recordOf({ points: [row(FROM + 100, 1, true, null, null, "plugin", [[0, "full"], [1, "none"]])] }));
     const text = readoutAt(modelOf(view), FROM + 500, en, "en").lines[0]?.text ?? "";
-    expect(text).toMatch(/^Votes 1; the boiler starts from — and heats while there are more than —/);
+    expect(text).toMatch(/^1; the boiler starts from — and heats while there are more than —/);
   });
 
   it("where Versatile Thermostat decided it says so, once, and the call is not the plugin's", () => {
@@ -1244,15 +1297,25 @@ describe("readoutAt and readoutText", () => {
 
   it("votes the plugin did not know are no data, with its limit not shown as 0", () => {
     const readout = at(20_000);
-    expect(readout.lines[0]?.text).toMatch(/^Votes: no data/);
+    expect(readout.lines[0]?.text).toMatch(/^no data/);
     expect(readoutText(readout)).toContain("no data (");
-    expect(readout.lines.filter((line) => line.label !== null).map((line) => line.text.split(" (")[0])).toEqual(["no data", "no data"]);
+    expect(readout.lines.filter((line) => ["Living room", "Bedroom"].includes(line.label ?? "")).map((line) => line.text.split(" (")[0])).toEqual(["no data", "no data"]);
   });
 
   it("power: its watts, or no data", () => {
-    expect(at(40_000).lines.at(-1)?.text).toMatch(/^Power 1800 W/);
-    expect(at(40_000, pl, "pl").lines.at(-1)?.text).toMatch(/^Moc 1800 W/);
-    expect(readoutAt(modelOf(viewFor(filledRecord(false))), FROM + 5000, en, "en").lines.some((line) => /^Power/.test(line.text))).toBe(false);
+    expect(at(40_000).lines.at(-1)?.text).toMatch(/^1800 W/);
+    expect(at(40_000, pl, "pl").lines.at(-1)?.text).toMatch(/^1800 W/);
+    expect(readoutAt(modelOf(viewFor(filledRecord(false))), FROM + 5000, en, "en").lines.some((line) => line.label === "Power")).toBe(false);
+  });
+
+  it("a stretch that ends on another day names both days; one within a day does not name its end's", () => {
+    const view = historyOf(recordOf({ points: [row(NOW - 23 * 3600, 1, true, 1, 0, "plugin", [[0, "full"], [1, "none"]])] }));
+    const start = dayClockText(NOW - 23 * 3600, NOW, "pl");
+    const long = readoutAt(modelOf(view), NOW, pl, "pl").lines[1]?.text ?? "";
+    expect(long).toBe(`ma głos (${start}–${dayClockText(NOW, FROM, "pl")})`);
+    expect(long).toMatch(/\(pt\. \d\d:\d\d–sob\. \d\d:\d\d\)$/);
+    const today = historyOf(recordOf({ points: [row(NOW - 3600, 1, true, 1, 0, "plugin", [[0, "full"], [1, "none"]])] }));
+    expect(readoutAt(modelOf(today), NOW, pl, "pl").lines[1]?.text).toBe(`ma głos (${clockText(NOW - 3600, "pl")}–${clockText(NOW, "pl")})`);
   });
 
   it("a time outside the window is the nearest edge", () => {
@@ -1275,7 +1338,7 @@ describe("readoutAt and readoutText", () => {
     const title = `<b>{state}</b> & {range}`;
     const view = historyOf(recordOf({ zones: [{ id: "a", title }], points: [row(FROM + 100, 1, true, 1, 0, "plugin", [[0, "full"]])] }));
     const readout = readoutAt(modelOf(view), FROM + 500, en, "en");
-    const line = readout.lines.find((one) => one.label !== null);
+    const line = readout.lines[1];
     expect(line?.label).toBe(title);
     expect(line?.text).toMatch(/^has a vote \(/);
     expect(line?.text).not.toContain("<b>");

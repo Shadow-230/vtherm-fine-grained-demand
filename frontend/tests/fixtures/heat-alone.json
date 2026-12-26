@@ -7,12 +7,14 @@
     {
       "id": "entry-attic", "title": "Attic",
       "state": "full", "role": "counted", "rule": "waited", "blocked": null, "problem": null,
-      "alone": true, "demand": 40, "shortfall": 0.8, "waiting_min": 14
+      "alone": true, "demand": 40,
+      "temperature": 20.2, "setpoint": 21.0, "shortfall": 0.8, "waiting_min": 14
     },
     {
       "id": "entry-living", "title": "Living room",
       "state": "none", "role": "quiet", "rule": "none", "blocked": null, "problem": null,
-      "alone": false, "demand": 10, "shortfall": 0.0, "waiting_min": null
+      "alone": false, "demand": 10,
+      "temperature": 21.0, "setpoint": 21.0, "shortfall": 0.0, "waiting_min": null
     }
   ],
   "others": [],

@@ -103,6 +103,8 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
   bezpiecznego VT, albo strefa w trybie bezpieczeństwa VT o nic nie prosi.
 - **W VTherm Dashboard,** jeśli go używasz: kafelek domu, kafelek wszystkich stref i kafelek na każdym
   termostacie oraz zakładka z głosami i wykresem ostatnich 24 godzin.
+- **Na Twoich dashboardach w Home Assistant:** trzy karty, kocioł, wykres i strefy, ze zwykłej listy
+  kart Home Assistanta. Nie potrzebują VTherm Dashboard.
 - **Naprawy prostym językiem,** gdy potrzebna jest Twoja reakcja: kocioł centralny VT bez poleceń, oba
   jego progi wyłączone, strefa, której nie da się odczytać, która ciągle prosi o ciepło albo nigdy
   nie jest otwarta dość długo.
@@ -120,23 +122,29 @@ polecenia do kotła.
 
 <img src="docs/images/how-pl.svg" alt="Strefy, wtyczka, kocioł centralny Versatile Thermostat i kocioł" width="100%">
 
-Obrazki niżej to wtyczka w prawdziwym VTherm Dashboard, z wymyślonymi strefami.
+Obrazki niżej pokazują wymyślone strefy: najpierw wtyczkę w prawdziwym VTherm Dashboard, potem jej karty.
 
-**Dom, na stronie przeglądu dashboardu.** Czy ciepło jest potrzebne i dlaczego, czy VT słucha wtyczki,
-kiedy kocioł rusza i staje oraz strefy, które się liczą, każda z powodem i z tym, ile jej brakuje do
-nastawy.
+**Dom, na stronie przeglądu dashboardu.** Czy ciepło jest potrzebne i dlaczego, ostrzeżenie, gdy VT
+nie słucha wtyczki, wskaźnik głosów z miejscem, od którego rusza kocioł, mały wykres ostatnich godzin
+oraz nazwy stref, które się liczą. Odnośnik otwiera własną stronę wtyczki, „Podgląd”.
 
-![Kafelek domu: ciepło potrzebne, powód, kocioł i strefy, które się liczą](docs/images/dashboard-house-pl.png)
+![Kafelek domu: ciepło potrzebne, wskaźnik głosów, mały wykres ostatnich godzin i strefy, które się liczą](docs/images/dashboard-house-pl.png)
 
-**Ostatnie 24 godziny, na własnej zakładce wtyczki.** Odpowiedź teraz, głosy i miejsce, od którego rusza
-kocioł, oraz to, o co prosiła każda strefa w ciągu doby.
+**Ostatnie godziny, na własnej zakładce wtyczki.** Odpowiedź teraz, głosy i miejsce, od którego rusza
+kocioł, to, o co prosiła każda strefa w ciągu ostatnich 1, 6 lub 24 godzin, oraz temperatura, nastawa i
+powód każdej strefy.
 
-![Strona Podgląd: odpowiedź teraz, wskaźnik głosów, wykres ostatnich 24 godzin i strefy](docs/images/dashboard-overview-pl.png)
+![Strona Podgląd: odpowiedź teraz, wskaźnik głosów, wykres ostatnich godzin i strefy z temperaturami](docs/images/dashboard-overview-pl.png)
 
 **Jedna strefa, na stronie jej termostatu.** Czy ta strefa prosi o ciepło, dlaczego i od jakiej
 wartości by prosiła.
 
 <img src="docs/images/dashboard-zone-pl.png" alt="Kafelek jednej strefy: prosi o ciepło, jej zapotrzebowanie i ile brakuje jej do nastawy" width="340">
+
+**Trzy karty na własny dashboard.** Kocioł, wykres ostatnich godzin i strefy. Dodajesz je z listy kart
+Home Assistanta i ustawiasz w jego edytorze wizualnym.
+
+![Trzy karty obok siebie: kocioł ze wskaźnikiem głosów, wykres ostatnich godzin i lista stref](docs/images/cards-pl.png)
 
 # Do czego się przydaje
 
@@ -159,7 +167,7 @@ użytkownika][guide] · 🇬🇧 [User guide][guide-en]:
 | Co chcesz wiedzieć | Gdzie w przewodniku |
 |---|---|
 | [Co jest potrzebne][guide-prerequisites], [jak zainstalować][guide-install], [pierwsze ustawienia][guide-start] | 1–3 |
-| [Jak to działa: kiedy kocioł jest wzywany, przełącznik każdej strefy, wolne zawory, dashboard][guide-how] | 4 |
+| [Jak to działa: kiedy kocioł jest wzywany, przełącznik każdej strefy, wolne zawory, dashboard, karty][guide-how] | 4 |
 | [Połączenie z Versatile Thermostat][guide-link] | 5 |
 | [Bezpieczeństwo: kto kiedy decyduje i co zostaje w razie awarii][guide-safety] | 6 |
 | [Co znaczy każda naprawa][guide-repairs] | 7 |
@@ -188,7 +196,7 @@ Co się zmienia, pozycja po pozycji: [CHANGELOG.md](CHANGELOG.md). Każde wydani
 
 | Wydanie | Zawartość |
 |---|---|
-| 0.1 Wezwanie kotła | decyzja strefa po strefie przez VT, przełącznik każdej strefy, encje, naprawy, kafelki i zakładka dashboardu |
+| 0.1 Wezwanie kotła | decyzja strefa po strefie przez VT, przełącznik każdej strefy, encje, naprawy, kafelki i zakładka dashboardu, karty na własne dashboardy |
 | Później, w kolejności ustalanej przy planowaniu | progi, które same się dostrajają, domyślnie wyłączone; zgłoszenie, gdy wezwanie kotła zmienia się zbyt często |
 
 Cele są zamierzeniami, nie zobowiązaniami.

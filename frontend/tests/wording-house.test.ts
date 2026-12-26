@@ -690,23 +690,28 @@ describe.each(LANGUAGES)("Versatile Thermostat's own thresholds (%s)", (language
   });
 });
 
+describe.each(LANGUAGES)("every zone switched off (%s)", (language) => {
+  const off = (rows: Record<string, unknown>[]) =>
+    rows.map((row) => ({ ...row, state: "skipped", role: "quiet", rule: "none", blocked: "zone_off" }));
+  const rows = () => answerOf("idle-no-requests")["zones"] as Record<string, unknown>[];
+
+  it("says that all are off, not only that none asks", () => {
+    const card = house("idle-no-requests", { zones: off(rows()) }, language);
+    expect(card.why).toBe(language === "en" ? "All zones are off" : "Wszystkie strefy są wyłączone");
+  });
+
+  it("not where one is on, nor where there is none", () => {
+    const why = language === "en" ? "No zone asks for heat" : "Żadna strefa nie prosi o ciepło";
+    expect(house("idle-no-requests", {}, language).why).toBe(why);
+    expect(house("idle-no-requests", { zones: [] }, language).why).toBe(why);
+  });
+});
+
 describe.each(LANGUAGES)("the zones of the house (%s)", (language) => {
-  it("lists the zones that count with their rule and what they lack, the largest first", () => {
+  it("names the zones that count, the one that lacks the most first", () => {
     const zones = house("heat-requests", {}, language).zones;
     expect(zones?.total).toBe(5);
-    expect(zones?.counted).toEqual(
-      language === "en"
-        ? [
-            { title: "Living room", rule: "Its regulator asks for heat", lack: "1.2 °C below" },
-            { title: "Bedroom", rule: "Below its setpoint for long", lack: "0.6 °C below" },
-            { title: "Hallway", rule: "Somewhat below its setpoint", lack: "0.4 °C below" },
-          ]
-        : [
-            { title: "Living room", rule: "Regulator prosi o ciepło", lack: "1,2 °C poniżej" },
-            { title: "Bedroom", rule: "Długo poniżej temperatury zadanej", lack: "0,6 °C poniżej" },
-            { title: "Hallway", rule: "Trochę poniżej temperatury zadanej", lack: "0,4 °C poniżej" },
-          ],
-    );
+    expect(zones?.counted).toEqual(["Living room", "Bedroom", "Hallway"]);
   });
 
   it("names the zones that are closed, and those that cannot be read, each in its own list", () => {
@@ -723,20 +728,14 @@ describe.each(LANGUAGES)("the zones of the house (%s)", (language) => {
     const rows = answer["zones"] as Record<string, unknown>[];
     rows.forEach((row) => (row["state"] = null));
     const zones = house("heat-requests", { zones: rows }, language).zones;
-    expect(zones?.counted.map((row) => row.title)).toEqual(["Living room", "Bedroom", "Hallway"]);
+    expect(zones?.counted).toEqual(["Living room", "Bedroom", "Hallway"]);
     expect(zones?.closed).toEqual(["Kitchen"]);
     expect(zones?.unreadable).toEqual(["Study"]);
   });
 
-  it("counts a zone that counts by the power of its heating, with the rule 'the power of its heating counts'", () => {
+  it("counts a zone that counts by the power of its heating", () => {
     const zones = house("heat-power", {}, language).zones;
-    expect(zones?.counted).toEqual([
-      {
-        title: "Floor",
-        rule: language === "en" ? "The power of its heating counts" : "Liczy się moc jej ogrzewania",
-        lack: language === "en" ? "0.2 °C below" : "0,2 °C poniżej",
-      },
-    ]);
+    expect(zones?.counted).toEqual(["Floor"]);
     expect(zones?.closed).toEqual(["Annex"]);
     expect(zones?.total).toBe(3);
   });
@@ -750,58 +749,11 @@ describe.each(LANGUAGES)("the zones of the house (%s)", (language) => {
     expect(zones?.unreadable).toEqual([]);
   });
 
-  it("the lack: a dash when not known, 'at its setpoint' at 0 or above it", () => {
-    const rows = answerOf("heat-requests")["zones"] as Record<string, unknown>[];
-    Object.assign(rows[0] as object, { shortfall: null });
-    Object.assign(rows[1] as object, { shortfall: 0 });
-    Object.assign(rows[2] as object, { shortfall: -0.4 });
-    const counted = house("heat-requests", { zones: rows }, language).zones?.counted;
-    expect(counted?.map((row) => row.lack)).toEqual([
-      "—",
-      language === "en" ? "at its setpoint" : "ma tyle, ile ustawiono",
-      language === "en" ? "at its setpoint" : "ma tyle, ile ustawiono",
-    ]);
-  });
-
-  it("the lack in the answer's unit", () => {
-    const counted = house("heat-fahrenheit", {}, language).zones?.counted;
-    expect(counted?.map((row) => row.lack)).toEqual(
-      language === "en" ? ["1.8 °F below", "0.9 °F below"] : ["1,8 °F poniżej", "0,9 °F poniżej"],
-    );
-  });
-
-  it.each<[number, string]>([
-    [0.54, "0.54 °F below"],
-    [0.25, "0.25 °F below"],
-    [0.09, "0.09 °F below"],
-    [0.3, "0.3 °F below"],
-  ])("the lack of %s in two decimals, as the limits are (plan H §15.8 item 6)", (shortfall, expected) => {
-    const rows = answerOf("heat-fahrenheit")["zones"] as Record<string, unknown>[];
-    Object.assign(rows[0] as object, { shortfall });
-    const lack = house("heat-fahrenheit", { zones: rows }, language).zones?.counted.find((row) => row.title === "Living room")?.lack;
-    expect(lack).toBe(language === "en" ? expected : expected.replace(".", ",").replace("below", "poniżej"));
-  });
-
-  it("the lack 0.04 °C is not rounded to 0.0 °C, nor to nothing", () => {
-    const rows = answerOf("heat-requests")["zones"] as Record<string, unknown>[];
-    Object.assign(rows[0] as object, { shortfall: 0.04 });
-    const lack = house("heat-requests", { zones: rows }, language).zones?.counted.find((row) => row.title === "Living room")?.lack;
-    expect(lack).toBe(language === "en" ? "0.04 °C below" : "0,04 °C poniżej");
-  });
-
-  it("a zone that counts without a rule this page knows gets a general text, not a raw key", () => {
-    const rows = answerOf("heat-requests")["zones"] as Record<string, unknown>[];
-    Object.assign(rows[0] as object, { rule: "from_the_future" });
-    const first = house("heat-requests", { zones: rows }, language).zones?.counted[0];
-    expect(first?.rule).not.toBe("");
-    expect(first?.rule).not.toMatch(/entity\.|dashboard\.|from_the_future/);
-  });
-
   it("titles are kept as the owner typed them", () => {
     const rows = answerOf("heat-requests")["zones"] as Record<string, unknown>[];
     Object.assign(rows[0] as object, { title: "<img src=x onerror=alert(1)> & {n}" });
     const zones = house("heat-requests", { zones: rows }, language).zones;
-    expect(zones?.counted[0]?.title).toBe("<img src=x onerror=alert(1)> & {n}");
+    expect(zones?.counted[0]).toBe("<img src=x onerror=alert(1)> & {n}");
   });
 });
 
@@ -1003,7 +955,7 @@ describe.each(LANGUAGES)("the zones held back by their switch (%s)", (language) 
     Object.assign(rows[1] as object, { role: "joins" });
     const zones = house("heat-requests", { zones: rows }, language).zones;
     expect(zones?.joining).toEqual(["Bedroom"]);
-    expect(zones?.counted.map((row) => row.title)).toEqual(["Living room", "Hallway"]);
+    expect(zones?.counted).toEqual(["Living room", "Hallway"]);
   });
 
   it("one with no name is listed by its id, never as an empty name", () => {

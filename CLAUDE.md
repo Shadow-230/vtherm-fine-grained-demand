@@ -87,7 +87,10 @@ Each topic lives only in its file; do not copy it here.
 
 ### Git and GitHub
 
-- Commit after every completed step. Flow: `claude/<topic>` (from
+- **A branch's name says what it changes** (the owner, 2026-12-26): `feature/<topic>`, `fix/<topic>`,
+  or `docs/<topic>` for documents alone, such as `docs/panel-new-look`; never `claude/…`, a thread's
+  or a session's id. It holds against any other default name a session is given.
+- Commit after every completed step. Flow: the working branch (from
   `qas`) → `qas` → `main`; there is no `dev`. Claude pushes only to its own working branches, opens
   a pull request to `qas` and merges it once "Tests – full set" is green **and the whole run has
   finished** (the marker of a passed full run is written last), deleting the branch
@@ -124,8 +127,13 @@ Each topic lives only in its file; do not copy it here.
 - GitHub's settings and workflows (branches, rulesets, tests, release) are taken from Smart
   Boiler, not made anew (the owner, 2026-12-25); its files on `qas` are the source, read-only. The
   rules on sub-agents and local tests below follow its current ones too.
-- Sub-agents bound by these rules, given in full; a multi-agent workflow only when the owner
-  asks; small pieces, short reports, large files read in parts; every finding checked by the main
+- **Larger work is shared among several agents working in parallel** (the owner, 2026-12-26):
+  literature, runs of the simulator, code, tests, criticism, documentation. Small matters are done
+  without them. Up to five at once, at most two of them on heavy work.
+- **Agents never change the same files at the same time. A critic is always another agent than the
+  author** (the owner, 2026-12-26).
+- Sub-agents bound by these rules, given in full; a multi-agent workflow (a script that starts
+  agents) only when the owner asks; small pieces, short reports, large files read in parts; every finding checked by the main
   session before it reaches the owner.
   Use the Explore sub-agent for repository searches.
 - **Building a step with sub-agents** (the owner, 2026-12-17). A work item is
@@ -148,7 +156,7 @@ Each topic lives only in its file; do not copy it here.
   writer only its own files; the main session runs the local checks once, when everything the
   change needs is done, and only when they pass opens the pull request. Small fixes that belong
   together go into one pull request.
-- Parallel agents split by files (where the owner asks): one per area of files, its own and the
+- Parallel agents split by files: one per area of files, its own and the
   others' files named in its task, each in its own worktree under `.claude/worktrees/` on its own
   branch; within the limit of five. Work is not queued on one agent: a new finding goes to a new
   one, and to the files' owner only when small.

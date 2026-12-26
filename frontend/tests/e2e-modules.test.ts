@@ -255,6 +255,11 @@ describe("the tab's cases the browser runs", () => {
       if (found.history === "empty") expect(view.points, name).toHaveLength(0);
       else {
         expect(view.points.length, name).toBeGreaterThan(0);
+        if (found.history === "young") {
+          // a record of an hour and a half, watched all along
+          expect(view.points[0]?.at, name).toBeGreaterThan(view.to - 5400);
+          continue;
+        }
         // a gap, and a stretch Versatile Thermostat decided: the two things the chart must tell apart from zero
         expect(view.gaps.length, name).toBeGreaterThan(0);
         expect(view.points.some((one) => one.decidedBy === "vt"), name).toBe(true);
@@ -467,6 +472,13 @@ describe("what the server reads from the plugin's Python", () => {
     const loadAfter = listOption(join(PLUGIN, "dashboard.py"), "load_after") as string[];
     expect(loadAfter).toContain("core");
     expect(loadAfter).toContain("core_central_boiler");
+  });
+
+  it("the cards' module is the second file the plugin's folder serves, under the same address as the first", async () => {
+    const { constant, PLUGIN } = await load("server.mjs");
+    const { CARDS_MODULE } = await import(/* @vite-ignore */ join(E2E, "harness/cards-cases.js"));
+    expect(CARDS_MODULE).toBe("vtherm-fine-grained-demand-cards.js");
+    expect(CARDS_MODULE).not.toBe(constant(join(PLUGIN, "dashboard.py"), "MODULE"));
   });
 
   it.skipIf(!existsSync(BUILT))("the plugin's entry in the dashboard's list is after the native ones", async (context) => {

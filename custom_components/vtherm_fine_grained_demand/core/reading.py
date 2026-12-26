@@ -126,6 +126,9 @@ class ZoneReading:
     delay_missing: bool | None
     """Whether VT has no usable safety delay for the zone, whatever its mode; None when VT's
     configuration was not read."""
+    temperature_recent: bool = False
+    """Whether the temperature itself is within the age limit, whatever the zone's mode: for showing
+    it. The decision uses ``given.fresh``, which a zone known not to heat has at any age."""
 
 
 _UNKNOWN = ZoneInput(None, None, None, None, None, None, None, None)
@@ -195,6 +198,10 @@ def read(raw: ZoneRaw) -> ZoneReading:
         heating_allowed, window_open = False, False
     blocked_known = heating_allowed is False or window_open is True
 
+    age_limit = delay_s if delay_s is not None else NO_SAFETY_DELAY_S
+    age = _finite(raw.temperature_age_s)
+    in_time = age is not None and -min(age_limit, NO_SAFETY_DELAY_S) <= age <= age_limit
+
     fresh: bool | None
     problem: Problem | None = None
     limit: float | None = None
@@ -207,11 +214,10 @@ def read(raw: ZoneRaw) -> ZoneReading:
         if heating_allowed is False and reason == SAFETY_OFF_REASON:
             problem = Problem.SAFETY
     else:
-        limit = delay_s if delay_s is not None else NO_SAFETY_DELAY_S
-        age = _finite(raw.temperature_age_s)
+        limit = age_limit
         if age is None:
             fresh, problem = False, Problem.NO_TIMESTAMP
-        elif -min(limit, NO_SAFETY_DELAY_S) <= age <= limit:
+        elif in_time:
             fresh = True
         else:
             fresh, problem = False, Problem.STALE
@@ -237,4 +243,5 @@ def read(raw: ZoneRaw) -> ZoneReading:
         cycle_s=cycle_s,
     )
     power_w = power_of(raw.device_power, raw.power_unit)
-    return ZoneReading(given, power_w, problem, limit, delay_missing)
+    recent = raw.current_c is not None and in_time
+    return ZoneReading(given, power_w, problem, limit, delay_missing, recent)
