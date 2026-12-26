@@ -181,7 +181,7 @@ zaczyna tego czasu od nowa.
 otwarte strefy, którym brakuje ciepła, każdą jako jej moc wpisaną w VT razy to, jak mocno grzeje:
 strefa o mocy 1000 W przy 20 % dodaje 200 W. Suma musi się utrzymać, domyślnie przez 3 minuty, i przy
 starcie, i przy zatrzymaniu. Moc nigdy nie blokuje startu: zimna strefa i tak uruchamia kocioł swoim
-głosem.
+głosem. Jak dobrać wartość: [12.4](#124-jak-dobrać-moc).
 
 **Tryby.** Strefa w trybie „heat”, „auto” albo „heat_cool” może prosić. Strefa wyłączona albo z
 otwartym oknem o nic nie prosi.
@@ -755,7 +755,7 @@ Zwykle nie trzeba tu nic zmieniać. Ta część jest widoczna na poziomie „Zaa
 | „Reaguj na prośbę regulatora” oraz „Proś od” i „Przestań poniżej” | włączone; 95 %; 10 % | Strefa, której regulator chce prawie pełnej mocy, prosi od razu | Wyłączone: strefa prosi dopiero, gdy jest za zimna, więc może być chłodniejsza. Niskie „Proś od”: kocioł rusza też dla prawie ciepłych stref |
 | „Licz też słabe, stałe grzanie” i jego dwie granice | wyłączone; 30 %; 20 % | Strefa, która grzeje słabo, ale stale, ma pół głosu | Włączone: kocioł rusza częściej |
 | „Licz trochę zimne strefy” i „Trochę zimna od” | włączone; 0,25 °C | Strefa, której brakuje niewiele, ma pół głosu | Wyłączone: taka strefa nie ma głosu, dopóki nie stanie się zimna według „Kiedy grzać” |
-| „Moc”: „Uruchom od” i „Moc: przestań poniżej” | puste (wyłączone) | Kocioł rusza też, gdy otwarte, zimne strefy razem potrzebują tyle mocy; puste znaczy wyłączone | Za nisko: kocioł rusza dla małych obciążeń. Puste zatrzymanie to 70 % startu |
+| „Moc”: „Uruchom od” i „Moc: przestań poniżej” | puste (wyłączone) | Kocioł rusza też, gdy otwarte, zimne strefy razem potrzebują tyle mocy; puste znaczy wyłączone | Za nisko: kocioł rusza dla małych obciążeń. Puste zatrzymanie to 70 % startu ([12.4](#124-jak-dobrać-moc)) |
 | „Moc”: dwie granice, kiedy moc strefy się liczy | 0,1 °C; 0 °C | Pomijają moc stref, które są ciepłe | Pierwsza równa 0: strefa dokładnie na nastawie też się liczy. Druga poniżej 0: strefa liczy się jeszcze trochę powyżej nastawy |
 | „Jak długo zmiana mocy musi trwać” | 3 minuty | Krótsze zmiany mocy są pomijane | Za krótko: szybkie starty i zatrzymania. Za długo: wolna reakcja |
 | „Czas na otwarcie zaworu” | 3 minuty | Strefa liczy się dopiero, gdy jej zawór jest otwarty albo przekaźnik włączony przez tyle czasu. Krótsze przerwy przekaźnika już tego nie kończą; 0 to wyłącza | Za krótko: kocioł rusza, zanim woda może płynąć. Za długo: strefa z przekaźnikiem może nigdy nie uruchomić kotła ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)) |
@@ -785,6 +785,42 @@ to, kiedy kocioł grzeje.
 |---|---|---|---|
 | „Ile minut po zatrzymaniu kotła woda jeszcze grzeje” | 5 minut | Ile czujnik czeka od wyłączenia kotła przez VT, zanim powie „brak ciepła”; od 0 do 60 | Za mało: SmartPI słyszy „brak ciepła”, gdy woda jeszcze grzeje, i źle się uczy. Za dużo: SmartPI uczy się na grzejnikach, które już straciły ciepło, tak jak bez czujnika |
 | „Encja pompy kotła (opcjonalnie)” | puste | Zamiast minut decyduje pompa: ciepło kończy się, gdy pompa stanie. Czujnik binarny, pomocnik typu przełącznik albo encja przełącznika, włączone zawsze, gdy pompa pracuje | Encja, która nie zawsze jest włączona, gdy pompa pracuje: czujnik zmienia się w złej chwili |
+
+### 12.4 Jak dobrać moc
+
+Pole „Uruchom od” możesz zostawić puste: zimna strefa i tak uruchamia kocioł swoim głosem. Z podaną
+wartością kocioł rusza trochę wcześniej, gdy kilku strefom brakuje tylko trochę ciepła, ale razem
+mogą go odebrać dość dużo.
+
+1. **Wpisz w VT moc każdej strefy,** w polu termostatu „Moc urządzenia”. Dla grzejnika weź ją z karty
+   katalogowej producenta; strefa z dwoma grzejnikami ma sumę obu. Dla podłogówki pomnóż powierzchnię
+   podłogi przez waty na metr kwadratowy z projektu.
+   Karta podaje zwykle moc przy gorącej wodzie (75/65 °C, w pokoju 20 °C). Przy wodzie 55/45 °C
+   grzejnik daje mniej więcej połowę. Dla wszystkich stref przyjmij tę samą temperaturę wody.
+2. **Wpisz „Uruchom od”.** TODO-START
+   Pole „Moc: przestań poniżej” zostaw puste: to wtedy 70 % startu.
+3. **Obserwuj przez kilka zimnych dni.** Gdy wartość jest podana, wykres „Ostatnie godziny” w dashboardzie
+   ([4.5](#45-w-vtherm-dashboard)) pokazuje moc stref z zaznaczonym startem i zatrzymaniem.
+   Bez dashboardu patrz na atrybuty wezwania do grzania „Dlaczego” i „Kryterium mocy” ([9](#9-encje)).
+
+| Co widzisz | Co to znaczy | Co zrobić |
+|---|---|---|
+| Kocioł często rusza z powodem „Kryterium mocy”, dla jednej małej strefy, i szybko staje | Wartość jest za niska | Podnieś ją |
+| Moc na wykresie nigdy nie dochodzi do startu, a „Kryterium mocy” pozostaje „Wyłączone” | Wartość jest za wysoka. To nie szkodzi: zimne strefy uruchamiają kocioł swoimi głosami | Obniż ją albo zostaw pole puste |
+| Moc na wykresie to zero, choć strefy są zimne i otwarte | Strefy nie mają mocy wpisanej w VT albo ich regulator nie pracuje w procentach; taka strefa nic nie dodaje | Wpisz moc w VT |
+
+**Przykład.** „Uruchom od” to TODO-1400 W, więc zatrzymanie to TODO-980 W. Wszystkie cztery strefy są otwarte:
+
+| Strefa | Moc w VT | Jak mocno grzeje | Ile brakuje do nastawy | Dodaje |
+|---|---|---|---|---|
+| Salon | 1500 W | 40 % | 0,2 °C | 600 W |
+| Kuchnia | 1200 W | 40 % | 0,2 °C | 480 W |
+| Sypialnia | 1000 W | 35 % | 0,1 °C | 350 W |
+| Gabinet | 800 W | 25 % | 0 °C | nic: jest ciepły |
+
+Razem potrzebują 1430 W. Jeśli przez 3 minuty będzie to TODO-1400 W lub więcej, kocioł ruszy, choć żadna
+strefa nie jest jeszcze na tyle zimna, by prosić. Z samym salonem suma wyniosłaby 600 W i kocioł
+czekałby na głos strefy.
 
 <a id="automation-examples"></a>
 
@@ -860,7 +896,8 @@ entities:
   przełącznik „Strefa … może wzywać kocioł” albo odznacz ją w kotle centralnym VT, jeśli nigdy nie ma
   go uruchamiać.
 - **Wtyczka nie wymienia strefy.** Zaznacz kocioł centralny w tym termostacie, w VT.
-- **Moc nigdy nie uruchamia kotła.** Wpisz moc stref w VT ([1](#1-wymagania)).
+- **Moc nigdy nie uruchamia kotła.** Wpisz moc stref w VT albo obniż wartość startu
+  ([12.4](#124-jak-dobrać-moc)).
 - **Karty nie ma na liście albo pokazuje błąd.** Odśwież stronę w przeglądarce. Gdy to nie pomoże, sprawdź,
   czy wtyczka jest włączona ([4.6](#46-karty-na-własnym-dashboardzie)).
 - **Jest otwarta naprawa.** Co znaczy każda i co zrobić, mówi rozdział [Naprawy](#7-naprawy).
