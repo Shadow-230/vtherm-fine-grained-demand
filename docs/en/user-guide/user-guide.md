@@ -456,13 +456,10 @@ every zone would look broken for the same reason.
 **Versatile Thermostat**
 
 - "Versatile Thermostat not found": VT is not loaded. Install or enable it (13.1.0 or newer).
-- "Versatile Thermostat does not let the plugin read its zones": this VT version does not accept
-  the plugin's link. Update VT to 13.1.0 or newer and restart Home Assistant. If yours is
-  new enough, look in the log.
 - "Versatile Thermostat does not follow the plugin": this VT is older than 13.1.0 and
-  cannot ask a plugin about the boiler, or it refused this one. VT's thresholds decide. The repair
-  names your version of VT. Update VT to 13.1.0 or newer and restart Home Assistant: the plugin then
-  decides at once. If yours is new enough, look in the log.
+  cannot ask a plugin about the boiler or let it read the zones, or it refused this one. VT's
+  thresholds decide. The repair names your version of VT. Update VT to 13.1.0 or newer and restart
+  Home Assistant: the plugin then decides at once. If yours is new enough, look in the log.
 - "Another plugin already decides about the boiler": VT has one place for a decider, and another
   plugin holds it. Keep one, then restart this plugin.
 - "The boiler may be left on": VT's central boiler was turned off in VT while the boiler was on.

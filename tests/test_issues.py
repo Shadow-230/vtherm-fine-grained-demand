@@ -91,6 +91,7 @@ from tests.vt_fakes import (
     DELAY_KEY,
     VT_DOMAIN,
     BareApi,
+    DeciderApi,
     FakeRuntime,
     OtherDecider,
     RecordingApi,
@@ -114,7 +115,6 @@ SETTLED_S = 120
 """A few evaluations: there is no start-up gate to wait out."""
 HOUSE_IDS = {
     "vt_missing",
-    "vt_unsupported",
     "control_unsupported",
     "control_taken",
     "boiler_left_on",
@@ -145,10 +145,9 @@ def _fresh_vt_api_class() -> Any:
 # --- the names are the plan's ---------------------------------------------------------------------
 
 
-def test_the_eighteen_keys_are_the_plans() -> None:
+def test_the_seventeen_keys_are_the_plans() -> None:
     assert {key.value for key in IssueKey} == {
         "vt_missing",
-        "vt_unsupported",
         "control_unsupported",
         "control_taken",
         "boiler_left_on",
@@ -166,7 +165,7 @@ def test_the_eighteen_keys_are_the_plans() -> None:
         "zone_never_open",
         "zone_no_rule",
     }
-    assert len(IssueKey) == 18
+    assert len(IssueKey) == 17
     assert isinstance(IssueKey.VT_MISSING, str)
     assert not GONE_IDS & {key.value for key in IssueKey}
 
@@ -602,7 +601,7 @@ async def test_without_a_snapshot_or_after_a_failure_only_the_control_repairs_st
         assert found["control_taken"].value is False
         assert found["boiler_left_on"].value is True
         # what needs VT's configuration or its zones is not known
-        for iid in ("vt_missing", "vt_unsupported", "boiler_not_configured", "thresholds_zero"):
+        for iid in ("vt_missing", "boiler_not_configured", "thresholds_zero"):
             assert found[iid].value is None, iid
         assert found["no_zones"].value is None
         assert found["settings_replaced"].value is False
@@ -645,35 +644,53 @@ async def test_vt_missing_follows_whether_vt_is_loaded(base: tuple[Snapshot, Set
         assert conds(loaded, settings)["vt_missing"].value is False
 
 
-async def test_vt_unsupported_needs_vt_loaded_and_an_answer_about_the_interface(
+async def test_one_repair_says_that_vt_and_the_plugin_do_not_work_together(
     base: tuple[Snapshot, Settings],
 ) -> None:
+    """An older VT, or one that refused the plugin, is one cause, seen at the zones' link or at the
+    decider: one repair. It clears only when both are known to be good."""
     snapshot, settings = base
-    cases = {
-        (True, Registration.UNSUPPORTED): True,
-        (True, Registration.REGISTERED): False,
-        (True, Registration.WAITING): None,
-        (False, Registration.UNSUPPORTED): None,
-        (False, Registration.REGISTERED): None,
-        (False, Registration.WAITING): None,
-    }
-    for (loaded, registration), expected in cases.items():
+    good, asked_not = DeciderStatus.REGISTERED, DeciderStatus.UNSUPPORTED
+    refused, waiting = DeciderStatus.REFUSED, DeciderStatus.WAITING
+    cases: list[tuple[bool, Registration, DeciderStatus, bool | None, Hold]] = [
+        (True, Registration.UNSUPPORTED, good, True, VT_HOLD),
+        (True, Registration.UNSUPPORTED, waiting, True, VT_HOLD),
+        (True, Registration.UNSUPPORTED, refused, True, VT_HOLD),
+        (True, Registration.UNSUPPORTED, asked_not, True, CONTROL_HOLD),
+        (True, Registration.REGISTERED, asked_not, True, CONTROL_HOLD),
+        (True, Registration.REGISTERED, refused, True, VT_HOLD),
+        (True, Registration.REGISTERED, good, False, CONTROL_HOLD),
+        (True, Registration.REGISTERED, waiting, None, CONTROL_HOLD),
+        (True, Registration.WAITING, good, None, CONTROL_HOLD),
+        (False, Registration.UNSUPPORTED, waiting, None, CONTROL_HOLD),
+        (False, Registration.REGISTERED, waiting, None, CONTROL_HOLD),
+        (False, Registration.WAITING, waiting, None, CONTROL_HOLD),
+    ]
+    for loaded, registration, status, expected, hold in cases:
         shown = with_central(replace(snapshot, registration=registration), vt_loaded=loaded)
-        cond = conds(shown, settings)["vt_unsupported"]
-        assert cond.value is expected, (loaded, registration)
-        assert cond.key is IssueKey.VT_UNSUPPORTED
-        assert cond.hold == VT_HOLD
+        cond = conds(shown, settings, control=view_of(status))["control_unsupported"]
+        assert cond.value is expected, (loaded, registration, status)
+        assert cond.hold == hold, (loaded, registration, status)
+    # nothing read of the zones: the decider alone does not clear it
+    assert conds(None, settings, control=view_of(good))["control_unsupported"].value is None
+    # nothing read of the decider: the zones alone raise it, and do not clear it
+    for registration, expected in (
+        (Registration.UNSUPPORTED, True),
+        (Registration.REGISTERED, None),
+    ):
+        shown = replace(snapshot, registration=registration)
+        assert conds(shown, settings, control=None)["control_unsupported"].value is expected
 
 
 @pytest.mark.parametrize(("version", "shown_as"), [("13.0.2", "13.0.2"), (None, "?")])
-async def test_the_repairs_of_an_older_vt_name_the_version_there_and_the_one_needed(
+async def test_the_repair_of_an_older_vt_names_the_version_there_and_the_one_needed(
     base: tuple[Snapshot, Settings], version: str | None, shown_as: str
 ) -> None:
     snapshot, settings = base
     shown = with_central(snapshot, version=version)
     found = conds(shown, settings, control=view_of(DeciderStatus.UNSUPPORTED))
-    for key in ("vt_unsupported", "control_unsupported"):
-        assert found[key].placeholders == {"required": VT_REQUIRED, "version": shown_as}, key
+    needs = {"required": VT_REQUIRED, "version": shown_as}
+    assert found["control_unsupported"].placeholders == needs
     assert found["vt_missing"].placeholders == {"required": VT_REQUIRED}
     # with no snapshot the repair about VT's control still stands, its version unknown
     alone = conds(None, settings, control=view_of(DeciderStatus.UNSUPPORTED))["control_unsupported"]
@@ -1150,11 +1167,28 @@ async def test_the_interface_missing_in_vt_is_raised_and_the_zones_wait(site: Is
     await site.setup()
     assert site.snap.registration is Registration.UNSUPPORTED
     await site.long(ZONE_HOLD.raise_s + VT_HOLD.raise_s)
-    assert "vt_unsupported" in site.issues()
+    assert set(site.issues()) == {"control_unsupported"}  # one repair for the one cause
     zone_issues = [iid for iid in site.issues() if iid.startswith("zone_")]
     assert zone_issues == []  # the unreachable zone has no repair of its own while VT is the cause
     assert "no_zones" not in site.issues()  # nor is "no zone counted" said while VT cannot be read
-    assert site.issue("vt_unsupported").is_fixable is False
+    assert site.issue("control_unsupported").is_fixable is False
+
+
+async def test_a_vt_that_asks_the_plugin_but_refuses_its_zones_link_is_a_repair_after_vts_hold(
+    site: IssueSite,
+) -> None:
+    api = decider_api(site.hass, _NoZonesApi)
+    site.api = api
+    site.vt()
+    site.add_zone("z1", **NO_ASK)
+    await site.setup()
+    await site.advance(VT_HOLD.raise_s - 2 * 60)
+    assert site.snap.registration is Registration.UNSUPPORTED
+    assert site.runtime.control.status is DeciderStatus.REGISTERED
+    assert "control_unsupported" not in site.issues()
+    await site.advance(2 * 2 * 60)
+    assert "control_unsupported" in site.issues()
+    assert "no_zones" not in site.issues()
 
 
 @pytest.mark.parametrize(
@@ -2070,6 +2104,13 @@ class _NoDeciderApi:
 
     def unregister_feature_manager(self, name: str) -> None:
         pass
+
+
+class _NoZonesApi(DeciderApi):
+    """VT's API that takes the decider and refuses the zones' link."""
+
+    def register_feature_manager(self, factory: Any) -> None:
+        raise RuntimeError("no feature managers here")
 
 
 def named(cls: type) -> str:

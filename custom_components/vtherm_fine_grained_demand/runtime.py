@@ -67,7 +67,6 @@ from .core.rogue import RogueState, cumulative, is_rogue, observe
 from .core.zone import Block, ZoneResult, ZoneState, step_zone
 from .options import Settings as Settings
 from .vt_boundary import (
-    VT_DOMAIN,
     BoilerDecider,
     DeciderRegistration,
     DeciderStatus,
@@ -78,6 +77,7 @@ from .vt_boundary import (
 )
 from .zones import (
     NOTIFY_KEY,
+    VT_DOMAIN,
     FactoryRegistration,
     Registration,
     climate_entity_id,

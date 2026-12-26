@@ -1023,7 +1023,6 @@ ISSUES = SOURCE.get("issues", {})
 NO_PLACEHOLDER: set[str] = set()
 ISSUE_PLACEHOLDERS: dict[str, set[str]] = {
     "vt_missing": {"required"},  # the VT it needs (D-8)
-    "vt_unsupported": {"required", "version"},
     "control_unsupported": {"required", "version"},
     "control_taken": {"decider"},
     "boiler_left_on": NO_PLACEHOLDER,
@@ -1056,7 +1055,7 @@ def issue_keys() -> set[str]:
 
 def test_the_table_here_is_the_issue_keys_of_the_code() -> None:
     assert set(ISSUE_PLACEHOLDERS) == issue_keys()
-    assert len(ISSUE_PLACEHOLDERS) == 18
+    assert len(ISSUE_PLACEHOLDERS) == 17
     assert not GONE_REPAIRS & issue_keys()
 
 

@@ -11,7 +11,7 @@ const NAMES = Object.keys(FIXTURES) as FixtureName[];
 const answer = (name: FixtureName) => FIXTURES[name] as unknown as Row;
 const zonesOf = (name: FixtureName) => answer(name)["zones"] as Row[];
 
-const HOUSE_KEYS = ["vt_missing", "vt_unsupported", "control_unsupported", "control_taken", "boiler_left_on", "boiler_not_configured", "thresholds_zero", "no_zones", "settings_replaced"];
+const HOUSE_KEYS = ["vt_missing", "control_unsupported", "control_taken", "boiler_left_on", "boiler_not_configured", "thresholds_zero", "no_zones", "settings_replaced"];
 
 describe("the shared answers are described", () => {
   it("each file has its line in the README, and each line its file", () => {
