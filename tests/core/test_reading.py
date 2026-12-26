@@ -526,7 +526,7 @@ def test_a_zone_without_anything_read_has_no_judgement_of_the_delay() -> None:
     assert read(ZoneRaw()).delay_missing is None
 
 
-# --- read: whether the temperature itself is recent ------------------------------------------------
+# --- read: whether the temperature itself is recent -----------------------------------------------
 
 
 @pytest.mark.parametrize(
