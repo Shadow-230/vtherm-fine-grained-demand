@@ -98,8 +98,9 @@ Each topic lives only in its file; do not copy it here.
   conversation.
 - Every pull request ends with "Test impact": the scenarios to repeat on the test HA, or "none". Only
   scenarios that can bring the changed situation about are named; where none can, it says what covers
-  the change instead. No pull request has a version number of the plugin in its title or
-  description (the owner, 2026-12-26); changelog entries under `[Unreleased]`.
+  the change instead. A pull request is about a function or a change, never a version: no
+  version number of the plugin in its title or description (the owner, 2026-12-26);
+  changelog entries under `[Unreleased]`.
 - The bot's token has no `workflow` scope: a push that changes `.github/workflows/` waits until the
   owner grants it for that push (`gh auth refresh -h github.com -s workflow`) and removes it at
   once (`gh auth refresh -h github.com --remove-scopes workflow`); check `gh auth status` after.
