@@ -2031,7 +2031,7 @@ def test_a_clash_with_the_slightly_cold_start_opens_when_to_heat_when_advanced()
 def test_a_hidden_end_clashing_with_a_hidden_start_goes_to_general_when_simple() -> None:
     """The coders' choice: neither field is shown at the simple level, so no form can fix it —
     the "General" hidden-conflict error says so."""
-    options = opts(zone={"reached_k": 0.2, "partial_on_k": 0.2})
+    options = opts(zone={"wait_on_k": 0.5, "reached_k": 0.2, "partial_on_k": 0.2})
     assert all_errors(options) == {"reached_k": NOT_BELOW}
     assert first_problem(options) == (Step.GENERAL, {LEVEL: OptionError.HIDDEN_CONFLICT.value})
     # the same values at the advanced level lead to a form
@@ -2382,7 +2382,7 @@ def test_a_start_the_default_end_now_reaches_is_dropped_as_the_partner(
 ) -> None:
     """The check names the default end (not stored): only the stored start that really clashes
     goes, and is named; the other stored start stays."""
-    patch_defaults(zone={"reached_k": 0.15})
+    patch_defaults(zone={"reached_k": 0.12})
     raw = {**CANON, "zone": {"wait_on_k": 0.5, "partial_on_k": 0.1}}
     cleaned, problems = clean_options(raw)
     assert problems == ("zone.partial_on_k",)
@@ -2432,11 +2432,39 @@ def test_a_stored_hold_of_zero_stands_alone() -> None:
 
 
 def test_a_clash_drops_the_off_value_only_and_the_rest_of_the_group_stays() -> None:
-    raw = {**CANON, "zone": {"request_on": 0.5, "request_off": 0.5, "lasting_on": 0.4}}
+    raw = {**CANON, "zone": {"lasting_on": 0.4, "lasting_off": 0.4, "request_on": 0.6}}
     cleaned, problems = clean_options(raw)
-    assert problems == ("zone.request_off",)
-    assert cleaned == opts(zone={"request_on": 0.5, "lasting_on": 0.4})
+    assert problems == ("zone.lasting_off",)
+    assert cleaned == opts(zone={"lasting_on": 0.4, "request_on": 0.6})
     assert all_errors(cleaned) == {}
+
+
+@pytest.mark.parametrize(
+    ("zone", "dropped"),
+    [
+        # stored before the start "slightly cold" came down to 0.15 K
+        ({"reached_k": 0.15}, "zone.reached_k"),
+        ({"reached_k": 0.2, "wait_on_k": 0.5}, "zone.reached_k"),
+        # stored before the demand's end went up to 0.5
+        ({"request_on": 0.5}, "zone.request_on"),
+    ],
+)
+def test_a_stored_value_the_new_defaults_overtake_is_named_and_back_at_its_default(
+    zone: dict[str, Any], dropped: str
+) -> None:
+    """An installation that chose a value the new defaults contradict: that value alone goes, it is
+    named (a repair tells the user), and what stays is valid."""
+    cleaned, problems = clean_options({**CANON, "zone": zone})
+    assert problems == (dropped,)
+    kept = {key: value for key, value in zone.items() if f"zone.{key}" != dropped}
+    assert cleaned == ({**CANON, "zone": kept} if kept else CANON)
+    assert all_errors(cleaned) == {}
+
+
+@pytest.mark.parametrize("zone", [{"wait_on_k": 0.5}, {"request_off": 0.1}, {"partial_on_k": 0.25}])
+def test_a_stored_value_the_user_chose_stays_when_the_defaults_move(zone: dict[str, Any]) -> None:
+    """The former defaults, chosen again after the change, are kept like any other value."""
+    assert clean_options({**CANON, "zone": zone}) == ({**CANON, "zone": zone}, ())
 
 
 def test_an_unknown_top_level_key_is_kept_without_a_problem() -> None:

@@ -27,6 +27,7 @@ from custom_components.vtherm_fine_grained_demand.core.house import (
     decide,
 )
 from custom_components.vtherm_fine_grained_demand.core.never import (
+    WARM_K,
     NeverCall,
     NeverState,
     never_reasons,
@@ -824,7 +825,7 @@ def test_at_the_defaults_one_long_phase_then_150_s_phases_on_a_short_cycle_is_ne
 # --- G0: the count is reset by a spell counted open for the whole delay, or by a warm zone -------
 #
 # Written from plan-0.1 item G0 (§4, §7.1, §10.2), not from the code. At the defaults
-# (``DEFAULT_ZONE``: ``opening_s`` 180 s; the warm limit 0.2 K, its own constant since plan J's
+# (``DEFAULT_ZONE``: ``opening_s`` 180 s; the warm limit 0.12 K, its own constant since plan J's
 # part M) and the default ``never_s``.
 
 
@@ -974,19 +975,20 @@ def test_with_no_delay_one_open_step_resets_the_count_as_before() -> None:
 @pytest.mark.parametrize(
     ("shortfall", "warm"),
     [
-        (0.19, True),
-        (0.1999, True),
+        (0.1, True),
+        (0.1199, True),
         (0.0, True),
         (-0.5, True),
+        (0.12, False),
+        (0.15, False),
         (0.2, False),
-        (0.2001, False),
         (1.0, False),
     ],
 )
 def test_a_zone_under_the_warm_limit_short_for_persist_s_resets_the_count_asking_or_not(
     shortfall: float, warm: bool, request_: float, partial_shortfall: bool
 ) -> None:
-    """0.19 K held for the zone's ``persist_s`` (120 s) resets, 0.2 K does not; whatever
+    """0.1 K held for the zone's ``persist_s`` (120 s) resets, 0.12 K does not; whatever
     ``partial_shortfall`` says, asking or not. 90 s of it resets nothing yet."""
     params = replace(DEFAULT_ZONE, partial_shortfall=partial_shortfall)
     steps = warm_steps(shortfall, request_, 5)
@@ -1001,15 +1003,30 @@ def test_a_zone_under_the_warm_limit_short_for_persist_s_resets_the_count_asking
 
 
 @pytest.mark.parametrize("reached_k", [0.0, 0.05, 0.19, 0.3, 0.5])
-@pytest.mark.parametrize(("shortfall", "warm"), [(0.19, True), (0.2, False)])
+@pytest.mark.parametrize(("shortfall", "warm"), [(0.11, True), (0.12, False)])
 def test_the_warm_limit_is_its_own_constant_and_does_not_follow_reached_k(
     shortfall: float, warm: bool, reached_k: float
 ) -> None:
-    """M.1: the warm limit of this repair is a constant of 0.2 K (it was ``partial_off_k``): the
+    """M.1: the warm limit of this repair is a constant of 0.12 K (it was ``partial_off_k``): the
     one shared end ``reached_k`` is anywhere in its range and the repair behaves as before."""
     params = replace(DEFAULT_ZONE, reached_k=reached_k, wait_on_k=0.6, partial_on_k=0.6)
     state = observe_all([*asked_for(5), *warm_steps(shortfall, 1.0, 5)], params)
     assert state.unopened_s == (0.0 if warm else 270.0)
+
+
+def test_a_zone_short_enough_to_begin_a_request_is_never_warm() -> None:
+    """The limit is under both default starts by temperature, and over one 0.1 K step of a sensor:
+    a zone that asks by its shortfall and never opens is flagged, whatever its sensor's step."""
+    assert 0.1 < WARM_K < min(DEFAULT_ZONE.partial_on_k, DEFAULT_ZONE.wait_on_k)
+
+
+@pytest.mark.parametrize("current", [20.85, 20.8])
+def test_a_zone_asking_from_the_default_starts_that_never_opens_is_flagged(current: float) -> None:
+    """0.15 K short (a half) and 0.2 K short (the wait) at a low demand, the emitter never open:
+    flagged 7200 s after it began to ask, through ``step_zone``. At the former limit of 0.2 K the
+    first was taken for warm and never flagged."""
+    states = run([reading(demand=0.3, current=current, opening=False)] * 260, DEFAULT_ZONE, 30.0)
+    assert first(states, NeverCall.NEVER_OPEN) == 244  # asking from 120 s
 
 
 @pytest.mark.parametrize(("persist_s", "resets"), [(120.0, True), (150.0, False), (0.0, True)])
@@ -1033,7 +1050,8 @@ def test_the_warm_spell_follows_the_observations() -> None:
 
 
 def test_one_blip_under_the_warm_limit_resets_nothing() -> None:
-    """A single reading under 0.2 K (sensor noise) among readings above it: the count goes on."""
+    """A single reading under the limit (sensor noise) among readings above it: the count goes
+    on."""
     results = [(30.0 * i, hand(1.0, shortfall=0.1 if i == 10 else 0.7)) for i in range(40)]
     state = observe_all(results)
     assert state.unopened_s == 30.0 * 39
@@ -1041,12 +1059,12 @@ def test_one_blip_under_the_warm_limit_resets_nothing() -> None:
 
 
 def test_noise_around_the_warm_limit_never_resets_the_count() -> None:
-    """Readings alternating 0.15 K and 0.25 K for over two hours never hold 120 s under 0.2 K:
+    """Readings alternating 0.1 K and 0.2 K for over two hours never hold 120 s under 0.12 K:
     the zone is flagged at 7200 s of asking, not open."""
     states = []
     state = NeverState()
     for index in range(260):
-        shortfall = 0.15 if index % 2 else 0.25
+        shortfall = 0.1 if index % 2 else 0.2
         state = observe_never(
             state, reading(), hand(1.0, shortfall=shortfall), DEFAULT_ZONE, 30.0 * index
         )
@@ -1056,12 +1074,12 @@ def test_noise_around_the_warm_limit_never_resets_the_count() -> None:
 
 
 def test_sensor_readings_through_the_zone_around_the_warm_limit_reset_nothing() -> None:
-    """Real readings through ``step_zone``: a setpoint of 21.0 and a sensor stepping between 20.8
-    (0.2 K short, as float arithmetic has it) and 20.7, every 30 s, for over two hours."""
+    """Real readings through ``step_zone``: a setpoint of 21.0 and a sensor stepping between 20.9
+    (0.1 K short, warm) and 20.8, every 30 s, for over two hours."""
 
     def inputs() -> list[ZoneInput]:
         return [
-            asking(current=20.8 if index % 2 else 20.7, target=21.0, cycle_s=300.0)
+            asking(current=20.9 if index % 2 else 20.8, target=21.0, cycle_s=300.0)
             for index in range(260)
         ]
 
@@ -1080,6 +1098,11 @@ def test_readings_held_under_the_warm_limit_through_the_zone_reset_after_persist
 
 
 # negative
+
+
+HELD_LOW = replace(DEFAULT_ZONE, request_off=0.10)
+"""The defaults with the demand's request held down to 0.10, so that a floor at its setpoint at a
+demand of 0.18 goes on asking."""
 
 
 def floor_inputs(on_s: float, short_k: float, hours: float = 12.0) -> list[ZoneInput]:
@@ -1104,9 +1127,9 @@ def floor_inputs(on_s: float, short_k: float, hours: float = 12.0) -> list[ZoneI
 @pytest.mark.parametrize("on_s", [324.0, 300.0])
 def test_the_healthy_floor_at_its_setpoint_on_a_long_cycle_is_never_flagged(on_s: float) -> None:
     """Its ON phases (18 % duty) never last the 180 s of counting plus 180 s of staying open, yet
-    it asks (the full request is held down to a demand of 0.10) and sits at its setpoint: a warm
+    it asks (with the full request held down to a demand of 0.10) and sits at its setpoint: a warm
     zone needs no repair."""
-    states = run(floor_inputs(on_s, 0.0), DEFAULT_ZONE, 30.0)
+    states = run(floor_inputs(on_s, 0.0), HELD_LOW, 30.0)
     assert reasons(states) == [()] * len(states)
     assert sum(state.unopened for state in states) > len(states) // 2  # it did ask, not open
 
@@ -1396,12 +1419,13 @@ def test_the_healthy_floor_with_a_noisy_sensor_is_never_flagged(noise: tuple[flo
         replace(given, current=21.0 + noise[index % len(noise)])
         for index, given in enumerate(floor_inputs(300.0, 0.0))
     ]
-    states = run(inputs, DEFAULT_ZONE, 30.0)
+    states = run(inputs, HELD_LOW, 30.0)
     assert reasons(states) == [()] * len(states)
+    assert sum(state.unopened for state in states) > len(states) // 2  # it did ask, not open
 
 
 def test_the_healthy_floor_is_reset_once_it_has_held_persist_s_at_its_setpoint() -> None:
-    states = run(floor_inputs(324.0, 0.0), DEFAULT_ZONE, 30.0)
+    states = run(floor_inputs(324.0, 0.0), HELD_LOW, 30.0)
     assert states[3].unopened_s == 90.0  # 1 K short for the first minute, warm from 90 s on
     assert states[6].unopened_s == 180.0  # 90 s warm: not yet reset
     assert states[7].unopened_s == 0.0  # 120 s warm, at 210 s: reset

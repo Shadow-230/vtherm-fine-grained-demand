@@ -223,7 +223,7 @@ async def test_the_snapshot_names_the_new_role_and_reason_in_plain_words(site: S
     text, in plain JSON (the reason ``too_weak`` is checked in the entities' tests)."""
     site.vt()
     site.add_zone("z1", title=TITLES["z1"], on_percent=1.0, active=False)
-    site.add_zone("z2", title=TITLES["z2"], on_percent=0.1, current_temperature=20.72)
+    site.add_zone("z2", title=TITLES["z2"], on_percent=0.1, current_temperature=20.82)
     await site.setup()
     site.link("z1")
     site.link("z2")

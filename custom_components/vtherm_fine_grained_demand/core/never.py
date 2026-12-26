@@ -33,9 +33,10 @@ from .params import CheckParams, ZoneParams, check_errors, zone_errors
 from .rogue import GAP_S
 from .zone import ZoneInput, ZoneResult, cycle_of, demand_of
 
-WARM_K: Final = 0.2
+WARM_K: Final = 0.12
 """A zone short of its setpoint by less than this is warm for this check. (Own: the literature is
-silent.) No request begins or ends by it."""
+silent.) Under every default start of a request, so a zone short enough to begin one is never warm
+here; over 0.1 K, one step of a common sensor. No request begins or ends by it."""
 
 
 class NeverCall(StrEnum):

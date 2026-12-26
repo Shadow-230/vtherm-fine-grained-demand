@@ -1763,7 +1763,7 @@ async def test_save_remaps_an_end_error_onto_the_cold_zones_shortfall(
 ) -> None:
     """The end of the requests is hidden at the simple level: a shortfall that is not above it is
     refused on the cold section, with the end's value as the number the text names."""
-    stored = {**CANON, "zone": {"wait_on_k": 0.4, "reached_k": 0.2}}
+    stored = {**CANON, "zone": {"wait_on_k": 0.4, "reached_k": 0.2, "partial_on_k": 0.6}}
     entry = await set_up(hass, stored)
     menu = await open_init(hass, entry)
     flow = manager_of(hass)._progress[menu["flow_id"]]
@@ -1777,7 +1777,7 @@ async def test_save_remaps_an_end_error_onto_the_cold_zones_shortfall(
 
 
 async def test_save_names_the_end_itself_at_the_advanced_level(hass: HomeAssistant) -> None:
-    stored = {**CANON_ADVANCED, "zone": {"wait_on_k": 0.4, "reached_k": 0.2}}
+    stored = {**CANON_ADVANCED, "zone": {"wait_on_k": 0.4, "reached_k": 0.2, "partial_on_k": 0.6}}
     entry = await set_up(hass, stored)
     menu = await open_init(hass, entry)
     flow = manager_of(hass)._progress[menu["flow_id"]]
@@ -1791,7 +1791,7 @@ async def test_save_names_the_end_itself_at_the_advanced_level(hass: HomeAssista
 async def test_save_with_a_hidden_clash_no_shown_form_can_fix_shows_general(
     hass: HomeAssistant,
 ) -> None:
-    stored = {**CANON, "zone": {"reached_k": 0.2, "partial_on_k": 0.4}}
+    stored = {**CANON, "zone": {"wait_on_k": 0.7, "reached_k": 0.2, "partial_on_k": 0.4}}
     entry = await set_up(hass, stored)
     menu = await open_init(hass, entry)
     flow = manager_of(hass)._progress[menu["flow_id"]]

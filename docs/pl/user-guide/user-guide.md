@@ -153,7 +153,7 @@ można zmienić w ustawieniach; wartości domyślne są w [12](#12-opcje-i-ryzyk
 
 **Co daje strefie cały głos**
 
-- **Jest za zimna zbyt długo.** Strefie od 5 minut brakuje do nastawy 0,3 °C lub więcej, chyba że w
+- **Jest za zimna zbyt długo.** Strefie od 5 minut brakuje do nastawy 0,2 °C lub więcej, chyba że w
   „Kiedy grzać” ustawisz inne wartości. Nie ma znaczenia, co mówi jej regulator.
 - **Jest bardzo zimna.** Strefa, której przez 2 minuty brakuje 2 °C lub więcej, dłużej nie czeka.
 - **Jej regulator chce prawie pełnej mocy.** Regulator to część VT, która ustala, jak mocno strefa
@@ -162,11 +162,12 @@ można zmienić w ustawieniach; wartości domyślne są w [12](#12-opcje-i-ryzyk
 
 **Co daje strefie pół głosu**
 
-- **Jest trochę zimna.** Strefie przez 2 minuty brakuje, domyślnie, 0,25 °C lub więcej. Ten powód można wyłączyć.
+- **Jest trochę zimna.** Strefie przez 2 minuty brakuje, domyślnie, 0,15 °C lub więcej. Ten powód można wyłączyć.
 - **Grzeje słabo, ale stale.** Ten powód jest wyłączony, dopóki go nie włączysz.
 
 **Kiedy strefa przestaje prosić.** Strefa, która już prosi, prosi aż do nastawy, bez względu na powód.
-Domyślnie nastawa jest osiągnięta, gdy brakuje mniej niż 0,05 °C. Gdy zawór strefy się zamknie, jej
+Jeśli prosi z powodu regulatora, regulator musi też chcieć mniej niż 50 %. Domyślnie nastawa jest
+osiągnięta, gdy brakuje mniej niż 0,05 °C. Gdy zawór strefy się zamknie, jej
 głos przestaje się liczyć; nie przerywa go tylko krótka przerwa przekaźnika ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
 
 **Liczą się tylko otwarte strefy.** Strefa liczy się dopiero wtedy, gdy VT zgłasza jej zawór lub
@@ -731,7 +732,7 @@ Twoje zmiany w nich przepadają.
 
 | Ustawienie | Domyślnie | Co robi | Czym grozi zła wartość |
 |---|---|---|---|
-| „O ile strefa może być poniżej nastawy” | 0,3 °C | Od takiej różnicy wtyczka zaczyna liczyć czas | Za mała: kocioł często rusza. Za duża: strefa pozostaje chłodna |
+| „O ile strefa może być poniżej nastawy” | 0,2 °C | Od takiej różnicy wtyczka zaczyna liczyć czas | Za mała: kocioł często rusza. Za duża: strefa pozostaje chłodna |
 | „Jak długo czekać, zanim wezwie kocioł” | 5 minut | Tyle minut strefa może być za zimna, potem prosi | Za krótko: więcej startów. Za długo: strefa czeka w chłodzie |
 | „Uznaj nastawę za osiągniętą, gdy brakuje mniej niż” (poziom zaawansowany) | 0,05 °C | Kiedy strefa, która prosi, przestaje; 0 znaczy dokładnie na nastawie | Za mała: kocioł może pracować dłużej. Za duża: strefy kończą trochę chłodne |
 
@@ -739,9 +740,10 @@ Pierwsze dwa działają razem. Strefa, której brakuje 2 °C lub więcej, czeka 
 wykrywanie okna w VT przeoczy otwarte okno, spadająca temperatura sprawi, że strefa poprosi jak każda
 zimna strefa, więc zostaw wykrywanie okna w VT włączone.
 
-**Jeśli w mróz w pokojach jest za chłodno,** możesz obniżyć pierwszą wartość z 0,3 do 0,2 °C, a „Trochę
-zimna od” w [Zaawansowanych](#123-zaawansowane) z 0,25 do 0,15 °C. W symulacji kosztowało to średnio około
-1 % więcej gazu w łagodną pogodę, w pojedynczych domach nawet około 7 %, i więcej startów kotła. Nie pomaga tam, gdzie grzejniki są za małe.
+**Jeśli kocioł rusza za często,** możesz podnieść pierwszą wartość z 0,2 do 0,3 °C, a „Trochę zimna od”
+w [Zaawansowanych](#123-zaawansowane) z 0,15 do 0,25 °C. W pokojach będzie wtedy chłodniej, najbardziej
+w mróz. W symulacji wartości domyślne kosztowały w łagodną pogodę średnio około 1 % więcej gazu niż te
+wyższe, w pojedynczych domach nawet około 7 %.
 
 ### 12.3 Zaawansowane
 
@@ -752,9 +754,9 @@ Zwykle nie trzeba tu nic zmieniać. Ta część jest widoczna na poziomie „Zaa
 
 | Ustawienie | Domyślnie | Co robi | Czym grozi zła wartość |
 |---|---|---|---|
-| „Reaguj na prośbę regulatora” oraz „Proś od” i „Przestań poniżej” | włączone; 95 %; 10 % | Strefa, której regulator chce prawie pełnej mocy, prosi od razu | Wyłączone: strefa prosi dopiero, gdy jest za zimna, więc może być chłodniejsza. Niskie „Proś od”: kocioł rusza też dla prawie ciepłych stref |
+| „Reaguj na prośbę regulatora” oraz „Proś od” i „Przestań poniżej” | włączone; 95 %; 50 % | Strefa, której regulator chce prawie pełnej mocy, prosi od razu. Przestaje, gdy osiągnie nastawę, a regulator chce mniej niż „Przestań poniżej” | Wyłączone: strefa prosi dopiero, gdy jest za zimna, więc może być chłodniejsza. Niskie „Proś od”: kocioł rusza też dla prawie ciepłych stref. Niskie „Przestań poniżej”: kocioł dłużej grzeje dla stref, które są już ciepłe. Wysokie: wolna podłogówka może być w mróz chłodniejsza; obniż je wtedy w stronę 10 % |
 | „Licz też słabe, stałe grzanie” i jego dwie granice | wyłączone; 30 %; 20 % | Strefa, która grzeje słabo, ale stale, ma pół głosu | Włączone: kocioł rusza częściej |
-| „Licz trochę zimne strefy” i „Trochę zimna od” | włączone; 0,25 °C | Strefa, której brakuje niewiele, ma pół głosu | Wyłączone: taka strefa nie ma głosu, dopóki nie stanie się zimna według „Kiedy grzać” |
+| „Licz trochę zimne strefy” i „Trochę zimna od” | włączone; 0,15 °C | Strefa, której brakuje niewiele, ma pół głosu | Wyłączone: taka strefa nie ma głosu, dopóki nie stanie się zimna według „Kiedy grzać” |
 | „Moc”: „Uruchom od” i „Moc: przestań poniżej” | puste (wyłączone) | Kocioł rusza też, gdy otwarte, zimne strefy razem potrzebują tyle mocy; puste znaczy wyłączone | Za nisko: kocioł rusza dla małych obciążeń. Puste zatrzymanie to 70 % startu ([12.4](#124-jak-dobrać-moc)) |
 | „Moc”: dwie granice, kiedy moc strefy się liczy | 0,1 °C; 0 °C | Pomijają moc stref, które są ciepłe | Pierwsza równa 0: strefa dokładnie na nastawie też się liczy. Druga poniżej 0: strefa liczy się jeszcze trochę powyżej nastawy |
 | „Jak długo zmiana mocy musi trwać” | 3 minuty | Krótsze zmiany mocy są pomijane | Za krótko: szybkie starty i zatrzymania. Za długo: wolna reakcja |

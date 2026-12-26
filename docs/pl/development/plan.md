@@ -29,6 +29,7 @@ Od najnowszych. Wszystko to wejdzie do pierwszego wydania.
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
+| 0.1 | — | Nowe wartości domyślne po próbach z regulatorami Versatile Thermostat: zimne strefy proszą wcześniej, a prośba regulatora w ciepłych kończy się szybciej | — |
 | 0.1 | L | Strefa na przekaźniku liczy się dalej przez krótkie przerwy przekaźnika, więc kocioł nie gaśnie przy każdej z nich | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |
 | 0.1 | K | Czujnik „Brak ciepła z kotła”: czy grzejniki nie dostają ciepła z kotła, dla regulatora takiego jak SmartPI | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |
 | 0.1 | J | Korekty właściciela przed pierwszą betą: prostsze ustawienia, jaśniejsze teksty, głosy, każda strefa dogrzana do nastawy, zakładka w dashboardzie z ostatnimi 24 godzinami | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |
