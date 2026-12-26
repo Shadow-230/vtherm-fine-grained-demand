@@ -181,7 +181,8 @@ A short gap in the valve's reading, under 2 minutes, does not start this time ag
 **Power** is one more reason to start, off until you give a start value. The plugin adds up the open
 zones that are short of heat, each as its power entered in VT times how hard it heats: a zone of
 1000 W at 20 % adds 200 W. The sum must hold for 3 minutes by default, at the start and at the stop.
-Power never blocks a start: a cold zone still starts the boiler by its vote.
+Power never blocks a start: a cold zone still starts the boiler by its vote. How to choose the value:
+[12.4](#124-how-to-choose-the-power).
 
 **Modes.** A zone in "heat", "auto" or "heat_cool" can ask. A zone that is off, or has its window
 open, asks for nothing.
@@ -742,7 +743,7 @@ Usually nothing here needs changing. The part is shown at the "Advanced" level a
 | "React to the regulator's request", with "Ask from" and "Stop below" | on; 95 %; 10 % | A zone whose regulator wants almost full power asks at once | Off: a zone asks only once it is too cold, so it may be cooler. A low "Ask from": the boiler also starts for zones that are almost warm |
 | "Also count weak, steady heating" and its two limits | off; 30 %; 20 % | A zone that heats weakly but steadily has half a vote | On: the boiler starts more often |
 | "Count slightly cold zones" and "Slightly cold from" | on; 0.25 °C | A zone only a little short has half a vote | Off: such a zone has no vote until it is cold by "When to heat" |
-| "Power": "Start from" and "Power: stop below" | empty (off) | The boiler also starts when the open, cold zones together need this much power; empty means off | Too low: the boiler starts for small loads. A stop left empty is 70 % of the start |
+| "Power": "Start from" and "Power: stop below" | empty (off) | The boiler also starts when the open, cold zones together need this much power; empty means off | Too low: the boiler starts for small loads. A stop left empty is 70 % of the start ([12.4](#124-how-to-choose-the-power)) |
 | "Power": the two limits of when a zone's power counts | 0.1 °C; 0 °C | Leave out the power of zones that are warm | The first at 0: a zone right at its setpoint counts too. The second below 0: a zone counts a little above it |
 | "How long a change of power must last" | 3 minutes | Shorter changes of power are ignored | Too short: starts and stops in quick turns. Too long: a slow reaction |
 | "Time for the valve to open" | 3 minutes | A zone counts only once its valve has been open, or its relay on, for this long. Shorter breaks of the relay then do not stop it; 0 turns that off | Too short: the boiler starts before the water can flow. Too long: a zone with a relay may never start the boiler ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)) |
@@ -771,6 +772,48 @@ when the boiler heats.
 |---|---|---|---|
 | "How many minutes the water still heats after the boiler stops" | 5 minutes | How long after VT switches the boiler off the sensor waits before it says "no heat"; 0 to 60 | Too few: SmartPI is told "no heat" while the water still heats, and learns wrong. Too many: SmartPI learns from radiators that have already lost their heat, as without the sensor |
 | "The boiler pump's entity (optional)" | empty | The pump decides instead of the minutes: the heat ends when the pump stops. A binary sensor, a toggle helper or a switch that is on whenever the pump runs | An entity that is not on whenever the pump runs: the sensor changes at the wrong time |
+
+### 12.4 How to choose the power
+
+**The advice: leave "Start from" empty.** A cold zone starts the boiler by its vote anyway. In the
+simulator no value brought a repeatable gain: not in the boiler's starts, nor in gas, nor in the
+temperature of the zones. Tried were 500, 1000 and 2000 W, and 50, 65 and 100 % of the largest zone's
+power, nearly always with the limits of a cold and a slightly cold zone at 0.2 and 0.15 °C.
+
+With a value the boiler may start a little sooner, when several zones are only slightly short of heat
+but together can take enough of it. If you want to try:
+
+1. **Enter each zone's power in VT,** in the thermostat's field "Device power". For a radiator take it
+   from the maker's data sheet; a zone with two radiators has the sum of both. For underfloor heating
+   multiply the floor's area by its watts per square metre from the design. A zone without power, or
+   whose regulator does not work in percent, adds nothing.
+2. **Use the same water temperature for every zone.** The data sheet usually gives the power with water
+   at 75/65 °C and the room at 20 °C. With water at 55/45 °C a radiator gives about half of it.
+3. **Enter about 65 % of the largest zone's power as "Start from".** For a largest zone of 1500 W that is
+   about 1000 W. A share suits any house better than a fixed number of watts. Leave "Power: stop below"
+   empty: it is then 70 % of the start.
+4. **Watch it for a few cold days.** Once a value is set, the chart "The last hours" in the dashboard
+   ([4.5](#45-in-the-vtherm-dashboard)) shows the zones' power with the start and the stop marked.
+   Without the dashboard, look at the heat call's attributes "Why" and "Power criterion" ([9](#9-entities)).
+
+| What you see | What it means | What to do |
+|---|---|---|
+| The boiler often starts for one small zone, with "The power criterion" as the reason, and soon stops | The value is too low: it may add starts | Raise it, or leave the field empty |
+| The power never reaches the start, and "Power criterion" stays "Off" | The value is too high. It does no harm: cold zones start the boiler by their votes | Lower it, or leave the field empty |
+| The power stays at zero although zones are cold and open | The zones have no power in VT, or their regulators do not work in percent | Enter the power in VT |
+
+**An example.** The largest zone has 1500 W, so "Start from" is 1000 W and the stop 700 W. All three
+zones are open:
+
+| Zone | Power in VT | How hard it heats | Short of its setpoint | Adds |
+|---|---|---|---|---|
+| Living room | 1500 W | 40 % | 0.2 °C | 600 W |
+| Kitchen | 1200 W | 40 % | 0.2 °C | 480 W |
+| Bedroom | 1000 W | 25 % | 0 °C | nothing: it has not been too cold |
+
+Together that is 1080 W. If it stays at 1000 W or more for 3 minutes, the boiler starts, although by
+default neither zone is cold enough to ask yet. The living room alone would add 600 W, and the boiler
+would wait for a zone's vote.
 
 <a id="automation-examples"></a>
 
@@ -844,8 +887,8 @@ entities:
 - **The boiler starts for one small zone.** Any zone may do so after its wait. Turn off its switch
   "… may call the boiler", or untick it from VT's central boiler if it should never start it.
 - **The plugin does not list a zone.** Tick the central boiler in that thermostat, in VT.
-- **Power never starts the boiler.** Enter the zones' power in VT
-  ([1](#1-prerequisites)).
+- **Power never starts the boiler.** Enter the zones' power in VT, or lower the start value
+  ([12.4](#124-how-to-choose-the-power)).
 - **A card is missing from the list, or shows an error.** Refresh the page in the browser. If that does
   not help, check that the plugin is enabled ([4.6](#46-cards-on-your-own-dashboard)).
 - **A repair is open.** [Repairs](#7-repairs) says what each means and what to do.

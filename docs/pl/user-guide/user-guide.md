@@ -181,7 +181,7 @@ zaczyna tego czasu od nowa.
 otwarte strefy, którym brakuje ciepła, każdą jako jej moc wpisaną w VT razy to, jak mocno grzeje:
 strefa o mocy 1000 W przy 20 % dodaje 200 W. Suma musi się utrzymać, domyślnie przez 3 minuty, i przy
 starcie, i przy zatrzymaniu. Moc nigdy nie blokuje startu: zimna strefa i tak uruchamia kocioł swoim
-głosem.
+głosem. Jak dobrać wartość: [12.4](#124-jak-dobrać-moc).
 
 **Tryby.** Strefa w trybie „heat”, „auto” albo „heat_cool” może prosić. Strefa wyłączona albo z
 otwartym oknem o nic nie prosi.
@@ -755,7 +755,7 @@ Zwykle nie trzeba tu nic zmieniać. Ta część jest widoczna na poziomie „Zaa
 | „Reaguj na prośbę regulatora” oraz „Proś od” i „Przestań poniżej” | włączone; 95 %; 10 % | Strefa, której regulator chce prawie pełnej mocy, prosi od razu | Wyłączone: strefa prosi dopiero, gdy jest za zimna, więc może być chłodniejsza. Niskie „Proś od”: kocioł rusza też dla prawie ciepłych stref |
 | „Licz też słabe, stałe grzanie” i jego dwie granice | wyłączone; 30 %; 20 % | Strefa, która grzeje słabo, ale stale, ma pół głosu | Włączone: kocioł rusza częściej |
 | „Licz trochę zimne strefy” i „Trochę zimna od” | włączone; 0,25 °C | Strefa, której brakuje niewiele, ma pół głosu | Wyłączone: taka strefa nie ma głosu, dopóki nie stanie się zimna według „Kiedy grzać” |
-| „Moc”: „Uruchom od” i „Moc: przestań poniżej” | puste (wyłączone) | Kocioł rusza też, gdy otwarte, zimne strefy razem potrzebują tyle mocy; puste znaczy wyłączone | Za nisko: kocioł rusza dla małych obciążeń. Puste zatrzymanie to 70 % startu |
+| „Moc”: „Uruchom od” i „Moc: przestań poniżej” | puste (wyłączone) | Kocioł rusza też, gdy otwarte, zimne strefy razem potrzebują tyle mocy; puste znaczy wyłączone | Za nisko: kocioł rusza dla małych obciążeń. Puste zatrzymanie to 70 % startu ([12.4](#124-jak-dobrać-moc)) |
 | „Moc”: dwie granice, kiedy moc strefy się liczy | 0,1 °C; 0 °C | Pomijają moc stref, które są ciepłe | Pierwsza równa 0: strefa dokładnie na nastawie też się liczy. Druga poniżej 0: strefa liczy się jeszcze trochę powyżej nastawy |
 | „Jak długo zmiana mocy musi trwać” | 3 minuty | Krótsze zmiany mocy są pomijane | Za krótko: szybkie starty i zatrzymania. Za długo: wolna reakcja |
 | „Czas na otwarcie zaworu” | 3 minuty | Strefa liczy się dopiero, gdy jej zawór jest otwarty albo przekaźnik włączony przez tyle czasu. Krótsze przerwy przekaźnika już tego nie kończą; 0 to wyłącza | Za krótko: kocioł rusza, zanim woda może płynąć. Za długo: strefa z przekaźnikiem może nigdy nie uruchomić kotła ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)) |
@@ -785,6 +785,48 @@ to, kiedy kocioł grzeje.
 |---|---|---|---|
 | „Ile minut po zatrzymaniu kotła woda jeszcze grzeje” | 5 minut | Ile czujnik czeka od wyłączenia kotła przez VT, zanim powie „brak ciepła”; od 0 do 60 | Za mało: SmartPI słyszy „brak ciepła”, gdy woda jeszcze grzeje, i źle się uczy. Za dużo: SmartPI uczy się na grzejnikach, które już straciły ciepło, tak jak bez czujnika |
 | „Encja pompy kotła (opcjonalnie)” | puste | Zamiast minut decyduje pompa: ciepło kończy się, gdy pompa stanie. Czujnik binarny, pomocnik typu przełącznik albo encja przełącznika, włączone zawsze, gdy pompa pracuje | Encja, która nie zawsze jest włączona, gdy pompa pracuje: czujnik zmienia się w złej chwili |
+
+### 12.4 Jak dobrać moc
+
+**Zalecenie: zostaw „Uruchom od” puste.** Zimna strefa i tak uruchamia kocioł swoim głosem. W symulatorze
+żadna wartość nie dała powtarzalnej poprawy: ani liczby startów kotła, ani zużycia gazu, ani temperatury
+stref. Sprawdzone były 500, 1000 i 2000 W oraz 50, 65 i 100 % mocy największej strefy, prawie zawsze przy
+granicach zimnej i trochę zimnej strefy równych 0,2 i 0,15 °C.
+
+Z podaną wartością kocioł może ruszyć trochę wcześniej, gdy kilku strefom brakuje tylko trochę ciepła,
+ale razem mogą go odebrać dość dużo. Jeśli chcesz spróbować:
+
+1. **Wpisz w VT moc każdej strefy,** w polu termostatu „Moc urządzenia”. Dla grzejnika weź ją z karty
+   katalogowej producenta; strefa z dwoma grzejnikami ma sumę obu. Dla podłogówki pomnóż powierzchnię
+   podłogi przez waty na metr kwadratowy z projektu. Strefa bez mocy albo z regulatorem, który nie
+   pracuje w procentach, nic nie dodaje.
+2. **Dla wszystkich stref przyjmij tę samą temperaturę wody.** Karta podaje zwykle moc przy wodzie
+   75/65 °C i 20 °C w pokoju. Przy wodzie 55/45 °C grzejnik daje mniej więcej połowę.
+3. **Jako „Uruchom od” wpisz około 65 % mocy największej strefy.** Gdy największa ma 1500 W, to około
+   1000 W. Taki udział pasuje do każdego domu lepiej niż stała liczba watów. Pole „Moc: przestań
+   poniżej” zostaw puste: to wtedy 70 % startu.
+4. **Obserwuj przez kilka zimnych dni.** Gdy wartość jest podana, wykres „Ostatnie godziny” w dashboardzie
+   ([4.5](#45-w-vtherm-dashboard)) pokazuje moc stref z zaznaczonym startem i zatrzymaniem.
+   Bez dashboardu patrz na atrybuty wezwania do grzania „Dlaczego” i „Kryterium mocy” ([9](#9-encje)).
+
+| Co widzisz | Co to znaczy | Co zrobić |
+|---|---|---|
+| Kocioł często rusza dla jednej małej strefy, z powodem „Kryterium mocy”, i szybko staje | Wartość jest za niska: może dodawać startów | Podnieś ją albo zostaw pole puste |
+| Moc nigdy nie dochodzi do startu, a „Kryterium mocy” pozostaje „Wyłączone” | Wartość jest za wysoka. To nie szkodzi: zimne strefy uruchamiają kocioł swoimi głosami | Obniż ją albo zostaw pole puste |
+| Moc pozostaje równa zero, choć strefy są zimne i otwarte | Strefy nie mają mocy wpisanej w VT albo ich regulatory nie pracują w procentach | Wpisz moc w VT |
+
+**Przykład.** Największa strefa ma 1500 W, więc „Uruchom od” to 1000 W, a zatrzymanie 700 W. Wszystkie
+trzy strefy są otwarte:
+
+| Strefa | Moc w VT | Jak mocno grzeje | Ile brakuje do nastawy | Dodaje |
+|---|---|---|---|---|
+| Salon | 1500 W | 40 % | 0,2 °C | 600 W |
+| Kuchnia | 1200 W | 40 % | 0,2 °C | 480 W |
+| Sypialnia | 1000 W | 25 % | 0 °C | nic: nie była za zimna |
+
+Razem to 1080 W. Jeśli przez 3 minuty będzie to 1000 W lub więcej, kocioł ruszy, choć domyślnie żadna z
+tych stref nie jest jeszcze na tyle zimna, by prosić. Sam salon dodałby 600 W i kocioł czekałby na głos
+strefy.
 
 <a id="automation-examples"></a>
 
@@ -860,7 +902,8 @@ entities:
   przełącznik „Strefa … może wzywać kocioł” albo odznacz ją w kotle centralnym VT, jeśli nigdy nie ma
   go uruchamiać.
 - **Wtyczka nie wymienia strefy.** Zaznacz kocioł centralny w tym termostacie, w VT.
-- **Moc nigdy nie uruchamia kotła.** Wpisz moc stref w VT ([1](#1-wymagania)).
+- **Moc nigdy nie uruchamia kotła.** Wpisz moc stref w VT albo obniż wartość startu
+  ([12.4](#124-jak-dobrać-moc)).
 - **Karty nie ma na liście albo pokazuje błąd.** Odśwież stronę w przeglądarce. Gdy to nie pomoże, sprawdź,
   czy wtyczka jest włączona ([4.6](#46-karty-na-własnym-dashboardzie)).
 - **Jest otwarta naprawa.** Co znaczy każda i co zrobić, mówi rozdział [Naprawy](#7-naprawy).
