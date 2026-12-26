@@ -2445,8 +2445,6 @@ def test_a_clash_drops_the_off_value_only_and_the_rest_of_the_group_stays() -> N
         # stored before the start "slightly cold" came down to 0.15 K
         ({"reached_k": 0.15}, "zone.reached_k"),
         ({"reached_k": 0.2, "wait_on_k": 0.5}, "zone.reached_k"),
-        # stored before the demand's end went up to 0.5
-        ({"request_on": 0.5}, "zone.request_on"),
     ],
 )
 def test_a_stored_value_the_new_defaults_overtake_is_named_and_back_at_its_default(
@@ -2461,9 +2459,18 @@ def test_a_stored_value_the_new_defaults_overtake_is_named_and_back_at_its_defau
     assert all_errors(cleaned) == {}
 
 
-@pytest.mark.parametrize("zone", [{"wait_on_k": 0.5}, {"request_off": 0.1}, {"partial_on_k": 0.25}])
+@pytest.mark.parametrize(
+    "zone",
+    [
+        {"wait_on_k": 0.5},
+        {"request_off": 0.1},
+        {"request_off": 0.5},
+        {"request_on": 0.5},
+        {"partial_on_k": 0.25},
+    ],
+)
 def test_a_stored_value_the_user_chose_stays_when_the_defaults_move(zone: dict[str, Any]) -> None:
-    """The former defaults, chosen again after the change, are kept like any other value."""
+    """Former defaults, and an "Ask from" at its lowest, are kept like any other value."""
     assert clean_options({**CANON, "zone": zone}) == ({**CANON, "zone": zone}, ())
 
 

@@ -35,11 +35,11 @@ class ZoneParams:
     request_on: float = 0.95
     """A zone asks fully once its demand reaches this. (ASHRAE G36 Addendum h §5.6.8.4: a valve
     over 95 %.)"""
-    request_off: float = 0.50
+    request_off: float = 0.30
     """…and stops once its demand is below this and the zone has reached its setpoint. (The
-    simulator, with VT's own regulators, on which a zone at its setpoint rarely falls under
-    10 %; ASHRAE G36 Addendum h §5.6.8.4 holds until under 10 %, without the setpoint, which is the
-    plugin's own condition.)"""
+    simulator, with VT's own regulators: at 10 % a warm zone rarely stops asking, at 50 % a slow
+    floor on a relay is cooler in frost. ASHRAE G36 Addendum h §5.6.8.4 holds until under 10 %,
+    without the setpoint, which is the plugin's own condition.)"""
     wait_on_k: float = 0.2
     """The bounded wait runs while the zone is this far below its setpoint. (The simulator, P3;
     the literature is silent.)"""

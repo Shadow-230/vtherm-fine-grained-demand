@@ -63,7 +63,7 @@ SLOW = replace(P, opening_s=180.0)
 DEFAULT = replace(
     ZoneParams(),
     request_on=0.95,
-    request_off=0.50,
+    request_off=0.30,
     wait_on_k=0.2,
     wait_s=300.0,
     reached_k=0.05,
@@ -266,9 +266,9 @@ def test_a_cycle_is_a_finite_number_within_vts_range(value: object, expected: fl
 # -- demand with hysteresis (G36) ----------------------------------------------------------------
 
 
-def test_demand_starts_a_request_at_95_percent_and_holds_it_down_to_50() -> None:
-    """At the setpoint: held at exactly ``request_off`` (0.50), ended at once under it."""
-    demands = [0.6, 0.94, 0.95, 0.6, 0.50, 0.49, 0.6]
+def test_demand_starts_a_request_at_95_percent_and_holds_it_down_to_30() -> None:
+    """At the setpoint: held at exactly ``request_off`` (0.30), ended at once under it."""
+    demands = [0.6, 0.94, 0.95, 0.6, 0.30, 0.29, 0.6]
     results = run([(60.0 * i, reading(demand=d)) for i, d in enumerate(demands)], FULL_ONLY)
     assert asks(results) == [0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0]
     assert [r.reason for r in results] == [
@@ -295,13 +295,13 @@ def test_the_result_reports_what_it_read() -> None:
     assert result.blocked is None
 
 
-@pytest.mark.parametrize("demand", [0.49, 0.3, 0.1, 0.0])
-def test_at_the_defaults_a_demand_under_50_percent_does_not_end_a_cold_zones_request(
+@pytest.mark.parametrize("demand", [0.29, 0.2, 0.1, 0.0])
+def test_at_the_defaults_a_demand_under_30_percent_does_not_end_a_cold_zones_request(
     demand: float,
 ) -> None:
-    """Negative: the higher end takes no heat from a cold zone. A request the demand began goes on
-    in a zone 0.06 K short however low the demand falls, and with the temperature lost it goes on
-    too; at the setpoint it ends at once."""
+    """Negative: the regulator's own end takes no heat from a cold zone. A request the demand
+    began goes on in a zone 0.06 K short however low the demand falls, and with the temperature
+    lost it goes on too; at the setpoint it ends at once."""
     asked = replace(DEFAULT, partial_shortfall=False, wait_s=3600.0)
     began = (0.0, reading(demand=0.97, current=20.94))
     cold = [(60.0 * i, reading(demand=demand, current=20.94)) for i in range(1, 50)]
@@ -313,11 +313,11 @@ def test_at_the_defaults_a_demand_under_50_percent_does_not_end_a_cold_zones_req
     assert asks(warm) == [1.0, 0.0]
 
 
-def test_at_the_defaults_a_regulator_that_wants_half_power_keeps_its_request_at_the_setpoint() -> (
+def test_at_the_defaults_a_regulator_that_wants_30_percent_keeps_its_request_at_the_setpoint() -> (
     None
 ):
-    """A zone at its setpoint whose regulator still wants 50 % or more goes on asking."""
-    given = [(60.0 * i, reading(demand=0.97 if i == 0 else 0.5)) for i in range(60)]
+    """A zone at its setpoint whose regulator still wants 30 % or more goes on asking."""
+    given = [(60.0 * i, reading(demand=0.97 if i == 0 else 0.3)) for i in range(60)]
     assert set(asks(run(given, DEFAULT))) == {1.0}
 
 
