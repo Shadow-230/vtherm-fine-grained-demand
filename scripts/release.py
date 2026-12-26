@@ -46,7 +46,7 @@ TAG = re.compile(
 )
 PRODUCT = "VTherm Fine-Grained Demand"
 REPOSITORY = "https://github.com/Shadow-230/vtherm-fine-grained-demand"
-GUIDE = REPOSITORY + "/blob/{tag}/docs/en/user-guide.md#installation"
+GUIDE = REPOSITORY + "/blob/{tag}/docs/en/user-guide/user-guide.md#installation"
 # A regular version's filed section of the changelog: ``## [X.Y.Z]``, no beta or candidate.
 FILED = re.compile(rf"## \[{_NUMBER}\.{_NUMBER}\.{_NUMBER}\]")
 # A line that starts a block of its own in Markdown, rather than going on with the one above.
