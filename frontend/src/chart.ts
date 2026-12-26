@@ -472,6 +472,7 @@ export class HistoryChart extends LitElement {
   }
 
   protected willUpdate(changed: PropertyValues): void {
+    this.hours = this.range; // anything but a choice is the first one
     const anew = changed.has("history") && this.history !== this.modelFor;
     if (anew) {
       this.modelFor = this.history;

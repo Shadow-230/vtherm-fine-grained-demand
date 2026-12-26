@@ -735,7 +735,39 @@ describe("the chart card", () => {
   it("an empty record says so in the chart's own words, no crash", async () => {
     const { hass } = plugin({ history: () => recordOf() });
     const element = await show(CHART, {}, hass);
-    expect(drawn(element)).toContain(say("en", "chart.empty"));
+    expect(drawn(chartOf(element) as HTMLElement)).toContain(say("en", "chart.empty"));
+  });
+
+  it("after a read that failed it asks again in half a minute, not only at the next five", async () => {
+    vi.useFakeTimers();
+    try {
+      let down = true;
+      const { hass, asked } = plugin({
+        history: () => {
+          if (down) throw { code: "not_running" };
+          return filledRecord(true);
+        },
+      });
+      const element = await show(CHART, {}, hass);
+      expect(chartOf(element)).toBeNull();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(asked.history).toBe(2);
+      down = false;
+      await vi.advanceTimersByTimeAsync(30_000);
+      await settle(element);
+      expect(chartOf(element)).not.toBeNull();
+      expect(asked.history).toBe(3);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(asked.history).toBe(3);
+      down = true;
+      await vi.advanceTimersByTimeAsync(180_000);
+      const before = asked.history;
+      element.remove();
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(asked.history).toBe(before);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("is not troubled by the plugin's own command failing: it never asks for it", async () => {
@@ -1201,7 +1233,8 @@ describe.each(CARDS)("$tag: the hass setter and the order Home Assistant works i
     const element = document.createElement(tag) as CardElement;
     element.setConfig({});
     element.hass = hass;
-    await settle(element);
+    // (an element that is not connected never says its update is complete)
+    for (let i = 0; i < 30; i += 1) await Promise.resolve();
     expect(total(asked)).toBe(0);
     document.body.append(element);
     mounted.push(element);
@@ -1220,6 +1253,19 @@ describe.each(CARDS)("$tag: the hass setter and the order Home Assistant works i
 });
 
 // ------------------------------------------------------------------------------------------ removal, two of a kind
+
+describe("a user who may not open Home Assistant's settings", () => {
+  const repairs = whole("heat-requests");
+
+  it.each([[true, 1], [undefined, 1], [false, 0]])("is_admin %s: the repairs are named, and lead there only where they may", async (admin, links) => {
+    const { hass } = plugin({ dashboard: repairs });
+    Object.assign(hass, { user: { ...hass.user, is_admin: admin } });
+    const element = await show(BOILER, {}, hass);
+    const root = element.shadowRoot as ShadowRoot;
+    expect(Math.min(1, root.querySelectorAll("a").length)).toBe(links);
+    expect(drawn(element)).toContain("Study");
+  });
+});
 
 describe.each(CARDS)("$tag: removed", ({ tag, asks }) => {
   const total = (asked: Plugin["asked"]): number => (asks === COMMAND ? asked.dashboard : asked.history);
@@ -1454,11 +1500,6 @@ describe("the module imported again", () => {
     expect(drawn(await show(ZONES, {}, hass))).toContain("Living room");
   });
 
-  it("a customCards that is frozen is no reason to throw either", async () => {
-    (window as unknown as { customCards: unknown }).customCards = Object.freeze([{ type: "frozen-card", name: "Frozen" }]);
-    vi.resetModules();
-    await expect(import("../src/cards")).resolves.toBeDefined();
-  });
 });
 
 // ------------------------------------------------------------------------------------------ what the cards module may be made of

@@ -146,8 +146,9 @@ export function formOf(name: CardName): ConfigForm {
     });
   }
   if (name === "zones") schema.push({ name: "hide_off", default: false, selector: { boolean: {} } });
-  const text = (keys: Readonly<Record<string, string>>, field: { name: string }): string | undefined => {
-    const key = Object.hasOwn(keys, field.name) ? keys[field.name] : undefined;
+  const text = (keys: Readonly<Record<string, string>>, field: { name: string } | null | undefined): string | undefined => {
+    const name = field?.name ?? "";
+    const key = Object.hasOwn(keys, name) ? keys[name] : undefined;
     return key === undefined ? undefined : words()(key);
   };
   return {
