@@ -46,8 +46,11 @@ from pytest_homeassistant.common import (
 from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
 from custom_components.vtherm_fine_grained_demand.core.answer import ANSWER_MAX_AGE_S
+from custom_components.vtherm_fine_grained_demand.core.heat import HeatReason, Pump
 from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome
+from custom_components.vtherm_fine_grained_demand.core.params import HeatParams
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
+from custom_components.vtherm_fine_grained_demand.heat import HeatWatch
 from custom_components.vtherm_fine_grained_demand.options import Settings
 from custom_components.vtherm_fine_grained_demand.runtime import (
     JOINING_EVALUATE_S,
@@ -72,6 +75,7 @@ from tests.vt_fakes import FakeClock, loop_errors, reset_vtherm_api_class, vther
 
 VT = "versatile_thermostat"
 BOILER = "input_boolean.test_boiler"
+PUMP = "input_boolean.test_pump"
 BOILER_SENSOR = "binary_sensor.central_central_boiler"
 THRESHOLD = "number.central_number_activation_threshold"
 CENTRAL_MODE = "select.central_mode"
@@ -169,6 +173,7 @@ class World:
         self.clock = FakeClock(1000.0)
         self.entries: dict[str, MockConfigEntry] = {}
         self.runtimes: list[FgdRuntime] = []
+        self.watches: list[HeatWatch] = []
         self.temps: dict[str, str] = {}
 
     # --- the test's inputs ---
@@ -182,6 +187,7 @@ class World:
                     "test_boiler": {},
                     "test_zone_a_switch": {},
                     "test_zone_b_switch": {},
+                    "test_pump": {},
                 }
             },
         )
@@ -278,6 +284,14 @@ class World:
         self.runtimes.append(runtime)
         return runtime
 
+    def watch(self) -> HeatWatch:
+        """The "Heat unavailable" sensor's watch beside the last runtime, started as the setup
+        starts it (before the decider); stopped at the end of the test with the runtimes."""
+        watch = HeatWatch(self.hass, self.runtime)
+        watch.async_start()
+        self.watches.append(watch)
+        return watch
+
     @property
     def runtime(self) -> FgdRuntime:
         assert self.runtimes
@@ -315,6 +329,8 @@ async def world(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> AsyncIte
     w = World(hass, freezer)
     await w.inputs()
     yield w
+    for watch in w.watches:
+        watch.async_stop()
     for runtime in w.runtimes:
         await runtime.async_stop()
 
@@ -862,6 +878,123 @@ async def test_the_plugin_sends_nothing_to_vt_or_the_boiler(world: World) -> Non
     # only service calls are VT's own to its boiler and switches
     calls = [item for item in trace if item[0] == "call"]
     assert all(item[2] == "input_boolean" for item in calls), calls
+
+
+# --- the "Heat unavailable" sensor's watch beside the real VT (plan K §9) -------------------------
+
+
+async def test_with_vt_13_0_2_the_heat_watch_is_unknown_whatever_the_boiler_does(
+    world: World,
+) -> None:
+    """VT 13.0.2 does not ask the plugin: nothing is known of when VT switched its boiler, so the
+    sensor is unknown with its reason, through a whole day of VT's own switching."""
+    await world.vt_house()
+    await world.plugin()
+    watch = world.watch()
+    await world.advance(120)
+    assert (watch.unavailable, watch.reason, watch.pump) == (
+        None,
+        HeatReason.NOT_KNOWN,
+        Pump.NOT_SET,
+    )
+    await world.heat(ZONE_A, 30.0)
+    seen: set[bool | None] = set()
+    for _ in range(20):
+        await world.advance(30)
+        seen.add(watch.unavailable)
+    assert world.state(BOILER) == "on"  # VT's own rule heats
+    await world.call("climate", "set_hvac_mode", entity_id=f"climate.{ZONE_A}", hvac_mode="off")
+    for _ in range(40):
+        await world.advance(30)
+        seen.add(watch.unavailable)
+    assert world.state(BOILER) == "off"  # and stops, as without the plugin
+    assert seen == {None}
+    assert watch.reason is HeatReason.NOT_KNOWN
+    assert watch.boiler is None
+    assert watch.off_for_s is None
+    assert world.runtime.control.status is DeciderStatus.UNSUPPORTED
+
+
+async def test_with_vt_13_0_2_a_pump_is_still_read_and_the_sensor_stays_unknown(
+    world: World,
+) -> None:
+    await world.vt_house()
+    await world.plugin(settings=Settings(heat=HeatParams(pump_entity_id=PUMP)))
+    watch = world.watch()
+    await world.advance(60)
+    assert watch.pump is Pump.STOPPED
+    await world.call("input_boolean", "turn_on", entity_id=PUMP)
+    assert (watch.unavailable, watch.pump) == (None, Pump.RUNNING)
+    await world.call("input_boolean", "turn_off", entity_id=PUMP)
+    await world.advance(300)
+    assert (watch.unavailable, watch.reason, watch.pump) == (
+        None,
+        HeatReason.NOT_KNOWN,
+        Pump.STOPPED,
+    )
+    world.hass.states.async_set(PUMP, "unavailable")
+    await world.advance(300)
+    assert (watch.unavailable, watch.pump) == (None, Pump.UNREADABLE)
+
+
+async def test_the_heat_watch_sends_nothing_to_vt_or_the_boiler(world: World) -> None:
+    await world.vt_house()
+    await world.heat(ZONE_A, 21.0)
+    await world.advance(60)
+    await world.plugin(settings=Settings(heat=HeatParams(pump_entity_id=PUMP)))
+    world.watch()
+    recorder = Recorder(world)
+    await world.advance(600)
+    await world.call("input_boolean", "turn_on", entity_id=PUMP)
+    await world.advance(600)
+    trace = recorder.stop()
+    calls = [item for item in trace if item[0] == "call"]
+    # the test's own call to the pump is the only one that is not VT's to its boiler and switches
+    own = [item for item in calls if "test_pump" in item[4]]
+    assert len(own) == 1
+    others = [item for item in calls if item not in own]
+    assert all(item[2] == "input_boolean" for item in others), others
+    assert all("test_pump" not in item[4] for item in others)
+
+
+async def test_vt_switches_its_boiler_the_same_with_the_heat_watch_beside(
+    world: World, freezer: FrozenDateTimeFactory
+) -> None:
+    """The trace of VT's boiler on 13.0.2 is VT's own: the watch, with a pump that flickers,
+    changes none of it."""
+    await world.vt_house()
+    without = await scenario(world)
+    for entry in world.entries.values():
+        assert await world.hass.config_entries.async_unload(entry.entry_id)
+    await world.hass.async_block_till_done()
+    reset_vtherm_api_class()
+
+    async with another_home_assistant(freezer) as other:
+        beside = World(other, freezer)
+        await beside.inputs()
+        await beside.vt_house()
+        await beside.plugin(settings=Settings(heat=HeatParams(pump_entity_id=PUMP)))
+        watch = beside.watch()
+        await beside.advance(30)
+        advance = beside.advance
+        turns = 0
+
+        async def flickering(seconds: float, step: float = 30.0, *, report: bool = True) -> None:
+            """The pump's entity turns on and off before each move of the clock, as a pump does."""
+            nonlocal turns
+            turns += 1
+            other.states.async_set(PUMP, "on" if turns % 2 else "off")
+            await advance(seconds, step, report=report)
+
+        beside.advance = flickering  # type: ignore[method-assign]
+        with_watch = await scenario(beside)
+        assert turns > 5
+        assert watch.unavailable is None
+        watch.async_stop()
+        for runtime in beside.runtimes:
+            await runtime.async_stop()
+    assert boiler_states(with_watch) == boiler_states(without)
+    assert unordered(with_watch) == unordered(without)
 
 
 # --- reloads and letting go ------------------------------------------------------------------
