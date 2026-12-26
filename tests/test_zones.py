@@ -1,10 +1,12 @@
 """How the plugin reaches VT's thermostats: the feature-manager registration, the links, the zone
 set and the reading of a zone.
 
-Written from plan-0.1 item E1 (§5, §6.4, §8.3), not from the code. Fakes from ``tests/vt_fakes.py``
-stand for VT's API and its thermostats' runtimes; the registry, the config entries and the states
-are Home Assistant's own, dressed as VT's would be. The plugin never creates VT's API, never
-raises into VT, never writes; wrong or missing data is unknown, not a reading.
+Written from plan-0.1 items E1 (§5, §6.4, §8.3) and G (§4.8, §7.2), not from the code. Fakes from
+``tests/vt_fakes.py`` stand for VT's API and its thermostats' runtimes; the registry and the config
+entries are Home Assistant's own, dressed as VT's would be. The plugin never creates VT's API, never
+raises into VT, never writes; wrong or missing data is unknown, not a reading. A zone is read from
+VT's API alone: the age of its temperature is VT's own clock, and no state of any entity (the
+temperature sensor, the climate, the underlyings) is looked at.
 """
 
 from __future__ import annotations
@@ -20,35 +22,29 @@ from unittest.mock import patch
 import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntries, ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, StateMachine
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.vtherm_fine_grained_demand import zones as zones_module
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.params import ReadingParams
+from custom_components.vtherm_fine_grained_demand.core.params import NO_SAFETY_DELAY_S
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem, ZoneRaw, read
 from custom_components.vtherm_fine_grained_demand.zones import (
-    CENTRAL_MODE_KEY,
     CENTRAL_TYPE,
     COUNTED_KEY,
-    LAST_SEEN_KEY,
     LINKS_KEY,
     MANAGER_NAME,
     NOTIFY_KEY,
-    POWER_KEY,
-    SAFETY_DELAY_KEY,
-    SENSOR_KEY,
     TYPE_KEY,
-    UNDERLYING_KEYS,
-    UNIT_KEY,
     FactoryRegistration,
     Registration,
     VtZone,
     ZoneLink,
     climate_entity_id,
     links,
+    links_token,
     read_zone,
     set_notify,
     stored_api,
@@ -64,6 +60,7 @@ from tests.vt_fakes import (
     FakeRuntime,
     FakeUnderlying,
     FakeValve,
+    add_link,
     add_vt_entry,
     climate_entity,
     loop_errors,
@@ -94,7 +91,8 @@ def _fresh_vt_api_class() -> Any:
 
 
 def infos(**extra: Any) -> dict[str, Any]:
-    """A thermostat's merged settings: a temperature sensor and one switch underlying."""
+    """A thermostat's merged settings: a temperature sensor and one switch underlying (which the
+    plugin must not look at: they are there to prove it)."""
     base: dict[str, Any] = {
         "temperature_sensor_entity_id": SENSOR,
         "underlying_entity_ids": [HEATER],
@@ -104,33 +102,17 @@ def infos(**extra: Any) -> dict[str, Any]:
 
 
 def zone(hass: HomeAssistant, **values: Any) -> tuple[ZoneLink, FakeRuntime]:
+    """A link over a fake runtime whose temperature was measured 90 s before ``NOW``."""
     values.setdefault("entry_infos", infos())
+    values.setdefault("last_temperature_measure", NOW - timedelta(seconds=90))
     runtime = FakeRuntime(hass, **values)
     return ZoneLink(hass, runtime), runtime
 
 
-def dress(
-    hass: HomeAssistant,
-    freezer: FrozenDateTimeFactory,
-    *,
-    age: float = 90.0,
-    sensor: str | None = "19.5",
-    heater: str | None = "off",
-    attributes: dict[str, Any] | None = None,
-    climate: bool = True,
-) -> datetime:
-    """The states VT's entities would have: the temperature sensor reported ``age`` seconds before
-    the returned "now", the heater known, the climate ready. The clock is left at "now"."""
+def now_is(freezer: FrozenDateTimeFactory) -> datetime:
+    """The clock at ``NOW``, which is returned."""
     freezer.move_to(NOW)
-    if sensor is not None:
-        set_state(hass, SENSOR, sensor)
-    if heater is not None:
-        set_state(hass, HEATER, heater)
-    if climate:
-        shown = {"is_ready": True, "preset_mode": "none"} if attributes is None else attributes
-        set_state(hass, CLIMATE, "heat", **shown)
-    freezer.move_to(NOW + timedelta(seconds=age))
-    return NOW + timedelta(seconds=age)
+    return NOW
 
 
 class Mode:
@@ -159,15 +141,8 @@ async def registered_factory(hass: HomeAssistant, api: FakeApi | None = None) ->
 def test_the_keys_are_vts_config_keys_and_the_plugins_names() -> None:
     assert MANAGER_NAME == DOMAIN
     assert COUNTED_KEY == "used_by_controls_central_boiler"
-    assert CENTRAL_MODE_KEY == "use_central_mode"
     assert TYPE_KEY == "thermostat_type"
     assert CENTRAL_TYPE == "thermostat_central_config"
-    assert SENSOR_KEY == "temperature_sensor_entity_id"
-    assert LAST_SEEN_KEY == "last_seen_temperature_sensor_entity_id"
-    assert UNDERLYING_KEYS == ("underlying_entity_ids", "opening_degree_entity_ids")
-    assert SAFETY_DELAY_KEY == "safety_delay_min"
-    assert POWER_KEY == "device_power"
-    assert UNIT_KEY == "power_unit"
     assert {s.value for s in Registration} == {"waiting", "registered", "unsupported"}
 
 
@@ -246,6 +221,7 @@ async def test_reading_the_zones_never_adds_vts_domain_to_the_data(
     stored_api(hass)
     vt_zones(hass)
     links(hass)
+    links_token(hass)
     climate_entity_id(hass, "z1")
     read_zone(hass, None, NOW)
     link, _runtime = zone(hass)
@@ -612,6 +588,94 @@ async def test_a_cleared_notify_is_not_called(hass: HomeAssistant) -> None:
     assert notify.calls == 0
 
 
+# --- the links' token: a reload of VT is a change of objects -----------------------
+
+
+async def test_without_links_the_token_is_empty(hass: HomeAssistant) -> None:
+    token = links_token(hass)
+    assert isinstance(token, frozenset)
+    assert token == frozenset()
+
+
+async def test_the_token_is_one_never_reused_number_for_each_link_object(
+    hass: HomeAssistant,
+) -> None:
+    """Built from serial numbers, not ``id()`` (which Python may reuse): two links, two numbers,
+    the same links the same token."""
+    factory = await registered_factory(hass)
+    first = factory.create(FakeRuntime(hass, unique_id="z1"))
+    second = factory.create(FakeRuntime(hass, unique_id="z2"))
+    token = links_token(hass)
+    assert len(token) == 2
+    assert all(isinstance(item, int) for item in token)
+    assert links_token(hass) == token
+    assert first is not second
+    assert links_token(hass) == token  # asking changes nothing
+
+
+async def test_a_reload_of_vt_changes_the_token(hass: HomeAssistant) -> None:
+    """VT builds new link objects at its reload (the old ones are stopped): same unique ids, other
+    objects — the token changes, so the plugin asks VT again until VT accepts."""
+    factory = await registered_factory(hass)
+    old = factory.create(FakeRuntime(hass, unique_id="z1"))
+    before = links_token(hass)
+    old.stop_listening()
+    assert links_token(hass) == frozenset()
+    factory.create(FakeRuntime(hass, unique_id="z1"))
+    after = links_token(hass)
+    assert len(after) == 1
+    assert after != before
+    assert after.isdisjoint(before)  # a new object never takes the number of an old one
+
+
+async def test_a_new_link_for_the_same_id_changes_the_token_without_a_stop(
+    hass: HomeAssistant,
+) -> None:
+    factory = await registered_factory(hass)
+    old = factory.create(FakeRuntime(hass, unique_id="z1"))
+    before = links_token(hass)
+    new = factory.create(FakeRuntime(hass, unique_id="z1"))
+    assert old is not new
+    assert len(links_token(hass)) == 1
+    assert links_token(hass) != before
+    assert links_token(hass).isdisjoint(before)
+
+
+async def test_numbers_are_not_reused_when_python_reuses_an_address(hass: HomeAssistant) -> None:
+    """Many links made and dropped: no token ever holds a number an earlier one held."""
+    factory = await registered_factory(hass)
+    seen: set[int] = set()
+    for _ in range(50):
+        link = factory.create(FakeRuntime(hass, unique_id="z1"))
+        token = links_token(hass)
+        assert len(token) == 1
+        assert token.isdisjoint(seen)
+        seen |= token
+        link.stop_listening()
+        del link
+
+
+async def test_a_reload_of_the_plugin_leaves_the_token_alone(hass: HomeAssistant) -> None:
+    """The links outlive the plugin's reloads (VT keeps its managers): the token is the same."""
+    factory = await registered_factory(hass)
+    factory.create(FakeRuntime(hass, unique_id="z1"))
+    before = links_token(hass)
+    FactoryRegistration(hass).check()
+    assert links_token(hass) == before
+
+
+@pytest.mark.parametrize("registry", [None, 5, "text", [1]], ids=repr)
+async def test_a_links_registry_that_is_not_one_gives_an_empty_token(
+    hass: HomeAssistant, registry: Any
+) -> None:
+    """Negative: whatever sits where the registry should be: no links, no crash."""
+    hass.data[LINKS_KEY] = registry
+    assert links_token(hass) == frozenset()
+
+
+# --- the climate's entity id: for following its changes, never for reading it -------------------
+
+
 async def test_climate_entity_id_is_found_in_the_registry(hass: HomeAssistant) -> None:
     add_vt_entry(hass, "z1")
     assert climate_entity_id(hass, "z1") == climate_entity("z1")
@@ -624,6 +688,42 @@ async def test_a_climate_of_another_platform_is_not_vts(hass: HomeAssistant) -> 
         "climate", "other_platform", "z9", suggested_object_id="test_other"
     )
     assert climate_entity_id(hass, "z9") is None
+
+
+async def test_the_links_entity_id_answers_first(hass: HomeAssistant) -> None:
+    add_vt_entry(hass, "z1")
+    add_link(hass, "z1", entity_id="climate.test_from_the_link")
+    assert climate_entity_id(hass, "z1") == "climate.test_from_the_link"
+
+
+async def test_a_link_alone_answers_without_a_registry_entry(hass: HomeAssistant) -> None:
+    add_link(hass, "z1", entity_id="climate.test_from_the_link")
+    assert climate_entity_id(hass, "z1") == "climate.test_from_the_link"
+
+
+@pytest.mark.parametrize(
+    "entity_id",
+    [None, "", 5, 1.5, True, ["climate.x"], RuntimeError("broken"), ABSENT],
+    ids=repr,
+)
+async def test_a_link_that_cannot_give_an_entity_id_falls_back_to_the_registry(
+    hass: HomeAssistant, entity_id: Any
+) -> None:
+    """Negative: VT builds the link before Home Assistant names the climate (no id yet), or the id
+    is of a wrong type, or raises: the registry answers; never an exception, never a wrong id."""
+    add_vt_entry(hass, "z1")
+    add_link(hass, "z1", entity_id=entity_id)
+    assert climate_entity_id(hass, "z1") == climate_entity("z1")
+
+
+@pytest.mark.parametrize(
+    "entity_id", [None, "", 5, ["climate.x"], RuntimeError("broken")], ids=repr
+)
+async def test_without_a_usable_link_or_registry_entry_there_is_no_climate(
+    hass: HomeAssistant, entity_id: Any
+) -> None:
+    add_link(hass, "z1", entity_id=entity_id)
+    assert climate_entity_id(hass, "z1") is None
 
 
 # --- the zone set -------------------------------------------------------------------------------
@@ -668,7 +768,17 @@ async def test_a_zone_carries_its_entry_id_and_title(hass: HomeAssistant) -> Non
     assert found.unique_id == "z1"
     assert found.title == "Zone one"
     assert found.counted is True
-    assert found.obeys_central_mode is True
+
+
+async def test_a_zone_no_longer_says_whether_it_obeys_the_central_mode(
+    hass: HomeAssistant,
+) -> None:
+    """The central mode is not read (D-4), so no zone carries what it would be read for."""
+    assert "obeys_central_mode" not in VtZone.__dataclass_fields__
+    add_vt_entry(hass, "z1", data={"use_central_mode": False})
+    (found,) = vt_zones(hass)
+    assert not hasattr(found, "obeys_central_mode")
+    assert found.counted is True
 
 
 async def test_the_central_configuration_is_not_a_zone(hass: HomeAssistant) -> None:
@@ -731,27 +841,14 @@ async def test_a_climate_not_in_the_registry_yet_is_not_disabled(hass: HomeAssis
 async def test_an_entry_that_is_not_loaded_is_counted_and_unlinked(
     hass: HomeAssistant, state: ConfigEntryState
 ) -> None:
-    """A failed or not-yet loaded entry stays a zone: no link, so the zone is unreadable."""
+    """A failed or not-yet loaded entry stays a zone: no link, so the zone is unreadable (and the
+    plugin, seeing only unlinked zones, is blind — §4.3)."""
     add_vt_entry(hass, "z1", counted=True, state=state)
     assert counted_by_id(hass) == {"z1": True}
     assert "z1" not in links(hass)
     raw = read_zone(hass, links(hass).get("z1"), NOW)
     assert raw.linked is False
-    assert read(raw, ReadingParams()).problem is Problem.UNLINKED
-
-
-@pytest.mark.parametrize(
-    ("value", "obeys"),
-    [(False, False), (True, True), (None, True), (..., True)],
-    ids=repr,
-)
-async def test_use_central_mode_false_is_the_only_way_to_ignore_it(
-    hass: HomeAssistant, value: Any, obeys: bool
-) -> None:
-    data = {} if value is ... else {"use_central_mode": value}
-    add_vt_entry(hass, "z1", counted=True, data=data)
-    (found,) = vt_zones(hass)
-    assert found.obeys_central_mode is obeys
+    assert read(raw).problem is Problem.UNLINKED
 
 
 async def test_the_zones_are_sorted_by_unique_id(hass: HomeAssistant) -> None:
@@ -774,30 +871,64 @@ async def test_the_zone_set_is_read_without_vt_being_set_up(hass: HomeAssistant)
     assert VT_DOMAIN not in hass.data
 
 
+async def test_a_zone_with_a_link_and_one_without_are_both_listed(hass: HomeAssistant) -> None:
+    """The API has no list of thermostats (F9): the entries are the list, the links are what can
+    be read, so an unlinked zone is visible as counted with no link."""
+    add_vt_entry(hass, "z1")
+    add_vt_entry(hass, "z2")
+    add_link(hass, "z1")
+    assert counted_by_id(hass) == {"z1": True, "z2": True}
+    assert set(links(hass)) == {"z1"}
+
+
 # --- read_zone: the plain fields ------------------------------------------------------------------
+
+
+REMOVED_FIELDS = {"ready", "safety_state", "preset", "sensor_unavailable"}
+"""What the plan took out of ``ZoneRaw``: VT's own climate attributes and a sensor's state."""
+
+
+def test_a_raw_zone_has_exactly_the_planned_fields() -> None:
+    assert set(ZoneRaw.__dataclass_fields__) == {
+        "linked",
+        "read_error",
+        "mode",
+        "requested_mode",
+        "off_reason",
+        "has_prop",
+        "on_percent",
+        "current_c",
+        "target_c",
+        "temperature_age_s",
+        "cycle_min",
+        "device_active",
+        "underlyings_unknown",
+        "device_power",
+        "power_unit",
+        "safety_delay_min",
+        "config_read",
+    }
+    assert REMOVED_FIELDS.isdisjoint(ZoneRaw.__dataclass_fields__)
 
 
 def assert_baseline(raw: ZoneRaw) -> None:
     assert raw.linked is True
     assert raw.read_error is False
-    assert raw.ready is True
     assert raw.mode == "heat"
     assert raw.requested_mode == "heat"
     assert raw.off_reason is None
-    assert raw.safety_state is None
-    assert raw.preset == "none"
     assert raw.has_prop is True
     assert raw.on_percent == 0.4
     assert raw.current_c == 19.5
     assert raw.target_c == 21.0
     assert raw.temperature_age_s == 90.0
-    assert raw.sensor_unavailable is False
     assert raw.cycle_min == 10
     assert raw.device_active is False
     assert raw.underlyings_unknown is False
     assert raw.device_power is None
     assert raw.power_unit is None
     assert raw.safety_delay_min is None
+    assert raw.config_read is True
 
 
 async def test_no_link_is_a_raw_that_is_not_linked(hass: HomeAssistant) -> None:
@@ -809,7 +940,7 @@ async def test_a_linked_zone_is_read_field_by_field(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     link, _runtime = zone(hass)
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     assert_baseline(read_zone(hass, link, now))
 
 
@@ -819,7 +950,7 @@ async def test_the_settings_come_from_the_entry_infos(
     link, _runtime = zone(
         hass, entry_infos=infos(device_power=1.5, power_unit="kW", safety_delay_min=45)
     )
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert raw.device_power == 1.5
     assert raw.power_unit == "kW"
@@ -833,7 +964,7 @@ async def test_wrong_settings_are_passed_on_as_they_are(
     link, _runtime = zone(
         hass, entry_infos=infos(device_power="1500", power_unit=3, safety_delay_min="soon")
     )
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert raw.device_power == "1500"
     assert raw.power_unit == 3
@@ -849,18 +980,79 @@ async def test_the_modes_are_their_string_form(
         requested_hvac_mode=Mode("heat"),
         hvac_off_reason="hvac_off_window_detection",
     )
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert raw.mode == "off"
     assert raw.requested_mode == "heat"
     assert raw.off_reason == "hvac_off_window_detection"
 
 
+@pytest.mark.parametrize(
+    "mode",
+    ["auto", "heat_cool", Mode("auto"), Mode("heat_cool")],
+    ids=["auto", "heat_cool", "auto_object", "heat_cool_object"],
+)
+async def test_a_thermostat_in_auto_or_heat_cool_is_read_as_heating(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, mode: Any
+) -> None:
+    """§16.1: a thermostat over a climate that passes ``auto`` on counts when VT counts it: the
+    zone may heat and is judged for the age of its room temperature, like ``heat``."""
+    link, _runtime = zone(hass, vtherm_hvac_mode=mode, requested_hvac_mode=mode)
+    raw = read_zone(hass, link, now_is(freezer))
+    given = read(raw).given
+    assert (given.heating_allowed, given.window_open, given.fresh) == (True, False, True)
+
+
+@pytest.mark.parametrize("mode", ["auto", "heat_cool"])
+async def test_a_stale_thermostat_in_auto_is_not_fresh_and_not_heating_anything(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, mode: str
+) -> None:
+    """Negative: the room temperature's clock decides for ``auto`` as for ``heat``."""
+    link, _runtime = zone(
+        hass,
+        vtherm_hvac_mode=mode,
+        requested_hvac_mode=mode,
+        last_temperature_measure=NOW - timedelta(hours=5),
+    )
+    raw = read_zone(hass, link, now_is(freezer))
+    reading = read(raw)
+    assert reading.given.fresh is False
+    assert reading.problem is Problem.STALE
+
+
+@pytest.mark.parametrize(
+    "requested",
+    ["auto", "heat_cool", Mode("auto")],
+    ids=["auto", "heat_cool", "auto_object"],
+)
+async def test_off_by_the_window_with_auto_requested_is_a_window_open_zone(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, requested: Any
+) -> None:
+    link, _runtime = zone(
+        hass,
+        vtherm_hvac_mode="off",
+        requested_hvac_mode=requested,
+        hvac_off_reason="hvac_off_window_detection",
+    )
+    raw = read_zone(hass, link, now_is(freezer))
+    given = read(raw).given
+    assert (given.heating_allowed, given.window_open) == (True, True)
+
+
+@pytest.mark.parametrize("mode", ["cool", "dry", "fan_only", "off"])
+async def test_a_thermostat_in_another_mode_is_not_read_as_heating(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, mode: str
+) -> None:
+    link, _runtime = zone(hass, vtherm_hvac_mode=mode, requested_hvac_mode=mode)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert read(raw).given.heating_allowed is False
+
+
 async def test_a_missing_mode_is_none_not_the_text_none(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     link, _runtime = zone(hass, vtherm_hvac_mode=None, requested_hvac_mode=None)
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert raw.mode is None
     assert raw.requested_mode is None
@@ -878,7 +1070,7 @@ async def test_the_off_reason_the_demand_and_the_cycle_are_as_given(
         cycle_min="ten",
         is_device_active=True,
     )
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert raw.off_reason == 5
     assert raw.has_prop is False
@@ -906,7 +1098,7 @@ async def test_a_property_that_raises_is_a_read_error_and_the_rest_is_still_read
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, prop: str
 ) -> None:
     link, runtime = zone(hass)
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     baseline = read_zone(hass, link, now)
     setattr(runtime, prop, RuntimeError(f"{prop} broke"))
     raw = read_zone(hass, link, now)
@@ -916,67 +1108,44 @@ async def test_a_property_that_raises_is_a_read_error_and_the_rest_is_still_read
     for name in ZoneRaw.__dataclass_fields__:
         if name not in ("read_error", RAISING[prop]):
             assert getattr(raw, name) == getattr(baseline, name), name
-    assert read(raw, ReadingParams()).problem is Problem.READ_ERROR
+    assert read(raw).problem is Problem.READ_ERROR
 
 
 async def test_several_raising_properties_are_one_read_error(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     link, runtime = zone(hass)
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     for prop in RAISING:
         setattr(runtime, prop, ValueError("broken"))
     raw = read_zone(hass, link, now)
     assert raw.read_error is True
     assert raw.linked is True
-    assert raw.ready is True
+    assert raw.temperature_age_s == 90.0
 
 
 async def test_a_device_state_that_raises_is_not_read_as_active(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     link, _runtime = zone(hass, is_device_active=RuntimeError("broken"))
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert raw.device_active is not True
 
 
-async def test_an_entity_id_that_raises_is_not_ready_and_no_crash(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    link, _runtime = zone(hass, entity_id=RuntimeError("broken"))
-    now = dress(hass, freezer)
-    raw = read_zone(hass, link, now)
-    assert raw.ready is not True
-    assert raw.safety_state is None
-
-
-@pytest.mark.parametrize("entity_id", [None, ""], ids=["none", "empty"])
-async def test_a_linked_runtime_without_an_entity_id_yet_is_not_ready_not_a_read_error(
+@pytest.mark.parametrize(
+    "entity_id",
+    [RuntimeError("broken"), None, "", 5, ["climate.x"], True, ABSENT],
+    ids=repr,
+)
+async def test_the_climates_entity_id_is_not_needed_to_read_a_zone(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, entity_id: Any
 ) -> None:
-    """VT's runtime before its entity is added has no entity id: that is "not ready" (the zone is
-    NOT_READY, the gate waits), not a failure of reading (the decision's check on read errors)."""
+    """The climate's own attributes are no longer read: a zone is read the same with whatever
+    its runtime says its entity id is."""
     link, _runtime = zone(hass, entity_id=entity_id)
-    now = dress(hass, freezer)
-    raw = read_zone(hass, link, now)
-    assert raw.linked is True
-    assert raw.ready is None
-    assert raw.read_error is False
-    reading = read(raw, ReadingParams())
-    assert reading.problem is Problem.NOT_READY
-
-
-@pytest.mark.parametrize("entity_id", [5, 1.5, ["climate.x"], True], ids=repr)
-async def test_an_entity_id_of_another_type_is_a_read_error(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory, entity_id: Any
-) -> None:
-    link, _runtime = zone(hass, entity_id=entity_id)
-    now = dress(hass, freezer)
-    raw = read_zone(hass, link, now)
-    assert raw.read_error is True
-    assert raw.ready is None
-    assert read(raw, ReadingParams()).problem is Problem.READ_ERROR
+    now = now_is(freezer)
+    assert_baseline(read_zone(hass, link, now))
 
 
 @pytest.mark.parametrize("infos_value", [None, 5, "text", [1, 2], RuntimeError("broken")], ids=repr)
@@ -985,12 +1154,14 @@ async def test_unreadable_entry_infos_leave_the_settings_unknown(
 ) -> None:
     """Negative: no dict where the settings are: those fields are None, no exception."""
     link, _runtime = zone(hass, entry_infos=infos_value)
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert raw.device_power is None
     assert raw.power_unit is None
     assert raw.safety_delay_min is None
-    assert raw.sensor_unavailable is not False
+    assert raw.config_read is False
+    assert raw.read_error is False
+    assert raw.temperature_age_s == 90.0
 
 
 # --- read_zone: Home Assistant's unit system ------------------------------------------------------
@@ -1007,13 +1178,13 @@ async def test_a_unit_system_that_cannot_be_read_makes_the_temperatures_unknown(
             raise RuntimeError("units broken")
 
     link, _runtime = zone(hass, current_temperature=68, target_temperature=70.0)
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     hass.config.units = BrokenUnits()  # type: ignore[assignment]
     raw = read_zone(hass, link, now)
     assert raw.read_error is True
     assert raw.current_c is None
     assert raw.target_c is None
-    assert read(raw, ReadingParams()).problem is Problem.READ_ERROR
+    assert read(raw).problem is Problem.READ_ERROR
 
 
 async def test_temperatures_in_celsius_are_unchanged(
@@ -1021,7 +1192,7 @@ async def test_temperatures_in_celsius_are_unchanged(
 ) -> None:
     hass.config.units = METRIC_SYSTEM
     link, _runtime = zone(hass, current_temperature=18.25, target_temperature=22.5)
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert raw.current_c == 18.25
     assert raw.target_c == 22.5
@@ -1032,7 +1203,7 @@ async def test_temperatures_in_fahrenheit_become_celsius(
 ) -> None:
     hass.config.units = US_CUSTOMARY_SYSTEM
     link, _runtime = zone(hass, current_temperature=68, target_temperature=70.0)
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert raw.current_c == pytest.approx(20.0)
     assert raw.target_c == pytest.approx(21.1111, abs=1e-3)
@@ -1045,7 +1216,7 @@ async def test_a_temperature_that_is_not_a_number_is_passed_through_unconverted(
     """Negative: a bool, text or nothing is never made a number by the conversion."""
     hass.config.units = US_CUSTOMARY_SYSTEM
     link, _runtime = zone(hass, current_temperature=value, target_temperature=value)
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert raw.current_c == value
     assert type(raw.current_c) is type(value)
@@ -1058,7 +1229,7 @@ async def test_a_nan_temperature_stays_nan_for_the_core_to_reject(
 ) -> None:
     hass.config.units = US_CUSTOMARY_SYSTEM
     link, _runtime = zone(hass, current_temperature=math.nan, target_temperature=math.inf)
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert isinstance(raw.current_c, float)
     assert not math.isfinite(raw.current_c)
@@ -1070,94 +1241,34 @@ async def test_a_nan_temperature_stays_nan_for_the_core_to_reject(
 # --- read_zone: the age of the temperature --------------------------------------------------------
 
 
-async def test_the_age_is_since_the_sensors_last_report(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    link, _runtime = zone(hass)
-    now = dress(hass, freezer, age=90.0)
-    raw = read_zone(hass, link, now)
-    assert raw.temperature_age_s == pytest.approx(90.0)
-    assert raw.sensor_unavailable is False
-
-
-async def test_a_sensor_that_repeats_its_value_moves_only_its_last_report(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    """Home Assistant moves ``last_reported`` alone when a sensor repeats state and attributes."""
-    link, _runtime = zone(hass)
-    dress(hass, freezer, age=80.0)
-    set_state(hass, SENSOR, "19.5")
-    now = NOW + timedelta(seconds=90)
-    freezer.move_to(now)
-    raw = read_zone(hass, link, now)
-    assert raw.temperature_age_s == pytest.approx(10.0)
-
-
-async def test_a_sensor_that_changed_is_aged_from_its_change(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    link, _runtime = zone(hass)
-    dress(hass, freezer, age=80.0)
-    set_state(hass, SENSOR, "19.7")
-    now = NOW + timedelta(seconds=95)
-    freezer.move_to(now)
-    raw = read_zone(hass, link, now)
-    assert raw.temperature_age_s == pytest.approx(15.0)
-
-
-@pytest.mark.parametrize("state", ["unknown", "unavailable"])
-async def test_an_unknown_or_unavailable_sensor_is_marked_and_has_no_age(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory, state: str
-) -> None:
-    link, runtime = zone(hass)
-    runtime.last_temperature_measure = NOW - timedelta(seconds=5)
-    now = dress(hass, freezer, sensor=state)
-    raw = read_zone(hass, link, now)
-    assert raw.sensor_unavailable is True
-    assert raw.temperature_age_s is None
-
-
-async def test_a_sensor_with_a_text_state_is_present_and_aged(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    link, _runtime = zone(hass)
-    now = dress(hass, freezer, sensor="abc", age=30.0)
-    raw = read_zone(hass, link, now)
-    assert raw.sensor_unavailable is False
-    assert raw.temperature_age_s == pytest.approx(30.0)
-
-
-async def test_a_missing_sensor_state_falls_back_to_vts_timestamp(
+async def test_the_age_is_now_minus_vts_last_temperature_measure(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     link, runtime = zone(hass)
-    now = dress(hass, freezer, sensor=None)
+    now = now_is(freezer)
     runtime.last_temperature_measure = now - timedelta(seconds=90)
-    raw = read_zone(hass, link, now)
-    assert raw.sensor_unavailable is None
-    assert raw.temperature_age_s == pytest.approx(90.0)
+    assert read_zone(hass, link, now).temperature_age_s == pytest.approx(90.0)
+    runtime.last_temperature_measure = now - timedelta(seconds=7200)
+    assert read_zone(hass, link, now).temperature_age_s == pytest.approx(7200.0)
+    runtime.last_temperature_measure = now
+    assert read_zone(hass, link, now).temperature_age_s == pytest.approx(0.0)
 
 
-@pytest.mark.parametrize("sensor_key", [..., None, "", 5, ["sensor.x"], {"a": 1}], ids=repr)
-async def test_no_sensor_entity_falls_back_to_vts_timestamp(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory, sensor_key: Any
+async def test_the_age_follows_the_given_now_not_the_wall_clock(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
-    entry_infos = {"underlying_entity_ids": [HEATER]}
-    if sensor_key is not ...:
-        entry_infos["temperature_sensor_entity_id"] = sensor_key
-    link, runtime = zone(hass, entry_infos=entry_infos)
-    now = dress(hass, freezer)
-    runtime.last_temperature_measure = now - timedelta(seconds=90)
-    raw = read_zone(hass, link, now)
-    assert raw.sensor_unavailable is None
-    assert raw.temperature_age_s == pytest.approx(90.0)
+    link, runtime = zone(hass)
+    now_is(freezer)
+    runtime.last_temperature_measure = NOW
+    later = NOW + timedelta(minutes=5)
+    assert read_zone(hass, link, later).temperature_age_s == pytest.approx(300.0)
 
 
 async def test_vts_timestamp_in_another_time_zone_is_the_same_instant(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     link, runtime = zone(hass)
-    now = dress(hass, freezer, sensor=None)
+    now = now_is(freezer)
     plus_two = timezone(timedelta(hours=2))
     runtime.last_temperature_measure = (now - timedelta(seconds=90)).astimezone(plus_two)
     assert read_zone(hass, link, now).temperature_age_s == pytest.approx(90.0)
@@ -1167,7 +1278,7 @@ async def test_a_vt_timestamp_in_the_future_is_a_negative_age(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     link, runtime = zone(hass)
-    now = dress(hass, freezer, sensor=None)
+    now = now_is(freezer)
     runtime.last_temperature_measure = now + timedelta(seconds=60)
     assert read_zone(hass, link, now).temperature_age_s == pytest.approx(-60.0)
 
@@ -1179,8 +1290,6 @@ async def test_a_vt_timestamp_in_the_future_is_a_negative_age(
         "2026-12-18T11:58:30+00:00",
         1766059110.0,
         None,
-        ABSENT,
-        RuntimeError("broken"),
         True,
         [NOW],
     ],
@@ -1189,226 +1298,102 @@ async def test_a_vt_timestamp_in_the_future_is_a_negative_age(
 async def test_a_vt_timestamp_that_is_not_an_aware_datetime_gives_no_age(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, measure: Any
 ) -> None:
-    """Negative: naive, text, a number, nothing, absent, raising: no age — never a made-up one."""
+    """Negative: naive, text, a number, nothing: no age — never a made-up one — and so never a
+    fresh zone."""
     link, runtime = zone(hass)
-    now = dress(hass, freezer, sensor=None)
+    now = now_is(freezer)
     runtime.last_temperature_measure = measure
     raw = read_zone(hass, link, now)
     assert raw.temperature_age_s is None
-    assert raw.sensor_unavailable is None
     assert raw.read_error is False
+    assert read(raw).problem is Problem.NO_TIMESTAMP
 
 
-async def test_vts_timestamp_is_ignored_when_the_sensor_state_is_there(
+@pytest.mark.parametrize("measure", [ABSENT, RuntimeError("broken")], ids=repr)
+async def test_a_vt_timestamp_that_is_absent_or_raises_is_a_read_error(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, measure: Any
+) -> None:
+    """Negative: a VT without the property (it does not offer what the plugin needs), or one that
+    raises: no age, no crash, a read error — exactly, never a missing time stamp — and the zone is
+    unknown (§4.2, §7.2)."""
+    link, runtime = zone(hass)
+    now = now_is(freezer)
+    runtime.last_temperature_measure = measure
+    raw = read_zone(hass, link, now)
+    assert raw.temperature_age_s is None
+    assert raw.read_error is True
+    reading = read(raw)
+    assert reading.problem is Problem.READ_ERROR
+    assert reading.given.fresh is None
+
+
+@pytest.mark.parametrize("sensor_state", ["unknown", "unavailable", "19.5", "abc", None], ids=repr)
+async def test_the_temperature_sensors_state_is_not_read(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, sensor_state: str | None
+) -> None:
+    """VT's own clock is the age: a sensor that is unavailable or repeats its value (which moves
+    only its ``last_reported``) changes nothing in what is read."""
+    link, _runtime = zone(hass)
+    now = now_is(freezer)
+    if sensor_state is not None:
+        set_state(hass, SENSOR, sensor_state)
+    assert_baseline(read_zone(hass, link, now))
+
+
+async def test_vts_last_seen_sensor_is_not_read_either(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
-    """VT resets its own timestamp at a preset change: the sensor's report is the truth."""
-    link, runtime = zone(hass)
-    now = dress(hass, freezer, age=90.0)
-    runtime.last_temperature_measure = now - timedelta(seconds=5)
+    """VT folds its "last seen" sensor into its own clock; the plugin reads that clock only."""
+    link, _runtime = zone(hass, entry_infos=infos(last_seen_temperature_sensor_entity_id=LAST_SEEN))
+    now = now_is(freezer)
+    set_state(hass, LAST_SEEN, "seen")
     assert read_zone(hass, link, now).temperature_age_s == pytest.approx(90.0)
 
 
-# --- read_zone: VT's "last seen" sensor (E1-25) --------------------------------------------------
-
-
-def with_last_seen(hass: HomeAssistant, value: Any = LAST_SEEN) -> tuple[ZoneLink, FakeRuntime]:
-    return zone(
-        hass,
-        entry_infos=infos(last_seen_temperature_sensor_entity_id=value),
-    )
-
-
-async def test_a_younger_last_seen_sensor_gives_its_age(
+async def test_no_state_of_any_entity_is_read_at_all(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
-    link, _runtime = with_last_seen(hass)
-    freezer.move_to(NOW)
-    set_state(hass, SENSOR, "19.5")
-    set_state(hass, HEATER, "off")
-    set_state(hass, CLIMATE, "heat", is_ready=True, preset_mode="none")
-    freezer.move_to(NOW + timedelta(hours=2) - timedelta(seconds=30))
-    set_state(hass, LAST_SEEN, "seen")
-    now = NOW + timedelta(hours=2)
-    freezer.move_to(now)
-    raw = read_zone(hass, link, now)
-    assert raw.temperature_age_s == pytest.approx(30.0)
-    assert raw.sensor_unavailable is False
+    """Everything of a zone comes from VT's API: a state machine that cannot be read changes
+    nothing, and not one state is looked up."""
+    link, runtime = zone(hass)
+    runtime.valve_diagnostics = (FakeValve(),)
+    runtime.underlying_diagnostics = (FakeUnderlying(),)
+    now = now_is(freezer)
+    expected = read_zone(hass, link, now)
+    looked_up: list[str] = []
 
+    def refuse(self: StateMachine, entity_id: str) -> Any:
+        looked_up.append(entity_id)
+        raise RuntimeError("states broken")
 
-async def test_an_older_last_seen_sensor_does_not_age_the_zone(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    link, _runtime = with_last_seen(hass)
-    freezer.move_to(NOW - timedelta(hours=1))
-    set_state(hass, LAST_SEEN, "yesterday")
-    dress(hass, freezer, age=90.0)
-    raw = read_zone(hass, link, NOW + timedelta(seconds=90))
-    assert raw.temperature_age_s == pytest.approx(90.0)
-
-
-@pytest.mark.parametrize("last_seen_state", ["unknown", "unavailable"])
-async def test_an_unknown_last_seen_sensor_is_ignored(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory, last_seen_state: str
-) -> None:
-    link, _runtime = with_last_seen(hass)
-    now = dress(hass, freezer, age=7000.0)
-    set_state(hass, LAST_SEEN, last_seen_state)
-    assert read_zone(hass, link, now).temperature_age_s == pytest.approx(7000.0)
-
-
-async def test_a_last_seen_sensor_without_a_state_is_ignored(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    link, _runtime = with_last_seen(hass)
-    now = dress(hass, freezer, age=7000.0)
-    assert read_zone(hass, link, now).temperature_age_s == pytest.approx(7000.0)
-
-
-@pytest.mark.parametrize("value", [None, "", 5, ["sensor.x"], {"a": 1}, True], ids=repr)
-async def test_a_last_seen_entity_that_is_not_a_text_is_ignored(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory, value: Any
-) -> None:
-    """Negative: nothing, empty or wrong-typed: the temperature sensor alone decides."""
-    link, _runtime = with_last_seen(hass, value)
-    now = dress(hass, freezer, age=7000.0)
-    set_state(hass, LAST_SEEN, "now")
-    assert read_zone(hass, link, now).temperature_age_s == pytest.approx(7000.0)
-
-
-async def test_an_unavailable_temperature_sensor_stays_stale_with_a_fresh_last_seen(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    link, _runtime = with_last_seen(hass)
-    now = dress(hass, freezer, sensor="unavailable", age=7000.0)
-    freezer.move_to(now)
-    set_state(hass, LAST_SEEN, "seen")
-    raw = read_zone(hass, link, now)
-    assert raw.sensor_unavailable is True
-    assert raw.temperature_age_s is None
-    assert read(raw, ReadingParams()).problem is Problem.STALE
-
-
-async def test_a_last_seen_sensor_alone_does_not_make_a_zone_without_a_sensor_fresh(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    """With no age at all (no sensor state, no VT timestamp), a last-seen report gives none."""
-    link, _runtime = with_last_seen(hass)
-    now = dress(hass, freezer, sensor=None)
-    set_state(hass, LAST_SEEN, "seen")
-    raw = read_zone(hass, link, now)
-    assert raw.temperature_age_s is None
-
-
-async def test_the_last_seen_sensor_also_ages_a_vt_timestamp(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    link, runtime = with_last_seen(hass)
-    now = dress(hass, freezer, sensor=None, age=0.0)
-    runtime.last_temperature_measure = now - timedelta(hours=2)
-    freezer.move_to(now - timedelta(seconds=30))
-    set_state(hass, LAST_SEEN, "seen")
-    freezer.move_to(now)
-    assert read_zone(hass, link, now).temperature_age_s == pytest.approx(30.0)
-
-
-# --- read_zone: the climate's published attributes ------------------------------------------------
+    with patch.object(StateMachine, "get", refuse):
+        raw = read_zone(hass, link, now)
+    assert raw == expected
+    assert looked_up == []
+    assert raw.read_error is False
 
 
 @pytest.mark.parametrize(
-    ("shown", "expected"),
+    "attributes",
     [
-        ({"is_ready": True}, True),
-        ({"is_ready": False}, False),
-        ({}, None),
-        ({"is_ready": "True"}, "True"),
-        ({"is_ready": 1}, 1),
+        {"is_ready": False},
+        {"is_ready": True, "preset_mode": "safety"},
+        {"is_ready": True, "safety_manager": {"safety_state": "on"}},
+        {},
     ],
     ids=repr,
 )
-async def test_ready_is_the_climates_attribute_as_given(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory, shown: dict[str, Any], expected: Any
+async def test_the_climates_published_attributes_are_not_read(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, attributes: dict[str, Any]
 ) -> None:
+    """VT's readiness, safety state and preset, as the climate shows them, are no input: a zone
+    whose climate says "not ready" or "safety" is read as the runtime says it."""
     link, _runtime = zone(hass)
-    now = dress(hass, freezer, attributes=shown)
-    raw = read_zone(hass, link, now)
-    assert raw.ready == expected
-    assert type(raw.ready) is type(expected)
-
-
-async def test_without_a_climate_state_nothing_of_it_is_known(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    link, _runtime = zone(hass)
-    now = dress(hass, freezer, climate=False)
-    raw = read_zone(hass, link, now)
-    assert raw.ready is None
-    assert raw.safety_state is None
-    assert raw.preset is None
-    assert raw.mode == "heat"
-
-
-async def test_an_unavailable_climate_is_not_ready(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    link, _runtime = zone(hass)
-    now = dress(hass, freezer, climate=False)
+    now = now_is(freezer)
+    set_state(hass, CLIMATE, "heat", **attributes)
+    assert_baseline(read_zone(hass, link, now))
     set_state(hass, CLIMATE, "unavailable")
-    raw = read_zone(hass, link, now)
-    assert raw.ready is not True
-
-
-async def test_the_safety_state_is_the_managers_state_when_a_dict(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    link, _runtime = zone(hass)
-    now = dress(
-        hass,
-        freezer,
-        attributes={"is_ready": True, "safety_manager": {"safety_state": "on"}},
-    )
-    assert read_zone(hass, link, now).safety_state == "on"
-
-
-@pytest.mark.parametrize(
-    "manager",
-    [["safety_state", "on"], "on", 5, None, {}, {"other": "on"}, {"safety_state": None}],
-    ids=repr,
-)
-async def test_a_safety_manager_that_is_not_a_dict_with_a_state_gives_none(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory, manager: Any
-) -> None:
-    """Negative: a list or text where a dict is expected, a dict without the key: no safety state
-    (VT publishes it only when safety is configured)."""
-    link, _runtime = zone(hass)
-    now = dress(hass, freezer, attributes={"is_ready": True, "safety_manager": manager})
-    assert read_zone(hass, link, now).safety_state is None
-
-
-async def test_a_missing_safety_manager_gives_none(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    link, _runtime = zone(hass)
-    now = dress(hass, freezer, attributes={"is_ready": True})
-    assert read_zone(hass, link, now).safety_state is None
-
-
-@pytest.mark.parametrize("preset", ["eco", "safety", "none", 5, None, ""], ids=repr)
-async def test_the_preset_is_the_attribute_as_given(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory, preset: Any
-) -> None:
-    link, _runtime = zone(hass)
-    now = dress(hass, freezer, attributes={"is_ready": True, "preset_mode": preset})
-    raw = read_zone(hass, link, now)
-    assert raw.preset == preset
-
-
-async def test_a_missing_preset_is_none(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    link, _runtime = zone(hass)
-    now = dress(hass, freezer, attributes={"is_ready": True})
-    assert read_zone(hass, link, now).preset is None
+    assert_baseline(read_zone(hass, link, now))
 
 
 # --- read_zone: the underlyings -------------------------------------------------------------------
@@ -1418,64 +1403,34 @@ async def test_every_underlying_known_is_not_unknown(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     link, _runtime = zone(hass)
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     assert read_zone(hass, link, now).underlyings_unknown is False
 
 
 @pytest.mark.parametrize("state", ["unavailable", "unknown", None], ids=repr)
-async def test_an_underlying_entity_that_is_unknown_makes_them_unknown(
+async def test_the_entity_states_of_the_underlyings_are_not_read(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, state: str | None
 ) -> None:
-    """Negative: unavailable, unknown or with no state at all: VT folds it into "not active"; the
-    plugin says it does not know."""
-    link, _runtime = zone(hass)
-    now = dress(hass, freezer, heater=state)
-    assert read_zone(hass, link, now).underlyings_unknown is True
-
-
-@pytest.mark.parametrize("key", ["underlying_entity_ids", "opening_degree_entity_ids"])
-async def test_both_lists_of_underlyings_are_read(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory, key: str
-) -> None:
-    other = {"underlying_entity_ids": [HEATER]}
-    other[key] = [HEATER, "number.test_valve_1"]
-    link, _runtime = zone(hass, entry_infos=infos(**other))
-    now = dress(hass, freezer)
-    assert read_zone(hass, link, now).underlyings_unknown is True
-    set_state(hass, "number.test_valve_1", "50")
-    assert read_zone(hass, link, now).underlyings_unknown is False
-    set_state(hass, "number.test_valve_1", "unavailable")
-    assert read_zone(hass, link, now).underlyings_unknown is True
-
-
-@pytest.mark.parametrize(
-    "value", ["switch.test_missing", None, 5, {"a": "switch.test_missing"}, 1.5, True], ids=repr
-)
-async def test_underlyings_that_are_not_a_list_are_ignored(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory, value: Any
-) -> None:
-    link, _runtime = zone(hass, entry_infos=infos(underlying_entity_ids=value))
-    now = dress(hass, freezer)
-    assert read_zone(hass, link, now).underlyings_unknown is False
-
-
-async def test_underlying_items_that_are_not_texts_are_ignored(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
+    """Only VT's own diagnostics say an underlying is unknown; a heater or valve entity listed in
+    the settings, whatever its state, is not looked at."""
     link, _runtime = zone(
-        hass, entry_infos=infos(underlying_entity_ids=[5, None, ["x"], HEATER, {"a": 1}])
+        hass,
+        entry_infos=infos(
+            underlying_entity_ids=[HEATER], opening_degree_entity_ids=["number.test_valve_1"]
+        ),
     )
-    now = dress(hass, freezer)
+    now = now_is(freezer)
+    if state is not None:
+        set_state(hass, HEATER, state)
+        set_state(hass, "number.test_valve_1", state)
     assert read_zone(hass, link, now).underlyings_unknown is False
-    set_state(hass, HEATER, "unavailable")
-    assert read_zone(hass, link, now).underlyings_unknown is True
 
 
 async def test_a_valve_whose_opening_is_unknown_makes_them_unknown(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     link, runtime = zone(hass)
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     runtime.valve_diagnostics = (FakeValve(is_active=True), FakeValve(is_active=False))
     assert read_zone(hass, link, now).underlyings_unknown is False
     runtime.valve_diagnostics = (FakeValve(is_active=True), FakeValve(is_active=None))
@@ -1486,10 +1441,10 @@ async def test_valve_diagnostics_that_raise_leave_the_underlyings_unknown_to_non
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     link, runtime = zone(hass, valve_diagnostics=RuntimeError("broken"))
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert raw.underlyings_unknown is None
-    assert read(raw, ReadingParams()).given.opening is None
+    assert read(raw).given.opening is None
     runtime.valve_diagnostics = ()
     assert read_zone(hass, link, now).underlyings_unknown is False
 
@@ -1498,7 +1453,7 @@ async def test_an_underlying_not_available_or_not_initialized_makes_them_unknown
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     link, runtime = zone(hass)
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     runtime.underlying_diagnostics = (FakeUnderlying(),)
     assert read_zone(hass, link, now).underlyings_unknown is False
     runtime.underlying_diagnostics = (FakeUnderlying(), FakeUnderlying(is_available=False))
@@ -1511,24 +1466,36 @@ async def test_an_empty_underlying_diagnostic_is_nothing_unknown(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     link, runtime = zone(hass)
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     runtime.underlying_diagnostics = ()
     assert read_zone(hass, link, now).underlyings_unknown is False
 
 
-@pytest.mark.parametrize("value", [ABSENT, RuntimeError("broken"), None, 5, "text"], ids=repr)
+@pytest.mark.parametrize("value", [ABSENT, None, 5, "text"], ids=repr)
 async def test_an_underlying_diagnostic_that_is_absent_or_wrong_is_skipped(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory, value: Any
 ) -> None:
-    """Negative: an older VT without it, raising, or of a wrong type: that part is skipped — the
-    entity states still count — and nothing is raised."""
+    """Negative: an older VT without it, or a wrong type: that part is skipped and nothing is
+    raised (VT's valve diagnostics still count)."""
     link, runtime = zone(hass)
     runtime.underlying_diagnostics = value
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert raw.underlyings_unknown is False
     assert raw.read_error is False
-    set_state(hass, HEATER, "unavailable")
+    runtime.valve_diagnostics = (FakeValve(is_active=None),)
+    assert read_zone(hass, link, now).underlyings_unknown is True
+
+
+async def test_an_underlying_diagnostic_that_raises_is_never_a_crash_or_a_known_all_clear(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    link, runtime = zone(hass)
+    runtime.underlying_diagnostics = RuntimeError("broken")
+    now = now_is(freezer)
+    raw = read_zone(hass, link, now)
+    assert raw.underlyings_unknown in (False, None)
+    runtime.valve_diagnostics = (FakeValve(is_active=None),)
     assert read_zone(hass, link, now).underlyings_unknown is True
 
 
@@ -1537,21 +1504,276 @@ async def test_a_switch_in_a_custom_state_is_read_as_closed_and_known(
 ) -> None:
     # plan §6.4 / E1-23: pinned as VT folds it ("not active"); a rule for it comes later.
     link, _runtime = zone(hass, is_device_active=False)
-    now = dress(hass, freezer, heater="standby")
+    now = now_is(freezer)
+    set_state(hass, HEATER, "standby")
     raw = read_zone(hass, link, now)
     assert raw.device_active is False
     assert raw.underlyings_unknown is False
-    assert read(raw, ReadingParams()).given.opening is False
+    assert read(raw).given.opening is False
 
 
 async def test_an_active_emitter_with_an_unknown_underlying_is_still_open(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
-    link, _runtime = zone(hass, is_device_active=True)
-    now = dress(hass, freezer, heater="unavailable")
+    link, _runtime = zone(
+        hass, is_device_active=True, valve_diagnostics=(FakeValve(is_active=None),)
+    )
+    now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert raw.underlyings_unknown is True
-    assert read(raw, ReadingParams()).given.opening is True
+    assert read(raw).given.opening is True
+
+
+# --- a thermostat over climates whose valve VT drives (VT's issue 2322) ------------------------
+#
+# VT 13.0.2: where it regulates the climates' valves, ``is_device_active`` also asks each climate to
+# report heating, and a climate that reports idle with its valve held open makes it False, with no
+# valve diagnostics. VT's own ``hvac_action`` follows the valve there. The zone is open when
+# ``is_device_active`` is False, there are no valve diagnostics, a climate is neither off nor
+# unknown, and ``hvac_action`` is "heating". Everything else is as before. The names are invented.
+
+
+def trv_zone(hass: HomeAssistant, **changes: Any) -> tuple[ZoneLink, FakeRuntime]:
+    """A thermostat over two climates, one heating by its valve though it reports idle."""
+    values: dict[str, Any] = {
+        "is_device_active": False,
+        "valve_diagnostics": (),
+        "underlying_diagnostics": (
+            FakeUnderlying(entity_id="climate.test_trv_a", observed_hvac_mode="heat"),
+            FakeUnderlying(entity_id="climate.test_trv_b", observed_hvac_mode="off"),
+        ),
+        "hvac_action": "heating",
+    }
+    values.update(changes)
+    return zone(hass, **values)
+
+
+def opening_of(raw: ZoneRaw) -> bool | None:
+    return read(raw).given.opening
+
+
+async def test_a_trv_whose_valve_vt_holds_open_makes_the_zone_open(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    link, _runtime = trv_zone(hass)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.read_error is False
+    assert raw.device_active is True
+    assert raw.underlyings_unknown is False
+    assert opening_of(raw) is True
+
+
+@pytest.mark.parametrize("mode", ["heat", "auto", "heat_cool", "cool", Mode("heat")], ids=str)
+async def test_any_climate_mode_that_is_not_off_counts_as_a_running_climate(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, mode: Any
+) -> None:
+    link, _runtime = trv_zone(
+        hass, underlying_diagnostics=(FakeUnderlying(observed_hvac_mode=mode),)
+    )
+    assert read_zone(hass, link, now_is(freezer)).device_active is True
+
+
+async def test_one_running_climate_among_several_is_enough(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    link, _runtime = trv_zone(
+        hass,
+        underlying_diagnostics=(
+            FakeUnderlying(observed_hvac_mode="off"),
+            FakeUnderlying(observed_hvac_mode=None),
+            FakeUnderlying(observed_hvac_mode="heat"),
+        ),
+    )
+    assert read_zone(hass, link, now_is(freezer)).device_active is True
+
+
+async def test_the_valve_closed_the_trv_zone_is_closed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """VT's ``hvac_action`` follows the valve's own opening: closed, it is not "heating"."""
+    link, runtime = trv_zone(hass, hvac_action="idle")
+    now = now_is(freezer)
+    raw = read_zone(hass, link, now)
+    assert raw.device_active is False
+    assert opening_of(raw) is False
+    runtime.hvac_action = "heating"  # VT opens the valve again
+    assert opening_of(read_zone(hass, link, now)) is True
+
+
+@pytest.mark.parametrize(
+    "action",
+    ["idle", "off", "cooling", "drying", "fan", "", "HEAT", None, 5, True, ["heating"]],
+    ids=repr,
+)
+async def test_an_action_that_is_not_heating_is_closed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, action: Any
+) -> None:
+    link, _runtime = trv_zone(hass, hvac_action=action)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is False
+    assert opening_of(raw) is False
+
+
+@pytest.mark.parametrize("action", [ABSENT, RuntimeError("broken")], ids=repr)
+async def test_an_action_that_is_absent_or_raises_is_not_an_open_zone(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, action: Any
+) -> None:
+    """Negative: no action to read is no heat; the zone is never taken for open, and nothing is
+    raised into VT."""
+    link, _runtime = trv_zone(hass, hvac_action=action)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is False
+    assert opening_of(raw) is False
+
+
+@pytest.mark.parametrize(
+    "diagnostics",
+    [
+        (),
+        (FakeUnderlying(observed_hvac_mode="off"),),
+        (FakeUnderlying(observed_hvac_mode=None),),
+        (FakeUnderlying(observed_hvac_mode="off"), FakeUnderlying(observed_hvac_mode=None)),
+    ],
+    ids=repr,
+)
+async def test_without_a_climate_that_is_running_the_action_is_not_believed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, diagnostics: Any
+) -> None:
+    """Every climate off, or its mode unknown, or none at all: the "heating" is not a valve."""
+    link, _runtime = trv_zone(hass, underlying_diagnostics=diagnostics)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is False
+    assert opening_of(raw) is False
+
+
+@pytest.mark.parametrize(
+    "diagnostics",
+    [ABSENT, None, [FakeUnderlying(observed_hvac_mode="heat")], "text", 5, RuntimeError("broken")],
+    ids=repr,
+)
+async def test_diagnostics_that_are_absent_raise_or_are_no_tuple_leave_the_zone_closed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, diagnostics: Any
+) -> None:
+    """Negative: an older VT without them, a wrong type, a failing read: nothing proves a climate
+    runs, so the zone stays as VT's ``is_device_active`` said, closed."""
+    link, _runtime = trv_zone(hass, underlying_diagnostics=diagnostics)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is False
+    assert opening_of(raw) is False
+
+
+@pytest.mark.parametrize(
+    "valves",
+    [
+        (FakeValve(is_active=True),),
+        (FakeValve(is_active=False),),
+        (FakeValve(is_active=True), FakeValve(is_active=False)),
+    ],
+    ids=repr,
+)
+async def test_a_relay_or_valve_of_the_thermostats_own_is_left_to_vt(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, valves: Any
+) -> None:
+    """A thermostat with valves of its own: ``is_device_active`` is what VT says, whatever its
+    climates and its action say."""
+    link, _runtime = trv_zone(hass, valve_diagnostics=valves)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is False
+    assert opening_of(raw) is False
+
+
+async def test_a_valve_of_unknown_opening_beside_a_trv_is_unknown_not_open(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    link, _runtime = trv_zone(hass, valve_diagnostics=(FakeValve(is_active=None),))
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is False
+    assert raw.underlyings_unknown is True
+    assert opening_of(raw) is None
+
+
+async def test_what_is_active_for_vt_is_not_second_guessed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """An active emitter is open whatever the action says; nothing makes an open zone closed."""
+    link, runtime = trv_zone(hass, is_device_active=True, hvac_action="idle")
+    now = now_is(freezer)
+    assert read_zone(hass, link, now).device_active is True
+    runtime.underlying_diagnostics = ABSENT
+    runtime.hvac_action = RuntimeError("broken")
+    assert read_zone(hass, link, now).device_active is True
+
+
+@pytest.mark.parametrize("active", [None, RuntimeError("broken"), ABSENT], ids=repr)
+async def test_an_emitter_state_that_is_unknown_stays_unknown_beside_a_heating_action(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, active: Any
+) -> None:
+    """Negative: VT says nothing certain about the emitter: it is not read as open because the
+    action says heating (and not as closed either)."""
+    link, _runtime = trv_zone(hass, is_device_active=active)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is None
+    assert raw.read_error is False
+    assert opening_of(raw) is None
+
+
+@pytest.mark.parametrize("active", ["off", 0, "false", "yes"], ids=repr)
+async def test_an_emitter_state_that_is_not_a_boolean_is_not_turned_into_an_open_zone(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, active: Any
+) -> None:
+    link, _runtime = trv_zone(hass, is_device_active=active)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is not True
+    assert opening_of(raw) is not True
+
+
+async def test_an_open_trv_zone_with_an_unavailable_climate_stays_open_but_unknown_underlyings(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """The rule is only for the opening: unknown underlyings are reported as before, and the
+    core decides on them only where the zone is not open."""
+    link, _runtime = trv_zone(
+        hass,
+        underlying_diagnostics=(
+            FakeUnderlying(observed_hvac_mode="heat"),
+            FakeUnderlying(observed_hvac_mode="heat", is_available=False),
+        ),
+    )
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is True
+    assert raw.underlyings_unknown is True
+    assert opening_of(raw) is True
+
+
+async def test_a_closed_trv_zone_with_an_unavailable_climate_is_unknown(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    link, _runtime = trv_zone(
+        hass,
+        hvac_action="idle",
+        underlying_diagnostics=(FakeUnderlying(observed_hvac_mode="heat", is_available=False),),
+    )
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is False
+    assert raw.underlyings_unknown is True
+    assert opening_of(raw) is None
+
+
+async def test_the_trv_rule_reads_nothing_but_vts_api(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    link, _runtime = trv_zone(hass)
+    now = now_is(freezer)
+    looked_up: list[str] = []
+
+    def refuse(self: StateMachine, entity_id: str) -> Any:
+        looked_up.append(entity_id)
+        raise RuntimeError("states broken")
+
+    with patch.object(StateMachine, "get", refuse):
+        raw = read_zone(hass, link, now)
+    assert looked_up == []
+    assert raw.device_active is True
 
 
 # --- read_zone: the whole reading as the core's input ---------------------------------------------
@@ -1561,8 +1783,8 @@ async def test_a_well_formed_zone_reads_as_a_known_heating_zone(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     link, _runtime = zone(hass, entry_infos=infos(safety_delay_min=60))
-    now = dress(hass, freezer)
-    result = read(read_zone(hass, link, now), ReadingParams())
+    now = now_is(freezer)
+    result = read(read_zone(hass, link, now))
     assert result.problem is None
     assert result.given.heating_allowed is True
     assert result.given.window_open is False
@@ -1572,38 +1794,200 @@ async def test_a_well_formed_zone_reads_as_a_known_heating_zone(
     assert result.given.opening is False
 
 
-async def test_a_zone_before_vt_is_ready_is_not_ready(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+@pytest.mark.parametrize("current", [None, ABSENT], ids=repr)
+async def test_a_zone_without_a_temperature_yet_is_not_ready(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, current: Any
 ) -> None:
-    link, _runtime = zone(hass)
-    now = dress(hass, freezer, attributes={"is_ready": False})
-    result = read(read_zone(hass, link, now), ReadingParams())
-    assert result.problem is Problem.NOT_READY
-
-
-async def test_a_zone_in_vts_safety_is_unknown(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-) -> None:
-    link, _runtime = zone(hass)
-    now = dress(
-        hass,
-        freezer,
-        attributes={"is_ready": True, "safety_manager": {"safety_state": "on"}},
-    )
-    result = read(read_zone(hass, link, now), ReadingParams())
-    assert result.problem is Problem.SAFETY
-    assert result.given.heating_allowed is None
+    """VT's readiness is the temperature being known: no current temperature, not ready."""
+    link, _runtime = zone(hass, current_temperature=current)
+    now = now_is(freezer)
+    result = read(read_zone(hass, link, now))
+    assert result.problem in (Problem.NOT_READY, Problem.READ_ERROR)
+    assert result.given.fresh is not True
 
 
 async def test_a_zone_whose_sensor_went_silent_is_stale(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
-    link, _runtime = zone(hass, entry_infos=infos(safety_delay_min=60))
-    now = dress(hass, freezer, age=3601.0)
-    result = read(read_zone(hass, link, now), ReadingParams())
+    link, runtime = zone(hass, entry_infos=infos(safety_delay_min=60))
+    now = now_is(freezer)
+    runtime.last_temperature_measure = now - timedelta(seconds=3601)
+    result = read(read_zone(hass, link, now))
     assert result.problem is Problem.STALE
-    now = dress(hass, freezer, age=3500.0)
-    assert read(read_zone(hass, link, now), ReadingParams()).problem is None
+    runtime.last_temperature_measure = now - timedelta(seconds=3500)
+    assert read(read_zone(hass, link, now)).problem is None
+
+
+def aged(hass: HomeAssistant, freezer: FrozenDateTimeFactory, delay: Any, age_s: float) -> Any:
+    """What the core makes of a zone whose VT safety delay is ``delay`` (minutes, as VT's
+    configuration holds it) and whose temperature is ``age_s`` seconds old (negative: from the
+    future), read through VT's runtime."""
+    link, runtime = zone(hass, entry_infos=infos(safety_delay_min=delay))
+    now = now_is(freezer)
+    runtime.last_temperature_measure = now - timedelta(seconds=age_s)
+    return read(read_zone(hass, link, now))
+
+
+@pytest.mark.parametrize("minutes", [1, 5, 60, 180, 1440, 100_000], ids=lambda m: f"{m}min")
+async def test_vts_safety_delay_for_the_zone_is_the_limit_exactly_and_uncut(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, minutes: int
+) -> None:
+    """Whatever finite size VT's delay has — a minute, a day, a hundred thousand minutes — a
+    temperature is fresh up to it and stale just beyond it: no cap, no floor."""
+    limit = minutes * 60.0
+    fresh = aged(hass, freezer, minutes, limit)
+    assert fresh.given.fresh is True
+    assert fresh.problem is None
+    assert fresh.stale_limit_s == limit
+    assert fresh.delay_missing is False
+    stale = aged(hass, freezer, minutes, limit + 1.0)
+    assert stale.given.fresh is False
+    assert stale.problem is Problem.STALE
+
+
+@pytest.mark.parametrize(
+    "delay",
+    [
+        ABSENT,
+        None,
+        0,
+        0.0,
+        -1,
+        -60.0,
+        "60",
+        "soon",
+        True,
+        False,
+        math.nan,
+        math.inf,
+        -math.inf,
+        10**400,
+        1e307,
+        [60],
+        {"minutes": 60},
+    ],
+    ids=repr,
+)
+async def test_a_safety_delay_vt_does_not_give_is_the_plugins_own_limit_and_is_told_missing(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, delay: Any
+) -> None:
+    """Negative: none, zero, negative, text, a bool, NaN, infinity, a number too large — the limit
+    is the plugin's own (``NO_SAFETY_DELAY_S``), never the wrong value, and the reading says the
+    delay is missing so the one repair for the house can be raised."""
+    values = {} if delay is ABSENT else {"safety_delay_min": delay}
+    link, runtime = zone(hass, entry_infos=infos(**values))
+    now = now_is(freezer)
+    runtime.last_temperature_measure = now - timedelta(seconds=NO_SAFETY_DELAY_S - 1.0)
+    inside = read(read_zone(hass, link, now))
+    assert inside.delay_missing is True
+    assert inside.stale_limit_s == NO_SAFETY_DELAY_S
+    assert inside.given.fresh is True
+    runtime.last_temperature_measure = now - timedelta(seconds=NO_SAFETY_DELAY_S + 1.0)
+    outside = read(read_zone(hass, link, now))
+    assert outside.delay_missing is True
+    assert outside.given.fresh is False
+    assert outside.problem is Problem.STALE
+
+
+@pytest.mark.parametrize("infos_value", [None, 5, "text", [1, 2], RuntimeError("broken")], ids=repr)
+async def test_a_configuration_that_cannot_be_read_says_nothing_of_the_delay(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, infos_value: Any
+) -> None:
+    """Negative: VT's configuration unreadable is not "no delay": the delay is unknown (no repair
+    from it), while the zone is judged by the plugin's own limit."""
+    link, runtime = zone(hass, entry_infos=infos_value)
+    now = now_is(freezer)
+    runtime.last_temperature_measure = now - timedelta(seconds=30)
+    result = read(read_zone(hass, link, now))
+    assert result.delay_missing is None
+    assert result.stale_limit_s == NO_SAFETY_DELAY_S
+    assert result.given.fresh is True
+
+
+@pytest.mark.parametrize("mode", ["off", "sleep", "cool"])
+@pytest.mark.parametrize("delay", [60, None], ids=["given", "missing"])
+async def test_a_zone_that_does_not_heat_still_tells_whether_its_delay_is_missing(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, mode: str, delay: Any
+) -> None:
+    """The repair counts the zones switched off too: the value comes from VT's central settings."""
+    link, _runtime = zone(
+        hass,
+        vtherm_hvac_mode=mode,
+        requested_hvac_mode=mode,
+        entry_infos=infos(safety_delay_min=delay),
+    )
+    result = read(read_zone(hass, link, now_is(freezer)))
+    assert result.given.heating_allowed is False
+    assert result.delay_missing is (delay is None)
+
+
+async def test_an_unlinked_zone_whose_configuration_was_not_read_has_no_delay_verdict(
+    hass: HomeAssistant,
+) -> None:
+    assert read(read_zone(hass, None, NOW)).delay_missing is None
+
+
+@pytest.mark.parametrize(
+    ("minutes", "ahead_min", "fresh"),
+    [(180, 30, True), (180, 61, False), (10, 9, True), (10, 11, False)],
+    ids=["180+30", "180+61", "10+9", "10+11"],
+)
+async def test_a_temperature_dated_in_the_future_is_trusted_no_further_than_the_limit_or_an_hour(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    minutes: int,
+    ahead_min: int,
+    fresh: bool,
+) -> None:
+    """Negative: clocks out of step. Fresh up to the smaller of the limit and one hour ahead, so a
+    long delay does not also trust a wrong clock for a day."""
+    result = aged(hass, freezer, minutes, -ahead_min * 60.0)
+    assert result.given.fresh is fresh
+    assert result.problem is (None if fresh else Problem.STALE)
+
+
+async def test_a_zone_in_vts_safety_off_is_off_with_its_problem_kept(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """VT switched the zone off by its safety: it asks for nothing (off), and the repair for
+    safety stays (the problem)."""
+    link, _runtime = zone(
+        hass,
+        vtherm_hvac_mode="off",
+        requested_hvac_mode="heat",
+        hvac_off_reason="hvac_off_safety_detection",
+    )
+    now = now_is(freezer)
+    result = read(read_zone(hass, link, now))
+    assert result.problem is Problem.SAFETY
+    assert result.given.heating_allowed is False
+    assert result.given.window_open is False
+    assert result.given.fresh is True
+
+
+async def test_an_old_outdoor_temperature_is_no_input_at_all(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """VT's outdoor reading is not a property the plugin asks for: a runtime that cannot give it
+    reads the same, with no problem."""
+
+    class NoOutdoor(FakeRuntime):
+        @property
+        def current_outdoor_temperature(self) -> float | None:
+            raise AssertionError("the outdoor temperature must not be read")
+
+        @property
+        def last_ext_temperature_measure(self) -> datetime | None:
+            raise AssertionError("the outdoor temperature's clock must not be read")
+
+    runtime = NoOutdoor(
+        hass, entry_infos=infos(), last_temperature_measure=NOW - timedelta(seconds=90)
+    )
+    link = ZoneLink(hass, runtime)
+    now = now_is(freezer)
+    raw = read_zone(hass, link, now)
+    assert_baseline(raw)
+    assert read(raw).problem is None
 
 
 # --- nothing is written ---------------------------------------------------------------------------
@@ -1612,7 +1996,7 @@ async def test_a_zone_whose_sensor_went_silent_is_stale(
 async def test_reading_writes_nothing(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     add_vt_entry(hass, "z1")
     link, _runtime = zone(hass, entry_infos=infos(last_seen_temperature_sensor_entity_id=LAST_SEEN))
-    now = dress(hass, freezer)
+    now = now_is(freezer)
     set_state(hass, LAST_SEEN, "seen")
     before = {s.entity_id: (s.state, dict(s.attributes)) for s in hass.states.async_all()}
     own = {LINKS_KEY, NOTIFY_KEY}
@@ -1622,6 +2006,7 @@ async def test_reading_writes_nothing(hass: HomeAssistant, freezer: FrozenDateTi
         read_zone(hass, link, now)
         read_zone(hass, None, now)
         links(hass)
+        links_token(hass)
         climate_entity_id(hass, "z1")
     await hass.async_block_till_done()
     assert {s.entity_id: (s.state, dict(s.attributes)) for s in hass.states.async_all()} == before
@@ -1676,6 +2061,14 @@ async def test_a_registry_that_cannot_be_read_finds_no_climate(
     add_vt_entry(hass, "z1")
     with _registry_failure(kind):
         assert climate_entity_id(hass, "z1") is None
+
+
+async def test_a_registry_that_cannot_be_read_still_gives_the_links_climate(
+    hass: HomeAssistant,
+) -> None:
+    add_link(hass, "z1", entity_id="climate.test_from_the_link")
+    with _registry_failure("registry"):
+        assert climate_entity_id(hass, "z1") == "climate.test_from_the_link"
 
 
 async def test_a_loop_that_cannot_schedule_never_breaks_a_manager_call(

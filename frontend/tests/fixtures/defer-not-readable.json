@@ -1,0 +1,31 @@
+{
+  "answer": "defer",
+  "reason": "vt_not_readable",
+  "control": "active",
+  "unit": "°C",
+  "zones": [
+    {
+      "id": "entry-bedroom", "title": "Bedroom",
+      "state": null, "role": "unreadable", "rule": "none", "blocked": "stale", "problem": "unlinked",
+      "alone": false, "demand": null, "shortfall": null, "waiting_min": null
+    },
+    {
+      "id": "entry-living", "title": "Living room",
+      "state": null, "role": "unreadable", "rule": "none", "blocked": "stale", "problem": "unlinked",
+      "alone": false, "demand": null, "shortfall": null, "waiting_min": null
+    }
+  ],
+  "others": [],
+  "issues": [
+    {"id": "zone_unreadable_entry-bedroom", "key": "zone_unlinked", "placeholders": {"zone": "Bedroom"}},
+    {"id": "zone_unreadable_entry-living", "key": "zone_unlinked", "placeholders": {"zone": "Living room"}}
+  ],
+  "house": {"requests": 0.0, "power_w": null},
+  "limits": {
+    "call_on": 1.0, "call_off": 0.0,
+    "power_on_w": null, "power_off_w": null,
+    "demand_on": 95, "demand_off": 10, "demand_rule": true,
+    "wait_on": 0.3, "wait_min": 5, "very_cold_on": 2.0,
+    "partial_on": 0.25
+  }
+}

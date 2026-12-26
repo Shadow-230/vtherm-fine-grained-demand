@@ -2,9 +2,11 @@
 shortfall, the real opening, the power criterion's demand, the shortfall grades (information) and
 the zone's hard limits. A zone is one VT thermostat.
 
-Written from plan-0.1 item B (§5, §6.2, §8.2) and item C (§5, §6.2, §8.2: the start-up gate's
-"settled", at the end), not from the code. The cases run at pinned values, the plan's draft before
-D-35 (``P``): they judge each rule's mechanics, not the defaults. Times are in seconds, a step
+Written from plan-0.1 item B (§5, §6.2, §8.2) and item G (§4.7, §7.1: the zone's first reading,
+``seen``, replaces the start-up gate's "settled") and plan J (parts E, J.4, M: one shared end,
+``reached_k``, for every request; ``demand_rule``), not from the code. The cases run at pinned
+values, the plan's draft before D-35 (``P``) with ``reached_k`` 0.1: they judge each rule's
+mechanics, not the defaults. Times are in seconds, a step
 every 60 s unless a case says otherwise. Where a mean sits exactly at a limit, one interval per
 window is read (the demand at the window's start and at its end), because a sum of many float
 intervals is not exact.
@@ -21,6 +23,7 @@ from typing import Any
 
 import pytest
 
+from custom_components.vtherm_fine_grained_demand.core import zone as zone_module
 from custom_components.vtherm_fine_grained_demand.core.params import ZoneParams
 from custom_components.vtherm_fine_grained_demand.core.zone import (
     CYCLE_MAX_S,
@@ -33,18 +36,16 @@ from custom_components.vtherm_fine_grained_demand.core.zone import (
     ZoneResult,
     ZoneState,
     cycle_of,
-    settle_hold,
     step_zone,
 )
 
 P = ZoneParams(
     wait_on_k=0.5,
-    wait_off_k=0.3,
     wait_s=1200.0,
+    reached_k=0.1,
     lasting=True,
     lasting_off=0.10,
     partial_on_k=0.3,
-    partial_off_k=0.1,
     persist_s=300.0,
     opening_s=0.0,
     level2_shortfall_k=1.0,
@@ -59,8 +60,10 @@ WAIT = FULL_ONLY  # the bounded wait's cases: demand 0.0, so only the wait can a
 LAST = replace(P, partial_shortfall=False)  # the lasting demand alone (and the full rules)
 PART = replace(P, lasting=False)  # the moderate shortfall alone (and the full rules)
 SLOW = replace(P, opening_s=180.0)
-DEFAULT = ZoneParams()
-"""The plugin's defaults (D-35), for the few cases that judge them, not a rule's mechanics."""
+DEFAULT = replace(ZoneParams(), request_on=0.95, wait_s=300.0, reached_k=0.05, lasting=False)
+"""The plugin's defaults (D-35, plan J), for the few cases that judge them, not a rule's mechanics,
+with the four values that may move after a simulation written out (the demand's start, the wait,
+the one shared end, the lasting demand off): ``test_params.py`` alone pins the defaults."""
 LAST_ON = replace(DEFAULT, lasting=True, partial_shortfall=False)
 """The defaults with the lasting demand turned on (0.30 / 0.20) and nothing else asking."""
 
@@ -80,9 +83,13 @@ def reading(**changes: Any) -> ZoneInput:
     return replace(base, **changes)
 
 
-def run(steps: Sequence[tuple[float, ZoneInput]], params: ZoneParams = P) -> list[ZoneResult]:
-    """Each (time, input) in turn, the state carried over."""
-    state = ZoneState()
+def run(
+    steps: Sequence[tuple[float, ZoneInput]],
+    params: ZoneParams = P,
+    state: ZoneState | None = None,
+) -> list[ZoneResult]:
+    """Each (time, input) in turn, the state carried over, from a fresh zone unless one is given."""
+    state = state if state is not None else ZoneState()
     results = []
     for now, given in steps:
         result = step_zone(state, given, params, now)
@@ -127,11 +134,13 @@ def test_the_blocks_are_exactly_the_six_of_the_contract() -> None:
     ]
 
 
-def test_the_reasons_are_exactly_the_five_of_the_contract() -> None:
+def test_the_reasons_are_exactly_the_six_of_the_contract() -> None:
+    """Plan I §5.1: ``VERY_COLD`` is new, after ``WAITED``."""
     assert [reason.value for reason in Reason] == [
         "none",
         "demand",
         "waited",
+        "very_cold",
         "lasting_demand",
         "partial_shortfall",
     ]
@@ -160,10 +169,15 @@ def test_the_input_result_and_state_have_the_contracts_fields_in_order() -> None
         "shortfall",
         "power_demand",
         "waiting_s",
-        "settled",
         "state",
     ]
-    assert [f.name for f in dataclasses.fields(ZoneState)] == [
+    names = [f.name for f in dataclasses.fields(ZoneState)]
+    assert "seen" in names  # G: where it stands is the contract's choice
+    assert names[-1] == "very_cold"  # plan I §5.1: the new last field
+    assert names[-2] == "opening_unknown_since"  # §16.2: the one before it
+    assert [
+        name for name in names if name not in ("seen", "opening_unknown_since", "very_cold")
+    ] == [
         "requesting",
         "cold_since",
         "dip_since",
@@ -185,7 +199,6 @@ def test_the_input_result_and_state_have_the_contracts_fields_in_order() -> None
         "unknown_since",
         "demand_unknown_since",
         "shortfall_unknown_since",
-        "settled_since",
     ]
 
 
@@ -194,7 +207,7 @@ def test_a_new_state_holds_nothing() -> None:
     for field in dataclasses.fields(ZoneState):
         value = getattr(state, field.name)
         assert value in (None, False, 0, 0.0), field.name
-    assert state.settled_since is None
+    assert state.seen is False
     assert state.lasting_area == 0.0
     assert state.lasting_known_s == 0.0
     assert state.grade == 0
@@ -269,8 +282,8 @@ def test_the_result_reports_what_it_read() -> None:
 # -- the bounded wait ----------------------------------------------------------------------------
 
 COLD = {"current": 20.5}  # 0.5 K short (exact in binary)
-DIP = {"current": 20.75}  # 0.25 K short, under both limits of the pair
-SHALLOW = {"current": 20.65}  # about 0.35 K short: between wait_off_k and wait_on_k
+DIP = {"current": 20.95}  # 0.05 K short, under both the wait's start and the shared end
+SHALLOW = {"current": 20.65}  # about 0.35 K short: between reached_k and wait_on_k
 
 
 def test_a_zone_short_by_half_a_kelvin_for_20_minutes_asks_whatever_its_valve() -> None:
@@ -285,15 +298,47 @@ def test_a_zone_short_by_half_a_kelvin_for_20_minutes_asks_whatever_its_valve() 
 
 
 def test_at_the_defaults_a_zone_0_31_k_short_for_10_minutes_asks_fully_whatever_its_valve() -> None:
-    """D-35: the wait runs from 0.3 K for 600 s; the half (0.25 K, 120 s) comes first."""
+    """D-35, plan J: the wait runs from 0.3 K for 300 s; the half (0.25 K, 120 s) comes first."""
     cold = reading(demand=0.17, current=20.69)
     results = run(
-        [(0.0, cold), (119.0, cold), (120.0, cold), (599.0, cold), (600.0, cold)], DEFAULT
+        [(0.0, cold), (119.0, cold), (120.0, cold), (299.0, cold), (300.0, cold)], DEFAULT
     )
     assert asks(results) == [0.0, 0.0, 0.5, 0.5, 1.0]
     assert results[2].reason is Reason.PARTIAL_SHORTFALL
     assert results[4].reason is Reason.WAITED
-    assert results[4].waiting_s == 600.0
+    assert results[4].waiting_s == 300.0
+
+
+def test_the_wait_asks_at_300_seconds_and_not_at_299() -> None:
+    """J.4: the five minutes, to the second, from the wait's own length."""
+    params = replace(FULL_ONLY, wait_s=300.0, wait_on_k=0.3)
+    cold = reading(demand=0.17, current=20.69)
+    results = run([(0.0, cold), (299.0, cold), (300.0, cold)], params)
+    assert asks(results) == [0.0, 0.0, 1.0]
+    assert results[2].reason is Reason.WAITED
+
+
+def test_a_shortfall_of_0_29_k_never_waits_and_a_120_second_dip_restarts_the_wait() -> None:
+    """J.4: 0.29 K (under ``wait_on_k`` 0.3) never asks by the wait; a dip under 0.3 K that has
+    held ``persist_s`` (120 s: readings from 150 s to 270 s) restarts the wait, which then asks
+    300 s after the first reading back over 0.3 K (300 s): at 600 s; a dip of 90 s restarts
+    nothing."""
+    params = replace(FULL_ONLY, wait_s=300.0, wait_on_k=0.3, persist_s=120.0, reached_k=0.05)
+    never = run(series(3600, lambda t: reading(demand=0.17, current=20.71), step=30.0), params)
+    assert all(r.request == 0.0 for r in never)
+
+    def dipping(until: float) -> Callable[[float], ZoneInput]:
+        def make(t: float) -> ZoneInput:
+            return reading(demand=0.17, current=20.71 if 150.0 <= t <= until else 20.69)
+
+        return make
+
+    held = by_time(series(900, dipping(270.0), step=30.0), params)
+    assert all(held[t].request == 0.0 for t in times(570, 30.0))
+    assert (held[600.0].request, held[600.0].reason) == (1.0, Reason.WAITED)
+    short = by_time(series(900, dipping(240.0), step=30.0), params)
+    assert all(short[t].request == 0.0 for t in times(270, 30.0))
+    assert (short[300.0].request, short[300.0].reason) == (1.0, Reason.WAITED)
 
 
 def test_at_the_defaults_a_zone_0_29_k_short_never_asks_more_than_half() -> None:
@@ -322,47 +367,58 @@ NO_WAIT = replace(DEFAULT, wait_s=3600.0)
 """The defaults with the bounded wait out of reach, so that only the half request asks."""
 
 
-def test_at_the_defaults_a_half_is_released_once_the_shortfall_is_under_0_2_k_for_120_s() -> None:
-    """Positive: on at 0.27 K (from 120 s), then 0.19 K from 300 s: still half at 390 s, none at
-    420 s (120 s under the 0.2 K release)."""
-    asked = _requests([(0.0, 0.27), (300.0, 0.19)], NO_WAIT)
+def test_at_the_defaults_a_half_is_released_once_the_zone_has_reached_its_setpoint_for_120_s() -> (
+    None
+):
+    """Positive (plan M): on at 0.27 K (from 120 s), then 0.04 K from 300 s: still half at 390 s,
+    none at 420 s (120 s under the 0.05 K shared end)."""
+    asked = _requests([(0.0, 0.27), (300.0, 0.04)], NO_WAIT)
     assert asked[120.0] == 0.5
     assert asked[390.0] == 0.5
     assert asked[420.0] == 0.0
     assert asked[3600.0] == 0.0
 
 
-def test_at_the_defaults_a_half_is_held_while_the_shortfall_stays_over_0_2_k() -> None:
-    """Negative: 0.21 K is over the release: the half is kept for an hour."""
-    asked = _requests([(0.0, 0.27), (300.0, 0.21)], NO_WAIT)
+@pytest.mark.parametrize("shortfall", [0.06, 0.1, 0.19, 0.21])
+def test_at_the_defaults_a_half_is_held_while_the_zone_is_short_of_its_setpoint(
+    shortfall: float,
+) -> None:
+    """Negative (plan M): a zone still short by more than the shared end keeps its half for an
+    hour (the old release at 0.2 K is gone: 0.19 K no longer ends it)."""
+    asked = _requests([(0.0, 0.27), (300.0, shortfall)], NO_WAIT)
     assert all(asked[t] == 0.5 for t in times(3600, 30.0, start=120.0))
 
 
-def test_at_the_defaults_a_dip_under_0_2_k_shorter_than_120_s_does_not_release_the_half() -> None:
-    """Negative: 0.19 K for 90 s only, then 0.27 K again: the half is never dropped."""
-    asked = _requests([(0.0, 0.27), (300.0, 0.19), (390.0, 0.27)], NO_WAIT)
+def test_at_the_defaults_a_dip_under_the_shared_end_shorter_than_120_s_does_not_release_it() -> (
+    None
+):
+    """Negative: 0.04 K for 90 s only, then 0.27 K again: the half is never dropped."""
+    asked = _requests([(0.0, 0.27), (300.0, 0.04), (390.0, 0.27)], NO_WAIT)
     assert all(asked[t] == 0.5 for t in times(3600, 30.0, start=120.0))
 
 
-def test_at_the_defaults_the_waited_request_is_released_under_0_15_k_held_120_s() -> None:
-    """Positive: 0.31 K asks fully at 600 s (the wait); 0.14 K from 900 s: still full at 990 s,
-    released at 1020 s (120 s under the 0.15 K release). The half is switched off here."""
+def test_at_the_defaults_the_waited_request_is_released_at_the_setpoint_held_120_s() -> None:
+    """Positive: 0.31 K asks fully at 300 s (the wait); 0.04 K from 900 s: still full at 990 s,
+    released at 1020 s (120 s under the 0.05 K shared end). The half is switched off here."""
     wait = replace(DEFAULT, partial_shortfall=False)
-    asked = _requests([(0.0, 0.31), (900.0, 0.14)], wait)
-    assert asked[600.0] == 1.0
+    asked = _requests([(0.0, 0.31), (900.0, 0.04)], wait)
+    assert asked[300.0] == 1.0
     assert asked[990.0] == 1.0
     assert asked[1020.0] == 0.0
     assert asked[3600.0] == 0.0
 
 
-def test_at_the_defaults_the_waited_request_is_held_between_0_15_and_0_3_k() -> None:
-    """Negative: 0.16 K is over the release (and under the start): the full request is kept for
-    an hour; and 0.14 K for 90 s only changes nothing."""
+@pytest.mark.parametrize("shortfall", [0.06, 0.16, 0.29])
+def test_at_the_defaults_the_waited_request_is_held_between_the_setpoint_and_0_3_k(
+    shortfall: float,
+) -> None:
+    """Negative: a shortfall over the shared end (and under the start) keeps the full request for
+    an hour; and 0.04 K for 90 s only changes nothing."""
     wait = replace(DEFAULT, partial_shortfall=False)
-    held = _requests([(0.0, 0.31), (900.0, 0.16)], wait)
-    assert all(held[t] == 1.0 for t in times(3600, 30.0, start=600.0))
-    dip = _requests([(0.0, 0.31), (900.0, 0.14), (990.0, 0.31)], wait)
-    assert all(dip[t] == 1.0 for t in times(3600, 30.0, start=600.0))
+    held = _requests([(0.0, 0.31), (900.0, shortfall)], wait)
+    assert all(held[t] == 1.0 for t in times(3600, 30.0, start=300.0))
+    dip = _requests([(0.0, 0.31), (900.0, 0.04), (990.0, 0.31)], wait)
+    assert all(dip[t] == 1.0 for t in times(3600, 30.0, start=300.0))
 
 
 @pytest.mark.parametrize(
@@ -393,7 +449,7 @@ def test_a_zone_short_by_less_than_the_limit_never_waits() -> None:
 
 def test_before_asking_a_dip_held_five_minutes_restarts_the_wait() -> None:
     """The dip under ``wait_on_k`` runs from 60 and has held 300 s at 360: the wait restarted, and
-    0.35 K never starts it again — ``wait_off_k`` plays no part before the wait has asked."""
+    0.35 K never starts it again — ``reached_k`` plays no part before the wait has asked."""
     results = run(series(1200, lambda t: reading(**(COLD if t == 0 else SHALLOW))), WAIT)
     assert all(r.request == 0.0 for r in results)
     assert all(r.reason is Reason.NONE for r in results)
@@ -431,7 +487,7 @@ def test_a_dip_still_running_at_the_waits_end_asks_only_at_a_step_over_the_limit
 
 
 def test_after_asking_the_deadband_holds_the_request() -> None:
-    """From ``WAITED``, 0.35 K for an hour (between ``wait_off_k`` and ``wait_on_k``) still asks."""
+    """From ``WAITED``, 0.35 K for an hour (between ``reached_k`` and ``wait_on_k``) still asks."""
     steps = series(1200, lambda t: reading(**COLD)) + series(
         1260 + 3600, lambda t: reading(**SHALLOW), start=1260
     )
@@ -452,7 +508,7 @@ def test_after_asking_the_release_needs_the_shortfall_under_the_limit_for_five_m
     ]
     results = run(steps, WAIT)
     assert asks(results)[-6:] == [1.0, 1.0, 0.0, 0.0, 0.0, 1.0]
-    # released at 1560 (300 s under 0.3 K); the wait began afresh at 1620 and asks 1200 s later
+    # released at 1560 (300 s under 0.1 K); the wait began afresh at 1620 and asks 1200 s later
     assert results[-4].waiting_s == 0.0
     assert results[-1].waiting_s == 1200.0
 
@@ -474,7 +530,7 @@ def test_after_asking_a_release_dip_that_is_interrupted_starts_over() -> None:
 def test_the_wait_with_no_persistence_restarts_on_one_dip_and_releases_on_one_step() -> None:
     """``persist_s`` 0: one step under ``wait_on_k`` before asking restarts the wait (with the
     default 300 s the same 60-s dip changes nothing); once asked, the first step under
-    ``wait_off_k`` releases it."""
+    ``reached_k`` releases it."""
     dipping = [
         (0.0, reading(**COLD)),
         (60.0, reading(current=20.6)),
@@ -849,7 +905,7 @@ def current_reading(current: Callable[[float], float]) -> Callable[[float], Zone
 # floats: a case "at" the limit written so passes only by float error, C-17).
 MODERATE = {"current": 20.69}
 # The exact boundary, in binary: the limit 0.25 K (its pair 0.125 K) and 21.0 − 20.75 = 0.25.
-BINARY = replace(PART, partial_on_k=0.25, partial_off_k=0.125)
+BINARY = replace(PART, partial_on_k=0.25, reached_k=0.125)
 
 
 def test_a_moderate_shortfall_held_five_minutes_asks_half() -> None:
@@ -872,7 +928,7 @@ def test_a_shortfall_exactly_at_the_limit_asks_and_one_just_under_does_not() -> 
 
 
 def test_a_moderate_shortfall_exactly_at_its_off_limit_stays_and_under_it_is_released() -> None:
-    """Values exact in binary: ``partial_off_k`` 0.125 and a zone 0.125 K short (20.875) is not
+    """Values exact in binary: ``reached_k`` 0.125 and a zone 0.125 K short (20.875) is not
     under it; 0.0625 K short (20.9375) is, held five minutes."""
 
     def current(t: float) -> float:
@@ -979,6 +1035,7 @@ def test_with_no_delay_a_zone_is_open_with_its_emitter_and_closed_at_once() -> N
 
 
 def test_with_a_delay_the_emitter_must_stay_open_for_it() -> None:
+    """A zone seen before (SEEN): the first-reading exception is used up, the delay applies."""
     steps = [
         (0.0, reading(opening=True)),
         (179.0, reading(opening=True)),
@@ -988,32 +1045,60 @@ def test_with_a_delay_the_emitter_must_stay_open_for_it() -> None:
         (439.0, reading(opening=True)),
         (440.0, reading(opening=True)),  # 180 s after the new start
     ]
-    assert [r.open for r in run(steps, SLOW)] == [False, False, True, False, False, False, True]
+    results = run(steps, SLOW, SEEN)
+    assert [r.open for r in results] == [False, False, True, False, False, False, True]
 
 
 def test_at_the_defaults_the_emitter_is_open_after_180_seconds_and_not_before() -> None:
     """D-35: the opening is 180 s by default (a thermal actuator's full stroke): the boundary is
-    read at 179 s and at 180 s, and the request is the zone's own, whether open or not."""
+    read at 179 s and at 180 s, and the request is the zone's own, whether open or not. A zone
+    that opens after a closed first reading (closed at 0, then open from 60)."""
     steps = [
-        (0.0, reading(demand=1.0, opening=True)),
-        (179.0, reading(demand=1.0, opening=True)),
-        (180.0, reading(demand=1.0, opening=True)),
+        (0.0, reading(demand=1.0, opening=False)),
+        (60.0, reading(demand=1.0, opening=True)),
+        (239.0, reading(demand=1.0, opening=True)),
+        (240.0, reading(demand=1.0, opening=True)),
     ]
     results = run(steps, DEFAULT)
-    assert [r.open for r in results] == [False, False, True]
-    assert asks(results) == [1.0, 1.0, 1.0]
+    assert [r.open for r in results] == [False, False, False, True]
+    assert asks(results) == [1.0, 1.0, 1.0, 1.0]
+
+
+def test_at_the_defaults_a_valve_open_at_the_first_reading_counts_at_once() -> None:
+    """D-2, at the shipped delay: open at the first reading, open at once; the request is the
+    same."""
+    result = run([(0.0, reading(demand=1.0, opening=True))], DEFAULT)[0]
+    assert (result.open, result.request) == (True, 1.0)
 
 
 def test_at_the_defaults_pulses_shorter_than_180_seconds_never_open_the_zone() -> None:
     """Negative: a relay on for 120 s of each 300 s (a short cycle) never reaches 180 s: the zone
-    asks (its demand is full) and is never counted."""
+    asks (its demand is full) and is never counted. The first reading is a closed one (at 150 s of
+    the cycle), so no pulse is read as a first reading."""
     results = run(
-        series(3000, lambda t: reading(demand=1.0, cycle_s=300.0, opening=t % 300.0 < 120.0)),
+        series(
+            3000,
+            lambda t: reading(demand=1.0, cycle_s=300.0, opening=t % 300.0 < 120.0),
+            start=150.0,
+        ),
         DEFAULT,
     )
+    assert results[0].opening_known is True
+    assert results[0].state.seen is True
     assert not any(r.open for r in results)
     assert all(r.request == 1.0 for r in results)
     assert all(r.opening_known for r in results)
+
+
+def test_a_relay_whose_first_reading_is_in_its_on_phase_is_counted_once_then_not() -> None:
+    """The accepted price (§4.7): one pulse read as the first reading counts at once; the pulses
+    after it, shorter than the delay, do not."""
+    results = run(
+        series(1800, lambda t: reading(demand=1.0, cycle_s=300.0, opening=t % 300.0 < 120.0)),
+        DEFAULT,
+    )
+    assert [r.open for r in results[:3]] == [True, True, False]  # the on phase of the first cycle
+    assert not any(r.open for r in results[3:])
 
 
 @pytest.mark.parametrize("unknown", [None, "on", 1, 1.0, "true", 0, "", [True]])
@@ -1026,15 +1111,378 @@ def test_an_unknown_opening_is_not_open_and_is_not_known(unknown: object) -> Non
     assert result.blocked is None
 
 
-def test_an_unknown_opening_restarts_the_delay() -> None:
+def test_an_unknown_opening_that_lasts_the_limit_restarts_the_delay() -> None:
+    """§16.2: a gap of ``min(persist_s, OPENING_GAP_S)`` (here 120 s) clears the opening; it is
+    judged at the first good reading too."""
     steps = [
         (0.0, reading(opening=True)),
-        (100.0, reading(opening=None)),
-        (200.0, reading(opening=True)),
-        (379.0, reading(opening=True)),
-        (380.0, reading(opening=True)),
+        (60.0, reading(opening=None)),
+        (180.0, reading(opening=True)),  # the gap lasted 120 s: the delay starts again
+        (359.0, reading(opening=True)),
+        (360.0, reading(opening=True)),
     ]
-    assert [r.open for r in run(steps, SLOW)] == [False, False, False, False, True]
+    assert [r.open for r in run(steps, SLOW, SEEN)] == [False, False, False, False, True]
+
+
+def test_an_unknown_opening_shorter_than_the_limit_keeps_the_delay() -> None:
+    """§16.2: the gap's time counts: the opening goes on from the kept start."""
+    steps = [
+        (0.0, reading(opening=True)),
+        (60.0, reading(opening=None)),
+        (119.0, reading(opening=True)),  # 59 s: kept, the start is still 0
+        (179.0, reading(opening=True)),
+        (180.0, reading(opening=True)),
+    ]
+    results = run(steps, SLOW, SEEN)
+    assert [r.open for r in results] == [False, False, False, False, True]
+    assert results[2].state.open_since == 0.0
+
+
+# -- a short gap does not restart the opening (plan §16.2) -------------------------------------
+#
+# ``SLOW`` has a 180-s delay and a 300-s persistence: the gap limit is min(300, OPENING_GAP_S) =
+# 120 s. A gap is an unknown opening or a whole zone unknown (stale, no data); its length is
+# judged at every step of it and at the first good reading. ``SEEN`` carries a zone whose first
+# reading is past, so that every opening waits.
+
+OPEN = reading(opening=True)
+NO_VERDICT = reading(opening=None)
+
+
+def opened(
+    steps: Sequence[tuple[float, ZoneInput]],
+    params: ZoneParams = SLOW,
+) -> list[bool]:
+    return [result.open for result in run(steps, params, SEEN)]
+
+
+def test_the_gap_limit_is_a_module_constant_of_two_minutes() -> None:
+    assert zone_module.OPENING_GAP_S == 120.0
+
+
+@pytest.mark.parametrize(
+    ("gap_s", "kept"),
+    [
+        (1.0, True),
+        (60.0, True),
+        (119.0, True),
+        (119.999, True),
+        (120.0, False),
+        (120.001, False),
+        (121.0, False),
+        (600.0, False),
+    ],
+    ids=["1s", "60s", "119s", "119_999s", "120s", "120_001s", "121s", "600s"],
+)
+def test_an_unknown_opening_keeps_the_delay_under_the_limit_and_clears_it_at_it(
+    gap_s: float, kept: bool
+) -> None:
+    """A zone that served its delay and loses the verdict for ``gap_s``: under the limit it counts
+    again at the first good reading; from the limit on it proves its opening again."""
+    back = 250.0 + gap_s
+    steps = [
+        (0.0, OPEN),
+        (200.0, OPEN),
+        (250.0, NO_VERDICT),
+        (back, OPEN),
+        (back + 179.0, OPEN),
+        (back + 180.0, OPEN),
+    ]
+    results = run(steps, SLOW, SEEN)
+    assert results[1].open is True
+    assert results[2].open is False  # during the gap the zone does not count
+    expected = [True, True, True] if kept else [False, False, True]
+    assert [r.open for r in results[3:]] == expected
+
+
+def test_a_gap_is_judged_while_it_goes_on_not_only_when_it_ends() -> None:
+    """Still unknown at the limit: the opening is already gone, whatever comes after."""
+    steps = [
+        (0.0, OPEN),
+        (250.0, NO_VERDICT),
+        (369.0, NO_VERDICT),  # 119 s
+        (370.0, NO_VERDICT),  # 120 s
+    ]
+    results = run(steps, SLOW, SEEN)
+    assert results[2].state.open_since == 0.0
+    assert results[3].state.open_since is None
+    assert all(r.open is False for r in results[1:])
+
+
+def test_during_a_gap_the_request_goes_on_and_only_the_opening_is_missing() -> None:
+    """The opening never changes the request: a full demand still asks, the zone just is not
+    open, so the house will not count it."""
+    steps = [(0.0, reading(demand=1.0)), (200.0, reading(demand=1.0))]
+    steps += [(t, reading(demand=1.0, opening=None)) for t in (250.0, 300.0, 340.0)]
+    results = run(steps, SLOW, SEEN)
+    assert results[1].open is True
+    for result in results[2:]:
+        assert (result.request, result.reason) == (1.0, Reason.DEMAND)
+        assert (result.open, result.opening_known) == (False, False)
+
+
+def test_a_gap_that_ends_closed_does_not_count() -> None:
+    """After a gap an emitter reported closed clears the opening at once, as it always did: the
+    gap's kept start is worth nothing then."""
+    steps = [
+        (0.0, OPEN),
+        (200.0, OPEN),
+        (250.0, NO_VERDICT),
+        (300.0, reading(opening=False)),
+        (310.0, OPEN),
+        (489.0, OPEN),
+        (490.0, OPEN),
+    ]
+    results = run(steps, SLOW, SEEN)
+    assert results[3].open is False
+    assert results[3].state.open_since is None
+    assert results[3].state.opening_unknown_since is None
+    assert [r.open for r in results[4:]] == [False, False, True]  # 180 s after 310
+
+
+def test_a_closed_emitter_without_a_gap_clears_the_opening_as_before() -> None:
+    steps = [(0.0, OPEN), (200.0, OPEN), (210.0, reading(opening=False)), (220.0, OPEN)]
+    results = run(steps, SLOW, SEEN)
+    assert results[2].state.open_since is None
+    assert results[3].open is False
+
+
+def test_the_gap_field_is_set_kept_and_cleared_by_a_known_opening() -> None:
+    assert ZoneState().opening_unknown_since is None
+    steps = [
+        (0.0, OPEN),
+        (250.0, NO_VERDICT),
+        (300.0, NO_VERDICT),
+        (330.0, OPEN),
+        (340.0, reading(opening=False)),
+    ]
+    results = run(steps, SLOW, SEEN)
+    assert [r.state.opening_unknown_since for r in results] == [None, 250.0, 250.0, None, None]
+
+
+def test_an_unknown_opening_then_a_stale_zone_is_one_gap() -> None:
+    steps = [
+        (0.0, OPEN),
+        (200.0, OPEN),
+        (250.0, NO_VERDICT),
+        (300.0, reading(fresh=False)),
+        (369.0, OPEN),  # 119 s since 250
+    ]
+    results = run(steps, SLOW, SEEN)
+    assert results[3].state.opening_unknown_since == 250.0  # kept through both kinds
+    assert results[3].open is False
+    assert results[4].open is True
+    late = run([*steps[:4], (370.0, OPEN)], SLOW, SEEN)
+    assert late[4].open is False  # 120 s: one unbroken gap, not two short ones
+
+
+def test_a_stale_zone_then_an_unknown_opening_is_one_gap() -> None:
+    steps = [
+        (0.0, OPEN),
+        (200.0, OPEN),
+        (250.0, reading(fresh=False)),
+        (300.0, NO_VERDICT),
+        (369.0, OPEN),
+    ]
+    results = run(steps, SLOW, SEEN)
+    assert results[2].state.opening_unknown_since == 250.0
+    assert results[3].state.opening_unknown_since == 250.0
+    assert results[4].open is True
+    late = run([*steps[:4], (370.0, OPEN)], SLOW, SEEN)
+    assert late[4].open is False
+
+
+def test_a_stale_zone_that_reports_its_emitter_closed_loses_the_opening_at_once() -> None:
+    steps = [
+        (0.0, OPEN),
+        (200.0, OPEN),
+        (250.0, reading(fresh=False, opening=False)),
+        (260.0, OPEN),
+        (439.0, OPEN),
+        (440.0, OPEN),
+    ]
+    results = run(steps, SLOW, SEEN)
+    assert results[2].state.open_since is None
+    assert [r.open for r in results[3:]] == [False, False, True]
+
+
+def test_a_stale_zone_that_reports_its_emitter_open_keeps_the_opening_for_a_short_gap() -> None:
+    steps = [(0.0, OPEN), (200.0, OPEN), (250.0, reading(fresh=False)), (300.0, OPEN)]
+    results = run(steps, SLOW, SEEN)
+    assert results[2].state.open_since == 0.0
+    assert results[2].open is False
+    assert results[3].open is True
+
+
+@pytest.mark.parametrize(
+    ("persist_s", "limit_s"),
+    [(0.0, 0.0), (60.0, 60.0), (100.0, 100.0), (120.0, 120.0), (300.0, 120.0), (1800.0, 120.0)],
+    ids=["persist_0", "persist_60", "persist_100", "persist_120", "persist_300", "persist_1800"],
+)
+def test_the_gap_limit_is_the_smaller_of_the_persistence_and_two_minutes(
+    persist_s: float, limit_s: float
+) -> None:
+    params = replace(SLOW, persist_s=persist_s)
+    for gap_s, kept in ((limit_s - 1.0, True), (limit_s, False), (limit_s + 1.0, False)):
+        if gap_s < 1.0 and kept:
+            continue  # nothing shorter than a step to keep
+        back = 250.0 + max(gap_s, 1.0)
+        steps = [(0.0, OPEN), (200.0, OPEN), (250.0, NO_VERDICT), (back, OPEN)]
+        assert opened(steps, params)[3] is kept, (persist_s, gap_s)
+
+
+def test_with_no_persistence_every_gap_clears_the_opening() -> None:
+    """As before: ``persist_s`` 0 — one unknown step is a gap of the limit."""
+    params = replace(SLOW, persist_s=0.0)
+    steps = [(0.0, OPEN), (200.0, OPEN), (250.0, NO_VERDICT), (251.0, OPEN), (430.0, OPEN)]
+    results = run(steps, params, SEEN)
+    assert results[2].state.open_since is None
+    assert [r.open for r in results[3:]] == [False, False]
+    assert run([*steps, (431.0, OPEN)], params, SEEN)[-1].open is True
+
+
+def test_two_gaps_with_a_good_reading_between_them_are_two_short_gaps() -> None:
+    """The limit is of one gap: 220 s of unknown opening in all, in two pieces of 110 s, keep it."""
+    steps = [
+        (0.0, OPEN),
+        (200.0, OPEN),
+        (250.0, NO_VERDICT),
+        (360.0, OPEN),  # 110 s
+        (370.0, NO_VERDICT),
+        (480.0, OPEN),  # 110 s
+    ]
+    results = run(steps, SLOW, SEEN)
+    assert [r.open for r in results] == [False, True, False, True, False, True]
+    assert results[3].state.opening_unknown_since is None
+    assert results[4].state.opening_unknown_since == 370.0  # its own start
+
+
+def test_a_second_gap_that_reaches_the_limit_clears_what_the_first_kept() -> None:
+    steps = [
+        (0.0, OPEN),
+        (200.0, OPEN),
+        (250.0, NO_VERDICT),
+        (300.0, OPEN),
+        (310.0, NO_VERDICT),
+        (430.0, OPEN),  # 120 s since 310
+    ]
+    results = run(steps, SLOW, SEEN)
+    assert results[3].open is True
+    assert results[5].open is False
+    assert results[5].state.open_since == 430.0
+
+
+def test_a_gap_before_the_delay_is_served_keeps_the_time_counted() -> None:
+    """The gap's time counts: 100 s open, 60 s of gap, then the 20 s left make 180."""
+    steps = [
+        (0.0, OPEN),
+        (100.0, OPEN),
+        (110.0, NO_VERDICT),
+        (170.0, OPEN),
+        (179.0, OPEN),
+        (180.0, OPEN),
+    ]
+    assert opened(steps) == [False, False, False, False, False, True]
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [None, "on", "true", 1, 1.0, 0, "", [True], math.nan, math.inf],
+    ids=["none", "on", "true", "one", "one_float", "zero", "empty", "list", "nan", "inf"],
+)
+def test_a_wrong_verdict_is_a_gap_and_never_an_opening(wrong: object) -> None:
+    """Negative: anything but True or False is unknown, and a lasting one clears the opening."""
+    short = [
+        (0.0, OPEN),
+        (200.0, OPEN),
+        (250.0, reading(opening=wrong)),
+        (300.0, reading(opening=wrong)),
+        (340.0, OPEN),
+    ]
+    results = run(short, SLOW, SEEN)
+    assert [r.open for r in results] == [False, True, False, False, True]
+    assert all(r.opening_known is False for r in results[2:4])
+    long = [*short[:4], (370.0, reading(opening=wrong)), (380.0, OPEN)]
+    results = run(long, SLOW, SEEN)
+    assert results[4].state.open_since is None
+    assert results[5].open is False
+
+
+def test_a_zone_that_never_gets_a_verdict_is_never_open() -> None:
+    steps = series(3600, lambda t: reading(demand=1.0, opening=None))
+    for result in run(steps, SLOW, SEEN):
+        assert result.open is False
+        assert result.request == 1.0
+
+
+def test_an_opening_unknown_at_the_first_known_reading_has_nothing_to_keep() -> None:
+    result = run([(0.0, NO_VERDICT)])[0]
+    assert result.state.open_since is None
+    assert result.state.seen is False
+    assert result.open is False
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"heating_allowed": False},
+        {"window_open": True},
+    ],
+    ids=["zone_off", "window_open"],
+)
+def test_a_zone_off_or_with_its_window_open_in_a_gap_loses_the_opening_at_once(
+    block: dict[str, Any],
+) -> None:
+    steps = [
+        (0.0, OPEN),
+        (200.0, OPEN),
+        (250.0, NO_VERDICT),
+        (260.0, replace(OPEN, **block)),
+        (270.0, OPEN),
+        (449.0, OPEN),
+        (450.0, OPEN),
+    ]
+    results = run(steps, SLOW, SEEN)
+    assert results[3].state.open_since is None
+    assert results[3].state.opening_unknown_since is None
+    assert [r.open for r in results[4:]] == [False, False, True]
+
+
+def test_bad_parameters_or_no_clock_in_a_gap_lose_the_opening_at_once() -> None:
+    state = run([(0.0, OPEN), (200.0, OPEN), (250.0, NO_VERDICT)], SLOW, SEEN)[-1].state
+    assert state.open_since == 0.0
+    bad = step_zone(state, OPEN, replace(SLOW, opening_s=math.nan), 260.0)
+    assert bad.blocked is Block.BAD_PARAMS
+    assert (bad.state.open_since, bad.state.opening_unknown_since) == (None, None)
+    for now in (math.nan, math.inf, None, "0"):
+        broken = step_zone(state, OPEN, SLOW, now)
+        assert broken.blocked is Block.NO_CLOCK
+        assert (broken.state.open_since, broken.state.opening_unknown_since) == (None, None)
+        assert broken.state.seen is True
+
+
+def test_a_clock_that_goes_back_in_a_gap_restarts_the_gap() -> None:
+    steps = [
+        (5000.0, OPEN),
+        (5100.0, NO_VERDICT),
+        (100.0, NO_VERDICT),  # the clock went back
+    ]
+    results = run(steps, SLOW, SEEN)
+    assert results[2].state.opening_unknown_since == 100.0
+    assert results[2].open is False
+    cleared = run([*steps, (219.0, NO_VERDICT), (220.0, NO_VERDICT), (230.0, OPEN)], SLOW, SEEN)
+    assert cleared[4].state.open_since is None  # 120 s from the new start
+    assert cleared[5].open is False
+    assert run([*steps, (230.0, OPEN), (409.0, OPEN)], SLOW, SEEN)[-1].open is False
+    assert run([*steps, (230.0, OPEN), (410.0, OPEN)], SLOW, SEEN)[-1].open is True
+
+
+def test_a_clock_that_goes_back_after_a_gap_never_leaves_a_start_in_the_future() -> None:
+    steps = [(5000.0, OPEN), (5100.0, NO_VERDICT), (5110.0, OPEN), (100.0, OPEN)]
+    results = run(steps, SLOW, SEEN)
+    state = results[3].state
+    assert state.open_since is None or state.open_since <= 100.0
+    assert state.opening_unknown_since is None
 
 
 def test_the_closed_emitter_is_known_and_not_open() -> None:
@@ -1156,7 +1604,9 @@ def test_wrong_parameters_or_clock_add_no_power() -> None:
 # -- the shortfall grades (information only) -----------------------------------------------------
 
 
-def test_a_large_shortfall_held_five_minutes_is_grade_two_then_three_and_asks_half() -> None:
+def test_a_large_shortfall_held_five_minutes_is_grade_two_then_three_and_grade_two_asks() -> None:
+    """Plan I §3: grade 2 (1 K held 300 s at the pinned draft) asks fully, as "very cold"; grade 3
+    adds nothing to the request."""
     results = run(
         [
             (0.0, reading(current=19.9)),
@@ -1166,19 +1616,32 @@ def test_a_large_shortfall_held_five_minutes_is_grade_two_then_three_and_asks_ha
         ]
     )
     assert [r.grade for r in results] == [0, 2, 2, 3]
-    # the grade informs; the request is the moderate shortfall's half
-    assert asks(results) == [0.0, 0.5, 0.5, 0.5]
-    assert results[1].reason is Reason.PARTIAL_SHORTFALL
+    assert asks(results) == [0.0, 1.0, 1.0, 1.0]
+    assert [r.reason for r in results] == [
+        Reason.NONE,
+        Reason.VERY_COLD,
+        Reason.VERY_COLD,
+        Reason.VERY_COLD,
+    ]
 
 
-def test_a_grade_is_never_a_request() -> None:
+def test_grade_three_is_never_a_request_by_itself() -> None:
+    """Grade 3 stays information (plan I §5.1): with it out of reach, every request and reason
+    is the same; the full request comes from grade 2's shortfall, at its own 300 s."""
     results = run(series(1500, lambda t: reading(current=18.5)))
     assert all(r.grade in (0, 2, 3) for r in results)
     assert results[5].grade == 3
     assert all(r.request in (0.0, 0.5, 1.0) for r in results)
-    assert results[5].request == 0.5
-    assert results[20].request == 1.0  # the bounded wait, at 1200 s
-    assert results[20].grade == 3
+    assert results[4].request == 0.0
+    assert results[4].grade == 0
+    assert (results[5].request, results[5].reason) == (1.0, Reason.VERY_COLD)
+    assert (results[20].request, results[20].reason) == (1.0, Reason.VERY_COLD)
+    without_three = run(
+        series(1500, lambda t: reading(current=18.5)), replace(P, level3_shortfall_k=5.0)
+    )
+    assert all(r.grade in (0, 2) for r in without_three)
+    assert asks(without_three) == asks(results)
+    assert [r.reason for r in without_three] == [r.reason for r in results]
 
 
 def test_a_shortfall_of_half_a_kelvin_is_no_grade() -> None:
@@ -1253,8 +1716,8 @@ def test_a_known_limit_ends_the_request_at_once_and_clears_every_timer(
     assert results[1].grade == 3
     assert results[2].request == 0.0
     assert results[2].blocked is block
-    # the zone is known (fresh, its emitter known): every timer is cleared, the start-up clock runs
-    assert results[2].state == ZoneState(settled_since=0.0)
+    # the zone is known (fresh): every timer is cleared; only the first reading's mark is kept
+    assert results[2].state == ZoneState(seen=True)
     assert results[3].request == 0.0
     assert results[3].waiting_s == 0.0
     assert results[3].blocked is None
@@ -1311,7 +1774,10 @@ def test_an_unknown_flag_for_the_persistence_starts_the_wait_afresh(
     results = by_time(
         series(2160, lambda t: reading(**{**COLD, **(changes if 600 <= t <= 900 else {})})), WAIT
     )
-    assert results[900.0].state == ZoneState(unknown_since=600.0)
+    # cleared but for the clocks: the spell's start and the opening gap's start
+    assert results[900.0].state == ZoneState(
+        unknown_since=600.0, seen=True, opening_unknown_since=600.0
+    )
     assert all(results[t].request == 0.0 for t in times(2100))
     assert results[2160.0].request == 1.0
 
@@ -1347,10 +1813,10 @@ def test_a_blocked_zone_reports_nothing_asked_nothing_open(
         assert result.open is False
         assert result.opening_known is (opening is not None)
         assert (result.grade, result.power_demand, result.waiting_s) == (0, 0.0, 0.0)
-        # every timer cleared; the start-up clock runs while the emitter's state is known
-        assert result.state == (
-            ZoneState(settled_since=100.0) if opening is not None else ZoneState()
-        )
+        # every timer cleared; only the first reading's mark may be kept (set for an off zone)
+        assert replace(result.state, seen=False) == ZoneState()
+        if opening is not None:
+            assert result.state == ZoneState(seen=True)
 
 
 def test_wrong_parameters_end_the_request_and_clear_the_state() -> None:
@@ -1376,7 +1842,7 @@ def test_a_wrong_clock_ends_the_request(now: Any) -> None:
     assert result.request == 0.0
     assert result.blocked is Block.NO_CLOCK
     assert result.open is False
-    assert result.state == ZoneState()
+    assert result.state == ZoneState(seen=True)  # everything cleared but the first reading
 
 
 def test_the_blocks_are_checked_in_the_contracts_order() -> None:
@@ -1456,7 +1922,9 @@ def test_a_stale_step_inside_a_lasting_window_does_not_restart_it() -> None:
 
 def test_a_stale_spell_of_five_minutes_starts_the_wait_again() -> None:
     results = by_time(series(2160, lambda t: reading(fresh=not 600 <= t <= 900, **COLD)), WAIT)
-    assert results[900.0].state == ZoneState(unknown_since=600.0)
+    assert results[900.0].state == ZoneState(
+        unknown_since=600.0, seen=True, opening_unknown_since=600.0
+    )
     assert all(results[t].request == 0.0 for t in times(2100))
     assert results[2160.0].request == 1.0
 
@@ -1470,21 +1938,29 @@ def test_a_stale_spell_just_under_the_persistence_keeps_the_wait() -> None:
     assert results[-1].request == 1.0  # unknown for 240 s: the wait kept
 
 
-def test_with_a_delay_every_gap_restarts_the_opening() -> None:
-    """Gaps reset the opening: re-proved after any gap (with a zero delay this costs nothing)."""
-    results = by_time(series(540, lambda t: reading(fresh=t != 240, opening=True)), SLOW)
-    assert results[180.0].open is True
-    assert results[240.0].open is False
-    assert [results[t].open for t in (300.0, 360.0, 420.0)] == [False, False, False]
-    assert results[480.0].open is True
-    free = by_time(series(540, lambda t: reading(fresh=t != 240, opening=True)), P)
-    assert free[300.0].open is True
+def test_with_a_delay_a_short_gap_keeps_the_opening_and_a_long_one_restarts_it() -> None:
+    """§16.2: a 60-s gap keeps the opening, so the zone that had served its delay counts again at
+    the first good reading; one that lasts 120 s restarts it (with a zero delay it costs
+    nothing)."""
+    short = by_time(series(540, lambda t: reading(fresh=t != 240, opening=True)), SLOW)
+    assert short[0.0].open is True  # the first reading (G), used up at once
+    assert short[180.0].open is True
+    assert short[240.0].open is False  # during the gap the zone does not count
+    assert [short[t].open for t in (300.0, 360.0, 420.0)] == [True, True, True]
+    long = by_time(series(600, lambda t: reading(fresh=not 240 <= t <= 300, opening=True)), SLOW)
+    assert [long[t].open for t in (240.0, 300.0)] == [False, False]
+    assert [long[t].open for t in (360.0, 420.0, 480.0)] == [False, False, False]
+    assert long[540.0].open is True  # 180 s after the first good reading
+    free = by_time(series(540, lambda t: reading(fresh=not 240 <= t <= 300, opening=True)), P)
+    assert free[360.0].open is True
 
 
 def test_with_no_persistence_every_gap_clears_the_zone() -> None:
     no_wait = replace(WAIT, persist_s=0.0)
     results = by_time(series(1860, lambda t: reading(fresh=t != 600, **COLD)), no_wait)
-    assert results[600.0].state == ZoneState(unknown_since=600.0)
+    assert results[600.0].state == ZoneState(
+        unknown_since=600.0, seen=True, opening_unknown_since=600.0
+    )
     assert results[1200.0].request == 0.0
     assert results[1800.0].request == 0.0
     assert results[1860.0].request == 1.0
@@ -1791,7 +2267,7 @@ def test_a_clock_that_goes_back_restarts_the_delay_of_the_opening() -> None:
         (5000.0, reading(opening=True)),
         *series(280, lambda t: reading(opening=True), start=100),
     ]
-    results = run(steps, SLOW)
+    results = run(steps, SLOW, SEEN)
     assert [r.open for r in results] == [False, False, False, False, True]
 
 
@@ -1805,9 +2281,10 @@ def test_a_clock_that_goes_back_restarts_an_unknown_spell() -> None:
     # a whole-zone spell counts for both signals (B-22): their clocks restart with it
     assert results[1].state.demand_unknown_since == 100.0
     assert results[1].state.shortfall_unknown_since == 100.0
+    assert results[1].state.opening_unknown_since == 100.0  # the gap's start follows the clock
     assert results[-1].state == ZoneState(
-        unknown_since=100.0
-    )  # 300 s at 400: cleared, the start kept
+        unknown_since=100.0, opening_unknown_since=100.0
+    )  # 300 s at 400: cleared, the starts kept
     assert all(r.request == 0.0 for r in results)
 
 
@@ -1850,6 +2327,7 @@ def test_whatever_it_is_given_a_zone_decides_nothing_wrong() -> None:
         for _step in range(6):
             given = ZoneInput(**{name: rng.choice(values) for name, values in ODD.items()})
             now += rng.choice([60.0, 60.0, 300.0, 1500.0, -600.0])
+            previous = state
             result = step_zone(state, given, P, now)
             state = result.state
             assert result.request in (0.0, 0.5, 1.0)
@@ -1859,15 +2337,17 @@ def test_whatever_it_is_given_a_zone_decides_nothing_wrong() -> None:
             assert 0.0 <= result.power_demand <= 1.0
             assert result.grade in (0, 2, 3)
             assert result.opening_known is (given.opening is True or given.opening is False)
-            assert isinstance(result.settled, bool)
-            if result.settled:
-                # settled needs a fresh zone whose emitter is known, and never a zone that is stale,
-                # without data, or whose parameters or clock are wrong
-                assert given.fresh is True
-                assert result.opening_known is True
+            # G: the first reading's mark only ever goes up, through every kind of step
+            assert isinstance(result.state.seen, bool)
+            assert result.state.seen or not previous.seen
+            if result.state.seen and not previous.seen:
+                # it is set by a known zone: heating with data, or off, or with its window open
                 assert result.blocked in (None, Block.ZONE_OFF, Block.WINDOW_OPEN)
-            if result.blocked in (Block.STALE, Block.NO_DATA):
-                assert result.state.settled_since is None
+                if result.blocked is None:
+                    assert given.fresh is True
+                    assert result.opening_known is True
+            if result.blocked in (Block.STALE, Block.NO_DATA, Block.BAD_PARAMS, Block.NO_CLOCK):
+                assert result.state.seen is previous.seen
             if given.opening is not True:
                 assert result.open is False
             if result.blocked is not None:
@@ -1910,134 +2390,112 @@ def test_the_same_step_gives_the_same_result() -> None:
     assert step_zone(state, given, P, 1260.0) == step_zone(state, given, P, 1260.0)
 
 
-# -- item C: the start-up gate's "settled" ---------------------------------------------------------
+# -- G: the zone's first reading ("seen") ------------------------------------------------------
 #
-# A zone is settled once it has been known — fresh, its emitter's state known (True or False), not
-# stale, with some data, or known off or with its window open — continuously for ``hold`` =
-# max(its cycle, ``persist_s``), at most ``settle_max_s`` (``settle_max_s`` when the cycle cannot be
-# read). Any step not known restarts it. ``reading()`` has a 600-s cycle, ``persist_s`` is 300.
+# The first time a zone is KNOWN since the plugin started — heating with a demand or a shortfall and
+# a known opening, or off, or its window open — an open valve counts as open at once (D-2); later
+# openings wait ``opening_s``. Once per zone: it survives a gap, off, the window, bad parameters and
+# no clock; only a fresh ``ZoneState()`` (the plugin's own start) forgets it. A zone that is off or
+# has its window open only sets ``seen``. ``reading()`` has the emitter open and a 600-s cycle.
 
-UNREADABLE_CYCLES = [None, 0, 59, 59.99, 60000.01, -600.0, math.nan, math.inf, "600", True, False]
-
-
-def first_settled(steps: Sequence[tuple[float, ZoneInput]], params: ZoneParams = P) -> float | None:
-    """The time of the first step at which the zone is settled; None if never."""
-    for (now, _), result in zip(steps, run(steps, params), strict=True):
-        if result.settled:
-            return now
-    return None
+SEEN = ZoneState(seen=True)
+"""A zone that has been known once: its valve has to open for ``opening_s`` like any later one."""
+FIRST = replace(P, opening_s=180.0)
+"""A long delay, so that "at once" cannot be read as "after the delay"."""
 
 
-def settled_flags(steps: Sequence[tuple[float, ZoneInput]], params: ZoneParams = P) -> list[bool]:
-    return [result.settled for result in run(steps, params)]
+def test_the_state_carries_seen_and_no_settling() -> None:
+    names = [f.name for f in dataclasses.fields(ZoneState)]
+    assert "seen" in names
+    assert "settled_since" not in names
+    assert ZoneState().seen is False
+    assert not any(hasattr(ZoneState(), gone) for gone in ("settled", "settled_since"))
+    assert "settled" not in [f.name for f in dataclasses.fields(ZoneResult)]
+    for gone in ("settle_hold",):
+        assert not hasattr(zone_module, gone)
+    assert not hasattr(zone_module, "_settled")
 
 
-@pytest.mark.parametrize(
-    ("cycle", "persist", "cap", "hold"),
-    [
-        (600.0, 300.0, 3600.0, 600.0),
-        (600, 300.0, 3600.0, 600.0),  # a whole number of seconds
-        (60.0, 300.0, 3600.0, 300.0),  # under the persistence: the persistence
-        (300.0, 300.0, 3600.0, 300.0),
-        (2400.0, 300.0, 3600.0, 2400.0),
-        (3600.0, 300.0, 3600.0, 3600.0),
-        (60000.0, 300.0, 3600.0, 3600.0),  # VT's longest cycle: the cap
-        (7200.0, 300.0, 3600.0, 3600.0),
-        (6000.0, 300.0, 7200.0, 6000.0),  # a raised cap
-        (600.0, 300.0, 100.0, 100.0),  # a cap under the persistence wins
-        (600.0, 300.0, 0.0, 0.0),
-        (60.0, 0.0, 3600.0, 60.0),  # no persistence: the cycle
-        (600.0, 1800.0, 3600.0, 1800.0),  # a long persistence floors the hold
-        (60.0, 1800.0, 900.0, 900.0),
-    ],
-)
-def test_the_settle_hold_is_the_cycle_floored_by_the_persistence_and_capped(
-    cycle: object, persist: float, cap: float, hold: float
-) -> None:
-    params = replace(P, persist_s=persist, settle_max_s=cap)
-    assert settle_hold(cycle, params) == hold
+def test_a_zone_first_known_with_its_valve_open_is_open_at_once() -> None:
+    result = run([(0.0, reading(demand=1.0, opening=True))], FIRST)[0]
+    assert (result.open, result.opening_known) == (True, True)
+    assert result.request == 1.0
+    assert result.state.seen is True
 
 
-@pytest.mark.parametrize("cap", ["x", None, math.nan, -1, 10**400, math.inf, True, []], ids=repr)
-@pytest.mark.parametrize("cycle", [600.0, None, "600", math.nan, 60000.0], ids=repr)
-def test_a_wrong_cap_makes_the_hold_infinite_and_raises_nothing(cycle: object, cap: Any) -> None:
-    """C-20, negative: with the cap itself wrong the hold is never reached (``math.inf``): a zone
-    is not settled on a setting that is not valid, and the question does not crash."""
-    assert settle_hold(cycle, replace(P, settle_max_s=cap)) == math.inf
+def test_a_zone_first_known_late_is_open_at_once_too() -> None:
+    """Hours after the start: still its first reading (§4.7, accepted), and a whole number of
+    seconds so that the opening is exact."""
+    result = run([(7200.0, reading(demand=1.0, opening=True))], FIRST)[0]
+    assert result.open is True
+    assert result.state.seen is True
 
 
-@pytest.mark.parametrize("cap", ["x", None, math.nan, -1, 10**400])
-def test_a_zone_with_a_wrong_cap_is_not_a_valid_zone_and_is_never_settled(cap: Any) -> None:
-    """The same cap reaches the zone as BAD_PARAMS: blocked, not settled, nothing asked."""
-    params = replace(P, settle_max_s=cap)
-    results = run([(t, reading()) for t in times(3600.0)], params)
-    assert all(r.blocked is Block.BAD_PARAMS for r in results)
-    assert not any(r.settled for r in results)
-    assert asks(results) == [0.0] * len(results)
+def test_a_first_reading_with_a_closed_valve_waits_the_delay_when_it_opens() -> None:
+    steps = [
+        (0.0, reading(opening=False)),
+        (60.0, reading(opening=True)),
+        (239.0, reading(opening=True)),
+        (240.0, reading(opening=True)),
+    ]
+    results = run(steps, FIRST)
+    assert [r.open for r in results] == [False, False, False, True]
+    assert results[0].state.seen is True
 
 
-@pytest.mark.parametrize("cycle", [*UNREADABLE_CYCLES, 10**400, -(10**400), []], ids=repr)
-def test_an_unreadable_cycle_settles_after_the_cap(cycle: object) -> None:
-    """Negative: no cycle to read — the longest wait the cap allows, never a short one."""
-    assert settle_hold(cycle, P) == 3600.0
-    assert settle_hold(cycle, replace(P, settle_max_s=1000.0)) == 1000.0
-    assert settle_hold(cycle, replace(P, settle_max_s=0.0)) == 0.0
-    assert settle_hold(cycle, replace(P, settle_max_s=7200.0)) == 7200.0
+def test_the_first_reading_is_used_once_per_zone() -> None:
+    """Open at once, closed, open again: the second opening waits ``opening_s``."""
+    steps = [
+        (0.0, reading(opening=True)),
+        (60.0, reading(opening=False)),
+        (120.0, reading(opening=True)),
+        (299.0, reading(opening=True)),
+        (300.0, reading(opening=True)),
+    ]
+    assert [r.open for r in run(steps, FIRST)] == [True, False, False, False, True]
 
 
-@pytest.mark.parametrize(
-    ("cycle", "hold"),
-    [
-        (600.0, 600.0),
-        (60.0, 300.0),  # at 300, not 299
-        (2400.0, 2400.0),
-        (60000.0, 3600.0),  # the cap
-    ],
-)
-def test_a_zone_known_from_the_start_is_settled_after_its_hold_and_not_before(
-    cycle: float, hold: float
-) -> None:
-    given = reading(cycle_s=cycle)
-    flags = settled_flags([(0.0, given), (hold - 1.0, given), (hold, given), (hold + 60.0, given)])
-    assert flags == [False, False, True, True]
+def test_an_off_zone_uses_the_first_reading_up() -> None:
+    """§4.7: an off zone's reading counts as the first one; switched on later its valve really has
+    to open first."""
+    steps = [
+        (0.0, reading(heating_allowed=False, opening=False)),
+        (60.0, reading(opening=True)),
+        (239.0, reading(opening=True)),
+        (240.0, reading(opening=True)),
+    ]
+    results = run(steps, FIRST)
+    assert results[0].blocked is Block.ZONE_OFF
+    assert results[0].state.seen is True
+    assert [r.open for r in results[1:]] == [False, False, True]
 
 
-@pytest.mark.parametrize("cycle", UNREADABLE_CYCLES, ids=repr)
-def test_a_zone_with_no_readable_cycle_is_settled_after_the_cap(cycle: object) -> None:
-    given = reading(cycle_s=cycle)
-    assert settled_flags([(0.0, given), (3599.0, given), (3600.0, given)]) == [False, False, True]
+def test_a_zone_with_its_window_open_uses_the_first_reading_up_too() -> None:
+    steps = [
+        (0.0, reading(window_open=True, opening=False)),
+        (60.0, reading(opening=True)),
+        (239.0, reading(opening=True)),
+        (240.0, reading(opening=True)),
+    ]
+    results = run(steps, FIRST)
+    assert results[0].blocked is Block.WINDOW_OPEN
+    assert results[0].state.seen is True
+    assert [r.open for r in results[1:]] == [False, False, True]
 
 
-def test_the_cap_of_zero_settles_a_zone_at_its_first_known_step() -> None:
-    no_wait = replace(P, settle_max_s=0.0)
-    assert settled_flags([(0.0, reading())], no_wait) == [True]
-    assert settled_flags([(0.0, reading(cycle_s=None))], no_wait) == [True]
-    # not known at the first step: not settled; known at the next: settled at once
-    steps = [(0.0, reading(fresh=False)), (60.0, reading())]
-    assert settled_flags(steps, no_wait) == [False, True]
-
-
-def test_with_no_persistence_a_short_cycle_settles_after_the_cycle() -> None:
-    params = replace(P, persist_s=0.0)
-    given = reading(cycle_s=60.0)
-    flags = settled_flags([(0.0, given), (59.0, given), (60.0, given)], params)
-    assert flags == [False, False, True]
-
-
-def test_a_known_zone_carries_the_start_of_its_known_time_in_its_state() -> None:
-    results = run(series(300, lambda t: reading()))
-    assert all(r.state.settled_since == 0.0 for r in results)
-    later = run(series(1300, lambda t: reading(), start=1000))
-    assert all(r.state.settled_since == 1000.0 for r in later)
-
-
-def test_the_settled_start_does_not_depend_on_the_openings_delay_or_its_value() -> None:
-    """The emitter's state must be known, not open: a closed emitter settles as an open one does,
-    and ``opening_s`` (which delays "open") does not delay "settled"."""
-    for opening in (True, False):
-        for params in (P, SLOW):
-            steps = series(660, lambda t, o=opening: reading(opening=o))
-            assert first_settled(steps, params) == 600.0
+@pytest.mark.parametrize("opening", [None, "on", 1, 0, 1.0, []], ids=repr)
+def test_a_first_reading_with_an_unknown_opening_is_not_a_first_reading(opening: object) -> None:
+    """An asking zone whose opening is unknown leaves ``seen`` False; once the valve is read open,
+    that is the first reading and counts at once."""
+    steps = [
+        (0.0, reading(demand=1.0, opening=opening)),
+        (60.0, reading(demand=1.0, opening=opening)),
+        (120.0, reading(demand=1.0, opening=True)),
+    ]
+    results = run(steps, FIRST)
+    assert [r.open for r in results] == [False, False, True]
+    assert [r.opening_known for r in results] == [False, False, True]
+    assert [r.state.seen for r in results] == [False, False, True]
 
 
 @pytest.mark.parametrize(
@@ -2045,205 +2503,166 @@ def test_the_settled_start_does_not_depend_on_the_openings_delay_or_its_value() 
     [
         {"fresh": False},
         {"fresh": None},
-        {"fresh": 1},
-        {"fresh": "yes"},
         {"heating_allowed": None},
         {"window_open": None},
         {"demand": None, "current": None},
         {"demand": math.nan, "target": None},
-        {"opening": None},
-        {"opening": "on"},
-        {"opening": 1},
-        {"opening": 0},
-        {"opening": 1.0},
-        {"opening": []},
     ],
     ids=repr,
 )
-def test_one_step_not_known_restarts_the_settling(gap: dict[str, Any]) -> None:
-    """Negative: stale, without data, an opening that is not True or False — the single step at
-    300 restarts the time: not settled at 900 (the old start would have settled it at 600), settled
-    first at 960 = 360 + 600."""
-    steps = [(t, reading(**(gap if t == 300 else {}))) for t in times(1020)]
-    flags = dict(zip(times(1020), settled_flags(steps), strict=True))
-    assert not any(flags[t] for t in times(900))
-    assert flags[960.0] is True
-    assert first_settled(steps) == 960.0
+def test_a_zone_that_is_not_known_has_not_been_seen(gap: dict[str, Any]) -> None:
+    """Negative: stale, no data, an unknown mode or window: nothing is used up. The step after
+    that, valve open, is the first reading."""
+    steps = [
+        (0.0, reading(**gap)),
+        (60.0, reading(**gap)),
+        (120.0, reading(opening=True)),
+    ]
+    results = run(steps, FIRST)
+    assert [r.state.seen for r in results] == [False, False, True]
+    assert results[2].open is True
 
 
-def test_a_long_stale_spell_clears_the_start_and_the_zone_settles_again_from_its_end() -> None:
-    steps = [(t, reading(fresh=not 300 <= t <= 900)) for t in times(2000)]
-    results = by_time(steps)
-    assert results[300.0].state.settled_since is None
-    assert results[900.0].state == ZoneState(unknown_since=300.0)
-    assert results[900.0].settled is False
-    assert results[960.0].state.settled_since == 960.0
-    assert first_settled(steps) == 1560.0
-
-
-def test_a_stale_step_keeps_the_other_timers_but_not_the_settling() -> None:
-    """The wait is kept through one stale step (B), the settling is not: the request is the wait's
-    at 1200, the zone is settled only 600 s after it was known again."""
-    steps = [(t, reading(fresh=t != 600, **COLD)) for t in times(1320)]
-    results = by_time(steps, WAIT)
-    assert results[600.0].blocked is Block.STALE
-    assert results[600.0].state.cold_since == 0.0
-    assert results[600.0].state.settled_since is None
-    assert results[660.0].state.settled_since == 660.0
-    assert (results[1200.0].request, results[1200.0].reason) == (1.0, Reason.WAITED)
-    assert results[1200.0].settled is False
-    assert results[1260.0].settled is True
-    assert results[1260.0].request == 1.0
+@pytest.mark.parametrize("seconds", [60.0, 120.0, 299.0, 300.0, 301.0, 3600.0])
+def test_seen_is_kept_through_a_gap_of_any_length(seconds: float) -> None:
+    """A gap of ``OPENING_GAP_S`` or more clears the opening — and in every case the zone has been
+    seen: its next opening waits ``opening_s``. (Shorter gaps keep the opening: see the gap
+    tests.)"""
+    steps = [
+        (0.0, reading(opening=True)),
+        (60.0, reading(fresh=False)),
+        (61.0 + seconds, reading(fresh=False)),
+        (120.0 + seconds, reading(opening=True)),
+        (299.0 + seconds, reading(opening=True)),
+        (300.0 + seconds, reading(opening=True)),
+    ]
+    results = run(steps, FIRST)
+    assert results[0].open is True
+    assert results[1].state.seen is True
+    assert results[2].state.seen is True
+    assert [r.open for r in results[3:]] == [False, False, True]
 
 
 @pytest.mark.parametrize(
-    ("changes", "block"),
-    [({"demand": None, "current": None}, Block.NO_DATA), ({"fresh": False}, Block.STALE)],
+    "changes", [{"heating_allowed": False}, {"window_open": True}], ids=["off", "window"]
 )
-def test_a_zone_that_is_stale_or_without_data_is_never_settled(
-    changes: dict[str, Any], block: Block
-) -> None:
-    results = run([(t, reading(**changes)) for t in times(7200, step=600.0)])
-    assert all(r.blocked is block for r in results)
-    assert all(r.settled is False for r in results)
-    assert all(r.state.settled_since is None for r in results)
+def test_seen_is_kept_through_off_and_window(changes: dict[str, Any]) -> None:
+    steps = [
+        (0.0, reading(opening=True)),
+        (60.0, reading(opening=True, **changes)),
+        (120.0, reading(opening=True)),
+        (299.0, reading(opening=True)),
+        (300.0, reading(opening=True)),
+    ]
+    results = run(steps, FIRST)
+    assert results[1].state.seen is True
+    assert results[1].blocked in (Block.ZONE_OFF, Block.WINDOW_OPEN)
+    assert [r.open for r in results[2:]] == [False, False, True]
 
 
-def test_a_zone_with_one_signal_unknown_is_known_with_data_and_settles() -> None:
-    """Only a zone with no data at all is unknown: a missing demand or a missing temperature
-    alone leaves the zone known, as for the rest of the rules."""
-    assert first_settled(series(660, lambda t: reading(demand=None, **COLD)), WAIT) == 600.0
-    assert first_settled(series(660, lambda t: reading(current=None)), WAIT) == 600.0
-
-
-@pytest.mark.parametrize("which", ["params", "clock"])
-def test_wrong_parameters_or_no_clock_clear_the_settling(which: str) -> None:
-    """Negative: whatever the zone has counted, a zone with wrong parameters or no usable clock
-    is not settled, its state cleared — and it starts afresh when the input is right again."""
-    results = run(series(600, lambda t: reading()))
-    assert results[-1].settled is True
-    state = results[-1].state
-    assert state.settled_since == 0.0
-    if which == "params":
-        bad = step_zone(state, reading(), replace(P, settle_max_s=-1.0), 660.0)
-        assert bad.blocked is Block.BAD_PARAMS
-    else:
-        bad = step_zone(state, reading(), P, math.nan)
-        assert bad.blocked is Block.NO_CLOCK
-    assert bad.settled is False
-    assert bad.state == ZoneState()
-    after = step_zone(bad.state, reading(), P, 720.0)
-    assert after.settled is False
-    assert after.state.settled_since == 720.0
+def test_seen_is_kept_through_bad_parameters() -> None:
+    bad = replace(FIRST, request_off=0.99)
+    state = run([(0.0, reading(opening=True))], FIRST)[0].state
+    assert state.seen is True
+    blocked = step_zone(state, reading(opening=True), bad, 60.0)
+    assert blocked.blocked is Block.BAD_PARAMS
+    assert blocked.state.seen is True
+    assert blocked.open is False
+    again = step_zone(blocked.state, reading(opening=True), FIRST, 120.0)
+    assert again.open is False  # waits opening_s: the first reading is gone
+    assert step_zone(again.state, reading(opening=True), FIRST, 299.0).open is False
+    assert step_zone(again.state, reading(opening=True), FIRST, 300.0).open is True
 
 
 @pytest.mark.parametrize("now", [math.nan, math.inf, -math.inf, "0", None, True, 10**400])
-def test_a_wrong_clock_is_never_settled(now: Any) -> None:
-    state = ZoneState(settled_since=-100000.0)
-    result = step_zone(state, reading(), replace(P, settle_max_s=0.0), now)
-    assert result.blocked is Block.NO_CLOCK
-    assert result.settled is False
-    assert result.state == ZoneState()
+def test_seen_is_kept_through_no_clock(now: Any) -> None:
+    state = run([(0.0, reading(opening=True))], FIRST)[0].state
+    blocked = step_zone(state, reading(opening=True), FIRST, now)
+    assert blocked.blocked is Block.NO_CLOCK
+    assert blocked.state.seen is True
+    assert blocked.open is False
 
 
-@pytest.mark.parametrize("cap", [-1.0, 7200.1, math.nan, math.inf, "3600", True, None, 10**400])
-def test_a_wrong_cap_is_wrong_parameters_not_a_settled_zone(cap: object) -> None:
-    result = step_zone(ZoneState(), reading(), replace(P, settle_max_s=cap), 0.0)
-    assert result.blocked is Block.BAD_PARAMS
-    assert result.settled is False
-    assert result.request == 0.0
+def test_bad_parameters_or_no_clock_before_the_first_reading_do_not_use_it_up() -> None:
+    bad = replace(FIRST, request_off=0.99)
+    blocked = step_zone(ZoneState(), reading(opening=True), bad, 0.0)
+    assert blocked.state.seen is False
+    no_clock = step_zone(ZoneState(), reading(opening=True), FIRST, math.nan)
+    assert no_clock.state.seen is False
+    first = step_zone(no_clock.state, reading(opening=True), FIRST, 60.0)
+    assert first.open is True
 
 
-def test_a_clock_that_goes_back_restarts_the_settling() -> None:
-    """A start later than now is not trusted: the settling begins again at now."""
-    state = ZoneState(settled_since=5000.0)
-    first = step_zone(state, reading(), P, 100.0)
-    assert first.settled is False
-    assert first.state.settled_since == 100.0
-    assert step_zone(first.state, reading(), P, 699.0).settled is False
-    assert step_zone(first.state, reading(), P, 700.0).settled is True
+def test_a_fresh_state_is_a_new_plugin_start_and_forgets_it() -> None:
+    state = run([(0.0, reading(opening=True))], FIRST)[0].state
+    assert state.seen is True
+    restart = step_zone(ZoneState(), reading(opening=True), FIRST, 60.0)
+    assert restart.open is True
 
 
-@pytest.mark.parametrize("changes", [{"heating_allowed": False}, {"window_open": True}], ids=repr)
-@pytest.mark.parametrize("opening", [True, False])
-def test_a_zone_that_is_off_or_has_its_window_open_settles_while_it_is_known(
-    changes: dict[str, Any], opening: bool
-) -> None:
-    """A zone known off (or with its window open) is a known zone: fresh, its emitter known — it
-    settles after its hold like any other, and the house may count it."""
-    steps = [(t, reading(opening=opening, **changes)) for t in times(660)]
-    results = by_time(steps)
-    assert all(r.blocked in (Block.ZONE_OFF, Block.WINDOW_OPEN) for r in results.values())
-    assert results[540.0].settled is False
-    assert results[600.0].settled is True
-    assert results[600.0].request == 0.0
-    assert results[600.0].state == ZoneState(settled_since=0.0)
-
-
-@pytest.mark.parametrize("changes", [{"heating_allowed": False}, {"window_open": True}], ids=repr)
-def test_a_zone_off_for_a_step_keeps_its_settling_when_it_is_known(changes: dict[str, Any]) -> None:
-    """The zone is switched off at 300 (fresh, its emitter known) and back on at 360: known all
-    along, settled at 600."""
-    steps = [(t, reading(**(changes if t == 300 else {}))) for t in times(660)]
-    results = by_time(steps)
-    assert results[300.0].blocked is not None
-    assert results[300.0].state == ZoneState(settled_since=0.0)
-    assert not any(results[t].settled for t in times(540))
-    assert results[600.0].settled is True
-
-
-@pytest.mark.parametrize("changes", [{"heating_allowed": False}, {"window_open": True}], ids=repr)
-@pytest.mark.parametrize(
-    "unknown",
-    [{"fresh": False}, {"fresh": None}, {"opening": None}, {"opening": "on"}, {"opening": 1}],
-    ids=repr,
-)
-def test_a_zone_off_that_is_not_known_restarts_the_settling(
-    changes: dict[str, Any], unknown: dict[str, Any]
-) -> None:
-    """Negative: off with no fresh data, or with its emitter's state unknown, is not a known zone:
-    the start is cleared, and the zone settles 600 s after it is known again (at 960)."""
-    steps = [(t, reading(**((changes | unknown) if t == 300 else {}))) for t in times(1020)]
-    results = by_time(steps)
-    assert results[300.0].blocked in (Block.ZONE_OFF, Block.WINDOW_OPEN)
-    assert results[300.0].settled is False
-    assert results[300.0].state == ZoneState()
-    assert first_settled(steps) == 960.0
-
-
-def test_a_zone_off_with_no_fresh_data_is_never_settled() -> None:
-    off = reading(heating_allowed=False, fresh=False)
-    assert not any(r.settled for r in run([(t, off) for t in times(7200, step=600.0)]))
-
-
-def _mixed(t: float) -> ZoneInput:
-    """A zone that asks and stops asking in several ways over an hour, its emitter open or shut."""
-    return reading(
-        demand=1.0 if t < 300 else (0.4 if t < 2400 else 0.0),
-        current=20.0 if t < 2400 else 21.5,
-        opening=t % 120 == 0,
-        cycle_s=3000.0,
+def test_a_long_stale_spell_keeps_seen_though_it_clears_the_rest() -> None:
+    steps = [(t, reading(fresh=not 300 <= t <= 900, demand=1.0)) for t in times(960)]
+    results = by_time(steps, FIRST)
+    assert results[900.0].state == ZoneState(
+        unknown_since=300.0, seen=True, opening_unknown_since=300.0
     )
+    assert results[960.0].open is False  # opening again: waits opening_s
+    assert results[960.0].state.seen is True
 
 
-def test_settled_never_changes_the_request_the_reason_or_the_opening() -> None:
-    """The same inputs with the zone settled from its first step and settled only after 3000 s:
-    every result is the same but ``settled`` itself (the request, reason, open, the grade, the
-    state — all of it)."""
-    steps = series(4000, _mixed)
-    settled_at_once = run(steps, replace(P, settle_max_s=0.0))
-    settling = run(steps, P)
-    assert all(r.settled for r in settled_at_once)
-    assert [r.settled for r in settling].count(False) == 50
-    assert any(r.request > 0.0 for r in settling)
-    assert any(r.reason is Reason.DEMAND for r in settling)
-    assert any(r.reason is Reason.LASTING_DEMAND for r in settling)
-    for early, late in zip(settled_at_once, settling, strict=True):
-        assert replace(early, settled=late.settled) == late
+def test_the_state_of_an_off_zone_holds_only_seen() -> None:
+    """Every timer cleared by a zone that is off, only what the first reading needs kept."""
+    state = ZoneState(waited=True, requesting=True, cold_since=0.0, open_since=0.0)
+    for changes in ({"heating_allowed": False}, {"window_open": True}):
+        result = step_zone(
+            state, reading(demand=0.9, current=20.0, opening=True, **changes), P, 100.0
+        )
+        assert result.state == ZoneState(seen=True)
+
+
+def test_the_first_reading_does_not_change_the_request_or_the_reason() -> None:
+    """Seen or not, a zone asks the same: the exception moves the opening only."""
+    steps = series(
+        1800, lambda t: reading(demand=1.0 if t < 900 else 0.4, current=20.0, opening=True)
+    )
+    fresh = run(steps, FIRST)
+    seen = run(steps, FIRST, SEEN)
+    assert [(r.request, r.reason, r.grade) for r in fresh] == [
+        (r.request, r.reason, r.grade) for r in seen
+    ]
+
+
+def test_a_seen_zone_waits_the_delay_from_its_first_step() -> None:
+    steps = [
+        (0.0, reading(opening=True)),
+        (179.0, reading(opening=True)),
+        (180.0, reading(opening=True)),
+    ]
+    assert [r.open for r in run(steps, FIRST, SEEN)] == [False, False, True]
+
+
+@pytest.mark.parametrize("now", [1000.1, 123456.789, 86400.5, 0.3, 2**40 + 0.123])
+def test_the_first_reading_is_open_at_once_for_any_clock_value(now: float) -> None:
+    """The opening's start is "now minus the delay": for a clock that is not a whole number of
+    seconds (a loop's monotonic time is a float) the subtraction must not leave the zone a hair
+    short of its delay."""
+    for opening_s in (180.0, 90.0, 0.1):
+        result = run([(now, reading(opening=True))], replace(P, opening_s=opening_s))[0]
+        assert result.open is True, (now, opening_s)
+
+
+def test_a_zone_with_one_signal_unknown_is_known_with_data_and_is_seen() -> None:
+    """Only a zone with no data at all is unknown: a missing demand or a missing temperature
+    alone leaves the zone known, as for the rest of the rules."""
+    only_shortfall = run([(0.0, reading(demand=None, opening=True, **COLD))], FIRST)[0]
+    only_demand = run([(0.0, reading(current=None, opening=True))], FIRST)[0]
+    for result in (only_shortfall, only_demand):
+        assert result.blocked is None
+        assert result.state.seen is True
+        assert result.open is True
 
 
 @pytest.mark.parametrize("opening", [True, False, None])
-def test_a_zone_not_yet_settled_still_asks_and_reports_what_it_asks(opening: object) -> None:
+def test_an_asking_zone_asks_whatever_its_first_reading(opening: object) -> None:
     result = run([(0.0, reading(demand=1.0, opening=opening))])[0]
-    assert result.settled is False
     assert (result.request, result.reason) == (1.0, Reason.DEMAND)

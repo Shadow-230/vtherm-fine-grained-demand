@@ -12,15 +12,13 @@ Status: aktualny.
 
 | Kod | Co | Stan | Czeka na | Plan |
 |---|---|---|---|---|
-| G, H, I | Sterowanie: o kotle decyduje odpowiedź wtyczki, przez Versatile Thermostat; kafelki w VTherm Dashboard; przełącznik każdej strefy; bardzo zimna strefa prosi prawie od razu | Zbudowane na osobnej gałęzi | wydanie Versatile Thermostat, które umie zapytać wtyczkę o kocioł (żadne do 13.0.2), a potem słowo właściciela | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |
-| J | Korekty właściciela przed pierwszą betą: prostsze ustawienia, jaśniejsze teksty, głosy, każda strefa dogrzana do nastawy, zakładka w dashboardzie z ostatnimi 24 godzinami | W budowie na tej samej gałęzi | jak wyżej | opublikowany, gdy będzie zbudowany |
-| DOC | Dokumentacja wersji 0.1: README, przewodnik, mapa dokumentacji, ta tablica | README i przewodnik opisują wersję 0.1 taką, jaka zostanie wydana; zostają wartości, które rozstrzygnie symulacja, i dokumentacja techniczna | J | — |
+| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Cała wtyczka jest gotowa na `qas` | wydanie Versatile Thermostat, które umie zapytać wtyczkę o kocioł (żadne do 13.0.2) | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
+| DOC | Dokumentacja wersji 0.1: README, przewodnik, dokumentacja techniczna, mapa dokumentacji, ta tablica | Wszystkie opisują wersję 0.1 taką, jaka zostanie wydana, z wartościami domyślnymi, które potwierdziła symulacja | P6 | — |
 
 ## Do zrobienia
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
-| 0.1 | P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
 | 0.1 | P7 | Pierwsza beta | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P7 |
 | 0.1 | DOC-2 | Specyfikacja: zakres, literatura, kody odnośników używane w kodzie | — |
 | Później | — | Progi, które same się dostrajają, domyślnie wyłączone; zgłoszenie, gdy wezwanie kotła zmienia się zbyt często | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), Later |
@@ -31,6 +29,9 @@ Od najnowszych. Wszystko to wejdzie do pierwszego wydania.
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
+| 0.1 | K | Czujnik „Brak ciepła z kotła”: czy grzejniki nie dostają ciepła z kotła, dla regulatora takiego jak SmartPI | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |
+| 0.1 | J | Korekty właściciela przed pierwszą betą: prostsze ustawienia, jaśniejsze teksty, głosy, każda strefa dogrzana do nastawy, zakładka w dashboardzie z ostatnimi 24 godzinami | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |
+| 0.1 | G, H, I | Sterowanie: o kotle decyduje odpowiedź wtyczki, przez Versatile Thermostat; kafelki w VTherm Dashboard; przełącznik każdej strefy; bardzo zimna strefa prosi prawie od razu | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |
 | 0.1 | — | Nowy znak: ikony, logo i obrazki w README | — |
 | 0.1 | P1.10 | Ustawienia GitHuba: gałęzie, sprawdzenia, wydanie | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P1 |
 | 0.1 | G0 | Naprawa strefy, która nie jest otwarta dość długo, nie znika przy krótkich otwarciach | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |

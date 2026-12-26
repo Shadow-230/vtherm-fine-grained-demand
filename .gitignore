@@ -10,9 +10,12 @@ devenv/ssh/
 .venv/
 .tmp/
 vendor/
+frontend/node_modules/
 # A worktree may link these to the main checkout's: a link is a file, not a folder.
 /.venv
 /vendor
+/.tools
+/frontend/node_modules
 __pycache__/
 *.py[cod]
 .pytest_cache/

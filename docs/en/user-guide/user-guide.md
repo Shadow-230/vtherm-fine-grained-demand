@@ -38,12 +38,12 @@ Assistant shows on screen.
 
 ## 1. Prerequisites
 
-- **Home Assistant 2026.11.0 or later.** The newest Versatile Thermostat (13.0.2) needs it too.
-- **A Versatile Thermostat release that can ask a plugin about the boiler**, with its central
-  boiler set up as listed below. No release up to 13.0.2 can ask. With such a release the plugin
-  only works out its answer and shows it, VT's own thresholds decide as they did without the plugin,
-  and a repair says so ([14](#14-troubleshooting)).
-- The `vtherm_api` library, 0.14.1 or later. Home Assistant installs it with VT and the plugin.
+- **Home Assistant 2026.11.0 or later.**
+- **Versatile Thermostat newer than 13.0.2**: a release that can ask a plugin about the boiler, with
+  its central boiler set up as listed below. With 13.0.2 or older the plugin does not control the
+  boiler: VT's own thresholds decide as they did without it, and a repair says so
+  ([14](#14-troubleshooting)).
+- **The `vtherm_api` library, 0.15.0 or later.** Home Assistant installs it with the plugin.
 - **VTherm Dashboard** is optional: 0.5.2 or later, before 1.0 ([4.5](#45-in-the-vtherm-dashboard)).
 
 The plugin works through VT, so VT must be set up first:
@@ -149,13 +149,13 @@ What stays with others:
 Each zone that needs heat has a **vote**. A cold zone has one vote, a slightly cold zone half a vote.
 The plugin adds up the votes of the zones that are really open, and starts the boiler from one
 vote. So one cold zone starts the boiler, and so do two slightly cold ones; one slightly cold zone
-alone does not. The settings can change all of this ([12](#12-options-and-risks)), and their forms
-show the default values.
+alone does not. The settings can change all of this; their default values are in
+[12](#12-options-and-risks).
 
 **What gives a zone one vote**
 
-- **It is too cold for too long.** The zone is a little below its setpoint, and the wait you set in
-  "When to heat" has passed. It does not matter what its regulator says.
+- **It is too cold for too long.** The zone has been 0.3 °C or more below its setpoint for 5 minutes, unless
+  you set other values in "When to heat". It does not matter what its regulator says.
 - **It is very cold.** A zone 2 °C or more below its setpoint for 2 minutes does not wait any
   longer.
 - **Its regulator asks for almost full power.** The regulator is the part of VT that sets how hard a
@@ -164,11 +164,11 @@ show the default values.
 
 **What gives a zone half a vote**
 
-- **It is slightly cold.** The zone is a little short for 2 minutes. You can turn this reason off.
+- **It is slightly cold.** The zone is 0.25 °C or more short for 2 minutes, by default. You can turn this reason off.
 - **It heats weakly but steadily.** This reason is off unless you turn it on.
 
 **When a zone stops asking.** A zone that has begun to ask goes on until it reaches its setpoint,
-whatever its reason was. How close counts as reached is a setting. When the zone's valve closes, its
+whatever its reason was. By default, less than 0.05 °C short counts as reached. When the zone's valve closes, its
 vote stops counting at once.
 
 **Only open zones count.** A zone counts once VT has reported its valve or relay open for the time
@@ -246,8 +246,10 @@ that needs little heat may need the longer of these cycles.
 
 **Two delays add up.** VT has a delay of its own before it starts the boiler (the activation delay in
 its central configuration). It comes on top of the plugin's time, and an "on" phase must outlast
-both together. The plugin waits for the valves itself, so you can set VT's delay to 0. Then, while
-the plugin does not work, VT starts the boiler without a delay. A repair names the two values.
+both together. The plugin waits for the valves itself, so once VT asks the plugin you can set VT's
+delay to 0. Then, while the plugin does not work, VT starts the boiler without a delay. A repair names
+the two values; it comes only while VT follows the plugin. Where VT's own thresholds decide, leave VT's
+delay as it is: it is then the only wait for the valves.
 
 If a zone asks for heat but is not counted as open for long enough, check VT's opening threshold
 for its valve as well. The repair "Zone ... asks for heat, but its valve or relay does not work long
@@ -267,13 +269,14 @@ that, as at any other time, counts after its 3 minutes.
 The price is one extra start of the boiler now and then, with up to about 3 minutes of burning
 before the water can flow. After a reload of VT the boiler stops for about 3 minutes, until the
 valves count as open again. After a restart a zone that is only a little cool may wait longer
-than usual before it asks.
+than usual before it asks. The sensor "Heat unavailable" ([9.1](#91-heat-unavailable-and-smartpi)) counts
+its minutes from the start again, and may be unknown until VT asks the plugin.
 
 ### 4.5 In the VTherm Dashboard
 
 If you use the VTherm Dashboard (version 0.5.2 or newer, below 1.0), the plugin adds its tiles and a
-tab of its own to it. The dashboard is optional: the heating never depends on it. What the plugin
-adds there only shows; it changes nothing.
+tab of its own to it. The dashboard is optional: the heating never depends on it. The tiles and
+the page "Overview" only show; the page "Settings" changes the plugin's settings.
 
 **On the dashboard's Overview**
 
@@ -289,10 +292,16 @@ adds there only shows; it changes nothing.
 **On each thermostat** one tile says whether this zone asks for heat, and why: how hard it heats, how
 far it is below its setpoint, and from where it asks.
 
-**The tab "Fine-Grained Demand"** has the page "Overview": the answer now, a gauge of the votes with
+**The tab "Fine-Grained Demand"** has two pages. "Overview" shows the answer now, a gauge of the votes with
 the point where the boiler starts, a chart of the last 24 hours (the votes, each zone, the plugin's
 call to the boiler, and the power when it is used) and the list of zones with the reason of each. The
 chart shows the call, not the flame.
+
+"Settings" holds the same settings as the plugin's options ([12](#12-options-and-risks)), for
+administrators only. Each page is saved with its own "Save" and works at once. If a value cannot be
+used, nothing is saved and the page says which one and why. If the settings were changed elsewhere in
+the meantime, nothing is saved either: the page reads them again and lists what you had typed.
+The boiler pump's entity is only shown there; change it in the plugin's options.
 
 The tiles **replace** VT's three boiler tiles (the boiler, the boiler's power, and the thermostat's
 boiler tile) while the plugin is set up. While VT's thresholds decide, the house tile says so and
@@ -381,8 +390,8 @@ every zone would look broken for the same reason.
 - "Versatile Thermostat does not let the plugin read its zones": this VT version does not accept
   the plugin's link. Update VT and reload it.
 - "Versatile Thermostat does not follow the plugin": this VT cannot ask a plugin about the
-  boiler (no release up to 13.0.2 can), or it refused this one. VT's thresholds decide. Update VT;
-  the plugin decides at once when it can.
+  boiler (13.0.2 and older cannot), or it refused this one. VT's thresholds decide. Update VT to a
+  release newer than 13.0.2; the plugin decides at once when it can.
 - "Another plugin already decides about the boiler": VT has one place for a decider, and another
   plugin holds it. Keep one, then restart this plugin.
 - "The boiler may be left on": VT's central boiler was turned off in VT while the boiler was on.
@@ -395,7 +404,7 @@ every zone would look broken for the same reason.
   temperature of the zones it names, and uses 60 minutes. Enter the safety delay in VT's advanced
   settings, central or the zone's own.
 - "The boiler's start delays add up": VT's activation delay and the plugin's time for the valve to
-  open are both above zero ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)). Set
+  open are both above zero, and VT follows the plugin ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)). Set
   VT's delay to 0, or ignore the repair if you want both.
 - "Versatile Thermostat's thresholds are both off": see [Safety](#6-safety-who-decides-when). Open the
   repair and confirm "Set the number of active devices": the number is then one.
@@ -546,7 +555,42 @@ plugin reloads; the entity can also be renamed by hand.
 "Zone A may call the boiler". It is described in [4.2](#42-the-switch-for-each-zone). It is a
 configuration entity, on by default.
 
+**Heat unavailable** (`binary_sensor.vtherm_fine_grained_demand_heat_unavailable`). Whether the radiators
+get no heat from the boiler. "No heat from the boiler" is the sensor's "on", "Heat available" its "off".
+The plugin's own decision does not depend on it.
+
+- It turns off as soon as VT switches the boiler on.
+- After VT switches the boiler off, the water still heats for a while. The sensor turns on after the
+  minutes you set, 5 by default. If you chose the boiler pump's entity, it turns on once the pump has
+  stood still for a minute, or after an hour if the pump never stops. The settings are in
+  [12.3](#123-advanced).
+- It is unknown while VT does not ask the plugin, or while the boiler's state is not known.
+- "Why" gives the reason, for example "The boiler is off, the water still heats" or "The boiler is off
+  and the set minutes are over". "The boiler's pump" says "Running", "Stopped", "Cannot be read" or
+  "Not chosen". While the pump cannot be read, the minutes count.
+
 A card with the change per day is among the [examples](#13-automation-examples).
+
+### 9.1 "Heat unavailable" and SmartPI
+
+SmartPI, a regulator for VT's thermostats, learns how each room warms up. While the boiler rests, a
+valve may be open and the room still gets no heat. The sensor tells SmartPI so. In SmartPI, choose it in
+the field **Heating unavailable entity**.
+
+**What SmartPI does while the sensor is on.** It counts the heating power as zero, so it does not learn
+from a radiator without heat. It also stops adding up the room's shortfall (its integral), and goes on
+holding it for a while after the heat returns. A cooling zone's demand then rises more slowly, so the
+zone may ask for the boiler a little later. If it gets too cold, it asks by its temperature as always.
+
+**Calibration may not find its time.** SmartPI puts a calibration off when, at the same hours of one of the
+two days before, the sensor was on for more than half an hour in a row or for more than a quarter of the
+time. In mild weather a boiler rests that long in most hours. So ask for a calibration at hours when
+the boiler usually runs. Taking the sensor out of SmartPI helps only if the sensor is off at that moment,
+and only after three days.
+
+**Do not give the sensor to SmartPI if anything besides VT switches the boiler on.** The plugin knows only
+VT's commands: the sensor would say "no heat" while the radiators are warm, and SmartPI would learn
+wrong.
 
 <a id="data-updates"></a>
 
@@ -557,6 +601,8 @@ A card with the change per day is among the [examples](#13-automation-examples).
 - A zone's switch is judged **1 s** after it is turned, together with the others turned meanwhile.
 - Every entity is written after each check. What the plugin shows in the
   VTherm Dashboard is refreshed every **30 s**, its 24-hour chart every **5 minutes**.
+- "Heat unavailable" does not wait for a check: it follows VT's command and the pump at once. SmartPI
+  reads it once in each of its cycles.
 - An answer is good for **2 minutes**. Without a newer one VT's thresholds decide
   ([6](#6-safety-who-decides-when)).
 - A zone's temperature is too old once it passes VT's safety delay for that zone
@@ -586,6 +632,7 @@ is found, its central boiler, whether VT asks the plugin, its thresholds and the
   "Configuration incomplete" until every part is confirmed, then "Create". In the options the last
   line is always "Save and finish".
 - Nothing is saved before you choose that last line. Closing the window discards the changes.
+- The same settings are in the VTherm Dashboard, in the plugin's tab ([4.5](#45-in-the-vtherm-dashboard)).
 - Saved settings work at once. Nothing restarts, and a save does not switch the boiler off.
 - Only the values you change are stored. The others follow the plugin's defaults.
 - Temperatures are in the unit of your Home Assistant, °C or °F.
@@ -598,44 +645,49 @@ is found, its central boiler, whether VT asks the plugin, its thresholds and the
 you see, never how the plugin decides. If you change advanced settings and go back to "Simple", they
 stay active although hidden; the menu then shows "General (some hidden advanced settings are
 active)". **"Restore advanced settings to their defaults"** undoes them all, with the power values and
-the zones ticked in "Small zones". Risk: the changes you made there are lost.
+the zones ticked in "Small zones". The boiler pump's entity stays. Risk: the changes you made there are
+lost.
 
 ### 12.2 When to heat
 
-| Setting | What it does | What a wrong value risks |
-|---|---|---|
-| "How far below its setpoint a zone may be" | From this gap the plugin starts counting the time | Too small: the boiler starts often. Too large: a zone stays cool |
-| "How long to wait before it calls the boiler" | A zone may be too cold for this many minutes, then it asks | Too short: more starts. Too long: the zone waits in the cold |
-| "Take the setpoint as reached once it is short by less than" (advanced level) | Where a zone that asks stops asking; 0 means exactly at the setpoint | Too small: the boiler may run longer. Too large: zones end a little cool |
+| Setting | Default | What it does | What a wrong value risks |
+|---|---|---|---|
+| "How far below its setpoint a zone may be" | 0.3 °C | From this gap the plugin starts counting the time | Too small: the boiler starts often. Too large: a zone stays cool |
+| "How long to wait before it calls the boiler" | 5 minutes | A zone may be too cold for this many minutes, then it asks | Too short: more starts. Too long: the zone waits in the cold |
+| "Take the setpoint as reached once it is short by less than" (advanced level) | 0.05 °C | Where a zone that asks stops asking; 0 means exactly at the setpoint | Too small: the boiler may run longer. Too large: zones end a little cool |
 
 The first two work together. A zone 2 °C or more below its setpoint waits only 2 minutes. If VT's
 window detection misses an open window, the falling temperature makes the zone ask like any cold zone,
 so keep VT's window detection on.
 
+**If the rooms are too cool in frost,** you can lower the first value from 0.3 to 0.2 °C, and "Slightly cold
+from" in [Advanced](#123-advanced) from 0.25 to 0.15 °C. In the simulation this cost on average about 1 %
+more gas in mild weather, in single houses up to about 7 %, and more starts of the boiler. It does not help where the radiators are too small.
+
 ### 12.3 Advanced
 
-Usually nothing here needs changing. The part is shown at the "Advanced" level and has three pages.
+Usually nothing here needs changing. The part is shown at the "Advanced" level and has four pages.
 "Back" returns to the main menu.
 
 **"Other reasons to heat"**
 
-| Setting | What it does | What a wrong value risks |
-|---|---|---|
-| "React to the regulator's request", with "Ask from" and "Stop below" | A zone whose regulator wants almost full power asks at once | Off: a zone asks only once it is too cold, so it may be cooler. A low "Ask from": the boiler also starts for zones that are almost warm |
-| "Also count weak, steady heating" and its two limits | A zone that heats weakly but steadily has half a vote | On: the boiler starts more often |
-| "Count slightly cold zones" and "Slightly cold from" | A zone only a little short has half a vote | Off: such a zone has no vote until it is cold by "When to heat" |
-| "Power": "Start from" and "Power: stop below" | The boiler also starts when the open, cold zones together need this much power; empty means off | Too low: the boiler starts for small loads. A stop left empty is 70 % of the start |
-| "Power": the two limits of when a zone's power counts | Leave out the power of zones that are warm | 0 or less: warm zones count too |
-| "How long a change of power must last" | Shorter changes of power are ignored | Too short: starts and stops in quick turns. Too long: a slow reaction |
-| "Time for the valve to open" | A zone counts only once its valve has been open, or its relay on, for this long | Too short: the boiler starts before the water can flow. Too long: a zone with a relay may never start the boiler ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)) |
-| "How long a change of temperature must last" | Shorter changes of temperature are ignored | Too short: more starts. Too long: a slow reaction |
+| Setting | Default | What it does | What a wrong value risks |
+|---|---|---|---|
+| "React to the regulator's request", with "Ask from" and "Stop below" | on; 95 %; 10 % | A zone whose regulator wants almost full power asks at once | Off: a zone asks only once it is too cold, so it may be cooler. A low "Ask from": the boiler also starts for zones that are almost warm |
+| "Also count weak, steady heating" and its two limits | off; 30 %; 20 % | A zone that heats weakly but steadily has half a vote | On: the boiler starts more often |
+| "Count slightly cold zones" and "Slightly cold from" | on; 0.25 °C | A zone only a little short has half a vote | Off: such a zone has no vote until it is cold by "When to heat" |
+| "Power": "Start from" and "Power: stop below" | empty (off) | The boiler also starts when the open, cold zones together need this much power; empty means off | Too low: the boiler starts for small loads. A stop left empty is 70 % of the start |
+| "Power": the two limits of when a zone's power counts | 0.1 °C; 0 °C | Leave out the power of zones that are warm | The first at 0: a zone right at its setpoint counts too. The second below 0: a zone counts a little above it |
+| "How long a change of power must last" | 3 minutes | Shorter changes of power are ignored | Too short: starts and stops in quick turns. Too long: a slow reaction |
+| "Time for the valve to open" | 3 minutes | A zone counts only once its valve has been open, or its relay on, for this long | Too short: the boiler starts before the water can flow. Too long: a zone with a relay may never start the boiler ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)) |
+| "How long a change of temperature must last" | 2 minutes | Shorter changes of temperature are ignored | Too short: more starts. Too long: a slow reaction |
 
 **"How many votes start the boiler"**
 
-| Setting | What it does | What a wrong value risks |
-|---|---|---|
-| "Start the boiler from" | The votes the boiler starts from; 1 means one cold zone is enough | **More than 1: a single cold zone may get no heat at all, even a very cold one.** Above 2, not even one from "Small zones" |
-| "Keep heating above" | The boiler heats while there are more votes than this; 0 means while any zone that counts asks | More than 0: the boiler stops while a zone still asks |
+| Setting | Default | What it does | What a wrong value risks |
+|---|---|---|---|
+| "Start the boiler from" | 1 vote | The votes the boiler starts from; 1 means one cold zone is enough | **More than 1: a single cold zone may get no heat at all, even a very cold one.** Above 2, not even one from "Small zones" |
+| "Keep heating above" | 0 votes | The boiler heats while there are more votes than this; 0 means while any zone that counts asks | More than 0: the boiler stops while a zone still asks |
 
 **"Small zones"**
 
@@ -643,6 +695,16 @@ Usually nothing here needs changing. The part is shown at the "Advanced" level a
 cold zone starts it alone. When it starts from 1 vote, little changes: a ticked zone starts it a
 little sooner, already when slightly cold. The tick has no effect while the zone's switch is off
 ([4.2](#42-the-switch-for-each-zone)). Tick sparingly. Risk: more short runs of the boiler.
+
+**"Heat unavailable sensor"**
+
+These two settings change only the sensor "Heat unavailable" ([9.1](#91-heat-unavailable-and-smartpi)), never
+when the boiler heats.
+
+| Setting | Default | What it does | What a wrong value risks |
+|---|---|---|---|
+| "How many minutes the water still heats after the boiler stops" | 5 minutes | How long after VT switches the boiler off the sensor waits before it says "no heat"; 0 to 60 | Too few: SmartPI is told "no heat" while the water still heats, and learns wrong. Too many: SmartPI learns from radiators that have already lost their heat, as without the sensor |
+| "The boiler pump's entity (optional)" | empty | The pump decides instead of the minutes: the heat ends when the pump stops. A binary sensor, a toggle helper or a switch that is on whenever the pump runs | An entity that is not on whenever the pump runs: the sensor changes at the wrong time |
 
 <a id="automation-examples"></a>
 
@@ -703,9 +765,9 @@ entities:
 
 - **The boiler does not follow the plugin.** Look at the heat call's attribute "Control"
   ([9](#9-entities)). "This Versatile Thermostat cannot ask the plugin" means that VT's own
-  thresholds decide, exactly as without the plugin; no release up to 13.0.2 can ask. The plugin still
-  works out its answer and shows it. Update VT: once it can ask, the plugin decides at once. "Another plugin decides in Versatile Thermostat": keep
-  one of them.
+  thresholds decide, exactly as without the plugin. Update VT to a release newer than 13.0.2: once it
+  can ask, the plugin decides at once. "Another plugin decides in Versatile Thermostat": keep one of
+  them.
 - **The heat call says "Heat" and the boiler stays off.** VT sends the command after its activation
   delay. After that, look in VT's log, at the command and at the keep-alive
   ([5](#5-the-link-with-versatile-thermostat)).
@@ -749,6 +811,16 @@ stay: they are random, and let a maintainer match them to VT's own diagnostics.
   system language, not your user's.
 - The dashboard's chart starts empty, and a crash or a power cut leaves a gap in it.
 - Each reload of the plugin restarts the repairs' waiting time.
+- "Heat unavailable" follows VT's last command, not the boiler. It does not see a boiler in lockout, one
+  that does not obey, or one that heats the hot water. A command VT could not send is noticed only at
+  VT's next question, about two minutes later, for a start after VT's activation delay as well.
+- It is one sensor for the whole house: a zone whose own valve is closed is not seen.
+- Its count may start again after a restart, a reload of the plugin or a save of VT's central
+  configuration.
+- A pump that runs for hot water around the moment the heating stops looks like the heating's own pump,
+  for an hour at most.
+- If you rename the pump's entity, choose it again in the options. Until then the minutes count and the
+  sensor says that the pump cannot be read. There is no repair for it.
 
 <a id="removal"></a>
 

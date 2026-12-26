@@ -1,9 +1,16 @@
 """The diagnostics download: the versions, the entry, and — while the plugin runs — its settings,
 its last snapshot in full, its stored totals and its repairs (each one's hold, key, and whether
-Home Assistant shows it or the user ignored it; no placeholder, so no zone title).
+Home Assistant shows it or the user ignored it; no placeholder, so no zone title). Every
+temperature difference is in kelvin, and a line says so (``temperature_differences``).
 
-Redacted (E3-14): the zones' titles (they may name people), every entity id (VT's climates, VT's
-boiler sensor or the entity picked instead) and the stored pick. VT's entry ids stay: they are
+Besides the snapshot, the runtime's part holds what VT gets and whether it follows: the command,
+the answer and its age, whether the plugin is blind, and the control with its state.
+
+``heat`` is what the sensor "Heat unavailable" shows, with the boiler's command as worked out and
+how long it has been off; None while it is not kept.
+
+Redacted (E3-14): the zones' titles (they may name people), every entity id (VT's climates, the
+boiler's pump) and a boiler pick stored by an older build. VT's entry ids stay: they are
 random, and let a maintainer match VT's own diagnostics. Everything is plain data — enums as their
 values, sets as sorted lists, a number that is not finite as None — so Home Assistant's JSON
 encoder takes it. An entry that is not running gives what it can; nothing here needs a snapshot.
@@ -26,6 +33,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.loader import async_get_integration
 
 from .const import DOMAIN
+from .heat import HEAT_KEY
 from .issues import WATCHER_KEY
 from .options import settings_from_options
 from .runtime import FgdRuntime
@@ -39,8 +47,12 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-TO_REDACT: Final = frozenset({"title", "entity_id", "boiler_entity_id"})
+TO_REDACT: Final = frozenset({"title", "entity_id", "boiler_entity_id", "pump_entity_id"})
 """The keys redacted wherever they occur."""
+
+TEMPERATURE_DIFFERENCES: Final = "kelvin"
+"""The unit of every temperature difference in the diagnostics (options, settings, snapshot),
+whatever Home Assistant's unit: the plugin keeps kelvin inside and converts at its edges only."""
 
 _INT_MAX: Final = 2**63 - 1
 """Home Assistant's JSON encoder takes no integer beyond 64 bits."""
@@ -95,6 +107,24 @@ def _snapshot(snapshot: Snapshot | None) -> dict[str, Any] | None:
     }
 
 
+def _heat(hass: HomeAssistant) -> dict[str, Any] | None:
+    """What "Heat unavailable" shows, and why; None without its watch, or when it cannot be read."""
+    watch = hass.data.get(HEAT_KEY)
+    if watch is None:
+        return None
+    try:
+        return {
+            "unavailable": watch.unavailable,
+            "reason": watch.reason.value,
+            "pump": watch.pump.value,
+            "boiler": watch.boiler,
+            "off_for_s": plain(watch.off_for_s),
+        }
+    except Exception:
+        _LOGGER.debug("The heat from the boiler could not be read", exc_info=True)
+        return None
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> dict[str, Any]:
@@ -106,17 +136,24 @@ async def async_get_config_entry_diagnostics(
             "versatile_thermostat": await _version(hass, VT_DOMAIN),
         },
         "entry": {"state": plain(entry.state), "options": plain(dict(entry.options))},
+        "temperature_differences": TEMPERATURE_DIFFERENCES,
     }
     runtime = getattr(entry, "runtime_data", None)
     if isinstance(runtime, FgdRuntime):
         _settings, problems = settings_from_options(entry.options)
         data["settings"] = plain(runtime.settings)
         data["settings_problems"] = list(problems)
+        control = runtime.control
         data["runtime"] = {
+            "command": runtime.command,
             "answer": plain(runtime.answer),
+            "answer_age_s": plain(runtime.answer_age_s),
+            "blind": runtime.blind,
+            "control": {**plain(control), "state": control.state.value},
             "failed": runtime.failed,
             "stopped": runtime.stopped,
         }
+        data["heat"] = _heat(hass)
         data["snapshot"] = _snapshot(runtime.snapshot)
         data["totals"] = plain(runtime.totals)
         data["issues"] = _issues(hass, entry)

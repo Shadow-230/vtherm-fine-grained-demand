@@ -1,11 +1,11 @@
 """The script that decides which tests GitHub runs (``scripts/ci_select.py``).
 
-Taken from Smart Boiler's tests (its commit ``eeacfb1``) and changed only where the step plan GH
-(sections 4, 5.1 and 6) says this repository differs: two parts of the other tests beside the core
-(every test of the count derives from ``PARTS``, and ``test_constants`` states the number once),
-no page or browser job and no SmartPI or dashboard pin (they wait for the VTherm Dashboard item),
-one vendor call as the VT pin, the lane's documents and tests as ours, and the guarded folders
-without Smart Boiler's J4 bench. The outcome every negative test asserts is CI's equivalent of
+The step plan GH (sections 4, 5.1 and 6) says what this repository has: four parts of
+the other tests beside the core (every test of the count derives from
+``PARTS``, and ``test_constants`` states the number once),
+no SmartPI, the dashboard's SDK and zip as the two pins beside VT's and the API's,
+one vendor call as the VT pin, the lane's documents and tests as ours, and the guarded
+folders. The outcome every negative test asserts is CI's equivalent of
 control's: doubt never makes less run — the full set (``run`` with ``marker_ok`` false, ``same``
 false, not documents only), a warning that runs, a refusal or a failed gathering, never a
 confirmation. All names, ids, versions and digests below are invented.
@@ -16,7 +16,7 @@ and not the full set), ``refused``, ``run`` —, and the tests below assert whic
 the required check passes, for every input that could let code reach qas with only the documents'
 tests run.
 
-With two parts a slice or a position of Smart Boiler's six would be empty or missing and prove
+With fewer parts a slice or a position of a larger count would be empty or missing and prove
 nothing: so every altered set of files, records or results is asserted to differ from the good one.
 
 The script is loaded by path, as ``tests/test_release.py`` loads ``release.py``, inside the ``ci``
@@ -91,9 +91,9 @@ OTHER_TREE = "fedcba9876543210fedcba9876543210fedcba98"
 COMMIT = "89abcdef0123456789abcdef0123456789abcdef"
 WORKFLOW = ".github/workflows/tests.yml"
 GROUP_NAMES = ("ha", "ha-minimum")
-# The core tests and two parts of the others (the step plan GH, 4.4). Everything below that
+# The core tests and four parts of the others (the step plan GH, 4.4). Everything below that
 # depends on the number derives from PART_NAMES; `test_constants` states the number itself, once.
-PART_NAMES = ("core", "1", "2")
+PART_NAMES = ("core", "1", "2", "3", "4")
 DEALT = PART_NAMES[1:]  # the parts dealt by `--part K/N`, each with its record
 FIRST = DEALT[0]
 LAST = DEALT[-1]
@@ -386,11 +386,10 @@ def both_groups_tested() -> dict[str, str | None]:
     return {**coverage_files("ha"), **coverage_files("ha-minimum")}
 
 
-GOOD_RESULTS = {"parts": "success"}
+GOOD_RESULTS = {"parts": "success", "page": "success", "browser": "success"}
 ALL_RESULTS = {**GOOD_RESULTS, "ha": "success", "ha-minimum": "success", "verdict": "success"}
-# The jobs the verdict reads where the full set ran (the page's and the browser's wait for the
-# VTherm Dashboard item, 4.1): each must be exactly `success`.
-VERDICT_JOBS = ["parts", "ha", "ha-minimum"]
+# The jobs the verdict reads where the full set ran: each must be exactly `success`.
+VERDICT_JOBS = ["parts", "page", "browser", "ha", "ha-minimum"]
 
 
 OUTPUT_NAMES = ("documents_only", "documents", "refused", "run")  # exactly one is true
@@ -404,12 +403,12 @@ def one_true(which: str) -> dict[str, str]:
 
 
 def test_constants(ci: Any) -> None:
-    """The contract's constants: the groups, the parts (the core and two: the only test that
+    """The contract's constants: the groups, the parts (the core and four: the only test that
     states the number), the workflow's path, the 7 days."""
     assert tuple(ci.GROUPS) == GROUP_NAMES
     assert tuple(ci.PARTS) == PART_NAMES
-    assert tuple(ci.PARTS) == ("core", "1", "2")
-    assert COUNT == 2
+    assert tuple(ci.PARTS) == ("core", "1", "2", "3", "4")
+    assert COUNT == 4
     assert FIRST != LAST
     assert ci.WORKFLOW_PATH == WORKFLOW
     assert ci.MAX_AGE == dt.timedelta(days=7)
@@ -1846,14 +1845,13 @@ def test_a_newer_marker_with_bad_content_is_not_replaced_by_the_older(ci: Any) -
         (False, EVIDENCE, NOW),
         (True, EVIDENCE, EVIDENCE),
     ],
-    ids=["every-job-tested", "tested-ignores-an-accepted-date", "confirmed"],
+    ids=["every-job-tested", "tested-ignores-an-accepted-date", "page-confirmed"],
 )
 def test_evidence_date(
     ci: Any, page_confirmed: bool, accepted: dt.datetime | None, want: dt.datetime
 ) -> None:
-    """Every job tested → the run's date; the jobs confirmed → the accepted marker's, so a
-    chain of confirmations never renews the 7 days. The parameter keeps SB's name,
-    `page_confirmed` (5.1), and its behaviour."""
+    """Every job tested → the run's date; the page's jobs confirmed → the accepted marker's, so a
+    chain of confirmations never renews the 7 days."""
     assert ci.evidence_date(NOW, page_confirmed, accepted) == want
 
 
@@ -2220,7 +2218,7 @@ def test_gate_broken_where_the_outputs_are_not_exactly_one_true(
 
 
 def test_verdict_passes(ci: Any) -> None:
-    """Positive: documents only passes with no jobs; run passes where all three are success."""
+    """Positive: documents only passes with no jobs; run passes where all five are success."""
     assert ci.verdict("success", one_true("documents_only"), {})[0] is True
     ok, message = ci.verdict(
         "success", one_true("run"), {**GOOD_RESULTS, "ha": "success", "ha-minimum": "success"}
@@ -2272,7 +2270,7 @@ def test_verdict_fails_where_the_lane_ran_with_no_results_at_all(ci: Any) -> Non
 
 @pytest.mark.parametrize("documents", ["success", "skipped", "failure", MISSING])
 def test_verdict_with_run_does_not_read_the_documents_result(ci: Any, documents: Any) -> None:
-    """With `run` the lane did not run; its result is not read: all three jobs `success` pass —
+    """With `run` the lane did not run; its result is not read: all five jobs `success` pass —
     `skipped`, as the workflow reports an unstarted job, or missing — and a job that failed still
     fails, whatever `documents` says, even `success`."""
     results = {**GOOD_RESULTS, "ha": "success", "ha-minimum": "success"}
@@ -2318,7 +2316,7 @@ def test_verdict_fails_where_the_outputs_are_not_exactly_one_true(
 @pytest.mark.parametrize("job", VERDICT_JOBS)
 @pytest.mark.parametrize("value", ["failure", "skipped", "cancelled", "", "Success", MISSING])
 def test_verdict_fails_unless_every_job_succeeded(ci: Any, job: str, value: Any) -> None:
-    """Negative: with `run`, any of the three jobs not exactly `success` (or missing) → fail."""
+    """Negative: with `run`, any of the five jobs not exactly `success` (or missing) → fail."""
     results = {**GOOD_RESULTS, "ha": "success", "ha-minimum": "success"}
     set_key(results, job, value)
     ok, message = ci.verdict("success", one_true("run"), results)
@@ -2408,15 +2406,14 @@ def test_gather_all_confirmed(ci: Any) -> None:
     assert case == "confirmed"
 
 
-@pytest.mark.parametrize("job", sorted(GOOD_RESULTS))
+@pytest.mark.parametrize("job", ["parts", "page", "browser"])
 @pytest.mark.parametrize("value", ["failure", "skipped", "cancelled", "", MISSING])
 @pytest.mark.parametrize("kind", ["tested", "confirmed"])
 def test_gather_fails_where_a_result_is_not_success(
     ci: Any, job: str, value: Any, kind: str
 ) -> None:
-    """Negative: artifacts outlive an attempt, so files alone prove nothing: the parts' result
-    not success → failed, with every part's files in place."""
-    assert job == "parts"
+    """Negative: artifacts outlive an attempt, so files alone prove nothing: the parts', page's
+    or browser's result not success → failed, with every part's files in place."""
     results = dict(GOOD_RESULTS)
     set_key(results, job, value)
     assert results != GOOD_RESULTS
@@ -2729,12 +2726,12 @@ BAD_RECORDS = [
 
 
 def test_the_good_records_stand_for_the_count_and_each_bad_set_differs_from_them() -> None:
-    """With two parts a slice or a lookup of SB's six would be empty and prove nothing: so every
-    altered set of records is asserted to differ from the good one — a mutation that changed
+    """With fewer parts a slice or a lookup of a larger count would be empty and prove nothing: so
+    every altered set of records is asserted to differ from the good one — a mutation that changed
     nothing would pass the test below for the wrong reason."""
-    assert COUNT >= 2 > SHORT >= 1
+    assert COUNT > SHORT >= 1
     assert len({SHORT, COUNT, LONG}) == 3
-    assert KEPT_FIRST + KEPT_LAST == COLLECTED
+    assert sum(kept_of(int(part), COUNT) for part in DEALT) == COLLECTED
     good = coverage_files("ha")
     for case in BAD_RECORDS:
         mutate = case.values[0]
@@ -3007,7 +3004,7 @@ def test_build_marker_confirmed_without_an_accepted_evidence_date(ci: Any) -> No
 @pytest.mark.parametrize("job", [*VERDICT_JOBS, "verdict"])
 @pytest.mark.parametrize("value", ["failure", "skipped", "cancelled", "", MISSING])
 def test_build_marker_writes_none_unless_every_job_succeeded(ci: Any, job: str, value: Any) -> None:
-    """Negative: any of the four results not success (or missing) → no marker."""
+    """Negative: any of the six results not success (or missing) → no marker."""
     results = dict(ALL_RESULTS)
     set_key(results, job, value)
     marker, message = build(ci, results=results)
@@ -3071,9 +3068,26 @@ ACTION_BROKEN = (
     "        scripts/vendor.sh jmcollin78/versatile_thermostat \\\n"
     "          {vt} versatile_thermostat-1.2.3 versatile_thermostat\n"
 )
+LOCK = json.dumps(
+    {
+        "name": "page",
+        "lockfileVersion": 3,
+        "packages": {
+            "": {"dependencies": {"@vtherm/dashboard-sdk": "2.3.4", "lit": "3.3.3"}},
+            "node_modules/@vtherm/dashboard-sdk": {
+                "version": "2.3.4",
+                "resolved": "https://registry.example.invalid/sdk-2.3.4.tgz",
+            },
+        },
+    },
+    indent=2,
+)
+DASH = '#!/usr/bin/env bash\nset -euo pipefail\n\nVERSION="5.6.7"\nSHA256="{sha}"\n'
 GOOD_PINS = {
     "vtherm-api": "7.8.9",
     "versatile_thermostat": VT_COMMIT,
+    "dashboard-sdk": "2.3.4",
+    "dashboard": "5.6.7",
 }
 
 
@@ -3081,25 +3095,36 @@ def pins(ci: Any, **over: str) -> dict[str, str | None]:
     texts = {
         "pyproject": PYPROJECT,
         "action": ACTION.format(vt=VT_COMMIT),
+        "lock": LOCK,
+        "dashboard_script": DASH.format(sha="a" * 64),
     }
     texts.update(over)
-    return ci.pins_from(texts["pyproject"], texts["action"])
+    return ci.pins_from(
+        texts["pyproject"], texts["action"], texts["lock"], texts["dashboard_script"]
+    )
 
 
 def test_pins_from_finds_every_pin(ci: Any) -> None:
-    """Positive: the two pins from the two files' forms, and only those two."""
+    """Positive: the four pins from the four files' forms, and only those four."""
     assert pins(ci) == GOOD_PINS
     assert tuple(pins(ci)) == tuple(GOOD_PINS)
-    assert tuple(ci.UPSTREAM) == ("vtherm-api", "versatile_thermostat")
+    assert tuple(ci.UPSTREAM) == (
+        "vtherm-api",
+        "versatile_thermostat",
+        "dashboard-sdk",
+        "dashboard",
+    )
 
 
-def test_pins_from_the_real_repository_finds_both_pins(ci: Any) -> None:
-    """The real files' form: both pins found (not None), and equal to what an independent read of
+def test_pins_from_the_real_repository_finds_every_pin(ci: Any) -> None:
+    """The real files' form: every pin found (not None), and equal to what an independent read of
     each file says — so a change of those files' form shows here. (The action file's call must be
     on one line, as the plan says: `ci_select.py` reads the pin line by line.)"""
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     action = (ROOT / ".github/actions/test-env/action.yml").read_text(encoding="utf-8")
-    found = ci.pins_from(pyproject, action)
+    lock = (ROOT / "frontend/package-lock.json").read_text(encoding="utf-8")
+    script = (ROOT / "scripts/bootstrap_dashboard.sh").read_text(encoding="utf-8")
+    found = ci.pins_from(pyproject, action, lock, script)
     assert set(found) == set(GOOD_PINS)
     assert all(found[key] for key in GOOD_PINS), found
     api = [
@@ -3115,6 +3140,9 @@ def test_pins_from_the_real_repository_finds_both_pins(ci: Any) -> None:
     )
     assert len(commits) == 1, "the VT pin is one call of scripts/vendor.sh, on one line"
     assert found["versatile_thermostat"] == dict(commits)["versatile_thermostat"]
+    sdk = json.loads(lock)["packages"]["node_modules/@vtherm/dashboard-sdk"]["version"]
+    assert found["dashboard-sdk"] == sdk
+    assert found["dashboard"] == re.search(r'^VERSION="([^"]+)"', script, re.M).group(1)  # type: ignore[union-attr]
 
 
 def test_pins_from_the_same_commit_twice_is_that_commit(ci: Any) -> None:
@@ -3189,6 +3217,18 @@ def test_pins_from_the_same_commit_twice_is_that_commit(ci: Any) -> None:
             "versatile_thermostat",
         ),
         ({"action": ""}, "versatile_thermostat"),
+        ({"lock": "not json"}, "dashboard-sdk"),
+        ({"lock": ""}, "dashboard-sdk"),
+        ({"lock": "[]"}, "dashboard-sdk"),
+        ({"lock": json.dumps({"packages": {}})}, "dashboard-sdk"),
+        ({"lock": LOCK.replace('"version": "2.3.4"', '"version": ""')}, "dashboard-sdk"),
+        ({"lock": LOCK.replace('"version": "2.3.4"', '"version": 5')}, "dashboard-sdk"),
+        ({"lock": LOCK.replace('"version": "2.3.4"', '"version": "latest"')}, "dashboard-sdk"),
+        ({"dashboard_script": "#!/bin/sh\n"}, "dashboard"),
+        ({"dashboard_script": DASH.format(sha="x").replace('"5.6.7"', '""')}, "dashboard"),
+        ({"dashboard_script": DASH.format(sha="x").replace('"5.6.7"', '"5 6"')}, "dashboard"),
+        ({"dashboard_script": DASH.format(sha="x").replace("VERSION", "# VERSION")}, "dashboard"),
+        ({"dashboard_script": ""}, "dashboard"),
     ],
     ids=lambda v: repr(v)[:50] if not isinstance(v, dict) else next(iter(v)),
 )
@@ -3196,7 +3236,7 @@ def test_pins_from_a_pin_not_found_or_malformed_is_none(
     ci: Any, override: dict[str, str], lost: str
 ) -> None:
     """Negative: a pin not found, malformed, or contradicted by a second one is None (so its early
-    warning runs), and the other is still found."""
+    warning runs), and the others are still found."""
     got = pins(ci, **override)
     assert got != GOOD_PINS  # each altered case differs from the good one
     lost_keys = lost.split("+")
@@ -3311,8 +3351,8 @@ def test_differs_a_pin_with_no_newest_entry_runs_its_warning(ci: Any) -> None:
     assert ci.differs({"a": "1", "b": "2"}, {"a": "1", "z": "9"}) == {"a": False, "b": True}
 
 
-ALL_FALSE = {"vtherm_api": False, "vt": False}
-ALL_TRUE = {"vtherm_api": True, "vt": True}
+ALL_FALSE = {"vtherm_api": False, "vt": False, "dashboard_sdk": False}
+ALL_TRUE = {"vtherm_api": True, "vt": True, "dashboard_sdk": True}
 NO_DIFF = dict.fromkeys(GOOD_PINS, False)
 
 
@@ -3338,7 +3378,7 @@ def test_early_warnings_by_hand(ci: Any) -> None:
     """Positive: by hand `if-newer` runs those that differ; anything else runs every one."""
     one = {**NO_DIFF, "versatile_thermostat": True}
     got = warn(ci, one, event="workflow_dispatch", base="qas", mode="if-newer")
-    assert got == {"vtherm_api": False, "vt": True}
+    assert got == {"vtherm_api": False, "vt": True, "dashboard_sdk": False}
     assert warn(ci, NO_DIFF, event="workflow_dispatch", mode="if-newer") == ALL_FALSE
 
 
@@ -3351,12 +3391,17 @@ def test_early_warnings_by_hand_any_other_mode_is_always(ci: Any, mode: str | No
 
 
 def test_early_warnings_each_pin_starts_its_own_warning(ci: Any) -> None:
-    """`vt` is VT's pin differing, `vtherm_api` is the API's: neither starts the other, and no
-    third warning exists (no SmartPI, no dashboard here: 4.1 and 4.2)."""
+    """`vt` is VT's pin differing, `vtherm_api` is the API's, `dashboard_sdk` is the SDK or the
+    zip: no one starts another, and no SmartPI warning exists here (4.2)."""
     kw = {"event": "workflow_dispatch", "mode": "if-newer"}
     assert warn(ci, {**NO_DIFF, "versatile_thermostat": True}, **kw) == {**ALL_FALSE, "vt": True}
+    assert warn(ci, {**NO_DIFF, "dashboard": True}, **kw) == {**ALL_FALSE, "dashboard_sdk": True}
+    assert warn(ci, {**NO_DIFF, "dashboard-sdk": True}, **kw) == {
+        **ALL_FALSE,
+        "dashboard_sdk": True,
+    }
     assert warn(ci, {**NO_DIFF, "vtherm-api": True}, **kw) == {**ALL_FALSE, "vtherm_api": True}
-    assert set(warn(ci, NO_DIFF, **kw)) == {"vtherm_api", "vt"}
+    assert set(warn(ci, NO_DIFF, **kw)) == {"vtherm_api", "vt", "dashboard_sdk"}
 
 
 def test_early_warnings_on_a_pull_request_into_main_or_with_a_marker(ci: Any) -> None:
@@ -3387,11 +3432,11 @@ def test_early_warnings_comparison_failed_runs_every_warning(
 
 def test_early_warnings_missing_keys_count_as_different(ci: Any) -> None:
     """Negative: a key missing in `differ` counts as True, per warning."""
-    partial = {k: v for k, v in NO_DIFF.items() if k != "versatile_thermostat"}
-    assert warn(ci, partial, base="main") == {**ALL_FALSE, "vt": True}
+    partial = {k: v for k, v in NO_DIFF.items() if k != "dashboard"}
+    assert warn(ci, partial, base="main") == {**ALL_FALSE, "dashboard_sdk": True}
     assert warn(ci, {}, base="main") == ALL_TRUE
-    partial = {k: v for k, v in NO_DIFF.items() if k != "vtherm-api"}
-    assert warn(ci, partial, base="qas", marker_ok=True) == {**ALL_FALSE, "vtherm_api": True}
+    partial = {k: v for k, v in NO_DIFF.items() if k != "versatile_thermostat"}
+    assert warn(ci, partial, base="qas", marker_ok=True) == {**ALL_FALSE, "vt": True}
 
 
 def test_early_warnings_upstream_release_beside_a_good_marker_runs_that_warning(ci: Any) -> None:
@@ -3399,8 +3444,8 @@ def test_early_warnings_upstream_release_beside_a_good_marker_runs_that_warning(
     marker stays as the marker says (the selection does not read upstream)."""
     sel = ci.select(make_event(ci), CODE, True, None)
     assert sel.marker_ok is True
-    one = {**NO_DIFF, "versatile_thermostat": True}
-    assert warn(ci, one, marker_ok=sel.marker_ok) == {**ALL_FALSE, "vt": True}
+    one = {**NO_DIFF, "dashboard-sdk": True}
+    assert warn(ci, one, marker_ok=sel.marker_ok) == {**ALL_FALSE, "dashboard_sdk": True}
 
 
 # --- the command line ----------------------------------------------------------------------
@@ -3610,12 +3655,14 @@ def test_cli_gate_broken_exits_1(
 def verdict_argv(selection: str, which: str, **over: str) -> list[str]:
     results = {
         "parts": "success",
+        "page": "success",
+        "browser": "success",
         "ha": "success",
         "ha-minimum": "success",
         "documents": "skipped",  # as the workflow reports the job where the lane did not run
     }
     unknown = {k.replace("_", "-") for k in over} - set(results)
-    assert not unknown, f"no such job here: {unknown}"  # the page's and browser's wait (4.1)
+    assert not unknown, f"no such job here: {unknown}"
     results.update({k.replace("_", "-"): v for k, v in over.items()})
     flags = {k: ("true" if k == which else "false") for k in OUTPUT_NAMES}
     return [
@@ -3632,6 +3679,10 @@ def verdict_argv(selection: str, which: str, **over: str) -> list[str]:
         flags["run"],
         "--parts-result",
         results["parts"],
+        "--page-result",
+        results["page"],
+        "--browser-result",
+        results["browser"],
         "--ha-result",
         results["ha"],
         "--ha-minimum-result",
@@ -3661,6 +3712,8 @@ def test_cli_verdict_passes_where_the_lane_passed(
         "documents",
         documents="success",
         parts="skipped",
+        page="skipped",
+        browser="skipped",
         ha="skipped",
         ha_minimum="skipped",
     )
@@ -3690,7 +3743,7 @@ def test_cli_verdict_a_lane_success_never_stands_for_the_full_set(
     assert cli(ci, capsys, verdict_argv("success", "run", documents="success")).code == 0
 
 
-@pytest.mark.parametrize("job", ["parts", "ha", "ha_minimum"])
+@pytest.mark.parametrize("job", ["parts", "page", "browser", "ha", "ha_minimum"])
 @pytest.mark.parametrize("value", ["failure", "skipped", "cancelled", ""])
 def test_cli_verdict_fails_unless_every_job_succeeded(
     ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, job: str, value: str
@@ -3708,19 +3761,6 @@ def test_cli_verdict_fails_on_refusal_and_a_broken_selection(
     assert cli(ci, capsys, verdict_argv("failure", "run")).code == 1
     assert cli(ci, capsys, verdict_argv("skipped", "documents_only")).code == 1
     assert cli(ci, capsys, verdict_argv("failure", "documents", documents="success")).code == 1
-
-
-@pytest.mark.parametrize("option", ["--page-result", "--browser-result"])
-def test_cli_verdict_takes_no_option_of_the_waiting_jobs(
-    ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, option: str
-) -> None:
-    """Negative: the page's and the browser's jobs wait for the VTherm Dashboard item (4.1): an
-    option naming them is a wrong command line (exit 2, nothing printed), never a result that is
-    silently left out of the verdict."""
-    argv = [*verdict_argv("success", "run"), option, "success"]
-    res = cli(ci, capsys, argv)
-    assert res.code == 2
-    assert res.text == ""
 
 
 @pytest.mark.parametrize(
@@ -4039,7 +4079,7 @@ def test_cli_compare_takes_the_dealt_parts(
         ["--part", "9"],
         ["--part", ""],
         ["--part", BEYOND],
-        ["--part", "6"],  # SB's last part: no part here
+        ["--part", "6"],  # a part of a larger count: no part here
         ["--part", "0"],
         ["--part", f"{COUNT}/{COUNT}"],
     ],
@@ -4068,8 +4108,7 @@ def test_cli_compare_an_unknown_group_or_part_never_confirms(
 
 
 def gather_argv(directory: Path, group: str = "ha", **over: str) -> list[str]:
-    results = {"parts": "success"}
-    assert set(over) <= set(results), "the page's and the browser's jobs wait (4.1)"
+    results = {"parts": "success", "page": "success", "browser": "success"}
     results.update(over)
     return [
         "gather",
@@ -4079,6 +4118,10 @@ def gather_argv(directory: Path, group: str = "ha", **over: str) -> list[str]:
         str(directory),
         "--parts-result",
         results["parts"],
+        "--page-result",
+        results["page"],
+        "--browser-result",
+        results["browser"],
     ]
 
 
@@ -4184,7 +4227,7 @@ def test_cli_gather_mixed_exits_1(
     assert "re-run all jobs" in res.err
 
 
-@pytest.mark.parametrize("job", ["parts"])
+@pytest.mark.parametrize("job", ["parts", "page", "browser"])
 @pytest.mark.parametrize("kind", ["tested", "confirmed"])
 def test_cli_gather_a_result_not_success_exits_1(
     ci: Any,
@@ -4194,7 +4237,8 @@ def test_cli_gather_a_result_not_success_exits_1(
     job: str,
     kind: str,
 ) -> None:
-    """Negative: a failed parts job with every part's files in place → failed, exit 1."""
+    """Negative: a failed parts, page or browser job with every part's files in place → failed,
+    exit 1."""
     marker_env(env)
     files = coverage_files("ha") if kind == "tested" else confirmed_files("ha")
     res = cli(ci, capsys, gather_argv(put_dir(tmp_path / "d", files), **{job: "failure"}))
@@ -4272,6 +4316,8 @@ def write_marker_argv(directory: Path, out: Path, **over: str) -> list[str]:
         "event": "pull_request",
         "run-date": ts(NOW),
         "parts-result": "success",
+        "page-result": "success",
+        "browser-result": "success",
         "ha-result": "success",
         "ha-minimum-result": "success",
         "verdict-result": "success",
@@ -4335,7 +4381,7 @@ def test_cli_write_marker_a_confirmed_file_writes_none(
 def test_cli_write_marker_a_job_not_success_writes_none(
     ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, tmp_path: Path, job: str
 ) -> None:
-    """Negative: any one of the four results not success → no marker, exit 0."""
+    """Negative: any one of the six results not success → no marker, exit 0."""
     env.setenv("MARKER_OK", "false")
     out = tmp_path / "marker.json"
     argv = write_marker_argv(
@@ -4610,8 +4656,8 @@ BAD_SINGLE_RECORDS = [
 
 
 def test_every_bad_single_record_differs_from_the_good_one() -> None:
-    """With two parts a case copied from SB's six could be the good record by accident: no bad
-    record equals the good record of the part it is checked for."""
+    """With fewer parts a case written for a larger count could be the good record by accident: no
+    bad record equals the good record of the part it is checked for."""
     for case in BAD_SINGLE_RECORDS:
         part, text = case.values
         assert text != record_text(part), case.id
@@ -5978,7 +6024,11 @@ def test_cli_select_a_repository_id_that_is_not_a_number(
 # -- compare-upstream --
 
 
-NEWEST_KEYS = ("versatile_thermostat",)  # what the newest-release file names (PyPI covers the API)
+NEWEST_KEYS = (
+    "versatile_thermostat",
+    "dashboard-sdk",
+    "dashboard",
+)  # the newest-release file (PyPI covers the API)
 
 
 def upstream_argv(
@@ -5995,6 +6045,8 @@ def upstream_argv(
     found = {
         "pyproject": ROOT / "pyproject.toml",
         "action": ROOT / ".github/actions/test-env/action.yml",
+        "lock": ROOT / "frontend/package-lock.json",
+        "dashboard-script": ROOT / "scripts/bootstrap_dashboard.sh",
     }
     found.update({k.replace("_", "-"): v for k, v in paths.items()})
     real = pins_of_the_repository()
@@ -6016,6 +6068,10 @@ def upstream_argv(
         str(found["pyproject"]),
         "--action",
         str(found["action"]),
+        "--lock",
+        str(found["lock"]),
+        "--dashboard-script",
+        str(found["dashboard-script"]),
         "--pypi",
         str(pypi_file),
         "--newest",
@@ -6047,12 +6103,21 @@ def pins_of_the_repository() -> dict[str, str]:
             re.M,
         )
     )
-    return {"vtherm-api": api, "versatile_thermostat": commits["versatile_thermostat"]}
+    lock = json.loads((ROOT / "frontend/package-lock.json").read_text(encoding="utf-8"))
+    script = (ROOT / "scripts/bootstrap_dashboard.sh").read_text(encoding="utf-8")
+    match = re.search(r'^VERSION="([^"]+)"', script, re.M)
+    assert match is not None
+    return {
+        "vtherm-api": api,
+        "versatile_thermostat": commits["versatile_thermostat"],
+        "dashboard-sdk": lock["packages"]["node_modules/@vtherm/dashboard-sdk"]["version"],
+        "dashboard": match.group(1),
+    }
 
 
 def upstream_values(res: Out) -> dict[str, str]:
     assert res.code == 0
-    assert set(res.values) == {"vtherm_api", "vt"}
+    assert set(res.values) == {"vtherm_api", "vt", "dashboard_sdk"}
     assert all(v in ("true", "false") for v in res.values.values())
     return res.values
 
@@ -6073,35 +6138,26 @@ def test_cli_compare_upstream_nothing_newer(
 def test_cli_compare_upstream_each_newer_release_runs_its_warning(
     ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Positive: a newer PyPI release → vtherm_api; another VT commit → vt; each starts its own
-    warning alone. `v` in front of a tag is dropped."""
+    """Positive: a newer PyPI release → vtherm_api; another VT commit → vt; a newer SDK or zip →
+    dashboard_sdk; each starts its own warning alone. `v` in front of a tag is dropped."""
     real = pins_of_the_repository()
     newer_api = {"releases": {real["vtherm-api"]: FILE_OK, "999.0": FILE_OK}}
     got = upstream_values(cli(ci, capsys, upstream_argv(tmp_path, pypi_doc=newer_api)))
-    assert got == {"vtherm_api": "true", "vt": "false"}
+    assert got == {"vtherm_api": "true", "vt": "false", "dashboard_sdk": "false"}
     base = {k: real[k] for k in NEWEST_KEYS}
-    newest = {**base, "versatile_thermostat": "9" * 40}
-    got = upstream_values(cli(ci, capsys, upstream_argv(tmp_path, newest=newest)))
-    assert got == {"vtherm_api": "false", "vt": "true"}
-    tagged = {**base, "versatile_thermostat": "v" + real["versatile_thermostat"]}
+    for key, field in (
+        ("versatile_thermostat", "vt"),
+        ("dashboard-sdk", "dashboard_sdk"),
+        ("dashboard", "dashboard_sdk"),
+    ):
+        newest = {**base, key: "9" * 40 if "_" in key else "999.0.0"}
+        got = upstream_values(cli(ci, capsys, upstream_argv(tmp_path, newest=newest)))
+        assert got[field] == "true", key
+        assert list(got.values()).count("true") == 1, key
+    tagged = {**base, "dashboard": "v" + real["dashboard"]}
     assert set(
         upstream_values(cli(ci, capsys, upstream_argv(tmp_path, newest=tagged))).values()
     ) == {"false"}
-
-
-@pytest.mark.parametrize("option", ["--lock", "--dashboard-script"])
-def test_cli_compare_upstream_takes_no_option_of_the_waiting_pins(
-    ci: Any,
-    capsys: pytest.CaptureFixture[str],
-    env: pytest.MonkeyPatch,
-    tmp_path: Path,
-    option: str,
-) -> None:
-    """Negative: the dashboard's pins wait for its item (4.1): their options are a wrong command
-    line (exit 2, nothing printed), never silently left out of the comparison."""
-    res = cli(ci, capsys, [*upstream_argv(tmp_path), option, str(tmp_path / "x")])
-    assert res.code == 2
-    assert res.text == ""
 
 
 def test_cli_compare_upstream_a_vendor_call_over_two_lines_runs_the_vt_warning(
@@ -6114,11 +6170,11 @@ def test_cli_compare_upstream_a_vendor_call_over_two_lines_runs_the_vt_warning(
     action = tmp_path / "broken.yml"
     action.write_text(ACTION_BROKEN.format(vt=real["versatile_thermostat"]), encoding="utf-8")
     got = upstream_values(cli(ci, capsys, upstream_argv(tmp_path, action=action)))
-    assert got == {"vtherm_api": "false", "vt": "true"}
+    assert got == {"vtherm_api": "false", "vt": "true", "dashboard_sdk": "false"}
     whole = tmp_path / "whole.yml"
     whole.write_text(ACTION.format(vt=real["versatile_thermostat"]), encoding="utf-8")
     got = upstream_values(cli(ci, capsys, upstream_argv(tmp_path, action=whole)))
-    assert got == {"vtherm_api": "false", "vt": "false"}
+    assert got == {"vtherm_api": "false", "vt": "false", "dashboard_sdk": "false"}
 
 
 def test_cli_compare_upstream_pull_request_into_main(
@@ -6154,14 +6210,17 @@ def test_cli_compare_upstream_pull_request_into_main(
         ("pypi-not-json", {"vtherm_api": "true"}),
         ("pypi-only-prereleases", {"vtherm_api": "true"}),
         ("pypi-only-yanked", {"vtherm_api": "true"}),
-        ("newest-missing", {"vt": "true"}),
-        ("newest-not-json", {"vt": "true"}),
-        ("newest-a-list", {"vt": "true"}),
-        ("newest-empty-values", {"vt": "true"}),
+        ("newest-missing", {"vt": "true", "dashboard_sdk": "true"}),
+        ("newest-not-json", {"vt": "true", "dashboard_sdk": "true"}),
+        ("newest-a-list", {"vt": "true", "dashboard_sdk": "true"}),
+        ("newest-empty-values", {"vt": "true", "dashboard_sdk": "true"}),
+        ("newest-no-dashboard", {"dashboard_sdk": "true"}),
         ("newest-no-vt", {"vt": "true"}),
         ("pyproject-missing", {"vtherm_api": "true"}),
         ("action-missing", {"vt": "true"}),
-        ("everything-missing", {"vtherm_api": "true", "vt": "true"}),
+        ("lock-missing", {"dashboard_sdk": "true"}),
+        ("script-missing", {"dashboard_sdk": "true"}),
+        ("everything-missing", {"vtherm_api": "true", "vt": "true", "dashboard_sdk": "true"}),
     ],
 )
 def test_cli_compare_upstream_a_comparison_that_failed_runs_its_warning(
@@ -6191,14 +6250,20 @@ def test_cli_compare_upstream_a_comparison_that_failed_runs_its_warning(
         kwargs["newest"] = []
     elif what == "newest-empty-values":
         kwargs["newest"] = dict.fromkeys(base, "")
+    elif what == "newest-no-dashboard":
+        kwargs["newest"] = {k: v for k, v in base.items() if k != "dashboard"}
     elif what == "newest-no-vt":
         kwargs["newest"] = {k: v for k, v in base.items() if k != "versatile_thermostat"}
     elif what == "pyproject-missing":
         kwargs["pyproject"] = nothing
     elif what == "action-missing":
         kwargs["action"] = nothing
+    elif what == "lock-missing":
+        kwargs["lock"] = nothing
+    elif what == "script-missing":
+        kwargs["dashboard_script"] = nothing
     elif what == "everything-missing":
-        kwargs.update(pyproject=nothing, action=nothing)
+        kwargs.update(pyproject=nothing, action=nothing, lock=nothing, dashboard_script=nothing)
     argv = upstream_argv(tmp_path, **kwargs)
     if what in ("pypi-missing", "everything-missing"):
         (tmp_path / "pypi.json").unlink()
@@ -6740,7 +6805,7 @@ def test_cli_write_marker_anything_but_exactly_false_writes_none(
 ) -> None:
     """Negative: with every job tested and every result success, a MARKER_OK that is unset,
     empty or anything but exactly `false` — and no MARKER_EVIDENCE_DATE — writes no marker. Only
-    `false` says the jobs tested; anything else means they may have confirmed, and a
+    `false` says the page's jobs tested; anything else means they may have confirmed, and a
     marker written then would carry the run's date as its evidence, so the 7 days would renew
     themselves."""
     if raw is not None:
@@ -7145,7 +7210,7 @@ def test_cli_compare_upstream_an_over_long_pypi_version_still_prints_its_outputs
 # This file is left out: its own strings are the examples.
 
 # `frontend/src` and `frontend/e2e` stay for the VTherm Dashboard item (a folder that does not
-# exist is skipped); `devenv/j4` is gone with SB's J4 bench (the step plan GH, 4.2, 6).
+# exist is skipped); the step plan GH, 4.2, 6.
 GUARDED_FOLDERS = ["tests", "frontend/src", "frontend/e2e", "scripts", "sim"]
 SELF = "tests/test_ci_select.py"
 SELECTOR = "scripts/ci_select.py"  # holds the lane's lists itself, as data
@@ -7301,6 +7366,10 @@ LANE_GUARD_EXCUSES = {
     "no document",
     "scripts/readme_images.py": "writes the README's pictures (.svg) into docs/images/; reads "
     "no document",
+    "frontend/e2e/browser.mjs": "writes the views' screenshots (.png) into .tmp/pictures/; reads "
+    "no document",
+    "frontend/e2e/server.mjs": "names the media types it serves (.svg, .png) to the browser; "
+    "reads no document",
 }
 CHANGELOG_TEST = "tests/test_release.py::test_the_changelog_is_ready_for_the_next_release"
 
@@ -7315,7 +7384,7 @@ def test_lane_guard_finds_nothing_in_the_real_repository(ci: Any) -> None:
 
 def test_lane_guard_guards_the_folders_of_this_repository() -> None:
     """The guarded folders: the tests, the scripts and the simulator, and the page's folders for
-    the dashboard item to come — and not SB's `devenv/j4`."""
+    the dashboard item to come."""
     assert GUARDED_FOLDERS == ["tests", "frontend/src", "frontend/e2e", "scripts", "sim"]
     assert not any(folder.startswith("devenv") for folder in GUARDED_FOLDERS)
 

@@ -1,11 +1,13 @@
 """The diagnostics download: what a maintainer is given and what is held back.
 
-Written from plan-0.1 item E3 (§6.5, §8.4, E3-14, E3-34), not from the code. The download holds the
-versions, the entry's state and options, the settings, the last snapshot in full and the stored
-totals; entity ids, zone titles and the stored pick are redacted, VT's entry ids stay (so a
-maintainer can match VT's own diagnostics). It passes Home Assistant's JSON encoder with a
-``frozenset`` in the settings and NaN in a reading, and an entry that is not running gives what it
-can and never raises.
+Written from plan-0.1 item E3 (§6.5, §8.4, E3-14, E3-34) and the control plan (plan-0.1-g §7.5,
+§7.7, §9), not from the code. The download holds the versions, the entry's state and options, the
+settings, the last snapshot in full, the stored totals and the runtime's part (what VT gets: the
+command and the answer with its age, whether the plugin is blind, the control with its state,
+whether the last evaluation failed, whether the runtime is stopped); entity ids, zone titles and the
+stored pick of an older build are redacted, VT's entry ids stay (so a maintainer can match VT's own
+diagnostics). It passes Home Assistant's JSON encoder with a ``frozenset`` in the settings and NaN
+in a reading, and an entry that is not running gives what it can and never raises.
 """
 
 from __future__ import annotations
@@ -28,22 +30,38 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.json import json_bytes
 from homeassistant.loader import IntegrationNotFound
 from homeassistant.setup import async_setup_component
+from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.components.diagnostics import get_diagnostics_for_config_entry
 
 from custom_components.vtherm_fine_grained_demand import diagnostics as diagnostics_module
 from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
+from custom_components.vtherm_fine_grained_demand.core.heat import HeatReason, Pump
 from custom_components.vtherm_fine_grained_demand.core.house import Outcome
-from custom_components.vtherm_fine_grained_demand.core.params import HouseParams
+from custom_components.vtherm_fine_grained_demand.core.params import HeatParams, HouseParams
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
 from custom_components.vtherm_fine_grained_demand.diagnostics import (
     async_get_config_entry_diagnostics,
     plain,
 )
-from custom_components.vtherm_fine_grained_demand.runtime import FgdRuntime
-from tests.test_entities import BOILER, NO_ASK, SETTLED_S, TITLE, Site
-from tests.vt_fakes import VT_DOMAIN, climate_entity, reset_vtherm_api_class, set_state
+from custom_components.vtherm_fine_grained_demand.heat import HeatWatch
+from custom_components.vtherm_fine_grained_demand.runtime import ControlState, FgdRuntime
+from tests.test_entities import (
+    NO_ASK,
+    PUMP_ID,
+    SETTLED_S,
+    TITLE,
+    Site,
+    idle_the_zone,
+    until_the_boiler_stops,
+)
+from tests.vt_fakes import (
+    VT_DOMAIN,
+    OtherDecider,
+    climate_entity,
+    reset_vtherm_api_class,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_VERSION = json.loads(
@@ -52,17 +70,27 @@ PLUGIN_VERSION = json.loads(
 VT_VERSION = json.loads(
     (ROOT / "vendor/custom_components/versatile_thermostat/manifest.json").read_text("utf-8")
 )["version"]
+BASE = {"versions", "entry", "temperature_differences"}
+"""What every download holds, whether or not the plugin runs."""
 TOP = {
     "versions",
     "entry",
+    "temperature_differences",
     "settings",
     "settings_problems",
     "runtime",
     "snapshot",
     "totals",
     "issues",  # E3b: the repairs the plugin tracks (§6.5)
+    "heat",  # K: the "Heat unavailable" sensor's watch, beside runtime and snapshot
 }
+HEAT_KEYS = {"unavailable", "reason", "pump", "boiler", "off_for_s"}
 SNAPSHOT_KEYS = {"at", "decision", "central", "registration", "others", "zones", "compare"}
+RUNTIME_KEYS = {"command", "answer", "answer_age_s", "blind", "control", "failed", "stopped"}
+CONTROL_KEYS = {"status", "other", "asked", "configured", "left_on", "unanswered", "state"}
+ASKED_KEYS = {"thresholds", "boiler_on", "answer", "at"}
+COMMAND_IDS = ("script.test_boiler_on", "script.test_boiler_off")
+"""What the fake zones carry as VT's two boiler commands: entity ids of the house."""
 COMPARE_KEYS = {
     "last",
     "kind",
@@ -76,7 +104,7 @@ COMPARE_KEYS = {
     "needless_spells",
     "waiting_spells",
 }
-REDACTED_KEYS = {"title", "entity_id", "boiler_entity_id"}
+REDACTED_KEYS = {"title", "entity_id", "boiler_entity_id", "pump_entity_id"}
 PICK = "switch.test_picked_boiler"
 TITLES = {"z1": "Zone Alpha", "z2": "Zone Beta", "z3": "Zone Gamma"}
 
@@ -96,9 +124,8 @@ async def site(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Site:
 
 async def house(site: Site, **setup: Any) -> Site:
     """Three zones with titles of their own: z1 asks and is open, z2 asks but is closed, z3's
-    sensor goes silent; VT's boiler sensor is there."""
+    temperature goes silent; VT asks the plugin."""
     site.vt()
-    site.add_boiler("off")
     site.add_zone("z1", title=TITLES["z1"], on_percent=1.0)
     site.add_zone("z2", title=TITLES["z2"], on_percent=1.0, active=False)
     site.add_zone("z3", title=TITLES["z3"], **NO_ASK)
@@ -107,7 +134,7 @@ async def house(site: Site, **setup: Any) -> Site:
     for uid in ("z1", "z2", "z3"):
         site.link(uid)
     await site.advance(SETTLED_S)
-    set_state(site.hass, "sensor.test_temp_z3", "unavailable")
+    site.go_silent("z3")
     await site.advance(60)
     assert site.view("z3").problem is Problem.STALE
     assert site.snap.decision.outcome is Outcome.HEAT
@@ -150,11 +177,7 @@ async def test_a_running_entry_gives_every_section_of_the_plan(site: Site) -> No
         "versatile_thermostat": VT_VERSION,
     }
     assert data["entry"]["state"] == "loaded"
-    assert data["runtime"] == {
-        "answer": site.runtime.answer.value,
-        "failed": False,
-        "stopped": False,
-    }
+    assert set(data["runtime"]) == RUNTIME_KEYS
     assert set(data["snapshot"]) == SNAPSHOT_KEYS
     compare = data["snapshot"]["compare"]
     assert set(compare) == COMPARE_KEYS  # the comparison with VT, as the plan's "in full"
@@ -168,9 +191,11 @@ async def test_a_running_entry_gives_every_section_of_the_plan(site: Site) -> No
     assert data["snapshot"]["registration"] == site.snap.registration.value
     assert data["snapshot"]["others"] == len(site.snap.others) == 1  # a count (§5), not the ids
     assert data["snapshot"]["decision"]["outcome"] == site.snap.decision.outcome.value
-    assert data["snapshot"]["central"]["boiler"] == site.snap.central.boiler.value
-    assert data["snapshot"]["central"]["boiler_source"] == site.snap.central.boiler_source.value
-    assert data["snapshot"]["central"]["boiler_restored"] is site.snap.central.boiler_restored
+    central = data["snapshot"]["central"]
+    assert central["vt_loaded"] is site.snap.central.vt_loaded is True
+    assert central["boiler"] == {"activate": True, "deactivate": True, "delay_s": 0.0}
+    for gone in ("boiler_source", "boiler_restored", "boiler_entity_id"):
+        assert gone not in central
 
 
 async def test_the_snapshot_holds_the_zones_readings_results_and_shares(site: Site) -> None:
@@ -193,16 +218,97 @@ async def test_the_snapshot_holds_the_zones_readings_results_and_shares(site: Si
     assert len(shares) == 3
 
 
+async def test_the_snapshot_names_the_new_role_and_reason_in_plain_words(site: Site) -> None:
+    """§17.4: a valve that has just opened is the role ``opening``; it comes out as the enum's
+    text, in plain JSON (the reason ``too_weak`` is checked in the entities' tests)."""
+    site.vt()
+    site.add_zone("z1", title=TITLES["z1"], on_percent=1.0, active=False)
+    site.add_zone("z2", title=TITLES["z2"], on_percent=0.1, current_temperature=20.72)
+    await site.setup()
+    site.link("z1")
+    site.link("z2")
+    await site.advance(SETTLED_S + 120)
+    site.fakes["z1"].is_device_active = True
+    await site.advance(60)
+    snapshot = (await diagnostics(site))["snapshot"]
+    assert next(share["role"] for share in snapshot["decision"]["zones"]) == "opening"
+    assert snapshot["decision"]["reason"] == "no_opening"  # the valve is not counted yet
+    json_bytes(snapshot)  # plain data, whatever the enums are
+
+
 async def test_the_settings_are_plain_data_with_alone_a_sorted_list(site: Site) -> None:
-    site = await house(site, options={"alone": ["z2", "z1"], "boiler_entity_id": PICK})
+    site = await house(site, options={"alone": ["z2", "z1"]})
     data = await diagnostics(site)
     settings = data["settings"]
     assert settings["alone"] == ["z1", "z2"]
     assert isinstance(settings["alone"], list)
     assert settings["house"]["call_on"] == HouseParams().call_on  # read, never a literal
-    assert {"zone", "house", "checks", "reading"} <= set(settings)
-    assert settings["boiler_entity_id"] in (None, REDACTED)
+    # no pick, no mode; the zones switched off are the settings' last part
+    assert set(settings) == {"zone", "house", "checks", "alone", "joining", "heat"}
+    assert settings["heat"] == {"overrun_s": HeatParams().overrun_s, "pump_entity_id": None}
+    assert settings["joining"] == []
     assert data["settings_problems"] == []
+
+
+async def test_the_zones_switched_off_are_a_sorted_list_in_the_settings_and_the_options(
+    site: Site,
+) -> None:
+    site = await house(site, options={"joining": ["z3", "z2"]})
+    data = await diagnostics(site)
+    assert data["settings"]["joining"] == ["z2", "z3"]
+    assert isinstance(data["settings"]["joining"], list)
+    assert data["entry"]["options"]["joining"] == ["z3", "z2"]  # as stored
+    assert data["settings_problems"] == []  # the key is no setting of the forms: no problem
+    zones = {z["unique_id"]: z for z in data["snapshot"]["zones"]}
+    assert zones["z1"]["may_call"] is True
+    assert zones["z2"]["may_call"] is False
+    assert zones["z3"]["may_call"] is False
+    json_bytes(data)
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        pytest.param("z1", id="a-text"),
+        pytest.param(5, id="a-number"),
+        pytest.param({"z1": True}, id="a-mapping"),
+        pytest.param(None, id="none"),
+        pytest.param([1, None, "", ["z1"]], id="a-list-of-no-texts"),
+    ],
+)
+async def test_a_stored_list_of_zones_switched_off_that_is_unusable_leaves_every_zone_counting(
+    site: Site, stored: Any
+) -> None:
+    site = await house(site, options={"joining": stored})
+    data = await diagnostics(site)
+    assert data["settings"]["joining"] == []
+    assert data["settings_problems"] == []
+    assert all(z["may_call"] is True for z in data["snapshot"]["zones"])
+    assert site.snap.decision.outcome is Outcome.HEAT  # the zone that asks and is open counts
+    json_bytes(data)
+
+
+async def test_the_options_of_the_older_build_are_dropped_silently_and_the_pick_is_redacted(
+    site: Site,
+) -> None:
+    """Stored options of the older build (the boiler pick, the start delay, the settle time) are
+    not settings any more and are no problem: they are kept as stored in the entry's options, the
+    pick redacted, and nothing of them reaches the settings."""
+    options = {
+        "boiler_entity_id": PICK,
+        "house": {"start_delay_s": 300.0},
+        "zone": {"settle_max_s": 600.0},
+        "alone": ["z1"],
+    }
+    site = await house(site, options=options)
+    data = await diagnostics(site)
+    assert data["settings_problems"] == []
+    assert data["entry"]["options"]["boiler_entity_id"] == REDACTED
+    assert data["entry"]["options"]["house"] == {"start_delay_s": 300.0}  # as stored
+    assert data["settings"]["alone"] == ["z1"]
+    for name in ("start_delay_s", "settle_max_s", "boiler_entity_id"):
+        assert name not in json.dumps(data["settings"])
+    assert PICK not in json.dumps(data)
 
 
 async def test_stored_settings_that_cannot_be_used_are_named(site: Site) -> None:
@@ -221,6 +327,236 @@ async def test_the_totals_are_the_runtimes(site: Site) -> None:
     assert set(data["totals"]["zones"]) == {"z1", "z2", "z3"}
 
 
+# --- the runtime's part: what VT gets and whether it follows --------------------------------------
+
+
+async def test_the_runtime_part_holds_what_vt_gets_and_whether_it_follows(site: Site) -> None:
+    site = await house(site)
+    runtime = site.runtime
+    part = (await diagnostics(site))["runtime"]
+    assert set(part) == RUNTIME_KEYS
+    assert part["command"] is runtime.command is True
+    assert part["answer"] == runtime.answer.value == Outcome.HEAT.value
+    assert isinstance(part["answer_age_s"], float)
+    assert 0.0 <= part["answer_age_s"] <= 60.0  # the last judged evaluation is a tick old
+    assert part["blind"] is False
+    assert part["failed"] is False
+    assert part["stopped"] is False
+    control = part["control"]
+    assert set(control) == CONTROL_KEYS
+    assert control["status"] == "registered"
+    assert control["other"] is None
+    assert control["configured"] is True
+    assert control["left_on"] is False
+    assert control["unanswered"] is False
+    assert control["state"] == runtime.control.state.value == ControlState.ACTIVE.value
+    asked = control["asked"]
+    assert set(asked) == ASKED_KEYS
+    assert asked["thresholds"] is False  # what VT's own rule said
+    assert asked["boiler_on"] in (True, False, None)
+    assert asked["answer"] is True
+    assert isinstance(asked["at"], float)
+
+
+async def test_the_command_and_the_answer_are_the_same_fact(site: Site) -> None:
+    """The answer is the command as a word: heat, idle, or defer where there is none."""
+    site = await house(site)
+    for command, answer in ((True, "heat"), (False, "idle"), (None, "defer")):
+        with patch.object(FgdRuntime, "command", new_callable=PropertyMock, return_value=command):
+            part = (await diagnostics(site))["runtime"]
+        assert part["command"] is command
+        assert part["answer"] == answer
+
+
+async def test_the_answer_age_is_how_long_ago_the_house_was_last_judged(site: Site) -> None:
+    site = await house(site)
+    first = (await diagnostics(site))["runtime"]["answer_age_s"]
+    site.break_read("z1")
+    site.break_read("z2")
+    site.break_read("z3")
+    await site.advance(90)  # nothing is judged now: the age grows with the clock
+    later = (await diagnostics(site))["runtime"]["answer_age_s"]
+    assert later - first >= 60.0
+    assert (await diagnostics(site))["runtime"]["command"] is True  # 120 s are not over
+
+
+async def test_a_blind_plugin_says_so_and_its_answer_stands_then_goes(site: Site) -> None:
+    site = await house(site)
+    for uid in ("z1", "z2", "z3"):
+        site.break_read(uid)
+    await site.advance(60)
+    part = (await diagnostics(site))["runtime"]
+    assert part["blind"] is True
+    assert part["command"] is True  # the last answer still stands for 120 s
+    assert part["failed"] is False  # blind is not a failed evaluation
+    await site.advance(90)
+    part = (await diagnostics(site))["runtime"]
+    assert part["blind"] is True
+    assert part["command"] is None
+    assert part["answer"] == "defer"
+    assert part["answer_age_s"] > 120.0
+
+
+async def test_a_recovering_plugin_has_an_age_but_no_command(site: Site) -> None:
+    """After a gap the answer comes back only after 180 s of judged evaluations: the age is small
+    (it was judged just now) and the command is none."""
+    site = await house(site)
+    for uid in ("z1", "z2", "z3"):
+        site.break_read(uid)
+    await site.advance(150)
+    for uid in ("z1", "z2"):
+        site.fix_read(uid)
+    await site.advance(60)
+    part = (await diagnostics(site))["runtime"]
+    assert part["blind"] is False
+    assert part["command"] is None
+    assert part["answer"] == "defer"
+    assert part["answer_age_s"] <= 60.0
+
+
+async def test_the_control_of_a_vt_that_cannot_ask_is_unsupported(site: Site) -> None:
+    site.vt_without_decider()
+    site.add_zone("z1", on_percent=1.0)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    part = (await diagnostics(site))["runtime"]
+    assert part["control"]["status"] == "unsupported"
+    assert part["control"]["state"] == "unsupported"
+    assert part["control"]["asked"] is None
+    assert part["control"]["configured"] is None
+    assert part["command"] is True  # the plugin judges all the same
+
+
+async def test_the_control_of_a_taken_place_names_the_other_decider_and_nothing_of_the_house(
+    site: Site,
+) -> None:
+    api = site.vt()
+    api.register_central_boiler_decider(OtherDecider(answer=None))
+    site.add_zone("z1", title=TITLES["z1"], on_percent=1.0)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    data = await diagnostics(site)
+    control = data["runtime"]["control"]
+    assert control["status"] == "taken"
+    assert control["state"] == "taken"
+    assert isinstance(control["other"], str)
+    assert "OtherDecider" in control["other"]  # the module and class: a maintainer's fact
+    assert control["asked"] is None  # VT asks the other, not the plugin
+    text = json.dumps(data, default=str)
+    assert TITLES["z1"] not in text
+    assert climate_entity("z1") not in text
+    json_bytes(data)
+
+
+async def test_the_control_of_a_boiler_without_commands_is_not_configured(site: Site) -> None:
+    site.vt()
+    site.boiler.has_activate = False
+    site.boiler.has_deactivate = False
+    site.add_zone("z1", on_percent=1.0, commands=False)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    data = await diagnostics(site)
+    assert data["runtime"]["control"]["state"] == "not_configured"
+    assert data["runtime"]["control"]["configured"] is False
+    assert data["snapshot"]["central"]["boiler"] == {
+        "activate": False,
+        "deactivate": False,
+        "delay_s": 0.0,
+    }
+
+
+async def test_commands_that_are_not_in_vts_settings_are_unknown_not_missing(site: Site) -> None:
+    """Missing: where VT's settings carry no command key at all the plugin cannot tell, and says
+    so (None), not "missing" (False)."""
+    site.vt()
+    site.add_zone("z1", on_percent=1.0, commands=None)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    data = await diagnostics(site)
+    assert data["snapshot"]["central"]["boiler"]["activate"] is None
+    assert data["snapshot"]["central"]["boiler"]["deactivate"] is None
+    assert data["runtime"]["command"] is True  # the plugin decides all the same
+    json.dumps(data, allow_nan=False)
+
+
+async def test_the_control_of_a_vt_that_never_asks_is_waiting(site: Site) -> None:
+    site.vt()
+    site.boiler.starting = True
+    site.add_zone("z1", on_percent=1.0)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    control = (await diagnostics(site))["runtime"]["control"]
+    assert control["status"] == "registered"
+    assert control["asked"] is None
+    assert control["state"] == "waiting"
+    assert control["unanswered"] is True  # accepted requests, no question for 90 s
+
+
+async def test_without_vt_the_runtime_part_is_blind_and_waiting(site: Site) -> None:
+    await site.setup()
+    data = await diagnostics(site)
+    part = data["runtime"]
+    assert part["blind"] is True
+    assert part["command"] is None
+    assert part["answer"] == "defer"
+    assert part["control"]["status"] == "waiting"
+    assert part["control"]["state"] == "waiting"
+    assert data["snapshot"]["zones"] == []
+    json.dumps(data, allow_nan=False)
+
+
+async def test_a_stopped_runtime_has_no_command_and_no_registration(site: Site) -> None:
+    site = await house(site)
+    runtime = site.runtime
+    await runtime.async_stop()
+    part = (await diagnostics(site))["runtime"]
+    assert part["stopped"] is True
+    assert part["command"] is None
+    assert part["answer"] == "defer"
+    assert part["control"]["status"] == "off"
+    assert part["control"]["state"] == "waiting"
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf], ids=repr)
+async def test_a_number_that_is_not_finite_in_the_runtime_part_is_none_not_a_crash(
+    site: Site, bad: float
+) -> None:
+    """Wrong: a time or an age that is NaN or infinite is shown as nothing, and the download stays
+    plain JSON a strict encoder takes."""
+    site = await house(site)
+    real = site.runtime.control
+    assert real.asked is not None
+    odd = replace(real, asked=replace(real.asked, at=bad))
+    with (
+        patch.object(FgdRuntime, "control", new_callable=PropertyMock, return_value=odd),
+        patch.object(FgdRuntime, "answer_age_s", new_callable=PropertyMock, return_value=bad),
+    ):
+        data = await diagnostics(site)
+    assert data["runtime"]["answer_age_s"] is None
+    assert data["runtime"]["control"]["asked"]["at"] is None
+    json.dumps(data, allow_nan=False)
+    json_bytes(data)
+
+
+async def test_an_answer_the_plugin_does_not_know_is_given_as_its_text(site: Site) -> None:
+    """Mixed up: whatever the runtime hands over that is not a known kind is its text, never the
+    object (which the encoder could not write)."""
+    site = await house(site)
+    real = site.runtime.control
+    assert real.asked is not None
+    odd: Any = replace(real, other=Unknown(), asked=replace(real.asked, thresholds=Unknown()))
+    with patch.object(FgdRuntime, "control", new_callable=PropertyMock, return_value=odd):
+        data = await diagnostics(site)
+    assert data["runtime"]["control"]["other"] == "an unknown thing"
+    assert data["runtime"]["control"]["asked"]["thresholds"] == "an unknown thing"
+    json_bytes(data)
+
+
 async def test_the_comparison_holds_no_title_and_no_entity_id(site: Site) -> None:
     """The comparison is numbers and a kind: nothing in it is redacted, and nothing needs to be."""
     site = await house(site, options={"boiler_entity_id": PICK})
@@ -229,7 +565,7 @@ async def test_the_comparison_holds_no_title_and_no_entity_id(site: Site) -> Non
     text = json.dumps(compare)
     for title in (*TITLES.values(), "Zone Delta"):
         assert title not in text
-    for entity_id in (BOILER, PICK, *(climate_entity(uid) for uid in TITLES)):
+    for entity_id in (*COMMAND_IDS, PICK, *(climate_entity(uid) for uid in TITLES)):
         assert entity_id not in text
     json_bytes(compare)
 
@@ -259,14 +595,24 @@ def test_a_value_of_a_kind_the_plugin_does_not_know_is_given_as_its_text(
 
 
 async def test_a_failed_evaluation_is_said_and_the_last_snapshot_kept(site: Site) -> None:
+    """The last answer stands for a while (VT still gets it), so the runtime's part says it
+    beside ``failed``; later there is none."""
     site = await house(site)
     with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
         site.runtime.async_evaluate()
-    data = await diagnostics(site)
+        data = await diagnostics(site)
+        assert data["runtime"]["failed"] is True
+        assert data["runtime"]["answer"] == "heat"  # what VT gets: it is 30 s old
+        assert data["runtime"]["command"] is True
+        assert data["snapshot"] is not None
+        assert [z["unique_id"] for z in data["snapshot"]["zones"]] == ["z1", "z2", "z3"]
+        await site.advance(150)
+        data = await diagnostics(site)
     assert data["runtime"]["failed"] is True
+    assert data["runtime"]["command"] is None  # too old: VT's thresholds decide
     assert data["runtime"]["answer"] == "defer"
+    assert data["runtime"]["answer_age_s"] > 120
     assert data["snapshot"] is not None
-    assert [z["unique_id"] for z in data["snapshot"]["zones"]] == ["z1", "z2", "z3"]
 
 
 # --- what is held back ----------------------------------------------------------------------------
@@ -278,10 +624,9 @@ async def test_no_zone_title_and_no_entity_id_is_in_the_download(site: Site) -> 
     text = json.dumps(data, default=str)
     for title in (*TITLES.values(), "Zone Delta"):
         assert title not in text, title
-    for entity_id in (*(climate_entity(uid) for uid in TITLES), BOILER, PICK):
+    for entity_id in (*(climate_entity(uid) for uid in TITLES), *COMMAND_IDS, PICK):
         assert entity_id not in text, entity_id
-    assert "sensor.test_temp" not in text
-    assert "switch.test_heater" not in text
+    assert "script." not in text  # VT's boiler commands are shown as present or missing only
     assert PICK not in json.dumps(data["entry"])
 
 
@@ -297,16 +642,14 @@ async def test_the_titles_the_entity_ids_and_the_pick_are_redacted_wherever_they
             seen[key] += value == REDACTED
     assert seen["title"] >= 3  # each counted zone's
     assert seen["entity_id"] >= 3
-    assert seen["boiler_entity_id"] >= 2  # VT's sensor in the snapshot, the stored pick
+    assert seen["boiler_entity_id"] == 1  # the stored pick of the older build, and nowhere else
     assert data["entry"]["options"]["boiler_entity_id"] == REDACTED
     assert data["snapshot"]["zones"][0]["title"] == REDACTED
     assert data["snapshot"]["zones"][0]["entity_id"] == REDACTED
-    assert data["snapshot"]["central"]["boiler_entity_id"] == REDACTED
 
 
 async def test_a_zone_with_an_empty_title_leaks_nothing_and_crashes_nothing(site: Site) -> None:
     site.vt()
-    site.add_boiler("off")
     site.add_zone("z1", title="", on_percent=1.0)
     await site.setup()
     site.link("z1")
@@ -318,7 +661,6 @@ async def test_a_zone_with_an_empty_title_leaks_nothing_and_crashes_nothing(site
 
 async def test_a_title_that_looks_like_an_entity_id_is_still_not_shown(site: Site) -> None:
     site.vt()
-    site.add_boiler("off")
     site.add_zone("z1", title="climate.living_room", on_percent=1.0)
     await site.setup()
     site.link("z1")
@@ -411,6 +753,35 @@ async def test_vt_not_installed_or_unreadable_is_a_none_version_never_a_crash(
     assert set(data) == TOP
 
 
+@pytest.mark.parametrize(
+    "system", [METRIC_SYSTEM, US_CUSTOMARY_SYSTEM], ids=["celsius", "fahrenheit"]
+)
+async def test_every_temperature_difference_is_said_to_be_in_kelvin_whatever_homes_unit(
+    site: Site, system: Any
+) -> None:
+    """The settings, the options and the snapshot hold differences in kelvin; one line says so, in
+    a Celsius home and in a Fahrenheit one alike."""
+    site.hass.config.units = system
+    data = await diagnostics(await house(site, options={"zone": {"wait_on_k": 0.4}}))
+    assert data["temperature_differences"] == "kelvin"
+    assert data["settings"]["zone"]["wait_on_k"] == 0.4  # kelvin, never converted
+    assert data["entry"]["options"]["zone"] == {"wait_on_k": 0.4}
+    json.dumps(data, allow_nan=False)
+
+
+async def test_a_download_of_an_entry_not_running_says_the_unit_of_its_options_too(
+    hass: HomeAssistant,
+) -> None:
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={}, options={"zone": {"wait_on_k": 0.4}}, title=TITLE
+    )
+    entry.add_to_hass(hass)
+    data = await async_get_config_entry_diagnostics(hass, entry)
+    assert data["temperature_differences"] == "kelvin"
+    assert data["entry"]["options"]["zone"] == {"wait_on_k": 0.4}  # as stored, in kelvin
+
+
 # --- an entry that is not running -----------------------------------------------------------------
 
 
@@ -422,7 +793,8 @@ async def test_an_entry_that_was_never_set_up_gives_the_versions_and_the_entry(
     )
     entry.add_to_hass(hass)
     data = await async_get_config_entry_diagnostics(hass, entry)
-    assert set(data) == {"versions", "entry"}
+    assert set(data) == BASE
+    assert data["temperature_differences"] == "kelvin"
     assert data["entry"]["state"] == ConfigEntryState.NOT_LOADED.value
     assert data["entry"]["options"]["boiler_entity_id"] == REDACTED
     assert data["entry"]["options"]["alone"] == ["z1"]
@@ -440,7 +812,7 @@ async def test_a_setup_that_failed_gives_the_versions_and_the_entry(
         assert not await hass.config_entries.async_setup(entry.entry_id)
     assert entry.state is ConfigEntryState.SETUP_ERROR
     data = await async_get_config_entry_diagnostics(hass, entry)
-    assert set(data) == {"versions", "entry"}
+    assert set(data) == BASE
     assert data["entry"]["state"] == ConfigEntryState.SETUP_ERROR.value
 
 
@@ -453,7 +825,7 @@ async def test_a_runtime_data_that_is_not_the_plugins_runtime_is_not_running(
     for wrong in ("text", 5, {"snapshot": 1}, object()):
         entry.runtime_data = wrong
         data = await async_get_config_entry_diagnostics(hass, entry)
-        assert set(data) == {"versions", "entry"}
+        assert set(data) == BASE
 
 
 async def test_a_runtime_without_a_snapshot_gives_none_and_does_not_raise(
@@ -465,9 +837,29 @@ async def test_a_runtime_without_a_snapshot_gives_none_and_does_not_raise(
     data = await async_get_config_entry_diagnostics(hass, entry)
     assert set(data) == TOP
     assert data["snapshot"] is None
+    assert data["heat"] is None  # no watch was made for this runtime
     assert data["runtime"]["answer"] == "defer"
     assert data["runtime"]["stopped"] is False
     assert data["issues"] == {}  # no watcher: no repair tracked
+    # nothing was judged, nothing registered, nothing asked: every part says so and none is wrong
+    assert data["runtime"] == {
+        "command": None,
+        "answer": "defer",
+        "answer_age_s": None,
+        "blind": False,
+        "control": {
+            "status": "off",
+            "other": None,
+            "asked": None,
+            "configured": None,
+            "left_on": False,
+            "unanswered": False,
+            "state": "waiting",
+        },
+        "failed": False,
+        "stopped": False,
+    }
+    json.dumps(data, allow_nan=False)
     json_bytes(data)
 
 
@@ -481,7 +873,10 @@ async def test_an_entry_unloaded_gives_what_it_can(site: Site) -> None:
     assert {"versions", "entry"} <= set(data)
     if "runtime" in data:  # a stopped runtime still held by the entry
         assert data["runtime"]["stopped"] is True
-        assert data["runtime"]["answer"] == "defer"
+        assert data["runtime"]["answer"] == "defer"  # stopped: VT's thresholds decide
+        assert data["runtime"]["command"] is None
+        assert data["runtime"]["control"]["status"] == "off"
+        assert data["runtime"]["control"]["state"] == "waiting"
     json_bytes(data)
 
 
@@ -525,7 +920,7 @@ async def test_home_assistants_download_holds_the_plugins_data_and_no_zone_title
     assert payload["issues"]  # Home Assistant lists the issue ...
     for title in (*TITLES.values(), "Zone Delta"):
         assert title not in body  # ... and nothing of the whole download names a zone
-    for entity_id in (BOILER, PICK, *(climate_entity(uid) for uid in TITLES)):
+    for entity_id in (*COMMAND_IDS, PICK, *(climate_entity(uid) for uid in TITLES)):
         assert entity_id not in body
 
 
@@ -538,20 +933,14 @@ async def test_home_assistants_download_holds_the_plugins_data_and_no_zone_title
 ISSUE_FIELDS = {"raised", "pending_s", "key", "shown", "ignored"}
 
 
-@pytest.fixture
-async def issue_site(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Any:
-    from tests.test_issues import IssueSite
-
-    freezer.move_to("2026-12-18 12:00:00+00:00")
-    harness = IssueSite(hass, freezer)
-    yield harness
-    harness.close()
+def ignore(site: Site, issue_id: str) -> None:
+    """The user ignores the repair in Settings."""
+    ir.async_ignore_issue(site.hass, DOMAIN, issue_id, True)
 
 
-async def test_a_running_entry_lists_its_repairs_with_their_state(issue_site: Any) -> None:
+async def test_a_running_entry_lists_its_repairs_with_their_state(site: Site) -> None:
     from custom_components.vtherm_fine_grained_demand.issues import VT_HOLD
 
-    site = issue_site
     await site.setup()  # no VT
     await site.advance(5 * 60, step=60)
     data = await diagnostics(site)
@@ -571,39 +960,209 @@ async def test_a_running_entry_lists_its_repairs_with_their_state(issue_site: An
     assert raised["shown"] is True
     assert raised["ignored"] is False
     assert raised["pending_s"] == 0.0
-    site.ignore("vt_missing")
+    ignore(site, "vt_missing")
     data = await diagnostics(site)
     assert data["issues"]["vt_missing"]["ignored"] is True
     assert data["issues"]["vt_missing"]["shown"] is True
     json_bytes(data)
 
 
-async def test_a_healthy_house_lists_no_repair_as_raised(issue_site: Any) -> None:
-    from tests.test_issues import healthy_house
-
-    site = await healthy_house(issue_site)
+async def test_a_healthy_house_lists_no_repair_as_raised(site: Site) -> None:
+    """VT asks the plugin, both commands are there: nothing is raised."""
+    site = await house(site)
+    await site.advance(300)
     data = await diagnostics(site)
+    assert data["runtime"]["control"]["state"] == "active"
     for issue_id, issue in data["issues"].items():
         assert set(issue) == ISSUE_FIELDS, issue_id
         assert issue["raised"] is not True, issue_id
         assert issue["shown"] is False, issue_id
 
 
-async def test_the_issues_section_names_no_zone_title_and_no_entity_id(
-    issue_site: Any, hass_storage: dict[str, Any]
+async def test_a_vt_that_cannot_ask_has_its_repair_raised_at_once_in_the_download(
+    site: Site,
 ) -> None:
-    from custom_components.vtherm_fine_grained_demand.issues import ZONE_ROGUE
-    from tests.test_issues import rogue_house
+    from custom_components.vtherm_fine_grained_demand.issues import CONTROL_HOLD
 
-    site = await rogue_house(issue_site, hass_storage)
-    title = site.view("z1").title
+    site.vt_without_decider()
+    site.add_zone("z1", on_percent=1.0)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
     data = await diagnostics(site)
-    issue = data["issues"][ZONE_ROGUE + "z1"]  # VT's entry id in the id, as the plan says
+    issue = data["issues"]["control_unsupported"]
+    assert set(issue) == ISSUE_FIELDS
     assert issue["raised"] is True
     assert issue["shown"] is True
-    assert issue["key"] == "zone_rogue"
+    assert issue["key"] == "control_unsupported"
+    assert CONTROL_HOLD.raise_s == 0.0
+    assert data["runtime"]["control"]["state"] == "unsupported"
+
+
+async def test_another_decider_has_its_repair_and_no_name_in_the_issues_section(site: Site) -> None:
+    """The placeholder of the repair is the other decider's name; the download holds no
+    placeholder, so the issues section names it nowhere."""
+    api = site.vt()
+    api.register_central_boiler_decider(OtherDecider(answer=None))
+    site.add_zone("z1", on_percent=1.0)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    data = await diagnostics(site)
+    issue = data["issues"]["control_taken"]
+    assert issue["raised"] is True
+    assert issue["shown"] is True
+    assert issue["key"] == "control_taken"
+    assert "OtherDecider" not in json.dumps(data["issues"])
+    assert "decider" not in {key for key, _ in walk(data["issues"])}
+
+
+async def test_the_issues_section_names_no_zone_title_and_no_entity_id(site: Site) -> None:
+    from custom_components.vtherm_fine_grained_demand.issues import ZONE_HOLD, ZONE_UNREADABLE
+
+    site = await house(site)
+    await site.advance(ZONE_HOLD.raise_s + 600, step=600)  # z3 has been silent for an hour
+    data = await diagnostics(site)
+    issue = data["issues"][ZONE_UNREADABLE + "z3"]  # VT's entry id in the id, as the plan says
+    assert issue["raised"] is True
+    assert issue["shown"] is True
+    assert issue["key"] == "zone_stale"
     text = json.dumps(data["issues"], default=str)
-    assert title not in text
-    for entity_id in (BOILER, climate_entity("z1"), "sensor.test_temp_z1"):
+    for title in (*TITLES.values(), "Zone Delta"):
+        assert title not in text
+    for entity_id in (*COMMAND_IDS, *(climate_entity(uid) for uid in TITLES)):
         assert entity_id not in text
     json_bytes(data)
+
+
+# --- the "Heat unavailable" sensor's section (plan K §5) -----------------------------------------
+
+
+def test_the_pumps_entity_id_is_redacted_wherever_it_occurs() -> None:
+    assert "pump_entity_id" in diagnostics_module.TO_REDACT
+    assert {"title", "entity_id", "boiler_entity_id"} <= diagnostics_module.TO_REDACT
+
+
+async def test_the_heat_section_stands_beside_the_runtime_and_the_snapshot(site: Site) -> None:
+    site = await house(site)
+    data = await diagnostics(site)
+    assert set(data) == TOP
+    assert set(data["heat"]) == HEAT_KEYS
+    assert data["heat"] == {
+        "unavailable": False,
+        "reason": HeatReason.BOILER_ON.value,
+        "pump": Pump.NOT_SET.value,
+        "boiler": True,
+        "off_for_s": None,
+    }
+    json_bytes(data)
+    json.dumps(data, allow_nan=False)
+
+
+async def test_the_heat_section_counts_the_seconds_since_the_boiler_stopped(site: Site) -> None:
+    site = await house(site)
+    idle_the_zone(site)
+    await until_the_boiler_stops(site)
+    await site.advance(60)
+    heat = (await diagnostics(site))["heat"]
+    assert heat["boiler"] is False
+    assert heat["unavailable"] is False
+    assert heat["reason"] == HeatReason.OVERRUN.value
+    assert isinstance(heat["off_for_s"], float)
+    assert 59.0 <= heat["off_for_s"] <= 61.0
+    await site.advance(HeatParams().overrun_s)
+    heat = (await diagnostics(site))["heat"]
+    assert heat["unavailable"] is True
+    assert heat["reason"] == HeatReason.MINUTES_OVER.value
+
+
+async def test_a_chosen_pump_is_shown_by_its_state_and_its_id_is_nowhere(site: Site) -> None:
+    site.hass.states.async_set(PUMP_ID, "on")
+    site = await house(site, options={"heat": {"pump_entity_id": PUMP_ID, "overrun_s": 600.0}})
+    data = await diagnostics(site)
+    assert data["heat"]["pump"] == Pump.RUNNING.value
+    assert data["settings"]["heat"] == {"overrun_s": 600.0, "pump_entity_id": REDACTED}
+    assert data["entry"]["options"]["heat"] == {"overrun_s": 600.0, "pump_entity_id": REDACTED}
+    text = json.dumps(data, default=str)
+    assert PUMP_ID not in text
+    assert "test_pump" not in text
+    assert "pump_entity_id" in {key for key, _ in walk(data)}  # the key is there, the value not
+
+
+async def test_a_stored_pump_that_cannot_be_used_is_named_and_not_shown(site: Site) -> None:
+    site = await house(site, options={"heat": {"pump_entity_id": "sensor.not_a_pump"}})
+    data = await diagnostics(site)
+    assert "heat.pump_entity_id" in data["settings_problems"]
+    assert data["settings"]["heat"]["pump_entity_id"] is None
+    assert data["heat"]["pump"] == Pump.NOT_SET.value
+    assert "not_a_pump" not in json.dumps(data, default=str)
+
+
+async def test_without_a_watch_the_heat_section_is_none_and_the_rest_is_there(
+    site: Site,
+) -> None:
+    with patch.object(HeatWatch, "async_start", side_effect=RuntimeError("cannot start")):
+        site = await house(site)
+    data = await diagnostics(site)
+    assert set(data) == TOP
+    assert data["heat"] is None
+    assert data["runtime"]["answer"] == Outcome.HEAT.value
+    json_bytes(data)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [math.nan, math.inf, -math.inf, 10**400],
+    ids=["nan", "inf", "minus-inf", "beyond-a-float"],
+)
+async def test_a_number_of_the_watch_that_is_no_finite_number_is_none_not_a_crash(
+    site: Site, bad: Any
+) -> None:
+    site = await house(site)
+    with patch.object(HeatWatch, "off_for_s", new_callable=PropertyMock, return_value=bad):
+        data = await diagnostics(site)
+    json_bytes(data)
+    json.dumps(data, allow_nan=False)
+    assert data["heat"]["off_for_s"] is None
+    assert set(data["heat"]) == HEAT_KEYS
+
+
+@pytest.mark.parametrize("name", ["unavailable", "reason", "pump", "boiler", "off_for_s"])
+async def test_a_watch_that_raises_leaves_the_download_whole(site: Site, name: str) -> None:
+    """Missing or wrong: whatever the watch does, the download is still made, JSON, with the other
+    sections as they are."""
+    site = await house(site)
+    with patch.object(
+        HeatWatch, name, new_callable=PropertyMock, side_effect=RuntimeError("broken")
+    ):
+        data = await diagnostics(site)
+    json_bytes(data)
+    assert data["heat"] is None or set(data["heat"]) == HEAT_KEYS
+    assert data["runtime"]["answer"] == Outcome.HEAT.value
+    assert set(data["snapshot"]) == SNAPSHOT_KEYS
+
+
+async def test_the_heat_section_of_an_entry_that_is_not_running_is_not_there(
+    hass: HomeAssistant,
+) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options={"heat": {"overrun_s": 600.0}})
+    entry.add_to_hass(hass)
+    data = await async_get_config_entry_diagnostics(hass, entry)
+    assert set(data) == BASE
+    assert "heat" not in data
+
+
+async def test_the_diagnostics_do_not_move_the_watch(site: Site) -> None:
+    site = await house(site)
+    idle_the_zone(site)
+    await until_the_boiler_stops(site)
+    await site.hass.async_block_till_done()  # the watch hears VT's question a turn later
+    first = (await diagnostics(site))["heat"]
+    again = (await diagnostics(site))["heat"]
+    assert again == first  # nothing moves with the clock: reading is not stepping
+    assert {key: first[key] for key in ("unavailable", "reason", "pump", "boiler")} == {
+        "unavailable": False,
+        "reason": HeatReason.OVERRUN.value,
+        "pump": Pump.NOT_SET.value,
+        "boiler": False,
+    }
