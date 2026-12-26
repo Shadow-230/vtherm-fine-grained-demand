@@ -287,7 +287,11 @@ VT release holds the extension point: until one does, VT's own thresholds decide
   burner starts 29 times on a cold day and 32 on a mild one, before 281 and 161; the coldest room
   0.42 and 0.43 °C short on average, before 0.74 and 0.89; the burner on with every valve shut for
   under 2 minutes a day. A 10-minute cycle hardly changes and a 30-minute one not at all: a longer
-  cycle is still the advice.
+  cycle is still the advice. A cycle under 5 minutes is judged as 5: the zone is held only above a
+  demand of 0.4. Known and accepted: a zone at a demand of 0.4 to 0.6 on such a cycle starts to
+  count only after a phase of higher demand, or when its relay is on at the first reading after a
+  restart, and then goes on counting; a relay VT cannot reach reads as off, so it is held for under
+  3 minutes too.
 - After the merge: P6, P7, then 0.1.0, which the owner releases.
 
 Before control, from the review of item D (item G0):

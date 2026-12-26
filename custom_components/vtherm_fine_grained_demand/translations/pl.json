@@ -67,7 +67,7 @@
           },
           "reached": {
             "name": "Kiedy strefa przestaje prosić",
-            "description": "Strefa, która już prosi o kocioł, prosi aż do nastawy, bez względu na powód. Gdy jej zawór się zamknie, jej głos od razu przestaje się liczyć.",
+            "description": "Strefa, która już prosi o kocioł, prosi aż do nastawy, bez względu na powód. Gdy jej zawór się zamknie, jej głos przestaje się liczyć; nie przerywa go tylko krótka przerwa przekaźnika.",
             "data": {
               "reached_k": "Uznaj nastawę za osiągniętą, gdy brakuje mniej niż"
             },
@@ -139,7 +139,7 @@
               "zone_persist_s": "Jak długo zmiana temperatury musi trwać"
             },
             "data_description": {
-              "opening_s": "Ile zawór ma być otwarty lub przekaźnik włączony, zanim strefa się liczy. **Strefa, której przekaźnik włącza się na krócej, nigdy nie wezwie kotła.** Przerwa przekaźnika krótsza niż ten czas nie przerywa liczenia strefy. Dodaje się do opóźnienia kotła w Versatile Thermostat.",
+              "opening_s": "Ile zawór ma być otwarty lub przekaźnik włączony, zanim strefa się liczy. **Strefa, której przekaźnik nigdy nie jest włączony tak długo, nie zacznie się liczyć.** Gdy już się liczy, krótsze przerwy przekaźnika tego nie zmieniają. Dodaje się do opóźnienia kotła w Versatile Thermostat.",
               "zone_persist_s": "Krótsze zmiany wtyczka pomija. Dłużej: spokojniejsza praca, ale wolniejsza reakcja."
             }
           }
@@ -147,7 +147,7 @@
       },
       "advanced_call": {
         "title": "Ile głosów uruchamia kocioł",
-        "description": "Zimna strefa ma jeden głos, trochę zimna pół, a zaznaczona w „Małe strefy” dwa razy tyle. Liczą się głosy stref z otwartym zaworem lub włączonym przekaźnikiem.",
+        "description": "Zimna strefa ma jeden głos, trochę zimna pół, a zaznaczona w „Małe strefy” dwa razy tyle. Liczą się głosy stref z otwartym zaworem lub pracującym przekaźnikiem.",
         "data": {
           "call_on": "Uruchom kocioł od",
           "call_off": "Grzej dalej powyżej"
@@ -602,7 +602,7 @@
           },
           "reached": {
             "name": "Kiedy strefa przestaje prosić",
-            "description": "Strefa, która już prosi o kocioł, prosi aż do nastawy, bez względu na powód. Gdy jej zawór się zamknie, jej głos od razu przestaje się liczyć.",
+            "description": "Strefa, która już prosi o kocioł, prosi aż do nastawy, bez względu na powód. Gdy jej zawór się zamknie, jej głos przestaje się liczyć; nie przerywa go tylko krótka przerwa przekaźnika.",
             "data": {
               "reached_k": "Uznaj nastawę za osiągniętą, gdy brakuje mniej niż"
             },
@@ -674,7 +674,7 @@
               "zone_persist_s": "Jak długo zmiana temperatury musi trwać"
             },
             "data_description": {
-              "opening_s": "Ile zawór ma być otwarty lub przekaźnik włączony, zanim strefa się liczy. **Strefa, której przekaźnik włącza się na krócej, nigdy nie wezwie kotła.** Przerwa przekaźnika krótsza niż ten czas nie przerywa liczenia strefy. Dodaje się do opóźnienia kotła w Versatile Thermostat.",
+              "opening_s": "Ile zawór ma być otwarty lub przekaźnik włączony, zanim strefa się liczy. **Strefa, której przekaźnik nigdy nie jest włączony tak długo, nie zacznie się liczyć.** Gdy już się liczy, krótsze przerwy przekaźnika tego nie zmieniają. Dodaje się do opóźnienia kotła w Versatile Thermostat.",
               "zone_persist_s": "Krótsze zmiany wtyczka pomija. Dłużej: spokojniejsza praca, ale wolniejsza reakcja."
             }
           }
@@ -682,7 +682,7 @@
       },
       "advanced_call": {
         "title": "Ile głosów uruchamia kocioł",
-        "description": "Zimna strefa ma jeden głos, trochę zimna pół, a zaznaczona w „Małe strefy” dwa razy tyle. Liczą się głosy stref z otwartym zaworem lub włączonym przekaźnikiem.",
+        "description": "Zimna strefa ma jeden głos, trochę zimna pół, a zaznaczona w „Małe strefy” dwa razy tyle. Liczą się głosy stref z otwartym zaworem lub pracującym przekaźnikiem.",
         "data": {
           "call_on": "Uruchom kocioł od",
           "call_off": "Grzej dalej powyżej"

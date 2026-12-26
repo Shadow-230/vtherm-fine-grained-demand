@@ -38,11 +38,16 @@ The opening never changes the request.
 **A short OFF phase.** A valve on a thermal actuator closes about as slowly as it opens (assumed),
 so a relay that goes off for a moment has not shut it. A zone that counts as open stays so while
 its emitter is reported closed, for less than ``opening_s`` and only where the OFF phase to expect,
-(1 − demand) × cycle, is shorter than that; the emitter active again, the opening goes on. Before,
+(1 − demand) × cycle, is shorter than that; the emitter active again, the opening goes on. A cycle
+under ``SHORT_OFF_CYCLE_S`` is taken as that long: there every OFF phase is short, however little
+the valve opens in between, so the demand alone tells (own rule). Before,
 on VT's default 5-minute cycle, each boiler run lasted the ON phase less ``opening_s``, 2 minutes
 at most (own rule, the simulator; the owner, 2026-12-26). Where a longer OFF phase is to come, the
 demand is 0, or the demand or the cycle is unknown, the zone is closed at once, and so it is where
-it had not counted yet.
+it had not counted yet; closed for ``opening_s`` or more, the next opening waits the whole delay. A
+zone counted at its first reading (below) is held the same way. The zone's input does not tell a
+relay from a valve, nor a relay that is off from one VT cannot reach, which VT reports as closed:
+all are held alike, for less than ``opening_s``.
 
 The power criterion counts the zone's demand
 (``power_demand``) only while it is ``power_short_on_k`` short of its setpoint, until it falls
@@ -80,8 +85,8 @@ their basis are in ``params``.
 open, but the opening's start is kept as long as the gap, from its first step to now, is shorter
 than both ``persist_s`` and ``OPENING_GAP_S`` (own rule): an emitter active again after a short
 gap goes on with its delay, the gap's time counted, or is open at once if it had served it. A
-longer gap clears the start, and so does an emitter reported closed, even in a zone otherwise
-unknown: the next opening waits the whole delay.
+longer gap clears the start, and so does an emitter reported closed, unless the zone is known and
+stays open through a short OFF phase: the next opening waits the whole delay.
 """
 
 from __future__ import annotations
@@ -100,6 +105,10 @@ CYCLE_MAX_S = 60000.0
 """VT's longest cycle, 1000 min."""
 OPENING_GAP_S = 120.0
 """A gap in the opening this long restarts it, however long ``persist_s`` is; a draft."""
+SHORT_OFF_CYCLE_S = 300.0
+"""The shortest cycle a short OFF phase is judged on: VT's default, the shortest simulated."""
+OFF_TOLERANCE_S = 1e-6
+"""An expected OFF phase this little under ``opening_s`` is not shorter: only rounding tells."""
 SHORTFALL_TOLERANCE_K = 1e-6
 """How far under a limit a shortfall still meets it: far above the rounding of a subtraction, far
 below what a sensor tells apart."""
@@ -353,7 +362,8 @@ def _stays_open(
     ``opening_s``, and only in an OFF phase to be shorter than that."""
     if demand is None or cycle is None or demand <= 0.0:
         return False
-    return now - since < params.opening_s and (1.0 - demand) * cycle < params.opening_s
+    expected = (1.0 - demand) * max(cycle, SHORT_OFF_CYCLE_S)
+    return now - since < params.opening_s and expected < params.opening_s - OFF_TOLERANCE_S
 
 
 def _unknown(state: ZoneState, closed: bool, params: ZoneParams, now: float) -> ZoneState:
@@ -546,6 +556,8 @@ def step_zone(state: ZoneState, given: ZoneInput, params: ZoneParams, now: objec
     if first_open:
         open_since, closed_since = clock - params.opening_s, None
     elif given.opening is True:
+        if closed_since is not None and clock - closed_since >= params.opening_s:
+            open_since = None  # closed too long between two readings: a new opening
         open_since, closed_since = _start(open_since, clock), None
     elif given.opening is False:
         # closed since the gap before it at the latest

@@ -115,7 +115,8 @@ repozytorium.
 braku ciepła trwającym przez czas oczekiwania albo gdy strefa jest bardzo zimna; połówkę przy
 umiarkowanym braku albo przy zapotrzebowaniu, które się utrzymuje. Cokolwiek ją zaczęło, kończy się,
 gdy strefa osiągnie nastawę. Otwarcie ocenia się osobno: prośba mówi „ta strefa potrzebuje ciepła”,
-otwarcie mówi „woda ma dokąd płynąć”.
+otwarcie mówi „woda ma dokąd płynąć”. Strefa, która liczy się jako otwarta, liczy się dalej przez
+przerwę przekaźnika krótszą niż jej opóźnienie otwarcia.
 
 **Decyzja domu.** `decide` dodaje głosy stref, które proszą i są otwarte, a obok nich moc otwartych
 stref, jeśli to kryterium jest włączone. Jedno i drugie ma poziom startu i poziom końca. Gdy żadna
@@ -279,7 +280,8 @@ w VT zostają.
 
 **Restart HA.** Nic nie czeka na wszystkie strefy: każda liczy się, gdy tylko zostanie odczytana.
 Zawór, który przy pierwszym odczycie jest już otwarty, liczy się jako otwarty od razu, bo nic nie
-mówi, od kiedy jest otwarty; każde późniejsze otwarcie czeka swoje opóźnienie.
+mówi, od kiedy jest otwarty; każde późniejsze otwarcie czeka swoje opóźnienie, chyba że
+następuje po krótkiej przerwie przekaźnika.
 
 **Przeładowanie VT.** VT przekazuje termostaty od nowa, a wtyczka dostaje nowe łącza. Potem prosi VT
 o ponowną decyzję.
