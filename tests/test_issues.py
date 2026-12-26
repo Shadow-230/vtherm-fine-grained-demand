@@ -45,7 +45,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from custom_components.vtherm_fine_grained_demand import async_unload_entry
 from custom_components.vtherm_fine_grained_demand import options as options_module
 from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
+from custom_components.vtherm_fine_grained_demand.const import DOMAIN, VT_REQUIRED
 from custom_components.vtherm_fine_grained_demand.core.house import Outcome, Role
 from custom_components.vtherm_fine_grained_demand.core.never import NeverCall
 from custom_components.vtherm_fine_grained_demand.core.params import (
@@ -663,6 +663,22 @@ async def test_vt_unsupported_needs_vt_loaded_and_an_answer_about_the_interface(
         assert cond.value is expected, (loaded, registration)
         assert cond.key is IssueKey.VT_UNSUPPORTED
         assert cond.hold == VT_HOLD
+
+
+@pytest.mark.parametrize(("version", "shown_as"), [("13.0.2", "13.0.2"), (None, "?")])
+async def test_the_repairs_of_an_older_vt_name_the_version_there_and_the_one_needed(
+    base: tuple[Snapshot, Settings], version: str | None, shown_as: str
+) -> None:
+    snapshot, settings = base
+    shown = with_central(snapshot, version=version)
+    found = conds(shown, settings, control=view_of(DeciderStatus.UNSUPPORTED))
+    for key in ("vt_unsupported", "control_unsupported"):
+        assert found[key].placeholders == {"required": VT_REQUIRED, "version": shown_as}, key
+    assert found["vt_missing"].placeholders == {"required": VT_REQUIRED}
+    # with no snapshot the repair about VT's control still stands, its version unknown
+    alone = conds(None, settings, control=view_of(DeciderStatus.UNSUPPORTED))["control_unsupported"]
+    assert alone.value is True
+    assert alone.placeholders == {"required": VT_REQUIRED, "version": "?"}
 
 
 async def test_the_repairs_of_the_older_build_are_no_longer_conditions(
@@ -2088,6 +2104,7 @@ async def test_a_vt_that_cannot_ask_a_plugin_is_a_repair_at_once(
     assert issue.is_persistent is False
     assert issue.config_entry_id == site.entry.entry_id  # type: ignore[union-attr]
     assert not entity_ids_in(issue)
+    assert issue.translation_placeholders == {"required": VT_REQUIRED, "version": "?"}
     assert "control_taken" not in site.issues()
 
 

@@ -36,7 +36,9 @@ from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.loader import async_get_loaded_integration
 
+from .const import VT_REQUIRED
 from .zones import entry_infos, links, stored_api
 
 if TYPE_CHECKING:
@@ -277,6 +279,17 @@ def _vt_loaded(hass: HomeAssistant) -> bool:
         return False
 
 
+def vt_version(hass: HomeAssistant) -> str | None:
+    """VT's version as Home Assistant's loader knows it; None when the loader has not read VT, or
+    VT has none."""
+    try:
+        version = async_get_loaded_integration(hass, VT_DOMAIN).version
+    except Exception:
+        _LOGGER.debug("Could not read VT's version", exc_info=True)
+        return None
+    return str(version) if version is not None else None
+
+
 class DeciderRegistration:
     """Registers the decider with the API VT stored, and again with a new one VT stores."""
 
@@ -290,6 +303,8 @@ class DeciderRegistration:
         """Removes our registration from ``_api``; None while not registered, or when the API gave
         no function for it."""
         self._unsupported = False
+        self._old_api: object | None = None
+        """The API the log has already called too old."""
         self._taken = False
         """Another decider was there: kept until ``stop``, also when it goes."""
         self._taken_by: str | None = None
@@ -323,16 +338,28 @@ class DeciderRegistration:
             self._status = DeciderStatus.REFUSED
         return self._status
 
+    def _too_old(self, api: object) -> DeciderStatus:
+        """This VT cannot ask a plugin: said in the log once for each API object."""
+        if api is not self._old_api:
+            self._old_api = api
+            _LOGGER.warning(
+                "Versatile Thermostat %s cannot ask a plugin about the boiler: its own thresholds "
+                "decide. The plugin needs Versatile Thermostat %s or newer",
+                vt_version(self._hass) or "(version unknown)",
+                VT_REQUIRED,
+            )
+        return DeciderStatus.UNSUPPORTED
+
     def _check(self) -> DeciderStatus:
         api = stored_api(self._hass) if _vt_loaded(self._hass) else None
         if api is None:
             return DeciderStatus.WAITING
         errors = _decider_errors()
         if errors is None:  # a library without the decider: none of its methods is touched
-            return DeciderStatus.UNSUPPORTED
+            return self._too_old(api)
         register = _method(api, "register_central_boiler_decider")
         if register is None:
-            return DeciderStatus.UNSUPPORTED
+            return self._too_old(api)
         if api is not self._api:
             # recheck: VT 88cda8f, M8 (VT's API object survives VT's own reload)
             self._unregister()
@@ -349,9 +376,8 @@ class DeciderRegistration:
         try:
             remove = register(self._decider)
         except errors.not_supported:
-            _LOGGER.debug("This version of Versatile Thermostat cannot ask a plugin")
             self._unsupported = True
-            return DeciderStatus.UNSUPPORTED
+            return self._too_old(api)
         except errors.already_registered:
             self._taken, self._taken_by = True, _registered_name(api)
             _LOGGER.debug("Versatile Thermostat has another decider: %s", self._taken_by)
@@ -448,6 +474,8 @@ class VtCentral:
     boiler: VtBoiler
     count_threshold: float | None
     power_threshold: float | None
+    version: str | None = None
+    """The loaded VT's version, for the texts; None while it cannot be read."""
 
 
 def _finite(value: object) -> float | None:
@@ -533,6 +561,7 @@ def read_central(hass: HomeAssistant) -> VtCentral:
         boiler=boiler,
         count_threshold=_number(hass, _number_id(hass, COUNT_THRESHOLD_UNIQUE_ID)),
         power_threshold=_number(hass, _number_id(hass, POWER_THRESHOLD_UNIQUE_ID)),
+        version=vt_version(hass),
     )
 
 

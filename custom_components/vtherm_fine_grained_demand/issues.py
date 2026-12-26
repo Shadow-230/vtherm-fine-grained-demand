@@ -38,7 +38,7 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
-from .const import DOMAIN
+from .const import DOMAIN, VT_REQUIRED
 from .core.never import NeverCall
 from .core.params import NO_SAFETY_DELAY_S
 from .core.persist import Hold, HoldState, step_hold
@@ -295,15 +295,27 @@ def _house(
     taken: Mapping[str, str] = MappingProxyType(
         {"decider": _decider_name(control.other if control is not None else None)}
     )
+    version = central.version if central is not None else None
+    versions: Mapping[str, str] = MappingProxyType(
+        {"version": version or "?", "required": VT_REQUIRED}
+    )
+    required: Mapping[str, str] = MappingProxyType({"required": VT_REQUIRED})
     empty: Mapping[str, str] = MappingProxyType({})
     return [
-        Condition(IssueKey.VT_MISSING.value, IssueKey.VT_MISSING, vt_missing, VT_HOLD),
-        Condition(IssueKey.VT_UNSUPPORTED.value, IssueKey.VT_UNSUPPORTED, vt_unsupported, VT_HOLD),
+        Condition(IssueKey.VT_MISSING.value, IssueKey.VT_MISSING, vt_missing, VT_HOLD, required),
+        Condition(
+            IssueKey.VT_UNSUPPORTED.value,
+            IssueKey.VT_UNSUPPORTED,
+            vt_unsupported,
+            VT_HOLD,
+            versions,
+        ),
         Condition(
             IssueKey.CONTROL_UNSUPPORTED.value,
             IssueKey.CONTROL_UNSUPPORTED,
             unsupported,
             unsupported_hold,
+            versions,
         ),
         Condition(
             IssueKey.CONTROL_TAKEN.value,

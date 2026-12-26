@@ -6160,6 +6160,21 @@ def test_cli_compare_upstream_each_newer_release_runs_its_warning(
     ) == {"false"}
 
 
+def test_cli_compare_upstream_a_release_older_than_the_pin_runs_no_vt_warning(
+    ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """GitHub's newest release is VT 13.0.2 while the pinned 13.1.0 is a pre-release: no run against
+    it, however the comparison was started; the other warnings are untouched."""
+    real = pins_of_the_repository()
+    assert ci.VT_OLDER_THAN_THE_PIN != real["versatile_thermostat"]
+    older = {**{k: real[k] for k in NEWEST_KEYS}, "versatile_thermostat": ci.VT_OLDER_THAN_THE_PIN}
+    by_hand = upstream_values(cli(ci, capsys, upstream_argv(tmp_path, newest=older)))
+    assert set(by_hand.values()) == {"false"}
+    for how in ({"mode": "always"}, {"event": "schedule", "base": "main"}):
+        got = upstream_values(cli(ci, capsys, upstream_argv(tmp_path, newest=older, **how)))
+        assert got == {"vtherm_api": "true", "vt": "false", "dashboard_sdk": "true"}
+
+
 def test_cli_compare_upstream_a_vendor_call_over_two_lines_runs_the_vt_warning(
     ci: Any, capsys: pytest.CaptureFixture[str], env: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
