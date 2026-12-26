@@ -241,8 +241,8 @@ At zero the zone counts as soon as its valve opens or its relay switches on.
 A zone with a relay on a short VT cycle needs care. VT's default cycle is short, so the relay may
 never stay on for the whole time, and the zone then never starts the boiler and may stay cool. The
 rule means this: a zone whose valve is closed cannot take the heat, so it is reported, not served.
-The cure is in VT: for gas or oil central heating, VT's own guide advises a cycle of 30 to 60 minutes.
-For the repair to go, one "on" phase must last about twice the time for the valve to open, so a zone
+The cure is in VT: for gas or oil central heating, VT's own guide advises a cycle of 30 to 60 minutes. The
+zone then reacts more slowly. For the repair to go, one "on" phase must last about twice the time for the valve to open, so a zone
 that needs little heat may need the longer of these cycles.
 
 **Two delays add up.** VT has a delay of its own before it starts the boiler (the activation delay in
@@ -364,7 +364,7 @@ boiler off that warms nothing. Mind this where frost can reach the house.
 
 **Why VT's thresholds should not both be off.** They are the only heating there is while the
 plugin does not work, also after you disable or remove it. Both off means no heat at all. The
-repair "Versatile Thermostat's thresholds are both off" has a button: after you confirm, the
+repair "Versatile Thermostat's thresholds are both off" can put it right: after you confirm, the
 plugin sets the number of active devices to one and checks that VT took it. It never touches a
 threshold that is already on, and when it cannot read the thresholds it changes nothing and
 says so. It is the plugin's only write to VT. You can also set a threshold in VT yourself.
@@ -405,8 +405,8 @@ every zone would look broken for the same reason.
 - "The boiler's start delays add up": VT's activation delay and the plugin's time for the valve to
   open are both above zero ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)). Set
   VT's delay to 0, or ignore the repair if you want both.
-- "Versatile Thermostat's thresholds are both off": see [Safety](#6-safety-who-decides-when). Its button
-  "Set the number of active devices" sets it to one after you confirm.
+- "Versatile Thermostat's thresholds are both off": see [Safety](#6-safety-who-decides-when). Open the
+  repair and confirm "Set the number of active devices": the number is then one.
 - "Versatile Thermostat's central boiler counts no zone": tick the central boiler in the
   thermostats that heat from the boiler.
 
@@ -496,7 +496,8 @@ and a zone called "Zone A". Check the ids in your own Home Assistant.
 **Heat call** (`binary_sensor.vtherm_fine_grained_demand_heat_call`). The plugin's answer to VT:
 "Heat" or "No heat". It shows unknown when the plugin has no answer it can trust, and VT's
 thresholds decide then. It is what VT gets when it asks, not a signal for your automations to switch
-the boiler by. The attributes say why:
+the boiler by. While "Control" says that VT cannot ask the plugin, or that another plugin decides, it
+shows only what the plugin would answer. The attributes say why:
 
 - "Answer": "Heat", "No heat" or "Versatile Thermostat's thresholds decide".
 - "Why": the reason, in words. For example "Zones ask for heat", "Zones ask, but too weakly to
@@ -604,8 +605,8 @@ is found, its central boiler, whether VT asks the plugin, its thresholds and the
 **"Level of detail"**: "Simple" shows the main settings, "Advanced" shows all. It changes only what
 you see, never how the plugin decides. If you change advanced settings and go back to "Simple", they
 stay active although hidden; the menu then shows "General (some hidden advanced settings are
-active)". **"Restore advanced settings to their defaults"** undoes them all. Risk: the changes you
-made there are lost.
+active)". **"Restore advanced settings to their defaults"** undoes them all, with the power values and
+the zones ticked in "Small zones". Risk: the changes you made there are lost.
 
 ### 12.2 When to heat
 
@@ -616,8 +617,8 @@ made there are lost.
 | "Take the setpoint as reached once it is short by less than" (advanced level) | Where a zone that asks stops asking; 0 means exactly at the setpoint | Too small: the boiler may run longer. Too large: zones end a little cool |
 
 The first two work together. A zone 2 °C or more below its setpoint waits only 2 minutes. If VT's
-window detection misses an open window, the falling temperature can make the zone ask after about
-3 minutes, so keep VT's window detection on.
+window detection misses an open window, the falling temperature makes the zone ask like any cold zone,
+so keep VT's window detection on.
 
 ### 12.3 Advanced
 

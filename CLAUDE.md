@@ -27,10 +27,11 @@ Each topic lives only in its file; do not copy it here.
   sub-agent's task names them too.
 - **One board**, `docs/en/development/plan.md` with its Polish twin: done, in work, to do. The pull
   request that opens or finishes an item changes its row; the plans keep only their ✅ marks.
-- **Documentation in Smart Boiler's standard** (the owner, 2026-12-26): the README pair and the user
-  guide keep its sections, order and level of detail, compared with its newest files; short sentences
-  and common words; the README and the guide describe the target version 0.1 (the plugin
-  decides; there is no observing mode), the state of the work stands only on the board.
+- **The documentation's standard** (the owner, 2026-12-26): the README pair and the user guide keep
+  their sections, order and level of detail; short sentences and common words. They describe the
+  target version 0.1 (the plugin decides; there is no observing mode); the state of the work stands
+  only on the board. Smart Boiler is named there, and in pull requests, only where the two plugins
+  work together, never as the pattern.
 
 ### Language and replies
 

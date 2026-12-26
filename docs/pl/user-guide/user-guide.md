@@ -217,8 +217,8 @@ gościnny, z którego nikt nie korzysta, gabinet używany o stałych porach.
 - **Nic się nie przeładowuje.** Przełącznik zachowuje ustawienie po restartach i po tym, jak
   strefa zostanie odznaczona i znów zaznaczona w VT. Ustawienie jest zapisane w opcjach wtyczki.
 - **Nie robi nic, gdy decydują progi VT** (starszy VT, wyłączona wtyczka). Progi VT go nie znają i
-  liczą strefę tak, jak mówi zaznaczenie w VT. Rosną wtedy minuty „Reguła VT mówiła grzać, a
-  wtyczka nie”.
+  liczą strefę tak, jak mówi zaznaczenie w VT. Rosną wtedy minuty licznika „Czas, gdy reguła Versatile
+  Thermostat mówiła grzać, a wtyczka nie”.
 - **To encja konfiguracyjna.** „Wyłącz wszystko w tym obszarze”, skierowane na obszar, piętro albo
   urządzenie, jej nie rusza, więc ogrzewanie pokoju nie zatrzyma się przypadkiem. Usługa, która
   wymienia encję, ją obejmuje, podobnie jak `entity_id: all`, więc uważaj z tym ostatnim.
@@ -244,7 +244,8 @@ Strefa z przekaźnikiem na krótkim cyklu VT wymaga uwagi. Domyślny cykl VT jes
 może nigdy nie być włączony przez cały ten czas, a strefa nigdy wtedy nie uruchomi kotła i może
 pozostać chłodna. Taki jest sens tej reguły: strefa z zamkniętym zaworem nie odbierze ciepła, więc
 jest zgłaszana, a kocioł dla niej nie grzeje. Rozwiązanie jest w VT: dla ogrzewania gazowego lub
-olejowego poradnik VT zaleca cykl 30–60 minut. Żeby naprawa zniknęła, jedna faza „włączony” musi trwać
+olejowego poradnik VT zaleca cykl 30–60 minut.
+Strefa reaguje wtedy wolniej. Żeby naprawa zniknęła, jedna faza „włączony” musi trwać
 około dwa razy dłużej niż czas na otwarcie zaworu, więc strefa, która potrzebuje mało ciepła, może
 wymagać dłuższego z tych cykli.
 
@@ -367,7 +368,7 @@ zawory, ale bez kotła to niczego nie ogrzeje. Pamiętaj o tym tam, gdzie do dom
 
 **Dlaczego progi VT nie powinny być oba wyłączone.** To jedyne ogrzewanie, jakie jest, gdy wtyczka
 nie działa, także po jej wyłączeniu lub usunięciu. Oba wyłączone to brak grzania w ogóle. Naprawa
-„Oba progi Versatile Thermostat są wyłączone” ma przycisk: po potwierdzeniu wtyczka ustawia liczbę
+„Oba progi Versatile Thermostat są wyłączone” może to naprawić: po potwierdzeniu wtyczka ustawia liczbę
 aktywnych urządzeń na jeden i sprawdza, czy VT to przyjął. Nigdy nie rusza progu, który jest już
 włączony, a gdy nie może odczytać progów, niczego nie zmienia i mówi o tym. To jedyny zapis
 wtyczki do VT. Możesz też sam ustawić próg w VT.
@@ -409,8 +410,8 @@ samej przyczyny.
 - „Opóźnienia startu kotła się sumują”: opóźnienie aktywacji w VT i czas wtyczki na otwarcie zaworu są
   oba większe od zera ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)). Ustaw opóźnienie w
   VT na 0 albo zignoruj naprawę, jeśli chcesz obu.
-- „Oba progi Versatile Thermostat są wyłączone”: patrz [Bezpieczeństwo](#6-bezpieczeństwo-kto-kiedy-decyduje). Jej
-  przycisk „Ustaw liczbę aktywnych urządzeń” ustawia ją na jeden po potwierdzeniu.
+- „Oba progi Versatile Thermostat są wyłączone”: patrz [Bezpieczeństwo](#6-bezpieczeństwo-kto-kiedy-decyduje). Otwórz
+  naprawę i potwierdź „Ustaw liczbę aktywnych urządzeń”: liczba będzie wtedy równa jeden.
 - „Kocioł centralny Versatile Thermostat nie liczy żadnej strefy”: zaznacz kocioł centralny w
   termostatach, które grzeją z kotła.
 
@@ -445,7 +446,7 @@ Dopóki trwa któraś z tych czterech, wtyczka pomija strefę w wezwaniu kotła.
 ### 7.1 Strefa, która ciągle prosi
 
 Ta naprawa mówi, że strefa ciągle prosi o więcej ciepła, niż dostaje: jej regulator chciał pełnej mocy
-przez ponad 70 % czasu pracy strefy, w ciągu co najmniej 40 godzin. Możliwe przyczyny: nastawa za
+przez ponad 70 % czasu pracy strefy, po co najmniej 40 godzinach pracy. Możliwe przyczyny: nastawa za
 wysoka dla strefy, za mały grzejnik, zawór, który się nie otwiera (zablokowany w pozycji zamkniętej,
 uszkodzony siłownik), czujnik w zimnym lub przewiewnym miejscu. Decyzja wtyczki się nie zmienia.
 
@@ -502,7 +503,9 @@ wtyczki i strefy o nazwie „Salon”. Sprawdź identyfikatory w swoim Home Assi
 **Wezwanie do grzania** (`binary_sensor.vtherm_fine_grained_demand_wezwanie_do_grzania`). Odpowiedź
 wtyczki dla VT: „Grzać” albo „Nie grzać”. Pokazuje stan nieznany, gdy wtyczka nie ma odpowiedzi,
 której można zaufać, i wtedy decydują progi VT. To jest to, co VT dostaje, gdy pyta; nie sygnał dla
-Twoich automatyzacji, by według niego przełączały kocioł. Atrybuty mówią, dlaczego:
+Twoich automatyzacji, by według niego przełączały kocioł. Gdy „Sterowanie” mówi, że VT nie umie
+zapytać wtyczki albo że decyduje inna, pokazuje tylko to, co wtyczka by odpowiedziała. Atrybuty mówią,
+dlaczego:
 
 - „Odpowiedź wtyczki”: „Grzać”, „Nie grzać” albo „Decydują progi Versatile Thermostat”.
 - „Dlaczego”: powód, słowami. Na przykład „Strefy proszą o ciepło”, „Strefy proszą o ciepło, ale za
@@ -617,7 +620,8 @@ jego kocioł centralny, czy VT pyta wtyczkę, jego progi i liczone strefy.
 Zmienia tylko to, co widzisz, nigdy sposób, w jaki wtyczka decyduje. Jeśli zmienisz ustawienia
 zaawansowane i wrócisz do poziomu „Prosty”, działają dalej, choć ukryte; menu pokazuje wtedy „Ogólne
 (działają ukryte ustawienia zaawansowane)”. **„Przywróć ustawienia zaawansowane do domyślnych”** cofa je
-wszystkie. Ryzyko: Twoje zmiany w nich przepadają.
+wszystkie, także wartości mocy i strefy zaznaczone w „Małe strefy”. Ryzyko: Twoje zmiany w nich
+przepadają.
 
 ### 12.2 Kiedy grzać
 
@@ -628,8 +632,8 @@ wszystkie. Ryzyko: Twoje zmiany w nich przepadają.
 | „Uznaj nastawę za osiągniętą, gdy brakuje mniej niż” (poziom zaawansowany) | Kiedy strefa, która prosi, przestaje; 0 znaczy dokładnie na nastawie | Za mała: kocioł może pracować dłużej. Za duża: strefy kończą trochę chłodne |
 
 Pierwsze dwa działają razem. Strefa, której brakuje 2 °C lub więcej, czeka tylko 2 minuty. Jeśli
-wykrywanie okna w VT przeoczy otwarte okno, spadająca temperatura może sprawić, że strefa poprosi po
-około 3 minutach, więc zostaw wykrywanie okna w VT włączone.
+wykrywanie okna w VT przeoczy otwarte okno, spadająca temperatura sprawi, że strefa poprosi jak każda
+zimna strefa, więc zostaw wykrywanie okna w VT włączone.
 
 ### 12.3 Zaawansowane
 

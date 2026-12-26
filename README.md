@@ -183,8 +183,7 @@ on the [`qas`][qas] branch.
 
 # Status
 
-Version 0.1 is in development; there is no release yet. What is done, in work and to do, item by item,
-is on one board: the [development plan][plan].
+Version 0.1 is in development. What is done, in work and to do, item by item, is on one board: the [development plan][plan].
 
 What changes, item by item: [CHANGELOG.md](CHANGELOG.md). Every release will be on the
 [releases page][releases].

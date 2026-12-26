@@ -184,7 +184,7 @@ Gałąź `main` zawiera kod gotowy do wydania i te dokumenty; rozwijany kod jest
 
 # Stan
 
-Wersja 0.1 jest w budowie; nie ma jeszcze żadnego wydania. Co jest zrobione, w pracy i do zrobienia,
+Wersja 0.1 jest w budowie. Co jest zrobione, w pracy i do zrobienia,
 pozycja po pozycji, pokazuje jedna tablica: [plan rozwoju][plan].
 
 Co się zmienia, pozycja po pozycji: [CHANGELOG.md](CHANGELOG.md). Każde wydanie będzie na
