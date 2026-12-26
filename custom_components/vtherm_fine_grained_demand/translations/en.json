@@ -441,7 +441,7 @@
   "issues": {
     "vt_missing": {
       "title": "Versatile Thermostat not found",
-      "description": "The plugin works with Versatile Thermostat's zones and central boiler, and Versatile Thermostat is not loaded. Install or enable version 13.1.0 or newer; the plugin waits for it."
+      "description": "The plugin works with Versatile Thermostat's zones and central boiler, and Versatile Thermostat is not loaded. Install or enable version {required} or newer; the plugin waits for it."
     },
     "vt_unsupported": {
       "title": "Versatile Thermostat does not let the plugin read its zones",
@@ -449,7 +449,7 @@
     },
     "control_unsupported": {
       "title": "Versatile Thermostat does not follow the plugin",
-      "description": "The plugin needs Versatile Thermostat {required} or newer; you have {version}. An older one cannot ask the plugin about the boiler, so Versatile Thermostat's own thresholds decide. Update Versatile Thermostat and restart Home Assistant: the plugin then decides at once. If yours is already {required} or newer, it refused the plugin: see the log."
+      "description": "The plugin needs Versatile Thermostat {required} or newer; you have {version}. An older one cannot ask the plugin about the boiler, so Versatile Thermostat's own thresholds decide. Update Versatile Thermostat and restart Home Assistant: the plugin then decides about the boiler at once. If yours is already {required} or newer, it refused the plugin: see the log."
     },
     "control_taken": {
       "title": "Another plugin already decides about the boiler",

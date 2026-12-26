@@ -1,16 +1,18 @@
-"""The plugin beside the real VT (13.0.2, from ``vendor/``) on a real Home Assistant.
+"""The plugin beside the real VT (13.1.0, from ``vendor/``) on a real Home Assistant.
 
-Written from plan-0.1 item G (§9 "4 with the real VT 13.0.2"), not from the code. The set-up is the
+Written from plan-0.1 item G (§9), not from the code; for VT 13.1.0 from D-8. The set-up is the
 test's own: VT's central configuration with its central boiler on (commands on a test
 ``input_boolean``), two over_switch proportional thermostats on test ``input_boolean`` switches,
 temperature sensors set through the state machine; one thermostat counted by VT's central boiler,
 one not. Generic names only.
 
-VT 13.0.2 has no decider (F10, F18: the extension point is in no release yet): a registration
-raises ``NotSupported``, so the plugin's decider is UNSUPPORTED and VT's own thresholds decide. What
-is checked: that, VT's boiler does exactly what it does without the plugin; that the plugin still
-works out its answer from what VT's API offers (the entities show it); that it sends VT nothing;
-the plugin's one write, the thresholds' button, against VT's own number.
+VT 13.1.0 asks the plugin: its boiler follows the plugin's answer, through VT's own delay and
+commands, and VT's reloads; without the plugin its thresholds decide. An older VT (``older_vt``: the
+same VT without the one method by which the library knows that it can ask, as 13.0.2 is) raises
+``NotSupported``: the plugin's decider is UNSUPPORTED, VT's boiler does exactly what it does without
+the plugin, and the plugin still works out its answer from what VT's API offers (the entities show
+it). Also: that the plugin sends VT nothing; its one write, the thresholds' button, against VT's own
+number.
 
 The plugin is run here as its runtime, not as a Home Assistant entry: the entry's repairs and
 entities (items 5 and 6) are not part of this item, and their tests beside the real VT belong with
@@ -44,7 +46,7 @@ from pytest_homeassistant.common import (
 )
 
 from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
+from custom_components.vtherm_fine_grained_demand.const import DOMAIN, VT_REQUIRED
 from custom_components.vtherm_fine_grained_demand.core.answer import ANSWER_MAX_AGE_S
 from custom_components.vtherm_fine_grained_demand.core.heat import HeatReason, Pump
 from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome
@@ -162,6 +164,14 @@ def _fresh_vt_api_class() -> Any:
     reset_vtherm_api_class()
     yield
     reset_vtherm_api_class()
+
+
+@pytest.fixture
+def older_vt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """VT as it was up to 13.0.2: nothing in it says that it can ask a plugin about the boiler."""
+    from custom_components.versatile_thermostat.vtherm_central_api import VersatileThermostatAPI
+
+    monkeypatch.delattr(VersatileThermostatAPI, "_get_central_boiler_runtime")
 
 
 class World:
@@ -370,7 +380,7 @@ async def test_the_plugin_set_up_before_vt_waits_and_registers_when_vt_loads(
     assert world.snap.registration is Registration.REGISTERED
     assert world.api.list_feature_managers() == [MANAGER_NAME]
     assert sorted(links(world.hass)) == [ZONE_A, ZONE_B]
-    assert runtime.control.status is DeciderStatus.UNSUPPORTED  # VT 13.0.2 has no decider
+    assert runtime.control.status is DeciderStatus.REGISTERED
 
 
 async def test_thermostats_added_to_vt_after_the_plugin_are_linked(world: World) -> None:
@@ -507,11 +517,127 @@ async def test_no_heat_when_vt_asks_for_none(world: World) -> None:
     )
 
 
-# --- VT 13.0.2 cannot ask: the decider is unsupported, VT decides as ever --------------------
+# --- VT 13.1.0 asks the plugin: its boiler follows the plugin's answer ------------------------
 
 
-async def test_vt_13_0_2_has_no_decider_so_the_plugin_is_unsupported_and_works_all_the_same(
-    world: World, caplog: pytest.LogCaptureFixture
+async def test_vts_boiler_follows_the_plugin_and_not_the_thresholds(world: World) -> None:
+    await world.vt_house()
+    runtime = await world.plugin()
+    watch = world.watch()
+    await world.advance(60)
+    assert runtime.control.status is DeciderStatus.REGISTERED
+    assert runtime.control.state is runtime_module.ControlState.ACTIVE
+    await world.heat(ZONE_A, 30.0)
+    await world.advance(150)
+    # the threshold is met since the relay went on; the plugin waits for the valve to open
+    asked = runtime.control.asked
+    assert asked is not None
+    assert (asked.thresholds, asked.answer) == (True, False)
+    assert world.state(BOILER) == "off"
+    await world.advance(60)
+    assert runtime.command is True
+    assert world.state(BOILER) == "on"
+    assert world.state(BOILER_SENSOR) == "on"
+    assert watch.unavailable is False
+    # the zone far above its setpoint asks nothing: the call ends, and VT switches the boiler off
+    world.temp(ZONE_A, "31.0")
+    await world.advance(600)
+    assert runtime.command is False
+    assert world.state(BOILER) == "off"
+    assert world.state(BOILER_SENSOR) == "off"
+    assert runtime.failed is False
+
+
+async def test_a_zone_vt_does_not_count_never_starts_its_boiler(world: World) -> None:
+    await world.vt_house()
+    await world.plugin()
+    await world.advance(60)
+    await world.heat(ZONE_B, 30.0)
+    await world.advance(600)
+    assert world.state("input_boolean.test_zone_b_switch") == "on"
+    assert world.runtime.command is False
+    assert world.state(BOILER) == "off"
+
+
+async def test_the_plugin_stopped_vts_thresholds_decide_at_once(world: World) -> None:
+    await world.vt_house()
+    runtime = await world.plugin()
+    await world.advance(60)
+    await world.heat(ZONE_A, 30.0)
+    await world.advance(60)
+    assert world.state(BOILER) == "off"  # the plugin's answer: not open long enough yet
+    await runtime.async_stop()
+    assert world.api.get_central_boiler_decider() is None
+    await world.advance(60)
+    assert world.state(BOILER) == "on"  # VT's own rule: one zone on, threshold one
+
+
+@pytest.mark.parametrize("whole", [False, True], ids=["central_configuration", "all_of_vt"])
+async def test_a_reload_of_vt_does_not_switch_a_boiler_that_heats(
+    world: World, whole: bool
+) -> None:
+    await world.vt_house()
+    runtime = await world.plugin()
+    await world.heat(ZONE_A, 30.0)
+    await world.advance(300)
+    assert world.state(BOILER) == "on"
+    decider = world.api.get_central_boiler_decider()
+    recorder = Recorder(world)
+    if whole:
+        await world.reload_vt()
+    else:
+        assert await world.hass.config_entries.async_reload(world.entries[CENTRAL].entry_id)
+        await world.hass.async_block_till_done()
+    await world.advance(420)
+    trace = recorder.stop()
+    assert [state for _, state in boiler_states(trace) if state != "on"] == []
+    assert world.state(BOILER) == "on"
+    assert world.api.get_central_boiler_decider() is decider
+    assert runtime.control.status is DeciderStatus.REGISTERED
+    assert runtime.control.state is runtime_module.ControlState.ACTIVE
+
+
+async def test_vts_activation_delay_runs_after_the_plugins_answer(world: World) -> None:
+    await world.vt()
+    await world.add(CENTRAL, {**central_data(), "central_boiler_activation_delay_sec": 90})
+    await world.add(ZONE_A, zone_data("zone_a", True))
+    await world.call("number", "set_value", entity_id=THRESHOLD, value=1)
+    runtime = await world.plugin()
+    await world.advance(60)
+    await world.heat(ZONE_A, 30.0)
+    while runtime.command is not True:
+        assert world.state(BOILER) == "off"
+        await world.advance(30)
+    assert world.state(BOILER) == "off"  # answered heat; VT's delay runs
+    await world.advance(60)
+    assert world.state(BOILER) == "off"
+    await world.advance(60)
+    assert world.state(BOILER) == "on"
+
+
+async def test_a_call_that_ends_within_vts_delay_never_starts_the_boiler(world: World) -> None:
+    """VT asks again at the end of its delay: the plugin's "no heat" by then stands."""
+    await world.vt()
+    await world.add(CENTRAL, {**central_data(), "central_boiler_activation_delay_sec": 300})
+    await world.add(ZONE_A, zone_data("zone_a", True))
+    await world.call("number", "set_value", entity_id=THRESHOLD, value=1)
+    runtime = await world.plugin()
+    await world.advance(60)
+    recorder = Recorder(world)
+    await world.heat(ZONE_A, 30.0)
+    while runtime.command is not True:
+        await world.advance(30)
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="off")
+    await world.advance(600)
+    assert runtime.command is False
+    assert [state for _, state in boiler_states(recorder.stop()) if state == "on"] == []
+
+
+# --- an older VT cannot ask: the decider is unsupported, VT decides as ever ------------------
+
+
+async def test_an_older_vt_has_no_decider_so_the_plugin_is_unsupported_and_works_all_the_same(
+    older_vt: None, world: World, caplog: pytest.LogCaptureFixture
 ) -> None:
     await world.vt_house()
     await world.heat(ZONE_A, 30.0)
@@ -533,9 +659,15 @@ async def test_vt_13_0_2_has_no_decider_so_the_plugin_is_unsupported_and_works_a
     assert runtime.failed is False
     bad = [r for r in caplog.records if r.name.startswith(LOGGER) and r.levelno >= logging.ERROR]
     assert bad == []
+    # the log says it once, with the version needed
+    said = [
+        r for r in caplog.records if r.name.startswith(LOGGER) and VT_REQUIRED in r.getMessage()
+    ]
+    assert [r.levelno for r in said] == [logging.WARNING]
 
 
-async def test_vt_keeps_deciding_by_its_thresholds_while_the_plugin_says_the_opposite(
+async def test_an_older_vt_keeps_deciding_by_its_thresholds_while_the_plugin_says_the_opposite(
+    older_vt: None,
     world: World,
 ) -> None:
     """The plugin's answer is its own and VT's boiler follows VT's own rule, the thresholds."""
@@ -831,10 +963,10 @@ async def another_home_assistant(freezer: FrozenDateTimeFactory) -> AsyncIterato
         await other.async_stop(force=True)
 
 
-async def test_vt_switches_its_boiler_the_same_with_and_without_the_plugin(
-    world: World, freezer: FrozenDateTimeFactory
+async def test_an_older_vt_switches_its_boiler_the_same_with_and_without_the_plugin(
+    older_vt: None, world: World, freezer: FrozenDateTimeFactory
 ) -> None:
-    """The boiler's trace on VT 13.0.2 is VT's own: the plugin's decider is unsupported there and
+    """The boiler's trace on an older VT is VT's own: the plugin's decider is unsupported there and
     changes nothing (the plan's "VT's boiler trace the same as without the plugin")."""
     await world.vt_house()
     without = await scenario(world)
@@ -883,10 +1015,11 @@ async def test_the_plugin_sends_nothing_to_vt_or_the_boiler(world: World) -> Non
 # --- the "Heat unavailable" sensor's watch beside the real VT (plan K §9) -------------------------
 
 
-async def test_with_vt_13_0_2_the_heat_watch_is_unknown_whatever_the_boiler_does(
+async def test_with_an_older_vt_the_heat_watch_is_unknown_whatever_the_boiler_does(
+    older_vt: None,
     world: World,
 ) -> None:
-    """VT 13.0.2 does not ask the plugin: nothing is known of when VT switched its boiler, so the
+    """An older VT does not ask the plugin: nothing is known of when VT switched its boiler, so the
     sensor is unknown with its reason, through a whole day of VT's own switching."""
     await world.vt_house()
     await world.plugin()
@@ -915,7 +1048,8 @@ async def test_with_vt_13_0_2_the_heat_watch_is_unknown_whatever_the_boiler_does
     assert world.runtime.control.status is DeciderStatus.UNSUPPORTED
 
 
-async def test_with_vt_13_0_2_a_pump_is_still_read_and_the_sensor_stays_unknown(
+async def test_with_an_older_vt_a_pump_is_still_read_and_the_sensor_stays_unknown(
+    older_vt: None,
     world: World,
 ) -> None:
     await world.vt_house()
@@ -957,10 +1091,10 @@ async def test_the_heat_watch_sends_nothing_to_vt_or_the_boiler(world: World) ->
     assert all("test_pump" not in item[4] for item in others)
 
 
-async def test_vt_switches_its_boiler_the_same_with_the_heat_watch_beside(
-    world: World, freezer: FrozenDateTimeFactory
+async def test_an_older_vt_switches_its_boiler_the_same_with_the_heat_watch_beside(
+    older_vt: None, world: World, freezer: FrozenDateTimeFactory
 ) -> None:
-    """The trace of VT's boiler on 13.0.2 is VT's own: the watch, with a pump that flickers,
+    """The trace of VT's boiler on an older VT is VT's own: the watch, with a pump that flickers,
     changes none of it."""
     await world.vt_house()
     without = await scenario(world)
@@ -1089,7 +1223,7 @@ async def test_with_the_plugin_unloaded_vt_keeps_switching_its_boiler(world: Wor
     await world.vt_house()
     runtime = await world.plugin()
     await world.heat(ZONE_A, 21.0)
-    await world.advance(60)
+    await world.advance(300)
     assert world.state(BOILER) == "on"
     await runtime.async_stop()
     assert world.hass.data.get(NOTIFY_KEY) is None
@@ -1130,7 +1264,7 @@ async def test_unticking_the_counted_thermostat_leaves_no_zone_counted_and_no_he
 
 # --- a thermostat over a climate whose valve VT drives (VT's issue 2322) ---------------------
 #
-# VT 13.0.2: such a thermostat is "active" only while its climate does not report idle, so a head
+# VT 13.1.0: such a thermostat is "active" only while its climate does not report idle, so a head
 # that reports idle with its valve held open makes VT's ``is_device_active`` False, with no valve
 # diagnostics. The plugin reads VT's own ``hvac_action``, which follows the valve. The test is the
 # device: it sets the states of the head and of its valve; VT's commands to them are not obeyed.
@@ -1155,7 +1289,7 @@ def vt_view(world: World) -> Any:
 async def test_vt_calls_a_head_that_reports_idle_with_its_valve_open_not_active_but_acts_on_it(
     world: World,
 ) -> None:
-    """The fact the rule rests on, as VT 13.0.2 has it: not active, no valve diagnostics, a head
+    """The fact the rule rests on, as VT 13.1.0 has it: not active, no valve diagnostics, a head
     that is on, and an action of "heating" that follows the valve."""
     await trv_house(world, action="idle", opening=100)
     await world.plugin()
@@ -1304,7 +1438,8 @@ async def test_a_zone_switched_off_does_not_call_the_boiler_alone_in_the_plugins
     assert runtime.failed is False
 
 
-async def test_vt_13_0_2_still_decides_by_its_thresholds_whatever_the_switch_says(
+async def test_an_older_vt_still_decides_by_its_thresholds_whatever_the_switch_says(
+    older_vt: None,
     world: World,
 ) -> None:
     """VT cannot ask the plugin: the switch does nothing to VT's boiler, as the guide says."""

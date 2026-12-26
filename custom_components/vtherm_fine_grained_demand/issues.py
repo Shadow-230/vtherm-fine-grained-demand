@@ -306,9 +306,10 @@ def _house(
     versions: Mapping[str, str] = MappingProxyType(
         {"version": version or "?", "required": VT_REQUIRED}
     )
+    required: Mapping[str, str] = MappingProxyType({"required": VT_REQUIRED})
     empty: Mapping[str, str] = MappingProxyType({})
     return [
-        Condition(IssueKey.VT_MISSING.value, IssueKey.VT_MISSING, vt_missing, VT_HOLD),
+        Condition(IssueKey.VT_MISSING.value, IssueKey.VT_MISSING, vt_missing, VT_HOLD, required),
         Condition(
             IssueKey.VT_UNSUPPORTED.value,
             IssueKey.VT_UNSUPPORTED,

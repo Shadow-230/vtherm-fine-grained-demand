@@ -21,6 +21,7 @@ import pytest
 
 from custom_components.vtherm_fine_grained_demand import repairs as repairs_module
 from custom_components.vtherm_fine_grained_demand.config_flow import MenuState, VtCheck, ZonesNote
+from custom_components.vtherm_fine_grained_demand.const import VT_REQUIRED
 from custom_components.vtherm_fine_grained_demand.core.compare import Agreement
 from custom_components.vtherm_fine_grained_demand.core.heat import HeatReason, Pump
 from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome, Role
@@ -1021,9 +1022,9 @@ def test_the_icons_of_the_plan() -> None:
 ISSUES = SOURCE.get("issues", {})
 NO_PLACEHOLDER: set[str] = set()
 ISSUE_PLACEHOLDERS: dict[str, set[str]] = {
-    "vt_missing": NO_PLACEHOLDER,
-    "vt_unsupported": NO_PLACEHOLDER,
-    "control_unsupported": NO_PLACEHOLDER,
+    "vt_missing": {"required"},  # the VT it needs (D-8)
+    "vt_unsupported": {"required", "version"},
+    "control_unsupported": {"required", "version"},
     "control_taken": {"decider"},
     "boiler_left_on": NO_PLACEHOLDER,
     "boiler_not_configured": NO_PLACEHOLDER,
@@ -1106,6 +1107,17 @@ def test_the_control_repairs_say_what_the_user_does() -> None:
     assert "by hand" in ISSUES["boiler_left_on"]["description"].lower()
     assert "reload" in ISSUES["boiler_not_configured"]["description"].lower()
     assert "both commands" in ISSUES["boiler_not_configured"]["description"].lower()
+
+
+@pytest.mark.parametrize("language", ["en.json", "pl.json"])
+def test_the_texts_name_the_versatile_thermostat_the_plugin_needs(language: str) -> None:
+    """The version stands in the code once; the texts without a placeholder must follow it."""
+    tree = tree_of(language)
+    for text in (
+        tree["config"]["step"]["menu"]["description"],
+        tree["selector"]["vt_check"]["options"]["decider_unsupported"],
+    ):
+        assert set(re.findall(r"\d+(?:\.\d+)+", text)) == {VT_REQUIRED}
 
 
 def test_the_no_zones_repair_says_the_plugin_never_asks_for_heat() -> None:
@@ -1344,12 +1356,9 @@ def test_the_setups_notice_stands_on_the_page_with_create(language: str) -> None
 def test_the_setups_notice_says_what_the_plan_says() -> None:
     text = SOURCE["config"]["step"]["menu"]["description"]
     bold = text.split("**")[1]
-    assert bold == (
-        "After “Create” the plugin decides about the boiler at once, if this version of "
-        "Versatile Thermostat can ask it."
-    )
+    assert bold == ("After “Create” the plugin decides about the boiler at once.")
     for sentence in (
-        "If it cannot, Repairs will say so.",
+        f"It needs Versatile Thermostat {VT_REQUIRED} or newer; with an older one Repairs will say so.",
         "Set safe thresholds in Versatile Thermostat: they decide when the plugin does not work.",
     ):
         assert sentence in text, sentence
