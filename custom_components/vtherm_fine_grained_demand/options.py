@@ -11,11 +11,15 @@ The layout (``plan-0.1-e2.md`` §6.2.2)::
      "alone": ["<VT entry id>", ...],          # sorted, unique, non-empty str
      "zone": {"<field>": value, ...},          # only fields that differ from the defaults
      "house": {...},                           # a group only when non-empty
+     "heat": {...},
      "joining": ["<VT entry id>", ...],        # the zones switched off; written by the switch
      <any other top-level key, kept as it was>}
 
 ``joining`` is no setting of the forms: the zones' switches write it (``with_may_call``), the forms
 never touch it, and "Save and finish" keeps it as it is stored at that moment (``merged``).
+
+The boiler's pump (``heat.pump_entity_id``) is the one setting that is an entity, not a number: a
+chosen device, so "Restore advanced settings" keeps it, and a stored one is no hidden setting.
 
 A setting the plugin no longer has (the start delay, the settle limit, the picked boiler state, the
 reading group, the two old stop values of the cold and the slightly cold rule) is dropped when
@@ -41,10 +45,13 @@ from typing import Any, Final, cast
 
 from .core.params import (
     CheckParams,
+    HeatParams,
     HouseParams,
     ZoneParams,
     field_range,
+    heat_errors,
     house_errors,
+    pump_entity_ok,
     zone_errors,
 )
 
@@ -61,7 +68,7 @@ RESTORE: Final = "restore_defaults"
 POWER_OFF_SHARE: Final = 0.7
 """The power criterion's stop left empty: this share of the start (definition §14.3, B-9);
 draft."""
-E2_KEYS: Final = frozenset({"level", "alone", "zone", "house"})
+E2_KEYS: Final = frozenset({"level", "alone", "zone", "house", "heat"})
 """The top-level keys of the options E2 owns; every other key is kept as it is stored."""
 GONE_KEYS: Final = frozenset({"boiler_entity_id", "reading"})
 """Top-level keys of an older version: dropped without a word when found stored."""
@@ -92,6 +99,7 @@ class Group(StrEnum):
 
     ZONE = "zone"
     HOUSE = "house"
+    HEAT = "heat"
 
 
 class Step(StrEnum):
@@ -102,9 +110,15 @@ class Step(StrEnum):
     WHEN = "when"
     ADVANCED_REQUESTS = "advanced_requests"
     ADVANCED_CALL = "advanced_call"
+    ADVANCED_HEAT = "advanced_heat"
 
 
-ADVANCED_STEPS: Final = (Step.ADVANCED_REQUESTS, Step.ADVANCED_CALL, Step.ZONES)
+ADVANCED_STEPS: Final = (
+    Step.ADVANCED_REQUESTS,
+    Step.ADVANCED_CALL,
+    Step.ZONES,
+    Step.ADVANCED_HEAT,
+)
 
 
 class Section(StrEnum):
@@ -143,6 +157,10 @@ class OptionError(StrEnum):
     POWER_ON_TOO_LOW = "power_on_too_low"
     RESTORE_CONFLICT = "restore_conflict"
     HIDDEN_CONFLICT = "hidden_conflict"
+    WRONG_ENTITY = "wrong_entity"
+    """Not the id of an entity the pump may be."""
+    OWN_ENTITY = "own_entity"
+    """One of the plugin's own entities."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,15 +179,22 @@ class OptionField:
     difference takes ``shown_step`` instead, which follows the unit."""
     flag: bool = False
     optional: bool = False
-    """May be left empty (the power pair)."""
+    """May be left empty (the power pair, the pump)."""
     section: Section | None = None
     """The section of the form the field stands in; None: the form has none."""
     advanced: bool = False
     """Shown at the advanced level only."""
+    entity: bool = False
+    """The value is an entity id, not a number: it has no range, no step and no unit."""
 
 
 _Z, _H = Group.ZONE, Group.HOUSE
-_W, _AR, _AC = Step.WHEN, Step.ADVANCED_REQUESTS, Step.ADVANCED_CALL
+_W, _AR, _AC, _AH = (
+    Step.WHEN,
+    Step.ADVANCED_REQUESTS,
+    Step.ADVANCED_CALL,
+    Step.ADVANCED_HEAT,
+)
 _S = Section
 
 FIELDS: Final[tuple[OptionField, ...]] = (
@@ -306,6 +331,18 @@ FIELDS: Final[tuple[OptionField, ...]] = (
     ),
     OptionField("call_on", _H, "call_on", _AC, Unit.VOTES, 0.5, advanced=True),
     OptionField("call_off", _H, "call_off", _AC, Unit.VOTES, 0.5, advanced=True),
+    OptionField("overrun_min", Group.HEAT, "overrun_s", _AH, Unit.MINUTES, 1, advanced=True),
+    OptionField(
+        "pump_entity",
+        Group.HEAT,
+        "pump_entity_id",
+        _AH,
+        Unit.COUNT,
+        1,
+        optional=True,
+        advanced=True,
+        entity=True,
+    ),
 )
 """Every setting the forms show, in the forms' order (a page's sections follow each other). The
 zones page's ``alone`` is no field of this table: its form is a list of the zones offered."""
@@ -335,9 +372,12 @@ GONE: Final[frozenset[tuple[Group, str]]] = frozenset(
 
 _BY_KEY: Final = {item.key: item for item in FIELDS}
 _BY_NAME: Final = {(item.group, item.name): item for item in FIELDS}
-_OWNERS: Final[dict[Group, type[ZoneParams] | type[HouseParams]]] = {
+type _Params = ZoneParams | HouseParams | HeatParams
+
+_OWNERS: Final[dict[Group, type[ZoneParams] | type[HouseParams] | type[HeatParams]]] = {
     Group.ZONE: ZoneParams,
     Group.HOUSE: HouseParams,
+    Group.HEAT: HeatParams,
 }
 _POWER_ON: Final = "power_on_w"
 _POWER_OFF: Final = "power_off_w"
@@ -370,6 +410,8 @@ class Settings:
     joining: frozenset[str] = frozenset()
     """Zone unique ids switched off ("may call the boiler" off): they may not start the boiler
     alone; their request counts only beside an open zone that may call."""
+    heat: HeatParams = field(default_factory=HeatParams)
+    """The sensor "Heat unavailable"; nothing of the decision."""
 
 
 def joining_of(options: object) -> frozenset[str]:
@@ -409,9 +451,9 @@ def with_may_call(
     return result
 
 
-def defaults() -> dict[Group, ZoneParams | HouseParams]:
+def defaults() -> dict[Group, _Params]:
     """The plugin's defaults, fresh instances at each call: the only place E2 reads a default."""
-    return {Group.ZONE: ZoneParams(), Group.HOUSE: HouseParams()}
+    return {Group.ZONE: ZoneParams(), Group.HOUSE: HouseParams(), Group.HEAT: HeatParams()}
 
 
 def field_of(key: str) -> OptionField | None:
@@ -432,10 +474,12 @@ def _finite(value: object) -> float | None:
 
 
 def _valid(item: OptionField, value: object) -> bool:
-    """Whether ``value`` (in the core's unit) is a bool for a flag, or a finite number in the
-    field's range."""
+    """Whether ``value`` (in the core's unit) is a bool for a flag, nothing or an entity the pump
+    may be for an entity, or a finite number in the field's range."""
     if item.flag:
         return value is True or value is False
+    if item.entity:
+        return value is None or pump_entity_ok(value)
     number = _finite(value)
     limits = field_range(_OWNERS[item.group], item.name)
     return number is not None and limits is not None and limits[0] <= number <= limits[1]
@@ -446,6 +490,8 @@ def _same(item: OptionField, value: object, default: object) -> bool:
     never equals a bool)."""
     if item.flag:
         return value is default
+    if item.entity:
+        return value == default
     if value is None or default is None:
         return value is None and default is None
     number, expected = _finite(value), _finite(default)
@@ -493,8 +539,9 @@ def to_shown(field: OptionField, stored: float, degrees: Degrees = CELSIUS) -> f
 
 
 def shown_range(field: OptionField, degrees: Degrees = CELSIUS) -> tuple[float, float] | None:
-    """The field's range as the form shows it (the selector's min and max); None for a flag."""
-    if field.flag:
+    """The field's range as the form shows it (the selector's min and max); None for a flag or an
+    entity."""
+    if field.flag or field.entity:
         return None
     limits = field_range(_OWNERS[field.group], field.name)
     if limits is None:
@@ -567,8 +614,8 @@ def _store(options: dict[str, Any], item: OptionField, value: object) -> None:
 
 def _answer_to_stored(item: OptionField, answer: object, degrees: Degrees = CELSIUS) -> object:
     """A form's answer in the core's unit; given as is when it is not a finite number (or not a
-    bool for a flag): the checks name it."""
-    if item.flag:
+    bool for a flag), and always for an entity: the checks name it."""
+    if item.flag or item.entity:
         return answer
     number = _finite(answer)
     return to_stored(item, number, degrees) if number is not None else answer
@@ -582,6 +629,8 @@ def _is_shown_value(
     current = _stored_of(options, item)
     if item.flag:
         return answer is current
+    if item.entity:
+        return answer == current
     number, stored = _finite(answer), _finite(current)
     if number is None or stored is None:
         return False
@@ -622,8 +671,9 @@ def apply_form(
 ) -> dict[str, Any]:
     """New options with ``step``'s answers applied (``options`` is not changed). A key absent from
     ``answers`` stays as stored, except the power pair: its start absent turns the criterion off,
-    its stop absent is the start's ``POWER_OFF_SHARE``. An answer for a field the options' level
-    does not show is ignored; an answer equal to the value shown keeps the stored one."""
+    its stop absent is the start's ``POWER_OFF_SHARE``. The pump: absent as stored, None removed.
+    An answer for a field the options' level does not show is ignored; an answer equal to the
+    value shown keeps the stored one."""
     result = _copy(options)
     if step is Step.GENERAL:
         level = answers.get(LEVEL)
@@ -634,8 +684,8 @@ def apply_form(
         return _shaped(result)
     shown = shown_fields(options, step)
     for item in shown:
-        if item.optional or item.key not in answers:
-            continue
+        if item.key not in answers or (item.optional and not item.entity):
+            continue  # absent: as stored; the power pair follows below
         _apply_answer(result, item, answers[item.key], degrees)
     if any(item.key == _POWER_ON for item in shown):
         on_item, off_item = _BY_KEY[_POWER_ON], _BY_KEY[_POWER_OFF]
@@ -657,15 +707,17 @@ def apply_form(
     return _shaped(result)
 
 
-def _candidate(group: Group, values: Mapping[str, Any]) -> ZoneParams | HouseParams:
+def _candidate(group: Group, values: Mapping[str, Any]) -> _Params:
     """The group's defaults with ``values`` (only names of the group's shown fields) in place."""
     return replace(defaults()[group], **values)
 
 
-def _named(group: Group, candidate: ZoneParams | HouseParams) -> list[str]:
+def _named(group: Group, candidate: _Params) -> list[str]:
     """The core's check of a group."""
     if group is Group.ZONE:
         return zone_errors(cast(ZoneParams, candidate))
+    if group is Group.HEAT:
+        return heat_errors(cast(HeatParams, candidate))
     return house_errors(cast(HouseParams, candidate))
 
 
@@ -678,7 +730,8 @@ def all_errors(options: Mapping[str, Any]) -> dict[str, str]:
         if not isinstance(raw, Mapping):
             for item in FIELDS:
                 if item.group is group:
-                    found[item.key] = OptionError.OUT_OF_RANGE.value
+                    error = OptionError.WRONG_ENTITY if item.entity else OptionError.OUT_OF_RANGE
+                    found[item.key] = error.value
             continue
         values = {
             name: value
@@ -704,6 +757,8 @@ def all_errors(options: Mapping[str, Any]) -> dict[str, str]:
 
 def _error_of(item: OptionField, value: object) -> OptionError:
     """Why the check names a shown field, the first rule that holds."""
+    if item.entity:
+        return OptionError.WRONG_ENTITY
     if not _valid(item, value):
         return OptionError.OUT_OF_RANGE
     if (item.group, item.name) in _OFF_NAMES:
@@ -771,10 +826,12 @@ def form_errors(
     step: Step,
     answers: Mapping[str, Any],
     degrees: Degrees = CELSIUS,
+    own_entities: Collection[str] = (),
 ) -> dict[str, str]:
     """The errors to show on ``step``'s form for ``answers``, by form key, only on the fields the
     form shows at the options' level; empty when the step may be confirmed. Every error of the
-    form is collected, the power pair's among them."""
+    form is collected, the power pair's among them. ``own_entities``: the plugin's own, none of
+    which may be the pump."""
     if step is Step.GENERAL:
         # Only a restore can bring a conflict here: When to heat, which stays, may no longer fit
         # the advanced defaults. Without the box ticked nothing General changes can clash.
@@ -792,6 +849,10 @@ def form_errors(
             pair = (_POWER_ON, _POWER_OFF)
             errors = {key: code for key, code in errors.items() if key not in pair}
             errors.update(power)
+    for item in shown_fields(options, step):
+        answer = answers.get(item.key) if item.entity else None
+        if isinstance(answer, str) and answer in own_entities:
+            errors.setdefault(item.key, OptionError.OWN_ENTITY.value)
     return _on_step(applied, step, errors)
 
 
@@ -909,7 +970,7 @@ def _clean_alone(raw: Mapping[str, Any], note: Callable[[str], None]) -> list[st
 
 
 def _culprits(
-    group: Group, candidate: ZoneParams | HouseParams, kept: Mapping[str, Any], named: list[str]
+    group: Group, candidate: _Params, kept: Mapping[str, Any], named: list[str]
 ) -> list[str]:
     """The stored fields that make a default field wrong, each once: a stored "on" the named "off"
     field is not below (a pair's end may be shared, two starts and one end: only a start that
@@ -968,9 +1029,14 @@ def _clean_group(group: Group, raw: object, note: Callable[[str], None]) -> dict
                 del kept[name]
                 note(f"{group.value}.{name}")
     return {
-        name: value if _BY_NAME[(group, name)].flag else float(value)
+        name: value if _as_it_is(_BY_NAME[(group, name)]) else float(value)
         for name, value in kept.items()
     }
+
+
+def _as_it_is(item: OptionField) -> bool:
+    """Whether the field's value is no number: a flag or an entity."""
+    return item.flag or item.entity
 
 
 def settings_from_options(raw: object) -> tuple[Settings, tuple[str, ...]]:
@@ -978,12 +1044,14 @@ def settings_from_options(raw: object) -> tuple[Settings, tuple[str, ...]]:
     options, problems = clean_options(raw)
     zone = cast(ZoneParams, _candidate(Group.ZONE, options.get(Group.ZONE.value, {})))
     house = cast(HouseParams, _candidate(Group.HOUSE, options.get(Group.HOUSE.value, {})))
+    heat = cast(HeatParams, _candidate(Group.HEAT, options.get(Group.HEAT.value, {})))
     settings = Settings(
         zone=zone,
         house=house,
         checks=CheckParams(),
         alone=frozenset(options[ALONE]),
         joining=joining_of(options),
+        heat=heat,
     )
     return settings, problems
 
@@ -992,8 +1060,8 @@ def form_values(
     options: Mapping[str, Any], step: Step, degrees: Degrees = CELSIUS
 ) -> dict[str, Any]:
     """The values a form shows: the stored one, else the default, as the form shows it (a
-    temperature difference in ``degrees``); the power pair None when not stored. Every field of
-    the step has a value: ``shown_fields`` says which the form draws."""
+    temperature difference in ``degrees``); the power pair and the pump None when not stored. Every
+    field of the step has a value: ``shown_fields`` says which the form draws."""
     if step is Step.GENERAL:
         level = options.get(LEVEL)
         return {LEVEL: level if isinstance(level, str) and level in LEVELS else LEVEL_SIMPLE}
@@ -1004,6 +1072,9 @@ def form_values(
     for item in _step_fields(step):
         group = options.get(item.group.value)
         stored = group.get(item.name) if isinstance(group, Mapping) else None
+        if item.entity:
+            values[item.key] = stored if isinstance(stored, str) else None
+            continue
         if stored is None and not item.optional:
             stored = _default_of(item)
         number = _finite(stored)
@@ -1063,12 +1134,13 @@ def revision(options: object) -> str:
 
 def advanced_stored(options: Mapping[str, Any]) -> bool:
     """Whether any advanced setting is stored (differs from its default), the zones ticked in
-    "Small zones" among them."""
+    "Small zones" among them. A stored pump does not count: "Restore advanced settings" keeps it,
+    so the menu would go on naming hidden settings that no restore removes."""
     alone = options.get(ALONE)
     if isinstance(alone, list | tuple) and alone:
         return True
     for item in FIELDS:
-        if not item.advanced:
+        if not item.advanced or item.entity:
             continue
         group = options.get(item.group.value)
         if isinstance(group, Mapping) and item.name in group:
@@ -1079,10 +1151,10 @@ def advanced_stored(options: Mapping[str, Any]) -> bool:
 def restore_advanced(options: Mapping[str, Any]) -> dict[str, Any]:
     """The options without any advanced setting (each back at its default), the zones ticked in
     "Small zones" and the end of the requests (``reached_k``) included; the settings the simple
-    level shows stay."""
+    level shows stay, and so does the pump: a chosen device, not a tuned value."""
     result = _copy(options)
     for item in FIELDS:
-        if item.advanced:
+        if item.advanced and not item.entity:
             group = result.get(item.group.value)
             if isinstance(group, dict):
                 group.pop(item.name, None)
