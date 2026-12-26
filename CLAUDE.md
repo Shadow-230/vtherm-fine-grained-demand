@@ -106,9 +106,9 @@ Each topic lives only in its file; do not copy it here.
   the change instead. A pull request is about a function or a change, never a version: no
   version number of the plugin in its title or description (the owner, 2026-12-26);
   changelog entries under `[Unreleased]`.
-- The bot's token has no `workflow` scope: a push that changes `.github/workflows/` waits until the
-  owner grants it for that push (`gh auth refresh -h github.com -s workflow`) and removes it at
-  once (`gh auth refresh -h github.com --remove-scopes workflow`); check `gh auth status` after.
+- A push that changes `.github/workflows/` waits for the owner's word on that push and for the
+  token's `workflow` scope, which only the owner grants (`gh auth refresh -h github.com -s
+  workflow`) and only the owner takes away (2026-12-26); after the push, say that it is still on.
 - Early warnings (the newest VT and `vtherm_api`) started by hand on `qas` when the last run is
   over 7 days old.
 - An issue or comment on GitHub (VT's included) only with the owner's consent.
