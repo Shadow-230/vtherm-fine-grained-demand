@@ -189,7 +189,7 @@
             "name": "Why",
             "state": {
               "requests": "Zones ask for heat",
-              "held": "Still asking (not yet below the stop level)",
+              "held": "Still asking (the votes are not yet down to the stop level)",
               "power": "The power criterion",
               "no_requests": "No zone asks",
               "only_joining": "Only zones that may not call the boiler alone now ask",

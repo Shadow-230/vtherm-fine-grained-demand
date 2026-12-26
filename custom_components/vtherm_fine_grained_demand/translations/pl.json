@@ -189,7 +189,7 @@
             "name": "Dlaczego",
             "state": {
               "requests": "Strefy proszą o ciepło",
-              "held": "Strefy wciąż proszą o ciepło (zapotrzebowanie nie spadło jeszcze poniżej progu zakończenia)",
+              "held": "Strefy wciąż proszą o ciepło (suma głosów nie spadła jeszcze do progu zakończenia)",
               "power": "Kryterium mocy",
               "no_requests": "Żadna strefa nie prosi o ciepło",
               "only_joining": "Proszą tylko strefy, które teraz nie mogą same wzywać kotła",
