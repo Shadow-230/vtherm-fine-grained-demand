@@ -390,11 +390,9 @@ def _is_blind(registered: bool, views: Sequence[ZoneView]) -> bool:
 
 def _at_fault(decision: Decision, views: Sequence[ZoneView]) -> bool:
     """Whether the core could not judge for the plugin's own reasons: wrong settings — the
-    house's, the zones' or their reading's — or no usable clock."""
+    house's or the zones' — or no usable clock."""
     return decision.outcome is Outcome.DEFER or any(
-        view.problem is Problem.BAD_PARAMS
-        or view.result.blocked in (Block.BAD_PARAMS, Block.NO_CLOCK)
-        for view in views
+        view.result.blocked in (Block.BAD_PARAMS, Block.NO_CLOCK) for view in views
     )
 
 
@@ -832,11 +830,11 @@ class FgdRuntime:
             if not zone.counted:
                 # Not watched now, so unknown: no opening is remembered for when it is counted
                 # again, and a first reading it has had stays used up.
-                unwatched = read(ZoneRaw(), settings.reading).given
+                unwatched = read(ZoneRaw()).given
                 states[uid] = step_zone(before, unwatched, params, t).state
                 continue
             link = link_of.get(uid)
-            reading = read(read_zone(hass, link, now), settings.reading)
+            reading = read(read_zone(hass, link, now))
             result = step_zone(before, reading.given, params, t)
             # The switch is read from the settings of this evaluation, which are the options as
             # they were when it began: no step between reading and judging. A zone switched off

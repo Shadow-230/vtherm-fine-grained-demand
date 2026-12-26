@@ -60,6 +60,8 @@ export interface Limits {
   /** Whole percentages. */
   demand_on: number | null;
   demand_off: number | null;
+  /** The zones' regulator rule is on. An answer of an older plugin has no such part: it counts as on. */
+  demand_rule: boolean;
   /** In the answer's `unit`, two decimals; whole minutes. */
   wait_on: number | null;
   wait_min: number | null;
@@ -166,6 +168,8 @@ function limitsOf(value: unknown): Limits {
     power_off_w: figure(value.power_off_w),
     demand_on: figure(value.demand_on),
     demand_off: figure(value.demand_off),
+    // Only an explicit `false` switches the line off; a missing or wrong part is the rule on.
+    demand_rule: value.demand_rule !== false,
     wait_on: figure(value.wait_on),
     wait_min: figure(value.wait_min),
     very_cold_on: figure(value.very_cold_on),

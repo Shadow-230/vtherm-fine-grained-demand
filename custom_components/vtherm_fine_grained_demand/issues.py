@@ -1,7 +1,8 @@
 """What the user is told in Settings → Repairs: VT missing or not accepting the plugin, VT unable
 to ask the plugin about the boiler (or another plugin holding the one place), VT's central boiler
 not working with the plugin, the boiler left on, VT's thresholds both off, a zone that cannot be
-read, keeps asking or can never call, stored settings replaced.
+read, keeps asking or can never call, a zone VT gives no safety delay, the plugin's wait for the
+valves added to VT's activation delay, stored settings replaced. None of them changes a decision.
 
 Each repair has a condition, read from the runtime's last snapshot and its view of VT's control
 after every evaluation, and a hold (``core/persist.py``): it is raised once its condition has held
@@ -22,7 +23,9 @@ one repair with a button (the thresholds) is settled by ``repairs.py``.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -31,17 +34,25 @@ from typing import TYPE_CHECKING, Final
 
 from homeassistant.core import callback
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN
 from .core.never import NeverCall
+from .core.params import NO_SAFETY_DELAY_S
 from .core.persist import Hold, HoldState, step_hold
 from .core.reading import Problem
 from .options import Settings, clean_options
 from .runtime import ControlState
-from .vt_boundary import DeciderStatus, VtCentral, count_threshold_off, power_threshold_off
-from .zones import Registration
+from .vt_boundary import (
+    DELAY_KEY,
+    DeciderStatus,
+    VtCentral,
+    count_threshold_off,
+    power_threshold_off,
+)
+from .zones import VT_DOMAIN, Registration
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -63,6 +74,8 @@ class IssueKey(StrEnum):
     BOILER_NOT_CONFIGURED = "boiler_not_configured"
     THRESHOLDS_ZERO = "thresholds_zero"
     NO_ZONES = "no_zones"
+    SAFETY_DELAY_MISSING = "safety_delay_missing"
+    DELAYS_ADD_UP = "delays_add_up"
     SETTINGS_REPLACED = "settings_replaced"
     ZONE_UNLINKED = "zone_unlinked"
     ZONE_NOT_READY = "zone_not_ready"
@@ -88,9 +101,14 @@ HOUSE_KEYS: Final = (
     IssueKey.BOILER_NOT_CONFIGURED,
     IssueKey.THRESHOLDS_ZERO,
     IssueKey.NO_ZONES,
+    IssueKey.SAFETY_DELAY_MISSING,
+    IssueKey.DELAYS_ADD_UP,
     IssueKey.SETTINGS_REPLACED,
 )
 """The repairs that are not a zone's: each issue id is its key."""
+RENEWED: Final = frozenset({IssueKey.SAFETY_DELAY_MISSING, IssueKey.DELAYS_ADD_UP})
+"""The repairs whose raised text is renewed when its placeholders change (the zones listed, the
+delays' numbers); the others keep the text they were raised with until they clear."""
 
 VT_HOLD: Final = Hold(900.0, 300.0)
 """VT's own repairs: longer than a VT or Home Assistant restart. Draft."""
@@ -122,8 +140,7 @@ _UNREADABLE_KEYS: Final[Mapping[Problem, IssueKey]] = MappingProxyType(
         Problem.SAFETY: IssueKey.ZONE_SAFETY,
     }
 )
-"""A zone's problem → its repair; a problem not named here (the reading's own wrong settings)
-is no repair of the zone's."""
+"""A zone's problem → its repair; a problem not named here has none of the zone's."""
 _NEVER_KEYS: Final[Mapping[NeverCall, IssueKey]] = MappingProxyType(
     {NeverCall.NO_RULE: IssueKey.ZONE_NO_RULE, NeverCall.NEVER_OPEN: IssueKey.ZONE_NEVER_OPEN}
 )
@@ -314,6 +331,67 @@ def _house(
     ]
 
 
+def _safety_delay(snapshot: Snapshot | None) -> Condition:
+    """VT gives some counted zone no safety delay (part E): any zone missing, those switched off
+    or in the mode off included: raised; none missing and any known: clear; none known, VT not
+    loaded or not accepting the plugin, or the last check failed (no usable ``snapshot``):
+    unknown. The zones are listed by their titles, sorted, and the delay the plugin assumes
+    meanwhile is told in minutes."""
+    value: bool | None = None
+    missing: list[str] = []
+    if (
+        snapshot is not None
+        and snapshot.central.vt_loaded
+        and snapshot.registration is Registration.REGISTERED
+    ):
+        known = False
+        for view in snapshot.zones:
+            if view.reading.delay_missing is True:
+                missing.append(_name(view))
+            elif view.reading.delay_missing is False:
+                known = True
+        if missing:
+            value = True
+        elif known:
+            value = False
+    placeholders = MappingProxyType(
+        {"zones": ", ".join(sorted(missing)), "minutes": _whole(NO_SAFETY_DELAY_S / 60.0)}
+    )
+    return Condition(
+        IssueKey.SAFETY_DELAY_MISSING.value,
+        IssueKey.SAFETY_DELAY_MISSING,
+        value,
+        VT_HOLD,
+        placeholders,
+    )
+
+
+def _delays_add_up(snapshot: Snapshot | None, settings: Settings, vt_field: str) -> Condition:
+    """The plugin's own wait for the valves and VT's activation delay both run: raised while both
+    are above 0; cleared when either is 0. VT's delay missing, unreadable or outside what its
+    form accepts (or no usable ``snapshot``): unknown, nothing guessed. The repair changes no
+    decision."""
+    opening = settings.zone.opening_s
+    delay = snapshot.central.boiler.delay_s if snapshot is not None else None
+    value: bool | None = None
+    if not math.isfinite(opening) or opening <= 0.0:
+        value = False
+    elif delay is not None and math.isfinite(delay):
+        value = delay > 0.0
+    delay_s = delay if delay is not None and math.isfinite(delay) else 0.0
+    placeholders = MappingProxyType(
+        {
+            "opening": _whole(opening),
+            "vt_delay": _whole(delay_s),
+            "total": _whole(opening + delay_s),
+            "vt_field": vt_field,
+        }
+    )
+    return Condition(
+        IssueKey.DELAYS_ADD_UP.value, IssueKey.DELAYS_ADD_UP, value, VT_HOLD, placeholders
+    )
+
+
 def _zone(view: ZoneView, unknown: bool, settings: Settings, entry_id: str) -> list[Condition]:
     """A zone's three repairs; each unknown while ``unknown`` (VT not loaded, not accepting the
     plugin, or the plugin's last check failed)."""
@@ -394,13 +472,18 @@ def conditions(
     problems: Sequence[str],
     entry_id: str,
     control: ControlView | None = None,
+    vt_field: str = DELAY_KEY,
 ) -> list[Condition]:
     """Every repair's condition from the runtime's last snapshot and its ``control`` view of VT:
     the house's, then each counted zone's. Without a snapshot, or after a failed check, every
     condition that reads VT is unknown; the ones about VT's control stand on ``control`` (None:
-    unknown). ``settings_replaced`` is ``problems``' (the options' own cleaning)."""
+    unknown). ``settings_replaced`` is ``problems``' (the options' own cleaning). ``vt_field`` is
+    VT's own name of its activation delay field, for the repair that tells the delays add up."""
     usable = snapshot is not None and not failed
-    result = _house(snapshot if usable else None, control, entry_id)
+    seen = snapshot if usable else None
+    result = _house(seen, control, entry_id)
+    result.append(_safety_delay(seen))
+    result.append(_delays_add_up(seen, settings, vt_field))
     result.append(
         Condition(
             IssueKey.SETTINGS_REPLACED.value,
@@ -432,6 +515,9 @@ class IssueWatcher:
         self._keys: dict[str, str] = {}
         """The key of every tracked hold, pending or raised; dropped with its hold."""
         self._unsub: Callable[[], None] | None = None
+        self._vt_field = DELAY_KEY
+        """VT's name of its activation delay field; its key until the translation is read."""
+        self._vt_field_task: asyncio.Task[None] | None = None
         self._started = False
         self._failure_logged = False
 
@@ -519,6 +605,29 @@ class IssueWatcher:
             if isinstance(key, str):
                 self._keys[issue_id] = key
 
+    async def _async_load_vt_field(self) -> None:
+        """VT's own name of its activation delay field, in Home Assistant's language, from VT's
+        translations; the field's key stays when they cannot be read. Once per start: the
+        repair's text is renewed when the name arrives (``RENEWED``)."""
+        try:
+            texts = await async_get_translations(
+                self._hass, self._hass.config.language, "config", [VT_DOMAIN]
+            )
+        except Exception:
+            _LOGGER.debug("Could not read Versatile Thermostat's translations", exc_info=True)
+            return
+        suffix = f".data.{DELAY_KEY}"
+        for key in sorted(texts):
+            text = texts[key]
+            if (
+                key.startswith(f"component.{VT_DOMAIN}.config.")
+                and key.endswith(suffix)
+                and text.strip()
+            ):
+                self._vt_field = text.strip()
+                self.update()
+                return
+
     def _control(self) -> ControlView | None:
         """The runtime's view of VT's control; None when it cannot be read, so that only the
         repairs about it wait."""
@@ -534,8 +643,21 @@ class IssueWatcher:
         snapshot, failed = runtime.snapshot, runtime.failed
         _options, problems = clean_options(self._entry.options)
         found = conditions(
-            snapshot, failed, runtime.settings, problems, self._entry.entry_id, self._control()
+            snapshot,
+            failed,
+            runtime.settings,
+            problems,
+            self._entry.entry_id,
+            self._control(),
+            self._vt_field,
         )
+        if self._vt_field_task is None and any(
+            condition.key is IssueKey.DELAYS_ADD_UP and condition.value is True
+            for condition in found
+        ):
+            self._vt_field_task = self._entry.async_create_background_task(
+                self._hass, self._async_load_vt_field(), f"{DOMAIN} VT's field name"
+            )
         listed = {condition.issue_id for condition in found}
 
         # A zone held (or adopted) that is no longer counted: unknown while VT is not loaded,
@@ -571,8 +693,16 @@ class IssueWatcher:
                 if (
                     issue is not None
                     and issue.active
-                    and issue.translation_key != condition.key.value
+                    and (
+                        issue.translation_key != condition.key.value
+                        or (
+                            condition.key in RENEWED
+                            and dict(issue.translation_placeholders or {})
+                            != dict(condition.placeholders)
+                        )
+                    )
                 ):
+                    # Created again in place: Home Assistant keeps an "ignore" the user gave.
                     self._create(condition)
             elif before.raised and not after.raised:
                 ir.async_delete_issue(self._hass, DOMAIN, issue_id)

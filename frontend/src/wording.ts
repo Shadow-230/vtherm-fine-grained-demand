@@ -384,11 +384,15 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
 /** The plugin's thresholds for one zone: its demand and how far below its setpoint it must be. */
 function zoneLimits(zone: ZoneRow, view: View, t: Translate, language: string): string[] {
   const limits = view.limits;
-  const demand = t("dashboard.zone.demand", {
-    demand: percent(zone.demand, language),
-    demand_on: percent(limits.demand_on, language),
-    demand_off: percent(limits.demand_off, language),
-  });
+  // With the rule switched off the plugin does not react to the demand: the line says so and names
+  // no threshold. An answer without the part counts as the rule on (see `limitsOf`).
+  const demand = limits.demand_rule
+    ? t("dashboard.zone.demand", {
+        demand: percent(zone.demand, language),
+        demand_on: percent(limits.demand_on, language),
+        demand_off: percent(limits.demand_off, language),
+      })
+    : t("dashboard.zone.demand_no_rule", { demand: percent(zone.demand, language) });
   const atSetpoint = zone.shortfall !== null && zone.shortfall <= 0;
   const params = {
     lack: degrees(zone.shortfall, view.unit, language, 2, 1),

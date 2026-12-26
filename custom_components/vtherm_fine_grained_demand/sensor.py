@@ -187,7 +187,8 @@ class ZoneRequestSensor(FgdZoneEntity, SensorEntity):
         if found is None:
             return None
         view, share = found
-        attributes = zone_attributes(view, share, self.runtime.settings)
+        unit = str(self.hass.config.units.temperature_unit)
+        attributes = zone_attributes(view, share, self.runtime.settings, unit)
         if self.runtime.failed:
             # Nothing of the last snapshot is shown as current (E3-25).
             return dict.fromkeys(attributes, None)

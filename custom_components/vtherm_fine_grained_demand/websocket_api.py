@@ -27,16 +27,14 @@ from homeassistant.components.websocket_api import async_register_command
 from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.components.websocket_api.decorators import websocket_command
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
-from homeassistant.util.unit_conversion import TemperatureDeltaConverter
 
 from .const import DOMAIN
 from .core.answer import ANSWER_MAX_AGE_S
-from .entity import FAILED_REASON, heat_call_attributes, zone_attributes, zone_request_state
+from .entity import FAILED_REASON, delta, heat_call_attributes, zone_attributes, zone_request_state
 from .issues import HOUSE_KEYS, known_issue, zone_prefix
 
 if TYPE_CHECKING:
@@ -78,16 +76,6 @@ def _whole(value: object) -> int | None:
     return None if number is None else round(number)
 
 
-def _delta(value: object, unit: str, digits: int) -> float | None:
-    """A temperature difference given in kelvin or °C, in ``unit`` and rounded to ``digits``;
-    None for anything that is not a finite number."""
-    number = _finite(value)
-    if number is None:
-        return None
-    converted = TemperatureDeltaConverter.convert(number, UnitOfTemperature.CELSIUS, unit)
-    return _rounded(converted, digits)
-
-
 def _waiting_min(view: ZoneView, snapshot: Snapshot) -> int | None:
     """Whole minutes from the start of the zone's wait to the snapshot; None while there is none."""
     since = _finite(view.result.state.cold_since)
@@ -118,7 +106,7 @@ def _zones(snapshot: Snapshot, settings: Settings, unit: str) -> list[dict[str, 
     aligned = len(shares) == len(snapshot.zones)
     rows: list[dict[str, Any]] = []
     for index, view in enumerate(snapshot.zones):
-        attributes = zone_attributes(view, shares[index] if aligned else None, settings)
+        attributes = zone_attributes(view, shares[index] if aligned else None, settings, unit)
         state = zone_request_state(view, False)
         rows.append(
             {
@@ -131,7 +119,7 @@ def _zones(snapshot: Snapshot, settings: Settings, unit: str) -> list[dict[str, 
                 "problem": attributes["problem"],
                 "alone": attributes["alone"],
                 "demand": attributes["demand"],
-                "shortfall": _delta(view.result.shortfall, unit, 2),
+                "shortfall": delta(view.result.shortfall, unit, 2),
                 "waiting_min": _waiting_min(view, snapshot),
             }
         )
@@ -185,10 +173,11 @@ def _limits(runtime: FgdRuntime, unit: str) -> dict[str, Any]:
         "power_off_w": _whole(house.power_off_w),
         "demand_on": _scaled(zone.request_on, 100.0),
         "demand_off": _scaled(zone.request_off, 100.0),
-        "wait_on": _delta(zone.wait_on_k, unit, 2),
+        "demand_rule": zone.demand_rule,
+        "wait_on": delta(zone.wait_on_k, unit, 2),
         "wait_min": _scaled(zone.wait_s, 1.0 / 60.0),
-        "very_cold_on": _delta(zone.level2_shortfall_k, unit, 2),
-        "partial_on": _delta(zone.partial_on_k, unit, 2) if zone.partial_shortfall else None,
+        "very_cold_on": delta(zone.level2_shortfall_k, unit, 2),
+        "partial_on": delta(zone.partial_on_k, unit, 2) if zone.partial_shortfall else None,
     }
 
 
