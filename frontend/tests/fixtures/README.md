@@ -3,12 +3,18 @@
 Each file is one whole answer (plan H §6.1 and §15.2; every key present), made of invented names. The
 TypeScript tests read them; the Python tests (`tests/test_websocket_api.py`) build the house described
 here and compare the command's answer with the file exactly. A zone's id is `entry-<name>`; its title
-is the name. Where the line says nothing, the settings are the defaults (`core/params.py`), the unit
-is °C, `control` is `active`, and every zone has VT's default weight 1.
+is the name. Where the line says nothing, the unit is °C, `control` is `active`, every zone has VT's
+default weight 1, and the limits are the ones every house sets for itself in the Python test (so that
+no file moves when a default does): call on 1.0 and off 0.0, the demand rule on (request from 95 %,
+off under 10 %), a wait of 0.3 K for 5 minutes, a partial request from 0.25 K, the setpoint taken as
+reached within 0.05 K.
 
-Figures are as the entities give them: `demand` whole %, `shortfall` up to two decimals (converted from the unrounded kelvin, then rounded; plan H §15.8 item 6),
-`waiting_min` whole minutes, `requests` two decimals, `power_w` whole W. `zones` are sorted as §6.1
-says (largest shortfall first, unknown last, then by title).
+Figures: `demand` whole %, `shortfall` in the user's unit (the zone sensor's attribute of the same name
+is the same figure to one decimal, and its `temperature_unit` is this file's `unit`) up to two decimals
+here (converted from the unrounded kelvin, then rounded; plan H §15.8 item 6), `waiting_min` whole
+minutes, `requests` two decimals, `power_w` whole W. `limits.demand_rule` is a boolean: with it false
+the widgets say the plugin does not react to the demand (`demand_on` and `demand_off` keep their
+values). `zones` are sorted as §6.1 says (largest shortfall first, unknown last, then by title).
 
 `limits.very_cold_on` (after `wait_min`) is the shortfall from which a zone asks without waiting
 (plan I §3), a temperature difference like `wait_on` and `partial_on`: 2.0 in °C, 3.6 in °F (the
