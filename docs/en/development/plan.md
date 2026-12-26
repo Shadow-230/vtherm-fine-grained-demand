@@ -19,6 +19,7 @@ Status: current.
 
 | Aimed at | Code | What | Plan |
 |---|---|---|---|
+| 0.1 | — | A sensor "heat not available": it shows that heat does not reach the radiators, and can be picked where a regulator asks for such an entity (SmartPI's "Heating unavailable entity") | published once built |
 | 0.1 | P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
 | 0.1 | P7 | The first beta | [`plan-0.1.md`](plans/plan-0.1.md), P7 |
 | 0.1 | DOC-2 | The specification: the scope, the literature, the reference codes used in the code | — |

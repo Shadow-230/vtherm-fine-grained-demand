@@ -20,6 +20,7 @@ Status: aktualny.
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
+| 0.1 | — | Czujnik „ciepło niedostępne”: pokazuje, że ciepło nie dociera do grzejników, i można go wskazać tam, gdzie regulator pyta o taką encję (w SmartPI pole „Heating unavailable entity”) | opublikowany, gdy będzie zbudowany |
 | 0.1 | P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
 | 0.1 | P7 | Pierwsza beta | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P7 |
 | 0.1 | DOC-2 | Specyfikacja: zakres, literatura, kody odnośników używane w kodzie | — |
