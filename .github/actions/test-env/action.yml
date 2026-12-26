@@ -24,7 +24,7 @@ runs:
         enable-cache: true
         # Only qas and main save it: a pull request reads theirs, and its own copy would push the
         # useful ones over GitHub's limit.
-        save-cache: ${{ github.ref == 'refs/heads/qas' || github.ref == 'refs/heads/main' }}
+        save-cache: ${{ github.ref_name == 'qas' || github.ref_name == 'main' }}
         cache-dependency-glob: pyproject.toml
         cache-suffix: ${{ inputs.group }}
     - name: Install the pinned test environment under Home Assistant's constraints

@@ -276,6 +276,11 @@ extension point and the owner says so.
 - H ✅ built: the two tiles (`frontend/`), their tests, the browser tests in the real dashboard,
   the module beside the plugin; the checks on GitHub.
 - I ✅ built: the very cold zone; the switch per zone.
+- J ✅ built 2026-12-26: the corrections of the settings and their texts, one common end of a zone's
+  request (the setpoint, with a tolerance), Home Assistant's temperature unit, the dashboard tab with
+  its chart and settings page, the zones tile, two more repairs.
+- K: a "heat unavailable" sensor, on while the radiators get no heat from the boiler, for a regulator
+  that takes such an entity; its own pull request after control, before 0.1.0.
 - After the merge: P6, P7, then 0.1.0, which the owner releases.
 
 Before control, from the review of item D (item G0):

@@ -405,7 +405,7 @@ def test_the_parts_of_the_workflow_are_the_parts_of_the_script() -> None:
     part is written, uploaded and, in the early warnings, checked."""
     script_parts = tuple(_ci_select_script().PARTS)
     assert script_parts == CI_PARTS
-    assert script_parts == ("core", "1", "2")  # the one place that says the number itself
+    assert script_parts == ("core", "1", "2", "3", "4")  # the one place that says the number itself
     _check_parts_shape(_tests_yml(), script_parts)
 
 
@@ -458,9 +458,9 @@ def _rename(workflow: dict[str, Any], job: str, old: str, new: str) -> None:
     target["name"] = target["name"].replace(old, new)
 
 
-# The one place that says the number of parts (plan GH, §4.4): the core tests and two parts of the
+# The one place that says the number of parts (plan GH, §4.4): the core tests and four parts of the
 # others. Every other test of the number derives from these: the last dealt part, N, N - 1, N + 1.
-CI_PARTS = ("core", "1", "2")
+CI_PARTS = ("core", "1", "2", "3", "4")
 ALL_PARTS = list(CI_PARTS)
 LAST_PART = ALL_PARTS[-1]
 PART_COUNT = len(ALL_PARTS) - 1
@@ -2918,7 +2918,7 @@ OLD_VERSION_LABELS = (
 )
 GITHUB_ACTIONS_APP = 15368
 CI_GROUPS = ("ha", "ha-minimum")
-# ``CI_PARTS`` (the core tests and two parts of the others, tied to the script's PARTS) is
+# ``CI_PARTS`` (the core tests and four parts of the others, tied to the script's PARTS) is
 # defined above, with the one statement of the number.
 CI_DEALT = CI_PARTS[1:]
 CI_BEYOND = str(len(CI_DEALT) + 1)

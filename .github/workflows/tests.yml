@@ -497,7 +497,7 @@ jobs:
         if: steps.gather.outputs.case == 'tested'
         with:
           enable-cache: true
-          save-cache: ${{ github.ref == 'refs/heads/qas' || github.ref == 'refs/heads/main' }}
+          save-cache: ${{ github.ref_name == 'qas' || github.ref_name == 'main' }}
           cache-dependency-glob: pyproject.toml
           cache-suffix: coverage
       - name: Coverage, as the parts measured it
