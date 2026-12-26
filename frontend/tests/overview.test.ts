@@ -254,15 +254,15 @@ describe("arcPoint", () => {
 // -------------------------------------------------------------------------------------- the zone list
 
 describe("zoneRowsOf", () => {
-  it("every zone with its name, what it does, the rule, and how far below its setpoint", () => {
+  it("every zone with its name, what it does, the rule, and its temperature", () => {
     const rows = zoneRowsOf(shownOf("heat-requests"), en, "en");
     expect(rows.map((one) => one.title)).toEqual(["Bedroom", "Hallway", "Kitchen", "Living room", "Study"]);
     const byName = Object.fromEntries(rows.map((one) => [one.title, one]));
-    expect(byName["Living room"]).toMatchObject({ id: "entry-living", lack: "1.2 °C below" });
-    expect(byName["Bedroom"]?.lack).toBe("0.6 °C below");
-    expect(byName["Hallway"]?.lack).toBe("0.4 °C below");
+    expect(byName["Living room"]).toMatchObject({ id: "entry-living", temperature: "19.8 °C, set to 21 °C, 1.2 °C missing" });
+    expect(byName["Bedroom"]?.temperature).toBe("20.4 °C, set to 21 °C, 0.6 °C missing");
+    expect(byName["Hallway"]?.temperature).toBe("20.6 °C, set to 21 °C, 0.4 °C missing");
     // a zone that cannot be read has no figure, not a 0
-    expect(byName["Study"]?.lack).toBe("—");
+    expect(byName["Study"]?.temperature).toBe("not known");
     for (const one of rows) expect(one.reason).not.toBe("");
   });
 
@@ -277,7 +277,7 @@ describe("zoneRowsOf", () => {
 
   it("in Polish", () => {
     const rows = zoneRowsOf(shownOf("heat-requests"), pl, "pl");
-    expect(rows.find((one) => one.title === "Living room")).toMatchObject({ reason: "Tak, prosi o ciepło", lack: "1,2 °C poniżej" });
+    expect(rows.find((one) => one.title === "Living room")).toMatchObject({ reason: "Tak, prosi o ciepło", temperature: "19,8 °C, nastawa 21 °C, brakuje 1,2 °C" });
   });
 
   it("at the setpoint it says so, and a setpoint passed is not 'below'", () => {
@@ -286,23 +286,43 @@ describe("zoneRowsOf", () => {
     (zones[0] as Record<string, unknown>)["shortfall"] = 0;
     (zones[1] as Record<string, unknown>)["shortfall"] = -0.4;
     const rows = zoneRowsOf({ kind: "view", view: viewOf(answer) }, en, "en");
-    expect(rows.find((one) => one.id === "entry-living")?.lack).toBe("at its setpoint");
-    expect(rows.find((one) => one.id === "entry-bedroom")?.lack).toBe("at its setpoint");
+    expect(rows.find((one) => one.id === "entry-living")?.temperature).toContain("nothing missing");
+    expect(rows.find((one) => one.id === "entry-bedroom")?.temperature).toContain("nothing missing");
   });
 
   it("in Home Assistant's unit: degrees Fahrenheit are shown as they are, never converted", () => {
     const rows = zoneRowsOf(shownOf("heat-fahrenheit"), en, "en");
-    expect(rows.find((one) => one.title === "Living room")?.lack).toBe("1.8 °F below");
-    expect(rows.find((one) => one.title === "Bedroom")?.lack).toBe("0.9 °F below");
+    expect(rows.find((one) => one.title === "Living room")?.temperature).toBe("68 °F, set to 69.8 °F, 1.8 °F missing");
+    expect(rows.find((one) => one.title === "Bedroom")?.temperature).toBe("68.9 °F, set to 69.8 °F, 0.9 °F missing");
     expect(JSON.stringify(rows)).not.toContain("°C");
-    expect(zoneRowsOf(shownOf("heat-fahrenheit"), pl, "pl").find((one) => one.title === "Living room")?.lack).toContain("1,8 °F");
+    expect(zoneRowsOf(shownOf("heat-fahrenheit"), pl, "pl").find((one) => one.title === "Living room")?.temperature).toContain("brakuje 1,8 °F");
   });
 
-  it("a check that failed: every zone's figure is a dash, not the last one", () => {
+  it("a zone that is off: why it does not ask, its temperature, and no word of its setpoint", () => {
+    const rows = zoneRowsOf(shownOf("idle-no-requests"), pl, "pl");
+    const off = rows.find((one) => one.reason === "Nie: strefa jest wyłączona");
+    expect(off?.temperature).toMatch(/^[\d,]+ °C$/);
+  });
+
+  it("an open window: the temperature and the setpoint, not judged", () => {
+    const answer = answerOf("heat-requests");
+    Object.assign((answer["zones"] as object[])[0] as object, { state: "skipped", role: "quiet", blocked: "window_open" });
+    const rows = zoneRowsOf({ kind: "view", view: viewOf(answer) }, en, "en");
+    expect(rows.find((one) => one.id === "entry-living")?.temperature).toBe("19.8 °C, set to 21 °C");
+  });
+
+  it.each([undefined, null, "20", Number.NaN])("a temperature and a setpoint of %s are left out: only what is known is said", (wrong) => {
+    const answer = answerOf("heat-requests");
+    Object.assign((answer["zones"] as object[])[0] as object, { temperature: wrong, setpoint: wrong });
+    const rows = zoneRowsOf({ kind: "view", view: viewOf(answer) }, en, "en");
+    expect(rows.find((one) => one.id === "entry-living")?.temperature).toBe("1.2 °C missing");
+  });
+
+  it("a check that failed: every zone's temperature is not known, not the last one", () => {
     const answer = answerOf("heat-requests", { reason: "evaluation_failed" });
     const rows = zoneRowsOf({ kind: "view", view: viewOf(answer) }, en, "en");
     expect(rows).toHaveLength(5);
-    for (const one of rows) expect(one.lack).toBe("—");
+    for (const one of rows) expect(one.temperature).toBe("not known");
   });
 
   it.each<[string, Shown]>([
@@ -459,13 +479,13 @@ describe("the page, with the plugin running", () => {
 
   it("shows 'Now', the gauge, the day and the zones, in this order", async () => {
     const element = await page(new Backend());
-    expect(headings(element)).toEqual(["Now", "Votes of the zones", "The last 24 hours", "Zones"]);
+    expect(headings(element)).toEqual(["Now", "Votes of the zones", "The last hours", "Zones"]);
     expect(words(shadow(element).querySelector(".head"))).toBe("Heat needed");
   });
 
   it("the same in Polish, as the user's profile says", async () => {
     const element = await page(new Backend("pl"), { language: "pl" });
-    expect(headings(element)).toEqual(["Teraz", "Głosy stref", "Ostatnie 24 godziny", "Strefy"]);
+    expect(headings(element)).toEqual(["Teraz", "Głosy stref", "Ostatnie godziny", "Strefy"]);
     expect(words(shadow(element).querySelector(".head"))).toBe("Ciepło potrzebne");
   });
 
@@ -553,21 +573,21 @@ describe("the page, with the plugin running", () => {
     expect(shadow(element).querySelectorAll(".zones li")).toHaveLength(5);
   });
 
-  it("the zones, by name, each with its reason and how far below its setpoint", async () => {
+  it("the zones, by name, each with its reason and its temperature", async () => {
     const element = await page(new Backend());
     const rows = [...shadow(element).querySelectorAll(".zones li")];
     expect(rows.map((one) => words(one.querySelector(".name")))).toEqual(["Bedroom", "Hallway", "Kitchen", "Living room", "Study"]);
-    expect(words(rows[3]?.querySelector(".lack") ?? null)).toBe("1.2 °C below");
+    expect(words(rows[3]?.querySelector(".temperature") ?? null)).toBe("19.8 °C, set to 21 °C, 1.2 °C missing");
     expect(words(rows[3]?.querySelector(".reason") ?? null)).toContain("Yes, it asks for heat");
-    expect(words(rows[4]?.querySelector(".lack") ?? null)).toBe("—");
+    expect(words(rows[4]?.querySelector(".temperature") ?? null)).toBe("not known");
   });
 
   it("°F: Home Assistant's own unit is the page's", async () => {
     const backend = new Backend();
     backend.dashboard = () => answerOf("heat-fahrenheit");
     const element = await page(backend);
-    const lacks = [...shadow(element).querySelectorAll(".zones .lack")].map(words);
-    expect(lacks).toEqual(["0.9 °F below", "1.8 °F below"]);
+    const lacks = [...shadow(element).querySelectorAll(".zones .temperature")].map(words);
+    expect(lacks).toEqual(["68.9 °F, set to 69.8 °F, 0.9 °F missing", "68 °F, set to 69.8 °F, 1.8 °F missing"]);
     expect(words(shadow(element))).not.toContain("°C");
   });
 
@@ -643,7 +663,7 @@ describe("a zone's name is only ever text, on the page", () => {
     const element = await page(backend);
     expect(everything(element, "img, script")).toHaveLength(0);
     expect([...shadow(element).querySelectorAll(".zones .name")].map(words)).toContain(title);
-    expect([...chartRoot(element).querySelectorAll(".row-label")].map(words)).toContain(title);
+    expect([...chartRoot(element).querySelectorAll(".row-label > span:first-child")].map(words)).toContain(title);
     // and no zone's name is built into a sentence of the page's wording
     expect(words(shadow(element).querySelector(".zones"))).not.toContain("onerror=\"globalThis.pwned = 1\"> ");
     expect((globalThis as Record<string, unknown>)["pwned"]).toBeUndefined();
@@ -687,13 +707,13 @@ describe("the page, when it is not whole", () => {
     };
     const element = await page(backend);
     expect(words(shadow(element))).not.toContain("The plugin is not running");
-    expect(headings(element)).toEqual(["Now", "Votes of the zones", "The last 24 hours", "Zones"]);
+    expect(headings(element)).toEqual(["Now", "Votes of the zones", "The last hours", "Zones"]);
     expect(words(shadow(element).querySelector(".head"))).toBe("Heat needed");
     expect(shadow(element).querySelector("svg.gauge")).not.toBeNull();
     expect(shadow(element).querySelectorAll(".zones li")).toHaveLength(5);
     expect(chartOf(element)).toBeNull();
     const day = words(shadow(element).querySelectorAll("section.card")[2] ?? null);
-    expect(day).toMatch(/^The last 24 hours .*no record to show/i);
+    expect(day).toMatch(/^The last hours .*no record to show/i);
     expect(day).not.toContain("Loading");
     expect(day).not.toMatch(/dashboard\.|\{\w+\}/);
   });
@@ -705,11 +725,11 @@ describe("the page, when it is not whole", () => {
     };
     const element = await page(backend, { language: "pl" });
     expect(words(shadow(element))).not.toContain("Wtyczka nie działa");
-    expect(headings(element)).toEqual(["Teraz", "Głosy stref", "Ostatnie 24 godziny", "Strefy"]);
+    expect(headings(element)).toEqual(["Teraz", "Głosy stref", "Ostatnie godziny", "Strefy"]);
     const day = words(shadow(element).querySelectorAll("section.card")[2] ?? null);
-    expect(day.startsWith("Ostatnie 24 godziny ")).toBe(true);
+    expect(day.startsWith("Ostatnie godziny ")).toBe(true);
     expect(day).not.toMatch(/no record|Loading|dashboard\./);
-    expect(day.length).toBeGreaterThan("Ostatnie 24 godziny ".length + 5);
+    expect(day.length).toBeGreaterThan("Ostatnie godziny ".length + 5);
   });
 
   it("in Polish, the plugin's answer says it: 'Wtyczka nie działa'", async () => {
@@ -728,7 +748,7 @@ describe("the page, when it is not whole", () => {
     };
     const element = await page(backend);
     expect(words(shadow(element).querySelectorAll("section.card")[2] ?? null)).toBe(
-      "The last 24 hours The record of the last 24 hours cannot be read now; trying again.",
+      "The last hours The record of the last 24 hours cannot be read now; trying again.",
     );
   });
 
@@ -747,7 +767,7 @@ describe("the page, when it is not whole", () => {
     backend.history = () => ({ from: 1 });
     const element = await page(backend);
     expect(words(shadow(element).querySelectorAll("section.card")[2] ?? null)).toBe(
-      "The last 24 hours The record of the last 24 hours cannot be read now; trying again.",
+      "The last hours The record of the last 24 hours cannot be read now; trying again.",
     );
     expect(chartOf(element)).toBeNull();
     expect(shadow(element).querySelector("svg.gauge")).not.toBeNull();
@@ -776,7 +796,7 @@ describe("the page, when it is not whole", () => {
     backend.dashboard = () => new Promise(() => undefined);
     backend.history = () => new Promise(() => undefined);
     const element = await page(backend);
-    expect(words(shadow(element).querySelectorAll("section.card")[2] ?? null)).toBe("The last 24 hours Loading…");
+    expect(words(shadow(element).querySelectorAll("section.card")[2] ?? null)).toBe("The last hours Loading…");
     expect(words(shadow(element).querySelectorAll("section.card")[3] ?? null)).toBe("Zones Loading…");
   });
 

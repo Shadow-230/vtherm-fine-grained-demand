@@ -361,13 +361,17 @@ const STYLES = css`
     height: 0;
     border-top: 2px dotted var(--primary-text-color);
   }
-  .readout {
-    margin: 10px 0 0;
+  .readout ul {
+    margin: 0;
     padding: 0;
     list-style: none;
     font-size: 13px;
-    line-height: 1.4;
-    min-height: 1.4em;
+    line-height: 1.5;
+  }
+  .about {
+    margin: 0 0 4px;
+    font-size: 13px;
+    color: var(--secondary-text-color);
   }
   .readout li {
     overflow-wrap: anywhere;
@@ -735,11 +739,13 @@ export class HistoryChart extends LitElement {
   private readout(whole: HistoryModel, t: ReturnType<typeof translate>): TemplateResult {
     if (this.cursor === null) return html`<p class="hint">${t("dashboard.chart.hint")}</p>`;
     const words: Readout = readoutAt(whole, this.cursor, t, this.language);
-    return html`<h4 class="title time">${t("dashboard.chart.readout.title", { time: words.time })}</h4>
-    <p class="hint">${t("dashboard.chart.readout.note")}</p>
-    <ul class="readout">
+    return html`<div class="readout">
+      <h4 class="title time">${t("dashboard.chart.readout.title", { time: words.time })}</h4>
+      <p class="about">${t("dashboard.chart.readout.note")}</p>
+      <ul>
       ${words.lines.map((line) => html`<li>${line.label === null ? "" : html`<strong>${line.label}:</strong> `}${line.text}</li>`)}
-    </ul>`;
+      </ul>
+    </div>`;
   }
 
   /** What the drawing depends on: a change in any of them redraws it whole, a move of the cursor does not. */
@@ -792,7 +798,7 @@ export class HistoryChart extends LitElement {
     const young = model.from > model.to - this.range * 3600 + 60;
     return html`
       ${this.ranges(t)}
-      ${young ? html`<p class="note">${t("dashboard.chart.since", { time: dayClockText(model.from, model.to, this.language) })}</p>` : nothing}
+      ${young ? html`<p class="about">${t("dashboard.chart.since", { time: dayClockText(model.from, model.to, this.language) })}</p>` : nothing}
       ${this.failed ? html`<p class="note">${t("dashboard.chart.failed", { time: edge })}</p>` : nothing}
       <div
         class="plot"

@@ -33,7 +33,7 @@ describe.each(NAMES)("%s", (name) => {
 
   it("holds every key of every zone, of the limits and of the house", () => {
     for (const zone of zonesOf(name)) {
-      expect(Object.keys(zone).sort()).toEqual(["alone", "blocked", "demand", "id", "problem", "role", "rule", "shortfall", "state", "title", "waiting_min"]);
+      expect(Object.keys(zone).sort()).toEqual(["alone", "blocked", "demand", "id", "problem", "role", "rule", "setpoint", "shortfall", "state", "temperature", "title", "waiting_min"]);
     }
     expect(Object.keys(one()["limits"] as Row).sort()).toEqual([
       "call_off", "call_on", "demand_off", "demand_on", "demand_rule", "partial_on", "power_off_w", "power_on_w", "very_cold_on", "wait_min", "wait_on",
@@ -52,7 +52,7 @@ describe.each(NAMES)("%s", (name) => {
       expect(typeof zone["id"]).toBe("string");
       expect(typeof zone["title"]).toBe("string");
       expect(typeof zone["alone"]).toBe("boolean");
-      for (const key of ["demand", "shortfall", "waiting_min"]) {
+      for (const key of ["demand", "temperature", "setpoint", "shortfall", "waiting_min"]) {
         const value = zone[key];
         expect(value === null || (typeof value === "number" && Number.isFinite(value)), key).toBe(true);
       }

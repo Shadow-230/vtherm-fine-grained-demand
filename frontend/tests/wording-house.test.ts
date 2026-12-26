@@ -758,8 +758,8 @@ describe.each(LANGUAGES)("the zones of the house (%s)", (language) => {
     const counted = house("heat-requests", { zones: rows }, language).zones?.counted;
     expect(counted?.map((row) => row.lack)).toEqual([
       "—",
-      language === "en" ? "at its setpoint" : "ma tyle, ile ustawiono",
-      language === "en" ? "at its setpoint" : "ma tyle, ile ustawiono",
+      language === "en" ? "at its setpoint" : "nastawa osiągnięta",
+      language === "en" ? "at its setpoint" : "nastawa osiągnięta",
     ]);
   });
 

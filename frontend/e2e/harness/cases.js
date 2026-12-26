@@ -174,6 +174,9 @@ const ZONES_OF_ANSWER = [
   { id: "entry-hallway", title: "Hallway" },
 ];
 
+/** Those of the answer in which no zone asks. */
+const ZONES_OF_IDLE = [{ id: "entry-living", title: "Living room" }, { id: "entry-bedroom", title: "Bedroom" }, { id: "entry-pantry", title: "Pantry" }];
+
 /** The cases of the tab. `history`: `filled`, `young`, `empty`, `busy` (many zones and points) or `{ error }` for a
  * refusal; `power`: the power criterion is on in the record; `zones`: those of the record. */
 export const TAB_CASES = {
@@ -188,10 +191,10 @@ export const TAB_CASES = {
     boiler: OFF,
     history: "empty",
     power: false,
-    zones: [{ id: "entry-living", title: "Living room" }, { id: "entry-bedroom", title: "Bedroom" }, { id: "entry-pantry", title: "Pantry" }],
+    zones: ZONES_OF_IDLE,
   },
   // A record that began not an hour and a half ago, with short calls: the chart begins with it. One zone is off.
-  tab_young: { fixture: "idle-no-requests", boiler: OFF, history: "young", power: false, zones: ZONES_OF_ANSWER },
+  tab_young: { fixture: "idle-no-requests", boiler: OFF, history: "young", power: false, zones: ZONES_OF_IDLE },
   // 20 zones with long names and 1500 points: the layout under load.
   tab_busy: { generate: "many", boiler: ON, history: "busy", power: true, zones: "many" },
   // The plugin is not running (both commands refused): the page says so and shows nothing else.
@@ -346,6 +349,7 @@ export const TAB_EXPECTED = {
 export const TAB_READOUT = {
   tab_filled: { en: ["Votes: 2; the boiler starts from 1.5", "Boiler call: the plugin calls the boiler"], pl: ["Głosy: 2; kocioł rusza od 1,5", "Wezwanie kotła: wtyczka wzywa kocioł"] },
   tab_fahrenheit: { en: ["Votes: 2; the boiler starts from 1.5"], pl: ["Głosy: 2; kocioł rusza od 1,5"] },
+  tab_young: { en: ["Votes: 0.5; the boiler starts from 1"], pl: ["Głosy: 0,5; kocioł rusza od 1"] },
   tab_busy: { en: ["Boiler call:"], pl: ["Wezwanie kotła:"] },
 };
 
