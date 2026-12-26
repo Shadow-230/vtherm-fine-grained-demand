@@ -280,8 +280,8 @@ def _vt_loaded(hass: HomeAssistant) -> bool:
 
 
 def vt_version(hass: HomeAssistant) -> str | None:
-    """The loaded VT's version as Home Assistant's loader knows it; None when VT is not loaded or
-    has none."""
+    """VT's version as Home Assistant's loader knows it; None when the loader has not read VT, or
+    VT has none."""
     try:
         version = async_get_loaded_integration(hass, VT_DOMAIN).version
     except Exception:
@@ -303,6 +303,8 @@ class DeciderRegistration:
         """Removes our registration from ``_api``; None while not registered, or when the API gave
         no function for it."""
         self._unsupported = False
+        self._old_api: object | None = None
+        """The API the log has already called too old."""
         self._taken = False
         """Another decider was there: kept until ``stop``, also when it goes."""
         self._taken_by: str | None = None
@@ -336,16 +338,28 @@ class DeciderRegistration:
             self._status = DeciderStatus.REFUSED
         return self._status
 
+    def _too_old(self, api: object) -> DeciderStatus:
+        """This VT cannot ask a plugin: said in the log once for each API object."""
+        if api is not self._old_api:
+            self._old_api = api
+            _LOGGER.warning(
+                "Versatile Thermostat %s cannot ask a plugin about the boiler: its own thresholds "
+                "decide. The plugin needs Versatile Thermostat %s or newer",
+                vt_version(self._hass) or "(version unknown)",
+                VT_REQUIRED,
+            )
+        return DeciderStatus.UNSUPPORTED
+
     def _check(self) -> DeciderStatus:
         api = stored_api(self._hass) if _vt_loaded(self._hass) else None
         if api is None:
             return DeciderStatus.WAITING
         errors = _decider_errors()
         if errors is None:  # a library without the decider: none of its methods is touched
-            return DeciderStatus.UNSUPPORTED
+            return self._too_old(api)
         register = _method(api, "register_central_boiler_decider")
         if register is None:
-            return DeciderStatus.UNSUPPORTED
+            return self._too_old(api)
         if api is not self._api:
             # recheck: VT 88cda8f, M8 (VT's API object survives VT's own reload)
             self._unregister()
@@ -362,14 +376,8 @@ class DeciderRegistration:
         try:
             remove = register(self._decider)
         except errors.not_supported:
-            _LOGGER.warning(
-                "Versatile Thermostat %s cannot ask a plugin about the boiler: its own thresholds "
-                "decide. The plugin needs Versatile Thermostat %s or newer",
-                vt_version(self._hass) or "(version unknown)",
-                VT_REQUIRED,
-            )
             self._unsupported = True
-            return DeciderStatus.UNSUPPORTED
+            return self._too_old(api)
         except errors.already_registered:
             self._taken, self._taken_by = True, _registered_name(api)
             _LOGGER.debug("Versatile Thermostat has another decider: %s", self._taken_by)

@@ -886,6 +886,20 @@ async def test_a_vt_that_cannot_ask_is_logged_once_with_both_versions(
     assert f"needs Versatile Thermostat {VT_REQUIRED} or newer" in said[0]
 
 
+async def test_an_api_with_no_decider_side_at_all_is_logged_once_too(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    api, registration, _decider, _command = make(hass, RecordingApi)
+    registration.start()
+    with loaded_vt("12.1.1"), patch.dict(sys.modules, {"vtherm_api.central_boiler": None}):
+        for _ in range(3):
+            assert registration.check() is DeciderStatus.UNSUPPORTED
+    said = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(said) == 1
+    assert "Versatile Thermostat 12.1.1 cannot ask" in said[0]
+    assert api.calls == []
+
+
 async def test_unsupported_is_remembered_for_that_api_object(hass: HomeAssistant) -> None:
     api, registration, _decider, _command = make(hass, RecordingApi)
     api.supported = False

@@ -555,7 +555,10 @@ async def test_a_zone_vt_does_not_count_never_starts_its_boiler(world: World) ->
     await world.heat(ZONE_B, 30.0)
     await world.advance(600)
     assert world.state("input_boolean.test_zone_b_switch") == "on"
-    assert world.runtime.command is False
+    assert world.runtime.control.state is runtime_module.ControlState.ACTIVE
+    asked = world.runtime.control.asked
+    assert asked is not None
+    assert asked.answer is False
     assert world.state(BOILER) == "off"
 
 
@@ -577,9 +580,14 @@ async def test_a_reload_of_vt_does_not_switch_a_boiler_that_heats(
     world: World, whole: bool
 ) -> None:
     await world.vt_house()
+    # one zone on and a threshold of two: the plugin's answer alone holds the boiler on
+    await world.call("number", "set_value", entity_id=THRESHOLD, value=2)
     runtime = await world.plugin()
     await world.heat(ZONE_A, 30.0)
     await world.advance(300)
+    asked = runtime.control.asked
+    assert asked is not None
+    assert (asked.thresholds, asked.answer) == (False, True)
     assert world.state(BOILER) == "on"
     decider = world.api.get_central_boiler_decider()
     recorder = Recorder(world)
@@ -616,7 +624,8 @@ async def test_vts_activation_delay_runs_after_the_plugins_answer(world: World) 
 
 
 async def test_a_call_that_ends_within_vts_delay_never_starts_the_boiler(world: World) -> None:
-    """VT asks again at the end of its delay: the plugin's "no heat" by then stands."""
+    """The plugin's "no heat" while VT's delay runs ends the start, though the relay is still on and
+    VT's threshold is met."""
     await world.vt()
     await world.add(CENTRAL, {**central_data(), "central_boiler_activation_delay_sec": 300})
     await world.add(ZONE_A, zone_data("zone_a", True))
@@ -627,9 +636,16 @@ async def test_a_call_that_ends_within_vts_delay_never_starts_the_boiler(world: 
     await world.heat(ZONE_A, 30.0)
     while runtime.command is not True:
         await world.advance(30)
-    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="off")
+    world.temp(ZONE_A, "31.0")
+    waited = 0
+    while runtime.command is True:
+        await world.advance(30)
+        waited += 30
+    assert waited < 300  # VT's delay still ran
+    asked = runtime.control.asked
+    assert asked is not None
+    assert (asked.thresholds, asked.answer) == (True, False)
     await world.advance(600)
-    assert runtime.command is False
     assert [state for _, state in boiler_states(recorder.stop()) if state == "on"] == []
 
 
@@ -664,6 +680,7 @@ async def test_an_older_vt_has_no_decider_so_the_plugin_is_unsupported_and_works
         r for r in caplog.records if r.name.startswith(LOGGER) and VT_REQUIRED in r.getMessage()
     ]
     assert [r.levelno for r in said] == [logging.WARNING]
+    assert f"needs Versatile Thermostat {VT_REQUIRED} or newer" in said[0].getMessage()
 
 
 async def test_an_older_vt_keeps_deciding_by_its_thresholds_while_the_plugin_says_the_opposite(

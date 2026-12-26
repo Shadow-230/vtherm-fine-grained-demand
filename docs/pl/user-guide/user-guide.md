@@ -40,8 +40,9 @@ Assistant pokazuje na ekranie.
 
 - **Home Assistant 2026.11.0 lub nowszy.**
 - **Versatile Thermostat 13.1.0 lub nowszy**: 13.1.0 to pierwsze wydanie, które umie zapytać
-  wtyczkę o kocioł. Kocioł centralny musi być w nim ustawiony jak niżej. Ze starszym wtyczka nie
-  steruje kotłem:
+  wtyczkę o kocioł. Dopóki 13.1.0 jest wersją przedpremierową, zobaczysz ją dopiero po włączeniu
+  takich wersji dla repozytorium Versatile Thermostat. Kocioł centralny musi być w nim ustawiony jak
+  niżej. Ze starszym Versatile Thermostat wtyczka nie steruje kotłem:
   decydują własne progi VT, tak jak bez niej, a naprawa o tym mówi
   ([14](#14-rozwiązywanie-problemów)).
 - **Biblioteka `vtherm_api` 0.15.0 lub nowsza.** Home Assistant instaluje ją z wtyczką.
@@ -463,6 +464,7 @@ samej przyczyny.
   (13.1.0 lub nowszy).
 - „Versatile Thermostat nie pozwala wtyczce odczytać swoich stref”: ta wersja VT nie przyjmuje
   połączenia wtyczki. Zaktualizuj VT do 13.1.0 lub nowszego i uruchom ponownie Home Assistant.
+  Jeśli masz wystarczająco nowy, zajrzyj do dziennika.
 - „Versatile Thermostat nie słucha wtyczki”: ten VT jest starszy niż 13.1.0 i nie
   umie zapytać wtyczki o kocioł albo ją odrzucił. Decydują progi VT. Naprawa podaje Twoją wersję VT.
   Zaktualizuj VT do 13.1.0 lub nowszego i uruchom ponownie Home Assistant: wtyczka od razu zacznie
@@ -894,7 +896,8 @@ entities:
 - **Kocioł nie idzie za wtyczką.** Spójrz na atrybut „Sterowanie” wezwania do grzania
   ([9](#9-encje)). „Ten Versatile Thermostat nie umie zapytać wtyczki” znaczy, że decydują własne
   progi VT, dokładnie tak jak bez wtyczki. Zaktualizuj VT do 13.1.0 lub nowszego
-  i uruchom ponownie Home Assistant: wtyczka od razu zacznie decydować. „W Versatile Thermostat decyduje inna wtyczka”:
+  i uruchom ponownie Home Assistant: wtyczka od razu zacznie decydować. Jeśli masz
+  wystarczająco nowy, odrzucił on wtyczkę: zajrzyj do dziennika. „W Versatile Thermostat decyduje inna wtyczka”:
   zostaw jedną z nich.
 - **Wezwanie mówi „Grzać”, a kocioł stoi.** VT wysyła polecenie po swoim opóźnieniu aktywacji. Potem
   zajrzyj do dziennika VT, do polecenia i do podtrzymania

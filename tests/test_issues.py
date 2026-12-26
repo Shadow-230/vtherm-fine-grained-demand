@@ -62,7 +62,6 @@ from custom_components.vtherm_fine_grained_demand.issues import (
     FIXABLE,
     LEFT_ON_HOLD,
     NEVER_HOLD,
-    RENEWED,
     ROGUE_HOLD,
     VT_HOLD,
     WATCHER_KEY,
@@ -675,7 +674,6 @@ async def test_the_repairs_of_an_older_vt_name_the_version_there_and_the_one_nee
     found = conds(shown, settings, control=view_of(DeciderStatus.UNSUPPORTED))
     for key in ("vt_unsupported", "control_unsupported"):
         assert found[key].placeholders == {"required": VT_REQUIRED, "version": shown_as}, key
-        assert found[key].key in RENEWED
     assert found["vt_missing"].placeholders == {"required": VT_REQUIRED}
     # with no snapshot the repair about VT's control still stands, its version unknown
     alone = conds(None, settings, control=view_of(DeciderStatus.UNSUPPORTED))["control_unsupported"]

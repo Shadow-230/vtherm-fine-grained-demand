@@ -445,7 +445,7 @@
     },
     "vt_unsupported": {
       "title": "Versatile Thermostat does not let the plugin read its zones",
-      "description": "The plugin needs Versatile Thermostat {required} or newer; you have {version}. This one does not accept the plugin's link to its thermostats, so no zone can be read and Versatile Thermostat's own thresholds decide. Update Versatile Thermostat and restart Home Assistant."
+      "description": "The plugin needs Versatile Thermostat {required} or newer; you have {version}. This one does not accept the plugin's link to its thermostats, so no zone can be read and Versatile Thermostat's own thresholds decide. Update Versatile Thermostat and restart Home Assistant. If yours is already {required} or newer, it refused the plugin: see the log."
     },
     "control_unsupported": {
       "title": "Versatile Thermostat does not follow the plugin",
@@ -748,7 +748,7 @@
         "boiler_command_missing": "Its central boiler: one of its two commands, on or off, is missing — Versatile Thermostat can switch the boiler in one direction only.",
         "boiler_found": "Its central boiler: found, with both commands.",
         "decider_ready": "Versatile Thermostat asks this plugin about the boiler.",
-        "decider_unsupported": "This version of Versatile Thermostat cannot ask the plugin about the boiler, so its thresholds decide. Update Versatile Thermostat to 13.1.0 or newer.",
+        "decider_unsupported": "This version of Versatile Thermostat cannot ask the plugin about the boiler, so its thresholds decide. Update Versatile Thermostat to 13.1.0 or newer and restart Home Assistant. If yours is new enough, it refused the plugin: see the log.",
         "decider_taken": "Another plugin already decides about the boiler: this one does not reach it.",
         "decider_waiting": "Versatile Thermostat has not asked the plugin about the boiler yet.",
         "thresholds_zero": "Its thresholds: both off. While the plugin does not work there is no heat at all, also after you disable or remove it. A repair offers to set the number of active devices to one.",

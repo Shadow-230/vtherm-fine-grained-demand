@@ -83,7 +83,8 @@ DOCUMENTS_REASON = "documents changed alone: the documents' tests, not the full 
 UPSTREAM = ("vtherm-api", "versatile_thermostat", "dashboard-sdk", "dashboard")
 # VT 13.0.2: GitHub's "latest" as long as the pinned 13.1.0 is marked a pre-release. It is older
 # than the pin and cannot ask a plugin, so a run against it would tell nothing. To be removed once
-# GitHub names another release the latest.
+# GitHub names another release the latest. (Where the newest release cannot be read, the warning runs
+# all the same, against 13.0.2, and fails on the tests of the plugin's control.)
 VT_OLDER_THAN_THE_PIN = "ccf4fb451f369e11a81bcbd41c572a293e041bff"
 GIT_TIMEOUT = 60
 # The selection's marker per group, as the workflow hands it to a job's environment: each name in

@@ -53,8 +53,8 @@ They win over what the plan says elsewhere.
 | D-4 | Data | through VT's API alone, the thresholds excepted |
 | D-5 | Holding back a boiler's start | not the plugin's: a separate matter |
 | D-6 | When | control built now and kept in `qas` (the owner, 2026-12-26; until then it waited on its own branch); released only after a VT release holds the extension point |
-| D-8 | The VT it needs | 13.1.0 or newer, required by 0.1 (the owner, 2026-12-26): the first with the extension point, that day a pre-release, tested against by its commit. Whether a VT can ask is asked of VT, not read from its version; an older one leaves the decision to VT's thresholds, and a repair names both versions |
 | D-7 | Observing (O2, O3, the mode in General) | **withdrawn**: the plugin decides as soon as it is set up; with a VT that cannot ask, VT's thresholds decide and a repair says so |
+| D-8 | The VT it needs | 13.1.0 or newer, required by 0.1 (the owner, 2026-12-26): the first with the extension point, that day a pre-release, tested against by its commit. Whether a VT can ask is asked of VT, not read from its version; an older one leaves the decision to VT's thresholds, and a repair names both versions |
 | — | The VTherm Dashboard | in 0.1: two tiles, for the house and for a thermostat, in place of VT's three boiler tiles while the plugin is set up |
 | — | A very cold zone | 2 °C short for 2 minutes asks without the wait |
 | — | A switch per zone, "may call the boiler" | in 0.1: off, the zone never calls the boiler alone, however cold; it counts beside an open zone that may call |
@@ -269,7 +269,7 @@ the entities and the repairs.
 ### P8 — control, the tiles and the switch (items G, H, I; released versions only)
 
 Built 2026-12-25 on a branch of its own; merged into `qas` on the owner's word of 2026-12-26, before a
-VT release holds the extension point: until one does, VT's own thresholds decide.
+VT release held the extension point; VT 13.1.0 holds it (D-8).
 
 - G ✅ built: the plugin registers as the central boiler's decider, answers from memory, asks VT to
   decide again at its own changes, checks what VT did; the repairs above; the entity for VT's

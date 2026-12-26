@@ -106,16 +106,9 @@ HOUSE_KEYS: Final = (
     IssueKey.SETTINGS_REPLACED,
 )
 """The repairs that are not a zone's: each issue id is its key."""
-RENEWED: Final = frozenset(
-    {
-        IssueKey.VT_UNSUPPORTED,
-        IssueKey.CONTROL_UNSUPPORTED,
-        IssueKey.SAFETY_DELAY_MISSING,
-        IssueKey.DELAYS_ADD_UP,
-    }
-)
-"""The repairs whose raised text is renewed when its placeholders change (VT's version, the zones
-listed, the delays' numbers); the others keep the text they were raised with until they clear."""
+RENEWED: Final = frozenset({IssueKey.SAFETY_DELAY_MISSING, IssueKey.DELAYS_ADD_UP})
+"""The repairs whose raised text is renewed when its placeholders change (the zones listed, the
+delays' numbers); the others keep the text they were raised with until they clear."""
 
 VT_HOLD: Final = Hold(900.0, 300.0)
 """VT's own repairs: longer than a VT or Home Assistant restart. Draft."""
