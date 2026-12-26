@@ -145,7 +145,7 @@ describe("the house widget", () => {
     expect(text).toContain("Zones ask for heat");
     expect(text).toContain("Zones that count: 3 of 5");
     expect(text).toContain("Living room");
-    expect(text).toContain("High demand");
+    expect(text).toContain("Its regulator asks for heat");
     expect(text).toContain("1.2 °C below");
     expect(text).toContain("Not counted, because closed: Kitchen");
     expect(text).toContain("Cannot be read: Study");
@@ -349,7 +349,7 @@ describe("the zone widget", () => {
     const text = drawn(element);
     expect(text).toContain("Fine-Grained Demand: does this zone ask for heat?");
     expect(text).toContain("Yes, it asks for heat");
-    expect(text).toContain("High demand");
+    expect(text).toContain("Its regulator asks for heat");
     expect(text).toContain("Demand: 97% (asks from 95%, until below 10%)");
     expect(text).toContain("1.2 °C below its setpoint (asks from 0.3 °C after 5 min, from 2 °C without waiting; helps from 0.25 °C)");
     expect(text).not.toContain("The plugin does not decide about the boiler now");

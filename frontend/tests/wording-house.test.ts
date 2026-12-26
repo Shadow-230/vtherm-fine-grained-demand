@@ -697,12 +697,12 @@ describe.each(LANGUAGES)("the zones of the house (%s)", (language) => {
     expect(zones?.counted).toEqual(
       language === "en"
         ? [
-            { title: "Living room", rule: "High demand", lack: "1.2 °C below" },
+            { title: "Living room", rule: "Its regulator asks for heat", lack: "1.2 °C below" },
             { title: "Bedroom", rule: "Below its setpoint for long", lack: "0.6 °C below" },
             { title: "Hallway", rule: "Somewhat below its setpoint", lack: "0.4 °C below" },
           ]
         : [
-            { title: "Living room", rule: "Wysokie zapotrzebowanie", lack: "1,2 °C poniżej" },
+            { title: "Living room", rule: "Regulator prosi o ciepło", lack: "1,2 °C poniżej" },
             { title: "Bedroom", rule: "Długo poniżej temperatury zadanej", lack: "0,6 °C poniżej" },
             { title: "Hallway", rule: "Trochę poniżej temperatury zadanej", lack: "0,4 °C poniżej" },
           ],

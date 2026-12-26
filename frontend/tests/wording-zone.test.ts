@@ -81,7 +81,7 @@ describe.each(LANGUAGES)("the first row that holds (%s)", (language) => {
   it("closed and asking: it asks, but does not count, with its rule", () => {
     const card = zone("heat-requests", "Kitchen", {}, language);
     expect(card.head.text).toBe(say({ en: "It asks, but does not count: it is closed", pl: "Prosi, ale się nie liczy: jest zamknięta" }));
-    expect(card.why).toEqual([say({ en: "High demand", pl: "Wysokie zapotrzebowanie" })]);
+    expect(card.why).toEqual([say({ en: "Its regulator asks for heat", pl: "Regulator prosi o ciepło" })]);
   });
 
   it("opening not known and asking: it asks, but does not count, it is not known whether it is open", () => {
@@ -92,7 +92,7 @@ describe.each(LANGUAGES)("the first row that holds (%s)", (language) => {
         pl: "Prosi, ale się nie liczy: nie wiadomo, czy jest otwarta",
       }),
     );
-    expect(card.why).toEqual([say({ en: "High demand", pl: "Wysokie zapotrzebowanie" })]);
+    expect(card.why).toEqual([say({ en: "Its regulator asks for heat", pl: "Regulator prosi o ciepło" })]);
   });
 
   it("closed, asking nothing: it would count by the power of its heating, but it is closed", () => {
@@ -117,7 +117,7 @@ describe.each(LANGUAGES)("the first row that holds (%s)", (language) => {
     const card = zone("heat-requests", "Living room", {}, language);
     expect(card.head.text).toBe(say({ en: "Yes, it asks for heat", pl: "Tak, prosi o ciepło" }));
     expect(card.head.tone).toBe("heat");
-    expect(card.why).toEqual([say({ en: "High demand", pl: "Wysokie zapotrzebowanie" })]);
+    expect(card.why).toEqual([say({ en: "Its regulator asks for heat", pl: "Regulator prosi o ciepło" })]);
   });
 
   it("full by the wait: the rule is that it has been below its setpoint for long", () => {
@@ -517,7 +517,7 @@ describe.each(LANGUAGES)("the role `opening` and a role this page does not know 
     const card = zone("idle-opening", "Living room", {}, language);
     expect(card.head.text).toBe(say(OPENING));
     expect(card.head.tone).toBe("idle");
-    expect(card.why).toEqual([say({ en: "High demand", pl: "Wysokie zapotrzebowanie" })]);
+    expect(card.why).toEqual([say({ en: "Its regulator asks for heat", pl: "Regulator prosi o ciepło" })]);
     expect(card.limits).toHaveLength(2);
   });
 
@@ -607,7 +607,7 @@ describe.each(LANGUAGES)("the role `joins`: a zone held back by its switch (%s)"
     expect(card.note).toBeNull();
     const demand = zone("idle-only-joining", "Study", {}, language);
     expect(demand.head.text).toBe(say(JOINS));
-    expect(demand.why).toEqual([say({ en: "High demand", pl: "Wysokie zapotrzebowanie" })]);
+    expect(demand.why).toEqual([say({ en: "Its regulator asks for heat", pl: "Regulator prosi o ciepło" })]);
   });
 
   it("state partial: as for full, the same words and its rule", () => {
