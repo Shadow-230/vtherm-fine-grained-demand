@@ -87,6 +87,8 @@ ZONE_KEYS = {
     "problem",
     "alone",
     "demand",
+    "temperature",
+    "setpoint",
     "shortfall",
     "waiting_min",
 }
@@ -596,7 +598,7 @@ def assert_whole_answer(answer: dict[str, Any]) -> None:
     )
     for zone in answer["zones"]:
         assert set(zone) == ZONE_KEYS
-        assert all(finite_or_none(zone[key]) for key in ("demand", "shortfall", "waiting_min"))
+        assert all(finite_or_none(zone[key]) for key in ("demand", "temperature", "setpoint", "shortfall", "waiting_min"))
     if answer["house"] is not None:
         assert set(answer["house"]) == {"requests", "power_w"}
         assert all(finite_or_none(value) for value in answer["house"].values())
@@ -911,6 +913,22 @@ async def test_a_shortfall_at_a_limit_reads_the_same_as_the_limit(
     await build(home, house)
     answer = await ask()
     assert answer["zones"][0]["shortfall"] == pytest.approx(answer["limits"][limit], abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("unit", "temperature", "setpoint"), [("°C", 19.77, 21.0), ("°F", 67.59, 69.8)]
+)
+async def test_a_zones_temperature_and_setpoint_are_in_the_users_unit(
+    home: Home, ask: Asker, unit: str, temperature: float, setpoint: float
+) -> None:
+    """As temperatures, with the zero of their scale: a difference's converter would say 35.6 °F."""
+    house = H(
+        zones=(Z("entry-living", "Living room", lack=1.23, demand=0.30),), unit=unit, horizon_s=600
+    )
+    await build(home, house)
+    [row] = (await ask())["zones"]
+    assert row["temperature"] == pytest.approx(temperature, abs=1e-9)
+    assert row["setpoint"] == pytest.approx(setpoint, abs=1e-9)
 
 
 @pytest.mark.parametrize("lack", [-0.04, -0.3])
@@ -1353,6 +1371,7 @@ async def test_a_wrong_temperature_is_no_shortfall_and_so_no_request(
     answer = await asked_with(home, ask, zone)
     [row] = answer["zones"]
     assert row["shortfall"] is None
+    assert row["temperature"] is None or row["setpoint"] is None
     assert row["waiting_min"] is None
     assert answer["answer"] != "heat"
     assert row["state"] != "full"
@@ -1446,4 +1465,6 @@ async def test_a_zone_that_cannot_be_read_does_not_hide_the_ones_that_can(
         assert rows[uid]["state"] is None
         assert rows[uid]["role"] == "unreadable"
         assert rows[uid]["shortfall"] is None
+        assert rows[uid]["temperature"] is None
+        assert rows[uid]["setpoint"] is None
     assert answer["answer"] == "heat"  # the readable zone decides; an unreadable one asks nothing

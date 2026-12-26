@@ -9,7 +9,8 @@ no file moves when a default does): call on 1.0 and off 0.0, the demand rule on 
 off under 10 %), a wait of 0.3 K for 5 minutes, a partial request from 0.25 K, the setpoint taken as
 reached within 0.05 K.
 
-Figures: `demand` whole %, `shortfall` in the user's unit (the zone sensor's attribute of the same name
+Figures: `demand` whole %, `temperature` and `setpoint` in the user's unit, up to two decimals (null where
+the value is no temperature or is not recent), `shortfall` in the user's unit (the zone sensor's attribute of the same name
 is the same figure to one decimal, and its `temperature_unit` is this file's `unit`) up to two decimals
 here (converted from the unrounded kelvin, then rounded; plan H §15.8 item 6), `waiting_min` whole
 minutes, `requests` two decimals, `power_w` whole W. `limits.demand_rule` is a boolean: with it false
