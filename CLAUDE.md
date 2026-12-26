@@ -1,10 +1,12 @@
 # VTherm Fine-Grained Demand
 
-Working rules, code conventions and verified facts for Claude. **Where to continue:** the first
-step without ✅ in [`plan-0.1.md`][plan-0.1]; phases run in order and stop at every 🔒.
+Working rules, code conventions and verified facts for Claude. **Where to continue:** the board,
+[`docs/en/development/plan.md`](docs/en/development/plan.md), "In work" first; then the first step
+without ✅ in [`plan-0.1.md`][plan-0.1]; phases run in order and stop at every 🔒.
 
 [plan-0.1]: docs/en/development/plans/plan-0.1.md
 
+- **Documentation map** (every document, current or history): [`docs/en/README.md`](docs/en/README.md)
 - **Plans** (history once done, English only, frozen): [`docs/en/development/plans/`](docs/en/development/plans/)
 - **Research** (network reads, notes and raw results of every analysis, dated; git-ignored):
   `research/`. The draft of the decision logic and its parameters lives there until it is built
@@ -24,8 +26,11 @@ Each topic lives only in its file; do not copy it here.
   `git diff HEAD origin/qas -- CLAUDE.md`, and works by `qas`'s rules where they differ; a
   sub-agent's task names them too.
 - **One board**, `docs/en/development/plan.md` with its Polish twin: done, in work, to do. The pull
-  request that opens or finishes an item changes its row; the plans keep only their ✅ marks. Until
-  the board is there, the plans' ✅ marks say where the work stands.
+  request that opens or finishes an item changes its row; the plans keep only their ✅ marks.
+- **Documentation in Smart Boiler's standard** (the owner, 2026-12-26): the README pair and the user
+  guide keep its sections, order and level of detail, compared with its newest files; short sentences
+  and common words; a document describes what the code of its own branch does, and marks what is
+  still to come.
 
 ### Language and replies
 
