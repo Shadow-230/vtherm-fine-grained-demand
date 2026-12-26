@@ -119,8 +119,9 @@ skeleton; Smart Boiler read-only); the bot's push access checked (2026-12-14).
 | P1.8 ✅ | the first push creates `main` and `dev` (2026-12-14); the workflows follow in a pull request into `dev` once the owner grants the bot the `workflow` scope for that push | the branches on GitHub |
 | P1.9 🔒 | the owner reviews the skeleton and applies the rulesets (`.github/rulesets/`) | — |
 
-The mark (`brand/`, the owner's choice of 2026-12-14): a flame of horizontal bars cut by the
-decision line, drawn by `scripts/brand.py`; light and dark icons and logos, the README banner.
+The mark (`brand/`, the owner's choice of 2026-12-26, in place of the flame of 2026-12-14): a white
+house on a dark blue square, four rooms, two of them warm in red and orange, drawn by
+`scripts/brand.py`; one icon for both themes, the logo and the README banner in light and dark.
 
 ### P2 — `core/`
 

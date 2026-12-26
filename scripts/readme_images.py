@@ -13,7 +13,6 @@ import sys
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from brand import THEMES as MARK_THEMES
 from brand import svg_mark
 
 COLOURS = {
@@ -182,10 +181,7 @@ def problem(lang: str, theme: str) -> str:
             f'stroke="{c["card_stroke"]}" stroke-width="2"/>'
         )
         if i == 2:
-            out.append(
-                f'<g transform="translate({x0 + 14:g},18) scale(0.17)">'
-                f"{svg_mark(MARK_THEMES[theme])}</g>"
-            )
+            out.append(f'<g transform="translate({x0 + 14:g},18) scale(0.17)">{svg_mark()}</g>')
         out.append(text(x0 + 150, 48, [title], c["text"], 19, "bold"))
         out.append(house(x0 + 55, 130, cold, c, faint))
         out.append(
@@ -246,7 +242,7 @@ def arrow(x1: float, x2: float, y: float, c: dict[str, str]) -> str:
 def how(lang: str, theme: str) -> str:
     t, c = TEXT[lang], COLOURS[theme]
     y, h = 14, 110
-    mark = svg_mark(MARK_THEMES[theme])
+    mark = svg_mark()
     out = [
         box(10, y, 190, h, t["rooms"], c),
         arrow(200, 246, y + h / 2, c),
