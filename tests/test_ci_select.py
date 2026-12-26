@@ -2729,9 +2729,9 @@ def test_the_good_records_stand_for_the_count_and_each_bad_set_differs_from_them
     """With fewer parts a slice or a lookup of SB's six would be empty and prove nothing: so every
     altered set of records is asserted to differ from the good one — a mutation that changed
     nothing would pass the test below for the wrong reason."""
-    assert COUNT >= 2 > SHORT >= 1
+    assert COUNT > SHORT >= 1
     assert len({SHORT, COUNT, LONG}) == 3
-    assert KEPT_FIRST + KEPT_LAST == COLLECTED
+    assert sum(kept_of(int(part), COUNT) for part in DEALT) == COLLECTED
     good = coverage_files("ha")
     for case in BAD_RECORDS:
         mutate = case.values[0]
