@@ -16,11 +16,10 @@
 import type { TranslationParams } from "@vtherm/dashboard-sdk";
 import type { HouseFigures, Limits, Shown, View, ZoneRow } from "./answer";
 import type { VtBoiler } from "./boiler";
+import { formatted, type Translate } from "./shared";
 
 export type { Shown } from "./answer";
-
-/** The translating function of `texts.ts` (`t`), or a stand-in with the same shape. */
-export type Translate = (key: string, params?: TranslationParams) => string;
+export type { Translate } from "./shared";
 
 export type Tone = "heat" | "idle" | "warning" | "unknown";
 
@@ -91,27 +90,6 @@ function lookup(t: Translate, key: string, params?: TranslationParams): string |
 
 // ------------------------------------------------------------------------------------ numbers
 
-/** A language tag `Intl` accepts, else English: a tag it refuses must not stop a widget drawing. */
-function localeOf(language: string): string {
-  try {
-    return Intl.getCanonicalLocales(language)[0] ?? "en";
-  } catch (error) {
-    if (error instanceof RangeError) return "en";
-    throw error;
-  }
-}
-
-/** A number in the language's own form (decimal comma in Polish), with at least `least` and at most
- * `most` decimals, never grouped. */
-function formatted(value: number, language: string, most: number, least = 0): string {
-  const text = new Intl.NumberFormat(localeOf(language), {
-    minimumFractionDigits: least,
-    maximumFractionDigits: most,
-    useGrouping: false,
-  }).format(value);
-  return /^-0([.,]0+)?$/.test(text) ? text.slice(1) : text;
-}
-
 function number(value: number | null, language: string, most: number, least = 0): string {
   return value === null ? DASH : formatted(value, language, most, least);
 }
@@ -127,7 +105,8 @@ function degrees(value: number | null, unit: string, language: string, most: num
 
 // -------------------------------------------------------------------------------------- codes
 
-function ruleText(t: Translate, rule: string | null): string | null {
+/** The words of a zone's rule code; `null` for none. */
+export function ruleText(t: Translate, rule: string | null): string | null {
   if (rule === null || rule === "none") return null;
   return lookup(t, `${RULE_KEY}${rule}`) ?? t("dashboard.rule_unknown");
 }
@@ -167,7 +146,7 @@ function listsOf(zones: readonly ZoneRow[]) {
 }
 
 /** The lack on the right of a zone's row: "—" where it is not known. */
-function lackText(zone: ZoneRow, view: View, t: Translate, language: string): string {
+export function lackText(zone: ZoneRow, view: View, t: Translate, language: string): string {
   if (zone.shortfall === null) return DASH;
   if (zone.shortfall <= 0) return t("dashboard.house.zones.at_setpoint");
   return t("dashboard.house.zones.below", { lack: degrees(zone.shortfall, view.unit, language, 2, 1) });

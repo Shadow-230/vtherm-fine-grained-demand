@@ -18,12 +18,12 @@ import { LitElement, css, html, nothing, svg, type TemplateResult } from "lit";
 import type { View, ZoneRow } from "./answer";
 import { alertKind, vtThermostats, type AlertId, type AlertKind, type Thermostat } from "./alerts";
 import { Poll, type Shown } from "./poll";
-import { translations } from "./texts";
+import { languageOf, localeOf, translate, type Translate } from "./shared";
+
+export type { Translate } from "./shared";
 
 /** The element's tag name; the dashboard's definition names it (`dashboard.ts`). */
 export const ZONES_TAG = "vtherm-fine-grained-demand-zones";
-
-export type Translate = (key: string, params?: Readonly<Record<string, string | number>>) => string;
 
 /** What a part of the bar stands for: with the plugin's answer the votes, else what Home Assistant says. */
 export type SegmentKind = "full" | "half" | "none" | "unknown" | "heating" | "idle" | "off" | "unavailable";
@@ -66,16 +66,6 @@ export interface TileCard {
 }
 
 const BY_NAME = new Intl.Collator("en");
-
-/** A language tag `Intl` accepts, else English: a tag it refuses must not stop the tile drawing. */
-function localeOf(language: string): string {
-  try {
-    return Intl.getCanonicalLocales(language)[0] ?? "en";
-  } catch (error) {
-    if (error instanceof RangeError) return "en";
-    throw error;
-  }
-}
 
 /** A number in the language's own form (decimal comma in Polish), at most two decimals. */
 function figure(value: number, language: string): string {
@@ -231,16 +221,6 @@ export function tileCard(
 }
 
 // ------------------------------------------------------------------------------------ the element
-
-/** The texts in the user's language: the one of Home Assistant's profile first, then the dashboard's
- * `language` property, then the one last given to the catalogs (as the plugin's other widgets do). */
-function languageOf(language: string | undefined, hass: Hass | undefined): string {
-  return hass?.language || language || translations.language;
-}
-
-function translate(language: string): Translate {
-  return (key, params) => translations.resolve(language, key, params);
-}
 
 const ICONS: Record<"error" | "warning", readonly string[]> = {
   error: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 7.5v5.5", "M12 16.5v.01"],

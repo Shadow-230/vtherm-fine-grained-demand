@@ -13,8 +13,8 @@ import type { CentralContext, Hass } from "@vtherm/dashboard-sdk";
 import { LitElement, css, html, nothing, svg, type PropertyValues, type TemplateResult } from "lit";
 import { vtBoiler, type VtBoiler } from "./boiler";
 import { Poll } from "./poll";
-import { translations } from "./texts";
-import { houseCard, zoneCard, type Line, type Translate } from "./wording";
+import { languageOf, translate } from "./shared";
+import { houseCard, zoneCard, type Line } from "./wording";
 
 /** The elements' tag names; the dashboard's definition names them (`dashboard.ts`). */
 export const HOUSE_TAG = "vtherm-fine-grained-demand-house";
@@ -185,17 +185,6 @@ const STYLES = css`
     }
   }
 `;
-
-/** The texts in the user's language. The one of Home Assistant's profile comes first: the
- * dashboard's `language` property is only one it has texts in itself (English for a Polish user of
- * 0.5.2, seen in the browser test). Then that property, then the one last given to the catalogs. */
-function languageOf(language: string | undefined, hass: Hass | undefined): string {
-  return hass?.language || language || translations.language;
-}
-
-function translate(language: string): Translate {
-  return (key, params) => translations.resolve(language, key, params);
-}
 
 /** The house, on the Overview: does the plugin ask for heat, why, which zones, how much they lack,
  * who decides, what Versatile Thermostat's boiler says, and the active repairs at the top. */
