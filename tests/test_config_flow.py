@@ -270,6 +270,29 @@ def test_a_numeric_field_without_a_range_has_a_selector_without_limits(
             assert config["step"] == field.step_size
 
 
+def test_a_plain_count_has_a_number_selector_without_a_unit() -> None:
+    """No field of the table is a bare count today; the form's builder still gives such a number
+    no unit text, rather than an empty one."""
+    item = next(field for field in FIELDS if field.key == "wait_min")
+    bare = replace(item, unit=Unit.COUNT)
+    _marker, selector = config_flow_module._field_entry(bare, 5, CELSIUS, ranged=True)
+    assert "unit_of_measurement" not in selector.config
+    assert "translation_key" not in selector.config
+    _marker, minutes = config_flow_module._field_entry(item, 5, CELSIUS, ranged=True)
+    assert minutes.config["unit_of_measurement"] == Unit.MINUTES.value
+
+
+@pytest.mark.parametrize("value", [None, "abc", math.nan, math.inf, True])
+def test_an_error_value_that_is_no_finite_number_is_told_as_it_is_and_nothing_crashes(
+    value: object,
+) -> None:
+    """A placeholder the options module gives that is not a finite number (not a bool) is not
+    formatted as a number: it is written as text, with no unit, and never raises."""
+    text = config_flow_module._number(value, "°C", "en")
+    assert text == str(value)
+    assert "°C" not in text
+
+
 async def test_an_answer_whose_choice_is_not_a_list_ticks_nothing_and_keeps_the_marks_not_shown(
     hass: HomeAssistant,
 ) -> None:
@@ -833,6 +856,25 @@ async def test_create_opens_the_advanced_part_that_can_fix_it_at_the_advanced_le
     done = await send(manager_of(hass), result, {})
     assert done["type"] is FlowResultType.MENU
     assert done["step_id"] == "advanced"
+
+
+async def test_create_opens_small_zones_when_the_problem_is_there_at_the_advanced_level(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Small zones is an advanced part (under Advanced): at the advanced level a problem named
+    there opens that form, with its error, and the entry is not created."""
+    menu = await confirm_advanced(
+        hass, await confirm_basics(hass, await open_menu(hass, "advanced"))
+    )
+    patch_everywhere(
+        monkeypatch,
+        "first_problem",
+        lambda options: (Step.ZONES, {ALONE: OptionError.OUT_OF_RANGE.value}),
+    )
+    result = await finish(hass, menu)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "zones"  # the form itself has no field an error could stand on
+    assert entries(hass) == []
 
 
 async def test_create_shows_general_when_first_problem_names_a_hidden_step(
