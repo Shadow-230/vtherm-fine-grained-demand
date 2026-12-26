@@ -589,3 +589,221 @@ def test_the_part_does_not_name_an_entity_id_or_write_to_vt() -> None:
         )
         for call in ("async_call(", "hass.services", "async_set(", "async_update_entry("):
             assert call not in body, (name, call)
+
+
+# --- the cards' module: the second one built ------------------------------------------------------
+
+CARDS_MODULE = BUILT / "vtherm-fine-grained-demand-cards.js"
+CARD_TAGS = (
+    "vtherm-fine-grained-demand-boiler-card",
+    "vtherm-fine-grained-demand-chart-card",
+    "vtherm-fine-grained-demand-zones-card",
+)
+
+
+def test_the_cards_module_is_there_not_empty_and_under_the_limit() -> None:
+    assert CARDS_MODULE.is_file(), f"{CARDS_MODULE} is not built (npm run build); it ships"
+    size = CARDS_MODULE.stat().st_size
+    assert 0 < size < MAX_MODULE_BYTES
+
+
+def test_the_cards_module_declares_the_three_cards_and_what_a_card_must_have() -> None:
+    body = built(CARDS_MODULE)
+    for name in (*CARD_TAGS, "customCards", "setConfig", "getConfigForm", "getStubConfig"):
+        assert name in body, name
+    for name in ("getGridOptions", "getCardSize", websocket_api.COMMAND):
+        assert name in body, name
+    assert "vtherm_fine_grained_demand/history" in body
+
+
+def test_the_cards_module_registers_nothing_with_the_dashboard() -> None:
+    """It is loaded by Home Assistant's frontend on any dashboard, with or without VTherm Dashboard:
+    it holds none of the dashboard's registration, ids, tab or tiles."""
+    body = built(CARDS_MODULE)
+    for name in (
+        "VThermUiPluginRegistry",
+        ".widget.house",
+        ".widget.zone",
+        ".widget.zones",
+        ".remove.boiler_power",
+        "core_central_boiler",
+        "vtherm_dashboard",
+        "registerUiPlugin",
+    ):
+        assert name not in body, name
+    # the dashboard's own tags (house, zone, zones, overview) are not defined by this module
+    assert not re.search(
+        r"""["']vtherm-fine-grained-demand-(house|zone|zones|overview)["']""", body
+    )
+
+
+def test_the_cards_module_loads_nothing_from_the_network_and_names_no_source_map() -> None:
+    body = built(CARDS_MODULE)
+    assert not re.search(r"""(?:from|import)\s*\(?\s*["']https?:""", body)
+    assert "sourceMappingURL" not in body
+
+
+def test_the_cards_module_holds_no_path_outside_the_frontend_folder() -> None:
+    body = built(CARDS_MODULE)
+    found = [line[:120] for line in body.splitlines() if re.search(r"\.\./.*node_modules", line)]
+    assert not found, f"a path outside frontend/ is in the module: {found[:3]}"
+
+
+@pytest.mark.parametrize("language", ["en", "pl"])
+def test_the_cards_module_holds_the_texts_as_they_are_now(language: str) -> None:
+    """The texts the cards say, and the plugin's own entity and repair texts they word the answer
+    with, are in the module in both languages: a text changed without a new build would show the
+    old words, and CI would refuse the module."""
+    body = built(CARDS_MODULE)
+    plugin = json.loads((PACKAGE / f"translations/{language}.json").read_text(encoding="utf-8"))
+    tiles = json.loads((FRONT / f"translations/{language}.json").read_text(encoding="utf-8"))
+
+    def texts(node: Any) -> list[str]:
+        return [node] if isinstance(node, str) else [t for n in node.values() for t in texts(n)]
+
+    wanted = texts({key: plugin[key] for key in ("entity", "issues")})
+    dashboard = tiles["dashboard"]
+    for section in ("cards", "house", "zone", "overview", "chart"):
+        wanted += texts(dashboard[section])
+    wanted += [dashboard[key] for key in ("loading", "not_running", "unreadable")]
+    missing = [
+        text
+        for text in wanted
+        if json.dumps(text, ensure_ascii=False) not in body
+        and json.dumps(text, ensure_ascii=False)[1:-1].replace('\\"', '"') not in body
+    ]
+    assert not missing, f"build the module again (npm run build in frontend/): {missing[:3]}"
+
+
+def test_the_cards_module_is_built_from_the_cards_source_by_the_same_build() -> None:
+    assert (SRC / "cards.ts").is_file()
+    build = "\n".join(
+        text(path) for path in (FRONT / "vite.config.ts", FRONT / "scripts/build.mjs")
+    )
+    assert CARDS_MODULE.name in build
+    assert "src/cards.ts" in build
+    assert dashboard_module.MODULE in build  # and the first one still
+
+
+def test_the_folder_python_serves_is_the_one_the_cards_module_is_built_into() -> None:
+    from custom_components.vtherm_fine_grained_demand import cards as cards_module
+
+    folder = getattr(cards_module, "FRONTEND_DIR", dashboard_module.FRONTEND_DIR)
+    assert folder == BUILT == PACKAGE / "frontend"
+    assert dashboard_module.STATIC_URL == f"/{dashboard_module.PLUGIN_ID}_frontend"
+
+
+def test_the_cards_source_names_what_python_serves_and_the_card_picker_lists() -> None:
+    body = source("cards.ts")
+    for tag in CARD_TAGS:
+        assert tag in body, tag
+        assert f'"custom:{tag}"' not in body  # the picker's type has no `custom:` in it
+    assert "customCards" in body
+    assert "registerUiPlugin" not in body
+    assert not re.search(r"""from\s+["']\./(dashboard|settings)["']""", body)
+
+
+def test_the_card_tags_follow_the_plugins_naming() -> None:
+    for tag in CARD_TAGS:
+        assert tag.startswith("vtherm-fine-grained-demand-")
+        assert tag.endswith("-card")
+    assert len(set(CARD_TAGS)) == 3
+
+
+CARD_KEYS = (
+    "boiler.title",
+    "boiler.description",
+    "chart.title",
+    "chart.description",
+    "zones.title",
+    "zones.description",
+    "zones.none_on",
+    "form.title",
+    "form.title_help",
+    "form.hours",
+    "form.hide_off",
+    "error.config",
+    "error.title",
+    "error.hours",
+    "error.hide_off",
+)
+
+
+@pytest.mark.parametrize("key", CARD_KEYS)
+def test_every_card_text_has_a_sentence_in_both_languages_that_differs(key: str) -> None:
+    english, polish = widget_texts("en"), widget_texts("pl")
+    full = f"dashboard.cards.{key}"
+    assert english.get(full, "").strip(), full
+    assert polish.get(full, "").strip(), full
+    assert english[full] != polish[full], full
+    assert placeholders(english[full]) == placeholders(polish[full]), full
+    for sentence in (english[full], polish[full]):
+        assert "<" not in sentence
+        assert not sentence.startswith("dashboard.")
+
+
+def test_the_card_texts_are_those_and_no_others() -> None:
+    english = widget_texts("en")
+    found = {
+        k.removeprefix("dashboard.cards.") for k in english if k.startswith("dashboard.cards.")
+    }
+    assert found == set(CARD_KEYS)
+
+
+def test_the_error_text_of_the_hours_says_which_are_allowed() -> None:
+    for language in ("en", "pl"):
+        sentence = widget_texts(language)["dashboard.cards.error.hours"]
+        for hours in ("1", "6", "24"):
+            assert hours in sentence, (language, hours)
+
+
+# --- the cards' part comes after the heating, on its own ---------------------------------------
+
+
+def test_the_cards_part_comes_after_the_decider_in_a_try_of_its_own_that_catches_all() -> None:
+    tree = ast.parse(text(PACKAGE / "__init__.py"))
+    body = function(tree, "async_setup_entry").body
+    decider = next(i for i, node in enumerate(body) if "start_decider" in ast.unparse(node))
+    tries = [
+        i
+        for i, node in enumerate(body)
+        if isinstance(node, ast.Try) and "CardsModule" in ast.unparse(node)
+    ]
+    assert len(tries) == 1, "the cards' part is one try block"
+    block = body[tries[0]]
+    assert isinstance(block, ast.Try)
+    assert decider < tries[0], "the cards' part must come after the decider is registered"
+    assert [ast.unparse(h.type) if h.type else "bare" for h in block.handlers] == ["Exception"]
+    assert not [node for node in ast.walk(block) if isinstance(node, ast.Await)]
+    # on its own: neither part is in the other's try, so one failing cannot stop the other
+    assert "DashboardPlugin" not in ast.unparse(block)
+    for other in body:
+        if isinstance(other, ast.Try) and "DashboardPlugin" in ast.unparse(other):
+            assert "CardsModule" not in ast.unparse(other)
+    # run in a background task of the entry and stopped with it
+    assert "async_create_background_task" in ast.unparse(block)
+    assert "stop" in ast.unparse(block)
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom | ast.Import):
+            assert "cards" not in ast.unparse(node)
+    assert ast.unparse(body[-1]) == "return True"
+
+
+def test_the_cards_part_imports_no_vt_names_no_entity_and_writes_nothing() -> None:
+    tree = ast.parse(text(PACKAGE / "cards.py"))
+    for node in ast.walk(tree):
+        names: list[str] = []
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            names = [node.module or ""]
+        for module in names:
+            assert not module.startswith(("vtherm_api", "custom_components.versatile")), module
+            assert "versatile_thermostat" not in module, module
+    body = text(PACKAGE / "cards.py")
+    assert not re.search(r"""["'](climate|sensor|binary_sensor|number|switch|select)\.\w""", body)
+    for call in ("async_call(", "hass.services", "async_set(", "async_update_entry("):
+        assert call not in body, call
+    # VT's dashboard is not a dependency of the cards either
+    assert "register_ui_plugin" not in body
+    assert "stored_api" not in body

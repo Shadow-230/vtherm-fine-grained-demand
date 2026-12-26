@@ -474,6 +474,13 @@ describe("what the server reads from the plugin's Python", () => {
     expect(loadAfter).toContain("core_central_boiler");
   });
 
+  it("the cards' module is the second file the plugin's folder serves, under the same address as the first", async () => {
+    const { constant, PLUGIN } = await load("server.mjs");
+    const { CARDS_MODULE } = await import(/* @vite-ignore */ join(E2E, "harness/cards-cases.js"));
+    expect(CARDS_MODULE).toBe("vtherm-fine-grained-demand-cards.js");
+    expect(CARDS_MODULE).not.toBe(constant(join(PLUGIN, "dashboard.py"), "MODULE"));
+  });
+
   it.skipIf(!existsSync(BUILT))("the plugin's entry in the dashboard's list is after the native ones", async (context) => {
     const { uiPlugins, DASHBOARD_DIR } = await load("server.mjs");
     // The dashboard's release is unpacked only where the browser tests run, and they build the same list.
