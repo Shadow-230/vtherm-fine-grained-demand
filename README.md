@@ -39,10 +39,7 @@ threshold: the number of active devices (valves, switches), or their total power
 zone alone never starts the boiler. Set low, every short call and every slightly open valve starts
 it. The plugin judges each zone instead.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/problem-en-dark.svg">
-  <img src="docs/images/problem-en-light.svg" alt="One high threshold, one low threshold, and zone by zone" width="100%">
-</picture>
+<img src="docs/images/problem-en.svg" alt="One high threshold, one low threshold, and zone by zone" width="100%">
 
 # Requirements
 
@@ -118,10 +115,7 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
 **How the parts fit together.** The plugin reads VT's zones, VT asks the plugin whether to heat, and VT
 sends the commands to the boiler.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-en-dark.svg">
-  <img src="docs/images/how-en-light.svg" alt="The zones, the plugin, Versatile Thermostat's central boiler and the boiler" width="100%">
-</picture>
+<img src="docs/images/how-en.svg" alt="The zones, the plugin, Versatile Thermostat's central boiler and the boiler" width="100%">
 
 The pictures below are the plugin in the real VTherm Dashboard, with made-up zones.
 

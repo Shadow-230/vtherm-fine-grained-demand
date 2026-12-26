@@ -40,10 +40,7 @@ całego domu: liczby aktywnych urządzeń (zaworów, przełączników) albo ich 
 wysoki, sama mała strefa nigdy nie uruchomi kotła. Gdy jest niski, uruchamia go każde krótkie
 wezwanie i każdy lekko uchylony zawór. Wtyczka ocenia zamiast tego każdą strefę.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/problem-pl-dark.svg">
-  <img src="docs/images/problem-pl-light.svg" alt="Jeden wysoki próg, jeden niski próg i strefa po strefie" width="100%">
-</picture>
+<img src="docs/images/problem-pl.svg" alt="Jeden wysoki próg, jeden niski próg i strefa po strefie" width="100%">
 
 # Wymagania
 
@@ -120,10 +117,7 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
 **Jak części do siebie pasują.** Wtyczka czyta strefy VT, VT pyta wtyczkę, czy grzać, i to VT wysyła
 polecenia do kotła.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-pl-dark.svg">
-  <img src="docs/images/how-pl-light.svg" alt="Strefy, wtyczka, kocioł centralny Versatile Thermostat i kocioł" width="100%">
-</picture>
+<img src="docs/images/how-pl.svg" alt="Strefy, wtyczka, kocioł centralny Versatile Thermostat i kocioł" width="100%">
 
 Obrazki niżej to wtyczka w prawdziwym VTherm Dashboard, z wymyślonymi strefami.
 
