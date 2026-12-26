@@ -733,6 +733,14 @@ from" in [Advanced](#123-advanced) from 0.15 to 0.25 °C. The rooms will then be
 In the simulation the default values cost on average about 1 % more gas in mild weather than these higher ones,
 in single houses up to about 7 %.
 
+**The thermometer's step matters.** The default values suit thermometers that show steps of 0.1 or
+0.2 °C. With steps of 0.5 °C, in the simulator:
+
+- **Choose setpoints the thermometer can show,** such as 21 or 21.5 °C. At 21.2 °C and Auto TPI in frost
+  the burner started about 57 times a day instead of 38.
+- **Rooms may be cooler in frost** than with steps of 0.1 °C: a little with Auto TPI, clearly with SmartPI.
+- **Raising the values above does not help:** there were fewer starts, but the rooms were cooler.
+
 ### 12.3 Advanced
 
 Usually nothing here needs changing. The part is shown at the "Advanced" level and has four pages.

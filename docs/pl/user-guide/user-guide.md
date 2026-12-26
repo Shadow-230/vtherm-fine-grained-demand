@@ -748,6 +748,14 @@ w [Zaawansowanych](#123-zaawansowane) z 0,15 do 0,25 °C. W pokojach będzie wte
 w mróz. W symulacji wartości domyślne kosztowały w łagodną pogodę średnio około 1 % więcej gazu niż te
 wyższe, w pojedynczych domach nawet około 7 %.
 
+**Krok termometru ma znaczenie.** Domyślne wartości pasują do termometrów, które pokazują kroki co 0,1
+albo 0,2 °C. Przy kroku 0,5 °C, według symulatora:
+
+- **Wybieraj nastawy, które termometr może pokazać,** na przykład 21 albo 21,5 °C. Przy 21,2 °C i Auto TPI
+  w mróz palnik ruszał około 57 razy na dobę zamiast 38.
+- **W mróz w pokojach może być chłodniej** niż przy kroku 0,1 °C: trochę z Auto TPI, wyraźnie ze SmartPI.
+- **Podniesienie wartości z tabeli nie pomaga:** startów było mniej, ale w pokojach było chłodniej.
+
 ### 12.3 Zaawansowane
 
 Zwykle nie trzeba tu nic zmieniać. Ta część jest widoczna na poziomie „Zaawansowany” i ma cztery strony.
