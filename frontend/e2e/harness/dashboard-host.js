@@ -11,7 +11,7 @@
 // Generic sample values only — no real installation. A command nobody answers here is refused as
 // Home Assistant refuses it, and listed in `window.harness.unknown` for the tests to report.
 
-import { CASES, STATE_TWEAKS, THERMOSTATS, manyAnswer } from "./cases.js";
+import { STATE_TWEAKS, THERMOSTATS, caseOf, historyOfCase, manyAnswer } from "./cases.js";
 import { defineStandIns } from "./ha-stand-ins.js";
 
 const DASHBOARD_MODULE = "/vtherm_dashboard_static/vtherm-dashboard.js";
@@ -19,6 +19,8 @@ const VT = "versatile_thermostat";
 const PLUGIN = "vtherm_fine_grained_demand";
 /** The plugin's one websocket command (`websocket_api.py`, `COMMAND`). */
 const COMMAND = `${PLUGIN}/dashboard`;
+/** Its second one, the record of the last 24 hours (`history.py`, `COMMAND`), asked by the tab's page. */
+const HISTORY = `${PLUGIN}/history`;
 
 const CENTRAL = { id: "vt_central", device: "device_vt_central", name: "Central configuration" };
 
@@ -163,7 +165,7 @@ function dashboardCommands(plugins) {
 /** The plugin's command, as the case says: a shared answer (the files the Python tests compare the
  * command with), the generated one, or a refusal. */
 function pluginCommand(harness, caseName) {
-  const found = CASES[caseName];
+  const found = caseOf(caseName);
   if (found === undefined) throw new Error(`No such case: ${caseName}`);
   return async () => {
     if (found.error) return refuse(found.error.code, found.error.message);
@@ -179,7 +181,7 @@ function pluginCommand(harness, caseName) {
 
 /** Mounts the dashboard's panel on the fake Home Assistant. */
 export async function mount({ lang, dark, caseName, withoutPlugin = false }) {
-  const found = CASES[caseName];
+  const found = caseOf(caseName);
   // What the tests read: the commands asked, those nobody answers, those the plugin's command refused,
   // how many await an answer, and the Home Assistant elements stood in for.
   const harness = (window.harness = { unknown: [], asked: [], refused: [], pending: 0, standIns: [] });
@@ -198,6 +200,18 @@ export async function mount({ lang, dark, caseName, withoutPlugin = false }) {
     if (type === COMMAND) {
       try {
         return await ours(message);
+      } catch (error) {
+        harness.refused.push(String(error?.code ?? error));
+        throw error;
+      }
+    }
+    // The tab's record: only the cases that have one answer it; for the others the command is unknown, as
+    // in a Home Assistant where the plugin's second command is not registered.
+    if (type === HISTORY && found.history !== undefined) {
+      try {
+        const record = historyOfCase(caseName, Math.floor(Date.now() / 1000));
+        if (record.error) return await refuse(record.error.code, record.error.message);
+        return record;
       } catch (error) {
         harness.refused.push(String(error?.code ?? error));
         throw error;

@@ -156,3 +156,177 @@ export function manyAnswer() {
     },
   };
 }
+
+// ------------------------------------------------------------------------------------------ the tab
+//
+// The plugin's own tab, "Fine-Grained Demand", and its page "Overview" (plan J §D.4). It asks two commands:
+// the one of the widgets (`dashboard`, answered by the case's shared answer, as above) and `history`, the
+// record of the last 24 hours, answered as the case says: a record built here for the moment the page
+// asks (`historyAnswer`), an empty one, or a refusal. Generic sample values only.
+
+/** The plugin's second websocket command (`history.py`, `COMMAND`). */
+export const HISTORY_COMMAND = "vtherm_fine_grained_demand/history";
+
+/** The zones of the record of a case: the ids and names of the thermostats the shared answer has. */
+const ZONES_OF_ANSWER = [
+  { id: "entry-living", title: "Living room" },
+  { id: "entry-bedroom", title: "Bedroom" },
+  { id: "entry-hallway", title: "Hallway" },
+];
+
+/** The cases of the tab. `history`: `filled`, `empty`, `busy` (many zones and points) or `{ error }` for a
+ * refusal; `power`: the power criterion is on in the record; `zones`: those of the record. */
+export const TAB_CASES = {
+  // A day with something in it: the votes change, a gap, a stretch Versatile Thermostat decided, the start limit
+  // changes once, the power criterion on.
+  tab_filled: { fixture: "heat-requests", boiler: ON, history: "filled", power: true, zones: ZONES_OF_ANSWER },
+  // The same day in degrees Fahrenheit (the zones' list is in Home Assistant's unit), the power criterion off.
+  tab_fahrenheit: { fixture: "heat-fahrenheit", boiler: ON, history: "filled", power: false, zones: ZONES_OF_ANSWER.slice(0, 2) },
+  // Nothing recorded yet: the chart fills with time.
+  tab_empty: {
+    fixture: "idle-no-requests",
+    boiler: OFF,
+    history: "empty",
+    power: false,
+    zones: [{ id: "entry-living", title: "Living room" }, { id: "entry-bedroom", title: "Bedroom" }, { id: "entry-pantry", title: "Pantry" }],
+  },
+  // 20 zones with long names and 1500 points: the layout under load.
+  tab_busy: { generate: "many", boiler: ON, history: "busy", power: true, zones: "many" },
+  // The plugin is not running (both commands refused): the page says so and shows nothing else.
+  tab_not_running: {
+    error: { code: "not_running", message: "The plugin is not running" },
+    boiler: OFF,
+    history: { error: { code: "not_running", message: "The plugin is not running" } },
+    power: false,
+    zones: ZONES_OF_ANSWER,
+  },
+};
+
+export const TAB_CASE_NAMES = Object.keys(TAB_CASES);
+
+/** The case of either kind, by name. */
+export function caseOf(name) {
+  return CASES[name] ?? TAB_CASES[name];
+}
+
+/** The zones of a tab case's record. */
+export function tabZones(name) {
+  const found = TAB_CASES[name];
+  if (found.zones === "many") return manyAnswer().zones.map((zone) => ({ id: zone.id, title: zone.title }));
+  return found.zones;
+}
+
+/** A small generator with a fixed seed, so a record is the same at every run. */
+function seeded(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+/**
+ * The record of the last 24 hours as `history.py` sends it, built for `now` (UTC seconds): `{ from, to, zones:
+ * [{ id, title }], points: [[t, votes, call, call_on, call_off, decided_by, [[zone index, state]]]], power:
+ * null | { on_w, off_w, points: [[t, w]] }, gaps: [[from, to]] }`. `kind`: `filled`, `empty` or `busy`.
+ */
+export function historyAnswer(kind, now, zones, power) {
+  const to = Math.floor(now);
+  const from = to - 86400;
+  const base = { from, to, zones, points: [], power: null, gaps: [] };
+  if (kind === "empty") return base;
+  const hour = (hours) => Math.floor(from + hours * 3600);
+  const every = (state) => zones.map((_, index) => [index, state]);
+  if (kind === "busy") {
+    const random = seeded(7);
+    const states = ["none", "half", "half_uncounted", "full", "full_uncounted", "unknown"];
+    const count = 1500;
+    const points = [];
+    for (let at = 0; at < count; at += 1) {
+      const changes = [];
+      for (let zone = 0; zone < zones.length; zone += 1) {
+        if (at === 0 || random() < 0.05) changes.push([zone, states[Math.floor(random() * states.length)]]);
+      }
+      // A stretch Versatile Thermostat decided has no votes and no call of ours (as in the filled day).
+      const vt = random() < 0.1;
+      const votes = Math.round(random() * 40) / 10;
+      const call = random() < 0.5;
+      points.push([Math.floor(from + ((at + 1) / (count + 1)) * 86400), vt ? null : votes, vt ? null : call, 1, 0, vt ? "vt" : "plugin", changes]);
+    }
+    return {
+      ...base,
+      points,
+      gaps: [[hour(4), hour(5)], [hour(13), hour(13.5)]],
+      power: { on_w: 1500, off_w: 500, points: points.filter((_, at) => at % 5 === 0).map((one) => [one[0], Math.floor(random() * 2000)]) },
+    };
+  }
+  // filled: the votes of the three zones of the sample answer (the third is `Hallway`).
+  const state = (...marks) => marks.map((mark, index) => [index, mark]).filter(([index]) => index < zones.length);
+  const points = [
+    [hour(0.5), 0, false, 1, 0, "plugin", every("none")],
+    [hour(5), 1.5, true, 1, 0, "plugin", state("full", "half", "none")],
+    [hour(7), 2.5, true, 1, 0, "plugin", state("full", "half", "full")],
+    [hour(9), 0.5, false, 1, 0, "plugin", state("none", "half", "none")],
+    // from 11:00 to 12:30 nobody watched (a gap); then Versatile Thermostat decides for an hour and a half
+    [hour(12.5), null, null, 1, 0, "vt", every("unknown")],
+    [hour(14), 0, false, 1, 0, "plugin", every("none")],
+    [hour(18), 3, true, 1.5, 0, "plugin", state("full", "full_uncounted", "half")],
+    [hour(23.5), 2, true, 1.5, 0, "plugin", state("full", "none")],
+  ];
+  return {
+    ...base,
+    points,
+    gaps: [[hour(11), hour(12.5)]],
+    power: power
+      ? { on_w: 1500, off_w: 500, points: [[hour(0.5), 0], [hour(7), 1800], [hour(9), 300], [hour(18), 2200]] }
+      : null,
+  };
+}
+
+/** What the record of a case is, for the harness at `now`: the answer, or the refusal as `{ error }`. */
+export function historyOfCase(name, now) {
+  const found = TAB_CASES[name];
+  if (found.history?.error) return { error: found.history.error };
+  return historyAnswer(found.history, now, tabZones(name), found.power);
+}
+
+/** The words each tab case must show, in each language, on the page and in the chart (not the whole screen). */
+const HEADINGS = {
+  en: ["Now", "Votes of the zones", "The last 24 hours", "Zones"],
+  pl: ["Teraz", "Głosy stref", "Ostatnie 24 godziny", "Strefy"],
+};
+const CHART = {
+  en: ["Votes and the boiler's start limit", "Boiler call (the plugin's call, not the flame)", "Legend", "No data", "Versatile Thermostat or another plugin decided", "Asks, but does not count"],
+  pl: ["Głosy i próg startu kotła", "Wezwanie kotła (wezwanie wtyczki, nie płomień)", "Legenda", "Brak danych", "Decydował Versatile Thermostat lub inna wtyczka", "Prosi, ale się nie liczy"],
+};
+export const TAB_EXPECTED = {
+  tab_filled: {
+    en: [...HEADINGS.en, ...CHART.en, "Power the zones ask for", "Starts at 1500 W", "Stops below 500 W", "Living room", "Bedroom", "Hallway", "Heat needed", "1.2 °C below"],
+    pl: [...HEADINGS.pl, ...CHART.pl, "Moc, o którą proszą strefy", "Rusza od 1500 W", "Staje poniżej 500 W", "Living room", "Bedroom", "Hallway", "Ciepło potrzebne", "1,2 °C poniżej"],
+  },
+  tab_fahrenheit: {
+    en: [...HEADINGS.en, ...CHART.en, "Living room", "Bedroom", "1.8 °F below", "0.9 °F below"],
+    pl: [...HEADINGS.pl, ...CHART.pl, "Living room", "Bedroom", "1,8 °F poniżej", "0,9 °F poniżej"],
+  },
+  tab_empty: {
+    en: [...HEADINGS.en, "The chart fills with time: nothing has been recorded yet.", "No heat needed", "No zone asks for heat"],
+    pl: [...HEADINGS.pl, "Wykres wypełni się z czasem: nic jeszcze nie zapisano.", "Ciepło niepotrzebne", "Żadna strefa nie prosi o ciepło"],
+  },
+  tab_busy: {
+    en: [...HEADINGS.en, ...CHART.en, "Power the zones ask for", "Upstairs guest bedroom above the garage number 1"],
+    pl: [...HEADINGS.pl, ...CHART.pl, "Moc, o którą proszą strefy", "Upstairs guest bedroom above the garage number 1"],
+  },
+  tab_not_running: { en: ["The plugin is not running"], pl: ["Wtyczka nie działa"] },
+};
+
+/** What the chart's words say of a moment after the reader presses the left arrow on it once (a quarter of an
+ * hour before the end of the day, where the last point of the record still holds). */
+export const TAB_READOUT = {
+  tab_filled: { en: ["Votes 2; the boiler starts from 1.5", "Boiler call: the plugin calls the boiler"], pl: ["Głosy: 2; kocioł rusza od 1,5", "Wezwanie kotła: wtyczka wzywa kocioł"] },
+  tab_fahrenheit: { en: ["Votes 2; the boiler starts from 1.5"], pl: ["Głosy: 2; kocioł rusza od 1,5"] },
+  tab_busy: { en: ["Boiler call:"], pl: ["Wezwanie kotła:"] },
+};
+
+/** Whether each tab case has a chart on the page: `chart` (drawn), `empty` (the words that it fills with
+ * time), or `none`. */
+export const TAB_CHART = { tab_filled: "chart", tab_fahrenheit: "chart", tab_empty: "empty", tab_busy: "chart", tab_not_running: "none" };

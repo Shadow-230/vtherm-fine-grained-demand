@@ -9,7 +9,12 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { viewOf } from "../src/answer";
+import { historyOf, modelOf, readoutAt, readoutText } from "../src/history";
+import { catalogOf, translations } from "../src/texts";
+import dashboardEn from "../translations/en.json";
+import dashboardPl from "../translations/pl.json";
 import { FIXTURES } from "./fixtures";
+import { NOW } from "./history-support";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const E2E = resolve(here, "../e2e");
@@ -20,7 +25,7 @@ const BUILT = join(ROOT, "custom_components/vtherm_fine_grained_demand/frontend/
 const load = async (file: string): Promise<any> => import(/* @vite-ignore */ join(E2E, file));
 
 describe("the browser tests' modules", () => {
-  it.each(["browser.mjs", "checks.mjs", "dashboard.mjs", "selftest.mjs", "server.mjs"])("%s loads", async (file) => {
+  it.each(["browser.mjs", "checks.mjs", "dashboard.mjs", "selftest.mjs", "server.mjs", "tab.mjs"])("%s loads", async (file) => {
     await expect(load(file)).resolves.toBeTypeOf("object");
   });
 
@@ -30,11 +35,13 @@ describe("the browser tests' modules", () => {
     expect((await load("dashboard.mjs")).dashboardMissing).toBeTypeOf("function");
     expect((await load("selftest.mjs")).runSelfTest).toBeTypeOf("function");
     expect((await load("server.mjs")).serve).toBeTypeOf("function");
+    expect((await load("tab.mjs")).runTab).toBeTypeOf("function");
+    expect((await load("tab.mjs")).tabViews).toBeTypeOf("function");
   });
 
   it("run.mjs asks for exactly these", () => {
     const source = readFileSync(join(E2E, "run.mjs"), "utf8");
-    for (const name of ["launch", "dashboardMissing", "runDashboard", "runSelfTest", "serve"]) {
+    for (const name of ["launch", "dashboardMissing", "runDashboard", "runSelfTest", "serve", "runTab"]) {
       expect(source).toContain(name);
     }
   });
@@ -192,6 +199,202 @@ describe("the cases the browser runs", () => {
   });
 });
 
+describe("the tab's cases the browser runs", () => {
+  const cases = async () => import(/* @vite-ignore */ join(E2E, "harness/cases.js"));
+  const say = (language: string) => (key: string, params?: Record<string, string | number>) => translations.resolve(language, key, params);
+  const flat = (file: unknown) => catalogOf((file as { dashboard: never }).dashboard, "dashboard.") as Record<string, string>;
+  const catalogs: Record<string, Record<string, string>> = { en: flat(dashboardEn), pl: flat(dashboardPl) };
+
+  /** The zones the shared answer of a case lists (or the generated one). */
+  const answeredZones = async (name: string): Promise<{ id: string; title: string }[]> => {
+    const { TAB_CASES, manyAnswer } = await cases();
+    const found = TAB_CASES[name];
+    if (found.generate === "many") return manyAnswer().zones;
+    if (found.fixture === undefined) return [];
+    return (FIXTURES[found.fixture as keyof typeof FIXTURES] as { zones: { id: string; title: string }[] }).zones;
+  };
+
+  it("the cases each have the words for both languages and a chart kind, and no name is the widgets' own", async () => {
+    const { CASES, TAB_CASES, TAB_CASE_NAMES, TAB_EXPECTED, TAB_CHART, caseOf } = await cases();
+    expect(TAB_CASE_NAMES.length).toBeGreaterThanOrEqual(5);
+    for (const name of TAB_CASE_NAMES) {
+      expect(CASES[name], `${name} is a widget case too`).toBeUndefined();
+      expect(caseOf(name), name).toBe(TAB_CASES[name]);
+      for (const lang of ["en", "pl"]) expect(TAB_EXPECTED[name][lang].length, `${name} ${lang}`).toBeGreaterThan(0);
+      expect(["chart", "empty", "none"], name).toContain(TAB_CHART[name]);
+      expect(TAB_CASES[name].boiler, name).toBeDefined();
+    }
+    // the widgets' cases are still found by the same function
+    expect(caseOf("asking")).toBe(CASES.asking);
+    expect(caseOf("no such case")).toBeUndefined();
+  });
+
+  it("each case's shared answer exists, or the case generates or refuses", async () => {
+    const { TAB_CASES, TAB_CASE_NAMES } = await cases();
+    for (const name of TAB_CASE_NAMES) {
+      const found = TAB_CASES[name];
+      const ways = [found.fixture, found.generate, found.error].filter((one) => one !== undefined);
+      expect(ways, name).toHaveLength(1);
+      if (found.fixture !== undefined) expect(Object.keys(FIXTURES), name).toContain(found.fixture);
+    }
+  });
+
+  it("the record of each case is whole, as the widgets' own reading accepts it, and is what the case says", async () => {
+    const { TAB_CASES, TAB_CASE_NAMES, historyOfCase } = await cases();
+    for (const name of TAB_CASE_NAMES) {
+      const found = TAB_CASES[name];
+      const record = historyOfCase(name, NOW);
+      if (found.history?.error) {
+        expect(record, name).toEqual({ error: found.history.error });
+        continue;
+      }
+      const view = historyOf(record);
+      expect(view.zones.length, name).toBeGreaterThan(0);
+      expect(view.to - view.from, name).toBe(86_400);
+      expect(view.power !== null, `${name}: the power chart is as the case says`).toBe(found.power);
+      if (found.history === "empty") expect(view.points, name).toHaveLength(0);
+      else {
+        expect(view.points.length, name).toBeGreaterThan(0);
+        // a gap, and a stretch Versatile Thermostat decided: the two things the chart must tell apart from zero
+        expect(view.gaps.length, name).toBeGreaterThan(0);
+        expect(view.points.some((one) => one.decidedBy === "vt"), name).toBe(true);
+        expect(view.points.some((one) => one.votes === null), name).toBe(true);
+      }
+    }
+  });
+
+  it("the busy record is a heavy one: 20 zones and 1500 points", async () => {
+    const { historyOfCase } = await cases();
+    const view = historyOf(historyOfCase("tab_busy", NOW));
+    expect(view.zones).toHaveLength(20);
+    expect(view.points).toHaveLength(1500);
+  });
+
+  it("the record's zones are among those the shared answer lists, each once", async () => {
+    const { TAB_CASES, TAB_CASE_NAMES, tabZones } = await cases();
+    for (const name of TAB_CASE_NAMES) {
+      const ids: string[] = tabZones(name).map((zone: { id: string }) => zone.id);
+      expect(new Set(ids).size, `${name}: ids are unique`).toBe(ids.length);
+      const listed = (await answeredZones(name)).map((zone) => zone.id);
+      if (TAB_CASES[name].fixture === undefined && TAB_CASES[name].generate === undefined) continue;
+      for (const id of ids) expect(listed, `${name}: ${id}`).toContain(id);
+    }
+  });
+
+  it("the Fahrenheit case's shared answer is in degrees Fahrenheit, and the others' are not", async () => {
+    const { TAB_CASES } = await cases();
+    const unit = (name: string) => (FIXTURES[TAB_CASES[name].fixture as keyof typeof FIXTURES] as { unit: string }).unit;
+    expect(unit("tab_fahrenheit")).toBe("°F");
+    expect(unit("tab_filled")).toBe("°C");
+  });
+
+  it("the not-running case refuses both commands, and no other case refuses either", async () => {
+    const { TAB_CASES, TAB_CASE_NAMES } = await cases();
+    for (const name of TAB_CASE_NAMES) {
+      const refused = [TAB_CASES[name].error, TAB_CASES[name].history?.error].filter((one) => one !== undefined);
+      expect(refused, name).toHaveLength(name === "tab_not_running" ? 2 : 0);
+    }
+    expect(TAB_CASES.tab_not_running.error.code).toBe("not_running");
+    expect(TAB_CASES.tab_not_running.history.error.code).toBe("not_running");
+  });
+
+  it("every word a case must show is a text of the module (a template with its values), a zone's title or the empty record's words", async () => {
+    const { TAB_CASE_NAMES, TAB_EXPECTED } = await cases();
+    for (const name of TAB_CASE_NAMES) {
+      const titles = (await answeredZones(name)).map((zone) => zone.title);
+      for (const lang of ["en", "pl"]) {
+        const templates = Object.values(catalogs[lang] ?? {}).map(
+          (text) => new RegExp(`^${text.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{[a-z_]+\}/g, ".+")}$`),
+        );
+        for (const words of TAB_EXPECTED[name][lang] as string[]) {
+          const known = templates.some((one) => one.test(words)) || titles.includes(words);
+          expect(known, `${name} ${lang}: "${words}"`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("the words differ between the languages where the module's words do (nothing is copied across)", async () => {
+    const { TAB_EXPECTED } = await cases();
+    const same = (TAB_EXPECTED.tab_filled.en as string[]).filter((words, at) => words === TAB_EXPECTED.tab_filled.pl[at] && !["Living room", "Bedroom", "Hallway"].includes(words));
+    expect(same).toEqual([]);
+  });
+
+  it("what the chart reads out after one press of the left arrow is what the case says, in both languages", async () => {
+    const { TAB_READOUT, historyOfCase } = await cases();
+    for (const name of Object.keys(TAB_READOUT)) {
+      const model = modelOf(historyOf(historyOfCase(name, NOW)));
+      for (const lang of ["en", "pl"]) {
+        // the first press of the left arrow puts the cursor a quarter of an hour before the end
+        const read = readoutText(readoutAt(model, model.to - 900, say(lang), lang));
+        for (const words of TAB_READOUT[name][lang] as string[]) expect(read, `${name} ${lang}`).toContain(words);
+      }
+    }
+  });
+
+  it("the cases that read a moment out are those with a chart", async () => {
+    const { TAB_CHART, TAB_READOUT } = await cases();
+    for (const name of Object.keys(TAB_READOUT)) expect(TAB_CHART[name], name).toBe("chart");
+    for (const [name, kind] of Object.entries(TAB_CHART)) if (kind === "chart") expect(Object.keys(TAB_READOUT), name).toContain(name);
+  });
+
+  it("the views are each case in each of the four looks, each with its own name; the widgets' two looks are among them", async () => {
+    const { TAB_LOOKS, tabViews, tabPath } = await load("tab.mjs");
+    const { TAB_CASE_NAMES } = await cases();
+    const { LOOKS } = await load("browser.mjs");
+    const all = tabViews() as { name: string }[];
+    expect(TAB_LOOKS).toHaveLength(4);
+    expect(all).toHaveLength(TAB_CASE_NAMES.length * 4);
+    expect(new Set(all.map((one) => one.name)).size).toBe(all.length);
+    expect(new Set(TAB_LOOKS.map((one: { tag: string }) => one.tag)).size).toBe(4);
+    for (const one of LOOKS) expect(TAB_LOOKS).toContainEqual(one);
+    for (const lang of ["en", "pl"]) for (const width of [360, 1280]) {
+      expect(TAB_LOOKS.some((look: { lang: string; width: number }) => look.lang === lang && look.width === width), `${lang} ${width}`).toBe(true);
+    }
+    expect(TAB_LOOKS.some((look: { dark: boolean }) => look.dark)).toBe(true);
+    expect(TAB_LOOKS.some((look: { dark: boolean }) => !look.dark)).toBe(true);
+    // none is named as a view of the widgets' suite
+    const { views, returnViews } = await load("dashboard.mjs");
+    const taken = new Set([...views(), ...returnViews()].map((one: { name: string }) => one.name));
+    for (const one of all) expect(taken.has(one.name), one.name).toBe(false);
+    expect(tabPath()).toBe("/vtherm/vtherm_fine_grained_demand.tab/vtherm_fine_grained_demand.tab.overview");
+  });
+
+  it("the suite's tab and page names are the module's, the page's element is the overview's", async () => {
+    const { TAB_ID, PAGES } = await import("../src/tab");
+    const { OVERVIEW_TAG } = await import("../src/overview");
+    const source = readFileSync(join(E2E, "tab.mjs"), "utf8");
+    expect(source).toContain(`const TAB = "${TAB_ID}";`);
+    expect(source).toContain(`\${TAB}.${PAGES[0].name}`);
+    expect(source).toContain("`${OWN_PREFIX}overview`");
+    expect(OVERVIEW_TAG).toBe("vtherm-fine-grained-demand-overview");
+    expect(source).toContain("`${OWN_PREFIX}chart`");
+    // the tab's title is the same in both languages, as the suite assumes
+    expect(catalogs.en?.["dashboard.tab.title"]).toBe("Fine-Grained Demand");
+    expect(catalogs.pl?.["dashboard.tab.title"]).toBe("Fine-Grained Demand");
+    expect(source).toContain('"Fine-Grained Demand"');
+  });
+
+  it("the harness answers the history command from the case, refuses it where the case does, and leaves it unknown where a case has no record", () => {
+    const source = readFileSync(join(E2E, "harness/dashboard-host.js"), "utf8");
+    expect(source).toContain('const HISTORY = `${PLUGIN}/history`;');
+    expect(source).toMatch(/type === HISTORY && found\.history !== undefined/);
+    expect(source).toContain("historyOfCase(caseName,");
+    expect(source).toMatch(/record\.error\)\s*return await refuse\(/);
+    // the widgets' cases have no record: the harness lists the command as unknown there
+    expect(source).toMatch(/harness\.unknown\.push\(type\)/);
+    // both kinds of case are found by name
+    expect(source).not.toMatch(/\bCASES\[caseName\]/);
+    expect((source.match(/caseOf\(caseName\)/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("run.mjs runs the tab's suite after the widgets', in the same browser", () => {
+    const source = readFileSync(join(E2E, "run.mjs"), "utf8");
+    expect(source.indexOf("runDashboard(browser")).toBeGreaterThan(0);
+    expect(source.indexOf("runTab(browser")).toBeGreaterThan(source.indexOf("runDashboard(browser"));
+  });
+});
+
 describe("what is handed to the browser whole uses nothing from outside its body", () => {
   const body = (file: string, name: string): string => {
     const source = readFileSync(join(E2E, file), "utf8");
@@ -206,6 +409,9 @@ describe("what is handed to the browser whole uses nothing from outside its body
     ["dashboard.mjs", "dashboardProblems", ["COMMAND", "OURS", "VTS", "VT_SUMMARY", "TAGS", "PAGES"]],
     ["dashboard.mjs", "returnProblems", ["COMMAND", "OURS", "VTS", "VT_SUMMARY", "TAGS", "PAGES", "LOOKS"]],
     ["dashboard.mjs", "ownText", ["COMMAND", "OURS", "VTS", "TAGS", "PAGES", "OWN_PREFIX"]],
+    ["tab.mjs", "tabProblems", ["COMMAND", "HISTORY_COMMAND", "TAB", "PAGE", "TAB_TITLE", "OVERVIEW", "CHART", "TAB_LOOKS", "TAB_EXPECTED", "TAB_CHART", "TAB_READOUT", "OWN_PREFIX"]],
+    ["tab.mjs", "focusPlot", ["COMMAND", "HISTORY_COMMAND", "TAB", "PAGE", "OVERVIEW", "CHART", "OWN_PREFIX", "TAB_CHART"]],
+    ["tab.mjs", "readoutOf", ["COMMAND", "HISTORY_COMMAND", "TAB", "PAGE", "OVERVIEW", "CHART", "OWN_PREFIX", "TAB_READOUT"]],
   ])("%s %s", (file, name, outside) => {
     const text = body(file, name);
     for (const one of outside) expect(text, `${name} mentions ${one}`).not.toMatch(new RegExp(`\\b${one}\\b`));

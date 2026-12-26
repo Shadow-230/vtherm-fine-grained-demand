@@ -63,7 +63,7 @@ export function dashboardMissing() {
  * comes is the checks' to name), then until every command asked has its answer and none came for half
  * a second.
  */
-async function quiet(page, tags) {
+export async function quiet(page, tags) {
   await page.waitForFunction(() => window.harness !== undefined, null, { timeout: 15000 });
   for (const tag of [tags].flat()) await page.locator(tag).first().waitFor({ state: "attached", timeout: 15000 }).catch(() => {});
   let still = 0;
@@ -122,7 +122,7 @@ function dashboardProblems(options) {
 }
 
 /** The text the plugin's widgets show, in the page (the shadow trees walked). */
-function ownText(prefix) {
+export function ownText(prefix) {
   const found = [];
   const walk = (root) => {
     for (const el of root.querySelectorAll("*")) {
