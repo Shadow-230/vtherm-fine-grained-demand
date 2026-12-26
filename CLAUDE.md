@@ -19,6 +19,14 @@ Each topic lives only in its file; do not copy it here.
 
 ## Working rules
 
+- **The rules in force are the newest `qas`'s**, whatever the folder a session stands in holds (its
+  commit may be old). At its start a session runs `git fetch origin qas` and
+  `git diff HEAD origin/qas -- CLAUDE.md`, and works by `qas`'s rules where they differ; a
+  sub-agent's task names them too.
+- **One board**, `docs/en/development/plan.md` with its Polish twin: done, in work, to do. The pull
+  request that opens or finishes an item changes its row; the plans keep only their ✅ marks. Until
+  the board is there, the plans' ✅ marks say where the work stands.
+
 ### Language and replies
 
 - The owner converses in Polish; everything in the repository is in English, except translation
@@ -55,15 +63,19 @@ Each topic lives only in its file; do not copy it here.
 - Tools, Python, caches and temporary files inside the project (`.tools/`, `.venv/`, `.tmp/`);
   every command as `scripts/env.sh <command>`. No `sudo`, no changes to the home directory, shell
   profile or global git config.
-- Always the newest released VT, SmartPI and `vtherm_api` in tests and CI; pins move by a pull
-  request when an early warning fails; what the plugin must change is reported first.
+- Always the newest released VT, SmartPI and `vtherm_api` in tests and CI, but **never taken on
+  Claude's own**: where a new one is out, or an early warning fails on it, Claude checks what it
+  changes for the plugin, reports it and asks. Only on the owner's yes a pull request moves the pins.
 
 ### Home Assistant instances
 
-- Never touch the production Home Assistant. Neither Claude nor sub-agents connect to any Home
-  Assistant instance, except a dedicated test HA whose address is in a git-ignored
-  `devenv/local.env`, and only after the owner says to start. Tests there are started by the owner
-  only.
+- Never touch the production Home Assistant.
+- **No Home Assistant instance at all is touched from this project**, a test one included (the owner,
+  2026-12-26): no connection, no installation, no change, by any means, neither by Claude nor by
+  sub-agents. Test instances belong to the owner's project "testbed" alone; here only the version and
+  the scenarios to repeat are prepared.
+- A test instance gets the plugin's code from GitHub only: the newest `qas`, or a branch the owner
+  names for it; never from a local copy.
 
 ### Git and GitHub
 
@@ -74,9 +86,16 @@ Each topic lives only in its file; do not copy it here.
   (`gh pr merge --delete-branch`). One pull request open at a time; work put off waits on its
   branch. Never push to `qas` or `main`, never force-push or delete them, never tag or release,
   never merge another's pull request. `qas → main` only on the owner's word: the owner approves it
-  after that pull request's own run has finished, merges and releases.
-- Every pull request ends with "Test impact": the scenarios to repeat on the test HA, or "none". A
-  pull request names no release; changelog entries under `[Unreleased]`.
+  after that pull request's own run has finished, merges and releases. Nothing reaches `main` but
+  from `qas`, not even a picture; a pull request is never re-pointed at `main`, a new one is opened.
+- A pull request into `qas` that changes documents alone runs the documents' tests only
+  (`scripts/ci_select.py document-tests` lists them) and leaves no marker.
+- Nobody asks the owner for a review on GitHub or assigns them to a pull request (the owner,
+  2026-12-26); `.github/CODEOWNERS` names nobody for that reason. What needs the owner is said in the
+  conversation.
+- Every pull request ends with "Test impact": the scenarios to repeat on the test HA, or "none". Only
+  scenarios that can bring the changed situation about are named; where none can, it says what covers
+  the change instead. A pull request names no release; changelog entries under `[Unreleased]`.
 - The bot's token has no `workflow` scope: a push that changes `.github/workflows/` waits until the
   owner grants it for that push (`gh auth refresh -h github.com -s workflow`) and removes it at
   once (`gh auth refresh -h github.com --remove-scopes workflow`); check `gh auth status` after.
@@ -96,7 +115,8 @@ Each topic lives only in its file; do not copy it here.
   Boiler, not made anew (the owner, 2026-12-25); its files on `qas` are the source, read-only. The
   rules on sub-agents and local tests below follow its current ones too.
 - Sub-agents bound by these rules, given in full; a multi-agent workflow only when the owner
-  asks; small pieces; every finding checked by the main session before it reaches the owner.
+  asks; small pieces, short reports, large files read in parts; every finding checked by the main
+  session before it reaches the owner.
   Use the Explore sub-agent for repository searches.
 - **Building a step with sub-agents** (the owner, 2026-12-17, as in Smart Boiler). A work item is
   built by seven sub-agents, each with its own role, model and guard (defined on this machine;
@@ -109,11 +129,10 @@ Each topic lives only in its file; do not copy it here.
   (English and Polish); `fgd-docs-critic` challenges them. A critic gets the work, the rules and the
   sources, never its author's reasoning; the test writer works from the plan, not from the new
   code. A finding's fix goes to a new sub-agent of the role that owns the files (a small one to the
-  same). The main session checks every finding, merges the branches, runs the full checks and
+  same). The main session checks every finding, merges the branches, runs the local checks and
   opens one pull request; it alone writes `CLAUDE.md`, `.github/`, `pyproject.toml` and the public
   plans. One exception: a small fix of tests alone, while the code they test does not change, is
-  the main session's. Up to five sub-agents at once, at most two of them on heavy work (the full
-  test suite).
+  the main session's. Up to five sub-agents at once, at most two of them on heavy work.
 - **A change is tested and sent when it is potentially finished, never piece by piece:** its
   pieces are committed on the working branch with no test run. The coder runs no tests, the test
   writer only its own files; the main session runs the local checks once, when everything the
@@ -123,8 +142,6 @@ Each topic lives only in its file; do not copy it here.
   others' files named in its task, each in its own worktree under `.claude/worktrees/` on its own
   branch; within the limit of five. Work is not queued on one agent: a new finding goes to a new
   one, and to the files' owner only when small.
-- Tests on a real Home Assistant are the owner's separate session's: here only the scenarios to
-  repeat there (each step plan; each pull request's "Test impact").
 - Memory: the machine has 8 GB shared with other sessions — no heavy commands in parallel.
 - Sessions started here get their own worktree under `.claude/worktrees/` (the bridge does it);
   `.claude/` is git-ignored.
@@ -149,15 +166,18 @@ Each topic lives only in its file; do not copy it here.
 - Negative tests at every input boundary (wrong type, range, unit, NaN; missing, unavailable,
   stale; swapped, duplicated, contradictory), asserting the outcome at control's level: nothing
   wrong decided, a clear message, no crash.
-- Once, when the change is potentially finished, before its pull request, through
-  `scripts/env.sh`: the core tests without Home Assistant
-  (`python -m pytest -q -p no:homeassistant --disable-socket --allow-unix-socket tests/core`), the
-  others that the change touches, and always the guard tests, which read the whole repository
-  (`python -m pytest -q -n 2 tests/test_layout.py tests/test_translations.py tests/test_docs.py
-  "tests/test_ci_select.py::test_lane_guard_finds_nothing_in_the_real_repository"
-  "tests/test_release.py::test_imported_integrations_are_declared"`), `ruff check .`,
-  `ruff format --check .`, `mypy`. GitHub runs every test; a change across the plugin runs them all
-  here too (`python -m pytest -q -n 2 --ignore=tests/core`).
+- **Local tests: only what the change touches; the whole suite runs on GitHub only**, never on this
+  machine. Once, when the change is potentially finished, before its pull request, through
+  `scripts/env.sh`:
+  - always the guard tests, which read the whole repository
+    (`python -m pytest -q -n 2 tests/test_layout.py tests/test_translations.py tests/test_docs.py
+    "tests/test_ci_select.py::test_lane_guard_finds_nothing_in_the_real_repository"
+    "tests/test_release.py::test_imported_integrations_are_declared"`);
+  - where Python changed: `ruff check .`, `ruff format --check .`, `mypy`, the core tests without Home
+    Assistant (`python -m pytest -q -p no:homeassistant --disable-socket --allow-unix-socket
+    tests/core`), the test files the change touches and those that name a changed module;
+  - each changed module against its floor, measured by those same runs (`--cov --cov-append`, then
+    `python -m coverage report --include=…`): 95 % with branches, `config_flow.py` 100 %.
 
 ## Releases
 
@@ -166,6 +186,16 @@ makes the tag on `main` through `gh api …/git/refs` (never by GitHub's "Draft 
 new tag); the workflow **Release** checks the tag (`scripts/release.py`) and drafts the release
 with the changelog's section and the zip; the owner publishes. Versions `X.Y.Z`, `-beta.N`,
 `-rc.N`; title "VTherm Fine-Grained Demand v<version>". Details: `CONTRIBUTING.md`.
+
+- **The notes** are the changelog's `[Unreleased]`, in the order **Changed**, **Fixed**,
+  **Diagnostics** (only those that apply). Each item: what it does now, with its numbers and
+  conditions; before, how it was; what the user must do after the update. No pull request numbers or
+  step codes.
+- **Before the tag** Claude shows the owner the notes the workflow will draft from `main`'s commit
+  (`scripts/release.py`, with no pull request). **After publication** Claude checks the tag, the run, the
+  release and its zip, and files the `[Unreleased]` items under the version in the next pull request.
+- A wrong tag is never moved: the next version is released instead. A mistake in a published release is
+  the owner's to correct.
 
 ## Verified facts
 
