@@ -41,6 +41,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
@@ -2405,6 +2406,47 @@ async def test_a_wrong_value_among_good_ones_is_replaced_alone(
     assert len(warnings) == 1
     assert "zone.request_off" in warnings[0]
     assert "wait_s" not in warnings[0]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"reading": {"stale_cycles": 3.0, "stale_min_s": 3600.0}},
+        {"reading": "damaged"},
+        {"reading": {}},
+        {"reading": None},
+        {"zone": {"wait_off_k": 0.2, "partial_off_k": 0.3}},
+        {"zone": {"wait_off_k": "x", "partial_off_k": math.nan}},
+    ],
+    ids=["reading", "reading-damaged", "reading-empty", "reading-none", "old-ends", "old-ends-bad"],
+)
+async def test_the_keys_of_an_older_version_are_dropped_without_a_word_or_a_repair(
+    home: Home, parts: Parts, caplog: pytest.LogCaptureFixture, options: dict[str, Any]
+) -> None:
+    """Stored settings the core no longer has (the reading's, the two old ends): gone, whatever
+    they hold; no warning, no "settings replaced" repair, the defaults in force."""
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        runtime = await set_up_entry(home, options)
+    assert runtime.settings == Settings()
+    assert settings_warnings(caplog) == []
+    await home.advance(120)
+    raised = [issue_id for (domain, issue_id) in ir.async_get(home.hass).issues if domain == DOMAIN]
+    assert "settings_replaced" not in raised
+    assert runtime.failed is False
+
+
+@pytest.mark.parametrize("factor", [2.0, 1.0], ids=["an-old-value-stays", "the-new-default-drops"])
+async def test_a_stored_wait_stays_unless_it_equals_the_default(
+    home: Home, parts: Parts, factor: float
+) -> None:
+    home.vt()
+    wait = ZoneParams().wait_s * factor
+    runtime = await set_up_entry(home, {"zone": {"wait_s": wait}})
+    assert runtime.settings.zone.wait_s == wait
+    assert (runtime.settings == Settings()) is (factor == 1.0)
 
 
 @pytest.mark.parametrize(
