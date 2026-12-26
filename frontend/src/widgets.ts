@@ -21,7 +21,7 @@ export const HOUSE_TAG = "vtherm-fine-grained-demand-house";
 export const ZONE_TAG = "vtherm-fine-grained-demand-zone";
 
 /** Where the repairs live in Home Assistant. */
-const REPAIRS_PATH = "/config/repairs";
+export const REPAIRS_PATH = "/config/repairs";
 
 /** The icons, drawn as outlines in the colour of the line. */
 const ICONS: Record<string, readonly string[]> = {
@@ -42,11 +42,12 @@ function icon(name: string): TemplateResult {
 }
 
 /** A sentence with its icon; the tone colours the icon, the words say the same. */
-function line(one: Line, extra = ""): TemplateResult {
+export function line(one: Line, extra = ""): TemplateResult {
   return html`<div class="line ${one.tone} ${extra}">${icon(one.icon)}<span class="text">${one.text}</span></div>`;
 }
 
-const STYLES = css`
+/** The widgets' styles: the tab's page shares those of the lines, icons and tones. */
+export const STYLES = css`
   :host {
     display: block;
     box-sizing: border-box;

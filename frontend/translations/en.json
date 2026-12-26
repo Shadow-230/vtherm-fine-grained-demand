@@ -152,6 +152,81 @@
         "not_ready": "thermostat not ready",
         "inhibition": "control withdrawn by a plugin"
       }
+    },
+    "tab": {
+      "title": "Fine-Grained Demand",
+      "overview": "Overview"
+    },
+    "overview": {
+      "now": "Now",
+      "votes": "Votes of the zones",
+      "day": "The last 24 hours",
+      "zones": "Zones",
+      "repairs": "Problems the plugin reports",
+      "no_zones": "No zone to show",
+      "gauge": {
+        "start": "the boiler starts from {n}",
+        "start_unknown": "the start limit is not known",
+        "aria": "Votes: {votes}. The boiler starts from {start}.",
+        "aria_unknown": "The votes are not known now.",
+        "none": "No votes to show now."
+      }
+    },
+    "chart": {
+      "empty": "The chart fills with time: nothing has been recorded yet.",
+      "unreadable": "The record of the last 24 hours cannot be read now; trying again.",
+      "failed": "The record could not be refreshed; this is how it was at {time}.",
+      "now": "now",
+      "hint": "Tap the chart to read a moment in words, or focus it and use the arrow keys.",
+      "slider": "Chart of the last 24 hours",
+      "votes_title": "Votes and the boiler's start limit",
+      "votes_aria": "Votes over the last 24 hours, with the start limit as it was then. The rows below say what each zone and the boiler's call did.",
+      "call_row": "Boiler call (the plugin's call, not the flame)",
+      "power_title": "Power the zones ask for",
+      "power_aria": "Power over the last 24 hours. The boiler starts at {on} W and stops below {off} W.",
+      "power_on": "Starts at {n} W",
+      "power_off": "Stops below {n} W",
+      "legend": {
+        "title": "Legend",
+        "votes": "Votes",
+        "limit_on": "The boiler starts from (the limit as it was then)",
+        "limit_off": "The boiler heats while there are more (the limit as it was then)",
+        "full": "Has a vote",
+        "half": "Half a vote",
+        "uncounted": "Asks, but does not count",
+        "none": "Does not ask",
+        "nodata": "No data",
+        "vt": "Versatile Thermostat or another plugin decided"
+      },
+      "state": {
+        "none": "does not ask",
+        "half": "half a vote",
+        "half_uncounted": "asks for half a vote, does not count",
+        "full": "has a vote",
+        "full_uncounted": "asks, does not count",
+        "unknown": "no data",
+        "nodata": "no data"
+      },
+      "call": {
+        "heat": "the plugin calls the boiler",
+        "idle": "the plugin does not call the boiler",
+        "vt": "Versatile Thermostat or another plugin decided",
+        "nodata": "no data"
+      },
+      "duration": {
+        "less": "under a minute",
+        "minutes": "{m} min",
+        "hours": "{h} h",
+        "both": "{h} h {m} min"
+      },
+      "readout": {
+        "votes": "Votes {votes}; the boiler starts from {on} and heats while there are more than {off} ({range})",
+        "votes_unknown": "Votes: no data ({range})",
+        "zone": "{state} ({range})",
+        "call": "Boiler call: {state} ({range})",
+        "power": "Power {power} W ({range})",
+        "power_unknown": "Power: no data ({range})"
+      }
     }
   }
 }
