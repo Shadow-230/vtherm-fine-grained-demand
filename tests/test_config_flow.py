@@ -760,6 +760,7 @@ async def test_a_restore_that_clashes_with_when_to_heat_is_refused_on_the_box(
     patched = {
         options_module.Group.ZONE: replace(ZoneParams(), reached_k=0.45),
         options_module.Group.HOUSE: HouseParams(),
+        options_module.Group.HEAT: HeatParams(),
     }
     monkeypatch.setattr(options_module, "defaults", lambda: dict(patched))
     menu = await open_menu(hass, "advanced")

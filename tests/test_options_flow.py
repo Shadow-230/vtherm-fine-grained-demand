@@ -708,6 +708,7 @@ async def test_a_restore_that_clashes_with_when_to_heat_is_refused_on_the_box(
     patched = {
         Group.ZONE: replace(ZoneParams(), reached_k=0.45),
         Group.HOUSE: HouseParams(),
+        Group.HEAT: HeatParams(),
     }
     monkeypatch.setattr(options_module, "defaults", lambda: dict(patched))
     menu = await open_init(hass, entry)
@@ -1855,6 +1856,7 @@ async def test_a_wait_above_a_lower_grade_is_refused_on_its_field_and_changes_no
     patched = {
         Group.ZONE: replace(ZoneParams(), level2_shortfall_k=1.0, level3_shortfall_k=2.0),
         Group.HOUSE: HouseParams(),
+        Group.HEAT: HeatParams(),
     }
     monkeypatch.setattr(options_module, "defaults", lambda: dict(patched))
     _, form = await open_part(hass, entry, "when")

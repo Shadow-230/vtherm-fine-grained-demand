@@ -310,6 +310,7 @@ def patch_defaults(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
         groups = {
             Z: replace(ZoneParams(), **(zone or {})),
             H: replace(HouseParams(), **(house or {})),
+            HEAT: HeatParams(),
         }
         monkeypatch.setattr(options_module, "defaults", lambda: dict(groups))
 

@@ -4635,6 +4635,25 @@ async def test_a_removed_listener_hears_nothing_more(home: Home) -> None:
     assert len(heard) == 1
 
 
+async def test_a_listener_removed_in_the_turn_of_a_question_is_told_nothing(home: Home) -> None:
+    """The question is scheduled for the listener; it is removed before the loop's next turn:
+    it hears nothing of that question, and another listener still does."""
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    gone: list[Any] = []
+    stays: list[Any] = []
+    remove = runtime.async_add_ask_listener(gone.append)
+    assert remove is not None
+    assert runtime.async_add_ask_listener(stays.append) is not None
+    home.boiler.decide()  # scheduled, not yet told
+    remove()
+    await home.hass.async_block_till_done()
+    assert gone == []
+    assert len(stays) == 1
+
+
 async def test_a_stopped_runtime_takes_no_listener_and_tells_none(home: Home) -> None:
     home.vt()
     home.add_zone("z1")

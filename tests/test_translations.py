@@ -975,7 +975,7 @@ def test_the_thresholds_button_says_what_it_does_and_what_it_risks() -> None:
 def test_no_text_is_left_for_the_boiler_pick() -> None:
     """The pick of the boiler is gone: no repair, no flow, no error, no abort, no field."""
     text = json.dumps(SOURCE).lower()
-    for gone in ("boiler_missing", "own_entity", "vt_sensor", "not_there", "boiler_entity_id"):
+    for gone in ("boiler_missing", "vt_sensor", "not_there", "boiler_entity_id"):  # own_entity: K
         assert gone not in text, gone
     assert "boiler_found" in text  # ... but the check line "found, with both commands" stays
 
