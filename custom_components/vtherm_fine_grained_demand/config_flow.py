@@ -27,6 +27,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Final, TypeGuard
@@ -78,6 +79,7 @@ from .options import (
     form_errors,
     form_values,
     merged,
+    revision,
     shown_fields,
     shown_range,
     to_shown,
@@ -233,7 +235,30 @@ def zone_choices(zones: tuple[VtZone, ...]) -> list[SelectOptionDict]:
     return [SelectOptionDict(value=zone.unique_id, label=zone.title) for zone in counted]
 
 
-def _unit_text(item: OptionField, degrees: Degrees) -> str:
+@dataclass(frozen=True, slots=True)
+class ZonesOffer:
+    """What the Small zones form offers now, and why it offers nothing when it does not."""
+
+    choices: list[SelectOptionDict]
+    """The zones VT's central boiler counts; empty when none, or VT cannot be read."""
+    existing: frozenset[str] | None
+    """Every thermostat of VT now; None when they cannot be told (a stored id is then kept)."""
+    note: ZonesNote | None
+    """Set only when VT is missing or its thermostats cannot be read."""
+
+
+def zones_offer(hass: HomeAssistant) -> ZonesOffer:
+    """The zones to offer now, from ``zones.py`` only. Never raises for an unreadable VT."""
+    if VT_DOMAIN not in hass.config.components:
+        return ZonesOffer([], None, ZonesNote.VT_MISSING)
+    try:
+        zones = vt_zones(hass)
+    except ZonesUnreadable:
+        return ZonesOffer([], None, ZonesNote.UNREADABLE)
+    return ZonesOffer(zone_choices(zones), frozenset(zone.unique_id for zone in zones), None)
+
+
+def unit_text(item: OptionField, degrees: Degrees) -> str:
     """The unit written beside ``item``'s number, in a form or an error text: Home Assistant's
     for a temperature difference, none for votes and plain counts (the selector's own
     translation names the votes)."""
@@ -244,7 +269,7 @@ def _unit_text(item: OptionField, degrees: Degrees) -> str:
     return item.unit.value
 
 
-def _field_entry(
+def field_entry(
     item: OptionField, value: object, degrees: Degrees, *, ranged: bool
 ) -> tuple[probatio.Optional | probatio.Required, BooleanSelector | NumberSelector]:
     """The form's marker and selector of one setting. ``ranged``: the number carries its range as
@@ -258,7 +283,7 @@ def _field_entry(
         limits = shown_range(item, degrees=degrees)
         if limits is not None:
             config["min"], config["max"] = limits
-    unit = _unit_text(item, degrees)
+    unit = unit_text(item, degrees)
     if item.unit is Unit.VOTES:
         config["unit_of_measurement"] = _VOTES
         config["translation_key"] = _VOTES
@@ -301,7 +326,7 @@ def form_schema(
     shown = tuple(item for item in FIELDS if item.step is step) if fields is None else fields
     buckets: dict[Section, dict[Any, Any]] = {}
     for item in shown:
-        marker, selector = _field_entry(
+        marker, selector = field_entry(
             item, values.get(item.key), degrees, ranged=item.section is None
         )
         if item.section is None:
@@ -354,13 +379,13 @@ async def _async_texts(hass: HomeAssistant, category: str) -> dict[str, str]:
         return {}
 
 
-def _option_text(texts: Mapping[str, str], selector: str, value: str) -> str:
+def option_text(texts: Mapping[str, str], selector: str, value: str) -> str:
     """A text of ``selector.<selector>.options.<value>``; the value itself when missing."""
     text = texts.get(f"component.{DOMAIN}.selector.{selector}.options.{value}")
     return text if isinstance(text, str) and text else value
 
 
-def _label(texts: Mapping[str, str], category: str, item: OptionField) -> str:
+def field_label(texts: Mapping[str, str], category: str, item: OptionField) -> str:
     """The label of a setting in the form (``…step.<step>[.sections.<section>].data.<key>``); its
     key when the translation is missing."""
     base = f"component.{DOMAIN}.{category}.step.{item.step.value}"
@@ -373,16 +398,56 @@ def _label(texts: Mapping[str, str], category: str, item: OptionField) -> str:
 _BY_KEY: Final = {item.key: item for item in FIELDS}
 
 
-def _number(value: object, unit: str, language: str) -> str:
+def error_number(value: object, unit: str, language: str) -> str:
     """A number of an error text, with its unit, written as the language writes it."""
     if _is_number(value):
         return number_text(float(value), unit, language)
     return str(value)
 
 
+def error_placeholders(
+    texts: Mapping[str, str],
+    category: str,
+    candidate: Mapping[str, Any],
+    step: Step,
+    item: OptionField,
+    code: str,
+    degrees: Degrees,
+    language: str,
+) -> dict[str, str]:
+    """The placeholders of an error's text: the setting's label (``field``), and what
+    ``options.py`` says of the error (``low``, ``high``, ``other``: a label), in the unit and the
+    language given. ``candidate``: the options the error was found in (the answers applied)."""
+    found: dict[str, str] = {"field": field_label(texts, category, item)}
+    unit = unit_text(item, degrees)
+    for name, value in error_values(candidate, step, item.key, code, degrees).items():
+        if name == "other":
+            partner = _BY_KEY.get(str(value))
+            found[name] = field_label(texts, category, partner) if partner else str(value)
+        else:
+            found[name] = error_number(value, unit, language)
+    return found
+
+
 def _plain_number(value: float, language: str) -> str:
     """A number without a unit."""
     return number_text(value, "", language).strip()
+
+
+def field_placeholders(degrees: Degrees, language: str) -> dict[str, str]:
+    """The placeholders the texts of the settings' fields and errors carry, always all of them (the
+    error's four empty until an error fills them): the "When to heat" example and the very cold
+    zone's numbers in the user's unit, written as ``language`` writes them."""
+    zone = ZoneParams()
+    return {
+        "very_cold": number_text(zone.level2_shortfall_k * degrees.per_k, degrees.symbol, language),
+        "very_cold_min": _plain_number(zone.level_s / 60.0, language),
+        **example(degrees, language),
+        "field": "",
+        "other": "",
+        "low": "",
+        "high": "",
+    }
 
 
 def _control_state(entry: ConfigEntry | None) -> ControlState | None:
@@ -409,7 +474,7 @@ async def async_checks_text(hass: HomeAssistant, entry: ConfigEntry | None = Non
     texts = await _async_texts(hass, "selector")
     lines: list[str] = []
     for code, values in vt_checks(central, zones, _control_state(entry)):
-        text = _option_text(texts, _VT_CHECK, code.value)
+        text = option_text(texts, _VT_CHECK, code.value)
         for name, value in values.items():
             text = text.replace("{" + name + "}", value)
         lines.append("- " + text)
@@ -499,7 +564,7 @@ class _Parts(ConfigEntryBaseFlow):
         """A menu's state line, naming ``parts`` by their labels in ``menu`` (the main menu by
         default), in Home Assistant's language."""
         states = await _async_texts(self.hass, "selector")
-        text = _option_text(states, _MENU_STATE, state.value)
+        text = option_text(states, _MENU_STATE, state.value)
         if not parts:
             return text
         labels = await _async_texts(self.hass, self._CATEGORY)
@@ -594,19 +659,8 @@ class _Parts(ConfigEntryBaseFlow):
         """Small zones: the zones that may start the boiler alone (a double vote), among those
         VT's central boiler counts."""
         hass = self.hass
-        zones: tuple[VtZone, ...] | None = None
-        existing: set[str] | None = None
-        note: ZonesNote | None = None
-        if VT_DOMAIN not in hass.config.components:
-            note = ZonesNote.VT_MISSING
-        else:
-            try:
-                zones = vt_zones(hass)
-            except ZonesUnreadable:
-                note = ZonesNote.UNREADABLE
-            else:
-                existing = {zone.unique_id for zone in zones}
-        offered = zone_choices(zones) if zones is not None else []
+        offer = zones_offer(hass)
+        existing, note, offered = offer.existing, offer.note, offer.choices
         offered_ids = [choice["value"] for choice in offered]
         stored_alone = self._options.get(ALONE)
         stored = [
@@ -629,7 +683,7 @@ class _Parts(ConfigEntryBaseFlow):
             note = note or ZonesNote.NONE
             return self.async_show_form(
                 step_id=Step.ZONES.value,
-                description_placeholders={"note": _option_text(texts, _ZONES_NOTE, note.value)},
+                description_placeholders={"note": option_text(texts, _ZONES_NOTE, note.value)},
             )
         suggested = [item for item in stored if item in offered_ids]
         selector = SelectSelector(
@@ -641,7 +695,7 @@ class _Parts(ConfigEntryBaseFlow):
                 {probatio.Optional(ALONE, description={"suggested_value": suggested}): selector}
             ),
             description_placeholders={
-                "note": _option_text(texts, _ZONES_NOTE, ZonesNote.SOME.value)
+                "note": option_text(texts, _ZONES_NOTE, ZonesNote.SOME.value)
             },
         )
 
@@ -701,19 +755,7 @@ class _Parts(ConfigEntryBaseFlow):
         options with the refused answer) only the first, in the form's order, is shown: on its
         section, or on its field where the form has none. The placeholders are always complete."""
         self._shown_degrees = degrees
-        language = self.hass.config.language
-        zone = ZoneParams()
-        placeholders: dict[str, str] = {
-            "very_cold": number_text(
-                zone.level2_shortfall_k * degrees.per_k, degrees.symbol, language
-            ),
-            "very_cold_min": _plain_number(zone.level_s / 60.0, language),
-            **example(degrees, language),
-            "field": "",
-            "other": "",
-            "low": "",
-            "high": "",
-        }
+        placeholders = field_placeholders(degrees, self.hass.config.language)
         shown_errors: dict[str, str] | None = None
         fields = shown_fields(self._options, step)
         if errors:
@@ -745,15 +787,9 @@ class _Parts(ConfigEntryBaseFlow):
         of the error (``low``, ``high``, ``other``), in Home Assistant's language and unit."""
         language = self.hass.config.language
         texts = await _async_texts(self.hass, self._CATEGORY)
-        found: dict[str, str] = {"field": _label(texts, self._CATEGORY, item)}
-        unit = _unit_text(item, degrees)
-        for name, value in error_values(candidate, step, item.key, code, degrees).items():
-            if name == "other":
-                partner = _BY_KEY.get(str(value))
-                found[name] = _label(texts, self._CATEGORY, partner) if partner else str(value)
-            else:
-                found[name] = _number(value, unit, language)
-        return found
+        return error_placeholders(
+            texts, self._CATEGORY, candidate, step, item, code, degrees, language
+        )
 
 
 class FineGrainedDemandConfigFlow(_Parts, ConfigFlow, domain=DOMAIN):
@@ -827,6 +863,9 @@ class FineGrainedDemandOptionsFlow(_Parts, OptionsFlow):
         self._problems: tuple[str, ...] = ()
         """What ``clean_options`` could not use in the stored options."""
         self._original: dict[str, Any] = {}
+        self._revision = ""
+        """The revision of the stored settings this flow started from: another one at the save
+        means they were changed elsewhere (the dashboard's settings) while this window was open."""
 
     def _load(self) -> None:
         """The stored options made canonical, once (what the plugin cannot use is back at its
@@ -835,6 +874,7 @@ class FineGrainedDemandOptionsFlow(_Parts, OptionsFlow):
             return
         self._options, self._problems = clean_options(self.config_entry.options)
         self._original = dict(self._options)
+        self._revision = revision(self.config_entry.options)
         self._loaded = True
 
     async def _async_main_menu(self) -> ConfigFlowResult:
@@ -873,8 +913,12 @@ class FineGrainedDemandOptionsFlow(_Parts, OptionsFlow):
 
     async def async_step_save(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Check everything again, then save once: E2's keys from this flow, every other key as
-        stored now (the zones' switches' ``joining`` included). Nothing reloads."""
+        stored now (the zones' switches' ``joining`` included). Nothing reloads. The settings
+        changed elsewhere since this flow read them (the dashboard's tab saved): nothing is saved,
+        the flow ends with ``changed_elsewhere``, and the user opens the options again."""
         self._load()
+        if revision(self.config_entry.options) != self._revision:
+            return self.async_abort(reason="changed_elsewhere")
         problem = first_problem(self._options)
         if problem is not None:
             return await self._async_problem(problem)
