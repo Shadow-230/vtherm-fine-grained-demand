@@ -1,9 +1,9 @@
-"""The parameters of a zone, of the house, of the flags and of the zones' reading, with their
-cautious defaults and their checks.
+"""The parameters of a zone, of the house and of the flags, with their cautious defaults and their
+checks, and the zones' reading's one default (``NO_SAFETY_DELAY_S``).
 
-Each default names its basis: ASHRAE Guideline 36 or actuator makers where they speak, the
-simulator (P3) where the literature is silent. The reading's defaults stay drafts until the
-owner's test session (P6).
+Every default stands here only; whatever else needs one reads it from here. Each names its basis:
+ASHRAE Guideline 36 or actuator makers where they speak, the simulator (P3) or the plugin's own
+value where the literature is silent.
 
 Times are in seconds, temperatures in kelvin of difference, demand as a fraction 0–1, power in
 watts. Every limit is a pair — an "on" value and an "off" value — with a persistence where the
@@ -134,18 +134,9 @@ class CheckParams:
     this long. (Own: the literature is silent.)"""
 
 
-@dataclass(frozen=True, slots=True)
-class ReadingParams:
-    """When a zone's temperature is too old to trust. Every default is a draft until the owner's
-    test session (P6)."""
-
-    stale_cycles: float = 2.0
-    """Without VT's safety delay, a zone is stale after this many of its cycles (at least
-    ``stale_default_s``). Draft."""
-    stale_default_s: float = 3600.0
-    """Without VT's safety delay or a cycle, a zone is stale after this long. Draft."""
-    stale_max_s: float = 7200.0
-    """A zone's temperature is never trusted longer than this. Draft."""
+NO_SAFETY_DELAY_S: Final = 3600.0
+"""How old a zone's temperature may be where VT has no usable safety delay for it, and how far in
+the future its timestamp may lie at most. Not a setting. (VT's own default of that delay.)"""
 
 
 _ZONE_RANGES: dict[str, tuple[float, float]] = {
@@ -195,12 +186,6 @@ _CHECK_RANGES: dict[str, tuple[float, float]] = {
     "never_s": (600.0, 86400.0),
 }
 
-_READING_RANGES: dict[str, tuple[float, float]] = {
-    "stale_cycles": (1.0, 10.0),
-    "stale_default_s": (300.0, 7200.0),
-    "stale_max_s": (600.0, 86400.0),
-}
-
 POWER_RANGE_W: Final = (1.0, 1e6)
 """The power criterion's valid values, start and stop, in watts."""
 
@@ -208,8 +193,7 @@ _POWER_FIELDS: Final = ("power_on_w", "power_off_w")
 
 
 def field_range(
-    owner: type[ZoneParams] | type[HouseParams] | type[CheckParams] | type[ReadingParams],
-    name: str,
+    owner: type[ZoneParams] | type[HouseParams] | type[CheckParams], name: str
 ) -> tuple[float, float] | None:
     """The closed range the check applies to a numeric field; ``POWER_RANGE_W`` for the power
     pair; None for a flag or an unknown name."""
@@ -219,7 +203,6 @@ def field_range(
         ZoneParams: _ZONE_RANGES,
         HouseParams: _HOUSE_RANGES,
         CheckParams: _CHECK_RANGES,
-        ReadingParams: _READING_RANGES,
     }
     return ranges.get(owner, {}).get(name)
 
@@ -298,21 +281,8 @@ def check_errors(params: CheckParams) -> list[str]:
     return _ordered(errors, CheckParams)
 
 
-def reading_errors(params: ReadingParams) -> list[str]:
-    """The fields of ``params`` that are wrong, in their order; empty when all are right."""
-    good = {
-        name: _within(getattr(params, name), *limits) for name, limits in _READING_RANGES.items()
-    }
-    errors = [name for name, value in good.items() if value is None]
-    default, maximum = good["stale_default_s"], good["stale_max_s"]
-    if default is not None and maximum is not None and default > maximum:
-        errors.append("stale_default_s")
-    return _ordered(errors, ReadingParams)
-
-
 def _ordered(
-    errors: list[str],
-    owner: type[ZoneParams] | type[HouseParams] | type[CheckParams] | type[ReadingParams],
+    errors: list[str], owner: type[ZoneParams] | type[HouseParams] | type[CheckParams]
 ) -> list[str]:
     """Each field once, in the order ``owner`` lists them (``persist_s`` is in both classes)."""
     order = [field.name for field in fields(owner)]

@@ -15,15 +15,18 @@ the first problem found, if any.
   while its own temperature is fresh, whatever the age of the outdoor one.
 - **Fresh.** Never before VT has a temperature of the zone. A zone known not to heat (off, or its
   window open) is fresh from then on: the temperature's age does not matter. Otherwise the age
-  must be within the limit — VT's own safety delay, else ``stale_cycles`` of the zone's cycles but
-  at least ``stale_default_s``, at most ``stale_max_s`` — in either direction, so a timestamp far
-  in the future is stale too; no timestamp, not fresh.
+  must be within the limit: VT's own safety delay for the zone, exactly as long as it is, however
+  short or long; without a usable one, ``NO_SAFETY_DELAY_S``. A timestamp in the future (clocks out
+  of step) is trusted as far ahead as the limit, but never further than ``NO_SAFETY_DELAY_S``, so a
+  long delay does not also trust a wrong clock. No timestamp, not fresh.
+- **VT's safety delay missing.** VT's configuration was read and holds no usable delay for the zone:
+  none, no number, not finite, or not above 0 (taken literally, 0 would make every temperature too
+  old). Said whatever the zone's mode; unknown when the configuration was not read.
 - **Demand** only from a proportional algorithm. **Opening** unknown when VT says "not active"
   while an underlying is unknown (VT folds that into "not active"). **Power** by VT's own unit
   rule: ``kw`` and ``kW`` are kilowatts, anything else watts.
 
-Pure logic: no Home Assistant, nothing raises. Every value is a draft until the owner's test
-session (P6).
+Pure logic: no Home Assistant, nothing raises. The default and its basis are in ``params``.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
 
-from .params import ReadingParams, reading_errors
+from .params import NO_SAFETY_DELAY_S
 from .zone import ZoneInput
 
 WINDOW_OFF_REASON: Final = "hvac_off_window_detection"
@@ -49,10 +52,6 @@ UNKNOWN_MODES: Final = frozenset({"", "unknown", "unavailable", "none"})
 
 _SECONDS_PER_MINUTE: Final = 60.0
 _WATTS_PER_KILOWATT: Final = 1000.0
-_SAFETY_DELAY_RANGE_MIN: Final = (1.0, 1440.0)
-"""VT's safety delay, minutes, taken as the limit only within this range."""
-_CYCLE_RANGE_MIN: Final = (1.0, 1000.0)
-"""A zone's cycle, minutes, taken for the limit only within this range."""
 
 
 class Problem(StrEnum):
@@ -62,8 +61,6 @@ class Problem(StrEnum):
     """No link to VT's thermostat: unreadable."""
     READ_ERROR = "read_error"
     """Reading the thermostat raised."""
-    BAD_PARAMS = "bad_params"
-    """The reading's parameters are wrong."""
     NOT_READY = "not_ready"
     """VT has no temperature of the zone yet."""
     MODE_UNKNOWN = "mode_unknown"
@@ -112,6 +109,8 @@ class ZoneRaw:
     """VT's power unit."""
     safety_delay_min: object = None
     """VT's safety delay for the zone, minutes."""
+    config_read: object = None
+    """True when VT's configuration of the zone, which holds the safety delay, was read."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,6 +123,9 @@ class ZoneReading:
     problem: Problem | None
     stale_limit_s: float | None
     """The temperature's age limit applied; None when the age was not judged."""
+    delay_missing: bool | None
+    """Whether VT has no usable safety delay for the zone, whatever its mode; None when VT's
+    configuration was not read."""
 
 
 _UNKNOWN = ZoneInput(None, None, None, None, None, None, None, None)
@@ -141,11 +143,6 @@ def _finite(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def _within(value: object, limits: tuple[float, float]) -> float | None:
-    number = _finite(value)
-    return number if number is not None and limits[0] <= number <= limits[1] else None
-
-
 def mode_of(value: object) -> str | None:
     """The mode as lower-case text; None for anything but text, or an unknown mode."""
     if not isinstance(value, str):
@@ -154,25 +151,13 @@ def mode_of(value: object) -> str | None:
     return None if mode in UNKNOWN_MODES else mode
 
 
-def _limit(cycle_min: object, safety_delay_min: object, params: ReadingParams) -> float:
-    """The age limit with right ``params``: VT's safety delay, else the cycles' rule, else the
-    default; at most ``stale_max_s``."""
-    safety_delay = _within(safety_delay_min, _SAFETY_DELAY_RANGE_MIN)
-    cycle = _within(cycle_min, _CYCLE_RANGE_MIN)
-    if safety_delay is not None:
-        base = safety_delay * _SECONDS_PER_MINUTE
-    elif cycle is not None:
-        base = max(params.stale_cycles * cycle * _SECONDS_PER_MINUTE, params.stale_default_s)
-    else:
-        base = params.stale_default_s
-    return min(base, params.stale_max_s)
-
-
-def stale_limit(cycle_min: object, safety_delay_min: object, params: ReadingParams) -> float | None:
-    """How old a zone's temperature may be, in seconds; None on wrong ``params``."""
-    if reading_errors(params):
+def safety_delay_s(value: object) -> float | None:
+    """VT's safety delay, given in minutes, in seconds; None unless it is a number above 0, finite
+    in seconds too."""
+    minutes = _finite(value)
+    if minutes is None or minutes <= 0.0:
         return None
-    return _limit(cycle_min, safety_delay_min, params)
+    return _finite(minutes * _SECONDS_PER_MINUTE)
 
 
 def power_of(device_power: object, power_unit: object) -> float | None:
@@ -186,14 +171,14 @@ def power_of(device_power: object, power_unit: object) -> float | None:
     return power
 
 
-def read(raw: ZoneRaw, params: ReadingParams) -> ZoneReading:
+def read(raw: ZoneRaw) -> ZoneReading:
     """What the core knows of a zone, read from ``raw``, with the first problem found."""
+    delay_s = safety_delay_s(raw.safety_delay_min)
+    delay_missing = delay_s is None if raw.config_read is True else None
     if raw.linked is not True:
-        return ZoneReading(_UNKNOWN, None, Problem.UNLINKED, None)
+        return ZoneReading(_UNKNOWN, None, Problem.UNLINKED, None, delay_missing)
     if raw.read_error is True:
-        return ZoneReading(_UNKNOWN, None, Problem.READ_ERROR, None)
-    if reading_errors(params):
-        return ZoneReading(_UNKNOWN, None, Problem.BAD_PARAMS, None)
+        return ZoneReading(_UNKNOWN, None, Problem.READ_ERROR, None, delay_missing)
 
     mode = mode_of(raw.mode)
     requested = mode_of(raw.requested_mode)
@@ -222,11 +207,11 @@ def read(raw: ZoneRaw, params: ReadingParams) -> ZoneReading:
         if heating_allowed is False and reason == SAFETY_OFF_REASON:
             problem = Problem.SAFETY
     else:
-        limit = _limit(raw.cycle_min, raw.safety_delay_min, params)
+        limit = delay_s if delay_s is not None else NO_SAFETY_DELAY_S
         age = _finite(raw.temperature_age_s)
         if age is None:
             fresh, problem = False, Problem.NO_TIMESTAMP
-        elif -limit <= age <= limit:
+        elif -min(limit, NO_SAFETY_DELAY_S) <= age <= limit:
             fresh = True
         else:
             fresh, problem = False, Problem.STALE
@@ -251,4 +236,5 @@ def read(raw: ZoneRaw, params: ReadingParams) -> ZoneReading:
         opening=opening,
         cycle_s=cycle_s,
     )
-    return ZoneReading(given, power_of(raw.device_power, raw.power_unit), problem, limit)
+    power_w = power_of(raw.device_power, raw.power_unit)
+    return ZoneReading(given, power_w, problem, limit, delay_missing)
