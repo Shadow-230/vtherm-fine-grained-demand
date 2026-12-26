@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+The first beta. It has been tested automatically against Versatile Thermostat 13.1.0 and in a simulator;
+the tests on a live Home Assistant are still running. Before you install it, check Versatile
+Thermostat's own thresholds: they decide whenever the plugin does not work. If the boiler does not do
+what you expect, disable the plugin, and they take over at once.
+
 ### Added
 - The plugin decides about the boiler zone by zone as soon as it is set up; Versatile Thermostat
   still sends the commands. It needs Versatile Thermostat 13.1.0 or newer, the first that can ask a
@@ -13,7 +18,7 @@ All notable changes to this project are documented here. The format follows
   Marketplace), and `vtherm_api` 0.15.0 or later: with an older Versatile Thermostat a
   repair names your version and the one needed, and Versatile Thermostat's own thresholds go on
   deciding. When to
-  call the boiler, and who decides when, are in the [user guide](docs/en/user-guide/user-guide.md).
+  call the boiler, and who decides when, are in the [user guide](https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/en/user-guide/user-guide.md).
 - A switch for each zone, "… may call the boiler": off, the zone does not start the boiler alone,
   however cold it gets, and counts only beside an open zone that may call. A switch left off can
   leave a room cold.
