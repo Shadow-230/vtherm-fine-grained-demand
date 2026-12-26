@@ -41,12 +41,11 @@ from custom_components.vtherm_fine_grained_demand.core.zone import (
 
 ZONE = ZoneParams(
     wait_on_k=0.5,
-    wait_off_k=0.3,
     wait_s=1200.0,
+    reached_k=0.1,
     lasting=True,
     lasting_off=0.10,
     partial_on_k=0.3,
-    partial_off_k=0.1,
     persist_s=300.0,
     opening_s=0.0,
     level2_shortfall_k=1.0,
@@ -57,8 +56,12 @@ HOUSE = HouseParams(persist_s=300.0)
 """The values the plan's draft started from (before D-35), pinned: the tests of the rules'
 mechanics (a wait of 20 minutes, a persistence of 5, an opening that follows the relay) keep their
 minutes. The reference cases below run on ``NEW_ZONE`` and ``NEW_HOUSE`` instead."""
-NEW_ZONE, NEW_HOUSE = ZoneParams(), HouseParams()
-"""The plugin's defaults (D-35): the reference cases show their behaviour."""
+NEW_ZONE = replace(ZoneParams(), request_on=0.95, wait_s=300.0, reached_k=0.05, lasting=False)
+NEW_HOUSE = HouseParams()
+"""The plugin's defaults (D-35, plan J) for the reference cases, with the four values their minutes
+are derived from (the demand's start, the wait, the one shared end, the lasting demand off) written
+out: a default that moves after a simulation does not move these cases' arithmetic; the table in
+``test_params.py`` pins the defaults themselves."""
 SLOW = replace(ZONE, opening_s=180.0)
 
 
@@ -78,6 +81,9 @@ class Zone:
     cycle_s: float | None = 600.0
     power_w: float | None = None
     opening: Callable[[float], object] = _always
+    cools_above: bool = False
+    """The zone loses ``loss`` K a step without a call also above its setpoint, down to it (the
+    others only while short of it): a zone driven past its setpoint cools again."""
     fresh: Callable[[float], object] = _always
     window_open: object | Callable[[float], object] = False
     allowed: object | Callable[[float], object] = True
@@ -151,6 +157,8 @@ def run(
         for zone in zones:
             if zone.temperature < zone.target:
                 zone.temperature += gain if decision.outcome is Outcome.HEAT else -loss
+            elif zone.cools_above and decision.outcome is not Outcome.HEAT:
+                zone.temperature -= loss
     return steps
 
 
@@ -831,11 +839,11 @@ def test_reference_vt_2345_a_zone_over_the_waits_limit_is_served_after_its_wait(
 ) -> None:
     """(a) A 0.4 or 0.6 K short (over the defaults' 0.3 K wait; under the draft's 0.5 K the 0.4 K
     zone was only ever served by halves): half from minute 2, counted at once (G §4.7), the bounded
-    wait (600 s) asks fully at minute 10, the first call."""
+    wait (plan J: 300 s) asks fully at minute 5, the first call."""
     steps = run_new(pattern(a_temperature=temperature), 120)
-    assert heat_steps(steps) == list(range(10, 120))
-    assert all(step.decision.outcome is Outcome.IDLE for step in steps[:10])
-    first = steps[10]
+    assert heat_steps(steps) == list(range(5, 120))
+    assert all(step.decision.outcome is Outcome.IDLE for step in steps[:5])
+    first = steps[5]
     assert first.decision.reason is HouseReason.REQUESTS
     assert (first.results[0].request, first.results[0].reason) == (1.0, Reason.WAITED)
     assert (first.decision.zones[0].role, first.decision.zones[0].reason) == (
@@ -860,38 +868,46 @@ def test_reference_vt_2345_two_zones_asking_half_each_call_from_minute_two() -> 
 
 def test_reference_vt_2345_the_call_ends_at_the_first_minute_no_open_zone_asks() -> None:
     """(a) The cold zone (20.4) with the boiler warming it by 0.03 K a minute and it losing 0.01 K
-    without: one call from minute 10 (the wait, 600 s), ended by the zone's own release.
+    without: one call from minute 5 (the wait, 300 s), ended by the zone's own release.
 
-    Derived: ten idle minutes cost 0.10 K, so the call starts at 20.30 and the zone is 0.03 K
-    warmer each minute of it; the shortfall falls under the wait's release (0.15 K) at minute 29
-    (0.13 K) and has stayed under it for 120 s at minute 31: the last call minute is 30, minute 31
-    asks nothing. Over 50 minutes: the zone then cools by 0.01 K a minute from 0.07 K short and
-    would be 0.3 K short again at minute 54 (a second call, from minute 64, is the next test's)."""
+    Derived (plan M: every request goes on to the setpoint): five idle minutes cost 0.05 K, so
+    the call starts at 20.35 (0.65 K short) and the zone is 0.03 K warmer each minute of it; the
+    shortfall falls under the shared end (0.05 K) at minute 26 (0.02 K) and has stayed under it for
+    120 s at minute 28: the last call minute is 27, minute 28 asks nothing (the half the zone asked
+    from minute 2 ends with it)."""
     steps = run_new(pattern(a_temperature=20.4), 50, gain=0.03, loss=0.01)
     heating = heat_steps(steps)
-    assert heating[0] == 10
-    assert heating == list(range(10, heating[-1] + 1))  # one stretch
-    assert heating[-1] == 30
+    assert heating[0] == 5
+    assert heating == list(range(5, heating[-1] + 1))  # one stretch
+    assert heating[-1] == 27
+    assert steps[26].results[0].shortfall == pytest.approx(0.02)
+    before = steps[25].results[0].shortfall
+    assert before is not None
+    assert before >= NEW_ZONE.reached_k - 1e-6  # not yet at its setpoint: still asking
     assert steps[-1].decision.outcome is Outcome.IDLE
     assert not steps[heating[-1] + 1].open_asking  # it ended at the first step nobody asked
     assert_the_call_rests_on_open_requests(steps)
 
 
 def test_reference_vt_2345_the_zone_that_cools_again_is_served_again_after_its_wait() -> None:
-    """(a) After the first call (minutes 10–30) the zone cools by 0.01 K a minute from 0.07 K
-    short: it is 0.3 K short at minute 54, over the wait's 0.3 K, and the wait (600 s) asks fully
-    at minute 64: a second call, and nothing in between (the half it asks from minute 51 — 0.25 K
-    short at minute 49, plus 2 minutes — does not call)."""
-    steps = run_new(pattern(a_temperature=20.4), 70, gain=0.03, loss=0.01)
+    """(a) After the first call (minutes 5–27) the zone, driven to 21.01 (past its setpoint, so it
+    cools by 0.01 K a minute from minute 28): 0.25 K short at minute 54, 0.3 K at minute 59. The
+    half it asks from minute 56 (0.25 K held 120 s) does not call; the wait (300 s from minute 59)
+    asks fully at minute 64: a second call, and nothing in between."""
+    zones = pattern(a_temperature=20.4)
+    zones[0].cools_above = True
+    steps = run_new(zones, 70, gain=0.03, loss=0.01)
     heating = heat_steps(steps)
-    assert heating[:21] == list(range(10, 31))
-    assert heating[21:] == list(range(64, 70))
-    assert all(step.decision.outcome is Outcome.IDLE for step in steps[31:64])
-    assert steps[50].results[0].request == 0.0
-    assert (steps[51].results[0].request, steps[51].results[0].reason) == (
+    assert heating[:23] == list(range(5, 28))
+    assert heating[23:] == list(range(64, 70))
+    assert all(step.decision.outcome is Outcome.IDLE for step in steps[28:64])
+    assert steps[55].results[0].request == 0.0
+    assert (steps[56].results[0].request, steps[56].results[0].reason) == (
         0.5,
         Reason.PARTIAL_SHORTFALL,
     )
+    assert steps[63].results[0].request == 0.5
+    assert (steps[64].results[0].request, steps[64].results[0].reason) == (1.0, Reason.WAITED)
     assert_the_call_rests_on_open_requests(steps)
 
 
@@ -1064,14 +1080,44 @@ def test_reference_floor_zone_only_0_05_k_short_adds_no_power_at_all() -> None:
 def test_reference_floor_zone_whose_demand_falls_is_released_at_the_end_of_its_window() -> None:
     """(a) With the lasting demand on (the opt-in), at the defaults' 0.30 / 0.20: demand 0.05
     from minute 80: the half request goes on through the window 80–120 (the floor calls in its
-    open ON minutes 83–97) and is released at its end, minute 120, the mean being under 0.20."""
+    open ON minutes 83–97) and is released at its end, minute 120, the mean being under 0.20 and
+    the zone (0.03 K short, under the shared end of 0.05 K) at its setpoint in the plan's sense."""
     lasting = replace(NEW_ZONE, lasting=True)
-    floor = small_zone(demand=lambda now: 0.45 if now < 4800.0 else 0.05, power_w=250.0)
+    floor = small_zone(
+        temperature=20.97, demand=lambda now: 0.45 if now < 4800.0 else 0.05, power_w=250.0
+    )
     steps = run_new(floor_house(floor), 160, zone_params=lasting)
     assert heat_steps(steps) == floor_open_minutes(40, 120)
     assert steps[119].results[3].request == 0.5
     assert steps[120].results[3].request == 0.0
     assert all(step.decision.reason is HouseReason.NO_REQUESTS for step in steps[120:])
+
+
+def test_reference_floor_zone_still_short_of_its_setpoint_is_not_released_by_a_low_mean() -> None:
+    """Plan M: the half request is taken away only when the zone has reached its setpoint. The
+    floor 0.05 K short (not under the shared end of 0.05 K: not reached) keeps its half through
+    the window with the mean at 0.05, and goes on calling in its open ON minutes to the end."""
+    lasting = replace(NEW_ZONE, lasting=True)
+    floor = small_zone(
+        temperature=20.95, demand=lambda now: 0.45 if now < 4800.0 else 0.05, power_w=250.0
+    )
+    steps = run_new(floor_house(floor), 200, zone_params=lasting)
+    assert heat_steps(steps) == floor_open_minutes(40, 200)
+    assert all(step.results[3].request == 0.5 for step in steps[40:])
+    assert all(step.results[3].reason is Reason.LASTING_DEMAND for step in steps[40:])
+
+
+def test_reference_floor_zone_released_once_the_shared_end_is_wider_than_its_shortfall() -> None:
+    """The same floor, 0.05 K short, with the shared end at 0.1 K: it has reached its setpoint in
+    the plan's sense and is released at the window's end, minute 120."""
+    lasting = replace(NEW_ZONE, lasting=True, reached_k=0.1)
+    floor = small_zone(
+        temperature=20.95, demand=lambda now: 0.45 if now < 4800.0 else 0.05, power_w=250.0
+    )
+    steps = run_new(floor_house(floor), 160, zone_params=lasting)
+    assert heat_steps(steps) == floor_open_minutes(40, 120)
+    assert steps[119].results[3].request == 0.5
+    assert steps[120].results[3].request == 0.0
 
 
 def test_reference_floor_zone_whose_mean_sits_between_the_limits_is_released_not_held() -> None:
@@ -1080,7 +1126,9 @@ def test_reference_floor_zone_whose_mean_sits_between_the_limits_is_released_not
     at the window's end and asks nothing, so the floor never calls again. Window 1 (minutes
     0–40): demand 0.45 — on at minute 40; window 2 (40–80): 0.15 — off at minute 80."""
     lasting = replace(NEW_ZONE, lasting=True)
-    floor = small_zone(demand=lambda now: 0.45 if now < 2400.0 else 0.15, power_w=250.0)
+    floor = small_zone(
+        temperature=20.97, demand=lambda now: 0.45 if now < 2400.0 else 0.15, power_w=250.0
+    )
     steps = run_new(floor_house(floor), 160, zone_params=lasting)
     assert steps[39].results[3].request == 0.0
     assert steps[40].results[3].request == 0.5
