@@ -1,6 +1,7 @@
 """The diagnostics download: the versions, the entry, and — while the plugin runs — its settings,
 its last snapshot in full, its stored totals and its repairs (each one's hold, key, and whether
-Home Assistant shows it or the user ignored it; no placeholder, so no zone title).
+Home Assistant shows it or the user ignored it; no placeholder, so no zone title). Every
+temperature difference is in kelvin, and a line says so (``temperature_differences``).
 
 Besides the snapshot, the runtime's part holds what VT gets and whether it follows: the command,
 the answer and its age, whether the plugin is blind, and the control with its state.
@@ -44,6 +45,10 @@ _LOGGER = logging.getLogger(__name__)
 
 TO_REDACT: Final = frozenset({"title", "entity_id", "boiler_entity_id"})
 """The keys redacted wherever they occur."""
+
+TEMPERATURE_DIFFERENCES: Final = "kelvin"
+"""The unit of every temperature difference in the diagnostics (options, settings, snapshot),
+whatever Home Assistant's unit: the plugin keeps kelvin inside and converts at its edges only."""
 
 _INT_MAX: Final = 2**63 - 1
 """Home Assistant's JSON encoder takes no integer beyond 64 bits."""
@@ -109,6 +114,7 @@ async def async_get_config_entry_diagnostics(
             "versatile_thermostat": await _version(hass, VT_DOMAIN),
         },
         "entry": {"state": plain(entry.state), "options": plain(dict(entry.options))},
+        "temperature_differences": TEMPERATURE_DIFFERENCES,
     }
     runtime = getattr(entry, "runtime_data", None)
     if isinstance(runtime, FgdRuntime):

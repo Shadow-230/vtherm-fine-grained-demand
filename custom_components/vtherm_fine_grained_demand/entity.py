@@ -22,9 +22,11 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final
 
+from homeassistant.const import UnitOfTemperature
 from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import Entity
+from homeassistant.util.unit_conversion import TemperatureDeltaConverter
 
 from .const import DOMAIN
 from .core.house import UNREADABLE as UNREADABLE_BLOCKS
@@ -50,6 +52,7 @@ __all__ = [
     "PowerCriterion",
     "ZoneEntities",
     "ZoneRequest",
+    "delta",
     "heat_call_attributes",
     "iso",
     "zone_attributes",
@@ -118,6 +121,17 @@ def _rounded(value: object, digits: int) -> float | None:
     """A finite number rounded to ``digits``; None for anything else."""
     number = _finite(value)
     return None if number is None else round(number, digits)
+
+
+def delta(value: object, unit: str, digits: int) -> float | None:
+    """A temperature difference given in kelvin (a difference in kelvin is one in °C), in Home
+    Assistant's ``unit`` and rounded to ``digits``; None for anything that is not a finite
+    number. °F is × 1.8, without 32: Home Assistant's own converter does it."""
+    number = _finite(value)
+    if number is None:
+        return None
+    converted = TemperatureDeltaConverter.convert(number, UnitOfTemperature.CELSIUS, unit)
+    return _rounded(converted, digits)
 
 
 def _percent(value: object) -> int | None:
@@ -213,8 +227,12 @@ def zone_request_state(view: ZoneView, failed: bool) -> ZoneRequest | None:
     return ZoneRequest.NONE
 
 
-def zone_attributes(view: ZoneView, share: ZoneShare | None, settings: Settings) -> dict[str, Any]:
-    """A zone request sensor's attributes: why, rounded so they change at whole units only."""
+def zone_attributes(
+    view: ZoneView, share: ZoneShare | None, settings: Settings, unit: str
+) -> dict[str, Any]:
+    """A zone request sensor's attributes: why, rounded so they change at whole units only. The
+    shortfall is in Home Assistant's temperature ``unit`` (one decimal), which ``temperature_unit``
+    names; the core and the diagnostics keep kelvin."""
     result = view.result
     return {
         "rule": result.reason.value,
@@ -225,7 +243,8 @@ def zone_attributes(view: ZoneView, share: ZoneShare | None, settings: Settings)
         "may_call": view.may_call,
         "open": result.open,
         "demand": _percent(result.demand),
-        "shortfall": _rounded(result.shortfall, 1),
+        "shortfall": delta(result.shortfall, unit, 1),
+        "temperature_unit": unit,
         "waiting_since": iso(result.state.cold_since),
         "asking_share": _percent(view.asking_share),
         "rogue": view.rogue,
