@@ -864,8 +864,10 @@ To wyniki z symulatora, a nie pomiary z prawdziwego domu.
 
 **Kiedy zmienić:**
 
-- **W stronę 10 %,** gdy wolna podłogówka jest w mróz za chłodna.
-- **W stronę 50 %,** gdy kocioł rusza za często. Zmiana będzie niewielka.
+- **W stronę 10 %,** gdy wolna podłogówka jest w mróz za chłodna. Palnik będzie wtedy ruszał
+  częściej, przede wszystkim z Auto TPI.
+- **W stronę 50 %,** gdy z Auto TPI kocioł rusza za często: to około 2 starty na dobę mniej. Ze
+  SmartPI ta zmiana nic istotnego nie daje.
 
 Liczby dotyczą domyślnych progów: strefa prosi od 0,2 °C poniżej nastawy, trochę zimna od 0,15 °C, a
 regulator od 95 %. Przy innych progach mogą być inne. Przy progach 0,3 i 0,25 °C Auto TPI w mróz dał

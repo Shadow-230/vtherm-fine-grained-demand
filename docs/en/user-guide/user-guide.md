@@ -848,8 +848,10 @@ These are results of the simulator, not measurements in a real home.
 
 **When to change it:**
 
-- **Towards 10 %,** if slow floor heating is too cool in frost.
-- **Towards 50 %,** if the boiler starts too often. Expect only a small change.
+- **Towards 10 %,** if slow floor heating is too cool in frost. The burner then starts more often,
+  above all with Auto TPI.
+- **Towards 50 %,** if the boiler starts too often with Auto TPI: about 2 starts a day fewer. With SmartPI
+  it changes nothing worth having.
 
 The numbers hold for the default limits: a zone asks from 0.2 °C below its setpoint, a slightly cold
 one from 0.15 °C, and the regulator from 95 %. With other limits they may differ. With the limits at
