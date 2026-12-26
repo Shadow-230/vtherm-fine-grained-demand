@@ -11,6 +11,7 @@
 import { registerUiPlugin, type UiPluginDefinition } from "@vtherm/dashboard-sdk";
 import { translations } from "./texts";
 import { HOUSE_TAG, HouseWidget, ZONE_TAG, ZoneWidget } from "./widgets";
+import { ZONES_TAG, ZonesTile } from "./zones_tile";
 
 /** The plugin's identifier in the dashboard: the one it registers in Python (`PLUGIN_ID`). */
 export const PLUGIN_ID = "vtherm_fine_grained_demand";
@@ -18,7 +19,11 @@ export const PLUGIN_ID = "vtherm_fine_grained_demand";
 export const HOUSE_ID = `${PLUGIN_ID}.widget.house`;
 export const ZONE_ID = `${PLUGIN_ID}.widget.zone`;
 export const REMOVE_BOILER_POWER_ID = `${PLUGIN_ID}.remove.boiler_power`;
+export const ZONES_ID = `${PLUGIN_ID}.widget.zones`;
 
+/** The dashboard's own summary tile of the thermostats (its `core` plugin), whose place the zones
+ * tile takes. */
+export const VT_SUMMARY_ID = "core.widget.summary";
 /** Versatile Thermostat's tiles in the dashboard's core plugin, whose places the widgets take. */
 export const VT_BOILER_ID = "core_central_boiler.widget.boiler";
 export const VT_BOILER_POWER_ID = "core_central_boiler.widget.boiler_power";
@@ -39,6 +44,12 @@ export const definition = {
         id: REMOVE_BOILER_POWER_ID,
         placement: { remove: VT_BOILER_POWER_ID },
       },
+      {
+        id: ZONES_ID,
+        component: ZONES_TAG,
+        size: { columns: 1, rows: 2 },
+        placement: { replace: VT_SUMMARY_ID },
+      },
     ],
     thermostat_widget: [
       {
@@ -55,6 +66,7 @@ export const definition = {
 export function defineElements(): void {
   if (!customElements.get(HOUSE_TAG)) customElements.define(HOUSE_TAG, HouseWidget);
   if (!customElements.get(ZONE_TAG)) customElements.define(ZONE_TAG, ZoneWidget);
+  if (!customElements.get(ZONES_TAG)) customElements.define(ZONES_TAG, ZonesTile);
 }
 
 defineElements();

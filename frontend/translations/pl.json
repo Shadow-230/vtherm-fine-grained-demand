@@ -113,6 +113,45 @@
       "below_no_partial": "{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania)",
       "at_setpoint": "Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania; pomaga od {partial_on})",
       "at_setpoint_no_partial": "Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania)"
+    },
+    "tile": {
+      "title": "Strefy",
+      "none": "Nie znaleziono termostatów Versatile Thermostat",
+      "thermostats": {
+        "one": "{count} termostat",
+        "few": "{count} termostaty",
+        "many": "{count} termostatów",
+        "other": "{count} termostatu"
+      },
+      "head": "{total}, grzeją: {heating}",
+      "state": {
+        "full": "Cały głos",
+        "half": "Pół głosu",
+        "none": "Bez głosu",
+        "unknown": "Nie wiadomo",
+        "heating": "Grzeją",
+        "idle": "Nie grzeją",
+        "off": "Wyłączone",
+        "unavailable": "Niedostępne"
+      },
+      "count_item": "{label}: {n}",
+      "bar": "Termostaty według stanu: {parts}",
+      "total": "Razem głosów: {requests}, kocioł rusza od {call_on}",
+      "not_running": "Wtyczka nie działa, decyduje Versatile Thermostat. Liczby pochodzą z Home Assistanta",
+      "unreadable": "Nie da się teraz odczytać odpowiedzi wtyczki; liczby pochodzą z Home Assistanta",
+      "defer": "Wtyczka nie daje teraz odpowiedzi, decyduje Versatile Thermostat. Liczby pochodzą z Home Assistanta",
+      "not_used": "Kocioł nie używa teraz tych głosów; powód podaje drugi kafelek wtyczki",
+      "alerts": "Alerty",
+      "alert_open": "Otwórz ten termostat",
+      "alert": {
+        "safety_detected": "tryb bezpieczny",
+        "heating_failure": "awaria grzania",
+        "cooling_failure": "awaria chłodzenia",
+        "underlying_unavailable": "niedostępne urządzenie",
+        "overpowering_detected": "za duży pobór mocy",
+        "not_ready": "termostat niegotowy",
+        "inhibition": "wtyczka wstrzymała sterowanie"
+      }
     }
   }
 }
