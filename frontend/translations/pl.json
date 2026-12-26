@@ -155,7 +155,8 @@
     },
     "tab": {
       "title": "Fine-Grained Demand",
-      "overview": "Podgląd"
+      "overview": "Podgląd",
+      "settings": "Ustawienia"
     },
     "overview": {
       "now": "Teraz",
@@ -227,6 +228,37 @@
         "power": "Moc {power} W ({range})",
         "power_unknown": "Moc: brak danych ({range})"
       }
+    },
+    "settings": {
+      "advanced": "Pokaż ustawienia zaawansowane",
+      "unauthorized": "Ustawienia mogą zmieniać tylko administratorzy.",
+      "unreadable": "Nie da się teraz odczytać ustawień.",
+      "retry": "Spróbuj jeszcze raz",
+      "save": "Zapisz",
+      "saving": "Zapisuję…",
+      "undo": "Cofnij",
+      "unsaved": "Niezapisane zmiany przepadną po wyjściu ze strony.",
+      "saved": "Zapisano.",
+      "page_refused": "Nic nie zapisano. Popraw zaznaczone ustawienia i zapisz jeszcze raz.",
+      "page_error": "Nic nie zapisano: tej strony nie dało się zapisać. Spróbuj jeszcze raz.",
+      "save_failed": "Nie udało się zapisać ustawień. Nic nie jest oznaczone jako zapisane; spróbuj jeszcze raz.",
+      "reread_failed": "Nie udało się odczytać ustawień jeszcze raz. Widzisz je tak, jak były.",
+      "not_a_number": "To nie jest liczba. Wpisz cyfry, ułamek po przecinku lub kropce.",
+      "empty": "Wpisz wartość.",
+      "optional": "opcjonalne",
+      "read_only": "Tego ustawienia nie można tu zmienić.",
+      "empty_value": "puste",
+      "on": "włączone",
+      "off": "wyłączone",
+      "changed": "Ustawienia zmieniono w międzyczasie w innym miejscu. Nic nie zapisano. Odczytano je jeszcze raz, więc wpisz swoje zmiany od nowa.",
+      "bad_page": "Ta strona ustawień nie jest już dostępna. Ustawienia odczytano jeszcze raz.",
+      "lost": "Wpisane, a niezapisane wartości:",
+      "lost_item": "{page}: {name}: {value}",
+      "hidden": "Wartości wpisane w ukrytych teraz ustawieniach zostają do wyjścia ze strony. Zapiszą się tylko, gdy znów pokażesz ustawienia zaawansowane i zapiszesz:",
+      "restore_title": "Cofnąć zmiany w ustawieniach zaawansowanych?",
+      "restore_text": "Zapis tej strony teraz przywróci ustawienia zaawansowane do domyślnych. Tego nie da się cofnąć.",
+      "restore_confirm": "Przywróć domyślne",
+      "restore_cancel": "Nie przywracaj"
     }
   }
 }
