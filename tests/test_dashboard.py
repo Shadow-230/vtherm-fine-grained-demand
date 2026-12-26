@@ -58,8 +58,8 @@ PLUGIN_ID = "vtherm_fine_grained_demand"
 MODULE = "vtherm-fine-grained-demand-dashboard.js"
 STATIC_URL = "/vtherm_fine_grained_demand_frontend"
 VERSIONS = ">=0.5.2,<1.0"
-LOAD_AFTER = ("core_central_boiler",)
-"""The dashboard's core plugin whose tiles the widgets replace: loaded before the plugin."""
+LOAD_AFTER = ("core", "core_central_boiler")
+"""The dashboard's own plugins whose tiles the widgets replace: loaded before the plugin."""
 LOGGER = "custom_components.vtherm_fine_grained_demand.dashboard"
 CONTENT = b"export const widgets = 'the module as built';\n"
 
@@ -378,7 +378,9 @@ async def test_declared_with_the_dashboard_loaded_before(home: Home, served: Ser
     assert spy.calls == [("register", PLUGIN_ID)]
     assert home.api is not None
     [plugin] = home.api.get_ui_plugins()
-    assert plugin.load_after == LOAD_AFTER  # after VT's own boiler tiles, whose places it takes
+    # after the dashboard's own plugins whose tiles it takes the places of: the thermostats'
+    # summary (core) and the boiler's tiles (core_central_boiler)
+    assert plugin.load_after == LOAD_AFTER
     assert plugin.requires == ()
     assert plugin.load_before == ()
     served.register.assert_awaited_once()
@@ -803,6 +805,6 @@ def test_the_names_the_plan_fixes() -> None:
     assert dashboard_module.DASHBOARD_VERSIONS == VERSIONS
     assert dashboard_module.MODULE == MODULE
     assert dashboard_module.STATIC_URL == STATIC_URL
-    assert dashboard_module.LOAD_AFTER == LOAD_AFTER  # waits for the merge of claude/h-python
+    assert dashboard_module.LOAD_AFTER == LOAD_AFTER
     assert websocket_api.COMMAND == f"{DOMAIN}/dashboard"
     assert websocket_api.NOT_RUNNING == "not_running"
