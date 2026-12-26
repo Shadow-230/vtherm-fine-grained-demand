@@ -746,8 +746,8 @@ zimna strefa, więc zostaw wykrywanie okna w VT włączone.
 
 **Jeśli kocioł rusza za często,** możesz podnieść pierwszą wartość z 0,2 do 0,3 °C, a „Trochę zimna od”
 w [Zaawansowanych](#123-zaawansowane) z 0,15 do 0,25 °C. W pokojach będzie wtedy chłodniej, najbardziej
-w mróz. W symulacji wartości domyślne kosztowały w łagodną pogodę średnio około 1 % więcej gazu niż te
-wyższe, w pojedynczych domach nawet około 7 %.
+w mróz. W symulatorze, z Auto TPI i ze SmartPI, zużycie gazu średnio nie różniło się mierzalnie; przy
+niższych, domyślnych wartościach jeden mały dom zużył w łagodną pogodę o kilka procent więcej.
 
 **Krok termometru ma znaczenie.** Domyślne wartości pasują do termometrów, które pokazują kroki co 0,1
 albo 0,2 °C. Przy kroku 0,5 °C, w mróz, według symulatora:

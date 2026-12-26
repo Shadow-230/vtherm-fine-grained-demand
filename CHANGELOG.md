@@ -25,9 +25,10 @@ what you expect, disable the plugin, and they take over at once.
 - A zone's request ends only when the zone has reached its setpoint, or is as near to it as the
   tolerance you set (0.05 °C, 0 allowed); a zone slightly too cold asks after 5 minutes.
 - By default a zone counts as too cold from 0.2 °C below its setpoint and as slightly cold from
-  0.15 °C (0.3 and 0.25 °C in the earlier test versions). In the simulation rooms were less often
-  0.3 °C or more too cold, for about 1 % more gas on average in mild weather, in single houses up to
-  about 7 %.
+  0.15 °C (0.3 and 0.25 °C in the earlier test versions). In the simulator, with
+  Versatile Thermostat's Auto TPI and with SmartPI, rooms were less often 0.3 °C or more too cold. On
+  average the gas used did not differ measurably; one small house used a few percent more in mild
+  weather.
 - A zone that asks because its regulator wants almost full power stops once it has reached its setpoint
   and the regulator wants less than 30 % (10 % in the earlier test versions). The user guide
   shows the simulator's results for 10, 30 and 50 %.
@@ -60,9 +61,11 @@ what you expect, disable the plugin, and they take over at once.
   without a safety delay, and zones that cannot be read, keep asking or never get heat. When both
   thresholds are off, the repair's button sets the number of active devices to one once you
   confirm.
-- The default values come from ASHRAE Guideline 36 and from thermal actuator makers' data where
-  they give one. Where the literature is silent, they come from the plugin's own simulator, run
-  against Versatile Thermostat's thresholds on several model houses.
+- Where the default values come from: the 95 % at which a regulator's request begins is ASHRAE
+  Guideline 36's, and the 3 minutes for a valve to open are from thermal actuator makers' data. The
+  0.2 °C, the 0.15 °C and the 30 % at which that request may end come from the plugin's own simulator
+  alone, on several model houses; for the last, the guideline has 10 %. They have not been measured in a
+  real house.
 - HACS installs a release's zip file, `vtherm_fine_grained_demand.zip`, not the branch's files.
 - The mark: icons and logos for Home Assistant and HACS, light and dark, and the README banner.
 - The documentation, in English and Polish: a README with what the plugin does, what it needs, how it
