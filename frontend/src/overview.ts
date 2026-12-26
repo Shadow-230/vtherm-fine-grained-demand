@@ -1,7 +1,7 @@
 // The tab's first page, "Overview" (plan J §D.4): the repairs on top, "Now" (the house widget's own
-// wording), the gauge of the votes with its start limit, the chart of the last 24 hours, and the
-// list of the zones with the reason each gives and how far below its setpoint it is, in Home
-// Assistant's unit. It only shows; it changes nothing.
+// wording), the gauge of the votes with its start limit, the chart of the last hours, and the
+// list of the zones: whether each asks and why, its temperature, its setpoint and what is missing, in
+// Home Assistant's unit. It only shows; it changes nothing.
 //
 // Two reads, kept apart: the plugin's answer (`poll.ts`, every 30 s like the tiles) for what is now,
 // and the history (`history.ts`, when the page opens and every 5 minutes) for the chart. Either may

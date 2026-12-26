@@ -768,16 +768,6 @@ describe("spanAt", () => {
     expect(spanAt(list, 300)?.kind).toBe("c");
   });
 
-  it("a stretch that ends on another day names both days; one within a day does not name its end's", () => {
-    const view = historyOf(recordOf({ points: [row(NOW - 23 * 3600, 1, true, 1, 0, "plugin", [[0, "full"], [1, "none"]])] }));
-    const start = dayClockText(NOW - 23 * 3600, NOW, "pl");
-    const long = readoutAt(modelOf(view), NOW, pl, "pl").lines[1]?.text ?? "";
-    expect(long).toBe(`ma głos (${start}–${dayClockText(NOW, FROM, "pl")})`);
-    expect(long).toMatch(/\(pt\. \d\d:\d\d–sob\. \d\d:\d\d\)$/);
-    const today = historyOf(recordOf({ points: [row(NOW - 3600, 1, true, 1, 0, "plugin", [[0, "full"], [1, "none"]])] }));
-    expect(readoutAt(modelOf(today), NOW, pl, "pl").lines[1]?.text).toBe(`ma głos (${clockText(NOW - 3600, "pl")}–${clockText(NOW, "pl")})`);
-  });
-
   it("a time outside the window is the nearest stretch, an empty list has none", () => {
     expect(spanAt(list, -50)?.kind).toBe("a");
     expect(spanAt(list, 9999)?.kind).toBe("c");

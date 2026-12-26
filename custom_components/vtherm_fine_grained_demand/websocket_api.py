@@ -94,11 +94,11 @@ def _scaled(value: object, factor: float) -> int | None:
     return None if number is None else round(number * factor)
 
 
-def _temperature(view: ZoneView, value: object, unit: str) -> float | None:
-    """A zone's temperature or setpoint in °C, in Home Assistant's ``unit`` to two decimals; None
-    for a value that is no temperature, and for a zone whose data are not recent."""
+def _temperature(value: object, shown: bool, unit: str) -> float | None:
+    """A temperature in °C, in Home Assistant's ``unit`` to two decimals; None unless ``shown``, and
+    for a value that is no temperature."""
     celsius = temperature_of(value)
-    if celsius is None or view.reading.given.fresh is not True:
+    if celsius is None or not shown:
         return None
     return _rounded(TemperatureConverter.convert(celsius, UnitOfTemperature.CELSIUS, unit), 2)
 
@@ -120,6 +120,11 @@ def _zones(snapshot: Snapshot, settings: Settings, unit: str) -> list[dict[str, 
     for index, view in enumerate(snapshot.zones):
         attributes = zone_attributes(view, shares[index] if aligned else None, settings, unit)
         state = zone_request_state(view, False)
+        given = view.reading.given
+        # A zone that is off or has its window open is "fresh" at any age: its temperature is shown
+        # only while it is recent itself.
+        known = given.fresh is True
+        recent = known and view.reading.temperature_recent
         rows.append(
             {
                 "id": view.unique_id,
@@ -131,8 +136,8 @@ def _zones(snapshot: Snapshot, settings: Settings, unit: str) -> list[dict[str, 
                 "problem": attributes["problem"],
                 "alone": attributes["alone"],
                 "demand": attributes["demand"],
-                "temperature": _temperature(view, view.reading.given.current, unit),
-                "setpoint": _temperature(view, view.reading.given.target, unit),
+                "temperature": _temperature(given.current, recent, unit),
+                "setpoint": _temperature(given.target, known, unit),
                 "shortfall": delta(view.result.shortfall, unit, 2),
                 "waiting_min": _waiting_min(view, snapshot),
             }

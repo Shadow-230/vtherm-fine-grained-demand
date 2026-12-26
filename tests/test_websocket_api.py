@@ -598,7 +598,10 @@ def assert_whole_answer(answer: dict[str, Any]) -> None:
     )
     for zone in answer["zones"]:
         assert set(zone) == ZONE_KEYS
-        assert all(finite_or_none(zone[key]) for key in ("demand", "temperature", "setpoint", "shortfall", "waiting_min"))
+        assert all(
+            finite_or_none(zone[key])
+            for key in ("demand", "temperature", "setpoint", "shortfall", "waiting_min")
+        )
     if answer["house"] is not None:
         assert set(answer["house"]) == {"requests", "power_w"}
         assert all(finite_or_none(value) for value in answer["house"].values())
@@ -929,6 +932,22 @@ async def test_a_zones_temperature_and_setpoint_are_in_the_users_unit(
     [row] = (await ask())["zones"]
     assert row["temperature"] == pytest.approx(temperature, abs=1e-9)
     assert row["setpoint"] == pytest.approx(setpoint, abs=1e-9)
+
+
+@pytest.mark.parametrize("mode", ["off", "window"])
+async def test_an_old_temperature_of_a_zone_that_does_not_heat_is_not_shown_as_now(
+    home: Home, ask: Asker, mode: str
+) -> None:
+    """Such a zone is known whatever its temperature's age; the temperature itself is not."""
+    zones = (
+        Z("entry-old", "Old", lack=1.0, mode=mode, problem="stale"),
+        Z("entry-recent", "Recent", lack=1.0, mode=mode),
+    )
+    await build(home, H(zones=zones, horizon_s=600))
+    rows = {row["id"]: row for row in (await ask())["zones"]}
+    assert rows["entry-old"]["temperature"] is None
+    assert rows["entry-old"]["setpoint"] == 21.0
+    assert rows["entry-recent"]["temperature"] == 20.0
 
 
 @pytest.mark.parametrize("lack", [-0.04, -0.3])
@@ -1371,7 +1390,11 @@ async def test_a_wrong_temperature_is_no_shortfall_and_so_no_request(
     answer = await asked_with(home, ask, zone)
     [row] = answer["zones"]
     assert row["shortfall"] is None
-    assert row["temperature"] is None or row["setpoint"] is None
+    wrong, right = "temperature", "setpoint"
+    if "target_temperature" in values:
+        wrong, right = right, wrong
+    assert row[wrong] is None
+    assert row[right] is not None
     assert row["waiting_min"] is None
     assert answer["answer"] != "heat"
     assert row["state"] != "full"

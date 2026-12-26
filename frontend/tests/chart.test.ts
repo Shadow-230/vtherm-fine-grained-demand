@@ -312,7 +312,27 @@ describe("what the votes chart shows of a day", () => {
     // over everything else, on its halo, and with its own words
     const drawn = [...votes.querySelectorAll("path")].map((path) => path.getAttribute("class"));
     expect(drawn.slice(-2)).toEqual(["halo", "limit-on"]);
-    expect(words(votes.querySelector(".limit-text") as Element)).toBe("the boiler starts from 1");
+    // the words name the newest limit, not the one before it
+    expect(words(votes.querySelector(".limit-text") as Element)).toBe("the boiler starts from 1.5");
+  });
+
+  it("where Versatile Thermostat decided, the plugin's limits are not drawn and nothing names them", async () => {
+    const points = [row(AT.first, 1, true, 1, 0, "vt", [[0, "full"], [1, "none"]])];
+    const votes = all(await chartOf(viewOf(recordOf({ points }))), "svg")[0] as Element;
+    for (const selector of [".limit-on", ".limit-off", ".halo"]) expect(votes.querySelector(selector)?.getAttribute("d")).toBe("");
+    expect(votes.querySelector(".limit-text")).toBeNull();
+    expect(votes.querySelector(".votes-line")?.getAttribute("d")).not.toBe("");
+  });
+
+  it("the start limit's words stay on the chart when the limit began near its right edge", async () => {
+    const points = [
+      row(NOW - 5 * 3600, 1, true, 1, 0, "plugin", [[0, "full"], [1, "none"]]),
+      row(NOW - 600, 1, false, 1.5, 0, "plugin", []),
+    ];
+    const text = one(await chartOf(viewOf(recordOf({ points })), {}, 6), ".limit-text");
+    expect(words(text)).toBe("the boiler starts from 1.5");
+    expect(text.getAttribute("text-anchor")).toBe("end");
+    expect(Number(text.getAttribute("x"))).toBe(640 - 12);
   });
 
   it("the lines across it are whole votes, in the language's own form", async () => {
@@ -998,9 +1018,14 @@ describe("the hours on show", () => {
     for (const hours of [6, 24] as const) {
       const chart = await chartOf(view, {}, hours);
       expect(valueMin(chart)).toBe(NOW - 4800);
-      expect(words(one(chart, ".about"))).toBe(`The record and the chart begin: ${dayClockText(NOW - 4800, NOW, "en")}.`);
+      expect(words(one(chart, ".about"))).toBe(`The record begins: ${dayClockText(NOW - 4800, NOW, "en")}.`);
       expect(all(chart, "rect.nodata")).toHaveLength(0);
     }
+    // a record of three minutes: the axis has a quarter of an hour, the words the record's own beginning
+    const new_ = viewOf(recordOf({ points: [row(NOW - 180, 1, true, 1, 0, "plugin", [[0, "full"], [1, "none"]])] }));
+    const newest = await chartOf(new_, {}, 6);
+    expect(valueMin(newest)).toBe(NOW - 900);
+    expect(words(one(newest, ".about"))).toBe(`The record begins: ${dayClockText(NOW - 180, NOW, "en")}.`);
     const hour = await chartOf(view, {}, 1);
     expect(valueMin(hour)).toBe(NOW - 3600);
     expect(all(hour, ".about")).toHaveLength(0);
@@ -1039,10 +1064,12 @@ describe("the hours on show", () => {
     expect(one(chart, ".plot").getAttribute("aria-valuetext")).toBe(readoutText(readoutAt(modelOf(view), NOW, say, "en")));
   });
 
-  it("each row says its state now, and at the chosen moment", async () => {
+  it("each row says its state with the time of the record's end, and at the chosen moment", async () => {
     const chart = await chartOf(viewOf());
     const states = () => all(chart, ".row-state").map(words);
-    expect(states()).toEqual(["now: has a vote", "now: asks, does not count", "now: the plugin calls the boiler"]);
+    expect(states()).toEqual(
+      ["has a vote", "asks, does not count", "the plugin calls the boiler"].map((state) => `${dayClockText(NOW, NOW, "en")}: ${state}`),
+    );
     await press(chart, "Home");
     const at = dayClockText(START, NOW, "en");
     expect(states()[2]).toMatch(new RegExp(`^${at}: `));

@@ -182,7 +182,7 @@
         "temperature": "Temperatura",
         "setpoint": "nastawa {setpoint}",
         "missing": "brakuje {lack}",
-        "reached": "nic nie brakuje",
+        "reached": "niczego nie brakuje",
         "unknown": "nie wiadomo"
       }
     },
@@ -194,10 +194,11 @@
       "now": "teraz",
       "hint": "Dotknij wykresu, żeby przeczytać wybraną chwilę, albo wejdź w niego i użyj strzałek.",
       "range": "Ile godzin pokazać",
-      "since": "Początek zapisu i wykresu: {time}.",
+      "since": "Początek zapisu: {time}.",
       "slider": "Wykres ostatnich godzin",
       "votes_title": "Głosy i próg startu kotła",
       "votes_aria": "Głosy w ostatnich godzinach z progiem startu takim, jaki był wtedy. Wiersze niżej mówią, co robiła każda strefa i wezwanie kotła.",
+      "votes_aria_compact": "Głosy w ostatnich godzinach z progiem startu takim, jaki był wtedy.",
       "limit_label": "kocioł rusza od {n}",
       "zones_title": "Prośby stref",
       "call_row": "Wezwanie kotła (wezwanie wtyczki, nie płomień)",

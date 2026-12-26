@@ -1,4 +1,4 @@
-// The last 24 hours for the tab's chart (plan J §D.3 and §D.4): the answer of the plugin's
+// The last 24 hours for the charts, the tab's and the house card's (plan J §D.3 and §D.4): the answer of the plugin's
 // `vtherm_fine_grained_demand/history` command read as a `HistoryView`, how it is asked (at opening
 // and every five minutes), and the pure model the chart draws and words: for every moment of the
 // day the votes with their limits as they were then, each zone's state, the plugin's call to the boiler

@@ -220,6 +220,17 @@ describe("the house widget", () => {
     expect(root.querySelectorAll(".row-label")).toHaveLength(1);
   });
 
+  it("the small chart speaks of no rows of zones, which it does not have", async () => {
+    const hass = createFakeHass();
+    hass.setWebSocketHandler((message) => (message["type"] === COMMAND ? answerOf("heat-requests") : filledRecord(true)));
+    const element = await show(HOUSE_TAG, houseProps(hass));
+    const chart = element.shadowRoot?.querySelector<HTMLElement>("vtherm-fine-grained-demand-chart") as HTMLElement;
+    await settle(chart);
+    expect(chart.shadowRoot?.querySelector("svg")?.getAttribute("aria-label")).toBe(
+      "Votes over the last hours, with the start limit as it was then.",
+    );
+  });
+
   it("without the record, or without the plugin's answer, there is no chart; the rest stays", async () => {
     const { hass } = pluginAnswering(whole("heat-requests"));
     const element = await show(HOUSE_TAG, houseProps(hass));

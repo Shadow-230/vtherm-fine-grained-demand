@@ -319,6 +319,23 @@ describe("zoneRowsOf", () => {
     expect(rows.find((one) => one.id === "entry-living")?.temperature).toBe("1.2 °C missing");
   });
 
+  it.each([[0.04, "0.04 °C missing"], [0.54, "0.54 °C missing"], [0.3, "0.3 °C missing"], [0, "nothing missing"], [-0.4, "nothing missing"]])(
+    "what is missing, %s, is never rounded to nothing",
+    (shortfall, expected) => {
+      const answer = answerOf("heat-requests");
+      Object.assign((answer["zones"] as object[])[0] as object, { temperature: null, setpoint: null, shortfall });
+      const rows = zoneRowsOf({ kind: "view", view: viewOf(answer) }, en, "en");
+      expect(rows.find((one) => one.id === "entry-living")?.temperature).toBe(expected);
+    },
+  );
+
+  it("a rule this page does not know gets a general text, never a raw key", () => {
+    const answer = answerOf("heat-requests");
+    Object.assign((answer["zones"] as object[])[0] as object, { rule: "from_the_future" });
+    const text = JSON.stringify(zoneRowsOf({ kind: "view", view: viewOf(answer) }, en, "en").find((one) => one.id === "entry-living"));
+    expect(text).not.toMatch(/entity\.|dashboard\.|from_the_future/);
+  });
+
   it("a check that failed: every zone's temperature is not known, not the last one", () => {
     const answer = answerOf("heat-requests", { reason: "evaluation_failed" });
     const rows = zoneRowsOf({ kind: "view", view: viewOf(answer) }, en, "en");

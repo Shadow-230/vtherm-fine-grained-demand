@@ -50,6 +50,7 @@ import {
   type Span,
   type VotesSpan,
   type ZoneKind,
+  knownFrom,
 } from "./history";
 import { formatted, translate } from "./shared";
 
@@ -72,6 +73,8 @@ const BAR_MIDDLE = 18;
 /** The narrowest a stretch is drawn, and the narrowest that holds the words "no data". */
 const LEAST_MARK = 1.5;
 const LEAST_WORDS = 90;
+/** The room the start limit's words need, in pixels. */
+const LIMIT_WORDS = 170;
 const AXIS_HEIGHT = 22;
 const PLOT_TOP = 8;
 const PLOT_BOTTOM = 8;
@@ -562,8 +565,9 @@ export class HistoryChart extends LitElement {
       const x = (time: number): number => this.x(time);
       const id = `fgd${this.uid}-votes`;
       const votes = (span: VotesSpan): number | null => (span.gap ? null : span.votes);
+      // The plugin's limits moved the boiler only while the plugin decided: elsewhere they are not drawn.
       const limit = (pick: (span: VotesSpan) => number | null) => (span: VotesSpan): number | null =>
-        span.gap ? null : pick(span);
+        span.gap || span.decidedBy !== "plugin" ? null : pick(span);
       // One ground for a whole unknown stretch, whatever else changed in it; one that Versatile Thermostat
       // decided has its own pattern.
       const unknown: { from: number; to: number }[] = [];
@@ -573,11 +577,23 @@ export class HistoryChart extends LitElement {
         if (last !== undefined && last.to === one.from) last.to = one.to;
         else unknown.push({ from: one.from, to: one.to });
       }
-      const limitOn = stepPath(model.votes, limit((one) => one.callOn), x, y);
-      const first = model.votes.find((one) => !one.gap && one.callOn !== null);
-      const limitText = (one: VotesSpan, on: number): TemplateResult => {
+      // The words name the newest limit, from where it began; near the right edge they end at the edge.
+      const callOn = limit((one) => one.callOn);
+      const limitOn = stepPath(model.votes, callOn, x, y);
+      let newest: { from: number; on: number } | null = null;
+      let before: number | null = null;
+      for (const one of model.votes) {
+        const on = callOn(one);
+        if (on === null) continue;
+        if (on !== before) newest = { from: one.from, on };
+        before = on;
+      }
+      const limitText = ({ from, on }: { from: number; on: number }): TemplateResult => {
         const above = y(on) - 7;
-        return svg`<text class="limit-text" x=${px(x(one.from)) + 6} y=${px(above < top + 12 ? y(on) + 17 : above)}>${t("dashboard.chart.limit_label", { n: formatted(on, this.language, 2) })}</text>`;
+        const start = px(x(from)) + 6;
+        const right = this.width - PAD_RIGHT;
+        const fits = start + LIMIT_WORDS <= right;
+        return svg`<text class="limit-text" x=${fits ? start : right} text-anchor=${fits ? "start" : "end"} y=${px(above < top + 12 ? y(on) + 17 : above)}>${t("dashboard.chart.limit_label", { n: formatted(on, this.language, 2) })}</text>`;
       };
       const vt = model.votes.filter((span) => !span.gap && span.decidedBy === "vt");
       const span = (one: VotesSpan, fill: string, extra: string) =>
@@ -595,14 +611,14 @@ export class HistoryChart extends LitElement {
       <path class="limit-off" d=${stepPath(model.votes, limit((one) => one.callOff), x, y)}></path>
       <path class="halo" d=${limitOn}></path>
       <path class="limit-on" d=${limitOn}></path>
-      ${first === undefined || first.callOn === null ? nothing : limitText(first, first.callOn)}`;
+      ${newest === null ? nothing : limitText(newest)}`;
     });
     return html`<svg
       width=${this.width}
       height=${height}
       viewBox="0 0 ${this.width} ${height}"
       role="img"
-      aria-label=${t("dashboard.chart.votes_aria")}
+      aria-label=${t(this.compact ? "dashboard.chart.votes_aria_compact" : "dashboard.chart.votes_aria")}
     >
       ${body} ${this.cursorLine(top, bottom)}
     </svg>`;
@@ -797,8 +813,9 @@ export class HistoryChart extends LitElement {
     const now = Date.now() / 1000;
     const edge = this.failed ? dayClockText(model.to, now, this.language) : t("dashboard.chart.now");
     const at = this.cursor ?? model.to;
-    const when = this.cursor === null ? edge : dayClockText(at, model.to, this.language);
-    // Each row says in words how it is at the chosen moment, or at the end of the record.
+    const when = this.cursor === null ? dayClockText(model.to, now, this.language) : dayClockText(at, model.to, this.language);
+    // Each row says in words how it is at the chosen moment, or at the end of the record: with that end's
+    // own time, for the record is read every five minutes and what is beside the chart more often.
     const row = (id: string, spans: () => readonly Span<string>[], label: string, state: string, summary: () => string) =>
       html`<div class="row-label"><span>${label}</span><span class="row-state">${when}: ${state}</span></div>
         ${this.bar(id, spans, model, () => `${label}: ${summary()}`)}`;
@@ -817,7 +834,7 @@ export class HistoryChart extends LitElement {
     const young = model.from > model.to - this.range * 3600 + 60;
     return html`
       ${this.ranges(t)}
-      ${young ? html`<p class="about">${t("dashboard.chart.since", { time: dayClockText(model.from, model.to, this.language) })}</p>` : nothing}
+      ${young ? html`<p class="about">${t("dashboard.chart.since", { time: dayClockText(knownFrom(whole), model.to, this.language) })}</p>` : nothing}
       ${this.failed ? html`<p class="note">${t("dashboard.chart.failed", { time: edge })}</p>` : nothing}
       <div
         class="plot"

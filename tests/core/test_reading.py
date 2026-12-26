@@ -176,6 +176,7 @@ def test_the_reading_is_frozen() -> None:
         "problem",
         "stale_limit_s",
         "delay_missing",
+        "temperature_recent",
     ]
 
 
@@ -523,6 +524,47 @@ def test_delay_missing_is_said_for_an_unlinked_zone_and_for_a_read_error_too(
 
 def test_a_zone_without_anything_read_has_no_judgement_of_the_delay() -> None:
     assert read(ZoneRaw()).delay_missing is None
+
+
+# --- read: whether the temperature itself is recent ------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        {},
+        {"mode": "off", "requested_mode": "off"},
+        {"mode": "off", "off_reason": WINDOW_OFF_REASON},
+    ],
+    ids=["heats", "off", "window open"],
+)
+@pytest.mark.parametrize(
+    ("age", "recent"),
+    [
+        (60.0, True),
+        (LIMIT, True),
+        (LIMIT + 1, False),
+        (-60.0, True),
+        (-LIMIT - 1, False),
+        (None, False),
+        (math.nan, False),
+        ("60", False),
+    ],
+    ids=repr,
+)
+def test_the_temperatures_own_age_is_judged_whatever_the_mode(
+    mode: dict[str, Any], age: object, recent: bool
+) -> None:
+    result = reading_of(temperature_age_s=age, **mode)
+    assert result.temperature_recent is recent
+    # what the decision uses stays as it was: a zone known not to heat is fresh at any age
+    assert result.given.fresh is (True if mode else recent)
+
+
+def test_a_temperature_that_is_not_there_is_not_recent() -> None:
+    assert reading_of(current_c=None).temperature_recent is False
+    assert read(replace(BASE, linked=False)).temperature_recent is False
+    assert reading_of(read_error=True).temperature_recent is False
 
 
 # --- read: not ready is a missing room temperature ------------------------------------------------
