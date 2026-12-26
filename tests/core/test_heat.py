@@ -330,7 +330,7 @@ def test_row6_a_start_assumed_and_withdrawn_keeps_the_old_count() -> None:
 def test_row6_after_the_proof_the_start_is_lost() -> None:
     state = loaded(boiler=True, start_at=None, proof_at=160.0, off_since=0.0, start_lost=False)
     got = ask(state, False, False, 160.0)
-    assert got.start_lost is True
+    assert got.start_lost is False  # every question that decides "off" clears a lost start
     assert got.off_since == 0.0
     assert got.gone is HeatReason.MINUTES_OVER
 
@@ -423,6 +423,64 @@ def test_row10_a_lost_start_is_not_assumed_again(boiler: object) -> None:
     state = loaded(boiler=False, start_at=None, proof_at=None, start_lost=True)
     got = ask(state, True, boiler, 5000.0)
     assert got == replace(state, decided=True)
+
+
+def refuted_start(delay: float = 0.0) -> HeatState:
+    """A count that ran out (on), a start decided at 1000 and refuted at its proof: on again, the
+    start lost."""
+    state = ask(count_state(gone=HeatReason.MINUTES_OVER), True, False, 1000.0, delay)
+    state, _ = stepped(state, 1000.0 + delay)
+    assert state.boiler is True
+    state = ask(state, True, False, 1000.0 + delay + START_PROOF_S, delay)
+    assert state.start_lost is True
+    state, verdict = stepped(state, 1000.0 + delay + START_PROOF_S)
+    assert (verdict.unavailable, verdict.reason) == (True, HeatReason.MINUTES_OVER)
+    return state
+
+
+@pytest.mark.parametrize("delay", [0.0, 60.0], ids=["delay-0", "delay-60"])
+@pytest.mark.parametrize("how", ["answer", "thresholds"])
+def test_a_start_after_a_decided_stop_is_a_new_attempt_a_day_later(delay: float, how: str) -> None:
+    """Plan §4.1 (2026-12-26): a start refuted (the sensor is on again), then decided off, then a
+    day later the thresholds say heat with the boiler off: a start is assumed at its delay and the
+    sensor goes off."""
+    state = refuted_start(delay)
+    assert state.start_lost is True
+    state = ask(state, False, False, 1500.0, delay, via=how)  # decided off: nothing lost any more
+    assert state.start_lost is False
+    state, verdict = stepped(state, 1500.0)
+    assert verdict.unavailable is True
+    day = 1500.0 + 86400.0
+    state = ask(state, True, False, day, delay, via=how)
+    assert state.start_at == day + delay
+    assert state.proof_at == day + delay + START_PROOF_S
+    state, verdict = stepped(state, day)
+    if delay:
+        assert (verdict.unavailable, verdict.reason) == (True, HeatReason.MINUTES_OVER)
+        assert verdict.due == day + delay
+    state, verdict = stepped(state, day + delay)
+    assert (verdict.unavailable, verdict.reason) == (False, HeatReason.BOILER_ON)
+
+
+def test_a_lost_start_inside_one_unbroken_heat_decision_stays_remembered_until_vt_says_on() -> None:
+    state = refuted_start()
+    for at in (1200.0, 5000.0, 90000.0):
+        state = ask(state, True, False, at)
+        assert state.start_lost is True
+        assert state.start_at is None
+        state, verdict = stepped(state, at)
+        assert verdict.unavailable is True
+    state = ask(state, True, None, 100000.0)
+    assert state.start_lost is True
+    state = ask(state, True, True, 100100.0)  # VT says on
+    assert state.start_lost is False
+    assert state.boiler is True
+
+
+def test_a_lost_start_is_forgotten_by_a_decided_stop_whichever_the_command() -> None:
+    for boiler in (False, None, True):
+        state = ask(refuted_start(), False, boiler, 2000.0)
+        assert state.start_lost is False, boiler
 
 
 def test_row10_a_start_with_no_bool_command_never_refutes() -> None:
