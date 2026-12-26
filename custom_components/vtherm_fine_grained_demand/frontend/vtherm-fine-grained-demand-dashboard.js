@@ -2650,6 +2650,7 @@ var Er = g`
 		e > 0 && (this.width = Math.max(ar, e));
 	}
 	willUpdate(e) {
+		this.hours = this.range;
 		let t = e.has("history") && this.history !== this.modelFor;
 		t && (this.modelFor = this.history, this.whole = this.history === null ? null : kn(this.history)), (t || e.has("hours")) && (this.model = this.whole === null ? null : Pn(this.whole, this.range)), this.cursor !== null && this.model !== null && this.cursor < this.model.from && (this.cursor = null);
 	}

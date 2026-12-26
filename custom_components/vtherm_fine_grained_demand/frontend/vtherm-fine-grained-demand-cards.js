@@ -2192,6 +2192,7 @@ var On = o`
 		e > 0 && (this.width = Math.max(sn, e));
 	}
 	willUpdate(e) {
+		this.hours = this.range;
 		let t = e.has("history") && this.history !== this.modelFor;
 		t && (this.modelFor = this.history, this.whole = this.history === null ? null : Mt(this.history)), (t || e.has("hours")) && (this.model = this.whole === null ? null : It(this.whole, this.range)), this.cursor !== null && this.model !== null && this.cursor < this.model.from && (this.cursor = null);
 	}
@@ -3108,8 +3109,8 @@ function $(e) {
 		selector: { boolean: {} }
 	});
 	let r = (e, n) => {
-		let r = Object.hasOwn(e, n.name) ? e[n.name] : void 0;
-		return r === void 0 ? void 0 : t()(r);
+		let r = n?.name ?? "", i = Object.hasOwn(e, r) ? e[r] : void 0;
+		return i === void 0 ? void 0 : t()(i);
 	};
 	return {
 		schema: n,
