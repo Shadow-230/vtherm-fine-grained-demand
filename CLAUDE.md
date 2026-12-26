@@ -47,9 +47,9 @@ Each topic lives only in its file; do not copy it here.
 - Verify facts in VT's, `vtherm_api`'s and SmartPI's code or docs before relying on them; mark what
   is assumed. **Released versions only** (VT, `vtherm_api`, SmartPI): no reliance on a pre-release.
 - Heating circuits are not this plugin's work.
-- **The plugin gives its data to anyone** (the owner, 2026-12-26): its entities and attributes are
-  described in general, for whatever reads them. No other plugin of the owner's is named, detected
-  or relied on in the code, texts, tests, documents or pull requests; VT, `vtherm_api`, SmartPI and
+- **The plugin's data are simply available** (the owner, 2026-12-26): texts and documents say which
+  data there are, not who may read them. No other plugin of the owner's is named, detected or
+  relied on in the code, texts, tests, documents or pull requests; VT, `vtherm_api`, SmartPI and
   VTherm Dashboard are named where the plugin works with them.
 
 ### Where Claude may work

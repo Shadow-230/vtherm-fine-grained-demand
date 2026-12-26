@@ -1,11 +1,10 @@
 """The script that decides which tests GitHub runs (``scripts/ci_select.py``).
 
-Taken from Smart Boiler's tests (its commit ``eeacfb1``) and changed only where the step plan GH
-(sections 4, 5.1 and 6) says this repository differs: four parts of the other tests beside the core
-(every test of the count derives from ``PARTS``, and ``test_constants`` states the number once),
+The step plan GH (sections 4, 5.1 and 6) says what this repository has: four parts of
+the other tests beside the core (every test of the count derives from ``PARTS``, and ``test_constants`` states the number once),
 no SmartPI, the dashboard's SDK and zip as the two pins beside VT's and the API's,
-one vendor call as the VT pin, the lane's documents and tests as ours, and the guarded folders
-without Smart Boiler's J4 bench. The outcome every negative test asserts is CI's equivalent of
+one vendor call as the VT pin, the lane's documents and tests as ours, and the guarded
+folders. The outcome every negative test asserts is CI's equivalent of
 control's: doubt never makes less run — the full set (``run`` with ``marker_ok`` false, ``same``
 false, not documents only), a warning that runs, a refusal or a failed gathering, never a
 confirmation. All names, ids, versions and digests below are invented.
@@ -16,7 +15,7 @@ and not the full set), ``refused``, ``run`` —, and the tests below assert whic
 the required check passes, for every input that could let code reach qas with only the documents'
 tests run.
 
-With fewer parts a slice or a position of Smart Boiler's six would be empty or missing and prove
+With fewer parts a slice or a position of a larger count would be empty or missing and prove
 nothing: so every altered set of files, records or results is asserted to differ from the good one.
 
 The script is loaded by path, as ``tests/test_release.py`` loads ``release.py``, inside the ``ci``
@@ -2726,8 +2725,8 @@ BAD_RECORDS = [
 
 
 def test_the_good_records_stand_for_the_count_and_each_bad_set_differs_from_them() -> None:
-    """With fewer parts a slice or a lookup of SB's six would be empty and prove nothing: so every
-    altered set of records is asserted to differ from the good one — a mutation that changed
+    """With fewer parts a slice or a lookup of a larger count would be empty and prove nothing: so
+    every altered set of records is asserted to differ from the good one — a mutation that changed
     nothing would pass the test below for the wrong reason."""
     assert COUNT > SHORT >= 1
     assert len({SHORT, COUNT, LONG}) == 3
@@ -4079,7 +4078,7 @@ def test_cli_compare_takes_the_dealt_parts(
         ["--part", "9"],
         ["--part", ""],
         ["--part", BEYOND],
-        ["--part", "6"],  # SB's last part: no part here
+        ["--part", "6"],  # a part of a larger count: no part here
         ["--part", "0"],
         ["--part", f"{COUNT}/{COUNT}"],
     ],
@@ -4656,8 +4655,8 @@ BAD_SINGLE_RECORDS = [
 
 
 def test_every_bad_single_record_differs_from_the_good_one() -> None:
-    """With fewer parts a case copied from SB's six could be the good record by accident: no bad
-    record equals the good record of the part it is checked for."""
+    """With fewer parts a case written for a larger count could be the good record by accident: no
+    bad record equals the good record of the part it is checked for."""
     for case in BAD_SINGLE_RECORDS:
         part, text = case.values
         assert text != record_text(part), case.id
@@ -7210,7 +7209,7 @@ def test_cli_compare_upstream_an_over_long_pypi_version_still_prints_its_outputs
 # This file is left out: its own strings are the examples.
 
 # `frontend/src` and `frontend/e2e` stay for the VTherm Dashboard item (a folder that does not
-# exist is skipped); `devenv/j4` is gone with SB's J4 bench (the step plan GH, 4.2, 6).
+# exist is skipped); the step plan GH, 4.2, 6.
 GUARDED_FOLDERS = ["tests", "frontend/src", "frontend/e2e", "scripts", "sim"]
 SELF = "tests/test_ci_select.py"
 SELECTOR = "scripts/ci_select.py"  # holds the lane's lists itself, as data
@@ -7384,7 +7383,7 @@ def test_lane_guard_finds_nothing_in_the_real_repository(ci: Any) -> None:
 
 def test_lane_guard_guards_the_folders_of_this_repository() -> None:
     """The guarded folders: the tests, the scripts and the simulator, and the page's folders for
-    the dashboard item to come — and not SB's `devenv/j4`."""
+    the dashboard item to come."""
     assert GUARDED_FOLDERS == ["tests", "frontend/src", "frontend/e2e", "scripts", "sim"]
     assert not any(folder.startswith("devenv") for folder in GUARDED_FOLDERS)
 

@@ -3,8 +3,8 @@
 # .github/actions/test-env/action.yml, so this header names no version) is not in the repository:
 # CI fetches it on GitHub's servers by the full commit its release tag pointed at
 # (scripts/vendor.sh), so a tag moved later changes nothing, and so runs the real-VT tests.
-# Coverage counts branches, and every module keeps its own floor. The set-up is Smart Boiler's
-# (CONTRIBUTING.md, "Checks").
+# Coverage counts branches, and every module keeps its own floor. The whole
+# set-up: CONTRIBUTING.md, "Checks".
 #
 # What a run does: the job "What to run" decides, with scripts/ci_select.py. A pull request into
 # qas that changes only pictures no test reads runs nothing. One that changes only documents (the

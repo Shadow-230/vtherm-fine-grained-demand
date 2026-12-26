@@ -18,8 +18,7 @@ one set of placeholders). Differences of temperature are shown in Home Assistant
 is read in the unit of the form that was shown.
 
 The generated lines (the checks, the menus' states, the Zones note, the errors' placeholders) are
-read in Home Assistant's system language, as Smart Boiler does; the static texts follow the user's
-profile language.
+read in Home Assistant's system language; the static texts follow the user's profile language.
 """
 
 from __future__ import annotations

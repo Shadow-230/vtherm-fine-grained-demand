@@ -254,7 +254,7 @@ def test_the_check_params_have_no_neighbours_fields() -> None:
 
 
 def test_the_house_has_no_boiler_timer() -> None:
-    """The boiler's run times are Smart Boiler's or the boiler's own: no parameter, no alias."""
+    """The boiler's run times are the boiler's or its controller's: no parameter, no alias."""
     for old in ("off_debounce_s", "min_burn_s", "min_off_s"):
         with pytest.raises(TypeError):
             HouseParams(**{old: 60.0})

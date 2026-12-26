@@ -46,7 +46,7 @@ PLUGIN_ID: Final = DOMAIN
 DASHBOARD_DOMAIN: Final = "vtherm_dashboard"
 DASHBOARD_VERSIONS: Final = ">=0.5.2,<1.0"
 """The dashboard version the widgets were tested with is 0.5.2. The range stays open up to the
-next major version, as Smart Boiler's does; a newer one is not tested here."""
+next major version; a newer one is not tested here."""
 LOAD_AFTER: Final = ("core", "core_central_boiler")
 """The dashboard's own plugins whose tiles the widgets replace (``core``: the summary of the
 thermostats; ``core_central_boiler``: the boiler's and the thermostat's): they are loaded first."""

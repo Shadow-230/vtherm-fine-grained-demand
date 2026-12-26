@@ -10,7 +10,7 @@ watts. Every limit is a pair — an "on" value and an "off" value — with a per
 plan gives one. A check names every field that is wrong; it never raises, whatever it is given.
 
 The boiler's run times — a minimum burn, a minimum rest, a delay before stopping, a starts
-budget — are not this plugin's: they are Smart Boiler's or the boiler's own.
+budget — are not this plugin's: they belong to the boiler or to what controls it.
 """
 
 from __future__ import annotations

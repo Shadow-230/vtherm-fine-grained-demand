@@ -1048,7 +1048,7 @@ def test_published_releases_that_cannot_be_trusted_are_refused(text: str) -> Non
 @pytest.mark.parametrize("text", ["", "\n", "\n\n  \n", "\t\n"], ids=repr)
 def test_no_published_release_at_all_is_an_empty_list_not_an_error(text: str) -> None:
     """Plan GH, §4.3 (1): a repository that has published nothing has an empty list — the first
-    release's run reads it (SB refuses it). ``check_changelog`` decides whether that is
+    release's run reads it. ``check_changelog`` decides whether that is
     believable (see below)."""
     release = _release_script()
     assert release.parse_published(text) == []
@@ -1254,8 +1254,8 @@ def test_the_first_release_passes_with_nothing_published_and_nothing_filed(tag: 
 def test_an_empty_list_with_a_filed_release_is_refused(tag: str, filed: str) -> None:
     """Negative: a changelog that has filed a release while the list of published ones is empty
     is a list that cannot be believed (a read that succeeded but wrongly listed nothing): the
-    check of the tag's order would be skipped, so the run stops, as SB's does for any empty
-    list — the very error ``read_published`` raises for a failed read."""
+    check of the tag's order would be skipped, so the run stops, with the very error
+    ``read_published`` raises for a failed read."""
     release = _release_script()
     with pytest.raises(release.ReleaseError, match=_ERROR_PUBLISHED) as caught:
         release.check_changelog(_changelog(filed=filed), tag, [])
