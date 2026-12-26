@@ -788,39 +788,45 @@ to, kiedy kocioł grzeje.
 
 ### 12.4 Jak dobrać moc
 
-Pole „Uruchom od” możesz zostawić puste: zimna strefa i tak uruchamia kocioł swoim głosem. Z podaną
-wartością kocioł rusza trochę wcześniej, gdy kilku strefom brakuje tylko trochę ciepła, ale razem
-mogą go odebrać dość dużo.
+**Zalecenie: zostaw „Uruchom od” puste.** Zimna strefa i tak uruchamia kocioł swoim głosem. W symulatorze
+żadna wartość nie dała powtarzalnej poprawy: ani liczby startów kotła, ani zużycia gazu, ani temperatury
+stref. Sprawdzone były 500, 1000 i 2000 W oraz 50, 65 i 100 % mocy największej strefy, prawie zawsze przy
+granicach zimnej i trochę zimnej strefy równych 0,2 i 0,15 °C.
+
+Z podaną wartością kocioł może ruszyć trochę wcześniej, gdy kilku strefom brakuje tylko trochę ciepła,
+ale razem mogą go odebrać dość dużo. Jeśli chcesz spróbować:
 
 1. **Wpisz w VT moc każdej strefy,** w polu termostatu „Moc urządzenia”. Dla grzejnika weź ją z karty
    katalogowej producenta; strefa z dwoma grzejnikami ma sumę obu. Dla podłogówki pomnóż powierzchnię
-   podłogi przez waty na metr kwadratowy z projektu.
-   Karta podaje zwykle moc przy gorącej wodzie (75/65 °C, w pokoju 20 °C). Przy wodzie 55/45 °C
-   grzejnik daje mniej więcej połowę. Dla wszystkich stref przyjmij tę samą temperaturę wody.
-2. **Wpisz „Uruchom od”.** TODO-START
-   Pole „Moc: przestań poniżej” zostaw puste: to wtedy 70 % startu.
-3. **Obserwuj przez kilka zimnych dni.** Gdy wartość jest podana, wykres „Ostatnie godziny” w dashboardzie
+   podłogi przez waty na metr kwadratowy z projektu. Strefa bez mocy albo z regulatorem, który nie
+   pracuje w procentach, nic nie dodaje.
+2. **Dla wszystkich stref przyjmij tę samą temperaturę wody.** Karta podaje zwykle moc przy wodzie
+   75/65 °C i 20 °C w pokoju. Przy wodzie 55/45 °C grzejnik daje mniej więcej połowę.
+3. **Jako „Uruchom od” wpisz około 65 % mocy największej strefy.** Gdy największa ma 1500 W, to około
+   1000 W. Taki udział pasuje do każdego domu lepiej niż stała liczba watów. Pole „Moc: przestań
+   poniżej” zostaw puste: to wtedy 70 % startu.
+4. **Obserwuj przez kilka zimnych dni.** Gdy wartość jest podana, wykres „Ostatnie godziny” w dashboardzie
    ([4.5](#45-w-vtherm-dashboard)) pokazuje moc stref z zaznaczonym startem i zatrzymaniem.
    Bez dashboardu patrz na atrybuty wezwania do grzania „Dlaczego” i „Kryterium mocy” ([9](#9-encje)).
 
 | Co widzisz | Co to znaczy | Co zrobić |
 |---|---|---|
-| Kocioł często rusza z powodem „Kryterium mocy”, dla jednej małej strefy, i szybko staje | Wartość jest za niska | Podnieś ją |
-| Moc na wykresie nigdy nie dochodzi do startu, a „Kryterium mocy” pozostaje „Wyłączone” | Wartość jest za wysoka. To nie szkodzi: zimne strefy uruchamiają kocioł swoimi głosami | Obniż ją albo zostaw pole puste |
-| Moc na wykresie to zero, choć strefy są zimne i otwarte | Strefy nie mają mocy wpisanej w VT albo ich regulator nie pracuje w procentach; taka strefa nic nie dodaje | Wpisz moc w VT |
+| Kocioł często rusza dla jednej małej strefy, z powodem „Kryterium mocy”, i szybko staje | Wartość jest za niska: może dodawać startów | Podnieś ją albo zostaw pole puste |
+| Moc nigdy nie dochodzi do startu, a „Kryterium mocy” pozostaje „Wyłączone” | Wartość jest za wysoka. To nie szkodzi: zimne strefy uruchamiają kocioł swoimi głosami | Obniż ją albo zostaw pole puste |
+| Moc pozostaje równa zero, choć strefy są zimne i otwarte | Strefy nie mają mocy wpisanej w VT albo ich regulatory nie pracują w procentach | Wpisz moc w VT |
 
-**Przykład.** „Uruchom od” to TODO-1400 W, więc zatrzymanie to TODO-980 W. Wszystkie cztery strefy są otwarte:
+**Przykład.** Największa strefa ma 1500 W, więc „Uruchom od” to 1000 W, a zatrzymanie 700 W. Wszystkie
+trzy strefy są otwarte:
 
 | Strefa | Moc w VT | Jak mocno grzeje | Ile brakuje do nastawy | Dodaje |
 |---|---|---|---|---|
 | Salon | 1500 W | 40 % | 0,2 °C | 600 W |
 | Kuchnia | 1200 W | 40 % | 0,2 °C | 480 W |
-| Sypialnia | 1000 W | 35 % | 0,1 °C | 350 W |
-| Gabinet | 800 W | 25 % | 0 °C | nic: jest ciepły |
+| Sypialnia | 1000 W | 25 % | 0 °C | nic: nie była za zimna |
 
-Razem potrzebują 1430 W. Jeśli przez 3 minuty będzie to TODO-1400 W lub więcej, kocioł ruszy, choć żadna
-strefa nie jest jeszcze na tyle zimna, by prosić. Z samym salonem suma wyniosłaby 600 W i kocioł
-czekałby na głos strefy.
+Razem to 1080 W. Jeśli przez 3 minuty będzie to 1000 W lub więcej, kocioł ruszy, choć domyślnie żadna z
+tych stref nie jest jeszcze na tyle zimna, by prosić. Sam salon dodałby 600 W i kocioł czekałby na głos
+strefy.
 
 <a id="automation-examples"></a>
 

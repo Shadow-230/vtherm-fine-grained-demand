@@ -775,39 +775,45 @@ when the boiler heats.
 
 ### 12.4 How to choose the power
 
-You can leave "Start from" empty: a cold zone starts the boiler by its vote anyway. With a value the
-boiler starts a little sooner, when several zones are only slightly short of heat but together can
-take enough of it.
+**The advice: leave "Start from" empty.** A cold zone starts the boiler by its vote anyway. In the
+simulator no value brought a repeatable gain: not in the boiler's starts, nor in gas, nor in the
+temperature of the zones. Tried were 500, 1000 and 2000 W, and 50, 65 and 100 % of the largest zone's
+power, nearly always with the limits of a cold and a slightly cold zone at 0.2 and 0.15 °C.
+
+With a value the boiler may start a little sooner, when several zones are only slightly short of heat
+but together can take enough of it. If you want to try:
 
 1. **Enter each zone's power in VT,** in the thermostat's field "Device power". For a radiator take it
-   from the maker's data sheet; a zone with two radiators has the sum of both. For underfloor
-   heating multiply the floor's area by its watts per square metre from the design.
-   The data sheet usually gives the power with hot water (75/65 °C, room 20 °C). With water at
-   55/45 °C a radiator gives about half of it. Take the same water temperature for every zone.
-2. **Enter "Start from".** TODO-START
-   Leave "Power: stop below" empty: it is then 70 % of the start.
-3. **Watch it for a few cold days.** Once a value is set, the chart "The last hours" in the dashboard
+   from the maker's data sheet; a zone with two radiators has the sum of both. For underfloor heating
+   multiply the floor's area by its watts per square metre from the design. A zone without power, or
+   whose regulator does not work in percent, adds nothing.
+2. **Use the same water temperature for every zone.** The data sheet usually gives the power with water
+   at 75/65 °C and the room at 20 °C. With water at 55/45 °C a radiator gives about half of it.
+3. **Enter about 65 % of the largest zone's power as "Start from".** For a largest zone of 1500 W that is
+   about 1000 W. A share suits any house better than a fixed number of watts. Leave "Power: stop below"
+   empty: it is then 70 % of the start.
+4. **Watch it for a few cold days.** Once a value is set, the chart "The last hours" in the dashboard
    ([4.5](#45-in-the-vtherm-dashboard)) shows the zones' power with the start and the stop marked.
    Without the dashboard, look at the heat call's attributes "Why" and "Power criterion" ([9](#9-entities)).
 
 | What you see | What it means | What to do |
 |---|---|---|
-| The boiler often starts with "The power criterion" as the reason, for one small zone, and soon stops | The value is too low | Raise it |
-| The power on the chart never reaches the start, and "Power criterion" stays "Off" | The value is too high. This does no harm: cold zones start the boiler by their votes | Lower it, or leave the field empty |
-| The power on the chart is zero although zones are cold and open | The zones have no power in VT, or their regulator does not work in percent; such a zone adds nothing | Enter the power in VT |
+| The boiler often starts for one small zone, with "The power criterion" as the reason, and soon stops | The value is too low: it may add starts | Raise it, or leave the field empty |
+| The power never reaches the start, and "Power criterion" stays "Off" | The value is too high. It does no harm: cold zones start the boiler by their votes | Lower it, or leave the field empty |
+| The power stays at zero although zones are cold and open | The zones have no power in VT, or their regulators do not work in percent | Enter the power in VT |
 
-**An example.** "Start from" is TODO-1400 W, so the stop is TODO-980 W. All four zones are open:
+**An example.** The largest zone has 1500 W, so "Start from" is 1000 W and the stop 700 W. All three
+zones are open:
 
 | Zone | Power in VT | How hard it heats | Short of its setpoint | Adds |
 |---|---|---|---|---|
 | Living room | 1500 W | 40 % | 0.2 °C | 600 W |
 | Kitchen | 1200 W | 40 % | 0.2 °C | 480 W |
-| Bedroom | 1000 W | 35 % | 0.1 °C | 350 W |
-| Study | 800 W | 25 % | 0 °C | nothing: it is warm |
+| Bedroom | 1000 W | 25 % | 0 °C | nothing: it has not been too cold |
 
-Together they need 1430 W. If it stays at TODO-1400 W or more for 3 minutes, the boiler starts, although no
-zone is cold enough to ask yet. With the living room alone the sum would be 600 W, and the boiler would
-wait for a zone's vote.
+Together that is 1080 W. If it stays at 1000 W or more for 3 minutes, the boiler starts, although by
+default neither zone is cold enough to ask yet. The living room alone would add 600 W, and the boiler
+would wait for a zone's vote.
 
 <a id="automation-examples"></a>
 
