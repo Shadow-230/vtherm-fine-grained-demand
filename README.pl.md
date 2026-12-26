@@ -122,16 +122,17 @@ polecenia do kotła.
 
 Obrazki niżej to wtyczka w prawdziwym VTherm Dashboard, z wymyślonymi strefami.
 
-**Dom, na stronie przeglądu dashboardu.** Czy ciepło jest potrzebne i dlaczego, czy VT słucha wtyczki,
-kiedy kocioł rusza i staje oraz strefy, które się liczą, każda z powodem i z tym, ile jej brakuje do
-nastawy.
+**Dom, na stronie przeglądu dashboardu.** Czy ciepło jest potrzebne i dlaczego, ostrzeżenie, gdy VT
+nie słucha wtyczki, wskaźnik głosów z miejscem, od którego rusza kocioł, mały wykres ostatnich godzin oraz nazwy stref,
+które się liczą. Odnośnik otwiera własną stronę wtyczki, „Podgląd”.
 
-![Kafelek domu: ciepło potrzebne, powód, kocioł i strefy, które się liczą](docs/images/dashboard-house-pl.png)
+![Kafelek domu: ciepło potrzebne, wskaźnik głosów, mały wykres ostatnich godzin i strefy, które się liczą](docs/images/dashboard-house-pl.png)
 
-**Ostatnie 24 godziny, na własnej zakładce wtyczki.** Odpowiedź teraz, głosy i miejsce, od którego rusza
-kocioł, oraz to, o co prosiła każda strefa w ciągu doby.
+**Ostatnie godziny, na własnej zakładce wtyczki.** Odpowiedź teraz, głosy i miejsce, od którego rusza
+kocioł, to, o co prosiła każda strefa w ciągu ostatnich 1, 6 lub 24 godzin, oraz temperatura, nastawa i
+powód każdej strefy.
 
-![Strona Podgląd: odpowiedź teraz, wskaźnik głosów, wykres ostatnich 24 godzin i strefy](docs/images/dashboard-overview-pl.png)
+![Strona Podgląd: odpowiedź teraz, wskaźnik głosów, wykres ostatnich godzin i strefy z temperaturami](docs/images/dashboard-overview-pl.png)
 
 **Jedna strefa, na stronie jej termostatu.** Czy ta strefa prosi o ciepło, dlaczego i od jakiej
 wartości by prosiła.

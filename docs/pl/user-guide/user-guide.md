@@ -286,9 +286,11 @@ i strona „Podgląd” tylko pokazują; strona „Ustawienia” zmienia ustawie
 **Na stronie przeglądu dashboardu**
 
 - **Kafelek domu** mówi, czy ciepło jest potrzebne i dlaczego; czy kocioł jest włączony, wyłączony albo
-  niegotowy i jak długo może trwać jego start; ile jest głosów i od ilu kocioł rusza; oraz strefy:
-  które się liczą, które proszą, ale jeszcze się nie liczą, i których nie da się odczytać. Na górze
-  stoją otwarte naprawy wtyczki, każda z odnośnikiem do Napraw.
+  niegotowy i jak długo może trwać jego start. Wskaźnik pokazuje głosy i zaznacza, od ilu kocioł rusza,
+  a mały wykres głosy i wezwanie kotła przez wtyczkę z ostatnich 6 godzin. Niżej są nazwy stref, które
+  się liczą, które proszą, ale jeszcze się nie liczą, i których nie da się odczytać; gdy wszystkie
+  strefy są wyłączone, kafelek to mówi. Odnośnik „Więcej na stronie „Podgląd”” prowadzi do powodów. Na
+  górze stoją otwarte naprawy wtyczki, każda z odnośnikiem do Napraw.
 - **Kafelek „Strefy”** zajmuje miejsce kafelka „Termostaty” z dashboardu. Liczy strefy z całym głosem,
   z połową głosu i bez głosu oraz te wyłączone lub niedostępne. Pod nimi wymienia alerty: strefę w
   trybie bezpieczeństwa, awarię grzania, niedostępne urządzenie. Wybranie alertu otwiera termostat.
@@ -296,9 +298,18 @@ i strona „Podgląd” tylko pokazują; strona „Ustawienia” zmienia ustawie
 **Na każdym termostacie** jeden kafelek mówi, czy ta strefa prosi o ciepło i dlaczego: jak mocno grzeje,
 ile brakuje jej do nastawy i od jakiej wartości prosi.
 
-**Zakładka „Fine-Grained Demand”** ma dwie strony. „Podgląd” pokazuje odpowiedź teraz, wskaźnik głosów
-z miejscem, od którego rusza kocioł, wykres ostatnich 24 godzin (głosy, każda strefa, wezwanie kotła przez wtyczkę i
-moc, gdy jest używana) oraz listę stref z powodem każdej. Wykres pokazuje wezwanie, nie płomień.
+**Zakładka „Fine-Grained Demand”** ma dwie strony. „Podgląd” pokazuje:
+
+- **Teraz**: odpowiedź i jej powód.
+- **Głosy stref**: wskaźnik z miejscem, od którego rusza kocioł.
+- **Ostatnie godziny**: wykres głosów, każdej strefy, wezwania kotła przez wtyczkę i mocy, gdy jest
+  używana. Do wyboru są ostatnie 1, 6 lub 24 godziny; na start jest 6. Krótszy zapis zaczyna się tam, gdzie
+  zaczynają się dane. Przy każdym wierszu stoi jego ostatni stan z godziną odczytu; wykres odczytuje
+  zapis na nowo co 5 minut. Próg startu jest narysowany tylko tam, gdzie o kotle decydowała wtyczka.
+  Wykres pokazuje wezwanie, nie płomień.
+- **Strefy**: czy każda prosi o ciepło i dlaczego, jej temperatura, nastawa i ile brakuje. Temperatury
+  starszej niż opóźnienie bezpieczeństwa VT dla tej strefy strona nie pokazuje, także gdy strefa jest
+  wyłączona.
 
 „Ustawienia” to te same ustawienia co w opcjach wtyczki ([12](#12-opcje-i-ryzyko)), tylko dla
 administratorów. Każdą stronę zapisuje jej własny przycisk „Zapisz” i działa ona od razu. Gdy jakiejś

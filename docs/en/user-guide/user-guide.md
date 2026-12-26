@@ -281,9 +281,11 @@ the page "Overview" only show; the page "Settings" changes the plugin's settings
 **On the dashboard's Overview**
 
 - **The house tile** says whether heat is needed and why; whether the boiler is on, off or not ready,
-  and how long its start may take; the votes and from how many the boiler starts; and the zones:
-  which count, which ask but do not count yet, and which cannot be read. The plugin's open repairs
-  stand at its top, each a link to Repairs.
+  and how long its start may take. A gauge shows the votes and marks from how many the boiler starts;
+  a small chart shows the votes and the plugin's call to the boiler over the last 6 hours. Below are
+  the names of the zones that count, of those that ask but do not count yet, and of those that cannot
+  be read; with every zone off, the tile says so. The link "More on the page “Overview”" leads to the
+  reasons. The plugin's open repairs stand at its top, each a link to Repairs.
 - **The tile "Zones"** takes the place of the dashboard's "Thermostats" tile. It counts the zones
   with a full vote, with half a vote and with none, and those that are off or unavailable. Under them
   it lists alerts: a zone in safety mode, a heating failure, equipment that is unavailable. Selecting
@@ -292,10 +294,17 @@ the page "Overview" only show; the page "Settings" changes the plugin's settings
 **On each thermostat** one tile says whether this zone asks for heat, and why: how hard it heats, how
 far it is below its setpoint, and from where it asks.
 
-**The tab "Fine-Grained Demand"** has two pages. "Overview" shows the answer now, a gauge of the votes with
-the point where the boiler starts, a chart of the last 24 hours (the votes, each zone, the plugin's
-call to the boiler, and the power when it is used) and the list of zones with the reason of each. The
-chart shows the call, not the flame.
+**The tab "Fine-Grained Demand"** has two pages. "Overview" shows:
+
+- **Now**: the answer and why.
+- **Votes of the zones**: a gauge with the point where the boiler starts.
+- **The last hours**: a chart of the votes, each zone, the plugin's call to the boiler, and the power
+  when it is used. Choose the last 1, 6 or 24 hours; it opens with 6. A shorter record begins where
+  the data begin. Beside each row stands its last state with the time it was read; the chart is read
+  again every 5 minutes. The start limit is drawn only where the plugin decided about the boiler. The
+  chart shows the call, not the flame.
+- **Zones**: whether each asks for heat and why, its temperature, its setpoint and how much is missing.
+  A temperature older than VT's safety delay for the zone is left out, also for a zone that is off.
 
 "Settings" holds the same settings as the plugin's options ([12](#12-options-and-risks)), for
 administrators only. Each page is saved with its own "Save" and works at once. If a value cannot be
