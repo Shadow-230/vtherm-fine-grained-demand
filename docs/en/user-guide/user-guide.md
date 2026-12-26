@@ -74,6 +74,9 @@ Versatile Thermostat with its central boiler configured.
 
 Pick a release, not the branch `main`. The branch has no zip file.
 
+Menu and button names are given in English, as in Home Assistant's own documentation; in another
+language they may read differently.
+
 **Through the Marketplace**
 
 1. Settings → **Marketplace** → **Add from link** (upper right), enter
@@ -142,8 +145,9 @@ What stays with others:
   opening delay.
 - **The call** starts once the open zones' requests together reach the call level (at the standard
   settings, one full request or two partial ones), and ends when no open zone asks any more.
-- **Power.** VT's power criterion is off unless you set a start value. It counts the open zones that
-  are short of their setpoint, each with the power entered for it in VT.
+- **Power.** VT's power criterion is off unless you set a start value. It adds up the open zones
+  that are short of their setpoint, each as the power entered for it in VT times its demand, and
+  switches once the sum has held for the house hold.
 - **When it cannot judge**, the plugin leaves the decision to VT.
 
 Each limit, and what a wrong one risks, is in [Options and risks](#12-options-and-risks).
@@ -408,10 +412,10 @@ removes the zones' names and every entity id before you share it
 Every option has a cautious default. Its form says what it does and what a wrong value risks.
 
 The plugin has one entry for the whole house. Adding it, and later its options, show the same
-menu. At the top the menu lists what the plugin finds in VT: that VT is found, its central boiler,
+parts. At the top the menu lists what the plugin finds in VT: that VT is found, its central boiler,
 its thresholds and the zones counted. Go through each part. Each part returns to the menu once you
-confirm it. "Create" appears only once every part is confirmed; until then the menu shows
-"Configuration incomplete".
+confirm it. When adding, the last line is "Configuration incomplete" until every part is
+confirmed, then "Create". In the options it is always "Save and finish".
 
 - Nothing is saved before you choose "Create" (when adding) or "Save and finish" (in the
   options). Closing the window discards the changes.
@@ -443,8 +447,9 @@ only the zones VT's central boiler counts.
 - "Power criterion: start at (W)" and "Power criterion: stop below (W)" switch on VT's power
   criterion: the boiler is also called once the open zones that are short of their setpoint reach
   that power together. The stop value must be below the start. Leave the start empty and the
-  criterion is off. Too low a start calls the boiler for small loads. It counts the power
-  entered for each zone in VT; a zone without one adds nothing.
+  criterion is off. Too low a start calls the boiler for small loads. Each zone adds
+  the power entered for it in VT times its demand (1000 W at 20 % adds 200 W); a zone without a
+  power or a demand adds nothing.
 
 **Advanced.** It has three parts.
 

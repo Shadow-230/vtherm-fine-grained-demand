@@ -147,8 +147,9 @@ Co zostaje po stronie innych:
 - **Wezwanie** zaczyna się, gdy prośby otwartych stref razem sięgną progu wezwania (przy
   standardowych ustawieniach to jedna pełna prośba albo dwie częściowe), a kończy, gdy żadna
   otwarta strefa już nie prosi.
-- **Moc.** Kryterium mocy VT jest wyłączone, dopóki nie ustawisz wartości startu. Liczy otwarte
-  strefy, którym brakuje ciepła do nastawy, każdą z mocą wpisaną dla niej w VT.
+- **Moc.** Kryterium mocy VT jest wyłączone, dopóki nie ustawisz wartości startu. Sumuje otwarte
+  strefy, którym brakuje ciepła do nastawy, każdą jako moc wpisaną dla niej w VT razy jej
+  zapotrzebowanie, i przełącza się, gdy suma utrzyma się przez utrzymanie domu.
 - **Gdy nie umie ocenić**, wtyczka zostawia decyzję VT.
 
 Każdy próg i to, czym grozi zły, opisują [Opcje i ryzyko](#12-opcje-i-ryzyko).
@@ -422,11 +423,11 @@ nie zawiera nazw stref ani identyfikatorów encji ([14.1](#141-diagnostyka)).
 
 Każda opcja ma ostrożną wartość domyślną. Formularz mówi, co ona robi i czym grozi zła wartość.
 
-Wtyczka ma jeden wpis dla całego domu. Dodawanie jej, a potem jej opcje pokazują to samo menu. Na
+Wtyczka ma jeden wpis dla całego domu. Dodawanie jej, a potem jej opcje pokazują te same części. Na
 górze menu wymienia, co wtyczka znajduje w VT: że VT jest znaleziony, jego kocioł centralny, jego
 progi i liczone strefy. Przejdź przez każdą część. Każda część po zatwierdzeniu wraca do menu.
-„Utwórz” pojawia się dopiero po potwierdzeniu wszystkich części; do tego czasu menu pokazuje
-„Konfiguracja niekompletna”.
+Przy dodawaniu ostatni wiersz to „Konfiguracja niekompletna”, dopóki nie potwierdzisz wszystkich
+części, potem „Utwórz”. W opcjach jest to zawsze „Zapisz i zakończ”.
 
 - Nic nie jest zapisywane przed wyborem „Utwórz” (przy dodawaniu) albo „Zapisz i zakończ” (w
   opcjach). Zamknięcie okna porzuca zmiany.
@@ -461,8 +462,9 @@ jej własny regulator:
 - „Kryterium mocy: start od (W)” i „Kryterium mocy: stop poniżej (W)” włączają kryterium mocy VT:
   kocioł jest też wzywany, gdy otwarte strefy poniżej nastawy osiągną razem tę moc. Wartość
   stopu musi być niższa niż start. Zostaw start pusty, a kryterium jest wyłączone. Za niski start
-  wzywa kocioł przy małych obciążeniach. Liczy się moc wpisana dla każdej strefy w VT; strefa bez
-  niej nic nie dodaje.
+  wzywa kocioł przy małych obciążeniach. Każda strefa dodaje moc wpisaną dla niej w VT razy
+  swoje zapotrzebowanie (1000 W przy 20 % daje 200 W); strefa bez mocy albo bez zapotrzebowania
+  nic nie dodaje.
 
 **Zaawansowane.** Ma trzy części.
 

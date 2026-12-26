@@ -59,7 +59,7 @@ wezwanie i każdy lekko uchylony zawór. Wtyczka ocenia zamiast tego każdą str
 | VTherm Dashboard | opcjonalny; kafelki wtyczki przyjdą razem ze sterowaniem (0.5.2 lub nowszy, przed 1.0) |
 | Smart Boiler | opcjonalny; wtyczka działa ze [Smart Boilerem][sb] i bez niego |
 
-Nadaje się każdy kocioł, który potrafi przełączać kocioł centralny VT. Wtyczka czyta strefy VT przez
+Nadaje się każdy kocioł, który VT potrafi włączać i wyłączać jako kocioł centralny. Wtyczka czyta strefy VT przez
 jego własny interfejs wtyczek i niczego nie zapisuje. Co najpierw ustawić w VT:
 [przewodnik, część 1][guide-prerequisites].
 
@@ -95,8 +95,8 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
   za nią pójdzie.
 - **Małe strefy obsłużone.** Strefa, którą zaznaczysz, może sama uruchomić kocioł, nawet częściową
   prośbą.
-- **Kryterium mocy VT zostaje,** wyłączone, dopóki nie podasz wartości startu. Liczy tylko otwarte
-  strefy, którym brakuje ciepła do nastawy.
+- **Kryterium mocy VT zostaje,** wyłączone, dopóki nie podasz wartości startu. Sumuje moc razy
+  zapotrzebowanie otwartych stref, którym brakuje ciepła do nastawy.
 - **Mówi dlaczego, słowami.** Wezwanie do grzania podaje powód odpowiedzi i wymienia strefy, które
   proszą, które są zamknięte i których nie da się odczytać. Każda strefa ma własny czujnik: o co
   prosi, według jakiej reguły i co ją wstrzymuje.
@@ -144,8 +144,8 @@ wartości by prosiła.
 - **Czy pomogłaby w moim domu?** Zainstaluj ją i zostaw ogrzewanie bez zmian. Po tygodniu lub dwóch
   liczniki powiedzą, jak długo VT grzał bez potrzeby i jak długo strefa czekała w chłodzie. Nic nie
   trafia do kotła.
-- **Mała strefa, która pozostaje zimna.** Sama łazienka nigdy nie sięga progu dla całego domu. Wtyczka
-  pokazuje, kiedy łazienka prosi i dlaczego; ze sterowaniem dostanie kocioł.
+- **Mała strefa, która pozostaje zimna.** Sama mała strefa nigdy nie sięga progu dla całego domu.
+  Wtyczka pokazuje, kiedy strefa prosi i dlaczego; ze sterowaniem dostanie kocioł.
 - **Kocioł, który rusza dla każdego lekko uchylonego zaworu.** W ocenie wtyczki ciepłe strefy, które
   trzymają zawory lekko uchylone, nie wzywają kotła; wzywa go strefa, której naprawdę brakuje ciepła.
 - **Podłogówka na wolnych siłownikach termicznych.** Strefa liczy się dopiero wtedy, gdy jej zawór
@@ -200,8 +200,8 @@ Co się zmienia, pozycja po pozycji: [CHANGELOG.md](CHANGELOG.md). Każde wydani
 | 0.1 Wezwanie kotła | decyzja strefa po strefie przez VT, przełącznik każdej strefy, encje, naprawy i kafelki dashboardu |
 | Później, w kolejności ustalanej przy planowaniu | progi, które same się dostrajają, domyślnie wyłączone; zgłoszenie, gdy wezwanie kotła zmienia się zbyt często |
 
-Cele są zamierzeniami, nie zobowiązaniami. Co jest zrobione i co do zrobienia, krok po kroku:
-[plan 0.1][plan] (po angielsku).
+Cele są zamierzeniami, nie zobowiązaniami. Co jest zrobione, w pracy i do zrobienia, pozycja po
+pozycji: [plan rozwoju][plan].
 
 # Współtworzenie
 
@@ -233,7 +233,7 @@ przez sieć, udostępnia swój kod na tej samej licencji.
 [releases]: https://github.com/Shadow-230/vtherm-fine-grained-demand/releases
 [issues]: https://github.com/Shadow-230/vtherm-fine-grained-demand/issues
 [commits]: https://github.com/Shadow-230/vtherm-fine-grained-demand/commits/qas
-[plan]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/en/development/plans/plan-0.1.md
+[plan]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/development/plan.md
 [marketplace-link]: https://my.home-assistant.io/redirect/marketplace_repository/?owner=Shadow-230&repository=vtherm-fine-grained-demand&category=integration
 [bmc]: https://buymeacoffee.com/shadow23
 [guide]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md

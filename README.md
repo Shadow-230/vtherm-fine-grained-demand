@@ -93,8 +93,8 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
 - **No flicker.** Every limit has a start and a lower end, and a change must last before the answer
   follows it.
 - **Small zones served.** A zone you tick may start the boiler alone, even with a partial request.
-- **VT's power criterion kept,** off unless you give it a start value. It counts only open zones that
-  are short of their setpoint.
+- **VT's power criterion kept,** off unless you give it a start value. It adds up the power times
+  the demand of the open zones that are short of their setpoint.
 - **Says why, in words.** The heat call gives the reason for its answer and names the zones that ask,
   that are closed and that cannot be read. Each zone has a sensor of its own: what it asks, by which
   rule, and what holds it back.
@@ -142,8 +142,8 @@ would.
 - **Would it help in my house?** Install it and leave the heating as it is. After a week or two the
   counters say how long VT heated without need, and how long a zone waited in the cold. Nothing is
   sent to the boiler.
-- **A small zone that stays cold.** The bathroom alone never reaches the house-wide threshold. The
-  plugin shows when it asks and why; with control, it gets the boiler.
+- **A small zone that stays cold.** A small zone alone never reaches the house-wide threshold.
+  The plugin shows when it asks and why; with control, it gets the boiler.
 - **A boiler that starts for every slightly open valve.** Warm zones that hold their valves a little
   open do not call the boiler in the plugin's judgement; a zone that is really short of heat does.
 - **Underfloor heating on slow thermal actuators.** The zone counts only once its valve has had time
@@ -199,8 +199,8 @@ What changes, item by item: [CHANGELOG.md](CHANGELOG.md). Every release will be 
 | 0.1 The boiler call | the decision zone by zone through VT, the switch for each zone, the entities, the repairs and the dashboard tiles |
 | Later, in an order set when planned | limits that adjust themselves, off by default; a notice when the boiler call changes too often |
 
-Targets are aims, not commitments. What is done and what is to do, step by step: the
-[plan of 0.1][plan].
+Targets are aims, not commitments. What is done, in work and to do, item by item: the
+[development plan][plan].
 
 # Contributing
 
@@ -232,7 +232,7 @@ network shares their source under the same license.
 [releases]: https://github.com/Shadow-230/vtherm-fine-grained-demand/releases
 [issues]: https://github.com/Shadow-230/vtherm-fine-grained-demand/issues
 [commits]: https://github.com/Shadow-230/vtherm-fine-grained-demand/commits/qas
-[plan]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/en/development/plans/plan-0.1.md
+[plan]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/en/development/plan.md
 [marketplace-link]: https://my.home-assistant.io/redirect/marketplace_repository/?owner=Shadow-230&repository=vtherm-fine-grained-demand&category=integration
 [bmc]: https://buymeacoffee.com/shadow23
 [guide]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/en/user-guide/user-guide.md

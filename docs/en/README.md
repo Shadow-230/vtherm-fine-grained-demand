@@ -11,7 +11,7 @@ English is the main language; every current document also has a Polish copy at t
 | Folder | What is in it | For whom |
 |---|---|---|
 | [`user-guide/`](user-guide/user-guide.md) | how to install, set up and use the plugin | users |
-| [`development/`](development/plans/plan-0.1.md) | the plan of each release | developers |
+| [`development/`](development/plan.md) | the board of what is done, in work and to do; the plan of each release | developers |
 | `../images/` | pictures shared by every language | — |
 
 ## The documents
@@ -19,6 +19,7 @@ English is the main language; every current document also has a Polish copy at t
 | Document | Status | Polish |
 |---|---|---|
 | [User guide](user-guide/user-guide.md) | current | [yes](../pl/user-guide/user-guide.md) |
+| [Development plan: the board of what is done, in work and to do](development/plan.md) | current | [yes](../pl/development/plan.md) |
 | [Plan of 0.1](development/plans/plan-0.1.md) | history | no |
 
 **Current** documents change together with the code, in both languages in the same pull
