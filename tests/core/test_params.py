@@ -21,12 +21,16 @@ import pytest
 from custom_components.vtherm_fine_grained_demand.core.params import (
     NO_SAFETY_DELAY_S,
     POWER_RANGE_W,
+    PUMP_DOMAINS,
     CheckParams,
+    HeatParams,
     HouseParams,
     ZoneParams,
     check_errors,
     field_range,
+    heat_errors,
     house_errors,
+    pump_entity_ok,
     zone_errors,
 )
 
@@ -1067,3 +1071,179 @@ def test_the_power_range_is_the_one_the_house_check_applies() -> None:
 )
 def test_the_power_range_behaviour_is_unchanged(on: float, off: float, named: list[str]) -> None:
     assert house_errors(replace(HouseParams(), power_on_w=on, power_off_w=off)) == named
+
+
+# --- the heat sensor's two settings (plan K §6.1) ---------------------------------------------
+
+HEAT_FIELDS = ("overrun_s", "pump_entity_id")
+HEAT_DEFAULTS: dict[str, Any] = {
+    "overrun_s": 300.0,
+    "pump_entity_id": None,
+}  # the owner's rule: 5 min
+
+
+def test_the_heat_defaults_are_the_owners_rule_and_valid() -> None:
+    """Plan K: 5 minutes of overrun, no pump (the minutes count). This is the one place that pins
+    the number; every other test reads it from ``HeatParams``."""
+    assert dataclasses.asdict(HeatParams()) == HEAT_DEFAULTS
+    assert tuple(field.name for field in dataclasses.fields(HeatParams)) == HEAT_FIELDS
+    assert heat_errors(HeatParams()) == []
+
+
+def test_the_heat_params_are_frozen_and_take_no_other_field() -> None:
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        HeatParams().overrun_s = 1.0  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        HeatParams(**{"pump": "switch.x"})
+    assert not hasattr(HeatParams(), "pump")
+
+
+def test_the_pump_domains_are_the_three_that_are_on_or_off() -> None:
+    assert PUMP_DOMAINS == ("binary_sensor", "input_boolean", "switch")
+
+
+def test_the_overruns_range_is_zero_to_an_hour_and_the_pump_has_none() -> None:
+    assert field_range(HeatParams, "overrun_s") == (0.0, 3600.0)
+    assert field_range(HeatParams, "pump_entity_id") is None
+    assert field_range(HeatParams, "nothing") is None
+
+
+@pytest.mark.parametrize("value", [0.0, 60.0, 300.0, 3600.0, 0, 3600, 1.5], ids=repr)
+def test_an_overrun_inside_the_range_is_valid(value: float) -> None:
+    assert heat_errors(HeatParams(overrun_s=value)) == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        -0.001,
+        3600.001,
+        -1.0,
+        3601.0,
+        math.nan,
+        math.inf,
+        -math.inf,
+        "300",
+        True,
+        False,
+        None,
+        [],
+        b"300",
+        10**400,
+        -(10**400),
+    ],
+    ids=[
+        "just-below",
+        "just-above",
+        "minus-1",
+        "3601",
+        "nan",
+        "inf",
+        "minus-inf",
+        "text",
+        "true",
+        "false",
+        "none",
+        "list",
+        "bytes",
+        "huge-int",
+        "minus-huge-int",
+    ],
+)
+def test_a_wrong_overrun_is_named_alone_and_nothing_crashes(value: Any) -> None:
+    assert heat_errors(HeatParams(overrun_s=value)) == ["overrun_s"]
+
+
+VALID_PUMPS = [
+    "binary_sensor.boiler_pump",
+    "input_boolean.pump",
+    "switch.pump_2",
+    "switch.1",
+    "binary_sensor.a_b_c",
+    "input_boolean.x9",
+]
+WRONG_PUMPS: list[tuple[str, Any]] = [
+    ("other-domain-sensor", "sensor.x"),
+    ("other-domain-climate", "climate.x"),
+    ("no-object", "binary_sensor."),
+    ("no-domain", ".x"),
+    ("no-dot", "binary_sensor"),
+    ("empty", ""),
+    ("uuid", "0a1b2c3d4e5f60718293a4b5c6d7e8f9"),
+    ("upper-case", "switch.Pump"),
+    ("upper-domain", "Switch.pump"),
+    ("leading-underscore", "switch._pump"),
+    ("trailing-underscore", "switch.pump_"),
+    ("double-underscore", "switch.pu__mp"),
+    ("dash", "switch.pu-mp"),
+    ("space-inside", "switch.pu mp"),
+    ("leading-space", " switch.pump"),
+    ("trailing-space", "switch.pump "),
+    ("trailing-newline", "switch.pump\n"),
+    ("non-ascii", "switch.pompa_é"),
+    ("two-ids-space", "switch.a switch.b"),
+    ("two-ids-comma", "switch.a,switch.b"),
+    ("two-dots", "switch.a.b"),
+    ("a-list", ["switch.pump"]),
+    ("a-tuple", ("switch.pump",)),
+    ("a-number", 5),
+    ("true", True),
+    ("false", False),
+    ("a-float", 1.5),
+    ("nan", math.nan),
+    ("bytes", b"switch.pump"),
+    ("a-dict", {"entity_id": "switch.pump"}),
+]
+
+
+@pytest.mark.parametrize("value", VALID_PUMPS, ids=VALID_PUMPS)
+def test_a_pump_of_each_domain_is_valid(value: str) -> None:
+    assert pump_entity_ok(value) is True
+    assert heat_errors(HeatParams(pump_entity_id=value)) == []
+
+
+def test_each_pump_domain_has_a_valid_id() -> None:
+    for domain in PUMP_DOMAINS:
+        assert pump_entity_ok(f"{domain}.pump") is True
+
+
+@pytest.mark.parametrize(
+    "value", [item[1] for item in WRONG_PUMPS], ids=[item[0] for item in WRONG_PUMPS]
+)
+def test_a_wrong_pump_is_not_ok_and_is_named_alone(value: Any) -> None:
+    assert pump_entity_ok(value) is False
+    assert heat_errors(HeatParams(pump_entity_id=value)) == ["pump_entity_id"]
+
+
+def test_no_pump_is_valid_for_the_params_though_it_is_no_entity_id() -> None:
+    """None is the default: the minutes count. ``pump_entity_ok`` itself judges an id."""
+    assert heat_errors(HeatParams(pump_entity_id=None)) == []
+    assert pump_entity_ok(None) is False
+
+
+def test_both_wrong_are_named_in_the_fields_order() -> None:
+    assert heat_errors(HeatParams(overrun_s=-1.0, pump_entity_id="sensor.x")) == [
+        "overrun_s",
+        "pump_entity_id",
+    ]
+    assert heat_errors(HeatParams(overrun_s=60.0, pump_entity_id="sensor.x")) == ["pump_entity_id"]
+    assert heat_errors(HeatParams(overrun_s=math.nan, pump_entity_id="switch.pump")) == [
+        "overrun_s"
+    ]
+
+
+def test_the_heat_check_never_raises_on_anything() -> None:
+    weird: list[Any] = [None, 1, "x", [], {}, math.nan, math.inf, 10**400, b"x", object()]
+    for value in weird:
+        for other in weird:
+            assert isinstance(heat_errors(HeatParams(overrun_s=value, pump_entity_id=other)), list)
+        assert isinstance(pump_entity_ok(value), bool)
+
+
+def test_the_heat_settings_leave_the_other_classes_alone() -> None:
+    for name in HEAT_FIELDS:
+        assert not hasattr(ZoneParams(), name)
+        assert not hasattr(HouseParams(), name)
+        assert not hasattr(CheckParams(), name)
+        with pytest.raises(TypeError):
+            HouseParams(**{name: HEAT_DEFAULTS[name]})
