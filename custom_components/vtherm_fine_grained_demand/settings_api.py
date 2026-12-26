@@ -508,9 +508,11 @@ def _save(
         base = stored
         answers = {LEVEL: values.get(LEVEL, level), RESTORE: values.get(RESTORE, False)}
         applied = apply_form(base, step, answers, degrees)
+    elif step is Step.ZONES and ALONE not in values:
+        applied = shown  # no answer about the zones: their ticks stay as they are stored
     elif step is Step.ZONES:
         offered = _offered(msg.get("offered"), offer)
-        alone = alone_from_answer(stored.get(ALONE), offered, values.get(ALONE), offer.existing)
+        alone = alone_from_answer(stored.get(ALONE), offered, values[ALONE], offer.existing)
         applied = {**shown, ALONE: alone}
     else:
         applied = apply_form(base, step, answers, degrees)

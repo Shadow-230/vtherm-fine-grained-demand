@@ -1810,6 +1810,19 @@ async def test_a_stored_zone_that_vt_no_longer_has_is_dropped_by_the_save(
     assert house.options["alone"] == ["za"]
 
 
+@pytest.mark.parametrize("offered", [["za", "zb"], [], None])
+async def test_a_zones_save_without_an_answer_about_the_ticks_leaves_them(
+    house: House, tab: Tab, offered: list[str] | None
+) -> None:
+    house.add_zone("za", title="A")
+    house.add_zone("zb", title="B")
+    await house.setup({"level": "advanced", "alone": ["zb"]})
+    await tab.read()
+    extra = {} if offered is None else {"offered": offered}
+    await tab.ok("zones", {}, **extra)
+    assert house.options["alone"] == ["zb"]
+
+
 async def test_an_id_the_page_never_offered_is_not_stored_as_a_zone(house: House, tab: Tab) -> None:
     house.add_zone("za", title="A")
     await house.setup(ADVANCED)
