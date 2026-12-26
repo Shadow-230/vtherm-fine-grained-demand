@@ -1,7 +1,7 @@
 """Draw the README's two diagrams as SVG, light and dark, English and Polish.
 
-- ``problem-<lang>-<theme>.svg``: one house-wide threshold against room by room;
-- ``how-<lang>-<theme>.svg``: where the plugin sits between the rooms, VT and the boiler.
+- ``problem-<lang>-<theme>.svg``: one house-wide threshold against zone by zone;
+- ``how-<lang>-<theme>.svg``: where the plugin sits between the zones, VT and the boiler.
 
 Usage: ``scripts/env.sh python scripts/readme_images.py docs/images``. They show the idea only,
 nothing of the decision logic (plan-0.1: not published before it is built).
@@ -13,7 +13,6 @@ import sys
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from brand import THEMES as MARK_THEMES
 from brand import svg_mark
 
 COLOURS = {
@@ -53,38 +52,40 @@ TEXT = {
     "en": {
         "high": "One high threshold",
         "low": "One low threshold",
-        "room": "Room by room",
-        "high_note": ["A small room alone", "never starts the boiler."],
+        "zone": "Zone by zone",
+        "high_note": ["A small zone alone", "never starts the boiler."],
         "low_note": ["Every short call starts it:", "many short burns."],
-        "room_note": ["The aim: every room that", "needs heat gets it, without", "more starts."],
+        "zone_note": [
+            "The aim: every zone that",
+            "needs heat gets it, and",
+            "no burn with valves shut.",
+        ],
         "hour": "one hour of burns",
-        "rooms": (["Rooms"], ["Versatile Thermostat", "thermostats"]),
+        "zones": (["Zones"], ["Versatile Thermostat", "thermostats"]),
         "plugin": (["VTherm Fine-Grained", "Demand"], ["decides: heat or not"]),
         "vt": (["Versatile Thermostat", "central boiler"], ["sends the commands"]),
         "boiler": (["Boiler"], []),
         "fallback": "No answer from the plugin: VT's own thresholds decide.",
-        "observe": "Until VT releases its extension point, the plugin observes only.",
-        "sb": "Smart Boiler, if installed, keeps following VT's central boiler.",
+        "older": "With an older VT, which does not ask plugins, its own thresholds decide.",
     },
     "pl": {
         "high": "Jeden wysoki próg",
         "low": "Jeden niski próg",
-        "room": "Pokój po pokoju",
-        "high_note": ["Sam mały pokój", "nigdy nie uruchomi kotła."],
+        "zone": "Strefa po strefie",
+        "high_note": ["Sama mała strefa", "nigdy nie uruchomi kotła."],
         "low_note": ["Każde krótkie wezwanie go włącza:", "wiele krótkich spaleń."],
-        "room_note": [
-            "Cel: każdy pokój, któremu",
-            "brakuje ciepła, dostaje je,",
-            "bez większej liczby startów.",
+        "zone_note": [
+            "Cel: ciepło dla każdej strefy,",
+            "której go brakuje, i żadnego",
+            "palenia na zamknięte zawory.",
         ],
         "hour": "godzina pracy palnika",
-        "rooms": (["Pokoje"], ["termostaty", "Versatile Thermostat"]),
+        "zones": (["Strefy"], ["termostaty", "Versatile Thermostat"]),
         "plugin": (["VTherm Fine-Grained", "Demand"], ["decyduje: grzać czy nie"]),
         "vt": (["Kocioł centralny", "Versatile Thermostat"], ["wysyła polecenia"]),
         "boiler": (["Kocioł"], []),
         "fallback": "Brak odpowiedzi wtyczki: decydują własne progi VT.",
-        "observe": "Do wydania punktu rozszerzenia w VT wtyczka tylko obserwuje.",
-        "sb": "Smart Boiler, jeśli jest, dalej podąża za kotłem centralnym VT.",
+        "older": "Starszy VT nie pyta wtyczek: decydują jego własne progi.",
     },
 }
 
@@ -118,9 +119,9 @@ def text(
 def house(
     x: float, y: float, cold: set[str], c: dict[str, str], faint: frozenset[str] = frozenset()
 ) -> str:
-    """A house of four rooms (a small one top right); ``cold`` rooms need heat, ``faint`` ones a
+    """A house of four zones (a small one top right); ``cold`` zones need heat, ``faint`` ones a
     little."""
-    rooms = {
+    zones = {
         "a": (0, 0, 120, 64),
         "b": (120, 0, 70, 64),
         "c": (0, 64, 120, 64),
@@ -130,7 +131,7 @@ def house(
         f'<polygon points="{x - 8:g},{y} {x + 95:g},{y - 52} {x + 198:g},{y}" '
         f'fill="none" stroke="{c["text"]}" stroke-width="4" stroke-linejoin="round"/>'
     ]
-    for name, (rx, ry, w, h) in rooms.items():
+    for name, (rx, ry, w, h) in zones.items():
         fill = c["cold"] if name in cold else c["faint"] if name in faint else c["warm"]
         out.append(
             f'<rect x="{x + rx:g}" y="{y + ry:g}" width="{w}" height="{h}" fill="{fill}" '
@@ -172,7 +173,7 @@ def problem(lang: str, theme: str) -> str:
             c["bad"],
             frozenset({"a"}),
         ),
-        (t["room"], {"b"}, True, [(5, 14), (31, 13)], t["room_note"], c["good"], frozenset()),
+        (t["zone"], {"b"}, True, [(5, 14), (31, 13)], t["zone_note"], c["good"], frozenset()),
     ]
     out = []
     for i, (title, cold, on, burns, note, note_colour, faint) in enumerate(cols):
@@ -182,10 +183,7 @@ def problem(lang: str, theme: str) -> str:
             f'stroke="{c["card_stroke"]}" stroke-width="2"/>'
         )
         if i == 2:
-            out.append(
-                f'<g transform="translate({x0 + 14:g},18) scale(0.17)">'
-                f"{svg_mark(MARK_THEMES[theme])}</g>"
-            )
+            out.append(f'<g transform="translate({x0 + 14:g},18) scale(0.17)">{svg_mark()}</g>')
         out.append(text(x0 + 150, 48, [title], c["text"], 19, "bold"))
         out.append(house(x0 + 55, 130, cold, c, faint))
         out.append(
@@ -209,7 +207,7 @@ def box(
     strong: bool = False,
     left: float = 0,
 ) -> str:
-    """A rounded box: its title lines in bold, then the muted ones; ``left`` keeps room at its
+    """A rounded box: its title lines in bold, then the muted ones; ``left`` keeps space at its
     left for a mark."""
     title, sub = lines
     stroke = c["burn"] if strong else c["card_stroke"]
@@ -246,9 +244,9 @@ def arrow(x1: float, x2: float, y: float, c: dict[str, str]) -> str:
 def how(lang: str, theme: str) -> str:
     t, c = TEXT[lang], COLOURS[theme]
     y, h = 14, 110
-    mark = svg_mark(MARK_THEMES[theme])
+    mark = svg_mark()
     out = [
-        box(10, y, 190, h, t["rooms"], c),
+        box(10, y, 190, h, t["zones"], c),
         arrow(200, 246, y + h / 2, c),
         box(246, y, 270, h, t["plugin"], c, strong=True, left=58),
         f'<g transform="translate(258,{y + h / 2 - 26:g}) scale(0.2)">{mark}</g>',
@@ -258,11 +256,11 @@ def how(lang: str, theme: str) -> str:
         box(838, y, 140, h, t["boiler"], c),
         f'<path d="{FLAME}" transform="translate(908,{y + h / 2 + 30:g})" fill="{c["burn"]}"/>',
     ]
-    notes = [t["fallback"], t["observe"], t["sb"]]
+    notes = [t["fallback"], t["older"]]
     for i, note in enumerate(notes):
         out.append(f'<circle cx="30" cy="{166 + i * 30:g}" r="4" fill="{c["burn"]}"/>')
         out.append(text(44, 171 + i * 30, [note], c["muted"], 15, anchor="start"))
-    return svg(990, 250, "".join(out))
+    return svg(990, 220, "".join(out))
 
 
 def svg(w: int, h: int, body: str) -> str:

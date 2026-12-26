@@ -1,6 +1,6 @@
 """The plugin's boundaries: VT only through ``vtherm_api``, and only in its two modules.
 
-- ``rooms.py`` reads the rooms (a feature manager);
+- ``zones.py`` reads the zones (a feature manager);
 - ``vt_boundary.py`` talks to VT's central boiler (the extension point, detected, and before it is
   released the entity VT's central boiler switches).
 
@@ -17,7 +17,7 @@ import pytest
 PACKAGE_DIR = (
     Path(__file__).resolve().parents[1] / "custom_components" / "vtherm_fine_grained_demand"
 )
-VT_API_MODULES = {"rooms.py", "vt_boundary.py"}
+VT_API_MODULES = {"zones.py", "vt_boundary.py"}
 
 
 def imported(path: Path) -> set[str]:
@@ -62,19 +62,26 @@ def test_vt_only_through_vtherm_api_in_its_modules() -> None:
     [
         (
             "from custom_components.versatile_thermostat.const import X\n",
-            "rooms.py",
-            ["rooms.py imports VT's own code: custom_components.versatile_thermostat.const"],
+            "zones.py",
+            ["zones.py imports VT's own code: custom_components.versatile_thermostat.const"],
         ),
         (
             "import vtherm_api\n",
             "sensor.py",
-            ["sensor.py imports vtherm_api outside ['rooms.py', 'vt_boundary.py']"],
+            ["sensor.py imports vtherm_api outside ['vt_boundary.py', 'zones.py']"],
         ),
         ("from vtherm_api import VThermAPI\n", "vt_boundary.py", []),
+        ("import vtherm_api\n", "zones.py", []),
+        (
+            # the old module name is no longer allowed
+            "import vtherm_api\n",
+            "rooms.py",
+            ["rooms.py imports vtherm_api outside ['vt_boundary.py', 'zones.py']"],
+        ),
         (
             "from vtherm_api.x import Y\n",
             "core/demand.py",
-            ["core/demand.py imports vtherm_api outside ['rooms.py', 'vt_boundary.py']"],
+            ["core/demand.py imports vtherm_api outside ['vt_boundary.py', 'zones.py']"],
         ),
     ],
 )

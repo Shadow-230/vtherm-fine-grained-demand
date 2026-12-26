@@ -6,33 +6,36 @@
 #   scripts/env.sh uv pip install --group test --group ha -c <homeassistant>/package_constraints.txt
 # so shared packages (numpy, ...) match a real Home Assistant.
 test = [
-    # The newest released vtherm_api, which the newest released VT needs (VT 12.1.1's manifest:
+    # The newest released vtherm_api, which the newest released VT needs (VT 13.0.2's manifest:
     # vtherm_api>=0.14.1). Always the newest released one; the pin moves by a pull request.
-    "vtherm-api==0.14.1",
+    "vtherm-api==0.15.0",
     "ruff==0.17.7",
     "mypy==2.4.1",
     "pytest-cov==7.1.0",
     "pytest-xdist==3.8.0",
     "pytest-timeout==2.4.0",
-    # Requirements of the vendored VT 12.1.1 manifest (numpy, scipy, vtherm_api>=0.14.1).
+    # Requirements of the vendored VT 13.0.2 manifest (numpy, scipy, vtherm_api>=0.14.1).
     "numpy==2.3.2",
     "scipy==1.18.1",
 ]
 # Home Assistant with its test harness: the version tested, and the declared minimum (hacs.json),
-# on which CI runs the tests too. The minimum follows the newest released VT (12.1.1 needs
+# on which CI runs the tests too. The minimum follows the newest released VT (13.0.2 needs
 # 2026.11.0). The harness pytest-homeassistant is versioned as Home Assistant is.
 ha = ["pytest-homeassistant==2026.12.2"]  # homeassistant==2026.12.2
 ha-minimum = ["pytest-homeassistant==2026.11.0"]  # homeassistant==2026.11.0
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# vendor/ holds the newest released VT (12.1.1); vendor/custom_components links its integration
+# vendor/ holds the newest released VT (13.0.2); vendor/custom_components links its integration
 # (scripts/vendor.sh).
 pythonpath = [".", "vendor"]
 # Work stealing: with -n, an idle worker takes tests from a busy one.
 # -p no:respx: Home Assistant installs its httpx alias when it is imported; respx's pytest plugin
 # imports httpx first (pytest-homeassistant's own instructions).
-addopts = "--basetemp=.tmp/pytest --dist worksteal -p no:respx"
+# Long simulator runs (the houses' validation, the smoke comparison) are marked slow and left out
+# by default; run them with -m slow.
+addopts = "--basetemp=.tmp/pytest --dist worksteal -p no:respx -m 'not slow'"
+markers = ["slow: a long simulator run (sim/), left out by default; run with -m slow"]
 timeout = 300  # a test that hangs fails instead of holding up the run (pytest-timeout)
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
@@ -59,7 +62,7 @@ select = [
 # Comparisons with UPPER_CASE module constants on the left read naturally in tests.
 ignore = ["SIM300"]
 # Formulas in docstrings use the typographic minus and en dash on purpose.
-allowed-confusables = ["−", "–"]
+allowed-confusables = ["−", "–", "×"]
 
 [tool.ruff.lint.isort]
 required-imports = ["from __future__ import annotations"]
@@ -67,7 +70,7 @@ known-first-party = ["custom_components.vtherm_fine_grained_demand", "sim", "tes
 
 [tool.mypy]
 python_version = "3.14"
-packages = ["custom_components.vtherm_fine_grained_demand"]
+packages = ["custom_components.vtherm_fine_grained_demand", "sim"]
 strict = true
 warn_unreachable = true
 cache_dir = ".tmp/mypy"

@@ -1,0 +1,780 @@
+[English version](../../en/user-guide/user-guide.md)
+
+# VTherm Fine-Grained Demand — przewodnik użytkownika
+
+Status: aktualny.
+
+> **Po skonfigurowaniu wtyczka decyduje o kotle, a polecenia wysyła Versatile Thermostat.** Czego
+> potrzebuje, mówią [wymagania](#1-wymagania).
+
+VTherm Fine-Grained Demand to wtyczka (nie jest częścią VT ani dziełem jego autorów) do
+[Versatile Thermostat][vt] (VT), integracji Home Assistanta, która prowadzi pomieszczenia domu.
+Obserwuje dom strefa po strefie i decyduje, kiedy kocioł ma grzać. Nie steruje pomieszczeniami,
+zaworami ani wodą w kotle.
+
+Ten przewodnik to pełna instrukcja używania wtyczki. Nazwy w cudzysłowie to dokładnie to, co Home
+Assistant pokazuje na ekranie.
+
+## Spis treści
+
+1. [Wymagania](#1-wymagania)
+2. [Instalacja](#2-instalacja)
+3. [Szybki start](#3-szybki-start)
+4. [Jak to działa](#4-jak-to-działa)
+5. [Połączenie z Versatile Thermostat](#5-połączenie-z-versatile-thermostat)
+6. [Bezpieczeństwo: kto kiedy decyduje](#6-bezpieczeństwo-kto-kiedy-decyduje)
+7. [Naprawy](#7-naprawy)
+8. [Diagram stanów sterowania](#8-diagram-stanów-sterowania)
+9. [Encje](#9-encje)
+10. [Jak często odświeżają się dane](#10-jak-często-odświeżają-się-dane)
+11. [Co zostaje lokalnie](#11-co-zostaje-lokalnie)
+12. [Opcje i ryzyko](#12-opcje-i-ryzyko)
+13. [Przykłady automatyzacji](#13-przykłady-automatyzacji)
+14. [Rozwiązywanie problemów](#14-rozwiązywanie-problemów)
+15. [Znane ograniczenia](#15-znane-ograniczenia)
+16. [Usuwanie](#16-usuwanie)
+
+<a id="prerequisites"></a>
+
+## 1. Wymagania
+
+- **Home Assistant 2026.11.0 lub nowszy.** Wymaga go też najnowszy Versatile Thermostat (13.0.2).
+- **Wydanie Versatile Thermostat, które umie zapytać wtyczkę o kocioł**, z kotłem centralnym
+  ustawionym jak niżej. Żadne wydanie do 13.0.2 nie umie zapytać. Z takim wydaniem wtyczka tylko
+  wylicza odpowiedź i ją pokazuje, decydują własne progi VT, tak jak bez wtyczki, a naprawa o tym
+  mówi ([14](#14-rozwiązywanie-problemów)).
+- Biblioteka `vtherm_api`, 0.14.1 lub nowsza. Home Assistant instaluje ją z VT i wtyczką.
+- **VTherm Dashboard** jest opcjonalny: 0.5.2 lub nowszy, przed 1.0
+  ([4.5](#45-w-vtherm-dashboard)).
+
+Wtyczka działa przez VT, więc VT musi być ustawiony wcześniej:
+
+- **Kocioł centralny** jest skonfigurowany w konfiguracji centralnej VT, razem z jego poleceniami
+  (poleceniami, które włączają i wyłączają kocioł). Bez poleceń VT nie przełączy kotła.
+- **Progi** kotła centralnego (liczba aktywnych urządzeń i moc) są ustawione na jeden lub więcej.
+  To rezerwa VT: VT z niej korzysta, gdy wtyczka nie działa. Mniej niż jedno aktywne urządzenie
+  albo moc równą zero VT traktuje jak wyłączenie. Zostaw przynajmniej jeden włączony; patrz
+  [Bezpieczeństwo](#6-bezpieczeństwo-kto-kiedy-decyduje).
+- **Strefy** to termostaty, które grzeją z kotła. Zaznacz w każdym z nich kocioł centralny, w VT.
+  Te termostaty to strefy wtyczki.
+- **Strefę, która nigdy nie powinna uruchamiać kotła**, także gdy wtyczka nie działa, odznacza się
+  w kotle centralnym w VT. Przełącznik „Strefa … może wzywać kocioł” to coś innego: można go
+  w każdej chwili włączyć z powrotem ([4.2](#42-przełącznik-każdej-strefy)).
+- **Moc stref**, tylko jeśli chcesz, by moc była jeszcze jednym powodem grzania: wpisz w VT moc
+  urządzenia każdego termostatu. Strefa bez niej nic nie dodaje, więc bez wpisanych mocy ten powód
+  nigdy nie uruchomi kotła i nic o tym nie powie.
+- **Zwłoka trybu bezpiecznego** w ustawieniach zaawansowanych VT jest wpisana. Mówi, jak stara może
+  być temperatura strefy, zanim przestanie się jej ufać, a wtyczka używa tej samej granicy. Zobacz
+  [stare temperatury](#41-kiedy-wtyczka-wzywa-kocioł).
+- **Czujnik temperatury, który powtarza tę samą wartość**, po tej zwłoce wygląda na stary, a jego
+  strefa przestaje prosić. Podaj termostatowi w VT encję „ostatnio widziany” tego czujnika.
+
+Jeśli czegoś brakuje, wtyczka mówi o tym w menu ustawień i w Naprawach Home Assistanta
+([7](#7-naprawy)).
+
+<a id="installation"></a>
+
+## 2. Instalacja
+
+Wtyczkę instaluje się z jej wydań, wymienionych na
+[stronie wydań](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases). Dopóki ta
+strona jest pusta, nie ma czego instalować. Wtyczka potrzebuje Home Assistant 2026.11.0 lub
+nowszego oraz Versatile Thermostat ze skonfigurowanym kotłem centralnym.
+
+Wybierz wydanie, a nie gałąź `main`. Gałąź nie ma pliku zip.
+
+Nazwy menu i przycisków podano po angielsku, jak w dokumentacji Home Assistanta; w polskim
+interfejsie mogą brzmieć inaczej.
+
+**Przez Marketplace**
+
+1. Settings → **Marketplace** → **Add from link** (w prawym górnym rogu), wpisz
+   `Shadow-230/vtherm-fine-grained-demand` i wybierz **Add**. Repozytorium dodane z linku wymaga
+   połączenia z GitHubem; Home Assistant poprosi o nie za pierwszym razem.
+2. Otwórz **VTherm Fine-Grained Demand** i zainstaluj: proponuje najnowsze wydanie. Bety i kandydatów
+   do wydania proponuje dopiero, gdy włączysz wydania wstępne dla tego repozytorium.
+3. Uruchom ponownie Home Assistant.
+
+**Ręcznie:** pobierz z wydania plik `vtherm_fine_grained_demand.zip`. Rozpakuj go do
+`custom_components/vtherm_fine_grained_demand/` w folderze konfiguracji Home Assistanta, potem
+uruchom Home Assistant ponownie. Aktualizacje są wtedy po Twojej stronie.
+
+Może istnieć tylko jeden wpis wtyczki: obsługuje cały dom. Po ponownym uruchomieniu przejdź przez
+[szybki start](#3-szybki-start). **Gdy wybierzesz „Utwórz”, wtyczka od razu zacznie decydować o
+kotle**, więc najpierw sprawdź progi VT: to one są rezerwą.
+
+<a id="quick-start"></a>
+
+## 3. Szybki start
+
+1. **Przygotuj VT.** Ustaw kocioł centralny z jego dwoma poleceniami, zaznacz go w każdym
+   termostacie, który grzeje z kotła, i zostaw włączony przynajmniej jeden z progów
+   ([Wymagania](#1-wymagania)).
+2. **Dodaj wtyczkę.** Ustawienia → Urządzenia i usługi → Dodaj integrację → **VTherm Fine-Grained
+   Demand**. Pierwszy formularz to „Ogólne”: poziom szczegółowości. Na początek wystarczy „Prosty”.
+3. **Przejdź przez menu.** Na górze menu wymienia, co wtyczka znajduje w VT. Potwierdź „Kiedy
+   grzać”; każda wartość jest domyślnie ostrożna. Dopóki nie potwierdzisz wszystkich części, ostatni
+   wiersz to „Konfiguracja niekompletna”; potem zmienia się w „Utwórz”.
+4. **Wybierz „Utwórz”.** Od tej chwili wtyczka decyduje o kotle.
+5. **Spójrz na wezwanie do grzania.** Atrybut „Sterowanie” mówi, czy VT słucha wtyczki, a „Dlaczego”
+   podaje powód odpowiedzi ([Encje](#9-encje)). Zajrzyj też do Napraw: wymieniają to, czego brakuje.
+6. **Po tygodniu lub dwóch spójrz na liczniki.** Pokazują, jak długo odpowiedź wtyczki i własna reguła
+   VT się różniły ([13.2](#132-karta-z-tym-co-wtyczka-zmieniła)).
+
+<a id="how-it-works"></a>
+
+## 4. Jak to działa
+
+Wtyczka obserwuje dom strefa po strefie. Strefa to jeden termostat [Versatile Thermostat][vt]
+(VT), który liczy kocioł centralny VT. Dla każdej strefy wtyczka wylicza, czy naprawdę potrzebuje
+ona kotła. Z tego decyduje, czy kocioł powinien teraz grzać, i mówi o tym VT.
+
+**Decyduje wtyczka, polecenia wysyła VT.** Odpowiedź to „grzać” albo „nie grzać”. VT o nią pyta i
+przełącza kocioł; wtyczka nigdy tego nie robi. Żeby ją zatrzymać, wyłącz ją albo usuń
+([Bezpieczeństwo](#6-bezpieczeństwo-kto-kiedy-decyduje)).
+
+Co zostaje po stronie innych:
+
+- **Okna** należą do VT. Wykrywanie otwartego okna w VT wyłącza strefę; wtyczka to odczytuje i
+  liczy strefę jako pominiętą.
+- **Czasy kotła** (minimalny czas pracy, odpoczynek, opóźnienie przed zatrzymaniem) należą do
+  kotła albo do tego, co nim steruje. Wtyczka żadnych nie ma.
+- **Ciepło między strefami** to praca regulatorów samych stref (TPI i SmartPI z VT i tym
+  podobne). Wtyczka nie zmienia tego, jak strefa reguluje; tylko odczytuje, ile strefa prosi.
+- **Pomp, obiegów grzewczych i zaworów** wtyczka nie rusza. Dwa termostaty w jednym pokoju to dwie
+  strefy i dwa głosy. Jeden termostat z dwoma grzejnikami to jedna strefa i jeden głos.
+
+### 4.1 Kiedy wtyczka wzywa kocioł
+
+Każda strefa, której brakuje ciepła, ma **głos**. Zimna strefa ma jeden głos, trochę zimna pół głosu.
+Wtyczka dodaje głosy stref, które są naprawdę otwarte, i uruchamia kocioł od jednego głosu. Jedna
+zimna strefa uruchamia więc kocioł, dwie trochę zimne też, a jedna trochę zimna sama nie. Wszystko to
+można zmienić w ustawieniach ([12](#12-opcje-i-ryzyko)); ich formularze pokazują wartości domyślne.
+
+**Co daje strefie cały głos**
+
+- **Jest za zimna zbyt długo.** Strefie brakuje trochę do nastawy i minął czas, który ustawiasz w
+  „Kiedy grzać”. Nie ma znaczenia, co mówi jej regulator.
+- **Jest bardzo zimna.** Strefa, której przez 2 minuty brakuje 2 °C lub więcej, dłużej nie czeka.
+- **Jej regulator chce prawie pełnej mocy.** Regulator to część VT, która ustala, jak mocno strefa
+  grzeje, od 0 do 100 %. Od 95 % strefa prosi od razu. Ten powód można wyłączyć. Potrzebuje on
+  regulatora, który pracuje w procentach; każda inna strefa prosi tylko z powodu temperatury.
+
+**Co daje strefie pół głosu**
+
+- **Jest trochę zimna.** Strefie przez 2 minuty brakuje niewiele. Ten powód można wyłączyć.
+- **Grzeje słabo, ale stale.** Ten powód jest wyłączony, dopóki go nie włączysz.
+
+**Kiedy strefa przestaje prosić.** Strefa, która już prosi, prosi aż do nastawy, bez względu na powód.
+W ustawieniach wybierasz, jak blisko nastawy to już „osiągnięta”. Gdy zawór strefy się zamknie, jej
+głos od razu przestaje się liczyć.
+
+**Liczą się tylko otwarte strefy.** Strefa liczy się dopiero wtedy, gdy VT zgłasza jej zawór lub
+przekaźnik jako otwarty przez czas potrzebny zaworowi, domyślnie 3 minuty. Dzięki temu kocioł nie
+rusza w domu, w którym wszystkie zawory są zamknięte. Krótka przerwa w odczycie zaworu, poniżej 2
+minut, nie zaczyna tego czasu od nowa.
+
+**Kocioł staje**, gdy żadna otwarta strefa już nie prosi.
+
+**Moc** to jeszcze jeden powód, by ruszyć, wyłączony, dopóki nie podasz wartości startu. Wtyczka sumuje
+otwarte strefy, którym brakuje ciepła, każdą jako jej moc wpisaną w VT razy to, jak mocno grzeje:
+strefa o mocy 1000 W przy 20 % dodaje 200 W. Suma musi się utrzymać, domyślnie przez 3 minuty, i przy
+starcie, i przy zatrzymaniu. Moc nigdy nie blokuje startu: zimna strefa i tak uruchamia kocioł swoim
+głosem.
+
+**Tryby.** Strefa w trybie „heat”, „auto” albo „heat_cool” może prosić. Strefa wyłączona albo z
+otwartym oknem o nic nie prosi.
+
+**Stare temperatury.** Strefa, której temperatura jest starsza niż jej zwłoka trybu bezpiecznego w VT, o
+nic nie prosi, dopóki nie przyjdzie nowy odczyt. Gdy VT nie ma tej zwłoki, wtyczka przyjmuje 60 minut
+i mówi o tym w naprawie. Długa zwłoka znaczy, że zepsutemu czujnikowi ufa się dłużej. Zwłoka krótsza
+niż przerwy między odczytami czujnika może zostawić jego strefę bez ciepła; dla większości czujników
+dobre jest 60 minut.
+
+**Strefa, o której nic nie wiadomo, nie prosi.** Gdy żadnej strefy nie da się odczytać, odpowiedź
+brzmi „nie grzać”.
+
+### 4.2 Przełącznik każdej strefy
+
+Każda strefa, którą liczy kocioł centralny VT, ma przełącznik „Strefa … może wzywać kocioł” (dla strefy
+o nazwie „Salon”: „Strefa Salon może wzywać kocioł”). Jest dla Twoich automatyzacji ([przykłady](#13-przykłady-automatyzacji)): pokój
+gościnny, z którego nikt nie korzysta, gabinet używany o stałych porach.
+
+- **Włączony** (domyślnie): strefa jest oceniana tak, jak mówią ustawienia.
+- **Wyłączony:** strefa nie może sama uruchomić kotła. Jej głos liczy się tylko wtedy, gdy
+  prosi też otwarta strefa, która może wzywać kocioł, a jej moc tylko wtedy, gdy taka strefa
+  dodaje moc. Sama albo obok innych wyłączonych nie uruchamia kotła ani go nie podtrzymuje.
+  Wyłączona strefa i tak grzeje przy okazji, gdy kocioł pracuje dla innych.
+- **Nawet gdy strefa mocno się wychłodzi, sama nie uruchomi kotła.** Żaden wyjątek nie istnieje.
+  Przełącznik zostawiony przez pomyłkę w pozycji wyłączonej może zostawić pokój zimnym, a sam z
+  siebie nie daje żadnej ochrony przed mrozem. Włącz go z powrotem, gdy pokój jest potrzebny.
+- **Wyłączony wygrywa z podwójnym głosem** z „Małe strefy”. Kontrola „Prosi o ciepło niemal bez
+  przerwy” nie jest prowadzona, gdy przełącznik jest wyłączony.
+- **Kilka przełączników przestawionych w ciągu sekundy od pierwszego** jest ocenianych razem,
+  sekundę po pierwszym. Przekazanie z jednej strefy do drugiej w tej sekundzie nie zatrzymuje
+  kotła pomiędzy.
+- **Nic się nie przeładowuje.** Przełącznik zachowuje ustawienie po restartach i po tym, jak
+  strefa zostanie odznaczona i znów zaznaczona w VT. Ustawienie jest zapisane w opcjach wtyczki.
+- **Nie robi nic, gdy decydują progi VT** (starszy VT, wyłączona wtyczka). Progi VT go nie znają i
+  liczą strefę tak, jak mówi zaznaczenie w VT. Rosną wtedy minuty licznika „Czas, gdy reguła Versatile
+  Thermostat mówiła grzać, a wtyczka nie”.
+- **To encja konfiguracyjna.** „Wyłącz wszystko w tym obszarze”, skierowane na obszar, piętro albo
+  urządzenie, jej nie rusza, więc ogrzewanie pokoju nie zatrzyma się przypadkiem. Usługa, która
+  wymienia encję, ją obejmuje, podobnie jak `entity_id: all`, więc uważaj z tym ostatnim.
+
+**Grupy pokoi.** Wtyczka nie ma własnych grup. Żeby przełączać kilka pokoi razem, na przykład dwa
+pokoje gościnne, zrób w Home Assistancie pomocnika „Grupa” typu „Przełącznik” (Ustawienia,
+Urządzenia i usługi, Pomocnicy) i dodaj do niego przełączniki stref. Jeden przełącznik przestawia
+wtedy wszystkie. Grupa należy do Home Assistanta; wtyczka widzi tylko pojedyncze przełączniki.
+
+### 4.3 Wolne zawory (siłowniki termiczne) i próg otwarcia
+
+Strefa liczy się dla kotła tylko wtedy, gdy jej zawór lub przekaźnik jest naprawdę otwarty. Dzięki
+temu kocioł nie jest wzywany do domu, w którym wszystkie zawory są zamknięte.
+
+Siłowniki termiczne (małe główki na rozdzielaczu) otwierają się minutami. Dla takich stref „Czas na
+otwarcie zaworu” (Zaawansowane, „Inne powody grzania”) może wymagać dłuższej wartości niż domyślne 3
+minuty. Za krótki: kocioł może ruszyć, zanim zawór się otworzy. Za długi: strefa, której przekaźnik
+włącza się tylko na krótko, nigdy się nie liczy. Przy siłownikach termicznych pomaga dłuższy cykl
+strefy w VT, bo każda faza „włączony” trwa wtedy dłużej. Dla szybkiego zaworu z napędem lepszy jest
+krótszy czas. Przy zerze strefa liczy się od razu, gdy jej zawór się otworzy albo przekaźnik włączy.
+
+Strefa z przekaźnikiem na krótkim cyklu VT wymaga uwagi. Domyślny cykl VT jest krótki, więc przekaźnik
+może nigdy nie być włączony przez cały ten czas, a strefa nigdy wtedy nie uruchomi kotła i może
+pozostać chłodna. Taki jest sens tej reguły: strefa z zamkniętym zaworem nie odbierze ciepła, więc
+jest zgłaszana, a kocioł dla niej nie grzeje. Rozwiązanie jest w VT: dla ogrzewania gazowego lub
+olejowego poradnik VT zaleca cykl 30–60 minut.
+Strefa reaguje wtedy wolniej. Żeby naprawa zniknęła, jedna faza „włączony” musi trwać
+około dwa razy dłużej niż czas na otwarcie zaworu, więc strefa, która potrzebuje mało ciepła, może
+wymagać dłuższego z tych cykli.
+
+**Dwa opóźnienia się sumują.** VT ma własne opóźnienie przed startem kotła (opóźnienie aktywacji w
+konfiguracji centralnej). Dochodzi ono do czasu wtyczki, a faza „włączony” musi przetrwać oba razem.
+Wtyczka sama czeka na zawory, więc opóźnienie w VT możesz ustawić na 0. Wtedy, gdy wtyczka nie działa,
+VT uruchamia kocioł bez opóźnienia. Naprawa podaje obie wartości.
+
+Jeśli strefa prosi o ciepło, ale nie jest otwarta dość długo, sprawdź też próg otwarcia jej zaworu
+w VT. Naprawa „Strefa ... prosi o ciepło, ale jej zawór lub przekaźnik działa za krótko” wskazuje
+oba.
+
+Jeszcze kilka rzeczy do wiedzy: przekaźnik, który nie jest jeszcze załadowany przy starcie Home
+Assistanta, jest odczytywany jako zamknięty, więc jego strefa czeka swoje 3 minuty od jego
+włączenia. Zawór albo sterowany klimatyzator, który nie jest jeszcze załadowany, ma stan nieznany, a
+jego strefa nie liczy się, dopóki VT go nie zgłosi. Jeden
+termostat z dwiema głowicami, z których jedną wyłączono ręcznie, zostawiając jej zawór
+otwarty, może liczyć się jako otwarty.
+
+### 4.4 Po restarcie
+
+Nic nie jest pamiętane: liczą się tylko świeże odczyty. Na starcie nikt nie
+prosi. Każda strefa liczy się, gdy tylko poda świeże dane, bez czekania na inne. Przy pierwszym
+odczycie strefy zawór, który jest już otwarty, liczy się jako otwarty od razu. Zawór, który
+otworzy się dopiero potem, liczy się jak zawsze po swoich 3 minutach. Ceną jest od czasu do czasu jeden dodatkowy start kotła, z około 3 minutami pracy, zanim
+woda zdąży popłynąć. Po przeładowaniu VT kocioł staje na około 3 minuty, aż zawory znów będą się
+liczyć jako otwarte. Po restarcie strefa, której tylko trochę brakuje, może poczekać z prośbą
+dłużej niż zwykle.
+
+### 4.5 W VTherm Dashboard
+
+Jeśli używasz VTherm Dashboard (wersja 0.5.2 lub nowsza, poniżej 1.0), wtyczka dodaje do niego swoje
+kafelki i własną zakładkę. Dashboard jest opcjonalny: ogrzewanie nigdy od niego nie zależy. To, co
+wtyczka w nim dodaje, tylko pokazuje; niczego nie zmienia.
+
+**Na stronie przeglądu dashboardu**
+
+- **Kafelek domu** mówi, czy ciepło jest potrzebne i dlaczego; czy kocioł jest włączony, wyłączony albo
+  niegotowy i jak długo może trwać jego start; ile jest głosów i od ilu kocioł rusza; oraz strefy:
+  które się liczą, które proszą, ale jeszcze się nie liczą, i których nie da się odczytać. Na górze
+  stoją otwarte naprawy wtyczki, każda z odnośnikiem do Napraw.
+- **Kafelek „Strefy”** zajmuje miejsce kafelka „Termostaty” z dashboardu. Liczy strefy z całym głosem,
+  z połową głosu i bez głosu oraz te wyłączone lub niedostępne. Pod nimi wymienia alerty: strefę w
+  trybie bezpieczeństwa, awarię grzania, niedostępne urządzenie. Wybranie alertu otwiera termostat.
+
+**Na każdym termostacie** jeden kafelek mówi, czy ta strefa prosi o ciepło i dlaczego: jak mocno grzeje,
+ile brakuje jej do nastawy i od jakiej wartości prosi.
+
+**Zakładka „Fine-Grained Demand”** ma stronę „Podgląd”: odpowiedź teraz, wskaźnik głosów z miejscem, od
+którego rusza kocioł, wykres ostatnich 24 godzin (głosy, każda strefa, wezwanie kotła przez wtyczkę i
+moc, gdy jest używana) oraz listę stref z powodem każdej. Wykres pokazuje wezwanie, nie płomień.
+
+Kafelki **zastępują** trzy kafelki kotła z VT (kocioł, moc kotła i kafelek kotła na termostacie),
+dopóki wtyczka jest skonfigurowana. Gdy decydują progi VT, kafelek domu mówi o tym i je podaje.
+Kafelki VT wracają, gdy wtyczka zostanie usunięta, a strona załadowana na nowo.
+
+<a id="link-with-vt"></a>
+
+## 5. Połączenie z Versatile Thermostat
+
+Wtyczka czyta strefy VT i odpowiada na pytanie VT o kocioł. Wszystkie polecenia wysyła VT.
+
+**Co wtyczka czyta.** Dla każdego termostatu, który liczy kocioł centralny VT: jego tryb,
+temperaturę, nastawę, zapotrzebowanie, to, czy jego zawór lub przekaźnik jest otwarty, i jego moc.
+Czyta to przez interfejs wtyczek VT, a nie z encji.
+
+**Co wtyczka daje.** Jedną odpowiedź, grzać albo nie grzać, gdy VT pyta. Po każdym sprawdzeniu
+prosi VT, by zdecydował jeszcze raz, jeśli ostatnie polecenie VT różni się od odpowiedzi.
+
+**Co wtyczka zapisuje.** Do kotła nic. Do VT tylko jedno: liczbę aktywnych urządzeń, ustawianą na
+jeden, gdy potwierdzisz to w naprawie ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
+
+**Automatyzacje, które zmieniają próg VT**, nie sterują już kotłem, dopóki wtyczka działa.
+Sterują nim znów, gdy decydują progi VT.
+
+**Podtrzymanie VT** (keep-alive: opóźnienie w konfiguracji kotła centralnego VT, po którym VT
+powtarza polecenie dla kotła) zostaje po stronie VT i działa dalej. Jeśli wezwanie do grzania
+mówi „Grzać”, a kocioł zostaje wyłączony, zajrzyj do dziennika VT, do polecenia i do
+podtrzymania.
+
+**Opóźnienie aktywacji VT** (w konfiguracji centralnej VT) dochodzi do własnego czasu wtyczki na
+otwarcie zaworu ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
+
+**Czego wtyczka nie widzi.** Przełącznika, który zawodzi w trakcie działania, kotła, który nie
+reaguje, kotła przełączonego ręcznie, startu wstrzymanego gdzie indziej. Nie ma naprawy dla kotła, który nie poszedł za poleceniem: VT zapisuje w dzienniku, co
+robi ze swoimi poleceniami. Jedyny przypadek, o którym wtyczka mówi, to wyłączenie kotła
+centralnego VT, gdy kocioł pracował („Kocioł mógł zostać włączony”).
+
+**Pompy ciepła.** W trybie „tylko chłodzenie” wtyczka mówi „nie grzać”, więc pompa ciepła
+przełączana jako kocioł centralny VT nie dostaje wezwania do chłodzenia.
+
+<a id="safety"></a>
+
+## 6. Bezpieczeństwo: kto kiedy decyduje
+
+**Wtyczka decyduje**, dopóki działa: oceniła dom w ciągu ostatnich 2 minut. Jej odpowiedź, grzać
+albo nie grzać, jest tym, co VT dostaje, gdy pyta. Polecenia wysyła VT.
+
+**Własne progi VT decydują** (liczba aktywnych urządzeń i moc), gdy wtyczka nie działa:
+
+- jest wyłączona, usunięta albo przeładowywana, albo Home Assistant się zatrzymuje;
+- VT nie umie jej zapytać (starszy VT) albo inna wtyczka zajmuje jedyne miejsce VT na decydenta;
+- nie może odczytać stref VT albo jej ostatnie sprawdzenia się nie powiodły, a jej ostatnia
+  odpowiedź jest starsza niż 2 minuty. Po takiej przerwie odpowiada znów, gdy jej sprawdzenia
+  przechodzą bez przerwy przez 3 minuty.
+
+Milczące czujniki to nie awaria: strefa bez świeżych danych nie prosi, a gdy żadnej strefy nie da
+się odczytać, odpowiedź brzmi „nie grzać”. Jeśli każdy czujnik milczy dłużej niż zwłoka trybu
+bezpiecznego VT, kocioł nie jest wzywany tak długo, jak to trwa. VT lekko otwiera wtedy
+zawory, ale bez kotła to niczego nie ogrzeje. Pamiętaj o tym tam, gdzie do domu może dojść mróz.
+
+**Dlaczego progi VT nie powinny być oba wyłączone.** To jedyne ogrzewanie, jakie jest, gdy wtyczka
+nie działa, także po jej wyłączeniu lub usunięciu. Oba wyłączone to brak grzania w ogóle. Naprawa
+„Oba progi Versatile Thermostat są wyłączone” może to naprawić: po potwierdzeniu wtyczka ustawia liczbę
+aktywnych urządzeń na jeden i sprawdza, czy VT to przyjął. Nigdy nie rusza progu, który jest już
+włączony, a gdy nie może odczytać progów, niczego nie zmienia i mówi o tym. To jedyny zapis
+wtyczki do VT. Możesz też sam ustawić próg w VT.
+
+<a id="repairs"></a>
+
+## 7. Naprawy
+
+Gdy coś wymaga Twojej uwagi, wtyczka zgłasza naprawę w Naprawach Home Assistanta. Większość
+napraw pojawia się dopiero wtedy, gdy ich przyczyna trwa już jakiś czas, więc krótkie zakłócenie
+niczego nie zgłosi: po 15 minutach te o VT, po 5 minutach „Kocioł mógł zostać włączony”, po
+godzinie te o strefie, której danych nie da się użyć. Od razu pojawiają się: VT, który nie umie
+zapytać wtyczki, inna wtyczka na jej miejscu i „Części ustawień nie dało się użyć”. Naprawa znika
+sama, gdy przyczyna ustąpi; „Strefa ... ciągle prosi o ciepło” możesz też zamknąć sam
+([7.1](#71-strefa-która-ciągle-prosi)). Naprawy strefy
+czekają, dopóki brakuje VT albo nie pozwala on wtyczce odczytać swoich stref, a także gdy ostatnie
+sprawdzenie samej wtyczki się nie powiodło, bo wtedy każda strefa wyglądałaby na zepsutą z tej
+samej przyczyny.
+
+**Versatile Thermostat**
+
+- „Nie znaleziono Versatile Thermostat”: VT nie jest załadowany. Zainstaluj go lub włącz.
+- „Versatile Thermostat nie pozwala wtyczce odczytać swoich stref”: ta wersja VT nie przyjmuje
+  połączenia wtyczki. Zaktualizuj VT i przeładuj go.
+- „Versatile Thermostat nie słucha wtyczki”: ten VT nie umie zapytać wtyczki o kocioł (żadne
+  wydanie do 13.0.2 nie umie) albo ją odrzucił. Decydują progi VT. Zaktualizuj VT; wtyczka od razu
+  zacznie decydować, gdy będzie mogła.
+- „O kotle decyduje już inna wtyczka”: VT ma jedno miejsce na decydenta, a zajmuje je inna
+  wtyczka. Zostaw jedną, potem uruchom tę wtyczkę ponownie.
+- „Kocioł mógł zostać włączony”: kocioł centralny został wyłączony w VT, gdy kocioł pracował. Teraz
+  nic go nie wyłączy: wyłącz go ręcznie. Naprawa znika, gdy kocioł centralny jest znów włączony
+  albo gdy Home Assistant się zrestartuje.
+- „Kocioł centralny Versatile Thermostat nie współpracuje z wtyczką”: VT nie pyta wtyczki albo nie
+  może przełączać kotła. Sprawdź, czy kocioł centralny ma obie komendy i czy żadna z jego encji nie
+  jest wyłączona, potem przeładuj VT.
+- „Versatile Thermostat nie ma zwłoki trybu bezpiecznego”: wtyczka nie wie, kiedy przestać ufać
+  temperaturze stref, które wymienia, i przyjmuje 60 minut. Wpisz zwłokę trybu bezpiecznego w
+  ustawieniach zaawansowanych VT, centralnych albo strefy.
+- „Opóźnienia startu kotła się sumują”: opóźnienie aktywacji w VT i czas wtyczki na otwarcie zaworu są
+  oba większe od zera ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)). Ustaw opóźnienie w
+  VT na 0 albo zignoruj naprawę, jeśli chcesz obu.
+- „Oba progi Versatile Thermostat są wyłączone”: patrz [Bezpieczeństwo](#6-bezpieczeństwo-kto-kiedy-decyduje). Otwórz
+  naprawę i potwierdź „Ustaw liczbę aktywnych urządzeń”: liczba będzie wtedy równa jeden.
+- „Kocioł centralny Versatile Thermostat nie liczy żadnej strefy”: zaznacz kocioł centralny w
+  termostatach, które grzeją z kotła.
+
+**Strefy** (nazwa strefy jest w tytule)
+
+- „Nie można dotrzeć do strefy ...”: przeładuj VT; napraw wpis samego termostatu, jeśli pokazuje
+  błąd.
+- „Strefa ... nie jest gotowa”: VT od dawna nie zgłosił jej gotowości, często to niedostępne
+  urządzenie. Sprawdź jej urządzenia.
+- „Strefa ...: jej dane są za stare albo nieznane”: sprawdź jej czujnik temperatury, jej stan w VT i to,
+  czy zwłoka trybu bezpiecznego w VT nie jest krótsza niż przerwy między odczytami czujnika.
+- „Strefa ... jest w trybie bezpieczeństwa Versatile Thermostat”: VT nie ufa danym strefy. Strefa
+  wraca, gdy VT wyjdzie z trybu bezpieczeństwa.
+
+Dopóki trwa któraś z tych czterech, wtyczka pomija strefę w wezwaniu kotła.
+
+- „Strefa ... ciągle prosi o ciepło”: patrz [7.1](#71-strefa-która-ciągle-prosi).
+- „Strefa ... prosi o ciepło, ale jej zawór lub przekaźnik działa za krótko”: strefa prosi od dawna, ale
+  jej zawór lub przekaźnik nigdy nie był otwarty na tyle długo, by kocioł ją ogrzał. Przy przekaźniku
+  wydłuż cykl strefy w VT albo sprawdź „Czas na otwarcie zaworu”
+  ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)). Przy zaworze sprawdź jego próg
+  otwarcia w VT. Naprawa znika, gdy strefa pozostanie otwarta dość długo bez przerwy (około dwa razy
+  tyle, ile ten czas) albo znów będzie blisko nastawy.
+- „Strefa ... nigdy nie może poprosić o ciepło”: jej temperatura lub nastawa jest nieznana, a
+  żadna włączona reguła nie sprawi, że poprosi. Sprawdź jej czujnik i nastawę w VT.
+
+**Wtyczka**
+
+- „Części ustawień nie dało się użyć”: zapisane ustawienia, których nie dało się użyć, wróciły do
+  domyślnych. Otwórz opcje; „Zapisz i zakończ” zapisuje wartości domyślne i naprawa znika.
+
+### 7.1 Strefa, która ciągle prosi
+
+Ta naprawa mówi, że strefa ciągle prosi o więcej ciepła, niż dostaje: jej regulator chciał pełnej mocy
+przez ponad 70 % czasu pracy strefy, po co najmniej 40 godzinach pracy. Możliwe przyczyny: nastawa za
+wysoka dla strefy, za mały grzejnik, zawór, który się nie otwiera (zablokowany w pozycji zamkniętej,
+uszkodzony siłownik), czujnik w zimnym lub przewiewnym miejscu. Decyzja wtyczki się nie zmienia.
+
+Gdy usuniesz przyczynę, otwórz naprawę i potwierdź: wtyczka zacznie liczyć czas strefy od zera. Naprawa
+znika też sama: godzinę po spadku tego udziału, a od razu, gdy wyłączysz przełącznik strefy, bo taka
+strefa nie jest w ten sposób oceniana.
+
+<a id="state-diagram"></a>
+
+## 8. Diagram stanów sterowania
+
+Diagram pokazuje, kto decyduje o kotle i co przenosi decyzję z jednego na drugie.
+
+```mermaid
+stateDiagram-v2
+    state "Decydują własne progi VT" as Thresholds
+    state "Decyduje wtyczka" as Plugin {
+        state "Nie grzać" as Idle
+        state "Grzać" as Heat
+        [*] --> Idle
+        Idle --> Heat: głosy otwartych stref sięgają progu startu albo sięga go ich moc
+        Heat --> Idle: żadna otwarta strefa nie prosi albo żadnej nie da się odczytać
+    }
+
+    [*] --> Thresholds
+    Thresholds --> Plugin: VT pyta wtyczkę, a ona ma świeżą odpowiedź
+    Plugin --> Thresholds: ostatnie udane sprawdzenie jest starsze niż 2 minuty
+    Plugin --> Thresholds: wtyczka jest wyłączona, usunięta albo przeładowywana
+```
+
+Uwagi do diagramu:
+
+- Gdy jej miejsce zajmuje inna wtyczka albo VT nie umie zapytać, progi decydują cały czas.
+- Po przerwie dłuższej niż 2 minuty wtyczka odpowiada znów, gdy jej sprawdzenia przechodzą bez
+  przerwy przez 3 minuty. Pierwsze sprawdzenie po starcie odpowiada od razu.
+- „Grzać” i „Nie grzać” to odpowiedź wtyczki, a nie płomień: polecenie wysyła VT, a własne
+  sterowanie kotła może je wstrzymać.
+
+<a id="entities"></a>
+
+## 9. Encje
+
+Wtyczka tworzy jedno urządzenie, o nazwie wtyczki. Jej czujniki są zapisywane po każdym
+sprawdzeniu, więc są niedostępne do pierwszego sprawdzenia i po zatrzymaniu wtyczki. Wezwanie do
+grzania i czujniki tylko pokazują; żaden z nich nie jest poleceniem. Jedyne encje, które możesz
+zmieniać, to przełączniki. Gdy ostatnie sprawdzenie wtyczki się nie powiodło, jej odpowiedź
+obowiązuje najwyżej 2 minuty. „Dlaczego” przy wezwaniu do grzania pokazuje „Ostatnie sprawdzenie
+wtyczki nie powiodło się”, zgodność pokazuje „Nie porównano”, a czujniki próśb stref są nieznane i
+mają puste wszystkie atrybuty. Przełączniki pozostają dostępne.
+
+Poniższe identyfikatory to te, które Home Assistant wygenerowałby z polskich nazw dla wpisu
+wtyczki i strefy o nazwie „Salon”. Sprawdź identyfikatory w swoim Home Assistancie.
+
+**Wezwanie do grzania** (`binary_sensor.vtherm_fine_grained_demand_wezwanie_do_grzania`). Odpowiedź
+wtyczki dla VT: „Grzać” albo „Nie grzać”. Pokazuje stan nieznany, gdy wtyczka nie ma odpowiedzi,
+której można zaufać, i wtedy decydują progi VT. To jest to, co VT dostaje, gdy pyta; nie sygnał dla
+Twoich automatyzacji, by według niego przełączały kocioł. Gdy „Sterowanie” mówi, że VT nie umie
+zapytać wtyczki albo że decyduje inna, pokazuje tylko to, co wtyczka by odpowiedziała. Atrybuty mówią,
+dlaczego:
+
+- „Odpowiedź wtyczki”: „Grzać”, „Nie grzać” albo „Decydują progi Versatile Thermostat”.
+- „Dlaczego”: powód, słowami. Na przykład „Strefy proszą o ciepło”, „Strefy proszą o ciepło, ale za
+  słabo, by wezwać kocioł”, „Strefy proszą o ciepło, ale żadna, która może wzywać kocioł, nie jest
+  otwarta albo jest otwarta zbyt krótko”, „Proszą tylko strefy, które teraz nie mogą same wzywać
+  kotła”, „Żadna strefa nie prosi o ciepło”.
+- „Sterowanie”: czy VT idzie za wtyczką: „Versatile Thermostat pyta wtyczkę”, „Czekanie, aż
+  Versatile Thermostat zapyta wtyczkę”, „Ten Versatile Thermostat nie umie zapytać wtyczki”, „W
+  Versatile Thermostat decyduje inna wtyczka” albo „Kocioł centralny w Versatile Thermostat nie
+  jest ustawiony dla wtyczki”.
+- „Co mówią progi Versatile Thermostat” („Grzać” albo „Nie grzać”) i „Komenda kotła przed ostatnim
+  pytaniem Versatile Thermostat” („Włączony” albo „Wyłączony”), oba takie, jakie były przy ostatnim
+  pytaniu VT.
+- „Suma głosów stref” i „Kryterium mocy” („Włączone”, „Wyłączone”, „Nieużywane”).
+- Strefy: „Strefy proszące o ciepło (otwarte)” z regułą i głosem każdej, „Strefy proszące o
+  ciepło, ale nieotwarte”, „Strefy proszące o ciepło, które teraz nie mogą same wzywać kotła”,
+  „Strefy, których nie da się odczytać” i „Strefy brane pod uwagę”.
+
+**Zgodność z regułą Versatile Thermostat**
+(`sensor.vtherm_fine_grained_demand_zgodnosc_z_regula_versatile_thermostat`). Odpowiedź wtyczki
+obok tego, co mówią progi VT, porównywana tylko tam, gdzie VT pyta: „Zgodne”, „Reguła Versatile
+Thermostat mówi grzać, wtyczka nie”, „Wtyczka mówi grzać, reguła Versatile Thermostat nie” albo
+„Nie porównano”. Atrybut „Od” mówi, od kiedy.
+
+**Dwa liczniki minut.**
+
+- „Czas, gdy reguła Versatile Thermostat mówiła grzać, a wtyczka nie”: minuty, przez które progi
+  VT mówiły grzać, a wtyczka nie. To oszczędność, jaką wtyczka przynosi.
+- „Czas, gdy wtyczka mówiła grzać, a reguła Versatile Thermostat nie”: minuty, przez które wtyczka
+  mówiła grzać, a progi VT nie. To ciepło, na które strefa musiałaby inaczej czekać.
+
+Oba zachowują sumę po restartach. Każdy ma atrybuty „Liczba przypadków” i „Liczone od”. Jak je
+czytać:
+
+- VT działa na końcach cykli swoich stref. Kilka minut przy każdej
+  zmianie to więc kwestia czasu, nie błędna decyzja. Czytaj minuty razem z liczbą przypadków: dużo
+  krótkich przypadków po kilka minut to kwestia czasu; kilka długich przypadków to prawdziwe
+  różnice.
+- Strefa wyłączona swoim przełącznikiem powoduje wzrost pierwszego licznika tam, gdzie progi VT
+  nadal ją liczą.
+- Restart Home Assistanta albo wtyczki zachowuje sumy. Awaria albo zanik prądu może skasować
+  ostatnie 10 minut. Opóźnienie aktywacji VT nie jest liczone.
+
+**Jeden czujnik prośby na strefę** (`sensor.vtherm_fine_grained_demand_prosba_strefy_salon`), o
+nazwie „Prośba strefy Salon”. Jego stan to „Brak”, „Częściowa” (pół głosu), „Pełna” (cały głos) albo „Pominięta (strefa
+wyłączona lub otwarte okno)”. Jest nieznany, gdy strefy nie da się odczytać. Strefa dostaje swój
+czujnik prośby, gdy kocioł centralny VT zaczyna ją liczyć. Gdy VT przestaje ją liczyć, jej
+czujnik znika, a wraca, z tym samym identyfikatorem, gdy strefa jest znów liczona. Atrybuty mówią,
+dlaczego: „Reguła” (która reguła kazała jej prosić, także „Bardzo zimna: prosi, aż się
+dogrzeje”), „Udział w wezwaniu kotła” (na przykład „Liczona”, „Prosi o ciepło, zawór dopiero się
+otworzył: policzy się po krótkiej chwili”, „Prosi o ciepło, ale jest zamknięta” albo „Prosi o
+ciepło, ale teraz nie może sama wzywać kotła…”), „Wstrzymana, bo”, „Problem”, „Może sama
+uruchomić kocioł”, „Może wzywać kocioł (jej przełącznik)”, „Naprawdę otwarta”, „Zapotrzebowanie
+(%)”, „Niedogrzanie” z „Jednostka niedogrzania” (°C albo °F, jak w Twoim Home Assistancie), „Czeka od”, „Udział czasu z pełnym zapotrzebowaniem (%)”, „Prosi o
+ciepło niemal bez przerwy” i „Nigdy nie wezwie kotła”. Czujniki stref to encje diagnostyczne.
+Strefa przemianowana w VT zachowuje nazwę swojego czujnika, dopóki wtyczka się nie przeładuje;
+encję można też przemianować ręcznie.
+
+**Jeden przełącznik na strefę** (`switch.vtherm_fine_grained_demand_strefa_salon_moze_wzywac_kociol`),
+o nazwie „Strefa Salon może wzywać kocioł”. Opisuje go [4.2](#42-przełącznik-każdej-strefy). To encja
+konfiguracyjna, domyślnie włączona.
+
+Karta ze zmianą na dobę jest wśród [przykładów](#13-przykłady-automatyzacji).
+
+<a id="data-updates"></a>
+
+## 10. Jak często odświeżają się dane
+
+- Wtyczka sprawdza każdą strefę co **30 s** i około **5 s** po zmianie termostatu albo po końcu cyklu
+  VT.
+- Przełącznik strefy jest oceniany **1 s** po przestawieniu, razem z innymi przestawionymi w tym
+  czasie.
+- Każda encja jest zapisywana po każdym sprawdzeniu. To, co wtyczka pokazuje w VTherm
+  Dashboard, odświeża się co **30 s**, a jego wykres 24 godzin co **5 minut**.
+- Odpowiedź jest ważna **2 minuty**. Bez nowszej decydują progi VT ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
+- Temperatura strefy jest za stara, gdy przekroczy jej zwłokę trybu bezpiecznego w VT
+  ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)).
+
+<a id="what-stays-local"></a>
+
+## 11. Co zostaje lokalnie
+
+Wszystko. Wtyczka nie łączy się z żadną usługą w chmurze i niczego nie wysyła poza Home Assistanta.
+Przechowuje tylko swoje ustawienia, sumy liczników minut i kontroli oraz ostatnie 24 godziny dla wykresu
+w dashboardzie, we własnym magazynie Home Assistanta, a jej encje trafiają do rejestratora Home Assistanta jak każde inne. Pobrana diagnostyka
+nie zawiera nazw stref ani identyfikatorów encji ([14](#14-rozwiązywanie-problemów)).
+
+<a id="options-and-risks"></a>
+
+## 12. Opcje i ryzyko
+
+Każda opcja ma ostrożną wartość domyślną. Formularz mówi, co ona robi i czym grozi zła wartość.
+
+Wtyczka ma jeden wpis dla całego domu. Dodawanie zaczyna się od „Ogólne”, a potem pokazuje menu; jej
+opcje pokazują to samo menu. Na górze menu wymienia, co wtyczka znajduje w VT: że VT jest znaleziony,
+jego kocioł centralny, czy VT pyta wtyczkę, jego progi i liczone strefy.
+
+- **Przy dodawaniu** przejdź przez każdą część; po potwierdzeniu wraca ona do menu. Ostatni wiersz to
+  „Konfiguracja niekompletna”, dopóki nie potwierdzisz wszystkich części, potem „Utwórz”. W opcjach
+  ostatni wiersz to zawsze „Zapisz i zakończ”.
+- Nic nie jest zapisywane, dopóki nie wybierzesz tego ostatniego wiersza. Zamknięcie okna porzuca
+  zmiany.
+- Zapisane ustawienia działają od razu. Nic się nie restartuje, a zapis nie wyłącza kotła.
+- Zapisywane są tylko wartości, które zmienisz. Pozostałe idą za domyślnymi wtyczki.
+- Temperatury są w jednostce Twojego Home Assistanta, °C albo °F.
+- Wiersze, które wtyczka sama pisze w menu (co znalazła, co zostało do potwierdzenia), są w języku
+  systemowym Home Assistanta.
+
+### 12.1 Ogólne
+
+**„Poziom szczegółowości”**: „Prosty” pokazuje najważniejsze ustawienia, „Zaawansowany” wszystkie.
+Zmienia tylko to, co widzisz, nigdy sposób, w jaki wtyczka decyduje. Jeśli zmienisz ustawienia
+zaawansowane i wrócisz do poziomu „Prosty”, działają dalej, choć ukryte; menu pokazuje wtedy „Ogólne
+(działają ukryte ustawienia zaawansowane)”. **„Przywróć ustawienia zaawansowane do domyślnych”** cofa je
+wszystkie, także wartości mocy i strefy zaznaczone w „Małe strefy”. Ryzyko: Twoje zmiany w nich
+przepadają.
+
+### 12.2 Kiedy grzać
+
+| Ustawienie | Co robi | Czym grozi zła wartość |
+|---|---|---|
+| „O ile strefa może być poniżej nastawy” | Od takiej różnicy wtyczka zaczyna liczyć czas | Za mała: kocioł często rusza. Za duża: strefa pozostaje chłodna |
+| „Jak długo czekać, zanim wezwie kocioł” | Tyle minut strefa może być za zimna, potem prosi | Za krótko: więcej startów. Za długo: strefa czeka w chłodzie |
+| „Uznaj nastawę za osiągniętą, gdy brakuje mniej niż” (poziom zaawansowany) | Kiedy strefa, która prosi, przestaje; 0 znaczy dokładnie na nastawie | Za mała: kocioł może pracować dłużej. Za duża: strefy kończą trochę chłodne |
+
+Pierwsze dwa działają razem. Strefa, której brakuje 2 °C lub więcej, czeka tylko 2 minuty. Jeśli
+wykrywanie okna w VT przeoczy otwarte okno, spadająca temperatura sprawi, że strefa poprosi jak każda
+zimna strefa, więc zostaw wykrywanie okna w VT włączone.
+
+### 12.3 Zaawansowane
+
+Zwykle nie trzeba tu nic zmieniać. Ta część jest widoczna na poziomie „Zaawansowany” i ma trzy strony.
+„Wstecz” wraca do menu głównego.
+
+**„Inne powody grzania”**
+
+| Ustawienie | Co robi | Czym grozi zła wartość |
+|---|---|---|
+| „Reaguj na prośbę regulatora” oraz „Proś od” i „Przestań poniżej” | Strefa, której regulator chce prawie pełnej mocy, prosi od razu | Wyłączone: strefa prosi dopiero, gdy jest za zimna, więc może być chłodniejsza. Niskie „Proś od”: kocioł rusza też dla prawie ciepłych stref |
+| „Licz też słabe, stałe grzanie” i jego dwie granice | Strefa, która grzeje słabo, ale stale, ma pół głosu | Włączone: kocioł rusza częściej |
+| „Licz trochę zimne strefy” i „Trochę zimna od” | Strefa, której brakuje niewiele, ma pół głosu | Wyłączone: taka strefa nie ma głosu, dopóki nie stanie się zimna według „Kiedy grzać” |
+| „Moc”: „Uruchom od” i „Moc: przestań poniżej” | Kocioł rusza też, gdy otwarte, zimne strefy razem potrzebują tyle mocy; puste znaczy wyłączone | Za nisko: kocioł rusza dla małych obciążeń. Puste zatrzymanie to 70 % startu |
+| „Moc”: dwie granice, kiedy moc strefy się liczy | Pomijają moc stref, które są ciepłe | 0 lub mniej: ciepłe strefy też się liczą |
+| „Jak długo zmiana mocy musi trwać” | Krótsze zmiany mocy są pomijane | Za krótko: szybkie starty i zatrzymania. Za długo: wolna reakcja |
+| „Czas na otwarcie zaworu” | Strefa liczy się dopiero, gdy jej zawór jest otwarty albo przekaźnik włączony przez tyle czasu | Za krótko: kocioł rusza, zanim woda może płynąć. Za długo: strefa z przekaźnikiem może nigdy nie uruchomić kotła ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)) |
+| „Jak długo zmiana temperatury musi trwać” | Krótsze zmiany temperatury są pomijane | Za krótko: więcej startów. Za długo: wolna reakcja |
+
+**„Ile głosów uruchamia kocioł”**
+
+| Ustawienie | Co robi | Czym grozi zła wartość |
+|---|---|---|
+| „Uruchom kocioł od” | Od tylu głosów kocioł rusza; 1 znaczy, że wystarczy jedna zimna strefa | **Więcej niż 1: jedna zimna strefa może w ogóle nie dostać ciepła, nawet bardzo zimna.** Powyżej 2 nawet strefa z „Małe strefy” |
+| „Grzej dalej powyżej” | Kocioł grzeje, dopóki głosów jest więcej; 0 znaczy, że dopóki prosi choć jedna strefa, która się liczy | Więcej niż 0: kocioł staje, gdy jakaś strefa jeszcze prosi |
+
+**„Małe strefy”**
+
+„Strefy z podwójnym głosem” to te, które zaznaczysz. Gdy kocioł rusza dopiero od 2 głosów, zaznaczona
+zimna strefa uruchamia go sama. Gdy rusza od 1 głosu, zmienia się niewiele: zaznaczona strefa uruchamia
+go trochę wcześniej, już gdy jest trochę zimna. Zaznaczenie nie działa, gdy przełącznik strefy jest
+wyłączony ([4.2](#42-przełącznik-każdej-strefy)). Zaznaczaj oszczędnie. Ryzyko: więcej krótkich startów
+kotła.
+
+<a id="automation-examples"></a>
+
+## 13. Przykłady automatyzacji
+
+### 13.1 Pokój gościnny, który wzywa tylko przy gościach
+
+Strefa „Gościnny” to pokój gościnny, który ma wzywać kocioł tylko wtedy, gdy są goście. Pomocnik
+„goście” (przełącznik logiczny, input boolean) mówi o tym wtyczce. Zamień identyfikatory na te z
+Twojego Home Assistanta.
+
+```yaml
+automation:
+  - alias: Gościnny może wzywać kocioł, gdy są goście
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.goscie
+        to: "on"
+    actions:
+      - action: switch.turn_on
+        target:
+          entity_id: switch.vtherm_fine_grained_demand_strefa_goscinny_moze_wzywac_kociol
+  - alias: Gościnny nie może wzywać kotła, gdy gości nie ma
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.goscie
+        to: "off"
+    actions:
+      - action: switch.turn_off
+        target:
+          entity_id: switch.vtherm_fine_grained_demand_strefa_goscinny_moze_wzywac_kociol
+```
+
+Żeby przekazać ze strefy Gościnny do strefy Salon, wywołaj obie usługi jedną zaraz po drugiej w
+jednym skrypcie (Gościnny wyłączony, Salon włączony): wtyczka ocenia obie zmiany razem, sekundę po
+pierwszej.
+
+### 13.2 Karta z tym, co wtyczka zmieniła
+
+Liczniki minut zasilają długoterminowe statystyki Home Assistanta. Ta karta
+pokazuje zmianę na dobę. Zamień identyfikatory na te z Twojego Home Assistanta.
+
+```yaml
+type: statistics-graph
+title: Co wtyczka zmieniła
+chart_type: bar
+period: day
+days_to_show: 14
+stat_types:
+  - change
+entities:
+  - sensor.vtherm_fine_grained_demand_czas_gdy_regula_versatile_thermostat_mowila_grzac_a_wtyczka_nie
+  - sensor.vtherm_fine_grained_demand_czas_gdy_wtyczka_mowila_grzac_a_regula_versatile_thermostat_nie
+```
+
+<a id="troubleshooting"></a>
+
+## 14. Rozwiązywanie problemów
+
+- **Kocioł nie idzie za wtyczką.** Spójrz na atrybut „Sterowanie” wezwania do grzania
+  ([9](#9-encje)). „Ten Versatile Thermostat nie umie zapytać wtyczki” znaczy, że decydują własne
+  progi VT, dokładnie tak jak bez wtyczki; żadne wydanie do 13.0.2 nie umie zapytać. Wtyczka nadal
+  wylicza odpowiedź i ją pokazuje. Zaktualizuj VT: gdy będzie umiał zapytać, wtyczka od razu zacznie
+  decydować. „W Versatile Thermostat decyduje inna
+  wtyczka”: zostaw jedną z nich.
+- **Wezwanie mówi „Grzać”, a kocioł stoi.** VT wysyła polecenie po swoim opóźnieniu aktywacji. Potem
+  zajrzyj do dziennika VT, do polecenia i do podtrzymania
+  ([5](#5-połączenie-z-versatile-thermostat)).
+- **Zimna strefa nie uruchamia kotła.** Powód podaje jej czujnik „Prośba strefy …”: „Reguła” mówi, na
+  co czeka, a „Udział w wezwaniu kotła”, czy się liczy. „Prosi o ciepło, ale jest zamknięta”: patrz
+  [wolne zawory](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia). Sprawdź też jej
+  przełącznik ([4.2](#42-przełącznik-każdej-strefy)).
+- **Kocioł rusza dla jednej małej strefy.** Każda strefa może to zrobić po swoim czekaniu. Wyłącz jej
+  przełącznik „Strefa … może wzywać kocioł” albo odznacz ją w kotle centralnym VT, jeśli nigdy nie ma
+  go uruchamiać.
+- **Wtyczka nie wymienia strefy.** Zaznacz kocioł centralny w tym termostacie, w VT.
+- **Moc nigdy nie uruchamia kotła.** Wpisz moc stref w VT ([1](#1-wymagania)).
+- **Jest otwarta naprawa.** Co znaczy każda i co zrobić, mówi rozdział [Naprawy](#7-naprawy).
+- **Dziennik.** Szczegółowe zapisy:
+
+  ```yaml
+  logger:
+    logs:
+      custom_components.vtherm_fine_grained_demand: debug
+  ```
+
+### 14.1 Diagnostyka
+
+Na stronie integracji „Pobierz diagnostykę” daje plik do zgłoszenia błędu. Zawiera wersje wtyczki,
+Home Assistanta i VT, ustawienia wtyczki, jej ostatnie sprawdzenie w całości, to, co VT dostaje od
+wtyczki i czy idzie za nią, zapisane sumy minut i stan jej napraw. Usuwa nazwy stref (mogą wskazywać
+osoby) i każdy identyfikator encji. Identyfikatory wpisów VT zostają: są losowe i pozwalają osobie,
+która utrzymuje wtyczkę, dopasować je do diagnostyki samego VT.
+
+<a id="known-limitations"></a>
+
+## 15. Znane ograniczenia
+
+- Gdy każdy czujnik temperatury milczy dłużej niż zwłoka trybu bezpiecznego VT, nie ma grzania;
+  pamiętaj o mrozie.
+- Zwłoka trybu bezpiecznego w VT krótsza niż przerwy między odczytami czujnika może sprawić, że jego
+  strefa nie poprosi.
+- Chłodzenie nie jest sterowane: w trybie „tylko chłodzenie” wtyczka mówi „nie grzać”.
+- Wtyczka nie widzi kotła, który nie poszedł za poleceniem VT.
+- Strefa przemianowana w VT zachowuje nazwę swojego czujnika, dopóki wtyczka się nie przeładuje.
+  Encję można przemianować ręcznie.
+- Wiersze menu, które wtyczka sama generuje (lista sprawdzeń i to, co jeszcze do zatwierdzenia),
+  idą za językiem systemowym Home Assistanta, nie Twoim.
+- Wykres w dashboardzie zaczyna się pusty, a awaria albo zanik prądu zostawia w nim przerwę.
+- Każde przeładowanie wtyczki zaczyna od nowa czas oczekiwania napraw.
+
+<a id="removal"></a>
+
+## 16. Usuwanie
+
+**Wyłączenie wtyczki to wyłącznik.** W tej chwili decydują progi VT, więc najpierw je sprawdź
+([6](#6-bezpieczeństwo-kto-kiedy-decyduje)). Usuń integrację na jej stronie w Home Assistancie. Jej
+urządzenie i encje znikają razem z nią. VT dalej działa na własnych progach, tak jak przed
+instalacją wtyczki.
+
+[vt]: https://github.com/jmcollin78/versatile_thermostat

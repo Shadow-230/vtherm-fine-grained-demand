@@ -1,8 +1,9 @@
 """Draw the VTherm Fine-Grained Demand mark: the icons and logos of the integration's ``brand/``
-folder, their SVG sources, the README banners and a preview sheet.
+folder, the icon's SVG, the README banners and a preview sheet.
 
-The mark: a flame of horizontal bars, cut by the decision line — below it the boiler heats
-(colour), above it it does not (grey). The owner chose it on 2026-12-14.
+The mark: a white house on a dark blue rounded square, four rooms, one red, one orange, two grey
+blue: some rooms need heat, others do not. The owner chose it on 2026-12-26. It is the same on the
+light and the dark theme, so there is one icon; the name beside it has its own colours for each.
 
 Usage: ``scripts/env.sh python scripts/brand.py <output folder>``; then copy the PNGs into
 ``custom_components/vtherm_fine_grained_demand/brand/`` and the banners and SVGs into
@@ -22,129 +23,95 @@ FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 SS = 4  # supersampling
 
 
-def _mix(a: str, b: str, f: float) -> str:
-    ca = [int(a[i : i + 2], 16) for i in (1, 3, 5)]
-    cb = [int(b[i : i + 2], 16) for i in (1, 3, 5)]
-    return "#" + "".join(f"{round(x + (y - x) * f):02X}" for x, y in zip(ca, cb, strict=True))
-
-
-# Eight shades below the line: amber at the top, through orange, to red at the bottom.
-FLAME = [_mix("#FDB022", "#F97316", i / 4) for i in range(4)] + [
-    _mix("#F97316", "#DC3F2B", i / 3) for i in range(4)
-]
+# The colours of the name, the tagline and the preview's ground; the mark has its own.
 THEMES = {
-    "light": {
-        "grey": "#8C95A6",
-        "line": "#1F2937",
-        "a": "#E8620F",
-        "b": "#2563EB",
-        "tag": "#4B5563",
-        "bg": "#F3F4F6",
-    },
-    "dark": {
-        "grey": "#B7BFCD",
-        "line": "#F9FAFB",
-        "a": "#FB8A2E",
-        "b": "#60A5FA",
-        "tag": "#C9CED8",
-        "bg": "#111827",
-    },
+    "light": {"a": "#E8620F", "b": "#2563EB", "tag": "#4B5563", "bg": "#F3F4F6"},
+    "dark": {"a": "#FB8A2E", "b": "#60A5FA", "tag": "#C9CED8", "bg": "#111827"},
 }
 
-# The mark in a 256-unit space: 11 bars, 13 high, every 19; centred on x = 128.
-H = 13
-# (y top, width, colour, x shift): the tip leans a little, as a flame does.
-BARS = [
-    (24, 22, "grey", 10),
-    (43, 40, "grey", 7),
-    (62, 58, "grey", 3),  # above the decision: no heat
-    (97, 72, 0, 0),
-    (116, 94, 1, 0),
-    (135, 112, 2, 0),
-    (154, 126, 3, 0),  # below it: heat
-    (173, 134, 4, 0),
-    (192, 130, 5, 0),
-    (211, 114, 6, 0),
-    (230, 84, 7, 0),
+# The mark, drawn on a square of 200 units and shown in a 256-unit space.
+UNIT = 256 / 200
+TILE = (10, 10, 190, 190)
+TILE_R, TILE_COLOUR = 44, "#1B3350"
+WALL, WALL_T = "#FFFFFF", 11
+# The walls: the roof's top, the right eave, then the two rounded corners at the floor.
+WALLS = "M100 42L160 90V150Q160 160 150 160H50Q40 160 40 150V90Z"
+ROOM_W, ROOM_H, ROOM_R = 32, 28, 7
+ROOMS = [  # (x, y, colour)
+    (64, 86, "#F03A2E"),
+    (104, 86, "#4C6C93"),
+    (64, 122, "#4C6C93"),
+    (104, 122, "#FF9A1F"),
 ]
-LINE_Y, LINE_T = 86, 9  # in the middle of the gap 75..97
-LINE_X0, LINE_X1 = 30, 204
-TRI = [(202, LINE_Y), (222, LINE_Y - 11), (222, LINE_Y + 11)]  # the marker, pointing at the flame
+BOX = tuple(v * UNIT for v in TILE)  # the mark's extent, trimmed
 
 
-def shapes(theme: dict[str, str]) -> list[tuple]:
-    out: list[tuple] = []
-    for y, w, c, shift in BARS:
-        color = theme["grey"] if c == "grey" else FLAME[c]
-        cx = 128 + shift
-        out.append(("rect", cx - w / 2, y, cx + w / 2, y + H, H / 2, color))
-    out.append(
-        (
-            "rect",
-            LINE_X0,
-            LINE_Y - LINE_T / 2,
-            LINE_X1,
-            LINE_Y + LINE_T / 2,
-            LINE_T / 2,
-            theme["line"],
+def _corner(p0: tuple, p1: tuple, p2: tuple, steps: int = 12) -> list[tuple[float, float]]:
+    """The points of a quadratic curve, as the SVG's ``Q``."""
+    return [
+        tuple(
+            (1 - t) ** 2 * a + 2 * t * (1 - t) * b + t * t * c
+            for a, b, c in zip(p0, p1, p2, strict=True)
         )
-    )
-    out.append(("poly", TRI, theme["line"]))
-    return out
+        for t in (i / steps for i in range(steps + 1))
+    ]
 
 
-BOX = (27, 22, 226, 245)  # the mark's extent, trimmed
+def _walls() -> list[tuple[float, float]]:
+    """``WALLS`` as points, for Pillow."""
+    return [
+        (100, 42),
+        (160, 90),
+        *_corner((160, 150), (160, 160), (150, 160)),
+        *_corner((50, 160), (40, 160), (40, 150)),
+        (40, 90),
+    ]
 
 
-def svg_mark(theme: dict[str, str], dx: float = 0, dy: float = 0) -> str:
-    parts = []
-    for s in shapes(theme):
-        if s[0] == "rect":
-            _, x0, y0, x1, y1, r, c = s
-            parts.append(
-                f'<rect x="{x0 + dx:g}" y="{y0 + dy:g}" width="{x1 - x0:g}" '
-                f'height="{y1 - y0:g}" rx="{r:g}" fill="{c}"/>'
-            )
-        else:
-            _, pts, c = s
-            p = " ".join(f"{x + dx:g},{y + dy:g}" for x, y in pts)
-            parts.append(
-                f'<polygon points="{p}" fill="{c}" stroke="{c}" stroke-width="4" '
-                'stroke-linejoin="round"/>'
-            )
-    return "\n  ".join(parts)
+def svg_mark(dx: float = 0, dy: float = 0) -> str:
+    x0, y0, x1, y1 = TILE
+    parts = [
+        f'<g transform="translate({dx:g} {dy:g}) scale({UNIT:g})">',
+        f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" rx="{TILE_R}" '
+        f'fill="{TILE_COLOUR}"/>',
+        f'<path d="{WALLS}" fill="none" stroke="{WALL}" stroke-width="{WALL_T}" '
+        'stroke-linejoin="round"/>',
+    ]
+    parts += [
+        f'<rect x="{x}" y="{y}" width="{ROOM_W}" height="{ROOM_H}" rx="{ROOM_R}" fill="{c}"/>'
+        for x, y, c in ROOMS
+    ]
+    return "\n  ".join([*parts, "</g>"])
 
 
-def draw_mark(img: Image.Image, theme: dict[str, str], scale: float, ox: float, oy: float) -> None:
+def draw_mark(img: Image.Image, scale: float, ox: float, oy: float) -> None:
     d = ImageDraw.Draw(img)
-    for s in shapes(theme):
-        if s[0] == "rect":
-            _, x0, y0, x1, y1, r, c = s
-            d.rounded_rectangle(
-                [ox + x0 * scale, oy + y0 * scale, ox + x1 * scale, oy + y1 * scale],
-                radius=r * scale,
-                fill=c,
-            )
-        else:
-            _, pts, c = s
-            p = [(ox + x * scale, oy + y * scale) for x, y in pts]
-            d.polygon(p, fill=c)
-            # rounded corners, as the SVG's round stroke join
-            d.line([*p, p[0]], fill=c, width=max(1, round(4 * scale)), joint="curve")
-            for x, y in p:
-                rr = 2 * scale
-                d.ellipse([x - rr, y - rr, x + rr, y + rr], fill=c)
+    u = scale * UNIT
+
+    def rounded(x0: float, y0: float, x1: float, y1: float, r: float, colour: str) -> None:
+        d.rounded_rectangle(
+            [ox + x0 * u, oy + y0 * u, ox + x1 * u - 1, oy + y1 * u - 1], r * u, fill=colour
+        )
+
+    rounded(*TILE, TILE_R, TILE_COLOUR)
+    points = [(ox + x * u, oy + y * u) for x, y in _walls()]
+    thick = round(WALL_T * u)
+    d.line([*points, points[0]], fill=WALL, width=thick)
+    r = (thick - 1) / 2
+    for x, y in points:  # round joins, as the SVG's
+        d.ellipse([x - r, y - r, x + r, y + r], fill=WALL)
+    for x, y, colour in ROOMS:
+        rounded(x, y, x + ROOM_W, y + ROOM_H, ROOM_R, colour)
 
 
-def icon(theme_name: str, size: int) -> Image.Image:
-    theme = THEMES[theme_name]
+def icon(size: int) -> Image.Image:
     w, h = BOX[2] - BOX[0], BOX[3] - BOX[1]
     side = max(w, h)
     scale = size * SS / side
     img = Image.new("RGBA", (size * SS, size * SS), (0, 0, 0, 0))
     ox = (side - w) / 2 * scale - BOX[0] * scale
     oy = (side - h) / 2 * scale - BOX[1] * scale
-    draw_mark(img, theme, scale, ox, oy)
+    draw_mark(img, scale, ox, oy)
     return img.resize((size, size), Image.LANCZOS)
 
 
@@ -162,7 +129,7 @@ def logo(theme_name: str, height: int, tagline: bool = False) -> Image.Image:
     gap = height * SS * 0.22
     width = int(mark_w + gap + wa + wb + 2)
     img = Image.new("RGBA", (width, height * SS), (0, 0, 0, 0))
-    draw_mark(img, theme, scale, -BOX[0] * scale, -BOX[1] * scale)
+    draw_mark(img, scale, -BOX[0] * scale, -BOX[1] * scale)
     d = ImageDraw.Draw(img)
     tx = mark_w + gap
     asc, desc = font.getmetrics()
@@ -173,7 +140,7 @@ def logo(theme_name: str, height: int, tagline: bool = False) -> Image.Image:
     if tagline:
         d.text(
             (tx + 2 * SS, ty + asc + height * SS * 0.07),
-            "Decides when the boiler heats, room by room",
+            "Decides when the boiler heats, zone by zone",
             font=small,
             fill=theme["tag"],
         )
@@ -181,25 +148,22 @@ def logo(theme_name: str, height: int, tagline: bool = False) -> Image.Image:
     return img.crop(img.getbbox())
 
 
-def write_svgs() -> None:
+def write_svg() -> None:
     w, h = BOX[2] - BOX[0], BOX[3] - BOX[1]
-    side = max(w, h)
-    for name, theme in THEMES.items():
-        dx = (side - w) / 2 - BOX[0]
-        dy = (side - h) / 2 - BOX[1]
-        (OUT / f"icon-{name}.svg").write_text(
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {side:g} {side:g}">\n  '
-            f"{svg_mark(theme, dx, dy)}\n</svg>\n",
-            encoding="utf-8",
-        )
+    (OUT / "icon.svg").write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w:g} {h:g}">\n  '
+        f"{svg_mark(-BOX[0], -BOX[1])}\n</svg>\n",
+        encoding="utf-8",
+    )
 
 
 def main() -> None:
-    write_svgs()
+    write_svg()
+    # One icon: Home Assistant shows it on the dark theme too when there is no ``dark_icon.png``.
+    icon(256).save(OUT / "icon.png")
+    icon(512).save(OUT / "icon@2x.png")
     for name in THEMES:
         prefix = "" if name == "light" else "dark_"
-        icon(name, 256).save(OUT / f"{prefix}icon.png")
-        icon(name, 512).save(OUT / f"{prefix}icon@2x.png")
         logo(name, 128).save(OUT / f"{prefix}logo.png")
         logo(name, 256).save(OUT / f"{prefix}logo@2x.png")
         logo(name, 256, tagline=True).save(OUT / f"banner-{name}.png")
@@ -227,7 +191,7 @@ def preview() -> None:
         )
         x = 40 * k
         for s in sizes:
-            im = icon(name, s * k)
+            im = icon(s * k)
             sheet.alpha_composite(im, (x, top + 70 * k + (256 - s) * k // 2))
             d.text((x, top + 340 * k), f"{s} px", font=lab, fill=fg)
             x += (s + 50) * k
@@ -236,17 +200,17 @@ def preview() -> None:
         bn = logo(name, 128 * k, tagline=True)
         sheet.alpha_composite(bn, (x + 20 * k, top + 240 * k))
         d.text((x + 20 * k, top + 400 * k), "logo i baner z podpisem", font=lab, fill=fg)
-        li = icon(name, 40 * k)
+        li = icon(40 * k)
         sheet.alpha_composite(li, (40 * k, top + 420 * k))
         d.text((95 * k, top + 428 * k), "VTherm Fine-Grained Demand", font=lab, fill=fg)
     sheet.convert("RGB").save(OUT / "preview.png")
     # the same at true pixel size, as Home Assistant shows it
     small = Image.new("RGBA", (420, 120), THEMES["light"]["bg"])
     dark = Image.new("RGBA", (420, 120), THEMES["dark"]["bg"])
-    for img, name in ((small, "light"), (dark, "dark")):
+    for img in (small, dark):
         x = 10
         for s in (96, 48, 24):
-            img.alpha_composite(icon(name, s), (x, (120 - s) // 2))
+            img.alpha_composite(icon(s), (x, (120 - s) // 2))
             x += s + 20
     both = Image.new("RGB", (420, 240))
     both.paste(small.convert("RGB"), (0, 0))
