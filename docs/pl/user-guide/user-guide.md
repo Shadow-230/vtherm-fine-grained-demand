@@ -673,8 +673,8 @@ wykrywanie okna w VT przeoczy otwarte okno, spadająca temperatura sprawi, że s
 zimna strefa, więc zostaw wykrywanie okna w VT włączone.
 
 **Jeśli w mróz w pokojach jest za chłodno,** możesz obniżyć pierwszą wartość z 0,3 do 0,2 °C, a „Trochę
-zimna od” w [Zaawansowanych](#123-zaawansowane) z 0,25 do 0,15 °C. W symulacji kosztowało to do około 1 %
-więcej gazu w łagodną pogodę i więcej startów kotła. Nie pomaga tam, gdzie grzejniki są za małe.
+zimna od” w [Zaawansowanych](#123-zaawansowane) z 0,25 do 0,15 °C. W symulacji kosztowało to średnio około
+1 % więcej gazu w łagodną pogodę, w pojedynczych domach nawet około 7 %, i więcej startów kotła. Nie pomaga tam, gdzie grzejniki są za małe.
 
 ### 12.3 Zaawansowane
 

@@ -661,8 +661,8 @@ window detection misses an open window, the falling temperature makes the zone a
 so keep VT's window detection on.
 
 **If the rooms are too cool in frost,** you can lower the first value from 0.3 to 0.2 °C, and "Slightly cold
-from" in [Advanced](#123-advanced) from 0.25 to 0.15 °C. In the simulation this cost up to about 1 % more
-gas in mild weather, and more starts of the boiler. It does not help where the radiators are too small.
+from" in [Advanced](#123-advanced) from 0.25 to 0.15 °C. In the simulation this cost on average about 1 %
+more gas in mild weather, in single houses up to about 7 %, and more starts of the boiler. It does not help where the radiators are too small.
 
 ### 12.3 Advanced
 
