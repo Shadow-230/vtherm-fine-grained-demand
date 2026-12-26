@@ -9,7 +9,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - The plugin decides about the boiler zone by zone as soon as it is set up; Versatile Thermostat
   still sends the commands. It needs Versatile Thermostat 13.1.0 or newer, the first that can ask a
-  plugin about the boiler, and `vtherm_api` 0.15.0 or later: with an older Versatile Thermostat a
+  plugin about the boiler (as long as it is a pre-release, switch pre-releases on for it in the
+  Marketplace), and `vtherm_api` 0.15.0 or later: with an older Versatile Thermostat a
   repair names your version and the one needed, and Versatile Thermostat's own thresholds go on
   deciding. When to
   call the boiler, and who decides when, are in the [user guide](docs/en/user-guide/user-guide.md).

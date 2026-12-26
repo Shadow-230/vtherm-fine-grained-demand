@@ -66,7 +66,8 @@ instalować. W skrócie:
    nowszy). Ten przycisk otwiera je w Twoim Home Assistancie:
 
    [![Otwórz to repozytorium w Marketplace Twojego Home Assistanta][marketplace-badge]][marketplace-link]
-2. Zainstaluj: Home Assistant proponuje najnowsze wydanie.
+2. Zainstaluj: Home Assistant proponuje najnowsze wydanie. Dopóki wydana jest tylko beta, najpierw
+   wybierz **Include pre-releases** w menu na stronie wtyczki.
 3. Uruchom ponownie Home Assistant.
 
 Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem

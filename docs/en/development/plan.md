@@ -18,7 +18,7 @@ Status: current.
 
 | Aimed at | Code | What | Plan |
 |---|---|---|---|
-| 0.1 | P7 | The first beta | [`plan-0.1.md`](plans/plan-0.1.md), P7 |
+| 0.1 | P7 | The first beta: after the tests of P6, without waiting for the full release of Versatile Thermostat 13.1.0 | [`plan-0.1.md`](plans/plan-0.1.md), P7 |
 | 0.1 | DOC-2 | The specification: the scope, the literature, the reference codes used in the code | — |
 | Later | — | Limits that adjust themselves, off by default; a notice when the boiler call changes too often | [`plan-0.1.md`](plans/plan-0.1.md), Later |
 

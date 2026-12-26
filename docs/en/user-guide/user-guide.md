@@ -40,9 +40,10 @@ Assistant shows on screen.
 
 - **Home Assistant 2026.11.0 or later.**
 - **Versatile Thermostat 13.1.0 or newer**: 13.1.0 is the first release that can ask a plugin about
-  the boiler. As long as 13.1.0 is a pre-release, it is offered only once you switch pre-releases on
-  for Versatile Thermostat's repository. Its central boiler must be set up as listed below. With an
-  older Versatile Thermostat the plugin does not control the boiler: VT's own thresholds decide as they did without it, and a repair says so
+  the boiler. As long as 13.1.0 is a pre-release, it is offered only once you choose **Include
+  pre-releases** in the menu on Versatile Thermostat's page in the Marketplace. Its central boiler
+  must be set up as listed below. With an older Versatile Thermostat the plugin does not control the
+  boiler: VT's own thresholds decide as they did without it, and a repair says so
   ([14](#14-troubleshooting)).
 - **The `vtherm_api` library, 0.15.0 or later.** Home Assistant installs it with the plugin.
 - **VTherm Dashboard** is optional: 0.5.2 or later, before 1.0 ([4.5](#45-in-the-vtherm-dashboard)).
@@ -92,7 +93,9 @@ language they may read differently.
    `Shadow-230/vtherm-fine-grained-demand` and select **Add**. A repository added from its link
    needs the GitHub connection; Home Assistant asks for it the first time.
 2. Open **VTherm Fine-Grained Demand** and install it: it offers the newest release. Betas and
-   release candidates are offered only once you switch pre-releases on for this repository.
+   release candidates are offered only once you choose **Include pre-releases** in the menu on the
+   plugin's page. While only a beta is out, do this first: without it the installation stops with
+   an error.
 3. Restart Home Assistant.
 
 **By hand:** download `vtherm_fine_grained_demand.zip` from a release. Unpack it into
