@@ -18,19 +18,17 @@
 Decides when the boiler heats, zone by zone, from what Versatile Thermostat's zones really need.
 </b></p>
 
-> **For now the plugin only observes.**
-> It shows what it would decide beside what Versatile Thermostat does, and controls nothing:
-> your heating goes on as before. Control is built and waits for a Versatile Thermostat release
-> that can ask a plugin about the boiler; none up to 13.0.2 can.
+> **Once set up, the plugin decides about the boiler, and Versatile Thermostat sends the commands.**
+> It needs a Versatile Thermostat release that can ask it: [Requirements](#requirements).
 > Please report what you see: [issues][issues].
 > Where it stands: [Status](#status) · what comes next: [Roadmap](#roadmap).
 
 **VTherm Fine-Grained Demand** is a plugin for [Versatile Thermostat][vt] (VT) — not part of VT and
-not made by its authors — that works out, zone by zone, whether the house needs the boiler now. A
+not made by its authors — that decides, zone by zone, whether the house needs the boiler now. A
 zone is one VT thermostat that VT's central boiler counts. The aim: every zone that needs heat gets
 it, and the boiler is called only while a zone can really take the heat — no cold small zone behind
 a high threshold, no burn for a valve that is only a little open. VT's central boiler stays in
-place: it sends the boiler its commands, today on its own thresholds, later on the plugin's answer.
+place: it asks the plugin and sends the boiler its commands.
 
 It is **not** a room controller (the rooms stay with VT and its algorithms). It does not set the
 boiler's water temperature, does not drive valves, pumps or heat pumps, and sends no data outside
@@ -51,14 +49,14 @@ it. The plugin judges each zone instead.
 | Requirement | Version |
 |---|---|
 | Home Assistant | 2026.11.0 or later — the newest VT (13.0.2) needs it |
-| Versatile Thermostat | with its central boiler set up; the plugin is tested on the newest VT, now 13.0.2. For control, a release that can ask a plugin about the boiler: none up to 13.0.2 can |
+| Versatile Thermostat | a release that can ask a plugin about the boiler, with its central boiler set up. No release up to 13.0.2 can; with those VT's own thresholds go on deciding and the plugin only shows its answer |
 | `vtherm_api` | 0.14.1 or later, installed with VT and the plugin |
 | SmartPI, Auto-TPI | optional; any VT zone algorithm works. A zone whose algorithm gives no demand in percent asks by its temperature alone |
-| VTherm Dashboard | optional; the plugin's tiles for it come with control (0.5.2 or later, before 1.0) |
+| VTherm Dashboard | optional; 0.5.2 or later, before 1.0 |
 | Smart Boiler | optional; the plugin works with [Smart Boiler][sb] and without it |
 
 Any boiler that VT's central boiler can switch will do. The plugin reads VT's zones through VT's own
-plugin interface and writes nothing. What to set up in VT first:
+plugin interface and never switches the boiler itself. What to set up in VT first:
 [user guide, section 1][guide-prerequisites].
 
 # Installation
@@ -78,30 +76,35 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
 
 # What it does
 
-- **Observes, before it decides anything.** It puts its answer beside what VT's central boiler
-  does, says whether the two agree, and counts the minutes in which they did not: those in which VT
-  heated and the plugin would not have, and those in which a zone waited and the plugin would have
-  heated. Home Assistant's statistics keep them day by day, so you can judge the plugin on your own
-  house first.
-- **Judges zone by zone.** A zone asks for the boiler in full when its regulator asks for nearly
-  full heat, or when it stays below its setpoint for a while, whatever its regulator says. A zone
-  that is only a little short asks for half: two such zones call the boiler together, one alone does
-  not.
-- **Calls only for an open zone.** A zone counts once its valve or relay has been open for long
-  enough, so the boiler is never called into a house where every valve is shut. The delay can be
-  set for slow thermal actuators or fast motorised valves.
-- **No flicker.** Every limit has a start and a lower end, and a change must last before the answer
+- **Decides zone by zone.** Each zone that needs heat has a vote. A zone that stays below its
+  setpoint for too long has one, and so has a zone whose regulator asks for almost full power. A zone
+  far below its setpoint gets its vote almost at once. A zone that is only a little short has half a
+  vote: two such zones start the boiler together, one alone does not.
+- **Heats a zone to its setpoint.** A zone that has begun to ask goes on until it is there, not until
+  somewhere below it.
+- **Starts the boiler only for an open zone.** A zone counts once its valve or relay has been open for
+  long enough, so the boiler never starts into a house where every valve is shut. The time can be set
+  for slow thermal actuators or fast motorised valves.
+- **No flicker.** Every limit has a start and an end, and a change must last before the answer
   follows it.
-- **Small zones served.** A zone you tick may start the boiler alone, even with a partial request.
-- **VT's power criterion kept,** off unless you give it a start value. It adds up the power times
-  the demand of the open zones that are short of their setpoint.
+- **A switch for each zone,** "… may call the boiler", for your automations. Off, the zone does not
+  start the boiler alone; it only heats along with the others.
+- **Small zones.** If you set the boiler to start only from two votes, a zone you tick has a double
+  vote and still starts it alone.
+- **Power as one more reason to start,** off unless you give it a value. It adds up the power times the
+  demand of the open zones that are short of their setpoint.
 - **Says why, in words.** The heat call gives the reason for its answer and names the zones that ask,
   that are closed and that cannot be read. Each zone has a sensor of its own: what it asks, by which
   rule, and what holds it back.
-- **Through VT, not around it.** VT's central boiler keeps working without the plugin. The plugin
-  never switches the boiler itself, now or later, and VT's thresholds stay the fall-back.
-- **Careful with bad data.** A zone with an old temperature, or in VT's safety mode, is left out.
-  When the plugin cannot judge, it leaves the decision to VT.
+- **Shows what it changes.** It counts the minutes in which VT's own rule would have heated and the
+  plugin did not, and those in which the plugin heated and VT's rule would not have. Home Assistant's
+  statistics keep them day by day.
+- **Through VT, not around it.** VT sends every command, and its thresholds stay the fall-back: they
+  decide whenever the plugin is missing, disabled or has no fresh answer. Keep at least one of them on.
+- **Careful with bad data.** A zone whose temperature is older than VT's safety delay, or that is in
+  VT's safety mode, asks for nothing.
+- **In the VTherm Dashboard,** if you use it: a tile for the house, one for all zones and one on each
+  thermostat, and a tab with the votes and a chart of the last 24 hours.
 - **Repairs in plain words** for what needs you: VT's central boiler without commands, both its
   thresholds off, a zone that cannot be read, one that keeps asking for heat, one that never opens
   for long enough.
@@ -109,28 +112,28 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
   [Smart Boiler's][sb] or the boiler's own. Windows are VT's.
 - Every option has a cautious default and a text that says what it does and what it risks.
 
-**Built, and coming with control:** the plugin's answer decides instead of VT's thresholds; a zone
-far below its setpoint asks almost at once; a switch for each zone, "… may call the boiler", for
-your automations; and the two tiles in the VTherm Dashboard shown below.
-
 # How it looks
 
-**How the parts fit together.** The plugin reads VT's zones; VT sends the commands to the
-boiler. With control, VT asks the plugin first.
+**How the parts fit together.** The plugin reads VT's zones, VT asks the plugin whether to heat, and VT
+sends the commands to the boiler.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-en-dark.svg">
   <img src="docs/images/how-en-light.svg" alt="The zones, the plugin, Versatile Thermostat's central boiler and the boiler" width="100%">
 </picture>
 
-The two pictures below show what comes with control: the plugin's tiles in the real VTherm Dashboard,
-with made-up zones.
+The pictures below are the plugin in the real VTherm Dashboard, with made-up zones.
 
 **The house, on the dashboard's overview.** Whether heat is needed and why, whether VT follows the
 plugin, where the boiler starts and stops, and the zones that count, each with its reason and how far
 it is below its setpoint.
 
 ![The tile for the house: heat needed, the reason, the boiler and the zones that count](docs/images/dashboard-house-en.png)
+
+**The last 24 hours, on the plugin's own tab.** The answer now, the votes and the point where the
+boiler starts, and what each zone asked through the day.
+
+![The tab's page Overview: the answer now, the gauge of the votes, the chart of the last 24 hours and the zones](docs/images/dashboard-overview-en.png)
 
 **One zone, on its thermostat's page.** Whether this zone asks for heat, why, and from where it
 would.
@@ -139,18 +142,17 @@ would.
 
 # Use cases
 
-- **Would it help in my house?** Install it and leave the heating as it is. After a week or two the
-  counters say how long VT heated without need, and how long a zone waited in the cold. Nothing is
-  sent to the boiler.
 - **A small zone that stays cold.** A small zone alone never reaches the house-wide threshold.
-  The plugin shows when it asks and why; with control, it gets the boiler.
+  With the plugin it asks for itself, and gets the boiler.
 - **A boiler that starts for every slightly open valve.** Warm zones that hold their valves a little
-  open do not call the boiler in the plugin's judgement; a zone that is really short of heat does.
+  open do not call the boiler; a zone that is really short of heat does.
+- **A guest room, or an office used at set hours.** An automation turns off the zone's switch while
+  nobody uses the room: it heats along with the others, but does not start the boiler alone.
 - **Underfloor heating on slow thermal actuators.** The zone counts only once its valve has had time
   to open, so the water has somewhere to go when the boiler starts.
 - **Something is wrong with a room.** A radiator that is too small, a valve that is stuck, a sensor in
   a draught: the zone keeps asking, and a repair names it.
-- **Together with Smart Boiler.** This plugin says when the house needs heat; Smart Boiler looks
+- **Together with Smart Boiler.** This plugin decides when the house needs heat; Smart Boiler looks
   after the water temperature and the boiler's timers.
 
 # Documentation
@@ -161,11 +163,11 @@ Everything a user needs is in the **user guide** — 🇬🇧 [User guide][guide
 | What you want to know | Where in the guide |
 |---|---|
 | [What you need][guide-prerequisites], [how to install][guide-install], [the first setup][guide-start] | 1–3 |
-| [How it works: when the boiler would be called, slow valves, with Smart Boiler][guide-how] | 4 |
-| [The link with Versatile Thermostat: what is read, and the boiler pick][guide-link] | 5 |
+| [How it works: when the boiler is called, the switch for each zone, slow valves, the dashboard][guide-how] | 4 |
+| [The link with Versatile Thermostat][guide-link] | 5 |
 | [Safety: who decides when, and the fall-back][guide-safety] | 6 |
 | [What each repair means][guide-repairs] | 7 |
-| [The states of the plugin's answer in a diagram][guide-states] | 8 |
+| [The states of control in a diagram][guide-states] | 8 |
 | [The entities][guide-entities] | 9 |
 | [How often data updates][guide-updates], and [what stays local][guide-local] | 10, 11 |
 | [The options and what each one risks][guide-options] | 12 |
@@ -181,13 +183,8 @@ on the [`qas`][qas] branch.
 
 # Status
 
-| Stage | State |
-|---|---|
-| The rules | built, from the literature (ASHRAE Guideline 36) and valve makers' data |
-| The simulator | built; the rules compared with VT's thresholds on model houses |
-| Observing in Home Assistant: the settings, the entities, the repairs | built |
-| Control, the switch for each zone, the dashboard tiles | built on a branch of its own; joins once a VT release can ask the plugin |
-| Tests on a test Home Assistant, then the first beta | after that VT release |
+Version 0.1 is in development; there is no release yet. What is done, in work and to do, item by item,
+is on one board: the [development plan][plan].
 
 What changes, item by item: [CHANGELOG.md](CHANGELOG.md). Every release will be on the
 [releases page][releases].
@@ -196,11 +193,10 @@ What changes, item by item: [CHANGELOG.md](CHANGELOG.md). Every release will be 
 
 | Release | Content |
 |---|---|
-| 0.1 The boiler call | the decision zone by zone through VT, the switch for each zone, the entities, the repairs and the dashboard tiles |
+| 0.1 The boiler call | the decision zone by zone through VT, the switch for each zone, the entities, the repairs, the dashboard tiles and tab |
 | Later, in an order set when planned | limits that adjust themselves, off by default; a notice when the boiler call changes too often |
 
-Targets are aims, not commitments. What is done, in work and to do, item by item: the
-[development plan][plan].
+Targets are aims, not commitments.
 
 # Contributing
 

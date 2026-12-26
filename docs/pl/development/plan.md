@@ -12,16 +12,16 @@ Status: aktualny.
 
 | Kod | Co | Stan | Czeka na | Plan |
 |---|---|---|---|---|
-| G, H, I | Sterowanie: o kotle decyduje odpowiedź wtyczki, przez Versatile Thermostat; dwa kafelki w VTherm Dashboard; przełącznik każdej strefy; bardzo zimna strefa prosi prawie od razu | Zbudowane na osobnej gałęzi | wydanie Versatile Thermostat, które umie zapytać wtyczkę o kocioł (żadne do 13.0.2), a potem słowo właściciela | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |
-| J | Korekty właściciela przed pierwszą betą: prostsze ustawienia, jaśniejsze teksty, dashboard | W budowie na tej samej gałęzi | jak wyżej | opublikowany, gdy będzie zbudowany |
-| DOC | Dokumentacja w układzie Smart Boilera | README, przewodnik, mapa i ta tablica są zrobione; dokumentacja techniczna przyjdzie ze sterowaniem | G, H, I | — |
+| G, H, I | Sterowanie: o kotle decyduje odpowiedź wtyczki, przez Versatile Thermostat; kafelki w VTherm Dashboard; przełącznik każdej strefy; bardzo zimna strefa prosi prawie od razu | Zbudowane na osobnej gałęzi | wydanie Versatile Thermostat, które umie zapytać wtyczkę o kocioł (żadne do 13.0.2), a potem słowo właściciela | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |
+| J | Korekty właściciela przed pierwszą betą: prostsze ustawienia, jaśniejsze teksty, głosy, każda strefa dogrzana do nastawy, zakładka w dashboardzie z ostatnimi 24 godzinami | W budowie na tej samej gałęzi | jak wyżej | opublikowany, gdy będzie zbudowany |
+| DOC | Dokumentacja w układzie Smart Boilera | README i przewodnik opisują wersję 0.1 taką, jaka zostanie wydana; zostają wartości, które rozstrzygnie symulacja, i dokumentacja techniczna | J | — |
 
 ## Do zrobienia
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
 | 0.1 | P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
-| 0.1 | P7 | Pierwsza beta, ze sterowaniem | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P7 |
+| 0.1 | P7 | Pierwsza beta | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P7 |
 | 0.1 | DOC-2 | Specyfikacja: zakres, literatura, kody odnośników używane w kodzie | — |
 | Później | — | Progi, które same się dostrajają, domyślnie wyłączone; zgłoszenie, gdy wezwanie kotła zmienia się zbyt często | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), Later |
 
@@ -35,7 +35,7 @@ Od najnowszych. Wszystko to wejdzie do pierwszego wydania.
 | 0.1 | P1.10 | Ustawienia GitHuba przejęte ze Smart Boilera | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P1 |
 | 0.1 | G0 | Naprawa strefy, która nie jest otwarta dość długo, nie znika przy krótkich otwarciach | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |
 | 0.1 | F | Pierwszy przewodnik użytkownika, po angielsku i po polsku | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P5 |
-| 0.1 | E1–E3 | Obserwowanie w Home Assistancie: odczyt stref, ustawienia, encje, naprawy, diagnostyka | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P4 |
+| 0.1 | E1–E3 | Podstawa w Home Assistancie: odczyt stref, ustawienia, encje, naprawy, diagnostyka | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P4 |
 | 0.1 | D | Symulator i sprawdzone na nim wartości domyślne | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P3 |
 | 0.1 | A–C | Logika decyzji strefa po strefie: prośby, otwarte zawory, wezwanie kotła, rozruch | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P2b |
 | 0.1 | P1 | Szkielet: integracja, testy, sprawdzenia na GitHubie | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P1 |

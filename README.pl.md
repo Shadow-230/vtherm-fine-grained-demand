@@ -19,20 +19,17 @@ Decyduje, kiedy kocioł grzeje, strefa po strefie, według tego, czego naprawdę
 Versatile Thermostat.
 </b></p>
 
-> **Na razie wtyczka tylko obserwuje.**
-> Pokazuje, co by zdecydowała, obok tego, co robi Versatile Thermostat, i niczym nie steruje:
-> ogrzewanie działa jak dotąd. Sterowanie jest zbudowane i czeka na wydanie Versatile Thermostat,
-> które umie zapytać wtyczkę o kocioł; żadne do 13.0.2 nie umie.
+> **Po skonfigurowaniu wtyczka decyduje o kotle, a polecenia wysyła Versatile Thermostat.**
+> Potrzebuje wydania Versatile Thermostat, które umie ją zapytać: [Wymagania](#wymagania).
 > Zgłaszaj, co widzisz: [zgłoszenia][issues].
 > Gdzie jesteśmy: [Stan](#stan) · co dalej: [Plan rozwoju](#plan-rozwoju).
 
 **VTherm Fine-Grained Demand** to wtyczka do [Versatile Thermostat][vt] (VT) — nie jest częścią VT
-ani dziełem jego autorów — która wylicza, strefa po strefie, czy dom potrzebuje teraz kotła. Strefa
+ani dziełem jego autorów — która decyduje, strefa po strefie, czy dom potrzebuje teraz kotła. Strefa
 to jeden termostat VT, który liczy kocioł centralny VT. Cel: każda strefa, której brakuje ciepła, je
 dostaje, a kocioł jest wzywany tylko wtedy, gdy jakaś strefa naprawdę może to ciepło odebrać — bez
 małej strefy marznącej za wysokim progiem i bez palenia dla lekko uchylonego zaworu. Kocioł
-centralny VT zostaje: to on wysyła kotłowi polecenia, dziś według własnych progów, później według
-odpowiedzi wtyczki.
+centralny VT zostaje: pyta wtyczkę i to on wysyła kotłowi polecenia.
 
 To **nie** jest regulator pomieszczeń (pomieszczenia zostają przy VT i jego algorytmach). Nie
 ustawia temperatury wody w kotle, nie steruje zaworami, pompami ani pompami ciepła i nie wysyła
@@ -53,14 +50,14 @@ wezwanie i każdy lekko uchylony zawór. Wtyczka ocenia zamiast tego każdą str
 | Wymaganie | Wersja |
 |---|---|
 | Home Assistant | 2026.11.0 lub nowszy — wymaga go najnowszy VT (13.0.2) |
-| Versatile Thermostat | z ustawionym kotłem centralnym; wtyczka jest testowana na najnowszym VT, teraz 13.0.2. Do sterowania potrzebne jest wydanie, które umie zapytać wtyczkę o kocioł: żadne do 13.0.2 nie umie |
+| Versatile Thermostat | wydanie, które umie zapytać wtyczkę o kocioł, z ustawionym kotłem centralnym. Żadne do 13.0.2 nie umie; przy nich decydują dalej własne progi VT, a wtyczka tylko pokazuje swoją odpowiedź |
 | `vtherm_api` | 0.14.1 lub nowsza, instalowana z VT i wtyczką |
 | SmartPI, Auto-TPI | opcjonalne; działa każdy algorytm stref VT. Strefa, której algorytm nie podaje zapotrzebowania w procentach, prosi tylko z powodu temperatury |
-| VTherm Dashboard | opcjonalny; kafelki wtyczki przyjdą razem ze sterowaniem (0.5.2 lub nowszy, przed 1.0) |
+| VTherm Dashboard | opcjonalny; 0.5.2 lub nowszy, przed 1.0 |
 | Smart Boiler | opcjonalny; wtyczka działa ze [Smart Boilerem][sb] i bez niego |
 
 Nadaje się każdy kocioł, który VT potrafi włączać i wyłączać jako kocioł centralny. Wtyczka czyta strefy VT przez
-jego własny interfejs wtyczek i niczego nie zapisuje. Co najpierw ustawić w VT:
+jego własny interfejs wtyczek i nigdy sama nie przełącza kotła. Co najpierw ustawić w VT:
 [przewodnik, część 1][guide-prerequisites].
 
 # Instalacja
@@ -80,30 +77,36 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
 
 # Co robi
 
-- **Obserwuje, zanim o czymkolwiek zdecyduje.** Kładzie swoją odpowiedź obok tego, co robi kocioł
-  centralny VT, mówi, czy się zgadzają, i liczy minuty, gdy się różnią: te, w których VT grzał, a
-  wtyczka by nie grzała, i te, w których strefa czekała, a wtyczka by grzała. Statystyki Home
-  Assistanta przechowują je dzień po dniu, więc możesz najpierw ocenić wtyczkę na własnym domu.
-- **Ocenia strefa po strefie.** Strefa prosi o kocioł w pełni, gdy jej regulator chce prawie pełnego
-  grzania albo gdy przez pewien czas brakuje jej ciepła do nastawy, cokolwiek mówi regulator. Strefa,
-  której brakuje niewiele, prosi w połowie: dwie takie strefy razem wzywają kocioł, jedna sama nie.
-- **Wzywa tylko dla otwartej strefy.** Strefa liczy się, gdy jej zawór lub przekaźnik jest otwarty
-  wystarczająco długo, więc kocioł nigdy nie jest wzywany do domu, w którym wszystkie zawory są
-  zamknięte. To opóźnienie można dobrać do wolnych siłowników termicznych albo szybkich zaworów z
-  napędem.
-- **Bez migotania.** Każdy próg ma początek i niższy koniec, a zmiana musi potrwać, zanim odpowiedź
-  za nią pójdzie.
-- **Małe strefy obsłużone.** Strefa, którą zaznaczysz, może sama uruchomić kocioł, nawet częściową
-  prośbą.
-- **Kryterium mocy VT zostaje,** wyłączone, dopóki nie podasz wartości startu. Sumuje moc razy
+- **Decyduje strefa po strefie.** Każda strefa, której brakuje ciepła, ma głos. Cały głos ma strefa,
+  która zbyt długo jest poniżej nastawy, i strefa, której regulator chce prawie pełnej mocy. Strefa
+  dużo poniżej nastawy dostaje głos prawie od razu. Strefa, której brakuje niewiele, ma pół głosu:
+  dwie takie razem uruchamiają kocioł, jedna sama nie.
+- **Dogrzewa strefę do nastawy.** Strefa, która zaczęła prosić, prosi, aż tam dojdzie, a nie do
+  jakiegoś miejsca poniżej.
+- **Uruchamia kocioł tylko dla otwartej strefy.** Strefa liczy się, gdy jej zawór lub przekaźnik jest
+  otwarty wystarczająco długo, więc kocioł nigdy nie rusza w domu, w którym wszystkie zawory są
+  zamknięte. Ten czas można dobrać do wolnych siłowników termicznych albo szybkich zaworów z napędem.
+- **Bez migotania.** Każdy próg ma początek i koniec, a zmiana musi potrwać, zanim odpowiedź za nią
+  pójdzie.
+- **Przełącznik każdej strefy,** „Strefa … może wzywać kocioł”, dla Twoich automatyzacji. Gdy jest
+  wyłączony, strefa sama nie uruchomi kotła; grzeje tylko przy okazji, razem z innymi.
+- **Małe strefy.** Jeśli ustawisz, by kocioł ruszał dopiero od dwóch głosów, zaznaczona strefa ma
+  podwójny głos i nadal uruchamia go sama.
+- **Moc jako jeszcze jeden powód, by ruszyć,** wyłączona, dopóki nie podasz wartości. Sumuje moc razy
   zapotrzebowanie otwartych stref, którym brakuje ciepła do nastawy.
 - **Mówi dlaczego, słowami.** Wezwanie do grzania podaje powód odpowiedzi i wymienia strefy, które
   proszą, które są zamknięte i których nie da się odczytać. Każda strefa ma własny czujnik: o co
   prosi, według jakiej reguły i co ją wstrzymuje.
-- **Przez VT, nie obok niego.** Kocioł centralny VT działa dalej także bez wtyczki. Wtyczka nigdy
-  sama nie przełącza kotła, ani teraz, ani później, a progi VT zostają zabezpieczeniem.
-- **Ostrożna wobec złych danych.** Strefa ze starą temperaturą albo w trybie bezpieczeństwa VT jest
-  pomijana. Gdy wtyczka nie umie ocenić, zostawia decyzję VT.
+- **Pokazuje, co zmienia.** Liczy minuty, w których własna reguła VT by grzała, a wtyczka nie, i te, w
+  których wtyczka grzała, a reguła VT by nie grzała. Statystyki Home Assistanta przechowują je dzień
+  po dniu.
+- **Przez VT, nie obok niego.** Wszystkie polecenia wysyła VT, a jego progi zostają rezerwą: decydują
+  zawsze, gdy wtyczki nie ma, jest wyłączona albo nie ma świeżej odpowiedzi. Zostaw przynajmniej jeden
+  z nich włączony.
+- **Ostrożna wobec złych danych.** Strefa, której temperatura jest starsza niż zwłoka trybu
+  bezpiecznego VT, albo strefa w trybie bezpieczeństwa VT o nic nie prosi.
+- **W VTherm Dashboard,** jeśli go używasz: kafelek domu, kafelek wszystkich stref i kafelek na każdym
+  termostacie oraz zakładka z głosami i wykresem ostatnich 24 godzin.
 - **Naprawy prostym językiem,** gdy potrzebna jest Twoja reakcja: kocioł centralny VT bez poleceń, oba
   jego progi wyłączone, strefa, której nie da się odczytać, która ciągle prosi o ciepło albo nigdy
   nie jest otwarta dość długo.
@@ -111,28 +114,28 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
   zatrzymaniem należą do [Smart Boilera][sb] albo samego kotła. Okna należą do VT.
 - Każda opcja ma ostrożną wartość domyślną i opis, który mówi, co robi i czym ryzykuje.
 
-**Zbudowane, przyjdzie ze sterowaniem:** o kotle decyduje odpowiedź wtyczki zamiast progów VT; strefa
-dużo poniżej nastawy prosi prawie od razu; przełącznik każdej strefy, „Strefa … może wzywać kocioł”,
-dla Twoich automatyzacji; oraz dwa kafelki w VTherm Dashboard, pokazane niżej.
-
 # Jak to wygląda
 
-**Jak części do siebie pasują.** Wtyczka czyta strefy VT; polecenia do kotła wysyła VT. Ze
-sterowaniem VT najpierw zapyta wtyczkę.
+**Jak części do siebie pasują.** Wtyczka czyta strefy VT, VT pyta wtyczkę, czy grzać, i to VT wysyła
+polecenia do kotła.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-pl-dark.svg">
   <img src="docs/images/how-pl-light.svg" alt="Strefy, wtyczka, kocioł centralny Versatile Thermostat i kocioł" width="100%">
 </picture>
 
-Dwa obrazki niżej pokazują to, co przyjdzie ze sterowaniem: kafelki wtyczki w prawdziwym VTherm
-Dashboard, z wymyślonymi strefami.
+Obrazki niżej to wtyczka w prawdziwym VTherm Dashboard, z wymyślonymi strefami.
 
 **Dom, na stronie przeglądu dashboardu.** Czy ciepło jest potrzebne i dlaczego, czy VT słucha wtyczki,
 kiedy kocioł rusza i staje oraz strefy, które się liczą, każda z powodem i z tym, ile jej brakuje do
 nastawy.
 
 ![Kafelek domu: ciepło potrzebne, powód, kocioł i strefy, które się liczą](docs/images/dashboard-house-pl.png)
+
+**Ostatnie 24 godziny, na własnej zakładce wtyczki.** Odpowiedź teraz, głosy i miejsce, od którego rusza
+kocioł, oraz to, o co prosiła każda strefa w ciągu doby.
+
+![Strona Podgląd: odpowiedź teraz, wskaźnik głosów, wykres ostatnich 24 godzin i strefy](docs/images/dashboard-overview-pl.png)
 
 **Jedna strefa, na stronie jej termostatu.** Czy ta strefa prosi o ciepło, dlaczego i od jakiej
 wartości by prosiła.
@@ -141,18 +144,17 @@ wartości by prosiła.
 
 # Do czego się przydaje
 
-- **Czy pomogłaby w moim domu?** Zainstaluj ją i zostaw ogrzewanie bez zmian. Po tygodniu lub dwóch
-  liczniki powiedzą, jak długo VT grzał bez potrzeby i jak długo strefa czekała w chłodzie. Nic nie
-  trafia do kotła.
 - **Mała strefa, która pozostaje zimna.** Sama mała strefa nigdy nie sięga progu dla całego domu.
-  Wtyczka pokazuje, kiedy strefa prosi i dlaczego; ze sterowaniem dostanie kocioł.
-- **Kocioł, który rusza dla każdego lekko uchylonego zaworu.** W ocenie wtyczki ciepłe strefy, które
+  Z wtyczką prosi sama za siebie i dostaje kocioł.
+- **Kocioł, który rusza dla każdego lekko uchylonego zaworu.** Ciepłe strefy, które
   trzymają zawory lekko uchylone, nie wzywają kotła; wzywa go strefa, której naprawdę brakuje ciepła.
+- **Pokój gościnny albo gabinet używany o stałych porach.** Automatyzacja wyłącza przełącznik strefy, gdy
+  nikt z pokoju nie korzysta: grzeje on razem z innymi, ale sam nie uruchamia kotła.
 - **Podłogówka na wolnych siłownikach termicznych.** Strefa liczy się dopiero wtedy, gdy jej zawór
   zdążył się otworzyć, więc woda ma dokąd płynąć, gdy kocioł rusza.
 - **Coś jest nie tak z pokojem.** Za mały grzejnik, zablokowany zawór, czujnik w przeciągu: strefa
   ciągle prosi, a naprawa podaje jej nazwę.
-- **Razem ze Smart Boilerem.** Ta wtyczka mówi, kiedy dom potrzebuje ciepła; Smart Boiler dba o
+- **Razem ze Smart Boilerem.** Ta wtyczka decyduje, kiedy dom potrzebuje ciepła; Smart Boiler dba o
   temperaturę wody i czasy pracy kotła.
 
 # Dokumentacja
@@ -163,11 +165,11 @@ użytkownika][guide] · 🇬🇧 [User guide][guide-en]:
 | Co chcesz wiedzieć | Gdzie w przewodniku |
 |---|---|
 | [Co jest potrzebne][guide-prerequisites], [jak zainstalować][guide-install], [pierwsze ustawienia][guide-start] | 1–3 |
-| [Jak to działa: kiedy kocioł byłby wzywany, wolne zawory, ze Smart Boilerem][guide-how] | 4 |
-| [Połączenie z Versatile Thermostat: co jest czytane i wybór stanu kotła][guide-link] | 5 |
+| [Jak to działa: kiedy kocioł jest wzywany, przełącznik każdej strefy, wolne zawory, dashboard][guide-how] | 4 |
+| [Połączenie z Versatile Thermostat][guide-link] | 5 |
 | [Bezpieczeństwo: kto kiedy decyduje i co zostaje w razie awarii][guide-safety] | 6 |
 | [Co znaczy każda naprawa][guide-repairs] | 7 |
-| [Stany odpowiedzi wtyczki na diagramie][guide-states] | 8 |
+| [Stany sterowania na diagramie][guide-states] | 8 |
 | [Encje][guide-entities] | 9 |
 | [Jak często odświeżają się dane][guide-updates] i [co zostaje lokalnie][guide-local] | 10, 11 |
 | [Opcje i czym każda ryzykuje][guide-options] | 12 |
@@ -182,13 +184,8 @@ Gałąź `main` zawiera kod gotowy do wydania i te dokumenty; rozwijany kod jest
 
 # Stan
 
-| Etap | Stan |
-|---|---|
-| Reguły | zbudowane, z literatury (ASHRAE Guideline 36) i danych producentów zaworów |
-| Symulator | zbudowany; reguły porównane z progami VT na modelowych domach |
-| Obserwowanie w Home Assistancie: ustawienia, encje, naprawy | zbudowane |
-| Sterowanie, przełącznik każdej strefy, kafelki dashboardu | zbudowane na osobnej gałęzi; dołączą, gdy wydanie VT będzie umiało zapytać wtyczkę |
-| Testy na testowym Home Assistant, potem pierwsza beta | po tym wydaniu VT |
+Wersja 0.1 jest w budowie; nie ma jeszcze żadnego wydania. Co jest zrobione, w pracy i do zrobienia,
+pozycja po pozycji, pokazuje jedna tablica: [plan rozwoju][plan].
 
 Co się zmienia, pozycja po pozycji: [CHANGELOG.md](CHANGELOG.md). Każde wydanie będzie na
 [stronie wydań][releases].
@@ -197,11 +194,10 @@ Co się zmienia, pozycja po pozycji: [CHANGELOG.md](CHANGELOG.md). Każde wydani
 
 | Wydanie | Zawartość |
 |---|---|
-| 0.1 Wezwanie kotła | decyzja strefa po strefie przez VT, przełącznik każdej strefy, encje, naprawy i kafelki dashboardu |
+| 0.1 Wezwanie kotła | decyzja strefa po strefie przez VT, przełącznik każdej strefy, encje, naprawy, kafelki i zakładka dashboardu |
 | Później, w kolejności ustalanej przy planowaniu | progi, które same się dostrajają, domyślnie wyłączone; zgłoszenie, gdy wezwanie kotła zmienia się zbyt często |
 
-Cele są zamierzeniami, nie zobowiązaniami. Co jest zrobione, w pracy i do zrobienia, pozycja po
-pozycji: [plan rozwoju][plan].
+Cele są zamierzeniami, nie zobowiązaniami.
 
 # Współtworzenie
 

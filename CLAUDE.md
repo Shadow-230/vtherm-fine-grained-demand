@@ -29,8 +29,8 @@ Each topic lives only in its file; do not copy it here.
   request that opens or finishes an item changes its row; the plans keep only their ✅ marks.
 - **Documentation in Smart Boiler's standard** (the owner, 2026-12-26): the README pair and the user
   guide keep its sections, order and level of detail, compared with its newest files; short sentences
-  and common words; a document describes what the code of its own branch does, and marks what is
-  still to come.
+  and common words; the README and the guide describe the target version 0.1 (the plugin
+  decides; there is no observing mode), the state of the work stands only on the board.
 
 ### Language and replies
 
