@@ -23,7 +23,7 @@ export const STALE_MS = 90_000;
 
 /** The codes Home Assistant answers when the plugin has nothing to answer with: its entry is not
  * loaded (`not_running`) or its command is not registered (`unknown_command`). */
-const NOT_RUNNING_CODES: readonly string[] = ["not_running", "unknown_command"];
+export const NOT_RUNNING_CODES: readonly string[] = ["not_running", "unknown_command"];
 
 export interface PollHost extends ReactiveControllerHost {
   /** Home Assistant's state, as the dashboard hands it. */
@@ -32,7 +32,7 @@ export interface PollHost extends ReactiveControllerHost {
 
 /** The code of a rejected command, whatever its shape: `{code}`, the result around it
  * (`{error: {code}}`) or a bare code. */
-function codeOf(error: unknown, depth = 0): string | number | undefined {
+export function codeOf(error: unknown, depth = 0): string | number | undefined {
   if (typeof error === "string" || typeof error === "number") return error;
   if (typeof error !== "object" || error === null) return undefined;
   const nested = (error as { error?: unknown }).error;
