@@ -255,6 +255,11 @@ describe("the tab's cases the browser runs", () => {
       if (found.history === "empty") expect(view.points, name).toHaveLength(0);
       else {
         expect(view.points.length, name).toBeGreaterThan(0);
+        if (found.history === "young") {
+          // a record of an hour and a half, watched all along
+          expect(view.points[0]?.at, name).toBeGreaterThan(view.to - 5400);
+          continue;
+        }
         // a gap, and a stretch Versatile Thermostat decided: the two things the chart must tell apart from zero
         expect(view.gaps.length, name).toBeGreaterThan(0);
         expect(view.points.some((one) => one.decidedBy === "vt"), name).toBe(true);

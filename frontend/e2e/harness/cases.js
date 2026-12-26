@@ -336,7 +336,7 @@ export const TAB_EXPECTED = {
     en: [...HEADINGS.en, "The chart fills with time: nothing has been recorded yet.", "No heat needed", "No zone asks for heat"],
     pl: [...HEADINGS.pl, "Wykres wypełni się z czasem: nic jeszcze nie zapisano.", "Ciepło niepotrzebne", "Żadna strefa nie prosi o ciepło"],
   },
-  tab_young: { en: [...HEADINGS.en, ...CHART.en, "The record begins at"], pl: [...HEADINGS.pl, ...CHART.pl, "Zapis zaczyna się o"] },
+  tab_young: { en: [...HEADINGS.en, ...CHART.en, "No: the zone is off"], pl: [...HEADINGS.pl, ...CHART.pl, "Nie: strefa jest wyłączona"] },
   tab_busy: {
     en: [...HEADINGS.en, ...CHART.en, "Power the zones ask for", "Upstairs guest bedroom above the garage number 1"],
     pl: [...HEADINGS.pl, ...CHART.pl, "Moc, o którą proszą strefy", "Upstairs guest bedroom above the garage number 1"],
@@ -349,7 +349,7 @@ export const TAB_EXPECTED = {
 export const TAB_READOUT = {
   tab_filled: { en: ["Votes: 2; the boiler starts from 1.5", "Boiler call: the plugin calls the boiler"], pl: ["Głosy: 2; kocioł rusza od 1,5", "Wezwanie kotła: wtyczka wzywa kocioł"] },
   tab_fahrenheit: { en: ["Votes: 2; the boiler starts from 1.5"], pl: ["Głosy: 2; kocioł rusza od 1,5"] },
-  tab_young: { en: ["Votes: 0.5; the boiler starts from 1"], pl: ["Głosy: 0,5; kocioł rusza od 1"] },
+  tab_young: { en: ["the boiler starts from 1 ", "Boiler call: the plugin"], pl: ["kocioł rusza od 1 ", "Wezwanie kotła: wtyczka"] },
   tab_busy: { en: ["Boiler call:"], pl: ["Wezwanie kotła:"] },
 };
 
