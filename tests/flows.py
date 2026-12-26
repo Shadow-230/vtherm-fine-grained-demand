@@ -18,6 +18,7 @@ from unittest.mock import patch
 import probatio
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import section
 
 from custom_components.vtherm_fine_grained_demand import config_flow as config_flow_module
 from custom_components.vtherm_fine_grained_demand import options as options_module
@@ -127,7 +128,7 @@ _OOR = OptionError.OUT_OF_RANGE.value
 _NOT_BELOW = OptionError.NOT_BELOW_ON.value
 
 ERROR_CASES: list[tuple[str, str, str, dict[str, Any], dict[str, str]]] = [
-    ("nan", "simple", "when", {"wait_min": math.nan}, {"wait_min": _OOR}),
+    ("nan", "simple", "when", {"wait_min": math.nan}, {"cold": _OOR}),
     ("nan-advanced", "advanced", "advanced_call", {"call_on": math.nan}, {"call_on": _OOR}),
     (
         "pair",
@@ -138,37 +139,45 @@ ERROR_CASES: list[tuple[str, str, str, dict[str, Any], dict[str, str]]] = [
     ),
     (
         "power-pair",
-        "simple",
-        "when",
-        {"power_on_w": 3000, "power_off_w": 3000},
-        {"power_off_w": _NOT_BELOW},
-    ),
-    # No "wait above the grade" case here: at D-35's defaults the grade (2 K) is the wait's own top,
-    # so no value the form accepts is above it; ``test_options_flow.py`` stores a lower grade.
-    (
-        "stale-default",
         "advanced",
-        "advanced_stale",
-        {"stale_default_min": 70, "stale_max_min": 60},
-        {"stale_default_min": OptionError.STALE_DEFAULT_ABOVE_MAX.value},
+        "advanced_requests",
+        {"power_on_w": 3000, "power_off_w": 3000},
+        {"power": _NOT_BELOW},
     ),
+    # No "wait above the grade" case here: with the real ranges the grade (2 K) is the wait's own
+    # top, so no value the form accepts is above it; ``test_options_flow.py`` stores a lower grade.
     (
         "stop-without-start",
-        "simple",
-        "when",
+        "advanced",
+        "advanced_requests",
         {"power_off_w": 2000},
-        {"power_off_w": OptionError.POWER_OFF_WITHOUT_ON.value},
+        {"power": OptionError.POWER_OFF_WITHOUT_ON.value},
     ),
     (
         "start-too-low",
-        "simple",
-        "when",
+        "advanced",
+        "advanced_requests",
         {"power_on_w": 1},
-        {"power_on_w": OptionError.POWER_ON_TOO_LOW.value},
+        {"power": OptionError.POWER_ON_TOO_LOW.value},
+    ),
+    (
+        "end-of-requests-not-below-the-cold-start",
+        "advanced",
+        "when",
+        {"wait_on_k": 0.5, "reached_k": 0.5},
+        {"reached": _NOT_BELOW},
+    ),
+    (
+        "regulator-pair-in-its-section",
+        "advanced",
+        "advanced_requests",
+        {"request_on_pct": 60, "request_off_pct": 60},
+        {"regulator": _NOT_BELOW},
     ),
 ]
-"""Wrong answers a part refuses, in either flow: (id, level, step, what is typed, the errors on
-the fields). The error codes are the plan's, the numbers the plan's ranges."""
+"""Wrong answers a part refuses, in either flow: (id, level, step, what is typed, the errors as
+the form shows them: on the section a field stands in, on the field where the form has no
+section). The error codes are the plan's, the numbers the plan's ranges."""
 
 
 def patch_everywhere(monkeypatch: pytest.MonkeyPatch, name: str, value: Any) -> None:
@@ -182,11 +191,63 @@ def patch_everywhere(monkeypatch: pytest.MonkeyPatch, name: str, value: Any) -> 
 # --- forms read back ------------------------------------------------------------------------------
 
 
-def fields(result: Mapping[str, Any]) -> dict[str, tuple[Any, Any]]:
-    """A form's fields: key -> (the marker, the selector or validator)."""
+def _walk(result: Mapping[str, Any]) -> Iterator[tuple[str | None, Any, Any]]:
+    """Every field of a form with the id of the section it stands in (None: outside any): the
+    sections themselves are not yielded."""
     schema = result.get("data_schema")
     assert schema is not None, "the form has no data_schema"
-    return {str(marker.schema): (marker, validator) for marker, validator in schema.schema.items()}
+    for marker, validator in schema.schema.items():
+        if isinstance(validator, section):
+            for inner, selector in validator.schema.schema.items():
+                yield str(marker.schema), inner, selector
+        else:
+            yield None, marker, validator
+
+
+def fields(result: Mapping[str, Any]) -> dict[str, tuple[Any, Any]]:
+    """A form's fields, those inside sections too: key -> (the marker, the selector or
+    validator). The sections are not fields: ``sections_of`` lists them."""
+    return {str(marker.schema): (marker, validator) for _, marker, validator in _walk(result)}
+
+
+def sections_of(result: Mapping[str, Any]) -> dict[str, list[str]]:
+    """A form's sections, in order, each with the keys of its fields in order."""
+    found: dict[str, list[str]] = {}
+    schema = result.get("data_schema")
+    assert schema is not None, "the form has no data_schema"
+    for marker, validator in schema.schema.items():
+        if isinstance(validator, section):
+            found[str(marker.schema)] = [str(inner.schema) for inner in validator.schema.schema]
+    return found
+
+
+def section_options(result: Mapping[str, Any], name: str) -> Mapping[str, Any]:
+    """The options of one section of a form (``collapsed``)."""
+    schema = result.get("data_schema")
+    assert schema is not None, "the form has no data_schema"
+    for marker, validator in schema.schema.items():
+        if isinstance(validator, section) and str(marker.schema) == name:
+            return dict(validator.options)
+    raise AssertionError(f"no section {name}")
+
+
+def sectioned(result: Mapping[str, Any], answers: Mapping[str, Any]) -> dict[str, Any]:
+    """Flat answers as Home Assistant's frontend sends them for this form: the fields of a section
+    inside it, every section of the form present (a section left out is sent empty, as the frontend
+    does). A key the form has not stays at the top; a section given whole is kept."""
+    schema = result.get("data_schema")
+    if schema is None:
+        return dict(answers)
+    where = {str(inner.schema): name for name, inner, _ in _walk(result) if name}
+    sent: dict[str, Any] = {name: {} for name in sections_of(result)}
+    for key, value in answers.items():
+        if key in where:
+            sent[where[key]][key] = value
+        elif key in sent and isinstance(value, Mapping):
+            sent[key].update(value)
+        else:
+            sent[key] = value
+    return sent
 
 
 def default_of(result: Mapping[str, Any], key: str) -> Any:
@@ -202,6 +263,33 @@ def suggested_of(result: Mapping[str, Any], key: str) -> Any:
     if not isinstance(description, Mapping) or "suggested_value" not in description:
         return MISSING
     return description["suggested_value"]
+
+
+def shown_of(result: Mapping[str, Any], key: str) -> Any:
+    """The value a form shows for ``key``: its default, else its suggested value (``MISSING`` when
+    it shows none)."""
+    shown = default_of(result, key)
+    return suggested_of(result, key) if shown is MISSING else shown
+
+
+def field_label(kind: str, step: str, key: str, language: str = "en") -> str:
+    """The label of a form field in the translations (``kind``: ``config`` or ``options``),
+    wherever it stands: in a section of the step or directly in it."""
+    node = translations(language)[kind]["step"][step]
+    for name in node.get("sections", {}):
+        if key in node["sections"][name]["data"]:
+            label: str = node["sections"][name]["data"][key]
+            return label
+    label = node["data"][key]
+    return label
+
+
+def error_text(kind: str, code: str, language: str = "en", **names: str) -> str:
+    """The text ``<kind>.error.<code>`` with its ``{name}`` placeholders filled."""
+    text: str = translations(language)[kind]["error"][code]
+    for name, value in names.items():
+        text = text.replace("{" + name + "}", value)
+    return text
 
 
 def selector_config(result: Mapping[str, Any], key: str) -> Mapping[str, Any]:
@@ -227,5 +315,5 @@ async def pick(manager: Any, result: Mapping[str, Any], option: str) -> Any:
 
 
 async def send(manager: Any, result: Mapping[str, Any], answers: Mapping[str, Any]) -> Any:
-    """Submit a form."""
-    return await manager.async_configure(result["flow_id"], dict(answers))
+    """Submit a form: flat answers are put in their sections (``sectioned``)."""
+    return await manager.async_configure(result["flow_id"], sectioned(result, answers))
