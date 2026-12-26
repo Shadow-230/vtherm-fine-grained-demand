@@ -127,8 +127,12 @@ Each topic lives only in its file; do not copy it here.
 - GitHub's settings and workflows (branches, rulesets, tests, release) are taken from Smart
   Boiler, not made anew (the owner, 2026-12-25); its files on `qas` are the source, read-only. The
   rules on sub-agents and local tests below follow its current ones too.
-- Sub-agents bound by these rules, given in full; a multi-agent workflow only when the owner
-  asks; small pieces, short reports, large files read in parts; every finding checked by the main
+- **Work that falls into independent parts is shared among several agents working in parallel**
+  (the owner, 2026-12-26: a standing rule, not asked for each time), within the limits below: up to
+  five at once, at most two on heavy work. A part that needs another's result waits for it; a small
+  piece the main session does itself.
+- Sub-agents bound by these rules, given in full; a multi-agent workflow (a script that starts
+  agents) only when the owner asks; small pieces, short reports, large files read in parts; every finding checked by the main
   session before it reaches the owner.
   Use the Explore sub-agent for repository searches.
 - **Building a step with sub-agents** (the owner, 2026-12-17). A work item is
@@ -151,7 +155,7 @@ Each topic lives only in its file; do not copy it here.
   writer only its own files; the main session runs the local checks once, when everything the
   change needs is done, and only when they pass opens the pull request. Small fixes that belong
   together go into one pull request.
-- Parallel agents split by files (where the owner asks): one per area of files, its own and the
+- Parallel agents split by files: one per area of files, its own and the
   others' files named in its task, each in its own worktree under `.claude/worktrees/` on its own
   branch; within the limit of five. Work is not queued on one agent: a new finding goes to a new
   one, and to the files' owner only when small.

@@ -40,6 +40,7 @@ flowchart LR
     VT2 -- polecenia --> K[Kocioł]
     R --> E[Encje, naprawy, diagnostyka]
     R --> D[Kafelki i zakładka w VTherm Dashboard]
+    R --> L[Karty na własnych dashboardach użytkownika]
 ```
 
 Całość trzyma się na pięciu zasadach:
@@ -65,12 +66,12 @@ Całość trzyma się na pięciu zasadach:
 custom_components/vtherm_fine_grained_demand/   integracja (strona HA)
 ├── core/                                        czysta logika, bez importów HA
 ├── translations/                                en.json (źródło) i pl.json
-└── frontend/                                    zbudowany moduł dashboardu i jego licencje
-frontend/                                        jego źródło (TypeScript, Lit, Vite)
-├── src/                                         kafelki, strony zakładki, wykres
-├── translations/                                własne teksty modułu
+└── frontend/                                    zbudowane moduły (dashboard, karty) i ich licencje
+frontend/                                        ich źródło (TypeScript, Lit, Vite)
+├── src/                                         kafelki, strony zakładki, wykres, karty
+├── translations/                                własne teksty modułów
 ├── tests/                                       testy jednostkowe
-└── e2e/                                         moduł w prawdziwym VTherm Dashboard, w przeglądarce
+└── e2e/                                         kafelki w prawdziwym VTherm Dashboard i karty, w przeglądarce
 tests/                                           testy: core/, sim/ i strona HA
 sim/                                             symulator domów, kotła i reguły VT
 scripts/                                         skrypty pomocnicze
@@ -184,14 +185,19 @@ opisuje [rozdział 4](#4-jedna-ocena).
 Encje strefy pojawiają się, gdy kocioł centralny VT zaczyna ją liczyć, i znikają, gdy przestaje. Ich
 wpisy w rejestrze zostają, więc wracają te same encje.
 
-### VTherm Dashboard (`dashboard.py`, `websocket_api.py`, `history.py`, `frontend/`)
+### VTherm Dashboard i karty (`dashboard.py`, `cards.py`, `websocket_api.py`, `history.py`, `frontend/`)
 
 - `dashboard.py` udostępnia zbudowany moduł i zgłasza go przez API VT (`register_ui_plugin`). Bez
   dashboardu nic się nie dzieje. Odmowa trafia raz do dziennika i nigdy nie przerywa pracy.
 - Moduł ma trzy kafelki: dla domu, dla wszystkich stref i dla każdego termostatu, oraz zakładkę ze
   stronami Podgląd i Ustawienia. Kafelki zajmują miejsca własnych kafelków dashboardu dla kotła i dla
   podsumowania termostatów.
-- Moduł używa czterech poleceń WebSocket:
+- `cards.py` udostępnia drugi moduł, z trzema kartami na własne dashboardy użytkownika. Dopóki wtyczka
+  działa, interfejs HA ładuje go na każdej stronie (`add_extra_js_url`); zatrzymanie wtyczki zabiera ten
+  adres. Nie potrzebuje VTherm Dashboard ani API VT. Adres każdego modułu ma skrót jego treści, więc
+  przeglądarka nigdy nie trzyma starej kopii.
+- Wskaźnik, wykres i lista stref to ten sam kod w zakładce i w kartach.
+- Moduły używają czterech poleceń WebSocket; karty tylko dwóch pierwszych:
 
 | Polecenie | Kto może pytać | Co daje |
 |---|---|---|
@@ -262,7 +268,7 @@ razu decyduje:
 3. Ruszają: `HeatWatch` czujnika „Brak ciepła z kotła”, encje i naprawy. Gdy `HeatWatch` zawiedzie, wtyczka
    działa bez tego czujnika.
 4. Wtyczka zgłasza się do decyzji: od tej chwili VT ją pyta.
-5. Na końcu ruszają moduł dashboardu, zapis 24 godzin i polecenia ustawień. Cokolwiek tam zawiedzie,
+5. Na końcu ruszają moduł dashboardu, moduł kart, zapis 24 godzin i polecenia ustawień. Cokolwiek tam zawiedzie,
    trafia do dziennika i nie rusza ogrzewania.
 
 Gdy zawiedzie krok przed czwartym, pętla się zatrzymuje i nic nie zostaje zarejestrowane. Brak VT to
@@ -312,9 +318,9 @@ wyłączenie je kasuje, a usunięcie kasuje też zapis 24 godzin.
 2. **Testy strony HA** (`tests/`): HA działa wewnątrz procesu testów, bez instancji i bez sieci. VT
    udaje `tests/vt_fakes.py`; `tests/test_with_vt.py` uruchamia wtyczkę obok prawdziwego, wydanego
    VT, pobranego po commicie wydania.
-3. **Moduł dashboardu** (`frontend/`): jego testy jednostkowe, typy oraz kafelki i strony w
-   prawdziwym VTherm Dashboard w przeglądarce bez okna. `tests/test_frontend.py` sprawdza, że
-   zbudowany moduł zgadza się ze źródłem.
+3. **Moduły dashboardu i kart** (`frontend/`): ich testy jednostkowe, typy, kafelki i strony w
+   prawdziwym VTherm Dashboard oraz karty na własnej stronie, w przeglądarce bez okna.
+   `tests/test_frontend.py` sprawdza, że zbudowane moduły zgadzają się ze źródłem.
 4. **Testowy Home Assistant**: scenariusze nazwane w pull requestach, wykonywane przed wydaniem.
 
 Każde wejście ma też testy negatywne: zły typ, poza zakresem, nie liczba, brak, za stare, sprzeczne.

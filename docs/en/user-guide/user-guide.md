@@ -316,6 +316,45 @@ The tiles **replace** VT's three boiler tiles (the boiler, the boiler's power, a
 boiler tile) while the plugin is set up. While VT's thresholds decide, the house tile says so and
 names them. VT's tiles come back when the plugin is removed and the page is loaded again.
 
+### 4.6 Cards on your own dashboard
+
+The plugin also gives three cards for any dashboard of yours in Home Assistant. They do not need the
+VTherm Dashboard. They only show, and every user may see them.
+
+| Card | What it shows | Its settings |
+|---|---|---|
+| Fine-Grained Demand: boiler | whether the plugin asks for heat and why, the gauge of the votes, the names of the zones that count, the plugin's open repairs | title |
+| Fine-Grained Demand: chart | the votes, each zone and the plugin's call to the boiler, as on the page "Overview" | title; "Hours shown when the card opens": 1, 6 (the default) or 24 |
+| Fine-Grained Demand: zones | whether each zone asks and why, its temperature and its setpoint | title; "Hide zones that are off", off by default |
+
+**To add one:**
+
+1. After you install or update the plugin, refresh the page in the browser once.
+2. Open your dashboard for editing and add a card. Search the list for "Fine-Grained Demand".
+3. Set it in the visual editor. An empty title means the card's own title. On the chart you can still
+   change the hours at any time.
+
+In YAML the settings are `title`, `hours` and `hide_off`:
+
+```yaml
+type: custom:vtherm-fine-grained-demand-chart-card
+title: The boiler today
+hours: 24
+```
+
+```yaml
+type: custom:vtherm-fine-grained-demand-zones-card
+hide_off: true
+```
+
+The boiler's card is `custom:vtherm-fine-grained-demand-boiler-card`.
+
+- With "Hide zones that are off" and every zone off, the card says "No zone is on".
+- The boiler's card links its repairs to Repairs for administrators only.
+- With the plugin disabled, a page that is already open says "The plugin is not running". After a
+  refresh Home Assistant does not know the cards and shows an error in their place. They come back when
+  the plugin runs and the page is refreshed.
+
 <a id="link-with-vt"></a>
 
 ## 5. The link with Versatile Thermostat
@@ -609,7 +648,7 @@ wrong.
   ends a control cycle.
 - A zone's switch is judged **1 s** after it is turned, together with the others turned meanwhile.
 - Every entity is written after each check. What the plugin shows in the
-  VTherm Dashboard is refreshed every **30 s**, its 24-hour chart every **5 minutes**.
+  VTherm Dashboard and on its cards is refreshed every **30 s**, the chart every **5 minutes**.
 - "Heat unavailable" does not wait for a check: it follows VT's command and the pump at once. SmartPI
   reads it once in each of its cycles.
 - An answer is good for **2 minutes**. Without a newer one VT's thresholds decide
@@ -789,6 +828,8 @@ entities:
 - **The plugin does not list a zone.** Tick the central boiler in that thermostat, in VT.
 - **Power never starts the boiler.** Enter the zones' power in VT
   ([1](#1-prerequisites)).
+- **A card is missing from the list, or shows an error.** Refresh the page in the browser. If that does
+  not help, check that the plugin is enabled ([4.6](#46-cards-on-your-own-dashboard)).
 - **A repair is open.** [Repairs](#7-repairs) says what each means and what to do.
 - **Logs.** Debug logging:
 
@@ -818,7 +859,7 @@ stay: they are random, and let a maintainer match them to VT's own diagnostics.
   by hand.
 - The menu's generated lines (the check list and what is left to confirm) follow Home Assistant's
   system language, not your user's.
-- The dashboard's chart starts empty, and a crash or a power cut leaves a gap in it.
+- The chart starts empty, and a crash or a power cut leaves a gap in it.
 - Each reload of the plugin restarts the repairs' waiting time.
 - "Heat unavailable" follows VT's last command, not the boiler. It does not see a boiler in lockout, one
   that does not obey, or one that heats the hot water. A command VT could not send is noticed only at
