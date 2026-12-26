@@ -6,9 +6,9 @@ The only module that talks to VT's central boiler, and only through ``vtherm_api
   with the command it is given — ``True`` heat, ``False`` no heat, ``None`` VT's thresholds decide
   — and remembers what VT passed. Whatever fails, or is not one of the three, is ``None``.
 - **Its registration** (``DeciderRegistration``) with the API VT stored for itself. The library
-  always has the decider's methods, whatever VT runs: only its typed error says that the running
-  VT cannot ask. VT keeps one decider at a time; another one there is neither replaced nor taken
-  over later.
+  has the decider's methods whatever VT runs (but for an older one still in memory until Home
+  Assistant restarts): only its typed error says that the running VT cannot ask. VT keeps one
+  decider at a time; another one there is neither replaced nor taken over later.
 - **What VT's central configuration says of the boiler** (``read_central``): whether its two
   commands are there and the activation delay, from a thermostat's merged configuration; and VT's
   two thresholds, the only values read from entities' states.

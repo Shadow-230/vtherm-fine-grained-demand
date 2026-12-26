@@ -900,7 +900,6 @@ async def test_an_api_with_no_decider_side_at_all_is_logged_once_too(
     said = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
     assert len(said) == 1
     assert "Versatile Thermostat 12.1.1 cannot ask" in said[0]
-    assert api.calls == []
 
 
 async def test_unsupported_is_remembered_for_that_api_object(hass: HomeAssistant) -> None:

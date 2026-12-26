@@ -125,7 +125,7 @@ HOUSE_IDS = {
     "delays_add_up",
     "settings_replaced",
 }
-GONE_IDS = {"boiler_missing", "start_waiting"}
+GONE_IDS = {"boiler_missing", "start_waiting", "vt_unsupported"}
 """The older build's repairs that are no longer raised."""
 CONTROL_IDS = {"control_unsupported", "control_taken", "boiler_left_on", "boiler_not_configured"}
 """The repairs that stand on the runtime's view of VT's control."""
@@ -652,6 +652,7 @@ async def test_one_repair_says_that_vt_and_the_plugin_do_not_work_together(
     snapshot, settings = base
     good, asked_not = DeciderStatus.REGISTERED, DeciderStatus.UNSUPPORTED
     refused, waiting = DeciderStatus.REFUSED, DeciderStatus.WAITING
+    taken = DeciderStatus.TAKEN
     cases: list[tuple[bool, Registration, DeciderStatus, bool | None, Hold]] = [
         (True, Registration.UNSUPPORTED, good, True, VT_HOLD),
         (True, Registration.UNSUPPORTED, waiting, True, VT_HOLD),
@@ -662,6 +663,8 @@ async def test_one_repair_says_that_vt_and_the_plugin_do_not_work_together(
         (True, Registration.REGISTERED, good, False, CONTROL_HOLD),
         (True, Registration.REGISTERED, waiting, None, CONTROL_HOLD),
         (True, Registration.WAITING, good, None, CONTROL_HOLD),
+        (True, Registration.UNSUPPORTED, taken, True, VT_HOLD),
+        (True, Registration.WAITING, taken, None, CONTROL_HOLD),
         (False, Registration.UNSUPPORTED, waiting, None, CONTROL_HOLD),
         (False, Registration.REGISTERED, waiting, None, CONTROL_HOLD),
         (False, Registration.WAITING, waiting, None, CONTROL_HOLD),
@@ -1172,6 +1175,37 @@ async def test_the_interface_missing_in_vt_is_raised_and_the_zones_wait(site: Is
     assert zone_issues == []  # the unreachable zone has no repair of its own while VT is the cause
     assert "no_zones" not in site.issues()  # nor is "no zone counted" said while VT cannot be read
     assert site.issue("control_unsupported").is_fixable is False
+
+
+async def test_the_one_repair_stands_until_both_the_decider_and_the_zones_link_are_good(
+    site: IssueSite,
+) -> None:
+    """The zones' link refused waits VT's hold; the decider not asked raises at once, whatever was
+    pending; the decider good again does not clear it while the zones' link is still refused."""
+    api = decider_api(site.hass, _NoZonesApi)
+    site.api = api
+    site.vt()
+    site.add_zone("z1", **NO_ASK)
+    await site.setup()
+    await site.advance(2 * 60)
+    assert "control_unsupported" not in site.issues()  # pending on VT's hold
+    site.hass.data[VT_DOMAIN].pop("vtherm_api")
+    older = decider_api(site.hass, _NoZonesApi)
+    older.supported = False
+    await site.advance(60)
+    assert site.runtime.control.status is DeciderStatus.UNSUPPORTED
+    assert "control_unsupported" in site.issues()
+    site.hass.data[VT_DOMAIN].pop("vtherm_api")
+    decider_api(site.hass, _NoZonesApi)
+    await site.advance(CONTROL_HOLD.clear_s + 4 * 60)
+    assert site.runtime.control.status is DeciderStatus.REGISTERED
+    assert site.snap.registration is Registration.UNSUPPORTED
+    assert "control_unsupported" in site.issues()
+    site.hass.data[VT_DOMAIN].pop("vtherm_api")
+    decider_api(site.hass)
+    await site.advance(max(VT_HOLD.clear_s, CONTROL_HOLD.clear_s) + 4 * 60)
+    assert site.snap.registration is Registration.REGISTERED
+    assert "control_unsupported" not in site.issues()
 
 
 async def test_a_vt_that_asks_the_plugin_but_refuses_its_zones_link_is_a_repair_after_vts_hold(

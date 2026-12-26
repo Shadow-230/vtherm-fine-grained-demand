@@ -1043,8 +1043,9 @@ ISSUE_PLACEHOLDERS: dict[str, set[str]] = {
 """The placeholders each repair's texts use (§6.8's table, the control plan's §7.6); the rogue one's
 flow adds two."""
 FIXABLE_KEYS = {"thresholds_zero", "zone_rogue"}
-GONE_REPAIRS = {"boiler_missing", "start_waiting"}
-"""The repairs of the older build that went with the boiler pick and the start-up wait."""
+GONE_REPAIRS = {"boiler_missing", "start_waiting", "vt_unsupported"}
+"""The repairs of the older build that went with the boiler pick and the start-up wait, and the one
+that became one with ``control_unsupported``."""
 
 
 def issue_keys() -> set[str]:
