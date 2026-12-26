@@ -175,12 +175,14 @@
         "start_unknown": "the start limit is not known",
         "aria": "Votes: {votes}. The boiler starts from {start}.",
         "aria_unknown": "The votes are not known now.",
+        "aria_unused": "Votes: {votes}. {why}",
         "none": "No votes to show now."
       }
     },
     "chart": {
       "empty": "The chart fills with time: nothing has been recorded yet.",
       "unreadable": "The record of the last 24 hours cannot be read now; trying again.",
+      "no_record": "No record to show.",
       "failed": "The record could not be refreshed; this is how it was at {time}.",
       "now": "now",
       "hint": "Tap the chart to read a moment in words, or focus it and use the arrow keys.",
