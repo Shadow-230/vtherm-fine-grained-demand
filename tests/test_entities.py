@@ -2413,6 +2413,7 @@ async def until_the_boiler_stops(site: Site, limit_s: float = 1800.0) -> datetim
         assert waited < limit_s, "VT never switched the boiler off"
         await site.advance(30)
         waited += 30
+    await site.hass.async_block_till_done()  # the watch hears VT's question a turn later
     return dt_util.utcnow()
 
 
@@ -2534,7 +2535,11 @@ async def test_a_full_cycle_without_a_pump_is_off_until_the_minutes_are_over(sit
     site.fakes["z1"].on_percent = 1.0
     site.fakes["z1"].is_device_active = True
     site.fakes["z1"].current_temperature = 19.5
-    await site.advance(60)
+    for _ in range(40):
+        await site.advance(30)
+        if site.boiler.burning:
+            break
+    await site.hass.async_block_till_done()
     assert site.boiler.burning
     state = site.heat_unavailable()
     assert state.state == "off"
@@ -2756,8 +2761,8 @@ async def test_a_sensor_disabled_by_the_user_changes_nothing_else(site: Site) ->
 async def test_the_sensor_turning_on_asks_vt_for_nothing_and_sends_no_command(
     site: Site,
 ) -> None:
-    """The sensor only reads: after the stop VT is asked for nothing more and sent no command
-    while the sensor counts and turns on."""
+    """The sensor only reads: after the stop VT is sent no command and gets no request but the
+    runtime's own, which finds that VT has followed, while the sensor counts and turns on."""
     site = await asking_site(site)
     commands_before = list(site.boiler.commands)
     idle_the_zone(site)
@@ -2768,4 +2773,4 @@ async def test_the_sensor_turning_on_asks_vt_for_nothing_and_sends_no_command(
     await site.advance(HeatParams().overrun_s + 60)
     assert site.heat_unavailable().state == "on"
     assert site.boiler.commands == commands_after_stop
-    assert site.boiler.requests == requests_at_stop
+    assert site.boiler.requests == requests_at_stop + 1

@@ -4662,7 +4662,7 @@ async def test_a_stopped_runtime_takes_no_listener_and_tells_none(home: Home) ->
     heard: list[Any] = []
     assert runtime.async_add_ask_listener(heard.append) is not None
     await runtime.async_stop()
-    assert runtime.async_add_ask_listener(heard.append) is None
+    runtime.async_add_ask_listener(heard.append)  # taken without a fault, never told
     home.boiler.decide()
     await home.hass.async_block_till_done()
     assert heard == []

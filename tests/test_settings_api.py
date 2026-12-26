@@ -2834,7 +2834,7 @@ async def test_a_page_saved_with_no_values_keeps_the_minutes_and_the_pump(
     mark = house.mark()
     await tab.ok("advanced_heat", {})
     assert house.options["heat"] == {"overrun_s": 600.0, "pump_entity_id": PUMP}
-    assert house.options == mark[0]
+    assert house.options == {**mark[0], "alone": []}  # every save writes the list, empty or not
 
 
 @pytest.mark.parametrize(

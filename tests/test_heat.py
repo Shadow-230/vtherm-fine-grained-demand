@@ -40,7 +40,8 @@ from custom_components.vtherm_fine_grained_demand.options import Settings
 from custom_components.vtherm_fine_grained_demand.runtime import ControlState, FgdRuntime
 from custom_components.vtherm_fine_grained_demand.vt_boundary import DeciderStatus, VtAsk
 from tests.test_entities import SETTLED_S, Site
-from tests.test_runtime import NO_ASK, Home, flip, requests, want
+from tests.test_runtime import NO_ASK, Home, requests, want
+from tests.test_runtime import flip as flip_command
 from tests.vt_fakes import (
     ACTIVATE_KEY,
     DELAY_KEY,
@@ -81,6 +82,13 @@ async def home(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Any:
 async def site(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Site:
     freezer.move_to("2026-12-18 12:00:00+00:00")
     return Site(hass, freezer)
+
+
+async def flip(home: Home, runtime: FgdRuntime, heat: bool) -> float:
+    """``flip`` of the runtime's tests, and the turn in which the watch hears VT's question."""
+    moment = await flip_command(home, runtime, heat)
+    await home.hass.async_block_till_done()
+    return moment
 
 
 # --- the rig ------------------------------------------------------------------------------------
@@ -160,6 +168,7 @@ async def sampled(r: Rig, seconds: float, step: float = 5.0) -> list[tuple[float
     while left > 0:
         part = min(step, left)
         await r.home.advance(part, step=part)
+        await r.home.hass.async_block_till_done()  # the watch hears VT's question a turn later
         out.append((r.now, r.watch.unavailable))
         left -= part
     return out
@@ -355,6 +364,7 @@ async def test_a_stop_that_goes_out_late_counts_from_the_question_that_found_it_
     late: list[VtAsk] = []
     for _ in range(40):
         await home.advance(30)
+        await home.hass.async_block_till_done()
         late = [a for a in r.asks if a.answer is False and a.boiler_on is False]
         if late:
             break
@@ -697,8 +707,8 @@ async def test_a_watch_started_later_knows_nothing_until_vt_asks_and_counts_from
     home.boiler.decide()  # VT asks: the boiler is off, no heat
     await home.hass.async_block_till_done()
     assert (again.unavailable, again.reason) == (OFF, OVERRUN)
-    asked_at = r.asks[-1].at
-    assert asked_at > first_stop.at
+    # the first question it heard: the runtime's own request may have come before this one
+    asked_at = next(ask.at for ask in r.asks if ask.at > first_stop.at)
     await to(r, asked_at + 299)
     assert again.unavailable is False
     assert r.watch.unavailable is True  # the old count ended before

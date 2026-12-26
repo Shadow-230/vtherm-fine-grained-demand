@@ -22,6 +22,10 @@ All notable changes to this project are documented here. The format follows
   advanced level, the limits, the boiler call and stale data.
 - Entities: the heat call (the plugin's answer and why), the agreement with Versatile Thermostat's
   rule, the minutes the two differed, and a request sensor for each zone.
+- A sensor "Heat unavailable": on when the radiators get no heat from the boiler, some minutes after
+  Versatile Thermostat has switched it off (5, set at the advanced level) or, if you choose an entity
+  that says when the pump runs, once the pump has stopped. A regulator such as SmartPI can use it to
+  stop learning then; the heat call does not depend on it.
 - Tiles in the VTherm Dashboard (0.5.2 or newer), if it is installed: they replace Versatile
   Thermostat's boiler tiles with what the plugin decides and why, and change nothing.
 - A tab of its own in the VTherm Dashboard: the boiler and every zone at a glance, a chart of the

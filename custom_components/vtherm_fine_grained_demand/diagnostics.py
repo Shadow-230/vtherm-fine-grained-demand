@@ -108,17 +108,21 @@ def _snapshot(snapshot: Snapshot | None) -> dict[str, Any] | None:
 
 
 def _heat(hass: HomeAssistant) -> dict[str, Any] | None:
-    """What "Heat unavailable" shows, and why; None without its watch."""
+    """What "Heat unavailable" shows, and why; None without its watch, or when it cannot be read."""
     watch = hass.data.get(HEAT_KEY)
     if watch is None:
         return None
-    return {
-        "unavailable": watch.unavailable,
-        "reason": watch.reason.value,
-        "pump": watch.pump.value,
-        "boiler": watch.boiler,
-        "off_for_s": plain(watch.off_for_s),
-    }
+    try:
+        return {
+            "unavailable": watch.unavailable,
+            "reason": watch.reason.value,
+            "pump": watch.pump.value,
+            "boiler": watch.boiler,
+            "off_for_s": plain(watch.off_for_s),
+        }
+    except Exception:
+        _LOGGER.debug("The heat from the boiler could not be read", exc_info=True)
+        return None
 
 
 async def async_get_config_entry_diagnostics(

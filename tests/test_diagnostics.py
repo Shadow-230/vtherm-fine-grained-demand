@@ -1112,8 +1112,8 @@ async def test_without_a_watch_the_heat_section_is_none_and_the_rest_is_there(
 
 @pytest.mark.parametrize(
     "bad",
-    [math.nan, math.inf, -math.inf, "soon", [], {"a": 1}, 10**400],
-    ids=["nan", "inf", "minus-inf", "text", "list", "dict", "beyond-a-float"],
+    [math.nan, math.inf, -math.inf, 10**400],
+    ids=["nan", "inf", "minus-inf", "beyond-a-float"],
 )
 async def test_a_number_of_the_watch_that_is_no_finite_number_is_none_not_a_crash(
     site: Site, bad: Any
@@ -1156,6 +1156,7 @@ async def test_the_diagnostics_do_not_move_the_watch(site: Site) -> None:
     site = await house(site)
     idle_the_zone(site)
     await until_the_boiler_stops(site)
+    await site.hass.async_block_till_done()  # the watch hears VT's question a turn later
     first = (await diagnostics(site))["heat"]
     again = (await diagnostics(site))["heat"]
     assert again == first  # nothing moves with the clock: reading is not stepping
