@@ -1,0 +1,38 @@
+<!doctype html>
+<!--
+  Purpose-made views for the layout checks' own test (selftest.mjs): one clean, the others each with one
+  defect the checks must find. ?defect=clean|wide|cut|ellipsis|placeholder|key|tight
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The layout checks' own test</title>
+<style>
+  body { margin: 0; padding: 12px; font: 14px/1.4 sans-serif; }
+  .widget { box-sizing: border-box; width: 300px; border: 1px solid #999; }
+</style>
+</head>
+<body>
+<div class="widget"><vtherm-fine-grained-demand-selftest></vtherm-fine-grained-demand-selftest></div>
+<script type="module">
+  const defect = new URLSearchParams(location.search).get("defect") || "clean";
+  const CONTENT = {
+    clean: `<div class="in"><p>A text that fits its box and wraps as it should.</p></div>`,
+    wide: `<div class="in"><div style="width: 600px; height: 20px; background: #ccc"></div></div>`,
+    cut: `<div class="in"><div style="width: 60px; overflow: hidden; white-space: nowrap">A text that is much too long for its box</div></div>`,
+    ellipsis: `<div class="in"><div style="width: 60px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis">A text that is much too long for its box</div></div>`,
+    placeholder: `<div class="in"><p>Zones that count: {n} of {m}</p></div>`,
+    key: `<div class="in"><p>dashboard.house.title</p></div>`,
+    tight: `<div><p style="margin: 0">Text that touches the sides of the box</p></div>`,
+  };
+  customElements.define(
+    "vtherm-fine-grained-demand-selftest",
+    class extends HTMLElement {
+      connectedCallback() {
+        this.attachShadow({ mode: "open" }).innerHTML = `<style>:host { display: block; } .in { padding: 16px; } p { margin: 0; }</style>${CONTENT[defect] ?? CONTENT.clean}`;
+      }
+    },
+  );
+</script>
+</body>
+</html>

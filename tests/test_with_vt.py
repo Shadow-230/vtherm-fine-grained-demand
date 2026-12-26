@@ -1,29 +1,38 @@
 """The plugin beside the real VT (13.0.2, from ``vendor/``) on a real Home Assistant.
 
-Written from plan-0.1 item E1 (§8.5). The set-up is the test's own: VT's central configuration with
-its central boiler on (commands on a test ``input_boolean``), two over_switch proportional
-thermostats on test ``input_boolean`` switches, temperature sensors set through the state machine;
-one thermostat counted by VT's central boiler, one not. Generic names only. VT's behaviour is its
-own; what is checked is what the plugin reads of it, and that VT behaves the same with the plugin.
+Written from plan-0.1 item G (§9 "4 with the real VT 13.0.2"), not from the code. The set-up is the
+test's own: VT's central configuration with its central boiler on (commands on a test
+``input_boolean``), two over_switch proportional thermostats on test ``input_boolean`` switches,
+temperature sensors set through the state machine; one thermostat counted by VT's central boiler,
+one not. Generic names only.
+
+VT 13.0.2 has no decider (F10, F18: the extension point is in no release yet): a registration
+raises ``NotSupported``, so the plugin's decider is UNSUPPORTED and VT's own thresholds decide. What
+is checked: that, VT's boiler does exactly what it does without the plugin; that the plugin still
+works out its answer from what VT's API offers (the entities show it); that it sends VT nothing;
+the plugin's one write, the thresholds' button, against VT's own number.
+
+The plugin is run here as its runtime, not as a Home Assistant entry: the entry's repairs and
+entities (items 5 and 6) are not part of this item, and their tests beside the real VT belong with
+theirs. The answer's clock is the test's own (``FakeClock``), moved with the frozen wall clock.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Mapping
+import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Any
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant import config_entries, loader
 from homeassistant import core as ha
+from homeassistant import loader
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_CALL_SERVICE, EVENT_STATE_CHANGED
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.data_entry_flow import FlowResultType, InvalidData
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import frame, translation
 from homeassistant.setup import async_setup_component
@@ -34,21 +43,26 @@ from pytest_homeassistant.common import (
     async_test_home_assistant,
 )
 
-from custom_components.vtherm_fine_grained_demand.config_flow import ZonesNote
+from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
+from custom_components.vtherm_fine_grained_demand.core.answer import ANSWER_MAX_AGE_S
+from custom_components.vtherm_fine_grained_demand.core.heat import HeatReason, Pump
 from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome
+from custom_components.vtherm_fine_grained_demand.core.params import HeatParams
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
-from custom_components.vtherm_fine_grained_demand.core.zone import settle_hold
+from custom_components.vtherm_fine_grained_demand.heat import HeatWatch
+from custom_components.vtherm_fine_grained_demand.options import Settings
 from custom_components.vtherm_fine_grained_demand.runtime import (
-    TICK,
+    JOINING_EVALUATE_S,
     FgdRuntime,
     Snapshot,
     ZoneView,
 )
 from custom_components.vtherm_fine_grained_demand.vt_boundary import (
-    BoilerSource,
-    BoilerState,
+    DeciderStatus,
+    ThresholdResult,
     read_central,
+    set_count_threshold,
 )
 from custom_components.vtherm_fine_grained_demand.zones import (
     MANAGER_NAME,
@@ -57,11 +71,11 @@ from custom_components.vtherm_fine_grained_demand.zones import (
     links,
     vt_zones,
 )
-from tests.flows import check_lines, pick, select_options, selector_text, send
-from tests.vt_fakes import loop_errors, reset_vtherm_api_class, vtherm_api_hass
+from tests.vt_fakes import FakeClock, loop_errors, reset_vtherm_api_class, vtherm_api_hass
 
 VT = "versatile_thermostat"
 BOILER = "input_boolean.test_boiler"
+PUMP = "input_boolean.test_pump"
 BOILER_SENSOR = "binary_sensor.central_central_boiler"
 THRESHOLD = "number.central_number_activation_threshold"
 CENTRAL_MODE = "select.central_mode"
@@ -70,6 +84,7 @@ CENTRAL = "central"
 ZONE_A = "zone_a"
 ZONE_B = "zone_b"
 NOON = "2026-12-18 12:00:00+00:00"
+LOGGER = "custom_components.vtherm_fine_grained_demand"
 
 NO_CENTRAL = {
     "use_main_central_config": False,
@@ -123,6 +138,24 @@ def zone_data(key: str, counted: object = True) -> dict[str, Any]:
     }
 
 
+ZONE_T = "zone_t"
+TRV = "climate.test_trv"
+TRV_VALVE = "number.test_trv_opening"
+
+
+def trv_data() -> dict[str, Any]:
+    """A thermostat over a climate (a radiator valve's head, invented) whose valve VT drives."""
+    return {
+        **zone_data("zone_t", True),
+        "thermostat_type": "thermostat_over_climate",
+        "underlying_entity_ids": [TRV],
+        "auto_regulation_mode": "auto_regulation_valve",
+        "opening_degree_entity_ids": [TRV_VALVE],
+        "auto_regulation_dtemp": 0.5,
+        "auto_regulation_periode_min": 5,
+    }
+
+
 @pytest.fixture(autouse=True)
 def _fresh_vt_api_class() -> Any:
     """No test sees another's Home Assistant through VT's API class (vtherm_api.py:27, :44)."""
@@ -132,13 +165,15 @@ def _fresh_vt_api_class() -> Any:
 
 
 class World:
-    """A Home Assistant with the test's inputs, VT's entries and, when asked, the plugin's."""
+    """A Home Assistant with the test's inputs, VT's entries and, when asked, the runtime."""
 
     def __init__(self, hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
         self.hass = hass
         self.freezer = freezer
+        self.clock = FakeClock(1000.0)
         self.entries: dict[str, MockConfigEntry] = {}
-        self.plugin_entry: MockConfigEntry | None = None
+        self.runtimes: list[FgdRuntime] = []
+        self.watches: list[HeatWatch] = []
         self.temps: dict[str, str] = {}
 
     # --- the test's inputs ---
@@ -152,6 +187,7 @@ class World:
                     "test_boiler": {},
                     "test_zone_a_switch": {},
                     "test_zone_b_switch": {},
+                    "test_pump": {},
                 }
             },
         )
@@ -174,6 +210,7 @@ class World:
         while left > 0:
             part = min(step, left)
             self.freezer.tick(timedelta(seconds=part))
+            self.clock.advance(part)
             if report:
                 self.refresh()
             async_fire_time_changed(self.hass, dt_util.utcnow())
@@ -203,6 +240,24 @@ class World:
         if boiler:
             await self.call("number", "set_value", entity_id=THRESHOLD, value=1)
 
+    def trv(self, *, mode: str = "heat", action: str | None = "idle", opening: float = 100) -> None:
+        """The radiator head and its valve as the device reports them (the test is the device)."""
+        attributes: dict[str, Any] = {
+            "hvac_modes": ["off", "heat"],
+            "temperature": 21.0,
+            "current_temperature": 15.0,
+            "min_temp": 5.0,
+            "max_temp": 30.0,
+        }
+        if action is not None:
+            attributes["hvac_action"] = action
+        self.hass.states.async_set(TRV, mode, attributes)
+        self.hass.states.async_set(TRV_VALVE, str(opening), {"min": 0, "max": 100, "step": 1})
+
+    async def add_trv(self, **device: Any) -> MockConfigEntry:
+        self.trv(**device)
+        return await self.add(ZONE_T, trv_data())
+
     async def call(self, domain: str, service: str, **data: Any) -> None:
         await self.hass.services.async_call(domain, service, data, blocking=True)
         await self.hass.async_block_till_done()
@@ -217,20 +272,30 @@ class World:
 
     # --- the plugin ---
 
-    async def plugin(self) -> MockConfigEntry:
+    async def plugin(self, *, decider: bool = True, settings: Settings | None = None) -> FgdRuntime:
+        """The plugin's runtime, set up as the entry's setup does: start, then the decider."""
         entry = MockConfigEntry(domain=DOMAIN, data={})
         entry.add_to_hass(self.hass)
-        assert await self.hass.config_entries.async_setup(entry.entry_id)
+        runtime = FgdRuntime(self.hass, entry, settings, clock=self.clock)
+        await runtime.async_start()
+        if decider:
+            runtime.start_decider()
         await self.hass.async_block_till_done()
-        self.plugin_entry = entry
-        return entry
+        self.runtimes.append(runtime)
+        return runtime
+
+    def watch(self) -> HeatWatch:
+        """The "Heat unavailable" sensor's watch beside the last runtime, started as the setup
+        starts it (before the decider); stopped at the end of the test with the runtimes."""
+        watch = HeatWatch(self.hass, self.runtime)
+        watch.async_start()
+        self.watches.append(watch)
+        return watch
 
     @property
     def runtime(self) -> FgdRuntime:
-        assert self.plugin_entry is not None
-        runtime = self.plugin_entry.runtime_data
-        assert isinstance(runtime, FgdRuntime)
-        return runtime
+        assert self.runtimes
+        return self.runtimes[-1]
 
     @property
     def snap(self) -> Snapshot:
@@ -252,18 +317,22 @@ class World:
         assert state is not None, entity_id
         return state.state
 
-    def attrs(self, entity_id: str) -> Mapping[str, Any]:
+    def attrs(self, entity_id: str) -> Any:
         state = self.hass.states.get(entity_id)
         assert state is not None, entity_id
         return state.attributes
 
 
 @pytest.fixture
-async def world(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> World:
+async def world(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> AsyncIterator[World]:
     freezer.move_to(NOON)
     w = World(hass, freezer)
     await w.inputs()
-    return w
+    yield w
+    for watch in w.watches:
+        watch.async_stop()
+    for runtime in w.runtimes:
+        await runtime.async_stop()
 
 
 # --- the set-up order -----------------------------------------------------------------------------
@@ -284,12 +353,16 @@ async def test_the_plugin_set_up_after_vt_registers_once_and_links_each_thermost
         assert len(thermostat.external_manager) == 1
 
 
-async def test_the_plugin_set_up_before_vt_registers_when_vt_loads(world: World) -> None:
-    await world.plugin()
+async def test_the_plugin_set_up_before_vt_waits_and_registers_when_vt_loads(
+    world: World,
+) -> None:
+    runtime = await world.plugin()
     # VT is not there: a state, not a failure; the plugin has not created VT's API
     assert world.snap.registration is Registration.WAITING
-    assert world.snap.decision.reason is HouseReason.VT_UNKNOWN
-    assert world.runtime.answer is Outcome.DEFER
+    assert runtime.control.status is DeciderStatus.WAITING
+    assert runtime.blind is True
+    assert runtime.command is None
+    assert runtime.answer is Outcome.DEFER
     assert VT not in world.hass.data
     assert vtherm_api_hass() is None
     await world.vt_house()
@@ -297,6 +370,7 @@ async def test_the_plugin_set_up_before_vt_registers_when_vt_loads(world: World)
     assert world.snap.registration is Registration.REGISTERED
     assert world.api.list_feature_managers() == [MANAGER_NAME]
     assert sorted(links(world.hass)) == [ZONE_A, ZONE_B]
+    assert runtime.control.status is DeciderStatus.UNSUPPORTED  # VT 13.0.2 has no decider
 
 
 async def test_thermostats_added_to_vt_after_the_plugin_are_linked(world: World) -> None:
@@ -305,6 +379,7 @@ async def test_thermostats_added_to_vt_after_the_plugin_are_linked(world: World)
     await world.advance(30)
     assert world.snap.registration is Registration.REGISTERED
     assert len(links(world.hass)) == 0
+    assert world.runtime.command is False  # VT is there, no zone yet: no heat, not none
     await world.add(CENTRAL, central_data())
     await world.add(ZONE_A, zone_data("zone_a", True))
     assert sorted(links(world.hass)) == [ZONE_A]
@@ -334,7 +409,6 @@ async def test_vt_zones_counts_the_thermostat_vt_counts_and_not_the_central_entr
     assert sorted(zones) == [ZONE_A, ZONE_B]
     assert zones[ZONE_A].counted is True
     assert zones[ZONE_B].counted is False
-    assert zones[ZONE_A].obeys_central_mode is True
 
 
 async def test_a_flag_that_is_not_a_boolean_does_not_count_the_zone(world: World) -> None:
@@ -348,7 +422,7 @@ async def test_a_flag_that_is_not_a_boolean_does_not_count_the_zone(world: World
     assert ZONE_B in world.snap.others
 
 
-# --- what the plugin reads of a zone and of VT's boiler -------------------------------------------
+# --- what the plugin reads of a zone ---------------------------------------------------------
 
 
 async def test_the_counted_zones_reading_is_vts(world: World) -> None:
@@ -366,7 +440,6 @@ async def test_the_counted_zones_reading_is_vts(world: World) -> None:
     # VT's own duty, as it published it: the plugin asks nothing of its own
     assert published["on_percent"] == pytest.approx(0.455, abs=0.01)  # VT publishes two decimals
     assert given.demand == pytest.approx(published["on_percent"])
-    # VT's cycle in minutes, as seconds
     assert published["configuration"]["cycle_min"] == 5
     assert given.cycle_s == 300.0
     assert given.current == pytest.approx(20.0)
@@ -379,10 +452,9 @@ async def test_a_thermostat_that_is_off_may_not_heat_until_vt_is_asked_to_heat(
     await world.vt_house()
     await world.plugin()
     await world.advance(60)
-    # VT's thermostat is off: not a zone that may heat, whatever its sensor says
     given = world.zone(ZONE_A).reading.given
     assert given.heating_allowed is False
-    assert world.snap.decision.outcome is not Outcome.HEAT
+    assert world.runtime.command is False  # off: no heat
     await world.heat(ZONE_A, 21.0)
     await world.advance(60)
     assert world.zone(ZONE_A).reading.given.heating_allowed is True
@@ -411,114 +483,245 @@ async def test_the_zone_that_vt_does_not_count_is_not_in_the_decision(world: Wor
     assert ZONE_B in world.snap.others
 
 
-async def test_vts_boiler_sensor_is_found_and_its_state_is_vts(world: World) -> None:
+async def test_the_plugin_answers_heat_for_a_zone_vt_heats_with_an_open_valve(
+    world: World,
+) -> None:
+    await world.vt_house()
+    await world.heat(ZONE_A, 30.0)  # far above the room: VT's duty is full
+    await world.plugin()
+    await world.advance(120)
+    assert world.state("input_boolean.test_zone_a_switch") == "on"
+    assert world.runtime.command is True
+    assert world.runtime.answer is Outcome.HEAT
+    assert world.snap.decision.outcome is Outcome.HEAT
+    assert world.runtime.blind is False
+
+
+async def test_no_heat_when_vt_asks_for_none(world: World) -> None:
     await world.vt_house()
     await world.plugin()
-    await world.advance(30)
-    central = world.snap.central
-    assert central.vt_loaded is True
-    assert central.boiler_source is BoilerSource.FOUND
-    assert central.boiler_entity_id == BOILER_SENSOR
-    assert central.boiler is BoilerState.OFF
-    assert central.boiler_on is False
-    assert central.count_threshold == 1.0
-    assert central.central_mode == world.state(CENTRAL_MODE)
-    # VT starts the boiler: the plugin's reading follows
-    await world.heat(ZONE_A, 21.0)
-    await world.advance(30)
+    await world.advance(120)
+    assert world.runtime.command is False
+    assert world.snap.decision.reason is HouseReason.NO_REQUESTS or (
+        world.snap.decision.outcome is Outcome.IDLE
+    )
+
+
+# --- VT 13.0.2 cannot ask: the decider is unsupported, VT decides as ever --------------------
+
+
+async def test_vt_13_0_2_has_no_decider_so_the_plugin_is_unsupported_and_works_all_the_same(
+    world: World, caplog: pytest.LogCaptureFixture
+) -> None:
+    await world.vt_house()
+    await world.heat(ZONE_A, 30.0)
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
+    runtime = await world.plugin()
+    await world.advance(300)
+    assert runtime.control.status is DeciderStatus.UNSUPPORTED
+    assert runtime.control.state is runtime_module.ControlState.UNSUPPORTED
+    assert runtime.control.asked is None
+    assert runtime.control.configured is None
+    assert runtime.control.left_on is False
+    assert world.api.get_central_boiler_decider() is None
+    # the plugin's answer is still its own, for the entities
+    assert runtime.command is True
+    assert runtime.answer is Outcome.HEAT
+    # VT's own thresholds decide, as without the plugin
     assert world.state(BOILER_SENSOR) == "on"
-    assert world.snap.central.boiler is BoilerState.ON
-    assert world.snap.central.boiler_on is True
+    assert world.state(BOILER) == "on"
+    assert runtime.failed is False
+    bad = [r for r in caplog.records if r.name.startswith(LOGGER) and r.levelno >= logging.ERROR]
+    assert bad == []
+
+
+async def test_vt_keeps_deciding_by_its_thresholds_while_the_plugin_says_the_opposite(
+    world: World,
+) -> None:
+    """The plugin's answer is its own and VT's boiler follows VT's own rule, the thresholds."""
+    await world.vt_house()
+    await world.plugin()
+    await world.advance(120)
+    assert world.runtime.command is False
+    assert world.state(BOILER) == "off"
+    # a zone opened after the plugin saw it closed asks once its valve has been open for the
+    # opening time; VT's boiler follows VT's count threshold, whatever the plugin has answered
+    await world.heat(ZONE_A, 30.0)
+    await world.advance(120)
+    assert world.state(BOILER) == "on"  # VT's own rule: one zone on, threshold one
+    assert world.runtime.command is False  # the opening time has not passed yet
+    await world.advance(300)
+    assert world.runtime.command is True
     assert world.state(BOILER) == "on"
 
 
-async def test_without_vts_central_boiler_the_sensor_is_missing_and_nothing_is_decided_on_it(
-    world: World,
+@pytest.mark.parametrize("mode", ["Stopped", "Cool only", "Frost protection"])
+async def test_the_central_mode_is_never_read_the_zones_own_data_decide(
+    world: World, mode: str
 ) -> None:
-    await world.vt_house(boiler=False)
-    await world.heat(ZONE_A, 21.0)
-    await world.plugin()
-    await world.advance(1800)
-    central = world.snap.central
-    assert central.boiler_source is BoilerSource.MISSING
-    assert central.boiler_entity_id is None
-    assert central.boiler is BoilerState.MISSING
-    # VT has no boiler to switch here, and the plugin writes to none
-    assert world.state(BOILER) == "off"
-
-
-async def test_the_central_mode_is_read_from_vts_select(world: World) -> None:
     await world.vt_house()
+    await world.heat(ZONE_A, 30.0)
     await world.plugin()
-    await world.advance(30)
-    assert world.snap.central.central_mode == "Auto"
-    await world.call("select", "select_option", entity_id=CENTRAL_MODE, option="Stopped")
-    await world.advance(30)
-    assert world.snap.central.central_mode == "Stopped"
-    # every counted zone obeys the mode: VT heats nothing, the answer is IDLE, not a guess
-    assert world.snap.decision.outcome is Outcome.IDLE
-    assert world.snap.decision.reason is HouseReason.VT_STOPPED
-
-
-async def test_cool_only_leaves_the_decision_to_vt(world: World) -> None:
-    await world.vt_house()
-    await world.plugin()
-    await world.call("select", "select_option", entity_id=CENTRAL_MODE, option="Cool only")
-    await world.advance(900)
-    assert world.snap.central.central_mode == "Cool only"
-    assert world.snap.decision.outcome is Outcome.DEFER
-    assert world.runtime.answer is Outcome.DEFER
+    await world.advance(120)
+    assert world.runtime.command is True
+    await world.call("select", "select_option", entity_id=CENTRAL_MODE, option=mode)
+    await world.advance(120)
+    assert world.runtime.blind is False
+    assert world.runtime.command is False  # VT turned the zone off or cooled it: nothing asks
+    assert world.runtime.failed is False
 
 
 # --- negative: what VT or the data get wrong ------------------------------------------------------
 
 
-async def test_a_zone_whose_sensor_is_unavailable_is_stale_and_asks_nothing(world: World) -> None:
+async def test_a_zone_whose_sensor_is_unavailable_for_a_while_still_counts(world: World) -> None:
+    """F15: VT keeps the last value and its clock runs on; the plugin reads VT's clock, not the
+    sensor's state, so a short silence changes nothing."""
     await world.vt_house()
-    await world.heat(ZONE_A, 21.0)
+    await world.heat(ZONE_A, 30.0)
     await world.plugin()
-    await world.advance(900)
+    await world.advance(120)
+    assert world.runtime.command is True
     world.temps.pop(ZONE_A)
     world.hass.states.async_set("sensor.test_zone_a_temperature", "unavailable")
-    await world.advance(60)
-    assert world.zone(ZONE_A).problem is Problem.STALE
-    assert world.zone(ZONE_A).result.request == 0.0
-    assert world.runtime.answer is not Outcome.HEAT
+    await world.advance(120)
+    assert world.zone(ZONE_A).problem is None
+    assert world.runtime.command is True
 
 
-async def test_a_counted_zone_vt_never_built_keeps_the_gate_closed(world: World) -> None:
-    """VT's entry flagged as counted whose climate was never created: unlinked, not ignored."""
+async def test_all_sensors_silent_past_vts_safety_delay_give_no_heat_not_none(
+    world: World,
+) -> None:
+    await world.vt_house()
+    await world.heat(ZONE_A, 30.0)
+    await world.plugin()
+    await world.advance(120)
+    assert world.runtime.command is True
+    await world.advance(3900, report=False)  # past VT's 60 minutes: VT's safety mode
+    assert world.zone(ZONE_A).problem in (Problem.STALE, Problem.SAFETY)
+    assert world.runtime.blind is False
+    assert world.runtime.command is False  # not None: the plugin works, nothing is known
+
+
+async def own_delay_house(world: World, **delay: Any) -> None:
+    """VT's central configuration and one thermostat of its own, whose safety delay is as given
+    (a key left out is a thermostat with none)."""
+    await world.vt()
+    await world.add(CENTRAL, central_data())
+    data = zone_data("zone_a", True)
+    data.pop("safety_delay_min")
+    data.update(delay)
+    await world.add(ZONE_A, data)
+    await world.call("number", "set_value", entity_id=THRESHOLD, value=1)
+
+
+async def test_a_long_safety_delay_in_vt_is_trusted_as_long_as_it_is_and_no_longer(
+    world: World,
+) -> None:
+    """VT's own value is the limit, uncut: 150 minutes of silence is fresh under a delay of 180
+    (the plugin used to stop at two hours) and stale past it."""
+    await own_delay_house(world, safety_delay_min=180)
+    await world.heat(ZONE_A, 30.0)
+    await world.plugin()
+    await world.advance(120)
+    assert world.runtime.command is True
+    await world.advance(150 * 60, report=False)
+    assert world.zone(ZONE_A).problem is None
+    assert world.zone(ZONE_A).reading.delay_missing is False
+    assert world.runtime.command is True
+    await world.advance(45 * 60, report=False)
+    assert world.zone(ZONE_A).problem in (Problem.STALE, Problem.SAFETY)
+    assert world.runtime.command is False
+
+
+async def test_a_short_safety_delay_in_vt_is_taken_as_it_is(world: World) -> None:
+    await own_delay_house(world, safety_delay_min=10)
+    await world.heat(ZONE_A, 30.0)
+    await world.plugin()
+    await world.advance(120)
+    assert world.runtime.command is True
+    await world.advance(15 * 60, report=False)
+    assert world.zone(ZONE_A).problem in (Problem.STALE, Problem.SAFETY)
+    assert world.runtime.command is False
+
+
+async def test_a_thermostat_without_a_safety_delay_is_told_missing_and_judged_by_an_hour(
+    world: World,
+) -> None:
+    """The reading says the delay is missing (the repair for the house hangs on it); the plugin
+    judges the zone by its own hour, and nothing is decided on the missing value."""
+    await own_delay_house(world)
+    await world.heat(ZONE_A, 30.0)
+    await world.plugin()
+    await world.advance(120)
+    assert world.zone(ZONE_A).reading.delay_missing is True
+    assert world.runtime.command is True
+    await world.advance(3300, report=False)
+    assert world.zone(ZONE_A).problem is None
+    assert world.runtime.command is True
+    await world.advance(900, report=False)
+    assert world.zone(ZONE_A).problem in (Problem.STALE, Problem.SAFETY)
+    assert world.runtime.command is False
+
+
+async def test_a_sensor_that_repeats_the_same_value_looks_old_after_the_safety_delay(
+    world: World,
+) -> None:
+    """§10.2: VT's clock moves with the state's ``last_updated``, which the same value does not
+    move; the zone stops asking, and the cure is in VT (its "last seen" entity)."""
+    await world.vt_house()
+    await world.heat(ZONE_A, 30.0)
+    await world.plugin()
+    await world.advance(120)
+    assert world.runtime.command is True
+    await world.advance(3900)  # the sensor reports 19.0 again and again
+    assert world.zone(ZONE_A).problem in (Problem.STALE, Problem.SAFETY)
+    assert world.runtime.command is False
+
+
+async def test_a_counted_zone_vt_never_built_is_unknown_and_holds_the_others_back_not(
+    world: World,
+) -> None:
+    """VT's entry flagged as counted whose climate was never created: unlinked, not ignored, but
+    one unknown zone does not stop the house: the plugin is not blind."""
     await world.vt_house()
     broken = zone_data("zone_c", True)
     broken.pop("thermostat_type")
     await world.add("zone_c", broken)
-    await world.heat(ZONE_A, 21.0)
+    await world.heat(ZONE_A, 30.0)
     await world.plugin()
-    await world.advance(1800)
+    await world.advance(120)
     assert sorted(links(world.hass)) == [ZONE_A, ZONE_B]
     assert world.zone("zone_c").linked is False
     assert world.zone("zone_c").problem is Problem.UNLINKED
-    # one zone in the house cannot be judged: the plugin does not say "heat"
-    assert world.runtime.answer is Outcome.DEFER
+    assert world.runtime.blind is False
+    assert world.runtime.command is True
 
 
-async def test_a_zone_vt_has_unloaded_is_unlinked_and_the_answer_is_defer(world: World) -> None:
+async def test_every_counted_zone_unloaded_by_vt_is_blind_the_answer_stands_then_vt_decides(
+    world: World,
+) -> None:
     await world.vt_house()
-    await world.heat(ZONE_A, 21.0)
+    await world.heat(ZONE_A, 30.0)
     await world.plugin()
-    await world.advance(900)
+    await world.advance(120)
+    assert world.runtime.command is True
     old = links(world.hass)[ZONE_A]
     assert await world.hass.config_entries.async_unload(world.entries[ZONE_A].entry_id)
     await world.hass.async_block_till_done()
     await world.advance(30)
     assert ZONE_A not in links(world.hass)
     assert world.zone(ZONE_A).linked is False
-    assert world.runtime.answer is Outcome.DEFER
+    assert world.runtime.blind is True
+    assert world.runtime.command is True  # the last answer stands for a while
+    await world.advance(ANSWER_MAX_AGE_S)
+    assert world.runtime.command is None
     assert await world.hass.config_entries.async_setup(world.entries[ZONE_A].entry_id)
     await world.hass.async_block_till_done()
     await world.advance(30)
     assert links(world.hass)[ZONE_A] is not old
     assert world.zone(ZONE_A).linked is True
+    assert world.runtime.blind is False
 
 
 # --- the plugin leaves VT as it is ----------------------------------------------------------------
@@ -631,6 +834,8 @@ async def another_home_assistant(freezer: FrozenDateTimeFactory) -> AsyncIterato
 async def test_vt_switches_its_boiler_the_same_with_and_without_the_plugin(
     world: World, freezer: FrozenDateTimeFactory
 ) -> None:
+    """The boiler's trace on VT 13.0.2 is VT's own: the plugin's decider is unsupported there and
+    changes nothing (the plan's "VT's boiler trace the same as without the plugin")."""
     await world.vt_house()
     without = await scenario(world)
     assert world.hass.data[VT]["vtherm_api"].list_feature_managers() == []
@@ -651,8 +856,11 @@ async def test_vt_switches_its_boiler_the_same_with_and_without_the_plugin(
         with_plugin = await scenario(beside)
         # the scenario ran with the plugin beside VT's thermostats
         assert beside.snap.registration is Registration.REGISTERED
+        assert beside.runtime.control.status is DeciderStatus.UNSUPPORTED
         assert sorted(links(other)) == [ZONE_A, ZONE_B]
         assert beside.api.list_feature_managers() == [MANAGER_NAME]
+        for runtime in beside.runtimes:
+            await runtime.async_stop()
     # the boiler's states, in order and in time, and every service call, are VT's own
     assert boiler_states(with_plugin) == boiler_states(without)
     assert unordered(with_plugin) == unordered(without)
@@ -672,7 +880,124 @@ async def test_the_plugin_sends_nothing_to_vt_or_the_boiler(world: World) -> Non
     assert all(item[2] == "input_boolean" for item in calls), calls
 
 
-# --- reloads --------------------------------------------------------------------------------------
+# --- the "Heat unavailable" sensor's watch beside the real VT (plan K §9) -------------------------
+
+
+async def test_with_vt_13_0_2_the_heat_watch_is_unknown_whatever_the_boiler_does(
+    world: World,
+) -> None:
+    """VT 13.0.2 does not ask the plugin: nothing is known of when VT switched its boiler, so the
+    sensor is unknown with its reason, through a whole day of VT's own switching."""
+    await world.vt_house()
+    await world.plugin()
+    watch = world.watch()
+    await world.advance(120)
+    assert (watch.unavailable, watch.reason, watch.pump) == (
+        None,
+        HeatReason.NOT_KNOWN,
+        Pump.NOT_SET,
+    )
+    await world.heat(ZONE_A, 30.0)
+    seen: set[bool | None] = set()
+    for _ in range(20):
+        await world.advance(30)
+        seen.add(watch.unavailable)
+    assert world.state(BOILER) == "on"  # VT's own rule heats
+    await world.call("climate", "set_hvac_mode", entity_id=f"climate.{ZONE_A}", hvac_mode="off")
+    for _ in range(40):
+        await world.advance(30)
+        seen.add(watch.unavailable)
+    assert world.state(BOILER) == "off"  # and stops, as without the plugin
+    assert seen == {None}
+    assert watch.reason is HeatReason.NOT_KNOWN
+    assert watch.boiler is None
+    assert watch.off_for_s is None
+    assert world.runtime.control.status is DeciderStatus.UNSUPPORTED
+
+
+async def test_with_vt_13_0_2_a_pump_is_still_read_and_the_sensor_stays_unknown(
+    world: World,
+) -> None:
+    await world.vt_house()
+    await world.plugin(settings=Settings(heat=HeatParams(pump_entity_id=PUMP)))
+    watch = world.watch()
+    await world.advance(60)
+    assert watch.pump is Pump.STOPPED
+    await world.call("input_boolean", "turn_on", entity_id=PUMP)
+    assert (watch.unavailable, watch.pump) == (None, Pump.RUNNING)
+    await world.call("input_boolean", "turn_off", entity_id=PUMP)
+    await world.advance(300)
+    assert (watch.unavailable, watch.reason, watch.pump) == (
+        None,
+        HeatReason.NOT_KNOWN,
+        Pump.STOPPED,
+    )
+    world.hass.states.async_set(PUMP, "unavailable")
+    await world.advance(300)
+    assert (watch.unavailable, watch.pump) == (None, Pump.UNREADABLE)
+
+
+async def test_the_heat_watch_sends_nothing_to_vt_or_the_boiler(world: World) -> None:
+    await world.vt_house()
+    await world.heat(ZONE_A, 21.0)
+    await world.advance(60)
+    await world.plugin(settings=Settings(heat=HeatParams(pump_entity_id=PUMP)))
+    world.watch()
+    recorder = Recorder(world)
+    await world.advance(600)
+    await world.call("input_boolean", "turn_on", entity_id=PUMP)
+    await world.advance(600)
+    trace = recorder.stop()
+    calls = [item for item in trace if item[0] == "call"]
+    # the test's own call to the pump is the only one that is not VT's to its boiler and switches
+    own = [item for item in calls if "test_pump" in item[4]]
+    assert len(own) == 1
+    others = [item for item in calls if item not in own]
+    assert all(item[2] == "input_boolean" for item in others), others
+    assert all("test_pump" not in item[4] for item in others)
+
+
+async def test_vt_switches_its_boiler_the_same_with_the_heat_watch_beside(
+    world: World, freezer: FrozenDateTimeFactory
+) -> None:
+    """The trace of VT's boiler on 13.0.2 is VT's own: the watch, with a pump that flickers,
+    changes none of it."""
+    await world.vt_house()
+    without = await scenario(world)
+    for entry in world.entries.values():
+        assert await world.hass.config_entries.async_unload(entry.entry_id)
+    await world.hass.async_block_till_done()
+    reset_vtherm_api_class()
+
+    async with another_home_assistant(freezer) as other:
+        beside = World(other, freezer)
+        await beside.inputs()
+        await beside.vt_house()
+        await beside.plugin(settings=Settings(heat=HeatParams(pump_entity_id=PUMP)))
+        watch = beside.watch()
+        await beside.advance(30)
+        advance = beside.advance
+        turns = 0
+
+        async def flickering(seconds: float, step: float = 30.0, *, report: bool = True) -> None:
+            """The pump's entity turns on and off before each move of the clock, as a pump does."""
+            nonlocal turns
+            turns += 1
+            other.states.async_set(PUMP, "on" if turns % 2 else "off")
+            await advance(seconds, step, report=report)
+
+        beside.advance = flickering  # type: ignore[method-assign]
+        with_watch = await scenario(beside)
+        assert turns > 5
+        assert watch.unavailable is None
+        watch.async_stop()
+        for runtime in beside.runtimes:
+            await runtime.async_stop()
+    assert boiler_states(with_watch) == boiler_states(without)
+    assert unordered(with_watch) == unordered(without)
+
+
+# --- reloads and letting go ------------------------------------------------------------------
 
 
 async def test_vts_reload_removes_the_links_and_brings_them_back_without_a_duplicate(
@@ -681,7 +1006,7 @@ async def test_vts_reload_removes_the_links_and_brings_them_back_without_a_dupli
     await world.vt_house()
     await world.heat(ZONE_A, 21.0)
     await world.plugin()
-    await world.advance(900)
+    await world.advance(300)
     before = dict(links(world.hass))
     assert sorted(before) == [ZONE_A, ZONE_B]
     api = world.api
@@ -699,35 +1024,39 @@ async def test_vts_reload_removes_the_links_and_brings_them_back_without_a_dupli
     assert world.zone(ZONE_A).linked is True
 
 
-async def test_while_vt_reloads_the_answer_is_defer(world: World) -> None:
-    """VT's thermostats gone for a moment (a reload's middle): the plugin asks nothing."""
+async def test_while_vt_reloads_the_plugin_is_blind_and_the_answer_stands_for_a_while(
+    world: World,
+) -> None:
+    """VT's thermostats gone for a moment (a reload's middle): the last answer stands."""
     await world.vt_house()
-    await world.heat(ZONE_A, 21.0)
+    await world.heat(ZONE_A, 30.0)
     await world.plugin()
-    await world.advance(900)
+    await world.advance(120)
+    assert world.runtime.command is True
     for entry_id in (ZONE_A, ZONE_B):
         assert await world.hass.config_entries.async_unload(world.entries[entry_id].entry_id)
     await world.hass.async_block_till_done()
     await world.advance(30)
     assert len(links(world.hass)) == 0
-    assert world.runtime.answer is Outcome.DEFER
-    assert world.snap.decision.outcome is not Outcome.HEAT
+    assert world.runtime.blind is True
+    assert world.runtime.command is True
+    await world.advance(ANSWER_MAX_AGE_S)
+    assert world.runtime.command is None
 
 
 async def test_the_plugins_reload_keeps_the_links_and_registers_again_without_a_duplicate(
     world: World,
 ) -> None:
     await world.vt_house()
-    plugin = await world.plugin()
+    first = await world.plugin()
     await world.advance(30)
     before = dict(links(world.hass))
     api = world.api
-    first_factory = api.get_feature_manager(MANAGER_NAME)
-    assert first_factory is not None
-    assert await world.hass.config_entries.async_reload(plugin.entry_id)
-    await world.hass.async_block_till_done()
+    assert api.get_feature_manager(MANAGER_NAME) is not None
+    await first.async_stop()
+    assert api.get_feature_manager(MANAGER_NAME) is None
+    await world.plugin()
     await world.advance(30)
-    assert plugin.state is ConfigEntryState.LOADED
     assert world.api is api
     assert api.list_feature_managers() == [MANAGER_NAME]
     assert api.get_feature_manager(MANAGER_NAME) is not None
@@ -740,15 +1069,29 @@ async def test_the_plugins_reload_keeps_the_links_and_registers_again_without_a_
     assert world.snap.registration is Registration.REGISTERED
 
 
+async def test_a_plugin_started_again_counts_a_zone_with_an_open_valve_at_once(
+    world: World,
+) -> None:
+    """Re-enabling: a new runtime, one first reading per zone: VT's valve is open now, so the
+    zone asks at once."""
+    await world.vt_house()
+    await world.heat(ZONE_A, 30.0)
+    first = await world.plugin()
+    await world.advance(120)
+    assert first.command is True
+    await first.async_stop()
+    assert first.command is None
+    second = await world.plugin()
+    assert second.command is True
+
+
 async def test_with_the_plugin_unloaded_vt_keeps_switching_its_boiler(world: World) -> None:
     await world.vt_house()
-    plugin = await world.plugin()
+    runtime = await world.plugin()
     await world.heat(ZONE_A, 21.0)
     await world.advance(60)
     assert world.state(BOILER) == "on"
-    assert await world.hass.config_entries.async_unload(plugin.entry_id)
-    await world.hass.async_block_till_done()
-    assert plugin.state is ConfigEntryState.NOT_LOADED
+    await runtime.async_stop()
     assert world.hass.data.get(NOTIFY_KEY) is None
     # VT's thermostat is still alive and still drives its boiler
     world.temp(ZONE_A, "23.0")
@@ -762,12 +1105,15 @@ async def test_with_the_plugin_unloaded_vt_keeps_switching_its_boiler(world: Wor
     assert world.state(BOILER) == "on"
 
 
-async def test_unticking_the_counted_thermostat_leaves_no_zone_counted(world: World) -> None:
+async def test_unticking_the_counted_thermostat_leaves_no_zone_counted_and_no_heat(
+    world: World,
+) -> None:
     await world.vt_house()
-    await world.heat(ZONE_A, 21.0)
+    await world.heat(ZONE_A, 30.0)
     await world.plugin()
-    await world.advance(900)
+    await world.advance(120)
     assert [z.unique_id for z in world.snap.zones] == [ZONE_A]
+    assert world.runtime.command is True
     entry = world.entries[ZONE_A]
     world.hass.config_entries.async_update_entry(
         entry, data={**entry.data, "used_by_controls_central_boiler": False}
@@ -779,376 +1125,238 @@ async def test_unticking_the_counted_thermostat_leaves_no_zone_counted(world: Wo
     assert world.snap.zones == ()
     assert ZONE_A in world.snap.others
     assert world.snap.decision.reason is HouseReason.NO_ZONE_DATA
-    assert world.runtime.answer is Outcome.DEFER
+    assert world.runtime.command is False  # no counted zone: no heat, not none
 
 
-# --- the configuration and options flows read VT as it is (E2, §8.5) ------------------------------
+# --- a thermostat over a climate whose valve VT drives (VT's issue 2322) ---------------------
+#
+# VT 13.0.2: such a thermostat is "active" only while its climate does not report idle, so a head
+# that reports idle with its valve held open makes VT's ``is_device_active`` False, with no valve
+# diagnostics. The plugin reads VT's own ``hvac_action``, which follows the valve. The test is the
+# device: it sets the states of the head and of its valve; VT's commands to them are not obeyed.
 
 
-def expected_checks(world: World) -> list[str]:
-    """What the flows' menu lists about VT's house (central configuration, boiler sensor and
-    thresholds, two thermostats of which one is counted), as the translations read."""
-    central = read_central(world.hass)
-    assert central.count_threshold == 1.0
-    assert central.power_threshold is not None
-    return check_lines(
-        ("vt_found", {}),
-        ("boiler_found", {}),
-        ("thresholds_set", {"count": "1", "power": f"{central.power_threshold:g}"}),
-        ("zones_counted", {"counted": "1", "total": "2"}),
-    ).splitlines()
+async def trv_house(world: World, **device: Any) -> None:
+    """VT, its central boiler, the counted relay thermostat (off) and a counted thermostat over a
+    head with a valve, in a cold room asked for 21 degrees."""
+    await world.vt()
+    await world.add(CENTRAL, central_data())
+    await world.call("number", "set_value", entity_id=THRESHOLD, value=1)
+    world.temp(ZONE_T, "15.0")
+    await world.add_trv(**device)
+    await world.heat(ZONE_T, 21.0)
+    world.trv(**device)  # VT's commands to the head are not obeyed: it reports what the test says
 
 
-async def test_the_setups_menu_lists_what_vt_has(world: World) -> None:
-    await world.vt_house()
-    first = await world.hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
-    menu = await send(world.hass.config_entries.flow, first, {"level": "simple"})
-    assert menu["type"] is FlowResultType.MENU
-    assert menu["description_placeholders"]["checks"].splitlines() == expected_checks(world)
+def vt_view(world: World) -> Any:
+    return links(world.hass)[ZONE_T].runtime
 
 
-async def test_the_setups_zones_form_offers_only_the_zone_vt_counts(world: World) -> None:
-    await world.vt_house()
-    manager = world.hass.config_entries.flow
-    first = await manager.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
-    menu = await send(manager, first, {"level": "simple"})
-    form = await pick(manager, menu, "zones")
-    assert form["type"] is FlowResultType.FORM
-    assert select_options(form, "alone") == [(ZONE_A, "Zone A")]
-    assert form["description_placeholders"]["note"] == selector_text(
-        "zones_note", ZonesNote.SOME.value
-    )
-    # a zone VT does not count is refused, not offered
-    with pytest.raises(InvalidData):
-        await send(manager, form, {"alone": [ZONE_B]})
-
-
-async def test_the_setup_made_through_the_flow_runs_beside_vt(world: World) -> None:
-    await world.vt_house()
-    await world.heat(ZONE_A, 21.0)
-    manager = world.hass.config_entries.flow
-    first = await manager.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
-    menu = await send(manager, first, {"level": "simple"})
-    menu = await send(manager, await pick(manager, menu, "zones"), {"alone": [ZONE_A]})
-    menu = await send(manager, await pick(manager, menu, "when"), {})
-    result = await pick(manager, menu, "finish")
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["options"] == {"level": "simple", "alone": [ZONE_A]}
-    await world.hass.async_block_till_done()
-    [entry] = world.hass.config_entries.async_entries(DOMAIN)
-    world.plugin_entry = entry
-    await world.advance(60)
-    assert world.zone(ZONE_A).weight == 2.0
-    assert world.runtime.settings.alone == frozenset({ZONE_A})
-
-
-async def test_the_options_menu_lists_what_vt_has_and_a_zone_chosen_there_weighs_double(
+async def test_vt_calls_a_head_that_reports_idle_with_its_valve_open_not_active_but_acts_on_it(
     world: World,
 ) -> None:
-    await world.vt_house()
-    await world.heat(ZONE_A, 21.0)
-    entry = await world.plugin()
+    """The fact the rule rests on, as VT 13.0.2 has it: not active, no valve diagnostics, a head
+    that is on, and an action of "heating" that follows the valve."""
+    await trv_house(world, action="idle", opening=100)
+    await world.plugin()
     await world.advance(60)
-    assert world.zone(ZONE_A).weight == 1.0
-    manager = world.hass.config_entries.options
-    menu = await manager.async_init(entry.entry_id)
-    assert menu["step_id"] == "init"
-    assert menu["description_placeholders"]["checks"].splitlines() == expected_checks(world)
-    form = await pick(manager, menu, "zones")
-    assert select_options(form, "alone") == [(ZONE_A, "Zone A")]
-    menu = await send(manager, form, {"alone": [ZONE_A]})
-    result = await pick(manager, menu, "save")
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    await world.hass.async_block_till_done()
-    assert entry.options["alone"] == [ZONE_A]
-    await world.advance(60)
-    assert world.zone(ZONE_A).weight == 2.0
+    thermostat = vt_view(world)
+    assert thermostat.is_device_active is False
+    assert thermostat.valve_diagnostics == ()
+    assert thermostat.hvac_action == "heating"
+    assert [str(u.observed_hvac_mode) for u in thermostat.underlying_diagnostics] == ["heat"]
 
 
-async def test_the_flows_write_nothing_to_vt(world: World) -> None:
-    await world.vt_house()
-    entry = await world.plugin()
-    vt_before = {
-        e.entry_id: (dict(e.data), dict(e.options))
-        for e in world.hass.config_entries.async_entries(VT)
-    }
-    states_before = {s.entity_id: s.state for s in world.hass.states.async_all()}
-    manager = world.hass.config_entries.options
-    menu = await manager.async_init(entry.entry_id)
-    menu = await send(manager, await pick(manager, menu, "zones"), {"alone": [ZONE_A]})
-    menu = await send(manager, await pick(manager, menu, "when"), {"wait_min": 21})
-    await pick(manager, menu, "save")
-    await world.hass.async_block_till_done()
-    assert {
-        e.entry_id: (dict(e.data), dict(e.options))
-        for e in world.hass.config_entries.async_entries(VT)
-    } == vt_before
-    for entity_id, state in states_before.items():
-        if entity_id.startswith(("climate.", "number.", "select.", "input_boolean.")):
-            now = world.hass.states.get(entity_id)
-            assert now is not None
-            assert now.state == state, entity_id
-
-
-# --- the entities beside the real VT (E3a, plan-0.1-e3 §8.5) --------------------------------------
-
-
-def plugin_entity(world: World, domain: str, key: str, suffix: str | None = None) -> str | None:
-    """The plugin's entity id for a key, from the registry by its unique id; None when absent."""
-    assert world.plugin_entry is not None
-    unique_id = f"{world.plugin_entry.entry_id}_{key}" + (f"_{suffix}" if suffix else "")
-    return er.async_get(world.hass).async_get_entity_id(domain, DOMAIN, unique_id)
-
-
-def plugin_state(world: World, domain: str, key: str, suffix: str | None = None) -> Any:
-    entity_id = plugin_entity(world, domain, key, suffix)
-    assert entity_id is not None, (domain, key, suffix)
-    state = world.hass.states.get(entity_id)
-    assert state is not None, entity_id
-    return state
-
-
-async def test_with_vts_central_boiler_on_the_entities_are_created_for_the_counted_zones(
+async def test_the_zone_is_open_and_the_plugin_answers_heat_for_a_cold_room_with_such_a_head(
     world: World,
 ) -> None:
-    await world.vt_house()
-    await world.plugin()
-    await world.advance(30)
-    assert world.plugin_entry is not None
-    registry = er.async_get(world.hass)
-    unique_ids = {
-        e.unique_id
-        for e in er.async_entries_for_config_entry(registry, world.plugin_entry.entry_id)
-    }
-    prefix = world.plugin_entry.entry_id
-    assert unique_ids == {
-        f"{prefix}_heat_call",
-        f"{prefix}_vt_agreement",
-        f"{prefix}_needless_call_time",
-        f"{prefix}_zone_waiting_time",
-        f"{prefix}_zone_request_{ZONE_A}",  # the counted thermostat; none for the other
-    }
-    assert plugin_entity(world, "sensor", "zone_request", ZONE_B) is None
-    zone = plugin_state(world, "sensor", "zone_request", ZONE_A)
-    assert "Zone A" in zone.attributes["friendly_name"]  # VT's own title, through {zone}
-
-
-async def test_the_heat_call_shows_vts_own_boiler_sensor_and_follows_it(world: World) -> None:
-    await world.vt_house()
-    await world.plugin()
-    await world.advance(30)
-    attrs = plugin_state(world, "binary_sensor", "heat_call").attributes
-    assert attrs["vt_boiler_source"] == BoilerSource.FOUND.value
-    assert attrs["vt_boiler"] == world.state(BOILER_SENSOR) == BoilerState.OFF.value
-    assert attrs["mode"] == "observe"
-    # VT starts the boiler by itself: the heat call's reading of it follows
-    await world.heat(ZONE_A, 21.0)
-    await world.advance(30)
-    assert world.state(BOILER_SENSOR) == "on"
-    attrs = plugin_state(world, "binary_sensor", "heat_call").attributes
-    assert attrs["vt_boiler"] == BoilerState.ON.value
-    # the plugin has not judged yet (every zone must be known for a cycle): VT decides
-    assert plugin_state(world, "binary_sensor", "heat_call").state == "unknown"
-    assert plugin_state(world, "sensor", "vt_agreement").state == "not_compared"
-    # nothing of VT's changed because of the entities
-    assert world.state(BOILER) == "on"
-
-
-async def test_the_entities_state_what_the_runtime_decided_beside_vt(world: World) -> None:
-    await world.vt_house()
-    world.temp(ZONE_A, "19.0")
-    await world.heat(ZONE_A, 21.0)
-    await world.plugin()
-    await world.advance(30)
-    # long enough for the start-up gate (one of the zone's cycles) and for the house to judge:
-    # read from the plugin's own parameters and VT's cycle, whatever they are (D7 is pending)
-    params = world.runtime.settings
-    cycle = world.zone(ZONE_A).reading.given.cycle_s
-    wait = (
-        settle_hold(cycle, params.zone)
-        + params.house.persist_s
-        + params.house.start_delay_s
-        + 2 * TICK.total_seconds()
-    )
-    await world.advance(wait)
-    snapshot = world.snap
-    # VT 13.0.2's zone is two degrees short and heating, so its own boiler is on ...
-    assert world.state(BOILER_SENSOR) == "on"
-    # ... and the plugin, judging the same zone, calls for heat: the two agree
-    assert snapshot.decision.reason is not HouseReason.STARTING
-    assert world.runtime.answer is Outcome.HEAT
-    assert snapshot.decision.outcome is Outcome.HEAT
-    heat = plugin_state(world, "binary_sensor", "heat_call")
-    assert heat.state == "on"
-    assert heat.attributes["answer"] == Outcome.HEAT.value
-    assert heat.attributes["vt_boiler"] == BoilerState.ON.value
-    assert heat.attributes["zones_counted"] == len(snapshot.zones) == 1
-    assert [z["zone"] for z in heat.attributes["zones_calling"]] != []
-    assert plugin_state(world, "sensor", "vt_agreement").state == "agree"
-    assert snapshot.compare.kind.value == "agree"
-    needless = plugin_state(world, "sensor", "needless_call_time")
-    waiting = plugin_state(world, "sensor", "zone_waiting_time")
-    assert needless.state == str(int(snapshot.compare.needless_s // 60))
-    assert waiting.state == str(int(snapshot.compare.waiting_s // 60))
-    zone = plugin_state(world, "sensor", "zone_request", ZONE_A)
-    view = world.zone(ZONE_A)
-    assert view.problem is None
-    assert view.result.blocked is None
-    assert zone.state in {"partial", "full"}
-    assert zone.attributes["rule"] == view.result.reason.value
-    assert zone.attributes["open"] is view.result.open is True
-
-
-async def test_a_thermostat_unticked_in_vt_loses_its_request_sensor_beside_vt(
-    world: World,
-) -> None:
-    await world.vt_house()
-    await world.heat(ZONE_A, 21.0)
-    await world.plugin()
+    await trv_house(world, action="idle", opening=100)
+    runtime = await world.plugin()
     await world.advance(120)
-    entity_id = plugin_entity(world, "sensor", "zone_request", ZONE_A)
-    assert entity_id is not None
-    assert plugin_state(world, "sensor", "zone_request", ZONE_A).state != "unavailable"
-    entry = world.entries[ZONE_A]
-    world.hass.config_entries.async_update_entry(
-        entry, data={**entry.data, "used_by_controls_central_boiler": False}
+    assert world.zone(ZONE_T).problem is None
+    assert world.zone(ZONE_T).reading.given.opening is True
+    assert runtime.command is True
+    assert runtime.answer is Outcome.HEAT
+
+
+async def test_the_valve_closed_the_zone_is_closed_and_there_is_no_heat(world: World) -> None:
+    await trv_house(world, action="idle", opening=100)
+    runtime = await world.plugin()
+    await world.advance(120)
+    assert runtime.command is True
+    world.trv(action="idle", opening=0)  # the valve closes
+    await world.advance(900)
+    thermostat = vt_view(world)
+    assert thermostat.is_device_active is False
+    assert thermostat.hvac_action != "heating"
+    assert world.zone(ZONE_T).problem is None  # known and closed, not unknown
+    assert world.zone(ZONE_T).reading.given.opening is False
+    assert runtime.command is False
+
+
+async def test_a_head_that_is_off_is_closed_whatever_the_valve_reports(world: World) -> None:
+    await trv_house(world, mode="off", action="off", opening=100)
+    runtime = await world.plugin()
+    await world.advance(900)
+    assert vt_view(world).is_device_active is False
+    assert world.zone(ZONE_T).reading.given.opening is False
+    assert runtime.command is False
+
+
+async def test_a_head_that_reports_heating_is_open_as_vt_says_it(world: World) -> None:
+    await trv_house(world, action="heating", opening=100)
+    runtime = await world.plugin()
+    await world.advance(120)
+    assert vt_view(world).is_device_active is True
+    assert world.zone(ZONE_T).reading.given.opening is True
+    assert runtime.command is True
+
+
+# --- the thresholds' button against VT's own number ------------------------------------------
+
+
+def power_threshold_entity(world: World) -> str:
+    entity_id = er.async_get(world.hass).async_get_entity_id(
+        "number", VT, "boiler_power_activation_threshold"
     )
-    await world.hass.async_block_till_done()
-    await world.advance(60)
-    state = world.hass.states.get(entity_id)
-    assert state is not None
-    assert state.state == "unavailable"  # no longer provided; the registry entry stays
-    assert er.async_get(world.hass).async_get(entity_id) is not None
-    assert world.snap.zones == ()
+    assert entity_id is not None
+    return entity_id
 
 
-async def test_the_entities_change_nothing_in_vt(world: World) -> None:
-    """The entities are the plugin's own: VT's entries, states and entities are as they were."""
+async def both_thresholds(world: World, count: float, power: float) -> None:
+    await world.call("number", "set_value", entity_id=THRESHOLD, value=count)
+    await world.call("number", "set_value", entity_id=power_threshold_entity(world), value=power)
+
+
+async def test_the_button_sets_vts_own_number_to_one_and_vt_then_heats(world: World) -> None:
     await world.vt_house()
-    await world.heat(ZONE_A, 21.0)
-    vt_entries = {
+    await both_thresholds(world, 0, 0)
+    await world.heat(ZONE_A, 30.0)
+    await world.advance(120)
+    central = read_central(world.hass)
+    assert central.count_threshold == 0.0
+    assert central.power_threshold == 0.0
+    assert world.state(BOILER) == "off"  # both zero: VT's thresholds never heat
+    result = await set_count_threshold(world.hass)
+    assert result is ThresholdResult.DONE
+    assert float(world.state(THRESHOLD)) == 1.0  # VT's own number reads it
+    assert read_central(world.hass).count_threshold == 1.0
+    await world.advance(120)
+    assert world.state(BOILER) == "on"  # VT's own rule, with the number as VT holds it
+
+
+@pytest.mark.parametrize(
+    ("count", "power"),
+    [(2, 0), (0, 500)],
+    ids=["count-set", "power-set"],
+)
+async def test_the_button_leaves_a_threshold_that_is_set_alone(
+    world: World, count: float, power: float
+) -> None:
+    await world.vt_house()
+    await both_thresholds(world, count, power)
+    await world.advance(30)
+    result = await set_count_threshold(world.hass)
+    assert result is ThresholdResult.NOT_ZERO
+    assert float(world.state(THRESHOLD)) == float(count)
+    assert float(world.state(power_threshold_entity(world))) == float(power)
+
+
+async def test_the_button_changes_nothing_else_in_vt(world: World) -> None:
+    await world.vt_house()
+    await both_thresholds(world, 0, 0)
+    before = {
         e.entry_id: (dict(e.data), dict(e.options))
         for e in world.hass.config_entries.async_entries(VT)
     }
-    registry = er.async_get(world.hass)
-    vt_entities = {e.entity_id for e in registry.entities.values() if e.platform == VT}
-    await world.plugin()
-    await world.advance(900)
+    calls: list[Event] = []
+
+    @callback
+    def record(event: Event) -> None:
+        calls.append(event)
+
+    world.hass.bus.async_listen(EVENT_CALL_SERVICE, record)
+    assert await set_count_threshold(world.hass) is ThresholdResult.DONE
+    await world.hass.async_block_till_done()
+    assert [(c.data["domain"], c.data["service"]) for c in calls] == [("number", "set_value")]
     assert {
         e.entry_id: (dict(e.data), dict(e.options))
         for e in world.hass.config_entries.async_entries(VT)
-    } == vt_entries
-    assert {e.entity_id for e in registry.entities.values() if e.platform == VT} == vt_entities
-    assert world.plugin_entry is not None
-    for device in dr.async_get(world.hass).devices:
-        if (DOMAIN, world.plugin_entry.entry_id) in device.identifiers:
-            assert {identifier[0] for identifier in device.identifiers} == {DOMAIN}
-    own = dr.async_entries_for_config_entry(dr.async_get(world.hass), world.plugin_entry.entry_id)
-    assert len(own) == 1  # the plugin's own device, and no VT device carries its entry
-    assert own[0].identifiers == {(DOMAIN, world.plugin_entry.entry_id)}
+    } == before
 
 
-# --- the repairs beside the real VT (E3b, plan-0.1-e3 §8.5, §8.8, §8.9) ---------------------------
+# --- the zones' switch beside the real VT ---------------------------------------------------------
 
 
-def plugin_issues(world: World) -> dict[str, Any]:
-    from homeassistant.helpers import issue_registry as ir
-
-    registry = ir.async_get(world.hass)
-    return {iid: issue for (domain, iid), issue in registry.issues.items() if domain == DOMAIN}
-
-
-async def test_a_healthy_house_beside_vt_raises_no_repair_after_the_hold(world: World) -> None:
-    from custom_components.vtherm_fine_grained_demand.issues import VT_HOLD
-
-    await world.vt_house()
-    await world.plugin()
-    await world.advance(VT_HOLD.raise_s + 300, step=60)
-    assert world.snap.registration is Registration.REGISTERED
-    assert world.snap.central.boiler_source is BoilerSource.FOUND
-    assert plugin_issues(world) == {}
-
-
-async def turn_vts_central_boiler_off(world: World) -> None:
-    """In VT's central configuration, then VT reloads: its boiler sensor is no longer provided."""
-    central = world.entries[CENTRAL]
-    world.hass.config_entries.async_update_entry(
-        central, data={**central.data, "use_central_boiler_feature": False}
-    )
-    await world.reload_vt()
-    await world.advance(30)
-
-
-async def test_vts_boiler_sensor_left_over_after_its_feature_is_turned_off_is_missing(
+async def test_a_zone_switched_off_does_not_call_the_boiler_alone_in_the_plugins_answer(
     world: World,
 ) -> None:
-    from custom_components.vtherm_fine_grained_demand.issues import VT_HOLD
-
+    """VT's duty is full (20.5 against a room of 19.0: 1.5 K short); the zone is held back."""
     await world.vt_house()
-    registry = er.async_get(world.hass)
-    entry = registry.async_get(BOILER_SENSOR)
-    assert entry is not None  # VT's own entry, enabled
-    await turn_vts_central_boiler_off(world)
-    left = world.hass.states.get(BOILER_SENSOR)
-    assert registry.async_get(BOILER_SENSOR) is not None  # the registry entry stays ...
-    assert left is not None
-    assert left.state == "unavailable"  # ... as Home Assistant's placeholder, not a sensor
-    assert left.attributes.get("restored") is True
-    await world.plugin()
-    await world.advance(VT_HOLD.raise_s + 120, step=60)
-    central = world.snap.central
-    assert central.boiler_source is BoilerSource.MISSING
-    assert central.boiler is BoilerState.MISSING
-    issue = plugin_issues(world)["boiler_missing"]
-    assert issue.is_fixable is True
-    assert issue.translation_key == "boiler_missing"
+    await world.heat(ZONE_A, 20.5)
+    runtime = await world.plugin(settings=Settings(joining=frozenset({ZONE_A})))
+    await world.advance(300)
+    assert world.zone(ZONE_A).may_call is False
+    assert world.zone(ZONE_A).result.request >= 1.0  # it asks; the switch only holds it back
+    assert world.snap.decision.outcome is Outcome.IDLE
+    assert world.snap.decision.reason is HouseReason.ONLY_JOINING
+    assert runtime.command is False
+    assert runtime.failed is False
 
 
-async def test_the_pick_is_used_beside_vt_and_vts_own_sensor_wins_when_it_is_back(
+async def test_vt_13_0_2_still_decides_by_its_thresholds_whatever_the_switch_says(
     world: World,
 ) -> None:
-    from homeassistant.components.repairs import repairs_flow_manager
-
-    from custom_components.vtherm_fine_grained_demand.issues import VT_HOLD
-
+    """VT cannot ask the plugin: the switch does nothing to VT's boiler, as the guide says."""
     await world.vt_house()
-    await turn_vts_central_boiler_off(world)
-    entry = await world.plugin()
-    await world.advance(VT_HOLD.raise_s + 120, step=60)
-    assert "boiler_missing" in plugin_issues(world)
-    vt_before = {
-        e.entry_id: (dict(e.data), dict(e.options))
-        for e in world.hass.config_entries.async_entries(VT)
-    }
-    assert await async_setup_component(world.hass, "repairs", {})
-    manager = repairs_flow_manager(world.hass)
-    flow = await manager.async_init(DOMAIN, context={"issue_id": "boiler_missing"})
-    assert flow["type"] is FlowResultType.FORM
-    done = await manager.async_configure(flow["flow_id"], {"entity_id": BOILER})
-    assert done["type"] is FlowResultType.CREATE_ENTRY
+    await world.heat(ZONE_A, 20.5)
+    runtime = await world.plugin(settings=Settings(joining=frozenset({ZONE_A})))
+    await world.advance(300)
+    assert runtime.control.status is DeciderStatus.UNSUPPORTED
+    assert world.api.get_central_boiler_decider() is None
+    assert world.state(BOILER) == "on"  # VT's own rule: one zone on, threshold one
+    assert world.state(BOILER_SENSOR) == "on"
+
+
+async def test_a_zone_switched_off_that_is_three_kelvin_short_is_still_held_back_alone(
+    world: World,
+) -> None:
+    await world.vt_house()
+    await world.heat(ZONE_A, 22.0)  # a room of 19.0: 3 K short
+    runtime = await world.plugin(settings=Settings(joining=frozenset({ZONE_A})))
+    await world.advance(1800)
+    assert world.zone(ZONE_A).may_call is False
+    assert world.snap.decision.outcome is Outcome.IDLE
+    assert world.snap.decision.reason is HouseReason.ONLY_JOINING
+    assert runtime.command is False
+    assert runtime.failed is False
+
+
+async def test_the_zone_counts_a_second_after_the_settings_without_the_switch_apply(
+    world: World,
+) -> None:
+    await world.vt_house()
+    await world.heat(ZONE_A, 20.5)
+    runtime = await world.plugin(settings=Settings(joining=frozenset({ZONE_A})))
+    await world.advance(300)
+    assert runtime.command is False
+    runtime.apply_settings(Settings())
     await world.hass.async_block_till_done()
-    assert entry.options["boiler_entity_id"] == BOILER  # the test's own boolean, a switch's twin
-    assert "boiler_missing" not in plugin_issues(world)
-    await world.advance(120, step=60)
-    assert world.snap.central.boiler_source is BoilerSource.PICKED
-    assert world.snap.central.boiler_entity_id == BOILER
-    assert world.snap.central.boiler is BoilerState.OFF
-    attrs = plugin_state(world, "binary_sensor", "heat_call").attributes
-    assert attrs["vt_boiler_source"] == BoilerSource.PICKED.value
-    assert {  # the pick wrote nothing of VT's
-        e.entry_id: (dict(e.data), dict(e.options))
-        for e in world.hass.config_entries.async_entries(VT)
-    } == vt_before
-    # VT's central boiler is turned on again: its own sensor is there and wins over the pick
-    central = world.entries[CENTRAL]
-    world.hass.config_entries.async_update_entry(
-        central, data={**central.data, "use_central_boiler_feature": True}
-    )
-    await world.reload_vt()
-    await world.advance(120, step=60)
-    again = world.snap.central
-    assert again.boiler_source is BoilerSource.FOUND
-    assert again.boiler_entity_id == BOILER_SENSOR
-    assert entry.options["boiler_entity_id"] == BOILER  # kept: nothing clears a pick in 0.1
+    assert runtime.command is False  # the house is judged a second after a change of the switches
+    await world.advance(JOINING_EVALUATE_S)
+    assert world.zone(ZONE_A).may_call is True
+    assert world.snap.decision.outcome is Outcome.HEAT
+    assert runtime.command is True
+
+
+async def test_an_id_that_is_no_thermostat_of_vt_among_the_switched_off_changes_nothing(
+    world: World,
+) -> None:
+    """Mixed up: a stale option naming a thermostat VT no longer has holds nobody back."""
+    await world.vt_house()
+    await world.heat(ZONE_A, 20.5)
+    runtime = await world.plugin(settings=Settings(joining=frozenset({"gone", ZONE_B})))
+    await world.advance(300)
+    assert world.zone(ZONE_A).may_call is True
+    assert world.snap.decision.outcome is Outcome.HEAT
+    assert runtime.command is True

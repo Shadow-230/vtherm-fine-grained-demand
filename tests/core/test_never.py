@@ -49,12 +49,11 @@ from custom_components.vtherm_fine_grained_demand.core.zone import (
 
 P = ZoneParams(
     wait_on_k=0.5,
-    wait_off_k=0.3,
     wait_s=1200.0,
+    reached_k=0.1,
     lasting=True,
     lasting_off=0.10,
     partial_on_k=0.3,
-    partial_off_k=0.1,
     persist_s=300.0,
     opening_s=0.0,
     level2_shortfall_k=1.0,
@@ -110,7 +109,6 @@ def hand(
         shortfall=shortfall,
         power_demand=0.0,
         waiting_s=0.0,
-        settled=True,
         state=ZoneState(),
     )
 
@@ -119,7 +117,7 @@ def run(
     inputs: Iterable[ZoneInput], params: ZoneParams = P, step: float = MINUTE
 ) -> list[NeverState]:
     """The never-state after each step: the zone stepped, then observed, one every ``step``."""
-    zone, state = ZoneState(), NeverState()
+    zone, state = ZoneState(seen=True), NeverState()  # its first reading is past: an opening waits
     states = []
     for index, given in enumerate(inputs):
         now = step * index
@@ -258,6 +256,38 @@ def test_a_lasting_demand_with_lasting_off_cannot_ask() -> None:
     assert first(states, NeverCall.NO_RULE) == 120
 
 
+def test_a_full_demand_with_the_demand_rule_off_and_no_shortfall_cannot_ask() -> None:
+    """J: demand counts as "can ask" only with ``demand_rule`` on. Demand 1.0, the shortfall
+    unknown (no temperature) and the rule off: nothing can ask, so the zone is flagged."""
+    off = replace(NO_LASTING, demand_rule=False)
+    states = run([reading(demand=1.0)] * 125, off)
+    assert states[119].no_rule_s == 7140.0
+    assert first(states, NeverCall.NO_RULE) == 120
+    assert never_reasons(states[-1], 1.0, HP) == (NeverCall.NO_RULE,)
+
+
+def test_the_same_zone_with_the_demand_rule_on_is_not_flagged() -> None:
+    states = run([reading(demand=1.0)] * 125, replace(NO_LASTING, demand_rule=True))
+    assert all(NeverCall.NO_RULE not in found for found in reasons(states))
+    assert states[-1].no_rule is False
+
+
+@pytest.mark.parametrize("demand", [0.95, 0.97, 1.0])
+def test_the_demand_rule_off_cannot_ask_by_any_demand_over_request_on(demand: float) -> None:
+    off = replace(NO_LASTING, demand_rule=False)
+    assert first(run([reading(demand=demand)] * 125, off), NeverCall.NO_RULE) == 120
+
+
+def test_the_demand_rule_off_leaves_the_other_rules_able_to_ask() -> None:
+    """The shortfall's wait and the lasting demand are not the demand rule: with a known shortfall,
+    or a lasting demand, the zone is not flagged for having no rule."""
+    off = replace(P, demand_rule=False)
+    known = run([reading(demand=1.0, current=20.0)] * 200, off)
+    assert all(NeverCall.NO_RULE not in found for found in reasons(known))
+    lasting = run([reading(demand=0.5)] * 200, off)
+    assert all(NeverCall.NO_RULE not in found for found in reasons(lasting))
+
+
 def test_one_step_with_the_shortfall_known_restarts_the_count() -> None:
     inputs = [reading()] * 100 + [reading(current=20.0)] + [reading()] * 130
     states = run(inputs, NO_LASTING)
@@ -379,7 +409,7 @@ def test_a_zone_that_stops_asking_at_its_setpoint_resets_the_count_instead() -> 
 
 
 def test_a_zone_driven_to_its_setpoint_resets_the_count() -> None:
-    """G0: a zone at its setpoint (its shortfall known and under ``partial_off_k``) needs no
+    """G0: a zone at its setpoint (its shortfall known and under the warm limit) needs no
     repair, so the count is reset once it has held ``persist_s`` (300 s here), even while its
     request is still held; it starts again from zero when the zone asks again: the flag comes
     7200 s after that."""
@@ -582,7 +612,7 @@ def test_no_usable_clock_leaves_the_state_unchanged(now: Any) -> None:
         replace(P, weight=-1.0),
         replace(P, weight=True),  # type: ignore[arg-type]
         replace(P, lasting_on=None),  # type: ignore[arg-type]
-        replace(P, settle_max_s=-1.0),
+        replace(P, level_s=-1.0),
         replace(P, persist_s=10**400),
     ],
 )
@@ -753,7 +783,8 @@ def test_at_the_defaults_one_opening_only_restarts_the_count_and_the_flag_comes_
 # --- G0: the count is reset by a spell counted open for the whole delay, or by a warm zone -------
 #
 # Written from plan-0.1 item G0 (§4, §7.1, §10.2), not from the code. At the defaults
-# (``DEFAULT_ZONE``: ``opening_s`` 180 s, ``partial_off_k`` 0.2 K) and the default ``never_s``.
+# (``DEFAULT_ZONE``: ``opening_s`` 180 s; the warm limit 0.2 K, its own constant since plan J's
+# part M) and the default ``never_s``.
 
 
 def observe_all(
@@ -866,7 +897,7 @@ def test_with_no_delay_one_open_step_resets_the_count_as_before() -> None:
         (1.0, False),
     ],
 )
-def test_a_zone_under_partial_off_k_short_for_persist_s_resets_the_count_asking_or_not(
+def test_a_zone_under_the_warm_limit_short_for_persist_s_resets_the_count_asking_or_not(
     shortfall: float, warm: bool, request_: float, partial_shortfall: bool
 ) -> None:
     """0.19 K held for the zone's ``persist_s`` (120 s) resets, 0.2 K does not; whatever
@@ -883,9 +914,14 @@ def test_a_zone_under_partial_off_k_short_for_persist_s_resets_the_count_asking_
         assert after.unopened_s == (270.0 if request_ == 1.0 else 150.0)
 
 
-@pytest.mark.parametrize(("shortfall", "warm"), [(0.49, True), (0.5, False)])
-def test_the_warm_limit_is_the_zones_partial_off_k(shortfall: float, warm: bool) -> None:
-    params = replace(DEFAULT_ZONE, partial_off_k=0.5, partial_on_k=0.6)
+@pytest.mark.parametrize("reached_k", [0.0, 0.05, 0.19, 0.3, 0.5])
+@pytest.mark.parametrize(("shortfall", "warm"), [(0.19, True), (0.2, False)])
+def test_the_warm_limit_is_its_own_constant_and_does_not_follow_reached_k(
+    shortfall: float, warm: bool, reached_k: float
+) -> None:
+    """M.1: the warm limit of this repair is a constant of 0.2 K (it was ``partial_off_k``): the
+    one shared end ``reached_k`` is anywhere in its range and the repair behaves as before."""
+    params = replace(DEFAULT_ZONE, reached_k=reached_k, wait_on_k=0.6, partial_on_k=0.6)
     state = observe_all([*asked_for(5), *warm_steps(shortfall, 1.0, 5)], params)
     assert state.unopened_s == (0.0 if warm else 270.0)
 
@@ -1123,8 +1159,11 @@ def test_the_spell_follows_the_observations() -> None:
         replace(DEFAULT_ZONE, opening_s=-1.0),
         replace(DEFAULT_ZONE, opening_s=math.nan),
         replace(DEFAULT_ZONE, opening_s=10**400),
-        replace(DEFAULT_ZONE, partial_off_k=math.nan),
-        replace(DEFAULT_ZONE, partial_off_k=0.5),  # not under partial_on_k
+        replace(DEFAULT_ZONE, reached_k=math.nan),
+        replace(DEFAULT_ZONE, reached_k=0.5),  # not under partial_on_k nor wait_on_k
+        replace(DEFAULT_ZONE, reached_k=0.51),  # out of range
+        replace(DEFAULT_ZONE, reached_k=True),  # type: ignore[arg-type]
+        replace(DEFAULT_ZONE, demand_rule=1),  # type: ignore[arg-type]
     ],
 )
 def test_wrong_zone_parameters_leave_a_state_with_a_spell_unchanged(params: ZoneParams) -> None:
@@ -1143,7 +1182,7 @@ def test_no_usable_clock_leaves_a_state_with_a_spell_unchanged(now: Any) -> None
 def decisions_whatever(never: NeverState) -> list[tuple[Outcome, HouseReason, HouseState]]:
     """A zone on a 5-minute relay cycle through the house at the defaults, its never-state
     observed all along from ``never`` and read by nothing: the house's decisions."""
-    zone, house, out = ZoneState(), HouseState(started=True), []
+    zone, house, out = ZoneState(), HouseState(), []
     on = relay(240.0)
     for index in range(120):
         now = 30.0 * index
@@ -1151,7 +1190,7 @@ def decisions_whatever(never: NeverState) -> list[tuple[Outcome, HouseReason, Ho
         result = step_zone(zone, given, DEFAULT_ZONE, now)
         zone = result.state
         never = observe_never(never, given, result, DEFAULT_ZONE, now)
-        decision = decide(house, HouseInput((call_of(result, 1.0),), True), HouseParams(), now)
+        decision = decide(house, HouseInput((call_of(result, 1.0),)), HouseParams(), now)
         house = decision.state
         out.append((decision.outcome, decision.reason, decision.state))
     return out
@@ -1278,3 +1317,20 @@ def test_the_healthy_floor_is_reset_once_it_has_held_persist_s_at_its_setpoint()
     assert states[3].unopened_s == 90.0  # 1 K short for the first minute, warm from 90 s on
     assert states[6].unopened_s == 180.0  # 90 s warm: not yet reset
     assert states[7].unopened_s == 0.0  # 120 s warm, at 210 s: reset
+
+
+def test_a_valve_open_at_the_first_reading_only_restarts_the_count_once() -> None:
+    """The first reading counts an open valve open at once (item G): a relay on 240 s of each 300 s
+    is open for 240 s then, once; it is flagged all the same, one cycle later than otherwise."""
+    zone, state, flagged_at = ZoneState(), NeverState(), None
+    on = relay(240.0)
+    for index in range(400):
+        now = 30.0 * index
+        given = asking(opening=on(now))
+        result = step_zone(zone, given, DEFAULT_ZONE, now)
+        zone = result.state
+        state = observe_never(state, given, result, DEFAULT_ZONE, now)
+        if flagged_at is None and NeverCall.NEVER_OPEN in never_reasons(state, 1.0, HP):
+            flagged_at = now
+    assert flagged_at is not None
+    assert 9000.0 < flagged_at <= 9300.0

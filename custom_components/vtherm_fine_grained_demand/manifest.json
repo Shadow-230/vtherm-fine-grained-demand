@@ -2,7 +2,10 @@
   "domain": "vtherm_fine_grained_demand",
   "name": "VTherm Fine-Grained Demand",
   "after_dependencies": [
-    "versatile_thermostat"
+    "frontend",
+    "http",
+    "versatile_thermostat",
+    "websocket_api"
   ],
   "codeowners": [
     "@Shadow-230"

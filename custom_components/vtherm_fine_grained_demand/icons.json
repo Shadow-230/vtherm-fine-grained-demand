@@ -1,7 +1,14 @@
 {
   "entity": {
     "binary_sensor": {
-      "heat_call": { "default": "mdi:fire", "state": { "off": "mdi:fire-off" } }
+      "heat_call": { "default": "mdi:fire", "state": { "off": "mdi:fire-off" } },
+      "heat_unavailable": { "default": "mdi:radiator-off", "state": { "off": "mdi:radiator" } }
+    },
+    "switch": {
+      "zone_may_call": {
+        "default": "mdi:water-boiler",
+        "state": { "off": "mdi:water-boiler-off" }
+      }
     },
     "sensor": {
       "vt_agreement": {

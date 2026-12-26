@@ -1,39 +1,58 @@
-"""The house's loop: start, evaluations, events, the house gate, the log, robustness, the totals'
-storage, unload, settings.
+"""The house's loop and its answer to VT: start, evaluations, events, what VT gets when it asks, the
+requests that make VT follow, the log, robustness, the totals' storage, unload, settings.
 
-Written from plan-0.1 item E1 (§5, §6.5, §6.6, §8.4), not from the code. VT is stood in for by fakes
-(``tests/vt_fakes.py``): a fake API the plugin registers its feature manager with, fake runtimes
-the test links through VT's factory, and Home Assistant's registry, entries and states dressed as
-VT's would be. The clock is frozen and moved by the test. Observing only: nothing is sent to VT or
-the boiler; every failure answers "VT decides"; no exception goes into VT.
+Written from plan-0.1 item G (§2 with D-7, §4, §7.5, §8, §9 "4 runtime"), not from the code. VT is
+stood in for by ``tests/vt_fakes.py``: ``DeciderApi`` (the real ``vtherm_api`` 0.15.0 API with only
+the core's hook overridden) and ``FakeBoiler`` (VT's central boiler: thresholds, ``is_on``, the
+delay, queued decisions), fake thermostat runtimes the test links through the plugin's factory, and
+Home Assistant's registry and entries dressed as VT's would be. There is no observing mode (D-7):
+a working plugin always answers heat or no heat; ``None`` only when it does not work.
+
+Two clocks, as in the plugin: the answer's is the loop's time (a ``FakeClock`` the test moves), the
+core's is the wall clock (the frozen one). ``Home.advance`` moves both together and fires the loop's
+timer. Every test asserts what VT gets or does: the command, the boiler's own commands, the
+requests, no crash.
 """
 
 from __future__ import annotations
 
 import logging
 import math
-from dataclasses import replace
+from collections.abc import Callable
+from contextlib import suppress
+from dataclasses import fields, replace
 from datetime import timedelta
+from enum import StrEnum
+from itertools import pairwise
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.config_entries import ConfigEntries, ConfigEntryState
+from homeassistant.config_entries import (
+    ConfigEntries,
+    ConfigEntryDisabler,
+    ConfigEntryState,
+)
 from homeassistant.const import (
     EVENT_CALL_SERVICE,
     EVENT_COMPONENT_LOADED,
     EVENT_HOMEASSISTANT_FINAL_WRITE,
-    MATCH_ALL,
 )
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
+from custom_components.vtherm_fine_grained_demand.core.answer import (
+    ANSWER_MAX_AGE_S,
+    FOLLOW_MARGIN_S,
+    RECOVER_S,
+)
 from custom_components.vtherm_fine_grained_demand.core.compare import Agreement
 from custom_components.vtherm_fine_grained_demand.core.house import (
     HouseReason,
@@ -41,48 +60,71 @@ from custom_components.vtherm_fine_grained_demand.core.house import (
     Role,
 )
 from custom_components.vtherm_fine_grained_demand.core.params import (
+    NO_SAFETY_DELAY_S,
     CheckParams,
+    HeatParams,
     HouseParams,
-    ReadingParams,
     ZoneParams,
 )
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
 from custom_components.vtherm_fine_grained_demand.core.zone import Block
+from custom_components.vtherm_fine_grained_demand.issues import WATCHER_KEY, IssueWatcher
 from custom_components.vtherm_fine_grained_demand.runtime import (
     DEBOUNCE_S,
     SAVE_DELAY_S,
     STORE_KEY,
     STORE_VERSION,
     TICK,
+    ControlView,
     FgdRuntime,
     Settings,
     Snapshot,
     ZoneView,
 )
-from custom_components.vtherm_fine_grained_demand.vt_boundary import BoilerState
+from custom_components.vtherm_fine_grained_demand.vt_boundary import DeciderStatus
 from custom_components.vtherm_fine_grained_demand.zones import (
     MANAGER_NAME,
     NOTIFY_KEY,
     Registration,
+    ZoneLinkFactory,
     links,
 )
 from tests.vt_fakes import (
+    ABSENT,
+    DELAY_KEY,
     VT_DOMAIN,
     Counter,
     FakeApi,
+    FakeClock,
     FakeRuntime,
+    FakeUnderlying,
     FakeValve,
+    OtherDecider,
+    RecordingApi,
     add_vt_entry,
+    central_infos,
     climate_entity,
+    decider_api,
     loop_errors,
+    replace_api,
     reset_vtherm_api_class,
     set_state,
     store_api,
 )
 
 LOGGER = "custom_components.vtherm_fine_grained_demand"
-BOILER = "binary_sensor.test_central_boiler"
 SELECT = "select.test_central_mode"
+BOILER_SENSOR = "binary_sensor.test_central_boiler"
+SAFETY_DELAY_MIN = 60
+"""The safety delay the fake zones carry: a temperature older than this is stale."""
+OPENING_S = ZoneParams().opening_s
+PERSIST_S = ZoneParams().persist_s
+ALLOWED_S = FOLLOW_MARGIN_S
+"""How long VT's boiler may differ from the command before VT is asked again (no delay)."""
+NO_ASK = {"on_percent": 0.0, "active": False, "current_temperature": 21.0}
+"""A zone that asks nothing: warm, no demand, its valve closed."""
+SETTLED_S = 150
+"""Long enough for VT to have followed and for the follow-up request to have found it so."""
 
 
 @pytest.fixture(autouse=True)
@@ -92,27 +134,87 @@ def _fresh_vt_api_class() -> Any:
     reset_vtherm_api_class()
 
 
-# --- the house the tests stand up -----------------------------------------------------------------
+# --- VT's API as these tests need it ----------------------------------------------------------
+
+
+class TimedApi(RecordingApi):
+    """A ``RecordingApi`` that notes when the plugin asked VT to decide again, and whether it did
+    so from inside VT's question (which VT refuses)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.clock: Callable[[], float] = FakeClock()
+        self.asked_at: list[float] = []
+        """Every request, accepted or not."""
+        self.accepted_at: list[float] = []
+        self.requested_in_answer = 0
+
+    def request_central_boiler_decision(self) -> None:
+        if getattr(self.boiler, "_in_answer", False):
+            self.requested_in_answer += 1
+        self.asked_at.append(self.clock())
+        super().request_central_boiler_decision()
+        self.accepted_at.append(self.clock())
+
+
+class NoManagerApi(TimedApi):
+    """VT's API after a restart into a version that takes no feature manager of the plugin: the
+    decider's side works, the zones cannot be read. It shares the old API's boiler."""
+
+    def register_feature_manager(self, factory: Any) -> None:
+        raise RuntimeError("this VT takes no feature manager")
+
+
+def take_over(new: TimedApi, old: TimedApi) -> None:
+    """``new`` is the API VT stores from now on: the same boiler, the same clock."""
+    new.boiler = old.boiler
+    old.boiler.api = new
+    new.clock = old.clock
+
+
+# --- the house the tests stand up -------------------------------------------------------------
 
 
 class Home:
-    """VT's side of a house, as fakes: an API, zones with their entries, runtimes and states, a
-    boiler sensor and a central-mode select; and the plugin's runtime beside them."""
+    """VT's side of a house, as fakes: an API with VT's central boiler, zones with their entries and
+    runtimes; and the plugin's runtime beside them."""
 
     def __init__(self, hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
         self.hass = hass
         self.freezer = freezer
-        self.api = FakeApi()
+        self.clock = FakeClock(1000.0)
+        self.api: TimedApi | None = None
         self.fakes: dict[str, FakeRuntime] = {}
+        self.silent: set[str] = set()
+        """Zones whose temperature sensor reports no more: VT's clock for them stands still."""
         self.runtimes: list[FgdRuntime] = []
+        self.cleanups: list[Callable[[], None]] = []
+        """What the test patched and must undo at its end, whatever it asserted."""
         self.entry = MockConfigEntry(domain=DOMAIN, data={})
         self.entry.add_to_hass(hass)
 
     # VT's side
 
-    def vt(self) -> None:
-        """VT is loaded and has stored its API."""
-        store_api(self.hass, self.api)
+    def vt(self, cls: type[TimedApi] = TimedApi) -> TimedApi:
+        """VT is loaded and has stored its API, with a central boiler that asks the decider."""
+        api = decider_api(self.hass, cls)
+        api.clock = self.clock
+        self.api = api
+        return api
+
+    def new_api(self, cls: type[TimedApi]) -> TimedApi:
+        """VT stores a new API object (its integration restarted); the boiler stays."""
+        assert self.api is not None
+        old = self.api
+        api = replace_api(self.hass, cls)
+        take_over(api, old)
+        self.api = api
+        return api
+
+    @property
+    def boiler(self) -> Any:
+        assert self.api is not None
+        return self.api.boiler
 
     def add_zone(
         self,
@@ -127,82 +229,86 @@ class Home:
         **values: Any,
     ) -> FakeRuntime:
         add_vt_entry(self.hass, uid, counted=counted, title=title or f"Zone {uid}", data=data)
-        sensor, heater = f"sensor.test_temp_{uid}", f"switch.test_heater_{uid}"
+        values.setdefault("current_temperature", 19.5 if ready else None)
         fake = FakeRuntime(
             self.hass,
             unique_id=uid,
             entity_id=climate_entity(uid),
-            entry_infos={
-                "temperature_sensor_entity_id": sensor,
-                "underlying_entity_ids": [heater],
-                "safety_delay_min": 60,
-            },
+            entry_infos=central_infos(delay=0, safety_delay_min=SAFETY_DELAY_MIN),
             on_percent=on_percent,
             is_device_active=active,
+            last_temperature_measure=dt_util.utcnow(),
             **values,
         )
         self.fakes[uid] = fake
-        set_state(self.hass, sensor, "19.5")
-        set_state(self.hass, heater, "on" if active else "off")
-        set_state(self.hass, climate_entity(uid), "heat", is_ready=ready, preset_mode="none")
+        set_state(self.hass, climate_entity(uid), "heat")
         return fake
 
     def link(self, uid: str) -> Any:
-        """VT builds the thermostat's feature manager through the registered factory."""
-        factory = self.api.registered[-1]
+        """VT builds the thermostat's feature manager through the factory the plugin registered
+        (or, where it registered none, through one made the same way)."""
+        assert self.api is not None
+        factory = self.api.get_feature_manager(MANAGER_NAME) or ZoneLinkFactory(self.hass)
         return factory.create(self.fakes[uid])
 
-    def refresh_sensors(self) -> None:
-        """Every temperature sensor reports again (the same value): ``last_reported`` moves."""
+    def link_all(self) -> None:
         for uid in self.fakes:
-            sensor = f"sensor.test_temp_{uid}"
-            state = self.hass.states.get(sensor)
-            if state is not None and state.state in ("unknown", "unavailable"):
-                continue  # a sensor the test made unavailable stays so
-            set_state(self.hass, sensor, "19.5")
+            self.link(uid)
 
-    def add_boiler(self, state: str | None = "off") -> None:
-        er.async_get(self.hass).async_get_or_create(
-            "binary_sensor",
-            VT_DOMAIN,
-            "central_boiler_state",
-            suggested_object_id="test_central_boiler",
-        )
-        if state is not None:
-            set_state(self.hass, BOILER, state)
+    def refresh_sensors(self) -> None:
+        """Every temperature sensor that is not silent reports again: VT's clock moves."""
+        for uid, fake in self.fakes.items():
+            if uid not in self.silent:
+                fake.last_temperature_measure = dt_util.utcnow()
 
-    def add_select(self, state: str | None = "Auto") -> None:
-        er.async_get(self.hass).async_get_or_create(
-            "select", VT_DOMAIN, "central_mode", suggested_object_id="test_central_mode"
-        )
-        if state is not None:
-            set_state(self.hass, SELECT, state)
+    def infos(self, **changes: Any) -> None:
+        """Change what VT's merged settings say in every zone (the commands, the delay)."""
+        for fake in self.fakes.values():
+            fake.entry_infos = {**fake.entry_infos, **changes}
+
+    def thresholds(self, heat: bool) -> None:
+        """What VT's thresholds say, without VT deciding yet."""
+        self.boiler.threshold_decision = heat
+
+    async def set_thresholds(self, heat: bool) -> None:
+        """The thresholds change: VT decides (M1)."""
+        self.boiler.set_thresholds(heat)
+        await self.hass.async_block_till_done()
 
     # the plugin's side
 
     def make(self, settings: Settings | None = None) -> FgdRuntime:
-        runtime = FgdRuntime(self.hass, self.entry, settings)
+        runtime = FgdRuntime(self.hass, self.entry, settings, clock=self.clock)
         self.runtimes.append(runtime)
         return runtime
 
-    async def start(self, settings: Settings | None = None) -> FgdRuntime:
+    async def start(self, settings: Settings | None = None, *, decider: bool = True) -> FgdRuntime:
+        """As the setup does: start, the first evaluation, and last the decider."""
         runtime = self.make(settings)
         await runtime.async_start()
+        if decider:
+            runtime.start_decider()
         await self.hass.async_block_till_done()
         return runtime
 
     async def stop(self) -> None:
+        for cleanup in self.cleanups:
+            with suppress(RuntimeError):  # a patch the test had already stopped
+                cleanup()
+        self.cleanups.clear()
         for runtime in self.runtimes:
             await runtime.async_stop()
 
     # time
 
     async def advance(self, seconds: float, step: float = 30.0) -> None:
-        """Move the frozen clock on, ``step`` seconds at a time: the sensors report, timers fire."""
+        """Move both clocks on, ``step`` seconds at a time: the sensors report, the timer fires, the
+        decisions VT queued run."""
         left = seconds
         while left > 0:
             part = min(step, left)
             self.freezer.tick(timedelta(seconds=part))
+            self.clock.advance(part)
             self.refresh_sensors()
             async_fire_time_changed(self.hass, dt_util.utcnow())
             await self.hass.async_block_till_done()
@@ -237,7 +343,41 @@ def messages(caplog: pytest.LogCaptureFixture, level: int | None = None) -> list
     ]
 
 
-# --- the names are the plan's ---------------------------------------------------------------------
+def fail_evaluations() -> Any:
+    """Every evaluation raises (started and stopped by the test)."""
+    return patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom"))
+
+
+async def house(
+    home: Home,
+    heat: bool = True,
+    *,
+    thresholds: bool | None = None,
+    cls: type[TimedApi] = TimedApi,
+    settled: float = SETTLED_S,
+    settings: Settings | None = None,
+) -> FgdRuntime:
+    """One zone, linked, that asks (``heat``) or does not; VT's thresholds as given (before the
+    plugin registers, so VT's first question already finds the plugin); settled."""
+    home.vt(cls)
+    if thresholds is not None:
+        home.thresholds(thresholds)
+    if heat:
+        home.add_zone("z1")
+    else:
+        home.add_zone("z1", **NO_ASK)
+    home.link("z1")
+    runtime = await home.start(settings)
+    await home.advance(settled)
+    assert runtime.command is heat
+    return runtime
+
+
+def asks_of(home: Home) -> list[Any]:
+    return home.boiler.asks
+
+
+# --- the names are the plan's -----------------------------------------------------------------
 
 
 def test_the_loop_constants_are_the_plans() -> None:
@@ -253,77 +393,125 @@ def test_settings_default_to_the_cores_defaults() -> None:
     assert settings.zone == ZoneParams()
     assert settings.house == HouseParams()
     assert settings.checks == CheckParams()
-    assert settings.reading == ReadingParams()
+    assert not hasattr(settings, "reading")
     assert settings.alone == frozenset()
-    assert settings.boiler_entity_id is None
+    assert settings.heat == HeatParams()  # plan K: the sensor's two settings
 
 
-# --- before and at the start ----------------------------------------------------------------------
+def test_there_is_no_mode_and_no_boiler_pick_in_the_settings() -> None:
+    """D-7 and D-4: the plugin controls once set up; no entity's state is read for the boiler."""
+    names = {f.name for f in fields(Settings)}
+    # plan J.1: no "reading"; plan K: "heat", the last field
+    assert names == {"zone", "house", "checks", "alone", "joining", "heat"}
+    assert [f.name for f in fields(Settings)][-1] == "heat"
+    assert not hasattr(Settings(), "control")
 
 
-async def test_a_runtime_that_has_not_started_answers_vt_decides(home: Home) -> None:
+def test_the_control_view_is_what_the_plan_lists() -> None:
+    assert [f.name for f in fields(ControlView)] == [
+        "status",
+        "other",
+        "asked",
+        "configured",
+        "left_on",
+        "unanswered",
+    ]
+    assert {s.name for s in runtime_module.ControlState} == {
+        "ACTIVE",
+        "WAITING",
+        "UNSUPPORTED",
+        "TAKEN",
+        "NOT_CONFIGURED",
+    }
+    assert {s.value for s in runtime_module.ControlState} == {
+        "active",
+        "waiting",
+        "unsupported",
+        "taken",
+        "not_configured",
+    }
+
+
+# --- before and at the start ------------------------------------------------------------------
+
+
+async def test_a_runtime_that_has_not_started_gives_no_command(home: Home) -> None:
     runtime = home.make()
     assert runtime.snapshot is None
     assert runtime.failed is False
-    assert runtime.answer is not None
+    assert runtime.command is None
     assert runtime.answer is Outcome.DEFER
+    assert runtime.answer_age_s is None
+    assert runtime.control.status is DeciderStatus.OFF
     await runtime.async_stop()
 
 
-async def test_with_no_vt_the_answer_is_vt_decides_and_vt_unknown(home: Home) -> None:
+async def test_with_no_vt_the_plugin_is_blind_and_vt_decides(home: Home) -> None:
     runtime = await home.start()
     snapshot = snap(runtime)
-    assert snapshot.decision.outcome is Outcome.DEFER
-    assert snapshot.decision.reason is HouseReason.VT_UNKNOWN
-    assert snapshot.central.vt_loaded is False
     assert snapshot.registration is Registration.WAITING
     assert snapshot.zones == ()
+    assert runtime.blind is True
+    assert runtime.command is None
     assert runtime.answer is Outcome.DEFER
+    assert runtime.control.status is DeciderStatus.WAITING
     assert runtime.failed is False
     assert VT_DOMAIN not in home.hass.data
 
 
-async def test_with_vt_but_no_zone_there_is_no_zone_data(home: Home) -> None:
+async def test_with_vt_but_no_zone_the_answer_is_no_heat_not_none(home: Home) -> None:
+    """D-1: no counted zone at all is "no heat"; the plugin is not blind (it sees VT)."""
     home.vt()
     runtime = await home.start()
-    snapshot = snap(runtime)
-    assert snapshot.decision.outcome is Outcome.DEFER
-    assert snapshot.decision.reason is HouseReason.NO_ZONE_DATA
-    assert snapshot.registration is Registration.REGISTERED
-    assert len(home.api.registered) == 1
-    assert home.api.registered[0].name == MANAGER_NAME
+    assert snap(runtime).decision.reason is HouseReason.NO_ZONE_DATA
+    assert snap(runtime).registration is Registration.REGISTERED
+    assert runtime.blind is False
+    assert runtime.command is False
+    assert runtime.answer is Outcome.IDLE
+    assert home.api is not None
+    assert home.api.get_feature_manager(MANAGER_NAME) is not None
+    assert [a.answer for a in asks_of(home)] == [False]
+    assert runtime.control.status is DeciderStatus.REGISTERED
 
 
-async def test_a_zone_that_is_ready_and_fresh_starts_closed_then_asks_for_heat(
-    home: Home,
-) -> None:
-    home.vt()
-    home.add_zone("z1", on_percent=1.0)
+async def test_vt_loading_later_registers_and_evaluates(home: Home) -> None:
     runtime = await home.start()
+    assert runtime.control.status is DeciderStatus.WAITING
+    assert runtime.command is None
+    api = home.vt()
+    home.hass.bus.async_fire(EVENT_COMPONENT_LOADED, {"component": VT_DOMAIN})
+    await home.hass.async_block_till_done()
+    assert snap(runtime).registration is Registration.REGISTERED
+    assert api.get_feature_manager(MANAGER_NAME) is not None
+    assert runtime.control.status is DeciderStatus.REGISTERED
+    assert runtime.command is False
+    assert [a.answer for a in asks_of(home)] == [False]
+
+
+async def test_a_zone_with_an_open_valve_asks_for_heat_at_its_first_reading(home: Home) -> None:
+    """D-2: no waiting for the opening delay, the others or a cycle."""
+    home.vt()
+    home.add_zone("z1", on_percent=1.0, active=True)
     home.link("z1")
-    await home.advance(30)
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-    assert snap(runtime).decision.reason is HouseReason.STARTING
-    await home.advance(300)
-    assert snap(runtime).decision.reason is HouseReason.STARTING
-    assert runtime.answer is Outcome.DEFER
-    await home.advance(420)
-    assert snap(runtime).decision.outcome is Outcome.HEAT
+    runtime = await home.start()
+    assert runtime.command is True
     assert runtime.answer is Outcome.HEAT
+    assert snap(runtime).decision.outcome is Outcome.HEAT
     assert view(runtime, "z1").problem is None
     assert view(runtime, "z1").linked is True
+    assert home.boiler.trace[-1:] == [True]
+    assert [a.answer for a in asks_of(home)][-1] is True
 
 
-async def test_a_zone_that_asks_nothing_ends_in_idle(home: Home) -> None:
+async def test_a_zone_that_asks_nothing_gives_no_heat(home: Home) -> None:
     home.vt()
-    home.add_zone("z1", on_percent=0.0, active=False, current_temperature=21.0)
-    runtime = await home.start()
+    home.add_zone("z1", **NO_ASK)
     home.link("z1")
-    await home.advance(30)
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-    await home.advance(720)
+    runtime = await home.start()
+    assert runtime.command is False
     assert snap(runtime).decision.outcome is Outcome.IDLE
     assert snap(runtime).decision.reason is HouseReason.NO_REQUESTS
+    assert True not in home.boiler.commands
 
 
 async def test_the_snapshot_is_the_zones_as_the_house_saw_them(home: Home) -> None:
@@ -331,11 +519,8 @@ async def test_the_snapshot_is_the_zones_as_the_house_saw_them(home: Home) -> No
     home.add_zone("z1", title="Alpha")
     home.add_zone("z2", title="Beta", on_percent=0.0)
     home.add_zone("z3", counted=False, title="Gamma")
+    home.link_all()
     runtime = await home.start()
-    home.link("z1")
-    home.link("z2")
-    home.link("z3")
-    await home.advance(30)
     snapshot = snap(runtime)
     assert [z.unique_id for z in snapshot.zones] == ["z1", "z2"]
     assert [z.title for z in snapshot.zones] == ["Alpha", "Beta"]
@@ -345,78 +530,2132 @@ async def test_the_snapshot_is_the_zones_as_the_house_saw_them(home: Home) -> No
     assert snapshot.at == pytest.approx(dt_util.utcnow().timestamp(), abs=1.0)
     assert all(z.weight == 1.0 for z in snapshot.zones)
     assert all(z.rogue is False and z.never == () for z in snapshot.zones)
+    assert snapshot.central.vt_loaded is True
 
 
-async def test_the_clock_is_home_assistants_utc_time(home: Home) -> None:
+async def test_the_core_runs_on_the_wall_clock_and_the_answer_on_the_loops(home: Home) -> None:
+    """The snapshot's time is the wall clock; the answer's age is the loop's time, moved apart."""
+    runtime = await house(home, True, settled=60)
+    at = snap(runtime).at
+    assert runtime.answer_age_s == pytest.approx(0.0, abs=1.0)
+    home.clock.advance(100)  # only the loop's clock
+    assert runtime.answer_age_s == pytest.approx(100.0, abs=1.0)
+    assert snap(runtime).at == at
+    home.freezer.tick(timedelta(seconds=500))  # only the wall clock
+    assert runtime.answer_age_s == pytest.approx(100.0, abs=1.0)
+    runtime.async_evaluate()
+    assert snap(runtime).at - at == pytest.approx(500.0, abs=1.0)
+
+
+async def test_the_clock_is_the_loops_time_unless_one_is_given(home: Home) -> None:
+    runtime = FgdRuntime(home.hass, home.entry)
+    home.runtimes.append(runtime)
     home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    await runtime.async_start()
+    runtime.start_decider()
+    await home.hass.async_block_till_done()
+    age = runtime.answer_age_s
+    assert age is not None
+    assert 0.0 <= age < 5.0
+    assert runtime.command is True
+
+
+# --- what VT gets: no heat before the data, heat at the first reading -------------------------
+
+
+async def test_vt_asks_while_every_device_is_silent_and_gets_no_heat(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1", ready=False)
+    home.add_zone("z2", ready=False)
+    home.link_all()
     runtime = await home.start()
-    first = snap(runtime).at
+    await home.advance(300)
+    assert runtime.blind is False
+    assert runtime.command is False
+    assert asks_of(home)
+    assert all(a.answer is False for a in asks_of(home))
+    assert True not in home.boiler.commands
+    assert view(runtime, "z1").problem is Problem.NOT_READY
+
+
+async def test_the_first_zone_with_an_open_valve_then_makes_heat(home: Home) -> None:
+    home.vt()
+    z1 = home.add_zone("z1", ready=False)
+    home.add_zone("z2", ready=False)
+    home.link_all()
+    runtime = await home.start()
+    await home.advance(120)
+    assert runtime.command is False
+    assert True not in home.boiler.commands
+    z1.current_temperature = 19.5  # z1 reports; z2 stays silent
+    link = links(home.hass)["z1"]
+    await link.refresh_state()
     await home.advance(30)
-    second = snap(runtime).at
-    assert second - first == pytest.approx(30.0, abs=1.0)
+    assert runtime.command is True
+    assert home.boiler.trace[-1] is True
+    assert asks_of(home)[-1].answer is True
+    assert view(runtime, "z2").problem is Problem.NOT_READY  # the silent one holds nobody back
 
 
-async def test_the_entry_set_up_through_home_assistant_runs_without_vt(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+async def test_a_zone_that_reports_after_hours_counts_at_once_if_its_valve_is_open(
+    home: Home,
 ) -> None:
-    """VT missing is a state, not a failure: the entry loads, answers "VT decides", unloads."""
-    freezer.move_to("2026-12-18 12:00:00+00:00")
-    entry = MockConfigEntry(domain=DOMAIN, data={})
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-    assert entry.state is ConfigEntryState.LOADED
-    runtime = entry.runtime_data
-    assert isinstance(runtime, FgdRuntime)
-    assert snap(runtime).decision.reason is HouseReason.VT_UNKNOWN
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    await hass.async_block_till_done()
-    assert entry.state is ConfigEntryState.NOT_LOADED
-    assert runtime.answer is Outcome.DEFER
-    assert hass.data.get(NOTIFY_KEY) is None
-
-
-async def test_vt_loading_later_registers_and_evaluates(home: Home) -> None:
-    runtime = await home.start()
-    assert snap(runtime).registration is Registration.WAITING
     home.vt()
+    z1 = home.add_zone("z1", ready=False)
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(3 * 3600)
+    assert runtime.command is False
+    z1.current_temperature = 19.5
+    await home.advance(30)
+    assert runtime.command is True
+
+
+async def test_a_closed_valve_at_the_first_reading_waits_the_opening_delay_once_it_opens(
+    home: Home,
+) -> None:
+    home.vt()
+    z1 = home.add_zone("z1", active=False)
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(120)
+    assert runtime.command is False  # known, closed: asks, not open
+    z1.is_device_active = True  # VT opens it
+    await home.advance(OPENING_S - 60)
+    assert runtime.command is False
+    await home.advance(OPENING_S)
+    assert runtime.command is True
+
+
+# --- a thermostat over climates whose valve VT drives (VT's issue 2322) --------------------------
+#
+# VT says such a zone is not active while a climate reports idle with its valve held open; its
+# ``hvac_action`` follows the valve. A cold room with one asks for heat; the same room with the
+# valve closed does not. The climates' names are invented.
+
+
+def trv_values(**changes: Any) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        "active": False,
+        "valve_diagnostics": (),
+        "underlying_diagnostics": (
+            FakeUnderlying(entity_id="climate.test_trv_a", observed_hvac_mode="heat"),
+        ),
+        "hvac_action": "heating",
+    }
+    values.update(changes)
+    return values
+
+
+async def test_a_cold_room_with_a_trv_whose_valve_vt_holds_open_makes_heat(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1", **trv_values())
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(120)
+    assert view(runtime, "z1").problem is None
+    assert runtime.command is True  # counted at its first reading: its valve is open
+    assert home.boiler.trace[-1] is True
+    assert asks_of(home)[-1].answer is True
+
+
+async def test_the_same_room_with_the_valve_closed_makes_no_heat_until_it_has_opened(
+    home: Home,
+) -> None:
+    home.vt()
+    z1 = home.add_zone("z1", **trv_values(hvac_action="idle"))
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(120)
+    assert runtime.command is False  # known, asks, valve closed
+    assert True not in home.boiler.commands
+    z1.hvac_action = "heating"  # VT opens the valve
+    await home.advance(OPENING_S - 60)
+    assert runtime.command is False
+    await home.advance(OPENING_S)
+    assert runtime.command is True
+    z1.hvac_action = "idle"  # the valve closes again
+    await home.advance(PERSIST_S + 120)
+    assert runtime.command is False
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"underlying_diagnostics": (FakeUnderlying(observed_hvac_mode="off"),)},
+        {"underlying_diagnostics": (FakeUnderlying(observed_hvac_mode=None),)},
+        {"underlying_diagnostics": ()},
+        {"valve_diagnostics": (FakeValve(is_active=False),)},
+        {"hvac_action": "idle"},
+        {"hvac_action": "off"},
+        {"hvac_action": "cooling"},
+        {"hvac_action": None},
+        {"hvac_action": 5},
+    ],
+    ids=repr,
+)
+async def test_a_trv_zone_whose_valve_nothing_shows_open_makes_no_heat(
+    home: Home, changes: dict[str, Any]
+) -> None:
+    """Negative: a climate off, no climate known, a relay or valve of the thermostat's own, or an
+    action that is not "heating": VT's own "not active" stands, and a cold room does not call."""
+    home.vt()
+    home.add_zone("z1", **trv_values(**changes))
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(300)
+    assert runtime.failed is False
+    assert runtime.command is False
+    assert True not in home.boiler.commands
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"hvac_action": ABSENT},
+        {"hvac_action": RuntimeError("broken")},
+        {"underlying_diagnostics": ABSENT},
+        {"underlying_diagnostics": RuntimeError("broken")},
+        {"underlying_diagnostics": [FakeUnderlying(observed_hvac_mode="heat")]},
+    ],
+    ids=repr,
+)
+async def test_a_trv_zone_whose_action_or_climates_cannot_be_read_never_makes_heat(
+    home: Home, changes: dict[str, Any]
+) -> None:
+    """Negative: what VT's API cannot say is no proof of an open valve; nothing is decided as heat,
+    nothing crashes, the plugin goes on working."""
+    home.vt()
+    home.add_zone("z1", **trv_values(**changes))
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(300)
+    assert runtime.failed is False
+    assert runtime.command is not True
+    assert True not in home.boiler.commands
+
+
+async def test_a_zone_whose_emitter_state_is_unknown_is_not_helped_by_a_heating_action(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone("z1", **trv_values(active=None))
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(300)
+    assert runtime.command is not True
+    assert True not in home.boiler.commands
+
+
+async def test_a_trv_zone_beside_a_relay_zone_in_the_same_house(home: Home) -> None:
+    """The relay zone's valve is closed and the TRV's is open: the house heats for the one that
+    is open."""
+    home.vt()
+    home.add_zone("z1", **NO_ASK)
+    home.add_zone("z2", **trv_values())
+    home.link_all()
+    runtime = await home.start()
+    await home.advance(300)
+    assert runtime.command is True
+    assert view(runtime, "z2").problem is None
+
+
+async def test_an_off_zone_that_is_switched_on_has_to_open_its_valve_first(home: Home) -> None:
+    """The first reading of an off zone is used up: switched on later, its valve really has to
+    open (§4.7)."""
+    home.vt()
+    z1 = home.add_zone(
+        "z1",
+        vtherm_hvac_mode="off",
+        requested_hvac_mode="off",
+        hvac_off_reason="hvac_off_user",
+        active=False,
+    )
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(120)
+    assert runtime.command is False
+    z1.vtherm_hvac_mode = "heat"
+    z1.requested_hvac_mode = "heat"
+    z1.hvac_off_reason = None
+    z1.is_device_active = True  # its valve is open at once, as VT's relay would be
+    await home.advance(60)
+    assert runtime.command is False
+    await home.advance(OPENING_S + 60)
+    assert runtime.command is True
+
+
+async def test_a_zone_unticked_with_its_valve_open_and_ticked_again_waits_the_opening_delay(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(60)
+    assert runtime.command is True
+    entry = home.hass.config_entries.async_get_entry("z1")
+    assert entry is not None
+    home.hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "used_by_controls_central_boiler": False}
+    )
+    await home.advance(150)  # a gap of two minutes or more (§16.2): the opening is not kept
+    assert "z1" not in {z.unique_id for z in snap(runtime).zones}
+    assert runtime.command is False  # no counted zone: no heat
+    home.hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "used_by_controls_central_boiler": True}
+    )
+    await home.advance(60)
+    assert runtime.command is False  # watched again, its valve open, but no first reading left
+    await home.advance(OPENING_S + 60)
+    assert runtime.command is True
+
+
+async def test_a_zone_unticked_for_a_minute_keeps_the_opening_it_had_proved(
+    home: Home,
+) -> None:
+    """§16.2: a spell shorter than two minutes is a short gap: the valve that had served its delay
+    counts again at the first reading after it, with no new wait."""
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(OPENING_S + 60)
+    assert runtime.command is True
+    entry = home.hass.config_entries.async_get_entry("z1")
+    assert entry is not None
+    home.hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "used_by_controls_central_boiler": False}
+    )
+    await home.advance(30)
+    assert runtime.command is False  # no counted zone: no heat
+    home.hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "used_by_controls_central_boiler": True}
+    )
+    await home.advance(60)
+    assert runtime.command is True
+
+
+async def test_a_zone_back_from_a_long_gap_with_its_valve_open_waits_the_opening_delay(
+    home: Home,
+) -> None:
+    """The first reading is used once per zone and survives a gap over ``persist_s``."""
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(60)
+    assert runtime.command is True
+    home.silent.add("z1")
+    await home.advance(SAFETY_DELAY_MIN * 60 + PERSIST_S + 300)
+    assert view(runtime, "z1").problem is Problem.STALE
+    assert runtime.command is False
+    home.silent.discard("z1")
+    await home.advance(60)
+    assert view(runtime, "z1").problem is None
+    assert runtime.command is False
+    await home.advance(OPENING_S + 60)
+    assert runtime.command is True
+
+
+async def test_a_zone_with_an_unknown_opening_is_not_open_and_no_heat_follows(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone("z1", active=False)
+    home.fakes["z1"].valve_diagnostics = (FakeValve(is_active=None),)
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(1800)
+    assert view(runtime, "z1").reading.given.opening is None
+    assert runtime.command is False
+    assert snap(runtime).decision.outcome is Outcome.IDLE
+    assert snap(runtime).decision.reason is HouseReason.OPENING_UNKNOWN
+    assert True not in home.boiler.commands
+
+
+async def test_a_call_under_way_ends_when_the_opening_of_the_asking_zone_becomes_unknown(
+    home: Home,
+) -> None:
+    runtime = await house(home, True, settled=90)
+    z1 = home.fakes["z1"]
+    z1.is_device_active = False
+    z1.valve_diagnostics = (FakeValve(is_active=None),)
+    await home.advance(60)
+    assert runtime.command is False
+    assert home.boiler.is_on is False
+
+
+# --- "no data" is no heat, never none ---------------------------------------------------------
+
+
+async def test_all_sensors_silent_past_the_limit_give_no_heat_not_none(home: Home) -> None:
+    runtime = await house(home, True, settled=60)
+    home.silent.add("z1")
+    await home.advance(SAFETY_DELAY_MIN * 60 + 600)
+    assert view(runtime, "z1").problem is Problem.STALE
+    assert view(runtime, "z1").result.blocked is Block.STALE
+    assert view(runtime, "z1").result.request == 0.0
+    assert runtime.blind is False
+    assert runtime.command is False
+    assert runtime.answer is Outcome.IDLE
+    assert asks_of(home)[-1].answer is False
+    assert home.boiler.is_on is False
+
+
+async def test_a_zone_that_is_not_ready_is_named_and_not_a_request(home: Home) -> None:
+    home.vt()
+    z1 = home.add_zone("z1", ready=False)
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(600)
+    assert view(runtime, "z1").problem is Problem.NOT_READY
+    assert runtime.command is False
+    z1.current_temperature = 19.5
+    await home.advance(60)
+    assert view(runtime, "z1").problem is None
+    assert runtime.command is True
+
+
+async def test_one_of_two_zones_silent_does_not_hold_the_other_back(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.add_zone("z2", ready=False)
+    home.link_all()
+    runtime = await home.start()
+    await home.advance(60)
+    assert runtime.blind is False
+    assert runtime.command is True
+
+
+async def test_a_sensor_whose_state_is_unavailable_changes_nothing_the_api_decides(
+    home: Home,
+) -> None:
+    """D-4: every datum comes from VT's API; the state of a sensor or a climate is not read."""
+    runtime = await house(home, True, settled=60)
+    for entity_id in ("sensor.test_temp_z1", climate_entity("z1")):
+        set_state(home.hass, entity_id, "unavailable")
+    await home.advance(120)
+    assert view(runtime, "z1").problem is None
+    assert runtime.command is True
+
+
+async def test_the_zones_own_clock_alone_makes_it_unknown_not_the_outdoor_one(
+    home: Home,
+) -> None:
+    """§4.8: VT's safety mode with the zone still heating (heat mode, fresh room clock) does not
+    make it unknown: it asks by its own demand."""
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    set_state(
+        home.hass,
+        climate_entity("z1"),
+        "heat",
+        safety_manager={"safety_state": "on"},
+    )
+    runtime = await home.start()
+    await home.advance(120)
+    assert view(runtime, "z1").problem is None
+    assert runtime.command is True
+
+
+async def test_a_zone_turned_off_by_vts_safety_is_off_with_its_problem_and_asks_nothing(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone(
+        "z1",
+        vtherm_hvac_mode="off",
+        requested_hvac_mode="heat",
+        hvac_off_reason="hvac_off_safety_detection",
+        active=False,
+    )
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(120)
+    assert view(runtime, "z1").problem is Problem.SAFETY
+    assert view(runtime, "z1").result.request == 0.0
+    assert runtime.command is False
+
+
+async def test_a_window_open_zone_asks_nothing_and_the_house_goes_to_no_heat(home: Home) -> None:
+    runtime = await house(home, True, settled=60)
+    fake = home.fakes["z1"]
+    fake.vtherm_hvac_mode = "off"
+    fake.hvac_off_reason = "hvac_off_window_detection"
+    fake.requested_hvac_mode = "heat"
+    await links(home.hass)["z1"].refresh_state()
+    await home.advance(60)
+    assert view(runtime, "z1").result.blocked is Block.WINDOW_OPEN
+    assert runtime.command is False
+    assert home.boiler.is_on is False
+
+
+async def test_a_zone_that_is_not_counted_is_in_others_not_in_the_decision(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.add_zone("z2", counted=False)
+    home.link_all()
+    runtime = await home.start()
+    await home.advance(60)
+    snapshot = snap(runtime)
+    assert snapshot.others == ("z2",)
+    assert [z.unique_id for z in snapshot.zones] == ["z1"]
+    assert len(snapshot.decision.zones) == 1
+    assert runtime.command is True
+
+
+async def test_the_weight_is_two_for_a_zone_that_may_start_the_boiler_alone(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.add_zone("z2", on_percent=0.0, current_temperature=21.0)
+    home.link_all()
+    runtime = await home.start(Settings(alone=frozenset({"z1"})))
+    await home.advance(60)
+    assert view(runtime, "z1").weight == 2.0
+    assert view(runtime, "z2").weight == 1.0
+    shares = snap(runtime).decision.zones
+    assert shares[0].asked == 2.0
+    assert shares[1].asked == 0.0
+    assert shares[0].role is Role.COUNTED
+
+
+async def test_the_default_weight_is_one(home: Home) -> None:
+    runtime = await house(home, True, settled=60)
+    assert view(runtime, "z1").weight == 1.0
+    assert snap(runtime).decision.zones[0].asked == 1.0
+
+
+# --- the central mode is never read -----------------------------------------------------------
+
+
+def add_select(home: Home, state: str | None) -> None:
+    er.async_get(home.hass).async_get_or_create(
+        "select", VT_DOMAIN, "central_mode", suggested_object_id="test_central_mode"
+    )
+    if state is not None:
+        set_state(home.hass, SELECT, state)
+
+
+@pytest.mark.parametrize(
+    "mode", ["Stopped", "Cool only", "Frost protection", "Auto", "unavailable"]
+)
+async def test_the_central_modes_state_is_never_read(home: Home, mode: str) -> None:
+    """D-4: whatever the select says, the answer is made of the zones' own data."""
+    home.vt()
+    add_select(home, mode)
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(60)
+    assert runtime.command is True
+
+
+async def test_a_change_of_the_central_mode_or_of_vts_boiler_sensor_wakes_nothing(
+    home: Home,
+) -> None:
+    runtime = await house(home, True, settled=60)
+    add_select(home, "Auto")
+    er.async_get(home.hass).async_get_or_create(
+        "binary_sensor",
+        VT_DOMAIN,
+        "central_boiler_state",
+        suggested_object_id="test_central_boiler",
+    )
+    set_state(home.hass, BOILER_SENSOR, "off")
+    await home.advance(10, step=10)
+    calls = Counter()
+    runtime.async_add_listener(calls)
+    set_state(home.hass, SELECT, "Stopped")
+    set_state(home.hass, BOILER_SENSOR, "on")
+    await home.hass.async_block_till_done()
+    assert calls.calls == 0
+    assert runtime.command is True
+
+
+@pytest.mark.parametrize("ignoring", [False, True], ids=["all-obey", "one-ignores-it"])
+@pytest.mark.parametrize("mode", ["Stopped", "Cool only", "Frost protection"])
+async def test_each_central_mode_as_the_zones_show_it(
+    home: Home, mode: str, ignoring: bool
+) -> None:
+    """What VT does to the zones that follow the central mode shows in their own data (F13): off
+    with its reason, cooling, or the frost setpoint. A zone that ignores it goes on heating, and
+    the plugin answers heat for it."""
+    home.vt()
+    add_select(home, mode)
+    if mode == "Stopped":
+        follower = {"vtherm_hvac_mode": "off", "hvac_off_reason": "hvac_off_central_mode"}
+    elif mode == "Cool only":
+        follower = {"vtherm_hvac_mode": "cool", "requested_hvac_mode": "heat"}
+    else:
+        follower = {"target_temperature": 7.0, "on_percent": 0.0}
+    home.add_zone("z1", active=False, **{"on_percent": 0.0, **follower})
+    if ignoring:
+        home.add_zone("z2")
+    home.link_all()
+    runtime = await home.start()
+    await home.advance(120)
+    assert runtime.blind is False
+    assert runtime.command is ignoring
+    assert home.boiler.burning is ignoring
+
+
+# --- failures: the last answer stands, then VT's thresholds -----------------------------------
+
+
+class Cause(StrEnum):
+    FAILS = "evaluation_fails"
+    NO_MANAGER = "feature_manager_not_registered"
+    UNLINKED = "every_zone_unlinked"
+    READ_ERROR = "every_zone_a_read_error"
+    BAD_PARAMS = "bad_parameters"
+    NO_MEASURE = "every_zone_without_last_temperature_measure"
+    MEASURE_RAISES = "every_zone_whose_last_temperature_measure_raises"
+
+
+def break_it(home: Home, runtime: FgdRuntime, cause: Cause) -> Callable[[], None]:
+    """Make the plugin unable to judge; the returned function undoes it where that can be undone."""
+    if cause is Cause.FAILS:
+        patcher = fail_evaluations()
+        patcher.start()
+        home.cleanups.append(patcher.stop)
+        return patcher.stop
+    if cause is Cause.NO_MANAGER:
+        home.new_api(NoManagerApi)
+        return lambda: None
+    if cause is Cause.UNLINKED:
+        for link in list(links(home.hass).values()):
+            link.stop_listening()
+
+        def relink() -> None:
+            for uid in home.fakes:
+                home.link(uid)
+
+        return relink
+    if cause is Cause.READ_ERROR:
+        for fake in home.fakes.values():
+            fake.on_percent = RuntimeError("unreadable")
+
+        def mend() -> None:
+            for fake in home.fakes.values():
+                fake.on_percent = 1.0
+
+        return mend
+    if cause in (Cause.NO_MEASURE, Cause.MEASURE_RAISES):
+        home.silent.update(home.fakes)  # the test's sensors report no more, VT has no clock
+        for fake in home.fakes.values():
+            fake.last_temperature_measure = (
+                ABSENT if cause is Cause.NO_MEASURE else RuntimeError("unreadable")
+            )
+
+        def refresh() -> None:
+            home.silent.clear()
+            for fake in home.fakes.values():
+                fake.last_temperature_measure = dt_util.utcnow()
+
+        return refresh
+    runtime.apply_settings(Settings(house=HouseParams(call_on=math.nan)))
+    return lambda: runtime.apply_settings(Settings())
+
+
+@pytest.mark.parametrize("thresholds", [True, False], ids=["thresholds-on", "thresholds-off"])
+@pytest.mark.parametrize("last", [True, False], ids=["last-heat", "last-no-heat"])
+@pytest.mark.parametrize("cause", list(Cause), ids=lambda c: c.value)
+async def test_when_the_plugin_cannot_judge_the_last_answer_stands_then_the_thresholds_decide(
+    home: Home, cause: Cause, last: bool, thresholds: bool
+) -> None:
+    runtime = await house(home, last, thresholds=thresholds)
+    assert home.boiler.threshold_decision is thresholds
+    assert home.boiler.is_on is last
+    commands = list(home.boiler.commands)
+    break_it(home, runtime, cause)
+    for _ in range(3):  # 30, 60, 90 s: the answer is younger than the limit
+        await home.advance(TICK.total_seconds())
+        assert runtime.command is last
+        assert (runtime.answer_age_s or 0.0) < ANSWER_MAX_AGE_S
+        home.boiler.decide()  # VT asks, for its own reasons
+        await home.hass.async_block_till_done()
+        assert home.boiler.decisions[-1].answer is last
+        assert home.boiler.commands == commands  # nothing sent to the boiler
+    await home.advance(TICK.total_seconds())  # 120 s: too old
+    assert runtime.command is None
+    assert runtime.answer is Outcome.DEFER
+    await home.hass.async_block_till_done()
+    assert home.boiler.decisions[-1].answer is None
+    assert home.boiler.decisions[-1].wanted is thresholds
+    assert home.boiler.is_on is thresholds
+    assert runtime.failed is (cause is Cause.FAILS)
+
+
+async def test_after_the_hand_over_the_answer_comes_back_only_after_the_recovery_time(
+    home: Home,
+) -> None:
+    runtime = await house(home, True, thresholds=False)
+    undo = break_it(home, runtime, Cause.FAILS)
+    await home.advance(ANSWER_MAX_AGE_S + 60)
+    assert runtime.command is None
+    assert home.boiler.is_on is False  # the thresholds say no heat
+    undo()
+    await home.advance(30)  # the first judged evaluation after the gap
+    assert runtime.command is None
+    await home.advance(RECOVER_S - 30)
+    assert runtime.command is None
+    assert home.boiler.is_on is False
+    await home.advance(30)
+    assert runtime.command is True
+    assert home.boiler.is_on is True
+
+
+@pytest.mark.parametrize("thresholds", [True, False], ids=["thresholds-on", "thresholds-off"])
+@pytest.mark.parametrize("last", [True, False], ids=["last-heat", "last-no-heat"])
+async def test_failure_and_success_in_turn_for_an_hour_send_no_command_to_the_boiler(
+    home: Home, last: bool, thresholds: bool
+) -> None:
+    runtime = await house(home, last, thresholds=not last if thresholds is last else thresholds)
+    commands = list(home.boiler.commands)
+    requests = len(home.api.asked_at) if home.api else 0
+    patcher = fail_evaluations()
+    home.cleanups.append(patcher.stop)
+    for tick in range(120):  # an hour of 30-second ticks: a failure every second one
+        if tick % 2 == 0:
+            patcher.start()
+        try:
+            await home.advance(TICK.total_seconds())
+        finally:
+            if tick % 2 == 0:
+                patcher.stop()
+        assert runtime.command is last
+        home.boiler.decide()
+        await home.hass.async_block_till_done()
+        assert home.boiler.decisions[-1].answer is last
+    assert home.boiler.commands == commands
+    assert home.api is not None
+    assert len(home.api.asked_at) == requests
+    assert runtime.failed is False
+
+
+async def test_two_failures_then_a_success_still_never_hand_over(home: Home) -> None:
+    runtime = await house(home, True, thresholds=False)
+    commands = list(home.boiler.commands)
+    patcher = fail_evaluations()
+    home.cleanups.append(patcher.stop)
+    for tick in range(60):
+        failing = tick % 3 != 2  # judged every third tick: a gap of 90 s
+        if failing:
+            patcher.start()
+        try:
+            await home.advance(TICK.total_seconds())
+        finally:
+            if failing:
+                patcher.stop()
+        assert runtime.command is True
+    assert home.boiler.commands == commands
+
+
+async def test_a_gap_of_the_limit_between_judged_evaluations_hands_over_and_recovers_slowly(
+    home: Home,
+) -> None:
+    runtime = await house(home, True, thresholds=False)
+    patcher = fail_evaluations()
+    home.cleanups.append(patcher.stop)
+    patcher.start()
+    await home.advance(ANSWER_MAX_AGE_S)
+    patcher.stop()
+    assert runtime.command is None
+    await home.advance(30)
+    assert runtime.command is None  # judged again, but not trusted yet
+
+
+async def test_one_of_two_zones_readable_is_not_blind(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.add_zone("z2", **NO_ASK)
+    home.link_all()
+    runtime = await home.start()
+    await home.advance(60)
+    links(home.hass)["z2"].stop_listening()
+    await home.advance(60)
+    assert view(runtime, "z2").problem is Problem.UNLINKED
+    assert runtime.blind is False
+    assert runtime.command is True
+    home.fakes["z1"].on_percent = RuntimeError("unreadable")
+    await home.advance(60)
+    assert runtime.blind is True  # one unlinked, one a read error: it sees nothing
+    await home.advance(ANSWER_MAX_AGE_S)
+    assert runtime.command is None
+
+
+async def test_unlinked_beside_a_stale_zone_is_not_blind_and_gives_no_heat(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.add_zone("z2")
+    home.link_all()
+    runtime = await home.start()
+    await home.advance(60)
+    links(home.hass)["z1"].stop_listening()
+    home.silent.add("z2")
+    await home.advance(SAFETY_DELAY_MIN * 60 + 300)
+    assert view(runtime, "z1").problem is Problem.UNLINKED
+    assert view(runtime, "z2").problem is Problem.STALE
+    assert runtime.blind is False
+    assert runtime.command is False
+
+
+async def test_blind_from_the_start_has_no_answer_at_all(home: Home) -> None:
+    """No judged evaluation has happened: nothing to stand, so VT's thresholds decide."""
+    home.vt(NoManagerApi)
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(300)
+    assert runtime.blind is True
+    assert runtime.command is None
+    assert runtime.control.status is DeciderStatus.REGISTERED
+    assert all(a.answer is None for a in asks_of(home))
+    assert runtime.answer_age_s is None
+
+
+async def test_wrong_settings_do_not_judge_and_raise_nothing(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start(Settings(house=HouseParams(call_on=math.nan)))
+    await home.advance(300)
+    assert snap(runtime).decision.outcome is Outcome.DEFER
+    assert snap(runtime).decision.reason is HouseReason.BAD_PARAMS
+    assert runtime.failed is False
+    assert runtime.command is None
+
+
+async def test_a_wrong_zone_setting_blocks_every_zone_and_gives_no_answer(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start(Settings(zone=ZoneParams(request_on=math.inf)))
+    await home.advance(300)
+    assert view(runtime, "z1").result.blocked is Block.BAD_PARAMS
+    assert runtime.command is None
+    assert runtime.failed is False
+
+
+async def test_a_wrong_check_setting_changes_no_decision(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start(Settings(checks=CheckParams(rogue_share=math.nan)))
+    await home.advance(300)
+    assert runtime.command is True
+    assert runtime.failed is False
+
+
+# --- asking VT again: one request per change --------------------------------------------------
+
+
+def want(home: Home, heat: bool) -> None:
+    """The zone asks for heat with its valve open, or asks nothing."""
+    zone = home.fakes["z1"]
+    zone.on_percent = 1.0 if heat else 0.0
+    zone.is_device_active = heat
+    zone.current_temperature = 19.5 if heat else 21.0
+
+
+async def flip(home: Home, runtime: FgdRuntime, heat: bool) -> float:
+    """The zone changes its mind; ticks until the command follows. Returns the loop's time then."""
+    want(home, heat)
+    for _ in range(40):
+        await home.advance(TICK.total_seconds())
+        if runtime.command is heat:
+            return home.clock.now
+    raise AssertionError(f"the command never became {heat}")
+
+
+def requests(home: Home) -> list[float]:
+    assert home.api is not None
+    return list(home.api.asked_at)
+
+
+@pytest.mark.parametrize("heat", [True, False], ids=["to-heat", "to-no-heat"])
+async def test_one_request_per_change_and_one_after_the_allowed_time_then_none(
+    home: Home, heat: bool
+) -> None:
+    runtime = await house(home, not heat, thresholds=heat)
+    await home.advance(600)
+    base = len(requests(home))
+    changed = await flip(home, runtime, heat)
+    assert requests(home)[base] == changed  # the change is asked for at once
+    await home.advance(ALLOWED_S + TICK.total_seconds() * 2)
+    new = requests(home)[base:]
+    assert len(new) == 2  # the change, and the one that finds VT has followed
+    assert ALLOWED_S <= new[1] - new[0] <= ALLOWED_S + TICK.total_seconds()
+    assert home.boiler.is_on is heat
+    await home.advance(100 * TICK.total_seconds())  # a hundred unchanged ticks
+    assert len(requests(home)) == base + 2
+    assert home.api is not None
+    assert home.api.requested_in_answer == 0
+
+
+async def test_the_activation_delay_is_added_to_the_allowed_time_for_a_start(home: Home) -> None:
+    runtime = await house(home, False, thresholds=False)
+    home.infos(**{DELAY_KEY: 60})
+    home.boiler.activation_delay_s = 60
+    await home.advance(30)
+    base = len(requests(home))
+    changed = await flip(home, runtime, True)
+    await home.advance(ALLOWED_S + 60 - 2 * TICK.total_seconds())
+    assert len(requests(home)) == base + 1  # VT's start still waits out its delay
+    assert requests(home)[base] == changed
+    await home.advance(3 * TICK.total_seconds())
+    assert len(requests(home)) == base + 2
+    home.boiler.finish_delay()
+    await home.hass.async_block_till_done()
+    assert home.boiler.is_on is True
+    assert home.boiler.trace[-1] is True
+    await home.advance(600)
+    settled = len(requests(home))
+    await home.advance(100 * TICK.total_seconds())
+    assert len(requests(home)) == settled
+
+
+async def test_a_delay_that_cannot_be_read_counts_as_the_longest_for_a_start(home: Home) -> None:
+    """A start waits the longest delay VT accepts (600 s) when the delay is not readable; a stop
+    waits only the margin."""
+    runtime = await house(home, False, thresholds=False)
+    for fake in home.fakes.values():
+        fake.entry_infos = central_infos(delay=ABSENT, safety_delay_min=SAFETY_DELAY_MIN)
+    home.boiler.fail_command = "call"  # VT cannot follow: the repeats show the allowed time
+    await home.advance(30)
+    base = len(requests(home))
+    await flip(home, runtime, True)
+    await home.advance(1500)
+    new = requests(home)[base:]
+    assert len(new) >= 2
+    assert all(b - a >= ALLOWED_S + 600 for a, b in pairwise(new))
+
+
+async def test_one_request_per_change_also_while_vt_accepts_but_does_not_ask(home: Home) -> None:
+    runtime = await house(home, True, thresholds=False)
+    await home.advance(600)
+    home.boiler.starting = True  # VT accepts requests and never asks (M4)
+    asked = len(asks_of(home))
+    base = len(requests(home))
+    changed = await flip(home, runtime, False)
+    assert requests(home)[base] == changed
+    await home.advance(1000)
+    new = requests(home)[base:]
+    assert len(asks_of(home)) == asked  # VT really did not ask
+    assert 5 <= len(new) <= 1 + 1000 // int(ALLOWED_S) + 1
+    assert all(b - a >= ALLOWED_S for a, b in pairwise(new))
+    assert home.boiler.is_on is True  # VT did nothing
+    home.boiler.finish_starting()
+    await home.hass.async_block_till_done()
+    assert home.boiler.is_on is False
+    await home.advance(600)
+    settled = len(requests(home))
+    await home.advance(100 * TICK.total_seconds())
+    assert len(requests(home)) == settled
+
+
+async def test_the_hand_over_after_a_failed_evaluation_is_asked_for_at_that_tick(
+    home: Home,
+) -> None:
+    runtime = await house(home, True, thresholds=False)
+    await home.advance(300)
+    base = len(requests(home))
+    break_it(home, runtime, Cause.FAILS)
+    await home.advance(3 * TICK.total_seconds())
+    assert runtime.command is True
+    assert len(requests(home)) == base
+    await home.advance(TICK.total_seconds())
+    assert runtime.command is None
+    assert len(requests(home)) == base + 1  # the command changed: asked once, though failing
+    assert home.boiler.is_on is False
+    await home.advance(100 * TICK.total_seconds())
+    assert len(requests(home)) <= base + 1 + 1  # at most the one that finds VT has followed
+    assert runtime.failed is True
+
+
+async def test_a_command_that_fails_at_the_call_is_asked_again_once_per_allowed_time(
+    home: Home,
+) -> None:
+    runtime = await house(home, False, thresholds=False)
+    home.boiler.fail_command = "call"  # a missing service, bad data: is_on stays as it was
+    base = len(requests(home))
+    sent = len(home.boiler.commands)
+    changed = await flip(home, runtime, True)
+    await home.advance(900)
+    new = requests(home)[base:]
+    assert new[0] == changed
+    assert len(new) >= 5
+    assert all(b - a >= ALLOWED_S for a, b in pairwise(new))
+    assert len(new) <= 1 + 900 // int(ALLOWED_S) + 2
+    assert home.boiler.is_on is False  # it never took effect
+    assert len(home.boiler.commands) - sent >= len(new) - 1  # VT repeats at each decision
+    home.boiler.fail_command = None  # the service is fixed
+    await home.advance(ALLOWED_S + 60)
+    assert home.boiler.is_on is True
+    await home.advance(600)
+    settled = len(requests(home))
+    await home.advance(100 * TICK.total_seconds())
+    assert len(requests(home)) == settled
+
+
+async def test_a_switch_that_fails_while_executing_brings_no_more_requests(home: Home) -> None:
+    """M7: VT sets ``is_on`` though the boiler did nothing; the plugin sees no difference."""
+    runtime = await house(home, False, thresholds=False)
+    home.boiler.fail_command = "executing"
+    await home.advance(30)
+    base = len(requests(home))
+    trace = list(home.boiler.trace)
+    await flip(home, runtime, True)
+    await home.advance(ALLOWED_S + 90)
+    assert home.boiler.is_on is True
+    assert home.boiler.trace == trace  # the boiler never switched
+    assert len(requests(home)) == base + 2
+    await home.advance(100 * TICK.total_seconds())
+    assert len(requests(home)) == base + 2
+
+
+async def test_new_link_objects_are_asked_for_until_vt_accepts(home: Home) -> None:
+    """VT reloaded a thermostat: other link objects, so the plugin asks again, once accepted not
+    more; while VT's central configuration is not loaded the request is refused and tried at each
+    evaluation."""
+    runtime = await house(home, True, thresholds=False)
+    await home.advance(600)
+    base = len(requests(home))
+    assert home.api is not None
+    links(home.hass)["z1"].stop_listening()
+    home.link("z1")  # VT builds it again
+    await home.advance(TICK.total_seconds())
+    assert len(requests(home)) == base + 1
+    assert len(home.api.accepted_at) == len(requests(home))
+    await home.advance(100 * TICK.total_seconds())
+    assert len(requests(home)) == base + 1
+    assert runtime.command is True
+
+    home.boiler.reload_central()  # VT's central configuration is unloaded
+    links(home.hass)["z1"].stop_listening()
+    home.link("z1")
+    refused = len(requests(home))
+    accepted = len(home.api.accepted_at)
+    await home.advance(5 * TICK.total_seconds())
+    assert len(requests(home)) - refused >= 5  # at each evaluation (an event may add one)
+    assert len(home.api.accepted_at) == accepted  # none taken
+    assert runtime.control.configured is False
+    home.boiler.central_loaded()
+    await home.hass.async_block_till_done()
+    await home.advance(TICK.total_seconds())
+    assert len(home.api.accepted_at) == accepted + 1
+    assert runtime.control.configured is True
+    settled = len(requests(home))
+    await home.advance(100 * TICK.total_seconds())
+    assert len(requests(home)) == settled
+
+
+async def test_a_request_is_never_made_from_inside_vts_question(
+    home: Home, caplog: pytest.LogCaptureFixture
+) -> None:
+    runtime = await house(home, False, thresholds=True)
+    for heat in (True, False, True, False):
+        await flip(home, runtime, heat)
+        await home.advance(300)
+    assert home.api is not None
+    assert home.api.requested_in_answer == 0
+    assert all(not isinstance(d.answer, BaseException) for d in home.boiler.decisions)
+    assert not [m for m in messages(caplog, logging.WARNING) if "answer" in m]
+
+
+async def test_nothing_is_requested_while_the_decider_is_not_registered(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start(decider=False)
+    await home.advance(600)
+    assert runtime.command is True  # the plugin works, VT is not asking yet
+    assert requests(home) == []
+    assert asks_of(home) == []
+    assert runtime.control.status is DeciderStatus.OFF
+
+
+# --- the control view: what the plugin knows of VT's following --------------------------------
+
+
+async def test_the_decider_is_registered_last_and_taken_back_by_stop_decider(home: Home) -> None:
+    runtime = await house(home, True, thresholds=False)
+    assert runtime.control.status is DeciderStatus.REGISTERED
+    assert runtime.control.other is None
+    assert runtime.control.asked is not None
+    assert runtime.control.configured is True
+    assert runtime.control.left_on is False
+    assert home.boiler.is_on is True
+    assert home.api is not None
+    assert home.api.get_central_boiler_decider() is not None
+    runtime.stop_decider()
+    runtime.stop_decider()  # twice: no error
+    await home.hass.async_block_till_done()
+    assert runtime.control.status is DeciderStatus.OFF
+    assert home.api.get_central_boiler_decider() is None
+    assert home.boiler.decisions[-1].asked is False
+    assert home.boiler.is_on is False  # the thresholds say no heat, at that moment
+    assert runtime.command is True  # the plugin still works, VT no longer asks
+    await home.advance(300)
+    assert home.api.get_central_boiler_decider() is None
+    count = len(requests(home))  # no more requests are made once the decider is gone
+    await home.advance(300)
+    assert len(requests(home)) == count
+
+
+async def test_a_decider_started_after_the_runtime_stopped_is_never_registered(home: Home) -> None:
+    runtime = await house(home, True)
+    await runtime.async_stop()
+    runtime.start_decider()
+    await home.hass.async_block_till_done()
+    assert home.api is not None
+    assert home.api.get_central_boiler_decider() is None
+    assert runtime.command is None
+    assert runtime.control.status is DeciderStatus.OFF
+
+
+async def test_the_runtime_stopping_takes_the_decider_back_first(home: Home) -> None:
+    runtime = await house(home, True, thresholds=False)
+    await runtime.async_stop()
+    await home.hass.async_block_till_done()
+    assert home.api is not None
+    assert home.api.get_central_boiler_decider() is None
+    assert home.boiler.decisions[-1].asked is False
+    assert home.boiler.is_on is False
+
+
+async def test_another_decider_is_not_replaced_and_not_taken_over_later(home: Home) -> None:
+    api = home.vt()
+    other = OtherDecider(False)
+    remover = api.register_central_boiler_decider(other)
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(120)
+    assert runtime.control.status is DeciderStatus.TAKEN
+    assert runtime.control.other is not None
+    assert "OtherDecider" in runtime.control.other
+    assert api.get_central_boiler_decider() is other
+    assert runtime.command is True  # the entities still show the plugin's answer
+    assert runtime.control.asked is None
+    assert home.boiler.is_on is False  # the other decider says no heat
+    remover()  # the other one goes
+    await home.advance(300)
+    assert api.get_central_boiler_decider() is None
+    assert runtime.control.status is DeciderStatus.TAKEN  # until the plugin is started again
+    assert requests(home) == []
+    again = await home.start()
+    assert again.control.status is DeciderStatus.REGISTERED
+    assert api.get_central_boiler_decider() is not None
+
+
+async def test_a_vt_that_cannot_ask_still_shows_the_plugins_answer(home: Home) -> None:
+    api = home.vt()
+    api.supported = False
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(300)
+    assert runtime.control.status is DeciderStatus.UNSUPPORTED
+    assert runtime.control.asked is None
+    assert runtime.command is True
+    assert runtime.answer is Outcome.HEAT
+    assert requests(home) == []
+    assert runtime.failed is False
+
+
+async def test_an_api_with_no_decider_methods_at_all_is_unsupported(home: Home) -> None:
+    """An older ``vtherm_api`` (0.14.1, VT 13.0.2's own): nothing of the decider is touched."""
+    api = FakeApi()
+    store_api(home.hass, api)
+    home.add_zone("z1")
+    ZoneLinkFactory(home.hass).create(home.fakes["z1"])
+    runtime = await home.start()
+    await home.advance(120)
+    assert runtime.control.status is DeciderStatus.UNSUPPORTED
+    assert runtime.command is True
+    assert runtime.failed is False
+
+
+async def test_a_registration_vt_refuses_is_tried_again_at_each_evaluation(home: Home) -> None:
+    api = home.vt()
+    api.fail_register = RuntimeError("refused")
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(60)
+    assert runtime.control.status is DeciderStatus.REFUSED
+    assert runtime.command is True
+    assert requests(home) == []
+    api.fail_register = None
+    await home.advance(60)
+    assert runtime.control.status is DeciderStatus.REGISTERED
+    assert home.boiler.is_on is True
+
+
+async def test_a_new_api_object_from_vt_gets_the_decider_again(home: Home) -> None:
+    runtime = await house(home, True, thresholds=False)
+    new = home.new_api(TimedApi)
+    await home.advance(TICK.total_seconds())
+    assert new.get_central_boiler_decider() is not None
+    assert runtime.control.status is DeciderStatus.REGISTERED
+    assert new.get_feature_manager(MANAGER_NAME) is not None
+    assert runtime.control.asked is not None
+    assert runtime.command is True
+    assert home.boiler.is_on is True
+
+
+async def test_with_vt_not_loaded_the_control_is_waiting_and_unknown(home: Home) -> None:
+    runtime = await home.start()
+    assert runtime.control.status is DeciderStatus.WAITING
+    assert runtime.control.configured is None
+    assert runtime.control.asked is None
+    assert runtime.control.other is None
+    assert runtime.control.left_on is False
+
+
+async def test_vt_asking_is_remembered_with_what_it_passed_and_got(home: Home) -> None:
+    runtime = await house(home, True, thresholds=False)
+    asked = runtime.control.asked
+    assert asked is not None
+    assert asked.thresholds is False
+    assert asked.answer is True
+    assert asked.boiler_on is True  # the follow-up question found VT has followed
+    assert 0.0 <= home.clock.now - asked.at <= 2 * ALLOWED_S + 60
+
+
+# --- the boiler left on -----------------------------------------------------------------------
+
+
+async def test_vts_central_boiler_turned_off_while_it_runs_leaves_the_boiler_on(
+    home: Home,
+) -> None:
+    runtime = await house(home, True, thresholds=False)
+    assert runtime.control.asked is not None
+    assert runtime.control.asked.boiler_on is True
+    assert runtime.control.left_on is False
+    home.boiler.has_activate = False
+    home.boiler.has_deactivate = False  # VT's central boiler is turned off (M9)
+    await flip(home, runtime, False)
+    await home.advance(120)
+    assert runtime.control.configured is False
+    assert runtime.control.left_on is True
+    assert home.boiler.is_on is True  # nothing can switch it off now
+    assert runtime.failed is False
+    assert runtime.command is False
+    home.boiler.has_activate = True
+    home.boiler.has_deactivate = True  # turned on again: VT decides and asks
+    home.boiler.decide()
+    await home.hass.async_block_till_done()
+    assert runtime.control.left_on is False
+    assert runtime.control.configured is True
+    assert home.boiler.is_on is False
+
+
+async def test_a_boiler_that_was_not_on_is_not_left_on(home: Home) -> None:
+    runtime = await house(home, False, thresholds=False)
+    home.boiler.has_activate = False
+    home.boiler.has_deactivate = False
+    await flip(home, runtime, True)
+    await home.advance(300)
+    assert runtime.control.configured is False
+    assert runtime.control.left_on is False
+
+
+async def test_a_start_decided_long_ago_counts_as_on_when_vt_never_told_the_state(
+    home: Home,
+) -> None:
+    """``asked.boiler_on`` is None (VT reloaded), VT was told to heat, and more than the allowed
+    time has passed: the boiler is taken to be on."""
+    runtime = await house(home, True, thresholds=False)
+    home.boiler.central_loaded(commands_changed=True)  # loads again: ``is_on`` unknown, VT asks
+    await home.hass.async_block_till_done()
+    asked = runtime.control.asked
+    assert asked is not None
+    assert asked.boiler_on is None
+    assert asked.answer is True
+    home.boiler.has_activate = False
+    home.boiler.has_deactivate = False
+    want(home, False)
+    await home.advance(TICK.total_seconds())
+    assert runtime.command is False
+    assert runtime.control.configured is False
+    assert runtime.control.asked is asked
+    assert runtime.control.left_on is False  # decided a moment ago: VT may still be starting it
+    await home.advance(ALLOWED_S + TICK.total_seconds())
+    assert runtime.control.left_on is True
+
+
+async def test_a_normal_stop_followed_by_lost_commands_does_not_leave_the_boiler_on(
+    home: Home,
+) -> None:
+    """§17.1: ``asked.boiler_on`` is the state before VT's last question. The plugin stopped the
+    boiler normally (VT answered False and switched it off); VT's commands are lost within 60 s;
+    the follow-up request finds VT not configured. The boiler is off: not left on."""
+    runtime = await house(home, True, thresholds=False)
+    assert home.boiler.is_on is True
+    await flip(home, runtime, False)  # the stop: VT is asked, answers, switches off
+    await home.hass.async_block_till_done()
+    assert home.boiler.is_on is False
+    asked = runtime.control.asked
+    assert asked is not None
+    assert (asked.boiler_on, asked.answer) == (True, False)  # the state before the question
+    home.boiler.has_activate = False
+    home.boiler.has_deactivate = False  # within 60 s of the stop
+    for _ in range(40):  # 20 minutes, one tick at a time
+        await home.advance(TICK.total_seconds())
+        assert runtime.control.left_on is False
+    assert runtime.control.configured is False  # the follow-up request did find VT unconfigured
+    assert home.boiler.is_on is False
+    assert runtime.failed is False
+
+
+async def test_a_stop_by_the_thresholds_then_lost_commands_does_not_leave_the_boiler_on(
+    home: Home,
+) -> None:
+    """§17.1: the plugin's answer is None (its evaluations fail) and VT's thresholds say no heat:
+    VT switched the boiler off; its commands are lost; a new request finds VT not configured. The
+    boiler is not left on."""
+    runtime = await house(home, True, thresholds=False)
+    assert home.boiler.is_on is True
+    with fail_evaluations():
+        await home.advance(ANSWER_MAX_AGE_S + 2 * TICK.total_seconds())
+        assert runtime.command is None
+        assert home.boiler.is_on is False  # the thresholds took over
+        asked = runtime.control.asked
+        assert asked is not None
+        assert (asked.boiler_on, asked.answer, asked.thresholds) == (True, None, False)
+        home.boiler.has_activate = False
+        home.boiler.has_deactivate = False
+        links(home.hass)["z1"].stop_listening()
+        home.link("z1")  # VT built the link again: the plugin asks (until VT accepts)
+        for _ in range(10):
+            await home.advance(TICK.total_seconds())
+            assert runtime.control.left_on is False
+        assert runtime.control.configured is False
+    assert home.boiler.is_on is False
+
+
+async def test_a_boiler_still_on_by_the_thresholds_when_the_commands_are_lost_is_left_on(
+    home: Home,
+) -> None:
+    """The existing rule stays where the boiler really is on: the plugin does not work, VT's
+    thresholds say heat, the commands are lost and a request finds VT not configured."""
+    runtime = await house(home, True, thresholds=True)
+    with fail_evaluations():
+        await home.advance(ANSWER_MAX_AGE_S + 2 * TICK.total_seconds())
+        assert runtime.command is None
+        assert home.boiler.is_on is True
+        home.boiler.has_activate = False
+        home.boiler.has_deactivate = False
+        links(home.hass)["z1"].stop_listening()
+        home.link("z1")
+        await home.advance(2 * TICK.total_seconds())
+        assert runtime.control.configured is False
+        assert runtime.control.left_on is True
+
+
+async def test_a_reload_of_vts_central_configuration_in_mid_burn_keeps_the_boiler_and_its_state(
+    home: Home,
+) -> None:
+    """§17.8 (VT 88cda8f keeps ``is_on`` over a reload): VT's configuration goes and comes back
+    while the boiler burns for a zone that goes on asking: nothing is switched, the plugin's
+    answer stays True, VT still says the boiler is on."""
+    runtime = await house(home, True, thresholds=False)
+    assert home.boiler.is_on is True
+    burnt = list(home.boiler.trace)
+    sent = list(home.boiler.commands)
+    home.boiler.reload_central()
+    await home.advance(120)
+    assert home.boiler.is_on is True  # VT leaves the boiler alone while its configuration is away
+    home.boiler.central_loaded()
+    await home.hass.async_block_till_done()
+    assert home.boiler.is_on is True
+    asked = runtime.control.asked
+    assert asked is not None
+    assert (asked.boiler_on, asked.answer) == (True, True)  # not None: the state was kept
+    assert runtime.control.configured is True
+    assert runtime.control.left_on is False
+    await home.advance(600)
+    assert home.boiler.trace == burnt
+    assert home.boiler.commands == sent  # not one command more: the burner never stopped
+    assert runtime.control.left_on is False
+    assert runtime.command is True
+
+
+async def test_a_stop_while_vts_central_configuration_is_away_is_taken_up_when_it_is_back(
+    home: Home,
+) -> None:
+    """§17.8: the zone stops asking during the reload; VT cannot be told, the boiler goes on; when
+    the configuration is back VT asks, gets False and switches the boiler off."""
+    runtime = await house(home, True, thresholds=False)
+    home.boiler.reload_central()
+    await flip(home, runtime, False)
+    assert home.boiler.is_on is True
+    assert runtime.control.configured is False
+    home.boiler.central_loaded()
+    await home.hass.async_block_till_done()
+    await home.advance(TICK.total_seconds())
+    assert home.boiler.is_on is False
+    assert runtime.control.configured is True
+    assert runtime.control.left_on is False
+    asked = runtime.control.asked
+    assert asked is not None
+    assert (asked.boiler_on, asked.answer) == (True, False)
+
+
+# --- ControlView.state and unanswered ---------------------------------------------------------
+
+
+async def test_state_is_active_when_vt_asks_and_follows(home: Home) -> None:
+    runtime = await house(home, True)
+    assert runtime.control.state is runtime_module.ControlState.ACTIVE
+    assert runtime.control.unanswered is False
+
+
+async def test_state_waiting_before_the_decider_starts_and_while_vt_is_missing(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    off = await home.start(decider=False)
+    assert off.control.status is DeciderStatus.OFF
+    assert off.control.state is runtime_module.ControlState.WAITING
+    await off.async_stop()
+    home.hass.config.components.remove(VT_DOMAIN)
+    missing = await home.start()
+    assert missing.control.status is DeciderStatus.WAITING
+    assert missing.control.state is runtime_module.ControlState.WAITING
+
+
+@pytest.mark.parametrize("how", ["unsupported", "refused"])
+async def test_state_unsupported_for_a_vt_that_cannot_ask_or_refused(home: Home, how: str) -> None:
+    api = home.vt()
+    if how == "unsupported":
+        api.supported = False
+    else:
+        api.fail_register = RuntimeError("refused")
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    assert runtime.control.state is runtime_module.ControlState.UNSUPPORTED
+
+
+async def test_state_taken_for_another_decider(home: Home) -> None:
+    api = home.vt()
+    api.register_central_boiler_decider(OtherDecider())
+    runtime = await home.start()
+    assert runtime.control.state is runtime_module.ControlState.TAKEN
+
+
+async def test_state_not_configured_when_vt_refused_a_request(home: Home) -> None:
+    runtime = await house(home, False, thresholds=False)
+    home.boiler.has_activate = False
+    home.boiler.has_deactivate = False
+    await flip(home, runtime, True)
+    assert runtime.control.status is DeciderStatus.REGISTERED
+    assert runtime.control.configured is False
+    assert runtime.control.state is runtime_module.ControlState.NOT_CONFIGURED
+
+
+async def test_state_waiting_while_vt_never_asked_and_unanswered_after_the_margin(
+    home: Home,
+) -> None:
+    """VT accepts the plugin's requests and never asks (it is not ready): "waiting" at once, and
+    ``unanswered`` once FOLLOW_MARGIN_S has passed since the **first** accepted request — a repeated
+    request does not start the time again."""
+    home.vt()
+    home.boiler.starting = True
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(TICK.total_seconds())
+    assert home.api is not None
+    first = home.api.accepted_at[0]
+    now = home.clock.now
+    assert runtime.control.asked is None
+    assert runtime.control.state is runtime_module.ControlState.WAITING
+    home.clock.now = first + FOLLOW_MARGIN_S - 1
+    assert runtime.control.unanswered is False
+    home.clock.now = first + FOLLOW_MARGIN_S
+    assert runtime.control.unanswered is True
+    home.clock.now = now
+    await home.advance(300)  # repeated requests every allowed time
+    assert len(home.api.accepted_at) >= 3
+    assert runtime.control.unanswered is True
+    assert runtime.control.state is runtime_module.ControlState.WAITING
+    home.boiler.finish_starting()  # VT asks at last
+    await home.hass.async_block_till_done()
+    assert runtime.control.asked is not None
+    assert runtime.control.unanswered is False
+    assert runtime.control.state is runtime_module.ControlState.ACTIVE
+
+
+async def test_state_waiting_when_the_questions_stopped_after_a_request(home: Home) -> None:
+    """VT asked once, then went silent (not ready again): a request it takes and does not answer
+    makes the control "waiting" again after the margin."""
+    runtime = await house(home, True, thresholds=False)
+    assert runtime.control.state is runtime_module.ControlState.ACTIVE
+    home.boiler.starting = True
+    await flip(home, runtime, False)
+    first_request = requests(home)[-1]
+    assert runtime.control.unanswered is False
+    assert first_request == home.clock.now
+    home.clock.now = first_request + FOLLOW_MARGIN_S
+    assert runtime.control.unanswered is True
+    assert runtime.control.state is runtime_module.ControlState.WAITING
+
+
+# --- settings apply live ----------------------------------------------------------------------
+
+
+async def test_settings_saved_in_mid_burn_send_no_command_and_lose_no_timer(home: Home) -> None:
+    home.vt()
+    home.thresholds(False)
+    home.add_zone("z1", active=False)  # closed at its first reading
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(TICK.total_seconds())
+    home.fakes["z1"].is_device_active = True  # VT opens it
+    await home.advance(TICK.total_seconds())
+    assert runtime.command is False  # the opening delay runs
+    await home.advance(4 * TICK.total_seconds())
+    registrations = home.api.calls.count("register") if home.api else 0
+    link = links(home.hass)["z1"]
+    commands = list(home.boiler.commands)
+    calls = Counter()
+    runtime.async_add_listener(calls)
+    wait = ZoneParams().wait_s + 60.0
+    runtime.apply_settings(Settings(zone=replace(ZoneParams(), wait_s=wait)))
+    assert calls.calls == 1  # one evaluation, at once
+    assert runtime.settings.zone.wait_s == wait
+    assert runtime.failed is False
+    await home.advance(3 * TICK.total_seconds())
+    assert runtime.command is True  # counted from the opening, not from the saving
+    assert home.api is not None
+    assert home.api.calls.count("register") == registrations
+    assert links(home.hass)["z1"] is link
+    assert runtime.control.status is DeciderStatus.REGISTERED
+    assert home.boiler.commands[: len(commands)] == commands
+    assert home.boiler.is_on is True
+
+
+async def test_settings_saved_while_the_boiler_burns_change_nothing_it_does(home: Home) -> None:
+    runtime = await house(home, True, thresholds=False)
+    base = len(requests(home))
+    commands = list(home.boiler.commands)
+    decider = home.api.get_central_boiler_decider() if home.api else None
+    runtime.apply_settings(Settings(alone=frozenset({"z1"})))
+    await home.hass.async_block_till_done()
+    assert view(runtime, "z1").weight == 2.0
+    assert runtime.command is True
+    assert home.boiler.commands == commands
+    assert len(requests(home)) == base
+    assert home.api is not None
+    assert home.api.get_central_boiler_decider() is decider
+    assert home.boiler.is_on is True
+
+
+async def test_wrong_settings_saved_in_mid_burn_keep_the_answer_then_hand_over(home: Home) -> None:
+    runtime = await house(home, True, thresholds=False)
+    commands = list(home.boiler.commands)
+    runtime.apply_settings(Settings(house=HouseParams(call_on=math.nan)))
+    for _ in range(3):
+        await home.advance(TICK.total_seconds())
+        assert runtime.command is True
+    assert home.boiler.commands == commands
+    await home.advance(TICK.total_seconds())
+    assert runtime.command is None
+    assert home.boiler.is_on is False  # the thresholds decide: the plugin does not work
+    runtime.apply_settings(Settings())  # corrected
+    await home.advance(RECOVER_S + TICK.total_seconds())
+    assert runtime.command is True
+
+
+async def test_settings_applied_to_a_stopped_runtime_do_nothing(home: Home) -> None:
+    runtime = await house(home, True)
+    await runtime.async_stop()
+    snapshot = snap(runtime)
+    runtime.apply_settings(Settings(alone=frozenset({"z1"})))
+    assert runtime.snapshot is snapshot
+    assert runtime.settings.alone == frozenset()
+
+
+# --- the entry: setup, settings from the options, letting go ----------------------------------
+#
+# The real config flow, the real repairs' watcher and the real entities are set up with the entry.
+# Home Assistant's forwarding of the platforms is only watched (``parts``): it runs as it is, and a
+# test makes it fail or refuse where the case needs it. What is tested here is the setup's own
+# order and what it leaves with VT.
+
+
+class Parts:
+    """The platforms' forwarding and unloading as Home Assistant does them, watched. A test sets
+    ``forward.side_effect`` to run something before the real forwarding or to make it fail, and
+    ``unload.return_value`` to a boolean to make Home Assistant's unload of the platforms give that
+    answer in place of its own (the platforms stay set up)."""
+
+    def __init__(self) -> None:
+        self.forward = AsyncMock(return_value=None)
+        self.unload = AsyncMock(return_value=None)
+
+
+@pytest.fixture
+def parts(monkeypatch: pytest.MonkeyPatch) -> Parts:
+    found = Parts()
+    real_forward = ConfigEntries.async_forward_entry_setups
+    real_unload = ConfigEntries.async_unload_platforms
+
+    async def forward(self: ConfigEntries, entry: Any, platforms: Any) -> None:
+        await found.forward(entry, platforms)
+        await real_forward(self, entry, platforms)
+
+    async def unload(self: ConfigEntries, entry: Any, platforms: Any) -> bool:
+        forced = await found.unload(entry, platforms)
+        if forced is not None:
+            return bool(forced)
+        return await real_unload(self, entry, platforms)
+
+    monkeypatch.setattr(ConfigEntries, "async_forward_entry_setups", forward)
+    monkeypatch.setattr(ConfigEntries, "async_unload_platforms", unload)
+    return found
+
+
+async def set_up_entry(home: Home, options: Any = None) -> FgdRuntime:
+    """Set the home's entry up through Home Assistant with the given stored options; return the
+    runtime the entry holds."""
+    if options is not None:
+        home.hass.config_entries.async_update_entry(home.entry, options=options)
+    assert await home.hass.config_entries.async_setup(home.entry.entry_id)
+    await home.hass.async_block_till_done()
+    assert home.entry.state is ConfigEntryState.LOADED
+    runtime = home.entry.runtime_data
+    assert isinstance(runtime, FgdRuntime)
+    home.runtimes.append(runtime)
+    return runtime
+
+
+SETTINGS_WARNING = "Some settings could not be used and are back at their defaults"
+
+
+def settings_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [m for m in messages(caplog, logging.WARNING) if SETTINGS_WARNING in m]
+
+
+async def test_the_setup_registers_the_decider_last_after_the_first_evaluation(
+    home: Home, parts: Parts
+) -> None:
+    api = home.vt()
+    seen: dict[str, Any] = {}
+
+    def at_platforms(*_args: Any, **_kwargs: Any) -> None:
+        runtime = home.entry.runtime_data
+        seen["platforms"] = (api.get_central_boiler_decider(), runtime.snapshot)
+
+    parts.forward.side_effect = at_platforms
+    original = IssueWatcher.async_start
+
+    def watcher_start(self: IssueWatcher) -> None:
+        seen["watcher"] = api.get_central_boiler_decider()
+        original(self)
+
+    with patch.object(IssueWatcher, "async_start", watcher_start):
+        runtime = await set_up_entry(home)
+    assert seen["platforms"][0] is None  # nothing registered yet
+    assert seen["platforms"][1] is not None  # the first evaluation came first
+    assert seen["watcher"] is None
+    assert api.get_central_boiler_decider() is not None
+    assert runtime.control.status is DeciderStatus.REGISTERED
+    assert isinstance(home.hass.data[WATCHER_KEY], IssueWatcher)
+    assert [a.answer for a in asks_of(home)][-1] is False  # VT asked at once: no zone, no heat
+
+
+async def test_a_setup_finished_in_a_running_house_with_the_burner_on_and_a_zone_open_keeps_it_on(
+    home: Home, parts: Parts
+) -> None:
+    home.vt()
+    home.thresholds(True)
+    home.add_zone("z1")
+    home.link("z1")
+    home.boiler.decide()  # before the plugin, VT's thresholds start the boiler
+    assert home.boiler.is_on is True
+    commands = list(home.boiler.commands)
+    runtime = await set_up_entry(home)
+    assert runtime.command is True
+    assert home.boiler.is_on is True
+    assert home.boiler.commands == commands  # no off, no second on
+    assert asks_of(home)[-1].answer is True
+
+
+async def test_a_setup_finished_in_a_running_house_with_no_zone_open_switches_off(
+    home: Home, parts: Parts
+) -> None:
+    home.vt()
+    home.thresholds(True)
+    home.add_zone("z1", active=False)  # asks, its valve closed
+    home.link("z1")
+    home.boiler.decide()
+    assert home.boiler.is_on is True
+    runtime = await set_up_entry(home)
+    assert runtime.command is False
+    assert home.boiler.is_on is False
+    assert home.boiler.commands[-1:] == [False]
+
+
+async def test_a_setup_before_vt_is_loaded_registers_once_vt_is(home: Home, parts: Parts) -> None:
+    runtime = await set_up_entry(home)
+    assert runtime.control.status is DeciderStatus.WAITING
+    assert runtime.command is None
+    assert runtime.failed is False
+    api = home.vt()
+    home.add_zone("z1")
+    home.link("z1")
     home.hass.bus.async_fire(EVENT_COMPONENT_LOADED, {"component": VT_DOMAIN})
     await home.hass.async_block_till_done()
-    assert len(home.api.registered) == 1
-    assert snap(runtime).registration is Registration.REGISTERED
-    assert snap(runtime).decision.reason is HouseReason.NO_ZONE_DATA
+    assert runtime.control.status is DeciderStatus.REGISTERED
+    assert api.calls.count("register") == 1
+    assert runtime.command is True
+    await home.advance(120)
+    assert api.calls.count("register") == 1
 
 
-async def test_the_boiler_sensor_and_the_central_mode_are_in_the_snapshot(home: Home) -> None:
+async def test_both_commands_missing_is_not_configured_and_no_crash(
+    home: Home, parts: Parts, caplog: pytest.LogCaptureFixture
+) -> None:
     home.vt()
-    home.add_boiler("on")
-    home.add_select("Heat only")
-    runtime = await home.start()
-    central = snap(runtime).central
-    assert central.vt_loaded is True
-    assert central.boiler_entity_id == BOILER
-    assert central.boiler is BoilerState.ON
-    assert central.boiler_on is True
-    assert central.central_mode == "Heat only"
+    home.boiler.has_activate = False
+    home.boiler.has_deactivate = False
+    home.add_zone("z1")
+    home.infos(**central_infos(activate="", deactivate=""))
+    home.link("z1")
+    runtime = await set_up_entry(home)
+    await home.advance(120)
+    assert runtime.failed is False
+    assert runtime.command is True  # the plugin decides all the same
+    assert snap(runtime).central.boiler.activate is False
+    assert snap(runtime).central.boiler.deactivate is False
+    assert runtime.control.configured is False
+    assert runtime.control.state is runtime_module.ControlState.NOT_CONFIGURED
+    assert home.boiler.commands == []
+    assert not list(messages(caplog, logging.ERROR))
 
 
-async def test_a_pick_in_the_settings_is_the_boiler_when_vt_has_none(home: Home) -> None:
+async def test_an_entry_with_the_older_builds_options_starts_and_decides(
+    home: Home, parts: Parts, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Stored values of settings the plugin no longer has are dropped without a word; a stray mode
+    is an unknown key like any other."""
     home.vt()
-    set_state(home.hass, "binary_sensor.test_picked", "on")
-    runtime = await home.start(Settings(boiler_entity_id="binary_sensor.test_picked"))
-    assert snap(runtime).central.boiler_entity_id == "binary_sensor.test_picked"
-    assert snap(runtime).central.boiler_on is True
+    home.add_zone("z1")
+    home.link("z1")
+    options = {
+        "level": "advanced",
+        "boiler_entity_id": "binary_sensor.test_picked",
+        "mode": "control",
+        "start_delay_min": 5,
+        "settle_max_min": 10,
+        "house": {"start_delay_s": 300.0},
+        "zone": {"settle_max_s": 900.0},
+    }
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        runtime = await set_up_entry(home, options)
+    assert settings_warnings(caplog) == []
+    assert runtime.settings == Settings()
+    assert runtime.command is True
+    assert home.boiler.is_on is True
 
 
-# --- evaluations ----------------------------------------------------------------------------------
+async def test_saved_options_apply_at_once_without_a_reload(home: Home, parts: Parts) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.add_zone("z2", on_percent=0.0, current_temperature=21.0)
+    home.link_all()
+    runtime = await set_up_entry(home)
+    assert home.api is not None
+    registrations = home.api.calls.count("register")
+    decider = home.api.get_central_boiler_decider()
+    assert view(runtime, "z1").weight == 1.0
+    home.hass.config_entries.async_update_entry(home.entry, options={"alone": ["z1"]})
+    await home.hass.async_block_till_done()
+    assert home.entry.runtime_data is runtime  # not reloaded
+    assert home.entry.state is ConfigEntryState.LOADED
+    assert runtime.stopped is False
+    assert runtime.settings.alone == frozenset({"z1"})
+    assert view(runtime, "z1").weight == 2.0
+    assert home.api.calls.count("register") == registrations
+    assert home.api.get_central_boiler_decider() is decider
+    assert len(home.entry.update_listeners) == 1
+    assert parts.forward.await_count == 1  # the platforms were set up once
+
+
+async def test_an_entry_with_no_options_judges_with_the_defaults(
+    home: Home, parts: Parts, caplog: pytest.LogCaptureFixture
+) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await set_up_entry(home, {})
+    assert runtime.settings == Settings()
+    assert view(runtime, "z1").weight == 1.0
+    assert settings_warnings(caplog) == []
+
+
+async def test_valid_options_log_no_warning(
+    home: Home, parts: Parts, caplog: pytest.LogCaptureFixture
+) -> None:
+    home.vt()
+    options = {"level": "simple", "alone": ["z1"], "zone": {"wait_s": ZoneParams().wait_s + 60.0}}
+    await set_up_entry(home, options)
+    assert settings_warnings(caplog) == []
+
+
+async def test_an_alone_id_of_no_zone_is_harmless(
+    home: Home, parts: Parts, caplog: pytest.LogCaptureFixture
+) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await set_up_entry(home, {"alone": ["gone"]})
+    assert runtime.settings.alone == frozenset({"gone"})
+    assert view(runtime, "z1").weight == 1.0
+    assert runtime.command is True
+    assert settings_warnings(caplog) == []
+
+
+INVALID_OPTIONS = [
+    (
+        "plans-example",
+        {"zone": {"weight": 0, "request_off": 0.9}, "level": "x"},
+        ("level", "zone.weight", "zone.request_off"),
+        None,
+    ),
+    ("bool-for-number", {"house": {"call_on": True}}, ("house.call_on",), None),
+    ("text-for-number", {"zone": {"reached_k": "x"}}, ("zone.reached_k",), None),
+    ("group-is-a-list", {"zone": []}, ("zone",), None),
+    ("alone-is-text", {"alone": "z1"}, ("alone",), None),
+    (
+        "pair-clash",
+        {"zone": {"request_on": 0.5, "request_off": 0.5}},
+        ("zone.request_off",),
+        Settings(zone=replace(ZoneParams(), request_on=0.5)),
+    ),
+    ("start-without-stop", {"house": {"power_on_w": 3000.0}}, ("house.power_on_w",), None),
+    ("stop-without-start", {"house": {"power_off_w": 2000.0}}, ("house.power_off_w",), None),
+    ("flag-and-form-key", {"zone": {"lasting": 1, "wait_min": 10}}, ("zone.lasting",), None),
+    (
+        "end-above-the-wait",
+        {"zone": {"wait_on_k": 0.4, "reached_k": 0.45}},
+        ("zone.reached_k",),
+        Settings(zone=replace(ZoneParams(), wait_on_k=0.4)),
+    ),
+    (
+        "end-above-the-slightly-cold-start",
+        {"zone": {"partial_on_k": 0.4, "reached_k": 0.4}},
+        ("zone.reached_k",),
+        Settings(zone=replace(ZoneParams(), partial_on_k=0.4)),
+    ),
+    ("flag-for-the-rule", {"zone": {"demand_rule": "no"}}, ("zone.demand_rule",), None),
+]
+
+
+@pytest.mark.parametrize(
+    ("options", "named", "expected"),
+    [pytest.param(o, n, e, id=i) for i, o, n, e in INVALID_OPTIONS],
+)
+async def test_stored_options_the_core_refuses_are_replaced_by_the_defaults_and_logged_once(
+    home: Home,
+    parts: Parts,
+    caplog: pytest.LogCaptureFixture,
+    options: dict[str, Any],
+    named: tuple[str, ...],
+    expected: Settings | None,
+) -> None:
+    """Negative (hand edit, a narrower range after an update): one WARNING naming each, the refused
+    fields back at their defaults, and the plugin still decides — never ``BAD_PARAMS``."""
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        runtime = await set_up_entry(home, options)
+    warnings = settings_warnings(caplog)
+    assert len(warnings) == 1
+    for name in named:
+        assert name in warnings[0]
+    assert runtime.settings == (expected if expected is not None else Settings())
+    assert runtime.failed is False
+    await home.advance(120)
+    assert snap(runtime).decision.reason is not HouseReason.BAD_PARAMS
+    assert view(runtime, "z1").result.blocked is not Block.BAD_PARAMS
+    assert runtime.command is True
+    assert settings_warnings(caplog) == warnings
+
+
+async def test_a_wrong_value_among_good_ones_is_replaced_alone(
+    home: Home, parts: Parts, caplog: pytest.LogCaptureFixture
+) -> None:
+    home.vt()
+    wait = ZoneParams().wait_s + 60.0
+    runtime = await set_up_entry(
+        home, {"alone": ["z1"], "zone": {"wait_s": wait, "request_off": 0.9}}
+    )
+    assert runtime.settings == Settings(
+        zone=replace(ZoneParams(), wait_s=wait), alone=frozenset({"z1"})
+    )
+    warnings = settings_warnings(caplog)
+    assert len(warnings) == 1
+    assert "zone.request_off" in warnings[0]
+    assert "wait_s" not in warnings[0]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"reading": {"stale_cycles": 3.0, "stale_min_s": 3600.0}},
+        {"reading": "damaged"},
+        {"reading": {}},
+        {"reading": None},
+        {"zone": {"wait_off_k": 0.2, "partial_off_k": 0.3}},
+        {"zone": {"wait_off_k": "x", "partial_off_k": math.nan}},
+    ],
+    ids=["reading", "reading-damaged", "reading-empty", "reading-none", "old-ends", "old-ends-bad"],
+)
+async def test_the_keys_of_an_older_version_are_dropped_without_a_word_or_a_repair(
+    home: Home, parts: Parts, caplog: pytest.LogCaptureFixture, options: dict[str, Any]
+) -> None:
+    """Stored settings the core no longer has (the reading's, the two old ends): gone, whatever
+    they hold; no warning, no "settings replaced" repair, the defaults in force."""
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        runtime = await set_up_entry(home, options)
+    assert runtime.settings == Settings()
+    assert settings_warnings(caplog) == []
+    await home.advance(120)
+    raised = [issue_id for (domain, issue_id) in ir.async_get(home.hass).issues if domain == DOMAIN]
+    assert "settings_replaced" not in raised
+    assert runtime.failed is False
+
+
+@pytest.mark.parametrize("factor", [2.0, 1.0], ids=["an-old-value-stays", "the-new-default-drops"])
+async def test_a_stored_wait_stays_unless_it_equals_the_default(
+    home: Home, parts: Parts, factor: float
+) -> None:
+    home.vt()
+    wait = ZoneParams().wait_s * factor
+    runtime = await set_up_entry(home, {"zone": {"wait_s": wait}})
+    assert runtime.settings.zone.wait_s == wait
+    assert (runtime.settings == Settings()) is (factor == 1.0)
+
+
+@pytest.mark.parametrize(
+    "power", [{"power_on_w": 3000.0}, {"power_off_w": 2000.0}], ids=["start-alone", "stop-alone"]
+)
+async def test_one_power_value_without_its_pair_is_replaced_alone_and_costs_no_other_setting(
+    home: Home, parts: Parts, caplog: pytest.LogCaptureFixture, power: dict[str, float]
+) -> None:
+    """Negative (a hand edit): the half pair is the one field named and put back; the house's other
+    stored settings stay, as every other refused field leaves them."""
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    call_on = HouseParams().call_on + 1.0
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        runtime = await set_up_entry(home, {"house": {"call_on": call_on, **power}})
+    assert runtime.settings.house == replace(HouseParams(), call_on=call_on)
+    warnings = settings_warnings(caplog)
+    assert len(warnings) == 1
+    assert f"house.{next(iter(power))}" in warnings[0]
+
+
+async def test_a_runtime_exposes_the_settings_it_judges_with(home: Home) -> None:
+    settings = Settings(alone=frozenset({"z1"}))
+    assert home.make(settings).settings is settings
+    assert home.make().settings == Settings()
+
+
+async def test_unloading_the_entry_takes_the_decider_back_and_vt_decides_at_once(
+    home: Home, parts: Parts
+) -> None:
+    home.vt()
+    home.thresholds(False)
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await set_up_entry(home)
+    assert home.boiler.is_on is True
+    plugin_entities = [
+        e.entity_id
+        for e in er.async_entries_for_config_entry(er.async_get(home.hass), home.entry.entry_id)
+    ]
+    assert plugin_entities  # the entities were set up
+    for entity_id in plugin_entities:
+        assert home.hass.states.get(entity_id) is not None
+    assert await home.hass.config_entries.async_unload(home.entry.entry_id)
+    await home.hass.async_block_till_done()
+    assert home.entry.state is ConfigEntryState.NOT_LOADED
+    assert runtime.stopped is True
+    assert runtime.command is None
+    assert runtime.answer is Outcome.DEFER
+    assert home.api is not None
+    assert home.api.get_central_boiler_decider() is None
+    assert home.api.get_feature_manager(MANAGER_NAME) is None
+    assert home.boiler.decisions[-1].asked is False
+    assert home.boiler.is_on is False  # the thresholds' own decision, at that moment
+    assert home.hass.data.get(NOTIFY_KEY) is None
+    assert WATCHER_KEY not in home.hass.data  # the repairs' watcher is stopped
+    for entity_id in plugin_entities:  # none shows a value any more (a restored one is unavailable)
+        state = home.hass.states.get(entity_id)
+        assert state is None or state.state == "unavailable"
+
+
+async def test_a_failing_setup_never_registers_and_stops_the_runtime(
+    home: Home, parts: Parts
+) -> None:
+    api = home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    parts.forward.side_effect = RuntimeError("boom")
+    assert not await home.hass.config_entries.async_setup(home.entry.entry_id)
+    await home.hass.async_block_till_done()
+    assert home.entry.state is ConfigEntryState.SETUP_ERROR
+    runtime = home.entry.runtime_data
+    assert runtime.stopped is True
+    assert runtime.command is None
+    assert "register" not in api.calls
+    assert api.get_central_boiler_decider() is None
+    assert asks_of(home) == []
+    assert api.get_feature_manager(MANAGER_NAME) is None
+    assert home.hass.data.get(NOTIFY_KEY) is None
+
+
+async def test_a_watcher_that_cannot_start_fails_the_setup_without_a_registration(
+    home: Home, parts: Parts
+) -> None:
+    api = home.vt()
+
+    def boom() -> None:
+        raise RuntimeError("watcher broke")
+
+    with patch.object(IssueWatcher, "async_start", side_effect=boom):
+        assert not await home.hass.config_entries.async_setup(home.entry.entry_id)
+        await home.hass.async_block_till_done()
+    assert home.entry.state is ConfigEntryState.SETUP_ERROR
+    assert home.entry.runtime_data.stopped is True
+    assert api.get_central_boiler_decider() is None
+    assert "register" not in api.calls
+
+
+async def test_a_refused_unload_of_a_plugin_that_stays_keeps_the_registration(
+    home: Home, parts: Parts
+) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await set_up_entry(home)
+    decider = home.api.get_central_boiler_decider() if home.api else None
+    assert decider is not None
+    parts.unload.return_value = False
+    assert not await home.hass.config_entries.async_unload(home.entry.entry_id)
+    await home.hass.async_block_till_done()
+    assert home.entry.state is ConfigEntryState.FAILED_UNLOAD
+    assert runtime.stopped is False
+    assert runtime.control.status is DeciderStatus.REGISTERED
+    assert home.api is not None
+    assert home.api.get_central_boiler_decider() is decider
+    await home.advance(120)
+    assert runtime.command is True  # it goes on working
+    assert asks_of(home)[-1].answer is True
+    assert isinstance(home.hass.data[WATCHER_KEY], IssueWatcher)  # the watcher goes on, too
+
+
+async def test_disabling_with_a_refused_unload_takes_the_decider_back_all_the_same(
+    home: Home, parts: Parts
+) -> None:
+    home.vt()
+    home.thresholds(False)
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await set_up_entry(home)
+    assert home.boiler.is_on is True
+    parts.unload.return_value = False
+    await home.hass.config_entries.async_set_disabled_by(
+        home.entry.entry_id, ConfigEntryDisabler.USER
+    )
+    await home.hass.async_block_till_done()
+    assert home.entry.disabled_by is ConfigEntryDisabler.USER
+    assert home.api is not None
+    assert home.api.get_central_boiler_decider() is None
+    assert home.boiler.decisions[-1].asked is False
+    assert home.boiler.is_on is False  # the thresholds decide at that moment
+    assert runtime.control.status is DeciderStatus.OFF
+
+
+async def test_removing_with_a_refused_unload_takes_the_decider_back_all_the_same(
+    home: Home, parts: Parts
+) -> None:
+    home.vt()
+    home.thresholds(False)
+    home.add_zone("z1")
+    home.link("z1")
+    await set_up_entry(home)
+    assert home.boiler.is_on is True
+    parts.unload.return_value = False
+    await home.hass.config_entries.async_remove(home.entry.entry_id)
+    await home.hass.async_block_till_done()
+    assert home.api is not None
+    assert home.api.get_central_boiler_decider() is None
+    assert home.boiler.decisions[-1].asked is False
+    assert home.boiler.is_on is False
+
+
+async def test_removing_a_plugin_that_never_started_raises_nothing(
+    home: Home, parts: Parts
+) -> None:
+    home.vt()
+    await home.hass.config_entries.async_remove(home.entry.entry_id)
+    await home.hass.async_block_till_done()
+    assert home.api is not None
+    assert home.api.get_central_boiler_decider() is None
+
+
+async def test_re_enabling_registers_again_and_each_zone_has_one_first_reading(
+    home: Home, parts: Parts
+) -> None:
+    home.vt()
+    home.thresholds(False)
+    home.add_zone("z1")
+    home.link("z1")
+    first = await set_up_entry(home)
+    assert first.command is True
+    await home.hass.config_entries.async_set_disabled_by(
+        home.entry.entry_id, ConfigEntryDisabler.USER
+    )
+    await home.hass.async_block_till_done()
+    assert home.entry.state is ConfigEntryState.NOT_LOADED
+    assert home.api is not None
+    assert home.api.get_central_boiler_decider() is None
+    assert home.boiler.is_on is False
+    await home.hass.config_entries.async_set_disabled_by(home.entry.entry_id, None)
+    await home.hass.async_block_till_done()
+    assert home.entry.state is ConfigEntryState.LOADED
+    second = home.entry.runtime_data
+    assert second is not first
+    home.runtimes.append(second)
+    assert second.control.status is DeciderStatus.REGISTERED
+    assert second.command is True  # the valve is open now: counted at once
+    assert home.boiler.is_on is True
+
+
+# --- events and the loop ----------------------------------------------------------------------
 
 
 async def test_an_evaluation_runs_every_thirty_seconds(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(60)
+    runtime = await house(home, True, settled=60)
     calls = Counter()
     runtime.async_add_listener(calls)
     await home.advance(30)
@@ -426,132 +2665,61 @@ async def test_an_evaluation_runs_every_thirty_seconds(home: Home) -> None:
 
 
 async def test_no_evaluation_runs_between_ticks(home: Home) -> None:
-    home.vt()
-    runtime = await home.start()
-    await home.advance(60)
+    runtime = await house(home, True, settled=60)
     calls = Counter()
     runtime.async_add_listener(calls)
     await home.advance(29)
     assert calls.calls == 0
 
 
-async def test_a_zone_climate_change_is_evaluated_within_the_debounce(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(30)
+async def test_a_zone_climate_change_is_evaluated_within_the_debounce_and_never_inline(
+    home: Home,
+) -> None:
+    runtime = await house(home, True, settled=60)
     await home.advance(10, step=10)
     calls = Counter()
     runtime.async_add_listener(calls)
-    set_state(home.hass, climate_entity("z1"), "off", is_ready=True, preset_mode="none")
+    set_state(home.hass, climate_entity("z1"), "off", preset_mode="none")
+    assert calls.calls == 0  # nothing ran inside the call that set the state
     await home.hass.async_block_till_done()
     assert calls.calls == 1
-
-
-async def test_a_zone_climate_change_never_evaluates_inline(home: Home) -> None:
-    """The state change is VT's own call stack: the evaluation comes on the next loop turn."""
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(30)
-    await home.advance(10, step=10)
-    calls = Counter()
-    runtime.async_add_listener(calls)
-    set_state(home.hass, climate_entity("z1"), "off", is_ready=True, preset_mode="none")
-    assert calls.calls == 0  # plan §6.5/E1-20: nothing ran inside the call that set the state
-    await home.hass.async_block_till_done()
-    assert calls.calls == 1
-
-
-async def test_a_boiler_sensor_change_never_evaluates_inline(home: Home) -> None:
-    home.vt()
-    home.add_boiler("off")
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(30)
-    await home.advance(10, step=10)
-    calls = Counter()
-    runtime.async_add_listener(calls)
-    set_state(home.hass, BOILER, "on")
-    assert calls.calls == 0
-    await home.hass.async_block_till_done()
-    assert calls.calls == 1
-    assert snap(runtime).central.boiler_on is True
 
 
 async def test_ten_changes_in_a_second_are_at_most_two_evaluations(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(30)
+    runtime = await house(home, True, settled=60)
     await home.advance(10, step=10)
     calls = Counter()
     runtime.async_add_listener(calls)
     for i in range(10):
-        set_state(home.hass, climate_entity("z1"), "heat", is_ready=True, preset_mode=f"p{i}")
+        set_state(home.hass, climate_entity("z1"), "heat", preset_mode=f"p{i}")
         await home.hass.async_block_till_done()
-    # the first change evaluates at once, the other nine are held back
-    assert calls.calls == 1
-    # the evaluation held back runs once, at the end of the cooldown, and is the last one
+    assert calls.calls == 1  # the first at once, the other nine held back
     home.freezer.tick(timedelta(seconds=DEBOUNCE_S + 1))
     async_fire_time_changed(home.hass, dt_util.utcnow())
     await home.hass.async_block_till_done()
     assert calls.calls == 2
 
 
-async def test_a_boiler_sensor_change_is_evaluated(home: Home) -> None:
-    home.vt()
-    home.add_boiler("off")
-    runtime = await home.start()
-    await home.advance(10, step=10)
-    assert snap(runtime).central.boiler_on is False
-    set_state(home.hass, BOILER, "on")
-    await home.hass.async_block_till_done()
-    assert snap(runtime).central.boiler_on is True
-
-
-async def test_a_central_mode_change_is_evaluated(home: Home) -> None:
-    home.vt()
-    home.add_select("Auto")
-    runtime = await home.start()
-    await home.advance(10, step=10)
-    assert snap(runtime).central.central_mode == "Auto"
-    set_state(home.hass, SELECT, "Stopped")
-    await home.hass.async_block_till_done()
-    assert snap(runtime).central.central_mode == "Stopped"
-    assert snap(runtime).decision.reason is HouseReason.VT_STOPPED
-
-
 async def test_the_tracked_set_follows_a_zone_added_and_removed(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(30)
+    runtime = await house(home, True, settled=60)
     await home.advance(10, step=10)
     calls = Counter()
     runtime.async_add_listener(calls)
-    # a zone VT builds later: its link notifies, the next evaluation tracks its climate
     home.add_zone("z2")
-    home.link("z2")
+    home.link("z2")  # a zone VT builds later: its link wakes the loop
     await home.hass.async_block_till_done()
     await home.advance(10, step=10)
     before = calls.calls
-    set_state(home.hass, climate_entity("z2"), "heat", is_ready=True, preset_mode="eco")
+    set_state(home.hass, climate_entity("z2"), "heat", preset_mode="eco")
     await home.hass.async_block_till_done()
     assert calls.calls == before + 1
-    # the zone goes: its link stops and its entry leaves; its changes are no longer followed
-    home.hass.config_entries._entries.pop("z2")
+    home.hass.config_entries._entries.pop("z2")  # the zone goes
     links(home.hass)["z2"].stop_listening()
     await home.hass.async_block_till_done()
     await home.advance(10, step=10)
     assert [z.unique_id for z in snap(runtime).zones] == ["z1"]
     before = calls.calls
-    set_state(home.hass, climate_entity("z2"), "heat", is_ready=True, preset_mode="comfort")
+    set_state(home.hass, climate_entity("z2"), "heat", preset_mode="comfort")
     await home.hass.async_block_till_done()
     assert calls.calls == before
 
@@ -578,556 +2746,51 @@ async def test_five_links_in_a_row_are_at_most_two_evaluations(home: Home) -> No
     await home.advance(40, step=10)
     calls = Counter()
     runtime.async_add_listener(calls)
-    for uid in ("z1", "z2", "z3", "z4", "z5"):
-        home.link(uid)
+    home.link_all()
     await home.hass.async_block_till_done()
     assert 1 <= calls.calls <= 2
 
 
 async def test_a_refresh_from_vt_is_an_evaluation_on_the_next_turn(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    link = home.link("z1")
-    await home.advance(40, step=10)
+    runtime = await house(home, True, settled=60)
     calls = Counter()
     runtime.async_add_listener(calls)
-    assert await link.refresh_state() is False
+    assert await links(home.hass)["z1"].refresh_state() is False
     assert calls.calls == 0
     await home.hass.async_block_till_done()
     assert calls.calls == 1
 
 
-# --- the house's gate -----------------------------------------------------------------------------
-
-
-async def ready_house(home: Home, mode: str | None, **zone_data: Any) -> FgdRuntime:
-    home.vt()
-    home.add_select(mode)
-    home.add_zone("z1", data=zone_data.get("data"))
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(30)
-    return runtime
-
-
-async def test_cool_only_is_vt_decides(home: Home) -> None:
-    runtime = await ready_house(home, "Cool only")
-    await home.advance(900)
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-    assert snap(runtime).decision.reason is HouseReason.VT_UNKNOWN
-
-
-async def test_stopped_with_every_zone_obeying_is_idle_vt_stopped(home: Home) -> None:
-    runtime = await ready_house(home, "Stopped")
-    assert snap(runtime).decision.outcome is Outcome.IDLE
-    assert snap(runtime).decision.reason is HouseReason.VT_STOPPED
-    assert runtime.answer is Outcome.IDLE
-
-
-async def test_stopped_with_a_zone_that_ignores_the_central_mode_is_vt_decides(
-    home: Home,
-) -> None:
-    runtime = await ready_house(home, "Stopped", data={"use_central_mode": False})
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-    assert snap(runtime).decision.reason is HouseReason.VT_UNKNOWN
-
-
-async def test_stopped_with_one_zone_ignoring_it_beside_one_obeying_is_vt_decides(
-    home: Home,
-) -> None:
-    home.vt()
-    home.add_select("Stopped")
-    home.add_zone("z1")
-    home.add_zone("z2", data={"use_central_mode": False})
-    runtime = await home.start()
-    home.link("z1")
-    home.link("z2")
-    await home.advance(30)
-    assert snap(runtime).decision.reason is HouseReason.VT_UNKNOWN
-
-
-@pytest.mark.parametrize("mode", ["unavailable", "unknown", "auto", "Off", ""])
-async def test_an_unavailable_or_unknown_central_mode_is_vt_decides(home: Home, mode: str) -> None:
-    runtime = await ready_house(home, mode)
-    await home.advance(900)
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-    assert snap(runtime).decision.reason is HouseReason.VT_UNKNOWN
-
-
-async def test_a_select_without_a_state_is_vt_decides(home: Home) -> None:
-    runtime = await ready_house(home, None)
-    assert snap(runtime).decision.reason is HouseReason.VT_UNKNOWN
-
-
-async def test_heat_only_is_as_auto(home: Home) -> None:
-    auto = await ready_house(home, "Auto")
-    await home.advance(720)
-    assert snap(auto).decision.outcome is Outcome.HEAT
-    set_state(home.hass, SELECT, "Heat only")
+async def test_a_second_start_changes_nothing(home: Home) -> None:
+    runtime = await house(home, True, settled=60)
+    await runtime.async_start()
     await home.hass.async_block_till_done()
-    assert snap(auto).decision.outcome is Outcome.HEAT
-    assert snap(auto).decision.reason is HouseReason.REQUESTS
-    assert snap(auto).central.central_mode == "Heat only"
-
-
-async def test_frost_protection_is_as_auto(home: Home) -> None:
-    runtime = await ready_house(home, "Frost protection")
-    await home.advance(720)
-    assert snap(runtime).decision.outcome is Outcome.HEAT
-
-
-async def test_no_select_at_all_is_as_auto(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(720)
-    assert snap(runtime).central.central_mode_found is False
-    assert snap(runtime).decision.outcome is Outcome.HEAT
-
-
-# --- the zones ------------------------------------------------------------------------------------
-
-
-async def test_a_counted_zone_without_a_link_is_unlinked_and_keeps_the_gate_closed(
-    home: Home,
-) -> None:
-    home.vt()
-    home.add_zone("z1")
-    home.add_zone("z2")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(3 * 3600)
-    assert view(runtime, "z2").problem is Problem.UNLINKED
-    assert view(runtime, "z2").linked is False
-    assert view(runtime, "z1").problem is None
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-    assert snap(runtime).decision.reason is HouseReason.STARTING
-
-
-async def test_the_gate_opens_when_the_missing_link_comes(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    home.add_zone("z2")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(1800)
-    assert snap(runtime).decision.reason is HouseReason.STARTING
-    home.link("z2")
-    await home.advance(900)
-    assert snap(runtime).decision.outcome is Outcome.HEAT
-
-
-async def test_a_zone_that_is_not_counted_is_in_others_not_in_the_decision(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    home.add_zone("z2", counted=False)
-    runtime = await home.start()
-    home.link("z1")
-    home.link("z2")
-    await home.advance(720)
-    snapshot = snap(runtime)
-    assert snapshot.others == ("z2",)
-    assert [z.unique_id for z in snapshot.zones] == ["z1"]
-    assert len(snapshot.decision.zones) == 1
-    assert snapshot.decision.outcome is Outcome.HEAT
-
-
-async def test_a_zone_that_is_not_ready_is_named_and_not_a_request(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1", ready=False)
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(3600)
-    assert view(runtime, "z1").problem is Problem.NOT_READY
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-    set_state(home.hass, climate_entity("z1"), "heat", is_ready=True, preset_mode="none")
-    await home.advance(900)
-    assert view(runtime, "z1").problem is None
-    assert snap(runtime).decision.outcome is Outcome.HEAT
-
-
-async def test_a_zone_whose_sensor_goes_silent_becomes_stale_and_asks_nothing(
-    home: Home,
-) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(720)
-    assert snap(runtime).decision.outcome is Outcome.HEAT
-    # the sensor stops reporting: no refresh, the clock moves on past VT's safety delay (60 min)
-    for _ in range(130):
-        home.freezer.tick(timedelta(seconds=30))
-        async_fire_time_changed(home.hass, dt_util.utcnow())
-        await home.hass.async_block_till_done()
-    assert view(runtime, "z1").problem is Problem.STALE
-    assert view(runtime, "z1").result.blocked is Block.STALE
-    assert view(runtime, "z1").result.request == 0.0
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-
-
-async def test_an_unavailable_sensor_is_stale_at_once(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(720)
-    set_state(home.hass, "sensor.test_temp_z1", "unavailable")
-    await home.advance(30, step=30)
-    assert view(runtime, "z1").problem is Problem.STALE
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-
-
-async def test_a_window_open_zone_is_blocked_and_the_house_goes_idle(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    link = home.link("z1")
-    await home.advance(720)
-    assert snap(runtime).decision.outcome is Outcome.HEAT
-    fake = home.fakes["z1"]
-    fake.vtherm_hvac_mode = "off"
-    fake.hvac_off_reason = "hvac_off_window_detection"
-    fake.requested_hvac_mode = "heat"
-    await link.refresh_state()
+    assert home.api is not None
+    assert home.api.list_feature_managers() == [MANAGER_NAME]
+    calls = Counter()
+    runtime.async_add_listener(calls)
     await home.advance(30)
-    assert view(runtime, "z1").result.blocked is Block.WINDOW_OPEN
-    assert snap(runtime).decision.outcome is Outcome.IDLE
+    assert calls.calls == 1  # one timer, not two
 
 
-async def test_a_zone_in_vts_safety_is_unknown_and_never_asks(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(720)
-    set_state(
-        home.hass,
-        climate_entity("z1"),
-        "heat",
-        is_ready=True,
-        preset_mode="none",
-        safety_manager={"safety_state": "on"},
-    )
-    await home.advance(60)
-    assert view(runtime, "z1").problem is Problem.SAFETY
-    assert view(runtime, "z1").result.request == 0.0
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-
-
-async def test_a_zone_with_an_unknown_underlying_while_off_keeps_the_gate_closed(
+async def test_the_zones_changes_are_followed_and_vts_boiler_sensor_and_select_are_not(
     home: Home,
 ) -> None:
-    # plan E1-22 (pinned): an off zone whose underlying is unknown never settles, for hours.
-    home.vt()
-    home.add_zone(
-        "z1", vtherm_hvac_mode="off", hvac_off_reason="hvac_off_central_mode", active=False
-    )
-    set_state(home.hass, "switch.test_heater_z1", "unavailable")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(2 * 3600)
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-    assert snap(runtime).decision.reason is HouseReason.STARTING
-    assert view(runtime, "z1").problem is None
-
-
-async def test_vt_reloading_a_zone_defers_meanwhile_and_recovers(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    link = home.link("z1")
-    await home.advance(720)
-    assert snap(runtime).decision.outcome is Outcome.HEAT
-    link.stop_listening()
+    """The climates' changes, VT's cycle ends and the links wake the loop (§7.5)."""
+    runtime = await house(home, True, settled=60)
+    await home.advance(10, step=10)
+    calls = Counter()
+    runtime.async_add_listener(calls)
+    set_state(home.hass, BOILER_SENSOR, "on")
+    set_state(home.hass, SELECT, "Stopped")
     await home.hass.async_block_till_done()
-    assert view(runtime, "z1").problem is Problem.UNLINKED
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-    await home.advance(60)
-    assert runtime.answer is Outcome.DEFER
-    home.link("z1")
-    await home.advance(3 * 3600)
-    assert view(runtime, "z1").problem is None
-    assert snap(runtime).decision.outcome is Outcome.HEAT
-
-
-async def test_the_weight_is_two_for_a_zone_that_may_start_the_boiler_alone(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    home.add_zone("z2", on_percent=0.0, current_temperature=21.0)
-    runtime = await home.start(Settings(alone=frozenset({"z1"})))
-    home.link("z1")
-    home.link("z2")
-    await home.advance(720)
-    assert view(runtime, "z1").weight == 2.0
-    assert view(runtime, "z2").weight == 1.0
-    shares = snap(runtime).decision.zones
-    assert shares[0].asked == 2.0
-    assert shares[1].asked == 0.0
-    assert shares[0].role is Role.COUNTED
-
-
-async def test_the_default_weight_is_one(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(720)
-    assert view(runtime, "z1").weight == 1.0
-    assert snap(runtime).decision.zones[0].asked == 1.0
-
-
-async def set_up_entry(home: Home, options: Any) -> FgdRuntime:
-    """Set the home's entry up through Home Assistant with the given stored options, as the
-    options flow's save (or a hand edit) leaves them; return the runtime the entry holds."""
-    home.hass.config_entries.async_update_entry(home.entry, options=options)
-    assert await home.hass.config_entries.async_setup(home.entry.entry_id)
+    assert calls.calls == 0
+    set_state(home.hass, climate_entity("z1"), "heat", preset_mode="comfort")
     await home.hass.async_block_till_done()
-    assert home.entry.state is ConfigEntryState.LOADED
-    runtime = home.entry.runtime_data
-    assert isinstance(runtime, FgdRuntime)
-    home.runtimes.append(runtime)
-    return runtime
+    assert calls.calls == 1
 
 
-SETTINGS_WARNING = "Some settings could not be used and are back at their defaults"
-
-
-def settings_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [m for m in messages(caplog, logging.WARNING) if SETTINGS_WARNING in m]
-
-
-async def test_a_runtime_exposes_the_settings_it_judges_with(home: Home) -> None:
-    """``FgdRuntime.settings`` is the one the runtime judges with (plan-0.1-e2 §6.4)."""
-    settings = Settings(alone=frozenset({"z1"}))
-    assert home.make(settings).settings is settings
-    assert home.make().settings == Settings()
-
-
-async def test_an_entry_set_up_with_options_judges_with_them(home: Home) -> None:
-    """E2: ``alone`` and a changed wait reach the runtime; a ticked zone weighs two, another one."""
-    home.vt()
-    home.add_zone("z1")
-    home.add_zone("z2", on_percent=0.0, current_temperature=21.0)
-    wait = ZoneParams().wait_s + 60.0
-    options = {"level": "advanced", "alone": ["z1"], "zone": {"wait_s": wait}}
-    runtime = await set_up_entry(home, options)
-    assert runtime.settings == Settings(
-        zone=replace(ZoneParams(), wait_s=wait), alone=frozenset({"z1"})
-    )
-    home.link("z1")
-    home.link("z2")
-    await home.advance(720)
-    assert view(runtime, "z1").weight == 2.0
-    assert view(runtime, "z2").weight == 1.0
-
-
-async def test_an_entry_with_no_options_judges_with_the_defaults(
-    home: Home, caplog: pytest.LogCaptureFixture
-) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await set_up_entry(home, {})
-    assert runtime.settings == Settings()
-    home.link("z1")
-    await home.advance(720)
-    assert view(runtime, "z1").weight == 1.0
-    assert settings_warnings(caplog) == []
-
-
-async def test_valid_options_log_no_warning(home: Home, caplog: pytest.LogCaptureFixture) -> None:
-    home.vt()
-    home.add_zone("z1")
-    options = {"level": "simple", "alone": ["z1"], "zone": {"wait_s": ZoneParams().wait_s + 60.0}}
-    await set_up_entry(home, options)
-    assert settings_warnings(caplog) == []
-
-
-async def test_an_alone_id_of_no_zone_is_harmless(
-    home: Home, caplog: pytest.LogCaptureFixture
-) -> None:
-    """Missing: a zone VT no longer has is named in ``alone``: nobody gets its weight, nothing
-    is logged, nothing fails."""
-    home.vt()
-    home.add_zone("z1")
-    runtime = await set_up_entry(home, {"alone": ["gone"]})
-    assert runtime.settings.alone == frozenset({"gone"})
-    home.link("z1")
-    await home.advance(720)
-    assert view(runtime, "z1").weight == 1.0
-    assert snap(runtime).decision.outcome is Outcome.HEAT
-    assert settings_warnings(caplog) == []
-
-
-INVALID_OPTIONS = [
-    (
-        {"zone": {"weight": 0, "request_off": 0.9}, "level": "x"},
-        ("level", "zone.weight", "zone.request_off"),
-    ),
-    ({"house": {"call_on": True}}, ("house.call_on",)),
-    ({"reading": {"stale_cycles": "x"}}, ("reading.stale_cycles",)),
-    ({"zone": []}, ("zone",)),
-    ({"alone": "z1"}, ("alone",)),
-    ({"zone": {"request_on": 0.5, "request_off": 0.5}}, ("zone.request_off",)),
-    ({"house": {"power_on_w": 3000.0}}, ("house.power_on_w",)),
-    ({"house": {"power_off_w": 2000.0}}, ("house.power_off_w",)),
-    ({"house": {"persist_s": 0.0, "start_delay_s": 60.0}}, ("house.start_delay_s",)),
-    ({"zone": {"lasting": 1, "wait_min": 10}}, ("zone.lasting", "zone.wait_min")),
-    # (D-35: the default grade is 2 K, the wait's own top, so no stored wait is "above the grade"
-    # any more; the wait's release above its start is the contradiction left)
-    ({"zone": {"wait_on_k": 0.4, "wait_off_k": 0.45}}, ("zone.wait_off_k",)),
-]
-
-# plan §6.2.3: the stored fields a check names are dropped (back at their defaults) and the rest
-# of the stored values stay; only when no stored field is named does the group go. So for a
-# clashing pair the "off" value goes and the "on" value stays; for a start delay with no house
-# hold the delay goes and the hold (0) stays.
-KEPT_WITH_THE_REFUSED_DROPPED: dict[int, Settings] = {
-    5: Settings(zone=replace(ZoneParams(), request_on=0.5)),
-    8: Settings(house=replace(HouseParams(), persist_s=0.0)),
-    10: Settings(zone=replace(ZoneParams(), wait_on_k=0.4)),
-}
-
-
-@pytest.mark.parametrize(
-    ("options", "named"),
-    INVALID_OPTIONS,
-    ids=[
-        "plans-example",
-        "bool-for-number",
-        "text-for-number",
-        "group-is-a-list",
-        "alone-is-text",
-        "pair-clash",
-        "start-without-stop",
-        "stop-without-start",
-        "delay-without-hold",
-        "flag-and-form-key",
-        "release-above-the-wait",
-    ],
-)
-async def test_stored_options_the_core_refuses_are_replaced_by_the_defaults_and_logged_once(
-    home: Home, caplog: pytest.LogCaptureFixture, options: dict[str, Any], named: tuple[str, ...]
-) -> None:
-    """Negative (hand edit, a narrower range after an update): one WARNING naming each, the
-    refused fields back at their defaults (the others kept, §6.2.3), and the answer is the one the
-    defaults give — never ``BAD_PARAMS``."""
-    home.vt()
-    home.add_zone("z1")
-    with caplog.at_level(logging.WARNING, logger=LOGGER):
-        runtime = await set_up_entry(home, options)
-    warnings = settings_warnings(caplog)
-    assert len(warnings) == 1
-    for name in named:
-        assert name in warnings[0]
-    expected = KEPT_WITH_THE_REFUSED_DROPPED.get(INVALID_OPTIONS.index((options, named)))
-    assert runtime.settings == (expected if expected is not None else Settings())
-    assert runtime.failed is False
-    home.link("z1")
-    await home.advance(900)
-    assert snap(runtime).decision.reason is not HouseReason.BAD_PARAMS
-    assert view(runtime, "z1").result.blocked is not Block.BAD_PARAMS
-    assert view(runtime, "z1").problem is not Problem.BAD_PARAMS
-    assert snap(runtime).decision.outcome is Outcome.HEAT
-    assert settings_warnings(caplog) == warnings  # not repeated at every evaluation
-
-
-async def test_a_wrong_value_among_good_ones_is_replaced_alone(
-    home: Home, caplog: pytest.LogCaptureFixture
-) -> None:
-    """The good values are kept, the refused one is back at its default."""
-    home.vt()
-    home.add_zone("z1")
-    wait = ZoneParams().wait_s + 60.0
-    runtime = await set_up_entry(
-        home, {"alone": ["z1"], "zone": {"wait_s": wait, "request_off": 0.9}}
-    )
-    assert runtime.settings == Settings(
-        zone=replace(ZoneParams(), wait_s=wait), alone=frozenset({"z1"})
-    )
-    warnings = settings_warnings(caplog)
-    assert len(warnings) == 1
-    assert "zone.request_off" in warnings[0]
-    assert "wait_s" not in warnings[0]
-
-
-async def test_the_plugin_adds_no_update_listener_to_its_entry(home: Home) -> None:
-    """The options flow reloads the entry; a listener would reload it twice."""
-    home.vt()
-    await set_up_entry(home, {"level": "simple", "alone": []})
-    assert home.entry.update_listeners == []
-
-
-async def test_a_wrong_house_setting_defers_with_bad_params_and_raises_nothing(
-    home: Home,
-) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start(Settings(house=HouseParams(call_on=math.nan)))
-    home.link("z1")
-    await home.advance(900)
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-    assert snap(runtime).decision.reason is HouseReason.BAD_PARAMS
-    assert runtime.failed is False
-    assert runtime.answer is Outcome.DEFER
-
-
-async def test_a_wrong_zone_setting_blocks_every_zone_and_defers(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start(Settings(zone=ZoneParams(request_on=math.inf)))
-    home.link("z1")
-    await home.advance(900)
-    assert view(runtime, "z1").result.blocked is Block.BAD_PARAMS
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-    assert runtime.failed is False
-
-
-async def test_a_wrong_reading_setting_makes_every_zone_unknown_and_defers(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start(Settings(reading=ReadingParams(stale_cycles=math.nan)))
-    home.link("z1")
-    await home.advance(900)
-    assert view(runtime, "z1").problem is Problem.BAD_PARAMS
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-    assert runtime.failed is False
-
-
-async def test_a_wrong_check_setting_changes_no_decision(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start(Settings(checks=CheckParams(rogue_share=math.nan)))
-    home.link("z1")
-    await home.advance(900)
-    assert snap(runtime).decision.outcome is Outcome.HEAT
-    assert runtime.failed is False
-
-
-# --- the log --------------------------------------------------------------------------------------
-
-
-async def test_the_house_line_names_the_answer_the_boiler_and_the_central_mode(
-    home: Home, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(logging.DEBUG, logger=LOGGER)
-    home.vt()
-    home.add_boiler("on")
-    home.add_select("Heat only")
-    home.add_zone("z1", title="Alpha")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(30)
-    lines = [m for m in messages(caplog, logging.DEBUG) if m.startswith("Observing:")]
-    assert lines
-    last = lines[-1]
-    assert "defer" in last
-    assert "starting" in last
-    assert "central mode: Heat only" in last
-    assert "boiler: on" in last
-    assert snap(runtime).decision.reason is HouseReason.STARTING
+# --- the log ----------------------------------------------------------------------------------
 
 
 async def test_one_line_per_zone_when_its_line_changes_and_none_when_nothing_changed(
@@ -1136,22 +2799,17 @@ async def test_one_line_per_zone_when_its_line_changes_and_none_when_nothing_cha
     caplog.set_level(logging.DEBUG, logger=LOGGER)
     home.vt()
     home.add_zone("z1", title="Alpha")
-    runtime = await home.start()
     home.link("z1")
+    runtime = await home.start()
     await home.advance(30)
     zone_lines = [m for m in messages(caplog) if m.startswith("Zone Alpha:")]
     assert len(zone_lines) >= 1
-    first = zone_lines[-1]
-    assert "problem none" in first
-    assert "opening True" in first
-    house_lines = [m for m in messages(caplog) if m.startswith("Observing:")]
-    # nothing changes: three more ticks, no new zone line and no new house line
+    assert "problem none" in zone_lines[-1]
+    assert "opening True" in zone_lines[-1]
     await home.advance(90)
     assert [m for m in messages(caplog) if m.startswith("Zone Alpha:")] == zone_lines
-    assert [m for m in messages(caplog) if m.startswith("Observing:")] == house_lines
-    # the sensor goes unavailable: the zone's line changes
-    set_state(home.hass, "sensor.test_temp_z1", "unavailable")
-    await home.advance(30)
+    home.silent.add("z1")  # the sensor goes silent past VT's safety delay
+    await home.advance(SAFETY_DELAY_MIN * 60 + 120)
     after = [m for m in messages(caplog) if m.startswith("Zone Alpha:")]
     assert len(after) == len(zone_lines) + 1
     assert "problem stale" in after[-1]
@@ -1159,70 +2817,43 @@ async def test_one_line_per_zone_when_its_line_changes_and_none_when_nothing_cha
     assert runtime.failed is False
 
 
-async def test_the_house_line_comes_again_when_the_answer_changes(
-    home: Home, caplog: pytest.LogCaptureFixture
-) -> None:
-    caplog.set_level(logging.DEBUG, logger=LOGGER)
-    home.vt()
-    home.add_select("Auto")
-    home.add_zone("z1", title="Alpha")
-    await home.start()
-    home.link("z1")
-    await home.advance(720)
-    before = len([m for m in messages(caplog) if m.startswith("Observing:")])
-    set_state(home.hass, SELECT, "Stopped")
-    await home.hass.async_block_till_done()
-    lines = [m for m in messages(caplog) if m.startswith("Observing:")]
-    assert len(lines) == before + 1
-    assert "central mode: Stopped" in lines[-1]
-    assert "idle" in lines[-1]
-
-
 async def test_the_log_carries_no_entity_id_of_a_zone(
-    home: Home, caplog: pytest.LogCaptureFixture
+    caplog: pytest.LogCaptureFixture, home: Home
 ) -> None:
     caplog.set_level(logging.DEBUG, logger=LOGGER)
     home.vt()
     home.add_zone("z1", title="Alpha")
-    await home.start()
     home.link("z1")
-    await home.advance(720)
+    await home.start()
+    await home.advance(300)
     zone_lines = [m for m in messages(caplog) if m.startswith("Zone ")]
     assert zone_lines
     assert not any("climate." in m or "sensor." in m for m in zone_lines)
 
 
-# --- robustness -----------------------------------------------------------------------------------
+# --- robustness -------------------------------------------------------------------------------
 
 
-async def test_a_failing_read_defers_logs_error_once_and_recovers(
+async def test_a_failing_evaluation_logs_error_once_keeps_the_answer_and_recovers(
     home: Home, caplog: pytest.LogCaptureFixture
 ) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(720)
+    runtime = await house(home, True, thresholds=False)
     before = snap(runtime)
-    assert before.decision.outcome is Outcome.HEAT
     calls = Counter()
     runtime.async_add_listener(calls)
     caplog.set_level(logging.DEBUG, logger=LOGGER)
-    # plan §6.5: `read_central` is the runtime's own imported name.
-    with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
-        await home.advance(90)
+    with fail_evaluations():
+        await home.advance(60)
     assert runtime.failed is True
-    assert runtime.answer is Outcome.DEFER
+    assert runtime.command is True  # the last answer stands
     assert runtime.snapshot is before
-    assert calls.calls >= 3
+    assert calls.calls >= 2
     errors = [m for m in messages(caplog, logging.ERROR) if "evaluation failed" in m]
     assert len(errors) == 1
-    # the next good tick recovers: the answer is the plugin's again
     await home.advance(30)
     assert runtime.failed is False
     assert runtime.snapshot is not before
-    # the zones' states were kept through the 90 seconds of failures: still asking, no new start
-    assert runtime.answer is Outcome.HEAT
+    assert runtime.command is True
     assert len([m for m in messages(caplog, logging.ERROR) if "evaluation failed" in m]) == 1
 
 
@@ -1238,19 +2869,14 @@ def vt_entries_unreadable() -> Any:
     return patch.object(ConfigEntries, "async_entries", failing)
 
 
-async def test_vts_entries_that_cannot_be_read_defer_and_keep_everything(
+async def test_vts_entries_that_cannot_be_read_fail_the_evaluation_and_keep_everything(
     home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Not "VT has no zones": the evaluation fails, the answer is "VT decides", and the previous
-    snapshot, the zones' states and the checks' totals stay as they were."""
-    home.vt()
-    home.add_zone("z1", on_percent=1.0)
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(900)
-    assert runtime.answer is Outcome.HEAT
+    """Not "VT has no zones" (which would be no heat): the evaluation fails, the answer stands,
+    and the snapshot, the states and the totals stay as they were."""
+    runtime = await house(home, True, thresholds=False, settled=900)
     before = snap(runtime)
-    home.hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)  # the totals as of now, to disk
+    home.hass.bus.async_fire(EVENT_HOMEASSISTANT_FINAL_WRITE)
     await home.hass.async_block_till_done()
     saved = hass_storage[STORE_KEY]["data"]
     assert saved["zones"]["z1"]["run_s"] > 0
@@ -1258,7 +2884,7 @@ async def test_vts_entries_that_cannot_be_read_defer_and_keep_everything(
     with vt_entries_unreadable():
         runtime.async_evaluate()
     assert runtime.failed is True
-    assert runtime.answer is Outcome.DEFER
+    assert runtime.command is True
     assert runtime.snapshot is before
     assert len([m for m in messages(caplog, logging.ERROR) if "evaluation failed" in m]) == 1
     await runtime.async_stop()
@@ -1266,22 +2892,16 @@ async def test_vts_entries_that_cannot_be_read_defer_and_keep_everything(
 
 
 async def test_after_vts_entries_were_unreadable_the_next_evaluation_succeeds(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1", on_percent=1.0)
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(900)
+    runtime = await house(home, True, thresholds=False, settled=900)
     before = snap(runtime)
     with vt_entries_unreadable():
         await home.advance(60)
     assert runtime.failed is True
-    assert runtime.answer is Outcome.DEFER
     assert runtime.snapshot is before
     await home.advance(30)
     assert runtime.failed is False
     assert runtime.snapshot is not before
-    # the zone's state was kept: no new start-up wait, the request goes on
-    assert runtime.answer is Outcome.HEAT
+    assert runtime.command is True
     assert [z.unique_id for z in snap(runtime).zones] == ["z1"]
 
 
@@ -1292,7 +2912,7 @@ async def test_a_second_failure_after_a_recovery_is_logged_again(
     runtime = await home.start()
     caplog.set_level(logging.DEBUG, logger=LOGGER)
     for _ in range(2):
-        with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
+        with fail_evaluations():
             runtime.async_evaluate()
             runtime.async_evaluate()
         assert runtime.failed is True
@@ -1301,13 +2921,14 @@ async def test_a_second_failure_after_a_recovery_is_logged_again(
     assert len([m for m in messages(caplog, logging.ERROR) if "evaluation failed" in m]) == 2
 
 
-async def test_a_failure_before_any_snapshot_answers_vt_decides(home: Home) -> None:
+async def test_a_failure_before_any_judged_evaluation_gives_no_command(home: Home) -> None:
     home.vt()
     runtime = home.make()
-    with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
+    with fail_evaluations():
         await runtime.async_start()
     assert runtime.failed is True
     assert runtime.snapshot is None
+    assert runtime.command is None
     assert runtime.answer is Outcome.DEFER
 
 
@@ -1343,23 +2964,8 @@ async def test_a_removed_listener_is_not_called(home: Home) -> None:
     assert calls.calls == 1
 
 
-async def test_a_second_start_changes_nothing(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await runtime.async_start()
-    await home.hass.async_block_till_done()
-    assert len(home.api.registered) == 1
-    await home.advance(60)
-    calls = Counter()
-    runtime.async_add_listener(calls)
-    await home.advance(30)
-    assert calls.calls == 1  # one timer, not two
-
-
 async def test_a_runtime_stopped_while_its_totals_load_never_starts(home: Home) -> None:
-    home.vt()
+    api = home.vt()
     home.add_zone("z1")
     runtime = home.make()
 
@@ -1371,9 +2977,10 @@ async def test_a_runtime_stopped_while_its_totals_load_never_starts(home: Home) 
     await home.hass.async_block_till_done()
     assert runtime.stopped is True
     assert runtime.snapshot is None
-    assert runtime.answer is Outcome.DEFER
+    assert runtime.command is None
     assert NOTIFY_KEY not in home.hass.data
-    assert home.api.registered == []
+    assert api.get_feature_manager(MANAGER_NAME) is None
+    assert api.get_central_boiler_decider() is None
 
 
 async def test_listeners_that_cannot_be_cancelled_do_not_stop_the_stop(
@@ -1384,15 +2991,17 @@ async def test_listeners_that_cannot_be_cancelled_do_not_stop_the_stop(
 
     home.vt()
     home.add_zone("z1")
+    home.link("z1")
     with (
         patch.object(runtime_module, "async_track_time_interval", return_value=cancel_fails),
         patch.object(runtime_module, "async_track_state_change_event", return_value=cancel_fails),
     ):
         runtime = await home.start()
-        home.link("z1")
         await runtime.async_stop()
     assert runtime.stopped is True
     assert runtime.answer is Outcome.DEFER
+    assert home.api is not None
+    assert home.api.get_central_boiler_decider() is None
     assert "z1" in hass_storage[STORE_KEY]["data"]["zones"]
 
 
@@ -1402,12 +3011,13 @@ async def test_a_delayed_save_that_cannot_be_scheduled_warns_and_the_loop_goes_o
     caplog.set_level(logging.DEBUG, logger=LOGGER)
     home.vt()
     home.add_zone("z1")
+    home.link("z1")
     with patch.object(Store, "async_delay_save", side_effect=RuntimeError("store broken")):
         runtime = await home.start()
-        home.link("z1")
         await home.advance(90)
     assert runtime.failed is False
     assert runtime.snapshot is not None
+    assert runtime.command is True
     assert any("could not be saved" in m for m in messages(caplog, logging.WARNING))
 
 
@@ -1416,111 +3026,384 @@ async def test_a_failed_evaluation_calls_the_listeners_too(home: Home) -> None:
     runtime = await home.start()
     calls = Counter()
     runtime.async_add_listener(calls)
-    with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
+    with fail_evaluations():
         runtime.async_evaluate()
     assert calls.calls == 1
     assert runtime.failed is True
 
 
 async def test_an_evaluation_that_fails_leaves_the_states_as_they_were(home: Home) -> None:
-    """None half-updated: the evaluation after a failure continues from the last good one."""
+    """None half-updated: after the failures the zone's state goes on — its opening is not counted
+    again from zero."""
     home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
+    home.add_zone("z1", active=False)
     home.link("z1")
-    await home.advance(720)
-    assert snap(runtime).decision.outcome is Outcome.HEAT
-    with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
+    runtime = await home.start()
+    home.fakes["z1"].is_device_active = True
+    await home.advance(TICK.total_seconds())
+    await home.advance(OPENING_S - 30)
+    with fail_evaluations():
         for _ in range(3):
             runtime.async_evaluate()
     assert runtime.failed is True
-    runtime.async_evaluate()
+    await home.advance(2 * TICK.total_seconds())
     assert runtime.failed is False
-    # the gate did not re-arm: the zone's state kept its settling, the answer is not "starting"
-    assert snap(runtime).decision.reason is not HouseReason.STARTING
+    assert runtime.command is True
 
 
-async def test_reading_that_raises_in_a_fake_runtime_is_a_read_error_not_a_failure(
-    home: Home,
-) -> None:
+async def test_a_zone_whose_reading_raises_is_a_read_error_not_a_failure(home: Home) -> None:
     home.vt()
     home.add_zone("z1")
-    runtime = await home.start()
     home.link("z1")
     home.fakes["z1"].on_percent = RuntimeError("broken")
+    runtime = await home.start()
     await home.advance(60)
     assert view(runtime, "z1").problem is Problem.READ_ERROR
     assert runtime.failed is False
-    assert snap(runtime).decision.outcome is Outcome.DEFER
+    assert runtime.blind is True  # its only zone cannot be read
+    assert runtime.command is None
 
 
-async def test_a_valve_with_an_unknown_opening_while_asking_is_unknown_not_heat(
-    home: Home,
-) -> None:
+async def test_nothing_is_written_to_vt_or_the_boiler_by_the_plugin(home: Home) -> None:
+    """The plugin sends no service call; VT commands the boiler on its own account."""
     home.vt()
-    home.add_zone("z1", active=False)
-    home.fakes["z1"].valve_diagnostics = (FakeValve(is_active=None),)
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(1800)
-    assert view(runtime, "z1").reading.given.opening is None
-    assert snap(runtime).decision.outcome is not Outcome.HEAT
-
-
-# --- nothing is written ---------------------------------------------------------------------------
-
-
-async def test_nothing_is_written_to_vt_or_the_boiler(home: Home) -> None:
-    home.vt()
-    home.add_boiler("off")
-    home.add_select("Auto")
     home.add_zone("z1")
+    home.link("z1")
     events: list[Event] = []
 
     @callback
     def record(event: Event) -> None:
         events.append(event)
 
-    home.hass.bus.async_listen(MATCH_ALL, record)
+    home.hass.bus.async_listen(EVENT_CALL_SERVICE, record)
     entities_before = set(er.async_get(home.hass).entities)
     services_before = {d: set(s) for d, s in home.hass.services.async_services().items()}
-    entries_before = len(home.hass.config_entries.async_entries())
-    runtime = await home.start()
-    home.link("z1")
-    for state in ("on", "off", "on", "off"):
-        await home.advance(300)
-        set_state(home.hass, BOILER, state)
-        await home.hass.async_block_till_done()
-    assert snap(runtime).decision.outcome is Outcome.HEAT
-    assert [e for e in events if e.event_type == EVENT_CALL_SERVICE] == []
-    changed = {e.data["entity_id"] for e in events if e.event_type == "state_changed"}
-    assert changed == {BOILER}
-    assert {e.event_type for e in events} <= {"state_changed", "state_reported"}
-    assert set(er.async_get(home.hass).entities) == entities_before
-    assert {d: set(s) for d, s in home.hass.services.async_services().items()} == services_before
-    assert len(home.hass.config_entries.async_entries()) == entries_before
-    for uid in home.fakes:
-        assert home.hass.states.get(climate_entity(uid)) is not None
-
-
-async def test_vts_data_is_not_touched(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    before = dict(home.hass.data[VT_DOMAIN])
     entry = home.hass.config_entries.async_get_entry("z1")
     assert entry is not None
     data_before = dict(entry.data)
+    vt_data_before = dict(home.hass.data[VT_DOMAIN])
     runtime = await home.start()
-    home.link("z1")
-    await home.advance(900)
-    assert dict(home.hass.data[VT_DOMAIN]) == before
+    for heat in (True, False, True):
+        await home.set_thresholds(heat)
+        await home.advance(300)
+    assert runtime.command is True
+    assert events == []
+    assert set(er.async_get(home.hass).entities) == entities_before
+    assert {d: set(s) for d, s in home.hass.services.async_services().items()} == services_before
     assert dict(entry.data) == data_before
+    assert dict(home.hass.data[VT_DOMAIN]) == vt_data_before
+
+
+# --- stop and the survivors -------------------------------------------------------------------
+
+
+async def test_after_stop_nothing_is_evaluated_on_a_tick_or_an_event(home: Home) -> None:
+    runtime = await house(home, True, settled=60)
+    calls = Counter()
+    runtime.async_add_listener(calls)
+    await runtime.async_stop()
+    snapshot = runtime.snapshot
+    await home.advance(120)
+    set_state(home.hass, climate_entity("z1"), "off")
+    await home.hass.async_block_till_done()
+    runtime.async_evaluate()
+    runtime.async_request_evaluation()
+    await home.hass.async_block_till_done()
+    assert calls.calls == 0
+    assert runtime.snapshot is snapshot
+
+
+async def test_after_stop_the_notify_is_cleared_and_the_factory_unregistered(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    runtime = await home.start()
+    assert home.hass.data.get(NOTIFY_KEY) is not None
+    link = home.link("z1")
+    await home.hass.async_block_till_done()
+    await runtime.async_stop()
+    assert home.hass.data.get(NOTIFY_KEY) is None
+    assert home.api is not None
+    assert home.api.get_feature_manager(MANAGER_NAME) is None
+    assert await link.refresh_state() is False  # VT's managers stay inert
+    assert link.stop_listening() is None
+    await home.hass.async_block_till_done()
+
+
+async def test_after_stop_the_command_is_none_even_with_a_snapshot_that_said_heat(
+    home: Home,
+) -> None:
+    runtime = await house(home, True, settled=60)
+    assert runtime.command is True
+    await runtime.async_stop()
+    assert runtime.snapshot is not None
+    assert runtime.snapshot.decision.outcome is Outcome.HEAT
+    assert runtime.command is None
+    assert runtime.answer is Outcome.DEFER
+
+
+async def test_stopping_twice_is_no_error(home: Home) -> None:
+    home.vt()
+    runtime = await home.start()
+    await runtime.async_stop()
+    await runtime.async_stop()
+    assert runtime.answer is Outcome.DEFER
+
+
+async def test_stopping_a_runtime_that_never_started_is_no_error(home: Home) -> None:
+    runtime = home.make()
+    await runtime.async_stop()
+    await runtime.async_stop()
+    assert runtime.answer is Outcome.DEFER
+
+
+async def test_a_notify_set_by_a_newer_runtime_is_not_cleared_by_the_older_one(
+    home: Home,
+) -> None:
+    home.vt()
+    old = await home.start()
+    new = await home.start()
+    notify = home.hass.data.get(NOTIFY_KEY)
+    assert notify is not None
+    await old.async_stop()
+    assert home.hass.data.get(NOTIFY_KEY) is notify
+    await new.async_stop()
+    assert home.hass.data.get(NOTIFY_KEY) is None
+
+
+async def test_a_new_runtime_after_a_stop_reads_the_same_links_and_registers_again(
+    home: Home,
+) -> None:
+    """The plugin's reload: VT keeps its managers; the next runtime reads them, registers again,
+    and each zone has one first reading again."""
+    home.vt()
+    home.add_zone("z1")
+    old = await home.start()
+    link = home.link("z1")
+    await home.advance(60)
+    assert view(old, "z1").linked is True
+    assert old.command is True
+    await old.async_stop()
+    new = await home.start()
+    assert links(home.hass)["z1"] is link
+    assert view(new, "z1").linked is True
+    assert snap(new).registration is Registration.REGISTERED
+    assert new.control.status is DeciderStatus.REGISTERED
+    assert new.command is True  # its valve is open now: counted at once
+
+
+@pytest.mark.parametrize("how", ["api-removed", "vt-not-loaded"])
+async def test_vt_going_away_is_blind_the_answer_stands_then_vt_decides(
+    home: Home, how: str
+) -> None:
+    runtime = await house(home, True, thresholds=False)
+    if how == "api-removed":
+        del home.hass.data[VT_DOMAIN]
+    else:
+        home.hass.config.components.remove(VT_DOMAIN)
+    await home.advance(60)
     assert runtime.failed is False
+    assert snap(runtime).registration is Registration.WAITING
+    assert view(runtime, "z1").linked is True  # VT's thermostats are still there
+    assert runtime.blind is True
+    assert runtime.command is True  # the last answer stands
+    await home.advance(ANSWER_MAX_AGE_S)
+    assert runtime.command is None
 
 
-# --- the totals' storage --------------------------------------------------------------------------
+# --- the comparison with VT's own rule --------------------------------------------------------
+
+
+def compare_of(runtime: FgdRuntime) -> Any:
+    return snap(runtime).compare
+
+
+async def idle_house(home: Home, thresholds: bool | None) -> FgdRuntime:
+    """One zone that asks nothing, VT's thresholds as given."""
+    home.vt()
+    if thresholds is not None:
+        home.thresholds(thresholds)
+    home.add_zone("z1", **NO_ASK)
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(SETTLED_S)
+    assert snap(runtime).decision.outcome is Outcome.IDLE
+    return runtime
+
+
+async def asking_house(home: Home, thresholds: bool | None) -> FgdRuntime:
+    """One zone that asks and is open, VT's thresholds as given."""
+    home.vt()
+    if thresholds is not None:
+        home.thresholds(thresholds)
+    home.add_zone("z1", on_percent=1.0)
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(SETTLED_S)
+    assert snap(runtime).decision.outcome is Outcome.HEAT
+    return runtime
+
+
+async def test_vt_heating_while_the_zones_ask_nothing_counts_needless_call_minutes(
+    home: Home,
+) -> None:
+    runtime = await idle_house(home, True)
+    assert compare_of(runtime).kind is Agreement.NEEDLESS_CALL
+    before = compare_of(runtime).needless_s
+    await home.advance(600)
+    assert compare_of(runtime).needless_s - before == pytest.approx(600.0, abs=30.0)
+    assert compare_of(runtime).waiting_s == 0.0
+    assert compare_of(runtime).needless_spells == 1
+
+
+async def test_the_plugin_heating_while_the_thresholds_say_no_counts_waiting_minutes(
+    home: Home,
+) -> None:
+    runtime = await asking_house(home, False)
+    assert compare_of(runtime).kind is Agreement.ZONE_WAITING
+    before = compare_of(runtime).waiting_s
+    await home.advance(600)
+    assert compare_of(runtime).waiting_s - before == pytest.approx(600.0, abs=30.0)
+    assert compare_of(runtime).needless_s == 0.0
+    assert compare_of(runtime).waiting_spells == 1
+
+
+async def test_the_two_agreeing_counts_agreement_and_no_spell(home: Home) -> None:
+    runtime = await asking_house(home, True)
+    before = compare_of(runtime).agree_s
+    await home.advance(300)
+    state = compare_of(runtime)
+    assert state.kind is Agreement.AGREE
+    assert state.agree_s - before == pytest.approx(300.0, abs=30.0)
+    assert state.needless_s == state.waiting_s == 0.0
+    assert state.needless_spells == state.waiting_spells == 0
+
+
+async def test_while_the_plugin_has_no_answer_the_time_is_not_compared(home: Home) -> None:
+    """Blind from the start: no judged evaluation, no answer — nothing to compare."""
+    home.vt()
+    home.thresholds(True)
+    home.add_zone("z1", **NO_ASK)  # no link: unlinked, so blind
+    runtime = await home.start()
+    await home.advance(300)
+    assert runtime.blind is True
+    state = compare_of(runtime)
+    assert state.kind is Agreement.NOT_COMPARED
+    assert state.unjudged_s == pytest.approx(300.0, abs=60.0)
+    assert state.needless_s == state.waiting_s == state.agree_s == 0.0
+    assert state.needless_spells == state.waiting_spells == 0
+
+
+@pytest.mark.parametrize("how", ["vt-never-asks", "another-decider", "unsupported"])
+async def test_where_vt_does_not_ask_the_plugin_the_kind_is_not_compared(
+    home: Home, how: str
+) -> None:
+    api = home.vt()
+    if how == "vt-never-asks":
+        home.boiler.starting = True
+    elif how == "another-decider":
+        api.register_central_boiler_decider(OtherDecider())
+    else:
+        api.supported = False
+    home.add_zone("z1", **NO_ASK)
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(300)
+    assert runtime.command is False  # the plugin has its answer
+    state = compare_of(runtime)
+    assert state.kind is Agreement.NOT_COMPARED
+    assert state.agree_s == state.needless_s == state.waiting_s == 0.0
+
+
+async def test_the_comparison_follows_a_change_of_vts_thresholds(home: Home) -> None:
+    runtime = await idle_house(home, False)
+    assert compare_of(runtime).kind is Agreement.AGREE
+    await home.set_thresholds(True)
+    await home.advance(120)
+    assert compare_of(runtime).kind is Agreement.NEEDLESS_CALL
+    assert compare_of(runtime).needless_spells == 1
+    await home.set_thresholds(False)
+    await home.advance(60)
+    assert compare_of(runtime).kind is Agreement.AGREE
+    await home.set_thresholds(True)
+    await home.advance(60)
+    assert compare_of(runtime).needless_spells == 2
+
+
+async def test_a_failed_evaluation_counts_no_time_in_any_total(home: Home) -> None:
+    runtime = await idle_house(home, True)
+    await home.advance(300)
+    before = compare_of(runtime)
+    assert before.kind is Agreement.NEEDLESS_CALL
+    with fail_evaluations():
+        await home.advance(60)  # shorter than the answer's limit: the plugin still answers
+        assert runtime.failed is True
+        assert snap(runtime).compare is before
+        assert runtime._compare.last is None
+    await home.advance(30)  # the first success: the time since the failure is not added
+    assert runtime.failed is False
+    after_first = compare_of(runtime)
+    assert after_first.needless_s == before.needless_s
+    assert after_first.unjudged_s == before.unjudged_s
+    assert after_first.agree_s == before.agree_s
+    assert after_first.waiting_s == before.waiting_s
+    assert after_first.counted_since == before.counted_since
+    await home.advance(60)
+    assert compare_of(runtime).needless_s - before.needless_s == pytest.approx(60.0, abs=1.0)
+    assert compare_of(runtime).needless_spells == before.needless_spells
+
+
+async def test_a_failed_evaluation_makes_the_kind_not_compared_and_changes_nothing_else(
+    home: Home,
+) -> None:
+    runtime = await idle_house(home, True)
+    before = runtime._compare
+    assert before.kind is Agreement.NEEDLESS_CALL
+    assert before.since is not None
+    with fail_evaluations():
+        runtime.async_evaluate()
+    assert runtime._compare == replace(before, last=None, kind=Agreement.NOT_COMPARED, since=None)
+    assert runtime._compare.judged == before.judged
+
+
+async def test_the_comparison_after_a_failed_stretch_starts_again_without_a_new_spell(
+    home: Home,
+) -> None:
+    runtime = await idle_house(home, True)
+    await home.advance(300)
+    before = compare_of(runtime)
+    before_at = snap(runtime).at
+    assert before.kind is Agreement.NEEDLESS_CALL
+    with fail_evaluations():
+        await home.advance(60)
+        assert runtime.failed is True
+        assert runtime._compare.kind is Agreement.NOT_COMPARED
+        assert runtime._compare.since is None
+    await home.advance(30)
+    assert runtime.failed is False
+    recovered = compare_of(runtime)
+    assert recovered.kind is Agreement.NEEDLESS_CALL
+    assert recovered.since is not None
+    assert recovered.since >= before_at + 60
+    assert recovered.since <= snap(runtime).at
+    assert recovered.needless_s == before.needless_s
+    assert recovered.needless_spells == before.needless_spells
+    assert recovered.waiting_spells == before.waiting_spells
+
+
+# --- the totals' storage ----------------------------------------------------------------------
 
 TOTALS = {"run_s": 100.0, "asked_s": 50.0, "no_rule_s": 7.0, "unopened_s": 3.0}
+COMPARE = {
+    "basis": "thresholds",
+    "counted_since": 1_700_000_000.0,
+    "agree_s": 10.0,
+    "needless_s": 600.0,
+    "waiting_s": 120.0,
+    "unjudged_s": 30.0,
+    "needless_spells": 3,
+    "waiting_spells": 2,
+}
+NOW_TS = 1_797_595_200.0  # 2026-12-18 12:00:00 UTC, the fixture's clock
 
 
 def stored(hass_storage: dict[str, Any], data: Any) -> None:
@@ -1544,6 +3427,19 @@ async def restored(home: Home, hass_storage: dict[str, Any], zone: Any) -> dict[
     return saved
 
 
+async def restored_compare(
+    home: Home, hass_storage: dict[str, Any], compare: Any, zones: Any = None
+) -> dict[str, Any]:
+    """Start (no zone) with ``compare`` stored, stop at once, and return what was saved."""
+    stored(hass_storage, {"zones": {} if zones is None else zones, "compare": compare})
+    home.vt()
+    await home.start()
+    await home.stop()
+    saved = hass_storage[STORE_KEY]["data"]["compare"]
+    assert isinstance(saved, dict)
+    return saved
+
+
 async def test_saved_totals_are_restored(home: Home, hass_storage: dict[str, Any]) -> None:
     assert await restored(home, hass_storage, dict(TOTALS)) == TOTALS
 
@@ -1553,7 +3449,6 @@ async def test_saved_totals_are_restored(home: Home, hass_storage: dict[str, Any
 async def test_a_wrong_total_restores_as_zero(
     home: Home, hass_storage: dict[str, Any], field: str, bad: Any
 ) -> None:
-    """Negative: text, negative, NaN, infinity, a bool, nothing, a list, a huge int: 0.0."""
     saved = await restored(home, hass_storage, {**TOTALS, field: bad})
     assert saved[field] == 0.0
     for other in TOTALS:
@@ -1620,7 +3515,6 @@ async def test_a_wrong_top_level_restores_nothing_and_warns_or_stays_quiet(
     caplog: pytest.LogCaptureFixture,
     top: Any,
 ) -> None:
-    """Negative: whatever the file holds, nothing is restored, the plugin starts and stops."""
     caplog.set_level(logging.DEBUG, logger=LOGGER)
     stored(hass_storage, top)
     home.vt()
@@ -1630,8 +3524,6 @@ async def test_a_wrong_top_level_restores_nothing_and_warns_or_stays_quiet(
     await home.stop()
     saved = hass_storage[STORE_KEY]["data"]["zones"]["z1"]
     assert saved == dict.fromkeys(TOTALS, 0.0)
-    # E3-31, each part on its own: a "zones" that is absent says nothing (nothing stored of it),
-    # one that is not a mapping, or data that is not a mapping, says so once; None is no data
     warned = [m for m in messages(caplog, logging.WARNING) if "could not be restored" in m]
     quiet = top is None or (isinstance(top, dict) and "zones" not in top)
     assert len(warned) == (0 if quiet else 1)
@@ -1639,10 +3531,7 @@ async def test_a_wrong_top_level_restores_nothing_and_warns_or_stays_quiet(
 
 @pytest.mark.parametrize("top", [[], "text", 5])
 async def test_a_wrong_top_level_warns_once(
-    home: Home,
-    hass_storage: dict[str, Any],
-    caplog: pytest.LogCaptureFixture,
-    top: Any,
+    home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture, top: Any
 ) -> None:
     caplog.set_level(logging.DEBUG, logger=LOGGER)
     stored(hass_storage, top)
@@ -1658,10 +3547,11 @@ async def test_a_load_error_restores_nothing_and_the_plugin_still_starts(
     caplog.set_level(logging.DEBUG, logger=LOGGER)
     home.vt()
     home.add_zone("z1")
+    home.link("z1")
     with patch.object(Store, "async_load", AsyncMock(side_effect=OSError("disk gone"))):
         runtime = await home.start()
     assert runtime.failed is False
-    assert snap(runtime).decision.reason in (HouseReason.NO_ZONE_DATA, HouseReason.STARTING)
+    assert runtime.command is True
     assert [m for m in messages(caplog, logging.WARNING) if "could not be restored" in m]
 
 
@@ -1707,8 +3597,6 @@ async def test_a_zone_added_later_is_saved_too(home: Home, hass_storage: dict[st
 async def test_the_totals_are_scheduled_for_saving_after_an_evaluation(
     home: Home, hass_storage: dict[str, Any]
 ) -> None:
-    """A delayed save is pending, so Home Assistant's final write (a clean shutdown) saves the
-    totals of the counted zones without the plugin's own stop being reached."""
     home.vt()
     home.add_zone("z1")
     await home.start()
@@ -1724,15 +3612,12 @@ async def test_the_totals_are_scheduled_for_saving_after_an_evaluation(
 async def test_the_totals_reach_the_store_while_running_not_only_at_stop(
     home: Home, hass_storage: dict[str, Any]
 ) -> None:
-    """With an evaluation every 30 s, a save that is only delayed is put off at each evaluation and
-    never happens (Home Assistant's ``Store.async_delay_save``): the totals must be written at
-    least every ``SAVE_DELAY_S`` of running, not only at stop (a crash would lose them)."""
     home.vt()
     home.add_zone("z1", on_percent=1.0)
     await home.start()
     home.link("z1")
     await home.advance(SAVE_DELAY_S + 120)
-    assert STORE_KEY in hass_storage  # before any stop
+    assert STORE_KEY in hass_storage
     first = hass_storage[STORE_KEY]["data"]["zones"]["z1"]
     assert set(first) >= {"run_s", "asked_s", "no_rule_s", "unopened_s"}
     await home.advance(SAVE_DELAY_S + 60)
@@ -1786,360 +3671,42 @@ async def test_nothing_more_is_saved_after_a_clean_stop(
     assert dict(hass_storage[STORE_KEY]["data"]["zones"]) == first
 
 
-# --- unload ---------------------------------------------------------------------------------------
-
-
-async def test_after_stop_nothing_is_evaluated_on_a_tick_or_an_event(home: Home) -> None:
-    home.vt()
-    home.add_boiler("off")
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(720)
-    calls = Counter()
-    runtime.async_add_listener(calls)
-    await runtime.async_stop()
-    snapshot = runtime.snapshot
-    await home.advance(120)
-    set_state(home.hass, climate_entity("z1"), "off", is_ready=True, preset_mode="none")
-    set_state(home.hass, BOILER, "on")
-    await home.hass.async_block_till_done()
-    runtime.async_evaluate()
-    runtime.async_request_evaluation()
-    await home.hass.async_block_till_done()
-    assert calls.calls == 0
-    assert runtime.snapshot is snapshot
-
-
-async def test_after_stop_the_notify_is_cleared_and_the_factory_unregistered(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    assert home.hass.data.get(NOTIFY_KEY) is not None
-    link = home.link("z1")
-    await home.hass.async_block_till_done()
-    await runtime.async_stop()
-    assert home.hass.data.get(NOTIFY_KEY) is None
-    assert home.api.unregistered == [MANAGER_NAME]
-    # VT's managers stay inert: a link call after the stop does nothing and raises nothing
-    assert await link.refresh_state() is False
-    assert link.stop_listening() is None
-    await home.hass.async_block_till_done()
-
-
-async def test_after_stop_the_answer_is_vt_decides_even_with_a_snapshot_that_said_heat(
-    home: Home,
-) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(720)
-    assert runtime.answer is Outcome.HEAT
-    await runtime.async_stop()
-    assert runtime.snapshot is not None
-    assert runtime.snapshot.decision.outcome is Outcome.HEAT
-    assert runtime.answer is Outcome.DEFER
-
-
-async def test_stopping_twice_is_no_error(home: Home) -> None:
-    home.vt()
-    runtime = await home.start()
-    await runtime.async_stop()
-    await runtime.async_stop()
-    assert runtime.answer is Outcome.DEFER
-    assert home.api.unregistered.count(MANAGER_NAME) >= 1
-
-
-async def test_stopping_a_runtime_that_never_started_is_no_error(home: Home) -> None:
-    runtime = home.make()
-    await runtime.async_stop()
-    await runtime.async_stop()
-    assert runtime.answer is Outcome.DEFER
-
-
-async def test_a_notify_set_by_a_newer_runtime_is_not_cleared_by_the_older_one(
-    home: Home,
-) -> None:
-    home.vt()
-    old = await home.start()
-    new = await home.start()
-    notify = home.hass.data.get(NOTIFY_KEY)
-    assert notify is not None
-    await old.async_stop()
-    assert home.hass.data.get(NOTIFY_KEY) is notify
-    await new.async_stop()
-    assert home.hass.data.get(NOTIFY_KEY) is None
-
-
-async def test_a_new_runtime_after_a_stop_reads_the_same_links(home: Home) -> None:
-    """The plugin's reload: VT keeps its managers; the next runtime reads them, registers again."""
-    home.vt()
-    home.add_zone("z1")
-    old = await home.start()
-    link = home.link("z1")
-    await home.advance(60)
-    assert view(old, "z1").linked is True
-    await old.async_stop()
-    new = await home.start()
-    assert links(home.hass)["z1"] is link
-    assert view(new, "z1").linked is True
-    assert len(home.api.registered) == 2
-    assert snap(new).registration is Registration.REGISTERED
-    await home.advance(900)
-    assert snap(new).decision.outcome is Outcome.HEAT
-
-
-async def test_the_runtime_survives_vt_removing_its_api(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(720)
-    del home.hass.data[VT_DOMAIN]
-    await home.advance(60)
-    assert runtime.failed is False
-    # VT's API is gone, VT's climates are not: the factory is waiting, the zone still read
-    assert snap(runtime).registration is Registration.WAITING
-    assert view(runtime, "z1").linked is True
-    assert view(runtime, "z1").problem is None
-    assert runtime.answer is Outcome.HEAT
-
-
-async def test_vt_leaving_the_components_is_vt_decides(home: Home) -> None:
-    home.vt()
-    home.add_zone("z1")
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(720)
-    home.hass.config.components.remove(VT_DOMAIN)
-    await home.advance(30)
-    assert snap(runtime).decision.outcome is Outcome.DEFER
-    assert snap(runtime).decision.reason is HouseReason.VT_UNKNOWN
-
-
-# --- the comparison with VT's boiler (E3a, plan-0.1-e3 §6.2, §8.2) ---
-
-SETTLED_S = 750
-"""Long enough for the start-up gate to open for a zone linked at the start (as the tests above)."""
-NO_ASK = {"on_percent": 0.0, "active": False, "current_temperature": 21.0}
-
-
-def compare_of(runtime: FgdRuntime) -> Any:
-    return snap(runtime).compare
-
-
-async def idle_house(home: Home, boiler: str | None) -> FgdRuntime:
-    """One zone that asks nothing, the gate open, VT's boiler as given."""
-    home.vt()
-    home.add_boiler(boiler)
-    home.add_zone("z1", **NO_ASK)
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(SETTLED_S)
-    assert snap(runtime).decision.outcome is Outcome.IDLE
-    return runtime
-
-
-async def asking_house(home: Home, boiler: str | None) -> FgdRuntime:
-    """One zone that asks and is open, the gate open, VT's boiler as given."""
-    home.vt()
-    home.add_boiler(boiler)
-    home.add_zone("z1", on_percent=1.0)
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(SETTLED_S)
-    assert snap(runtime).decision.outcome is Outcome.HEAT
-    return runtime
-
-
-async def test_vt_heating_while_the_zones_ask_nothing_counts_needless_call_minutes(
-    home: Home,
-) -> None:
-    runtime = await idle_house(home, "on")
-    assert compare_of(runtime).kind.value == "needless_call"
-    before = compare_of(runtime).needless_s
-    await home.advance(600)
-    assert compare_of(runtime).needless_s - before == pytest.approx(600.0, abs=30.0)
-    assert compare_of(runtime).waiting_s == 0.0
-    assert compare_of(runtime).needless_spells == 1
-
-
-async def test_the_plugin_heating_while_vt_is_off_counts_waiting_minutes(home: Home) -> None:
-    runtime = await asking_house(home, "off")
-    assert compare_of(runtime).kind.value == "zone_waiting"
-    before = compare_of(runtime).waiting_s
-    await home.advance(600)
-    assert compare_of(runtime).waiting_s - before == pytest.approx(600.0, abs=30.0)
-    assert compare_of(runtime).needless_s == 0.0
-    assert compare_of(runtime).waiting_spells == 1
-
-
-async def test_the_two_agreeing_counts_agreement_and_no_spell(home: Home) -> None:
-    runtime = await asking_house(home, "on")
-    before = compare_of(runtime).agree_s
-    await home.advance(300)
-    state = compare_of(runtime)
-    assert state.kind.value == "agree"
-    assert state.agree_s - before == pytest.approx(300.0, abs=30.0)
-    assert state.needless_s == state.waiting_s == 0.0
-    assert state.needless_spells == state.waiting_spells == 0
-
-
-async def test_while_the_house_defers_the_time_is_not_compared(home: Home) -> None:
-    home.vt()
-    home.add_boiler("on")
-    home.add_zone("z1", **NO_ASK)
-    runtime = await home.start()
-    home.link("z1")
-    await home.advance(300)
-    assert snap(runtime).decision.reason is HouseReason.STARTING
-    state = compare_of(runtime)
-    assert state.kind.value == "not_compared"
-    assert state.unjudged_s == pytest.approx(300.0, abs=60.0)
-    assert state.needless_s == state.waiting_s == state.agree_s == 0.0
-    assert state.needless_spells == state.waiting_spells == 0
-
-
-async def test_a_boiler_that_is_not_known_is_not_compared(home: Home) -> None:
-    runtime = await idle_house(home, "unavailable")
-    assert snap(runtime).central.boiler_on is None
-    assert compare_of(runtime).kind.value == "not_compared"
-    await home.advance(120)
-    assert compare_of(runtime).needless_s == compare_of(runtime).waiting_s == 0.0
-    assert compare_of(runtime).agree_s == 0.0
-
-
-async def test_the_comparison_follows_a_change_of_vts_boiler(home: Home) -> None:
-    runtime = await idle_house(home, "off")
-    assert compare_of(runtime).kind.value == "agree"
-    set_state(home.hass, BOILER, "on")
-    await home.advance(120)
-    assert compare_of(runtime).kind.value == "needless_call"
-    assert compare_of(runtime).needless_spells == 1
-    set_state(home.hass, BOILER, "off")
-    await home.advance(60)
-    assert compare_of(runtime).kind.value == "agree"
-    set_state(home.hass, BOILER, "on")
-    await home.advance(60)
-    assert compare_of(runtime).needless_spells == 2
-
-
-async def test_a_failed_evaluation_counts_no_time_in_any_total(home: Home) -> None:
-    """E3-24: the time until the next success is in no total; the 10 minutes are shorter than
-    the gap, so only this rule keeps them out."""
-    runtime = await idle_house(home, "on")
-    await home.advance(300)
-    before = compare_of(runtime)
-    assert before.kind.value == "needless_call"
-    with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
-        await home.advance(600)
-        assert runtime.failed is True
-        assert snap(runtime).compare is before  # the snapshot is as it was
-        assert runtime._compare.last is None  # the plan's field (§6.2): nothing carried over
-    await home.advance(30)  # the first success: the time since the failure is not added
-    assert runtime.failed is False
-    after_first = compare_of(runtime)
-    assert after_first.needless_s == before.needless_s
-    assert after_first.unjudged_s == before.unjudged_s
-    assert after_first.agree_s == before.agree_s
-    assert after_first.waiting_s == before.waiting_s
-    assert after_first.counted_since == before.counted_since
-    await home.advance(60)
-    assert compare_of(runtime).needless_s - before.needless_s == pytest.approx(60.0, abs=1.0)
-    assert compare_of(runtime).needless_spells == before.needless_spells  # no new spell
-
-
-async def test_a_failed_evaluation_makes_the_kind_not_compared_and_changes_nothing_else(
-    home: Home,
-) -> None:
-    """E3-24 as amended: the kind found before the failure does not run on (not compared, its
-    start unknown); what was last judged and every total stay."""
-    runtime = await idle_house(home, "on")
-    before = runtime._compare
-    assert before.kind is Agreement.NEEDLESS_CALL
-    assert before.since is not None
-    with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
-        runtime.async_evaluate()
-    assert runtime._compare == replace(before, last=None, kind=Agreement.NOT_COMPARED, since=None)
-    assert runtime._compare.judged == before.judged
-
-
-async def test_the_comparison_after_a_failed_stretch_starts_again_without_a_new_spell(
-    home: Home,
-) -> None:
-    """Needless before, evaluations fail, needless after: the agreement is not compared with no
-    start while failed; after the recovery its start is the recovery time, not the old one; the
-    minutes and the spells are those of before (the failed stretch counts nowhere, and the same
-    kind before and after is not a new spell)."""
-    runtime = await idle_house(home, "on")
-    await home.advance(300)
-    before = compare_of(runtime)
-    before_at = snap(runtime).at
-    assert before.kind is Agreement.NEEDLESS_CALL
-    with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
-        await home.advance(600)
-        assert runtime.failed is True
-        assert runtime._compare.kind is Agreement.NOT_COMPARED
-        assert runtime._compare.since is None
-    await home.advance(30)
-    assert runtime.failed is False
-    recovered = compare_of(runtime)
-    assert recovered.kind is Agreement.NEEDLESS_CALL
-    assert recovered.since is not None
-    assert before.since is not None
-    # the recovery, not t0: after the failed stretch, not later than the last evaluation
-    assert recovered.since >= before_at + 600
-    assert recovered.since <= snap(runtime).at
-    assert recovered.needless_s == before.needless_s
-    assert recovered.needless_spells == before.needless_spells
-    assert recovered.waiting_spells == before.waiting_spells
-
-
-COMPARE = {
-    "counted_since": 1_700_000_000.0,
-    "agree_s": 10.0,
-    "needless_s": 600.0,
-    "waiting_s": 120.0,
-    "unjudged_s": 30.0,
-    "needless_spells": 3,
-    "waiting_spells": 2,
-}
-NOW_TS = 1_797_595_200.0  # 2026-12-18 12:00:00 UTC, the fixture's clock
-
-
-async def restored_compare(
-    home: Home, hass_storage: dict[str, Any], compare: Any, zones: Any = None
-) -> dict[str, Any]:
-    """Start (no zone: the house defers) with ``compare`` stored, stop at once, and return what
-    was saved under "compare"."""
-    stored(hass_storage, {"zones": {} if zones is None else zones, "compare": compare})
-    home.vt()
-    await home.start()
-    await home.stop()
-    saved = hass_storage[STORE_KEY]["data"]["compare"]
-    assert isinstance(saved, dict)
-    return saved
-
-
-async def test_the_store_holds_the_comparison_with_its_seven_keys(
+async def test_the_store_holds_the_comparison_with_its_basis_and_seven_keys(
     home: Home, hass_storage: dict[str, Any]
 ) -> None:
-    runtime = await idle_house(home, "on")
+    runtime = await idle_house(home, True)
     await home.advance(300)
     await home.stop()
     saved = hass_storage[STORE_KEY]["data"]
     assert set(saved) == {"zones", "compare"}
     assert set(saved["compare"]) == set(COMPARE)
+    assert saved["compare"]["basis"] == "thresholds"
     live = compare_of(runtime)
     assert saved["compare"]["needless_s"] == live.needless_s > 0.0
     assert saved["compare"]["counted_since"] == live.counted_since
     assert saved["compare"]["needless_spells"] == 1
-    assert "z1" in saved["zones"]  # the zones' part is as it was
+    assert "z1" in saved["zones"]
 
 
 async def test_a_saved_comparison_is_restored(home: Home, hass_storage: dict[str, Any]) -> None:
     assert await restored_compare(home, hass_storage, dict(COMPARE)) == COMPARE
+
+
+@pytest.mark.parametrize(
+    "basis", [ABSENT, "boiler_sensor", "", None, 5, ["thresholds"], True], ids=repr
+)
+async def test_a_comparison_made_with_another_basis_or_none_is_a_fresh_start(
+    home: Home, hass_storage: dict[str, Any], basis: Any
+) -> None:
+    """Totals without ``"basis": "thresholds"`` were made with the state of an entity: they start
+    again, and what is saved afterwards carries the new basis."""
+    compare = {k: v for k, v in COMPARE.items() if k != "basis"}
+    if basis is not ABSENT:
+        compare["basis"] = basis
+    saved = await restored_compare(home, hass_storage, compare)
+    assert saved["needless_s"] == saved["waiting_s"] == saved["agree_s"] == 0.0
+    assert saved["needless_spells"] == saved["waiting_spells"] == 0
+    assert saved["basis"] == "thresholds"
 
 
 async def test_a_restored_comparison_is_in_the_snapshot_and_the_count_goes_on(
@@ -2155,17 +3722,13 @@ async def test_a_restored_comparison_is_in_the_snapshot_and_the_count_goes_on(
     assert state.agree_s == COMPARE["agree_s"]
     assert state.needless_spells == 3
     assert state.waiting_spells == 2
-    assert state.kind.value == "not_compared"  # the house defers: VT has no zone here
     await home.advance(120)
-    assert compare_of(runtime).unjudged_s > COMPARE["unjudged_s"]
     assert compare_of(runtime).needless_s == COMPARE["needless_s"]
 
 
 async def test_the_kind_the_last_and_the_spell_are_not_restored(
     home: Home, hass_storage: dict[str, Any]
 ) -> None:
-    """A spell does not continue across a restart: what the store may hold beyond the seven keys
-    is not read, and not written back."""
     extra = {
         **COMPARE,
         "last": NOW_TS - 5.0,
@@ -2178,7 +3741,6 @@ async def test_the_kind_the_last_and_the_spell_are_not_restored(
     runtime = await home.start()
     state = compare_of(runtime)
     assert state.judged is None
-    assert state.kind.value == "not_compared"
     assert state.since == pytest.approx(NOW_TS, abs=2.0)
     await home.stop()
     assert set(hass_storage[STORE_KEY]["data"]["compare"]) == set(COMPARE)
@@ -2221,8 +3783,6 @@ async def test_a_comparison_that_is_not_a_mapping_restarts_and_warns_once(
 async def test_a_wrong_comparison_total_restores_as_zero(
     home: Home, hass_storage: dict[str, Any], field: str, bad: Any
 ) -> None:
-    """Negative: a negative, NaN, infinite, text, bool, missing, list or huge total is 0.0; the
-    others are kept."""
     saved = await restored_compare(home, hass_storage, {**COMPARE, field: bad})
     assert saved[field] == 0.0
     for other in ("agree_s", "needless_s", "waiting_s", "unjudged_s"):
@@ -2246,7 +3806,6 @@ async def test_a_wrong_spell_count_restores_as_zero(
 async def test_a_counted_since_that_is_not_a_finite_number_is_not_restored(
     home: Home, hass_storage: dict[str, Any], bad: Any
 ) -> None:
-    """Not restored (None): the first evaluation then starts the count now."""
     saved = await restored_compare(home, hass_storage, {**COMPARE, "counted_since": bad})
     assert saved["counted_since"] == pytest.approx(NOW_TS, abs=2.0)
     assert saved["needless_s"] == COMPARE["needless_s"]
@@ -2255,7 +3814,7 @@ async def test_a_counted_since_that_is_not_a_finite_number_is_not_restored(
 async def test_a_missing_comparison_field_restores_as_zero(
     home: Home, hass_storage: dict[str, Any]
 ) -> None:
-    saved = await restored_compare(home, hass_storage, {"needless_s": 600.0})
+    saved = await restored_compare(home, hass_storage, {"basis": "thresholds", "needless_s": 600.0})
     assert saved["needless_s"] == 600.0
     assert saved["waiting_s"] == 0.0
     assert saved["needless_spells"] == 0
@@ -2270,7 +3829,6 @@ async def test_an_integer_total_is_a_total(home: Home, hass_storage: dict[str, A
 async def test_a_broken_zones_part_does_not_block_the_comparison(
     home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """E3-31: each part is restored on its own."""
     caplog.set_level(logging.DEBUG, logger=LOGGER)
     stored(hass_storage, {"zones": "x", "compare": dict(COMPARE)})
     home.vt()
@@ -2297,7 +3855,6 @@ async def test_a_broken_comparison_part_does_not_block_the_zones(
     saved = hass_storage[STORE_KEY]["data"]
     assert saved["zones"]["z1"] == TOTALS
     assert saved["compare"]["needless_s"] == 0.0
-    assert saved["compare"]["needless_spells"] == 0
     warnings = [m for m in messages(caplog, logging.WARNING) if "could not be restored" in m]
     assert len(warnings) == 1
     assert "comparison" in warnings[0]
@@ -2332,7 +3889,7 @@ async def test_a_missing_zones_part_is_silent_and_the_comparison_is_restored(
 
 
 @pytest.mark.parametrize("data", [[], "text", 5, None], ids=repr)
-async def test_data_that_is_not_a_mapping_restores_nothing_with_todays_warning(
+async def test_data_that_is_not_a_mapping_restores_nothing(
     home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture, data: Any
 ) -> None:
     caplog.set_level(logging.DEBUG, logger=LOGGER)
@@ -2343,7 +3900,7 @@ async def test_data_that_is_not_a_mapping_restores_nothing_with_todays_warning(
     state = compare_of(runtime)
     assert state.needless_s == state.waiting_s == state.agree_s == 0.0
     warnings = [m for m in messages(caplog, logging.WARNING) if "could not be restored" in m]
-    assert len(warnings) == (0 if data is None else 1)  # None: no data, as a clean start
+    assert len(warnings) == (0 if data is None else 1)
     assert all("check totals" in m for m in warnings)
 
 
@@ -2362,9 +3919,7 @@ async def test_a_load_error_restores_neither_part(
 async def test_a_store_older_than_the_last_state_shown_is_the_new_start(
     home: Home, hass_storage: dict[str, Any]
 ) -> None:
-    """After a crash the stored total may be lower than what was shown: it is taken as it is —
-    never refused, never reset to zero."""
-    runtime = await idle_house(home, "on")
+    runtime = await idle_house(home, True)
     await home.advance(900)
     shown = compare_of(runtime).needless_s
     await home.stop()
@@ -2380,10 +3935,10 @@ async def test_a_store_older_than_the_last_state_shown_is_the_new_start(
 async def test_a_view_carries_the_asking_share_and_the_run_time_of_the_zones_totals(
     home: Home,
 ) -> None:
-    runtime = await asking_house(home, "on")
+    runtime = await asking_house(home, True)
     await home.advance(300)
     zone = view(runtime, "z1")
-    totals = runtime.totals["zones"]["z1"]
+    totals = runtime.totals["zones"]["z1"]  # type: ignore[index]
     assert zone.run_s == totals["run_s"] > 0.0
     assert zone.asking_share is not None
     assert zone.asking_share == pytest.approx(totals["asked_s"] / totals["run_s"])
@@ -2393,6 +3948,7 @@ async def test_a_view_carries_the_asking_share_and_the_run_time_of_the_zones_tot
 async def test_a_view_before_any_run_time_has_no_asking_share(home: Home) -> None:
     home.vt()
     home.add_zone("z1")
+    home.link("z1")
     runtime = await home.start()
     zone = view(runtime, "z1")
     assert zone.run_s == 0.0
@@ -2405,6 +3961,7 @@ async def test_a_view_after_a_restore_starts_from_the_restored_totals(
     stored(hass_storage, {"zones": {"z1": {**TOTALS, "run_s": 200.0, "asked_s": 50.0}}})
     home.vt()
     home.add_zone("z1")
+    home.link("z1")
     runtime = await home.start()
     zone = view(runtime, "z1")
     assert zone.run_s == 200.0
@@ -2412,20 +3969,18 @@ async def test_a_view_after_a_restore_starts_from_the_restored_totals(
 
 
 def test_the_new_fields_come_last_with_their_defaults() -> None:
-    fields = ZoneView.__dataclass_fields__
-    assert fields["asking_share"].default is None
-    assert fields["run_s"].default == 0.0
-    assert list(fields)[-2:] == ["asking_share", "run_s"]
+    zone_fields = ZoneView.__dataclass_fields__
+    assert zone_fields["asking_share"].default is None
+    assert zone_fields["run_s"].default == 0.0
+    assert zone_fields["may_call"].default is True  # plan I §5.4: the switch, on by default
+    assert list(zone_fields)[-3:] == ["asking_share", "run_s", "may_call"]
     assert list(Snapshot.__dataclass_fields__)[-1] == "compare"
-
-
-# --- the totals, read-only ---
 
 
 async def test_the_totals_are_a_read_only_view_equal_to_what_the_store_writes(
     home: Home, hass_storage: dict[str, Any]
 ) -> None:
-    runtime = await asking_house(home, "on")
+    runtime = await asking_house(home, True)
     await home.advance(120)
     totals = runtime.totals
     with pytest.raises(TypeError):
@@ -2437,55 +3992,15 @@ async def test_the_totals_are_a_read_only_view_equal_to_what_the_store_writes(
     assert set(runtime.totals) == {"zones", "compare"}
 
 
-# --- the entry, the platforms and a failure ---
-
-
-async def test_a_setup_that_fails_at_the_platforms_stops_the_runtime_and_reraises(
-    hass: HomeAssistant,
-    freezer: FrozenDateTimeFactory,
-    hass_storage: dict[str, Any],
-) -> None:
-    """E3-28: the runtime has started when forwarding the platforms raises: it is stopped (no
-    timer, the factory unregistered, the totals saved) and Home Assistant sees the error."""
-    freezer.move_to("2026-12-18 12:00:00+00:00")
-    api = FakeApi()
-    store_api(hass, api)
-    entry = MockConfigEntry(domain=DOMAIN, data={})
-    entry.add_to_hass(hass)
-    with patch.object(
-        ConfigEntries, "async_forward_entry_setups", AsyncMock(side_effect=RuntimeError("boom"))
-    ):
-        assert not await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
-    assert entry.state is ConfigEntryState.SETUP_ERROR
-    runtime = entry.runtime_data
-    assert isinstance(runtime, FgdRuntime)
-    assert runtime.stopped is True
-    assert runtime.answer is Outcome.DEFER
-    assert api.unregistered == [MANAGER_NAME]
-    assert hass.data.get(NOTIFY_KEY) is None
-    assert STORE_KEY in hass_storage  # the totals saved at the stop
-    at = runtime.snapshot.at if runtime.snapshot is not None else None
-    freezer.tick(timedelta(seconds=TICK.total_seconds() * 3))
-    async_fire_time_changed(hass, dt_util.utcnow())
-    await hass.async_block_till_done()
-    assert (runtime.snapshot.at if runtime.snapshot is not None else None) == at
-
-
-# --- the reset of a zone that keeps asking (E3b, plan-0.1-e3 §6.2, §8.7) ---
-#
-# ``reset_rogue`` is called by the repair's fix flow once the user confirms. It sets one zone's
-# run and asking time back to zero (the never totals reset themselves, other zones are not
-# touched), evaluates at once so the snapshot and the totals follow, and never calls
-# ``Store.async_save``: the totals go through the usual delayed save.
+# --- the reset of a zone that keeps asking ----------------------------------------------------
 
 KEEPING = {"run_s": 1000.0, "asked_s": 900.0, "no_rule_s": 7.0, "unopened_s": 3.0}
 """A zone that has asked for nine tenths of its run time; the never totals are small numbers."""
+RUN_S = 240
 
 
 def quick_checks() -> Settings:
-    """The checks' minimum run time and hold made short, so a zone is flagged within a test (read
-    from the defaults, never a copied number)."""
+    """The checks' minimum run time and hold made short, so a zone is flagged within a test."""
     return Settings(checks=replace(CheckParams(), rogue_min_run_s=100.0, rogue_hold_s=60.0))
 
 
@@ -2496,15 +4011,12 @@ async def rogue_house(home: Home, hass_storage: dict[str, Any], *, two: bool = F
         {"zones": {"z1": dict(KEEPING), "z2": {**KEEPING, "run_s": 2000.0, "asked_s": 1800.0}}},
     )
     home.vt()
-    home.add_boiler("off")
     home.add_zone("z1", on_percent=1.0)
     if two:
         home.add_zone("z2", on_percent=1.0)
+    home.link_all()
     runtime = await home.start(quick_checks())
-    home.link("z1")
-    if two:
-        home.link("z2")
-    await home.advance(SETTLED_S + 120)
+    await home.advance(RUN_S)
     assert view(runtime, "z1").rogue is True
     return runtime
 
@@ -2546,7 +4058,7 @@ async def test_a_reset_leaves_the_never_totals_and_the_other_zones_alone(
     assert zone_totals(runtime, "z2") == z2_before
     other = view(runtime, "z2")
     assert other.run_s == z2_before["run_s"]
-    assert other.rogue is True  # the other zone keeps its flag
+    assert other.rogue is True
 
 
 async def test_a_reset_evaluates_once_so_the_listeners_see_it_and_the_comparison_goes_on(
@@ -2574,29 +4086,26 @@ async def test_the_zone_asks_again_from_zero_after_a_reset_not_from_the_old_tota
     assert 0.0 < zone.run_s <= 120.0 + TICK.total_seconds()
     assert zone.asking_share is not None
     assert zone.asking_share <= 1.0
-    assert zone.run_s < KEEPING["run_s"]  # counted again from zero, not from the old totals
+    assert zone.run_s < KEEPING["run_s"]
 
 
 async def latched_house(home: Home, on_percent: float) -> FgdRuntime:
-    """z1 open and at the given demand, the default checks, run for a while past the start."""
+    """z1 open and at the given demand, the default checks, run for a while."""
     home.vt()
-    home.add_boiler("off")
     home.add_zone("z1", on_percent=on_percent)
-    runtime = await home.start()
     home.link("z1")
-    await home.advance(SETTLED_S + 120)
+    runtime = await home.start()
+    await home.advance(RUN_S)
     return runtime
 
 
 async def test_after_a_reset_a_zone_still_at_full_demand_counts_asking_time_at_once(
     home: Home,
 ) -> None:
-    """The latch is kept (G36's reset request: over 95 %): the next interval is asking time, so
-    the share is whole from the first tick, not zero until the demand is seen again."""
     runtime = await latched_house(home, 1.0)
     assert view(runtime, "z1").asking_share is not None
     assert runtime.reset_rogue("z1") is True
-    assert view(runtime, "z1").run_s == 0.0  # the totals restart from zero
+    assert view(runtime, "z1").run_s == 0.0
     await home.advance(60)
     totals = zone_totals(runtime, "z1")
     assert 0.0 < totals["run_s"] <= 60.0 + TICK.total_seconds()
@@ -2607,13 +4116,11 @@ async def test_after_a_reset_a_zone_still_at_full_demand_counts_asking_time_at_o
 async def test_after_a_reset_a_zone_latched_and_now_between_85_and_95_percent_asks_at_once(
     home: Home,
 ) -> None:
-    """The latch (set over 95 %, released under 85 %) is kept by the reset: a zone at 90 % that
-    was latched before it counts asking time at once, with its totals restarted from zero."""
     runtime = await latched_house(home, 1.0)
     home.fakes["z1"].on_percent = 0.9  # between the release and the start: the latch holds
     await home.advance(120)
     before = zone_totals(runtime, "z1")
-    assert before["asked_s"] > 0.0  # it asked while it was at full demand and after
+    assert before["asked_s"] > 0.0
     assert runtime.reset_rogue("z1") is True
     zone = view(runtime, "z1")
     assert (zone.run_s, zone.asking_share) == (0.0, None)
@@ -2627,8 +4134,6 @@ async def test_after_a_reset_a_zone_latched_and_now_between_85_and_95_percent_as
 async def test_after_a_reset_a_zone_that_was_never_latched_in_that_band_asks_nothing(
     home: Home,
 ) -> None:
-    """Negative: at 90 % from the start the latch was never set; the reset does not set it: the
-    zone runs and its asking time stays zero."""
     runtime = await latched_house(home, 0.9)
     assert zone_totals(runtime, "z1")["asked_s"] == 0.0
     assert runtime.reset_rogue("z1") is True
@@ -2657,7 +4162,6 @@ async def test_a_reset_writes_the_zeros_through_the_delayed_save_and_never_throu
         assert runtime.reset_rogue("z1") is True
         await home.advance(SAVE_DELAY_S + 60)
         written = hass_storage[STORE_KEY]["data"]["zones"]["z1"]
-        # written by the delayed save after the reset: the time since it, not the old totals
         assert written["run_s"] <= SAVE_DELAY_S + 60 + TICK.total_seconds()
         assert written["asked_s"] <= written["run_s"]
         assert written["run_s"] < KEEPING["run_s"]
@@ -2675,7 +4179,7 @@ async def test_a_reset_taken_before_the_last_save_is_in_the_stop_save(
     assert saved["asked_s"] == 0.0
 
 
-async def test_a_zone_that_is_not_counted_cannot_be_reset_and_nothing_changes(
+async def test_a_zone_that_is_not_known_cannot_be_reset_and_nothing_changes(
     home: Home, hass_storage: dict[str, Any], caplog: pytest.LogCaptureFixture
 ) -> None:
     runtime = await rogue_house(home, hass_storage)
@@ -2696,7 +4200,6 @@ async def test_a_zone_that_is_not_counted_cannot_be_reset_and_nothing_changes(
 async def test_a_wrong_unique_id_is_no_zone_and_resets_nothing(
     home: Home, hass_storage: dict[str, Any], unique_id: Any
 ) -> None:
-    """Negative: whatever the caller hands over, no zone's totals change and nothing is raised."""
     runtime = await rogue_house(home, hass_storage)
     totals = zone_totals(runtime, "z1")
     assert runtime.reset_rogue(unique_id) is False
@@ -2708,8 +4211,8 @@ async def test_a_zone_unticked_in_vt_cannot_be_reset(
     home: Home, hass_storage: dict[str, Any]
 ) -> None:
     runtime = await rogue_house(home, hass_storage, two=True)
-    entries = home.hass.config_entries.async_entries(VT_DOMAIN)
-    entry = next(e for e in entries if e.entry_id == "z2")
+    entry = home.hass.config_entries.async_get_entry("z2")
+    assert entry is not None
     home.hass.config_entries.async_update_entry(
         entry, data={**entry.data, "used_by_controls_central_boiler": False}
     )
@@ -2750,11 +4253,11 @@ async def test_a_reset_while_the_evaluation_fails_does_not_raise_into_the_caller
     home: Home, hass_storage: dict[str, Any]
 ) -> None:
     runtime = await rogue_house(home, hass_storage)
-    with patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom")):
+    with fail_evaluations():
         result = runtime.reset_rogue("z1")
-    assert result is True  # the zone had its totals; the failed evaluation is the runtime's
-    assert runtime.answer is Outcome.DEFER  # VT decides while the evaluation fails
-    await home.advance(60)  # the next evaluations succeed again
+    assert result is True
+    assert runtime.command is True  # the last answer stands while the evaluation fails
+    await home.advance(60)
     assert runtime.failed is False
 
 
@@ -2768,9 +4271,473 @@ async def test_a_reset_writes_nothing_to_vt(home: Home, hass_storage: dict[str, 
 
     home.hass.bus.async_listen(EVENT_CALL_SERVICE, record)
     states = {s.entity_id: (s.state, dict(s.attributes)) for s in home.hass.states.async_all()}
+    commands = list(home.boiler.commands)
     assert runtime.reset_rogue("z1") is True
     await home.hass.async_block_till_done()
     assert calls == []
     assert {
         s.entity_id: (s.state, dict(s.attributes)) for s in home.hass.states.async_all()
     } == states
+    assert home.boiler.commands == commands
+
+
+# --- step J1: VT's safety delay is the limit, the shared end, the demand rule, the wait ----------
+#
+# What each does to the boiler's call. The limits are set here, not read from the defaults, where a
+# number decides the outcome: the simulation may move them.
+
+SHORT_K = 0.1
+"""A shortfall under every start these tests set; a demand of 1.0 beside it asks."""
+
+
+def judged(**changes: Any) -> Settings:
+    """The settings of these tests: every start well above ``SHORT_K`` and every end under it."""
+    values: dict[str, Any] = {
+        "wait_on_k": 0.5,
+        "partial_on_k": 0.5,
+        "reached_k": 0.05,
+        "wait_s": 600.0,
+        "opening_s": 180.0,
+    }
+    values.update(changes)
+    return Settings(zone=replace(ZoneParams(), **values))
+
+
+@pytest.mark.parametrize(
+    ("minutes", "silent_min", "asks"),
+    [(180, 170, True), (180, 190, False), (10, 9, True), (10, 12, False), (1440, 600, True)],
+    ids=lambda v: str(v),
+)
+async def test_a_temperature_is_trusted_as_long_as_vt_says_and_no_longer(
+    home: Home, minutes: int, silent_min: int, asks: bool
+) -> None:
+    """VT's safety delay for the zone, uncut, is how long a silent sensor's last value counts: a
+    zone short of heat asks while it is fresh and, once the delay has run out, no longer."""
+    home.vt()
+    home.add_zone("z1")
+    home.infos(safety_delay_min=minutes)
+    home.link("z1")
+    runtime = await home.start(judged())
+    await home.advance(300)
+    assert runtime.command is True
+    home.silent.add("z1")
+    await home.advance(silent_min * 60 + (0 if asks else PERSIST_S + 60), step=60)
+    assert runtime.command is asks
+    assert (view(runtime, "z1").problem is Problem.STALE) is (not asks)
+
+
+@pytest.mark.parametrize("delay", [ABSENT, None, 0, -5, "60", True, math.nan, math.inf], ids=repr)
+async def test_a_zone_without_a_usable_safety_delay_is_trusted_by_the_plugins_own_limit(
+    home: Home, delay: Any
+) -> None:
+    """Negative: whatever VT gives wrongly, the limit is the plugin's own (fresh a little under it,
+    stale a little over) and the call follows; nothing is guessed from the wrong value."""
+    home.vt()
+    home.add_zone("z1")
+    infos = {k: v for k, v in home.fakes["z1"].entry_infos.items() if k != "safety_delay_min"}
+    if delay is not ABSENT:
+        infos["safety_delay_min"] = delay
+    home.fakes["z1"].entry_infos = infos
+    home.link("z1")
+    runtime = await home.start(judged())
+    await home.advance(300)
+    assert runtime.command is True
+    home.silent.add("z1")
+    await home.advance(NO_SAFETY_DELAY_S - 600, step=60)
+    assert runtime.command is True
+    assert view(runtime, "z1").reading.delay_missing is True
+    await home.advance(NO_SAFETY_DELAY_S, step=60)
+    assert runtime.command is False
+    assert view(runtime, "z1").problem is Problem.STALE
+
+
+async def test_a_zone_vt_gives_no_delay_leaves_the_house_able_to_decide(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1", on_percent=0.0, current_temperature=21.0)
+    home.add_zone("z2")
+    home.fakes["z2"].entry_infos = central_infos(delay=0)  # no safety delay at all
+    home.link_all()
+    runtime = await home.start(judged())
+    await home.advance(300)
+    assert view(runtime, "z1").reading.delay_missing is False
+    assert view(runtime, "z2").reading.delay_missing is True
+    assert runtime.command is True  # z2 asks: its limit is the plugin's own
+    assert runtime.failed is False
+
+
+async def test_a_vt_configuration_that_cannot_be_read_gives_no_delay_verdict_and_still_judges(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.fakes["z1"].entry_infos = RuntimeError("broken")
+    home.link("z1")
+    runtime = await home.start(judged())
+    await home.advance(300)
+    assert view(runtime, "z1").reading.delay_missing is None
+    assert runtime.command is True
+    assert runtime.failed is False
+
+
+async def test_the_demand_rule_off_a_full_demand_with_a_small_shortfall_asks_nothing(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone("z1", current_temperature=21.0 - SHORT_K)
+    home.link("z1")
+    runtime = await home.start(judged(demand_rule=False))
+    await home.advance(900)
+    assert runtime.command is False
+    assert view(runtime, "z1").result.request == 0.0
+    assert True not in home.boiler.commands
+
+
+async def test_the_same_zone_with_the_demand_rule_on_asks(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1", current_temperature=21.0 - SHORT_K)
+    home.link("z1")
+    runtime = await home.start(judged())
+    await home.advance(300)
+    assert runtime.command is True
+
+
+async def test_the_demand_rule_switched_off_in_a_held_request_ends_it_and_the_call(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone("z1", current_temperature=21.0 - SHORT_K)
+    home.link("z1")
+    runtime = await home.start(judged())
+    await home.advance(300)
+    assert runtime.command is True
+    runtime.apply_settings(judged(demand_rule=False))
+    await home.advance(120)
+    assert view(runtime, "z1").result.request == 0.0
+    assert runtime.command is False
+
+
+async def test_the_demand_rule_off_leaves_the_other_rules_calling(home: Home) -> None:
+    """A zone far below its setpoint still asks by the wait, whatever its demand."""
+    home.vt()
+    home.add_zone("z1", on_percent=0.0, current_temperature=20.0)
+    home.link("z1")
+    runtime = await home.start(judged(demand_rule=False, partial_shortfall=False))
+    await home.advance(1200)
+    assert runtime.command is True
+
+
+async def test_the_bounded_wait_asks_after_its_length_and_not_before(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1", on_percent=0.0, current_temperature=20.0)
+    home.link("z1")
+    runtime = await home.start(judged(partial_shortfall=False))
+    await home.advance(600 - 90)
+    assert runtime.command is False
+    await home.advance(PERSIST_S + 180)
+    assert runtime.command is True
+
+
+async def test_a_dip_of_two_minutes_in_the_shortfall_restarts_the_wait(home: Home) -> None:
+    home.vt()
+    z1 = home.add_zone("z1", on_percent=0.0, current_temperature=20.0)
+    home.link("z1")
+    runtime = await home.start(judged(partial_shortfall=False))
+    await home.advance(450)
+    z1.current_temperature = 21.0  # reached
+    await home.advance(PERSIST_S + 60)
+    z1.current_temperature = 20.0
+    await home.advance(300)
+    assert runtime.command is False  # the 450 s already waited do not count
+    await home.advance(600 + PERSIST_S)
+    assert runtime.command is True
+
+
+@pytest.mark.parametrize("reached", [0.0, 0.05, 0.1])
+async def test_a_regulators_request_is_kept_until_the_zone_is_within_the_shared_end(
+    home: Home, reached: float
+) -> None:
+    """The demand falls to nothing while the room is still short by more than the end: the vote is
+    kept; once the room is within the end (at the setpoint, for 0) it goes."""
+    home.vt()
+    z1 = home.add_zone("z1", current_temperature=21.0 - 0.6)
+    home.link("z1")
+    runtime = await home.start(judged(reached_k=reached, wait_s=3600.0))
+    await home.advance(300)
+    assert runtime.command is True
+    z1.on_percent = 0.0
+    z1.current_temperature = 21.0 - (reached + 0.05)  # just above the end
+    await home.advance(600)
+    assert runtime.command is True
+    z1.current_temperature = 21.0 - reached / 2.0  # under the end
+    await home.advance(PERSIST_S + 180)
+    assert runtime.command is False
+
+
+async def test_a_regulators_request_at_the_setpoint_is_kept_while_its_demand_is_high(
+    home: Home,
+) -> None:
+    home.vt()
+    z1 = home.add_zone("z1", current_temperature=21.0 - 0.6)
+    home.link("z1")
+    runtime = await home.start(judged(request_off=0.3, wait_s=3600.0))
+    await home.advance(300)
+    z1.current_temperature = 21.0
+    z1.on_percent = 0.5
+    await home.advance(900)
+    assert runtime.command is True
+    z1.on_percent = 0.0
+    await home.advance(PERSIST_S + 180)
+    assert runtime.command is False
+
+
+async def test_a_zone_switched_off_for_calling_does_not_call_alone_however_cold(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1", current_temperature=18.0)
+    home.link("z1")
+    settings = replace(judged(), joining=frozenset({"z1"}))
+    runtime = await home.start(settings)
+    await home.advance(900)
+    assert view(runtime, "z1").may_call is False
+    assert runtime.command is False
+    assert True not in home.boiler.commands
+
+
+@pytest.mark.parametrize(
+    ("on_s", "calls"), [(300, True), (60, False)], ids=["on-longer", "on-shorter"]
+)
+async def test_a_relay_zone_calls_only_if_it_stays_on_longer_than_the_opening_delay(
+    home: Home, on_s: int, calls: bool
+) -> None:
+    """A 30-minute cycle of a relay: its ON phase is the opening; shorter than the delay it never
+    counts, longer it does."""
+    home.vt()
+    z1 = home.add_zone("z1", active=False, cycle_min=30, current_temperature=19.0)
+    home.link("z1")
+    runtime = await home.start(judged())
+    await home.advance(120)
+    z1.is_device_active = True
+    await home.advance(on_s, step=30)
+    z1.is_device_active = False
+    await home.advance(30)
+    assert (True in home.boiler.commands) is calls
+    assert runtime.failed is False
+
+
+# --- what the heat sensor reads of the runtime (plan K §5) -------------------------------------
+
+
+async def test_the_runtimes_clock_and_vts_delay_are_public(home: Home) -> None:
+    runtime = home.make()
+    assert runtime.now() == home.clock.now
+    assert runtime.vt_delay_s is None  # nothing read yet
+    home.clock.advance(12.5)
+    assert runtime.now() == home.clock.now
+    await runtime.async_stop()
+
+
+async def test_a_clock_that_fails_gives_no_time_and_no_crash(home: Home) -> None:
+    def broken() -> float:
+        raise RuntimeError("no clock")
+
+    runtime = FgdRuntime(home.hass, home.entry, None, clock=broken)
+    assert runtime.now() is None
+    await runtime.async_stop()
+
+
+@pytest.mark.parametrize(
+    ("delay", "known"), [(0, 0.0), (60, 60.0), (ABSENT, None), ("x", None)], ids=str
+)
+async def test_vts_delay_is_what_the_last_evaluation_read(
+    home: Home, delay: Any, known: float | None
+) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.infos(**{DELAY_KEY: delay})
+    if delay is ABSENT:
+        for fake in home.fakes.values():
+            fake.entry_infos = central_infos(delay=ABSENT, safety_delay_min=SAFETY_DELAY_MIN)
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(60)
+    assert runtime.vt_delay_s == known
+
+
+async def test_a_listener_of_questions_gets_each_one_in_order_and_never_inline(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = home.make()
+    await runtime.async_start()
+    first: list[Any] = []
+    second: list[Any] = []
+    inside: list[bool] = []
+
+    def hear(into: list[Any]) -> Callable[[Any], None]:
+        def listener(ask: Any) -> None:
+            inside.append(bool(getattr(home.boiler, "_in_answer", False)))
+            into.append(ask)
+
+        return listener
+
+    assert runtime.async_add_ask_listener(hear(first)) is not None
+    assert runtime.async_add_ask_listener(hear(second)) is not None
+    runtime.start_decider()
+    await home.hass.async_block_till_done()
+    await home.advance(SETTLED_S)
+    await flip(home, runtime, False)
+    await flip(home, runtime, True)
+    await home.advance(SETTLED_S)
+    asked = asks_of(home)
+    assert len(asked) >= 3
+    assert [a.answer for a in first] == [a.answer for a in asked]  # every question, in order
+    assert [a.boiler_on for a in first] == [a.is_on for a in asked]
+    assert second == first
+    assert inside
+    assert not any(inside)  # never from inside VT's question
+    times = [a.at for a in first]
+    assert times == sorted(times)
+
+
+async def test_a_listener_is_scheduled_after_the_question_not_run_in_it(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1", **NO_ASK)
+    home.link("z1")
+    runtime = home.make()
+    await runtime.async_start()
+    runtime.start_decider()
+    await home.hass.async_block_till_done()
+    heard: list[Any] = []
+    assert runtime.async_add_ask_listener(heard.append) is not None
+    home.boiler.decide()  # VT asks, synchronously
+    assert heard == []  # the listener waits for the loop's next turn
+    await home.hass.async_block_till_done()
+    assert len(heard) == 1
+    assert heard[0].answer is False
+
+
+async def test_a_removed_listener_hears_nothing_more(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    heard: list[Any] = []
+    remove = runtime.async_add_ask_listener(heard.append)
+    assert remove is not None
+    home.boiler.decide()
+    await home.hass.async_block_till_done()
+    assert len(heard) == 1
+    remove()
+    remove()  # twice is harmless
+    home.boiler.decide()
+    await home.hass.async_block_till_done()
+    assert len(heard) == 1
+
+
+async def test_a_listener_removed_in_the_turn_of_a_question_is_told_nothing(home: Home) -> None:
+    """The question is scheduled for the listener; it is removed before the loop's next turn:
+    it hears nothing of that question, and another listener still does."""
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    gone: list[Any] = []
+    stays: list[Any] = []
+    remove = runtime.async_add_ask_listener(gone.append)
+    assert remove is not None
+    assert runtime.async_add_ask_listener(stays.append) is not None
+    home.boiler.decide()  # scheduled, not yet told
+    remove()
+    await home.hass.async_block_till_done()
+    assert gone == []
+    assert len(stays) == 1
+
+
+async def test_a_stopped_runtime_takes_no_listener_and_tells_none(home: Home) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    heard: list[Any] = []
+    assert runtime.async_add_ask_listener(heard.append) is not None
+    await runtime.async_stop()
+    runtime.async_add_ask_listener(heard.append)  # taken without a fault, never told
+    home.boiler.decide()
+    await home.hass.async_block_till_done()
+    assert heard == []
+
+
+async def test_a_question_that_is_in_flight_when_the_runtime_stops_is_not_told(
+    home: Home,
+) -> None:
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    heard: list[Any] = []
+    assert runtime.async_add_ask_listener(heard.append) is not None
+    home.boiler.decide()  # scheduled, not yet told
+    await runtime.async_stop()
+    await home.hass.async_block_till_done()
+    assert heard == []
+
+
+async def test_a_listener_that_raises_leaves_the_answer_and_the_other_listeners(
+    home: Home,
+) -> None:
+    """Negative: whatever a listener does, VT gets its answer, the runtime goes on and the next
+    question is told to the others."""
+    home.vt()
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    heard: list[Any] = []
+
+    def broken(_ask: Any) -> None:
+        raise RuntimeError("listener")
+
+    assert runtime.async_add_ask_listener(broken) is not None
+    assert runtime.async_add_ask_listener(heard.append) is not None
+    with loop_errors(home.hass):
+        home.boiler.decide()
+        await home.hass.async_block_till_done()
+        home.boiler.decide()
+        await home.hass.async_block_till_done()
+    assert len(heard) == 2
+    assert asks_of(home)[-1].answer is True
+    assert runtime.failed is False
+    assert runtime.command is True
+
+
+async def test_a_listener_changes_no_request_no_command_and_no_answer(home: Home) -> None:
+    """The same heating cycle twice, the second with listeners: VT is asked, answered and
+    commanded the same, and the plugin makes the same requests."""
+    runtime = await house(home, False, thresholds=False)
+    await home.advance(300)
+
+    async def cycle() -> dict[str, Any]:
+        base = (len(requests(home)), len(home.boiler.commands), len(home.boiler.trace))
+        base_asks = len(asks_of(home))
+        await flip(home, runtime, True)
+        await home.advance(600)
+        await flip(home, runtime, False)
+        await home.advance(600)
+        return {
+            "requests": len(requests(home)) - base[0],
+            "commands": home.boiler.commands[base[1] :],
+            "trace": home.boiler.trace[base[2] :],
+            "answers": [a.answer for a in asks_of(home)[base_asks:]],
+            "is_on": [a.is_on for a in asks_of(home)[base_asks:]],
+        }
+
+    without = await cycle()
+    heard: list[Any] = []
+    assert runtime.async_add_ask_listener(heard.append) is not None
+    assert runtime.async_add_ask_listener(lambda _ask: None) is not None
+    with_listeners = await cycle()
+    assert with_listeners == without
+    assert without["commands"] == [True, False]
+    assert len(heard) == len(with_listeners["answers"])
+    assert home.api is not None
+    assert home.api.requested_in_answer == 0

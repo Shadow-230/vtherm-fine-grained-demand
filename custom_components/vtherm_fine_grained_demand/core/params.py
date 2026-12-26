@@ -1,21 +1,23 @@
-"""The parameters of a zone, of the house, of the flags and of the zones' reading, with their
-cautious defaults and their checks.
+"""The parameters of a zone, of the house, of the flags and of the sensor "Heat unavailable", with
+their cautious defaults and their checks, and the zones' reading's one default
+(``NO_SAFETY_DELAY_S``).
 
-Each default names its basis: ASHRAE Guideline 36 or actuator makers where they speak, the
-simulator (P3) where the literature is silent. The reading's defaults stay drafts until the
-owner's test session (P6).
+Every default stands here only; whatever else needs one reads it from here. Each names its basis:
+ASHRAE Guideline 36 or actuator makers where they speak, the simulator (P3) or the plugin's own
+value where the literature is silent.
 
 Times are in seconds, temperatures in kelvin of difference, demand as a fraction 0–1, power in
 watts. Every limit is a pair — an "on" value and an "off" value — with a persistence where the
 plan gives one. A check names every field that is wrong; it never raises, whatever it is given.
 
 The boiler's run times — a minimum burn, a minimum rest, a delay before stopping, a starts
-budget — are not this plugin's: they are Smart Boiler's or the boiler's own.
+budget — are not this plugin's: they belong to the boiler or to what controls it.
 """
 
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, fields
 from typing import Final
 
@@ -27,35 +29,38 @@ class ZoneParams:
     weight: float = 1.0
     """0: never counts; 1: a normal zone; 2: may start the boiler alone. (ASHRAE G36 Addendum t:
     the importance multiplier, default 1.)"""
+    demand_rule: bool = True
+    """Whether the zone's demand by itself asks fully; off, the other rules alone ask. (On: ASHRAE
+    G36 Addendum h §5.6.8.4, a request on the valve.)"""
     request_on: float = 0.95
     """A zone asks fully once its demand reaches this. (ASHRAE G36 Addendum h §5.6.8.4: a valve
     over 95 %.)"""
     request_off: float = 0.10
-    """…and stops once its demand falls below this. (ASHRAE G36 Addendum h §5.6.8.4: until under
-    10 %.)"""
+    """…and stops once its demand is below this and the zone has reached its setpoint. (ASHRAE G36
+    Addendum h §5.6.8.4: until under 10 %; the setpoint is the plugin's own condition.)"""
     wait_on_k: float = 0.3
     """The bounded wait runs while the zone is this far below its setpoint. (The simulator, P3;
     the literature is silent.)"""
-    wait_off_k: float = 0.15
-    """A wait that has asked is released under this shortfall, held. (The simulator, P3.)"""
-    wait_s: float = 600.0
-    """The bounded wait's length: then the zone asks fully whatever its demand. (The simulator,
-    P3; the literature is silent.)"""
+    wait_s: float = 300.0
+    """The bounded wait's length: then the zone asks fully whatever its demand. (The plugin's own
+    value; the literature is silent.)"""
+    reached_k: float = 0.05
+    """A zone has reached its setpoint once it is short of it by less than this; 0: once it is
+    exactly at it, or above. The one end of every request; only the power criterion has its own.
+    (The plugin's own value, a draft until the simulator has run; the literature is silent.)"""
     lasting: bool = False
     """Whether a lasting demand asks partly (½). (Off: the simulator, P3 — on, it adds needless
     calls and burner starts.)"""
     lasting_on: float = 0.30
     """A partial request once the demand's mean over a window reaches this. (The simulator, P3.)"""
     lasting_off: float = 0.20
-    """…released once the window's mean falls below this. (The simulator, P3: lower, warm zones
-    with a valve ajar keep half requests.)"""
+    """…released once the window's mean is below this and the zone has reached its setpoint. (The
+    simulator, P3: lower, warm zones with a valve ajar keep half requests.)"""
     partial_shortfall: bool = True
     """Whether a moderate shortfall asks partly (½). (VT #2367's two-zone rule.)"""
     partial_on_k: float = 0.25
-    """A partial request once the zone is this far below its setpoint, held. (The simulator, P3;
-    VT #2367's two-zone rule as the structure.)"""
-    partial_off_k: float = 0.2
-    """…released once the shortfall stays below this, held. (The simulator, P3.)"""
+    """A partial request once the zone is this far below its setpoint, held; released once it has
+    reached its setpoint, held. (The simulator, P3; VT #2367's two-zone rule as the structure.)"""
     power_short_on_k: float = 0.1
     """The power criterion counts the zone once it is this far below setpoint. (VT #2345's
     0.1 °C.)"""
@@ -70,20 +75,18 @@ class ZoneParams:
     relay's ON phase (D11). (Thermal actuator makers: full stroke about 3 minutes; a zoning
     controller's maker delays the boiler 180 s.)"""
     level2_shortfall_k: float = 2.0
-    """Grade 2 once this far below setpoint for ``level_s``; information only. (ASHRAE G36
-    Addendum h §5.11.8.3: 2 °C.)"""
+    """Grade 2 once this far below setpoint for ``level_s``: the zone then asks fully without the
+    bounded wait. (ASHRAE G36 Addendum h §5.11.8.3 b: 2 °C, there for the supply air's reset, an
+    analogue.)"""
     level3_shortfall_k: float = 3.0
     """Grade 3 once this far below setpoint for ``level_s``; information only. (ASHRAE G36
     Addendum h §5.11.8.3: 3 °C.)"""
     level_s: float = 120.0
-    """How long a shortfall must hold before its grade is reported. (ASHRAE G36 Addendum h
-    §5.11.8.3: "for 2 minutes".)"""
+    """How long a shortfall must hold before its grade is reported, and before a very cold zone
+    asks. (ASHRAE G36 Addendum h §5.11.8.3: "for 2 minutes".)"""
     level_release_k: float = 0.3
     """A grade is released once the shortfall is this far below its threshold. (Own: G36 has no
     release margin; this one keeps the grade from flickering.)"""
-    settle_max_s: float = 3600.0
-    """The start-up gate: a zone is settled once known for one of its cycles, at least
-    ``persist_s``, at most this. (VT's own safety delay's default, 60 minutes.)"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,12 +106,8 @@ class HouseParams:
     """…off once it falls below this (at least 1 W), held. Both None: off. (Off by default, as VT
     ships it.)"""
     persist_s: float = 180.0
-    """How long the power criterion's change must hold; a defer's grace; and, after a defer, how
-    long the plugin judges before it answers again. (ASHRAE G36 Addendum y §5.21.2.3 a: requests
-    at or under the ignores "for 3 minutes", an analogue.)"""
-    start_delay_s: float = 0.0
-    """How long VT still decides after the gate is armed (a start or a fresh state), even when
-    every zone settles sooner. (Own: the gate already waits for every zone to settle.)"""
+    """How long the power criterion's change must hold. (ASHRAE G36 Addendum y §5.21.2.3 a:
+    requests at or under the ignores "for 3 minutes", an analogue.)"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,17 +137,22 @@ class CheckParams:
 
 
 @dataclass(frozen=True, slots=True)
-class ReadingParams:
-    """When a zone's temperature is too old to trust. Every default is a draft until the owner's
-    test session (P6)."""
+class HeatParams:
+    """The sensor "Heat unavailable". It changes no decision."""
 
-    stale_cycles: float = 2.0
-    """Without VT's safety delay, a zone is stale after this many of its cycles (at least
-    ``stale_default_s``). Draft."""
-    stale_default_s: float = 3600.0
-    """Without VT's safety delay or a cycle, a zone is stale after this long. Draft."""
-    stale_max_s: float = 7200.0
-    """A zone's temperature is never trusted longer than this. Draft."""
+    overrun_s: float = 300.0
+    """How long the water still heats after the boiler is switched off. (Own: the owner's rule; the
+    literature gives the overrun as a function, not a figure.) Draft."""
+    pump_entity_id: str | None = None
+    """The entity that is on while the boiler's pump runs; None: the overrun alone counts."""
+
+
+PUMP_DOMAINS: Final = ("binary_sensor", "input_boolean", "switch")
+"""The kinds of entity the pump may be: those that are on or off."""
+
+NO_SAFETY_DELAY_S: Final = 3600.0
+"""How old a zone's temperature may be where VT has no usable safety delay for it, and how far in
+the future its timestamp may lie at most. Not a setting. (VT's own default of that delay.)"""
 
 
 _ZONE_RANGES: dict[str, tuple[float, float]] = {
@@ -156,12 +160,11 @@ _ZONE_RANGES: dict[str, tuple[float, float]] = {
     "request_on": (0.5, 1.0),
     "request_off": (0.0, 0.5),
     "wait_on_k": (0.2, 2.0),
-    "wait_off_k": (0.0, 2.0),
     "wait_s": (300.0, 3600.0),
+    "reached_k": (0.0, 0.5),
     "lasting_on": (0.05, 0.9),
     "lasting_off": (0.0, 0.5),
     "partial_on_k": (0.1, 2.0),
-    "partial_off_k": (0.0, 2.0),
     "power_short_on_k": (0.0, 2.0),
     "power_short_off_k": (-0.5, 2.0),
     "persist_s": (0.0, 1800.0),
@@ -170,24 +173,23 @@ _ZONE_RANGES: dict[str, tuple[float, float]] = {
     "level3_shortfall_k": (0.2, 5.0),
     "level_s": (0.0, 3600.0),
     "level_release_k": (0.0, 2.0),
-    "settle_max_s": (0.0, 7200.0),
 }
-_ZONE_FLAGS = ("lasting", "partial_shortfall")
+_ZONE_FLAGS = ("demand_rule", "lasting", "partial_shortfall")
 
 _ZONE_PAIRS = (
     ("request_on", "request_off"),
-    ("wait_on_k", "wait_off_k"),
+    ("wait_on_k", "reached_k"),
     ("lasting_on", "lasting_off"),
-    ("partial_on_k", "partial_off_k"),
+    ("partial_on_k", "reached_k"),
     ("power_short_on_k", "power_short_off_k"),
 )
-"""Each (on, off) pair: the "off" field is wrong when it is not below the "on" one."""
+"""Each (on, off) pair: the "off" field is wrong when it is not below the "on" one. ``reached_k``
+ends every rule on the shortfall, so it stands under each of their starts."""
 
 _HOUSE_RANGES: dict[str, tuple[float, float]] = {
     "call_on": (1.0, 6.0),
     "call_off": (0.0, 5.5),
     "persist_s": (0.0, 1800.0),
-    "start_delay_s": (0.0, 3600.0),
 }
 
 _CHECK_RANGES: dict[str, tuple[float, float]] = {
@@ -200,11 +202,10 @@ _CHECK_RANGES: dict[str, tuple[float, float]] = {
     "never_s": (600.0, 86400.0),
 }
 
-_READING_RANGES: dict[str, tuple[float, float]] = {
-    "stale_cycles": (1.0, 10.0),
-    "stale_default_s": (300.0, 7200.0),
-    "stale_max_s": (600.0, 86400.0),
-}
+_HEAT_RANGES: dict[str, tuple[float, float]] = {"overrun_s": (0.0, 3600.0)}
+
+_PUMP_ENTITY: Final = re.compile(rf"(?:{'|'.join(PUMP_DOMAINS)})\.[a-z0-9]+(?:_[a-z0-9]+)*")
+"""An entity id of ``PUMP_DOMAINS``: no leading, trailing or double underscore in its name."""
 
 POWER_RANGE_W: Final = (1.0, 1e6)
 """The power criterion's valid values, start and stop, in watts."""
@@ -212,19 +213,19 @@ POWER_RANGE_W: Final = (1.0, 1e6)
 _POWER_FIELDS: Final = ("power_on_w", "power_off_w")
 
 
-def field_range(
-    owner: type[ZoneParams] | type[HouseParams] | type[CheckParams] | type[ReadingParams],
-    name: str,
-) -> tuple[float, float] | None:
+type _Owner = type[ZoneParams] | type[HouseParams] | type[CheckParams] | type[HeatParams]
+
+
+def field_range(owner: _Owner, name: str) -> tuple[float, float] | None:
     """The closed range the check applies to a numeric field; ``POWER_RANGE_W`` for the power
-    pair; None for a flag or an unknown name."""
+    pair; None for a flag, the pump's entity or an unknown name."""
     if owner is HouseParams and name in _POWER_FIELDS:
         return POWER_RANGE_W
     ranges: dict[type[object], dict[str, tuple[float, float]]] = {
         ZoneParams: _ZONE_RANGES,
         HouseParams: _HOUSE_RANGES,
         CheckParams: _CHECK_RANGES,
-        ReadingParams: _READING_RANGES,
+        HeatParams: _HEAT_RANGES,
     }
     return ranges.get(owner, {}).get(name)
 
@@ -303,22 +304,25 @@ def check_errors(params: CheckParams) -> list[str]:
     return _ordered(errors, CheckParams)
 
 
-def reading_errors(params: ReadingParams) -> list[str]:
+def pump_entity_ok(value: object) -> bool:
+    """Whether ``value`` is the id of an entity the pump may be (by its form: whether it is there
+    is not checked)."""
+    return isinstance(value, str) and _PUMP_ENTITY.fullmatch(value) is not None
+
+
+def heat_errors(params: HeatParams) -> list[str]:
     """The fields of ``params`` that are wrong, in their order; empty when all are right."""
-    good = {
-        name: _within(getattr(params, name), *limits) for name, limits in _READING_RANGES.items()
-    }
-    errors = [name for name, value in good.items() if value is None]
-    default, maximum = good["stale_default_s"], good["stale_max_s"]
-    if default is not None and maximum is not None and default > maximum:
-        errors.append("stale_default_s")
-    return _ordered(errors, ReadingParams)
+    errors = [
+        name
+        for name, limits in _HEAT_RANGES.items()
+        if _within(getattr(params, name), *limits) is None
+    ]
+    if params.pump_entity_id is not None and not pump_entity_ok(params.pump_entity_id):
+        errors.append("pump_entity_id")
+    return _ordered(errors, HeatParams)
 
 
-def _ordered(
-    errors: list[str],
-    owner: type[ZoneParams] | type[HouseParams] | type[CheckParams] | type[ReadingParams],
-) -> list[str]:
+def _ordered(errors: list[str], owner: _Owner) -> list[str]:
     """Each field once, in the order ``owner`` lists them (``persist_s`` is in both classes)."""
     order = [field.name for field in fields(owner)]
     return sorted(set(errors), key=order.index)

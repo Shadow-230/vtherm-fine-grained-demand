@@ -2,17 +2,18 @@
 
 - **Weight 0:** its requests never count. The fix is to untick the zone in VT's central boiler.
 - **No rule:** running for ``never_s`` with no rule able to ask — its demand under
-  ``request_on``, its shortfall unknown (so neither the bounded wait nor the moderate shortfall
-  can run), and no lasting demand possible (``lasting`` off, the cycle unreadable, or the demand
-  under ``lasting_on``). The core's bounded wait cannot be switched off and runs on any known
-  shortfall, so in practice this is "the temperature or setpoint unknown for ``never_s``, with a
-  low demand".
+  ``request_on``, or ``demand_rule`` off whatever the demand, its shortfall unknown (so neither the
+  bounded wait nor the moderate shortfall can run), and no lasting demand possible (``lasting``
+  off, the cycle unreadable, or the demand under ``lasting_on``). The core's bounded wait cannot be
+  switched off and runs on any known shortfall, so in practice this is "the temperature or setpoint
+  unknown for ``never_s``, with a low demand or without the demand's rule".
 - **Never open:** asking for ``never_s`` of asking time without being open long enough — a valve
   held under its threshold, a relay's ON phase too short for the opening delay. Two things start
   the count again: the zone counted open for ``opening_s`` without a break (so about twice the
   opening delay after its emitter turned on; a shorter spell neither adds nor resets), or the zone
-  running with a known shortfall under ``partial_off_k`` for ``persist_s`` without a break — a
-  warm zone needs no repair, but one warm reading does not make it warm.
+  running with a known shortfall under ``WARM_K`` for ``persist_s`` without a break — a warm zone
+  needs no repair, even one that still asks until it reaches its setpoint, but one warm reading
+  does not make it warm.
 
 Times are integrated between observations as in ``rogue`` (an interval over ``GAP_S`` or a clock
 gone back is not counted, and breaks a spell of being open or warm). ``never_s`` is
@@ -25,10 +26,15 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Final
 
 from .params import CheckParams, ZoneParams, check_errors, zone_errors
 from .rogue import GAP_S
 from .zone import ZoneInput, ZoneResult, cycle_of, demand_of
+
+WARM_K: Final = 0.2
+"""A zone short of its setpoint by less than this is warm for this check. (Own: the literature is
+silent.) No request begins or ends by it."""
 
 
 class NeverCall(StrEnum):
@@ -58,7 +64,7 @@ class NeverState:
     observation did not find the zone open."""
     warm_since: float | None = None
     """The first observation of the current unbroken spell of running with a known shortfall under
-    ``partial_off_k``; None when the last observation did not find the zone so."""
+    ``WARM_K``; None when the last observation did not find the zone so."""
 
 
 def _finite(value: object) -> float | None:
@@ -108,7 +114,7 @@ def observe_never(
         and demand >= params.lasting_on
     )
     can_ask = (
-        (demand is not None and demand >= params.request_on)
+        (params.demand_rule and demand is not None and demand >= params.request_on)
         or _finite(result.shortfall) is not None
         or lasting_possible
         or asking
@@ -119,7 +125,7 @@ def observe_never(
     opened_since = _spell(state.opened_since, state.last, result.open is True, clock)
     open_enough = opened_since is not None and clock - opened_since >= params.opening_s
     shortfall = _finite(result.shortfall)
-    warm = running and shortfall is not None and shortfall < params.partial_off_k
+    warm = running and shortfall is not None and shortfall < WARM_K
     warm_since = _spell(state.warm_since, state.last, warm, clock)
     warm_enough = warm_since is not None and clock - warm_since >= params.persist_s
     if open_enough or warm_enough:

@@ -1,0 +1,272 @@
+{
+  "dashboard": {
+    "loading": "Loading…",
+    "not_running": "The plugin is not running",
+    "unreadable": "Cannot be read now; trying again",
+    "rule_unknown": "A rule this page does not know",
+    "problem_unknown": "A problem this page does not know",
+    "repair_unknown": "A problem is reported; see Repairs",
+    "house": {
+      "title": "Fine-Grained Demand: what the zones ask",
+      "head": {
+        "heat": "Heat needed",
+        "no_heat": "No heat needed",
+        "not_called": "The boiler is not called",
+        "defer": "No answer now"
+      },
+      "why": {
+        "requests": "Zones ask for heat",
+        "held": "Zones still ask for some heat",
+        "power": "The open zones together take enough heat",
+        "no_requests": "No zone asks for heat",
+        "too_little": "What the zones ask for is too little to start the boiler",
+        "none_readable_asks": "No zone that can be read asks for heat",
+        "no_opening": "Zones ask, but none that may call the boiler is open, or not long enough yet",
+        "too_weak": "Zones ask, but too weakly to call the boiler",
+        "only_joining": "Only zones that may not call the boiler alone now ask",
+        "opening_unknown": "Zones ask, but it is not known whether they are open",
+        "no_zone_data": "No zone can be read",
+        "no_zone": "No zone to ask. Tick the zones that heat from the boiler in Versatile Thermostat",
+        "last_failed": "The last answer; the newest check failed",
+        "last_blind": "The last answer; Versatile Thermostat cannot be read now",
+        "defer_failed": "The check failed",
+        "defer_blind": "Versatile Thermostat cannot be read",
+        "defer_bad_params": "The settings cannot be used",
+        "defer_no_clock": "The clock cannot be used",
+        "defer_other": "The plugin waits until it can judge again",
+        "unknown": "The reason is not known to this page"
+      },
+      "control": {
+        "active": "Versatile Thermostat follows this plugin. Its own counts and thresholds are only the backup",
+        "waiting": "Versatile Thermostat is not asking this plugin now",
+        "unsupported": "This answer is not used: Versatile Thermostat's thresholds decide. Update Versatile Thermostat, or see Repairs",
+        "taken": "This answer is not used: another plugin decides",
+        "not_configured": "This answer is not used: the central boiler is not set up in Versatile Thermostat",
+        "unknown": "This page does not know how Versatile Thermostat treats this answer"
+      },
+      "boiler": {
+        "on": "The boiler is on",
+        "off": "The boiler is off",
+        "unknown": "The boiler's state is not known",
+        "not_ready": "Versatile Thermostat says the boiler is not ready",
+        "starts_in": "Starts in up to {n} s"
+      },
+      "limits": {
+        "requests": "Zones' votes: {requests}. The boiler starts from {call_on} and heats while there are more than {call_off}",
+        "power": "Power asked: {power} W. The boiler starts at {on} W and stops below {off} W",
+        "weights": "A cold zone has one vote, a slightly cold one half"
+      },
+      "vt_limits": {
+        "head": "Versatile Thermostat's own thresholds decide now",
+        "devices": "active devices {count}, threshold {n}",
+        "power": "power {p}, threshold {m}"
+      },
+      "vt_callers": {
+        "heating": "Heating now: {names}",
+        "none": "No thermostat is heating now"
+      },
+      "zones": {
+        "counted": "Zones that count: {n} of {m}",
+        "closed": "Not counted, because closed",
+        "opening": "Not counted yet, because their valve has just opened",
+        "opening_unknown": "Not counted, because it is not known whether they are open",
+        "joining": "Ask, but may not call the boiler alone now",
+        "unreadable": "Cannot be read",
+        "not_checked": "Zones not checked now",
+        "power_only": "The power of its heating counts",
+        "below": "{lack} below",
+        "at_setpoint": "at its setpoint"
+      }
+    },
+    "zone": {
+      "title": "Fine-Grained Demand: does this zone ask for heat?",
+      "failed": "Not known now: the last check failed",
+      "unknown": "Not known now",
+      "off": "No: the zone is off",
+      "window_open": "No: its window is open",
+      "skipped": "No: the zone is off or its window is open",
+      "closed_asks": "It asks, but does not count: it is closed",
+      "unknown_asks": "It asks, but does not count: it is not known whether it is open",
+      "opening_asks": "Asks, its valve has just opened: counts after a short delay",
+      "role_unknown": "This page does not know how this zone counts",
+      "joins": "Asks, but may not call the boiler alone now: counts once an open zone that may call asks too",
+      "joins_none": "Does not ask; may not call the boiler alone now",
+      "closed_power": "It would count by the power of its heating, but it is closed",
+      "unknown_power": "It would count by the power of its heating, but it is not known whether it is open",
+      "full": "Yes, it asks for heat",
+      "partial_heat": "Partly: it helps keep the heat on",
+      "partial_other": "Partly: its request alone is usually not enough",
+      "power_only": "It does not ask, but the power of its heating counts",
+      "waiting": "Not yet: cooler than its setpoint for {n} min",
+      "not_enough": "Not enough to ask",
+      "not_enough_both": "Not enough to ask: close to its setpoint, and its demand is not high",
+      "not_enough_close": "Not enough to ask: close to its setpoint",
+      "not_enough_demand": "Not enough to ask: its demand is not high",
+      "others": "No: Versatile Thermostat's central boiler does not count this thermostat. Tick it there if it heats from the boiler",
+      "neither": "Not known yet",
+      "cooler": "Cooler than its setpoint for {n} min",
+      "double": "This zone counts double",
+      "note": "The plugin does not decide about the boiler now; see the Overview",
+      "demand": "Demand: {demand} (asks from {demand_on}, until below {demand_off})",
+      "demand_no_rule": "Demand: {demand} (the plugin does not react to it now: switched off in the settings)",
+      "below": "{lack} below its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting; helps from {partial_on})",
+      "below_no_partial": "{lack} below its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting)",
+      "at_setpoint": "At its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting; helps from {partial_on})",
+      "at_setpoint_no_partial": "At its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting)"
+    },
+    "tile": {
+      "title": "Zones",
+      "none": "No Versatile Thermostat thermostat found",
+      "thermostats": {
+        "one": "{count} thermostat",
+        "few": "{count} thermostats",
+        "many": "{count} thermostats",
+        "other": "{count} thermostats"
+      },
+      "head": "{total}, heating: {heating}",
+      "state": {
+        "full": "Full vote",
+        "half": "Half vote",
+        "none": "No vote",
+        "unknown": "Not known",
+        "heating": "Heating",
+        "idle": "Not heating",
+        "off": "Off",
+        "unavailable": "Unavailable"
+      },
+      "count_item": "{label}: {n}",
+      "bar": "Thermostats by state: {parts}",
+      "total": "Together {requests} votes, the boiler starts from {call_on}",
+      "not_running": "The plugin is not running, Versatile Thermostat decides. The counts are from Home Assistant",
+      "unreadable": "The plugin's answer cannot be read now; the counts are from Home Assistant",
+      "defer": "The plugin gives no answer now, Versatile Thermostat decides. The counts are from Home Assistant",
+      "not_used": "The boiler does not use these votes now; the plugin's other tile says why",
+      "alerts": "Alerts",
+      "alert_open": "Open this thermostat",
+      "alert": {
+        "safety_detected": "safety mode",
+        "heating_failure": "heating failure",
+        "cooling_failure": "cooling failure",
+        "underlying_unavailable": "equipment unavailable",
+        "overpowering_detected": "too much power drawn",
+        "not_ready": "thermostat not ready",
+        "inhibition": "control withdrawn by a plugin"
+      }
+    },
+    "zones": {
+      "note": {
+        "waiting": "Versatile Thermostat has not asked the plugin yet, so these votes do not decide"
+      }
+    },
+    "tab": {
+      "title": "Fine-Grained Demand",
+      "overview": "Overview",
+      "settings": "Settings"
+    },
+    "overview": {
+      "now": "Now",
+      "votes": "Votes of the zones",
+      "day": "The last 24 hours",
+      "zones": "Zones",
+      "repairs": "Problems the plugin reports",
+      "no_zones": "No zone to show",
+      "gauge": {
+        "start": "the boiler starts from {n}",
+        "start_unknown": "the start limit is not known",
+        "aria": "Votes: {votes}. The boiler starts from {start}.",
+        "aria_unknown": "The votes are not known now.",
+        "aria_unused": "Votes: {votes}. {why}",
+        "none": "No votes to show now."
+      }
+    },
+    "chart": {
+      "empty": "The chart fills with time: nothing has been recorded yet.",
+      "unreadable": "The record of the last 24 hours cannot be read now; trying again.",
+      "no_record": "No record to show.",
+      "failed": "The record could not be refreshed; this is how it was at {time}.",
+      "now": "now",
+      "hint": "Tap the chart to read a moment in words, or focus it and use the arrow keys.",
+      "slider": "Chart of the last 24 hours",
+      "votes_title": "Votes and the boiler's start limit",
+      "votes_aria": "Votes over the last 24 hours, with the start limit as it was then. The rows below say what each zone and the boiler's call did.",
+      "call_row": "Boiler call (the plugin's call, not the flame)",
+      "power_title": "Power the zones ask for",
+      "power_aria": "Power over the last 24 hours. The boiler starts at {on} W and stops below {off} W.",
+      "power_on": "Starts at {n} W",
+      "power_off": "Stops below {n} W",
+      "legend": {
+        "title": "Legend",
+        "votes": "Votes",
+        "limit_on": "The boiler starts from (the limit as it was then)",
+        "limit_off": "The boiler heats while there are more (the limit as it was then)",
+        "full": "Has a vote",
+        "half": "Half a vote",
+        "uncounted": "Asks, but does not count",
+        "none": "Does not ask",
+        "nodata": "No data",
+        "vt": "Versatile Thermostat or another plugin decided"
+      },
+      "state": {
+        "none": "does not ask",
+        "half": "half a vote",
+        "half_uncounted": "asks for half a vote, does not count",
+        "full": "has a vote",
+        "full_uncounted": "asks, does not count",
+        "unknown": "no data",
+        "nodata": "no data"
+      },
+      "call": {
+        "heat": "the plugin calls the boiler",
+        "idle": "the plugin does not call the boiler",
+        "vt": "Versatile Thermostat or another plugin decided",
+        "nodata": "no data"
+      },
+      "duration": {
+        "less": "under a minute",
+        "minutes": "{m} min",
+        "hours": "{h} h",
+        "both": "{h} h {m} min"
+      },
+      "readout": {
+        "votes": "Votes {votes}; the boiler starts from {on} and heats while there are more than {off} ({range})",
+        "votes_unknown": "Votes: no data ({range})",
+        "zone": "{state} ({range})",
+        "call": "Boiler call: {state} ({range})",
+        "power": "Power {power} W ({range})",
+        "power_unknown": "Power: no data ({range})"
+      }
+    },
+    "settings": {
+      "advanced": "Show advanced settings",
+      "unauthorized": "Only administrators can change these settings.",
+      "unreadable": "The settings cannot be read now.",
+      "retry": "Try again",
+      "save": "Save",
+      "saving": "Saving…",
+      "undo": "Undo",
+      "unsaved": "Unsaved changes are lost when you leave this page.",
+      "saved": "Saved.",
+      "page_refused": "Nothing was saved. Fix the marked settings and save again.",
+      "page_error": "Nothing was saved: this page could not be saved. Try again.",
+      "save_failed": "The settings could not be saved. Nothing was marked as saved; try again.",
+      "reread_failed": "The settings could not be read again. What you see is as it was.",
+      "not_a_number": "This is not a number. Write digits, with a comma or a point for the decimals.",
+      "ambiguous": "Write this without a thousands mark: 1500, or 1.5",
+      "empty": "Enter a value.",
+      "optional": "optional",
+      "read_only": "This setting cannot be changed here. Change it in the plugin's options in Home Assistant.",
+      "empty_value": "empty",
+      "on": "on",
+      "off": "off",
+      "changed": "The settings were changed elsewhere in the meantime. Nothing was saved. They have been read again, so enter your changes again.",
+      "bad_page": "This page of settings is no longer offered. The settings have been read again.",
+      "lost": "What you had typed and not saved:",
+      "lost_item": "{page}: {name}: {value}",
+      "hidden": "Values you typed in settings that are hidden now are kept until you leave this page. They are saved only if you show the advanced settings again and save:",
+      "restore_title": "Undo your changes in the advanced settings?",
+      "restore_text": "Saving this page now sets the advanced settings back to their defaults. It cannot be undone.",
+      "restore_confirm": "Restore defaults",
+      "restore_cancel": "Do not restore"
+    }
+  }
+}

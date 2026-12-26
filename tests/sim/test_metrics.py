@@ -305,12 +305,18 @@ def _served(
     return _zone(metrics, zone), metrics
 
 
+DEFAULTS = ZoneParams()
+MARGIN_STEPS = round((DEFAULTS.wait_s + DEFAULTS.persist_s + 60.0) / STEP)
+"""The served margin of a zone, in steps: the defaults' wait and persistence plus 60 s, read from
+the defaults themselves (they move after a simulation; ``test_params.py`` pins them)."""
+RELAY_MARGIN_STEPS = MARGIN_STEPS + 60  # a relay zone adds its cycle (600 s)
+
+
 @pytest.mark.parametrize(
     ("zone", "margin_steps"),
     [
-        # (a) the margin follows the defaults (D-35): they were 1200 + 300 + 60 s = 1560 s (156)
-        ("a", 78),  # wait_s 600 + persist_s 120 + 60 s = 780 s
-        ("s", 138),  # a relay zone adds its cycle (600 s): 1380 s
+        ("a", MARGIN_STEPS),
+        ("s", RELAY_MARGIN_STEPS),
     ],
 )
 def test_served_at_the_margin_and_not_one_step_later(house: House, zone: str, margin_steps: int):
@@ -348,7 +354,7 @@ def test_a_call_with_the_zone_shut_or_an_open_zone_without_a_call_does_not_serve
 
 
 def test_an_episode_over_before_the_margin_counts_as_served(house: House):
-    series = quiet(Series(house)).add(50, short={"a": 1.0})  # 500 s, never called
+    series = quiet(Series(house)).add(MARGIN_STEPS - 5, short={"a": 1.0})  # 50 s under the margin
     zone = _zone(quiet(series).result(), "a")
     assert zone.episodes == 1
     assert zone.served == 1
@@ -895,16 +901,19 @@ def test_heat_into_a_zone_above_its_setpoint_plus_a_tenth_is_warm_heat(
 
 def test_defer_time_is_summed_by_reason(house: House):
     series = quiet(Series(house))
-    series.add(10, source="vt", defer_reason="starting")
-    series.add(5, source="vt", defer_reason="vt_unknown")
+    # the reasons the simulator gives now: the plugin blind (VT's thresholds decide), and the
+    # core's own two (wrong parameters, no clock); the start-up gate's reasons are gone
+    series.add(10, source="vt", defer_reason="blind")
+    series.add(5, source="vt", defer_reason="bad_params")
     series.add(10)
-    series.add(3, source="vt", defer_reason="resuming")
-    series.add(4, source="vt", defer_reason="starting")
+    series.add(3, source="vt", defer_reason="no_clock")
+    series.add(4, source="vt", defer_reason="blind")
     defers = quiet(series).result().defer_s
-    assert defers["starting"] == 140.0
-    assert defers["vt_unknown"] == 50.0
-    assert defers["resuming"] == 30.0
+    assert defers["blind"] == 140.0
+    assert defers["bad_params"] == 50.0
+    assert defers["no_clock"] == 30.0
     assert sum(defers.values()) == 220.0  # the steps with no reason are not defers
+    assert not {"starting", "resuming", "vt_unknown"} & set(defers)
 
 
 def test_a_run_with_no_defer_has_none_to_report(house: House):

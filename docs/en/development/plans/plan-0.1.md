@@ -1,10 +1,11 @@
 # Plan 0.1 — VTherm Fine-Grained Demand
 
-The first version: the skeleton, the pure logic, the simulator, Home Assistant, the docs, a beta
-that observes only, and control once VT releases its extension point. 🔒 marks a stop for the
+The first version: the skeleton, the pure logic, the simulator, Home Assistant, the docs, control
+through VT's extension point, and the tiles in the VTherm Dashboard. 🔒 marks a stop for the
 owner; ✅ a finished step. Revised 2026-12-17 (below): the behaviour defined first, the base of
 0.1 narrowed to a good boiler call, the steps after P2 rewritten, the work built by sub-agents in
-roles.
+roles. Revised 2026-12-25 (below): no observing; control built now, merged once VT releases its
+extension point.
 
 Source: the owner's reference of 2026-12-14 (private) and his answers of the same
 day. The decision logic and its parameters are drafted in the git-ignored `research/`
@@ -40,6 +41,25 @@ their values is published before they are built.
 | — | Building | by sub-agents in roles (`CLAUDE.md`), at most two at once |
 | — | The 🔒 stops of P2a–P5 | the owner, 2026-12-17: "zatwierdzam plan, wykonaj pełny plan, zaraportuj, gdy wersja 0.1 będzie gotowa" — taken on Claude's recommendation, each recorded in its step; the stops that need the owner remain (his test session, tags, the upstream releases) |
 
+## Decisions (the owner, 2026-12-25)
+
+They win over what the plan says elsewhere.
+
+| # | Question | Decision |
+|---|---|---|
+| D-1 | The answer to VT | a working plugin always answers heat or no heat; a zone it cannot judge does not ask |
+| D-2 | After a restart | only fresh readings; a valve open at the first reading counts at once, later ones after their delay; one extra start accepted |
+| D-3 | VT's thresholds | they decide only while the plugin does not work; both off is a repair whose button, once confirmed, sets the number of active devices to one; a threshold in use is never touched |
+| D-4 | Data | through VT's API alone, the thresholds excepted |
+| D-5 | Holding back a boiler's start | not the plugin's: a separate matter |
+| D-6 | When | control built now and kept in `qas` (the owner, 2026-12-26; until then it waited on its own branch); released only after a VT release holds the extension point |
+| D-7 | Observing (O2, O3, the mode in General) | **withdrawn**: the plugin decides as soon as it is set up; with a VT that cannot ask, VT's thresholds decide and a repair says so |
+| — | The VTherm Dashboard | in 0.1: two tiles, for the house and for a thermostat, in place of VT's three boiler tiles while the plugin is set up |
+| — | A very cold zone | 2 °C short for 2 minutes asks without the wait |
+| — | A switch per zone, "may call the boiler" | in 0.1: off, the zone never calls the boiler alone, however cold; it counts beside an open zone that may call |
+| — | Zone groups | not in 0.1: the guide describes a Home Assistant group of the switches |
+| — | GitHub | branches, rulesets, workflows and release set up; `dev` is gone |
+
 ## Goals and criteria (O6)
 
 - Every zone that needs heat gets it, and the boiler is called only when a zone really takes heat.
@@ -55,14 +75,13 @@ their values is published before they are built.
 
 ## Architecture
 
-### Through VT's extension point (being built upstream, not released)
+### Through VT's extension point (merged upstream, in no VT release up to 13.0.2)
 
 - The plugin registers as the central boiler's decider (one at a time). At every central-boiler
-  decision VT asks it: on, off, or "VT decides" (`None`), passing its own threshold result; the
-  answer is instant, from memory, without I/O.
-- The plugin can ask VT to decide again when its own state changes (a wait that ends, start-up
-  settling).
-- No plugin, an error, or no answer in time → VT's thresholds, the safety net the installer sets
+  decision VT asks it: heat or no heat; "VT decides" (`None`) only where the plugin has no answer it
+  can trust. The answer is instant, from memory, without I/O.
+- The plugin asks VT to decide again when its own answer changes.
+- No plugin, an error, or no trusted answer → VT's thresholds, the safety net the installer sets
   (non-zero). VT keeps the commands, the activation delay, the keep-alive, its on/off state and
   event — Auto-TPI, VT's boiler sensor and every automation work unchanged.
 - The exact names come from the upstream pull requests: the plugin's VT boundary is one module
@@ -72,13 +91,10 @@ their values is published before they are built.
 ### The plugin's side
 
 - The zones are read only through `vtherm_api` (a feature manager, one module: `zones.py`).
-- VT's own boiler state is found, not asked: VT creates its central boiler sensor with a fixed
-  unique id (`central_boiler_state`, VT 12.1.1 `binary_sensor.py`); a repair asks the user only if
-  it is missing (amends O2, 2026-12-17).
-- Its own hard limits: VT stopped or its central mode off, a zone off or its window open, data
-  stale or unknown — never "on" against them.
-- It checks what VT did: VT's boiler state against its own answer, after VT's activation delay
-  and a margin; a difference raises a repair issue.
+- Its own hard limits: a zone off or its window open, data stale or unknown — never "on" against
+  them.
+- It checks what VT did: VT's commands against its own answer, after VT's activation delay and a
+  margin; a difference raises a repair issue.
 - Documented for the installer: VT's central boiler configured (commands set), its thresholds
   non-zero (the fall-back while the plugin is silent).
 
@@ -94,19 +110,19 @@ their values is published before they are built.
 - a binary sensor, the heat call (its decision), with the zones counted, the rule that counted
   each, and VT's own result beside it;
 - per zone: its request (none, partial, full) and why;
-- while observing: "would heat" against VT's actual state, with the minutes each differed (a
-  needless call; a zone left waiting);
-- repairs: VT or its central boiler missing or not configured, its thresholds zero, its boiler
-  state not found, a stale zone, a zone that keeps asking, a zone that can never call; with
-  control, VT without the extension point and VT not doing what the plugin answered;
-- a diagnostics download; translations EN and PL.
+- per zone: the switch "may call the boiler", for automations;
+- what VT's own rule would have decided beside the plugin's answer, with the minutes each differed;
+- repairs: VT or its central boiler missing or not configured, its thresholds both off, a stale
+  zone, a zone that keeps asking, a zone that can never call, VT without the extension point,
+  another plugin deciding, VT not doing what the plugin answered, a boiler that may be left on;
+- two tiles for the VTherm Dashboard; a diagnostics download; translations EN and PL.
 
 ## Settings (O4)
 
-A menu: **General** (the level of detail; the mode once control exists),
+A menu: **General** (the level of detail),
 **Zones** (one field: the zones that may start the boiler alone; a zone that never should is
 unticked in VT's own central boiler), **When to heat** (the cold zone's wait; the power criterion,
-off by default), **Advanced** (thresholds and hysteresis, start-up, stale data; at the advanced
+off by default), **Advanced** (thresholds and hysteresis, stale data; at the advanced
 level). The checks of VT stand in the menu's description; "Create" only when complete. No output
 entity: VT sends the commands. Every option has a cautious default and a translated description of
 what it does and what it risks.
@@ -118,13 +134,15 @@ what it does and what it risks.
       zones.py         the only module reading the zones (vtherm_api)
       vt_boundary.py   the only module talking to VT's central boiler (vtherm_api)
       __init__.py manifest.json config_flow.py options.py const.py runtime.py
-      entity.py binary_sensor.py sensor.py diagnostics.py issues.py repairs.py icons.json
-      translations/{en,pl}.json brand/
+      entity.py binary_sensor.py sensor.py switch.py diagnostics.py issues.py repairs.py
+      dashboard.py websocket_api.py icons.json translations/{en,pl}.json brand/
+      frontend/        the tiles' built module and its licences
+    frontend/          the tiles' source, their tests and the browser tests
     sim/               the simulator, not shipped (P3)
     tests/core/        pure tests, no Home Assistant
     tests/             Home Assistant tests, with the real VT from vendor/
     docs/en/ docs/pl/  the documentation
-    scripts/           env.sh, vendor.sh, release.py
+    scripts/           env.sh, vendor.sh, release.py, ci_select.py, the bootstrap scripts
     devenv/            the test Home Assistant, later; local.env and ssh/ git-ignored
 
 ## Steps
@@ -215,7 +233,7 @@ recorded).
   literature's where it gives one (ASHRAE Guideline 36, thermal actuator makers), the simulator's
   where it is silent. A further rule change the runs ask for goes to a later item.
 
-### P4 — Home Assistant, observing only (items E1, E2, E3)
+### P4 — Home Assistant, observing only until P8 (items E1, E2, E3)
 
 - E1 ✅: the zones' reading through `vtherm_api` 0.14.1 (the counted zones, their data and freshness,
   VT's off reasons and safety), VT's boiler state and central mode, the house's loop (every 30 s
@@ -242,17 +260,28 @@ the entities and the repairs.
   the known limitations, removal; linked from both READMEs. No default value
   in the text: the defaults are the owner's (P3).
 
-### P6 🔒 — tests on a test Home Assistant: the owner's separate session, from the scenarios in the pull requests' "Test impact"
+### P6 🔒 — tests on a test Home Assistant: the owner's separate session, from the scenarios in the pull requests' "Test impact", after VT's release
 
-### P7 🔒 — the first beta: observe-only until VT's release; the owner tags and publishes
+### P7 🔒 — the first beta, with control: after VT's release; the owner tags and publishes
 
-### P8 — control, once VT and `vtherm_api` release the extension point (item G; released versions only)
+### P8 — control, the tiles and the switch (items G, H, I; released versions only)
 
-FGD registers as the central boiler's decider, answers from memory (heat, no heat, VT decides),
-asks VT to decide again at its own events, checks what VT did; an older VT keeps it observing,
-with a repair (O3); the mode in General, observe by default. P6 and P7 again before 0.1.0, which
-the owner releases; if VT's release takes long, he may release 0.1.0 observing and move control to
-0.2.
+Built 2026-12-25 on a branch of its own; merged into `qas` on the owner's word of 2026-12-26, before a
+VT release holds the extension point: until one does, VT's own thresholds decide.
+
+- G ✅ built: the plugin registers as the central boiler's decider, answers from memory, asks VT to
+  decide again at its own changes, checks what VT did; the repairs above; the entity for VT's
+  boiler and the start-up gate gone; a zone heating in VT's "auto" and "heat_cool" counts; a short
+  gap in a valve's reading does not start its delay anew.
+- H ✅ built: the two tiles (`frontend/`), their tests, the browser tests in the real dashboard,
+  the module beside the plugin; the checks on GitHub.
+- I ✅ built: the very cold zone; the switch per zone.
+- J ✅ built 2026-12-26: the corrections of the settings and their texts, one common end of a zone's
+  request (the setpoint, with a tolerance), Home Assistant's temperature unit, the dashboard tab with
+  its chart and settings page, the zones tile, two more repairs.
+- K ✅ built 2026-12-26: the "Heat unavailable" sensor, on while the radiators get no heat from the
+  boiler, for a regulator that takes such an entity.
+- After the merge: P6, P7, then 0.1.0, which the owner releases.
 
 Before control, from the review of item D (item G0):
 
@@ -265,5 +294,6 @@ Before control, from the review of item D (item G0):
 
 ### Later
 
-The automatic limits (off by default; after the manual version); zone groups (if P3 shows the
-double count matters); the flicker diagnostic; the VTherm Dashboard's screens.
+The automatic limits (off by default; after the manual version); the flicker diagnostic. Measured
+2026-12-25 and left as they are (the owner; the last again after his tests): a warm zone that keeps the
+call, the gap between two zones' requests, the "off" phase of a floor loop on a relay.

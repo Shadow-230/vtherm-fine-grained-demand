@@ -1,7 +1,11 @@
 """The parameters of a zone and of the house: cautious defaults, and every value checked.
 
 Written from plan-0.1 items B and C (§6.1), not from the code. The defaults below are the values
-the owner chose in D-35 (D7), after the simulator (P3); `ReadingParams` stays a draft until P6.
+the owner chose in D-35 (D7), after the simulator (P3), as changed by plan J (parts A, E, M): the
+wait is 5 minutes, `demand_rule` is new, `reached_k` replaces `wait_off_k` and `partial_off_k`, and
+the reading's settings are gone. `reached_k`, `wait_s`, `request_on` and `lasting` may still change
+after a simulation: **this file's table is the only place that pins the defaults' numbers**; every
+other test reads them from `core/params.py` or passes its own parameters.
 """
 
 from __future__ import annotations
@@ -15,31 +19,34 @@ from typing import Any
 import pytest
 
 from custom_components.vtherm_fine_grained_demand.core.params import (
+    NO_SAFETY_DELAY_S,
     POWER_RANGE_W,
+    PUMP_DOMAINS,
     CheckParams,
+    HeatParams,
     HouseParams,
-    ReadingParams,
     ZoneParams,
     check_errors,
     field_range,
+    heat_errors,
     house_errors,
-    reading_errors,
+    pump_entity_ok,
     zone_errors,
 )
 
 ZONE_FIELDS = (
     "weight",
+    "demand_rule",
     "request_on",
     "request_off",
     "wait_on_k",
-    "wait_off_k",
     "wait_s",
+    "reached_k",
     "lasting",
     "lasting_on",
     "lasting_off",
     "partial_shortfall",
     "partial_on_k",
-    "partial_off_k",
     "power_short_on_k",
     "power_short_off_k",
     "persist_s",
@@ -48,7 +55,6 @@ ZONE_FIELDS = (
     "level3_shortfall_k",
     "level_s",
     "level_release_k",
-    "settle_max_s",
 )
 HOUSE_FIELDS = (
     "call_on",
@@ -56,7 +62,6 @@ HOUSE_FIELDS = (
     "power_on_w",
     "power_off_w",
     "persist_s",
-    "start_delay_s",
 )
 CHECK_FIELDS = (
     "rogue_share",
@@ -70,17 +75,17 @@ CHECK_FIELDS = (
 
 ZONE_DEFAULTS: dict[str, Any] = {
     "weight": 1.0,
+    "demand_rule": True,
     "request_on": 0.95,
     "request_off": 0.10,
     "wait_on_k": 0.3,
-    "wait_off_k": 0.15,
-    "wait_s": 600.0,
+    "wait_s": 300.0,
+    "reached_k": 0.05,
     "lasting": False,
     "lasting_on": 0.30,
     "lasting_off": 0.20,
     "partial_shortfall": True,
     "partial_on_k": 0.25,
-    "partial_off_k": 0.2,
     "power_short_on_k": 0.1,
     "power_short_off_k": 0.0,
     "persist_s": 120.0,
@@ -89,7 +94,6 @@ ZONE_DEFAULTS: dict[str, Any] = {
     "level3_shortfall_k": 3.0,
     "level_s": 120.0,
     "level_release_k": 0.3,
-    "settle_max_s": 3600.0,
 }
 HOUSE_DEFAULTS: dict[str, Any] = {
     "call_on": 1.0,
@@ -97,7 +101,6 @@ HOUSE_DEFAULTS: dict[str, Any] = {
     "power_on_w": None,
     "power_off_w": None,
     "persist_s": 180.0,
-    "start_delay_s": 0.0,
 }
 CHECK_DEFAULTS: dict[str, Any] = {
     "rogue_share": 0.7,
@@ -109,7 +112,7 @@ CHECK_DEFAULTS: dict[str, Any] = {
     "never_s": 7200.0,
 }
 
-BOOL_FIELDS = ("lasting", "partial_shortfall")
+BOOL_FIELDS = ("demand_rule", "lasting", "partial_shortfall")
 NUMBER_FIELDS = tuple(name for name in ZONE_FIELDS if name not in BOOL_FIELDS)
 
 # field: (low, high, what else must change for the low end to be valid, the same for the high end).
@@ -120,18 +123,13 @@ RANGES: dict[str, tuple[float, float, Changes, Changes]] = {
     "weight": (0.0, 3.0, {}, {}),
     "request_on": (0.5, 1.0, {}, {}),
     "request_off": (0.0, 0.5, {}, {}),
-    "wait_on_k": (
-        0.2,
-        2.0,
-        {"wait_off_k": 0.1},
-        {"level2_shortfall_k": 2.0, "level3_shortfall_k": 3.0},
-    ),
-    "wait_off_k": (0.0, 2.0, {}, None),
+    "wait_on_k": (0.2, 2.0, {}, {"level2_shortfall_k": 2.0, "level3_shortfall_k": 3.0}),
     "wait_s": (300.0, 3600.0, {}, {}),
+    # the shared end stands under both starts: at the top of its range they must be higher
+    "reached_k": (0.0, 0.5, {}, {"wait_on_k": 0.6, "partial_on_k": 0.6}),
     "lasting_on": (0.05, 0.9, {"lasting_off": 0.0}, {}),
     "lasting_off": (0.0, 0.5, {}, {"lasting_on": 0.9}),
-    "partial_on_k": (0.1, 2.0, {"partial_off_k": 0.0}, {}),
-    "partial_off_k": (0.0, 2.0, {}, None),
+    "partial_on_k": (0.1, 2.0, {}, {}),
     "power_short_on_k": (0.0, 2.0, {"power_short_off_k": -0.1}, {}),
     "power_short_off_k": (-0.5, 2.0, {}, None),
     "persist_s": (0.0, 1800.0, {}, {}),
@@ -139,13 +137,12 @@ RANGES: dict[str, tuple[float, float, Changes, Changes]] = {
     "level2_shortfall_k": (
         0.2,
         5.0,
-        {"level_release_k": 0.1, "wait_on_k": 0.2, "wait_off_k": 0.1},
+        {"level_release_k": 0.1, "wait_on_k": 0.2},
         None,
     ),
     "level3_shortfall_k": (0.2, 5.0, None, {}),
     "level_s": (0.0, 3600.0, {}, {}),
     "level_release_k": (0.0, 2.0, {}, {"level2_shortfall_k": 3.0, "level3_shortfall_k": 4.0}),
-    "settle_max_s": (0.0, 7200.0, {}, {}),
 }
 
 
@@ -169,9 +166,9 @@ def test_the_chosen_defaults_keep_every_pair_ordered() -> None:
     and no field of the three classes named by the checks."""
     zone = ZoneParams()
     assert zone.request_off < zone.request_on
-    assert zone.wait_off_k < zone.wait_on_k <= zone.level2_shortfall_k
+    assert zone.reached_k < zone.wait_on_k <= zone.level2_shortfall_k
     assert zone.lasting_off < zone.lasting_on
-    assert zone.partial_off_k < zone.partial_on_k
+    assert zone.reached_k < zone.partial_on_k
     assert zone.power_short_off_k < zone.power_short_on_k
     assert zone.level_release_k < zone.level2_shortfall_k < zone.level3_shortfall_k
     assert HouseParams().call_off < HouseParams().call_on
@@ -186,8 +183,8 @@ def test_the_three_classes_list_exactly_the_contracts_fields_in_order() -> None:
     assert tuple(field.name for field in dataclasses.fields(ZoneParams)) == ZONE_FIELDS
     assert tuple(field.name for field in dataclasses.fields(HouseParams)) == HOUSE_FIELDS
     assert tuple(field.name for field in dataclasses.fields(CheckParams)) == CHECK_FIELDS
-    assert len(ZONE_FIELDS) == 21
-    assert len(HOUSE_FIELDS) == 6
+    assert len(ZONE_FIELDS) == 20  # J: demand_rule and reached_k in, the two other ends out
+    assert len(HOUSE_FIELDS) == 5  # G: no start delay
     assert len(CHECK_FIELDS) == 7  # D-29: the reset request's start and end
 
 
@@ -199,6 +196,39 @@ def test_the_renamed_fields_have_no_alias() -> None:
         HouseParams(**{"ignores": 0.0})
     assert not hasattr(ZoneParams(), "wait_shortfall_k")
     assert not hasattr(HouseParams(), "ignores")
+
+
+@pytest.mark.parametrize("name", ["wait_off_k", "partial_off_k"])
+def test_the_two_old_ends_are_gone_with_no_alias(name: str) -> None:
+    """M.1: one shared end, ``reached_k``, replaces both; nothing reads them under the old names."""
+    with pytest.raises(TypeError):
+        ZoneParams(**{name: 0.1})
+    assert not hasattr(ZoneParams(), name)
+    assert field_range(ZoneParams, name) is None
+
+
+def test_the_reading_params_are_gone() -> None:
+    """J: the reading's three settings (and their check) are no longer parameters; the one value
+    left, VT's own default delay, is a constant of ``params``."""
+    from custom_components.vtherm_fine_grained_demand.core import params
+
+    assert not hasattr(params, "ReadingParams")
+    assert not hasattr(params, "reading_errors")
+    assert NO_SAFETY_DELAY_S == 3600.0  # VT's own default, 60 min (plan E)
+    assert isinstance(NO_SAFETY_DELAY_S, float)
+
+
+def test_the_wait_is_five_minutes_and_not_shorter() -> None:
+    """Plan J: the default wait is 300 s, and 300 s is also the shortest the check allows."""
+    assert ZoneParams().wait_s == 300.0
+    assert zone_errors(replace(ZoneParams(), wait_s=300.0)) == []
+    assert zone_errors(replace(ZoneParams(), wait_s=299.0)) == ["wait_s"]
+
+
+def test_demand_rule_is_a_zone_flag_on_by_default() -> None:
+    assert ZoneParams().demand_rule is True
+    assert field_range(ZoneParams, "demand_rule") is None
+    assert zone_errors(replace(ZoneParams(), demand_rule=False)) == []
 
 
 def test_the_rogue_window_is_gone_with_no_alias() -> None:
@@ -228,7 +258,7 @@ def test_the_check_params_have_no_neighbours_fields() -> None:
 
 
 def test_the_house_has_no_boiler_timer() -> None:
-    """The boiler's run times are Smart Boiler's or the boiler's own: no parameter, no alias."""
+    """The boiler's run times are the boiler's or its controller's: no parameter, no alias."""
     for old in ("off_debounce_s", "min_burn_s", "min_off_s"):
         with pytest.raises(TypeError):
             HouseParams(**{old: 60.0})
@@ -250,7 +280,7 @@ def test_the_parameters_are_frozen() -> None:
 
 def test_the_range_table_covers_every_number_field() -> None:
     assert tuple(RANGES) == NUMBER_FIELDS
-    assert len(NUMBER_FIELDS) == 19
+    assert len(NUMBER_FIELDS) == 17
 
 
 def _wrong_values(field: str) -> list[Any]:
@@ -339,12 +369,24 @@ GRADES_1_2: dict[str, Any] = {"level2_shortfall_k": 1.0, "level3_shortfall_k": 2
     ("changes", "errors"),
     [
         ({"request_on": 0.5, "request_off": 0.5}, ["request_off"]),
-        ({"wait_on_k": 0.4, "wait_off_k": 0.4}, ["wait_off_k"]),
-        ({"wait_on_k": 0.3, "wait_off_k": 0.5}, ["wait_off_k"]),
+        # the one shared end (M.1): under the wait's start and under the partial start, each
+        # judged alone (the other start put out of the way), the end itself named
+        ({"wait_on_k": 0.4, "partial_on_k": 0.6, "reached_k": 0.4}, ["reached_k"]),
+        ({"wait_on_k": 0.4, "partial_on_k": 0.6, "reached_k": 0.5}, ["reached_k"]),
+        ({"wait_on_k": 0.6, "partial_on_k": 0.4, "reached_k": 0.4}, ["reached_k"]),
+        ({"wait_on_k": 0.6, "partial_on_k": 0.4, "reached_k": 0.5}, ["reached_k"]),
+        ({"wait_on_k": 0.4, "partial_on_k": 0.6, "reached_k": 0.39}, []),
+        ({"wait_on_k": 0.6, "partial_on_k": 0.4, "reached_k": 0.39}, []),
+        # over both starts: named once, not twice
+        ({"wait_on_k": 0.2, "partial_on_k": 0.1, "reached_k": 0.3}, ["reached_k"]),
+        # 0 is the exact setpoint: valid under any start
+        ({"reached_k": 0.0}, []),
         ({"lasting_on": 0.1, "lasting_off": 0.1}, ["lasting_off"]),
         ({"lasting_on": 0.1, "lasting_off": 0.2}, ["lasting_off"]),
-        ({"partial_on_k": 0.2, "partial_off_k": 0.2}, ["partial_off_k"]),
-        ({"partial_on_k": 0.2, "partial_off_k": 0.5}, ["partial_off_k"]),
+        # the end is held under the partial start even with the partial rule off
+        ({"partial_shortfall": False, "partial_on_k": 0.2, "reached_k": 0.2}, ["reached_k"]),
+        ({"partial_shortfall": False, "partial_on_k": 0.2, "reached_k": 0.3}, ["reached_k"]),
+        ({"partial_shortfall": False, "partial_on_k": 0.2, "reached_k": 0.19}, []),
         ({"power_short_on_k": 0.1, "power_short_off_k": 0.1}, ["power_short_off_k"]),
         ({"power_short_on_k": 0.1, "power_short_off_k": 0.5}, ["power_short_off_k"]),
         ({"level2_shortfall_k": 2.0, "level3_shortfall_k": 2.0}, ["level3_shortfall_k"]),
@@ -374,17 +416,16 @@ def test_contradictory_zone_values_name_one_field(
     assert zone_errors(replace(ZoneParams(), **changes)) == errors
 
 
-def test_all_eight_contradictions_at_once_name_each_field_in_order() -> None:
+def test_all_the_contradictions_at_once_name_each_field_in_order() -> None:
     params = replace(
         ZoneParams(),
         request_on=0.5,
         request_off=0.5,
         wait_on_k=1.5,
-        wait_off_k=1.5,
+        reached_k=0.2,
         lasting_on=0.2,
         lasting_off=0.2,
         partial_on_k=0.2,
-        partial_off_k=0.2,
         power_short_on_k=0.2,
         power_short_off_k=0.2,
         level2_shortfall_k=1.0,
@@ -394,9 +435,8 @@ def test_all_eight_contradictions_at_once_name_each_field_in_order() -> None:
     assert zone_errors(params) == [
         "request_off",
         "wait_on_k",
-        "wait_off_k",
+        "reached_k",
         "lasting_off",
-        "partial_off_k",
         "power_short_off_k",
         "level3_shortfall_k",
         "level_release_k",
@@ -409,10 +449,13 @@ def test_all_eight_contradictions_at_once_name_each_field_in_order() -> None:
         # a contradiction is judged only when both of its fields are valid: no double naming
         ({"request_on": 0.4}, ["request_on"]),
         ({"request_off": 0.6, "request_on": 0.5}, ["request_off"]),
-        ({"wait_off_k": -1.0, "wait_on_k": 0.5}, ["wait_off_k"]),
+        ({"reached_k": -1.0, "wait_on_k": 0.5}, ["reached_k"]),
+        ({"reached_k": 0.51, "wait_on_k": 0.4}, ["reached_k"]),
+        ({"reached_k": math.nan, "wait_on_k": 0.4}, ["reached_k"]),
+        ({"reached_k": 0.4, "partial_on_k": 0.6, "wait_on_k": 0.1}, ["wait_on_k"]),
         ({"wait_on_k": 3.0}, ["wait_on_k"]),
         ({"lasting_on": 0.01, "lasting_off": 0.1}, ["lasting_on"]),
-        ({"partial_on_k": 0.05, "partial_off_k": 0.1}, ["partial_on_k"]),
+        ({"partial_on_k": 0.05, "reached_k": 0.1}, ["partial_on_k"]),
         ({"power_short_on_k": math.nan, "power_short_off_k": 0.0}, ["power_short_on_k"]),
         ({"level2_shortfall_k": math.nan}, ["level2_shortfall_k"]),
         ({"level3_shortfall_k": "2"}, ["level3_shortfall_k"]),
@@ -573,7 +616,6 @@ def test_each_house_error_is_named_once_in_field_order() -> None:
         power_on_w=-1.0,
         power_off_w=-2.0,
         persist_s=-1.0,
-        start_delay_s=-1.0,
     )
     assert house_errors(params) == list(HOUSE_FIELDS)
 
@@ -585,8 +627,8 @@ def test_everything_wrong_in_the_house_as_text_names_each_field_once() -> None:
 
 def test_the_house_check_follows_the_house_order_not_the_zone_order() -> None:
     """``persist_s`` is in both classes: in the house's list it stands after the power pair."""
-    params = replace(HouseParams(), persist_s=-1.0, call_off=-1.0, start_delay_s=-1.0)
-    assert house_errors(params) == ["call_off", "persist_s", "start_delay_s"]
+    params = replace(HouseParams(), persist_s=-1.0, call_off=-1.0)
+    assert house_errors(params) == ["call_off", "persist_s"]
     params = replace(HouseParams(), persist_s=-1.0, power_on_w=0.0, power_off_w=-1.0)
     assert house_errors(params) == ["power_on_w", "power_off_w", "persist_s"]
 
@@ -602,42 +644,36 @@ def test_the_checks_do_not_change_their_input() -> None:
     assert checks == CheckParams(rogue_share=0.0)
 
 
-# --- item C: the start delay, the settle cap, and the flags' own settings -------------------------
+# --- G: the start-up gate's settings are gone ----------------------------------------------------
 
 
-def test_a_wrong_start_delay_is_named_alone() -> None:
-    """Negative: just outside the range, NaN, infinity, text, a bool, nothing, a list, a whole
-    number too large for a float — only the field is named, nothing raises."""
-    for value in (
-        -0.001,
-        3600.001,
-        math.nan,
-        math.inf,
-        -math.inf,
-        "600",
-        True,
-        False,
-        None,
-        [],
-        10**400,
-        -(10**400),
-    ):
-        assert house_errors(replace(HouseParams(), start_delay_s=value)) == ["start_delay_s"]
+def test_the_start_up_gates_settings_are_gone() -> None:
+    """G removes the gate and the settling: neither a zone's settle cap nor the house's start delay
+    is a parameter any longer, and nothing accepts them under the old name."""
+    assert "settle_max_s" not in {f.name for f in dataclasses.fields(ZoneParams)}
+    assert "start_delay_s" not in {f.name for f in dataclasses.fields(HouseParams)}
+    assert not hasattr(ZoneParams(), "settle_max_s")
+    assert not hasattr(HouseParams(), "start_delay_s")
+    with pytest.raises(TypeError):
+        ZoneParams(**{"settle_max_s": 600.0})
+    with pytest.raises(TypeError):
+        HouseParams(**{"start_delay_s": 600.0})
+    assert "settle_max_s" not in dataclasses.asdict(ZoneParams())
+    assert "start_delay_s" not in dataclasses.asdict(HouseParams())
 
 
-@pytest.mark.parametrize("value", [0.0, 0, 3600.0, 3600, 600.0])
-def test_the_start_delay_accepts_its_range(value: float) -> None:
-    assert house_errors(replace(HouseParams(), start_delay_s=value)) == []
+@pytest.mark.parametrize(
+    "value", [-0.001, 1800.001, math.nan, math.inf, "180", True, None, [], 10**400], ids=repr
+)
+def test_the_house_persistence_stays_for_the_power_criterion_and_is_checked(value: Any) -> None:
+    """The house's ``persist_s`` is still a field and still range-checked (the power criterion's
+    hold); only the gate's other field went. Negative: a wrong one is named alone."""
+    assert house_errors(replace(HouseParams(), persist_s=value)) == ["persist_s"]
 
 
-def test_the_new_zone_number_is_the_last_field_and_a_wrong_one_is_named_in_its_place() -> None:
-    params = replace(ZoneParams(), settle_max_s=-1.0, level_s=-1.0, weight=-1.0)
-    assert zone_errors(params) == ["weight", "level_s", "settle_max_s"]
-
-
-@pytest.mark.parametrize("value", [0, 0.0, 7200, 7200.0, 3600, 1.0e-3])
-def test_the_settle_cap_accepts_its_range(value: float) -> None:
-    assert zone_errors(replace(ZoneParams(), settle_max_s=value)) == []
+@pytest.mark.parametrize("value", [0.0, 0, 180.0, 1800.0, 1800])
+def test_the_house_persistence_accepts_its_range(value: float) -> None:
+    assert house_errors(replace(HouseParams(), persist_s=value)) == []
 
 
 # --- the flags' settings (C-19): their own class, their own check -------------------------------
@@ -834,11 +870,6 @@ def test_both_rogue_band_fields_wrong_are_each_named_once_without_a_contradictio
     assert check_errors(replace(CheckParams(), rogue_on=on, rogue_off=off)) == errors
 
 
-def test_the_house_errors_stand_in_the_house_order_with_the_start_delay_last() -> None:
-    params = replace(HouseParams(), start_delay_s=-1.0, persist_s=-1.0, call_off=-1.0)
-    assert house_errors(params) == ["call_off", "persist_s", "start_delay_s"]
-
-
 def test_each_check_error_is_named_once_in_field_order() -> None:
     """Negative: everything wrong at once — each field once, in the order the dataclass lists."""
     params = CheckParams(
@@ -871,175 +902,25 @@ def test_a_wrong_check_value_does_not_make_the_house_wrong() -> None:
     assert house_errors(HouseParams()) == []
 
 
-# --- the reading's settings (E1, plan-e1 §6.1): when a zone's temperature is stale --------------
-
-READING_FIELDS = ("stale_cycles", "stale_default_s", "stale_max_s")
-READING_DEFAULTS: dict[str, Any] = {
-    "stale_cycles": 2.0,
-    "stale_default_s": 3600.0,
-    "stale_max_s": 7200.0,
-}
-# field: (low, high) of each number (§6.1).
-READING_RANGES: dict[str, tuple[float, float]] = {
-    "stale_cycles": (1.0, 10.0),
-    "stale_default_s": (300.0, 7200.0),
-    "stale_max_s": (600.0, 86400.0),
-}
-# What else must change for an end to be valid: the default may never exceed the cap.
-READING_ENDS: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {
-    "stale_cycles": ({}, {}),
-    "stale_default_s": ({}, {}),
-    "stale_max_s": ({"stale_default_s": 300.0}, {}),
-}
-
-
-def _wrong_reading_values(field: str) -> list[Any]:
-    low, high = READING_RANGES[field]
-    return [
-        low - 0.001,
-        high + 0.001,
-        math.nan,
-        math.inf,
-        -math.inf,
-        "3600",
-        True,
-        False,
-        None,
-        [],
-        10**400,
-        -(10**400),
-    ]
-
-
-def test_the_reading_params_are_the_three_fields_in_the_plans_order() -> None:
-    assert tuple(f.name for f in dataclasses.fields(ReadingParams)) == READING_FIELDS
-
-
-def test_the_reading_defaults_are_the_plans_and_valid() -> None:
-    params = ReadingParams()
-    for name, value in READING_DEFAULTS.items():
-        assert getattr(params, name) == value
-    assert reading_errors(params) == []
-
-
-def test_the_reading_params_are_frozen_and_slotted() -> None:
-    params = ReadingParams()
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        params.stale_cycles = 3.0  # type: ignore[misc]
-    assert not hasattr(params, "__dict__")
-
-
-@pytest.mark.parametrize("field", READING_RANGES)
-def test_a_reading_numbers_low_end_is_valid(field: str) -> None:
-    low = READING_RANGES[field][0]
-    changes = READING_ENDS[field][0]
-    assert reading_errors(replace(ReadingParams(), **changes, **{field: low})) == []
-
-
-@pytest.mark.parametrize("field", READING_RANGES)
-def test_a_reading_numbers_high_end_is_valid(field: str) -> None:
-    high = READING_RANGES[field][1]
-    changes = READING_ENDS[field][1]
-    assert reading_errors(replace(ReadingParams(), **changes, **{field: high})) == []
-
-
-@pytest.mark.parametrize("field", READING_RANGES)
-def test_a_reading_number_may_be_a_whole_number(field: str) -> None:
-    low = READING_RANGES[field][0]
-    changes = READING_ENDS[field][0]
-    assert reading_errors(replace(ReadingParams(), **changes, **{field: int(low)})) == []
-
-
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [(field, value) for field in READING_RANGES for value in _wrong_reading_values(field)],
-    ids=repr,
-)
-def test_a_wrong_reading_number_is_named_alone(field: str, value: Any) -> None:
-    """Negative: just outside the range, NaN, infinity, text, a bool, nothing, a list, a whole
-    number too large for a float — only the field is named, no crash."""
-    assert reading_errors(replace(ReadingParams(), **{field: value})) == [field]
-
-
-def test_a_default_above_the_cap_is_named_on_the_default() -> None:
-    """Negative, contradictory: the default can never be above the cap."""
-    params = ReadingParams(stale_default_s=7200.0, stale_max_s=3600.0)
-    assert reading_errors(params) == ["stale_default_s"]
-
-
-def test_a_default_equal_to_the_cap_is_valid() -> None:
-    assert reading_errors(ReadingParams(stale_default_s=3600.0, stale_max_s=3600.0)) == []
-
-
-def test_a_contradiction_is_not_added_to_a_wrong_cap() -> None:
-    """Negative: with the cap itself wrong, only the cap is named, not the default."""
-    params = ReadingParams(stale_default_s=7200.0, stale_max_s=math.nan)
-    assert reading_errors(params) == ["stale_max_s"]
-
-
-def test_a_contradiction_is_not_added_to_a_wrong_default() -> None:
-    params = ReadingParams(stale_default_s=math.inf, stale_max_s=600.0)
-    assert reading_errors(params) == ["stale_default_s"]
-
-
-def test_a_huge_default_and_a_low_cap_name_the_default_once() -> None:
-    params = ReadingParams(stale_default_s=10**400, stale_max_s=600.0)
-    assert reading_errors(params) == ["stale_default_s"]
-
-
-def test_everything_wrong_in_the_reading_names_each_field_once_in_order() -> None:
-    params = ReadingParams(stale_cycles=0.0, stale_default_s=0.0, stale_max_s=0.0)
-    assert reading_errors(params) == list(READING_FIELDS)
-
-
-def test_everything_wrong_in_the_reading_as_text_names_each_field_once() -> None:
-    params = ReadingParams(**dict.fromkeys(READING_FIELDS, "wrong"))  # type: ignore[arg-type]
-    assert reading_errors(params) == list(READING_FIELDS)
-
-
-def test_the_reading_errors_stand_in_the_reading_order() -> None:
-    params = replace(ReadingParams(), stale_max_s=1.0, stale_cycles=11.0)
-    assert reading_errors(params) == ["stale_cycles", "stale_max_s"]
-
-
-def test_a_wrong_reading_value_does_not_make_the_other_params_wrong() -> None:
-    """A wrong reading setting is the reading's own: the zone, house and check params stand."""
-    wrong = ReadingParams(stale_cycles=math.nan)
-    assert reading_errors(wrong) == ["stale_cycles"]
-    assert zone_errors(ZoneParams()) == []
-    assert house_errors(HouseParams()) == []
-    assert check_errors(CheckParams()) == []
-
-
-def test_the_reading_check_does_not_change_its_input() -> None:
-    params = ReadingParams(stale_cycles=2.0, stale_default_s=9000.0)
-    before = dataclasses.astuple(params)
-    assert reading_errors(params) == ["stale_default_s"]
-    assert dataclasses.astuple(params) == before
-
-
 # --- E2 (plan-0.1-e2 §6.1, §8.1): the ranges the checks apply, for the options' forms -------------
 
-Owner = type[ZoneParams] | type[HouseParams] | type[CheckParams] | type[ReadingParams]
+Owner = type[ZoneParams] | type[HouseParams] | type[CheckParams]
 
 HOUSE_RANGES: dict[str, tuple[float, float]] = {
     "call_on": (1.0, 6.0),
     "call_off": (0.0, 5.5),
     "persist_s": (0.0, 1800.0),
-    "start_delay_s": (0.0, 3600.0),
 }
 # What else must change for an end to be valid (the "off" call limit is below the "on" one).
 HOUSE_ENDS: dict[str, tuple[Changes, Changes]] = {
     "call_on": ({}, {}),
     "call_off": ({}, {"call_on": 6.0}),
-    "persist_s": ({"start_delay_s": 0.0}, {}),
-    "start_delay_s": ({}, {}),
+    "persist_s": ({}, {}),
 }
 CHECKS: dict[Owner, Callable[[Any], list[str]]] = {
     ZoneParams: zone_errors,
     HouseParams: house_errors,
     CheckParams: check_errors,
-    ReadingParams: reading_errors,
 }
 
 
@@ -1062,10 +943,6 @@ def _range_cases() -> list[RangeCase]:
     ]
     cases += [
         RangeCase(CheckParams, n, limits, *CHECK_ENDS[n]) for n, limits in CHECK_RANGES.items()
-    ]
-    cases += [
-        RangeCase(ReadingParams, n, limits, *READING_ENDS[n])
-        for n, limits in READING_RANGES.items()
     ]
     return cases
 
@@ -1130,6 +1007,7 @@ def test_every_numeric_field_has_a_range_and_every_flag_has_none(owner: Owner) -
 @pytest.mark.parametrize(
     ("owner", "name"),
     [
+        (ZoneParams, "demand_rule"),
         (ZoneParams, "lasting"),
         (ZoneParams, "partial_shortfall"),
         (ZoneParams, "nope"),
@@ -1139,9 +1017,9 @@ def test_every_numeric_field_has_a_range_and_every_flag_has_none(owner: Owner) -
         (ZoneParams, "__class__"),
         (ZoneParams, "call_on"),  # a house field asked of the zone
         (HouseParams, "wait_s"),  # a zone field asked of the house
-        (HouseParams, "stale_cycles"),
+        (HouseParams, "reached_k"),
         (CheckParams, "persist_s"),
-        (ReadingParams, "weight"),
+        (CheckParams, "reached_k"),
     ],
     ids=lambda value: value.__name__ if isinstance(value, type) else repr(value),
 )
@@ -1193,3 +1071,179 @@ def test_the_power_range_is_the_one_the_house_check_applies() -> None:
 )
 def test_the_power_range_behaviour_is_unchanged(on: float, off: float, named: list[str]) -> None:
     assert house_errors(replace(HouseParams(), power_on_w=on, power_off_w=off)) == named
+
+
+# --- the heat sensor's two settings (plan K §6.1) ---------------------------------------------
+
+HEAT_FIELDS = ("overrun_s", "pump_entity_id")
+HEAT_DEFAULTS: dict[str, Any] = {
+    "overrun_s": 300.0,
+    "pump_entity_id": None,
+}  # the owner's rule: 5 min
+
+
+def test_the_heat_defaults_are_the_owners_rule_and_valid() -> None:
+    """Plan K: 5 minutes of overrun, no pump (the minutes count). This is the one place that pins
+    the number; every other test reads it from ``HeatParams``."""
+    assert dataclasses.asdict(HeatParams()) == HEAT_DEFAULTS
+    assert tuple(field.name for field in dataclasses.fields(HeatParams)) == HEAT_FIELDS
+    assert heat_errors(HeatParams()) == []
+
+
+def test_the_heat_params_are_frozen_and_take_no_other_field() -> None:
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        HeatParams().overrun_s = 1.0  # type: ignore[misc]
+    with pytest.raises(TypeError):
+        HeatParams(**{"pump": "switch.x"})
+    assert not hasattr(HeatParams(), "pump")
+
+
+def test_the_pump_domains_are_the_three_that_are_on_or_off() -> None:
+    assert PUMP_DOMAINS == ("binary_sensor", "input_boolean", "switch")
+
+
+def test_the_overruns_range_is_zero_to_an_hour_and_the_pump_has_none() -> None:
+    assert field_range(HeatParams, "overrun_s") == (0.0, 3600.0)
+    assert field_range(HeatParams, "pump_entity_id") is None
+    assert field_range(HeatParams, "nothing") is None
+
+
+@pytest.mark.parametrize("value", [0.0, 60.0, 300.0, 3600.0, 0, 3600, 1.5], ids=repr)
+def test_an_overrun_inside_the_range_is_valid(value: float) -> None:
+    assert heat_errors(HeatParams(overrun_s=value)) == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        -0.001,
+        3600.001,
+        -1.0,
+        3601.0,
+        math.nan,
+        math.inf,
+        -math.inf,
+        "300",
+        True,
+        False,
+        None,
+        [],
+        b"300",
+        10**400,
+        -(10**400),
+    ],
+    ids=[
+        "just-below",
+        "just-above",
+        "minus-1",
+        "3601",
+        "nan",
+        "inf",
+        "minus-inf",
+        "text",
+        "true",
+        "false",
+        "none",
+        "list",
+        "bytes",
+        "huge-int",
+        "minus-huge-int",
+    ],
+)
+def test_a_wrong_overrun_is_named_alone_and_nothing_crashes(value: Any) -> None:
+    assert heat_errors(HeatParams(overrun_s=value)) == ["overrun_s"]
+
+
+VALID_PUMPS = [
+    "binary_sensor.boiler_pump",
+    "input_boolean.pump",
+    "switch.pump_2",
+    "switch.1",
+    "binary_sensor.a_b_c",
+    "input_boolean.x9",
+]
+WRONG_PUMPS: list[tuple[str, Any]] = [
+    ("other-domain-sensor", "sensor.x"),
+    ("other-domain-climate", "climate.x"),
+    ("no-object", "binary_sensor."),
+    ("no-domain", ".x"),
+    ("no-dot", "binary_sensor"),
+    ("empty", ""),
+    ("uuid", "0a1b2c3d4e5f60718293a4b5c6d7e8f9"),
+    ("upper-case", "switch.Pump"),
+    ("upper-domain", "Switch.pump"),
+    ("leading-underscore", "switch._pump"),
+    ("trailing-underscore", "switch.pump_"),
+    ("double-underscore", "switch.pu__mp"),
+    ("dash", "switch.pu-mp"),
+    ("space-inside", "switch.pu mp"),
+    ("leading-space", " switch.pump"),
+    ("trailing-space", "switch.pump "),
+    ("trailing-newline", "switch.pump\n"),
+    ("non-ascii", "switch.pompa_é"),
+    ("two-ids-space", "switch.a switch.b"),
+    ("two-ids-comma", "switch.a,switch.b"),
+    ("two-dots", "switch.a.b"),
+    ("a-list", ["switch.pump"]),
+    ("a-tuple", ("switch.pump",)),
+    ("a-number", 5),
+    ("true", True),
+    ("false", False),
+    ("a-float", 1.5),
+    ("nan", math.nan),
+    ("bytes", b"switch.pump"),
+    ("a-dict", {"entity_id": "switch.pump"}),
+]
+
+
+@pytest.mark.parametrize("value", VALID_PUMPS, ids=VALID_PUMPS)
+def test_a_pump_of_each_domain_is_valid(value: str) -> None:
+    assert pump_entity_ok(value) is True
+    assert heat_errors(HeatParams(pump_entity_id=value)) == []
+
+
+def test_each_pump_domain_has_a_valid_id() -> None:
+    for domain in PUMP_DOMAINS:
+        assert pump_entity_ok(f"{domain}.pump") is True
+
+
+@pytest.mark.parametrize(
+    "value", [item[1] for item in WRONG_PUMPS], ids=[item[0] for item in WRONG_PUMPS]
+)
+def test_a_wrong_pump_is_not_ok_and_is_named_alone(value: Any) -> None:
+    assert pump_entity_ok(value) is False
+    assert heat_errors(HeatParams(pump_entity_id=value)) == ["pump_entity_id"]
+
+
+def test_no_pump_is_valid_for_the_params_though_it_is_no_entity_id() -> None:
+    """None is the default: the minutes count. ``pump_entity_ok`` itself judges an id."""
+    assert heat_errors(HeatParams(pump_entity_id=None)) == []
+    assert pump_entity_ok(None) is False
+
+
+def test_both_wrong_are_named_in_the_fields_order() -> None:
+    assert heat_errors(HeatParams(overrun_s=-1.0, pump_entity_id="sensor.x")) == [
+        "overrun_s",
+        "pump_entity_id",
+    ]
+    assert heat_errors(HeatParams(overrun_s=60.0, pump_entity_id="sensor.x")) == ["pump_entity_id"]
+    assert heat_errors(HeatParams(overrun_s=math.nan, pump_entity_id="switch.pump")) == [
+        "overrun_s"
+    ]
+
+
+def test_the_heat_check_never_raises_on_anything() -> None:
+    weird: list[Any] = [None, 1, "x", [], {}, math.nan, math.inf, 10**400, b"x", object()]
+    for value in weird:
+        for other in weird:
+            assert isinstance(heat_errors(HeatParams(overrun_s=value, pump_entity_id=other)), list)
+        assert isinstance(pump_entity_ok(value), bool)
+
+
+def test_the_heat_settings_leave_the_other_classes_alone() -> None:
+    for name in HEAT_FIELDS:
+        assert not hasattr(ZoneParams(), name)
+        assert not hasattr(HouseParams(), name)
+        assert not hasattr(CheckParams(), name)
+        with pytest.raises(TypeError):
+            HouseParams(**{name: HEAT_DEFAULTS[name]})

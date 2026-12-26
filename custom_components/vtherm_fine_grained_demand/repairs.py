@@ -1,88 +1,59 @@
 """The repairs' fix flows: the user settles what the plugin cannot.
 
-- VT's boiler sensor not found: the user picks the entity that shows when the boiler heats. It
-  is stored in the plugin's own options under its own key, then the plugin reloads once; VT's
-  own sensor, once really there, wins over it (``vt_boundary.read_central``). The only write is
-  to the plugin's own config entry: nothing of VT — its entries, states or entities — is touched.
+- VT's thresholds both off (``thresholds_zero``): once the user confirms, the plugin sets VT's
+  number of active devices to 1 and checks that VT took it. It is the plugin's only write to VT,
+  made only while both thresholds are known and off (``vt_boundary.set_count_threshold``): a
+  non-zero threshold is never touched, and nothing is written without the confirmation. While a
+  threshold cannot be read, and none is known to be on, the form stays and says so.
 - A zone that keeps asking: once the user has fixed the cause and confirms, the zone's run and
   asking time start again from zero (G36: "since the last reset").
+
+A flow never changes what the plugin decides; neither can disturb the heating.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
-import probatio
 from homeassistant.components.repairs import ConfirmRepairFlow, RepairsFlow
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 
 from .const import DOMAIN
 from .issues import ZONE_ROGUE, IssueKey
-from .options import BOILER, BOILER_DOMAINS, valid_boiler_pick
 from .runtime import FgdRuntime
-from .vt_boundary import BoilerSource, is_vt_boiler, read_central, really_there
+from .vt_boundary import ThresholdResult, set_count_threshold
 
 if TYPE_CHECKING:
     from homeassistant.components.repairs.models import RepairsFlowResult
     from homeassistant.core import HomeAssistant
 
-ENTITY_ID: Final = "entity_id"
-"""The pick form's field."""
+_THRESHOLD_ERRORS = {
+    ThresholdResult.NOT_KNOWN: "thresholds_not_known",
+    ThresholdResult.NOT_FOUND: "thresholds_not_found",
+    ThresholdResult.NOT_TAKEN: "thresholds_not_taken",
+}
+"""What the form says when VT's number could not be set; the other results close the flow."""
 
 
-class BoilerPickFlow(RepairsFlow):
-    """Issue ``boiler_missing``: pick the entity that shows the boiler's state."""
-
-    def __init__(self, entry_id: str) -> None:
-        self._entry_id = entry_id
+class ThresholdsFlow(RepairsFlow):
+    """Issue ``thresholds_zero``: the user confirms, and VT's number of active devices is set to
+    1 while both thresholds are off."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
-        return await self.async_step_pick()
+        return await self.async_step_confirm()
 
-    async def async_step_pick(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
-        errors: dict[str, str] = {}
+    async def async_step_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> RepairsFlowResult:
         if user_input is not None:
-            entry = self.hass.config_entries.async_get_entry(self._entry_id)
-            if entry is None or entry.domain != DOMAIN:
-                return self.async_abort(reason="entry_missing")
-            if read_central(self.hass).boiler_source is BoilerSource.FOUND:
-                return self.async_abort(reason="boiler_found")
-            value = user_input.get(ENTITY_ID)
-            error = self._refused(value)
-            if error is None and isinstance(value, str):
-                self.hass.config_entries.async_update_entry(
-                    entry, options={**entry.options, BOILER: value}
-                )
-                if entry.disabled_by is None:
-                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
+            result = await set_count_threshold(self.hass)
+            error = _THRESHOLD_ERRORS.get(result)
+            if error is None:
+                # Done, or a threshold is known not to be off any more: nothing is left to set.
                 return self.async_create_entry(data={})
-            errors[ENTITY_ID] = error or "not_found"
-        schema = probatio.Schema(
-            {
-                probatio.Required(ENTITY_ID): EntitySelector(
-                    EntitySelectorConfig(filter=[{"domain": list(BOILER_DOMAINS)}])
-                )
-            }
-        )
-        return self.async_show_form(step_id="pick", data_schema=schema, errors=errors)
-
-    def _refused(self, value: object) -> str | None:
-        """Why the picked value cannot be the boiler's state; None when it can."""
-        if not isinstance(value, str) or not valid_boiler_pick(value):
-            return "not_found"
-        registered = er.async_get(self.hass).async_get(value)
-        if registered is None and self.hass.states.get(value) is None:
-            return "not_found"
-        if is_vt_boiler(self.hass, value):
-            return "vt_sensor"
-        if registered is not None and registered.platform == DOMAIN:
-            return "own_entity"
-        if not really_there(self.hass, value):
-            return "not_there"
-        return None
+            return self.async_show_form(step_id="confirm", errors={"base": error})
+        return self.async_show_form(step_id="confirm")
 
 
 class RogueResetFlow(RepairsFlow):
@@ -127,11 +98,12 @@ class RogueResetFlow(RepairsFlow):
 async def async_create_fix_flow(
     hass: HomeAssistant, issue_id: str, data: dict[str, str | int | float | None] | None
 ) -> RepairsFlow:
-    """The fix flow of one of the plugin's repairs."""
+    """The fix flow of one of the plugin's repairs. Every fixable repair must be named here: an
+    unknown id would get Home Assistant's bare confirmation, which claims the repair solved."""
     entry_id = (data or {}).get("entry_id")
     zone = (data or {}).get("zone")
-    if issue_id == IssueKey.BOILER_MISSING.value and isinstance(entry_id, str):
-        return BoilerPickFlow(entry_id)
+    if issue_id == IssueKey.THRESHOLDS_ZERO.value:
+        return ThresholdsFlow()
     if issue_id.startswith(ZONE_ROGUE) and isinstance(entry_id, str) and isinstance(zone, str):
         return RogueResetFlow(entry_id, zone)
     return ConfirmRepairFlow()
