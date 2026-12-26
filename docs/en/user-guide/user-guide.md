@@ -169,7 +169,7 @@ alone does not. The settings can change all of this; their default values are in
 - **It heats weakly but steadily.** This reason is off unless you turn it on.
 
 **When a zone stops asking.** A zone that has begun to ask goes on until it reaches its setpoint,
-whatever its reason was. If it asks because of its regulator, the regulator must also want less than 50 %
+whatever its reason was. If it asks because of its regulator, the regulator must also want less than 30 %
 by then. By default, less than 0.05 °C short counts as reached. When the zone's valve closes, its
 vote stops counting; only a short break of a relay does not stop it ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)).
 
@@ -745,7 +745,7 @@ Usually nothing here needs changing. The part is shown at the "Advanced" level a
 
 | Setting | Default | What it does | What a wrong value risks |
 |---|---|---|---|
-| "React to the regulator's request", with "Ask from" and "Stop below" | on; 95 %; 50 % | A zone whose regulator wants almost full power asks at once. It stops once it has reached its setpoint and the regulator wants less than "Stop below" | Off: a zone asks only once it is too cold, so it may be cooler. A low "Ask from": the boiler also starts for zones that are almost warm. A low "Stop below": the boiler heats longer for zones that are already warm. A high one: slow floor heating may be cooler in frost; lower it then towards 10 % |
+| "React to the regulator's request", with "Ask from" and "Stop below" | on; 95 %; 30 % | A zone whose regulator wants almost full power asks at once. It stops once it has reached its setpoint and the regulator wants less than "Stop below" | Off: a zone asks only once it is too cold, so it may be cooler. A low "Ask from": the boiler also starts for zones that are almost warm. A low "Stop below": the boiler heats longer for zones that are already warm. A high one: slow floor heating may be cooler in frost. If yours is, lower it towards 10 %: the floor is then warmer, but the burner starts more often |
 | "Also count weak, steady heating" and its two limits | off; 30 %; 20 % | A zone that heats weakly but steadily has half a vote | On: the boiler starts more often |
 | "Count slightly cold zones" and "Slightly cold from" | on; 0.15 °C | A zone only a little short has half a vote | Off: such a zone has no vote until it is cold by "When to heat" |
 | "Power": "Start from" and "Power: stop below" | empty (off) | The boiler also starts when the open, cold zones together need this much power; empty means off | Too low: the boiler starts for small loads. A stop left empty is 70 % of the start ([12.4](#124-how-to-choose-the-power)) |

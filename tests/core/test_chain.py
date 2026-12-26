@@ -59,7 +59,7 @@ minutes. The reference cases below run on ``NEW_ZONE`` and ``NEW_HOUSE`` instead
 NEW_ZONE = replace(
     ZoneParams(),
     request_on=0.95,
-    request_off=0.50,
+    request_off=0.30,
     wait_on_k=0.2,
     wait_s=300.0,
     reached_k=0.05,

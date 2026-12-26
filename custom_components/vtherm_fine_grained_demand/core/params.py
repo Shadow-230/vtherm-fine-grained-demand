@@ -35,7 +35,7 @@ class ZoneParams:
     request_on: float = 0.95
     """A zone asks fully once its demand reaches this. (ASHRAE G36 Addendum h §5.6.8.4: a valve
     over 95 %.)"""
-    request_off: float = 0.50
+    request_off: float = 0.30
     """…and stops once its demand is below this and the zone has reached its setpoint. (The
     simulator, with VT's own regulators, on which a zone at its setpoint rarely falls under
     10 %; ASHRAE G36 Addendum h §5.6.8.4 holds until under 10 %, without the setpoint, which is the

@@ -168,7 +168,7 @@ można zmienić w ustawieniach; wartości domyślne są w [12](#12-opcje-i-ryzyk
 - **Grzeje słabo, ale stale.** Ten powód jest wyłączony, dopóki go nie włączysz.
 
 **Kiedy strefa przestaje prosić.** Strefa, która już prosi, prosi aż do nastawy, bez względu na powód.
-Jeśli prosi z powodu regulatora, regulator musi też chcieć mniej niż 50 %. Domyślnie nastawa jest
+Jeśli prosi z powodu regulatora, regulator musi też chcieć mniej niż 30 %. Domyślnie nastawa jest
 osiągnięta, gdy brakuje mniej niż 0,05 °C. Gdy zawór strefy się zamknie, jej
 głos przestaje się liczyć; nie przerywa go tylko krótka przerwa przekaźnika ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
 
@@ -759,7 +759,7 @@ Zwykle nie trzeba tu nic zmieniać. Ta część jest widoczna na poziomie „Zaa
 
 | Ustawienie | Domyślnie | Co robi | Czym grozi zła wartość |
 |---|---|---|---|
-| „Reaguj na prośbę regulatora” oraz „Proś od” i „Przestań poniżej” | włączone; 95 %; 50 % | Strefa, której regulator chce prawie pełnej mocy, prosi od razu. Przestaje, gdy osiągnie nastawę, a regulator chce mniej niż „Przestań poniżej” | Wyłączone: strefa prosi dopiero, gdy jest za zimna, więc może być chłodniejsza. Niskie „Proś od”: kocioł rusza też dla prawie ciepłych stref. Niskie „Przestań poniżej”: kocioł dłużej grzeje dla stref, które są już ciepłe. Wysokie: wolna podłogówka może być w mróz chłodniejsza; obniż je wtedy w stronę 10 % |
+| „Reaguj na prośbę regulatora” oraz „Proś od” i „Przestań poniżej” | włączone; 95 %; 30 % | Strefa, której regulator chce prawie pełnej mocy, prosi od razu. Przestaje, gdy osiągnie nastawę, a regulator chce mniej niż „Przestań poniżej” | Wyłączone: strefa prosi dopiero, gdy jest za zimna, więc może być chłodniejsza. Niskie „Proś od”: kocioł rusza też dla prawie ciepłych stref. Niskie „Przestań poniżej”: kocioł dłużej grzeje dla stref, które są już ciepłe. Wysokie: wolna podłogówka może być w mróz chłodniejsza. Jeśli tak jest, obniż je w stronę 10 %: podłogówka będzie cieplejsza, ale palnik ruszy częściej |
 | „Licz też słabe, stałe grzanie” i jego dwie granice | wyłączone; 30 %; 20 % | Strefa, która grzeje słabo, ale stale, ma pół głosu | Włączone: kocioł rusza częściej |
 | „Licz trochę zimne strefy” i „Trochę zimna od” | włączone; 0,15 °C | Strefa, której brakuje niewiele, ma pół głosu | Wyłączone: taka strefa nie ma głosu, dopóki nie stanie się zimna według „Kiedy grzać” |
 | „Moc”: „Uruchom od” i „Moc: przestań poniżej” | puste (wyłączone) | Kocioł rusza też, gdy otwarte, zimne strefy razem potrzebują tyle mocy; puste znaczy wyłączone | Za nisko: kocioł rusza dla małych obciążeń. Puste zatrzymanie to 70 % startu ([12.4](#124-jak-dobrać-moc)) |

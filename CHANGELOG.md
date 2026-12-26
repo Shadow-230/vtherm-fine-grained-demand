@@ -23,10 +23,10 @@ All notable changes to this project are documented here. The format follows
   0.3 °C or more too cold, for about 1 % more gas on average in mild weather, in single houses up to
   about 7 %.
 - A zone that asks because its regulator wants almost full power stops once it has reached its setpoint
-  and the regulator wants less than 50 % (10 % in the earlier test versions).
+  and the regulator wants less than 30 % (10 % in the earlier test versions).
 - An installed test version takes these new values by itself, except where you had set your own. An own
-  "Take the setpoint as reached" of 0.15 °C or more, or an own "Ask from" of 50 %, may no longer fit
-  them: it then goes back to its default and a repair says so.
+  "Take the setpoint as reached" of 0.15 °C or more may no longer fit them: it then goes back to its
+  default and a repair says so.
 - A zone on a relay counts once the relay has been on for the "Time for the valve to open" (3 minutes),
   and stays counted while the relay is off for less than that. On Versatile Thermostat's 5-minute cycle
   the boiler then runs on through the relay's short breaks instead of stopping at each of them.
