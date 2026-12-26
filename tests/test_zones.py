@@ -29,7 +29,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.vtherm_fine_grained_demand import zones as zones_module
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.params import ReadingParams
+from custom_components.vtherm_fine_grained_demand.core.params import NO_SAFETY_DELAY_S
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem, ZoneRaw, read
 from custom_components.vtherm_fine_grained_demand.zones import (
     CENTRAL_TYPE,
@@ -848,7 +848,7 @@ async def test_an_entry_that_is_not_loaded_is_counted_and_unlinked(
     assert "z1" not in links(hass)
     raw = read_zone(hass, links(hass).get("z1"), NOW)
     assert raw.linked is False
-    assert read(raw, ReadingParams()).problem is Problem.UNLINKED
+    assert read(raw).problem is Problem.UNLINKED
 
 
 async def test_the_zones_are_sorted_by_unique_id(hass: HomeAssistant) -> None:
@@ -906,6 +906,7 @@ def test_a_raw_zone_has_exactly_the_planned_fields() -> None:
         "device_power",
         "power_unit",
         "safety_delay_min",
+        "config_read",
     }
     assert REMOVED_FIELDS.isdisjoint(ZoneRaw.__dataclass_fields__)
 
@@ -927,6 +928,7 @@ def assert_baseline(raw: ZoneRaw) -> None:
     assert raw.device_power is None
     assert raw.power_unit is None
     assert raw.safety_delay_min is None
+    assert raw.config_read is True
 
 
 async def test_no_link_is_a_raw_that_is_not_linked(hass: HomeAssistant) -> None:
@@ -997,7 +999,7 @@ async def test_a_thermostat_in_auto_or_heat_cool_is_read_as_heating(
     zone may heat and is judged for the age of its room temperature, like ``heat``."""
     link, _runtime = zone(hass, vtherm_hvac_mode=mode, requested_hvac_mode=mode)
     raw = read_zone(hass, link, now_is(freezer))
-    given = read(raw, ReadingParams()).given
+    given = read(raw).given
     assert (given.heating_allowed, given.window_open, given.fresh) == (True, False, True)
 
 
@@ -1013,7 +1015,7 @@ async def test_a_stale_thermostat_in_auto_is_not_fresh_and_not_heating_anything(
         last_temperature_measure=NOW - timedelta(hours=5),
     )
     raw = read_zone(hass, link, now_is(freezer))
-    reading = read(raw, ReadingParams())
+    reading = read(raw)
     assert reading.given.fresh is False
     assert reading.problem is Problem.STALE
 
@@ -1033,7 +1035,7 @@ async def test_off_by_the_window_with_auto_requested_is_a_window_open_zone(
         hvac_off_reason="hvac_off_window_detection",
     )
     raw = read_zone(hass, link, now_is(freezer))
-    given = read(raw, ReadingParams()).given
+    given = read(raw).given
     assert (given.heating_allowed, given.window_open) == (True, True)
 
 
@@ -1043,7 +1045,7 @@ async def test_a_thermostat_in_another_mode_is_not_read_as_heating(
 ) -> None:
     link, _runtime = zone(hass, vtherm_hvac_mode=mode, requested_hvac_mode=mode)
     raw = read_zone(hass, link, now_is(freezer))
-    assert read(raw, ReadingParams()).given.heating_allowed is False
+    assert read(raw).given.heating_allowed is False
 
 
 async def test_a_missing_mode_is_none_not_the_text_none(
@@ -1106,7 +1108,7 @@ async def test_a_property_that_raises_is_a_read_error_and_the_rest_is_still_read
     for name in ZoneRaw.__dataclass_fields__:
         if name not in ("read_error", RAISING[prop]):
             assert getattr(raw, name) == getattr(baseline, name), name
-    assert read(raw, ReadingParams()).problem is Problem.READ_ERROR
+    assert read(raw).problem is Problem.READ_ERROR
 
 
 async def test_several_raising_properties_are_one_read_error(
@@ -1157,6 +1159,7 @@ async def test_unreadable_entry_infos_leave_the_settings_unknown(
     assert raw.device_power is None
     assert raw.power_unit is None
     assert raw.safety_delay_min is None
+    assert raw.config_read is False
     assert raw.read_error is False
     assert raw.temperature_age_s == 90.0
 
@@ -1181,7 +1184,7 @@ async def test_a_unit_system_that_cannot_be_read_makes_the_temperatures_unknown(
     assert raw.read_error is True
     assert raw.current_c is None
     assert raw.target_c is None
-    assert read(raw, ReadingParams()).problem is Problem.READ_ERROR
+    assert read(raw).problem is Problem.READ_ERROR
 
 
 async def test_temperatures_in_celsius_are_unchanged(
@@ -1303,7 +1306,7 @@ async def test_a_vt_timestamp_that_is_not_an_aware_datetime_gives_no_age(
     raw = read_zone(hass, link, now)
     assert raw.temperature_age_s is None
     assert raw.read_error is False
-    assert read(raw, ReadingParams()).problem is Problem.NO_TIMESTAMP
+    assert read(raw).problem is Problem.NO_TIMESTAMP
 
 
 @pytest.mark.parametrize("measure", [ABSENT, RuntimeError("broken")], ids=repr)
@@ -1319,7 +1322,7 @@ async def test_a_vt_timestamp_that_is_absent_or_raises_is_a_read_error(
     raw = read_zone(hass, link, now)
     assert raw.temperature_age_s is None
     assert raw.read_error is True
-    reading = read(raw, ReadingParams())
+    reading = read(raw)
     assert reading.problem is Problem.READ_ERROR
     assert reading.given.fresh is None
 
@@ -1441,7 +1444,7 @@ async def test_valve_diagnostics_that_raise_leave_the_underlyings_unknown_to_non
     now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert raw.underlyings_unknown is None
-    assert read(raw, ReadingParams()).given.opening is None
+    assert read(raw).given.opening is None
     runtime.valve_diagnostics = ()
     assert read_zone(hass, link, now).underlyings_unknown is False
 
@@ -1506,7 +1509,7 @@ async def test_a_switch_in_a_custom_state_is_read_as_closed_and_known(
     raw = read_zone(hass, link, now)
     assert raw.device_active is False
     assert raw.underlyings_unknown is False
-    assert read(raw, ReadingParams()).given.opening is False
+    assert read(raw).given.opening is False
 
 
 async def test_an_active_emitter_with_an_unknown_underlying_is_still_open(
@@ -1518,7 +1521,7 @@ async def test_an_active_emitter_with_an_unknown_underlying_is_still_open(
     now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert raw.underlyings_unknown is True
-    assert read(raw, ReadingParams()).given.opening is True
+    assert read(raw).given.opening is True
 
 
 # --- a thermostat over climates whose valve VT drives (VT's issue 2322) ------------------------
@@ -1546,7 +1549,7 @@ def trv_zone(hass: HomeAssistant, **changes: Any) -> tuple[ZoneLink, FakeRuntime
 
 
 def opening_of(raw: ZoneRaw) -> bool | None:
-    return read(raw, ReadingParams()).given.opening
+    return read(raw).given.opening
 
 
 async def test_a_trv_whose_valve_vt_holds_open_makes_the_zone_open(
@@ -1781,7 +1784,7 @@ async def test_a_well_formed_zone_reads_as_a_known_heating_zone(
 ) -> None:
     link, _runtime = zone(hass, entry_infos=infos(safety_delay_min=60))
     now = now_is(freezer)
-    result = read(read_zone(hass, link, now), ReadingParams())
+    result = read(read_zone(hass, link, now))
     assert result.problem is None
     assert result.given.heating_allowed is True
     assert result.given.window_open is False
@@ -1798,7 +1801,7 @@ async def test_a_zone_without_a_temperature_yet_is_not_ready(
     """VT's readiness is the temperature being known: no current temperature, not ready."""
     link, _runtime = zone(hass, current_temperature=current)
     now = now_is(freezer)
-    result = read(read_zone(hass, link, now), ReadingParams())
+    result = read(read_zone(hass, link, now))
     assert result.problem in (Problem.NOT_READY, Problem.READ_ERROR)
     assert result.given.fresh is not True
 
@@ -1809,10 +1812,138 @@ async def test_a_zone_whose_sensor_went_silent_is_stale(
     link, runtime = zone(hass, entry_infos=infos(safety_delay_min=60))
     now = now_is(freezer)
     runtime.last_temperature_measure = now - timedelta(seconds=3601)
-    result = read(read_zone(hass, link, now), ReadingParams())
+    result = read(read_zone(hass, link, now))
     assert result.problem is Problem.STALE
     runtime.last_temperature_measure = now - timedelta(seconds=3500)
-    assert read(read_zone(hass, link, now), ReadingParams()).problem is None
+    assert read(read_zone(hass, link, now)).problem is None
+
+
+def aged(hass: HomeAssistant, freezer: FrozenDateTimeFactory, delay: Any, age_s: float) -> Any:
+    """What the core makes of a zone whose VT safety delay is ``delay`` (minutes, as VT's
+    configuration holds it) and whose temperature is ``age_s`` seconds old (negative: from the
+    future), read through VT's runtime."""
+    link, runtime = zone(hass, entry_infos=infos(safety_delay_min=delay))
+    now = now_is(freezer)
+    runtime.last_temperature_measure = now - timedelta(seconds=age_s)
+    return read(read_zone(hass, link, now))
+
+
+@pytest.mark.parametrize("minutes", [1, 5, 60, 180, 1440, 100_000], ids=lambda m: f"{m}min")
+async def test_vts_safety_delay_for_the_zone_is_the_limit_exactly_and_uncut(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, minutes: int
+) -> None:
+    """Whatever finite size VT's delay has — a minute, a day, a hundred thousand minutes — a
+    temperature is fresh up to it and stale just beyond it: no cap, no floor."""
+    limit = minutes * 60.0
+    fresh = aged(hass, freezer, minutes, limit)
+    assert fresh.given.fresh is True
+    assert fresh.problem is None
+    assert fresh.stale_limit_s == limit
+    assert fresh.delay_missing is False
+    stale = aged(hass, freezer, minutes, limit + 1.0)
+    assert stale.given.fresh is False
+    assert stale.problem is Problem.STALE
+
+
+@pytest.mark.parametrize(
+    "delay",
+    [
+        ABSENT,
+        None,
+        0,
+        0.0,
+        -1,
+        -60.0,
+        "60",
+        "soon",
+        True,
+        False,
+        math.nan,
+        math.inf,
+        -math.inf,
+        10**400,
+        1e307,
+        [60],
+        {"minutes": 60},
+    ],
+    ids=repr,
+)
+async def test_a_safety_delay_vt_does_not_give_is_the_plugins_own_limit_and_is_told_missing(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, delay: Any
+) -> None:
+    """Negative: none, zero, negative, text, a bool, NaN, infinity, a number too large — the limit
+    is the plugin's own (``NO_SAFETY_DELAY_S``), never the wrong value, and the reading says the
+    delay is missing so the one repair for the house can be raised."""
+    values = {} if delay is ABSENT else {"safety_delay_min": delay}
+    link, runtime = zone(hass, entry_infos=infos(**values))
+    now = now_is(freezer)
+    runtime.last_temperature_measure = now - timedelta(seconds=NO_SAFETY_DELAY_S - 1.0)
+    inside = read(read_zone(hass, link, now))
+    assert inside.delay_missing is True
+    assert inside.stale_limit_s == NO_SAFETY_DELAY_S
+    assert inside.given.fresh is True
+    runtime.last_temperature_measure = now - timedelta(seconds=NO_SAFETY_DELAY_S + 1.0)
+    outside = read(read_zone(hass, link, now))
+    assert outside.delay_missing is True
+    assert outside.given.fresh is False
+    assert outside.problem is Problem.STALE
+
+
+@pytest.mark.parametrize("infos_value", [None, 5, "text", [1, 2], RuntimeError("broken")], ids=repr)
+async def test_a_configuration_that_cannot_be_read_says_nothing_of_the_delay(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, infos_value: Any
+) -> None:
+    """Negative: VT's configuration unreadable is not "no delay": the delay is unknown (no repair
+    from it), while the zone is judged by the plugin's own limit."""
+    link, runtime = zone(hass, entry_infos=infos_value)
+    now = now_is(freezer)
+    runtime.last_temperature_measure = now - timedelta(seconds=30)
+    result = read(read_zone(hass, link, now))
+    assert result.delay_missing is None
+    assert result.stale_limit_s == NO_SAFETY_DELAY_S
+    assert result.given.fresh is True
+
+
+@pytest.mark.parametrize("mode", ["off", "sleep", "cool"])
+@pytest.mark.parametrize("delay", [60, None], ids=["given", "missing"])
+async def test_a_zone_that_does_not_heat_still_tells_whether_its_delay_is_missing(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, mode: str, delay: Any
+) -> None:
+    """The repair counts the zones switched off too: the value comes from VT's central settings."""
+    link, _runtime = zone(
+        hass,
+        vtherm_hvac_mode=mode,
+        requested_hvac_mode=mode,
+        entry_infos=infos(safety_delay_min=delay),
+    )
+    result = read(read_zone(hass, link, now_is(freezer)))
+    assert result.given.heating_allowed is False
+    assert result.delay_missing is (delay is None)
+
+
+async def test_an_unlinked_zone_whose_configuration_was_not_read_has_no_delay_verdict(
+    hass: HomeAssistant,
+) -> None:
+    assert read(read_zone(hass, None, NOW)).delay_missing is None
+
+
+@pytest.mark.parametrize(
+    ("minutes", "ahead_min", "fresh"),
+    [(180, 30, True), (180, 61, False), (10, 9, True), (10, 11, False)],
+    ids=["180+30", "180+61", "10+9", "10+11"],
+)
+async def test_a_temperature_dated_in_the_future_is_trusted_no_further_than_the_limit_or_an_hour(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    minutes: int,
+    ahead_min: int,
+    fresh: bool,
+) -> None:
+    """Negative: clocks out of step. Fresh up to the smaller of the limit and one hour ahead, so a
+    long delay does not also trust a wrong clock for a day."""
+    result = aged(hass, freezer, minutes, -ahead_min * 60.0)
+    assert result.given.fresh is fresh
+    assert result.problem is (None if fresh else Problem.STALE)
 
 
 async def test_a_zone_in_vts_safety_off_is_off_with_its_problem_kept(
@@ -1827,7 +1958,7 @@ async def test_a_zone_in_vts_safety_off_is_off_with_its_problem_kept(
         hvac_off_reason="hvac_off_safety_detection",
     )
     now = now_is(freezer)
-    result = read(read_zone(hass, link, now), ReadingParams())
+    result = read(read_zone(hass, link, now))
     assert result.problem is Problem.SAFETY
     assert result.given.heating_allowed is False
     assert result.given.window_open is False
@@ -1856,7 +1987,7 @@ async def test_an_old_outdoor_temperature_is_no_input_at_all(
     now = now_is(freezer)
     raw = read_zone(hass, link, now)
     assert_baseline(raw)
-    assert read(raw, ReadingParams()).problem is None
+    assert read(raw).problem is None
 
 
 # --- nothing is written ---------------------------------------------------------------------------
