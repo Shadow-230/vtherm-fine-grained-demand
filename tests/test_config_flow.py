@@ -275,10 +275,10 @@ def test_a_plain_count_has_a_number_selector_without_a_unit() -> None:
     no unit text, rather than an empty one."""
     item = next(field for field in FIELDS if field.key == "wait_min")
     bare = replace(item, unit=Unit.COUNT)
-    _marker, selector = config_flow_module._field_entry(bare, 5, CELSIUS, ranged=True)
+    _marker, selector = config_flow_module.field_entry(bare, 5, CELSIUS, ranged=True)
     assert "unit_of_measurement" not in selector.config
     assert "translation_key" not in selector.config
-    _marker, minutes = config_flow_module._field_entry(item, 5, CELSIUS, ranged=True)
+    _marker, minutes = config_flow_module.field_entry(item, 5, CELSIUS, ranged=True)
     assert minutes.config["unit_of_measurement"] == Unit.MINUTES.value
 
 
@@ -288,7 +288,7 @@ def test_an_error_value_that_is_no_finite_number_is_told_as_it_is_and_nothing_cr
 ) -> None:
     """A placeholder the options module gives that is not a finite number (not a bool) is not
     formatted as a number: it is written as text, with no unit, and never raises."""
-    text = config_flow_module._number(value, "°C", "en")
+    text = config_flow_module.error_number(value, "°C", "en")
     assert text == str(value)
     assert "°C" not in text
 

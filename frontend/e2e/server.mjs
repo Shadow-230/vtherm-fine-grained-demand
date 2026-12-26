@@ -1,5 +1,5 @@
-// The browser tests' server (plan H §8; adapted from Smart Boiler's, its own file, copied with the
-// owner's consent): a small static server on 127.0.0.1, on a free port, started and stopped by the
+// The browser tests' server (plan H §8; adapted from another project of the
+// owner's, with their consent): a small static server on 127.0.0.1, on a free port, started and stopped by the
 // tests (run.mjs). It serves what Home Assistant would, at Home Assistant's addresses:
 //
 // - the plugin's built module from custom_components/vtherm_fine_grained_demand/frontend/ at the

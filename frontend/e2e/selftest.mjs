@@ -1,4 +1,4 @@
-// The layout checks' own test (plan H §8; after Smart Boiler's): a suite is only as good as what its
+// The layout checks' own test (plan H §8): a suite is only as good as what its
 // checks find, so before the real views they run on purpose-made ones (harness/selftest.html) — one
 // clean, which must give nothing, and one for each defect, which must give a problem that says so.
 import { OWN_PREFIX, TEXT_INSET_PX, layoutProblems } from "./checks.mjs";

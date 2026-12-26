@@ -1,6 +1,6 @@
 // The plugin's own tab in the dashboard's top bar, "Fine-Grained Demand", and its pages (plan J
-// §D.2, §D.4 and §D.5): the Overview and the Settings, two entries of the tab's left menu. The tab stands right before the dashboard's "VT add-ons", as Smart Boiler's does
-// (their order between them follows the plugins' loading). The dashboard hands a page only `hass`
+// §D.2, §D.4 and §D.5): the Overview and the Settings, two entries of the tab's left menu. The tab stands right before the dashboard's "VT add-ons" (the order
+// between it and another plugin's tab there follows the plugins' loading). The dashboard hands a page only `hass`
 // and `narrow`.
 //
 // Strings only, apart from the element names: the contributions are plain data the dashboard

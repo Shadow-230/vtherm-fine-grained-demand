@@ -1,6 +1,6 @@
 // The plugin's widgets (the house widget, the zone widget, and the zones tile that replaces the
-// dashboard's own "Thermostats" summary on the Overview) in the real VTherm Dashboard 0.5.2 (plan H §8 "Browser"; after Smart Boiler's
-// T2, its own file, copied with the owner's consent and cut down to this one suite): the dashboard's own
+// dashboard's own "Thermostats" summary on the Overview) in the real VTherm Dashboard 0.5.2 (plan H §8 "Browser"; adapted
+// from another project of the owner's, with their consent, and cut down to this one suite): the dashboard's own
 // frontend, from its release unpacked by scripts/bootstrap_dashboard.sh, on a fake Home Assistant
 // (harness/dashboard-host.js), with the plugin's built module and the answers of the plugin's command
 // from the shared files (frontend/tests/fixtures/).

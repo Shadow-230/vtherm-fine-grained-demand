@@ -32,7 +32,7 @@ describe("viewOf, the shared answers", () => {
       alone: false,
       demand: 97,
       shortfall: 1.2,
-      waiting_min: 5,
+      waiting_min: 3,
     });
     const study = view.zones[4];
     expect(study).toMatchObject({ state: null, role: "unreadable", blocked: "stale", problem: "stale", demand: null, shortfall: null });
@@ -51,7 +51,7 @@ describe("viewOf, the shared answers", () => {
       // On, whether the shared answer says so or (as an older plugin's) says nothing of it.
       demand_rule: true,
       wait_on: 0.3,
-      wait_min: 10,
+      wait_min: 5,
       very_cold_on: 2,
       partial_on: 0.25,
     });

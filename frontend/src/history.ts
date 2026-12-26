@@ -592,7 +592,7 @@ export function ticksOf(from: number, to: number, hours: number, language: strin
 /** "3 h 20 min", "45 min", "under a minute": seconds as a person says a length of time. */
 export function durationText(seconds: number, t: Translate, language: string): string {
   const minutes = Math.round(seconds / 60);
-  if (minutes < 1) return t("dashboard.chart.duration.less");
+  if (!(minutes >= 1)) return t("dashboard.chart.duration.less"); // also where it is not a number
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   const params = { h: formatted(h, language, 0), m: formatted(m, language, 0) };
@@ -648,7 +648,8 @@ function range(from: number, to: number, reference: number, language: string): s
 /** The moment `time` of the chart in words: the votes with their limits, who decided, every zone, the
  * call, and the power; each with the stretch it holds for. Times are in the browser's zone. */
 export function readoutAt(model: HistoryModel, time: number, t: Translate, language: string): Readout {
-  const at = Math.min(Math.max(time, model.from), model.to);
+  // A moment that is not a number reads as the newest one.
+  const at = Number.isFinite(time) ? Math.min(Math.max(time, model.from), model.to) : model.to;
   const reference = model.to;
   const lines: ReadoutLine[] = [];
   const votes = spanAt(model.votes, at);

@@ -272,8 +272,8 @@ describe.each(LANGUAGES)("the plugin's own thresholds for the zone (%s)", (langu
     expect(card.limits).toEqual([
       pl ? "Zapotrzebowanie: 97% (prosi od 95%, przestaje poniżej 10%)" : "Demand: 97% (asks from 95%, until below 10%)",
       pl
-        ? "1,2 °C poniżej temperatury zadanej (prosi od 0,3 °C po 10 min, od 2 °C bez czekania; pomaga od 0,25 °C)"
-        : "1.2 °C below its setpoint (asks from 0.3 °C after 10 min, from 2 °C without waiting; helps from 0.25 °C)",
+        ? "1,2 °C poniżej temperatury zadanej (prosi od 0,3 °C po 5 min, od 2 °C bez czekania; pomaga od 0,25 °C)"
+        : "1.2 °C below its setpoint (asks from 0.3 °C after 5 min, from 2 °C without waiting; helps from 0.25 °C)",
     ]);
   });
 
@@ -291,8 +291,8 @@ describe.each(LANGUAGES)("the plugin's own thresholds for the zone (%s)", (langu
     const card = zone("heat-fahrenheit", "Living room", {}, language);
     expect(card.limits[1]).toBe(
       pl
-        ? "1,8 °F poniżej temperatury zadanej (prosi od 0,54 °F po 10 min, od 3,6 °F bez czekania; pomaga od 0,45 °F)"
-        : "1.8 °F below its setpoint (asks from 0.54 °F after 10 min, from 3.6 °F without waiting; helps from 0.45 °F)",
+        ? "1,8 °F poniżej temperatury zadanej (prosi od 0,54 °F po 5 min, od 3,6 °F bez czekania; pomaga od 0,45 °F)"
+        : "1.8 °F below its setpoint (asks from 0.54 °F after 5 min, from 3.6 °F without waiting; helps from 0.45 °F)",
     );
   });
 
@@ -319,8 +319,8 @@ describe.each(LANGUAGES)("the plugin's own thresholds for the zone (%s)", (langu
 
   it("at or above its setpoint: at its setpoint, the bracket kept", () => {
     const bracket = pl
-      ? "(prosi od 0,3 °C po 10 min, od 2 °C bez czekania; pomaga od 0,25 °C)"
-      : "(asks from 0.3 °C after 10 min, from 2 °C without waiting; helps from 0.25 °C)";
+      ? "(prosi od 0,3 °C po 5 min, od 2 °C bez czekania; pomaga od 0,25 °C)"
+      : "(asks from 0.3 °C after 5 min, from 2 °C without waiting; helps from 0.25 °C)";
     const at = pl ? "Ma tyle, ile ustawiono" : "At its setpoint";
     for (const shortfall of [0, -0.4]) {
       const card = zone("idle-no-requests", "Living room", { shortfall }, language);
@@ -333,8 +333,8 @@ describe.each(LANGUAGES)("the plugin's own thresholds for the zone (%s)", (langu
     expect(card.limits).toEqual([
       pl ? "Zapotrzebowanie: — (prosi od 95%, przestaje poniżej 10%)" : "Demand: — (asks from 95%, until below 10%)",
       pl
-        ? "— poniżej temperatury zadanej (prosi od 0,3 °C po 10 min, od 2 °C bez czekania; pomaga od 0,25 °C)"
-        : "— below its setpoint (asks from 0.3 °C after 10 min, from 2 °C without waiting; helps from 0.25 °C)",
+        ? "— poniżej temperatury zadanej (prosi od 0,3 °C po 5 min, od 2 °C bez czekania; pomaga od 0,25 °C)"
+        : "— below its setpoint (asks from 0.3 °C after 5 min, from 2 °C without waiting; helps from 0.25 °C)",
     ]);
   });
 
@@ -699,7 +699,7 @@ describe.each(LANGUAGES)("the role `joins`: a zone held back by its switch (%s)"
 describe.each(LANGUAGES)("the very cold level in the thresholds (%s)", (language) => {
   const pl = language === "pl";
   const bracket = (level: string, partial = true): string => {
-    const wait = pl ? `prosi od 0,3 °C po 10 min, od ${level} bez czekania` : `asks from 0.3 °C after 10 min, from ${level} without waiting`;
+    const wait = pl ? `prosi od 0,3 °C po 5 min, od ${level} bez czekania` : `asks from 0.3 °C after 5 min, from ${level} without waiting`;
     return partial ? `(${wait}; ${pl ? "pomaga od 0,25 °C" : "helps from 0.25 °C"})` : `(${wait})`;
   };
 
@@ -711,15 +711,15 @@ describe.each(LANGUAGES)("the very cold level in the thresholds (%s)", (language
   it("is named without the partial help when partial requests are off", () => {
     const limits = { ...(answerOf("heat-requests")["limits"] as object), partial_on: null };
     const card = zone("heat-requests", "Living room", {}, language, { limits });
-    expect(card.limits[1]).toBe(`${pl ? "1,2 °C poniżej temperatury zadanej" : "1.2 °C below its setpoint"} ${pl ? "(prosi od 0,3 °C po 10 min, od 2 °C bez czekania)" : "(asks from 0.3 °C after 10 min, from 2 °C without waiting)"}`);
+    expect(card.limits[1]).toBe(`${pl ? "1,2 °C poniżej temperatury zadanej" : "1.2 °C below its setpoint"} ${pl ? "(prosi od 0,3 °C po 5 min, od 2 °C bez czekania)" : "(asks from 0.3 °C after 5 min, from 2 °C without waiting)"}`);
   });
 
   it("is named in degrees Fahrenheit as a difference: 3.6, not 2 and not 35.6", () => {
     const card = zone("heat-fahrenheit", "Living room", {}, language);
     expect(card.limits[1]).toContain(
       pl
-        ? "(prosi od 0,54 °F po 10 min, od 3,6 °F bez czekania; pomaga od 0,45 °F)"
-        : "(asks from 0.54 °F after 10 min, from 3.6 °F without waiting; helps from 0.45 °F)",
+        ? "(prosi od 0,54 °F po 5 min, od 3,6 °F bez czekania; pomaga od 0,45 °F)"
+        : "(asks from 0.54 °F after 5 min, from 3.6 °F without waiting; helps from 0.45 °F)",
     );
     expect(card.limits[1]).not.toMatch(/35[.,]6|[^.,\d]2 °F/);
   });
@@ -751,8 +751,8 @@ describe.each(LANGUAGES)("the very cold level in the thresholds (%s)", (language
     const card = zone("heat-requests", "Living room", {}, language, { limits });
     expect(card.limits[1]).toBe(
       pl
-        ? "1,2 °C poniżej temperatury zadanej (prosi od 0,3 °C po 10 min, od — bez czekania; pomaga od 0,25 °C)"
-        : "1.2 °C below its setpoint (asks from 0.3 °C after 10 min, from — without waiting; helps from 0.25 °C)",
+        ? "1,2 °C poniżej temperatury zadanej (prosi od 0,3 °C po 5 min, od — bez czekania; pomaga od 0,25 °C)"
+        : "1.2 °C below its setpoint (asks from 0.3 °C after 5 min, from — without waiting; helps from 0.25 °C)",
     );
     for (const text of card.limits) expect(text).not.toMatch(/NaN|null|undefined|Infinity|\{/);
   });

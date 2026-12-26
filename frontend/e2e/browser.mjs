@@ -1,5 +1,5 @@
-// What the browser test shares (plan H §8; adapted from Smart Boiler's, its own file, copied with the
-// owner's consent): the headless Chromium scripts/bootstrap_browser.sh puts into .tools/, a view opened
+// What the browser test shares (plan H §8; adapted from another project of the
+// owner's, with their consent): the headless Chromium scripts/bootstrap_browser.sh puts into .tools/, a view opened
 // at a width with its errors collected, the page grown to its whole content, a screenshot.
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";

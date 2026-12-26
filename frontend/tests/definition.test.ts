@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 // The plugin's definition in the SDK's fake dashboard, which validates and places it with the
 // dashboard's own code (plan H §6.3, §15.1 and §15.4): ours in the places of Versatile Thermostat's
-// three boiler tiles, Smart Boiler's widgets after ours, and nothing refused or warned about.
+// three boiler tiles, the other plugin's widgets after ours, and nothing refused or warned about.
 import { assertCompleteTranslations, type FakeHost } from "@vtherm/dashboard-sdk/testing";
 import type { PlacedEntry } from "@vtherm/dashboard-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ADD_ONS_PAGES, ADD_ONS_TAB, SMART_BOILER, VT_BOILER, VT_POWER, VT_SUMMARY, VT_THERMOSTAT, hostWithNatives } from "./dashboard-host";
+import { ADD_ONS_PAGES, ADD_ONS_TAB, NEIGHBOUR, VT_BOILER, VT_POWER, VT_SUMMARY, VT_THERMOSTAT, hostWithNatives } from "./dashboard-host";
 
 const HOUSE = "vtherm_fine_grained_demand.widget.house";
 const ZONE = "vtherm_fine_grained_demand.widget.zone";
@@ -160,17 +160,20 @@ describe("the widgets' places", () => {
 
 const TAB = "vtherm_fine_grained_demand.tab";
 const PAGE = "vtherm_fine_grained_demand.tab.overview";
+const SETTINGS = "vtherm_fine_grained_demand.tab.settings";
 const OVERVIEW_TAG = "vtherm-fine-grained-demand-overview";
+const SETTINGS_TAG = "vtherm-fine-grained-demand-settings";
 const CHART_TAG = "vtherm-fine-grained-demand-chart";
 
 describe("the plugin's own tab", () => {
-  it("one tab, \"Fine-Grained Demand\", with one page, \"Overview\", in the places the plan names", async () => {
+  it("one tab, \"Fine-Grained Demand\", with two pages, \"Overview\" and \"Settings\", in the places the plan names", async () => {
     const { module } = await loaded();
     const { top_tab: tabs, tab_page: pages } = module.definition.contributions;
     expect(tabs.map((entry) => entry.id)).toEqual([TAB]);
     expect(tabs[0]).toMatchObject({ title: "dashboard.tab.title", placement: { before: ADD_ONS_TAB } });
-    expect(pages.map((entry) => entry.id)).toEqual([PAGE]);
+    expect(pages.map((entry) => entry.id)).toEqual([PAGE, SETTINGS]);
     expect(pages[0]).toMatchObject({ tab: TAB, title: "dashboard.tab.overview", component: OVERVIEW_TAG, placement: { first: true } });
+    expect(pages[1]).toMatchObject({ tab: TAB, title: "dashboard.tab.settings", component: SETTINGS_TAG, placement: { after: PAGE } });
   });
 
   it("the ids start with the plugin's and a dot, and are not those of the tiles", async () => {
@@ -194,12 +197,14 @@ describe("the plugin's own tab", () => {
     expect(fake.issues().filter((issue) => issue.contributionId === TAB || issue.contributionId === PAGE)).toEqual([]);
   });
 
-  it("the tab's menu holds the overview, alone, with its icon and the element that is defined", async () => {
+  it("the tab's menu holds the overview, then the settings, each with its icon and the element that is defined", async () => {
     const { host: fake } = await loaded();
     const menu = fake.menu(TAB);
-    expect(ids(menu)).toEqual([PAGE]);
+    expect(ids(menu)).toEqual([PAGE, SETTINGS]);
     expect(menu[0]?.contribution).toMatchObject({ component: OVERVIEW_TAG, icon: expect.stringMatching(/^mdi:/) });
+    expect(menu[1]?.contribution).toMatchObject({ component: SETTINGS_TAG, icon: expect.stringMatching(/^mdi:/) });
     expect(customElements.get(OVERVIEW_TAG)).toBeDefined();
+    expect(customElements.get(SETTINGS_TAG)).toBeDefined();
     expect(customElements.get(CHART_TAG)).toBeDefined();
   });
 
@@ -220,23 +225,23 @@ describe("the plugin's own tab", () => {
     expect(tabs).toContain(TAB);
     expect(tabs.indexOf(TAB)).toBeGreaterThan(tabs.indexOf("core.top.thermostats"));
     // the tab and its page are there all the same
-    expect(ids(host.menu(TAB))).toEqual([PAGE]);
+    expect(ids(host.menu(TAB))).toEqual([PAGE, SETTINGS]);
   });
 
-  it("stands beside Smart Boiler's tab, both before \"VT add-ons\", whichever loads first, with no warning", async () => {
-    const { host: fake } = await loaded(["vtherm_smart_boiler"]);
-    expect(fake.registerPlugin(SMART_BOILER)).toEqual([]);
+  it("stands beside the other plugin's tab, both before \"VT add-ons\", whichever loads first, with no warning", async () => {
+    const { host: fake } = await loaded(["vtherm_neighbour"]);
+    expect(fake.registerPlugin(NEIGHBOUR)).toEqual([]);
     const tabs = ids(fake.resolved("top_tab"));
-    expect(tabs).toContain("vtherm_smart_boiler.tab");
-    for (const tab of [TAB, "vtherm_smart_boiler.tab"]) {
+    expect(tabs).toContain("vtherm_neighbour.tab");
+    for (const tab of [TAB, "vtherm_neighbour.tab"]) {
       expect(tabs.indexOf(tab), tab).toBeGreaterThan(tabs.indexOf("core.top.thermostats"));
       expect(tabs.indexOf(tab), tab).toBeLessThan(tabs.indexOf(ADD_ONS_TAB));
     }
     expect(fake.issues().filter((issue) => issue.level === "error")).toEqual([]);
-    expect(fake.issues().filter((issue) => [TAB, PAGE, "vtherm_smart_boiler.tab", "vtherm_smart_boiler.tab.main"].includes(issue.contributionId ?? ""))).toEqual([]);
+    expect(fake.issues().filter((issue) => [TAB, PAGE, SETTINGS, "vtherm_neighbour.tab", "vtherm_neighbour.tab.main"].includes(issue.contributionId ?? ""))).toEqual([]);
     // each tab keeps its own pages
-    expect(ids(fake.menu(TAB))).toEqual([PAGE]);
-    expect(ids(fake.menu("vtherm_smart_boiler.tab"))).toEqual(["vtherm_smart_boiler.tab.main"]);
+    expect(ids(fake.menu(TAB))).toEqual([PAGE, SETTINGS]);
+    expect(ids(fake.menu("vtherm_neighbour.tab"))).toEqual(["vtherm_neighbour.tab.main"]);
   });
 
   it("is shown for an administrator, as the dashboard has it: it adds no visibility rule of its own", async () => {
@@ -279,47 +284,47 @@ describe("a dashboard where the tab is not shown", () => {
   });
 });
 
-describe("with Smart Boiler installed too", () => {
-  it("on the Overview: Smart Boiler's alarms first, ours where Versatile Thermostat's boiler was, Smart Boiler's after ours", async () => {
-    const { host: fake } = await loaded(["vtherm_smart_boiler"]);
-    expect(fake.registerPlugin(SMART_BOILER)).toEqual([]);
+describe("with another plugin installed too", () => {
+  it("on the Overview: the other plugin's alarms first, ours where Versatile Thermostat's boiler was, the other plugin's after ours", async () => {
+    const { host: fake } = await loaded(["vtherm_neighbour"]);
+    expect(fake.registerPlugin(NEIGHBOUR)).toEqual([]);
     expect(ids(fake.resolved("global_widget"))).toEqual([
-      "vtherm_smart_boiler.widget.alarms",
+      "vtherm_neighbour.widget.alarms",
       "core.widget.central_mode",
       ZONES,
       HOUSE,
-      "vtherm_smart_boiler.widget.boiler_now",
-      "vtherm_smart_boiler.widget.last_24h",
+      "vtherm_neighbour.widget.boiler_now",
+      "vtherm_neighbour.widget.last_24h",
     ]);
   });
 
-  it("on a thermostat: ours after Versatile Thermostat's state, Smart Boiler's room widget at the end", async () => {
-    const { host: fake } = await loaded(["vtherm_smart_boiler"]);
-    fake.registerPlugin(SMART_BOILER);
-    expect(ids(fake.resolved("thermostat_widget"))).toEqual(["core.widget.state", ZONE, "vtherm_smart_boiler.widget.room"]);
+  it("on a thermostat: ours after Versatile Thermostat's state, the other plugin's room widget at the end", async () => {
+    const { host: fake } = await loaded(["vtherm_neighbour"]);
+    fake.registerPlugin(NEIGHBOUR);
+    expect(ids(fake.resolved("thermostat_widget"))).toEqual(["core.widget.state", ZONE, "vtherm_neighbour.widget.room"]);
   });
 
   it("shows no placement warning for either plugin", async () => {
-    const { host: fake } = await loaded(["vtherm_smart_boiler"]);
-    fake.registerPlugin(SMART_BOILER);
+    const { host: fake } = await loaded(["vtherm_neighbour"]);
+    fake.registerPlugin(NEIGHBOUR);
     expect(fake.issues().filter((issue) => issue.level === "error")).toEqual([]);
     expect(fake.issues().filter((issue) => issue.pluginId === "vtherm_fine_grained_demand" && issue.code === "target_missing")).toEqual([]);
   });
 });
 
 describe("with Versatile Thermostat's central boiler off", () => {
-  it("ours still show, Versatile Thermostat's three tiles do not, Smart Boiler's follow ours", async () => {
+  it("ours still show, Versatile Thermostat's three tiles do not, the other plugin's follow ours", async () => {
     const central = { boiler: false };
-    const { host: fake } = await loaded(["vtherm_smart_boiler"], central);
-    fake.registerPlugin(SMART_BOILER);
+    const { host: fake } = await loaded(["vtherm_neighbour"], central);
+    fake.registerPlugin(NEIGHBOUR);
     const overview = fake.visible(fake.resolved("global_widget"), { hass: fake.hass });
     expect(ids(overview)).toEqual([
-      "vtherm_smart_boiler.widget.alarms",
+      "vtherm_neighbour.widget.alarms",
       "core.widget.central_mode",
       ZONES,
       HOUSE,
-      "vtherm_smart_boiler.widget.boiler_now",
-      "vtherm_smart_boiler.widget.last_24h",
+      "vtherm_neighbour.widget.boiler_now",
+      "vtherm_neighbour.widget.last_24h",
     ]);
     const context = {
       hass: fake.hass,
@@ -329,7 +334,7 @@ describe("with Versatile Thermostat's central boiler off", () => {
       centralValues: {},
     };
     const thermostat = fake.visible(fake.resolved("thermostat_widget"), context);
-    expect(ids(thermostat)).toEqual(["core.widget.state", ZONE, "vtherm_smart_boiler.widget.room"]);
+    expect(ids(thermostat)).toEqual(["core.widget.state", ZONE, "vtherm_neighbour.widget.room"]);
     for (const tile of [VT_BOILER, VT_POWER, VT_THERMOSTAT]) {
       expect([...ids(overview), ...ids(thermostat)]).not.toContain(tile);
     }
@@ -374,17 +379,17 @@ describe("the old tile comes back where the plugin is not declared", () => {
     expect(ids(host.resolved("global_widget"))).toEqual(["core.widget.central_mode", VT_SUMMARY, VT_BOILER, VT_POWER]);
   });
 
-  it("Smart Boiler's tiles keep their places beside the old tile too", async () => {
-    host = hostWithNatives(["vtherm_smart_boiler"]);
-    host.registerPlugin(SMART_BOILER);
+  it("the other plugin's tiles keep their places beside the old tile too", async () => {
+    host = hostWithNatives(["vtherm_neighbour"]);
+    host.registerPlugin(NEIGHBOUR);
     expect(ids(host.resolved("global_widget"))).toEqual([
-      "vtherm_smart_boiler.widget.alarms",
+      "vtherm_neighbour.widget.alarms",
       "core.widget.central_mode",
       VT_SUMMARY,
       VT_BOILER,
       VT_POWER,
-      "vtherm_smart_boiler.widget.boiler_now",
-      "vtherm_smart_boiler.widget.last_24h",
+      "vtherm_neighbour.widget.boiler_now",
+      "vtherm_neighbour.widget.last_24h",
     ]);
   });
 });

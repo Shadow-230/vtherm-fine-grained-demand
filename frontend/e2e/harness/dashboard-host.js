@@ -1,5 +1,5 @@
 // The VTherm Dashboard's own frontend on a fake Home Assistant, for the browser tests only (plan H §8;
-// adapted from Smart Boiler's harness, its own file, copied with the owner's consent). It builds what
+// adapted from another project of the owner's, with their consent). It builds what
 // the dashboard reads and the plugin's widgets read: Versatile Thermostat's central configuration and
 // four thermostats with their states and its central boiler's entities, Home Assistant's registries,
 // the dashboard's own commands, and the plugin's one command, answered as the case says (cases.js).

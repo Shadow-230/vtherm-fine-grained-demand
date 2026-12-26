@@ -296,8 +296,8 @@ const HEADINGS = {
   pl: ["Teraz", "Głosy stref", "Ostatnie 24 godziny", "Strefy"],
 };
 const CHART = {
-  en: ["Votes and the boiler's start limit", "Boiler call (the plugin's call, not the flame)", "Legend", "No data", "Versatile Thermostat or another plugin decided", "Asks, but does not count"],
-  pl: ["Głosy i próg startu kotła", "Wezwanie kotła (wezwanie wtyczki, nie płomień)", "Legenda", "Brak danych", "Decydował Versatile Thermostat lub inna wtyczka", "Prosi, ale się nie liczy"],
+  en: ["Votes and the boiler's start limit", "Boiler call (the plugin's call, not the flame)", "No data", "Versatile Thermostat or another plugin decided", "Asks, but does not count"],
+  pl: ["Głosy i próg startu kotła", "Wezwanie kotła (wezwanie wtyczki, nie płomień)", "Brak danych", "Decydował Versatile Thermostat lub inna wtyczka", "Prosi, ale się nie liczy"],
 };
 export const TAB_EXPECTED = {
   tab_filled: {

@@ -1,7 +1,7 @@
 // A stand-in for the VTherm Dashboard's own plugins our widgets are placed among (its documented
 // contributions: `core` with the central mode, `core_central_boiler` with the boiler, the boiler power
 // and the thermostat's tile, `core_complements` with the tab "VT add-ons" the plugin's tab stands before),
-// and for Smart Boiler's widgets, which are placed after them. Only for the
+// and for the other plugin's widgets, which are placed after them. Only for the
 // tests: the real dashboard is the browser test's.
 import type { UiPluginDefinition } from "@vtherm/dashboard-sdk";
 import { defineTranslations } from "@vtherm/dashboard-sdk";
@@ -96,21 +96,21 @@ export function natives(central: Central = { boiler: true }, withComplements = t
   ];
 }
 
-/** Smart Boiler's widgets: its alarms first, "Boiler now" and "Last 24 h" after Versatile Thermostat's
- * boiler power, and its room's tile last. */
-export const SMART_BOILER: UiPluginDefinition = {
-  id: "vtherm_smart_boiler",
+/** An invented neighbour, another plugin with widgets: its alarms first, "Boiler now" and "Last 24 h"
+ * after Versatile Thermostat's boiler power, and its room's tile last. */
+export const NEIGHBOUR: UiPluginDefinition = {
+  id: "vtherm_neighbour",
   translations: empty,
   contributions: {
     global_widget: [
-      { id: "vtherm_smart_boiler.widget.alarms", component: "x-sb-alarms", size: { columns: "full" }, placement: { first: true } },
-      { id: "vtherm_smart_boiler.widget.boiler_now", component: "x-sb-now", size: { columns: "full" }, placement: { after: VT_POWER } },
-      { id: "vtherm_smart_boiler.widget.last_24h", component: "x-sb-day", size: { columns: "full" }, placement: { after: "vtherm_smart_boiler.widget.boiler_now" } },
+      { id: "vtherm_neighbour.widget.alarms", component: "x-neighbour-alarms", size: { columns: "full" }, placement: { first: true } },
+      { id: "vtherm_neighbour.widget.boiler_now", component: "x-neighbour-now", size: { columns: "full" }, placement: { after: VT_POWER } },
+      { id: "vtherm_neighbour.widget.last_24h", component: "x-neighbour-day", size: { columns: "full" }, placement: { after: "vtherm_neighbour.widget.boiler_now" } },
     ],
-    thermostat_widget: [{ id: "vtherm_smart_boiler.widget.room", component: "x-sb-room", placement: { last: true } }],
-    // Its own tab "Smart Boiler" stands before "VT add-ons" too (as the plugin's does).
-    top_tab: [{ id: "vtherm_smart_boiler.tab", title: "tab.title", icon: "mdi:water-boiler", placement: { before: ADD_ONS_TAB } }],
-    tab_page: [{ id: "vtherm_smart_boiler.tab.main", tab: "vtherm_smart_boiler.tab", title: "tab.main", component: "x-sb-main", placement: { first: true } }],
+    thermostat_widget: [{ id: "vtherm_neighbour.widget.room", component: "x-neighbour-room", placement: { last: true } }],
+    // Its own tab stands before "VT add-ons" too.
+    top_tab: [{ id: "vtherm_neighbour.tab", title: "tab.title", icon: "mdi:water-boiler", placement: { before: ADD_ONS_TAB } }],
+    tab_page: [{ id: "vtherm_neighbour.tab.main", tab: "vtherm_neighbour.tab", title: "tab.main", component: "x-neighbour-main", placement: { first: true } }],
   },
 };
 

@@ -36,7 +36,7 @@ describe.each(NAMES)("%s", (name) => {
       expect(Object.keys(zone).sort()).toEqual(["alone", "blocked", "demand", "id", "problem", "role", "rule", "shortfall", "state", "title", "waiting_min"]);
     }
     expect(Object.keys(one()["limits"] as Row).sort()).toEqual([
-      "call_off", "call_on", "demand_off", "demand_on", "partial_on", "power_off_w", "power_on_w", "very_cold_on", "wait_min", "wait_on",
+      "call_off", "call_on", "demand_off", "demand_on", "demand_rule", "partial_on", "power_off_w", "power_on_w", "very_cold_on", "wait_min", "wait_on",
     ]);
     const house = one()["house"] as Row | null;
     if (house !== null) expect(Object.keys(house).sort()).toEqual(["power_w", "requests"]);

@@ -1,5 +1,5 @@
-// The layout checks the browser test runs in the page (plan H §8; after Smart Boiler's, its own file,
-// copied with the owner's consent and cut down). `layoutProblems` is handed to the browser whole
+// The layout checks the browser test runs in the page (plan H §8; adapted from another project
+// of the owner's, with their consent, and cut down). `layoutProblems` is handed to the browser whole
 // (Playwright's `page.evaluate`), so it uses nothing from outside its body; it returns the problems
 // found, each a sentence.
 //

@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
-// Both widgets mounted as the VTherm Dashboard 0.5.2 mounts them (plan H §6.3 and §8; Smart Boiler's
-// F33): `Object.assign(element, props)` with the host's whole props, `language` included, before the
+// Both widgets mounted as the VTherm Dashboard 0.5.2 mounts them (plan H §6.3 and §8): `Object.assign(element, props)` with the host's whole props, `language` included, before the
 // element is connected and again at each change. Then what the user reads, in each language, with a
 // zone's name drawn as text only.
 import type { CentralContext, Hass } from "@vtherm/dashboard-sdk";
@@ -352,7 +351,7 @@ describe("the zone widget", () => {
     expect(text).toContain("Yes, it asks for heat");
     expect(text).toContain("High demand");
     expect(text).toContain("Demand: 97% (asks from 95%, until below 10%)");
-    expect(text).toContain("1.2 °C below its setpoint (asks from 0.3 °C after 10 min, from 2 °C without waiting; helps from 0.25 °C)");
+    expect(text).toContain("1.2 °C below its setpoint (asks from 0.3 °C after 5 min, from 2 °C without waiting; helps from 0.25 °C)");
     expect(text).not.toContain("The plugin does not decide about the boiler now");
   });
 
@@ -362,7 +361,7 @@ describe("the zone widget", () => {
     const text = drawn(element);
     expect(text).toContain("Asks, but may not call the boiler alone now: counts once an open zone that may call asks too");
     expect(text).toContain("Below its setpoint for long");
-    expect(text).toContain("0.8 °C below its setpoint (asks from 0.3 °C after 10 min, from 2 °C without waiting; helps from 0.25 °C)");
+    expect(text).toContain("0.8 °C below its setpoint (asks from 0.3 °C after 5 min, from 2 °C without waiting; helps from 0.25 °C)");
     expect(text).not.toContain("Yes, it asks for heat");
   });
 
