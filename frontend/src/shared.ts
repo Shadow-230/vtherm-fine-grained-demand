@@ -29,9 +29,11 @@ export function localeOf(language: string): string {
 }
 
 /** A number in the language's own form (decimal comma in Polish), with at least `least` and at most
- * `most` decimals, never grouped; no minus sign before a zero. */
+ * `most` decimals, never grouped, always in Latin digits (a draft is typed back and read by
+ * `parseNumber`); no minus sign before a zero. */
 export function formatted(value: number, language: string, most: number, least = 0): string {
   const text = new Intl.NumberFormat(localeOf(language), {
+    numberingSystem: "latn",
     minimumFractionDigits: least,
     maximumFractionDigits: most,
     useGrouping: false,

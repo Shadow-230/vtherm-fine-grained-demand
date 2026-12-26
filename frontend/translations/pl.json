@@ -153,6 +153,11 @@
         "inhibition": "wtyczka wstrzymała sterowanie"
       }
     },
+    "zones": {
+      "note": {
+        "waiting": "Versatile Thermostat jeszcze nie zapytał wtyczki, więc te głosy nie decydują"
+      }
+    },
     "tab": {
       "title": "Fine-Grained Demand",
       "overview": "Podgląd",
@@ -170,12 +175,14 @@
         "start_unknown": "nie znamy progu startu",
         "aria": "Głosy: {votes}. Kocioł rusza od {start}.",
         "aria_unknown": "Głosów teraz nie znamy.",
+        "aria_unused": "Głosy: {votes}. {why}",
         "none": "Teraz nie ma głosów do pokazania."
       }
     },
     "chart": {
       "empty": "Wykres wypełni się z czasem: nic jeszcze nie zapisano.",
       "unreadable": "Nie da się teraz odczytać zapisu z ostatnich 24 godzin; próbuję dalej.",
+      "no_record": "Brak zapisu do pokazania.",
       "failed": "Nie udało się odświeżyć zapisu; to stan z {time}.",
       "now": "teraz",
       "hint": "Dotknij wykresu, żeby przeczytać wybraną chwilę, albo wejdź w niego i użyj strzałek.",
@@ -244,6 +251,7 @@
       "save_failed": "Nie udało się zapisać ustawień. Nic nie jest oznaczone jako zapisane; spróbuj jeszcze raz.",
       "reread_failed": "Nie udało się odczytać ustawień jeszcze raz. Widzisz je tak, jak były.",
       "not_a_number": "To nie jest liczba. Wpisz cyfry, ułamek po przecinku lub kropce.",
+      "ambiguous": "Wpisz bez znaku tysięcy: 1500 albo 1,5",
       "empty": "Wpisz wartość.",
       "optional": "opcjonalne",
       "read_only": "Tego ustawienia nie można tu zmienić.",

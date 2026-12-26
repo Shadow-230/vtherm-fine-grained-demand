@@ -65,7 +65,14 @@ export class Poll implements ReactiveController {
     if (globalThis.document?.visibilityState === "visible") this.expire();
   };
 
-  constructor(private readonly host: PollHost) {
+  /** An ask has failed (or the answer grew stale) and no good answer has come since. */
+  private failing = false;
+
+  /** `onGood` is called after every good answer; `recovered` says it is the first after a failure. */
+  constructor(
+    private readonly host: PollHost,
+    private readonly onGood?: (recovered: boolean) => void,
+  ) {
     host.addController(this);
   }
 
@@ -80,6 +87,7 @@ export class Poll implements ReactiveController {
     this.connected = false;
     this.started = false;
     this.firstAskAt = undefined;
+    this.failing = false;
     globalThis.document?.removeEventListener("visibilitychange", this.onVisibility);
     if (this.timer !== undefined) clearInterval(this.timer);
     this.timer = undefined;
@@ -116,6 +124,7 @@ export class Poll implements ReactiveController {
     if (kind === "not_running" || kind === "unreadable") return;
     const since = this.goodAt ?? this.firstAskAt;
     if (since === undefined || Date.now() - since <= STALE_MS) return;
+    this.failing = true;
     this.show({ kind: "unreadable" });
   }
 
@@ -131,6 +140,7 @@ export class Poll implements ReactiveController {
     } catch (error) {
       if (!this.connected || turn < this.applied) return;
       this.applied = turn;
+      this.failing = true;
       const code = codeOf(error);
       if (typeof code === "string" && NOT_RUNNING_CODES.includes(code)) {
         this.last = undefined;
@@ -146,7 +156,10 @@ export class Poll implements ReactiveController {
     this.applied = turn;
     this.last = result;
     this.goodAt = Date.now();
+    const recovered = this.failing;
+    this.failing = false;
     this.show(result);
+    this.onGood?.(recovered);
   }
 
   private show(shown: Shown): void {

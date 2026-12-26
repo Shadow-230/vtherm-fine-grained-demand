@@ -153,6 +153,11 @@
         "inhibition": "control withdrawn by a plugin"
       }
     },
+    "zones": {
+      "note": {
+        "waiting": "Versatile Thermostat has not asked the plugin yet, so these votes do not decide"
+      }
+    },
     "tab": {
       "title": "Fine-Grained Demand",
       "overview": "Overview",
@@ -170,12 +175,14 @@
         "start_unknown": "the start limit is not known",
         "aria": "Votes: {votes}. The boiler starts from {start}.",
         "aria_unknown": "The votes are not known now.",
+        "aria_unused": "Votes: {votes}. {why}",
         "none": "No votes to show now."
       }
     },
     "chart": {
       "empty": "The chart fills with time: nothing has been recorded yet.",
       "unreadable": "The record of the last 24 hours cannot be read now; trying again.",
+      "no_record": "No record to show.",
       "failed": "The record could not be refreshed; this is how it was at {time}.",
       "now": "now",
       "hint": "Tap the chart to read a moment in words, or focus it and use the arrow keys.",
@@ -244,6 +251,7 @@
       "save_failed": "The settings could not be saved. Nothing was marked as saved; try again.",
       "reread_failed": "The settings could not be read again. What you see is as it was.",
       "not_a_number": "This is not a number. Write digits, with a comma or a point for the decimals.",
+      "ambiguous": "Write this without a thousands mark: 1500, or 1.5",
       "empty": "Enter a value.",
       "optional": "optional",
       "read_only": "This setting cannot be changed here.",

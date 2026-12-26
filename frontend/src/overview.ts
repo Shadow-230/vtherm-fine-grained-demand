@@ -20,7 +20,7 @@ import { HistoryPoll } from "./history";
 import { Poll, type Shown } from "./poll";
 import { formatted, languageOf, localeOf, translate, type Translate } from "./shared";
 import { REPAIRS_PATH, STYLES as WIDGET_STYLES, line } from "./widgets";
-import { houseCard, lackText, zoneCard } from "./wording";
+import { decidesOf, houseCard, lackText, zoneCard } from "./wording";
 
 /** The page's element: the dashboard's definition names it (`tab.ts`). */
 export const OVERVIEW_TAG = "vtherm-fine-grained-demand-overview";
@@ -39,27 +39,39 @@ export interface Gauge {
   start: number | null;
   /** The sum in words, "1,5", or "—". */
   valueText: string;
-  /** Under the sum: "starts from 1", or that the limit is not known. */
+  /** Under the sum: "starts from 1", or that the limit is not known; where the plugin's answer is not
+   * the one the boiler follows, in the house tile's words who decides instead (and `why` is set). */
   caption: string;
+  /** Set only where the votes are not used: the caption as a sentence, drawn under the gauge as text
+   * (it is too long for the gauge's own line). */
+  why?: string;
   /** The whole gauge for a screen reader. */
   label: string;
 }
 
-/** The gauge for an answer; `null` where the answer has no votes to show (the plugin gives none). */
+/** The gauge for an answer; `null` where the answer has no votes to show (the plugin gives none, or its
+ * last check failed). The sum is not known (`null`, a dash) where the plugin defers, or has no zone
+ * data though there are zones: what it holds is not a count of votes. The start limit is said only
+ * while Versatile Thermostat follows the plugin (`control` `active`); otherwise the caption says, in
+ * the house tile's words, who decides, and no limit is marked. */
 export function gaugeOf(view: View, t: Translate, language: string): Gauge | null {
   if (view.house === null || view.reason === "evaluation_failed") return null;
-  const value = view.house.requests;
-  const start = view.limits.call_on;
+  const unknown = view.answer === "defer" || (view.reason === "no_zone_data" && view.zones.length > 0);
+  const value = unknown ? null : view.house.requests;
+  const active = view.control === "active";
+  const start = active ? view.limits.call_on : null;
   const max = Math.max(2, Math.ceil(value ?? 0), Math.ceil((start ?? 0) + 1));
   const valueText = value === null ? DASH : formatted(value, language, 2);
   const startText = start === null ? null : formatted(start, language, 2);
-  const caption =
-    startText === null ? t("dashboard.overview.gauge.start_unknown") : t("dashboard.overview.gauge.start", { n: startText });
-  const label =
-    value === null
-      ? t("dashboard.overview.gauge.aria_unknown")
-      : t("dashboard.overview.gauge.aria", { votes: valueText, start: startText ?? DASH });
-  return { max, value, start, valueText, caption, label };
+  let caption: string;
+  if (!active) caption = decidesOf(view.control, t).text;
+  else if (startText === null) caption = t("dashboard.overview.gauge.start_unknown");
+  else caption = t("dashboard.overview.gauge.start", { n: startText });
+  let label: string;
+  if (value === null) label = t("dashboard.overview.gauge.aria_unknown");
+  else if (!active) label = t("dashboard.overview.gauge.aria_unused", { votes: valueText, why: caption });
+  else label = t("dashboard.overview.gauge.aria", { votes: valueText, start: startText ?? DASH });
+  return active ? { max, value, start, valueText, caption, label } : { max, value, start, valueText, caption, label, why: caption };
 }
 
 // ------------------------------------------------------------------------------------------ the zones
@@ -250,7 +262,11 @@ export class OverviewPage extends LitElement {
   /** The user's language, as the dashboard sets it. An ordinary writable property. */
   declare language: string | undefined;
   private current: Hass | undefined;
-  private readonly poll = new Poll(this);
+  // The history is asked again at once when the plugin's answer comes back after a failure of either
+  // read, not only at its own five-minute tick.
+  private readonly poll = new Poll(this, (recovered) => {
+    if (recovered || this.history.failing) void this.history.ask();
+  });
   private readonly history = new HistoryPoll(this);
 
   constructor() {
@@ -294,8 +310,8 @@ export class OverviewPage extends LitElement {
       <path class="track" d=${track}></path>
       ${filled === "" ? nothing : svg`<path class="filled" d=${filled}></path>`} ${mark}
       <text class="big" x=${centre} y="88" text-anchor="middle">${gauge.valueText}</text>
-      <text class="small" x=${centre} y="108" text-anchor="middle">${gauge.caption}</text>
-    </svg>`;
+      ${gauge.why === undefined ? svg`<text class="small" x=${centre} y="108" text-anchor="middle">${gauge.caption}</text>` : nothing}
+    </svg>${gauge.why === undefined ? nothing : html`<p class="grey small why">${gauge.why}</p>`}`;
   }
 
   render(): TemplateResult {
@@ -303,8 +319,9 @@ export class OverviewPage extends LitElement {
     const t = translate(language);
     const shown = this.poll.shown;
     const stored = this.history.shown;
-    if (shown.kind === "not_running" || stored.kind === "not_running") {
-      // The plugin was removed, or its entry does not run: nothing to draw, and nothing is guessed.
+    if (shown.kind === "not_running") {
+      // The plugin was removed, or its entry does not run: nothing to draw, and nothing is guessed. Only
+      // the plugin's own answer says so; the history failing says it in the chart's card.
       return html`<div class="page">${line({ icon: "warning", text: t("dashboard.not_running"), tone: "warning" })}</div>`;
     }
     // Versatile Thermostat's central boiler is not known to a page (it has no central context): its
@@ -352,6 +369,7 @@ export class OverviewPage extends LitElement {
   private day(stored: HistoryPoll["shown"], t: Translate, language: string): TemplateResult {
     if (stored.kind === "loading") return html`<p class="grey">${t("dashboard.loading")}</p>`;
     if (stored.kind === "unreadable") return html`<p class="grey">${t("dashboard.chart.unreadable")}</p>`;
+    if (stored.kind === "not_running") return html`<p class="grey">${t("dashboard.chart.no_record")}</p>`;
     if (stored.kind !== "view") return html``;
     return html`<vtherm-fine-grained-demand-chart
       .history=${stored.view}
@@ -364,7 +382,11 @@ export class OverviewPage extends LitElement {
   private zones(shown: Shown, rows: readonly ZoneListRow[], t: Translate): TemplateResult {
     if (shown.kind === "loading") return html`<p class="grey">${t("dashboard.loading")}</p>`;
     if (shown.kind === "unreadable") return html`<p class="grey">${t("dashboard.unreadable")}</p>`;
-    if (rows.length === 0) return html`<p class="grey">${t("dashboard.overview.no_zones")}</p>`;
+    if (rows.length === 0) {
+      // A check that failed has no zones to list: that is not "no zone", the zones were not checked.
+      const failed = shown.kind === "view" && shown.view.reason === "evaluation_failed";
+      return html`<p class="grey">${t(failed ? "dashboard.house.zones.not_checked" : "dashboard.overview.no_zones")}</p>`;
+    }
     return html`<ul class="zones">
       ${rows.map(
         (row) => html`<li>

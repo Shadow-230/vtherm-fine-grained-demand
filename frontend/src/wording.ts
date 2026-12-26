@@ -213,7 +213,8 @@ function headOf(view: View, listed: Listed, t: Translate): { head: Line; why: st
   return { head: say("unknown", "unknown", t("dashboard.house.head.defer")), why };
 }
 
-function decidesOf(control: string, t: Translate): Line {
+/** Who decides about the boiler, from `control`, in the house tile's words. */
+export function decidesOf(control: string, t: Translate): Line {
   switch (control) {
     case "active":
       return say("check", "idle", t("dashboard.house.control.active"));

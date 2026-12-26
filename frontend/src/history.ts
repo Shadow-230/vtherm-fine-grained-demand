@@ -22,6 +22,9 @@ import { formatted, localeOf, type Translate } from "./shared";
 export const HISTORY_COMMAND = "vtherm_fine_grained_demand/history";
 /** The history is read again this often; a day's record changes slowly. */
 export const HISTORY_REFRESH_MS = 300_000;
+/** A request that has not been answered after this long is given up: its answer, if it ever comes, is
+ * dropped, and the record is marked as not refreshed. */
+export const HISTORY_TIMEOUT_MS = 60_000;
 
 // -------------------------------------------------------------------------------------- the answer
 
@@ -240,8 +243,13 @@ export class HistoryPoll implements ReactiveController {
     this.latest += 1;
     const turn = this.latest;
     let view: HistoryView;
+    let giveUp: ReturnType<typeof setTimeout> | undefined;
     try {
-      view = historyOf(await hass.callWS<unknown>({ type: HISTORY_COMMAND }));
+      // A request that hangs is given up after `HISTORY_TIMEOUT_MS`; its late answer, if any, is dropped.
+      const timeout = new Promise<never>((_, reject) => {
+        giveUp = setTimeout(() => reject({ code: "timeout" }), HISTORY_TIMEOUT_MS);
+      });
+      view = historyOf(await Promise.race([hass.callWS<unknown>({ type: HISTORY_COMMAND }), timeout]));
     } catch (error) {
       if (!this.connected || turn < this.applied) return;
       this.applied = turn;
@@ -256,11 +264,20 @@ export class HistoryPoll implements ReactiveController {
         this.show({ kind: "unreadable" });
       }
       return;
+    } finally {
+      clearTimeout(giveUp);
     }
     if (!this.connected || turn < this.applied) return;
     this.applied = turn;
     this.goodAt = Date.now();
     this.show({ kind: "view", view, failed: false });
+  }
+
+  /** Whether the last read failed (the record on show is none, or not refreshed) and no ask is out. */
+  get failing(): boolean {
+    const shown = this.shown;
+    const failed = shown.kind === "not_running" || shown.kind === "unreadable" || (shown.kind === "view" && shown.failed);
+    return failed && this.latest === this.applied;
   }
 
   private show(shown: HistoryShown): void {
