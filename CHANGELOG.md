@@ -11,7 +11,7 @@ All notable changes to this project are documented here. The format follows
   still sends the commands. It needs a Versatile Thermostat release that can ask a plugin about the
   boiler (none up to 13.0.2 can): with an older one it says so in Repairs and Versatile
   Thermostat's own thresholds go on deciding. When to call the boiler, and who decides when, are
-  in the [user guide](docs/en/user-guide.md).
+  in the [user guide](docs/en/user-guide/user-guide.md).
 - A switch for each zone, "… may call the boiler": off, the zone does not start the boiler alone,
   however cold it gets, and counts only beside an open zone that may call. A switch left off can
   leave a room cold.
@@ -31,4 +31,12 @@ All notable changes to this project are documented here. The format follows
   without a safety delay, and zones that cannot be read, keep asking or never get heat. When both
   thresholds are off, the repair's button sets the number of active devices to one once you
   confirm.
-- The user guide, in English and Polish.
+- The default values come from ASHRAE Guideline 36 and from thermal actuator makers' data where
+  they give one. Where the literature is silent, they come from the plugin's own simulator, run
+  against Versatile Thermostat's thresholds on several model houses.
+- HACS installs a release's zip file, `vtherm_fine_grained_demand.zip`, not the branch's files.
+- The mark: icons and logos for Home Assistant and HACS, light and dark, and the README banner.
+- The documentation, in English and Polish: a README with what the plugin does, what it needs, how
+  it looks and where it stands; a user guide, from the prerequisites and a quick start to
+  troubleshooting and removal; a map of every document; and a board of what is done, in work and
+  to do.

@@ -7,8 +7,7 @@ owner; ✅ a finished step. Revised 2026-12-17 (below): the behaviour defined fi
 roles. Revised 2026-12-25 (below): no observing; control built now, merged once VT releases its
 extension point.
 
-Source: the owner's reference of 2026-12-14 (Smart Boiler's
-`research/2026-12-14-0.3-priorities/HANDOVER-fine-grained-demand.md`) and his answers of the same
+Source: the owner's reference of 2026-12-14 (private) and his answers of the same
 day. The decision logic and its parameters are drafted in the git-ignored `research/`
 (`research/2026-12-17-behaviour/definition.md`, from the literature, 2026-12-17): nothing of
 their values is published before they are built.
@@ -20,20 +19,20 @@ their values is published before they are built.
 | — | What | a separate plugin, VTherm Fine-Grained Demand; domain `vtherm_fine_grained_demand`; "Decides when the boiler heats, room by room, for Versatile Thermostat" |
 | — | How | through VT, not around it: VT's central boiler stays the base and keeps working without the plugin; the plugin decides through VT's extension point and VT still sends the commands; the plugin never writes to the boiler or VT's helper |
 | — | Versions | released versions only (VT, `vtherm_api`, SmartPI) |
-| O1 | Licence | AGPL-3.0-only, as Smart Boiler; Smart Boiler's own files may be copied and adapted; nothing from VT's code (`vendor/`, the `vtherm/` workspace) |
+| O1 | Licence | AGPL-3.0-only; the owner's own files from his other projects may be copied and adapted; nothing from VT's code (`vendor/`, the `vtherm/` workspace) |
 | O2 | Until VT releases the extension point | observe only. Before the release, VT's decision is read from the entity VT's central boiler switches, picked by the user in the settings; after it, observing means registering as the decider and always answering "VT decides" (`None`), VT then passing its own threshold result |
 | O3 | A VT without the extension point, once control exists | observe only, and say why (a repair issue) |
 | O4 | Settings per house, or per house and room | after the simulator (P3) |
 | O5 | The values (minimum burn, waits, limits) | after the simulator (P3); cautious defaults until then |
 | O6 | The criteria | as proposed (below) |
-| O7 | Smart Boiler's local checkout | read-only, as the pattern of the skeleton |
+| O7 | The pattern of the skeleton | another project of the owner's, read-only |
 
 ## Decisions (the owner, 2026-12-17)
 
 | # | Question | Decision |
 |---|---|---|
 | — | The behaviour | defined before more code, from the literature (ASHRAE Guideline 36, the UK boiler interlock, trade and maker practice, VT's code, the owner's data, VT #2345); twelve decisions D1–D12 and the settings (§15), private until built |
-| D1 | Minimum burn, minimum rest, off-delay, a starts budget | **not FGD's**: Smart Boiler's or the boiler's own (the owner's split of 2026-12-15); removed from the core built in P2 |
+| D1 | Minimum burn, minimum rest, off-delay, a starts budget | **not FGD's** (the owner's split of 2026-12-15); removed from the core built in P2 |
 | — | The base of 0.1 | "a good, sensible boiler call": judged on two reference cases — VT #2345 (warm zones held ajar do not call; the cold zone is served; a calm start; the zones counted shown) and a small floor zone on a relay (a small, lasting demand may start the boiler; the call follows the relay's real opening, never a burn into the bypass) — plus hysteresis on every limit |
 | — | Checks kept in 0.1 | the zone that keeps asking (in Guideline 36's form) and the zone that can never call |
 | — | Words | "zone", not "room": one VT thermostat is one zone (code, interface, docs) |
@@ -52,14 +51,14 @@ They win over what the plan says elsewhere.
 | D-2 | After a restart | only fresh readings; a valve open at the first reading counts at once, later ones after their delay; one extra start accepted |
 | D-3 | VT's thresholds | they decide only while the plugin does not work; both off is a repair whose button, once confirmed, sets the number of active devices to one; a threshold in use is never touched |
 | D-4 | Data | through VT's API alone, the thresholds excepted |
-| D-5 | Holding back a boiler's start | not the plugin's: a separate matter of Smart Boiler |
+| D-5 | Holding back a boiler's start | not the plugin's: a separate matter |
 | D-6 | When | control built now on its own branch, merged and released only after a VT release holds the extension point |
 | D-7 | Observing (O2, O3, the mode in General) | **withdrawn**: the plugin decides as soon as it is set up; with a VT that cannot ask, VT's thresholds decide and a repair says so |
 | — | The VTherm Dashboard | in 0.1: two tiles, for the house and for a thermostat, in place of VT's three boiler tiles while the plugin is set up |
 | — | A very cold zone | 2 °C short for 2 minutes asks without the wait |
 | — | A switch per zone, "may call the boiler" | in 0.1: off, the zone never calls the boiler alone, however cold; it counts beside an open zone that may call |
 | — | Zone groups | not in 0.1: the guide describes a Home Assistant group of the switches |
-| — | GitHub | branches, rulesets, workflows and release as Smart Boiler's; `dev` is gone |
+| — | GitHub | branches, rulesets, workflows and release set up; `dev` is gone |
 
 ## Goals and criteria (O6)
 
@@ -84,7 +83,7 @@ They win over what the plan says elsewhere.
 - The plugin asks VT to decide again when its own answer changes.
 - No plugin, an error, or no trusted answer → VT's thresholds, the safety net the installer sets
   (non-zero). VT keeps the commands, the activation delay, the keep-alive, its on/off state and
-  event — Auto-TPI, VT's boiler sensor, Smart Boiler and every automation work unchanged.
+  event — Auto-TPI, VT's boiler sensor and every automation work unchanged.
 - The exact names come from the upstream pull requests: the plugin's VT boundary is one module
   (`vt_boundary.py`) that detects the capability (`hasattr`, the typed errors) and adapts once the
   API is released.
@@ -101,7 +100,6 @@ They win over what the plan says elsewhere.
 
 ### Coexistence
 
-- Smart Boiler keeps following VT's helper; nothing changes there.
 - SmartPI reads no central boiler; with VT deciding through the plugin, VT's boiler state is the
   real commanded state, so Auto-TPI learns right.
 - Other plugins (inhibition, auto-start/stop, the VTherm Dashboard) are untouched; an inhibited
@@ -121,7 +119,7 @@ They win over what the plan says elsewhere.
 
 ## Settings (O4)
 
-A menu, as in Smart Boiler: **General** (the level of detail),
+A menu: **General** (the level of detail),
 **Zones** (one field: the zones that may start the boiler alone; a zone that never should is
 unticked in VT's own central boiler), **When to heat** (the cold zone's wait; the power criterion,
 off by default), **Advanced** (thresholds and hysteresis, stale data; at the advanced
@@ -152,7 +150,7 @@ what it does and what it risks.
 ### P0 🔒 — the owner's answers ✅
 
 O1–O7 answered; the consents given (the git repository linked to GitHub; the tools of the
-skeleton; Smart Boiler read-only); the bot's push access checked (2026-12-14).
+skeleton); the bot's push access checked (2026-12-14).
 
 ### P1 — the skeleton
 
@@ -167,7 +165,7 @@ skeleton; Smart Boiler read-only); the bot's push access checked (2026-12-14).
 | P1.7 ✅ | CI: tests on the supported and the oldest Home Assistant, the docs-only short path, coverage floors, early warnings (newest VT, newest `vtherm_api`), hassfest, HACS, release drafting | the first run green (pull request #1, 2026-12-14) |
 | P1.8 ✅ | the first push creates `main` and `dev` (2026-12-14); the workflows follow in a pull request into `dev` once the owner grants the bot the `workflow` scope for that push | the branches on GitHub |
 | P1.9 🔒 ✅ | the owner reviews the skeleton and applies the rulesets (`.github/rulesets/`) | accepted and applied, 2026-12-14 |
-| P1.10 | the set-up on GitHub taken from Smart Boiler (the owner, 2026-12-25): no `dev`, working branch → `qas` → `main`, one required check, the full test set in parts; later steps that say `dev` mean `qas` | the rulesets applied and `dev` gone |
+| P1.10 ✅ | the set-up on GitHub (the owner, 2026-12-25): no `dev`, working branch → `qas` → `main`, one required check, the full test set in parts; later steps that say `dev` mean `qas` | the rulesets applied and `dev` gone |
 
 The mark (`brand/`, the owner's choice of 2026-12-26, in place of the flame of 2026-12-14): a white
 house on a dark blue square, four rooms, two of them warm in red and orange, drawn by
@@ -219,7 +217,7 @@ same day.
 
 ### P3 🔒 — the simulator (item D) ✅
 
-Its own small model (not Smart Boiler's): zones with power, heat capacity and loss (fast
+Its own small model: zones with power, heat capacity and loss (fast
 radiators, slow floors), TPI-like and SmartPI-like regulators, valves with an opening threshold and
 relays, internal walls and doors between some zones, a boiler with minimum and maximum output; cold
 and mild days; a restart. Houses: the two reference cases first; warm zones held ajar with one cold
@@ -252,14 +250,14 @@ recorded).
 
 ### P5 — documentation EN and PL (item F) ✅
 
-The user guide: what it does and what it does not (windows are VT's; boiler timers are Smart
-Boiler's or the boiler's; heat between zones is the regulator's); VT's settings it needs; with
-Smart Boiler and without; the entities and the repairs.
+The user guide: what it does and what it does not (windows are VT's; boiler timers are not
+the plugin's; heat between zones is the regulator's); VT's settings it needs;
+the entities and the repairs.
 
-- F ✅: `docs/en/user-guide.md` and its Polish twin `docs/pl/user-guide.md` — what it does and
+- F ✅: `docs/en/user-guide/user-guide.md` and its Polish twin — what it does and
   does not, what VT needs, installation, the settings (slow valves and the opening threshold),
   the entities with a statistics card, the repairs (the boiler pick, the reset), diagnostics,
-  with Smart Boiler, the known limitations, removal; linked from both READMEs. No default value
+  the known limitations, removal; linked from both READMEs. No default value
   in the text: the defaults are the owner's (P3).
 
 ### P6 🔒 — tests on a test Home Assistant: the owner's separate session, from the scenarios in the pull requests' "Test impact", after VT's release
@@ -276,7 +274,7 @@ extension point and the owner says so.
   boiler and the start-up gate gone; a zone heating in VT's "auto" and "heat_cool" counts; a short
   gap in a valve's reading does not start its delay anew.
 - H ✅ built: the two tiles (`frontend/`), their tests, the browser tests in the real dashboard,
-  the module beside the plugin; the checks on GitHub as Smart Boiler's.
+  the module beside the plugin; the checks on GitHub.
 - I ✅ built: the very cold zone; the switch per zone.
 - After the merge: P6, P7, then 0.1.0, which the owner releases.
 
