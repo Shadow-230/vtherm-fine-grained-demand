@@ -127,10 +127,11 @@ Each topic lives only in its file; do not copy it here.
 - GitHub's settings and workflows (branches, rulesets, tests, release) are taken from Smart
   Boiler, not made anew (the owner, 2026-12-25); its files on `qas` are the source, read-only. The
   rules on sub-agents and local tests below follow its current ones too.
-- **Work that falls into independent parts is shared among several agents working in parallel**
-  (the owner, 2026-12-26: a standing rule, not asked for each time), within the limits below: up to
-  five at once, at most two on heavy work. A part that needs another's result waits for it; a small
-  piece the main session does itself.
+- **Larger work is shared among several agents working in parallel** (the owner, 2026-12-26):
+  literature, runs of the simulator, code, tests, criticism, documentation. Small matters are done
+  without them. Up to five at once, at most two of them on heavy work.
+- **Agents never change the same files at the same time. A critic is always another agent than the
+  author** (the owner, 2026-12-26).
 - Sub-agents bound by these rules, given in full; a multi-agent workflow (a script that starts
   agents) only when the owner asks; small pieces, short reports, large files read in parts; every finding checked by the main
   session before it reaches the owner.
