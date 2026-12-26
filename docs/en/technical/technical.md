@@ -191,7 +191,7 @@ Their registry entries stay, so the same entities come back.
 
 | Command | Who may ask | What it gives |
 |---|---|---|
-| `vtherm_fine_grained_demand/dashboard` | any signed-in user | what the entities and the repairs show now |
+| `vtherm_fine_grained_demand/dashboard` | any signed-in user | what the entities and the repairs show now, with each zone's temperature and setpoint in HA's unit |
 | `vtherm_fine_grained_demand/history` | any signed-in user | the last 24 hours for the chart |
 | `vtherm_fine_grained_demand/settings` | administrators | the settings pages with their texts, values and ranges |
 | `vtherm_fine_grained_demand/settings/save` | administrators | saves one page, or says what is wrong with it |
