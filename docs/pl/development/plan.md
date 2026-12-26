@@ -14,7 +14,7 @@ Status: aktualny.
 |---|---|---|---|---|
 | G, H, I | Sterowanie: o kotle decyduje odpowiedź wtyczki, przez Versatile Thermostat; kafelki w VTherm Dashboard; przełącznik każdej strefy; bardzo zimna strefa prosi prawie od razu | Zbudowane na osobnej gałęzi | wydanie Versatile Thermostat, które umie zapytać wtyczkę o kocioł (żadne do 13.0.2), a potem słowo właściciela | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |
 | J | Korekty właściciela przed pierwszą betą: prostsze ustawienia, jaśniejsze teksty, głosy, każda strefa dogrzana do nastawy, zakładka w dashboardzie z ostatnimi 24 godzinami | W budowie na tej samej gałęzi | jak wyżej | opublikowany, gdy będzie zbudowany |
-| DOC | Dokumentacja wersji 0.1: README, przewodnik, dokumentacja techniczna, mapa dokumentacji, ta tablica | Wszystkie opisują wersję 0.1 taką, jaka zostanie wydana; zostają wartości, które rozstrzygnie symulacja | J | — |
+| DOC | Dokumentacja wersji 0.1: README, przewodnik, dokumentacja techniczna, mapa dokumentacji, ta tablica | Wszystkie opisują wersję 0.1 taką, jaka zostanie wydana, z wartościami domyślnymi, które potwierdziła symulacja | J | — |
 
 ## Do zrobienia
 

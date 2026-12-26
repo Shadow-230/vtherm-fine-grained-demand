@@ -13,7 +13,7 @@ Status: current.
 |---|---|---|---|---|
 | G, H, I | Control: the plugin's answer decides through Versatile Thermostat; the tiles in the VTherm Dashboard; a switch for each zone; a very cold zone asks almost at once | Built on a branch of its own | a Versatile Thermostat release that can ask a plugin about the boiler (none up to 13.0.2), then the owner's word | [`plan-0.1.md`](plans/plan-0.1.md), P8 |
 | J | The owner's corrections before the first beta: simpler settings, clearer texts, votes, every zone heated to its setpoint, a tab in the dashboard with the last 24 hours | Being built on the same branch | as above | published once built |
-| DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as it will be released; the values the simulation decides are still to come | J | — |
+| DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as it will be released, with the default values the simulation confirmed | J | — |
 
 ## To do
 
