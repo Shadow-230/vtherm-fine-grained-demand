@@ -7,8 +7,11 @@
 // the boiler tile, the zone widget replaces the thermostat's tile, and the boiler power tile is
 // removed (the house widget shows the power). Versatile Thermostat's tiles come back when the plugin
 // is not declared and the page is loaded anew; they stay the backup, and its settings stay in
-// Versatile Thermostat.
+// Versatile Thermostat. Beside the widgets the plugin has its own tab in the top bar, with the
+// overview of the last 24 hours (`tab.ts`, `overview.ts`, `chart.ts`).
 import { registerUiPlugin, type UiPluginDefinition } from "@vtherm/dashboard-sdk";
+import { defineOverview } from "./overview";
+import { tabContributions } from "./tab";
 import { translations } from "./texts";
 import { HOUSE_TAG, HouseWidget, ZONE_TAG, ZoneWidget } from "./widgets";
 import { ZONES_TAG, ZonesTile } from "./zones_tile";
@@ -59,6 +62,8 @@ export const definition = {
         placement: { replace: VT_THERMOSTAT_ID },
       },
     ],
+    // The plugin's own tab, "Fine-Grained Demand", with its page "Overview" (`tab.ts`).
+    ...tabContributions,
   },
 } satisfies UiPluginDefinition;
 
@@ -67,6 +72,7 @@ export function defineElements(): void {
   if (!customElements.get(HOUSE_TAG)) customElements.define(HOUSE_TAG, HouseWidget);
   if (!customElements.get(ZONE_TAG)) customElements.define(ZONE_TAG, ZoneWidget);
   if (!customElements.get(ZONES_TAG)) customElements.define(ZONES_TAG, ZonesTile);
+  defineOverview();
 }
 
 defineElements();
