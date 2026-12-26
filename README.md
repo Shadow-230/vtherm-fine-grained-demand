@@ -79,8 +79,9 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
 - **Heats a zone to its setpoint.** A zone that has begun to ask goes on until it is there, not until
   somewhere below it.
 - **Starts the boiler only for an open zone.** A zone counts once its valve or relay has been open for
-  long enough, so the boiler never starts into a house where every valve is shut. The time can be set
-  for slow thermal actuators or fast motorised valves.
+  long enough, so the boiler never starts into a house where every valve is shut. After that,
+  a relay's short breaks do not stop it counting. The time can be set for slow thermal actuators or
+  fast motorised valves.
 - **No flicker.** Every limit has a start and an end, and a change must last before the answer
   follows it.
 - **A switch for each zone,** "… may call the boiler", for your automations. Off, the zone does not

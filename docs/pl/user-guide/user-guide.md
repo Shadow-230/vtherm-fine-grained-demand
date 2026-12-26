@@ -167,12 +167,13 @@ można zmienić w ustawieniach; wartości domyślne są w [12](#12-opcje-i-ryzyk
 
 **Kiedy strefa przestaje prosić.** Strefa, która już prosi, prosi aż do nastawy, bez względu na powód.
 Domyślnie nastawa jest osiągnięta, gdy brakuje mniej niż 0,05 °C. Gdy zawór strefy się zamknie, jej
-głos od razu przestaje się liczyć.
+głos przestaje się liczyć; nie przerywa go tylko krótka przerwa przekaźnika ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
 
 **Liczą się tylko otwarte strefy.** Strefa liczy się dopiero wtedy, gdy VT zgłasza jej zawór lub
 przekaźnik jako otwarty przez czas potrzebny zaworowi, domyślnie 3 minuty. Dzięki temu kocioł nie
-rusza w domu, w którym wszystkie zawory są zamknięte. Krótka przerwa w odczycie zaworu, poniżej 2
-minut, nie zaczyna tego czasu od nowa.
+rusza w domu, w którym wszystkie zawory są zamknięte. Strefa, która się liczy, liczy się dalej przez
+przerwę przekaźnika krótszą niż ten czas. Krótka przerwa w odczycie zaworu, poniżej 2 minut, nie
+zaczyna tego czasu od nowa.
 
 **Kocioł staje**, gdy żadna otwarta strefa już nie prosi.
 
@@ -229,32 +230,39 @@ wtedy wszystkie. Grupa należy do Home Assistanta; wtyczka widzi tylko pojedyncz
 
 ### 4.3 Wolne zawory (siłowniki termiczne) i próg otwarcia
 
-Strefa liczy się dla kotła tylko wtedy, gdy jej zawór lub przekaźnik jest naprawdę otwarty. Dzięki
-temu kocioł nie jest wzywany do domu, w którym wszystkie zawory są zamknięte.
+Strefa zaczyna się liczyć dla kotła dopiero wtedy, gdy jej zawór lub przekaźnik jest naprawdę otwarty
+dość długo. Dzięki temu kocioł nie jest wzywany do domu, w którym wszystkie zawory są zamknięte.
 
 Siłowniki termiczne (małe główki na rozdzielaczu) otwierają się minutami. Dla takich stref „Czas na
 otwarcie zaworu” (Zaawansowane, „Inne powody grzania”) może wymagać dłuższej wartości niż domyślne 3
 minuty. Za krótki: kocioł może ruszyć, zanim zawór się otworzy. Za długi: strefa, której przekaźnik
-włącza się tylko na krótko, nigdy się nie liczy. Kocioł może też grzać jeszcze przez najwyżej ten czas
-po wyłączeniu przekaźnika. Przy siłownikach termicznych pomaga dłuższy cykl
+włącza się tylko na krótko, nigdy się nie liczy. Przy siłownikach termicznych pomaga dłuższy cykl
 strefy w VT, bo każda faza „włączony” trwa wtedy dłużej. Dla szybkiego zaworu z napędem lepszy jest
-krótszy czas. Przy zerze strefa liczy się od razu, gdy jej zawór się otworzy albo przekaźnik włączy.
+krótszy czas. Przy zerze strefa liczy się od razu, gdy jej zawór się otworzy albo przekaźnik włączy,
+i przestaje od razu, gdy się zamknie.
 
-**Strefy z przekaźnikiem: ustaw w VT cykl co najmniej 30 minut.** Domyślny cykl VT to 5 minut, a to za
-krótko dla kotła:
+**Strefy z przekaźnikiem: ustaw w VT cykl co najmniej 30 minut.** Przekaźnik włącza się i wyłącza w
+każdym cyklu, a domyślny cykl VT to 5 minut. To krótko dla siłowników termicznych i dla kotła:
 
-- Przekaźnik musi być włączony przez cały „Czas na otwarcie zaworu”, zanim strefa się liczy. Przy 3
-  minutach z 5 strefa, która grzeje słabiej niż na około 60 %, nigdy nie uruchomi kotła i może
-  pozostać chłodna. Strefa z zamkniętym zaworem nie odbierze ciepła, więc jest zgłaszana, a kocioł
-  dla niej nie grzeje.
-- Gdy strefa już się liczy, przerwa przekaźnika krótsza niż ten czas tego nie kończy, bo siłownik zamyka
-  się mniej więcej tak wolno, jak otwiera. Kocioł pracuje wtedy dalej przez przerwę, zamiast ruszać na
-  około 2 minuty w każdym cyklu. Po dłuższej przerwie strefa znów czeka cały ten czas.
-- Dlatego przy cyklu 10 minut kocioł może nadal ruszać tylko na kilka minut.
+- **Żeby strefa zaczęła się liczyć,** przekaźnik musi być włączony przez cały „Czas na otwarcie zaworu”.
+  Przy 3 minutach z 5-minutowego cyklu potrzeba do tego zapotrzebowania około 60 % lub więcej. Strefa,
+  która nigdy tyle nie osiąga, nie uruchamia kotła i może pozostać chłodna. Zgłasza to naprawa.
+- **Gdy już się liczy,** liczy się dalej, jeśli przekaźnik jest wyłączony krócej niż ten czas, bo siłownik
+  zamyka się mniej więcej tak wolno, jak otwiera (to założenie, nie pomiar). Kocioł pracuje więc przez
+  te przerwy dalej, zamiast po około 2 minuty w każdym cyklu. Przy cyklu 5 minut działa to, dopóki
+  zapotrzebowanie jest powyżej 40 %.
+- **Gdy zanosi się na dłuższą przerwę,** strefa przestaje się liczyć od razu po wyłączeniu przekaźnika.
+  Wtyczka wylicza to z zapotrzebowania i cyklu; cykl krótszy niż 5 minut traktuje jak 5-minutowy.
+- **Przy cyklu 10 minut pomaga to niewiele:** większość przerw trwa dłużej niż 3 minuty, więc kocioł może
+  nadal pracować tylko po kilka minut.
 
-Dla ogrzewania gazowego lub olejowego poradnik VT zaleca cykl 30–60 minut. Strefa reaguje wtedy wolniej. Żeby naprawa zniknęła, jedna faza „włączony” musi trwać
-około dwa razy dłużej niż czas na otwarcie zaworu, więc strefa, która potrzebuje mało ciepła, może
-wymagać dłuższego z tych cykli.
+Ceną jest to, że kocioł może chwilę grzać, gdy zawory się zamykają. Przekaźnik, z którym VT stracił
+łączność, jest odczytywany jako wyłączony, więc jego strefa też może liczyć się jeszcze do 3 minut.
+
+Dla ogrzewania gazowego lub olejowego poradnik VT zaleca cykl 30–60 minut. Strefa reaguje wtedy wolniej.
+Żeby naprawa zniknęła, strefa musi się liczyć przez tyle, ile wynosi czas na otwarcie zaworu, czyli
+mniej więcej do dwukrotności tego czasu od włączenia przekaźnika. Strefa, która potrzebuje mało ciepła,
+może wymagać dłuższego z tych cykli.
 
 **Dwa opóźnienia się sumują.** VT ma własne opóźnienie przed startem kotła (opóźnienie aktywacji w
 konfiguracji centralnej). Dochodzi ono do czasu wtyczki, a faza „włączony” musi przetrwać oba razem.
@@ -750,7 +758,7 @@ Zwykle nie trzeba tu nic zmieniać. Ta część jest widoczna na poziomie „Zaa
 | „Moc”: „Uruchom od” i „Moc: przestań poniżej” | puste (wyłączone) | Kocioł rusza też, gdy otwarte, zimne strefy razem potrzebują tyle mocy; puste znaczy wyłączone | Za nisko: kocioł rusza dla małych obciążeń. Puste zatrzymanie to 70 % startu |
 | „Moc”: dwie granice, kiedy moc strefy się liczy | 0,1 °C; 0 °C | Pomijają moc stref, które są ciepłe | Pierwsza równa 0: strefa dokładnie na nastawie też się liczy. Druga poniżej 0: strefa liczy się jeszcze trochę powyżej nastawy |
 | „Jak długo zmiana mocy musi trwać” | 3 minuty | Krótsze zmiany mocy są pomijane | Za krótko: szybkie starty i zatrzymania. Za długo: wolna reakcja |
-| „Czas na otwarcie zaworu” | 3 minuty | Strefa liczy się dopiero, gdy jej zawór jest otwarty albo przekaźnik włączony przez tyle czasu | Za krótko: kocioł rusza, zanim woda może płynąć. Za długo: strefa z przekaźnikiem może nigdy nie uruchomić kotła ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)) |
+| „Czas na otwarcie zaworu” | 3 minuty | Strefa liczy się dopiero, gdy jej zawór jest otwarty albo przekaźnik włączony przez tyle czasu. Krótsze przerwy przekaźnika już tego nie kończą; 0 to wyłącza | Za krótko: kocioł rusza, zanim woda może płynąć. Za długo: strefa z przekaźnikiem może nigdy nie uruchomić kotła ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)) |
 | „Jak długo zmiana temperatury musi trwać” | 2 minuty | Krótsze zmiany temperatury są pomijane | Za krótko: więcej startów. Za długo: wolna reakcja |
 
 **„Ile głosów uruchamia kocioł”**
