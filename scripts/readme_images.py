@@ -1,10 +1,11 @@
-"""Draw the README's two diagrams as SVG, light and dark, English and Polish.
+"""Draw the README's two diagrams as SVG, dark, English and Polish.
 
-- ``problem-<lang>-<theme>.svg``: one house-wide threshold against zone by zone;
-- ``how-<lang>-<theme>.svg``: where the plugin sits between the zones, VT and the boiler.
+- ``problem-<lang>.svg``: one house-wide threshold against zone by zone;
+- ``how-<lang>.svg``: where the plugin sits between the zones, VT and the boiler.
 
 Usage: ``scripts/env.sh python scripts/readme_images.py docs/images``. They show the idea only,
-nothing of the decision logic (plan-0.1: not published before it is built).
+nothing of the decision logic (plan-0.1: not published before it is built). They are dark for every
+reader, as the README's screenshots are, on a background of their own, so they read on a light page.
 """
 
 from __future__ import annotations
@@ -16,36 +17,20 @@ from xml.sax.saxutils import escape
 from brand import svg_mark
 
 COLOURS = {
-    "light": {
-        "text": "#1F2937",
-        "muted": "#4B5563",
-        "line": "#9CA3AF",
-        "card": "#FFFFFF",
-        "card_stroke": "#D1D5DB",
-        "warm": "#E5E7EB",
-        "cold": "#F97316",
-        "faint": "#FDBA8C",
-        "off": "#9CA3AF",
-        "burn": "#F97316",
-        "track": "#E5E7EB",
-        "good": "#15803D",
-        "bad": "#B91C1C",
-    },
-    "dark": {
-        "text": "#F3F4F6",
-        "muted": "#C9CED8",
-        "line": "#6B7280",
-        "card": "#1F2937",
-        "card_stroke": "#374151",
-        "warm": "#374151",
-        "cold": "#FB923C",
-        "faint": "#9A4A1E",
-        "off": "#6B7280",
-        "burn": "#FB923C",
-        "track": "#374151",
-        "good": "#4ADE80",
-        "bad": "#F87171",
-    },
+    "background": "#0D1117",
+    "text": "#F3F4F6",
+    "muted": "#C9CED8",
+    "line": "#6B7280",
+    "card": "#1F2937",
+    "card_stroke": "#374151",
+    "warm": "#374151",
+    "cold": "#FB923C",
+    "faint": "#9A4A1E",
+    "off": "#6B7280",
+    "burn": "#FB923C",
+    "track": "#374151",
+    "good": "#4ADE80",
+    "bad": "#F87171",
 }
 
 TEXT = {
@@ -160,8 +145,8 @@ def strip(x: float, y: float, burns: list[tuple[float, float]], c: dict[str, str
     return "".join(out)
 
 
-def problem(lang: str, theme: str) -> str:
-    t, c = TEXT[lang], COLOURS[theme]
+def problem(lang: str) -> str:
+    t, c = TEXT[lang], COLOURS
     cols = [
         (t["high"], {"b"}, False, [], t["high_note"], c["bad"], frozenset()),
         (
@@ -241,8 +226,8 @@ def arrow(x1: float, x2: float, y: float, c: dict[str, str]) -> str:
     )
 
 
-def how(lang: str, theme: str) -> str:
-    t, c = TEXT[lang], COLOURS[theme]
+def how(lang: str) -> str:
+    t, c = TEXT[lang], COLOURS
     y, h = 14, 110
     mark = svg_mark()
     out = [
@@ -266,7 +251,8 @@ def how(lang: str, theme: str) -> str:
 def svg(w: int, h: int, body: str) -> str:
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" '
-        f'height="{h}">{body}</svg>\n'
+        f'height="{h}"><rect width="{w}" height="{h}" rx="16" '
+        f'fill="{COLOURS["background"]}"/>{body}</svg>\n'
     )
 
 
@@ -274,9 +260,8 @@ def main() -> None:
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     for lang in TEXT:
-        for theme in COLOURS:
-            (out / f"problem-{lang}-{theme}.svg").write_text(problem(lang, theme), encoding="utf-8")
-            (out / f"how-{lang}-{theme}.svg").write_text(how(lang, theme), encoding="utf-8")
+        (out / f"problem-{lang}.svg").write_text(problem(lang), encoding="utf-8")
+        (out / f"how-{lang}.svg").write_text(how(lang), encoding="utf-8")
 
 
 if __name__ == "__main__":
