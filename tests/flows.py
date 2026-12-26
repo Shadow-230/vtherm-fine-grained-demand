@@ -131,6 +131,13 @@ ERROR_CASES: list[tuple[str, str, str, dict[str, Any], dict[str, str]]] = [
     ("nan", "simple", "when", {"wait_min": math.nan}, {"cold": _OOR}),
     ("nan-advanced", "advanced", "advanced_call", {"call_on": math.nan}, {"call_on": _OOR}),
     (
+        "nan-heat-minutes",
+        "advanced",
+        "advanced_heat",
+        {"overrun_min": math.nan},
+        {"overrun_min": _OOR},
+    ),
+    (
         "pair",
         "advanced",
         "advanced_call",

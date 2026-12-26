@@ -23,6 +23,7 @@ from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData, UnknownFlow
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -41,7 +42,12 @@ from custom_components.vtherm_fine_grained_demand.config_flow import (
     zone_choices,
 )
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.params import HouseParams, ZoneParams
+from custom_components.vtherm_fine_grained_demand.core.params import (
+    PUMP_DOMAINS,
+    HeatParams,
+    HouseParams,
+    ZoneParams,
+)
 from custom_components.vtherm_fine_grained_demand.options import (
     ALONE,
     CELSIUS,
@@ -102,11 +108,12 @@ OOR = OptionError.OUT_OF_RANGE.value
 NOT_BELOW = OptionError.NOT_BELOW_ON.value
 NOT_ABOVE = OptionError.NOT_ABOVE_REACHED.value
 SIMPLE_MENU = ["general", "when"]
-ADVANCED_PARTS = ["advanced_requests", "advanced_call", "zones"]
+ADVANCED_PARTS = ["advanced_requests", "advanced_call", "zones", "advanced_heat"]
 SUB_MENU = [*ADVANCED_PARTS, "back"]
 GRADE = ZoneParams().level2_shortfall_k
 FORM_PARTS = ("when", "advanced_requests", "advanced_call")
-"""The parts that are forms of settings (``zones`` is a choice of zones)."""
+"""The parts that are forms of settings with the temperature examples (``zones`` is a choice of
+zones; the heat page has its own placeholder test)."""
 
 
 @pytest.fixture(autouse=True)
@@ -424,18 +431,18 @@ async def test_back_from_the_sub_menu_leaves_the_parts_unconfirmed(hass: HomeAss
     assert back["menu_options"][-1] == "incomplete"
 
 
-async def test_finish_is_offered_only_when_the_three_advanced_parts_are_confirmed(
+async def test_finish_is_offered_only_when_every_advanced_part_is_confirmed(
     hass: HomeAssistant,
 ) -> None:
     menu = await confirm_basics(hass, await open_menu(hass, "advanced"))
     assert menu["menu_options"] == [*SIMPLE_MENU, "advanced", "incomplete"]
     sub = await pick(manager_of(hass), menu, "advanced")
-    for part in ADVANCED_PARTS[:2]:
+    for part in ADVANCED_PARTS[:-1]:
         sub = await confirm(hass, sub, part)
     menu = await pick(manager_of(hass), sub, "back")
     assert menu["menu_options"][-1] == "incomplete"
     sub = await pick(manager_of(hass), menu, "advanced")
-    sub = await confirm(hass, sub, ADVANCED_PARTS[2])
+    sub = await confirm(hass, sub, ADVANCED_PARTS[-1])
     menu = await pick(manager_of(hass), sub, "back")
     assert menu["menu_options"] == [*SIMPLE_MENU, "advanced", "finish"]
     assert menu["description_placeholders"]["state"] == selector_text(
@@ -448,7 +455,7 @@ async def test_incomplete_with_only_an_advanced_part_missing_opens_the_sub_menu(
 ) -> None:
     menu = await confirm_basics(hass, await open_menu(hass, "advanced"))
     sub = await pick(manager_of(hass), menu, "advanced")
-    for part in ADVANCED_PARTS[:2]:
+    for part in ADVANCED_PARTS[:-1]:
         sub = await confirm(hass, sub, part)
     menu = await pick(manager_of(hass), sub, "back")
     opened = await pick(manager_of(hass), menu, "incomplete")
@@ -634,6 +641,7 @@ async def test_restoring_at_the_simple_level_clears_the_power_pair_and_the_small
     sub = await confirm(hass, sub, "zones", {ALONE: ["zb"]})
     sub = await confirm(hass, sub, "advanced_requests", {"power_on_w": 3000})
     sub = await confirm(hass, sub, "advanced_call")
+    sub = await confirm(hass, sub, "advanced_heat", {"overrun_min": 10})
     menu = await pick(manager_of(hass), sub, "back")
     menu = await confirm(hass, menu, "general", {LEVEL: "simple", RESTORE: True})
     result = await finish(hass, menu)
@@ -815,6 +823,7 @@ async def test_a_refused_part_does_not_unconfirm_the_others(hass: HomeAssistant)
     sub = await send(manager_of(hass), again, {})  # the stop is left empty: nothing asked
     assert sub["type"] is FlowResultType.MENU
     assert sub["step_id"] == "advanced"
+    sub = await confirm(hass, sub, "advanced_heat")
     sub = await confirm(hass, sub, "zones")
     menu = await pick(manager_of(hass), sub, "back")
     assert menu["menu_options"][-1] == "finish"  # When to heat stayed confirmed throughout
@@ -945,6 +954,7 @@ async def test_create_with_a_hidden_clash_the_flow_cannot_fix_shows_general(
     sub = await pick(manager_of(hass), menu, "advanced")
     sub = await confirm(hass, sub, "advanced_requests", {"partial_on_k": 0.4})
     sub = await confirm(hass, sub, "advanced_call")
+    sub = await confirm(hass, sub, "advanced_heat")
     sub = await confirm(hass, sub, "zones")
     menu = await pick(manager_of(hass), sub, "back")
     menu = await confirm(hass, menu, "general", {LEVEL: "simple"})
@@ -1245,9 +1255,9 @@ async def zones_form(hass: HomeAssistant) -> tuple[Any, Any]:
 
 
 async def finish_from_zones(hass: HomeAssistant, sub: Any) -> Any:
-    """From the sub-menu the Small zones form returned to: the two other advanced parts and When to
+    """From the sub-menu the Small zones form returned to: the other advanced parts and When to
     heat confirmed with what they show, then "Create"."""
-    for part in ("advanced_requests", "advanced_call"):
+    for part in ("advanced_requests", "advanced_call", "advanced_heat"):
         sub = await confirm(hass, sub, part)
     menu = await pick(manager_of(hass), sub, "back")
     return await finish(hass, await confirm(hass, menu, "when"))
@@ -1838,10 +1848,240 @@ async def test_without_translations_the_menu_is_still_shown_with_the_codes_as_te
     sub = await send(manager_of(hass), form, {})
     sub = await confirm(hass, sub, "advanced_requests")
     sub = await confirm(hass, sub, "advanced_call")
+    sub = await confirm(hass, sub, "advanced_heat")
     menu = await pick(manager_of(hass), sub, "back")
     menu = await confirm(hass, menu, "when")
     result = await finish(hass, menu)
     assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+# --- the heat sensor's page (plan K §6) -----------------------------------------------------------
+
+PUMP = "switch.pump"
+"""A pump's entity as the owner would choose it (a generic id: the form never checks that it
+exists)."""
+
+
+def register_own(hass: HomeAssistant, unique_id: str, *, disabled: bool = False) -> str:
+    """One registry entry of this plugin (as left by an earlier setup); its entity id."""
+    return (
+        er.async_get(hass)
+        .async_get_or_create(
+            "binary_sensor",
+            DOMAIN,
+            unique_id,
+            suggested_object_id=unique_id,
+            disabled_by=er.RegistryEntryDisabler.USER if disabled else None,
+        )
+        .entity_id
+    )
+
+
+async def heat_form(hass: HomeAssistant) -> tuple[Any, Any]:
+    """The Advanced sub-menu and the heat page's form (the advanced level)."""
+    return await open_part(hass, "advanced", "advanced_heat")
+
+
+async def test_the_heat_page_is_the_last_advanced_part_and_not_offered_at_the_simple_level(
+    hass: HomeAssistant,
+) -> None:
+    simple = await open_menu(hass, "simple")
+    assert "advanced" not in simple["menu_options"]
+    assert "advanced_heat" not in simple["menu_options"]
+    sub, form = await heat_form(hass)
+    assert sub["menu_options"][-2:] == ["advanced_heat", "back"]
+    assert form["type"] is FlowResultType.FORM
+    assert form["step_id"] == "advanced_heat"
+
+
+async def test_the_heat_page_has_two_fields_without_a_section_and_the_defaults(
+    hass: HomeAssistant,
+) -> None:
+    _, form = await heat_form(hass)
+    assert set(fields(form)) == {"overrun_min", "pump_entity"}
+    assert sections_of(form) == {}
+    assert default_of(form, "overrun_min") == HeatParams().overrun_s / 60
+    assert suggested_of(form, "pump_entity") is MISSING
+    domain = selector_config(form, "pump_entity")["domain"]
+    assert set([domain] if isinstance(domain, str) else domain) == set(PUMP_DOMAINS)
+    config = selector_config(form, "overrun_min")
+    assert (config["min"], config["max"], config["step"]) == (0, 60, 1)
+
+
+async def test_the_heat_pages_texts_use_only_placeholders_the_flow_hands_over(
+    hass: HomeAssistant,
+) -> None:
+    _, form = await heat_form(hass)
+    assert used_placeholders("advanced_heat") <= set(form["description_placeholders"])
+    for name, value in form["description_placeholders"].items():
+        assert isinstance(value, str), name
+        assert "{" not in value, name
+
+
+async def test_a_confirmed_heat_page_without_answers_stores_nothing(hass: HomeAssistant) -> None:
+    menu = await confirm_basics(hass, await open_menu(hass, "advanced"))
+    menu = await confirm_advanced(hass, menu)
+    result = await finish(hass, menu)
+    assert result["options"] == {"level": "advanced", "alone": []}
+
+
+async def test_the_chosen_pump_and_minutes_are_stored_and_the_runtime_judges_with_them(
+    hass: HomeAssistant,
+) -> None:
+    menu = await confirm_basics(hass, await open_menu(hass, "advanced"))
+    menu = await confirm_advanced(
+        hass, menu, {"advanced_heat": {"overrun_min": 10, "pump_entity": PUMP}}
+    )
+    result = await finish(hass, menu)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["options"]["heat"] == {"overrun_s": 600.0, "pump_entity_id": PUMP}
+    await hass.async_block_till_done()
+    [entry] = entries(hass)
+    assert entry.runtime_data.settings.heat == HeatParams(overrun_s=600.0, pump_entity_id=PUMP)
+
+
+async def test_a_pump_emptied_on_the_form_is_not_stored(hass: HomeAssistant) -> None:
+    """The frontend leaves an emptied optional field out: the flow reads it as "no pump"."""
+    menu = await confirm_basics(hass, await open_menu(hass, "advanced"))
+    sub = await pick(manager_of(hass), menu, "advanced")
+    sub = await confirm(hass, sub, "advanced_heat", {"pump_entity": PUMP})
+    form = await pick(manager_of(hass), sub, "advanced_heat")
+    assert shown_of(form, "pump_entity") == PUMP  # shown again as it was chosen
+    sub = await send(manager_of(hass), form, {})
+    for part in ("advanced_requests", "advanced_call", "zones"):
+        sub = await confirm(hass, sub, part)
+    menu = await pick(manager_of(hass), sub, "back")
+    result = await finish(hass, menu)
+    assert "heat" not in result["options"]
+
+
+async def test_the_pump_selector_leaves_out_the_plugins_own_entities_disabled_ones_too(
+    hass: HomeAssistant,
+) -> None:
+    live = register_own(hass, "left_by_an_earlier_setup")
+    disabled = register_own(hass, "left_disabled", disabled=True)
+    _, form = await heat_form(hass)
+    excluded = list(selector_config(form, "pump_entity")["exclude_entities"])
+    assert excluded == sorted([live, disabled])
+    with pytest.raises(InvalidData):
+        await send(manager_of(hass), form, {"pump_entity": disabled})
+    assert manager_of(hass).async_get(form["flow_id"])["step_id"] == "advanced_heat"
+    assert entries(hass) == []
+
+
+async def test_a_pump_that_became_the_plugins_own_after_the_form_was_shown_is_refused(
+    hass: HomeAssistant,
+) -> None:
+    _, form = await heat_form(hass)
+    late = register_own(hass, "registered_late")
+    assert late not in selector_config(form, "pump_entity")["exclude_entities"]
+    again = await send(manager_of(hass), form, {"overrun_min": 12, "pump_entity": late})
+    assert again["type"] is FlowResultType.FORM
+    assert again["step_id"] == "advanced_heat"
+    assert again["errors"] == {"pump_entity": OptionError.OWN_ENTITY.value}
+    assert default_of(again, "overrun_min") == 12
+    assert shown_of(again, "pump_entity") == late
+    assert entries(hass) == []
+    done = await send(manager_of(hass), again, {"overrun_min": 12, "pump_entity": PUMP})
+    assert done["type"] is FlowResultType.MENU
+    assert done["step_id"] == "advanced"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["sensor.pump", "climate.pump", "light.pump", "binary_sensor.", "pump", 5, True, ["switch.a"]],
+    ids=lambda value: f"{type(value).__name__}-{value}",
+)
+async def test_a_pump_that_is_no_switch_like_entity_is_refused_and_nothing_is_created(
+    hass: HomeAssistant, bad: Any
+) -> None:
+    _, form = await heat_form(hass)
+    with pytest.raises(InvalidData):
+        await send(manager_of(hass), form, {"pump_entity": bad})
+    assert manager_of(hass).async_get(form["flow_id"])["step_id"] == "advanced_heat"
+    assert entries(hass) == []
+
+
+@pytest.mark.parametrize("domain", PUMP_DOMAINS)
+async def test_a_pump_of_each_allowed_domain_is_accepted(hass: HomeAssistant, domain: str) -> None:
+    menu = await confirm_basics(hass, await open_menu(hass, "advanced"))
+    menu = await confirm_advanced(hass, menu, {"advanced_heat": {"pump_entity": f"{domain}.pump"}})
+    result = await finish(hass, menu)
+    assert result["options"]["heat"] == {"pump_entity_id": f"{domain}.pump"}
+
+
+@pytest.mark.parametrize("bad", [61, -1, 1e9, -1e9, math.inf, -math.inf], ids=repr)
+async def test_minutes_beyond_the_selectors_range_are_refused_by_home_assistant(
+    hass: HomeAssistant, bad: float
+) -> None:
+    _, form = await heat_form(hass)
+    with pytest.raises(InvalidData):
+        await send(manager_of(hass), form, {"overrun_min": bad})
+    assert manager_of(hass).async_get(form["flow_id"])["step_id"] == "advanced_heat"
+    assert entries(hass) == []
+
+
+@pytest.mark.parametrize("bad", ["x", None, [], {}], ids=repr)
+async def test_minutes_of_the_wrong_type_are_refused_by_the_form(
+    hass: HomeAssistant, bad: Any
+) -> None:
+    _, form = await heat_form(hass)
+    with pytest.raises(InvalidData):
+        await send(manager_of(hass), form, {"overrun_min": bad})
+    assert entries(hass) == []
+
+
+async def test_a_refused_heat_page_does_not_unconfirm_the_other_parts(
+    hass: HomeAssistant,
+) -> None:
+    menu = await confirm_basics(hass, await open_menu(hass, "advanced"))
+    sub = await pick(manager_of(hass), menu, "advanced")
+    for part in ("advanced_requests", "advanced_call", "zones"):
+        sub = await confirm(hass, sub, part)
+    form = await pick(manager_of(hass), sub, "advanced_heat")
+    again = await send(manager_of(hass), form, {"overrun_min": math.nan})
+    assert again["errors"] == {"overrun_min": OOR}
+    sub = await send(manager_of(hass), again, {"overrun_min": 7})
+    assert sub["type"] is FlowResultType.MENU
+    menu = await pick(manager_of(hass), sub, "back")
+    assert menu["menu_options"][-1] == "finish"
+    result = await finish(hass, menu)
+    assert result["options"]["heat"] == {"overrun_s": 420.0}
+
+
+async def test_restoring_resets_the_minutes_and_keeps_the_pump_and_the_menu_says_general(
+    hass: HomeAssistant,
+) -> None:
+    menu = await confirm_basics(hass, await open_menu(hass, "advanced"))
+    menu = await confirm_advanced(
+        hass, menu, {"advanced_heat": {"overrun_min": 10, "pump_entity": PUMP}}
+    )
+    menu = await confirm(hass, menu, "general", {LEVEL: "simple", RESTORE: True})
+    assert menu["menu_options"][0] == "general"  # the pump the restore keeps is no hidden setting
+    result = await finish(hass, menu)
+    assert result["options"] == {"level": "simple", "alone": [], "heat": {"pump_entity_id": PUMP}}
+
+
+async def test_minutes_hidden_by_the_simple_level_are_marked_in_the_menu(
+    hass: HomeAssistant,
+) -> None:
+    menu = await confirm_basics(hass, await open_menu(hass, "advanced"))
+    menu = await confirm_advanced(hass, menu, {"advanced_heat": {"overrun_min": 10}})
+    menu = await confirm(hass, menu, "general", {LEVEL: "simple"})
+    assert menu["menu_options"][0] == "general_hidden"
+    result = await finish(hass, menu)
+    assert result["options"]["heat"] == {"overrun_s": 600.0}
+
+
+async def test_a_pump_alone_hidden_by_the_simple_level_is_no_hidden_setting(
+    hass: HomeAssistant,
+) -> None:
+    menu = await confirm_basics(hass, await open_menu(hass, "advanced"))
+    menu = await confirm_advanced(hass, menu, {"advanced_heat": {"pump_entity": PUMP}})
+    menu = await confirm(hass, menu, "general", {LEVEL: "simple"})
+    assert menu["menu_options"][0] == "general"
+    result = await finish(hass, menu)
+    assert result["options"]["heat"] == {"pump_entity_id": PUMP}
 
 
 # --- one entry ------------------------------------------------------------------------------------
