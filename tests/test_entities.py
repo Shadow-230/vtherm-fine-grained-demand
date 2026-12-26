@@ -40,6 +40,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType
 from homeassistant.helpers.json import json_bytes
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.vtherm_fine_grained_demand import async_unload_entry
@@ -68,10 +69,13 @@ from custom_components.vtherm_fine_grained_demand.entity import (
     FgdEntity,
     PowerCriterion,
     ZoneRequest,
+    delta,
     heat_call_attributes,
     iso,
-    zone_attributes,
     zone_request_state,
+)
+from custom_components.vtherm_fine_grained_demand.entity import (
+    zone_attributes as entity_zone_attributes,
 )
 from custom_components.vtherm_fine_grained_demand.runtime import (
     STORE_KEY,
@@ -140,11 +144,21 @@ ZONE_KEYS = {
     "open",
     "demand",
     "shortfall",
+    "temperature_unit",
     "waiting_since",
     "asking_share",
     "rogue",
     "never",
 }
+CELSIUS = "°C"
+FAHRENHEIT = "°F"
+
+
+def zone_attributes(
+    view: ZoneView, share: ZoneShare | None, settings: Settings, unit: str = CELSIUS
+) -> dict[str, Any]:
+    """The zone sensor's attributes, in Home Assistant's unit (Celsius unless a test says)."""
+    return entity_zone_attributes(view, share, settings, unit)
 
 
 @pytest.fixture(autouse=True)
@@ -1399,6 +1413,104 @@ async def test_the_zone_attributes_round_to_whole_percent_and_tenths_of_a_kelvin
     assert attrs["shortfall"] is None
 
 
+async def test_the_shortfall_attribute_is_in_the_unit_it_names(site: Site) -> None:
+    """Fahrenheit is a difference times 1.8, with no 32; the attribute says which unit it is in."""
+    site = await mixed_site(site)
+    view, share = site.view("z1"), site.share("z1")
+    cases = (
+        (0.0, 0.0, 0.0),
+        (1.0, 1.0, 1.8),
+        (1.5, 1.5, 2.7),
+        (-0.5, -0.5, -0.9),
+        (0.34, 0.3, 0.6),
+    )
+    for kelvin, in_celsius, in_fahrenheit in cases:
+        changed = replace(view, result=replace(view.result, shortfall=kelvin))
+        celsius = zone_attributes(changed, share, site.runtime.settings, CELSIUS)
+        fahrenheit = zone_attributes(changed, share, site.runtime.settings, FAHRENHEIT)
+        assert celsius["shortfall"] == in_celsius
+        assert celsius["temperature_unit"] == CELSIUS
+        assert fahrenheit["shortfall"] == in_fahrenheit
+        assert fahrenheit["temperature_unit"] == FAHRENHEIT
+
+
+@pytest.mark.parametrize("unit", [CELSIUS, FAHRENHEIT])
+@pytest.mark.parametrize(
+    "bad", [None, math.nan, math.inf, -math.inf, "1.5", True, [1.5], 10**400], ids=repr
+)
+async def test_a_shortfall_that_is_not_a_finite_number_is_nothing_in_either_unit(
+    site: Site, unit: str, bad: Any
+) -> None:
+    """Negative: wrong or missing is nothing, never a number; the unit is still said."""
+    site = await mixed_site(site)
+    view, share = site.view("z1"), site.share("z1")
+    changed = replace(view, result=replace(view.result, shortfall=bad))
+    attrs = zone_attributes(changed, share, site.runtime.settings, unit)
+    assert attrs["shortfall"] is None
+    assert attrs["temperature_unit"] == unit
+    json_bytes(attrs)
+
+
+@pytest.mark.parametrize(
+    ("value", "unit", "digits", "expected"),
+    [
+        (1.0, CELSIUS, 1, 1.0),
+        (1.0, FAHRENHEIT, 1, 1.8),
+        (0.0, FAHRENHEIT, 2, 0.0),
+        (-0.5, FAHRENHEIT, 2, -0.9),
+        (0.05, FAHRENHEIT, 2, 0.09),
+        (2.0, FAHRENHEIT, 2, 3.6),
+        (1.0, FAHRENHEIT, 0, 2.0),
+        (True, FAHRENHEIT, 1, None),
+        ("2", FAHRENHEIT, 1, None),
+        (None, CELSIUS, 1, None),
+        (math.nan, FAHRENHEIT, 1, None),
+        (math.inf, CELSIUS, 1, None),
+    ],
+    ids=repr,
+)
+def test_a_difference_in_kelvin_becomes_one_in_homes_unit_without_the_offset(
+    value: Any, unit: str, digits: int, expected: float | None
+) -> None:
+    assert delta(value, unit, digits) == expected
+
+
+async def test_a_zone_sensor_in_a_fahrenheit_home_shows_the_shortfall_and_its_unit(
+    site: Site,
+) -> None:
+    """A zone 1.5 K short reads 2.7 °F in a home on Fahrenheit and 1.5 °C in one on Celsius."""
+    site.hass.config.units = US_CUSTOMARY_SYSTEM
+    site.vt()
+    site.add_zone("z1", on_percent=1.0, current_temperature=67.1, target_temperature=69.8)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    attrs = site.zone_request("z1").attributes
+    assert attrs["shortfall"] == 2.7
+    assert attrs["temperature_unit"] == FAHRENHEIT
+    json_bytes(dict(attrs))
+
+
+async def test_a_zone_sensor_in_a_celsius_home_keeps_its_numbers_and_says_the_unit(
+    site: Site,
+) -> None:
+    site = await mixed_site(site)
+    attrs = site.zone_request("z1").attributes
+    assert attrs["shortfall"] == 1.5
+    assert attrs["temperature_unit"] == CELSIUS
+
+
+async def test_a_failed_evaluation_shows_no_unit_either(site: Site) -> None:
+    """Nothing of the last snapshot is shown as current: the unit goes with the numbers."""
+    site = await mixed_site(site)
+    with evaluation_fails():
+        await site.advance(60)
+    assert site.runtime.failed is True
+    attrs = site.zone_request("z1").attributes
+    assert attrs["shortfall"] is None
+    assert attrs["temperature_unit"] is None
+
+
 @pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf], ids=repr)
 async def test_a_number_that_is_not_finite_shows_as_nothing_not_a_crash(
     site: Site, bad: float
@@ -2221,6 +2333,7 @@ async def test_a_zone_that_is_not_in_the_snapshot_has_no_state_and_is_unavailabl
     assert request.native_value is None
     assert request.extra_state_attributes is None
     real = sensor_module.ZoneRequestSensor(site.runtime, site.entry, site.view("z1"))
+    real.hass = site.hass  # the unit of the attributes is Home Assistant's: it is read from it
     assert real.available is True
     assert real.native_value == site.state("sensor", "zone_request", "z1").state
     assert real.extra_state_attributes is not None
