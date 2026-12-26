@@ -277,8 +277,8 @@ dłużej niż zwykle.
 ### 4.5 W VTherm Dashboard
 
 Jeśli używasz VTherm Dashboard (wersja 0.5.2 lub nowsza, poniżej 1.0), wtyczka dodaje do niego swoje
-kafelki i własną zakładkę. Dashboard jest opcjonalny: ogrzewanie nigdy od niego nie zależy. To, co
-wtyczka w nim dodaje, tylko pokazuje; niczego nie zmienia.
+kafelki i własną zakładkę. Dashboard jest opcjonalny: ogrzewanie nigdy od niego nie zależy. Kafelki
+i strona „Podgląd” tylko pokazują; strona „Ustawienia” zmienia ustawienia wtyczki.
 
 **Na stronie przeglądu dashboardu**
 
@@ -293,9 +293,15 @@ wtyczka w nim dodaje, tylko pokazuje; niczego nie zmienia.
 **Na każdym termostacie** jeden kafelek mówi, czy ta strefa prosi o ciepło i dlaczego: jak mocno grzeje,
 ile brakuje jej do nastawy i od jakiej wartości prosi.
 
-**Zakładka „Fine-Grained Demand”** ma stronę „Podgląd”: odpowiedź teraz, wskaźnik głosów z miejscem, od
-którego rusza kocioł, wykres ostatnich 24 godzin (głosy, każda strefa, wezwanie kotła przez wtyczkę i
+**Zakładka „Fine-Grained Demand”** ma dwie strony. „Podgląd” pokazuje odpowiedź teraz, wskaźnik głosów
+z miejscem, od którego rusza kocioł, wykres ostatnich 24 godzin (głosy, każda strefa, wezwanie kotła przez wtyczkę i
 moc, gdy jest używana) oraz listę stref z powodem każdej. Wykres pokazuje wezwanie, nie płomień.
+
+„Ustawienia” to te same ustawienia co w opcjach wtyczki ([12](#12-opcje-i-ryzyko)), tylko dla
+administratorów. Każdą stronę zapisuje jej własny przycisk „Zapisz” i działa ona od razu. Gdy jakiejś
+wartości nie da się użyć, nic się nie zapisuje, a strona mówi, której i dlaczego. Gdy ustawienia
+zmieniono w międzyczasie gdzie indziej, też nic się nie zapisuje: strona odczytuje je jeszcze raz i
+wymienia to, co było wpisane.
 
 Kafelki **zastępują** trzy kafelki kotła z VT (kocioł, moc kotła i kafelek kotła na termostacie),
 dopóki wtyczka jest skonfigurowana. Gdy decydują progi VT, kafelek domu mówi o tym i je podaje.
@@ -598,6 +604,7 @@ jego kocioł centralny, czy VT pyta wtyczkę, jego progi i liczone strefy.
   ostatni wiersz to zawsze „Zapisz i zakończ”.
 - Nic nie jest zapisywane, dopóki nie wybierzesz tego ostatniego wiersza. Zamknięcie okna porzuca
   zmiany.
+- Te same ustawienia są w VTherm Dashboard, w zakładce wtyczki ([4.5](#45-w-vtherm-dashboard)).
 - Zapisane ustawienia działają od razu. Nic się nie restartuje, a zapis nie wyłącza kotła.
 - Zapisywane są tylko wartości, które zmienisz. Pozostałe idą za domyślnymi wtyczki.
 - Temperatury są w jednostce Twojego Home Assistanta, °C albo °F.

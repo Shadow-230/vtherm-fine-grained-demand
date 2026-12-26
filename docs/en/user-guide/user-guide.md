@@ -272,8 +272,8 @@ than usual before it asks.
 ### 4.5 In the VTherm Dashboard
 
 If you use the VTherm Dashboard (version 0.5.2 or newer, below 1.0), the plugin adds its tiles and a
-tab of its own to it. The dashboard is optional: the heating never depends on it. What the plugin
-adds there only shows; it changes nothing.
+tab of its own to it. The dashboard is optional: the heating never depends on it. The tiles and
+the page "Overview" only show; the page "Settings" changes the plugin's settings.
 
 **On the dashboard's Overview**
 
@@ -289,10 +289,15 @@ adds there only shows; it changes nothing.
 **On each thermostat** one tile says whether this zone asks for heat, and why: how hard it heats, how
 far it is below its setpoint, and from where it asks.
 
-**The tab "Fine-Grained Demand"** has the page "Overview": the answer now, a gauge of the votes with
+**The tab "Fine-Grained Demand"** has two pages. "Overview" shows the answer now, a gauge of the votes with
 the point where the boiler starts, a chart of the last 24 hours (the votes, each zone, the plugin's
 call to the boiler, and the power when it is used) and the list of zones with the reason of each. The
 chart shows the call, not the flame.
+
+"Settings" holds the same settings as the plugin's options ([12](#12-options-and-risks)), for
+administrators only. Each page is saved with its own "Save" and works at once. If a value cannot be
+used, nothing is saved and the page says which one and why. If the settings were changed elsewhere in
+the meantime, nothing is saved either: the page reads them again and lists what you had typed.
 
 The tiles **replace** VT's three boiler tiles (the boiler, the boiler's power, and the thermostat's
 boiler tile) while the plugin is set up. While VT's thresholds decide, the house tile says so and
@@ -586,6 +591,7 @@ is found, its central boiler, whether VT asks the plugin, its thresholds and the
   "Configuration incomplete" until every part is confirmed, then "Create". In the options the last
   line is always "Save and finish".
 - Nothing is saved before you choose that last line. Closing the window discards the changes.
+- The same settings are in the VTherm Dashboard, in the plugin's tab ([4.5](#45-in-the-vtherm-dashboard)).
 - Saved settings work at once. Nothing restarts, and a save does not switch the boiler off.
 - Only the values you change are stored. The others follow the plugin's defaults.
 - Temperatures are in the unit of your Home Assistant, °C or °F.
