@@ -86,45 +86,45 @@ function f(e, t, n, r) {
 		message: `'${t}' must be a non-empty string, got ${u(e[t])}`
 	});
 }
-function ee(e, t, n, r, i) {
+function p(e, t, n, r, i) {
 	l(e[t]) || r.push({
 		path: `${n}.${t}`,
 		message: `'${t}' is required: ${i}`
 	});
 }
-var p = ["general_config", "thermostat_config"];
-function te(e, t, n, r) {
-	p.includes(e) ? t !== "component" && t !== "dashboard" && r.push({
+var m = ["general_config", "thermostat_config"];
+function ee(e, t, n, r) {
+	m.includes(e) ? t !== "component" && t !== "dashboard" && r.push({
 		path: n,
 		message: `'save_actions' must be "component" or "dashboard", got ${u(t)}`
 	}) : r.push({
 		path: n,
-		message: `'save_actions' is only accepted by the contributions of ${p.join(" and ")}`
+		message: `'save_actions' is only accepted by the contributions of ${m.join(" and ")}`
 	});
 }
-function ne(e, t, n, r, i) {
-	p.includes(e) ? i !== void 0 && r.push({
+function te(e, t, n, r, i) {
+	m.includes(e) ? i !== void 0 && r.push({
 		path: `${n}.${t}`,
 		message: i
 	}) : r.push({
 		path: `${n}.${t}`,
-		message: `'${t}' is only accepted by the contributions of ${p.join(" and ")}`
+		message: `'${t}' is only accepted by the contributions of ${m.join(" and ")}`
 	});
 }
-var m = ["global_widget", "thermostat_widget"], re = ["columns", "rows"];
-function ie(e, r, i, a) {
-	if (!m.includes(e)) a.push({
+var h = ["global_widget", "thermostat_widget"], ne = ["columns", "rows"];
+function re(e, r, i, a) {
+	if (!h.includes(e)) a.push({
 		path: i,
-		message: `'size' is only accepted by the contributions of ${m.join(" and ")}`
+		message: `'size' is only accepted by the contributions of ${h.join(" and ")}`
 	});
 	else if (!c(r)) a.push({
 		path: i,
 		message: `'size' must be an object with 'columns' and 'rows', got ${u(r)}`
 	});
 	else {
-		for (let e of Object.keys(r).filter((e) => !re.includes(e))) a.push({
+		for (let e of Object.keys(r).filter((e) => !ne.includes(e))) a.push({
 			path: `${i}.${e}`,
-			message: `Unknown key '${e}' of 'size', expected ${re.join(" or ")}`
+			message: `Unknown key '${e}' of 'size', expected ${ne.join(" or ")}`
 		});
 		"columns" in r && !t.includes(r.columns) && a.push({
 			path: `${i}.columns`,
@@ -135,7 +135,7 @@ function ie(e, r, i, a) {
 		});
 	}
 }
-function ae(e, t, n, r, o) {
+function ie(e, t, n, r, o) {
 	if (!c(n)) {
 		o.push({
 			path: r,
@@ -143,10 +143,10 @@ function ae(e, t, n, r, o) {
 		});
 		return;
 	}
-	let p = `${e}.`, m = n.id;
-	l(m) ? m.startsWith(p) && m.length !== p.length || o.push({
+	let m = `${e}.`, h = n.id;
+	l(h) ? h.startsWith(m) && h.length !== m.length || o.push({
 		path: `${r}.id`,
-		message: `The identifier ${u(m)} must start with the identifier of the plugin and a dot, followed by a name (${p}<name>)`
+		message: `The identifier ${u(h)} must start with the identifier of the plugin and a dot, followed by a name (${m}<name>)`
 	}) : o.push({
 		path: `${r}.id`,
 		message: "'id' is required and must be a non-empty string"
@@ -155,19 +155,19 @@ function ae(e, t, n, r, o) {
 		path: `${r}.${e}`,
 		message: "A numeric order is not supported, declare the position with 'placement'"
 	});
-	let re = !1;
-	return "placement" in n && (d(n.placement, `${r}.placement`, o), re = c(n.placement) && "remove" in n.placement), "on_missing" in n && n.on_missing !== "last" && n.on_missing !== "skip" && o.push({
+	let ne = !1;
+	return "placement" in n && (d(n.placement, `${r}.placement`, o), ne = c(n.placement) && "remove" in n.placement), "on_missing" in n && n.on_missing !== "last" && n.on_missing !== "skip" && o.push({
 		path: `${r}.on_missing`,
 		message: `'on_missing' must be "last" or "skip", got ${u(n.on_missing)}`
 	}), "visible" in n && typeof n.visible != "function" && o.push({
 		path: `${r}.visible`,
 		message: "'visible' must be a function"
-	}), re || (i.includes(t) && ee(n, "title", r, o, "the key of the title in the translation catalog of the plugin"), a.includes(t) && ee(n, "component", r, o, "the tag name of the custom element"), t === "tab_page" && ee(n, "tab", r, o, "the identifier of the top tab where the entry is shown"), t === "top_tab" && "zone" in n && n.zone !== "start" && n.zone !== "end" && o.push({
+	}), ne || (i.includes(t) && p(n, "title", r, o, "the key of the title in the translation catalog of the plugin"), a.includes(t) && p(n, "component", r, o, "the tag name of the custom element"), t === "tab_page" && p(n, "tab", r, o, "the identifier of the top tab where the entry is shown"), t === "top_tab" && "zone" in n && n.zone !== "start" && n.zone !== "end" && o.push({
 		path: `${r}.zone`,
 		message: `'zone' must be "start" or "end", got ${u(n.zone)}`
-	}), "save_actions" in n && te(t, n.save_actions, `${r}.save_actions`, o), "status" in n && ne(t, "status", r, o, typeof n.status == "function" ? void 0 : "'status' must be a function"), "feature" in n && ne(t, "feature", r, o, l(n.feature) ? void 0 : "'feature' must be a non-empty string: the key of the value that turns the feature on"), "size" in n && ie(t, n.size, `${r}.size`, o), f(n, "icon", r, o), f(n, "group", r, o)), l(m) ? m : void 0;
+	}), "save_actions" in n && ee(t, n.save_actions, `${r}.save_actions`, o), "status" in n && te(t, "status", r, o, typeof n.status == "function" ? void 0 : "'status' must be a function"), "feature" in n && te(t, "feature", r, o, l(n.feature) ? void 0 : "'feature' must be a non-empty string: the key of the value that turns the feature on"), "size" in n && re(t, n.size, `${r}.size`, o), f(n, "icon", r, o), f(n, "group", r, o)), l(h) ? h : void 0;
 }
-function oe(t) {
+function ae(t) {
 	let n = [];
 	if (!c(t)) return [{
 		path: "definition",
@@ -205,7 +205,7 @@ function oe(t) {
 		}
 		let a = /* @__PURE__ */ new Map();
 		i.forEach((e, i) => {
-			let o = `contributions.${t}[${i}]`, s = ae(l(r) ? r : "", t, e, o, n);
+			let o = `contributions.${t}[${i}]`, s = ie(l(r) ? r : "", t, e, o, n);
 			if (s !== void 0) {
 				let e = a.get(s);
 				e === void 0 ? a.set(s, i) : n.push({
@@ -217,54 +217,54 @@ function oe(t) {
 	}
 	return n;
 }
-function se(e) {
-	let t = oe(e);
+function oe(e) {
+	let t = ae(e);
 	if (t.length > 0) throw new r(t);
 }
 // node_modules/@vtherm/dashboard-sdk/dist/registry.js
-var ce = class extends Error {
+var se = class extends Error {
 	constructor() {
 		super("The Versatile Thermostat dashboard was not found in this page: window.VThermUiPluginRegistry is missing. A plugin module must be loaded by the dashboard."), this.name = "DashboardNotFoundError";
 	}
-}, le = "VThermUiPluginRegistry";
-function ue() {
-	let e = globalThis[le];
-	if (e === void 0) throw new ce();
+}, ce = "VThermUiPluginRegistry";
+function le() {
+	let e = globalThis[ce];
+	if (e === void 0) throw new se();
 	return e;
 }
-function de(e) {
-	se(e), ue().register(e);
+function ue(e) {
+	oe(e), le().register(e);
 }
 // node_modules/@vtherm/dashboard-sdk/dist/translations.js
-function fe(e) {
+function de(e) {
 	return e.trim().toLowerCase().replace(/_/g, "-");
 }
-function pe(e) {
-	let t = fe(e), n = t.split("-")[0] ?? t;
+function fe(e) {
+	let t = de(e), n = t.split("-")[0] ?? t;
 	return [...new Set([
 		t,
 		n,
 		"en"
 	].filter((e) => e !== ""))];
 }
-function me(e) {
+function pe(e) {
 	return typeof e == "function";
 }
-function he(e) {
+function me(e) {
 	let t = Object.keys(e), n = e.default, r = Object.prototype.toString.call(e) === "[object Module]" && "default" in e, i = t.length === 1 && t[0] === "default" && typeof n == "object" && !!n && typeof n.other != "string";
 	return r || i ? n : e;
 }
-function ge(e, t, n) {
+function he(e, t, n) {
 	return e[new Intl.PluralRules(t).select(n)] ?? e.other;
 }
-function _e(e, t = {}) {
+function ge(e, t = {}) {
 	let n = /* @__PURE__ */ new Map([["en", e]]), r = /* @__PURE__ */ new Map();
-	for (let [e, i] of Object.entries(t)) me(i) ? r.set(fe(e), i) : n.set(fe(e), i);
+	for (let [e, i] of Object.entries(t)) pe(i) ? r.set(de(e), i) : n.set(de(e), i);
 	let i = [], a = /* @__PURE__ */ new Set(), o = "en", s = (e) => {
 		let t = `${e.code}|${e.language}|${e.key}|${e.detail ?? ""}`;
 		a.has(t) || (a.add(t), i.push(e));
 	}, c = (e, t, r = {}) => {
-		let i = pe(e);
+		let i = fe(e);
 		for (let a of i) {
 			let o = n.get(a)?.[t];
 			if (o === void 0) continue;
@@ -282,7 +282,7 @@ function _e(e, t = {}) {
 					language: e,
 					key: t,
 					detail: "count"
-				}), c = ge(o, a, typeof n == "number" ? n : NaN);
+				}), c = he(o, a, typeof n == "number" ? n : NaN);
 			}
 			return c.replace(/\{(\w+)\}/g, (n, i) => {
 				let a = r[i];
@@ -308,10 +308,10 @@ function _e(e, t = {}) {
 			return o;
 		},
 		async setLanguage(e) {
-			o = e, await Promise.all(pe(e).filter((e) => r.has(e) && !n.has(e)).map(async (e) => {
+			o = e, await Promise.all(fe(e).filter((e) => r.has(e) && !n.has(e)).map(async (e) => {
 				try {
 					let t = await r.get(e)();
-					n.set(e, he(t));
+					n.set(e, me(t));
 				} catch (t) {
 					r.delete(e), s({
 						code: "load_failed",
@@ -329,17 +329,17 @@ function _e(e, t = {}) {
 	};
 }
 // node_modules/@vtherm/dashboard-sdk/dist/entities.js
-var ve = "versatile_thermostat", ye = Object.freeze({
+var _e = "versatile_thermostat", ve = Object.freeze({
 	deviceId: void 0,
 	entities: Object.freeze([]),
 	climate: void 0,
 	byKey: Object.freeze({})
 });
-function be(e, t) {
+function ye(e, t) {
 	let n = e.devices, r = e.entities;
-	if (n === void 0 || r === void 0 || typeof t != "string" || t === "") return ye;
+	if (n === void 0 || r === void 0 || typeof t != "string" || t === "") return ve;
 	let i = Object.values(n).find((e) => (e.identifiers ?? []).some((e) => e[0] === "versatile_thermostat" && e[1] === t));
-	if (i === void 0) return ye;
+	if (i === void 0) return ve;
 	let a = [], o = {}, s;
 	for (let e of Object.values(r)) {
 		if (e.device_id !== i.id) continue;
@@ -359,41 +359,41 @@ function be(e, t) {
 	};
 }
 // node_modules/@lit/reactive-element/css-tag.js
-var xe = globalThis, Se = xe.ShadowRoot && (xe.ShadyCSS === void 0 || xe.ShadyCSS.nativeShadow) && "adoptedStyleSheets" in Document.prototype && "replace" in CSSStyleSheet.prototype, Ce = Symbol(), we = /* @__PURE__ */ new WeakMap(), Te = class {
+var be = globalThis, xe = be.ShadowRoot && (be.ShadyCSS === void 0 || be.ShadyCSS.nativeShadow) && "adoptedStyleSheets" in Document.prototype && "replace" in CSSStyleSheet.prototype, Se = Symbol(), Ce = /* @__PURE__ */ new WeakMap(), we = class {
 	constructor(e, t, n) {
-		if (this._$cssResult$ = !0, n !== Ce) throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");
+		if (this._$cssResult$ = !0, n !== Se) throw Error("CSSResult is not constructable. Use `unsafeCSS` or `css` instead.");
 		this.cssText = e, this.t = t;
 	}
 	get styleSheet() {
 		let e = this.o, t = this.t;
-		if (Se && e === void 0) {
+		if (xe && e === void 0) {
 			let n = t !== void 0 && t.length === 1;
-			n && (e = we.get(t)), e === void 0 && ((this.o = e = new CSSStyleSheet()).replaceSync(this.cssText), n && we.set(t, e));
+			n && (e = Ce.get(t)), e === void 0 && ((this.o = e = new CSSStyleSheet()).replaceSync(this.cssText), n && Ce.set(t, e));
 		}
 		return e;
 	}
 	toString() {
 		return this.cssText;
 	}
-}, Ee = (e) => new Te(typeof e == "string" ? e : e + "", void 0, Ce), h = (e, ...t) => new Te(e.length === 1 ? e[0] : t.reduce((t, n, r) => t + ((e) => {
+}, Te = (e) => new we(typeof e == "string" ? e : e + "", void 0, Se), g = (e, ...t) => new we(e.length === 1 ? e[0] : t.reduce((t, n, r) => t + ((e) => {
 	if (!0 === e._$cssResult$) return e.cssText;
 	if (typeof e == "number") return e;
 	throw Error("Value passed to 'css' function must be a 'css' function result: " + e + ". Use 'unsafeCSS' to pass non-literal values, but take care to ensure page security.");
-})(n) + e[r + 1], e[0]), e, Ce), De = (e, t) => {
-	if (Se) e.adoptedStyleSheets = t.map((e) => e instanceof CSSStyleSheet ? e : e.styleSheet);
+})(n) + e[r + 1], e[0]), e, Se), Ee = (e, t) => {
+	if (xe) e.adoptedStyleSheets = t.map((e) => e instanceof CSSStyleSheet ? e : e.styleSheet);
 	else for (let n of t) {
-		let t = document.createElement("style"), r = xe.litNonce;
+		let t = document.createElement("style"), r = be.litNonce;
 		r !== void 0 && t.setAttribute("nonce", r), t.textContent = n.cssText, e.appendChild(t);
 	}
-}, Oe = Se ? (e) => e : (e) => e instanceof CSSStyleSheet ? ((e) => {
+}, De = xe ? (e) => e : (e) => e instanceof CSSStyleSheet ? ((e) => {
 	let t = "";
 	for (let n of e.cssRules) t += n.cssText;
-	return Ee(t);
-})(e) : e, { is: ke, defineProperty: Ae, getOwnPropertyDescriptor: je, getOwnPropertyNames: Me, getOwnPropertySymbols: Ne, getPrototypeOf: Pe } = Object, Fe = globalThis, Ie = Fe.trustedTypes, Le = Ie ? Ie.emptyScript : "", Re = Fe.reactiveElementPolyfillSupport, g = (e, t) => e, ze = {
+	return Te(t);
+})(e) : e, { is: Oe, defineProperty: ke, getOwnPropertyDescriptor: Ae, getOwnPropertyNames: je, getOwnPropertySymbols: Me, getPrototypeOf: Ne } = Object, Pe = globalThis, Fe = Pe.trustedTypes, Ie = Fe ? Fe.emptyScript : "", Le = Pe.reactiveElementPolyfillSupport, Re = (e, t) => e, ze = {
 	toAttribute(e, t) {
 		switch (t) {
 			case Boolean:
-				e = e ? Le : null;
+				e = e ? Ie : null;
 				break;
 			case Object:
 			case Array: e = e == null ? e : JSON.stringify(e);
@@ -418,7 +418,7 @@ var xe = globalThis, Se = xe.ShadowRoot && (xe.ShadyCSS === void 0 || xe.ShadyCS
 		}
 		return n;
 	}
-}, Be = (e, t) => !ke(e, t), Ve = {
+}, Be = (e, t) => !Oe(e, t), Ve = {
 	attribute: !0,
 	type: String,
 	converter: ze,
@@ -426,7 +426,7 @@ var xe = globalThis, Se = xe.ShadowRoot && (xe.ShadyCSS === void 0 || xe.ShadyCS
 	useDefault: !1,
 	hasChanged: Be
 };
-Symbol.metadata ??= Symbol("metadata"), Fe.litPropertyMetadata ??= /* @__PURE__ */ new WeakMap();
+Symbol.metadata ??= Symbol("metadata"), Pe.litPropertyMetadata ??= /* @__PURE__ */ new WeakMap();
 var _ = class extends HTMLElement {
 	static addInitializer(e) {
 		this._$Ei(), (this.l ??= []).push(e);
@@ -437,11 +437,11 @@ var _ = class extends HTMLElement {
 	static createProperty(e, t = Ve) {
 		if (t.state && (t.attribute = !1), this._$Ei(), this.prototype.hasOwnProperty(e) && ((t = Object.create(t)).wrapped = !0), this.elementProperties.set(e, t), !t.noAccessor) {
 			let n = Symbol(), r = this.getPropertyDescriptor(e, n, t);
-			r !== void 0 && Ae(this.prototype, e, r);
+			r !== void 0 && ke(this.prototype, e, r);
 		}
 	}
 	static getPropertyDescriptor(e, t, n) {
-		let { get: r, set: i } = je(this.prototype, e) ?? {
+		let { get: r, set: i } = Ae(this.prototype, e) ?? {
 			get() {
 				return this[t];
 			},
@@ -463,14 +463,14 @@ var _ = class extends HTMLElement {
 		return this.elementProperties.get(e) ?? Ve;
 	}
 	static _$Ei() {
-		if (this.hasOwnProperty(g("elementProperties"))) return;
-		let e = Pe(this);
+		if (this.hasOwnProperty(Re("elementProperties"))) return;
+		let e = Ne(this);
 		e.finalize(), e.l !== void 0 && (this.l = [...e.l]), this.elementProperties = new Map(e.elementProperties);
 	}
 	static finalize() {
-		if (this.hasOwnProperty(g("finalized"))) return;
-		if (this.finalized = !0, this._$Ei(), this.hasOwnProperty(g("properties"))) {
-			let e = this.properties, t = [...Me(e), ...Ne(e)];
+		if (this.hasOwnProperty(Re("finalized"))) return;
+		if (this.finalized = !0, this._$Ei(), this.hasOwnProperty(Re("properties"))) {
+			let e = this.properties, t = [...je(e), ...Me(e)];
 			for (let n of t) this.createProperty(n, e[n]);
 		}
 		let e = this[Symbol.metadata];
@@ -489,8 +489,8 @@ var _ = class extends HTMLElement {
 		let t = [];
 		if (Array.isArray(e)) {
 			let n = new Set(e.flat(1 / 0).reverse());
-			for (let e of n) t.unshift(Oe(e));
-		} else e !== void 0 && t.push(Oe(e));
+			for (let e of n) t.unshift(De(e));
+		} else e !== void 0 && t.push(De(e));
 		return t;
 	}
 	static _$Eu(e, t) {
@@ -516,7 +516,7 @@ var _ = class extends HTMLElement {
 	}
 	createRenderRoot() {
 		let e = this.shadowRoot ?? this.attachShadow(this.constructor.shadowRootOptions);
-		return De(e, this.constructor.elementStyles), e;
+		return Ee(e, this.constructor.elementStyles), e;
 	}
 	connectedCallback() {
 		this.renderRoot ??= this.createRenderRoot(), this.enableUpdating(!0), this._$EO?.forEach((e) => e.hostConnected?.());
@@ -611,7 +611,7 @@ var _ = class extends HTMLElement {
 	updated(e) {}
 	firstUpdated(e) {}
 };
-_.elementStyles = [], _.shadowRootOptions = { mode: "open" }, _[g("elementProperties")] = /* @__PURE__ */ new Map(), _[g("finalized")] = /* @__PURE__ */ new Map(), Re?.({ ReactiveElement: _ }), (Fe.reactiveElementVersions ??= []).push("2.1.2");
+_.elementStyles = [], _.shadowRootOptions = { mode: "open" }, _[Re("elementProperties")] = /* @__PURE__ */ new Map(), _[Re("finalized")] = /* @__PURE__ */ new Map(), Le?.({ ReactiveElement: _ }), (Pe.reactiveElementVersions ??= []).push("2.1.2");
 // node_modules/lit-html/lit-html.js
 var He = globalThis, Ue = (e) => e, We = He.trustedTypes, Ge = We ? We.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, Ke = "$lit$", v = `lit$${Math.random().toFixed(9).slice(2)}$`, qe = "?" + v, Je = `<${qe}>`, y = document, Ye = () => y.createComment(""), Xe = (e) => e === null || typeof e != "object" && typeof e != "function", Ze = Array.isArray, Qe = (e) => Ze(e) || typeof e?.[Symbol.iterator] == "function", $e = "[ 	\n\f\r]", et = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, tt = /-->/g, nt = />/g, b = RegExp(`>|${$e}(?:([^\\s"'>=/]+)(${$e}*=${$e}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), rt = /'/g, it = /"/g, at = /^(?:script|style|textarea|title)$/i, ot = (e) => (t, ...n) => ({
 	_$litType$: e,
@@ -915,7 +915,7 @@ function Et(e, t) {
 	return O(n) && typeof n.state == "string" ? n : void 0;
 }
 function Dt(e, t) {
-	let n = Ct(), r = O(e.states) ? e.states : {}, i = be({
+	let n = Ct(), r = O(e.states) ? e.states : {}, i = ye({
 		devices: O(e.devices) ? e.devices : void 0,
 		entities: O(e.entities) ? e.entities : void 0
 	}, t), a = Et(r, i.byKey.central_boiler_state);
@@ -977,21 +977,21 @@ var jt = [
 		super(`The answer has no usable ${e}`), this.part = e, this.name = "IncompleteAnswer";
 	}
 };
-function A(e) {
+function Nt(e) {
 	return typeof e == "object" && !!e && !Array.isArray(e);
 }
-function j(e) {
+function A(e) {
 	return typeof e == "number" && Number.isFinite(e) ? e : null;
 }
-function M(e) {
+function j(e) {
 	return typeof e == "string" ? e : null;
 }
-function Nt(e, t) {
+function Pt(e, t) {
 	if (!(t in e)) throw new k(t);
 	return e[t];
 }
-function Pt(e) {
-	if (!A(e)) throw new k("zones");
+function Ft(e) {
+	if (!Nt(e)) throw new k("zones");
 	let t = e.id, n = e.title;
 	if (typeof t != "string" || typeof n != "string") throw new k("zones");
 	let r = typeof e.state == "string" && Mt.includes(e.state) ? e.state : null;
@@ -999,98 +999,98 @@ function Pt(e) {
 		id: t,
 		title: n.trim() === "" ? t : n,
 		state: r,
-		role: M(e.role),
-		rule: M(e.rule),
-		blocked: M(e.blocked),
-		problem: M(e.problem),
+		role: j(e.role),
+		rule: j(e.rule),
+		blocked: j(e.blocked),
+		problem: j(e.problem),
 		alone: e.alone === !0,
-		demand: j(e.demand),
-		temperature: j(e.temperature),
-		setpoint: j(e.setpoint),
-		shortfall: j(e.shortfall),
-		waiting_min: j(e.waiting_min)
-	};
-}
-function Ft(e) {
-	let t = A(e) ? e : {}, n = {};
-	if (A(t.placeholders)) for (let [e, r] of Object.entries(t.placeholders)) (typeof r == "string" || typeof r == "number" && Number.isFinite(r)) && (n[e] = r);
-	return {
-		id: M(t.id) ?? "",
-		key: M(t.key) ?? "",
-		placeholders: n
+		demand: A(e.demand),
+		temperature: A(e.temperature),
+		setpoint: A(e.setpoint),
+		shortfall: A(e.shortfall),
+		waiting_min: A(e.waiting_min)
 	};
 }
 function It(e) {
-	if (e === null) return null;
-	if (!A(e)) throw new k("house");
+	let t = Nt(e) ? e : {}, n = {};
+	if (Nt(t.placeholders)) for (let [e, r] of Object.entries(t.placeholders)) (typeof r == "string" || typeof r == "number" && Number.isFinite(r)) && (n[e] = r);
 	return {
-		requests: j(e.requests),
-		power_w: j(e.power_w)
+		id: j(t.id) ?? "",
+		key: j(t.key) ?? "",
+		placeholders: n
 	};
 }
 function Lt(e) {
-	if (!A(e)) throw new k("limits");
+	if (e === null) return null;
+	if (!Nt(e)) throw new k("house");
 	return {
-		call_on: j(e.call_on),
-		call_off: j(e.call_off),
-		power_on_w: j(e.power_on_w),
-		power_off_w: j(e.power_off_w),
-		demand_on: j(e.demand_on),
-		demand_off: j(e.demand_off),
-		demand_rule: e.demand_rule !== !1,
-		wait_on: j(e.wait_on),
-		wait_min: j(e.wait_min),
-		very_cold_on: j(e.very_cold_on),
-		partial_on: j(e.partial_on)
+		requests: A(e.requests),
+		power_w: A(e.power_w)
 	};
 }
-function Rt(e, t) {
-	let n = Nt(e, t);
+function Rt(e) {
+	if (!Nt(e)) throw new k("limits");
+	return {
+		call_on: A(e.call_on),
+		call_off: A(e.call_off),
+		power_on_w: A(e.power_on_w),
+		power_off_w: A(e.power_off_w),
+		demand_on: A(e.demand_on),
+		demand_off: A(e.demand_off),
+		demand_rule: e.demand_rule !== !1,
+		wait_on: A(e.wait_on),
+		wait_min: A(e.wait_min),
+		very_cold_on: A(e.very_cold_on),
+		partial_on: A(e.partial_on)
+	};
+}
+function zt(e, t) {
+	let n = Pt(e, t);
 	if (!Array.isArray(n)) throw new k(t);
 	return n;
 }
-function zt(e, t) {
-	let n = Nt(e, t);
+function Bt(e, t) {
+	let n = Pt(e, t);
 	if (typeof n != "string") throw new k(t);
 	return n;
 }
-function Bt(e) {
-	if (!A(e)) throw new k("answer");
-	let t = Nt(e, "answer");
+function Vt(e) {
+	if (!Nt(e)) throw new k("answer");
+	let t = Pt(e, "answer");
 	if (typeof t != "string" || !jt.includes(t)) throw new k("answer");
 	return {
 		answer: t,
-		reason: zt(e, "reason"),
-		control: zt(e, "control"),
-		unit: zt(e, "unit"),
-		zones: Rt(e, "zones").map(Pt),
-		others: Rt(e, "others").filter((e) => typeof e == "string"),
-		issues: Rt(e, "issues").map(Ft),
-		house: It(Nt(e, "house")),
-		limits: Lt(Nt(e, "limits"))
+		reason: Bt(e, "reason"),
+		control: Bt(e, "control"),
+		unit: Bt(e, "unit"),
+		zones: zt(e, "zones").map(Ft),
+		others: zt(e, "others").filter((e) => typeof e == "string"),
+		issues: zt(e, "issues").map(It),
+		house: Lt(Pt(e, "house")),
+		limits: Rt(Pt(e, "limits"))
 	};
 }
 // src/poll.ts
-var Vt = "vtherm_fine_grained_demand/dashboard", Ht = 3e4, Ut = ["not_running", "unknown_command"];
-function Wt(e, t = 0) {
+var Ht = "vtherm_fine_grained_demand/dashboard", Ut = 3e4, Wt = ["not_running", "unknown_command"];
+function Gt(e, t = 0) {
 	if (typeof e == "string" || typeof e == "number") return e;
 	if (typeof e != "object" || !e) return;
 	let n = e.error;
 	if (n != null && t < 3) {
-		let e = Wt(n, t + 1);
+		let e = Gt(n, t + 1);
 		if (e !== void 0) return e;
 	}
 	let r = e.code;
 	return typeof r == "string" || typeof r == "number" ? r : void 0;
 }
-var Gt = class {
+var Kt = class {
 	constructor(e, t) {
 		this.host = e, this.onGood = t, this.shown = { kind: "loading" }, this.connected = !1, this.started = !1, this.latest = 0, this.applied = 0, this.onVisibility = () => {
 			globalThis.document?.visibilityState === "visible" && this.expire();
 		}, this.failing = !1, e.addController(this);
 	}
 	hostConnected() {
-		this.connected = !0, this.timer === void 0 && (this.timer = setInterval(() => void this.tick(), Ht)), globalThis.document?.addEventListener("visibilitychange", this.onVisibility), this.host.hass !== void 0 && this.begin();
+		this.connected = !0, this.timer === void 0 && (this.timer = setInterval(() => void this.tick(), Ut)), globalThis.document?.addEventListener("visibilitychange", this.onVisibility), this.host.hass !== void 0 && this.begin();
 	}
 	hostDisconnected() {
 		this.connected = !1, this.started = !1, this.firstAskAt = void 0, this.failing = !1, globalThis.document?.removeEventListener("visibilitychange", this.onVisibility), this.timer !== void 0 && clearInterval(this.timer), this.timer = void 0, this.latest += 1, this.applied = this.latest;
@@ -1119,13 +1119,13 @@ var Gt = class {
 		try {
 			n = {
 				kind: "view",
-				view: Bt(await e.callWS({ type: Vt }))
+				view: Vt(await e.callWS({ type: Ht }))
 			};
 		} catch (e) {
 			if (!this.connected || t < this.applied) return;
 			this.applied = t, this.failing = !0;
-			let n = Wt(e);
-			if (typeof n == "string" && Ut.includes(n)) this.last = void 0, this.goodAt = void 0, this.show({ kind: "not_running" });
+			let n = Gt(e);
+			if (typeof n == "string" && Wt.includes(n)) this.last = void 0, this.goodAt = void 0, this.show({ kind: "not_running" });
 			else {
 				let e = this.last !== void 0 && this.goodAt !== void 0 && Date.now() - this.goodAt <= 9e4;
 				this.show(e && this.last !== void 0 ? this.last : { kind: "unreadable" });
@@ -1140,7 +1140,7 @@ var Gt = class {
 	show(e) {
 		this.shown = e, this.host.requestUpdate();
 	}
-}, Kt = {
+}, qt = {
 	binary_sensor: {
 		heat_call: {
 			name: "Heat call",
@@ -1348,7 +1348,7 @@ var Gt = class {
 			}
 		}
 	}
-}, qt = {
+}, Jt = {
 	vt_missing: {
 		title: "Versatile Thermostat not found",
 		description: "The plugin works with Versatile Thermostat's zones and central boiler, and Versatile Thermostat is not loaded. Install or enable it; the plugin waits for it."
@@ -1440,7 +1440,7 @@ var Gt = class {
 		title: "Zone {zone} can never ask for heat",
 		description: "Zone {zone} runs, but its temperature or setpoint is unknown and no rule that is on can make it ask for heat. Check its sensor and setpoint in Versatile Thermostat."
 	}
-}, Jt = {
+}, Yt = {
 	binary_sensor: {
 		heat_call: {
 			name: "Wezwanie do grzania",
@@ -1648,7 +1648,7 @@ var Gt = class {
 			}
 		}
 	}
-}, Yt = {
+}, Xt = {
 	vt_missing: {
 		title: "Nie znaleziono Versatile Thermostat",
 		description: "Wtyczka pracuje ze strefami i kotłem centralnym Versatile Thermostat, a Versatile Thermostat nie jest załadowany. Zainstaluj go lub włącz; wtyczka na niego czeka."
@@ -1740,30 +1740,30 @@ var Gt = class {
 		title: "Strefa {zone} nigdy nie może poprosić o ciepło",
 		description: "Strefa {zone} pracuje, ale jej temperatura lub nastawa jest nieznana, a żadna włączona reguła nie sprawi, że poprosi o ciepło. Sprawdź jej czujnik i nastawę w Versatile Thermostat."
 	}
-}, Xt = /*#__PURE__*/ JSON.parse("{\"loading\":\"Loading…\",\"not_running\":\"The plugin is not running\",\"unreadable\":\"Cannot be read now; trying again\",\"rule_unknown\":\"A rule this page does not know\",\"problem_unknown\":\"A problem this page does not know\",\"repair_unknown\":\"A problem is reported; see Repairs\",\"house\":{\"title\":\"Fine-Grained Demand: what the zones ask\",\"head\":{\"heat\":\"Heat needed\",\"no_heat\":\"No heat needed\",\"not_called\":\"The boiler is not called\",\"defer\":\"No answer now\"},\"why\":{\"requests\":\"Zones ask for heat\",\"held\":\"Zones still ask for some heat\",\"power\":\"The open zones together take enough heat\",\"no_requests\":\"No zone asks for heat\",\"all_off\":\"All zones are off\",\"too_little\":\"What the zones ask for is too little to start the boiler\",\"none_readable_asks\":\"No zone that can be read asks for heat\",\"no_opening\":\"Zones ask, but none that may call the boiler is open, or not long enough yet\",\"too_weak\":\"Zones ask, but too weakly to call the boiler\",\"only_joining\":\"Only zones that may not call the boiler alone now ask\",\"opening_unknown\":\"Zones ask, but it is not known whether they are open\",\"no_zone_data\":\"No zone can be read\",\"no_zone\":\"No zone to ask. Tick the zones that heat from the boiler in Versatile Thermostat\",\"last_failed\":\"The last answer; the newest check failed\",\"last_blind\":\"The last answer; Versatile Thermostat cannot be read now\",\"defer_failed\":\"The check failed\",\"defer_blind\":\"Versatile Thermostat cannot be read\",\"defer_bad_params\":\"The settings cannot be used\",\"defer_no_clock\":\"The clock cannot be used\",\"defer_other\":\"The plugin waits until it can judge again\",\"unknown\":\"The reason is not known to this page\"},\"control\":{\"active\":\"Versatile Thermostat follows this plugin. Its own counts and thresholds are only the backup\",\"waiting\":\"Versatile Thermostat is not asking this plugin now\",\"unsupported\":\"This answer is not used: Versatile Thermostat's thresholds decide. Update Versatile Thermostat, or see Repairs\",\"taken\":\"This answer is not used: another plugin decides\",\"not_configured\":\"This answer is not used: the central boiler is not set up in Versatile Thermostat\",\"unknown\":\"This page does not know how Versatile Thermostat treats this answer\"},\"boiler\":{\"on\":\"The boiler is on\",\"off\":\"The boiler is off\",\"unknown\":\"The boiler's state is not known\",\"not_ready\":\"Versatile Thermostat says the boiler is not ready\",\"starts_in\":\"Starts in up to {n} s\"},\"limits\":{\"requests\":\"Zones' votes: {requests}. The boiler starts from {call_on} and heats while there are more than {call_off}\",\"power\":\"Power asked: {power} W. The boiler starts at {on} W and stops below {off} W\",\"weights\":\"A cold zone has one vote, a slightly cold one half\"},\"vt_limits\":{\"head\":\"Versatile Thermostat's own thresholds decide now\",\"devices\":\"active devices {count}, threshold {n}\",\"power\":\"power {p}, threshold {m}\"},\"vt_callers\":{\"heating\":\"Heating now: {names}\",\"none\":\"No thermostat is heating now\"},\"zones\":{\"counted\":\"Zones that count: {n} of {m}\",\"closed\":\"Not counted, because closed\",\"opening\":\"Not counted yet, because their valve has just opened\",\"opening_unknown\":\"Not counted, because it is not known whether they are open\",\"joining\":\"Ask, but may not call the boiler alone now\",\"unreadable\":\"Cannot be read\",\"not_checked\":\"Zones not checked now\"},\"more\":\"More on the page \\\"Overview\\\"\"},\"zone\":{\"title\":\"Fine-Grained Demand: does this zone ask for heat?\",\"failed\":\"Not known now: the last check failed\",\"unknown\":\"Not known now\",\"off\":\"No: the zone is off\",\"window_open\":\"No: its window is open\",\"skipped\":\"No: the zone is off or its window is open\",\"closed_asks\":\"It asks, but does not count: it is closed\",\"unknown_asks\":\"It asks, but does not count: it is not known whether it is open\",\"opening_asks\":\"Asks, its valve has just opened: counts after a short delay\",\"role_unknown\":\"This page does not know how this zone counts\",\"joins\":\"Asks, but may not call the boiler alone now: counts once an open zone that may call asks too\",\"joins_none\":\"Does not ask; may not call the boiler alone now\",\"closed_power\":\"It would count by the power of its heating, but it is closed\",\"unknown_power\":\"It would count by the power of its heating, but it is not known whether it is open\",\"full\":\"Yes, it asks for heat\",\"partial_heat\":\"Partly: it helps keep the heat on\",\"partial_other\":\"Partly: its request alone is usually not enough\",\"power_only\":\"It does not ask, but the power of its heating counts\",\"waiting\":\"Not yet: cooler than its setpoint for {n} min\",\"not_enough\":\"Not enough to ask\",\"not_enough_both\":\"Not enough to ask: close to its setpoint, and its demand is not high\",\"not_enough_close\":\"Not enough to ask: close to its setpoint\",\"not_enough_demand\":\"Not enough to ask: its demand is not high\",\"others\":\"No: Versatile Thermostat's central boiler does not count this thermostat. Tick it there if it heats from the boiler\",\"neither\":\"Not known yet\",\"cooler\":\"Cooler than its setpoint for {n} min\",\"double\":\"This zone counts double\",\"note\":\"The plugin does not decide about the boiler now; see the Overview\",\"demand\":\"Demand: {demand} (asks from {demand_on}, until below {demand_off})\",\"demand_no_rule\":\"Demand: {demand} (the plugin does not react to it now: switched off in the settings)\",\"below\":\"{lack} below its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting; helps from {partial_on})\",\"below_no_partial\":\"{lack} below its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting)\",\"at_setpoint\":\"At its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting; helps from {partial_on})\",\"at_setpoint_no_partial\":\"At its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting)\"},\"tile\":{\"title\":\"Zones\",\"none\":\"No Versatile Thermostat thermostat found\",\"thermostats\":{\"one\":\"{count} thermostat\",\"few\":\"{count} thermostats\",\"many\":\"{count} thermostats\",\"other\":\"{count} thermostats\"},\"head\":\"{total}, heating: {heating}\",\"state\":{\"full\":\"Full vote\",\"half\":\"Half vote\",\"none\":\"No vote\",\"unknown\":\"Not known\",\"heating\":\"Heating\",\"idle\":\"Not heating\",\"off\":\"Off\",\"unavailable\":\"Unavailable\"},\"count_item\":\"{label}: {n}\",\"bar\":\"Thermostats by state: {parts}\",\"total\":\"Together {requests} votes, the boiler starts from {call_on}\",\"not_running\":\"The plugin is not running, Versatile Thermostat decides. The counts are from Home Assistant\",\"unreadable\":\"The plugin's answer cannot be read now; the counts are from Home Assistant\",\"defer\":\"The plugin gives no answer now, Versatile Thermostat decides. The counts are from Home Assistant\",\"not_used\":\"The boiler does not use these votes now; the plugin's other tile says why\",\"alerts\":\"Alerts\",\"alert_open\":\"Open this thermostat\",\"alert\":{\"safety_detected\":\"safety mode\",\"heating_failure\":\"heating failure\",\"cooling_failure\":\"cooling failure\",\"underlying_unavailable\":\"equipment unavailable\",\"overpowering_detected\":\"too much power drawn\",\"not_ready\":\"thermostat not ready\",\"inhibition\":\"control withdrawn by a plugin\"}},\"zones\":{\"note\":{\"waiting\":\"Versatile Thermostat has not asked the plugin yet, so these votes do not decide\"}},\"tab\":{\"title\":\"Fine-Grained Demand\",\"overview\":\"Overview\",\"settings\":\"Settings\"},\"overview\":{\"now\":\"Now\",\"votes\":\"Votes of the zones\",\"day\":\"The last hours\",\"zones\":\"Zones\",\"repairs\":\"Problems the plugin reports\",\"no_zones\":\"No zone to show\",\"gauge\":{\"start\":\"the boiler starts from {n}\",\"start_unknown\":\"the start limit is not known\",\"aria\":\"Votes: {votes}. The boiler starts from {start}.\",\"aria_unknown\":\"The votes are not known now.\",\"aria_unused\":\"Votes: {votes}. {why}\",\"none\":\"No votes to show now.\"},\"zone\":{\"asks\":\"Asks for heat?\",\"temperature\":\"Temperature\",\"setpoint\":\"set to {setpoint}\",\"missing\":\"{lack} missing\",\"reached\":\"nothing missing\",\"unknown\":\"not known\"}},\"chart\":{\"empty\":\"The chart fills with time: nothing has been recorded yet.\",\"unreadable\":\"The record of the last 24 hours cannot be read now; trying again.\",\"no_record\":\"No record to show.\",\"failed\":\"The record could not be refreshed; this is how it was at {time}.\",\"now\":\"now\",\"hint\":\"Tap the chart to read a moment in words, or focus it and use the arrow keys.\",\"range\":\"Hours to show\",\"since\":\"The record and the chart begin: {time}.\",\"slider\":\"Chart of the last hours\",\"votes_title\":\"Votes and the boiler's start limit\",\"votes_aria\":\"Votes over the last hours, with the start limit as it was then. The rows below say what each zone and the boiler's call did.\",\"limit_label\":\"the boiler starts from {n}\",\"zones_title\":\"Requests of the zones\",\"call_row\":\"Boiler call (the plugin's call, not the flame)\",\"power_title\":\"Power the zones ask for\",\"power_aria\":\"Power over the last hours. The boiler starts at {on} W and stops below {off} W.\",\"power_on\":\"Starts at {n} W\",\"power_off\":\"Stops below {n} W\",\"legend\":{\"title\":\"Legend\",\"votes\":\"Votes\",\"limit_on\":\"The boiler starts from (the limit as it was then)\",\"limit_off\":\"The boiler heats while there are more (the limit as it was then)\",\"full\":\"Has a vote\",\"half\":\"Half a vote\",\"uncounted\":\"Asks, but does not count\",\"none\":\"Does not ask\",\"nodata\":\"No data\",\"vt\":\"Versatile Thermostat or another plugin decided\"},\"state\":{\"none\":\"does not ask\",\"half\":\"half a vote\",\"half_uncounted\":\"asks for half a vote, does not count\",\"full\":\"has a vote\",\"full_uncounted\":\"asks, does not count\",\"unknown\":\"no data\",\"nodata\":\"no data\"},\"call\":{\"heat\":\"the plugin calls the boiler\",\"idle\":\"the plugin does not call the boiler\",\"vt\":\"Versatile Thermostat or another plugin decided\",\"nodata\":\"no data\"},\"duration\":{\"less\":\"under a minute\",\"minutes\":\"{m} min\",\"hours\":\"{h} h\",\"both\":\"{h} h {m} min\"},\"readout\":{\"title\":\"The chosen moment: {time}\",\"note\":\"In brackets: from when to when it was so.\",\"votes_label\":\"Votes\",\"votes\":\"{votes}; the boiler starts from {on} and heats while there are more than {off} ({range})\",\"zone\":\"{state} ({range})\",\"call_label\":\"Boiler call\",\"call\":\"{state} ({range})\",\"power_label\":\"Power\",\"power\":\"{power} W ({range})\",\"unknown\":\"no data ({range})\"}},\"settings\":{\"advanced\":\"Show advanced settings\",\"unauthorized\":\"Only administrators can change these settings.\",\"unreadable\":\"The settings cannot be read now.\",\"retry\":\"Try again\",\"save\":\"Save\",\"saving\":\"Saving…\",\"undo\":\"Undo\",\"unsaved\":\"Unsaved changes are lost when you leave this page.\",\"saved\":\"Saved.\",\"page_refused\":\"Nothing was saved. Fix the marked settings and save again.\",\"page_error\":\"Nothing was saved: this page could not be saved. Try again.\",\"save_failed\":\"The settings could not be saved. Nothing was marked as saved; try again.\",\"reread_failed\":\"The settings could not be read again. What you see is as it was.\",\"not_a_number\":\"This is not a number. Write digits, with a comma or a point for the decimals.\",\"ambiguous\":\"Write this without a thousands mark: 1500, or 1.5\",\"empty\":\"Enter a value.\",\"optional\":\"optional\",\"read_only\":\"This setting cannot be changed here. Change it in the plugin's options in Home Assistant.\",\"empty_value\":\"empty\",\"on\":\"on\",\"off\":\"off\",\"changed\":\"The settings were changed elsewhere in the meantime. Nothing was saved. They have been read again, so enter your changes again.\",\"bad_page\":\"This page of settings is no longer offered. The settings have been read again.\",\"lost\":\"What you had typed and not saved:\",\"lost_item\":\"{page}: {name}: {value}\",\"hidden\":\"Values you typed in settings that are hidden now are kept until you leave this page. They are saved only if you show the advanced settings again and save:\",\"restore_title\":\"Undo your changes in the advanced settings?\",\"restore_text\":\"Saving this page now sets the advanced settings back to their defaults. It cannot be undone.\",\"restore_confirm\":\"Restore defaults\",\"restore_cancel\":\"Do not restore\"}}"), Zt = /*#__PURE__*/ JSON.parse("{\"loading\":\"Ładowanie…\",\"not_running\":\"Wtyczka nie działa\",\"unreadable\":\"Nie da się teraz odczytać; próbuję dalej\",\"rule_unknown\":\"Reguła, której ta strona nie zna\",\"problem_unknown\":\"Problem, którego ta strona nie zna\",\"repair_unknown\":\"Zgłoszono problem; zajrzyj do Napraw\",\"house\":{\"title\":\"Fine-Grained Demand: o co proszą strefy\",\"head\":{\"heat\":\"Ciepło potrzebne\",\"no_heat\":\"Ciepło niepotrzebne\",\"not_called\":\"Kocioł nie jest wzywany\",\"defer\":\"Teraz brak odpowiedzi\"},\"why\":{\"requests\":\"Strefy proszą o ciepło\",\"held\":\"Strefy wciąż trochę proszą o ciepło\",\"power\":\"Otwarte strefy razem odbiorą dość ciepła\",\"no_requests\":\"Żadna strefa nie prosi o ciepło\",\"all_off\":\"Wszystkie strefy są wyłączone\",\"too_little\":\"To, o co proszą strefy, to za mało, by uruchomić kocioł\",\"none_readable_asks\":\"Żadna ze stref, które da się odczytać, nie prosi o ciepło\",\"no_opening\":\"Strefy proszą o ciepło, ale żadna, która może wzywać kocioł, nie jest otwarta albo jest otwarta zbyt krótko\",\"too_weak\":\"Strefy proszą o ciepło, ale za słabo, by wezwać kocioł\",\"only_joining\":\"Proszą tylko strefy, które teraz nie mogą same wzywać kotła\",\"opening_unknown\":\"Strefy proszą o ciepło, ale nie wiadomo, czy są otwarte\",\"no_zone_data\":\"Żadnej strefy nie da się odczytać\",\"no_zone\":\"Nie ma stref, które mogłyby prosić. Zaznacz w Versatile Thermostat strefy ogrzewane z kotła\",\"last_failed\":\"To ostatnia odpowiedź; najnowsze sprawdzenie się nie udało\",\"last_blind\":\"To ostatnia odpowiedź; nie da się teraz odczytać Versatile Thermostat\",\"defer_failed\":\"Sprawdzenie się nie udało\",\"defer_blind\":\"Nie da się odczytać Versatile Thermostat\",\"defer_bad_params\":\"Ustawień nie da się użyć\",\"defer_no_clock\":\"Zegara nie da się użyć\",\"defer_other\":\"Wtyczka czeka, aż znowu będzie mogła ocenić\",\"unknown\":\"Ta strona nie zna powodu\"},\"control\":{\"active\":\"Versatile Thermostat słucha tej wtyczki. Jego własne liczniki i progi to tylko zapas\",\"waiting\":\"Versatile Thermostat nie pyta teraz tej wtyczki\",\"unsupported\":\"Ta odpowiedź nie jest używana: decydują progi Versatile Thermostat. Zaktualizuj Versatile Thermostat albo zajrzyj do Napraw\",\"taken\":\"Ta odpowiedź nie jest używana: decyduje inna wtyczka\",\"not_configured\":\"Ta odpowiedź nie jest używana: w Versatile Thermostat nie ustawiono kotła centralnego\",\"unknown\":\"Ta strona nie wie, jak Versatile Thermostat traktuje tę odpowiedź\"},\"boiler\":{\"on\":\"Kocioł jest włączony\",\"off\":\"Kocioł jest wyłączony\",\"unknown\":\"Stan kotła nieznany\",\"not_ready\":\"Versatile Thermostat zgłasza, że kocioł nie jest gotowy\",\"starts_in\":\"Ruszy najdalej za {n} s\"},\"limits\":{\"requests\":\"Głosy stref: {requests}. Kocioł rusza od {call_on} i grzeje, póki jest ich więcej niż {call_off}\",\"power\":\"Żądana moc: {power} W. Kocioł rusza od {on} W, a staje poniżej {off} W\",\"weights\":\"Zimna strefa ma jeden głos, trochę zimna pół\"},\"vt_limits\":{\"head\":\"Teraz decydują progi Versatile Thermostat\",\"devices\":\"aktywne urządzenia {count}, próg {n}\",\"power\":\"moc {p}, próg {m}\"},\"vt_callers\":{\"heating\":\"Teraz grzeją: {names}\",\"none\":\"Teraz nie grzeje żaden termostat\"},\"zones\":{\"counted\":\"Strefy, które się liczą: {n} z {m}\",\"closed\":\"Nie liczą się, bo są zamknięte\",\"opening\":\"Jeszcze nie liczą się, bo zawór dopiero się otworzył\",\"opening_unknown\":\"Nie liczą się, bo nie wiadomo, czy są otwarte\",\"joining\":\"Proszą, ale teraz nie mogą same wzywać kotła\",\"unreadable\":\"Nie da się odczytać\",\"not_checked\":\"Strefy teraz niesprawdzone\"},\"more\":\"Więcej na stronie „Podgląd”\"},\"zone\":{\"title\":\"Fine-Grained Demand: czy ta strefa prosi o ciepło?\",\"failed\":\"Teraz nie wiadomo: ostatnie sprawdzenie się nie udało\",\"unknown\":\"Teraz nie wiadomo\",\"off\":\"Nie: strefa jest wyłączona\",\"window_open\":\"Nie: okno jest otwarte\",\"skipped\":\"Nie: strefa jest wyłączona albo okno jest otwarte\",\"closed_asks\":\"Prosi, ale się nie liczy: jest zamknięta\",\"unknown_asks\":\"Prosi, ale się nie liczy: nie wiadomo, czy jest otwarta\",\"opening_asks\":\"Prosi o ciepło, zawór dopiero się otworzył: policzy się po krótkiej chwili\",\"role_unknown\":\"Ta strona nie wie, jak liczy się ta strefa\",\"joins\":\"Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi też otwarta strefa, która może\",\"joins_none\":\"Nie prosi; teraz nie może sama wzywać kotła\",\"closed_power\":\"Liczyłaby się moc jej ogrzewania, ale jest zamknięta\",\"unknown_power\":\"Liczyłaby się moc jej ogrzewania, ale nie wiadomo, czy jest otwarta\",\"full\":\"Tak, prosi o ciepło\",\"partial_heat\":\"Częściowo: pomaga utrzymać grzanie\",\"partial_other\":\"Częściowo: sama jej prośba zwykle nie wystarcza\",\"power_only\":\"Nie prosi, ale liczy się moc jej ogrzewania\",\"waiting\":\"Jeszcze nie: od {n} min chłodniejsza, niż ustawiono\",\"not_enough\":\"Za mało, by prosić\",\"not_enough_both\":\"Za mało, by prosić: blisko temperatury zadanej, a zapotrzebowanie nie jest duże\",\"not_enough_close\":\"Za mało, by prosić: blisko temperatury zadanej\",\"not_enough_demand\":\"Za mało, by prosić: zapotrzebowanie nie jest duże\",\"others\":\"Nie: kocioł centralny w Versatile Thermostat nie liczy tego termostatu. Zaznacz go tam, jeśli grzeje z kotła\",\"neither\":\"Jeszcze nie wiadomo\",\"cooler\":\"Od {n} min chłodniejsza, niż ustawiono\",\"double\":\"Ta strefa liczy się podwójnie\",\"note\":\"Wtyczka nie decyduje teraz o kotle; zobacz stronę Przegląd\",\"demand\":\"Zapotrzebowanie: {demand} (prosi od {demand_on}, przestaje poniżej {demand_off})\",\"demand_no_rule\":\"Zapotrzebowanie: {demand} (wtyczka na nie teraz nie reaguje: wyłączone w ustawieniach)\",\"below\":\"{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania; pomaga od {partial_on})\",\"below_no_partial\":\"{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania)\",\"at_setpoint\":\"Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania; pomaga od {partial_on})\",\"at_setpoint_no_partial\":\"Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania)\"},\"tile\":{\"title\":\"Strefy\",\"none\":\"Nie znaleziono termostatów Versatile Thermostat\",\"thermostats\":{\"one\":\"{count} termostat\",\"few\":\"{count} termostaty\",\"many\":\"{count} termostatów\",\"other\":\"{count} termostatu\"},\"head\":\"{total}, grzeją: {heating}\",\"state\":{\"full\":\"Cały głos\",\"half\":\"Pół głosu\",\"none\":\"Bez głosu\",\"unknown\":\"Nie wiadomo\",\"heating\":\"Grzeją\",\"idle\":\"Nie grzeją\",\"off\":\"Wyłączone\",\"unavailable\":\"Niedostępne\"},\"count_item\":\"{label}: {n}\",\"bar\":\"Termostaty według stanu: {parts}\",\"total\":\"Razem głosów: {requests}, kocioł rusza od {call_on}\",\"not_running\":\"Wtyczka nie działa, decyduje Versatile Thermostat. Liczby pochodzą z Home Assistanta\",\"unreadable\":\"Nie da się teraz odczytać odpowiedzi wtyczki; liczby pochodzą z Home Assistanta\",\"defer\":\"Wtyczka nie daje teraz odpowiedzi, decyduje Versatile Thermostat. Liczby pochodzą z Home Assistanta\",\"not_used\":\"Kocioł nie używa teraz tych głosów; powód podaje drugi kafelek wtyczki\",\"alerts\":\"Alerty\",\"alert_open\":\"Otwórz ten termostat\",\"alert\":{\"safety_detected\":\"tryb bezpieczny\",\"heating_failure\":\"awaria grzania\",\"cooling_failure\":\"awaria chłodzenia\",\"underlying_unavailable\":\"niedostępne urządzenie\",\"overpowering_detected\":\"za duży pobór mocy\",\"not_ready\":\"termostat niegotowy\",\"inhibition\":\"wtyczka wstrzymała sterowanie\"}},\"zones\":{\"note\":{\"waiting\":\"Versatile Thermostat jeszcze nie zapytał wtyczki, więc te głosy nie decydują\"}},\"tab\":{\"title\":\"Fine-Grained Demand\",\"overview\":\"Podgląd\",\"settings\":\"Ustawienia\"},\"overview\":{\"now\":\"Teraz\",\"votes\":\"Głosy stref\",\"day\":\"Ostatnie godziny\",\"zones\":\"Strefy\",\"repairs\":\"Problemy zgłoszone przez wtyczkę\",\"no_zones\":\"Brak stref do pokazania\",\"gauge\":{\"start\":\"kocioł rusza od {n}\",\"start_unknown\":\"nie znamy progu startu\",\"aria\":\"Głosy: {votes}. Kocioł rusza od {start}.\",\"aria_unknown\":\"Głosów teraz nie znamy.\",\"aria_unused\":\"Głosy: {votes}. {why}\",\"none\":\"Teraz nie ma głosów do pokazania.\"},\"zone\":{\"asks\":\"Prosi o ciepło?\",\"temperature\":\"Temperatura\",\"setpoint\":\"nastawa {setpoint}\",\"missing\":\"brakuje {lack}\",\"reached\":\"nic nie brakuje\",\"unknown\":\"nie wiadomo\"}},\"chart\":{\"empty\":\"Wykres wypełni się z czasem: nic jeszcze nie zapisano.\",\"unreadable\":\"Nie da się teraz odczytać zapisu z ostatnich 24 godzin; próbuję dalej.\",\"no_record\":\"Brak zapisu do pokazania.\",\"failed\":\"Nie udało się odświeżyć zapisu; to stan z {time}.\",\"now\":\"teraz\",\"hint\":\"Dotknij wykresu, żeby przeczytać wybraną chwilę, albo wejdź w niego i użyj strzałek.\",\"range\":\"Ile godzin pokazać\",\"since\":\"Początek zapisu i wykresu: {time}.\",\"slider\":\"Wykres ostatnich godzin\",\"votes_title\":\"Głosy i próg startu kotła\",\"votes_aria\":\"Głosy w ostatnich godzinach z progiem startu takim, jaki był wtedy. Wiersze niżej mówią, co robiła każda strefa i wezwanie kotła.\",\"limit_label\":\"kocioł rusza od {n}\",\"zones_title\":\"Prośby stref\",\"call_row\":\"Wezwanie kotła (wezwanie wtyczki, nie płomień)\",\"power_title\":\"Moc, o którą proszą strefy\",\"power_aria\":\"Moc w ostatnich godzinach. Kocioł rusza od {on} W i staje poniżej {off} W.\",\"power_on\":\"Rusza od {n} W\",\"power_off\":\"Staje poniżej {n} W\",\"legend\":{\"title\":\"Legenda\",\"votes\":\"Głosy\",\"limit_on\":\"Kocioł rusza od (taki próg był wtedy)\",\"limit_off\":\"Kocioł grzeje, dopóki jest więcej (taki próg był wtedy)\",\"full\":\"Ma głos\",\"half\":\"Pół głosu\",\"uncounted\":\"Prosi, ale się nie liczy\",\"none\":\"Nie prosi\",\"nodata\":\"Brak danych\",\"vt\":\"Decydował Versatile Thermostat lub inna wtyczka\"},\"state\":{\"none\":\"nie prosi\",\"half\":\"pół głosu\",\"half_uncounted\":\"prosi o pół głosu, ale się nie liczy\",\"full\":\"ma głos\",\"full_uncounted\":\"prosi, ale się nie liczy\",\"unknown\":\"brak danych\",\"nodata\":\"brak danych\"},\"call\":{\"heat\":\"wtyczka wzywa kocioł\",\"idle\":\"wtyczka nie wzywa kotła\",\"vt\":\"decydował Versatile Thermostat lub inna wtyczka\",\"nodata\":\"brak danych\"},\"duration\":{\"less\":\"mniej niż minutę\",\"minutes\":\"{m} min\",\"hours\":\"{h} godz.\",\"both\":\"{h} godz. {m} min\"},\"readout\":{\"title\":\"Wybrana chwila: {time}\",\"note\":\"W nawiasie: od kiedy do kiedy tak było.\",\"votes_label\":\"Głosy\",\"votes\":\"{votes}; kocioł rusza od {on} i grzeje, dopóki jest więcej niż {off} ({range})\",\"zone\":\"{state} ({range})\",\"call_label\":\"Wezwanie kotła\",\"call\":\"{state} ({range})\",\"power_label\":\"Moc\",\"power\":\"{power} W ({range})\",\"unknown\":\"brak danych ({range})\"}},\"settings\":{\"advanced\":\"Pokaż ustawienia zaawansowane\",\"unauthorized\":\"Ustawienia mogą zmieniać tylko administratorzy.\",\"unreadable\":\"Nie da się teraz odczytać ustawień.\",\"retry\":\"Spróbuj jeszcze raz\",\"save\":\"Zapisz\",\"saving\":\"Zapisuję…\",\"undo\":\"Cofnij\",\"unsaved\":\"Niezapisane zmiany przepadną po wyjściu ze strony.\",\"saved\":\"Zapisano.\",\"page_refused\":\"Nic nie zapisano. Popraw zaznaczone ustawienia i zapisz jeszcze raz.\",\"page_error\":\"Nic nie zapisano: tej strony nie dało się zapisać. Spróbuj jeszcze raz.\",\"save_failed\":\"Nie udało się zapisać ustawień. Nic nie jest oznaczone jako zapisane; spróbuj jeszcze raz.\",\"reread_failed\":\"Nie udało się odczytać ustawień jeszcze raz. Widzisz je tak, jak były.\",\"not_a_number\":\"To nie jest liczba. Wpisz cyfry, ułamek po przecinku lub kropce.\",\"ambiguous\":\"Wpisz bez znaku tysięcy: 1500 albo 1,5\",\"empty\":\"Wpisz wartość.\",\"optional\":\"opcjonalne\",\"read_only\":\"Tego ustawienia nie można tu zmienić. Zmienisz je w opcjach wtyczki w Home Assistant.\",\"empty_value\":\"puste\",\"on\":\"włączone\",\"off\":\"wyłączone\",\"changed\":\"Ustawienia zmieniono w międzyczasie w innym miejscu. Nic nie zapisano. Odczytano je jeszcze raz, więc wpisz swoje zmiany od nowa.\",\"bad_page\":\"Ta strona ustawień nie jest już dostępna. Ustawienia odczytano jeszcze raz.\",\"lost\":\"Wpisane, a niezapisane wartości:\",\"lost_item\":\"{page}: {name}: {value}\",\"hidden\":\"Wartości wpisane w ukrytych teraz ustawieniach zostają do wyjścia ze strony. Zapiszą się tylko, gdy znów pokażesz ustawienia zaawansowane i zapiszesz:\",\"restore_title\":\"Cofnąć zmiany w ustawieniach zaawansowanych?\",\"restore_text\":\"Zapis tej strony teraz przywróci ustawienia zaawansowane do domyślnych. Tego nie da się cofnąć.\",\"restore_confirm\":\"Przywróć domyślne\",\"restore_cancel\":\"Nie przywracaj\"}}");
+}, Zt = /*#__PURE__*/ JSON.parse("{\"loading\":\"Loading…\",\"not_running\":\"The plugin is not running\",\"unreadable\":\"Cannot be read now; trying again\",\"rule_unknown\":\"A rule this page does not know\",\"problem_unknown\":\"A problem this page does not know\",\"repair_unknown\":\"A problem is reported; see Repairs\",\"house\":{\"title\":\"Fine-Grained Demand: what the zones ask\",\"head\":{\"heat\":\"Heat needed\",\"no_heat\":\"No heat needed\",\"not_called\":\"The boiler is not called\",\"defer\":\"No answer now\"},\"why\":{\"requests\":\"Zones ask for heat\",\"held\":\"Zones still ask for some heat\",\"power\":\"The open zones together take enough heat\",\"no_requests\":\"No zone asks for heat\",\"all_off\":\"All zones are off\",\"too_little\":\"What the zones ask for is too little to start the boiler\",\"none_readable_asks\":\"No zone that can be read asks for heat\",\"no_opening\":\"Zones ask, but none that may call the boiler is open, or not long enough yet\",\"too_weak\":\"Zones ask, but too weakly to call the boiler\",\"only_joining\":\"Only zones that may not call the boiler alone now ask\",\"opening_unknown\":\"Zones ask, but it is not known whether they are open\",\"no_zone_data\":\"No zone can be read\",\"no_zone\":\"No zone to ask. Tick the zones that heat from the boiler in Versatile Thermostat\",\"last_failed\":\"The last answer; the newest check failed\",\"last_blind\":\"The last answer; Versatile Thermostat cannot be read now\",\"defer_failed\":\"The check failed\",\"defer_blind\":\"Versatile Thermostat cannot be read\",\"defer_bad_params\":\"The settings cannot be used\",\"defer_no_clock\":\"The clock cannot be used\",\"defer_other\":\"The plugin waits until it can judge again\",\"unknown\":\"The reason is not known to this page\"},\"control\":{\"active\":\"Versatile Thermostat follows this plugin. Its own counts and thresholds are only the backup\",\"waiting\":\"Versatile Thermostat is not asking this plugin now\",\"unsupported\":\"This answer is not used: Versatile Thermostat's thresholds decide. Update Versatile Thermostat, or see Repairs\",\"taken\":\"This answer is not used: another plugin decides\",\"not_configured\":\"This answer is not used: the central boiler is not set up in Versatile Thermostat\",\"unknown\":\"This page does not know how Versatile Thermostat treats this answer\"},\"boiler\":{\"on\":\"The boiler is on\",\"off\":\"The boiler is off\",\"unknown\":\"The boiler's state is not known\",\"not_ready\":\"Versatile Thermostat says the boiler is not ready\",\"starts_in\":\"Starts in up to {n} s\"},\"limits\":{\"requests\":\"Zones' votes: {requests}. The boiler starts from {call_on} and heats while there are more than {call_off}\",\"power\":\"Power asked: {power} W. The boiler starts at {on} W and stops below {off} W\",\"weights\":\"A cold zone has one vote, a slightly cold one half\"},\"vt_limits\":{\"head\":\"Versatile Thermostat's own thresholds decide now\",\"devices\":\"active devices {count}, threshold {n}\",\"power\":\"power {p}, threshold {m}\"},\"vt_callers\":{\"heating\":\"Heating now: {names}\",\"none\":\"No thermostat is heating now\"},\"zones\":{\"counted\":\"Zones that count: {n} of {m}\",\"closed\":\"Not counted, because closed\",\"opening\":\"Not counted yet, because their valve has just opened\",\"opening_unknown\":\"Not counted, because it is not known whether they are open\",\"joining\":\"Ask, but may not call the boiler alone now\",\"unreadable\":\"Cannot be read\",\"not_checked\":\"Zones not checked now\"},\"more\":\"More on the page “Overview”\"},\"zone\":{\"title\":\"Fine-Grained Demand: does this zone ask for heat?\",\"failed\":\"Not known now: the last check failed\",\"unknown\":\"Not known now\",\"off\":\"No: the zone is off\",\"window_open\":\"No: its window is open\",\"skipped\":\"No: the zone is off or its window is open\",\"closed_asks\":\"It asks, but does not count: it is closed\",\"unknown_asks\":\"It asks, but does not count: it is not known whether it is open\",\"opening_asks\":\"Asks, its valve has just opened: counts after a short delay\",\"role_unknown\":\"This page does not know how this zone counts\",\"joins\":\"Asks, but may not call the boiler alone now: counts once an open zone that may call asks too\",\"joins_none\":\"Does not ask; may not call the boiler alone now\",\"closed_power\":\"It would count by the power of its heating, but it is closed\",\"unknown_power\":\"It would count by the power of its heating, but it is not known whether it is open\",\"full\":\"Yes, it asks for heat\",\"partial_heat\":\"Partly: it helps keep the heat on\",\"partial_other\":\"Partly: its request alone is usually not enough\",\"power_only\":\"It does not ask, but the power of its heating counts\",\"waiting\":\"Not yet: cooler than its setpoint for {n} min\",\"not_enough\":\"Not enough to ask\",\"not_enough_both\":\"Not enough to ask: close to its setpoint, and its demand is not high\",\"not_enough_close\":\"Not enough to ask: close to its setpoint\",\"not_enough_demand\":\"Not enough to ask: its demand is not high\",\"others\":\"No: Versatile Thermostat's central boiler does not count this thermostat. Tick it there if it heats from the boiler\",\"neither\":\"Not known yet\",\"cooler\":\"Cooler than its setpoint for {n} min\",\"double\":\"This zone counts double\",\"note\":\"The plugin does not decide about the boiler now; see the Overview\",\"demand\":\"Demand: {demand} (asks from {demand_on}, until below {demand_off})\",\"demand_no_rule\":\"Demand: {demand} (the plugin does not react to it now: switched off in the settings)\",\"below\":\"{lack} below its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting; helps from {partial_on})\",\"below_no_partial\":\"{lack} below its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting)\",\"at_setpoint\":\"At its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting; helps from {partial_on})\",\"at_setpoint_no_partial\":\"At its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting)\"},\"tile\":{\"title\":\"Zones\",\"none\":\"No Versatile Thermostat thermostat found\",\"thermostats\":{\"one\":\"{count} thermostat\",\"few\":\"{count} thermostats\",\"many\":\"{count} thermostats\",\"other\":\"{count} thermostats\"},\"head\":\"{total}, heating: {heating}\",\"state\":{\"full\":\"Full vote\",\"half\":\"Half vote\",\"none\":\"No vote\",\"unknown\":\"Not known\",\"heating\":\"Heating\",\"idle\":\"Not heating\",\"off\":\"Off\",\"unavailable\":\"Unavailable\"},\"count_item\":\"{label}: {n}\",\"bar\":\"Thermostats by state: {parts}\",\"total\":\"Together {requests} votes, the boiler starts from {call_on}\",\"not_running\":\"The plugin is not running, Versatile Thermostat decides. The counts are from Home Assistant\",\"unreadable\":\"The plugin's answer cannot be read now; the counts are from Home Assistant\",\"defer\":\"The plugin gives no answer now, Versatile Thermostat decides. The counts are from Home Assistant\",\"not_used\":\"The boiler does not use these votes now; the plugin's other tile says why\",\"alerts\":\"Alerts\",\"alert_open\":\"Open this thermostat\",\"alert\":{\"safety_detected\":\"safety mode\",\"heating_failure\":\"heating failure\",\"cooling_failure\":\"cooling failure\",\"underlying_unavailable\":\"equipment unavailable\",\"overpowering_detected\":\"too much power drawn\",\"not_ready\":\"thermostat not ready\",\"inhibition\":\"control withdrawn by a plugin\"}},\"zones\":{\"note\":{\"waiting\":\"Versatile Thermostat has not asked the plugin yet, so these votes do not decide\"}},\"tab\":{\"title\":\"Fine-Grained Demand\",\"overview\":\"Overview\",\"settings\":\"Settings\"},\"overview\":{\"now\":\"Now\",\"votes\":\"Votes of the zones\",\"day\":\"The last hours\",\"zones\":\"Zones\",\"repairs\":\"Problems the plugin reports\",\"no_zones\":\"No zone to show\",\"gauge\":{\"start\":\"the boiler starts from {n}\",\"start_unknown\":\"the start limit is not known\",\"aria\":\"Votes: {votes}. The boiler starts from {start}.\",\"aria_unknown\":\"The votes are not known now.\",\"aria_unused\":\"Votes: {votes}. {why}\",\"none\":\"No votes to show now.\"},\"zone\":{\"asks\":\"Asks for heat?\",\"temperature\":\"Temperature\",\"setpoint\":\"set to {setpoint}\",\"missing\":\"{lack} missing\",\"reached\":\"nothing missing\",\"unknown\":\"not known\"}},\"chart\":{\"empty\":\"The chart fills with time: nothing has been recorded yet.\",\"unreadable\":\"The record of the last 24 hours cannot be read now; trying again.\",\"no_record\":\"No record to show.\",\"failed\":\"The record could not be refreshed; this is how it was at {time}.\",\"now\":\"now\",\"hint\":\"Tap the chart to read a moment in words, or focus it and use the arrow keys.\",\"range\":\"Hours to show\",\"since\":\"The record begins: {time}.\",\"slider\":\"Chart of the last hours\",\"votes_title\":\"Votes and the boiler's start limit\",\"votes_aria\":\"Votes over the last hours, with the start limit as it was then. The rows below say what each zone and the boiler's call did.\",\"votes_aria_compact\":\"Votes over the last hours, with the start limit as it was then.\",\"limit_label\":\"the boiler starts from {n}\",\"zones_title\":\"Requests of the zones\",\"call_row\":\"Boiler call (the plugin's call, not the flame)\",\"power_title\":\"Power the zones ask for\",\"power_aria\":\"Power over the last hours. The boiler starts at {on} W and stops below {off} W.\",\"power_on\":\"Starts at {n} W\",\"power_off\":\"Stops below {n} W\",\"legend\":{\"title\":\"Legend\",\"votes\":\"Votes\",\"limit_on\":\"The boiler starts from (the limit as it was then)\",\"limit_off\":\"The boiler heats while there are more (the limit as it was then)\",\"full\":\"Has a vote\",\"half\":\"Half a vote\",\"uncounted\":\"Asks, but does not count\",\"none\":\"Does not ask\",\"nodata\":\"No data\",\"vt\":\"Versatile Thermostat or another plugin decided\"},\"state\":{\"none\":\"does not ask\",\"half\":\"half a vote\",\"half_uncounted\":\"asks for half a vote, does not count\",\"full\":\"has a vote\",\"full_uncounted\":\"asks, does not count\",\"unknown\":\"no data\",\"nodata\":\"no data\"},\"call\":{\"heat\":\"the plugin calls the boiler\",\"idle\":\"the plugin does not call the boiler\",\"vt\":\"Versatile Thermostat or another plugin decided\",\"nodata\":\"no data\"},\"duration\":{\"less\":\"under a minute\",\"minutes\":\"{m} min\",\"hours\":\"{h} h\",\"both\":\"{h} h {m} min\"},\"readout\":{\"title\":\"The chosen moment: {time}\",\"note\":\"In brackets: from when to when it was so.\",\"votes_label\":\"Votes\",\"votes\":\"{votes}; the boiler starts from {on} and heats while there are more than {off} ({range})\",\"zone\":\"{state} ({range})\",\"call_label\":\"Boiler call\",\"call\":\"{state} ({range})\",\"power_label\":\"Power\",\"power\":\"{power} W ({range})\",\"unknown\":\"no data ({range})\"}},\"settings\":{\"advanced\":\"Show advanced settings\",\"unauthorized\":\"Only administrators can change these settings.\",\"unreadable\":\"The settings cannot be read now.\",\"retry\":\"Try again\",\"save\":\"Save\",\"saving\":\"Saving…\",\"undo\":\"Undo\",\"unsaved\":\"Unsaved changes are lost when you leave this page.\",\"saved\":\"Saved.\",\"page_refused\":\"Nothing was saved. Fix the marked settings and save again.\",\"page_error\":\"Nothing was saved: this page could not be saved. Try again.\",\"save_failed\":\"The settings could not be saved. Nothing was marked as saved; try again.\",\"reread_failed\":\"The settings could not be read again. What you see is as it was.\",\"not_a_number\":\"This is not a number. Write digits, with a comma or a point for the decimals.\",\"ambiguous\":\"Write this without a thousands mark: 1500, or 1.5\",\"empty\":\"Enter a value.\",\"optional\":\"optional\",\"read_only\":\"This setting cannot be changed here. Change it in the plugin's options in Home Assistant.\",\"empty_value\":\"empty\",\"on\":\"on\",\"off\":\"off\",\"changed\":\"The settings were changed elsewhere in the meantime. Nothing was saved. They have been read again, so enter your changes again.\",\"bad_page\":\"This page of settings is no longer offered. The settings have been read again.\",\"lost\":\"What you had typed and not saved:\",\"lost_item\":\"{page}: {name}: {value}\",\"hidden\":\"Values you typed in settings that are hidden now are kept until you leave this page. They are saved only if you show the advanced settings again and save:\",\"restore_title\":\"Undo your changes in the advanced settings?\",\"restore_text\":\"Saving this page now sets the advanced settings back to their defaults. It cannot be undone.\",\"restore_confirm\":\"Restore defaults\",\"restore_cancel\":\"Do not restore\"}}"), Qt = /*#__PURE__*/ JSON.parse("{\"loading\":\"Ładowanie…\",\"not_running\":\"Wtyczka nie działa\",\"unreadable\":\"Nie da się teraz odczytać; próbuję dalej\",\"rule_unknown\":\"Reguła, której ta strona nie zna\",\"problem_unknown\":\"Problem, którego ta strona nie zna\",\"repair_unknown\":\"Zgłoszono problem; zajrzyj do Napraw\",\"house\":{\"title\":\"Fine-Grained Demand: o co proszą strefy\",\"head\":{\"heat\":\"Ciepło potrzebne\",\"no_heat\":\"Ciepło niepotrzebne\",\"not_called\":\"Kocioł nie jest wzywany\",\"defer\":\"Teraz brak odpowiedzi\"},\"why\":{\"requests\":\"Strefy proszą o ciepło\",\"held\":\"Strefy wciąż trochę proszą o ciepło\",\"power\":\"Otwarte strefy razem odbiorą dość ciepła\",\"no_requests\":\"Żadna strefa nie prosi o ciepło\",\"all_off\":\"Wszystkie strefy są wyłączone\",\"too_little\":\"To, o co proszą strefy, to za mało, by uruchomić kocioł\",\"none_readable_asks\":\"Żadna ze stref, które da się odczytać, nie prosi o ciepło\",\"no_opening\":\"Strefy proszą o ciepło, ale żadna, która może wzywać kocioł, nie jest otwarta albo jest otwarta zbyt krótko\",\"too_weak\":\"Strefy proszą o ciepło, ale za słabo, by wezwać kocioł\",\"only_joining\":\"Proszą tylko strefy, które teraz nie mogą same wzywać kotła\",\"opening_unknown\":\"Strefy proszą o ciepło, ale nie wiadomo, czy są otwarte\",\"no_zone_data\":\"Żadnej strefy nie da się odczytać\",\"no_zone\":\"Nie ma stref, które mogłyby prosić. Zaznacz w Versatile Thermostat strefy ogrzewane z kotła\",\"last_failed\":\"To ostatnia odpowiedź; najnowsze sprawdzenie się nie udało\",\"last_blind\":\"To ostatnia odpowiedź; nie da się teraz odczytać Versatile Thermostat\",\"defer_failed\":\"Sprawdzenie się nie udało\",\"defer_blind\":\"Nie da się odczytać Versatile Thermostat\",\"defer_bad_params\":\"Ustawień nie da się użyć\",\"defer_no_clock\":\"Zegara nie da się użyć\",\"defer_other\":\"Wtyczka czeka, aż znowu będzie mogła ocenić\",\"unknown\":\"Ta strona nie zna powodu\"},\"control\":{\"active\":\"Versatile Thermostat słucha tej wtyczki. Jego własne liczniki i progi to tylko zapas\",\"waiting\":\"Versatile Thermostat nie pyta teraz tej wtyczki\",\"unsupported\":\"Ta odpowiedź nie jest używana: decydują progi Versatile Thermostat. Zaktualizuj Versatile Thermostat albo zajrzyj do Napraw\",\"taken\":\"Ta odpowiedź nie jest używana: decyduje inna wtyczka\",\"not_configured\":\"Ta odpowiedź nie jest używana: w Versatile Thermostat nie ustawiono kotła centralnego\",\"unknown\":\"Ta strona nie wie, jak Versatile Thermostat traktuje tę odpowiedź\"},\"boiler\":{\"on\":\"Kocioł jest włączony\",\"off\":\"Kocioł jest wyłączony\",\"unknown\":\"Stan kotła nieznany\",\"not_ready\":\"Versatile Thermostat zgłasza, że kocioł nie jest gotowy\",\"starts_in\":\"Ruszy najdalej za {n} s\"},\"limits\":{\"requests\":\"Głosy stref: {requests}. Kocioł rusza od {call_on} i grzeje, póki jest ich więcej niż {call_off}\",\"power\":\"Żądana moc: {power} W. Kocioł rusza od {on} W, a staje poniżej {off} W\",\"weights\":\"Zimna strefa ma jeden głos, trochę zimna pół\"},\"vt_limits\":{\"head\":\"Teraz decydują progi Versatile Thermostat\",\"devices\":\"aktywne urządzenia {count}, próg {n}\",\"power\":\"moc {p}, próg {m}\"},\"vt_callers\":{\"heating\":\"Teraz grzeją: {names}\",\"none\":\"Teraz nie grzeje żaden termostat\"},\"zones\":{\"counted\":\"Strefy, które się liczą: {n} z {m}\",\"closed\":\"Nie liczą się, bo są zamknięte\",\"opening\":\"Jeszcze nie liczą się, bo zawór dopiero się otworzył\",\"opening_unknown\":\"Nie liczą się, bo nie wiadomo, czy są otwarte\",\"joining\":\"Proszą, ale teraz nie mogą same wzywać kotła\",\"unreadable\":\"Nie da się odczytać\",\"not_checked\":\"Strefy teraz niesprawdzone\"},\"more\":\"Więcej na stronie „Podgląd”\"},\"zone\":{\"title\":\"Fine-Grained Demand: czy ta strefa prosi o ciepło?\",\"failed\":\"Teraz nie wiadomo: ostatnie sprawdzenie się nie udało\",\"unknown\":\"Teraz nie wiadomo\",\"off\":\"Nie: strefa jest wyłączona\",\"window_open\":\"Nie: okno jest otwarte\",\"skipped\":\"Nie: strefa jest wyłączona albo okno jest otwarte\",\"closed_asks\":\"Prosi, ale się nie liczy: jest zamknięta\",\"unknown_asks\":\"Prosi, ale się nie liczy: nie wiadomo, czy jest otwarta\",\"opening_asks\":\"Prosi o ciepło, zawór dopiero się otworzył: policzy się po krótkiej chwili\",\"role_unknown\":\"Ta strona nie wie, jak liczy się ta strefa\",\"joins\":\"Prosi o ciepło, ale teraz nie może sama wzywać kotła: policzy się, gdy poprosi też otwarta strefa, która może\",\"joins_none\":\"Nie prosi; teraz nie może sama wzywać kotła\",\"closed_power\":\"Liczyłaby się moc jej ogrzewania, ale jest zamknięta\",\"unknown_power\":\"Liczyłaby się moc jej ogrzewania, ale nie wiadomo, czy jest otwarta\",\"full\":\"Tak, prosi o ciepło\",\"partial_heat\":\"Częściowo: pomaga utrzymać grzanie\",\"partial_other\":\"Częściowo: sama jej prośba zwykle nie wystarcza\",\"power_only\":\"Nie prosi, ale liczy się moc jej ogrzewania\",\"waiting\":\"Jeszcze nie: od {n} min chłodniejsza, niż ustawiono\",\"not_enough\":\"Za mało, by prosić\",\"not_enough_both\":\"Za mało, by prosić: blisko temperatury zadanej, a zapotrzebowanie nie jest duże\",\"not_enough_close\":\"Za mało, by prosić: blisko temperatury zadanej\",\"not_enough_demand\":\"Za mało, by prosić: zapotrzebowanie nie jest duże\",\"others\":\"Nie: kocioł centralny w Versatile Thermostat nie liczy tego termostatu. Zaznacz go tam, jeśli grzeje z kotła\",\"neither\":\"Jeszcze nie wiadomo\",\"cooler\":\"Od {n} min chłodniejsza, niż ustawiono\",\"double\":\"Ta strefa liczy się podwójnie\",\"note\":\"Wtyczka nie decyduje teraz o kotle; zobacz stronę Przegląd\",\"demand\":\"Zapotrzebowanie: {demand} (prosi od {demand_on}, przestaje poniżej {demand_off})\",\"demand_no_rule\":\"Zapotrzebowanie: {demand} (wtyczka na nie teraz nie reaguje: wyłączone w ustawieniach)\",\"below\":\"{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania; pomaga od {partial_on})\",\"below_no_partial\":\"{lack} poniżej temperatury zadanej (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania)\",\"at_setpoint\":\"Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania; pomaga od {partial_on})\",\"at_setpoint_no_partial\":\"Ma tyle, ile ustawiono (prosi od {wait_on} po {wait_min} min, od {very_cold_on} bez czekania)\"},\"tile\":{\"title\":\"Strefy\",\"none\":\"Nie znaleziono termostatów Versatile Thermostat\",\"thermostats\":{\"one\":\"{count} termostat\",\"few\":\"{count} termostaty\",\"many\":\"{count} termostatów\",\"other\":\"{count} termostatu\"},\"head\":\"{total}, grzeją: {heating}\",\"state\":{\"full\":\"Cały głos\",\"half\":\"Pół głosu\",\"none\":\"Bez głosu\",\"unknown\":\"Nie wiadomo\",\"heating\":\"Grzeją\",\"idle\":\"Nie grzeją\",\"off\":\"Wyłączone\",\"unavailable\":\"Niedostępne\"},\"count_item\":\"{label}: {n}\",\"bar\":\"Termostaty według stanu: {parts}\",\"total\":\"Razem głosów: {requests}, kocioł rusza od {call_on}\",\"not_running\":\"Wtyczka nie działa, decyduje Versatile Thermostat. Liczby pochodzą z Home Assistanta\",\"unreadable\":\"Nie da się teraz odczytać odpowiedzi wtyczki; liczby pochodzą z Home Assistanta\",\"defer\":\"Wtyczka nie daje teraz odpowiedzi, decyduje Versatile Thermostat. Liczby pochodzą z Home Assistanta\",\"not_used\":\"Kocioł nie używa teraz tych głosów; powód podaje drugi kafelek wtyczki\",\"alerts\":\"Alerty\",\"alert_open\":\"Otwórz ten termostat\",\"alert\":{\"safety_detected\":\"tryb bezpieczny\",\"heating_failure\":\"awaria grzania\",\"cooling_failure\":\"awaria chłodzenia\",\"underlying_unavailable\":\"niedostępne urządzenie\",\"overpowering_detected\":\"za duży pobór mocy\",\"not_ready\":\"termostat niegotowy\",\"inhibition\":\"wtyczka wstrzymała sterowanie\"}},\"zones\":{\"note\":{\"waiting\":\"Versatile Thermostat jeszcze nie zapytał wtyczki, więc te głosy nie decydują\"}},\"tab\":{\"title\":\"Fine-Grained Demand\",\"overview\":\"Podgląd\",\"settings\":\"Ustawienia\"},\"overview\":{\"now\":\"Teraz\",\"votes\":\"Głosy stref\",\"day\":\"Ostatnie godziny\",\"zones\":\"Strefy\",\"repairs\":\"Problemy zgłoszone przez wtyczkę\",\"no_zones\":\"Brak stref do pokazania\",\"gauge\":{\"start\":\"kocioł rusza od {n}\",\"start_unknown\":\"nie znamy progu startu\",\"aria\":\"Głosy: {votes}. Kocioł rusza od {start}.\",\"aria_unknown\":\"Głosów teraz nie znamy.\",\"aria_unused\":\"Głosy: {votes}. {why}\",\"none\":\"Teraz nie ma głosów do pokazania.\"},\"zone\":{\"asks\":\"Prosi o ciepło?\",\"temperature\":\"Temperatura\",\"setpoint\":\"nastawa {setpoint}\",\"missing\":\"brakuje {lack}\",\"reached\":\"niczego nie brakuje\",\"unknown\":\"nie wiadomo\"}},\"chart\":{\"empty\":\"Wykres wypełni się z czasem: nic jeszcze nie zapisano.\",\"unreadable\":\"Nie da się teraz odczytać zapisu z ostatnich 24 godzin; próbuję dalej.\",\"no_record\":\"Brak zapisu do pokazania.\",\"failed\":\"Nie udało się odświeżyć zapisu; to stan z {time}.\",\"now\":\"teraz\",\"hint\":\"Dotknij wykresu, żeby przeczytać wybraną chwilę, albo wejdź w niego i użyj strzałek.\",\"range\":\"Ile godzin pokazać\",\"since\":\"Początek zapisu: {time}.\",\"slider\":\"Wykres ostatnich godzin\",\"votes_title\":\"Głosy i próg startu kotła\",\"votes_aria\":\"Głosy w ostatnich godzinach z progiem startu takim, jaki był wtedy. Wiersze niżej mówią, co robiła każda strefa i wezwanie kotła.\",\"votes_aria_compact\":\"Głosy w ostatnich godzinach z progiem startu takim, jaki był wtedy.\",\"limit_label\":\"kocioł rusza od {n}\",\"zones_title\":\"Prośby stref\",\"call_row\":\"Wezwanie kotła (wezwanie wtyczki, nie płomień)\",\"power_title\":\"Moc, o którą proszą strefy\",\"power_aria\":\"Moc w ostatnich godzinach. Kocioł rusza od {on} W i staje poniżej {off} W.\",\"power_on\":\"Rusza od {n} W\",\"power_off\":\"Staje poniżej {n} W\",\"legend\":{\"title\":\"Legenda\",\"votes\":\"Głosy\",\"limit_on\":\"Kocioł rusza od (taki próg był wtedy)\",\"limit_off\":\"Kocioł grzeje, dopóki jest więcej (taki próg był wtedy)\",\"full\":\"Ma głos\",\"half\":\"Pół głosu\",\"uncounted\":\"Prosi, ale się nie liczy\",\"none\":\"Nie prosi\",\"nodata\":\"Brak danych\",\"vt\":\"Decydował Versatile Thermostat lub inna wtyczka\"},\"state\":{\"none\":\"nie prosi\",\"half\":\"pół głosu\",\"half_uncounted\":\"prosi o pół głosu, ale się nie liczy\",\"full\":\"ma głos\",\"full_uncounted\":\"prosi, ale się nie liczy\",\"unknown\":\"brak danych\",\"nodata\":\"brak danych\"},\"call\":{\"heat\":\"wtyczka wzywa kocioł\",\"idle\":\"wtyczka nie wzywa kotła\",\"vt\":\"decydował Versatile Thermostat lub inna wtyczka\",\"nodata\":\"brak danych\"},\"duration\":{\"less\":\"mniej niż minutę\",\"minutes\":\"{m} min\",\"hours\":\"{h} godz.\",\"both\":\"{h} godz. {m} min\"},\"readout\":{\"title\":\"Wybrana chwila: {time}\",\"note\":\"W nawiasie: od kiedy do kiedy tak było.\",\"votes_label\":\"Głosy\",\"votes\":\"{votes}; kocioł rusza od {on} i grzeje, dopóki jest więcej niż {off} ({range})\",\"zone\":\"{state} ({range})\",\"call_label\":\"Wezwanie kotła\",\"call\":\"{state} ({range})\",\"power_label\":\"Moc\",\"power\":\"{power} W ({range})\",\"unknown\":\"brak danych ({range})\"}},\"settings\":{\"advanced\":\"Pokaż ustawienia zaawansowane\",\"unauthorized\":\"Ustawienia mogą zmieniać tylko administratorzy.\",\"unreadable\":\"Nie da się teraz odczytać ustawień.\",\"retry\":\"Spróbuj jeszcze raz\",\"save\":\"Zapisz\",\"saving\":\"Zapisuję…\",\"undo\":\"Cofnij\",\"unsaved\":\"Niezapisane zmiany przepadną po wyjściu ze strony.\",\"saved\":\"Zapisano.\",\"page_refused\":\"Nic nie zapisano. Popraw zaznaczone ustawienia i zapisz jeszcze raz.\",\"page_error\":\"Nic nie zapisano: tej strony nie dało się zapisać. Spróbuj jeszcze raz.\",\"save_failed\":\"Nie udało się zapisać ustawień. Nic nie jest oznaczone jako zapisane; spróbuj jeszcze raz.\",\"reread_failed\":\"Nie udało się odczytać ustawień jeszcze raz. Widzisz je tak, jak były.\",\"not_a_number\":\"To nie jest liczba. Wpisz cyfry, ułamek po przecinku lub kropce.\",\"ambiguous\":\"Wpisz bez znaku tysięcy: 1500 albo 1,5\",\"empty\":\"Wpisz wartość.\",\"optional\":\"opcjonalne\",\"read_only\":\"Tego ustawienia nie można tu zmienić. Zmienisz je w opcjach wtyczki w Home Assistant.\",\"empty_value\":\"puste\",\"on\":\"włączone\",\"off\":\"wyłączone\",\"changed\":\"Ustawienia zmieniono w międzyczasie w innym miejscu. Nic nie zapisano. Odczytano je jeszcze raz, więc wpisz swoje zmiany od nowa.\",\"bad_page\":\"Ta strona ustawień nie jest już dostępna. Ustawienia odczytano jeszcze raz.\",\"lost\":\"Wpisane, a niezapisane wartości:\",\"lost_item\":\"{page}: {name}: {value}\",\"hidden\":\"Wartości wpisane w ukrytych teraz ustawieniach zostają do wyjścia ze strony. Zapiszą się tylko, gdy znów pokażesz ustawienia zaawansowane i zapiszesz:\",\"restore_title\":\"Cofnąć zmiany w ustawieniach zaawansowanych?\",\"restore_text\":\"Zapis tej strony teraz przywróci ustawienia zaawansowane do domyślnych. Tego nie da się cofnąć.\",\"restore_confirm\":\"Przywróć domyślne\",\"restore_cancel\":\"Nie przywracaj\"}}");
 // src/texts.ts
-function Qt(e, t = "") {
+function $t(e, t = "") {
 	let n = {};
-	for (let [r, i] of Object.entries(e)) typeof i == "string" ? n[`${t}${r}`] = i : Object.assign(n, Qt(i, `${t}${r}.`));
+	for (let [r, i] of Object.entries(e)) typeof i == "string" ? n[`${t}${r}`] = i : Object.assign(n, $t(i, `${t}${r}.`));
 	return n;
 }
-var $t = _e(Qt({
-	entity: Kt,
-	issues: qt,
-	dashboard: Xt
-}), { pl: Qt({
-	entity: Jt,
-	issues: Yt,
+var en = ge($t({
+	entity: qt,
+	issues: Jt,
 	dashboard: Zt
-}) }), { t: en } = $t;
+}), { pl: $t({
+	entity: Yt,
+	issues: Xt,
+	dashboard: Qt
+}) }), { t: tn } = en;
 // src/shared.ts
-function N(e, t) {
-	return t?.language || e || $t.language;
+function M(e, t) {
+	return t?.language || e || en.language;
 }
-function P(e) {
-	return (t, n) => $t.resolve(e, t, n);
+function N(e) {
+	return (t, n) => en.resolve(e, t, n);
 }
-function tn(e) {
+function nn(e) {
 	try {
 		return Intl.getCanonicalLocales(e)[0] ?? "en";
 	} catch (e) {
@@ -1771,8 +1771,8 @@ function tn(e) {
 		throw e;
 	}
 }
-function F(e, t, n, r = 0) {
-	let i = new Intl.NumberFormat(tn(t), {
+function P(e, t, n, r = 0) {
+	let i = new Intl.NumberFormat(nn(t), {
 		numberingSystem: "latn",
 		minimumFractionDigits: r,
 		maximumFractionDigits: n,
@@ -1781,7 +1781,7 @@ function F(e, t, n, r = 0) {
 	return /^-0([.,]0+)?$/.test(i) ? i.slice(1) : i;
 }
 // src/history.ts
-var nn = "vtherm_fine_grained_demand/history", rn = 3e5, an = 6e4, on = [
+var rn = "vtherm_fine_grained_demand/history", an = 3e5, on = 6e4, sn = [
 	"none",
 	"half",
 	"half_uncounted",
@@ -1789,37 +1789,37 @@ var nn = "vtherm_fine_grained_demand/history", rn = 3e5, an = 6e4, on = [
 	"full_uncounted",
 	"unknown"
 ];
-function sn(e) {
+function cn(e) {
 	return typeof e == "object" && !!e && !Array.isArray(e);
 }
-function cn(e) {
+function ln(e) {
 	return typeof e == "number" && Number.isFinite(e) ? e : null;
 }
-function I(e) {
-	let t = cn(e);
+function F(e) {
+	let t = ln(e);
 	return t === null || t < 0 ? null : t;
 }
-function L(e, t) {
-	let n = cn(e);
+function I(e, t) {
+	let n = ln(e);
 	if (n === null) throw new k(t);
 	return n;
 }
-function ln(e, t) {
+function un(e, t) {
 	let n = e[t];
 	if (!Array.isArray(n)) throw new k(t);
 	return n;
 }
-function un(e) {
-	if (!sn(e) || typeof e.id != "string" || typeof e.title != "string") throw new k("zones");
+function dn(e) {
+	if (!cn(e) || typeof e.id != "string" || typeof e.title != "string") throw new k("zones");
 	return {
 		id: e.id,
 		title: e.title.trim() === "" ? e.id : e.title
 	};
 }
-function dn(e) {
+function fn(e) {
 	return e === "plugin" || e === "vt" ? e : "unknown";
 }
-function fn(e, t) {
+function pn(e, t) {
 	if (!Array.isArray(e) || e.length < 7 || !Array.isArray(e[6])) throw new k("points");
 	let n = [];
 	for (let r of e[6]) {
@@ -1828,47 +1828,47 @@ function fn(e, t) {
 		if (typeof e != "number" || !Number.isInteger(e) || e < 0 || e >= t) throw new k("points");
 		n.push({
 			zone: e,
-			mark: typeof i == "string" && on.includes(i) ? i : "unknown"
+			mark: typeof i == "string" && sn.includes(i) ? i : "unknown"
 		});
 	}
 	return {
-		at: L(e[0], "points"),
-		votes: I(e[1]),
+		at: I(e[0], "points"),
+		votes: F(e[1]),
 		call: typeof e[2] == "boolean" ? e[2] : null,
-		callOn: I(e[3]),
-		callOff: I(e[4]),
-		decidedBy: dn(e[5]),
+		callOn: F(e[3]),
+		callOff: F(e[4]),
+		decidedBy: fn(e[5]),
 		changes: n
 	};
 }
-function pn(e) {
+function mn(e) {
 	if (e === null) return null;
-	if (!sn(e) || !Array.isArray(e.points)) throw new k("power");
+	if (!cn(e) || !Array.isArray(e.points)) throw new k("power");
 	return {
-		onW: I(e.on_w),
-		offW: I(e.off_w),
+		onW: F(e.on_w),
+		offW: F(e.off_w),
 		points: e.points.map((e) => {
 			if (!Array.isArray(e) || e.length < 2) throw new k("power");
 			return {
-				at: L(e[0], "power"),
-				watts: I(e[1])
+				at: I(e[0], "power"),
+				watts: F(e[1])
 			};
 		})
 	};
 }
-function mn(e) {
-	if (!sn(e)) throw new k("answer");
-	let t = L(e.from, "from"), n = L(e.to, "to");
+function hn(e) {
+	if (!cn(e)) throw new k("answer");
+	let t = I(e.from, "from"), n = I(e.to, "to");
 	if (!(t < n)) throw new k("from");
-	let r = ln(e, "zones").map(un), i = ln(e, "points").map((e) => fn(e, r.length));
+	let r = un(e, "zones").map(dn), i = un(e, "points").map((e) => pn(e, r.length));
 	for (let e = 1; e < i.length; e += 1) {
 		let t = i[e - 1], n = i[e];
 		if (t !== void 0 && n !== void 0 && n.at < t.at) throw new k("points");
 	}
 	let a = [];
-	for (let t of ln(e, "gaps")) {
+	for (let t of un(e, "gaps")) {
 		if (!Array.isArray(t) || t.length < 2) throw new k("gaps");
-		let e = L(t[0], "gaps"), n = L(t[1], "gaps");
+		let e = I(t[0], "gaps"), n = I(t[1], "gaps");
 		e < n && a.push([e, n]);
 	}
 	if (!("power" in e)) throw new k("power");
@@ -1877,18 +1877,18 @@ function mn(e) {
 		to: n,
 		zones: r,
 		points: i,
-		power: pn(e.power),
+		power: mn(e.power),
 		gaps: a
 	};
 }
-var hn = class {
+var gn = class {
 	constructor(e) {
 		this.host = e, this.shown = { kind: "loading" }, this.connected = !1, this.started = !1, this.latest = 0, this.applied = 0, this.giveUps = /* @__PURE__ */ new Set(), this.onVisibility = () => {
 			this.connected && globalThis.document?.visibilityState === "visible" && (this.goodAt !== void 0 && Date.now() - this.goodAt < 3e5 || (this.ask(), this.host.requestUpdate()));
 		}, e.addController(this);
 	}
 	hostConnected() {
-		this.connected = !0, this.timer === void 0 && (this.timer = setInterval(() => void this.ask(), rn)), globalThis.document?.addEventListener("visibilitychange", this.onVisibility), this.host.hass !== void 0 && this.begin();
+		this.connected = !0, this.timer === void 0 && (this.timer = setInterval(() => void this.ask(), an)), globalThis.document?.addEventListener("visibilitychange", this.onVisibility), this.host.hass !== void 0 && this.begin();
 	}
 	hostDisconnected() {
 		this.connected = !1, this.started = !1, globalThis.document?.removeEventListener("visibilitychange", this.onVisibility), this.timer !== void 0 && clearInterval(this.timer), this.timer = void 0;
@@ -1908,14 +1908,14 @@ var hn = class {
 		let t = this.latest, n, r;
 		try {
 			let t = new Promise((e, t) => {
-				r = setTimeout(() => t({ code: "timeout" }), an), this.giveUps.add(r);
+				r = setTimeout(() => t({ code: "timeout" }), on), this.giveUps.add(r);
 			});
-			n = mn(await Promise.race([e.callWS({ type: nn }), t]));
+			n = hn(await Promise.race([e.callWS({ type: rn }), t]));
 		} catch (e) {
 			if (!this.connected || t < this.applied) return;
 			this.applied = t;
-			let n = Wt(e);
-			typeof n == "string" && Ut.includes(n) ? (this.goodAt = void 0, this.show({ kind: "not_running" })) : this.shown.kind === "view" ? this.show({
+			let n = Gt(e);
+			typeof n == "string" && Wt.includes(n) ? (this.goodAt = void 0, this.show({ kind: "not_running" })) : this.shown.kind === "view" ? this.show({
 				kind: "view",
 				view: this.shown.view,
 				failed: !0
@@ -1941,7 +1941,7 @@ var hn = class {
 		this.shown = e, this.host.requestUpdate();
 	}
 };
-function gn(e, t, n) {
+function _n(e, t, n) {
 	let r = e.map(([e, r]) => [Math.max(e, t), Math.min(r, n)]).filter(([e, t]) => e < t).sort((e, t) => e[0] - t[0] || e[1] - t[1]), i = [];
 	for (let e of r) {
 		let t = i[i.length - 1];
@@ -1949,8 +1949,8 @@ function gn(e, t, n) {
 	}
 	return i;
 }
-function _n(e) {
-	let { from: t, to: n } = e, r = gn(e.gaps, t, n), i = /* @__PURE__ */ new Set([t, n]);
+function vn(e) {
+	let { from: t, to: n } = e, r = _n(e.gaps, t, n), i = /* @__PURE__ */ new Set([t, n]);
 	for (let r of e.points) r.at > t && r.at < n && i.add(r.at);
 	for (let [e, t] of r) i.add(e), i.add(t);
 	let a = [...i].sort((e, t) => e - t), o = [], s = -1, c = 0;
@@ -1967,7 +1967,7 @@ function _n(e) {
 	}
 	return o;
 }
-function vn(e, t) {
+function yn(e, t) {
 	let n = [];
 	for (let r of e) {
 		let e = n[n.length - 1];
@@ -1975,11 +1975,11 @@ function vn(e, t) {
 	}
 	return n;
 }
-function yn(e) {
+function bn(e) {
 	return e.decidedBy === "vt" ? "vt" : e.decidedBy === "unknown" || e.call === null ? "nodata" : e.call ? "heat" : "idle";
 }
-function bn(e) {
-	let t = _n(e), n = [], r = e.zones.map(() => "unknown");
+function xn(e) {
+	let t = vn(e), n = [], r = e.zones.map(() => "unknown");
 	for (let t of e.points) {
 		for (let e of t.changes) r[e.zone] = e.mark;
 		n.push(r.slice());
@@ -1998,7 +1998,7 @@ function bn(e) {
 		}), a.push({
 			from: r.from,
 			to: r.to,
-			kind: t === void 0 ? "nodata" : yn(t)
+			kind: t === void 0 ? "nodata" : bn(t)
 		}), o.forEach((e, t) => {
 			e.push({
 				from: r.from,
@@ -2022,29 +2022,29 @@ function bn(e) {
 		s = {
 			onW: e.power.onW,
 			offW: e.power.offW,
-			spans: vn(i, (e, t) => e.watts === t.watts)
+			spans: yn(i, (e, t) => e.watts === t.watts)
 		};
 	}
 	return {
 		from: e.from,
 		to: e.to,
 		empty: e.points.length === 0,
-		votes: vn(i, (e, t) => e.gap === t.gap && e.votes === t.votes && e.callOn === t.callOn && e.callOff === t.callOff && e.decidedBy === t.decidedBy),
+		votes: yn(i, (e, t) => e.gap === t.gap && e.votes === t.votes && e.callOn === t.callOn && e.callOff === t.callOff && e.decidedBy === t.decidedBy),
 		zones: e.zones.map((e, t) => ({
 			id: e.id,
 			title: e.title,
-			spans: vn(o[t] ?? [], (e, t) => e.kind === t.kind)
+			spans: yn(o[t] ?? [], (e, t) => e.kind === t.kind)
 		})),
-		call: vn(a, (e, t) => e.kind === t.kind),
+		call: yn(a, (e, t) => e.kind === t.kind),
 		power: s
 	};
 }
-var xn = [
+var Sn = [
 	1,
 	6,
 	24
-], Sn = 900;
-function Cn(e) {
+], Cn = 900;
+function wn(e) {
 	let t = [
 		e.votes.find((e) => !e.gap && (e.votes !== null || e.decidedBy === "vt")),
 		e.call.find((e) => e.kind !== "nodata"),
@@ -2052,30 +2052,30 @@ function Cn(e) {
 	].flatMap((e) => e === void 0 ? [] : [e.from]);
 	return t.length === 0 ? e.from : Math.min(...t);
 }
-function wn(e, t) {
+function Tn(e, t) {
 	return e.filter((e) => e.to > t).map((e) => e.from < t ? {
 		...e,
 		from: t
 	} : e);
 }
-function Tn(e, t) {
-	let n = Math.min(Math.max(e.to - t * 3600, Cn(e)), e.to - Sn), r = Math.max(e.from, n);
+function En(e, t) {
+	let n = Math.min(Math.max(e.to - t * 3600, wn(e)), e.to - Cn), r = Math.max(e.from, n);
 	return r === e.from ? e : {
 		...e,
 		from: r,
-		votes: wn(e.votes, r),
+		votes: Tn(e.votes, r),
 		zones: e.zones.map((e) => ({
 			...e,
-			spans: wn(e.spans, r)
+			spans: Tn(e.spans, r)
 		})),
-		call: wn(e.call, r),
+		call: Tn(e.call, r),
 		power: e.power === null ? null : {
 			...e.power,
-			spans: wn(e.power.spans, r)
+			spans: Tn(e.power.spans, r)
 		}
 	};
 }
-function R(e, t) {
+function L(e, t) {
 	if (e.length === 0) return;
 	let n = 0, r = e.length - 1;
 	for (; n < r;) {
@@ -2084,7 +2084,7 @@ function R(e, t) {
 	}
 	return e[n];
 }
-var En = {
+var Dn = {
 	full: 7,
 	full_uncounted: 6,
 	half: 5,
@@ -2092,13 +2092,13 @@ var En = {
 	unknown: 3,
 	nodata: 2,
 	none: 1
-}, Dn = {
+}, On = {
 	heat: 4,
 	vt: 3,
 	nodata: 2,
 	idle: 1
 };
-function On(e, t, n, r, i) {
+function kn(e, t, n, r, i) {
 	let a = Math.max(1, Math.floor(r));
 	if (e.length <= a * 2) return [...e];
 	let o = (n - t) / a, s = [], c = 0;
@@ -2121,8 +2121,8 @@ function On(e, t, n, r, i) {
 	}
 	return s;
 }
-var kn = (e, t, n, r) => On(e, t, n, r, En), An = (e, t, n, r) => On(e, t, n, r, Dn);
-function jn(e) {
+var An = (e, t, n, r) => kn(e, t, n, r, Dn), jn = (e, t, n, r) => kn(e, t, n, r, On);
+function Mn(e) {
 	let t = 0;
 	for (let n of e) for (let e of [
 		n.votes,
@@ -2136,7 +2136,7 @@ function jn(e) {
 		ticks: i
 	};
 }
-function Mn(e, t, n) {
+function Nn(e, t, n) {
 	let r = Math.max(t ?? 0, n ?? 0);
 	for (let t of e) t.watts !== null && t.watts > r && (r = t.watts);
 	if (r <= 0) return {
@@ -2158,22 +2158,22 @@ function Mn(e, t, n) {
 		]
 	};
 }
-var Nn = /* @__PURE__ */ new Map();
-function Pn(e, t, n) {
-	let r = `${n}|${e}`, i = Nn.get(r);
-	return i === void 0 && (i = new Intl.DateTimeFormat(tn(e), t), Nn.set(r, i)), i;
+var Pn = /* @__PURE__ */ new Map();
+function Fn(e, t, n) {
+	let r = `${n}|${e}`, i = Pn.get(r);
+	return i === void 0 && (i = new Intl.DateTimeFormat(nn(e), t), Pn.set(r, i)), i;
 }
-function Fn(e, t) {
-	return Pn(t, {
+function In(e, t) {
+	return Fn(t, {
 		hour: "2-digit",
 		minute: "2-digit"
 	}, "clock").format(/* @__PURE__ */ new Date(e * 1e3));
 }
-function In(e, t, n) {
-	return Ln(e, t, n) ? Fn(e, n) : Rn(e, n);
+function R(e, t, n) {
+	return Ln(e, t, n) ? In(e, n) : Rn(e, n);
 }
 function Ln(e, t, n) {
-	let r = Pn(n, {
+	let r = Fn(n, {
 		year: "numeric",
 		month: "numeric",
 		day: "numeric"
@@ -2181,7 +2181,7 @@ function Ln(e, t, n) {
 	return r.format(/* @__PURE__ */ new Date(e * 1e3)) === r.format(/* @__PURE__ */ new Date(t * 1e3));
 }
 function Rn(e, t) {
-	return `${Pn(t, { weekday: "short" }, "week").format(/* @__PURE__ */ new Date(e * 1e3))} ${Fn(e, t)}`;
+	return `${Fn(t, { weekday: "short" }, "week").format(/* @__PURE__ */ new Date(e * 1e3))} ${In(e, t)}`;
 }
 var zn = [
 	1 / 12,
@@ -2205,7 +2205,7 @@ function Vn(e, t, n, r) {
 			let n = a.getTime() / 1e3 + t * o;
 			n >= e && i.push({
 				at: n,
-				label: Fn(n, r)
+				label: In(n, r)
 			});
 		}
 		return i;
@@ -2214,7 +2214,7 @@ function Vn(e, t, n, r) {
 		let t = a.getTime() / 1e3;
 		t >= e && a.getHours() % n === 0 && i.push({
 			at: t,
-			label: Fn(t, r)
+			label: In(t, r)
 		}), a.setHours(a.getHours() + 1);
 	}
 	return i;
@@ -2223,8 +2223,8 @@ function Hn(e, t, n) {
 	let r = Math.round(e / 60);
 	if (!(r >= 1)) return t("dashboard.chart.duration.less");
 	let i = Math.floor(r / 60), a = r % 60, o = {
-		h: F(i, n, 0),
-		m: F(a, n, 0)
+		h: P(i, n, 0),
+		m: P(a, n, 0)
 	};
 	return t(i === 0 ? "dashboard.chart.duration.minutes" : a === 0 ? "dashboard.chart.duration.hours" : "dashboard.chart.duration.both", o);
 }
@@ -2249,10 +2249,10 @@ function Kn(e, t) {
 	return t(`dashboard.chart.call.${e}`);
 }
 function qn(e, t, n, r) {
-	return Ln(e, t, r) ? `${In(e, n, r)}–${Fn(t, r)}` : `${Rn(e, r)}–${Rn(t, r)}`;
+	return Ln(e, t, r) ? `${R(e, n, r)}–${In(t, r)}` : `${Rn(e, r)}–${Rn(t, r)}`;
 }
 function Jn(e, t, n, r) {
-	let i = Number.isFinite(t) ? Math.min(Math.max(t, e.from), e.to) : e.to, a = e.to, o = [], s = R(e.votes, i), c = n("dashboard.chart.readout.votes_label");
+	let i = Number.isFinite(t) ? Math.min(Math.max(t, e.from), e.to) : e.to, a = e.to, o = [], s = L(e.votes, i), c = n("dashboard.chart.readout.votes_label");
 	if (s !== void 0) {
 		let e = qn(s.from, s.to, a, r);
 		s.gap || s.votes === null ? o.push({
@@ -2261,9 +2261,9 @@ function Jn(e, t, n, r) {
 		}) : o.push({
 			label: c,
 			text: n("dashboard.chart.readout.votes", {
-				votes: F(s.votes, r, 2),
-				on: s.callOn === null ? "—" : F(s.callOn, r, 2),
-				off: s.callOff === null ? "—" : F(s.callOff, r, 2),
+				votes: P(s.votes, r, 2),
+				on: s.callOn === null ? "—" : P(s.callOn, r, 2),
+				off: s.callOff === null ? "—" : P(s.callOff, r, 2),
 				range: e
 			})
 		}), !s.gap && s.decidedBy === "vt" && o.push({
@@ -2272,7 +2272,7 @@ function Jn(e, t, n, r) {
 		});
 	}
 	for (let t of e.zones) {
-		let e = R(t.spans, i);
+		let e = L(t.spans, i);
 		e !== void 0 && o.push({
 			label: t.title,
 			text: n("dashboard.chart.readout.zone", {
@@ -2281,7 +2281,7 @@ function Jn(e, t, n, r) {
 			})
 		});
 	}
-	let l = R(e.call, i);
+	let l = L(e.call, i);
 	if (l !== void 0 && o.push({
 		label: n("dashboard.chart.readout.call_label"),
 		text: n("dashboard.chart.readout.call", {
@@ -2289,20 +2289,20 @@ function Jn(e, t, n, r) {
 			range: qn(l.from, l.to, a, r)
 		})
 	}), e.power !== null) {
-		let t = R(e.power.spans, i);
+		let t = L(e.power.spans, i);
 		if (t !== void 0) {
 			let e = qn(t.from, t.to, a, r);
 			o.push({
 				label: n("dashboard.chart.readout.power_label"),
 				text: t.watts === null ? n("dashboard.chart.readout.unknown", { range: e }) : n("dashboard.chart.readout.power", {
-					power: F(t.watts, r, 0),
+					power: P(t.watts, r, 0),
 					range: e
 				})
 			});
 		}
 	}
 	return {
-		time: In(i, a, r),
+		time: R(i, a, r),
 		lines: o
 	};
 }
@@ -2310,7 +2310,7 @@ function Yn(e) {
 	return [e.time, ...e.lines.map((e) => e.label === null ? e.text : `${e.label}: ${e.text}`)].join(". ");
 }
 // src/chart.ts
-var Xn = "vtherm-fine-grained-demand-chart", z = 36, Zn = 12, Qn = 240, $n = 640, er = 170, tr = 140, nr = 110, rr = 84, ir = 36, ar = 3, or = 18, sr = 1.5, cr = 90, lr = 22, ur = 8, dr = 8, fr = [
+var Xn = "vtherm-fine-grained-demand-chart", z = 36, B = 12, Zn = 240, Qn = 640, $n = 170, er = 140, tr = 110, nr = 84, rr = 36, ir = 3, ar = 18, or = 1.5, sr = 90, cr = 170, lr = 22, ur = 8, dr = 8, fr = [
 	{
 		upTo: 3600,
 		step: 60,
@@ -2326,7 +2326,7 @@ var Xn = "vtherm-fine-grained-demand-chart", z = 36, Zn = 12, Qn = 240, $n = 640
 		step: 900,
 		big: 3600
 	}
-], pr = 0, B = (e) => Math.round(e * 10) / 10;
+], pr = 0, V = (e) => Math.round(e * 10) / 10;
 function mr(e) {
 	return S`<defs>
     <pattern id="${e}-half" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -2344,7 +2344,7 @@ function hr(e, t, n, r) {
 	let i = "", a = !1;
 	for (let o of e) {
 		let e = t(o);
-		e === null ? a = !1 : (i += a ? `V${B(r(e))}H${B(n(o.to))}` : `M${B(n(o.from))} ${B(r(e))}H${B(n(o.to))}`, a = !0);
+		e === null ? a = !1 : (i += a ? `V${V(r(e))}H${V(n(o.to))}` : `M${V(n(o.from))} ${V(r(e))}H${V(n(o.to))}`, a = !0);
 	}
 	return i;
 }
@@ -2352,11 +2352,11 @@ function gr(e, t, n, r, i) {
 	let a = "", o = !1;
 	for (let s of e) {
 		let e = t(s);
-		e === null ? (o && (a += `V${B(i)}Z`), o = !1) : (a += o ? `V${B(r(e))}H${B(n(s.to))}` : `M${B(n(s.from))} ${B(i)}V${B(r(e))}H${B(n(s.to))}`, o = !0);
+		e === null ? (o && (a += `V${V(i)}Z`), o = !1) : (a += o ? `V${V(r(e))}H${V(n(s.to))}` : `M${V(n(s.from))} ${V(i)}V${V(r(e))}H${V(n(s.to))}`, o = !0);
 	}
-	return o && (a += `V${B(i)}Z`), a;
+	return o && (a += `V${V(i)}Z`), a;
 }
-var _r = h`
+var _r = g`
   :host {
     display: block;
     min-width: 0;
@@ -2608,7 +2608,7 @@ var _r = h`
 		};
 	}
 	constructor() {
-		super(), this.whole = null, this.model = null, this.modelFor = null, this.drawings = /* @__PURE__ */ new Map(), this.cacheKey = [], this.uid = ++pr, this.history = null, this.language = "en", this.narrow = !1, this.failed = !1, this.compact = !1, this.width = $n, this.cursor = null, this.range = 6;
+		super(), this.whole = null, this.model = null, this.modelFor = null, this.drawings = /* @__PURE__ */ new Map(), this.cacheKey = [], this.uid = ++pr, this.history = null, this.language = "en", this.narrow = !1, this.failed = !1, this.compact = !1, this.width = Qn, this.cursor = null, this.range = 6;
 	}
 	connectedCallback() {
 		super.connectedCallback(), typeof ResizeObserver < "u" && (this.observer = new ResizeObserver(() => this.measure()), this.observer.observe(this));
@@ -2618,14 +2618,14 @@ var _r = h`
 	}
 	measure() {
 		let e = Math.floor(this.clientWidth);
-		e > 0 && (this.width = Math.max(Qn, e));
+		e > 0 && (this.width = Math.max(Zn, e));
 	}
 	willUpdate(e) {
 		let t = e.has("history") && this.history !== this.modelFor;
-		t && (this.modelFor = this.history, this.whole = this.history === null ? null : bn(this.history)), (t || e.has("range")) && (this.model = this.whole === null ? null : Tn(this.whole, this.range)), this.cursor !== null && this.model !== null && this.cursor < this.model.from && (this.cursor = null);
+		t && (this.modelFor = this.history, this.whole = this.history === null ? null : xn(this.history)), (t || e.has("range")) && (this.model = this.whole === null ? null : En(this.whole, this.range)), this.cursor !== null && this.model !== null && this.cursor < this.model.from && (this.cursor = null);
 	}
 	get plotWidth() {
-		return this.width - z - Zn;
+		return this.width - z - B;
 	}
 	x(e) {
 		let t = this.model;
@@ -2664,24 +2664,24 @@ var _r = h`
 		o !== null && (e.preventDefault(), this.cursor = Math.min(t.to, Math.max(t.from, o)));
 	}
 	verticals(e, t, n) {
-		return this.ticks(e).map((e) => S`<line class="grid" x1=${B(this.x(e.at))} x2=${B(this.x(e.at))} y1=${t} y2=${n}></line>`);
+		return this.ticks(e).map((e) => S`<line class="grid" x1=${V(this.x(e.at))} x2=${V(this.x(e.at))} y1=${t} y2=${n}></line>`);
 	}
 	ticks(e) {
 		return Vn(e.from, e.to, Bn(e.from, e.to, this.narrow ? 4 : 6), this.language);
 	}
 	noData(e, t, n) {
-		let r = this.x(e.from), i = Math.max(sr, this.x(e.to) - r), a = P(this.language)("dashboard.chart.legend.nodata");
-		return S`<rect class="nodata" x=${B(r)} y=${t} width=${B(i)} height=${n}></rect>
-      ${i < cr ? w : S`<text class="axis-text" x=${B(r + i / 2)} y=${B(t + n / 2 + 4)} text-anchor="middle">${a}</text>`}`;
+		let r = this.x(e.from), i = Math.max(or, this.x(e.to) - r), a = N(this.language)("dashboard.chart.legend.nodata");
+		return S`<rect class="nodata" x=${V(r)} y=${t} width=${V(i)} height=${n}></rect>
+      ${i < sr ? w : S`<text class="axis-text" x=${V(r + i / 2)} y=${V(t + n / 2 + 4)} text-anchor="middle">${a}</text>`}`;
 	}
 	cursorLine(e, t) {
 		if (this.cursor === null) return w;
-		let n = B(this.x(this.cursor));
+		let n = V(this.x(this.cursor));
 		return S`<line class="cursor" x1=${n} x2=${n} y1=${e} y2=${t}></line>`;
 	}
 	votesChart(e, t) {
-		let n = this.compact ? nr : this.narrow ? tr : er, r = ur, i = n - dr, a = this.cached("votes", () => {
-			let n = jn(e.votes), a = (e) => i - e / n.max * (i - r), o = (e) => this.x(e), s = `fgd${this.uid}-votes`, c = (e) => e.gap ? null : e.votes, l = (e) => (t) => t.gap ? null : e(t), u = [];
+		let n = this.compact ? tr : this.narrow ? er : $n, r = ur, i = n - dr, a = this.cached("votes", () => {
+			let n = Mn(e.votes), a = (e) => i - e / n.max * (i - r), o = (e) => this.x(e), s = `fgd${this.uid}-votes`, c = (e) => e.gap ? null : e.votes, l = (e) => (t) => t.gap || t.decidedBy !== "plugin" ? null : e(t), u = [];
 			for (let t of e.votes) {
 				if (!t.gap && (t.votes !== null || t.decidedBy === "vt")) continue;
 				let e = u[u.length - 1];
@@ -2690,66 +2690,74 @@ var _r = h`
 					to: t.to
 				});
 			}
-			let d = hr(e.votes, l((e) => e.callOn), o, a), f = e.votes.find((e) => !e.gap && e.callOn !== null), ee = (e, n) => {
-				let r = a(n) - 7;
-				return S`<text class="limit-text" x=${B(o(e.from)) + 6} y=${B(r < 20 ? a(n) + 17 : r)}>${t("dashboard.chart.limit_label", { n: F(n, this.language, 2) })}</text>`;
-			}, p = e.votes.filter((e) => !e.gap && e.decidedBy === "vt"), te = (e, t, n) => S`<rect class=${n} x=${B(o(e.from))} y=${r} width=${B(Math.max(.6, o(e.to) - o(e.from)))} height=${i - r} fill=${t}></rect>`;
+			let d = l((e) => e.callOn), f = hr(e.votes, d, o, a), p = null, m = null;
+			for (let t of e.votes) {
+				let e = d(t);
+				e !== null && (e !== m && (p = {
+					from: t.from,
+					on: e
+				}), m = e);
+			}
+			let ee = ({ from: e, on: n }) => {
+				let r = a(n) - 7, i = V(o(e)) + 6, s = this.width - B, c = i + cr <= s;
+				return S`<text class="limit-text" x=${c ? i : s} text-anchor=${c ? "start" : "end"} y=${V(r < 20 ? a(n) + 17 : r)}>${t("dashboard.chart.limit_label", { n: P(n, this.language, 2) })}</text>`;
+			}, te = e.votes.filter((e) => !e.gap && e.decidedBy === "vt"), h = (e, t, n) => S`<rect class=${n} x=${V(o(e.from))} y=${r} width=${V(Math.max(.6, o(e.to) - o(e.from)))} height=${i - r} fill=${t}></rect>`;
 			return S`${mr(s)}
-      ${n.ticks.map((e) => S`<line class="grid" x1=${z} x2=${this.width - Zn} y1=${B(a(e))} y2=${B(a(e))}></line>
-          <text class="axis-text" x=${30} y=${B(a(e)) + 4} text-anchor="end">${F(e, this.language, 0)}</text>`)}
+      ${n.ticks.map((e) => S`<line class="grid" x1=${z} x2=${this.width - B} y1=${V(a(e))} y2=${V(a(e))}></line>
+          <text class="axis-text" x=${30} y=${V(a(e)) + 4} text-anchor="end">${P(e, this.language, 0)}</text>`)}
       ${this.verticals(e, r, i)}
       ${u.map((e) => this.noData(e, r, i - r))}
-      ${p.map((e) => te(e, `url(#${s}-vt)`, "band-vt"))}
+      ${te.map((e) => h(e, `url(#${s}-vt)`, "band-vt"))}
       <path class="votes-area" d=${gr(e.votes, c, o, a, a(0))}></path>
       <path class="votes-line" d=${hr(e.votes, c, o, a)}></path>
       <path class="limit-off" d=${hr(e.votes, l((e) => e.callOff), o, a)}></path>
-      <path class="halo" d=${d}></path>
-      <path class="limit-on" d=${d}></path>
-      ${f === void 0 || f.callOn === null ? w : ee(f, f.callOn)}`;
+      <path class="halo" d=${f}></path>
+      <path class="limit-on" d=${f}></path>
+      ${p === null ? w : ee(p)}`;
 		});
 		return x`<svg
       width=${this.width}
       height=${n}
       viewBox="0 0 ${this.width} ${n}"
       role="img"
-      aria-label=${t("dashboard.chart.votes_aria")}
+      aria-label=${t(this.compact ? "dashboard.chart.votes_aria_compact" : "dashboard.chart.votes_aria")}
     >
       ${a} ${this.cursorLine(r, i)}
     </svg>`;
 	}
 	bar(e, t, n, r) {
 		let i = (t) => {
-			let n = B(this.x(t.from)), r = B(Math.max(sr, this.x(t.to) - this.x(t.from)));
+			let n = V(this.x(t.from)), r = V(Math.max(or, this.x(t.to) - this.x(t.from)));
 			switch (t.kind) {
 				case "full":
-				case "heat": return S`<rect class="heat" x=${n} y=${ar} width=${r} height=${30}></rect>`;
-				case "half": return S`<rect class="outline" x=${n} y=${or} width=${r} height=${15} fill="url(#${e}-half)"></rect>`;
-				case "full_uncounted": return S`<rect class="outline" x=${n} y=${ar} width=${r} height=${30} fill="url(#${e}-dots)"></rect>`;
-				case "half_uncounted": return S`<rect class="outline" x=${n} y=${or} width=${r} height=${15} fill="url(#${e}-dots)"></rect>`;
-				case "vt": return S`<rect x=${n} y=${ar} width=${r} height=${30} fill="url(#${e}-vt)"></rect>`;
+				case "heat": return S`<rect class="heat" x=${n} y=${ir} width=${r} height=${30}></rect>`;
+				case "half": return S`<rect class="outline" x=${n} y=${ar} width=${r} height=${15} fill="url(#${e}-half)"></rect>`;
+				case "full_uncounted": return S`<rect class="outline" x=${n} y=${ir} width=${r} height=${30} fill="url(#${e}-dots)"></rect>`;
+				case "half_uncounted": return S`<rect class="outline" x=${n} y=${ar} width=${r} height=${15} fill="url(#${e}-dots)"></rect>`;
+				case "vt": return S`<rect x=${n} y=${ir} width=${r} height=${30} fill="url(#${e}-vt)"></rect>`;
 				case "none":
 				case "idle": return S`<rect class="baseline" x=${n} y=${31} width=${r} height="2"></rect>`;
-				default: return this.noData(t, ar, 30);
+				default: return this.noData(t, ir, 30);
 			}
 		}, a = this.cached(e, () => ({
 			label: r(),
-			body: S`${mr(e)} ${this.verticals(n, 0, ir)} ${t().map(i)}`
+			body: S`${mr(e)} ${this.verticals(n, 0, rr)} ${t().map(i)}`
 		}));
 		return x`<svg
       width=${this.width}
-      height=${ir}
-      viewBox="0 0 ${this.width} ${ir}"
+      height=${rr}
+      viewBox="0 0 ${this.width} ${rr}"
       role="img"
       aria-label=${a.label}
     >
-      ${a.body} ${this.cursorLine(0, ir)}
+      ${a.body} ${this.cursorLine(0, rr)}
     </svg>`;
 	}
 	powerChart(e, t) {
 		let n = e.power;
 		if (n === null) return w;
 		let r = ur, i = this.cached("power", () => {
-			let t = Mn(n.spans, n.onW, n.offW), i = (e) => 76 - e / t.max * 68, a = `fgd${this.uid}-power`, o = n.spans.filter((e) => e.watts === null), s = (e) => e === null ? w : S`<line class=${e === n.onW ? "limit-on" : "limit-off"} x1=${z} x2=${this.width - Zn} y1=${B(i(e))} y2=${B(i(e))}></line>`, c = n.spans.map((e) => ({
+			let t = Nn(n.spans, n.onW, n.offW), i = (e) => 76 - e / t.max * 68, a = `fgd${this.uid}-power`, o = n.spans.filter((e) => e.watts === null), s = (e) => e === null ? w : S`<line class=${e === n.onW ? "limit-on" : "limit-off"} x1=${z} x2=${this.width - B} y1=${V(i(e))} y2=${V(i(e))}></line>`, c = n.spans.map((e) => ({
 				from: e.from,
 				to: e.to,
 				gap: e.watts === null,
@@ -2759,8 +2767,8 @@ var _r = h`
 				decidedBy: "unknown"
 			})), l = (e) => this.x(e), u = (e) => e.votes;
 			return S`${mr(a)}
-        ${t.ticks.map((e) => S`<line class="grid" x1=${z} x2=${this.width - Zn} y1=${B(i(e))} y2=${B(i(e))}></line>
-            <text class="axis-text" x=${30} y=${B(i(e)) + 4} text-anchor="end">${F(e, this.language, 0)}</text>`)}
+        ${t.ticks.map((e) => S`<line class="grid" x1=${z} x2=${this.width - B} y1=${V(i(e))} y2=${V(i(e))}></line>
+            <text class="axis-text" x=${30} y=${V(i(e)) + 4} text-anchor="end">${P(e, this.language, 0)}</text>`)}
         ${this.verticals(e, r, 76)}
         ${o.map((e) => this.noData(e, r, 68))}
         <path class="votes-area" d=${gr(c, u, l, i, i(0))}></path>
@@ -2771,28 +2779,28 @@ var _r = h`
       <h4 class="title">${t("dashboard.chart.power_title")}</h4>
       <svg
         width=${this.width}
-        height=${rr}
-        viewBox="0 0 ${this.width} ${rr}"
+        height=${nr}
+        viewBox="0 0 ${this.width} ${nr}"
         role="img"
         aria-label=${t("dashboard.chart.power_aria", {
-			on: n.onW === null ? "—" : F(n.onW, this.language, 0),
-			off: n.offW === null ? "—" : F(n.offW, this.language, 0)
+			on: n.onW === null ? "—" : P(n.onW, this.language, 0),
+			off: n.offW === null ? "—" : P(n.offW, this.language, 0)
 		})}
       >
         ${i} ${this.cursorLine(r, 76)}
       </svg>
       <ul class="legend">
-        <li><span class="sw dashed"></span>${t("dashboard.chart.power_on", { n: n.onW === null ? "—" : F(n.onW, this.language, 0) })}</li>
-        <li><span class="sw dotted"></span>${t("dashboard.chart.power_off", { n: n.offW === null ? "—" : F(n.offW, this.language, 0) })}</li>
+        <li><span class="sw dashed"></span>${t("dashboard.chart.power_on", { n: n.onW === null ? "—" : P(n.onW, this.language, 0) })}</li>
+        <li><span class="sw dotted"></span>${t("dashboard.chart.power_off", { n: n.offW === null ? "—" : P(n.offW, this.language, 0) })}</li>
       </ul>
     `;
 	}
 	axis(e, t) {
-		let n = this.width - Zn;
+		let n = this.width - B;
 		return this.cached(`axis|${t}`, () => {
 			let r = this.ticks(e).filter((e) => this.x(e.at) < n - 44);
 			return x`<svg width=${this.width} height=${lr} viewBox="0 0 ${this.width} ${lr}" aria-hidden="true">
-        ${r.map((e) => S`<text class="axis-text" x=${B(this.x(e.at))} y="14" text-anchor="middle">${e.label}</text>`)}
+        ${r.map((e) => S`<text class="axis-text" x=${V(this.x(e.at))} y="14" text-anchor="middle">${e.label}</text>`)}
         <text class="axis-text" x=${n} y="14" text-anchor="end">${t}</text>
       </svg>`;
 		});
@@ -2836,24 +2844,24 @@ var _r = h`
 	}
 	ranges(e) {
 		return x`<div class="ranges" role="group" aria-label=${e("dashboard.chart.range")}>
-      ${xn.map((t) => x`<button type="button" aria-pressed=${this.range === t ? "true" : "false"} @click=${() => this.range = t}>
-            ${e("dashboard.chart.duration.hours", { h: F(t, this.language, 0) })}
+      ${Sn.map((t) => x`<button type="button" aria-pressed=${this.range === t ? "true" : "false"} @click=${() => this.range = t}>
+            ${e("dashboard.chart.duration.hours", { h: P(t, this.language, 0) })}
           </button>`)}
     </div>`;
 	}
 	render() {
-		let e = P(this.language), t = this.model, n = this.whole;
+		let e = N(this.language), t = this.model, n = this.whole;
 		if (t === null || n === null) return x``;
 		if (t.empty) return x`<p class="empty">${e("dashboard.chart.empty")}</p>`;
 		this.sync(t);
-		let r = Math.max(1, Math.floor(this.plotWidth)), i = Date.now() / 1e3, a = this.failed ? In(t.to, i, this.language) : e("dashboard.chart.now"), o = this.cursor ?? t.to, s = this.cursor === null ? a : In(o, t.to, this.language), c = (e, n, r, i, a) => x`<div class="row-label"><span>${r}</span><span class="row-state">${s}: ${i}</span></div>
-        ${this.bar(e, n, t, () => `${r}: ${a()}`)}`, l = () => c(`fgd${this.uid}-call`, () => An(t.call, t.from, t.to, r), e("dashboard.chart.call_row"), Kn(R(t.call, o)?.kind ?? "nodata", e), () => Un(t.call, (t) => Kn(t, e), e, this.language));
+		let r = Math.max(1, Math.floor(this.plotWidth)), i = Date.now() / 1e3, a = this.failed ? R(t.to, i, this.language) : e("dashboard.chart.now"), o = this.cursor ?? t.to, s = this.cursor === null ? R(t.to, i, this.language) : R(o, t.to, this.language), c = (e, n, r, i, a) => x`<div class="row-label"><span>${r}</span><span class="row-state">${s}: ${i}</span></div>
+        ${this.bar(e, n, t, () => `${r}: ${a()}`)}`, l = () => c(`fgd${this.uid}-call`, () => jn(t.call, t.from, t.to, r), e("dashboard.chart.call_row"), Kn(L(t.call, o)?.kind ?? "nodata", e), () => Un(t.call, (t) => Kn(t, e), e, this.language));
 		if (this.compact) return x`<h4 class="title">${e("dashboard.chart.votes_title")}</h4>
         ${this.votesChart(t, e)} ${l()} ${this.axis(t, a)}`;
 		let u = t.from > t.to - this.range * 3600 + 60;
 		return x`
       ${this.ranges(e)}
-      ${u ? x`<p class="about">${e("dashboard.chart.since", { time: In(t.from, t.to, this.language) })}</p>` : w}
+      ${u ? x`<p class="about">${e("dashboard.chart.since", { time: R(wn(n), t.to, this.language) })}</p>` : w}
       ${this.failed ? x`<p class="note">${e("dashboard.chart.failed", { time: a })}</p>` : w}
       <div
         class="plot"
@@ -2871,7 +2879,7 @@ var _r = h`
         <h4 class="title">${e("dashboard.chart.votes_title")}</h4>
         ${this.votesChart(t, e)}
         ${t.zones.length === 0 ? w : x`<h4 class="title">${e("dashboard.chart.zones_title")}</h4>`}
-        ${t.zones.map((n, i) => c(`fgd${this.uid}-z${i}`, () => kn(n.spans, t.from, t.to, r), n.title, Gn(R(n.spans, o)?.kind ?? "unknown", e), () => Un(n.spans, (t) => Gn(t, e), e, this.language)))}
+        ${t.zones.map((n, i) => c(`fgd${this.uid}-z${i}`, () => An(n.spans, t.from, t.to, r), n.title, Gn(L(n.spans, o)?.kind ?? "unknown", e), () => Un(n.spans, (t) => Gn(t, e), e, this.language)))}
         ${l()}
         ${this.axis(t, a)} ${this.powerChart(t, e)}
       </div>
@@ -2899,14 +2907,14 @@ function Tr(e, t, n) {
 	let r = e(t, n);
 	return r === t || Sr.test(r) ? null : r;
 }
-function V(e, t, n, r = 0) {
-	return e === null ? xr : F(e, t, n, r);
+function H(e, t, n, r = 0) {
+	return e === null ? xr : P(e, t, n, r);
 }
 function Er(e, t) {
-	return e === null ? xr : `${F(e, t, 0)}%`;
+	return e === null ? xr : `${P(e, t, 0)}%`;
 }
 function Dr(e, t, n, r, i = 0) {
-	return e === null ? xr : `${F(e, n, r, i)} ${t}`.trim();
+	return e === null ? xr : `${P(e, n, r, i)} ${t}`.trim();
 }
 function Or(e, t) {
 	return t === null || t === "none" ? null : Tr(e, `${Cr}${t}`) ?? e("dashboard.rule_unknown");
@@ -2917,7 +2925,7 @@ function kr(e, t) {
 function Ar(e, t, n) {
 	return Tr(e, `issues.${t}.title`, n) ?? e("dashboard.repair_unknown");
 }
-function H(e, t, n) {
+function U(e, t, n) {
 	return {
 		icon: e,
 		text: n,
@@ -2926,7 +2934,7 @@ function H(e, t, n) {
 }
 function jr(e, t) {
 	let n = t(`dashboard.${e.kind}`);
-	return e.kind === "not_running" ? H("warning", "warning", n) : H("unknown", "unknown", n);
+	return e.kind === "not_running" ? U("warning", "warning", n) : U("unknown", "unknown", n);
 }
 function Mr(e) {
 	return {
@@ -2954,70 +2962,70 @@ function Fr(e, t, n) {
 	if (e.answer === "heat") {
 		let e = n(r === "requests" || r === "held" || r === "power" ? `dashboard.house.why.${r}` : i ? "dashboard.house.why.last_failed" : a ? "dashboard.house.why.last_blind" : "dashboard.house.why.unknown");
 		return {
-			head: H("flame", "heat", n("dashboard.house.head.heat")),
+			head: U("flame", "heat", n("dashboard.house.head.heat")),
 			why: e
 		};
 	}
 	if (e.answer === "idle") {
 		if (r === "no_requests" && t === "none") return {
-			head: H("pause", "idle", n("dashboard.house.head.no_heat")),
+			head: U("pause", "idle", n("dashboard.house.head.no_heat")),
 			why: n(`dashboard.house.why.${Pr(e.zones) ? "all_off" : "no_requests"}`)
 		};
 		let o = r === "no_requests", s;
 		s = n(o ? `dashboard.house.why.${t === "unreadable" ? "none_readable_asks" : "too_little"}` : r === "no_opening" || r === "opening_unknown" || r === "too_weak" || r === "only_joining" ? `dashboard.house.why.${r}` : r === "no_zone_data" ? e.zones.length > 0 ? "dashboard.house.why.no_zone_data" : "dashboard.house.why.no_zone" : i ? "dashboard.house.why.last_failed" : a ? "dashboard.house.why.last_blind" : "dashboard.house.why.unknown");
 		let c = o || r === "only_joining";
 		return {
-			head: H(c ? "pause" : "warning", c ? "idle" : "warning", n("dashboard.house.head.not_called")),
+			head: U(c ? "pause" : "warning", c ? "idle" : "warning", n("dashboard.house.head.not_called")),
 			why: s
 		};
 	}
 	let o;
 	return o = n(i ? "dashboard.house.why.defer_failed" : a ? "dashboard.house.why.defer_blind" : r === "bad_params" ? "dashboard.house.why.defer_bad_params" : r === "no_clock" ? "dashboard.house.why.defer_no_clock" : "dashboard.house.why.defer_other"), {
-		head: H("unknown", "unknown", n("dashboard.house.head.defer")),
+		head: U("unknown", "unknown", n("dashboard.house.head.defer")),
 		why: o
 	};
 }
 function Ir(e, t) {
 	switch (e) {
-		case "active": return H("check", "idle", t("dashboard.house.control.active"));
-		case "waiting": return H("unknown", "unknown", t("dashboard.house.control.waiting"));
+		case "active": return U("check", "idle", t("dashboard.house.control.active"));
+		case "waiting": return U("unknown", "unknown", t("dashboard.house.control.waiting"));
 		case "unsupported":
 		case "taken":
-		case "not_configured": return H("warning", "warning", t(`dashboard.house.control.${e}`));
-		default: return H("unknown", "unknown", t("dashboard.house.control.unknown"));
+		case "not_configured": return U("warning", "warning", t(`dashboard.house.control.${e}`));
+		default: return U("unknown", "unknown", t("dashboard.house.control.unknown"));
 	}
 }
 function Lr(e, t, n) {
 	let r = [];
-	if (e.state === "on" ? r.push(H("flame", "heat", t("dashboard.house.boiler.on"))) : e.state === "off" ? r.push(H("pause", "idle", t("dashboard.house.boiler.off"))) : r.push(H("unknown", "unknown", t("dashboard.house.boiler.unknown"))), e.notReady && r.push(H("warning", "warning", t("dashboard.house.boiler.not_ready"))), e.startsIn !== null && e.startsIn > 0) {
-		let i = F(Math.round(e.startsIn), n, 0);
-		r.push(H("pause", "idle", t("dashboard.house.boiler.starts_in", { n: i })));
+	if (e.state === "on" ? r.push(U("flame", "heat", t("dashboard.house.boiler.on"))) : e.state === "off" ? r.push(U("pause", "idle", t("dashboard.house.boiler.off"))) : r.push(U("unknown", "unknown", t("dashboard.house.boiler.unknown"))), e.notReady && r.push(U("warning", "warning", t("dashboard.house.boiler.not_ready"))), e.startsIn !== null && e.startsIn > 0) {
+		let i = P(Math.round(e.startsIn), n, 0);
+		r.push(U("pause", "idle", t("dashboard.house.boiler.starts_in", { n: i })));
 	}
 	return r;
 }
 function Rr(e, t, n, r) {
 	let i = [n("dashboard.house.limits.requests", {
-		requests: V(e.requests, r, 2),
-		call_on: V(t.call_on, r, 2),
-		call_off: V(t.call_off, r, 2)
+		requests: H(e.requests, r, 2),
+		call_on: H(t.call_on, r, 2),
+		call_off: H(t.call_off, r, 2)
 	}), n("dashboard.house.limits.weights")];
 	return t.power_on_w !== null && i.push(n("dashboard.house.limits.power", {
-		power: V(e.power_w, r, 0),
-		on: V(t.power_on_w, r, 0),
-		off: V(t.power_off_w, r, 0)
+		power: H(e.power_w, r, 0),
+		on: H(t.power_on_w, r, 0),
+		off: H(t.power_off_w, r, 0)
 	})), i;
 }
 function zr(e, t, n) {
 	let r = [];
 	e.countThreshold !== null && e.countThreshold > 0 && r.push(t("dashboard.house.vt_limits.devices", {
-		count: V(e.count, n, 0),
-		n: F(e.countThreshold, n, 2)
+		count: H(e.count, n, 0),
+		n: P(e.countThreshold, n, 2)
 	})), e.powerThreshold !== null && e.powerThreshold > 0 && r.push(t("dashboard.house.vt_limits.power", {
-		p: e.power === null ? xr : `${F(e.power, n, 2)} ${e.powerUnit}`.trim(),
-		m: F(e.powerThreshold, n, 2)
+		p: e.power === null ? xr : `${P(e.power, n, 2)} ${e.powerUnit}`.trim(),
+		m: P(e.powerThreshold, n, 2)
 	}));
 	let i = t("dashboard.house.vt_limits.head");
-	return H("warning", "warning", r.length === 0 ? i : `${i}: ${r.join("; ")}`);
+	return U("warning", "warning", r.length === 0 ? i : `${i}: ${r.join("; ")}`);
 }
 function Br(e, t) {
 	return Array.isArray(e.callers) ? e.callers.length === 0 ? t("dashboard.house.vt_callers.none") : t("dashboard.house.vt_callers.heating", { names: e.callers.join(", ") }) : null;
@@ -3068,7 +3076,7 @@ function Hr(e, t, n, r) {
 	}) : n("dashboard.zone.demand_no_rule", { demand: Er(e.demand, r) }), o = e.shortfall !== null && e.shortfall <= 0, s = {
 		lack: Dr(e.shortfall, t.unit, r, 2, 1),
 		wait_on: Dr(i.wait_on, t.unit, r, 2),
-		wait_min: V(i.wait_min, r, 0),
+		wait_min: H(i.wait_min, r, 0),
 		very_cold_on: Dr(i.very_cold_on, t.unit, r, 2),
 		partial_on: Dr(i.partial_on, t.unit, r, 2)
 	}, c = i.partial_on !== null;
@@ -3081,52 +3089,52 @@ function Ur(e, t, n, r) {
 		counted: !1
 	};
 	if (e.role === "opening" && i) return {
-		head: H("pause", "idle", n("dashboard.zone.opening_asks")),
+		head: U("pause", "idle", n("dashboard.zone.opening_asks")),
 		...a,
 		rule: !0
 	};
 	if (e.role === "closed" || e.role === "opening_unknown") {
 		let t = e.role === "closed";
 		return i ? {
-			head: H("warning", "warning", n(`dashboard.zone.${t ? "closed_asks" : "unknown_asks"}`)),
+			head: U("warning", "warning", n(`dashboard.zone.${t ? "closed_asks" : "unknown_asks"}`)),
 			...a,
 			rule: !0
 		} : {
-			head: H("pause", "idle", n(`dashboard.zone.${t ? "closed_power" : "unknown_power"}`)),
+			head: U("pause", "idle", n(`dashboard.zone.${t ? "closed_power" : "unknown_power"}`)),
 			...a
 		};
 	}
 	if (e.role === "joins") return i ? {
-		head: H("pause", "idle", n("dashboard.zone.joins")),
+		head: U("pause", "idle", n("dashboard.zone.joins")),
 		...a,
 		rule: !0
 	} : {
-		head: H("pause", "idle", n("dashboard.zone.joins_none")),
+		head: U("pause", "idle", n("dashboard.zone.joins_none")),
 		...a
 	};
 	if (e.role === "power_only") return {
-		head: H("flame", "heat", n("dashboard.zone.power_only")),
+		head: U("flame", "heat", n("dashboard.zone.power_only")),
 		...a
 	};
 	if (e.state === "full") return {
-		head: H("flame", "heat", n("dashboard.zone.full")),
+		head: U("flame", "heat", n("dashboard.zone.full")),
 		rule: !0,
 		cooler: !1,
 		counted: !0
 	};
 	if (e.state === "partial") return {
-		head: H("flame", "heat", n(`dashboard.zone.${t.answer === "heat" ? "partial_heat" : "partial_other"}`)),
+		head: U("flame", "heat", n(`dashboard.zone.${t.answer === "heat" ? "partial_heat" : "partial_other"}`)),
 		rule: !0,
 		cooler: !0,
 		counted: !0
 	};
 	if (e.waiting_min !== null) return {
-		head: H("pause", "idle", n("dashboard.zone.waiting", { n: F(e.waiting_min, r, 0) })),
+		head: U("pause", "idle", n("dashboard.zone.waiting", { n: P(e.waiting_min, r, 0) })),
 		...a
 	};
 	let o = e.shortfall !== null, s = e.demand !== null, c = "not_enough";
 	return o && s ? c = "not_enough_both" : o ? c = "not_enough_close" : s && (c = "not_enough_demand"), {
-		head: H("pause", "idle", n(`dashboard.zone.${c}`)),
+		head: U("pause", "idle", n(`dashboard.zone.${c}`)),
 		...a
 	};
 }
@@ -3143,21 +3151,21 @@ function Wr(e, t, n, r) {
 		limits: [],
 		note: a
 	});
-	if (i.reason === "evaluation_failed") return o(H("unknown", "unknown", n("dashboard.zone.failed")));
+	if (i.reason === "evaluation_failed") return o(U("unknown", "unknown", n("dashboard.zone.failed")));
 	let s = i.zones.find((e) => e.id === t);
-	if (s === void 0) return i.others.includes(t) ? o(H("pause", "idle", n("dashboard.zone.others"))) : o(H("unknown", "unknown", n("dashboard.zone.neither")));
+	if (s === void 0) return i.others.includes(t) ? o(U("pause", "idle", n("dashboard.zone.others"))) : o(U("unknown", "unknown", n("dashboard.zone.neither")));
 	if (s.state === null || s.role === "unreadable") {
 		let e = s.problem === null ? [] : [kr(n, s.problem)];
 		return {
-			head: H("unknown", "unknown", n("dashboard.zone.unknown")),
+			head: U("unknown", "unknown", n("dashboard.zone.unknown")),
 			why: e,
 			limits: [],
 			note: a
 		};
 	}
-	if (s.state === "skipped") return o(H("pause", "idle", n(`dashboard.zone.${s.blocked === "zone_off" ? "off" : s.blocked === "window_open" ? "window_open" : "skipped"}`)));
+	if (s.state === "skipped") return o(U("pause", "idle", n(`dashboard.zone.${s.blocked === "zone_off" ? "off" : s.blocked === "window_open" ? "window_open" : "skipped"}`)));
 	if (s.role === null || !br.includes(s.role)) return {
-		head: H("unknown", "unknown", n("dashboard.zone.role_unknown")),
+		head: U("unknown", "unknown", n("dashboard.zone.role_unknown")),
 		why: [],
 		limits: [],
 		note: a
@@ -3167,7 +3175,7 @@ function Wr(e, t, n, r) {
 		let e = Or(n, s.rule);
 		e !== null && l.push(e);
 	}
-	return c.cooler && s.waiting_min !== null && l.push(n("dashboard.zone.cooler", { n: F(s.waiting_min, r, 0) })), c.counted && s.alone && l.push(n("dashboard.zone.double")), {
+	return c.cooler && s.waiting_min !== null && l.push(n("dashboard.zone.cooler", { n: P(s.waiting_min, r, 0) })), c.counted && s.alone && l.push(n("dashboard.zone.double")), {
 		head: c.head,
 		why: l,
 		limits: Hr(s, i, n, r),
@@ -3178,7 +3186,7 @@ function Wr(e, t, n, r) {
 var Gr = "—";
 function Kr(e, t, n) {
 	if (e.house === null || e.reason === "evaluation_failed") return null;
-	let r = e.answer === "defer" || e.reason === "no_zone_data" && e.zones.length > 0 ? null : e.house.requests, i = e.control === "active", a = i ? e.limits.call_on : null, o = Math.max(2, Math.ceil(r ?? 0), Math.ceil((a ?? 0) + 1)), s = r === null ? Gr : F(r, n, 2), c = a === null ? null : F(a, n, 2), l;
+	let r = e.answer === "defer" || e.reason === "no_zone_data" && e.zones.length > 0 ? null : e.house.requests, i = e.control === "active", a = i ? e.limits.call_on : null, o = Math.max(2, Math.ceil(r ?? 0), Math.ceil((a ?? 0) + 1)), s = r === null ? Gr : P(r, n, 2), c = a === null ? null : P(a, n, 2), l;
 	l = i ? c === null ? t("dashboard.overview.gauge.start_unknown") : t("dashboard.overview.gauge.start", { n: c }) : Ir(e.control, t).text;
 	let u;
 	return u = r === null ? t("dashboard.overview.gauge.aria_unknown") : i ? t("dashboard.overview.gauge.aria", {
@@ -3229,7 +3237,7 @@ function Jr(e, t = !0) {
     ${e.why === void 0 ? S`<text class="small" x=${100} y="108" text-anchor="middle">${e.caption}</text>` : w}
   </svg>${e.why === void 0 || !t ? w : x`<p class="grey small why">${e.why}</p>`}`;
 }
-var Yr = h`
+var Yr = g`
   .gauge {
     display: block;
     width: 100%;
@@ -3280,10 +3288,10 @@ var Yr = h`
 function ti(e) {
 	return x`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${(ei[e] ?? ei.unknown ?? []).map((e) => S`<path d=${e}></path>`)}</svg>`;
 }
-function U(e, t = "") {
+function W(e, t = "") {
 	return x`<div class="line ${e.tone} ${t}">${ti(e.icon)}<span class="text">${e.text}</span></div>`;
 }
-var ni = h`
+var ni = g`
   :host {
     display: block;
     box-sizing: border-box;
@@ -3370,7 +3378,7 @@ var ni = h`
 `, ri = [
 	ni,
 	Yr,
-	h`
+	g`
     .pictures {
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
@@ -3404,16 +3412,16 @@ var ni = h`
 		};
 	}
 	constructor() {
-		super(), this.vt = At(void 0, void 0), this.vtKey = "", this.poll = new Gt(this, (e) => {
+		super(), this.vt = At(void 0, void 0), this.vtKey = "", this.poll = new Kt(this, (e) => {
 			(e || this.history.failing) && this.history.ask();
-		}), this.history = new hn(this), this.narrow = !1, this.language = void 0, this.central = void 0;
+		}), this.history = new gn(this), this.narrow = !1, this.language = void 0, this.central = void 0;
 	}
 	get hass() {
 		return this.current;
 	}
 	set hass(e) {
-		let t = N(this.language, this.current);
-		this.current = e, N(this.language, e) !== t && this.requestUpdate(), this.readBoiler(!0), this.poll.begin(), this.history.begin();
+		let t = M(this.language, this.current);
+		this.current = e, M(this.language, e) !== t && this.requestUpdate(), this.readBoiler(!0), this.poll.begin(), this.history.begin();
 	}
 	readBoiler(e) {
 		let t = At(this.current, this.central), n = JSON.stringify(t);
@@ -3423,21 +3431,21 @@ var ni = h`
 		e.has("central") && this.readBoiler(!1);
 	}
 	render() {
-		let e = N(this.language, this.current), t = P(e), n = this.poll.shown, r = Vr(n, this.vt, t, e), i = r.zones;
+		let e = M(this.language, this.current), t = N(e), n = this.poll.shown, r = Vr(n, this.vt, t, e), i = r.zones;
 		return x`
       <h3>${t("dashboard.house.title")}</h3>
       <div class="stack">
-        ${r.repairs.map((e) => x`<a class="repair" href=${Qr}>${U({
+        ${r.repairs.map((e) => x`<a class="repair" href=${Qr}>${W({
 			icon: "warning",
 			text: e,
 			tone: "warning"
 		})}</a>`)}
-        ${U(r.head, "head")}
+        ${W(r.head, "head")}
         ${r.why === null ? w : x`<p class="why">${r.why}</p>`}
-        ${r.decides === null || r.decides.icon === "check" ? w : U(r.decides, "small")}
-        ${r.boiler.map((e) => U(e, "small"))} ${this.pictures(t, e)}
+        ${r.decides === null || r.decides.icon === "check" ? w : W(r.decides, "small")}
+        ${r.boiler.map((e) => W(e, "small"))} ${this.pictures(t, e)}
         ${r.power === null ? w : x`<p class="grey small">${r.power}</p>`}
-        ${r.vtLimits === null ? w : U(r.vtLimits, "small")}
+        ${r.vtLimits === null ? w : W(r.vtLimits, "small")}
         ${r.vtCallers === null ? w : x`<p class="grey small">${r.vtCallers}</p>`}
         ${i === null ? n.kind === "view" ? x`<p class="grey small">${t("dashboard.house.zones.not_checked")}</p>` : w : x`
               <p class="counted">
@@ -3486,21 +3494,21 @@ var ni = h`
 		};
 	}
 	constructor() {
-		super(), this.poll = new Gt(this), this.thermostatId = "", this.narrow = !1, this.language = void 0;
+		super(), this.poll = new Kt(this), this.thermostatId = "", this.narrow = !1, this.language = void 0;
 	}
 	get hass() {
 		return this.current;
 	}
 	set hass(e) {
-		let t = N(this.language, this.current);
-		this.current = e, N(this.language, e) !== t && this.requestUpdate(), this.poll.begin();
+		let t = M(this.language, this.current);
+		this.current = e, M(this.language, e) !== t && this.requestUpdate(), this.poll.begin();
 	}
 	render() {
-		let e = N(this.language, this.current), t = P(e), n = Wr(this.poll.shown, this.thermostatId, t, e);
+		let e = M(this.language, this.current), t = N(e), n = Wr(this.poll.shown, this.thermostatId, t, e);
 		return x`
       <h3>${t("dashboard.zone.title")}</h3>
       <div class="stack">
-        ${U(n.head, "head")}
+        ${W(n.head, "head")}
         ${n.why.map((e) => x`<p class="why">${e}</p>`)}
         ${n.limits.map((e) => x`<p class="grey small">${e}</p>`)}
         ${n.note === null ? w : x`<p class="grey small">${n.note}</p>`}
@@ -3513,7 +3521,7 @@ var ni = h`
 }, oi = "vtherm-fine-grained-demand-overview";
 function si(e, t, n) {
 	if (e.kind !== "view") return [];
-	let r = e.view, i = new Intl.Collator(tn(n));
+	let r = e.view, i = new Intl.Collator(nn(n));
 	return [...r.zones].sort((e, t) => i.compare(e.title, t.title) || (e.id < t.id ? -1 : +(e.id > t.id))).map((i) => {
 		let a = Wr(e, i.id, t, n);
 		return {
@@ -3528,7 +3536,7 @@ function si(e, t, n) {
 var ci = [
 	ni,
 	Yr,
-	h`
+	g`
     :host {
       display: block;
       padding: 16px;
@@ -3624,20 +3632,20 @@ var ci = [
 		};
 	}
 	constructor() {
-		super(), this.poll = new Gt(this, (e) => {
+		super(), this.poll = new Kt(this, (e) => {
 			(e || this.history.failing) && this.history.ask();
-		}), this.history = new hn(this), this.narrow = !1, this.language = void 0;
+		}), this.history = new gn(this), this.narrow = !1, this.language = void 0;
 	}
 	get hass() {
 		return this.current;
 	}
 	set hass(e) {
-		let t = N(this.language, this.current);
-		this.current = e, N(this.language, e) !== t && this.requestUpdate(), this.poll.begin(), this.history.begin();
+		let t = M(this.language, this.current);
+		this.current = e, M(this.language, e) !== t && this.requestUpdate(), this.poll.begin(), this.history.begin();
 	}
 	render() {
-		let e = N(this.language, this.current), t = P(e), n = this.poll.shown, r = this.history.shown;
-		if (n.kind === "not_running") return x`<div class="page">${U({
+		let e = M(this.language, this.current), t = N(e), n = this.poll.shown, r = this.history.shown;
+		if (n.kind === "not_running") return x`<div class="page">${W({
 			icon: "warning",
 			text: t("dashboard.not_running"),
 			tone: "warning"
@@ -3646,7 +3654,7 @@ var ci = [
 		return x`
       <div class=${this.narrow ? "page narrow" : "page"}>
         ${i.repairs.length === 0 ? w : x`<section aria-label=${t("dashboard.overview.repairs")}>
-              ${i.repairs.map((e) => x`<a class="repair" href=${Qr}>${U({
+              ${i.repairs.map((e) => x`<a class="repair" href=${Qr}>${W({
 			icon: "warning",
 			text: e,
 			tone: "warning"
@@ -3656,8 +3664,8 @@ var ci = [
           <section class="card">
             <h3>${t("dashboard.overview.now")}</h3>
             <div class="stack">
-              ${U(i.head, "head")} ${i.why === null ? w : x`<p class="why">${i.why}</p>`}
-              ${i.decides === null ? w : U(i.decides, "small")}
+              ${W(i.head, "head")} ${i.why === null ? w : x`<p class="why">${i.why}</p>`}
+              ${i.decides === null ? w : W(i.decides, "small")}
               ${i.limits.map((e) => x`<p class="grey small">${e}</p>`)}
             </div>
           </section>
@@ -3706,7 +3714,7 @@ function ui() {
 	yr(), customElements.get("vtherm-fine-grained-demand-overview") || customElements.define(oi, li);
 }
 // node_modules/lit-html/directive.js
-var W = {
+var G = {
 	ATTRIBUTE: 1,
 	CHILD: 2,
 	PROPERTY: 3,
@@ -3732,7 +3740,7 @@ var W = {
 	}
 }, { I: pi } = vt, mi = (e) => e.strings === void 0, hi = {}, gi = (e, t = hi) => e._$AH = t, _i = di(class extends fi {
 	constructor(e) {
-		if (super(e), e.type !== W.PROPERTY && e.type !== W.ATTRIBUTE && e.type !== W.BOOLEAN_ATTRIBUTE) throw Error("The `live` directive is not allowed on child or event bindings");
+		if (super(e), e.type !== G.PROPERTY && e.type !== G.ATTRIBUTE && e.type !== G.BOOLEAN_ATTRIBUTE) throw Error("The `live` directive is not allowed on child or event bindings");
 		if (!mi(e)) throw Error("`live` bindings can only contain a single expression");
 	}
 	render(e) {
@@ -3741,44 +3749,44 @@ var W = {
 	update(e, [t]) {
 		if (t === C || t === w) return t;
 		let n = e.element, r = e.name;
-		if (e.type === W.PROPERTY) {
+		if (e.type === G.PROPERTY) {
 			if (t === n[r]) return C;
-		} else if (e.type === W.BOOLEAN_ATTRIBUTE) {
+		} else if (e.type === G.BOOLEAN_ATTRIBUTE) {
 			if (!!t === n.hasAttribute(r)) return C;
-		} else if (e.type === W.ATTRIBUTE && n.getAttribute(r) === t + "") return C;
+		} else if (e.type === G.ATTRIBUTE && n.getAttribute(r) === t + "") return C;
 		return gi(e), t;
 	}
-}), vi = "vtherm-fine-grained-demand-settings", yi = "vtherm_fine_grained_demand/settings", bi = "vtherm_fine_grained_demand/settings/save", xi = "simple", Si = "advanced", G = class extends Error {
+}), vi = "vtherm-fine-grained-demand-settings", yi = "vtherm_fine_grained_demand/settings", bi = "vtherm_fine_grained_demand/settings/save", xi = "simple", Si = "advanced", K = class extends Error {
 	constructor(e) {
 		super(`The settings answer has no usable "${e}"`), this.part = e, this.name = "IncompleteSettings";
 	}
 };
-function K(e, t) {
-	if (typeof e != "object" || !e || Array.isArray(e)) throw new G(t);
+function q(e, t) {
+	if (typeof e != "object" || !e || Array.isArray(e)) throw new K(t);
 	return e;
 }
-function q(e, t) {
-	if (typeof e != "string") throw new G(t);
+function J(e, t) {
+	if (typeof e != "string") throw new K(t);
 	return e;
 }
 function Ci(e, t) {
-	if (!Array.isArray(e)) throw new G(t);
+	if (!Array.isArray(e)) throw new K(t);
 	return e;
 }
 function wi(e) {
-	let t = K(e, "field");
+	let t = q(e, "field");
 	return {
-		key: q(t.key, "field.key"),
-		name: q(t.name, "field.name"),
+		key: J(t.key, "field.key"),
+		name: J(t.name, "field.name"),
 		description: typeof t.description == "string" ? t.description : "",
 		value: t.value ?? null,
-		selector: K(t.selector, "field.selector"),
+		selector: q(t.selector, "field.selector"),
 		optional: t.optional === !0
 	};
 }
 function Ti(e) {
-	let t = K(e, "section"), n = t.id;
-	if (n !== null && typeof n != "string") throw new G("section.id");
+	let t = q(e, "section"), n = t.id;
+	if (n !== null && typeof n != "string") throw new K("section.id");
 	return {
 		id: n,
 		name: typeof t.name == "string" ? t.name : "",
@@ -3787,40 +3795,40 @@ function Ti(e) {
 	};
 }
 function Ei(e) {
-	let t = K(e, "page");
+	let t = q(e, "page");
 	return {
-		id: q(t.id, "page.id"),
-		title: q(t.title, "page.title"),
+		id: J(t.id, "page.id"),
+		title: J(t.title, "page.title"),
 		description: typeof t.description == "string" ? t.description : "",
 		sections: Ci(t.sections, "page.sections").map(Ti)
 	};
 }
 function Di(e) {
-	let t = K(e, "answer");
+	let t = q(e, "answer");
 	return {
-		revision: q(t.revision, "revision"),
-		level: q(t.level, "level"),
-		stored_level: q(t.stored_level, "stored_level"),
+		revision: J(t.revision, "revision"),
+		level: J(t.level, "level"),
+		stored_level: J(t.stored_level, "stored_level"),
 		unit: typeof t.unit == "string" ? t.unit : "",
 		pages: Ci(t.pages, "pages").map(Ei)
 	};
 }
 function Oi(e) {
-	let t = K(e, "answer");
+	let t = q(e, "answer");
 	if (t.saved === !0) return {
 		saved: !0,
 		view: t.view
 	};
 	if (t.saved === !1) return {
 		saved: !1,
-		errors: { ...K(t.errors, "errors") }
+		errors: { ...q(t.errors, "errors") }
 	};
-	throw new G("saved");
-}
-function J(e) {
-	return e.sections.flatMap((e) => e.fields);
+	throw new K("saved");
 }
 function Y(e) {
+	return e.sections.flatMap((e) => e.fields);
+}
+function X(e) {
 	let t = Object.entries(e.selector), [n] = t;
 	if (t.length !== 1 || n === void 0) return "unsupported";
 	let [r, i] = n;
@@ -3874,9 +3882,9 @@ function Pi(e) {
 	} : { kind: "invalid" };
 }
 function Fi(e, t) {
-	switch (Y(e)) {
+	switch (X(e)) {
 		case "boolean": return e.value === !0;
-		case "number": return typeof e.value == "number" && Number.isFinite(e.value) ? Ni(F(e.value, t, 6)) : "";
+		case "number": return typeof e.value == "number" && Number.isFinite(e.value) ? Ni(P(e.value, t, 6)) : "";
 		case "choice": return typeof e.value == "string" ? e.value : "";
 		case "multiple": return Array.isArray(e.value) ? e.value.filter((e) => typeof e == "string") : [];
 		default: return;
@@ -3886,7 +3894,7 @@ function Ii(e, t) {
 	let n = {};
 	for (let r of e.pages) {
 		let e = {};
-		for (let n of J(r)) {
+		for (let n of Y(r)) {
 			if (n.key === "level") continue;
 			let r = Fi(n, t);
 			r !== void 0 && (e[n.key] = r);
@@ -3896,7 +3904,7 @@ function Ii(e, t) {
 	return n;
 }
 function Li(e, t) {
-	switch (Y(e)) {
+	switch (X(e)) {
 		case "boolean": return typeof t == "boolean";
 		case "number":
 		case "choice": return typeof t == "string";
@@ -3907,7 +3915,7 @@ function Li(e, t) {
 function Ri(e, t, n) {
 	if (t === void 0 || n === void 0) return t === n;
 	if (typeof t == "string" && typeof n == "string") {
-		if (Y(e) !== "number") return t === n;
+		if (X(e) !== "number") return t === n;
 		let r = Pi(t), i = Pi(n);
 		if (r.kind === "value" && i.kind === "value") return r.value === i.value;
 		let a = (e) => e.kind === "invalid" || e.kind === "ambiguous";
@@ -3921,8 +3929,8 @@ function Ri(e, t, n) {
 }
 function zi(e, t, n) {
 	let r = {}, i = {};
-	for (let a of J(e)) {
-		let e = Y(a);
+	for (let a of Y(e)) {
+		let e = X(a);
 		if (e === "unsupported") continue;
 		if (a.key === "level") {
 			r[a.key] = n;
@@ -3944,16 +3952,16 @@ function zi(e, t, n) {
 }
 function Bi(e) {
 	let t = /* @__PURE__ */ new Set();
-	for (let n of J(e)) if (Y(n) === "multiple") for (let e of ki(n)) t.add(e.value);
+	for (let n of Y(e)) if (X(n) === "multiple") for (let e of ki(n)) t.add(e.value);
 	return [...t];
 }
 function Vi(e, t) {
-	return t.length > 0 || J(e).some((e) => e.key === "alone");
+	return t.length > 0 || Y(e).some((e) => e.key === "alone");
 }
 function Hi(e, t, n) {
 	let r = [];
-	for (let i of e.pages) for (let e of J(i)) {
-		if (e.key === "level" || Y(e) === "unsupported") continue;
+	for (let i of e.pages) for (let e of Y(i)) {
+		if (e.key === "level" || X(e) === "unsupported") continue;
 		let a = t[i.id]?.[e.key];
 		a !== void 0 && !Ri(e, a, n[i.id]?.[e.key]) && r.push({
 			page: i.id,
@@ -3967,7 +3975,7 @@ function Hi(e, t, n) {
 function Ui(e, t, n, r) {
 	let i = Ii(e, n), a = Object.fromEntries(Object.entries(i).map(([e, t]) => [e, { ...t }])), o = [], s = [], c = r !== void 0 && r !== e.unit;
 	for (let n of t) {
-		if (c && Y(n.field) === "number" && Ai(n.field) === r) {
+		if (c && X(n.field) === "number" && Ai(n.field) === r) {
 			s.push(n);
 			continue;
 		}
@@ -3982,16 +3990,16 @@ function Ui(e, t, n, r) {
 	};
 }
 function Wi(e, t, n, r, i) {
-	for (let a of J(e)) if (a.key === "level") {
+	for (let a of Y(e)) if (a.key === "level") {
 		if (r !== i) return !0;
-	} else if (Y(a) !== "unsupported" && !Ri(a, t[e.id]?.[a.key], n[e.id]?.[a.key])) return !0;
+	} else if (X(a) !== "unsupported" && !Ri(a, t[e.id]?.[a.key], n[e.id]?.[a.key])) return !0;
 	return !1;
 }
 function Gi(e, t, n) {
 	if (typeof t == "boolean") return n(t ? "dashboard.settings.on" : "dashboard.settings.off");
 	let r = (t) => ki(e).find((e) => e.value === t)?.label ?? t;
 	if (typeof t == "string") {
-		let i = (Y(e) === "choice" ? r(t) : t).trim();
+		let i = (X(e) === "choice" ? r(t) : t).trim();
 		return i === "" ? n("dashboard.settings.empty_value") : i;
 	}
 	return t.length === 0 ? n("dashboard.settings.empty_value") : t.map(r).join(", ");
@@ -4025,7 +4033,7 @@ function Ji(e, t, n) {
     ${r.map((e) => x`<p>${e.map((e) => e.bold ? x`<strong>${e.text}</strong>` : e.text)}</p>`)}
   </div>`;
 }
-var Yi = [ni, h`
+var Yi = [ni, g`
     :host {
       display: block;
       padding: 16px;
@@ -4249,7 +4257,7 @@ var Yi = [ni, h`
 		this.current = e, this.langNow() !== t && (this.reading ? this.again = !0 : this.view !== void 0 && this.reread(this.level), this.requestUpdate()), this.begin();
 	}
 	langNow() {
-		return N(this.language, this.current);
+		return M(this.language, this.current);
 	}
 	connectedCallback() {
 		super.connectedCallback(), this.connected = !0, this.begin();
@@ -4268,7 +4276,7 @@ var Yi = [ni, h`
 	}
 	async fetchView(e) {
 		let t = this.current;
-		if (t === void 0) throw new G("hass");
+		if (t === void 0) throw new K("hass");
 		return Di(await t.callWS({
 			type: yi,
 			language: this.langNow(),
@@ -4315,14 +4323,14 @@ var Yi = [ni, h`
 		return this.again && (this.again = !1, await this.reread(this.view === void 0 ? void 0 : this.level)), a;
 	}
 	failedRead(e) {
-		let t = Wt(e);
-		typeof t == "string" && Ut.includes(t) ? this.load = "not_running" : t === "unauthorized" ? this.load = "unauthorized" : this.view === void 0 ? this.load = "unreadable" : this.banner = {
+		let t = Gt(e);
+		typeof t == "string" && Wt.includes(t) ? this.load = "not_running" : t === "unauthorized" ? this.load = "unauthorized" : this.view === void 0 ? this.load = "unreadable" : this.banner = {
 			kind: "error",
 			text: this.t()("dashboard.settings.reread_failed")
 		};
 	}
 	t() {
-		return P(this.langNow());
+		return N(this.langNow());
 	}
 	busy() {
 		return this.reading || this.saving !== void 0;
@@ -4364,7 +4372,7 @@ var Yi = [ni, h`
 		this.drafts = {
 			...this.drafts,
 			[e.id]: { ...this.baseline[e.id] ?? {} }
-		}, this.errors = X(this.errors, e.id), this.notes = X(this.notes, e.id), this.confirming === e.id && (this.confirming = void 0), J(e).some((e) => e.key === "level") && this.level !== t.stored_level && this.reread(t.stored_level);
+		}, this.errors = Z(this.errors, e.id), this.notes = Z(this.notes, e.id), this.confirming === e.id && (this.confirming = void 0), Y(e).some((e) => e.key === "level") && this.level !== t.stored_level && this.reread(t.stored_level);
 	}
 	async save(e, t = !1) {
 		let n = this.current, r = this.view;
@@ -4378,14 +4386,14 @@ var Yi = [ni, h`
 					top: [i("dashboard.settings.page_refused")],
 					fields: t
 				}
-			}, this.notes = X(this.notes, e.id), this.focusError(e.id);
+			}, this.notes = Z(this.notes, e.id), this.focusError(e.id);
 			return;
 		}
 		if (a.restore_defaults === !0 && !t) {
 			this.confirming = e.id, this.updateComplete.then(() => this.cardOf(e.id)?.querySelector(".confirm button")?.focus());
 			return;
 		}
-		this.confirming = void 0, this.errors = X(this.errors, e.id), this.notes = X(this.notes, e.id), this.banner = void 0, this.saving = e.id;
+		this.confirming = void 0, this.errors = Z(this.errors, e.id), this.notes = Z(this.notes, e.id), this.banner = void 0, this.saving = e.id;
 		let s = this.generation, c = Bi(e), l;
 		try {
 			l = Oi(await n.callWS({
@@ -4414,9 +4422,9 @@ var Yi = [ni, h`
 		try {
 			i = Di(t);
 		} catch (e) {
-			if (!(e instanceof G)) throw e;
+			if (!(e instanceof K)) throw e;
 		}
-		i !== void 0 && this.adopt(i, n), this.errors = X(this.errors, e.id), this.notes = {
+		i !== void 0 && this.adopt(i, n), this.errors = Z(this.errors, e.id), this.notes = {
 			...this.notes,
 			[e.id]: r
 		}, i === void 0 && (this.drafts = {
@@ -4425,7 +4433,7 @@ var Yi = [ni, h`
 		}, await this.reread(this.level));
 	}
 	refused(e, t) {
-		let n = this.t(), r = new Set(J(e).map((e) => e.key)), i = {}, a = [n("dashboard.settings.page_refused")];
+		let n = this.t(), r = new Set(Y(e).map((e) => e.key)), i = {}, a = [n("dashboard.settings.page_refused")];
 		for (let [e, o] of Object.entries(t)) {
 			let t = typeof o == "string" && o !== "" ? o : n("dashboard.settings.page_error");
 			r.has(e) && e !== "base" ? i[e] = t : a.push(t);
@@ -4436,10 +4444,10 @@ var Yi = [ni, h`
 				top: a,
 				fields: i
 			}
-		}, this.notes = X(this.notes, e.id), this.focusError(e.id);
+		}, this.notes = Z(this.notes, e.id), this.focusError(e.id);
 	}
 	async failedSave(e, t) {
-		let n = this.t(), r = Wt(t);
+		let n = this.t(), r = Gt(t);
 		if (r === "changed") {
 			let e = this.typed();
 			await this.reread(this.level, !1) ? this.banner = {
@@ -4453,7 +4461,7 @@ var Yi = [ni, h`
 		} else r === "bad_page" ? await this.reread(this.level) && (this.banner = {
 			kind: "warning",
 			text: n("dashboard.settings.bad_page")
-		}) : typeof r == "string" && Ut.includes(r) ? this.load = "not_running" : this.notes = r === "unauthorized" ? {
+		}) : typeof r == "string" && Wt.includes(r) ? this.load = "not_running" : this.notes = r === "unauthorized" ? {
 			...this.notes,
 			[e.id]: {
 				kind: "error",
@@ -4474,7 +4482,7 @@ var Yi = [ni, h`
 		this.updateComplete.then(() => this.cardOf(e)?.querySelector("[aria-invalid=\"true\"]")?.focus());
 	}
 	fieldView(e, t, n, r, i) {
-		let a = `f${t}-${r}`, o = this.errors[e.id]?.fields[n.key], s = Y(n), c = [
+		let a = `f${t}-${r}`, o = this.errors[e.id]?.fields[n.key], s = X(n), c = [
 			n.description.trim() === "" ? "" : `${a}-d`,
 			s === "number" && Ai(n) !== "" ? `${a}-u` : "",
 			o === void 0 ? "" : `${a}-e`
@@ -4598,7 +4606,7 @@ var Yi = [ni, h`
           </div>` : w}
       ${a ? x`<p class="unsaved">${n("dashboard.settings.unsaved")}</p>` : w}
       ${i === void 0 ? w : this.noteView(i)}
-      ${J(e).length === 0 ? w : x`<div class="actions">
+      ${Y(e).length === 0 ? w : x`<div class="actions">
             <button type="button" data-action="undo" ?disabled=${this.busy() || !a} @click=${() => this.undo(e)}>
               ${n("dashboard.settings.undo")}
             </button>
@@ -4620,12 +4628,12 @@ var Yi = [ni, h`
     </div>`;
 		switch (this.load) {
 			case "loading": return x`<div class="page"><p class="grey">${e("dashboard.loading")}</p></div>`;
-			case "not_running": return x`<div class="page">${U({
+			case "not_running": return x`<div class="page">${W({
 				icon: "warning",
 				text: e("dashboard.not_running"),
 				tone: "warning"
 			})}${t}</div>`;
-			case "unauthorized": return x`<div class="page">${U({
+			case "unauthorized": return x`<div class="page">${W({
 				icon: "warning",
 				text: e("dashboard.settings.unauthorized"),
 				tone: "warning"
@@ -4647,7 +4655,7 @@ var Yi = [ni, h`
 		this.styles = Yi;
 	}
 };
-function X(e, t) {
+function Z(e, t) {
 	if (!(t in e)) return e;
 	let n = { ...e };
 	return delete n[t], n;
@@ -4711,40 +4719,40 @@ var Qi = "vtherm_fine_grained_demand.tab", $i = "core_complements.top.complement
 function aa(e) {
 	return ia.find((t) => t.id === e)?.kind ?? "warning";
 }
-function Z(e) {
+function Q(e) {
 	return typeof e == "object" && !!e && !Array.isArray(e);
 }
-function Q(e) {
-	return Z(e) ? e : {};
+function $(e) {
+	return Q(e) ? e : {};
 }
 function oa(e) {
-	if (!Z(e)) return [];
-	let t = Q(e.specific_states), n = Array.isArray(t.messages) ? t.messages : [], r = (e) => n.includes(e), i = t.unavailable_underlying_entities, a = {
-		safety_detected: r("safety_detected") || Q(e.safety_manager).safety_state === "on",
-		heating_failure: Q(e.heating_failure_detection_manager).heating_failure_state === "on",
-		cooling_failure: Q(e.heating_failure_detection_manager).cooling_failure_state === "on",
+	if (!Q(e)) return [];
+	let t = $(e.specific_states), n = Array.isArray(t.messages) ? t.messages : [], r = (e) => n.includes(e), i = t.unavailable_underlying_entities, a = {
+		safety_detected: r("safety_detected") || $(e.safety_manager).safety_state === "on",
+		heating_failure: $(e.heating_failure_detection_manager).heating_failure_state === "on",
+		cooling_failure: $(e.heating_failure_detection_manager).cooling_failure_state === "on",
 		underlying_unavailable: r("underlying_unavailable") || Array.isArray(i) && i.length > 0,
 		overpowering_detected: r("overpowering_detected"),
 		not_ready: r("not_ready") || r("not_initialized") || e.is_ready === !1,
-		inhibition: Q(t.inhibition).inhibited === !0
+		inhibition: $(t.inhibition).inhibited === !0
 	};
 	return ia.filter((e) => a[e.id]).map((e) => e.id);
 }
 function sa(e, t) {
-	let n = Z(e.entities) ? e.entities[t] : void 0;
-	return Z(n) && typeof n.platform == "string" ? n.platform : void 0;
+	let n = Q(e.entities) ? e.entities[t] : void 0;
+	return Q(n) && typeof n.platform == "string" ? n.platform : void 0;
 }
 function ca(e, t, n) {
 	if (!t.startsWith("climate.")) return !1;
 	let r = sa(e, t);
-	if (r !== void 0) return r === ve;
-	let i = Q(n.attributes);
-	return Z(i.specific_states) && typeof Q(i.configuration).is_used_by_central_boiler == "boolean";
+	if (r !== void 0) return r === _e;
+	let i = $(n.attributes);
+	return Q(i.specific_states) && typeof $(i.configuration).is_used_by_central_boiler == "boolean";
 }
 function la(e, t) {
-	let n = Z(e.entities) ? e.entities[t] : void 0, r = Z(n) ? n.device_id : void 0;
-	if (typeof r != "string" || !Z(e.devices)) return null;
-	let i = e.devices[r], a = Z(i) ? i.identifiers : void 0;
+	let n = Q(e.entities) ? e.entities[t] : void 0, r = Q(n) ? n.device_id : void 0;
+	if (typeof r != "string" || !Q(e.devices)) return null;
+	let i = e.devices[r], a = Q(i) ? i.identifiers : void 0;
 	if (!Array.isArray(a)) return null;
 	for (let e of a) if (Array.isArray(e) && e[0] === "versatile_thermostat" && typeof e[1] == "string") return e[1];
 	return null;
@@ -4754,7 +4762,7 @@ function ua(e, t) {
 }
 var da = new Intl.Collator("en");
 function fa(e, t, n) {
-	let r = Q(n.attributes), i = ua(typeof n.state == "string" ? n.state : "unavailable", r), a = r.friendly_name;
+	let r = $(n.attributes), i = ua(typeof n.state == "string" ? n.state : "unavailable", r), a = r.friendly_name;
 	return {
 		entityId: t,
 		entryId: la(e, t),
@@ -4764,9 +4772,9 @@ function fa(e, t, n) {
 	};
 }
 function pa(e) {
-	if (!Z(e) || !Z(e.states)) return [];
+	if (!Q(e) || !Q(e.states)) return [];
 	let t = [];
-	for (let [n, r] of Object.entries(e.states)) if (Z(r) && ca(e, n, r)) try {
+	for (let [n, r] of Object.entries(e.states)) if (Q(r) && ca(e, n, r)) try {
 		t.push(fa(e, n, r));
 	} catch {}
 	return t.sort((e, t) => da.compare(e.title, t.title) || (e.entityId < t.entityId ? -1 : +(e.entityId > t.entityId)));
@@ -4774,7 +4782,7 @@ function pa(e) {
 // src/zones_tile.ts
 var ma = "vtherm-fine-grained-demand-zones", ha = new Intl.Collator("en");
 function ga(e, t) {
-	return new Intl.NumberFormat(tn(t), {
+	return new Intl.NumberFormat(nn(t), {
 		maximumFractionDigits: 2,
 		useGrouping: !1
 	}).format(e);
@@ -4786,7 +4794,7 @@ function _a(e, t, n) {
 function va(e, t, n) {
 	let r = "other";
 	try {
-		r = new Intl.PluralRules(tn(n)).select(e);
+		r = new Intl.PluralRules(nn(n)).select(e);
 	} catch (e) {
 		if (!(e instanceof RangeError)) throw e;
 	}
@@ -4913,7 +4921,7 @@ var ka = {
 function Aa(e) {
 	return x`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ka[e].map((e) => S`<path d=${e}></path>`)}</svg>`;
 }
-var ja = h`
+var ja = g`
   :host {
     display: block;
     box-sizing: border-box;
@@ -5066,15 +5074,15 @@ var ja = h`
 		};
 	}
 	constructor() {
-		super(), this.thermostats = [], this.thermostatsKey = "[]", this.poll = new Gt(this), this.narrow = !1, this.language = void 0, this.showTotal = !1;
+		super(), this.thermostats = [], this.thermostatsKey = "[]", this.poll = new Kt(this), this.narrow = !1, this.language = void 0, this.showTotal = !1;
 	}
 	get hass() {
 		return this.current;
 	}
 	set hass(e) {
-		let t = N(this.language, this.current);
+		let t = M(this.language, this.current);
 		this.current = e;
-		let n = pa(e), r = JSON.stringify(n), i = r !== this.thermostatsKey || N(this.language, e) !== t;
+		let n = pa(e), r = JSON.stringify(n), i = r !== this.thermostatsKey || M(this.language, e) !== t;
 		this.thermostats = n, this.thermostatsKey = r, i && this.requestUpdate(), this.poll.begin();
 	}
 	open(e) {
@@ -5085,7 +5093,7 @@ var ja = h`
 		}));
 	}
 	render() {
-		let e = N(this.language, this.current), t = P(e), n = Oa(this.poll.shown, this.thermostats, t, e, this.showTotal);
+		let e = M(this.language, this.current), t = N(e), n = Oa(this.poll.shown, this.thermostats, t, e, this.showTotal);
 		return x`
       <h3>${n.title}</h3>
       <div class="stack">
@@ -5118,45 +5126,45 @@ var ja = h`
 	static {
 		this.styles = ja;
 	}
-}, $ = "vtherm_fine_grained_demand", Na = `${$}.widget.house`, Pa = `${$}.widget.zone`, Fa = `${$}.remove.boiler_power`, Ia = `${$}.widget.zones`, La = "core.widget.summary", Ra = "core_central_boiler.widget.boiler", za = "core_central_boiler.widget.boiler_power", Ba = "core_central_boiler.widget.thermostat", Va = {
-	id: $,
-	translations: $t,
+}, Na = "vtherm_fine_grained_demand", Pa = `${Na}.widget.house`, Fa = `${Na}.widget.zone`, Ia = `${Na}.remove.boiler_power`, La = `${Na}.widget.zones`, Ra = "core.widget.summary", za = "core_central_boiler.widget.boiler", Ba = "core_central_boiler.widget.boiler_power", Va = "core_central_boiler.widget.thermostat", Ha = {
+	id: Na,
+	translations: en,
 	contributions: {
 		global_widget: [
 			{
-				id: Na,
+				id: Pa,
 				component: Xr,
 				size: { columns: "full" },
-				placement: { replace: Ra }
-			},
-			{
-				id: Fa,
-				placement: { remove: za }
+				placement: { replace: za }
 			},
 			{
 				id: Ia,
+				placement: { remove: Ba }
+			},
+			{
+				id: La,
 				component: ma,
 				size: {
 					columns: 1,
 					rows: 2
 				},
-				placement: { replace: La }
+				placement: { replace: Ra }
 			}
 		],
 		thermostat_widget: [{
-			id: Pa,
+			id: Fa,
 			component: Zr,
 			size: {
 				columns: 1,
 				rows: 2
 			},
-			placement: { replace: Ba }
+			placement: { replace: Va }
 		}],
 		...ra
 	}
 };
-function Ha() {
+function Ua() {
 	customElements.get("vtherm-fine-grained-demand-house") || customElements.define(Xr, ii), customElements.get("vtherm-fine-grained-demand-zone") || customElements.define(Zr, ai), customElements.get("vtherm-fine-grained-demand-zones") || customElements.define(ma, Ma), ui(), Zi();
 }
-Ha(), de(Va);
-export { Na as HOUSE_ID, $ as PLUGIN_ID, Fa as REMOVE_BOILER_POWER_ID, Ra as VT_BOILER_ID, za as VT_BOILER_POWER_ID, La as VT_SUMMARY_ID, Ba as VT_THERMOSTAT_ID, Ia as ZONES_ID, Pa as ZONE_ID, Ha as defineElements, Va as definition };
+Ua(), ue(Ha);
+export { Pa as HOUSE_ID, Na as PLUGIN_ID, Ia as REMOVE_BOILER_POWER_ID, za as VT_BOILER_ID, Ba as VT_BOILER_POWER_ID, Ra as VT_SUMMARY_ID, Va as VT_THERMOSTAT_ID, La as ZONES_ID, Fa as ZONE_ID, Ua as defineElements, Ha as definition };

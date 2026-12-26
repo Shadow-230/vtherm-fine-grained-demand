@@ -307,7 +307,7 @@ describe("what the votes chart shows of a day", () => {
     const limit = votes.querySelector(".limit-on")?.getAttribute("d") ?? "";
     // the scale is 0 to 2 votes on 154 px: 1 vote is at 85, 1.5 at 46.5
     expect(limit).toContain(" 85H");
-    expect(limit).toContain("V46.5H");
+    expect(limit).toContain(" 46.5H");
     expect(votes.querySelector(".limit-off")?.getAttribute("d")).toContain(" 162H");
     // over everything else, on its halo, and with its own words
     const drawn = [...votes.querySelectorAll("path")].map((path) => path.getAttribute("class"));

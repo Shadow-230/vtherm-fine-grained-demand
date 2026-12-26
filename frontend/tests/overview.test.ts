@@ -1219,6 +1219,8 @@ describe("no text of the page is missing from either language", () => {
     }
     // a key nobody has, a placeholder nobody filled, a key English has and the user's language lacks:
     // the catalogs record each once, since they were made (the whole file's pages included)
-    expect(translations.warnings.filter((warning) => ["missing_key", "missing_param", "fallback"].includes(warning.code))).toEqual([]);
+    // (`from_the_future` is the rule a test above makes up)
+    const wrong = translations.warnings.filter((warning) => ["missing_key", "missing_param", "fallback"].includes(warning.code));
+    expect(wrong.filter((warning) => !warning.key.endsWith(".from_the_future"))).toEqual([]);
   });
 });
