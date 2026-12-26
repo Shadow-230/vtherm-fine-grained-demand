@@ -27,35 +27,38 @@ class ZoneParams:
     weight: float = 1.0
     """0: never counts; 1: a normal zone; 2: may start the boiler alone. (ASHRAE G36 Addendum t:
     the importance multiplier, default 1.)"""
+    demand_rule: bool = True
+    """Whether the zone's demand by itself asks fully; off, the other rules alone ask. (On: ASHRAE
+    G36 Addendum h §5.6.8.4, a request on the valve.)"""
     request_on: float = 0.95
     """A zone asks fully once its demand reaches this. (ASHRAE G36 Addendum h §5.6.8.4: a valve
     over 95 %.)"""
     request_off: float = 0.10
-    """…and stops once its demand falls below this. (ASHRAE G36 Addendum h §5.6.8.4: until under
-    10 %.)"""
+    """…and stops once its demand is below this and the zone has reached its setpoint. (ASHRAE G36
+    Addendum h §5.6.8.4: until under 10 %; the setpoint is the plugin's own condition.)"""
     wait_on_k: float = 0.3
     """The bounded wait runs while the zone is this far below its setpoint. (The simulator, P3;
     the literature is silent.)"""
-    wait_off_k: float = 0.15
-    """A wait that has asked is released under this shortfall, held. (The simulator, P3.)"""
-    wait_s: float = 600.0
-    """The bounded wait's length: then the zone asks fully whatever its demand. (The simulator,
-    P3; the literature is silent.)"""
+    wait_s: float = 300.0
+    """The bounded wait's length: then the zone asks fully whatever its demand. (The plugin's own
+    value; the literature is silent.)"""
+    reached_k: float = 0.05
+    """A zone has reached its setpoint once it is short of it by less than this; 0: once it is
+    exactly at it, or above. The one end of every request; only the power criterion has its own.
+    (The plugin's own value, a draft until the simulator has run; the literature is silent.)"""
     lasting: bool = False
     """Whether a lasting demand asks partly (½). (Off: the simulator, P3 — on, it adds needless
     calls and burner starts.)"""
     lasting_on: float = 0.30
     """A partial request once the demand's mean over a window reaches this. (The simulator, P3.)"""
     lasting_off: float = 0.20
-    """…released once the window's mean falls below this. (The simulator, P3: lower, warm zones
-    with a valve ajar keep half requests.)"""
+    """…released once the window's mean is below this and the zone has reached its setpoint. (The
+    simulator, P3: lower, warm zones with a valve ajar keep half requests.)"""
     partial_shortfall: bool = True
     """Whether a moderate shortfall asks partly (½). (VT #2367's two-zone rule.)"""
     partial_on_k: float = 0.25
-    """A partial request once the zone is this far below its setpoint, held. (The simulator, P3;
-    VT #2367's two-zone rule as the structure.)"""
-    partial_off_k: float = 0.2
-    """…released once the shortfall stays below this, held. (The simulator, P3.)"""
+    """A partial request once the zone is this far below its setpoint, held; released once it has
+    reached its setpoint, held. (The simulator, P3; VT #2367's two-zone rule as the structure.)"""
     power_short_on_k: float = 0.1
     """The power criterion counts the zone once it is this far below setpoint. (VT #2345's
     0.1 °C.)"""
@@ -150,12 +153,11 @@ _ZONE_RANGES: dict[str, tuple[float, float]] = {
     "request_on": (0.5, 1.0),
     "request_off": (0.0, 0.5),
     "wait_on_k": (0.2, 2.0),
-    "wait_off_k": (0.0, 2.0),
     "wait_s": (300.0, 3600.0),
+    "reached_k": (0.0, 0.5),
     "lasting_on": (0.05, 0.9),
     "lasting_off": (0.0, 0.5),
     "partial_on_k": (0.1, 2.0),
-    "partial_off_k": (0.0, 2.0),
     "power_short_on_k": (0.0, 2.0),
     "power_short_off_k": (-0.5, 2.0),
     "persist_s": (0.0, 1800.0),
@@ -165,16 +167,17 @@ _ZONE_RANGES: dict[str, tuple[float, float]] = {
     "level_s": (0.0, 3600.0),
     "level_release_k": (0.0, 2.0),
 }
-_ZONE_FLAGS = ("lasting", "partial_shortfall")
+_ZONE_FLAGS = ("demand_rule", "lasting", "partial_shortfall")
 
 _ZONE_PAIRS = (
     ("request_on", "request_off"),
-    ("wait_on_k", "wait_off_k"),
+    ("wait_on_k", "reached_k"),
     ("lasting_on", "lasting_off"),
-    ("partial_on_k", "partial_off_k"),
+    ("partial_on_k", "reached_k"),
     ("power_short_on_k", "power_short_off_k"),
 )
-"""Each (on, off) pair: the "off" field is wrong when it is not below the "on" one."""
+"""Each (on, off) pair: the "off" field is wrong when it is not below the "on" one. ``reached_k``
+ends every rule on the shortfall, so it stands under each of their starts."""
 
 _HOUSE_RANGES: dict[str, tuple[float, float]] = {
     "call_on": (1.0, 6.0),

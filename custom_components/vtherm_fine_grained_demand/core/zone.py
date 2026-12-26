@@ -1,12 +1,21 @@
 """One zone's request for heat. A zone is one VT thermostat.
 
+**One end for every request.** A zone that has begun to ask goes on until it has **reached its
+setpoint**, whichever rule below made it ask: until it is short of it by less than ``reached_k``,
+or, with ``reached_k`` 0, until it is exactly at it or above (own rule). Only the power criterion
+has an end of its own. ``reached_k`` stands under every start, so a start and an end never hold at
+once.
+
 A zone asks **fully** (1) on its demand — the valve opening or the duty, 0–1 — from
-``request_on`` until it falls below ``request_off`` (ASHRAE Guideline 36). The demand alone is not
-enough (VT #2345: a cold zone held at a low duty beside warm zones): a zone short of its setpoint
-by ``wait_on_k`` for ``wait_s`` asks fully whatever its demand — the bounded wait (own rule; the
-literature is silent). Before it has asked, a dip under ``wait_on_k`` restarts the wait only once
-the dip has held ``persist_s``; once it has asked, it is released only when the shortfall has
-stayed under ``wait_off_k`` for ``persist_s``.
+``request_on`` (ASHRAE Guideline 36) until its demand is below ``request_off`` while it has reached
+its setpoint; then at once. With ``demand_rule`` off the demand neither begins nor holds a full
+request, and the other rules stay as they are.
+
+The demand alone is not enough (VT #2345: a cold zone held at a low duty beside warm zones): a
+zone short of its setpoint by ``wait_on_k`` for ``wait_s`` asks fully whatever its demand — the
+bounded wait (own rule; the literature is silent). Before it has asked, a dip under ``wait_on_k``
+restarts the wait only once the dip has held ``persist_s``; once it has asked, it is released only
+when the zone has stayed at its setpoint, reached as above, for ``persist_s``.
 
 A **very cold** zone does not wait: ``level2_shortfall_k`` or more below its setpoint for
 ``level_s`` — the shortfall of grade 2 — it asks fully at once, whatever its demand (own rule, on
@@ -16,10 +25,10 @@ Otherwise a zone asks **partly** (½) on a lasting demand or a moderate shortfal
 demand is judged on the time-weighted mean of the demand over a window of max(the zone's cycle,
 ``persist_s``) — the behaviour definition's "the cycle's mean counts", since VT recomputes the
 demand within a cycle: at each window's end it turns on at a mean of ``lasting_on`` or more and
-off at a mean below ``lasting_off`` (own rule). The moderate shortfall turns on once the zone is
-``partial_on_k`` short for ``persist_s`` and off once it is under ``partial_off_k`` for
-``persist_s`` (VT #2367's rule as the variant; G36's zone shortfall held "for 2 minutes" as the
-structure).
+off at a mean below ``lasting_off`` in a zone that has reached its setpoint by then (own rule). The
+moderate shortfall turns on once the zone is ``partial_on_k`` short for ``persist_s`` and off once
+it has stayed at its setpoint for ``persist_s`` (VT #2367's rule as the variant; G36's zone
+shortfall held "for 2 minutes" as the structure).
 
 The request is the zone's own; whether the house counts it is the opening's matter: ``open`` is
 True once VT has reported the zone's emitter active for ``opening_s`` (0: the call follows the
@@ -50,9 +59,11 @@ and its timers are cleared. A zone that is stale, has no data, or whose mode or 
 is unknown: it asks nothing at once, but its state is kept for less than ``persist_s``, so a short
 gap neither starts nor restarts its timers. The same holds for one signal alone: an unknown demand
 or shortfall asks nothing from the rules that use it, whose state is kept for less than
-``persist_s``; a whole-zone gap counts as both signals unknown. ``seen`` survives all of these. A
-value of the wrong type, out of range, NaN or infinite is unknown — never read as a full valve or
-a cold zone. The defaults and their basis are in ``params``.
+``persist_s``; a whole-zone gap counts as both signals unknown. The two rules on the demand use the
+shortfall only for their end: unknown for less than ``persist_s`` it ends neither, and from then on
+a low demand ends them by itself. ``seen`` survives all of these. A value of the wrong type, out of
+range, NaN or infinite is unknown — never read as a full valve or a cold zone. The defaults and
+their basis are in ``params``.
 
 **A gap in the opening.** While the opening is unknown, or the whole zone is, the zone is not
 open, but the opening's start is kept as long as the gap, from its first step to now, is shorter
@@ -244,6 +255,13 @@ def _reaches(short: float, limit: float) -> bool:
     return short >= limit - SHORTFALL_TOLERANCE_K
 
 
+def _reached(short: float, params: ZoneParams) -> bool:
+    """Whether the zone has reached its setpoint, the one end of every request. The second half
+    is for ``reached_k`` 0, where a zone exactly at its setpoint has reached it; every start is
+    far above it."""
+    return not _reaches(short, params.reached_k) or short <= SHORTFALL_TOLERANCE_K
+
+
 def _blocked(
     block: Block,
     demand: float | None,
@@ -327,6 +345,7 @@ def _unknown(state: ZoneState, closed: bool, params: ZoneParams, now: float) -> 
         return ZoneState(unknown_since=since, seen=state.seen, opening_unknown_since=gap_since)
     kept = replace(
         _pause(state, now),
+        requesting=state.requesting and params.demand_rule,
         unknown_since=since,
         open_since=None if closed else open_since,
         opening_unknown_since=gap_since,
@@ -357,10 +376,22 @@ def _new_window(state: ZoneState, demand: float, now: float) -> ZoneState:
     )
 
 
+def _demanding(state: ZoneState, demand: float, may_end: bool, params: ZoneParams) -> bool:
+    """The full request by demand: on at ``request_on``; off under ``request_off`` where the
+    shortfall lets it end (``may_end``); never with ``demand_rule`` off."""
+    if not params.demand_rule:
+        return False
+    if state.requesting:
+        return demand >= params.request_off or not may_end
+    return demand >= params.request_on
+
+
 def _lasting(
-    state: ZoneState, demand: float, hold: float, params: ZoneParams, now: float
+    state: ZoneState, demand: float, may_end: bool, hold: float, params: ZoneParams, now: float
 ) -> ZoneState:
-    """The lasting demand, on the time-weighted mean over a tumbling window of ``hold``."""
+    """The lasting demand, on the time-weighted mean over a tumbling window of ``hold``: on at
+    ``lasting_on``; off under ``lasting_off`` where the shortfall at the window's end lets it end
+    (``may_end``)."""
     start, at = state.lasting_start, state.lasting_at
     if start is None or at is None or start > now or at > now:
         return _new_window(state, demand, now)
@@ -375,7 +406,10 @@ def _lasting(
     lasting = state.lasting
     if known > 0.0:
         mean = area / known
-        lasting = not mean < params.lasting_off if lasting else mean >= params.lasting_on
+        if lasting:
+            lasting = mean >= params.lasting_off or not may_end
+        else:
+            lasting = mean >= params.lasting_on
     return _new_window(replace(state, lasting=lasting), demand, now)
 
 
@@ -383,7 +417,7 @@ def _wait(
     state: ZoneState, short: float, params: ZoneParams, now: float, very_cold: bool
 ) -> ZoneState:
     """The bounded wait: runs at ``wait_on_k``, ended at once in a ``very_cold`` zone; once asked,
-    released under ``wait_off_k``."""
+    released once the zone has stayed at its setpoint."""
     cold = state.cold_since
     if cold is not None and cold > now:
         cold = now
@@ -397,7 +431,7 @@ def _wait(
             very_cold=True,
         )
     if state.waited:
-        warm = _since(state.warm_since, not _reaches(short, params.wait_off_k), now)
+        warm = _since(state.warm_since, _reached(short, params), now)
         if warm is not None and now - warm >= params.persist_s:
             return replace(
                 state,
@@ -421,13 +455,10 @@ def _wait(
 
 
 def _partial(state: ZoneState, short: float, params: ZoneParams, now: float) -> ZoneState:
-    """The moderate shortfall: on at ``partial_on_k``, off under ``partial_off_k``, each held."""
+    """The moderate shortfall: on at ``partial_on_k``, off at the setpoint, each held."""
     if not params.partial_shortfall:
         return replace(state, partial=False, partial_since=None)
-    if state.partial:
-        changing = not _reaches(short, params.partial_off_k)
-    else:
-        changing = _reaches(short, params.partial_on_k)
+    changing = _reached(short, params) if state.partial else _reaches(short, params.partial_on_k)
     since = _since(state.partial_since, changing, now)
     if since is not None and now - since >= params.persist_s:
         return replace(state, partial=not state.partial, partial_since=None)
@@ -497,27 +528,37 @@ def step_zone(state: ZoneState, given: ZoneInput, params: ZoneParams, now: objec
         opening_unknown_since=None if opening_known else gap_since,
     )
 
+    # whether the shortfall lets the demand rules end; unknown, only once its gap has expired
+    shortfall_since: float | None = None
+    if shortfall is None:
+        # a whole-zone gap that has outlasted persist_s keeps only its own start
+        previous = state.shortfall_unknown_since
+        shortfall_since = _start(state.unknown_since if previous is None else previous, clock)
+        may_end = clock - shortfall_since >= params.persist_s
+    else:
+        may_end = _reached(shortfall, params)
+
     if demand is None:
         since = _start(state.demand_unknown_since, clock)
         expired = clock - since >= params.persist_s
         zone = _without_demand(zone) if expired else _pause(zone, clock)
-        zone = replace(zone, demand_unknown_since=since)
+        requesting = zone.requesting and params.demand_rule
+        zone = replace(zone, demand_unknown_since=since, requesting=requesting)
     else:
-        on = params.request_off if zone.requesting else params.request_on
-        zone = replace(zone, demand_unknown_since=None, requesting=demand >= on)
+        requesting = _demanding(zone, demand, may_end, params)
+        zone = replace(zone, demand_unknown_since=None, requesting=requesting)
 
     cycle = cycle_of(given.cycle_s)
     if not params.lasting or cycle is None:
         zone = _without_lasting(zone)
     elif demand is not None:
-        zone = _lasting(zone, demand, max(cycle, params.persist_s), params, clock)
+        zone = _lasting(zone, demand, may_end, max(cycle, params.persist_s), params, clock)
 
     grade, waiting_s = 0, 0.0
     if shortfall is None:
-        since = _start(state.shortfall_unknown_since, clock)
-        if clock - since >= params.persist_s:
+        if may_end:  # the gap has expired
             zone = _without_shortfall(zone)
-        zone = replace(zone, shortfall_unknown_since=since)
+        zone = replace(zone, shortfall_unknown_since=shortfall_since)
     else:
         zone = _grade(replace(zone, shortfall_unknown_since=None), shortfall, params, clock)
         grade = zone.grade
