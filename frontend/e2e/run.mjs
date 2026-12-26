@@ -10,6 +10,7 @@ import { launch } from "./browser.mjs";
 import { dashboardMissing, runDashboard } from "./dashboard.mjs";
 import { runSelfTest } from "./selftest.mjs";
 import { serve } from "./server.mjs";
+import { runSettings } from "./settings.mjs";
 import { runTab } from "./tab.mjs";
 
 const required = process.env.E2E_REQUIRED === "1";
@@ -36,6 +37,8 @@ if (missing) {
       failed += await runDashboard(browser, server.origin);
       // The plugin's own tab and its page with the chart (plan J, stage J2).
       failed += await runTab(browser, server.origin);
+      // The tab's second page, the settings (stage J3).
+      failed += await runSettings(browser, server.origin);
     } finally {
       await browser.close();
       await server.close();

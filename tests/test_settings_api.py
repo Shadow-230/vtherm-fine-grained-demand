@@ -1562,7 +1562,11 @@ async def test_the_ends_of_the_fahrenheit_ranges_are_the_ends_in_kelvin_exactly(
     assert runtime.settings.zone.power_short_off_k == -0.5
 
 
-@pytest.mark.parametrize(("page", "values", "where"), PAIRS, ids=lambda item: str(item)[:50])
+@pytest.mark.parametrize(
+    ("page", "values", "where"),
+    PAIRS,
+    ids=lambda item: str(sorted(item) if isinstance(item, set) else item)[:50],
+)
 @pytest.mark.parametrize("unit", ["celsius", "fahrenheit"])
 async def test_a_pair_that_does_not_fit_is_refused_at_the_field_that_must_change(
     house: House,
@@ -1814,11 +1818,6 @@ async def test_an_id_the_page_never_offered_is_not_stored_as_a_zone(house: House
     assert house.options["alone"] == ["za"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="the ids a page offered are taken from the message as they come: the plan does not say "
-    "whether they must be zones VT has (open boundary, reported)",
-)
 async def test_a_zone_id_that_was_never_a_zone_is_not_stored_even_when_the_message_says_offered(
     house: House, tab: Tab
 ) -> None:

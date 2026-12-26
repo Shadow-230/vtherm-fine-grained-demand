@@ -41,7 +41,7 @@
   const lang = query.get("lang") || "en";
   document.documentElement.lang = lang;
   const { mount } = await import("/e2e/dashboard-host.js");
-  await mount({ lang, dark: Boolean(query.get("dark")), caseName: query.get("case") || "asking", withoutPlugin: query.get("plugin") === "absent" });
+  await mount({ lang, dark: Boolean(query.get("dark")), caseName: query.get("case") || "asking", settingsCase: query.get("settings") || "plain", withoutPlugin: query.get("plugin") === "absent" });
 </script>
 </body>
 </html>

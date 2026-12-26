@@ -12,6 +12,7 @@
 // Home Assistant refuses it, and listed in `window.harness.unknown` for the tests to report.
 
 import { STATE_TWEAKS, THERMOSTATS, caseOf, historyOfCase, manyAnswer } from "./cases.js";
+import { SETTINGS_COMMAND, SETTINGS_SAVE_COMMAND, newSettingsState, settingsCommand } from "./settings-cases.js";
 import { defineStandIns } from "./ha-stand-ins.js";
 
 const DASHBOARD_MODULE = "/vtherm_dashboard_static/vtherm-dashboard.js";
@@ -180,11 +181,12 @@ function pluginCommand(harness, caseName) {
 }
 
 /** Mounts the dashboard's panel on the fake Home Assistant. */
-export async function mount({ lang, dark, caseName, withoutPlugin = false }) {
+export async function mount({ lang, dark, caseName, settingsCase = "plain", withoutPlugin = false }) {
   const found = caseOf(caseName);
   // What the tests read: the commands asked, those nobody answers, those the plugin's command refused,
-  // how many await an answer, and the Home Assistant elements stood in for.
-  const harness = (window.harness = { unknown: [], asked: [], refused: [], pending: 0, standIns: [] });
+  // the settings commands' whole messages, how many await an answer, and the Home Assistant elements stood in for.
+  const harness = (window.harness = { unknown: [], asked: [], refused: [], messages: [], pending: 0, standIns: [] });
+  const settings = newSettingsState();
   // Before anything draws: the dashboard reads once which are defined.
   harness.standIns = defineStandIns();
   const listed = await (await fetch("/e2e/ui-plugins.json")).json();
@@ -204,6 +206,11 @@ export async function mount({ lang, dark, caseName, withoutPlugin = false }) {
         harness.refused.push(String(error?.code ?? error));
         throw error;
       }
+    }
+    // The settings page's two commands, on made-up settings kept for as long as the page is open.
+    if (type === SETTINGS_COMMAND || type === SETTINGS_SAVE_COMMAND) {
+      harness.messages.push(message);
+      return settingsCommand(message, settings, settingsCase, lang);
     }
     // The tab's record: only the cases that have one answer it; for the others the command is unknown, as
     // in a Home Assistant where the plugin's second command is not registered.

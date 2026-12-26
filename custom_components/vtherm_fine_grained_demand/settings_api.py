@@ -468,9 +468,14 @@ def _error_text(
 
 
 def _offered(asked: object, offer: ZonesOffer) -> list[str]:
-    """The zone ids the page offered (as it sent them back), else those on offer now."""
+    """The zone ids the page offered (as it sent them back, without any that VT does not have),
+    else those on offer now."""
     if isinstance(asked, list | tuple):
-        return [item for item in asked if isinstance(item, str)]
+        return [
+            item
+            for item in asked
+            if isinstance(item, str) and (offer.existing is None or item in offer.existing)
+        ]
     return [choice["value"] for choice in offer.choices]
 
 
