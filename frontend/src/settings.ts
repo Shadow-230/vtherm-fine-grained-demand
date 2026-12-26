@@ -231,11 +231,17 @@ const NUMBER = /^([+-])?(\d+(?:[.,٫]\d+)?|[.,٫]\d+)$/;
  * a half, so it is refused, never guessed ("0,125", "1,50" and "1,5000" are plain decimals). */
 const AMBIGUOUS = /^[+-]?\d*[1-9]\d*[.,٫]\d{3}$/;
 
+/** A number's text as one types it: the plain minus, without the invisible direction marks that some
+ * languages put before it. */
+function typeable(text: string): string {
+  return text.replace(/[\u200e\u200f\u061c]/g, "").replace(/−/g, "-");
+}
+
 /** A typed number: the comma, the point or the Arabic decimal mark as the decimal mark, an ordinary or
  * true minus sign, spaces around it ignored. Anything that is not exactly one number is `invalid`,
  * and one that can be read two ways is `ambiguous`; neither is ever sent. */
 export function parseNumber(text: string): Parsed {
-  const trimmed = text.replace(/−/g, "-").trim();
+  const trimmed = typeable(text).trim();
   if (trimmed === "") return { kind: "empty" };
   const found = NUMBER.exec(trimmed);
   if (found === null) return { kind: "invalid" };
@@ -266,7 +272,7 @@ export function draftValueOf(field: Field, language: string): DraftValue | undef
     case "boolean":
       return field.value === true;
     case "number":
-      return typeof field.value === "number" && Number.isFinite(field.value) ? formatted(field.value, language, 6) : "";
+      return typeof field.value === "number" && Number.isFinite(field.value) ? typeable(formatted(field.value, language, 6)) : "";
     case "choice":
       return typeof field.value === "string" ? field.value : "";
     case "multiple":

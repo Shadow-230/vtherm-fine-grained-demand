@@ -1536,12 +1536,12 @@ describe("HistoryPoll", () => {
       expect(plugin.asked).toHaveLength(3);
     });
 
-    it("removed and put back several times: never more than one timer and one listener", async () => {
+    it("removed and put back several times: never more than one rhythm, one read and one listener", async () => {
       connected();
       for (let index = 0; index < 5; index += 1) {
         poll.hostDisconnected();
         poll.hostConnected();
-        expect(vi.getTimerCount()).toBe(1);
+        expect(vi.getTimerCount()).toBe(2); // the rhythm, and the give-up of the one read in flight
         expect(page.count("visibilitychange")).toBe(1);
       }
       await settle();

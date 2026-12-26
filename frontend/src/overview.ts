@@ -375,7 +375,7 @@ export class OverviewPage extends LitElement {
       .history=${stored.view}
       .language=${language}
       .narrow=${this.narrow}
-      .failed=${stored.failed}
+      .failed=${stored.failed || this.history.old}
     ></vtherm-fine-grained-demand-chart>`;
   }
 

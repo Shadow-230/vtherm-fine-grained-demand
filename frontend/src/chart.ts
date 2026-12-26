@@ -24,7 +24,6 @@
 // - The element removes its observer when it is disconnected; it has no timer of its own.
 import { LitElement, css, html, nothing, svg, type PropertyValues, type TemplateResult } from "lit";
 import {
-  HISTORY_REFRESH_MS,
   callWords,
   dayClockText,
   modelOf,
@@ -331,7 +330,7 @@ export class HistoryChart extends LitElement {
   declare history: HistoryView | null;
   declare language: string;
   declare narrow: boolean;
-  /** The last refresh failed: the record is older than it looks. */
+  /** The last refresh failed, or is long overdue: the record is older than it looks. */
   declare failed: boolean;
   private declare width: number;
   /** The moment the reader put the cursor on (UTC seconds), or `null`. */
@@ -661,14 +660,13 @@ export class HistoryChart extends LitElement {
     const row = (id: string, spans: () => readonly Span<string>[], label: string, summary: () => string) =>
       html`<div class="row-label">${label}</div>${this.bar(id, spans, model, hours, () => `${label}: ${summary()}`)}`;
     const reduced = Math.max(1, Math.floor(this.plotWidth));
-    // The record older than two reads, for whatever reason (a read that failed, one that hangs), is not
-    // "now": the edge of the axis and the note give its own time, with its day where it is not today.
+    // A record that could not be refreshed is not "now": the edge of the axis and the note give its own
+    // time, with its day where it is not today.
     const now = Date.now() / 1000;
-    const stale = this.failed || now - model.to > 2 * (HISTORY_REFRESH_MS / 1000);
-    const edge = stale ? dayClockText(model.to, now, this.language) : t("dashboard.chart.now");
+    const edge = this.failed ? dayClockText(model.to, now, this.language) : t("dashboard.chart.now");
     const at = this.cursor ?? model.to;
     return html`
-      ${stale ? html`<p class="note">${t("dashboard.chart.failed", { time: edge })}</p>` : nothing}
+      ${this.failed ? html`<p class="note">${t("dashboard.chart.failed", { time: edge })}</p>` : nothing}
       <div
         class="plot"
         tabindex="0"

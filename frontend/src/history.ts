@@ -198,9 +198,13 @@ export class HistoryPoll implements ReactiveController {
   private applied = 0;
   /** When the last good answer was used. */
   private goodAt: number | undefined;
+  /** The time-outs of the asks in flight. */
+  private readonly giveUps = new Set<ReturnType<typeof setTimeout>>();
   private readonly onVisibility = (): void => {
     if (!this.connected || globalThis.document?.visibilityState !== "visible") return;
-    if (this.goodAt === undefined || Date.now() - this.goodAt >= HISTORY_REFRESH_MS) void this.ask();
+    if (this.goodAt !== undefined && Date.now() - this.goodAt < HISTORY_REFRESH_MS) return;
+    void this.ask();
+    this.host.requestUpdate(); // the record on show may be `old` by now
   };
 
   constructor(private readonly host: PollHost) {
@@ -220,6 +224,8 @@ export class HistoryPoll implements ReactiveController {
     globalThis.document?.removeEventListener("visibilitychange", this.onVisibility);
     if (this.timer !== undefined) clearInterval(this.timer);
     this.timer = undefined;
+    for (const giveUp of this.giveUps) clearTimeout(giveUp);
+    this.giveUps.clear();
     // An answer still on its way is overtaken by the removal: it is dropped when it arrives.
     this.latest += 1;
     this.applied = this.latest;
@@ -248,6 +254,7 @@ export class HistoryPoll implements ReactiveController {
       // A request that hangs is given up after `HISTORY_TIMEOUT_MS`; its late answer, if any, is dropped.
       const timeout = new Promise<never>((_, reject) => {
         giveUp = setTimeout(() => reject({ code: "timeout" }), HISTORY_TIMEOUT_MS);
+        this.giveUps.add(giveUp);
       });
       view = historyOf(await Promise.race([hass.callWS<unknown>({ type: HISTORY_COMMAND }), timeout]));
     } catch (error) {
@@ -266,6 +273,7 @@ export class HistoryPoll implements ReactiveController {
       return;
     } finally {
       clearTimeout(giveUp);
+      if (giveUp !== undefined) this.giveUps.delete(giveUp);
     }
     if (!this.connected || turn < this.applied) return;
     this.applied = turn;
@@ -278,6 +286,12 @@ export class HistoryPoll implements ReactiveController {
     const shown = this.shown;
     const failed = shown.kind === "not_running" || shown.kind === "unreadable" || (shown.kind === "view" && shown.failed);
     return failed && this.latest === this.applied;
+  }
+
+  /** Whether the last good read is older than two refreshes, for whatever reason (a page that slept, a
+   * read that hangs): what is on show is not "now". */
+  get old(): boolean {
+    return this.goodAt !== undefined && Date.now() - this.goodAt > 2 * HISTORY_REFRESH_MS;
   }
 
   private show(shown: HistoryShown): void {
