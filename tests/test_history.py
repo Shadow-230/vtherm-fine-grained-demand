@@ -427,7 +427,8 @@ async def test_every_change_of_the_call_is_a_point_and_the_zone_follows(
 
 async def test_one_point_a_minute_at_most_while_the_zone_flickers(house: House, ask: Asker) -> None:
     house.add_zone("z1")  # asks all the time: the call does not change
-    flicker = house.add_zone("z2")
+    # its cycle unknown: a tick of a closed valve is then no short OFF phase, it stops the counting
+    flicker = house.add_zone("z2", cycle_min=None)
     await house.setup()
     await house.settle()
     for n in range(60):  # the valve closes for a tick, then is open for four minutes: half an hour

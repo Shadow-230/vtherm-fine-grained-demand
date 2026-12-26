@@ -113,7 +113,8 @@ docs/                                            the documentation, one folder p
 that lasted the waiting time, or for a very cold zone; a half request for a moderate shortfall or a
 lasting demand. Whatever began it, it ends when the zone has reached its setpoint. The opening is
 judged apart: the request says "this zone needs heat", the opening says "the water has somewhere to
-go".
+go". A zone that counts as open stays so through a relay's OFF phase shorter than its opening
+delay.
 
 **The house's decision.** `decide` adds the votes of the zones that ask and are open, and beside
 them the power of the open zones where that criterion is on. Each has a start and a stop level. With
@@ -273,7 +274,7 @@ registration with VT stay.
 
 **A restart of HA.** Nothing waits for all the zones: each counts as soon as it is read. A valve
 that is already open at its first reading counts as open at once, since nothing says how long it has
-been open; every later opening waits its delay.
+been open; every later opening waits its delay, unless it follows a short OFF phase of a relay.
 
 **A reload of VT.** VT hands its thermostats over again and the plugin gets new links. The plugin
 then asks VT to decide again.

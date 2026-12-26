@@ -8,7 +8,8 @@
   switched off and runs on any known shortfall, so in practice this is "the temperature or setpoint
   unknown for ``never_s``, with a low demand or without the demand's rule".
 - **Never open:** asking for ``never_s`` of asking time without being open long enough — a valve
-  held under its threshold, a relay's ON phase too short for the opening delay. Two things start
+  held under its threshold, a relay's ON phase too short for the opening delay (an OFF phase the
+  zone stays open through is no break: ``zone``). Two things start
   the count again: the zone counted open for ``opening_s`` without a break (so about twice the
   opening delay after its emitter turned on; a shorter spell neither adds nor resets), or the zone
   running with a known shortfall under ``WARM_K`` for ``persist_s`` without a break — a warm zone
