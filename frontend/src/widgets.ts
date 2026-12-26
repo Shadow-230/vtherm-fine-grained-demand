@@ -12,8 +12,10 @@
 import type { CentralContext, Hass } from "@vtherm/dashboard-sdk";
 import { LitElement, css, html, nothing, svg, type PropertyValues, type TemplateResult } from "lit";
 import { vtBoiler, type VtBoiler } from "./boiler";
+import { GAUGE_STYLES, gaugeDrawing, gaugeOf } from "./gauge";
+import { HistoryPoll } from "./history";
 import { Poll } from "./poll";
-import { languageOf, translate } from "./shared";
+import { languageOf, translate, type Translate } from "./shared";
 import { houseCard, zoneCard, type Line } from "./wording";
 
 /** The elements' tag names; the dashboard's definition names them (`dashboard.ts`). */
@@ -22,6 +24,8 @@ export const ZONE_TAG = "vtherm-fine-grained-demand-zone";
 
 /** Where the repairs live in Home Assistant. */
 export const REPAIRS_PATH = "/config/repairs";
+/** The page "Overview" of the plugin's own tab (`tab.ts`), at the dashboard's route for a tab's page. */
+export const OVERVIEW_PATH = "/vtherm/vtherm_fine_grained_demand.tab/vtherm_fine_grained_demand.tab.overview";
 
 /** The icons, drawn as outlines in the colour of the line. */
 const ICONS: Record<string, readonly string[]> = {
@@ -131,64 +135,42 @@ export const STYLES = css`
     color: var(--primary-text-color);
     overflow-wrap: anywhere;
   }
-  ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-  li {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
-    gap: 2px 12px;
-    align-items: baseline;
-  }
-  li .name {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  li .rule {
-    min-width: 0;
-    color: var(--secondary-text-color);
-    overflow-wrap: anywhere;
-  }
-  li .lack {
-    text-align: end;
-    white-space: nowrap;
-  }
-  /* One column: the rule under the zone's name, the lack on the right. */
-  ul.narrow li {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  ul.narrow li .rule {
-    grid-column: 1;
-    grid-row: 2;
-  }
-  ul.narrow li .lack {
-    grid-column: 2;
-    grid-row: 1;
-    white-space: normal;
-  }
-  @container (max-width: 440px) {
-    li {
-      grid-template-columns: minmax(0, 1fr) auto;
-    }
-    li .rule {
-      grid-column: 1;
-      grid-row: 2;
-    }
-    li .lack {
-      grid-column: 2;
-      grid-row: 1;
-      white-space: normal;
-    }
-  }
 `;
 
-/** The house, on the Overview: does the plugin ask for heat, why, which zones, how much they lack,
- * who decides, what Versatile Thermostat's boiler says, and the active repairs at the top. */
+const HOUSE_STYLES = [
+  STYLES,
+  GAUGE_STYLES,
+  css`
+    .pictures {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+      gap: 8px 24px;
+      align-items: center;
+    }
+    .pictures.narrow {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .pictures .gauge {
+      max-width: 260px;
+    }
+    @container (max-width: 640px) {
+      .pictures {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+    a.more {
+      align-self: flex-start;
+      padding: 6px 0;
+      color: var(--primary-color);
+      font-weight: 600;
+    }
+  `,
+];
+
+/** The house, on the Overview: does the plugin ask for heat and why, the gauge of the votes, the last hours
+ * as a small chart, which zones count, what Versatile Thermostat's boiler says, and the active repairs at
+ * the top. Who decides is said only where it is not this plugin; the rest is on the tab's own page, one
+ * link away. */
 export class HouseWidget extends LitElement {
   static properties = {
     narrow: { attribute: false },
@@ -205,7 +187,11 @@ export class HouseWidget extends LitElement {
   private current: Hass | undefined;
   private vt: VtBoiler = vtBoiler(undefined, undefined);
   private vtKey = "";
-  private readonly poll = new Poll(this);
+  // As on the tab's page: the record is asked again at once when the plugin comes back.
+  private readonly poll = new Poll(this, (recovered) => {
+    if (recovered || this.history.failing) void this.history.ask();
+  });
+  private readonly history = new HistoryPoll(this);
 
   constructor() {
     super();
@@ -226,6 +212,7 @@ export class HouseWidget extends LitElement {
     if (languageOf(this.language, hass) !== before) this.requestUpdate();
     this.readBoiler(true);
     this.poll.begin();
+    this.history.begin();
   }
 
   private readBoiler(draw: boolean): void {
@@ -256,24 +243,19 @@ export class HouseWidget extends LitElement {
         )}
         ${line(card.head, "head")}
         ${card.why === null ? nothing : html`<p class="why">${card.why}</p>`}
-        ${card.decides === null ? nothing : line(card.decides, "small")}
-        ${card.boiler.map((one) => line(one, "small"))}
-        ${card.limits.map((text) => html`<p class="grey small">${text}</p>`)}
+        ${card.decides === null || card.decides.icon === "check" ? nothing : line(card.decides, "small")}
+        ${card.boiler.map((one) => line(one, "small"))} ${this.pictures(t, language)}
+        ${card.power === null ? nothing : html`<p class="grey small">${card.power}</p>`}
         ${card.vtLimits === null ? nothing : line(card.vtLimits, "small")}
         ${card.vtCallers === null ? nothing : html`<p class="grey small">${card.vtCallers}</p>`}
         ${zones !== null
           ? html`
-              <h4>${t("dashboard.house.zones.counted", { n: zones.counted.length, m: zones.total })}</h4>
-              <ul class=${this.narrow ? "rows narrow" : "rows"}>
-                ${zones.counted.map(
-                  (zone) =>
-                    html`<li>
-                      <span class="name">${zone.title}</span>
-                      <span class="rule">${zone.rule}</span>
-                      <span class="lack">${zone.lack}</span>
-                    </li>`,
-                )}
-              </ul>
+              <p class="counted">
+                <strong>${t("dashboard.house.zones.counted", { n: zones.counted.length, m: zones.total })}</strong>${zones
+                  .counted.length === 0
+                  ? nothing
+                  : html`<span class="names">: ${zones.counted.join(", ")}</span>`}
+              </p>
               ${this.names(t("dashboard.house.zones.closed"), zones.closed)}
               ${this.names(t("dashboard.house.zones.opening"), zones.opening)}
               ${this.names(t("dashboard.house.zones.opening_unknown"), zones.openingUnknown)}
@@ -283,8 +265,32 @@ export class HouseWidget extends LitElement {
           : shown.kind === "view"
             ? html`<p class="grey small">${t("dashboard.house.zones.not_checked")}</p>`
             : nothing}
+        ${shown.kind === "view" ? html`<a class="more" href=${OVERVIEW_PATH}>${t("dashboard.house.more")}</a>` : nothing}
       </div>
     `;
+  }
+
+  /** The gauge of the votes and the small chart of the last hours; nothing for what there is no data of. */
+  private pictures(t: Translate, language: string): TemplateResult | typeof nothing {
+    const shown = this.poll.shown;
+    if (shown.kind !== "view") return nothing;
+    const gauge = gaugeOf(shown.view, t, language);
+    const stored = this.history.shown;
+    if (gauge === null && stored.kind !== "view") return nothing;
+    return html`<div class=${this.narrow ? "pictures narrow" : "pictures"}>
+      ${gauge === null
+        ? nothing
+        : html`<div><h4>${t("dashboard.overview.votes")}</h4>${gaugeDrawing(gauge, false)}</div>`}
+      ${stored.kind !== "view"
+        ? nothing
+        : html`<vtherm-fine-grained-demand-chart
+            .compact=${true}
+            .history=${stored.view}
+            .language=${language}
+            .narrow=${this.narrow}
+            .failed=${stored.failed || this.history.old}
+          ></vtherm-fine-grained-demand-chart>`}
+    </div>`;
   }
 
   /** "Label: name, name" in grey; nothing for an empty list. */
@@ -292,7 +298,7 @@ export class HouseWidget extends LitElement {
     return titles.length === 0 ? nothing : html`<p class="grey small">${label}: ${titles.join(", ")}</p>`;
   }
 
-  static styles = STYLES;
+  static styles = HOUSE_STYLES;
 }
 
 /** One thermostat's zone: does it ask for heat, and if not, why. */

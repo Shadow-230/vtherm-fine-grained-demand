@@ -43,6 +43,8 @@ export interface HouseCard {
   boiler: Line[];
   /** The plugin's own thresholds; empty where its answer is not used. */
   limits: string[];
+  /** The one of them about the power, where the power counts too. */
+  power: string | null;
   /** Versatile Thermostat's own thresholds, named only where they decide. */
   vtLimits: Line | null;
   /** Who heats now, as Versatile Thermostat counts it: set only together with `vtLimits`; `null`
@@ -50,7 +52,7 @@ export interface HouseCard {
   vtCallers: string | null;
   /** `null`: the zones were not checked (no answer, or the last check failed). */
   zones: {
-    counted: { title: string; rule: string; lack: string }[];
+    counted: string[];
     total: number;
     closed: string[];
     /** Zones that ask, whose valve has just opened: they count after a short delay. */
@@ -145,13 +147,6 @@ function listsOf(zones: readonly ZoneRow[]) {
   };
 }
 
-/** The lack on the right of a zone's row: "—" where it is not known. */
-export function lackText(zone: ZoneRow, view: View, t: Translate, language: string): string {
-  if (zone.shortfall === null) return DASH;
-  if (zone.shortfall <= 0) return t("dashboard.house.zones.at_setpoint");
-  return t("dashboard.house.zones.below", { lack: degrees(zone.shortfall, view.unit, language, 2, 1) });
-}
-
 /** A zone's temperature in words: what it is, what it is set to and how much is missing. A zone that is
  * off has no setpoint to reach, and one with its window open is not judged by it. */
 export function temperatureText(zone: ZoneRow, view: View, t: Translate, language: string): string {
@@ -173,13 +168,13 @@ export function temperatureText(zone: ZoneRow, view: View, t: Translate, languag
   return parts.length === 0 ? t("dashboard.overview.zone.unknown") : parts.join(", ");
 }
 
-function ruleOfRow(zone: ZoneRow, t: Translate): string {
-  if (zone.role === "power_only") return t("dashboard.house.zones.power_only");
-  return ruleText(t, zone.rule) ?? DASH;
-}
-
 /** Which zones the house lists: none; none but zones that cannot be read; any other. */
 type Listed = "none" | "unreadable" | "some";
+
+/** Every zone is switched off, and there is one. */
+function allOff(zones: readonly ZoneRow[]): boolean {
+  return zones.length > 0 && zones.every((zone) => zone.blocked === "zone_off");
+}
 
 function headOf(view: View, listed: Listed, t: Translate): { head: Line; why: string } {
   const reason = view.reason;
@@ -200,7 +195,7 @@ function headOf(view: View, listed: Listed, t: Translate): { head: Line; why: st
     if (reason === "no_requests" && listed === "none") {
       return {
         head: say("pause", "idle", t("dashboard.house.head.no_heat")),
-        why: t("dashboard.house.why.no_requests"),
+        why: t(`dashboard.house.why.${allOff(view.zones) ? "all_off" : "no_requests"}`),
       };
     }
     const tooLittle = reason === "no_requests";
@@ -328,6 +323,7 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
       decides: null,
       boiler,
       limits: [],
+      power: null,
       // Not running: Versatile Thermostat decides alone, named only where its central boiler is there.
       // Not readable or not asked yet: not known.
       vtLimits: shown.kind === "not_running" && vt.present ? vtLimitsLine(vt, t, language) : null,
@@ -351,6 +347,7 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
   // The plugin's thresholds only while Versatile Thermostat follows its answer (`active`); where the
   // plugin hands the decision to Versatile Thermostat (`defer`) they are not what decides.
   const ours = view.house !== null && view.control === "active" && view.answer !== "defer";
+  const limits = ours && view.house !== null ? ownLimits(view.house, view.limits, t, language) : [];
   const vtDecides = view.control === "unsupported" || (view.answer === "defer" && used);
   return {
     repairs: view.issues.map((issue) => repairText(t, issue.key, issue.placeholders)),
@@ -358,18 +355,15 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
     why,
     decides: view.answer === "defer" && view.control === "active" ? null : decidesOf(view.control, t),
     boiler,
-    limits: ours && view.house !== null ? ownLimits(view.house, view.limits, t, language) : [],
+    limits,
+    power: view.limits.power_on_w === null ? null : (limits.at(-1) ?? null),
     vtLimits: vtDecides && vt.present ? vtLimitsLine(vt, t, language) : null,
     vtCallers: vtDecides && vt.present ? vtCallersLine(vt, t) : null,
     zones:
       lists === null
         ? null
         : {
-            counted: lists.counted.map((zone) => ({
-              title: zone.title,
-              rule: ruleOfRow(zone, t),
-              lack: lackText(zone, view, t, language),
-            })),
+            counted: lists.counted.map((zone) => zone.title),
             total: view.zones.length,
             closed: lists.closed.map((zone) => zone.title),
             opening: lists.opening.map((zone) => zone.title),

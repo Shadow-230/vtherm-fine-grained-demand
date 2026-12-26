@@ -19,6 +19,7 @@
         "held": "Strefy wciąż trochę proszą o ciepło",
         "power": "Otwarte strefy razem odbiorą dość ciepła",
         "no_requests": "Żadna strefa nie prosi o ciepło",
+        "all_off": "Wszystkie strefy są wyłączone",
         "too_little": "To, o co proszą strefy, to za mało, by uruchomić kocioł",
         "none_readable_asks": "Żadna ze stref, które da się odczytać, nie prosi o ciepło",
         "no_opening": "Strefy proszą o ciepło, ale żadna, która może wzywać kocioł, nie jest otwarta albo jest otwarta zbyt krótko",
@@ -72,11 +73,9 @@
         "opening_unknown": "Nie liczą się, bo nie wiadomo, czy są otwarte",
         "joining": "Proszą, ale teraz nie mogą same wzywać kotła",
         "unreadable": "Nie da się odczytać",
-        "not_checked": "Strefy teraz niesprawdzone",
-        "power_only": "Liczy się moc jej ogrzewania",
-        "below": "{lack} poniżej",
-        "at_setpoint": "nastawa osiągnięta"
-      }
+        "not_checked": "Strefy teraz niesprawdzone"
+      },
+      "more": "Więcej na stronie „Podgląd”"
     },
     "zone": {
       "title": "Fine-Grained Demand: czy ta strefa prosi o ciepło?",

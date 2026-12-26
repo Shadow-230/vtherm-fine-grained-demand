@@ -62,6 +62,7 @@ const MIN_WIDTH = 240;
 const DEFAULT_WIDTH = 640;
 const VOTES_HEIGHT = 170;
 const VOTES_HEIGHT_NARROW = 140;
+const VOTES_HEIGHT_COMPACT = 110;
 const POWER_HEIGHT = 84;
 const BAR_HEIGHT = 36;
 /** A bar's own place in its row: its top, its bottom, and the top of one of half the height. */
@@ -208,7 +209,7 @@ const STYLES = css`
   }
   .halo {
     stroke: var(--fgd-ground);
-    stroke-width: 6;
+    stroke-width: 4;
     fill: none;
     opacity: 0.85;
   }
@@ -274,20 +275,21 @@ const STYLES = css`
     margin: 0 0 6px;
   }
   .ranges button {
-    min-width: 56px;
     min-height: 36px;
-    padding: 4px 12px;
-    border: 1px solid var(--divider-color, #cccccc);
-    border-radius: 18px;
-    background: none;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--secondary-background-color, rgba(0, 0, 0, 0.06));
     color: var(--primary-text-color);
     font: inherit;
     font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
     cursor: pointer;
   }
   .ranges button[aria-pressed="true"] {
-    border: 2px solid var(--primary-color);
-    font-weight: 600;
+    background: var(--primary-color);
+    color: var(--text-primary-color, #ffffff);
   }
   .ranges button:focus-visible {
     outline: 2px solid var(--primary-color);
@@ -395,6 +397,7 @@ export class HistoryChart extends LitElement {
     language: { attribute: false },
     narrow: { attribute: false },
     failed: { attribute: false },
+    compact: { attribute: false },
     width: { state: true },
     cursor: { state: true },
     range: { state: true },
@@ -408,6 +411,9 @@ export class HistoryChart extends LitElement {
   private declare width: number;
   /** The moment the reader put the cursor on (UTC seconds), or `null`. */
   private declare cursor: number | null;
+  /** Only the votes, the call and the time axis, over the hours shown first: a picture for a widget, with
+   * nothing to choose. */
+  declare compact: boolean;
   /** The hours on show. */
   private declare range: number;
   /** The whole record: the words of a moment read it. */
@@ -428,6 +434,7 @@ export class HistoryChart extends LitElement {
     this.language = "en";
     this.narrow = false;
     this.failed = false;
+    this.compact = false;
     this.width = DEFAULT_WIDTH;
     this.cursor = null;
     this.range = FIRST_RANGE;
@@ -545,7 +552,7 @@ export class HistoryChart extends LitElement {
 
   /** The votes, the two limits as they were, and who decided. */
   private votesChart(model: HistoryModel, t: ReturnType<typeof translate>): TemplateResult {
-    const height = this.narrow ? VOTES_HEIGHT_NARROW : VOTES_HEIGHT;
+    const height = this.compact ? VOTES_HEIGHT_COMPACT : this.narrow ? VOTES_HEIGHT_NARROW : VOTES_HEIGHT;
     const top = PLOT_TOP;
     const bottom = height - PLOT_BOTTOM;
     // What does not depend on the cursor is drawn once per record, width, layout and language.
@@ -750,7 +757,7 @@ export class HistoryChart extends LitElement {
 
   /** What the drawing depends on: a change in any of them redraws it whole, a move of the cursor does not. */
   private sync(model: HistoryModel): void {
-    const key = [model, this.width, this.narrow, this.language];
+    const key = [model, this.width, this.narrow, this.language, this.compact];
     if (key.length !== this.cacheKey.length || key.some((part, at) => part !== this.cacheKey[at])) {
       this.cacheKey = key;
       this.drawings.clear();
@@ -795,6 +802,18 @@ export class HistoryChart extends LitElement {
     const row = (id: string, spans: () => readonly Span<string>[], label: string, state: string, summary: () => string) =>
       html`<div class="row-label"><span>${label}</span><span class="row-state">${when}: ${state}</span></div>
         ${this.bar(id, spans, model, () => `${label}: ${summary()}`)}`;
+    const call = () =>
+      row(
+        `fgd${this.uid}-call`,
+        () => reducedCall(model.call, model.from, model.to, reduced),
+        t("dashboard.chart.call_row"),
+        callWords(spanAt(model.call, at)?.kind ?? "nodata", t),
+        () => summaryOf<CallKind>(model.call, (kind) => callWords(kind, t), t, this.language),
+      );
+    if (this.compact) {
+      return html`<h4 class="title">${t("dashboard.chart.votes_title")}</h4>
+        ${this.votesChart(model, t)} ${call()} ${this.axis(model, edge)}`;
+    }
     const young = model.from > model.to - this.range * 3600 + 60;
     return html`
       ${this.ranges(t)}
@@ -825,13 +844,7 @@ export class HistoryChart extends LitElement {
             () => summaryOf<ZoneKind>(zone.spans, (kind) => zoneWords(kind, t), t, this.language),
           ),
         )}
-        ${row(
-          `fgd${this.uid}-call`,
-          () => reducedCall(model.call, model.from, model.to, reduced),
-          t("dashboard.chart.call_row"),
-          callWords(spanAt(model.call, at)?.kind ?? "nodata", t),
-          () => summaryOf<CallKind>(model.call, (kind) => callWords(kind, t), t, this.language),
-        )}
+        ${call()}
         ${this.axis(model, edge)} ${this.powerChart(model, t)}
       </div>
       ${this.readout(whole, t)} ${this.legend(t)}
