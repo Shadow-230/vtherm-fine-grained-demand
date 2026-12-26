@@ -244,6 +244,7 @@
       "save_failed": "The settings could not be saved. Nothing was marked as saved; try again.",
       "reread_failed": "The settings could not be read again. What you see is as it was.",
       "not_a_number": "This is not a number. Write digits, with a comma or a point for the decimals.",
+      "ambiguous": "Write this without a thousands mark: 1500, or 1.5",
       "empty": "Enter a value.",
       "optional": "optional",
       "read_only": "This setting cannot be changed here.",

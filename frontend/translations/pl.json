@@ -244,6 +244,7 @@
       "save_failed": "Nie udało się zapisać ustawień. Nic nie jest oznaczone jako zapisane; spróbuj jeszcze raz.",
       "reread_failed": "Nie udało się odczytać ustawień jeszcze raz. Widzisz je tak, jak były.",
       "not_a_number": "To nie jest liczba. Wpisz cyfry, ułamek po przecinku lub kropce.",
+      "ambiguous": "Wpisz bez znaku tysięcy: 1500 albo 1,5",
       "empty": "Wpisz wartość.",
       "optional": "opcjonalne",
       "read_only": "Tego ustawienia nie można tu zmienić.",

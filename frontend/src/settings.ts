@@ -9,7 +9,9 @@
 // Safe by what it does not do:
 // - a text of the answer is drawn as text, never as HTML (only `**bold**` becomes an element);
 // - the only things that read again are the person's own acts (the switch of the level, "try
-//   again", a refused save); nothing reads on a timer, so nothing typed is overwritten unasked;
+//   again", a save the plugin answered "changed" to) and a change of the language, the texts being
+//   the server's; a refused save reads nothing; nothing reads on a timer, so nothing typed is
+//   overwritten unasked;
 // - what was typed and cannot stay (the settings changed elsewhere, a hidden setting) is listed;
 // - one save at a time; a card saves the whole page it belongs to; restoring the defaults asks
 //   first; the answer of a save marks nothing as saved unless the plugin said it saved.
@@ -219,20 +221,26 @@ export function unitOf(field: Field): string {
 
 // ------------------------------------------------------------------------------------------ numbers
 
-export type Parsed = { kind: "value"; value: number } | { kind: "empty" } | { kind: "invalid" };
+export type Parsed = { kind: "value"; value: number } | { kind: "empty" } | { kind: "invalid" } | { kind: "ambiguous" };
 
-/** One sign, digits, at most one comma or point with digits after it. Nothing else: no thousands
- * marks (so "1,000" is one, never a thousand), no exponent, no words. */
-const NUMBER = /^([+-])?(\d+(?:[.,]\d+)?|[.,]\d+)$/;
+/** One sign, digits, at most one comma, point or Arabic decimal mark with digits after it. Nothing
+ * else: no thousands marks, no exponent, no words. */
+const NUMBER = /^([+-])?(\d+(?:[.,٫]\d+)?|[.,٫]\d+)$/;
 
-/** A typed number: the comma or the point as the decimal mark, an ordinary or true minus sign, spaces
- * around it ignored. Anything that is not exactly one number is `invalid` and never sent. */
+/** A whole part other than 0, one mark, exactly three digits: "1,500" may be fifteen hundred or one and
+ * a half, so it is refused, never guessed ("0,125", "1,50" and "1,5000" are plain decimals). */
+const AMBIGUOUS = /^[+-]?\d*[1-9]\d*[.,٫]\d{3}$/;
+
+/** A typed number: the comma, the point or the Arabic decimal mark as the decimal mark, an ordinary or
+ * true minus sign, spaces around it ignored. Anything that is not exactly one number is `invalid`,
+ * and one that can be read two ways is `ambiguous`; neither is ever sent. */
 export function parseNumber(text: string): Parsed {
   const trimmed = text.replace(/−/g, "-").trim();
   if (trimmed === "") return { kind: "empty" };
   const found = NUMBER.exec(trimmed);
   if (found === null) return { kind: "invalid" };
-  const value = Number(`${found[1] ?? ""}${(found[2] ?? "").replace(",", ".")}`);
+  if (AMBIGUOUS.test(trimmed)) return { kind: "ambiguous" };
+  const value = Number(`${found[1] ?? ""}${(found[2] ?? "").replace(/[,٫]/, ".")}`);
   if (!Number.isFinite(value)) return { kind: "invalid" };
   return { kind: "value", value: value === 0 ? 0 : value };
 }
@@ -306,7 +314,8 @@ export function sameDraft(field: Field, a: DraftValue | undefined, b: DraftValue
     const left = parseNumber(a);
     const right = parseNumber(b);
     if (left.kind === "value" && right.kind === "value") return left.value === right.value;
-    if (left.kind === "invalid" || right.kind === "invalid") return a.trim() === b.trim();
+    const unread = (one: Parsed): boolean => one.kind === "invalid" || one.kind === "ambiguous";
+    if (unread(left) || unread(right)) return a.trim() === b.trim();
     return left.kind === right.kind;
   }
   if (Array.isArray(a) && Array.isArray(b)) {
@@ -316,16 +325,19 @@ export function sameDraft(field: Field, a: DraftValue | undefined, b: DraftValue
   return a === b;
 }
 
+/** Why a draft cannot be sent. */
+export type Problem = "not_a_number" | "empty" | "ambiguous";
+
 /** The values of a page for the saving command, and the fields whose draft cannot be sent: a number
- * that is not one, or empty where a number is needed. A field this page cannot draw is not sent. The
+ * that is not one or can be read two ways, or empty where a number is needed. A field this page cannot draw is not sent. The
  * level field carries the level the page shows. */
 export function valuesOf(
   page: Page,
   draft: Readonly<Record<string, DraftValue>>,
   level: string,
-): { values: Record<string, unknown>; problems: Record<string, "not_a_number" | "empty"> } {
+): { values: Record<string, unknown>; problems: Record<string, Problem> } {
   const values: Record<string, unknown> = {};
-  const problems: Record<string, "not_a_number" | "empty"> = {};
+  const problems: Record<string, Problem> = {};
   for (const field of fieldsOf(page)) {
     const kind = kindOf(field);
     if (kind === "unsupported") continue;
@@ -343,7 +355,7 @@ export function valuesOf(
       const parsed = parseNumber(typeof value === "string" ? value : "");
       if (parsed.kind === "value") values[field.key] = parsed.value;
       else if (parsed.kind === "empty" && field.optional) values[field.key] = null;
-      else problems[field.key] = parsed.kind === "invalid" ? "not_a_number" : "empty";
+      else problems[field.key] = parsed.kind === "invalid" ? "not_a_number" : parsed.kind === "ambiguous" ? "ambiguous" : "empty";
     }
   }
   return { values, problems };
@@ -357,6 +369,17 @@ export function offeredOf(page: Page): string[] {
     if (kindOf(field) === "multiple") for (const choice of choicesOf(field)) offered.add(choice.value);
   }
   return [...offered];
+}
+
+/** The key of the zone ticks the plugin's `zones` page carries (the plugin's `alone` field: the
+ * thermostats that may call the boiler alone). */
+export const ALONE_KEY = "alone";
+
+/** Whether a save carries `offered`: where there is something offered, and always on a page that has
+ * the `alone` field, so that the plugin can tell "none offered" from "the page does not say" and a
+ * save never changes ticks the person could not see. */
+export function sendsOffered(page: Page, offered: readonly string[]): boolean {
+  return offered.length > 0 || fieldsOf(page).some((field) => field.key === ALONE_KEY);
 }
 
 /** The fields of a view whose draft is not what it was read as (the level is judged apart). */
@@ -375,22 +398,33 @@ export function typedOf(view: SettingsView, drafts: Drafts, baseline: Drafts): T
 }
 
 /** The drafts of a new answer with what was typed laid over them. A typed value whose field is not in
- * the answer (a hidden setting), or is no longer of that kind, is parked, never dropped. */
+ * the answer (a hidden setting), or is no longer of that kind, is parked, never dropped. When the
+ * view's unit is not the one before (`unitBefore`, the unit of the view replaced), a typed number
+ * written in that unit (its field's unit is the view's, so no unit is named here) is no longer
+ * meant: it is not carried into the other unit and not parked (a parked value is carried again at the
+ * next read) but listed in `lost`. */
 export function carryOver(
   view: SettingsView,
   typed: readonly Typed[],
   language: string,
-): { baseline: Drafts; drafts: Drafts; parked: Typed[] } {
+  unitBefore?: string,
+): { baseline: Drafts; drafts: Drafts; parked: Typed[]; lost: Typed[] } {
   const baseline = draftsOf(view, language);
   const drafts: Drafts = Object.fromEntries(Object.entries(baseline).map(([id, mine]) => [id, { ...mine }]));
   const parked: Typed[] = [];
+  const lost: Typed[] = [];
+  const unitChanged = unitBefore !== undefined && unitBefore !== view.unit;
   for (const item of typed) {
+    if (unitChanged && kindOf(item.field) === "number" && unitOf(item.field) === unitBefore) {
+      lost.push(item);
+      continue;
+    }
     const field = view.pages.find((page) => page.id === item.page)?.sections.flatMap((s) => s.fields).find((f) => f.key === item.field.key);
     const mine = drafts[item.page];
     if (field !== undefined && mine !== undefined && field.key in mine && fits(field, item.value)) mine[field.key] = item.value;
     else parked.push(item);
   }
-  return { baseline, drafts, parked };
+  return { baseline, drafts, parked, lost };
 }
 
 /** Whether a page has something typed, or (the page with the level) a level not saved yet. */
@@ -720,6 +754,8 @@ export class SettingsPage extends LitElement {
   private turn = 0;
   /** Counted up at every disconnection: an answer that arrives after it is dropped. */
   private generation = 0;
+  /** The language changed while a read was out: one more read follows it. */
+  private again = false;
   private listening = false;
   private readonly onLeave = (event: BeforeUnloadEvent): void => {
     event.preventDefault();
@@ -752,7 +788,9 @@ export class SettingsPage extends LitElement {
     const before = this.langNow();
     this.current = hass;
     if (this.langNow() !== before) {
-      if (this.view !== undefined) void this.reread(this.level);
+      // A read already out answers in the old language: one more follows it, never dropped.
+      if (this.reading) this.again = true;
+      else if (this.view !== undefined) void this.reread(this.level);
       this.requestUpdate();
     }
     void this.begin();
@@ -775,6 +813,7 @@ export class SettingsPage extends LitElement {
     this.generation += 1;
     this.turn += 1;
     this.reading = false;
+    this.again = false;
     this.saving = undefined;
     this.listen(false);
   }
@@ -829,7 +868,11 @@ export class SettingsPage extends LitElement {
 
   /** Take an answer as the new view, laying `typed` over it. */
   private adopt(view: SettingsView, typed: readonly Typed[]): void {
-    const carried = carryOver(view, typed, this.langNow());
+    const carried = carryOver(view, typed, this.langNow(), this.view?.unit);
+    if (carried.lost.length > 0) {
+      const t = this.t();
+      this.banner = { kind: "warning", text: t("dashboard.settings.lost"), list: carried.lost.map((item) => typedLine(item, t)) };
+    }
     this.view = view;
     this.level = view.level;
     this.baseline = carried.baseline;
@@ -847,18 +890,24 @@ export class SettingsPage extends LitElement {
     const turn = this.turn;
     this.reading = true;
     const typed = keep ? this.typed() : [];
+    let read = false;
     try {
       const view = await this.fetchView(level);
       if (generation !== this.generation || turn !== this.turn) return false;
       this.adopt(view, typed);
       this.reading = false;
-      return true;
+      read = true;
     } catch (error) {
       if (generation !== this.generation || turn !== this.turn) return false;
       this.reading = false;
       this.failedRead(error);
-      return false;
     }
+    if (this.again) {
+      // The language changed while this read was out: its texts are in the old one, so read once more.
+      this.again = false;
+      await this.reread(this.view === undefined ? undefined : this.level);
+    }
+    return read;
   }
 
   /** A read that failed: the plugin not running or the person not an administrator replaces the page;
@@ -938,7 +987,16 @@ export class SettingsPage extends LitElement {
     const { values, problems } = valuesOf(page, this.drafts[page.id] ?? {}, this.level);
     if (Object.keys(problems).length > 0) {
       const fields = Object.fromEntries(
-        Object.entries(problems).map(([key, problem]) => [key, t(problem === "empty" ? "dashboard.settings.empty" : "dashboard.settings.not_a_number")]),
+        Object.entries(problems).map(([key, problem]) => [
+          key,
+          t(
+            problem === "empty"
+              ? "dashboard.settings.empty"
+              : problem === "ambiguous"
+                ? "dashboard.settings.ambiguous"
+                : "dashboard.settings.not_a_number",
+          ),
+        ]),
       );
       this.errors = { ...this.errors, [page.id]: { top: [t("dashboard.settings.page_refused")], fields } };
       this.notes = without(this.notes, page.id);
@@ -967,7 +1025,7 @@ export class SettingsPage extends LitElement {
           level: this.level,
           page: page.id,
           values,
-          ...(offered.length > 0 ? { offered } : {}),
+          ...(sendsOffered(page, offered) ? { offered } : {}),
         }),
       );
     } catch (error) {
@@ -1214,20 +1272,22 @@ export class SettingsPage extends LitElement {
         : nothing}
       ${changed ? html`<p class="unsaved">${t("dashboard.settings.unsaved")}</p>` : nothing}
       ${note === undefined ? nothing : this.noteView(note)}
-      <div class="actions">
-        <button type="button" data-action="undo" ?disabled=${this.busy() || !changed} @click=${() => this.undo(page)}>
-          ${t("dashboard.settings.undo")}
-        </button>
-        <button
-          type="button"
-          class="primary"
-          data-action="save"
-          ?disabled=${this.busy() || this.confirming === page.id}
-          @click=${() => void this.save(page)}
-        >
-          ${saving ? t("dashboard.settings.saving") : t("dashboard.settings.save")}
-        </button>
-      </div>
+      ${fieldsOf(page).length === 0
+        ? nothing
+        : html`<div class="actions">
+            <button type="button" data-action="undo" ?disabled=${this.busy() || !changed} @click=${() => this.undo(page)}>
+              ${t("dashboard.settings.undo")}
+            </button>
+            <button
+              type="button"
+              class="primary"
+              data-action="save"
+              ?disabled=${this.busy() || this.confirming === page.id}
+              @click=${() => void this.save(page)}
+            >
+              ${saving ? t("dashboard.settings.saving") : t("dashboard.settings.save")}
+            </button>
+          </div>`}
     </section>`;
   }
 
