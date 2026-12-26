@@ -2,8 +2,9 @@
 
 Written from plan-0.1-i.md §3, §5.1, §6 and §12.5, not from the code. A zone ``level2_shortfall_k``
 (2.0 K) or more below its setpoint for ``level_s`` (120 s) asks fully whatever its demand, without
-the bounded wait (``wait_s`` 600 s); the reason is ``VERY_COLD``. It is released as the wait is
-(under ``wait_off_k`` for ``persist_s``), never at the grade's own release. The limits on the
+the bounded wait (``wait_s``, 600 s in these cases); the reason is ``VERY_COLD``. It is released as
+the wait is (once the zone has reached its setpoint, ``reached_k``, for ``persist_s``: plan J's
+part M), never at the grade's own release. The limits on the
 shortfall take a tolerance of 1e-6 K, so that a temperature pair that rounds just under the limit
 still counts. Times are seconds, a reading every 30 s unless a case says otherwise; the target is
 21.0 °C unless a case says otherwise. The cases at pinned values (``P``) are in ``test_zone.py``.
@@ -34,9 +35,10 @@ from custom_components.vtherm_fine_grained_demand.core.zone import (
     step_zone,
 )
 
-D = ZoneParams()
-"""The plugin's defaults: wait 0.3 K / 0.15 K for 600 s, grade 2 at 2.0 K for 120 s, persistence
-120 s."""
+D = replace(ZoneParams(), wait_s=600.0, reached_k=0.05)
+"""The plugin's defaults, with the two values these cases' arithmetic stands on written out (the
+wait 600 s, the shared end 0.05 K; the defaults themselves are pinned in ``test_params.py`` and
+may move after a simulation): wait from 0.3 K, grade 2 at 2.0 K for 120 s, persistence 120 s."""
 
 
 def reading(**changes: Any) -> ZoneInput:
@@ -248,35 +250,51 @@ def test_a_wait_on_of_two_kelvin_leaves_nothing_to_wait_for() -> None:
 # -- after the call: the wait's release, not the grade's --------------------------------------
 
 
-def test_after_the_call_it_goes_on_to_1_9_and_0_16_kelvin_and_ends_120_seconds_under_0_14() -> None:
+def test_after_the_call_it_goes_on_to_1_9_and_0_06_kelvin_and_ends_120_seconds_under_0_05() -> None:
+    """Plan M: the request goes on to the setpoint, not to where the old stop was (0.15 K)."""
+
     def current(t: float) -> float:
         if t < 150.0:
             return 18.5  # 2.5 K: asks from 120 s
         if t < 300.0:
             return 19.1  # 1.9 K
         if t < 480.0:
-            return 20.84  # 0.16 K: above the wait's release of 0.15 K
-        return 20.86  # 0.14 K: released after 120 s
+            return 20.94  # 0.06 K: above the shared end of 0.05 K: not reached
+        return 20.96  # 0.04 K: reached, released after 120 s
 
     results = run(series(720, lambda t: reading(current=current(t))))
     for now in range(120, 570, 30):
         assert ask(at(results, 30.0, float(now))) == (1.0, Reason.VERY_COLD), now
-    assert ask(at(results, 30.0, 570.0)) == (1.0, Reason.VERY_COLD)  # 90 s under 0.15 K
+    assert ask(at(results, 30.0, 570.0)) == (1.0, Reason.VERY_COLD)  # 90 s under 0.05 K
     assert ask(at(results, 30.0, 600.0)) == (0.0, Reason.NONE)  # 120 s: ended
     assert at(results, 30.0, 600.0).state.very_cold is False
     assert ask(at(results, 30.0, 720.0)) == (0.0, Reason.NONE)
 
 
-def test_a_wait_off_near_two_kelvin_does_not_ask_again_at_1_8_kelvin_after_its_release() -> None:
-    """``wait_on_k`` 2.0 with ``wait_off_k`` 1.95: once released, 1.8 K must stay quiet: the
-    request follows the shortfall now, never the grade kept down to 1.7 K."""
-    params = replace(D, wait_on_k=2.0, wait_off_k=1.95, partial_shortfall=False)
-    results = run(series(1500, lambda t: reading(current=18.5 if t < 150.0 else 19.2)), params)
+def test_a_wait_on_near_two_kelvin_does_not_ask_again_at_1_8_kelvin_after_its_release() -> None:
+    """``wait_on_k`` 2.0: once released at the setpoint, 1.8 K must stay quiet: the request
+    follows the shortfall now, never the grade kept down to 1.7 K."""
+    params = replace(D, wait_on_k=2.0, partial_shortfall=False)
+
+    def current(t: float) -> float:
+        return 18.5 if t < 150.0 else 20.99 if t < 600.0 else 19.2
+
+    results = run(series(1500, lambda t: reading(current=current(t))), params)
     assert ask(at(results, 30.0, 120.0)) == (1.0, Reason.VERY_COLD)
-    # 1.8 K is under 1.95 K from 150 s: released 120 s later, at 270 s
+    # at its setpoint from 150 s: released 120 s later, at 270 s
     assert ask(at(results, 30.0, 240.0)) == (1.0, Reason.VERY_COLD)
     assert all(r.request == 0.0 for r in results[9:])
     assert all(r.state.very_cold is False for r in results[9:])
+
+
+def test_a_very_cold_zone_warmed_to_1_8_kelvin_goes_on_asking_it_has_not_reached_its_setpoint() -> (
+    None
+):
+    """Plan M, the other side: the zone driven from 2.5 K to 1.8 K short and no further is still
+    short of its setpoint, so its request goes on (it used to be released near the wait's stop)."""
+    params = replace(D, wait_on_k=2.0, partial_shortfall=False)
+    results = run(series(1500, lambda t: reading(current=18.5 if t < 150.0 else 19.2)), params)
+    assert all(r.request == 1.0 for r in results[4:])
 
 
 # -- with the house: weight and call level ----------------------------------------------------
@@ -333,9 +351,9 @@ def test_one_hundredth_under_the_limits_is_not_the_limit() -> None:
 
 
 def test_start_and_release_do_not_overlap_when_the_limits_are_closer_than_the_tolerance() -> None:
-    """``wait_on_k`` 0.3 and ``wait_off_k`` 0.2999995: a shortfall of 0.2999992 starts the wait
+    """``wait_on_k`` 0.3 and ``reached_k`` 0.2999995: a shortfall of 0.2999992 starts the wait
     (the tolerance) and must not release it at the same time (no flicker)."""
-    params = replace(D, wait_off_k=0.2999995, partial_shortfall=False)
+    params = replace(D, reached_k=0.2999995, partial_on_k=0.6, partial_shortfall=False)
     results = cold(20.7000008, 1500, params)
     assert ask(at(results, 30.0, 570.0)) == (0.0, Reason.NONE)
     assert all(
@@ -344,10 +362,22 @@ def test_start_and_release_do_not_overlap_when_the_limits_are_closer_than_the_to
 
 
 def test_equal_limits_of_the_wait_are_refused_so_they_never_overlap() -> None:
-    params = replace(D, wait_off_k=0.3)
+    params = replace(D, reached_k=0.3, partial_on_k=0.6)
     result = cold(19.0, 150, params)[-1]
     assert result.request == 0.0
     assert result.blocked is not None
+
+
+@pytest.mark.parametrize("partial_shortfall", [True, False])
+def test_the_shared_end_not_under_the_partial_start_is_refused_even_with_the_rule_off(
+    partial_shortfall: bool,
+) -> None:
+    """The coder's choice, from the plan's pairs: ``reached_k`` under ``partial_on_k`` always, as
+    the check does not look at the flag. Nothing is asked of a zone with such settings."""
+    params = replace(D, reached_k=0.25, partial_on_k=0.25, partial_shortfall=partial_shortfall)
+    results = cold(19.0, 300, params)
+    assert all(r.request == 0.0 for r in results)
+    assert all(r.blocked is not None for r in results)
 
 
 # -- negative: input that is wrong, missing, stale or mixed up -------------------------------------
