@@ -400,7 +400,7 @@ export class HistoryChart extends LitElement {
     compact: { attribute: false },
     width: { state: true },
     cursor: { state: true },
-    range: { state: true },
+    hours: { attribute: false },
   };
 
   declare history: HistoryView | null;
@@ -414,8 +414,10 @@ export class HistoryChart extends LitElement {
   /** Only the votes, the call and the time axis, over the hours shown first: a picture for a widget, with
    * nothing to choose. */
   declare compact: boolean;
-  /** The hours on show. */
-  private declare range: number;
+  /** The hours on show: 1, 6 or 24, and 6 where not given. It is where the chart opens (the card's
+   * setting), and the reader's own choice with the buttons writes it too. A value that is none of
+   * those is read as 6. */
+  declare hours: number;
   /** The whole record: the words of a moment read it. */
   private whole: HistoryModel | null = null;
   /** The part of it on show: what is drawn. */
@@ -437,7 +439,12 @@ export class HistoryChart extends LitElement {
     this.compact = false;
     this.width = DEFAULT_WIDTH;
     this.cursor = null;
-    this.range = FIRST_RANGE;
+    this.hours = FIRST_RANGE;
+  }
+
+  /** The hours on show: `hours` where it is one of the choices, else the first. */
+  private get range(): number {
+    return RANGES.includes(this.hours) ? this.hours : FIRST_RANGE;
   }
 
   connectedCallback(): void {
@@ -465,7 +472,7 @@ export class HistoryChart extends LitElement {
       this.modelFor = this.history;
       this.whole = this.history === null ? null : modelOf(this.history);
     }
-    if (anew || changed.has("range")) this.model = this.whole === null ? null : windowOf(this.whole, this.range);
+    if (anew || changed.has("hours")) this.model = this.whole === null ? null : windowOf(this.whole, this.range);
     // A moment that is no longer on show has no cursor.
     if (this.cursor !== null && this.model !== null && this.cursor < this.model.from) this.cursor = null;
   }
@@ -777,7 +784,7 @@ export class HistoryChart extends LitElement {
     return html`<div class="ranges" role="group" aria-label=${t("dashboard.chart.range")}>
       ${RANGES.map(
         (hours) =>
-          html`<button type="button" aria-pressed=${this.range === hours ? "true" : "false"} @click=${() => (this.range = hours)}>
+          html`<button type="button" aria-pressed=${this.range === hours ? "true" : "false"} @click=${() => (this.hours = hours)}>
             ${t("dashboard.chart.duration.hours", { h: formatted(hours, this.language, 0) })}
           </button>`,
       )}

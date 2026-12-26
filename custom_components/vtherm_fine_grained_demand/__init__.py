@@ -92,8 +92,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
         _LOGGER.warning(
             "The plugin's widgets in the VTherm Dashboard could not be set up", exc_info=True
         )
-    # So does the record of the last 24 hours for their chart; it is written at the unload, after
-    # the runtime has stopped.
+    # The cards for the user's own dashboards likewise: on their own, with no need of the dashboard
+    # above, and the one failing leaves the other as it is.
+    try:
+        from .cards import CardsModule
+        from .const import DOMAIN
+
+        cards = CardsModule(hass)
+        entry.async_on_unload(cards.stop)
+        entry.async_create_background_task(hass, cards.async_start(), f"{DOMAIN} cards")
+    except Exception:
+        _LOGGER.warning("The plugin's cards could not be set up", exc_info=True)
+    # The record of the last 24 hours for their chart comes the same way; it is written at the
+    # unload, after the runtime has stopped.
     try:
         from .history import HISTORY_KEY, HistoryRecorder
 
