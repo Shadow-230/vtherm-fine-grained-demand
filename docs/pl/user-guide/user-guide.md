@@ -322,6 +322,46 @@ Kafelki **zastępują** trzy kafelki kotła z VT (kocioł, moc kotła i kafelek 
 dopóki wtyczka jest skonfigurowana. Gdy decydują progi VT, kafelek domu mówi o tym i je podaje.
 Kafelki VT wracają, gdy wtyczka zostanie usunięta, a strona załadowana na nowo.
 
+### 4.6 Karty na własnym dashboardzie
+
+Wtyczka daje też trzy karty na dowolny Twój dashboard w Home Assistant. Nie potrzebują VTherm
+Dashboard. Tylko pokazują i widzi je każdy użytkownik.
+
+| Karta | Co pokazuje | Jej ustawienia |
+|---|---|---|
+| Fine-Grained Demand: kocioł | czy wtyczka prosi o ciepło i dlaczego, wskaźnik głosów, nazwy stref, które się liczą, otwarte naprawy wtyczki | tytuł |
+| Fine-Grained Demand: wykres | głosy, każda strefa i wezwanie kotła przez wtyczkę, jak na stronie „Podgląd” | tytuł; „Ile ostatnich godzin pokazać po otwarciu”: 1, 6 (domyślnie) lub 24 |
+| Fine-Grained Demand: strefy | czy każda strefa prosi i dlaczego, jej temperatura i nastawa | tytuł; „Ukryj wyłączone strefy”, domyślnie nie |
+
+**Jak dodać kartę:**
+
+1. Po instalacji lub aktualizacji wtyczki odśwież raz stronę w przeglądarce.
+2. Otwórz swój dashboard do edycji i dodaj kartę. Wyszukaj na liście „Fine-Grained Demand”.
+3. Ustaw ją w edytorze wizualnym. Pusty tytuł znaczy zwykły tytuł karty. Na wykresie godziny i tak
+   możesz zmienić w każdej chwili.
+
+W YAML ustawienia to `title`, `hours` i `hide_off`:
+
+```yaml
+type: custom:vtherm-fine-grained-demand-chart-card
+title: Kocioł dzisiaj
+hours: 24
+```
+
+```yaml
+type: custom:vtherm-fine-grained-demand-zones-card
+hide_off: true
+```
+
+Karta kotła to `custom:vtherm-fine-grained-demand-boiler-card`.
+
+- Gdy ukrywasz wyłączone strefy, a wyłączone są wszystkie, karta pisze „Żadna strefa nie jest
+  włączona”.
+- Na karcie kotła odnośnik do Napraw mają tylko administratorzy.
+- Gdy wtyczka jest wyłączona, strona, która była już otwarta, pisze „Wtyczka nie działa”. Po odświeżeniu
+  Home Assistant nie zna tych kart i w ich miejscu pokazuje błąd. Wracają, gdy wtyczka działa, a strona
+  zostanie odświeżona.
+
 <a id="link-with-vt"></a>
 
 ## 5. Połączenie z Versatile Thermostat
@@ -624,7 +664,7 @@ VT: czujnik mówiłby „brak ciepła” przy ciepłych grzejnikach, a SmartPI �
 - Przełącznik strefy jest oceniany **1 s** po przestawieniu, razem z innymi przestawionymi w tym
   czasie.
 - Każda encja jest zapisywana po każdym sprawdzeniu. To, co wtyczka pokazuje w VTherm
-  Dashboard, odświeża się co **30 s**, a jego wykres 24 godzin co **5 minut**.
+  Dashboard i na jej kartach, odświeża się co **30 s**, a wykres co **5 minut**.
 - „Brak ciepła z kotła” nie czeka na sprawdzenie: od razu idzie za poleceniem VT i za pompą. SmartPI
   czyta go raz w każdym swoim cyklu.
 - Odpowiedź jest ważna **2 minuty**. Bez nowszej decydują progi VT ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
@@ -805,6 +845,8 @@ entities:
   go uruchamiać.
 - **Wtyczka nie wymienia strefy.** Zaznacz kocioł centralny w tym termostacie, w VT.
 - **Moc nigdy nie uruchamia kotła.** Wpisz moc stref w VT ([1](#1-wymagania)).
+- **Karty nie ma na liście albo pokazuje błąd.** Odśwież stronę w przeglądarce. Gdy to nie pomoże, sprawdź,
+  czy wtyczka jest włączona ([4.6](#46-karty-na-własnym-dashboardzie)).
 - **Jest otwarta naprawa.** Co znaczy każda i co zrobić, mówi rozdział [Naprawy](#7-naprawy).
 - **Dziennik.** Szczegółowe zapisy:
 
@@ -836,7 +878,7 @@ która utrzymuje wtyczkę, dopasować je do diagnostyki samego VT.
   Encję można przemianować ręcznie.
 - Wiersze menu, które wtyczka sama generuje (lista sprawdzeń i to, co jeszcze do zatwierdzenia),
   idą za językiem systemowym Home Assistanta, nie Twoim.
-- Wykres w dashboardzie zaczyna się pusty, a awaria albo zanik prądu zostawia w nim przerwę.
+- Wykres zaczyna się pusty, a awaria albo zanik prądu zostawia w nim przerwę.
 - Każde przeładowanie wtyczki zaczyna od nowa czas oczekiwania napraw.
 - „Brak ciepła z kotła” idzie za ostatnim poleceniem VT, nie za kotłem. Nie widzi kotła zablokowanego przez
   awarię, kotła, który nie słucha, ani kotła, który grzeje wodę użytkową. Polecenie, którego VT nie zdołał

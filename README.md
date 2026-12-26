@@ -101,6 +101,8 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
   VT's safety mode, asks for nothing.
 - **In the VTherm Dashboard,** if you use it: a tile for the house, one for all zones and one on each
   thermostat, and a tab with the votes and a chart of the last 24 hours.
+- **On your own Home Assistant dashboards:** three cards, the boiler, the chart and the zones, from Home
+  Assistant's list of cards. They do not need the VTherm Dashboard.
 - **Repairs in plain words** for what needs you: VT's central boiler without commands, both its
   thresholds off, a zone that cannot be read, one that keeps asking for heat, one that never opens
   for long enough.
@@ -118,11 +120,11 @@ sends the commands to the boiler.
 
 <img src="docs/images/how-en.svg" alt="The zones, the plugin, Versatile Thermostat's central boiler and the boiler" width="100%">
 
-The pictures below are the plugin in the real VTherm Dashboard, with made-up zones.
+The pictures below show made-up zones: first the plugin in the real VTherm Dashboard, then its cards.
 
 **The house, on the dashboard's overview.** Whether heat is needed and why, a warning when VT does
-not follow the plugin, a gauge of the votes with the point where the boiler starts, a small chart of the last hours, and
-the names of the zones that count. A link opens the plugin's own page, "Overview".
+not follow the plugin, a gauge of the votes with the point where the boiler starts, a small chart of
+the last hours, and the names of the zones that count. A link opens the plugin's own page, "Overview".
 
 ![The tile for the house: heat needed, the gauge of the votes, a small chart of the last hours and the zones that count](docs/images/dashboard-house-en.png)
 
@@ -136,6 +138,11 @@ reason.
 would.
 
 <img src="docs/images/dashboard-zone-en.png" alt="The tile for one zone: it asks for heat, with its demand and how far it is below its setpoint" width="340">
+
+**Three cards for your own dashboard.** The boiler, the chart of the last hours and the zones. You add
+them from Home Assistant's list of cards and set them in its visual editor.
+
+![The three cards side by side: the boiler with the gauge of the votes, the chart of the last hours and the list of the zones](docs/images/cards-en.png)
 
 # Use cases
 
@@ -158,7 +165,7 @@ Everything a user needs is in the **user guide** — 🇬🇧 [User guide][guide
 | What you want to know | Where in the guide |
 |---|---|
 | [What you need][guide-prerequisites], [how to install][guide-install], [the first setup][guide-start] | 1–3 |
-| [How it works: when the boiler is called, the switch for each zone, slow valves, the dashboard][guide-how] | 4 |
+| [How it works: when the boiler is called, the switch for each zone, slow valves, the dashboard, the cards][guide-how] | 4 |
 | [The link with Versatile Thermostat][guide-link] | 5 |
 | [Safety: who decides when, and the fall-back][guide-safety] | 6 |
 | [What each repair means][guide-repairs] | 7 |
@@ -187,7 +194,7 @@ What changes, item by item: [CHANGELOG.md](CHANGELOG.md). Every release will be 
 
 | Release | Content |
 |---|---|
-| 0.1 The boiler call | the decision zone by zone through VT, the switch for each zone, the entities, the repairs, the dashboard tiles and tab |
+| 0.1 The boiler call | the decision zone by zone through VT, the switch for each zone, the entities, the repairs, the dashboard tiles and tab, the cards for your own dashboards |
 | Later, in an order set when planned | limits that adjust themselves, off by default; a notice when the boiler call changes too often |
 
 Targets are aims, not commitments.

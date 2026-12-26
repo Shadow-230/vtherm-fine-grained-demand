@@ -40,6 +40,7 @@ flowchart LR
     VT2 -- commands --> K[Boiler]
     R --> E[Entities, repairs, diagnostics]
     R --> D[Widgets and tab in the VTherm Dashboard]
+    R --> L[Cards on the user's own dashboards]
 ```
 
 Five principles hold the design together:
@@ -64,12 +65,12 @@ Five principles hold the design together:
 custom_components/vtherm_fine_grained_demand/   the integration (HA side)
 ├── core/                                        pure logic, no HA imports
 ├── translations/                                en.json (the source) and pl.json
-└── frontend/                                    the built dashboard module and its licenses
+└── frontend/                                    the built modules (dashboard, cards) and their licenses
 frontend/                                        its source (TypeScript, Lit, Vite)
-├── src/                                         the widgets, the tab's pages, the chart
-├── translations/                                the module's own texts
+├── src/                                         the widgets, the tab's pages, the chart, the cards
+├── translations/                                the modules' own texts
 ├── tests/                                       unit tests
-└── e2e/                                         the module in a real VTherm Dashboard, in a browser
+└── e2e/                                         the widgets in a real VTherm Dashboard and the cards, in a browser
 tests/                                           tests: core/, sim/, and the HA side
 sim/                                             the simulator of houses, boiler and VT's rule
 scripts/                                         helper scripts
@@ -180,14 +181,19 @@ whether VT follows: `active`, `waiting`, `unsupported`, `taken` or `not_configur
 Entities of a zone are added when VT's central boiler starts to count it and removed when it stops.
 Their registry entries stay, so the same entities come back.
 
-### The VTherm Dashboard (`dashboard.py`, `websocket_api.py`, `history.py`, `frontend/`)
+### The VTherm Dashboard and the cards (`dashboard.py`, `cards.py`, `websocket_api.py`, `history.py`, `frontend/`)
 
 - `dashboard.py` serves the built module and declares it through VT's API (`register_ui_plugin`).
   Without the dashboard nothing happens. A refusal is logged once and never raised.
 - The module has three widgets, for the house, for all the zones and for each thermostat, and a tab
   with the pages Overview and Settings. The widgets take the places of the dashboard's own tiles for
   the boiler and for the thermostats' summary.
-- The module asks four WebSocket commands:
+- `cards.py` serves a second module with three cards for the user's own dashboards. While the plugin runs,
+  HA's frontend loads it on every page (`add_extra_js_url`); stopping the plugin takes the address
+  back. It needs neither the VTherm Dashboard nor VT's API. The address of each module carries a digest
+  of its content, so a browser never keeps an old copy.
+- The gauge, the chart and the list of the zones are the same code in the tab and in the cards.
+- The modules ask four WebSocket commands; the cards use only the first two:
 
 | Command | Who may ask | What it gives |
 |---|---|---|
@@ -256,7 +262,7 @@ flowchart TD
 3. The watch of "Heat unavailable", the entities and the repairs start. If the watch fails, the plugin runs
    without that sensor.
 4. The decider is registered: from now on VT asks the plugin.
-5. The dashboard's module, the 24-hour record and the settings commands start last. Whatever fails
+5. The dashboard's module, the cards' module, the 24-hour record and the settings commands start last. Whatever fails
    there is logged and leaves the heating alone.
 
 Should a step before the fourth fail, the runtime is stopped and nothing was registered. VT missing
@@ -305,9 +311,9 @@ removing also deletes the 24-hour record.
 2. **Tests of the HA side** (`tests/`): HA runs inside the test process, no instance and no network.
    VT is played by `tests/vt_fakes.py`; `tests/test_with_vt.py` runs the plugin beside the real
    released VT, fetched by its release commit.
-3. **The dashboard's module** (`frontend/`): its unit tests, its types, and its widgets and pages in
-   the real VTherm Dashboard in a headless browser. `tests/test_frontend.py` checks that the built
-   module fits its source.
+3. **The dashboard's and the cards' modules** (`frontend/`): their unit tests, their types, the widgets
+   and pages in the real VTherm Dashboard and the cards on a page of their own, in a headless browser.
+   `tests/test_frontend.py` checks that the built modules fit their source.
 4. **A test Home Assistant**: the scenarios named in the pull requests, run before a release.
 
 Every input has negative tests too: wrong type, out of range, not a number, missing, too old,
