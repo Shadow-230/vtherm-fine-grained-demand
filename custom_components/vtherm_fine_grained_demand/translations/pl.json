@@ -139,7 +139,7 @@
               "zone_persist_s": "Jak długo zmiana temperatury musi trwać"
             },
             "data_description": {
-              "opening_s": "Ile zawór ma być otwarty lub przekaźnik włączony, zanim strefa się liczy. **Strefa, której przekaźnik włącza się na krócej, nigdy nie wezwie kotła.** Dodaje się do opóźnienia kotła w Versatile Thermostat.",
+              "opening_s": "Ile zawór ma być otwarty lub przekaźnik włączony, zanim strefa się liczy. **Strefa, której przekaźnik włącza się na krócej, nigdy nie wezwie kotła.** Przerwa przekaźnika krótsza niż ten czas nie przerywa liczenia strefy. Dodaje się do opóźnienia kotła w Versatile Thermostat.",
               "zone_persist_s": "Krótsze zmiany wtyczka pomija. Dłużej: spokojniejsza praca, ale wolniejsza reakcja."
             }
           }
@@ -674,7 +674,7 @@
               "zone_persist_s": "Jak długo zmiana temperatury musi trwać"
             },
             "data_description": {
-              "opening_s": "Ile zawór ma być otwarty lub przekaźnik włączony, zanim strefa się liczy. **Strefa, której przekaźnik włącza się na krócej, nigdy nie wezwie kotła.** Dodaje się do opóźnienia kotła w Versatile Thermostat.",
+              "opening_s": "Ile zawór ma być otwarty lub przekaźnik włączony, zanim strefa się liczy. **Strefa, której przekaźnik włącza się na krócej, nigdy nie wezwie kotła.** Przerwa przekaźnika krótsza niż ten czas nie przerywa liczenia strefy. Dodaje się do opóźnienia kotła w Versatile Thermostat.",
               "zone_persist_s": "Krótsze zmiany wtyczka pomija. Dłużej: spokojniejsza praca, ale wolniejsza reakcja."
             }
           }

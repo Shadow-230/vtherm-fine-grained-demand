@@ -139,7 +139,7 @@
               "zone_persist_s": "How long a change of temperature must last"
             },
             "data_description": {
-              "opening_s": "How long a valve must be open or a relay on before the zone counts. **A zone whose relay switches on for less never calls the boiler.** It adds to the boiler's delay in Versatile Thermostat.",
+              "opening_s": "How long a valve must be open or a relay on before the zone counts. **A zone whose relay switches on for less never calls the boiler.** A relay that goes off for less than this does not stop the count. It adds to the boiler's delay in Versatile Thermostat.",
               "zone_persist_s": "The plugin ignores shorter changes. Longer: calmer, but slower to react."
             }
           }
@@ -674,7 +674,7 @@
               "zone_persist_s": "How long a change of temperature must last"
             },
             "data_description": {
-              "opening_s": "How long a valve must be open or a relay on before the zone counts. **A zone whose relay switches on for less never calls the boiler.** It adds to the boiler's delay in Versatile Thermostat.",
+              "opening_s": "How long a valve must be open or a relay on before the zone counts. **A zone whose relay switches on for less never calls the boiler.** A relay that goes off for less than this does not stop the count. It adds to the boiler's delay in Versatile Thermostat.",
               "zone_persist_s": "The plugin ignores shorter changes. Longer: calmer, but slower to react."
             }
           }

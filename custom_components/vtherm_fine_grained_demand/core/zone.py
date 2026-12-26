@@ -33,7 +33,17 @@ shortfall held "for 2 minutes" as the structure).
 The request is the zone's own; whether the house counts it is the opening's matter: ``open`` is
 True once VT has reported the zone's emitter active for ``opening_s`` (0: the call follows the
 relay's ON phase), at once at the zone's first reading (below). An unknown opening is not open.
-The opening never changes the request. The power criterion counts the zone's demand
+The opening never changes the request.
+
+**A short OFF phase.** A valve on a thermal actuator closes about as slowly as it opens (assumed),
+so a relay that goes off for a moment has not shut it. A zone that counts as open stays so while its emitter is reported closed, for less than ``opening_s`` and only where the
+OFF phase to expect, (1 − demand) × cycle, is shorter than that; the emitter active again, the
+opening goes on. Before, on VT's default 5-minute cycle, each boiler run lasted the ON phase less
+``opening_s``, 2 minutes at most (own rule, the simulator; the owner, 2026-12-26). Where a longer
+OFF phase is to come, the demand is 0, or the demand or the cycle is unknown, the zone is closed at
+once, and so it is where it had not counted yet.
+
+The power criterion counts the zone's demand
 (``power_demand``) only while it is ``power_short_on_k`` short of its setpoint, until it falls
 under ``power_short_off_k`` (VT #2345's 0.1 K); the house counts it only while the zone is open.
 
@@ -184,6 +194,10 @@ class ZoneState:
     """The start of a gap in the opening: the opening, or the whole zone, unknown."""
     very_cold: bool = False
     """The asked wait was ended, or joined, by the shortfall of grade 2."""
+    counted: bool = False
+    """The zone has counted as open since ``open_since``."""
+    closed_since: float | None = None
+    """The emitter's OFF phase through which the zone still counts: its start."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -331,6 +345,16 @@ def _opening_gap(state: ZoneState, params: ZoneParams, now: float) -> tuple[floa
     return state.open_since if short else None, since
 
 
+def _stays_open(
+    since: float, demand: float | None, cycle: float | None, params: ZoneParams, now: float
+) -> bool:
+    """Whether a zone that counted stays open with its emitter closed ``since``: for less than
+    ``opening_s``, and only in an OFF phase to be shorter than that."""
+    if demand is None or cycle is None or demand <= 0.0:
+        return False
+    return now - since < params.opening_s and (1.0 - demand) * cycle < params.opening_s
+
+
 def _unknown(state: ZoneState, closed: bool, params: ZoneParams, now: float) -> ZoneState:
     """A stale zone or one without data: its state kept under ``persist_s``, cleared from it.
 
@@ -343,12 +367,15 @@ def _unknown(state: ZoneState, closed: bool, params: ZoneParams, now: float) -> 
     open_since, gap_since = _opening_gap(state, params, now)
     if now - since >= params.persist_s:
         return ZoneState(unknown_since=since, seen=state.seen, opening_unknown_since=gap_since)
+    open_since = None if closed else open_since
     kept = replace(
         _pause(state, now),
         requesting=state.requesting and params.demand_rule,
         unknown_since=since,
-        open_since=None if closed else open_since,
+        open_since=open_since,
         opening_unknown_since=gap_since,
+        counted=state.counted and open_since is not None,
+        closed_since=None if open_since is None else state.closed_since,
     )
     demand_since = _signal_since(state.demand_unknown_since, since, now)
     if now - demand_since >= params.persist_s:
@@ -513,19 +540,32 @@ def step_zone(state: ZoneState, given: ZoneInput, params: ZoneParams, now: objec
     open_since, gap_since = state.open_since, state.opening_unknown_since
     if gap_since is not None or not opening_known:
         open_since, gap_since = _opening_gap(state, params, clock)
+    cycle = cycle_of(given.cycle_s)
+    closed_since = state.closed_since if open_since is not None else None
     if first_open:
-        open_since = clock - params.opening_s
-    elif opening_known:
-        open_since = _since(open_since, given.opening is True, clock)
-    held = open_since is not None and clock - open_since >= params.opening_s
+        open_since, closed_since = clock - params.opening_s, None
+    elif given.opening is True:
+        open_since, closed_since = _start(open_since, clock), None
+    elif given.opening is False:
+        # closed since the gap before it at the latest
+        closed_since = _start(gap_since if closed_since is None else closed_since, clock)
+        counted = open_since is not None and state.counted
+        if not (counted and _stays_open(closed_since, demand, cycle, params, clock)):
+            open_since = closed_since = None
+    served = open_since is not None and clock - open_since >= params.opening_s
     # the first subtraction may round just under opening_s; in a gap the kept start is not open
-    is_open = first_open or (opening_known and held)
+    if given.opening is True:
+        is_open = first_open or served
+    else:
+        is_open = given.opening is False and closed_since is not None
     zone = replace(
         state,
         unknown_since=None,
         open_since=open_since,
         seen=state.seen or opening_known,
         opening_unknown_since=None if opening_known else gap_since,
+        counted=is_open if opening_known else state.counted and open_since is not None,
+        closed_since=closed_since,
     )
 
     # whether the shortfall lets the demand rules end; unknown, only once its gap has expired
@@ -548,7 +588,6 @@ def step_zone(state: ZoneState, given: ZoneInput, params: ZoneParams, now: objec
         requesting = _demanding(zone, demand, may_end, params)
         zone = replace(zone, demand_unknown_since=None, requesting=requesting)
 
-    cycle = cycle_of(given.cycle_s)
     if not params.lasting or cycle is None:
         zone = _without_lasting(zone)
     elif demand is not None:
