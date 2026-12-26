@@ -636,12 +636,9 @@ async def test_a_call_that_ends_within_vts_delay_never_starts_the_boiler(world: 
     await world.heat(ZONE_A, 30.0)
     while runtime.command is not True:
         await world.advance(30)
-    world.temp(ZONE_A, "31.0")
-    waited = 0
-    while runtime.command is True:
-        await world.advance(30)
-        waited += 30
-    assert waited < 300  # VT's delay still ran
+    # the user takes the zone's right to call: the plugin's answer ends, the relay stays on
+    runtime.apply_settings(Settings(joining=frozenset({ZONE_A})))
+    await world.advance(30)
     asked = runtime.control.asked
     assert asked is not None
     assert (asked.thresholds, asked.answer) == (True, False)

@@ -900,7 +900,7 @@ var Qe = class {
 	},
 	vt_unsupported: {
 		title: "Versatile Thermostat does not let the plugin read its zones",
-		description: "The plugin needs Versatile Thermostat {required} or newer; you have {version}. This one does not accept the plugin's link to its thermostats, so no zone can be read and Versatile Thermostat's own thresholds decide. Update Versatile Thermostat and restart Home Assistant."
+		description: "The plugin needs Versatile Thermostat {required} or newer; you have {version}. This one does not accept the plugin's link to its thermostats, so no zone can be read and Versatile Thermostat's own thresholds decide. Update Versatile Thermostat and restart Home Assistant. If yours is already {required} or newer, it refused the plugin: see the log."
 	},
 	control_unsupported: {
 		title: "Versatile Thermostat does not follow the plugin",
@@ -1200,7 +1200,7 @@ var Qe = class {
 	},
 	vt_unsupported: {
 		title: "Versatile Thermostat nie pozwala wtyczce odczytać swoich stref",
-		description: "Wtyczka potrzebuje Versatile Thermostat {required} lub nowszego; masz {version}. Ta wersja nie przyjmuje połączenia wtyczki z jego termostatami, więc żadnej strefy nie da się odczytać i decydują własne progi Versatile Thermostat. Zaktualizuj Versatile Thermostat i uruchom ponownie Home Assistant."
+		description: "Wtyczka potrzebuje Versatile Thermostat {required} lub nowszego; masz {version}. Ta wersja nie przyjmuje połączenia wtyczki z jego termostatami, więc żadnej strefy nie da się odczytać i decydują własne progi Versatile Thermostat. Zaktualizuj Versatile Thermostat i uruchom ponownie Home Assistant. Jeśli masz już {required} lub nowszy, odrzucił on wtyczkę: zobacz dziennik."
 	},
 	control_unsupported: {
 		title: "Versatile Thermostat nie słucha wtyczki",
