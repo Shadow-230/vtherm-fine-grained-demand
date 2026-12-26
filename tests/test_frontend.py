@@ -45,8 +45,8 @@ MODULE = BUILT / "vtherm-fine-grained-demand-dashboard.js"
 LICENSES = BUILT / "THIRD_PARTY_LICENSES.txt"
 FRONT = ROOT / "frontend"
 SRC = FRONT / "src"
-MAX_MODULE_BYTES = 120_000
-"""§6.3: the module under 120 kB."""
+MAX_MODULE_BYTES = 160_000
+"""§6.3: the module under 160 kB (plan J, D.1)."""
 
 
 def text(path: Path) -> str:

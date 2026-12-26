@@ -6,9 +6,9 @@ Guideline 36's form (§5.1.14.1): per zone, since the last reset, the **run time
 and allowed to heat (not blocked; G36: any mode but Unoccupied) — and the **asking time** — run
 time with G36's **reset request** on the zone's demand (valve over 95 %, held until under 85 %,
 Addendum h §5.6.8.3 c; ``rogue_on``, ``rogue_off``): FGD's full request is G36's plant request
-(held until 10 % and the setpoint), which a healthy zone holds all day on a cold day. The reset request follows
-the demand only while the zone runs: a blocked zone's demand neither sets nor releases it, and a
-blocked zone neither runs nor asks; a running zone whose demand is unknown keeps the request but
+(held until 10 % and the setpoint), which a healthy zone holds all day on a cold day. The reset
+request follows the demand only while the zone runs: a blocked zone's demand neither sets nor releases
+it, and a blocked zone neither runs nor asks; a running zone whose demand is unknown keeps the request but
 does not ask (unknown data is no request). Cumulative = asking / run. A zone is
 flagged when its weight is above 0, its run time exceeds ``rogue_min_run_s`` (40 h) and Cumulative
 has exceeded ``rogue_share`` (70 %) continuously for ``rogue_hold_s`` (1 h). A run time above
