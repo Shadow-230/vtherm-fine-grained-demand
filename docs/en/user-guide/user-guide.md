@@ -169,11 +169,12 @@ alone does not. The settings can change all of this; their default values are in
 
 **When a zone stops asking.** A zone that has begun to ask goes on until it reaches its setpoint,
 whatever its reason was. By default, less than 0.05 °C short counts as reached. When the zone's valve closes, its
-vote stops counting at once.
+vote stops counting; only a short break of a relay does not stop it ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)).
 
 **Only open zones count.** A zone counts once VT has reported its valve or relay open for the time
 set for a valve to open, 3 minutes by default. So the boiler is not started into a house where every
-valve is shut. A short gap in the valve's reading, under 2 minutes, does not start this time again.
+valve is shut. A zone that counts goes on counting through a relay's break shorter than that time.
+A short gap in the valve's reading, under 2 minutes, does not start this time again.
 
 **The boiler stops** when no open zone asks any more.
 
@@ -227,22 +228,39 @@ The group is Home Assistant's own; the plugin sees only the single switches.
 
 ### 4.3 Slow valves (thermal actuators) and the opening threshold
 
-A zone counts for the boiler only while its valve or relay is really open. This keeps the boiler
-from being called into a house where every valve is shut.
+A zone starts to count for the boiler only once its valve or relay has really been open for long
+enough. This keeps the boiler from being called into a house where every valve is shut.
 
 Thermal actuators (the small heads on a manifold) take minutes to open. For such zones "Time for the
 valve to open" (Advanced, "Other reasons to heat") may need to be longer than its default 3 minutes.
 If it is too short, the boiler may start before the valve is open. If it is too long, a zone whose
 relay switches on only briefly never counts. With thermal actuators, a longer cycle for the zone in
 VT helps, because each "on" phase then lasts longer. For a fast motorised valve a shorter time suits.
-At zero the zone counts as soon as its valve opens or its relay switches on.
+At zero the zone counts as soon as its valve opens or its relay switches on, and stops as soon as it
+closes.
 
-A zone with a relay on a short VT cycle needs care. VT's default cycle is short, so the relay may
-never stay on for the whole time, and the zone then never starts the boiler and may stay cool. The
-rule means this: a zone whose valve is closed cannot take the heat, so it is reported, not served.
-The cure is in VT: for gas or oil central heating, VT's own guide advises a cycle of 30 to 60 minutes. The
-zone then reacts more slowly. For the repair to go, one "on" phase must last about twice the time for the valve to open, so a zone
-that needs little heat may need the longer of these cycles.
+**Zones with a relay: set a cycle of at least 30 minutes in VT.** A relay switches on and off in every
+cycle, and VT's default cycle is 5 minutes. That is short for thermal actuators and for a boiler:
+
+- **To start counting,** the relay must stay on for the whole "Time for the valve to open". With 3 minutes
+  of a 5-minute cycle, that takes a demand of about 60 % or more. A zone that never gets there does
+  not start the boiler and may stay cool. A repair reports it.
+- **Once it counts,** the zone goes on counting while the relay is off for less than that time, because an
+  actuator closes about as slowly as it opens (this is assumed, not measured). So the boiler runs on
+  through the breaks, instead of about 2 minutes in each cycle. On a 5-minute cycle this holds while
+  the demand stays above 40 %.
+- **If a longer break is coming,** the zone stops counting as soon as the relay goes off. The plugin works
+  that out from the demand and the cycle; it takes a cycle under 5 minutes as 5.
+- **On a 10-minute cycle this helps little:** most breaks are longer than 3 minutes, so the boiler may still
+  run for a few minutes only.
+
+The price is that the boiler may heat for a moment while the valves are closing. A relay VT has lost
+touch with reads as off, so its zone may also count for up to 3 minutes more.
+
+For gas or oil central heating, VT's own guide advises a cycle of 30 to 60 minutes. The zone then
+reacts more slowly. For the repair to go, the zone must count for as long as the time for the valve to
+open, so about twice that time after the relay switches on. A zone that needs little heat may need the
+longer of these cycles.
 
 **Two delays add up.** VT has a delay of its own before it starts the boiler (the activation delay in
 its central configuration). It comes on top of the plugin's time, and an "on" phase must outlast
@@ -727,7 +745,7 @@ Usually nothing here needs changing. The part is shown at the "Advanced" level a
 | "Power": "Start from" and "Power: stop below" | empty (off) | The boiler also starts when the open, cold zones together need this much power; empty means off | Too low: the boiler starts for small loads. A stop left empty is 70 % of the start |
 | "Power": the two limits of when a zone's power counts | 0.1 °C; 0 °C | Leave out the power of zones that are warm | The first at 0: a zone right at its setpoint counts too. The second below 0: a zone counts a little above it |
 | "How long a change of power must last" | 3 minutes | Shorter changes of power are ignored | Too short: starts and stops in quick turns. Too long: a slow reaction |
-| "Time for the valve to open" | 3 minutes | A zone counts only once its valve has been open, or its relay on, for this long | Too short: the boiler starts before the water can flow. Too long: a zone with a relay may never start the boiler ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)) |
+| "Time for the valve to open" | 3 minutes | A zone counts only once its valve has been open, or its relay on, for this long. Shorter breaks of the relay then do not stop it; 0 turns that off | Too short: the boiler starts before the water can flow. Too long: a zone with a relay may never start the boiler ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)) |
 | "How long a change of temperature must last" | 2 minutes | Shorter changes of temperature are ignored | Too short: more starts. Too long: a slow reaction |
 
 **"How many votes start the boiler"**
