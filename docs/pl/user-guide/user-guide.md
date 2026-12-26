@@ -835,10 +835,10 @@ strefy.
 
 ### 12.5 Jak dobrać „Przestań poniżej”
 
-Strefa, która prosi z powodu regulatora, przestaje, gdy osiągnie nastawę, a regulator chce mniej niż ta
-wartość, domyślnie 30 %. Przy niskiej wartości kocioł grzeje dłużej, a z Auto TPI także częściej rusza.
-Przy wysokiej prośba kończy się wcześniej i w mróz w pokojach jest trochę chłodniej. Wartość domyślna
-leży pośrodku.
+Strefa, która prosi z powodu regulatora, przestaje, gdy osiągnie nastawę, a regulator chce mniej niż
+ta wartość, domyślnie 30 %. Przy niskiej wartości kocioł grzeje dłużej, a z Auto TPI także częściej
+rusza. Przy wysokiej prośba kończy się wcześniej i w mróz w pokojach jest trochę chłodniej. Wartość
+domyślna leży pośrodku.
 
 To wyniki z symulatora, a nie pomiary z prawdziwego domu.
 
@@ -859,24 +859,30 @@ To wyniki z symulatora, a nie pomiary z prawdziwego domu.
 | Auto TPI, łagodnie | 0,1 % | **0,1 %** | 0,1 % |
 | SmartPI, mróz | 0,7 % | **1,0 %** | 1,2 % |
 | SmartPI, łagodnie | 0,1 % | **0,1 %** | 0,2 % |
-| Dom z podłogówką na przekaźniku, Auto TPI, mróz | 1,1 % | **2,5 %** | 3,8 % |
-| Dom z podłogówką na przekaźniku, SmartPI, mróz | 2,0 % | **2,9 %** | 3,3 % |
+| Sama podłogówka na przekaźniku, Auto TPI, mróz | 4,2 % | **10,1 %** | 15,2 % |
+| Sama podłogówka na przekaźniku, SmartPI, mróz | 7,9 % | **11,6 %** | 13,2 % |
 
 **Kiedy zmienić:**
 
 - **W stronę 10 %,** gdy wolna podłogówka jest w mróz za chłodna.
 - **W stronę 50 %,** gdy kocioł rusza za często. Zmiana będzie niewielka.
 
-Liczby to średnie ze wszystkich stref pięciu wymyślonych domów dla Auto TPI i czterech dla SmartPI, po
-pięć dni każdy: mróz to średnio -8 °C, a łagodna pogoda 7 °C. Dom z podłogówką jest jednym z nich. Dla
-każdej wartości każdy dom był liczony raz, więc małe różnice mogą być przypadkowe. Zużycie gazu różni się
-o mniej niż 1 %.
+Liczby dotyczą domyślnych progów: strefa prosi od 0,2 °C poniżej nastawy, trochę zimna od 0,15 °C, a
+regulator od 95 %. Przy innych progach mogą być inne. Przy progach 0,3 i 0,25 °C Auto TPI w mróz dał
+2,7, 5,0 i 5,8 % dnia zamiast 1,0, 1,3 i 1,4 %, a startów było tyle samo. Jeśli więc podniesiesz te
+progi, wybierz wartość bliższą 10 %.
+
+Poza dwoma wierszami o podłogówce liczby to średnie ze wszystkich stref pięciu wymyślonych domów dla
+Auto TPI i czterech dla SmartPI, po pięć dni każdy: mróz to średnio -8 °C, a łagodna pogoda 7 °C.
+Te dwa wiersze to jedna mała
+podłogówka w jednym z tych domów. Termometry pokazywały kroki co 0,1 °C. Dla każdej wartości każdy
+dom był liczony raz, więc małe różnice mogą być przypadkowe. Zużycie gazu różni się o mniej niż 1 %.
 
 **Dwa inne ustawienia, sprawdzone tak samo** (przy „Przestań poniżej” 50 %):
 
-- **„Jak długo czekać, zanim wezwie kocioł”:** przy 10 minutach zamiast 5 strefom w mróz brakowało 0,3 °C lub
-  więcej przez 2,4 % dnia zamiast 1,4 % (Auto TPI) i przez 2,2 % zamiast 1,2 % (SmartPI). Kocioł ruszał
-  tak samo często.
+- **„Jak długo czekać, zanim wezwie kocioł”:** przy 10 minutach zamiast 5 strefom
+  w mróz brakowało 0,3 °C lub więcej przez 2,4 % dnia zamiast 1,4 % (Auto TPI) i przez 2,2 %
+  zamiast 1,2 % (SmartPI). Kocioł ruszał mniej więcej tak samo często.
 - **„Proś od”:** 70, 80 i 95 % dały z Auto TPI prawie ten sam wynik.
 
 <a id="automation-examples"></a>

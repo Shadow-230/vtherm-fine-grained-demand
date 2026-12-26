@@ -819,10 +819,10 @@ would wait for a zone's vote.
 
 ### 12.5 How to choose "Stop below"
 
-A zone that asks because of its regulator stops once it has reached its setpoint and the regulator wants
-less than this value, 30 % by default. A low value lets the boiler heat longer, and with Auto TPI it
-starts more often. A high value ends the request sooner, and in frost the rooms are a little cooler.
-The default lies between the two.
+A zone that asks because of its regulator stops once it has reached its setpoint and the regulator
+wants less than this value, 30 % by default. A low value lets the boiler heat longer, and with Auto
+TPI it starts more often. A high value ends the request sooner, and in frost the rooms are a little
+cooler. The default lies between the two.
 
 These are results of the simulator, not measurements in a real home.
 
@@ -843,24 +843,31 @@ These are results of the simulator, not measurements in a real home.
 | Auto TPI, mild | 0.1 % | **0.1 %** | 0.1 % |
 | SmartPI, frost | 0.7 % | **1.0 %** | 1.2 % |
 | SmartPI, mild | 0.1 % | **0.1 %** | 0.2 % |
-| A house with a floor on a relay, Auto TPI, frost | 1.1 % | **2.5 %** | 3.8 % |
-| A house with a floor on a relay, SmartPI, frost | 2.0 % | **2.9 %** | 3.3 % |
+| Only the floor heating on a relay, Auto TPI, frost | 4.2 % | **10.1 %** | 15.2 % |
+| Only the floor heating on a relay, SmartPI, frost | 7.9 % | **11.6 %** | 13.2 % |
 
 **When to change it:**
 
 - **Towards 10 %,** if slow floor heating is too cool in frost.
 - **Towards 50 %,** if the boiler starts too often. Expect only a small change.
 
-The numbers are averages over all zones of five made-up houses for Auto TPI and four for SmartPI, five
-days each: frost is -8 °C on average, mild weather 7 °C. The house with the floor heating is one of them.
-Each house was run once for each value, so small differences may be chance. The gas used differs by less
+The numbers hold for the default limits: a zone asks from 0.2 °C below its setpoint, a slightly cold
+one from 0.15 °C, and the regulator from 95 %. With other limits they may differ. With the limits at
+0.3 and 0.25 °C, Auto TPI in frost gave 2.7, 5.0 and 5.8 % of the day instead of 1.0, 1.3 and 1.4 %,
+with as many starts. So if you raise those limits, choose a value nearer to 10 %.
+
+Except in the two rows for the floor heating, the numbers are averages over all zones of five
+made-up houses for Auto TPI and four for SmartPI, five days each: frost is -8 °C on average, mild
+weather 7 °C. The two rows are one small
+floor in one of these houses. The thermometers showed steps of 0.1 °C. Each
+house was run once for each value, so small differences may be chance. The gas used differs by less
 than 1 %.
 
 **Two other settings, tried in the same way** (with "Stop below" at 50 %):
 
-- **"How long to wait before it calls the boiler":** with 10 minutes instead of 5, zones in frost were 0.3 °C or more
-  too cold for 2.4 % of the day instead of 1.4 % (Auto TPI) and 2.2 % instead of 1.2 % (SmartPI). The
-  boiler started just as often.
+- **"How long to wait before it calls the boiler":** with 10 minutes instead of 5, zones
+  in frost were 0.3 °C or more too cold for 2.4 % of the day instead of 1.4 % (Auto TPI) and 2.2 %
+  instead of 1.2 % (SmartPI). The boiler started about as often.
 - **"Ask from":** 70, 80 and 95 % gave nearly the same result with Auto TPI.
 
 <a id="automation-examples"></a>
