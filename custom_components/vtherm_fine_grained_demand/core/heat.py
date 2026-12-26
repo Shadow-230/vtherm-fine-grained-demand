@@ -138,7 +138,7 @@ def _new_count(state: HeatState, at: float) -> HeatState:
     )
 
 
-def _confirmed_on(state: HeatState, start_lost: bool) -> HeatState:
+def _confirmed_on(state: HeatState) -> HeatState:
     """VT says that the boiler is on."""
     return replace(
         state,
@@ -146,7 +146,7 @@ def _confirmed_on(state: HeatState, start_lost: bool) -> HeatState:
         off_since=None,
         start_at=None,
         proof_at=None,
-        start_lost=start_lost,
+        start_lost=False,
         gone=None,
         pump_ran=False,
     )
@@ -187,7 +187,7 @@ def _decided_off(state: HeatState, on: bool | None, at: float) -> HeatState:
         if state.boiler is False and since is not None and at < since + SAME_DECISION_S:
             return state
         # The stop was not taken: the boiler is on, and no count runs until VT says otherwise.
-        return _confirmed_on(state, state.start_lost)
+        return _confirmed_on(state)
     if on is False and state.boiler is True and state.proof_at is not None:
         return _old_count(state, at, state.start_lost or at >= state.proof_at)
     if state.boiler is False:
@@ -198,7 +198,7 @@ def _decided_off(state: HeatState, on: bool | None, at: float) -> HeatState:
 def _decided_on(state: HeatState, on: bool | None, delay_s: float | None, at: float) -> HeatState:
     """VT decided to start, or to stay on; ``on``: its command before that question."""
     if on is True:
-        return _confirmed_on(state, False)
+        return _confirmed_on(state)
     if on is False and state.proof_at is not None and at >= state.proof_at:
         return _old_count(state, at, True)
     if state.proof_at is not None or state.start_lost:
