@@ -749,12 +749,14 @@ w mróz. W symulacji wartości domyślne kosztowały w łagodną pogodę średni
 wyższe, w pojedynczych domach nawet około 7 %.
 
 **Krok termometru ma znaczenie.** Domyślne wartości pasują do termometrów, które pokazują kroki co 0,1
-albo 0,2 °C. Przy kroku 0,5 °C, według symulatora:
+albo 0,2 °C. Przy kroku 0,5 °C, w mróz, według symulatora:
 
-- **Wybieraj nastawy, które termometr może pokazać,** na przykład 21 albo 21,5 °C. Przy 21,2 °C i Auto TPI
-  w mróz palnik ruszał około 57 razy na dobę zamiast 38.
-- **W mróz w pokojach może być chłodniej** niż przy kroku 0,1 °C: trochę z Auto TPI, wyraźnie ze SmartPI.
-- **Podniesienie wartości z tabeli nie pomaga:** startów było mniej, ale w pokojach było chłodniej.
+- **Z Auto TPI wybieraj nastawy, które termometr może pokazać,** na przykład 21 albo 21,5 °C. Przy 21,2 °C
+  palnik ruszał około 57 razy na dobę, a przy takich nastawach 38. W pokojach może być wtedy trochę chłodniej.
+- **Ze SmartPI lepszy jest dokładniejszy termometr.** Przy kroku 0,5 °C strefy były wyraźnie za zimne,
+  bez względu na nastawę.
+- **Podniesienie obu progów do 0,3 i 0,25 °C, jak wyżej, nie pomogło** z Auto TPI przy 21,2 °C: startów było
+  mniej, ale w pokojach było dużo chłodniej.
 
 ### 12.3 Zaawansowane
 
@@ -765,7 +767,7 @@ Zwykle nie trzeba tu nic zmieniać. Ta część jest widoczna na poziomie „Zaa
 
 | Ustawienie | Domyślnie | Co robi | Czym grozi zła wartość |
 |---|---|---|---|
-| „Reaguj na prośbę regulatora” oraz „Proś od” i „Przestań poniżej” | włączone; 95 %; 30 % | Strefa, której regulator chce prawie pełnej mocy, prosi od razu. Przestaje, gdy osiągnie nastawę, a regulator chce mniej niż „Przestań poniżej” | Wyłączone: strefa prosi dopiero, gdy jest za zimna, więc może być chłodniejsza. Niskie „Proś od”: kocioł rusza też dla prawie ciepłych stref. Niskie „Przestań poniżej”: kocioł dłużej grzeje dla stref, które są już ciepłe. Wysokie: wolna podłogówka może być w mróz chłodniejsza. Jeśli tak jest, obniż tę wartość w stronę 10 % ([12.5](#125-jak-dobrać-przestań-poniżej)) |
+| „Reaguj na prośbę regulatora” oraz „Proś od” i „Przestań poniżej” | włączone; 95 %; 30 % | Strefa, której regulator chce prawie pełnej mocy, prosi od razu. Przestaje, gdy osiągnie nastawę, a regulator chce mniej niż „Przestań poniżej” | Wyłączone: kocioł rusza dla strefy dopiero po czasie z „Kiedy grzać”, więc strefa może być chłodniejsza. Niskie „Proś od”: kocioł rusza też dla prawie ciepłych stref. Niskie „Przestań poniżej”: kocioł dłużej grzeje dla stref, które są już ciepłe. Wysokie: wolna podłogówka może być w mróz chłodniejsza. Jeśli tak jest, obniż tę wartość w stronę 10 % ([12.5](#125-jak-dobrać-przestań-poniżej)) |
 | „Licz też słabe, stałe grzanie” i jego dwie granice | wyłączone; 30 %; 20 % | Strefa, która grzeje słabo, ale stale, ma pół głosu | Włączone: kocioł rusza częściej |
 | „Licz trochę zimne strefy” i „Trochę zimna od” | włączone; 0,15 °C | Strefa, której brakuje niewiele, ma pół głosu | Wyłączone: taka strefa nie ma głosu, dopóki nie stanie się zimna według „Kiedy grzać” |
 | „Moc”: „Uruchom od” i „Moc: przestań poniżej” | puste (wyłączone) | Kocioł rusza też, gdy otwarte, zimne strefy razem potrzebują tyle mocy; puste znaczy wyłączone | Za nisko: kocioł rusza dla małych obciążeń. Puste zatrzymanie to 70 % startu ([12.4](#124-jak-dobrać-moc)) |

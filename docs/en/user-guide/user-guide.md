@@ -734,12 +734,14 @@ In the simulation the default values cost on average about 1 % more gas in mild 
 in single houses up to about 7 %.
 
 **The thermometer's step matters.** The default values suit thermometers that show steps of 0.1 or
-0.2 °C. With steps of 0.5 °C, in the simulator:
+0.2 °C. With steps of 0.5 °C, in frost in the simulator:
 
-- **Choose setpoints the thermometer can show,** such as 21 or 21.5 °C. At 21.2 °C and Auto TPI in frost
-  the burner started about 57 times a day instead of 38.
-- **Rooms may be cooler in frost** than with steps of 0.1 °C: a little with Auto TPI, clearly with SmartPI.
-- **Raising the values above does not help:** there were fewer starts, but the rooms were cooler.
+- **With Auto TPI, choose setpoints the thermometer can show,** such as 21 or 21.5 °C. At 21.2 °C the
+  burner started about 57 times a day, at such setpoints 38. The rooms may then be a little cooler.
+- **With SmartPI, a finer thermometer is better.** With steps of 0.5 °C zones were clearly too cold,
+  whatever the setpoint.
+- **Raising the two limits to 0.3 and 0.25 °C, as above, did not help** with Auto TPI at 21.2 °C: there were
+  fewer starts, but the rooms were much cooler.
 
 ### 12.3 Advanced
 
@@ -750,7 +752,7 @@ Usually nothing here needs changing. The part is shown at the "Advanced" level a
 
 | Setting | Default | What it does | What a wrong value risks |
 |---|---|---|---|
-| "React to the regulator's request", with "Ask from" and "Stop below" | on; 95 %; 30 % | A zone whose regulator wants almost full power asks at once. It stops once it has reached its setpoint and the regulator wants less than "Stop below" | Off: a zone asks only once it is too cold, so it may be cooler. A low "Ask from": the boiler also starts for zones that are almost warm. A low "Stop below": the boiler heats longer for zones that are already warm. A high one: slow floor heating may be cooler in frost. If yours is, lower this value towards 10 % ([12.5](#125-how-to-choose-stop-below)) |
+| "React to the regulator's request", with "Ask from" and "Stop below" | on; 95 %; 30 % | A zone whose regulator wants almost full power asks at once. It stops once it has reached its setpoint and the regulator wants less than "Stop below" | Off: the boiler starts for the zone only after the time in "When to heat", so the zone may be cooler. A low "Ask from": the boiler also starts for zones that are almost warm. A low "Stop below": the boiler heats longer for zones that are already warm. A high one: slow floor heating may be cooler in frost. If yours is, lower this value towards 10 % ([12.5](#125-how-to-choose-stop-below)) |
 | "Also count weak, steady heating" and its two limits | off; 30 %; 20 % | A zone that heats weakly but steadily has half a vote | On: the boiler starts more often |
 | "Count slightly cold zones" and "Slightly cold from" | on; 0.15 °C | A zone only a little short has half a vote | Off: such a zone has no vote until it is cold by "When to heat" |
 | "Power": "Start from" and "Power: stop below" | empty (off) | The boiler also starts when the open, cold zones together need this much power; empty means off | Too low: the boiler starts for small loads. A stop left empty is 70 % of the start ([12.4](#124-how-to-choose-the-power)) |
