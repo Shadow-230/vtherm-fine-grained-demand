@@ -38,6 +38,8 @@ from homeassistant.const import UnitOfTemperature
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.hass_dict import HassKey
 from homeassistant.util.unit_conversion import TemperatureConverter
+from vtherm_api.const import DOMAIN as VT_API_DOMAIN
+from vtherm_api.const import VTHERM_API_NAME
 
 from .const import DOMAIN
 from .core.reading import ZoneRaw
@@ -47,28 +49,9 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-
-def _vt_domain() -> str:
-    """VT's domain from ``vtherm_api``; its known value when the library cannot be imported."""
-    try:
-        from vtherm_api.const import DOMAIN as VT_API_DOMAIN
-    except ImportError:
-        return "versatile_thermostat"
-    return str(VT_API_DOMAIN)
-
-
-def _api_name() -> str:
-    """The key under which VT stores its API in its ``hass.data``; its known value when the
-    library cannot be imported."""
-    try:
-        from vtherm_api.const import VTHERM_API_NAME
-    except ImportError:
-        return "vtherm_api"
-    return str(VTHERM_API_NAME)
-
-
-VT_DOMAIN: Final[str] = _vt_domain()
-API_NAME: Final[str] = _api_name()
+VT_DOMAIN: Final[str] = VT_API_DOMAIN
+API_NAME: Final[str] = VTHERM_API_NAME
+"""The key under which VT stores its API in its ``hass.data``."""
 MANAGER_NAME: Final = DOMAIN
 """The feature manager's name in VT."""
 LINKS_KEY: HassKey[dict[str, ZoneLink]] = HassKey(f"{DOMAIN}_links")

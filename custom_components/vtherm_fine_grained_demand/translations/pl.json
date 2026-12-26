@@ -443,13 +443,9 @@
       "title": "Nie znaleziono Versatile Thermostat",
       "description": "Wtyczka pracuje ze strefami i kotłem centralnym Versatile Thermostat, a Versatile Thermostat nie jest załadowany. Zainstaluj lub włącz wersję {required} lub nowszą; wtyczka na niego czeka."
     },
-    "vt_unsupported": {
-      "title": "Versatile Thermostat nie pozwala wtyczce odczytać swoich stref",
-      "description": "Wtyczka potrzebuje Versatile Thermostat {required} lub nowszego; masz {version}. Ta wersja nie przyjmuje połączenia wtyczki z jego termostatami, więc żadnej strefy nie da się odczytać i decydują własne progi Versatile Thermostat. Zaktualizuj Versatile Thermostat i uruchom ponownie Home Assistant. Jeśli masz już {required} lub nowszy, odrzucił on wtyczkę: zobacz dziennik."
-    },
     "control_unsupported": {
       "title": "Versatile Thermostat nie słucha wtyczki",
-      "description": "Wtyczka potrzebuje Versatile Thermostat {required} lub nowszego; masz {version}. Starszy nie umie zapytać wtyczki o kocioł, więc decydują własne progi Versatile Thermostat. Zaktualizuj Versatile Thermostat i uruchom ponownie Home Assistant: wtyczka od razu zacznie decydować o kotle. Jeśli masz już {required} lub nowszy, odrzucił on wtyczkę: zobacz dziennik."
+      "description": "Wtyczka potrzebuje Versatile Thermostat {required} lub nowszego; masz {version}. Starszy nie umie zapytać wtyczki o kocioł albo nie pozwala jej odczytać stref, więc decydują własne progi Versatile Thermostat. Zaktualizuj Versatile Thermostat i uruchom ponownie Home Assistant: wtyczka od razu zacznie decydować o kotle. Jeśli masz już {required} lub nowszy, odrzucił on wtyczkę: zobacz dziennik."
     },
     "control_taken": {
       "title": "O kotle decyduje już inna wtyczka",

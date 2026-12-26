@@ -1023,7 +1023,6 @@ ISSUES = SOURCE.get("issues", {})
 NO_PLACEHOLDER: set[str] = set()
 ISSUE_PLACEHOLDERS: dict[str, set[str]] = {
     "vt_missing": {"required"},  # the VT it needs (D-8)
-    "vt_unsupported": {"required", "version"},
     "control_unsupported": {"required", "version"},
     "control_taken": {"decider"},
     "boiler_left_on": NO_PLACEHOLDER,
@@ -1044,8 +1043,9 @@ ISSUE_PLACEHOLDERS: dict[str, set[str]] = {
 """The placeholders each repair's texts use (§6.8's table, the control plan's §7.6); the rogue one's
 flow adds two."""
 FIXABLE_KEYS = {"thresholds_zero", "zone_rogue"}
-GONE_REPAIRS = {"boiler_missing", "start_waiting"}
-"""The repairs of the older build that went with the boiler pick and the start-up wait."""
+GONE_REPAIRS = {"boiler_missing", "start_waiting", "vt_unsupported"}
+"""The repairs of the older build that went with the boiler pick and the start-up wait, and the one
+that became one with ``control_unsupported``."""
 
 
 def issue_keys() -> set[str]:
@@ -1056,7 +1056,7 @@ def issue_keys() -> set[str]:
 
 def test_the_table_here_is_the_issue_keys_of_the_code() -> None:
     assert set(ISSUE_PLACEHOLDERS) == issue_keys()
-    assert len(ISSUE_PLACEHOLDERS) == 18
+    assert len(ISSUE_PLACEHOLDERS) == 17
     assert not GONE_REPAIRS & issue_keys()
 
 

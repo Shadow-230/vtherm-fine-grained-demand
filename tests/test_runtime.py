@@ -1669,7 +1669,8 @@ async def test_a_vt_that_cannot_ask_still_shows_the_plugins_answer(home: Home) -
 
 
 async def test_an_api_with_no_decider_methods_at_all_is_unsupported(home: Home) -> None:
-    """An older ``vtherm_api`` (0.14.1, VT 13.0.2's own): nothing of the decider is touched."""
+    """An older VT set up before the plugin's library was updated: its API object has no decider's
+    side until Home Assistant restarts, and VT's thresholds decide."""
     api = FakeApi()
     store_api(home.hass, api)
     home.add_zone("z1")
