@@ -57,6 +57,7 @@ They win over what the plan says elsewhere.
 | — | The VTherm Dashboard | in 0.1: two tiles, for the house and for a thermostat, in place of VT's three boiler tiles while the plugin is set up |
 | — | A very cold zone | 2 °C short for 2 minutes asks without the wait |
 | — | A switch per zone, "may call the boiler" | in 0.1: off, the zone never calls the boiler alone, however cold; it counts beside an open zone that may call |
+| — | A relay's short OFF phase | a zone that counts stays counted while its relay is off for less than "Time for the valve to open", where VT's OFF phase, (1 − demand) × cycle, is to be shorter than that too. It changes the earlier rule, by which the call followed the relay's ON phase alone. That a thermal actuator closes as slowly as it opens is assumed (the owner, 2026-12-26: item L) |
 | — | Zone groups | not in 0.1: the guide describes a Home Assistant group of the switches |
 | — | GitHub | branches, rulesets, workflows and release set up; `dev` is gone |
 
@@ -281,6 +282,12 @@ VT release holds the extension point: until one does, VT's own thresholds decide
   its chart and settings page, the zones tile, two more repairs.
 - K ✅ built 2026-12-26: the "Heat unavailable" sensor, on while the radiators get no heat from the
   boiler, for a regulator that takes such an entity.
+- L ✅ built 2026-12-26: a zone on a relay stays counted through a short OFF phase (the decision
+  above). In the simulator, four radiator zones on relays at VT's default 5-minute cycle: the
+  burner starts 29 times on a cold day and 32 on a mild one, before 281 and 161; the coldest room
+  0.42 and 0.43 °C short on average, before 0.74 and 0.89; the burner on with every valve shut for
+  under 2 minutes a day. A 10-minute cycle hardly changes and a 30-minute one not at all: a longer
+  cycle is still the advice.
 - After the merge: P6, P7, then 0.1.0, which the owner releases.
 
 Before control, from the review of item D (item G0):
@@ -288,7 +295,7 @@ Before control, from the review of item D (item G0):
 - G0 ✅ (2026-12-25): a relay zone on a short VT cycle, whose "on" phases rarely pass the opening
   delay. The "asks, but is not open long enough" repair is no longer reset by a brief opening: only
   by one that lasts, or by the zone being warm again. The call rule stays: the repair and the guide
-  name the cure, a longer VT cycle.
+  name the cure, a longer VT cycle. (The rule changed on 2026-12-26: item L.)
 - The start-up gate and the resume after a spell VT decides against the opening delay: not changed
   here. The owner's decisions on control (2026-12-25) replace both; they belong to item G.
 
@@ -296,4 +303,4 @@ Before control, from the review of item D (item G0):
 
 The automatic limits (off by default; after the manual version); the flicker diagnostic. Measured
 2026-12-25 and left as they are (the owner; the last again after his tests): a warm zone that keeps the
-call, the gap between two zones' requests, the "off" phase of a floor loop on a relay.
+call, the gap between two zones' requests, the "off" phase of a floor loop on a relay (since then item L, for the short ones).
