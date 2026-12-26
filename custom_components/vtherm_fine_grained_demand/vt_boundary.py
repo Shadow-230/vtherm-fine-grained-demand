@@ -99,13 +99,22 @@ def _bool_of(source: object, name: str) -> bool | None:
 
 
 class BoilerDecider:
-    """What VT asks about its central boiler. It answers from memory: no input, no output."""
+    """What VT asks about its central boiler. It answers from memory: no input, no output.
+    ``on_asked`` is told each question once it is answered; it cannot change the answer."""
 
-    def __init__(self, command: Callable[[], bool | None], clock: Callable[[], float]) -> None:
+    def __init__(
+        self,
+        command: Callable[[], bool | None],
+        clock: Callable[[], float],
+        on_asked: Callable[[VtAsk], None] | None = None,
+    ) -> None:
         self._command = command
         self._clock = clock
+        self._on_asked = on_asked
         self._asked: VtAsk | None = None
         self._failure_logged = False
+        self._telling_failed = False
+        """``on_asked`` failed the last time: its own flag, so neither failure hides the other."""
 
     @property
     def asked(self) -> VtAsk | None:
@@ -128,15 +137,31 @@ class BoilerDecider:
             )
             self._asked = None  # a question without its time is worth none: VT got None
             return None
-        self._asked = VtAsk(
+        asked = VtAsk(
             thresholds=_bool_of(request, "threshold_decision"),
             boiler_on=_bool_of(request, "is_on"),
             answer=answer,
             at=at,
         )
+        self._asked = asked
         if good:
             self._failure_logged = False  # the run of failures is over: the next one warns again
+        self._tell(asked)
         return answer
+
+    def _tell(self, asked: VtAsk) -> None:
+        """Pass the question on; a failure is logged, once per run as a warning, and goes no
+        further."""
+        if self._on_asked is None:
+            return
+        try:
+            self._on_asked(asked)
+        except Exception:
+            log = _LOGGER.debug if self._telling_failed else _LOGGER.warning
+            self._telling_failed = True
+            log("Versatile Thermostat's question could not be passed on", exc_info=True)
+        else:
+            self._telling_failed = False
 
     def _answer(self) -> tuple[bool | None, bool]:
         """The command, and True, when it is an answer (None included); None, and False, for

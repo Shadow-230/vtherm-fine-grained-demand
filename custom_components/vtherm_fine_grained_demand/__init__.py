@@ -6,8 +6,9 @@ It reads VT's zones — the thermostats VT's central boiler counts — and compu
 for the central boiler (``vt_boundary.py``) and commands the boiler itself: it gets heat or no
 heat, and its own thresholds decide only while the plugin does not work or VT cannot ask. The
 entities show the answer beside VT's own rule: the heat call (``binary_sensor.py``), the agreement
-with VT and the minutes they differed, and each zone's request (``sensor.py``). Each zone also has
-a switch, "may call the boiler" (``switch.py``): off, the zone does not start the boiler alone.
+with VT and the minutes they differed, and each zone's request (``sensor.py``). Another one says
+whether the radiators get no heat from the boiler (``heat.py``). Each zone also has a switch, "may
+call the boiler" (``switch.py``): off, the zone does not start the boiler alone.
 Home Assistant is imported for type checking or inside functions only, so the pure logic in
 ``core`` can be imported and tested on its own.
 """
@@ -68,6 +69,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
     try:
         await runtime.async_start()
         entry.async_on_unload(entry.add_update_listener(_async_apply_options))
+        _start_heat_watch(hass, entry, runtime)
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         watcher = IssueWatcher(hass, entry, runtime)
         hass.data[WATCHER_KEY] = watcher
@@ -109,6 +111,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
     except Exception:
         _LOGGER.warning("The settings page for the dashboard could not be set up", exc_info=True)
     return True
+
+
+def _start_heat_watch(hass: HomeAssistant, entry: FgdConfigEntry, runtime: FgdRuntime) -> None:
+    """Start what the sensor "Heat unavailable" shows, before the platforms (which add the sensor
+    when it is there). A failure leaves the plugin without that sensor, and nothing else."""
+    try:
+        from .heat import HEAT_KEY, HeatWatch
+
+        watch = HeatWatch(hass, runtime)
+        entry.async_on_unload(watch.async_stop)
+        try:
+            watch.async_start()
+        except Exception:
+            watch.async_stop()  # nothing half started is left behind
+            raise
+        hass.data[HEAT_KEY] = watch
+    except Exception:
+        _LOGGER.warning('The sensor "Heat unavailable" could not be set up', exc_info=True)
 
 
 async def _async_apply_options(_hass: HomeAssistant, entry: FgdConfigEntry) -> None:

@@ -6,8 +6,11 @@ temperature difference is in kelvin, and a line says so (``temperature_differenc
 Besides the snapshot, the runtime's part holds what VT gets and whether it follows: the command,
 the answer and its age, whether the plugin is blind, and the control with its state.
 
-Redacted (E3-14): the zones' titles (they may name people), every entity id (VT's climates) and a
-boiler pick stored by an older build. VT's entry ids stay: they are
+``heat`` is what the sensor "Heat unavailable" shows, with the boiler's command as worked out and
+how long it has been off; None while it is not kept.
+
+Redacted (E3-14): the zones' titles (they may name people), every entity id (VT's climates, the
+boiler's pump) and a boiler pick stored by an older build. VT's entry ids stay: they are
 random, and let a maintainer match VT's own diagnostics. Everything is plain data — enums as their
 values, sets as sorted lists, a number that is not finite as None — so Home Assistant's JSON
 encoder takes it. An entry that is not running gives what it can; nothing here needs a snapshot.
@@ -30,6 +33,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.loader import async_get_integration
 
 from .const import DOMAIN
+from .heat import HEAT_KEY
 from .issues import WATCHER_KEY
 from .options import settings_from_options
 from .runtime import FgdRuntime
@@ -43,7 +47,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-TO_REDACT: Final = frozenset({"title", "entity_id", "boiler_entity_id"})
+TO_REDACT: Final = frozenset({"title", "entity_id", "boiler_entity_id", "pump_entity_id"})
 """The keys redacted wherever they occur."""
 
 TEMPERATURE_DIFFERENCES: Final = "kelvin"
@@ -103,6 +107,20 @@ def _snapshot(snapshot: Snapshot | None) -> dict[str, Any] | None:
     }
 
 
+def _heat(hass: HomeAssistant) -> dict[str, Any] | None:
+    """What "Heat unavailable" shows, and why; None without its watch."""
+    watch = hass.data.get(HEAT_KEY)
+    if watch is None:
+        return None
+    return {
+        "unavailable": watch.unavailable,
+        "reason": watch.reason.value,
+        "pump": watch.pump.value,
+        "boiler": watch.boiler,
+        "off_for_s": plain(watch.off_for_s),
+    }
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> dict[str, Any]:
@@ -131,6 +149,7 @@ async def async_get_config_entry_diagnostics(
             "failed": runtime.failed,
             "stopped": runtime.stopped,
         }
+        data["heat"] = _heat(hass)
         data["snapshot"] = _snapshot(runtime.snapshot)
         data["totals"] = plain(runtime.totals)
         data["issues"] = _issues(hass, entry)

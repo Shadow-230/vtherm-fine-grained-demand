@@ -422,7 +422,8 @@ class FgdRuntime:
         """The answer's clock, seconds: monotonic, unlike the core's, which is the time of day."""
         self._answered = AnswerState()
         self._blind = False
-        self._decider = BoilerDecider(lambda: self.command, self._clock)
+        self._ask_listeners: list[Callable[[VtAsk], None]] = []
+        self._decider = BoilerDecider(lambda: self.command, self._clock, self._on_asked)
         self._decider_registration = DeciderRegistration(hass, self._decider)
         self._api: object | None = None
         """The API the decider was last found registered with."""
@@ -528,6 +529,16 @@ class FgdRuntime:
             left_on=self._left_on(),
             unanswered=self._unanswered(),
         )
+
+    def now(self) -> float | None:
+        """The answer's clock, which VT's questions are timed on (``VtAsk.at``); None when it
+        fails."""
+        return self._now()
+
+    @property
+    def vt_delay_s(self) -> float | None:
+        """VT's activation delay as last read, seconds; None when unknown."""
+        return self._delay_s()
 
     def _now(self) -> float | None:
         """The answer's clock; None when it fails, and then there is no answer."""
@@ -682,6 +693,27 @@ class FgdRuntime:
                 self._listeners.remove(update)
 
         return remove
+
+    @callback
+    def async_add_ask_listener(self, listener: Callable[[VtAsk], None]) -> Callable[[], None]:
+        """Call ``listener`` with each question of VT, in their order, in the event loop's next
+        turn: never inside VT's question, and none once the runtime has stopped. Returns its
+        removal."""
+        self._ask_listeners.append(listener)
+
+        @callback
+        def remove() -> None:
+            if listener in self._ask_listeners:
+                self._ask_listeners.remove(listener)
+
+        return remove
+
+    def _on_asked(self, ask: VtAsk) -> None:
+        """VT has just asked, and is still waiting for the answer: only schedule."""
+        if self._stopped:
+            return
+        for listener in self._ask_listeners:
+            self._hass.loop.call_soon(listener, ask)
 
     @callback
     def reset_rogue(self, unique_id: str) -> bool:
