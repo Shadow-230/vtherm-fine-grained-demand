@@ -78,6 +78,8 @@ const SLIM_WIDTH = 480;
 /** The room the start limit's words need, in pixels. */
 const LIMIT_WORDS = 170;
 const AXIS_HEIGHT = 22;
+/** The width of a character of the time axis, at most on average. */
+const AXIS_CHAR = 7;
 const PLOT_TOP = 8;
 const PLOT_BOTTOM = 8;
 /** The cursor's steps with the arrow keys and with Page Up and Page Down, seconds, for a window up to so long. */
@@ -750,7 +752,9 @@ export class HistoryChart extends LitElement {
   private axis(model: HistoryModel, edge: string): TemplateResult {
     const right = this.width - PAD_RIGHT;
     return this.cached(`axis|${edge}`, () => {
-      const ticks = this.ticks(model).filter((tick) => this.x(tick.at) < right - 44);
+      // A mark too near the edge's own words is left out: half its width, theirs and a space between.
+      const room = (label: string): number => Math.max(44, (label.length / 2 + edge.length) * AXIS_CHAR + 8);
+      const ticks = this.ticks(model).filter((tick) => this.x(tick.at) < right - room(tick.label));
       return html`<svg width=${this.width} height=${AXIS_HEIGHT} viewBox="0 0 ${this.width} ${AXIS_HEIGHT}" aria-hidden="true">
         ${ticks.map(
           (tick) => svg`<text class="axis-text" x=${px(this.x(tick.at))} y="14" text-anchor="middle">${tick.label}</text>`,

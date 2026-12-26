@@ -206,6 +206,19 @@ describe("the chart of a record", () => {
     expect(words(last)).toBe("teraz");
   });
 
+  it.each([["en", {}], ["pl", { language: "pl" }], ["en", { failed: true }]] as const)("no mark touches the words at the axis' edge, whatever the minute (%s, %o)", async (_language, props) => {
+    for (let minutes = 0; minutes < 60; minutes += 5) {
+      const now = NOW + minutes * 60;
+      const points = [row(now - 5 * 3600, 1, true, 1, 0, "plugin", [[0, "full"], [1, "none"]])];
+      const chart = await chartOf(viewOf(recordOf({ to: now, points })), props, 6);
+      const texts = [...(all(chart, "svg").at(-1) as Element).querySelectorAll("text")];
+      const edge = texts.at(-1) as Element;
+      const free = Number(edge.getAttribute("x")) - words(edge).length * 7;
+      const last = texts.at(-2) as Element;
+      expect(Number(last.getAttribute("x")) + (words(last).length / 2) * 7).toBeLessThan(free);
+    }
+  });
+
   it("the axis marks are the clock's own, in the language's form", async () => {
     const chart = await chartOf(viewOf(), { language: "pl" });
     const axis = all(chart, "svg").at(-1) as Element;

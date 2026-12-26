@@ -882,7 +882,9 @@ async def test_the_cards_work_whatever_the_dashboards_part_does(
     elif fault == "start_raises":
         patches.append(
             patch.object(
-                dashboard_module.DashboardPlugin, "async_start", side_effect=RuntimeError("no")
+                dashboard_module.DashboardPlugin,
+                "async_start",
+                new=Mock(side_effect=RuntimeError("no")),
             )
         )
     for one in patches:
@@ -913,13 +915,17 @@ async def test_the_dashboard_works_whatever_the_cards_part_does(
     assert served.urls == frozenset()
 
 
+@pytest.mark.parametrize("name", ["async_start", "_start"])
 async def test_the_dashboard_is_declared_whenever_the_cards_start_raises(
-    home: Home, served: Served
+    home: Home, served: Served, name: str
 ) -> None:
     home.vt()
     dashboard_loaded(home.hass)
-    with patch.object(cards_module.CardsModule, "async_start", side_effect=RuntimeError("no")):
+    # raised by the call itself, and inside the background task
+    broken = Mock(side_effect=RuntimeError("no"))
+    with patch.object(cards_module.CardsModule, name, new=broken):
         await start(home)
+    broken.assert_called_once()
     assert home.entry.state is ConfigEntryState.LOADED
     assert PLUGIN_ID in declared(home)
 
@@ -987,3 +993,31 @@ async def test_the_module_serves_no_other_folder_than_the_built_one(
     [config] = served.register.await_args.args[0]
     assert Path(config.path) == served.folder
     assert not re.search(r"\.\.|custom_components|\.py$", config.url_path)
+
+
+async def test_the_second_part_waits_until_the_folder_is_served_and_tries_itself(
+    hass: HomeAssistant,
+) -> None:
+    """The dashboard's part is serving the folder when the cards' asks: not served yet is not
+    served, and where the first failed the second serves it, once."""
+    going, calls = asyncio.Event(), 0
+
+    async def register(_configs: Any) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            await going.wait()
+            raise OSError("no")
+
+    with patch.object(hass, "http", Mock(async_register_static_paths=register), create=True):
+        first = asyncio.create_task(dashboard_module.async_serve(hass))
+        second = asyncio.create_task(dashboard_module.async_serve(hass))
+        await asyncio.sleep(0)
+        assert not second.done()
+        going.set()
+        with pytest.raises(OSError, match="no"):
+            await first
+        await second
+        assert calls == 2
+        await dashboard_module.async_serve(hass)
+        assert calls == 2
