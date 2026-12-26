@@ -90,6 +90,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
         _LOGGER.warning(
             "The plugin's widgets in the VTherm Dashboard could not be set up", exc_info=True
         )
+    # So does the record of the last 24 hours for their chart; it is written at the unload, after
+    # the runtime has stopped.
+    try:
+        from .history import HISTORY_KEY, HistoryRecorder
+
+        recorder = HistoryRecorder(hass, entry, runtime)
+        hass.data[HISTORY_KEY] = recorder
+        entry.async_on_unload(recorder.async_stop)
+        entry.async_create_background_task(hass, recorder.async_start(), "history")
+    except Exception:
+        _LOGGER.warning("The history for the dashboard could not be set up", exc_info=True)
     return True
 
 
@@ -120,10 +131,16 @@ async def async_unload_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool
     return unloaded
 
 
-async def async_remove_entry(_hass: HomeAssistant, entry: FgdConfigEntry) -> None:
+async def async_remove_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> None:
     """The plugin was removed. Home Assistant calls this also when the entities did not unload:
     then the runtime is still there and is taken back from VT, whose thresholds decide at once.
-    Never raises."""
+    Then the record of the last 24 hours is deleted. Never raises."""
     runtime: FgdRuntime | None = getattr(entry, "runtime_data", None)
     if runtime is not None:
         runtime.stop_decider()
+    try:
+        from .history import async_remove_history
+
+        await async_remove_history(hass, entry.entry_id)
+    except Exception:
+        _LOGGER.warning("The history for the dashboard could not be deleted", exc_info=True)
