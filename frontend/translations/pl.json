@@ -194,7 +194,7 @@
       "now": "teraz",
       "hint": "Dotknij wykresu, żeby przeczytać wybraną chwilę, albo wejdź w niego i użyj strzałek.",
       "range": "Ile godzin pokazać",
-      "since": "Zapis zaczyna się o {time}, więc wykres też.",
+      "since": "Początek zapisu i wykresu: {time}.",
       "slider": "Wykres ostatnich godzin",
       "votes_title": "Głosy i próg startu kotła",
       "votes_aria": "Głosy w ostatnich godzinach z progiem startu takim, jaki był wtedy. Wiersze niżej mówią, co robiła każda strefa i wezwanie kotła.",

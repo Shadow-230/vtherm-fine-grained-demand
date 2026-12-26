@@ -998,7 +998,7 @@ describe("the hours on show", () => {
     for (const hours of [6, 24] as const) {
       const chart = await chartOf(view, {}, hours);
       expect(valueMin(chart)).toBe(NOW - 4800);
-      expect(words(one(chart, ".about"))).toBe(`The record begins at ${dayClockText(NOW - 4800, NOW, "en")}, and so does the chart.`);
+      expect(words(one(chart, ".about"))).toBe(`The record and the chart begin: ${dayClockText(NOW - 4800, NOW, "en")}.`);
       expect(all(chart, "rect.nodata")).toHaveLength(0);
     }
     const hour = await chartOf(view, {}, 1);
