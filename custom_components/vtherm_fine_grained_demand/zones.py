@@ -16,7 +16,9 @@ Reading a zone gathers raw values (``ZoneRaw``) for the pure rules in ``core.rea
 the thermostat's runtime view and never from an entity's state: VT's mode, requested mode and off
 reason, the demand, the temperatures in °C, the temperature's age by VT's own clock
 (``last_temperature_measure``), VT's emitter verdict and whether an underlying is unknown, the
-power and VT's safety delay. The temperature's clock is needed: a VT that does not offer
+power and VT's safety delay, with whether VT's configuration could be read at all (``config_read``:
+a delay missing from a configuration that was read is a repair, one from a configuration that was
+not read is unknown). The temperature's clock is needed: a VT that does not offer
 ``last_temperature_measure``, or raises at it, cannot be read (``read_error``). Only
 ``underlying_diagnostics`` is optional: absent or raising, it is skipped.
 """
@@ -569,5 +571,6 @@ def read_zone(hass: HomeAssistant, link: ZoneLink | None, now: datetime) -> Zone
         device_power=infos.get(POWER_KEY) if infos is not None else None,
         power_unit=infos.get(UNIT_KEY) if infos is not None else None,
         safety_delay_min=infos.get(SAFETY_DELAY_KEY) if infos is not None else None,
+        config_read=infos is not None,
     )
     return replace(raw, read_error=True) if errors else raw
