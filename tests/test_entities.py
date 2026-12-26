@@ -51,6 +51,7 @@ from custom_components.vtherm_fine_grained_demand import runtime as runtime_modu
 from custom_components.vtherm_fine_grained_demand import sensor as sensor_module
 from custom_components.vtherm_fine_grained_demand.const import DOMAIN
 from custom_components.vtherm_fine_grained_demand.core.compare import Agreement
+from custom_components.vtherm_fine_grained_demand.core.heat import HeatReason, Pump
 from custom_components.vtherm_fine_grained_demand.core.house import (
     HouseReason,
     Outcome,
@@ -58,7 +59,11 @@ from custom_components.vtherm_fine_grained_demand.core.house import (
     ZoneShare,
 )
 from custom_components.vtherm_fine_grained_demand.core.never import NeverCall
-from custom_components.vtherm_fine_grained_demand.core.params import HouseParams, ZoneParams
+from custom_components.vtherm_fine_grained_demand.core.params import (
+    HeatParams,
+    HouseParams,
+    ZoneParams,
+)
 from custom_components.vtherm_fine_grained_demand.core.reading import Problem
 from custom_components.vtherm_fine_grained_demand.core.zone import Block, Reason
 from custom_components.vtherm_fine_grained_demand.entity import (
@@ -77,6 +82,7 @@ from custom_components.vtherm_fine_grained_demand.entity import (
 from custom_components.vtherm_fine_grained_demand.entity import (
     zone_attributes as entity_zone_attributes,
 )
+from custom_components.vtherm_fine_grained_demand.heat import HEAT_KEY
 from custom_components.vtherm_fine_grained_demand.runtime import (
     STORE_KEY,
     ControlState,
@@ -359,6 +365,9 @@ class Site:
     def heat(self) -> State:
         return self.state("binary_sensor", "heat_call")
 
+    def heat_unavailable(self) -> State:
+        return self.state("binary_sensor", "heat_unavailable")
+
     def agreement(self) -> State:
         return self.state("sensor", "vt_agreement")
 
@@ -456,6 +465,7 @@ async def test_setup_creates_one_service_device_with_the_entities_of_the_plan(si
     entries = {(e.domain, e.unique_id) for e in site.plugin_entries()}
     expected = {
         ("binary_sensor", f"{entry.entry_id}_heat_call"),
+        ("binary_sensor", f"{entry.entry_id}_heat_unavailable"),
         ("sensor", f"{entry.entry_id}_vt_agreement"),
         ("sensor", f"{entry.entry_id}_needless_call_time"),
         ("sensor", f"{entry.entry_id}_zone_waiting_time"),
@@ -491,11 +501,21 @@ async def test_the_categories_and_the_names_are_the_plans(site: Site) -> None:
     assert heat.entity_category is None
     assert heat.device_class is None
     assert heat.original_device_class is None
+    unavailable = registry.async_get(site.entity_id("binary_sensor", "heat_unavailable"))
+    assert unavailable is not None
+    assert unavailable.entity_category is None
+    assert unavailable.device_class is None
+    assert unavailable.original_device_class is None
+    assert unavailable.disabled_by is None
+    assert unavailable.hidden_by is None
     zone = registry.async_get(site.entity_id("sensor", "zone_request", "z1"))
     assert zone is not None
     assert zone.entity_category is EntityCategory.DIAGNOSTIC
     names = {
-        "binary_sensor": {"heat_call": TEXTS["binary_sensor"]["heat_call"]["name"]},
+        "binary_sensor": {
+            "heat_call": TEXTS["binary_sensor"]["heat_call"]["name"],
+            "heat_unavailable": TEXTS["binary_sensor"]["heat_unavailable"]["name"],
+        },
         "sensor": {
             "vt_agreement": TEXTS["sensor"]["vt_agreement"]["name"],
             "needless_call_time": TEXTS["sensor"]["needless_call_time"]["name"],
@@ -517,6 +537,7 @@ async def test_the_zone_sensors_state_and_the_entities_carry_no_entity_id(site: 
     forbidden = [climate, "climate.", "switch.", "sensor.", "binary_sensor.", "number.", "script."]
     states = (
         site.heat(),
+        site.heat_unavailable(),
         site.agreement(),
         site.minutes("needless_call"),
         site.minutes("zone_waiting"),
@@ -1173,7 +1194,12 @@ async def test_a_power_start_value_shows_the_power_criterion(site: Site) -> None
 
 async def test_every_attribute_of_every_entity_is_json_serialisable(site: Site) -> None:
     site = await mixed_site(site)
-    for state in (site.heat(), site.agreement(), site.minutes("needless_call")):
+    for state in (
+        site.heat(),
+        site.heat_unavailable(),
+        site.agreement(),
+        site.minutes("needless_call"),
+    ):
         json_bytes(dict(state.attributes))
     for uid in ("z1", "z2", "z3"):
         json_bytes(dict(site.zone_request(uid).attributes))
@@ -2119,7 +2145,7 @@ async def test_unload_removes_the_listeners_and_makes_the_entities_unavailable(
     site = await asking_site(site)
     runtime = site.runtime
     ids = [e.entity_id for e in site.plugin_entries()]
-    assert len(ids) == 6  # the four of the house, the zone's request sensor and its switch
+    assert len(ids) == 7  # the five of the house, the zone's request sensor and its switch
     assert site.entry is not None
     assert await site.hass.config_entries.async_unload(site.entry.entry_id)
     await site.hass.async_block_till_done()
@@ -2358,3 +2384,388 @@ async def test_a_counting_start_no_date_can_hold_gives_no_last_reset_and_no_cras
         assert attributes is not None
         assert attributes["counted_since"] is None
         json_bytes(attributes)
+
+
+# --- the "Heat unavailable" sensor (plan K §5) ----------------------------------------------------
+
+PUMP_ID = "input_boolean.test_pump"
+"""The pump's entity as the owner would choose it: a generic helper id."""
+SENSOR_KEYS = {"reason", "pump"}
+"""The attributes of the sensor, besides Home Assistant's own ``friendly_name``."""
+
+
+def sensor_attributes(state: State) -> dict[str, Any]:
+    return {key: value for key, value in state.attributes.items() if key != "friendly_name"}
+
+
+def idle_the_zone(site: Site, uid: str = "z1") -> None:
+    """The zone asks nothing any more: the plugin answers "no heat" at its next evaluation."""
+    fake = site.fakes[uid]
+    fake.on_percent = 0.0
+    fake.is_device_active = False
+    fake.current_temperature = 21.0
+
+
+async def until_the_boiler_stops(site: Site, limit_s: float = 1800.0) -> datetime:
+    """Move the clock on, 30 s at a time, until VT has switched the boiler off; the moment."""
+    waited = 0.0
+    while site.boiler.burning:
+        assert waited < limit_s, "VT never switched the boiler off"
+        await site.advance(30)
+        waited += 30
+    return dt_util.utcnow()
+
+
+def test_the_heat_unavailable_sensor_is_a_binary_sensor_of_the_plugins_base() -> None:
+    from homeassistant.components.binary_sensor import BinarySensorEntity
+
+    assert binary_sensor_module.HEAT_UNAVAILABLE == "heat_unavailable"
+    assert issubclass(binary_sensor_module.HeatUnavailableSensor, FgdEntity)
+    assert issubclass(binary_sensor_module.HeatUnavailableSensor, BinarySensorEntity)
+
+
+async def test_the_sensor_is_one_entity_with_a_stable_unique_id_and_the_service_device(
+    site: Site,
+) -> None:
+    site = await asking_site(site)
+    assert site.entry is not None
+    found = [
+        e for e in site.plugin_entries() if e.unique_id == f"{site.entry.entry_id}_heat_unavailable"
+    ]
+    [entity] = found
+    assert (entity.domain, entity.platform) == ("binary_sensor", DOMAIN)
+    assert entity.entity_id == site.entity_id("binary_sensor", "heat_unavailable")
+    assert entity.entity_category is None
+    assert entity.device_class is None
+    assert entity.original_device_class is None
+    assert entity.disabled_by is None
+    assert entity.hidden_by is None
+    devices = dr.async_entries_for_config_entry(dr.async_get(site.hass), site.entry.entry_id)
+    assert [entity.device_id] == [d.id for d in devices]
+    name = TEXTS["binary_sensor"]["heat_unavailable"]["name"]
+    assert site.heat_unavailable().attributes["friendly_name"] == f"{TITLE} {name}"
+    assert "device_class" not in site.heat_unavailable().attributes
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {"heat": {"overrun_s": 0.0}},
+        {"heat": {"overrun_s": 3600.0}},
+        {"heat": {"pump_entity_id": PUMP_ID}},
+        {"level": "advanced", "heat": {"overrun_s": 600.0, "pump_entity_id": PUMP_ID}},
+        {"heat": {"pump_entity_id": "sensor.not_a_pump", "overrun_s": -5.0}},
+        {"heat": "broken"},
+    ],
+    ids=["none", "zero", "hour", "pump", "both", "wrong-values", "not-a-group"],
+)
+async def test_the_sensor_is_created_whatever_the_settings_with_the_same_unique_id(
+    site: Site, options: dict[str, Any]
+) -> None:
+    site.vt()
+    site.add_zone("z1", on_percent=1.0)
+    await site.setup(options)
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    assert site.entry is not None
+    unique_ids = [e.unique_id for e in site.plugin_entries() if e.domain == "binary_sensor"]
+    assert sorted(unique_ids) == sorted(
+        [f"{site.entry.entry_id}_heat_call", f"{site.entry.entry_id}_heat_unavailable"]
+    )
+    assert site.heat_unavailable().state in ("on", "off")  # a state, not unknown or unavailable
+
+
+async def test_a_pump_chosen_or_removed_changes_no_registry_entry(site: Site) -> None:
+    site.hass.states.async_set(PUMP_ID, "on")
+    site = await asking_site(site, options={"heat": {"pump_entity_id": PUMP_ID}})
+    registry_before = {e.unique_id: e.entity_id for e in site.plugin_entries()}
+    assert site.entry is not None
+    site.hass.config_entries.async_update_entry(site.entry, options={})  # the pump is removed
+    await site.hass.async_block_till_done()
+    await site.advance(60)
+    assert {e.unique_id: e.entity_id for e in site.plugin_entries()} == registry_before
+    assert sensor_attributes(site.heat_unavailable())["pump"] == Pump.NOT_SET.value
+    site.hass.config_entries.async_update_entry(
+        site.entry, options={"heat": {"pump_entity_id": PUMP_ID}}
+    )
+    await site.hass.async_block_till_done()
+    await site.advance(60)
+    assert {e.unique_id: e.entity_id for e in site.plugin_entries()} == registry_before
+    assert sensor_attributes(site.heat_unavailable())["pump"] == Pump.RUNNING.value
+
+
+async def test_a_heating_boiler_is_off_with_the_reason_and_exactly_two_attributes(
+    site: Site,
+) -> None:
+    site = await asking_site(site)
+    assert site.boiler.burning  # VT followed the plugin's answer
+    state = site.heat_unavailable()
+    assert state.state == "off"  # the heat is available
+    assert set(sensor_attributes(state)) == SENSOR_KEYS
+    assert sensor_attributes(state) == {
+        "reason": HeatReason.BOILER_ON.value,
+        "pump": Pump.NOT_SET.value,
+    }
+    json_bytes(dict(state.attributes))
+
+
+async def test_a_full_cycle_without_a_pump_is_off_until_the_minutes_are_over(site: Site) -> None:
+    site = await asking_site(site)
+    idle_the_zone(site)
+    stopped = await until_the_boiler_stops(site)
+    state = site.heat_unavailable()
+    assert state.state == "off"
+    assert sensor_attributes(state)["reason"] == HeatReason.OVERRUN.value
+    overrun = HeatParams().overrun_s
+    await site.advance(overrun - 30)
+    assert site.heat_unavailable().state == "off"
+    assert dt_util.utcnow() - stopped == timedelta(seconds=overrun - 30)
+    await site.advance(29, step=1.0)
+    assert site.heat_unavailable().state == "off"  # one second before the limit
+    await site.advance(1, step=1.0)
+    state = site.heat_unavailable()
+    assert state.state == "on"  # on exactly at the limit
+    assert sensor_attributes(state) == {
+        "reason": HeatReason.MINUTES_OVER.value,
+        "pump": Pump.NOT_SET.value,
+    }
+    # VT starts the boiler again: the sensor goes off at once
+    site.fakes["z1"].on_percent = 1.0
+    site.fakes["z1"].is_device_active = True
+    site.fakes["z1"].current_temperature = 19.5
+    await site.advance(60)
+    assert site.boiler.burning
+    state = site.heat_unavailable()
+    assert state.state == "off"
+    assert sensor_attributes(state)["reason"] == HeatReason.BOILER_ON.value
+
+
+async def test_a_full_cycle_with_a_pump_goes_on_a_minute_after_the_pump_stops(site: Site) -> None:
+    site.hass.states.async_set(PUMP_ID, "on")
+    site = await asking_site(site, options={"heat": {"pump_entity_id": PUMP_ID}})
+    state = site.heat_unavailable()
+    assert (state.state, sensor_attributes(state)["pump"]) == ("off", Pump.RUNNING.value)
+    idle_the_zone(site)
+    await until_the_boiler_stops(site)
+    state = site.heat_unavailable()
+    assert state.state == "off"
+    assert sensor_attributes(state) == {
+        "reason": HeatReason.PUMP_RUNNING.value,
+        "pump": Pump.RUNNING.value,
+    }
+    await site.advance(90)
+    assert site.heat_unavailable().state == "off"  # the pump runs on: longer than the minutes ago
+    site.hass.states.async_set(PUMP_ID, "off")
+    await site.hass.async_block_till_done()
+    assert sensor_attributes(site.heat_unavailable())["pump"] == Pump.STOPPED.value
+    await site.advance(30)
+    assert site.heat_unavailable().state == "off"  # stopped for 30 s only
+    await site.advance(31)
+    state = site.heat_unavailable()
+    assert state.state == "on"
+    assert sensor_attributes(state) == {
+        "reason": HeatReason.PUMP_STOPPED.value,
+        "pump": Pump.STOPPED.value,
+    }
+
+
+async def test_a_pump_that_cannot_be_read_shows_unreadable_and_the_minutes_decide(
+    site: Site,
+) -> None:
+    site.hass.states.async_set(PUMP_ID, "on")
+    site = await asking_site(
+        site, options={"heat": {"pump_entity_id": PUMP_ID, "overrun_s": 300.0}}
+    )
+    idle_the_zone(site)
+    await until_the_boiler_stops(site)
+    site.hass.states.async_set(PUMP_ID, "unavailable")
+    await site.hass.async_block_till_done()
+    assert sensor_attributes(site.heat_unavailable())["pump"] == Pump.UNREADABLE.value
+    await site.advance(540)  # long past the minutes and the 2 minutes of grace
+    state = site.heat_unavailable()
+    assert state.state == "on"
+    assert sensor_attributes(state)["pump"] == Pump.UNREADABLE.value
+
+
+@pytest.mark.parametrize("value", ["unknown", "unavailable", "idle", "x", ""])
+async def test_a_pump_in_a_state_that_is_no_on_or_off_is_unreadable_never_running(
+    site: Site, value: str
+) -> None:
+    site.hass.states.async_set(PUMP_ID, value)
+    site = await asking_site(site, options={"heat": {"pump_entity_id": PUMP_ID}})
+    assert sensor_attributes(site.heat_unavailable())["pump"] == Pump.UNREADABLE.value
+    assert site.heat_unavailable().state == "off"  # the boiler is on: the pump decides nothing
+
+
+async def test_a_pump_that_does_not_exist_is_unreadable(site: Site) -> None:
+    site = await asking_site(site, options={"heat": {"pump_entity_id": PUMP_ID}})
+    assert sensor_attributes(site.heat_unavailable())["pump"] == Pump.UNREADABLE.value
+
+
+async def test_no_entity_id_of_the_pump_is_in_any_state_or_attribute(site: Site) -> None:
+    site.hass.states.async_set(PUMP_ID, "on", {"friendly_name": "Some pump"})
+    site = await asking_site(site, options={"heat": {"pump_entity_id": PUMP_ID}})
+    idle_the_zone(site)
+    await until_the_boiler_stops(site)
+    for state in (site.heat(), site.heat_unavailable(), site.agreement()):
+        text = json.dumps(dict(state.attributes), default=str) + state.state
+        assert PUMP_ID not in text, state.entity_id
+        assert "test_pump" not in text, state.entity_id
+
+
+async def test_without_vt_the_sensor_is_unknown_and_says_why(site: Site) -> None:
+    await site.setup()
+    state = site.heat_unavailable()
+    assert state.state == "unknown"
+    assert sensor_attributes(state) == {
+        "reason": HeatReason.NOT_KNOWN.value,
+        "pump": Pump.NOT_SET.value,
+    }
+
+
+async def test_a_vt_that_cannot_ask_a_plugin_leaves_the_sensor_unknown(site: Site) -> None:
+    """VT 13.0.2: the extension point is not there: nothing is known of the boiler."""
+    site.vt_without_decider()
+    site.add_zone("z1", on_percent=1.0)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    state = site.heat_unavailable()
+    assert state.state == "unknown"
+    assert sensor_attributes(state)["reason"] == HeatReason.NOT_KNOWN.value
+    assert site.heat().state == "on"  # the rest of the plugin works as before
+
+
+async def test_another_decider_leaves_the_sensor_unknown(site: Site) -> None:
+    api = site.vt()
+    api.register_central_boiler_decider(OtherDecider(answer=False))
+    site.add_zone("z1", on_percent=1.0)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    state = site.heat_unavailable()
+    assert state.state == "unknown"
+    assert sensor_attributes(state)["reason"] == HeatReason.NOT_KNOWN.value
+
+
+async def test_both_boiler_commands_missing_leave_the_sensor_unknown(site: Site) -> None:
+    site.vt()
+    site.boiler.has_activate = False
+    site.boiler.has_deactivate = False
+    site.add_zone("z1", on_percent=1.0, commands=False)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    state = site.heat_unavailable()
+    assert state.state == "unknown"
+    assert sensor_attributes(state)["reason"] == HeatReason.NOT_KNOWN.value
+    assert site.boiler.commands == []
+
+
+async def test_a_vt_that_takes_requests_but_never_asks_leaves_the_sensor_unknown(
+    site: Site,
+) -> None:
+    site.vt()
+    site.boiler.starting = True
+    site.add_zone("z1", on_percent=1.0)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    assert site.heat_unavailable().state == "unknown"
+    site.boiler.finish_starting()
+    await site.advance(30)
+    assert site.heat_unavailable().state == "off"  # VT asks at last and starts the boiler
+
+
+async def test_a_failed_evaluation_does_not_make_the_sensor_turn_on_by_itself(
+    site: Site,
+) -> None:
+    """The sensor follows VT's boiler, not the plugin's judgement: while the boiler heats it
+    stays off even when the plugin cannot evaluate."""
+    site = await asking_site(site)
+    with evaluation_fails():
+        site.runtime.async_evaluate()
+        await site.hass.async_block_till_done()
+        assert site.heat_unavailable().state == "off"
+    await site.advance(30)
+    assert site.heat_unavailable().state == "off"
+
+
+async def test_when_the_plugin_cannot_evaluate_the_sensor_follows_vts_own_stop(
+    site: Site,
+) -> None:
+    """The plugin's answer is gone (VT's thresholds decide, here: no heat): VT stops the boiler,
+    the sensor counts from that stop as from any other and goes on after the minutes."""
+    site = await asking_site(site, thresholds=False)
+    with evaluation_fails():
+        await until_the_boiler_stops(site, limit_s=1800)
+        assert site.heat_unavailable().state == "off"
+        await site.advance(HeatParams().overrun_s + 30)
+        assert site.heat_unavailable().state == "on"
+
+
+async def test_unload_makes_the_sensor_unavailable_and_removes_the_watch(site: Site) -> None:
+    site = await asking_site(site)
+    assert HEAT_KEY in site.hass.data
+    entity_id = site.entity_id("binary_sensor", "heat_unavailable")
+    assert site.entry is not None
+    assert await site.hass.config_entries.async_unload(site.entry.entry_id)
+    await site.hass.async_block_till_done()
+    state = site.hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == "unavailable"
+    assert HEAT_KEY not in site.hass.data
+
+
+async def test_a_reload_starts_the_count_anew_and_the_sensor_is_unknown_until_vt_asks(
+    site: Site,
+) -> None:
+    site = await asking_site(site)
+    idle_the_zone(site)
+    await until_the_boiler_stops(site)
+    await site.advance(120)
+    assert site.heat_unavailable().state == "off"
+    assert site.entry is not None
+    assert await site.hass.config_entries.async_reload(site.entry.entry_id)
+    await site.hass.async_block_till_done()
+    # nothing is stored: the count of the old run is gone, so the sensor never says "on" from it
+    assert site.heat_unavailable().state != "on"
+    await site.advance(30)
+    assert site.heat_unavailable().state != "on"
+
+
+async def test_a_sensor_disabled_by_the_user_changes_nothing_else(site: Site) -> None:
+    site = await asking_site(site)
+    registry = er.async_get(site.hass)
+    disabled = site.entity_id("binary_sensor", "heat_unavailable")
+    others = {e.entity_id for e in site.plugin_entries()} - {disabled}
+    registry.async_update_entity(disabled, disabled_by=er.RegistryEntryDisabler.USER)
+    assert site.entry is not None
+    assert await site.hass.config_entries.async_reload(site.entry.entry_id)
+    await site.hass.async_block_till_done()
+    await site.advance(SETTLED_S)
+    assert site.hass.states.get(disabled) is None
+    assert site.heat().state == "on"
+    assert site.zone_request("z1").state == "full"
+    assert others <= {e.entity_id for e in site.plugin_entries()}
+    assert site.boiler.burning
+    assert site.runtime.control.state is ControlState.ACTIVE
+
+
+async def test_the_sensor_turning_on_asks_vt_for_nothing_and_sends_no_command(
+    site: Site,
+) -> None:
+    """The sensor only reads: after the stop VT is asked for nothing more and sent no command
+    while the sensor counts and turns on."""
+    site = await asking_site(site)
+    commands_before = list(site.boiler.commands)
+    idle_the_zone(site)
+    await until_the_boiler_stops(site)
+    commands_after_stop = list(site.boiler.commands)
+    assert commands_after_stop == [*commands_before, False]
+    requests_at_stop = site.boiler.requests
+    await site.advance(HeatParams().overrun_s + 60)
+    assert site.heat_unavailable().state == "on"
+    assert site.boiler.commands == commands_after_stop
+    assert site.boiler.requests == requests_at_stop
