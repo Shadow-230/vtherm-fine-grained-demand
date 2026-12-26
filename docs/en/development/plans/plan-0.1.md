@@ -151,8 +151,9 @@ skeleton; Smart Boiler read-only); the bot's push access checked (2026-12-14).
 | P1.9 🔒 ✅ | the owner reviews the skeleton and applies the rulesets (`.github/rulesets/`) | accepted and applied, 2026-12-14 |
 | P1.10 | the set-up on GitHub taken from Smart Boiler (the owner, 2026-12-25): no `dev`, working branch → `qas` → `main`, one required check, the full test set in parts; later steps that say `dev` mean `qas` | the rulesets applied and `dev` gone |
 
-The mark (`brand/`, the owner's choice of 2026-12-14): a flame of horizontal bars cut by the
-decision line, drawn by `scripts/brand.py`; light and dark icons and logos, the README banner.
+The mark (`brand/`, the owner's choice of 2026-12-26, in place of the flame of 2026-12-14): a white
+house on a dark blue square, four rooms, two of them warm in red and orange, drawn by
+`scripts/brand.py`; one icon for both themes, the logo and the README banner in light and dark.
 
 ### P2 — `core/` ✅
 

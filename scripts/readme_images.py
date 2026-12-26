@@ -13,7 +13,6 @@ import sys
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from brand import THEMES as MARK_THEMES
 from brand import svg_mark
 
 COLOURS = {
@@ -67,7 +66,7 @@ TEXT = {
         "vt": (["Versatile Thermostat", "central boiler"], ["sends the commands"]),
         "boiler": (["Boiler"], []),
         "fallback": "No answer from the plugin: VT's own thresholds decide.",
-        "observe": "Until VT releases its extension point, the plugin observes only.",
+        "older": "With an older VT, which does not ask plugins, its own thresholds decide.",
         "sb": "Smart Boiler, if installed, keeps following VT's central boiler.",
     },
     "pl": {
@@ -87,7 +86,7 @@ TEXT = {
         "vt": (["Kocioł centralny", "Versatile Thermostat"], ["wysyła polecenia"]),
         "boiler": (["Kocioł"], []),
         "fallback": "Brak odpowiedzi wtyczki: decydują własne progi VT.",
-        "observe": "Do wydania punktu rozszerzenia w VT wtyczka tylko obserwuje.",
+        "older": "Starszy VT nie pyta wtyczek: decydują jego własne progi.",
         "sb": "Smart Boiler, jeśli jest, dalej podąża za kotłem centralnym VT.",
     },
 }
@@ -186,10 +185,7 @@ def problem(lang: str, theme: str) -> str:
             f'stroke="{c["card_stroke"]}" stroke-width="2"/>'
         )
         if i == 2:
-            out.append(
-                f'<g transform="translate({x0 + 14:g},18) scale(0.17)">'
-                f"{svg_mark(MARK_THEMES[theme])}</g>"
-            )
+            out.append(f'<g transform="translate({x0 + 14:g},18) scale(0.17)">{svg_mark()}</g>')
         out.append(text(x0 + 150, 48, [title], c["text"], 19, "bold"))
         out.append(house(x0 + 55, 130, cold, c, faint))
         out.append(
@@ -250,7 +246,7 @@ def arrow(x1: float, x2: float, y: float, c: dict[str, str]) -> str:
 def how(lang: str, theme: str) -> str:
     t, c = TEXT[lang], COLOURS[theme]
     y, h = 14, 110
-    mark = svg_mark(MARK_THEMES[theme])
+    mark = svg_mark()
     out = [
         box(10, y, 190, h, t["zones"], c),
         arrow(200, 246, y + h / 2, c),
@@ -262,7 +258,7 @@ def how(lang: str, theme: str) -> str:
         box(838, y, 140, h, t["boiler"], c),
         f'<path d="{FLAME}" transform="translate(908,{y + h / 2 + 30:g})" fill="{c["burn"]}"/>',
     ]
-    notes = [t["fallback"], t["observe"], t["sb"]]
+    notes = [t["fallback"], t["older"], t["sb"]]
     for i, note in enumerate(notes):
         out.append(f'<circle cx="30" cy="{166 + i * 30:g}" r="4" fill="{c["burn"]}"/>')
         out.append(text(44, 171 + i * 30, [note], c["muted"], 15, anchor="start"))
