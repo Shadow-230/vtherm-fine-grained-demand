@@ -1111,13 +1111,13 @@ async def test_the_repairs_are_this_domains_active_and_not_ignored_in_the_plugin
     # the same id of a foreign integration
     raise_issue(home, "thresholds_zero", domain="some_other_integration")
     raise_issue(home, "boiler_left_on")  # ignored below
-    raise_issue(home, "vt_unsupported")  # ignored, then deleted: inactive
+    raise_issue(home, "control_unsupported")  # ignored, then deleted: inactive
     raise_issue(home, "something_the_plugin_does_not_have")
     raise_issue(home, "zone_unreadable_", "zone_stale")  # a zone prefix with no zone
     raise_issue(home, "other_domain_only", domain="some_other_integration")
     ir.async_ignore_issue(home.hass, DOMAIN, "boiler_left_on", True)
-    ir.async_ignore_issue(home.hass, DOMAIN, "vt_unsupported", True)
-    ir.async_delete_issue(home.hass, DOMAIN, "vt_unsupported")
+    ir.async_ignore_issue(home.hass, DOMAIN, "control_unsupported", True)
+    ir.async_delete_issue(home.hass, DOMAIN, "control_unsupported")
     answer = await ask()
     assert [issue["id"] for issue in answer["issues"]] == [
         "vt_missing",

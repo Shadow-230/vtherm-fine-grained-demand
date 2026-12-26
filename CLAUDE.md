@@ -186,8 +186,9 @@ Each topic lives only in its file; do not copy it here.
   `__init__.py` imports Home Assistant for type checking or inside functions only.
 - Zone data (one VT thermostat is one zone) only through one module (`zones.py`); VT's central
   boiler only through one module (`vt_boundary.py`); VT only through `vtherm_api` (never VT's
-  private modules) — both enforced by `tests/test_layout.py`. Capabilities detected (`hasattr`,
-  imports in `try`, the typed errors); older versions keep working.
+  private modules) — both enforced by `tests/test_layout.py`. What a VT can do is detected (`hasattr`,
+  the typed errors), never read from its version; an older VT keeps working by its thresholds.
+  `vtherm_api` is imported plainly: the manifest's requirement brings a new enough one.
 - `translations/en.json` the source; every visible string through translation keys;
   `tests/test_translations.py` checks key parity; the language is Home Assistant's.
 - Every option: a cautious default and a translated description of what it does and what it risks.

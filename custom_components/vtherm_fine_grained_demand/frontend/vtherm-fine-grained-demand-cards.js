@@ -898,13 +898,9 @@ var Qe = class {
 		title: "Versatile Thermostat not found",
 		description: "The plugin works with Versatile Thermostat's zones and central boiler, and Versatile Thermostat is not loaded. Install or enable version {required} or newer; the plugin waits for it."
 	},
-	vt_unsupported: {
-		title: "Versatile Thermostat does not let the plugin read its zones",
-		description: "The plugin needs Versatile Thermostat {required} or newer; you have {version}. This one does not accept the plugin's link to its thermostats, so no zone can be read and Versatile Thermostat's own thresholds decide. Update Versatile Thermostat and restart Home Assistant. If yours is already {required} or newer, it refused the plugin: see the log."
-	},
 	control_unsupported: {
 		title: "Versatile Thermostat does not follow the plugin",
-		description: "The plugin needs Versatile Thermostat {required} or newer; you have {version}. An older one cannot ask the plugin about the boiler, so Versatile Thermostat's own thresholds decide. Update Versatile Thermostat and restart Home Assistant: the plugin then decides about the boiler at once. If yours is already {required} or newer, it refused the plugin: see the log."
+		description: "The plugin needs Versatile Thermostat {required} or newer; you have {version}. An older one cannot ask the plugin about the boiler, or does not let it read the zones, so Versatile Thermostat's own thresholds decide. Update Versatile Thermostat and restart Home Assistant: the plugin then decides about the boiler at once. If yours is already {required} or newer, it refused the plugin: see the log."
 	},
 	control_taken: {
 		title: "Another plugin already decides about the boiler",
@@ -1198,13 +1194,9 @@ var Qe = class {
 		title: "Nie znaleziono Versatile Thermostat",
 		description: "Wtyczka pracuje ze strefami i kotłem centralnym Versatile Thermostat, a Versatile Thermostat nie jest załadowany. Zainstaluj lub włącz wersję {required} lub nowszą; wtyczka na niego czeka."
 	},
-	vt_unsupported: {
-		title: "Versatile Thermostat nie pozwala wtyczce odczytać swoich stref",
-		description: "Wtyczka potrzebuje Versatile Thermostat {required} lub nowszego; masz {version}. Ta wersja nie przyjmuje połączenia wtyczki z jego termostatami, więc żadnej strefy nie da się odczytać i decydują własne progi Versatile Thermostat. Zaktualizuj Versatile Thermostat i uruchom ponownie Home Assistant. Jeśli masz już {required} lub nowszy, odrzucił on wtyczkę: zobacz dziennik."
-	},
 	control_unsupported: {
 		title: "Versatile Thermostat nie słucha wtyczki",
-		description: "Wtyczka potrzebuje Versatile Thermostat {required} lub nowszego; masz {version}. Starszy nie umie zapytać wtyczki o kocioł, więc decydują własne progi Versatile Thermostat. Zaktualizuj Versatile Thermostat i uruchom ponownie Home Assistant: wtyczka od razu zacznie decydować o kotle. Jeśli masz już {required} lub nowszy, odrzucił on wtyczkę: zobacz dziennik."
+		description: "Wtyczka potrzebuje Versatile Thermostat {required} lub nowszego; masz {version}. Starszy nie umie zapytać wtyczki o kocioł albo nie pozwala jej odczytać stref, więc decydują własne progi Versatile Thermostat. Zaktualizuj Versatile Thermostat i uruchom ponownie Home Assistant: wtyczka od razu zacznie decydować o kotle. Jeśli masz już {required} lub nowszy, odrzucił on wtyczkę: zobacz dziennik."
 	},
 	control_taken: {
 		title: "O kotle decyduje już inna wtyczka",

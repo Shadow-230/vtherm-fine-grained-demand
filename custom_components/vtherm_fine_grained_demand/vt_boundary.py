@@ -5,10 +5,10 @@ The only module that talks to VT's central boiler, and only through ``vtherm_api
 - **The decider** (``BoilerDecider``): the object VT asks "heat or not?". It answers from memory
   with the command it is given — ``True`` heat, ``False`` no heat, ``None`` VT's thresholds decide
   — and remembers what VT passed. Whatever fails, or is not one of the three, is ``None``.
-- **Its registration** (``DeciderRegistration``) with the API VT stored for itself. An older
-  ``vtherm_api`` has no decider, and a present method proves nothing: only the library's typed
-  error says that the running VT cannot ask. VT keeps one decider at a time; another one there is
-  neither replaced nor taken over later.
+- **Its registration** (``DeciderRegistration``) with the API VT stored for itself. The library
+  has the decider's methods whatever VT runs (but for an older one still in memory until Home
+  Assistant restarts): only its typed error says that the running VT cannot ask. VT keeps one
+  decider at a time; another one there is neither replaced nor taken over later.
 - **What VT's central configuration says of the boiler** (``read_central``): whether its two
   commands are there and the activation delay, from a thermostat's merged configuration; and VT's
   two thresholds, the only values read from entities' states.
@@ -28,7 +28,7 @@ import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Final, NamedTuple
+from typing import TYPE_CHECKING, Final
 
 from homeassistant.components.number import ATTR_VALUE, SERVICE_SET_VALUE
 from homeassistant.components.number import DOMAIN as NUMBER_DOMAIN
@@ -37,9 +37,14 @@ from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.loader import async_get_loaded_integration
+from vtherm_api.central_boiler import (
+    CentralBoilerDeciderAlreadyRegisteredError,
+    CentralBoilerDeciderNotConfiguredError,
+    CentralBoilerDeciderNotSupportedError,
+)
 
 from .const import VT_REQUIRED
-from .zones import entry_infos, links, stored_api
+from .zones import VT_DOMAIN, entry_infos, links, stored_api
 
 if TYPE_CHECKING:
     from homeassistant.core import Event, EventStateChangedData, HomeAssistant
@@ -47,16 +52,6 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
-def _vt_domain() -> str:
-    """VT's domain from ``vtherm_api``; its known value when the library cannot be imported."""
-    try:
-        from vtherm_api.const import DOMAIN
-    except ImportError:
-        return "versatile_thermostat"
-    return str(DOMAIN)
-
-
-VT_DOMAIN: Final[str] = _vt_domain()
 COUNT_THRESHOLD_UNIQUE_ID: Final = "boiler_activation_threshold"
 """VT's threshold of active devices (platform ``number``, VT's domain)."""
 POWER_THRESHOLD_UNIQUE_ID: Final = "boiler_power_activation_threshold"
@@ -222,31 +217,6 @@ class Request(StrEnum):
     """Not registered, or VT refused for another reason."""
 
 
-class _Errors(NamedTuple):
-    """The library's typed errors the registration tells apart."""
-
-    not_supported: type[Exception]
-    not_configured: type[Exception]
-    already_registered: type[Exception]
-
-
-def _decider_errors() -> _Errors | None:
-    """The decider's errors in ``vtherm_api``; None in a version without the decider (0.14.1)."""
-    try:
-        from vtherm_api.central_boiler import (
-            CentralBoilerDeciderAlreadyRegisteredError,
-            CentralBoilerDeciderNotConfiguredError,
-            CentralBoilerDeciderNotSupportedError,
-        )
-    except ImportError:
-        return None
-    return _Errors(
-        not_supported=CentralBoilerDeciderNotSupportedError,
-        not_configured=CentralBoilerDeciderNotConfiguredError,
-        already_registered=CentralBoilerDeciderAlreadyRegisteredError,
-    )
-
-
 def _method(api: object, name: str) -> Callable[..., object] | None:
     try:
         method = getattr(api, name, None)
@@ -354,11 +324,9 @@ class DeciderRegistration:
         api = stored_api(self._hass) if _vt_loaded(self._hass) else None
         if api is None:
             return DeciderStatus.WAITING
-        errors = _decider_errors()
-        if errors is None:  # a library without the decider: none of its methods is touched
-            return self._too_old(api)
         register = _method(api, "register_central_boiler_decider")
         if register is None:
+            # an older VT set up first keeps the older library in memory until the next restart
             return self._too_old(api)
         if api is not self._api:
             # recheck: VT 88cda8f, M8 (VT's API object survives VT's own reload)
@@ -375,10 +343,10 @@ class DeciderRegistration:
         self._remove = None  # if there was a registration of ours, it is gone
         try:
             remove = register(self._decider)
-        except errors.not_supported:
+        except CentralBoilerDeciderNotSupportedError:
             self._unsupported = True
             return self._too_old(api)
-        except errors.already_registered:
+        except CentralBoilerDeciderAlreadyRegisteredError:
             self._taken, self._taken_by = True, _registered_name(api)
             _LOGGER.debug("Versatile Thermostat has another decider: %s", self._taken_by)
             return DeciderStatus.TAKEN
@@ -406,15 +374,14 @@ class DeciderRegistration:
     def request(self) -> Request:
         """Ask VT to decide again; VT does so after the caller returned. Never raises, never to be
         called from inside the decider's answer (VT refuses it)."""
-        errors = _decider_errors()
-        if self._status is not DeciderStatus.REGISTERED or self._api is None or errors is None:
+        if self._status is not DeciderStatus.REGISTERED or self._api is None:
             return Request.FAILED
         request = _method(self._api, "request_central_boiler_decision")
         if request is None:
             return Request.FAILED
         try:
             request()
-        except errors.not_configured:
+        except CentralBoilerDeciderNotConfiguredError:
             _LOGGER.debug("Versatile Thermostat's central boiler is not configured")
             return Request.NOT_CONFIGURED
         except Exception:

@@ -462,13 +462,11 @@ samej przyczyny.
 
 - „Nie znaleziono Versatile Thermostat”: VT nie jest załadowany. Zainstaluj go lub włącz
   (13.1.0 lub nowszy).
-- „Versatile Thermostat nie pozwala wtyczce odczytać swoich stref”: ta wersja VT nie przyjmuje
-  połączenia wtyczki. Zaktualizuj VT do 13.1.0 lub nowszego i uruchom ponownie Home Assistant.
-  Jeśli masz wystarczająco nowy, zajrzyj do dziennika.
 - „Versatile Thermostat nie słucha wtyczki”: ten VT jest starszy niż 13.1.0 i nie
-  umie zapytać wtyczki o kocioł albo ją odrzucił. Decydują progi VT. Naprawa podaje Twoją wersję VT.
-  Zaktualizuj VT do 13.1.0 lub nowszego i uruchom ponownie Home Assistant: wtyczka od razu zacznie
-  decydować. Jeśli masz wystarczająco nowy, zajrzyj do dziennika.
+  umie zapytać wtyczki o kocioł lub nie daje jej odczytać stref, albo ją odrzucił. Decydują progi
+  VT. Naprawa podaje Twoją wersję VT. Zaktualizuj VT do 13.1.0 lub nowszego i uruchom ponownie Home
+  Assistant: wtyczka od razu zacznie decydować. Jeśli masz wystarczająco nowy, zajrzyj do
+  dziennika.
 - „O kotle decyduje już inna wtyczka”: VT ma jedno miejsce na decydenta, a zajmuje je inna
   wtyczka. Zostaw jedną, potem uruchom tę wtyczkę ponownie.
 - „Kocioł mógł zostać włączony”: kocioł centralny został wyłączony w VT, gdy kocioł pracował. Teraz
