@@ -2341,8 +2341,8 @@ INVALID_OPTIONS = [
     (
         "pair-clash",
         {"zone": {"request_on": 0.5, "request_off": 0.5}},
-        ("zone.request_off",),
-        Settings(zone=replace(ZoneParams(), request_on=0.5)),
+        ("zone.request_on",),  # its end is the default 0.5: only the start is stored
+        None,
     ),
     ("start-without-stop", {"house": {"power_on_w": 3000.0}}, ("house.power_on_w",), None),
     ("stop-without-start", {"house": {"power_off_w": 2000.0}}, ("house.power_off_w",), None),

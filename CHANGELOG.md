@@ -17,6 +17,15 @@ All notable changes to this project are documented here. The format follows
   leave a room cold.
 - A zone's request ends only when the zone has reached its setpoint, or is as near to it as the
   tolerance you set (0.05 °C, 0 allowed); a zone slightly too cold asks after 5 minutes.
+- By default a zone counts as too cold from 0.2 °C below its setpoint and as slightly cold from
+  0.15 °C (0.3 and 0.25 °C in the earlier test versions). In the simulation rooms were less often
+  0.3 °C or more too cold, for about 1 % more gas on average in mild weather, in single houses up to
+  about 7 %.
+- A zone that asks because its regulator wants almost full power stops once it has reached its setpoint
+  and the regulator wants less than 50 % (10 % in the earlier test versions).
+- An installed test version takes these new values by itself, except where you had set your own. An own
+  "Take the setpoint as reached" of 0.15 °C or more, or an own "Ask from" of 50 %, may no longer fit
+  them: it then goes back to its default and a repair says so.
 - A zone on a relay counts once the relay has been on for the "Time for the valve to open" (3 minutes),
   and stays counted while the relay is off for less than that. On Versatile Thermostat's 5-minute cycle
   the boiler then runs on through the relay's short breaks instead of stopping at each of them.

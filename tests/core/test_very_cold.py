@@ -35,10 +35,11 @@ from custom_components.vtherm_fine_grained_demand.core.zone import (
     step_zone,
 )
 
-D = replace(ZoneParams(), wait_s=600.0, reached_k=0.05)
-"""The plugin's defaults, with the two values these cases' arithmetic stands on written out (the
-wait 600 s, the shared end 0.05 K; the defaults themselves are pinned in ``test_params.py`` and
-may move after a simulation): wait from 0.3 K, grade 2 at 2.0 K for 120 s, persistence 120 s."""
+D = replace(ZoneParams(), wait_on_k=0.3, wait_s=600.0, reached_k=0.05, partial_on_k=0.25)
+"""The plugin's defaults but for the four values these cases' arithmetic stands on (the
+wait 600 s from 0.3 K, the shared end 0.05 K, a half from 0.25 K; the defaults themselves are
+pinned in ``test_params.py`` and may move after a simulation): grade 2 at 2.0 K for 120 s,
+persistence 120 s."""
 
 
 def reading(**changes: Any) -> ZoneInput:

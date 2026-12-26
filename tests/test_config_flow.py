@@ -727,14 +727,21 @@ async def test_the_end_must_stay_below_the_slightly_cold_start_across_the_parts(
     assert done["type"] is FlowResultType.MENU
 
 
+async def with_a_later_half(hass: HomeAssistant, menu: Any) -> Any:
+    """The main menu once "Slightly cold from" is 0.6 K, over an end of the requests of 0.2 K (its
+    default, 0.15 K, is under that end, and the end would be refused)."""
+    sub = await pick(manager_of(hass), menu, "advanced")
+    sub = await confirm(hass, sub, "advanced_requests", {"partial_on_k": 0.6})
+    return await pick(manager_of(hass), sub, "back")
+
+
 async def test_a_hidden_end_blames_the_cold_zones_shortfall_with_its_value_at_the_simple_level(
     hass: HomeAssistant,
 ) -> None:
     """M.2: at the simple level the end of the requests is not on the form: a shortfall not above
     it is refused on the cold section, and the text says what the shortfall must exceed."""
-    menu = await confirm(
-        hass, await open_menu(hass, "advanced"), "when", {"wait_on_k": 0.7, "reached_k": 0.2}
-    )
+    menu = await with_a_later_half(hass, await open_menu(hass, "advanced"))
+    menu = await confirm(hass, menu, "when", {"wait_on_k": 0.7, "reached_k": 0.2})
     menu = await confirm(hass, menu, "general", {LEVEL: "simple"})
     form = await pick(manager_of(hass), menu, "when")
     assert set(fields(form)) == {"wait_on_k", "wait_min"}
@@ -910,9 +917,8 @@ async def test_create_remaps_an_end_error_onto_the_cold_zones_shortfall_at_the_s
 ) -> None:
     """A hidden end the cold zone's shortfall is not above: the shortfall is the one the user can
     change, so the error stands on it (on the cold section)."""
-    menu = await confirm(
-        hass, await open_menu(hass, "advanced"), "when", {"wait_on_k": 0.7, "reached_k": 0.2}
-    )
+    menu = await with_a_later_half(hass, await open_menu(hass, "advanced"))
+    menu = await confirm(hass, menu, "when", {"wait_on_k": 0.7, "reached_k": 0.2})
     sub = await pick(manager_of(hass), menu, "advanced")
     for part in ADVANCED_PARTS:
         sub = await confirm(hass, sub, part)
@@ -946,12 +952,8 @@ async def test_create_with_a_hidden_clash_the_flow_cannot_fix_shows_general(
 ) -> None:
     """The real checks, no patching: at the simple level a hidden end and a hidden start clash,
     and no shown form can fix them; General says so."""
-    menu = await confirm(
-        hass,
-        await open_menu(hass, "advanced"),
-        "when",
-        {"wait_on_k": 0.7, "reached_k": 0.2},
-    )
+    menu = await with_a_later_half(hass, await open_menu(hass, "advanced"))
+    menu = await confirm(hass, menu, "when", {"wait_on_k": 0.7, "reached_k": 0.2})
     sub = await pick(manager_of(hass), menu, "advanced")
     sub = await confirm(hass, sub, "advanced_requests", {"partial_on_k": 0.4})
     sub = await confirm(hass, sub, "advanced_call")

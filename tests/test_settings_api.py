@@ -168,8 +168,8 @@ EDGES: list[tuple[str, dict[str, Any]]] = [
     ("when", {"wait_min": 5}),
     ("when", {"wait_min": 60}),
     ("when", {"reached_k": 0}),
-    ("when", {"reached_k": 0.2}),
-    ("advanced_requests", {"request_on_pct": 50}),
+    ("when", {"reached_k": 0.1}),
+    ("advanced_requests", {"request_on_pct": 50, "request_off_pct": 40}),
     ("advanced_requests", {"request_on_pct": 100}),
     ("advanced_requests", {"request_off_pct": 0}),
     ("advanced_requests", {"request_off_pct": 50}),
@@ -978,9 +978,9 @@ async def test_the_texts_are_in_the_language_asked_with_the_decimal_mark_of_it(
     assert page_of(pl, "when")["sections"][0]["name"] == steps["when"]["sections"]["cold"]["name"]
     assert all_fields(pl)["wait_on_k"]["name"] == label("wait_on_k", "pl")
     assert all_fields(en)["wait_on_k"]["name"] == label("wait_on_k", "en")
-    assert "0,3 °C" in all_fields(pl)["wait_on_k"]["description"]
-    assert "0.3 °C" in all_fields(en)["wait_on_k"]["description"]
-    assert "0,3 °C" not in all_fields(en)["wait_on_k"]["description"]
+    assert "0,2 °C" in all_fields(pl)["wait_on_k"]["description"]
+    assert "0.2 °C" in all_fields(en)["wait_on_k"]["description"]
+    assert "0,2 °C" not in all_fields(en)["wait_on_k"]["description"]
     pl_unit = translations("pl")["selector"]["votes"]["unit_of_measurement"]["votes"]
     assert all_fields(pl)["call_on"]["selector"]["number"]["unit_of_measurement"] == pl_unit
     assert (pl["revision"], pl["level"]) == (en["revision"], en["level"])
@@ -1038,15 +1038,15 @@ async def test_in_fahrenheit_the_differences_are_shown_exactly_without_the_offse
         assert fields[key]["value"] == default_shown(key, 1.8), key
         assert fields[key]["selector"]["number"]["unit_of_measurement"] == "°F"
         assert fields[key]["selector"]["number"]["step"] == FAHRENHEIT.step
-    assert fields["wait_on_k"]["value"] == 0.54
+    assert fields["wait_on_k"]["value"] == 0.36
     assert fields["reached_k"]["value"] == 0.09
-    assert fields["partial_on_k"]["value"] == 0.45
+    assert fields["partial_on_k"]["value"] == 0.27
     assert fields["power_short_on_k"]["value"] == 0.18
     assert fields["power_short_off_k"]["value"] == 0  # no 32 is ever added
-    assert "0.54 °F" in fields["wait_on_k"]["description"]
+    assert "0.36 °F" in fields["wait_on_k"]["description"]
     assert "70 °F" in fields["wait_on_k"]["description"]
     polish = all_fields(await tab.read(language="pl"))
-    assert "0,54 °F" in polish["wait_on_k"]["description"]
+    assert "0,36 °F" in polish["wait_on_k"]["description"]
     for key in NUMBERS:
         if key not in DEGREE_KEYS:
             assert fields[key]["selector"]["number"]["unit_of_measurement"] != "°F", key
@@ -1680,7 +1680,7 @@ async def test_two_errors_in_two_sections_are_both_collected_and_nothing_is_stor
 async def test_a_hidden_stored_setting_that_clashes_is_named_on_the_shown_one_at_the_simple_level(
     house: House, tab: Tab
 ) -> None:
-    await running(house, {"zone": {"wait_on_k": 0.5, "reached_k": 0.2}})
+    await running(house, {"zone": {"wait_on_k": 0.5, "reached_k": 0.2, "partial_on_k": 0.6}})
     await tab.read()
     mark = house.mark()
     errors = await tab.errors("when", {"wait_on_k": 0.2})
@@ -2140,7 +2140,7 @@ SCENARIOS: list[tuple[str, dict[str, Any], str, dict[str, Any], bool]] = [
     ("simple-when-same", INITIAL_SIMPLE, "when", {}, False),
     ("simple-level", INITIAL_SIMPLE, "general", {"level": "advanced"}, True),
     ("simple-restore", INITIAL_SIMPLE, "general", {"restore_defaults": True}, True),
-    ("advanced-when", INITIAL_ADVANCED, "when", {"wait_on_k": 0.4, "reached_k": 0.2}, True),
+    ("advanced-when", INITIAL_ADVANCED, "when", {"wait_on_k": 0.4, "reached_k": 0.1}, True),
     (
         "advanced-requests",
         INITIAL_ADVANCED,
@@ -2285,7 +2285,7 @@ def test_the_revision_of_damaged_options_is_still_a_text_and_never_raises(option
 
 def test_the_revision_reads_the_options_as_the_plugin_judges_them() -> None:
     assert revision({}) == revision({"level": "simple", "alone": []})
-    assert revision({"zone": {"wait_on_k": 0.3}}) == revision({})  # the default is the absent
+    assert revision({"zone": {"wait_on_k": 0.2}}) == revision({})  # the default is the absent
     assert revision({"zone": {"wait_on_k": 0.4}}) != revision({})
 
 
@@ -2423,7 +2423,7 @@ CONVERSIONS: list[tuple[str, dict[str, Any], dict[str, float]]] = [
     ("when", {"wait_on_k": 3.6}, {"wait_on_k": 2.0}),
     ("when", {"reached_k": 0}, {"reached_k": 0.0}),
     ("when", {"reached_k": 0.18}, {"reached_k": 0.1}),
-    ("when", {"wait_on_k": 1.8, "reached_k": 0.36}, {"wait_on_k": 1.0, "reached_k": 0.2}),
+    ("when", {"wait_on_k": 1.8, "reached_k": 0.18}, {"wait_on_k": 1.0, "reached_k": 0.1}),
     ("advanced_requests", {"partial_on_k": 0.18}, {"partial_on_k": 0.1}),
     ("advanced_requests", {"partial_on_k": 0.9}, {"partial_on_k": 0.5}),
     ("advanced_requests", {"partial_on_k": 3.6}, {"partial_on_k": 2.0}),

@@ -56,12 +56,22 @@ HOUSE = HouseParams(persist_s=300.0)
 """The values the plan's draft started from (before D-35), pinned: the tests of the rules'
 mechanics (a wait of 20 minutes, a persistence of 5, an opening that follows the relay) keep their
 minutes. The reference cases below run on ``NEW_ZONE`` and ``NEW_HOUSE`` instead."""
-NEW_ZONE = replace(ZoneParams(), request_on=0.95, wait_s=300.0, reached_k=0.05, lasting=False)
+NEW_ZONE = replace(
+    ZoneParams(),
+    request_on=0.95,
+    request_off=0.50,
+    wait_on_k=0.2,
+    wait_s=300.0,
+    reached_k=0.05,
+    lasting=False,
+    partial_on_k=0.15,
+)
 NEW_HOUSE = HouseParams()
-"""The plugin's defaults (D-35, plan J) for the reference cases, with the four values their minutes
-are derived from (the demand's start, the wait, the one shared end, the lasting demand off) written
-out: a default that moves after a simulation does not move these cases' arithmetic; the table in
-``test_params.py`` pins the defaults themselves."""
+"""The plugin's defaults (D-35, plan J) for the reference cases, with the seven values their
+minutes are derived from (the demand's start and end, the wait's start and length, the one shared
+end, the lasting demand off, the half's start) written out: a default that moves after a
+simulation does not move these cases' arithmetic; the table in ``test_params.py`` pins
+the defaults themselves."""
 SLOW = replace(ZONE, opening_s=180.0)
 
 
@@ -521,11 +531,11 @@ def test_at_the_defaults_a_zone_off_at_its_first_reading_has_used_the_exception_
 
 
 def test_at_the_defaults_the_power_criterion_holds_180_seconds_each_way() -> None:
-    """0.15 K short at a demand of 0.9 on 2000 W (1800 W from the first step: the valve found open
-    at the zone's first reading counts at once, G §4.7): on after 180 s held, minute 3. The demand
-    then falls to 0.25 (500 W, under the 600 W stop) at minute 20: off after 180 s held, minute
-    23."""
-    zone = Zone(20.85, 21.0, lambda now: 0.9 if now < 1200.0 else 0.25, power_w=2000.0)
+    """0.12 K short (no request by it) at a demand of 0.9 on 2000 W (1800 W from the first step:
+    the valve found open at the zone's first reading counts at once, G §4.7): on after 180 s held,
+    minute 3. The demand then falls to 0.25 (500 W, under the 600 W stop) at minute 20: off after
+    180 s held, minute 23."""
+    zone = Zone(20.88, 21.0, lambda now: 0.9 if now < 1200.0 else 0.25, power_w=2000.0)
     steps = run_new(
         [zone], 30, house_params=replace(NEW_HOUSE, power_on_w=1000.0, power_off_w=600.0)
     )
@@ -543,7 +553,7 @@ def test_at_the_defaults_a_dip_of_the_power_shorter_than_180_seconds_does_not_st
 ):
     """Negative: under the stop for 150 s (minutes 20 to 22.5) and back: the criterion is held, no
     change of the answer."""
-    zone = Zone(20.85, 21.0, lambda now: 0.25 if 1200.0 <= now < 1350.0 else 0.9, power_w=2000.0)
+    zone = Zone(20.88, 21.0, lambda now: 0.25 if 1200.0 <= now < 1350.0 else 0.9, power_w=2000.0)
     house = replace(NEW_HOUSE, power_on_w=1000.0, power_off_w=600.0)
     steps = run_new([zone], 30, step_s=30.0, house_params=house)
     assert next(s.now for s in steps if s.heating) == 180.0
@@ -810,21 +820,21 @@ def test_the_power_criterion_ignores_a_zone_whose_valve_is_known_closed() -> Non
 
 # -- item C, reference case: the pattern of VT #2345 -------------------------------------------
 #
-# Zones held ajar at low valve openings beside one cold zone: A 0.28 K short at a demand of 0.17
-# (20.72 against 21.0, clear of the defaults' 0.25 K partial limit and 0.3 K wait limit), B and C
+# Zones held ajar at low valve openings beside one cold zone: A 0.18 K short at a demand of 0.17
+# (20.82 against 21.0, clear of the defaults' 0.15 K partial limit and 0.2 K wait limit), B and C
 # 0.2 K above their setpoint at 0.12 and 0.26, D and E at their setpoint with their valves shut.
 # Every zone 1000 W. The numbers are the test's own; the issue is cited for the pattern only.
 #
-# These run at the plugin's defaults (D-35: persistence 120 s, wait 600 s over 0.3 K, a half over
-# 0.25 K, an opening delay of 180 s), so the minutes are derived from them: a zone short enough
-# asks half after 2 minutes, the wait asks fully at minute 10. A valve found open at the zone's
+# These run at the plugin's defaults (D-35: persistence 120 s, wait 300 s over 0.2 K, a half over
+# 0.15 K, an opening delay of 180 s), so the minutes are derived from them: a zone short enough
+# asks half after 2 minutes, the wait asks fully at minute 5. A valve found open at the zone's
 # first reading counts as open at once (G §4.7), so the valves of this pattern count from minute 0
 # and the delay of 180 s no longer shows (the floor zone's relay shows it from its second phase).
 
 POWER_400 = replace(NEW_HOUSE, power_on_w=400.0, power_off_w=250.0)
 
 
-def pattern(a_temperature: float = 20.72, b_temperature: float = 21.2) -> list[Zone]:
+def pattern(a_temperature: float = 20.82, b_temperature: float = 21.2) -> list[Zone]:
     return [
         Zone(a_temperature, 21.0, 0.17, power_w=1000.0),
         Zone(b_temperature, 21.0, 0.12, power_w=1000.0),
@@ -835,7 +845,7 @@ def pattern(a_temperature: float = 20.72, b_temperature: float = 21.2) -> list[Z
 
 
 def test_reference_vt_2345_with_the_defaults_the_cold_zone_asks_half_and_nothing_calls() -> None:
-    """(a) Re-derived for D-35 and G. 0.28 K short, under the wait's 0.3 K: a half from minute 2
+    """(a) Re-derived for D-35 and G. 0.18 K short, under the wait's 0.2 K: a half from minute 2
     (the persistence, 120 s); the valve was found open at the zone's first reading, so it counts
     from the start and minute 2 is counted at once; a half alone never calls."""
     steps = run_new(pattern(), 120)
@@ -895,7 +905,7 @@ def test_reference_vt_2345_the_power_criterion_counts_only_the_zone_short_of_its
 def test_reference_vt_2345_a_zone_over_the_waits_limit_is_served_after_its_wait(
     temperature: float,
 ) -> None:
-    """(a) A 0.4 or 0.6 K short (over the defaults' 0.3 K wait; under the draft's 0.5 K the 0.4 K
+    """(a) A 0.4 or 0.6 K short (over the defaults' 0.2 K wait; under the draft's 0.5 K the 0.4 K
     zone was only ever served by halves): half from minute 2, counted at once (G §4.7), the bounded
     wait (plan J: 300 s) asks fully at minute 5, the first call."""
     steps = run_new(pattern(a_temperature=temperature), 120)
@@ -911,9 +921,9 @@ def test_reference_vt_2345_a_zone_over_the_waits_limit_is_served_after_its_wait(
 
 
 def test_reference_vt_2345_two_zones_asking_half_each_call_from_minute_two() -> None:
-    """(a) A and B both 0.28 K short (20.72; B at 0.12): two halves from minute 2, exactly 1.0, a
+    """(a) A and B both 0.18 K short (20.82; B at 0.12): two halves from minute 2, exactly 1.0, a
     call at once, both valves having been found open at their first readings (G §4.7)."""
-    steps = run_new(pattern(a_temperature=20.72, b_temperature=20.72), 120)
+    steps = run_new(pattern(a_temperature=20.82, b_temperature=20.82), 120)
     assert heat_steps(steps) == list(range(2, 120))
     assert all(step.decision.reason is HouseReason.NO_REQUESTS for step in steps[:2])
     for step in steps[2:]:
@@ -949,23 +959,23 @@ def test_reference_vt_2345_the_call_ends_at_the_first_minute_no_open_zone_asks()
 
 def test_reference_vt_2345_the_zone_that_cools_again_is_served_again_after_its_wait() -> None:
     """(a) After the first call (minutes 5–27) the zone, driven to 21.01 (past its setpoint, so it
-    cools by 0.01 K a minute from minute 28): 0.25 K short at minute 54, 0.3 K at minute 59. The
-    half it asks from minute 56 (0.25 K held 120 s) does not call; the wait (300 s from minute 59)
-    asks fully at minute 64: a second call, and nothing in between."""
+    cools by 0.01 K a minute from minute 28): 0.15 K short at minute 44, 0.2 K at minute 49. The
+    half it asks from minute 46 (0.15 K held 120 s) does not call; the wait (300 s from minute 49)
+    asks fully at minute 54: a second call, and nothing in between."""
     zones = pattern(a_temperature=20.4)
     zones[0].cools_above = True
-    steps = run_new(zones, 70, gain=0.03, loss=0.01)
+    steps = run_new(zones, 60, gain=0.03, loss=0.01)
     heating = heat_steps(steps)
     assert heating[:23] == list(range(5, 28))
-    assert heating[23:] == list(range(64, 70))
-    assert all(step.decision.outcome is Outcome.IDLE for step in steps[28:64])
-    assert steps[55].results[0].request == 0.0
-    assert (steps[56].results[0].request, steps[56].results[0].reason) == (
+    assert heating[23:] == list(range(54, 60))
+    assert all(step.decision.outcome is Outcome.IDLE for step in steps[28:54])
+    assert steps[45].results[0].request == 0.0
+    assert (steps[46].results[0].request, steps[46].results[0].reason) == (
         0.5,
         Reason.PARTIAL_SHORTFALL,
     )
-    assert steps[63].results[0].request == 0.5
-    assert (steps[64].results[0].request, steps[64].results[0].reason) == (1.0, Reason.WAITED)
+    assert steps[53].results[0].request == 0.5
+    assert (steps[54].results[0].request, steps[54].results[0].reason) == (1.0, Reason.WAITED)
     assert_the_call_rests_on_open_requests(steps)
 
 
@@ -973,8 +983,8 @@ def test_reference_vt_2345_the_zone_that_cools_again_is_served_again_after_its_w
 #
 # Weight 2, demand 0.45, a 40-min cycle, the relay on for the first 18 minutes of each; 250 W;
 # three of the warm zones beside it. At the plugin's defaults (D-35: the lasting demand off, a
-# half over 0.25 K short, the opening 180 s, persistence 120 s) the floor asks on its shortfall:
-# 0.28 K (20.72, under the wait's 0.3 K) from minute 2. Its first ON phase was found on at the
+# half over 0.15 K short, the opening 180 s, persistence 120 s) the floor asks on its shortfall:
+# 0.18 K (20.82, under the wait's 0.2 K) from minute 2. Its first ON phase was found on at the
 # zone's first reading, so it counts as open at once (G §4.7: minutes 0 to 17); from the second
 # phase on it is counted from the third minute of each ON phase — the relay's minutes 3 to 17 of
 # each 40.
@@ -1002,10 +1012,10 @@ def floor_counted_minutes(last: int) -> list[int]:
 
 
 def test_reference_floor_zone_of_weight_two_calls_in_its_open_minutes_on_its_shortfall() -> None:
-    """(a) Re-derived for D-35 and G: no lasting demand to wait for; 0.28 K short asks half from
+    """(a) Re-derived for D-35 and G: no lasting demand to wait for; 0.18 K short asks half from
     minute 2 (weight 2 × ½ = 1: it calls alone), counted in its first ON phase at once (minutes 2
     to 17) and from the third minute of each later relay ON phase."""
-    steps = run_new(floor_house(small_zone(temperature=20.72, power_w=250.0)), 160)
+    steps = run_new(floor_house(small_zone(temperature=20.82, power_w=250.0)), 160)
     assert heat_steps(steps) == [m for m in floor_counted_minutes(160) if m >= 2]
     for minute, step in enumerate(steps):
         floor = step.decision.zones[3]
@@ -1034,7 +1044,7 @@ def test_reference_floor_zone_of_weight_two_calls_in_its_open_minutes_on_its_sho
 def test_reference_floor_zone_only_0_05_k_short_asks_nothing_at_the_defaults() -> None:
     """(a) D-35: the lasting demand is off. A floor 0.05 K short at a steady 0.45 demand — under
     the draft it asked half after its first 40-minute window — asks nothing and calls nothing: the
-    shortfall is under the 0.25 K partial limit and the demand under 0.95."""
+    shortfall is under the 0.15 K partial limit and the demand under 0.95."""
     steps = run_new(floor_house(small_zone(power_w=250.0)), 160)
     assert heat_steps(steps) == []
     assert {step.decision.reason for step in steps} == {HouseReason.NO_REQUESTS}
@@ -1074,7 +1084,7 @@ def test_reference_floor_zone_with_the_lasting_demand_on_calls_after_its_first_w
 
 def test_reference_floor_zone_of_weight_one_alone_never_calls() -> None:
     """(a) A half of weight 1 is 0.5: under the call's 1. Counted in its open minutes only."""
-    steps = run_new(floor_house(small_zone(weight=1.0, temperature=20.72, power_w=250.0)), 160)
+    steps = run_new(floor_house(small_zone(weight=1.0, temperature=20.82, power_w=250.0)), 160)
     assert heat_steps(steps) == []
     assert {step.decision.reason for step in steps[:2]} == {HouseReason.NO_REQUESTS}
     # from minute 2 the floor asks half: asked, and not enough, whether it counts or not
@@ -1089,12 +1099,12 @@ def test_reference_floor_zone_of_weight_one_alone_never_calls() -> None:
 
 
 def test_reference_floor_zone_of_weight_one_beside_a_radiator_calls_and_is_then_held() -> None:
-    """(a) The radiator 0.28 K short (20.72, as the floor) and open asks half from minute 2, the
+    """(a) The radiator 0.18 K short (20.82, as the floor) and open asks half from minute 2, the
     floor's half joins it at once (its first ON phase was found on at its first reading, G §4.7):
     a call at minute 2, held through the floor's OFF phase while the radiator asks, and again
     counted by the floor in minutes 43–57, 83–97…"""
-    radiator = Zone(20.72, 21.0, 0.17)
-    steps = run_new(floor_house(small_zone(weight=1.0, temperature=20.72), radiator), 160)
+    radiator = Zone(20.82, 21.0, 0.17)
+    steps = run_new(floor_house(small_zone(weight=1.0, temperature=20.82), radiator), 160)
     assert heat_steps(steps) == list(range(2, 160))
     assert all(step.decision.outcome is Outcome.IDLE for step in steps[:2])
     open_minutes = floor_counted_minutes(160)
@@ -1108,13 +1118,13 @@ def test_reference_floor_zone_of_weight_one_beside_a_radiator_calls_and_is_then_
 def test_reference_floor_zone_counts_its_power_in_its_open_minutes_and_never_calls_by_power() -> (
     None
 ):
-    """(a) 0.15 K short, 250 W at a demand of 0.45: 112.5 W while the relay has been on for 180 s
+    """(a) 0.12 K short, 250 W at a demand of 0.45: 112.5 W while the relay has been on for 180 s
     (the whole first ON phase, found on at the zone's first reading, G §4.7), nothing while it is
     off or on for less; the call by power never comes (the sum stays far under the 1000 W
-    threshold). 0.15 K is under the partial limit (0.25 K): no request either."""
+    threshold). 0.12 K is under the partial limit (0.15 K): no request either."""
     power = replace(NEW_HOUSE, power_on_w=1000.0, power_off_w=600.0)
     steps = run_new(
-        floor_house(small_zone(weight=1.0, temperature=20.85, power_w=250.0)),
+        floor_house(small_zone(weight=1.0, temperature=20.88, power_w=250.0)),
         160,
         house_params=power,
     )
