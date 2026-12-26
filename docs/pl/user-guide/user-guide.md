@@ -759,7 +759,7 @@ Zwykle nie trzeba tu nic zmieniać. Ta część jest widoczna na poziomie „Zaa
 
 | Ustawienie | Domyślnie | Co robi | Czym grozi zła wartość |
 |---|---|---|---|
-| „Reaguj na prośbę regulatora” oraz „Proś od” i „Przestań poniżej” | włączone; 95 %; 30 % | Strefa, której regulator chce prawie pełnej mocy, prosi od razu. Przestaje, gdy osiągnie nastawę, a regulator chce mniej niż „Przestań poniżej” | Wyłączone: strefa prosi dopiero, gdy jest za zimna, więc może być chłodniejsza. Niskie „Proś od”: kocioł rusza też dla prawie ciepłych stref. Niskie „Przestań poniżej”: kocioł dłużej grzeje dla stref, które są już ciepłe. Wysokie: wolna podłogówka może być w mróz chłodniejsza. Jeśli tak jest, obniż je w stronę 10 %: podłogówka będzie cieplejsza, ale palnik ruszy częściej |
+| „Reaguj na prośbę regulatora” oraz „Proś od” i „Przestań poniżej” | włączone; 95 %; 30 % | Strefa, której regulator chce prawie pełnej mocy, prosi od razu. Przestaje, gdy osiągnie nastawę, a regulator chce mniej niż „Przestań poniżej” | Wyłączone: strefa prosi dopiero, gdy jest za zimna, więc może być chłodniejsza. Niskie „Proś od”: kocioł rusza też dla prawie ciepłych stref. Niskie „Przestań poniżej”: kocioł dłużej grzeje dla stref, które są już ciepłe. Wysokie: wolna podłogówka może być w mróz chłodniejsza. Jeśli tak jest, obniż tę wartość w stronę 10 % ([12.5](#125-jak-dobrać-przestań-poniżej)) |
 | „Licz też słabe, stałe grzanie” i jego dwie granice | wyłączone; 30 %; 20 % | Strefa, która grzeje słabo, ale stale, ma pół głosu | Włączone: kocioł rusza częściej |
 | „Licz trochę zimne strefy” i „Trochę zimna od” | włączone; 0,15 °C | Strefa, której brakuje niewiele, ma pół głosu | Wyłączone: taka strefa nie ma głosu, dopóki nie stanie się zimna według „Kiedy grzać” |
 | „Moc”: „Uruchom od” i „Moc: przestań poniżej” | puste (wyłączone) | Kocioł rusza też, gdy otwarte, zimne strefy razem potrzebują tyle mocy; puste znaczy wyłączone | Za nisko: kocioł rusza dla małych obciążeń. Puste zatrzymanie to 70 % startu ([12.4](#124-jak-dobrać-moc)) |
@@ -834,6 +834,52 @@ trzy strefy są otwarte:
 Razem to 1080 W. Jeśli przez 3 minuty będzie to 1000 W lub więcej, kocioł ruszy, choć domyślnie żadna z
 tych stref nie jest jeszcze na tyle zimna, by prosić. Sam salon dodałby 600 W i kocioł czekałby na głos
 strefy.
+
+### 12.5 Jak dobrać „Przestań poniżej”
+
+Strefa, która prosi z powodu regulatora, przestaje, gdy osiągnie nastawę, a regulator chce mniej niż ta
+wartość, domyślnie 30 %. Przy niskiej wartości kocioł grzeje dłużej, a z Auto TPI także częściej rusza.
+Przy wysokiej prośba kończy się wcześniej i w mróz w pokojach jest trochę chłodniej. Wartość domyślna
+leży pośrodku.
+
+To wyniki z symulatora, a nie pomiary z prawdziwego domu.
+
+**Starty palnika na dobę i godziny, przez które kocioł jest wzywany:**
+
+| Regulator i pogoda | 10 % | **30 % (domyślnie)** | 50 % |
+|---|---|---|---|
+| Auto TPI, mróz | 57; 13,9 h | **37; 10,8 h** | 35; 10,6 h |
+| Auto TPI, łagodnie | 24; 5,8 h | **22; 5,1 h** | 20; 4,8 h |
+| SmartPI, mróz | 40; 11,4 h | **39; 11,3 h** | 38; 10,7 h |
+| SmartPI, łagodnie | 30; 7,0 h | **28; 6,5 h** | 30; 7,1 h |
+
+**Przez jaką część dnia (od 10:00 do 22:00) strefie brakuje 0,3 °C lub więcej:**
+
+| Regulator i pogoda | 10 % | **30 % (domyślnie)** | 50 % |
+|---|---|---|---|
+| Auto TPI, mróz | 1,0 % | **1,3 %** | 1,4 % |
+| Auto TPI, łagodnie | 0,1 % | **0,1 %** | 0,1 % |
+| SmartPI, mróz | 0,7 % | **1,0 %** | 1,2 % |
+| SmartPI, łagodnie | 0,1 % | **0,1 %** | 0,2 % |
+| Dom z podłogówką na przekaźniku, Auto TPI, mróz | 1,1 % | **2,5 %** | 3,8 % |
+| Dom z podłogówką na przekaźniku, SmartPI, mróz | 2,0 % | **2,9 %** | 3,3 % |
+
+**Kiedy zmienić:**
+
+- **W stronę 10 %,** gdy wolna podłogówka jest w mróz za chłodna.
+- **W stronę 50 %,** gdy kocioł rusza za często. Zmiana będzie niewielka.
+
+Liczby to średnie ze wszystkich stref pięciu wymyślonych domów dla Auto TPI i czterech dla SmartPI, po
+pięć dni każdy: mróz to średnio -8 °C, a łagodna pogoda 7 °C. Dom z podłogówką jest jednym z nich. Dla
+każdej wartości każdy dom był liczony raz, więc małe różnice mogą być przypadkowe. Zużycie gazu różni się
+o mniej niż 1 %.
+
+**Dwa inne ustawienia, sprawdzone tak samo** (przy „Przestań poniżej” 50 %):
+
+- **„Jak długo czekać, zanim wezwie kocioł”:** przy 10 minutach zamiast 5 strefom w mróz brakowało 0,3 °C lub
+  więcej przez 2,4 % dnia zamiast 1,4 % (Auto TPI) i przez 2,2 % zamiast 1,2 % (SmartPI). Kocioł ruszał
+  tak samo często.
+- **„Proś od”:** 70, 80 i 95 % dały z Auto TPI prawie ten sam wynik.
 
 <a id="automation-examples"></a>
 

@@ -2470,7 +2470,7 @@ def test_a_stored_value_the_new_defaults_overtake_is_named_and_back_at_its_defau
     ],
 )
 def test_a_stored_value_the_user_chose_stays_when_the_defaults_move(zone: dict[str, Any]) -> None:
-    """The former defaults, chosen again after the change, are kept like any other value."""
+    """Former defaults, and an "Ask from" at its lowest, are kept like any other value."""
     assert clean_options({**CANON, "zone": zone}) == ({**CANON, "zone": zone}, ())
 
 

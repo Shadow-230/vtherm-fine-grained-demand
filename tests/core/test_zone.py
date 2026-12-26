@@ -299,9 +299,9 @@ def test_the_result_reports_what_it_read() -> None:
 def test_at_the_defaults_a_demand_under_30_percent_does_not_end_a_cold_zones_request(
     demand: float,
 ) -> None:
-    """Negative: the regulator's own end takes no heat from a cold zone. A request the demand began goes on
-    in a zone 0.06 K short however low the demand falls, and with the temperature lost it goes on
-    too; at the setpoint it ends at once."""
+    """Negative: the regulator's own end takes no heat from a cold zone. A request the demand
+    began goes on in a zone 0.06 K short however low the demand falls, and with the temperature
+    lost it goes on too; at the setpoint it ends at once."""
     asked = replace(DEFAULT, partial_shortfall=False, wait_s=3600.0)
     began = (0.0, reading(demand=0.97, current=20.94))
     cold = [(60.0 * i, reading(demand=demand, current=20.94)) for i in range(1, 50)]

@@ -745,7 +745,7 @@ Usually nothing here needs changing. The part is shown at the "Advanced" level a
 
 | Setting | Default | What it does | What a wrong value risks |
 |---|---|---|---|
-| "React to the regulator's request", with "Ask from" and "Stop below" | on; 95 %; 30 % | A zone whose regulator wants almost full power asks at once. It stops once it has reached its setpoint and the regulator wants less than "Stop below" | Off: a zone asks only once it is too cold, so it may be cooler. A low "Ask from": the boiler also starts for zones that are almost warm. A low "Stop below": the boiler heats longer for zones that are already warm. A high one: slow floor heating may be cooler in frost. If yours is, lower it towards 10 %: the floor is then warmer, but the burner starts more often |
+| "React to the regulator's request", with "Ask from" and "Stop below" | on; 95 %; 30 % | A zone whose regulator wants almost full power asks at once. It stops once it has reached its setpoint and the regulator wants less than "Stop below" | Off: a zone asks only once it is too cold, so it may be cooler. A low "Ask from": the boiler also starts for zones that are almost warm. A low "Stop below": the boiler heats longer for zones that are already warm. A high one: slow floor heating may be cooler in frost. If yours is, lower this value towards 10 % ([12.5](#125-how-to-choose-stop-below)) |
 | "Also count weak, steady heating" and its two limits | off; 30 %; 20 % | A zone that heats weakly but steadily has half a vote | On: the boiler starts more often |
 | "Count slightly cold zones" and "Slightly cold from" | on; 0.15 °C | A zone only a little short has half a vote | Off: such a zone has no vote until it is cold by "When to heat" |
 | "Power": "Start from" and "Power: stop below" | empty (off) | The boiler also starts when the open, cold zones together need this much power; empty means off | Too low: the boiler starts for small loads. A stop left empty is 70 % of the start ([12.4](#124-how-to-choose-the-power)) |
@@ -819,6 +819,52 @@ zones are open:
 Together that is 1080 W. If it stays at 1000 W or more for 3 minutes, the boiler starts, although by
 default neither zone is cold enough to ask yet. The living room alone would add 600 W, and the boiler
 would wait for a zone's vote.
+
+### 12.5 How to choose "Stop below"
+
+A zone that asks because of its regulator stops once it has reached its setpoint and the regulator wants
+less than this value, 30 % by default. A low value lets the boiler heat longer, and with Auto TPI it
+starts more often. A high value ends the request sooner, and in frost the rooms are a little cooler.
+The default lies between the two.
+
+These are results of the simulator, not measurements in a real home.
+
+**The burner's starts in a day, and the hours the boiler is called:**
+
+| Regulator and weather | 10 % | **30 % (default)** | 50 % |
+|---|---|---|---|
+| Auto TPI, frost | 57; 13.9 h | **37; 10.8 h** | 35; 10.6 h |
+| Auto TPI, mild | 24; 5.8 h | **22; 5.1 h** | 20; 4.8 h |
+| SmartPI, frost | 40; 11.4 h | **39; 11.3 h** | 38; 10.7 h |
+| SmartPI, mild | 30; 7.0 h | **28; 6.5 h** | 30; 7.1 h |
+
+**How much of the day (from 10:00 to 22:00) a zone is 0.3 °C or more too cold:**
+
+| Regulator and weather | 10 % | **30 % (default)** | 50 % |
+|---|---|---|---|
+| Auto TPI, frost | 1.0 % | **1.3 %** | 1.4 % |
+| Auto TPI, mild | 0.1 % | **0.1 %** | 0.1 % |
+| SmartPI, frost | 0.7 % | **1.0 %** | 1.2 % |
+| SmartPI, mild | 0.1 % | **0.1 %** | 0.2 % |
+| A house with a floor on a relay, Auto TPI, frost | 1.1 % | **2.5 %** | 3.8 % |
+| A house with a floor on a relay, SmartPI, frost | 2.0 % | **2.9 %** | 3.3 % |
+
+**When to change it:**
+
+- **Towards 10 %,** if slow floor heating is too cool in frost.
+- **Towards 50 %,** if the boiler starts too often. Expect only a small change.
+
+The numbers are averages over all zones of five made-up houses for Auto TPI and four for SmartPI, five
+days each: frost is -8 °C on average, mild weather 7 °C. The house with the floor heating is one of them.
+Each house was run once for each value, so small differences may be chance. The gas used differs by less
+than 1 %.
+
+**Two other settings, tried in the same way** (with "Stop below" at 50 %):
+
+- **"How long to wait before it calls the boiler":** with 10 minutes instead of 5, zones in frost were 0.3 °C or more
+  too cold for 2.4 % of the day instead of 1.4 % (Auto TPI) and 2.2 % instead of 1.2 % (SmartPI). The
+  boiler started just as often.
+- **"Ask from":** 70, 80 and 95 % gave nearly the same result with Auto TPI.
 
 <a id="automation-examples"></a>
 
