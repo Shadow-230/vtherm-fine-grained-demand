@@ -220,7 +220,8 @@ again in the released sources before code relies on it.
 - The central boiler's extension point: `vtherm_api` 0.15.0 has the plugin's side (the decider,
   `vtherm_api/central_boiler.py`); VT's side is merged into VT's `main` (pull request #2358,
   2026-12-25, commit `88cda8f`) but is in **no** release up to 13.0.2. Until one holds it,
-  control (built 2026-12-25) waits on its own branch (plan-0.1, D-6); there is no observing mode.
+  VT's own thresholds decide; control is in `qas` (the owner, 2026-12-26) and is released only after
+  such a VT release (plan-0.1, D-6); there is no observing mode.
 - Home Assistant 2026.12's config flow types `data_schema` as `probatio.schema.Schema`; a form
   without fields passes no schema, which both 2026.11 and 2026.12 accept.
 - Licences: this plugin AGPL-3.0-only; VT and `vtherm_api` MIT; SmartPI

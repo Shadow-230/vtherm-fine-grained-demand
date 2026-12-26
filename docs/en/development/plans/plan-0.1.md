@@ -52,7 +52,7 @@ They win over what the plan says elsewhere.
 | D-3 | VT's thresholds | they decide only while the plugin does not work; both off is a repair whose button, once confirmed, sets the number of active devices to one; a threshold in use is never touched |
 | D-4 | Data | through VT's API alone, the thresholds excepted |
 | D-5 | Holding back a boiler's start | not the plugin's: a separate matter |
-| D-6 | When | control built now on its own branch, merged and released only after a VT release holds the extension point |
+| D-6 | When | control built now and kept in `qas` (the owner, 2026-12-26; until then it waited on its own branch); released only after a VT release holds the extension point |
 | D-7 | Observing (O2, O3, the mode in General) | **withdrawn**: the plugin decides as soon as it is set up; with a VT that cannot ask, VT's thresholds decide and a repair says so |
 | — | The VTherm Dashboard | in 0.1: two tiles, for the house and for a thermostat, in place of VT's three boiler tiles while the plugin is set up |
 | — | A very cold zone | 2 °C short for 2 minutes asks without the wait |
@@ -266,8 +266,8 @@ the entities and the repairs.
 
 ### P8 — control, the tiles and the switch (items G, H, I; released versions only)
 
-Built 2026-12-25 on a branch of its own; 🔒 merged into `qas` only once a VT release holds the
-extension point and the owner says so.
+Built 2026-12-25 on a branch of its own; merged into `qas` on the owner's word of 2026-12-26, before a
+VT release holds the extension point: until one does, VT's own thresholds decide.
 
 - G ✅ built: the plugin registers as the central boiler's decider, answers from memory, asks VT to
   decide again at its own changes, checks what VT did; the repairs above; the entity for VT's
@@ -279,8 +279,8 @@ extension point and the owner says so.
 - J ✅ built 2026-12-26: the corrections of the settings and their texts, one common end of a zone's
   request (the setpoint, with a tolerance), Home Assistant's temperature unit, the dashboard tab with
   its chart and settings page, the zones tile, two more repairs.
-- K: a "heat unavailable" sensor, on while the radiators get no heat from the boiler, for a regulator
-  that takes such an entity; its own pull request after control, before 0.1.0.
+- K ✅ built 2026-12-26: the "Heat unavailable" sensor, on while the radiators get no heat from the
+  boiler, for a regulator that takes such an entity.
 - After the merge: P6, P7, then 0.1.0, which the owner releases.
 
 Before control, from the review of item D (item G0):
