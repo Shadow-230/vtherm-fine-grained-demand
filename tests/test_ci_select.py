@@ -1,7 +1,8 @@
 """The script that decides which tests GitHub runs (``scripts/ci_select.py``).
 
 The step plan GH (sections 4, 5.1 and 6) says what this repository has: four parts of
-the other tests beside the core (every test of the count derives from ``PARTS``, and ``test_constants`` states the number once),
+the other tests beside the core (every test of the count derives from
+``PARTS``, and ``test_constants`` states the number once),
 no SmartPI, the dashboard's SDK and zip as the two pins beside VT's and the API's,
 one vendor call as the VT pin, the lane's documents and tests as ours, and the guarded
 folders. The outcome every negative test asserts is CI's equivalent of
