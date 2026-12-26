@@ -1,5 +1,6 @@
-"""The parameters of a zone, of the house and of the flags, with their cautious defaults and their
-checks, and the zones' reading's one default (``NO_SAFETY_DELAY_S``).
+"""The parameters of a zone, of the house, of the flags and of the sensor "Heat unavailable", with
+their cautious defaults and their checks, and the zones' reading's one default
+(``NO_SAFETY_DELAY_S``).
 
 Every default stands here only; whatever else needs one reads it from here. Each names its basis:
 ASHRAE Guideline 36 or actuator makers where they speak, the simulator (P3) or the plugin's own
@@ -16,6 +17,7 @@ budget — are not this plugin's: they belong to the boiler or to what controls 
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, fields
 from typing import Final
 
@@ -134,6 +136,20 @@ class CheckParams:
     this long. (Own: the literature is silent.)"""
 
 
+@dataclass(frozen=True, slots=True)
+class HeatParams:
+    """The sensor "Heat unavailable". It changes no decision."""
+
+    overrun_s: float = 300.0
+    """How long the water still heats after the boiler is switched off. (Own: the owner's rule; the
+    literature gives the overrun as a function, not a figure.) Draft."""
+    pump_entity_id: str | None = None
+    """The entity that is on while the boiler's pump runs; None: the overrun alone counts."""
+
+
+PUMP_DOMAINS: Final = ("binary_sensor", "input_boolean", "switch")
+"""The kinds of entity the pump may be: those that are on or off."""
+
 NO_SAFETY_DELAY_S: Final = 3600.0
 """How old a zone's temperature may be where VT has no usable safety delay for it, and how far in
 the future its timestamp may lie at most. Not a setting. (VT's own default of that delay.)"""
@@ -186,23 +202,30 @@ _CHECK_RANGES: dict[str, tuple[float, float]] = {
     "never_s": (600.0, 86400.0),
 }
 
+_HEAT_RANGES: dict[str, tuple[float, float]] = {"overrun_s": (0.0, 3600.0)}
+
+_PUMP_ENTITY: Final = re.compile(rf"(?:{'|'.join(PUMP_DOMAINS)})\.[a-z0-9]+(?:_[a-z0-9]+)*")
+"""An entity id of ``PUMP_DOMAINS``: no leading, trailing or double underscore in its name."""
+
 POWER_RANGE_W: Final = (1.0, 1e6)
 """The power criterion's valid values, start and stop, in watts."""
 
 _POWER_FIELDS: Final = ("power_on_w", "power_off_w")
 
 
-def field_range(
-    owner: type[ZoneParams] | type[HouseParams] | type[CheckParams], name: str
-) -> tuple[float, float] | None:
+type _Owner = type[ZoneParams] | type[HouseParams] | type[CheckParams] | type[HeatParams]
+
+
+def field_range(owner: _Owner, name: str) -> tuple[float, float] | None:
     """The closed range the check applies to a numeric field; ``POWER_RANGE_W`` for the power
-    pair; None for a flag or an unknown name."""
+    pair; None for a flag, the pump's entity or an unknown name."""
     if owner is HouseParams and name in _POWER_FIELDS:
         return POWER_RANGE_W
     ranges: dict[type[object], dict[str, tuple[float, float]]] = {
         ZoneParams: _ZONE_RANGES,
         HouseParams: _HOUSE_RANGES,
         CheckParams: _CHECK_RANGES,
+        HeatParams: _HEAT_RANGES,
     }
     return ranges.get(owner, {}).get(name)
 
@@ -281,9 +304,25 @@ def check_errors(params: CheckParams) -> list[str]:
     return _ordered(errors, CheckParams)
 
 
-def _ordered(
-    errors: list[str], owner: type[ZoneParams] | type[HouseParams] | type[CheckParams]
-) -> list[str]:
+def pump_entity_ok(value: object) -> bool:
+    """Whether ``value`` is the id of an entity the pump may be (by its form: whether it is there
+    is not checked)."""
+    return isinstance(value, str) and _PUMP_ENTITY.fullmatch(value) is not None
+
+
+def heat_errors(params: HeatParams) -> list[str]:
+    """The fields of ``params`` that are wrong, in their order; empty when all are right."""
+    errors = [
+        name
+        for name, limits in _HEAT_RANGES.items()
+        if _within(getattr(params, name), *limits) is None
+    ]
+    if params.pump_entity_id is not None and not pump_entity_ok(params.pump_entity_id):
+        errors.append("pump_entity_id")
+    return _ordered(errors, HeatParams)
+
+
+def _ordered(errors: list[str], owner: _Owner) -> list[str]:
     """Each field once, in the order ``owner`` lists them (``persist_s`` is in both classes)."""
     order = [field.name for field in fields(owner)]
     return sorted(set(errors), key=order.index)
