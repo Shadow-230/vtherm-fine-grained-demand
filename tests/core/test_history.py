@@ -367,7 +367,10 @@ def test_a_change_after_a_change_of_the_call_in_its_minute_does_not_lose_the_cal
     assert calls[0] is True
     assert False in calls
     # the call only ever went true then false: nothing else was recorded
-    assert calls == [True, True, False, False][: len(calls)]
+    assert [call for n, call in enumerate(calls) if n == 0 or call is not calls[n - 1]] == [
+        True,
+        False,
+    ]
     assert rows[-1].votes == 0.25
 
 
