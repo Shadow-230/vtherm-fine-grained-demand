@@ -51,6 +51,34 @@ export const EXPECTED = {
   not_running: { house: { en: ["The plugin is not running", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Wtyczka nie działa", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["The plugin is not running"], pl: ["Wtyczka nie działa"] } },
 };
 
+/** What Home Assistant says of the thermostats in every case, beyond what they do (`THERMOSTATS`): the zones
+ * tile reads it, whatever the plugin answers. The kitchen is off; the study carries Versatile
+ * Thermostat's alert for its safety mode. */
+export const STATE_TWEAKS = {
+  "entry-kitchen": { state: "off" },
+  "entry-study": { messages: ["safety_detected"] },
+};
+
+/** What the zones tile must show on the Overview, in every case: its title, how many thermostats there
+ * are and how many heat (the living room only), one off, and the study's alert (plan J §D.7). */
+const TILE = {
+  en: ["Zones", "4 thermostats, heating: 1", "Off 1", "Study: safety mode"],
+  pl: ["Strefy", "4 termostaty, grzeją: 1", "Wyłączone 1", "Study: tryb bezpieczny"],
+};
+/** What each case adds: with the plugin's answer its votes; without, why and the counts of Home Assistant's. */
+const TILE_MORE = {
+  asking: { en: ["Full vote"], pl: ["Cały głos"] },
+  no_answer: { en: ["gives no answer now, Versatile Thermostat decides", "Heating 1"], pl: ["nie daje teraz odpowiedzi, decyduje Versatile Thermostat", "Grzeją 1"] },
+  not_counted: { en: ["Full vote"], pl: ["Cały głos"] },
+  many: { en: ["Full vote"], pl: ["Cały głos"] },
+  held_back: { en: ["No vote"], pl: ["Bez głosu"] },
+  deferred: { en: ["gives no answer now, Versatile Thermostat decides", "Heating 1"], pl: ["nie daje teraz odpowiedzi, decyduje Versatile Thermostat", "Grzeją 1"] },
+  not_running: { en: ["The plugin is not running, Versatile Thermostat decides", "Heating 1"], pl: ["Wtyczka nie działa, decyduje Versatile Thermostat", "Grzeją 1"] },
+};
+for (const [name, more] of Object.entries(TILE_MORE)) {
+  EXPECTED[name].zones = { en: [...TILE.en, ...more.en], pl: [...TILE.pl, ...more.pl] };
+}
+
 const LONG = [
   "Upstairs guest bedroom above the garage",
   "Ground floor west wing corridor",

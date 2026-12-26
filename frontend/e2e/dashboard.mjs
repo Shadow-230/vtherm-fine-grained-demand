@@ -1,4 +1,5 @@
-// The plugin's two widgets in the real VTherm Dashboard 0.5.2 (plan H §8 "Browser"; after Smart Boiler's
+// The plugin's widgets (the house widget, the zone widget, and the zones tile that replaces the
+// dashboard's own "Thermostats" summary on the Overview) in the real VTherm Dashboard 0.5.2 (plan H §8 "Browser"; after Smart Boiler's
 // T2, its own file, copied with the owner's consent and cut down to this one suite): the dashboard's own
 // frontend, from its release unpacked by scripts/bootstrap_dashboard.sh, on a fake Home Assistant
 // (harness/dashboard-host.js), with the plugin's built module and the answers of the plugin's command
@@ -28,18 +29,21 @@ import { DASHBOARD_DIR, DASHBOARD_VERSION, pluginDeclaration } from "./server.mj
 
 /** The command of the plugin (the widgets' poll, src/poll.ts `COMMAND`). */
 const COMMAND = "vtherm_fine_grained_demand/dashboard";
-/** The contributions (src/dashboard.ts): ours, and the three of VT's central boiler they stand in for. */
+/** The contributions (src/dashboard.ts): ours, and those of the dashboard they stand in for: the three of
+ * VT's central boiler, and the "Thermostats" summary tile of its core plugin (plan J §D.7). */
 const ID = "vtherm_fine_grained_demand";
-const OURS = { house: `${ID}.widget.house`, zone: `${ID}.widget.zone` };
+const OURS = { house: `${ID}.widget.house`, zone: `${ID}.widget.zone`, zones: `${ID}.widget.zones` };
+const VT_SUMMARY = "core.widget.summary";
 const VTS = ["core_central_boiler.widget.boiler", "core_central_boiler.widget.boiler_power", "core_central_boiler.widget.thermostat"];
 
-/** The two pages: the dashboard's Overview and a thermostat's overview page (its bundle `core.top.*`). */
+/** The two pages: the dashboard's Overview, where the house widget and the zones tile stand, and a
+ * thermostat's overview page (its bundle `core.top.*`). `vts`: what must not be shown beside ours. */
 const PAGES = [
-  { name: "overview", kind: "house", path: () => "/vtherm" },
-  { name: "thermostat", kind: "zone", path: (thermostat) => `/vtherm/core.top.thermostats/${thermostat}/core.page.thermostat_overview` },
+  { name: "overview", kind: "house", also: ["zones"], vts: [...VTS, VT_SUMMARY], path: () => "/vtherm" },
+  { name: "thermostat", kind: "zone", also: [], vts: VTS, path: (thermostat) => `/vtherm/core.top.thermostats/${thermostat}/core.page.thermostat_overview` },
 ];
 /** The element each kind of widget is (src/dashboard.ts). */
-const TAGS = { house: `${OWN_PREFIX}house`, zone: `${OWN_PREFIX}zone` };
+const TAGS = { house: `${OWN_PREFIX}house`, zone: `${OWN_PREFIX}zone`, zones: `${OWN_PREFIX}zones` };
 
 /** Whether the dashboard is unpacked here, else why not. */
 export function dashboardMissing() {
@@ -59,9 +63,9 @@ export function dashboardMissing() {
  * comes is the checks' to name), then until every command asked has its answer and none came for half
  * a second.
  */
-async function quiet(page, tag) {
+async function quiet(page, tags) {
   await page.waitForFunction(() => window.harness !== undefined, null, { timeout: 15000 });
-  await page.locator(tag).first().waitFor({ state: "attached", timeout: 15000 }).catch(() => {});
+  for (const tag of [tags].flat()) await page.locator(tag).first().waitFor({ state: "attached", timeout: 15000 }).catch(() => {});
   let still = 0;
   let last = -1;
   for (let i = 0; i < 150 && still < 5; i += 1) {
@@ -75,7 +79,8 @@ async function quiet(page, tag) {
 
 /**
  * What the dashboard says of the plugin and of each contribution it mounted (handed to the browser whole;
- * `options`: `{ pluginId, ours, vts, kind, tag, command }`). Returns the problems found, each a sentence.
+ * `options`: `{ pluginId, ours, vts, tags, command }`, `ours` and `tags` lists: each contribution of the
+ * plugin on this page and each element). Returns the problems found, each a sentence.
  */
 function dashboardProblems(options) {
   const problems = [];
@@ -99,15 +104,17 @@ function dashboardProblems(options) {
         if (el.failure !== undefined) problems.push(`the dashboard could not show ${el.contributionId}: ${el.failure}`);
         ids.push(el.contributionId);
       }
-      if (el.localName === options.tag) widgets.push(el);
+      if (options.tags.includes(el.localName)) widgets.push(el.localName);
       if (el.shadowRoot) walk(el.shadowRoot);
     }
   };
   walk(document);
-  // The widget stands where VT's stood: ours is among the contributions, VT's three are not.
-  if (!ids.includes(options.ours)) problems.push(`${options.ours} is not among the contributions shown (${[...new Set(ids)].join(", ") || "none"})`);
-  for (const id of options.vts) if (ids.includes(id)) problems.push(`${id} of VT is still shown beside the plugin's widget`);
-  if (widgets.length === 0) problems.push(`no ${options.tag} on the page`);
+  // The widgets stand where the dashboard's own stood: ours are among the contributions, theirs are not.
+  for (const ours of options.ours) {
+    if (!ids.includes(ours)) problems.push(`${ours} is not among the contributions shown (${[...new Set(ids)].join(", ") || "none"})`);
+  }
+  for (const id of options.vts) if (ids.includes(id)) problems.push(`${id} of the dashboard is still shown beside the plugin's widget`);
+  for (const tag of options.tags) if (!widgets.includes(tag)) problems.push(`no ${tag} on the page`);
   const unknown = [...new Set(window.harness?.unknown ?? [])];
   if (unknown.length) problems.push(`commands the harness does not answer: ${unknown.join(", ")}`);
   if (!window.harness?.asked.includes(options.command)) problems.push(`the plugin's command ${options.command} was never asked`);
@@ -151,19 +158,93 @@ export async function runDashboard(browser, origin) {
     try {
       const path = kind.path(CASES[caseName].thermostat);
       await page.goto(`${origin}${path}?case=${caseName}&lang=${lang}${dark ? "&dark=1" : ""}`);
-      await quiet(page, TAGS[kind.kind]);
+      // The page's own widget and those that stand beside it (the zones tile, on the Overview).
+      const here = [kind.kind, ...kind.also];
+      await quiet(page, here.map((one) => TAGS[one]));
       await fit(page, width);
       problems.push(
         ...(await page.evaluate(dashboardProblems, {
           pluginId: id,
-          ours: OURS[kind.kind],
-          vts: VTS,
-          tag: TAGS[kind.kind],
+          ours: here.map((one) => OURS[one]),
+          vts: kind.vts,
+          tags: here.map((one) => TAGS[one]),
           command: COMMAND,
         })),
       );
-      problems.push(...missingWords(await page.evaluate(ownText, TAGS[kind.kind]), caseName, kind.kind, lang));
-      problems.push(...(await page.evaluate(layoutProblems, { prefix: TAGS[kind.kind], inset: TEXT_INSET_PX, expect: null })));
+      for (const one of here) {
+        problems.push(...missingWords(await page.evaluate(ownText, TAGS[one]), caseName, one, lang));
+        problems.push(...(await page.evaluate(layoutProblems, { prefix: TAGS[one], inset: TEXT_INSET_PX, expect: null })));
+      }
+      shot = await picture(page, name);
+      problems.push(...errors);
+    } catch (error) {
+      problems.push(`the view could not be run: ${String(error?.message ?? error).split("\n")[0]}`);
+    } finally {
+      await page.close();
+    }
+    report(name, problems, shot);
+    if (problems.length) failed += 1;
+  }
+  return failed + (await runReturn(browser, origin));
+}
+
+/**
+ * What the Overview holds where the plugin is not declared to the dashboard (handed to the browser whole;
+ * `options`: `{ pluginId, gone, back, tags }`: the contributions of the plugin that must not be there, those
+ * of the dashboard that must be back, and the plugin's elements, none of which may be). Returns the
+ * problems found, each a sentence.
+ */
+function returnProblems(options) {
+  const problems = [];
+  const ids = [];
+  const found = [];
+  const walk = (root) => {
+    for (const el of root.querySelectorAll("*")) {
+      if (el.localName === "vtherm-contribution") {
+        if (el.failure !== undefined) problems.push(`the dashboard could not show ${el.contributionId}: ${el.failure}`);
+        ids.push(el.contributionId);
+      }
+      if (options.tags.includes(el.localName)) found.push(el.localName);
+      if (el.shadowRoot) walk(el.shadowRoot);
+    }
+  };
+  walk(document);
+  if (globalThis.VThermUiPluginRegistry?.isRegistered(options.pluginId)) problems.push(`the plugin ${options.pluginId} is registered though it is not declared`);
+  for (const id of options.gone) if (ids.includes(id)) problems.push(`${id} of the plugin is shown though the plugin is not declared`);
+  for (const id of options.back) if (!ids.includes(id)) problems.push(`${id} of the dashboard did not come back (${[...new Set(ids)].join(", ") || "none"})`);
+  for (const tag of [...new Set(found)]) problems.push(`${tag} of the plugin is on the page though the plugin is not declared`);
+  return problems;
+}
+
+/** The views where the plugin is not declared: the Overview in each look, with the dashboard's own
+ * summary and boiler tiles back in their places and none of the plugin's widgets (plan J §D.7: the old tile
+ * comes back after the page is loaded anew without the plugin). */
+export function returnViews() {
+  return LOOKS.map((look) => ({ look, name: `return-overview-${look.tag}` }));
+}
+
+async function runReturn(browser, origin) {
+  const { id } = pluginDeclaration();
+  let failed = 0;
+  for (const { look, name } of returnViews()) {
+    const { width, lang, dark } = look;
+    const { page, errors } = await open(browser, width);
+    const problems = [];
+    let shot = null;
+    try {
+      await page.goto(`${origin}/vtherm?case=asking&lang=${lang}&plugin=absent${dark ? "&dark=1" : ""}`);
+      await page.waitForFunction(() => window.harness !== undefined, null, { timeout: 15000 });
+      await page.locator("vtherm-contribution").first().waitFor({ state: "attached", timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      await fit(page, width);
+      problems.push(
+        ...(await page.evaluate(returnProblems, {
+          pluginId: id,
+          gone: [OURS.house, OURS.zones],
+          back: [VT_SUMMARY, VTS[0]],
+          tags: [TAGS.house, TAGS.zones],
+        })),
+      );
       shot = await picture(page, name);
       problems.push(...errors);
     } catch (error) {

@@ -151,7 +151,7 @@ describe("the house widget", () => {
     expect(text).toContain("Not counted, because closed: Kitchen");
     expect(text).toContain("Cannot be read: Study");
     expect(text).toContain("Versatile Thermostat follows this plugin");
-    expect(text).toContain("Requests: 2.5. The boiler starts at 1 and stays on while they are above 0");
+    expect(text).toContain("Zones' votes: 2.5. The boiler starts from 1 and heats while there are more than 0");
   });
 
   it("draws the answer in Polish", async () => {
@@ -654,9 +654,9 @@ describe("the house widget: who calls when Versatile Thermostat decides", () => 
     const text = drawn(await show(HOUSE_TAG, houseProps(withVtBoiler(hass))));
     expect(text).toContain("Heat needed");
     expect(text).toContain("Versatile Thermostat is not asking this plugin now");
-    expect(text).not.toMatch(/Requests: |The boiler starts at|A full request counts/);
+    expect(text).not.toMatch(/Zones' votes: |The boiler starts from|A cold zone has one vote/);
     const pl = pluginAnswering(whole("heat-requests", { control: "waiting" })).hass;
-    expect(drawn(await show(HOUSE_TAG, houseProps(withVtBoiler(pl), { language: "pl" })))).not.toMatch(/Prośby stref|Kocioł rusza od|Pełna prośba/);
+    expect(drawn(await show(HOUSE_TAG, houseProps(withVtBoiler(pl), { language: "pl" })))).not.toMatch(/Głosy stref|Kocioł rusza od|Zimna strefa ma jeden głos/);
   });
 
   it("is never shown while the plugin decides", async () => {

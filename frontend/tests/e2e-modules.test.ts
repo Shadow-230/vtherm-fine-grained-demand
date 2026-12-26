@@ -45,7 +45,7 @@ describe("the cases the browser runs", () => {
     const { CASES, CASE_NAMES, EXPECTED } = await import(/* @vite-ignore */ join(E2E, "harness/cases.js"));
     expect(CASE_NAMES.length).toBeGreaterThanOrEqual(5);
     for (const name of CASE_NAMES) {
-      for (const kind of ["house", "zone"]) {
+      for (const kind of ["house", "zone", "zones"]) {
         for (const lang of ["en", "pl"]) {
           expect(EXPECTED[name][kind][lang].length, `${name} ${kind} ${lang}`).toBeGreaterThan(0);
         }
@@ -151,6 +151,38 @@ describe("the cases the browser runs", () => {
     expect(new Set(all.map((one) => one.name)).size).toBe(all.length);
   });
 
+  it("the Overview holds the house widget and the zones tile, a thermostat's page the zone widget; the dashboard's summary is gone from the Overview only", async () => {
+    const source = readFileSync(join(E2E, "dashboard.mjs"), "utf8");
+    expect(source).toContain('"core.widget.summary"');
+    expect(source).toMatch(/also:\s*\["zones"\]/);
+    expect(source).toMatch(/zones:\s*`\$\{ID\}\.widget\.zones`/);
+    expect(source).toContain("zones: `${OWN_PREFIX}zones`");
+  });
+
+  it("the old tile's return: a view for each look where the plugin is not declared, each with its own picture", async () => {
+    const { returnViews, views } = await load("dashboard.mjs");
+    const back = returnViews() as { name: string }[];
+    expect(back).toHaveLength(2);
+    expect(new Set(back.map((one) => one.name)).size).toBe(back.length);
+    const named = new Set((views() as { name: string }[]).map((one) => one.name));
+    for (const one of back) expect(named.has(one.name)).toBe(false);
+    // The harness drops the plugin from the dashboard's list on `?plugin=absent`, and the page passes it.
+    expect(readFileSync(join(E2E, "harness/dashboard-host.js"), "utf8")).toMatch(/withoutPlugin[\s\S]*filter\(\(one\) => one\.id !== PLUGIN\)/);
+    expect(readFileSync(join(E2E, "harness/index.html"), "utf8")).toMatch(/plugin"\) === "absent"/);
+    expect(readFileSync(join(E2E, "dashboard.mjs"), "utf8")).toMatch(/plugin=absent/);
+  });
+
+  it("the harness says what the zones tile reads: the kitchen off, the study in alert, both known thermostats", async () => {
+    const { STATE_TWEAKS, THERMOSTATS } = await import(/* @vite-ignore */ join(E2E, "harness/cases.js"));
+    const ids = THERMOSTATS.map((one: { id: string }) => one.id);
+    for (const id of Object.keys(STATE_TWEAKS)) expect(ids).toContain(id);
+    expect(STATE_TWEAKS["entry-kitchen"].state).toBe("off");
+    expect(STATE_TWEAKS["entry-study"].messages).toEqual(["safety_detected"]);
+    const source = readFileSync(join(E2E, "harness/dashboard-host.js"), "utf8");
+    expect(source).toMatch(/messages:\s*tweak\.messages \?\? \[\]/);
+    expect(source).toMatch(/tweak\.state \?\? "heat"/);
+  });
+
   it("the looks are the phone in Polish and light, the desktop in English and dark", async () => {
     const { LOOKS } = await load("browser.mjs");
     expect(LOOKS).toEqual([
@@ -171,7 +203,8 @@ describe("what is handed to the browser whole uses nothing from outside its body
 
   it.each([
     ["checks.mjs", "layoutProblems", ["OWN_PREFIX", "TEXT_INSET_PX"]],
-    ["dashboard.mjs", "dashboardProblems", ["COMMAND", "OURS", "VTS", "TAGS", "PAGES"]],
+    ["dashboard.mjs", "dashboardProblems", ["COMMAND", "OURS", "VTS", "VT_SUMMARY", "TAGS", "PAGES"]],
+    ["dashboard.mjs", "returnProblems", ["COMMAND", "OURS", "VTS", "VT_SUMMARY", "TAGS", "PAGES", "LOOKS"]],
     ["dashboard.mjs", "ownText", ["COMMAND", "OURS", "VTS", "TAGS", "PAGES", "OWN_PREFIX"]],
   ])("%s %s", (file, name, outside) => {
     const text = body(file, name);
@@ -221,6 +254,13 @@ describe("what the server reads from the plugin's Python", () => {
     // finds a placement warning): the reader must at least not throw on it.
     expect(Array.isArray(listOption(dashboard, "requires"))).toBe(true);
     expect(Array.isArray(listOption(dashboard, "load_after"))).toBe(true);
+  });
+
+  it("the plugin loads after `core` too (the zones tile takes `core`'s summary) and after the central boiler's plugin", async () => {
+    const { listOption, PLUGIN } = await load("server.mjs");
+    const loadAfter = listOption(join(PLUGIN, "dashboard.py"), "load_after") as string[];
+    expect(loadAfter).toContain("core");
+    expect(loadAfter).toContain("core_central_boiler");
   });
 
   it.skipIf(!existsSync(BUILT))("the plugin's entry in the dashboard's list is after the native ones", async (context) => {

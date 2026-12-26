@@ -366,7 +366,7 @@ describe.each(LANGUAGES)("every answer with every control (%s)", (language) => {
     expect(card.vtLimits?.text).toMatch(language === "en" ? /^Versatile Thermostat's own thresholds decide now/ : /^Teraz decydują progi Versatile Thermostat/);
     expect(card.vtLimits?.tone).toBe("warning");
     const texts = textsOf(card).join(" | ");
-    expect(texts).not.toMatch(/Heat needed|Ciepło potrzebne|follows this plugin|słucha tej wtyczki|Requests:|Prośby stref/);
+    expect(texts).not.toMatch(/Heat needed|Ciepło potrzebne|follows this plugin|słucha tej wtyczki|Zones' votes:|Głosy stref/);
   });
 
   it("defer with control active, a full zone, and no boiler of Versatile Thermostat: no line on its thresholds", () => {
@@ -519,11 +519,11 @@ describe.each(LANGUAGES)("the plugin's own thresholds (%s)", (language) => {
     const card = house("heat-requests", {}, language);
     expect(card.limits[0]).toBe(
       language === "en"
-        ? "Requests: 2.5. The boiler starts at 1 and stays on while they are above 0"
-        : "Prośby stref: 2,5. Kocioł rusza od 1 i grzeje, póki jest ich więcej niż 0",
+        ? "Zones' votes: 2.5. The boiler starts from 1 and heats while there are more than 0"
+        : "Głosy stref: 2,5. Kocioł rusza od 1 i grzeje, póki jest ich więcej niż 0",
     );
     expect(card.limits).toContain(
-      language === "en" ? "A full request counts 1, a partial one ½" : "Pełna prośba liczy się za 1, częściowa za ½",
+      language === "en" ? "A cold zone has one vote, a slightly cold one half" : "Zimna strefa ma jeden głos, trochę zimna pół",
     );
     expect(card.limits).toHaveLength(2);
   });
@@ -537,8 +537,8 @@ describe.each(LANGUAGES)("the plugin's own thresholds (%s)", (language) => {
     );
     expect(card.limits[0]).toBe(
       language === "en"
-        ? "Requests: 0. The boiler starts at 1 and stays on while they are above 0"
-        : "Prośby stref: 0. Kocioł rusza od 1 i grzeje, póki jest ich więcej niż 0",
+        ? "Zones' votes: 0. The boiler starts from 1 and heats while there are more than 0"
+        : "Głosy stref: 0. Kocioł rusza od 1 i grzeje, póki jest ich więcej niż 0",
     );
   });
 
@@ -550,8 +550,8 @@ describe.each(LANGUAGES)("the plugin's own thresholds (%s)", (language) => {
     const card = house("idle-custom-limits", {}, language);
     expect(card.limits[0]).toBe(
       language === "en"
-        ? "Requests: 2. The boiler starts at 2.5 and stays on while they are above 1"
-        : "Prośby stref: 2. Kocioł rusza od 2,5 i grzeje, póki jest ich więcej niż 1",
+        ? "Zones' votes: 2. The boiler starts from 2.5 and heats while there are more than 1"
+        : "Głosy stref: 2. Kocioł rusza od 2,5 i grzeje, póki jest ich więcej niż 1",
     );
     expect(card.limits).toContain(
       language === "en"
@@ -565,8 +565,8 @@ describe.each(LANGUAGES)("the plugin's own thresholds (%s)", (language) => {
     const card = house("heat-alone", { limits }, language);
     expect(card.limits[0]).toBe(
       language === "en"
-        ? "Requests: 2. The boiler starts at 2 and stays on while they are above 0.5"
-        : "Prośby stref: 2. Kocioł rusza od 2 i grzeje, póki jest ich więcej niż 0,5",
+        ? "Zones' votes: 2. The boiler starts from 2 and heats while there are more than 0.5"
+        : "Głosy stref: 2. Kocioł rusza od 2 i grzeje, póki jest ich więcej niż 0,5",
     );
   });
 

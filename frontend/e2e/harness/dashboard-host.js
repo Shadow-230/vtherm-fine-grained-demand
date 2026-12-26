@@ -11,7 +11,7 @@
 // Generic sample values only — no real installation. A command nobody answers here is refused as
 // Home Assistant refuses it, and listed in `window.harness.unknown` for the tests to report.
 
-import { CASES, THERMOSTATS, manyAnswer } from "./cases.js";
+import { CASES, STATE_TWEAKS, THERMOSTATS, manyAnswer } from "./cases.js";
 import { defineStandIns } from "./ha-stand-ins.js";
 
 const DASHBOARD_MODULE = "/vtherm_dashboard_static/vtherm-dashboard.js";
@@ -52,8 +52,9 @@ function vtStates(boiler) {
     state("sensor.total_power_active_for_boiler", String(boiler.power), { unit_of_measurement: "kW", friendly_name: "Total power active for boiler" }),
   ];
   for (const t of THERMOSTATS) {
+    const tweak = STATE_TWEAKS[t.id] ?? {};
     states.push(
-      state(t.climate, "heat", {
+      state(t.climate, tweak.state ?? "heat", {
         friendly_name: t.name,
         hvac_modes: ["heat", "off"],
         hvac_action: t.action,
@@ -74,7 +75,7 @@ function vtStates(boiler) {
           is_on: true,
           is_device_active: t.action === "heating",
           is_sleeping: false,
-          messages: [],
+          messages: tweak.messages ?? [],
           device_actives: t.action === "heating" ? [t.switch] : [],
         },
       }),
@@ -177,14 +178,17 @@ function pluginCommand(harness, caseName) {
 }
 
 /** Mounts the dashboard's panel on the fake Home Assistant. */
-export async function mount({ lang, dark, caseName }) {
+export async function mount({ lang, dark, caseName, withoutPlugin = false }) {
   const found = CASES[caseName];
   // What the tests read: the commands asked, those nobody answers, those the plugin's command refused,
   // how many await an answer, and the Home Assistant elements stood in for.
   const harness = (window.harness = { unknown: [], asked: [], refused: [], pending: 0, standIns: [] });
   // Before anything draws: the dashboard reads once which are defined.
   harness.standIns = defineStandIns();
-  const plugins = await (await fetch("/e2e/ui-plugins.json")).json();
+  const listed = await (await fetch("/e2e/ui-plugins.json")).json();
+  // `withoutPlugin`: the plugin is not declared to the dashboard (removed or not loaded), as on a page
+  // loaded anew without it: the dashboard's own tiles are there as they were.
+  const plugins = withoutPlugin ? { ...listed, plugins: listed.plugins.filter((one) => one.id !== PLUGIN) } : listed;
   const own = dashboardCommands(plugins);
   const ours = pluginCommand(harness, caseName);
   const answer = async (message) => {

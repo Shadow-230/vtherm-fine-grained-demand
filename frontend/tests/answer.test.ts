@@ -48,6 +48,8 @@ describe("viewOf, the shared answers", () => {
       power_off_w: 1000,
       demand_on: 95,
       demand_off: 10,
+      // On, whether the shared answer says so or (as an older plugin's) says nothing of it.
+      demand_rule: true,
       wait_on: 0.3,
       wait_min: 10,
       very_cold_on: 2,
@@ -234,7 +236,9 @@ describe("viewOf, a figure that is not finite is not known", () => {
       partial_on: bad,
     };
     const view = viewOf(answerOf("heat-requests", { limits }));
-    expect(Object.values(view.limits)).toEqual(Array(10).fill(null));
+    const { demand_rule: rule, ...figures } = view.limits;
+    expect(Object.values(figures)).toEqual(Array(10).fill(null));
+    expect(rule).toBe(true);
   });
 
   it("the very cold level: kept in both units, and not known when missing, null, a text or not finite", () => {
@@ -276,6 +280,38 @@ describe("viewOf, a figure that is not finite is not known", () => {
     expect(view.limits.call_on).toBe(1);
     expect(view.limits.demand_on).toBeNull();
     expect(view.limits.partial_on).toBeNull();
+  });
+});
+
+describe("viewOf, the regulator rule's flag (plan J §J.1)", () => {
+  const base = (): Record<string, unknown> => answerOf("heat-requests")["limits"] as Record<string, unknown>;
+
+  it("true and false are read as they are, and the thresholds beside them are kept", () => {
+    const off = viewOf(answerOf("heat-requests", { limits: { ...base(), demand_rule: false } })).limits;
+    expect(off.demand_rule).toBe(false);
+    expect(off.demand_on).toBe(95);
+    expect(off.demand_off).toBe(10);
+    expect(viewOf(answerOf("heat-requests", { limits: { ...base(), demand_rule: true } })).limits.demand_rule).toBe(true);
+  });
+
+  it("missing (an older plugin): the rule counts as on", () => {
+    const limits = base();
+    delete limits["demand_rule"];
+    expect(viewOf(answerOf("heat-requests", { limits })).limits.demand_rule).toBe(true);
+  });
+
+  it("a flag of a wrong type does not break the read, and says a boolean", () => {
+    for (const bad of [null, "false", "", 0, 1, [], {}, Number.NaN]) {
+      const view = viewOf(answerOf("heat-requests", { limits: { ...base(), demand_rule: bad } }));
+      expect(view.limits.demand_rule, String(bad)).toBeTypeOf("boolean");
+      expect(view.limits.call_on).toBe(1);
+      expect(view.zones).toHaveLength(5);
+    }
+  });
+
+  it("demand figures stay known with the rule off: only the line changes, not the data", () => {
+    const view = viewOf(answerOf("heat-requests", { limits: { ...base(), demand_rule: false } }));
+    expect(view.zones[0]?.demand).toBe(97);
   });
 });
 

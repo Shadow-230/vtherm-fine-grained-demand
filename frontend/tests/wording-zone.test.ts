@@ -372,6 +372,53 @@ describe.each(LANGUAGES)("the plugin's own thresholds for the zone (%s)", (langu
     const card = zone("heat-requests", "Kitchen", { demand: null }, language);
     expect(card.limits[0]).toContain("—");
   });
+
+  describe("with the regulator rule switched off (plan J, B.6 `zone.demand_no_rule`)", () => {
+    const off = (): { limits: Record<string, unknown> } => ({
+      limits: { ...(answerOf("heat-requests")["limits"] as Record<string, unknown>), demand_rule: false },
+    });
+    const line = (demand: string): string =>
+      pl
+        ? `Zapotrzebowanie: ${demand} (wtyczka na nie teraz nie reaguje: wyłączone w ustawieniach)`
+        : `Demand: ${demand} (the plugin does not react to it now: switched off in the settings)`;
+
+    it("the demand line says the plugin does not react, and names no threshold", () => {
+      const card = zone("heat-requests", "Living room", {}, language, off());
+      expect(card.limits[0]).toBe(line("97%"));
+      expect(card.limits[0]).not.toMatch(/95|10%/);
+    });
+
+    it("the line about the shortfall is the same as with the rule on", () => {
+      const on = zone("heat-requests", "Living room", {}, language);
+      const without = zone("heat-requests", "Living room", {}, language, off());
+      expect(without.limits).toHaveLength(2);
+      expect(without.limits[1]).toBe(on.limits[1]);
+    });
+
+    it("a demand that is not known is a dash, never NaN or null", () => {
+      const card = zone("heat-requests", "Kitchen", { demand: null }, language, off());
+      expect(card.limits[0]).toBe(line("—"));
+    });
+
+    it("a limit that says nothing of the rule (an older plugin): the thresholds, as before", () => {
+      const limits = { ...(answerOf("heat-requests")["limits"] as Record<string, unknown>) };
+      delete limits["demand_rule"];
+      const card = zone("heat-requests", "Living room", {}, language, { limits });
+      expect(card.limits[0]).toBe(pl ? "Zapotrzebowanie: 97% (prosi od 95%, przestaje poniżej 10%)" : "Demand: 97% (asks from 95%, until below 10%)");
+    });
+
+    it("a zone whose state is not known still has no limits at all", () => {
+      expect(zone("heat-requests", "Study", {}, language, off()).limits).toEqual([]);
+    });
+
+    it("the other cards and the house tile do not change with it", () => {
+      const on = zone("heat-requests", "Living room", {}, language);
+      const without = zone("heat-requests", "Living room", {}, language, off());
+      expect(without.head).toEqual(on.head);
+      expect(without.why).toEqual(on.why);
+      expect(textsOf(houseShown(shownOf("heat-requests", off()), language)).join(" ")).not.toMatch(/switched off in the settings|wyłączone w ustawieniach/);
+    });
+  });
 });
 
 describe.each(LANGUAGES)("the grey line when the plugin does not decide about the boiler (%s)", (language) => {
