@@ -13,11 +13,12 @@ plugin applies it live through the entry's update listener, without a reload.
 its range or a pair that does not fit: the answer is ``{"saved": false, "errors": {...}}`` with a
 text for each, and nothing is stored (all of a save's fields or none, and a pair that
 depends on each other stands on one page). A save carries every field its page shows; the zones'
-ticks left out stay as they are stored. A save made from older settings (another editor, or
-another unit) is refused with the error ``changed``: the revision the page was read with covers the
-stored settings and the temperature unit. The zones' switches' ``joining`` is outside the revision
-and is always kept (``merged``). The level a page is shown at is the page's draft: a save stores
-it with the page, reading never does.
+ticks left out stay as they are stored. The boiler's pump is shown by its name and changed only in
+the options flow: a save that carries it is refused, any other keeps it. A save made from older
+settings (another editor, or another unit) is refused with the error ``changed``: the revision the
+page was read with covers the stored settings and the temperature unit. The zones' switches'
+``joining`` is outside the revision and is always kept (``merged``). The level a page is shown at is
+the page's draft: a save stores it with the page, reading never does.
 
 The revision is compared and the entry written with no ``await`` between them, so no other editor
 can slip in. Loading the texts is Home Assistant's own cached translation read (an executor job).
@@ -43,6 +44,7 @@ from homeassistant.components.websocket_api.decorators import (
     websocket_command,
 )
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import ATTR_FRIENDLY_NAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util.hass_dict import HassKey
@@ -206,15 +208,33 @@ def _number_selector(item: OptionField, degrees: Degrees, texts: _Texts) -> dict
     return {kind: config}
 
 
+def _entity_name(hass: HomeAssistant, entity_id: object) -> str | None:
+    """An entity as the page shows it: its name, its id when it has none or is not there; None
+    without one."""
+    if not isinstance(entity_id, str):
+        return None
+    state = hass.states.get(entity_id)
+    name = state.attributes.get(ATTR_FRIENDLY_NAME) if state is not None else None
+    return name if isinstance(name, str) and name else entity_id
+
+
 def _field(
+    hass: HomeAssistant,
     item: OptionField,
     value: object,
     degrees: Degrees,
     texts: _Texts,
     placeholders: Mapping[str, str],
 ) -> dict[str, Any]:
-    """One setting of a page: its texts, the value now, its selector."""
-    selector = {"boolean": {}} if item.flag else _number_selector(item, degrees, texts)
+    """One setting of a page: its texts, the value now, its selector. An entity (the pump) is
+    shown by its name; the page draws that selector as read-only."""
+    selector: dict[str, Any]
+    if item.entity:
+        selector, value = {"entity": {}}, _entity_name(hass, value)
+    elif item.flag:
+        selector = {"boolean": {}}
+    else:
+        selector = _number_selector(item, degrees, texts)
     name = _step_text(texts, item.step, "data", item.section, item.key)
     description = _step_text(texts, item.step, "data_description", item.section, item.key)
     return {
@@ -311,6 +331,7 @@ def _zones_page(
 
 
 def _sections(
+    hass: HomeAssistant,
     step: Step,
     options: Mapping[str, Any],
     degrees: Degrees,
@@ -337,11 +358,14 @@ def _sections(
                     "fields": [],
                 }
             )
-        sections[-1]["fields"].append(_field(item, values[item.key], degrees, texts, placeholders))
+        sections[-1]["fields"].append(
+            _field(hass, item, values[item.key], degrees, texts, placeholders)
+        )
     return sections
 
 
 def _page(
+    hass: HomeAssistant,
     step: Step,
     stored: Mapping[str, Any],
     shown: Mapping[str, Any],
@@ -362,7 +386,7 @@ def _page(
             "note": option_text(texts.selector, "zones_note", note.value),
         }
     else:
-        sections = _sections(step, shown, degrees, texts, placeholders)
+        sections = _sections(hass, step, shown, degrees, texts, placeholders)
     return {
         "id": step.value,
         "title": _filled(_step_text(texts, step, "title"), placeholders),
@@ -384,7 +408,7 @@ def settings_view(
     offer = zones_offer(hass)
     placeholders = field_placeholders(degrees, texts.language)
     pages = [
-        _page(step, stored, shown, degrees, offer, texts, placeholders)
+        _page(hass, step, stored, shown, degrees, offer, texts, placeholders)
         for step in _pages_at(shown_level)
     ]
     return {
@@ -413,12 +437,12 @@ def _page_keys(
     step: Step, shown: Mapping[str, Any], offer: ZonesOffer
 ) -> dict[str, OptionField | None]:
     """The keys a save of ``step`` may carry, each with its setting (None for the level, the
-    restore tick and the small zones)."""
+    restore tick and the small zones). Not the pump: it is changed in the options flow only."""
     if step is Step.GENERAL:
         return {LEVEL: None, RESTORE: None}
     if step is Step.ZONES:
         return {ALONE: None} if offer.choices else {}
-    return {item.key: item for item in shown_fields(shown, step)}
+    return {item.key: item for item in shown_fields(shown, step) if not item.entity}
 
 
 def _right_type(key: str, value: object, item: OptionField | None) -> bool:

@@ -1,11 +1,12 @@
 """The plugin's configuration: adding it, and its options.
 
 Both flows are a menu of parts — General (the level of detail), When to heat, and at the advanced
-level Advanced, a sub-menu of three parts (other reasons to heat, how many votes start the boiler,
-small zones). Each part returns to its menu once its checks pass; nothing is saved before "Create"
-(adding) or "Save and finish" (the options), which check everything again. The menu's description
-lists what the plugin finds in Versatile Thermostat now; those checks never block. What is stored,
-shown and refused is ``options.py``'s; VT is read only through ``zones.py`` and ``vt_boundary.py``.
+level Advanced, a sub-menu of four parts (other reasons to heat, how many votes start the boiler,
+small zones, the sensor "Heat unavailable"). Each part returns to its menu once its checks pass;
+nothing is saved before "Create" (adding) or "Save and finish" (the options), which check
+everything again. The menu's description lists what the plugin finds in Versatile Thermostat now;
+those checks never block. What is stored, shown and refused is ``options.py``'s; VT is read only
+through ``zones.py`` and ``vt_boundary.py``.
 The plugin decides about the boiler once it is set up: the setup's notice stands on the page with
 "Create", and saved options apply live, without a reload. The flows write nothing to VT, its
 entities or the boiler.
@@ -25,7 +26,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
@@ -42,6 +43,8 @@ from homeassistant.core import callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    EntitySelector,
+    EntitySelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -53,7 +56,8 @@ from homeassistant.helpers.selector import (
 from homeassistant.helpers.translation import async_get_translations
 
 from .const import DOMAIN
-from .core.params import ZoneParams
+from .core.params import PUMP_DOMAINS, ZoneParams
+from .heat import own_entities
 from .options import (
     ADVANCED_STEPS,
     ALONE,
@@ -156,7 +160,7 @@ class MenuState(StrEnum):
     UNCHANGED = "unchanged"
     REPLACED = "replaced"
     PARTS_DONE = "parts_done"
-    """The Advanced sub-menu: all three parts confirmed."""
+    """The Advanced sub-menu: all its parts confirmed."""
 
 
 _DECIDER_CHECKS: Final[Mapping[ControlState, VtCheck]] = MappingProxyType(
@@ -268,14 +272,34 @@ def unit_text(item: OptionField, degrees: Degrees) -> str:
     return item.unit.value
 
 
+def _optional(key: str, value: object) -> probatio.Optional:
+    """The marker of a setting that may be left empty, ``value`` suggested when there is one."""
+    if value is None:
+        return probatio.Optional(key)
+    return probatio.Optional(key, description={"suggested_value": value})
+
+
 def field_entry(
-    item: OptionField, value: object, degrees: Degrees, *, ranged: bool
-) -> tuple[probatio.Optional | probatio.Required, BooleanSelector | NumberSelector]:
+    item: OptionField,
+    value: object,
+    degrees: Degrees,
+    *,
+    ranged: bool,
+    excluded: Collection[str] = (),
+) -> tuple[
+    probatio.Optional | probatio.Required, BooleanSelector | EntitySelector | NumberSelector
+]:
     """The form's marker and selector of one setting. ``ranged``: the number carries its range as
     the selector's min and max (Home Assistant then refuses beyond it with its own message); not
-    inside a section, where that message would not stand on the field."""
+    inside a section, where that message would not stand on the field. ``excluded``: the entities
+    an entity's selector does not offer."""
     if item.flag:
         return probatio.Required(item.key, default=value), BooleanSelector()
+    if item.entity:
+        entities = EntitySelectorConfig(
+            domain=list(PUMP_DOMAINS), exclude_entities=sorted(excluded)
+        )
+        return _optional(item.key, value), EntitySelector(entities)
     step = degrees.step if item.unit is Unit.DEGREES else item.step_size
     config = NumberSelectorConfig(step=step, mode=NumberSelectorMode.BOX)
     if ranged:
@@ -288,14 +312,9 @@ def field_entry(
         config["translation_key"] = _VOTES
     elif unit:
         config["unit_of_measurement"] = unit
-    marker: probatio.Optional | probatio.Required
-    if not item.optional:
-        marker = probatio.Required(item.key, default=value)
-    elif value is not None:
-        marker = probatio.Optional(item.key, description={"suggested_value": value})
-    else:
-        marker = probatio.Optional(item.key)
-    return marker, NumberSelector(config)
+    if item.optional:
+        return _optional(item.key, value), NumberSelector(config)
+    return probatio.Required(item.key, default=value), NumberSelector(config)
 
 
 def form_schema(
@@ -305,10 +324,12 @@ def form_schema(
     fields: Sequence[OptionField] | None = None,
     degrees: Degrees = CELSIUS,
     restore: bool = False,
+    excluded: Collection[str] = (),
 ) -> probatio.Schema:
     """The form of General or a part with settings, with ``values`` as its defaults. ``fields``:
     the settings the form shows (``shown_fields``; None: all the step's). Settings of a section
-    are grouped in it, the section open; their numbers carry no range."""
+    are grouped in it, the section open; their numbers carry no range. ``excluded``: the entities
+    no selector offers (the plugin's own)."""
     schema: dict[Any, Any] = {}
     if step is Step.GENERAL:
         schema[probatio.Required(LEVEL, default=values[LEVEL])] = SelectSelector(
@@ -326,7 +347,11 @@ def form_schema(
     buckets: dict[Section, dict[Any, Any]] = {}
     for item in shown:
         marker, selector = field_entry(
-            item, values.get(item.key), degrees, ranged=item.section is None
+            item,
+            values.get(item.key),
+            degrees,
+            ranged=item.section is None,
+            excluded=excluded,
         )
         if item.section is None:
             schema[marker] = selector
@@ -542,7 +567,7 @@ class _Parts(ConfigEntryBaseFlow):
         return items
 
     def _missing_parts(self) -> list[str]:
-        """The main menu's parts not confirmed yet (Advanced until its three parts are)."""
+        """The main menu's parts not confirmed yet (Advanced until all its parts are)."""
         steps: tuple[Step, ...] = (Step.GENERAL, Step.WHEN)
         if self._options.get(LEVEL) == LEVEL_ADVANCED:
             steps += ADVANCED_STEPS
@@ -574,7 +599,7 @@ class _Parts(ConfigEntryBaseFlow):
     async def async_step_advanced(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """The Advanced sub-menu: its three parts, then "Back"."""
+        """The Advanced sub-menu: its parts, then "Back"."""
         return self.async_show_menu(
             step_id=_ADVANCED,
             menu_options=[*(step.value for step in ADVANCED_STEPS), _BACK],
@@ -582,7 +607,7 @@ class _Parts(ConfigEntryBaseFlow):
         )
 
     async def _async_advanced_state(self) -> str:
-        """The setup's: the parts still to confirm, or all three confirmed."""
+        """The setup's: the parts still to confirm, or all confirmed."""
         left = [step.value for step in ADVANCED_STEPS if step not in self._confirmed]
         if left:
             return await self._async_state(MenuState.LEFT, left, _ADVANCED)
@@ -714,16 +739,37 @@ class _Parts(ConfigEntryBaseFlow):
         """Advanced: how many votes start the boiler."""
         return await self._async_field_step(Step.ADVANCED_CALL, user_input)
 
+    async def async_step_advanced_heat(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Advanced: the sensor "Heat unavailable" — the minutes, and the boiler's pump."""
+        return await self._async_field_step(Step.ADVANCED_HEAT, user_input)
+
+    def _own_entities(self, step: Step) -> frozenset[str]:
+        """The plugin's own entities, for a form that lets the user pick one; else none."""
+        picks = any(item.entity for item in shown_fields(self._options, step))
+        return own_entities(self.hass) if picks else frozenset()
+
     async def _async_field_step(
         self, step: Step, user_input: dict[str, Any] | None
     ) -> ConfigFlowResult:
-        """A form of numbers and flags: refused with its error and the typed values kept, or
-        applied and confirmed. The answer is read in the unit of the form that was shown."""
+        """A form of settings: refused with its error and the typed values kept, or applied and
+        confirmed. The answer is read in the unit of the form that was shown. Home Assistant sends
+        an emptied entity field as absent, which here means removed: the form always shows it."""
         degrees = degrees_of(self.hass)
         if user_input is not None:
             asked = self._shown_degrees or degrees
             answers = flatten_answers(user_input)
-            errors = form_errors(self._options, step, answers, degrees=asked)
+            for item in shown_fields(self._options, step):
+                if item.entity:
+                    answers.setdefault(item.key, None)
+            errors = form_errors(
+                self._options,
+                step,
+                answers,
+                degrees=asked,
+                own_entities=self._own_entities(step),
+            )
             if not errors:
                 before = self._options
                 self._options = apply_form(self._options, step, answers, degrees=asked)
@@ -769,7 +815,9 @@ class _Parts(ConfigEntryBaseFlow):
                 )
         return self.async_show_form(
             step_id=step.value,
-            data_schema=form_schema(step, values, fields=fields, degrees=degrees),
+            data_schema=form_schema(
+                step, values, fields=fields, degrees=degrees, excluded=self._own_entities(step)
+            ),
             errors=shown_errors,
             description_placeholders=placeholders,
         )
