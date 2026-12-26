@@ -3,9 +3,10 @@ shortfall, the real opening, the power criterion's demand, the shortfall grades 
 the zone's hard limits. A zone is one VT thermostat.
 
 Written from plan-0.1 item B (§5, §6.2, §8.2) and item G (§4.7, §7.1: the zone's first reading,
-``seen``, replaces the start-up gate's "settled"), not from the code. The cases run at pinned
-values, the plan's draft before
-D-35 (``P``): they judge each rule's mechanics, not the defaults. Times are in seconds, a step
+``seen``, replaces the start-up gate's "settled") and plan J (parts E, J.4, M: one shared end,
+``reached_k``, for every request; ``demand_rule``), not from the code. The cases run at pinned
+values, the plan's draft before D-35 (``P``) with ``reached_k`` 0.1: they judge each rule's
+mechanics, not the defaults. Times are in seconds, a step
 every 60 s unless a case says otherwise. Where a mean sits exactly at a limit, one interval per
 window is read (the demand at the window's start and at its end), because a sum of many float
 intervals is not exact.
@@ -40,12 +41,11 @@ from custom_components.vtherm_fine_grained_demand.core.zone import (
 
 P = ZoneParams(
     wait_on_k=0.5,
-    wait_off_k=0.3,
     wait_s=1200.0,
+    reached_k=0.1,
     lasting=True,
     lasting_off=0.10,
     partial_on_k=0.3,
-    partial_off_k=0.1,
     persist_s=300.0,
     opening_s=0.0,
     level2_shortfall_k=1.0,
@@ -60,8 +60,10 @@ WAIT = FULL_ONLY  # the bounded wait's cases: demand 0.0, so only the wait can a
 LAST = replace(P, partial_shortfall=False)  # the lasting demand alone (and the full rules)
 PART = replace(P, lasting=False)  # the moderate shortfall alone (and the full rules)
 SLOW = replace(P, opening_s=180.0)
-DEFAULT = ZoneParams()
-"""The plugin's defaults (D-35), for the few cases that judge them, not a rule's mechanics."""
+DEFAULT = replace(ZoneParams(), request_on=0.95, wait_s=300.0, reached_k=0.05, lasting=False)
+"""The plugin's defaults (D-35, plan J), for the few cases that judge them, not a rule's mechanics,
+with the four values that may move after a simulation written out (the demand's start, the wait,
+the one shared end, the lasting demand off): ``test_params.py`` alone pins the defaults."""
 LAST_ON = replace(DEFAULT, lasting=True, partial_shortfall=False)
 """The defaults with the lasting demand turned on (0.30 / 0.20) and nothing else asking."""
 
@@ -280,8 +282,8 @@ def test_the_result_reports_what_it_read() -> None:
 # -- the bounded wait ----------------------------------------------------------------------------
 
 COLD = {"current": 20.5}  # 0.5 K short (exact in binary)
-DIP = {"current": 20.75}  # 0.25 K short, under both limits of the pair
-SHALLOW = {"current": 20.65}  # about 0.35 K short: between wait_off_k and wait_on_k
+DIP = {"current": 20.95}  # 0.05 K short, under both the wait's start and the shared end
+SHALLOW = {"current": 20.65}  # about 0.35 K short: between reached_k and wait_on_k
 
 
 def test_a_zone_short_by_half_a_kelvin_for_20_minutes_asks_whatever_its_valve() -> None:
@@ -296,15 +298,47 @@ def test_a_zone_short_by_half_a_kelvin_for_20_minutes_asks_whatever_its_valve() 
 
 
 def test_at_the_defaults_a_zone_0_31_k_short_for_10_minutes_asks_fully_whatever_its_valve() -> None:
-    """D-35: the wait runs from 0.3 K for 600 s; the half (0.25 K, 120 s) comes first."""
+    """D-35, plan J: the wait runs from 0.3 K for 300 s; the half (0.25 K, 120 s) comes first."""
     cold = reading(demand=0.17, current=20.69)
     results = run(
-        [(0.0, cold), (119.0, cold), (120.0, cold), (599.0, cold), (600.0, cold)], DEFAULT
+        [(0.0, cold), (119.0, cold), (120.0, cold), (299.0, cold), (300.0, cold)], DEFAULT
     )
     assert asks(results) == [0.0, 0.0, 0.5, 0.5, 1.0]
     assert results[2].reason is Reason.PARTIAL_SHORTFALL
     assert results[4].reason is Reason.WAITED
-    assert results[4].waiting_s == 600.0
+    assert results[4].waiting_s == 300.0
+
+
+def test_the_wait_asks_at_300_seconds_and_not_at_299() -> None:
+    """J.4: the five minutes, to the second, from the wait's own length."""
+    params = replace(FULL_ONLY, wait_s=300.0, wait_on_k=0.3)
+    cold = reading(demand=0.17, current=20.69)
+    results = run([(0.0, cold), (299.0, cold), (300.0, cold)], params)
+    assert asks(results) == [0.0, 0.0, 1.0]
+    assert results[2].reason is Reason.WAITED
+
+
+def test_a_shortfall_of_0_29_k_never_waits_and_a_120_second_dip_restarts_the_wait() -> None:
+    """J.4: 0.29 K (under ``wait_on_k`` 0.3) never asks by the wait; a dip under 0.3 K that has
+    held ``persist_s`` (120 s: readings from 150 s to 270 s) restarts the wait, which then asks
+    300 s after the first reading back over 0.3 K (300 s): at 600 s; a dip of 90 s restarts
+    nothing."""
+    params = replace(FULL_ONLY, wait_s=300.0, wait_on_k=0.3, persist_s=120.0, reached_k=0.05)
+    never = run(series(3600, lambda t: reading(demand=0.17, current=20.71), step=30.0), params)
+    assert all(r.request == 0.0 for r in never)
+
+    def dipping(until: float) -> Callable[[float], ZoneInput]:
+        def make(t: float) -> ZoneInput:
+            return reading(demand=0.17, current=20.71 if 150.0 <= t <= until else 20.69)
+
+        return make
+
+    held = by_time(series(900, dipping(270.0), step=30.0), params)
+    assert all(held[t].request == 0.0 for t in times(570, 30.0))
+    assert (held[600.0].request, held[600.0].reason) == (1.0, Reason.WAITED)
+    short = by_time(series(900, dipping(240.0), step=30.0), params)
+    assert all(short[t].request == 0.0 for t in times(270, 30.0))
+    assert (short[300.0].request, short[300.0].reason) == (1.0, Reason.WAITED)
 
 
 def test_at_the_defaults_a_zone_0_29_k_short_never_asks_more_than_half() -> None:
@@ -333,47 +367,58 @@ NO_WAIT = replace(DEFAULT, wait_s=3600.0)
 """The defaults with the bounded wait out of reach, so that only the half request asks."""
 
 
-def test_at_the_defaults_a_half_is_released_once_the_shortfall_is_under_0_2_k_for_120_s() -> None:
-    """Positive: on at 0.27 K (from 120 s), then 0.19 K from 300 s: still half at 390 s, none at
-    420 s (120 s under the 0.2 K release)."""
-    asked = _requests([(0.0, 0.27), (300.0, 0.19)], NO_WAIT)
+def test_at_the_defaults_a_half_is_released_once_the_zone_has_reached_its_setpoint_for_120_s() -> (
+    None
+):
+    """Positive (plan M): on at 0.27 K (from 120 s), then 0.04 K from 300 s: still half at 390 s,
+    none at 420 s (120 s under the 0.05 K shared end)."""
+    asked = _requests([(0.0, 0.27), (300.0, 0.04)], NO_WAIT)
     assert asked[120.0] == 0.5
     assert asked[390.0] == 0.5
     assert asked[420.0] == 0.0
     assert asked[3600.0] == 0.0
 
 
-def test_at_the_defaults_a_half_is_held_while_the_shortfall_stays_over_0_2_k() -> None:
-    """Negative: 0.21 K is over the release: the half is kept for an hour."""
-    asked = _requests([(0.0, 0.27), (300.0, 0.21)], NO_WAIT)
+@pytest.mark.parametrize("shortfall", [0.06, 0.1, 0.19, 0.21])
+def test_at_the_defaults_a_half_is_held_while_the_zone_is_short_of_its_setpoint(
+    shortfall: float,
+) -> None:
+    """Negative (plan M): a zone still short by more than the shared end keeps its half for an
+    hour (the old release at 0.2 K is gone: 0.19 K no longer ends it)."""
+    asked = _requests([(0.0, 0.27), (300.0, shortfall)], NO_WAIT)
     assert all(asked[t] == 0.5 for t in times(3600, 30.0, start=120.0))
 
 
-def test_at_the_defaults_a_dip_under_0_2_k_shorter_than_120_s_does_not_release_the_half() -> None:
-    """Negative: 0.19 K for 90 s only, then 0.27 K again: the half is never dropped."""
-    asked = _requests([(0.0, 0.27), (300.0, 0.19), (390.0, 0.27)], NO_WAIT)
+def test_at_the_defaults_a_dip_under_the_shared_end_shorter_than_120_s_does_not_release_it() -> (
+    None
+):
+    """Negative: 0.04 K for 90 s only, then 0.27 K again: the half is never dropped."""
+    asked = _requests([(0.0, 0.27), (300.0, 0.04), (390.0, 0.27)], NO_WAIT)
     assert all(asked[t] == 0.5 for t in times(3600, 30.0, start=120.0))
 
 
-def test_at_the_defaults_the_waited_request_is_released_under_0_15_k_held_120_s() -> None:
-    """Positive: 0.31 K asks fully at 600 s (the wait); 0.14 K from 900 s: still full at 990 s,
-    released at 1020 s (120 s under the 0.15 K release). The half is switched off here."""
+def test_at_the_defaults_the_waited_request_is_released_at_the_setpoint_held_120_s() -> None:
+    """Positive: 0.31 K asks fully at 300 s (the wait); 0.04 K from 900 s: still full at 990 s,
+    released at 1020 s (120 s under the 0.05 K shared end). The half is switched off here."""
     wait = replace(DEFAULT, partial_shortfall=False)
-    asked = _requests([(0.0, 0.31), (900.0, 0.14)], wait)
-    assert asked[600.0] == 1.0
+    asked = _requests([(0.0, 0.31), (900.0, 0.04)], wait)
+    assert asked[300.0] == 1.0
     assert asked[990.0] == 1.0
     assert asked[1020.0] == 0.0
     assert asked[3600.0] == 0.0
 
 
-def test_at_the_defaults_the_waited_request_is_held_between_0_15_and_0_3_k() -> None:
-    """Negative: 0.16 K is over the release (and under the start): the full request is kept for
-    an hour; and 0.14 K for 90 s only changes nothing."""
+@pytest.mark.parametrize("shortfall", [0.06, 0.16, 0.29])
+def test_at_the_defaults_the_waited_request_is_held_between_the_setpoint_and_0_3_k(
+    shortfall: float,
+) -> None:
+    """Negative: a shortfall over the shared end (and under the start) keeps the full request for
+    an hour; and 0.04 K for 90 s only changes nothing."""
     wait = replace(DEFAULT, partial_shortfall=False)
-    held = _requests([(0.0, 0.31), (900.0, 0.16)], wait)
-    assert all(held[t] == 1.0 for t in times(3600, 30.0, start=600.0))
-    dip = _requests([(0.0, 0.31), (900.0, 0.14), (990.0, 0.31)], wait)
-    assert all(dip[t] == 1.0 for t in times(3600, 30.0, start=600.0))
+    held = _requests([(0.0, 0.31), (900.0, shortfall)], wait)
+    assert all(held[t] == 1.0 for t in times(3600, 30.0, start=300.0))
+    dip = _requests([(0.0, 0.31), (900.0, 0.04), (990.0, 0.31)], wait)
+    assert all(dip[t] == 1.0 for t in times(3600, 30.0, start=300.0))
 
 
 @pytest.mark.parametrize(
@@ -404,7 +449,7 @@ def test_a_zone_short_by_less_than_the_limit_never_waits() -> None:
 
 def test_before_asking_a_dip_held_five_minutes_restarts_the_wait() -> None:
     """The dip under ``wait_on_k`` runs from 60 and has held 300 s at 360: the wait restarted, and
-    0.35 K never starts it again — ``wait_off_k`` plays no part before the wait has asked."""
+    0.35 K never starts it again — ``reached_k`` plays no part before the wait has asked."""
     results = run(series(1200, lambda t: reading(**(COLD if t == 0 else SHALLOW))), WAIT)
     assert all(r.request == 0.0 for r in results)
     assert all(r.reason is Reason.NONE for r in results)
@@ -442,7 +487,7 @@ def test_a_dip_still_running_at_the_waits_end_asks_only_at_a_step_over_the_limit
 
 
 def test_after_asking_the_deadband_holds_the_request() -> None:
-    """From ``WAITED``, 0.35 K for an hour (between ``wait_off_k`` and ``wait_on_k``) still asks."""
+    """From ``WAITED``, 0.35 K for an hour (between ``reached_k`` and ``wait_on_k``) still asks."""
     steps = series(1200, lambda t: reading(**COLD)) + series(
         1260 + 3600, lambda t: reading(**SHALLOW), start=1260
     )
@@ -463,7 +508,7 @@ def test_after_asking_the_release_needs_the_shortfall_under_the_limit_for_five_m
     ]
     results = run(steps, WAIT)
     assert asks(results)[-6:] == [1.0, 1.0, 0.0, 0.0, 0.0, 1.0]
-    # released at 1560 (300 s under 0.3 K); the wait began afresh at 1620 and asks 1200 s later
+    # released at 1560 (300 s under 0.1 K); the wait began afresh at 1620 and asks 1200 s later
     assert results[-4].waiting_s == 0.0
     assert results[-1].waiting_s == 1200.0
 
@@ -485,7 +530,7 @@ def test_after_asking_a_release_dip_that_is_interrupted_starts_over() -> None:
 def test_the_wait_with_no_persistence_restarts_on_one_dip_and_releases_on_one_step() -> None:
     """``persist_s`` 0: one step under ``wait_on_k`` before asking restarts the wait (with the
     default 300 s the same 60-s dip changes nothing); once asked, the first step under
-    ``wait_off_k`` releases it."""
+    ``reached_k`` releases it."""
     dipping = [
         (0.0, reading(**COLD)),
         (60.0, reading(current=20.6)),
@@ -860,7 +905,7 @@ def current_reading(current: Callable[[float], float]) -> Callable[[float], Zone
 # floats: a case "at" the limit written so passes only by float error, C-17).
 MODERATE = {"current": 20.69}
 # The exact boundary, in binary: the limit 0.25 K (its pair 0.125 K) and 21.0 − 20.75 = 0.25.
-BINARY = replace(PART, partial_on_k=0.25, partial_off_k=0.125)
+BINARY = replace(PART, partial_on_k=0.25, reached_k=0.125)
 
 
 def test_a_moderate_shortfall_held_five_minutes_asks_half() -> None:
@@ -883,7 +928,7 @@ def test_a_shortfall_exactly_at_the_limit_asks_and_one_just_under_does_not() -> 
 
 
 def test_a_moderate_shortfall_exactly_at_its_off_limit_stays_and_under_it_is_released() -> None:
-    """Values exact in binary: ``partial_off_k`` 0.125 and a zone 0.125 K short (20.875) is not
+    """Values exact in binary: ``reached_k`` 0.125 and a zone 0.125 K short (20.875) is not
     under it; 0.0625 K short (20.9375) is, held five minutes."""
 
     def current(t: float) -> float:

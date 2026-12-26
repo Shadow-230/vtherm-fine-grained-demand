@@ -305,12 +305,18 @@ def _served(
     return _zone(metrics, zone), metrics
 
 
+DEFAULTS = ZoneParams()
+MARGIN_STEPS = round((DEFAULTS.wait_s + DEFAULTS.persist_s + 60.0) / STEP)
+"""The served margin of a zone, in steps: the defaults' wait and persistence plus 60 s, read from
+the defaults themselves (they move after a simulation; ``test_params.py`` pins them)."""
+RELAY_MARGIN_STEPS = MARGIN_STEPS + 60  # a relay zone adds its cycle (600 s)
+
+
 @pytest.mark.parametrize(
     ("zone", "margin_steps"),
     [
-        # (a) the margin follows the defaults (D-35): they were 1200 + 300 + 60 s = 1560 s (156)
-        ("a", 78),  # wait_s 600 + persist_s 120 + 60 s = 780 s
-        ("s", 138),  # a relay zone adds its cycle (600 s): 1380 s
+        ("a", MARGIN_STEPS),
+        ("s", RELAY_MARGIN_STEPS),
     ],
 )
 def test_served_at_the_margin_and_not_one_step_later(house: House, zone: str, margin_steps: int):
@@ -348,7 +354,7 @@ def test_a_call_with_the_zone_shut_or_an_open_zone_without_a_call_does_not_serve
 
 
 def test_an_episode_over_before_the_margin_counts_as_served(house: House):
-    series = quiet(Series(house)).add(50, short={"a": 1.0})  # 500 s, never called
+    series = quiet(Series(house)).add(MARGIN_STEPS - 5, short={"a": 1.0})  # 50 s under the margin
     zone = _zone(quiet(series).result(), "a")
     assert zone.episodes == 1
     assert zone.served == 1
