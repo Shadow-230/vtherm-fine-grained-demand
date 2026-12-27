@@ -1,4 +1,4 @@
-# VTherm Fine-Grained Demand
+# Zone Boiler Demand for Versatile Thermostat
 
 Working rules, code conventions and verified facts for Claude. **Where to continue:** the board,
 [`docs/en/development/plan.md`](docs/en/development/plan.md), "In work" first; then the first step
@@ -148,13 +148,13 @@ Each topic lives only in its file; do not copy it here.
   Use the Explore sub-agent for repository searches.
 - **Building a step with sub-agents** (the owner, 2026-12-17). A work item is
   built by seven sub-agents, each with its own role, model and guard (defined on this machine;
-  `CLAUDE.local.md` lists them): `fgd-planner` writes the step plan (private in `research/plans/`
+  `CLAUDE.local.md` lists them): `zbd-planner` writes the step plan (private in `research/plans/`
   until the step is built), with a contract the coder and the test writer share;
-  `fgd-plan-critic` challenges it; the owner approves the plan (🔒); `fgd-coder` writes the code
-  (Opus for `core/` and `vt_boundary.py`) and `fgd-test-writer` the tests — positive, and negative
+  `zbd-plan-critic` challenges it; the owner approves the plan (🔒); `zbd-coder` writes the code
+  (Opus for `core/` and `vt_boundary.py`) and `zbd-test-writer` the tests — positive, and negative
   at every input boundary — side by side from the same plan, each in its own worktree;
-  `fgd-code-critic` challenges the code and the tests; `fgd-docs-writer` brings the docs in line
-  (English and Polish); `fgd-docs-critic` challenges them. A critic gets the work, the rules and the
+  `zbd-code-critic` challenges the code and the tests; `zbd-docs-writer` brings the docs in line
+  (English and Polish); `zbd-docs-critic` challenges them. A critic gets the work, the rules and the
   sources, never its author's reasoning; the test writer works from the plan, not from the new
   code. A finding's fix goes to a new sub-agent of the role that owns the files (a small one to the
   same). The main session checks every finding, merges the branches, runs the local checks and
@@ -215,7 +215,7 @@ The preparation in a pull request to `qas`; `qas → main` on the owner's word; 
 makes the tag on `main` through `gh api …/git/refs` (never by GitHub's "Draft a new release" with a
 new tag); the workflow **Release** checks the tag (`scripts/release.py`) and drafts the release
 with the changelog's section and the zip; the owner publishes. Versions `X.Y.Z`, `-beta.N`,
-`-rc.N`; title "VTherm Fine-Grained Demand v<version>". Details: `CONTRIBUTING.md`.
+`-rc.N`; title "Zone Boiler Demand for Versatile Thermostat v<version>". Details: `CONTRIBUTING.md`.
 
 - **The notes** are the changelog's `[Unreleased]`, in the order **Changed**, **Fixed**,
   **Diagnostics** (only those that apply). Each item: what it does now, with its numbers and

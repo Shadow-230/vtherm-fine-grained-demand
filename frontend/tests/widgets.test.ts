@@ -9,9 +9,9 @@ import { hostWithNatives } from "./dashboard-host";
 import { answerOf, type Answer, type FixtureName } from "./fixtures";
 import { filledRecord } from "./history-support";
 
-const HOUSE_TAG = "vtherm-fine-grained-demand-house";
-const ZONE_TAG = "vtherm-fine-grained-demand-zone";
-const COMMAND = "vtherm_fine_grained_demand/dashboard";
+const HOUSE_TAG = "vtherm-zone-boiler-demand-house";
+const ZONE_TAG = "vtherm-zone-boiler-demand-zone";
+const COMMAND = "vtherm_zone_boiler_demand/dashboard";
 
 let host: FakeHost;
 
@@ -100,10 +100,10 @@ describe("both widgets take the host's whole props, twice, and draw", () => {
     mounted.push(element);
     await settle(element);
     expect(drawn(element)).not.toBe("");
-    expect(drawn(element)).toMatch(/Fine-Grained Demand: (what the zones ask|does this zone ask for heat\?)/);
+    expect(drawn(element)).toMatch(/Zone Boiler Demand: (what the zones ask|does this zone ask for heat\?)/);
     expect(() => Object.assign(element, propsOf(createFakeHass({ language: "pl" }), 1))).not.toThrow();
     await settle(element);
-    expect(drawn(element)).toMatch(/Fine-Grained Demand: (o co proszą strefy|czy ta strefa prosi o ciepło\?)/);
+    expect(drawn(element)).toMatch(/Zone Boiler Demand: (o co proszą strefy|czy ta strefa prosi o ciepło\?)/);
   });
 
   it.each([HOUSE_TAG, ZONE_TAG])("%s: `language` is an ordinary writable property", async (tag) => {
@@ -141,7 +141,7 @@ describe("the house widget", () => {
     const element = await show(HOUSE_TAG, houseProps(hass));
     expect(asked()).toBe(1);
     const text = drawn(element);
-    expect(text).toContain("Fine-Grained Demand: what the zones ask");
+    expect(text).toContain("Zone Boiler Demand: what the zones ask");
     expect(text).toContain("Heat needed");
     expect(text).toContain("Zones ask for heat");
     expect(text).toContain("Zones that count: 3 of 5: Living room, Bedroom, Hallway");
@@ -156,7 +156,7 @@ describe("the house widget", () => {
     const { hass } = pluginAnswering(whole("heat-requests"));
     const element = await show(HOUSE_TAG, houseProps(hass, { language: "pl" }));
     const text = drawn(element);
-    expect(text).toContain("Fine-Grained Demand: o co proszą strefy");
+    expect(text).toContain("Zone Boiler Demand: o co proszą strefy");
     expect(text).toContain("Ciepło potrzebne");
     expect(text).toContain("Strefy, które się liczą: 3 z 5: Living room, Bedroom, Hallway");
     expect(text).toContain("Nie liczą się, bo są zamknięte: Kitchen");
@@ -211,7 +211,7 @@ describe("the house widget", () => {
     const hass = createFakeHass();
     hass.setWebSocketHandler((message) => (message["type"] === COMMAND ? answerOf("heat-requests") : filledRecord(true)));
     const element = await show(HOUSE_TAG, houseProps(hass));
-    const chart = element.shadowRoot?.querySelector<HTMLElement>("vtherm-fine-grained-demand-chart");
+    const chart = element.shadowRoot?.querySelector<HTMLElement>("vtherm-zone-boiler-demand-chart");
     await settle(chart as HTMLElement);
     const root = chart?.shadowRoot as ShadowRoot;
     expect(root.querySelectorAll("svg")).toHaveLength(3);
@@ -224,7 +224,7 @@ describe("the house widget", () => {
     const hass = createFakeHass();
     hass.setWebSocketHandler((message) => (message["type"] === COMMAND ? answerOf("heat-requests") : filledRecord(true)));
     const element = await show(HOUSE_TAG, houseProps(hass));
-    const chart = element.shadowRoot?.querySelector<HTMLElement>("vtherm-fine-grained-demand-chart") as HTMLElement;
+    const chart = element.shadowRoot?.querySelector<HTMLElement>("vtherm-zone-boiler-demand-chart") as HTMLElement;
     await settle(chart);
     expect(chart.shadowRoot?.querySelector("svg")?.getAttribute("aria-label")).toBe(
       "Votes over the last hours, with the start limit as it was then.",
@@ -234,7 +234,7 @@ describe("the house widget", () => {
   it("without the record, or without the plugin's answer, there is no chart; the rest stays", async () => {
     const { hass } = pluginAnswering(whole("heat-requests"));
     const element = await show(HOUSE_TAG, houseProps(hass));
-    expect(element.shadowRoot?.querySelector("vtherm-fine-grained-demand-chart")).toBeNull();
+    expect(element.shadowRoot?.querySelector("vtherm-zone-boiler-demand-chart")).toBeNull();
     expect(element.shadowRoot?.querySelector("svg.gauge")).not.toBeNull();
     const silent = createFakeHass();
     silent.setWebSocketHandler((message) => {
@@ -242,7 +242,7 @@ describe("the house widget", () => {
       return filledRecord();
     });
     const off = await show(HOUSE_TAG, houseProps(silent));
-    expect(off.shadowRoot?.querySelector("vtherm-fine-grained-demand-chart, svg.gauge, a.more")).toBeNull();
+    expect(off.shadowRoot?.querySelector("vtherm-zone-boiler-demand-chart, svg.gauge, a.more")).toBeNull();
     expect(drawn(off)).toContain("The plugin is not running");
   });
 
@@ -390,7 +390,7 @@ describe("the zone widget", () => {
     const element = await show(ZONE_TAG, zoneProps(hass, "entry-living"));
     expect(asked()).toBe(1);
     const text = drawn(element);
-    expect(text).toContain("Fine-Grained Demand: does this zone ask for heat?");
+    expect(text).toContain("Zone Boiler Demand: does this zone ask for heat?");
     expect(text).toContain("Yes, it asks for heat");
     expect(text).toContain("Its regulator asks for heat");
     expect(text).toContain("Demand: 97% (asks from 95%, until below 10%)");
@@ -424,7 +424,7 @@ describe("the zone widget", () => {
     const { hass } = pluginAnswering(whole("heat-requests"));
     const element = await show(ZONE_TAG, zoneProps(hass, "entry-living", { language: "pl" }));
     const text = drawn(element);
-    expect(text).toContain("Fine-Grained Demand: czy ta strefa prosi o ciepło?");
+    expect(text).toContain("Zone Boiler Demand: czy ta strefa prosi o ciepło?");
     expect(text).toContain("Tak, prosi o ciepło");
     expect(text).toContain("Zapotrzebowanie: 97% (prosi od 95%, przestaje poniżej 10%)");
   });

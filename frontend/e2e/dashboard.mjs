@@ -28,10 +28,10 @@ import { CASES, CASE_NAMES, EXPECTED } from "./harness/cases.js";
 import { DASHBOARD_DIR, DASHBOARD_VERSION, pluginDeclaration } from "./server.mjs";
 
 /** The command of the plugin (the widgets' poll, src/poll.ts `COMMAND`). */
-const COMMAND = "vtherm_fine_grained_demand/dashboard";
+const COMMAND = "vtherm_zone_boiler_demand/dashboard";
 /** The contributions (src/dashboard.ts): ours, and those of the dashboard they stand in for: the three of
  * VT's central boiler, and the "Thermostats" summary tile of its core plugin (plan J §D.7). */
-const ID = "vtherm_fine_grained_demand";
+const ID = "vtherm_zone_boiler_demand";
 const OURS = { house: `${ID}.widget.house`, zone: `${ID}.widget.zone`, zones: `${ID}.widget.zones` };
 const VT_SUMMARY = "core.widget.summary";
 const VTS = ["core_central_boiler.widget.boiler", "core_central_boiler.widget.boiler_power", "core_central_boiler.widget.thermostat"];
@@ -53,7 +53,7 @@ export function dashboardMissing() {
   try {
     pluginDeclaration();
   } catch (error) {
-    return `the plugin's module or its declaration is not there (${String(error.message).split("\n")[0]}): build it (scripts/env.sh npm --prefix frontend run build) and see custom_components/vtherm_fine_grained_demand/dashboard.py`;
+    return `the plugin's module or its declaration is not there (${String(error.message).split("\n")[0]}): build it (scripts/env.sh npm --prefix frontend run build) and see custom_components/vtherm_zone_boiler_demand/dashboard.py`;
   }
   return null;
 }

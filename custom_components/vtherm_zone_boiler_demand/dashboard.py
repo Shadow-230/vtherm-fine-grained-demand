@@ -55,7 +55,7 @@ LOAD_AFTER: Final = ("core", "core_central_boiler")
 """The dashboard's own plugins whose tiles the widgets replace (``core``: the summary of the
 thermostats; ``core_central_boiler``: the boiler's and the thermostat's): they are loaded first."""
 FRONTEND_DIR: Final = Path(__file__).parent / "frontend"
-MODULE: Final = "vtherm-fine-grained-demand-dashboard.js"
+MODULE: Final = "vtherm-zone-boiler-demand-dashboard.js"
 STATIC_URL: Final = f"/{DOMAIN}_frontend"
 """Where ``FRONTEND_DIR`` is served."""
 _DATA: Final = f"{DOMAIN}_dashboard"

@@ -33,7 +33,7 @@ from .runtime import ControlState
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
-    from .runtime import FgdRuntime
+    from .runtime import ZbdRuntime
     from .vt_boundary import VtAsk
 
 _LOGGER = logging.getLogger(__name__)
@@ -81,7 +81,7 @@ def own_entities(hass: HomeAssistant) -> frozenset[str]:
 class HeatWatch:
     """Keeps the verdict of ``core/heat.py`` for one entry, from its start until its stop."""
 
-    def __init__(self, hass: HomeAssistant, runtime: FgdRuntime) -> None:
+    def __init__(self, hass: HomeAssistant, runtime: ZbdRuntime) -> None:
         self._hass = hass
         self._runtime = runtime
         self._state = HeatState()

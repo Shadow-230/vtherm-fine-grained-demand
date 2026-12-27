@@ -42,7 +42,7 @@ from .issues import HOUSE_KEYS, known_issue, zone_prefix
 
 if TYPE_CHECKING:
     from .options import Settings
-    from .runtime import FgdRuntime, Snapshot, ZoneView
+    from .runtime import Snapshot, ZbdRuntime, ZoneView
 
 __all__ = ["COMMAND", "NOT_RUNNING", "async_register", "dashboard_view", "running_runtime"]
 
@@ -182,7 +182,7 @@ def _issues(hass: HomeAssistant) -> list[dict[str, Any]]:
     return rows
 
 
-def _limits(runtime: FgdRuntime, unit: str) -> dict[str, Any]:
+def _limits(runtime: ZbdRuntime, unit: str) -> dict[str, Any]:
     """The settings now in force that the shown rules use: those of the options just saved."""
     zone, house = runtime.settings.zone, runtime.settings.house
     return {
@@ -200,7 +200,7 @@ def _limits(runtime: FgdRuntime, unit: str) -> dict[str, Any]:
     }
 
 
-def dashboard_view(hass: HomeAssistant, runtime: FgdRuntime) -> dict[str, Any]:
+def dashboard_view(hass: HomeAssistant, runtime: ZbdRuntime) -> dict[str, Any]:
     """The answer of the command, every key always present. Reads only; see the module."""
     settings = runtime.settings
     snapshot = runtime.snapshot
@@ -243,12 +243,12 @@ def dashboard_view(hass: HomeAssistant, runtime: FgdRuntime) -> dict[str, Any]:
     }
 
 
-def running_runtime(hass: HomeAssistant) -> FgdRuntime | None:
+def running_runtime(hass: HomeAssistant) -> ZbdRuntime | None:
     """The loaded entry's runtime, if it has not stopped; there is at most one entry."""
     for entry in hass.config_entries.async_entries(DOMAIN):
         if entry.state is not ConfigEntryState.LOADED:
             continue
-        runtime: FgdRuntime | None = getattr(entry, "runtime_data", None)
+        runtime: ZbdRuntime | None = getattr(entry, "runtime_data", None)
         if runtime is not None and not runtime.stopped:
             return runtime
     return None

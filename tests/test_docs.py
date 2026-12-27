@@ -205,7 +205,7 @@ _HTML_LINK = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 
-REPO_SLUG = "Shadow-230/vtherm-fine-grained-demand"
+REPO_SLUG = "Shadow-230/vtherm-zone-boiler-demand"
 _GITHUB_FILE = re.compile(
     rf"^https?://(?:www\.)?github\.com/{REPO_SLUG}/(blob|tree)/([^/?#]+)(?:/([^?#]*))?"
     r"(?:\?[^#]*)?(?:#(.*))?$",
@@ -909,8 +909,8 @@ def _readme(root: Path, *lines: str) -> int:
     return 3
 
 
-_HOME = "https://github.com/Shadow-230/vtherm-fine-grained-demand"
-_RAW = "https://raw.githubusercontent.com/Shadow-230/vtherm-fine-grained-demand"
+_HOME = "https://github.com/Shadow-230/vtherm-zone-boiler-demand"
+_RAW = "https://raw.githubusercontent.com/Shadow-230/vtherm-zone-boiler-demand"
 
 
 def test_full_github_addresses_of_the_repositorys_own_files_that_exist_pass(
@@ -1018,7 +1018,7 @@ def test_a_github_address_of_another_repository_with_the_same_owner_is_not_follo
     _readme(
         root,
         "[a](https://github.com/Shadow-230/another-repository/blob/main/docs/gone.md)",
-        "[b](https://github.com.example.invalid/Shadow-230/vtherm-fine-grained-demand/blob/main/x.md)",
+        "[b](https://github.com.example.invalid/Shadow-230/vtherm-zone-boiler-demand/blob/main/x.md)",
     )
     assert check_links(root) == []
 

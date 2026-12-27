@@ -30,7 +30,7 @@ from . import dashboard, history, websocket_api
 
 _LOGGER = logging.getLogger(__name__)
 
-MODULE: Final = "vtherm-fine-grained-demand-cards.js"
+MODULE: Final = "vtherm-zone-boiler-demand-cards.js"
 """The cards' module, built beside the dashboard's in ``dashboard.FRONTEND_DIR``."""
 
 

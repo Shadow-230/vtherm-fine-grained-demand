@@ -1,8 +1,8 @@
 {
-  "name": "vtherm-fine-grained-demand-frontend",
+  "name": "vtherm-zone-boiler-demand-frontend",
   "private": true,
   "version": "0.0.0",
-  "description": "The VTherm Dashboard widgets of VTherm Fine-Grained Demand",
+  "description": "The VTherm Dashboard widgets of Zone Boiler Demand for Versatile Thermostat",
   "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {

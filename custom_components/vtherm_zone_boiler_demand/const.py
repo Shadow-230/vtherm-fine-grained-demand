@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Final
 
-DOMAIN: Final = "vtherm_fine_grained_demand"
+DOMAIN: Final = "vtherm_zone_boiler_demand"
 """The integration's domain, as in ``manifest.json``."""
 VT_REQUIRED: Final = "13.1.0"
 """The oldest Versatile Thermostat that can ask a plugin about the boiler. For the texts and the log

@@ -18,7 +18,7 @@ import { HOUSE_TAG, HouseWidget, ZONE_TAG, ZoneWidget } from "./widgets";
 import { ZONES_TAG, ZonesTile } from "./zones_tile";
 
 /** The plugin's identifier in the dashboard: the one it registers in Python (`PLUGIN_ID`). */
-export const PLUGIN_ID = "vtherm_fine_grained_demand";
+export const PLUGIN_ID = "vtherm_zone_boiler_demand";
 
 export const HOUSE_ID = `${PLUGIN_ID}.widget.house`;
 export const ZONE_ID = `${PLUGIN_ID}.widget.zone`;
@@ -63,7 +63,7 @@ export const definition = {
         placement: { replace: VT_THERMOSTAT_ID },
       },
     ],
-    // The plugin's own tab, "Fine-Grained Demand", with its pages "Overview" and "Settings" (`tab.ts`).
+    // The plugin's own tab, "Zone Boiler Demand", with its pages "Overview" and "Settings" (`tab.ts`).
     ...tabContributions,
   },
 } satisfies UiPluginDefinition;

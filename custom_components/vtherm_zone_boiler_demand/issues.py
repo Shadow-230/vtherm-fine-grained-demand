@@ -58,7 +58,7 @@ if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
 
-    from .runtime import ControlView, FgdRuntime, Snapshot, ZoneView
+    from .runtime import ControlView, Snapshot, ZbdRuntime, ZoneView
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -518,7 +518,7 @@ def conditions(
 class IssueWatcher:
     """Raises and clears the entry's repairs after each of the runtime's evaluations."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, runtime: FgdRuntime) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, runtime: ZbdRuntime) -> None:
         self._hass = hass
         self._entry = entry
         self._runtime = runtime

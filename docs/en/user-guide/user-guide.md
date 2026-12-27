@@ -1,13 +1,13 @@
 [Polska wersja](../../pl/user-guide/user-guide.md)
 
-# VTherm Fine-Grained Demand — user guide
+# Zone Boiler Demand for Versatile Thermostat — user guide
 
 Status: current.
 
 > **Once set up, the plugin decides about the boiler, and Versatile Thermostat sends the
 > commands.** What it needs is in the [prerequisites](#1-prerequisites).
 
-VTherm Fine-Grained Demand is a plugin (not part of VT and not made by its authors) for
+Zone Boiler Demand for Versatile Thermostat is a plugin (not part of VT and not made by its authors) for
 [Versatile Thermostat][vt] (VT), a Home Assistant integration that runs the rooms of a house. It
 watches the house zone by zone and decides when the boiler should heat. It does not control rooms,
 valves or the boiler's water.
@@ -78,7 +78,7 @@ Repairs ([7](#7-repairs)).
 ## 2. Installation
 
 The plugin is installed from its releases, listed on the
-[releases page](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases). It needs Home Assistant 2026.11.0 or newer and
+[releases page](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases). It needs Home Assistant 2026.11.0 or newer and
 Versatile Thermostat with its central boiler configured.
 
 Pick a release, not the branch `main`. The branch has no zip file.
@@ -89,16 +89,16 @@ language they may read differently.
 **Through the Marketplace**
 
 1. Settings → **Marketplace** → **Add from link** (upper right), enter
-   `Shadow-230/vtherm-fine-grained-demand` and select **Add**. A repository added from its link
+   `Shadow-230/vtherm-zone-boiler-demand` and select **Add**. A repository added from its link
    needs the GitHub connection; Home Assistant asks for it the first time.
-2. Open **VTherm Fine-Grained Demand** and install it: it offers the newest release. Betas and
+2. Open **Zone Boiler Demand for Versatile Thermostat** and install it: it offers the newest release. Betas and
    release candidates are offered only once you choose **Include pre-releases** in the menu on the
    plugin's page. While only a beta is out, do this first: without it the installation stops with
    an error.
 3. Restart Home Assistant.
 
-**By hand:** download `vtherm_fine_grained_demand.zip` from a release. Unpack it into
-`custom_components/vtherm_fine_grained_demand/` in your Home Assistant configuration folder, then
+**By hand:** download `vtherm_zone_boiler_demand.zip` from a release. Unpack it into
+`custom_components/vtherm_zone_boiler_demand/` in your Home Assistant configuration folder, then
 restart Home Assistant. Updates are then up to you.
 
 Only one entry of the plugin can exist: it serves the whole house. After the restart, follow the
@@ -336,7 +336,7 @@ the page "Overview" only show; the page "Settings" changes the plugin's settings
 **On each thermostat** one tile says whether this zone asks for heat, and why: how hard it heats, how
 far it is below its setpoint, and from where it asks.
 
-**The tab "Fine-Grained Demand"** has two pages. "Overview" shows:
+**The tab "Zone Boiler Demand"** has two pages. "Overview" shows:
 
 - **Now**: the answer and why.
 - **Votes of the zones**: a gauge with the point where the boiler starts.
@@ -365,31 +365,31 @@ VTherm Dashboard. They only show, and every user may see them.
 
 | Card | What it shows | Its settings |
 |---|---|---|
-| Fine-Grained Demand: boiler | whether the plugin asks for heat and why, the gauge of the votes, the names of the zones that count, the plugin's open repairs | title |
-| Fine-Grained Demand: chart | the votes, each zone and the plugin's call to the boiler, as on the page "Overview" | title; "Hours shown when the card opens": 1, 6 (the default) or 24 |
-| Fine-Grained Demand: zones | whether each zone asks and why, its temperature and its setpoint | title; "Hide zones that are off", off by default |
+| Zone Boiler Demand: boiler | whether the plugin asks for heat and why, the gauge of the votes, the names of the zones that count, the plugin's open repairs | title |
+| Zone Boiler Demand: chart | the votes, each zone and the plugin's call to the boiler, as on the page "Overview" | title; "Hours shown when the card opens": 1, 6 (the default) or 24 |
+| Zone Boiler Demand: zones | whether each zone asks and why, its temperature and its setpoint | title; "Hide zones that are off", off by default |
 
 **To add one:**
 
 1. After you install or update the plugin, refresh the page in the browser once.
-2. Open your dashboard for editing and add a card. Search the list for "Fine-Grained Demand".
+2. Open your dashboard for editing and add a card. Search the list for "Zone Boiler Demand".
 3. Set it in the visual editor. An empty title means the card's own title. On the chart you can still
    change the hours at any time.
 
 In YAML the settings are `title`, `hours` and `hide_off`:
 
 ```yaml
-type: custom:vtherm-fine-grained-demand-chart-card
+type: custom:vtherm-zone-boiler-demand-chart-card
 title: The boiler today
 hours: 24
 ```
 
 ```yaml
-type: custom:vtherm-fine-grained-demand-zones-card
+type: custom:vtherm-zone-boiler-demand-zones-card
 hide_off: true
 ```
 
-The boiler's card is `custom:vtherm-fine-grained-demand-boiler-card`.
+The boiler's card is `custom:vtherm-zone-boiler-demand-boiler-card`.
 
 - With "Hide zones that are off" and every zone off, the card says "No zone is on".
 - The boiler's card links its repairs to Repairs for administrators only.
@@ -583,7 +583,7 @@ request sensors are unknown with every attribute empty. The switches stay availa
 The ids below are what Home Assistant would generate from the English names for a plugin entry
 and a zone called "Zone A". Check the ids in your own Home Assistant.
 
-**Heat call** (`binary_sensor.vtherm_fine_grained_demand_heat_call`). The plugin's answer to VT:
+**Heat call** (`binary_sensor.zone_boiler_demand_heat_call`). The plugin's answer to VT:
 "Heat" or "No heat". It shows unknown when the plugin has no answer it can trust, and VT's
 thresholds decide then. It is what VT gets when it asks, not a signal for your automations to switch
 the boiler by. While "Control" says that VT cannot ask the plugin, or that another plugin decides, it
@@ -604,7 +604,7 @@ shows only what the plugin would answer. The attributes say why:
   open", "Zones asking that may not call alone now", "Zones not readable" and "Zones counted".
 
 **Agreement with Versatile Thermostat's rule**
-(`sensor.vtherm_fine_grained_demand_agreement_with_versatile_thermostat_s_rule`). The plugin's
+(`sensor.zone_boiler_demand_agreement_with_versatile_thermostat_s_rule`). The plugin's
 answer beside what VT's thresholds say, compared only where VT asks: "Agree", "VT's rule says
 heat, the plugin does not", "The plugin says heat, VT's rule does not" or "Not compared". The
 attribute "Since" says since when.
@@ -627,7 +627,7 @@ since". How to read them:
 - A restart of Home Assistant or of the plugin keeps the totals. A crash or a power cut may lose
   the last 10 minutes of them. VT's activation delay is not counted.
 
-**One request sensor per zone** (`sensor.vtherm_fine_grained_demand_zone_a_request`), named "Zone A
+**One request sensor per zone** (`sensor.zone_boiler_demand_zone_a_request`), named "Zone A
 request". Its state is "None", "Partial" (half a vote), "Full" (one vote) or "Skipped (off or window open)". It is
 unknown while the zone cannot be read. A zone gets its request sensor when VT's central boiler
 starts counting it. When VT stops counting the zone, its sensor goes away, and it returns, with
@@ -640,11 +640,11 @@ may not call the boiler alone now…"), "Held back by", "Problem", "May start th
 zone sensors are diagnostic entities. A zone renamed in VT keeps its sensor's name until the
 plugin reloads; the entity can also be renamed by hand.
 
-**One switch per zone** (`switch.vtherm_fine_grained_demand_zone_a_may_call_the_boiler`), named
+**One switch per zone** (`switch.zone_boiler_demand_zone_a_may_call_the_boiler`), named
 "Zone A may call the boiler". It is described in [4.2](#42-the-switch-for-each-zone). It is a
 configuration entity, on by default.
 
-**Heat unavailable** (`binary_sensor.vtherm_fine_grained_demand_heat_unavailable`). Whether the radiators
+**Heat unavailable** (`binary_sensor.zone_boiler_demand_heat_unavailable`). Whether the radiators
 get no heat from the boiler. "No heat from the boiler" is the sensor's "on", "Heat available" its "off".
 The plugin's own decision does not depend on it.
 
@@ -929,7 +929,7 @@ automation:
     actions:
       - action: switch.turn_on
         target:
-          entity_id: switch.vtherm_fine_grained_demand_zone_a_may_call_the_boiler
+          entity_id: switch.zone_boiler_demand_zone_a_may_call_the_boiler
   - alias: Zone A may not call the boiler when guests are away
     triggers:
       - trigger: state
@@ -938,7 +938,7 @@ automation:
     actions:
       - action: switch.turn_off
         target:
-          entity_id: switch.vtherm_fine_grained_demand_zone_a_may_call_the_boiler
+          entity_id: switch.zone_boiler_demand_zone_a_may_call_the_boiler
 ```
 
 To hand over from Zone A to Zone B, call both services one right after the other in one script
@@ -958,8 +958,8 @@ days_to_show: 14
 stat_types:
   - change
 entities:
-  - sensor.vtherm_fine_grained_demand_vt_s_rule_said_heat_the_plugin_did_not
-  - sensor.vtherm_fine_grained_demand_the_plugin_said_heat_vt_s_rule_did_not
+  - sensor.zone_boiler_demand_vt_s_rule_said_heat_the_plugin_did_not
+  - sensor.zone_boiler_demand_the_plugin_said_heat_vt_s_rule_did_not
 ```
 
 <a id="troubleshooting"></a>
@@ -992,7 +992,7 @@ entities:
   ```yaml
   logger:
     logs:
-      custom_components.vtherm_fine_grained_demand: debug
+      custom_components.vtherm_zone_boiler_demand: debug
   ```
 
 ### 14.1 Diagnostics

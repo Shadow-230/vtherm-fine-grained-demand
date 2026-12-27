@@ -6,8 +6,8 @@
 // The harness hands each message of the two commands to `settingsCommand` with the `state` of the page
 // load (`newSettingsState`), and keeps the whole message (see `settings.mjs`, "What the harness must do").
 
-export const SETTINGS_COMMAND = "vtherm_fine_grained_demand/settings";
-export const SETTINGS_SAVE_COMMAND = "vtherm_fine_grained_demand/settings/save";
+export const SETTINGS_COMMAND = "vtherm_zone_boiler_demand/settings";
+export const SETTINGS_SAVE_COMMAND = "vtherm_zone_boiler_demand/settings/save";
 
 /** The cases the browser runs (`?settings=<name>` of the harness page). */
 export const SETTINGS_CASE_NAMES = ["plain", "unauthorized", "not_running", "changed"];

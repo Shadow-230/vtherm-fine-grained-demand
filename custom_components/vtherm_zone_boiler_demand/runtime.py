@@ -402,7 +402,7 @@ def _outcome_of(heat: bool | None) -> Outcome:
     return Outcome.HEAT if heat else Outcome.IDLE
 
 
-class FgdRuntime:
+class ZbdRuntime:
     """The plugin's loop for one entry, and its answer to VT."""
 
     def __init__(

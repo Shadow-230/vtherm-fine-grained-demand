@@ -7,10 +7,10 @@ import type { PlacedEntry } from "@vtherm/dashboard-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ADD_ONS_PAGES, ADD_ONS_TAB, NEIGHBOUR, VT_BOILER, VT_POWER, VT_SUMMARY, VT_THERMOSTAT, hostWithNatives } from "./dashboard-host";
 
-const HOUSE = "vtherm_fine_grained_demand.widget.house";
-const ZONE = "vtherm_fine_grained_demand.widget.zone";
-const ZONES = "vtherm_fine_grained_demand.widget.zones";
-const REMOVE = "vtherm_fine_grained_demand.remove.boiler_power";
+const HOUSE = "vtherm_zone_boiler_demand.widget.house";
+const ZONE = "vtherm_zone_boiler_demand.widget.zone";
+const ZONES = "vtherm_zone_boiler_demand.widget.zones";
+const REMOVE = "vtherm_zone_boiler_demand.remove.boiler_power";
 
 let host: FakeHost | undefined;
 
@@ -33,25 +33,25 @@ const ids = (entries: readonly PlacedEntry[]) => entries.map((entry) => entry.id
 describe("the module registers itself", () => {
   it("under the identifier the plugin registers in Python, without a refusal", async () => {
     const { host: fake, module } = await loaded();
-    expect(module.definition.id).toBe("vtherm_fine_grained_demand");
-    expect(module.PLUGIN_ID).toBe("vtherm_fine_grained_demand");
+    expect(module.definition.id).toBe("vtherm_zone_boiler_demand");
+    expect(module.PLUGIN_ID).toBe("vtherm_zone_boiler_demand");
     expect(ids(fake.resolved("global_widget"))).toContain(HOUSE);
     expect(ids(fake.resolved("thermostat_widget"))).toContain(ZONE);
   });
 
   it("defines all three elements, once, however often the module is imported", async () => {
     await loaded();
-    expect(customElements.get("vtherm-fine-grained-demand-house")).toBeDefined();
-    expect(customElements.get("vtherm-fine-grained-demand-zone")).toBeDefined();
-    expect(customElements.get("vtherm-fine-grained-demand-zones")).toBeDefined();
-    const house = customElements.get("vtherm-fine-grained-demand-house");
-    const zones = customElements.get("vtherm-fine-grained-demand-zones");
+    expect(customElements.get("vtherm-zone-boiler-demand-house")).toBeDefined();
+    expect(customElements.get("vtherm-zone-boiler-demand-zone")).toBeDefined();
+    expect(customElements.get("vtherm-zone-boiler-demand-zones")).toBeDefined();
+    const house = customElements.get("vtherm-zone-boiler-demand-house");
+    const zones = customElements.get("vtherm-zone-boiler-demand-zones");
     vi.resetModules();
     host?.uninstall();
     host = hostWithNatives();
     await expect(import("../src/dashboard")).resolves.toBeDefined();
-    expect(customElements.get("vtherm-fine-grained-demand-house")).toBe(house);
-    expect(customElements.get("vtherm-fine-grained-demand-zones")).toBe(zones);
+    expect(customElements.get("vtherm-zone-boiler-demand-house")).toBe(house);
+    expect(customElements.get("vtherm-zone-boiler-demand-zones")).toBe(zones);
   });
 
   it("each contribution names an element that is defined", async () => {
@@ -72,7 +72,7 @@ describe("the widgets' places", () => {
     expect(shown).not.toContain(VT_POWER);
     const house = fake.resolved("global_widget").find((entry) => entry.id === HOUSE);
     expect(house?.size).toEqual({ columns: "full", rows: 1 });
-    expect(house?.contribution).toMatchObject({ component: "vtherm-fine-grained-demand-house" });
+    expect(house?.contribution).toMatchObject({ component: "vtherm-zone-boiler-demand-house" });
   });
 
   it("the zone takes the place of Versatile Thermostat's tile of the thermostat, one column, two rows", async () => {
@@ -82,7 +82,7 @@ describe("the widgets' places", () => {
     expect(shown).not.toContain(VT_THERMOSTAT);
     const zone = fake.resolved("thermostat_widget").find((entry) => entry.id === ZONE);
     expect(zone?.size).toEqual({ columns: 1, rows: 2 });
-    expect(zone?.contribution).toMatchObject({ component: "vtherm-fine-grained-demand-zone" });
+    expect(zone?.contribution).toMatchObject({ component: "vtherm-zone-boiler-demand-zone" });
   });
 
   it("the zones tile takes the place of the dashboard's \"Thermostats\" summary, one column, two rows", async () => {
@@ -92,7 +92,7 @@ describe("the widgets' places", () => {
     expect(shown).not.toContain(VT_SUMMARY);
     const tile = fake.resolved("global_widget").find((entry) => entry.id === ZONES);
     expect(tile?.size).toEqual({ columns: 1, rows: 2 });
-    expect(tile?.contribution).toMatchObject({ component: "vtherm-fine-grained-demand-zones" });
+    expect(tile?.contribution).toMatchObject({ component: "vtherm-zone-boiler-demand-zones" });
   });
 
   it("the zones tile stands where the summary stood, before the house tile", async () => {
@@ -140,7 +140,7 @@ describe("the widgets' places", () => {
     const { module } = await loaded();
     const entry = module.definition.contributions.global_widget.find((one) => one.id === ZONES);
     expect(module.ZONES_ID).toBe(ZONES);
-    expect(entry).toMatchObject({ component: "vtherm-fine-grained-demand-zones" });
+    expect(entry).toMatchObject({ component: "vtherm-zone-boiler-demand-zones" });
   });
 
   it("leaves on_missing at its default and hides nothing itself", async () => {
@@ -158,15 +158,15 @@ describe("the widgets' places", () => {
   });
 });
 
-const TAB = "vtherm_fine_grained_demand.tab";
-const PAGE = "vtherm_fine_grained_demand.tab.overview";
-const SETTINGS = "vtherm_fine_grained_demand.tab.settings";
-const OVERVIEW_TAG = "vtherm-fine-grained-demand-overview";
-const SETTINGS_TAG = "vtherm-fine-grained-demand-settings";
-const CHART_TAG = "vtherm-fine-grained-demand-chart";
+const TAB = "vtherm_zone_boiler_demand.tab";
+const PAGE = "vtherm_zone_boiler_demand.tab.overview";
+const SETTINGS = "vtherm_zone_boiler_demand.tab.settings";
+const OVERVIEW_TAG = "vtherm-zone-boiler-demand-overview";
+const SETTINGS_TAG = "vtherm-zone-boiler-demand-settings";
+const CHART_TAG = "vtherm-zone-boiler-demand-chart";
 
 describe("the plugin's own tab", () => {
-  it("one tab, \"Fine-Grained Demand\", with two pages, \"Overview\" and \"Settings\", in the places the plan names", async () => {
+  it("one tab, \"Zone Boiler Demand\", with two pages, \"Overview\" and \"Settings\", in the places the plan names", async () => {
     const { module } = await loaded();
     const { top_tab: tabs, tab_page: pages } = module.definition.contributions;
     expect(tabs.map((entry) => entry.id)).toEqual([TAB]);
@@ -179,7 +179,7 @@ describe("the plugin's own tab", () => {
   it("the ids start with the plugin's and a dot, and are not those of the tiles", async () => {
     const { module } = await loaded();
     for (const entry of [...module.definition.contributions.top_tab, ...module.definition.contributions.tab_page]) {
-      expect(entry.id.startsWith("vtherm_fine_grained_demand.")).toBe(true);
+      expect(entry.id.startsWith("vtherm_zone_boiler_demand.")).toBe(true);
     }
     expect(TAB).not.toBe(PAGE);
   });
@@ -269,9 +269,9 @@ describe("the plugin's own tab", () => {
   it("the titles are in both languages, in the plugin's own words", async () => {
     const { module } = await loaded();
     const translations = module.definition.translations;
-    expect(translations.english["dashboard.tab.title"]).toBe("Fine-Grained Demand");
+    expect(translations.english["dashboard.tab.title"]).toBe("Zone Boiler Demand");
     expect(translations.english["dashboard.tab.overview"]).toBe("Overview");
-    expect(translations.resolve("pl", "dashboard.tab.title")).toBe("Fine-Grained Demand");
+    expect(translations.resolve("pl", "dashboard.tab.title")).toBe("Zone Boiler Demand");
     expect(translations.resolve("pl", "dashboard.tab.overview")).toBe("Podgląd");
   });
 });
@@ -308,7 +308,7 @@ describe("with another plugin installed too", () => {
     const { host: fake } = await loaded(["vtherm_neighbour"]);
     fake.registerPlugin(NEIGHBOUR);
     expect(fake.issues().filter((issue) => issue.level === "error")).toEqual([]);
-    expect(fake.issues().filter((issue) => issue.pluginId === "vtherm_fine_grained_demand" && issue.code === "target_missing")).toEqual([]);
+    expect(fake.issues().filter((issue) => issue.pluginId === "vtherm_zone_boiler_demand" && issue.code === "target_missing")).toEqual([]);
   });
 });
 
@@ -447,10 +447,10 @@ describe("the translations", () => {
 
   it("every key a contribution names is in the catalog", async () => {
     const { module } = await loaded();
-    expect(module.definition.translations.english["dashboard.house.title"]).toBe("Fine-Grained Demand: what the zones ask");
-    expect(module.definition.translations.english["dashboard.zone.title"]).toBe("Fine-Grained Demand: does this zone ask for heat?");
-    expect(module.definition.translations.resolve("pl", "dashboard.house.title")).toBe("Fine-Grained Demand: o co proszą strefy");
-    expect(module.definition.translations.resolve("pl", "dashboard.zone.title")).toBe("Fine-Grained Demand: czy ta strefa prosi o ciepło?");
+    expect(module.definition.translations.english["dashboard.house.title"]).toBe("Zone Boiler Demand: what the zones ask");
+    expect(module.definition.translations.english["dashboard.zone.title"]).toBe("Zone Boiler Demand: does this zone ask for heat?");
+    expect(module.definition.translations.resolve("pl", "dashboard.house.title")).toBe("Zone Boiler Demand: o co proszą strefy");
+    expect(module.definition.translations.resolve("pl", "dashboard.zone.title")).toBe("Zone Boiler Demand: czy ta strefa prosi o ciepło?");
     expect(module.definition.translations.english["dashboard.tile.title"]).toBe("Zones");
     expect(module.definition.translations.resolve("pl", "dashboard.tile.title")).toBe("Strefy");
   });

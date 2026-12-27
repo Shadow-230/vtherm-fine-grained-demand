@@ -15,7 +15,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from custom_components.vtherm_fine_grained_demand.core.params import HouseParams, ZoneParams
+from custom_components.vtherm_zone_boiler_demand.core.params import HouseParams, ZoneParams
 
 from .model import Device, House, Zone
 
@@ -44,7 +44,7 @@ WITHIN_K = 0.1
 """A zone within this of its setpoint counts as held (the demand windows)."""
 J_PER_KWH = 3.6e6
 
-Source = Literal["fgd", "vt"]
+Source = Literal["zbd", "vt"]
 Flags = Mapping[str, tuple[tuple[str, float], ...]]
 
 
@@ -96,7 +96,7 @@ class Trace:
     names: tuple[str, ...]
     t_s: array[float] = field(default_factory=lambda: array("d"))
     called: array[int] = field(default_factory=lambda: array("b"))
-    fgd: array[int] = field(default_factory=lambda: array("b"))
+    zbd: array[int] = field(default_factory=lambda: array("b"))
     burner_w: array[float] = field(default_factory=lambda: array("d"))
     outdoor_c: array[float] = field(default_factory=lambda: array("d"))
     started: array[int] = field(default_factory=lambda: array("b"))
@@ -121,7 +121,7 @@ class Trace:
     def append(self, step: StepRecord) -> None:
         self.t_s.append(step.t_s)
         self.called.append(1 if step.called else 0)
-        self.fgd.append(1 if step.source == "fgd" else 0)
+        self.zbd.append(1 if step.source == "zbd" else 0)
         self.burner_w.append(step.burner_w)
         self.outdoor_c.append(step.outdoor_c)
         self.started.append(1 if step.started else 0)
@@ -144,7 +144,7 @@ class Trace:
             yield StepRecord(
                 self.t_s[i],
                 bool(self.called[i]),
-                "fgd" if self.fgd[i] else "vt",
+                "zbd" if self.zbd[i] else "vt",
                 {n: bool(self.asked[n][i]) for n in self.names},
                 {n: self.true_c[n][i] for n in self.names},
                 {
@@ -193,15 +193,15 @@ class RunMetrics:
     tpi_vt: bool
     seed: int
     zones: tuple[ZoneMetrics, ...]
-    needless_fgd_s: float
+    needless_zbd_s: float
     needless_defer_s: float
     warm_call_s: float
-    bypass_fire_fgd_s: float
+    bypass_fire_zbd_s: float
     bypass_fire_defer_s: float
-    call_unopen_fgd_s: float
+    call_unopen_zbd_s: float
     call_unopen_defer_s: float
     call_starts: int
-    short_spells_fgd: int
+    short_spells_zbd: int
     short_spells_defer: int
     gas_kwh: float
     starts: int
@@ -211,9 +211,9 @@ class RunMetrics:
     group_only_s: float
     defer_s: Mapping[str, float]
     flags: Flags
-    warm_starts_fgd: int = 0
+    warm_starts_zbd: int = 0
     """The plugin's own call starts while every open zone was at or above its setpoint."""
-    solo_unopen_fgd_s: float = 0.0
+    solo_unopen_zbd_s: float = 0.0
     """The plugin's own call on while one zone of weight over 1 asked alone and was shut."""
     lowflow_fire_s: float = 0.0
     """The burner firing while the heat the emitters actually give (their summed output) is under
@@ -228,7 +228,7 @@ class _Spells:
 
     def __init__(self, limit: float) -> None:
         self.limit = limit
-        self.short: dict[str, int] = {"fgd": 0, "vt": 0}
+        self.short: dict[str, int] = {"zbd": 0, "vt": 0}
         self.value: bool | None = None
         self.start: float | None = None
         self.source: str = "vt"
@@ -316,9 +316,9 @@ class Accumulator:
         self._burn_start: float | None = None
         self._burns: list[float] = []
         self._span_s = 0.0
-        self._needless = {"fgd": 0.0, "vt": 0.0}
-        self._bypass = {"fgd": 0.0, "vt": 0.0}
-        self._unopen = {"fgd": 0.0, "vt": 0.0}
+        self._needless = {"zbd": 0.0, "vt": 0.0}
+        self._bypass = {"zbd": 0.0, "vt": 0.0}
+        self._unopen = {"zbd": 0.0, "vt": 0.0}
         self._warm_call = 0.0
         self._call_starts = 0
         self._starts = 0
@@ -361,15 +361,15 @@ class Accumulator:
             False,
             0,
             zones,
-            self._needless["fgd"],
+            self._needless["zbd"],
             self._needless["vt"],
             self._warm_call,
-            self._bypass["fgd"],
+            self._bypass["zbd"],
             self._bypass["vt"],
-            self._unopen["fgd"],
+            self._unopen["zbd"],
             self._unopen["vt"],
             self._call_starts,
-            self._call_spells.short["fgd"],
+            self._call_spells.short["zbd"],
             self._call_spells.short["vt"],
             gas / J_PER_KWH,
             self._starts,
@@ -491,7 +491,7 @@ class Accumulator:
                 self._warm_call += dt
             if none_open:
                 self._unopen[source] += dt
-            if source == "fgd":
+            if source == "zbd":
                 self._group_and_solo(rec, dt)
         if burning and none_open:
             self._bypass[source] += dt
@@ -499,7 +499,7 @@ class Accumulator:
             self._lowflow += dt
         if (
             started_call
-            and source == "fgd"
+            and source == "zbd"
             and not none_open
             and all(not exceeds(shortfalls[zone], 0.0) for zone in rec.open_zones)
         ):

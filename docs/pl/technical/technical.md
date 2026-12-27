@@ -1,6 +1,6 @@
 [English version](../../en/technical/technical.md)
 
-# VTherm Fine-Grained Demand — dokumentacja techniczna
+# Zone Boiler Demand for Versatile Thermostat — dokumentacja techniczna
 
 Status: aktualny.
 
@@ -25,7 +25,7 @@ przewodnik ([12](../user-guide/user-guide.md#12-opcje-i-ryzyko)).
 
 ## 1. Przegląd
 
-Integracja (domena `vtherm_fine_grained_demand`) jest wtyczką VT. Polecenia do kotła wysyła kocioł
+Integracja (domena `vtherm_zone_boiler_demand`) jest wtyczką VT. Polecenia do kotła wysyła kocioł
 centralny VT; wtyczka odpowiada na jego pytanie, czy grzać. Czyta termostaty, które liczy kocioł
 centralny VT (strefy), ocenia każdy z nich, składa je w jedną decyzję dla domu i trzyma tę decyzję
 gotową dla VT.
@@ -63,7 +63,7 @@ Całość trzyma się na pięciu zasadach:
 ## 2. Struktura repozytorium
 
 ```text
-custom_components/vtherm_fine_grained_demand/   integracja (strona HA)
+custom_components/vtherm_zone_boiler_demand/   integracja (strona HA)
 ├── core/                                        czysta logika, bez importów HA
 ├── translations/                                en.json (źródło) i pl.json
 └── frontend/                                    zbudowane moduły (dashboard, karty) i ich licencje
@@ -152,7 +152,7 @@ strefy (`ZoneShare`), a teksty na ekranie powstają tylko z tych kodów.
 
 ### Pętla (`runtime.py`)
 
-`FgdRuntime` trzyma stany stref i domu, ocenia, przechowuje ostatni wynik (`Snapshot`), daje
+`ZbdRuntime` trzyma stany stref i domu, ocenia, przechowuje ostatni wynik (`Snapshot`), daje
 polecenie VT i powiadamia słuchaczy. `ControlView` mówi jednym słowem, czy VT idzie za wtyczką:
 `active`, `waiting`, `unsupported`, `taken` albo `not_configured`. Jedną ocenę krok po kroku
 opisuje [rozdział 4](#4-jedna-ocena).
@@ -202,10 +202,10 @@ wpisy w rejestrze zostają, więc wracają te same encje.
 
 | Polecenie | Kto może pytać | Co daje |
 |---|---|---|
-| `vtherm_fine_grained_demand/dashboard` | każdy zalogowany użytkownik | to, co teraz pokazują encje i naprawy, z temperaturą i nastawą każdej strefy w jednostce HA |
-| `vtherm_fine_grained_demand/history` | każdy zalogowany użytkownik | ostatnie 24 godziny na wykres |
-| `vtherm_fine_grained_demand/settings` | administratorzy | strony ustawień z tekstami, wartościami i zakresami |
-| `vtherm_fine_grained_demand/settings/save` | administratorzy | zapisuje jedną stronę albo mówi, co jest w niej źle |
+| `vtherm_zone_boiler_demand/dashboard` | każdy zalogowany użytkownik | to, co teraz pokazują encje i naprawy, z temperaturą i nastawą każdej strefy w jednostce HA |
+| `vtherm_zone_boiler_demand/history` | każdy zalogowany użytkownik | ostatnie 24 godziny na wykres |
+| `vtherm_zone_boiler_demand/settings` | administratorzy | strony ustawień z tekstami, wartościami i zakresami |
+| `vtherm_zone_boiler_demand/settings/save` | administratorzy | zapisuje jedną stronę albo mówi, co jest w niej źle |
 
 - Pierwsze trzy tylko czytają i nigdy nie uruchamiają oceny, więc żadna liczba otwartych stron nie
   wpłynie na grzanie.
@@ -214,7 +214,7 @@ wpisy w rejestrze zostają, więc wracają te same encje.
 
 ## 4. Jedna ocena
 
-`FgdRuntime.async_evaluate` działa co 30 sekund. Poza tym rusza wkrótce po zmianie stanu encji
+`ZbdRuntime.async_evaluate` działa co 30 sekund. Poza tym rusza wkrótce po zmianie stanu encji
 climate strefy, po cyklu sterowania VT i gdy termostat pojawia się lub znika, najwyżej raz na 5
 sekund; oraz sekundę po przestawieniu przełącznika strefy, raz dla wszystkich przestawionych w tym
 czasie. Nie czeka na żaden plik ani sieć i nigdy nie zgłasza wyjątku.
@@ -297,8 +297,8 @@ wyłączenie je kasuje, a usunięcie kasuje też zapis 24 godzin.
 | Co | Gdzie | Kiedy zapisywane |
 |---|---|---|
 | Ustawienia, strefy, które same mogą uruchomić kocioł, przełączniki wyłączone | opcje wpisu konfiguracji | przy „Zapisz i zakończ”, przy zapisie w zakładce, przy każdym przełączniku |
-| Sumy obu oznaczeń i porównania z VT | magazyn HA, `vtherm_fine_grained_demand.checks` | najwyżej co 10 minut i przy zatrzymaniu |
-| Ostatnie 24 godziny na wykres | magazyn HA, `vtherm_fine_grained_demand.<wpis>.history` | najwyżej co 10 minut i przy zatrzymaniu |
+| Sumy obu oznaczeń i porównania z VT | magazyn HA, `vtherm_zone_boiler_demand.checks` | najwyżej co 10 minut i przy zatrzymaniu |
+| Ostatnie 24 godziny na wykres | magazyn HA, `vtherm_zone_boiler_demand.<wpis>.history` | najwyżej co 10 minut i przy zatrzymaniu |
 
 - **Opcje** trzymają tylko to, co różni się od wartości domyślnych, w jednostkach rdzenia.
   Ustawienie, którego nikt nie ruszał, idzie za wartością domyślną, gdy aktualizacja ją poprawi.

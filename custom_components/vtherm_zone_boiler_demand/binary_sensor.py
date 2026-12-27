@@ -18,16 +18,16 @@ from typing import TYPE_CHECKING, Any, Final
 from homeassistant.components.binary_sensor import BinarySensorEntity
 
 from .core.house import Outcome
-from .entity import FgdEntity, heat_call_attributes
+from .entity import ZbdEntity, heat_call_attributes
 from .heat import HEAT_KEY
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-    from . import FgdConfigEntry
+    from . import ZbdConfigEntry
     from .heat import HeatWatch
-    from .runtime import FgdRuntime
+    from .runtime import ZbdRuntime
 
 PARALLEL_UPDATES = 0
 
@@ -37,23 +37,23 @@ HEAT_UNAVAILABLE: Final = "heat_unavailable"
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: FgdConfigEntry,
+    entry: ZbdConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """The heat call and "Heat unavailable", one of each per entry; the second only when what it
     shows could be started."""
     runtime = entry.runtime_data
-    entities: list[FgdEntity] = [HeatCallSensor(runtime, entry)]
+    entities: list[ZbdEntity] = [HeatCallSensor(runtime, entry)]
     watch = hass.data.get(HEAT_KEY)
     if watch is not None:
         entities.append(HeatUnavailableSensor(runtime, entry, watch))
     async_add_entities(entities)
 
 
-class HeatCallSensor(FgdEntity, BinarySensorEntity):
+class HeatCallSensor(ZbdEntity, BinarySensorEntity):
     """The plugin's answer: unknown while it does not work and VT's thresholds decide."""
 
-    def __init__(self, runtime: FgdRuntime, entry: FgdConfigEntry) -> None:
+    def __init__(self, runtime: ZbdRuntime, entry: ZbdConfigEntry) -> None:
         super().__init__(runtime, entry, HEAT_CALL)
 
     @property
@@ -81,11 +81,11 @@ class HeatCallSensor(FgdEntity, BinarySensorEntity):
         )
 
 
-class HeatUnavailableSensor(FgdEntity, BinarySensorEntity):
+class HeatUnavailableSensor(ZbdEntity, BinarySensorEntity):
     """On while the radiators get no heat from the boiler. No device class: "problem" would show a
     fault at every rest of the boiler, "heat" and "running" say the opposite."""
 
-    def __init__(self, runtime: FgdRuntime, entry: FgdConfigEntry, watch: HeatWatch) -> None:
+    def __init__(self, runtime: ZbdRuntime, entry: ZbdConfigEntry, watch: HeatWatch) -> None:
         super().__init__(runtime, entry, HEAT_UNAVAILABLE)
         self._watch = watch
 

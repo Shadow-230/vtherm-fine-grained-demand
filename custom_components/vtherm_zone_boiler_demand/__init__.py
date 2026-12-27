@@ -1,4 +1,4 @@
-"""VTherm Fine-Grained Demand: decides when the boiler heats, zone by zone, for Versatile
+"""Zone Boiler Demand for Versatile Thermostat: decides when the boiler heats, zone by zone, for Versatile
 Thermostat.
 
 It reads VT's zones — the thermostats VT's central boiler counts — and computes its answer every
@@ -23,9 +23,9 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
     from .options import Settings
-    from .runtime import FgdRuntime
+    from .runtime import ZbdRuntime
 
-type FgdConfigEntry = ConfigEntry[FgdRuntime]
+type ZbdConfigEntry = ConfigEntry[ZbdRuntime]
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -35,7 +35,7 @@ Assistant import at the package's top)."""
 
 
 def _settings_of(
-    entry: FgdConfigEntry, last: tuple[str, ...] | None = None
+    entry: ZbdConfigEntry, last: tuple[str, ...] | None = None
 ) -> tuple[Settings, tuple[str, ...]]:
     """The settings from the entry's options, and what could not be used. A stored setting the
     plugin cannot use is back at its default, and named in a warning: at a start (``last`` None),
@@ -52,7 +52,7 @@ def _settings_of(
     return settings, problems
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: ZbdConfigEntry) -> bool:
     """Start the loop with the settings from the options, then the entities and the repairs, and
     last let VT ask: registering makes VT decide at once. VT missing is a state the runtime shows,
     not a failure: never "not ready". Should a step before the last fail, the runtime is stopped
@@ -60,10 +60,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
     Saved settings apply while running, nothing is reloaded; they are followed from before the
     entities exist, so a switch turned while the rest is still being set up applies too."""
     from .issues import WATCHER_KEY, IssueWatcher
-    from .runtime import FgdRuntime
+    from .runtime import ZbdRuntime
 
     settings, problems = _settings_of(entry)
-    runtime = FgdRuntime(hass, entry, settings)
+    runtime = ZbdRuntime(hass, entry, settings)
     runtime.settings_problems = problems
     entry.runtime_data = runtime
     try:
@@ -124,7 +124,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
     return True
 
 
-def _start_heat_watch(hass: HomeAssistant, entry: FgdConfigEntry, runtime: FgdRuntime) -> None:
+def _start_heat_watch(hass: HomeAssistant, entry: ZbdConfigEntry, runtime: ZbdRuntime) -> None:
     """Start what the sensor "Heat unavailable" shows, before the platforms (which add the sensor
     when it is there). A failure leaves the plugin without that sensor, and nothing else."""
     try:
@@ -142,7 +142,7 @@ def _start_heat_watch(hass: HomeAssistant, entry: FgdConfigEntry, runtime: FgdRu
         _LOGGER.warning('The sensor "Heat unavailable" could not be set up', exc_info=True)
 
 
-async def _async_apply_options(_hass: HomeAssistant, entry: FgdConfigEntry) -> None:
+async def _async_apply_options(_hass: HomeAssistant, entry: ZbdConfigEntry) -> None:
     """The entry was changed: its settings apply in the running loop, without a reload."""
     runtime = entry.runtime_data
     settings, problems = _settings_of(entry, runtime.settings_problems)
@@ -150,7 +150,7 @@ async def _async_apply_options(_hass: HomeAssistant, entry: FgdConfigEntry) -> N
     runtime.apply_settings(settings)
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: ZbdConfigEntry) -> bool:
     """Remove the entities, then stop the repairs and the loop: VT's thresholds decide at once,
     the timer, the listeners and the registrations with VT end; the totals are saved. The repairs
     stay for the next start to adopt, but a disabled plugin's are deleted (E3-10). Should the
@@ -169,11 +169,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> bool
     return unloaded
 
 
-async def async_remove_entry(hass: HomeAssistant, entry: FgdConfigEntry) -> None:
+async def async_remove_entry(hass: HomeAssistant, entry: ZbdConfigEntry) -> None:
     """The plugin was removed. Home Assistant calls this also when the entities did not unload:
     then the runtime is still there and is taken back from VT, whose thresholds decide at once.
     Then the record of the last 24 hours is deleted. Never raises."""
-    runtime: FgdRuntime | None = getattr(entry, "runtime_data", None)
+    runtime: ZbdRuntime | None = getattr(entry, "runtime_data", None)
     if runtime is not None:
         runtime.stop_decider()
     try:

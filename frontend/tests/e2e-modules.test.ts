@@ -19,7 +19,7 @@ import { NOW } from "./history-support";
 const here = dirname(fileURLToPath(import.meta.url));
 const E2E = resolve(here, "../e2e");
 const ROOT = resolve(here, "../..");
-const BUILT = join(ROOT, "custom_components/vtherm_fine_grained_demand/frontend/vtherm-fine-grained-demand-dashboard.js");
+const BUILT = join(ROOT, "custom_components/vtherm_zone_boiler_demand/frontend/vtherm-zone-boiler-demand-dashboard.js");
 
 // A computed specifier: the modules are plain JavaScript, outside the type check.
 const load = async (file: string): Promise<any> => import(/* @vite-ignore */ join(E2E, file));
@@ -362,7 +362,7 @@ describe("the tab's cases the browser runs", () => {
     const { views, returnViews } = await load("dashboard.mjs");
     const taken = new Set([...views(), ...returnViews()].map((one: { name: string }) => one.name));
     for (const one of all) expect(taken.has(one.name), one.name).toBe(false);
-    expect(tabPath()).toBe("/vtherm/vtherm_fine_grained_demand.tab/vtherm_fine_grained_demand.tab.overview");
+    expect(tabPath()).toBe("/vtherm/vtherm_zone_boiler_demand.tab/vtherm_zone_boiler_demand.tab.overview");
   });
 
   it("the suite's tab and page names are the module's, the page's element is the overview's", async () => {
@@ -372,12 +372,12 @@ describe("the tab's cases the browser runs", () => {
     expect(source).toContain(`const TAB = "${TAB_ID}";`);
     expect(source).toContain(`\${TAB}.${PAGES[0].name}`);
     expect(source).toContain("`${OWN_PREFIX}overview`");
-    expect(OVERVIEW_TAG).toBe("vtherm-fine-grained-demand-overview");
+    expect(OVERVIEW_TAG).toBe("vtherm-zone-boiler-demand-overview");
     expect(source).toContain("`${OWN_PREFIX}chart`");
     // the tab's title is the same in both languages, as the suite assumes
-    expect(catalogs.en?.["dashboard.tab.title"]).toBe("Fine-Grained Demand");
-    expect(catalogs.pl?.["dashboard.tab.title"]).toBe("Fine-Grained Demand");
-    expect(source).toContain('"Fine-Grained Demand"');
+    expect(catalogs.en?.["dashboard.tab.title"]).toBe("Zone Boiler Demand");
+    expect(catalogs.pl?.["dashboard.tab.title"]).toBe("Zone Boiler Demand");
+    expect(source).toContain('"Zone Boiler Demand"');
   });
 
   it("the harness answers the history command from the case, refuses it where the case does, and leaves it unknown where a case has no record", () => {
@@ -440,7 +440,7 @@ describe("the layout checks on a page with no widget, run in the page's own term
     const before = seen.document;
     seen.document = fake;
     try {
-      expect(layoutProblems({ prefix: "vtherm-fine-grained-demand-", inset: 8, expect: null })).toEqual([
+      expect(layoutProblems({ prefix: "vtherm-zone-boiler-demand-", inset: 8, expect: null })).toEqual([
         "no widget of the plugin on the page",
       ]);
     } finally {
@@ -455,10 +455,10 @@ describe("what the server reads from the plugin's Python", () => {
   it("the declaration: id, served folder, module, range of the dashboard", async () => {
     const { constant, listOption, PLUGIN } = await load("server.mjs");
     const dashboard = join(PLUGIN, "dashboard.py");
-    expect(existsSync(dashboard), "custom_components/vtherm_fine_grained_demand/dashboard.py").toBe(true);
+    expect(existsSync(dashboard), "custom_components/vtherm_zone_boiler_demand/dashboard.py").toBe(true);
     const domain = constant(join(PLUGIN, "const.py"), "DOMAIN");
-    expect(domain).toBe("vtherm_fine_grained_demand");
-    expect(constant(dashboard, "MODULE")).toBe("vtherm-fine-grained-demand-dashboard.js");
+    expect(domain).toBe("vtherm_zone_boiler_demand");
+    expect(constant(dashboard, "MODULE")).toBe("vtherm-zone-boiler-demand-dashboard.js");
     expect(constant(dashboard, "STATIC_URL")).toContain("{DOMAIN}");
     expect(constant(dashboard, "DASHBOARD_VERSIONS")).toMatch(/>=0\.5\.2/);
     // What the plugin requires or loads after is whatever the Python says (the plan: only if the browser
@@ -477,7 +477,7 @@ describe("what the server reads from the plugin's Python", () => {
   it("the cards' module is the second file the plugin's folder serves, under the same address as the first", async () => {
     const { constant, PLUGIN } = await load("server.mjs");
     const { CARDS_MODULE } = await import(/* @vite-ignore */ join(E2E, "harness/cards-cases.js"));
-    expect(CARDS_MODULE).toBe("vtherm-fine-grained-demand-cards.js");
+    expect(CARDS_MODULE).toBe("vtherm-zone-boiler-demand-cards.js");
     expect(CARDS_MODULE).not.toBe(constant(join(PLUGIN, "dashboard.py"), "MODULE"));
   });
 
@@ -487,9 +487,9 @@ describe("what the server reads from the plugin's Python", () => {
     context.skip(!existsSync(join(DASHBOARD_DIR, "native_plugins.py")), "the VTherm Dashboard is not unpacked here");
     const { plugins } = uiPlugins();
     const ours = plugins.at(-1);
-    expect(ours.id).toBe("vtherm_fine_grained_demand");
+    expect(ours.id).toBe("vtherm_zone_boiler_demand");
     expect(ours.source).toBe("installed");
-    expect(ours.js_url).toMatch(/vtherm-fine-grained-demand-dashboard\.js\?v=[0-9a-f]{12}$/);
+    expect(ours.js_url).toMatch(/vtherm-zone-boiler-demand-dashboard\.js\?v=[0-9a-f]{12}$/);
     expect(plugins[0].id).toBe("core");
     expect(plugins.map((one: { id: string }) => one.id)).toContain("core_central_boiler");
   });

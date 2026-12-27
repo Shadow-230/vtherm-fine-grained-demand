@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand.core.persist import (
+from custom_components.vtherm_zone_boiler_demand.core.persist import (
     Hold,
     HoldState,
     hold_errors,
@@ -432,7 +432,7 @@ def test_a_known_condition_equal_to_the_flag_always_ends_the_spell() -> None:
 
 
 def test_the_module_docstring_names_what_it_decides() -> None:
-    from custom_components.vtherm_fine_grained_demand.core import persist
+    from custom_components.vtherm_zone_boiler_demand.core import persist
 
     assert (persist.__doc__ or "").strip()
 
@@ -448,7 +448,7 @@ GAP = 900.0
 
 
 def test_the_gap_is_900_seconds() -> None:
-    from custom_components.vtherm_fine_grained_demand.core import persist
+    from custom_components.vtherm_zone_boiler_demand.core import persist
 
     assert persist.GAP_S == GAP
 

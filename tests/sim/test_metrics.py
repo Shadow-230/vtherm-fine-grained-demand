@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand.core.params import HouseParams, ZoneParams
+from custom_components.vtherm_zone_boiler_demand.core.params import HouseParams, ZoneParams
 from sim.metrics import (
     Accumulator,
     RunMetrics,
@@ -107,7 +107,7 @@ class Series:
         weights = {z.name: z.weight for z in self.house.zones}
         base: dict[str, Any] = {
             "called": False,
-            "source": "fgd",
+            "source": "zbd",
             "open_zones": frozenset(),
             "burner_w": 0.0,
             "started": False,
@@ -378,11 +378,11 @@ def test_a_call_while_one_open_zone_is_clearly_short_is_not_needless(house: Hous
         10, called=True, short={"a": 0.125}, open_zones=frozenset({"a"})
     )
     metrics = quiet(series).result()
-    assert metrics.needless_fgd_s == 0.0
+    assert metrics.needless_zbd_s == 0.0
     assert metrics.needless_defer_s == 0.0
 
 
-@pytest.mark.parametrize("source", ["fgd", "vt"])
+@pytest.mark.parametrize("source", ["zbd", "vt"])
 def test_a_call_while_a_shut_zone_that_is_short_has_demand_is_not_needless(
     house: House, source: str
 ):
@@ -392,11 +392,11 @@ def test_a_call_while_a_shut_zone_that_is_short_has_demand_is_not_needless(
         10, called=True, source=source, short={"a": 0.125}, demand={"a": 0.25}
     )
     metrics = quiet(series).result()
-    assert metrics.needless_fgd_s == 0.0
+    assert metrics.needless_zbd_s == 0.0
     assert metrics.needless_defer_s == 0.0
 
 
-@pytest.mark.parametrize("source", ["fgd", "vt"])
+@pytest.mark.parametrize("source", ["zbd", "vt"])
 def test_the_demand_counts_whatever_the_plugin_asked(house: House, source: str):
     """The plugin's own flags and requests are no part of it: a baseline has none."""
     series = quiet(Series(house)).add(
@@ -409,10 +409,10 @@ def test_the_demand_counts_whatever_the_plugin_asked(house: House, source: str):
         requests={"a": 0.0},
     )
     metrics = quiet(series).result()
-    assert metrics.needless_fgd_s + metrics.needless_defer_s == 0.0
+    assert metrics.needless_zbd_s + metrics.needless_defer_s == 0.0
 
 
-@pytest.mark.parametrize(("source", "own", "other"), [("fgd", 100.0, 0.0), ("vt", 0.0, 100.0)])
+@pytest.mark.parametrize(("source", "own", "other"), [("zbd", 100.0, 0.0), ("vt", 0.0, 100.0)])
 def test_a_call_with_no_zone_open_or_asking_is_needless_for_every_source(
     house: House, source: str, own: float, other: float
 ):
@@ -421,13 +421,13 @@ def test_a_call_with_no_zone_open_or_asking_is_needless_for_every_source(
         10, called=True, source=source, short={"a": 1.0}, demand={"a": 0.0}
     )
     metrics = quiet(series).result()
-    assert metrics.needless_fgd_s == own
+    assert metrics.needless_zbd_s == own
     assert metrics.needless_defer_s == other
 
 
 def test_a_zone_without_a_demand_reading_does_not_need_the_call(house: House):
     series = quiet(Series(house)).add(10, called=True, short={"a": 1.0}, demand={"a": None})
-    assert quiet(series).result().needless_fgd_s == 100.0
+    assert quiet(series).result().needless_zbd_s == 100.0
 
 
 def test_the_need_is_the_short_zones_own_not_another_zones_opening(house: House):
@@ -440,7 +440,7 @@ def test_the_need_is_the_short_zones_own_not_another_zones_opening(house: House)
         open_zones=frozenset({"b"}),
         asked={"b": True},
     )
-    assert quiet(series).result().needless_fgd_s == 100.0
+    assert quiet(series).result().needless_zbd_s == 100.0
 
 
 @pytest.fixture
@@ -460,7 +460,7 @@ def test_a_broken_zone_cold_open_and_asking_does_not_make_a_call_needed(broken_a
         requests={"a": 1.0},
     )
     metrics = quiet(series).result()
-    assert metrics.needless_fgd_s == 100.0
+    assert metrics.needless_zbd_s == 100.0
 
 
 def test_a_healthy_zone_short_and_open_still_makes_the_call_needed_beside_a_broken_one(
@@ -472,7 +472,7 @@ def test_a_healthy_zone_short_and_open_still_makes_the_call_needed_beside_a_brok
         short={"a": 2.0, "b": 0.125},
         open_zones=frozenset({"a", "b"}),
     )
-    assert quiet(series).result().needless_fgd_s == 0.0
+    assert quiet(series).result().needless_zbd_s == 0.0
 
 
 # --- the reset request: a zone at its setpoint that holds a valve wide open (D-28 1, D-33 1) --
@@ -490,7 +490,7 @@ def _phases(
     steps: list[tuple[float | None, bool]],
     *,
     zone: str = "a",
-    source: str = "fgd",
+    source: str = "zbd",
     each: int = 5,
     **fields: Any,
 ) -> RunMetrics:
@@ -503,30 +503,30 @@ def _phases(
 
 
 def _needless_s(metrics: RunMetrics) -> float:
-    return metrics.needless_fgd_s + metrics.needless_defer_s
+    return metrics.needless_zbd_s + metrics.needless_defer_s
 
 
-@pytest.mark.parametrize("source", ["fgd", "vt"])
+@pytest.mark.parametrize("source", ["zbd", "vt"])
 def test_a_zone_at_its_setpoint_with_its_valve_wide_open_needs_the_call(house: House, source: str):
     metrics = _phases(house, [(0.95, True)], source=source)
     assert _needless_s(metrics) == 0.0
 
 
-@pytest.mark.parametrize("source", ["fgd", "vt"])
+@pytest.mark.parametrize("source", ["zbd", "vt"])
 def test_the_request_is_held_while_the_demand_stays_in_the_band(house: House, source: str):
     """0.95 sets it; 0.90, 0.86 and exactly 0.85 do not release it; the call stays needed."""
     steps = [(0.95, True), (0.90, True), (0.86, True), (PLANT_OFF, True)]
     assert _needless_s(_phases(house, steps, source=source)) == 0.0
 
 
-@pytest.mark.parametrize(("source", "own", "other"), [("fgd", 50.0, 0.0), ("vt", 0.0, 50.0)])
+@pytest.mark.parametrize(("source", "own", "other"), [("zbd", 50.0, 0.0), ("vt", 0.0, 50.0)])
 @pytest.mark.parametrize("released_at", [0.8499, 0.84, 0.5, 0.0])
 def test_a_demand_under_85_per_cent_releases_it_and_the_call_is_needless_again(
     house: House, source: str, own: float, other: float, released_at: float
 ):
     steps = [(0.95, True), (0.9, True), (released_at, True)]  # the last phase: 5 records = 50 s
     metrics = _phases(house, steps, source=source)
-    assert metrics.needless_fgd_s == own
+    assert metrics.needless_zbd_s == own
     assert metrics.needless_defer_s == other
 
 
@@ -619,21 +619,21 @@ def test_a_call_while_every_zone_is_barely_short_is_needless(house: House):
     short = {"a": 0.0625, "b": 0.0625, "s": 0.0625}
     series = quiet(Series(house)).add(10, called=True, short=short)
     metrics = quiet(series).result()
-    assert metrics.needless_fgd_s == 100.0
+    assert metrics.needless_zbd_s == 100.0
     assert metrics.needless_defer_s == 0.0
 
 
 def test_a_needless_call_is_split_by_who_decided(house: House):
-    series = quiet(Series(house)).add(10, called=True, source="fgd")
+    series = quiet(Series(house)).add(10, called=True, source="zbd")
     series.add(7, called=True, source="vt")
     metrics = quiet(series).result()
-    assert metrics.needless_fgd_s == 100.0
+    assert metrics.needless_zbd_s == 100.0
     assert metrics.needless_defer_s == 70.0
 
 
 def test_no_call_is_never_needless(house: House):
     metrics = quiet(Series(house)).add(100, called=False).result()
-    assert metrics.needless_fgd_s == 0.0
+    assert metrics.needless_zbd_s == 0.0
     assert metrics.needless_defer_s == 0.0
 
 
@@ -651,20 +651,20 @@ def test_the_warm_call_needs_every_zone_above_setpoint_plus_a_tenth(house: House
 
 
 def test_a_burn_with_no_zone_open_is_a_burn_into_the_bypass_split_by_source(house: House):
-    series = quiet(Series(house)).add(5, called=True, burner_w=7200.0, source="fgd")
+    series = quiet(Series(house)).add(5, called=True, burner_w=7200.0, source="zbd")
     series.add(3, called=True, burner_w=7200.0, source="vt")
     metrics = quiet(series).result()
-    assert metrics.bypass_fire_fgd_s == 50.0
+    assert metrics.bypass_fire_zbd_s == 50.0
     assert metrics.bypass_fire_defer_s == 30.0
-    assert metrics.call_unopen_fgd_s == 50.0
+    assert metrics.call_unopen_zbd_s == 50.0
     assert metrics.call_unopen_defer_s == 30.0
 
 
 def test_with_a_zone_open_neither_counts(house: House):
     series = quiet(Series(house)).add(10, called=True, burner_w=7200.0, open_zones=frozenset({"a"}))
     metrics = quiet(series).result()
-    assert metrics.bypass_fire_fgd_s == metrics.bypass_fire_defer_s == 0.0
-    assert metrics.call_unopen_fgd_s == metrics.call_unopen_defer_s == 0.0
+    assert metrics.bypass_fire_zbd_s == metrics.bypass_fire_defer_s == 0.0
+    assert metrics.call_unopen_zbd_s == metrics.call_unopen_defer_s == 0.0
 
 
 @pytest.mark.parametrize(
@@ -685,7 +685,7 @@ def test_a_burner_firing_into_open_emitters_that_cannot_take_its_minimum_is_low_
     )
     metrics = quiet(series).result()
     assert metrics.lowflow_fire_s == seconds
-    assert metrics.bypass_fire_fgd_s == 0.0  # it is not the bypass: a zone is open
+    assert metrics.bypass_fire_zbd_s == 0.0  # it is not the bypass: a zone is open
 
 
 def test_low_flow_adds_up_what_every_open_emitter_gives(house: House):
@@ -711,7 +711,7 @@ def test_low_flow_is_not_counted_with_the_burner_off(house: House):
 def test_a_burn_with_every_valve_shut_is_the_bypass_and_not_low_flow(house: House):
     series = quiet(Series(house)).add(5, called=True, burner_w=7200.0)
     metrics = quiet(series).result()
-    assert metrics.bypass_fire_fgd_s == 50.0
+    assert metrics.bypass_fire_zbd_s == 50.0
     assert metrics.lowflow_fire_s == 0.0
 
 
@@ -728,15 +728,15 @@ def test_a_burner_still_firing_after_the_call_ends_is_a_bypass_burn_not_an_unope
 ):
     series = quiet(Series(house)).add(4, called=False, burner_w=7200.0)
     metrics = quiet(series).result()
-    assert metrics.bypass_fire_fgd_s == 40.0
-    assert metrics.call_unopen_fgd_s == 0.0
+    assert metrics.bypass_fire_zbd_s == 40.0
+    assert metrics.call_unopen_zbd_s == 0.0
 
 
 def test_a_call_with_the_burner_off_on_its_band_is_an_unopen_call_not_a_burn(house: House):
     series = quiet(Series(house)).add(4, called=True, burner_w=0.0)
     metrics = quiet(series).result()
-    assert metrics.bypass_fire_fgd_s == 0.0
-    assert metrics.call_unopen_fgd_s == 40.0
+    assert metrics.bypass_fire_zbd_s == 0.0
+    assert metrics.call_unopen_zbd_s == 40.0
 
 
 # --- calls, flips, chatter, spells -----------------------------------------------------
@@ -774,12 +774,12 @@ def test_asking_spells_under_a_minute_are_chatter(house: House, spells: list[int
 
 def test_call_spells_under_a_minute_are_counted_by_who_decided(house: House):
     series = Series(house).add(100)
-    series.add(5, called=True, source="fgd").add(100)
-    series.add(6, called=True, source="fgd").add(100)  # a minute: not under it
+    series.add(5, called=True, source="zbd").add(100)
+    series.add(6, called=True, source="zbd").add(100)  # a minute: not under it
     series.add(5, called=True, source="vt").add(100)
     series.add(4, called=True, source="vt").add(100)
     metrics = series.result()
-    assert metrics.short_spells_fgd == 1
+    assert metrics.short_spells_zbd == 1
     assert metrics.short_spells_defer == 2
 
 

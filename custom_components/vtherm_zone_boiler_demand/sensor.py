@@ -27,8 +27,8 @@ from homeassistant.util import dt as dt_util
 
 from .core.compare import Agreement, CompareState
 from .entity import (
-    FgdEntity,
-    FgdZoneEntity,
+    ZbdEntity,
+    ZbdZoneEntity,
     ZoneEntities,
     ZoneRequest,
     iso,
@@ -40,8 +40,8 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-    from . import FgdConfigEntry
-    from .runtime import FgdRuntime, ZoneView
+    from . import ZbdConfigEntry
+    from .runtime import ZbdRuntime, ZoneView
 
 PARALLEL_UPDATES = 0
 
@@ -55,7 +55,7 @@ _SECONDS_PER_MINUTE: Final = 60
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: FgdConfigEntry,
+    entry: ZbdConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """The house's sensors, and one request sensor per zone counted now and later."""
@@ -78,12 +78,12 @@ async def async_setup_entry(
     zones.update()
 
 
-class AgreementSensor(FgdEntity, SensorEntity):
+class AgreementSensor(ZbdEntity, SensorEntity):
     """The plugin's answer beside VT's rule; not compared while the last evaluation failed."""
 
     _attr_device_class = SensorDeviceClass.ENUM
 
-    def __init__(self, runtime: FgdRuntime, entry: FgdConfigEntry) -> None:
+    def __init__(self, runtime: ZbdRuntime, entry: ZbdConfigEntry) -> None:
         super().__init__(runtime, entry, VT_AGREEMENT)
         self._attr_options = [kind.value for kind in Agreement]
 
@@ -119,7 +119,7 @@ def _minutes_of(compare: CompareState, kind: Agreement) -> tuple[float, int]:
     return compare.waiting_s, compare.waiting_spells
 
 
-class MinutesSensor(FgdEntity, SensorEntity):
+class MinutesSensor(ZbdEntity, SensorEntity):
     """The whole minutes of one kind of difference since counting began; a total whose
     ``last_reset`` is that time (E3-21)."""
 
@@ -128,7 +128,7 @@ class MinutesSensor(FgdEntity, SensorEntity):
     _attr_state_class = SensorStateClass.TOTAL
     _attr_suggested_display_precision = 0
 
-    def __init__(self, runtime: FgdRuntime, entry: FgdConfigEntry, kind: Agreement) -> None:
+    def __init__(self, runtime: ZbdRuntime, entry: ZbdConfigEntry, kind: Agreement) -> None:
         super().__init__(runtime, entry, _MINUTES[kind])
         self._kind = kind
 
@@ -159,13 +159,13 @@ class MinutesSensor(FgdEntity, SensorEntity):
         return {"spells": spells, "counted_since": iso(snapshot.compare.counted_since)}
 
 
-class ZoneRequestSensor(FgdZoneEntity, SensorEntity):
+class ZoneRequestSensor(ZbdZoneEntity, SensorEntity):
     """One counted zone's request to the boiler, and why; available while the zone is counted."""
 
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    def __init__(self, runtime: FgdRuntime, entry: FgdConfigEntry, view: ZoneView) -> None:
+    def __init__(self, runtime: ZbdRuntime, entry: ZbdConfigEntry, view: ZoneView) -> None:
         super().__init__(runtime, entry, ZONE_REQUEST, view)
         self._attr_options = [request.value for request in ZoneRequest]
 

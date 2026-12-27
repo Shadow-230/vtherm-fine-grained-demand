@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from custom_components.vtherm_fine_grained_demand.core.house import (
+from custom_components.vtherm_zone_boiler_demand.core.house import (
     Decision,
     HouseInput,
     HouseState,
@@ -18,14 +18,14 @@ from custom_components.vtherm_fine_grained_demand.core.house import (
     call_of,
     decide,
 )
-from custom_components.vtherm_fine_grained_demand.core.never import NeverState, observe_never
-from custom_components.vtherm_fine_grained_demand.core.params import (
+from custom_components.vtherm_zone_boiler_demand.core.never import NeverState, observe_never
+from custom_components.vtherm_zone_boiler_demand.core.params import (
     CheckParams,
     HouseParams,
     ZoneParams,
 )
-from custom_components.vtherm_fine_grained_demand.core.rogue import RogueState, observe
-from custom_components.vtherm_fine_grained_demand.core.zone import (
+from custom_components.vtherm_zone_boiler_demand.core.rogue import RogueState, observe
+from custom_components.vtherm_zone_boiler_demand.core.zone import (
     ZoneInput,
     ZoneResult,
     ZoneState,
@@ -40,7 +40,7 @@ UNKNOWN = ZoneInput(None, None, None, None, None, None, None, None)
 
 
 @dataclass(slots=True)
-class Fgd:
+class Zbd:
     zone_params: dict[str, ZoneParams]
     house_params: HouseParams
     check_params: CheckParams
@@ -53,10 +53,10 @@ class Fgd:
     """What the last evaluation answered; None before the first and while blind."""
 
 
-def new_fgd(house: House, zone: ZoneParams, house_params: HouseParams, check: CheckParams) -> Fgd:
+def new_zbd(house: House, zone: ZoneParams, house_params: HouseParams, check: CheckParams) -> Zbd:
     """The core's states afresh for a house; each zone's parameters are the run's, with the weight
     of the house's zone."""
-    return Fgd(
+    return Zbd(
         {z.name: replace(zone, weight=z.weight) for z in house.zones},
         house_params,
         check,
@@ -83,28 +83,28 @@ def zone_input(view: ZoneView) -> ZoneInput:
     )
 
 
-def fgd_step(fgd: Fgd, views: Sequence[ZoneView], vt_known: bool, t_s: float) -> Decision | None:
+def zbd_step(zbd: Zbd, views: Sequence[ZoneView], vt_known: bool, t_s: float) -> Decision | None:
     """One evaluation at ``t_s``: every zone, the house, the flags' observations. None while VT is
     not known: the plugin is blind and answers nothing, its zones and house stepped as unknown."""
     calls: list[ZoneCall] = []
     for view in views:
         given = zone_input(view) if vt_known else UNKNOWN
-        params = fgd.zone_params[view.name]
-        result = step_zone(fgd.zones[view.name], given, params, t_s)
-        fgd.zones[view.name] = result.state
-        fgd.results[view.name] = result
-        fgd.rogue[view.name] = observe(fgd.rogue[view.name], result, t_s, fgd.check_params)
-        fgd.never[view.name] = observe_never(fgd.never[view.name], given, result, params, t_s)
+        params = zbd.zone_params[view.name]
+        result = step_zone(zbd.zones[view.name], given, params, t_s)
+        zbd.zones[view.name] = result.state
+        zbd.results[view.name] = result
+        zbd.rogue[view.name] = observe(zbd.rogue[view.name], result, t_s, zbd.check_params)
+        zbd.never[view.name] = observe_never(zbd.never[view.name], given, result, params, t_s)
         calls.append(call_of(result, params.weight, view.power_w))
-    decision = decide(fgd.house, HouseInput(calls), fgd.house_params, t_s)
-    fgd.house = decision.state
-    fgd.last = decision if vt_known else None
-    return fgd.last
+    decision = decide(zbd.house, HouseInput(calls), zbd.house_params, t_s)
+    zbd.house = decision.state
+    zbd.last = decision if vt_known else None
+    return zbd.last
 
 
-def restart(fgd: Fgd) -> None:
+def restart(zbd: Zbd) -> None:
     """A restart: the zones' and the house's states afresh; the flags' totals kept (plan C §13)."""
-    fgd.zones = {name: ZoneState() for name in fgd.zones}
-    fgd.house = HouseState()
-    fgd.results = {}
-    fgd.last = None
+    zbd.zones = {name: ZoneState() for name in zbd.zones}
+    zbd.house = HouseState()
+    zbd.results = {}
+    zbd.last = None

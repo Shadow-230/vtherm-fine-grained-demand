@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
     from .options import Settings
-    from .runtime import ControlView, FgdRuntime, Snapshot, ZoneView
+    from .runtime import ControlView, Snapshot, ZbdRuntime, ZoneView
 
 __all__ = [
     "FAILED_REASON",
@@ -47,9 +47,9 @@ __all__ = [
     "NOT_READABLE_REASON",
     "SKIPPED_BLOCKS",
     "UNREADABLE_BLOCKS",
-    "FgdEntity",
-    "FgdZoneEntity",
     "PowerCriterion",
+    "ZbdEntity",
+    "ZbdZoneEntity",
     "ZoneEntities",
     "ZoneRequest",
     "delta",
@@ -67,7 +67,7 @@ FAILED_REASON: Final = "evaluation_failed"
 """The heat call's reason while the last evaluation failed."""
 NOT_READABLE_REASON: Final = "vt_not_readable"
 """The heat call's reason while the plugin is blind: it can read nothing of VT's zones."""
-MANUFACTURER: Final = "VTherm Fine-Grained Demand"
+MANUFACTURER: Final = "Zone Boiler Demand for Versatile Thermostat"
 """The device's manufacturer: the product's proper name, not translated."""
 
 _NOT_OPEN: Final = frozenset({Role.OPENING, Role.CLOSED, Role.OPENING_UNKNOWN})
@@ -252,7 +252,7 @@ def zone_attributes(
     }
 
 
-class FgdEntity(Entity):
+class ZbdEntity(Entity):
     """An entity of the plugin, on the entry's one device, written after each evaluation."""
 
     _attr_has_entity_name = True
@@ -260,7 +260,7 @@ class FgdEntity(Entity):
 
     def __init__(
         self,
-        runtime: FgdRuntime,
+        runtime: ZbdRuntime,
         entry: ConfigEntry,
         key: str,
         *,
@@ -293,14 +293,14 @@ class FgdEntity(Entity):
         self.async_write_ha_state()
 
 
-class FgdZoneEntity(FgdEntity):
+class ZbdZoneEntity(ZbdEntity):
     """An entity of one counted zone: named with the zone's title, found in each snapshot by the
     zone's VT entry id. Its unique id is the entry's, the entity's key and that id, so renaming a
     zone changes nothing; the name follows at the plugin's next start."""
 
     def __init__(
         self,
-        runtime: FgdRuntime,
+        runtime: ZbdRuntime,
         entry: ConfigEntry,
         key: str,
         view: ZoneView,
@@ -323,7 +323,7 @@ class FgdZoneEntity(FgdEntity):
         return None
 
 
-async def _async_remove(entity: FgdZoneEntity) -> None:
+async def _async_remove(entity: ZbdZoneEntity) -> None:
     """Remove a zone's entity; a failure is logged, never left in an unawaited task."""
     try:
         await entity.async_remove()
@@ -340,17 +340,17 @@ class ZoneEntities:
     def __init__(
         self,
         hass: HomeAssistant,
-        runtime: FgdRuntime,
+        runtime: ZbdRuntime,
         entry: ConfigEntry,
         async_add_entities: AddConfigEntryEntitiesCallback,
-        make: Callable[[ZoneView], FgdZoneEntity],
+        make: Callable[[ZoneView], ZbdZoneEntity],
     ) -> None:
         self._hass = hass
         self._runtime = runtime
         self._entry = entry
         self._add = async_add_entities
         self._make = make
-        self._entities: dict[str, FgdZoneEntity] = {}
+        self._entities: dict[str, ZbdZoneEntity] = {}
         self._warned = False
 
     @callback
@@ -378,7 +378,7 @@ class ZoneEntities:
             # nothing to remove: it is only dropped from the map.
             if entity.hass is not None and entity.platform is not None:
                 self._hass.async_create_task(_async_remove(entity))
-        added: list[FgdZoneEntity] = []
+        added: list[ZbdZoneEntity] = []
         for unique_id, view in counted.items():
             if unique_id not in self._entities:
                 entity = self._make(view)

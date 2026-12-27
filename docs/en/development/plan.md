@@ -28,7 +28,7 @@ Newest first. All of it is in the first beta.
 
 | Release | Code | What | Plan |
 |---|---|---|---|
-| 0.1 | P7 | [The first beta](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases/tag/v0.1.0-beta.1), 2026-12-27: without waiting for the end of the tests of P6 or for the full release of Versatile Thermostat 13.1.0 | [`plan-0.1.md`](plans/plan-0.1.md), P7 |
+| 0.1 | P7 | [The first beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.1), 2026-12-27: without waiting for the end of the tests of P6 or for the full release of Versatile Thermostat 13.1.0 | [`plan-0.1.md`](plans/plan-0.1.md), P7 |
 | 0.1 | — | New default values after runs with Versatile Thermostat's own regulators: cold zones ask sooner, and the regulator's request ends sooner in warm ones | — |
 | 0.1 | L | A zone on a relay stays counted through the relay's short breaks, so the boiler does not stop at each of them | [`plan-0.1.md`](plans/plan-0.1.md), P8 |
 | 0.1 | K | The sensor "Heat unavailable": whether the radiators get no heat from the boiler, for a regulator such as SmartPI | [`plan-0.1.md`](plans/plan-0.1.md), P8 |

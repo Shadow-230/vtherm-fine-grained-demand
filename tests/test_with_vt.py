@@ -45,28 +45,28 @@ from pytest_homeassistant.common import (
     async_test_home_assistant,
 )
 
-from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN, VT_REQUIRED
-from custom_components.vtherm_fine_grained_demand.core.answer import ANSWER_MAX_AGE_S
-from custom_components.vtherm_fine_grained_demand.core.heat import HeatReason, Pump
-from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome
-from custom_components.vtherm_fine_grained_demand.core.params import HeatParams
-from custom_components.vtherm_fine_grained_demand.core.reading import Problem
-from custom_components.vtherm_fine_grained_demand.heat import HeatWatch
-from custom_components.vtherm_fine_grained_demand.options import Settings
-from custom_components.vtherm_fine_grained_demand.runtime import (
+from custom_components.vtherm_zone_boiler_demand import runtime as runtime_module
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN, VT_REQUIRED
+from custom_components.vtherm_zone_boiler_demand.core.answer import ANSWER_MAX_AGE_S
+from custom_components.vtherm_zone_boiler_demand.core.heat import HeatReason, Pump
+from custom_components.vtherm_zone_boiler_demand.core.house import HouseReason, Outcome
+from custom_components.vtherm_zone_boiler_demand.core.params import HeatParams
+from custom_components.vtherm_zone_boiler_demand.core.reading import Problem
+from custom_components.vtherm_zone_boiler_demand.heat import HeatWatch
+from custom_components.vtherm_zone_boiler_demand.options import Settings
+from custom_components.vtherm_zone_boiler_demand.runtime import (
     JOINING_EVALUATE_S,
-    FgdRuntime,
     Snapshot,
+    ZbdRuntime,
     ZoneView,
 )
-from custom_components.vtherm_fine_grained_demand.vt_boundary import (
+from custom_components.vtherm_zone_boiler_demand.vt_boundary import (
     DeciderStatus,
     ThresholdResult,
     read_central,
     set_count_threshold,
 )
-from custom_components.vtherm_fine_grained_demand.zones import (
+from custom_components.vtherm_zone_boiler_demand.zones import (
     MANAGER_NAME,
     NOTIFY_KEY,
     Registration,
@@ -86,7 +86,7 @@ CENTRAL = "central"
 ZONE_A = "zone_a"
 ZONE_B = "zone_b"
 NOON = "2026-12-18 12:00:00+00:00"
-LOGGER = "custom_components.vtherm_fine_grained_demand"
+LOGGER = "custom_components.vtherm_zone_boiler_demand"
 
 NO_CENTRAL = {
     "use_main_central_config": False,
@@ -182,7 +182,7 @@ class World:
         self.freezer = freezer
         self.clock = FakeClock(1000.0)
         self.entries: dict[str, MockConfigEntry] = {}
-        self.runtimes: list[FgdRuntime] = []
+        self.runtimes: list[ZbdRuntime] = []
         self.watches: list[HeatWatch] = []
         self.temps: dict[str, str] = {}
 
@@ -282,11 +282,11 @@ class World:
 
     # --- the plugin ---
 
-    async def plugin(self, *, decider: bool = True, settings: Settings | None = None) -> FgdRuntime:
+    async def plugin(self, *, decider: bool = True, settings: Settings | None = None) -> ZbdRuntime:
         """The plugin's runtime, set up as the entry's setup does: start, then the decider."""
         entry = MockConfigEntry(domain=DOMAIN, data={})
         entry.add_to_hass(self.hass)
-        runtime = FgdRuntime(self.hass, entry, settings, clock=self.clock)
+        runtime = ZbdRuntime(self.hass, entry, settings, clock=self.clock)
         await runtime.async_start()
         if decider:
             runtime.start_decider()
@@ -303,7 +303,7 @@ class World:
         return watch
 
     @property
-    def runtime(self) -> FgdRuntime:
+    def runtime(self) -> ZbdRuntime:
         assert self.runtimes
         return self.runtimes[-1]
 

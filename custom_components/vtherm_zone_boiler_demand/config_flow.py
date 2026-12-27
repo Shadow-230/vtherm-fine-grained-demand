@@ -88,7 +88,7 @@ from .options import (
     to_shown,
     to_stored,
 )
-from .runtime import ControlState, FgdRuntime
+from .runtime import ControlState, ZbdRuntime
 from .units import degrees_of, example, number_text
 from .vt_boundary import (
     VtCentral,
@@ -104,7 +104,7 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-TITLE: Final = "VTherm Fine-Grained Demand"
+TITLE: Final = "Zone Boiler Demand"
 
 _ADVANCED: Final = "advanced"
 """The main menus' item for the Advanced sub-menu (also its step id)."""
@@ -478,7 +478,7 @@ def _control_state(entry: ConfigEntry | None) -> ControlState | None:
     told): the options then have no line about it. Never raises."""
     try:
         runtime = getattr(entry, "runtime_data", None) if entry is not None else None
-        if isinstance(runtime, FgdRuntime):
+        if isinstance(runtime, ZbdRuntime):
             return runtime.control.state
     except Exception:
         _LOGGER.debug("Could not read the plugin's state toward VT", exc_info=True)
@@ -838,7 +838,7 @@ class _Parts(ConfigEntryBaseFlow):
         )
 
 
-class FineGrainedDemandConfigFlow(_Parts, ConfigFlow, domain=DOMAIN):
+class ZoneBoilerDemandConfigFlow(_Parts, ConfigFlow, domain=DOMAIN):
     """Adding the plugin: one entry per Home Assistant (``single_config_entry``)."""
 
     VERSION = 1
@@ -890,12 +890,12 @@ class FineGrainedDemandConfigFlow(_Parts, ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry: ConfigEntry) -> FineGrainedDemandOptionsFlow:
+    def async_get_options_flow(config_entry: ConfigEntry) -> ZoneBoilerDemandOptionsFlow:
         """The options: the same parts, saved together."""
-        return FineGrainedDemandOptionsFlow()
+        return ZoneBoilerDemandOptionsFlow()
 
 
-class FineGrainedDemandOptionsFlow(_Parts, OptionsFlow):
+class ZoneBoilerDemandOptionsFlow(_Parts, OptionsFlow):
     """The options: a menu of the parts, each returning to it; "Save and finish" saves them
     together. A save never reloads the entry: the running plugin applies the new settings through
     its update listener, and its registration with VT and the boiler's run go on."""

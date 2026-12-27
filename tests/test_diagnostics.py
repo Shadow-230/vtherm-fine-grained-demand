@@ -34,19 +34,19 @@ from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.components.diagnostics import get_diagnostics_for_config_entry
 
-from custom_components.vtherm_fine_grained_demand import diagnostics as diagnostics_module
-from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.heat import HeatReason, Pump
-from custom_components.vtherm_fine_grained_demand.core.house import Outcome
-from custom_components.vtherm_fine_grained_demand.core.params import HeatParams, HouseParams
-from custom_components.vtherm_fine_grained_demand.core.reading import Problem
-from custom_components.vtherm_fine_grained_demand.diagnostics import (
+from custom_components.vtherm_zone_boiler_demand import diagnostics as diagnostics_module
+from custom_components.vtherm_zone_boiler_demand import runtime as runtime_module
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
+from custom_components.vtherm_zone_boiler_demand.core.heat import HeatReason, Pump
+from custom_components.vtherm_zone_boiler_demand.core.house import Outcome
+from custom_components.vtherm_zone_boiler_demand.core.params import HeatParams, HouseParams
+from custom_components.vtherm_zone_boiler_demand.core.reading import Problem
+from custom_components.vtherm_zone_boiler_demand.diagnostics import (
     async_get_config_entry_diagnostics,
     plain,
 )
-from custom_components.vtherm_fine_grained_demand.heat import HeatWatch
-from custom_components.vtherm_fine_grained_demand.runtime import ControlState, FgdRuntime
+from custom_components.vtherm_zone_boiler_demand.heat import HeatWatch
+from custom_components.vtherm_zone_boiler_demand.runtime import ControlState, ZbdRuntime
 from tests.test_entities import (
     NO_ASK,
     PUMP_ID,
@@ -65,7 +65,7 @@ from tests.vt_fakes import (
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_VERSION = json.loads(
-    (ROOT / "custom_components/vtherm_fine_grained_demand/manifest.json").read_text("utf-8")
+    (ROOT / "custom_components/vtherm_zone_boiler_demand/manifest.json").read_text("utf-8")
 )["version"]
 VT_VERSION = json.loads(
     (ROOT / "vendor/custom_components/versatile_thermostat/manifest.json").read_text("utf-8")
@@ -362,7 +362,7 @@ async def test_the_command_and_the_answer_are_the_same_fact(site: Site) -> None:
     """The answer is the command as a word: heat, idle, or defer where there is none."""
     site = await house(site)
     for command, answer in ((True, "heat"), (False, "idle"), (None, "defer")):
-        with patch.object(FgdRuntime, "command", new_callable=PropertyMock, return_value=command):
+        with patch.object(ZbdRuntime, "command", new_callable=PropertyMock, return_value=command):
             part = (await diagnostics(site))["runtime"]
         assert part["command"] is command
         assert part["answer"] == answer
@@ -533,8 +533,8 @@ async def test_a_number_that_is_not_finite_in_the_runtime_part_is_none_not_a_cra
     assert real.asked is not None
     odd = replace(real, asked=replace(real.asked, at=bad))
     with (
-        patch.object(FgdRuntime, "control", new_callable=PropertyMock, return_value=odd),
-        patch.object(FgdRuntime, "answer_age_s", new_callable=PropertyMock, return_value=bad),
+        patch.object(ZbdRuntime, "control", new_callable=PropertyMock, return_value=odd),
+        patch.object(ZbdRuntime, "answer_age_s", new_callable=PropertyMock, return_value=bad),
     ):
         data = await diagnostics(site)
     assert data["runtime"]["answer_age_s"] is None
@@ -550,7 +550,7 @@ async def test_an_answer_the_plugin_does_not_know_is_given_as_its_text(site: Sit
     real = site.runtime.control
     assert real.asked is not None
     odd: Any = replace(real, other=Unknown(), asked=replace(real.asked, thresholds=Unknown()))
-    with patch.object(FgdRuntime, "control", new_callable=PropertyMock, return_value=odd):
+    with patch.object(ZbdRuntime, "control", new_callable=PropertyMock, return_value=odd):
         data = await diagnostics(site)
     assert data["runtime"]["control"]["other"] == "an unknown thing"
     assert data["runtime"]["control"]["asked"]["thresholds"] == "an unknown thing"
@@ -698,8 +698,8 @@ async def test_the_download_passes_the_json_encoder_with_a_frozenset_and_nan(sit
     )
     totals = {"zones": {"z1": {"run_s": math.nan, "asked_s": math.inf}}, "compare": {}}
     with (
-        patch.object(FgdRuntime, "snapshot", new_callable=PropertyMock, return_value=bad),
-        patch.object(FgdRuntime, "totals", new_callable=PropertyMock, return_value=totals),
+        patch.object(ZbdRuntime, "snapshot", new_callable=PropertyMock, return_value=bad),
+        patch.object(ZbdRuntime, "totals", new_callable=PropertyMock, return_value=totals),
     ):
         data = await diagnostics(site)
     json_bytes(data)  # Home Assistant's own encoder
@@ -808,7 +808,7 @@ async def test_a_setup_that_failed_gives_the_versions_and_the_entry(
     freezer.move_to("2026-12-18 12:00:00+00:00")
     entry = MockConfigEntry(domain=DOMAIN, data={}, title=TITLE)
     entry.add_to_hass(hass)
-    with patch.object(runtime_module, "FgdRuntime", side_effect=RuntimeError("boom")):
+    with patch.object(runtime_module, "ZbdRuntime", side_effect=RuntimeError("boom")):
         assert not await hass.config_entries.async_setup(entry.entry_id)
     assert entry.state is ConfigEntryState.SETUP_ERROR
     data = await async_get_config_entry_diagnostics(hass, entry)
@@ -833,7 +833,7 @@ async def test_a_runtime_without_a_snapshot_gives_none_and_does_not_raise(
 ) -> None:
     entry = MockConfigEntry(domain=DOMAIN, data={}, title=TITLE)
     entry.add_to_hass(hass)
-    entry.runtime_data = FgdRuntime(hass, entry)  # created, never started: nothing evaluated
+    entry.runtime_data = ZbdRuntime(hass, entry)  # created, never started: nothing evaluated
     data = await async_get_config_entry_diagnostics(hass, entry)
     assert set(data) == TOP
     assert data["snapshot"] is None
@@ -939,7 +939,7 @@ def ignore(site: Site, issue_id: str) -> None:
 
 
 async def test_a_running_entry_lists_its_repairs_with_their_state(site: Site) -> None:
-    from custom_components.vtherm_fine_grained_demand.issues import VT_HOLD
+    from custom_components.vtherm_zone_boiler_demand.issues import VT_HOLD
 
     await site.setup()  # no VT
     await site.advance(5 * 60, step=60)
@@ -982,7 +982,7 @@ async def test_a_healthy_house_lists_no_repair_as_raised(site: Site) -> None:
 async def test_a_vt_that_cannot_ask_has_its_repair_raised_at_once_in_the_download(
     site: Site,
 ) -> None:
-    from custom_components.vtherm_fine_grained_demand.issues import CONTROL_HOLD
+    from custom_components.vtherm_zone_boiler_demand.issues import CONTROL_HOLD
 
     site.vt_without_decider()
     site.add_zone("z1", on_percent=1.0)
@@ -1018,7 +1018,7 @@ async def test_another_decider_has_its_repair_and_no_name_in_the_issues_section(
 
 
 async def test_the_issues_section_names_no_zone_title_and_no_entity_id(site: Site) -> None:
-    from custom_components.vtherm_fine_grained_demand.issues import ZONE_HOLD, ZONE_UNREADABLE
+    from custom_components.vtherm_zone_boiler_demand.issues import ZONE_HOLD, ZONE_UNREADABLE
 
     site = await house(site)
     await site.advance(ZONE_HOLD.raise_s + 600, step=600)  # z3 has been silent for an hour

@@ -7,14 +7,14 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const outDir = resolve(root, "../custom_components/vtherm_fine_grained_demand/frontend");
+const outDir = resolve(root, "../custom_components/vtherm_zone_boiler_demand/frontend");
 const LICENSE_FILES = ["LICENSE", "LICENSE.md", "LICENSE.txt", "license"];
 const NOTICE_FILES = ["NOTICE", "NOTICE.md", "NOTICE.txt"];
 
 /** The entry of each module and the file it becomes: the VTherm Dashboard's, and the cards'. */
 const MODULES = [
-  ["src/dashboard.ts", "vtherm-fine-grained-demand-dashboard.js"],
-  ["src/cards.ts", "vtherm-fine-grained-demand-cards.js"],
+  ["src/dashboard.ts", "vtherm-zone-boiler-demand-dashboard.js"],
+  ["src/cards.ts", "vtherm-zone-boiler-demand-cards.js"],
 ];
 const outputs = [];
 for (const [entry, file] of MODULES) {

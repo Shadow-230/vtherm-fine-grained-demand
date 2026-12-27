@@ -87,7 +87,7 @@ describe("the constants of the plan", () => {
   it("asks every 30 s and calls an answer old after three missed ticks (90 s)", () => {
     expect(REFRESH_MS).toBe(30_000);
     expect(STALE_MS).toBe(90_000);
-    expect(COMMAND).toBe("vtherm_fine_grained_demand/dashboard");
+    expect(COMMAND).toBe("vtherm_zone_boiler_demand/dashboard");
   });
 });
 
@@ -101,7 +101,7 @@ describe("Poll asks", () => {
   it("asks once, at once, when connected with Home Assistant's state, with the command and nothing else", async () => {
     connected();
     await settle();
-    expect(plugin.asked).toEqual([{ type: "vtherm_fine_grained_demand/dashboard" }]);
+    expect(plugin.asked).toEqual([{ type: "vtherm_zone_boiler_demand/dashboard" }]);
     expect(poll.shown.kind).toBe("view");
     expect(element.updates).toBeGreaterThan(0);
   });

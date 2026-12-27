@@ -1,7 +1,7 @@
 {
   "config": {
     "abort": {
-      "single_instance_allowed": "VTherm Fine-Grained Demand jest już skonfigurowany: jeden wpis obsługuje cały dom."
+      "single_instance_allowed": "Zone Boiler Demand for Versatile Thermostat jest już skonfigurowany: jeden wpis obsługuje cały dom."
     },
     "step": {
       "general": {
@@ -17,7 +17,7 @@
         }
       },
       "menu": {
-        "title": "VTherm Fine-Grained Demand",
+        "title": "Zone Boiler Demand for Versatile Thermostat",
         "description": "{checks}\n\n**Po „Utwórz” wtyczka od razu decyduje o kotle.** Potrzebuje Versatile Thermostat 13.1.0 lub nowszego; przy starszym powiedzą o tym Naprawy. Ustaw w Versatile Thermostat bezpieczne progi: decydują, gdy wtyczka nie działa.\n\n{state}",
         "menu_options": {
           "general": "Ogólne",
@@ -549,7 +549,7 @@
         }
       },
       "init": {
-        "title": "Opcje VTherm Fine-Grained Demand",
+        "title": "Opcje Zone Boiler Demand for Versatile Thermostat",
         "description": "{checks}\n\n{state}\n\nZmiany działają od razu po „Zapisz i zakończ”. Zamknięcie okna je porzuca.",
         "menu_options": {
           "general": "Ogólne",

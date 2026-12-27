@@ -1,5 +1,5 @@
-# Tooling for the VTherm Fine-Grained Demand plugin. The plugin itself ships as
-# custom_components/vtherm_fine_grained_demand (HACS); this file is not a package build.
+# Tooling for the Zone Boiler Demand for Versatile Thermostat plugin. The plugin itself ships as
+# custom_components/vtherm_zone_boiler_demand (HACS); this file is not a package build.
 
 [dependency-groups]
 # Test environment, pinned deliberately. Install with
@@ -66,11 +66,11 @@ allowed-confusables = ["−", "–", "×"]
 
 [tool.ruff.lint.isort]
 required-imports = ["from __future__ import annotations"]
-known-first-party = ["custom_components.vtherm_fine_grained_demand", "sim", "tests"]
+known-first-party = ["custom_components.vtherm_zone_boiler_demand", "sim", "tests"]
 
 [tool.mypy]
 python_version = "3.14"
-packages = ["custom_components.vtherm_fine_grained_demand", "sim"]
+packages = ["custom_components.vtherm_zone_boiler_demand", "sim"]
 strict = true
 warn_unreachable = true
 cache_dir = ".tmp/mypy"
@@ -82,7 +82,7 @@ module = ["vtherm_api", "vtherm_api.*"]
 follow_untyped_imports = true
 
 [tool.coverage.run]
-source = ["custom_components.vtherm_fine_grained_demand"]
+source = ["custom_components.vtherm_zone_boiler_demand"]
 branch = true
 data_file = ".tmp/coverage"
 

@@ -29,7 +29,7 @@ Od najnowszych. Wszystko to jest w pierwszej becie.
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
-| 0.1 | P7 | [Pierwsza beta](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases/tag/v0.1.0-beta.1), 2026-12-27: bez czekania na koniec testów z P6 i na pełne wydanie Versatile Thermostat 13.1.0 | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P7 |
+| 0.1 | P7 | [Pierwsza beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.1), 2026-12-27: bez czekania na koniec testów z P6 i na pełne wydanie Versatile Thermostat 13.1.0 | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P7 |
 | 0.1 | — | Nowe wartości domyślne po próbach z regulatorami Versatile Thermostat: zimne strefy proszą wcześniej, a prośba regulatora w ciepłych kończy się szybciej | — |
 | 0.1 | L | Strefa na przekaźniku liczy się dalej przez krótkie przerwy przekaźnika, więc kocioł nie gaśnie przy każdej z nich | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |
 | 0.1 | K | Czujnik „Brak ciepła z kotła”: czy grzejniki nie dostają ciepła z kotła, dla regulatora takiego jak SmartPI | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |

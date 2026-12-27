@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DOMAIN = "vtherm_fine_grained_demand"
+DOMAIN = "vtherm_zone_boiler_demand"
 PACKAGE = f"{DOMAIN}.zip"
 # A number with no leading zero: "0", "7", "10", never "07".
 _NUMBER = r"(?:0|[1-9][0-9]*)"
@@ -44,8 +44,8 @@ TAG = re.compile(
     rf"v(?P<version>(?P<major>{_NUMBER})\.(?P<minor>{_NUMBER})\.(?P<patch>{_NUMBER})"
     rf"(?:-(?P<kind>beta|rc)\.(?P<number>{_NUMBER}))?)"
 )
-PRODUCT = "VTherm Fine-Grained Demand"
-REPOSITORY = "https://github.com/Shadow-230/vtherm-fine-grained-demand"
+PRODUCT = "Zone Boiler Demand for Versatile Thermostat"
+REPOSITORY = "https://github.com/Shadow-230/vtherm-zone-boiler-demand"
 GUIDE = REPOSITORY + "/blob/{tag}/docs/en/user-guide/user-guide.md#installation"
 # A regular version's filed section of the changelog: ``## [X.Y.Z]``, no beta or candidate.
 FILED = re.compile(rf"## \[{_NUMBER}\.{_NUMBER}\.{_NUMBER}\]")
@@ -415,7 +415,7 @@ def prepare(
     if MANIFEST not in tree:
         raise ReleaseError(NO_MANIFEST)
     _manifest(_git(root, "cat-file", "blob", tree[MANIFEST][1]))
-    # "VTherm Fine-Grained Demand v<version>", a beta's and a release candidate's too; the notes
+    # "Zone Boiler Demand for Versatile Thermostat v<version>", a beta's and a release candidate's too; the notes
     # begin with their sections, the title saying the version already.
     title = f"{PRODUCT} {tag}"
     notes: list[str] = []

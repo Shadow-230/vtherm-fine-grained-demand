@@ -12,7 +12,7 @@ from homeassistant.loader import async_get_integration
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN, VT_REQUIRED
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN, VT_REQUIRED
 
 ROOT = Path(__file__).resolve().parents[1]
 VT_MANIFEST = ROOT / "vendor/custom_components/versatile_thermostat/manifest.json"

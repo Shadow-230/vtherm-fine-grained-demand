@@ -25,7 +25,7 @@ from typing import Any, NamedTuple
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand.core.history import (
+from custom_components.vtherm_zone_boiler_demand.core.history import (
     MAX_POINTS,
     WINDOW_S,
     DecidedBy,

@@ -48,7 +48,7 @@ from .websocket_api import NOT_RUNNING, running_runtime
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
 
-    from .runtime import FgdRuntime, ZoneView
+    from .runtime import ZbdRuntime, ZoneView
 
 __all__ = [
     "COMMAND",
@@ -98,7 +98,7 @@ def _mark(view: ZoneView, share: ZoneShare | None) -> ZoneMark:
     return ZoneMark.NONE
 
 
-def house_point(runtime: FgdRuntime, now: float) -> tuple[HistoryPoint, dict[str, str]]:
+def house_point(runtime: ZbdRuntime, now: float) -> tuple[HistoryPoint, dict[str, str]]:
     """What the runtime holds at ``now`` (UTC seconds) as a point of the record, and the zones'
     titles by id."""
     house = runtime.settings.house
@@ -135,7 +135,7 @@ def house_point(runtime: FgdRuntime, now: float) -> tuple[HistoryPoint, dict[str
 class HistoryRecorder:
     """The record of one entry, from its start until its stop."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, runtime: FgdRuntime) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, runtime: ZbdRuntime) -> None:
         self._hass = hass
         self._runtime = runtime
         self._store = _store(hass, entry.entry_id)
@@ -262,7 +262,7 @@ async def async_remove_history(hass: HomeAssistant, entry_id: str) -> None:
         _LOGGER.warning("The history for the dashboard could not be deleted", exc_info=True)
 
 
-def history_view(hass: HomeAssistant, runtime: FgdRuntime) -> dict[str, Any]:
+def history_view(hass: HomeAssistant, runtime: ZbdRuntime) -> dict[str, Any]:
     """The answer of the command, every key always present (``core.history.answer_of``); an empty
     record while none is kept."""
     recorder = hass.data.get(HISTORY_KEY)

@@ -1,6 +1,6 @@
 {
-  "domain": "vtherm_fine_grained_demand",
-  "name": "VTherm Fine-Grained Demand",
+  "domain": "vtherm_zone_boiler_demand",
+  "name": "Zone Boiler Demand for Versatile Thermostat",
   "after_dependencies": [
     "frontend",
     "http",
@@ -12,10 +12,10 @@
   ],
   "config_flow": true,
   "dependencies": [],
-  "documentation": "https://github.com/Shadow-230/vtherm-fine-grained-demand",
+  "documentation": "https://github.com/Shadow-230/vtherm-zone-boiler-demand",
   "integration_type": "service",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/Shadow-230/vtherm-fine-grained-demand/issues",
+  "issue_tracker": "https://github.com/Shadow-230/vtherm-zone-boiler-demand/issues",
   "requirements": [
     "vtherm_api>=0.15.0"
   ],

@@ -3,7 +3,7 @@
 Written from the plan "cards" (its contract, "The plugin"), not from the code. ``CardsModule(hass)``
 with ``async_start()`` and ``stop()`` serves the folder of the built modules (once per run of Home
 Assistant, shared with ``dashboard.py``), adds one address
-``/<static>/vtherm-fine-grained-demand-cards.js?v=<12 hex of its SHA-256>`` to the frontend's extra
+``/<static>/vtherm-zone-boiler-demand-cards.js?v=<12 hex of its SHA-256>`` to the frontend's extra
 modules, registers the websocket commands, and takes exactly that address back at ``stop()``. It
 starts in a background task of the entry, on its own: with no VTherm Dashboard, and with the
 dashboard's part failing, the cards still work; and the heating's setup is never held up by it.
@@ -43,10 +43,10 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_CALL_SERVICE, EVENT_COMPONENT_LOADED
 from homeassistant.core import Event, HomeAssistant, callback
 
-from custom_components.vtherm_fine_grained_demand import cards as cards_module
-from custom_components.vtherm_fine_grained_demand import dashboard as dashboard_module
-from custom_components.vtherm_fine_grained_demand import websocket_api
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
+from custom_components.vtherm_zone_boiler_demand import cards as cards_module
+from custom_components.vtherm_zone_boiler_demand import dashboard as dashboard_module
+from custom_components.vtherm_zone_boiler_demand import websocket_api
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
 from tests.test_dashboard import (
     EXPECTED_HEATING,
     PLUGIN_ID,
@@ -62,14 +62,14 @@ from tests.vt_fakes import reset_vtherm_api_class
 
 STATIC_URL = f"/{DOMAIN}_frontend"
 """Where the folder is served: the one address both modules live under."""
-CARDS_MODULE = "vtherm-fine-grained-demand-cards.js"
-DASHBOARD_MODULE = "vtherm-fine-grained-demand-dashboard.js"
+CARDS_MODULE = "vtherm-zone-boiler-demand-cards.js"
+DASHBOARD_MODULE = "vtherm-zone-boiler-demand-dashboard.js"
 CARDS_CONTENT = b"export const cards = 'the cards module as built';\n"
 DASHBOARD_CONTENT = b"export const widgets = 'the dashboard module as built';\n"
 MODULE_URLS = "frontend_extra_module_url"
 """Where Home Assistant's frontend keeps the extra modules it loads (an interface fact)."""
 ES5_URLS = "frontend_extra_js_url_es5"
-LOGGER = "custom_components.vtherm_fine_grained_demand.cards"
+LOGGER = "custom_components.vtherm_zone_boiler_demand.cards"
 ADDRESS = re.compile(rf"^{re.escape(STATIC_URL)}/{re.escape(CARDS_MODULE)}\?v=[0-9a-f]{{12}}$")
 OTHER_URL = "/somebody_elses_static/their-card.js?v=1"
 """An address somebody else's integration added: never touched by the cards."""
@@ -254,7 +254,7 @@ async def test_the_start_registers_the_history_command_the_chart_card_asks(
     """The plan says "the websocket commands": the chart card asks the record, and the record's
     command is registered by the history's own start as well, which runs in its own task.
     Registering twice is harmless."""
-    from custom_components.vtherm_fine_grained_demand import history
+    from custom_components.vtherm_zone_boiler_demand import history
 
     await cards_module.CardsModule(hass).async_start()
     assert history.COMMAND in registered_commands(hass)

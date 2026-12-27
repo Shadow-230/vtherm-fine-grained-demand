@@ -29,7 +29,7 @@ def spec(**changes: Any) -> RunSpec:
     """A short spec: 6 h after an hour's warm-up, no restart."""
     fields: dict[str, Any] = {
         "house": "ref_vt_2345",
-        "variant": "fgd_partial",
+        "variant": "zbd_partial",
         "weather": "mild",
         "days_s": 6 * HOUR,
         "warmup_s": HOUR,
@@ -49,7 +49,7 @@ def test_a_good_spec_passes_and_so_does_the_default_one():
 
 REFUSED: list[tuple[str, dict[str, Any], str]] = [
     ("unknown house", {"house": "nowhere"}, "nowhere"),
-    ("unknown variant", {"variant": "fgd_wishful"}, "fgd_wishful"),
+    ("unknown variant", {"variant": "zbd_wishful"}, "zbd_wishful"),
     ("unknown weather", {"weather": "monsoon"}, "monsoon"),
     ("days 0", {"days_s": 0.0}, "days_s"),
     ("days negative", {"days_s": -DAY}, "days_s"),
@@ -186,13 +186,13 @@ def floor_run(variant: str, cycle_s: float | None) -> Any:
 
 def test_the_floors_own_cycle_given_explicitly_changes_no_number():
     """Default: today's results, number for number (the floor's cycle in the house is 40 min)."""
-    assert floor_run("fgd_partial", 2400.0) == floor_run("fgd_partial", None)
+    assert floor_run("zbd_partial", 2400.0) == floor_run("zbd_partial", None)
 
 
 def test_a_shorter_cycle_for_the_floor_is_a_different_run_and_a_repeatable_one():
-    assert floor_run("fgd_partial", 300.0) != floor_run("fgd_partial", None)
-    again, _ = run_one(spec(house="ref_floor_relay", variant="fgd_partial", cycle=("floor", 300.0)))
-    assert again == floor_run("fgd_partial", 300.0)
+    assert floor_run("zbd_partial", 300.0) != floor_run("zbd_partial", None)
+    again, _ = run_one(spec(house="ref_floor_relay", variant="zbd_partial", cycle=("floor", 300.0)))
+    assert again == floor_run("zbd_partial", 300.0)
 
 
 def test_the_cycle_holds_for_every_variant():
@@ -231,7 +231,7 @@ def test_another_seed_is_another_day():
 def test_two_variants_see_the_same_outdoor_noise_and_two_seeds_do_not():
     short = {"days_s": 2 * HOUR, "warmup_s": HOUR / 2}
     _, count = run_one(spec(variant="vt_count", **short), keep_trace=True)
-    _, plugin = run_one(spec(variant="fgd_partial", **short), keep_trace=True)
+    _, plugin = run_one(spec(variant="zbd_partial", **short), keep_trace=True)
     _, other = run_one(spec(variant="vt_count", seed=2, **short), keep_trace=True)
     assert None not in (count, plugin, other)
     same, again, different = (list(t.outdoor_c) for t in (count, plugin, other))
@@ -248,26 +248,26 @@ def test_the_plugin_calls_no_more_needlessly_than_vts_count_on_the_2345_house():
     """D-19's form: the plugin's total needless call is at most VT's count rule's plus the larger
     of one per cent and a minute, over a warm-up day and a measured day."""
     day = {"days_s": DAY, "warmup_s": DAY}
-    plugin, _ = run_one(spec(variant="fgd_partial", **day))
+    plugin, _ = run_one(spec(variant="zbd_partial", **day))
     count, _ = run_one(spec(variant="vt_count", **day))
-    own = plugin.needless_fgd_s + plugin.needless_defer_s
-    theirs = count.needless_fgd_s + count.needless_defer_s
+    own = plugin.needless_zbd_s + plugin.needless_defer_s
+    theirs = count.needless_zbd_s + count.needless_defer_s
     assert own <= theirs + max(0.01 * theirs, 60.0), (own, theirs)
 
 
 def test_the_small_floor_zone_on_a_relay_never_makes_the_plugin_burn_into_a_shut_circuit():
     run = spec(
         house="ref_floor_relay",
-        variant="fgd_partial",
+        variant="zbd_partial",
         days_s=6 * HOUR,
         warmup_s=6 * HOUR,
         overrides=(("zone.opening_s", 180.0),),
     )
     metrics, _ = run_one(run)
     allowed = 10.0 * max(metrics.call_starts, 1)
-    assert metrics.bypass_fire_fgd_s <= allowed
-    assert metrics.call_unopen_fgd_s <= allowed
-    assert metrics.solo_unopen_fgd_s <= allowed  # the floor asking alone is not called while shut
+    assert metrics.bypass_fire_zbd_s <= allowed
+    assert metrics.call_unopen_zbd_s <= allowed
+    assert metrics.solo_unopen_zbd_s <= allowed  # the floor asking alone is not called while shut
 
 
 def test_without_the_opening_wait_the_floor_asking_alone_is_called_while_shut():
@@ -276,14 +276,14 @@ def test_without_the_opening_wait_the_floor_asking_alone_is_called_while_shut():
     the fault the wait is there to prevent; it must show (D-27 1), not be tuned away."""
     run = spec(
         house="ref_floor_relay",
-        variant="fgd_partial",
+        variant="zbd_partial",
         days_s=6 * HOUR,
         warmup_s=6 * HOUR,
         overrides=(("zone.opening_s", 0.0),),
     )
     metrics, _ = run_one(run)
     allowed = 10.0 * max(metrics.call_starts, 1)
-    assert metrics.solo_unopen_fgd_s > allowed
+    assert metrics.solo_unopen_zbd_s > allowed
 
 
 # --- the pump --------------------------------------------------------------------------
@@ -304,7 +304,7 @@ def _off_runs(trace: Any, margin: int) -> list[int]:
 def test_once_the_call_and_the_burner_are_over_no_water_reaches_the_emitters(house: str):
     """With no overrun the pump stops at once: the emitters only give their stored heat, so
     no zone's output rises while nothing is called and nothing burns."""
-    _, trace = run_one(spec(house=house, variant="fgd_partial", overrun_s=0.0), keep_trace=True)
+    _, trace = run_one(spec(house=house, variant="zbd_partial", overrun_s=0.0), keep_trace=True)
     quiet = _off_runs(trace, 1)
     for k in quiet:
         for name in trace.names:
@@ -318,7 +318,7 @@ def test_the_pump_runs_on_after_the_call_for_the_overrun_it_is_given():
     whole day: the first call, for very cold zones, lasts longer than the short spec's 6 h."""
 
     def heat(**changes: Any) -> float:
-        metrics, _ = run_one(spec(variant="fgd_partial", days_s=24 * HOUR, **changes))
+        metrics, _ = run_one(spec(variant="zbd_partial", days_s=24 * HOUR, **changes))
         assert metrics.call_starts > 0  # calls ended in between, so the overrun ran
         return sum(zone.heat_kwh for zone in metrics.zones)
 
@@ -328,7 +328,7 @@ def test_the_pump_runs_on_after_the_call_for_the_overrun_it_is_given():
 
 def test_the_pump_does_not_stop_while_the_boiler_is_called():
     """Whatever the overrun, a call with the burner on and valves open gives heat to the zones."""
-    metrics, _ = run_one(spec(variant="fgd_partial", overrun_s=0.0))
+    metrics, _ = run_one(spec(variant="zbd_partial", overrun_s=0.0))
     assert sum(zone.heat_kwh for zone in metrics.zones) > 0.0
 
 
@@ -388,11 +388,11 @@ def test_while_blind_the_call_is_vts_and_nowhere_else():
         if t < HOUR:  # the first period: the plugin's first evaluation is not the test's concern
             continue
         if phase >= HOUR - spell + 30.0:  # inside the spell, a tick clear of its edge
-            assert trace.fgd[i] == 0, t
+            assert trace.zbd[i] == 0, t
             assert trace.defer[i] == "blind", t
             checked_in += 1
         elif phase < HOUR - spell - 30.0:  # outside it, a tick clear of its edge
-            assert trace.fgd[i] == 1, t
+            assert trace.zbd[i] == 1, t
             assert trace.defer[i] is None, t
             checked_out += 1
     assert checked_in > 100
@@ -430,9 +430,9 @@ def test_vts_activation_delay_never_delays_the_plugins_own_heat():
     firsts = {}
     for delay in (0.0, 600.0):
         _, trace = run_one(
-            spec(variant="fgd_partial", warmup_s=0.0, vt_delay_s=delay), keep_trace=True
+            spec(variant="zbd_partial", warmup_s=0.0, vt_delay_s=delay), keep_trace=True
         )
-        heat = [c and f for c, f in zip(trace.called, trace.fgd, strict=True)]
+        heat = [c and f for c, f in zip(trace.called, trace.zbd, strict=True)]
         firsts[delay] = _first(heat, trace.t_s)
     assert math.isfinite(firsts[0.0])
     assert firsts[600.0] == firsts[0.0]
@@ -443,10 +443,10 @@ def test_the_plugin_is_working_from_the_first_step_and_vt_decides_nothing_then()
     thresholds (and its delay) are not the call: no step of a clean run is VT's."""
     for delay in (0.0, 600.0):
         _, trace = run_one(
-            spec(variant="fgd_partial", warmup_s=0.0, vt_delay_s=delay), keep_trace=True
+            spec(variant="zbd_partial", warmup_s=0.0, vt_delay_s=delay), keep_trace=True
         )
         assert trace is not None
-        assert all(trace.fgd[i] == 1 for i in range(len(trace.t_s)))
+        assert all(trace.zbd[i] == 1 for i in range(len(trace.t_s)))
         assert all(reason is None for reason in trace.defer)
 
 
@@ -467,7 +467,7 @@ def test_a_restart_closes_no_gate_and_defers_to_nobody():
     assert sum(plain.defer_s.values()) == 0.0
     assert sum(restarted.defer_s.values()) == 0.0
     assert "starting" not in restarted.defer_s
-    assert all(trace.fgd[i] == 1 for i in range(len(trace.t_s)))
+    assert all(trace.zbd[i] == 1 for i in range(len(trace.t_s)))
 
 
 def test_after_a_restart_a_tpi_zone_reads_no_demand_but_a_pi_zone_keeps_its_own():
@@ -512,7 +512,7 @@ def base(out: Path, *more: str) -> list[str]:
     [
         (["--house", "nowhere"], "nowhere"),
         (["--weather", "monsoon"], "monsoon"),
-        (["--variant", "fgd_wishful"], "fgd_wishful"),
+        (["--variant", "zbd_wishful"], "zbd_wishful"),
         (["--days", "0"], "days"),
         (["--days", "-3"], "days"),
         (["--days", "31"], "days"),
@@ -614,7 +614,7 @@ def test_a_sweep_against_a_set_value_is_checked_too(
 
 
 FILES = {"runs.csv", "zones.csv", "verdicts.csv", "summary.txt", "spec.txt"}
-RUN = ["--days", "1.3", "--variant", "vt_count", "--variant", "fgd_partial"]
+RUN = ["--days", "1.3", "--variant", "vt_count", "--variant", "zbd_partial"]
 """A day and a third after the day's warm-up: the default restart (day 2, 06:30) falls in it."""
 
 
@@ -663,7 +663,7 @@ def test_the_command_line_runs_the_floor_on_a_cycle_of_its_own(
 
 @pytest.mark.parametrize(
     "variants",
-    [["vt_count"], ["fgd_partial"]],
+    [["vt_count"], ["zbd_partial"]],
     ids=["only VT's own rule", "the plugin without a baseline to judge it against"],
 )
 def test_a_run_that_judges_no_plugin_run_exits_4_and_says_so(
@@ -709,9 +709,9 @@ def judged_run(tmp_path_factory: pytest.TempPathFactory) -> Path:
     the plugin's run is judged and has verdict rows."""
     out = tmp_path_factory.mktemp("base") / "out"
     argv = ["--out", str(out), "--house", "ref_vt_2345", "--weather", "mild"]
-    code = main([*argv, "--days", "1.3", "--variant", "vt_count", "--variant", "fgd_partial"])
+    code = main([*argv, "--days", "1.3", "--variant", "vt_count", "--variant", "zbd_partial"])
     assert code in (0, 1)  # judged: a short run may well fail a criterion
-    assert any(r["variant"] == "fgd_partial" for r in _rows(out / "verdicts.csv"))
+    assert any(r["variant"] == "zbd_partial" for r in _rows(out / "verdicts.csv"))
     return out
 
 
@@ -725,7 +725,7 @@ def result_folder(judged_run: Path, tmp_path_factory: pytest.TempPathFactory) ->
     return _derive(
         judged_run,
         fixed,
-        runs={"needless_fgd_s": "3600.0", "needless_defer_s": "0.0"},
+        runs={"needless_zbd_s": "3600.0", "needless_defer_s": "0.0"},
         zones={"longest_cold_s": "810.0"},
     )
 
@@ -735,13 +735,13 @@ def unjudged_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The result folder of a plugin run with no baseline: no verdict rows (exit 4)."""
     out = tmp_path_factory.mktemp("unjudged") / "out"
     argv = ["--out", str(out), "--house", "ref_vt_2345", "--weather", "mild"]
-    assert main([*argv, "--days", "1.3", "--variant", "fgd_partial"]) == 4
+    assert main([*argv, "--days", "1.3", "--variant", "zbd_partial"]) == 4
     assert (out / "runs.csv").exists()
     return out
 
 
 def _plugin_row(folder: Path) -> dict[str, str]:
-    return next(r for r in _rows(folder / "runs.csv") if r["variant"].startswith("fgd"))
+    return next(r for r in _rows(folder / "runs.csv") if r["variant"].startswith("zbd"))
 
 
 def _derive(
@@ -787,7 +787,7 @@ def _compare(
 
 
 def _needless(result_dir: Path) -> float:
-    return float(_plugin_row(result_dir)["needless_fgd_s"])
+    return float(_plugin_row(result_dir)["needless_zbd_s"])
 
 
 def test_comparing_a_folder_with_itself_replaces_nothing(
@@ -805,7 +805,7 @@ def test_a_candidate_with_half_the_needless_call_and_the_same_comfort_replaces(
     result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
     half = str(_needless(result_folder) / 2.0)
-    cand = _derive(result_folder, tmp_path / "cand", runs={"needless_fgd_s": half})
+    cand = _derive(result_folder, tmp_path / "cand", runs={"needless_zbd_s": half})
     code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
     assert code == 0, printed
     assert "replaces" in (tmp_path / "cmp" / "compare.txt").read_text()
@@ -815,7 +815,7 @@ def test_a_gain_under_a_tenth_does_not_replace(
     result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
     nearly = str(_needless(result_folder) * 0.95)
-    cand = _derive(result_folder, tmp_path / "cand", runs={"needless_fgd_s": nearly})
+    cand = _derive(result_folder, tmp_path / "cand", runs={"needless_zbd_s": nearly})
     code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
     assert code == 1, printed
 
@@ -825,7 +825,7 @@ def test_the_gain_counts_the_plugins_whole_needless_call(
 ):
     """Time moved from the plugin's own call into VT's (deferred) call is no gain."""
     total = _needless(result_folder)
-    moved = {"needless_fgd_s": "0", "needless_defer_s": str(total)}
+    moved = {"needless_zbd_s": "0", "needless_defer_s": str(total)}
     cand = _derive(result_folder, tmp_path / "cand", runs=moved)
     code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
     assert code == 1, printed
@@ -846,7 +846,7 @@ def test_a_candidate_with_a_worse_comfort_does_not_replace_whatever_it_saves(
     cand = _derive(
         result_folder,
         tmp_path / "cand",
-        runs={"needless_fgd_s": half},
+        runs={"needless_zbd_s": half},
         zones={"longest_cold_s": str(longest_s)},
     )
     code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
@@ -871,7 +871,7 @@ def test_a_candidate_that_fails_a_criterion_of_its_own_does_not_replace(
         "detail": "hall: 4000 s over half a kelvin",
     }
     cand = _derive(
-        result_folder, tmp_path / "cand", runs={"needless_fgd_s": half}, verdicts=[failed]
+        result_folder, tmp_path / "cand", runs={"needless_zbd_s": half}, verdicts=[failed]
     )
     code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
     assert code == 1, printed
@@ -892,7 +892,7 @@ def test_a_failure_that_is_the_houses_finding_does_not_stop_a_replacement(
         "detail": "the house's own",
     }
     cand = _derive(
-        result_folder, tmp_path / "cand", runs={"needless_fgd_s": half}, verdicts=[finding]
+        result_folder, tmp_path / "cand", runs={"needless_zbd_s": half}, verdicts=[finding]
     )
     code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
     assert code == 0, printed
@@ -906,7 +906,7 @@ def test_a_comfort_figure_that_is_no_number_never_lets_a_candidate_replace(
     cand = _derive(
         result_folder,
         tmp_path / "cand",
-        runs={"needless_fgd_s": half},
+        runs={"needless_zbd_s": half},
         zones={"longest_cold_s": bad},
     )
     code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
@@ -917,7 +917,7 @@ def test_a_comfort_figure_that_is_no_number_never_lets_a_candidate_replace(
 def test_a_needless_figure_that_is_no_time_never_lets_a_candidate_replace(
     result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], bad: str
 ):
-    cand = _derive(result_folder, tmp_path / "cand", runs={"needless_fgd_s": bad})
+    cand = _derive(result_folder, tmp_path / "cand", runs={"needless_zbd_s": bad})
     code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
     assert code in (1, 2), printed
 
@@ -989,7 +989,7 @@ def floor_folders(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]
         out = tmp_path_factory.mktemp("floor") / "out"
         argv = ["--out", str(out), "--house", "ref_floor_relay", "--weather", "mild"]
         code = main(
-            [*argv, "--days", "1.3", "--variant", "vt_count", "--variant", "fgd_partial", *extra]
+            [*argv, "--days", "1.3", "--variant", "vt_count", "--variant", "zbd_partial", *extra]
         )
         assert code in (0, 1)
         folders.append(out)
@@ -1018,10 +1018,10 @@ def test_compare_pairs_folders_run_on_the_same_cycle(
 def test_compare_names_a_figure_that_is_not_a_number(
     result_folder: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ):
-    cand = _derive(result_folder, tmp_path / "cand", runs={"needless_fgd_s": "plenty"})
+    cand = _derive(result_folder, tmp_path / "cand", runs={"needless_zbd_s": "plenty"})
     code, printed = _compare(capsys, result_folder, cand, tmp_path / "cmp")
     assert code == 2, printed
-    assert "needless_fgd_s" in printed
+    assert "needless_zbd_s" in printed
 
 
 def test_compare_makes_no_runs_and_refuses_a_house(

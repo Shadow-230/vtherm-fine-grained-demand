@@ -17,8 +17,8 @@ from dataclasses import replace
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand.core import never, rogue
-from custom_components.vtherm_fine_grained_demand.core.house import (
+from custom_components.vtherm_zone_boiler_demand.core import never, rogue
+from custom_components.vtherm_zone_boiler_demand.core.house import (
     HouseInput,
     HouseReason,
     HouseState,
@@ -26,21 +26,21 @@ from custom_components.vtherm_fine_grained_demand.core.house import (
     call_of,
     decide,
 )
-from custom_components.vtherm_fine_grained_demand.core.never import NeverState
-from custom_components.vtherm_fine_grained_demand.core.params import (
+from custom_components.vtherm_zone_boiler_demand.core.never import NeverState
+from custom_components.vtherm_zone_boiler_demand.core.params import (
     CheckParams,
     HouseParams,
     ZoneParams,
 )
-from custom_components.vtherm_fine_grained_demand.core.rogue import RogueState
-from custom_components.vtherm_fine_grained_demand.core.zone import (
+from custom_components.vtherm_zone_boiler_demand.core.rogue import RogueState
+from custom_components.vtherm_zone_boiler_demand.core.zone import (
     ZoneInput,
     ZoneState,
     step_zone,
 )
-from sim.fgd import fgd_step, new_fgd, restart, zone_input
 from sim.model import House
 from sim.vt import ZoneView
+from sim.zbd import new_zbd, restart, zbd_step, zone_input
 
 HouseMaker = Callable[..., House]
 Views = Callable[..., ZoneView]
@@ -52,9 +52,9 @@ def _house(house_factory: HouseMaker) -> House:
     return replace(base, zones=(base.zones[0], replace(base.zones[1], weight=2.0)))
 
 
-def _fgd(house_factory: HouseMaker):
+def _zbd(house_factory: HouseMaker):
     house = _house(house_factory)
-    return house, new_fgd(house, ZoneParams(), HouseParams(), CheckParams())
+    return house, new_zbd(house, ZoneParams(), HouseParams(), CheckParams())
 
 
 # --- zone_input -----------------------------------------------------------------------------------
@@ -100,18 +100,18 @@ def test_zone_input_does_not_clean_wrong_values(view_factory: Views):
     assert given.current == math.inf
 
 
-# --- new_fgd ---------------------------------------------------------------------------
+# --- new_zbd ---------------------------------------------------------------------------
 
 
 def test_a_zones_params_carry_the_house_zones_weight(house_factory: HouseMaker):
-    _, fgd = _fgd(house_factory)
-    assert fgd.zone_params["a"].weight == 1.0
-    assert fgd.zone_params["b"].weight == 2.0
-    assert fgd.zone_params["a"] == replace(ZoneParams(), weight=1.0)
-    assert set(fgd.zones) == set(fgd.rogue) == set(fgd.never) == {"a", "b"}
-    assert fgd.zones["a"] == ZoneState()
-    assert fgd.house == HouseState()
-    assert fgd.last is None
+    _, zbd = _zbd(house_factory)
+    assert zbd.zone_params["a"].weight == 1.0
+    assert zbd.zone_params["b"].weight == 2.0
+    assert zbd.zone_params["a"] == replace(ZoneParams(), weight=1.0)
+    assert set(zbd.zones) == set(zbd.rogue) == set(zbd.never) == {"a", "b"}
+    assert zbd.zones["a"] == ZoneState()
+    assert zbd.house == HouseState()
+    assert zbd.last is None
 
 
 # --- the replay ------------------------------------------------------------------------
@@ -142,8 +142,8 @@ def _views(view_factory: Views, rng: random.Random, k: int) -> list[ZoneView]:
 def test_two_hours_of_ticks_equal_a_direct_replay_of_the_core(
     house_factory: HouseMaker, view_factory: Views
 ):
-    house, fgd = _fgd(house_factory)
-    rng_fgd, rng_replay = random.Random(11), random.Random(11)
+    house, zbd = _zbd(house_factory)
+    rng_zbd, rng_replay = random.Random(11), random.Random(11)
     params, house_params, check = ZoneParams(), HouseParams(), CheckParams()
     zone_params = {z.name: replace(params, weight=z.weight) for z in house.zones}
     zone_states = {z.name: ZoneState() for z in house.zones}
@@ -153,8 +153,8 @@ def test_two_hours_of_ticks_equal_a_direct_replay_of_the_core(
 
     for k in range(240):  # 2 h at the 30-s tick
         t = k * TICK_S
-        views = _views(view_factory, rng_fgd, k)
-        decision = fgd_step(fgd, views, True, t)
+        views = _views(view_factory, rng_zbd, k)
+        decision = zbd_step(zbd, views, True, t)
 
         replay = _views(view_factory, rng_replay, k)
         calls = []
@@ -176,16 +176,16 @@ def test_two_hours_of_ticks_equal_a_direct_replay_of_the_core(
                 never_states[view.name], given, result, zone_params[view.name], t
             )
             calls.append(call_of(result, view.weight, view.power_w))
-            assert fgd.results[view.name] == result, (k, view.name)
+            assert zbd.results[view.name] == result, (k, view.name)
         expected = decide(house_state, HouseInput(calls), house_params, t)
         house_state = expected.state
 
         assert decision == expected, k
-        assert fgd.last == expected
-        assert fgd.house == house_state
-    assert fgd.zones == zone_states
-    assert fgd.rogue == rogue_states
-    assert fgd.never == never_states
+        assert zbd.last == expected
+        assert zbd.house == house_state
+    assert zbd.zones == zone_states
+    assert zbd.rogue == rogue_states
+    assert zbd.never == never_states
 
 
 # --- restart and VT unknown ------------------------------------------------------------
@@ -199,10 +199,10 @@ def _busy(view_factory: Views, **given: object) -> list[ZoneView]:
     ]
 
 
-def _run(fgd, view_factory: Views, ticks: int, start: float = 0.0, **given: object) -> float:
+def _run(zbd, view_factory: Views, ticks: int, start: float = 0.0, **given: object) -> float:
     t = start
     for _ in range(ticks):
-        fgd_step(fgd, _busy(view_factory, **given), True, t)
+        zbd_step(zbd, _busy(view_factory, **given), True, t)
         t += TICK_S
     return t
 
@@ -210,19 +210,19 @@ def _run(fgd, view_factory: Views, ticks: int, start: float = 0.0, **given: obje
 def test_restart_clears_the_zones_and_the_house_but_keeps_the_flags(
     house_factory: HouseMaker, view_factory: Views
 ):
-    _, fgd = _fgd(house_factory)
-    _run(fgd, view_factory, 60)
-    assert fgd.zones["a"] != ZoneState()  # something has been learnt
-    assert fgd.house != HouseState()
-    rogue_before, never_before = dict(fgd.rogue), dict(fgd.never)
+    _, zbd = _zbd(house_factory)
+    _run(zbd, view_factory, 60)
+    assert zbd.zones["a"] != ZoneState()  # something has been learnt
+    assert zbd.house != HouseState()
+    rogue_before, never_before = dict(zbd.rogue), dict(zbd.never)
     assert rogue_before["a"] != RogueState()
 
-    restart(fgd)
+    restart(zbd)
 
-    assert fgd.zones == {"a": ZoneState(), "b": ZoneState()}
-    assert fgd.house == HouseState()
-    assert fgd.rogue == rogue_before
-    assert fgd.never == never_before
+    assert zbd.zones == {"a": ZoneState(), "b": ZoneState()}
+    assert zbd.house == HouseState()
+    assert zbd.rogue == rogue_before
+    assert zbd.never == never_before
 
 
 def test_after_a_restart_the_first_answer_is_heat_at_once_for_open_valves(
@@ -230,12 +230,12 @@ def test_after_a_restart_the_first_answer_is_heat_at_once_for_open_valves(
 ):
     """No start-up gate (G §4.6): the first answer after a restart is the call, the valves found
     open at the zones' first readings counting at once (G §4.7)."""
-    _, fgd = _fgd(house_factory)
-    t = _run(fgd, view_factory, 60)
-    assert fgd.last is not None
-    assert fgd.last.outcome is Outcome.HEAT  # two zones fully asking and open: calling
-    restart(fgd)
-    decision = fgd_step(fgd, _busy(view_factory), True, t)
+    _, zbd = _zbd(house_factory)
+    t = _run(zbd, view_factory, 60)
+    assert zbd.last is not None
+    assert zbd.last.outcome is Outcome.HEAT  # two zones fully asking and open: calling
+    restart(zbd)
+    decision = zbd_step(zbd, _busy(view_factory), True, t)
     assert decision is not None
     assert decision.outcome is Outcome.HEAT
     assert decision.reason is HouseReason.REQUESTS
@@ -246,16 +246,16 @@ def test_after_a_restart_a_valve_found_closed_waits_for_its_delay(
 ):
     """A restart gives the first-reading exception back: a closed first reading uses it up, the
     valve that opens a tick later waits the opening delay (180 s) from then."""
-    _, fgd = _fgd(house_factory)
-    t = _run(fgd, view_factory, 60)
-    restart(fgd)
-    decision = fgd_step(fgd, _busy(view_factory, opening=False), True, t)
+    _, zbd = _zbd(house_factory)
+    t = _run(zbd, view_factory, 60)
+    restart(zbd)
+    decision = zbd_step(zbd, _busy(view_factory, opening=False), True, t)
     assert decision is not None
     assert decision.outcome is Outcome.IDLE
     outcomes = []
     for _ in range(8):
         t += TICK_S
-        decision = fgd_step(fgd, _busy(view_factory), True, t)
+        decision = zbd_step(zbd, _busy(view_factory), True, t)
         assert decision is not None
         outcomes.append(decision.outcome)
     # opened at the first of these ticks: counted 180 s later, six ticks on
@@ -265,11 +265,11 @@ def test_after_a_restart_a_valve_found_closed_waits_for_its_delay(
 def test_zones_not_fresh_after_a_restart_never_make_the_plugin_heat(
     house_factory: HouseMaker, view_factory: Views
 ):
-    _, fgd = _fgd(house_factory)
-    t = _run(fgd, view_factory, 60)
-    restart(fgd)
+    _, zbd = _zbd(house_factory)
+    t = _run(zbd, view_factory, 60)
+    restart(zbd)
     for _ in range(4):  # the 120-s gap, at the 30-s tick
-        decision = fgd_step(fgd, _busy(view_factory, fresh=False), True, t)
+        decision = zbd_step(zbd, _busy(view_factory, fresh=False), True, t)
         assert decision is not None
         assert decision.outcome is Outcome.IDLE  # no zone data is no heat, not a hand-over
         assert decision.reason is HouseReason.NO_ZONE_DATA
@@ -280,12 +280,12 @@ def test_vt_unknown_makes_the_plugin_blind_at_those_ticks_only(
     house_factory: HouseMaker, view_factory: Views
 ):
     """``vt_known`` False: no decision (VT's thresholds decide), at those ticks only."""
-    _, fgd = _fgd(house_factory)
-    t = _run(fgd, view_factory, 40)  # the plugin is calling
+    _, zbd = _zbd(house_factory)
+    t = _run(zbd, view_factory, 40)  # the plugin is calling
     unknown_ticks = {2, 3}
     decisions = []
     for k in range(10):
-        decisions.append(fgd_step(fgd, _busy(view_factory), k not in unknown_ticks, t))
+        decisions.append(zbd_step(zbd, _busy(view_factory), k not in unknown_ticks, t))
         t += TICK_S
     assert [k for k, decision in enumerate(decisions) if decision is None] == [2, 3]
     assert all(
@@ -301,14 +301,14 @@ def test_a_long_blind_tick_run_steps_the_zones_as_unknown_so_the_valves_prove_th
     limit) clears the opening: the valves have to prove it again — 180 s: six ticks idle with "no
     opening", then the call — though the zones are the same and the first reading's exception is
     used up."""
-    _, fgd = _fgd(house_factory)
-    t = _run(fgd, view_factory, 40)
+    _, zbd = _zbd(house_factory)
+    t = _run(zbd, view_factory, 40)
     for _ in range(4):
-        assert fgd_step(fgd, _busy(view_factory), False, t) is None
+        assert zbd_step(zbd, _busy(view_factory), False, t) is None
         t += TICK_S
     after = []
     for _ in range(8):
-        decision = fgd_step(fgd, _busy(view_factory), True, t)
+        decision = zbd_step(zbd, _busy(view_factory), True, t)
         assert decision is not None
         after.append((decision.outcome, decision.reason))
         t += TICK_S
@@ -321,13 +321,13 @@ def test_a_short_blind_spell_keeps_the_openings_it_had_proved(
 ):
     """§16.2: two blind ticks (60 s) are a gap shorter than the limit: the valves that had served
     their delay count again at the first tick that knows them — no idle ticks, no wait."""
-    _, fgd = _fgd(house_factory)
-    t = _run(fgd, view_factory, 40)
+    _, zbd = _zbd(house_factory)
+    t = _run(zbd, view_factory, 40)
     for _ in range(2):
-        assert fgd_step(fgd, _busy(view_factory), False, t) is None
+        assert zbd_step(zbd, _busy(view_factory), False, t) is None
         t += TICK_S
     for _ in range(6):
-        decision = fgd_step(fgd, _busy(view_factory), True, t)
+        decision = zbd_step(zbd, _busy(view_factory), True, t)
         assert decision is not None
         assert (decision.outcome, decision.reason) == (Outcome.HEAT, HouseReason.REQUESTS)
         t += TICK_S
@@ -338,26 +338,26 @@ def test_a_long_blind_spell_never_heats_and_the_first_known_tick_does_not_either
 ):
     """Blind for ten minutes: every answer None; the first known tick after it cannot call (its
     valves are not proved open), whatever the zones asked before."""
-    _, fgd = _fgd(house_factory)
-    t = _run(fgd, view_factory, 40)
+    _, zbd = _zbd(house_factory)
+    t = _run(zbd, view_factory, 40)
     for _ in range(20):
-        assert fgd_step(fgd, _busy(view_factory), False, t) is None
+        assert zbd_step(zbd, _busy(view_factory), False, t) is None
         t += TICK_S
-    decision = fgd_step(fgd, _busy(view_factory), True, t)
+    decision = zbd_step(zbd, _busy(view_factory), True, t)
     assert decision is not None
     assert decision.outcome is Outcome.IDLE
 
 
 def test_a_blind_house_from_the_start_never_answers(house_factory: HouseMaker, view_factory: Views):
-    _, fgd = _fgd(house_factory)
+    _, zbd = _zbd(house_factory)
     t = 0.0
     for _ in range(100):
-        assert fgd_step(fgd, _busy(view_factory), False, t) is None
+        assert zbd_step(zbd, _busy(view_factory), False, t) is None
         t += TICK_S
 
 
 def test_wrong_data_never_makes_the_plugin_heat(house_factory: HouseMaker, view_factory: Views):
-    _, fgd = _fgd(house_factory)
+    _, zbd = _zbd(house_factory)
     t = 0.0
     wrong: Sequence[dict[str, object]] = (
         {"demand": math.nan, "sensor_c": math.nan},
@@ -372,7 +372,7 @@ def test_wrong_data_never_makes_the_plugin_heat(house_factory: HouseMaker, view_
                 view_factory(name=n, setpoint_c=21.0, weight=w, **given)
                 for n, w in (("a", 1.0), ("b", 2.0))
             ]
-            decision = fgd_step(fgd, views, True, t)
+            decision = zbd_step(zbd, views, True, t)
             assert decision is not None
             assert decision.outcome is not Outcome.HEAT, given
             t += TICK_S

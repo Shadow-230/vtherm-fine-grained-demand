@@ -7,7 +7,7 @@
     "problem_unknown": "Problem, którego ta strona nie zna",
     "repair_unknown": "Zgłoszono problem; zajrzyj do Napraw",
     "house": {
-      "title": "Fine-Grained Demand: o co proszą strefy",
+      "title": "Zone Boiler Demand: o co proszą strefy",
       "head": {
         "heat": "Ciepło potrzebne",
         "no_heat": "Ciepło niepotrzebne",
@@ -78,7 +78,7 @@
       "more": "Więcej na stronie „Podgląd”"
     },
     "zone": {
-      "title": "Fine-Grained Demand: czy ta strefa prosi o ciepło?",
+      "title": "Zone Boiler Demand: czy ta strefa prosi o ciepło?",
       "failed": "Teraz nie wiadomo: ostatnie sprawdzenie się nie udało",
       "unknown": "Teraz nie wiadomo",
       "off": "Nie: strefa jest wyłączona",
@@ -158,7 +158,7 @@
       }
     },
     "tab": {
-      "title": "Fine-Grained Demand",
+      "title": "Zone Boiler Demand",
       "overview": "Podgląd",
       "settings": "Ustawienia"
     },
@@ -254,15 +254,15 @@
     },
     "cards": {
       "boiler": {
-        "title": "Fine-Grained Demand: kocioł",
+        "title": "Zone Boiler Demand: kocioł",
         "description": "Czy wtyczka prosi o ciepło i dlaczego, głosy stref i to, które strefy się liczą."
       },
       "chart": {
-        "title": "Fine-Grained Demand: wykres",
+        "title": "Zone Boiler Demand: wykres",
         "description": "Głosy, każda strefa i wezwanie kotła z ostatniej godziny, 6 godzin lub doby."
       },
       "zones": {
-        "title": "Fine-Grained Demand: strefy",
+        "title": "Zone Boiler Demand: strefy",
         "description": "Każda strefa: czy i dlaczego prosi o ciepło, jej temperatura i temperatura zadana.",
         "none_on": "Żadna strefa nie jest włączona"
       },

@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any, Final
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import EntityCategory
 
-from .entity import FgdZoneEntity, ZoneEntities
+from .entity import ZbdZoneEntity, ZoneEntities
 from .options import joining_of, settings_from_options, with_may_call
 from .zones import ZonesUnreadable, vt_zones
 
@@ -32,8 +32,8 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-    from . import FgdConfigEntry
-    from .runtime import FgdRuntime, ZoneView
+    from . import ZbdConfigEntry
+    from .runtime import ZbdRuntime, ZoneView
 
 PARALLEL_UPDATES = 0
 
@@ -42,7 +42,7 @@ ZONE_MAY_CALL: Final = "zone_may_call"
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: FgdConfigEntry,
+    entry: ZbdConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """One switch per zone counted now and later."""
@@ -58,13 +58,13 @@ async def async_setup_entry(
     zones.update()
 
 
-class ZoneMayCallSwitch(FgdZoneEntity, SwitchEntity):
+class ZoneMayCallSwitch(ZbdZoneEntity, SwitchEntity):
     """Whether one zone may call the boiler alone. Available from the first evaluation until the
     plugin stops, also when an evaluation failed: it shows a setting, not the last snapshot."""
 
     _attr_entity_category = EntityCategory.CONFIG
 
-    def __init__(self, runtime: FgdRuntime, entry: FgdConfigEntry, view: ZoneView) -> None:
+    def __init__(self, runtime: ZbdRuntime, entry: ZbdConfigEntry, view: ZoneView) -> None:
         super().__init__(runtime, entry, ZONE_MAY_CALL, view)
         self._entry = entry
 

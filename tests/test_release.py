@@ -34,7 +34,7 @@ from homeassistant.const import Platform
 from homeassistant.helpers import config_validation as cv
 
 ROOT = Path(__file__).resolve().parents[1]
-COMPONENT = ROOT / "custom_components/vtherm_fine_grained_demand"
+COMPONENT = ROOT / "custom_components/vtherm_zone_boiler_demand"
 TRANSLATIONS = sorted((COMPONENT / "translations").glob("*.json"))
 # The VT the plugin needs (13.1.0) needs Home Assistant 2026.11.0 (its hacs.json): the plugin's
 # minimum follows it.
@@ -157,7 +157,7 @@ def test_the_integration_it_reads_is_set_up_before_it_and_never_required() -> No
 def test_the_vtherm_dashboard_is_never_required() -> None:
     """The dashboard is optional, and Home Assistant is not even told to wait for it: a display
     add-on that hangs at its start must not hold back the heating."""
-    from custom_components.vtherm_fine_grained_demand.dashboard import DASHBOARD_DOMAIN
+    from custom_components.vtherm_zone_boiler_demand.dashboard import DASHBOARD_DOMAIN
 
     for key in ("dependencies", "after_dependencies", "requirements"):
         assert not any(DASHBOARD_DOMAIN in entry for entry in MANIFEST[key]), key
@@ -204,11 +204,11 @@ def _release_problems(root: Path) -> list[str]:
     problems = [
         f"{path.name} in custom_components"
         for path in sorted(components.iterdir())
-        if path.name != "vtherm_fine_grained_demand" and path.name != "__pycache__"
+        if path.name != "vtherm_zone_boiler_demand" and path.name != "__pycache__"
     ]
-    for manifest in sorted((components / "vtherm_fine_grained_demand").rglob("manifest.json")):
+    for manifest in sorted((components / "vtherm_zone_boiler_demand").rglob("manifest.json")):
         domain = _load(manifest).get("domain")
-        if domain != "vtherm_fine_grained_demand":
+        if domain != "vtherm_zone_boiler_demand":
             problems.append(f"{manifest.relative_to(root)}: {domain}")
     return problems
 
@@ -231,16 +231,16 @@ def test_the_license_travels_with_the_integration() -> None:
 def test_the_release_check_finds_a_stub(tmp_path: Path) -> None:
     """Negative: another integration copied in beside the plugin, or its manifest under the
     plugin, is found."""
-    plugin = tmp_path / "custom_components/vtherm_fine_grained_demand"
+    plugin = tmp_path / "custom_components/vtherm_zone_boiler_demand"
     plugin.mkdir(parents=True)
-    (plugin / "manifest.json").write_text(json.dumps({"domain": "vtherm_fine_grained_demand"}))
+    (plugin / "manifest.json").write_text(json.dumps({"domain": "vtherm_zone_boiler_demand"}))
     assert _release_problems(tmp_path) == []
     (plugin / "sub").mkdir()
     (plugin / "sub/manifest.json").write_text(json.dumps({"domain": "some_stub"}))
     (tmp_path / "custom_components/other_integration").mkdir()
     assert _release_problems(tmp_path) == [
         "other_integration in custom_components",
-        "custom_components/vtherm_fine_grained_demand/sub/manifest.json: some_stub",
+        "custom_components/vtherm_zone_boiler_demand/sub/manifest.json: some_stub",
     ]
 
 
@@ -272,15 +272,15 @@ def test_the_release_script_names_this_plugin_and_no_other() -> None:
     from is the integration's domain, the title the product's, the links this repository's. The
     repository's own manifest and ``hacs.json`` say the same."""
     release = _release_script()
-    assert release.DOMAIN == "vtherm_fine_grained_demand" == MANIFEST["domain"]
-    assert release.PRODUCT == "VTherm Fine-Grained Demand" == MANIFEST["name"]
-    assert release.REPOSITORY == "https://github.com/Shadow-230/vtherm-fine-grained-demand"
+    assert release.DOMAIN == "vtherm_zone_boiler_demand" == MANIFEST["domain"]
+    assert release.PRODUCT == "Zone Boiler Demand for Versatile Thermostat" == MANIFEST["name"]
+    assert release.REPOSITORY == "https://github.com/Shadow-230/vtherm-zone-boiler-demand"
     assert MANIFEST["documentation"] == release.REPOSITORY
     assert (
         release.GUIDE
         == release.REPOSITORY + "/blob/{tag}/docs/en/user-guide/user-guide.md#installation"
     )
-    assert release.PACKAGE == "vtherm_fine_grained_demand.zip"
+    assert release.PACKAGE == "vtherm_zone_boiler_demand.zip"
     for name in ("DOMAIN", "PRODUCT", "REPOSITORY", "GUIDE", "PACKAGE"):
         assert "smart" not in getattr(release, name).lower(), name
         assert "boiler" not in getattr(release, name).lower(), name
@@ -292,7 +292,7 @@ def test_hacs_installs_the_releases_zip() -> None:
     hacs = _load(ROOT / "hacs.json")
     assert hacs["zip_release"] is True
     assert hacs["filename"] == _release_script().PACKAGE
-    assert hacs["filename"] == "vtherm_fine_grained_demand.zip"
+    assert hacs["filename"] == "vtherm_zone_boiler_demand.zip"
     assert hacs["filename"].endswith(".zip")
     assert "hide_default_branch" not in hacs
 
@@ -303,7 +303,7 @@ def _ci_select_script() -> Any:
     import importlib.util
     import sys
 
-    name = "vtherm_fine_grained_demand_ci_select_for_the_release_tests"
+    name = "vtherm_zone_boiler_demand_ci_select_for_the_release_tests"
     if name in sys.modules:
         return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, ROOT / "scripts/ci_select.py")
@@ -825,7 +825,7 @@ def _release_script() -> Any:
     import importlib.util
     import sys
 
-    name = "vtherm_fine_grained_demand_release_script"
+    name = "vtherm_zone_boiler_demand_release_script"
     if name in sys.modules:
         return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, ROOT / "scripts/release.py")
@@ -846,8 +846,8 @@ def _release_script() -> Any:
 needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
 
 _MANIFEST_AT_TAG: dict[str, Any] = {
-    "domain": "vtherm_fine_grained_demand",
-    "name": "VTherm Fine-Grained Demand — a test copy",
+    "domain": "vtherm_zone_boiler_demand",
+    "name": "Zone Boiler Demand for Versatile Thermostat — a test copy",
     "version": "0.0.0",
     "requirements": ["zeta>=1", "alpha>=2"],
     "codeowners": ["@someone"],
@@ -912,7 +912,7 @@ def _make_repo(
     ``manifest``: a dict (written as the plugin's own file is), a string (written as it is) or
     None (no file)."""
     repo = tmp_path / name
-    component = repo / "custom_components/vtherm_fine_grained_demand"
+    component = repo / "custom_components/vtherm_zone_boiler_demand"
     (component / "brand").mkdir(parents=True)
     (component / "translations").mkdir()
     (component / "__init__.py").write_text("VALUE = 1\n", encoding="utf-8")
@@ -1300,12 +1300,12 @@ def test_the_release_before_must_be_filed_first() -> None:
 def test_a_release_takes_its_notes_from_unreleased(tmp_path: Path) -> None:
     """The notes are ``[Unreleased]``'s text, its wrapped lines joined, no heading repeating the
     version (the owner, 2026-12-14), ending with the link comparing the release with the newest
-    published regular release; the title is "VTherm Fine-Grained Demand v<version>"."""
+    published regular release; the title is "Zone Boiler Demand for Versatile Thermostat v<version>"."""
     release = _release_script()
     repo = _make_repo(tmp_path)
     done = release.prepare("v0.2.7", _published(*_REGULAR), repo)
     assert (done.tag, done.version, done.prerelease) == ("v0.2.7", "0.2.7", False)
-    assert done.title == "VTherm Fine-Grained Demand v0.2.7"
+    assert done.title == "Zone Boiler Demand for Versatile Thermostat v0.2.7"
     assert done.notes.startswith("### Changed\n\n" + _INSTALLATION_FLAT + "\n\n### Fixed\n\n")
     assert _FIX in done.notes
     assert "an old fix" not in done.notes  # a filed section is not the notes
@@ -1331,11 +1331,11 @@ def test_a_beta_and_a_release_candidate_are_pre_releases_with_the_same_notes(
     published = _published(("v0.2.7-beta.1", True), *_REGULAR)
     beta = release.prepare("v0.2.7-beta.2", published, repo)
     assert (beta.version, beta.prerelease) == ("0.2.7-beta.2", True)
-    assert beta.title == "VTherm Fine-Grained Demand v0.2.7-beta.2"
+    assert beta.title == "Zone Boiler Demand for Versatile Thermostat v0.2.7-beta.2"
     assert beta.notes.startswith("A pre-release, for testing.")
     assert "pre-release switch" in beta.notes
     assert (
-        "https://github.com/Shadow-230/vtherm-fine-grained-demand"
+        "https://github.com/Shadow-230/vtherm-zone-boiler-demand"
         "/blob/v0.2.7-beta.2/docs/en/user-guide/user-guide.md#installation"
     ) in beta.notes
     first_block, _, rest = beta.notes.partition("\n\n")
@@ -1347,7 +1347,10 @@ def test_a_beta_and_a_release_candidate_are_pre_releases_with_the_same_notes(
     rc = release.prepare(
         "v0.2.7-rc.1", [*published, release.Published("v0.2.7-beta.2", True)], repo
     )
-    assert (rc.prerelease, rc.title) == (True, "VTherm Fine-Grained Demand v0.2.7-rc.1")
+    assert (rc.prerelease, rc.title) == (
+        True,
+        "Zone Boiler Demand for Versatile Thermostat v0.2.7-rc.1",
+    )
     assert rc.notes.startswith("A pre-release, for testing.")
     assert _INSTALLATION_FLAT in rc.notes
     assert rc.notes.rstrip().endswith("/compare/v0.2.6...v0.2.7-rc.1")
@@ -1371,7 +1374,7 @@ def test_the_first_ever_release_is_drafted_with_nothing_published(tmp_path: Path
     release = _release_script()
     repo = _make_repo(tmp_path, changelog=_changelog(filed=""), tag=tag)
     done = release.prepare(tag, [], repo)
-    assert done.title == f"VTherm Fine-Grained Demand {tag}"
+    assert done.title == f"Zone Boiler Demand for Versatile Thermostat {tag}"
     assert done.prerelease is (tag != "v0.1.0")
     assert "Full Changelog" not in done.notes
     assert _INSTALLATION_FLAT in done.notes
@@ -1437,7 +1440,7 @@ def test_the_files_come_from_the_ref_not_the_working_folder(tmp_path: Path) -> N
     assert _INSTALLATION_FLAT not in from_commit.notes
     # a tag that was never made is no obstacle where the ref is given
     new = release.prepare("v0.2.9", _published(*_REGULAR), repo, ref=later)
-    assert new.title == "VTherm Fine-Grained Demand v0.2.9"
+    assert new.title == "Zone Boiler Demand for Versatile Thermostat v0.2.9"
 
 
 @needs_git
@@ -1445,7 +1448,7 @@ def test_a_manifest_in_the_working_folder_does_not_stand_for_the_trees(tmp_path:
     """Negative: the tag's tree has no manifest; a good one beside it, untracked, is not read."""
     release = _release_script()
     repo = _make_repo(tmp_path, manifest=None)
-    component = repo / "custom_components/vtherm_fine_grained_demand"
+    component = repo / "custom_components/vtherm_zone_boiler_demand"
     (component / "manifest.json").write_text('{"version": "0.0.0"}', encoding="utf-8")
     with pytest.raises(release.ReleaseError, match=r"manifest\.json"):
         release.prepare("v0.2.7", _published(*_REGULAR), repo)
@@ -1553,7 +1556,7 @@ _MANIFESTS = {
     "empty": "",
     "a list": "[]",
     "a string": '"0.0.0"',
-    "no version": '{"domain": "vtherm_fine_grained_demand"}',
+    "no version": '{"domain": "vtherm_zone_boiler_demand"}',
     "version null": '{"version": null}',
     "version a number": '{"version": 7}',
     "version a list": '{"version": ["0.0.0"]}',
@@ -1699,7 +1702,7 @@ def test_a_refused_tag_stops_the_run_with_an_error_and_writes_nothing(
 
 # --- the zip: the ref's tree, the tag's version in its manifest ---------------------------------
 
-_COMPONENT = "custom_components/vtherm_fine_grained_demand"
+_COMPONENT = "custom_components/vtherm_zone_boiler_demand"
 _COMPONENT_FILES = [
     "LICENSE",
     "__init__.py",
@@ -1715,7 +1718,7 @@ def test_the_zip_holds_the_trees_files_at_its_top_with_the_tags_version(
     tmp_path: Path, version: str
 ) -> None:
     """The integration's folder at the ref, its files at the zip's top (a manual installation
-    or HACS's extract goes into ``custom_components/vtherm_fine_grained_demand/``), names sorted;
+    or HACS's extract goes into ``custom_components/vtherm_zone_boiler_demand/``), names sorted;
     the manifest is the tree's JSON with only ``version`` set — keys in their order, two-space
     indent, a final newline — and nothing outside the plugin's folder comes along."""
     release = _release_script()
@@ -2035,7 +2038,7 @@ def test_main_writes_the_notes_the_zip_and_the_outputs(
     assert release.main(argv, root=repo) == 0
     assert outputs.read_text(encoding="utf-8").splitlines() == [
         "earlier=1",
-        "title=VTherm Fine-Grained Demand v0.2.7",
+        "title=Zone Boiler Demand for Versatile Thermostat v0.2.7",
         "prerelease=false",
     ]
     notes = (tmp_path / "notes.md").read_text(encoding="utf-8")
@@ -2056,7 +2059,8 @@ def test_main_prints_the_outputs_without_an_output_file(
     published = _published_file(tmp_path, "v0.2.6 false\nv0.2.5 false\nv0.2.7-beta.1 true\n")
     assert release.main(_argv(tmp_path, "v0.2.7-rc.1", published), root=repo) == 0
     assert (
-        capsys.readouterr().out == "title=VTherm Fine-Grained Demand v0.2.7-rc.1\nprerelease=true\n"
+        capsys.readouterr().out
+        == "title=Zone Boiler Demand for Versatile Thermostat v0.2.7-rc.1\nprerelease=true\n"
     )
     assert (tmp_path / "notes.md").read_text(encoding="utf-8").startswith("A pre-release")
     version = json.loads(_zip_entries(tmp_path / "p.zip")["manifest.json"])["version"]
@@ -2603,7 +2607,7 @@ def _png_size(path: Path) -> tuple[int, int]:
 def test_the_brand_images_meet_home_assistants_sizes() -> None:
     """The icon square at 256 and 512 pixels; the logo's shortest side 128-256 pixels, its
     @2x 256-512 (Home Assistant's brand rules)."""
-    brand = ROOT / "custom_components/vtherm_fine_grained_demand/brand"
+    brand = ROOT / "custom_components/vtherm_zone_boiler_demand/brand"
     assert _png_size(brand / "icon.png") == (256, 256)
     assert _png_size(brand / "icon@2x.png") == (512, 512)
     assert 128 <= min(_png_size(brand / "logo.png")) <= 256
@@ -2883,7 +2887,7 @@ def test_ci_builds_the_dashboards_tiles_as_committed() -> None:
     assert commands == ["npm ci", "npm test", "npm run build"]
     check = next(i for i, run in enumerate(runs) if "git status --porcelain" in run)
     assert (
-        "git status --porcelain -- ../custom_components/vtherm_fine_grained_demand/frontend"
+        "git status --porcelain -- ../custom_components/vtherm_zone_boiler_demand/frontend"
         in runs[check]
     )
     assert check > runs.index("npm run build")

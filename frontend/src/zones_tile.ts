@@ -23,7 +23,7 @@ import { languageOf, localeOf, translate, type Translate } from "./shared";
 export type { Translate } from "./shared";
 
 /** The element's tag name; the dashboard's definition names it (`dashboard.ts`). */
-export const ZONES_TAG = "vtherm-fine-grained-demand-zones";
+export const ZONES_TAG = "vtherm-zone-boiler-demand-zones";
 
 /** What a part of the bar stands for: with the plugin's answer the votes, else what Home Assistant says. */
 export type SegmentKind = "full" | "half" | "none" | "unknown" | "heating" | "idle" | "off" | "unavailable";

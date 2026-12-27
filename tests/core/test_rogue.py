@@ -3,7 +3,7 @@ of its run time since the last reset, for an hour, once it has run over 40 hours
 the installer. The run time resets by itself above 400 hours.
 
 The asking is G36's **reset request** on the zone's demand (D-29, plan D §6.10): on at a demand of
-0.95 or more, held until the demand is under 0.85. FGD's own request (the plant request, held to
+0.95 or more, held until the demand is under 0.85. ZBD's own request (the plant request, held to
 10 %, which a healthy zone holds all day on a cold day) is not read. The zone asks while it runs
 and the request is on; a blocked zone does not run, does not ask, and keeps its latch.
 
@@ -23,16 +23,16 @@ from typing import Any
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand.core import rogue
-from custom_components.vtherm_fine_grained_demand.core.params import CheckParams
-from custom_components.vtherm_fine_grained_demand.core.rogue import (
+from custom_components.vtherm_zone_boiler_demand.core import rogue
+from custom_components.vtherm_zone_boiler_demand.core.params import CheckParams
+from custom_components.vtherm_zone_boiler_demand.core.rogue import (
     GAP_S,
     RogueState,
     cumulative,
     is_rogue,
     observe,
 )
-from custom_components.vtherm_fine_grained_demand.core.zone import (
+from custom_components.vtherm_zone_boiler_demand.core.zone import (
     Block,
     Reason,
     ZoneResult,
@@ -386,7 +386,7 @@ def test_the_request_can_be_set_again_after_a_release() -> None:
 
 
 def test_the_cold_day_floor_one_peak_then_the_demand_under_the_band_is_not_flagged() -> None:
-    """A floor zone's valve reached 0.95 once; all day it is at 0.10–0.84. FGD's plant request
+    """A floor zone's valve reached 0.95 once; all day it is at 0.10–0.84. ZBD's plant request
     would hold all that time (to 0.10); the reset request is released at the first 0.84."""
     day = [0.95] + [0.10 + 0.74 * (m % 10) / 9 for m in range(3000)]  # 0.10 … 0.84
     assert max(day[1:]) < 0.85

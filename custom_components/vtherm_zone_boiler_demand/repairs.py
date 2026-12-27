@@ -21,7 +21,7 @@ from homeassistant.helpers import issue_registry as ir
 
 from .const import DOMAIN
 from .issues import ZONE_ROGUE, IssueKey
-from .runtime import FgdRuntime
+from .runtime import ZbdRuntime
 from .vt_boundary import ThresholdResult, set_count_threshold
 
 if TYPE_CHECKING:
@@ -77,7 +77,7 @@ class RogueResetFlow(RepairsFlow):
                 entry is None
                 or entry.domain != DOMAIN
                 or entry.state is not ConfigEntryState.LOADED
-                or not isinstance(runtime, FgdRuntime)
+                or not isinstance(runtime, ZbdRuntime)
             ):
                 return self.async_abort(reason="entry_missing")
             if not runtime.reset_rogue(self._zone):

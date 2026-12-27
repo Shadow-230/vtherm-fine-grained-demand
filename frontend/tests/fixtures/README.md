@@ -1,4 +1,4 @@
-# Shared answers of `vtherm_fine_grained_demand/dashboard`
+# Shared answers of `vtherm_zone_boiler_demand/dashboard`
 
 Each file is one whole answer (plan H §6.1 and §15.2; every key present), made of invented names. The
 TypeScript tests read them; the Python tests (`tests/test_websocket_api.py`) build the house described

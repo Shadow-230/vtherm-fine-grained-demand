@@ -17,7 +17,7 @@ import pytest
 import sim
 
 SIM_DIR = Path(sim.__file__).resolve().parent  # wherever the package under test is
-CORE_PACKAGE = "custom_components.vtherm_fine_grained_demand.core"
+CORE_PACKAGE = "custom_components.vtherm_zone_boiler_demand.core"
 
 
 def _resolve_relative(level: int, module: str | None) -> str:
@@ -114,7 +114,7 @@ def test_sim_has_the_modules_the_plan_names():
         "regulators.py",
         "houses.py",
         "vt.py",
-        "fgd.py",
+        "zbd.py",
         "variants.py",
         "metrics.py",
         "criteria.py",
@@ -133,8 +133,8 @@ def test_sim_has_the_modules_the_plan_names():
         "from numpy import array\n",
         "from custom_components.versatile_thermostat import base_thermostat\n",
         "import custom_components.versatile_thermostat.sensor\n",
-        "from custom_components.vtherm_fine_grained_demand import config_flow\n",
-        "from custom_components.vtherm_fine_grained_demand.rooms import Room\n",
+        "from custom_components.vtherm_zone_boiler_demand import config_flow\n",
+        "from custom_components.vtherm_zone_boiler_demand.rooms import Room\n",
         "from tests.sim import conftest\n",
         "x = __import__('numpy')\n",
         "import importlib\nimportlib.import_module('numpy')\n",

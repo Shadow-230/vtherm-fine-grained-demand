@@ -36,7 +36,7 @@ from .const import DOMAIN
 from .heat import HEAT_KEY
 from .issues import WATCHER_KEY
 from .options import settings_from_options
-from .runtime import FgdRuntime
+from .runtime import ZbdRuntime
 from .zones import VT_DOMAIN
 
 if TYPE_CHECKING:
@@ -139,7 +139,7 @@ async def async_get_config_entry_diagnostics(
         "temperature_differences": TEMPERATURE_DIFFERENCES,
     }
     runtime = getattr(entry, "runtime_data", None)
-    if isinstance(runtime, FgdRuntime):
+    if isinstance(runtime, ZbdRuntime):
         _settings, problems = settings_from_options(entry.options)
         data["settings"] = plain(runtime.settings)
         data["settings_problems"] = list(problems)
