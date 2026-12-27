@@ -121,7 +121,7 @@ export function hostWithNatives(
   withComplements = true,
 ): FakeHost {
   const list = natives(central, withComplements);
-  const host = createFakeHost({ dashboardVersion: "0.5.2", knownPlugins: [...list.map((plugin) => plugin.id), "vtherm_fine_grained_demand", ...extra] });
+  const host = createFakeHost({ dashboardVersion: "0.5.2", knownPlugins: [...list.map((plugin) => plugin.id), "vtherm_zone_boiler_demand", ...extra] });
   for (const plugin of list) {
     const issues = host.registerPlugin(plugin);
     if (issues.length > 0) throw new Error(`The stand-in of the dashboard's own plugins is wrong: ${JSON.stringify(issues)}`);

@@ -5,12 +5,12 @@
 [![HACS][hacs-shield]](#instalacja)
 [![Buy me a coffee][bmc-shield]][bmc]
 
-# VTherm Fine-Grained Demand
+# Zone Boiler Demand for Versatile Thermostat
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
-    <img src="docs/images/banner-light.png" alt="VTherm Fine-Grained Demand" width="600">
+    <img src="docs/images/banner-light.png" alt="Zone Boiler Demand for Versatile Thermostat" width="600">
   </picture>
 </p>
 
@@ -24,12 +24,12 @@ i otwartych zaworów.
 > Zgłaszaj, co widzisz: [zgłoszenia][issues].
 > Gdzie jesteśmy: [Stan](#stan) · co dalej: [Plan rozwoju](#plan-rozwoju).
 
-**VTherm Fine-Grained Demand** to wtyczka do [Versatile Thermostat][vt] (VT) — nie jest częścią VT
-ani dziełem jego autorów — która decyduje, strefa po strefie, czy dom potrzebuje teraz kotła. Strefa
-to jeden termostat VT, który liczy kocioł centralny VT. Cel: każda strefa, której brakuje ciepła, je
-dostaje, a kocioł jest wzywany tylko wtedy, gdy jakaś strefa naprawdę może to ciepło odebrać — bez
-małej strefy marznącej za wysokim progiem i bez palenia dla lekko uchylonego zaworu. Kocioł
-centralny VT zostaje: pyta wtyczkę i to on wysyła kotłowi polecenia.
+**Zone Boiler Demand for Versatile Thermostat** współpracuje z [Versatile Thermostat][vt] (VT). To
+wtyczka, nie jest częścią VT ani dziełem jego autorów. Decyduje, strefa po strefie, czy dom
+potrzebuje teraz kotła. Strefa to jeden termostat VT, który liczy kocioł centralny VT. Cel: każda
+strefa, której brakuje ciepła, je dostaje, a kocioł jest wzywany tylko wtedy, gdy jakaś strefa
+naprawdę może to ciepło odebrać — bez małej strefy marznącej za wysokim progiem i bez palenia dla
+lekko uchylonego zaworu. Kocioł centralny VT zostaje: pyta wtyczkę i to on wysyła kotłowi polecenia.
 
 To **nie** jest regulator pomieszczeń (pomieszczenia zostają przy VT i jego algorytmach). Nie
 ustawia temperatury wody w kotle, nie steruje zaworami, pompami ani pompami ciepła i nie wysyła
@@ -61,13 +61,15 @@ jego własny interfejs wtyczek i nigdy sama nie przełącza kotła. Co najpierw 
 
 Zainstaluj najnowsze wydanie ze [strony wydań][releases]. W skrócie:
 
-1. Dodaj `Shadow-230/vtherm-fine-grained-demand` z linku: w Marketplace (Home Assistant 2026.11 i
+1. Dodaj `Shadow-230/vtherm-zone-boiler-demand` z linku: w Marketplace (Home Assistant 2026.11 i
    nowszy). Ten przycisk otwiera je w Twoim Home Assistancie:
 
    [![Otwórz to repozytorium w Marketplace Twojego Home Assistanta][marketplace-badge]][marketplace-link]
 2. Zainstaluj: Home Assistant proponuje najnowsze wydanie. Dopóki wydana jest tylko beta, najpierw
    wybierz **Include pre-releases** w menu na stronie wtyczki.
 3. Uruchom ponownie Home Assistant.
+
+Masz pierwszą betę, która miała inną nazwę? Zobacz [przewodnik][guide-first-beta].
 
 Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
 [szybki start][guide-start] prowadzi przez ustawienia.
@@ -211,7 +213,7 @@ więc każda zmiana jest mała, przetestowana i przejrzana.
 
 # ☕ Wsparcie
 
-Jeśli VTherm Fine-Grained Demand Ci się przydaje, możesz wesprzeć jego rozwój tutaj:
+Jeśli ta wtyczka Ci się przydaje, możesz wesprzeć jej rozwój tutaj:
 
 <a href="https://buymeacoffee.com/shadow23"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="50"></a>
 
@@ -226,35 +228,36 @@ zmieniać ją i udostępniać za darmo, a kto wbuduje ją we własne oprogramowa
 przez sieć, udostępnia swój kod na tej samej licencji.
 
 [vt]: https://github.com/jmcollin78/versatile_thermostat
-[qas]: https://github.com/Shadow-230/vtherm-fine-grained-demand/tree/qas
-[contributing]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/CONTRIBUTING.md
-[license]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/LICENSE
-[releases]: https://github.com/Shadow-230/vtherm-fine-grained-demand/releases
-[issues]: https://github.com/Shadow-230/vtherm-fine-grained-demand/issues
-[commits]: https://github.com/Shadow-230/vtherm-fine-grained-demand/commits/qas
-[plan]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/development/plan.md
-[marketplace-link]: https://my.home-assistant.io/redirect/marketplace_repository/?owner=Shadow-230&repository=vtherm-fine-grained-demand&category=integration
+[qas]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/tree/qas
+[contributing]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/CONTRIBUTING.md
+[license]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/LICENSE
+[releases]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases
+[issues]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/issues
+[commits]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/commits/qas
+[plan]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/development/plan.md
+[marketplace-link]: https://my.home-assistant.io/redirect/marketplace_repository/?owner=Shadow-230&repository=vtherm-zone-boiler-demand&category=integration
 [bmc]: https://buymeacoffee.com/shadow23
-[guide]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md
-[guide-prerequisites]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#prerequisites
-[guide-install]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#installation
-[guide-start]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#quick-start
-[guide-how]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#how-it-works
-[guide-link]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#link-with-vt
-[guide-safety]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#safety
-[guide-repairs]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#repairs
-[guide-states]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#state-diagram
-[guide-entities]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#entities
-[guide-updates]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#data-updates
-[guide-local]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#what-stays-local
-[guide-options]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#options-and-risks
-[guide-automations]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#automation-examples
-[guide-troubleshooting]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#troubleshooting
-[guide-limitations]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#known-limitations
-[guide-removal]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/user-guide/user-guide.md#removal
-[guide-en]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/en/user-guide/user-guide.md
-[docs-map]: https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/pl/README.md
-[commits-shield]: https://img.shields.io/github/commit-activity/m/Shadow-230/vtherm-fine-grained-demand/qas.svg?style=for-the-badge
+[guide]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md
+[guide-prerequisites]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#prerequisites
+[guide-install]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#installation
+[guide-start]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#quick-start
+[guide-how]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#how-it-works
+[guide-link]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#link-with-vt
+[guide-safety]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#safety
+[guide-repairs]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#repairs
+[guide-states]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#state-diagram
+[guide-entities]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#entities
+[guide-updates]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#data-updates
+[guide-local]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#what-stays-local
+[guide-options]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#options-and-risks
+[guide-automations]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#automation-examples
+[guide-troubleshooting]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#troubleshooting
+[guide-limitations]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#known-limitations
+[guide-first-beta]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#from-the-first-beta
+[guide-removal]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#removal
+[guide-en]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md
+[docs-map]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/README.md
+[commits-shield]: https://img.shields.io/github/commit-activity/m/Shadow-230/vtherm-zone-boiler-demand/qas.svg?style=for-the-badge
 [license-shield]: https://img.shields.io/badge/license-AGPL--3.0-blue.svg?style=for-the-badge
 [hacs-shield]: https://img.shields.io/badge/HACS-custom%20repository-orange.svg?style=for-the-badge
 [marketplace-badge]: https://my.home-assistant.io/badges/marketplace_repository.svg

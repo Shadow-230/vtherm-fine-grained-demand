@@ -46,43 +46,43 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.answer import (
+from custom_components.vtherm_zone_boiler_demand import runtime as runtime_module
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
+from custom_components.vtherm_zone_boiler_demand.core.answer import (
     ANSWER_MAX_AGE_S,
     FOLLOW_MARGIN_S,
     RECOVER_S,
 )
-from custom_components.vtherm_fine_grained_demand.core.compare import Agreement
-from custom_components.vtherm_fine_grained_demand.core.house import (
+from custom_components.vtherm_zone_boiler_demand.core.compare import Agreement
+from custom_components.vtherm_zone_boiler_demand.core.house import (
     HouseReason,
     Outcome,
     Role,
 )
-from custom_components.vtherm_fine_grained_demand.core.params import (
+from custom_components.vtherm_zone_boiler_demand.core.params import (
     NO_SAFETY_DELAY_S,
     CheckParams,
     HeatParams,
     HouseParams,
     ZoneParams,
 )
-from custom_components.vtherm_fine_grained_demand.core.reading import Problem
-from custom_components.vtherm_fine_grained_demand.core.zone import Block
-from custom_components.vtherm_fine_grained_demand.issues import WATCHER_KEY, IssueWatcher
-from custom_components.vtherm_fine_grained_demand.runtime import (
+from custom_components.vtherm_zone_boiler_demand.core.reading import Problem
+from custom_components.vtherm_zone_boiler_demand.core.zone import Block
+from custom_components.vtherm_zone_boiler_demand.issues import WATCHER_KEY, IssueWatcher
+from custom_components.vtherm_zone_boiler_demand.runtime import (
     DEBOUNCE_S,
     SAVE_DELAY_S,
     STORE_KEY,
     STORE_VERSION,
     TICK,
     ControlView,
-    FgdRuntime,
     Settings,
     Snapshot,
+    ZbdRuntime,
     ZoneView,
 )
-from custom_components.vtherm_fine_grained_demand.vt_boundary import DeciderStatus
-from custom_components.vtherm_fine_grained_demand.zones import (
+from custom_components.vtherm_zone_boiler_demand.vt_boundary import DeciderStatus
+from custom_components.vtherm_zone_boiler_demand.zones import (
     MANAGER_NAME,
     NOTIFY_KEY,
     Registration,
@@ -112,7 +112,7 @@ from tests.vt_fakes import (
     store_api,
 )
 
-LOGGER = "custom_components.vtherm_fine_grained_demand"
+LOGGER = "custom_components.vtherm_zone_boiler_demand"
 SELECT = "select.test_central_mode"
 BOILER_SENSOR = "binary_sensor.test_central_boiler"
 SAFETY_DELAY_MIN = 60
@@ -187,7 +187,7 @@ class Home:
         self.fakes: dict[str, FakeRuntime] = {}
         self.silent: set[str] = set()
         """Zones whose temperature sensor reports no more: VT's clock for them stands still."""
-        self.runtimes: list[FgdRuntime] = []
+        self.runtimes: list[ZbdRuntime] = []
         self.cleanups: list[Callable[[], None]] = []
         """What the test patched and must undo at its end, whatever it asserted."""
         self.entry = MockConfigEntry(domain=DOMAIN, data={})
@@ -277,12 +277,12 @@ class Home:
 
     # the plugin's side
 
-    def make(self, settings: Settings | None = None) -> FgdRuntime:
-        runtime = FgdRuntime(self.hass, self.entry, settings, clock=self.clock)
+    def make(self, settings: Settings | None = None) -> ZbdRuntime:
+        runtime = ZbdRuntime(self.hass, self.entry, settings, clock=self.clock)
         self.runtimes.append(runtime)
         return runtime
 
-    async def start(self, settings: Settings | None = None, *, decider: bool = True) -> FgdRuntime:
+    async def start(self, settings: Settings | None = None, *, decider: bool = True) -> ZbdRuntime:
         """As the setup does: start, the first evaluation, and last the decider."""
         runtime = self.make(settings)
         await runtime.async_start()
@@ -323,13 +323,13 @@ async def home(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Any:
     await house.stop()
 
 
-def snap(runtime: FgdRuntime) -> Snapshot:
+def snap(runtime: ZbdRuntime) -> Snapshot:
     snapshot = runtime.snapshot
     assert snapshot is not None
     return snapshot
 
 
-def view(runtime: FgdRuntime, uid: str) -> ZoneView:
+def view(runtime: ZbdRuntime, uid: str) -> ZoneView:
     found = [z for z in snap(runtime).zones if z.unique_id == uid]
     assert len(found) == 1
     return found[0]
@@ -356,7 +356,7 @@ async def house(
     cls: type[TimedApi] = TimedApi,
     settled: float = SETTLED_S,
     settings: Settings | None = None,
-) -> FgdRuntime:
+) -> ZbdRuntime:
     """One zone, linked, that asks (``heat``) or does not; VT's thresholds as given (before the
     plugin registers, so VT's first question already finds the plugin); settled."""
     home.vt(cls)
@@ -548,7 +548,7 @@ async def test_the_core_runs_on_the_wall_clock_and_the_answer_on_the_loops(home:
 
 
 async def test_the_clock_is_the_loops_time_unless_one_is_given(home: Home) -> None:
-    runtime = FgdRuntime(home.hass, home.entry)
+    runtime = ZbdRuntime(home.hass, home.entry)
     home.runtimes.append(runtime)
     home.vt()
     home.add_zone("z1")
@@ -1116,7 +1116,7 @@ class Cause(StrEnum):
     MEASURE_RAISES = "every_zone_whose_last_temperature_measure_raises"
 
 
-def break_it(home: Home, runtime: FgdRuntime, cause: Cause) -> Callable[[], None]:
+def break_it(home: Home, runtime: ZbdRuntime, cause: Cause) -> Callable[[], None]:
     """Make the plugin unable to judge; the returned function undoes it where that can be undone."""
     if cause is Cause.FAILS:
         patcher = fail_evaluations()
@@ -1362,7 +1362,7 @@ def want(home: Home, heat: bool) -> None:
     zone.current_temperature = 19.5 if heat else 21.0
 
 
-async def flip(home: Home, runtime: FgdRuntime, heat: bool) -> float:
+async def flip(home: Home, runtime: ZbdRuntime, heat: bool) -> float:
     """The zone changes its mind; ticks until the command follows. Returns the loop's time then."""
     want(home, heat)
     for _ in range(40):
@@ -2127,7 +2127,7 @@ def parts(monkeypatch: pytest.MonkeyPatch) -> Parts:
     return found
 
 
-async def set_up_entry(home: Home, options: Any = None) -> FgdRuntime:
+async def set_up_entry(home: Home, options: Any = None) -> ZbdRuntime:
     """Set the home's entry up through Home Assistant with the given stored options; return the
     runtime the entry holds."""
     if options is not None:
@@ -2136,7 +2136,7 @@ async def set_up_entry(home: Home, options: Any = None) -> FgdRuntime:
     await home.hass.async_block_till_done()
     assert home.entry.state is ConfigEntryState.LOADED
     runtime = home.entry.runtime_data
-    assert isinstance(runtime, FgdRuntime)
+    assert isinstance(runtime, ZbdRuntime)
     home.runtimes.append(runtime)
     return runtime
 
@@ -3214,11 +3214,11 @@ async def test_vt_going_away_is_blind_the_answer_stands_then_vt_decides(
 # --- the comparison with VT's own rule --------------------------------------------------------
 
 
-def compare_of(runtime: FgdRuntime) -> Any:
+def compare_of(runtime: ZbdRuntime) -> Any:
     return snap(runtime).compare
 
 
-async def idle_house(home: Home, thresholds: bool | None) -> FgdRuntime:
+async def idle_house(home: Home, thresholds: bool | None) -> ZbdRuntime:
     """One zone that asks nothing, VT's thresholds as given."""
     home.vt()
     if thresholds is not None:
@@ -3231,7 +3231,7 @@ async def idle_house(home: Home, thresholds: bool | None) -> FgdRuntime:
     return runtime
 
 
-async def asking_house(home: Home, thresholds: bool | None) -> FgdRuntime:
+async def asking_house(home: Home, thresholds: bool | None) -> ZbdRuntime:
     """One zone that asks and is open, VT's thresholds as given."""
     home.vt()
     if thresholds is not None:
@@ -4005,7 +4005,7 @@ def quick_checks() -> Settings:
     return Settings(checks=replace(CheckParams(), rogue_min_run_s=100.0, rogue_hold_s=60.0))
 
 
-async def rogue_house(home: Home, hass_storage: dict[str, Any], *, two: bool = False) -> FgdRuntime:
+async def rogue_house(home: Home, hass_storage: dict[str, Any], *, two: bool = False) -> ZbdRuntime:
     """z1 (and z2) asking, open, with stored totals over the share; flagged after a few ticks."""
     stored(
         hass_storage,
@@ -4022,7 +4022,7 @@ async def rogue_house(home: Home, hass_storage: dict[str, Any], *, two: bool = F
     return runtime
 
 
-def zone_totals(runtime: FgdRuntime, uid: str) -> dict[str, float]:
+def zone_totals(runtime: ZbdRuntime, uid: str) -> dict[str, float]:
     zones = runtime.totals["zones"]
     return dict(zones[uid])  # type: ignore[index, call-overload]
 
@@ -4090,7 +4090,7 @@ async def test_the_zone_asks_again_from_zero_after_a_reset_not_from_the_old_tota
     assert zone.run_s < KEEPING["run_s"]
 
 
-async def latched_house(home: Home, on_percent: float) -> FgdRuntime:
+async def latched_house(home: Home, on_percent: float) -> ZbdRuntime:
     """z1 open and at the given demand, the default checks, run for a while."""
     home.vt()
     home.add_zone("z1", on_percent=on_percent)
@@ -4540,7 +4540,7 @@ async def test_a_clock_that_fails_gives_no_time_and_no_crash(home: Home) -> None
     def broken() -> float:
         raise RuntimeError("no clock")
 
-    runtime = FgdRuntime(home.hass, home.entry, None, clock=broken)
+    runtime = ZbdRuntime(home.hass, home.entry, None, clock=broken)
     assert runtime.now() is None
     await runtime.async_stop()
 

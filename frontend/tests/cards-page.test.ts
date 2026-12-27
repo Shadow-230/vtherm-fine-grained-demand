@@ -5,9 +5,9 @@
 // rest of the cards' tests are in `cards.test.ts`.
 import { describe, expect, it } from "vitest";
 
-const BOILER = "vtherm-fine-grained-demand-boiler-card";
-const CHART = "vtherm-fine-grained-demand-chart-card";
-const ZONES = "vtherm-fine-grained-demand-zones-card";
+const BOILER = "vtherm-zone-boiler-demand-boiler-card";
+const CHART = "vtherm-zone-boiler-demand-chart-card";
+const ZONES = "vtherm-zone-boiler-demand-zones-card";
 
 /** Somebody else's element under the zones card's name, defined first. */
 class Squatter extends HTMLElement {

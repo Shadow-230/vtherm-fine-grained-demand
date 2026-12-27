@@ -2,7 +2,8 @@
 
 # Dokumentacja
 
-Ten folder zawiera całą dokumentację VTherm Fine-Grained Demand. Każdy folder ma jeden temat.
+Ten folder zawiera całą dokumentację wtyczki Zone Boiler Demand for Versatile Thermostat.
+Każdy folder ma jeden temat.
 Językiem głównym jest angielski; każdy aktualny dokument ma też polską kopię w tym samym miejscu pod
 `docs/pl/`.
 

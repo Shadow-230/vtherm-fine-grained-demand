@@ -1,5 +1,5 @@
 // The plugin's three cards for a user's own dashboards (plan "cards"), in a browser: the built module
-// (`vtherm-fine-grained-demand-cards.js`) loaded as Home Assistant's frontend loads it, on a bare page with a
+// (`vtherm-zone-boiler-demand-cards.js`) loaded as Home Assistant's frontend loads it, on a bare page with a
 // fake Home Assistant and no VTherm Dashboard (harness/cards.html, cards-host.js), each card given what a
 // dashboard gives it: `setConfig(config)`, then `hass`.
 //
@@ -51,7 +51,7 @@ export function cardsMissing() {
   try {
     pluginDeclaration();
   } catch (error) {
-    return `the plugin's declaration is not there (${String(error.message).split("\n")[0]}): see custom_components/vtherm_fine_grained_demand/dashboard.py`;
+    return `the plugin's declaration is not there (${String(error.message).split("\n")[0]}): see custom_components/vtherm_zone_boiler_demand/dashboard.py`;
   }
   return null;
 }
@@ -256,7 +256,7 @@ function cardTexts(tag) {
 /** The words of the buttons that are pressed in the chart of each chart card, in order. */
 function pressedHours(tag) {
   return [...document.querySelectorAll(tag)].map((card) => {
-    const chart = card.shadowRoot?.querySelector("vtherm-fine-grained-demand-chart");
+    const chart = card.shadowRoot?.querySelector("vtherm-zone-boiler-demand-chart");
     return [...(chart?.shadowRoot?.querySelectorAll(".ranges button[aria-pressed=true]") ?? [])].map((one) => (one.textContent ?? "").trim());
   });
 }

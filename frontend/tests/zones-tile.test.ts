@@ -17,8 +17,8 @@ import { hostWithNatives } from "./dashboard-host";
 import { FIXTURES } from "./fixtures";
 import { LANGUAGES, translator, type Language } from "./support";
 
-const ZONES_TAG = "vtherm-fine-grained-demand-zones";
-const COMMAND = "vtherm_fine_grained_demand/dashboard";
+const ZONES_TAG = "vtherm-zone-boiler-demand-zones";
+const COMMAND = "vtherm_zone_boiler_demand/dashboard";
 
 // ------------------------------------------------------------------------------------ the data
 
@@ -647,7 +647,7 @@ const ENTRIES: Entry[] = [
 describe("the element", () => {
   it("is defined, and the dashboard's tile for it is the one that took the summary's place", () => {
     expect(customElements.get(ZONES_TAG)).toBeDefined();
-    expect(host.resolved("global_widget").map((entry) => entry.id)).toContain("vtherm_fine_grained_demand.widget.zones");
+    expect(host.resolved("global_widget").map((entry) => entry.id)).toContain("vtherm_zone_boiler_demand.widget.zones");
   });
 
   it("draws the votes from the plugin and the rest from Home Assistant, in English", async () => {

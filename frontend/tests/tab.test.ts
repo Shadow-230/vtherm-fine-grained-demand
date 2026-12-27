@@ -29,9 +29,9 @@ afterEach(() => {
 
 describe("the tab's identifiers", () => {
   it("are the plugin's, as the Python side registers it", () => {
-    const source = readFileSync(join(ROOT, "custom_components/vtherm_fine_grained_demand/const.py"), "utf8");
+    const source = readFileSync(join(ROOT, "custom_components/vtherm_zone_boiler_demand/const.py"), "utf8");
     const domain = source.match(/^DOMAIN\s*(?::[^=\n]*)?=\s*"([^"]+)"/m)?.[1];
-    expect(domain).toBe("vtherm_fine_grained_demand");
+    expect(domain).toBe("vtherm_zone_boiler_demand");
     expect(TAB_ID).toBe(`${domain}.tab`);
   });
 
@@ -49,8 +49,8 @@ describe("the tab's identifiers", () => {
   });
 
   it("the page's element is the plugin's, with the prefix the browser checks look for", () => {
-    expect(OVERVIEW_TAG).toBe("vtherm-fine-grained-demand-overview");
-    expect(OVERVIEW_TAG.startsWith("vtherm-fine-grained-demand-")).toBe(true);
+    expect(OVERVIEW_TAG).toBe("vtherm-zone-boiler-demand-overview");
+    expect(OVERVIEW_TAG.startsWith("vtherm-zone-boiler-demand-")).toBe(true);
     defineOverview();
     expect(customElements.get(OVERVIEW_TAG)).toBeDefined();
   });
@@ -86,7 +86,7 @@ describe("the contributions", () => {
       expect(translations.english[`dashboard.tab.${page.name}`], page.name).toBeTypeOf("string");
       expect(translations.resolve("pl", `dashboard.tab.${page.name}`), page.name).not.toBe(`dashboard.tab.${page.name}`);
     }
-    expect(translations.english["dashboard.tab.title"]).toBe("Fine-Grained Demand");
+    expect(translations.english["dashboard.tab.title"]).toBe("Zone Boiler Demand");
     expect(translations.resolve("pl", "dashboard.tab.overview")).toBe("Podgląd");
     expect(translations.resolve("en", "dashboard.tab.overview")).toBe("Overview");
   });

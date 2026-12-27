@@ -43,56 +43,56 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.vtherm_fine_grained_demand import async_unload_entry
-from custom_components.vtherm_fine_grained_demand import binary_sensor as binary_sensor_module
-from custom_components.vtherm_fine_grained_demand import entity as entity_module
-from custom_components.vtherm_fine_grained_demand import options as options_module
-from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
-from custom_components.vtherm_fine_grained_demand import sensor as sensor_module
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.compare import Agreement
-from custom_components.vtherm_fine_grained_demand.core.heat import HeatReason, Pump
-from custom_components.vtherm_fine_grained_demand.core.house import (
+from custom_components.vtherm_zone_boiler_demand import async_unload_entry
+from custom_components.vtherm_zone_boiler_demand import binary_sensor as binary_sensor_module
+from custom_components.vtherm_zone_boiler_demand import entity as entity_module
+from custom_components.vtherm_zone_boiler_demand import options as options_module
+from custom_components.vtherm_zone_boiler_demand import runtime as runtime_module
+from custom_components.vtherm_zone_boiler_demand import sensor as sensor_module
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
+from custom_components.vtherm_zone_boiler_demand.core.compare import Agreement
+from custom_components.vtherm_zone_boiler_demand.core.heat import HeatReason, Pump
+from custom_components.vtherm_zone_boiler_demand.core.house import (
     HouseReason,
     Outcome,
     Role,
     ZoneShare,
 )
-from custom_components.vtherm_fine_grained_demand.core.never import NeverCall
-from custom_components.vtherm_fine_grained_demand.core.params import (
+from custom_components.vtherm_zone_boiler_demand.core.never import NeverCall
+from custom_components.vtherm_zone_boiler_demand.core.params import (
     HeatParams,
     HouseParams,
     ZoneParams,
 )
-from custom_components.vtherm_fine_grained_demand.core.reading import Problem
-from custom_components.vtherm_fine_grained_demand.core.zone import Block, Reason
-from custom_components.vtherm_fine_grained_demand.entity import (
+from custom_components.vtherm_zone_boiler_demand.core.reading import Problem
+from custom_components.vtherm_zone_boiler_demand.core.zone import Block, Reason
+from custom_components.vtherm_zone_boiler_demand.entity import (
     FAILED_REASON,
     NOT_READABLE_REASON,
     SKIPPED_BLOCKS,
     UNREADABLE_BLOCKS,
-    FgdEntity,
     PowerCriterion,
+    ZbdEntity,
     ZoneRequest,
     delta,
     heat_call_attributes,
     iso,
     zone_request_state,
 )
-from custom_components.vtherm_fine_grained_demand.entity import (
+from custom_components.vtherm_zone_boiler_demand.entity import (
     zone_attributes as entity_zone_attributes,
 )
-from custom_components.vtherm_fine_grained_demand.heat import HEAT_KEY
-from custom_components.vtherm_fine_grained_demand.runtime import (
+from custom_components.vtherm_zone_boiler_demand.heat import HEAT_KEY
+from custom_components.vtherm_zone_boiler_demand.runtime import (
     STORE_KEY,
     ControlState,
-    FgdRuntime,
     Settings,
     Snapshot,
+    ZbdRuntime,
     ZoneView,
 )
-from custom_components.vtherm_fine_grained_demand.vt_boundary import DeciderStatus, VtAsk
-from custom_components.vtherm_fine_grained_demand.zones import MANAGER_NAME, ZoneLinkFactory
+from custom_components.vtherm_zone_boiler_demand.vt_boundary import DeciderStatus, VtAsk
+from custom_components.vtherm_zone_boiler_demand.zones import MANAGER_NAME, ZoneLinkFactory
 from tests.vt_fakes import (
     ABSENT,
     VT_DOMAIN,
@@ -112,7 +112,7 @@ from tests.vt_fakes import (
 
 TRANSLATIONS = (
     Path(__file__).resolve().parents[1]
-    / "custom_components/vtherm_fine_grained_demand/translations/en.json"
+    / "custom_components/vtherm_zone_boiler_demand/translations/en.json"
 )
 TEXTS = json.loads(TRANSLATIONS.read_text(encoding="utf-8")).get("entity", {})
 """The entity names; empty while the file lacks them, so the tests that need them fail alone."""
@@ -122,7 +122,7 @@ OPENING_S = ZoneParams().opening_s
 """How long VT must report a valve active before the zone counts as open."""
 STALE_AFTER_S = 2 * 3600
 """Older than the safety delay the fake zones carry (60 minutes): a silent temperature."""
-TITLE = "Fine-Grained Demand"
+TITLE = "Zone Boiler Demand"
 """The entry's title, hence the device's name."""
 NO_ASK = {"on_percent": 0.0, "active": False, "current_temperature": 21.0}
 
@@ -303,10 +303,10 @@ class Site:
         return entry
 
     @property
-    def runtime(self) -> FgdRuntime:
+    def runtime(self) -> ZbdRuntime:
         assert self.entry is not None
         runtime = self.entry.runtime_data
-        assert isinstance(runtime, FgdRuntime)
+        assert isinstance(runtime, ZbdRuntime)
         return runtime
 
     @property
@@ -481,7 +481,7 @@ async def test_setup_creates_one_service_device_with_the_entities_of_the_plan(si
     assert device.identifiers == {(DOMAIN, entry.entry_id)}
     assert device.entry_type is DeviceEntryType.SERVICE
     assert device.name == entry.title
-    assert device.manufacturer == "VTherm Fine-Grained Demand"
+    assert device.manufacturer == "Zone Boiler Demand for Versatile Thermostat"
     for other in dr.async_get(site.hass).devices:  # nothing of VT's devices is touched
         assert VT_DOMAIN not in {identifier[0] for identifier in other.identifiers}
     assert all(e.device_id == device.id for e in site.plugin_entries())
@@ -552,8 +552,8 @@ async def test_the_zone_sensors_state_and_the_entities_carry_no_entity_id(site: 
 async def test_the_entity_base_has_the_plans_identity(hass: HomeAssistant) -> None:
     entry = MockConfigEntry(domain=DOMAIN, data={}, title=TITLE)
     entry.add_to_hass(hass)
-    runtime = FgdRuntime(hass, entry)
-    entity = FgdEntity(runtime, entry, "heat_call")
+    runtime = ZbdRuntime(hass, entry)
+    entity = ZbdEntity(runtime, entry, "heat_call")
     assert entity.unique_id == f"{entry.entry_id}_heat_call"
     assert entity.translation_key == "heat_call"
     assert entity.has_entity_name is True
@@ -563,8 +563,8 @@ async def test_the_entity_base_has_the_plans_identity(hass: HomeAssistant) -> No
     assert info.identifiers == {(DOMAIN, entry.entry_id)}
     assert info.entry_type is DeviceEntryType.SERVICE
     assert info.name == TITLE
-    assert info.manufacturer == "VTherm Fine-Grained Demand"
-    other = FgdEntity(runtime, entry, "zone_request", unique_suffix="abc")
+    assert info.manufacturer == "Zone Boiler Demand for Versatile Thermostat"
+    other = ZbdEntity(runtime, entry, "zone_request", unique_suffix="abc")
     assert other.unique_id == f"{entry.entry_id}_zone_request_abc"
     assert other.translation_key == "zone_request"
 
@@ -574,8 +574,8 @@ async def test_an_entity_is_unavailable_before_the_first_evaluation_and_after_th
 ) -> None:
     entry = MockConfigEntry(domain=DOMAIN, data={}, title=TITLE)
     entry.add_to_hass(site.hass)
-    runtime = FgdRuntime(site.hass, entry)
-    entity = FgdEntity(runtime, entry, "heat_call")
+    runtime = ZbdRuntime(site.hass, entry)
+    entity = ZbdEntity(runtime, entry, "heat_call")
     assert runtime.snapshot is None
     assert entity.available is False
     await runtime.async_start()
@@ -2313,11 +2313,11 @@ async def test_nothing_is_written_to_vt_the_boiler_or_the_devices(site: Site) ->
 # --- entities without data, zones gone, times no date can hold ------------------------------------
 
 
-def unstarted(site: Site) -> tuple[FgdRuntime, MockConfigEntry]:
+def unstarted(site: Site) -> tuple[ZbdRuntime, MockConfigEntry]:
     """A runtime that has not evaluated: it has no snapshot and answers "defer"."""
     entry = MockConfigEntry(domain=DOMAIN, data={}, title=TITLE)
     entry.add_to_hass(site.hass)
-    runtime = FgdRuntime(site.hass, entry)
+    runtime = ZbdRuntime(site.hass, entry)
     assert runtime.snapshot is None
     return runtime, entry
 
@@ -2377,7 +2377,7 @@ async def test_a_counting_start_no_date_can_hold_gives_no_last_reset_and_no_cras
     snapshot = site.snap
     odd = replace(snapshot, compare=replace(snapshot.compare, counted_since=counted_since))
     counter = sensor_module.MinutesSensor(site.runtime, site.entry, Agreement.NEEDLESS_CALL)
-    with patch.object(FgdRuntime, "snapshot", new_callable=PropertyMock, return_value=odd):
+    with patch.object(ZbdRuntime, "snapshot", new_callable=PropertyMock, return_value=odd):
         assert counter.last_reset is None
         assert isinstance(counter.native_value, int)
         attributes = counter.extra_state_attributes
@@ -2421,7 +2421,7 @@ def test_the_heat_unavailable_sensor_is_a_binary_sensor_of_the_plugins_base() ->
     from homeassistant.components.binary_sensor import BinarySensorEntity
 
     assert binary_sensor_module.HEAT_UNAVAILABLE == "heat_unavailable"
-    assert issubclass(binary_sensor_module.HeatUnavailableSensor, FgdEntity)
+    assert issubclass(binary_sensor_module.HeatUnavailableSensor, ZbdEntity)
     assert issubclass(binary_sensor_module.HeatUnavailableSensor, BinarySensorEntity)
 
 

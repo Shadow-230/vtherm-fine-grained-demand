@@ -576,7 +576,7 @@ def central_infos(
 def add_link(hass: HomeAssistant, unique_id: str, **values: Any) -> FakeRuntime:
     """A link the plugin holds for a VT thermostat, as VT makes it by asking the plugin's factory:
     the thermostat's fake runtime (``values`` its properties) is returned."""
-    from custom_components.vtherm_fine_grained_demand.zones import ZoneLinkFactory
+    from custom_components.vtherm_zone_boiler_demand.zones import ZoneLinkFactory
 
     runtime = FakeRuntime(hass, unique_id=unique_id, **values)
     link = ZoneLinkFactory(hass).create(runtime)

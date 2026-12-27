@@ -32,11 +32,11 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
 
-from custom_components.vtherm_fine_grained_demand import repairs as repairs_module
-from custom_components.vtherm_fine_grained_demand import vt_boundary as boundary_module
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.issues import VT_HOLD, ZONE_ROGUE
-from custom_components.vtherm_fine_grained_demand.repairs import (
+from custom_components.vtherm_zone_boiler_demand import repairs as repairs_module
+from custom_components.vtherm_zone_boiler_demand import vt_boundary as boundary_module
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
+from custom_components.vtherm_zone_boiler_demand.issues import VT_HOLD, ZONE_ROGUE
+from custom_components.vtherm_zone_boiler_demand.repairs import (
     RogueResetFlow,
     ThresholdsFlow,
     async_create_fix_flow,

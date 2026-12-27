@@ -26,7 +26,7 @@ import { houseCard } from "./wording";
 export { zoneRowsOf, type ZoneListRow } from "./zone_list";
 
 /** The page's element: the dashboard's definition names it (`tab.ts`). */
-export const OVERVIEW_TAG = "vtherm-fine-grained-demand-overview";
+export const OVERVIEW_TAG = "vtherm-zone-boiler-demand-overview";
 
 // ------------------------------------------------------------------------------------------ the page
 
@@ -175,12 +175,12 @@ export class OverviewPage extends LitElement {
     if (stored.kind === "unreadable") return html`<p class="grey">${t("dashboard.chart.unreadable")}</p>`;
     if (stored.kind === "not_running") return html`<p class="grey">${t("dashboard.chart.no_record")}</p>`;
     if (stored.kind !== "view") return html``;
-    return html`<vtherm-fine-grained-demand-chart
+    return html`<vtherm-zone-boiler-demand-chart
       .history=${stored.view}
       .language=${language}
       .narrow=${this.narrow}
       .failed=${stored.failed || this.history.old}
-    ></vtherm-fine-grained-demand-chart>`;
+    ></vtherm-zone-boiler-demand-chart>`;
   }
 
   static styles = STYLES;

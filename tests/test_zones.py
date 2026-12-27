@@ -26,11 +26,11 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.vtherm_fine_grained_demand import zones as zones_module
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.params import NO_SAFETY_DELAY_S
-from custom_components.vtherm_fine_grained_demand.core.reading import Problem, ZoneRaw, read
-from custom_components.vtherm_fine_grained_demand.zones import (
+from custom_components.vtherm_zone_boiler_demand import zones as zones_module
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
+from custom_components.vtherm_zone_boiler_demand.core.params import NO_SAFETY_DELAY_S
+from custom_components.vtherm_zone_boiler_demand.core.reading import Problem, ZoneRaw, read
+from custom_components.vtherm_zone_boiler_demand.zones import (
     CENTRAL_TYPE,
     COUNTED_KEY,
     LINKS_KEY,

@@ -13,7 +13,7 @@ from dataclasses import FrozenInstanceError, fields
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand.core.answer import (
+from custom_components.vtherm_zone_boiler_demand.core.answer import (
     ANSWER_MAX_AGE_S,
     DELAY_MAX_S,
     FOLLOW_MARGIN_S,

@@ -13,7 +13,7 @@
 </style>
 </head>
 <body>
-<div class="widget"><vtherm-fine-grained-demand-selftest></vtherm-fine-grained-demand-selftest></div>
+<div class="widget"><vtherm-zone-boiler-demand-selftest></vtherm-zone-boiler-demand-selftest></div>
 <script type="module">
   const defect = new URLSearchParams(location.search).get("defect") || "clean";
   const CONTENT = {
@@ -26,7 +26,7 @@
     tight: `<div><p style="margin: 0">Text that touches the sides of the box</p></div>`,
   };
   customElements.define(
-    "vtherm-fine-grained-demand-selftest",
+    "vtherm-zone-boiler-demand-selftest",
     class extends HTMLElement {
       connectedCallback() {
         this.attachShadow({ mode: "open" }).innerHTML = `<style>:host { display: block; } .in { padding: 16px; } p { margin: 0; }</style>${CONTENT[defect] ?? CONTENT.clean}`;

@@ -1,5 +1,5 @@
 """The 24-hour record kept for the chart in the VTherm Dashboard, and its one command
-(``vtherm_fine_grained_demand/history``): ``history.py`` with Home Assistant and the fakes of VT.
+(``vtherm_zone_boiler_demand/history``): ``history.py`` with Home Assistant and the fakes of VT.
 
 Written from plan-0.1-j (D.3, D.4, J.2, J.4 "J2"), not from the code; the record's own law is
 ``tests/core/test_history.py``. The house is built here with the fakes of ``tests/vt_fakes.py``
@@ -39,10 +39,10 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.vtherm_fine_grained_demand import history as history_module
-from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.history import (
+from custom_components.vtherm_zone_boiler_demand import history as history_module
+from custom_components.vtherm_zone_boiler_demand import runtime as runtime_module
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
+from custom_components.vtherm_zone_boiler_demand.core.history import (
     WINDOW_S,
     DecidedBy,
     History,
@@ -51,10 +51,10 @@ from custom_components.vtherm_fine_grained_demand.core.history import (
     observe,
     to_data,
 )
-from custom_components.vtherm_fine_grained_demand.core.params import HouseParams
-from custom_components.vtherm_fine_grained_demand.history import HISTORY_KEY, store_key
-from custom_components.vtherm_fine_grained_demand.runtime import FgdRuntime
-from custom_components.vtherm_fine_grained_demand.zones import MANAGER_NAME, ZoneLinkFactory
+from custom_components.vtherm_zone_boiler_demand.core.params import HouseParams
+from custom_components.vtherm_zone_boiler_demand.history import HISTORY_KEY, store_key
+from custom_components.vtherm_zone_boiler_demand.runtime import ZbdRuntime
+from custom_components.vtherm_zone_boiler_demand.zones import MANAGER_NAME, ZoneLinkFactory
 from tests.vt_fakes import (
     FakeRuntime,
     OtherDecider,
@@ -67,7 +67,7 @@ from tests.vt_fakes import (
     set_state,
 )
 
-COMMAND = "vtherm_fine_grained_demand/history"
+COMMAND = "vtherm_zone_boiler_demand/history"
 ENTRY_ID = "history-entry"
 KEY = f"{DOMAIN}.{ENTRY_ID}.history"
 SAVE_DELAY_S = 600
@@ -110,9 +110,9 @@ class House:
         return self.api.boiler
 
     @property
-    def runtime(self) -> FgdRuntime:
+    def runtime(self) -> ZbdRuntime:
         runtime = self.entry.runtime_data
-        assert isinstance(runtime, FgdRuntime)
+        assert isinstance(runtime, ZbdRuntime)
         return runtime
 
     @property
@@ -156,7 +156,7 @@ class House:
         factory = self.api.get_feature_manager(MANAGER_NAME) or ZoneLinkFactory(self.hass)
         factory.create(self.fakes[uid])
 
-    async def setup(self, options: dict[str, Any] | None = None) -> FgdRuntime:
+    async def setup(self, options: dict[str, Any] | None = None) -> ZbdRuntime:
         """The entry is set up as Home Assistant does it; the recorder starts in the background."""
         if options is not None:
             self.hass.config_entries.async_update_entry(self.entry, options=options)
@@ -208,7 +208,7 @@ async def house(
     await built.stop()
 
 
-async def running(house: House, *, settled: bool = True, **options: Any) -> FgdRuntime:
+async def running(house: House, *, settled: bool = True, **options: Any) -> ZbdRuntime:
     """One cold zone that asks, and the plugin's entry set up and settled."""
     house.add_zone("z1")
     runtime = await house.setup(options or None)
@@ -1200,7 +1200,7 @@ async def test_an_entry_that_failed_to_set_up_is_not_running(house: House, ask: 
     house.add_zone("z1")
     history_module.async_register(house.hass)
     with patch(
-        "custom_components.vtherm_fine_grained_demand.issues.IssueWatcher.async_start",
+        "custom_components.vtherm_zone_boiler_demand.issues.IssueWatcher.async_start",
         side_effect=RuntimeError("the watcher broke"),
     ):
         assert not await house.hass.config_entries.async_setup(house.entry.entry_id)

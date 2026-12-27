@@ -28,7 +28,7 @@ export async function open(browser, width) {
   page.on("pageerror", (error) => errors.push(`page error: ${error.message}`));
   page.on("console", (message) => {
     if (message.type() === "error") errors.push(`console error: ${message.text()}`);
-    if (message.type() === "warning" && /vtherm_fine_grained_demand|fine-grained-demand/i.test(message.text())) {
+    if (message.type() === "warning" && /vtherm_zone_boiler_demand|zone-boiler-demand/i.test(message.text())) {
       errors.push(`console warning: ${message.text()}`);
     }
   });

@@ -1,5 +1,5 @@
 // The last 24 hours for the charts, the tab's and the house card's (plan J §D.3 and §D.4): the answer of the plugin's
-// `vtherm_fine_grained_demand/history` command read as a `HistoryView`, how it is asked (at opening
+// `vtherm_zone_boiler_demand/history` command read as a `HistoryView`, how it is asked (at opening
 // and every five minutes), and the pure model the chart draws and words: for every moment of the
 // day the votes with their limits as they were then, each zone's state, the plugin's call to the boiler
 // and the power.
@@ -19,7 +19,7 @@ import { codeOf, NOT_RUNNING_CODES, type PollHost } from "./poll";
 import { formatted, localeOf, type Translate } from "./shared";
 
 /** The plugin's websocket command (`history.py`, `COMMAND`). */
-export const HISTORY_COMMAND = "vtherm_fine_grained_demand/history";
+export const HISTORY_COMMAND = "vtherm_zone_boiler_demand/history";
 /** The history is read again this often; a day's record changes slowly. */
 export const HISTORY_REFRESH_MS = 300_000;
 /** A request that has not been answered after this long is given up: its answer, if it ever comes, is

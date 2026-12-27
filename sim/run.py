@@ -22,9 +22,9 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
-from custom_components.vtherm_fine_grained_demand.core.house import Outcome
-from custom_components.vtherm_fine_grained_demand.core.never import never_reasons
-from custom_components.vtherm_fine_grained_demand.core.params import (
+from custom_components.vtherm_zone_boiler_demand.core.house import Outcome
+from custom_components.vtherm_zone_boiler_demand.core.never import never_reasons
+from custom_components.vtherm_zone_boiler_demand.core.params import (
     CheckParams,
     HouseParams,
     ZoneParams,
@@ -32,11 +32,10 @@ from custom_components.vtherm_fine_grained_demand.core.params import (
     house_errors,
     zone_errors,
 )
-from custom_components.vtherm_fine_grained_demand.core.rogue import is_rogue
-from custom_components.vtherm_fine_grained_demand.core.zone import CYCLE_MAX_S, CYCLE_MIN_S
+from custom_components.vtherm_zone_boiler_demand.core.rogue import is_rogue
+from custom_components.vtherm_zone_boiler_demand.core.zone import CYCLE_MAX_S, CYCLE_MIN_S
 
 from .criteria import NO_WARM_BASELINE, Criterion, Verdict, compare, judge
-from .fgd import Fgd, fgd_step, new_fgd, restart
 from .houses import HOUSES, WEATHERS
 from .metrics import (
     EPS,
@@ -72,6 +71,7 @@ from .regulators import (
 )
 from .variants import Kind, Variant, variants
 from .vt import VtState, ZoneView, vt_step, vt_valve_active
+from .zbd import Zbd, new_zbd, restart, zbd_step
 
 DAY_S = 86400.0
 READING_S = 60.0
@@ -81,7 +81,7 @@ MAX_DAYS = 30
 EXIT_FAILED = 1
 EXIT_REFUSED = 2
 EXIT_STOPPED = 3
-EXIT_NO_FGD = 4
+EXIT_NO_ZBD = 4
 BLIND = "blind"
 """Why VT's thresholds decide while the plugin cannot see VT."""
 
@@ -329,7 +329,7 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
     steps = round((spec.warmup_s + spec.days_s) / dt)
     read_every = round(READING_S / dt)
     tick_every = round(spec.tick_s / dt)
-    is_fgd = variant.kind is Kind.FGD
+    is_zbd = variant.kind is Kind.ZBD
     names = tuple(z.name for z in house.zones)
     weights = {z.name: z.weight for z in house.zones}
 
@@ -354,7 +354,7 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
     positions = {e.name: 0.0 for e in house.emitters}
     histories: dict[str, deque[tuple[float, float]]] = {e.name: deque() for e in house.emitters}
     vt_state = VtState()
-    fgd: Fgd | None = new_fgd(house, zone_params, house_params, check_params) if is_fgd else None
+    zbd: Zbd | None = new_zbd(house, zone_params, house_params, check_params) if is_zbd else None
     accumulator = Accumulator(house, zone_params, house_params, spec.warmup_s)
     trace = Trace(spec.warmup_s, names) if keep_trace else None
     flags: dict[str, list[tuple[str, float]]] = {name: [] for name in names}
@@ -389,8 +389,8 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
                 # keeps its state and its demand
                 if zr.zone.algorithm is Algorithm.TPI:
                     zr.awake = False
-            if fgd is not None:
-                restart(fgd)
+            if zbd is not None:
+                restart(zbd)
             first_tick = True
         if vt_state.starting and t >= restart_end - EPS:
             vt_state.starting = False
@@ -456,9 +456,9 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
         # (7) the plugin's step, on a tick and at every edge of a fault
         edge = vt_known != seen_known or in_gap != seen_in_gap or gaps != seen_gaps
         seen_known, seen_in_gap, seen_gaps = vt_known, in_gap, gaps
-        if fgd is not None and (k % tick_every == 0 or first_tick or edge):
+        if zbd is not None and (k % tick_every == 0 or first_tick or edge):
             first_tick = False
-            decision = fgd_step(fgd, views, vt_known, t)
+            decision = zbd_step(zbd, views, vt_known, t)
             # blind: no decision, VT's thresholds decide as on a defer
             decided = Outcome.DEFER if decision is None else decision.outcome
             if decided is Outcome.DEFER and outcome is not Outcome.DEFER:
@@ -470,19 +470,19 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
             else:
                 defer_reason = None
             for zr in zone_runs:
-                weight = fgd.zone_params[zr.name].weight
-                if is_rogue(fgd.rogue[zr.name], t, check_params, weight):
+                weight = zbd.zone_params[zr.name].weight
+                if is_rogue(zbd.rogue[zr.name], t, check_params, weight):
                     _flag(flags, flagged, zr.name, "rogue", t)
-                for reason in never_reasons(fgd.never[zr.name], weight, check_params):
+                for reason in never_reasons(zbd.never[zr.name], weight, check_params):
                     _flag(flags, flagged, zr.name, reason.value, t)
         # (8) the applied call
         source: Source
-        if fgd is None:
+        if zbd is None:
             called, source = vt_state.on, "vt"
         elif outcome is Outcome.HEAT:
-            called, source = True, "fgd"
+            called, source = True, "zbd"
         elif outcome is Outcome.IDLE:
-            called, source = False, "fgd"
+            called, source = False, "zbd"
         else:
             called, source = vt_state.on, "vt"
         applied = called
@@ -514,7 +514,7 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
         # (11) physics
         flows = step_physics(house, physics, positions, burner_w, outdoor, t, dt, pump)
         # (12) metrics
-        results = fgd.results if fgd is not None else {}
+        results = zbd.results if zbd is not None else {}
         asked = {}
         requests = {}
         for zr in zone_runs:
@@ -534,7 +534,7 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
             burner.starts > starts_before,
             requests,
             weights,
-            defer_reason if source == "vt" and fgd is not None else None,
+            defer_reason if source == "vt" and zbd is not None else None,
             {zr.name: sum(flows.emitted_w[name] for name in zr.emitters) for zr in zone_runs},
             outdoor,
         )
@@ -542,13 +542,13 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
         if trace is not None:
             trace.append(record)
 
-    if fgd is not None:
+    if zbd is not None:
         t_end = steps * dt
         for zr in zone_runs:
-            weight = fgd.zone_params[zr.name].weight
-            if is_rogue(fgd.rogue[zr.name], t_end, check_params, weight):
+            weight = zbd.zone_params[zr.name].weight
+            if is_rogue(zbd.rogue[zr.name], t_end, check_params, weight):
                 _flag(flags, flagged, zr.name, "rogue", t_end)
-            for reason in never_reasons(fgd.never[zr.name], weight, check_params):
+            for reason in never_reasons(zbd.never[zr.name], weight, check_params):
                 _flag(flags, flagged, zr.name, reason.value, t_end)
     metrics = accumulator.result({name: tuple(found) for name, found in flags.items()})
     return (
@@ -756,7 +756,7 @@ def _plan(args: argparse.Namespace) -> list[RunSpec]:
                         tpi_vt=tpi_vt,
                         vt_unknown=vt_unknown,
                         sensor_gap=sensor_gap,
-                        overrides=overrides if kinds.get(name) is Kind.FGD else (),
+                        overrides=overrides if kinds.get(name) is Kind.ZBD else (),
                         overrun_s=args.overrun,
                         vt_delay_s=args.vt_delay,
                         cycle=cycle,
@@ -922,7 +922,7 @@ def _write_trace(path: Path, done: _Done) -> None:
 
 
 COMPARE_KEYS = (
-    "needless_fgd_s",
+    "needless_zbd_s",
     "needless_defer_s",
 )
 COMPARE_ZONE_KEYS = ("short_01_s", "short_05_s", "worst_k", "longest_cold_s", "worst_wait_s")
@@ -1003,7 +1003,7 @@ def _load_runs(folder: Path) -> list[RunMetrics]:
         zones.setdefault(_cell(row, zones_path), []).append(_zone_row(row, zones_path))
     runs: list[RunMetrics] = []
     for row in _read_csv(runs_path):
-        if not row.get("variant", "").startswith("fgd"):
+        if not row.get("variant", "").startswith("zbd"):
             continue
         values: dict[str, Any] = {}
         for f in fields(RunMetrics):
@@ -1070,7 +1070,7 @@ def _cycles(folder: Path) -> dict[tuple[str, ...], str]:
     return {
         _cell(row, path)[:6]: row["cycle"] or ""
         for row in _read_csv(path)
-        if row.get("variant", "").startswith("fgd")
+        if row.get("variant", "").startswith("zbd")
     }
 
 
@@ -1185,7 +1185,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if stopped is not None:
         return EXIT_STOPPED
     if not verdicts:
-        return EXIT_NO_FGD
+        return EXIT_NO_ZBD
     failed = any(not v.passed and not v.house_finding for _, vs in verdicts for v in vs)
     return EXIT_FAILED if failed else 0
 
@@ -1201,7 +1201,7 @@ def _judge_all(done: list[_Done]) -> tuple[list[tuple[_Done, tuple[Verdict, ...]
     notes: list[str] = []
     for d in done:
         m = d.metrics
-        if not m.variant.startswith("fgd"):
+        if not m.variant.startswith("zbd"):
             continue
         baselines = cells.get((m.house, m.weather, m.pi_hold, m.tpi_vt, m.seed), {})
         if "vt_count" not in baselines:

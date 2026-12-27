@@ -10,7 +10,7 @@ export const NOW = Date.UTC(2026, 11, 26, 12, 0, 0) / 1000;
 export const DAY = 86_400;
 export const FROM = NOW - DAY;
 
-export const COMMAND = "vtherm_fine_grained_demand/history";
+export const COMMAND = "vtherm_zone_boiler_demand/history";
 
 /** What the command answers: plain data a test may change a part of. */
 export type Record_ = Record<string, unknown>;

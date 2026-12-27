@@ -22,7 +22,7 @@ from typing import Any
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand.core.house import (
+from custom_components.vtherm_zone_boiler_demand.core.house import (
     Decision,
     HouseInput,
     HouseReason,
@@ -32,12 +32,12 @@ from custom_components.vtherm_fine_grained_demand.core.house import (
     call_of,
     decide,
 )
-from custom_components.vtherm_fine_grained_demand.core.params import (
+from custom_components.vtherm_zone_boiler_demand.core.params import (
     NO_SAFETY_DELAY_S,
     HouseParams,
     ZoneParams,
 )
-from custom_components.vtherm_fine_grained_demand.core.reading import (
+from custom_components.vtherm_zone_boiler_demand.core.reading import (
     HEATING_MODES,
     KILOWATT_UNITS,
     SAFETY_OFF_REASON,
@@ -51,7 +51,7 @@ from custom_components.vtherm_fine_grained_demand.core.reading import (
     read,
     safety_delay_s,
 )
-from custom_components.vtherm_fine_grained_demand.core.zone import (
+from custom_components.vtherm_zone_boiler_demand.core.zone import (
     Block,
     Reason,
     ZoneInput,

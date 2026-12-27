@@ -25,11 +25,11 @@ import { formatted, languageOf, translate, type Translate } from "./shared";
 import { STYLES as WIDGET_STYLES, line } from "./widgets";
 
 /** The page's element: the dashboard's definition names it (`tab.ts`). */
-export const SETTINGS_TAG = "vtherm-fine-grained-demand-settings";
+export const SETTINGS_TAG = "vtherm-zone-boiler-demand-settings";
 
 /** The plugin's two websocket commands (`settings_api.py`, `COMMAND` and `SAVE_COMMAND`). */
-export const COMMAND = "vtherm_fine_grained_demand/settings";
-export const SAVE_COMMAND = "vtherm_fine_grained_demand/settings/save";
+export const COMMAND = "vtherm_zone_boiler_demand/settings";
+export const SAVE_COMMAND = "vtherm_zone_boiler_demand/settings/save";
 
 /** The commands' own vocabulary (not the plugin's settings): the argument `level`, its two values,
  * the field that carries it, the field that asks to restore the defaults, the error codes of the

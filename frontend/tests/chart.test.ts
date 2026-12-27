@@ -405,7 +405,7 @@ describe("what the rows tell a reader who cannot see them", () => {
     const chart = await chartOf(viewOf(recordOf({ zones: [{ id: "a", title: "A" }], points })));
     const bar = all(chart, "svg[role=img]")[1] as Element;
     const signature = (rect: Element) =>
-      [rect.getAttribute("class"), rect.getAttribute("y"), rect.getAttribute("height"), (rect.getAttribute("fill") ?? "").replace(/fgd\d+/, "fgd")].join("|");
+      [rect.getAttribute("class"), rect.getAttribute("y"), rect.getAttribute("height"), (rect.getAttribute("fill") ?? "").replace(/zbd\d+/, "zbd")].join("|");
     const rects = [...bar.querySelectorAll(":scope > rect")];
     expect(rects).toHaveLength(6);
     expect(new Set(rects.map(signature)).size).toBe(6);
@@ -422,7 +422,7 @@ describe("what the rows tell a reader who cannot see them", () => {
     const chart = await chartOf(viewOf(recordOf({ zones: [], points })));
     const bar = all(chart, "svg[role=img]")[1] as Element;
     const signature = (rect: Element) =>
-      [rect.getAttribute("class"), rect.getAttribute("y"), rect.getAttribute("height"), (rect.getAttribute("fill") ?? "").replace(/fgd\d+/, "fgd")].join("|");
+      [rect.getAttribute("class"), rect.getAttribute("y"), rect.getAttribute("height"), (rect.getAttribute("fill") ?? "").replace(/zbd\d+/, "zbd")].join("|");
     const rects = [...bar.querySelectorAll(":scope > rect")];
     expect(rects).toHaveLength(4);
     expect(new Set(rects.map(signature)).size).toBe(4);

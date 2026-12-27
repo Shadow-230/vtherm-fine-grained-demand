@@ -22,7 +22,7 @@ from typing import Any, NamedTuple
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand.core.heat import (
+from custom_components.vtherm_zone_boiler_demand.core.heat import (
     PUMP_RUN_MAX_S,
     PUMP_STOP_MIN_S,
     PUMP_UNREADABLE_S,

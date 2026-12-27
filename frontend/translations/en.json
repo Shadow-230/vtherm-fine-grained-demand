@@ -7,7 +7,7 @@
     "problem_unknown": "A problem this page does not know",
     "repair_unknown": "A problem is reported; see Repairs",
     "house": {
-      "title": "Fine-Grained Demand: what the zones ask",
+      "title": "Zone Boiler Demand: what the zones ask",
       "head": {
         "heat": "Heat needed",
         "no_heat": "No heat needed",
@@ -78,7 +78,7 @@
       "more": "More on the page “Overview”"
     },
     "zone": {
-      "title": "Fine-Grained Demand: does this zone ask for heat?",
+      "title": "Zone Boiler Demand: does this zone ask for heat?",
       "failed": "Not known now: the last check failed",
       "unknown": "Not known now",
       "off": "No: the zone is off",
@@ -158,7 +158,7 @@
       }
     },
     "tab": {
-      "title": "Fine-Grained Demand",
+      "title": "Zone Boiler Demand",
       "overview": "Overview",
       "settings": "Settings"
     },
@@ -254,15 +254,15 @@
     },
     "cards": {
       "boiler": {
-        "title": "Fine-Grained Demand: boiler",
+        "title": "Zone Boiler Demand: boiler",
         "description": "Whether the plugin asks for heat and why, the votes of the zones and which zones count."
       },
       "chart": {
-        "title": "Fine-Grained Demand: chart",
+        "title": "Zone Boiler Demand: chart",
         "description": "The votes, each zone and the call to the boiler over the last hour, 6 hours or day."
       },
       "zones": {
-        "title": "Fine-Grained Demand: zones",
+        "title": "Zone Boiler Demand: zones",
         "description": "Each zone with the reason it gives, its temperature and its setpoint.",
         "none_on": "No zone is on"
       },

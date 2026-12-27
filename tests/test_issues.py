@@ -42,20 +42,20 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.vtherm_fine_grained_demand import async_unload_entry
-from custom_components.vtherm_fine_grained_demand import options as options_module
-from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN, VT_REQUIRED
-from custom_components.vtherm_fine_grained_demand.core.house import Outcome, Role
-from custom_components.vtherm_fine_grained_demand.core.never import NeverCall
-from custom_components.vtherm_fine_grained_demand.core.params import (
+from custom_components.vtherm_zone_boiler_demand import async_unload_entry
+from custom_components.vtherm_zone_boiler_demand import options as options_module
+from custom_components.vtherm_zone_boiler_demand import runtime as runtime_module
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN, VT_REQUIRED
+from custom_components.vtherm_zone_boiler_demand.core.house import Outcome, Role
+from custom_components.vtherm_zone_boiler_demand.core.never import NeverCall
+from custom_components.vtherm_zone_boiler_demand.core.params import (
     NO_SAFETY_DELAY_S,
     CheckParams,
     ZoneParams,
 )
-from custom_components.vtherm_fine_grained_demand.core.persist import Hold, hold_errors
-from custom_components.vtherm_fine_grained_demand.core.reading import Problem
-from custom_components.vtherm_fine_grained_demand.issues import (
+from custom_components.vtherm_zone_boiler_demand.core.persist import Hold, hold_errors
+from custom_components.vtherm_zone_boiler_demand.core.reading import Problem
+from custom_components.vtherm_zone_boiler_demand.issues import (
     AT_ONCE,
     CONTROL_HOLD,
     DECIDER_MAX,
@@ -74,18 +74,18 @@ from custom_components.vtherm_fine_grained_demand.issues import (
     IssueWatcher,
     conditions,
 )
-from custom_components.vtherm_fine_grained_demand.runtime import (
+from custom_components.vtherm_zone_boiler_demand.runtime import (
     STORE_KEY,
     STORE_VERSION,
     ControlState,
     ControlView,
-    FgdRuntime,
     Settings,
     Snapshot,
+    ZbdRuntime,
     ZoneView,
 )
-from custom_components.vtherm_fine_grained_demand.vt_boundary import DeciderStatus, VtAsk
-from custom_components.vtherm_fine_grained_demand.zones import Registration, ZoneLinkFactory
+from custom_components.vtherm_zone_boiler_demand.vt_boundary import DeciderStatus, VtAsk
+from custom_components.vtherm_zone_boiler_demand.zones import Registration, ZoneLinkFactory
 from tests.vt_fakes import (
     ABSENT,
     DELAY_KEY,
@@ -105,9 +105,9 @@ from tests.vt_fakes import (
     store_api,
 )
 
-LOGGER = "custom_components.vtherm_fine_grained_demand"
+LOGGER = "custom_components.vtherm_zone_boiler_demand"
 ENTRY_ID = "entry-for-the-conditions"
-TITLE = "Fine-Grained Demand"
+TITLE = "Zone Boiler Demand"
 """The entry's title, hence the device's name."""
 NO_ASK = {"on_percent": 0.0, "active": False, "current_temperature": 21.0}
 """A zone that asks nothing: no demand, warm, its valve shut."""
@@ -322,10 +322,10 @@ class IssueSite:
         return entry
 
     @property
-    def runtime(self) -> FgdRuntime:
+    def runtime(self) -> ZbdRuntime:
         assert self.entry is not None
         runtime = self.entry.runtime_data
-        assert isinstance(runtime, FgdRuntime)
+        assert isinstance(runtime, ZbdRuntime)
         return runtime
 
     @property
@@ -2440,7 +2440,7 @@ async def test_a_control_repair_shown_stays_while_the_view_cannot_be_read(
     site.link("z1")
     await site.advance(60)
     assert "control_unsupported" in site.issues()
-    with patch.object(FgdRuntime, "control", new_callable=PropertyMock) as control:
+    with patch.object(ZbdRuntime, "control", new_callable=PropertyMock) as control:
         control.side_effect = RuntimeError("unreadable")
         for _ in range(int(CONTROL_HOLD.clear_s / LONG_STEP) + 3):
             site.freezer.tick(timedelta(seconds=LONG_STEP))
@@ -2457,7 +2457,7 @@ async def test_a_watcher_whose_runtime_has_no_control_still_judges_the_rest(
     site.add_zone("z1", **NO_ASK)
     await site.setup()
     site.link("z1")
-    with patch.object(FgdRuntime, "control", new_callable=PropertyMock) as control:
+    with patch.object(ZbdRuntime, "control", new_callable=PropertyMock) as control:
         control.side_effect = AttributeError("no control")
         for _ in range(int(VT_HOLD.raise_s / LONG_STEP) + 2):
             site.freezer.tick(timedelta(seconds=LONG_STEP))
@@ -3113,7 +3113,7 @@ async def test_vts_own_name_of_the_field_is_used_when_it_is_found_and_never_brea
     if not isinstance(texts, Exception):
         translations.return_value = texts
     with patch(
-        "custom_components.vtherm_fine_grained_demand.issues.async_get_translations", translations
+        "custom_components.vtherm_zone_boiler_demand.issues.async_get_translations", translations
     ):
         await delayed_house(site, 180, 180.0)
         await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
