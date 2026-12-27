@@ -336,4 +336,4 @@ def test_ref_vt_2345_reproduces_the_issue_on_the_mild_day():
         )
         assert seconds >= 1200.0, f"day {day + 1}"
     # VT's count rule calls with no one needing it
-    assert metrics.needless_fgd_s + metrics.needless_defer_s > 0.0
+    assert metrics.needless_zbd_s + metrics.needless_defer_s > 0.0

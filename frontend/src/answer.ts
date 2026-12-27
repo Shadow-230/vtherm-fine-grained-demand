@@ -1,4 +1,4 @@
-// The answer of the plugin's `vtherm_fine_grained_demand/dashboard` command, as the widgets read it
+// The answer of the plugin's `vtherm_zone_boiler_demand/dashboard` command, as the widgets read it
 // (plan H §6.1 and §15.2). The command always sends every key; a part that is not there or has a
 // wrong type means the page and the plugin disagree (a page left open over an update, a cut
 // answer), and the read fails with `IncompleteAnswer` instead of drawing a guess. A figure that is

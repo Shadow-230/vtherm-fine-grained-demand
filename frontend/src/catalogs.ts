@@ -7,8 +7,8 @@
 // widgets' own sentences (`dashboard`, `frontend/translations`). The files nest the keys; the
 // catalogs are flat ("dashboard.house.title"). Only these sections are imported, so the module
 // carries none of the plugin's other texts.
-import { entity as entityEn, issues as issuesEn } from "../../custom_components/vtherm_fine_grained_demand/translations/en.json";
-import { entity as entityPl, issues as issuesPl } from "../../custom_components/vtherm_fine_grained_demand/translations/pl.json";
+import { entity as entityEn, issues as issuesEn } from "../../custom_components/vtherm_zone_boiler_demand/translations/en.json";
+import { entity as entityPl, issues as issuesPl } from "../../custom_components/vtherm_zone_boiler_demand/translations/pl.json";
 import { dashboard as dashboardEn } from "../translations/en.json";
 import { dashboard as dashboardPl } from "../translations/pl.json";
 

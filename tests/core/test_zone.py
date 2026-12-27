@@ -23,9 +23,9 @@ from typing import Any
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand.core import zone as zone_module
-from custom_components.vtherm_fine_grained_demand.core.params import ZoneParams
-from custom_components.vtherm_fine_grained_demand.core.zone import (
+from custom_components.vtherm_zone_boiler_demand.core import zone as zone_module
+from custom_components.vtherm_zone_boiler_demand.core.params import ZoneParams
+from custom_components.vtherm_zone_boiler_demand.core.zone import (
     CYCLE_MAX_S,
     CYCLE_MIN_S,
     HIGHEST_C,

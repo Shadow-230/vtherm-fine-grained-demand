@@ -1,4 +1,4 @@
-// The plugin's own tab, "Fine-Grained Demand", and its page "Overview" with the chart of the last 24 hours
+// The plugin's own tab, "Zone Boiler Demand", and its page "Overview" with the chart of the last 24 hours
 // (plan J §D.4, stage J2) in the real VTherm Dashboard 0.5.2: the same fake Home Assistant as the widgets'
 // suite (harness/dashboard-host.js), the page opened at the dashboard's route for a tab's page
 // (`/vtherm/<tab id>/<page id>`), the plugin's two commands answered as the case says (cases.js `TAB_CASES`:
@@ -28,11 +28,11 @@ import { HISTORY_COMMAND, TAB_CASE_NAMES, TAB_CHART, TAB_EXPECTED, TAB_READOUT }
 import { pluginDeclaration } from "./server.mjs";
 
 /** The widgets' command (src/poll.ts `COMMAND`), asked by the page beside the record. */
-const COMMAND = "vtherm_fine_grained_demand/dashboard";
+const COMMAND = "vtherm_zone_boiler_demand/dashboard";
 /** The tab and its page (src/tab.ts `TAB_ID`, `PAGES`), and the tab's title: the same in both languages. */
-const TAB = "vtherm_fine_grained_demand.tab";
+const TAB = "vtherm_zone_boiler_demand.tab";
 const PAGE = `${TAB}.overview`;
-const TAB_TITLE = "Fine-Grained Demand";
+const TAB_TITLE = "Zone Boiler Demand";
 /** The page's element and the chart's (src/overview.ts `OVERVIEW_TAG`, src/chart.ts). */
 const OVERVIEW = `${OWN_PREFIX}overview`;
 const CHART = `${OWN_PREFIX}chart`;
@@ -122,7 +122,7 @@ function focusPlot() {
   const find = (root) => {
     for (const el of root.querySelectorAll("*")) {
       if (el.shadowRoot) {
-        const plot = el.localName.startsWith("vtherm-fine-grained-demand-chart") ? el.shadowRoot.querySelector(".plot") : null;
+        const plot = el.localName.startsWith("vtherm-zone-boiler-demand-chart") ? el.shadowRoot.querySelector(".plot") : null;
         if (plot) return plot;
         const deeper = find(el.shadowRoot);
         if (deeper) return deeper;
@@ -158,7 +158,7 @@ function readoutOf() {
   const find = (root) => {
     for (const el of root.querySelectorAll("*")) {
       if (el.shadowRoot) {
-        if (el.localName.startsWith("vtherm-fine-grained-demand-chart")) {
+        if (el.localName.startsWith("vtherm-zone-boiler-demand-chart")) {
           const readout = el.shadowRoot.querySelector(".readout");
           if (readout) return (readout.textContent ?? "").replace(/\s+/g, " ").trim();
         }

@@ -27,13 +27,13 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.vtherm_fine_grained_demand import config_flow as config_flow_module
-from custom_components.vtherm_fine_grained_demand import options as options_module
-from custom_components.vtherm_fine_grained_demand.config_flow import (
+from custom_components.vtherm_zone_boiler_demand import config_flow as config_flow_module
+from custom_components.vtherm_zone_boiler_demand import options as options_module
+from custom_components.vtherm_zone_boiler_demand.config_flow import (
     TITLE,
-    FineGrainedDemandConfigFlow,
     MenuState,
     VtCheck,
+    ZoneBoilerDemandConfigFlow,
     ZonesNote,
     async_checks_text,
     flatten_answers,
@@ -41,14 +41,14 @@ from custom_components.vtherm_fine_grained_demand.config_flow import (
     vt_checks,
     zone_choices,
 )
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.params import (
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
+from custom_components.vtherm_zone_boiler_demand.core.params import (
     PUMP_DOMAINS,
     HeatParams,
     HouseParams,
     ZoneParams,
 )
-from custom_components.vtherm_fine_grained_demand.options import (
+from custom_components.vtherm_zone_boiler_demand.options import (
     ALONE,
     CELSIUS,
     FAHRENHEIT,
@@ -64,9 +64,9 @@ from custom_components.vtherm_fine_grained_demand.options import (
     shown_fields,
     shown_range,
 )
-from custom_components.vtherm_fine_grained_demand.runtime import ControlState, FgdRuntime
-from custom_components.vtherm_fine_grained_demand.vt_boundary import VtBoiler, VtCentral
-from custom_components.vtherm_fine_grained_demand.zones import VtZone
+from custom_components.vtherm_zone_boiler_demand.runtime import ControlState, ZbdRuntime
+from custom_components.vtherm_zone_boiler_demand.vt_boundary import VtBoiler, VtCentral
+from custom_components.vtherm_zone_boiler_demand.zones import VtZone
 from tests.flows import (
     ERROR_CASES,
     MISSING,
@@ -213,7 +213,7 @@ async def test_the_setup_path_creates_the_entry_with_the_settings_in_its_options
     assert entries(hass) == []  # nothing is created before "Create"
     result = await finish(hass, menu)
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == TITLE == "VTherm Fine-Grained Demand"
+    assert result["title"] == TITLE == "Zone Boiler Demand"
     assert result["data"] == {}
     assert result["options"] == {"level": "simple", "alone": []}
     await hass.async_block_till_done()
@@ -226,7 +226,7 @@ async def test_the_setup_path_creates_the_entry_with_the_settings_in_its_options
 
 
 def test_the_flow_class_is_version_one() -> None:
-    assert FineGrainedDemandConfigFlow.VERSION == 1
+    assert ZoneBoilerDemandConfigFlow.VERSION == 1
 
 
 async def test_incomplete_opens_the_first_part_not_confirmed(hass: HomeAssistant) -> None:
@@ -1730,7 +1730,7 @@ async def test_the_runtime_that_raises_when_asked_for_its_state_does_not_break_t
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    with patch.object(FgdRuntime, "control", new_callable=PropertyMock) as control:
+    with patch.object(ZbdRuntime, "control", new_callable=PropertyMock) as control:
         control.side_effect = RuntimeError("unreadable")
         text = await async_checks_text(hass, entry)
     assert text == check_lines(VT_FOUND, BOILER_FOUND, SET_1_0, COUNTED_OF_THREE)

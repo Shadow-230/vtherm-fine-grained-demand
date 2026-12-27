@@ -32,7 +32,7 @@ boiler.
 - How a release is made: what is to be released is on `main`, with its items under `[Unreleased]`
   in `CHANGELOG.md`. The owner makes the tag on `main` — with a clone, `git tag v0.1.0-beta.1
   origin/main`, then `git push origin v0.1.0-beta.1`; without one, through the API:
-  `gh api repos/Shadow-230/vtherm-fine-grained-demand/git/refs -f ref=refs/tags/v0.1.0-beta.1 -f sha=<main's commit>`.
+  `gh api repos/Shadow-230/vtherm-zone-boiler-demand/git/refs -f ref=refs/tags/v0.1.0-beta.1 -f sha=<main's commit>`.
   The workflow **Release** (`.github/workflows/release.yml`) checks that the tag is on `main` and
   that `[Unreleased]` holds items (`scripts/release.py`). It also refuses a tag that is not newer
   than every published release (drafts left out), a changelog where `[Unreleased]` is not one
@@ -43,9 +43,9 @@ boiler.
   while the changelog has no filed section. If the list cannot be read, the workflow stops. A
   refused tag drafts nothing and blocks no later tag. Otherwise the workflow writes the tag's
   version into the zip's manifest, then drafts the GitHub release, titled
-  `VTherm Fine-Grained Demand vX.Y.Z`: a pre-release for a beta or a release candidate,
+  `Zone Boiler Demand for Versatile Thermostat vX.Y.Z`: a pre-release for a beta or a release candidate,
   `[Unreleased]` as its notes (its wrapped lines joined, as GitHub shows every line break) with a
-  link comparing it with the release before, and `vtherm_fine_grained_demand.zip`. The owner
+  link comparing it with the release before, and `vtherm_zone_boiler_demand.zip`. The owner
   edits the notes and publishes. A release made with GitHub's form gets the zip added, unless it
   is published with the zip already: then the zip is left as it is. After a regular release, the
   maintainer files the bookkeeping in `qas`, documents only: `[Unreleased]` moved under the
@@ -55,7 +55,7 @@ boiler.
   zip with `gh release upload --clobber`. A wrong tag is never moved; the next patch version is
   released instead.
 - HACS installs the release's zip: `hacs.json` sets `zip_release` with the file
-  name `vtherm_fine_grained_demand.zip`, so the version Home Assistant shows is the one written in
+  name `vtherm_zone_boiler_demand.zip`, so the version Home Assistant shows is the one written in
   the zip. `main` has no zip: a release is installed, not the branch.
 
 ## Checks
@@ -188,7 +188,7 @@ Every pull request runs these checks on GitHub Actions:
   - the test files your change touches, and the ones that name a module you changed (find them
     with `grep -rl "<module>" tests/`): `python -m pytest -q -n 2 <those files>`.
 - A change to the dashboard's tiles (`frontend/`): `npm test` and `npm run build` there, commit
-  the built module under `custom_components/vtherm_fine_grained_demand/frontend/`, and run
+  the built module under `custom_components/vtherm_zone_boiler_demand/frontend/`, and run
   `tests/test_frontend.py` for it. If you changed what the tiles show or draw, also run their
   browser tests: `npm run e2e` in `frontend/`. The tools come into `.tools/` through
   `scripts/bootstrap_node.sh` (Node.js), `scripts/bootstrap_browser.sh` (a headless Chromium;

@@ -31,9 +31,9 @@ from vtherm_api.central_boiler import (
     InterfaceCentralBoilerDecider,
 )
 
-from custom_components.vtherm_fine_grained_demand import vt_boundary as boundary
-from custom_components.vtherm_fine_grained_demand.const import VT_REQUIRED
-from custom_components.vtherm_fine_grained_demand.vt_boundary import (
+from custom_components.vtherm_zone_boiler_demand import vt_boundary as boundary
+from custom_components.vtherm_zone_boiler_demand.const import VT_REQUIRED
+from custom_components.vtherm_zone_boiler_demand.vt_boundary import (
     BoilerDecider,
     DeciderRegistration,
     DeciderStatus,
@@ -48,7 +48,7 @@ from custom_components.vtherm_fine_grained_demand.vt_boundary import (
     set_count_threshold,
     vt_version,
 )
-from custom_components.vtherm_fine_grained_demand.zones import LINKS_KEY
+from custom_components.vtherm_zone_boiler_demand.zones import LINKS_KEY
 from tests.vt_fakes import (
     ABSENT,
     API_KEY,
@@ -78,7 +78,7 @@ from tests.vt_fakes import (
 
 COUNT = THRESHOLD_ENTITIES["count"]
 POWER = THRESHOLD_ENTITIES["power"]
-PACKAGE_LOGGER = "custom_components.vtherm_fine_grained_demand"
+PACKAGE_LOGGER = "custom_components.vtherm_zone_boiler_demand"
 
 
 @pytest.fixture(autouse=True)

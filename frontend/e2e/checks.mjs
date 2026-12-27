@@ -3,7 +3,7 @@
 // (Playwright's `page.evaluate`), so it uses nothing from outside its body; it returns the problems
 // found, each a sentence.
 //
-// What is checked, in the plugin's own parts only (an element named `vtherm-fine-grained-demand-…` and
+// What is checked, in the plugin's own parts only (an element named `vtherm-zone-boiler-demand-…` and
 // everything inside it) — the dashboard's own parts are its author's:
 // - there is a widget of the plugin on the page at all, and it is drawn (a size);
 // - nothing is wider than its box: no part reaches past the sides of the widget or of the dashboard's
@@ -15,7 +15,7 @@
 // - the page itself is no wider than the screen.
 
 /** The names of the plugin's elements start with this. */
-export const OWN_PREFIX = "vtherm-fine-grained-demand-";
+export const OWN_PREFIX = "vtherm-zone-boiler-demand-";
 
 /** Text stands at least this far inside the box that holds it (the widgets pad 16 px). */
 export const TEXT_INSET_PX = 8;

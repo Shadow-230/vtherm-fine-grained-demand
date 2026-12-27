@@ -1,12 +1,12 @@
-"""Draw the VTherm Fine-Grained Demand mark: the icons and logos of the integration's ``brand/``
-folder, the icon's SVG, the README banners and a preview sheet.
+"""Draw the mark of Zone Boiler Demand for Versatile Thermostat: the icons and logos of the
+integration's ``brand/`` folder, the icon's SVG, the README banners and a preview sheet.
 
 The mark: a white house on a dark blue rounded square, four rooms, one red, one orange, two grey
 blue: some rooms need heat, others do not. The owner chose it on 2026-12-26. It is the same on the
 light and the dark theme, so there is one icon; the name beside it has its own colours for each.
 
 Usage: ``scripts/env.sh python scripts/brand.py <output folder>``; then copy the PNGs into
-``custom_components/vtherm_fine_grained_demand/brand/`` and the banners and SVGs into
+``custom_components/vtherm_zone_boiler_demand/brand/`` and the banners and SVGs into
 ``docs/images/``. The text uses DejaVu Sans (``FONT``), the font this machine has.
 """
 
@@ -121,7 +121,7 @@ def logo(theme_name: str, height: int, tagline: bool = False) -> Image.Image:
     scale = height * SS / mh
     font = ImageFont.truetype(FONT, round(height * SS * 0.30))
     small = ImageFont.truetype(FONT.replace("-Bold", ""), round(height * SS * 0.115))
-    a, b = "Fine-Grained ", "Demand"
+    a, b = "Zone Boiler ", "Demand"
     probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     wa = probe.textlength(a, font=font)
     wb = probe.textlength(b, font=font)
@@ -202,7 +202,12 @@ def preview() -> None:
         d.text((x + 20 * k, top + 400 * k), "logo i baner z podpisem", font=lab, fill=fg)
         li = icon(40 * k)
         sheet.alpha_composite(li, (40 * k, top + 420 * k))
-        d.text((95 * k, top + 428 * k), "VTherm Fine-Grained Demand", font=lab, fill=fg)
+        d.text(
+            (95 * k, top + 428 * k),
+            "Zone Boiler Demand for Versatile Thermostat",
+            font=lab,
+            fill=fg,
+        )
     sheet.convert("RGB").save(OUT / "preview.png")
     # the same at true pixel size, as Home Assistant shows it
     small = Image.new("RGBA", (420, 120), THEMES["light"]["bg"])

@@ -19,22 +19,22 @@ from typing import Any
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand import repairs as repairs_module
-from custom_components.vtherm_fine_grained_demand.config_flow import MenuState, VtCheck, ZonesNote
-from custom_components.vtherm_fine_grained_demand.const import VT_REQUIRED
-from custom_components.vtherm_fine_grained_demand.core.compare import Agreement
-from custom_components.vtherm_fine_grained_demand.core.heat import HeatReason, Pump
-from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome, Role
-from custom_components.vtherm_fine_grained_demand.core.never import NeverCall
-from custom_components.vtherm_fine_grained_demand.core.reading import Problem
-from custom_components.vtherm_fine_grained_demand.core.zone import Block, Reason
-from custom_components.vtherm_fine_grained_demand.entity import (
+from custom_components.vtherm_zone_boiler_demand import repairs as repairs_module
+from custom_components.vtherm_zone_boiler_demand.config_flow import MenuState, VtCheck, ZonesNote
+from custom_components.vtherm_zone_boiler_demand.const import VT_REQUIRED
+from custom_components.vtherm_zone_boiler_demand.core.compare import Agreement
+from custom_components.vtherm_zone_boiler_demand.core.heat import HeatReason, Pump
+from custom_components.vtherm_zone_boiler_demand.core.house import HouseReason, Outcome, Role
+from custom_components.vtherm_zone_boiler_demand.core.never import NeverCall
+from custom_components.vtherm_zone_boiler_demand.core.reading import Problem
+from custom_components.vtherm_zone_boiler_demand.core.zone import Block, Reason
+from custom_components.vtherm_zone_boiler_demand.entity import (
     FAILED_REASON,
     NOT_READABLE_REASON,
     PowerCriterion,
     ZoneRequest,
 )
-from custom_components.vtherm_fine_grained_demand.options import (
+from custom_components.vtherm_zone_boiler_demand.options import (
     ALONE,
     FIELDS,
     LEVEL,
@@ -43,12 +43,11 @@ from custom_components.vtherm_fine_grained_demand.options import (
     OptionError,
     Step,
 )
-from custom_components.vtherm_fine_grained_demand.runtime import ControlState
-from custom_components.vtherm_fine_grained_demand.vt_boundary import ThresholdResult
+from custom_components.vtherm_zone_boiler_demand.runtime import ControlState
+from custom_components.vtherm_zone_boiler_demand.vt_boundary import ThresholdResult
 
 TRANSLATIONS = (
-    Path(__file__).resolve().parents[1]
-    / "custom_components/vtherm_fine_grained_demand/translations"
+    Path(__file__).resolve().parents[1] / "custom_components/vtherm_zone_boiler_demand/translations"
 )
 SOURCE = json.loads((TRANSLATIONS / "en.json").read_text(encoding="utf-8"))
 PLACEHOLDER = re.compile(r"\{(\w+)\}")
@@ -1049,7 +1048,7 @@ that became one with ``control_unsupported``."""
 
 
 def issue_keys() -> set[str]:
-    from custom_components.vtherm_fine_grained_demand.issues import IssueKey
+    from custom_components.vtherm_zone_boiler_demand.issues import IssueKey
 
     return {key.value for key in IssueKey}
 
@@ -1238,7 +1237,7 @@ def test_the_rogue_reset_flow_has_its_aborts() -> None:
 
 def test_the_fixable_repairs_have_a_flow_and_no_other_has() -> None:
     assert {key for key, node in ISSUES.items() if "fix_flow" in node} == FIXABLE_KEYS
-    from custom_components.vtherm_fine_grained_demand.issues import FIXABLE
+    from custom_components.vtherm_zone_boiler_demand.issues import FIXABLE
 
     assert {key.value for key in FIXABLE} == FIXABLE_KEYS
 

@@ -21,9 +21,9 @@ vi.hoisted(() => {
   process.env["TZ"] = "Europe/Warsaw";
 });
 
-const DASHBOARD = "vtherm_fine_grained_demand/dashboard";
-const HISTORY = "vtherm_fine_grained_demand/history";
-const CHART_TAG = "vtherm-fine-grained-demand-chart";
+const DASHBOARD = "vtherm_zone_boiler_demand/dashboard";
+const HISTORY = "vtherm_zone_boiler_demand/history";
+const CHART_TAG = "vtherm-zone-boiler-demand-chart";
 
 const en = (key: string, params?: Record<string, string | number>) => translations.resolve("en", key, params);
 const pl = (key: string, params?: Record<string, string | number>) => translations.resolve("pl", key, params);

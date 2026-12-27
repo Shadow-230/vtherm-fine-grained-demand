@@ -1,6 +1,6 @@
 [Polska wersja](../../pl/technical/technical.md)
 
-# VTherm Fine-Grained Demand — technical documentation
+# Zone Boiler Demand for Versatile Thermostat — technical documentation
 
 Status: current.
 
@@ -25,7 +25,7 @@ change ([12](../user-guide/user-guide.md#12-options-and-risks)).
 
 ## 1. Overview
 
-The integration (domain `vtherm_fine_grained_demand`) is a plugin of VT. VT's central boiler sends
+The integration (domain `vtherm_zone_boiler_demand`) is a plugin of VT. VT's central boiler sends
 the boiler's commands; the plugin answers VT's question whether to heat. It reads the thermostats
 VT's central boiler counts (the zones), judges each one, joins them into one decision for the house
 and keeps that decision ready for VT.
@@ -62,7 +62,7 @@ Five principles hold the design together:
 ## 2. Repository structure
 
 ```text
-custom_components/vtherm_fine_grained_demand/   the integration (HA side)
+custom_components/vtherm_zone_boiler_demand/   the integration (HA side)
 ├── core/                                        pure logic, no HA imports
 ├── translations/                                en.json (the source) and pl.json
 └── frontend/                                    the built modules (dashboard, cards) and their licenses
@@ -149,7 +149,7 @@ no open zone that adds anything, the call ends at once. Every decision names eac
 
 ### The loop (`runtime.py`)
 
-`FgdRuntime` holds the states of the zones and of the house, evaluates, keeps the last result
+`ZbdRuntime` holds the states of the zones and of the house, evaluates, keeps the last result
 (`Snapshot`), gives the command to VT and tells its listeners. `ControlView` says in one word
 whether VT follows: `active`, `waiting`, `unsupported`, `taken` or `not_configured`.
 [Section 4](#4-one-evaluation) follows one evaluation.
@@ -198,10 +198,10 @@ Their registry entries stay, so the same entities come back.
 
 | Command | Who may ask | What it gives |
 |---|---|---|
-| `vtherm_fine_grained_demand/dashboard` | any signed-in user | what the entities and the repairs show now, with each zone's temperature and setpoint in HA's unit |
-| `vtherm_fine_grained_demand/history` | any signed-in user | the last 24 hours for the chart |
-| `vtherm_fine_grained_demand/settings` | administrators | the settings pages with their texts, values and ranges |
-| `vtherm_fine_grained_demand/settings/save` | administrators | saves one page, or says what is wrong with it |
+| `vtherm_zone_boiler_demand/dashboard` | any signed-in user | what the entities and the repairs show now, with each zone's temperature and setpoint in HA's unit |
+| `vtherm_zone_boiler_demand/history` | any signed-in user | the last 24 hours for the chart |
+| `vtherm_zone_boiler_demand/settings` | administrators | the settings pages with their texts, values and ranges |
+| `vtherm_zone_boiler_demand/settings/save` | administrators | saves one page, or says what is wrong with it |
 
 - The first three only read and never evaluate, so no number of open pages can reach the heating.
 - What is not current is not shown as current: after a failed evaluation, or when the snapshot is
@@ -209,7 +209,7 @@ Their registry entries stay, so the same entities come back.
 
 ## 4. One evaluation
 
-`FgdRuntime.async_evaluate` runs every 30 seconds. It also runs soon after a zone's climate changes
+`ZbdRuntime.async_evaluate` runs every 30 seconds. It also runs soon after a zone's climate changes
 state, after a control cycle of VT's and when a thermostat appears or goes, at most once in 5
 seconds; and 1 second after a zone's switch is turned, once for all the switches turned meanwhile.
 It does no input or output and never raises.
@@ -290,8 +290,8 @@ removing also deletes the 24-hour record.
 | What | Where | Written |
 |---|---|---|
 | The settings, the zones that may start the boiler alone, the switches that are off | the options of the config entry | at "Save and finish", at a save in the tab, at each switch |
-| The totals of the two flags and of the comparison with VT | HA's storage, `vtherm_fine_grained_demand.checks` | at most every 10 minutes, and at stop |
-| The last 24 hours for the chart | HA's storage, `vtherm_fine_grained_demand.<entry>.history` | at most every 10 minutes, and at stop |
+| The totals of the two flags and of the comparison with VT | HA's storage, `vtherm_zone_boiler_demand.checks` | at most every 10 minutes, and at stop |
+| The last 24 hours for the chart | HA's storage, `vtherm_zone_boiler_demand.<entry>.history` | at most every 10 minutes, and at stop |
 
 - **The options** hold only what differs from the defaults, in the core's units. A setting left
   alone follows the default when an update improves it. An

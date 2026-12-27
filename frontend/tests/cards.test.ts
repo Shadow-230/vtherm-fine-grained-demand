@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The three cards for a user's own dashboard (plan "cards", written from its contract, not from the code):
-// `vtherm-fine-grained-demand-boiler-card`, `-chart-card` and `-zones-card`, mounted the way Home Assistant
+// `vtherm-zone-boiler-demand-boiler-card`, `-chart-card` and `-zones-card`, mounted the way Home Assistant
 // mounts a custom card: the element is created, `setConfig(config)` is called, `hass` is assigned at each
 // change, the element is connected. What is read here: the settings each card takes and refuses (the visual
 // editor's select gives a text, so `hours` is 1, 6, 24 and "1", "6", "24", and nothing else), the editor's
@@ -16,11 +16,11 @@ import plTexts from "../translations/pl.json";
 import { answerOf, zoneOf, type Answer, type FixtureName } from "./fixtures";
 import { filledRecord, recordOf } from "./history-support";
 
-const BOILER = "vtherm-fine-grained-demand-boiler-card";
-const CHART = "vtherm-fine-grained-demand-chart-card";
-const ZONES = "vtherm-fine-grained-demand-zones-card";
-const COMMAND = "vtherm_fine_grained_demand/dashboard";
-const HISTORY = "vtherm_fine_grained_demand/history";
+const BOILER = "vtherm-zone-boiler-demand-boiler-card";
+const CHART = "vtherm-zone-boiler-demand-chart-card";
+const ZONES = "vtherm-zone-boiler-demand-zones-card";
+const COMMAND = "vtherm_zone_boiler_demand/dashboard";
+const HISTORY = "vtherm_zone_boiler_demand/history";
 
 /** Each card, and the one command it draws from. */
 const CARDS = [

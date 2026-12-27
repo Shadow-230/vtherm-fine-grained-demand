@@ -123,9 +123,9 @@ describe("the cases of the cards", () => {
   it("the tags are the three of the contract", async () => {
     const { CARD_TAGS } = await cases();
     expect(CARD_TAGS).toEqual({
-      boiler: "vtherm-fine-grained-demand-boiler-card",
-      chart: "vtherm-fine-grained-demand-chart-card",
-      zones: "vtherm-fine-grained-demand-zones-card",
+      boiler: "vtherm-zone-boiler-demand-boiler-card",
+      chart: "vtherm-zone-boiler-demand-chart-card",
+      zones: "vtherm-zone-boiler-demand-zones-card",
     });
   });
 });
@@ -173,7 +173,7 @@ describe("the views of the cards", () => {
 
   it("the module is loaded from where Python serves the folder", async () => {
     const { moduleUrl } = await suite();
-    expect(moduleUrl()).toBe("/vtherm_fine_grained_demand_frontend/vtherm-fine-grained-demand-cards.js");
+    expect(moduleUrl()).toBe("/vtherm_zone_boiler_demand_frontend/vtherm-zone-boiler-demand-cards.js");
   });
 });
 

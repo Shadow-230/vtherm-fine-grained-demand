@@ -31,12 +31,12 @@ import { houseCard } from "./wording";
 import { ZONE_LIST_STYLES, zoneList, zoneRowsOf } from "./zone_list";
 
 /** The cards' tag names, as Home Assistant's configuration names them (`type: custom:<tag>`). */
-export const BOILER_CARD_TAG = "vtherm-fine-grained-demand-boiler-card";
-export const CHART_CARD_TAG = "vtherm-fine-grained-demand-chart-card";
-export const ZONES_CARD_TAG = "vtherm-fine-grained-demand-zones-card";
+export const BOILER_CARD_TAG = "vtherm-zone-boiler-demand-boiler-card";
+export const CHART_CARD_TAG = "vtherm-zone-boiler-demand-chart-card";
+export const ZONES_CARD_TAG = "vtherm-zone-boiler-demand-zones-card";
 
 /** Where the plugin's documentation is, for the card picker. */
-export const DOCUMENTATION_URL = "https://github.com/Shadow-230/vtherm-fine-grained-demand";
+export const DOCUMENTATION_URL = "https://github.com/Shadow-230/vtherm-zone-boiler-demand";
 
 /** The three cards: the name each text is under (`dashboard.cards.<name>.title`). */
 export type CardName = "boiler" | "chart" | "zones";
@@ -323,13 +323,13 @@ export class ChartCard extends PluginCard {
       return html`${line({ icon: "warning", text: t("dashboard.not_running"), tone: "warning" })}`;
     }
     if (stored.kind === "unreadable") return html`<p class="grey">${t("dashboard.chart.unreadable")}</p>`;
-    return html`<vtherm-fine-grained-demand-chart
+    return html`<vtherm-zone-boiler-demand-chart
       .history=${stored.view}
       .hours=${this.settings.hours}
       .language=${language}
       .narrow=${false}
       .failed=${stored.failed || this.history.old}
-    ></vtherm-fine-grained-demand-chart>`;
+    ></vtherm-zone-boiler-demand-chart>`;
   }
 
   getCardSize(): number {

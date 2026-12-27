@@ -55,7 +55,7 @@ import {
 import { formatted, translate } from "./shared";
 
 /** The element's tag name. */
-export const CHART_TAG = "vtherm-fine-grained-demand-chart";
+export const CHART_TAG = "vtherm-zone-boiler-demand-chart";
 
 const PAD_LEFT = 36;
 const PAD_RIGHT = 12;
@@ -160,10 +160,10 @@ const STYLES = css`
   :host {
     display: block;
     min-width: 0;
-    --fgd-heat: var(--state-climate-heat-color, var(--warning-color, #ff9800));
-    --fgd-grey: var(--secondary-text-color, #727272);
-    --fgd-line: var(--divider-color, #cccccc);
-    --fgd-ground: var(--ha-card-background, var(--card-background-color, #ffffff));
+    --zbd-heat: var(--state-climate-heat-color, var(--warning-color, #ff9800));
+    --zbd-grey: var(--secondary-text-color, #727272);
+    --zbd-line: var(--divider-color, #cccccc);
+    --zbd-ground: var(--ha-card-background, var(--card-background-color, #ffffff));
     color: var(--primary-text-color);
   }
   .plot {
@@ -181,16 +181,16 @@ const STYLES = css`
     overflow: hidden;
   }
   .fill-heat {
-    fill: var(--fgd-heat);
+    fill: var(--zbd-heat);
   }
   .line-grey {
-    stroke: var(--fgd-grey);
+    stroke: var(--zbd-grey);
     stroke-width: 1;
     fill: none;
     opacity: 0.7;
   }
   .grid {
-    stroke: var(--fgd-line);
+    stroke: var(--zbd-line);
     stroke-width: 1;
     fill: none;
   }
@@ -199,11 +199,11 @@ const STYLES = css`
     font-size: 11px;
   }
   .votes-area {
-    fill: var(--fgd-heat);
+    fill: var(--zbd-heat);
     opacity: 0.22;
   }
   .votes-line {
-    stroke: var(--fgd-heat);
+    stroke: var(--zbd-heat);
     stroke-width: 1.5;
     fill: none;
     stroke-linejoin: round;
@@ -215,14 +215,14 @@ const STYLES = css`
     fill: none;
   }
   .halo {
-    stroke: var(--fgd-ground);
+    stroke: var(--zbd-ground);
     stroke-width: 4;
     fill: none;
     opacity: 0.85;
   }
   .limit-text {
     fill: var(--primary-text-color);
-    stroke: var(--fgd-ground);
+    stroke: var(--zbd-ground);
     stroke-width: 4;
     stroke-linejoin: round;
     paint-order: stroke;
@@ -230,7 +230,7 @@ const STYLES = css`
     font-weight: 600;
   }
   .nodata {
-    fill: var(--fgd-grey);
+    fill: var(--zbd-grey);
     opacity: 0.13;
   }
   .limit-off {
@@ -244,14 +244,14 @@ const STYLES = css`
     opacity: 0.9;
   }
   .heat {
-    fill: var(--fgd-heat);
+    fill: var(--zbd-heat);
   }
   .outline {
-    stroke: var(--fgd-heat);
+    stroke: var(--zbd-heat);
     stroke-width: 1.5;
   }
   .baseline {
-    fill: var(--fgd-grey);
+    fill: var(--zbd-grey);
   }
   .cursor {
     stroke: var(--primary-text-color);
@@ -333,7 +333,7 @@ const STYLES = css`
     box-sizing: border-box;
     width: 22px;
     height: 14px;
-    --heat: var(--fgd-heat);
+    --heat: var(--zbd-heat);
   }
   .sw.full {
     background: var(--heat);
@@ -348,15 +348,15 @@ const STYLES = css`
   }
   .sw.none {
     height: 2px;
-    background: var(--fgd-grey);
+    background: var(--zbd-grey);
   }
   .sw.nodata {
-    background: var(--fgd-grey);
+    background: var(--zbd-grey);
     opacity: 0.3;
   }
   .sw.vt {
-    background: repeating-linear-gradient(0deg, var(--fgd-grey) 0 1px, transparent 1px 6px);
-    border: 1px solid var(--fgd-line);
+    background: repeating-linear-gradient(0deg, var(--zbd-grey) 0 1px, transparent 1px 6px);
+    border: 1px solid var(--zbd-line);
   }
   .sw.line {
     height: 0;
@@ -580,7 +580,7 @@ export class HistoryChart extends LitElement {
       const scale = votesScale(model.votes);
       const y = (value: number): number => bottom - (value / scale.max) * (bottom - top);
       const x = (time: number): number => this.x(time);
-      const id = `fgd${this.uid}-votes`;
+      const id = `zbd${this.uid}-votes`;
       const votes = (span: VotesSpan): number | null => (span.gap ? null : span.votes);
       // The plugin's limits moved the boiler only while the plugin decided: elsewhere they are not drawn.
       const limit = (pick: (span: VotesSpan) => number | null) => (span: VotesSpan): number | null =>
@@ -697,7 +697,7 @@ export class HistoryChart extends LitElement {
     const body = this.cached("power", () => {
       const scale = powerScale(power.spans, power.onW, power.offW);
       const y = (value: number): number => bottom - (value / scale.max) * (bottom - top);
-      const id = `fgd${this.uid}-power`;
+      const id = `zbd${this.uid}-power`;
       const unknown = power.spans.filter((one) => one.watts === null);
       const line = (value: number | null) =>
         value === null
@@ -840,7 +840,7 @@ export class HistoryChart extends LitElement {
         ${this.bar(id, spans, model, () => `${label}: ${summary()}`)}`;
     const call = () =>
       row(
-        `fgd${this.uid}-call`,
+        `zbd${this.uid}-call`,
         () => reducedCall(model.call, model.from, model.to, reduced),
         t("dashboard.chart.call_row"),
         callWords(spanAt(model.call, at)?.kind ?? "nodata", t),
@@ -873,7 +873,7 @@ export class HistoryChart extends LitElement {
         ${model.zones.length === 0 ? nothing : html`<h4 class="title">${t("dashboard.chart.zones_title")}</h4>`}
         ${model.zones.map((zone, index) =>
           row(
-            `fgd${this.uid}-z${index}`,
+            `zbd${this.uid}-z${index}`,
             () => reducedZone(zone.spans, model.from, model.to, reduced),
             zone.title,
             zoneWords(spanAt(zone.spans, at)?.kind ?? "unknown", t),

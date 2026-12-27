@@ -1,6 +1,6 @@
 {
-  "name": "VTherm Fine-Grained Demand",
+  "name": "Zone Boiler Demand for Versatile Thermostat",
   "homeassistant": "2026.11.0",
   "zip_release": true,
-  "filename": "vtherm_fine_grained_demand.zip"
+  "filename": "vtherm_zone_boiler_demand.zip"
 }

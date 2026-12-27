@@ -34,7 +34,7 @@ import { ROOT } from "./server.mjs";
 /** The page's element (src/settings.ts `SETTINGS_TAG`). */
 export const SETTINGS_TAG = `${OWN_PREFIX}settings`;
 /** The tab and its page (src/tab.ts: `${PLUGIN}.tab`, the page's id ends in its name). */
-const TAB = "vtherm_fine_grained_demand.tab";
+const TAB = "vtherm_zone_boiler_demand.tab";
 export const SETTINGS_PATH = `/vtherm/${TAB}/${TAB}.settings`;
 
 /** The page's own sentences in a language, from the translations' files (so a rewording is no failure). */

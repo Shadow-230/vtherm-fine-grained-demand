@@ -33,23 +33,23 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.vtherm_fine_grained_demand import options as options_module
-from custom_components.vtherm_fine_grained_demand.config_flow import (
-    FineGrainedDemandConfigFlow,
-    FineGrainedDemandOptionsFlow,
+from custom_components.vtherm_zone_boiler_demand import options as options_module
+from custom_components.vtherm_zone_boiler_demand.config_flow import (
     MenuState,
+    ZoneBoilerDemandConfigFlow,
+    ZoneBoilerDemandOptionsFlow,
     ZonesNote,
 )
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.heat import Pump
-from custom_components.vtherm_fine_grained_demand.core.params import (
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
+from custom_components.vtherm_zone_boiler_demand.core.heat import Pump
+from custom_components.vtherm_zone_boiler_demand.core.params import (
     PUMP_DOMAINS,
     HeatParams,
     HouseParams,
     ZoneParams,
 )
-from custom_components.vtherm_fine_grained_demand.heat import HEAT_KEY
-from custom_components.vtherm_fine_grained_demand.options import (
+from custom_components.vtherm_zone_boiler_demand.heat import HEAT_KEY
+from custom_components.vtherm_zone_boiler_demand.options import (
     ALONE,
     LEVEL,
     RESTORE,
@@ -57,14 +57,14 @@ from custom_components.vtherm_fine_grained_demand.options import (
     OptionError,
     Settings,
 )
-from custom_components.vtherm_fine_grained_demand.runtime import (
+from custom_components.vtherm_zone_boiler_demand.runtime import (
     STORE_KEY,
     STORE_VERSION,
     ControlState,
     ControlView,
-    FgdRuntime,
+    ZbdRuntime,
 )
-from custom_components.vtherm_fine_grained_demand.vt_boundary import DeciderStatus, VtAsk
+from custom_components.vtherm_zone_boiler_demand.vt_boundary import DeciderStatus, VtAsk
 from tests.flows import (
     ERROR_CASES,
     MISSING,
@@ -99,7 +99,7 @@ from tests.vt_fakes import (
     store_api,
 )
 
-LOGGER = "custom_components.vtherm_fine_grained_demand"
+LOGGER = "custom_components.vtherm_zone_boiler_demand"
 SETTINGS_WARNING = "Some settings could not be used and are back at their defaults"
 NOT_BELOW = OptionError.NOT_BELOW_ON.value
 NOT_ABOVE = OptionError.NOT_ABOVE_REACHED.value
@@ -138,9 +138,9 @@ async def set_up(hass: HomeAssistant, options: Any) -> MockConfigEntry:
     return entry
 
 
-def runtime_of(entry: MockConfigEntry) -> FgdRuntime:
+def runtime_of(entry: MockConfigEntry) -> ZbdRuntime:
     runtime = entry.runtime_data
-    assert isinstance(runtime, FgdRuntime)
+    assert isinstance(runtime, ZbdRuntime)
     return runtime
 
 
@@ -216,16 +216,16 @@ def vt_entries_data(hass: HomeAssistant) -> dict[str, tuple[dict[str, Any], dict
 
 
 @contextmanager
-def count_starts() -> Iterator[list[FgdRuntime]]:
+def count_starts() -> Iterator[list[ZbdRuntime]]:
     """The runtimes started while it is open (a reload starts one)."""
-    started: list[FgdRuntime] = []
-    original = FgdRuntime.async_start
+    started: list[ZbdRuntime] = []
+    original = ZbdRuntime.async_start
 
-    async def counting(self: FgdRuntime) -> None:
+    async def counting(self: ZbdRuntime) -> None:
         started.append(self)
         await original(self)
 
-    with patch.object(FgdRuntime, "async_start", counting):
+    with patch.object(ZbdRuntime, "async_start", counting):
         yield started
 
 
@@ -1943,14 +1943,14 @@ async def test_a_value_of_the_wrong_type_is_refused_by_the_form(
 
 
 def test_the_flow_is_a_plain_options_flow_that_never_reloads_the_entry() -> None:
-    assert issubclass(FineGrainedDemandOptionsFlow, OptionsFlow)
-    assert not issubclass(FineGrainedDemandOptionsFlow, OptionsFlowWithReload)
+    assert issubclass(ZoneBoilerDemandOptionsFlow, OptionsFlow)
+    assert not issubclass(ZoneBoilerDemandOptionsFlow, OptionsFlowWithReload)
 
 
 def test_the_config_flow_hands_out_the_options_flow() -> None:
     entry = MockConfigEntry(domain=DOMAIN, data={})
-    flow = FineGrainedDemandConfigFlow.async_get_options_flow(entry)
-    assert isinstance(flow, FineGrainedDemandOptionsFlow)
+    flow = ZoneBoilerDemandConfigFlow.async_get_options_flow(entry)
+    assert isinstance(flow, ZoneBoilerDemandOptionsFlow)
 
 
 async def test_the_plugin_has_one_update_listener_and_a_save_adds_none(
@@ -2219,7 +2219,7 @@ async def test_every_control_state_has_its_one_line_in_the_options(
 ) -> None:
     vt_house(hass)
     entry = await set_up(hass, CANON)
-    with patch.object(FgdRuntime, "control", new_callable=PropertyMock) as control:
+    with patch.object(ZbdRuntime, "control", new_callable=PropertyMock) as control:
         control.return_value = view_in(state)
         menu = await open_init(hass, entry)
     assert decider_lines(menu) == expected
@@ -2232,7 +2232,7 @@ async def test_a_boiler_vt_does_not_work_with_is_the_boiler_line_not_a_decider_l
     replaces "found", and the plugin's state has no line of its own."""
     vt_house(hass)
     entry = await set_up(hass, CANON)
-    with patch.object(FgdRuntime, "control", new_callable=PropertyMock) as control:
+    with patch.object(ZbdRuntime, "control", new_callable=PropertyMock) as control:
         control.return_value = view_in(ControlState.NOT_CONFIGURED)
         menu = await open_init(hass, entry)
     assert boiler_lines(menu) == ["boiler_not_configured"]
@@ -2244,7 +2244,7 @@ async def test_a_control_state_that_cannot_be_read_leaves_its_line_out_and_does_
 ) -> None:
     vt_house(hass)
     entry = await set_up(hass, CANON)
-    with patch.object(FgdRuntime, "control", new_callable=PropertyMock) as control:
+    with patch.object(ZbdRuntime, "control", new_callable=PropertyMock) as control:
         control.side_effect = RuntimeError("unreadable")
         menu = await open_init(hass, entry)
     assert decider_lines(menu) == []

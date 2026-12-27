@@ -184,13 +184,13 @@ export function allOffAnswer() {
 
 // ------------------------------------------------------------------------------------------ the tab
 //
-// The plugin's own tab, "Fine-Grained Demand", and its page "Overview" (plan J §D.4). It asks two commands:
+// The plugin's own tab, "Zone Boiler Demand", and its page "Overview" (plan J §D.4). It asks two commands:
 // the one of the widgets (`dashboard`, answered by the case's shared answer, as above) and `history`, the
 // record of the last 24 hours, answered as the case says: a record built here for the moment the page
 // asks (`historyAnswer`), an empty one, or a refusal. Generic sample values only.
 
 /** The plugin's second websocket command (`history.py`, `COMMAND`). */
-export const HISTORY_COMMAND = "vtherm_fine_grained_demand/history";
+export const HISTORY_COMMAND = "vtherm_zone_boiler_demand/history";
 
 /** The cases of the tab. `history`: `filled`, `young`, `empty`, `busy` (many zones and points) or `{ error }` for a
  * refusal; `power`: the power criterion is on in the record; `zones`: those of the record. */

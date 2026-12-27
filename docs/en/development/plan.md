@@ -12,6 +12,7 @@ Status: current.
 | Code | What | State | Waits for | Plan |
 |---|---|---|---|---|
 | P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2 and 13.1.0. Not checked, and not planned for the first beta: a long run, control with SmartPI, a request that ends at exactly 30 %, Versatile Thermostat refusing the plugin | the measurement of the regulator's request from 95 %, until 2026-12-30 | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
+| NAME | The new name, Zone Boiler Demand for Versatile Thermostat: the plugin, its identifiers, the documents | The code and the documents carry the new name. Still to come: the repository's rename and the next beta | the repository's rename | — |
 | DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as it will be released, with the default values the simulation confirmed | P6 | — |
 
 ## To do
@@ -28,7 +29,7 @@ Newest first. All of it is in the first beta.
 
 | Release | Code | What | Plan |
 |---|---|---|---|
-| 0.1 | P7 | [The first beta](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases/tag/v0.1.0-beta.1), 2026-12-27: without waiting for the end of the tests of P6 or for the full release of Versatile Thermostat 13.1.0 | [`plan-0.1.md`](plans/plan-0.1.md), P7 |
+| 0.1 | P7 | [The first beta, under the name VTherm Fine-Grained Demand](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.1), 2026-12-27: without waiting for the end of the tests of P6 or for the full release of Versatile Thermostat 13.1.0 | [`plan-0.1.md`](plans/plan-0.1.md), P7 |
 | 0.1 | — | New default values after runs with Versatile Thermostat's own regulators: cold zones ask sooner, and the regulator's request ends sooner in warm ones | — |
 | 0.1 | L | A zone on a relay stays counted through the relay's short breaks, so the boiler does not stop at each of them | [`plan-0.1.md`](plans/plan-0.1.md), P8 |
 | 0.1 | K | The sensor "Heat unavailable": whether the radiators get no heat from the boiler, for a regulator such as SmartPI | [`plan-0.1.md`](plans/plan-0.1.md), P8 |

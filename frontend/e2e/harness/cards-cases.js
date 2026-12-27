@@ -8,16 +8,16 @@ import { HISTORY_COMMAND, allOffAnswer, historyAnswer, manyAnswer } from "./case
 export { HISTORY_COMMAND };
 
 /** The widgets' command (src/poll.ts `COMMAND`), which the boiler card and the zones card ask. */
-export const COMMAND = "vtherm_fine_grained_demand/dashboard";
+export const COMMAND = "vtherm_zone_boiler_demand/dashboard";
 
 /** The three cards' tags (src/cards.ts) and the file that defines them. */
 export const CARD_TAGS = {
-  boiler: "vtherm-fine-grained-demand-boiler-card",
-  chart: "vtherm-fine-grained-demand-chart-card",
-  zones: "vtherm-fine-grained-demand-zones-card",
+  boiler: "vtherm-zone-boiler-demand-boiler-card",
+  chart: "vtherm-zone-boiler-demand-chart-card",
+  zones: "vtherm-zone-boiler-demand-zones-card",
 };
 export const CARD_KINDS = Object.keys(CARD_TAGS);
-export const CARDS_MODULE = "vtherm-fine-grained-demand-cards.js";
+export const CARDS_MODULE = "vtherm-zone-boiler-demand-cards.js";
 
 /** The zones of the records, as the shared answers name them. */
 const ZONES_OF_ANSWER = [
