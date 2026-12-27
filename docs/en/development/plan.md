@@ -21,6 +21,7 @@ Status: current.
 | 0.1 | DOC-2 | The specification: the scope, the literature, the reference codes used in the code | — |
 | After the first beta | — | A zone on a relay with a cycle of about 10 minutes: in the simulator the boiler starts too often | — |
 | Later | — | Limits that adjust themselves, off by default; a notice when the boiler call changes too often | [`plan-0.1.md`](plans/plan-0.1.md), Later |
+| Later | — | Idea: while the plugin decides, Versatile Thermostat leaves out its own activation delay for the boiler, as it already does with its thresholds; when the plugin does not decide, the delay works as before. It needs a change in Versatile Thermostat. The repair about the two delays then stays for older versions only | — |
 
 ## Done
 
