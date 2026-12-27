@@ -189,7 +189,7 @@ on the [`qas`][qas] branch.
 
 # Status
 
-The first beta of version 0.1 is out. What is done, in work and to do, item by item, is on one board: the [development plan][plan].
+A beta of version 0.1 is out. What is done, in work and to do, item by item, is on one board: the [development plan][plan].
 
 What changes, item by item: [CHANGELOG.md](CHANGELOG.md). Every release is on the
 [releases page][releases].
