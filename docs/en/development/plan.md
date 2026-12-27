@@ -12,7 +12,7 @@ Status: current.
 | Code | What | State | Waits for | Plan |
 |---|---|---|---|---|
 | P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2 and 13.1.0. Not checked, and not planned for the first beta: a long run, control with SmartPI, a request that ends at exactly 30 %, Versatile Thermostat refusing the plugin | the measurement of the regulator's request from 95 %, until 2026-12-30 | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
-| NAME | The new name, Zone Boiler Demand for Versatile Thermostat: the plugin, its identifiers, the documents | The code and the documents carry the new name. Still to come: the repository's rename and the next beta | the repository's rename | — |
+| NAME | The new name, Zone Boiler Demand for Versatile Thermostat: the plugin, its identifiers, the documents | The code and the documents carry the new name. The repository has it too (2026-12-27). Still to come: the next beta | the next beta | — |
 | DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as it will be released, with the default values the simulation confirmed | P6 | — |
 
 ## To do

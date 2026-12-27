@@ -13,7 +13,7 @@ Status: aktualny.
 | Kod | Co | Stan | Czeka na | Plan |
 |---|---|---|---|---|
 | P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Wszystkie wykonane sprawdzenia przeszły, z Versatile Thermostat 13.0.2 i 13.1.0. Niesprawdzone i nieplanowane dla pierwszej bety: długa praca, sterowanie ze SmartPI, koniec prośby dokładnie przy 30 %, odmowa wtyczce przez Versatile Thermostat | pomiar prośby regulatora od 95 %, do 2026-12-30 | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
-| NAME | Nowa nazwa, Zone Boiler Demand for Versatile Thermostat: wtyczka, jej identyfikatory, dokumenty | Kod i dokumenty mają nową nazwę. Jeszcze przed nami: zmiana nazwy repozytorium i następna beta | zmiana nazwy repozytorium | — |
+| NAME | Nowa nazwa, Zone Boiler Demand for Versatile Thermostat: wtyczka, jej identyfikatory, dokumenty | Kod i dokumenty mają nową nazwę. Repozytorium też już ją ma (2026-12-27). Jeszcze przed nami: następna beta | następna beta | — |
 | DOC | Dokumentacja wersji 0.1: README, przewodnik, dokumentacja techniczna, mapa dokumentacji, ta tablica | Wszystkie opisują wersję 0.1 taką, jaka zostanie wydana, z wartościami domyślnymi, które potwierdziła symulacja | P6 | — |
 
 ## Do zrobienia
