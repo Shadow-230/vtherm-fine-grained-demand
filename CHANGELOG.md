@@ -6,8 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-These notes describe the whole plugin. It is the first beta: it passed its checks on a test Home
-Assistant, but has not run for long yet.
+These notes describe the whole plugin.
 
 ### What it is
 
@@ -41,9 +40,9 @@ set the boiler's water temperature, and it sends no data outside your Home Assis
 
 Made-up zones: the plugin's tab in the VTherm Dashboard, and the three cards.
 
-![The plugin's tab: the answer now, the votes, the chart of the last hours and the zones](https://raw.githubusercontent.com/Shadow-230/vtherm-fine-grained-demand/v0.1.0-beta.1/docs/images/dashboard-overview-en.png)
+![The plugin's tab: the answer now, the votes, the chart of the last hours and the zones](https://raw.githubusercontent.com/Shadow-230/vtherm-fine-grained-demand/v0.1.0/docs/images/dashboard-overview-en.png)
 
-![The three cards: the boiler with the votes, the chart of the last hours and the list of the zones](https://raw.githubusercontent.com/Shadow-230/vtherm-fine-grained-demand/v0.1.0-beta.1/docs/images/cards-en.png)
+![The three cards: the boiler with the votes, the chart of the last hours and the list of the zones](https://raw.githubusercontent.com/Shadow-230/vtherm-fine-grained-demand/v0.1.0/docs/images/cards-en.png)
 
 More in the [README](https://github.com/Shadow-230/vtherm-fine-grained-demand#how-it-looks).
 
@@ -59,8 +58,8 @@ More in the [README](https://github.com/Shadow-230/vtherm-fine-grained-demand#ho
 
 1. In VT, keep at least one of the central boiler's thresholds on. For a zone on a relay, set a cycle of 30
    minutes: the guide, section [4.3](https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/en/user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold), says why.
-2. Add `Shadow-230/vtherm-fine-grained-demand` in the Marketplace, choose **Include pre-releases** in the
-   menu on the plugin's page, install it and restart Home Assistant.
+2. Add `Shadow-230/vtherm-fine-grained-demand` in the Marketplace, install it and restart
+   Home Assistant.
 3. Add the integration and go through its menu. Once you choose "Create", the plugin decides about the
    boiler.
 

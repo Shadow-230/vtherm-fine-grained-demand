@@ -65,8 +65,7 @@ Zainstaluj najnowsze wydanie ze [strony wydań][releases]. W skrócie:
    nowszy). Ten przycisk otwiera je w Twoim Home Assistancie:
 
    [![Otwórz to repozytorium w Marketplace Twojego Home Assistanta][marketplace-badge]][marketplace-link]
-2. Zainstaluj: Home Assistant proponuje najnowsze wydanie. Dopóki wydana jest tylko beta, najpierw
-   wybierz **Include pre-releases** w menu na stronie wtyczki.
+2. Zainstaluj: Home Assistant proponuje najnowsze wydanie.
 3. Uruchom ponownie Home Assistant.
 
 Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
@@ -188,7 +187,7 @@ Gałąź `main` zawiera kod gotowy do wydania i te dokumenty; rozwijany kod jest
 
 # Stan
 
-Jest już pierwsza beta wersji 0.1. Co jest zrobione, w pracy i do zrobienia,
+Wersja 0.1 jest wydana. Co jest zrobione, w pracy i do zrobienia,
 pozycja po pozycji, pokazuje jedna tablica: [plan rozwoju][plan].
 
 Co się zmienia, pozycja po pozycji: [CHANGELOG.md](CHANGELOG.md). Każde wydanie jest na

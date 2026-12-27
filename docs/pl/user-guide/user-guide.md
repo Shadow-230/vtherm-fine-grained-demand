@@ -94,7 +94,6 @@ interfejsie mogą brzmieć inaczej.
    połączenia z GitHubem; Home Assistant poprosi o nie za pierwszym razem.
 2. Otwórz **VTherm Fine-Grained Demand** i zainstaluj: proponuje najnowsze wydanie. Bety i kandydatów
    do wydania proponuje dopiero, gdy wybierzesz **Include pre-releases** w menu na stronie wtyczki.
-   Dopóki wydana jest tylko beta, zrób to najpierw: bez tego instalacja kończy się błędem.
 3. Uruchom ponownie Home Assistant.
 
 **Ręcznie:** pobierz z wydania plik `vtherm_fine_grained_demand.zip`. Rozpakuj go do

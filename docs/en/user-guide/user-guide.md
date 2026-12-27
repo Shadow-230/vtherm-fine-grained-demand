@@ -93,8 +93,7 @@ language they may read differently.
    needs the GitHub connection; Home Assistant asks for it the first time.
 2. Open **VTherm Fine-Grained Demand** and install it: it offers the newest release. Betas and
    release candidates are offered only once you choose **Include pre-releases** in the menu on the
-   plugin's page. While only a beta is out, do this first: without it the installation stops with
-   an error.
+   plugin's page.
 3. Restart Home Assistant.
 
 **By hand:** download `vtherm_fine_grained_demand.zip` from a release. Unpack it into
