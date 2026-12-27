@@ -2,7 +2,8 @@
 
 # Documentation
 
-This folder holds all the documentation of Zone Boiler Demand for Versatile Thermostat. Each folder has one topic.
+This folder holds all the documentation of the plugin Zone Boiler Demand for Versatile Thermostat.
+Each folder has one topic.
 English is the main language; every current document also has a Polish copy at the same place under
 `docs/pl/`.
 
