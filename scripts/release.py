@@ -415,8 +415,8 @@ def prepare(
     if MANIFEST not in tree:
         raise ReleaseError(NO_MANIFEST)
     _manifest(_git(root, "cat-file", "blob", tree[MANIFEST][1]))
-    # "Zone Boiler Demand for Versatile Thermostat v<version>", a beta's and a release candidate's too; the notes
-    # begin with their sections, the title saying the version already.
+    # "Zone Boiler Demand for Versatile Thermostat v<version>", a beta's and a release candidate's
+    # too; the notes begin with their sections, the title saying the version already.
     title = f"{PRODUCT} {tag}"
     notes: list[str] = []
     if kind:
