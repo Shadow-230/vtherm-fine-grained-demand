@@ -254,7 +254,8 @@ każdym cyklu, a domyślny cykl VT to 5 minut. To krótko dla siłowników termi
 - **Gdy już się liczy,** liczy się dalej, jeśli przekaźnik jest wyłączony krócej niż ten czas, bo siłownik
   zamyka się mniej więcej tak wolno, jak otwiera (to założenie, nie pomiar). Kocioł pracuje więc przez
   te przerwy dalej, zamiast po około 2 minuty w każdym cyklu. Przy cyklu 5 minut działa to, dopóki
-  zapotrzebowanie jest powyżej 40 %.
+  zapotrzebowanie jest powyżej 40 %. Przy 40 % i mniej kocioł staje, choć strefa może jeszcze prosić:
+  „Przestań poniżej” 30 % nic wtedy nie zmienia ([12.5](#125-jak-dobrać-przestań-poniżej)).
 - **Gdy zanosi się na dłuższą przerwę,** strefa przestaje się liczyć od razu po wyłączeniu przekaźnika.
   Wtyczka wylicza to z zapotrzebowania i cyklu; cykl krótszy niż 5 minut traktuje jak 5-minutowy.
 - **Przy cyklu 10 minut pomaga to niewiele:** większość przerw trwa dłużej niż 3 minuty, więc kocioł może
@@ -850,6 +851,11 @@ Strefa, która prosi z powodu regulatora, przestaje, gdy osiągnie nastawę, a r
 ta wartość, domyślnie 30 %. Przy niskiej wartości kocioł grzeje dłużej, a z Auto TPI także częściej
 rusza. Przy wysokiej prośba kończy się wcześniej i w mróz w pokojach jest trochę chłodniej. Wartość
 domyślna leży pośrodku.
+
+**Strefa na przekaźniku z cyklem 5 minut:** gdy prosi sama, kocioł staje wcześniej, przy zapotrzebowaniu
+około 40 % (przy 3 minutach na otwarcie zaworu). Jej przerwy są wtedy za długie, żeby liczyła się jako
+otwarta. Strefa prosi dalej, a wezwanie do grzania mówi, że żadna strefa nie jest otwarta dość długo.
+Wartość poniżej 40 % nic tam nie zmienia; pomaga dłuższy cykl w VT ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
 
 To wyniki z symulatora, a nie pomiary z prawdziwego domu.
 
