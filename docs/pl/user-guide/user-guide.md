@@ -40,9 +40,7 @@ Assistant pokazuje na ekranie.
 
 - **Home Assistant 2026.11.0 lub nowszy.**
 - **Versatile Thermostat 13.1.0 lub nowszy**: 13.1.0 to pierwsze wydanie, które umie zapytać
-  wtyczkę o kocioł. Dopóki 13.1.0 jest wersją przedpremierową, zobaczysz ją dopiero, gdy
-  wybierzesz **Include pre-releases** w menu na stronie Versatile Thermostat w Marketplace. Kocioł
-  centralny musi być w nim ustawiony jak niżej. Ze starszym Versatile Thermostat wtyczka nie steruje
+  wtyczkę o kocioł. Kocioł centralny musi być w nim ustawiony jak niżej. Ze starszym Versatile Thermostat wtyczka nie steruje
   kotłem: decydują własne progi VT, tak jak bez niej, a naprawa o tym mówi
   ([14](#14-rozwiązywanie-problemów)).
 - **Biblioteka `vtherm_api` 0.15.0 lub nowsza.** Home Assistant instaluje ją z wtyczką.

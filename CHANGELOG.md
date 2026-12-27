@@ -49,9 +49,8 @@ More in the [README](https://github.com/Shadow-230/vtherm-fine-grained-demand#ho
 ### Requirements
 
 - Home Assistant 2026.11.0 or later.
-- Versatile Thermostat 13.1.0 or newer, with its central boiler set up. As long as 13.1.0 is a
-  pre-release, choose **Include pre-releases** for it in the Marketplace. With an older VT the plugin
-  does not control the boiler, and a repair says so.
+- Versatile Thermostat 13.1.0 or newer, with its central boiler set up. With an older VT the
+  plugin does not control the boiler, and a repair says so.
 - The VTherm Dashboard, where you use it: 0.5.2 or later, before 1.0.
 
 ### Installing
