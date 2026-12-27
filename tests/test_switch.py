@@ -70,14 +70,14 @@ SETPOINT = 21.0
 
 KINDS: dict[str, dict[str, Any]] = {
     "full": {"on_percent": 1.0},
-    "half": {"on_percent": 0.1, "current_temperature": 20.74},
+    "half": {"on_percent": 0.1, "current_temperature": 20.82},
     "closed": {"on_percent": 1.0, "active": False},
     "cold": {"on_percent": 0.1, "current_temperature": 18.5},
     "short_1_9": {"on_percent": 0.1, "current_temperature": 19.1},
     "very_cold": {"on_percent": 0.1, "current_temperature": 16.0},
     "edge": {"on_percent": 0.1, "current_temperature": 19.0},
     "quiet": dict(NO_ASK),
-    "power_only": {"on_percent": 0.5, "current_temperature": 20.85},
+    "power_only": {"on_percent": 0.5, "current_temperature": 20.88},
 }
 
 

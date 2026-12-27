@@ -39,8 +39,10 @@ Assistant shows on screen.
 ## 1. Prerequisites
 
 - **Home Assistant 2026.11.0 or later.**
-- **Versatile Thermostat newer than 13.0.2**: a release that can ask a plugin about the boiler, with
-  its central boiler set up as listed below. With 13.0.2 or older the plugin does not control the
+- **Versatile Thermostat 13.1.0 or newer**: 13.1.0 is the first release that can ask a plugin about
+  the boiler. As long as 13.1.0 is a pre-release, it is offered only once you choose **Include
+  pre-releases** in the menu on Versatile Thermostat's page in the Marketplace. Its central boiler
+  must be set up as listed below. With an older Versatile Thermostat the plugin does not control the
   boiler: VT's own thresholds decide as they did without it, and a repair says so
   ([14](#14-troubleshooting)).
 - **The `vtherm_api` library, 0.15.0 or later.** Home Assistant installs it with the plugin.
@@ -91,7 +93,9 @@ language they may read differently.
    `Shadow-230/vtherm-fine-grained-demand` and select **Add**. A repository added from its link
    needs the GitHub connection; Home Assistant asks for it the first time.
 2. Open **VTherm Fine-Grained Demand** and install it: it offers the newest release. Betas and
-   release candidates are offered only once you switch pre-releases on for this repository.
+   release candidates are offered only once you choose **Include pre-releases** in the menu on the
+   plugin's page. While only a beta is out, do this first: without it the installation stops with
+   an error.
 3. Restart Home Assistant.
 
 **By hand:** download `vtherm_fine_grained_demand.zip` from a release. Unpack it into
@@ -126,8 +130,8 @@ once**, so check VT's thresholds first: they are the fall-back.
 ## 4. How it works
 
 The plugin watches your house zone by zone. A zone is one [Versatile Thermostat][vt] (VT)
-thermostat that VT's central boiler counts. For each zone the plugin works out whether the zone
-really needs the boiler. From that it decides whether the boiler should heat now, and it tells VT.
+thermostat that VT's central boiler counts. The zone's regulator decides how much heat it
+needs. The plugin decides when to start the boiler for it, and it tells VT.
 
 **The plugin decides, VT sends the commands.** The answer is "heat" or "no heat". VT asks for it and
 switches the boiler; the plugin never does. To stop the plugin, disable it or remove it
@@ -154,7 +158,7 @@ alone does not. The settings can change all of this; their default values are in
 
 **What gives a zone one vote**
 
-- **It is too cold for too long.** The zone has been 0.3 °C or more below its setpoint for 5 minutes, unless
+- **It is below its setpoint for too long.** The zone has been 0.2 °C or more below its setpoint for 5 minutes, unless
   you set other values in "When to heat". It does not matter what its regulator says.
 - **It is very cold.** A zone 2 °C or more below its setpoint for 2 minutes does not wait any
   longer.
@@ -164,11 +168,12 @@ alone does not. The settings can change all of this; their default values are in
 
 **What gives a zone half a vote**
 
-- **It is slightly cold.** The zone is 0.25 °C or more short for 2 minutes, by default. You can turn this reason off.
+- **It is slightly cold.** The zone is 0.15 °C or more short for 2 minutes, by default. You can turn this reason off.
 - **It heats weakly but steadily.** This reason is off unless you turn it on.
 
 **When a zone stops asking.** A zone that has begun to ask goes on until it reaches its setpoint,
-whatever its reason was. By default, less than 0.05 °C short counts as reached. When the zone's valve closes, its
+whatever its reason was. If it asks because of its regulator, the regulator must also want less than 30 %
+by then. By default, less than 0.05 °C short counts as reached. When the zone's valve closes, its
 vote stops counting; only a short break of a relay does not stop it ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)).
 
 **Only open zones count.** A zone counts once VT has reported its valve or relay open for the time
@@ -181,7 +186,8 @@ A short gap in the valve's reading, under 2 minutes, does not start this time ag
 **Power** is one more reason to start, off until you give a start value. The plugin adds up the open
 zones that are short of heat, each as its power entered in VT times how hard it heats: a zone of
 1000 W at 20 % adds 200 W. The sum must hold for 3 minutes by default, at the start and at the stop.
-Power never blocks a start: a cold zone still starts the boiler by its vote.
+Power never blocks a start: a cold zone still starts the boiler by its vote. How to choose the value:
+[12.4](#124-how-to-choose-the-power).
 
 **Modes.** A zone in "heat", "auto" or "heat_cool" can ask. A zone that is off, or has its window
 open, asks for nothing.
@@ -239,8 +245,27 @@ VT helps, because each "on" phase then lasts longer. For a fast motorised valve 
 At zero the zone counts as soon as its valve opens or its relay switches on, and stops as soon as it
 closes.
 
-**Zones with a relay: set a cycle of at least 30 minutes in VT.** A relay switches on and off in every
-cycle, and VT's default cycle is 5 minutes. That is short for thermal actuators and for a boiler:
+**Which cycle to set in VT.** Each VT thermostat has a cycle of its own, 5 minutes by default:
+
+| Heating in the zone | Cycle in VT | Why |
+|---|---|---|
+| Underfloor or other slow heating on a relay | 30 minutes | VT's own advice for a boiler. The breaks are long, but slow heating evens them out |
+| Radiators on a relay or on thermal actuators | 30 minutes | The valve has time to open in each cycle |
+| Radiators with a head that opens gradually | 5 minutes, the default | There is no relay and no breaks |
+
+Avoid a cycle of about 10 minutes on a relay: in the simulator the boiler then started most often.
+
+This advice comes from VT's documentation and the simulator, not from measurements in a real home. In the
+simulator's frost, with Auto TPI:
+
+- **Radiators on a relay** were 0.3 °C or more too cold for 3 % of the day with 30 minutes, and for 9 % with 5.
+- **Underfloor heating on a relay** was cooler with 30 minutes: too cold for about 15 % of the day, and for
+  about 8 % with 5. In mild weather there was no difference. If your floor is too cool in frost, try a
+  shorter cycle.
+- **With 60 minutes** both were too cold for about 20 % of the day. VT's documentation gives 30 to 60
+  minutes for a boiler; start with 30.
+
+**Why 5 minutes is short for a relay.** The relay switches on and off in every cycle:
 
 - **To start counting,** the relay must stay on for the whole "Time for the valve to open". With 3 minutes
   of a 5-minute cycle, that takes a demand of about 60 % or more. A zone that never gets there does
@@ -248,7 +273,8 @@ cycle, and VT's default cycle is 5 minutes. That is short for thermal actuators 
 - **Once it counts,** the zone goes on counting while the relay is off for less than that time, because an
   actuator closes about as slowly as it opens (this is assumed, not measured). So the boiler runs on
   through the breaks, instead of about 2 minutes in each cycle. On a 5-minute cycle this holds while
-  the demand stays above 40 %.
+  the demand stays above 40 %. At 40 % and below the boiler stops, though the zone may still ask: "Stop
+  below" at 30 % then has no effect ([12.5](#125-how-to-choose-stop-below)).
 - **If a longer break is coming,** the zone stops counting as soon as the relay goes off. The plugin works
   that out from the demand and the cycle; it takes a cycle under 5 minutes as 5.
 - **On a 10-minute cycle this helps little:** most breaks are longer than 3 minutes, so the boiler may still
@@ -257,10 +283,9 @@ cycle, and VT's default cycle is 5 minutes. That is short for thermal actuators 
 The price is that the boiler may heat for a moment while the valves are closing. A relay VT has lost
 touch with reads as off, so its zone may also count for up to 3 minutes more.
 
-For gas or oil central heating, VT's own guide advises a cycle of 30 to 60 minutes. The zone then
-reacts more slowly. For the repair to go, the zone must count for as long as the time for the valve to
-open, so about twice that time after the relay switches on. A zone that needs little heat may need the
-longer of these cycles.
+With a longer cycle the zone reacts more slowly. For the repair to go, the zone must count for as long as
+the time for the valve to open, so about twice that time after the relay switches on. A zone that needs
+little heat may need a cycle longer than 30 minutes.
 
 **Two delays add up.** VT has a delay of its own before it starts the boiler (the activation delay in
 its central configuration). It comes on top of the plugin's time, and an "on" phase must outlast
@@ -452,12 +477,11 @@ every zone would look broken for the same reason.
 
 **Versatile Thermostat**
 
-- "Versatile Thermostat not found": VT is not loaded. Install or enable it.
-- "Versatile Thermostat does not let the plugin read its zones": this VT version does not accept
-  the plugin's link. Update VT and reload it.
-- "Versatile Thermostat does not follow the plugin": this VT cannot ask a plugin about the
-  boiler (13.0.2 and older cannot), or it refused this one. VT's thresholds decide. Update VT to a
-  release newer than 13.0.2; the plugin decides at once when it can.
+- "Versatile Thermostat not found": VT is not loaded. Install or enable it (13.1.0 or newer).
+- "Versatile Thermostat does not follow the plugin": this VT is older than 13.1.0 and
+  cannot ask a plugin about the boiler or let it read the zones, or it refused this one. VT's
+  thresholds decide. The repair names your version of VT. Update VT to 13.1.0 or newer and restart
+  Home Assistant: the plugin then decides at once. If yours is new enough, look in the log.
 - "Another plugin already decides about the boiler": VT has one place for a decider, and another
   plugin holds it. Keep one, then restart this plugin.
 - "The boiler may be left on": VT's central boiler was turned off in VT while the boiler was on.
@@ -718,17 +742,28 @@ lost.
 
 | Setting | Default | What it does | What a wrong value risks |
 |---|---|---|---|
-| "How far below its setpoint a zone may be" | 0.3 °C | From this gap the plugin starts counting the time | Too small: the boiler starts often. Too large: a zone stays cool |
-| "How long to wait before it calls the boiler" | 5 minutes | A zone may be too cold for this many minutes, then it asks | Too short: more starts. Too long: the zone waits in the cold |
-| "Take the setpoint as reached once it is short by less than" (advanced level) | 0.05 °C | Where a zone that asks stops asking; 0 means exactly at the setpoint | Too small: the boiler may run longer. Too large: zones end a little cool |
+| "How far below its setpoint a zone may be" | 0.2 °C | From this gap the plugin starts counting the time | Too small: the boiler starts often. Too large: a zone stays cool |
+| "How long to wait before it calls the boiler" | 5 minutes | A zone may be below this limit for this many minutes, then the boiler starts | Too short: more starts. Too long: the zone waits in the cold |
+| "End the zone's request once it is short of its setpoint by less than" (advanced level) | 0.05 °C | Where a zone that asks stops asking; 0 means exactly at the setpoint | Too small: the boiler may run longer. Too large: zones end a little cool |
 
 The first two work together. A zone 2 °C or more below its setpoint waits only 2 minutes. If VT's
 window detection misses an open window, the falling temperature makes the zone ask like any cold zone,
 so keep VT's window detection on.
 
-**If the rooms are too cool in frost,** you can lower the first value from 0.3 to 0.2 °C, and "Slightly cold
-from" in [Advanced](#123-advanced) from 0.25 to 0.15 °C. In the simulation this cost on average about 1 %
-more gas in mild weather, in single houses up to about 7 %, and more starts of the boiler. It does not help where the radiators are too small.
+**If the boiler starts too often,** you can raise the first value from 0.2 to 0.3 °C, and "Slightly cold
+from" in [Advanced](#123-advanced) from 0.15 to 0.25 °C. The rooms will then be cooler, most of all in frost.
+In the simulator, with Auto TPI and with SmartPI, the gas used did not differ measurably on average between
+the two; with the lower default values one small house used a few percent more in mild weather.
+
+**The thermometer's step matters.** The default values suit thermometers that show steps of 0.1 or
+0.2 °C. With steps of 0.5 °C, in frost in the simulator:
+
+- **With Auto TPI, choose setpoints the thermometer can show,** such as 21 or 21.5 °C. At 21.2 °C the
+  burner started about 57 times a day, at such setpoints 38. The rooms may then be a little cooler.
+- **With SmartPI, a finer thermometer is better.** With steps of 0.5 °C zones were clearly too cold,
+  whatever the setpoint.
+- **Raising the two limits to 0.3 and 0.25 °C, as above, did not help** with Auto TPI at 21.2 °C: there were
+  fewer starts, but the rooms were much cooler.
 
 ### 12.3 Advanced
 
@@ -739,10 +774,10 @@ Usually nothing here needs changing. The part is shown at the "Advanced" level a
 
 | Setting | Default | What it does | What a wrong value risks |
 |---|---|---|---|
-| "React to the regulator's request", with "Ask from" and "Stop below" | on; 95 %; 10 % | A zone whose regulator wants almost full power asks at once | Off: a zone asks only once it is too cold, so it may be cooler. A low "Ask from": the boiler also starts for zones that are almost warm |
+| "React to the regulator's request", with "Ask from" and "Stop below" | on; 95 %; 30 % | A zone whose regulator wants almost full power asks at once. It stops once it has reached its setpoint and the regulator wants less than "Stop below" | Off: the boiler starts for the zone only after the time in "When to heat", so the zone may be cooler. A low "Ask from": the boiler also starts for zones that are almost warm. A low "Stop below": the boiler heats longer for zones that are already warm. A high one: slow floor heating may be cooler in frost. If yours is, lower this value towards 10 % ([12.5](#125-how-to-choose-stop-below)) |
 | "Also count weak, steady heating" and its two limits | off; 30 %; 20 % | A zone that heats weakly but steadily has half a vote | On: the boiler starts more often |
-| "Count slightly cold zones" and "Slightly cold from" | on; 0.25 °C | A zone only a little short has half a vote | Off: such a zone has no vote until it is cold by "When to heat" |
-| "Power": "Start from" and "Power: stop below" | empty (off) | The boiler also starts when the open, cold zones together need this much power; empty means off | Too low: the boiler starts for small loads. A stop left empty is 70 % of the start |
+| "Count slightly cold zones" and "Slightly cold from" | on; 0.15 °C | A zone only a little short has half a vote | Off: such a zone has no vote until it is cold by "When to heat" |
+| "Power": "Start from" and "Power: stop below" | empty (off) | The boiler also starts when the open, cold zones together need this much power; empty means off | Too low: the boiler starts for small loads. A stop left empty is 70 % of the start ([12.4](#124-how-to-choose-the-power)) |
 | "Power": the two limits of when a zone's power counts | 0.1 °C; 0 °C | Leave out the power of zones that are warm | The first at 0: a zone right at its setpoint counts too. The second below 0: a zone counts a little above it |
 | "How long a change of power must last" | 3 minutes | Shorter changes of power are ignored | Too short: starts and stops in quick turns. Too long: a slow reaction |
 | "Time for the valve to open" | 3 minutes | A zone counts only once its valve has been open, or its relay on, for this long. Shorter breaks of the relay then do not stop it; 0 turns that off | Too short: the boiler starts before the water can flow. Too long: a zone with a relay may never start the boiler ([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)) |
@@ -771,6 +806,109 @@ when the boiler heats.
 |---|---|---|---|
 | "How many minutes the water still heats after the boiler stops" | 5 minutes | How long after VT switches the boiler off the sensor waits before it says "no heat"; 0 to 60 | Too few: SmartPI is told "no heat" while the water still heats, and learns wrong. Too many: SmartPI learns from radiators that have already lost their heat, as without the sensor |
 | "The boiler pump's entity (optional)" | empty | The pump decides instead of the minutes: the heat ends when the pump stops. A binary sensor, a toggle helper or a switch that is on whenever the pump runs | An entity that is not on whenever the pump runs: the sensor changes at the wrong time |
+
+### 12.4 How to choose the power
+
+**The advice: leave "Start from" empty.** A cold zone starts the boiler by its vote anyway. In the
+simulator no value brought a repeatable gain: not in the boiler's starts, nor in gas, nor in the
+temperature of the zones. Tried were 500, 1000 and 2000 W, and 50, 65 and 100 % of the largest zone's
+power, nearly always with the limits of a cold and a slightly cold zone at 0.2 and 0.15 °C.
+
+With a value the boiler may start a little sooner, when several zones are only slightly short of heat
+but together can take enough of it. If you want to try:
+
+1. **Enter each zone's power in VT,** in the thermostat's field "Device power". For a radiator take it
+   from the maker's data sheet; a zone with two radiators has the sum of both. For underfloor heating
+   multiply the floor's area by its watts per square metre from the design. A zone without power, or
+   whose regulator does not work in percent, adds nothing.
+2. **Use the same water temperature for every zone.** The data sheet usually gives the power with water
+   at 75/65 °C and the room at 20 °C. With water at 55/45 °C a radiator gives about half of it.
+3. **Enter about 65 % of the largest zone's power as "Start from".** For a largest zone of 1500 W that is
+   about 1000 W. A share suits any house better than a fixed number of watts. Leave "Power: stop below"
+   empty: it is then 70 % of the start.
+4. **Watch it for a few cold days.** Once a value is set, the chart "The last hours" in the dashboard
+   ([4.5](#45-in-the-vtherm-dashboard)) shows the zones' power with the start and the stop marked.
+   Without the dashboard, look at the heat call's attributes "Why" and "Power criterion" ([9](#9-entities)).
+
+| What you see | What it means | What to do |
+|---|---|---|
+| The boiler often starts for one small zone, with "The power criterion" as the reason, and soon stops | The value is too low: it may add starts | Raise it, or leave the field empty |
+| The power never reaches the start, and "Power criterion" stays "Off" | The value is too high. It does no harm: cold zones start the boiler by their votes | Lower it, or leave the field empty |
+| The power stays at zero although zones are cold and open | The zones have no power in VT, or their regulators do not work in percent | Enter the power in VT |
+
+**An example.** The largest zone has 1500 W, so "Start from" is 1000 W and the stop 700 W. All three
+zones are open:
+
+| Zone | Power in VT | How hard it heats | Short of its setpoint | Adds |
+|---|---|---|---|---|
+| Living room | 1500 W | 40 % | 0.2 °C | 600 W |
+| Kitchen | 1200 W | 40 % | 0.2 °C | 480 W |
+| Bedroom | 1000 W | 25 % | 0 °C | nothing: it has not been too cold |
+
+Together that is 1080 W. If it stays at 1000 W or more for 3 minutes, the boiler starts, although by
+default neither zone is cold enough to ask yet. The living room alone would add 600 W, and the boiler
+would wait for a zone's vote.
+
+### 12.5 How to choose "Stop below"
+
+A zone that asks because of its regulator stops once it has reached its setpoint and the regulator
+wants less than this value, 30 % by default. A low value lets the boiler heat longer, and with Auto
+TPI it starts more often. A high value ends the request sooner, and in frost the rooms are a little
+cooler. The default lies between the two.
+
+**A zone on a relay with a 5-minute cycle:** when it asks alone, the boiler stops earlier, at a demand of
+about 40 % (with 3 minutes for the valve to open). Its breaks are then too long for it to count as open.
+The zone goes on asking, and the heat call says that no zone is open for long enough. A value below
+40 % changes nothing there; a longer cycle in VT helps
+([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)).
+
+These are results of the simulator, not measurements in a real home.
+
+**The burner's starts in a day, and the hours the boiler is called:**
+
+| Regulator and weather | 10 % | **30 % (default)** | 50 % |
+|---|---|---|---|
+| Auto TPI, frost | 57; 13.9 h | **37; 10.8 h** | 35; 10.6 h |
+| Auto TPI, mild | 24; 5.8 h | **22; 5.1 h** | 20; 4.8 h |
+| SmartPI, frost | 40; 11.4 h | **39; 11.3 h** | 38; 10.7 h |
+| SmartPI, mild | 30; 7.0 h | **28; 6.5 h** | 30; 7.1 h |
+
+**How much of the day (from 10:00 to 22:00) a zone is 0.3 °C or more too cold:**
+
+| Regulator and weather | 10 % | **30 % (default)** | 50 % |
+|---|---|---|---|
+| Auto TPI, frost | 1.0 % | **1.3 %** | 1.4 % |
+| Auto TPI, mild | 0.1 % | **0.1 %** | 0.1 % |
+| SmartPI, frost | 0.7 % | **1.0 %** | 1.2 % |
+| SmartPI, mild | 0.1 % | **0.1 %** | 0.2 % |
+| Only the floor heating on a relay, Auto TPI, frost | 4.2 % | **10.1 %** | 15.2 % |
+| Only the floor heating on a relay, SmartPI, frost | 7.9 % | **11.6 %** | 13.2 % |
+
+**When to change it:**
+
+- **Towards 10 %,** if slow floor heating is too cool in frost. The burner then starts more often,
+  above all with Auto TPI.
+- **Towards 50 %,** if the boiler starts too often with Auto TPI: about 2 starts a day fewer. With SmartPI
+  it changes nothing worth having.
+
+The numbers hold for the default limits: a zone asks from 0.2 °C below its setpoint, a slightly cold
+one from 0.15 °C, and the regulator from 95 %. With other limits they may differ. With the limits at
+0.3 and 0.25 °C, Auto TPI in frost gave 2.7, 5.0 and 5.8 % of the day instead of 1.0, 1.3 and 1.4 %,
+with as many starts. So if you raise those limits, choose a value nearer to 10 %.
+
+Except in the two rows for the floor heating, the numbers are averages over all zones of five
+made-up houses for Auto TPI and four for SmartPI, five days each: frost is -8 °C on average, mild
+weather 7 °C. The two rows are one small
+floor in one of these houses. The thermometers showed steps of 0.1 °C. Each
+house was run once for each value, so small differences may be chance. The gas used differs by less
+than 1 %.
+
+**Two other settings, tried in the same way** (with "Stop below" at 50 %):
+
+- **"How long to wait before it calls the boiler":** with 10 minutes instead of 5, zones
+  in frost were 0.3 °C or more too cold for 2.4 % of the day instead of 1.4 % (Auto TPI) and 2.2 %
+  instead of 1.2 % (SmartPI). The boiler started about as often.
+- **"Ask from":** 70, 80 and 95 % gave nearly the same result with Auto TPI.
 
 <a id="automation-examples"></a>
 
@@ -831,8 +969,9 @@ entities:
 
 - **The boiler does not follow the plugin.** Look at the heat call's attribute "Control"
   ([9](#9-entities)). "This Versatile Thermostat cannot ask the plugin" means that VT's own
-  thresholds decide, exactly as without the plugin. Update VT to a release newer than 13.0.2: once it
-  can ask, the plugin decides at once. "Another plugin decides in Versatile Thermostat": keep one of
+  thresholds decide, exactly as without the plugin. Update VT to 13.1.0 or newer and
+  restart Home Assistant: the plugin then decides at once. If yours is new enough, it
+  refused the plugin: look in the log. "Another plugin decides in Versatile Thermostat": keep one of
   them.
 - **The heat call says "Heat" and the boiler stays off.** VT sends the command after its activation
   delay. After that, look in VT's log, at the command and at the keep-alive
@@ -844,8 +983,8 @@ entities:
 - **The boiler starts for one small zone.** Any zone may do so after its wait. Turn off its switch
   "… may call the boiler", or untick it from VT's central boiler if it should never start it.
 - **The plugin does not list a zone.** Tick the central boiler in that thermostat, in VT.
-- **Power never starts the boiler.** Enter the zones' power in VT
-  ([1](#1-prerequisites)).
+- **Power never starts the boiler.** Enter the zones' power in VT, or lower the start value
+  ([12.4](#124-how-to-choose-the-power)).
 - **A card is missing from the list, or shows an error.** Refresh the page in the browser. If that does
   not help, check that the plugin is enabled ([4.6](#46-cards-on-your-own-dashboard)).
 - **A repair is open.** [Repairs](#7-repairs) says what each means and what to do.

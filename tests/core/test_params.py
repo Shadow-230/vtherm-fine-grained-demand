@@ -77,15 +77,15 @@ ZONE_DEFAULTS: dict[str, Any] = {
     "weight": 1.0,
     "demand_rule": True,
     "request_on": 0.95,
-    "request_off": 0.10,
-    "wait_on_k": 0.3,
+    "request_off": 0.30,
+    "wait_on_k": 0.2,
     "wait_s": 300.0,
     "reached_k": 0.05,
     "lasting": False,
     "lasting_on": 0.30,
     "lasting_off": 0.20,
     "partial_shortfall": True,
-    "partial_on_k": 0.25,
+    "partial_on_k": 0.15,
     "power_short_on_k": 0.1,
     "power_short_off_k": 0.0,
     "persist_s": 120.0,
@@ -154,7 +154,8 @@ def test_the_defaults_are_valid() -> None:
 
 def test_the_defaults_are_the_owners_values() -> None:
     """D-35: the values the owner chose after the simulator's runs (P3) and the literature, every
-    field of the three classes."""
+    field of the three classes; the two starts by temperature (0.2 K, 0.15 K) and the demand's end
+    (0.30) after the runs with VT's own regulators (2026-12-26)."""
     assert dataclasses.asdict(ZoneParams()) == ZONE_DEFAULTS
     assert dataclasses.asdict(HouseParams()) == HOUSE_DEFAULTS
     assert dataclasses.asdict(CheckParams()) == CHECK_DEFAULTS

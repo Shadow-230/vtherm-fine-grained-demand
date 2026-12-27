@@ -57,6 +57,8 @@ Each topic lives only in its file; do not copy it here.
   never writes to the boiler or VT's helper.
 - Verify facts in VT's, `vtherm_api`'s and SmartPI's code or docs before relying on them; mark what
   is assumed. **Released versions only** (VT, `vtherm_api`, SmartPI): no reliance on a pre-release.
+  One exception: VT 13.1.0, which 0.1 requires; the plugin's betas go out while it is still a
+  pre-release (the owner, 2026-12-26).
 - Heating circuits are not this plugin's work.
 - **The plugin's data are simply available** (the owner, 2026-12-26): texts and documents say which
   data there are, not who may read them. No other plugin of the owner's is named, detected or
@@ -185,8 +187,9 @@ Each topic lives only in its file; do not copy it here.
   `__init__.py` imports Home Assistant for type checking or inside functions only.
 - Zone data (one VT thermostat is one zone) only through one module (`zones.py`); VT's central
   boiler only through one module (`vt_boundary.py`); VT only through `vtherm_api` (never VT's
-  private modules) — both enforced by `tests/test_layout.py`. Capabilities detected (`hasattr`,
-  imports in `try`, the typed errors); older versions keep working.
+  private modules) — both enforced by `tests/test_layout.py`. What a VT can do is detected (`hasattr`,
+  the typed errors), never read from its version; an older VT keeps working by its thresholds.
+  `vtherm_api` is imported plainly: the manifest's requirement brings a new enough one.
 - `translations/en.json` the source; every visible string through translation keys;
   `tests/test_translations.py` checks key parity; the language is Home Assistant's.
 - Every option: a cautious default and a translated description of what it does and what it risks.
@@ -229,15 +232,15 @@ with the changelog's section and the zip; the owner publishes. Versions `X.Y.Z`,
 Checked 2026-12-14 unless dated otherwise; the reference's §14 holds the rest, each to be checked
 again in the released sources before code relies on it.
 
-- Newest releases (GitHub "latest", checked 2026-12-25): VT **13.0.2** (2026-12-25, commit
-  `ccf4fb451f369e11a81bcbd41c572a293e041bff`; its manifest needs `vtherm_api>=0.14.1`, its
-  `hacs.json` Home Assistant 2026.11.0), `vtherm_api` **0.15.0** (2026-12-23). SmartPI 1.1.3 was
+- VT **13.1.0** (2026-12-26, a pre-release, commit `c017446397c4dd75dd892281072574ad2343a363`; its
+  manifest needs `vtherm_api>=0.15.0`, its `hacs.json` Home Assistant 2026.11.0) is what 0.1 requires
+  and the tests run against (the owner, 2026-12-26). GitHub's "latest" is still **13.0.2**
+  (2026-12-25, commit `ccf4fb451f369e11a81bcbd41c572a293e041bff`). `vtherm_api` **0.15.0** (2026-12-23). SmartPI 1.1.3 was
   the newest on 2026-12-14.
 - The central boiler's extension point: `vtherm_api` 0.15.0 has the plugin's side (the decider,
-  `vtherm_api/central_boiler.py`); VT's side is merged into VT's `main` (pull request #2358,
-  2026-12-25, commit `88cda8f`) but is in **no** release up to 13.0.2. Until one holds it,
-  VT's own thresholds decide; control is in `qas` (the owner, 2026-12-26) and is released only after
-  such a VT release (plan-0.1, D-6); there is no observing mode.
+  `vtherm_api/central_boiler.py`); VT's side (pull request #2358, commit `88cda8f`) is in VT from
+  13.1.0. An older VT decides by its own thresholds, and a repair says so (plan-0.1, D-6, D-8);
+  there is no observing mode.
 - Home Assistant 2026.12's config flow types `data_schema` as `probatio.schema.Schema`; a form
   without fields passes no schema, which both 2026.11 and 2026.12 accept.
 - Licences: this plugin AGPL-3.0-only; VT and `vtherm_api` MIT; SmartPI

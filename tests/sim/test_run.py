@@ -310,7 +310,7 @@ def test_once_the_call_and_the_burner_are_over_no_water_reaches_the_emitters(hou
         for name in trace.names:
             out = trace.emitted_w[name]
             assert out[k + 1] <= out[k] + 0.5, (name, trace.t_s[k])
-    assert len(quiet) > 100, house  # the plugin leaves long quiet spells in these hours
+    assert len(quiet) > 60, house  # the plugin leaves half an hour of quiet or more in these hours
 
 
 def test_the_pump_runs_on_after_the_call_for_the_overrun_it_is_given():

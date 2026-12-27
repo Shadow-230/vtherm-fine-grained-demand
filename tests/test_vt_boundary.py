@@ -14,7 +14,6 @@ import asyncio
 import inspect
 import logging
 import math
-import sys
 from dataclasses import FrozenInstanceError
 from types import SimpleNamespace
 from typing import Any
@@ -33,6 +32,7 @@ from vtherm_api.central_boiler import (
 )
 
 from custom_components.vtherm_fine_grained_demand import vt_boundary as boundary
+from custom_components.vtherm_fine_grained_demand.const import VT_REQUIRED
 from custom_components.vtherm_fine_grained_demand.vt_boundary import (
     BoilerDecider,
     DeciderRegistration,
@@ -46,6 +46,7 @@ from custom_components.vtherm_fine_grained_demand.vt_boundary import (
     power_threshold_off,
     read_central,
     set_count_threshold,
+    vt_version,
 )
 from custom_components.vtherm_fine_grained_demand.zones import LINKS_KEY
 from tests.vt_fakes import (
@@ -142,7 +143,7 @@ def test_the_names_are_the_plans() -> None:
         "NOT_TAKEN",
     }
     assert ThresholdResult.NOT_KNOWN == "not_known"
-    assert VT_DOMAIN == boundary.VT_DOMAIN == "versatile_thermostat"
+    assert VT_DOMAIN == "versatile_thermostat"
 
 
 @pytest.mark.parametrize(
@@ -826,6 +827,81 @@ async def test_vt_that_says_it_cannot_consult_a_decider_is_unsupported(hass: Hom
     assert api.get_central_boiler_decider() is None
 
 
+def loaded_vt(version: object) -> Any:
+    """Home Assistant's loader with a loaded VT of ``version`` (an error: it cannot tell)."""
+    kwargs = (
+        {"side_effect": version}
+        if isinstance(version, Exception)
+        else {"return_value": SimpleNamespace(version=version)}
+    )
+    return patch.object(boundary, "async_get_loaded_integration", **kwargs)
+
+
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [
+        ("13.0.2", "13.0.2"),
+        ("13.1.0-beta1", "13.1.0-beta1"),
+        (None, None),
+        (RuntimeError("the loader failed"), None),
+    ],
+)
+async def test_vts_version_is_read_from_the_loader(
+    hass: HomeAssistant, version: object, expected: str | None
+) -> None:
+    with loaded_vt(version):
+        assert vt_version(hass) == expected
+        assert read_central(hass).version == expected
+
+
+async def test_without_a_loaded_vt_there_is_no_version(hass: HomeAssistant) -> None:
+    assert vt_version(hass) is None
+
+
+@pytest.mark.parametrize("version", ["13.1.0", "13.1.0-beta1", "12.0.0", "nonsense", None])
+async def test_a_vt_that_can_ask_is_registered_with_whatever_its_version_says(
+    hass: HomeAssistant, version: str | None
+) -> None:
+    """A pre-release is as good as the release: the number never decides."""
+    api, registration, _decider, _command = make(hass, RecordingApi)
+    registration.start()
+    with loaded_vt(version):
+        assert registration.check() is DeciderStatus.REGISTERED
+    assert api.get_central_boiler_decider() is not None
+
+
+async def test_a_vt_that_cannot_ask_is_logged_once_with_both_versions(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    api, registration, _decider, _command = make(hass, RecordingApi)
+    api.supported = False
+    registration.start()
+    with loaded_vt("13.0.2"):
+        for _ in range(3):
+            assert registration.check() is DeciderStatus.UNSUPPORTED
+    said = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(said) == 1
+    assert "Versatile Thermostat 13.0.2 cannot ask" in said[0]
+    assert f"needs Versatile Thermostat {VT_REQUIRED} or newer" in said[0]
+
+
+async def test_an_api_with_no_decider_side_at_all_is_logged_once_too(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An older VT set up before the plugin's library was updated: its API object has no decider's
+    side until Home Assistant restarts."""
+    api = FakeApi()
+    store_api(hass, api)
+    registration = DeciderRegistration(hass, BoilerDecider(Command(True), FakeClock()))
+    registration.start()
+    with loaded_vt("12.1.1"):
+        for _ in range(3):
+            assert registration.check() is DeciderStatus.UNSUPPORTED
+    said = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert len(said) == 1
+    assert "Versatile Thermostat 12.1.1 cannot ask" in said[0]
+
+
 async def test_unsupported_is_remembered_for_that_api_object(hass: HomeAssistant) -> None:
     api, registration, _decider, _command = make(hass, RecordingApi)
     api.supported = False
@@ -844,20 +920,6 @@ async def test_a_new_api_object_drops_the_remembered_refusal(hass: HomeAssistant
     newer = replace_api(hass, DeciderApi)
     assert registration.check() is DeciderStatus.REGISTERED
     assert newer.get_central_boiler_decider() is not None
-
-
-async def test_a_library_without_the_central_boiler_module_is_unsupported_and_untouched(
-    hass: HomeAssistant,
-) -> None:
-    """``vtherm_api`` 0.14.1 has no ``central_boiler`` module: whatever its API object offers, no
-    decider method is touched (not registered with, not asked, not requested)."""
-    api, registration, _decider, _command = make(hass, RecordingApi)
-    registration.start()
-    with patch.dict(sys.modules, {"vtherm_api.central_boiler": None}):
-        assert registration.check() is DeciderStatus.UNSUPPORTED
-        assert registration.request() is not Request.ACCEPTED
-    assert api.calls == []
-    assert api.boiler.requests == 0
 
 
 # --- taken: another plugin decides ---------------------------------------------------
@@ -1608,12 +1670,6 @@ async def test_any_exception_in_the_registry_is_swallowed(
     thresholds(hass, "2", "1500")
     with patch.object(er.EntityRegistry, "async_get_entity_id", side_effect=error):
         assert read_central(hass).count_threshold is None
-
-
-def test_vts_domain_falls_back_to_its_known_value_without_the_library() -> None:
-    with patch.dict(sys.modules, {"vtherm_api.const": None}):
-        assert boundary._vt_domain() == "versatile_thermostat"
-    assert boundary._vt_domain() == VT_DOMAIN == "versatile_thermostat"
 
 
 class _RaisingComponents:

@@ -37,7 +37,7 @@ from .heat import HEAT_KEY
 from .issues import WATCHER_KEY
 from .options import settings_from_options
 from .runtime import FgdRuntime
-from .vt_boundary import VT_DOMAIN
+from .zones import VT_DOMAIN
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry

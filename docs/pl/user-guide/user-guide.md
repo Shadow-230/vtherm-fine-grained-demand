@@ -39,9 +39,11 @@ Assistant pokazuje na ekranie.
 ## 1. Wymagania
 
 - **Home Assistant 2026.11.0 lub nowszy.**
-- **Versatile Thermostat nowszy niż 13.0.2**: wydanie, które umie zapytać wtyczkę o kocioł,
-  z kotłem centralnym ustawionym jak niżej. Z 13.0.2 lub starszym wtyczka nie steruje kotłem:
-  decydują własne progi VT, tak jak bez niej, a naprawa o tym mówi
+- **Versatile Thermostat 13.1.0 lub nowszy**: 13.1.0 to pierwsze wydanie, które umie zapytać
+  wtyczkę o kocioł. Dopóki 13.1.0 jest wersją przedpremierową, zobaczysz ją dopiero, gdy
+  wybierzesz **Include pre-releases** w menu na stronie Versatile Thermostat w Marketplace. Kocioł
+  centralny musi być w nim ustawiony jak niżej. Ze starszym Versatile Thermostat wtyczka nie steruje
+  kotłem: decydują własne progi VT, tak jak bez niej, a naprawa o tym mówi
   ([14](#14-rozwiązywanie-problemów)).
 - **Biblioteka `vtherm_api` 0.15.0 lub nowsza.** Home Assistant instaluje ją z wtyczką.
 - **VTherm Dashboard** jest opcjonalny: 0.5.2 lub nowszy, przed 1.0
@@ -92,7 +94,8 @@ interfejsie mogą brzmieć inaczej.
    `Shadow-230/vtherm-fine-grained-demand` i wybierz **Add**. Repozytorium dodane z linku wymaga
    połączenia z GitHubem; Home Assistant poprosi o nie za pierwszym razem.
 2. Otwórz **VTherm Fine-Grained Demand** i zainstaluj: proponuje najnowsze wydanie. Bety i kandydatów
-   do wydania proponuje dopiero, gdy włączysz wydania wstępne dla tego repozytorium.
+   do wydania proponuje dopiero, gdy wybierzesz **Include pre-releases** w menu na stronie wtyczki.
+   Dopóki wydana jest tylko beta, zrób to najpierw: bez tego instalacja kończy się błędem.
 3. Uruchom ponownie Home Assistant.
 
 **Ręcznie:** pobierz z wydania plik `vtherm_fine_grained_demand.zip`. Rozpakuj go do
@@ -126,8 +129,8 @@ kotle**, więc najpierw sprawdź progi VT: to one są rezerwą.
 ## 4. Jak to działa
 
 Wtyczka obserwuje dom strefa po strefie. Strefa to jeden termostat [Versatile Thermostat][vt]
-(VT), który liczy kocioł centralny VT. Dla każdej strefy wtyczka wylicza, czy naprawdę potrzebuje
-ona kotła. Z tego decyduje, czy kocioł powinien teraz grzać, i mówi o tym VT.
+(VT), który liczy kocioł centralny VT. Regulator strefy decyduje, ile ciepła jej trzeba. Wtyczka
+decyduje, kiedy uruchomić dla niej kocioł, i mówi o tym VT.
 
 **Decyduje wtyczka, polecenia wysyła VT.** Odpowiedź to „grzać” albo „nie grzać”. VT o nią pyta i
 przełącza kocioł; wtyczka nigdy tego nie robi. Żeby ją zatrzymać, wyłącz ją albo usuń
@@ -153,7 +156,7 @@ można zmienić w ustawieniach; wartości domyślne są w [12](#12-opcje-i-ryzyk
 
 **Co daje strefie cały głos**
 
-- **Jest za zimna zbyt długo.** Strefie od 5 minut brakuje do nastawy 0,3 °C lub więcej, chyba że w
+- **Zbyt długo jest poniżej nastawy.** Strefie od 5 minut brakuje do nastawy 0,2 °C lub więcej, chyba że w
   „Kiedy grzać” ustawisz inne wartości. Nie ma znaczenia, co mówi jej regulator.
 - **Jest bardzo zimna.** Strefa, której przez 2 minuty brakuje 2 °C lub więcej, dłużej nie czeka.
 - **Jej regulator chce prawie pełnej mocy.** Regulator to część VT, która ustala, jak mocno strefa
@@ -162,11 +165,12 @@ można zmienić w ustawieniach; wartości domyślne są w [12](#12-opcje-i-ryzyk
 
 **Co daje strefie pół głosu**
 
-- **Jest trochę zimna.** Strefie przez 2 minuty brakuje, domyślnie, 0,25 °C lub więcej. Ten powód można wyłączyć.
+- **Jest trochę zimna.** Strefie przez 2 minuty brakuje, domyślnie, 0,15 °C lub więcej. Ten powód można wyłączyć.
 - **Grzeje słabo, ale stale.** Ten powód jest wyłączony, dopóki go nie włączysz.
 
 **Kiedy strefa przestaje prosić.** Strefa, która już prosi, prosi aż do nastawy, bez względu na powód.
-Domyślnie nastawa jest osiągnięta, gdy brakuje mniej niż 0,05 °C. Gdy zawór strefy się zamknie, jej
+Jeśli prosi z powodu regulatora, regulator musi też chcieć mniej niż 30 %. Domyślnie nastawa jest
+osiągnięta, gdy brakuje mniej niż 0,05 °C. Gdy zawór strefy się zamknie, jej
 głos przestaje się liczyć; nie przerywa go tylko krótka przerwa przekaźnika ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
 
 **Liczą się tylko otwarte strefy.** Strefa liczy się dopiero wtedy, gdy VT zgłasza jej zawór lub
@@ -181,7 +185,7 @@ zaczyna tego czasu od nowa.
 otwarte strefy, którym brakuje ciepła, każdą jako jej moc wpisaną w VT razy to, jak mocno grzeje:
 strefa o mocy 1000 W przy 20 % dodaje 200 W. Suma musi się utrzymać, domyślnie przez 3 minuty, i przy
 starcie, i przy zatrzymaniu. Moc nigdy nie blokuje startu: zimna strefa i tak uruchamia kocioł swoim
-głosem.
+głosem. Jak dobrać wartość: [12.4](#124-jak-dobrać-moc).
 
 **Tryby.** Strefa w trybie „heat”, „auto” albo „heat_cool” może prosić. Strefa wyłączona albo z
 otwartym oknem o nic nie prosi.
@@ -241,8 +245,28 @@ strefy w VT, bo każda faza „włączony” trwa wtedy dłużej. Dla szybkiego 
 krótszy czas. Przy zerze strefa liczy się od razu, gdy jej zawór się otworzy albo przekaźnik włączy,
 i przestaje od razu, gdy się zamknie.
 
-**Strefy z przekaźnikiem: ustaw w VT cykl co najmniej 30 minut.** Przekaźnik włącza się i wyłącza w
-każdym cyklu, a domyślny cykl VT to 5 minut. To krótko dla siłowników termicznych i dla kotła:
+**Jaki cykl ustawić w VT.** Każdy termostat VT ma własny cykl, domyślnie 5 minut:
+
+| Ogrzewanie w strefie | Cykl w VT | Dlaczego |
+|---|---|---|
+| Podłogówka lub inne wolne ogrzewanie na przekaźniku | 30 minut | Tak VT radzi przy kotle. Przerwy są długie, ale wolne ogrzewanie je wyrównuje |
+| Grzejniki na przekaźniku lub siłownikach termicznych | 30 minut | Zawór zdąży się w każdym cyklu otworzyć |
+| Grzejniki z głowicą, która otwiera się płynnie | 5 minut, domyślnie | Nie ma przekaźnika ani przerw |
+
+Przy przekaźniku unikaj cyklu około 10 minut: w symulatorze kocioł ruszał wtedy najczęściej.
+
+Ta rada pochodzi z dokumentacji VT i z symulatora, a nie z pomiarów w prawdziwym domu. W symulatorze, w
+mróz, z Auto TPI:
+
+- **Grzejnikom na przekaźniku** brakowało 0,3 °C lub więcej przez 3 % dnia przy 30 minutach i przez 9 %
+  przy 5.
+- **Podłogówka na przekaźniku** była przy 30 minutach chłodniejsza: za zimno przez około 15 % dnia, a przy 5
+  minutach przez około 8 %. W łagodną pogodę nie było różnicy. Jeśli podłogówka jest w mróz za chłodna,
+  spróbuj krótszego cyklu.
+- **Przy 60 minutach** w obu przypadkach było za zimno przez około 20 % dnia. Dokumentacja VT podaje dla
+  kotła od 30 do 60 minut; zacznij od 30.
+
+**Dlaczego 5 minut to krótko dla przekaźnika.** Przekaźnik włącza się i wyłącza w każdym cyklu:
 
 - **Żeby strefa zaczęła się liczyć,** przekaźnik musi być włączony przez cały „Czas na otwarcie zaworu”.
   Przy 3 minutach z 5-minutowego cyklu potrzeba do tego zapotrzebowania około 60 % lub więcej. Strefa,
@@ -250,7 +274,8 @@ każdym cyklu, a domyślny cykl VT to 5 minut. To krótko dla siłowników termi
 - **Gdy już się liczy,** liczy się dalej, jeśli przekaźnik jest wyłączony krócej niż ten czas, bo siłownik
   zamyka się mniej więcej tak wolno, jak otwiera (to założenie, nie pomiar). Kocioł pracuje więc przez
   te przerwy dalej, zamiast po około 2 minuty w każdym cyklu. Przy cyklu 5 minut działa to, dopóki
-  zapotrzebowanie jest powyżej 40 %.
+  zapotrzebowanie jest powyżej 40 %. Przy 40 % i mniej kocioł staje, choć strefa może jeszcze prosić:
+  „Przestań poniżej” 30 % nic wtedy nie zmienia ([12.5](#125-jak-dobrać-przestań-poniżej)).
 - **Gdy zanosi się na dłuższą przerwę,** strefa przestaje się liczyć od razu po wyłączeniu przekaźnika.
   Wtyczka wylicza to z zapotrzebowania i cyklu; cykl krótszy niż 5 minut traktuje jak 5-minutowy.
 - **Przy cyklu 10 minut pomaga to niewiele:** większość przerw trwa dłużej niż 3 minuty, więc kocioł może
@@ -259,10 +284,10 @@ każdym cyklu, a domyślny cykl VT to 5 minut. To krótko dla siłowników termi
 Ceną jest to, że kocioł może chwilę grzać, gdy zawory się zamykają. Przekaźnik, z którym VT stracił
 łączność, jest odczytywany jako wyłączony, więc jego strefa też może liczyć się jeszcze do 3 minut.
 
-Dla ogrzewania gazowego lub olejowego poradnik VT zaleca cykl 30–60 minut. Strefa reaguje wtedy wolniej.
+Przy dłuższym cyklu strefa reaguje wolniej.
 Żeby naprawa zniknęła, strefa musi się liczyć przez tyle, ile wynosi czas na otwarcie zaworu, czyli
 mniej więcej do dwukrotności tego czasu od włączenia przekaźnika. Strefa, która potrzebuje mało ciepła,
-może wymagać dłuższego z tych cykli.
+może wymagać cyklu dłuższego niż 30 minut.
 
 **Dwa opóźnienia się sumują.** VT ma własne opóźnienie przed startem kotła (opóźnienie aktywacji w
 konfiguracji centralnej). Dochodzi ono do czasu wtyczki, a faza „włączony” musi przetrwać oba razem.
@@ -457,12 +482,13 @@ samej przyczyny.
 
 **Versatile Thermostat**
 
-- „Nie znaleziono Versatile Thermostat”: VT nie jest załadowany. Zainstaluj go lub włącz.
-- „Versatile Thermostat nie pozwala wtyczce odczytać swoich stref”: ta wersja VT nie przyjmuje
-  połączenia wtyczki. Zaktualizuj VT i przeładuj go.
-- „Versatile Thermostat nie słucha wtyczki”: ten VT nie umie zapytać wtyczki o kocioł (13.0.2
-  i starsze nie umieją) albo ją odrzucił. Decydują progi VT. Zaktualizuj VT do wydania nowszego niż
-  13.0.2; wtyczka od razu zacznie decydować, gdy będzie mogła.
+- „Nie znaleziono Versatile Thermostat”: VT nie jest załadowany. Zainstaluj go lub włącz
+  (13.1.0 lub nowszy).
+- „Versatile Thermostat nie słucha wtyczki”: ten VT jest starszy niż 13.1.0 i nie
+  umie zapytać wtyczki o kocioł lub nie daje jej odczytać stref, albo ją odrzucił. Decydują progi
+  VT. Naprawa podaje Twoją wersję VT. Zaktualizuj VT do 13.1.0 lub nowszego i uruchom ponownie Home
+  Assistant: wtyczka od razu zacznie decydować. Jeśli masz wystarczająco nowy, zajrzyj do
+  dziennika.
 - „O kotle decyduje już inna wtyczka”: VT ma jedno miejsce na decydenta, a zajmuje je inna
   wtyczka. Zostaw jedną, potem uruchom tę wtyczkę ponownie.
 - „Kocioł mógł zostać włączony”: kocioł centralny został wyłączony w VT, gdy kocioł pracował. Teraz
@@ -731,17 +757,28 @@ Twoje zmiany w nich przepadają.
 
 | Ustawienie | Domyślnie | Co robi | Czym grozi zła wartość |
 |---|---|---|---|
-| „O ile strefa może być poniżej nastawy” | 0,3 °C | Od takiej różnicy wtyczka zaczyna liczyć czas | Za mała: kocioł często rusza. Za duża: strefa pozostaje chłodna |
-| „Jak długo czekać, zanim wezwie kocioł” | 5 minut | Tyle minut strefa może być za zimna, potem prosi | Za krótko: więcej startów. Za długo: strefa czeka w chłodzie |
-| „Uznaj nastawę za osiągniętą, gdy brakuje mniej niż” (poziom zaawansowany) | 0,05 °C | Kiedy strefa, która prosi, przestaje; 0 znaczy dokładnie na nastawie | Za mała: kocioł może pracować dłużej. Za duża: strefy kończą trochę chłodne |
+| „O ile strefa może być poniżej nastawy” | 0,2 °C | Od takiej różnicy wtyczka zaczyna liczyć czas | Za mała: kocioł często rusza. Za duża: strefa pozostaje chłodna |
+| „Jak długo czekać, zanim wezwie kocioł” | 5 minut | Tyle minut strefa może być poniżej tego progu, potem kocioł rusza | Za krótko: więcej startów. Za długo: strefa czeka w chłodzie |
+| „Zakończ prośbę strefy, gdy do nastawy brakuje mniej niż” (poziom zaawansowany) | 0,05 °C | Kiedy strefa, która prosi, przestaje; 0 znaczy dokładnie na nastawie | Za mała: kocioł może pracować dłużej. Za duża: strefy kończą trochę chłodne |
 
 Pierwsze dwa działają razem. Strefa, której brakuje 2 °C lub więcej, czeka tylko 2 minuty. Jeśli
 wykrywanie okna w VT przeoczy otwarte okno, spadająca temperatura sprawi, że strefa poprosi jak każda
 zimna strefa, więc zostaw wykrywanie okna w VT włączone.
 
-**Jeśli w mróz w pokojach jest za chłodno,** możesz obniżyć pierwszą wartość z 0,3 do 0,2 °C, a „Trochę
-zimna od” w [Zaawansowanych](#123-zaawansowane) z 0,25 do 0,15 °C. W symulacji kosztowało to średnio około
-1 % więcej gazu w łagodną pogodę, w pojedynczych domach nawet około 7 %, i więcej startów kotła. Nie pomaga tam, gdzie grzejniki są za małe.
+**Jeśli kocioł rusza za często,** możesz podnieść pierwszą wartość z 0,2 do 0,3 °C, a „Trochę zimna od”
+w [Zaawansowanych](#123-zaawansowane) z 0,15 do 0,25 °C. W pokojach będzie wtedy chłodniej, najbardziej
+w mróz. W symulatorze, z Auto TPI i ze SmartPI, zużycie gazu średnio nie różniło się mierzalnie; przy
+niższych, domyślnych wartościach jeden mały dom zużył w łagodną pogodę o kilka procent więcej.
+
+**Krok termometru ma znaczenie.** Domyślne wartości pasują do termometrów, które pokazują kroki co 0,1
+albo 0,2 °C. Przy kroku 0,5 °C, w mróz, według symulatora:
+
+- **Z Auto TPI wybieraj nastawy, które termometr może pokazać,** na przykład 21 albo 21,5 °C. Przy 21,2 °C
+  palnik ruszał około 57 razy na dobę, a przy takich nastawach 38. W pokojach może być wtedy trochę chłodniej.
+- **Ze SmartPI lepszy jest dokładniejszy termometr.** Przy kroku 0,5 °C strefy były wyraźnie za zimne,
+  bez względu na nastawę.
+- **Podniesienie obu progów do 0,3 i 0,25 °C, jak wyżej, nie pomogło** z Auto TPI przy 21,2 °C: startów było
+  mniej, ale w pokojach było dużo chłodniej.
 
 ### 12.3 Zaawansowane
 
@@ -752,10 +789,10 @@ Zwykle nie trzeba tu nic zmieniać. Ta część jest widoczna na poziomie „Zaa
 
 | Ustawienie | Domyślnie | Co robi | Czym grozi zła wartość |
 |---|---|---|---|
-| „Reaguj na prośbę regulatora” oraz „Proś od” i „Przestań poniżej” | włączone; 95 %; 10 % | Strefa, której regulator chce prawie pełnej mocy, prosi od razu | Wyłączone: strefa prosi dopiero, gdy jest za zimna, więc może być chłodniejsza. Niskie „Proś od”: kocioł rusza też dla prawie ciepłych stref |
+| „Reaguj na prośbę regulatora” oraz „Proś od” i „Przestań poniżej” | włączone; 95 %; 30 % | Strefa, której regulator chce prawie pełnej mocy, prosi od razu. Przestaje, gdy osiągnie nastawę, a regulator chce mniej niż „Przestań poniżej” | Wyłączone: kocioł rusza dla strefy dopiero po czasie z „Kiedy grzać”, więc strefa może być chłodniejsza. Niskie „Proś od”: kocioł rusza też dla prawie ciepłych stref. Niskie „Przestań poniżej”: kocioł dłużej grzeje dla stref, które są już ciepłe. Wysokie: wolna podłogówka może być w mróz chłodniejsza. Jeśli tak jest, obniż tę wartość w stronę 10 % ([12.5](#125-jak-dobrać-przestań-poniżej)) |
 | „Licz też słabe, stałe grzanie” i jego dwie granice | wyłączone; 30 %; 20 % | Strefa, która grzeje słabo, ale stale, ma pół głosu | Włączone: kocioł rusza częściej |
-| „Licz trochę zimne strefy” i „Trochę zimna od” | włączone; 0,25 °C | Strefa, której brakuje niewiele, ma pół głosu | Wyłączone: taka strefa nie ma głosu, dopóki nie stanie się zimna według „Kiedy grzać” |
-| „Moc”: „Uruchom od” i „Moc: przestań poniżej” | puste (wyłączone) | Kocioł rusza też, gdy otwarte, zimne strefy razem potrzebują tyle mocy; puste znaczy wyłączone | Za nisko: kocioł rusza dla małych obciążeń. Puste zatrzymanie to 70 % startu |
+| „Licz trochę zimne strefy” i „Trochę zimna od” | włączone; 0,15 °C | Strefa, której brakuje niewiele, ma pół głosu | Wyłączone: taka strefa nie ma głosu, dopóki nie stanie się zimna według „Kiedy grzać” |
+| „Moc”: „Uruchom od” i „Moc: przestań poniżej” | puste (wyłączone) | Kocioł rusza też, gdy otwarte, zimne strefy razem potrzebują tyle mocy; puste znaczy wyłączone | Za nisko: kocioł rusza dla małych obciążeń. Puste zatrzymanie to 70 % startu ([12.4](#124-jak-dobrać-moc)) |
 | „Moc”: dwie granice, kiedy moc strefy się liczy | 0,1 °C; 0 °C | Pomijają moc stref, które są ciepłe | Pierwsza równa 0: strefa dokładnie na nastawie też się liczy. Druga poniżej 0: strefa liczy się jeszcze trochę powyżej nastawy |
 | „Jak długo zmiana mocy musi trwać” | 3 minuty | Krótsze zmiany mocy są pomijane | Za krótko: szybkie starty i zatrzymania. Za długo: wolna reakcja |
 | „Czas na otwarcie zaworu” | 3 minuty | Strefa liczy się dopiero, gdy jej zawór jest otwarty albo przekaźnik włączony przez tyle czasu. Krótsze przerwy przekaźnika już tego nie kończą; 0 to wyłącza | Za krótko: kocioł rusza, zanim woda może płynąć. Za długo: strefa z przekaźnikiem może nigdy nie uruchomić kotła ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)) |
@@ -785,6 +822,107 @@ to, kiedy kocioł grzeje.
 |---|---|---|---|
 | „Ile minut po zatrzymaniu kotła woda jeszcze grzeje” | 5 minut | Ile czujnik czeka od wyłączenia kotła przez VT, zanim powie „brak ciepła”; od 0 do 60 | Za mało: SmartPI słyszy „brak ciepła”, gdy woda jeszcze grzeje, i źle się uczy. Za dużo: SmartPI uczy się na grzejnikach, które już straciły ciepło, tak jak bez czujnika |
 | „Encja pompy kotła (opcjonalnie)” | puste | Zamiast minut decyduje pompa: ciepło kończy się, gdy pompa stanie. Czujnik binarny, pomocnik typu przełącznik albo encja przełącznika, włączone zawsze, gdy pompa pracuje | Encja, która nie zawsze jest włączona, gdy pompa pracuje: czujnik zmienia się w złej chwili |
+
+### 12.4 Jak dobrać moc
+
+**Zalecenie: zostaw „Uruchom od” puste.** Zimna strefa i tak uruchamia kocioł swoim głosem. W symulatorze
+żadna wartość nie dała powtarzalnej poprawy: ani liczby startów kotła, ani zużycia gazu, ani temperatury
+stref. Sprawdzone były 500, 1000 i 2000 W oraz 50, 65 i 100 % mocy największej strefy, prawie zawsze przy
+granicach zimnej i trochę zimnej strefy równych 0,2 i 0,15 °C.
+
+Z podaną wartością kocioł może ruszyć trochę wcześniej, gdy kilku strefom brakuje tylko trochę ciepła,
+ale razem mogą go odebrać dość dużo. Jeśli chcesz spróbować:
+
+1. **Wpisz w VT moc każdej strefy,** w polu termostatu „Moc urządzenia”. Dla grzejnika weź ją z karty
+   katalogowej producenta; strefa z dwoma grzejnikami ma sumę obu. Dla podłogówki pomnóż powierzchnię
+   podłogi przez waty na metr kwadratowy z projektu. Strefa bez mocy albo z regulatorem, który nie
+   pracuje w procentach, nic nie dodaje.
+2. **Dla wszystkich stref przyjmij tę samą temperaturę wody.** Karta podaje zwykle moc przy wodzie
+   75/65 °C i 20 °C w pokoju. Przy wodzie 55/45 °C grzejnik daje mniej więcej połowę.
+3. **Jako „Uruchom od” wpisz około 65 % mocy największej strefy.** Gdy największa ma 1500 W, to około
+   1000 W. Taki udział pasuje do każdego domu lepiej niż stała liczba watów. Pole „Moc: przestań
+   poniżej” zostaw puste: to wtedy 70 % startu.
+4. **Obserwuj przez kilka zimnych dni.** Gdy wartość jest podana, wykres „Ostatnie godziny” w dashboardzie
+   ([4.5](#45-w-vtherm-dashboard)) pokazuje moc stref z zaznaczonym startem i zatrzymaniem.
+   Bez dashboardu patrz na atrybuty wezwania do grzania „Dlaczego” i „Kryterium mocy” ([9](#9-encje)).
+
+| Co widzisz | Co to znaczy | Co zrobić |
+|---|---|---|
+| Kocioł często rusza dla jednej małej strefy, z powodem „Kryterium mocy”, i szybko staje | Wartość jest za niska: może dodawać startów | Podnieś ją albo zostaw pole puste |
+| Moc nigdy nie dochodzi do startu, a „Kryterium mocy” pozostaje „Wyłączone” | Wartość jest za wysoka. To nie szkodzi: zimne strefy uruchamiają kocioł swoimi głosami | Obniż ją albo zostaw pole puste |
+| Moc pozostaje równa zero, choć strefy są zimne i otwarte | Strefy nie mają mocy wpisanej w VT albo ich regulatory nie pracują w procentach | Wpisz moc w VT |
+
+**Przykład.** Największa strefa ma 1500 W, więc „Uruchom od” to 1000 W, a zatrzymanie 700 W. Wszystkie
+trzy strefy są otwarte:
+
+| Strefa | Moc w VT | Jak mocno grzeje | Ile brakuje do nastawy | Dodaje |
+|---|---|---|---|---|
+| Salon | 1500 W | 40 % | 0,2 °C | 600 W |
+| Kuchnia | 1200 W | 40 % | 0,2 °C | 480 W |
+| Sypialnia | 1000 W | 25 % | 0 °C | nic: nie była za zimna |
+
+Razem to 1080 W. Jeśli przez 3 minuty będzie to 1000 W lub więcej, kocioł ruszy, choć domyślnie żadna z
+tych stref nie jest jeszcze na tyle zimna, by prosić. Sam salon dodałby 600 W i kocioł czekałby na głos
+strefy.
+
+### 12.5 Jak dobrać „Przestań poniżej”
+
+Strefa, która prosi z powodu regulatora, przestaje, gdy osiągnie nastawę, a regulator chce mniej niż
+ta wartość, domyślnie 30 %. Przy niskiej wartości kocioł grzeje dłużej, a z Auto TPI także częściej
+rusza. Przy wysokiej prośba kończy się wcześniej i w mróz w pokojach jest trochę chłodniej. Wartość
+domyślna leży pośrodku.
+
+**Strefa na przekaźniku z cyklem 5 minut:** gdy prosi sama, kocioł staje wcześniej, przy zapotrzebowaniu
+około 40 % (przy 3 minutach na otwarcie zaworu). Jej przerwy są wtedy za długie, żeby liczyła się jako
+otwarta. Strefa prosi dalej, a wezwanie do grzania mówi, że żadna strefa nie jest otwarta dość długo.
+Wartość poniżej 40 % nic tam nie zmienia; pomaga dłuższy cykl w VT ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
+
+To wyniki z symulatora, a nie pomiary z prawdziwego domu.
+
+**Starty palnika na dobę i godziny, przez które kocioł jest wzywany:**
+
+| Regulator i pogoda | 10 % | **30 % (domyślnie)** | 50 % |
+|---|---|---|---|
+| Auto TPI, mróz | 57; 13,9 h | **37; 10,8 h** | 35; 10,6 h |
+| Auto TPI, łagodnie | 24; 5,8 h | **22; 5,1 h** | 20; 4,8 h |
+| SmartPI, mróz | 40; 11,4 h | **39; 11,3 h** | 38; 10,7 h |
+| SmartPI, łagodnie | 30; 7,0 h | **28; 6,5 h** | 30; 7,1 h |
+
+**Przez jaką część dnia (od 10:00 do 22:00) strefie brakuje 0,3 °C lub więcej:**
+
+| Regulator i pogoda | 10 % | **30 % (domyślnie)** | 50 % |
+|---|---|---|---|
+| Auto TPI, mróz | 1,0 % | **1,3 %** | 1,4 % |
+| Auto TPI, łagodnie | 0,1 % | **0,1 %** | 0,1 % |
+| SmartPI, mróz | 0,7 % | **1,0 %** | 1,2 % |
+| SmartPI, łagodnie | 0,1 % | **0,1 %** | 0,2 % |
+| Sama podłogówka na przekaźniku, Auto TPI, mróz | 4,2 % | **10,1 %** | 15,2 % |
+| Sama podłogówka na przekaźniku, SmartPI, mróz | 7,9 % | **11,6 %** | 13,2 % |
+
+**Kiedy zmienić:**
+
+- **W stronę 10 %,** gdy wolna podłogówka jest w mróz za chłodna. Palnik będzie wtedy ruszał
+  częściej, przede wszystkim z Auto TPI.
+- **W stronę 50 %,** gdy z Auto TPI kocioł rusza za często: to około 2 starty na dobę mniej. Ze
+  SmartPI ta zmiana nic istotnego nie daje.
+
+Liczby dotyczą domyślnych progów: strefa prosi od 0,2 °C poniżej nastawy, trochę zimna od 0,15 °C, a
+regulator od 95 %. Przy innych progach mogą być inne. Przy progach 0,3 i 0,25 °C Auto TPI w mróz dał
+2,7, 5,0 i 5,8 % dnia zamiast 1,0, 1,3 i 1,4 %, a startów było tyle samo. Jeśli więc podniesiesz te
+progi, wybierz wartość bliższą 10 %.
+
+Poza dwoma wierszami o podłogówce liczby to średnie ze wszystkich stref pięciu wymyślonych domów dla
+Auto TPI i czterech dla SmartPI, po pięć dni każdy: mróz to średnio -8 °C, a łagodna pogoda 7 °C.
+Te dwa wiersze to jedna mała
+podłogówka w jednym z tych domów. Termometry pokazywały kroki co 0,1 °C. Dla każdej wartości każdy
+dom był liczony raz, więc małe różnice mogą być przypadkowe. Zużycie gazu różni się o mniej niż 1 %.
+
+**Dwa inne ustawienia, sprawdzone tak samo** (przy „Przestań poniżej” 50 %):
+
+- **„Jak długo czekać, zanim wezwie kocioł”:** przy 10 minutach zamiast 5 strefom
+  w mróz brakowało 0,3 °C lub więcej przez 2,4 % dnia zamiast 1,4 % (Auto TPI) i przez 2,2 %
+  zamiast 1,2 % (SmartPI). Kocioł ruszał mniej więcej tak samo często.
+- **„Proś od”:** 70, 80 i 95 % dały z Auto TPI prawie ten sam wynik.
 
 <a id="automation-examples"></a>
 
@@ -846,8 +984,9 @@ entities:
 
 - **Kocioł nie idzie za wtyczką.** Spójrz na atrybut „Sterowanie” wezwania do grzania
   ([9](#9-encje)). „Ten Versatile Thermostat nie umie zapytać wtyczki” znaczy, że decydują własne
-  progi VT, dokładnie tak jak bez wtyczki. Zaktualizuj VT do wydania nowszego niż 13.0.2: gdy będzie
-  umiał zapytać, wtyczka od razu zacznie decydować. „W Versatile Thermostat decyduje inna wtyczka”:
+  progi VT, dokładnie tak jak bez wtyczki. Zaktualizuj VT do 13.1.0 lub nowszego
+  i uruchom ponownie Home Assistant: wtyczka od razu zacznie decydować. Jeśli masz
+  wystarczająco nowy, odrzucił on wtyczkę: zajrzyj do dziennika. „W Versatile Thermostat decyduje inna wtyczka”:
   zostaw jedną z nich.
 - **Wezwanie mówi „Grzać”, a kocioł stoi.** VT wysyła polecenie po swoim opóźnieniu aktywacji. Potem
   zajrzyj do dziennika VT, do polecenia i do podtrzymania
@@ -860,7 +999,8 @@ entities:
   przełącznik „Strefa … może wzywać kocioł” albo odznacz ją w kotle centralnym VT, jeśli nigdy nie ma
   go uruchamiać.
 - **Wtyczka nie wymienia strefy.** Zaznacz kocioł centralny w tym termostacie, w VT.
-- **Moc nigdy nie uruchamia kotła.** Wpisz moc stref w VT ([1](#1-wymagania)).
+- **Moc nigdy nie uruchamia kotła.** Wpisz moc stref w VT albo obniż wartość startu
+  ([12.4](#124-jak-dobrać-moc)).
 - **Karty nie ma na liście albo pokazuje błąd.** Odśwież stronę w przeglądarce. Gdy to nie pomoże, sprawdź,
   czy wtyczka jest włączona ([4.6](#46-karty-na-własnym-dashboardzie)).
 - **Jest otwarta naprawa.** Co znaczy każda i co zrobić, mówi rozdział [Naprawy](#7-naprawy).

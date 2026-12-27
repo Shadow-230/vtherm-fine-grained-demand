@@ -91,13 +91,12 @@ from .options import (
 from .runtime import ControlState, FgdRuntime
 from .units import degrees_of, example, number_text
 from .vt_boundary import (
-    VT_DOMAIN,
     VtCentral,
     count_threshold_off,
     power_threshold_off,
     read_central,
 )
-from .zones import VtZone, ZonesUnreadable, vt_zones
+from .zones import VT_DOMAIN, VtZone, ZonesUnreadable, vt_zones
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry

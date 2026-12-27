@@ -15,11 +15,12 @@
 </p>
 
 <p align="center"><b>
-Decides when the boiler heats, zone by zone, from what Versatile Thermostat's zones really need.
+Decides when the boiler heats, zone by zone, from the regulators' requests, the temperatures
+and the open valves.
 </b></p>
 
 > **Once set up, the plugin decides about the boiler, and Versatile Thermostat sends the commands.**
-> It needs a Versatile Thermostat newer than 13.0.2: [Requirements](#requirements).
+> It needs Versatile Thermostat 13.1.0 or newer: [Requirements](#requirements).
 > Please report what you see: [issues][issues].
 > Where it stands: [Status](#status) · what comes next: [Roadmap](#roadmap).
 
@@ -37,7 +38,7 @@ your Home Assistant.
 **One threshold fits few houses.** VT's central boiler starts the boiler on one house-wide
 threshold: the number of active devices (valves, switches), or their total power. Set high, a small
 zone alone never starts the boiler. Set low, every short call and every slightly open valve starts
-it. The plugin judges each zone instead.
+it. The plugin looks at each zone on its own instead.
 
 <img src="docs/images/problem-en.svg" alt="One high threshold, one low threshold, and zone by zone" width="100%">
 
@@ -46,7 +47,7 @@ it. The plugin judges each zone instead.
 | Requirement | Version |
 |---|---|
 | Home Assistant | 2026.11.0 or later |
-| Versatile Thermostat | newer than 13.0.2: a release that can ask a plugin about the boiler. Its central boiler must be set up |
+| Versatile Thermostat | 13.1.0 or newer: the first release that can ask a plugin about the boiler. Its central boiler must be set up |
 | `vtherm_api` | 0.15.0 or later; Home Assistant installs it with the plugin |
 | SmartPI, Auto-TPI | optional; any VT zone algorithm works. A zone whose algorithm gives no demand in percent asks by its temperature alone |
 | VTherm Dashboard | optional; 0.5.2 or later, before 1.0 |
@@ -64,7 +65,8 @@ nothing to install. In short:
    2026.11 and later). This button opens it in your Home Assistant:
 
    [![Open this repository in your Home Assistant's Marketplace][marketplace-badge]][marketplace-link]
-2. Install it: Home Assistant offers the newest release.
+2. Install it: Home Assistant offers the newest release. While only a beta is out, first choose
+   **Include pre-releases** in the menu on the plugin's page.
 3. Restart Home Assistant.
 
 Step by step, and by hand: [user guide, section 2][guide-install]. Then the

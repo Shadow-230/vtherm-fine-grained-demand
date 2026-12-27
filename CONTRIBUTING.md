@@ -140,6 +140,8 @@ Every pull request runs these checks on GitHub Actions:
   warning runs only where its own differs. This is checked on a pull request into `main`, on a
   run that confirms (it found a marker), and when started by hand. Every one of them runs on the
   weekly schedule, and when started by hand with the input `early_warnings` set to `always`.
+  One exception: while GitHub's newest release of Versatile Thermostat is 13.0.2, older than the
+  pinned 13.1.0, its warning does not run.
   Where the comparison itself fails or is cut short, every early warning runs. Each early warning
   runs every test in the same parts as the two "Parts and floors" checks, each part a check of its
   own; each part checks its own record right after its tests.
@@ -166,7 +168,7 @@ Every pull request runs these checks on GitHub Actions:
     `scripts/env.sh uv python install 3.14 --no-bin` and `scripts/env.sh uv venv --python 3.14 .venv`;
   - `scripts/env.sh uv pip install --group ha`, then
     `scripts/env.sh uv pip install --group test --group ha -c <homeassistant>/package_constraints.txt`;
-  - the newest released Versatile Thermostat into `vendor/` by its release commit, as
+  - the pinned Versatile Thermostat into `vendor/` by its release commit, as
     `.github/actions/test-env/action.yml` names it: `scripts/env.sh scripts/vendor.sh …`.
 - Python 3.14; `core/` holds pure logic with no Home Assistant imports.
 - Start a change with a test that shows the problem; every new input also gets negative tests

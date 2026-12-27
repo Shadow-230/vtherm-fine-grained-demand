@@ -18,7 +18,7 @@
       },
       "menu": {
         "title": "VTherm Fine-Grained Demand",
-        "description": "{checks}\n\n**Po „Utwórz” wtyczka od razu decyduje o kotle, jeśli ta wersja Versatile Thermostat potrafi ją zapytać.** Jeśli nie potrafi, powiedzą o tym Naprawy. Ustaw w Versatile Thermostat bezpieczne progi: decydują, gdy wtyczka nie działa.\n\n{state}",
+        "description": "{checks}\n\n**Po „Utwórz” wtyczka od razu decyduje o kotle.** Potrzebuje Versatile Thermostat 13.1.0 lub nowszego; przy starszym powiedzą o tym Naprawy. Ustaw w Versatile Thermostat bezpieczne progi: decydują, gdy wtyczka nie działa.\n\n{state}",
         "menu_options": {
           "general": "Ogólne",
           "general_hidden": "Ogólne (działają ukryte ustawienia zaawansowane)",
@@ -62,14 +62,14 @@
             },
             "data_description": {
               "wait_on_k": "Np. {gap}: przy nastawie {setpoint} czas liczy się od {from}. Im mniej, tym szybciej i częściej rusza kocioł.",
-              "wait_min": "Tyle minut strefa może być za zimna. Gdy brakuje jej {very_cold} lub więcej, czeka tylko {very_cold_min} minuty."
+              "wait_min": "Tyle minut strefa może być poniżej tego progu. Potem kocioł rusza. Gdy brakuje jej {very_cold} lub więcej, czeka tylko {very_cold_min} minuty."
             }
           },
           "reached": {
             "name": "Kiedy strefa przestaje prosić",
             "description": "Strefa, która już prosi o kocioł, prosi aż do nastawy, bez względu na powód. Gdy jej zawór się zamknie, jej głos przestaje się liczyć; nie przerywa go tylko krótka przerwa przekaźnika.",
             "data": {
-              "reached_k": "Uznaj nastawę za osiągniętą, gdy brakuje mniej niż"
+              "reached_k": "Zakończ prośbę strefy, gdy do nastawy brakuje mniej niż"
             },
             "data_description": {
               "reached_k": "0: strefa prosi, aż dojdzie dokładnie do nastawy. Mniejsza wartość dokładniej dogrzewa strefy, ale kocioł może pracować dłużej."
@@ -93,7 +93,7 @@
               "lasting_off_pct": "Słabe grzanie: przestań poniżej"
             },
             "data_description": {
-              "demand_rule": "Włączone: gdy regulator chce prawie pełnej mocy (pole „Proś od”), strefa od razu prosi o kocioł, nawet jeśli nie jest jeszcze za zimna. Wyłączone: strefa prosi dopiero, gdy zrobi się za zimna, więc może być chłodniejsza, a kocioł może pracować krócej.",
+              "demand_rule": "Włączone: gdy regulator chce prawie pełnej mocy (pole „Proś od”), kocioł rusza od razu, nawet gdy do nastawy brakuje niewiele. Wyłączone: kocioł rusza dla strefy dopiero po czasie z „Kiedy grzać”, więc strefa może być chłodniejsza, a kocioł może pracować krócej.",
               "request_on_pct": "Od tylu procent strefa prosi o kocioł. Mniej: kocioł rusza też dla prawie ciepłych stref.",
               "request_off_pct": "Strefa prosi dalej, dopóki regulator nie zejdzie poniżej tej wartości, a strefa nie dojdzie do nastawy.",
               "lasting": "Strefa, która grzeje słabo, ale stale, dostaje pół głosu. Kocioł rusza częściej.",
@@ -174,7 +174,7 @@
       "out_of_range": "„{field}”: dozwolone od {low} do {high}.",
       "not_below_on": "„{field}” musi być mniejsze niż „{other}”.",
       "wait_above_grade": "„{field}”: najwyżej {high}.",
-      "not_above_reached": "„{field}” musi być większe niż {low}: tyle wynosi „Uznaj nastawę za osiągniętą, gdy brakuje mniej niż” w „Kiedy grzać”, widoczne na poziomie zaawansowanym.",
+      "not_above_reached": "„{field}” musi być większe niż {low}: tyle wynosi „Zakończ prośbę strefy, gdy do nastawy brakuje mniej niż” w „Kiedy grzać”, widoczne na poziomie zaawansowanym.",
       "power_off_without_on": "Podaj też „Uruchom od” albo zostaw oba pola mocy puste.",
       "power_on_too_low": "„Uruchom od”: co najmniej {low}, by zmieściła się pod nim wartość zatrzymania.",
       "restore_conflict": "Po przywróceniu „O ile strefa może być poniżej nastawy” nie pasowałoby do reszty. Zmień je najpierw w „Kiedy grzać”.",
@@ -441,15 +441,11 @@
   "issues": {
     "vt_missing": {
       "title": "Nie znaleziono Versatile Thermostat",
-      "description": "Wtyczka pracuje ze strefami i kotłem centralnym Versatile Thermostat, a Versatile Thermostat nie jest załadowany. Zainstaluj go lub włącz; wtyczka na niego czeka."
-    },
-    "vt_unsupported": {
-      "title": "Versatile Thermostat nie pozwala wtyczce odczytać swoich stref",
-      "description": "Ta wersja Versatile Thermostat nie przyjmuje połączenia wtyczki z jego termostatami, więc żadnej strefy nie da się odczytać i wtyczka nie może decydować: decydują progi Versatile Thermostat. Zaktualizuj Versatile Thermostat, a potem go przeładuj."
+      "description": "Wtyczka pracuje ze strefami i kotłem centralnym Versatile Thermostat, a Versatile Thermostat nie jest załadowany. Zainstaluj lub włącz wersję {required} lub nowszą; wtyczka na niego czeka."
     },
     "control_unsupported": {
       "title": "Versatile Thermostat nie słucha wtyczki",
-      "description": "Ta wersja Versatile Thermostat nie umie zapytać wtyczki o kocioł albo odrzuciła wtyczkę (zobacz dziennik). Wtyczka nie sięga więc do kotła, a decydują progi Versatile Thermostat. Zaktualizuj Versatile Thermostat. Gdy będzie zaktualizowany, wtyczka od razu zacznie decydować o kotle."
+      "description": "Wtyczka potrzebuje Versatile Thermostat {required} lub nowszego; masz {version}. Starszy nie umie zapytać wtyczki o kocioł albo nie pozwala jej odczytać stref, więc decydują własne progi Versatile Thermostat. Zaktualizuj Versatile Thermostat i uruchom ponownie Home Assistant: wtyczka od razu zacznie decydować o kotle. Jeśli masz już {required} lub nowszy, odrzucił on wtyczkę: zobacz dziennik."
     },
     "control_taken": {
       "title": "O kotle decyduje już inna wtyczka",
@@ -597,14 +593,14 @@
             },
             "data_description": {
               "wait_on_k": "Np. {gap}: przy nastawie {setpoint} czas liczy się od {from}. Im mniej, tym szybciej i częściej rusza kocioł.",
-              "wait_min": "Tyle minut strefa może być za zimna. Gdy brakuje jej {very_cold} lub więcej, czeka tylko {very_cold_min} minuty."
+              "wait_min": "Tyle minut strefa może być poniżej tego progu. Potem kocioł rusza. Gdy brakuje jej {very_cold} lub więcej, czeka tylko {very_cold_min} minuty."
             }
           },
           "reached": {
             "name": "Kiedy strefa przestaje prosić",
             "description": "Strefa, która już prosi o kocioł, prosi aż do nastawy, bez względu na powód. Gdy jej zawór się zamknie, jej głos przestaje się liczyć; nie przerywa go tylko krótka przerwa przekaźnika.",
             "data": {
-              "reached_k": "Uznaj nastawę za osiągniętą, gdy brakuje mniej niż"
+              "reached_k": "Zakończ prośbę strefy, gdy do nastawy brakuje mniej niż"
             },
             "data_description": {
               "reached_k": "0: strefa prosi, aż dojdzie dokładnie do nastawy. Mniejsza wartość dokładniej dogrzewa strefy, ale kocioł może pracować dłużej."
@@ -628,7 +624,7 @@
               "lasting_off_pct": "Słabe grzanie: przestań poniżej"
             },
             "data_description": {
-              "demand_rule": "Włączone: gdy regulator chce prawie pełnej mocy (pole „Proś od”), strefa od razu prosi o kocioł, nawet jeśli nie jest jeszcze za zimna. Wyłączone: strefa prosi dopiero, gdy zrobi się za zimna, więc może być chłodniejsza, a kocioł może pracować krócej.",
+              "demand_rule": "Włączone: gdy regulator chce prawie pełnej mocy (pole „Proś od”), kocioł rusza od razu, nawet gdy do nastawy brakuje niewiele. Wyłączone: kocioł rusza dla strefy dopiero po czasie z „Kiedy grzać”, więc strefa może być chłodniejsza, a kocioł może pracować krócej.",
               "request_on_pct": "Od tylu procent strefa prosi o kocioł. Mniej: kocioł rusza też dla prawie ciepłych stref.",
               "request_off_pct": "Strefa prosi dalej, dopóki regulator nie zejdzie poniżej tej wartości, a strefa nie dojdzie do nastawy.",
               "lasting": "Strefa, która grzeje słabo, ale stale, dostaje pół głosu. Kocioł rusza częściej.",
@@ -709,7 +705,7 @@
       "out_of_range": "„{field}”: dozwolone od {low} do {high}.",
       "not_below_on": "„{field}” musi być mniejsze niż „{other}”.",
       "wait_above_grade": "„{field}”: najwyżej {high}.",
-      "not_above_reached": "„{field}” musi być większe niż {low}: tyle wynosi „Uznaj nastawę za osiągniętą, gdy brakuje mniej niż” w „Kiedy grzać”, widoczne na poziomie zaawansowanym.",
+      "not_above_reached": "„{field}” musi być większe niż {low}: tyle wynosi „Zakończ prośbę strefy, gdy do nastawy brakuje mniej niż” w „Kiedy grzać”, widoczne na poziomie zaawansowanym.",
       "power_off_without_on": "Podaj też „Uruchom od” albo zostaw oba pola mocy puste.",
       "power_on_too_low": "„Uruchom od”: co najmniej {low}, by zmieściła się pod nim wartość zatrzymania.",
       "restore_conflict": "Po przywróceniu „O ile strefa może być poniżej nastawy” nie pasowałoby do reszty. Zmień je najpierw w „Kiedy grzać”.",
@@ -748,7 +744,7 @@
         "boiler_command_missing": "Jego kocioł centralny: brakuje jednej z dwóch komend, włączenia lub wyłączenia — Versatile Thermostat może przełączać kocioł tylko w jedną stronę.",
         "boiler_found": "Jego kocioł centralny: znaleziony, z obiema komendami.",
         "decider_ready": "Versatile Thermostat pyta tę wtyczkę o kocioł.",
-        "decider_unsupported": "Ta wersja Versatile Thermostat nie umie zapytać wtyczki o kocioł, więc decydują jego progi. Zaktualizuj Versatile Thermostat.",
+        "decider_unsupported": "Ta wersja Versatile Thermostat nie umie zapytać wtyczki o kocioł, więc decydują jego progi. Zaktualizuj Versatile Thermostat do 13.1.0 lub nowszego i uruchom ponownie Home Assistant. Jeśli masz wystarczająco nowy, odrzucił on wtyczkę: zobacz dziennik.",
         "decider_taken": "O kotle decyduje już inna wtyczka: ta do niego nie sięga.",
         "decider_waiting": "Versatile Thermostat jeszcze nie zapytał wtyczki o kocioł.",
         "thresholds_zero": "Jego progi: oba są wyłączone. Gdy wtyczka nie działa, nie ma żadnego ogrzewania, także po jej wyłączeniu lub usunięciu. Naprawa proponuje ustawić liczbę aktywnych urządzeń na jeden.",

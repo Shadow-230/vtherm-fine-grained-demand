@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import logging
 import math
-import sys
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
@@ -2142,11 +2141,3 @@ async def test_an_api_that_cannot_unregister_is_left_alone_at_stop(hass: HomeAss
     registration.stop()
     assert registration.state is Registration.WAITING
     assert len(api.registered) == 1
-
-
-def test_vts_names_fall_back_to_their_known_values_without_the_library() -> None:
-    with patch.dict(sys.modules, {"vtherm_api.const": None}):
-        assert zones_module._vt_domain() == "versatile_thermostat"
-        assert zones_module._api_name() == "vtherm_api"
-    assert zones_module._vt_domain() == VT_DOMAIN
-    assert zones_module._api_name() == API_KEY

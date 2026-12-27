@@ -18,7 +18,7 @@
       },
       "menu": {
         "title": "VTherm Fine-Grained Demand",
-        "description": "{checks}\n\n**After “Create” the plugin decides about the boiler at once, if this version of Versatile Thermostat can ask it.** If it cannot, Repairs will say so. Set safe thresholds in Versatile Thermostat: they decide when the plugin does not work.\n\n{state}",
+        "description": "{checks}\n\n**After “Create” the plugin decides about the boiler at once.** It needs Versatile Thermostat 13.1.0 or newer; with an older one Repairs will say so. Set safe thresholds in Versatile Thermostat: they decide when the plugin does not work.\n\n{state}",
         "menu_options": {
           "general": "General",
           "general_hidden": "General (some hidden advanced settings are active)",
@@ -62,14 +62,14 @@
             },
             "data_description": {
               "wait_on_k": "E.g. {gap}: with a setpoint of {setpoint} the time counts from {from}. The less, the sooner and more often the boiler starts.",
-              "wait_min": "A zone may be too cold for this many minutes. When it is {very_cold} or more short, it waits only {very_cold_min} minutes."
+              "wait_min": "A zone may be below this limit for this many minutes. Then the boiler starts. When it is {very_cold} or more short, it waits only {very_cold_min} minutes."
             }
           },
           "reached": {
             "name": "When a zone stops asking",
             "description": "A zone that already asks for the boiler goes on until its setpoint, whatever its reason. When its valve closes, its vote stops counting; only a short break of its relay does not stop it.",
             "data": {
-              "reached_k": "Take the setpoint as reached once it is short by less than"
+              "reached_k": "End the zone's request once it is short of its setpoint by less than"
             },
             "data_description": {
               "reached_k": "0: the zone asks until it is exactly at its setpoint. A smaller value heats zones more exactly, but the boiler may run longer."
@@ -93,7 +93,7 @@
               "lasting_off_pct": "Weak heating: stop below"
             },
             "data_description": {
-              "demand_rule": "On: when the regulator wants almost full power (the field “Ask from”), the zone asks for the boiler at once, even if it is not too cold yet. Off: the zone asks only once it is too cold, so it may be cooler, and the boiler may run less.",
+              "demand_rule": "On: when the regulator wants almost full power (the field “Ask from”), the boiler starts at once, even if the zone is only a little below its setpoint. Off: the boiler starts for the zone only after the time in “When to heat”, so the zone may be cooler, and the boiler may run less.",
               "request_on_pct": "From this percentage the zone asks for the boiler. Less: the boiler also starts for zones that are almost warm.",
               "request_off_pct": "The zone goes on asking until the regulator falls below this and the zone reaches its setpoint.",
               "lasting": "A zone that heats weakly but steadily gets half a vote. The boiler starts more often.",
@@ -174,7 +174,7 @@
       "out_of_range": "“{field}”: allowed from {low} to {high}.",
       "not_below_on": "“{field}” must be less than “{other}”.",
       "wait_above_grade": "“{field}”: {high} at most.",
-      "not_above_reached": "“{field}” must be more than {low}: that is “Take the setpoint as reached once it is short by less than” in “When to heat”, shown at the advanced level.",
+      "not_above_reached": "“{field}” must be more than {low}: that is “End the zone's request once it is short of its setpoint by less than” in “When to heat”, shown at the advanced level.",
       "power_off_without_on": "Give “Start from” too, or leave both power fields empty.",
       "power_on_too_low": "“Start from”: at least {low}, to leave room for a stop value below it.",
       "restore_conflict": "After restoring, “How far below its setpoint a zone may be” would not fit the rest. Change it in “When to heat” first.",
@@ -441,15 +441,11 @@
   "issues": {
     "vt_missing": {
       "title": "Versatile Thermostat not found",
-      "description": "The plugin works with Versatile Thermostat's zones and central boiler, and Versatile Thermostat is not loaded. Install or enable it; the plugin waits for it."
-    },
-    "vt_unsupported": {
-      "title": "Versatile Thermostat does not let the plugin read its zones",
-      "description": "This version of Versatile Thermostat does not accept the plugin's link to its thermostats, so no zone can be read and the plugin cannot decide: Versatile Thermostat's thresholds do. Update Versatile Thermostat, then reload it."
+      "description": "The plugin works with Versatile Thermostat's zones and central boiler, and Versatile Thermostat is not loaded. Install or enable version {required} or newer; the plugin waits for it."
     },
     "control_unsupported": {
       "title": "Versatile Thermostat does not follow the plugin",
-      "description": "This version of Versatile Thermostat cannot ask a plugin about the boiler, or it refused the plugin (see the log). So the plugin does not reach the boiler, and Versatile Thermostat's thresholds decide. Update Versatile Thermostat. Once it is updated, the plugin decides about the boiler at once."
+      "description": "The plugin needs Versatile Thermostat {required} or newer; you have {version}. An older one cannot ask the plugin about the boiler, or does not let it read the zones, so Versatile Thermostat's own thresholds decide. Update Versatile Thermostat and restart Home Assistant: the plugin then decides about the boiler at once. If yours is already {required} or newer, it refused the plugin: see the log."
     },
     "control_taken": {
       "title": "Another plugin already decides about the boiler",
@@ -597,14 +593,14 @@
             },
             "data_description": {
               "wait_on_k": "E.g. {gap}: with a setpoint of {setpoint} the time counts from {from}. The less, the sooner and more often the boiler starts.",
-              "wait_min": "A zone may be too cold for this many minutes. When it is {very_cold} or more short, it waits only {very_cold_min} minutes."
+              "wait_min": "A zone may be below this limit for this many minutes. Then the boiler starts. When it is {very_cold} or more short, it waits only {very_cold_min} minutes."
             }
           },
           "reached": {
             "name": "When a zone stops asking",
             "description": "A zone that already asks for the boiler goes on until its setpoint, whatever its reason. When its valve closes, its vote stops counting; only a short break of its relay does not stop it.",
             "data": {
-              "reached_k": "Take the setpoint as reached once it is short by less than"
+              "reached_k": "End the zone's request once it is short of its setpoint by less than"
             },
             "data_description": {
               "reached_k": "0: the zone asks until it is exactly at its setpoint. A smaller value heats zones more exactly, but the boiler may run longer."
@@ -628,7 +624,7 @@
               "lasting_off_pct": "Weak heating: stop below"
             },
             "data_description": {
-              "demand_rule": "On: when the regulator wants almost full power (the field “Ask from”), the zone asks for the boiler at once, even if it is not too cold yet. Off: the zone asks only once it is too cold, so it may be cooler, and the boiler may run less.",
+              "demand_rule": "On: when the regulator wants almost full power (the field “Ask from”), the boiler starts at once, even if the zone is only a little below its setpoint. Off: the boiler starts for the zone only after the time in “When to heat”, so the zone may be cooler, and the boiler may run less.",
               "request_on_pct": "From this percentage the zone asks for the boiler. Less: the boiler also starts for zones that are almost warm.",
               "request_off_pct": "The zone goes on asking until the regulator falls below this and the zone reaches its setpoint.",
               "lasting": "A zone that heats weakly but steadily gets half a vote. The boiler starts more often.",
@@ -709,7 +705,7 @@
       "out_of_range": "“{field}”: allowed from {low} to {high}.",
       "not_below_on": "“{field}” must be less than “{other}”.",
       "wait_above_grade": "“{field}”: {high} at most.",
-      "not_above_reached": "“{field}” must be more than {low}: that is “Take the setpoint as reached once it is short by less than” in “When to heat”, shown at the advanced level.",
+      "not_above_reached": "“{field}” must be more than {low}: that is “End the zone's request once it is short of its setpoint by less than” in “When to heat”, shown at the advanced level.",
       "power_off_without_on": "Give “Start from” too, or leave both power fields empty.",
       "power_on_too_low": "“Start from”: at least {low}, to leave room for a stop value below it.",
       "restore_conflict": "After restoring, “How far below its setpoint a zone may be” would not fit the rest. Change it in “When to heat” first.",
@@ -748,7 +744,7 @@
         "boiler_command_missing": "Its central boiler: one of its two commands, on or off, is missing — Versatile Thermostat can switch the boiler in one direction only.",
         "boiler_found": "Its central boiler: found, with both commands.",
         "decider_ready": "Versatile Thermostat asks this plugin about the boiler.",
-        "decider_unsupported": "This version of Versatile Thermostat cannot ask the plugin about the boiler, so its thresholds decide. Update Versatile Thermostat.",
+        "decider_unsupported": "This version of Versatile Thermostat cannot ask the plugin about the boiler, so its thresholds decide. Update Versatile Thermostat to 13.1.0 or newer and restart Home Assistant. If yours is new enough, it refused the plugin: see the log.",
         "decider_taken": "Another plugin already decides about the boiler: this one does not reach it.",
         "decider_waiting": "Versatile Thermostat has not asked the plugin about the boiler yet.",
         "thresholds_zero": "Its thresholds: both off. While the plugin does not work there is no heat at all, also after you disable or remove it. A repair offers to set the number of active devices to one.",

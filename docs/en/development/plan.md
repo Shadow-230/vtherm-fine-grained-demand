@@ -11,15 +11,16 @@ Status: current.
 
 | Code | What | State | Waits for | Plan |
 |---|---|---|---|---|
-| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | The whole plugin is ready on `qas` | a Versatile Thermostat release that can ask a plugin about the boiler (none up to 13.0.2) | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
+| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | The whole plugin is ready on `qas` | the test Home Assistant with Versatile Thermostat 13.1.0, the first release that can ask a plugin about the boiler (a pre-release since 2026-12-26) | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
 | DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as it will be released, with the default values the simulation confirmed | P6 | — |
 
 ## To do
 
 | Aimed at | Code | What | Plan |
 |---|---|---|---|
-| 0.1 | P7 | The first beta | [`plan-0.1.md`](plans/plan-0.1.md), P7 |
+| 0.1 | P7 | The first beta: without waiting for the end of the tests of P6 or for the full release of Versatile Thermostat 13.1.0 | [`plan-0.1.md`](plans/plan-0.1.md), P7 |
 | 0.1 | DOC-2 | The specification: the scope, the literature, the reference codes used in the code | — |
+| After the first beta | — | A zone on a relay with a cycle of about 10 minutes: in the simulator the boiler starts too often | — |
 | Later | — | Limits that adjust themselves, off by default; a notice when the boiler call changes too often | [`plan-0.1.md`](plans/plan-0.1.md), Later |
 
 ## Done
@@ -28,6 +29,7 @@ Newest first. All of it goes out with the first release.
 
 | Release | Code | What | Plan |
 |---|---|---|---|
+| 0.1 | — | New default values after runs with Versatile Thermostat's own regulators: cold zones ask sooner, and the regulator's request ends sooner in warm ones | — |
 | 0.1 | L | A zone on a relay stays counted through the relay's short breaks, so the boiler does not stop at each of them | [`plan-0.1.md`](plans/plan-0.1.md), P8 |
 | 0.1 | K | The sensor "Heat unavailable": whether the radiators get no heat from the boiler, for a regulator such as SmartPI | [`plan-0.1.md`](plans/plan-0.1.md), P8 |
 | 0.1 | J | The owner's corrections before the first beta: simpler settings, clearer texts, votes, every zone heated to its setpoint, a tab in the dashboard with the last 24 hours | [`plan-0.1.md`](plans/plan-0.1.md), P8 |

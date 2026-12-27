@@ -38,7 +38,7 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
-from .const import DOMAIN
+from .const import DOMAIN, VT_REQUIRED
 from .core.never import NeverCall
 from .core.params import NO_SAFETY_DELAY_S
 from .core.persist import Hold, HoldState, step_hold
@@ -67,7 +67,6 @@ class IssueKey(StrEnum):
     """The repairs' translation keys (``issues.<key>``)."""
 
     VT_MISSING = "vt_missing"
-    VT_UNSUPPORTED = "vt_unsupported"
     CONTROL_UNSUPPORTED = "control_unsupported"
     CONTROL_TAKEN = "control_taken"
     BOILER_LEFT_ON = "boiler_left_on"
@@ -94,7 +93,6 @@ ZONE_ROGUE: Final = "zone_rogue_"
 ZONE_NEVER: Final = "zone_never_"
 HOUSE_KEYS: Final = (
     IssueKey.VT_MISSING,
-    IssueKey.VT_UNSUPPORTED,
     IssueKey.CONTROL_UNSUPPORTED,
     IssueKey.CONTROL_TAKEN,
     IssueKey.BOILER_LEFT_ON,
@@ -206,17 +204,23 @@ def _decider_name(other: str | None) -> str:
     return other.strip()[:DECIDER_MAX]
 
 
-def _control_unsupported(control: ControlView | None) -> tuple[bool | None, Hold]:
-    """VT cannot ask the plugin (at once), or refused it (after VT's hold): True; registered or
-    another decider there: False; not decided yet (VT not loaded, not started): unknown."""
-    if control is None:
-        return None, CONTROL_HOLD
-    status = control.status
+def _unsupported(
+    registration: Registration | None, control: ControlView | None
+) -> tuple[bool | None, Hold]:
+    """VT and the plugin do not work together: one cause, an older VT or one that refused the
+    plugin, seen at either of its two places. True: VT cannot ask the plugin (at once), refused
+    its decider, or does not let it read the zones (after VT's hold). False only when both places
+    are known to be good: the zones' link accepted, and the plugin or another one deciding.
+    Else unknown (VT not loaded, not started, or not read)."""
+    status = control.status if control is not None else None
     if status is DeciderStatus.UNSUPPORTED:
         return True, CONTROL_HOLD
-    if status is DeciderStatus.REFUSED:
+    if status is DeciderStatus.REFUSED or registration is Registration.UNSUPPORTED:
         return True, VT_HOLD
-    if status in (DeciderStatus.REGISTERED, DeciderStatus.TAKEN):
+    if registration is Registration.REGISTERED and status in (
+        DeciderStatus.REGISTERED,
+        DeciderStatus.TAKEN,
+    ):
         return False, CONTROL_HOLD
     return None, CONTROL_HOLD
 
@@ -259,20 +263,14 @@ def _house(
     snapshot: Snapshot | None, control: ControlView | None, entry_id: str
 ) -> list[Condition]:
     """The repairs that are not a zone's (but ``settings_replaced``). The ones that read VT wait
-    (unknown) without a usable ``snapshot``; the ones about VT's control stand on ``control``
-    alone, unknown only when it could not be read."""
+    (unknown) without a usable ``snapshot``; the ones about VT's control stand on ``control``,
+    but for ``control_unsupported``, which also reads whether the zones' link was accepted."""
     central = snapshot.central if snapshot is not None else None
     loaded = central.vt_loaded if central is not None else None
     registration = snapshot.registration if snapshot is not None else None
 
     vt_missing: bool | None = None if loaded is None else not loaded
-    vt_unsupported: bool | None = None
-    if loaded and registration is Registration.UNSUPPORTED:
-        vt_unsupported = True
-    elif loaded and registration is Registration.REGISTERED:
-        vt_unsupported = False
-
-    unsupported, unsupported_hold = _control_unsupported(control)
+    unsupported, unsupported_hold = _unsupported(registration if loaded else None, control)
     state = _control_state(control)
     left_on: bool | None = control.left_on if control is not None else None
 
@@ -295,15 +293,20 @@ def _house(
     taken: Mapping[str, str] = MappingProxyType(
         {"decider": _decider_name(control.other if control is not None else None)}
     )
+    version = central.version if central is not None else None
+    versions: Mapping[str, str] = MappingProxyType(
+        {"version": version or "?", "required": VT_REQUIRED}
+    )
+    required: Mapping[str, str] = MappingProxyType({"required": VT_REQUIRED})
     empty: Mapping[str, str] = MappingProxyType({})
     return [
-        Condition(IssueKey.VT_MISSING.value, IssueKey.VT_MISSING, vt_missing, VT_HOLD),
-        Condition(IssueKey.VT_UNSUPPORTED.value, IssueKey.VT_UNSUPPORTED, vt_unsupported, VT_HOLD),
+        Condition(IssueKey.VT_MISSING.value, IssueKey.VT_MISSING, vt_missing, VT_HOLD, required),
         Condition(
             IssueKey.CONTROL_UNSUPPORTED.value,
             IssueKey.CONTROL_UNSUPPORTED,
             unsupported,
             unsupported_hold,
+            versions,
         ),
         Condition(
             IssueKey.CONTROL_TAKEN.value,

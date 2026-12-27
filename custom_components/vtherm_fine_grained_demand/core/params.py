@@ -35,10 +35,12 @@ class ZoneParams:
     request_on: float = 0.95
     """A zone asks fully once its demand reaches this. (ASHRAE G36 Addendum h §5.6.8.4: a valve
     over 95 %.)"""
-    request_off: float = 0.10
-    """…and stops once its demand is below this and the zone has reached its setpoint. (ASHRAE G36
-    Addendum h §5.6.8.4: until under 10 %; the setpoint is the plugin's own condition.)"""
-    wait_on_k: float = 0.3
+    request_off: float = 0.30
+    """…and stops once its demand is below this and the zone has reached its setpoint. (The
+    simulator, with VT's own regulators: at 10 % a warm zone rarely stops asking, at 50 % a slow
+    floor on a relay is cooler in frost. ASHRAE G36 Addendum h §5.6.8.4 holds until under 10 %,
+    without the setpoint, which is the plugin's own condition.)"""
+    wait_on_k: float = 0.2
     """The bounded wait runs while the zone is this far below its setpoint. (The simulator, P3;
     the literature is silent.)"""
     wait_s: float = 300.0
@@ -58,7 +60,7 @@ class ZoneParams:
     simulator, P3: lower, warm zones with a valve ajar keep half requests.)"""
     partial_shortfall: bool = True
     """Whether a moderate shortfall asks partly (½). (VT #2367's two-zone rule.)"""
-    partial_on_k: float = 0.25
+    partial_on_k: float = 0.15
     """A partial request once the zone is this far below its setpoint, held; released once it has
     reached its setpoint, held. (The simulator, P3; VT #2367's two-zone rule as the structure.)"""
     power_short_on_k: float = 0.1

@@ -15,12 +15,12 @@
 </p>
 
 <p align="center"><b>
-Decyduje, kiedy kocioł grzeje, strefa po strefie, według tego, czego naprawdę potrzebują strefy
-Versatile Thermostat.
+Decyduje, kiedy kocioł grzeje, strefa po strefie, według próśb regulatorów, temperatur
+i otwartych zaworów.
 </b></p>
 
 > **Po skonfigurowaniu wtyczka decyduje o kotle, a polecenia wysyła Versatile Thermostat.**
-> Potrzebuje Versatile Thermostat nowszego niż 13.0.2: [Wymagania](#wymagania).
+> Potrzebuje Versatile Thermostat 13.1.0 lub nowszego: [Wymagania](#wymagania).
 > Zgłaszaj, co widzisz: [zgłoszenia][issues].
 > Gdzie jesteśmy: [Stan](#stan) · co dalej: [Plan rozwoju](#plan-rozwoju).
 
@@ -38,7 +38,8 @@ ustawia temperatury wody w kotle, nie steruje zaworami, pompami ani pompami ciep
 **Jeden próg pasuje do niewielu domów.** Kocioł centralny VT włącza kocioł według jednego progu dla
 całego domu: liczby aktywnych urządzeń (zaworów, przełączników) albo ich łącznej mocy. Gdy próg jest
 wysoki, sama mała strefa nigdy nie uruchomi kotła. Gdy jest niski, uruchamia go każde krótkie
-wezwanie i każdy lekko uchylony zawór. Wtyczka ocenia zamiast tego każdą strefę.
+wezwanie i każdy lekko uchylony zawór. Wtyczka bierze pod uwagę każdą strefę
+osobno.
 
 <img src="docs/images/problem-pl.svg" alt="Jeden wysoki próg, jeden niski próg i strefa po strefie" width="100%">
 
@@ -47,7 +48,7 @@ wezwanie i każdy lekko uchylony zawór. Wtyczka ocenia zamiast tego każdą str
 | Wymaganie | Wersja |
 |---|---|
 | Home Assistant | 2026.11.0 lub nowszy |
-| Versatile Thermostat | nowszy niż 13.0.2: wydanie, które umie zapytać wtyczkę o kocioł. Kocioł centralny musi być w nim ustawiony |
+| Versatile Thermostat | 13.1.0 lub nowszy: pierwsze wydanie, które umie zapytać wtyczkę o kocioł. Kocioł centralny musi być w nim ustawiony |
 | `vtherm_api` | 0.15.0 lub nowsza; Home Assistant instaluje ją z wtyczką |
 | SmartPI, Auto-TPI | opcjonalne; działa każdy algorytm stref VT. Strefa, której algorytm nie podaje zapotrzebowania w procentach, prosi tylko z powodu temperatury |
 | VTherm Dashboard | opcjonalny; 0.5.2 lub nowszy, przed 1.0 |
@@ -65,7 +66,8 @@ instalować. W skrócie:
    nowszy). Ten przycisk otwiera je w Twoim Home Assistancie:
 
    [![Otwórz to repozytorium w Marketplace Twojego Home Assistanta][marketplace-badge]][marketplace-link]
-2. Zainstaluj: Home Assistant proponuje najnowsze wydanie.
+2. Zainstaluj: Home Assistant proponuje najnowsze wydanie. Dopóki wydana jest tylko beta, najpierw
+   wybierz **Include pre-releases** w menu na stronie wtyczki.
 3. Uruchom ponownie Home Assistant.
 
 Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
