@@ -1,7 +1,7 @@
 {
   "config": {
     "abort": {
-      "single_instance_allowed": "Zone Boiler Demand for Versatile Thermostat is already set up: one entry serves the whole house."
+      "single_instance_allowed": "Zone Boiler Demand is already set up: one entry serves the whole house."
     },
     "step": {
       "general": {
@@ -549,7 +549,7 @@
         }
       },
       "init": {
-        "title": "Zone Boiler Demand for Versatile Thermostat options",
+        "title": "Zone Boiler Demand options",
         "description": "{checks}\n\n{state}\n\nChanges work at once after “Save and finish”. Closing the window discards them.",
         "menu_options": {
           "general": "General",

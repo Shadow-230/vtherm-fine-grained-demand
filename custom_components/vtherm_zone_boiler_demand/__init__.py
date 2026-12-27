@@ -1,5 +1,4 @@
-"""Zone Boiler Demand for Versatile Thermostat: decides when the boiler heats, zone by zone, for Versatile
-Thermostat.
+"""Zone Boiler Demand for Versatile Thermostat: decides when the boiler heats, zone by zone.
 
 It reads VT's zones — the thermostats VT's central boiler counts — and computes its answer every
 30 seconds and at the zones' changes (``runtime.py``). VT asks for it through its extension point
