@@ -264,7 +264,7 @@ the entities and the repairs.
 
 ### P6 🔒 — tests on a test Home Assistant: the owner's separate session, from the scenarios in the pull requests' "Test impact", with VT 13.1.0, a pre-release
 
-### P7 🔒 — the first beta, with control: without waiting for VT's full release or for the end of P6 (the owner, 2026-12-26), whose findings go into the next beta; the owner tags and publishes
+### P7 ✅ (2026-12-27) — the first beta, with control: without waiting for VT's full release or for the end of P6 (the owner, 2026-12-26), whose findings go into the next beta; the owner tags and publishes
 
 ### P8 — control, the tiles and the switch (items G, H, I; released versions only)
 

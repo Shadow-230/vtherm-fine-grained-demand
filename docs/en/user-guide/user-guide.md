@@ -78,8 +78,7 @@ Repairs ([7](#7-repairs)).
 ## 2. Installation
 
 The plugin is installed from its releases, listed on the
-[releases page](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases). While that
-page is empty, there is nothing to install. It needs Home Assistant 2026.11.0 or newer and
+[releases page](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases). It needs Home Assistant 2026.11.0 or newer and
 Versatile Thermostat with its central boiler configured.
 
 Pick a release, not the branch `main`. The branch has no zip file.

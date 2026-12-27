@@ -12,24 +12,24 @@ Status: aktualny.
 
 | Kod | Co | Stan | Czeka na | Plan |
 |---|---|---|---|---|
-| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Cała wtyczka jest gotowa na `qas` | testowy Home Assistant z Versatile Thermostat 13.1.0, pierwszym wydaniem, które umie zapytać wtyczkę o kocioł (od 2026-12-26 jako wersja przedpremierowa) | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
+| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Wszystkie wykonane sprawdzenia przeszły, z Versatile Thermostat 13.0.2 i 13.1.0 | długa praca, sterowanie ze SmartPI, koniec prośby dokładnie przy 30 %, odmowa wtyczce przez Versatile Thermostat | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
 | DOC | Dokumentacja wersji 0.1: README, przewodnik, dokumentacja techniczna, mapa dokumentacji, ta tablica | Wszystkie opisują wersję 0.1 taką, jaka zostanie wydana, z wartościami domyślnymi, które potwierdziła symulacja | P6 | — |
 
 ## Do zrobienia
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
-| 0.1 | P7 | Pierwsza beta: bez czekania na koniec testów z P6 i na pełne wydanie Versatile Thermostat 13.1.0 | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P7 |
 | 0.1 | DOC-2 | Specyfikacja: zakres, literatura, kody odnośników używane w kodzie | — |
 | Po pierwszej becie | — | Strefa na przekaźniku z cyklem około 10 minut: w symulatorze kocioł rusza zbyt często | — |
 | Później | — | Progi, które same się dostrajają, domyślnie wyłączone; zgłoszenie, gdy wezwanie kotła zmienia się zbyt często | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), Later |
 
 ## Zrobione
 
-Od najnowszych. Wszystko to wejdzie do pierwszego wydania.
+Od najnowszych. Wszystko to jest w pierwszej becie.
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
+| 0.1 | P7 | [Pierwsza beta](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases/tag/v0.1.0-beta.1), 2026-12-27: bez czekania na koniec testów z P6 i na pełne wydanie Versatile Thermostat 13.1.0 | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P7 |
 | 0.1 | — | Nowe wartości domyślne po próbach z regulatorami Versatile Thermostat: zimne strefy proszą wcześniej, a prośba regulatora w ciepłych kończy się szybciej | — |
 | 0.1 | L | Strefa na przekaźniku liczy się dalej przez krótkie przerwy przekaźnika, więc kocioł nie gaśnie przy każdej z nich | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |
 | 0.1 | K | Czujnik „Brak ciepła z kotła”: czy grzejniki nie dostają ciepła z kotła, dla regulatora takiego jak SmartPI | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |
