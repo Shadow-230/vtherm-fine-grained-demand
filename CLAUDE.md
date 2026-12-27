@@ -52,7 +52,7 @@ Each topic lives only in its file; do not copy it here.
   ZBD for short (the owner, 2026-12-27): domain `vtherm_zone_boiler_demand`, repository
   `vtherm-zone-boiler-demand`. Until the first beta it had another name; that one stays only in the
   history (the frozen plans, the published first beta) and where a user of that beta needs it
-  (`tests/test_layout.py` checks it).
+  (`tests/test_docs.py` checks it).
 
 ### What we build
 

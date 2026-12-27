@@ -13,13 +13,16 @@ The checks (numbered; 3, 4 and 6 are not used here):
    and every Polish one its English twin: the files of ``docs/<language>/`` outside
    ``development/`` pair by their path, and ``README.md`` with ``README.pl.md``;
 5. no current document says "before the first release" or "not released", nor the Polish for
-   each.
+   each;
+7. the plugin's old name (before its rename) does not come back in any tracked file, not a
+   document only, nor in a file's name: here, so that a change of documents alone is checked too.
 """
 
 from __future__ import annotations
 
 import posixpath
 import re
+import shutil
 import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -1526,3 +1529,240 @@ def test_the_current_documents_are_the_docs_of_each_language_outside_development
 
 def test_a_finding_prints_its_file_and_line() -> None:
     assert str(Finding("a/b.md", 12, "something")) == "a/b.md:12: something"
+
+
+# --- the old name does not come back ----------------------------------------------------------
+#
+# The plugin was renamed (2026-12-27). Its old name lives on only where history or the way from
+# the first beta needs it. The patterns are built from pieces, so that this file does not match
+# itself and needs no exception of its own.
+
+_OLD = "fi" + "ne"
+_ABBREVIATION = "f" + "gd"
+OLD_IDENTIFIER = re.compile(
+    "|".join([_OLD + "_grained", _OLD + "grained", _OLD + "-grained-demand"]), re.IGNORECASE
+)
+"""The old name in its identifier forms: ``<old>_grained``, ``<old>grained`` (also CamelCase),
+and the address ``<old>-grained-demand``."""
+OLD_ABBREVIATION = re.compile(_ABBREVIATION, re.IGNORECASE)
+"""The old abbreviation, in any case, as a part of any word."""
+OLD_DISPLAY_NAME = re.compile(
+    f"(?i:{_OLD}[- ]grained demand)|{_OLD.capitalize()}[- ]Grained",
+)
+"""The old display name, as the first beta showed it: whole in any case, or its title-case first
+half, which is what is left where a line, a picture's text or a list breaks the name in two."""
+
+PLANS_FOLDER = PLANS + "/"
+GUIDES = frozenset({"docs/en/user-guide/user-guide.md", "docs/pl/user-guide/user-guide.md"})
+BOARDS = frozenset({"docs/en/development/plan.md", "docs/pl/development/plan.md"})
+LOCK = "frontend/package-lock.json"
+CHANGELOG = "CHANGELOG.md"
+
+
+def _history_or_guide(relative: str) -> bool:
+    return relative.startswith(PLANS_FOLDER) or relative in GUIDES
+
+
+def _history_guide_or_lock(relative: str) -> bool:
+    return _history_or_guide(relative) or relative == LOCK
+
+
+def _history_guide_board_or_changelog(relative: str) -> bool:
+    return _history_or_guide(relative) or relative in BOARDS or relative == CHANGELOG
+
+
+OLD_NAME_RULES: tuple[tuple[str, re.Pattern[str], Callable[[str], bool]], ...] = (
+    ("the old abbreviation", OLD_ABBREVIATION, _history_guide_or_lock),
+    ("the old identifier", OLD_IDENTIFIER, _history_or_guide),
+    ("the old display name", OLD_DISPLAY_NAME, _history_guide_board_or_changelog),
+)
+"""Each rule: what it names, its pattern, and where the old name may stay (the plans are frozen
+history; the guide's part for those who have the first beta; the board's and the changelog's
+rows on it; the lock file's hashes may hold the abbreviation by chance)."""
+
+
+def tracked_files(root: Path) -> list[str]:
+    """The files git tracks under ``root``, as ``/``-separated paths from it."""
+    done = subprocess.run(
+        ["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True, timeout=60
+    )
+    return [name for name in done.stdout.decode("utf-8").split("\0") if name]
+
+
+def old_name_in_text(relative: str, text: str) -> list[str]:
+    """Where ``text`` of the file ``relative`` names the old plugin, as ``file:line: …``."""
+    found: list[str] = []
+    for label, pattern, allowed in OLD_NAME_RULES:
+        if allowed(relative):
+            continue
+        for number, line in enumerate(text.splitlines(), start=1):
+            found.extend(
+                f"{relative}:{number}: {label}: {hit.group(0)}" for hit in pattern.finditer(line)
+            )
+    return found
+
+
+def old_name_in_path(relative: str) -> list[str]:
+    """Where the path itself (a file or a folder name) names the old plugin."""
+    return [
+        f"{relative}: {label} in the path: {hit.group(0)}"
+        for label, pattern, allowed in OLD_NAME_RULES
+        if not allowed(relative)
+        for hit in pattern.finditer(relative)
+    ]
+
+
+def old_name_in_files(root: Path) -> list[str]:
+    """Every place in the tracked files of ``root``: names and text, binary files skipped."""
+    found: list[str] = []
+    for relative in tracked_files(root):
+        found.extend(old_name_in_path(relative))
+        path = root / relative
+        if path.is_symlink() or not path.is_file():
+            continue
+        data = path.read_bytes()
+        if b"\0" in data:
+            continue
+        found.extend(old_name_in_text(relative, data.decode("utf-8", errors="replace")))
+    return found
+
+
+needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="git is not installed")
+
+
+@needs_git
+def test_the_old_name_does_not_come_back() -> None:
+    """The tracked files, and their names, carry the plugin's new name; the old one stays only in
+    the frozen plans, the changelog, the guide's part for the first beta and the board's row."""
+    assert old_name_in_files(REPO) == []
+
+
+OLD_FORMS = [
+    _OLD + "_grained_demand",
+    "vtherm_" + _OLD + "_grained_demand",
+    "vtherm-" + _OLD + "-grained-demand",
+    "Vtherm" + _OLD.capitalize() + "Grained",
+    _OLD.capitalize() + "GrainedDemandConfigFlow",
+    _ABBREVIATION.capitalize() + "Runtime",
+    "needless_" + _ABBREVIATION + "_s",
+    _ABBREVIATION.upper(),
+]
+
+
+@pytest.mark.parametrize("form", OLD_FORMS)
+def test_an_old_identifier_is_found_with_its_line(form: str) -> None:
+    """Negative: each form of the old name is found, in any case, on its own line."""
+    [hit] = old_name_in_text("custom_components/x.py", f"ok\nok\nx = {form}\n")
+    assert hit.startswith("custom_components/x.py:3: ")
+
+
+def test_the_old_display_name_is_found_in_the_readme() -> None:
+    name = _OLD.capitalize() + "-Grained Demand"
+    assert old_name_in_text("README.md", f"# VTherm {name}\n") == [
+        f"README.md:1: the old display name: {name}"
+    ]
+
+
+def test_the_old_display_name_broken_over_two_lines_is_found() -> None:
+    """Negative: a name wrapped (or split in a picture's text) leaves its title-case half."""
+    text = "A plugin called VTherm " + _OLD.capitalize() + "-Grained\nDemand, once.\n"
+    assert old_name_in_text("docs/en/index.md", text) == [
+        f"docs/en/index.md:1: the old display name: {_OLD.capitalize()}-Grained"
+    ]
+    assert old_name_in_text("docs/en/index.md", "fine-grained control of the heat\n") == []
+
+
+@pytest.mark.parametrize("name", [_OLD.capitalize() + " Grained Demand", _OLD + "-grained demand"])
+def test_the_display_name_with_a_space_or_in_lower_case_is_found(name: str) -> None:
+    assert len(old_name_in_text("docs/en/index.md", f"see {name}.\n")) == 1
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        PLANS_FOLDER + "plan-0.1.md",
+        PLANS_FOLDER + "sub/plan-0.2.md",
+        "docs/en/user-guide/user-guide.md",
+        "docs/pl/user-guide/user-guide.md",
+    ],
+)
+def test_history_and_the_guide_may_keep_every_old_form(relative: str) -> None:
+    """The exceptions let through: the frozen plans and the guide's part for the first beta."""
+    text = "\n".join([*OLD_FORMS, "VTherm " + _OLD.capitalize() + "-Grained Demand"])
+    assert old_name_in_text(relative, text) == []
+
+
+@pytest.mark.parametrize("relative", [CHANGELOG, *sorted(BOARDS)])
+def test_the_changelog_and_the_board_may_keep_the_display_name_only(relative: str) -> None:
+    """The display name passes there; the identifiers and the abbreviation do not."""
+    assert old_name_in_text(relative, _OLD.capitalize() + "-Grained Demand\n") == []
+    assert len(old_name_in_text(relative, _ABBREVIATION + "\n")) == 1
+    assert len(old_name_in_text(relative, _OLD + "_grained\n")) == 1
+
+
+def test_the_lock_file_may_keep_the_abbreviation_only() -> None:
+    """Hashes hold three letters by chance; an identifier there is still the old name."""
+    assert old_name_in_text(LOCK, "sha512-a" + _ABBREVIATION.upper() + "z\n") == []
+    assert len(old_name_in_text(LOCK, _OLD + "-grained-demand\n")) == 1
+    assert len(old_name_in_text("frontend/package.json", _ABBREVIATION + "\n")) == 1
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [
+        "custom_components/vtherm_" + _OLD + "_grained_demand/const.py",
+        "frontend/src/vtherm-" + _OLD + "-grained-demand-cards.ts",
+        "docs/images/" + _ABBREVIATION + "-overview.svg",
+        "scripts/" + _OLD.capitalize() + "Grained.py",
+    ],
+)
+def test_an_old_name_in_a_file_or_folder_name_is_found(relative: str) -> None:
+    """Negative: the check reads the names of files and folders too."""
+    [hit] = old_name_in_path(relative)
+    assert hit.startswith(f"{relative}: ")
+    assert "in the path" in hit
+
+
+def test_the_exceptions_hold_for_names_too() -> None:
+    assert old_name_in_path(PLANS_FOLDER + "plan-" + _ABBREVIATION + "-x.md") == []
+    assert old_name_in_path(PLANS_FOLDER + "vtherm-" + _OLD + "-grained-demand/notes.md") == []
+    assert old_name_in_path("docs/en/user-guide/user-guide.md") == []
+    assert old_name_in_path("custom_components/vtherm_zone_boiler_demand/const.py") == []
+
+
+def test_the_new_name_is_not_taken_for_the_old_one() -> None:
+    text = "Zone Boiler Demand for Versatile Thermostat\nvtherm_zone_boiler_demand\nZbdRuntime\n"
+    assert old_name_in_text("README.md", text) == []
+    assert old_name_in_text("custom_components/vtherm_zone_boiler_demand/x.py", text) == []
+
+
+@needs_git
+def test_the_check_reads_tracked_text_and_skips_binary_and_untracked_files(tmp_path: Path) -> None:
+    """Negative, end to end on a repository of its own: a planted old name is found in text and in
+    a path; a binary file, an untracked file and the exceptions are let through."""
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=tmp_path, capture_output=True, check=True, timeout=60)
+
+    git("init", "-q")
+    files = {
+        "a.py": f"x = 1\n# the {_ABBREVIATION} way\n",
+        "docs/note.md": "clean\n",
+        f"docs/{_ABBREVIATION}-notes.md": "clean\n",
+        PLANS_FOLDER + "plan.md": f"{_ABBREVIATION}\n",
+        CHANGELOG: _OLD.capitalize() + "-Grained Demand\n",
+    }
+    for relative, text in files.items():
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+    (tmp_path / "picture.png").write_bytes(b"\0" + _ABBREVIATION.encode())
+    (tmp_path / "untracked.txt").write_text(_ABBREVIATION, encoding="utf-8")
+    git("add", *files, "picture.png")
+    assert sorted(tracked_files(tmp_path)) == sorted([*files, "picture.png"])
+    assert sorted(old_name_in_files(tmp_path)) == sorted(
+        [
+            f"a.py:2: the old abbreviation: {_ABBREVIATION}",
+            f"docs/{_ABBREVIATION}-notes.md: the old abbreviation in the path: {_ABBREVIATION}",
+        ]
+    )
