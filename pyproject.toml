@@ -1,4 +1,4 @@
-# Tooling for the Zone Boiler Demand for Versatile Thermostat plugin. The plugin itself ships as
+# Tooling for the plugin Zone Boiler Demand for Versatile Thermostat. The plugin itself ships as
 # custom_components/vtherm_zone_boiler_demand (HACS); this file is not a package build.
 
 [dependency-groups]

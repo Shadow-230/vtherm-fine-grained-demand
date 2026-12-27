@@ -1,5 +1,5 @@
-"""Draw the Zone Boiler Demand for Versatile Thermostat mark: the icons and logos of the integration's ``brand/``
-folder, the icon's SVG, the README banners and a preview sheet.
+"""Draw the mark of Zone Boiler Demand for Versatile Thermostat: the icons and logos of the
+integration's ``brand/`` folder, the icon's SVG, the README banners and a preview sheet.
 
 The mark: a white house on a dark blue rounded square, four rooms, one red, one orange, two grey
 blue: some rooms need heat, others do not. The owner chose it on 2026-12-26. It is the same on the
@@ -121,7 +121,7 @@ def logo(theme_name: str, height: int, tagline: bool = False) -> Image.Image:
     scale = height * SS / mh
     font = ImageFont.truetype(FONT, round(height * SS * 0.30))
     small = ImageFont.truetype(FONT.replace("-Bold", ""), round(height * SS * 0.115))
-    a, b = "Fine-Grained ", "Demand"
+    a, b = "Zone Boiler ", "Demand"
     probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     wa = probe.textlength(a, font=font)
     wb = probe.textlength(b, font=font)

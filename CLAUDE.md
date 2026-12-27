@@ -46,6 +46,14 @@ Each topic lives only in its file; do not copy it here.
   running, what is needed from the owner. Also while the owner is away, and without being asked. Small
   steps are not reported; stages finished at the same time go into one status.
 
+### The name
+
+- The plugin is **Zone Boiler Demand for Versatile Thermostat**, "Zone Boiler Demand" in running text,
+  ZBD for short (the owner, 2026-12-27): domain `vtherm_zone_boiler_demand`, repository
+  `vtherm-zone-boiler-demand`. Until the first beta it had another name; that one stays only in the
+  history (the frozen plans, the published first beta) and where a user of that beta needs it
+  (`tests/test_layout.py` checks it).
+
 ### What we build
 
 - A universal plugin: never installation-specific data (entity ids, device names, the owner's
@@ -215,7 +223,8 @@ The preparation in a pull request to `qas`; `qas → main` on the owner's word; 
 makes the tag on `main` through `gh api …/git/refs` (never by GitHub's "Draft a new release" with a
 new tag); the workflow **Release** checks the tag (`scripts/release.py`) and drafts the release
 with the changelog's section and the zip; the owner publishes. Versions `X.Y.Z`, `-beta.N`,
-`-rc.N`; title "Zone Boiler Demand for Versatile Thermostat v<version>". Details: `CONTRIBUTING.md`.
+`-rc.N`; title "Zone Boiler Demand for Versatile Thermostat v<version>". Details:
+`CONTRIBUTING.md`.
 
 - **The notes** are the changelog's `[Unreleased]`, in the order **Changed**, **Fixed**,
   **Diagnostics** (only those that apply). Each item: what it does now, with its numbers and
