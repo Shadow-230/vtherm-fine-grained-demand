@@ -245,8 +245,28 @@ strefy w VT, bo każda faza „włączony” trwa wtedy dłużej. Dla szybkiego 
 krótszy czas. Przy zerze strefa liczy się od razu, gdy jej zawór się otworzy albo przekaźnik włączy,
 i przestaje od razu, gdy się zamknie.
 
-**Strefy z przekaźnikiem: ustaw w VT cykl co najmniej 30 minut.** Przekaźnik włącza się i wyłącza w
-każdym cyklu, a domyślny cykl VT to 5 minut. To krótko dla siłowników termicznych i dla kotła:
+**Jaki cykl ustawić w VT.** Każdy termostat VT ma własny cykl, domyślnie 5 minut:
+
+| Ogrzewanie w strefie | Cykl w VT | Dlaczego |
+|---|---|---|
+| Podłogówka lub inne wolne ogrzewanie na przekaźniku | 30 minut | Tak VT radzi przy kotle. Przerwy są długie, ale wolne ogrzewanie je wyrównuje |
+| Grzejniki na przekaźniku lub siłownikach termicznych | 30 minut | Zawór zdąży się w każdym cyklu otworzyć |
+| Grzejniki z głowicą, która otwiera się płynnie | 5 minut, domyślnie | Nie ma przekaźnika ani przerw |
+
+Przy przekaźniku unikaj cyklu około 10 minut: w symulatorze kocioł ruszał wtedy najczęściej.
+
+Ta rada pochodzi z dokumentacji VT i z symulatora, a nie z pomiarów w prawdziwym domu. W symulatorze, w
+mróz, z Auto TPI:
+
+- **Grzejnikom na przekaźniku** brakowało 0,3 °C lub więcej przez 3 % dnia przy 30 minutach i przez 9 %
+  przy 5.
+- **Podłogówka na przekaźniku** była przy 30 minutach chłodniejsza: za zimno przez około 15 % dnia, a przy 5
+  minutach przez około 8 %. W łagodną pogodę nie było różnicy. Jeśli podłogówka jest w mróz za chłodna,
+  spróbuj krótszego cyklu.
+- **Przy 60 minutach** w obu przypadkach było za zimno przez około 20 % dnia. Dokumentacja VT podaje dla
+  kotła od 30 do 60 minut; zacznij od 30.
+
+**Dlaczego 5 minut to krótko dla przekaźnika.** Przekaźnik włącza się i wyłącza w każdym cyklu:
 
 - **Żeby strefa zaczęła się liczyć,** przekaźnik musi być włączony przez cały „Czas na otwarcie zaworu”.
   Przy 3 minutach z 5-minutowego cyklu potrzeba do tego zapotrzebowania około 60 % lub więcej. Strefa,
@@ -264,10 +284,10 @@ każdym cyklu, a domyślny cykl VT to 5 minut. To krótko dla siłowników termi
 Ceną jest to, że kocioł może chwilę grzać, gdy zawory się zamykają. Przekaźnik, z którym VT stracił
 łączność, jest odczytywany jako wyłączony, więc jego strefa też może liczyć się jeszcze do 3 minut.
 
-Dla ogrzewania gazowego lub olejowego poradnik VT zaleca cykl 30–60 minut. Strefa reaguje wtedy wolniej.
+Przy dłuższym cyklu strefa reaguje wolniej.
 Żeby naprawa zniknęła, strefa musi się liczyć przez tyle, ile wynosi czas na otwarcie zaworu, czyli
 mniej więcej do dwukrotności tego czasu od włączenia przekaźnika. Strefa, która potrzebuje mało ciepła,
-może wymagać dłuższego z tych cykli.
+może wymagać cyklu dłuższego niż 30 minut.
 
 **Dwa opóźnienia się sumują.** VT ma własne opóźnienie przed startem kotła (opóźnienie aktywacji w
 konfiguracji centralnej). Dochodzi ono do czasu wtyczki, a faza „włączony” musi przetrwać oba razem.
