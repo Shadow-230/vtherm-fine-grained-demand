@@ -110,9 +110,9 @@ kotle**, więc najpierw sprawdź progi VT: to one są rezerwą.
 
 ### 2.1 Przejście z pierwszej bety
 
-W pierwszej becie wtyczka nazywała się „VTherm Fine-Grained Demand”. Home Assistant bierze nową
-nazwę za nową integrację, więc nie aktualizuje pierwszej bety: Marketplace podaje, że trzeba ją
-odinstalować i zainstalować ponownie.
+W pierwszej becie wtyczka nazywała się „VTherm Fine-Grained Demand”. Dla Home Assistanta wtyczka pod
+nową nazwą to nowa integracja, więc pierwszej bety nie da się zaktualizować: odinstaluj ją i
+zainstaluj wtyczkę od nowa.
 
 1. Zapisz swoje ustawienia. Nie przechodzą same.
 2. Sprawdź, czy przynajmniej jeden własny próg VT jest włączony: to progi decydują, dopóki nowa
@@ -122,11 +122,15 @@ odinstalować i zainstalować ponownie.
 4. Zainstaluj wtyczkę pod nową nazwą jak wyżej, uruchom ponownie i przejdź
    [szybki start](#3-szybki-start).
 
-Encje mają nowe identyfikatory: `sensor.vtherm_fine_grained_demand_…` to teraz
-`sensor.zone_boiler_demand_…`. Zmień je w automatyzacjach. Karty dodaj od nowa: typy
-`custom:vtherm-fine-grained-demand-…` już nie działają. Regulator, który czyta „Brak ciepła z
-kotła” (na przykład SmartPI), potrzebuje nowego czujnika. Historia starych encji nie przechodzi na
-nowe.
+Potem zmień to, co korzystało ze starej wtyczki:
+
+- **Identyfikatory encji** w automatyzacjach, skryptach, szablonach i na pulpitach:
+  `sensor.vtherm_fine_grained_demand_…` to teraz `sensor.zone_boiler_demand_…`. Historia starych
+  encji nie przechodzi na nowe.
+- **„Brak ciepła z kotła”:** tam, gdzie czyta go regulator, na przykład SmartPI, wybierz nowy czujnik
+  ([9.1](#91-brak-ciepła-z-kotła-i-smartpi)).
+- **Karty i kafelki:** odśwież stronę w przeglądarce i dodaj je od nowa. Typy
+  `custom:vtherm-fine-grained-demand-…` już nie działają.
 
 <a id="quick-start"></a>
 
