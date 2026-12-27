@@ -22,6 +22,7 @@ Status: aktualny.
 | 0.1 | DOC-2 | Specyfikacja: zakres, literatura, kody odnośników używane w kodzie | — |
 | Po pierwszej becie | — | Strefa na przekaźniku z cyklem około 10 minut: w symulatorze kocioł rusza zbyt często | — |
 | Później | — | Progi, które same się dostrajają, domyślnie wyłączone; zgłoszenie, gdy wezwanie kotła zmienia się zbyt często | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), Later |
+| Później | — | Pomysł: gdy decyduje wtyczka, Versatile Thermostat pomija własne opóźnienie załączenia kotła, tak jak już pomija progi; gdy wtyczka nie decyduje, opóźnienie działa jak dotąd. Wymaga to zmiany w Versatile Thermostat. Naprawa o dwóch opóźnieniach zostaje wtedy tylko dla starszych wersji | — |
 
 ## Zrobione
 
