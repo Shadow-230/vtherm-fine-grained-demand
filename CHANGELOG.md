@@ -11,13 +11,10 @@ but has not run for long yet.
 
 ### A new name
 
-The plugin was called "VTherm Fine-Grained Demand" in the first beta. Home Assistant sees the new
-name as a new integration, so the first beta is not updated. If you have it: note its settings, delete
-its entry under Settings → Devices & services, uninstall it in the Marketplace, restart, install the
-plugin under the new name and set it up again. Entities, cards and the tab have new ids: change them in
-your automations and dashboards. The old history stays with the old entities. In between, VT's own
-thresholds decide. Steps: the guide, [Coming from the first
-beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#from-the-first-beta).
+The first beta was called "VTherm Fine-Grained Demand". Home Assistant takes the new name for a new
+integration and does not update the old one: remove the first beta, install the plugin and set it up
+again. Check VT's thresholds first: they decide in between. The entities and the cards have new ids. The
+steps are in the guide, section [2.1](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#from-the-first-beta).
 
 ### What it is
 
