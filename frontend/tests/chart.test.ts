@@ -2,7 +2,7 @@
 // The chart of the tab as an element (plan J §D.4): what it draws for a record, what a
 // reader who cannot see it is told, how the keyboard and a tap put a cursor on a moment, and that a
 // zone's name is only ever text. Also the two step lines it draws with (`stepPath`, `stepArea`).
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHART_TAG, HistoryChart, defineChart, stepArea, stepPath } from "../src/chart";
 import { clockText, dayClockText, historyOf, modelOf, readoutAt, readoutText, type HistoryView, type VotesSpan } from "../src/history";
 import { translations } from "../src/texts";
@@ -18,6 +18,11 @@ beforeAll(() => {
 });
 
 const mounted: HTMLElement[] = [];
+
+// The page's "today" is the sample record's day, whatever day the tests run on.
+beforeEach(() => {
+  clockAt(NOW);
+});
 
 afterEach(() => {
   for (const element of mounted.splice(0)) element.remove();
@@ -1086,5 +1091,13 @@ describe("the hours on show", () => {
     await press(chart, "Home");
     const at = dayClockText(START, NOW, "en");
     expect(states()[2]).toMatch(new RegExp(`^${at}: `));
+  });
+
+  it("each row names the day too once the record's end is not today", async () => {
+    clockAt(NOW + 86_400);
+    const chart = await chartOf(viewOf());
+    expect(all(chart, ".row-state").map(words)).toEqual(
+      ["has a vote", "asks, does not count", "the plugin calls the boiler"].map((state) => `Sat ${clockText(NOW, "en")}: ${state}`),
+    );
   });
 });
