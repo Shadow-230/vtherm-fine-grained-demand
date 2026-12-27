@@ -23,11 +23,11 @@ import { houseCard, zoneCard } from "./wording";
 export { REPAIRS_PATH, STYLES, line };
 
 /** The elements' tag names; the dashboard's definition names them (`dashboard.ts`). */
-export const HOUSE_TAG = "vtherm-fine-grained-demand-house";
-export const ZONE_TAG = "vtherm-fine-grained-demand-zone";
+export const HOUSE_TAG = "vtherm-zone-boiler-demand-house";
+export const ZONE_TAG = "vtherm-zone-boiler-demand-zone";
 
 /** The page "Overview" of the plugin's own tab (`tab.ts`), at the dashboard's route for a tab's page. */
-export const OVERVIEW_PATH = "/vtherm/vtherm_fine_grained_demand.tab/vtherm_fine_grained_demand.tab.overview";
+export const OVERVIEW_PATH = "/vtherm/vtherm_zone_boiler_demand.tab/vtherm_zone_boiler_demand.tab.overview";
 
 const HOUSE_STYLES = [
   STYLES,
@@ -160,13 +160,13 @@ export class HouseWidget extends LitElement {
         : html`<div><h4>${t("dashboard.overview.votes")}</h4>${gaugeDrawing(gauge, false)}</div>`}
       ${stored.kind !== "view"
         ? nothing
-        : html`<vtherm-fine-grained-demand-chart
+        : html`<vtherm-zone-boiler-demand-chart
             .compact=${true}
             .history=${stored.view}
             .language=${language}
             .narrow=${this.narrow}
             .failed=${stored.failed || this.history.old}
-          ></vtherm-fine-grained-demand-chart>`}
+          ></vtherm-zone-boiler-demand-chart>`}
     </div>`;
   }
 

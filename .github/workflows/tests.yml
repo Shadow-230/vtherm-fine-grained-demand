@@ -329,7 +329,7 @@ jobs:
       - name: The committed module is the one its source builds
         if: needs.select.outputs.marker_ok != 'true'
         run: |
-          changed="$(git status --porcelain -- ../custom_components/vtherm_fine_grained_demand/frontend)"
+          changed="$(git status --porcelain -- ../custom_components/vtherm_zone_boiler_demand/frontend)"
           if [ -n "$changed" ]; then
             echo "$changed"
             echo "Build the module (npm run build in frontend/) and commit its files." >&2
@@ -513,7 +513,7 @@ jobs:
           python - <<'PY'
           import json, sys
           files = json.load(open(".tmp/coverage-report.json", encoding="utf-8"))["files"]
-          package = "custom_components/vtherm_fine_grained_demand/"
+          package = "custom_components/vtherm_zone_boiler_demand/"
           floors = {package + "config_flow.py": 100.0}
           low = [
               f"{name}: {data['summary']['percent_covered']:.2f} % < {floors.get(name, 95.0):.0f} %"

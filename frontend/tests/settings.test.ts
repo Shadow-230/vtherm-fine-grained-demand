@@ -2538,10 +2538,10 @@ describe("the page's source knows no setting of the plugin's", () => {
 
   /** The keys of the plugin's settings, read from the plugin's own definition. */
   function keys(): string[] {
-    const options = readFileSync(join(ROOT, "custom_components/vtherm_fine_grained_demand/options.py"), "utf8");
+    const options = readFileSync(join(ROOT, "custom_components/vtherm_zone_boiler_demand/options.py"), "utf8");
     const found = [...options.matchAll(/OptionField\(\s*"([a-z][a-z0-9_]*)"/g)].map((one) => one[1] as string);
-    const params = existsSync(join(ROOT, "custom_components/vtherm_fine_grained_demand/core/params.py"))
-      ? [...readFileSync(join(ROOT, "custom_components/vtherm_fine_grained_demand/core/params.py"), "utf8").matchAll(/^    ([a-z][a-z0-9_]*): (?:float|bool|int)\b/gm)].map((one) => one[1] as string)
+    const params = existsSync(join(ROOT, "custom_components/vtherm_zone_boiler_demand/core/params.py"))
+      ? [...readFileSync(join(ROOT, "custom_components/vtherm_zone_boiler_demand/core/params.py"), "utf8").matchAll(/^    ([a-z][a-z0-9_]*): (?:float|bool|int)\b/gm)].map((one) => one[1] as string)
       : [];
     return [...new Set([...found, ...params, "alone"])];
   }
@@ -2559,13 +2559,13 @@ describe("the page's source knows no setting of the plugin's", () => {
   });
 
   it("the commands' vocabulary is the one the plugin's commands use", () => {
-    const api = readFileSync(join(ROOT, "custom_components/vtherm_fine_grained_demand/settings_api.py"), "utf8");
-    const options = readFileSync(join(ROOT, "custom_components/vtherm_fine_grained_demand/options.py"), "utf8");
+    const api = readFileSync(join(ROOT, "custom_components/vtherm_zone_boiler_demand/settings_api.py"), "utf8");
+    const options = readFileSync(join(ROOT, "custom_components/vtherm_zone_boiler_demand/options.py"), "utf8");
     const [domain, command] = COMMAND.split("/");
     expect(SAVE_COMMAND).toBe(`${domain}/${command}/save`);
     expect(api).toContain(`COMMAND: Final = f"{DOMAIN}/${command}"`);
     expect(api).toContain(`SAVE_COMMAND: Final = f"{DOMAIN}/${command}/save"`);
-    expect(readFileSync(join(ROOT, "custom_components/vtherm_fine_grained_demand/const.py"), "utf8")).toContain(`DOMAIN: Final = "${domain}"`);
+    expect(readFileSync(join(ROOT, "custom_components/vtherm_zone_boiler_demand/const.py"), "utf8")).toContain(`DOMAIN: Final = "${domain}"`);
     expect(options).toMatch(new RegExp(`^LEVEL: Final = "${LEVEL_KEY}"`, "m"));
     expect(options).toMatch(new RegExp(`^RESTORE: Final = "${RESTORE_KEY}"`, "m"));
     expect(options).toContain(`LEVEL_SIMPLE: Final = "${SIMPLE}"`);

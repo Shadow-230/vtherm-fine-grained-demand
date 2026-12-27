@@ -1,15 +1,15 @@
 [English version](../../en/user-guide/user-guide.md)
 
-# VTherm Fine-Grained Demand — przewodnik użytkownika
+# Zone Boiler Demand for Versatile Thermostat — przewodnik użytkownika
 
 Status: aktualny.
 
 > **Po skonfigurowaniu wtyczka decyduje o kotle, a polecenia wysyła Versatile Thermostat.** Czego
 > potrzebuje, mówią [wymagania](#1-wymagania).
 
-VTherm Fine-Grained Demand to wtyczka (nie jest częścią VT ani dziełem jego autorów) do
-[Versatile Thermostat][vt] (VT), integracji Home Assistanta, która prowadzi pomieszczenia domu.
-Obserwuje dom strefa po strefie i decyduje, kiedy kocioł ma grzać. Nie steruje pomieszczeniami,
+Zone Boiler Demand for Versatile Thermostat to wtyczka do [Versatile Thermostat][vt] (VT),
+integracji Home Assistanta, która prowadzi pomieszczenia domu. Nie jest częścią VT ani dziełem jego
+autorów. Obserwuje dom strefa po strefie i decyduje, kiedy kocioł ma grzać. Nie steruje pomieszczeniami,
 zaworami ani wodą w kotle.
 
 Ten przewodnik to pełna instrukcja używania wtyczki. Nazwy w cudzysłowie to dokładnie to, co Home
@@ -79,8 +79,8 @@ Jeśli czegoś brakuje, wtyczka mówi o tym w menu ustawień i w Naprawach Home 
 ## 2. Instalacja
 
 Wtyczkę instaluje się z jej wydań, wymienionych na
-[stronie wydań](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases). Wtyczka potrzebuje Home Assistant 2026.11.0 lub
-nowszego oraz Versatile Thermostat ze skonfigurowanym kotłem centralnym.
+[stronie wydań](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases). Wtyczka potrzebuje
+Home Assistant 2026.11.0 lub nowszego oraz VT ze skonfigurowanym kotłem centralnym.
 
 Wybierz wydanie, a nie gałąź `main`. Gałąź nie ma pliku zip.
 
@@ -90,20 +90,48 @@ interfejsie mogą brzmieć inaczej.
 **Przez Marketplace**
 
 1. Settings → **Marketplace** → **Add from link** (w prawym górnym rogu), wpisz
-   `Shadow-230/vtherm-fine-grained-demand` i wybierz **Add**. Repozytorium dodane z linku wymaga
+   `Shadow-230/vtherm-zone-boiler-demand` i wybierz **Add**. Repozytorium dodane z linku wymaga
    połączenia z GitHubem; Home Assistant poprosi o nie za pierwszym razem.
-2. Otwórz **VTherm Fine-Grained Demand** i zainstaluj: proponuje najnowsze wydanie. Bety i kandydatów
-   do wydania proponuje dopiero, gdy wybierzesz **Include pre-releases** w menu na stronie wtyczki.
-   Dopóki wydana jest tylko beta, zrób to najpierw: bez tego instalacja kończy się błędem.
+2. Otwórz **Zone Boiler Demand for Versatile Thermostat** i zainstaluj: proponuje najnowsze
+   wydanie. Bety i kandydatów do wydania proponuje dopiero, gdy wybierzesz **Include pre-releases**
+   w menu na stronie wtyczki. Dopóki wydana jest tylko beta, zrób to najpierw: bez tego instalacja
+   kończy się błędem.
 3. Uruchom ponownie Home Assistant.
 
-**Ręcznie:** pobierz z wydania plik `vtherm_fine_grained_demand.zip`. Rozpakuj go do
-`custom_components/vtherm_fine_grained_demand/` w folderze konfiguracji Home Assistanta, potem
+**Ręcznie:** pobierz z wydania plik `vtherm_zone_boiler_demand.zip`. Rozpakuj go do
+`custom_components/vtherm_zone_boiler_demand/` w folderze konfiguracji Home Assistanta, potem
 uruchom Home Assistant ponownie. Aktualizacje są wtedy po Twojej stronie.
 
 Może istnieć tylko jeden wpis wtyczki: obsługuje cały dom. Po ponownym uruchomieniu przejdź przez
 [szybki start](#3-szybki-start). **Gdy wybierzesz „Utwórz”, wtyczka od razu zacznie decydować o
 kotle**, więc najpierw sprawdź progi VT: to one są rezerwą.
+
+<a id="from-the-first-beta"></a>
+
+### 2.1 Przejście z pierwszej bety
+
+W pierwszej becie wtyczka nazywała się „VTherm Fine-Grained Demand”. Dla Home Assistanta wtyczka pod
+nową nazwą to nowa integracja, więc pierwszej bety nie da się zaktualizować: odinstaluj ją i
+zainstaluj wtyczkę od nowa.
+
+1. Zapisz swoje ustawienia. Nie przechodzą same.
+2. Sprawdź, czy przynajmniej jeden własny próg VT jest włączony: to progi decydują, dopóki nowa
+   wtyczka nie jest skonfigurowana. Potem usuń wpis „VTherm Fine-Grained Demand” w Ustawienia →
+   Urządzenia i usługi.
+3. Odinstaluj ją w Marketplace. Jeśli folder `custom_components/vtherm_fine_grained_demand/` nadal
+   istnieje, usuń go. Uruchom ponownie Home Assistant.
+4. Zainstaluj wtyczkę pod nową nazwą jak wyżej, uruchom ponownie i przejdź
+   [szybki start](#3-szybki-start).
+
+Potem zmień to, co korzystało ze starej wtyczki:
+
+- **Identyfikatory encji** w automatyzacjach, skryptach, szablonach i na pulpitach:
+  `sensor.vtherm_fine_grained_demand_…` to teraz `sensor.zone_boiler_demand_…`. Historia starych
+  encji nie przechodzi na nowe.
+- **„Brak ciepła z kotła”:** tam, gdzie czyta go regulator, na przykład SmartPI, wybierz nowy czujnik
+  ([9.1](#91-brak-ciepła-z-kotła-i-smartpi)).
+- **Karty i kafelki:** odśwież stronę w przeglądarce i dodaj je od nowa. Typy
+  `custom:vtherm-fine-grained-demand-…` już nie działają.
 
 <a id="quick-start"></a>
 
@@ -112,8 +140,9 @@ kotle**, więc najpierw sprawdź progi VT: to one są rezerwą.
 1. **Przygotuj VT.** Ustaw kocioł centralny z jego dwoma poleceniami, zaznacz go w każdym
    termostacie, który grzeje z kotła, i zostaw włączony przynajmniej jeden z progów
    ([Wymagania](#1-wymagania)).
-2. **Dodaj wtyczkę.** Ustawienia → Urządzenia i usługi → Dodaj integrację → **VTherm Fine-Grained
-   Demand**. Pierwszy formularz to „Ogólne”: poziom szczegółowości. Na początek wystarczy „Prosty”.
+2. **Dodaj wtyczkę.** Ustawienia → Urządzenia i usługi → Dodaj integrację →
+   **Zone Boiler Demand for Versatile Thermostat**. Pierwszy formularz to „Ogólne”: poziom
+   szczegółowości. Na początek wystarczy „Prosty”.
 3. **Przejdź przez menu.** Na górze menu wymienia, co wtyczka znajduje w VT. Potwierdź „Kiedy
    grzać”; każda wartość jest domyślnie ostrożna. Dopóki nie potwierdzisz wszystkich części, ostatni
    wiersz to „Konfiguracja niekompletna”; potem zmienia się w „Utwórz”.
@@ -338,7 +367,7 @@ i strona „Podgląd” tylko pokazują; strona „Ustawienia” zmienia ustawie
 **Na każdym termostacie** jeden kafelek mówi, czy ta strefa prosi o ciepło i dlaczego: jak mocno grzeje,
 ile brakuje jej do nastawy i od jakiej wartości prosi.
 
-**Zakładka „Fine-Grained Demand”** ma dwie strony. „Podgląd” pokazuje:
+**Zakładka „Zone Boiler Demand”** ma dwie strony. „Podgląd” pokazuje:
 
 - **Teraz**: odpowiedź i jej powód.
 - **Głosy stref**: wskaźnik z miejscem, od którego rusza kocioł.
@@ -369,31 +398,31 @@ Dashboard. Tylko pokazują i widzi je każdy użytkownik.
 
 | Karta | Co pokazuje | Jej ustawienia |
 |---|---|---|
-| Fine-Grained Demand: kocioł | czy wtyczka prosi o ciepło i dlaczego, wskaźnik głosów, nazwy stref, które się liczą, otwarte naprawy wtyczki | tytuł |
-| Fine-Grained Demand: wykres | głosy, każda strefa i wezwanie kotła przez wtyczkę, jak na stronie „Podgląd” | tytuł; „Ile ostatnich godzin pokazać po otwarciu”: 1, 6 (domyślnie) lub 24 |
-| Fine-Grained Demand: strefy | czy każda strefa prosi i dlaczego, jej temperatura i nastawa | tytuł; „Ukryj wyłączone strefy”, domyślnie nie |
+| Zone Boiler Demand: kocioł | czy wtyczka prosi o ciepło i dlaczego, wskaźnik głosów, nazwy stref, które się liczą, otwarte naprawy wtyczki | tytuł |
+| Zone Boiler Demand: wykres | głosy, każda strefa i wezwanie kotła przez wtyczkę, jak na stronie „Podgląd” | tytuł; „Ile ostatnich godzin pokazać po otwarciu”: 1, 6 (domyślnie) lub 24 |
+| Zone Boiler Demand: strefy | czy każda strefa prosi i dlaczego, jej temperatura i nastawa | tytuł; „Ukryj wyłączone strefy”, domyślnie nie |
 
 **Jak dodać kartę:**
 
 1. Po instalacji lub aktualizacji wtyczki odśwież raz stronę w przeglądarce.
-2. Otwórz swój dashboard do edycji i dodaj kartę. Wyszukaj na liście „Fine-Grained Demand”.
+2. Otwórz swój dashboard do edycji i dodaj kartę. Wyszukaj na liście „Zone Boiler Demand”.
 3. Ustaw ją w edytorze wizualnym. Pusty tytuł znaczy zwykły tytuł karty. Na wykresie godziny i tak
    możesz zmienić w każdej chwili.
 
 W YAML ustawienia to `title`, `hours` i `hide_off`:
 
 ```yaml
-type: custom:vtherm-fine-grained-demand-chart-card
+type: custom:vtherm-zone-boiler-demand-chart-card
 title: Kocioł dzisiaj
 hours: 24
 ```
 
 ```yaml
-type: custom:vtherm-fine-grained-demand-zones-card
+type: custom:vtherm-zone-boiler-demand-zones-card
 hide_off: true
 ```
 
-Karta kotła to `custom:vtherm-fine-grained-demand-boiler-card`.
+Karta kotła to `custom:vtherm-zone-boiler-demand-boiler-card`.
 
 - Gdy ukrywasz wyłączone strefy, a wyłączone są wszystkie, karta pisze „Żadna strefa nie jest
   włączona”.
@@ -592,7 +621,7 @@ mają puste wszystkie atrybuty. Przełączniki pozostają dostępne.
 Poniższe identyfikatory to te, które Home Assistant wygenerowałby z polskich nazw dla wpisu
 wtyczki i strefy o nazwie „Salon”. Sprawdź identyfikatory w swoim Home Assistancie.
 
-**Wezwanie do grzania** (`binary_sensor.vtherm_fine_grained_demand_wezwanie_do_grzania`). Odpowiedź
+**Wezwanie do grzania** (`binary_sensor.zone_boiler_demand_wezwanie_do_grzania`). Odpowiedź
 wtyczki dla VT: „Grzać” albo „Nie grzać”. Pokazuje stan nieznany, gdy wtyczka nie ma odpowiedzi,
 której można zaufać, i wtedy decydują progi VT. To jest to, co VT dostaje, gdy pyta; nie sygnał dla
 Twoich automatyzacji, by według niego przełączały kocioł. Gdy „Sterowanie” mówi, że VT nie umie
@@ -617,7 +646,7 @@ dlaczego:
   „Strefy, których nie da się odczytać” i „Strefy brane pod uwagę”.
 
 **Zgodność z regułą Versatile Thermostat**
-(`sensor.vtherm_fine_grained_demand_zgodnosc_z_regula_versatile_thermostat`). Odpowiedź wtyczki
+(`sensor.zone_boiler_demand_zgodnosc_z_regula_versatile_thermostat`). Odpowiedź wtyczki
 obok tego, co mówią progi VT, porównywana tylko tam, gdzie VT pyta: „Zgodne”, „Reguła Versatile
 Thermostat mówi grzać, wtyczka nie”, „Wtyczka mówi grzać, reguła Versatile Thermostat nie” albo
 „Nie porównano”. Atrybut „Od” mówi, od kiedy.
@@ -641,7 +670,7 @@ czytać:
 - Restart Home Assistanta albo wtyczki zachowuje sumy. Awaria albo zanik prądu może skasować
   ostatnie 10 minut. Opóźnienie aktywacji VT nie jest liczone.
 
-**Jeden czujnik prośby na strefę** (`sensor.vtherm_fine_grained_demand_prosba_strefy_salon`), o
+**Jeden czujnik prośby na strefę** (`sensor.zone_boiler_demand_prosba_strefy_salon`), o
 nazwie „Prośba strefy Salon”. Jego stan to „Brak”, „Częściowa” (pół głosu), „Pełna” (cały głos) albo „Pominięta (strefa
 wyłączona lub otwarte okno)”. Jest nieznany, gdy strefy nie da się odczytać. Strefa dostaje swój
 czujnik prośby, gdy kocioł centralny VT zaczyna ją liczyć. Gdy VT przestaje ją liczyć, jej
@@ -656,11 +685,11 @@ ciepło niemal bez przerwy” i „Nigdy nie wezwie kotła”. Czujniki stref to
 Strefa przemianowana w VT zachowuje nazwę swojego czujnika, dopóki wtyczka się nie przeładuje;
 encję można też przemianować ręcznie.
 
-**Jeden przełącznik na strefę** (`switch.vtherm_fine_grained_demand_strefa_salon_moze_wzywac_kociol`),
+**Jeden przełącznik na strefę** (`switch.zone_boiler_demand_strefa_salon_moze_wzywac_kociol`),
 o nazwie „Strefa Salon może wzywać kocioł”. Opisuje go [4.2](#42-przełącznik-każdej-strefy). To encja
 konfiguracyjna, domyślnie włączona.
 
-**Brak ciepła z kotła** (`binary_sensor.vtherm_fine_grained_demand_brak_ciepla_z_kotla`). Czy grzejniki nie
+**Brak ciepła z kotła** (`binary_sensor.zone_boiler_demand_brak_ciepla_z_kotla`). Czy grzejniki nie
 dostają ciepła z kotła. „Brak ciepła” to stan „włączony” tego czujnika, „Ciepło dostępne” to „wyłączony”.
 Własna decyzja wtyczki od niego nie zależy.
 
@@ -943,7 +972,7 @@ automation:
     actions:
       - action: switch.turn_on
         target:
-          entity_id: switch.vtherm_fine_grained_demand_strefa_goscinny_moze_wzywac_kociol
+          entity_id: switch.zone_boiler_demand_strefa_goscinny_moze_wzywac_kociol
   - alias: Gościnny nie może wzywać kotła, gdy gości nie ma
     triggers:
       - trigger: state
@@ -952,7 +981,7 @@ automation:
     actions:
       - action: switch.turn_off
         target:
-          entity_id: switch.vtherm_fine_grained_demand_strefa_goscinny_moze_wzywac_kociol
+          entity_id: switch.zone_boiler_demand_strefa_goscinny_moze_wzywac_kociol
 ```
 
 Żeby przekazać ze strefy Gościnny do strefy Salon, wywołaj obie usługi jedną zaraz po drugiej w
@@ -973,8 +1002,8 @@ days_to_show: 14
 stat_types:
   - change
 entities:
-  - sensor.vtherm_fine_grained_demand_czas_gdy_regula_versatile_thermostat_mowila_grzac_a_wtyczka_nie
-  - sensor.vtherm_fine_grained_demand_czas_gdy_wtyczka_mowila_grzac_a_regula_versatile_thermostat_nie
+  - sensor.zone_boiler_demand_czas_gdy_regula_versatile_thermostat_mowila_grzac_a_wtyczka_nie
+  - sensor.zone_boiler_demand_czas_gdy_wtyczka_mowila_grzac_a_regula_versatile_thermostat_nie
 ```
 
 <a id="troubleshooting"></a>
@@ -1008,7 +1037,7 @@ entities:
   ```yaml
   logger:
     logs:
-      custom_components.vtherm_fine_grained_demand: debug
+      custom_components.vtherm_zone_boiler_demand: debug
   ```
 
 ### 14.1 Diagnostyka

@@ -18,9 +18,8 @@ from pathlib import Path
 
 import pytest
 
-PACKAGE_DIR = (
-    Path(__file__).resolve().parents[1] / "custom_components" / "vtherm_fine_grained_demand"
-)
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE_DIR = ROOT / "custom_components" / "vtherm_zone_boiler_demand"
 VT_API_MODULES = {"zones.py", "vt_boundary.py"}
 SERVICE_CALL_MODULE = "vt_boundary.py"
 """The one module that may call a service."""

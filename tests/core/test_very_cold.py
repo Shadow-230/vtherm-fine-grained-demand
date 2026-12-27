@@ -19,15 +19,15 @@ from typing import Any
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand.core.house import (
+from custom_components.vtherm_zone_boiler_demand.core.house import (
     HouseInput,
     HouseState,
     Outcome,
     call_of,
     decide,
 )
-from custom_components.vtherm_fine_grained_demand.core.params import HouseParams, ZoneParams
-from custom_components.vtherm_fine_grained_demand.core.zone import (
+from custom_components.vtherm_zone_boiler_demand.core.params import HouseParams, ZoneParams
+from custom_components.vtherm_zone_boiler_demand.core.zone import (
     Reason,
     ZoneInput,
     ZoneResult,

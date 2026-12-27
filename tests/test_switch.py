@@ -43,27 +43,27 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
-from custom_components.vtherm_fine_grained_demand import options as options_module
-from custom_components.vtherm_fine_grained_demand import switch as switch_module
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome, Role
-from custom_components.vtherm_fine_grained_demand.core.params import CheckParams, ZoneParams
-from custom_components.vtherm_fine_grained_demand.core.zone import Reason
-from custom_components.vtherm_fine_grained_demand.issues import ZONE_ROGUE
-from custom_components.vtherm_fine_grained_demand.runtime import (
+from custom_components.vtherm_zone_boiler_demand import options as options_module
+from custom_components.vtherm_zone_boiler_demand import switch as switch_module
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
+from custom_components.vtherm_zone_boiler_demand.core.house import HouseReason, Outcome, Role
+from custom_components.vtherm_zone_boiler_demand.core.params import CheckParams, ZoneParams
+from custom_components.vtherm_zone_boiler_demand.core.zone import Reason
+from custom_components.vtherm_zone_boiler_demand.issues import ZONE_ROGUE
+from custom_components.vtherm_zone_boiler_demand.runtime import (
     JOINING_EVALUATE_S,
     STORE_KEY,
     STORE_VERSION,
 )
-from custom_components.vtherm_fine_grained_demand.zones import ZonesUnreadable
+from custom_components.vtherm_zone_boiler_demand.zones import ZonesUnreadable
 from tests.test_entities import NO_ASK, SETTLED_S, TEXTS, TITLE, Site, evaluation_fails
 from tests.test_issues import KEEPING, IssueSite
 from tests.test_options_flow import open_init, save
 from tests.vt_fakes import RecordingApi, reset_vtherm_api_class
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN = ROOT / "custom_components/vtherm_fine_grained_demand"
-LOGGER = "custom_components.vtherm_fine_grained_demand"
+PLUGIN = ROOT / "custom_components/vtherm_zone_boiler_demand"
+LOGGER = "custom_components.vtherm_zone_boiler_demand"
 SETTINGS_WARNING = "Some settings could not be used and are back at their defaults"
 SETPOINT = 21.0
 """What the fake zones aim at (``FakeRuntime``'s own default)."""
@@ -1564,7 +1564,7 @@ def test_the_switch_module_calls_no_service_and_writes_no_state() -> None:
 
 
 def test_the_switch_platform_is_forwarded_beside_the_two_others() -> None:
-    from custom_components.vtherm_fine_grained_demand import PLATFORMS
+    from custom_components.vtherm_zone_boiler_demand import PLATFORMS
 
     assert PLATFORMS == ("binary_sensor", "sensor", "switch")
 

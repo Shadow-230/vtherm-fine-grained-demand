@@ -26,20 +26,20 @@ from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
-from custom_components.vtherm_fine_grained_demand import heat as heat_module
-from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.heat import HeatReason, Pump
-from custom_components.vtherm_fine_grained_demand.core.params import HeatParams
-from custom_components.vtherm_fine_grained_demand.heat import (
+from custom_components.vtherm_zone_boiler_demand import heat as heat_module
+from custom_components.vtherm_zone_boiler_demand import runtime as runtime_module
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
+from custom_components.vtherm_zone_boiler_demand.core.heat import HeatReason, Pump
+from custom_components.vtherm_zone_boiler_demand.core.params import HeatParams
+from custom_components.vtherm_zone_boiler_demand.heat import (
     HEAT_KEY,
     HeatWatch,
     own_entities,
     pump_reading,
 )
-from custom_components.vtherm_fine_grained_demand.options import Settings
-from custom_components.vtherm_fine_grained_demand.runtime import ControlState, FgdRuntime
-from custom_components.vtherm_fine_grained_demand.vt_boundary import DeciderStatus, VtAsk
+from custom_components.vtherm_zone_boiler_demand.options import Settings
+from custom_components.vtherm_zone_boiler_demand.runtime import ControlState, ZbdRuntime
+from custom_components.vtherm_zone_boiler_demand.vt_boundary import DeciderStatus, VtAsk
 from tests.test_entities import SETTLED_S, Site
 from tests.test_runtime import NO_ASK, Home, requests, want
 from tests.test_runtime import flip as flip_command
@@ -85,7 +85,7 @@ async def site(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Site:
     return Site(hass, freezer)
 
 
-async def flip(home: Home, runtime: FgdRuntime, heat: bool) -> float:
+async def flip(home: Home, runtime: ZbdRuntime, heat: bool) -> float:
     """``flip`` of the runtime's tests, and the turn in which the watch hears VT's question."""
     moment = await flip_command(home, runtime, heat)
     await home.hass.async_block_till_done()
@@ -98,7 +98,7 @@ async def flip(home: Home, runtime: FgdRuntime, heat: bool) -> float:
 @dataclass
 class Rig:
     home: Home
-    runtime: FgdRuntime
+    runtime: ZbdRuntime
     watch: HeatWatch
     asks: list[VtAsk]
     """Every question of VT the runtime heard, in order."""
@@ -854,7 +854,7 @@ async def test_a_watch_that_cannot_be_made_leaves_the_plugin_controlling_with_no
     site.vt()
     site.add_zone("z1", on_percent=1.0)
     with patch(
-        "custom_components.vtherm_fine_grained_demand.HeatWatch",
+        "custom_components.vtherm_zone_boiler_demand.HeatWatch",
         side_effect=RuntimeError("boom"),
         create=True,
     ):

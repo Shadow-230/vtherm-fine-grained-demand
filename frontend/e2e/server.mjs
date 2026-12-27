@@ -2,7 +2,7 @@
 // owner's, with their consent): a small static server on 127.0.0.1, on a free port, started and stopped by the
 // tests (run.mjs). It serves what Home Assistant would, at Home Assistant's addresses:
 //
-// - the plugin's built module from custom_components/vtherm_fine_grained_demand/frontend/ at the
+// - the plugin's built module from custom_components/vtherm_zone_boiler_demand/frontend/ at the
 //   address dashboard.py gives (`STATIC_URL`);
 // - the VTherm Dashboard's released frontend, unpacked by scripts/bootstrap_dashboard.sh, at the
 //   address the dashboard's own panel.py gives (`/vtherm_dashboard_static/…`);
@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const ROOT = resolve(here, "../..");
-export const PLUGIN = join(ROOT, "custom_components/vtherm_fine_grained_demand");
+export const PLUGIN = join(ROOT, "custom_components/vtherm_zone_boiler_demand");
 export const DASHBOARD_VERSION = "0.5.2";
 export const DASHBOARD_DIR = join(ROOT, ".tools/vtherm_dashboard", DASHBOARD_VERSION);
 

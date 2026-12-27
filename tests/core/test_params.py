@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand.core.params import (
+from custom_components.vtherm_zone_boiler_demand.core.params import (
     NO_SAFETY_DELAY_S,
     POWER_RANGE_W,
     PUMP_DOMAINS,
@@ -211,7 +211,7 @@ def test_the_two_old_ends_are_gone_with_no_alias(name: str) -> None:
 def test_the_reading_params_are_gone() -> None:
     """J: the reading's three settings (and their check) are no longer parameters; the one value
     left, VT's own default delay, is a constant of ``params``."""
-    from custom_components.vtherm_fine_grained_demand.core import params
+    from custom_components.vtherm_zone_boiler_demand.core import params
 
     assert not hasattr(params, "ReadingParams")
     assert not hasattr(params, "reading_errors")

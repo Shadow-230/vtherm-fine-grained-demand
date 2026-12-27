@@ -39,11 +39,11 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 
-from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
-from custom_components.vtherm_fine_grained_demand import websocket_api
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.answer import ANSWER_MAX_AGE_S
-from custom_components.vtherm_fine_grained_demand.runtime import FgdRuntime
+from custom_components.vtherm_zone_boiler_demand import runtime as runtime_module
+from custom_components.vtherm_zone_boiler_demand import websocket_api
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
+from custom_components.vtherm_zone_boiler_demand.core.answer import ANSWER_MAX_AGE_S
+from custom_components.vtherm_zone_boiler_demand.runtime import ZbdRuntime
 from tests.test_runtime import Home, set_up_entry
 from tests.vt_fakes import (
     VT_DOMAIN,
@@ -58,7 +58,7 @@ from tests.vt_fakes import (
 
 FIXTURES = Path(__file__).resolve().parents[1] / "frontend/tests/fixtures"
 """The shared answers: written by the widgets' tests, read here and by them."""
-COMMAND = "vtherm_fine_grained_demand/dashboard"
+COMMAND = "vtherm_zone_boiler_demand/dashboard"
 """The command's name as the plan states it (§6.1); the widgets send exactly this."""
 SETPOINT = 21.0
 HORIZON_S = 1800
@@ -443,7 +443,7 @@ def add_zone(home: Home, zone: Z, *, lack: float | None, unit: str) -> FakeRunti
     return fake
 
 
-async def build(home: Home, house: H, *, ask: bool = True) -> FgdRuntime:
+async def build(home: Home, house: H, *, ask: bool = True) -> ZbdRuntime:
     """Stand the house up and set the plugin's entry up through Home Assistant; the zones change
     as their specification says, the time runs ``house.horizon_s`` on 30-second ticks, and VT asks
     the plugin at the end."""
@@ -746,8 +746,8 @@ async def test_the_command_is_read_only_a_hundred_questions_change_nothing(
 
     home.hass.bus.async_listen(EVENT_CALL_SERVICE, record)
     with (
-        patch.object(FgdRuntime, "async_evaluate", side_effect=AssertionError("evaluated")) as one,
-        patch.object(FgdRuntime, "_evaluate", side_effect=AssertionError("evaluated")) as two,
+        patch.object(ZbdRuntime, "async_evaluate", side_effect=AssertionError("evaluated")) as one,
+        patch.object(ZbdRuntime, "_evaluate", side_effect=AssertionError("evaluated")) as two,
     ):
         first = await ask()
         for _ in range(99):
@@ -1193,7 +1193,7 @@ async def test_an_entry_that_failed_to_set_up_is_not_running(home: Home, ask: As
     home.vt()
     websocket_api.async_register(home.hass)
     with patch(
-        "custom_components.vtherm_fine_grained_demand.issues.IssueWatcher.async_start",
+        "custom_components.vtherm_zone_boiler_demand.issues.IssueWatcher.async_start",
         side_effect=RuntimeError("the watcher broke"),
     ):
         assert not await home.hass.config_entries.async_setup(home.entry.entry_id)

@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   build: {
-    outDir: resolve(here, "../custom_components/vtherm_fine_grained_demand/frontend"),
+    outDir: resolve(here, "../custom_components/vtherm_zone_boiler_demand/frontend"),
     emptyOutDir: false, // the licenses live there too
     target: "es2022",
     minify: true,
@@ -18,7 +18,7 @@ export default defineConfig({
     lib: {
       entry: resolve(here, "src/dashboard.ts"),
       formats: ["es"],
-      fileName: () => "vtherm-fine-grained-demand-dashboard.js",
+      fileName: () => "vtherm-zone-boiler-demand-dashboard.js",
     },
   },
   test: {

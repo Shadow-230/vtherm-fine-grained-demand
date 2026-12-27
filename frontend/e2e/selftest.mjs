@@ -20,7 +20,7 @@ export async function runSelfTest(browser, origin) {
   for (const { defect, says } of DEFECTS) {
     const page = await browser.newPage({ viewport: { width: 400, height: 300 } });
     await page.goto(`${origin}/e2e/selftest.html?defect=${defect}`);
-    await page.waitForFunction(() => customElements.get("vtherm-fine-grained-demand-selftest") !== undefined);
+    await page.waitForFunction(() => customElements.get("vtherm-zone-boiler-demand-selftest") !== undefined);
     await page.waitForTimeout(100);
     const problems = await page.evaluate(layoutProblems, { prefix: OWN_PREFIX, inset: TEXT_INSET_PX, expect: 1 });
     await page.close();

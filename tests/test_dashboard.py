@@ -38,10 +38,10 @@ from homeassistant.const import EVENT_CALL_SERVICE, EVENT_COMPONENT_LOADED
 from homeassistant.core import Event, HomeAssistant, callback
 from vtherm_api.vtherm_api import VThermAPI
 
-from custom_components.vtherm_fine_grained_demand import dashboard as dashboard_module
-from custom_components.vtherm_fine_grained_demand import websocket_api
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.runtime import FgdRuntime
+from custom_components.vtherm_zone_boiler_demand import dashboard as dashboard_module
+from custom_components.vtherm_zone_boiler_demand import websocket_api
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
+from custom_components.vtherm_zone_boiler_demand.runtime import ZbdRuntime
 from tests.test_runtime import Home, set_up_entry
 from tests.test_websocket_api import ASKING, Asker, build
 from tests.vt_fakes import (
@@ -54,13 +54,13 @@ from tests.vt_fakes import (
 
 DASHBOARD = "vtherm_dashboard"
 """The VTherm Dashboard's domain: what Home Assistant's components list when it is loaded."""
-PLUGIN_ID = "vtherm_fine_grained_demand"
-MODULE = "vtherm-fine-grained-demand-dashboard.js"
-STATIC_URL = "/vtherm_fine_grained_demand_frontend"
+PLUGIN_ID = "vtherm_zone_boiler_demand"
+MODULE = "vtherm-zone-boiler-demand-dashboard.js"
+STATIC_URL = "/vtherm_zone_boiler_demand_frontend"
 VERSIONS = ">=0.5.2,<1.0"
 LOAD_AFTER = ("core", "core_central_boiler")
 """The dashboard's own plugins whose tiles the widgets replace: loaded before the plugin."""
-LOGGER = "custom_components.vtherm_fine_grained_demand.dashboard"
+LOGGER = "custom_components.vtherm_zone_boiler_demand.dashboard"
 CONTENT = b"export const widgets = 'the module as built';\n"
 
 
@@ -133,7 +133,7 @@ async def settle(hass: HomeAssistant) -> None:
     await hass.async_block_till_done(wait_background_tasks=True)
 
 
-async def start(home: Home, **options: Any) -> FgdRuntime:
+async def start(home: Home, **options: Any) -> ZbdRuntime:
     runtime = await set_up_entry(home, options or None)
     await settle(home.hass)
     return runtime
@@ -182,7 +182,7 @@ EXPECTED_HEATING = {
 with the same one registration of the decider, whatever the dashboard part does."""
 
 
-def heating(home: Home, runtime: FgdRuntime, service_calls: list[Event]) -> dict[str, Any]:
+def heating(home: Home, runtime: ZbdRuntime, service_calls: list[Event]) -> dict[str, Any]:
     api = home.api
     assert api is not None
     return {

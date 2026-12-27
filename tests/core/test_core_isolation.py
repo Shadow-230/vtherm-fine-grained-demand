@@ -8,8 +8,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CORE_DIR = ROOT / "custom_components" / "vtherm_fine_grained_demand" / "core"
-CORE_PACKAGE = "custom_components.vtherm_fine_grained_demand.core"
+CORE_DIR = ROOT / "custom_components" / "vtherm_zone_boiler_demand" / "core"
+CORE_PACKAGE = "custom_components.vtherm_zone_boiler_demand.core"
 
 
 def _module_package(path: Path) -> str:
@@ -73,7 +73,7 @@ def test_the_check_finds_a_forbidden_import(tmp_path: Path) -> None:
     assert found == [
         "bad.py:1 imports homeassistant.core",
         "bad.py:2 imports vtherm_api",
-        "bad.py:3 imports custom_components.vtherm_fine_grained_demand",
+        "bad.py:3 imports custom_components.vtherm_zone_boiler_demand",
     ]
 
 

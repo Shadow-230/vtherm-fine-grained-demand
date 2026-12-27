@@ -23,9 +23,9 @@ from typing import Any, NamedTuple
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand import options as options_module
-from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
-from custom_components.vtherm_fine_grained_demand.core.params import (
+from custom_components.vtherm_zone_boiler_demand import options as options_module
+from custom_components.vtherm_zone_boiler_demand import runtime as runtime_module
+from custom_components.vtherm_zone_boiler_demand.core.params import (
     PUMP_DOMAINS,
     CheckParams,
     HeatParams,
@@ -36,7 +36,7 @@ from custom_components.vtherm_fine_grained_demand.core.params import (
     house_errors,
     zone_errors,
 )
-from custom_components.vtherm_fine_grained_demand.options import (
+from custom_components.vtherm_zone_boiler_demand.options import (
     ADVANCED_STEPS,
     ALONE,
     CELSIUS,
@@ -3583,7 +3583,7 @@ def test_restoring_a_pump_alone_changes_nothing_and_the_simple_level_hides_it_no
 
 
 def test_the_revision_changes_with_each_heat_value() -> None:
-    from custom_components.vtherm_fine_grained_demand.options import revision
+    from custom_components.vtherm_zone_boiler_demand.options import revision
 
     base = revision(ADV)
     minutes = revision(heat_opts(overrun_s=600.0))

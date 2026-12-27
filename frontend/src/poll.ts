@@ -15,7 +15,7 @@ import { viewOf, type Shown } from "./answer";
 export type { Shown } from "./answer";
 
 /** The plugin's websocket command (`websocket_api.py`, `COMMAND`). */
-export const COMMAND = "vtherm_fine_grained_demand/dashboard";
+export const COMMAND = "vtherm_zone_boiler_demand/dashboard";
 /** The plugin's own tick: it looks at its zones about as often. */
 export const REFRESH_MS = 30_000;
 /** Three missed ticks: an answer older than this is not shown as current. For the screen only. */

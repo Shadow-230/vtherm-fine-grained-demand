@@ -17,10 +17,10 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 
-from custom_components.vtherm_fine_grained_demand import units as units_module
-from custom_components.vtherm_fine_grained_demand.core.params import ZoneParams
-from custom_components.vtherm_fine_grained_demand.options import CELSIUS, FAHRENHEIT, Degrees
-from custom_components.vtherm_fine_grained_demand.units import degrees_of, example, number_text
+from custom_components.vtherm_zone_boiler_demand import units as units_module
+from custom_components.vtherm_zone_boiler_demand.core.params import ZoneParams
+from custom_components.vtherm_zone_boiler_demand.options import CELSIUS, FAHRENHEIT, Degrees
+from custom_components.vtherm_zone_boiler_demand.units import degrees_of, example, number_text
 
 NUMBER = re.compile(r"-?\d+(?:[.,]\d+)?")
 

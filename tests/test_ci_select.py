@@ -52,7 +52,7 @@ UTC = dt.UTC
 def _load_script() -> Any:
     import importlib.util
 
-    name = "vtherm_fine_grained_demand_ci_select_script"
+    name = "vtherm_zone_boiler_demand_ci_select_script"
     if name in sys.modules:
         return sys.modules[name]
     spec = importlib.util.spec_from_file_location(name, SCRIPT)
@@ -104,7 +104,7 @@ LISTS = {
     "ha": ["alpha==1.0", "beta==2.0.1", "gamma-delta==3.1+cpu"],
     "ha-minimum": ["alpha==0.9", "beta==2.0.1", "epsilon==5"],
 }
-CODE = ["custom_components/vtherm_fine_grained_demand/climate.py"]
+CODE = ["custom_components/vtherm_zone_boiler_demand/climate.py"]
 # Documents no test reads: only the pictures (the list's one pattern).
 DOCS = ["docs/images/boiler/screen.png", "docs/images/a.png"]
 # Every Markdown file is read by `tests/test_docs.py`, so each changes the tests' run.
@@ -153,13 +153,13 @@ NOT_LANE = [
     "frontend/translations/en.json",
     "frontend/translations/pl.json",
     "hacs.json",
-    "custom_components/vtherm_fine_grained_demand/manifest.json",
-    "custom_components/vtherm_fine_grained_demand/device_files/some_device.yaml",
+    "custom_components/vtherm_zone_boiler_demand/manifest.json",
+    "custom_components/vtherm_zone_boiler_demand/device_files/some_device.yaml",
     "pyproject.toml",
     ".github/workflows/tests.yml",
     "scripts/ci_select.py",
-    "custom_components/vtherm_fine_grained_demand/climate.py",
-    "custom_components/vtherm_fine_grained_demand/NOTES.md",
+    "custom_components/vtherm_zone_boiler_demand/climate.py",
+    "custom_components/vtherm_zone_boiler_demand/NOTES.md",
     "frontend/README.md",
     "frontend/src/NOTES.md",
     "tests/README.md",
@@ -653,7 +653,7 @@ def test_a_path_that_only_looks_like_a_picture_runs_the_tests(ci: Any, path: str
         "hacs.json",
         "pyproject.toml",
         "scripts/ci_select.py",
-        "custom_components/vtherm_fine_grained_demand/climate.py",
+        "custom_components/vtherm_zone_boiler_demand/climate.py",
         "frontend/src/main.ts",
         "",
     ],
@@ -679,8 +679,8 @@ def test_other_paths_are_not_documents_only(ci: Any, path: str) -> None:
         ["docs/images/a.png", "CHANGELOG.md"],
         ["docs/images/a.png", ".github/workflows/tests.yml"],
         ["docs/images/a.png", "docs/en/user-guide/hot-water.md"],
-        ["docs/images/a.png", "custom_components/vtherm_fine_grained_demand/climate.py"],
-        ["custom_components/vtherm_fine_grained_demand/climate.py", "docs/images/a.png"],
+        ["docs/images/a.png", "custom_components/vtherm_zone_boiler_demand/climate.py"],
+        ["custom_components/vtherm_zone_boiler_demand/climate.py", "docs/images/a.png"],
         ["docs/images/a.png", "README.md"],
         ["docs/en/development/x.md", "docs/images/a.png"],
     ],
@@ -972,8 +972,8 @@ def test_a_wrong_file_list_is_never_the_lane(ci: Any, files: Any) -> None:
 @pytest.mark.parametrize(
     "mixed",
     [
-        ["README.md", "custom_components/vtherm_fine_grained_demand/climate.py"],
-        ["custom_components/vtherm_fine_grained_demand/climate.py", "README.md"],
+        ["README.md", "custom_components/vtherm_zone_boiler_demand/climate.py"],
+        ["custom_components/vtherm_zone_boiler_demand/climate.py", "README.md"],
         ["docs/en/a.md", "scripts/ci_select.py", "docs/pl/a.md"],
         ["docs/en/a.md", ".github/workflows/tests.yml"],
         [".github/workflows/tests.yml", "docs/en/a.md"],
@@ -1203,7 +1203,7 @@ def test_switch_is_on_for_anything_else(ci: Any, raw: str) -> None:
 # --- select --------------------------------------------------------------------------------
 
 GUIDE = ["docs/images/a.png", "docs/en/user-guide/hot-water.md"]
-REN = ["docs/images/moved.png", "custom_components/vtherm_fine_grained_demand/old.py"]
+REN = ["docs/images/moved.png", "custom_components/vtherm_zone_boiler_demand/old.py"]
 EV = "pull_request"
 
 # (id, event name, base, head branch, head repository id, files, marker_ok, switch, kind)

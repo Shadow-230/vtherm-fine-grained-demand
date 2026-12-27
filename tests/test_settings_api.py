@@ -1,5 +1,5 @@
 """The two administrator commands of the dashboard's "Ustawienia" page
-(``vtherm_fine_grained_demand/settings`` and ``.../settings/save``): ``settings_api.py`` with Home
+(``vtherm_zone_boiler_demand/settings`` and ``.../settings/save``): ``settings_api.py`` with Home
 Assistant, the fakes of VT and the options flow beside it.
 
 Written from plan-0.1-j (A, C, D.5, D.6, J.2 "J3", J.4 "J3", J.7, and M for the end of the votes),
@@ -45,21 +45,21 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.vtherm_fine_grained_demand import settings_api
-from custom_components.vtherm_fine_grained_demand.const import DOMAIN
-from custom_components.vtherm_fine_grained_demand.core.params import (
+from custom_components.vtherm_zone_boiler_demand import settings_api
+from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
+from custom_components.vtherm_zone_boiler_demand.core.params import (
     HeatParams,
     HouseParams,
     ZoneParams,
 )
-from custom_components.vtherm_fine_grained_demand.options import (
+from custom_components.vtherm_zone_boiler_demand.options import (
     CELSIUS,
     FAHRENHEIT,
     FIELDS,
     revision,
 )
-from custom_components.vtherm_fine_grained_demand.runtime import FgdRuntime
-from custom_components.vtherm_fine_grained_demand.zones import (
+from custom_components.vtherm_zone_boiler_demand.runtime import ZbdRuntime
+from custom_components.vtherm_zone_boiler_demand.zones import (
     MANAGER_NAME,
     ZoneLinkFactory,
     ZonesUnreadable,
@@ -76,9 +76,9 @@ from tests.vt_fakes import (
     set_state,
 )
 
-READ = "vtherm_fine_grained_demand/settings"
-SAVE = "vtherm_fine_grained_demand/settings/save"
-PACKAGE = "custom_components.vtherm_fine_grained_demand"
+READ = "vtherm_zone_boiler_demand/settings"
+SAVE = "vtherm_zone_boiler_demand/settings/save"
+PACKAGE = "custom_components.vtherm_zone_boiler_demand"
 ENTRY_ID = "settings-entry"
 TICK_S = 30
 ZONE = ZoneParams()
@@ -293,9 +293,9 @@ class House:
         return self.api.boiler
 
     @property
-    def runtime(self) -> FgdRuntime:
+    def runtime(self) -> ZbdRuntime:
         runtime = self.entry.runtime_data
-        assert isinstance(runtime, FgdRuntime)
+        assert isinstance(runtime, ZbdRuntime)
         return runtime
 
     @property
@@ -323,7 +323,7 @@ class House:
         factory.create(fake)
         return fake
 
-    async def setup(self, options: dict[str, Any] | None = None) -> FgdRuntime:
+    async def setup(self, options: dict[str, Any] | None = None) -> ZbdRuntime:
         if options is not None:
             self.hass.config_entries.async_update_entry(self.entry, options=options)
         assert await self.hass.config_entries.async_setup(self.entry.entry_id)
@@ -391,7 +391,7 @@ async def house(
 
 async def running(
     house: House, options: dict[str, Any] | None = None, *, settled: bool = False
-) -> FgdRuntime:
+) -> ZbdRuntime:
     """One cold zone that asks, and the plugin's entry set up (and settled when asked)."""
     house.add_zone("z1")
     runtime = await house.setup(options)
@@ -1711,7 +1711,7 @@ async def test_an_error_on_no_field_of_the_page_stands_under_base_and_nothing_is
     await tab.read()
     mark = house.mark()
     problem = ("advanced_call", {"call_off": "out_of_range"})
-    from custom_components.vtherm_fine_grained_demand.options import Step
+    from custom_components.vtherm_zone_boiler_demand.options import Step
 
     with patch.object(settings_api, "first_problem", return_value=(Step(problem[0]), problem[1])):
         errors = await tab.errors("when", {"wait_min": 9})
@@ -1949,7 +1949,7 @@ async def test_a_restore_that_leaves_a_simple_setting_that_no_longer_fits_is_ref
     await running(house, stored)
     await tab.read()
     mark = house.mark()
-    from custom_components.vtherm_fine_grained_demand import options as options_module
+    from custom_components.vtherm_zone_boiler_demand import options as options_module
 
     real = options_module.zone_errors
 

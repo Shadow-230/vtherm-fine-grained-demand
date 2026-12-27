@@ -20,15 +20,15 @@ from typing import Any
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand.core import compare
-from custom_components.vtherm_fine_grained_demand.core.compare import (
+from custom_components.vtherm_zone_boiler_demand.core import compare
+from custom_components.vtherm_zone_boiler_demand.core.compare import (
     Agreement,
     CompareState,
     agreement,
     observe_compare,
 )
-from custom_components.vtherm_fine_grained_demand.core.house import Outcome
-from custom_components.vtherm_fine_grained_demand.core.rogue import GAP_S
+from custom_components.vtherm_zone_boiler_demand.core.house import Outcome
+from custom_components.vtherm_zone_boiler_demand.core.rogue import GAP_S
 
 T0 = 1_000_000.0
 STEP = 30.0

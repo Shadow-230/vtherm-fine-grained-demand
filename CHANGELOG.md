@@ -6,13 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-These notes describe the whole plugin. It is the first beta: it passed its checks on a test Home
-Assistant, but has not run for long yet.
+These notes describe the whole plugin. It is a beta: it passed its checks on a test Home Assistant,
+but has not run for long yet.
+
+### A new name
+
+The first beta was called "VTherm Fine-Grained Demand". For Home Assistant the new name is a new
+integration, so the first beta cannot be updated: uninstall it, install the plugin and set it up again.
+Check VT's thresholds first: they decide in between. The entities and the cards have new ids. The steps
+are in the guide, section [2.1](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#from-the-first-beta).
 
 ### What it is
 
-VTherm Fine-Grained Demand is a plugin for
-[Versatile Thermostat](https://github.com/jmcollin78/versatile_thermostat) (VT) that decides, zone by
+Zone Boiler Demand for Versatile Thermostat works with
+[Versatile Thermostat](https://github.com/jmcollin78/versatile_thermostat) (VT). It decides, zone by
 zone, whether the house needs the boiler now. A zone is one VT thermostat that VT's central boiler
 counts. The aim: every zone that needs heat gets it, and the boiler is called only while a zone can
 really take the heat. VT still sends the boiler its commands. It is not a room controller, it does not
@@ -41,11 +48,11 @@ set the boiler's water temperature, and it sends no data outside your Home Assis
 
 Made-up zones: the plugin's tab in the VTherm Dashboard, and the three cards.
 
-![The plugin's tab: the answer now, the votes, the chart of the last hours and the zones](https://raw.githubusercontent.com/Shadow-230/vtherm-fine-grained-demand/v0.1.0-beta.1/docs/images/dashboard-overview-en.png)
+![The plugin's tab: the answer now, the votes, the chart of the last hours and the zones](https://raw.githubusercontent.com/Shadow-230/vtherm-zone-boiler-demand/v0.1.0-beta.2/docs/images/dashboard-overview-en.png)
 
-![The three cards: the boiler with the votes, the chart of the last hours and the list of the zones](https://raw.githubusercontent.com/Shadow-230/vtherm-fine-grained-demand/v0.1.0-beta.1/docs/images/cards-en.png)
+![The three cards: the boiler with the votes, the chart of the last hours and the list of the zones](https://raw.githubusercontent.com/Shadow-230/vtherm-zone-boiler-demand/v0.1.0-beta.2/docs/images/cards-en.png)
 
-More in the [README](https://github.com/Shadow-230/vtherm-fine-grained-demand#how-it-looks).
+More in the [README](https://github.com/Shadow-230/vtherm-zone-boiler-demand#how-it-looks).
 
 ### Requirements
 
@@ -58,14 +65,14 @@ More in the [README](https://github.com/Shadow-230/vtherm-fine-grained-demand#ho
 ### Installing
 
 1. In VT, keep at least one of the central boiler's thresholds on. For a zone on a relay, set a cycle of 30
-   minutes: the guide, section [4.3](https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/en/user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold), says why.
-2. Add `Shadow-230/vtherm-fine-grained-demand` in the Marketplace, choose **Include pre-releases** in the
+   minutes: the guide, section [4.3](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold), says why.
+2. Add `Shadow-230/vtherm-zone-boiler-demand` in the Marketplace, choose **Include pre-releases** in the
    menu on the plugin's page, install it and restart Home Assistant.
 3. Add the integration and go through its menu. Once you choose "Create", the plugin decides about the
    boiler.
 
-Step by step: the user guide, sections [2 (installation)](https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/en/user-guide/user-guide.md#installation) and
-[3 (quick start)](https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/en/user-guide/user-guide.md#quick-start).
+Step by step: the user guide, sections [2 (installation)](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#installation) and
+[3 (quick start)](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#quick-start).
 
 ### Tested, and its limits
 
@@ -75,6 +82,6 @@ Step by step: the user guide, sections [2 (installation)](https://github.com/Sha
   checked there yet: a long run, control with SmartPI, a request that ends at exactly 30 %, and VT
   refusing the plugin.
 - If the boiler does not do what you expect, disable the plugin: VT's thresholds take over. Please
-  [report it](https://github.com/Shadow-230/vtherm-fine-grained-demand/issues).
+  [report it](https://github.com/Shadow-230/vtherm-zone-boiler-demand/issues).
 - If every temperature sensor is silent for longer than VT's safety delay, the boiler is not called.
   Mind this where frost can reach the house.

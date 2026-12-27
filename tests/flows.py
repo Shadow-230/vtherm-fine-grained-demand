@@ -20,9 +20,9 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import section
 
-from custom_components.vtherm_fine_grained_demand import config_flow as config_flow_module
-from custom_components.vtherm_fine_grained_demand import options as options_module
-from custom_components.vtherm_fine_grained_demand.options import OptionError
+from custom_components.vtherm_zone_boiler_demand import config_flow as config_flow_module
+from custom_components.vtherm_zone_boiler_demand import options as options_module
+from custom_components.vtherm_zone_boiler_demand.options import OptionError
 from tests.vt_fakes import (
     VT_DOMAIN,
     add_link,
@@ -33,8 +33,7 @@ from tests.vt_fakes import (
 )
 
 TRANSLATIONS = (
-    Path(__file__).resolve().parents[1]
-    / "custom_components/vtherm_fine_grained_demand/translations"
+    Path(__file__).resolve().parents[1] / "custom_components/vtherm_zone_boiler_demand/translations"
 )
 MISSING: Any = object()
 """A marker that has no default."""

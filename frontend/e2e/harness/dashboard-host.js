@@ -17,7 +17,7 @@ import { defineStandIns } from "./ha-stand-ins.js";
 
 const DASHBOARD_MODULE = "/vtherm_dashboard_static/vtherm-dashboard.js";
 const VT = "versatile_thermostat";
-const PLUGIN = "vtherm_fine_grained_demand";
+const PLUGIN = "vtherm_zone_boiler_demand";
 /** The plugin's one websocket command (`websocket_api.py`, `COMMAND`). */
 const COMMAND = `${PLUGIN}/dashboard`;
 /** Its second one, the record of the last 24 hours (`history.py`, `COMMAND`), asked by the tab's page. */

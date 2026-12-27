@@ -44,7 +44,7 @@ def zone(name: str = HEALTHY, **given: Any) -> ZoneMetrics:
     return ZoneMetrics(**fields)
 
 
-def run(variant: str = "fgd_partial", **given: Any) -> RunMetrics:
+def run(variant: str = "zbd_partial", **given: Any) -> RunMetrics:
     """A run in which nothing went wrong: the healthy zone fine, the broken one flagged."""
     fields: dict[str, Any] = {
         "house": "test",
@@ -54,15 +54,15 @@ def run(variant: str = "fgd_partial", **given: Any) -> RunMetrics:
         "tpi_vt": False,
         "seed": 1,
         "zones": (zone(HEALTHY), zone(BROKEN, short_05_s=259200.0, worst_k=3.0)),
-        "needless_fgd_s": 0.0,
+        "needless_zbd_s": 0.0,
         "needless_defer_s": 0.0,
         "warm_call_s": 0.0,
-        "bypass_fire_fgd_s": 0.0,
+        "bypass_fire_zbd_s": 0.0,
         "bypass_fire_defer_s": 0.0,
-        "call_unopen_fgd_s": 0.0,
+        "call_unopen_zbd_s": 0.0,
         "call_unopen_defer_s": 0.0,
         "call_starts": 10,
-        "short_spells_fgd": 0,
+        "short_spells_zbd": 0,
         "short_spells_defer": 0,
         "gas_kwh": 100.0,
         "starts": 10,
@@ -93,10 +93,10 @@ def house(house_factory: HouseMaker) -> House:
 
 
 def verdicts(
-    fgd: RunMetrics, baselines: Mapping[str, RunMetrics] | None, house: House
+    zbd: RunMetrics, baselines: Mapping[str, RunMetrics] | None, house: House
 ) -> dict[Criterion, Verdict]:
     chosen = baselines if baselines is not None else {"vt_count": baseline("vt_count")}
-    return {v.criterion: v for v in judge(fgd, chosen, house)}
+    return {v.criterion: v for v in judge(zbd, chosen, house)}
 
 
 # --- all well --------------------------------------------------------------------------
@@ -119,8 +119,8 @@ def test_a_run_with_nothing_wrong_passes_every_criterion(house: House):
     [(0.0, True), (3590.0, True), (3600.0, True), (3600.0 + 1e-10, True), (3610.0, False)],
 )
 def test_comfort_limit_is_an_hour(house: House, longest_s: float, passes: bool):
-    fgd = with_zone(run(), longest_cold_s=longest_s)
-    verdict = verdicts(fgd, None, house)[Criterion.COMFORT]
+    zbd = with_zone(run(), longest_cold_s=longest_s)
+    verdict = verdicts(zbd, None, house)[Criterion.COMFORT]
     assert verdict.passed is passes
     if not passes:
         assert HEALTHY in verdict.detail
@@ -129,10 +129,10 @@ def test_comfort_limit_is_an_hour(house: House, longest_s: float, passes: bool):
 
 
 def test_a_broken_zone_may_stay_cold(house: House):
-    fgd = run()
+    zbd = run()
     broken = zone(BROKEN, longest_cold_s=200000.0, short_05_s=200000.0)
-    fgd = replace(fgd, zones=(fgd.zones[0], broken))
-    assert verdicts(fgd, None, house)[Criterion.COMFORT].passed
+    zbd = replace(zbd, zones=(zbd.zones[0], broken))
+    assert verdicts(zbd, None, house)[Criterion.COMFORT].passed
 
 
 def test_comfort_looks_at_every_healthy_zone(house_factory: HouseMaker):
@@ -160,10 +160,10 @@ def test_served_needs_every_servable_episode_served(house: House):
 
 
 def test_a_broken_zones_unserved_episodes_do_not_count(house: House):
-    fgd = run()
+    zbd = run()
     broken = zone(BROKEN, episodes=5, served=0, short_05_s=259200.0)
-    fgd = replace(fgd, zones=(fgd.zones[0], broken))
-    assert verdicts(fgd, None, house)[Criterion.SERVED].passed
+    zbd = replace(zbd, zones=(zbd.zones[0], broken))
+    assert verdicts(zbd, None, house)[Criterion.SERVED].passed
 
 
 # --- NO_BYPASS: ten seconds per call start ---------------------------------------------
@@ -182,32 +182,32 @@ def test_a_broken_zones_unserved_episodes_do_not_count(house: House):
 def test_no_bypass_allows_ten_seconds_per_call_start(
     house: House, fire_s: float, unopen_s: float, passes: bool
 ):
-    fgd = run(call_starts=3, bypass_fire_fgd_s=fire_s, call_unopen_fgd_s=unopen_s)
-    assert verdicts(fgd, None, house)[Criterion.NO_BYPASS].passed is passes
+    zbd = run(call_starts=3, bypass_fire_zbd_s=fire_s, call_unopen_zbd_s=unopen_s)
+    assert verdicts(zbd, None, house)[Criterion.NO_BYPASS].passed is passes
 
 
 def test_ten_seconds_for_one_call_start_pass_and_twenty_do_not(house: House):
-    one = run(call_starts=1, bypass_fire_fgd_s=10.0, call_unopen_fgd_s=10.0)
-    twenty = run(call_starts=1, bypass_fire_fgd_s=20.0, call_unopen_fgd_s=0.0)
+    one = run(call_starts=1, bypass_fire_zbd_s=10.0, call_unopen_zbd_s=10.0)
+    twenty = run(call_starts=1, bypass_fire_zbd_s=20.0, call_unopen_zbd_s=0.0)
     assert verdicts(one, None, house)[Criterion.NO_BYPASS].passed
     assert not verdicts(twenty, None, house)[Criterion.NO_BYPASS].passed
 
 
 def test_a_bypass_in_vts_own_time_is_not_the_plugins(house: House):
-    fgd = run(bypass_fire_defer_s=5000.0, call_unopen_defer_s=5000.0)
-    assert verdicts(fgd, None, house)[Criterion.NO_BYPASS].passed
+    zbd = run(bypass_fire_defer_s=5000.0, call_unopen_defer_s=5000.0)
+    assert verdicts(zbd, None, house)[Criterion.NO_BYPASS].passed
 
 
 # --- FLICKER ---------------------------------------------------------------------------
 
 
 def test_request_chatter_fails_flicker(house: House):
-    fgd = with_zone(run(), chatter=1)
-    assert not verdicts(fgd, None, house)[Criterion.FLICKER].passed
+    zbd = with_zone(run(), chatter=1)
+    assert not verdicts(zbd, None, house)[Criterion.FLICKER].passed
 
 
 def test_a_short_call_spell_in_the_plugins_own_time_fails_flicker(house: House):
-    assert not verdicts(run(short_spells_fgd=1), None, house)[Criterion.FLICKER].passed
+    assert not verdicts(run(short_spells_zbd=1), None, house)[Criterion.FLICKER].passed
 
 
 def test_a_short_call_spell_while_vt_decides_is_not_the_plugins(house: House):
@@ -218,7 +218,7 @@ def test_a_short_call_spell_while_vt_decides_is_not_the_plugins(house: House):
 
 
 @pytest.mark.parametrize(
-    ("baseline_s", "fgd_s", "passes"),
+    ("baseline_s", "zbd_s", "passes"),
     [
         (10000.0, 10100.0, True),  # one per cent of 10000 = 100 s
         (10000.0, 10101.0, False),
@@ -230,11 +230,11 @@ def test_a_short_call_spell_while_vt_decides_is_not_the_plugins(house: House):
     ],
 )
 def test_needless_time_may_exceed_the_baselines_by_one_per_cent_or_a_minute(
-    house: House, baseline_s: float, fgd_s: float, passes: bool
+    house: House, baseline_s: float, zbd_s: float, passes: bool
 ):
     vt = baseline("vt_count", needless_defer_s=baseline_s)
-    fgd = run(needless_fgd_s=fgd_s)
-    assert verdicts(fgd, {"vt_count": vt}, house)[Criterion.NEEDLESS].passed is passes
+    zbd = run(needless_zbd_s=zbd_s)
+    assert verdicts(zbd, {"vt_count": vt}, house)[Criterion.NEEDLESS].passed is passes
 
 
 @pytest.mark.parametrize(
@@ -251,8 +251,8 @@ def test_needless_judges_the_plugins_total_over_both_sources(
     house: House, own_s: float, defer_s: float, passes: bool
 ):
     vt = baseline("vt_count", needless_defer_s=5000.0)
-    fgd = run(needless_fgd_s=own_s, needless_defer_s=defer_s)
-    assert verdicts(fgd, {"vt_count": vt}, house)[Criterion.NEEDLESS].passed is passes
+    zbd = run(needless_zbd_s=own_s, needless_defer_s=defer_s)
+    assert verdicts(zbd, {"vt_count": vt}, house)[Criterion.NEEDLESS].passed is passes
 
 
 def test_a_baseline_that_fails_the_comfort_hour_is_compared_with_if_it_is_as_warm(house: House):
@@ -263,16 +263,16 @@ def test_a_baseline_that_fails_the_comfort_hour_is_compared_with_if_it_is_as_war
     )
     fine = baseline("vt_count", needless_defer_s=5000.0)
     baselines = {"vt_count": fine, "vt_power_50": bad_but_thrifty}
-    assert verdicts(run(needless_fgd_s=2059.0), baselines, house)[Criterion.NEEDLESS].passed
-    assert not verdicts(run(needless_fgd_s=2061.0), baselines, house)[Criterion.NEEDLESS].passed
+    assert verdicts(run(needless_zbd_s=2059.0), baselines, house)[Criterion.NEEDLESS].passed
+    assert not verdicts(run(needless_zbd_s=2061.0), baselines, house)[Criterion.NEEDLESS].passed
 
 
 def test_a_baseline_that_passes_comfort_but_is_colder_is_not_compared_with(house: House):
     colder = _warmth(baseline("vt_power_50", needless_defer_s=2000.0), 9000.0)
     fine = baseline("vt_count", needless_defer_s=5000.0)
     baselines = {"vt_count": fine, "vt_power_50": colder}
-    assert verdicts(run(needless_fgd_s=5059.0), baselines, house)[Criterion.NEEDLESS].passed
-    assert not verdicts(run(needless_fgd_s=5061.0), baselines, house)[Criterion.NEEDLESS].passed
+    assert verdicts(run(needless_zbd_s=5059.0), baselines, house)[Criterion.NEEDLESS].passed
+    assert not verdicts(run(needless_zbd_s=5061.0), baselines, house)[Criterion.NEEDLESS].passed
 
 
 @pytest.mark.parametrize(
@@ -287,7 +287,7 @@ def test_with_no_baseline_as_warm_as_the_plugin_needless_is_compared_with_vt_cou
     count = _warmth(baseline("vt_count", needless_defer_s=5000.0), 9000.0)
     thrifty = _warmth(baseline("vt_power_50", needless_defer_s=1000.0), 8000.0)
     baselines = {"vt_count": count, "vt_power_50": thrifty}
-    verdict = verdicts(_warmth(run(needless_fgd_s=own_s), 1000.0), baselines, house)[
+    verdict = verdicts(_warmth(run(needless_zbd_s=own_s), 1000.0), baselines, house)[
         Criterion.NEEDLESS
     ]
     assert verdict.passed is passes
@@ -298,8 +298,8 @@ def test_with_no_baseline_as_warm_as_the_plugin_needless_is_compared_with_vt_cou
 def test_the_fall_back_is_vt_count_whatever_the_other_baselines_call(house: House):
     count = _warmth(baseline("vt_count", needless_defer_s=5000.0), 9000.0)
     thrifty = _warmth(baseline("vt_power_50", needless_defer_s=0.0), 8000.0)
-    fgd = _warmth(run(needless_fgd_s=5059.0), 1000.0)
-    verdict = verdicts(fgd, {"vt_count": count, "vt_power_50": thrifty}, house)[Criterion.NEEDLESS]
+    zbd = _warmth(run(needless_zbd_s=5059.0), 1000.0)
+    verdict = verdicts(zbd, {"vt_count": count, "vt_power_50": thrifty}, house)[Criterion.NEEDLESS]
     assert verdict.passed is True  # not against the 0 of a colder setting
 
 
@@ -309,20 +309,20 @@ def test_a_colder_baseline_with_no_needless_call_does_not_fail_the_plugin(house:
         "vt_count": _warmth(baseline("vt_count", needless_defer_s=5000.0), 1000.0),
         "vt_power_50": _warmth(baseline("vt_power_50", needless_defer_s=0.0), 9000.0),
     }
-    fgd = _warmth(run(needless_fgd_s=5059.0), 1000.0)
-    assert verdicts(fgd, baselines, house)[Criterion.NEEDLESS].passed is True
-    fails = _warmth(run(needless_fgd_s=5061.0), 1000.0)
+    zbd = _warmth(run(needless_zbd_s=5059.0), 1000.0)
+    assert verdicts(zbd, baselines, house)[Criterion.NEEDLESS].passed is True
+    fails = _warmth(run(needless_zbd_s=5061.0), 1000.0)
     assert verdicts(fails, baselines, house)[Criterion.NEEDLESS].passed is False
 
 
 def test_an_as_warm_baseline_with_less_needless_call_does_fail_the_plugin(house: House):
     baselines = {"vt_count": _warmth(baseline("vt_count", needless_defer_s=3000.0), 1000.0)}
-    verdict = verdicts(_warmth(run(needless_fgd_s=3061.0), 1000.0), baselines, house)[
+    verdict = verdicts(_warmth(run(needless_zbd_s=3061.0), 1000.0), baselines, house)[
         Criterion.NEEDLESS
     ]
     assert verdict.passed is False
     assert verdict.house_finding is False
-    ok = verdicts(_warmth(run(needless_fgd_s=3060.0), 1000.0), baselines, house)
+    ok = verdicts(_warmth(run(needless_zbd_s=3060.0), 1000.0), baselines, house)
     assert ok[Criterion.NEEDLESS].passed is True
 
 
@@ -334,16 +334,16 @@ def test_a_baseline_as_warm_in_the_tenth_but_colder_in_the_half_kelvin_is_not_in
         "vt_count": _warmth(baseline("vt_count", needless_defer_s=5000.0), 1000.0, 1000.0),
         "vt_power_100": _warmth(baseline("vt_power_100", needless_defer_s=0.0), 1000.0, 5000.0),
     }
-    fgd = _warmth(run(needless_fgd_s=5059.0), 1000.0, 1000.0)
-    assert verdicts(fgd, baselines, house)[Criterion.NEEDLESS].passed is True
+    zbd = _warmth(run(needless_zbd_s=5059.0), 1000.0, 1000.0)
+    assert verdicts(zbd, baselines, house)[Criterion.NEEDLESS].passed is True
     only = {
         "vt_count": _warmth(baseline("vt_count", needless_defer_s=5000.0), 9000.0, 9000.0),
         "vt_power_100": baselines["vt_power_100"],
     }
-    verdict = verdicts(fgd, only, house)[Criterion.NEEDLESS]
+    verdict = verdicts(zbd, only, house)[Criterion.NEEDLESS]
     assert verdict.passed is True  # the pool is empty: against vt_count's 5000 s, 5059 s is fine
     assert "vt_count" in verdict.detail
-    over = _warmth(run(needless_fgd_s=5061.0), 1000.0, 1000.0)
+    over = _warmth(run(needless_zbd_s=5061.0), 1000.0, 1000.0)
     assert verdicts(over, only, house)[Criterion.NEEDLESS].passed is False
 
 
@@ -365,17 +365,17 @@ def test_the_half_kelvin_bound_of_as_warm_is_five_per_cent_and_a_minute(
         "vt_count": _warmth(baseline("vt_count", needless_defer_s=5000.0), 9000.0, 9000.0),
         "vt_power_50": _warmth(baseline("vt_power_50"), 1000.0, baseline_short_05_s),
     }
-    fgd = _warmth(run(needless_fgd_s=5000.0), 1000.0, 2000.0)
-    assert verdicts(fgd, baselines, house)[Criterion.NEEDLESS].passed is (not in_pool)
+    zbd = _warmth(run(needless_zbd_s=5000.0), 1000.0, 2000.0)
+    assert verdicts(zbd, baselines, house)[Criterion.NEEDLESS].passed is (not in_pool)
 
 
 def test_the_small_plugin_leaves_a_minute_of_room_in_the_half_kelvin_bound_too(house: House):
-    fgd = _warmth(run(needless_fgd_s=5000.0), 0.0, 0.0)
+    zbd = _warmth(run(needless_zbd_s=5000.0), 0.0, 0.0)
     count = _warmth(baseline("vt_count", needless_defer_s=5000.0), 9000.0, 9000.0)
     near = {"vt_count": count, "vt_power_50": _warmth(baseline("vt_power_50"), 0.0, 60.0)}
     far = {"vt_count": count, "vt_power_50": _warmth(baseline("vt_power_50"), 0.0, 61.0)}
-    assert verdicts(fgd, near, house)[Criterion.NEEDLESS].passed is False
-    assert verdicts(fgd, far, house)[Criterion.NEEDLESS].passed is True
+    assert verdicts(zbd, near, house)[Criterion.NEEDLESS].passed is False
+    assert verdicts(zbd, far, house)[Criterion.NEEDLESS].passed is True
 
 
 def test_the_warmth_for_needless_is_summed_over_the_healthy_zones_only(house: House):
@@ -386,8 +386,8 @@ def test_the_warmth_for_needless_is_summed_over_the_healthy_zones_only(house: Ho
             zone(BROKEN, short_01_s=259200.0, short_05_s=259200.0),
         ),
     )
-    fgd = _warmth(run(needless_fgd_s=5000.0), 1000.0, 1000.0)
-    assert verdicts(fgd, {"vt_count": broken_cold}, house)[Criterion.NEEDLESS].passed is False
+    zbd = _warmth(run(needless_zbd_s=5000.0), 1000.0, 1000.0)
+    assert verdicts(zbd, {"vt_count": broken_cold}, house)[Criterion.NEEDLESS].passed is False
 
 
 def test_the_lowest_of_several_comfortable_baselines_is_the_one_to_match(house: House):
@@ -395,8 +395,8 @@ def test_the_lowest_of_several_comfortable_baselines_is_the_one_to_match(house: 
         "vt_count": baseline("vt_count", needless_defer_s=8000.0),
         "vt_power_100": baseline("vt_power_100", needless_defer_s=3000.0),
     }
-    assert verdicts(run(needless_fgd_s=3060.0), baselines, house)[Criterion.NEEDLESS].passed
-    assert not verdicts(run(needless_fgd_s=3061.0), baselines, house)[Criterion.NEEDLESS].passed
+    assert verdicts(run(needless_zbd_s=3060.0), baselines, house)[Criterion.NEEDLESS].passed
+    assert not verdicts(run(needless_zbd_s=3061.0), baselines, house)[Criterion.NEEDLESS].passed
 
 
 # --- the baselines ---------------------------------------------------------------------
@@ -461,8 +461,8 @@ def test_gas_may_exceed_the_better_baseline_by_one_per_cent(
         "vt_count": baseline("vt_count", gas_kwh=100.0),
         "vt_power_50": _warmth(baseline("vt_power_50", gas_kwh=40.0), 9000.0),  # a colder house
     }
-    fgd = run(gas_kwh=gas_kwh)
-    assert verdicts(fgd, baselines, house)[Criterion.GAS].passed is passes
+    zbd = run(gas_kwh=gas_kwh)
+    assert verdicts(zbd, baselines, house)[Criterion.GAS].passed is passes
 
 
 # --- GAS at equal warmth (D-28 2) --------------------------------------------------------
@@ -480,15 +480,15 @@ def test_a_colder_baseline_with_less_gas_does_not_fail_the_plugin(house: House):
         "vt_count": _warmth(baseline("vt_count", gas_kwh=100.0), 0.0),
         "vt_power_50": _warmth(baseline("vt_power_50", gas_kwh=60.0), 5000.0),
     }
-    fgd = _warmth(run(gas_kwh=100.0), 1000.0)
-    verdict = verdicts(fgd, baselines, house)[Criterion.GAS]
+    zbd = _warmth(run(gas_kwh=100.0), 1000.0)
+    verdict = verdicts(zbd, baselines, house)[Criterion.GAS]
     assert verdict.passed is True
 
 
 def test_a_baseline_as_warm_with_less_gas_does_fail_the_plugin(house: House):
     baselines = {"vt_count": _warmth(baseline("vt_count", gas_kwh=90.0), 1000.0)}
-    fgd = _warmth(run(gas_kwh=100.0), 1000.0)
-    verdict = verdicts(fgd, baselines, house)[Criterion.GAS]
+    zbd = _warmth(run(gas_kwh=100.0), 1000.0)
+    verdict = verdicts(zbd, baselines, house)[Criterion.GAS]
     assert verdict.passed is False
     assert "vt_count" in verdict.detail
     assert verdict.house_finding is False
@@ -496,8 +496,8 @@ def test_a_baseline_as_warm_with_less_gas_does_fail_the_plugin(house: House):
 
 def test_a_baseline_warmer_than_the_plugin_counts_too(house: House):
     baselines = {"vt_count": _warmth(baseline("vt_count", gas_kwh=90.0), 0.0)}
-    fgd = _warmth(run(gas_kwh=100.0), 1000.0)
-    assert verdicts(fgd, baselines, house)[Criterion.GAS].passed is False
+    zbd = _warmth(run(gas_kwh=100.0), 1000.0)
+    assert verdicts(zbd, baselines, house)[Criterion.GAS].passed is False
 
 
 @pytest.mark.parametrize(
@@ -513,8 +513,8 @@ def test_no_baseline_as_warm_means_the_gas_is_compared_with_vt_count(
         "vt_count": _warmth(baseline("vt_count", gas_kwh=10.0), 9000.0),
         "vt_power_50": _warmth(baseline("vt_power_50", gas_kwh=5.0), 8000.0),
     }
-    fgd = _warmth(run(gas_kwh=gas_kwh), 1000.0)
-    verdict = verdicts(fgd, baselines, house)[Criterion.GAS]
+    zbd = _warmth(run(gas_kwh=gas_kwh), 1000.0)
+    verdict = verdicts(zbd, baselines, house)[Criterion.GAS]
     assert verdict.passed is passes
     assert "vt_count" in verdict.detail
     assert verdict.house_finding is False
@@ -538,8 +538,8 @@ def test_a_baseline_is_as_warm_up_to_five_per_cent_and_a_minute_more_time_short(
         "vt_count": _warmth(baseline("vt_count", gas_kwh=500.0), 9000.0),
         "vt_power_50": _warmth(baseline("vt_power_50", gas_kwh=50.0), baseline_short_s),
     }
-    fgd = _warmth(run(gas_kwh=100.0), 2000.0)
-    assert verdicts(fgd, baselines, house)[Criterion.GAS].passed is (not eligible)
+    zbd = _warmth(run(gas_kwh=100.0), 2000.0)
+    assert verdicts(zbd, baselines, house)[Criterion.GAS].passed is (not eligible)
 
 
 def test_a_baseline_as_warm_in_the_tenth_but_colder_in_the_half_kelvin_does_not_count_for_gas(
@@ -551,15 +551,15 @@ def test_a_baseline_as_warm_in_the_tenth_but_colder_in_the_half_kelvin_does_not_
         "vt_count": count,
         "vt_power_100": _warmth(baseline("vt_power_100", gas_kwh=90.0), 1000.0, 8000.0),
     }
-    fgd = _warmth(run(gas_kwh=100.0), 1000.0, 1000.0)
-    verdict = verdicts(fgd, baselines, house)[Criterion.GAS]
+    zbd = _warmth(run(gas_kwh=100.0), 1000.0, 1000.0)
+    verdict = verdicts(zbd, baselines, house)[Criterion.GAS]
     assert verdict.passed is True  # the pool is empty: against vt_count's 500 kWh, not 90
     assert "vt_count" in verdict.detail
     alike = {
         **baselines,
         "vt_power_100": _warmth(baseline("vt_power_100", gas_kwh=90.0), 1000.0, 1000.0),
     }
-    assert verdicts(fgd, alike, house)[Criterion.GAS].passed is False
+    assert verdicts(zbd, alike, house)[Criterion.GAS].passed is False
 
 
 @pytest.mark.parametrize(
@@ -574,8 +574,8 @@ def test_the_half_kelvin_bound_of_as_warm_for_gas(
         "vt_count": _warmth(baseline("vt_count", gas_kwh=500.0), 9000.0, 9000.0),
         "vt_power_50": _warmth(baseline("vt_power_50", gas_kwh=50.0), 0.0, baseline_short_05_s),
     }
-    fgd = _warmth(run(gas_kwh=100.0), 0.0, 2000.0)  # 2000 × 1.05 + 60 = 2160
-    assert verdicts(fgd, baselines, house)[Criterion.GAS].passed is (not eligible)
+    zbd = _warmth(run(gas_kwh=100.0), 0.0, 2000.0)  # 2000 × 1.05 + 60 = 2160
+    assert verdicts(zbd, baselines, house)[Criterion.GAS].passed is (not eligible)
 
 
 def test_a_small_plugin_shortfall_still_leaves_a_minute_of_room(house: House):
@@ -583,9 +583,9 @@ def test_a_small_plugin_shortfall_still_leaves_a_minute_of_room(house: House):
     count = _warmth(baseline("vt_count", gas_kwh=500.0), 9000.0)  # a colder house
     near = {"vt_count": count, "vt_power_50": _warmth(baseline("vt_power_50", gas_kwh=50.0), 60.0)}
     far = {"vt_count": count, "vt_power_50": _warmth(baseline("vt_power_50", gas_kwh=50.0), 61.0)}
-    fgd = _warmth(run(gas_kwh=100.0), 0.0)
-    assert verdicts(fgd, near, house)[Criterion.GAS].passed is False
-    assert verdicts(fgd, far, house)[Criterion.GAS].passed is True
+    zbd = _warmth(run(gas_kwh=100.0), 0.0)
+    assert verdicts(zbd, near, house)[Criterion.GAS].passed is False
+    assert verdicts(zbd, far, house)[Criterion.GAS].passed is True
 
 
 def test_the_warmth_is_summed_over_the_healthy_zones_only(house_factory: HouseMaker):
@@ -600,17 +600,17 @@ def test_the_warmth_is_summed_over_the_healthy_zones_only(house_factory: HouseMa
         )
         return run(variant, zones=zones, **given)
 
-    fgd = made("fgd_partial", 500.0, 500.0, 0.0, gas_kwh=100.0)  # a sum of 1000 s
+    zbd = made("zbd_partial", 500.0, 500.0, 0.0, gas_kwh=100.0)  # a sum of 1000 s
     # 1100 s over the healthy zones (the broken zone's 200000 s is nobody's comfort): within
     # 1000 × 1.05 + 60 = 1110 s, as warm, and with half the gas
     as_warm = made("vt_count", 600.0, 500.0, 200000.0, gas_kwh=50.0)
-    assert verdicts(fgd, {"vt_count": as_warm}, three)[Criterion.GAS].passed is False
+    assert verdicts(zbd, {"vt_count": as_warm}, three)[Criterion.GAS].passed is False
     # 1200 s over the healthy zones, though each zone alone is under the plugin's sum: colder
     # (vt_count itself is a much colder house with more gas, so the pool is empty and the plugin
     # meets that one, D-33)
     colder = made("vt_power_50", 600.0, 600.0, 0.0, gas_kwh=50.0)
     far = made("vt_count", 9000.0, 9000.0, 0.0, gas_kwh=500.0)
-    assert verdicts(fgd, {"vt_count": far, "vt_power_50": colder}, three)[Criterion.GAS].passed
+    assert verdicts(zbd, {"vt_count": far, "vt_power_50": colder}, three)[Criterion.GAS].passed
 
 
 def test_the_lowest_gas_among_the_as_warm_baselines_sets_the_limit(house: House):
@@ -633,8 +633,8 @@ def test_a_baseline_that_fails_comfort_but_is_as_warm_does_set_the_gas_limit(hou
             baseline("vt_power_50", gas_kwh=40.0), longest_cold_s=3610.0, short_01_s=0.0
         ),
     }
-    fgd = _warmth(run(gas_kwh=100.0), 1000.0)
-    verdict = verdicts(fgd, baselines, house)[Criterion.GAS]
+    zbd = _warmth(run(gas_kwh=100.0), 1000.0)
+    verdict = verdicts(zbd, baselines, house)[Criterion.GAS]
     assert verdict.passed is False
     assert "vt_power_50" in verdict.detail
 
@@ -655,14 +655,14 @@ def test_a_broken_zones_shortfall_is_not_part_of_the_warmth(house: House):
         baseline("vt_count", gas_kwh=50.0),
         zones=(zone(HEALTHY, short_01_s=1000.0), zone(BROKEN, short_01_s=259200.0)),
     )
-    fgd = _warmth(run(gas_kwh=100.0), 1000.0)
-    assert verdicts(fgd, {"vt_count": broken_cold}, house)[Criterion.GAS].passed is False
+    zbd = _warmth(run(gas_kwh=100.0), 1000.0)
+    assert verdicts(zbd, {"vt_count": broken_cold}, house)[Criterion.GAS].passed is False
 
 
 def test_a_house_without_a_baseline_as_warm_still_judges_the_other_criteria(house: House):
     baselines = {"vt_count": _warmth(baseline("vt_count"), 90000.0)}  # gas 100 kWh
-    fgd = with_zone(run(gas_kwh=100.0), short_01_s=0.0, longest_cold_s=3610.0)
-    result = verdicts(fgd, baselines, house)
+    zbd = with_zone(run(gas_kwh=100.0), short_01_s=0.0, longest_cold_s=3610.0)
+    result = verdicts(zbd, baselines, house)
     assert result[Criterion.GAS].passed is True
     assert result[Criterion.COMFORT].passed is False
 
@@ -714,16 +714,16 @@ def test_another_house_is_not_held_to_the_reference_rule(house: House):
 
 
 def test_a_criterion_vt_count_fails_as_well_is_a_house_finding(house: House):
-    fgd = with_zone(run(), longest_cold_s=3610.0)
+    zbd = with_zone(run(), longest_cold_s=3610.0)
     count = with_zone(baseline("vt_count"), longest_cold_s=3610.0)
-    verdict = verdicts(fgd, {"vt_count": count}, house)[Criterion.COMFORT]
+    verdict = verdicts(zbd, {"vt_count": count}, house)[Criterion.COMFORT]
     assert verdict.passed is False
     assert verdict.house_finding is True
 
 
 def test_a_criterion_only_the_plugin_fails_is_the_plugins(house: House):
-    fgd = with_zone(run(), longest_cold_s=3610.0)
-    verdict = verdicts(fgd, {"vt_count": baseline("vt_count")}, house)[Criterion.COMFORT]
+    zbd = with_zone(run(), longest_cold_s=3610.0)
+    verdict = verdicts(zbd, {"vt_count": baseline("vt_count")}, house)[Criterion.COMFORT]
     assert verdict.passed is False
     assert verdict.house_finding is False
 
@@ -743,7 +743,7 @@ def _cold_zones(**longest: float) -> RunMetrics:
 
 
 @pytest.mark.parametrize(
-    ("count_s", "fgd_s", "finding"),
+    ("count_s", "zbd_s", "finding"),
     [
         (3700.0, 3700.0, True),  # the same zone, as bad
         (5000.0, 3700.0, True),  # the plugin better than VT's count rule
@@ -753,11 +753,11 @@ def _cold_zones(**longest: float) -> RunMetrics:
     ],
 )
 def test_a_house_finding_only_where_the_plugin_is_no_worse_than_vt_count(
-    three: House, count_s: float, fgd_s: float, finding: bool
+    three: House, count_s: float, zbd_s: float, finding: bool
 ):
-    fgd = _cold_zones(ok=fgd_s)
+    zbd = _cold_zones(ok=zbd_s)
     count = _cold_zones(ok=count_s)
-    verdict = verdicts(fgd, {"vt_count": replace(count, variant="vt_count")}, three)
+    verdict = verdicts(zbd, {"vt_count": replace(count, variant="vt_count")}, three)
     assert verdict[Criterion.COMFORT].passed is False
     assert verdict[Criterion.COMFORT].house_finding is finding
 
@@ -768,7 +768,7 @@ def _zone_run(longest_s: float, short_05_s: float) -> RunMetrics:
 
 
 @pytest.mark.parametrize(
-    ("count_short_s", "fgd_short_s", "finding"),
+    ("count_short_s", "zbd_short_s", "finding"),
     [
         (10000.0, 10000.0, True),  # the same time short of half a kelvin
         (10000.0, 10500.0, True),  # +500 s: 5 % of 10000, tolerated
@@ -780,34 +780,34 @@ def _zone_run(longest_s: float, short_05_s: float) -> RunMetrics:
     ],
 )
 def test_a_house_finding_needs_the_time_short_to_be_alike_as_well(
-    three: House, count_short_s: float, fgd_short_s: float, finding: bool
+    three: House, count_short_s: float, zbd_short_s: float, finding: bool
 ):
     """The longest spell is the same (3700 s on both), so only ``short_05_s`` can tell."""
-    fgd = _zone_run(3700.0, fgd_short_s)
+    zbd = _zone_run(3700.0, zbd_short_s)
     count = replace(_zone_run(3700.0, count_short_s), variant="vt_count")
-    verdict = verdicts(fgd, {"vt_count": count}, three)[Criterion.COMFORT]
+    verdict = verdicts(zbd, {"vt_count": count}, three)[Criterion.COMFORT]
     assert verdict.passed is False
     assert verdict.house_finding is finding
 
 
 def test_a_longer_spell_with_the_same_time_short_is_still_the_plugins(three: House):
-    fgd = _zone_run(5000.0, 10000.0)
+    zbd = _zone_run(5000.0, 10000.0)
     count = replace(_zone_run(3700.0, 10000.0), variant="vt_count")
-    assert verdicts(fgd, {"vt_count": count}, three)[Criterion.COMFORT].house_finding is False
+    assert verdicts(zbd, {"vt_count": count}, three)[Criterion.COMFORT].house_finding is False
 
 
 def test_a_failure_on_another_zone_than_vt_counts_is_the_plugins(three: House):
-    fgd = _cold_zones(ok2=3700.0)
+    zbd = _cold_zones(ok2=3700.0)
     count = replace(_cold_zones(ok=3700.0), variant="vt_count")
-    verdict = verdicts(fgd, {"vt_count": count}, three)[Criterion.COMFORT]
+    verdict = verdicts(zbd, {"vt_count": count}, three)[Criterion.COMFORT]
     assert verdict.passed is False
     assert verdict.house_finding is False
 
 
 def test_one_zone_that_is_the_plugins_alone_makes_the_whole_failure_the_plugins(three: House):
-    fgd = _cold_zones(ok=3700.0, ok2=3700.0)
+    zbd = _cold_zones(ok=3700.0, ok2=3700.0)
     count = replace(_cold_zones(ok=3700.0), variant="vt_count")  # ok2 is fine under VT's rule
-    verdict = verdicts(fgd, {"vt_count": count}, three)[Criterion.COMFORT]
+    verdict = verdicts(zbd, {"vt_count": count}, three)[Criterion.COMFORT]
     assert verdict.passed is False
     assert verdict.house_finding is False
 
@@ -856,7 +856,7 @@ def _seeds(own_s: list[float], **given: Any) -> list[RunMetrics]:
     return [
         run(
             seed=seed,
-            needless_fgd_s=0.4 * total,
+            needless_zbd_s=0.4 * total,
             needless_defer_s=0.6 * total,
             **given,
         )
@@ -947,10 +947,10 @@ def test_compare_wants_a_gain_of_a_tenth_of_the_needless_time(other_s: float, ga
 
 def test_compare_counts_the_needless_time_in_both_sources_together():
     """The plugin's own and the one it left to VT: moving time from one to the other is no gain."""
-    draft = [run(seed=1, needless_fgd_s=10000.0, needless_defer_s=0.0)]
-    moved = [run(seed=1, needless_fgd_s=0.0, needless_defer_s=10000.0)]
+    draft = [run(seed=1, needless_zbd_s=10000.0, needless_defer_s=0.0)]
+    moved = [run(seed=1, needless_zbd_s=0.0, needless_defer_s=10000.0)]
     assert compare(draft, moved).gain is False
-    saved = [run(seed=1, needless_fgd_s=0.0, needless_defer_s=8000.0)]
+    saved = [run(seed=1, needless_zbd_s=0.0, needless_defer_s=8000.0)]
     result = compare(draft, saved)
     assert result.gain is True
     assert result.needless_draft_s == pytest.approx(10000.0)

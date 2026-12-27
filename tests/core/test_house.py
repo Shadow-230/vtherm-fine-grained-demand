@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand.core.house import (
+from custom_components.vtherm_zone_boiler_demand.core.house import (
     UNREADABLE,
     Decision,
     HouseInput,
@@ -34,15 +34,15 @@ from custom_components.vtherm_fine_grained_demand.core.house import (
     call_of,
     decide,
 )
-from custom_components.vtherm_fine_grained_demand.core.never import NeverState, never_reasons
-from custom_components.vtherm_fine_grained_demand.core.params import (
+from custom_components.vtherm_zone_boiler_demand.core.never import NeverState, never_reasons
+from custom_components.vtherm_zone_boiler_demand.core.params import (
     CheckParams,
     HouseParams,
     ZoneParams,
     check_errors,
 )
-from custom_components.vtherm_fine_grained_demand.core.rogue import RogueState, is_rogue
-from custom_components.vtherm_fine_grained_demand.core.zone import (
+from custom_components.vtherm_zone_boiler_demand.core.rogue import RogueState, is_rogue
+from custom_components.vtherm_zone_boiler_demand.core.zone import (
     Block,
     Reason,
     ZoneInput,

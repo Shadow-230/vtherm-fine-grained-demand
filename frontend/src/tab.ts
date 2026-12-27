@@ -1,4 +1,4 @@
-// The plugin's own tab in the dashboard's top bar, "Fine-Grained Demand", and its pages (plan J
+// The plugin's own tab in the dashboard's top bar, "Zone Boiler Demand", and its pages (plan J
 // §D.2, §D.4 and §D.5): the Overview and the Settings, two entries of the tab's left menu. The tab stands right before the dashboard's "VT add-ons" (the order
 // between it and another plugin's tab there follows the plugins' loading). The dashboard hands a page only `hass`
 // and `narrow`.
@@ -10,7 +10,7 @@ import { OVERVIEW_TAG } from "./overview";
 import { SETTINGS_TAG } from "./settings";
 
 /** The plugin's identifier in the dashboard: the one it registers in Python (`PLUGIN_ID`). */
-const PLUGIN = "vtherm_fine_grained_demand";
+const PLUGIN = "vtherm_zone_boiler_demand";
 
 /** The tab's identifier: its pages name it. */
 export const TAB_ID = `${PLUGIN}.tab`;

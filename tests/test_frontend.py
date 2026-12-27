@@ -3,7 +3,7 @@ that the two sides — Python and TypeScript — name the same things.
 
 Written from plan-0.1 item H (§6.2, §6.3, §7, §8 "Package", §11, §15), not from the code. These
 tests read files only; they run without Home Assistant. Some wait for the build: the module
-(``custom_components/vtherm_fine_grained_demand/frontend/vtherm-fine-grained-demand-dashboard.js``)
+(``custom_components/vtherm_zone_boiler_demand/frontend/vtherm-zone-boiler-demand-dashboard.js``)
 and ``THIRD_PARTY_LICENSES.txt`` are built by the main session and committed; until then the tests
 of the built file fail (they are not skipped, so nothing ships without them).
 
@@ -24,24 +24,24 @@ from typing import Any
 
 import pytest
 
-from custom_components.vtherm_fine_grained_demand import dashboard as dashboard_module
-from custom_components.vtherm_fine_grained_demand import runtime as runtime_module
-from custom_components.vtherm_fine_grained_demand import websocket_api
-from custom_components.vtherm_fine_grained_demand.core.answer import ANSWER_MAX_AGE_S
-from custom_components.vtherm_fine_grained_demand.core.house import HouseReason, Outcome, Role
-from custom_components.vtherm_fine_grained_demand.core.reading import Problem
-from custom_components.vtherm_fine_grained_demand.core.zone import Block, Reason
-from custom_components.vtherm_fine_grained_demand.entity import (
+from custom_components.vtherm_zone_boiler_demand import dashboard as dashboard_module
+from custom_components.vtherm_zone_boiler_demand import runtime as runtime_module
+from custom_components.vtherm_zone_boiler_demand import websocket_api
+from custom_components.vtherm_zone_boiler_demand.core.answer import ANSWER_MAX_AGE_S
+from custom_components.vtherm_zone_boiler_demand.core.house import HouseReason, Outcome, Role
+from custom_components.vtherm_zone_boiler_demand.core.reading import Problem
+from custom_components.vtherm_zone_boiler_demand.core.zone import Block, Reason
+from custom_components.vtherm_zone_boiler_demand.entity import (
     FAILED_REASON,
     NOT_READABLE_REASON,
     ZoneRequest,
 )
-from custom_components.vtherm_fine_grained_demand.issues import IssueKey
+from custom_components.vtherm_zone_boiler_demand.issues import IssueKey
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = ROOT / "custom_components/vtherm_fine_grained_demand"
+PACKAGE = ROOT / "custom_components/vtherm_zone_boiler_demand"
 BUILT = PACKAGE / "frontend"
-MODULE = BUILT / "vtherm-fine-grained-demand-dashboard.js"
+MODULE = BUILT / "vtherm-zone-boiler-demand-dashboard.js"
 LICENSES = BUILT / "THIRD_PARTY_LICENSES.txt"
 FRONT = ROOT / "frontend"
 SRC = FRONT / "src"
@@ -79,7 +79,7 @@ def flat(section: Any, prefix: str = "") -> dict[str, str]:
 
 
 PLACEHOLDER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
-BRAND = "Fine-Grained Demand"
+BRAND = "Zone Boiler Demand"
 WORDS = re.compile(r"[^\W\d_]{4,}")
 """A word long enough to need a translation: a unit ("min", "h") is not one."""
 
@@ -105,8 +105,8 @@ def test_the_built_module_names_what_python_declares_and_asks() -> None:
         ".widget.house",
         ".widget.zone",
         ".remove.boiler_power",
-        "vtherm-fine-grained-demand-house",
-        "vtherm-fine-grained-demand-zone",
+        "vtherm-zone-boiler-demand-house",
+        "vtherm-zone-boiler-demand-zone",
         "core_central_boiler.widget.boiler",
         "core_central_boiler.widget.boiler_power",
         "core_central_boiler.widget.thermostat",
@@ -202,7 +202,7 @@ def test_the_built_files_are_not_ignored_by_git() -> None:
 
 
 def test_the_plugin_id_is_one_in_python_and_in_typescript() -> None:
-    assert dashboard_module.PLUGIN_ID == "vtherm_fine_grained_demand"
+    assert dashboard_module.PLUGIN_ID == "vtherm_zone_boiler_demand"
     declared = re.search(r'export const PLUGIN_ID = "([^"]+)"', source("dashboard.ts"))
     assert declared is not None
     assert declared.group(1) == dashboard_module.PLUGIN_ID
@@ -224,7 +224,7 @@ def test_the_widgets_ids_start_with_the_plugin_id_and_a_dot() -> None:
 def test_the_module_file_and_folder_the_build_writes_are_the_ones_python_serves() -> None:
     config = text(FRONT / "vite.config.ts")
     assert f'"{dashboard_module.MODULE}"' in config
-    assert "../custom_components/vtherm_fine_grained_demand/frontend" in config
+    assert "../custom_components/vtherm_zone_boiler_demand/frontend" in config
     assert dashboard_module.FRONTEND_DIR == PACKAGE / "frontend"
     assert dashboard_module.STATIC_URL == f"/{dashboard_module.PLUGIN_ID}_frontend"
 
@@ -373,10 +373,10 @@ def test_the_widgets_texts_are_texts_not_empty_not_keys_not_the_same_in_polish_a
 
 def test_the_widgets_titles_are_the_plans_in_english() -> None:
     english = widget_texts("en")
-    assert english["dashboard.house.title"] == "Fine-Grained Demand: what the zones ask"
-    assert english["dashboard.zone.title"] == "Fine-Grained Demand: does this zone ask for heat?"
+    assert english["dashboard.house.title"] == "Zone Boiler Demand: what the zones ask"
+    assert english["dashboard.zone.title"] == "Zone Boiler Demand: does this zone ask for heat?"
     polish = widget_texts("pl")
-    assert polish["dashboard.house.title"].startswith("Fine-Grained Demand: ")
+    assert polish["dashboard.house.title"].startswith("Zone Boiler Demand: ")
     assert polish["dashboard.house.title"] != english["dashboard.house.title"]
 
 
@@ -593,11 +593,11 @@ def test_the_part_does_not_name_an_entity_id_or_write_to_vt() -> None:
 
 # --- the cards' module: the second one built ------------------------------------------------------
 
-CARDS_MODULE = BUILT / "vtherm-fine-grained-demand-cards.js"
+CARDS_MODULE = BUILT / "vtherm-zone-boiler-demand-cards.js"
 CARD_TAGS = (
-    "vtherm-fine-grained-demand-boiler-card",
-    "vtherm-fine-grained-demand-chart-card",
-    "vtherm-fine-grained-demand-zones-card",
+    "vtherm-zone-boiler-demand-boiler-card",
+    "vtherm-zone-boiler-demand-chart-card",
+    "vtherm-zone-boiler-demand-zones-card",
 )
 
 
@@ -613,7 +613,7 @@ def test_the_cards_module_declares_the_three_cards_and_what_a_card_must_have() -
         assert name in body, name
     for name in ("getGridOptions", "getCardSize", websocket_api.COMMAND):
         assert name in body, name
-    assert "vtherm_fine_grained_demand/history" in body
+    assert "vtherm_zone_boiler_demand/history" in body
 
 
 def test_the_cards_module_registers_nothing_with_the_dashboard() -> None:
@@ -632,9 +632,7 @@ def test_the_cards_module_registers_nothing_with_the_dashboard() -> None:
     ):
         assert name not in body, name
     # the dashboard's own tags (house, zone, zones, overview) are not defined by this module
-    assert not re.search(
-        r"""["']vtherm-fine-grained-demand-(house|zone|zones|overview)["']""", body
-    )
+    assert not re.search(r"""["']vtherm-zone-boiler-demand-(house|zone|zones|overview)["']""", body)
 
 
 def test_the_cards_module_loads_nothing_from_the_network_and_names_no_source_map() -> None:
@@ -686,7 +684,7 @@ def test_the_cards_module_is_built_from_the_cards_source_by_the_same_build() -> 
 
 
 def test_the_folder_python_serves_is_the_one_the_cards_module_is_built_into() -> None:
-    from custom_components.vtherm_fine_grained_demand import cards as cards_module
+    from custom_components.vtherm_zone_boiler_demand import cards as cards_module
 
     folder = getattr(cards_module, "FRONTEND_DIR", dashboard_module.FRONTEND_DIR)
     assert folder == BUILT == PACKAGE / "frontend"
@@ -705,7 +703,7 @@ def test_the_cards_source_names_what_python_serves_and_the_card_picker_lists() -
 
 def test_the_card_tags_follow_the_plugins_naming() -> None:
     for tag in CARD_TAGS:
-        assert tag.startswith("vtherm-fine-grained-demand-")
+        assert tag.startswith("vtherm-zone-boiler-demand-")
         assert tag.endswith("-card")
     assert len(set(CARD_TAGS)) == 3
 
