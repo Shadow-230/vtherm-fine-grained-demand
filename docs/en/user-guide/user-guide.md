@@ -101,6 +101,10 @@ language they may read differently.
 `custom_components/vtherm_zone_boiler_demand/` in your Home Assistant configuration folder, then
 restart Home Assistant. Updates are then up to you.
 
+Only one entry of the plugin can exist: it serves the whole house. After the restart, follow the
+[quick start](#3-quick-start). **When you choose "Create", the plugin decides about the boiler at
+once**, so check VT's thresholds first: they are the fall-back.
+
 <a id="from-the-first-beta"></a>
 
 ### 2.1 Coming from the first beta
@@ -110,8 +114,8 @@ name for a new integration, so it does not update the first beta: the Marketplac
 it and install it again.
 
 1. Note your settings. They are not carried over.
-2. Settings → Devices & services: delete the entry "VTherm Fine-Grained Demand". From then on VT's
-   own thresholds decide, so check that at least one is on.
+2. Check that at least one of VT's own thresholds is on: they decide until the new plugin is set up.
+   Then delete the entry "VTherm Fine-Grained Demand" in Settings → Devices & services.
 3. Uninstall it in the Marketplace and restart Home Assistant.
 4. Install the plugin under its new name as above, restart, and go through the
    [quick start](#3-quick-start).
@@ -120,10 +124,6 @@ The entities have new ids: `sensor.vtherm_fine_grained_demand_…` is now
 `sensor.zone_boiler_demand_…`. Change them in your automations. Add the cards again: the types
 `custom:vtherm-fine-grained-demand-…` no longer work. A regulator that reads "Heat unavailable"
 (such as SmartPI) needs the new sensor. The old entities' history does not pass to the new ones.
-
-Only one entry of the plugin can exist: it serves the whole house. After the restart, follow the
-[quick start](#3-quick-start). **When you choose "Create", the plugin decides about the boiler at
-once**, so check VT's thresholds first: they are the fall-back.
 
 <a id="quick-start"></a>
 

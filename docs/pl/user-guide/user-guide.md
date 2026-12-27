@@ -102,6 +102,10 @@ interfejsie mogą brzmieć inaczej.
 `custom_components/vtherm_zone_boiler_demand/` w folderze konfiguracji Home Assistanta, potem
 uruchom Home Assistant ponownie. Aktualizacje są wtedy po Twojej stronie.
 
+Może istnieć tylko jeden wpis wtyczki: obsługuje cały dom. Po ponownym uruchomieniu przejdź przez
+[szybki start](#3-szybki-start). **Gdy wybierzesz „Utwórz”, wtyczka od razu zacznie decydować o
+kotle**, więc najpierw sprawdź progi VT: to one są rezerwą.
+
 <a id="from-the-first-beta"></a>
 
 ### 2.1 Przejście z pierwszej bety
@@ -110,11 +114,12 @@ W pierwszej becie wtyczka nazywała się „VTherm Fine-Grained Demand”. Home 
 nazwę za nową integrację, więc nie aktualizuje pierwszej bety: Marketplace podaje, że trzeba ją
 odinstalować i zainstalować ponownie.
 
-1. **Zapisz swoje ustawienia.** Nie przechodzą same.
-2. **Usuń stary wpis.** Ustawienia → Urządzenia i usługi: usuń wpis „VTherm Fine-Grained Demand”.
-   Od tej chwili decydują własne progi VT, więc sprawdź, czy przynajmniej jeden jest włączony.
-3. **Odinstaluj starą wtyczkę** w Marketplace i uruchom ponownie Home Assistant.
-4. **Zainstaluj wtyczkę pod nową nazwą** jak wyżej, uruchom ponownie i przejdź
+1. Zapisz swoje ustawienia. Nie przechodzą same.
+2. Sprawdź, czy przynajmniej jeden własny próg VT jest włączony: to progi decydują, dopóki nowa
+   wtyczka nie jest skonfigurowana. Potem usuń wpis „VTherm Fine-Grained Demand” w Ustawienia →
+   Urządzenia i usługi.
+3. Odinstaluj ją w Marketplace i uruchom ponownie Home Assistant.
+4. Zainstaluj wtyczkę pod nową nazwą jak wyżej, uruchom ponownie i przejdź
    [szybki start](#3-szybki-start).
 
 Encje mają nowe identyfikatory: `sensor.vtherm_fine_grained_demand_…` to teraz
@@ -122,10 +127,6 @@ Encje mają nowe identyfikatory: `sensor.vtherm_fine_grained_demand_…` to tera
 `custom:vtherm-fine-grained-demand-…` już nie działają. Regulator, który czyta „Brak ciepła z
 kotła” (na przykład SmartPI), potrzebuje nowego czujnika. Historia starych encji nie przechodzi na
 nowe.
-
-Może istnieć tylko jeden wpis wtyczki: obsługuje cały dom. Po ponownym uruchomieniu przejdź przez
-[szybki start](#3-szybki-start). **Gdy wybierzesz „Utwórz”, wtyczka od razu zacznie decydować o
-kotle**, więc najpierw sprawdź progi VT: to one są rezerwą.
 
 <a id="quick-start"></a>
 
