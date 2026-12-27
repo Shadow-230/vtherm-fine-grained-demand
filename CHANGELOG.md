@@ -6,8 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-These notes describe the whole plugin. It is the first beta: the tests on a live Home Assistant are
-still running.
+These notes describe the whole plugin. It is the first beta: it passed its checks on a test Home
+Assistant, but has not run for long yet.
 
 ### What it is
 
@@ -70,6 +70,9 @@ Step by step: the user guide, sections [2 (installation)](https://github.com/Sha
 
 - Tested automatically on Home Assistant 2026.11.0 and 2026.12.2 with VT 13.1.0, and in a simulator of
   several model houses. The default values have not been measured in a real house.
+- On a test Home Assistant (2026.12.1, with VT 13.0.2 and 13.1.0) every check that was run passed. Not
+  checked there yet: a long run, control with SmartPI, a request that ends at exactly 30 %, and VT
+  refusing the plugin.
 - If the boiler does not do what you expect, disable the plugin: VT's thresholds take over. Please
   [report it](https://github.com/Shadow-230/vtherm-fine-grained-demand/issues).
 - If every temperature sensor is silent for longer than VT's safety delay, the boiler is not called.

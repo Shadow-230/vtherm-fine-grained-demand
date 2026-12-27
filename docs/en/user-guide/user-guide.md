@@ -254,7 +254,8 @@ cycle, and VT's default cycle is 5 minutes. That is short for thermal actuators 
 - **Once it counts,** the zone goes on counting while the relay is off for less than that time, because an
   actuator closes about as slowly as it opens (this is assumed, not measured). So the boiler runs on
   through the breaks, instead of about 2 minutes in each cycle. On a 5-minute cycle this holds while
-  the demand stays above 40 %.
+  the demand stays above 40 %. At 40 % and below the boiler stops, though the zone may still ask: "Stop
+  below" at 30 % then has no effect ([12.5](#125-how-to-choose-stop-below)).
 - **If a longer break is coming,** the zone stops counting as soon as the relay goes off. The plugin works
   that out from the demand and the cycle; it takes a cycle under 5 minutes as 5.
 - **On a 10-minute cycle this helps little:** most breaks are longer than 3 minutes, so the boiler may still
@@ -836,6 +837,12 @@ A zone that asks because of its regulator stops once it has reached its setpoint
 wants less than this value, 30 % by default. A low value lets the boiler heat longer, and with Auto
 TPI it starts more often. A high value ends the request sooner, and in frost the rooms are a little
 cooler. The default lies between the two.
+
+**A zone on a relay with a 5-minute cycle:** when it asks alone, the boiler stops earlier, at a demand of
+about 40 % (with 3 minutes for the valve to open). Its breaks are then too long for it to count as open.
+The zone goes on asking, and the heat call says that no zone is open for long enough. A value below
+40 % changes nothing there; a longer cycle in VT helps
+([4.3](#43-slow-valves-thermal-actuators-and-the-opening-threshold)).
 
 These are results of the simulator, not measurements in a real home.
 
