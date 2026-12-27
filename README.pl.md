@@ -59,8 +59,7 @@ jego własny interfejs wtyczek i nigdy sama nie przełącza kotła. Co najpierw 
 
 # Instalacja
 
-Zainstaluj najnowsze wydanie ze [strony wydań][releases]; dopóki ta strona jest pusta, nie ma czego
-instalować. W skrócie:
+Zainstaluj najnowsze wydanie ze [strony wydań][releases]. W skrócie:
 
 1. Dodaj `Shadow-230/vtherm-fine-grained-demand` z linku: w Marketplace (Home Assistant 2026.11 i
    nowszy). Ten przycisk otwiera je w Twoim Home Assistancie:
@@ -189,10 +188,10 @@ Gałąź `main` zawiera kod gotowy do wydania i te dokumenty; rozwijany kod jest
 
 # Stan
 
-Wersja 0.1 jest w budowie. Co jest zrobione, w pracy i do zrobienia,
+Jest już pierwsza beta wersji 0.1. Co jest zrobione, w pracy i do zrobienia,
 pozycja po pozycji, pokazuje jedna tablica: [plan rozwoju][plan].
 
-Co się zmienia, pozycja po pozycji: [CHANGELOG.md](CHANGELOG.md). Każde wydanie będzie na
+Co się zmienia, pozycja po pozycji: [CHANGELOG.md](CHANGELOG.md). Każde wydanie jest na
 [stronie wydań][releases].
 
 # Plan rozwoju

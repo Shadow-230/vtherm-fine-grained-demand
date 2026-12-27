@@ -58,8 +58,7 @@ plugin interface and never switches the boiler itself. What to set up in VT firs
 
 # Installation
 
-Install the newest release from the [releases page][releases]; while that page is empty, there is
-nothing to install. In short:
+Install the newest release from the [releases page][releases]. In short:
 
 1. Add `Shadow-230/vtherm-fine-grained-demand` from its link: in the Marketplace (Home Assistant
    2026.11 and later). This button opens it in your Home Assistant:
@@ -188,9 +187,9 @@ on the [`qas`][qas] branch.
 
 # Status
 
-Version 0.1 is in development. What is done, in work and to do, item by item, is on one board: the [development plan][plan].
+The first beta of version 0.1 is out. What is done, in work and to do, item by item, is on one board: the [development plan][plan].
 
-What changes, item by item: [CHANGELOG.md](CHANGELOG.md). Every release will be on the
+What changes, item by item: [CHANGELOG.md](CHANGELOG.md). Every release is on the
 [releases page][releases].
 
 # Roadmap
