@@ -116,7 +116,8 @@ install the plugin again.
 1. Note your settings. They are not carried over.
 2. Check that at least one of VT's own thresholds is on: they decide until the new plugin is set up.
    Then delete the entry "VTherm Fine-Grained Demand" in Settings → Devices & services.
-3. Uninstall it in the Marketplace and restart Home Assistant.
+3. Uninstall it in the Marketplace. If the folder `custom_components/vtherm_fine_grained_demand/` is
+   still there, delete it. Restart Home Assistant.
 4. Install the plugin under its new name as above, restart, and go through the
    [quick start](#3-quick-start).
 

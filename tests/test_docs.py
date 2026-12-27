@@ -1540,10 +1540,11 @@ def test_a_finding_prints_its_file_and_line() -> None:
 _OLD = "fi" + "ne"
 _ABBREVIATION = "f" + "gd"
 OLD_IDENTIFIER = re.compile(
-    "|".join([_OLD + "_grained", _OLD + "grained", _OLD + "-grained-demand"]), re.IGNORECASE
+    "|".join([_OLD + "_grained", _OLD + "grained", _OLD + "-grained-demand", "vtherm[_-]" + _OLD]),
+    re.IGNORECASE,
 )
 """The old name in its identifier forms: ``<old>_grained``, ``<old>grained`` (also CamelCase),
-and the address ``<old>-grained-demand``."""
+the address ``<old>-grained-demand``, and the domain cut short, ``vtherm_<old>``."""
 OLD_ABBREVIATION = re.compile(_ABBREVIATION, re.IGNORECASE)
 """The old abbreviation, in any case, as a part of any word."""
 OLD_DISPLAY_NAME = re.compile(
@@ -1638,6 +1639,7 @@ def test_the_old_name_does_not_come_back() -> None:
 
 
 OLD_FORMS = [
+    "custom_components.vtherm_" + _OLD,
     _OLD + "_grained_demand",
     "vtherm_" + _OLD + "_grained_demand",
     "vtherm-" + _OLD + "-grained-demand",

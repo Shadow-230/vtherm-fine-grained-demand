@@ -118,7 +118,8 @@ zainstaluj wtyczkę od nowa.
 2. Sprawdź, czy przynajmniej jeden własny próg VT jest włączony: to progi decydują, dopóki nowa
    wtyczka nie jest skonfigurowana. Potem usuń wpis „VTherm Fine-Grained Demand” w Ustawienia →
    Urządzenia i usługi.
-3. Odinstaluj ją w Marketplace i uruchom ponownie Home Assistant.
+3. Odinstaluj ją w Marketplace. Jeśli folder `custom_components/vtherm_fine_grained_demand/` nadal
+   istnieje, usuń go. Uruchom ponownie Home Assistant.
 4. Zainstaluj wtyczkę pod nową nazwą jak wyżej, uruchom ponownie i przejdź
    [szybki start](#3-szybki-start).
 

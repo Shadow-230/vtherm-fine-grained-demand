@@ -813,7 +813,8 @@ async def test_whatever_fails_in_the_cards_part_the_heating_is_the_same(
         said = [
             r
             for r in caplog.records
-            if r.levelno >= logging.WARNING and r.name.startswith("custom_components.vtherm_fine")
+            if r.levelno >= logging.WARNING
+            and r.name.startswith("custom_components.vtherm_zone_boiler_demand")
         ]
         if fault in LOGGED_AS_CARDS:  # the setup says so, in words that name the cards
             assert any("card" in r.getMessage().lower() for r in said), fault
