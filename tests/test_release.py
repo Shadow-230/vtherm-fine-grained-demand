@@ -283,7 +283,19 @@ def test_the_release_script_names_this_plugin_and_no_other() -> None:
     assert release.PACKAGE == "vtherm_zone_boiler_demand.zip"
     for name in ("DOMAIN", "PRODUCT", "REPOSITORY", "GUIDE", "PACKAGE"):
         assert "smart" not in getattr(release, name).lower(), name
-        assert "boiler" not in getattr(release, name).lower(), name
+
+
+def test_the_folder_the_domain_the_zip_and_the_names_agree() -> None:
+    """One name everywhere: the integration's folder is its domain, the zip is named after it,
+    and ``hacs.json`` carries the manifest's name and that zip."""
+    hacs = _load(ROOT / "hacs.json")
+    folders = [path.name for path in (ROOT / "custom_components").iterdir() if path.is_dir()]
+    assert "vtherm_zone_boiler_demand" in folders
+    assert MANIFEST["domain"] in folders
+    assert (ROOT / "custom_components" / MANIFEST["domain"] / "manifest.json").is_file()
+    assert hacs["filename"] == f"{MANIFEST['domain']}.zip"
+    assert hacs["name"] == MANIFEST["name"]
+    assert _release_script().FOLDER == f"custom_components/{MANIFEST['domain']}/"
 
 
 def test_hacs_installs_the_releases_zip() -> None:
@@ -1300,7 +1312,8 @@ def test_the_release_before_must_be_filed_first() -> None:
 def test_a_release_takes_its_notes_from_unreleased(tmp_path: Path) -> None:
     """The notes are ``[Unreleased]``'s text, its wrapped lines joined, no heading repeating the
     version (the owner, 2026-12-14), ending with the link comparing the release with the newest
-    published regular release; the title is "Zone Boiler Demand for Versatile Thermostat v<version>"."""
+    published regular release; the title is "Zone Boiler Demand for Versatile Thermostat
+    v<version>"."""
     release = _release_script()
     repo = _make_repo(tmp_path)
     done = release.prepare("v0.2.7", _published(*_REGULAR), repo)

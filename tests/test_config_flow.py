@@ -213,7 +213,7 @@ async def test_the_setup_path_creates_the_entry_with_the_settings_in_its_options
     assert entries(hass) == []  # nothing is created before "Create"
     result = await finish(hass, menu)
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == TITLE == "Zone Boiler Demand for Versatile Thermostat"
+    assert result["title"] == TITLE == "Zone Boiler Demand"
     assert result["data"] == {}
     assert result["options"] == {"level": "simple", "alone": []}
     await hass.async_block_till_done()
