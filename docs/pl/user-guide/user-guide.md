@@ -7,9 +7,9 @@ Status: aktualny.
 > **Po skonfigurowaniu wtyczka decyduje o kotle, a polecenia wysyła Versatile Thermostat.** Czego
 > potrzebuje, mówią [wymagania](#1-wymagania).
 
-Zone Boiler Demand for Versatile Thermostat to wtyczka (nie jest częścią VT ani dziełem jego autorów) do
-[Versatile Thermostat][vt] (VT), integracji Home Assistanta, która prowadzi pomieszczenia domu.
-Obserwuje dom strefa po strefie i decyduje, kiedy kocioł ma grzać. Nie steruje pomieszczeniami,
+Zone Boiler Demand for Versatile Thermostat to wtyczka do [Versatile Thermostat][vt] (VT),
+integracji Home Assistanta, która prowadzi pomieszczenia domu. Nie jest częścią VT ani dziełem jego
+autorów. Obserwuje dom strefa po strefie i decyduje, kiedy kocioł ma grzać. Nie steruje pomieszczeniami,
 zaworami ani wodą w kotle.
 
 Ten przewodnik to pełna instrukcja używania wtyczki. Nazwy w cudzysłowie to dokładnie to, co Home
@@ -79,8 +79,8 @@ Jeśli czegoś brakuje, wtyczka mówi o tym w menu ustawień i w Naprawach Home 
 ## 2. Instalacja
 
 Wtyczkę instaluje się z jej wydań, wymienionych na
-[stronie wydań](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases). Wtyczka potrzebuje Home Assistant 2026.11.0 lub
-nowszego oraz Versatile Thermostat ze skonfigurowanym kotłem centralnym.
+[stronie wydań](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases). Wtyczka potrzebuje
+Home Assistant 2026.11.0 lub nowszego oraz VT ze skonfigurowanym kotłem centralnym.
 
 Wybierz wydanie, a nie gałąź `main`. Gałąź nie ma pliku zip.
 
@@ -92,14 +92,36 @@ interfejsie mogą brzmieć inaczej.
 1. Settings → **Marketplace** → **Add from link** (w prawym górnym rogu), wpisz
    `Shadow-230/vtherm-zone-boiler-demand` i wybierz **Add**. Repozytorium dodane z linku wymaga
    połączenia z GitHubem; Home Assistant poprosi o nie za pierwszym razem.
-2. Otwórz **Zone Boiler Demand for Versatile Thermostat** i zainstaluj: proponuje najnowsze wydanie. Bety i kandydatów
-   do wydania proponuje dopiero, gdy wybierzesz **Include pre-releases** w menu na stronie wtyczki.
-   Dopóki wydana jest tylko beta, zrób to najpierw: bez tego instalacja kończy się błędem.
+2. Otwórz **Zone Boiler Demand for Versatile Thermostat** i zainstaluj: proponuje najnowsze
+   wydanie. Bety i kandydatów do wydania proponuje dopiero, gdy wybierzesz **Include pre-releases**
+   w menu na stronie wtyczki. Dopóki wydana jest tylko beta, zrób to najpierw: bez tego instalacja
+   kończy się błędem.
 3. Uruchom ponownie Home Assistant.
 
 **Ręcznie:** pobierz z wydania plik `vtherm_zone_boiler_demand.zip`. Rozpakuj go do
 `custom_components/vtherm_zone_boiler_demand/` w folderze konfiguracji Home Assistanta, potem
 uruchom Home Assistant ponownie. Aktualizacje są wtedy po Twojej stronie.
+
+<a id="from-the-first-beta"></a>
+
+### 2.1 Przejście z pierwszej bety
+
+W pierwszej becie wtyczka nazywała się „VTherm Fine-Grained Demand”. Home Assistant bierze nową
+nazwę za nową integrację, więc nie aktualizuje pierwszej bety: Marketplace podaje, że trzeba ją
+odinstalować i zainstalować ponownie.
+
+1. **Zapisz swoje ustawienia.** Nie przechodzą same.
+2. **Usuń stary wpis.** Ustawienia → Urządzenia i usługi: usuń wpis „VTherm Fine-Grained Demand”.
+   Od tej chwili decydują własne progi VT, więc sprawdź, czy przynajmniej jeden jest włączony.
+3. **Odinstaluj starą wtyczkę** w Marketplace i uruchom ponownie Home Assistant.
+4. **Zainstaluj wtyczkę pod nową nazwą** jak wyżej, uruchom ponownie i przejdź
+   [szybki start](#3-szybki-start).
+
+Encje mają nowe identyfikatory: `sensor.vtherm_fine_grained_demand_…` to teraz
+`sensor.zone_boiler_demand_…`. Zmień je w automatyzacjach. Karty dodaj od nowa: typy
+`custom:vtherm-fine-grained-demand-…` już nie działają. Regulator, który czyta „Brak ciepła z
+kotła” (na przykład SmartPI), potrzebuje nowego czujnika. Historia starych encji nie przechodzi na
+nowe.
 
 Może istnieć tylko jeden wpis wtyczki: obsługuje cały dom. Po ponownym uruchomieniu przejdź przez
 [szybki start](#3-szybki-start). **Gdy wybierzesz „Utwórz”, wtyczka od razu zacznie decydować o
@@ -112,8 +134,9 @@ kotle**, więc najpierw sprawdź progi VT: to one są rezerwą.
 1. **Przygotuj VT.** Ustaw kocioł centralny z jego dwoma poleceniami, zaznacz go w każdym
    termostacie, który grzeje z kotła, i zostaw włączony przynajmniej jeden z progów
    ([Wymagania](#1-wymagania)).
-2. **Dodaj wtyczkę.** Ustawienia → Urządzenia i usługi → Dodaj integrację → **VTherm Fine-Grained
-   Demand**. Pierwszy formularz to „Ogólne”: poziom szczegółowości. Na początek wystarczy „Prosty”.
+2. **Dodaj wtyczkę.** Ustawienia → Urządzenia i usługi → Dodaj integrację →
+   **Zone Boiler Demand for Versatile Thermostat**. Pierwszy formularz to „Ogólne”: poziom
+   szczegółowości. Na początek wystarczy „Prosty”.
 3. **Przejdź przez menu.** Na górze menu wymienia, co wtyczka znajduje w VT. Potwierdź „Kiedy
    grzać”; każda wartość jest domyślnie ostrożna. Dopóki nie potwierdzisz wszystkich części, ostatni
    wiersz to „Konfiguracja niekompletna”; potem zmienia się w „Utwórz”.

@@ -7,10 +7,10 @@ Status: current.
 > **Once set up, the plugin decides about the boiler, and Versatile Thermostat sends the
 > commands.** What it needs is in the [prerequisites](#1-prerequisites).
 
-Zone Boiler Demand for Versatile Thermostat is a plugin (not part of VT and not made by its authors) for
-[Versatile Thermostat][vt] (VT), a Home Assistant integration that runs the rooms of a house. It
-watches the house zone by zone and decides when the boiler should heat. It does not control rooms,
-valves or the boiler's water.
+Zone Boiler Demand for Versatile Thermostat is a plugin (not part of VT and not made by its
+authors) for [Versatile Thermostat][vt] (VT), a Home Assistant integration that runs the rooms of a
+house. It watches the house zone by zone and decides when the boiler should heat. It does not
+control rooms, valves or the boiler's water.
 
 This guide is the full manual for using the plugin. Names in quotes are exactly what Home
 Assistant shows on screen.
@@ -78,8 +78,8 @@ Repairs ([7](#7-repairs)).
 ## 2. Installation
 
 The plugin is installed from its releases, listed on the
-[releases page](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases). It needs Home Assistant 2026.11.0 or newer and
-Versatile Thermostat with its central boiler configured.
+[releases page](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases). It needs Home
+Assistant 2026.11.0 or newer and Versatile Thermostat with its central boiler configured.
 
 Pick a release, not the branch `main`. The branch has no zip file.
 
@@ -91,15 +91,35 @@ language they may read differently.
 1. Settings → **Marketplace** → **Add from link** (upper right), enter
    `Shadow-230/vtherm-zone-boiler-demand` and select **Add**. A repository added from its link
    needs the GitHub connection; Home Assistant asks for it the first time.
-2. Open **Zone Boiler Demand for Versatile Thermostat** and install it: it offers the newest release. Betas and
-   release candidates are offered only once you choose **Include pre-releases** in the menu on the
-   plugin's page. While only a beta is out, do this first: without it the installation stops with
-   an error.
+2. Open **Zone Boiler Demand for Versatile Thermostat** and install it: it offers the newest
+   release. Betas and release candidates are offered only once you choose **Include pre-releases**
+   in the menu on the plugin's page. While only a beta is out, do this first: without it the
+   installation stops with an error.
 3. Restart Home Assistant.
 
 **By hand:** download `vtherm_zone_boiler_demand.zip` from a release. Unpack it into
 `custom_components/vtherm_zone_boiler_demand/` in your Home Assistant configuration folder, then
 restart Home Assistant. Updates are then up to you.
+
+<a id="from-the-first-beta"></a>
+
+### 2.1 Coming from the first beta
+
+In the first beta the plugin was called "VTherm Fine-Grained Demand". Home Assistant takes the new
+name for a new integration, so it does not update the first beta: the Marketplace says to uninstall
+it and install it again.
+
+1. Note your settings. They are not carried over.
+2. Settings → Devices & services: delete the entry "VTherm Fine-Grained Demand". From then on VT's
+   own thresholds decide, so check that at least one is on.
+3. Uninstall it in the Marketplace and restart Home Assistant.
+4. Install the plugin under its new name as above, restart, and go through the
+   [quick start](#3-quick-start).
+
+The entities have new ids: `sensor.vtherm_fine_grained_demand_…` is now
+`sensor.zone_boiler_demand_…`. Change them in your automations. Add the cards again: the types
+`custom:vtherm-fine-grained-demand-…` no longer work. A regulator that reads "Heat unavailable"
+(such as SmartPI) needs the new sensor. The old entities' history does not pass to the new ones.
 
 Only one entry of the plugin can exist: it serves the whole house. After the restart, follow the
 [quick start](#3-quick-start). **When you choose "Create", the plugin decides about the boiler at
@@ -112,8 +132,9 @@ once**, so check VT's thresholds first: they are the fall-back.
 1. **Prepare VT.** Set up the central boiler with its two commands, tick it in each thermostat that
    heats from the boiler, and keep at least one of its thresholds on
    ([Prerequisites](#1-prerequisites)).
-2. **Add the plugin.** Settings → Devices & services → Add integration → **VTherm Fine-Grained
-   Demand**. The first form is "General": the level of detail. "Simple" is enough to start.
+2. **Add the plugin.** Settings → Devices & services → Add integration → **Zone Boiler Demand for
+   Versatile Thermostat**. The first form is "General": the level of detail. "Simple" is enough to
+   start.
 3. **Go through the menu.** At its top the menu lists what the plugin finds in VT. Confirm
    "When to heat"; every value has a cautious default. Until every part is confirmed the last line
    reads "Configuration incomplete"; then it becomes "Create".
