@@ -245,8 +245,27 @@ VT helps, because each "on" phase then lasts longer. For a fast motorised valve 
 At zero the zone counts as soon as its valve opens or its relay switches on, and stops as soon as it
 closes.
 
-**Zones with a relay: set a cycle of at least 30 minutes in VT.** A relay switches on and off in every
-cycle, and VT's default cycle is 5 minutes. That is short for thermal actuators and for a boiler:
+**Which cycle to set in VT.** Each VT thermostat has a cycle of its own, 5 minutes by default:
+
+| Heating in the zone | Cycle in VT | Why |
+|---|---|---|
+| Underfloor or other slow heating on a relay | 30 minutes | VT's own advice for a boiler. The breaks are long, but slow heating evens them out |
+| Radiators on a relay or on thermal actuators | 30 minutes | The valve has time to open in each cycle |
+| Radiators with a head that opens gradually | 5 minutes, the default | There is no relay and no breaks |
+
+Avoid a cycle of about 10 minutes on a relay: in the simulator the boiler then started most often.
+
+This advice comes from VT's documentation and the simulator, not from measurements in a real home. In the
+simulator's frost, with Auto TPI:
+
+- **Radiators on a relay** were 0.3 °C or more too cold for 3 % of the day with 30 minutes, and for 9 % with 5.
+- **Underfloor heating on a relay** was cooler with 30 minutes: too cold for about 15 % of the day, and for
+  about 8 % with 5. In mild weather there was no difference. If your floor is too cool in frost, try a
+  shorter cycle.
+- **With 60 minutes** both were too cold for about 20 % of the day. VT's documentation gives 30 to 60
+  minutes for a boiler; start with 30.
+
+**Why 5 minutes is short for a relay.** The relay switches on and off in every cycle:
 
 - **To start counting,** the relay must stay on for the whole "Time for the valve to open". With 3 minutes
   of a 5-minute cycle, that takes a demand of about 60 % or more. A zone that never gets there does
@@ -264,10 +283,9 @@ cycle, and VT's default cycle is 5 minutes. That is short for thermal actuators 
 The price is that the boiler may heat for a moment while the valves are closing. A relay VT has lost
 touch with reads as off, so its zone may also count for up to 3 minutes more.
 
-For gas or oil central heating, VT's own guide advises a cycle of 30 to 60 minutes. The zone then
-reacts more slowly. For the repair to go, the zone must count for as long as the time for the valve to
-open, so about twice that time after the relay switches on. A zone that needs little heat may need the
-longer of these cycles.
+With a longer cycle the zone reacts more slowly. For the repair to go, the zone must count for as long as
+the time for the valve to open, so about twice that time after the relay switches on. A zone that needs
+little heat may need a cycle longer than 30 minutes.
 
 **Two delays add up.** VT has a delay of its own before it starts the boiler (the activation delay in
 its central configuration). It comes on top of the plugin's time, and an "on" phase must outlast

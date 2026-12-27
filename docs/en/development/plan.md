@@ -20,6 +20,7 @@ Status: current.
 |---|---|---|---|
 | 0.1 | P7 | The first beta: without waiting for the end of the tests of P6 or for the full release of Versatile Thermostat 13.1.0 | [`plan-0.1.md`](plans/plan-0.1.md), P7 |
 | 0.1 | DOC-2 | The specification: the scope, the literature, the reference codes used in the code | — |
+| After the first beta | — | A zone on a relay with a cycle of about 10 minutes: in the simulator the boiler starts too often | — |
 | Later | — | Limits that adjust themselves, off by default; a notice when the boiler call changes too often | [`plan-0.1.md`](plans/plan-0.1.md), Later |
 
 ## Done

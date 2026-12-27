@@ -21,6 +21,7 @@ Status: aktualny.
 |---|---|---|---|
 | 0.1 | P7 | Pierwsza beta: bez czekania na koniec testów z P6 i na pełne wydanie Versatile Thermostat 13.1.0 | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P7 |
 | 0.1 | DOC-2 | Specyfikacja: zakres, literatura, kody odnośników używane w kodzie | — |
+| Po pierwszej becie | — | Strefa na przekaźniku z cyklem około 10 minut: w symulatorze kocioł rusza zbyt często | — |
 | Później | — | Progi, które same się dostrajają, domyślnie wyłączone; zgłoszenie, gdy wezwanie kotła zmienia się zbyt często | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), Later |
 
 ## Zrobione

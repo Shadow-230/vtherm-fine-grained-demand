@@ -57,7 +57,8 @@ More in the [README](https://github.com/Shadow-230/vtherm-fine-grained-demand#ho
 
 ### Installing
 
-1. In VT, keep at least one of the central boiler's thresholds on.
+1. In VT, keep at least one of the central boiler's thresholds on. For a zone on a relay, set a cycle of 30
+   minutes: the guide, section [4.3](https://github.com/Shadow-230/vtherm-fine-grained-demand/blob/main/docs/en/user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold), says why.
 2. Add `Shadow-230/vtherm-fine-grained-demand` in the Marketplace, choose **Include pre-releases** in the
    menu on the plugin's page, install it and restart Home Assistant.
 3. Add the integration and go through its menu. Once you choose "Create", the plugin decides about the
