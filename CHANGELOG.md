@@ -6,13 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-These notes describe the whole plugin. It is the first beta: it passed its checks on a test Home
-Assistant, but has not run for long yet.
+These notes describe the whole plugin. It is a beta: it passed its checks on a test Home Assistant,
+but has not run for long yet.
+
+### A new name
+
+The plugin was called "VTherm Fine-Grained Demand" in the first beta. Home Assistant sees the new
+name as a new integration, so the first beta is not updated. If you have it: note its settings, delete
+its entry under Settings → Devices & services, uninstall it in the Marketplace, restart, install the
+plugin under the new name and set it up again. Entities, cards and the tab have new ids: change them in
+your automations and dashboards. The old history stays with the old entities. In between, VT's own
+thresholds decide. Steps: the guide, [Coming from the first
+beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#from-the-first-beta).
 
 ### What it is
 
-Zone Boiler Demand for Versatile Thermostat is a plugin for
-[Versatile Thermostat](https://github.com/jmcollin78/versatile_thermostat) (VT) that decides, zone by
+Zone Boiler Demand for Versatile Thermostat works with
+[Versatile Thermostat](https://github.com/jmcollin78/versatile_thermostat) (VT). It decides, zone by
 zone, whether the house needs the boiler now. A zone is one VT thermostat that VT's central boiler
 counts. The aim: every zone that needs heat gets it, and the boiler is called only while a zone can
 really take the heat. VT still sends the boiler its commands. It is not a room controller, it does not
@@ -41,9 +51,9 @@ set the boiler's water temperature, and it sends no data outside your Home Assis
 
 Made-up zones: the plugin's tab in the VTherm Dashboard, and the three cards.
 
-![The plugin's tab: the answer now, the votes, the chart of the last hours and the zones](https://raw.githubusercontent.com/Shadow-230/vtherm-zone-boiler-demand/v0.1.0-beta.1/docs/images/dashboard-overview-en.png)
+![The plugin's tab: the answer now, the votes, the chart of the last hours and the zones](https://raw.githubusercontent.com/Shadow-230/vtherm-zone-boiler-demand/v0.1.0-beta.2/docs/images/dashboard-overview-en.png)
 
-![The three cards: the boiler with the votes, the chart of the last hours and the list of the zones](https://raw.githubusercontent.com/Shadow-230/vtherm-zone-boiler-demand/v0.1.0-beta.1/docs/images/cards-en.png)
+![The three cards: the boiler with the votes, the chart of the last hours and the list of the zones](https://raw.githubusercontent.com/Shadow-230/vtherm-zone-boiler-demand/v0.1.0-beta.2/docs/images/cards-en.png)
 
 More in the [README](https://github.com/Shadow-230/vtherm-zone-boiler-demand#how-it-looks).
 

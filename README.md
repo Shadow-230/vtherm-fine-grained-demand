@@ -24,12 +24,12 @@ and the open valves.
 > Please report what you see: [issues][issues].
 > Where it stands: [Status](#status) · what comes next: [Roadmap](#roadmap).
 
-**Zone Boiler Demand for Versatile Thermostat** is a plugin for [Versatile Thermostat][vt] (VT) — not part of VT and
-not made by its authors — that decides, zone by zone, whether the house needs the boiler now. A
-zone is one VT thermostat that VT's central boiler counts. The aim: every zone that needs heat gets
-it, and the boiler is called only while a zone can really take the heat — no cold small zone behind
-a high threshold, no burn for a valve that is only a little open. VT's central boiler stays in
-place: it asks the plugin and sends the boiler its commands.
+**Zone Boiler Demand for Versatile Thermostat** works with [Versatile Thermostat][vt] (VT). It is a
+plugin, not part of VT and not made by its authors. It decides, zone by zone, whether the house needs
+the boiler now. A zone is one VT thermostat that VT's central boiler counts. The aim: every zone that
+needs heat gets it, and the boiler is called only while a zone can really take the heat — no cold
+small zone behind a high threshold, no burn for a valve that is only a little open. VT's central
+boiler stays in place: it asks the plugin and sends the boiler its commands.
 
 It is **not** a room controller (the rooms stay with VT and its algorithms). It does not set the
 boiler's water temperature, does not drive valves, pumps or heat pumps, and sends no data outside
@@ -67,6 +67,8 @@ Install the newest release from the [releases page][releases]. In short:
 2. Install it: Home Assistant offers the newest release. While only a beta is out, first choose
    **Include pre-releases** in the menu on the plugin's page.
 3. Restart Home Assistant.
+
+Do you have the first beta, which had another name? See [the guide][guide-first-beta].
 
 Step by step, and by hand: [user guide, section 2][guide-install]. Then the
 [quick start][guide-start] takes you through the setup.
@@ -209,7 +211,7 @@ every change is small, tested and reviewed.
 
 # ☕ Support
 
-If Zone Boiler Demand for Versatile Thermostat is useful to you, you can support its development here:
+If this plugin is useful to you, you can support its development here:
 
 <a href="https://buymeacoffee.com/shadow23"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="50"></a>
 
@@ -249,6 +251,7 @@ network shares their source under the same license.
 [guide-automations]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#automation-examples
 [guide-troubleshooting]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#troubleshooting
 [guide-limitations]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#known-limitations
+[guide-first-beta]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#from-the-first-beta
 [guide-removal]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#removal
 [guide-pl]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md
 [docs-map]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/README.md

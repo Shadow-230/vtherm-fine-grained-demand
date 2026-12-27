@@ -24,12 +24,12 @@ i otwartych zaworów.
 > Zgłaszaj, co widzisz: [zgłoszenia][issues].
 > Gdzie jesteśmy: [Stan](#stan) · co dalej: [Plan rozwoju](#plan-rozwoju).
 
-**Zone Boiler Demand for Versatile Thermostat** to wtyczka do [Versatile Thermostat][vt] (VT) — nie jest częścią VT
-ani dziełem jego autorów — która decyduje, strefa po strefie, czy dom potrzebuje teraz kotła. Strefa
-to jeden termostat VT, który liczy kocioł centralny VT. Cel: każda strefa, której brakuje ciepła, je
-dostaje, a kocioł jest wzywany tylko wtedy, gdy jakaś strefa naprawdę może to ciepło odebrać — bez
-małej strefy marznącej za wysokim progiem i bez palenia dla lekko uchylonego zaworu. Kocioł
-centralny VT zostaje: pyta wtyczkę i to on wysyła kotłowi polecenia.
+**Zone Boiler Demand for Versatile Thermostat** współpracuje z [Versatile Thermostat][vt] (VT). To
+wtyczka, nie jest częścią VT ani dziełem jego autorów. Decyduje, strefa po strefie, czy dom
+potrzebuje teraz kotła. Strefa to jeden termostat VT, który liczy kocioł centralny VT. Cel: każda
+strefa, której brakuje ciepła, je dostaje, a kocioł jest wzywany tylko wtedy, gdy jakaś strefa
+naprawdę może to ciepło odebrać — bez małej strefy marznącej za wysokim progiem i bez palenia dla
+lekko uchylonego zaworu. Kocioł centralny VT zostaje: pyta wtyczkę i to on wysyła kotłowi polecenia.
 
 To **nie** jest regulator pomieszczeń (pomieszczenia zostają przy VT i jego algorytmach). Nie
 ustawia temperatury wody w kotle, nie steruje zaworami, pompami ani pompami ciepła i nie wysyła
@@ -68,6 +68,8 @@ Zainstaluj najnowsze wydanie ze [strony wydań][releases]. W skrócie:
 2. Zainstaluj: Home Assistant proponuje najnowsze wydanie. Dopóki wydana jest tylko beta, najpierw
    wybierz **Include pre-releases** w menu na stronie wtyczki.
 3. Uruchom ponownie Home Assistant.
+
+Masz pierwszą betę, która miała inną nazwę? Zobacz [przewodnik][guide-first-beta].
 
 Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
 [szybki start][guide-start] prowadzi przez ustawienia.
@@ -211,7 +213,7 @@ więc każda zmiana jest mała, przetestowana i przejrzana.
 
 # ☕ Wsparcie
 
-Jeśli Zone Boiler Demand for Versatile Thermostat Ci się przydaje, możesz wesprzeć jego rozwój tutaj:
+Jeśli ta wtyczka Ci się przydaje, możesz wesprzeć jej rozwój tutaj:
 
 <a href="https://buymeacoffee.com/shadow23"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy me a coffee" height="50"></a>
 
@@ -251,6 +253,7 @@ przez sieć, udostępnia swój kod na tej samej licencji.
 [guide-automations]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#automation-examples
 [guide-troubleshooting]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#troubleshooting
 [guide-limitations]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#known-limitations
+[guide-first-beta]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#from-the-first-beta
 [guide-removal]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#removal
 [guide-en]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md
 [docs-map]: https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/README.md
