@@ -79,8 +79,7 @@ Jeśli czegoś brakuje, wtyczka mówi o tym w menu ustawień i w Naprawach Home 
 ## 2. Instalacja
 
 Wtyczkę instaluje się z jej wydań, wymienionych na
-[stronie wydań](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases). Dopóki ta
-strona jest pusta, nie ma czego instalować. Wtyczka potrzebuje Home Assistant 2026.11.0 lub
+[stronie wydań](https://github.com/Shadow-230/vtherm-fine-grained-demand/releases). Wtyczka potrzebuje Home Assistant 2026.11.0 lub
 nowszego oraz Versatile Thermostat ze skonfigurowanym kotłem centralnym.
 
 Wybierz wydanie, a nie gałąź `main`. Gałąź nie ma pliku zip.
