@@ -46,7 +46,7 @@ from .const import DOMAIN
 from .core.heat import HeatReason
 from .core.history import ZoneMark
 from .core.house import Role
-from .core.params import LEAST_POWER_W, Way
+from .core.params import Way, usable_power
 from .entity import FAILED_REASON, NOT_CHOSEN, ZoneRequest, zone_attributes
 from .heat import HEAT_KEY
 from .history import history_view
@@ -610,9 +610,7 @@ def _zone_details(ask: _Ask) -> dict[str, dict[str, Any]]:
 
 def _details(ask: _Ask, view: ZoneView) -> dict[str, Any]:
     attributes = zone_attributes(view, None, ask.runtime.settings, ask.unit)
-    power, never = view.power_w, attributes["never"]
-    if power is not None and power < LEAST_POWER_W:  # taken as not given
-        power = None
+    power, never = usable_power(view.power_w), attributes["never"]
     return {
         "open": view.result.open if view.result.opening_known else None,  # the sensor says no
         "power_w": None if power is None else round(power, 1),

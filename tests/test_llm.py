@@ -816,8 +816,9 @@ async def test_each_zone_speaks_in_its_own_way(home: Home, unit: str) -> None:
         ("much", "W"),
         (math.nan, "W"),
         (-500, "W"),
+        (12_000, "kW"),
     ],
-    ids=["none", "one_watt", "one_kilowatt", "under_20", "text", "nan", "negative"],
+    ids=["none", "one_watt", "one_kilowatt", "under_20", "text", "nan", "negative", "over_10_MW"],
 )
 async def test_a_zone_without_a_usable_power_has_none_and_weighs_as_a_middle_one(
     home: Home, power: Any, unit: str

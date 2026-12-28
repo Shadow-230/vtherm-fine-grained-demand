@@ -217,7 +217,9 @@ Their registry entries stay, so the same entities come back.
 - Nothing in the package imports the module, so a failure in it does not touch the heating. A tool
   never raises: it gives an error result.
 - The tools are in the set "Assist" only, and only while an entity of the plugin is exposed to the
-  assistant asking.
+  assistant asking. Each call checks it again, because an AI app may keep its list of tools.
+- Every answer has `notes`: what its keys mean. An AI app connected through MCP may never ask for the
+  text that explains the whole set.
 - One rule names a zone, for every tool: VT has the thermostat now and its climate is exposed. It is
   named by VT's current title. Other zones are only counted, and their ids are never told.
 - A question evaluates nothing, stores nothing, calls no service and asks VT for no decision. The

@@ -220,7 +220,10 @@ wpisy w rejestrze zostają, więc wracają te same encje.
 - Nic w paczce nie importuje tego modułu, więc jego błąd nie dotyka ogrzewania. Narzędzie nigdy nie
   rzuca wyjątku: zwraca wynik z błędem.
 - Narzędzia są tylko w zestawie „Assist” i tylko dopóki jakaś encja wtyczki jest udostępniona
-  pytającemu asystentowi.
+  pytającemu asystentowi. Każde wywołanie sprawdza to na nowo, bo aplikacja AI może trzymać swoją
+  listę narzędzi.
+- Każda odpowiedź ma `notes`: co znaczą jej klucze. Aplikacja AI połączona przez MCP może nigdy nie
+  poprosić o tekst, który objaśnia cały zestaw.
 - O tym, czy strefę wolno nazwać, w każdym narzędziu decyduje jedna reguła: VT ma teraz ten
   termostat, a jego encja climate jest udostępniona. Strefa nosi obecny tytuł z VT. Pozostałe strefy
   są tylko liczone, a ich identyfikatory nigdy nie są podawane.
