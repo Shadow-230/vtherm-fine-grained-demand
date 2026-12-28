@@ -4,27 +4,31 @@ Every 30 seconds, and — debounced 5 seconds — at a state change of a zone's 
 created or removed and at the end of a VT control cycle, the runtime reads each counted zone,
 steps it, observes the two checks (the zone that keeps asking, the zone that can never call),
 decides, and keeps the result as a snapshot. A link never evaluates inside VT's calls: it only
-schedules an evaluation for the next turn of the event loop. A zone's switch turned
-(``Settings.joining``) is judged ``JOINING_EVALUATE_S`` later, together with the others turned
-meanwhile, unless another evaluation comes first.
+schedules an evaluation for the next turn of the event loop.
 
 **The answer** (``core/answer.py``) is that of the last evaluation that could judge the house. One
 that raised, that found the plugin's own settings or clock unusable, or that was **blind** — VT
 does not take the plugin's links, or no counted zone at all can be read — judges nothing: the last
-answer stands until it is too old, then there is none and VT's thresholds decide. Silent sensors
-are not blindness: such a zone does not ask.
+answer stands until it is too old, then there is none and VT's thresholds decide; but "heat" stands
+only while VT says that the boiler runs, else it becomes "no heat". Silent sensors are not
+blindness: such a zone does not ask. The core is told what VT is told.
 
 **VT follows.** The command VT gets when it asks is the answer at that moment, from memory, its
 age measured then. VT asks only when something changes on its side, so after every evaluation,
 also a failed one, the runtime asks VT to decide again when the command is not the one VT last
-got, when VT's boiler does not follow it in time, or when VT was reloaded. Nothing else is ever
-sent: VT commands the boiler.
+got, when a start is due, when VT's boiler does not follow in time, or when VT was reloaded.
+Nothing else is ever sent: VT commands the boiler.
+
+**The boiler** is known from VT's questions alone (``core/heat.py``): each says what VT had sent
+before it. From the end of VT's activation delay until VT says "on", whether it runs is not known.
+A "heat" is given to a boiler that does not run only once VT has taken a "no heat", so that VT
+counts its delay from the opening of the valve.
 
 Each evaluation also sets the answer beside what VT's own thresholds would decide
 (``core/compare.py``), where VT asks.
 
-An evaluation that raises leaves the snapshot and every state as they were; the time until the
-next success is counted in no comparison total. The two checks' totals and the comparison's totals
+An evaluation that raises leaves the snapshot and the zones as they were; the time until the next
+success is counted in no comparison total. The two checks' totals and the comparison's totals
 are kept across restarts, each part restored on its own; everything else starts afresh.
 """
 
@@ -40,13 +44,9 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from homeassistant.const import EVENT_COMPONENT_LOADED
-from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HassJob, callback
+from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, callback
 from homeassistant.helpers.debounce import Debouncer
-from homeassistant.helpers.event import (
-    async_call_later,
-    async_track_state_change_event,
-    async_track_time_interval,
-)
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -60,9 +60,11 @@ from .core.answer import (
     judged,
 )
 from .core.compare import Agreement, CompareState, observe_compare
-from .core.house import Decision, HouseInput, HouseState, Outcome, ZoneCall, call_of, decide
+from .core.heat import HeatState
+from .core.heat import asked as after_question
+from .core.house import Decision, HouseInput, HouseState, Outcome, ZoneCall, decide
 from .core.never import NeverCall, NeverState, never_reasons, observe_never
-from .core.params import ZoneSettings
+from .core.params import ZoneParams, ZoneSettings, weights
 from .core.reading import Problem, ZoneRaw, ZoneReading, read
 from .core.rogue import RogueState, cumulative, is_rogue, observe
 from .core.zone import Block, ZoneResult, ZoneState, step_zone
@@ -102,9 +104,6 @@ TICK: Final = timedelta(seconds=30)
 """The loop's period."""
 DEBOUNCE_S: Final = 5.0
 """Events re-evaluate at once when idle, then at most once per this many seconds."""
-JOINING_EVALUATE_S: Final = 1.0
-"""How long after a zone's switch is turned the house is judged again: one evaluation for all the
-switches a script turns, so handing over between zones does not stop the boiler in between."""
 STORE_VERSION: Final = 1
 STORE_KEY: Final = f"{DOMAIN}.checks"
 SAVE_DELAY_S: Final = 600
@@ -181,6 +180,12 @@ class ControlState(StrEnum):
     """Another decider is registered."""
     NOT_CONFIGURED = "not_configured"
     """VT's central boiler has no command, or its central configuration is not loaded."""
+
+
+NOT_ASKING: Final = frozenset(
+    {ControlState.UNSUPPORTED, ControlState.TAKEN, ControlState.NOT_CONFIGURED}
+)
+"""VT will not ask: the answer is only shown."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -376,13 +381,13 @@ def _totals_data(
 
 def _zone_line(view: ZoneView) -> tuple[object, ...]:
     """What the zone's log line shows, without its title."""
-    result = view.result
+    result, given = view.result, view.reading.given
     return (
         view.problem if view.problem is not None else "none",
         result.blocked if result.blocked is not None else "none",
-        result.request,
-        result.reason,
-        view.reading.given.opening,
+        given.wanted,
+        result.unsure,
+        given.opening,
     )
 
 
@@ -456,6 +461,12 @@ class ZbdRuntime:
         self._rogue: dict[str, RogueState] = {}
         self._never: dict[str, NeverState] = {}
         self._house = HouseState()
+        self._valve_s: float | None = None
+        """VT's activation delay as last read: how long a valve takes to open."""
+        self._boiler = HeatState()
+        """VT's last command to the boiler, from its questions."""
+        self._start_seen: float | None = None
+        """The start of the boiler that has already brought its evaluation."""
         self._compare = CompareState()
         self._totals: dict[str, object] = _totals_data({}, {}, self._compare)
         """The totals as of the last evaluation: what a save writes."""
@@ -470,8 +481,6 @@ class ZbdRuntime:
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []
         self._unsub_states: CALLBACK_TYPE | None = None
-        self._unsub_joining: CALLBACK_TYPE | None = None
-        """Cancels the evaluation the zones' switches wait for; None while none is pending."""
         self._tracked: frozenset[str] = frozenset()
         self._house_line: tuple[object, ...] | None = None
         self._zone_lines: dict[str, tuple[object, ...]] = {}
@@ -565,7 +574,44 @@ class ZbdRuntime:
 
     def _delay_s(self) -> float | None:
         """VT's activation delay as last read; None when unknown."""
-        return self._snapshot.central.boiler.delay_s if self._snapshot is not None else None
+        return valve_time(self._snapshot.central.boiler) if self._snapshot is not None else None
+
+    def _start_due(self, now: float | None) -> bool:
+        """Whether VT's delay for a start is over and VT has not said yet that it was sent: the
+        boiler may run or not."""
+        due = self._boiler.start_at
+        return due is not None and now is not None and now >= due
+
+    def _boiler_on(self) -> bool | None:
+        """Whether the boiler runs, as far as VT's questions tell; None where that is not known:
+        VT does not ask, a start is due or did not go out."""
+        now = self._now()
+        if self.control.state in NOT_ASKING or now is None:
+            return None
+        if self._boiler.start_lost or self._start_due(now):
+            return None
+        if self._boiler.boiler is None and self._decider.asked is None:
+            return False  # VT is still to ask: nothing of a call begun now can have run
+        return self._boiler.boiler
+
+    def _off_taken(self) -> bool:
+        """Whether a "heat" now begins VT's delay anew: VT's last decision was "no heat", or VT
+        will not ask."""
+        if self.control.state in NOT_ASKING:  # first: an old question outlives the control
+            # A start that waits for VT's delay outlives VT's own reload.
+            waits_until, now = self._boiler.proof_at, self._now()
+            return waits_until is None or (now is not None and now >= waits_until)
+        asked = self._decider.asked
+        if asked is None:
+            return False
+        return (asked.answer if asked.answer is not None else asked.thresholds) is False
+
+    def _unjudged(self, answered: AnswerState) -> AnswerState:
+        """The answer after an evaluation that could judge nothing: a "heat" stands only while VT
+        says that the boiler runs, and no longer than any other answer."""
+        if answered.heat is True and self._boiler.boiler is not True:
+            return replace(answered, heat=False)
+        return answered
 
     def _unanswered(self) -> bool:
         """Whether VT has taken requests and asked nothing since, for ``FOLLOW_MARGIN_S``. VT's
@@ -621,11 +667,6 @@ class ZbdRuntime:
         evaluation: registering makes VT decide at once."""
         if self._stopped:
             return
-        if self._unsub_joining is not None:
-            # A switch was turned during the setup and is not judged yet. VT asks as soon as the
-            # decider is registered: it would get the answer of the old setting, and could start
-            # the boiler for the second until the pending evaluation.
-            self.async_evaluate()
         self._decider_registration.start()
         self._check_decider()
         self._call_listeners()
@@ -638,33 +679,12 @@ class ZbdRuntime:
 
     @callback
     def apply_settings(self, settings: Settings) -> None:
-        """Judge with ``settings`` from now on, and evaluate: nothing is reloaded, every zone's
-        timers and the registration with VT stay. Where only the zones' switches differ, the
-        evaluation comes ``JOINING_EVALUATE_S`` after the first one turned, with the settings as
-        they are then."""
+        """Judge with ``settings`` from now on, and evaluate at once: nothing is reloaded, every
+        zone's timers, the call and the registration with VT stay."""
         if self._stopped:
             return
-        before, self._settings = self._settings, settings
-        if settings != before and replace(settings, joining=before.joining) == before:
-            self._evaluate_joining_later()
-        else:
-            self.async_evaluate()
-
-    def _evaluate_joining_later(self) -> None:
-        """One evaluation for all the switches turned until it comes. A pending one is not moved,
-        so switches turned again and again cannot put it off."""
-        if self._unsub_joining is None:
-            self._unsub_joining = async_call_later(
-                self._hass,
-                JOINING_EVALUATE_S,
-                HassJob(self._on_joining, f"{DOMAIN} switches", cancel_on_shutdown=True),
-            )
-
-    def _cancel_joining(self) -> None:
-        """No evaluation is pending for the zones' switches any more."""
-        unsub, self._unsub_joining = self._unsub_joining, None
-        if unsub is not None:
-            unsub()
+        self._settings = settings
+        self.async_evaluate()
 
     async def async_stop(self) -> None:
         """Stop for good: VT's thresholds decide at once, no evaluation from now on, the answer
@@ -672,7 +692,6 @@ class ZbdRuntime:
         if self._stopped:
             return
         self._stopped = True
-        self._cancel_joining()
         self.stop_decider()
         for unsub in self._unsubs:
             try:
@@ -724,9 +743,21 @@ class ZbdRuntime:
         return remove
 
     def _on_asked(self, ask: VtAsk) -> None:
-        """VT has just asked, and is still waiting for the answer: only schedule."""
+        """VT has just asked, and is still waiting for the answer: keep what the question says of
+        the boiler, and only schedule."""
         if self._stopped:
             return
+        # While VT itself knows nothing of the boiler, what was known before does not count.
+        before = self._boiler if ask.boiler_on is not None else HeatState()
+        self._boiler = after_question(
+            before, ask.answer, ask.thresholds, ask.boiler_on, self._delay_s(), ask.at
+        )
+        # VT asks once more as its delay ends, and starts the boiler: evaluate then, not at the
+        # next tick, and once for each start, or a command that fails would bring one every time.
+        due = before.start_at
+        if due is not None and due != self._start_seen and self._start_due(ask.at):
+            self._start_seen = due
+            self._hass.loop.call_soon(self.async_request_evaluation)
         for listener in self._ask_listeners:
             self._hass.loop.call_soon(self._tell_asked, listener, ask)
 
@@ -765,10 +796,12 @@ class ZbdRuntime:
         follows. Never raises, never does I/O."""
         if self._stopped:
             return
-        self._cancel_joining()  # this one judges with the switches as they are now
         try:
             self._evaluate()
         except Exception:
+            self._answered = self._unjudged(self._answered)
+            heating = answer_at(self._answered, self._now()) is True
+            self._house = replace(self._house, heating=heating)
             self._failed = True
             # The time until the next success is counted in no comparison total, and the kind
             # found before the failure does not run on: "not compared", its start unknown until
@@ -823,8 +856,9 @@ class ZbdRuntime:
         return True
 
     def _ask_vt(self) -> None:
-        """Ask VT to decide again, once, if it does not have the command, does not follow it in
-        time, or was reloaded. A request VT does not accept is tried again at each evaluation."""
+        """Ask VT to decide again, once, if it does not have the command, may have started the
+        boiler, does not follow in time, or was reloaded. A request VT does not accept is tried
+        again at each evaluation."""
         exchange = self._exchange
         if exchange is None:
             return
@@ -838,10 +872,12 @@ class ZbdRuntime:
             got, since = exchange.accepted, exchange.accepted_at
         boiler_on = asked.boiler_on if asked is not None else None
         # recheck: VT 88cda8f, M7 (VT repeats a command it could not send only at its next
-        # decision) and M13 (a repeated decision with the same result sends nothing)
+        # decision) and M13 (a repeated decision with the same result sends nothing). After a start
+        # its next question says whether the boiler runs: without one that stays unknown.
         if (
             command is got
             and self._links == exchange.links
+            and not self._start_due(now)
             and not ask_again(command, boiler_on, since, self._delay_s(), now)
         ):
             return
@@ -869,41 +905,39 @@ class ZbdRuntime:
         every = vt_zones(hass)
         others = tuple(zone.unique_id for zone in every if not zone.counted)
         link_of = links(hass)
+        read_s = valve_time(central.boiler)
+        valve_s = read_s if read_s is not None else self._valve_s
+        params = ZoneParams() if valve_s is None else ZoneParams(opening_s=valve_s)
+        weight_of = weights({zone.unique_id: zone.power_w for zone in every if zone.counted})
+        boiler_on = self._boiler_on()
 
         states: dict[str, ZoneState] = {}
         rogue: dict[str, RogueState] = {}
         never: dict[str, NeverState] = {}
-        calls: list[ZoneCall] = []
+        calls: dict[str, ZoneCall] = {}
         views: list[ZoneView] = []
         for zone in every:
             uid = zone.unique_id
-            weight = 2.0 if uid in settings.alone else settings.zone.weight
-            params = replace(settings.zone, weight=weight)
             before = self._zones.get(uid, ZoneState())
             if not zone.counted:
                 # Not watched now, so unknown: no opening is remembered for when it is counted
-                # again, and a first reading it has had stays used up.
+                # again.
                 unwatched = read(ZoneRaw()).given
                 states[uid] = step_zone(before, unwatched, params, t).state
                 continue
             link = link_of.get(uid)
             reading = read(read_zone(hass, link, now))
             result = step_zone(before, reading.given, params, t)
-            # The switch is read from the settings of this evaluation, which are the options as
-            # they were when it began: no step between reading and judging. A zone switched off
-            # may not start the boiler alone, however cold it is.
-            may_call = uid not in settings.joining
-            calls.append(call_of(result, weight, reading.power_w, may_call))
+            chosen = settings.zone_of(uid)
+            calls[uid] = ZoneCall(result, chosen, weight_of[uid], zone.has_percent is not False)
             checked = self._rogue.get(uid, RogueState())
-            if may_call:
+            if chosen.may_call:
                 rogue[uid] = observe(checked, result, t, settings.checks)
             else:
-                # Not observed while switched off: the totals stay,
-                # the count goes on when it is switched on again, and no hour over the share runs.
+                # Not observed while it may not call alone: the totals stay, the count goes on
+                # once it may again, and no hour over the share runs.
                 rogue[uid] = replace(checked, last=None, over_since=None)
-            never[uid] = observe_never(
-                self._never.get(uid, NeverState()), reading.given, result, params, t
-            )
+            never[uid] = observe_never(self._never.get(uid, NeverState()), result, params, t)
             states[uid] = result.state
             views.append(
                 ZoneView(
@@ -914,19 +948,24 @@ class ZbdRuntime:
                     problem=reading.problem,
                     reading=reading,
                     result=result,
-                    weight=weight,
-                    rogue=is_rogue(rogue[uid], t, settings.checks, weight),
-                    never=never_reasons(never[uid], weight, settings.checks),
+                    weight=weight_of[uid],
+                    rogue=is_rogue(rogue[uid], t, settings.checks),
+                    never=never_reasons(never[uid], settings.checks),
                     asking_share=cumulative(rogue[uid]),
                     run_s=rogue[uid].run_s,
-                    may_call=may_call,
+                    settings=chosen,
+                    power_w=zone.power_w,
+                    has_percent=zone.has_percent,
                 )
             )
-        decision = decide(self._house, HouseInput(tuple(calls)), settings.house, t)
+        house = HouseInput(calls, boiler_on, self._off_taken())
+        decision = decide(self._house, house, settings.house, t)
         blind = _is_blind(registered, views)
         answered, clock = self._answered, self._now()
         if not blind and not _at_fault(decision, views):
             answered = judged(answered, decision.outcome is Outcome.HEAT, clock)
+        else:
+            answered = self._unjudged(answered)
         answer = _outcome_of(answer_at(answered, clock))
         compare = observe_compare(self._compare, answer, self._thresholds(), t)
         snapshot = Snapshot(
@@ -937,6 +976,7 @@ class ZbdRuntime:
             central=central,
             registration=self._registration.state,
             compare=compare,
+            boiler_on=boiler_on,
         )
         tracked = frozenset(view.entity_id for view in views if view.entity_id is not None)
         totals = _totals_data(rogue, never, compare)
@@ -945,7 +985,8 @@ class ZbdRuntime:
 
         # The commit: nothing below can fail.
         self._zones, self._rogue, self._never = states, rogue, never
-        self._house = decision.state
+        self._house = replace(decision.state, heating=answer is Outcome.HEAT)
+        self._valve_s = valve_s
         self._answered, self._blind = answered, blind
         self._compare = compare
         self._snapshot = snapshot
@@ -1003,7 +1044,7 @@ class ZbdRuntime:
             if self._zone_lines.get(view.unique_id) != line:
                 log.append(
                     (
-                        "Zone %s: problem %s, blocked %s, request %s, reason %s, opening %s",
+                        "Zone %s: problem %s, blocked %s, wanted %s, unsure %s, opening %s",
                         (view.title, *line),
                     )
                 )
@@ -1081,10 +1122,6 @@ class ZbdRuntime:
         if self._stopped or event.data.get("component") != VT_DOMAIN:
             return
         self._registration.check()
-        self.async_evaluate()
-
-    @callback
-    def _on_joining(self, _now: datetime) -> None:
         self.async_evaluate()
 
     @callback
