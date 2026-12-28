@@ -142,7 +142,8 @@ def limit_up(value: object, digits: int) -> float | None:
     number = _finite(value)
     if number is None:
         return None
-    return math.ceil((number - 1e-6) * 10**digits) / 10**digits
+    scale = 10.0**digits
+    return math.ceil((number - 1e-6) * scale) / scale
 
 
 def _whole_percent(value: object) -> int | None:
