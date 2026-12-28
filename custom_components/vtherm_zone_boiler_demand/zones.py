@@ -15,12 +15,16 @@ loop. Every method catches every exception: nothing of the plugin's reaches VT.
 Reading a zone gathers raw values (``ZoneRaw``) for the pure rules in ``core.reading``, all from
 the thermostat's runtime view and never from an entity's state: VT's mode, requested mode and off
 reason, the demand, the temperatures in °C, the temperature's age by VT's own clock
-(``last_temperature_measure``), VT's emitter verdict and whether an underlying is unknown, the
-power and VT's safety delay, with whether VT's configuration could be read at all (``config_read``:
-a delay missing from a configuration that was read is a repair, one from a configuration that was
-not read is unknown). The temperature's clock is needed: a VT that does not offer
-``last_temperature_measure``, or raises at it, cannot be read (``read_error``). Only
-``underlying_diagnostics`` is optional: absent or raising, it is skipped.
+(``last_temperature_measure``), VT's emitter verdict and whether an underlying is unknown, VT's
+action, the thermostat's kind and VT's safety delay, with whether VT's configuration could be read
+at all (``config_read``: a delay missing from a configuration that was read is a repair, one from a
+configuration that was not read is unknown). The temperature's clock is needed: a VT that does not
+offer ``last_temperature_measure``, or raises at it, cannot be read (``read_error``). Only
+``underlying_diagnostics`` and ``hvac_action`` are optional: absent or raising, they are skipped.
+
+What a thermostat's config entry says by itself (``VtZone``: its power, whether VT works out a
+percentage for it, a relay's cycle) is read with the list of the zones, so it is known without a
+link too.
 """
 
 from __future__ import annotations
@@ -42,7 +46,7 @@ from vtherm_api.const import DOMAIN as VT_API_DOMAIN
 from vtherm_api.const import VTHERM_API_NAME
 
 from .const import DOMAIN
-from .core.reading import ZoneRaw, power_of, safety_delay_s
+from .core.reading import SWITCH_TYPE, ZoneRaw, power_of, safety_delay_s
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -61,7 +65,6 @@ NOTIFY_KEY: HassKey[Callable[[], None]] = HassKey(f"{DOMAIN}_notify")
 COUNTED_KEY: Final = "used_by_controls_central_boiler"
 TYPE_KEY: Final = "thermostat_type"
 CENTRAL_TYPE: Final = "thermostat_central_config"
-SWITCH_TYPE: Final = "thermostat_over_switch"
 VALVE_TYPE: Final = "thermostat_over_valve"
 CLIMATE_TYPE: Final = "thermostat_over_climate"
 REGULATION_KEY: Final = "auto_regulation_mode"
@@ -595,9 +598,9 @@ def read_zone(hass: HomeAssistant, link: ZoneLink | None, now: datetime) -> Zone
         cycle_min=needed("its cycle", lambda: _attr(runtime, "cycle_min")),
         device_active=device_active,
         underlyings_unknown=underlyings_unknown,
-        device_power=infos.get(POWER_KEY) if infos is not None else None,
-        power_unit=infos.get(UNIT_KEY) if infos is not None else None,
         safety_delay_min=infos.get(SAFETY_DELAY_KEY) if infos is not None else None,
         config_read=infos is not None,
+        thermostat_type=infos.get(TYPE_KEY) if infos is not None else None,
+        hvac_action=_mode_text(_optional(runtime, "hvac_action")),
     )
     return replace(raw, read_error=True) if errors else raw
