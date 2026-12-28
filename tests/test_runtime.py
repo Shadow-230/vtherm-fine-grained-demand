@@ -4796,7 +4796,17 @@ def take_the_boiler_out(home: Home) -> None:
 
 @pytest.mark.parametrize(
     ("delay", "held_s"),
-    [(60, 60), (180, 180), (600, 600), (601, 600), ("x", 600), (math.nan, 600)],
+    [
+        (60, 60),
+        (180, 180),
+        (600, 600),
+        (601, 600),
+        (-1, 600),
+        ("x", 600),
+        (math.nan, 600),
+        (None, 600),
+        (ABSENT, 600),
+    ],
     ids=repr,
 )
 async def test_without_a_boiler_a_heat_is_held_while_vt_may_still_start_the_last_one(
@@ -4805,9 +4815,10 @@ async def test_without_a_boiler_a_heat_is_held_while_vt_may_still_start_the_last
     """From VT's last question on: its delay, the longest where that is not known, and the proof."""
     home.vt()
     home.valve_time(held_s)
-    home.infos(**{DELAY_KEY: delay})
-    home.add_zone("z1")
-    home.infos(**{DELAY_KEY: delay})
+    zone = home.add_zone("z1")
+    zone.entry_infos = {k: v for k, v in zone.entry_infos.items() if k != DELAY_KEY}
+    if delay is not ABSENT:
+        home.infos(**{DELAY_KEY: delay})
     home.link("z1")
     runtime = await home.start()
     await home.advance(60)
