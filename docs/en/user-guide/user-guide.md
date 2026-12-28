@@ -602,7 +602,8 @@ plugin's own last check failed, because then every zone would look broken for th
   again, or when Home Assistant restarts.
 - "Versatile Thermostat's central boiler does not work with the plugin": VT does not ask the
   plugin, or cannot switch the boiler. Check that the central boiler has both commands and that
-  none of its entities is disabled, then reload VT.
+  none of its entities is disabled, then reload VT. Until that is right the plugin gives no new
+  "Heat".
 - "Versatile Thermostat has no safety delay": the plugin does not know when to stop trusting the
   temperature of the zones it names, and uses 60 minutes. Enter the safety delay in VT's advanced
   settings, central or the zone's own.

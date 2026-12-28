@@ -266,7 +266,8 @@ flowchart TD
 - **Czy kocioł pracował**, wynika z pytań VT, które niosą polecenie wysłane przez VT wcześniej. Mówi to
   rdzeniowi, czy wezwanie można jeszcze cofnąć.
 - **„Grzać” po „nie grzać”** pada dopiero, gdy VT przyjął to „nie grzać”, żeby VT odliczył opóźnienie
-  załączenia od początku.
+  załączenia od początku. Dopóki VT nie ma kotła centralnego, niczego nie przyjmuje, więc nowe
+  „grzać” nie pada.
 - **Odpowiedź, której nie dało się ocenić,** zostaje „grzać” tylko wtedy, gdy kocioł pracuje; inaczej
   to „nie grzać”, a rdzeń się o tym dowiaduje.
 - **Jak długo obowiązuje odpowiedź.** `ANSWER_MAX_AGE_S`, 2 minuty, mierzone w chwili pytania VT.

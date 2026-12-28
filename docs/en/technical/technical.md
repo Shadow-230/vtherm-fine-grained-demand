@@ -263,7 +263,8 @@ flowchart TD
 - **Whether the boiler has run** is worked out from VT's questions, which carry the command VT had
   sent before them. It tells the core whether a call may still be taken back.
 - **A "heat" after a "no heat"** is given only once VT has taken that "no heat", so that VT counts its
-  activation delay from the beginning.
+  activation delay from the beginning. While VT has no central boiler it takes none, so no new "heat"
+  is given.
 - **An answer that could not be judged** stays "heat" only while the boiler runs; else it is "no heat",
   and the core is told so.
 - **How long an answer holds.** `ANSWER_MAX_AGE_S`, 2 minutes, measured when VT asks. After that

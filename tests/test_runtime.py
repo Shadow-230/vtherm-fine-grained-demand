@@ -2352,7 +2352,8 @@ async def test_both_commands_missing_is_not_configured_and_no_crash(
     runtime = await set_up_entry(home)
     await home.advance(120)
     assert runtime.failed is False
-    assert runtime.command is True  # the plugin decides all the same
+    assert snap(runtime).decision.state.on is True  # the zones are judged all the same
+    assert runtime.command is False  # but no "heat" before VT can be told "no heat"
     assert snap(runtime).central.boiler.activate is False
     assert snap(runtime).central.boiler.deactivate is False
     assert runtime.control.configured is False
@@ -4688,17 +4689,15 @@ async def test_what_is_known_of_the_boiler(home: Home) -> None:
     assert snap(runtime).boiler_on is False
 
 
-@pytest.mark.parametrize("how", ["unsupported", "taken", "not-configured"])
+@pytest.mark.parametrize("how", ["unsupported", "taken"])
 async def test_where_vt_will_not_ask_the_boiler_is_unknown_and_the_answer_is_still_shown(
     home: Home, how: str
 ) -> None:
     api = home.vt()
     if how == "unsupported":
         api.supported = False
-    elif how == "taken":
-        api.register_central_boiler_decider(OtherDecider())
     else:
-        home.boiler.has_activate = home.boiler.has_deactivate = False
+        api.register_central_boiler_decider(OtherDecider())
     home.add_zone("z1")
     home.link("z1")
     runtime = await home.start()
