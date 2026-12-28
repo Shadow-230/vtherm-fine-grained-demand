@@ -867,9 +867,9 @@ class ZbdRuntime:
         got: bool | None
         since: float | None
         if asked is not None and asked is not exchange.accepted_after:
-            got, since = asked.answer, asked.at
-        else:
-            got, since = exchange.accepted, exchange.accepted_at
+            got, since, start_due = asked.answer, asked.at, self._start_due(now)
+        else:  # VT is still to ask for the last request: that question will tell of a start too
+            got, since, start_due = exchange.accepted, exchange.accepted_at, False
         boiler_on = asked.boiler_on if asked is not None else None
         # recheck: VT 88cda8f, M7 (VT repeats a command it could not send only at its next
         # decision) and M13 (a repeated decision with the same result sends nothing). After a start
@@ -877,7 +877,7 @@ class ZbdRuntime:
         if (
             command is got
             and self._links == exchange.links
-            and not self._start_due(now)
+            and not start_due
             and not ask_again(command, boiler_on, since, self._delay_s(), now)
         ):
             return
