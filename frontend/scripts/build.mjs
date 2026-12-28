@@ -23,6 +23,14 @@ for (const [entry, file] of MODULES) {
   outputs.push(...(Array.isArray(result) ? result : [result]).flatMap((one) => one.output));
 }
 
+// A linked node_modules makes the bundler name its real place, a path of one machine, in the modules.
+const local = new RegExp(`\\.\\./.*node_modules|${resolve(root, "..").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+for (const chunk of outputs) {
+  if (chunk.type === "chunk" && local.test(chunk.code)) {
+    throw new Error(`${chunk.fileName} holds a local path: build with frontend/node_modules as a real folder, not a link`);
+  }
+}
+
 /** Each npm package bundled into the modules, by name, with its folder. */
 const marker = `${sep}node_modules${sep}`;
 const packages = new Map();
