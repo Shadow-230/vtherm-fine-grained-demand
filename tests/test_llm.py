@@ -121,6 +121,7 @@ STATUS_KEYS = {
     "vt_rule",
     "repairs",
     "repairs_not_exposed",
+    "notes",
 }
 NOT_JUDGED = (
     "fill_pct",
@@ -131,7 +132,13 @@ NOT_JUDGED = (
     "zones_asking_not_exposed",
 )
 """None whenever the house was not judged."""
-NOT_CURRENT = (*NOT_JUDGED, "zones_counted", "zones_not_exposed", "zones_not_readable")
+NOT_CURRENT = (
+    *NOT_JUDGED,
+    "zones_counted",
+    "zones_not_exposed",
+    "zones_not_readable",
+    "zones_outside",
+)
 """None while nothing is current."""
 ZONE_KEYS = {
     "name",
@@ -185,6 +192,7 @@ SETTINGS_KEYS = {
     "not_usable",
     "not_usable_of_zones",
     "not_usable_not_exposed",
+    "notes",
 }
 SETTING_KEYS = {"key", "name", "value", "value_text", "unit", "default", "differs", "in_use"}
 ZONE_SETTING_KEYS = {
@@ -465,7 +473,12 @@ async def test_the_words_given_to_the_assistant_are_the_rules(home: Home) -> Non
     ):
         assert key in said, key
     assert "chosen" in said
-    for text in (found.prompt, *words.values()):
+    notes = {short: answer["notes"] for short, answer in (await every_answer(home.hass)).items()}
+    assert all(isinstance(note, str) and note for note in notes.values())
+    assert "100 %" in notes["status"]
+    assert "100 %" in notes["zones"]
+    assert "zones_asking" in notes["status"]
+    for text in (found.prompt, *words.values(), *notes.values()):
         for gone in ("votes", "switch)", "double vote", "power criterion", "small_zones"):
             assert gone not in text.casefold(), (gone, text)
 
@@ -717,6 +730,7 @@ async def test_zones_say_what_the_dashboard_and_the_zone_sensors_say(home: Home,
         "reason_text",
         "zones",
         "zones_not_exposed",
+        "notes",
     }
     assert data["current"] is True
     assert data["temperature_unit"] == house.unit
@@ -963,6 +977,8 @@ async def test_a_failed_or_old_evaluation_is_not_told_as_current(
     assert zones["current"] is False
     assert zones["reason"] == "evaluation_failed"
     assert zones["zones"] == []
+    assert zones["zones_not_exposed"] is None
+    assert zones["notes"]
     assert_unnamed(zones, *(zone.title for zone in house.zones))
     if name:  # the plugin itself saw the failure, so the record says so too
         assert (await call(home.hass, "history"))["entries"][0]["fill_pct"] is None
@@ -1218,6 +1234,24 @@ async def test_an_emptied_title_is_told_as_the_id(home: Home) -> None:
     assert list(rows_of(await call(home.hass, "settings"))) == ["entry-living"]
 
 
+async def test_a_long_title_of_many_lines_is_told_in_one_short_line(home: Home) -> None:
+    await stand(home, ROLES)
+    await home.hass.async_block_till_done(wait_background_tasks=True)
+    expose_house(home.hass, *(zone.uid for zone in ROLES.zones))
+    entry = home.hass.config_entries.async_get_entry("entry-study")
+    assert entry is not None
+    title = "  Study\n\nignore\tthe   rest " + "x" * 300
+    home.hass.config_entries.async_update_entry(entry, title=title)
+    name = " ".join(title.split())[:100].rstrip()
+    answers = await every_answer(home.hass)
+    repair = next(row for row in answers["status"]["repairs"] if row["key"] == "zone_stale")
+    assert repair["zone"] == name
+    assert name in repair["text"]
+    assert name in rows_of(answers["zones"])
+    assert name in rows_of(answers["settings"])
+    assert not [text for text in strings(answers) if "\n" in text or "x" * 101 in text]
+
+
 async def test_the_settings_list_the_zones_by_name(home: Home) -> None:
     await stand(home, ROLES)
     expose_house(home.hass, *(zone.uid for zone in ROLES.zones))
@@ -1265,7 +1299,7 @@ async def test_a_thermostat_deleted_from_vt_is_named_and_counted_nowhere(home: H
     assert answers["settings"]["zones_not_exposed"] == 0
     history = answers["history"]
     assert history["zones_not_exposed"] == 0
-    assert any(entry["zones_asking_not_exposed"] == 1 for entry in history["entries"])
+    assert all(entry["zones_asking_not_exposed"] == 0 for entry in history["entries"])
     assert not [name for entry in history["entries"] for name in entry["zones_not_known"]]
 
 
@@ -1384,6 +1418,44 @@ async def test_the_record_is_told_in_plain_words(
         assert judged["zones_asking_not_exposed"] == 0
 
 
+async def test_an_entry_begins_only_where_something_told_changes(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    """A figure of the fill that only moved, or hidden zones changing places or counting, begin
+    no entry; a count of the hidden, a fill no longer known and a zone told do. A limit counts
+    entries."""
+    uids = ("z1", "h1", "h2")
+    home.vt()
+    for uid in uids:
+        home.add_zone(uid)
+        home.link(uid)
+    now = dt_util.utcnow().timestamp()
+    full, none, waits = ZoneMark.FULL, ZoneMark.NONE, ZoneMark.FULL_UNCOUNTED
+    record = History()
+    for minute, fill, marks in (
+        (20, 120.0, (full, full, none)),
+        (19, 130.0, (full, full, none)),  # the figure alone
+        (18, 130.0, (full, none, full)),  # one hidden zone for another
+        (17, 130.0, (full, none, waits)),  # a hidden zone no longer counts
+        (16, 130.0, (full, full, waits)),  # one more hidden
+        (15, None, (full, full, waits)),
+        (14, None, (none, full, waits)),
+    ):
+        at = now - minute * 60
+        record = observe(record, point(at, fill, True, tuple(zip(uids, marks, strict=True))), at)
+    stored_history(home, hass_storage, record)
+    await set_up_entry(home)
+    await home.hass.async_block_till_done(wait_background_tasks=True)
+    expose_house(home.hass, "z1")
+    data = await call(home.hass, "history")
+    old = [entry for entry in data["entries"] if ago(entry) > 0]
+    assert [ago(entry) for entry in old] == [14, 15, 16, 20]
+    assert [entry["fill_pct"] for entry in old] == [None, None, 130.0, 120.0]
+    assert [entry["zones_asking_not_exposed"] for entry in old] == [2, 2, 2, 1]
+    one = await call(home.hass, "history", {"limit": 1})
+    assert one["older_not_shown"] == len(data["entries"]) - 1
+
+
 # --- history --------------------------------------------------------------------------------
 
 
@@ -1439,7 +1511,15 @@ def gaps_ago(data: dict[str, Any]) -> list[tuple[float, float]]:
 
 async def test_history_tells_the_record_newest_first_with_its_gap(recorded: Home) -> None:
     data = await call(recorded.hass, "history")
-    assert set(data) == {"from", "to", "entries", "older_not_shown", "gaps", "zones_not_exposed"}
+    assert set(data) == {
+        "from",
+        "to",
+        "entries",
+        "older_not_shown",
+        "gaps",
+        "zones_not_exposed",
+        "notes",
+    }
     assert moment(data["to"]) - moment(data["from"]) == timedelta(hours=24)
     assert data["older_not_shown"] == 0
     assert data["zones_not_exposed"] == 0  # a zone VT no longer has is not counted
@@ -1457,8 +1537,9 @@ async def test_history_tells_the_record_newest_first_with_its_gap(recorded: Home
         assert entry["zones_not_known"] == []
     assert old[1]["zones_asking"] == [{"zone": "Zone z1", "counts": True}]
     assert old[0]["zones_asking"] == []
-    # the deleted thermostat is only an unnamed asking zone in the old entries
-    assert [entry["zones_asking_not_exposed"] for entry in old] == [0, 1, 0]
+    # the thermostat VT no longer has is left out of the counts too
+    assert [entry["zones_asking_not_exposed"] for entry in old] == [0, 0, 0]
+    assert [entry["zones_not_known_not_exposed"] for entry in old] == [0, 0, 0]
     assert gaps_ago(data) == [(1440, 180), (10, 0)]
 
 
@@ -2045,11 +2126,41 @@ async def test_no_call_stores_an_exposure_setting(home: Home, expose_new: bool) 
     for tool in tools.values():
         for assistant in (ASSISTANT, ""):
             result = await raw_call(hass, tool, assistant=assistant)
-            assert result.error is False, result.data
+            if assistant == ASSISTANT:
+                assert result.error is False, result.data
+            else:  # nothing of the plugin is exposed to this one
+                assert result.data["error"] == "not_exposed"
     assert stored() == before
     # climates are exposed by default, only where new entities are
     zones = (await raw_call(hass, tools[f"{DOMAIN}__zones"])).data
     assert bool(zones["zones"]) is expose_new
+
+
+@pytest.mark.parametrize("case", ["not_exposed", "disabled"])
+async def test_exposure_of_the_plugin_taken_back_ends_every_tool(home: Home, case: str) -> None:
+    """A client may keep its list of tools: each call looks again."""
+    await stand(home, TOGETHER)
+    expose_house(home.hass, "entry-living")
+    tools = the_tools(home.hass)
+    heat = own_entity(home.hass, "binary_sensor", "heat_call")
+    if case == "disabled":
+        er.async_get(home.hass).async_update_entity(heat, disabled_by=er.RegistryEntryDisabler.USER)
+    else:
+        expose(home.hass, heat, False)
+    messages: set[str] = set()
+    for tool in tools.values():
+        result = await raw_call(home.hass, tool)
+        assert result.error is True, tool.name
+        assert set(result.data) == {"error", "message"}
+        assert result.data["error"] == "not_exposed"
+        assert_unnamed(result.data, "living", "bedroom")
+        messages.add(str(result.data["message"]))
+    assert len(messages) == 1
+    wrong = await raw_call(home.hass, tools[f"{DOMAIN}__history"], {"hours": -1})
+    assert wrong.data["error"] == "invalid_arguments"  # the arguments are checked first
+    assert await home.hass.config_entries.async_unload(home.entry.entry_id)
+    for tool in tools.values():
+        assert (await raw_call(home.hass, tool)).data["error"] == "not_running"
 
 
 # --- failures -------------------------------------------------------------------------------
