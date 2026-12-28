@@ -217,8 +217,9 @@ Their registry entries stay, so the same entities come back.
 - Nothing in the package imports the module, so a failure in it does not touch the heating. A tool
   never raises: it gives an error result.
 - The tools are in the set "Assist" only (newer Home Assistant shows it as "Device control"), and only
-  while an entity of the plugin is exposed to the assistant asking. Each call checks it again, because
-  an AI app may keep its list of tools.
+  while an entity of the plugin is exposed to the assistant asking. Each call checks it again,
+  because a set once put together may still be in use. HA's MCP server puts it together anew for each
+  call: there a tool that was taken back is "not found".
 - Every answer has `notes`: what its keys mean. An AI app connected through MCP may never ask for the
   text that explains the whole set.
 - One rule names a zone, for every tool: VT has the thermostat now and its climate is exposed. It is
@@ -329,6 +330,7 @@ removing also deletes the 24-hour record.
   stay.
 - **The record** has at most one point a minute, besides every change of the call, and never more
   than 3000. A time nobody watched is a gap, not a zero. A damaged file can only empty the chart.
+  A file from the first two betas, which counted votes, is started again.
 - **Nothing that decides is stored.** Openings, the call and the count of "Heat unavailable" begin afresh
   at every start, so no old state can start or hold the boiler. A crash loses at most 10 minutes of the
   totals and of the chart.

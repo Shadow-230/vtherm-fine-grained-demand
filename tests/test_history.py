@@ -796,7 +796,11 @@ async def test_a_damaged_store_only_empties_the_chart_and_the_house_goes_on(
 
 @pytest.mark.parametrize("version", [0, 3, 99])
 async def test_a_store_of_a_version_nobody_knows_is_started_again(
-    house: House, ask: Asker, hass_storage: dict[str, Any], version: int
+    house: House,
+    ask: Asker,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+    version: int,
 ) -> None:
     seeded(hass_storage, to_data(record_of_the_past(NOW_TS)), version=version)
     runtime = await running(house)
@@ -805,22 +809,50 @@ async def test_a_store_of_a_version_nobody_knows_is_started_again(
     assert_whole_answer(answer)
     assert [zone["id"] for zone in answer["zones"]] == ["z1"]
     assert the_last(answer)["call"] is True
+    assert len(warned(caplog)) == 1  # not our file: that is told
 
 
-async def test_an_old_chart_file_starts_empty(
+def file_of_votes(now_ts: float) -> dict[str, Any]:
+    """What a build of the votes' rule stored: a sum of votes and its two limits, the half marks,
+    the power, a gap; written out by hand, for nothing makes such a file any more."""
+    start = int(now_ts) - 3 * 3600
+    return {
+        "zones": [["z1", "Zone z1"], ["z-old", "Old zone"]],
+        "points": [
+            json.dumps([start, 0.5, False, 1.0, 0.0, 1, [0, 1, 1, 0], 0]),
+            json.dumps([start + 600, 1.5, True, 1.0, 0.0, 1, [0, 3, 1, 1], 1200]),
+            json.dumps([start + 4000, 0.0, False, 1.0, 0.0, 0, [0, 0], None]),
+        ],
+        "gaps": [[start + 2000, start + 2600]],
+        "last_seen": start + 9000,
+    }
+
+
+@pytest.mark.parametrize(
+    "data",
+    [file_of_votes(NOW_TS), to_data(record_of_the_past(NOW_TS)), {}, None, [], "votes", 7],
+    ids=["votes", "record", "empty", "none", "list", "text", "number"],
+)
+async def test_an_update_from_the_votes_rule_starts_the_chart_again_without_a_fault(
     house: House,
     ask: Asker,
     hass_storage: dict[str, Any],
     caplog: pytest.LogCaptureFixture,
+    data: Any,
 ) -> None:
-    """A file of version 1 held votes and limits of another measure: nothing of it is shown."""
-    seeded(hass_storage, to_data(record_of_the_past(NOW_TS)), version=1)
+    """A file of version 1 held votes and limits of another measure: nothing of it is shown, no
+    warning is logged, and the next file is of the new version."""
+    seeded(hass_storage, data, version=1)
     runtime = await running(house)
     assert runtime.command is True
     answer = await ask()
     assert_whole_answer(answer)
     assert [zone["id"] for zone in answer["zones"]] == ["z1"]
-    assert len(warned(caplog)) == 1
+    assert min(row[0] for row in answer["points"]) == int(NOW_TS)
+    assert answer["gaps"] == []
+    assert hass_storage[KEY]["version"] == 2
+    assert warned(caplog) == []
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
 async def test_a_store_that_cannot_be_read_starts_again_with_a_message(

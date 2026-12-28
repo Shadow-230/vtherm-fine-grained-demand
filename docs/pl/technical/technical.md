@@ -221,7 +221,8 @@ wpisy w rejestrze zostają, więc wracają te same encje.
   rzuca wyjątku: zwraca wynik z błędem.
 - Narzędzia są tylko w zestawie „Assist” (nowszy Home Assistant pokazuje go jako „Device control”) i
   tylko dopóki jakaś encja wtyczki jest udostępniona pytającemu asystentowi. Każde wywołanie sprawdza
-  to na nowo, bo aplikacja AI może trzymać swoją listę narzędzi.
+  to na nowo, bo raz złożony zestaw może być jeszcze w użyciu. Serwer MCP w HA składa go od nowa przy
+  każdym wywołaniu: cofniętego narzędzia tam „nie ma” („not found”).
 - Każda odpowiedź ma `notes`: co znaczą jej klucze. Aplikacja AI połączona przez MCP może nigdy nie
   poprosić o tekst, który objaśnia cały zestaw.
 - O tym, czy strefę wolno nazwać, w każdym narzędziu decyduje jedna reguła: VT ma teraz ten
@@ -333,7 +334,7 @@ wyłączenie je kasuje, a usunięcie kasuje też zapis 24 godzin.
   pozostałe zostają.
 - **Zapis 24 godzin** ma najwyżej jeden punkt na minutę, a oprócz tego każdą zmianę wezwania, i nigdy
   nie więcej niż 3000. Czas, którego nikt nie obserwował, to przerwa, a nie zero. Uszkodzony plik
-  może co najwyżej opróżnić wykres.
+  może co najwyżej opróżnić wykres. Plik z dwóch pierwszych bet, które liczyły głosy, zaczyna się od nowa.
 - **Nie zapisuje się nic, co decyduje.** Otwarcia, wezwanie i liczenie
   czujnika „Brak ciepła z kotła” zaczynają się od nowa przy każdym starcie, więc żaden stary stan nie uruchomi ani nie podtrzyma kotła. Nagłe
   przerwanie pracy zabiera najwyżej 10 minut sum i wykresu.
