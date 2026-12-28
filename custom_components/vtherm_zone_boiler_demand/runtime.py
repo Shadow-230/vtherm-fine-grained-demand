@@ -24,6 +24,10 @@ before it. From the end of VT's activation delay until VT says "on", whether it 
 A "heat" is given to a boiler that does not run only once VT has taken a "no heat", so that VT
 counts its delay from the opening of the valve.
 
+**Two clocks.** The zones, the house, the answer and VT's questions are timed on one monotonic
+clock, so a time of day corrected in between makes no valve look open for longer than it is. The
+time of day is for the age of what VT reports, the two checks, the comparison and what is shown.
+
 Each evaluation also sets the answer beside what VT's own thresholds would decide
 (``core/compare.py``), where VT asks.
 
@@ -152,7 +156,8 @@ class Snapshot:
     """The last successful evaluation."""
 
     at: float
-    """The core's clock, UTC seconds."""
+    """The time of day, UTC seconds; the times in ``decision`` and in the zones' states are on the
+    runtime's own clock instead."""
     decision: Decision
     """``decision.zones`` by unique id."""
     zones: tuple[ZoneView, ...]
@@ -439,7 +444,8 @@ class ZbdRuntime:
         """What the stored options could not give at the last read (set by ``__init__.py``): the
         warning about it is logged again only when this list differs."""
         self._clock: Callable[[], float] = clock if clock is not None else hass.loop.time
-        """The answer's clock, seconds: monotonic, unlike the core's, which is the time of day."""
+        """The runtime's clock, seconds: monotonic. The zones, the house and the answer are judged
+        on it."""
         self._answered = AnswerState()
         self._blind = False
         self._ask_listeners: list[Callable[[VtAsk], None]] = []
@@ -555,7 +561,7 @@ class ZbdRuntime:
         )
 
     def now(self) -> float | None:
-        """The answer's clock, which VT's questions are timed on (``VtAsk.at``); None when it
+        """The runtime's clock, which VT's questions are timed on (``VtAsk.at``); None when it
         fails."""
         return self._now()
 
@@ -565,11 +571,11 @@ class ZbdRuntime:
         return self._delay_s()
 
     def _now(self) -> float | None:
-        """The answer's clock; None when it fails, and then there is no answer."""
+        """The runtime's clock; None when it fails, and then there is no answer."""
         try:
             return self._clock()
         except Exception:
-            _LOGGER.debug("The clock of the answer failed", exc_info=True)
+            _LOGGER.debug("The plugin's clock failed", exc_info=True)
             return None
 
     def _delay_s(self) -> float | None:
@@ -899,7 +905,7 @@ class ZbdRuntime:
         """Compute everything first; commit only once nothing can fail."""
         hass, settings = self._hass, self._settings
         now = dt_util.utcnow()
-        t = now.timestamp()
+        t, clock = now.timestamp(), self._now()
         registered = self._registration.check()
         central = read_central(hass)
         every = vt_zones(hass)
@@ -923,11 +929,11 @@ class ZbdRuntime:
                 # Not watched now, so unknown: no opening is remembered for when it is counted
                 # again.
                 unwatched = read(ZoneRaw()).given
-                states[uid] = step_zone(before, unwatched, params, t).state
+                states[uid] = step_zone(before, unwatched, params, clock).state
                 continue
             link = link_of.get(uid)
             reading = read(read_zone(hass, link, now))
-            result = step_zone(before, reading.given, params, t)
+            result = step_zone(before, reading.given, params, clock)
             chosen = settings.zone_of(uid)
             calls[uid] = ZoneCall(result, chosen, weight_of[uid], zone.has_percent is not False)
             checked = self._rogue.get(uid, RogueState())
@@ -959,9 +965,9 @@ class ZbdRuntime:
                 )
             )
         house = HouseInput(calls, boiler_on, self._off_taken())
-        decision = decide(self._house, house, settings.house, t)
+        decision = decide(self._house, house, settings.house, clock)
         blind = _is_blind(registered, views)
-        answered, clock = self._answered, self._now()
+        answered = self._answered
         if not blind and not _at_fault(decision, views):
             answered = judged(answered, decision.outcome is Outcome.HEAT, clock)
         else:
