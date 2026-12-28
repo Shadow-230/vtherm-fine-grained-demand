@@ -7,8 +7,9 @@ together. Nothing is averaged: another zone never makes the sum smaller. A zone 
 alone fills at most as much as all the others together.
 
 **The start.** The parts reach 1 and one of the zones with a part is reported open. It must hold for
-``lasts_s``; a break does not begin that time anew while a zone that made the start rests in its
-relay's pause, nor for ``break_s`` after.
+``lasts_s``. A break that begins with the relay's pause of a zone that made the start does not begin
+that time anew while that zone rests, nor for ``break_s`` after; any other break does once it has
+lasted ``break_s``, whatever rests come later.
 
 **The call.** It begins with the zones that count and have a value; others join while the valve of a
 caller in it is open, or while a start holds. A caller has reached its own limit and may call alone;
@@ -158,14 +159,13 @@ class HouseState:
     """Since when this "heat" stands."""
     on: bool = False
     """A call runs."""
-    since: float | None = None
-    """The call's start."""
     ran: bool = False
     """The boiler has run in this call, or may have."""
     members: Mapping[str, bool] = field(default_factory=dict)
     """The zones in the call: True a caller, False one that has joined."""
     start_since: tuple[float, float | None, frozenset[str]] | None = None
-    """Since when a start holds, when it broke, and the zones that made it."""
+    """Since when a start holds, when it broke, and the zones that made it; in a break only those
+    that have rested since it began."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -378,17 +378,18 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
         since = None
     if holds:
         since, makers = _start(since, clock), adding
-    resting = any(zone in zones and zones[zone].result.resting for zone in makers)
-    broke = _since(broke, not holds and not resting, clock)
+    else:  # only a rest that began the break bridges it, and only once
+        makers = frozenset(z for z in makers if z in zones and zones[z].result.resting)
+    broke = _since(broke, not holds and not makers, clock)
     start = holds and since is not None and clock - since >= params.lasts_s
 
     # the call: who is in it, and for whom it goes on
-    on, on_since, ran, before = state.on, state.since, state.ran, state.members
+    on, ran, before = state.on, state.ran, state.members
     if on:
         ran = ran or given.boiler_on is not False
         on = ran or holds  # else taken back
     elif start:
-        on, on_since, ran, before = True, clock, given.boiler_on is not False, {}
+        on, ran, before = True, given.boiler_on is not False, {}
     members: dict[str, bool] = {}
     holders: set[str] = set()
     if on:
@@ -408,7 +409,7 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
         }
         on = bool(holders)
     if not on:
-        on_since, ran, members = None, False, {}
+        ran, members = False, {}
 
     heat = on and _heat(state, given, zones, members, holders)
     heat_since = _start(state.heat_since if state.heating else None, clock) if heat else None
@@ -419,7 +420,6 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
             heating=heat,
             heat_since=heat_since,
             on=on,
-            since=on_since,
             ran=ran,
             members=members,
             start_since=None if since is None else (since, broke, makers),

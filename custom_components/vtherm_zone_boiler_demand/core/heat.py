@@ -29,13 +29,11 @@ from enum import StrEnum
 from typing import Final
 
 PUMP_RUN_MAX_S: Final = 3600.0
-"""A pump that never stops counts for this long after the switching off. (Own: the owner's rule.)
-Draft."""
+"""A pump that never stops counts for this long after the switching off. (Own.)"""
 PUMP_STOP_MIN_S: Final = 60.0
-"""A shorter stop of the pump does not count. (Own: the owner's rule.) Draft."""
+"""A shorter stop of the pump does not count. (Own.)"""
 PUMP_UNREADABLE_S: Final = 120.0
-"""A pump that cannot be read for this long leaves it to the minutes. (Own: the owner's rule.)
-Draft."""
+"""A pump that cannot be read for this long leaves it to the minutes. (Own.)"""
 START_PROOF_S: Final = 60.0
 """How long after an assumed start "still off" refutes it. (Own.) Draft."""
 SAME_DECISION_S: Final = 1.0
