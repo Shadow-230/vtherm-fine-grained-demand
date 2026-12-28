@@ -123,6 +123,7 @@ async def home(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Any:
     """The runtime tests' house (``Home``), on the same frozen day."""
     freezer.move_to("2026-12-18 12:00:00+00:00")
     house = Home(hass, freezer)
+    house.way = None  # every house here says itself which way each of its zones has
     yield house
     await house.stop()
 
@@ -303,7 +304,8 @@ HOUSES: dict[str, H] = {
         repairs=(("control_taken", "control_taken", {"decider": "Other plugin"}),),
     ),
     "heat-empty-title": H(
-        zones=(Z("entry-loft", "", lack=0.7, demand=0.99, cold_min=3, way="percent"),),
+        zones=(Z("entry-loft", "", lack=0.7, demand=0.99, way="percent"),),
+        horizon_s=300,  # by per cent the call is from the start: asked before VT's delay ends
     ),
     "heat-fahrenheit": H(
         zones=(
@@ -483,6 +485,7 @@ def add_zone(home: Home, zone: Z, *, lack: float | None, unit: str) -> FakeRunti
         "current_temperature": None if lack is None else degrees(SETPOINT - lack, unit),
         "target_temperature": degrees(SETPOINT, unit),
         "last_temperature_measure": dt_util.utcnow(),
+        **({"cycle_min": 20} if zone.kind == "relay" else {}),
         **zone.values,
     }
     fake = FakeRuntime(home.hass, **values)
@@ -915,7 +918,10 @@ async def test_an_old_temperature_of_a_zone_that_does_not_heat_is_not_shown_as_n
 async def test_a_shortfall_above_the_setpoint_is_negative_with_its_decimals(
     home: Home, ask: Asker, lack: float
 ) -> None:
-    house = H(zones=(Z("entry-living", "Living room", lack=lack, demand=0.0),), horizon_s=600)
+    house = H(
+        zones=(Z("entry-living", "Living room", lack=lack, demand=0.0, valve="closed"),),
+        horizon_s=600,
+    )
     await build(home, house)
     [row] = (await ask())["zones"]
     assert (row["shortfall"], row["role"], row["part"]) == (lack, "warm", 0.0)
