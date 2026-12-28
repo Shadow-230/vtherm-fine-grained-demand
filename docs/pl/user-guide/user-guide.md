@@ -461,6 +461,57 @@ Karta kotła to `custom:vtherm-zone-boiler-demand-boiler-card`.
   Home Assistant nie zna tych kart i w ich miejscu pokazuje błąd. Wracają, gdy wtyczka działa, a strona
   zostanie odświeżona.
 
+### 4.7 Asystenci AI (MCP)
+
+Wtyczka daje asystentom AI cztery narzędzia. Dzięki nim możesz własnymi słowami zapytać na przykład:
+„Dlaczego kocioł pracuje?”, „Która strefa go trzyma?”, „Ile razy dom wzywał go w nocy?” albo „Jak
+jest ustawiona wtyczka?”. Narzędzia są dla:
+
+- własnego asystenta głosowego Home Assistanta, gdy korzysta z modelu językowego, a ustawienia tego
+  modelu pozwalają mu używać tego zestawu narzędzi;
+- każdej aplikacji AI połączonej z Home Assistantem przez integrację „Model Context Protocol” (serwer
+  MCP Home Assistanta).
+
+Home Assistant nazywa ten zestaw narzędzi „Assist”, a w nowszych wersjach „Device control”.
+
+| Narzędzie | Na co odpowiada |
+|---|---|
+| Boiler demand status | czy wtyczka woła kocioł i dlaczego, ile z progu startu zebrały razem strefy, dla których stref wezwanie jeszcze trwa, co robi z tym VT, „Brak ciepła z kotła”, otwarte naprawy |
+| Zones and the boiler | mechanizm każdej strefy, ile jej brakuje, jej udział, od ilu woła sama, co ją wstrzymuje, jej temperatura, nastawa i moc |
+| Boiler demand history | kiedy w ostatnich 24 godzinach wtyczka wołała kocioł i które strefy potrzebowały ciepła |
+| Boiler demand settings | ustawienia domu i każdej strefy, ich wartości domyślne i to, które ustawienia domu są zmienione |
+
+Narzędzia tylko czytają. Niczego nie można przez nie zmienić i nie odczytują samego kotła.
+
+**Jak je włączyć.** Są wyłączone, dopóki nie udostępnisz asystentowi którejś encji wtyczki:
+
+1. Otwórz Ustawienia → Asystenci głosowi → Udostępnij (po angielsku „Expose”).
+2. Wybierz udostępnianie encji („Expose entities”), zaznacz jedną z encji wtyczki, na przykład
+   „Wezwanie do grzania”, i udostępnij ją dla Assist.
+
+Home Assistant sam nie udostępnia żadnej encji wtyczki, więc po aktualizacji narzędzia nadal są
+wyłączone. **Żeby je wyłączyć,** przestań udostępniać wszystkie encje wtyczki.
+
+**Co jest mówione, a co nie:**
+
+- **Tylko to, co udostępnisz.** Strefa jest wymieniana z nazwy, z liczbami i ustawieniami, tylko gdy
+  jej termostat też jest udostępniony. Pozostałe strefy są tylko liczone. Home Assistant udostępnia
+  termostaty sam, dopóki włączone jest udostępnianie nowych encji („Expose new entities”);
+  wyłączenie tej opcji nie cofa tego, co już udostępnione. Żeby pomieszczenie nie pojawiało się w
+  odpowiedziach, przestań udostępniać jego termostat.
+- **Pompa.** Odpowiedź podaje, która pompa jest wybrana, tylko gdy jej encja jest udostępniona;
+  inaczej mówi, że jakaś jest ustawiona. Udostępniony przełącznik pompy asystent może też włączać i
+  wyłączać, więc udostępnij go tylko wtedy, gdy się na to zgadzasz.
+- **Strefa bez mechanizmu** jest opisana jako „Nie wybrano”.
+- **Żadnych starych liczb.** Gdy odpowiedź wtyczki jest za stara albo domu nie dało się ocenić,
+  narzędzia nie podają żadnej liczby o strefach razem ani o wezwaniu.
+
+**Jedna udostępniona encja otwiera wszystkie cztery narzędzia,** także ustawienia. Dostaje je każdy
+użytkownik i każda aplikacja, która może korzystać z asystenta, nie tylko administratorzy.
+
+**Prywatność.** To, co odpowiada narzędzie, trafia do wybranego przez Ciebie dostawcy AI. Może z tego
+wynikać, kiedy dom jest ogrzewany, jakie są w nim temperatury i jak nazywają się pomieszczenia.
+
 <a id="link-with-vt"></a>
 
 ## 5. Połączenie z Versatile Thermostat
@@ -809,10 +860,13 @@ VT: czujnik mówiłby „brak ciepła” przy ciepłych grzejnikach, a SmartPI �
 
 ## 11. Co zostaje lokalnie
 
-Wszystko. Wtyczka nie łączy się z żadną usługą w chmurze i niczego nie wysyła poza Home Assistanta.
-Przechowuje tylko swoje ustawienia, sumy liczników minut i kontroli oraz ostatnie 24 godziny dla wykresu
-w dashboardzie, we własnym magazynie Home Assistanta, a jej encje trafiają do rejestratora Home Assistanta jak każde inne. Pobrana diagnostyka
-nie zawiera nazw stref ani identyfikatorów encji ([14](#14-rozwiązywanie-problemów)).
+Wszystko, z jednym wyjątkiem, który włączasz samodzielnie: to, co odpowiadają narzędzia dla
+[asystentów AI](#47-asystenci-ai-mcp), trafia do wybranego przez Ciebie dostawcy AI. Sama wtyczka nie
+łączy się z żadną usługą w chmurze i niczego nie wysyła poza Home Assistanta. Przechowuje tylko swoje
+ustawienia, sumy liczników minut i kontroli oraz ostatnie 24 godziny dla wykresu w dashboardzie, we
+własnym magazynie Home Assistanta, a jej encje trafiają do rejestratora Home Assistanta jak każde
+inne. Pobrana diagnostyka nie zawiera nazw stref ani identyfikatorów encji
+([14](#14-rozwiązywanie-problemów)).
 
 <a id="options-and-risks"></a>
 

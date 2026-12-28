@@ -33,7 +33,7 @@ boiler stays in place: it asks the plugin and sends the boiler its commands.
 
 It is **not** a room controller (the rooms stay with VT and its algorithms). It does not set the
 boiler's water temperature, does not drive valves, pumps or heat pumps, and sends no data outside
-your Home Assistant.
+your Home Assistant, unless you let an AI assistant read it.
 
 **One threshold fits few houses.** VT's central boiler starts the boiler on one house-wide
 threshold: the number of active devices (valves, switches), or their total power. Set high, a small
@@ -116,6 +116,8 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
 - **The data it makes available:** the heat call with its reason, the agreement with VT's rule, two
   minute counters, for each zone its request, and "Heat unavailable": whether the radiators get no heat
   from the boiler, for a regulator such as SmartPI.
+- **For AI assistants,** if you turn it on: four tools that only read the plugin's answer, zones,
+  history and settings, also through Home Assistant's MCP server.
 - Every option has a cautious default and a text that says what it does and what it risks.
 
 # How it looks
@@ -171,7 +173,7 @@ Everything a user needs is in the **user guide** — 🇬🇧 [User guide][guide
 | What you want to know | Where in the guide |
 |---|---|
 | [What you need][guide-prerequisites], [how to install][guide-install], [the first setup][guide-start] | 1–3 |
-| [How it works: when the boiler is called, the settings of each zone, slow valves, the dashboard, the cards][guide-how] | 4 |
+| [How it works: when the boiler is called, the settings of each zone, slow valves, the dashboard, the cards, AI assistants][guide-how] | 4 |
 | [The link with Versatile Thermostat][guide-link] | 5 |
 | [Safety: who decides when, and the fall-back][guide-safety] | 6 |
 | [What each repair means][guide-repairs] | 7 |
