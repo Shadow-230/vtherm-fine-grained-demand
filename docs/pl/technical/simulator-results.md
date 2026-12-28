@@ -183,11 +183,13 @@ Za zimno o 0,1 °C, średnio i najzimniejsza; starty; gaz. Seria: `2026-12-28-ab
 
 ### 3.8 Dwa mechanizmy wołania
 
-Te serie sprawdzały obecną regułę, zanim powstała. Każda otwarta strefa daje udział w 100 %, a każda strefa woła
-temperaturą (ile brakuje jej do nastawy) albo procentami (o ile ciepła prosi jej regulator). Regułę opisuje
+Pierwsza seria sprawdzała obecną regułę, zanim powstała, druga gotową wtyczkę. Każda otwarta strefa daje
+udział w 100 %, a każda strefa woła temperaturą (ile brakuje jej do nastawy) albo procentami (o ile ciepła
+prosi jej regulator). Regułę opisuje
 [przewodnik użytkownika](../user-guide/user-guide.md#41-kiedy-wtyczka-wzywa-kocioł). Wołanie temperaturą
 sprawdzono z progiem 0,1, 0,15 i 0,2 °C, procentami ze startem od 15 % i końcem przy 5 %, a mieszane z co drugą
-strefą wołającą procentami i resztą temperaturą przy 0,1 °C. Opóźnienie załączenia VT wynosiło 2 minuty.
+strefą wołającą procentami i resztą temperaturą przy 0,1 °C. Opóźnienie załączenia VT
+wynosiło 3 minuty, a w przebiegach z własnym progiem VT 2 minuty.
 
 Za zimno o 0,1 °C, średnio i najzimniejsza; starty; gaz. Seria: `2026-12-28-two-ways`.
 
@@ -211,7 +213,30 @@ Za zimno o 0,1 °C, średnio i najzimniejsza; starty; gaz. Seria: `2026-12-28-tw
   chłodniejsze, głównie w mróz; przy wołaniu procentami dom zachowuje się podobnie jak z progiem VT. Wybór robi
   się dla każdej strefy.
 
-<!-- built-core: main session -->
+**Gotowa wtyczka.** Te same przypadki jeszcze raz, z kodem samej wtyczki zamiast próbnej reguły, z jej
+wartościami domyślnymi: temperaturą 0,1 °C, procentami 15 %. Seria: `2026-12-28-gate`.
+
+| Co wzywa kocioł | SmartPI, 7 °C | SmartPI, -8 °C | TPI, 7 °C | TPI, 0 °C | TPI, -8 °C |
+|---|---|---|---|---|---|
+| temperaturą | 7,4 i 20,8 %; 31,9; 39,4 | 9,8 i 21,9 %; 40,1; 90,5 | 1,9 i 6,8 %; 17,8; 47,1 | 5,6 i 14,0 %; 22,0; 76,8 | 11,8 i 26,0 %; 25,9; 110,3 |
+| procentami | 6,3 i 15,3 %; 35,1; 39,8 | 5,5 i 18,4 %; 52,9; 91,2 | 1,9 i 7,5 %; 25,7; 47,3 | 1,9 i 3,3 %; 40,0; 77,9 | 3,5 i 7,0 %; 41,0; 111,6 |
+| mieszane | 7,8 i 18,1 %; 34,0; 39,5 | 8,3 i 24,4 %; 48,6; 90,9 | 1,8 i 6,3 %; 23,2; 47,3 | 3,1 i 6,6 %; 32,1; 77,6 | 4,1 i 7,8 %; 37,3; 111,4 |
+
+- **Średnie powtarzają wyniki prób.** Wyraźnie od prób odbiegły tylko dwa domy, oba z podłogówką: w
+  najzimniejszej strefie z SmartPI nawet o 11 punktów, w górę lub w dół, a z TPI najwyżej o 2,4. Wtyczka przy
+  swoim starcie raz mówi „nie grzać” i od tej chwili przebiegi się rozchodzą. Gdy tę jedną odpowiedź wstawiono
+  do próbnej reguły, obie dały te same liczby.
+- **Nie zdarzyło się nic, co nie może się zdarzyć,** w 333 przebiegach, w tym 186 w nietypowych domach: same
+  przekaźniki, jedna strefa, dwadzieścia stref, milczące termometry, strefy, które nie mogą wołać same,
+  opóźnienie VT od 0 do 10 minut. Kocioł nigdy nie ruszył przy wszystkich zaworach zamkniętych ani na zaworze,
+  który nie był otwarty przez całe opóźnienie VT (poza przerwami przekaźnika). Żadne wezwanie nie zaczęło się
+  bez strefy, która potrzebuje ciepła, i żadne nie trwało, gdy ostatnia jego strefa miała już dość.
+- **Wezwanie może trwać całą dobę.** Przy -8 °C w tych samych dwóch domach trwało przy wołaniu temperaturą do
+  22 godzin na dobę, a procentami około 23; przy procentach w części przebiegów nie przerwało się przez cały
+  tydzień. Kocioł wyłącza się wtedy i włącza sam, według temperatury swojej wody.
+- **W domach z samymi przekaźnikami kocioł stoi w ich przerwach** (cykle 5, 10 i 30 minut): przez 2,3 godziny
+  na dobę przy wołaniu temperaturą i 5,4 przy wołaniu procentami. Krócej niż 10 minut palił 29 i 60 razy na
+  dobę.
 
 ## 4. Czego symulator nie powie
 

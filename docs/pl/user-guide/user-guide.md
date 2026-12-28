@@ -1062,7 +1062,10 @@ entities:
   ([12.5](#125-jak-dobrać-próg)).
 - **Kocioł rusza w ciepłym domu.** Strefa ustawiona na procenty prosi o ciepło powyżej nastawy:
   przyjrzyj się jej regulatorowi ([12.3](#123-który-mechanizm-dla-której-strefy)).
-
+- **Wezwanie trwa całą dobę.** Często jakaś strefa nigdy nie ma dość: jej grzejnik jest za słaby na
+  taką pogodę albo jej regulator nie przestaje prosić. Która to, pokazuje „Wezwanie trwa dla niej” w
+  czujnikach stref. Sprawdź jej nastawę i regulator. Albo wyłącz jej „Może wołać kocioł sama”, a
+  „Dogrzewanie, gdy inne strefy już skończyły” ustaw na „nigdy” ([12.2](#122-strefy)).
 - **Wtyczka nie wymienia strefy.** Zaznacz kocioł centralny w tym termostacie, w VT.
 - **Własne progi stref wyglądają dziwnie.** Wpisz w VT moc każdej strefy
   ([12.4](#124-moc-strefy)).
