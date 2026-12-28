@@ -144,6 +144,7 @@ export function zonesThatCount(card: HouseCard, shown: Shown, t: Translate): Tem
     ${names(t("dashboard.house.zones.opening_unknown"), zones.openingUnknown)}
     ${names(t("dashboard.house.zones.held_open"), zones.heldOpen)}
     ${names(t("dashboard.house.zones.silent"), zones.silent)}
+    ${names(t("dashboard.house.zones.no_way"), zones.noWay)}
     ${names(t("dashboard.house.zones.no_percent"), zones.noPercent)}
     ${names(t("dashboard.house.zones.not_alone"), zones.notAlone)}
     ${names(t("dashboard.house.zones.unreadable"), zones.unreadable)}

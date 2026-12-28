@@ -1,4 +1,4 @@
-// The tab's first page, "Overview" (plan J §D.4): the repairs on top, "Now" (the house widget's own
+// The tab's first page, "Overview": the repairs on top, "Now" (the house widget's own
 // wording), the gauge of the fill with what the call goes by under it, the chart of the last hours,
 // and the list of the zones: whether each needs heat and why, its temperature, its setpoint and what is missing, in
 // Home Assistant's unit. It only shows; it changes nothing.
