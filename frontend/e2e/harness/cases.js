@@ -29,7 +29,7 @@ const ZONES_OF_ANSWER = [
 /** Those of the answer in which no zone asks. */
 const ZONES_OF_IDLE = [{ id: "entry-living", title: "Living room" }, { id: "entry-bedroom", title: "Bedroom" }, { id: "entry-pantry", title: "Pantry" }];
 
-/** Those of the answer in which two zones ask, and of the one with every zone off. */
+/** Those of the answer in which two zones ask, and of the one in which none is in use. */
 const ZONES_OF_TOGETHER = [{ id: "entry-bedroom", title: "Bedroom" }, { id: "entry-living", title: "Living room" }];
 const ZONES_OF_ALL_OFF = [{ id: "entry-guest", title: "Guest room" }, { id: "entry-office", title: "Office" }, { id: "entry-cellar", title: "Cellar" }];
 
@@ -355,7 +355,7 @@ export const TAB_EXPECTED = {
     en: [...HEADINGS.en, "The chart fills with time: nothing has been recorded yet.", "No heat needed", "No zone that can call needs heat"],
     pl: [...HEADINGS.pl, "Wykres wypełni się z czasem: nic jeszcze nie zapisano.", "Ciepło niepotrzebne", "Żadna strefa, która może wołać, nie potrzebuje ciepła"],
   },
-  tab_young: { en: [...HEADINGS.en, ...CHART.en, "All zones are off"], pl: [...HEADINGS.pl, ...CHART.pl, "Wszystkie strefy są wyłączone"] },
+  tab_young: { en: [...HEADINGS.en, ...CHART.en, "No zone that can call needs heat"], pl: [...HEADINGS.pl, ...CHART.pl, "Żadna strefa, która może wołać, nie potrzebuje ciepła"] },
   tab_busy: {
     en: [...HEADINGS.en, ...CHART.en, "Upstairs guest bedroom above the garage number 1"],
     pl: [...HEADINGS.pl, ...CHART.pl, "Upstairs guest bedroom above the garage number 1"],
