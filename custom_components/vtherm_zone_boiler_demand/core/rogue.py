@@ -3,18 +3,17 @@ sensor out of place, an emitter too small for the room. It is flagged for the in
 changes no decision.
 
 Guideline 36's form (§5.1.14.1): per zone, since the last reset, the **run time** — the zone known
-and allowed to heat (not blocked; G36: any mode but Unoccupied) — and the **asking time** — run
-time with G36's **reset request** on the zone's demand (valve over 95 %, held until under 85 %,
-Addendum h §5.6.8.3 c; ``rogue_on``, ``rogue_off``): ZBD's full request is G36's plant request
-(held until ``request_off`` and the setpoint), which a healthy zone may hold for hours on a cold
-day. The reset request follows the demand only while the zone runs: a blocked zone's demand neither
-sets nor releases it, and a blocked zone neither runs nor asks; a running zone whose demand is
-unknown keeps the request but does not ask (unknown data is no request). Cumulative = asking / run.
-A zone is flagged when its weight is above 0, its run time exceeds ``rogue_min_run_s`` (40 h) and
-Cumulative has exceeded ``rogue_share`` (70 %) continuously for ``rogue_hold_s`` (1 h). A run time
-above ``rogue_reset_run_s`` (400 h) starts both again (the reset request, the zone's present state,
-stays); a manual reset (``runtime.reset_rogue``) clears the totals and keeps the latch. So a cold
-morning no longer flags a zone.
+and allowed to heat, its thermometer reporting (G36: any mode but Unoccupied) — and the **asking
+time** — run time with G36's **reset request** on the zone's demand (valve over 95 %, held until
+under 85 %, Addendum h §5.6.8.3 c; ``rogue_on``, ``rogue_off``): a zone's request that calls the
+boiler is far smaller, and a healthy zone may hold it for hours on a cold day. The reset request
+follows the demand only while the zone runs: a blocked zone's demand neither sets nor releases it,
+and a blocked zone neither runs nor asks; a running zone whose demand is unknown keeps the request
+but does not ask (unknown data is no request). Cumulative = asking / run. A zone is flagged when its
+run time exceeds ``rogue_min_run_s`` (40 h) and Cumulative has exceeded ``rogue_share`` (70 %)
+continuously for ``rogue_hold_s`` (1 h). A run time above ``rogue_reset_run_s`` (400 h) starts both
+again (the reset request, the zone's present state, stays); a manual reset (``runtime.reset_rogue``)
+clears the totals and keeps the latch. So a cold morning no longer flags a zone.
 
 Each interval between two observations is integrated (G36 samples every 5 min; the same in the
 limit). An interval longer than ``GAP_S``, or a clock gone back, is not counted; the totals stay.
@@ -39,7 +38,7 @@ class RogueState:
     """One zone's totals since the last reset."""
 
     run_s: float = 0.0
-    """The run time: the zone not blocked."""
+    """The run time: the zone not blocked and not unsure."""
     asked_s: float = 0.0
     """The asking time: run time with the reset request held."""
     last: float | None = None
@@ -80,7 +79,7 @@ def observe(state: RogueState, result: ZoneResult, now: object, params: CheckPar
             run_s += interval
         if state.asking:
             asked_s += interval
-    running = result.blocked is None
+    running = result.blocked is None and not result.unsure
     demand = _clock(result.demand)
     latched = state.latched
     if running and demand is not None:
@@ -115,14 +114,11 @@ def cumulative(state: RogueState) -> float | None:
     return state.asked_s / state.run_s
 
 
-def is_rogue(state: RogueState, now: object, params: CheckParams, weight: object) -> bool:
-    """Whether the zone is flagged at ``now``: a weight above 0, run time over ``rogue_min_run_s``
-    and Cumulative over ``rogue_share`` for ``rogue_hold_s``."""
+def is_rogue(state: RogueState, now: object, params: CheckParams) -> bool:
+    """Whether the zone is flagged at ``now``: run time over ``rogue_min_run_s`` and Cumulative over
+    ``rogue_share`` for ``rogue_hold_s``."""
     clock = _clock(now)
     if check_errors(params) or clock is None:
-        return False
-    zone_weight = _clock(weight)
-    if zone_weight is None or not 0.0 < zone_weight <= 3.0:
         return False
     since = state.over_since
     return (
