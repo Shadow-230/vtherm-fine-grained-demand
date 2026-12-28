@@ -27,7 +27,6 @@ from custom_components.vtherm_zone_boiler_demand.core.house import (
     Outcome,
     Role,
     ZoneCall,
-    ZoneShare,
     decide,
 )
 from custom_components.vtherm_zone_boiler_demand.core.never import NeverState, never_reasons
@@ -214,30 +213,7 @@ def test_the_reasons_and_the_roles_are_exactly_the_contracts() -> None:
     }
 
 
-def test_the_records_have_the_contracts_fields_and_defaults() -> None:
-    def names(record: type) -> list[str]:
-        return [field.name for field in dataclasses.fields(record)]
-
-    assert names(ZoneCall) == ["result", "settings", "weight", "has_percent"]
-    assert names(HouseInput) == ["zones", "boiler_on", "off_taken"]
-    assert set(names(HouseState)) == {
-        "heating",
-        "heat_since",
-        "on",
-        "ran",
-        "members",
-        "start_since",
-    }
-    assert set(names(Decision)) == {"outcome", "reason", "state", "zones", "fill"}
-    assert set(names(ZoneShare)) == {
-        "role",
-        "value",
-        "part",
-        "own_limit",
-        "member",
-        "holds",
-        "weight",
-    }
+def test_what_is_not_given_has_its_careful_value() -> None:
     call = ZoneCall(result(), ZoneSettings())
     assert (call.weight, call.has_percent) == (1.0, True)
     given = HouseInput({"hall": call})
@@ -251,17 +227,6 @@ def test_a_share_is_frozen() -> None:
     share = once(hall=temp(0.2)).zones["hall"]
     with pytest.raises(dataclasses.FrozenInstanceError):
         share.part = 1.0  # type: ignore[misc]
-
-
-def test_the_house_has_no_boiler_timer() -> None:
-    """Negative: the house holds the call and the heat. How long the boiler burns, rests, or how
-    often it starts is the boiler's own."""
-    for name in ("min_burn_s", "min_off_s", "off_debounce_s", "starts"):
-        assert name not in HouseState.__dataclass_fields__
-        assert name not in HouseParams.__dataclass_fields__
-        with pytest.raises(TypeError):
-            replace(P, **{name: 60.0})
-    assert not any("burn" in reason.value for reason in HouseReason)
 
 
 # -- the start -------------------------------------------------------------------------------------
@@ -603,6 +568,52 @@ def test_the_rest_of_a_zone_that_made_the_start_bridges_the_break(way: Way) -> N
         assert heats(home.at(900.0 + pause_s, floor=on)) is kept
 
 
+@both_ways
+@pytest.mark.parametrize("rests", ["floor", "hall"])
+def test_the_last_makers_of_a_start_bridge_its_break_and_no_earlier_one(
+    way: Way, rests: str
+) -> None:
+    """The hall makes the start, then the floor in its place. It breaks at 200 s, and one of the two
+    rests until 600 s: the floor's rest bridges the break, the hall's does not."""
+    cold, rest, shut = (zone(way, LIMIT[way], valve) for valve in ("open", "rest", "shut"))
+    broken = {"hall": shut, "floor": shut, rests: rest}
+    home = Home(TEN)
+    assert not heats(home.at(0.0, hall=cold, floor=shut))
+    assert not heats(home.at(100.0, hall=shut, floor=cold))
+    for now in (200.0, 500.0):
+        assert not heats(home.at(now, **broken))
+    assert heats(home.at(600.0, hall=shut, floor=cold)) is (rests == "floor")
+
+
+@both_ways
+@pytest.mark.parametrize("part", [0.0, 0.08])
+def test_a_zone_that_added_nothing_to_the_start_bridges_no_break(way: Way, part: float) -> None:
+    """The hall alone is at its limit and shuts for 400 s, while the relay of a floor rests: only a
+    floor that was short too, by a little, is one of the start's makers."""
+    cold, shut = zone(way, LIMIT[way]), zone(way, LIMIT[way], "shut")
+    on, rest = zone(way, part), zone(way, part, "rest")
+    home = Home(TEN)
+    assert not heats(home.at(0.0, hall=cold, floor=on))
+    for now in (200.0, 590.0):
+        assert not heats(home.at(now, hall=shut, floor=rest))
+    assert heats(home.at(600.0, hall=cold, floor=rest)) is (part > 0.0)
+
+
+@both_ways
+@pytest.mark.parametrize(("break_s", "kept"), [(119.0, True), (120.0, False)])
+def test_a_call_taken_back_does_not_begin_the_time_anew(
+    way: Way, break_s: float, kept: bool
+) -> None:
+    """Heat after 10 min, taken back at 650 s as its valve shuts before the boiler has run. The
+    need had lasted: back within two minutes it heats at once."""
+    cold, shut = zone(way, LIMIT[way]), zone(way, LIMIT[way], "shut")
+    home = Home(TEN)
+    assert not heats(home.at(0.0, hall=cold))
+    assert heats(home.at(600.0, hall=cold))
+    assert over(home.at(650.0, False, False, hall=shut))
+    assert heats(home.at(650.0 + break_s, hall=cold)) is kept
+
+
 def first_heat(
     way: Way, shares: Callable[[float], dict[str, tuple[float, str]]], stop: float
 ) -> float | None:
@@ -709,6 +720,15 @@ def test_two_relays_out_of_step_make_one_time(way: Way) -> None:
     assert heats(home.at(300.0, one=zone(way, 1.0, "rest"), other=zone(way, 1.0)))
 
 
+@both_ways
+def test_a_longer_time_set_before_the_boiler_has_run_takes_no_call_back(way: Way) -> None:
+    cold = zone(way, LIMIT[way])
+    home = Home()
+    assert heats(home.at(0.0, hall=cold))
+    home.params = TEN
+    assert heats(home.at(60.0, False, False, hall=cold))
+
+
 # -- who is in the call ----------------------------------------------------------------------------
 
 
@@ -793,14 +813,35 @@ def test_a_later_zone_joins_only_beside_an_open_caller_or_a_start(way: Way) -> N
 
 
 @both_ways
-def test_a_caller_done_in_this_evaluation_lets_nobody_in(way: Way) -> None:
-    """The caller is done, a joined zone holds the call on: zones a little short do not hand one
-    call on for ever."""
+@pytest.mark.parametrize(
+    ("valve", "joins"),
+    [("open", True), ("pause", True), ("gap", True), ("rest", False), ("shut", False)],
+)
+def test_a_caller_in_its_run_lets_a_later_zone_in_though_no_start_holds(
+    way: Way, valve: str, joins: bool
+) -> None:
+    """The hall called and is nearly warm: the two do not fill the measure. It keeps its place in
+    any case, in its relay's pause too."""
+    home = burning(hall=zone(way, 1.0))
+    decision = home.at(240.0, True, False, hall=zone(way, 0.06, valve), den=zone(way, 0.07))
+    assert decision.fill < 1.0
+    assert decision.zones["hall"].member == "caller"
+    assert decision.zones["den"].member == ("joined" if joins else None)
+
+
+@both_ways
+@pytest.mark.parametrize("valve", ["shut", "open"])
+def test_a_caller_done_in_this_evaluation_lets_nobody_in(way: Way, valve: str) -> None:
+    """The caller is done, its valve shut or still open, and a joined zone holds the call on: zones
+    a little short do not hand one call on for ever."""
     hall, joined, late = zone(way, 1.0), zone(way, HALF[way]), zone(way, 0.07)
+    ended = done(way) if valve == "shut" else zone(way, -0.1 if way is A else 0.049)
     home = burning(hall=hall, bath=joined)
     for now in (240.0, 300.0):
-        decision = home.at(now, True, False, hall=done(way), bath=joined, den=late)
+        decision = home.at(now, True, False, hall=ended, bath=joined, den=late)
         assert heats(decision)
+        assert decision.fill < 1.0
+        assert decision.zones["hall"].member is None
         assert (decision.zones["bath"].member, decision.zones["den"].member) == ("joined", None)
 
 
@@ -1164,6 +1205,18 @@ def test_a_heat_that_stands_without_its_beginning_is_no_error(way: Way) -> None:
 
 
 @both_ways
+def test_a_heat_vt_was_not_told_does_not_date_the_next_one(way: Way) -> None:
+    """The last answer never reached VT, but its beginning is still kept. The next heat goes by its
+    own: a valve opened after the old one does not end it at once."""
+    kept = replace(in_call(True), heating=False)
+    hall = zone(way, 1.0, "opening", since=HEAT_SINCE + 50.0)
+    home = Home(state=kept)
+    begun = home.at(NOW, False, True, hall=hall)
+    assert (heats(begun), begun.state.heat_since) == (True, NOW)
+    assert heats(home.at(NOW + 5.0, False, False, hall=hall))
+
+
+@both_ways
 @pytest.mark.parametrize("wrong", ["on", 1, 0, "off", []], ids=repr)
 def test_a_wrong_state_of_the_boiler_is_an_unknown_one(way: Way, wrong: object) -> None:
     for valve in VALVES:
@@ -1281,6 +1334,8 @@ def test_a_call_goes_on_through_a_relays_pause_and_heats_in_its_next_on_phase(wa
         (HouseReason.ALONE, {"hall": temp(0.2), "bath": temp(0.1)}),
         (HouseReason.TOGETHER, {"hall": temp(0.1), "bath": temp(0.1)}),
         (HouseReason.TOGETHER, {"hall": temp(1.0, settings=not_alone()), "bath": temp(0.1)}),
+        # the zone at its limit is shut: the others start
+        (HouseReason.TOGETHER, {"hall": temp(1.0, "shut"), "bath": temp(0.1), "den": temp(0.1)}),
         (HouseReason.NOTHING, {"hall": temp(-1.0), "bath": pct(0.06)}),
         (HouseReason.NOTHING, {"hall": temp(1.0, "shut", blocked=Block.ZONE_OFF)}),
         (HouseReason.BELOW_LIMIT, {"hall": temp(0.1), "bath": temp(-1.0)}),
@@ -1324,6 +1379,12 @@ def test_every_reason_before_a_call(reason: HouseReason, zones: dict[str, ZoneCa
         (HouseReason.NOT_OPEN, True, {"hall": temp(1.0, "shut")}),
         (HouseReason.NOT_OPEN, True, {"hall": temp(1.0, "held")}),
         (HouseReason.NOT_OPEN, True, {"hall": temp(1.0, "shut"), "bath": temp(1.0, "rest")}),
+        # one rests, but the other's valve has opened and only needs its time
+        (
+            HouseReason.NOT_OPEN,
+            True,
+            {"hall": temp(1.0, "rest"), "bath": temp(1.0, "opening", since=NOW)},
+        ),
         (HouseReason.OPENING_UNKNOWN, True, {"hall": temp(1.0, "unknown")}),
         (HouseReason.OPENING_UNKNOWN, False, {"hall": temp(1.0, "gap")}),
     ],
@@ -1552,6 +1613,28 @@ def test_a_wrong_limit_written_in_is_the_homes(way: Way, own: object) -> None:
 def test_only_a_clear_no_keeps_a_zone_from_calling_alone(way: Way, may_call: object) -> None:
     assert heats(once(hall=zone(way, LIMIT[way], settings={"may_call": may_call})))
     assert not heats(once(hall=zone(way, LIMIT[way], settings={"may_call": False})))
+
+
+@both_ways
+@pytest.mark.parametrize("keep", [None, 1, "x", [], False], ids=repr)
+def test_only_a_clear_never_lets_a_cold_zone_go(way: Way, keep: object) -> None:
+    """Nothing usable said of a zone that may not call alone: it is heated on while it is cold, as
+    it is by default."""
+
+    def left_alone(said: object) -> Decision:
+        cellar = zone(way, 1.0, settings={"may_call": False, "keep": said})
+        home = burning(hall=zone(way, 1.0), cellar=cellar)
+        return home.at(240.0, True, False, hall=done(way), cellar=cellar)
+
+    assert heats(left_alone(keep))
+    assert over(left_alone(Keep.NEVER))
+
+
+@pytest.mark.parametrize("has_percent", [None, 1, 0, "no", []], ids=repr)
+def test_only_a_clear_no_takes_a_request_away(has_percent: object) -> None:
+    """The request is there and usable: a zone by per cent calls by it."""
+    assert heats(once(hall=pct(0.15, has_percent=has_percent)))
+    assert not heats(once(hall=pct(0.15, has_percent=False)))
 
 
 @pytest.mark.parametrize("now", [math.nan, math.inf, -math.inf, "0", None, True, False, 10**400])

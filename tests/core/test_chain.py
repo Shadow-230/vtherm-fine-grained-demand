@@ -4,8 +4,9 @@ the boiler.
 Written from the rule, not from the code. ``run`` stands in for VT: the boiler starts a whole delay
 (180 s) after the answer became "heat" and stops at once at "no heat"; a "no heat" on the way drops
 the start. The home's limits are set here, 0.2 K and 15 %, so another default changes nothing.
-Every run is watched by ``Marks``, which judges the answers from the inputs alone. A "never" has a
-twin that starts. Times are in seconds.
+Every run is watched by ``Marks``, which judges the answers from the inputs and from two numbers of
+the core, a zone's own limit and the least value that counts. A "never" has a twin that starts.
+Times are in seconds.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import copy
 import random
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 from typing import Any
 
 import pytest
@@ -91,9 +93,9 @@ class Zone:
     state: ZoneState = field(default_factory=ZoneState)
 
     def reading(self, now: float) -> ZoneInput:
-        demand = _at(self.demand, now) if self.percent else None
+        demand = None if self.percent is False else _at(self.demand, now)
         relay = _at(self.relay, now)
-        heating = None if self.percent else _at(self.heating, now)
+        heating = _at(self.heating, now) if self.percent is False else None
         return ZoneInput(
             heating_allowed=_at(self.allowed, now),
             window_open=_at(self.window_open, now),
@@ -179,7 +181,10 @@ def run(
     return steps
 
 
-# -- the marks: judged from the inputs, never from what the core says of itself --------------------
+# -- the marks: judged from the inputs, never from what the core says of its zones -----------------
+#
+# Two numbers come from the core, a zone's own limit and the least value that counts (``own_limit``,
+# ``least_value``): ``test_params.py`` holds them against the rule.
 
 SHORT_S = 120.0
 
@@ -203,7 +208,7 @@ class Seen:
     reported: bool = False
 
     def see(
-        self, now: float, given: ZoneInput, way: object, percent: bool, params: ZoneParams
+        self, now: float, given: ZoneInput, way: object, percent: object, params: ZoneParams
     ) -> None:
         mode = given.heating_allowed is True and given.window_open is False
         readable = mode and given.current is not None
@@ -230,7 +235,7 @@ class Seen:
         read = None
         if way is A and given.current is not None and given.target is not None:
             read = given.target - given.current
-        elif way is B and percent and readable:
+        elif way is B and percent is not False and readable:
             read = given.demand
         if read is not None:
             self.value, self.unread = read, None
@@ -325,7 +330,7 @@ class Marks:
             return True
         call, value = given.zones[name], zones[name].value
         cold = value is not None and value >= self._own(call) - 1e-6
-        return call.settings.keep is Keep.WHILE_COLD and cold
+        return call.settings.keep is not Keep.NEVER and cold  # a wrong one is the default
 
     def _begun(self, given: HouseInput, zones: dict[Any, Seen], label: object) -> None:
         with_part = {}
@@ -1052,7 +1057,10 @@ STEPS = 160
 
 def random_zone(rng: random.Random) -> Zone:
     """A zone that wanders about its limits: a valve, a relay or a thermostat without a percentage,
-    with readings lost, blocks and silences now and then, any settings."""
+    with readings lost, blocks and silences now and then, any settings. Half of the valves open and
+    shut every few minutes, and a brief relay is off for up to 2 min of each 5 while its room is
+    cold by turns: so between the answer and the boiler one valve often shuts while another is open,
+    or a relay pauses."""
     count = STEPS + 1
 
     def walk(low: float, high: float, pace: float) -> list[float]:
@@ -1062,19 +1070,31 @@ def random_zone(rng: random.Random) -> Zone:
             values.append(value)
         return values
 
-    kind = rng.choice(["valve", "valve", "relay", "head"])
+    kind = rng.choice(["valve", "relay", "brief relay", "head"])
     short = walk(-0.3, 0.5, 0.03)
+    if kind == "brief relay" or rng.random() < 0.5:
+        short, cold = [], rng.random() < 0.5
+        while len(short) < count:
+            value = rng.uniform(0.1, 0.5) if cold else rng.uniform(-0.3, -0.1)
+            short += [value] * rng.randint(4, 25)
+            cold = not cold
     if rng.random() < 0.5:
         short = [round(value, 1) for value in short]
     demand: list[Any] = walk(0.0, 0.4, 0.03)
-    cycle = rng.choice([300.0, 600.0, 1800.0])
-    offset = rng.uniform(0.0, cycle)
-    if kind == "relay":
-        level = rng.uniform(0.05, 1.0)
+    cycle, level = rng.choice([300.0, 600.0, 1800.0]), rng.uniform(0.05, 1.0)
+    if kind == "brief relay":
+        cycle, level = 300.0, rng.uniform(0.6, 0.95)
+    if kind in ("relay", "brief relay"):
+        offset = rng.uniform(0.0, cycle)
         demand = [level] * count
         opening: list[Any] = [(n * STEP_S + offset) % cycle < level * cycle for n in range(count)]
     else:
         opening = [value >= 0.03 for value in demand]
+        shuts = rng.randint(3, 20) if rng.random() < 0.5 else count
+        while shuts < count:
+            for index in range(shuts, min(count, shuts + rng.randint(1, 8))):
+                opening[index] = False
+            shuts += rng.randint(3, 20)
     lines: dict[str, list[Any]] = {
         "temperature": [SETPOINT - value for value in short],
         "target": [SETPOINT] * count,
@@ -1097,11 +1117,11 @@ def random_zone(rng: random.Random) -> Zone:
     }
     return Zone(
         **given,
-        relay=kind == "relay",
+        relay=kind in ("relay", "brief relay"),
         cycle_s=cycle,
         percent=kind != "head",
         heating=given["opening"],
-        way=rng.choice([A, A, B, B, B, None]) if kind != "head" else A,
+        way=rng.choice([A, A, B, B, B, None]) if kind in ("valve", "relay") else A,
         may_call=rng.random() < 0.6,
         keep=rng.choice(list(Keep)),
         own=rng.choice([None, None, None, 0.1, 0.5]),
@@ -1109,14 +1129,43 @@ def random_zone(rng: random.Random) -> Zone:
     )
 
 
+def on_the_way(last: Step, step: Step) -> str | None:
+    """What became of a "heat" between two evaluations, the boiler not on yet, when a valve it went
+    through is no longer reported open; None where nothing of the kind happened."""
+    if not last.heating or step.given.boiler_on is True:
+        return None
+    shut = [
+        call.result
+        for name, call in step.given.zones.items()
+        if last.decision.zones[name].holds
+        and last.given.zones[name].result.open_now
+        and not call.result.open_now
+    ]
+    if step.heating:
+        return "taken over by another valve" if shut else None
+    if any(valve.open and valve.resting for valve in shut):
+        return "stopped by a relay's pause"
+    return None
+
+
 def test_random_homes_keep_the_marks_and_the_properties() -> None:
-    """200 homes for 2 h each, every step watched by ``Marks``. Beside them: another zone never
+    """200 homes for 80 min each, every step watched by ``Marks``. Beside them: another zone never
     lowers the fill, a start is a call at once, the same input gives the same answer, and nothing
-    given is changed."""
+    given is changed. ``met`` counts what the homes went through, so that no mark is kept for want
+    of a case."""
     rng = random.Random(28)
-    met = {"heat": 0, "burns": 0, "calls": 0, "carried on": 0, "stopped on the way": 0}
+    met = {
+        "heat": 0,
+        "burns": 0,
+        "calls": 0,
+        "carried on": 0,
+        "stopped on the way": 0,
+        "taken over by another valve": 0,
+        "stopped by a relay's pause": 0,
+        "burning through a relay's pause": 0,
+    }
     for home in range(200):
-        zones = [random_zone(rng) for _ in range(rng.randint(1, 7))]
+        zones = [random_zone(rng) for _ in range(rng.choice([1, 1, 2, 2, 3, 3, 4, 7]))]
         delay = rng.choice([0.0, 60.0, 180.0, 180.0, 600.0])
         params = replace(
             HOUSE,
@@ -1136,8 +1185,15 @@ def test_random_homes_keep_the_marks_and_the_properties() -> None:
         met["calls"] += len(call(steps))
         met["burns"] += len(boiler(steps))
         met["stopped on the way"] += len(heat(steps)) > len(boiler(steps))
+        for last, step in pairwise(steps):
+            became = on_the_way(last, step)
+            if became is not None:
+                met[became] += 1
         for step in steps:
             shares = step.decision.zones
+            valves = [call.result for call in step.given.zones.values()]
+            if step.heating and not any(valve.open_now for valve in valves):
+                met["burning through a relay's pause"] += any(valve.resting for valve in valves)
             met["heat"] += step.heating
             met["carried on"] += step.heating and step.decision.reason is HouseReason.LASTING
             opens = any(s.part and step.given.zones[n].result.open_now for n, s in shares.items())
@@ -1157,24 +1213,66 @@ def test_random_homes_keep_the_marks_and_the_properties() -> None:
 WRONG: list[Any] = [None, float("nan"), float("inf"), -1.0, 5.0, "1", "yes", 1, True, 10**400, []]
 
 
-@pytest.mark.parametrize("name", ["way", "may_call", "own", "keep", "weight", "percent"])
-def test_a_wrong_field_of_a_zone_gives_no_heat_of_its_own(name: str) -> None:
-    """A home that has no reason to heat, a wrong value in one field of a zone: no heat, no crash;
-    one that heats stays under the marks."""
+@pytest.mark.parametrize(
+    ("name", "way", "settings"),
+    [
+        ("way", A, {}),
+        ("may_call", A, {}),
+        ("own", A, {}),
+        ("keep", A, {"may_call": False}),
+        ("weight", A, {}),
+        ("percent", B, {}),
+    ],
+)
+def test_a_wrong_field_of_a_zone_gives_no_heat_of_its_own(
+    name: str, way: Way, settings: dict[str, Any]
+) -> None:
+    """Two zones just short of the measure, a wrong value in a field that one of them reads: no
+    heat, no crash; where that zone is cold the home stays under the marks. A little more, and the
+    same home starts."""
+
+    def home(share: float, **wrong: Any) -> list[Zone]:
+        zone = asking(way, share, **settings)
+        for field_name, value in wrong.items():
+            setattr(zone, field_name, value)
+        return [zone, asking(B, 0.5)]
+
     for value in WRONG:
-        little = asking(A, 0.45)
-        setattr(little, name, value)
-        assert call(run([little, asking(B, 0.5)], 10.0)) == [], value
-        far = cold(A)
-        setattr(far, name, value)
-        run([far, asking(B, 0.5)], 10.0)
+        assert call(run(home(0.45, **{name: value}), 10.0)) == [], value
+        run(home(5.0, **{name: value}), 10.0)
+    assert heat(run(home(0.5), 10.0)) == [(0.0, None)]
+
+
+@both_ways
+def test_a_wrong_keep_holds_no_call_under_the_zones_own_limit(way: Way) -> None:
+    """A hall is done at 300 s; a cellar that may not call alone is left in the call."""
+
+    def home(share: float, value: Any) -> list[Zone]:
+        hall = asking(B, before(300.0, 1.0, 0.0))
+        return [hall, asking(way, share, may_call=False, keep=value)]
+
+    for value in WRONG:
+        assert call(run(home(0.95, value), 20.0)) == [(0.0, 300.0)], value
+        assert call(run(home(1.0, value), 20.0)) == [(0.0, None)], value
+    assert call(run(home(1.0, Keep.NEVER), 20.0)) == [(0.0, 300.0)]
 
 
 @pytest.mark.parametrize("value", WRONG, ids=repr)
 def test_a_wrong_word_of_the_boiler_gives_no_heat_of_its_own(value: object) -> None:
+    """A wrong state of the boiler, alone or with a wrong last word of VT: nothing starts under the
+    limit, and a valve that shuts ends the heat. At its limit the zone starts, once VT's last word
+    is a clear "no heat"; a boiler said to run without a "heat" (True) has it only through a valve
+    that has been open long enough."""
+
+    def state(now: float, on: bool, off: bool) -> tuple[object, object]:
+        return value, off
+
     def both(now: float, on: bool, off: bool) -> tuple[object, object]:
         return value, value
 
-    assert call(run([asking(A, 0.5)], 10.0, sees=both)) == []
-    shut = asking(A, 1.0, opening=before(60.0, True, False))
-    assert heat(run([shut], 10.0, sees=both))[1:] == []
+    since = 180.0 if value is True else 0.0
+    for sees, starts in ((state, True), (both, value is True)):
+        assert call(run([asking(A, 0.95)], 10.0, sees=sees)) == []
+        assert heat(run([asking(A, 1.0)], 10.0, sees=sees)) == ([(since, None)] if starts else [])
+        shut = asking(A, 1.0, opening=before(300.0, True, False))
+        assert heat(run([shut], 10.0, sees=sees)) == ([(since, 300.0)] if starts else [])

@@ -1,17 +1,15 @@
 """How a zone's raw reading becomes the core's input: modes, window, safety, freshness, demand, the
 wish, cooling, opening, power.
 
-Written from plan-0.1 item E1 (§5, §6.1, §6.2, §8.1) and item G (§4.8, §7.2: the room temperature's
-clock alone decides freshness; ``NOT_READY`` is a missing room temperature; safety only as "off by
-safety"; ``ready``, ``safety_state``, ``preset`` and ``sensor_unavailable`` are gone), not from the
-code. A pure function: what ``zones.py`` read goes in (``ZoneRaw``, every field an ``object``), the
-core's ``ZoneInput`` and the problem the zone gets come out. Unknown is never a request: wrong,
-missing or contradictory input makes the zone unknown or blocked, never "heat". The values are
-drafts until the owner's test session (P6).
+Written from the rule, not from the code. A pure function: what ``zones.py`` read goes in
+(``ZoneRaw``, every field an ``object``), the core's ``ZoneInput`` and the problem the zone gets
+come out. Unknown is never a request: wrong, missing or contradictory input makes the zone unknown
+or blocked, never "heat".
 
-Plan J, part E (correction 9): VT's own safety delay for the zone is the limit, exactly as it is,
-however short or long; without a usable one the limit is ``NO_SAFETY_DELAY_S``. ``read`` takes no
-parameters; the cycles' rule, the cap and the settings of it are gone.
+The room temperature's clock alone decides freshness. VT's own safety delay for the zone is the
+limit, exactly as it is, however short or long; without a usable one the limit is
+``NO_SAFETY_DELAY_S``. A missing room temperature is ``NOT_READY``; VT's safety is read only where
+it has switched the zone off.
 """
 
 from __future__ import annotations
@@ -161,13 +159,13 @@ def test_a_raw_reading_knows_nothing_by_default() -> None:
         assert getattr(zero, f.name) is None
 
 
-@pytest.mark.parametrize("gone", ["ready", "safety_state", "preset", "sensor_unavailable"])
-def test_what_the_api_does_not_give_is_not_a_raw_field(gone: str) -> None:
-    """G §7.2: no climate attribute, no raw state of any entity; and the outdoor temperature's
-    clock is not an input at all (§4.8)."""
-    assert gone not in {f.name for f in fields(ZoneRaw)}
+@pytest.mark.parametrize("name", ["ready", "safety_state", "preset", "sensor_unavailable"])
+def test_what_the_api_does_not_give_is_not_a_raw_field(name: str) -> None:
+    """No climate attribute, no raw state of any entity; and the outdoor temperature's clock is
+    not an input at all."""
+    assert name not in {f.name for f in fields(ZoneRaw)}
     with pytest.raises(TypeError):
-        ZoneRaw(**{gone: True})
+        ZoneRaw(**{name: True})
     assert not any("outdoor" in f.name or "ext" in f.name for f in fields(ZoneRaw))
 
 
@@ -233,7 +231,7 @@ def test_mode_of_is_none_for_a_non_text_or_an_unknown_text(value: object) -> Non
     assert mode_of(value) is None
 
 
-# --- safety_delay_s (plan E: VT's safety delay is the limit) --------------------------------------
+# --- safety_delay_s: VT's safety delay is the limit -----------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -255,7 +253,7 @@ def test_mode_of_is_none_for_a_non_text_or_an_unknown_text(value: object) -> Non
 def test_vts_safety_delay_in_minutes_is_taken_as_it_is_in_seconds(
     minutes: object, expected: float
 ) -> None:
-    """Any finite number above 0: no lower floor, no upper cap (the owner's correction 9)."""
+    """Any finite number above 0: no lower floor, no upper cap."""
     assert safety_delay_s(minutes) == pytest.approx(expected)
 
 
@@ -416,13 +414,13 @@ def test_unlinked_comes_before_a_read_error() -> None:
 
 
 def test_the_reading_has_no_settings_and_no_bad_params_problem() -> None:
-    """J: ``read(raw)`` alone; the reading's own settings are gone with their problem."""
+    """``read`` takes the raw reading alone: there is nothing to set wrongly."""
     assert "BAD_PARAMS" not in Problem.__members__
     with pytest.raises(TypeError):
         read(BASE, object())  # type: ignore[call-arg]
 
 
-# --- read: VT's safety delay missing (plan E, the repair's input) -------------------------------
+# --- read: VT's safety delay missing (what the repair is raised on) -------------------------------
 
 DELAY_ROWS = [
     # (what VT holds for the zone, minutes) -> missing
@@ -456,8 +454,8 @@ DELAY_ROWS = [
 def test_delay_missing_is_judged_when_vts_configuration_was_read(
     delay: object, missing: bool
 ) -> None:
-    """Every row of plan E: a number above 0 is a delay however small or large; anything else is
-    missing (None, text, a bool, NaN, infinity, 0, a negative, a number too large)."""
+    """A number above 0 is a delay however small or large; anything else is missing (None, text, a
+    bool, NaN, infinity, 0, a negative, a number too large)."""
     assert reading_of(config_read=True, safety_delay_min=delay).delay_missing is missing
 
 
@@ -502,8 +500,7 @@ def test_delay_missing_does_not_depend_on_the_zones_mode_or_age(
 def test_delay_missing_is_said_for_an_unlinked_zone_and_for_a_read_error_too(
     changes: dict[str, Any],
 ) -> None:
-    """The coder's choice (plan J.1 says "None unless config_read is True; independent of the
-    zone's mode"): the configuration was read, so a read error elsewhere does not hide it."""
+    """The configuration was read, so a read error elsewhere does not hide it."""
     missing = reading_of(config_read=True, safety_delay_min=None, **changes)
     assert missing.delay_missing is True
     assert missing.given == UNKNOWN
@@ -562,7 +559,6 @@ def test_a_temperature_that_is_not_there_is_not_recent() -> None:
 
 
 def test_a_zone_without_a_room_temperature_is_not_fresh_and_named() -> None:
-    """G §7.2: ``NOT_READY`` is ``current_c`` None — no ``ready`` attribute is read any more."""
     result = reading_of(current_c=None)
     assert result.given == given_of(fresh=False, current=None)
     assert result.problem is Problem.NOT_READY
@@ -646,8 +642,8 @@ HEATING = ["heat", "heat_cool", "auto"]
 
 @pytest.mark.parametrize("mode", HEATING)
 def test_each_heating_mode_lets_the_zone_heat(mode: str) -> None:
-    """Plan §16.1: ``auto`` and ``heat_cool`` (a thermostat over a climate that passes them on)
-    heat like ``heat``; the reading is the base zone's."""
+    """``auto`` and ``heat_cool`` (a thermostat over a climate that passes them on) heat like
+    ``heat``; the reading is the base zone's."""
     result = reading_of(mode=mode)
     assert result.given == BASE_INPUT
     assert result.problem is None
@@ -701,12 +697,17 @@ def test_off_by_the_window_with_a_heating_mode_requested_is_a_window_open_zone(
     assert result.problem is None
 
 
-@pytest.mark.parametrize("requested", ["cool", "dry", "fan_only", "sleep", "automatic", "unknown"])
-def test_off_by_the_window_with_another_mode_requested_is_just_off(requested: str) -> None:
-    """Negative: only a heating mode asked for gives a window; every other known or unknown mode
-    is just off."""
+@pytest.mark.parametrize(
+    "requested",
+    ["off", "cool", "dry", "fan_only", "sleep", "automatic", "unknown", None, 5, "", True],
+    ids=repr,
+)
+def test_off_by_the_window_with_no_heating_mode_requested_is_just_off(requested: object) -> None:
+    """Negative: the user asked for no heat, so the window has nothing to block; a wrong or unknown
+    mode is no heating mode either."""
     result = reading_of(mode="off", off_reason=WINDOW_OFF_REASON, requested_mode=requested)
     assert result.given == given_of(heating_allowed=False, window_open=False, fresh=True)
+    assert result.problem is None
 
 
 @pytest.mark.parametrize("mode", HEATING)
@@ -714,13 +715,17 @@ def test_the_window_reason_in_a_heating_mode_is_a_stale_reason(mode: str) -> Non
     """Contradictory: the mode already heats, so the window is shut now."""
     result = reading_of(mode=mode, off_reason=WINDOW_OFF_REASON, requested_mode=mode)
     assert result.given == BASE_INPUT
+    assert result.problem is None
 
 
 @pytest.mark.parametrize("mode", HEATING)
 def test_a_safety_reason_in_a_heating_mode_is_not_looked_for(mode: str) -> None:
+    """With a heating mode and a fresh room clock the zone is known and heats, whatever a leftover
+    off reason says: the safety mode's small opening is the zone's own demand."""
     result = reading_of(mode=mode, off_reason=SAFETY_OFF_REASON)
     assert result.given == BASE_INPUT
     assert result.problem is None
+    assert result.stale_limit_s == LIMIT
 
 
 @pytest.mark.parametrize("mode", [None, "unknown", "unavailable", "", 7, "none"], ids=repr)
@@ -744,14 +749,8 @@ def test_a_known_off_mode_stays_known_whatever_the_rest() -> None:
 # --- read: the window ---------------------------------------------------------------------------
 
 
-def test_off_by_the_window_with_heat_requested_is_a_window_open_zone() -> None:
-    result = reading_of(mode="off", off_reason=WINDOW_OFF_REASON, requested_mode="heat")
-    assert result.given == given_of(heating_allowed=True, window_open=True, fresh=True)
-    assert result.problem is None
-
-
 def test_a_window_open_zone_is_fresh_with_a_ten_hour_old_temperature_too() -> None:
-    """An off zone's freshness does not depend on its temperature (C §13)."""
+    """An off zone's freshness does not depend on its temperature."""
     for age in (None, 10 * HOUR, -10 * HOUR, math.nan):
         result = reading_of(
             mode="off", off_reason=WINDOW_OFF_REASON, requested_mode="heat", temperature_age_s=age
@@ -759,14 +758,6 @@ def test_a_window_open_zone_is_fresh_with_a_ten_hour_old_temperature_too() -> No
         assert result.given.fresh is True
         assert result.given.window_open is True
         assert result.problem is None
-
-
-@pytest.mark.parametrize("requested", ["off", None, "cool", "unknown", 5, "", True], ids=repr)
-def test_off_by_the_window_without_heat_requested_is_just_off(requested: object) -> None:
-    """Negative: what the user asked is not heat: the window has nothing to block."""
-    result = reading_of(mode="off", off_reason=WINDOW_OFF_REASON, requested_mode=requested)
-    assert result.given == given_of(heating_allowed=False, window_open=False, fresh=True)
-    assert result.problem is None
 
 
 def test_the_requested_mode_is_read_lower_cased_and_stripped() -> None:
@@ -781,19 +772,12 @@ def test_off_with_heat_requested_but_not_for_the_window_is_just_off(reason: obje
     assert result.given == given_of(heating_allowed=False, window_open=False, fresh=True)
 
 
-def test_the_window_reason_with_the_heat_mode_is_a_stale_reason() -> None:
-    """Contradictory: the mode is heat, so the window is shut now."""
-    result = reading_of(mode="heat", off_reason=WINDOW_OFF_REASON, requested_mode="heat")
-    assert result.given == BASE_INPUT
-    assert result.problem is None
-
-
 # --- read: VT's safety --------------------------------------------------------------------------
 
 
 def test_off_by_safety_is_a_known_off_zone_with_the_problem_named() -> None:
-    """G §7.2: VT's safety turned the zone off: ``heating_allowed`` False, the window shut, fresh
-    — and ``problem = SAFETY``, so that the safety repair stays."""
+    """VT's safety turned the zone off: ``heating_allowed`` False, the window shut, fresh — and
+    ``problem = SAFETY``, so that the safety repair stays."""
     result = reading_of(mode="off", off_reason=SAFETY_OFF_REASON)
     assert result.given == given_of(heating_allowed=False, window_open=False, fresh=True)
     assert result.problem is Problem.SAFETY
@@ -837,15 +821,6 @@ def test_the_safety_reason_in_another_mode_is_never_heat(mode: str) -> None:
     never allowed to heat."""
     result = reading_of(mode=mode, off_reason=SAFETY_OFF_REASON)
     assert result.given.heating_allowed is not True
-
-
-def test_safety_in_the_heat_mode_is_not_looked_for() -> None:
-    """G §7.2: with the heat mode and a fresh room clock the zone is known and heats, whatever a
-    leftover off reason says: the safety mode's small opening is the zone's own demand."""
-    result = reading_of(mode="heat", off_reason=SAFETY_OFF_REASON)
-    assert result.given == BASE_INPUT
-    assert result.problem is None
-    assert result.stale_limit_s == LIMIT
 
 
 def test_heat_in_vts_safety_with_a_fresh_room_clock_is_known_and_asks_by_its_demand() -> None:
@@ -935,9 +910,9 @@ def test_no_usable_timestamp_is_named_and_not_fresh(age: object) -> None:
 
 
 def test_the_room_clock_alone_decides_a_zones_freshness() -> None:
-    """G §4.8, §7.2: an unavailable sensor is not a reading of its own: VT keeps the last value and
-    its clock runs on, so only ``temperature_age_s`` (now minus VT's own clock) is judged. A fresh
-    clock is fresh, a missing one is named, an old one is stale — nothing else enters."""
+    """An unavailable sensor is not a reading of its own: VT keeps the last value and its clock runs
+    on, so only ``temperature_age_s`` (now minus VT's own clock) is judged. A fresh clock is fresh,
+    a missing one is named, an old one is stale — nothing else enters."""
     assert reading_of(temperature_age_s=60.0).problem is None
     assert reading_of(temperature_age_s=None).problem is Problem.NO_TIMESTAMP
     assert reading_of(temperature_age_s=LIMIT + 1).problem is Problem.STALE
@@ -972,8 +947,8 @@ def test_an_old_room_clock_makes_the_zone_unknown_whatever_else_is_known(
     ids=repr,
 )
 def test_the_limit_is_vts_delay_exactly_both_sides_of_it(delay: float, limit: float) -> None:
-    """Plan E: VT's value as it is, however short or long — the age at the limit is fresh, a
-    moment over it is stale; the limit applied is reported."""
+    """VT's value as it is, however short or long — the age at the limit is fresh, a moment over it
+    is stale; the limit applied is reported."""
     at = reading_of(safety_delay_min=delay, temperature_age_s=limit)
     assert at.stale_limit_s == limit
     assert at.problem is None
@@ -985,7 +960,7 @@ def test_the_limit_is_vts_delay_exactly_both_sides_of_it(delay: float, limit: fl
 
 
 def test_a_delay_of_a_day_and_one_of_a_hundred_thousand_minutes_are_not_cut() -> None:
-    """Correction 9: no upper limit (the old two-hour cap is gone)."""
+    """VT's delay has no upper limit here."""
     day = reading_of(safety_delay_min=1440, temperature_age_s=86_000.0)
     assert day.problem is None
     assert day.stale_limit_s == 86_400.0
@@ -999,9 +974,8 @@ def test_a_delay_of_a_day_and_one_of_a_hundred_thousand_minutes_are_not_cut() ->
 
 
 def test_a_very_short_delay_is_taken_as_it_is_a_slow_sensor_is_stale_between_reports() -> None:
-    """The known gap, pinned (plan E, J.4): a 2-minute delay with a sensor that reports every 10
-    minutes is stale between its reports — the zone has no say then, and nothing is repaired
-    here."""
+    """A known gap, pinned: a 2-minute delay with a sensor that reports every 10 minutes is stale
+    between its reports — the zone has no say then, and nothing is repaired here."""
     between = reading_of(safety_delay_min=2, temperature_age_s=600.0, on_percent=1.0)
     assert between.stale_limit_s == 120.0
     assert between.problem is Problem.STALE
@@ -1036,7 +1010,7 @@ def test_a_very_short_delay_is_taken_as_it_is_a_slow_sensor_is_stale_between_rep
     ids=repr,
 )
 def test_without_a_usable_safety_delay_the_limit_is_one_hour(delay: object) -> None:
-    """Every "missing" row of plan E (0, which would make every temperature too old, and an int
+    """Whatever counts as a missing delay (0, which would make every temperature too old, and an int
     too large for a float included): ``NO_SAFETY_DELAY_S``, never "no limit", never a longer one."""
     fresh = reading_of(safety_delay_min=delay, temperature_age_s=NO_SAFETY_DELAY_S)
     assert fresh.problem is None
@@ -1048,8 +1022,8 @@ def test_without_a_usable_safety_delay_the_limit_is_one_hour(delay: object) -> N
 
 
 @pytest.mark.parametrize("cycle", [1, 10, 50, 100, None, math.nan], ids=repr)
-def test_the_cycle_no_longer_changes_the_limit(cycle: object) -> None:
-    """The cycles' rule is gone (plan E): a long cycle does not lengthen the limit."""
+def test_the_cycle_does_not_change_the_limit(cycle: object) -> None:
+    """A long cycle does not lengthen it, a short or an unknown one does not shorten it."""
     result = reading_of(safety_delay_min=None, cycle_min=cycle, temperature_age_s=LIMIT + 1)
     assert result.problem is Problem.STALE
     assert result.stale_limit_s == NO_SAFETY_DELAY_S
@@ -1070,7 +1044,7 @@ def test_the_cycle_no_longer_changes_the_limit(cycle: object) -> None:
 def test_a_timestamp_in_the_future_is_trusted_by_the_smaller_of_the_delay_and_an_hour(
     delay: float, fresh_ahead: float, stale_ahead: float
 ) -> None:
-    """Plan E: fresh up to the smaller of the limit and 60 min ahead, stale beyond."""
+    """Fresh up to the smaller of the limit and 60 min ahead, stale beyond."""
     assert reading_of(safety_delay_min=delay, temperature_age_s=-fresh_ahead).problem is None
     ahead = reading_of(safety_delay_min=delay, temperature_age_s=-stale_ahead)
     assert ahead.problem is Problem.STALE
@@ -1105,8 +1079,8 @@ def test_a_stale_zone_has_no_say_however_long_its_delay(
 
 @pytest.mark.parametrize("way", Way)
 def test_a_zone_inside_a_long_delay_is_trusted_and_asks(way: Way) -> None:
-    """Correction 9: delay 180 and a sensor silent for 2 hours: still fresh, the zone asks (the
-    risk the guide names)."""
+    """A delay of 180 min and a sensor silent for 2 hours: still fresh, the zone asks (the risk the
+    guide names)."""
     zone = _asking(safety_delay_min=180, temperature_age_s=7200.0, current_c=10.0)
     reading = read(zone)
     assert reading.problem is None
@@ -1412,7 +1386,7 @@ def test_a_wrong_cycle_is_unknown(cycle: object) -> None:
 
 
 def test_a_cycle_out_of_vts_range_is_passed_on_for_the_core_to_reject() -> None:
-    # plan §6.2 step 7: "cycle_min × 60 when a finite number (not bool)": no range check here.
+    # any finite number of minutes is passed on in seconds: the range is the core's to check
     assert reading_of(cycle_min=0).given.cycle_s == 0.0
     assert reading_of(cycle_min=-5).given.cycle_s == -300.0
     assert reading_of(cycle_min=2000).given.cycle_s == 120000.0
@@ -1426,7 +1400,7 @@ type House = Callable[[float], list[ZoneRaw]]
 def _run(
     zones: list[ZoneRaw] | House, seconds: float, way: Way = Way.TEMPERATURE, tick: float = 30.0
 ) -> list[tuple[float, Decision]]:
-    """The zones through the core, every ``tick`` seconds, with the plan's default values, all in
+    """The zones through the core, every ``tick`` seconds, with the default values, all in
     one way of calling. VT has taken every "no heat", and its boiler runs once a "heat" has stood
     for the valve's time."""
     states: dict[str, ZoneState] = {}
@@ -1614,8 +1588,8 @@ def test_each_state_of_vt(state: str) -> None:
 
 @pytest.mark.parametrize("way", Way)
 def test_a_healthy_asking_zone_makes_heat_at_once_with_its_valve_open(way: Way) -> None:
-    """G (D-2): no gate, no waiting for a cycle: the first reading with the valve open counts at
-    once, so the plugin says heat at the very first step and keeps saying it."""
+    """The first reading with the valve open counts at once: the plugin says heat at the very first
+    step and keeps saying it."""
     answers = _run([_asking()], 1200.0, way)
     assert answers
     assert all(d.outcome is Outcome.HEAT and d.reason is HouseReason.ALONE for _, d in answers)
@@ -1652,7 +1626,7 @@ def test_a_stale_zone_never_asks(age: object, way: Way) -> None:
         assert result.unsure is True
         assert result.shortage_k is None
     for _, decision in _run([zone], 7200.0, way):
-        assert decision.outcome is Outcome.IDLE  # G: no data is "no heat", not "VT decides"
+        assert decision.outcome is Outcome.IDLE  # no data is "no heat", not "VT decides"
         assert decision.reason is HouseReason.ALL_SILENT
 
 
@@ -1693,7 +1667,7 @@ def test_a_zone_that_cannot_be_judged_is_never_a_call(
 def test_an_unlinked_or_not_ready_zone_holds_nobody_back(
     changes: dict[str, Any], role: Role, way: Way
 ) -> None:
-    """G: one silent zone beside a healthy asking one changes nothing — the house says heat from the
+    """One silent zone beside a healthy asking one changes nothing — the house says heat from the
     first step to the last."""
     answers = _run([_asking(), raw(**changes)], 3 * 3600.0, way)
     assert answers
@@ -1723,7 +1697,7 @@ def test_a_zone_linked_later_counts_from_its_first_reading(way: Way) -> None:
 
 
 def test_an_off_zone_with_an_old_temperature_is_known_and_idle_at_once() -> None:
-    """C §13: its temperature is of no concern while it is off; G: nothing to wait for either."""
+    """Its temperature is of no concern while it is off."""
     zone = raw(mode="off", off_reason="hvac_off_central_mode", temperature_age_s=10 * HOUR)
     answers = _run([zone], 1200.0)
     assert answers
@@ -1759,9 +1733,9 @@ def test_a_window_open_zone_is_idle_though_its_temperature_is_old(way: Way) -> N
 
 @pytest.mark.parametrize("way", Way)
 def test_a_zone_in_vts_safety_with_the_heat_mode_asks_by_its_own_demand(way: Way) -> None:
-    """G §4.8: VT's safety mode keeps "heat" at a small default opening, and the plugin does not
-    look for it: with a fresh room clock the zone is known and asks as its room and its demand say
-    — a small default opening in a room that is nearly warm does not."""
+    """VT's safety mode keeps "heat" at a small default opening, and the plugin does not look for
+    it: with a fresh room clock the zone is known and asks as its room and its demand say — a small
+    default opening in a room that is nearly warm does not."""
     cold = _asking(off_reason=SAFETY_OFF_REASON, current_c=10.0, target_c=21.0)
     assert read(cold).given.heating_allowed is True
     heat = _run([cold], 600.0, way)
@@ -1773,8 +1747,8 @@ def test_a_zone_in_vts_safety_with_the_heat_mode_asks_by_its_own_demand(way: Way
 
 
 def test_an_old_outdoor_clock_does_not_make_a_zone_unknown() -> None:
-    """G §4.8: there is no outdoor input; VT's safety mode for an old outdoor temperature runs the
-    emitter at its small opening and the zone asks by its own demand (here a full one)."""
+    """There is no outdoor input; VT's safety mode for an old outdoor temperature runs the emitter
+    at its small opening and the zone asks by its own demand (here a full one)."""
     zone = _asking(off_reason=SAFETY_OFF_REASON, current_c=19.0)
     result = read(zone)
     assert result.problem is None
@@ -1814,7 +1788,7 @@ def test_an_off_zone_with_an_unknown_opening_holds_nobody_back() -> None:
         assert decision.reason is HouseReason.ALONE
 
 
-# --- control level: the heating modes (plan §16.1) -----------------------------------------------
+# --- control level: the heating modes -------------------------------------------------------------
 
 
 @pytest.mark.parametrize("way", Way)

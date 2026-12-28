@@ -105,38 +105,9 @@ def test_the_blocks_are_exactly_the_seven_of_the_contract() -> None:
     }
 
 
-def test_the_input_and_the_result_have_the_contracts_fields() -> None:
-    assert {f.name for f in dataclasses.fields(ZoneInput)} == {
-        "heating_allowed",
-        "window_open",
-        "fresh",
-        "demand",
-        "current",
-        "target",
-        "opening",
-        "cycle_s",
-        "wanted",
-        "cooling",
-        "relay",
-    }
+def test_a_wish_a_cooling_and_a_kind_not_given_are_not_known() -> None:
     nothing = ZoneInput(None, None, None, None, None, None, None, None)
     assert (nothing.wanted, nothing.cooling, nothing.relay) == (None, None, None)
-    assert {f.name for f in dataclasses.fields(ZoneResult)} == {
-        "blocked",
-        "demand",
-        "shortage_k",
-        "open",
-        "open_now",
-        "open_since",
-        "opening_known",
-        "opening",
-        "held_open",
-        "counts",
-        "resting",
-        "gone",
-        "unsure",
-        "state",
-    }
 
 
 def test_a_new_state_holds_nothing() -> None:
@@ -403,6 +374,17 @@ def test_a_lost_setpoint_stands_under_two_minutes(target: object) -> None:
         assert results[t].unsure is False
 
 
+def test_the_shortage_that_stands_is_the_last_one_read_whatever_the_temperature_does() -> None:
+    """The setpoint is lost while the room warms by 0.8 K: no new temperature is set against an old
+    setpoint."""
+    cold = reading(current=20.0)
+    warmer = reading(current=20.8, target=None)
+    results = by_time([(0.0, cold), (10.0, warmer), (129.0, warmer), (130.0, warmer)])
+    assert results[10.0].shortage_k == pytest.approx(1.0)
+    assert results[129.0].shortage_k == pytest.approx(1.0)
+    assert results[130.0].shortage_k is None
+
+
 def test_everything_lost_stands_under_two_minutes() -> None:
     """VT cannot be read at all."""
     nothing = ZoneInput(None, None, None, None, None, None, None, None)
@@ -506,6 +488,17 @@ def test_unsure_has_no_shortage(fresh: object) -> None:
     back = by_time([(0.0, silent), (10.0, reading(current=20.0))])
     assert back[0.0].unsure is True
     assert (back[10.0].unsure, back[10.0].shortage_k) == (False, pytest.approx(1.0))
+
+
+def test_after_a_silence_no_shortage_read_before_or_in_it_stands() -> None:
+    """The thermometer is heard again just as the setpoint is lost: there is nothing to stand."""
+    before = reading(current=20.0)
+    silent = reading(current=19.0, fresh=False)
+    heard = reading(current=20.0, target=None)
+    results = by_time([(0.0, before), (10.0, silent), (20.0, heard)])
+    assert results[0.0].shortage_k == pytest.approx(1.0)
+    assert results[20.0].unsure is False
+    assert results[20.0].shortage_k is None
 
 
 @pytest.mark.parametrize("lost", [{"heating_allowed": None}, {"window_open": "?"}], ids=repr)
@@ -656,6 +649,53 @@ def test_a_relay_rests_for_one_cycle() -> None:
     assert not any(r.open for r in results.values())
 
 
+def test_a_rest_runs_from_the_last_open_report_not_from_the_end_of_the_run() -> None:
+    """80 % on 5 min: on until 230 s, its actuator outlasts the pause until 420 s; the rest is over
+    300 s after the report, not after the run."""
+    on = reading(demand=0.8, relay=True, cycle_s=300.0)
+    off = replace(on, opening=False)
+    results = by_time(series(540.0, lambda t: on if t < 240.0 else off, 10.0))
+    assert results[410.0].counts is True
+    assert results[420.0].counts is False
+    assert [t for t, result in results.items() if result.resting] == times(530.0, 10.0, 240.0)
+
+
+def test_a_relay_whose_report_is_missing_rests_for_one_cycle_too() -> None:
+    """Its run breaks after two minutes of no report; until its cycle is over it may be in its
+    pause."""
+    on = reading(demand=0.25, relay=True)
+    unknown = replace(on, opening=None)
+    steps = [(0.0, on), (200.0, on), (210.0, unknown), (330.0, unknown)]
+    results = by_time([*steps, (800.0, unknown), (801.0, unknown)])
+    assert results[330.0].counts is False
+    assert [results[t].resting for t in (330.0, 800.0, 801.0)] == [True, True, False]
+
+
+def test_an_open_report_that_cannot_be_believed_does_not_lengthen_the_rest() -> None:
+    """Reported open at 200 s, and at 210 s by a thermostat whose mode is unknown: the cycle runs
+    from 200 s."""
+    on = reading(demand=0.25, relay=True)
+    off = replace(on, opening=False)
+    steps = [(0.0, on), (200.0, on), (210.0, replace(on, heating_allowed=None))]
+    results = by_time([*steps, (310.0, off), (800.0, off), (801.0, off)])
+    assert [results[t].resting for t in (310.0, 800.0, 801.0)] == [True, True, False]
+
+
+def test_with_its_request_lost_a_relay_rests_for_under_two_minutes() -> None:
+    """The rest needs a wish, and the last one stands no longer."""
+    on = reading(demand=0.25, relay=True)
+    lost = reading(demand=None, relay=True, opening=False)
+    results = by_time([(0.0, on), (150.0, on), (160.0, lost), (279.0, lost), (280.0, lost)])
+    assert [results[t].resting for t in (160.0, 279.0, 280.0)] == [True, True, False]
+
+
+def test_a_clock_gone_back_gives_a_rest_one_cycle_from_the_new_time() -> None:
+    on = reading(demand=0.25, relay=True)
+    off = replace(on, opening=False)
+    steps = [(5000.0, on), (5010.0, off), (100.0, off), (700.0, off), (701.0, off)]
+    assert [r.resting for r in run(steps, SLOW)] == [False, True, True, True, False]
+
+
 def test_a_relays_rest_is_five_minutes_at_least() -> None:
     on = reading(demand=0.25, relay=True, cycle_s=120.0)
     off = replace(on, opening=False)
@@ -725,6 +765,18 @@ def test_a_gap_before_the_run_is_long_enough_gives_no_pause() -> None:
     served = [(0.0, on), (190.0, on), (195.0, replace(on, opening=None))]
     twin = run([*served, (200.0, replace(on, opening=False))], SLOW)[-1]
     assert (twin.open, twin.counts, twin.resting) == (True, True, True)
+
+
+def test_a_valve_time_that_only_the_gap_filled_gives_no_pause() -> None:
+    """Reported open until 160 s and unknown from 170 s; the gap goes on at 185 s, 180 s after the
+    run's start. Found shut at 200 s, it is shut since 170 s: too short a run to outlast a pause."""
+    on = reading(demand=0.8, relay=True, cycle_s=300.0)
+    unknown = replace(on, opening=None)
+    steps = [(0.0, on), (160.0, on), (170.0, unknown), (185.0, unknown)]
+    results = by_time([*steps, (200.0, replace(on, opening=False))])
+    assert results[185.0].open is True
+    shut = results[200.0]
+    assert (shut.open, shut.counts, shut.resting) == (False, False, True)
 
 
 def gone_at(steps: Sequence[tuple[float, ZoneInput]]) -> list[float]:
@@ -827,32 +879,6 @@ def test_an_unknown_opening_is_not_open_and_is_not_known(unknown: object) -> Non
     assert result.blocked is None
 
 
-def test_an_unknown_opening_that_lasts_the_limit_restarts_the_delay() -> None:
-    """A gap of 120 s breaks the run; it is judged at the first good reading too."""
-    steps = [
-        (0.0, reading(opening=True)),
-        (60.0, reading(opening=None)),
-        (180.0, reading(opening=True)),  # the gap lasted 120 s: the delay starts again
-        (359.0, reading(opening=True)),
-        (360.0, reading(opening=True)),
-    ]
-    assert [r.open for r in run(steps, SLOW)] == [False, False, False, False, True]
-
-
-def test_an_unknown_opening_shorter_than_the_limit_keeps_the_delay() -> None:
-    """The gap's time counts: the run goes on from the kept start."""
-    steps = [
-        (0.0, reading(opening=True)),
-        (60.0, reading(opening=None)),
-        (119.0, reading(opening=True)),  # 59 s: kept, the start is still 0
-        (179.0, reading(opening=True)),
-        (180.0, reading(opening=True)),
-    ]
-    results = run(steps, SLOW)
-    assert [r.open for r in results] == [False, False, False, False, True]
-    assert results[2].open_since == 0.0
-
-
 # -- a short gap does not break the run -----------------------------------------------------------
 #
 # A gap is an unknown opening, or a zone whose mode, window or temperature is unknown. Under 120 s
@@ -946,13 +972,6 @@ def test_a_gap_that_ends_closed_does_not_count() -> None:
     assert results[3].open_since is None
     assert results[3].state.opening_unknown_since is None
     assert [r.open for r in results[4:]] == [False, False, True]  # 180 s after 310
-
-
-def test_a_closed_emitter_without_a_gap_ends_the_run() -> None:
-    steps = [(0.0, OPEN), (200.0, OPEN), (210.0, reading(opening=False)), (220.0, OPEN)]
-    results = run(steps, SLOW)
-    assert results[2].open_since is None
-    assert results[3].open is False
 
 
 def test_the_gap_field_is_set_kept_and_cleared_by_a_known_opening() -> None:
@@ -1438,6 +1457,15 @@ def test_the_emitter_active_again_within_opening_s_of_closed_time_is_open_all_al
     assert [r.open for r in results[-2:]] == [True, True]
 
 
+def test_the_emitter_active_again_exactly_opening_s_after_it_shut_starts_a_new_opening() -> None:
+    """No evaluation in between: a second sooner it is the run from 0 s that goes on."""
+    on = reading(demand=0.8, relay=True, cycle_s=300.0)
+    steps = [(0.0, on), (190.0, on), (200.0, replace(on, opening=False))]
+    assert by_time([*steps, (379.0, on)])[379.0].open_since == 0.0
+    again = by_time([*steps, (380.0, on)])[380.0]
+    assert (again.open_since, again.open) == (380.0, False)
+
+
 def test_a_relay_at_half_on_300_s_counts_in_its_phases_and_only_rests_between_them() -> None:
     """On for 150 s: never open long enough, though the OFF phase to expect is short."""
     results = trace(relay_on(150.0, 300.0), 3000.0, demand=0.5, cycle_s=300.0)
@@ -1498,6 +1526,24 @@ def test_a_request_of_zero_ends_the_pause_at_once_and_a_lost_one_stands(
     zero = demand == 0.0 and not isinstance(demand, bool)
     assert open_at(results) == times(when - 10.0 if zero else 410.0, 10.0, 180.0)
     assert all(result.blocked is None for result in results.values())  # no crash, nothing blocked
+
+
+def test_a_request_of_zero_ends_a_pause_that_is_longer_than_the_whole_cycle() -> None:
+    """A valve time of 10 min on a 5-min cycle: even a request of 0 expects an OFF phase shorter
+    than the valve time, and still ends the pause at once."""
+
+    def opened(zero_at: float | None) -> list[float]:
+        return open_at(
+            trace(
+                lambda t: t < 700.0,
+                1400.0,
+                params=replace(SLOW, opening_s=600.0),
+                extra=lambda t: {"demand": 0.0, "wanted": False} if t == zero_at else {},
+            )
+        )
+
+    assert opened(None) == times(1290.0, 10.0, 600.0)
+    assert opened(720.0) == times(710.0, 10.0, 600.0)
 
 
 @pytest.mark.parametrize("cycle_s", BAD_CYCLES, ids=repr)

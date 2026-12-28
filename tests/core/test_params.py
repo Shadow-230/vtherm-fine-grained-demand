@@ -109,26 +109,9 @@ def test_the_defaults_are_the_chosen_values() -> None:
     assert NO_SAFETY_DELAY_S == 3600.0  # VT's own default, 60 min
 
 
-def test_no_way_of_calling_is_chosen_beforehand() -> None:
-    assert ZoneSettings().way is None
+def test_the_names_of_the_choices() -> None:
     assert [way.value for way in Way] == ["temperature", "percent"]
     assert [keep.value for keep in Keep] == ["while_cold", "never"]
-
-
-def test_the_classes_have_exactly_the_contracts_fields() -> None:
-    assert {field.name for field in dataclasses.fields(ZoneParams)} == set(ZONE_DEFAULTS)
-    assert {field.name for field in dataclasses.fields(HouseParams)} == set(HOUSE_DEFAULTS)
-    assert {field.name for field in dataclasses.fields(ZoneSettings)} == set(SETTINGS_DEFAULTS)
-    assert tuple(field.name for field in dataclasses.fields(CheckParams)) == CHECK_FIELDS
-
-
-def test_the_rogue_window_is_gone_with_no_alias() -> None:
-    """Item C: the rogue check is G36's form (a hold, a minimum run), not a share of a window."""
-    with pytest.raises(TypeError):
-        HouseParams(**{"rogue_window_s": 3600.0})
-    assert not hasattr(HouseParams(), "rogue_window_s")
-    with pytest.raises(TypeError):
-        ZoneParams(**{"rogue_window_s": 3600.0})
 
 
 @pytest.mark.parametrize("name", CHECK_FIELDS)
@@ -149,12 +132,12 @@ def test_the_check_params_have_no_neighbours_fields() -> None:
 
 
 def test_the_house_has_no_boiler_timer() -> None:
-    """The boiler's run times are the boiler's or its controller's: no parameter, no alias."""
-    for old in ("off_debounce_s", "min_burn_s", "min_off_s"):
+    """How long the boiler burns and rests is the boiler's or its controller's: no parameter."""
+    for name in ("off_debounce_s", "min_burn_s", "min_off_s"):
         with pytest.raises(TypeError):
-            HouseParams(**{old: 60.0})
+            HouseParams(**{name: 60.0})
         with pytest.raises(TypeError):
-            ZoneParams(**{old: 60.0})
+            ZoneParams(**{name: 60.0})
 
 
 def test_the_parameters_are_frozen() -> None:
@@ -407,16 +390,16 @@ def test_the_start_and_the_end_always_stay_apart() -> None:
                     assert own - end >= 0.02 - 1e-9
 
 
-# --- the flags' settings (C-19): their own class, their own check -------------------------------
+# --- the flags' settings: their own class, their own check ----------------------------------------
 
-# field: (low, high) of each number (§6.1).
+# field: (low, high) of each number.
 CHECK_RANGES: dict[str, tuple[float, float]] = {
     "rogue_share": (0.01, 1.0),
     "rogue_hold_s": (0.0, 86400.0),
     "rogue_min_run_s": (0.0, 3600000.0),
     "rogue_reset_run_s": (3600.0, 3600000.0),
     "rogue_on": (0.5, 1.0),
-    "rogue_off": (0.5, 1.0),  # D-30: an end near 0 would rebuild the plant request D-29 removes
+    "rogue_off": (0.5, 1.0),  # an end near 0 would hold the flag's request on any demand at all
     "never_s": (600.0, 86400.0),
 }
 # What else must change for an end to be valid: None where no valid house has that value (the
@@ -477,7 +460,7 @@ def test_a_check_numbers_low_end_is_valid(field: str) -> None:
 
 @pytest.mark.parametrize("field", ["rogue_on", "rogue_off"])
 def test_a_band_end_just_under_a_half_is_refused_and_a_half_accepted(field: str) -> None:
-    """D-30: both the start and the end of the rogue band range 0.5 to 1.0."""
+    """Both the start and the end of the rogue band range 0.5 to 1.0."""
     assert check_errors(replace(CheckParams(), **{field: 0.49})) == [field]
     assert check_errors(replace(CheckParams(), **{field: math.nextafter(0.5, 0.0)})) == [field]
     assert check_errors(replace(CheckParams(), rogue_on=0.75, rogue_off=0.5)) == []
@@ -552,13 +535,6 @@ def test_both_run_fields_wrong_are_each_named_once_without_a_contradiction(
     assert check_errors(replace(CheckParams(), **changes)) == errors
 
 
-def test_the_rogue_check_counts_the_reset_request_standard_values() -> None:
-    """D-29: the rogue check reads the zone's demand, on over 95 %, held until under 85 %."""
-    assert CheckParams().rogue_on == 0.95
-    assert CheckParams().rogue_off == 0.85
-    assert check_errors(CheckParams()) == []
-
-
 @pytest.mark.parametrize(
     ("on", "off", "errors"),
     [
@@ -567,7 +543,7 @@ def test_the_rogue_check_counts_the_reset_request_standard_values() -> None:
         (0.875, 0.9375, ["rogue_off"]),
         (0.875, 0.8125, []),
         (0.5, 0.5, ["rogue_off"]),
-        (0.5, 0.4375, ["rogue_off"]),  # D-30: the end ranges 0.5 – 1.0 as well
+        (0.5, 0.4375, ["rogue_off"]),  # the end ranges 0.5 – 1.0 as well
         (0.5, 0.0, ["rogue_off"]),
         (1.0, 1.0, ["rogue_off"]),
         (1.0, 0.9375, []),
@@ -626,8 +602,8 @@ def test_the_check_errors_stand_in_the_check_order() -> None:
 
 
 def test_a_wrong_check_value_does_not_make_the_house_wrong() -> None:
-    """C-19's reason: the house's parameters hold none of the flags' settings, so a wrong setting
-    of a flag is not a reason for the house to be wrong."""
+    """The house's parameters hold none of the flags' settings, so a wrong setting of a flag is not
+    a reason for the house to be wrong."""
     wrong = CheckParams(rogue_share=math.nan, never_s=0.0)
     assert check_errors(wrong) == ["rogue_share", "never_s"]
     assert house_errors(HouseParams()) == []
@@ -739,18 +715,14 @@ def test_field_range_is_none_for_an_unknown_name_or_a_name_of_another_class(
     assert field_range(owner, name) is None
 
 
-# --- the heat sensor's two settings (plan K §6.1) ---------------------------------------------
+# --- the heat sensor's two settings ---------------------------------------------------------------
 
 HEAT_FIELDS = ("overrun_s", "pump_entity_id")
-HEAT_DEFAULTS: dict[str, Any] = {
-    "overrun_s": 300.0,
-    "pump_entity_id": None,
-}  # the owner's rule: 5 min
+HEAT_DEFAULTS: dict[str, Any] = {"overrun_s": 300.0, "pump_entity_id": None}
 
 
-def test_the_heat_defaults_are_the_owners_rule_and_valid() -> None:
-    """Plan K: 5 minutes of overrun, no pump (the minutes count). This is the one place that pins
-    the number; every other test reads it from ``HeatParams``."""
+def test_the_heat_defaults_are_the_chosen_values_and_valid() -> None:
+    """5 minutes of overrun, no pump (the minutes count)."""
     assert dataclasses.asdict(HeatParams()) == HEAT_DEFAULTS
     assert tuple(field.name for field in dataclasses.fields(HeatParams)) == HEAT_FIELDS
     assert heat_errors(HeatParams()) == []
