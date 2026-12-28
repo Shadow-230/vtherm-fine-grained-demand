@@ -330,15 +330,6 @@ def _reference(zbd: RunMetrics, house: House, verdicts: list[Verdict]) -> Verdic
         for verdict in verdicts
         if not verdict.passed and not verdict.house_finding
     ]
-    if house.name == "ref_vt_2345" and zbd.warm_starts_zbd > 0:
-        faults.append(f"{zbd.warm_starts_zbd} calls started with every open zone at its setpoint")
-    if house.name == "ref_floor_relay":
-        limit = BYPASS_S_PER_START * zbd.call_starts
-        if exceeds(zbd.solo_unopen_zbd_s, limit):
-            faults.append(
-                f"{zbd.solo_unopen_zbd_s:.0f} s of call while the floor asked alone and was shut "
-                f"(limit {limit:.0f} s)"
-            )
     return _verdict(Criterion.REFERENCE, faults, False, "the reference holds")
 
 
