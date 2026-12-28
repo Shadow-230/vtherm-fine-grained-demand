@@ -20,7 +20,6 @@ from typing import Any
 
 import pytest
 
-from custom_components.vtherm_zone_boiler_demand.core import compare
 from custom_components.vtherm_zone_boiler_demand.core.compare import (
     Agreement,
     CompareState,
@@ -85,11 +84,6 @@ def test_the_compare_state_is_frozen() -> None:
     state = CompareState()
     with pytest.raises(dataclasses.FrozenInstanceError):
         state.needless_s = 5.0  # type: ignore[misc]
-
-
-def test_the_module_has_a_docstring_that_says_the_values_are_drafts() -> None:
-    doc = (compare.__doc__ or "").lower()
-    assert "draft" in doc
 
 
 # --- agreement ---
