@@ -6,7 +6,7 @@
 // Each case on each look (browser.mjs `LOOKS`: 360 px Polish light, 1280 px English dark):
 //   - plain: the page is drawn with the sample's texts; no layout problem; a number that is too high is
 //     refused at its field, which has the focus; a right one is saved, the page says so and the plugin
-//     got a whole page with a number as a number; the switch shows the advanced page;
+//     got a whole page with a number as a number; a choice shows the field that belongs to it;
 //   - unauthorized: the page says that only administrators change the settings and draws no field;
 //   - not_running: the page says the plugin is not running and offers to try again;
 //   - changed: a save refused as changed lists what was typed, and nothing is marked as saved.
@@ -139,7 +139,7 @@ async function steps(page, caseName, lang, problems) {
     return;
   }
   // plain
-  await shows(page, [say("advanced"), say("save"), say("undo")], problems, "the page");
+  await shows(page, [say("choose"), say("save"), say("undo")], problems, "the page");
   problems.push(...(await layout(page)).map((one) => `drawn: ${one}`));
   // a number that is too high: refused at its field, which has the focus
   await page.locator(field("alpha")).fill("9");
@@ -166,15 +166,16 @@ async function steps(page, caseName, lang, problems) {
   const last = (await sent(page)).at(-1);
   if (!last) problems.push("the harness kept no message of the saving command (window.harness.messages)");
   else {
-    if (last.page !== "sample_when" || typeof last.revision !== "string" || last.level !== "simple") problems.push(`the save lacks its page, revision or level: ${JSON.stringify(last)}`);
-    if (last.values?.alpha !== 0.45 || last.values?.beta !== 5 || last.values?.gamma !== null) problems.push(`the page was not sent whole, with numbers as numbers: ${JSON.stringify(last.values)}`);
+    if (last.page !== "sample_when" || typeof last.revision !== "string") problems.push(`the save lacks its page or revision: ${JSON.stringify(last)}`);
+    if (last.values?.alpha !== 0.45 || last.values?.beta !== 5) problems.push(`the page was not sent whole, with numbers as numbers: ${JSON.stringify(last.values)}`);
   }
-  // the level: the advanced page comes, nothing is saved by it
+  // a choice: the field that belongs to it comes at once, nothing is saved by it
   const saves = (await sent(page)).length;
-  await page.locator(field("level")).check();
-  await page.locator(card("sample_extra")).waitFor({ state: "attached", timeout: 5000 }).catch(() => problems.push("the advanced page did not come"));
-  if ((await sent(page)).length !== saves) problems.push("switching the level saved something");
-  problems.push(...(await layout(page)).map((one) => `advanced: ${one}`));
+  if ((await page.locator(field("own")).count()) > 0) problems.push("a field of a choice not made is drawn");
+  await page.locator(`${SETTINGS_TAG} [data-field="choice"] input`).nth(1).check();
+  await page.locator(field("own")).waitFor({ state: "attached", timeout: 5000 }).catch(() => problems.push("the field of the choice did not come"));
+  if ((await sent(page)).length !== saves) problems.push("making a choice saved something");
+  problems.push(...(await layout(page)).map((one) => `after the choice: ${one}`));
 }
 
 /** Runs the suite; resolves to the number of views with problems. */

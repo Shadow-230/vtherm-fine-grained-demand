@@ -1,32 +1,28 @@
 // @vitest-environment happy-dom
 /// <reference types="node" />
-// The tab's page "Settings" (plan J §D.5, §D.6, J.2 "J3", J.4 "J3"; part M is newer than the rest).
-// The page is generic: it draws what the plugin's reading command answers and sends what the person typed
-// to the saving command. So the data here is built in the tests, with generic names and made-up keys
-// (never the plugin's own settings); the commands' exact answers are `settings_api.py`'s.
+// The tab's page "Settings". The page is generic: it draws what the plugin's reading command answers
+// and sends what the person typed to the saving command. So the data here is built in the tests, with
+// generic names and made-up keys (never the plugin's own settings); the commands' exact answers are
+// `settings_api.py`'s.
 //
-// First the pure parts: the answers read (missing and wrong parts → `IncompleteSettings`), the kinds of
+// First the pure parts: the answers read (missing and wrong parts -> `IncompleteSettings`), the kinds of
 // field, the numbers typed (decimal comma and point, minus, spaces, "1,000", "1e3", empty, text), the
-// drafts, what is sent, what was typed and is lost, the texts with `**bold**`. Then the element as the
-// dashboard mounts it, on a hass whose commands the tests answer: reading, the whole page sent, success,
-// refusals, `changed`, `bad_page`, `unauthorized`, `not_running`, a lost connection, the level, the
-// restore with its confirmation, one save at a time, answers that come too late, the warning at leaving,
-// markup in every text, labels and errors tied to their inputs, focus, both languages, °F, and a guard
-// that the page's source holds no setting of the plugin's.
-import { existsSync, readFileSync } from "node:fs";
+// drafts, the fields shown by their conditions, what is sent, what was typed and is lost, the texts
+// with `**bold**` and pictures. Then the element as the dashboard mounts it, on a hass whose commands
+// the tests answer: reading, the whole page sent, success, refusals, `changed`, `bad_page`,
+// `unauthorized`, `not_running`, a lost connection, one save at a time, answers that come too late,
+// the warning at leaving, markup in every text, labels and errors tied to their inputs, focus, both
+// languages, °F, and a guard that the page's source holds no setting of the plugin's.
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Hass } from "@vtherm/dashboard-sdk";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
-  ADVANCED,
   COMMAND,
   IncompleteSettings,
-  LEVEL_KEY,
-  RESTORE_KEY,
   SAVE_COMMAND,
   SETTINGS_TAG,
-  SIMPLE,
   carryOver,
   choicesOf,
   defineSettings,
@@ -35,13 +31,13 @@ import {
   draftsOf,
   fieldsOf,
   kindOf,
-  offeredOf,
   pageChanged,
   paragraphsOf,
   parseNumber,
   sameDraft,
   saveAnswerOf,
   settingsOf,
+  shownFields,
   typedLine,
   typedOf,
   unitOf,
@@ -54,7 +50,7 @@ import {
   type Typed,
 } from "../src/settings";
 import { translations } from "../src/texts";
-import { LANGUAGES, translator, type Language } from "./support";
+import { LANGUAGES, translator, type Language } from "./languages";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(here, "../..");
@@ -64,37 +60,39 @@ const ROOT = resolve(here, "../..");
 type Raw = Record<string, unknown>;
 
 const boolean = (): Raw => ({ boolean: {} });
-const number = (unit = "°C"): Raw => ({ number: { mode: "box", unit_of_measurement: unit } });
-const select = (options: unknown[], multiple = false): Raw => ({ select: { options, mode: "list", ...(multiple ? { multiple: true } : {}) } });
+const number = (unit = "\u00b0C"): Raw => ({ number: { mode: "box", unit_of_measurement: unit } });
+const select = (options: unknown[]): Raw => ({ select: { options, mode: "list" } });
 
-/** One setting of an answer, as `settings_api.py` builds it (`key, name, description, value, selector, optional`). */
+/** One setting of an answer, as `settings_api.py` builds it (`key, name, description, value, selector, when`). */
 function field(key: string, selector: Raw, value: unknown, patch: Raw = {}): Raw {
-  return { key, name: `Name of ${key}`, description: "", value, selector, optional: false, ...patch };
+  return { key, name: `Name of ${key}`, description: "", value, selector, ...patch };
 }
 
-const LEVELS = [
-  { value: SIMPLE, label: "Simple" },
-  { value: ADVANCED, label: "Advanced" },
+const PICKS = [
+  { value: "p1", label: "First" },
+  { value: "p2", label: "Second" },
 ];
 const MARKUP = "<img src=x onerror=alert(1)><b>Bath</b>";
 
-/** The pages of an answer at a level: General (the level and the restore tick), "When" with a section of
- * two numbers and an optional one, and, at the advanced level only, a page with a tick and the zones. */
-function pages(level: string, patch: { alpha?: unknown; beta?: unknown; unit?: string } = {}): Raw[] {
-  const unit = patch.unit ?? "°C";
+interface Patch {
+  revision?: string;
+  alpha?: unknown;
+  beta?: unknown;
+  unit?: string;
+  /** A third page, with a tick and a choice. */
+  extra?: boolean;
+}
+
+/** The pages of an answer: General (a tick), "When" with a section of three numbers, and, with `extra`,
+ * a page with a tick and a choice. */
+function pages(patch: Patch = {}): Raw[] {
+  const unit = patch.unit ?? "\u00b0C";
   const found: Raw[] = [
     {
       id: "general",
       title: "General",
       description: "",
-      sections: [
-        {
-          id: null,
-          name: "",
-          description: "",
-          fields: [field(LEVEL_KEY, select(LEVELS), "simple", { description: "About the level." }), field(RESTORE_KEY, boolean(), false)],
-        },
-      ],
+      sections: [{ id: null, name: "", description: "", fields: [field("ticked", boolean(), false)] }],
     },
     {
       id: "when",
@@ -108,46 +106,26 @@ function pages(level: string, patch: { alpha?: unknown; beta?: unknown; unit?: s
           fields: [
             field("alpha", number(unit), patch.alpha ?? 0.3, { description: "About alpha." }),
             field("beta", number("min"), patch.beta ?? 5),
-            field("gamma", number("W"), null, { optional: true }),
+            field("gamma", number("W"), 100),
           ],
         },
       ],
     },
   ];
-  if (level === ADVANCED) {
+  if (patch.extra === true) {
     found.push({
       id: "extra",
       title: "Extra",
       description: "",
-      sections: [
-        {
-          id: null,
-          name: "",
-          description: "",
-          fields: [
-            field("flag", boolean(), true),
-            field(
-              "zones",
-              select(
-                [
-                  { value: "z1", label: "Living room" },
-                  { value: "z2", label: "Bath" },
-                ],
-                true,
-              ),
-              ["z1"],
-            ),
-          ],
-        },
-      ],
+      sections: [{ id: null, name: "", description: "", fields: [field("flag", boolean(), true), field("pick", select(PICKS), "p1")] }],
     });
   }
   return found;
 }
 
 /** The answer of the reading command. */
-function view(level: string = SIMPLE, patch: { revision?: string; stored?: string; alpha?: unknown; beta?: unknown; unit?: string } = {}): Raw {
-  return { revision: patch.revision ?? "r1", level, stored_level: patch.stored ?? SIMPLE, unit: patch.unit ?? "°C", pages: pages(level, patch) };
+function view(patch: Patch = {}): Raw {
+  return { revision: patch.revision ?? "r1", unit: patch.unit ?? "\u00b0C", pages: pages(patch) };
 }
 
 const parsed = (raw: Raw): SettingsView => settingsOf(raw);
@@ -167,27 +145,23 @@ function fieldOf(raw: Raw, page: string, key: string): Field {
 // ------------------------------------------------------------------------------ the answers, parsed
 
 describe("the answer of the reading command", () => {
-  it("is read whole: the revision, the levels, the unit, the pages with their sections and fields", () => {
-    const result = parsed(view(ADVANCED, { stored: SIMPLE }));
+  it("is read whole: the revision, the unit, the pages with their sections and fields", () => {
+    const result = parsed(view({ extra: true }));
+    expect(Object.keys(result).sort()).toEqual(["pages", "revision", "unit"]);
     expect(result.revision).toBe("r1");
-    expect(result.level).toBe(ADVANCED);
-    expect(result.stored_level).toBe(SIMPLE);
     expect(result.unit).toBe("°C");
     expect(result.pages.map((one) => one.id)).toEqual(["general", "when", "extra"]);
     const when = result.pages[1];
     expect(when?.title).toBe("When to heat");
     expect(when?.sections[0]?.id).toBe("cold");
     expect(when?.sections[0]?.fields.map((one) => one.key)).toEqual(["alpha", "beta", "gamma"]);
-    expect(when?.sections[0]?.fields[2]?.optional).toBe(true);
+    expect(when?.sections[0]?.fields[2]).toEqual({ key: "gamma", name: "Name of gamma", description: "", value: 100, selector: number("W"), when: [] });
     expect(result.pages[0]?.sections[0]?.id).toBeNull();
   });
 
   it.each<[string, (raw: Raw) => void]>([
     ["no revision", (raw) => delete raw["revision"]],
     ["a revision that is a number", (raw) => (raw["revision"] = 7)],
-    ["no level", (raw) => delete raw["level"]],
-    ["no stored level", (raw) => delete raw["stored_level"]],
-    ["a level that is null", (raw) => (raw["level"] = null)],
     ["no pages", (raw) => delete raw["pages"]],
     ["pages that are an object", (raw) => (raw["pages"] = { 0: {} })],
     ["a page that is a text", (raw) => (raw["pages"] = ["when"])],
@@ -274,17 +248,47 @@ describe("the answer of the saving command", () => {
   });
 });
 
+describe("the conditions of a field (`when`)", () => {
+  const whenOf = (when: unknown): Field["when"] => {
+    const raw = view();
+    Object.assign(fieldList(raw)[1] as Raw, { when });
+    return fieldsOf(pageOf(raw, "when"))[1]!.when;
+  };
+
+  it("a list of fields and the values they must hold", () => {
+    const when = [
+      { field: "alpha", value: 0.3 },
+      { field: "gamma", value: false },
+    ];
+    expect(whenOf(when)).toEqual(when);
+  });
+
+  it.each<[string, unknown]>([
+    ["missing", undefined],
+    ["null", null],
+    ["a text", "alpha"],
+    ["an object", { alpha: "x" }],
+    ["a list of texts", ["alpha"]],
+    ["a list with null", [null]],
+    ["a pair with no field", [{ value: "x" }]],
+    ["a pair whose field is a number", [{ field: 1, value: "x" }]],
+    ["a pair with no value", [{ field: "alpha" }]],
+    ["one good pair and one bad", [{ field: "alpha", value: "x" }, 5]],
+  ])("%s: none, so the field is shown", (_name, when) => {
+    expect(whenOf(when)).toEqual([]);
+  });
+});
+
 // -------------------------------------------------------------------------------------- the kinds
 
 describe("the kind of a field, from its selector", () => {
-  const kind = (selector: Raw): string => kindOf({ key: "k", name: "K", description: "", value: null, selector, optional: false });
+  const kind = (selector: Raw): string => kindOf({ key: "k", name: "K", description: "", value: null, selector, when: [] });
 
-  it("boolean, number, one choice, many choices", () => {
+  it("boolean, number, one choice", () => {
     expect(kind(boolean())).toBe("boolean");
     expect(kind(number())).toBe("number");
     expect(kind(select(["a", "b"]))).toBe("choice");
     expect(kind(select([{ value: "a", label: "A" }]))).toBe("choice");
-    expect(kind(select([{ value: "a", label: "A" }], true))).toBe("multiple");
   });
 
   it.each<[string, Raw]>([
@@ -292,6 +296,7 @@ describe("the kind of a field, from its selector", () => {
     ["two selectors", { boolean: {}, number: {} }],
     ["a selector the page cannot draw", { entity: { domain: "climate" } }],
     ["a time", { time: {} }],
+    ["a select of many choices", { select: { options: ["a", "b"], multiple: true } }],
     ["a select without options", { select: {} }],
     ["a select whose options are a text", { select: { options: "a" } }],
     ["a select with an option that is a number", { select: { options: ["a", 3] } }],
@@ -303,7 +308,7 @@ describe("the kind of a field, from its selector", () => {
   });
 
   it("the options of a select: texts, or value and label; a label that is missing is the value", () => {
-    const one = { key: "k", name: "K", description: "", value: null, optional: false, selector: select(["a", { value: "b", label: "B" }, { value: "c" }, { value: "d", label: "" }]) };
+    const one = { key: "k", name: "K", description: "", value: null, when: [], selector: select(["a", { value: "b", label: "B" }, { value: "c" }, { value: "d", label: "" }]) };
     expect(choicesOf(one)).toEqual([
       { value: "a", label: "a" },
       { value: "b", label: "B" },
@@ -313,7 +318,7 @@ describe("the kind of a field, from its selector", () => {
   });
 
   it("the unit of a number, or none", () => {
-    const base = { key: "k", name: "K", description: "", value: null, optional: false };
+    const base = { key: "k", name: "K", description: "", value: null, when: [] };
     expect(unitOf({ ...base, selector: number("°F") })).toBe("°F");
     expect(unitOf({ ...base, selector: number("") })).toBe("");
     expect(unitOf({ ...base, selector: { number: { unit_of_measurement: 5 } } })).toBe("");
@@ -460,7 +465,7 @@ describe("a number as it is typed", () => {
 // -------------------------------------------------------------------------------------- the drafts
 
 describe("what a field starts from", () => {
-  const f = (selector: Raw, value: unknown): Field => ({ key: "k", name: "K", description: "", value, selector, optional: false });
+  const f = (selector: Raw, value: unknown): Field => ({ key: "k", name: "K", description: "", value, selector, when: [] });
 
   it("a number as the language writes it: the comma in Polish, the point in English, no grouping", () => {
     expect(draftValueOf(f(number(), 0.3), "pl")).toBe("0,3");
@@ -523,32 +528,28 @@ describe("what a field starts from", () => {
     expect(draftValueOf(f(boolean(), null), "en")).toBe(false);
   });
 
-  it("a choice is its value, or empty; the many are the texts of the list", () => {
+  it("a choice is its value, or empty", () => {
     expect(draftValueOf(f(select(["a", "b"]), "b"), "en")).toBe("b");
     expect(draftValueOf(f(select(["a", "b"]), 3), "en")).toBe("");
-    expect(draftValueOf(f(select(["a", "b"], true), ["a", 3, null, "b"]), "en")).toEqual(["a", "b"]);
-    expect(draftValueOf(f(select(["a", "b"], true), "a"), "en")).toEqual([]);
-    expect(draftValueOf(f(select(["a", "b"], true), null), "en")).toEqual([]);
   });
 
   it("a field the page cannot draw has no draft", () => {
     expect(draftValueOf(f({ entity: {} }, "x"), "en")).toBeUndefined();
   });
 
-  it("the drafts of an answer are by page and key; the level is not among them; unsupported ones are not", () => {
-    const raw = view(ADVANCED);
+  it("the drafts of an answer are by page and key; unsupported ones are not among them", () => {
+    const raw = view({ extra: true });
     ((raw["pages"] as Raw[])[1]!["sections"] as Raw[])[0]!["fields"] = [...fieldList(raw), field("odd", { entity: {} }, "x")];
     const drafts = draftsOf(parsed(raw), "pl");
     expect(Object.keys(drafts)).toEqual(["general", "when", "extra"]);
-    expect(drafts["general"]).toEqual({ [RESTORE_KEY]: false });
-    expect(drafts["when"]).toEqual({ alpha: "0,3", beta: "5", gamma: "" });
-    expect(drafts["extra"]).toEqual({ flag: true, zones: ["z1"] });
+    expect(drafts["general"]).toEqual({ ticked: false });
+    expect(drafts["when"]).toEqual({ alpha: "0,3", beta: "5", gamma: "100" });
+    expect(drafts["extra"]).toEqual({ flag: true, pick: "p1" });
   });
 });
 
 describe("the same draft", () => {
   const num = fieldOf(view(), "when", "alpha");
-  const many = fieldOf(view(ADVANCED), "extra", "zones");
 
   it("numbers by what they read as: the comma and the point, spaces, a plus", () => {
     expect(sameDraft(num, "0,3", "0.3")).toBe(true);
@@ -569,88 +570,156 @@ describe("the same draft", () => {
     expect(sameDraft(num, "abc", "0")).toBe(false);
   });
 
-  it("lists as sets; a missing one only as a missing one", () => {
-    expect(sameDraft(many, ["z1", "z2"], ["z2", "z1"])).toBe(true);
-    expect(sameDraft(many, ["z1"], ["z1", "z2"])).toBe(false);
-    expect(sameDraft(many, [], [])).toBe(true);
-    expect(sameDraft(many, undefined, undefined)).toBe(true);
-    expect(sameDraft(many, undefined, [])).toBe(false);
-    expect(sameDraft(num, "1", undefined)).toBe(false);
-  });
-
   it("a tick against a text is never the same", () => {
     expect(sameDraft(num, true, "1")).toBe(false);
     expect(sameDraft(num, true, true)).toBe(true);
   });
 });
 
+// ----------------------------------------------------------------------- the fields that stand on a page
+
+const WAYS = [
+  { value: "by_a", label: "By A" },
+  { value: "by_b", label: "By B" },
+];
+const LIMITS = [
+  { value: "auto", label: "Automatic" },
+  { value: "value", label: "A value" },
+];
+const is = (name: string, value: unknown): Raw => ({ field: name, value });
+
+interface Zone {
+  way?: unknown;
+  may?: unknown;
+  by?: unknown;
+}
+
+/** The fields of one zone, as a page of zones sends them: each key is the zone's own. */
+function zoneFields(zone: string, { way = null, may = true, by = "auto" }: Zone = {}): Raw[] {
+  return [
+    field(`${zone}.way`, select(WAYS), way),
+    field(`${zone}.may`, boolean(), may),
+    field(`${zone}.by`, select(LIMITS), by),
+    field(`${zone}.own_a`, number(), 0.5, { when: [is(`${zone}.way`, "by_a"), is(`${zone}.by`, "value")] }),
+    field(`${zone}.own_b`, number("%"), 20, { when: [is(`${zone}.way`, "by_b"), is(`${zone}.by`, "value")] }),
+    field(`${zone}.keep`, select(["while", "never"]), "while", { when: [is(`${zone}.may`, false)] }),
+  ];
+}
+
+const zonesPage = (first: Zone = {}, second: Zone = {}): Raw => ({
+  id: "zones",
+  title: "Zones",
+  description: "",
+  sections: [
+    { id: "one", name: "First zone", description: "", fields: zoneFields("one", first) },
+    { id: "two", name: "Second zone", description: "", fields: zoneFields("two", second) },
+  ],
+});
+
+const zonesView = (first: Zone = {}, second: Zone = {}): Raw => ({ ...view(), pages: [zonesPage(first, second)] });
+
+const onlyZone = (first: Zone = {}, second: Zone = {}): Page => pageOf(zonesView(first, second), "zones");
+
+const keysOf = (page: Page, draft: Record<string, DraftValue>, zone = "one"): string[] =>
+  shownFields(page, draft)
+    .map((one) => one.key)
+    .filter((key) => key.startsWith(`${zone}.`))
+    .map((key) => key.slice(zone.length + 1));
+
+describe("only the fields whose choices fit stand on the page", () => {
+  it("a way nobody has chosen shows no limit of its own", () => {
+    expect(keysOf(onlyZone(), {})).toEqual(["way", "may", "by"]);
+    expect(keysOf(onlyZone({ by: "value" }), {})).toEqual(["way", "may", "by"]);
+  });
+
+  it("the way and the kind of limit pick the field; both conditions must hold", () => {
+    const page = onlyZone({ way: "by_a" });
+    expect(keysOf(page, {})).toEqual(["way", "may", "by"]);
+    expect(keysOf(page, { "one.by": "value" })).toEqual(["way", "may", "by", "own_a"]);
+    expect(keysOf(page, { "one.by": "value", "one.way": "by_b" })).toEqual(["way", "may", "by", "own_b"]);
+    expect(keysOf(page, { "one.by": "value", "one.way": "" })).toEqual(["way", "may", "by"]);
+  });
+
+  it("\"may call alone\" off shows what follows from it, and on again takes it away", () => {
+    const page = onlyZone({ way: "by_a" });
+    expect(keysOf(page, { "one.may": false })).toContain("keep");
+    expect(keysOf(page, { "one.may": true })).not.toContain("keep");
+    expect(keysOf(onlyZone({ may: false }), {})).toContain("keep");
+  });
+
+  it("two zones do not touch each other", () => {
+    const page = onlyZone({ way: "by_a", by: "value" }, { way: "by_b" });
+    expect(keysOf(page, {}, "one")).toContain("own_a");
+    expect(keysOf(page, {}, "two")).toEqual(["way", "may", "by"]);
+    expect(keysOf(page, { "two.by": "value" }, "two")).toEqual(["way", "may", "by", "own_b"]);
+    expect(keysOf(page, { "two.by": "value" }, "one")).toContain("own_a");
+  });
+
+  it("a zone stored as one way whose thermostat offers only the other keeps its way until it is changed", () => {
+    const raw = zonesView({ way: "by_b", by: "value" });
+    Object.assign((((raw["pages"] as Raw[])[0]!["sections"] as Raw[])[0]!["fields"] as Raw[])[0] as Raw, { selector: select([WAYS[0]]) });
+    const page = pageOf(raw, "zones");
+    expect(keysOf(page, {})).toContain("own_b");
+    expect(valuesOf(page, {}).values["one.way"]).toBe("by_b");
+  });
+
+  it("a `when` that names no field of the page hides the field", () => {
+    const raw = view();
+    Object.assign(fieldList(raw)[1] as Raw, { when: [is("nowhere", "x")] });
+    expect(shownFields(pageOf(raw, "when"), {}).map((one) => one.key)).toEqual(["alpha", "gamma"]);
+  });
+
+  it("a malformed `when` leaves the field shown", () => {
+    const raw = view();
+    Object.assign(fieldList(raw)[1] as Raw, { when: "alpha" });
+    expect(shownFields(pageOf(raw, "when"), {}).map((one) => one.key)).toEqual(["alpha", "beta", "gamma"]);
+  });
+});
+
 // -------------------------------------------------------------------------------------- what is sent
 
 describe("the values of a page for the saving command", () => {
-  const raw = view(ADVANCED);
+  const raw = view({ extra: true });
   const when = pageOf(raw, "when");
-  const general = pageOf(raw, "general");
   const extra = pageOf(raw, "extra");
 
   it("numbers are sent as numbers, however they were typed", () => {
-    const { values, problems } = valuesOf(when, { alpha: " −0,45 ", beta: "12.5", gamma: "3" }, SIMPLE);
+    const { values, problems } = valuesOf(when, { alpha: " −0,45 ", beta: "12.5", gamma: "3" });
     expect(values).toEqual({ alpha: -0.45, beta: 12.5, gamma: 3 });
     expect(problems).toEqual({});
   });
 
   it("an ambiguous number (one mark, three digits) is a problem of its own: named, nothing sent for it, the other fields untouched", () => {
     for (const bad of ["1,500", "1.500", "12,000"]) {
-      const { values, problems } = valuesOf(when, { alpha: bad, beta: "5", gamma: "" }, SIMPLE);
+      const { values, problems } = valuesOf(when, { alpha: bad, beta: "5", gamma: "7" });
       expect(Object.keys(problems), bad).toEqual(["alpha"]);
       expect(problems["alpha"], bad).not.toBe("not_a_number");
       expect(problems["alpha"], bad).not.toBe("empty");
       expect(values, bad).not.toHaveProperty("alpha");
       expect(values["beta"], bad).toBe(5);
     }
-    // an optional field is not read as empty by it
-    const optional = valuesOf(when, { alpha: "1", beta: "2", gamma: "2,000" }, SIMPLE);
-    expect(Object.keys(optional.problems)).toEqual(["gamma"]);
-    expect(optional.values).not.toHaveProperty("gamma");
     // the unambiguous neighbours go through
-    expect(valuesOf(when, { alpha: "1,50", beta: "0,125", gamma: "" }, SIMPLE)).toEqual({ values: { alpha: 1.5, beta: 0.125, gamma: null }, problems: {} });
+    expect(valuesOf(when, { alpha: "1,50", beta: "0,125", gamma: "7" })).toEqual({ values: { alpha: 1.5, beta: 0.125, gamma: 7 }, problems: {} });
   });
 
   it("a text, an exponent, a thousand mark: no value, the field named, nothing sent for it", () => {
     for (const bad of ["abc", "1e3", "1 000", "12 °C", "NaN", "Infinity"]) {
-      const { values, problems } = valuesOf(when, { alpha: bad, beta: "5", gamma: "" }, SIMPLE);
+      const { values, problems } = valuesOf(when, { alpha: bad, beta: "5", gamma: "7" });
       expect(problems, bad).toEqual({ alpha: "not_a_number" });
       expect(values, bad).not.toHaveProperty("alpha");
       expect(values["beta"], bad).toBe(5);
     }
   });
 
-  it("empty where a number is needed is named; where it is optional it is sent as null", () => {
-    const { values, problems } = valuesOf(when, { alpha: "", beta: "  ", gamma: "" }, SIMPLE);
-    expect(problems).toEqual({ alpha: "empty", beta: "empty" });
-    expect(values).toEqual({ gamma: null });
-  });
-
-  it("an optional number that is a text is not null: it is named", () => {
-    const { values, problems } = valuesOf(when, { alpha: "1", beta: "2", gamma: "x" }, SIMPLE);
-    expect(problems).toEqual({ gamma: "not_a_number" });
-    expect(values).not.toHaveProperty("gamma");
-  });
-
-  it("the ticks and the zones: a tick as a boolean, the zones as a copy of the list", () => {
-    const draft = { flag: false, zones: ["z2"] };
-    const { values } = valuesOf(extra, draft, ADVANCED);
-    expect(values).toEqual({ flag: false, zones: ["z2"] });
-    expect(values["zones"]).not.toBe(draft.zones);
-  });
-
-  it("the level field carries the level shown; the restore tick, its draft", () => {
-    expect(valuesOf(general, { [RESTORE_KEY]: true }, ADVANCED).values).toEqual({ [LEVEL_KEY]: ADVANCED, [RESTORE_KEY]: true });
-    expect(valuesOf(general, {}, SIMPLE).values).toEqual({ [LEVEL_KEY]: SIMPLE, [RESTORE_KEY]: false });
+  it("an empty number is named and nothing is sent for it", () => {
+    const { values, problems } = valuesOf(when, { alpha: "", beta: "  ", gamma: "" });
+    expect(problems).toEqual({ alpha: "empty", beta: "empty", gamma: "empty" });
+    expect(values).toEqual({});
   });
 
   it("a field with no draft is sent as the answer holds it", () => {
-    const { values } = valuesOf(when, {}, SIMPLE);
-    expect(values).toEqual({ alpha: 0.3, beta: 5, gamma: null });
+    const { values } = valuesOf(when, {});
+    expect(values).toEqual({ alpha: 0.3, beta: 5, gamma: 100 });
   });
 
   it("a choice that is empty is named; a field the page cannot draw is never sent", () => {
@@ -665,131 +734,149 @@ describe("the values of a page for the saving command", () => {
         },
       ],
     }).pages[0] as Page;
-    expect(valuesOf(odd, { pick: "b" }, SIMPLE)).toEqual({ values: { pick: "b" }, problems: {} });
-    expect(valuesOf(odd, { pick: "" }, SIMPLE)).toEqual({ values: {}, problems: { pick: "empty" } });
+    expect(valuesOf(odd, { pick: "b" })).toEqual({ values: { pick: "b" }, problems: {} });
+    expect(valuesOf(odd, { pick: "" })).toEqual({ values: {}, problems: { pick: "empty" } });
   });
 
   it("a draft of the wrong kind is not a number: a text in place of a tick is a tick off", () => {
-    const { values, problems } = valuesOf(extra, { flag: "yes" as unknown as DraftValue, zones: "z1" as unknown as DraftValue }, ADVANCED);
-    expect(values).toEqual({ flag: false, zones: [] });
+    const { values, problems } = valuesOf(extra, { flag: "yes" as unknown as DraftValue });
+    expect(values).toEqual({ flag: false, pick: "p1" });
     expect(problems).toEqual({});
-    const numeric = valuesOf(when, { alpha: true as unknown as DraftValue, beta: ["5"] as unknown as DraftValue, gamma: "" }, SIMPLE);
+    const numeric = valuesOf(when, { alpha: true as unknown as DraftValue, beta: 5 as unknown as DraftValue, gamma: "1" });
     expect(numeric.problems).toEqual({ alpha: "empty", beta: "empty" });
   });
 
-  it("the zones the page offered, to be sent back; none for a page with no choice of many", () => {
-    expect(offeredOf(extra)).toEqual(["z1", "z2"]);
-    expect(offeredOf(when)).toEqual([]);
-    expect(offeredOf(general)).toEqual([]);
+  it("a choice nobody has made is not sent and is no problem", () => {
+    const page = onlyZone();
+    const { values, problems } = valuesOf(page, { "one.way": "" });
+    expect(problems).toEqual({});
+    expect(values).not.toHaveProperty(["one.way"]);
+    expect(values).not.toHaveProperty(["two.way"]);
+    expect(values["one.may"]).toBe(true);
+    expect(valuesOf(page, { "one.way": "by_a" }).values["one.way"]).toBe("by_a");
+  });
+
+  it("only the fields that stand on the page are sent: a number typed into a field now hidden is not", () => {
+    const page = onlyZone({ way: "by_a", by: "value" });
+    expect(valuesOf(page, { "one.own_a": "0,7" }).values["one.own_a"]).toBe(0.7);
+    const hidden = valuesOf(page, { "one.own_a": "nonsense", "one.by": "auto" });
+    expect(hidden.values).not.toHaveProperty(["one.own_a"]);
+    expect(hidden.problems).toEqual({});
+  });
+
+  it("a page saved with a pump stored sends neither the pump nor a choice between pump and minutes", () => {
+    const raw = view();
+    fieldList(raw).push(field("pump", { entity: {} }, "binary_sensor.sample_pump"));
+    expect(Object.keys(valuesOf(pageOf(raw, "when"), {}).values).sort()).toEqual(["alpha", "beta", "gamma"]);
   });
 });
 
 // ----------------------------------------------------------------- what was typed, kept and lost
 
 describe("what was typed", () => {
-  const advanced = parsed(view(ADVANCED));
-  const baseline = draftsOf(advanced, "en");
+  const whole = parsed(view({ extra: true }));
+  const baseline = draftsOf(whole, "en");
   const edited = (patch: Drafts): Drafts => Object.fromEntries(Object.entries(baseline).map(([id, mine]) => [id, { ...mine, ...(patch[id] ?? {}) }]));
 
   it("nothing typed: nothing is listed, no page changed", () => {
-    expect(typedOf(advanced, baseline, baseline)).toEqual([]);
-    for (const page of advanced.pages) expect(pageChanged(page, baseline, baseline, ADVANCED, ADVANCED)).toBe(false);
+    expect(typedOf(whole, baseline, baseline)).toEqual([]);
+    for (const page of whole.pages) expect(pageChanged(page, baseline, baseline)).toBe(false);
   });
 
   it("typed values are listed with their page and field; 0.30 over 0,3 is no change", () => {
-    const drafts = edited({ when: { alpha: "0.30", beta: "6" }, extra: { zones: ["z1", "z2"] } });
-    const typed = typedOf(advanced, drafts, baseline);
+    const drafts = edited({ when: { alpha: "0.30", beta: "6" }, extra: { pick: "p2" } });
+    const typed = typedOf(whole, drafts, baseline);
     expect(typed.map((one) => [one.page, one.field.key, one.pageTitle])).toEqual([
       ["when", "beta", "When to heat"],
-      ["extra", "zones", "Extra"],
+      ["extra", "pick", "Extra"],
     ]);
-  });
-
-  it("the level is judged apart, and a page with it changes when the level is not the stored one", () => {
-    const general = advanced.pages[0] as Page;
-    expect(pageChanged(general, baseline, baseline, ADVANCED, SIMPLE)).toBe(true);
-    expect(pageChanged(general, baseline, baseline, SIMPLE, SIMPLE)).toBe(false);
-    expect(typedOf(advanced, baseline, baseline)).toEqual([]);
   });
 
   it("a page changes only by its own typed values", () => {
     const drafts = edited({ when: { beta: "6" } });
-    expect(pageChanged(advanced.pages[1] as Page, drafts, baseline, ADVANCED, ADVANCED)).toBe(true);
-    expect(pageChanged(advanced.pages[2] as Page, drafts, baseline, ADVANCED, ADVANCED)).toBe(false);
+    expect(pageChanged(whole.pages[1] as Page, drafts, baseline)).toBe(true);
+    expect(pageChanged(whole.pages[2] as Page, drafts, baseline)).toBe(false);
   });
 
   it("an ambiguous number typed over a value is a change (the page is not quietly left as it was), also from one to another", () => {
     const drafts = edited({ when: { alpha: "1,500" } });
-    expect(typedOf(advanced, drafts, baseline).map((one) => one.field.key)).toEqual(["alpha"]);
-    expect(pageChanged(advanced.pages[1] as Page, drafts, baseline, ADVANCED, ADVANCED)).toBe(true);
+    expect(typedOf(whole, drafts, baseline).map((one) => one.field.key)).toEqual(["alpha"]);
+    expect(pageChanged(whole.pages[1] as Page, drafts, baseline)).toBe(true);
     const field = fieldOf(view(), "when", "alpha");
     expect(sameDraft(field, "1,500", "2,500")).toBe(false);
     expect(sameDraft(field, "1,500", "1,500")).toBe(true);
     expect(sameDraft(field, "1,500", "1500")).toBe(false);
   });
 
+  it("a number typed into a field that is hidden now is no change and is not listed", () => {
+    const zones = parsed(zonesView({ way: "by_a", by: "value" }));
+    const before = draftsOf(zones, "en");
+    const typed: Drafts = { zones: { ...before["zones"], "one.own_a": "0,7" } };
+    expect(typedOf(zones, typed, before).map((one) => one.field.key)).toEqual(["one.own_a"]);
+    const hidden: Drafts = { zones: { ...typed["zones"], "one.by": "auto" } };
+    expect(typedOf(zones, hidden, before).map((one) => one.field.key)).toEqual(["one.by"]);
+    const back: Drafts = { zones: { ...typed["zones"], "one.may": true } };
+    expect(typedOf(zones, back, before).map((one) => one.field.key)).toEqual(["one.own_a"]);
+    expect(pageChanged(zones.pages[0] as Page, { zones: { ...before["zones"], "one.own_b": "9" } }, before)).toBe(false);
+  });
+
   it("a field the page cannot draw is never typed", () => {
     const raw = view();
     fieldList(raw).push(field("odd", { entity: {} }, "x"));
     const one = parsed(raw);
-    const drafts = { ...draftsOf(one, "en"), when: { alpha: "0,3", beta: "5", gamma: "", odd: "changed" } };
+    const drafts = { ...draftsOf(one, "en"), when: { alpha: "0,3", beta: "5", gamma: "100", odd: "changed" } };
     expect(typedOf(one, drafts, draftsOf(one, "en"))).toEqual([]);
   });
 
   it("a new answer with what was typed laid over it", () => {
-    const typed = typedOf(advanced, edited({ when: { alpha: "0,9" }, extra: { flag: false } }), baseline);
-    const next = parsed(view(ADVANCED, { revision: "r2", alpha: 0.4 }));
-    const { drafts, baseline: base, parked } = carryOver(next, typed, "en");
-    expect(parked).toEqual([]);
-    expect(drafts["when"]).toEqual({ alpha: "0,9", beta: "5", gamma: "" });
-    expect(base["when"]).toEqual({ alpha: "0.4", beta: "5", gamma: "" });
+    const typed = typedOf(whole, edited({ when: { alpha: "0,9" }, extra: { flag: false } }), baseline);
+    const next = parsed(view({ extra: true, revision: "r2", alpha: 0.4 }));
+    const { drafts, baseline: base, lost } = carryOver(next, typed, "en");
+    expect(lost).toEqual([]);
+    expect(drafts["when"]).toEqual({ alpha: "0,9", beta: "5", gamma: "100" });
+    expect(base["when"]).toEqual({ alpha: "0.4", beta: "5", gamma: "100" });
     expect(drafts["extra"]?.["flag"]).toBe(false);
   });
 
   it("a new answer in another unit of temperature: what was typed in a temperature field is not carried, and is listed as lost; the rest is carried", () => {
-    const typed = typedOf(advanced, edited({ when: { alpha: "0,9", beta: "6" }, extra: { flag: false } }), baseline);
-    const next = parsed(view(ADVANCED, { revision: "r2", unit: "°F", alpha: 0.54 }));
-    const result = carryOver(next, typed, "en", "°C");
+    const typed = typedOf(whole, edited({ when: { alpha: "0,9", beta: "6" }, extra: { flag: false } }), baseline);
+    const next = parsed(view({ extra: true, revision: "r2", unit: "\u00b0F", alpha: 0.54 }));
+    const result = carryOver(next, typed, "en", "\u00b0C");
     expect(result.drafts["when"]?.["alpha"]).toBe("0.54");
     expect(result.drafts["when"]?.["beta"]).toBe("6");
     expect(result.drafts["extra"]?.["flag"]).toBe(false);
     expect(result.lost.map((one) => [one.page, one.field.key, one.value])).toEqual([["when", "alpha", "0,9"]]);
-    expect(result.parked.map((one) => one.field.key)).not.toContain("beta");
   });
 
   it("the same unit, or no unit before (the first read): everything typed is carried, nothing is lost", () => {
-    const typed = typedOf(advanced, edited({ when: { alpha: "0,9", beta: "6" } }), baseline);
-    const same = parsed(view(ADVANCED, { revision: "r2" }));
-    for (const before of ["°C", undefined]) {
+    const typed = typedOf(whole, edited({ when: { alpha: "0,9", beta: "6" } }), baseline);
+    const same = parsed(view({ extra: true, revision: "r2" }));
+    for (const before of ["\u00b0C", undefined]) {
       const result = carryOver(same, typed, "en", before);
-      expect(result.drafts["when"]).toEqual({ alpha: "0,9", beta: "6", gamma: "" });
+      expect(result.drafts["when"]).toEqual({ alpha: "0,9", beta: "6", gamma: "100" });
       expect(result.lost).toEqual([]);
     }
     expect(carryOver(same, typed, "en").lost).toEqual([]);
   });
 
   it("a new unit with nothing typed loses nothing", () => {
-    const next = parsed(view(ADVANCED, { revision: "r2", unit: "°F" }));
-    expect(carryOver(next, [], "en", "°C").lost).toEqual([]);
+    const next = parsed(view({ revision: "r2", unit: "\u00b0F" }));
+    expect(carryOver(next, [], "en", "\u00b0C").lost).toEqual([]);
   });
 
-  it("what was typed in a setting that is not in the new answer is parked, never dropped", () => {
-    const typed = typedOf(advanced, edited({ extra: { flag: false, zones: ["z2"] }, when: { beta: "9" } }), baseline);
-    const simple = parsed(view(SIMPLE));
-    const { drafts, parked } = carryOver(simple, typed, "en");
-    expect(parked.map((one) => one.field.key)).toEqual(["flag", "zones"]);
+  it("what was typed in a setting that is not in the new answer is listed as lost, never dropped", () => {
+    const typed = typedOf(whole, edited({ extra: { flag: false, pick: "p2" }, when: { beta: "9" } }), baseline);
+    const fewer = parsed(view());
+    const { drafts, lost } = carryOver(fewer, typed, "en");
+    expect(lost.map((one) => one.field.key)).toEqual(["flag", "pick"]);
     expect(drafts["when"]?.["beta"]).toBe("9");
     expect(drafts).not.toHaveProperty("extra");
-    // The advanced settings shown again: the parked values go back where they stand.
-    const back = carryOver(advanced, parked, "en");
-    expect(back.parked).toEqual([]);
-    expect(back.drafts["extra"]).toEqual({ flag: false, zones: ["z2"] });
   });
 
-  it("a typed value of another kind than the field now has is parked, not forced", () => {
-    const typed: Typed[] = [{ page: "when", pageTitle: "When to heat", field: fieldOf(view(), "when", "alpha"), value: ["z1"] }];
-    const { drafts, parked } = carryOver(parsed(view()), typed, "en");
-    expect(parked).toHaveLength(1);
+  it("a typed value of another kind than the field now has is listed as lost, not forced", () => {
+    const typed: Typed[] = [{ page: "when", pageTitle: "When to heat", field: fieldOf(view(), "when", "alpha"), value: true }];
+    const { drafts, lost } = carryOver(parsed(view()), typed, "en");
+    expect(lost).toHaveLength(1);
     expect(drafts["when"]?.["alpha"]).toBe("0.3");
   });
 
@@ -799,13 +886,12 @@ describe("what was typed", () => {
     expect(describeValue(fieldOf(view(), "when", "alpha"), " 0,9 ", t)).toBe("0,9");
     expect(describeValue(fieldOf(view(), "when", "alpha"), "  ", t)).toBe("empty");
     expect(describeValue(fieldOf(view(), "when", "alpha"), "  ", pl)).toBe("puste");
-    expect(describeValue(fieldOf(view(ADVANCED), "extra", "flag"), true, t)).toBe("on");
-    expect(describeValue(fieldOf(view(ADVANCED), "extra", "flag"), false, pl)).toBe("wyłączone");
-    const zones = fieldOf(view(ADVANCED), "extra", "zones");
-    expect(describeValue(zones, ["z2", "z1"], t)).toBe("Bath, Living room");
-    expect(describeValue(zones, [], t)).toBe("empty");
-    expect(describeValue(fieldOf(view(), "general", LEVEL_KEY), ADVANCED, t)).toBe("Advanced");
-    expect(describeValue(fieldOf(view(), "general", LEVEL_KEY), "unknown", t)).toBe("unknown");
+    expect(describeValue(fieldOf(view({ extra: true }), "extra", "flag"), true, t)).toBe("on");
+    expect(describeValue(fieldOf(view({ extra: true }), "extra", "flag"), false, pl)).toBe("wy\u0142\u0105czone");
+    const pick = fieldOf(view({ extra: true }), "extra", "pick");
+    expect(describeValue(pick, "p2", t)).toBe("Second");
+    expect(describeValue(pick, "unknown", t)).toBe("unknown");
+    expect(describeValue(pick, "", t)).toBe("empty");
   });
 
   it("a line of the list names the page, the setting and the value, in the language", () => {
@@ -848,6 +934,45 @@ describe("the texts of the answer", () => {
   });
 });
 
+const OWN = "/vtherm_zone_boiler_demand_frontend/";
+
+describe("a picture is drawn only from the plugin's folder", () => {
+  const paragraph = (address: string): ReturnType<typeof paragraphsOf> => paragraphsOf(`![What it shows.](${address})`);
+
+  it("its own path, with its words as the text", () => {
+    const [pieces] = paragraph(`${OWN}one.svg`);
+    expect(pieces).toEqual([{ text: "What it shows.", bold: false, picture: `${OWN}one.svg` }]);
+  });
+
+  it.each([
+    "http://example.com/a.svg",
+    `https://example.com${OWN}a.svg`,
+    `//example.com${OWN}a.svg`,
+    "javascript:alert(1)",
+    `${OWN}../a.svg`,
+    `${OWN}a..b.svg`,
+    "/local/a.svg",
+    "/another_frontend/a.svg",
+    `${OWN}a.png`,
+    `${OWN}a.svg?x=1`,
+    "a.svg",
+  ])("%s stays text", (address) => {
+    const found = paragraph(address);
+    expect(found.flat().some((piece) => piece.picture !== undefined)).toBe(false);
+    expect(found.flat().map((piece) => piece.text).join("")).toContain("What it shows.");
+  });
+
+  it("inside a sentence it stays text", () => {
+    const text = `See ![it](${OWN}one.svg) here.`;
+    expect(paragraphsOf(text)).toEqual([[{ text, bold: false }]]);
+  });
+
+  it("a paragraph of its own among others is a picture", () => {
+    const found = paragraphsOf(`Before.\n\n![It.](${OWN}one.svg)\n\nAfter.`);
+    expect(found.map((pieces) => pieces[0]?.picture)).toEqual([undefined, `${OWN}one.svg`, undefined]);
+  });
+});
+
 // ------------------------------------------------------------------------------------- the element
 
 interface Message extends Record<string, unknown> {
@@ -876,7 +1001,7 @@ function deferred<T>(): Deferred<T> {
 /** Home Assistant with the plugin's two commands answered by the test; every message is kept. */
 function plugin(options: { read?: Answering; save?: Answering; language?: string } = {}): { hass: Hass; log: Message[]; reads: () => Message[]; saves: () => Message[] } {
   const log: Message[] = [];
-  const read = options.read ?? ((message) => view(typeof message["level"] === "string" ? message["level"] : SIMPLE));
+  const read = options.read ?? (() => view());
   const save = options.save ?? (() => ({ saved: true, view: view() }));
   const hass = {
     language: options.language ?? "en",
@@ -959,12 +1084,23 @@ async function press(element: HTMLElement, page: string, action: string): Promis
   await settle(element);
 }
 
-/** The i-th zone's check box of the field `zones`. */
-const zoneBox = (element: HTMLElement, at: number): HTMLInputElement => {
-  const found = root(element).querySelectorAll<HTMLInputElement>('[data-field="zones"] input')[at];
-  if (found === undefined) throw new Error(`no zone ${at}`);
+/** The i-th choice of a field. */
+const radio = (element: HTMLElement, key: string, at: number): HTMLInputElement => {
+  const found = root(element).querySelectorAll<HTMLInputElement>(`[data-field="${key}"] input`)[at];
+  if (found === undefined) throw new Error(`no choice ${at} of ${key}`);
   return found;
 };
+
+async function choose(element: HTMLElement, key: string, at: number): Promise<void> {
+  radio(element, key, at).click();
+  await settle(element);
+}
+
+/** Home Assistant in another language: the page reads again, keeping what was typed. */
+async function speak(element: HTMLElement, server: { hass: Hass }, language: string): Promise<void> {
+  (element as unknown as { hass: Hass }).hass = { ...(server.hass as object), language } as unknown as Hass;
+  await settle(element);
+}
 
 const T = (language: Language = "en") => translator(language);
 const S = (key: string, language: Language = "en"): string => T(language)(`dashboard.settings.${key}`);
@@ -975,7 +1111,7 @@ async function save(element: HTMLElement, page: string): Promise<void> {
 }
 
 describe("reading", () => {
-  it("asks once, with the language and no level, and draws the pages in order", async () => {
+  it("asks once, with the language alone, and draws the pages in order", async () => {
     const server = plugin();
     const element = await show(server.hass);
     expect(server.reads()).toEqual([{ type: COMMAND, language: "en" }]);
@@ -984,7 +1120,7 @@ describe("reading", () => {
     for (const part of ["General", "When to heat", "About this page.", "Cold zone", "Name of alpha", "About alpha.", "Name of beta", "°C", "min", "W"]) expect(text).toContain(part);
     expect(input(element, "alpha").value).toBe("0.3");
     expect(input(element, "beta").value).toBe("5");
-    expect(input(element, "gamma").value).toBe("");
+    expect(input(element, "gamma").value).toBe("100");
   });
 
   it("shows its own words while it waits, and nothing else", async () => {
@@ -1027,7 +1163,6 @@ describe("reading", () => {
     expect(server.reads()).toEqual([{ type: COMMAND, language: "pl" }]);
     expect(input(element, "alpha").value).toBe("0,3");
     expect(drawn(element)).toContain("Zapisz");
-    expect(drawn(element)).toContain(S("advanced", "pl"));
     expect(drawn(element)).not.toContain("Save");
   });
 
@@ -1048,7 +1183,7 @@ describe("a read that goes wrong", () => {
   it.each<[string, unknown]>([
     ["an answer that is null", null],
     ["an answer that is a text", "no"],
-    ["an answer with no pages", { revision: "r", level: "simple", stored_level: "simple" }],
+    ["an answer with no pages", { revision: "r", unit: "°C" }],
     ["a page with no id", { ...view(), pages: [{ title: "x", sections: [] }] }],
   ])("%s: the page says it cannot read the settings, offers to try again, draws no field", async (_name, answer) => {
     const server = plugin({ read: () => answer });
@@ -1130,26 +1265,23 @@ describe("a read that goes wrong", () => {
   it("the plugin stops after the first answer: a failed read leaves what is shown and says so", async () => {
     let fail = false;
     const server = plugin({
-      read: (message) => {
+      read: () => {
         if (fail) throw new Error("lost");
-        return view(String(message["level"] ?? SIMPLE));
+        return view();
       },
     });
     const element = await show(server.hass);
     await type(element, "beta", "7");
     fail = true;
-    await tick(element, LEVEL_KEY, true);
-    expect(drawn(element)).toContain(S("reread_failed"));
+    await speak(element, server, "pl");
+    expect(drawn(element)).toContain(S("reread_failed", "pl"));
     expect(hasCard(element, "when")).toBe(true);
     expect(input(element, "beta").value).toBe("7");
-    // The switch is back where the level still shown is.
-    expect(input(element, LEVEL_KEY).checked).toBe(false);
-    expect(hasCard(element, "extra")).toBe(false);
   });
 });
 
 describe("saving", () => {
-  it("sends the whole page, with the revision, the level and the numbers as numbers", async () => {
+  it("sends the whole page, with the revision and the numbers as numbers, and nothing else", async () => {
     const server = plugin();
     const element = await show(server.hass);
     await type(element, "alpha", "0,45");
@@ -1159,25 +1291,19 @@ describe("saving", () => {
         type: SAVE_COMMAND,
         language: "en",
         revision: "r1",
-        level: SIMPLE,
         page: "when",
-        values: { alpha: 0.45, beta: 5, gamma: null },
+        values: { alpha: 0.45, beta: 5, gamma: 100 },
       },
     ]);
   });
 
-  it("the general page sends the level shown and the restore tick; the zones page sends the zones it offered", async () => {
-    const server = plugin({ read: () => view(ADVANCED), save: () => ({ saved: true, view: view(ADVANCED) }) });
+  it("a page with a tick and a choice sends both, the choice by its value", async () => {
+    const server = plugin({ read: () => view({ extra: true }), save: () => ({ saved: true, view: view({ extra: true }) }) });
     const element = await show(server.hass);
-    await save(element, "general");
     await tick(element, "flag", false);
-    zoneBox(element, 1).click();
-    await settle(element);
+    await choose(element, "pick", 1);
     await save(element, "extra");
-    const [general, extra] = server.saves();
-    expect(general).toMatchObject({ page: "general", level: ADVANCED, values: { [LEVEL_KEY]: ADVANCED, [RESTORE_KEY]: false } });
-    expect(general).not.toHaveProperty("offered");
-    expect(extra).toMatchObject({ page: "extra", level: ADVANCED, values: { flag: false, zones: ["z1", "z2"] }, offered: ["z1", "z2"] });
+    expect(server.saves()[0]).toEqual({ type: SAVE_COMMAND, language: "en", revision: "r1", page: "extra", values: { flag: false, pick: "p2" } });
   });
 
   it("a number that is typed with the point, the comma, the minus, spaces: each sent as the number it is", async () => {
@@ -1238,15 +1364,6 @@ describe("saving", () => {
     expect(text("beta")).toBe("Write this without a thousands mark: 1500, or 1.5");
   });
 
-  it("an optional field with an ambiguous number is not sent as nothing", async () => {
-    const server = plugin();
-    const element = await show(server.hass);
-    await type(element, "gamma", "2,000");
-    await save(element, "when");
-    expect(server.saves()).toEqual([]);
-    expect(card(element, "when").querySelector('[data-field="gamma"] .error')).not.toBeNull();
-  });
-
   it.each(["abc", "1e3", "1 000", "NaN", "Infinity", "1,5 °C", "--1", "0x1"])("%j typed at a field: not sent, said at the field, which has the focus", async (text) => {
     const server = plugin();
     const element = await show(server.hass);
@@ -1263,7 +1380,7 @@ describe("saving", () => {
     expect(input(element, "alpha").value).toBe(text);
   });
 
-  it("an empty field that needs a number is named, an empty optional one is sent as nothing", async () => {
+  it("an empty number field is named and the page is not sent", async () => {
     const server = plugin();
     const element = await show(server.hass);
     await type(element, "beta", "");
@@ -1273,7 +1390,7 @@ describe("saving", () => {
     expect(card(element, "when").querySelector('[data-field="gamma"] .error')).toBeNull();
     await type(element, "beta", "6");
     await save(element, "when");
-    expect(server.saves()[0]?.["values"]).toEqual({ alpha: 0.3, beta: 6, gamma: null });
+    expect(server.saves()[0]?.["values"]).toEqual({ alpha: 0.3, beta: 6, gamma: 100 });
   });
 
   it("two wrong fields: both named, the first in the page has the focus; typing in one clears its message only", async () => {
@@ -1290,7 +1407,7 @@ describe("saving", () => {
   });
 
   it("success: the plugin's new view replaces the page, the page is marked saved, nothing to lose is left", async () => {
-    const server = plugin({ save: () => ({ saved: true, view: view(SIMPLE, { revision: "r2", alpha: 0.45 }) }) });
+    const server = plugin({ save: () => ({ saved: true, view: view({ revision: "r2", alpha: 0.45 }) }) });
     const element = await show(server.hass);
     await type(element, "alpha", "0,45");
     expect(card(element, "when").textContent).toContain(S("unsaved"));
@@ -1308,8 +1425,8 @@ describe("saving", () => {
 
   it("success: what was typed on another page stays, typed over the new view; the saved page shows what is stored", async () => {
     const server = plugin({
-      read: () => view(ADVANCED),
-      save: () => ({ saved: true, view: view(ADVANCED, { revision: "r2", beta: 8 }) }),
+      read: () => view({ extra: true }),
+      save: () => ({ saved: true, view: view({ extra: true, revision: "r2", beta: 8 }) }),
     });
     const element = await show(server.hass);
     await tick(element, "flag", false);
@@ -1326,7 +1443,7 @@ describe("saving", () => {
     const server = plugin({
       read: () => {
         reads += 1;
-        return reads === 1 ? view() : view(SIMPLE, { revision: "r3", alpha: 0.45 });
+        return reads === 1 ? view() : view({ revision: "r3", alpha: 0.45 });
       },
       save: () => ({ saved: true, view: { nonsense: true } }),
     });
@@ -1395,7 +1512,7 @@ describe("saving", () => {
 
   it("a refusal clears when the person types again, and a new save is asked as it was typed", async () => {
     let refuse = true;
-    const server = plugin({ save: () => (refuse ? { saved: false, errors: { alpha: "Too high." } } : { saved: true, view: view(SIMPLE, { revision: "r2", alpha: 0.5 }) }) });
+    const server = plugin({ save: () => (refuse ? { saved: false, errors: { alpha: "Too high." } } : { saved: true, view: view({ revision: "r2", alpha: 0.5 }) }) });
     const element = await show(server.hass);
     await type(element, "alpha", "9");
     await save(element, "when");
@@ -1418,7 +1535,7 @@ describe("saving", () => {
   });
 
   it("undo gives back what the plugin said, on this page only, and clears its messages", async () => {
-    const server = plugin({ read: () => view(ADVANCED), save: () => ({ saved: false, errors: { alpha: "Too high." } }) });
+    const server = plugin({ read: () => view({ extra: true }), save: () => ({ saved: false, errors: { alpha: "Too high." } }) });
     const element = await show(server.hass);
     await type(element, "alpha", "9");
     await tick(element, "flag", false);
@@ -1443,7 +1560,7 @@ describe("a save that does not go through", () => {
     const server = plugin({
       read: () => {
         reads += 1;
-        return reads === 1 ? view(ADVANCED, { stored: ADVANCED }) : view(ADVANCED, { stored: ADVANCED, revision: "r2", alpha: 0.9, beta: 6 });
+        return reads === 1 ? view({ extra: true }) : view({ extra: true, revision: "r2", alpha: 0.9, beta: 6 });
       },
       save: () => {
         throw { code: "changed", message: "The settings changed meanwhile" };
@@ -1473,7 +1590,7 @@ describe("a save that does not go through", () => {
     const server = plugin({
       read: () => {
         reads += 1;
-        return reads === 1 ? view() : view(SIMPLE, { revision: "r2", unit: "°F", alpha: 0.54 });
+        return reads === 1 ? view() : view({ revision: "r2", unit: "°F", alpha: 0.54 });
       },
       save: () => {
         throw { code: "changed", message: "x" };
@@ -1521,23 +1638,21 @@ describe("a save that does not go through", () => {
     expect(input(element, "alpha").value).toBe("0,45");
   });
 
-  it("`bad_page` because the level was switched: the page the level no longer offers goes, its typed values are listed", async () => {
+  it("`bad_page` for a page that is gone: the page goes, what was typed in it is listed", async () => {
     let reads = 0;
     const server = plugin({
       read: () => {
         reads += 1;
-        return reads === 2 ? view(ADVANCED) : view(SIMPLE);
+        return reads === 1 ? view({ extra: true }) : view();
       },
       save: () => {
         throw { code: "bad_page", message: "x" };
       },
     });
     const element = await show(server.hass);
-    await tick(element, LEVEL_KEY, true);
     await tick(element, "flag", false);
     await save(element, "extra");
     expect(hasCard(element, "extra")).toBe(false);
-    expect(drawn(element)).toContain(S("hidden"));
     expect(drawn(element)).toContain("Extra: Name of flag: off");
   });
 
@@ -1573,7 +1688,7 @@ describe("a save that does not go through", () => {
     const server = plugin({
       save: () => {
         if (fail) throw failure;
-        return { saved: true, view: view(SIMPLE, { revision: "r2", alpha: 0.45 }) };
+        return { saved: true, view: view({ revision: "r2", alpha: 0.45 }) };
       },
     });
     const element = await typedAt(server);
@@ -1589,162 +1704,6 @@ describe("a save that does not go through", () => {
     expect(server.saves()).toHaveLength(2);
     expect(card(element, "when").textContent).toContain(S("saved"));
   });
-});
-
-describe("the level", () => {
-  it("is a draft: switching reads the pages at the new level, keeps what was typed, and saves nothing", async () => {
-    const server = plugin();
-    const element = await show(server.hass);
-    expect(input(element, LEVEL_KEY).checked).toBe(false);
-    await type(element, "beta", "12");
-    await tick(element, LEVEL_KEY, true);
-    expect(server.reads().map((one) => one["level"])).toEqual([undefined, ADVANCED]);
-    expect(server.saves()).toEqual([]);
-    expect(hasCard(element, "extra")).toBe(true);
-    expect(input(element, LEVEL_KEY).checked).toBe(true);
-    expect(input(element, "beta").value).toBe("12");
-    // The page that holds the level has something unsaved now.
-    expect(card(element, "general").textContent).toContain(S("unsaved"));
-  });
-
-  it("saving the general page sends the level shown, and then there is nothing unsaved", async () => {
-    const server = plugin({ save: () => ({ saved: true, view: view(ADVANCED, { revision: "r2", stored: ADVANCED }) }) });
-    const element = await show(server.hass);
-    await tick(element, LEVEL_KEY, true);
-    await save(element, "general");
-    expect(server.saves()[0]).toMatchObject({ page: "general", level: ADVANCED, values: { [LEVEL_KEY]: ADVANCED } });
-    expect(root(element).querySelector(".unsaved")).toBeNull();
-  });
-
-  it("back to the simple level: the pages go, what was typed in them is listed (page and name), the rest stays", async () => {
-    const server = plugin();
-    const element = await show(server.hass);
-    await tick(element, LEVEL_KEY, true);
-    await tick(element, "flag", false);
-    zoneBox(element, 1).click();
-    await settle(element);
-    await type(element, "beta", "12");
-    await tick(element, LEVEL_KEY, false);
-    expect(hasCard(element, "extra")).toBe(false);
-    expect(input(element, "beta").value).toBe("12");
-    const items = [...root(element).querySelectorAll(".note.warning li")].map((one) => one.textContent?.trim());
-    expect(items).toEqual(["Extra: Name of flag: off", "Extra: Name of zones: Living room, Bath"]);
-    expect(drawn(element)).toContain(S("hidden"));
-    // Shown again: they are where they were typed, and the list is gone.
-    await tick(element, LEVEL_KEY, true);
-    expect(input(element, "flag").checked).toBe(false);
-    expect(zoneBox(element, 1).checked).toBe(true);
-    expect(root(element).querySelector(".note.warning")).toBeNull();
-  });
-
-  it("while the page is busy the switch does nothing, and no second read is started", async () => {
-    const slow = deferred<unknown>();
-    let reads = 0;
-    const server = plugin({
-      read: () => {
-        reads += 1;
-        return reads === 1 ? view() : slow.promise;
-      },
-    });
-    const element = await show(server.hass);
-    await tick(element, LEVEL_KEY, true);
-    expect(input(element, LEVEL_KEY).disabled).toBe(true);
-    input(element, LEVEL_KEY).dispatchEvent(new Event("change"));
-    await settle(element);
-    expect(server.reads()).toHaveLength(2);
-    slow.resolve(view(ADVANCED));
-    await settle(element);
-    expect(hasCard(element, "extra")).toBe(true);
-    expect(input(element, LEVEL_KEY).disabled).toBe(false);
-  });
-
-  it("undo on the page of the level gives back the stored level (a read at it) and no typed value is lost silently", async () => {
-    const server = plugin();
-    const element = await show(server.hass);
-    await tick(element, LEVEL_KEY, true);
-    expect(hasCard(element, "extra")).toBe(true);
-    await press(element, "general", "undo");
-    expect(server.reads().map((one) => one["level"])).toEqual([undefined, ADVANCED, SIMPLE]);
-    expect(hasCard(element, "extra")).toBe(false);
-    expect(input(element, LEVEL_KEY).checked).toBe(false);
-    expect(root(element).querySelector(".unsaved")).toBeNull();
-  });
-});
-
-describe("restoring the defaults", () => {
-  it("asks first: nothing is sent until the person confirms", async () => {
-    const server = plugin();
-    const element = await show(server.hass);
-    await tick(element, RESTORE_KEY, true);
-    await save(element, "general");
-    expect(server.saves()).toEqual([]);
-    const dialog = card(element, "general").querySelector('[role="alertdialog"]');
-    expect(dialog?.textContent).toContain(S("restore_title"));
-    expect(dialog?.textContent).toContain(S("restore_text"));
-    expect(button(element, "general", "save").disabled).toBe(true);
-    await press(element, "general", "restore-confirm");
-    expect(server.saves()).toHaveLength(1);
-    expect(server.saves()[0]).toMatchObject({ page: "general", values: { [RESTORE_KEY]: true } });
-    expect(card(element, "general").querySelector('[role="alertdialog"]')).toBeNull();
-  });
-
-  it("cancelling sends nothing, and saving again asks again", async () => {
-    const server = plugin();
-    const element = await show(server.hass);
-    await tick(element, RESTORE_KEY, true);
-    await save(element, "general");
-    await press(element, "general", "restore-cancel");
-    expect(server.saves()).toEqual([]);
-    expect(card(element, "general").querySelector('[role="alertdialog"]')).toBeNull();
-    await save(element, "general");
-    expect(card(element, "general").querySelector('[role="alertdialog"]')).not.toBeNull();
-    expect(server.saves()).toEqual([]);
-  });
-
-  it("undo while it asks closes the question and unticks nothing sent", async () => {
-    const server = plugin();
-    const element = await show(server.hass);
-    await tick(element, RESTORE_KEY, true);
-    await save(element, "general");
-    await press(element, "general", "undo");
-    expect(card(element, "general").querySelector('[role="alertdialog"]')).toBeNull();
-    expect(input(element, RESTORE_KEY).checked).toBe(false);
-    expect(server.saves()).toEqual([]);
-  });
-
-  it("a save without the tick asks nothing", async () => {
-    const server = plugin();
-    const element = await show(server.hass);
-    await save(element, "general");
-    expect(server.saves()).toHaveLength(1);
-    expect(root(element).querySelector('[role="alertdialog"]')).toBeNull();
-  });
-
-  it("the confirmation is in both languages", async () => {
-    for (const language of LANGUAGES) {
-      const element = await show(plugin({ language }).hass);
-      await tick(element, RESTORE_KEY, true);
-      await save(element, "general");
-      expect(card(element, "general").textContent, language).toContain(S("restore_title", language));
-      expect(card(element, "general").textContent, language).toContain(S("restore_confirm", language));
-    }
-  });
-
-  it("a double click on the confirmation sends one save", async () => {
-    const wait = deferred<unknown>();
-    const server = plugin({ save: () => wait.promise });
-    const element = await show(server.hass);
-    await tick(element, RESTORE_KEY, true);
-    await save(element, "general");
-    const confirm = button(element, "general", "restore-confirm");
-    confirm.click();
-    confirm.click();
-    await settle(element);
-    expect(server.saves()).toHaveLength(1);
-    wait.resolve({ saved: true, view: view() });
-    await settle(element);
-  });
-
 });
 
 describe("one save at a time", () => {
@@ -1763,7 +1722,7 @@ describe("one save at a time", () => {
     expect(button(element, "when", "save").disabled).toBe(true);
     expect(button(element, "general", "save").disabled).toBe(true);
     expect(input(element, "alpha").disabled).toBe(true);
-    wait.resolve({ saved: true, view: view(SIMPLE, { revision: "r2", alpha: 0.45 }) });
+    wait.resolve({ saved: true, view: view({ revision: "r2", alpha: 0.45 }) });
     await settle(element);
     expect(server.saves()).toHaveLength(1);
     expect(button(element, "when", "save").textContent?.trim()).toBe(S("save"));
@@ -1863,7 +1822,7 @@ describe("an answer that comes too late", () => {
     await type(element, "alpha", "0,45");
     await save(element, "when");
     element.remove();
-    wait.resolve({ saved: true, view: view(SIMPLE, { revision: "r2", alpha: 0.45 }) });
+    wait.resolve({ saved: true, view: view({ revision: "r2", alpha: 0.45 }) });
     await settle(element);
     document.body.append(element);
     await settle(element);
@@ -1908,8 +1867,8 @@ describe("the warning at leaving", () => {
   it("is not there while nothing is unsaved", async () => {
     const element = await show(plugin().hass);
     expect(asks()).toBe(false);
-    await tick(element, RESTORE_KEY, true);
-    await tick(element, RESTORE_KEY, false);
+    await tick(element, "ticked", true);
+    await tick(element, "ticked", false);
     expect(asks()).toBe(false);
   });
 
@@ -1921,22 +1880,9 @@ describe("the warning at leaving", () => {
     expect(asks()).toBe(false);
   });
 
-  it("is there for a level that is not saved, and for a value hidden by the level", async () => {
-    const element = await show(plugin().hass);
-    await tick(element, LEVEL_KEY, true);
-    expect(asks()).toBe(true);
-    await tick(element, LEVEL_KEY, false);
-    expect(asks()).toBe(false);
-    await tick(element, LEVEL_KEY, true);
-    await tick(element, "flag", false);
-    await tick(element, LEVEL_KEY, false);
-    expect(root(element).querySelector(".note.warning")).not.toBeNull();
-    expect(asks()).toBe(true);
-  });
-
   it("goes with a save, and does not come back by a refused one that leaves something typed", async () => {
     let refuse = true;
-    const server = plugin({ save: () => (refuse ? { saved: false, errors: { alpha: "No." } } : { saved: true, view: view(SIMPLE, { revision: "r2", alpha: 0.45 }) }) });
+    const server = plugin({ save: () => (refuse ? { saved: false, errors: { alpha: "No." } } : { saved: true, view: view({ revision: "r2", alpha: 0.45 }) }) });
     const element = await show(server.hass);
     await type(element, "alpha", "0,45");
     await save(element, "when");
@@ -1994,7 +1940,7 @@ describe("texts that are markup", () => {
               description: `Text ${MARKUP} and **${MARKUP}** and <script>alert(1)</script>`,
               fields: [
                 field("alpha", number(), 1, { name: `Name ${MARKUP}`, description: `Help ${MARKUP}` }),
-                field("zones", select([{ value: "z1", label: `Zone ${MARKUP}` }, { value: "z2", label: "Plain" }], true), ["z1"], { name: `Zones ${MARKUP}` }),
+                field("zones", select([{ value: "z1", label: `Zone ${MARKUP}` }, { value: "z2", label: "Plain" }]), "z1", { name: `Zones ${MARKUP}` }),
                 field("pick", select([{ value: "a", label: `Pick ${MARKUP}` }]), "a"),
                 field("flag", boolean(), true, { name: `Flag ${MARKUP}` }),
                 field("odd", { entity: {} }, `Value ${MARKUP}`, { name: `Odd ${MARKUP}` }),
@@ -2054,14 +2000,13 @@ describe("texts that are markup", () => {
     });
     const element = await show(server.hass);
     await type(element, "alpha", "2");
-    zoneBox(element, 1).click();
-    await settle(element);
+    await choose(element, "zones", 1);
     await save(element, "p");
     expect(reads).toBe(2);
     expectOnlyText(element, "in the list");
     const items = [...root(element).querySelectorAll(".note li")].map((one) => one.textContent);
     expect(items[0]).toBe(`Title ${MARKUP}: Name ${MARKUP}: 2`);
-    expect(items[1]).toBe(`Title ${MARKUP}: Zones ${MARKUP}: Zone ${MARKUP}, Plain`);
+    expect(items[1]).toBe(`Title ${MARKUP}: Zones ${MARKUP}: Plain`);
   });
 
   it("a setting the page cannot draw is shown as text and never sent", async () => {
@@ -2101,7 +2046,7 @@ describe("what a person with a screen reader or a keyboard gets", () => {
   });
 
   it("the ids are unique in the page, and each card is named by its heading", async () => {
-    const element = await show(plugin({ read: () => view(ADVANCED) }).hass);
+    const element = await show(plugin({ read: () => view({ extra: true }) }).hass);
     const ids = [...root(element).querySelectorAll("[id]")].map((one) => one.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const one of root(element).querySelectorAll<HTMLElement>("section.card")) {
@@ -2111,23 +2056,14 @@ describe("what a person with a screen reader or a keyboard gets", () => {
   });
 
   it("the ticks are switches inside their label; the choices are a group with its legend", async () => {
-    const element = await show(plugin({ read: () => view(ADVANCED) }).hass);
+    const element = await show(plugin({ read: () => view({ extra: true }) }).hass);
     const flag = input(element, "flag");
     expect(flag.getAttribute("role")).toBe("switch");
     expect(flag.closest("label")?.textContent).toContain("Name of flag");
-    const group = root(element).querySelector('[data-field="zones"] fieldset');
-    expect(group?.querySelector("legend")?.textContent).toBe("Name of zones");
-    expect(group?.querySelectorAll('input[type="checkbox"]')).toHaveLength(2);
+    const group = root(element).querySelector('[data-field="pick"] fieldset');
+    expect(group?.querySelector("legend")?.textContent?.trim()).toBe("Name of pick");
+    expect(group?.querySelectorAll('input[type="radio"]')).toHaveLength(2);
     expect(group?.querySelectorAll("label")).toHaveLength(2);
-  });
-
-  it("the level switch is a switch with the page's own words and the plugin's description tied to it", async () => {
-    const element = await show(plugin().hass);
-    const box = input(element, LEVEL_KEY);
-    expect(box.getAttribute("role")).toBe("switch");
-    expect(box.closest("label")?.textContent).toContain(S("advanced"));
-    const id = (box.getAttribute("aria-describedby") ?? "").split(" ")[0] ?? "";
-    expect(root(element).querySelector(`[id="${id}"]`)?.textContent).toContain("About the level.");
   });
 
   it("numbers are typed as text with a decimal keypad, not as a number box that reads its own way", async () => {
@@ -2169,7 +2105,7 @@ describe("a setting the page cannot draw", () => {
     expect(odd?.textContent).toContain("x");
     expect(odd?.querySelector("input, select, button")).toBeNull();
     await save(element, "when");
-    expect(server.saves()[0]?.["values"]).toEqual({ alpha: 0.3, beta: 5, gamma: null });
+    expect(server.saves()[0]?.["values"]).toEqual({ alpha: 0.3, beta: 5, gamma: 100 });
   });
 
   it("a value that is not a text, a number or a boolean is a dash", async () => {
@@ -2200,7 +2136,7 @@ describe("a card with no field to change", () => {
   });
 
   it("the cards that have a field keep both buttons", async () => {
-    const raw = view(ADVANCED);
+    const raw = view({ extra: true });
     (raw["pages"] as Raw[]).push(emptyPage("bare"));
     const element = await show(plugin({ read: () => raw }).hass);
     for (const id of ["general", "when", "extra"]) {
@@ -2218,57 +2154,91 @@ describe("a card with no field to change", () => {
   });
 });
 
-describe("the page of the zones: it always says which zones it offered", () => {
-  const zonesPage = (options: unknown[], value: unknown[], id = "zones", key = "alone"): Raw => ({
-    id,
-    title: "Small zones",
-    description: "",
-    sections: [{ id: null, name: "", description: "", fields: [field(key, select(options, true), value)] }],
-  });
-  const viewWith = (...extra: Raw[]): Raw => ({ ...view(ADVANCED), pages: [...pages(ADVANCED), ...extra] });
+// ----------------------------------------------------------- the choice decides what stands on the page
 
-  it("with zones on offer it sends the ids it offered, as before", async () => {
-    const server = plugin({ read: () => viewWith(zonesPage([{ value: "z1", label: "A" }, { value: "z2", label: "B" }], ["z1"])) });
+describe("a page whose fields depend on a choice", () => {
+  const shownKeys = (element: HTMLElement): string[] => [...root(element).querySelectorAll<HTMLElement>("[data-field]")].map((one) => one.dataset["field"] ?? "");
+
+  it("the field appears and goes with the choice, at once, before any save", async () => {
+    const server = plugin({ read: () => zonesView() });
     const element = await show(server.hass);
+    expect(shownKeys(element)).not.toContain("one.own_a");
+    await choose(element, "one.way", 0);
+    await choose(element, "one.by", 1);
+    expect(shownKeys(element)).toContain("one.own_a");
+    expect(shownKeys(element)).not.toContain("one.own_b");
+    expect(shownKeys(element)).not.toContain("two.own_a");
+    await choose(element, "one.way", 1);
+    expect(shownKeys(element)).toContain("one.own_b");
+    expect(shownKeys(element)).not.toContain("one.own_a");
+    await tick(element, "one.may", false);
+    expect(shownKeys(element)).toContain("one.keep");
+    await tick(element, "one.may", true);
+    expect(shownKeys(element)).not.toContain("one.keep");
+    expect(server.saves()).toEqual([]);
+    expect(server.reads()).toHaveLength(1);
+  });
+
+  it("a choice with nothing stored starts empty and says to choose; left so it is not sent and blocks no save", async () => {
+    const server = plugin({ read: () => zonesView({}, { way: "by_a" }), save: () => ({ saved: true, view: zonesView({}, { way: "by_a" }) }) });
+    const element = await show(server.hass);
+    const legend = (key: string): string => root(element).querySelector(`[data-field="${key}"] legend`)?.textContent ?? "";
+    expect(radio(element, "one.way", 0).checked).toBe(false);
+    expect(radio(element, "one.way", 1).checked).toBe(false);
+    expect(legend("one.way")).toContain(S("choose"));
+    expect(legend("two.way")).not.toContain(S("choose"));
     await save(element, "zones");
-    expect(server.saves()[0]).toMatchObject({ page: "zones", values: { alone: ["z1"] }, offered: ["z1", "z2"] });
+    const values = server.saves()[0]?.["values"] as Raw;
+    expect(values).not.toHaveProperty(["one.way"]);
+    expect(values["two.way"]).toBe("by_a");
+    expect(root(element).querySelector(".error")).toBeNull();
+    expect(drawn(element)).toContain(S("saved"));
   });
 
-  it("with no zone on offer it still sends `offered`, an empty list (so a zone that appeared meanwhile is not read as ticked off, nor on)", async () => {
-    const server = plugin({ read: () => viewWith(zonesPage([], [])) });
+  it("what was typed into a field that is hidden again is not sent", async () => {
+    const server = plugin({ read: () => zonesView({ way: "by_a", by: "value" }), save: () => ({ saved: false, errors: {} }) });
     const element = await show(server.hass);
+    await type(element, "one.own_a", "abc");
+    await choose(element, "one.by", 0);
     await save(element, "zones");
     expect(server.saves()).toHaveLength(1);
-    expect(server.saves()[0]).toHaveProperty("offered", []);
-    expect(server.saves()[0]).toMatchObject({ page: "zones", values: { alone: [] } });
+    expect(server.saves()[0]?.["values"]).not.toHaveProperty(["one.own_a"]);
   });
 
-  it("only the page with the field `alone` does: another page with an empty choice sends none", async () => {
-    const server = plugin({ read: () => viewWith(zonesPage([], [], "elsewhere", "other")) });
-    const element = await show(server.hass);
-    await save(element, "elsewhere");
-    expect(server.saves()[0]).not.toHaveProperty("offered");
-    await save(element, "when");
-    expect(server.saves()[1]).not.toHaveProperty("offered");
+  it("a number typed into a field now hidden is no change: nothing is unsaved", async () => {
+    const element = await show(plugin({ read: () => zonesView({ way: "by_a", by: "value" }) }).hass);
+    await type(element, "one.own_a", "0,9");
+    expect(root(element).querySelector(".unsaved")).not.toBeNull();
+    await choose(element, "one.by", 0);
+    await choose(element, "one.by", 1);
+    expect(input(element, "one.own_a").value).toBe("0,9");
+  });
+
+  it("a picture of the plugin's is an image with its words; any other address stays text", async () => {
+    const raw = view();
+    (raw["pages"] as Raw[])[1]!["description"] = `![What it shows.](${OWN}one.svg)\n\n![Elsewhere.](http://example.com/a.svg)`;
+    const element = await show(plugin({ read: () => raw }).hass);
+    const images = [...root(element).querySelectorAll("img")];
+    expect(images.map((one) => [one.getAttribute("src"), one.getAttribute("alt"), one.getAttribute("loading")])).toEqual([[`${OWN}one.svg`, "What it shows.", "lazy"]]);
+    expect(drawn(element)).toContain("![Elsewhere.](http://example.com/a.svg)");
   });
 });
 
 describe("a change of the unit between two reads", () => {
   /** The answer in the unit the test holds now, the temperature's number as that unit writes it. */
   function inUnit(state: { unit: string }) {
-    return (message: Message): unknown =>
-      view(typeof message["level"] === "string" ? message["level"] : SIMPLE, { unit: state.unit, alpha: state.unit === "°F" ? 0.54 : 0.3 });
+    return (): unknown => view({ unit: state.unit, alpha: state.unit === "\u00b0F" ? 0.54 : 0.3 });
   }
 
   it("what was typed in a temperature field is not carried to the new unit: the plugin's number is drawn, the typed one listed as lost", async () => {
-    const state = { unit: "°C" };
+    const state = { unit: "\u00b0C" };
     const server = plugin({ read: inUnit(state) });
     const element = await show(server.hass);
     await type(element, "alpha", "0,4");
     await type(element, "beta", "12");
-    state.unit = "°F";
-    await tick(element, LEVEL_KEY, true);
-    expect(drawn(element)).toContain("°F");
+    state.unit = "\u00b0F";
+    await speak(element, server, "en-GB");
+    expect(drawn(element)).toContain("\u00b0F");
     expect(input(element, "alpha").value).toBe("0.54");
     expect(drawn(element)).toContain("When to heat: Name of alpha: 0,4");
     // what is not a temperature goes on as typed, and is not listed as lost
@@ -2277,45 +2247,46 @@ describe("a change of the unit between two reads", () => {
   });
 
   it("the number typed in the old unit does not come back by a later read, once the unit is the same again", async () => {
-    const state = { unit: "°C" };
+    const state = { unit: "\u00b0C" };
     const server = plugin({ read: inUnit(state) });
     const element = await show(server.hass);
     await type(element, "alpha", "0,4");
-    state.unit = "°F";
-    await tick(element, LEVEL_KEY, true);
-    await tick(element, LEVEL_KEY, false);
-    await tick(element, LEVEL_KEY, true);
+    state.unit = "\u00b0F";
+    await speak(element, server, "en-GB");
+    await speak(element, server, "en");
+    await speak(element, server, "en-GB");
     expect(input(element, "alpha").value).toBe("0.54");
     // and a save sends what is shown, not what was typed in the other unit
     await save(element, "when");
     expect((server.saves()[0]?.["values"] as Raw)["alpha"]).toBe(0.54);
   });
 
-  it("also from °F to °C", async () => {
-    const state = { unit: "°F" };
+  it("also from \u00b0F to \u00b0C", async () => {
+    const state = { unit: "\u00b0F" };
     const server = plugin({ read: inUnit(state) });
     const element = await show(server.hass);
     await type(element, "alpha", "0,9");
-    state.unit = "°C";
-    await tick(element, LEVEL_KEY, true);
+    state.unit = "\u00b0C";
+    await speak(element, server, "en-GB");
     expect(input(element, "alpha").value).toBe("0.3");
     expect(drawn(element)).toContain("When to heat: Name of alpha: 0,9");
   });
 
   it("the same unit: what was typed is carried, as before", async () => {
-    const server = plugin({ read: inUnit({ unit: "°C" }) });
+    const server = plugin({ read: inUnit({ unit: "\u00b0C" }) });
     const element = await show(server.hass);
     await type(element, "alpha", "0,4");
-    await tick(element, LEVEL_KEY, true);
+    await speak(element, server, "en-GB");
     expect(input(element, "alpha").value).toBe("0,4");
     expect(drawn(element)).not.toContain("Name of alpha: 0,4");
   });
 
   it("nothing typed: nothing is listed as lost, whatever the unit does", async () => {
-    const state = { unit: "°C" };
-    const element = await show(plugin({ read: inUnit(state) }).hass);
-    state.unit = "°F";
-    await tick(element, LEVEL_KEY, true);
+    const state = { unit: "\u00b0C" };
+    const server = plugin({ read: inUnit(state) });
+    const element = await show(server.hass);
+    state.unit = "\u00b0F";
+    await speak(element, server, "en-GB");
     expect(input(element, "alpha").value).toBe("0.54");
     expect(root(element).querySelector(".note.warning")).toBeNull();
   });
@@ -2328,9 +2299,10 @@ describe("a change of language while the page is reading", () => {
   }
 
   /** A plugin whose reads wait for the test; each answer is titled in the language it was asked in. */
-  function gated(): { server: ReturnType<typeof plugin>; gates: Gate[] } {
+  function gated(save?: Answering): { server: ReturnType<typeof plugin>; gates: Gate[] } {
     const gates: Gate[] = [];
     const server = plugin({
+      ...(save === undefined ? {} : { save }),
       read: (message) => {
         const open = deferred<unknown>();
         gates.push({ message, open });
@@ -2341,7 +2313,7 @@ describe("a change of language while the page is reading", () => {
   }
 
   const titled = (message: Message): Raw => {
-    const raw = view(typeof message["level"] === "string" ? message["level"] : SIMPLE);
+    const raw = view();
     (raw["pages"] as Raw[])[1]!["title"] = message["language"] === "pl" ? "Kiedy grzać" : "When to heat";
     return raw;
   };
@@ -2375,28 +2347,31 @@ describe("a change of language while the page is reading", () => {
     expect(drawn(element)).toContain(S("save", "pl"));
   });
 
-  it("during a read of the person's own (the switch of the level): one more read follows, at the level shown, what was typed staying", async () => {
-    const { server, gates } = gated();
+  const gone: Answering = () => {
+    throw { code: "bad_page", message: "x" };
+  };
+
+  it("during a read that follows the person's own act: one more read follows, in the new language, what was typed staying", async () => {
+    const { server, gates } = gated(gone);
     const element = await show(server.hass);
     await drain(element, gates);
     await type(element, "beta", "12");
-    await tick(element, LEVEL_KEY, true); // a read waits
+    await save(element, "when"); // a read waits
     await switchTo(element, server, "pl"); // the language changes under it
     await drain(element, gates);
     const reads = server.reads();
     expect(reads.map((one) => one["language"])).toContain("en");
     expect(reads.at(-1)?.["language"]).toBe("pl");
     expect(card(element, "when").querySelector("h3")?.textContent?.trim()).toBe("Kiedy grzać");
-    expect(hasCard(element, "extra")).toBe(true);
     expect(input(element, "beta").value).toBe("12");
     expect(drawn(element)).toContain(S("save", "pl"));
   });
 
   it("a new state of Home Assistant in the same language during a read asks nothing more", async () => {
-    const { server, gates } = gated();
+    const { server, gates } = gated(gone);
     const element = await show(server.hass);
     await drain(element, gates);
-    await tick(element, LEVEL_KEY, true);
+    await save(element, "when");
     const asked = server.reads().length;
     await switchTo(element, server, "en");
     await switchTo(element, server, "en");
@@ -2427,7 +2402,7 @@ describe("a refused save reads nothing", () => {
 
 describe("the unit of temperature", () => {
   it("the unit written after a number is the plugin's: °F stays °F, no °C anywhere", async () => {
-    const raw = view(SIMPLE, { unit: "°F", alpha: 0.54 });
+    const raw = view({ unit: "°F", alpha: 0.54 });
     const element = await show(plugin({ read: () => raw }).hass);
     const text = drawn(element);
     expect(text).toContain("°F");
@@ -2436,7 +2411,7 @@ describe("the unit of temperature", () => {
   });
 
   it("what is typed is sent as typed, in the unit shown: no conversion, no 32 added", async () => {
-    const raw = view(SIMPLE, { unit: "°F", alpha: 0.54 });
+    const raw = view({ unit: "°F", alpha: 0.54 });
     const server = plugin({ read: () => raw });
     const element = await show(server.hass);
     await type(element, "alpha", "0,9");
@@ -2453,7 +2428,7 @@ describe("the unit of temperature", () => {
     const server = plugin({
       read: () => {
         reads += 1;
-        return reads === 1 ? view() : view(SIMPLE, { revision: "r2", unit: "°F", alpha: 0.54 });
+        return reads === 1 ? view() : view({ revision: "r2", unit: "°F", alpha: 0.54 });
       },
       save: () => {
         throw { code: "changed" };
@@ -2475,14 +2450,14 @@ describe.each(LANGUAGES)("both languages (%s)", (language) => {
     await type(element, "alpha", "abc");
     await save(element, "when");
     const text = drawn(element);
-    for (const key of ["advanced", "save", "undo", "not_a_number", "page_refused"]) expect(text, key).toContain(S(key, language));
+    for (const key of ["save", "undo", "not_a_number", "page_refused"]) expect(text, key).toContain(S(key, language));
     expect(text).not.toMatch(/dashboard\.settings\.|\{[a-z_]+\}/);
     const other: Language = language === "en" ? "pl" : "en";
     for (const key of ["save", "undo", "not_a_number"]) expect(text, key).not.toContain(S(key, other));
   });
 
   it("every sentence the page may say exists, with its placeholders put in", () => {
-    for (const key of ["advanced", "unauthorized", "unreadable", "retry", "save", "saving", "undo", "unsaved", "saved", "page_refused", "page_error", "save_failed", "reread_failed", "not_a_number", "ambiguous", "empty", "optional", "read_only", "empty_value", "on", "off", "changed", "bad_page", "lost", "hidden", "restore_title", "restore_text", "restore_confirm", "restore_cancel"]) {
+    for (const key of ["choose", "unauthorized", "unreadable", "retry", "save", "saving", "undo", "unsaved", "saved", "page_refused", "page_error", "save_failed", "reread_failed", "not_a_number", "ambiguous", "empty", "read_only", "empty_value", "on", "off", "changed", "bad_page", "lost"]) {
       const text = S(key, language);
       expect(text, key).not.toBe(`dashboard.settings.${key}`);
       expect(text.trim(), key).not.toBe("");
@@ -2507,20 +2482,20 @@ describe.each(LANGUAGES)("both languages (%s)", (language) => {
       language,
       read: () => {
         reads += 1;
-        return view(SIMPLE, { revision: `r${reads}` });
+        return view({ revision: `r${reads}` });
       },
       save: () => {
         throw { code: "changed" };
       },
     });
     const element = await show(server.hass);
-    await tick(element, RESTORE_KEY, true);
+    await tick(element, "ticked", true);
     await type(element, "alpha", "0,45");
-    // The tick stands on the page of the level; the refusal comes on the "when" page: every typed value is listed.
+    // The tick stands on another page; the refusal comes on the "when" page: every typed value is listed.
     await save(element, "when");
     expect(drawn(element)).toContain(S("changed", language));
     const items = [...root(element).querySelectorAll(".note li")].map((one) => one.textContent);
-    expect(items).toContain("General: Name of restore_defaults: " + S("on", language));
+    expect(items).toContain("General: Name of ticked: " + S("on", language));
     expect(items).toContain("When to heat: Name of alpha: 0,45");
   });
 });
@@ -2536,40 +2511,39 @@ describe("the page's source knows no setting of the plugin's", () => {
     .replace(/(^|[^:"'`])\/\/.*$/gm, "$1")
     .replace(/css`[\s\S]*?`/g, "");
 
-  /** The keys of the plugin's settings, read from the plugin's own definition. */
+  /** The keys of the plugin's settings: the fields of its parameters and those the form adds. */
   function keys(): string[] {
-    const options = readFileSync(join(ROOT, "custom_components/vtherm_zone_boiler_demand/options.py"), "utf8");
-    const found = [...options.matchAll(/OptionField\(\s*"([a-z][a-z0-9_]*)"/g)].map((one) => one[1] as string);
-    const params = existsSync(join(ROOT, "custom_components/vtherm_zone_boiler_demand/core/params.py"))
-      ? [...readFileSync(join(ROOT, "custom_components/vtherm_zone_boiler_demand/core/params.py"), "utf8").matchAll(/^    ([a-z][a-z0-9_]*): (?:float|bool|int)\b/gm)].map((one) => one[1] as string)
-      : [];
-    return [...new Set([...found, ...params, "alone"])];
+    const params = readFileSync(join(ROOT, "custom_components/vtherm_zone_boiler_demand/core/params.py"), "utf8");
+    const found = ["HouseParams", "ZoneSettings", "HeatParams"].flatMap((name) => {
+      const body = new RegExp(`^class ${name}\\b[\\s\\S]*?(?=^\\S)`, "m").exec(params)?.[0] ?? "";
+      return [...body.matchAll(/^    ([a-z][a-z0-9_]*): /gm)].map((one) => one[1] as string);
+    });
+    return [...new Set([...found, "own_k", "own_pct", "lasts_min", "limit_by", "overrun_by"])];
   }
 
   it("the keys are read (so the check below checks something)", () => {
-    expect(keys().length).toBeGreaterThan(15);
-    expect(keys()).toContain("call_on");
+    expect(keys().length).toBeGreaterThan(10);
+    expect(keys()).toEqual(expect.arrayContaining(["limit_k", "end_pct", "way", "may_call", "keep", "overrun_s"]));
   });
 
-  it("no key of a setting stands in the page's code, as a word, apart from the documented vocabulary", () => {
-    // the commands' own: the argument, the tick, and the zones page's field (it always sends `offered` for it)
-    const vocabulary = new Set(["level", "restore_defaults", "alone"]);
-    const found = keys().filter((key) => !vocabulary.has(key) && new RegExp(`(?<![A-Za-z0-9_])${key}(?![A-Za-z0-9_])`).test(code));
+  it("no key of a setting stands in the page's code", () => {
+    // A name with an underscore is looked for as a word; a plain word ("way", "keep", "own") only as a
+    // text or a property, since the page's own code may use the word.
+    const found = keys().filter((key) =>
+      key.includes("_")
+        ? new RegExp(`(?<![A-Za-z0-9_])${key}(?![A-Za-z0-9_])`).test(code)
+        : new RegExp(`["'\`]${key}["'\`]`).test(code),
+    );
     expect(found).toEqual([]);
   });
 
   it("the commands' vocabulary is the one the plugin's commands use", () => {
     const api = readFileSync(join(ROOT, "custom_components/vtherm_zone_boiler_demand/settings_api.py"), "utf8");
-    const options = readFileSync(join(ROOT, "custom_components/vtherm_zone_boiler_demand/options.py"), "utf8");
     const [domain, command] = COMMAND.split("/");
     expect(SAVE_COMMAND).toBe(`${domain}/${command}/save`);
     expect(api).toContain(`COMMAND: Final = f"{DOMAIN}/${command}"`);
     expect(api).toContain(`SAVE_COMMAND: Final = f"{DOMAIN}/${command}/save"`);
     expect(readFileSync(join(ROOT, "custom_components/vtherm_zone_boiler_demand/const.py"), "utf8")).toContain(`DOMAIN: Final = "${domain}"`);
-    expect(options).toMatch(new RegExp(`^LEVEL: Final = "${LEVEL_KEY}"`, "m"));
-    expect(options).toMatch(new RegExp(`^RESTORE: Final = "${RESTORE_KEY}"`, "m"));
-    expect(options).toContain(`LEVEL_SIMPLE: Final = "${SIMPLE}"`);
-    expect(options).toContain(`LEVEL_ADVANCED: Final = "${ADVANCED}"`);
     expect(api).toContain('CHANGED: Final = "changed"');
     expect(api).toContain('BAD_PAGE: Final = "bad_page"');
     expect(api).toContain(`_BASE: Final = "base"`);
@@ -2620,7 +2594,7 @@ describe("the browser test of the page", () => {
   it("the sentences it looks for are in both languages' files", async () => {
     const module = await loadE2e("settings.mjs");
     for (const language of LANGUAGES) {
-      for (const key of ["unauthorized", "advanced", "save", "undo", "changed", "saved"]) {
+      for (const key of ["unauthorized", "choose", "save", "undo", "changed", "saved"]) {
         expect(module.sentence(language, `dashboard.settings.${key}`), `${key} in ${language}`).toBe(S(key, language));
       }
       expect(module.sentence(language, "dashboard.not_running")).toBe(T(language)("dashboard.not_running"));
@@ -2628,26 +2602,24 @@ describe("the browser test of the page", () => {
     expect(() => module.sentence("en", "dashboard.settings.no_such_text")).toThrow();
   });
 
-  it("the sample answers are read by the page's own parsing, at both levels, in both languages", async () => {
+  it("the sample answers are read by the page's own parsing, in both languages", async () => {
     const { settingsView, newSettingsState } = await loadE2e("harness/settings-cases.js");
     for (const language of LANGUAGES) {
-      for (const level of [SIMPLE, ADVANCED]) {
-        const result = settingsOf(settingsView(newSettingsState(), level, language));
-        expect(result.level).toBe(level);
-        const kinds = new Set(result.pages.flatMap((one) => fieldsOf(one).map((item) => kindOf(item))));
-        expect([...kinds].sort(), `${level} ${language}`).toEqual(level === ADVANCED ? ["boolean", "choice", "multiple", "number"] : ["boolean", "choice", "number"]);
-        expect(result.pages.map((one) => one.id)).toEqual(level === ADVANCED ? ["sample_general", "sample_when", "sample_extra"] : ["sample_general", "sample_when"]);
-      }
+      const result = settingsOf(settingsView(newSettingsState(), language));
+      const all = result.pages.flatMap((one) => fieldsOf(one));
+      expect([...new Set(all.map((item) => kindOf(item)))].sort(), language).toEqual(["boolean", "choice", "number"]);
+      expect(result.pages.map((one) => one.id)).toEqual(["sample_general", "sample_when"]);
+      expect(all.some((item) => item.when.length > 0)).toBe(true);
+      expect(all.some((item) => kindOf(item) === "choice" && item.value === null)).toBe(true);
     }
   });
 
-  it("the sample plugin answers as the commands do: levels, revisions, refusals, the codes", async () => {
+  it("the sample plugin answers as the commands do: revisions, refusals, the codes", async () => {
     const { settingsCommand, newSettingsState, SETTINGS_COMMAND, SETTINGS_SAVE_COMMAND } = await loadE2e("harness/settings-cases.js");
     const state = newSettingsState();
     const ask = (message: Raw, caseName = "plain"): Promise<any> => settingsCommand(message, state, caseName, "en");
-    expect((await ask({ type: SETTINGS_COMMAND })).level).toBe(SIMPLE);
-    expect((await ask({ type: SETTINGS_COMMAND, level: ADVANCED })).pages).toHaveLength(3);
-    const whole = { type: SETTINGS_SAVE_COMMAND, revision: "rev-1", level: SIMPLE, page: "sample_when", values: { alpha: 0.45, beta: 5, gamma: null } };
+    expect((await ask({ type: SETTINGS_COMMAND })).pages).toHaveLength(2);
+    const whole = { type: SETTINGS_SAVE_COMMAND, revision: "rev-1", page: "sample_when", values: { alpha: 0.45, beta: 5 } };
     expect(await ask({ ...whole, values: { ...whole.values, alpha: 9 } })).toMatchObject({ saved: false, errors: { alpha: expect.any(String) } });
     expect(await ask({ ...whole, values: { ...whole.values, stray: 1 } })).toMatchObject({ saved: false, errors: { stray: expect.any(String) } });
     expect(await ask({ ...whole, page: "sample_extra" }).catch((error: unknown) => error)).toMatchObject({ code: "bad_page" });
@@ -2663,7 +2635,7 @@ describe("the browser test of the page", () => {
     expect(await ask({ ...whole, revision: "rev-2" }, "changed").catch((error: unknown) => error)).toMatchObject({ code: "changed" });
   });
 
-  it.each(LANGUAGES)("the page and the sample plugin together (%s): typed, refused, corrected, saved; the level; the codes", async (language) => {
+  it.each(LANGUAGES)("the page and the sample plugin together (%s): typed, refused, corrected, saved; a choice; the codes", async (language) => {
     const { settingsCommand, newSettingsState } = await loadE2e("harness/settings-cases.js");
     for (const caseName of ["plain", "unauthorized", "not_running", "changed"]) {
       const state = newSettingsState();
@@ -2696,10 +2668,10 @@ describe("the browser test of the page", () => {
       await type(element, "alpha", "0,45");
       await save(element, "sample_when");
       expect(drawn(element)).toContain(S("saved", language));
-      expect(messages.filter((one) => one.type === SAVE_COMMAND).at(-1)).toMatchObject({ revision: "rev-1", level: SIMPLE, page: "sample_when", values: { alpha: 0.45, beta: 5, gamma: null } });
-      await tick(element, LEVEL_KEY, true);
-      expect(hasCard(element, "sample_extra")).toBe(true);
-      expect(state.storedLevel).toBe(SIMPLE);
+      expect(messages.filter((one) => one.type === SAVE_COMMAND).at(-1)).toMatchObject({ revision: "rev-1", page: "sample_when", values: { alpha: 0.45, beta: 5 } });
+      expect(root(element).querySelector('[data-field="own"]')).toBeNull();
+      await choose(element, "choice", 1);
+      expect(root(element).querySelector('[data-field="own"]')).not.toBeNull();
     }
   });
 });
