@@ -182,7 +182,7 @@ describe("the texts of the dashboard module", () => {
   });
 
   it("every state and call the chart can show has words, and every kind has its legend text", () => {
-    for (const kind of ["none", "half", "half_uncounted", "full", "full_uncounted", "unknown", "nodata"]) {
+    for (const kind of ["none", "full", "full_uncounted", "unknown", "nodata"]) {
       expect(english[`dashboard.chart.state.${kind}`], kind).toBeTypeOf("string");
       expect(polish[`dashboard.chart.state.${kind}`], kind).toBeTypeOf("string");
     }
@@ -190,8 +190,12 @@ describe("the texts of the dashboard module", () => {
       expect(english[`dashboard.chart.call.${kind}`], kind).toBeTypeOf("string");
       expect(polish[`dashboard.chart.call.${kind}`], kind).toBeTypeOf("string");
     }
-    for (const kind of ["votes", "limit_on", "limit_off", "full", "half", "uncounted", "none", "nodata", "vt"]) {
+    for (const kind of ["votes", "limit_on", "full", "uncounted", "none", "nodata", "vt"]) {
       expect(english[`dashboard.chart.legend.${kind}`], kind).toBeTypeOf("string");
+    }
+    for (const gone of ["state.half", "state.half_uncounted", "legend.half", "legend.limit_off"]) {
+      expect(english[`dashboard.chart.${gone}`], gone).toBeUndefined();
+      expect(polish[`dashboard.chart.${gone}`], gone).toBeUndefined();
     }
   });
 
