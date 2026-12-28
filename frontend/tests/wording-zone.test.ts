@@ -65,7 +65,7 @@ const UNKNOWN_NOW: Words = { en: "Not known now", pl: "Teraz nie wiadomo" };
 const ROLE_UNKNOWN: Words = { en: "This page does not know how this zone counts", pl: "Ta strona nie wie, jak liczy się ta strefa" };
 const NOTE: Words = {
   en: "The plugin does not decide about the boiler now; see the Overview",
-  pl: "Wtyczka nie decyduje teraz o kotle; zobacz stronę Przegląd",
+  pl: "Wtyczka nie decyduje teraz o kotle; zobacz stronę Podgląd",
 };
 
 describe.each(LANGUAGES)("a card speaks by its role (%s)", (language) => {

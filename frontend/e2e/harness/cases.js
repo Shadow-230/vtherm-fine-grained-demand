@@ -352,8 +352,8 @@ export const TAB_EXPECTED = {
     pl: [...HEADINGS.pl, ...CHART.pl, "Living room", "Bedroom", "brakuje 1,8 °F", "brakuje 0,11 °F"],
   },
   tab_empty: {
-    en: [...HEADINGS.en, "The chart fills with time: nothing has been recorded yet.", "No heat needed", "No zone needs heat"],
-    pl: [...HEADINGS.pl, "Wykres wypełni się z czasem: nic jeszcze nie zapisano.", "Ciepło niepotrzebne", "Żadna strefa nie potrzebuje ciepła"],
+    en: [...HEADINGS.en, "The chart fills with time: nothing has been recorded yet.", "No heat needed", "No zone that can call needs heat"],
+    pl: [...HEADINGS.pl, "Wykres wypełni się z czasem: nic jeszcze nie zapisano.", "Ciepło niepotrzebne", "Żadna strefa, która może wołać, nie potrzebuje ciepła"],
   },
   tab_young: { en: [...HEADINGS.en, ...CHART.en, "All zones are off"], pl: [...HEADINGS.pl, ...CHART.pl, "Wszystkie strefy są wyłączone"] },
   tab_busy: {

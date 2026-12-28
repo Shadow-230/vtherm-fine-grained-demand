@@ -115,6 +115,8 @@ describe.each(LANGUAGES)("the house's head and its reason (%s)", (language) => {
   it.each([
     ["a zone that cannot be read", study()],
     ["a zone whose thermometer is silent", warm({ role: "unsure", state: null })],
+    ["a zone with no way of calling", warm({ role: "no_way", way: null, state: null })],
+    ["a zone set to per cent that gives none", warm({ role: "no_percent", way: "percent", state: null })],
   ])("nothing with %s: not called, only the zones that can be read do not ask", (_label, row) => {
     const card = house({ ...IDLE, zones: [warm({ id: "x" }), row] }, language);
     expect(card.head.text).toBe(say(HEAD["not_called"] as Words));
@@ -671,6 +673,7 @@ describe.each(LANGUAGES)("the zones of the house (%s)", (language) => {
       openingUnknown: ["A"],
       heldOpen: ["B"],
       silent: ["C"],
+      noWay: ["E"],
       noPercent: ["D"],
       notAlone: ["Bedroom"],
       unreadable: ["Study"],
@@ -686,10 +689,10 @@ describe.each(LANGUAGES)("the zones of the house (%s)", (language) => {
   });
 
   it("a counted zone stands in no list of its role, whatever the role", () => {
-    for (const role of ["closed", "opening_unknown", "held_open", "unsure", "no_percent", "unreadable"]) {
+    for (const role of ["closed", "opening_unknown", "held_open", "unsure", "no_way", "no_percent", "unreadable"]) {
       const lists = of({ zones: [warm({ role, part: 10 })] });
       expect(lists?.counted, role).toEqual(["Hall"]);
-      for (const name of ["closed", "openingUnknown", "heldOpen", "silent", "noPercent", "unreadable"] as const) {
+      for (const name of ["closed", "openingUnknown", "heldOpen", "silent", "noWay", "noPercent", "unreadable"] as const) {
         expect(lists?.[name], `${role} ${name}`).toEqual([]);
       }
     }

@@ -238,6 +238,7 @@ describe("what the panel says of each shared answer", () => {
       openingUnknown: ["Nursery"],
       heldOpen: ["Hallway"],
       silent: ["Study"],
+      noWay: ["Loft"],
       noPercent: ["Garden room"],
       notAlone: [],
       unreadable: ["Porch"],

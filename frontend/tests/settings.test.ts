@@ -273,6 +273,9 @@ describe("the conditions of a field (`when`)", () => {
     ["a pair with no field", [{ value: "x" }]],
     ["a pair whose field is a number", [{ field: 1, value: "x" }]],
     ["a pair with no value", [{ field: "alpha" }]],
+    ["a pair whose value is null", [{ field: "alpha", value: null }]],
+    ["a pair whose value is an object", [{ field: "alpha", value: { x: 1 } }]],
+    ["a pair whose value is a list", [{ field: "alpha", value: ["x"] }]],
     ["one good pair and one bad", [{ field: "alpha", value: "x" }, 5]],
   ])("%s: none, so the field is shown", (_name, when) => {
     expect(whenOf(when)).toEqual([]);
@@ -874,7 +877,7 @@ describe("what was typed", () => {
   });
 
   it("a typed value of another kind than the field now has is listed as lost, not forced", () => {
-    const typed: Typed[] = [{ page: "when", pageTitle: "When to heat", field: fieldOf(view(), "when", "alpha"), value: true }];
+    const typed: Typed[] = [{ page: "when", pageTitle: "When to heat", section: "", field: fieldOf(view(), "when", "alpha"), value: true }];
     const { drafts, lost } = carryOver(parsed(view()), typed, "en");
     expect(lost).toHaveLength(1);
     expect(drafts["when"]?.["alpha"]).toBe("0.3");
@@ -895,9 +898,13 @@ describe("what was typed", () => {
   });
 
   it("a line of the list names the page, the setting and the value, in the language", () => {
-    const item: Typed = { page: "when", pageTitle: "When to heat", field: fieldOf(view(), "when", "alpha"), value: "0,9" };
+    const item: Typed = { page: "when", pageTitle: "When to heat", section: "", field: fieldOf(view(), "when", "alpha"), value: "0,9" };
     expect(typedLine(item, translator("en"))).toBe("When to heat: Name of alpha: 0,9");
     expect(typedLine(item, translator("pl"))).toBe("When to heat: Name of alpha: 0,9");
+    // the section tells apart fields of one name
+    for (const language of ["en", "pl"] as const) {
+      expect(typedLine({ ...item, section: "Cold zone" }, translator(language))).toBe("When to heat: Cold zone: Name of alpha: 0,9");
+    }
   });
 });
 
@@ -1490,6 +1497,17 @@ describe("saving", () => {
     expect(drawn(element)).not.toContain(S("saved"));
   });
 
+  it("an error at a field that is hidden now goes on top of the card, where it can be seen", async () => {
+    const server = plugin({ read: () => zonesView(), save: () => ({ saved: false, errors: { "one.own_a": "The limit cannot be used." } }) });
+    const element = await show(server.hass);
+    await tick(element, "one.may", false);
+    await save(element, "zones");
+    const zones = card(element, "zones");
+    expect(zones.querySelector('[data-field="one.own_a"]')).toBeNull();
+    const top = [...zones.querySelectorAll(":scope > p.error")].map((one) => one.textContent?.trim());
+    expect(top).toEqual([S("page_refused"), "The limit cannot be used."]);
+  });
+
   it("refused with an error text that is empty or no text: a sentence of the page's own", async () => {
     const server = plugin({ save: () => ({ saved: false, errors: { alpha: "", beta: 5, base: null } }) });
     const element = await show(server.hass);
@@ -1574,7 +1592,7 @@ describe("a save that does not go through", () => {
     expect(text).toContain(S("changed"));
     expect(text).not.toContain(S("saved"));
     const items = [...root(element).querySelectorAll(".note.warning li")].map((one) => one.textContent?.trim());
-    expect(items).toEqual(["When to heat: Name of alpha: 0,45", "Extra: Name of flag: off"]);
+    expect(items).toEqual(["When to heat: Cold zone: Name of alpha: 0,45", "Extra: Name of flag: off"]);
     // What is stored now is what is drawn; nothing typed over it; nothing left to lose.
     expect(input(element, "alpha").value).toBe("0.9");
     expect(input(element, "beta").value).toBe("6");
@@ -2005,8 +2023,8 @@ describe("texts that are markup", () => {
     expect(reads).toBe(2);
     expectOnlyText(element, "in the list");
     const items = [...root(element).querySelectorAll(".note li")].map((one) => one.textContent);
-    expect(items[0]).toBe(`Title ${MARKUP}: Name ${MARKUP}: 2`);
-    expect(items[1]).toBe(`Title ${MARKUP}: Zones ${MARKUP}: Plain`);
+    expect(items[0]).toBe(`Title ${MARKUP}: Section ${MARKUP}: Name ${MARKUP}: 2`);
+    expect(items[1]).toBe(`Title ${MARKUP}: Section ${MARKUP}: Zones ${MARKUP}: Plain`);
   });
 
   it("a setting the page cannot draw is shown as text and never sent", async () => {
@@ -2240,7 +2258,7 @@ describe("a change of the unit between two reads", () => {
     await speak(element, server, "en-GB");
     expect(drawn(element)).toContain("\u00b0F");
     expect(input(element, "alpha").value).toBe("0.54");
-    expect(drawn(element)).toContain("When to heat: Name of alpha: 0,4");
+    expect(drawn(element)).toContain("When to heat: Cold zone: Name of alpha: 0,4");
     // what is not a temperature goes on as typed, and is not listed as lost
     expect(input(element, "beta").value).toBe("12");
     expect(drawn(element)).not.toContain("Name of beta: 12");
@@ -2269,7 +2287,7 @@ describe("a change of the unit between two reads", () => {
     state.unit = "\u00b0C";
     await speak(element, server, "en-GB");
     expect(input(element, "alpha").value).toBe("0.3");
-    expect(drawn(element)).toContain("When to heat: Name of alpha: 0,9");
+    expect(drawn(element)).toContain("When to heat: Cold zone: Name of alpha: 0,9");
   });
 
   it("the same unit: what was typed is carried, as before", async () => {
@@ -2440,7 +2458,7 @@ describe("the unit of temperature", () => {
     expect(input(element, "alpha").value).toBe("0.54");
     expect(drawn(element)).toContain("°F");
     expect(drawn(element)).not.toContain("°C");
-    expect([...root(element).querySelectorAll(".note li")].map((one) => one.textContent)).toEqual(["When to heat: Name of alpha: 0,4"]);
+    expect([...root(element).querySelectorAll(".note li")].map((one) => one.textContent)).toEqual(["When to heat: Cold zone: Name of alpha: 0,4"]);
   });
 });
 
@@ -2496,7 +2514,7 @@ describe.each(LANGUAGES)("both languages (%s)", (language) => {
     expect(drawn(element)).toContain(S("changed", language));
     const items = [...root(element).querySelectorAll(".note li")].map((one) => one.textContent);
     expect(items).toContain("General: Name of ticked: " + S("on", language));
-    expect(items).toContain("When to heat: Name of alpha: 0,45");
+    expect(items).toContain("When to heat: Cold zone: Name of alpha: 0,45");
   });
 });
 
