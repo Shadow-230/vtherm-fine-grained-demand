@@ -229,9 +229,9 @@ Za zimno o 0,1 °C, średnio i najzimniejsza; starty; gaz. Seria: `2026-12-28-tw
 |---|---|---|
 | Trzymanie wezwania, gdy potrzeba przechodzi ze strefy na strefę | nic przy cyklu przekaźników 30 minut (72,5 startu zamiast 73,9); pomogło tylko przy 10 do 15 minut, a takiego cyklu lepiej unikać | `2026-12-25-p8-sim` |
 | Trzymanie wezwania w każdej przerwie przekaźnika | kocioł był wzywany przy zamkniętych zaworach nawet przez 324 minuty na dobę | `2026-12-25-p8-sim` |
-| Trzymanie głosu przekaźnika w dłuższych przerwach, cykl 5 minut | 53 starty zamiast 33 i wcale nie cieplej | `2026-12-27-relay-hold` |
+| Trzymanie głosu przekaźnika w dłuższych przerwach, cykl 5 minut (wcześniejsza beta) | 53 starty zamiast 33 i wcale nie cieplej | `2026-12-27-relay-hold` |
 | Najmniejsza liczba otwartych grzejników przed startem | bez zysku | `2026-12-27-combos` |
-| Koniec wezwania, gdy otwarta jest mniej niż jedna cała strefa | podłogówka za zimna o 10,5 punktu dłużej | `2026-12-27-combos` |
+| Koniec wezwania, gdy otwarta jest mniej niż jedna cała strefa (wcześniejsza beta) | podłogówka za zimna o 10,5 punktu dłużej | `2026-12-27-combos` |
 | Późniejsze wezwanie dla strefy, która jest zimna sama (0,3 °C, 15 minut) | około jednego startu na dobę mniej, gazu tyle samo, zimniej | `2026-12-27-combos` |
 | Zbieranie próśb przez pewien czas przed startem | od 2 do 4 startów na dobę mniej, wcale nie cieplej | `2026-12-28-above-setpoint` |
 | Niższy koniec dla sumy próśb | **przypadek:** dwa ziarna dały 1,3 i 1,2 punktu mniej zimna, nowe 0,7 więcej | `2026-12-28-above-setpoint` |

@@ -110,6 +110,13 @@ Może istnieć tylko jeden wpis wtyczki: obsługuje cały dom. Po ponownym uruch
 [szybki start](#3-szybki-start). **Gdy wybierzesz „Utwórz”, wtyczka od razu zacznie decydować o
 kotle**, więc najpierw sprawdź progi VT: to one są rezerwą.
 
+**Aktualizacja z wcześniejszej bety.** Ustawienia zaczynają od wartości domyślnych, poza minutami,
+przez które woda jeszcze grzeje, i encją pompy kotła. **Zaraz po aktualizacji żadna strefa nie ma
+mechanizmu, więc kocioł nie jest wzywany, a progi VT nie przejmują decyzji. Od razu otwórz „Strefy”
+i wybierz mechanizm dla każdej strefy.** Każda strefa znów może wołać sama; tam, gdzie przełącznik
+był wyłączony, ustaw to od nowa. Przełączników już nie ma: te z wcześniejszej bety zostają jako
+„niedostępne”. Usuń je ręcznie i wyjmij ze swoich automatyzacji.
+
 <a id="from-the-first-beta"></a>
 
 ### 2.1 Przejście z pierwszej bety
@@ -136,10 +143,6 @@ Potem zmień to, co korzystało ze starej wtyczki:
   ([9.1](#91-brak-ciepła-z-kotła-i-smartpi)).
 - **Karty i kafelki:** odśwież stronę w przeglądarce i dodaj je od nowa. Typy
   `custom:vtherm-fine-grained-demand-…` już nie działają.
-
-**Aktualizacja z wcześniejszej bety.** Ustawienia zaczynają od wartości domyślnych, poza minutami,
-przez które woda jeszcze grzeje, i encją pompy kotła. Przełączników już nie ma: te z wcześniejszej
-bety zostają jako „niedostępne”. Usuń je ręcznie i wyjmij ze swoich automatyzacji.
 
 <a id="quick-start"></a>
 
@@ -183,8 +186,8 @@ przełącza kocioł; wtyczka nigdy tego nie robi. Żeby ją zatrzymać, wyłącz
 
 Co zostaje po stronie innych:
 
-- **Okna** należą do VT. Wykrywanie otwartego okna w VT wyłącza strefę; wtyczka to odczytuje i
-  liczy strefę jako pominiętą.
+- **Okna** należą do VT. Gdy wykrywanie okna w VT wyłącza strefę, wtyczka liczy ją jako pominiętą.
+  Gdy VT tylko obniża nastawę, strefa nadal bierze udział.
 - **Czasy kotła** (minimalny czas pracy, odpoczynek, opóźnienie przed zatrzymaniem) należą do
   kotła albo do tego, co nim steruje. Wtyczka żadnych nie ma.
 - **Ciepło między strefami** to praca regulatorów samych stref (TPI i SmartPI z VT i tym
@@ -269,10 +272,10 @@ nastawy, prośba poniżej 5 % albo zawór zamknięty przez ich regulator.
   podtrzymują pracy kotła przez ich przerwy.
 - Gdy wszystkie te zawory są zamknięte, kocioł staje od razu.
 
-**Przerwa przekaźnika.** Gdy przekaźnik ma przerwę, kocioł grzeje dalej, jeśli przerwa jest krótsza
-niż **Opóźnienie załączenia** albo jeśli otwarty jest zawór w innym pokoju, nawet w ciepłym; to
-drugie działa tylko między pokojami, które mogą wołać kocioł same. W innym razie staje; gdy
-przekaźnik znów się włączy i minie opóźnienie, grzeje dalej bez ponownego zbierania 100 %.
+**Przerwa przekaźnika.** Gdy przekaźnik, który był włączony dość długo, ma przerwę, kocioł grzeje
+dalej, jeśli przerwa jest krótsza niż **Opóźnienie załączenia** albo otwarty jest zawór, który może
+podtrzymać pracę (wyżej). W innym razie staje; gdy przekaźnik znów się włączy i minie opóźnienie,
+grzeje dalej bez ponownego zbierania 100 %.
 
 **Jest 100 %, a kocioł nie grzeje?** Sprawdź zawór, „Jak długo brak musi trwać” i „Opóźnienie
 załączenia” w VT. Atrybut „Dlaczego” wezwania do grzania mówi, czego brakuje.
@@ -711,7 +714,8 @@ Thermostat mówi grzać, wtyczka nie”, „Wtyczka mówi grzać, reguła Versat
 **Dwa liczniki minut.**
 
 - „Czas, gdy reguła Versatile Thermostat mówiła grzać, a wtyczka nie”: minuty, przez które progi
-  VT mówiły grzać, a wtyczka nie. To oszczędność, jaką wtyczka przynosi.
+  VT mówiły grzać, a wtyczka nie. To minuty, a nie zaoszczędzony gaz: część z nich to ciepło, które
+  przychodzi później, w trochę chłodniejszym pokoju.
 - „Czas, gdy wtyczka mówiła grzać, a reguła Versatile Thermostat nie”: minuty, przez które wtyczka
   mówiła grzać, a progi VT nie. To ciepło, na które strefa musiałaby inaczej czekać.
 
@@ -725,7 +729,7 @@ czytać:
 - Strefa, która nie może sama wołać kotła, powoduje wzrost pierwszego licznika tam, gdzie progi VT
   nadal ją liczą.
 - Restart Home Assistanta albo wtyczki zachowuje sumy. Awaria albo zanik prądu może skasować
-  ostatnie 10 minut. Opóźnienie aktywacji VT nie jest liczone.
+  ostatnie 10 minut. Opóźnienie załączenia w VT nie jest liczone.
 
 **Jeden czujnik prośby na strefę** (`sensor.zone_boiler_demand_prosba_strefy_salon`), o nazwie
 „Prośba strefy Salon”. Jego stan to „Nie potrzebuje ciepła”, „Potrzebuje ciepła” albo „Pominięta
@@ -847,10 +851,11 @@ pyta wtyczkę, jego progi i liczone strefy.
 Im więcej stref, tym prędzej uruchomią kocioł razem: w domu z dziesięcioma strefami mogą wystarczyć
 dwa pokoje, którym brakuje po jednym kroku termometru.
 
-**Start i koniec same się nie zejdą.** Przy końcu 0 °C strefa woła od 0,1 °C, a według procentów od 2
-punktów powyżej końca. Pokazywana jest obowiązująca liczba. Według procentów próg mniej niż 2 punkty powyżej końca działa od 2 punktów powyżej niego. Odrzucany
-jest tylko próg według procentów, który nie jest wyższy niż koniec: koniec na stronie „Dom” musi być
-niższy niż próg domu i każda wartość wpisana dla strefy, a wartość strefy wyższa niż koniec.
+**Start i koniec są zawsze rozdzielone.** Przy końcu 0 °C strefa woła od 0,1 °C, a według procentów
+od 2 punktów powyżej końca. Pokazywana jest obowiązująca liczba. Według procentów próg mniej niż 2
+punkty powyżej końca działa od 2 punktów powyżej niego. Odrzucany jest tylko próg według procentów,
+który nie jest wyższy niż koniec: koniec na stronie „Dom” musi być niższy niż próg domu i niż każda
+wartość wpisana dla strefy.
 
 „Jak długo brak musi trwać” nie pasuje do termostatu bez procentów, który sam się włącza i wyłącza:
 każda jego przerwa trwająca 2 minuty lub dłużej zaczyna czas od nowa.
@@ -867,7 +872,7 @@ mechanizmu stoi na początku. Wybierz strefę, by ją ustawić.
 | „Własny próg” | „automatyczny, z mocy strefy” albo „podana wartość”: własne 100 % strefy | Wyższy próg: woła później i mniej dokłada do innych stref. Wartość od 0 do 2 °C albo od 1 do 100 % |
 | „Dogrzewanie, gdy inne strefy już skończyły” | Tylko gdy strefa nie może wołać sama | „gdy nadal zimno”: kocioł grzeje dalej, dopóki strefie brakuje tyle, ile wynosi jej próg, albo więcej; przy grzejniku za słabym na mróz kocioł pracuje wtedy cały dzień. „nigdy”: strefa czeka, aż inne strefy znów uruchomią kocioł, a jej otwarty zawór nie podtrzymuje pracy |
 
-„Dogrzewanie, gdy inne strefy już skończyły” ma znaczenie tylko, gdy inne strefy skończyły. Zawory
+Dopóki grzeją się inne strefy, taka strefa grzeje się razem z nimi. Zawory
 innych pokoi nie podtrzymują pracy kotła przez przerwy strefy, która nie może wołać sama.
 
 ### 12.3 Który mechanizm dla której strefy
@@ -955,8 +960,8 @@ automation:
           temperature: 16
 ```
 
-Przy niższej nastawie strefa nie woła kotła i jest nadal chroniona przed mrozem: zawoła znów, gdy
-zrobi się za zimno jak na 16 °C.
+Przy niższej nastawie strefa woła rzadziej. Zawoła znów, gdy zabraknie jej ciepła jak na 16 °C, ale
+tylko jeśli może wołać sama, a jej prośba albo brak sięgnie progu.
 
 ### 13.2 Karta z tym, co wtyczka zmieniła
 
@@ -986,7 +991,7 @@ entities:
   i uruchom ponownie Home Assistant: wtyczka od razu zacznie decydować. Jeśli masz
   wystarczająco nowy, odrzucił on wtyczkę: zajrzyj do dziennika. „W Versatile Thermostat decyduje inna wtyczka”:
   zostaw jedną z nich.
-- **Wezwanie mówi „Grzać”, a kocioł stoi.** VT wysyła polecenie po swoim opóźnieniu aktywacji. Potem
+- **Wezwanie mówi „Grzać”, a kocioł stoi.** VT wysyła polecenie po swoim opóźnieniu załączenia. Potem
   zajrzyj do dziennika VT, do polecenia i do podtrzymania
   ([5](#5-połączenie-z-versatile-thermostat)).
 - **Zimna strefa nie uruchamia kotła.** Powód podaje jej czujnik „Prośba strefy …”: „Mechanizm”,
@@ -1046,7 +1051,7 @@ która utrzymuje wtyczkę, dopasować je do diagnostyki samego VT.
 - „Brak ciepła z kotła” idzie za ostatnim poleceniem VT, nie za kotłem. Nie widzi kotła zablokowanego przez
   awarię, kotła, który nie słucha, ani kotła, który grzeje wodę użytkową. Polecenie, którego VT nie zdołał
   wysłać, wychodzi na jaw dopiero przy następnym pytaniu VT, około dwóch minut później, a przy starcie
-  jeszcze po opóźnieniu aktywacji VT.
+  jeszcze po opóźnieniu załączenia w VT.
 - To jeden czujnik na cały dom: nie widzi strefy, której własny zawór jest zamknięty.
 - Jego liczenie może zacząć się od nowa po restarcie, przeładowaniu wtyczki albo zapisie konfiguracji
   centralnej VT.

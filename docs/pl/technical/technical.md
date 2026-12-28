@@ -116,8 +116,8 @@ przekaźnik zgłoszono jako otwarty i od jak dawna oraz czy przekaźnik ma fazę
 przetrzymać. Strefa bez świeżej temperatury jest niepewna: nie ma udziału ani miejsca w wezwaniu.
 
 **Decyzja domu.** `decide` daje każdej strefie wartość według jej mechanizmu (brak temperatury albo
-prośba), dzieli ją przez własny próg strefy i dodaje udziały stref, które się liczą. Mechanizm to jedna
-mała tabela w `house.py`. Suma równa 1 rozpoczyna wezwanie, cofane, dopóki kocioł nie pracował; potem
+prośba), dzieli ją przez własny próg strefy i dodaje udziały stref, które się liczą. Mechanizm decyduje tylko o tym, co odczytuje się ze
+strefy, i o jej końcu (`house.py`). Suma równa 1 rozpoczyna wezwanie, cofane, dopóki kocioł nie pracował; potem
 wezwanie trwa, aż strefy, które je podtrzymują, mają dość. „Grzać” pada w jednym miejscu, tylko gdy
 woda ma którędy płynąć. Każda decyzja nazywa udział każdej strefy (`ZoneShare`), a teksty na ekranie
 powstają tylko z tych kodów.

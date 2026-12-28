@@ -79,16 +79,20 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
   100 %. At 100 % the boiler starts, for one zone or for several together.
 - **Two ways of calling,** chosen for each zone: **by temperature** (how far it is below its
   setpoint) or **by per cent** (how much heat its regulator asks for in Versatile Thermostat).
+  Nothing is chosen beforehand: until you choose, a zone does not call the boiler, and a repair
+  names it.
 - **Power counts by itself.** A stronger zone calls sooner.
 - **Heats until the zones have had enough.** Once the boiler runs, it heats until the zones in the
   call have had enough: 0.1 °C above the setpoint, a request under 5 %, or a valve that their
   regulator has shut.
-- **Heat only with an open valve,** so the boiler never starts into a house where every valve is
-  shut. VT's **Activation delay** gives the valves their time to open.
+- **Heat only with an open valve:** the plugin does not call the boiler while VT reports every valve
+  shut. Set VT's **Activation delay** to the time the valves need to open.
 - **Not every zone has to start the boiler:** a setting for each zone. One that may not call the boiler
   alone gets no heat when only it is cold, not even in frost.
-- **No flicker.** A call is taken back only before the boiler has run, and a zone ends a little past
-  where it began.
+- **A call does not end at its own start.** It is taken back only before the boiler has run, and a
+  zone ends a little past where it began. A relay with a short cycle may make the boiler stop and
+  start in every cycle: see [relays in the
+  guide](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold).
 - **Says why, in words.** The heat call gives the reason for its answer and names the zones that count,
   that are closed and that cannot be read. Each zone has a sensor of its own: what it needs, its part
   and what holds it back.

@@ -115,8 +115,8 @@ the OFF phase it can bridge. A zone without a fresh temperature is unsure: it ha
 in a call.
 
 **The house's decision.** `decide` gives each zone a value by its way (the shortage of temperature, or
-the request), divides it by the zone's own limit and adds the parts of the zones that count. The way is
-one small table in `house.py`. A sum of 1 starts a call, taken back while the boiler has not run; then
+the request), divides it by the zone's own limit and adds the parts of the zones that count. The way only decides what is read of a zone and its
+end (`house.py`). A sum of 1 starts a call, taken back while the boiler has not run; then
 the call goes on until the zones that hold it are done. "Heat" is given in one place, only while the
 water has a way. Every decision names each zone's part in it (`ZoneShare`), and the texts on the screen
 are made from those codes only.

@@ -109,6 +109,13 @@ Only one entry of the plugin can exist: it serves the whole house. After the res
 [quick start](#3-quick-start). **When you choose "Create", the plugin decides about the boiler at
 once**, so check VT's thresholds first: they are the fall-back.
 
+**Updating from an earlier beta.** The settings start from the defaults, except the minutes the
+water still heats and the boiler pump's entity. **Right after the update no zone has a way of
+calling, so the boiler is not called and VT's thresholds do not take over. Open "Zones" at once and
+choose the way for every zone.** Every zone may call alone again; set that anew where a switch was
+off. There are no switches any more: those of the earlier beta stay "unavailable". Delete them by
+hand and take them out of your automations.
+
 <a id="from-the-first-beta"></a>
 
 ### 2.1 Coming from the first beta
@@ -134,10 +141,6 @@ Then change what used the old plugin:
   ([9.1](#91-heat-unavailable-and-smartpi)).
 - **Cards and tiles:** refresh the page in the browser, then add them again. The types
   `custom:vtherm-fine-grained-demand-…` no longer work.
-
-**Updating from an earlier beta.** The settings start from the defaults, except the minutes the
-water still heats and the boiler pump's entity. There are no switches any more: those of the earlier
-beta stay "unavailable". Delete them by hand and take them out of your automations.
 
 <a id="quick-start"></a>
 
@@ -182,8 +185,8 @@ switches the boiler; the plugin never does. To stop the plugin, disable it or re
 
 What stays with others:
 
-- **Windows** are VT's. VT's window detection turns a zone off; the plugin reads that and counts
-  the zone as skipped.
+- **Windows** are VT's. Where VT's window detection turns a zone off, the plugin counts it as
+  skipped. Where VT only lowers the setpoint, the zone stays in use.
 - **Boiler timers** (minimum burn time, rest time, delay before stopping) belong to the
   boiler or to what controls it. The plugin has none.
 - **Heat between zones** is the zones' own regulators' work (VT's TPI, SmartPI, and so on). The
@@ -267,10 +270,10 @@ above the setpoint, a request under 5 %, or a valve that their regulator has shu
   boiler burning through their pauses.
 - With all these valves shut it stops at once.
 
-**A relay's pause.** When a relay takes its pause, the boiler burns on if the pause is shorter than
-the **Activation delay** or if a valve in another room is open, even in a warm one; the second holds
-only between rooms that may call the boiler alone. Otherwise it stands still; when the relay is on
-again and the delay is over, it goes on without a new 100 %.
+**A relay's pause.** When a relay that has been on long enough takes its pause, the boiler burns on
+if the pause is shorter than the **Activation delay**, or if a valve that may carry the burn (above)
+is open. Otherwise it stands still; when the relay is on again and the delay is over, it goes on
+without a new 100 %.
 
 **100 % and no heat?** Look at the valve, at "How long the need must last" and at VT's Activation
 delay. The heat call's "Why" says what is missing.
@@ -691,7 +694,8 @@ attribute "Since" says since when.
 **The two minute counters.**
 
 - "VT's rule said heat, the plugin did not": the minutes VT's thresholds said heat while the
-  plugin did not. This is the saving the plugin brings.
+  plugin did not. These are minutes, not gas saved: part of them is heat that comes
+  later, in a slightly cooler room.
 - "The plugin said heat, VT's rule did not": the minutes the plugin said heat while VT's
   thresholds did not. This is the heat a zone would otherwise have waited for.
 
@@ -701,9 +705,7 @@ since". How to read them:
 - VT acts at its zones' cycle ends. A few minutes at each change
   are therefore timing, not a wrong decision. Read the minutes together with the number of times:
   many short spells with few minutes each are timing; few long spells are real differences.
-  count it.
 - A zone that may not call the boiler alone makes the first counter grow where VT's thresholds still
-  count it.
   count it.
 - A restart of Home Assistant or of the plugin keeps the totals. A crash or a power cut may lose
   the last 10 minutes of them. VT's activation delay is not counted.
@@ -852,7 +854,7 @@ of calling stands first. Choose one to set it.
 | "Own limit" | "automatic, from the zone's power", or "a value": the zone's own 100 % | A higher limit: it calls later and adds less to the other zones. A value from 0 to 2 °C or from 1 to 100 % |
 | "Heating on when the other zones are done" | Only where the zone may not call alone | "while it is still cold": the boiler heats on while the zone is too cold by its own limit or more; with a radiator too weak for the frost the boiler then runs all day. "never": the zone waits until other zones start the boiler again, and its open valve then does not carry the burn |
 
-"Heating on when the other zones are done" matters only once the other zones are done. Other rooms'
+While other zones are heated, such a zone is heated with them. Other rooms'
 valves do not keep the boiler burning through the pauses of a zone that may not call alone.
 
 ### 12.3 Which way for which zone
@@ -939,8 +941,8 @@ automation:
           temperature: 16
 ```
 
-At the lower setpoint the zone does not call the boiler, and it stays safe from frost: it calls again
-once it is too cold for 16 °C.
+At the lower setpoint the zone calls less. It calls again once it needs heat for 16 °C, but only if
+it may call alone and its request or shortage reaches its limit.
 
 ### 13.2 A card with what the plugin changed
 

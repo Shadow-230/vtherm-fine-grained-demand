@@ -8,10 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **After the update choose the way of calling of every zone under "Zones".** Until you do, the
+  boiler is not called, VT's thresholds do not take over, and the house may get cold.
 - **When the boiler starts:** every zone that needs heat and has its valve open gives a part of
   100 %. At 100 % the boiler starts, for one zone or for several together. With the usual limits a
   zone of middle power starts it by itself when it is 0.1 °C too cold, or when it asks for 15 %.
-  Before: votes, waiting times and a request of 95 %. Nothing to do; the guide, section
+  Before: votes, waiting times and a request of 95 %. The guide, section
   [4.1](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#41-when-the-plugin-calls-the-boiler), explains it.
 - **When it stops:** once the boiler runs, it heats until the zones in the call have had enough:
   0.1 °C above the setpoint, a request under 5 %, or a valve that their regulator has shut. Before:
@@ -28,7 +30,8 @@ All notable changes to this project are documented here. The format follows
 - **Relays:** give every thermostat on a relay that calls the boiler a cycle of 30 minutes, radiators
   too. With a shorter one a zone may never start the boiler.
 - **The switches of the zones are gone:** "May call the boiler alone" is now a setting of the zone.
-  Change the automations that used the switches, and delete those left "unavailable" by hand.
+  Change the automations that used the switches, and delete those left "unavailable" by hand. After
+  the update every zone may call alone; turn that off again where a switch was off.
 - **New settings, "Home" and "Zones":** of the earlier ones only the boiler pump's entity and the
   minutes the water still heats stay. Open the options after the update. See the guide, section
   [12](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#options-and-risks).

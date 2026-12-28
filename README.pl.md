@@ -79,16 +79,20 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
 - **Decyduje strefa po strefie.** Każda strefa, która potrzebuje ciepła i ma otwarty zawór, daje część
   ze 100 %. Przy 100 % kocioł rusza, dla jednej strefy albo dla kilku razem.
 - **Dwa mechanizmy,** wybierane dla każdej strefy: **temperatury** (ile brakuje do nastawy) albo
-  **procentów** (o ile ciepła prosi jej regulator w Versatile Thermostat).
+  **procentów** (o ile ciepła prosi jej regulator w Versatile Thermostat). Nic nie jest wybrane z
+  góry: dopóki nie wybierzesz, strefa nie woła kotła, a mówi o tym naprawa.
 - **Moc liczy się sama.** Mocniejsza strefa woła wcześniej.
 - **Grzeje, aż strefy mają dość.** Gdy kocioł ruszy, grzeje, aż strefy w wezwaniu mają dość: 0,1 °C
   powyżej nastawy, prośba poniżej 5 % albo zawór zamknięty przez ich regulator.
-- **Grzać tylko przy otwartym zaworze,** więc kocioł nigdy nie rusza w domu, w którym wszystkie zawory
-  są zamknięte. Czas na otwarcie daje zaworom **Opóźnienie załączenia** z VT.
+- **Grzać tylko przy otwartym zaworze:** wtyczka nie wzywa kotła, gdy VT zgłasza wszystkie zawory
+  jako zamknięte. **Opóźnienie załączenia** w VT ustaw na czas, którego zawory potrzebują na
+  otwarcie.
 - **Nie każda strefa musi uruchamiać kocioł:** to ustawienie każdej strefy. Strefa, która nie może wołać
   kotła sama, nie dostanie ciepła, gdy zimno jest tylko w niej, nawet w mróz.
-- **Bez migotania.** Wezwanie cofa się tylko wtedy, gdy kocioł jeszcze nie pracował, a strefa kończy
-  trochę dalej, niż zaczęła.
+- **Wezwanie nie kończy się tam, gdzie się zaczęło.** Cofa się tylko, gdy kocioł jeszcze nie
+  pracował, a strefa kończy trochę dalej, niż zaczęła. Przekaźnik z krótkim cyklem może sprawić, że
+  kocioł będzie stawał i ruszał w każdym cyklu: zobacz [przekaźniki w
+  przewodniku](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia).
 - **Mówi dlaczego, słowami.** Wezwanie do grzania podaje powód odpowiedzi i wymienia strefy, które się
   liczą, które są zamknięte i których nie da się odczytać. Każda strefa ma własny czujnik: czego
   potrzebuje, jaki ma udział i co ją wstrzymuje.

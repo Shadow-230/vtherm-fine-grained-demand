@@ -226,9 +226,9 @@ Too cold by 0.1 °C, mean and coldest; starts; gas. Series: `2026-12-28-two-ways
 |---|---|---|
 | Keeping the call while the need passes from zone to zone | nothing with a 30-minute relay cycle (72.5 starts instead of 73.9); it helped only at 10 to 15 minutes, a cycle better avoided | `2026-12-25-p8-sim` |
 | Keeping the call through every break of a relay | the boiler was called with its valves shut for up to 324 minutes a day | `2026-12-25-p8-sim` |
-| Keeping a relay's vote through longer breaks, 5-minute cycle | 53 starts instead of 33 and no warmer | `2026-12-27-relay-hold` |
+| Keeping a relay's vote through longer breaks, 5-minute cycle (earlier beta) | 53 starts instead of 33 and no warmer | `2026-12-27-relay-hold` |
 | A minimum of open radiators before a start | no gain | `2026-12-27-combos` |
-| Ending the call when less than one whole zone is open | floors too cold for 10.5 points more | `2026-12-27-combos` |
+| Ending the call when less than one whole zone is open (earlier beta) | floors too cold for 10.5 points more | `2026-12-27-combos` |
 | A later call for a zone that is cold alone (0.3 °C, 15 minutes) | about one start a day fewer, no gas saved, colder | `2026-12-27-combos` |
 | Collecting the requests over time before a start | 2 to 4 starts a day fewer, no warmer | `2026-12-28-above-setpoint` |
 | A lower end for the sum of requests | **chance:** two seeds gave 1.3 and 1.2 points less cold, a new one 0.7 more | `2026-12-28-above-setpoint` |

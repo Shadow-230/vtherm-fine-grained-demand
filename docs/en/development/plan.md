@@ -11,7 +11,7 @@ Status: current.
 
 | Code | What | State | Waits for | Plan |
 |---|---|---|---|---|
-| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2 and 13.1.0. Not checked, and not planned for the first beta: a long run, control with SmartPI, a request that ends at exactly 30 %, Versatile Thermostat refusing the plugin. The second beta, under the new name, has not been installed there yet, and the new rule is not checked there yet | the measurement of the regulator's request from 95 %, until 2026-12-30 | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
+| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2 and 13.1.0. Not checked, and not planned for the first beta: a long run, control with SmartPI, a request that ends at exactly 30 %, Versatile Thermostat refusing the plugin. The second beta, under the new name, has not been installed there yet, and the new rule is not checked there yet | the new rule's checks on a test Home Assistant | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
 | DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as it will be released | P6 | — |
 
 ## To do
