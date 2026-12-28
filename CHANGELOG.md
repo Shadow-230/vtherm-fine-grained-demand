@@ -40,8 +40,9 @@ All notable changes to this project are documented here. The format follows
 
 - **For AI assistants:** four tools that only read the plugin's answer, zones, history and settings,
   also through Home Assistant's MCP server. Before: none. They are off until you expose one of the
-  plugin's entities; a zone is named only where its thermostat is exposed, and what a tool answers
-  goes to the AI provider you chose. See the guide, section
+  plugin's entities (if you already did, they are on after the update); a zone is named only where
+  its thermostat is exposed, and what a tool answers goes to the AI provider you chose. See the guide,
+  section
   [4.7](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#47-ai-assistants-mcp).
 
 ### Diagnostics

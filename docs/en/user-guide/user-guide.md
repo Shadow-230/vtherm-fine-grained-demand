@@ -480,18 +480,21 @@ The tools only read. Nothing can be changed through them, and they do not read t
 2. Choose "Expose entities", tick one of the plugin's entities, for example "Heat call", and expose it
    to Assist.
 
-Home Assistant does not expose any of the plugin's entities by itself, so after an update the tools
-are still off. **To turn them off,** stop exposing all of the plugin's entities.
+Home Assistant does not expose any of the plugin's entities by itself. If you exposed one earlier,
+the tools are on as soon as you update. **To turn them off,** stop exposing all of the plugin's
+entities.
 
 **What is told, and what is not:**
 
 - **Only what you expose.** A zone is named, with its figures and settings, only when its thermostat
   is exposed too. The other zones are only counted. Home Assistant exposes thermostats by itself while
   "Expose new entities" is on; turning that off does not take back those already exposed. To keep a
-  room out of the answers, stop exposing its thermostat.
+  room out of the answers, stop exposing its thermostat. This holds for the plugin's tools. Another
+  set of tools, "Home Assistant", reads everything whatever you expose; only administrators get it,
+  and the MCP server offers it too unless you choose otherwise in its settings.
 - **The pump.** The answer names the chosen pump only when its entity is exposed; otherwise it says
-  that one is set. The assistant can also turn an exposed pump switch on and off, so expose it only if
-  you accept that.
+  that one is set. Home Assistant exposes switches by itself too, and an assistant can turn an exposed
+  pump switch on and off. If you do not want that, stop exposing it.
 - **A zone without a way of calling** is told as "Not chosen".
 - **No old figures.** When the plugin's answer is too old, or the house could not be judged, the tools
   give no figure of the zones together or of the call.
