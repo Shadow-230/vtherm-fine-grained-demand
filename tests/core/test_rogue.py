@@ -2,12 +2,11 @@
 of its run time since the last reset, for an hour, once it has run over 40 hours, is flagged for
 the installer. The run time resets by itself above 400 hours.
 
-The asking is G36's **reset request** on the zone's demand (D-29, plan D §6.10): on at a demand of
-0.95 or more, held until the demand is under 0.85. ZBD's own request (the plant request, held to
-10 %, which a healthy zone holds all day on a cold day) is not read. The zone asks while it runs
-and the request is on; a blocked zone does not run, does not ask, and keeps its latch.
+The asking is G36's **reset request** on the zone's demand: on at a demand of 0.95 or more, held
+until the demand is under 0.85. The zone asks while it runs and the request is on; a blocked zone,
+or one whose thermometer is silent, does not run, does not ask, and keeps its latch.
 
-Written from plan-0.1 items C and D (§5, §6.4, §8.5; D §6.10), not from the code. One observation a
+Written from the rule, not from the code. One observation a
 minute unless a case says otherwise; every time and total is a whole number of seconds, so the sums
 are exact in floats. At the boundaries the check's own numbers are used where the default's are
 not exact in binary (0.875 and 0.75).
@@ -34,7 +33,6 @@ from custom_components.vtherm_zone_boiler_demand.core.rogue import (
 )
 from custom_components.vtherm_zone_boiler_demand.core.zone import (
     Block,
-    Reason,
     ZoneResult,
     ZoneState,
 )
@@ -44,20 +42,23 @@ MINUTE = 60.0
 HOURS_40 = 144000.0
 
 
-def result(demand: Any = 0.0, blocked: Block | None = None, request: Any = 0.0) -> ZoneResult:
-    """What a zone said at one step: running unless blocked, the demand VT reads as given. The
-    plugin's own request is 0 unless a case sets it (it is not what the check reads)."""
+def result(demand: Any = 0.0, blocked: Block | None = None, unsure: bool = False) -> ZoneResult:
+    """What a zone said at one step: running unless blocked or unsure, the demand VT reads as
+    given."""
     return ZoneResult(
-        request=request,
-        reason=Reason.NONE,
-        open=True,
-        opening_known=True,
-        grade=0,
         blocked=blocked,
         demand=demand,
-        shortfall=None,
-        power_demand=0.0,
-        waiting_s=0.0,
+        shortage_k=None,
+        open=True,
+        open_now=True,
+        open_since=0.0,
+        opening_known=True,
+        opening=False,
+        held_open=False,
+        counts=True,
+        resting=False,
+        gone=False,
+        unsure=unsure,
         state=ZoneState(),
     )
 
@@ -81,8 +82,8 @@ def at(index: int, step: float = MINUTE) -> float:
     return step * index
 
 
-def judged(states: list[RogueState], weight: object = 1.0) -> list[bool]:
-    return [is_rogue(state, at(i), P, weight) for i, state in enumerate(states)]
+def judged(states: list[RogueState]) -> list[bool]:
+    return [is_rogue(state, at(i), P) for i, state in enumerate(states)]
 
 
 # -- the contract's names ----------------------------------------------------------------------
@@ -141,12 +142,6 @@ def test_a_zone_asking_fully_all_the_time_is_rogue_only_after_forty_hours_of_run
     assert at(2401) - 60.0 >= 3600.0  # held more than the hour
 
 
-def test_a_zone_of_weight_zero_is_never_flagged() -> None:
-    states = trace([1.0] * 2500)
-    assert not any(judged(states, weight=0))
-    assert not any(judged(states, weight=0.0))
-
-
 # -- the share, the hold, the minimum run -----------------------------------------------------
 
 
@@ -182,7 +177,7 @@ def test_a_cold_morning_is_not_a_rogue_zone() -> None:
 def test_the_flag_needs_the_hour_held_over_the_share() -> None:
     quick = replace(P, rogue_min_run_s=0.0)
     states = trace([1.0] * 70, params=quick)
-    flags = [is_rogue(s, at(i), quick, 1.0) for i, s in enumerate(states)]
+    flags = [is_rogue(s, at(i), quick) for i, s in enumerate(states)]
     assert flags[:61] == [False] * 61  # over since minute 1: held 3600 s only at minute 61
     assert all(flags[61:])
 
@@ -190,20 +185,20 @@ def test_the_flag_needs_the_hour_held_over_the_share() -> None:
 def test_without_a_hold_the_flag_rises_at_the_first_observation_over() -> None:
     quick = replace(P, rogue_min_run_s=0.0, rogue_hold_s=0.0)
     states = trace([1.0] * 5, params=quick)
-    assert [is_rogue(s, at(i), quick, 1.0) for i, s in enumerate(states)] == [False] + [True] * 4
+    assert [is_rogue(s, at(i), quick) for i, s in enumerate(states)] == [False] + [True] * 4
 
 
 def test_a_share_limit_of_one_flags_nothing() -> None:
     """Over 100 % of the run time is impossible."""
     strict = replace(P, rogue_share=1.0, rogue_min_run_s=0.0, rogue_hold_s=0.0)
     states = trace([1.0] * 100, params=strict)
-    assert not any(is_rogue(s, at(i), strict, 1.0) for i, s in enumerate(states))
+    assert not any(is_rogue(s, at(i), strict) for i, s in enumerate(states))
 
 
 def test_the_minimum_run_follows_its_parameter() -> None:
     short = replace(P, rogue_min_run_s=7200.0)
     states = trace([1.0] * 130, params=short)
-    flags = [is_rogue(s, at(i), short, 1.0) for i, s in enumerate(states)]
+    flags = [is_rogue(s, at(i), short) for i, s in enumerate(states)]
     assert flags == [False] * 121 + [True] * 9  # run time over 7200 s from minute 121
 
 
@@ -221,14 +216,14 @@ def test_a_flag_holds_while_the_share_stays_over_and_drops_the_minute_it_does_no
     states = _continuity()
     assert states[2500].run_s == 150000.0
     assert states[2500].asked_s == 1775 * 60.0
-    assert is_rogue(states[2500], at(2500), P, 1.0) is True
+    assert is_rogue(states[2500], at(2500), P) is True
     assert cumulative(states[2535]) == pytest.approx(1775 / 2535)
     assert cumulative(states[2535]) > 0.7
-    assert is_rogue(states[2535], at(2535), P, 1.0) is True
+    assert is_rogue(states[2535], at(2535), P) is True
     assert cumulative(states[2536]) == pytest.approx(1775 / 2536)
     assert cumulative(states[2536]) < 0.7
     assert states[2536].over_since is None
-    assert is_rogue(states[2536], at(2536), P, 1.0) is False
+    assert is_rogue(states[2536], at(2536), P) is False
 
 
 def test_asking_again_after_the_drop_needs_the_hour_over_the_share_again() -> None:
@@ -238,8 +233,8 @@ def test_asking_again_after_the_drop_needs_the_hour_over_the_share_again() -> No
     assert cumulative(states[2537]) == pytest.approx(1776 / 2537)
     assert cumulative(states[2537]) > 0.7
     assert states[2537].over_since == at(2537)
-    assert is_rogue(states[2596], at(2596), P, 1.0) is False
-    assert is_rogue(states[2597], at(2597), P, 1.0) is True
+    assert is_rogue(states[2596], at(2596), P) is False
+    assert is_rogue(states[2597], at(2597), P) is True
 
 
 # -- the reset ----------------------------------------------------------------------------------
@@ -252,51 +247,32 @@ def test_run_time_over_400_hours_resets_both_totals_and_the_flag_for_the_next_40
     step = GAP_S
     states = trace([1.0] * 1763, step=step)
     assert states[1600].run_s == 1_440_000.0
-    assert is_rogue(states[1600], at(1600, step), P, 1.0) is True
+    assert is_rogue(states[1600], at(1600, step), P) is True
     reset = states[1601]
     assert (reset.run_s, reset.asked_s, reset.over_since) == (0.0, 0.0, None)
-    assert is_rogue(reset, at(1601, step), P, 1.0) is False
+    assert is_rogue(reset, at(1601, step), P) is False
     for index in range(1601, 1762):  # run time up to 144 000 s again: not over 40 h
-        assert is_rogue(states[index], at(index, step), P, 1.0) is False
+        assert is_rogue(states[index], at(index, step), P) is False
     assert states[1761].run_s == HOURS_40
-    assert is_rogue(states[1762], at(1762, step), P, 1.0) is True
+    assert is_rogue(states[1762], at(1762, step), P) is True
 
 
 def test_a_reset_forgets_a_share_that_was_over() -> None:
     low = replace(P, rogue_min_run_s=0.0, rogue_reset_run_s=3600.0, rogue_hold_s=0.0)
     states = trace([1.0] * 70, params=low)
     assert states[60].run_s == 3600.0
-    assert is_rogue(states[60], at(60), low, 1.0) is True
+    assert is_rogue(states[60], at(60), low) is True
     reset = states[61]
     assert (reset.run_s, reset.asked_s, reset.over_since) == (0.0, 0.0, None)
-    assert is_rogue(reset, at(61), low, 1.0) is False
+    assert is_rogue(reset, at(61), low) is False
     assert all(s.asked_s <= s.run_s for s in states)
 
 
-# -- the reset request on the zone's demand (D-29) -----------------------------------------------
+# -- the reset request on the zone's demand ------------------------------------------------------
 
 ON, OFF = 0.875, 0.75
 EXACT = replace(P, rogue_on=ON, rogue_off=OFF)
 """A band whose ends are exact in binary: the boundaries are then to the last bit."""
-
-
-def test_the_zones_own_request_is_not_what_the_check_reads() -> None:
-    """The plugin's full request (G36's plant request) says nothing: only the demand does."""
-    full_request = observe(RogueState(), result(demand=0.0, request=1.0), 0.0, P)
-    assert (full_request.latched, full_request.asking) == (False, False)
-    no_request = observe(RogueState(), result(demand=1.0, request=0.0), 0.0, P)
-    assert (no_request.latched, no_request.asking) == (True, True)
-    none = observe(RogueState(), result(demand=1.0, request=None), 0.0, P)
-    assert none.asking is True  # not even looked at
-
-
-def test_a_zone_at_half_a_request_all_the_time_is_never_rogue() -> None:
-    """A floor zone on a lasting demand sends halves; it holds its demand under the band."""
-    states = trace([0.5] * 3001)
-    assert states[-1].run_s == 180000.0
-    assert states[-1].asked_s == 0.0
-    assert cumulative(states[-1]) == 0.0
-    assert not any(judged(states))
 
 
 def test_the_default_band_is_g36s_95_and_85() -> None:
@@ -386,8 +362,8 @@ def test_the_request_can_be_set_again_after_a_release() -> None:
 
 
 def test_the_cold_day_floor_one_peak_then_the_demand_under_the_band_is_not_flagged() -> None:
-    """A floor zone's valve reached 0.95 once; all day it is at 0.10–0.84. ZBD's plant request
-    would hold all that time (to 0.10); the reset request is released at the first 0.84."""
+    """A floor zone's valve reached 0.95 once; all day it is at 0.10–0.84: the
+    reset request is released at the first 0.84."""
     day = [0.95] + [0.10 + 0.74 * (m % 10) / 9 for m in range(3000)]  # 0.10 … 0.84
     assert max(day[1:]) < 0.85
     states = trace(day)
@@ -426,7 +402,7 @@ def test_a_zone_that_drops_to_zero_between_peaks_is_asking_only_while_the_peak_i
 )
 def test_a_wrong_demand_keeps_the_latch_as_it_was(bad: Any) -> None:
     """NaN, infinity, a bool, text, nothing, a number too large, a list: neither sets nor releases
-    the latch, whichever way it was. Unknown data is no request, though (D-30 1): the zone is not
+    the latch, whichever way it was. Unknown data is no request, though: the zone is not
     asking while its demand is unknown."""
     latched = trace([1.0, bad, bad])
     assert latched[-1].latched is True  # held through it
@@ -524,6 +500,20 @@ def test_a_stale_zones_demand_neither_latches_nor_releases() -> None:
     assert released.latched is False
     held = observe(observe(RogueState(), result(1.0), 0.0, P), result(0.0, Block.STALE), 60.0, P)
     assert held.latched is True
+
+
+def test_a_silent_thermometer_does_not_run() -> None:
+    """Its request says nothing now: neither total grows from the first silent step on, and the
+    latch is neither set nor released."""
+    asked = observe(RogueState(), result(1.0), 0.0, P)
+    silent = observe(asked, result(0.0, unsure=True), 60.0, P)
+    assert (silent.running, silent.asking, silent.latched) == (False, False, True)
+    assert (silent.run_s, silent.asked_s) == (60.0, 60.0)
+    later = observe(silent, result(1.0, unsure=True), 120.0, P)
+    back = observe(later, result(1.0), 180.0, P)
+    assert (back.run_s, back.asked_s, back.asking) == (60.0, 60.0, True)
+    never = observe(RogueState(), result(1.0, unsure=True), 0.0, P)
+    assert never.latched is False
 
 
 def test_a_reset_of_the_totals_keeps_the_latch() -> None:
@@ -651,29 +641,8 @@ def test_no_usable_clock_leaves_the_state_unchanged(now: Any) -> None:
 @pytest.mark.parametrize("now", [math.nan, math.inf, -math.inf, "0", None, True, False, 10**400])
 def test_no_usable_clock_flags_nothing(now: Any) -> None:
     states = trace([1.0] * 2500)
-    assert is_rogue(states[-1], at(2499), P, 1.0) is True  # control
-    assert is_rogue(states[-1], now, P, 1.0) is False
-
-
-@pytest.mark.parametrize(
-    "weight",
-    [
-        *[math.nan, math.inf, -math.inf, "1", True, False, None],
-        *[-1, -0.5, 0, 0.0, -0.0, 3.0001, 3.5, 4],
-        *[10**400, -(10**400), [], {}],
-    ],
-)
-def test_a_wrong_weight_is_never_rogue(weight: Any) -> None:
-    states = trace([1.0] * 2500)
-    assert is_rogue(states[-1], at(2499), P, 1.0) is True  # control
-    assert is_rogue(states[-1], at(2499), P, weight) is False
-
-
-@pytest.mark.parametrize("weight", [1, 1.0, 2.0, 3, 3.0, 0.5, 1e-9])
-def test_a_weight_in_zero_to_three_flags_a_zone_that_is_over(weight: Any) -> None:
-    """The weight is the importance: 0 is excluded, 3 included."""
-    states = trace([1.0] * 2500)
-    assert is_rogue(states[-1], at(2499), P, weight) is True
+    assert is_rogue(states[-1], at(2499), P) is True  # control
+    assert is_rogue(states[-1], now, P) is False
 
 
 @pytest.mark.parametrize(
@@ -698,7 +667,7 @@ def test_a_weight_in_zero_to_three_flags_a_zone_that_is_over(weight: Any) -> Non
         replace(P, rogue_on="0.95"),  # type: ignore[arg-type]
         replace(P, rogue_on=True),  # type: ignore[arg-type]
         replace(P, rogue_off=-0.0001),
-        replace(P, rogue_off=0.4999),  # D-30: the end ranges 0.5 – 1.0 too
+        replace(P, rogue_off=0.4999),  # the end ranges 0.5 – 1.0 too
         replace(P, rogue_off=1.0001),
         replace(P, rogue_off=math.nan),
         replace(P, rogue_off=None),  # type: ignore[arg-type]
@@ -710,21 +679,21 @@ def test_wrong_check_parameters_change_nothing_and_flag_nothing(params: CheckPar
     states = trace([1.0] * 2500)
     state = states[-1]
     assert observe(state, result(1.0), at(2500), params) == state
-    assert is_rogue(state, at(2499), params, 1.0) is False
+    assert is_rogue(state, at(2499), params) is False
     assert observe(RogueState(), result(1.0), 0.0, params) == RogueState()
 
 
 def test_a_start_of_the_flag_in_the_future_flags_nothing() -> None:
     """A clock that went back: the hour is not measured from a start that has not happened."""
     state = RogueState(run_s=200000.0, asked_s=200000.0, last=100.0, over_since=5000.0)
-    assert is_rogue(state, 100.0, P, 1.0) is False
-    assert is_rogue(state, 5000.0 + 3599.0, P, 1.0) is False
-    assert is_rogue(state, 5000.0 + 3600.0, P, 1.0) is True
+    assert is_rogue(state, 100.0, P) is False
+    assert is_rogue(state, 5000.0 + 3599.0, P) is False
+    assert is_rogue(state, 5000.0 + 3600.0, P) is True
 
 
 def test_a_flag_with_no_start_is_not_a_flag() -> None:
     state = RogueState(run_s=200000.0, asked_s=200000.0, last=100.0, over_since=None)
-    assert is_rogue(state, 1e9, P, 1.0) is False
+    assert is_rogue(state, 1e9, P) is False
 
 
 def test_a_start_of_the_flag_in_the_future_is_set_again_at_now_when_still_over() -> None:
@@ -750,6 +719,6 @@ def test_the_input_state_is_never_changed() -> None:
     state = trace([1.0] * 5)[-1]
     before = replace(state)
     observe(state, result(1.0), at(5), P)
-    is_rogue(state, at(5), P, 1.0)
+    is_rogue(state, at(5), P)
     cumulative(state)
     assert state == before
