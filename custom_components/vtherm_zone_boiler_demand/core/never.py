@@ -5,10 +5,10 @@
 - **Never open:** asking for ``LEAST_ASK`` or more, for ``never_s`` of asking time, without being
   open long enough — a valve held under its threshold, a relay's ON phase too short for the opening
   delay (an OFF phase the zone stays open through is no break: ``zone``). Two things start the count
-  again: the zone open for ``opening_s`` without a break (so about twice the opening delay after its
-  emitter turned on; a shorter spell neither adds nor resets), or the zone running with a known
-  shortage under ``WARM_K`` for ``persist_s`` without a break — a warm zone needs no repair, but one
-  warm reading does not make it warm.
+  again: the zone open for ``persist_s``, or for ``opening_s`` where that is less, without a break
+  (a shorter spell neither adds nor resets: a relay open for seconds only heats nothing), or the
+  zone running with a known shortage under ``WARM_K`` for ``persist_s`` without a break — a warm
+  zone needs no repair, but one warm reading does not make it warm.
 
 A zone runs while its request is known and its thermometer reports; a silent one stops both counts
 where they are.
@@ -109,7 +109,8 @@ def observe_never(
     if running:
         no_rule_s = 0.0
     opened_since = _spell(state.opened_since, state.last, result.open is True, clock)
-    open_enough = opened_since is not None and clock - opened_since >= params.opening_s
+    enough_s = min(params.opening_s, params.persist_s)
+    open_enough = opened_since is not None and clock - opened_since >= enough_s
     shortage = _finite(result.shortage_k)
     warm = running and shortage is not None and shortage < WARM_K
     warm_since = _spell(state.warm_since, state.last, warm, clock)
