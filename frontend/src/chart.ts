@@ -1,4 +1,4 @@
-// The chart of the tab, over the last hour, six hours or day (plan J §D.4): the fill with the start
+// The chart of the tab, over the last hour, six hours or day: the fill with the start
 // limit as it was then, under it one bar for each zone and one for the boiler's call. Drawn by hand as SVG; what is drawn comes from `history.ts` (the model, pure), so
 // this file only sets the model on a scale.
 //

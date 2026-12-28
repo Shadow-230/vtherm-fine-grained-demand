@@ -119,7 +119,7 @@
               "alone": "A zone has reached its own limit and calls the boiler by itself",
               "together": "The open zones together need enough heat to start the boiler",
               "lasting": "The call lasts until the zones in it have had enough",
-              "nothing": "No zone needs heat",
+              "nothing": "No zone that can call needs heat",
               "below_limit": "Zones need heat, but not enough of it to start the boiler",
               "too_short": "Zones need enough heat, but not for long enough yet",
               "resting": "The call goes on, but the relays of its zones are off for now: no heat until one is on again",

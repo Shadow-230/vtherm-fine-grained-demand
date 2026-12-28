@@ -1,5 +1,5 @@
 // The answer of the plugin's `vtherm_zone_boiler_demand/dashboard` command, as the widgets read it
-// (plan H §6.1 and §15.2). The command always sends every key; a part that is not there or has a
+// (`websocket_api.py`). The command always sends every key; a part that is not there or has a
 // wrong type means the page and the plugin disagree (a page left open over an update, a cut
 // answer), and the read fails with `IncompleteAnswer` instead of drawing a guess. A figure that is
 // not finite is "not known" (`null`); a code this page does not know is kept as it is and gets a

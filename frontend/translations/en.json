@@ -59,6 +59,7 @@
         "not_checked": "Zones not checked now",
         "held_open": "Not counted: their valve is open, but the zone does not ask for it",
         "silent": "Their thermometer is silent: they do not count",
+        "no_way": "Way of calling not chosen",
         "no_percent": "Set to per cent, but their thermostat gives none: they do not call",
         "not_alone": "May not call the boiler alone"
       },

@@ -1,6 +1,6 @@
-// What the two widgets say, as pure functions (plan H §5 and §15.3): the answer, Versatile
+// What the two widgets say, as pure functions: the answer, Versatile
 // Thermostat's boiler and a translating function go in, plain sentences with an icon and a tone come
-// out. Nothing here draws or reads the page, so each row of the plan's tables is one test.
+// out. Nothing here draws or reads the page, so each sentence can be tested alone.
 //
 // Rules of the wording:
 // - The head comes from `answer` and its reason alone; the line about who decides comes from
@@ -57,6 +57,8 @@ export interface HouseCard {
     heldOpen: string[];
     /** Zones whose thermometer is silent. */
     silent: string[];
+    /** Zones for which nobody has chosen the way of calling. */
+    noWay: string[];
     noPercent: string[];
     /** Every zone that may not call the boiler alone, counted or not. */
     notAlone: string[];
@@ -165,6 +167,7 @@ function listsOf(zones: readonly ZoneRow[]) {
     openingUnknown: by("opening_unknown"),
     heldOpen: by("held_open"),
     silent: by("unsure"),
+    noWay: by("no_way"),
     noPercent: by("no_percent"),
     notAlone: zones.filter((zone) => !zone.may_call),
     unreadable: by("unreadable"),
@@ -204,7 +207,8 @@ function onlyNotAlone(zones: readonly ZoneRow[]): boolean {
   return asking.length === 1 && asking[0]?.may_call === false;
 }
 
-/** `unreadable`: some zone cannot be read, or its thermometer is silent. */
+/** `unreadable`: some zone has no say: it cannot be read, its thermometer is silent, no way of calling
+ * is chosen for it, or it is set to per cent and gives none. */
 function headOf(view: View, unreadable: boolean, t: Translate): { head: Line; why: string } {
   const reason = view.reason;
   const failed = reason === "evaluation_failed";
@@ -227,7 +231,7 @@ function headOf(view: View, unreadable: boolean, t: Translate): { head: Line; wh
     else why = mark === undefined || said === null ? t("dashboard.house.why.unknown") : said;
     if (reason === "nothing") {
       if (allOff(view.zones)) why = t("dashboard.house.why.all_off");
-      // "No heat needed" only where every zone in use can be judged.
+      // "No heat needed" only where every zone in use has a say.
       else if (unreadable) {
         return { head: say(icon, tone, t("dashboard.house.head.not_called")), why: t("dashboard.house.why.none_readable_asks") };
       }
@@ -352,7 +356,8 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
   const view = shown.view;
   const failed = view.reason === "evaluation_failed";
   const lists = failed ? null : listsOf(view.zones);
-  const unreadable = lists !== null && lists.unreadable.length + lists.silent.length > 0;
+  const unreadable =
+    lists !== null && lists.unreadable.length + lists.silent.length + lists.noWay.length + lists.noPercent.length > 0;
   const { head, why } = headOf(view, unreadable, t);
   const used = view.control === "active" || view.control === "waiting";
   // The plugin's lines only while Versatile Thermostat follows its answer (`active`); where the
@@ -379,6 +384,7 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
             openingUnknown: lists.openingUnknown.map((zone) => zone.title),
             heldOpen: lists.heldOpen.map((zone) => zone.title),
             silent: lists.silent.map((zone) => zone.title),
+            noWay: lists.noWay.map((zone) => zone.title),
             noPercent: lists.noPercent.map((zone) => zone.title),
             notAlone: lists.notAlone.map((zone) => zone.title),
             unreadable: lists.unreadable.map((zone) => zone.title),

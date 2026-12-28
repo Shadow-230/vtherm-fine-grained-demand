@@ -1,4 +1,4 @@
-// The zones tile of the Overview, in the place of the dashboard's "Thermostats" tile (plan J §D.7):
+// The zones tile of the Overview, in the place of the dashboard's "Thermostats" tile:
 // how many Versatile Thermostat thermostats there are, how many heat, which of them count for the
 // plugin's call, which are off or unavailable, and which carry an alert. It only shows; it changes
 // nothing.

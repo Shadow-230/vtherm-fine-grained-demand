@@ -1,4 +1,4 @@
-// The plugin's two widgets in the VTherm Dashboard (plan H §5): the house, whole width on the
+// The plugin's two widgets in the VTherm Dashboard: the house, whole width on the
 // Overview, and the zone, on each Versatile Thermostat thermostat's overview. They only show; none
 // changes anything. The dashboard draws the box around each and hands the element its properties by
 // plain assignment (`Object.assign(element, props)`): `hass`, `narrow`, `language` and, on the

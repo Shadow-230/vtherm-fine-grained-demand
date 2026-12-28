@@ -1,4 +1,4 @@
-// How a widget asks the plugin (plan H §6.3): once when it is connected and has Home Assistant's
+// How a widget asks the plugin: once when it is connected and has Home Assistant's
 // state, then on the plugin's own tick, never at each change of `hass`. What the widget may say of
 // the answer follows from what has happened:
 // - the plugin is not running (no entry, or the command is not known): `not_running`;

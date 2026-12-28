@@ -16,7 +16,7 @@
       },
       "home": {
         "title": "Dom",
-        "description": "Wtyczka uruchamia kocioł, gdy strefa potrzebuje ciepła i ma otwarty zawór. Każda strefa woła według jednego z dwóch mechanizmów: temperatury albo procentów. Mechanizm wybierasz w „Strefy”; tu są progi dla całego domu.\n\nW Versatile Thermostat ustaw trzy rzeczy: **Opóźnienie załączenia**, czyli czas potrzebny zaworom na otwarcie (nie puste i nie 0); **Moc urządzenia** każdej strefy, bo strefa o większej mocy woła wcześniej; cykl 30 minut w każdym termostacie na przekaźniku.\n\n{power_note}\n\nStrefy pomagają sobie nawzajem. Przy zwykłych ustawieniach strefa o przeciętnej mocy w połowie swojego progu daje 50 %, niezależnie od mechanizmu. Gdy otwarte strefy mają razem 100 %, kocioł rusza:\n\n![Średnia strefa, której brakuje {half}, daje 50 %, a mała, która prosi o {ask}, też 50 %: kocioł rusza. Dwie małe, którym brakuje {half}, dają po 25 %: nie rusza.]({pictures}/several-zones.svg)\n\n100 % jest potrzebne tylko do startu. Potem każda strefa, która dołączyła, grzeje do swojego końca, nawet gdy razem jest już mniej niż 100 %.",
+        "description": "Wtyczka uruchamia kocioł, gdy strefa potrzebuje ciepła i ma otwarty zawór. Każda strefa woła według jednego z dwóch mechanizmów: temperatury albo procentów. Mechanizm wybierasz na stronie „Strefy”; tu są progi dla całego domu.\n\nW Versatile Thermostat ustaw trzy rzeczy: **Opóźnienie załączenia**, czyli czas potrzebny zaworom na otwarcie (nie puste i nie 0); **Moc urządzenia** każdej strefy, bo strefa o większej mocy woła wcześniej; cykl 30 minut w każdym termostacie na przekaźniku.\n\n{power_note}\n\nStrefy pomagają sobie nawzajem. Przy zwykłych ustawieniach strefa o przeciętnej mocy w połowie swojego progu daje 50 %, niezależnie od mechanizmu. Gdy otwarte strefy mają razem 100 %, kocioł rusza:\n\n![Średnia strefa, której brakuje {half}, daje 50 %, a mała, która prosi o {ask}, też 50 %: kocioł rusza. Dwie małe, którym brakuje {half}, dają po 25 %: nie rusza.]({pictures}/several-zones.svg)\n\n100 % jest potrzebne tylko do startu. Potem każda strefa, która dołączyła, grzeje do swojego końca, nawet gdy razem jest już mniej niż 100 %.",
         "sections": {
           "temperature": {
             "name": "Strefy, które wołają według temperatury",
@@ -119,7 +119,7 @@
               "alone": "Strefa osiągnęła swój własny próg i sama woła kocioł",
               "together": "Otwarte strefy razem potrzebują dość ciepła, by uruchomić kocioł",
               "lasting": "Wezwanie trwa, aż strefy, które w nim są, będą miały dość",
-              "nothing": "Żadna strefa nie potrzebuje ciepła",
+              "nothing": "Żadna strefa, która może wołać, nie potrzebuje ciepła",
               "below_limit": "Strefy potrzebują ciepła, ale za mało, by uruchomić kocioł",
               "too_short": "Strefy potrzebują dość ciepła, ale jeszcze za krótko",
               "resting": "Wezwanie trwa, ale przekaźniki jego stref są teraz wyłączone: nie grzać, aż któryś się włączy",
@@ -488,7 +488,7 @@
       },
       "home": {
         "title": "Dom",
-        "description": "Wtyczka uruchamia kocioł, gdy strefa potrzebuje ciepła i ma otwarty zawór. Każda strefa woła według jednego z dwóch mechanizmów: temperatury albo procentów. Mechanizm wybierasz w „Strefy”; tu są progi dla całego domu.\n\nW Versatile Thermostat ustaw trzy rzeczy: **Opóźnienie załączenia**, czyli czas potrzebny zaworom na otwarcie (nie puste i nie 0); **Moc urządzenia** każdej strefy, bo strefa o większej mocy woła wcześniej; cykl 30 minut w każdym termostacie na przekaźniku.\n\n{power_note}\n\nStrefy pomagają sobie nawzajem. Przy zwykłych ustawieniach strefa o przeciętnej mocy w połowie swojego progu daje 50 %, niezależnie od mechanizmu. Gdy otwarte strefy mają razem 100 %, kocioł rusza:\n\n![Średnia strefa, której brakuje {half}, daje 50 %, a mała, która prosi o {ask}, też 50 %: kocioł rusza. Dwie małe, którym brakuje {half}, dają po 25 %: nie rusza.]({pictures}/several-zones.svg)\n\n100 % jest potrzebne tylko do startu. Potem każda strefa, która dołączyła, grzeje do swojego końca, nawet gdy razem jest już mniej niż 100 %.",
+        "description": "Wtyczka uruchamia kocioł, gdy strefa potrzebuje ciepła i ma otwarty zawór. Każda strefa woła według jednego z dwóch mechanizmów: temperatury albo procentów. Mechanizm wybierasz na stronie „Strefy”; tu są progi dla całego domu.\n\nW Versatile Thermostat ustaw trzy rzeczy: **Opóźnienie załączenia**, czyli czas potrzebny zaworom na otwarcie (nie puste i nie 0); **Moc urządzenia** każdej strefy, bo strefa o większej mocy woła wcześniej; cykl 30 minut w każdym termostacie na przekaźniku.\n\n{power_note}\n\nStrefy pomagają sobie nawzajem. Przy zwykłych ustawieniach strefa o przeciętnej mocy w połowie swojego progu daje 50 %, niezależnie od mechanizmu. Gdy otwarte strefy mają razem 100 %, kocioł rusza:\n\n![Średnia strefa, której brakuje {half}, daje 50 %, a mała, która prosi o {ask}, też 50 %: kocioł rusza. Dwie małe, którym brakuje {half}, dają po 25 %: nie rusza.]({pictures}/several-zones.svg)\n\n100 % jest potrzebne tylko do startu. Potem każda strefa, która dołączyła, grzeje do swojego końca, nawet gdy razem jest już mniej niż 100 %.",
         "sections": {
           "temperature": {
             "name": "Strefy, które wołają według temperatury",
