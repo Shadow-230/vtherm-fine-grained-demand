@@ -67,8 +67,10 @@ from .config_flow import (
 from .const import DOMAIN
 from .options import (
     FIELDS,
+    LIMIT_BY,
     NO_DRIFT_TOLERANCE,
     OVERRUN_BY,
+    OWN_KEYS,
     WAY,
     ZONE_FIELDS,
     Degrees,
@@ -234,10 +236,13 @@ def _home_sections(
     placeholders: Mapping[str, str],
 ) -> list[dict[str, Any]]:
     """The sections of "Home", with the fields in force: of the two that tell the overrun only
-    one, and no choice between them."""
+    one, no choice between them, and before its text what the choice's says."""
     values = form_values(stored, Step.HOME, degrees)
     sections: list[dict[str, Any]] = []
     current: Section | None = None
+    overrun = _filled(
+        _step_text(texts, Step.HOME, "data_description", Section.COMMON, OVERRUN_BY), placeholders
+    )
     for item in shown_fields(FIELDS, values):
         if item.key == OVERRUN_BY:
             continue
@@ -255,12 +260,16 @@ def _home_sections(
             )
         value = values[item.key]
         name = _step_text(texts, Step.HOME, "data", item.section, item.key)
-        description = _step_text(texts, Step.HOME, "data_description", item.section, item.key)
+        description = _filled(
+            _step_text(texts, Step.HOME, "data_description", item.section, item.key), placeholders
+        )
+        if item.when and item.when[0][0] == OVERRUN_BY:
+            description = "\n\n".join(filter(None, (overrun, description)))
         sections[-1]["fields"].append(
             {
                 "key": item.key,
                 "name": _filled(name, placeholders) or item.key,
-                "description": _filled(description, placeholders),
+                "description": description,
                 "value": _entity_name(hass, value) if item.entity else value,
                 "selector": _selector(item, degrees, texts, item.choices),
                 "when": [],
@@ -277,7 +286,8 @@ def _zone_sections(
     delay_s: float | None,
 ) -> list[dict[str, Any]]:
     """One section for each zone, every field with its condition and its value; under a zone only
-    what is said of that zone."""
+    what is said of that zone. A zone without a way of calling has no choice of its own limit
+    until a way is saved for it."""
     sections: list[dict[str, Any]] = []
     for zone in offer.zones:
         notes = page_notes(
@@ -291,7 +301,7 @@ def _zone_sections(
         )
         said = {
             WAY: notes["way_note"],
-            "limit_by": "\n\n".join(filter(None, (notes["auto"], notes["relay_note"]))),
+            LIMIT_BY: "\n\n".join(filter(None, (notes["auto"], notes["relay_note"]))),
         }
         automatic = automatic_limits(offer, stored, zone.unique_id)
         values = zone_values(stored, zone.unique_id, automatic, degrees)
@@ -305,11 +315,16 @@ def _zone_sections(
                 "selector": _selector(
                     item, degrees, texts, offered if item.key == WAY else item.choices
                 ),
-                "when": [
+                # The page's conditions are equalities: "a way is chosen" is told by leaving the
+                # field out until one is stored, and then it has no condition.
+                "when": []
+                if item.key == LIMIT_BY
+                else [
                     {"field": f"{zone.unique_id}.{key}", "value": value} for key, value in item.when
                 ],
             }
             for item in ZONE_FIELDS
+            if item.key != LIMIT_BY or values[WAY] is not None
         ]
         sections.append(
             {"id": zone.unique_id, "name": zone.title, "description": "", "fields": fields}
@@ -386,12 +401,12 @@ def _finite(value: object) -> bool:
 
 def _right_type(value: object, item: OptionField, choices: tuple[str, ...]) -> bool:
     """Whether ``value`` is the kind of value the field holds: one of the choices offered, a bool
-    or a finite number."""
+    or a finite number; an own limit sent empty is a missing one, which the checks name."""
     if item.choices:
         return isinstance(value, str) and value in choices
     if item.flag:
         return isinstance(value, bool)
-    return _finite(value)
+    return _finite(value) or (value is None and item.key in OWN_KEYS.values())
 
 
 def _differs(answer: object, shown: object) -> bool:

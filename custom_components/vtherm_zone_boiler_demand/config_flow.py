@@ -67,6 +67,7 @@ from .core.params import (
     weights,
     written,
 )
+from .entity import limit_up
 from .heat import own_entities
 from .options import (
     BY_ENTITY,
@@ -125,7 +126,7 @@ _AUTO_NOTE: Final = "auto_note"
 _SECTION_IDS: Final = frozenset(item.value for item in Section)
 """The ids of the form's sections: the keys of an answer that hold the section's fields."""
 _MET: Final = 1e-6
-"""A figure is rounded up from this far below it, so that binary noise adds nothing."""
+"""A limit is met from this far below it, so that binary noise adds nothing."""
 
 
 class VtCheck(StrEnum):
@@ -161,6 +162,8 @@ class MenuState(StrEnum):
 
     LEFT = "left"
     READY = "ready"
+    READY_NO_ZONES = "ready_no_zones"
+    """Ready, with no zone known that could be asked for its way."""
     ZONES_LEFT = "zones_left"
     CHANGED = "changed"
     UNCHANGED = "unchanged"
@@ -295,7 +298,12 @@ def field_entry(
     preselected. ``choices``: those offered, where not all of the field's. ``excluded``: the
     entities an entity's selector does not offer. A field shown only for some choices carries
     them as its condition."""
-    visible: Any = [{"field": key, "value": wanted} for key, wanted in item.when] or None
+    visible: Any = [
+        {"field": key, "operator": "in", "value": list(wanted)}
+        if isinstance(wanted, tuple)
+        else {"field": key, "value": wanted}
+        for key, wanted in item.when
+    ] or None
     selector: BooleanSelector | EntitySelector | NumberSelector | SelectSelector
     if item.entity:
         selector = EntitySelector(
@@ -430,17 +438,12 @@ def error_number(value: object, unit: str, language: str) -> str:
     return str(value)
 
 
-def _rounded_up(value: float, decimals: int) -> float:
-    scale = 10.0**decimals
-    return math.ceil((value - _MET) * scale) / scale
-
-
 def limit_text(way: Way, limit: float, degrees: Degrees, language: str) -> str:
     """A zone's limit (in the core's unit) as a person reads it, rounded up, so that the zone
     acts at the figure shown: degrees with two decimals at most, per cent with one."""
     if way is Way.PERCENT:
-        return number_text(_rounded_up(limit * 100.0, 1), "%", language)
-    return number_text(_rounded_up(limit * degrees.per_k, 2), degrees.symbol, language)
+        return number_text(limit_up(limit * 100.0, 1) or 0.0, "%", language)
+    return number_text(limit_up(limit * degrees.per_k, 2) or 0.0, degrees.symbol, language)
 
 
 def error_placeholders(
@@ -468,7 +471,7 @@ def error_placeholders(
             zone = offer.zone(value) if isinstance(value, str) else None
             found[name] = zone.title if zone else option_text(selector, _AUTO_NOTE, "home")
         elif name == "own" and _is_number(value):
-            found[name] = error_number(_rounded_up(value, 1), unit, language)
+            found[name] = error_number(limit_up(value, 1), unit, language)
         else:
             number = round(value, 2) if _is_number(value) else value
             found[name] = error_number(number, unit, language)
@@ -913,7 +916,8 @@ class ZoneBoilerDemandConfigFlow(_Parts, ConfigFlow, domain=DOMAIN):
         """The pages, then "Configuration incomplete" until "Home" is confirmed and every counted
         zone has its way of calling, then "Create". Where VT's zones cannot be read, none is
         asked."""
-        unchosen = zones_without_way(zones_offer(self.hass), self._options)
+        offer = zones_offer(self.hass)
+        unchosen = zones_without_way(offer, self._options)
         lines: list[str] = []
         if Step.HOME not in self._confirmed:
             lines.append(await self._async_state(MenuState.LEFT, [Step.HOME.value]))
@@ -922,7 +926,8 @@ class ZoneBoilerDemandConfigFlow(_Parts, ConfigFlow, domain=DOMAIN):
             lines.append(text.replace("{zones}", ", ".join(unchosen)))
         last = "incomplete" if lines else "finish"
         if not lines:
-            lines.append(await self._async_state(MenuState.READY))
+            ready = MenuState.READY if offer.note is None else MenuState.READY_NO_ZONES
+            lines.append(await self._async_state(ready))
         return self.async_show_menu(
             step_id=self._MAIN,
             menu_options=[*(step.value for step in _MAIN_PARTS), last],

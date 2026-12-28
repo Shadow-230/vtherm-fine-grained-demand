@@ -1,4 +1,4 @@
-// The module the VTherm Dashboard imports (plan H §6.3 and §15.1): it defines the plugin's two
+// The module the VTherm Dashboard imports: it defines the plugin's two
 // elements, then declares them, while the module is still loading, as the dashboard requires. The
 // plugin serves it (`dashboard.py`) and declares it to the dashboard in Python under the same id.
 //

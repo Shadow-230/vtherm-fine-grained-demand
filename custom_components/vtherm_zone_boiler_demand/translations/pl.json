@@ -16,7 +16,7 @@
       },
       "home": {
         "title": "Dom",
-        "description": "Wtyczka uruchamia kocioł, gdy strefa potrzebuje ciepła i ma otwarty zawór. Każda strefa woła według jednego z dwóch mechanizmów: temperatury albo procentów. Mechanizm wybierasz w „Strefy”; tu są progi dla całego domu.\n\nW Versatile Thermostat ustaw trzy rzeczy: **Opóźnienie załączenia**, czyli czas potrzebny zaworom na otwarcie (nie puste i nie 0); **Moc urządzenia** każdej strefy, bo strefa o większej mocy woła wcześniej; cykl 30 minut w każdym termostacie na przekaźniku.\n\n{power_note}\n\nStrefy pomagają sobie nawzajem. Przy zwykłych ustawieniach strefa o przeciętnej mocy w połowie swojego progu daje 50 %, niezależnie od mechanizmu. Gdy otwarte strefy mają razem 100 %, kocioł rusza:\n\n![Średnia strefa, której brakuje {half}, daje 50 %, a mała, która prosi o {ask}, też 50 %: kocioł rusza. Dwie małe, którym brakuje {half}, dają po 25 %: nie rusza.]({pictures}/several-zones.svg)\n\n100 % jest potrzebne tylko do startu. Potem każda strefa, która dołączyła, grzeje do swojego końca, nawet gdy razem jest już mniej niż 100 %.",
+        "description": "Wtyczka uruchamia kocioł, gdy strefa potrzebuje ciepła i ma otwarty zawór. Każda strefa woła według jednego z dwóch mechanizmów: temperatury albo procentów. Mechanizm wybierasz na stronie „Strefy”; tu są progi dla całego domu.\n\nW Versatile Thermostat ustaw trzy rzeczy: **Opóźnienie załączenia**, czyli czas potrzebny zaworom na otwarcie (nie puste i nie 0); **Moc urządzenia** każdej strefy, bo strefa o większej mocy woła wcześniej; cykl 30 minut w każdym termostacie na przekaźniku.\n\n{power_note}\n\nStrefy pomagają sobie nawzajem. Przy zwykłych ustawieniach strefa o przeciętnej mocy w połowie swojego progu daje 50 %, niezależnie od mechanizmu. Gdy otwarte strefy mają razem 100 %, kocioł rusza:\n\n![Średnia strefa, której brakuje {half}, daje 50 %, a mała, która prosi o {ask}, też 50 %: kocioł rusza. Dwie małe, którym brakuje {half}, dają po 25 %: nie rusza.]({pictures}/several-zones.svg)\n\n100 % jest potrzebne tylko do startu. Potem każda strefa, która dołączyła, grzeje do swojego końca, nawet gdy razem jest już mniej niż 100 %.",
         "sections": {
           "temperature": {
             "name": "Strefy, które wołają według temperatury",
@@ -38,7 +38,7 @@
               "end_pct": "Koniec, gdy prośba spadnie poniżej"
             },
             "data_description": {
-              "limit_pct": "Od takiej prośby strefa o przeciętnej mocy sama uruchamia kocioł. Strefa dwa razy mocniejsza uruchamia go od połowy tej wartości, dwa razy słabsza od dwukrotności, najwyżej od 100 %. Im więcej stref, tym prędzej uruchomią go razem. Mniej: kocioł rusza wcześniej i częściej. **Więcej: strefa, która sama prosi o mniej, nie dostanie ciepła, nawet w mróz.** Gdy zamilknie czujnik zewnętrzny, Versatile Thermostat prosi domyślnie tylko o 10 %.",
+              "limit_pct": "Od takiej prośby strefa o przeciętnej mocy sama uruchamia kocioł. Strefa dwa razy mocniejsza uruchamia go od połowy tej wartości, dwa razy słabsza od dwukrotności, najwyżej od 100 %. Im więcej stref, tym prędzej uruchomią go razem. Mniej: kocioł rusza wcześniej i częściej. Próg niższy niż 2 punkty powyżej końca działa od 2 punktów powyżej niego. **Więcej: gdy o ciepło prosi tylko jedna strefa, i to o mniej, nie dostanie go, nawet w mróz.** Gdy zamilknie czujnik zewnętrzny, Versatile Thermostat prosi domyślnie tylko o 10 %.",
               "end_pct": "Strefa woła kocioł, aż poprosi o mniej. Nowa prośba liczy się od wartości o 2 punkty wyższej: przy 5 od 7 %. Ta wartość musi być niższa niż próg powyżej i niż każdy próg podany dla jednej strefy. 0: aż przestanie prosić."
             }
           },
@@ -62,7 +62,7 @@
       },
       "zones": {
         "title": "Strefy",
-        "description": "Wybierz strefę, by ustawić, jak woła kocioł. Lista pochodzi z Versatile Thermostat; tylko tam dodaje się i usuwa strefy.\n\n{note}\n\n{power_note}",
+        "description": "Tu ustawiasz, jak każda strefa woła kocioł. Lista pochodzi z Versatile Thermostat; tylko tam dodaje się i usuwa strefy.\n\n{note}\n\n{power_note}",
         "data": {
           "zone": "Strefa"
         }
@@ -91,7 +91,7 @@
     "error": {
       "out_of_range": "„{field}”: dozwolone od {low} do {high}.",
       "end_too_high": "„{field}”: najwyżej {high}. Musi być niżej niż ten próg: {own} ({zone}).",
-      "own_too_low": "„{field}”: co najmniej {low}. Wezwanie kończy się poniżej {end} (strona „Dom”).",
+      "own_too_low": "„{field}”: co najmniej {low}. Wezwanie kończy się poniżej {end} (strona „Dom”); próg działa od 2 punktów powyżej tej wartości.",
       "wrong_entity": "„{field}”: wybierz encję, która jest włączona albo wyłączona: czujnik binarny, pomocnik typu przełącznik albo encja przełącznika.",
       "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy."
     }
@@ -119,7 +119,7 @@
               "alone": "Strefa osiągnęła swój własny próg i sama woła kocioł",
               "together": "Otwarte strefy razem potrzebują dość ciepła, by uruchomić kocioł",
               "lasting": "Wezwanie trwa, aż strefy, które w nim są, będą miały dość",
-              "nothing": "Żadna strefa nie potrzebuje ciepła",
+              "nothing": "Żadna strefa, która może wołać, nie potrzebuje ciepła",
               "below_limit": "Strefy potrzebują ciepła, ale za mało, by uruchomić kocioł",
               "too_short": "Strefy potrzebują dość ciepła, ale jeszcze za krótko",
               "resting": "Wezwanie trwa, ale przekaźniki jego stref są teraz wyłączone: nie grzać, aż któryś się włączy",
@@ -488,7 +488,7 @@
       },
       "home": {
         "title": "Dom",
-        "description": "Wtyczka uruchamia kocioł, gdy strefa potrzebuje ciepła i ma otwarty zawór. Każda strefa woła według jednego z dwóch mechanizmów: temperatury albo procentów. Mechanizm wybierasz w „Strefy”; tu są progi dla całego domu.\n\nW Versatile Thermostat ustaw trzy rzeczy: **Opóźnienie załączenia**, czyli czas potrzebny zaworom na otwarcie (nie puste i nie 0); **Moc urządzenia** każdej strefy, bo strefa o większej mocy woła wcześniej; cykl 30 minut w każdym termostacie na przekaźniku.\n\n{power_note}\n\nStrefy pomagają sobie nawzajem. Przy zwykłych ustawieniach strefa o przeciętnej mocy w połowie swojego progu daje 50 %, niezależnie od mechanizmu. Gdy otwarte strefy mają razem 100 %, kocioł rusza:\n\n![Średnia strefa, której brakuje {half}, daje 50 %, a mała, która prosi o {ask}, też 50 %: kocioł rusza. Dwie małe, którym brakuje {half}, dają po 25 %: nie rusza.]({pictures}/several-zones.svg)\n\n100 % jest potrzebne tylko do startu. Potem każda strefa, która dołączyła, grzeje do swojego końca, nawet gdy razem jest już mniej niż 100 %.",
+        "description": "Wtyczka uruchamia kocioł, gdy strefa potrzebuje ciepła i ma otwarty zawór. Każda strefa woła według jednego z dwóch mechanizmów: temperatury albo procentów. Mechanizm wybierasz na stronie „Strefy”; tu są progi dla całego domu.\n\nW Versatile Thermostat ustaw trzy rzeczy: **Opóźnienie załączenia**, czyli czas potrzebny zaworom na otwarcie (nie puste i nie 0); **Moc urządzenia** każdej strefy, bo strefa o większej mocy woła wcześniej; cykl 30 minut w każdym termostacie na przekaźniku.\n\n{power_note}\n\nStrefy pomagają sobie nawzajem. Przy zwykłych ustawieniach strefa o przeciętnej mocy w połowie swojego progu daje 50 %, niezależnie od mechanizmu. Gdy otwarte strefy mają razem 100 %, kocioł rusza:\n\n![Średnia strefa, której brakuje {half}, daje 50 %, a mała, która prosi o {ask}, też 50 %: kocioł rusza. Dwie małe, którym brakuje {half}, dają po 25 %: nie rusza.]({pictures}/several-zones.svg)\n\n100 % jest potrzebne tylko do startu. Potem każda strefa, która dołączyła, grzeje do swojego końca, nawet gdy razem jest już mniej niż 100 %.",
         "sections": {
           "temperature": {
             "name": "Strefy, które wołają według temperatury",
@@ -510,7 +510,7 @@
               "end_pct": "Koniec, gdy prośba spadnie poniżej"
             },
             "data_description": {
-              "limit_pct": "Od takiej prośby strefa o przeciętnej mocy sama uruchamia kocioł. Strefa dwa razy mocniejsza uruchamia go od połowy tej wartości, dwa razy słabsza od dwukrotności, najwyżej od 100 %. Im więcej stref, tym prędzej uruchomią go razem. Mniej: kocioł rusza wcześniej i częściej. **Więcej: strefa, która sama prosi o mniej, nie dostanie ciepła, nawet w mróz.** Gdy zamilknie czujnik zewnętrzny, Versatile Thermostat prosi domyślnie tylko o 10 %.",
+              "limit_pct": "Od takiej prośby strefa o przeciętnej mocy sama uruchamia kocioł. Strefa dwa razy mocniejsza uruchamia go od połowy tej wartości, dwa razy słabsza od dwukrotności, najwyżej od 100 %. Im więcej stref, tym prędzej uruchomią go razem. Mniej: kocioł rusza wcześniej i częściej. Próg niższy niż 2 punkty powyżej końca działa od 2 punktów powyżej niego. **Więcej: gdy o ciepło prosi tylko jedna strefa, i to o mniej, nie dostanie go, nawet w mróz.** Gdy zamilknie czujnik zewnętrzny, Versatile Thermostat prosi domyślnie tylko o 10 %.",
               "end_pct": "Strefa woła kocioł, aż poprosi o mniej. Nowa prośba liczy się od wartości o 2 punkty wyższej: przy 5 od 7 %. Ta wartość musi być niższa niż próg powyżej i niż każdy próg podany dla jednej strefy. 0: aż przestanie prosić."
             }
           },
@@ -534,7 +534,7 @@
       },
       "zones": {
         "title": "Strefy",
-        "description": "Wybierz strefę, by ustawić, jak woła kocioł. Lista pochodzi z Versatile Thermostat; tylko tam dodaje się i usuwa strefy.\n\n{note}\n\n{power_note}",
+        "description": "Tu ustawiasz, jak każda strefa woła kocioł. Lista pochodzi z Versatile Thermostat; tylko tam dodaje się i usuwa strefy.\n\n{note}\n\n{power_note}",
         "data": {
           "zone": "Strefa"
         }
@@ -563,7 +563,7 @@
     "error": {
       "out_of_range": "„{field}”: dozwolone od {low} do {high}.",
       "end_too_high": "„{field}”: najwyżej {high}. Musi być niżej niż ten próg: {own} ({zone}).",
-      "own_too_low": "„{field}”: co najmniej {low}. Wezwanie kończy się poniżej {end} (strona „Dom”).",
+      "own_too_low": "„{field}”: co najmniej {low}. Wezwanie kończy się poniżej {end} (strona „Dom”); próg działa od 2 punktów powyżej tej wartości.",
       "wrong_entity": "„{field}”: wybierz encję, która jest włączona albo wyłączona: czujnik binarny, pomocnik typu przełącznik albo encja przełącznika.",
       "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy."
     }
@@ -635,6 +635,7 @@
       "options": {
         "left": "Do zatwierdzenia:",
         "ready": "„Dom” jest zatwierdzony, a każda strefa ma swój mechanizm: wybierz „Utwórz”.",
+        "ready_no_zones": "„Dom” jest zatwierdzony. Teraz nie widać żadnej strefy; mechanizm każdej wybierzesz później, w „Strefy”.",
         "zones_left": "W „Strefy” wybierz mechanizm dla: {zones}. Bez tego te strefy nie mogą wołać kotła.",
         "changed": "Niezapisane zmiany:",
         "unchanged": "Brak niezapisanych zmian.",

@@ -6,8 +6,7 @@ for the central boiler (``vt_boundary.py``) and commands the boiler itself: it g
 heat, and its own thresholds decide only while the plugin does not work or VT cannot ask. The
 entities show the answer beside VT's own rule: the heat call (``binary_sensor.py``), the agreement
 with VT and the minutes they differed, and each zone's request (``sensor.py``). Another one says
-whether the radiators get no heat from the boiler (``heat.py``). Each zone also has a switch, "may
-call the boiler" (``switch.py``): off, the zone does not start the boiler alone.
+whether the radiators get no heat from the boiler (``heat.py``).
 Home Assistant is imported for type checking or inside functions only, so the pure logic in
 ``core`` can be imported and tested on its own.
 """
@@ -28,7 +27,7 @@ type ZbdConfigEntry = ConfigEntry[ZbdRuntime]
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: Final = ("binary_sensor", "sensor", "switch")
+PLATFORMS: Final = ("binary_sensor", "sensor")
 """The entity platforms, by Home Assistant's platform names (``Platform``'s values: no Home
 Assistant import at the package's top)."""
 
@@ -38,8 +37,7 @@ def _settings_of(
 ) -> tuple[Settings, tuple[str, ...]]:
     """The settings from the entry's options, and what could not be used. A stored setting the
     plugin cannot use is back at its default, and named in a warning: at a start (``last`` None),
-    and later only when the list differs from ``last``, since every zone's switch writes the
-    options and the same problem would be named at each. An empty list is not logged."""
+    and later only when the list differs from ``last``. An empty list is not logged."""
     from .options import settings_from_options
 
     settings, problems = settings_from_options(entry.options)
@@ -57,7 +55,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ZbdConfigEntry) -> bool:
     not a failure: never "not ready". Should a step before the last fail, the runtime is stopped
     before the error reaches Home Assistant (E3-28), and nothing was registered as the decider.
     Saved settings apply while running, nothing is reloaded; they are followed from before the
-    entities exist, so a switch turned while the rest is still being set up applies too."""
+    entities exist, so a change saved while the rest is still being set up applies too."""
     from .issues import WATCHER_KEY, IssueWatcher
     from .runtime import ZbdRuntime
 

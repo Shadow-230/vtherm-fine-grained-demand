@@ -1,4 +1,4 @@
-// The tab's second page, "Settings" (plan J §D.5 and §D.6): the plugin's options, drawn from what the
+// The tab's second page, "Settings": the plugin's options, drawn from what the
 // plugin's two administrator commands answer (`settings_api.py`: `…/settings` reads the pages,
 // `…/settings/save` saves one page). The page is generic: it knows no setting, default,
 // range, check or text of the plugin's. The pages, their sections and fields, every name,
@@ -101,14 +101,16 @@ function listOf(value: unknown, part: string): readonly unknown[] {
   return value;
 }
 
-/** The conditions of a field; a list that is missing or malformed is none, so the field is shown. */
+/** The conditions of a field; a list that is missing or malformed (a value that is no text, number or
+ * boolean) is none, so the field is shown. */
 function whenOf(value: unknown): Field["when"] {
   if (!Array.isArray(value)) return [];
   const pairs: { field: string; value: unknown }[] = [];
   for (const item of value as unknown[]) {
     if (typeof item !== "object" || item === null) return [];
     const { field, value: wanted } = item as Record_;
-    if (typeof field !== "string" || wanted === undefined) return [];
+    const plain = typeof wanted === "string" || typeof wanted === "number" || typeof wanted === "boolean";
+    if (typeof field !== "string" || !plain) return [];
     pairs.push({ field, value: wanted });
   }
   return pairs;
@@ -266,6 +268,8 @@ export type Drafts = Record<string, Record<string, DraftValue>>;
 export interface Typed {
   page: string;
   pageTitle: string;
+  /** The section's name, which tells apart fields of one name; "" for none. */
+  section: string;
   field: Field;
   value: DraftValue;
 }
@@ -370,11 +374,14 @@ export function valuesOf(
 export function typedOf(view: SettingsView, drafts: Drafts, baseline: Drafts): Typed[] {
   const typed: Typed[] = [];
   for (const page of view.pages) {
-    for (const field of shownFields(page, drafts[page.id] ?? {})) {
-      if (kindOf(field) === "unsupported") continue;
-      const value = drafts[page.id]?.[field.key];
-      if (value !== undefined && !sameDraft(field, value, baseline[page.id]?.[field.key])) {
-        typed.push({ page: page.id, pageTitle: page.title, field, value });
+    const shown = new Set(shownFields(page, drafts[page.id] ?? {}));
+    for (const section of page.sections) {
+      for (const field of section.fields) {
+        if (!shown.has(field) || kindOf(field) === "unsupported") continue;
+        const value = drafts[page.id]?.[field.key];
+        if (value !== undefined && !sameDraft(field, value, baseline[page.id]?.[field.key])) {
+          typed.push({ page: page.id, pageTitle: page.title, section: section.name, field, value });
+        }
       }
     }
   }
@@ -425,11 +432,11 @@ export function describeValue(field: Field, value: DraftValue, t: Translate): st
   return text === "" ? t("dashboard.settings.empty_value") : text;
 }
 
-/** One line of the list of typed values: the page, the setting and the value. */
+/** One line of the list of typed values: the page, the section, the setting and the value. */
 export function typedLine(item: Typed, t: Translate): string {
   return t("dashboard.settings.lost_item", {
     page: item.pageTitle,
-    name: item.field.name,
+    name: item.section === "" ? item.field.name : `${item.section}: ${item.field.name}`,
     value: describeValue(item.field, item.value, t),
   });
 }
@@ -1017,7 +1024,8 @@ export class SettingsPage extends LitElement {
    * saved. */
   private refused(page: Page, errors: Record<string, unknown>): void {
     const t = this.t();
-    const keys = new Set(fieldsOf(page).map((field) => field.key));
+    // An error at a field that is hidden now goes on top: at the field nobody would see it.
+    const keys = new Set(shownFields(page, this.drafts[page.id] ?? {}).map((field) => field.key));
     const fields: Record<string, string> = {};
     const top: string[] = [t("dashboard.settings.page_refused")];
     for (const [key, text] of Object.entries(errors)) {

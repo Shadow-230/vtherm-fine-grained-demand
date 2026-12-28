@@ -1,4 +1,4 @@
-// The last 24 hours for the charts, the tab's and the house card's (plan J §D.3 and §D.4): the answer of the plugin's
+// The last 24 hours for the charts, the tab's and the house card's: the answer of the plugin's
 // `vtherm_zone_boiler_demand/history` command read as a `HistoryView`, how it is asked (at opening
 // and every five minutes), and the pure model the chart draws and words: for every moment of the
 // day the fill with the start limit as it was then, each zone's state and the plugin's call to the

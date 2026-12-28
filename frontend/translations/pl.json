@@ -59,6 +59,7 @@
         "not_checked": "Strefy teraz niesprawdzone",
         "held_open": "Nie liczą się: zawór jest otwarty, ale strefa o to nie prosi",
         "silent": "Ich termometr milczy: nie liczą się",
+        "no_way": "Nie wybrano sposobu wołania",
         "no_percent": "Ustawione na procenty, ale termostat ich nie podaje: nie wołają",
         "not_alone": "Nie mogą same wołać kotła"
       },
@@ -86,7 +87,7 @@
       "role_unknown": "Ta strona nie wie, jak liczy się ta strefa",
       "others": "Nie: kocioł centralny w Versatile Thermostat nie liczy tego termostatu. Zaznacz go tam, jeśli grzeje z kotła",
       "neither": "Jeszcze nie wiadomo",
-      "note": "Wtyczka nie decyduje teraz o kotle; zobacz stronę Przegląd",
+      "note": "Wtyczka nie decyduje teraz o kotle; zobacz stronę Podgląd",
       "cooling": "Nie: strefa chłodzi",
       "lack": "Według temperatury: brakuje {lack} do nastawy",
       "above": "Według temperatury: {over} powyżej nastawy",
