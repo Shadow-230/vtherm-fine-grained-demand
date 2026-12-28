@@ -1,25 +1,26 @@
 """The plugin's configuration: adding it, and its options.
 
-Both flows are a menu of parts — General (the level of detail), When to heat, and at the advanced
-level Advanced, a sub-menu of four parts (other reasons to heat, how many votes start the boiler,
-small zones, the sensor "Heat unavailable"). Each part returns to its menu once its checks pass;
-nothing is saved before "Create" (adding) or "Save and finish" (the options), which check
-everything again. The menu's description lists what the plugin finds in Versatile Thermostat now;
-those checks never block. What is stored, shown and refused is ``options.py``'s; VT is read only
-through ``zones.py`` and ``vt_boundary.py``.
-The plugin decides about the boiler once it is set up: the setup's notice stands on the page with
-"Create", and saved options apply live, without a reload. The flows write nothing to VT, its
-entities or the boiler.
+Both flows are a menu of two pages — Home (the limits of the whole home) and Zones (a list of the
+zones VT's central boiler counts, each with a page of its own). Each page returns once its checks
+pass; nothing is saved before "Create" (adding) or "Save and finish" (the options). Adding asks for
+the page "Home" confirmed and a way of calling for every counted zone. The menu's description
+lists what the plugin finds in Versatile Thermostat now; those checks never block. What is stored,
+shown and refused is ``options.py``'s; VT is read only through ``zones.py`` and
+``vt_boundary.py``. The plugin decides about the boiler once it is set up: the setup's notice
+stands on the page with "Create", and saved options apply live, without a reload. The flows write
+nothing to VT, its entities or the boiler.
 
-The forms with several settings group them in sections, all open. Home Assistant's form draws an
-error on a section, never on a field inside it, and a number refused by a selector inside a section
-comes back as raw English: so those selectors carry no range, ``options.py`` refuses, and the error
-stands on the first section with a wrong field, naming that field (one error at a time: a form has
-one set of placeholders). Differences of temperature are shown in Home Assistant's unit; an answer
-is read in the unit of the form that was shown.
+The page "Home" groups its settings in sections, all open. Home Assistant's form draws an error on
+a section, never on a field inside it, and a number refused by a selector inside a section comes
+back as raw English: so the selectors carry no range, ``options.py`` refuses, and the error stands
+on the first section with a wrong field, naming that field (one error at a time: a form has one
+set of placeholders). A field that depends on a choice carries the choice as its condition, so the
+form swaps it at once and Home Assistant drops a hidden value. Differences of temperature are
+shown in Home Assistant's unit; an answer is read in the unit of the form that was shown.
 
-The generated lines (the checks, the menus' states, the Zones note, the errors' placeholders) are
-read in Home Assistant's system language; the static texts follow the user's profile language.
+The generated lines (the checks, the menus' states, the notes, the list of zones, the errors'
+placeholders) are read in Home Assistant's system language; the static texts follow the user's
+profile language.
 """
 
 from __future__ import annotations
@@ -27,12 +28,13 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Final, TypeGuard
 
 import probatio
+from homeassistant import data_entry_flow
 from homeassistant.config_entries import (
     ConfigEntryBaseFlow,
     ConfigFlow,
@@ -56,26 +58,31 @@ from homeassistant.helpers.selector import (
 from homeassistant.helpers.translation import async_get_translations
 
 from .const import DOMAIN
-from .core.params import PUMP_DOMAINS, ZoneParams
+from .core.params import (
+    PUMP_DOMAINS,
+    HouseParams,
+    Way,
+    own_limit,
+    usable_power,
+    weights,
+    written,
+)
+from .entity import limit_up
 from .heat import own_entities
 from .options import (
-    ADVANCED_STEPS,
-    ALONE,
+    BY_ENTITY,
     CELSIUS,
     FIELDS,
-    LEVEL,
-    LEVEL_ADVANCED,
-    LEVEL_SIMPLE,
-    RESTORE,
+    OVERRUN_BY,
+    WAY,
+    ZONE_FIELDS,
     Degrees,
-    OptionError,
     OptionField,
     Section,
     Step,
     Unit,
-    advanced_stored,
-    alone_from_answer,
     apply_form,
+    apply_zone,
     clean_options,
     error_values,
     first_problem,
@@ -83,10 +90,11 @@ from .options import (
     form_values,
     merged,
     revision,
-    shown_fields,
-    shown_range,
+    settings_from_options,
     to_shown,
     to_stored,
+    zone_settings,
+    zone_values,
 )
 from .runtime import ControlState, ZbdRuntime
 from .units import degrees_of, example, number_text
@@ -106,19 +114,19 @@ _LOGGER = logging.getLogger(__name__)
 
 TITLE: Final = "Zone Boiler Demand"
 
-_ADVANCED: Final = "advanced"
-"""The main menus' item for the Advanced sub-menu (also its step id)."""
 _BACK: Final = "back"
+"""The last entry of the list of zones: back to the menu."""
+_ZONE: Final = "zone"
+"""The key of the list of zones."""
 _VT_CHECK: Final = "vt_check"
 _ZONES_NOTE: Final = "zones_note"
 _MENU_STATE: Final = "menu_state"
-_LEVEL_KEY: Final = "level"
-"""The level select's translation key (``selector.level.options``)."""
-_VOTES: Final = "votes"
-"""The votes' unit of measurement and the number selector's translation key, so that the unit reads
-``selector.votes.unit_of_measurement.votes`` in the translations."""
+_ZONE_LINE: Final = "zone_line"
+_AUTO_NOTE: Final = "auto_note"
 _SECTION_IDS: Final = frozenset(item.value for item in Section)
 """The ids of the form's sections: the keys of an answer that hold the section's fields."""
+_MET: Final = 1e-6
+"""A limit is met from this far below it, so that binary noise adds nothing."""
 
 
 class VtCheck(StrEnum):
@@ -142,9 +150,8 @@ class VtCheck(StrEnum):
 
 
 class ZonesNote(StrEnum):
-    """Why the Zones form offers what it does."""
+    """Why no zone is offered."""
 
-    SOME = "some"
     NONE = "none"
     UNREADABLE = "unreadable"
     VT_MISSING = "vt_missing"
@@ -155,11 +162,12 @@ class MenuState(StrEnum):
 
     LEFT = "left"
     READY = "ready"
+    READY_NO_ZONES = "ready_no_zones"
+    """Ready, with no zone known that could be asked for its way."""
+    ZONES_LEFT = "zones_left"
     CHANGED = "changed"
     UNCHANGED = "unchanged"
     REPLACED = "replaced"
-    PARTS_DONE = "parts_done"
-    """The Advanced sub-menu: all its parts confirmed."""
 
 
 _DECIDER_CHECKS: Final[Mapping[ControlState, VtCheck]] = MappingProxyType(
@@ -228,54 +236,51 @@ def vt_checks(
     return tuple(checks)
 
 
-def zone_choices(zones: tuple[VtZone, ...]) -> list[SelectOptionDict]:
+def counted_zones(zones: tuple[VtZone, ...]) -> tuple[VtZone, ...]:
     """The zones VT's central boiler counts, by their VT titles."""
-    counted = sorted(
-        (zone for zone in zones if zone.counted),
-        key=lambda zone: (zone.title.casefold(), zone.unique_id),
+    return tuple(
+        sorted(
+            (zone for zone in zones if zone.counted),
+            key=lambda zone: (zone.title.casefold(), zone.unique_id),
+        )
     )
-    return [SelectOptionDict(value=zone.unique_id, label=zone.title) for zone in counted]
 
 
 @dataclass(frozen=True, slots=True)
 class ZonesOffer:
-    """What the Small zones form offers now, and why it offers nothing when it does not."""
+    """The zones the pages show now, and why they show none when they do not."""
 
-    choices: list[SelectOptionDict]
+    zones: tuple[VtZone, ...]
     """The zones VT's central boiler counts; empty when none, or VT cannot be read."""
-    existing: frozenset[str] | None
-    """Every thermostat of VT now; None when they cannot be told (a stored id is then kept)."""
+    weights: Mapping[str, float]
+    """Each one's weight, from the powers of them all."""
     note: ZonesNote | None
-    """Set only when VT is missing or its thermostats cannot be read."""
+    """Set only when there is no zone to show."""
+
+    @property
+    def ids(self) -> tuple[str, ...]:
+        return tuple(zone.unique_id for zone in self.zones)
+
+    def zone(self, unique_id: str) -> VtZone | None:
+        return next((zone for zone in self.zones if zone.unique_id == unique_id), None)
 
 
 def zones_offer(hass: HomeAssistant) -> ZonesOffer:
-    """The zones to offer now, from ``zones.py`` only. Never raises for an unreadable VT."""
+    """The zones to show now, from ``zones.py`` only. Never raises for an unreadable VT."""
     if VT_DOMAIN not in hass.config.components:
-        return ZonesOffer([], None, ZonesNote.VT_MISSING)
+        return ZonesOffer((), {}, ZonesNote.VT_MISSING)
     try:
-        zones = vt_zones(hass)
+        zones = counted_zones(vt_zones(hass))
     except ZonesUnreadable:
-        return ZonesOffer([], None, ZonesNote.UNREADABLE)
-    return ZonesOffer(zone_choices(zones), frozenset(zone.unique_id for zone in zones), None)
+        return ZonesOffer((), {}, ZonesNote.UNREADABLE)
+    powers = {zone.unique_id: zone.power_w for zone in zones}
+    return ZonesOffer(zones, weights(powers), None if zones else ZonesNote.NONE)
 
 
 def unit_text(item: OptionField, degrees: Degrees) -> str:
     """The unit written beside ``item``'s number, in a form or an error text: Home Assistant's
-    for a temperature difference, none for votes and plain counts (the selector's own
-    translation names the votes)."""
-    if item.unit is Unit.DEGREES:
-        return degrees.symbol
-    if item.unit is Unit.VOTES:
-        return ""
-    return item.unit.value
-
-
-def _optional(key: str, value: object) -> probatio.Optional:
-    """The marker of a setting that may be left empty, ``value`` suggested when there is one."""
-    if value is None:
-        return probatio.Optional(key)
-    return probatio.Optional(key, description={"suggested_value": value})
+    for a temperature difference."""
+    return degrees.symbol if item.unit is Unit.DEGREES else item.unit.value
 
 
 def field_entry(
@@ -283,73 +288,72 @@ def field_entry(
     value: object,
     degrees: Degrees,
     *,
-    ranged: bool,
+    choices: Sequence[str] | None = None,
     excluded: Collection[str] = (),
 ) -> tuple[
-    probatio.Optional | probatio.Required, BooleanSelector | EntitySelector | NumberSelector
+    data_entry_flow.Optional | data_entry_flow.Required,
+    BooleanSelector | EntitySelector | NumberSelector | SelectSelector,
 ]:
-    """The form's marker and selector of one setting. ``ranged``: the number carries its range as
-    the selector's min and max (Home Assistant then refuses beyond it with its own message); not
-    inside a section, where that message would not stand on the field. ``excluded``: the entities
-    an entity's selector does not offer."""
-    if item.flag:
-        return probatio.Required(item.key, default=value), BooleanSelector()
+    """The form's marker and selector of one setting. A choice with no value has nothing
+    preselected. ``choices``: those offered, where not all of the field's. ``excluded``: the
+    entities an entity's selector does not offer. A field shown only for some choices carries
+    them as its condition."""
+    visible: Any = [
+        {"field": key, "operator": "in", "value": list(wanted)}
+        if isinstance(wanted, tuple)
+        else {"field": key, "value": wanted}
+        for key, wanted in item.when
+    ] or None
+    selector: BooleanSelector | EntitySelector | NumberSelector | SelectSelector
     if item.entity:
-        entities = EntitySelectorConfig(
-            domain=list(PUMP_DOMAINS), exclude_entities=sorted(excluded)
+        selector = EntitySelector(
+            EntitySelectorConfig(domain=list(PUMP_DOMAINS), exclude_entities=sorted(excluded))
         )
-        return _optional(item.key, value), EntitySelector(entities)
-    step = degrees.step if item.unit is Unit.DEGREES else item.step_size
-    config = NumberSelectorConfig(step=step, mode=NumberSelectorMode.BOX)
-    if ranged:
-        limits = shown_range(item, degrees=degrees)
-        if limits is not None:
-            config["min"], config["max"] = limits
-    unit = unit_text(item, degrees)
-    if item.unit is Unit.VOTES:
-        config["unit_of_measurement"] = _VOTES
-        config["translation_key"] = _VOTES
-    elif unit:
-        config["unit_of_measurement"] = unit
-    if item.optional:
-        return _optional(item.key, value), NumberSelector(config)
-    return probatio.Required(item.key, default=value), NumberSelector(config)
-
-
-def form_schema(
-    step: Step,
-    values: Mapping[str, Any],
-    *,
-    fields: Sequence[OptionField] | None = None,
-    degrees: Degrees = CELSIUS,
-    restore: bool = False,
-    excluded: Collection[str] = (),
-) -> probatio.Schema:
-    """The form of General or a part with settings, with ``values`` as its defaults. ``fields``:
-    the settings the form shows (``shown_fields``; None: all the step's). Settings of a section
-    are grouped in it, the section open; their numbers carry no range. ``excluded``: the entities
-    no selector offers (the plugin's own)."""
-    schema: dict[Any, Any] = {}
-    if step is Step.GENERAL:
-        schema[probatio.Required(LEVEL, default=values[LEVEL])] = SelectSelector(
+        suggested = None if value is None else {"suggested_value": value}
+        return (
+            data_entry_flow.Optional(item.key, description=suggested, visible=visible),
+            selector,
+        )
+    if item.choices:
+        selector = SelectSelector(
             SelectSelectorConfig(
-                options=[LEVEL_SIMPLE, LEVEL_ADVANCED],
-                translation_key=_LEVEL_KEY,
+                options=list(item.choices if choices is None else choices),
+                translation_key=item.key,
                 mode=SelectSelectorMode.LIST,
             )
         )
-        if restore:
-            default = values.get(RESTORE) is True
-            schema[probatio.Required(RESTORE, default=default)] = BooleanSelector()
-        return probatio.Schema(schema)
-    shown = tuple(item for item in FIELDS if item.step is step) if fields is None else fields
+    elif item.flag:
+        selector = BooleanSelector()
+    else:
+        step = degrees.step if item.unit is Unit.DEGREES else item.step_size
+        config = NumberSelectorConfig(step=step, mode=NumberSelectorMode.BOX)
+        if unit := unit_text(item, degrees):
+            config["unit_of_measurement"] = unit
+        selector = NumberSelector(config)
+    if value is None:
+        return data_entry_flow.Required(item.key, visible=visible), selector
+    return data_entry_flow.Required(item.key, default=value, visible=visible), selector
+
+
+def form_schema(
+    fields: Sequence[OptionField],
+    values: Mapping[str, Any],
+    *,
+    degrees: Degrees = CELSIUS,
+    choices: Mapping[str, Sequence[str]] | None = None,
+    excluded: Collection[str] = (),
+) -> probatio.Schema:
+    """The form of a page with ``values`` as its defaults. Settings of a section are grouped in
+    it, the section open. ``choices``: what a choice offers, where not all of its values.
+    ``excluded``: the entities no selector offers (the plugin's own)."""
+    schema: dict[Any, Any] = {}
     buckets: dict[Section, dict[Any, Any]] = {}
-    for item in shown:
+    for item in fields:
         marker, selector = field_entry(
             item,
             values.get(item.key),
             degrees,
-            ranged=item.section is None,
+            choices=(choices or {}).get(item.key),
             excluded=excluded,
         )
         if item.section is None:
@@ -376,6 +380,15 @@ def flatten_answers(answers: Mapping[str, Any]) -> dict[str, Any]:
         else:
             flat[key] = value
     return flat
+
+
+def way_choices(zone: VtZone, options: Mapping[str, Any]) -> tuple[str, ...]:
+    """The ways a zone's page offers: per cent only where VT gives a percentage, and where it is
+    stored already (nothing switches by itself)."""
+    offered = zone.has_percent is not False
+    if offered or zone_settings(options, zone.unique_id).way is Way.PERCENT:
+        return tuple(way.value for way in Way)
+    return (Way.TEMPERATURE.value,)
 
 
 def _is_number(value: object) -> TypeGuard[float]:
@@ -418,9 +431,6 @@ def field_label(texts: Mapping[str, str], category: str, item: OptionField) -> s
     return text if isinstance(text, str) and text else item.key
 
 
-_BY_KEY: Final = {item.key: item for item in FIELDS}
-
-
 def error_number(value: object, unit: str, language: str) -> str:
     """A number of an error text, with its unit, written as the language writes it."""
     if _is_number(value):
@@ -428,48 +438,192 @@ def error_number(value: object, unit: str, language: str) -> str:
     return str(value)
 
 
+def limit_text(way: Way, limit: float, degrees: Degrees, language: str) -> str:
+    """A zone's limit (in the core's unit) as a person reads it, rounded up, so that the zone
+    acts at the figure shown: degrees with two decimals at most, per cent with one."""
+    if way is Way.PERCENT:
+        return number_text(limit_up(limit * 100.0, 1) or 0.0, "%", language)
+    return number_text(limit_up(limit * degrees.per_k, 2) or 0.0, degrees.symbol, language)
+
+
 def error_placeholders(
     texts: Mapping[str, str],
     category: str,
+    selector: Mapping[str, str],
     candidate: Mapping[str, Any],
     step: Step,
     item: OptionField,
     code: str,
     degrees: Degrees,
     language: str,
+    offer: ZonesOffer,
+    unique_id: str = "",
 ) -> dict[str, str]:
     """The placeholders of an error's text: the setting's label (``field``), and what
-    ``options.py`` says of the error (``low``, ``high``, ``other``: a label), in the unit and the
-    language given. ``candidate``: the options the error was found in (the answers applied)."""
+    ``options.py`` says of the error, in the unit and the language given; ``zone`` is the title
+    of the zone whose limit it is, or the whole home. ``candidate``: the options the error was
+    found in (the answers applied)."""
     found: dict[str, str] = {"field": field_label(texts, category, item)}
     unit = unit_text(item, degrees)
-    for name, value in error_values(candidate, step, item.key, code, degrees).items():
-        if name == "other":
-            partner = _BY_KEY.get(str(value))
-            found[name] = field_label(texts, category, partner) if partner else str(value)
+    values = error_values(candidate, step, item.key, code, degrees, unique_id, offer.ids)
+    for name, value in values.items():
+        if name == "zone":
+            zone = offer.zone(value) if isinstance(value, str) else None
+            found[name] = zone.title if zone else option_text(selector, _AUTO_NOTE, "home")
+        elif name == "own" and _is_number(value):
+            found[name] = error_number(limit_up(value, 1), unit, language)
         else:
-            found[name] = error_number(value, unit, language)
+            number = round(value, 2) if _is_number(value) else value
+            found[name] = error_number(number, unit, language)
     return found
 
 
-def _plain_number(value: float, language: str) -> str:
-    """A number without a unit."""
-    return number_text(value, "", language).strip()
+def zone_line(
+    zone: VtZone,
+    weight: float,
+    options: Mapping[str, Any],
+    selector: Mapping[str, str],
+    degrees: Degrees,
+    language: str,
+) -> str:
+    """A zone of the list in a few words: its title, its way and from where it calls."""
+    settings = zone_settings(options, zone.unique_id)
+    way = settings.way
+    if way is None:
+        return f"{zone.title} · {option_text(selector, _ZONE_LINE, 'no_way')}"
+    if way is Way.PERCENT and zone.has_percent is False:
+        last = option_text(selector, _ZONE_LINE, "no_percent")
+    elif not settings.may_call:
+        last = option_text(selector, _ZONE_LINE, "not_alone")
+    else:
+        house = settings_from_options(options)[0].house
+        limit = limit_text(way, own_limit(house, settings, weight), degrees, language)
+        last = option_text(selector, _ZONE_LINE, "from").replace("{limit}", limit)
+    return f"{zone.title} · {option_text(selector, _ZONE_LINE, way.value)} · {last}"
 
 
-def field_placeholders(degrees: Degrees, language: str) -> dict[str, str]:
-    """The placeholders the texts of the settings' fields and errors carry, always all of them (the
-    error's four empty until an error fills them): the "When to heat" example and the very cold
-    zone's numbers in the user's unit, written as ``language`` writes them."""
-    zone = ZoneParams()
+def zones_without_way(offer: ZonesOffer, options: Mapping[str, Any]) -> list[str]:
+    """The titles of the counted zones for which no way of calling is chosen."""
+    return [
+        zone.title for zone in offer.zones if zone_settings(options, zone.unique_id).way is None
+    ]
+
+
+def _auto_note(
+    zone: VtZone,
+    weight: float,
+    options: Mapping[str, Any],
+    selector: Mapping[str, str],
+    degrees: Degrees,
+    language: str,
+) -> str:
+    """The automatic limit of a zone and what stands behind it: both ways' figures as they are in
+    force, a written value that is raised, and the zone's weight."""
+    house: HouseParams = settings_from_options(options)[0].house
+    settings = zone_settings(options, zone.unique_id)
+    figures: dict[str, str] = {}
+    for way, name in ((Way.TEMPERATURE, "own_k"), (Way.PERCENT, "own_pct")):
+        limit = own_limit(house, replace(settings, way=way, own=None), weight)
+        figures[name] = limit_text(way, limit, degrees, language)
+    line = option_text(selector, _AUTO_NOTE, "temperature" if zone.has_percent is False else "both")
+    for name, figure in figures.items():
+        line = line.replace("{" + name + "}", figure)
+    lines = [line]
+    value = written(settings)
+    if settings.way is not None and value is not None:
+        limit = own_limit(house, settings, weight)
+        if limit > value + _MET:
+            own = limit_text(settings.way, limit, degrees, language)
+            lines.append(option_text(selector, _AUTO_NOTE, "in_force").replace("{own}", own))
+    if usable_power(zone.power_w) is None:
+        lines.append(option_text(selector, _AUTO_NOTE, "no_power"))
+    else:
+        share = number_text(round(weight * 100.0, 1), "%", language)
+        lines.append(option_text(selector, _AUTO_NOTE, "weight").replace("{weight}", share))
+    return " ".join(lines)
+
+
+def automatic_limits(
+    offer: ZonesOffer, options: Mapping[str, Any], unique_id: str
+) -> dict[Way, float]:
+    """A zone's automatic limit by either way, from its weight, in the core's units."""
+    house = settings_from_options(options)[0].house
+    settings = zone_settings(options, unique_id)
+    weight = offer.weights.get(unique_id, 1.0)
+    return {way: own_limit(house, replace(settings, way=way, own=None), weight) for way in Way}
+
+
+def page_notes(
+    offer: ZonesOffer,
+    options: Mapping[str, Any],
+    selector: Mapping[str, str],
+    degrees: Degrees,
+    language: str,
+    *,
+    unique_id: str = "",
+    delay_s: float | None = None,
+) -> dict[str, str]:
+    """The lines the pages make from what VT says now, each empty where it has nothing to say:
+    ``note`` (why there is no zone), ``power_note``, and of the zone ``unique_id`` ``way_note``,
+    ``auto`` and ``relay_note``. ``delay_s``: VT's activation delay."""
+    notes = dict.fromkeys(("note", "power_note", "way_note", "auto", "relay_note"), "")
+    if offer.note is not None:
+        notes["note"] = option_text(selector, _ZONES_NOTE, offer.note.value)
+    if len(offer.zones) > 1:
+        without = [zone.title for zone in offer.zones if usable_power(zone.power_w) is None]
+        text = option_text(selector, "power_note", "no_power" if without else "powers_given")
+        notes["power_note"] = text.replace("{zones}", ", ".join(without))
+    zone = offer.zone(unique_id)
+    if zone is None:
+        return notes
+    if zone.has_percent is False:
+        lost = zone_settings(options, unique_id).way is Way.PERCENT
+        notes["way_note"] = option_text(selector, "way_note", "lost" if lost else "no_percent")
+    weight = offer.weights.get(unique_id, 1.0)
+    notes["auto"] = _auto_note(zone, weight, options, selector, degrees, language)
+    cycle = zone.relay_cycle_s
+    if cycle is not None and cycle > 0 and delay_s is not None and delay_s > 0:
+        share = min(math.ceil(delay_s / cycle * 100.0 - _MET), 100)
+        text = option_text(selector, "relay_note", "from")
+        notes["relay_note"] = text.replace("{n}", number_text(share, "%", language))
+    return notes
+
+
+async def async_pictures(hass: HomeAssistant) -> str:
+    """The address the pictures of the page "Home" are served from, the folder served when Home
+    Assistant's frontend runs; empty when that fails (the pictures' own words stand then)."""
+    try:
+        from .dashboard import STATIC_URL, async_serve, frontend_running
+
+        if frontend_running(hass):
+            await async_serve(hass)
+    except Exception:
+        _LOGGER.debug("Could not serve the pictures of the settings", exc_info=True)
+        return ""
+    return STATIC_URL
+
+
+def field_placeholders(
+    degrees: Degrees,
+    language: str,
+    options: Mapping[str, Any],
+    notes: Mapping[str, str],
+    pictures: str,
+) -> dict[str, str]:
+    """The placeholders the texts of the pages and errors carry, always all of them (an error's
+    empty until an error fills them): the numbers of the examples in the user's unit, written as
+    ``language`` writes them, the pictures' address and the notes (``page_notes``)."""
+    house = settings_from_options(options)[0].house
     return {
-        "very_cold": number_text(zone.level2_shortfall_k * degrees.per_k, degrees.symbol, language),
-        "very_cold_min": _plain_number(zone.level_s / 60.0, language),
-        **example(degrees, language),
+        **example(degrees, language, house),
+        "pictures": pictures,
+        **notes,
+        "zone": "",
         "field": "",
-        "other": "",
         "low": "",
         "high": "",
+        "own": "",
+        "end": "",
     }
 
 
@@ -504,32 +658,17 @@ async def async_checks_text(hass: HomeAssistant, entry: ConfigEntry | None = Non
     return "\n".join(lines)
 
 
-_MAIN_PARTS: Final = (Step.GENERAL.value, Step.WHEN.value, _ADVANCED)
+_MAIN_PARTS: Final = (Step.HOME, Step.ZONES)
 """The main menus' parts, in their order."""
 
 
-def _part_of(step: Step) -> str:
-    """The main menu's item that holds ``step``."""
-    return _ADVANCED if step in ADVANCED_STEPS else step.value
-
-
-def _part_of_problem(problem: str, level: object) -> str:
-    """The main menu's part a problem of ``clean_options`` belongs to: the part of the setting
-    (``alone``: small zones), General when the setting is not shown at the current ``level``, and
-    for anything else."""
-    shown = level == LEVEL_ADVANCED
-    for item in FIELDS:
-        if problem == f"{item.group.value}.{item.name}":
-            if not shown and (item.advanced or item.step in ADVANCED_STEPS):
-                return Step.GENERAL.value
-            return _part_of(item.step)
-    if problem == ALONE:
-        return _part_of(Step.ZONES) if shown else Step.GENERAL.value
-    return Step.GENERAL.value
+def _part_of_problem(problem: str) -> Step:
+    """The page a problem of ``clean_options`` belongs to."""
+    return Step.ZONES if problem.startswith(Step.ZONES.value) else Step.HOME
 
 
 class _Parts(ConfigEntryBaseFlow):
-    """The parts both flows share: General, When to heat and the Advanced sub-menu."""
+    """The pages both flows share: Home, the list of zones and one zone."""
 
     _CATEGORY: ClassVar[str]
     """The translations' category: ``config`` or ``options``."""
@@ -538,15 +677,14 @@ class _Parts(ConfigEntryBaseFlow):
 
     def __init__(self) -> None:
         super().__init__()
-        self._options: dict[str, Any] = {LEVEL: LEVEL_SIMPLE, ALONE: []}
+        self._options: dict[str, Any] = {}
         """The options as the forms have made them: canonical, nothing saved yet."""
         self._confirmed: set[Step] = set()
-        self._pending: dict[Step, dict[str, str]] = {}
-        """Errors for a form "Create" / "Save and finish" opens."""
+        self._pending: dict[str, str] = {}
+        """Errors for the page "Home" that "Create" / "Save and finish" opens."""
         self._changed: set[Step] = set()
-        self._zones_shown: list[str] | None = None
-        """The zone ids the last shown Zones form offered (empty: the form without a field);
-        None before it is shown."""
+        self._zone = ""
+        """The zone whose page is open."""
         self._shown_degrees: Degrees | None = None
         """The unit of the last shown form of settings: its answer is read in it, also when Home
         Assistant's unit changes before "Submit"; None before any is shown."""
@@ -556,236 +694,138 @@ class _Parts(ConfigEntryBaseFlow):
     async def _async_main_menu(self) -> ConfigFlowResult:
         raise NotImplementedError
 
-    def _main_items(self) -> list[str]:
-        """The main menu's parts; its last item is the flow's."""
-        simple = self._options.get(LEVEL) != LEVEL_ADVANCED
-        general = "general_hidden" if simple and advanced_stored(self._options) else "general"
-        items = [general, Step.WHEN.value]
-        if not simple:
-            items.append(_ADVANCED)
-        return items
-
-    def _missing_parts(self) -> list[str]:
-        """The main menu's parts not confirmed yet (Advanced until all its parts are)."""
-        steps: tuple[Step, ...] = (Step.GENERAL, Step.WHEN)
-        if self._options.get(LEVEL) == LEVEL_ADVANCED:
-            steps += ADVANCED_STEPS
-        missing: list[str] = []
-        for step in steps:
-            if step not in self._confirmed and _part_of(step) not in missing:
-                missing.append(_part_of(step))
-        return missing
-
-    def _changed_parts(self) -> list[str]:
-        """The main menu's parts changed in this flow, in menu order."""
-        parts = {_part_of(step) for step in self._changed}
-        return [part for part in _MAIN_PARTS if part in parts]
-
-    async def _async_state(
-        self, state: MenuState, parts: Sequence[str] = (), menu: str | None = None
-    ) -> str:
-        """A menu's state line, naming ``parts`` by their labels in ``menu`` (the main menu by
-        default), in Home Assistant's language."""
+    async def _async_state(self, state: MenuState, parts: Sequence[str] = ()) -> str:
+        """A menu's state line, naming ``parts`` by their labels in the main menu, in Home
+        Assistant's language."""
         states = await _async_texts(self.hass, "selector")
         text = option_text(states, _MENU_STATE, state.value)
         if not parts:
             return text
         labels = await _async_texts(self.hass, self._CATEGORY)
-        prefix = f"component.{DOMAIN}.{self._CATEGORY}.step.{menu or self._MAIN}.menu_options"
+        prefix = f"component.{DOMAIN}.{self._CATEGORY}.step.{self._MAIN}.menu_options"
         names = ", ".join(labels.get(f"{prefix}.{part}") or part for part in parts)
         return f"{text} {names}."
 
-    async def async_step_advanced(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """The Advanced sub-menu: its parts, then "Back"."""
-        return self.async_show_menu(
-            step_id=_ADVANCED,
-            menu_options=[*(step.value for step in ADVANCED_STEPS), _BACK],
-            description_placeholders={"state": await self._async_advanced_state()},
-        )
+    # The pages
 
-    async def _async_advanced_state(self) -> str:
-        """The setup's: the parts still to confirm, or all confirmed."""
-        left = [step.value for step in ADVANCED_STEPS if step not in self._confirmed]
-        if left:
-            return await self._async_state(MenuState.LEFT, left, _ADVANCED)
-        return await self._async_state(MenuState.PARTS_DONE)
+    async def _async_problem(self, errors: Mapping[str, str]) -> ConfigFlowResult:
+        """Open the page "Home" with what "Create" / "Save and finish" found."""
+        self._pending = dict(errors)
+        return await self.async_step_home()
 
-    async def async_step_back(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Back from the Advanced sub-menu to the main menu."""
-        return await self._async_main_menu()
-
-    # The parts
-
-    async def _async_step_of(self, step: Step) -> ConfigFlowResult:
-        """``step``'s form without input."""
-        if step is Step.GENERAL:
-            return await self.async_step_general()
-        if step is Step.ZONES:
-            return await self.async_step_zones()
-        return await self._async_field_step(step, None)
-
-    async def _async_confirmed(self, step: Step, before: Mapping[str, Any]) -> ConfigFlowResult:
-        """``step`` passed its checks: confirmed (changed when the options did), back to the menu
-        it was opened from."""
-        self._confirmed.add(step)
-        if self._options != before:
-            self._changed.add(step)
-        if step in ADVANCED_STEPS:
-            return await self.async_step_advanced()
-        return await self._async_main_menu()
-
-    async def _async_problem(self, problem: tuple[Step, dict[str, str]]) -> ConfigFlowResult:
-        """Open the form that can fix what "Create" / "Save and finish" found, with its errors —
-        never a step the current menus do not offer (an advanced part at the simple level): then
-        General, which says an advanced setting hidden at this level does not fit."""
-        step, errors = problem
-        offered: tuple[Step, ...] = (Step.GENERAL, Step.WHEN)
-        if self._options.get(LEVEL) == LEVEL_ADVANCED:
-            offered += ADVANCED_STEPS
-        if step not in offered:
-            step, errors = Step.GENERAL, {LEVEL: OptionError.HIDDEN_CONFLICT.value}
-        self._pending[step] = dict(errors)
-        return await self._async_step_of(step)
-
-    async def async_step_general(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """The level of detail, and "Restore advanced settings to their defaults"."""
-        if user_input is not None:
-            errors = form_errors(self._options, Step.GENERAL, user_input)
-            if not errors:
-                before = self._options
-                self._options = apply_form(self._options, Step.GENERAL, user_input)
-                return await self._async_confirmed(Step.GENERAL, before)
-            values: dict[str, Any] = {
-                LEVEL: user_input.get(LEVEL, form_values(self._options, Step.GENERAL)[LEVEL]),
-                RESTORE: user_input.get(RESTORE) is True,
-            }
-        else:
-            errors = self._pending.pop(Step.GENERAL, {})
-            values = form_values(self._options, Step.GENERAL)
-        return self.async_show_form(
-            step_id=Step.GENERAL.value,
-            data_schema=form_schema(Step.GENERAL, values, restore=True),
-            errors=errors or None,
-        )
-
-    async def async_step_general_hidden(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """General, so named in the menu while hidden advanced settings are active."""
-        return await self.async_step_general(user_input)
-
-    async def async_step_zones(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Small zones: the zones that may start the boiler alone (a double vote), among those
-        VT's central boiler counts."""
-        hass = self.hass
-        offer = zones_offer(hass)
-        existing, note, offered = offer.existing, offer.note, offer.choices
-        offered_ids = [choice["value"] for choice in offered]
-        stored_alone = self._options.get(ALONE)
-        stored = [
-            item
-            for item in (stored_alone if isinstance(stored_alone, list | tuple) else [])
-            if isinstance(item, str)
-        ]
-        if user_input is not None:
-            # The answer is read against what the shown form offered, not what VT offers now: a
-            # zone counted (or VT unloaded) between showing and submitting changes nothing.
-            shown = self._zones_shown if self._zones_shown is not None else offered_ids
-            self._zones_shown = None
-            alone = alone_from_answer(stored, shown, user_input.get(ALONE), existing)
-            before = self._options
-            self._options = {**self._options, ALONE: alone}
-            return await self._async_confirmed(Step.ZONES, before)
-        texts = await _async_texts(hass, "selector")
-        self._zones_shown = offered_ids
-        if not offered:
-            note = note or ZonesNote.NONE
-            return self.async_show_form(
-                step_id=Step.ZONES.value,
-                description_placeholders={"note": option_text(texts, _ZONES_NOTE, note.value)},
-            )
-        suggested = [item for item in stored if item in offered_ids]
-        selector = SelectSelector(
-            SelectSelectorConfig(options=offered, multiple=True, mode=SelectSelectorMode.LIST)
-        )
-        return self.async_show_form(
-            step_id=Step.ZONES.value,
-            data_schema=probatio.Schema(
-                {probatio.Optional(ALONE, description={"suggested_value": suggested}): selector}
-            ),
-            description_placeholders={
-                "note": option_text(texts, _ZONES_NOTE, ZonesNote.SOME.value)
-            },
-        )
-
-    async def async_step_when(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """When to heat: the cold zone's shortfall and wait, and (advanced) when it stops asking."""
-        return await self._async_field_step(Step.WHEN, user_input)
-
-    async def async_step_advanced_requests(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Advanced: the other reasons to heat."""
-        return await self._async_field_step(Step.ADVANCED_REQUESTS, user_input)
-
-    async def async_step_advanced_call(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Advanced: how many votes start the boiler."""
-        return await self._async_field_step(Step.ADVANCED_CALL, user_input)
-
-    async def async_step_advanced_heat(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Advanced: the sensor "Heat unavailable" — the minutes, and the boiler's pump."""
-        return await self._async_field_step(Step.ADVANCED_HEAT, user_input)
-
-    def _own_entities(self, step: Step) -> frozenset[str]:
-        """The plugin's own entities, for a form that lets the user pick one; else none."""
-        picks = any(item.entity for item in shown_fields(self._options, step))
-        return own_entities(self.hass) if picks else frozenset()
-
-    async def _async_field_step(
-        self, step: Step, user_input: dict[str, Any] | None
-    ) -> ConfigFlowResult:
-        """A form of settings: refused with its error and the typed values kept, or applied and
-        confirmed. The answer is read in the unit of the form that was shown. Home Assistant sends
-        an emptied entity field as absent, which here means removed: the form always shows it."""
+    async def async_step_home(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The limits of the whole home, and how the overrun is told: refused with its error and
+        the typed values kept, or applied and confirmed. The answer is read in the unit of the
+        form that was shown. Home Assistant sends an emptied entity field as absent, which here
+        means removed."""
         degrees = degrees_of(self.hass)
+        offer = zones_offer(self.hass)
+        candidate: Mapping[str, Any] = self._options
+        errors: Mapping[str, str]
         if user_input is not None:
             asked = self._shown_degrees or degrees
             answers = flatten_answers(user_input)
-            for item in shown_fields(self._options, step):
-                if item.entity:
-                    answers.setdefault(item.key, None)
+            if answers.get(OVERRUN_BY) == BY_ENTITY:
+                answers.setdefault("pump_entity", None)
             errors = form_errors(
                 self._options,
-                step,
+                Step.HOME,
                 answers,
                 degrees=asked,
-                own_entities=self._own_entities(step),
+                own_entities=own_entities(self.hass),
+                counted=offer.ids,
             )
             if not errors:
                 before = self._options
-                self._options = apply_form(self._options, step, answers, degrees=asked)
-                return await self._async_confirmed(step, before)
-            candidate = apply_form(self._options, step, answers, degrees=asked)
-            shown = form_values(self._options, step, degrees=degrees)
-            values = {
-                item.key: _retyped(item, answers[item.key], asked, degrees)
-                if item.key in answers
-                else (None if item.optional else shown.get(item.key))
-                for item in shown_fields(self._options, step)
-            }
+                self._options = apply_form(self._options, Step.HOME, answers, degrees=asked)
+                self._confirmed.add(Step.HOME)
+                if self._options != before:
+                    self._changed.add(Step.HOME)
+                return await self._async_main_menu()
+            candidate = apply_form(self._options, Step.HOME, answers, degrees=asked)
+            values = form_values(self._options, Step.HOME, degrees=degrees)
+            for item in FIELDS:
+                if item.key in answers:
+                    values[item.key] = _retyped(item, answers[item.key], asked, degrees)
         else:
-            errors = self._pending.pop(step, {})
-            candidate = self._options
-            values = form_values(self._options, step, degrees=degrees)
-        return await self._async_show_fields(step, values, candidate, errors, degrees)
+            errors, self._pending = self._pending, {}
+            values = form_values(self._options, Step.HOME, degrees=degrees)
+        return await self._async_show_fields(Step.HOME, values, candidate, errors, degrees, offer)
+
+    async def async_step_zones(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The list of the zones VT's central boiler counts, those without a way of calling
+        first; picking one opens its page."""
+        offer = zones_offer(self.hass)
+        if user_input is not None:
+            picked = user_input.get(_ZONE)
+            if picked == _BACK:
+                return await self._async_main_menu()
+            if isinstance(picked, str) and offer.zone(picked) is not None:
+                self._zone = picked
+                return await self.async_step_zone()
+        degrees = degrees_of(self.hass)
+        language = self.hass.config.language
+        texts = await _async_texts(self.hass, "selector")
+        ordered = sorted(
+            offer.zones,
+            key=lambda zone: zone_settings(self._options, zone.unique_id).way is not None,
+        )
+        lines = [
+            SelectOptionDict(
+                value=zone.unique_id,
+                label=zone_line(
+                    zone,
+                    offer.weights.get(zone.unique_id, 1.0),
+                    self._options,
+                    texts,
+                    degrees,
+                    language,
+                ),
+            )
+            for zone in ordered
+        ]
+        lines.append(SelectOptionDict(value=_BACK, label=option_text(texts, _ZONE_LINE, _BACK)))
+        selector = SelectSelector(SelectSelectorConfig(options=lines, mode=SelectSelectorMode.LIST))
+        return self.async_show_form(
+            step_id=Step.ZONES.value,
+            data_schema=probatio.Schema({probatio.Required(_ZONE, default=_BACK): selector}),
+            description_placeholders=page_notes(offer, self._options, texts, degrees, language),
+        )
+
+    async def async_step_zone(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """One zone's settings; saved, back to the list. A zone VT no longer counts: the list,
+        nothing written."""
+        offer = zones_offer(self.hass)
+        zone = offer.zone(self._zone)
+        if zone is None:
+            return await self.async_step_zones()
+        degrees = degrees_of(self.hass)
+        candidate: Mapping[str, Any] = self._options
+        errors: Mapping[str, str] = {}
+        answers: Mapping[str, Any] = {}
+        asked = self._shown_degrees or degrees
+        if user_input is not None:
+            answers = user_input
+            errors = form_errors(
+                self._options,
+                Step.ZONE,
+                answers,
+                degrees=asked,
+                unique_id=zone.unique_id,
+                counted=offer.ids,
+            )
+            candidate = apply_zone(self._options, zone.unique_id, answers, degrees=asked)
+            if not errors:
+                if candidate != self._options:
+                    self._changed.add(Step.ZONES)
+                self._options = dict(candidate)
+                return await self.async_step_zones()
+        automatic = automatic_limits(offer, self._options, zone.unique_id)
+        values = zone_values(self._options, zone.unique_id, automatic, degrees=degrees)
+        for item in ZONE_FIELDS:
+            if item.key in answers:
+                values[item.key] = _retyped(item, answers[item.key], asked, degrees)
+        return await self._async_show_fields(Step.ZONE, values, candidate, errors, degrees, offer)
 
     async def _async_show_fields(
         self,
@@ -794,47 +834,63 @@ class _Parts(ConfigEntryBaseFlow):
         candidate: Mapping[str, Any],
         errors: Mapping[str, str],
         degrees: Degrees,
+        offer: ZonesOffer,
     ) -> ConfigFlowResult:
         """Show ``step``'s form in ``degrees``. Of ``errors`` (by form key, for ``candidate``, the
         options with the refused answer) only the first, in the form's order, is shown: on its
         section, or on its field where the form has none. The placeholders are always complete."""
         self._shown_degrees = degrees
-        placeholders = field_placeholders(degrees, self.hass.config.language)
+        language = self.hass.config.language
+        selector = await _async_texts(self.hass, "selector")
+        zone = offer.zone(self._zone) if step is Step.ZONE else None
+        notes = page_notes(
+            offer,
+            self._options,
+            selector,
+            degrees,
+            language,
+            unique_id=zone.unique_id if zone else "",
+            delay_s=read_central(self.hass).boiler.delay_s,
+        )
+        pictures = await async_pictures(self.hass)
+        placeholders = field_placeholders(degrees, language, candidate, notes, pictures)
+        choices: dict[str, Sequence[str]] = {}
+        if zone is not None:
+            placeholders["zone"] = zone.title
+            choices[WAY] = way_choices(zone, self._options)
+        fields = FIELDS if step is Step.HOME else ZONE_FIELDS
         shown_errors: dict[str, str] | None = None
-        fields = shown_fields(self._options, step)
-        if errors:
-            found = next(((item, errors[item.key]) for item in fields if item.key in errors), None)
-            if found is None:
-                shown_errors = dict(errors)
-            else:
-                item, code = found
-                shown_errors = {(item.section.value if item.section else item.key): code}
-                placeholders.update(
-                    await self._async_error_placeholders(candidate, step, item, code, degrees)
+        found = next(((item, errors[item.key]) for item in fields if item.key in errors), None)
+        if found is not None:
+            item, code = found
+            shown_errors = {(item.section.value if item.section else item.key): code}
+            texts = await _async_texts(self.hass, self._CATEGORY)
+            placeholders.update(
+                error_placeholders(
+                    texts,
+                    self._CATEGORY,
+                    selector,
+                    candidate,
+                    step,
+                    item,
+                    code,
+                    degrees,
+                    language,
+                    offer,
+                    self._zone,
                 )
+            )
         return self.async_show_form(
             step_id=step.value,
             data_schema=form_schema(
-                step, values, fields=fields, degrees=degrees, excluded=self._own_entities(step)
+                fields,
+                values,
+                degrees=degrees,
+                choices=choices,
+                excluded=own_entities(self.hass) if step is Step.HOME else frozenset(),
             ),
             errors=shown_errors,
             description_placeholders=placeholders,
-        )
-
-    async def _async_error_placeholders(
-        self,
-        candidate: Mapping[str, Any],
-        step: Step,
-        item: OptionField,
-        code: str,
-        degrees: Degrees,
-    ) -> dict[str, str]:
-        """The placeholders of an error's text: the setting's label, and what ``options.py`` says
-        of the error (``low``, ``high``, ``other``), in Home Assistant's language and unit."""
-        language = self.hass.config.language
-        texts = await _async_texts(self.hass, self._CATEGORY)
-        return error_placeholders(
-            texts, self._CATEGORY, candidate, step, item, code, degrees, language
         )
 
 
@@ -846,57 +902,66 @@ class ZoneBoilerDemandConfigFlow(_Parts, ConfigFlow, domain=DOMAIN):
     _MAIN: ClassVar[str] = "menu"
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """The first form is General."""
-        return await self.async_step_general()
+        """The first page is the menu."""
+        return await self.async_step_menu()
 
     async def _async_main_menu(self) -> ConfigFlowResult:
         return await self.async_step_menu()
 
     async def async_step_menu(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """The parts, then "Configuration incomplete" until each shown part is confirmed, then
-        "Create"."""
-        missing = self._missing_parts()
-        if missing:
-            state = await self._async_state(MenuState.LEFT, missing)
-        else:
-            state = await self._async_state(MenuState.READY)
+        """The pages, then "Configuration incomplete" until "Home" is confirmed and every counted
+        zone has its way of calling, then "Create". Where VT's zones cannot be read, none is
+        asked."""
+        offer = zones_offer(self.hass)
+        unchosen = zones_without_way(offer, self._options)
+        lines: list[str] = []
+        if Step.HOME not in self._confirmed:
+            lines.append(await self._async_state(MenuState.LEFT, [Step.HOME.value]))
+        if unchosen:
+            text = await self._async_state(MenuState.ZONES_LEFT)
+            lines.append(text.replace("{zones}", ", ".join(unchosen)))
+        last = "incomplete" if lines else "finish"
+        if not lines:
+            ready = MenuState.READY if offer.note is None else MenuState.READY_NO_ZONES
+            lines.append(await self._async_state(ready))
         return self.async_show_menu(
             step_id=self._MAIN,
-            menu_options=[*self._main_items(), "incomplete" if missing else "finish"],
+            menu_options=[*(step.value for step in _MAIN_PARTS), last],
             description_placeholders={
                 "checks": await async_checks_text(self.hass),
-                "state": state,
+                "state": " ".join(lines),
             },
         )
 
     async def async_step_incomplete(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """The first part not confirmed yet (Advanced: its sub-menu)."""
-        missing = self._missing_parts()
-        if not missing:
-            return await self.async_step_menu()
-        if missing[0] == _ADVANCED:
-            return await self.async_step_advanced()
-        return await self._async_step_of(Step(missing[0]))
+        """The first page still to fill in."""
+        if Step.HOME not in self._confirmed:
+            return await self.async_step_home()
+        if zones_without_way(zones_offer(self.hass), self._options):
+            return await self.async_step_zones()
+        return await self.async_step_menu()
 
     async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Check everything again, then create the entry: no data, the settings in the
         options."""
         problem = first_problem(self._options)
         if problem is not None:
-            return await self._async_problem(problem)
+            return await self._async_problem(problem[1])
+        if zones_without_way(zones_offer(self.hass), self._options):
+            return await self.async_step_incomplete()
         return self.async_create_entry(title=TITLE, data={}, options=self._options)
 
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> ZoneBoilerDemandOptionsFlow:
-        """The options: the same parts, saved together."""
+        """The options: the same pages, saved together."""
         return ZoneBoilerDemandOptionsFlow()
 
 
 class ZoneBoilerDemandOptionsFlow(_Parts, OptionsFlow):
-    """The options: a menu of the parts, each returning to it; "Save and finish" saves them
+    """The options: a menu of the pages, each returning to it; "Save and finish" saves them
     together. A save never reloads the entry: the running plugin applies the new settings through
     its update listener, and its registration with VT and the boiler's run go on."""
 
@@ -927,47 +992,39 @@ class ZoneBoilerDemandOptionsFlow(_Parts, OptionsFlow):
         return await self.async_step_init()
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """The parts, then "Save and finish"; the description names what could not be used and
+        """The pages, then "Save and finish"; the description names what could not be used and
         what changed in this flow."""
         self._load()
         lines: list[str] = []
         if self._problems:
-            level = self._options.get(LEVEL)
-            parts = {_part_of_problem(problem, level) for problem in self._problems}
-            replaced = [part for part in _MAIN_PARTS if part in parts]
+            parts = {_part_of_problem(problem) for problem in self._problems}
+            replaced = [part.value for part in _MAIN_PARTS if part in parts]
             lines.append(await self._async_state(MenuState.REPLACED, replaced))
-        changed = self._changed_parts() if self._options != self._original else []
-        if changed:
+        changed = [part.value for part in _MAIN_PARTS if part in self._changed]
+        if changed and self._options != self._original:
             lines.append(await self._async_state(MenuState.CHANGED, changed))
         else:
             lines.append(await self._async_state(MenuState.UNCHANGED))
         return self.async_show_menu(
             step_id=self._MAIN,
-            menu_options=[*self._main_items(), "save"],
+            menu_options=[*(step.value for step in _MAIN_PARTS), "save"],
             description_placeholders={
                 "checks": await async_checks_text(self.hass, self.config_entry),
                 "state": " ".join(lines),
             },
         )
 
-    async def _async_advanced_state(self) -> str:
-        """The options': the advanced parts changed in this flow, or none."""
-        changed = [step.value for step in ADVANCED_STEPS if step in self._changed]
-        if changed and self._options != self._original:
-            return await self._async_state(MenuState.CHANGED, changed, _ADVANCED)
-        return await self._async_state(MenuState.UNCHANGED)
-
     async def async_step_save(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Check everything again, then save once: E2's keys from this flow, every other key as
-        stored now (the zones' switches' ``joining`` included). Nothing reloads. The settings
-        changed elsewhere since this flow read them (the dashboard's tab saved): nothing is saved,
-        the flow ends with ``changed_elsewhere``, and the user opens the options again."""
+        """Check everything again, then save once: the forms' keys from this flow, every other key
+        as stored now. Nothing reloads. The settings changed elsewhere since this flow read them
+        (the dashboard's tab saved): nothing is saved, the flow ends with ``changed_elsewhere``,
+        and the user opens the options again."""
         self._load()
         if revision(self.config_entry.options) != self._revision:
             return self.async_abort(reason="changed_elsewhere")
         problem = first_problem(self._options)
         if problem is not None:
-            return await self._async_problem(problem)
+            return await self._async_problem(problem[1])
         current = self.config_entry.options
         data = merged(self._options, current)
         return self.async_create_entry(data=data)

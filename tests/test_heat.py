@@ -45,7 +45,6 @@ from tests.test_runtime import NO_ASK, Home, requests, want
 from tests.test_runtime import flip as flip_command
 from tests.vt_fakes import (
     ACTIVATE_KEY,
-    DELAY_KEY,
     OtherDecider,
     central_infos,
     reset_vtherm_api_class,
@@ -286,8 +285,7 @@ async def test_with_an_activation_delay_the_sensor_goes_off_when_the_start_goes_
     r = await rig(home, heating=False)
     await home.advance(MINUTES_S + 60)
     assert r.shown() == (ON, MINUTES_OVER)
-    home.infos(**{DELAY_KEY: 60})
-    home.boiler.activation_delay_s = 60
+    home.valve_time(60)
     await home.advance(30)  # the delay is read at the next evaluation
     assert r.runtime.vt_delay_s == 60.0
     want(home, True)
@@ -301,10 +299,11 @@ async def test_with_an_activation_delay_the_sensor_goes_off_when_the_start_goes_
     await to(r, start.at + 59)
     assert r.shown() == (ON, MINUTES_OVER)
     await to(r, start.at + 60)
-    assert r.shown() == (OFF, BOILER_ON)
-    home.boiler.finish_delay()
-    await home.hass.async_block_till_done()
     assert home.boiler.is_on is True
+    assert r.shown() == (OFF, BOILER_ON)
+    await home.advance(30)
+    # VT asked as its delay ended, and once more for the plugin to know that the boiler runs
+    assert [ask.boiler_on for ask in r.asks if ask.at >= start.at + 60] == [False, True]
     assert r.shown() == (OFF, BOILER_ON)
 
 
@@ -500,18 +499,20 @@ async def test_the_pump_set_changed_and_removed_live_in_each_phase(home: Home, p
         await flip(home, r.runtime, False)
     assert r.watch.pump is Pump.NOT_SET
 
-    r.runtime.apply_settings(heat_settings(MINUTES_S, PUMP))
+    r.runtime.apply_settings(home.chosen(heat_settings(MINUTES_S, PUMP)))
     await home.advance(30)
     assert r.watch.pump is Pump.RUNNING
-    r.runtime.apply_settings(heat_settings(MINUTES_S, other))
+    r.runtime.apply_settings(home.chosen(heat_settings(MINUTES_S, other)))
     await home.advance(30)
     assert r.watch.pump is Pump.STOPPED
     home.hass.states.async_set(PUMP, "off")  # the old one no longer matters
     await home.hass.async_block_till_done()
     assert r.watch.pump is Pump.STOPPED
-    r.runtime.apply_settings(heat_settings(MINUTES_S, None))
+    r.runtime.apply_settings(home.chosen(heat_settings(MINUTES_S, None)))
     await home.advance(30)
     assert r.watch.pump is Pump.NOT_SET
+    assert r.runtime.command is (phase == "heating")  # the settings of the sensor change no answer
+    assert home.boiler.is_on is (phase == "heating")
     assert r.runtime.failed is False
 
 
@@ -522,7 +523,7 @@ async def test_a_pump_chosen_in_the_middle_of_the_count_starts_with_its_present_
     await flip(home, r.runtime, False)
     stop = r.stops()[0]
     home.hass.states.async_set(PUMP, "on")
-    r.runtime.apply_settings(heat_settings(MINUTES_S, PUMP))
+    r.runtime.apply_settings(home.chosen(heat_settings(MINUTES_S, PUMP)))
     await home.advance(30)
     assert r.watch.pump is Pump.RUNNING
     # seen running inside the count (before its limit): from now on the pump decides
@@ -536,7 +537,7 @@ async def test_raising_the_minutes_does_not_turn_the_sensor_off_once_it_is_on(ho
     await flip(home, r.runtime, False)
     await home.advance(MINUTES_S + 30)
     assert r.shown() == (ON, MINUTES_OVER)
-    r.runtime.apply_settings(heat_settings(3000.0))
+    r.runtime.apply_settings(home.chosen(heat_settings(3000.0)))
     await home.advance(60)
     assert r.shown() == (ON, MINUTES_OVER)
 
@@ -545,7 +546,7 @@ async def test_new_minutes_count_from_the_same_switching_off(home: Home) -> None
     r = await rig(home)
     await flip(home, r.runtime, False)
     stop = r.stops()[0]
-    r.runtime.apply_settings(heat_settings(200.0))
+    r.runtime.apply_settings(home.chosen(heat_settings(200.0)))
     await home.advance(30)
     assert r.shown() == (OFF, OVERRUN)
     await to(r, stop.at + 199)

@@ -1,20 +1,20 @@
-// The tab's second page, "Settings" (plan J §D.5 and §D.6): the plugin's options, drawn from what the
-// plugin's two administrator commands answer (`settings_api.py`: `…/settings` reads the pages at a
-// level, `…/settings/save` saves one page). The page is generic: it knows no setting, default,
+// The tab's second page, "Settings": the plugin's options, drawn from what the
+// plugin's two administrator commands answer (`settings_api.py`: `…/settings` reads the pages,
+// `…/settings/save` saves one page). The page is generic: it knows no setting, default,
 // range, check or text of the plugin's. The pages, their sections and fields, every name,
 // description, unit and error text come from the answer, in the user's language; the server checks
 // everything and says where a value is wrong. The page only keeps what the person typed, never
 // sends a number it cannot read, and says what happened.
 //
 // Safe by what it does not do:
-// - a text of the answer is drawn as text, never as HTML (only `**bold**` becomes an element);
-// - the only things that read again are the person's own acts (the switch of the level, "try
-//   again", a save the plugin answered "changed" to) and a change of the language, the texts being
+// - a text of the answer is drawn as text, never as HTML (only `**bold**` becomes an element, and a
+//   paragraph that is one picture of the plugin's own folder an image);
+// - the only things that read again are the person's own acts ("try again", a save the plugin
+//   answered "changed" to) and a change of the language, the texts being
 //   the server's; a refused save reads nothing; nothing reads on a timer, so nothing typed is
 //   overwritten unasked;
-// - what was typed and cannot stay (the settings changed elsewhere, a hidden setting) is listed;
-// - one save at a time; a card saves the whole page it belongs to; restoring the defaults asks
-//   first; the answer of a save marks nothing as saved unless the plugin said it saved.
+// - what was typed and cannot stay (the settings changed elsewhere) is listed;
+// - one save at a time; a card saves the whole page it belongs to; the answer of a save marks nothing as saved unless the plugin said it saved.
 //
 // The pure parts come first (`parseNumber`, `valuesOf`, `carryOver` …); the element only draws them.
 import type { Hass } from "@vtherm/dashboard-sdk";
@@ -31,13 +31,8 @@ export const SETTINGS_TAG = "vtherm-zone-boiler-demand-settings";
 export const COMMAND = "vtherm_zone_boiler_demand/settings";
 export const SAVE_COMMAND = "vtherm_zone_boiler_demand/settings/save";
 
-/** The commands' own vocabulary (not the plugin's settings): the argument `level`, its two values,
- * the field that carries it, the field that asks to restore the defaults, the error codes of the
- * commands, and the key of an error that stands on none of the page's fields. */
-export const LEVEL_KEY = "level";
-export const SIMPLE = "simple";
-export const ADVANCED = "advanced";
-export const RESTORE_KEY = "restore_defaults";
+/** The commands' own vocabulary (not the plugin's settings): the error codes of the commands, and
+ * the key of an error that stands on none of the page's fields. */
 export const CHANGED = "changed";
 export const BAD_PAGE = "bad_page";
 export const UNAUTHORIZED = "unauthorized";
@@ -49,12 +44,13 @@ export interface Field {
   key: string;
   name: string;
   description: string;
-  /** The value now: a number, a boolean, a string, a list of strings, or `null`. */
+  /** The value now: a number, a boolean, a string, or `null`. */
   value: unknown;
   /** The selector as the plugin's options flow draws it: `{boolean: {}}`, `{number: {…}}`,
-   * `{select: {options, multiple}}`. */
+   * `{select: {options}}`. */
   selector: Readonly<Record<string, unknown>>;
-  optional: boolean;
+  /** The field stands on the page only while each of these fields of the page holds that value. */
+  when: readonly { field: string; value: unknown }[];
 }
 
 export interface Section {
@@ -74,9 +70,6 @@ export interface Page {
 
 export interface SettingsView {
   revision: string;
-  /** The level the pages are shown at, and the stored one. */
-  level: string;
-  stored_level: string;
   unit: string;
   pages: Page[];
 }
@@ -108,6 +101,21 @@ function listOf(value: unknown, part: string): readonly unknown[] {
   return value;
 }
 
+/** The conditions of a field; a list that is missing or malformed (a value that is no text, number or
+ * boolean) is none, so the field is shown. */
+function whenOf(value: unknown): Field["when"] {
+  if (!Array.isArray(value)) return [];
+  const pairs: { field: string; value: unknown }[] = [];
+  for (const item of value as unknown[]) {
+    if (typeof item !== "object" || item === null) return [];
+    const { field, value: wanted } = item as Record_;
+    const plain = typeof wanted === "string" || typeof wanted === "number" || typeof wanted === "boolean";
+    if (typeof field !== "string" || !plain) return [];
+    pairs.push({ field, value: wanted });
+  }
+  return pairs;
+}
+
 function fieldOf(raw: unknown): Field {
   const item = recordOf(raw, "field");
   return {
@@ -116,7 +124,7 @@ function fieldOf(raw: unknown): Field {
     description: typeof item["description"] === "string" ? item["description"] : "",
     value: item["value"] ?? null,
     selector: recordOf(item["selector"], "field.selector"),
-    optional: item["optional"] === true,
+    when: whenOf(item["when"]),
   };
 }
 
@@ -148,8 +156,6 @@ export function settingsOf(raw: unknown): SettingsView {
   const answer = recordOf(raw, "answer");
   return {
     revision: textOf(answer["revision"], "revision"),
-    level: textOf(answer["level"], "level"),
-    stored_level: textOf(answer["stored_level"], "stored_level"),
     unit: typeof answer["unit"] === "string" ? answer["unit"] : "",
     pages: listOf(answer["pages"], "pages").map(pageOf),
   };
@@ -170,7 +176,7 @@ export function fieldsOf(page: Page): Field[] {
 
 // ------------------------------------------------------------------------------------------ the fields
 
-export type FieldKind = "boolean" | "number" | "choice" | "multiple" | "unsupported";
+export type FieldKind = "boolean" | "number" | "choice" | "unsupported";
 
 export interface Choice {
   value: string;
@@ -189,7 +195,7 @@ export function kindOf(field: Field): FieldKind {
   if (name === "select" && typeof config === "object" && config !== null) {
     const options = (config as Record_)["options"];
     if (!Array.isArray(options) || choicesOf(field).length !== options.length) return "unsupported";
-    return (config as Record_)["multiple"] === true ? "multiple" : "choice";
+    return (config as Record_)["multiple"] === true ? "unsupported" : "choice";
   }
   return "unsupported";
 }
@@ -254,14 +260,16 @@ export function parseNumber(text: string): Parsed {
 // ------------------------------------------------------------------------------------------ the draft
 
 /** What a field holds while it is edited: a number as the text typed, a choice as its value. */
-export type DraftValue = string | boolean | readonly string[];
+export type DraftValue = string | boolean;
 /** By page id, then by field key. */
 export type Drafts = Record<string, Record<string, DraftValue>>;
 
-/** A field whose draft was typed over: kept where it stands, or parked while it is hidden. */
+/** A field whose draft was typed over. */
 export interface Typed {
   page: string;
   pageTitle: string;
+  /** The section's name, which tells apart fields of one name; "" for none. */
+  section: string;
   field: Field;
   value: DraftValue;
 }
@@ -275,20 +283,17 @@ export function draftValueOf(field: Field, language: string): DraftValue | undef
       return typeof field.value === "number" && Number.isFinite(field.value) ? typeable(formatted(field.value, language, 6)) : "";
     case "choice":
       return typeof field.value === "string" ? field.value : "";
-    case "multiple":
-      return Array.isArray(field.value) ? field.value.filter((item): item is string => typeof item === "string") : [];
     default:
       return undefined;
   }
 }
 
-/** The drafts of a whole answer: the level is not among them (the page keeps it apart). */
+/** The drafts of a whole answer. */
 export function draftsOf(view: SettingsView, language: string): Drafts {
   const drafts: Drafts = {};
   for (const page of view.pages) {
     const mine: Record<string, DraftValue> = {};
     for (const field of fieldsOf(page)) {
-      if (field.key === LEVEL_KEY) continue;
       const value = draftValueOf(field, language);
       if (value !== undefined) mine[field.key] = value;
     }
@@ -305,14 +310,12 @@ export function fits(field: Field, value: DraftValue): boolean {
     case "number":
     case "choice":
       return typeof value === "string";
-    case "multiple":
-      return Array.isArray(value);
     default:
       return false;
   }
 }
 
-/** Whether two drafts of a field are the same value: numbers by what they read as, lists as sets. */
+/** Whether two drafts of a field are the same value: numbers by what they read as. */
 export function sameDraft(field: Field, a: DraftValue | undefined, b: DraftValue | undefined): boolean {
   if (a === undefined || b === undefined) return a === b;
   if (typeof a === "string" && typeof b === "string") {
@@ -324,79 +327,61 @@ export function sameDraft(field: Field, a: DraftValue | undefined, b: DraftValue
     if (unread(left) || unread(right)) return a.trim() === b.trim();
     return left.kind === right.kind;
   }
-  if (Array.isArray(a) && Array.isArray(b)) {
-    const set = new Set<string>(b);
-    return a.length === b.length && a.every((item) => set.has(item));
-  }
   return a === b;
 }
 
 /** Why a draft cannot be sent. */
 export type Problem = "not_a_number" | "empty" | "ambiguous";
 
+/** The fields of a page that stand on it with the choices as the draft holds them: each pair of a
+ * field's `when` names a field of the page and the value it must have. */
+export function shownFields(page: Page, draft: Readonly<Record<string, DraftValue>>): Field[] {
+  const fields = fieldsOf(page);
+  const held = (key: string): unknown => {
+    const other = fields.find((field) => field.key === key);
+    return draft[key] ?? (other === undefined ? undefined : draftValueOf(other, "en"));
+  };
+  return fields.filter((field) => field.when.every((pair) => held(pair.field) === pair.value));
+}
+
 /** The values of a page for the saving command, and the fields whose draft cannot be sent: a number
- * that is not one or can be read two ways, or empty where a number is needed. A field this page cannot draw is not sent. The
- * level field carries the level the page shows. */
+ * that is not one or can be read two ways, or empty where a number is needed. A field that is hidden
+ * or that this page cannot draw is not sent, nor a choice that nobody has made yet. */
 export function valuesOf(
   page: Page,
   draft: Readonly<Record<string, DraftValue>>,
-  level: string,
 ): { values: Record<string, unknown>; problems: Record<string, Problem> } {
   const values: Record<string, unknown> = {};
   const problems: Record<string, Problem> = {};
-  for (const field of fieldsOf(page)) {
+  for (const field of shownFields(page, draft)) {
     const kind = kindOf(field);
     if (kind === "unsupported") continue;
-    if (field.key === LEVEL_KEY) {
-      values[field.key] = level;
-      continue;
-    }
     const value = draft[field.key] ?? draftValueOf(field, "en");
     if (kind === "boolean") values[field.key] = value === true;
-    else if (kind === "multiple") values[field.key] = Array.isArray(value) ? [...value] : [];
     else if (kind === "choice") {
       if (typeof value === "string" && value !== "") values[field.key] = value;
-      else problems[field.key] = "empty";
+      else if (field.value !== null) problems[field.key] = "empty";
     } else {
       const parsed = parseNumber(typeof value === "string" ? value : "");
       if (parsed.kind === "value") values[field.key] = parsed.value;
-      else if (parsed.kind === "empty" && field.optional) values[field.key] = null;
       else problems[field.key] = parsed.kind === "invalid" ? "not_a_number" : parsed.kind === "ambiguous" ? "ambiguous" : "empty";
     }
   }
   return { values, problems };
 }
 
-/** The zone ids (or other choices) a page offered, which a save sends back so a choice that appeared
- * meanwhile is not read as unticked. `[]` for a page with no multiple choice. */
-export function offeredOf(page: Page): string[] {
-  const offered = new Set<string>();
-  for (const field of fieldsOf(page)) {
-    if (kindOf(field) === "multiple") for (const choice of choicesOf(field)) offered.add(choice.value);
-  }
-  return [...offered];
-}
-
-/** The key of the zone ticks the plugin's `zones` page carries (the plugin's `alone` field: the
- * thermostats that may call the boiler alone). */
-export const ALONE_KEY = "alone";
-
-/** Whether a save carries `offered`: where there is something offered, and always on a page that has
- * the `alone` field, so that the plugin can tell "none offered" from "the page does not say" and a
- * save never changes ticks the person could not see. */
-export function sendsOffered(page: Page, offered: readonly string[]): boolean {
-  return offered.length > 0 || fieldsOf(page).some((field) => field.key === ALONE_KEY);
-}
-
-/** The fields of a view whose draft is not what it was read as (the level is judged apart). */
+/** The shown fields of a view whose draft is not what it was read as. */
 export function typedOf(view: SettingsView, drafts: Drafts, baseline: Drafts): Typed[] {
   const typed: Typed[] = [];
   for (const page of view.pages) {
-    for (const field of fieldsOf(page)) {
-      if (field.key === LEVEL_KEY || kindOf(field) === "unsupported") continue;
-      const value = drafts[page.id]?.[field.key];
-      if (value !== undefined && !sameDraft(field, value, baseline[page.id]?.[field.key])) {
-        typed.push({ page: page.id, pageTitle: page.title, field, value });
+    const shown = new Set(shownFields(page, drafts[page.id] ?? {}));
+    for (const section of page.sections) {
+      for (const field of section.fields) {
+        if (!shown.has(field) || kindOf(field) === "unsupported") continue;
+        const value = drafts[page.id]?.[field.key];
+        if (value !== undefined && !sameDraft(field, value, baseline[page.id]?.[field.key])) {
+          typed.push({ page: page.id, pageTitle: page.title, section: section.name, field, value });
+        }
       }
     }
   }
@@ -404,20 +389,18 @@ export function typedOf(view: SettingsView, drafts: Drafts, baseline: Drafts): T
 }
 
 /** The drafts of a new answer with what was typed laid over them. A typed value whose field is not in
- * the answer (a hidden setting), or is no longer of that kind, is parked, never dropped. When the
- * view's unit is not the one before (`unitBefore`, the unit of the view replaced), a typed number
- * written in that unit (its field's unit is the view's, so no unit is named here) is no longer
- * meant: it is not carried into the other unit and not parked (a parked value is carried again at the
- * next read) but listed in `lost`. */
+ * the answer, or is no longer of that kind, is listed in `lost`, never dropped without a word. So is a
+ * typed number written in the view's unit (its field's unit is the view's, so no unit is named here)
+ * when that unit is not the one before (`unitBefore`, the unit of the view replaced): it is no longer
+ * meant, and is not carried into the other unit. */
 export function carryOver(
   view: SettingsView,
   typed: readonly Typed[],
   language: string,
   unitBefore?: string,
-): { baseline: Drafts; drafts: Drafts; parked: Typed[]; lost: Typed[] } {
+): { baseline: Drafts; drafts: Drafts; lost: Typed[] } {
   const baseline = draftsOf(view, language);
   const drafts: Drafts = Object.fromEntries(Object.entries(baseline).map(([id, mine]) => [id, { ...mine }]));
-  const parked: Typed[] = [];
   const lost: Typed[] = [];
   const unitChanged = unitBefore !== undefined && unitBefore !== view.unit;
   for (const item of typed) {
@@ -428,21 +411,16 @@ export function carryOver(
     const field = view.pages.find((page) => page.id === item.page)?.sections.flatMap((s) => s.fields).find((f) => f.key === item.field.key);
     const mine = drafts[item.page];
     if (field !== undefined && mine !== undefined && field.key in mine && fits(field, item.value)) mine[field.key] = item.value;
-    else parked.push(item);
+    else lost.push(item);
   }
-  return { baseline, drafts, parked, lost };
+  return { baseline, drafts, lost };
 }
 
-/** Whether a page has something typed, or (the page with the level) a level not saved yet. */
-export function pageChanged(page: Page, drafts: Drafts, baseline: Drafts, level: string, stored: string): boolean {
-  for (const field of fieldsOf(page)) {
-    if (field.key === LEVEL_KEY) {
-      if (level !== stored) return true;
-    } else if (kindOf(field) !== "unsupported" && !sameDraft(field, drafts[page.id]?.[field.key], baseline[page.id]?.[field.key])) {
-      return true;
-    }
-  }
-  return false;
+/** Whether a page has something typed in a field that stands on it. */
+export function pageChanged(page: Page, drafts: Drafts, baseline: Drafts): boolean {
+  return shownFields(page, drafts[page.id] ?? {}).some(
+    (field) => kindOf(field) !== "unsupported" && !sameDraft(field, drafts[page.id]?.[field.key], baseline[page.id]?.[field.key]),
+  );
 }
 
 /** A value in words, for the list of what was typed and lost: a choice by its label, a tick as on or
@@ -450,33 +428,54 @@ export function pageChanged(page: Page, drafts: Drafts, baseline: Drafts, level:
 export function describeValue(field: Field, value: DraftValue, t: Translate): string {
   if (typeof value === "boolean") return value ? t("dashboard.settings.on") : t("dashboard.settings.off");
   const label = (item: string): string => choicesOf(field).find((choice) => choice.value === item)?.label ?? item;
-  if (typeof value === "string") {
-    const text = (kindOf(field) === "choice" ? label(value) : value).trim();
-    return text === "" ? t("dashboard.settings.empty_value") : text;
-  }
-  return value.length === 0 ? t("dashboard.settings.empty_value") : value.map(label).join(", ");
+  const text = (kindOf(field) === "choice" ? label(value) : value).trim();
+  return text === "" ? t("dashboard.settings.empty_value") : text;
 }
 
-/** One line of the list of typed values: the page, the setting and the value. */
+/** One line of the list of typed values: the page, the section, the setting and the value. */
 export function typedLine(item: Typed, t: Translate): string {
   return t("dashboard.settings.lost_item", {
     page: item.pageTitle,
-    name: item.field.name,
+    name: item.section === "" ? item.field.name : `${item.section}: ${item.field.name}`,
     value: describeValue(item.field, item.value, t),
   });
 }
 
 // ------------------------------------------------------------------------------------------ the texts
 
-/** A text of the answer as paragraphs, each as pieces: `**bold**` marked, everything else plain. The
- * pieces are drawn as text and `<strong>`; nothing in them is ever HTML. */
-export function paragraphsOf(text: string): { text: string; bold: boolean }[][] {
+/** A piece of a paragraph: text, marked bold or not, or a picture, its words as the text. */
+export interface Piece {
+  text: string;
+  bold: boolean;
+  picture?: string;
+}
+
+/** The folder the plugin serves its own pictures from. */
+const PICTURES = "/vtherm_zone_boiler_demand_frontend/";
+
+const PICTURE = /^!\[([^\[\]]*)\]\(([^()\s]+)\)$/;
+
+/** The paragraph as a picture, only where it is nothing else and its address is one of the plugin's own
+ * pictures; else `null`, and it stays text. */
+function pictureOf(paragraph: string): Piece | null {
+  const [, text, address] = PICTURE.exec(paragraph) ?? [];
+  if (text === undefined || address === undefined) return null;
+  const own = address.startsWith(PICTURES) && address.endsWith(".svg") && !address.includes("..");
+  return own ? { text, bold: false, picture: address } : null;
+}
+
+/** A text of the answer as paragraphs, each as pieces: `**bold**` marked, a picture of the plugin's
+ * alone in its paragraph, everything else plain. The pieces are drawn as text, `<strong>` and `<img>`;
+ * nothing in them is ever HTML. */
+export function paragraphsOf(text: string): Piece[][] {
   return text
     .split(/\n\s*\n/)
     .filter((paragraph) => paragraph.trim() !== "")
     .map((paragraph) => {
-      const pieces: { text: string; bold: boolean }[] = [];
+      const pieces: Piece[] = [];
       let rest = paragraph.trim();
+      const picture = pictureOf(rest);
+      if (picture !== null) return [picture];
       for (let found = /\*\*([^*]+?)\*\*/.exec(rest); found !== null; found = /\*\*([^*]+?)\*\*/.exec(rest)) {
         if (found.index > 0) pieces.push({ text: rest.slice(0, found.index), bold: false });
         pieces.push({ text: found[1] ?? "", bold: true });
@@ -491,9 +490,11 @@ function textBlock(text: string, className: string, id?: string): TemplateResult
   const paragraphs = paragraphsOf(text);
   if (paragraphs.length === 0) return nothing;
   return html`<div class=${className} id=${id ?? nothing}>
-    ${paragraphs.map(
-      (pieces) => html`<p>${pieces.map((piece) => (piece.bold ? html`<strong>${piece.text}</strong>` : piece.text))}</p>`,
-    )}
+    ${paragraphs.map((pieces) => {
+      const [first] = pieces;
+      if (first?.picture !== undefined) return html`<img src=${first.picture} alt=${first.text} loading="lazy" />`;
+      return html`<p>${pieces.map((piece) => (piece.bold ? html`<strong>${piece.text}</strong>` : piece.text))}</p>`;
+    })}
   </div>`;
 }
 
@@ -551,6 +552,12 @@ const STYLES = [
       margin: 0 0 8px;
       white-space: pre-line;
       overflow-wrap: anywhere;
+    }
+    .texts img {
+      display: block;
+      max-width: 100%;
+      height: auto;
+      margin: 0 0 8px;
     }
     .texts.secondary,
     .description,
@@ -686,15 +693,6 @@ const STYLES = [
       opacity: 0.5;
       cursor: not-allowed;
     }
-    .confirm {
-      margin-top: 12px;
-      padding: 12px;
-      border: 2px solid var(--warning-color, #ff9800);
-      border-radius: 8px;
-    }
-    .confirm h4 {
-      margin: 0 0 4px;
-    }
     .readonly .value {
       overflow-wrap: anywhere;
     }
@@ -719,15 +717,12 @@ export class SettingsPage extends LitElement {
     narrow: { attribute: false },
     language: { attribute: false },
     load: { state: true },
-    level: { state: true },
     drafts: { state: true },
     errors: { state: true },
     notes: { state: true },
     banner: { state: true },
-    confirming: { state: true },
     saving: { state: true },
     reading: { state: true },
-    parked: { state: true },
   };
 
   /** The dashboard on a narrow screen, as it says: a phone. */
@@ -735,20 +730,14 @@ export class SettingsPage extends LitElement {
   /** The user's language, as the dashboard sets it. An ordinary writable property. */
   declare language: string | undefined;
   declare load: Load;
-  /** The level the pages are shown at: a draft until a save stores it. */
-  declare level: string;
   declare drafts: Drafts;
   declare errors: Record<string, CardErrors>;
   declare notes: Record<string, Note>;
   /** A notice on top of the page: the settings changed elsewhere, a read that failed. */
   declare banner: Note | undefined;
-  /** The page whose restore of the defaults waits for the person's confirmation. */
-  declare confirming: string | undefined;
   /** The page being saved; one save at a time. */
   declare saving: string | undefined;
   declare reading: boolean;
-  /** What was typed in settings that are hidden now. */
-  declare parked: Typed[];
 
   private current: Hass | undefined;
   private view: SettingsView | undefined;
@@ -773,15 +762,12 @@ export class SettingsPage extends LitElement {
     this.narrow = false;
     this.language = undefined;
     this.load = "loading";
-    this.level = SIMPLE;
     this.drafts = {};
     this.errors = {};
     this.notes = {};
     this.banner = undefined;
-    this.confirming = undefined;
     this.saving = undefined;
     this.reading = false;
-    this.parked = [];
   }
 
   /** Home Assistant's state, handed at each change. It reads nothing but the first time (and when the
@@ -796,7 +782,7 @@ export class SettingsPage extends LitElement {
     if (this.langNow() !== before) {
       // A read already out answers in the old language: one more follows it, never dropped.
       if (this.reading) this.again = true;
-      else if (this.view !== undefined) void this.reread(this.level);
+      else if (this.view !== undefined) void this.reread();
       this.requestUpdate();
     }
     void this.begin();
@@ -842,34 +828,28 @@ export class SettingsPage extends LitElement {
   private async begin(): Promise<void> {
     if (this.started || !this.connected || this.current === undefined) return;
     this.started = true;
-    if (this.view === undefined) await this.reread(undefined);
+    if (this.view === undefined) await this.reread();
   }
 
-  private async fetchView(level: string | undefined): Promise<SettingsView> {
+  private async fetchView(): Promise<SettingsView> {
     const hass = this.current;
     if (hass === undefined) throw new IncompleteSettings("hass");
-    return settingsOf(
-      await hass.callWS<unknown>({
-        type: COMMAND,
-        language: this.langNow(),
-        ...(level === undefined ? {} : { level }),
-      }),
-    );
+    return settingsOf(await hass.callWS<unknown>({ type: COMMAND, language: this.langNow() }));
   }
 
-  /** The typed values now, in the shown settings and parked. */
+  /** The typed values now. */
   private typed(): Typed[] {
-    return this.view === undefined ? [...this.parked] : [...typedOf(this.view, this.drafts, this.baseline), ...this.parked];
+    return this.view === undefined ? [] : typedOf(this.view, this.drafts, this.baseline);
   }
 
   private anyChanged(): boolean {
     const view = this.view;
     if (view === undefined) return false;
-    return this.parked.length > 0 || view.pages.some((page) => this.changed(page));
+    return view.pages.some((page) => this.changed(page));
   }
 
   private changed(page: Page): boolean {
-    return this.view !== undefined && pageChanged(page, this.drafts, this.baseline, this.level, this.view.stored_level);
+    return pageChanged(page, this.drafts, this.baseline);
   }
 
   /** Take an answer as the new view, laying `typed` over it. */
@@ -880,16 +860,13 @@ export class SettingsPage extends LitElement {
       this.banner = { kind: "warning", text: t("dashboard.settings.lost"), list: carried.lost.map((item) => typedLine(item, t)) };
     }
     this.view = view;
-    this.level = view.level;
     this.baseline = carried.baseline;
     this.drafts = carried.drafts;
-    this.parked = carried.parked;
     this.load = "ready";
   }
 
-  /** Read the settings again at `level` (the stored one where undefined). What was typed stays unless
-   * `keep` is false; the answer to the person's act, never a timer's. Returns whether it was read. */
-  private async reread(level: string | undefined, keep = true): Promise<boolean> {
+  /** Read the settings again. What was typed stays unless `keep` is false; the answer to the person's act, never a timer's. Returns whether it was read. */
+  private async reread(keep = true): Promise<boolean> {
     if (this.reading && this.view !== undefined) return false;
     const generation = this.generation;
     this.turn += 1;
@@ -898,7 +875,7 @@ export class SettingsPage extends LitElement {
     const typed = keep ? this.typed() : [];
     let read = false;
     try {
-      const view = await this.fetchView(level);
+      const view = await this.fetchView();
       if (generation !== this.generation || turn !== this.turn) return false;
       this.adopt(view, typed);
       this.reading = false;
@@ -911,7 +888,7 @@ export class SettingsPage extends LitElement {
     if (this.again) {
       // The language changed while this read was out: its texts are in the old one, so read once more.
       this.again = false;
-      await this.reread(this.view === undefined ? undefined : this.level);
+      await this.reread();
     }
     return read;
   }
@@ -937,19 +914,7 @@ export class SettingsPage extends LitElement {
 
   private async retry(): Promise<void> {
     this.load = this.view === undefined ? "loading" : this.load;
-    await this.reread(this.view === undefined ? undefined : this.level);
-  }
-
-  /** The switch of the level: reads the pages at the new level, what was typed staying. */
-  private async switchLevel(on: boolean): Promise<void> {
-    const target = on ? ADVANCED : SIMPLE;
-    if (target === this.level || this.busy()) {
-      this.requestUpdate();
-      return;
-    }
-    this.banner = undefined;
-    const done = await this.reread(target);
-    if (!done) this.requestUpdate(); // the switch goes back to the level that is still shown
+    await this.reread();
   }
 
   // ---------------------------------------------------------------------------------------- editing
@@ -971,26 +936,20 @@ export class SettingsPage extends LitElement {
 
   private undo(page: Page): void {
     if (this.busy() || this.view === undefined) return;
-    const view = this.view;
     this.drafts = { ...this.drafts, [page.id]: { ...(this.baseline[page.id] ?? {}) } };
     this.errors = without(this.errors, page.id);
     this.notes = without(this.notes, page.id);
-    if (this.confirming === page.id) this.confirming = undefined;
-    if (fieldsOf(page).some((field) => field.key === LEVEL_KEY) && this.level !== view.stored_level) {
-      void this.reread(view.stored_level);
-    }
   }
 
   // ---------------------------------------------------------------------------------------- saving
 
-  /** Save the page whole. A number that cannot be read stops it here, at its field; the restore of the
-   * defaults waits for the person's confirmation. */
-  private async save(page: Page, confirmed = false): Promise<void> {
+  /** Save the page whole. A number that cannot be read stops it here, at its field. */
+  private async save(page: Page): Promise<void> {
     const hass = this.current;
     const view = this.view;
     if (hass === undefined || view === undefined || this.busy()) return;
     const t = this.t();
-    const { values, problems } = valuesOf(page, this.drafts[page.id] ?? {}, this.level);
+    const { values, problems } = valuesOf(page, this.drafts[page.id] ?? {});
     if (Object.keys(problems).length > 0) {
       const fields = Object.fromEntries(
         Object.entries(problems).map(([key, problem]) => [
@@ -1009,18 +968,11 @@ export class SettingsPage extends LitElement {
       this.focusError(page.id);
       return;
     }
-    if (values[RESTORE_KEY] === true && !confirmed) {
-      this.confirming = page.id;
-      void this.updateComplete.then(() => this.cardOf(page.id)?.querySelector<HTMLElement>(".confirm button")?.focus());
-      return;
-    }
-    this.confirming = undefined;
     this.errors = without(this.errors, page.id);
     this.notes = without(this.notes, page.id);
     this.banner = undefined;
     this.saving = page.id;
     const generation = this.generation;
-    const offered = offeredOf(page);
     let answer: SaveAnswer;
     try {
       answer = saveAnswerOf(
@@ -1028,10 +980,8 @@ export class SettingsPage extends LitElement {
           type: SAVE_COMMAND,
           language: this.langNow(),
           revision: view.revision,
-          level: this.level,
           page: page.id,
           values,
-          ...(sendsOffered(page, offered) ? { offered } : {}),
         }),
       );
     } catch (error) {
@@ -1049,9 +999,8 @@ export class SettingsPage extends LitElement {
   /** The plugin stored the page: its new view replaces what was read, what was typed on the other
    * pages stays. */
   private async saved(page: Page, raw: unknown): Promise<void> {
-    // The shown values of this page are replaced by what is stored; its hidden ones stay parked.
-    const shown = this.view === undefined ? [] : typedOf(this.view, this.drafts, this.baseline);
-    const others = [...shown.filter((item) => item.page !== page.id), ...this.parked];
+    // The values of this page are replaced by what is stored.
+    const others = this.typed().filter((item) => item.page !== page.id);
     const note: Note = { kind: "status", text: this.t()("dashboard.settings.saved") };
     this.banner = undefined;
     let view: SettingsView | undefined;
@@ -1067,7 +1016,7 @@ export class SettingsPage extends LitElement {
       // Stored, but the view that came with it cannot be read: read it again, as the person's own act
       // would. What was typed on the other pages stays; this page shows what is stored.
       this.drafts = { ...this.drafts, [page.id]: { ...(this.baseline[page.id] ?? {}) } };
-      await this.reread(this.level);
+      await this.reread();
     }
   }
 
@@ -1075,7 +1024,8 @@ export class SettingsPage extends LitElement {
    * saved. */
   private refused(page: Page, errors: Record<string, unknown>): void {
     const t = this.t();
-    const keys = new Set(fieldsOf(page).map((field) => field.key));
+    // An error at a field that is hidden now goes on top: at the field nobody would see it.
+    const keys = new Set(shownFields(page, this.drafts[page.id] ?? {}).map((field) => field.key));
     const fields: Record<string, string> = {};
     const top: string[] = [t("dashboard.settings.page_refused")];
     for (const [key, text] of Object.entries(errors)) {
@@ -1095,7 +1045,7 @@ export class SettingsPage extends LitElement {
       // Changed elsewhere (or the unit): what was typed was meant for other settings, so every typed
       // value is listed and the answer read again without it.
       const lost = this.typed();
-      if (await this.reread(this.level, false)) {
+      if (await this.reread(false)) {
         this.banner = {
           kind: "warning",
           text: t("dashboard.settings.changed"),
@@ -1105,7 +1055,12 @@ export class SettingsPage extends LitElement {
         this.banner = { kind: "error", text: `${t("dashboard.settings.changed")} ${t("dashboard.settings.reread_failed")}` };
       }
     } else if (code === BAD_PAGE) {
-      if (await this.reread(this.level)) this.banner = { kind: "warning", text: t("dashboard.settings.bad_page") };
+      // What was typed on the page that is gone is listed by the reading (`adopt`): the list stays.
+      const before = this.banner;
+      if (await this.reread()) {
+        const list = this.banner === before ? [] : (this.banner?.list ?? []);
+        this.banner = { kind: "warning", text: t("dashboard.settings.bad_page"), list };
+      }
     } else if (typeof code === "string" && NOT_RUNNING_CODES.includes(code)) {
       this.load = "not_running";
     } else if (code === UNAUTHORIZED) {
@@ -1139,23 +1094,6 @@ export class SettingsPage extends LitElement {
     const problem = error === undefined ? nothing : html`<p class="error" id="${id}-e" role="alert">${error}</p>`;
     const value = this.drafts[page.id]?.[field.key];
 
-    if (field.key === LEVEL_KEY && kind === "choice") {
-      // The level: the page's own switch, the plugin's description beneath it.
-      return html`<div class="field" data-field=${field.key}>
-        <label class="tick"
-          ><input
-            type="checkbox"
-            role="switch"
-            id=${id}
-            aria-describedby=${described || nothing}
-            .checked=${live(this.level === ADVANCED)}
-            ?disabled=${blocked}
-            @change=${(event: Event) => void this.switchLevel((event.target as HTMLInputElement).checked)}
-          /><span class="name">${t("dashboard.settings.advanced")}</span></label
-        >
-        ${description}
-      </div>`;
-    }
     switch (kind) {
       case "boolean":
         return html`<div class="field" data-field=${field.key}>
@@ -1175,7 +1113,7 @@ export class SettingsPage extends LitElement {
       case "number": {
         const unit = unitOf(field);
         return html`<div class="field" data-field=${field.key}>
-          <label class="name" for=${id}>${field.name}${field.optional ? html` <span class="hint">(${t("dashboard.settings.optional")})</span>` : nothing}</label>
+          <label class="name" for=${id}>${field.name}</label>
           <div class="row">
             <input
               type="text"
@@ -1195,38 +1133,24 @@ export class SettingsPage extends LitElement {
         </div>`;
       }
       case "choice":
-      case "multiple": {
-        const multiple = kind === "multiple";
-        const chosen = Array.isArray(value) ? (value as readonly string[]) : [];
         return html`<div class="field" data-field=${field.key}>
           <fieldset aria-describedby=${described || nothing}>
-            <legend>${field.name}</legend>
-            ${choicesOf(field).map((choice, at) => {
-              const on = multiple ? chosen.includes(choice.value) : value === choice.value;
-              return html`<label class="choice"
+            <legend>${field.name}${value === "" ? html` <span class="hint">(${t("dashboard.settings.choose")})</span>` : nothing}</legend>
+            ${choicesOf(field).map(
+              (choice, at) => html`<label class="choice"
                 ><input
-                  type=${multiple ? "checkbox" : "radio"}
+                  type="radio"
                   name=${id}
                   id="${id}-${at}"
-                  .checked=${live(on)}
+                  .checked=${live(value === choice.value)}
                   ?disabled=${blocked}
-                  @change=${(event: Event) => {
-                    const checked = (event.target as HTMLInputElement).checked;
-                    if (!multiple) this.edit(page, field.key, choice.value);
-                    else {
-                      const next = new Set(chosen);
-                      if (checked) next.add(choice.value);
-                      else next.delete(choice.value);
-                      this.edit(page, field.key, choicesOf(field).map((c) => c.value).filter((v) => next.has(v)));
-                    }
-                  }}
+                  @change=${() => this.edit(page, field.key, choice.value)}
                 /><span>${choice.label}</span></label
-              >`;
-            })}
+              >`,
+            )}
           </fieldset>
           ${description} ${problem}
         </div>`;
-      }
       default:
         // A setting this page cannot draw is shown as it is, and never sent.
         return html`<div class="field readonly" data-field=${field.key}>
@@ -1252,6 +1176,7 @@ export class SettingsPage extends LitElement {
     const saving = this.saving === page.id;
     const heading = `h${pageIndex}`;
     let fieldIndex = 0;
+    const shown = new Set(shownFields(page, this.drafts[page.id] ?? {}));
     return html`<section class="card" data-page=${page.id} aria-labelledby=${heading}>
       <h3 id=${heading}>${page.title}</h3>
       ${textBlock(page.description, "texts secondary")}
@@ -1259,23 +1184,13 @@ export class SettingsPage extends LitElement {
       ${page.sections.map(
         (section) => html`<div class="section" data-section=${section.id ?? nothing}>
           ${section.name === "" ? nothing : html`<h4>${section.name}</h4>`} ${textBlock(section.description, "texts secondary")}
-          ${section.fields.map((field) => this.fieldView(page, pageIndex, field, fieldIndex++, t))}
+          ${section.fields.map((field) => {
+            // A hidden field keeps its place and number, so the others are not drawn anew.
+            const at = fieldIndex++;
+            return shown.has(field) ? this.fieldView(page, pageIndex, field, at, t) : nothing;
+          })}
         </div>`,
       )}
-      ${this.confirming === page.id
-        ? html`<div class="confirm" role="alertdialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
-            <h4 id="confirm-title">${t("dashboard.settings.restore_title")}</h4>
-            <p id="confirm-text">${t("dashboard.settings.restore_text")}</p>
-            <div class="actions">
-              <button type="button" data-action="restore-cancel" @click=${() => (this.confirming = undefined)}>
-                ${t("dashboard.settings.restore_cancel")}
-              </button>
-              <button type="button" class="primary" data-action="restore-confirm" @click=${() => void this.save(page, true)}>
-                ${t("dashboard.settings.restore_confirm")}
-              </button>
-            </div>
-          </div>`
-        : nothing}
       ${changed ? html`<p class="unsaved">${t("dashboard.settings.unsaved")}</p>` : nothing}
       ${note === undefined ? nothing : this.noteView(note)}
       ${fieldsOf(page).length === 0
@@ -1288,7 +1203,7 @@ export class SettingsPage extends LitElement {
               type="button"
               class="primary"
               data-action="save"
-              ?disabled=${this.busy() || this.confirming === page.id}
+              ?disabled=${this.busy()}
               @click=${() => void this.save(page)}
             >
               ${saving ? t("dashboard.settings.saving") : t("dashboard.settings.save")}
@@ -1318,9 +1233,6 @@ export class SettingsPage extends LitElement {
     if (view === undefined) return html`<div class="page"></div>`;
     return html`<div class=${this.narrow ? "page narrow" : "page"}>
       ${this.banner === undefined ? nothing : this.noteView(this.banner)}
-      ${this.parked.length === 0
-        ? nothing
-        : this.noteView({ kind: "warning", text: t("dashboard.settings.hidden"), list: this.parked.map((item) => typedLine(item, t)) })}
       ${view.pages.map((page, at) => this.card(page, at, t))}
     </div>`;
   }

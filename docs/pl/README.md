@@ -22,6 +22,7 @@ Językiem głównym jest angielski; każdy aktualny dokument ma też polską kop
 |---|---|---|
 | [Przewodnik użytkownika](user-guide/user-guide.md) | aktualny | [tak](../en/user-guide/user-guide.md) |
 | [Dokumentacja techniczna](technical/technical.md) | aktualny | [tak](../en/technical/technical.md) |
+| [Wyniki symulatora](technical/simulator-results.md) | aktualny | [tak](../en/technical/simulator-results.md) |
 | [Plan rozwoju: tablica tego, co zrobione, w pracy i do zrobienia](development/plan.md) | aktualny | [tak](../en/development/plan.md) |
 | [Plan wydania 0.1](../en/development/plans/plan-0.1.md) | historia | tylko po angielsku |
 

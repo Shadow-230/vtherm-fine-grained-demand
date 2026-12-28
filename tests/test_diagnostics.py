@@ -85,8 +85,26 @@ TOP = {
     "heat",  # K: the "Heat unavailable" sensor's watch, beside runtime and snapshot
 }
 HEAT_KEYS = {"unavailable", "reason", "pump", "boiler", "off_for_s"}
-SNAPSHOT_KEYS = {"at", "decision", "central", "registration", "others", "zones", "compare"}
-RUNTIME_KEYS = {"command", "answer", "answer_age_s", "blind", "control", "failed", "stopped"}
+SNAPSHOT_KEYS = {
+    "at",
+    "decision",
+    "boiler_on",
+    "central",
+    "registration",
+    "others",
+    "zones",
+    "compare",
+}
+RUNTIME_KEYS = {
+    "command",
+    "answer",
+    "answer_age_s",
+    "blind",
+    "clock",
+    "control",
+    "failed",
+    "stopped",
+}
 CONTROL_KEYS = {"status", "other", "asked", "configured", "left_on", "unanswered", "state"}
 ASKED_KEYS = {"thresholds", "boiler_on", "answer", "at"}
 COMMAND_IDS = ("script.test_boiler_on", "script.test_boiler_off")
@@ -191,6 +209,7 @@ async def test_a_running_entry_gives_every_section_of_the_plan(site: Site) -> No
     assert data["snapshot"]["registration"] == site.snap.registration.value
     assert data["snapshot"]["others"] == len(site.snap.others) == 1  # a count (§5), not the ids
     assert data["snapshot"]["decision"]["outcome"] == site.snap.decision.outcome.value
+    assert data["snapshot"]["boiler_on"] is site.snap.boiler_on
     central = data["snapshot"]["central"]
     assert central["vt_loaded"] is site.snap.central.vt_loaded is True
     assert central["boiler"] == {"activate": True, "deactivate": True, "delay_s": 0.0}
@@ -207,62 +226,52 @@ async def test_the_snapshot_holds_the_zones_readings_results_and_shares(site: Si
         assert zone["linked"] is live.linked
         assert zone["weight"] == live.weight
         assert zone["reading"]["given"]["demand"] == live.reading.given.demand
-        assert zone["result"]["request"] == live.result.request
-        assert zone["result"]["reason"] == live.result.reason.value
+        assert zone["result"]["demand"] == live.result.demand
+        assert zone["result"]["shortage_k"] == live.result.shortage_k
+        assert zone["has_percent"] is live.has_percent
+        assert zone["power_w"] == live.power_w
+        assert zone["settings"]["way"] == "temperature"
         assert isinstance(zone["result"]["state"], dict)  # the zone's state, in full
     assert zones[2]["problem"] == "stale"
     assert zones[2]["reading"]["problem"] == "stale"
     assert zones[0]["problem"] is None
     shares = snapshot["decision"]["zones"]
-    assert [s["role"] for s in shares] == [s.role.value for s in site.snap.decision.zones]
-    assert len(shares) == 3
+    assert set(shares) == {"z1", "z2", "z3"}  # by VT's entry id
+    for uid, share in site.snap.decision.zones.items():
+        assert shares[uid]["role"] == share.role.value
+        assert shares[uid]["part"] == share.part
+    assert snapshot["decision"]["fill"] == site.snap.decision.fill
 
 
-async def test_the_snapshot_names_the_new_role_and_reason_in_plain_words(site: Site) -> None:
-    """§17.4: a valve that has just opened is the role ``opening``; it comes out as the enum's
-    text, in plain JSON (the reason ``too_weak`` is checked in the entities' tests)."""
+async def test_the_snapshot_names_the_role_and_reason_in_plain_words(site: Site) -> None:
+    """A zone that needs heat with its valve shut: the role and the reason come out as the enums'
+    texts, in plain JSON."""
     site.vt()
     site.add_zone("z1", title=TITLES["z1"], on_percent=1.0, active=False)
-    site.add_zone("z2", title=TITLES["z2"], on_percent=0.1, current_temperature=20.82)
+    site.add_zone("z2", title=TITLES["z2"], **NO_ASK)
     await site.setup()
     site.link("z1")
     site.link("z2")
-    await site.advance(SETTLED_S + 120)
-    site.fakes["z1"].is_device_active = True
-    await site.advance(60)
+    await site.advance(SETTLED_S)
     snapshot = (await diagnostics(site))["snapshot"]
-    assert next(share["role"] for share in snapshot["decision"]["zones"]) == "opening"
-    assert snapshot["decision"]["reason"] == "no_opening"  # the valve is not counted yet
+    assert snapshot["decision"]["zones"]["z1"]["role"] == "closed"
+    assert snapshot["decision"]["zones"]["z2"]["role"] == "warm"
+    assert snapshot["decision"]["reason"] == "not_open"
     json_bytes(snapshot)  # plain data, whatever the enums are
 
 
-async def test_the_settings_are_plain_data_with_alone_a_sorted_list(site: Site) -> None:
-    site = await house(site, options={"alone": ["z2", "z1"]})
+async def test_the_settings_are_plain_data_with_each_zones_record(site: Site) -> None:
+    record = {"way": "percent", "may_call": False, "keep": "never"}
+    site = await house(site, options={"zones": {"z2": record}})
     data = await diagnostics(site)
     settings = data["settings"]
-    assert settings["alone"] == ["z1", "z2"]
-    assert isinstance(settings["alone"], list)
-    assert settings["house"]["call_on"] == HouseParams().call_on  # read, never a literal
-    # no pick, no mode; the zones switched off are the settings' last part
-    assert set(settings) == {"zone", "house", "checks", "alone", "joining", "heat"}
+    assert set(settings) == {"house", "checks", "zones", "heat"}
+    assert settings["house"]["limit_k"] == HouseParams().limit_k  # read, never a literal
     assert settings["heat"] == {"overrun_s": HeatParams().overrun_s, "pump_entity_id": None}
-    assert settings["joining"] == []
+    assert set(settings["zones"]) == {"z1", "z2", "z3", "z4"}
+    assert settings["zones"]["z2"] == {**record, "own": None}
+    assert settings["zones"]["z1"]["way"] == "temperature"
     assert data["settings_problems"] == []
-
-
-async def test_the_zones_switched_off_are_a_sorted_list_in_the_settings_and_the_options(
-    site: Site,
-) -> None:
-    site = await house(site, options={"joining": ["z3", "z2"]})
-    data = await diagnostics(site)
-    assert data["settings"]["joining"] == ["z2", "z3"]
-    assert isinstance(data["settings"]["joining"], list)
-    assert data["entry"]["options"]["joining"] == ["z3", "z2"]  # as stored
-    assert data["settings_problems"] == []  # the key is no setting of the forms: no problem
-    zones = {z["unique_id"]: z for z in data["snapshot"]["zones"]}
-    assert zones["z1"]["may_call"] is True
-    assert zones["z2"]["may_call"] is False
-    assert zones["z3"]["may_call"] is False
     json_bytes(data)
 
 
@@ -271,51 +280,65 @@ async def test_the_zones_switched_off_are_a_sorted_list_in_the_settings_and_the_
     [
         pytest.param("z1", id="a-text"),
         pytest.param(5, id="a-number"),
-        pytest.param({"z1": True}, id="a-mapping"),
         pytest.param(None, id="none"),
-        pytest.param([1, None, "", ["z1"]], id="a-list-of-no-texts"),
+        pytest.param(["z1"], id="a-list"),
     ],
 )
-async def test_a_stored_list_of_zones_switched_off_that_is_unusable_leaves_every_zone_counting(
+async def test_zone_records_that_are_unusable_are_named_and_no_zone_has_a_way(
     site: Site, stored: Any
 ) -> None:
-    site = await house(site, options={"joining": stored})
+    site.vt()
+    site.add_zone("z1", title=TITLES["z1"], on_percent=1.0)
+    await site.setup(options={"zones": stored})
+    site.link("z1")
+    await site.advance(SETTLED_S)
     data = await diagnostics(site)
-    assert data["settings"]["joining"] == []
-    assert data["settings_problems"] == []
-    assert all(z["may_call"] is True for z in data["snapshot"]["zones"])
-    assert site.snap.decision.outcome is Outcome.HEAT  # the zone that asks and is open counts
+    assert data["settings"]["zones"] == {}
+    assert data["settings_problems"] == ["zones"]
+    assert data["snapshot"]["zones"][0]["settings"]["way"] is None
+    assert data["snapshot"]["decision"]["zones"]["z1"]["role"] == "no_way"
+    assert site.snap.decision.outcome is not Outcome.HEAT
     json_bytes(data)
+
+
+async def test_one_zones_unusable_record_is_named_and_the_others_still_call(site: Site) -> None:
+    site = await house(site, options={"zones": {"z2": True}})
+    data = await diagnostics(site)
+    assert data["settings_problems"] == ["zones.z2"]
+    assert "z2" not in data["settings"]["zones"]
+    assert data["snapshot"]["decision"]["zones"]["z2"]["role"] == "no_way"
+    assert site.snap.decision.outcome is Outcome.HEAT
 
 
 async def test_the_options_of_the_older_build_are_dropped_silently_and_the_pick_is_redacted(
     site: Site,
 ) -> None:
-    """Stored options of the older build (the boiler pick, the start delay, the settle time) are
-    not settings any more and are no problem: they are kept as stored in the entry's options, the
-    pick redacted, and nothing of them reaches the settings."""
+    """Stored options of older builds (the boiler pick, the start delay, the zones' group and the
+    lists of zones) are not settings any more and are no problem: they are kept as stored in the
+    entry's options, the pick redacted, and nothing of them reaches the settings."""
     options = {
         "boiler_entity_id": PICK,
         "house": {"start_delay_s": 300.0},
         "zone": {"settle_max_s": 600.0},
         "alone": ["z1"],
+        "joining": ["z2"],
     }
     site = await house(site, options=options)
     data = await diagnostics(site)
     assert data["settings_problems"] == []
     assert data["entry"]["options"]["boiler_entity_id"] == REDACTED
     assert data["entry"]["options"]["house"] == {"start_delay_s": 300.0}  # as stored
-    assert data["settings"]["alone"] == ["z1"]
-    for name in ("start_delay_s", "settle_max_s", "boiler_entity_id"):
+    assert set(data["settings"]) == {"house", "checks", "zones", "heat"}
+    for name in ("start_delay_s", "settle_max_s", "boiler_entity_id", "alone", "joining"):
         assert name not in json.dumps(data["settings"])
     assert PICK not in json.dumps(data)
 
 
 async def test_stored_settings_that_cannot_be_used_are_named(site: Site) -> None:
-    site = await house(site, options={"zone": []})
+    site = await house(site, options={"house": []})
     data = await diagnostics(site)
-    assert data["settings_problems"] == ["zone"]
-    assert data["entry"]["options"]["zone"] == []  # the options as stored
+    assert data["settings_problems"] == ["house"]
+    assert data["entry"]["options"]["house"] == []  # the options as stored
 
 
 async def test_the_totals_are_the_runtimes(site: Site) -> None:
@@ -330,6 +353,24 @@ async def test_the_totals_are_the_runtimes(site: Site) -> None:
 # --- the runtime's part: what VT gets and whether it follows --------------------------------------
 
 
+def data_times_are_on(clock: float, snapshot: dict[str, Any]) -> bool:
+    """The core's times lie on the runtime's clock, not on the time of day of ``at``."""
+    since = [zone["result"]["open_since"] for zone in snapshot["zones"]]
+    return all(start is None or start <= clock for start in since)
+
+
+async def test_a_clock_that_fails_is_none_in_the_download_and_nothing_else_is_lost(
+    site: Site,
+) -> None:
+    site = await house(site)
+    with patch.object(site.runtime, "_clock", side_effect=RuntimeError("no clock")):
+        data = await diagnostics(site)
+    assert data["runtime"]["clock"] is None
+    assert set(data["runtime"]) == RUNTIME_KEYS
+    assert data["snapshot"] is not None
+    json_bytes(data)
+
+
 async def test_the_runtime_part_holds_what_vt_gets_and_whether_it_follows(site: Site) -> None:
     site = await house(site)
     runtime = site.runtime
@@ -342,6 +383,8 @@ async def test_the_runtime_part_holds_what_vt_gets_and_whether_it_follows(site: 
     assert part["blind"] is False
     assert part["failed"] is False
     assert part["stopped"] is False
+    assert part["clock"] == runtime.now()  # what the core's times are measured on
+    assert data_times_are_on(part["clock"], (await diagnostics(site))["snapshot"])
     control = part["control"]
     assert set(control) == CONTROL_KEYS
     assert control["status"] == "registered"
@@ -675,8 +718,7 @@ async def test_a_title_that_looks_like_an_entity_id_is_still_not_shown(site: Sit
 async def test_the_download_passes_the_json_encoder_with_a_frozenset_and_nan(site: Site) -> None:
     """The trap: Home Assistant's encoder turns a set into a list but not a frozenset, and a bare
     NaN is not JSON. Both are in the data, and neither reaches the output."""
-    site = await house(site, options={"alone": ["z1", "z2"]})
-    assert isinstance(site.runtime.settings.alone, frozenset)
+    site = await house(site)
     snapshot = site.snap
     zones = list(snapshot.zones)
     reading = zones[0].reading
@@ -686,17 +728,21 @@ async def test_the_download_passes_the_json_encoder_with_a_frozenset_and_nan(sit
         reading=replace(
             reading,
             given=replace(reading.given, current=math.nan, target=-math.inf),
-            power_w=math.inf,
         ),
-        result=replace(zones[0].result, demand=math.nan, shortfall=math.inf),
+        power_w=math.inf,
+        result=replace(zones[0].result, demand=math.nan, shortage_k=math.inf),
     )
     bad = replace(
         snapshot,
         zones=tuple(zones),
-        decision=replace(snapshot.decision, weighted=math.inf, power_w=math.nan),
+        decision=replace(snapshot.decision, fill=math.inf),
         central=replace(snapshot.central, count_threshold=math.nan, power_threshold=math.inf),
     )
-    totals = {"zones": {"z1": {"run_s": math.nan, "asked_s": math.inf}}, "compare": {}}
+    totals = {
+        "zones": {"z1": {"run_s": math.nan, "asked_s": math.inf}},
+        "compare": {},
+        "seen": frozenset({"z2", "z1"}),
+    }
     with (
         patch.object(ZbdRuntime, "snapshot", new_callable=PropertyMock, return_value=bad),
         patch.object(ZbdRuntime, "totals", new_callable=PropertyMock, return_value=totals),
@@ -707,20 +753,19 @@ async def test_the_download_passes_the_json_encoder_with_a_frozenset_and_nan(sit
     zone = data["snapshot"]["zones"][0]
     assert zone["reading"]["given"]["current"] is None
     assert zone["reading"]["given"]["target"] is None
-    assert zone["reading"]["power_w"] is None
+    assert zone["power_w"] is None
     assert zone["result"]["demand"] is None
-    assert zone["result"]["shortfall"] is None
+    assert zone["result"]["shortage_k"] is None
     assert zone["asking_share"] is None
-    assert data["snapshot"]["decision"]["weighted"] is None
-    assert data["snapshot"]["decision"]["power_w"] is None
+    assert data["snapshot"]["decision"]["fill"] is None
     assert data["snapshot"]["central"]["count_threshold"] is None
     assert data["snapshot"]["central"]["power_threshold"] is None
     assert data["totals"]["zones"]["z1"] == {"run_s": None, "asked_s": None}
-    assert data["settings"]["alone"] == ["z1", "z2"]
+    assert data["totals"]["seen"] == ["z1", "z2"]
 
 
 async def test_every_value_of_a_normal_download_is_plain_json(site: Site) -> None:
-    site = await house(site, options={"alone": ["z1"]})
+    site = await house(site, options={"zones": {"z2": {"way": "percent", "may_call": False}}})
     data = await diagnostics(site)
     assert json.loads(json.dumps(data, allow_nan=False)) == data  # nothing a round trip changes
     json_bytes(data)
@@ -762,10 +807,10 @@ async def test_every_temperature_difference_is_said_to_be_in_kelvin_whatever_hom
     """The settings, the options and the snapshot hold differences in kelvin; one line says so, in
     a Celsius home and in a Fahrenheit one alike."""
     site.hass.config.units = system
-    data = await diagnostics(await house(site, options={"zone": {"wait_on_k": 0.4}}))
+    data = await diagnostics(await house(site, options={"house": {"limit_k": 0.4}}))
     assert data["temperature_differences"] == "kelvin"
-    assert data["settings"]["zone"]["wait_on_k"] == 0.4  # kelvin, never converted
-    assert data["entry"]["options"]["zone"] == {"wait_on_k": 0.4}
+    assert data["settings"]["house"]["limit_k"] == 0.4  # kelvin, never converted
+    assert data["entry"]["options"]["house"] == {"limit_k": 0.4}
     json.dumps(data, allow_nan=False)
 
 
@@ -774,12 +819,12 @@ async def test_a_download_of_an_entry_not_running_says_the_unit_of_its_options_t
 ) -> None:
     hass.config.units = US_CUSTOMARY_SYSTEM
     entry = MockConfigEntry(
-        domain=DOMAIN, data={}, options={"zone": {"wait_on_k": 0.4}}, title=TITLE
+        domain=DOMAIN, data={}, options={"house": {"limit_k": 0.4}}, title=TITLE
     )
     entry.add_to_hass(hass)
     data = await async_get_config_entry_diagnostics(hass, entry)
     assert data["temperature_differences"] == "kelvin"
-    assert data["entry"]["options"]["zone"] == {"wait_on_k": 0.4}  # as stored, in kelvin
+    assert data["entry"]["options"]["house"] == {"limit_k": 0.4}  # as stored, in kelvin
 
 
 # --- an entry that is not running -----------------------------------------------------------------
@@ -840,6 +885,7 @@ async def test_a_runtime_without_a_snapshot_gives_none_and_does_not_raise(
     assert data["heat"] is None  # no watch was made for this runtime
     assert data["runtime"]["answer"] == "defer"
     assert data["runtime"]["stopped"] is False
+    assert isinstance(data["runtime"].pop("clock"), float)
     assert data["issues"] == {}  # no watcher: no repair tracked
     # nothing was judged, nothing registered, nothing asked: every part says so and none is wrong
     assert data["runtime"] == {
@@ -1081,7 +1127,9 @@ async def test_a_chosen_pump_is_shown_by_its_state_and_its_id_is_nowhere(site: S
     site = await house(site, options={"heat": {"pump_entity_id": PUMP_ID, "overrun_s": 600.0}})
     data = await diagnostics(site)
     assert data["heat"]["pump"] == Pump.RUNNING.value
-    assert data["settings"]["heat"] == {"overrun_s": 600.0, "pump_entity_id": REDACTED}
+    # with a pump chosen the minutes are not used: the settings hold the default, never the stored
+    default = HeatParams().overrun_s
+    assert data["settings"]["heat"] == {"overrun_s": default, "pump_entity_id": REDACTED}
     assert data["entry"]["options"]["heat"] == {"overrun_s": 600.0, "pump_entity_id": REDACTED}
     text = json.dumps(data, default=str)
     assert PUMP_ID not in text

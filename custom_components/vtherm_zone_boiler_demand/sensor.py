@@ -9,7 +9,7 @@
   began. A total with ``last_reset`` = that time (E3-21), so Home Assistant's
   statistics give the daily and weekly sums, and a total restored a little lower after a crash is
   not read as a meter reset.
-- **One request sensor per counted zone** (diagnostic): none, partial, full or skipped, and why.
+- **One request sensor per counted zone** (diagnostic): none, asks or skipped, and why.
   Added when VT's central boiler starts counting a zone, removed when it stops (its registry
   entry stays, so the same entity comes back when the zone is counted again).
 
@@ -178,7 +178,8 @@ class ZoneRequestSensor(ZbdZoneEntity, SensorEntity):
         found = self._find()
         if found is None:
             return None
-        state = zone_request_state(found[0], self.runtime.failed)
+        view, share = found
+        state = zone_request_state(view, share, self.runtime.failed)
         return None if state is None else state.value
 
     @property

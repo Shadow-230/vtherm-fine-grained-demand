@@ -1,5 +1,5 @@
 // The plugin's views as three cards for the user's own dashboards (Lovelace), beside the tab and the
-// tiles of the VTherm Dashboard: the boiler (what the zones ask and why, the gauge of the votes, the
+// tiles of the VTherm Dashboard: the boiler (what the zones ask and why, the gauge of the fill, the
 // zones that count), the chart (the last hours) and the zones (each with its reason and its
 // temperature). The plugin loads this module on every page of Home Assistant while it runs
 // (`cards.py`), so the cards are in the card picker with no step of the user's.
@@ -260,7 +260,7 @@ abstract class PluginCard extends LitElement {
   static styles = CARD_STYLES;
 }
 
-/** The house in a card: does the plugin ask for heat and why, the gauge of the votes, which zones count,
+/** The house in a card: does the plugin ask for heat and why, the gauge of the fill, which zones count,
  * and the active repairs on top. */
 export class BoilerCard extends PluginCard {
   protected readonly name = "boiler";
@@ -281,7 +281,7 @@ export class BoilerCard extends PluginCard {
   protected body(t: Translate, language: string): TemplateResult {
     const shown = this.poll.shown;
     const card = houseCard(shown, NO_BOILER, t, language);
-    // Where the sum is not known there is nothing to draw: the head says why.
+    // Where the fill is not known there is nothing to draw: the head says why.
     const known = shown.kind === "view" ? gaugeOf(shown.view, t, language) : null;
     const gauge = known === null || known.value === null ? null : known;
     return html`<div class="stack">
@@ -294,6 +294,7 @@ export class BoilerCard extends PluginCard {
       ${gauge === null
         ? nothing
         : html`<div class="gauge-block"><h4>${t("dashboard.overview.votes")}</h4>${gaugeDrawing(gauge, false)}</div>`}
+      ${card.limits.map((text) => html`<p class="grey small">${text}</p>`)}
       ${zonesThatCount(card, shown, t)}
     </div>`;
   }

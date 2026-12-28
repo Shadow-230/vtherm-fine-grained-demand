@@ -1,7 +1,7 @@
 """The comparison of the plugin's answer with VT's boiler: the agreement and the minutes counted
 for each difference.
 
-Written from plan-0.1 item E3 (§6.1, §8.1, E3-24, E3-30), not from the code. Pure.
+Written from the rule, not from the code. Pure.
 What is counted: every interval between two observations, as the kind found at its start (a
 gap over ``GAP_S`` and a clock gone back are not counted); a spell is a run of one kind of
 difference in which a "not compared" moment does not split it. Wrong, missing or mixed-up input
@@ -20,7 +20,6 @@ from typing import Any
 
 import pytest
 
-from custom_components.vtherm_zone_boiler_demand.core import compare
 from custom_components.vtherm_zone_boiler_demand.core.compare import (
     Agreement,
     CompareState,
@@ -55,10 +54,10 @@ def feed(
     return states
 
 
-# --- the names are the plan's ---------------------------------------------------------------------
+# --- the names ------------------------------------------------------------------------------------
 
 
-def test_the_agreement_values_are_the_plans() -> None:
+def test_each_pair_of_an_answer_and_a_boiler_has_its_name() -> None:
     assert {member.value for member in Agreement} == {
         "agree",
         "needless_call",
@@ -85,11 +84,6 @@ def test_the_compare_state_is_frozen() -> None:
     state = CompareState()
     with pytest.raises(dataclasses.FrozenInstanceError):
         state.needless_s = 5.0  # type: ignore[misc]
-
-
-def test_the_module_has_a_docstring_that_says_the_values_are_drafts() -> None:
-    doc = (compare.__doc__ or "").lower()
-    assert "draft" in doc
 
 
 # --- agreement ---
@@ -375,7 +369,7 @@ def test_the_kind_is_the_kind_of_the_latest_observation() -> None:
     assert [s.kind for s in states] == [NEEDLESS, AGREE, WAITING, UNKNOWN]
 
 
-# --- spells (E3-30) ---
+# --- spells ---
 
 
 def test_a_spell_counts_once_per_entry_into_a_kind_not_once_per_observation() -> None:

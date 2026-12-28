@@ -1,9 +1,9 @@
 """The holds behind a repair: raised only after its condition has held, cleared only after it has
 been false, an unknown condition pausing a spell.
 
-Written from plan-0.1 item E3 (§6.7, §8.6, E3-36), not from the code. Pure. A condition that is
-neither True nor False (VT not readable, say) changes nothing: it neither raises nor clears, and
-the time it lasts counts toward neither. Wrong holds and wrong times change nothing at all.
+Written from the rule, not from the code. Pure. A condition that is neither True nor False (VT not
+readable, say) changes nothing: it neither raises nor clears, and the time it lasts counts toward
+neither. Wrong holds and wrong times change nothing at all.
 """
 
 from __future__ import annotations
@@ -437,12 +437,12 @@ def test_the_module_docstring_names_what_it_decides() -> None:
     assert (persist.__doc__ or "").strip()
 
 
-# --- a gap in the observations (E3b: the machine slept, the clock jumped) -------------------------
+# --- a gap in the observations (the machine slept, the clock jumped) ------------------------------
 #
 # Two observations further apart than ``GAP_S`` (900 s) say nothing about the time between them
 # (the machine was suspended, the clock was set, the plugin did not run): the gap neither advances
 # a pending spell nor resets it, and the time base moves on to the later observation. At or under
-# ``GAP_S`` the time counts as before. The gap is the same for a raise and for a clear spell.
+# ``GAP_S`` the time counts. The gap is the same for a raise and for a clear spell.
 
 GAP = 900.0
 
@@ -463,7 +463,7 @@ def test_a_gap_over_the_limit_neither_advances_nor_resets_a_pending_raise() -> N
 
 
 def test_a_gap_of_hours_never_raises_a_pending_condition() -> None:
-    """The old reading would add four hours to a 500 s spell and raise it."""
+    """Four hours nobody watched are not added to a spell of 500 s."""
     hold = Hold(raise_s=1000.0, clear_s=300.0)
     states = run([(0, True), (500, True), (500 + 4 * 3600, True)], hold)
     assert states[2].raised is False

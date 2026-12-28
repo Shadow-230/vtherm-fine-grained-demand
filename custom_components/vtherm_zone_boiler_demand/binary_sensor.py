@@ -4,7 +4,8 @@ unavailable", whether the radiators get no heat from it.
 The heat call. On: heat; off: no heat; unknown: the plugin does not work now and VT's thresholds
 decide. It is what VT gets when it asks, not a control signal to act on (E3-32): VT sends the
 boiler's commands. Its attributes say why, whether VT follows, what VT's thresholds said at its
-last question, and name the zones asking with the rule of each (``entity.heat_call_attributes``).
+last question, and name the zones that count with the part of each
+(``entity.heat_call_attributes``).
 
 Heat unavailable. On: the boiler is off and its water no longer heats; off: heat available;
 unknown: VT does not ask the plugin, or the boiler's state is not known. It follows VT's last
@@ -75,7 +76,6 @@ class HeatCallSensor(ZbdEntity, BinarySensorEntity):
             snapshot,
             runtime.answer,
             runtime.failed,
-            runtime.settings,
             runtime.control,
             runtime.blind,
         )

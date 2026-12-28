@@ -25,6 +25,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -34,7 +35,7 @@ from homeassistant import core as ha
 from homeassistant import loader
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_CALL_SERVICE, EVENT_STATE_CHANGED
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import frame, translation
 from homeassistant.setup import async_setup_component
@@ -49,13 +50,13 @@ from custom_components.vtherm_zone_boiler_demand import runtime as runtime_modul
 from custom_components.vtherm_zone_boiler_demand.const import DOMAIN, VT_REQUIRED
 from custom_components.vtherm_zone_boiler_demand.core.answer import ANSWER_MAX_AGE_S
 from custom_components.vtherm_zone_boiler_demand.core.heat import HeatReason, Pump
-from custom_components.vtherm_zone_boiler_demand.core.house import HouseReason, Outcome
-from custom_components.vtherm_zone_boiler_demand.core.params import HeatParams
+from custom_components.vtherm_zone_boiler_demand.core.house import HouseReason, Outcome, Role
+from custom_components.vtherm_zone_boiler_demand.core.params import HeatParams, Way, ZoneSettings
 from custom_components.vtherm_zone_boiler_demand.core.reading import Problem
 from custom_components.vtherm_zone_boiler_demand.heat import HeatWatch
 from custom_components.vtherm_zone_boiler_demand.options import Settings
 from custom_components.vtherm_zone_boiler_demand.runtime import (
-    JOINING_EVALUATE_S,
+    DEBOUNCE_S,
     Snapshot,
     ZbdRuntime,
     ZoneView,
@@ -141,6 +142,8 @@ def zone_data(key: str, counted: object = True) -> dict[str, Any]:
 
 
 ZONE_T = "zone_t"
+HELD_BACK = {ZONE_A: ZoneSettings(way=Way.TEMPERATURE, may_call=False)}
+"""The zone's settings with its right to call the boiler alone taken away."""
 TRV = "climate.test_trv"
 TRV_VALVE = "number.test_trv_opening"
 
@@ -185,6 +188,9 @@ class World:
         self.runtimes: list[ZbdRuntime] = []
         self.watches: list[HeatWatch] = []
         self.temps: dict[str, str] = {}
+        self.way: Way | None = Way.TEMPERATURE
+        """The way of calling chosen for every zone the settings say nothing of; None: nobody has
+        chosen one."""
 
     # --- the test's inputs ---
 
@@ -226,6 +232,10 @@ class World:
             async_fire_time_changed(self.hass, dt_util.utcnow())
             await self.hass.async_block_till_done()
             left -= part
+
+    async def until(self, moment: float) -> None:
+        """Move on to ``moment`` of the plugin's clock, a second at a time."""
+        await self.advance(moment - self.clock(), step=1)
 
     # --- VT ---
 
@@ -282,11 +292,17 @@ class World:
 
     # --- the plugin ---
 
+    def chosen(self, settings: Settings | None = None) -> Settings:
+        """The settings, with ``way`` chosen for every zone they say nothing of."""
+        given = settings if settings is not None else Settings()
+        ways = {uid: ZoneSettings(way=self.way) for uid in (ZONE_A, ZONE_B, ZONE_T, "zone_c")}
+        return replace(given, zones={**ways, **given.zones})
+
     async def plugin(self, *, decider: bool = True, settings: Settings | None = None) -> ZbdRuntime:
         """The plugin's runtime, set up as the entry's setup does: start, then the decider."""
         entry = MockConfigEntry(domain=DOMAIN, data={})
         entry.add_to_hass(self.hass)
-        runtime = ZbdRuntime(self.hass, entry, settings, clock=self.clock)
+        runtime = ZbdRuntime(self.hass, entry, self.chosen(settings), clock=self.clock)
         await runtime.async_start()
         if decider:
             runtime.start_decider()
@@ -452,6 +468,7 @@ async def test_the_counted_zones_reading_is_vts(world: World) -> None:
     assert given.demand == pytest.approx(published["on_percent"])
     assert published["configuration"]["cycle_min"] == 5
     assert given.cycle_s == 300.0
+    assert (given.wanted, given.relay, given.cooling) == (True, True, False)
     assert given.current == pytest.approx(20.0)
     assert given.target == pytest.approx(20.5)
 
@@ -512,9 +529,8 @@ async def test_no_heat_when_vt_asks_for_none(world: World) -> None:
     await world.plugin()
     await world.advance(120)
     assert world.runtime.command is False
-    assert world.snap.decision.reason is HouseReason.NO_REQUESTS or (
-        world.snap.decision.outcome is Outcome.IDLE
-    )
+    assert world.snap.decision.outcome is Outcome.IDLE
+    assert world.snap.decision.reason is HouseReason.NOTHING
 
 
 # --- VT 13.1.0 asks the plugin: its boiler follows the plugin's answer ------------------------
@@ -527,17 +543,24 @@ async def test_vts_boiler_follows_the_plugin_and_not_the_thresholds(world: World
     await world.advance(60)
     assert runtime.control.status is DeciderStatus.REGISTERED
     assert runtime.control.state is runtime_module.ControlState.ACTIVE
-    await world.heat(ZONE_A, 30.0)
-    await world.advance(150)
-    # the threshold is met since the relay went on; the plugin waits for the valve to open
+    # a shortage under the zone's limit: VT heats it a little, and its relay meets the threshold
+    world.temp(ZONE_A, "20.95")
+    await world.heat(ZONE_A, 21.0)
+    await world.advance(30)
+    assert world.state("input_boolean.test_zone_a_switch") == "on"
     asked = runtime.control.asked
     assert asked is not None
     assert (asked.thresholds, asked.answer) == (True, False)
+    assert world.snap.decision.reason is HouseReason.BELOW_LIMIT
     assert world.state(BOILER) == "off"
-    await world.advance(60)
+    # two degrees short: "heat" with the open relay
+    world.temp(ZONE_A, "19.0")
+    await world.advance(330)
+    assert world.state("input_boolean.test_zone_a_switch") == "on"
     assert runtime.command is True
     assert world.state(BOILER) == "on"
     assert world.state(BOILER_SENSOR) == "on"
+    assert world.snap.boiler_on is True
     assert watch.unavailable is False
     # the zone far above its setpoint asks nothing: the call ends, and VT switches the boiler off
     world.temp(ZONE_A, "31.0")
@@ -545,6 +568,7 @@ async def test_vts_boiler_follows_the_plugin_and_not_the_thresholds(world: World
     assert runtime.command is False
     assert world.state(BOILER) == "off"
     assert world.state(BOILER_SENSOR) == "off"
+    assert world.snap.boiler_on is False
     assert runtime.failed is False
 
 
@@ -564,11 +588,12 @@ async def test_a_zone_vt_does_not_count_never_starts_its_boiler(world: World) ->
 
 async def test_the_plugin_stopped_vts_thresholds_decide_at_once(world: World) -> None:
     await world.vt_house()
+    world.way = None
     runtime = await world.plugin()
     await world.advance(60)
     await world.heat(ZONE_A, 30.0)
     await world.advance(60)
-    assert world.state(BOILER) == "off"  # the plugin's answer: not open long enough yet
+    assert world.state(BOILER) == "off"  # the plugin's answer: no way of calling is chosen
     await runtime.async_stop()
     assert world.api.get_central_boiler_decider() is None
     await world.advance(60)
@@ -605,31 +630,201 @@ async def test_a_reload_of_vt_does_not_switch_a_boiler_that_heats(
     assert runtime.control.state is runtime_module.ControlState.ACTIVE
 
 
-async def test_vts_activation_delay_runs_after_the_plugins_answer(world: World) -> None:
+async def delayed_house(world: World, delay: int, **central: Any) -> None:
+    """VT with this activation delay, its count threshold one, and the relay thermostat;
+    ``central``: more of its central configuration."""
     await world.vt()
-    await world.add(CENTRAL, {**central_data(), "central_boiler_activation_delay_sec": 90})
+    await world.add(
+        CENTRAL, {**central_data(), "central_boiler_activation_delay_sec": delay, **central}
+    )
     await world.add(ZONE_A, zone_data("zone_a", True))
     await world.call("number", "set_value", entity_id=THRESHOLD, value=1)
+
+
+def switched(trace: Trace, entity_id: str) -> list[tuple[float, str]]:
+    """The entity's states with their times, in the order they came."""
+    return [(item[1], item[3]) for item in trace if item[0] == "state" and item[2] == entity_id]
+
+
+@pytest.mark.parametrize("delay", [90, 180])
+async def test_vts_own_delay_is_counted_once(world: World, delay: int) -> None:
+    """The plugin says "heat" with the open relay, and VT alone counts the valve's time: the boiler
+    starts one delay after the relay went on, not two."""
+    await delayed_house(world, delay)
     runtime = await world.plugin()
     await world.advance(60)
+    recorder = Recorder(world)
     await world.heat(ZONE_A, 30.0)
-    while runtime.command is not True:
-        assert world.state(BOILER) == "off"
-        await world.advance(30)
-    assert world.state(BOILER) == "off"  # answered heat; VT's delay runs
+    await world.advance(DEBOUNCE_S, step=1)
+    assert runtime.command is True
+    assert world.state(BOILER) == "off"  # answered "heat"; VT's delay runs
+    await world.advance(delay + 60, step=1)
+    trace = recorder.stop()
+    [(opened, _)] = switched(trace, "input_boolean.test_zone_a_switch")
+    [(started, state)] = boiler_states(trace)
+    assert state == "on"
+    assert delay <= started - opened <= delay + DEBOUNCE_S + 1
+
+
+async def test_a_relay_off_and_on_in_vts_delay_begins_it_anew(world: World) -> None:
+    """The relay goes off and on again within seconds, two thirds into VT's delay: VT is told "no
+    heat" in between, and counts the whole delay from the second opening."""
+    await delayed_house(world, 180)
+    runtime = await world.plugin()
     await world.advance(60)
+    recorder = Recorder(world)
+    await world.heat(ZONE_A, 30.0)
+    await world.advance(120, step=1)
+    assert runtime.command is True
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="off")
+    await world.advance(3, step=1)
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="heat")
+    await world.advance(300, step=1)
+    trace = recorder.stop()
+    relay = switched(trace, "input_boolean.test_zone_a_switch")
+    assert [state for _, state in relay] == ["on", "off", "on"]
+    [(started, state)] = boiler_states(trace)
+    assert state == "on"
+    again = relay[2][0]
+    assert 180 <= started - again <= 180 + 2 * DEBOUNCE_S + 1
+    assert runtime.command is True
+
+
+async def shut_and_open_while_the_boiler_is_away(world: World, since: float, begin: float) -> None:
+    """VT's central configuration is unloaded at ``begin`` (seconds from ``since``), the zone is off
+    from 5 to 25 s after, and the configuration is set up again 10 s later. VT keeps a start it
+    still holds over all of it, and cannot be told "no heat"."""
+    hass, central = world.hass, world.entries[CENTRAL].entry_id
+    await world.until(since + begin)
     assert world.state(BOILER) == "off"
+    assert await hass.config_entries.async_unload(central)
+    await world.until(since + begin + 5)
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="off")
+    await world.until(since + begin + 25)
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="heat")
+    while world.clock() < since + begin + 34:
+        await world.advance(1, step=1)
+        assert world.state("input_boolean.test_zone_a_switch") == "on"
+        assert world.runtime.control.state is runtime_module.ControlState.NOT_CONFIGURED
+        assert world.runtime.command is False
+    await world.until(since + begin + 35)
+    assert await hass.config_entries.async_setup(central)
+    await hass.async_block_till_done()
+
+
+async def test_a_start_vt_began_again_never_meets_a_valve_that_has_shut_since(world: World) -> None:
+    """VT cannot send its start, for the service is gone, and begins its delay a second time. The
+    relay goes off and on while VT's central configuration is away: the boiler starts one whole
+    delay after that, not at the end of the second one."""
+    service = ("test", "start_boiler")
+
+    async def start_boiler(_call: ServiceCall) -> None:
+        await world.hass.services.async_call(
+            "input_boolean", "turn_on", {"entity_id": BOILER}, blocking=True
+        )
+
+    world.hass.services.async_register(*service, start_boiler)
+    await delayed_house(
+        world, 180, central_boiler_activation_service=f"{BOILER}/{'.'.join(service)}"
+    )
+    runtime = await world.plugin()
     await world.advance(60)
-    assert world.state(BOILER) == "on"
+    recorder, since = Recorder(world), world.clock()
+    await world.heat(ZONE_A, 30.0)
+    await world.until(since + 170)
+    assert runtime.command is True
+    world.hass.services.async_remove(*service)
+    await world.until(since + 249)
+    world.hass.services.async_register(*service, start_boiler)
+    await shut_and_open_while_the_boiler_is_away(world, since, 250)
+    await world.until(since + 540)
+    trace = recorder.stop()
+    [(started, state)] = boiler_states(trace)
+    assert state == "on"
+    again = switched(trace, "input_boolean.test_zone_a_switch")[2][0]
+    assert again == pytest.approx(275, abs=1)
+    assert 180 <= started - again <= 180 + 60
+    assert runtime.command is True
+
+
+async def test_a_start_older_than_the_plugin_never_meets_a_valve_that_has_shut_since(
+    world: World,
+) -> None:
+    """The plugin starts again while VT's central configuration is away and a start still waits:
+    VT has asked the new one nothing yet, and the relay has been off since that start began."""
+    await delayed_house(world, 180)
+    first = await world.plugin()
+    await world.advance(60)
+    recorder, since = Recorder(world), world.clock()
+    await world.heat(ZONE_A, 30.0)
+    await world.until(since + 100)
+    assert first.command is True
+    central = world.entries[CENTRAL].entry_id
+    assert await world.hass.config_entries.async_unload(central)
+    await world.until(since + 105)
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="off")
+    await world.until(since + 110)
+    await first.async_stop()
+    second = await world.plugin()
+    await world.until(since + 125)
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="heat")
+    while world.clock() < since + 134:
+        await world.advance(1, step=1)
+        assert second.control.state is runtime_module.ControlState.NOT_CONFIGURED
+        assert second.control.asked is None
+        assert second.command is False
+    await world.until(since + 135)
+    assert await world.hass.config_entries.async_setup(central)
+    await world.until(since + 390)
+    trace = recorder.stop()
+    [(started, state)] = boiler_states(trace)
+    assert state == "on"
+    again = switched(trace, "input_boolean.test_zone_a_switch")[2][0]
+    assert again == pytest.approx(125, abs=1)
+    assert 180 <= started - again <= 180 + 60
+    assert second.command is True
+
+
+async def test_a_start_that_waits_for_the_boiler_never_meets_a_valve_that_has_just_opened(
+    world: World,
+) -> None:
+    """VT's delay ends while the boiler's switch is unavailable: VT keeps the start until it is
+    back, over the reload of its central configuration too. The relay goes off meanwhile and on
+    again minutes later: the boiler starts one whole delay after that, not with the reload."""
+    await delayed_house(world, 60)
+    runtime = await world.plugin()
+    await world.advance(60)
+    recorder, since = Recorder(world), world.clock()
+    await world.heat(ZONE_A, 30.0)
+    await world.until(since + 30)
+    assert runtime.command is True
+    world.hass.states.async_set(BOILER, "unavailable")
+    central = world.entries[CENTRAL].entry_id
+    await world.until(since + 70)
+    assert await world.hass.config_entries.async_unload(central)
+    await world.until(since + 75)
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="off")
+    await world.until(since + 200)
+    world.hass.states.async_set(BOILER, "off")
+    await world.until(since + 300)
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="heat")
+    await world.until(since + 305)
+    assert runtime.control.state is runtime_module.ControlState.NOT_CONFIGURED
+    assert runtime.command is False
+    assert await world.hass.config_entries.async_setup(central)
+    await world.until(since + 460)
+    trace = recorder.stop()
+    again = switched(trace, "input_boolean.test_zone_a_switch")[2][0]
+    assert again == pytest.approx(300, abs=1)
+    [(started, _)] = [item for item in boiler_states(trace) if item[1] == "on"]
+    assert 60 <= started - again <= 60 + 60
+    assert runtime.command is True
 
 
 async def test_a_call_that_ends_within_vts_delay_never_starts_the_boiler(world: World) -> None:
     """The plugin's "no heat" while VT's delay runs ends the start, though the relay is still on and
     VT's threshold is met."""
-    await world.vt()
-    await world.add(CENTRAL, {**central_data(), "central_boiler_activation_delay_sec": 300})
-    await world.add(ZONE_A, zone_data("zone_a", True))
-    await world.call("number", "set_value", entity_id=THRESHOLD, value=1)
+    await delayed_house(world, 300)
     runtime = await world.plugin()
     await world.advance(60)
     recorder = Recorder(world)
@@ -637,7 +832,7 @@ async def test_a_call_that_ends_within_vts_delay_never_starts_the_boiler(world: 
     while runtime.command is not True:
         await world.advance(30)
     # the user takes the zone's right to call: the plugin's answer ends, the relay stays on
-    runtime.apply_settings(Settings(joining=frozenset({ZONE_A})))
+    runtime.apply_settings(Settings(zones=HELD_BACK))
     await world.advance(30)
     asked = runtime.control.asked
     assert asked is not None
@@ -689,18 +884,20 @@ async def test_an_older_vt_keeps_deciding_by_its_thresholds_while_the_plugin_say
 ) -> None:
     """The plugin's answer is its own and VT's boiler follows VT's own rule, the thresholds."""
     await world.vt_house()
-    await world.plugin()
+    world.way = None
+    runtime = await world.plugin()
     await world.advance(120)
-    assert world.runtime.command is False
+    assert runtime.command is False
     assert world.state(BOILER) == "off"
-    # a zone opened after the plugin saw it closed asks once its valve has been open for the
-    # opening time; VT's boiler follows VT's count threshold, whatever the plugin has answered
+    # no way of calling is chosen, so the plugin says "no heat"; VT's boiler follows VT's threshold
     await world.heat(ZONE_A, 30.0)
     await world.advance(120)
     assert world.state(BOILER) == "on"  # VT's own rule: one zone on, threshold one
-    assert world.runtime.command is False  # the opening time has not passed yet
-    await world.advance(300)
-    assert world.runtime.command is True
+    assert runtime.command is False
+    # nor does a "heat" wait here for VT to take the "no heat": it never asks
+    world.way = Way.TEMPERATURE
+    runtime.apply_settings(world.chosen())
+    assert runtime.command is True
     assert world.state(BOILER) == "on"
 
 
@@ -1223,8 +1420,8 @@ async def test_the_plugins_reload_keeps_the_links_and_registers_again_without_a_
 async def test_a_plugin_started_again_counts_a_zone_with_an_open_valve_at_once(
     world: World,
 ) -> None:
-    """Re-enabling: a new runtime, one first reading per zone: VT's valve is open now, so the
-    zone asks at once."""
+    """Re-enabling: a new runtime, one first reading per zone: VT's valve is open now, so the zone
+    asks at once, and "heat" follows as soon as VT has taken the first "no heat"."""
     await world.vt_house()
     await world.heat(ZONE_A, 30.0)
     first = await world.plugin()
@@ -1233,7 +1430,11 @@ async def test_a_plugin_started_again_counts_a_zone_with_an_open_valve_at_once(
     await first.async_stop()
     assert first.command is None
     second = await world.plugin()
+    assert world.snap.decision.zones[ZONE_A].role is Role.CALLS
+    assert second.command is False
+    await world.advance(30)
     assert second.command is True
+    assert world.state(BOILER) == "on"
 
 
 async def test_with_the_plugin_unloaded_vt_keeps_switching_its_boiler(world: World) -> None:
@@ -1436,33 +1637,37 @@ async def test_the_button_changes_nothing_else_in_vt(world: World) -> None:
     } == before
 
 
-# --- the zones' switch beside the real VT ---------------------------------------------------------
+# --- a zone that may not call the boiler alone, beside the real VT --------------------------------
 
 
-async def test_a_zone_switched_off_does_not_call_the_boiler_alone_in_the_plugins_answer(
-    world: World,
+@pytest.mark.parametrize("target", [20.5, 22.0])
+async def test_a_zone_that_may_not_call_alone_does_not_however_cold(
+    world: World, target: float
 ) -> None:
-    """VT's duty is full (20.5 against a room of 19.0: 1.5 K short); the zone is held back."""
+    """A room of 19.0, 1.5 and 3 K short: VT's duty is high, and the zone is held back."""
     await world.vt_house()
-    await world.heat(ZONE_A, 20.5)
-    runtime = await world.plugin(settings=Settings(joining=frozenset({ZONE_A})))
-    await world.advance(300)
-    assert world.zone(ZONE_A).may_call is False
-    assert world.zone(ZONE_A).result.request >= 1.0  # it asks; the switch only holds it back
+    await world.heat(ZONE_A, target)
+    runtime = await world.plugin(settings=Settings(zones=HELD_BACK))
+    await world.advance(1800)
+    share = world.snap.decision.zones[ZONE_A]
+    assert world.zone(ZONE_A).settings.may_call is False
+    assert share.value == pytest.approx(target - 19.0)  # it asks; its setting holds it back
+    assert (share.part, share.member) == (0.0, None)
     assert world.snap.decision.outcome is Outcome.IDLE
-    assert world.snap.decision.reason is HouseReason.ONLY_JOINING
+    assert world.snap.decision.reason is HouseReason.BELOW_LIMIT
     assert runtime.command is False
+    assert world.state(BOILER) == "off"
     assert runtime.failed is False
 
 
-async def test_an_older_vt_still_decides_by_its_thresholds_whatever_the_switch_says(
+async def test_an_older_vt_still_decides_by_its_thresholds_whatever_the_setting_says(
     older_vt: None,
     world: World,
 ) -> None:
-    """VT cannot ask the plugin: the switch does nothing to VT's boiler, as the guide says."""
+    """VT cannot ask the plugin: the setting does nothing to VT's boiler, as the guide says."""
     await world.vt_house()
     await world.heat(ZONE_A, 20.5)
-    runtime = await world.plugin(settings=Settings(joining=frozenset({ZONE_A})))
+    runtime = await world.plugin(settings=Settings(zones=HELD_BACK))
     await world.advance(300)
     assert runtime.control.status is DeciderStatus.UNSUPPORTED
     assert world.api.get_central_boiler_decider() is None
@@ -1470,45 +1675,80 @@ async def test_an_older_vt_still_decides_by_its_thresholds_whatever_the_switch_s
     assert world.state(BOILER_SENSOR) == "on"
 
 
-async def test_a_zone_switched_off_that_is_three_kelvin_short_is_still_held_back_alone(
-    world: World,
-) -> None:
-    await world.vt_house()
-    await world.heat(ZONE_A, 22.0)  # a room of 19.0: 3 K short
-    runtime = await world.plugin(settings=Settings(joining=frozenset({ZONE_A})))
-    await world.advance(1800)
-    assert world.zone(ZONE_A).may_call is False
-    assert world.snap.decision.outcome is Outcome.IDLE
-    assert world.snap.decision.reason is HouseReason.ONLY_JOINING
-    assert runtime.command is False
-    assert runtime.failed is False
-
-
-async def test_the_zone_counts_a_second_after_the_settings_without_the_switch_apply(
-    world: World,
-) -> None:
+async def test_the_zone_calls_at_once_when_it_may_again(world: World) -> None:
     await world.vt_house()
     await world.heat(ZONE_A, 20.5)
-    runtime = await world.plugin(settings=Settings(joining=frozenset({ZONE_A})))
+    runtime = await world.plugin(settings=Settings(zones=HELD_BACK))
     await world.advance(300)
     assert runtime.command is False
-    runtime.apply_settings(Settings())
-    await world.hass.async_block_till_done()
-    assert runtime.command is False  # the house is judged a second after a change of the switches
-    await world.advance(JOINING_EVALUATE_S)
-    assert world.zone(ZONE_A).may_call is True
+    await world.advance(300)
+    assert world.state("input_boolean.test_zone_a_switch") == "on"
+    runtime.apply_settings(world.chosen())
+    assert world.zone(ZONE_A).settings.may_call is True
     assert world.snap.decision.outcome is Outcome.HEAT
     assert runtime.command is True
 
 
-async def test_an_id_that_is_no_thermostat_of_vt_among_the_switched_off_changes_nothing(
-    world: World,
-) -> None:
+async def test_settings_for_an_id_that_is_no_thermostat_of_vt_change_nothing(world: World) -> None:
     """Mixed up: a stale option naming a thermostat VT no longer has holds nobody back."""
     await world.vt_house()
     await world.heat(ZONE_A, 20.5)
-    runtime = await world.plugin(settings=Settings(joining=frozenset({"gone", ZONE_B})))
+    held = ZoneSettings(way=Way.TEMPERATURE, may_call=False)
+    runtime = await world.plugin(settings=Settings(zones={"gone": held, ZONE_B: held}))
     await world.advance(300)
-    assert world.zone(ZONE_A).may_call is True
+    assert world.zone(ZONE_A).settings.may_call is True
+    assert set(world.snap.decision.zones) == {ZONE_A}
     assert world.snap.decision.outcome is Outcome.HEAT
     assert runtime.command is True
+
+
+# --- what a thermostat's entry says of it, against VT's own classes ---------------------------
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({}, True),
+        (
+            {
+                "thermostat_type": "thermostat_over_valve",
+                "underlying_entity_ids": [TRV_VALVE],
+            },
+            True,
+        ),
+        ({**trv_data(), "name": "Zone A"}, True),
+        (
+            {
+                "thermostat_type": "thermostat_over_climate",
+                "underlying_entity_ids": [TRV],
+                "auto_regulation_mode": "auto_regulation_none",
+            },
+            False,
+        ),
+        (
+            {
+                "thermostat_type": "thermostat_over_climate",
+                "underlying_entity_ids": [TRV],
+                "auto_regulation_mode": "auto_regulation_light",
+                "auto_regulation_dtemp": 0.5,
+                "auto_regulation_periode_min": 5,
+            },
+            False,
+        ),
+    ],
+    ids=["relay", "valve", "head-with-its-valve", "head", "head-regulated"],
+)
+async def test_whether_a_zone_has_a_percentage_is_what_vts_own_class_says(
+    world: World, changes: dict[str, Any], expected: bool
+) -> None:
+    """The entry is read before VT has built the thermostat; both must say the same."""
+    await world.vt()
+    world.trv()
+    await world.add(CENTRAL, central_data())
+    await world.plugin()
+    await world.add(ZONE_A, {**zone_data("zone_a", True), **changes})
+    await world.advance(30)
+    [zone] = [zone for zone in vt_zones(world.hass) if zone.unique_id == ZONE_A]
+    assert zone.has_percent is expected
+    assert links(world.hass)[ZONE_A].runtime.has_prop is expected
+    assert world.zone(ZONE_A).has_percent is expected

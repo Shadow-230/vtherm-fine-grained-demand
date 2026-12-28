@@ -1,6 +1,6 @@
-// The tab's first page, "Overview" (plan J §D.4): the repairs on top, "Now" (the house widget's own
-// wording), the gauge of the votes with its start limit, the chart of the last hours, and the
-// list of the zones: whether each asks and why, its temperature, its setpoint and what is missing, in
+// The tab's first page, "Overview": the repairs on top, "Now" (the house widget's own
+// wording), the gauge of the fill with what the call goes by under it, the chart of the last hours,
+// and the list of the zones: whether each needs heat and why, its temperature, its setpoint and what is missing, in
 // Home Assistant's unit. It only shows; it changes nothing.
 //
 // Two reads, kept apart: the plugin's answer (`poll.ts`, every 30 s like the tiles) for what is now,
@@ -149,12 +149,12 @@ export class OverviewPage extends LitElement {
             <div class="stack">
               ${line(card.head, "head")} ${card.why === null ? nothing : html`<p class="why">${card.why}</p>`}
               ${card.decides === null ? nothing : line(card.decides, "small")}
-              ${card.limits.map((text) => html`<p class="grey small">${text}</p>`)}
             </div>
           </section>
           <section class="card">
             <h3>${t("dashboard.overview.votes")}</h3>
             ${gauge === null ? html`<p class="grey">${t("dashboard.overview.gauge.none")}</p>` : gaugeDrawing(gauge)}
+            ${card.limits.map((text) => html`<p class="grey small">${text}</p>`)}
           </section>
         </div>
         <section class="card">

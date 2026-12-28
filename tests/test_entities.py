@@ -1,8 +1,7 @@
 """The plugin's entities: the heat call, the agreement with VT, the two minute counters and one
 request sensor per counted zone.
 
-Written from plan-0.1 item E3 (§5, §6.3, §6.4, §8.3, E3-21, E3-23, E3-25, E3-28, E3-34) and from
-the control plan (plan-0.1-g §4, §7.5, §7.7, §9), not from the code. VT is stood in for by
+VT is stood in for by
 ``tests/vt_fakes.py`` (``DeciderApi``, the real ``vtherm_api`` API with its central boiler as a
 fake; ``FakeApi`` for a VT that cannot ask a plugin); the plugin's entry is set up through Home
 Assistant, so the platforms really add the entities. The clock is frozen and moved by the test.
@@ -43,7 +42,7 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.vtherm_zone_boiler_demand import async_unload_entry
+from custom_components.vtherm_zone_boiler_demand import PLATFORMS, async_unload_entry
 from custom_components.vtherm_zone_boiler_demand import binary_sensor as binary_sensor_module
 from custom_components.vtherm_zone_boiler_demand import entity as entity_module
 from custom_components.vtherm_zone_boiler_demand import options as options_module
@@ -62,21 +61,24 @@ from custom_components.vtherm_zone_boiler_demand.core.never import NeverCall
 from custom_components.vtherm_zone_boiler_demand.core.params import (
     HeatParams,
     HouseParams,
-    ZoneParams,
+    Way,
+    ZoneSettings,
 )
 from custom_components.vtherm_zone_boiler_demand.core.reading import Problem
-from custom_components.vtherm_zone_boiler_demand.core.zone import Block, Reason
+from custom_components.vtherm_zone_boiler_demand.core.zone import Block
 from custom_components.vtherm_zone_boiler_demand.entity import (
     FAILED_REASON,
+    NOT_CHOSEN,
     NOT_READABLE_REASON,
     SKIPPED_BLOCKS,
     UNREADABLE_BLOCKS,
-    PowerCriterion,
     ZbdEntity,
     ZoneRequest,
     delta,
     heat_call_attributes,
     iso,
+    limit_up,
+    percent,
     zone_request_state,
 )
 from custom_components.vtherm_zone_boiler_demand.entity import (
@@ -118,8 +120,6 @@ TEXTS = json.loads(TRANSLATIONS.read_text(encoding="utf-8")).get("entity", {})
 """The entity names; empty while the file lacks them, so the tests that need them fail alone."""
 SETTLED_S = 150
 """Long enough for the first judged evaluation, VT's question that follows and the one after."""
-OPENING_S = ZoneParams().opening_s
-"""How long VT must report a valve active before the zone counts as open."""
 STALE_AFTER_S = 2 * 3600
 """Older than the safety delay the fake zones carry (60 minutes): a silent temperature."""
 TITLE = "Zone Boiler Demand"
@@ -132,26 +132,29 @@ HEAT_CALL_KEYS = {
     "control",
     "vt_thresholds",
     "vt_boiler",
-    "requests",
-    "power_criterion",
+    "fill",
     "zones_calling",
+    "zones_in_call",
     "zones_not_open",
     "zones_joining",
     "zones_unreadable",
     "zones_counted",
 }
 ZONE_KEYS = {
-    "rule",
+    "way",
     "role",
     "blocked",
     "problem",
-    "alone",
     "may_call",
+    "member",
+    "holds",
     "open",
     "demand",
     "shortfall",
     "temperature_unit",
-    "waiting_since",
+    "part",
+    "own_limit",
+    "to_end",
     "asking_share",
     "rogue",
     "never",
@@ -190,6 +193,9 @@ class Site:
         """Zones whose temperature reports no more: VT's clock for them stands still."""
         self.vt_entries: dict[str, MockConfigEntry] = {}
         self.entry: MockConfigEntry | None = None
+        self.way: Way | None = Way.TEMPERATURE
+        """The way of calling chosen for every zone the options say nothing of; None: nobody has
+        chosen one."""
 
     # VT's side
 
@@ -290,17 +296,30 @@ class Site:
     async def setup(self, options: Any = None, *, settings: Settings | None = None) -> Any:
         """Set the entry up; ``settings`` replaces what the options would give (for the pick, or
         wrong parameters, the options cannot carry yet)."""
-        entry = MockConfigEntry(domain=DOMAIN, data={}, options=options or {}, title=TITLE)
+        entry = MockConfigEntry(domain=DOMAIN, data={}, options=self.options(options), title=TITLE)
         entry.add_to_hass(self.hass)
         self.entry = entry
         if settings is None:
             assert await self.hass.config_entries.async_setup(entry.entry_id)
         else:
-            with patch.object(options_module, "settings_from_options", return_value=(settings, ())):
+            ways = {uid: ZoneSettings(way=self.way) for uid in self.fakes}
+            settings = replace(settings, zones={**ways, **settings.zones})
+            patched = patch.object(
+                options_module, "settings_from_options", return_value=(settings, ())
+            )
+            with patched:
                 assert await self.hass.config_entries.async_setup(entry.entry_id)
         await self.hass.async_block_till_done()
         assert entry.state is ConfigEntryState.LOADED
         return entry
+
+    def options(self, options: Any = None) -> dict[str, Any]:
+        """The stored options, with ``way`` chosen for every zone they say nothing of."""
+        given = dict(options or {})
+        zones = given.get("zones", {})
+        if self.way is not None and self.fakes and isinstance(zones, dict):
+            given["zones"] = {**{uid: {"way": self.way.value} for uid in self.fakes}, **zones}
+        return given
 
     @property
     def runtime(self) -> ZbdRuntime:
@@ -321,8 +340,7 @@ class Site:
         return found[0]
 
     def share(self, uid: str) -> ZoneShare:
-        ids = [z.unique_id for z in self.snap.zones]
-        return self.snap.decision.zones[ids.index(uid)]
+        return self.snap.decision.zones[uid]
 
     # time
 
@@ -429,10 +447,10 @@ async def mixed_site(site: Site) -> Site:
     site.go_silent("z3")
     await site.advance(60)
     assert site.view("z1").problem is None
-    assert site.share("z1").role is Role.COUNTED
+    assert site.share("z1").role is Role.CALLS
     assert site.share("z2").role is Role.CLOSED
     assert site.view("z3").problem is Problem.STALE
-    assert site.share("z3").role is Role.UNREADABLE
+    assert site.share("z3").role is Role.UNSURE
     return site
 
 
@@ -471,8 +489,6 @@ async def test_setup_creates_one_service_device_with_the_entities_of_the_plan(si
         ("sensor", f"{entry.entry_id}_zone_waiting_time"),
         ("sensor", f"{entry.entry_id}_zone_request_z1"),
         ("sensor", f"{entry.entry_id}_zone_request_z2"),
-        ("switch", f"{entry.entry_id}_zone_may_call_z1"),
-        ("switch", f"{entry.entry_id}_zone_may_call_z2"),
     }
     assert entries == expected  # no entity for the thermostat that is not counted
     devices = dr.async_entries_for_config_entry(dr.async_get(site.hass), entry.entry_id)
@@ -588,25 +604,23 @@ async def test_an_entity_is_unavailable_before_the_first_evaluation_and_after_th
 # --- the heat call --------------------------------------------------------------------------------
 
 
-async def test_a_zone_asking_fully_and_open_is_on_and_named_with_its_rule(site: Site) -> None:
+async def test_a_zone_at_its_limit_is_on_and_named_with_its_way_and_part(site: Site) -> None:
     site = await asking_site(site)
     state = site.heat()
     assert state.state == "on"
     attrs = state.attributes
     assert HEAT_CALL_KEYS <= set(attrs)
     assert attrs["answer"] == Outcome.HEAT.value
-    assert attrs["reason"] == HouseReason.REQUESTS.value
+    assert attrs["reason"] == HouseReason.ALONE.value
     assert attrs["control"] == ControlState.ACTIVE.value == "active"
     assert attrs["vt_thresholds"] == "off"  # what VT's own rule said at its last question
-    assert attrs["power_criterion"] == PowerCriterion.NOT_SET.value
-    for gone in ("mode", "vt_boiler_source"):
+    for gone in ("mode", "vt_boiler_source", "requests", "power_criterion"):
         assert gone not in attrs
-    assert attrs["requests"] == round(site.snap.decision.weighted, 2)
+    assert attrs["fill"] == 1500.0  # 1.5 K short of a limit of 0.1 K
     assert attrs["zones_counted"] == 1
-    rule = site.share("z1").reason
-    assert rule is not None
-    assert rule is not Reason.NONE
-    assert attrs["zones_calling"] == [{"zone": "Zone z1", "rule": rule.value, "request": "full"}]
+    assert attrs["zones_calling"] == [{"zone": "Zone z1", "way": "temperature", "part": 1500.0}]
+    assert attrs["zones_in_call"] == ["Zone z1"]
+    assert attrs["zones_joining"] == []
     assert attrs["zones_not_open"] == []
     assert attrs["zones_unreadable"] == []
 
@@ -616,101 +630,57 @@ async def test_nothing_asking_is_off_with_the_reason(site: Site) -> None:
     state = site.heat()
     assert state.state == "off"
     assert state.attributes["answer"] == Outcome.IDLE.value
-    assert state.attributes["reason"] == HouseReason.NO_REQUESTS.value
+    assert state.attributes["reason"] == HouseReason.NOTHING.value
     assert state.attributes["zones_calling"] == []
-    assert state.attributes["requests"] == 0
+    assert state.attributes["zones_in_call"] == []
+    assert state.attributes["fill"] == 0.0
 
 
-async def test_a_zone_asking_too_weakly_is_off_with_the_reason_too_weak(site: Site) -> None:
-    """§17.3: a half request from a readable zone is asked, and not enough: ``too_weak``, not
-    ``no_requests``; the answer is the same (no heat)."""
+async def test_a_zone_asking_too_weakly_is_off_with_the_reason_below_limit(site: Site) -> None:
+    site.way = Way.PERCENT
     site.vt()
-    site.add_zone("z1", on_percent=0.1, current_temperature=20.72)  # 0.28 K short, valve ajar
+    site.add_zone("z1", on_percent=0.1)  # two thirds of the home's 15 %
     await site.setup()
     site.link("z1")
-    await site.advance(SETTLED_S + 120)
-    assert site.share("z1").reason is Reason.PARTIAL_SHORTFALL
+    await site.advance(SETTLED_S)
     state = site.heat()
     assert state.state == "off"
-    assert state.attributes["answer"] == Outcome.IDLE.value
-    assert state.attributes["reason"] == HouseReason.TOO_WEAK.value == "too_weak"
-    assert state.attributes["requests"] == 0.5  # what was asked, counted: not enough
+    assert state.attributes["reason"] == HouseReason.BELOW_LIMIT.value == "below_limit"
+    assert state.attributes["fill"] == 66.6  # down, never shown as reached while it is not
+    assert site.share("z1").role is Role.ADDS
     assert site.runtime.answer is Outcome.IDLE
 
 
 async def test_a_zone_asking_nothing_beside_a_weak_one_does_not_change_the_reason(
     site: Site,
 ) -> None:
+    site.way = Way.PERCENT
     site.vt()
-    site.add_zone("z1", on_percent=0.1, current_temperature=20.72)
+    site.add_zone("z1", on_percent=0.1)
     site.add_zone("z2", **NO_ASK)
     await site.setup()
     site.link("z1")
     site.link("z2")
-    await site.advance(SETTLED_S + 120)
-    assert site.heat().attributes["reason"] == HouseReason.TOO_WEAK.value
+    await site.advance(SETTLED_S)
+    assert site.heat().attributes["reason"] == HouseReason.BELOW_LIMIT.value
 
 
-async def test_a_valve_that_has_just_opened_is_the_role_opening_until_it_counts(
+async def test_an_asking_zone_is_heat_once_vt_has_taken_no_heat_no_start_up_wait(
     site: Site,
 ) -> None:
-    """§17.4: asks, VT reports its emitter active, but not yet for ``opening_s``: the role is
-    ``opening`` (not ``closed``), the heat call stays off with ``no_opening``; after the delay the
-    zone is counted and the call is on."""
-    site.vt()
-    site.add_zone("z1", on_percent=1.0, active=False)
-    await site.setup()
-    site.link("z1")
-    await site.advance(SETTLED_S)
-    assert site.share("z1").role is Role.CLOSED
-    assert site.heat().attributes["reason"] == HouseReason.NO_OPENING.value
-    site.fakes["z1"].is_device_active = True  # the valve starts to open
-    await site.advance(60)
-    assert site.share("z1").role is Role.OPENING
-    attrs = zone_attributes(site.view("z1"), site.share("z1"), site.runtime.settings)
-    assert attrs["role"] == Role.OPENING.value == "opening"
-    state = site.heat()
-    assert state.state == "off"
-    assert state.attributes["reason"] == HouseReason.NO_OPENING.value
-    await site.advance(OPENING_S + 60)
-    assert site.share("z1").role is Role.COUNTED
-    assert site.heat().state == "on"
-
-
-async def test_a_valve_reported_closed_or_unknown_is_never_the_role_opening(site: Site) -> None:
-    """Negative: the role needs VT's verdict "active" (the exact true); a closed valve is
-    ``closed``, a valve of unknown state is ``opening_unknown``, a reading that failed is
-    ``unreadable``."""
-    site.vt()
-    site.add_zone("z1", on_percent=1.0, active=False)
-    site.add_zone(
-        "z2", on_percent=1.0, active=False, valve_diagnostics=(FakeValve(is_active=None),)
-    )
-    site.add_zone("z3", on_percent=1.0, active=False)
-    await site.setup()
-    for uid in ("z1", "z2", "z3"):
-        site.link(uid)
-    site.break_read("z3")
-    await site.advance(SETTLED_S)
-    assert site.share("z1").role is Role.CLOSED
-    assert site.share("z2").role is Role.OPENING_UNKNOWN
-    assert site.share("z3").role is Role.UNREADABLE
-
-
-async def test_the_first_reading_of_an_asking_zone_is_heat_at_once_no_start_up_wait(
-    site: Site,
-) -> None:
-    """D-2: an open valve counts at its first reading; there is no start-up state any more."""
+    """An open valve counts at its first reading; the first answer is "no heat", so that VT counts
+    its delay from the beginning, and the heat follows one evaluation later."""
     site.vt()
     site.add_zone("z1", on_percent=1.0)
     site.link("z1")
     await site.setup()
+    await site.advance(60)
     state = site.heat()
     assert state.state == "on"
     assert state.attributes["answer"] == Outcome.HEAT.value
-    assert state.attributes["reason"] == HouseReason.REQUESTS.value
-    assert state.attributes["reason"] != "starting"
-    assert site.zone_request("z1").state == "full"
+    assert state.attributes["reason"] == HouseReason.ALONE.value
+    assert site.zone_request("z1").state == "asks"
+    assert site.boiler.asks[0].answer is False
 
 
 def test_there_is_no_observing_mode_left_in_what_the_entities_show() -> None:
@@ -796,7 +766,8 @@ async def test_both_boiler_commands_missing_make_the_control_not_configured(site
     await site.advance(SETTLED_S)
     attrs = site.heat().attributes
     assert attrs["control"] == ControlState.NOT_CONFIGURED.value == "not_configured"
-    assert site.heat().state == "on"  # the plugin decides all the same
+    assert attrs["reason"] == HouseReason.NOT_OPEN.value  # the zones are judged all the same
+    assert site.heat().state == "off"  # but no "heat" before VT can be told "no heat"
     assert site.boiler.commands == []  # and VT could send nothing
 
 
@@ -867,9 +838,7 @@ async def test_vts_last_question_is_shown_as_on_off_or_nothing(
     site = await mixed_site(site)
     asked = VtAsk(thresholds=thresholds, boiler_on=boiler_on, answer=True, at=10.0)
     control = replace(site.runtime.control, asked=asked)
-    attrs = heat_call_attributes(
-        site.snap, Outcome.HEAT, False, site.runtime.settings, control, False
-    )
+    attrs = heat_call_attributes(site.snap, Outcome.HEAT, False, control, False)
     assert (attrs["vt_thresholds"], attrs["vt_boiler"]) == expected
     json_bytes(attrs)
 
@@ -921,13 +890,13 @@ async def test_without_a_control_the_control_and_the_vts_question_are_nothing(
     site: Site,
 ) -> None:
     site = await mixed_site(site)
-    attrs = heat_call_attributes(site.snap, Outcome.HEAT, False, site.runtime.settings)
+    attrs = heat_call_attributes(site.snap, Outcome.HEAT, False)
     assert attrs["control"] is None
     assert attrs["vt_thresholds"] is None
     assert attrs["vt_boiler"] is None
     # VT has not asked: the control is "waiting" and there is nothing of VT's question
     never_asked = replace(site.runtime.control, asked=None)
-    attrs = heat_call_attributes(site.snap, Outcome.HEAT, False, site.runtime.settings, never_asked)
+    attrs = heat_call_attributes(site.snap, Outcome.HEAT, False, never_asked)
     assert attrs["control"] == ControlState.WAITING.value
     assert attrs["vt_thresholds"] is None
     assert attrs["vt_boiler"] is None
@@ -963,7 +932,7 @@ async def test_an_evaluation_that_raises_keeps_the_answer_for_a_while_with_the_r
     assert site.runtime.failed is False
     assert site.heat().state == "on"
     assert site.heat().attributes["zones_calling"] != []
-    assert site.heat().attributes["reason"] == HouseReason.REQUESTS.value
+    assert site.heat().attributes["reason"] == HouseReason.ALONE.value
 
 
 async def test_failing_for_too_long_makes_the_heat_call_unknown_not_off(site: Site) -> None:
@@ -985,7 +954,7 @@ async def test_failing_for_too_long_makes_the_heat_call_unknown_not_off(site: Si
     # judged again, but not trusted for the recovery time: still no answer
     assert site.runtime.failed is False
     assert site.heat().state == "unknown"
-    assert site.heat().attributes["reason"] == HouseReason.REQUESTS.value
+    assert site.heat().attributes["reason"] == HouseReason.ALONE.value
 
 
 async def test_a_plugin_that_cannot_read_vts_zones_shows_the_standing_answer_then_unknown(
@@ -1015,9 +984,9 @@ async def test_the_recovering_plugin_is_unknown_with_the_decisions_reason_then_o
 ) -> None:
     """Recovering: judged again, but the answer comes only after RECOVER_S of judged evaluations.
     The state is unknown while the decision already says heat (the two differ); the reason is the
-    decision's, no longer "vt_not_readable". (The opening delay is cut to nothing so that the
-    decision says heat at once, as it would for a zone VT keeps open.)"""
-    site = await asking_site(site, settings=Settings(zone=ZoneParams(opening_s=0.0)))
+    decision's, no longer "vt_not_readable". (VT's delay is 0, so the decision says heat at once,
+    as it would for a zone VT keeps open.)"""
+    site = await asking_site(site)
     site.break_read("z1")
     await site.advance(150)
     assert site.heat().state == "unknown"
@@ -1028,7 +997,7 @@ async def test_the_recovering_plugin_is_unknown_with_the_decisions_reason_then_o
     state = site.heat()
     assert state.state == "unknown"  # ... but VT gets no answer yet
     assert state.attributes["answer"] == Outcome.DEFER.value
-    assert state.attributes["reason"] == HouseReason.REQUESTS.value
+    assert state.attributes["reason"] == HouseReason.ALONE.value
     await site.advance(120)  # 150 s of judged evaluations: not yet
     assert site.heat().state == "unknown"
     await site.advance(90)  # more than 180 s
@@ -1102,24 +1071,29 @@ async def test_zones_that_are_not_linked_leave_the_plugin_blind_and_the_call_unk
 
 
 async def test_nothing_of_the_last_snapshot_is_shown_as_current_while_failed(site: Site) -> None:
-    """E3-25: while the last evaluation failed, the requests and the power criterion are None, the
-    three lists are empty, and every zone's attributes and state are None; they come back with the
-    next good evaluation. The control and VT's last question are of VT, not of the snapshot: they
-    stay."""
+    """E3-25: while the last evaluation failed, the fill is None, the lists are empty, and every
+    zone's attributes and state are None; they come back with the next good evaluation. The control
+    and VT's last question are of VT, not of the snapshot: they stay."""
     site = await mixed_site(site)
+    lists = (
+        "zones_calling",
+        "zones_in_call",
+        "zones_joining",
+        "zones_not_open",
+        "zones_unreadable",
+    )
     good = site.heat().attributes
-    for key in ("control", "vt_thresholds", "vt_boiler", "requests", "power_criterion"):
+    for key in ("control", "vt_thresholds", "vt_boiler", "fill"):
         assert good[key] is not None, key
     with evaluation_fails():
         site.runtime.async_evaluate()
         await site.hass.async_block_till_done()
         assert site.runtime.failed is True
         attrs = site.heat().attributes
-        for key in ("requests", "power_criterion"):
-            assert attrs[key] is None, key
+        assert attrs["fill"] is None
         for key in ("control", "vt_thresholds", "vt_boiler"):
             assert attrs[key] == good[key], key
-        for key in ("zones_calling", "zones_not_open", "zones_unreadable"):
+        for key in lists:
             assert attrs[key] == [], key
         for uid in site.fakes:
             zone = site.zone_request(uid)
@@ -1128,9 +1102,8 @@ async def test_nothing_of_the_last_snapshot_is_shown_as_current_while_failed(sit
             assert {k: zone.attributes[k] for k in ZONE_KEYS} == dict.fromkeys(ZONE_KEYS), uid
     await site.advance(30)
     assert site.runtime.failed is False
-    for key in ("requests", "power_criterion"):
-        assert site.heat().attributes[key] is not None, key
-    assert site.zone_request("z1").attributes["rule"] is not None
+    assert site.heat().attributes["fill"] is not None
+    assert site.zone_request("z1").attributes["role"] is not None
 
 
 @pytest.mark.parametrize("failed", [False, True])
@@ -1138,9 +1111,7 @@ async def test_nothing_of_the_last_snapshot_is_shown_as_current_while_failed(sit
 async def test_the_reason_comes_in_the_plans_order(site: Site, failed: bool, blind: bool) -> None:
     """``evaluation_failed`` before ``vt_not_readable`` before the decision's."""
     site = await mixed_site(site)
-    attrs = heat_call_attributes(
-        site.snap, Outcome.DEFER, failed, site.runtime.settings, site.runtime.control, blind
-    )
+    attrs = heat_call_attributes(site.snap, Outcome.DEFER, failed, site.runtime.control, blind)
     if failed:
         expected = "evaluation_failed"
     elif blind:
@@ -1153,43 +1124,43 @@ async def test_the_reason_comes_in_the_plans_order(site: Site, failed: bool, bli
 async def test_the_zone_lists_name_the_asking_the_closed_and_the_unreadable(site: Site) -> None:
     site = await mixed_site(site)
     attrs = site.heat().attributes
-    rule = site.share("z1").reason
-    assert rule is not None
-    assert attrs["zones_calling"] == [{"zone": "Zone z1", "rule": rule.value, "request": "full"}]
+    assert attrs["zones_calling"] == [{"zone": "Zone z1", "way": "temperature", "part": 1500.0}]
+    assert attrs["zones_in_call"] == ["Zone z1"]
     assert attrs["zones_not_open"] == ["Zone z2"]
     assert attrs["zones_unreadable"] == ["Zone z3"]
     assert attrs["zones_counted"] == 3
 
 
 async def test_wrong_parameters_leave_the_lists_empty_and_crash_nothing(site: Site) -> None:
-    """``decision.zones`` is empty on wrong parameters: the three lists are then empty."""
+    """``decision.zones`` is empty on wrong parameters: the lists are then empty, the fill None."""
     site.vt()
     site.add_zone("z1", on_percent=1.0)
-    await site.setup(settings=Settings(house=HouseParams(call_on=math.nan)))
+    await site.setup(settings=Settings(house=HouseParams(limit_k=math.nan)))
     site.link("z1")
     await site.advance(SETTLED_S)
     assert site.snap.decision.reason is HouseReason.BAD_PARAMS
-    assert site.snap.decision.zones == ()
+    assert site.snap.decision.zones == {}
     state = site.heat()
     assert state.state == "unknown"
     assert state.attributes["reason"] == HouseReason.BAD_PARAMS.value
     assert site.runtime.command is None  # the plugin cannot judge: VT's thresholds decide
     assert [ask.answer for ask in site.boiler.asks][-1] is None
     assert True not in site.boiler.commands
-    assert state.attributes["zones_calling"] == []
-    assert state.attributes["zones_not_open"] == []
-    assert state.attributes["zones_unreadable"] == []
+    assert state.attributes["fill"] is None
+    for key in ("zones_calling", "zones_in_call", "zones_not_open", "zones_unreadable"):
+        assert state.attributes[key] == [], key
     assert state.attributes["zones_counted"] == 1
 
 
-async def test_a_power_start_value_shows_the_power_criterion(site: Site) -> None:
+async def test_the_fill_is_unknown_without_zone_data_never_zero(site: Site) -> None:
     site.vt()
-    site.add_zone("z1", **NO_ASK)
-    settings = Settings(house=HouseParams(power_on_w=1000.0, power_off_w=500.0))
-    await site.setup(settings=settings)
+    site.add_zone("z1", on_percent=1.0, target_temperature=None)
+    await site.setup()
     site.link("z1")
     await site.advance(SETTLED_S)
-    assert site.heat().attributes["power_criterion"] == PowerCriterion.OFF.value
+    assert site.snap.decision.reason is HouseReason.NO_ZONE_DATA
+    assert site.heat().attributes["fill"] is None
+    assert site.heat().attributes["zones_unreadable"] == ["Zone z1"]
 
 
 async def test_every_attribute_of_every_entity_is_json_serialisable(site: Site) -> None:
@@ -1214,146 +1185,171 @@ async def test_the_heat_call_attributes_have_exactly_the_plans_keys(site: Site) 
     for answer in Outcome:
         for failed in (False, True):
             for blind in (False, True):
-                attrs = heat_call_attributes(
-                    site.snap, answer, failed, site.runtime.settings, control, blind
-                )
+                attrs = heat_call_attributes(site.snap, answer, failed, control, blind)
                 assert set(attrs) == HEAT_CALL_KEYS
                 assert attrs["answer"] == answer.value
                 assert attrs["control"] == control.state.value
                 json_bytes(attrs)
-    bare = heat_call_attributes(site.snap, Outcome.HEAT, False, site.runtime.settings)
+    bare = heat_call_attributes(site.snap, Outcome.HEAT, False)
     assert set(bare) == HEAT_CALL_KEYS
     assert not {"mode", "vt_boiler_source"} & set(bare)
 
 
 async def test_the_reason_is_the_decisions_unless_the_check_failed(site: Site) -> None:
     site = await mixed_site(site)
-    ok = heat_call_attributes(site.snap, Outcome.HEAT, False, site.runtime.settings)
+    ok = heat_call_attributes(site.snap, Outcome.HEAT, False)
     assert ok["reason"] == site.snap.decision.reason.value
-    bad = heat_call_attributes(site.snap, Outcome.DEFER, True, site.runtime.settings)
+    bad = heat_call_attributes(site.snap, Outcome.DEFER, True)
     assert bad["reason"] == FAILED_REASON
     assert bad["zones_calling"] == bad["zones_not_open"] == bad["zones_unreadable"] == []
-    assert bad["zones_joining"] == []
+    assert bad["zones_joining"] == bad["zones_in_call"] == []
+    assert bad["fill"] is None
     assert bad["zones_counted"] == len(site.snap.zones) == 3
+    blind = heat_call_attributes(site.snap, Outcome.HEAT, False, blind=True)
+    assert blind["fill"] is None
+    assert blind["zones_calling"] == blind["zones_unreadable"] == []
 
 
-async def test_the_zones_that_ask_but_may_not_call_alone_are_named_and_none_while_failed(
+async def test_a_zone_that_may_not_call_alone_counts_only_together_and_is_named(
     site: Site,
 ) -> None:
-    """A zone switched off that asks beside no open zone that may call: ``joins``, listed by its
-    title under ``zones_joining`` (and not under ``zones_calling``); an evaluation that failed
-    shows the list empty, as the others."""
     site.vt()
     site.add_zone("z1", title="Zone A", on_percent=1.0)
     site.add_zone("z2", title="Zone B", **NO_ASK)
-    await site.setup(options={"joining": ["z1"]})
+    await site.setup(options={"zones": {"z1": {"way": "temperature", "may_call": False}}})
     site.link("z1")
     site.link("z2")
     await site.advance(SETTLED_S)
     attrs = site.heat().attributes
-    assert attrs["reason"] == HouseReason.ONLY_JOINING.value
+    assert attrs["reason"] == HouseReason.BELOW_LIMIT.value
     assert attrs["zones_joining"] == ["Zone A"]
     assert attrs["zones_calling"] == []
-    assert site.share("z1").role is Role.JOINS
-    assert site.share("z2").role is not Role.JOINS
-    bad = heat_call_attributes(site.snap, Outcome.DEFER, True, site.runtime.settings)
-    assert bad["zones_joining"] == []
+    assert attrs["zones_in_call"] == []
+    assert attrs["fill"] == 0.0
+    assert site.share("z1").role is Role.ADDS
+    assert site.zone_request("z1").attributes["may_call"] is False
+    assert site.zone_request("z2").attributes["may_call"] is True
+    # the request itself is not changed by the setting: it still asks
+    assert site.zone_request("z1").state == "asks"
+    assert heat_call_attributes(site.snap, Outcome.DEFER, True)["zones_joining"] == []
     json_bytes(attrs)
 
 
-async def test_a_zone_attribute_says_whether_its_switch_lets_it_call_the_boiler(
-    site: Site,
-) -> None:
+async def test_the_lists_of_the_heat_call(site: Site) -> None:
+    """A part, silent, closed, unknown, held open, warm, and then a caller whose valve has shut:
+    each zone in one list at most, the zones still called for apart."""
     site.vt()
-    site.add_zone("z1", on_percent=1.0)
-    site.add_zone("z2", on_percent=1.0)
-    await site.setup(options={"joining": ["z2"]})
-    site.link("z1")
-    site.link("z2")
+    site.add_zone("part", on_percent=1.0)
+    site.add_zone("silent", on_percent=1.0)
+    site.add_zone("closed", on_percent=1.0, active=False)
+    site.add_zone(
+        "unknown", on_percent=1.0, active=False, valve_diagnostics=(FakeValve(is_active=None),)
+    )
+    site.add_zone("held", on_percent=0.0)
+    site.add_zone("warm", on_percent=1.0, current_temperature=21.0)
+    await site.setup()
+    for uid in site.fakes:
+        site.link(uid)
+    site.go_silent("silent")
     await site.advance(SETTLED_S)
-    assert site.zone_request("z1").attributes["may_call"] is True
-    assert site.zone_request("z2").attributes["may_call"] is False
-    settings = site.runtime.settings
-    assert zone_attributes(site.view("z1"), site.share("z1"), settings)["may_call"] is True
-    assert zone_attributes(site.view("z2"), site.share("z2"), settings)["may_call"] is False
-    # the request itself is not changed by the switch: it still asks fully
-    assert site.zone_request("z2").state == "full"
-    assert site.zone_request("z2").attributes["role"] == Role.COUNTED.value
+    attrs = site.heat().attributes
+    named = {
+        "zones_calling": [z["zone"] for z in attrs["zones_calling"]],
+        "zones_joining": attrs["zones_joining"],
+        "zones_not_open": attrs["zones_not_open"],
+        "zones_unreadable": attrs["zones_unreadable"],
+    }
+    assert named == {
+        "zones_calling": ["Zone part"],
+        "zones_joining": [],
+        "zones_not_open": ["Zone closed", "Zone unknown"],
+        "zones_unreadable": ["Zone silent"],
+    }
+    assert attrs["zones_in_call"] == ["Zone part"]
+    site.fakes["part"].is_device_active = False
+    await site.advance(30)
+    attrs = site.heat().attributes
+    assert "Zone part" in attrs["zones_not_open"]
+    assert attrs["zones_calling"] == []
 
 
-async def test_the_requests_are_rounded_to_two_digits(site: Site) -> None:
-    site = await mixed_site(site)
-    decision = replace(site.snap.decision, weighted=1.23456)
-    attrs = heat_call_attributes(
-        replace(site.snap, decision=decision), Outcome.HEAT, False, site.runtime.settings
-    )
-    assert attrs["requests"] == 1.23
-
-
-@pytest.mark.parametrize(
-    ("power_on_w", "power_on", "expected"),
-    [
-        (None, False, "not_set"),
-        (None, True, "not_set"),
-        (1000.0, True, "on"),
-        (1000.0, False, "off"),
-    ],
-)
-async def test_the_power_criterion_follows_the_start_value_and_the_decision(
-    site: Site, power_on_w: float | None, power_on: bool, expected: str
+@pytest.mark.parametrize("other_open", [False, True])
+async def test_a_zone_in_the_call_that_does_not_hold_it_is_not_named_in_the_call(
+    site: Site, other_open: bool
 ) -> None:
-    site = await mixed_site(site)
-    settings = replace(
-        site.runtime.settings, house=replace(site.runtime.settings.house, power_on_w=power_on_w)
+    """May not call alone and "never": it holds the call only beside another zone's open valve."""
+    site.way = Way.PERCENT
+    site.vt()
+    site.add_zone("caller", on_percent=1.0)
+    site.add_zone("small", on_percent=1.0)
+    await site.setup(
+        options={"zones": {"small": {"way": "percent", "may_call": False, "keep": "never"}}}
     )
-    snapshot = replace(site.snap, decision=replace(site.snap.decision, power_on=power_on))
-    attrs = heat_call_attributes(snapshot, Outcome.HEAT, False, settings)
-    assert attrs["power_criterion"] == expected
+    site.link("caller")
+    site.link("small")
+    await site.advance(SETTLED_S)
+    assert site.heat().attributes["zones_in_call"] == ["Zone caller", "Zone small"]
+    if not other_open:
+        site.fakes["caller"].is_device_active = False
+        await site.advance(30)
+    expected = ["Zone caller", "Zone small"] if other_open else ["Zone caller"]
+    assert site.heat().attributes["zones_in_call"] == expected
 
 
-async def test_a_zone_counts_as_calling_only_when_counted_with_a_weight(site: Site) -> None:
+async def test_the_fill_is_rounded_down_to_one_decimal(site: Site) -> None:
+    site = await mixed_site(site)
+    decision = replace(site.snap.decision, fill=1.23456)
+    attrs = heat_call_attributes(replace(site.snap, decision=decision), Outcome.HEAT, False)
+    assert attrs["fill"] == 123.4
+
+
+async def test_a_zone_counts_as_calling_only_with_a_part(site: Site) -> None:
     site = await mixed_site(site)
     snapshot = site.snap
-    shares = list(snapshot.decision.zones)
-    z1 = shares[0]
-    # a partial request counted: named "partial"
-    zones = list(snapshot.zones)
-    zones[0] = replace(zones[0], result=replace(zones[0].result, request=0.5))
-    half = replace(snapshot, zones=tuple(zones))
-    attrs = heat_call_attributes(half, Outcome.HEAT, False, site.runtime.settings)
-    assert attrs["zones_calling"][0]["request"] == "partial"
-    # counted but nothing of it counts: not named
-    shares[0] = replace(z1, weighted=0.0)
-    quiet = replace(snapshot, decision=replace(snapshot.decision, zones=tuple(shares)))
-    attrs = heat_call_attributes(quiet, Outcome.HEAT, False, site.runtime.settings)
+    shares = dict(snapshot.decision.zones)
+    shares["z1"] = replace(shares["z1"], part=0.0, holds=False)
+    quiet = replace(snapshot, decision=replace(snapshot.decision, zones=shares))
+    attrs = heat_call_attributes(quiet, Outcome.HEAT, False)
     assert attrs["zones_calling"] == []
-    # power only is not "asking (open)"
-    shares[0] = replace(z1, role=Role.POWER_ONLY)
-    power = replace(snapshot, decision=replace(snapshot.decision, zones=tuple(shares)))
-    attrs = heat_call_attributes(power, Outcome.HEAT, False, site.runtime.settings)
-    assert attrs["zones_calling"] == []
-    # a share without a rule is named "none"
-    shares[0] = replace(z1, reason=None)
-    unruled = replace(snapshot, decision=replace(snapshot.decision, zones=tuple(shares)))
-    attrs = heat_call_attributes(unruled, Outcome.HEAT, False, site.runtime.settings)
-    assert attrs["zones_calling"][0]["rule"] == "none"
+    assert attrs["zones_joining"] == ["Zone z1"]
+    assert attrs["zones_in_call"] == []
 
 
-async def test_a_decision_not_aligned_with_the_zones_lists_nothing(site: Site) -> None:
-    """Mixed up: more zones than shares (or fewer): no zone is named on a guess."""
+async def test_a_decision_that_misses_a_zone_lists_nothing(site: Site) -> None:
+    """Mixed up: a zone without its share: no zone is named on a guess."""
     site = await mixed_site(site)
     snapshot = site.snap
-    for zones in (
-        snapshot.decision.zones[:-1],
-        (*snapshot.decision.zones, snapshot.decision.zones[0]),
-        (),
-    ):
+    one_missing = {k: v for k, v in snapshot.decision.zones.items() if k != "z2"}
+    for zones in (one_missing, {}, {"other": snapshot.decision.zones["z1"]}):
         crooked = replace(snapshot, decision=replace(snapshot.decision, zones=zones))
-        attrs = heat_call_attributes(crooked, Outcome.HEAT, False, site.runtime.settings)
-        assert attrs["zones_calling"] == []
-        assert attrs["zones_not_open"] == []
-        assert attrs["zones_unreadable"] == []
+        attrs = heat_call_attributes(crooked, Outcome.HEAT, False)
+        for key in ("zones_calling", "zones_in_call", "zones_not_open", "zones_unreadable"):
+            assert attrs[key] == [], key
         assert attrs["zones_counted"] == 3
+
+
+async def test_shares_are_matched_by_id_not_by_place(site: Site) -> None:
+    site = await mixed_site(site)
+    snapshot = site.snap
+    turned = replace(
+        snapshot,
+        decision=replace(snapshot.decision, zones=dict(reversed(snapshot.decision.zones.items()))),
+    )
+    assert heat_call_attributes(turned, Outcome.HEAT, False) == heat_call_attributes(
+        snapshot, Outcome.HEAT, False
+    )
+    request = sensor_module.ZoneRequestSensor(site.runtime, site.entry, site.view("z2"))
+    request.hass = site.hass
+    with patch.object(ZbdRuntime, "snapshot", new_callable=PropertyMock, return_value=turned):
+        attributes = request.extra_state_attributes
+        assert attributes is not None
+        assert attributes["role"] == Role.CLOSED.value
+    missing = replace(turned, decision=replace(turned.decision, zones={}))
+    with patch.object(ZbdRuntime, "snapshot", new_callable=PropertyMock, return_value=missing):
+        assert request.native_value is None
+        attributes = request.extra_state_attributes
+        assert attributes is not None
+        assert (attributes["role"], attributes["part"]) == (None, None)
 
 
 async def test_the_lists_keep_the_snapshots_order_and_the_titles_as_they_are(site: Site) -> None:
@@ -1362,7 +1358,7 @@ async def test_the_lists_keep_the_snapshots_order_and_the_titles_as_they_are(sit
     zones[1] = replace(zones[1], title="")
     zones[2] = replace(zones[2], title="Zone {x} é")
     snapshot = replace(site.snap, zones=tuple(zones))
-    attrs = heat_call_attributes(snapshot, Outcome.HEAT, False, site.runtime.settings)
+    attrs = heat_call_attributes(snapshot, Outcome.HEAT, False)
     assert attrs["zones_not_open"] == [""]
     assert attrs["zones_unreadable"] == ["Zone {x} é"]
 
@@ -1394,46 +1390,153 @@ async def test_the_zone_attributes_have_exactly_the_plans_keys_and_values(site: 
     view, share = site.view("z1"), site.share("z1")
     attrs = zone_attributes(view, share, settings)
     assert set(attrs) == ZONE_KEYS
-    assert attrs["rule"] == view.result.reason.value
-    assert attrs["role"] == share.role.value == Role.COUNTED.value
+    assert attrs["way"] == "temperature"
+    assert attrs["role"] == share.role.value == Role.CALLS.value
     assert attrs["blocked"] is None
     assert attrs["problem"] is None
-    assert attrs["alone"] is False
+    assert attrs["may_call"] is True
+    assert attrs["member"] == "caller"
+    assert attrs["holds"] is True
     assert attrs["open"] is view.result.open
-    assert attrs["demand"] == round(view.result.demand * 100) == 100  # type: ignore[operator]
-    assert attrs["shortfall"] == round(view.result.shortfall, 1)  # type: ignore[arg-type]
+    assert attrs["demand"] == 100.0
     assert attrs["shortfall"] == 1.5
-    cold = view.result.state.cold_since
-    assert cold is not None
-    assert as_time(attrs["waiting_since"]) == moment(cold)
-    assert "settled" not in attrs  # gone: the zone counts from its first reading
+    assert attrs["part"] == 1500.0
+    assert attrs["own_limit"] == 0.1
+    assert attrs["to_end"] == 1.6  # its shortage and the end above the setpoint
     assert attrs["rogue"] is False
     assert attrs["never"] == []
     json_bytes(attrs)
-    # the unreadable zone: what blocks it and what its problem is, no demand to show
+    # the silent zone: what its problem is, no figure of the measure
     stale = zone_attributes(site.view("z3"), site.share("z3"), settings)
     assert stale["problem"] == Problem.STALE.value
-    assert stale["role"] == Role.UNREADABLE.value
-    assert stale["blocked"] == site.view("z3").result.blocked.value  # type: ignore[union-attr]
+    assert stale["role"] == Role.UNSURE.value
+    assert stale["shortfall"] is None
+    assert (stale["part"], stale["member"], stale["holds"], stale["to_end"]) == (
+        0.0,
+        None,
+        False,
+        None,
+    )
 
 
-async def test_the_zone_attributes_round_to_whole_percent_and_tenths_of_a_kelvin(
+async def test_a_zone_nobody_has_chosen_a_way_for_says_so(site: Site) -> None:
+    site.way = None
+    site.vt()
+    site.add_zone("z1", on_percent=1.0)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    state = site.zone_request("z1")
+    assert state.state == "unknown"
+    assert state.attributes["way"] == NOT_CHOSEN == "not_chosen"
+    assert state.attributes["role"] == Role.NO_WAY.value
+    assert state.attributes["own_limit"] is None
+    assert state.attributes["to_end"] is None
+    assert state.attributes["part"] == 0.0
+    assert site.heat().state == "off"
+    assert site.heat().attributes["zones_calling"] == []
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (0.9999, 99.9),
+        (1.0, 100.0),
+        (0.1 + 0.2 + 0.7, 100.0),
+        (0.125, 12.5),
+        (0.29, 29.0),
+        (0.57, 57.0),
+        (0.58, 58.0),
+        (0.0, 0.0),
+        (None, None),
+        (math.nan, None),
+        (math.inf, None),
+        (True, None),
+        ("1", None),
+        (10**400, None),
+    ],
+    ids=repr,
+)
+def test_a_figure_is_never_shown_as_reached_while_it_is_not(
+    value: Any, expected: float | None
+) -> None:
+    assert percent(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "digits", "expected"),
+    [
+        (18.75, 1, 18.8),
+        (11.11, 1, 11.2),
+        (15.0, 1, 15.0),
+        (7.0, 1, 7.0),
+        (7.5, 1, 7.5),
+        (100.0, 1, 100.0),
+        (0.074, 2, 0.08),
+        (0.1, 2, 0.1),
+        (0.2, 2, 0.2),
+        (0.1 * 1.8, 2, 0.18),
+        (None, 2, None),
+        (math.nan, 2, None),
+        (math.inf, 1, None),
+        (True, 1, None),
+        ("15", 1, None),
+    ],
+    ids=repr,
+)
+def test_a_limit_is_never_shown_lower_than_it_is(
+    value: Any, digits: int, expected: float | None
+) -> None:
+    assert limit_up(value, digits) == expected
+
+
+async def test_the_way_to_the_end(site: Site) -> None:
+    site = await mixed_site(site)
+    view, share = site.view("z1"), site.share("z1")
+    settings = site.runtime.settings
+
+    def to_end(
+        way: Way,
+        *,
+        shortage: float | None = 0.3,
+        demand: float | None = 0.4,
+        member: str | None = "caller",
+        unit: str = CELSIUS,
+    ) -> Any:
+        changed = replace(
+            view,
+            settings=replace(view.settings, way=way),
+            result=replace(view.result, shortage_k=shortage, demand=demand),
+        )
+        return zone_attributes(changed, replace(share, member=member), settings, unit)["to_end"]
+
+    assert to_end(Way.TEMPERATURE) == 0.4
+    assert to_end(Way.PERCENT) == 35.0
+    assert to_end(Way.TEMPERATURE, shortage=-0.2) == 0.0
+    assert to_end(Way.PERCENT, demand=0.01) == 0.0
+    assert to_end(Way.TEMPERATURE, unit=FAHRENHEIT) == 0.72  # a difference: no offset
+    assert to_end(Way.TEMPERATURE, member=None) is None
+    assert to_end(Way.PERCENT, member=None) is None
+    assert to_end(Way.TEMPERATURE, shortage=None) is None
+    assert to_end(Way.PERCENT, demand=None) is None
+
+
+async def test_the_zone_attributes_round_demand_down_and_keep_two_decimals_of_a_kelvin(
     site: Site,
 ) -> None:
     site = await mixed_site(site)
     view, share = site.view("z1"), site.share("z1")
     for demand, shortfall, expected_demand, expected_shortfall in (
-        (0.456, 1.26, 46, 1.3),
-        (0.4549, 1.24, 45, 1.2),
-        (0.0, 0.0, 0, 0.0),
-        (1.0, 3.0, 100, 3.0),
+        (0.456, 1.256, 45.6, 1.26),
+        (0.4549, 1.244, 45.4, 1.24),
+        (0.0, 0.0, 0.0, 0.0),
+        (1.0, 3.0, 100.0, 3.0),
     ):
-        changed = replace(view, result=replace(view.result, demand=demand, shortfall=shortfall))
+        changed = replace(view, result=replace(view.result, demand=demand, shortage_k=shortfall))
         attrs = zone_attributes(changed, share, site.runtime.settings)
         assert attrs["demand"] == expected_demand
-        assert isinstance(attrs["demand"], int)
         assert attrs["shortfall"] == expected_shortfall
-    unknown = replace(view, result=replace(view.result, demand=None, shortfall=None))
+    unknown = replace(view, result=replace(view.result, demand=None, shortage_k=None))
     attrs = zone_attributes(unknown, share, site.runtime.settings)
     assert attrs["demand"] is None
     assert attrs["shortfall"] is None
@@ -1448,10 +1551,10 @@ async def test_the_shortfall_attribute_is_in_the_unit_it_names(site: Site) -> No
         (1.0, 1.0, 1.8),
         (1.5, 1.5, 2.7),
         (-0.5, -0.5, -0.9),
-        (0.34, 0.3, 0.6),
+        (0.34, 0.34, 0.61),
     )
     for kelvin, in_celsius, in_fahrenheit in cases:
-        changed = replace(view, result=replace(view.result, shortfall=kelvin))
+        changed = replace(view, result=replace(view.result, shortage_k=kelvin))
         celsius = zone_attributes(changed, share, site.runtime.settings, CELSIUS)
         fahrenheit = zone_attributes(changed, share, site.runtime.settings, FAHRENHEIT)
         assert celsius["shortfall"] == in_celsius
@@ -1470,7 +1573,7 @@ async def test_a_shortfall_that_is_not_a_finite_number_is_nothing_in_either_unit
     """Negative: wrong or missing is nothing, never a number; the unit is still said."""
     site = await mixed_site(site)
     view, share = site.view("z1"), site.share("z1")
-    changed = replace(view, result=replace(view.result, shortfall=bad))
+    changed = replace(view, result=replace(view.result, shortage_k=bad))
     attrs = zone_attributes(changed, share, site.runtime.settings, unit)
     assert attrs["shortfall"] is None
     assert attrs["temperature_unit"] == unit
@@ -1547,7 +1650,7 @@ async def test_a_number_that_is_not_finite_shows_as_nothing_not_a_crash(
     changed = replace(
         view,
         asking_share=bad,
-        result=replace(view.result, demand=bad, shortfall=bad),
+        result=replace(view.result, demand=bad, shortage_k=bad),
     )
     attrs = zone_attributes(changed, share, site.runtime.settings)
     assert attrs["demand"] is None
@@ -1570,29 +1673,13 @@ async def test_the_asking_share_is_a_whole_percent_or_nothing(site: Site) -> Non
     )
 
 
-async def test_alone_is_the_zones_option_never_the_weight(site: Site) -> None:
-    """E3-23: whatever the weight says, ``alone`` is whether the zone is in the Zones option."""
-    site = await mixed_site(site)
-    view, share = site.view("z1"), site.share("z1")
-    plain = site.runtime.settings
-    chosen = replace(plain, alone=frozenset({"z1"}))
-    heavy = replace(view, weight=2.0)
-    light = replace(view, weight=1.0)
-    assert zone_attributes(heavy, share, plain)["alone"] is False
-    assert zone_attributes(light, share, plain)["alone"] is False
-    assert zone_attributes(heavy, share, chosen)["alone"] is True
-    assert zone_attributes(light, share, chosen)["alone"] is True
-    other = replace(plain, alone=frozenset({"z2", "gone"}))
-    assert zone_attributes(view, share, other)["alone"] is False
-
-
 async def test_the_checks_flags_are_shown_as_the_snapshot_says(site: Site) -> None:
     site = await mixed_site(site)
     view, share = site.view("z1"), site.share("z1")
-    flagged = replace(view, rogue=True, never=(NeverCall.NO_RULE, NeverCall.WEIGHT_ZERO))
+    flagged = replace(view, rogue=True, never=(NeverCall.NO_RULE, NeverCall.NEVER_OPEN))
     attrs = zone_attributes(flagged, share, site.runtime.settings)
     assert attrs["rogue"] is True
-    assert attrs["never"] == ["no_rule", "weight_zero"]
+    assert attrs["never"] == ["no_rule", "never_open"]
     assert zone_attributes(view, None, site.runtime.settings)["role"] is None
 
 
@@ -1611,61 +1698,123 @@ async def _view(site: Site, **result: Any) -> ZoneView:
     return replace(base, result=replace(base.result, **result))
 
 
-@pytest.mark.parametrize(
-    ("request_value", "expected"),
-    [
-        (1.0, ZoneRequest.FULL),
-        (0.99, ZoneRequest.PARTIAL),
-        (0.5, ZoneRequest.PARTIAL),
-        (0.49, ZoneRequest.NONE),
-        (0.0, ZoneRequest.NONE),
-    ],
-)
-async def test_the_request_states_are_none_partial_full(
-    site: Site, request_value: float, expected: ZoneRequest
+@pytest.mark.parametrize("block", sorted(SKIPPED_BLOCKS), ids=lambda b: b.value)
+async def test_a_zone_off_with_its_window_open_or_cooling_is_skipped(
+    site: Site, block: Block
 ) -> None:
     site = await mixed_site(site)
-    assert zone_request_state(await _view(site, request=request_value), False) is expected
+    view = await _view(site, blocked=block)
+    share = replace(site.share("z1"), role=Role.QUIET, value=None, member=None)
+    assert zone_request_state(view, share, False) is ZoneRequest.SKIPPED
 
 
-@pytest.mark.parametrize("block", sorted(SKIPPED_BLOCKS), ids=lambda b: b.value)
-async def test_a_zone_off_or_with_its_window_open_is_skipped(site: Site, block: Block) -> None:
+@pytest.mark.parametrize("block", [Block.BAD_PARAMS, Block.NO_CLOCK], ids=lambda b: b.value)
+async def test_a_zone_that_cannot_be_judged_is_unknown(site: Site, block: Block) -> None:
     site = await mixed_site(site)
-    assert zone_request_state(await _view(site, blocked=block, request=0.0), False) is (
-        ZoneRequest.SKIPPED
-    )
+    view = await _view(site, blocked=block)
+    assert zone_request_state(view, site.share("z1"), False) is None
 
 
-@pytest.mark.parametrize("block", sorted(UNREADABLE_BLOCKS), ids=lambda b: b.value)
-async def test_a_zone_that_cannot_be_read_is_unknown(site: Site, block: Block) -> None:
+@pytest.mark.parametrize(
+    "role", [Role.UNREADABLE, Role.UNSURE, Role.NO_PERCENT], ids=lambda r: r.value
+)
+async def test_a_zone_whose_request_cannot_be_told_is_unknown(site: Site, role: Role) -> None:
     site = await mixed_site(site)
-    assert zone_request_state(await _view(site, blocked=block, request=0.0), False) is None
+    share = replace(site.share("z1"), role=role)
+    assert zone_request_state(site.view("z1"), share, False) is None
 
 
-async def test_a_problem_makes_the_state_unknown_whatever_else_it_says(site: Site) -> None:
+async def test_a_zone_without_a_share_is_unknown(site: Site) -> None:
     site = await mixed_site(site)
-    for problem in Problem:
-        view = replace(await _view(site, request=1.0), problem=problem)
-        assert zone_request_state(view, False) is None
-        walled = replace(await _view(site, blocked=Block.WINDOW_OPEN), problem=problem)
-        assert zone_request_state(walled, False) is None  # the problem comes before "skipped"
+    assert zone_request_state(site.view("z1"), None, False) is None
+
+
+async def test_the_safety_mode_makes_the_state_unknown_whatever_else_it_says(site: Site) -> None:
+    site = await mixed_site(site)
+    share = site.share("z1")
+    view = replace(site.view("z1"), problem=Problem.SAFETY)
+    assert zone_request_state(view, share, False) is None
+    walled = replace(await _view(site, blocked=Block.WINDOW_OPEN), problem=Problem.SAFETY)
+    assert zone_request_state(walled, share, False) is None  # before "skipped"
 
 
 async def test_a_failed_check_makes_every_state_unknown(site: Site) -> None:
     site = await mixed_site(site)
-    for request_value in (0.0, 0.5, 1.0):
-        view = await _view(site, request=request_value)
-        assert zone_request_state(view, True) is None
+    share = site.share("z1")
+    assert zone_request_state(site.view("z1"), share, True) is None
     skipped = await _view(site, blocked=Block.ZONE_OFF)
-    assert zone_request_state(skipped, True) is None
+    assert zone_request_state(skipped, share, True) is None
+
+
+@pytest.mark.parametrize(
+    ("way", "values", "expected"),
+    [
+        ("temperature", {"current_temperature": 20.96}, "none"),  # 0.04 K short
+        ("temperature", {"current_temperature": 20.95}, "asks"),
+        ("temperature", {"current_temperature": 21.5}, "none"),
+        ("percent", {"on_percent": 0.069}, "none"),
+        ("percent", {"on_percent": 0.07}, "asks"),
+        ("temperature", {"hvac_action": "cooling"}, "skipped"),
+        ("percent", {"hvac_action": "cooling"}, "skipped"),
+    ],
+    ids=repr,
+)
+async def test_the_state_follows_the_zones_way(
+    site: Site, way: str, values: dict[str, Any], expected: str
+) -> None:
+    site.way = Way(way)
+    site.vt()
+    site.add_zone("z1", **{"on_percent": 0.5, **values})
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    assert site.zone_request("z1").state == expected
+
+
+@pytest.mark.parametrize("way", [Way.TEMPERATURE, Way.PERCENT], ids=lambda w: w.value)
+async def test_a_silent_zone_is_unknown_in_either_way(site: Site, way: Way) -> None:
+    site.way = way
+    site = await asking_site(site)
+    site.go_silent("z1")
+    await site.advance(60)
+    assert site.zone_request("z1").state == "unknown"
+
+
+async def test_a_request_lost_stands_for_two_minutes(site: Site) -> None:
+    site.way = Way.PERCENT
+    site = await asking_site(site)
+    site.fakes["z1"].on_percent = None
+    await site.advance(120)  # lost for 90 s since the first evaluation that found it so
+    assert site.zone_request("z1").state == "asks"
+    await site.advance(30)
+    assert site.zone_request("z1").state == "unknown"
+
+
+@pytest.mark.parametrize("may_call", [True, False], ids=["caller", "joined"])
+async def test_a_zone_the_call_still_heats_asks_above_its_setpoint(
+    site: Site, may_call: bool
+) -> None:
+    site.vt()
+    site.add_zone("z1", on_percent=1.0)
+    site.add_zone("z2", on_percent=1.0)
+    await site.setup(options={"zones": {"z2": {"way": "temperature", "may_call": may_call}}})
+    site.link("z1")
+    site.link("z2")
+    await site.advance(SETTLED_S)
+    site.fakes["z2"].current_temperature = 21.05
+    await site.advance(30)
+    assert site.share("z2").member == ("caller" if may_call else "joined")
+    assert site.zone_request("z2").state == "asks"
+    site.fakes["z2"].current_temperature = 21.2  # past its end: done, no call for it
+    await site.advance(30)
+    assert site.zone_request("z2").state == "none"
 
 
 def test_the_blocks_the_states_are_built_on_are_the_cores() -> None:
-    assert SKIPPED_BLOCKS == {Block.ZONE_OFF, Block.WINDOW_OPEN}
+    assert SKIPPED_BLOCKS == {Block.ZONE_OFF, Block.WINDOW_OPEN, Block.COOLING}
     assert UNREADABLE_BLOCKS == {Block.BAD_PARAMS, Block.NO_CLOCK, Block.STALE, Block.NO_DATA}
     assert not SKIPPED_BLOCKS & UNREADABLE_BLOCKS
-    assert {member.value for member in ZoneRequest} == {"none", "partial", "full", "skipped"}
-    assert {member.value for member in PowerCriterion} == {"on", "off", "not_set"}
+    assert {member.value for member in ZoneRequest} == {"none", "asks", "skipped"}
 
 
 # --- the agreement --------------------------------------------------------------------------------
@@ -1918,7 +2067,7 @@ async def test_each_zones_sensor_shows_its_request_or_unknown(site: Site) -> Non
     assert problems["safety"] is Problem.SAFETY
     assert problems["unready"] is Problem.NOT_READY
     expected = {
-        "full": "full",
+        "full": "asks",
         "none": "none",
         "window": "skipped",
         "off": "skipped",
@@ -1944,34 +2093,20 @@ async def test_a_zones_attributes_are_the_snapshots(site: Site) -> None:
             assert attrs[key] == value, (uid, key)
         assert set(ZONE_KEYS) <= set(attrs)
     full = site.zone_request("full").attributes
-    assert full["demand"] == 100
+    assert full["demand"] == 100.0
     assert full["shortfall"] == 1.5
     assert full["open"] is True
-    assert full["role"] == Role.COUNTED.value
-    assert full["waiting_since"] is not None
-    assert site.zone_request("none").attributes["waiting_since"] is None
+    assert full["role"] == Role.CALLS.value
+    assert full["member"] == "caller"
+    assert site.zone_request("none").attributes["member"] is None
     assert site.zone_request("stale").attributes["problem"] == Problem.STALE.value
     assert site.zone_request("window").attributes["blocked"] == Block.WINDOW_OPEN.value
-
-
-async def test_alone_follows_the_zones_option_whatever_the_weight(site: Site) -> None:
-    site.vt()
-    site.add_zone("z1", on_percent=1.0)
-    site.add_zone("z2", on_percent=1.0)
-    await site.setup(options={"alone": ["z1"]})
-    site.link("z1")
-    site.link("z2")
-    await site.advance(SETTLED_S)
-    assert site.view("z1").weight == 2.0
-    assert site.view("z2").weight == 1.0
-    assert site.zone_request("z1").attributes["alone"] is True
-    assert site.zone_request("z2").attributes["alone"] is False
 
 
 async def test_the_state_of_every_zone_is_unknown_after_a_failed_evaluation(site: Site) -> None:
     """E3-25: the last snapshot's request is not shown as the present one."""
     site = await zones_site(site)
-    assert site.zone_request("full").state == "full"
+    assert site.zone_request("full").state == "asks"
     with evaluation_fails():
         site.runtime.async_evaluate()
         await site.hass.async_block_till_done()
@@ -1979,7 +2114,7 @@ async def test_the_state_of_every_zone_is_unknown_after_a_failed_evaluation(site
         state = site.zone_request(uid)
         assert state.state == "unknown", uid
     await site.advance(30)
-    assert site.zone_request("full").state == "full"
+    assert site.zone_request("full").state == "asks"
 
 
 async def test_a_zone_sensor_holds_no_request_for_a_zone_nobody_can_read(site: Site) -> None:
@@ -2051,7 +2186,7 @@ async def test_the_zones_that_stay_are_not_touched_when_another_goes(site: Site)
     site.set_counted("z2", False)
     await site.advance(60)
     assert site.entity_id("sensor", "zone_request", "z1") == before
-    assert site.zone_request("z1").state == "full"
+    assert site.zone_request("z1").state == "asks"
 
 
 async def test_a_failed_evaluation_adds_and_removes_no_sensor(site: Site) -> None:
@@ -2094,7 +2229,7 @@ async def test_a_disabled_zone_sensor_and_then_the_zone_unticked_logs_nothing(
     await site.hass.async_block_till_done()
     await site.advance(SETTLED_S)
     assert site.hass.states.get(disabled) is None  # disabled: no state
-    assert site.zone_request("z1").state == "full"
+    assert site.zone_request("z1").state == "asks"
     caplog.clear()
     for counted in (False, True, False):
         site.set_counted("z2", counted)
@@ -2103,7 +2238,7 @@ async def test_a_disabled_zone_sensor_and_then_the_zone_unticked_logs_nothing(
         assert site.runtime.failed is False
         assert site.heat().state == "on"
         assert site.hass.states.get(disabled) is None
-        assert site.zone_request("z1").state == "full"
+        assert site.zone_request("z1").state == "asks"
     noisy = [
         r
         for r in caplog.records
@@ -2145,7 +2280,7 @@ async def test_unload_removes_the_listeners_and_makes_the_entities_unavailable(
     site = await asking_site(site)
     runtime = site.runtime
     ids = [e.entity_id for e in site.plugin_entries()]
-    assert len(ids) == 7  # the five of the house, the zone's request sensor and its switch
+    assert len(ids) == 6  # the five of the house and the zone's request sensor
     assert site.entry is not None
     assert await site.hass.config_entries.async_unload(site.entry.entry_id)
     await site.hass.async_block_till_done()
@@ -2185,6 +2320,32 @@ async def test_a_reload_gives_the_same_entities(site: Site) -> None:
     assert site.heat().state == "on"
 
 
+def test_there_are_two_platforms() -> None:
+    assert PLATFORMS == ("binary_sensor", "sensor")
+
+
+async def test_an_old_switch_stays_in_the_registry_and_nothing_fails(
+    site: Site, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A registry entry of a platform that is gone is left as Home Assistant keeps it."""
+    site.vt()
+    site.add_zone("z1")
+    entry = MockConfigEntry(domain=DOMAIN, data={}, title=TITLE)
+    entry.add_to_hass(site.hass)
+    site.entry = entry
+    old = er.async_get(site.hass).async_get_or_create(
+        "switch", DOMAIN, f"{entry.entry_id}_zone_may_call_z1", config_entry=entry
+    )
+    assert await site.hass.config_entries.async_setup(entry.entry_id)
+    await site.hass.async_block_till_done()
+    assert await site.hass.config_entries.async_reload(entry.entry_id)
+    await site.hass.async_block_till_done()
+    assert await site.hass.config_entries.async_unload(entry.entry_id)
+    await site.hass.async_block_till_done()
+    assert er.async_get(site.hass).async_get(old.entity_id) is not None
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
 # --- titles ---------------------------------------------------------------------------------------
 
 
@@ -2202,7 +2363,7 @@ async def test_two_zones_with_the_same_title_are_two_sensors_each_with_its_own_s
     one, two = site.zone_request("z1"), site.zone_request("z2")
     assert one.entity_id != two.entity_id
     assert site.unique_id("zone_request", "z1") != site.unique_id("zone_request", "z2")
-    assert one.state == "full"
+    assert one.state == "asks"
     assert two.state == "none"
     calling = site.heat().attributes["zones_calling"]
     assert [c["zone"] for c in calling] == ["Zone A"]
@@ -2216,7 +2377,7 @@ async def test_a_zone_with_an_empty_title_still_gets_a_sensor(site: Site) -> Non
     await site.advance(SETTLED_S)
     assert site.view("z1").title == ""
     state = site.zone_request("z1")
-    assert state.state == "full"
+    assert state.state == "asks"
     assert state.entity_id.startswith("sensor.")
     assert site.heat().attributes["zones_calling"][0]["zone"] == ""
     assert site.heat().state == "on"
@@ -2249,7 +2410,7 @@ async def test_a_title_with_braces_is_shown_as_it_is(site: Site) -> None:
     await site.setup()
     site.link("z1")
     await site.advance(SETTLED_S)
-    assert site.zone_request("z1").state == "full"
+    assert site.zone_request("z1").state == "asks"
     assert "Zone {A} %s" in site.zone_request("z1").attributes["friendly_name"]
 
 
@@ -2752,7 +2913,7 @@ async def test_a_sensor_disabled_by_the_user_changes_nothing_else(site: Site) ->
     await site.advance(SETTLED_S)
     assert site.hass.states.get(disabled) is None
     assert site.heat().state == "on"
-    assert site.zone_request("z1").state == "full"
+    assert site.zone_request("z1").state == "asks"
     assert others <= {e.entity_id for e in site.plugin_entries()}
     assert site.boiler.burning
     assert site.runtime.control.state is ControlState.ACTIVE

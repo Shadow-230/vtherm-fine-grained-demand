@@ -8,8 +8,7 @@ not readable, the plugin's check failed) pauses a pending spell: its time neithe
 resets it, and the raised state stays as it is. The time between an unknown and the next known
 observation is not counted. An interval longer than ``GAP_S`` (a clock jumped forward, a long
 stall), or a clock gone back, is not counted either: the pending time stays, and counting goes on
-from the new observation. A zero time acts on the first observation. Every value is a draft until
-the owner's test session (P6).
+from the new observation. A zero time acts on the first observation.
 """
 
 from __future__ import annotations

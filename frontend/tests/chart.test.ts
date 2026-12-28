@@ -98,7 +98,6 @@ describe("stepPath", () => {
     gap: votes === null,
     votes,
     callOn: null,
-    callOff: null,
     decidedBy: "plugin",
   });
   const votes = (one: VotesSpan): number | null => one.votes;
@@ -141,7 +140,6 @@ describe("stepArea", () => {
     gap: value === null,
     votes: value,
     callOn: null,
-    callOff: null,
     decidedBy: "plugin",
   });
   const value = (one: VotesSpan): number | null => one.votes;
@@ -182,14 +180,14 @@ describe("the chart of a record", () => {
     expect(all(chart, ".plot")).toHaveLength(0);
   });
 
-  it("a record: one chart of the votes, a bar for each zone, one for the call, the time axis", async () => {
+  it("a record: one chart of the fill, a bar for each zone, one for the call, the time axis", async () => {
     const chart = await chartOf(viewOf());
     const svgs = all(chart, "svg");
     expect(svgs).toHaveLength(1 + 2 + 1 + 1);
     // every one that says something is an image with its own words; the axis is decoration
     expect(svgs.filter((svg) => svg.getAttribute("role") === "img")).toHaveLength(4);
     expect(svgs[svgs.length - 1]?.getAttribute("aria-hidden")).toBe("true");
-    expect(words(one(chart, ".title"))).toBe("Votes and the boiler's start limit");
+    expect(words(one(chart, ".title"))).toBe("How near the boiler is to starting");
     expect(rowNames(chart)).toEqual(["Living room", "Bedroom", "Boiler call (the plugin's call, not the flame)"]);
   });
 
@@ -214,7 +212,7 @@ describe("the chart of a record", () => {
   it.each([["en", {}], ["pl", { language: "pl" }], ["en", { failed: true }]] as const)("no mark touches the words at the axis' edge, whatever the minute (%s, %o)", async (_language, props) => {
     for (let minutes = 0; minutes < 60; minutes += 5) {
       const now = NOW + minutes * 60;
-      const points = [row(now - 5 * 3600, 1, true, 1, 0, "plugin", [[0, "full"], [1, "none"]])];
+      const points = [row(now - 5 * 3600, 100, true, 100, null, "plugin", [[0, "full"], [1, "none"]])];
       const chart = await chartOf(viewOf(recordOf({ to: now, points })), props, 6);
       const texts = [...(all(chart, "svg").at(-1) as Element).querySelectorAll("text")];
       const edge = texts.at(-1) as Element;
@@ -245,13 +243,11 @@ describe("the chart of a record", () => {
     const chart = await chartOf(viewOf());
     expect(root(chart).querySelector(".legend")?.getAttribute("aria-label")).toBe("Legend");
     expect(all(chart, ".legend li").map(words)).toEqual([
-      "Votes",
-      "The boiler starts from (the limit as it was then)",
-      "The boiler heats while there are more (the limit as it was then)",
-      "Has a vote",
-      "Half a vote",
-      "Asks, but does not count",
-      "Does not ask",
+      "How near a start",
+      "From here the boiler starts",
+      "Needs heat and counts",
+      "Needs heat, does not count",
+      "Needs none",
       "No data",
       "Versatile Thermostat or another plugin decided",
     ]);
@@ -259,7 +255,7 @@ describe("the chart of a record", () => {
     const legend = all(polish, ".legend li").map(words);
     expect(legend).toContain("Brak danych");
     expect(legend).toContain("Decydował Versatile Thermostat lub inna wtyczka");
-    expect(legend).toContain("Prosi, ale się nie liczy");
+    expect(legend).toContain("Potrzebuje ciepła, ale się nie liczy");
     expect(root(polish).querySelector(".legend")?.getAttribute("aria-label")).toBe("Legenda");
   });
 
@@ -271,7 +267,7 @@ describe("the chart of a record", () => {
 
   it("no raw key, placeholder or value anywhere, in either language", async () => {
     for (const language of ["en", "pl"]) {
-      const chart = await chartOf(viewOf(filledRecord(true)), { language, failed: true });
+      const chart = await chartOf(viewOf(filledRecord()), { language, failed: true });
       expect(words(root(chart))).not.toMatch(/\{\w+\}|dashboard\.|undefined|NaN|\bnull\b|\[object/);
       for (const element of all(chart, "[aria-label]")) {
         expect(element.getAttribute("aria-label")).not.toMatch(/\{\w+\}|dashboard\.|undefined|NaN|\bnull\b/);
@@ -280,19 +276,19 @@ describe("the chart of a record", () => {
   });
 
   it("every pattern has an id of its own, within the chart and from one chart to the next", async () => {
-    const first = await chartOf(viewOf(filledRecord(true)));
-    const second = await chartOf(viewOf(filledRecord(true)));
+    const first = await chartOf(viewOf(filledRecord()));
+    const second = await chartOf(viewOf(filledRecord()));
     const ids = [...all(first, "[id]"), ...all(second, "[id]")].map((element) => element.id);
     expect(ids.length).toBeGreaterThan(8);
     expect(new Set(ids).size).toBe(ids.length);
   });
 });
 
-describe("what the votes chart shows of a day", () => {
-  it("no data is an even ground with its words, never drawn as zero: in a gap, and where the sum was not known", async () => {
+describe("what the upper chart shows of a day", () => {
+  it("no data is an even ground with its words, never drawn as zero: in a gap, and where the fill was not known", async () => {
     const chart = await chartOf(viewOf());
     const votes = all(chart, "svg")[0] as Element;
-    // the gap (the stretch of Versatile Thermostat with no sum after it has its own pattern)
+    // the gap (the stretch of Versatile Thermostat with no fill after it has its own pattern)
     expect(votes.querySelectorAll("rect.nodata")).toHaveLength(1);
     // the line is never drawn there: only two runs of it (3600-14400 and 30000-end)
     const line = votes.querySelector(".votes-line")?.getAttribute("d") ?? "";
@@ -305,7 +301,7 @@ describe("what the votes chart shows of a day", () => {
     expect(votes.querySelectorAll("rect.band-vt")).toHaveLength(1);
     expect(votes.querySelector("rect.band-vt")?.getAttribute("fill")).toMatch(/-votes-vt\)$/);
     // a record the plugin decided all day has none
-    const plain = await chartOf(viewOf(recordOf({ points: [row(AT.first, 1, true, 1, 0, "plugin", [[0, "full"], [1, "none"]])] })));
+    const plain = await chartOf(viewOf(recordOf({ points: [row(AT.first, 100, true, 100, null, "plugin", [[0, "full"], [1, "none"]])] })));
     expect((all(plain, "svg")[0] as Element).querySelectorAll("rect.band-vt")).toHaveLength(0);
   });
 
@@ -313,57 +309,77 @@ describe("what the votes chart shows of a day", () => {
     const unknown = viewOf(recordOf({ points: [row(AT.first, null, null, null, null, "plugin", [[0, "unknown"], [1, "unknown"]])] }));
     const chart = await chartOf(unknown);
     const votes = all(chart, "svg")[0] as Element;
-    for (const selector of [".votes-line", ".votes-area", ".limit-on", ".limit-off"]) {
+    for (const selector of [".votes-line", ".votes-area", ".limit-on"]) {
       expect(votes.querySelector(selector)?.getAttribute("d"), selector).toBe("");
     }
     expect(votes.querySelectorAll("rect.nodata").length).toBeGreaterThan(0);
   });
 
-  it("the start limit is drawn as it was then: it steps where the plugin's setting changed", async () => {
+  it("the line of 100% stands half way up, over everything else, and names itself; there is no second line", async () => {
     const chart = await chartOf(viewOf());
     const votes = all(chart, "svg")[0] as Element;
     const limit = votes.querySelector(".limit-on")?.getAttribute("d") ?? "";
-    // the scale is 0 to 2 votes on 154 px: 1 vote is at 85, 1.5 at 46.5
+    // the scale is 0 to 200 % on 154 px: 100% is at 85
     expect(limit).toContain(" 85H");
-    expect(limit).toContain(" 46.5H");
-    expect(votes.querySelector(".limit-off")?.getAttribute("d")).toContain(" 162H");
-    // over everything else, on its halo, and with its own words
+    expect([...limit.matchAll(/V([\d.]+)/g)].every((found) => found[1] === "85")).toBe(true);
+    expect(votes.querySelector(".limit-off")).toBeNull();
     const drawn = [...votes.querySelectorAll("path")].map((path) => path.getAttribute("class"));
     expect(drawn.slice(-2)).toEqual(["halo", "limit-on"]);
-    // the words name the newest limit, not the one before it
-    expect(words(votes.querySelector(".limit-text") as Element)).toBe("the boiler starts from 1.5");
+    expect(words(votes.querySelector(".limit-text") as Element)).toBe("the boiler starts from 100%");
+    const polish = await chartOf(viewOf(), { language: "pl" });
+    expect(words(one(polish, ".limit-text"))).toBe("kocioł rusza od 100%");
   });
 
   it("where Versatile Thermostat decided, the plugin's limits are not drawn and nothing names them", async () => {
-    const points = [row(AT.first, 1, true, 1, 0, "vt", [[0, "full"], [1, "none"]])];
+    const points = [row(AT.first, 100, true, 100, null, "vt", [[0, "full"], [1, "none"]])];
     const votes = all(await chartOf(viewOf(recordOf({ points }))), "svg")[0] as Element;
-    for (const selector of [".limit-on", ".limit-off", ".halo"]) expect(votes.querySelector(selector)?.getAttribute("d")).toBe("");
+    for (const selector of [".limit-on", ".halo"]) expect(votes.querySelector(selector)?.getAttribute("d")).toBe("");
     expect(votes.querySelector(".limit-text")).toBeNull();
     expect(votes.querySelector(".votes-line")?.getAttribute("d")).not.toBe("");
   });
 
   it("the start limit's words stay on the chart when the limit began near its right edge", async () => {
+    // Versatile Thermostat decided until ten minutes ago: the plugin's line begins there.
     const points = [
-      row(NOW - 5 * 3600, 1, true, 1, 0, "plugin", [[0, "full"], [1, "none"]]),
-      row(NOW - 600, 1, false, 1.5, 0, "plugin", []),
+      row(NOW - 5 * 3600, null, null, 100, null, "vt", [[0, "unknown"]]),
+      row(NOW - 600, 50, false, 100, null, "plugin", [[0, "none"]]),
     ];
     const text = one(await chartOf(viewOf(recordOf({ points })), {}, 6), ".limit-text");
-    expect(words(text)).toBe("the boiler starts from 1.5");
+    expect(words(text)).toBe("the boiler starts from 100%");
     expect(text.getAttribute("text-anchor")).toBe("end");
     expect(Number(text.getAttribute("x"))).toBe(640 - 12);
   });
 
-  it("the lines across it are whole votes, in the language's own form", async () => {
-    const chart = await chartOf(viewOf());
-    const votes = all(chart, "svg")[0] as Element;
-    expect([...votes.querySelectorAll("text[text-anchor=end]")].map(words)).toEqual(["0", "1", "2"]);
+  it("the lines across it are 0, 100 and 200 %", async () => {
+    for (const language of ["en", "pl"]) {
+      const chart = await chartOf(viewOf(), { language });
+      const votes = all(chart, "svg")[0] as Element;
+      expect([...votes.querySelectorAll("text[text-anchor=end]")].map(words), language).toEqual(["0%", "100%", "200%"]);
+    }
   });
 
-  it("the votes chart tells in words what it is, and the rows what they show", async () => {
+  it.each([0, 100, 200, 5000])("a fill of %s %% stays inside the chart, one above the top at the top", async (fill) => {
+    const points = [row(AT.first, fill, fill >= 100, 100, null, "plugin", [[0, "full"], [1, "none"]])];
+    const chart = await chartOf(viewOf(recordOf({ points })));
+    const votes = all(chart, "svg")[0] as Element;
+    for (const selector of [".votes-line", ".votes-area", ".limit-on"]) {
+      const d = votes.querySelector(selector)?.getAttribute("d") ?? "";
+      expect(d, selector).not.toBe("");
+      expect(d, selector).not.toMatch(/NaN|Infinity|undefined/);
+      for (const found of d.matchAll(/V(-?[\d.]+)/g)) {
+        expect(Number(found[1]), selector).toBeGreaterThanOrEqual(8);
+        expect(Number(found[1]), selector).toBeLessThanOrEqual(162);
+      }
+    }
+    const y = String(162 - (Math.min(fill, 200) / 200) * 154);
+    expect(votes.querySelector(".votes-line")?.getAttribute("d")).toMatch(new RegExp(`^M[\\d.]+ ${y}H`));
+  });
+
+  it("the upper chart tells in words what it is, and the rows what they show", async () => {
     const chart = await chartOf(viewOf());
     const labels = all(chart, "svg[role=img]").map((svg) => svg.getAttribute("aria-label") ?? "");
     expect(labels[0]).toBe(
-      "Votes over the last hours, with the start limit as it was then. The rows below say what each zone and the boiler's call did.",
+      "How near the boiler was to starting over the last hours. It starts from 100%. The rows below say what each zone and the boiler's call did.",
     );
     expect(labels[1]).toMatch(/^Living room: /);
     expect(labels[2]).toMatch(/^Bedroom: /);
@@ -375,8 +391,8 @@ describe("what the rows tell a reader who cannot see them", () => {
   it("each bar says how long each state lasted, the longest first", async () => {
     const chart = await chartOf(viewOf());
     const label = (at: number) => all(chart, "svg[role=img]")[at]?.getAttribute("aria-label") ?? "";
-    expect(label(1)).toMatch(/^Living room: has a vote: 17 h 40 min; /);
-    expect(label(1)).toContain("does not ask: 1 h");
+    expect(label(1)).toMatch(/^Living room: needs heat and counts: 17 h 40 min; /);
+    expect(label(1)).toContain("needs none: 1 h");
     expect(label(1)).toContain("no data: 1 h");
     expect(label(3)).toContain("the plugin calls the boiler: 17 h 40 min");
     expect(label(3)).toContain("Versatile Thermostat or another plugin decided: 3 h 20 min");
@@ -386,38 +402,38 @@ describe("what the rows tell a reader who cannot see them", () => {
   it("in Polish, in Polish words and with the Polish form of the times", async () => {
     const chart = await chartOf(viewOf(), { language: "pl" });
     const labels = all(chart, "svg[role=img]").map((svg) => svg.getAttribute("aria-label") ?? "");
-    expect(labels[1]).toMatch(/^Living room: ma głos: 17 godz\. 40 min; /);
+    expect(labels[1]).toMatch(/^Living room: potrzebuje ciepła i się liczy: 17 godz\. 40 min; /);
     expect(labels[3]).toContain("decydował Versatile Thermostat lub inna wtyczka: 3 godz. 20 min");
     expect(labels[3]).toContain("brak danych");
   });
 
   it("an empty day of a zone says nothing is known of it, not that it asked for nothing", async () => {
-    const chart = await chartOf(viewOf(recordOf({ points: [row(AT.first, 1, true, 1, 0, "plugin", [[0, "full"]])] })));
+    const chart = await chartOf(viewOf(recordOf({ points: [row(AT.first, 100, true, 100, null, "plugin", [[0, "full"]])] })));
     const bedroom = all(chart, "svg[role=img]")[2]?.getAttribute("aria-label") ?? "";
     expect(bedroom).toMatch(/^Bedroom: /);
-    expect(bedroom).not.toContain("does not ask");
+    expect(bedroom).not.toContain("needs none");
     expect(bedroom).toContain("no data");
   });
 
   it("every kind of a zone looks different on the bar, with no colour needed", async () => {
-    const kinds = ["none", "half", "half_uncounted", "full", "full_uncounted", "unknown"];
-    const points = kinds.map((kind, index) => row(FROM + (index + 1) * 3600, 1, true, 1, 0, "plugin", [[0, kind]]));
+    const kinds = ["none", "full", "full_uncounted", "unknown"];
+    const points = kinds.map((kind, index) => row(FROM + (index + 1) * 3600, 100, true, 100, null, "plugin", [[0, kind]]));
     const chart = await chartOf(viewOf(recordOf({ zones: [{ id: "a", title: "A" }], points })));
     const bar = all(chart, "svg[role=img]")[1] as Element;
     const signature = (rect: Element) =>
       [rect.getAttribute("class"), rect.getAttribute("y"), rect.getAttribute("height"), (rect.getAttribute("fill") ?? "").replace(/zbd\d+/, "zbd")].join("|");
     const rects = [...bar.querySelectorAll(":scope > rect")];
-    expect(rects).toHaveLength(6);
-    expect(new Set(rects.map(signature)).size).toBe(6);
-    expect(rects[5]?.getAttribute("class")).toBe("nodata");
+    expect(rects).toHaveLength(4);
+    expect(new Set(rects.map(signature)).size).toBe(4);
+    expect(rects[3]?.getAttribute("class")).toBe("nodata");
   });
 
   it("the call's bar tells the plugin's call, idle, VT's turn and no data apart too", async () => {
     const points = [
-      row(FROM + 3600, 1, true, 1, 0, "plugin"),
-      row(FROM + 7200, 0, false, 1, 0, "plugin"),
-      row(FROM + 10_800, 1, true, 1, 0, "vt"),
-      row(FROM + 14_400, 1, null, 1, 0, "plugin"),
+      row(FROM + 3600, 100, true, 100, null, "plugin"),
+      row(FROM + 7200, 0, false, 100, null, "plugin"),
+      row(FROM + 10_800, 100, true, 100, null, "vt"),
+      row(FROM + 14_400, 100, null, 100, null, "plugin"),
     ];
     const chart = await chartOf(viewOf(recordOf({ zones: [], points })));
     const bar = all(chart, "svg[role=img]")[1] as Element;
@@ -523,65 +539,14 @@ describe("a failed refresh", () => {
   });
 });
 
-describe("the power chart", () => {
-  it("is not there while the power criterion is off", async () => {
-    const chart = await chartOf(viewOf(filledRecord(false)));
-    expect(all(chart, ".title").map(words)).toEqual(["Votes and the boiler's start limit", "Requests of the zones", "Legend"]);
+describe("there is one upper chart", () => {
+  it("a record that still carries power draws nothing of it", async () => {
+    const answer = { ...filledRecord(), power: { on_w: 1500, off_w: 500, points: [[AT.first, 1800]] } };
+    const chart = await chartOf(viewOf(answer));
+    expect(all(chart, ".title").map(words)).toEqual(["How near the boiler is to starting", "Zones", "Legend"]);
     expect(all(chart, "svg")).toHaveLength(5);
     expect(all(chart, ".legend")).toHaveLength(1);
-  });
-
-  it("is a second small chart with its start and stop lines, its own words and legend", async () => {
-    const chart = await chartOf(viewOf(filledRecord(true)));
-    expect(all(chart, ".title").map(words)).toEqual([
-      "Votes and the boiler's start limit",
-      "Requests of the zones",
-      "Power the zones ask for",
-      "Legend",
-    ]);
-    expect(all(chart, "svg")).toHaveLength(6);
-    const power = all(chart, "svg[role=img]").at(-1) as Element;
-    expect(power.getAttribute("aria-label")).toBe("Power over the last hours. The boiler starts at 1500 W and stops below 500 W.");
-    expect(power.querySelector(".limit-on")).not.toBeNull();
-    expect(power.querySelector(".limit-off")).not.toBeNull();
-    const legend = one(chart, ".plot .legend");
-    expect([...legend.querySelectorAll("li")].map(words)).toEqual(["Starts at 1500 W", "Stops below 500 W"]);
-    // the scale reaches the limit: 0, 1000, 2000
-    expect([...power.querySelectorAll("text[text-anchor=end]")].map(words)).toEqual(["0", "1000", "2000"]);
-  });
-
-  it("in Polish", async () => {
-    const chart = await chartOf(viewOf(filledRecord(true)), { language: "pl" });
-    expect(all(chart, ".title").map(words)).toContain("Moc, o którą proszą strefy");
-    expect(all(chart, "svg[role=img]").at(-1)?.getAttribute("aria-label")).toBe(
-      "Moc w ostatnich godzinach. Kocioł rusza od 1500 W i staje poniżej 500 W.",
-    );
-    expect(one(chart, ".plot .legend").textContent).toContain("Rusza od 1500 W");
-  });
-
-  it("a limit that is not known is a dash, not 0 W", async () => {
-    const chart = await chartOf(viewOf(recordOf({ points: [row(AT.first, 1, true)], power: { on_w: null, off_w: null, points: [[AT.first, 20]] } })));
-    expect(all(chart, "svg[role=img]").at(-1)?.getAttribute("aria-label")).toBe(
-      "Power over the last hours. The boiler starts at — W and stops below — W.",
-    );
-    const power = all(chart, "svg").at(-2) as Element;
-    expect(power.querySelectorAll(".limit-on, .limit-off")).toHaveLength(0);
-  });
-
-  it("power that is not known is no data, and where it is known it is a line (a 0 W is a line at 0)", async () => {
-    const view = viewOf(
-      recordOf({
-        points: [row(AT.first, 1, true), row(AT.second, 1, true), row(AT.last, 1, true)],
-        power: { on_w: 100, off_w: 50, points: [[AT.first, 0], [AT.second, null], [AT.last, 80]] },
-      }),
-    );
-    const chart = await chartOf(view);
-    const power = all(chart, "svg[role=img]").at(-1) as Element;
-    // from 10800 to 30000
-    expect(power.querySelectorAll("rect.nodata")).toHaveLength(1);
-    const line = power.querySelector(".votes-line")?.getAttribute("d") ?? "";
-    expect(line.match(/M/g)).toHaveLength(2);
-    expect(line.startsWith("M")).toBe(true);
+    expect(words(root(chart))).not.toMatch(/ W\b|[Pp]ower/);
   });
 });
 
@@ -590,7 +555,7 @@ describe("the power chart", () => {
 describe("a zone's name is only ever text", () => {
   const title = `<img src=x onerror="globalThis.pwned = 1"><script>globalThis.pwned = 2</script>&amp; {range} {state}`;
   const record = (): HistoryView =>
-    viewOf(recordOf({ zones: [{ id: "a", title }], points: [row(AT.first, 1, true, 1, 0, "plugin", [[0, "full"]])] }));
+    viewOf(recordOf({ zones: [{ id: "a", title }], points: [row(AT.first, 100, true, 100, null, "plugin", [[0, "full"]])] }));
 
   it("in the row, the bar's words and the legend", async () => {
     const chart = await chartOf(record());
@@ -606,8 +571,8 @@ describe("a zone's name is only ever text", () => {
     const line = all(chart, ".readout li")[1] as Element;
     expect(line.querySelector("strong")?.textContent).toBe(`${title}:`);
     expect(all(chart, ".readout img, .readout script")).toHaveLength(0);
-    expect(line.textContent).toContain("has a vote");
-    expect(line.textContent).not.toContain("{state}".replace("{state}", "has a vote") + " {");
+    expect(line.textContent).toContain("needs heat and counts");
+    expect(line.textContent).not.toMatch(/needs heat and counts \{/);
     expect((globalThis as Record<string, unknown>)["pwned"]).toBeUndefined();
   });
 });
@@ -696,27 +661,27 @@ describe("a moment in words: keyboard, mouse and touch", () => {
     expect(readoutTime(chart)).toBeNull();
   });
 
-  it("the words say the votes with the limits of that time, each zone, the call, who decided and the power", async () => {
-    const chart = await chartOf(viewOf(filledRecord(true)));
+  it("the words say the fill and the start limit, each zone, the call and who decided", async () => {
+    const chart = await chartOf(viewOf());
     await press(chart, "End");
     const lines = all(chart, ".readout li").map(words);
     expect(readoutTime(chart)).toBe(clockText(NOW, "en"));
-    expect(lines[0]).toMatch(/^Votes: 2; the boiler starts from 1\.5 and heats while there are more than 0 \(/);
-    expect(lines[1]).toMatch(/^Living room: has a vote \(/);
-    expect(lines[2]).toMatch(/^Bedroom: asks, does not count \(/);
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toMatch(/^How near a start: 200%; the boiler starts from 100% \(/);
+    expect(lines[1]).toMatch(/^Living room: needs heat and counts \(/);
+    expect(lines[2]).toMatch(/^Bedroom: needs heat, does not count \(/);
     expect(lines[3]).toMatch(/^Boiler call: the plugin calls the boiler \(/);
-    expect(lines[4]).toMatch(/^Power: 1800 W \(/);
   });
 
   it("at a gap, no data everywhere and no figure; where VT decided, it says so", async () => {
-    const chart = await chartOf(viewOf(filledRecord(true)));
+    const chart = await chartOf(viewOf(filledRecord()));
     // 16000 s into the day: the gap
     one(chart, ".plot").dispatchEvent(new MouseEvent("click", { clientX: 36 + ((FROM + 16_000 - START) / (NOW - START)) * 592, bubbles: true }));
     await chart.updateComplete;
     let text = words(one(chart, ".readout"));
-    expect(text).toContain("Votes: no data");
+    expect(text).toContain("How near a start: no data");
     expect(text).toContain("Boiler call: no data");
-    expect(text).not.toMatch(/Votes: \d|Power: \d/);
+    expect(text).not.toMatch(/How near a start: \d/);
     // 20000 s into the day: Versatile Thermostat decided
     one(chart, ".plot").dispatchEvent(new MouseEvent("click", { clientX: 36 + ((FROM + 20_000 - START) / (NOW - START)) * 592, bubbles: true }));
     await chart.updateComplete;
@@ -761,18 +726,18 @@ describe("a moment in words: keyboard, mouse and touch", () => {
     chart.language = "pl";
     await chart.updateComplete;
     const text = words(one(chart, ".readout"));
-    expect(text).toContain("Głosy: 2; kocioł rusza od 1,5");
+    expect(text).toContain("Jak blisko do startu: 200%; kocioł rusza od 100%");
     expect(text).toContain("Wezwanie kotła: wtyczka wzywa kocioł");
   });
 
   it("a new record keeps the chart working: the cursor stays on its time and its words are the new record's", async () => {
     const chart = await chartOf(viewOf());
     await press(chart, "End");
-    chart.history = viewOf(recordOf({ points: [row(AT.first, 0.5, false, 1, 0, "plugin", [[0, "none"], [1, "half"]])] }));
+    chart.history = viewOf(recordOf({ points: [row(AT.first, 50, false, 100, null, "plugin", [[0, "none"], [1, "full_uncounted"]])] }));
     await chart.updateComplete;
     const text = words(one(chart, ".readout"));
-    expect(text).toContain("Votes: 0.5");
-    expect(text).toContain("Bedroom: half a vote");
+    expect(text).toContain("How near a start: 50%");
+    expect(text).toContain("Bedroom: needs heat, does not count");
   });
 
   it("the cursor survives a record that turns empty, and a hint-less empty record does not crash", async () => {
@@ -834,14 +799,14 @@ describe("the chart for a screen reader: a slider that says its moment, no live 
     }
   });
 
-  it("the words are the readout's words: the votes, the zones, the call", async () => {
+  it("the words are the readout's words: the fill, the zones, the call", async () => {
     const view = viewOf();
     const chart = await chartOf(view);
     await press(chart, "Home");
     expect(attr(chart, "aria-valuetext")).toContain(readoutTime(chart) ?? "unreachable");
     await press(chart, "End");
     expect(attr(chart, "aria-valuetext")).toContain("Living room");
-    expect(attr(chart, "aria-valuetext")).toContain("Votes");
+    expect(attr(chart, "aria-valuetext")).toContain("How near a start");
     expect(attr(chart, "aria-valuetext")).not.toMatch(/dashboard\.|\{\w+\}|undefined|NaN/);
   });
 
@@ -871,12 +836,12 @@ describe("the chart for a screen reader: a slider that says its moment, no live 
     await press(chart, "End");
     expect(attr(chart, "aria-valuetext")).toBe(textAt(view, modelOf(view).to, "pl"));
     expect(attr(chart, "aria-valuetext")).toContain("Living room");
-    expect(attr(chart, "aria-valuetext")).not.toContain("Votes");
+    expect(attr(chart, "aria-valuetext")).not.toContain("How near a start");
   });
 
   it("a new record: the range and the words are the new record's", async () => {
     const chart = await chartOf(viewOf());
-    const next = viewOf(recordOf({ from: FROM + 600, to: NOW + 600, points: [row(AT.first, 0.5, false, 1, 0, "plugin", [[0, "none"], [1, "half"]])] }));
+    const next = viewOf(recordOf({ from: FROM + 600, to: NOW + 600, points: [row(AT.first, 50, false, 100, null, "plugin", [[0, "none"], [1, "full_uncounted"]])] }));
     chart.history = next;
     await chart.updateComplete;
     expect(Number(attr(chart, "aria-valuemin"))).toBe(START);
@@ -1001,12 +966,12 @@ describe("ten zones and 3000 points", () => {
 describe("a record with a zone's index at the edge", () => {
   it("draws as many bars as zones, none for a zone the record does not have", async () => {
     const zones = Array.from({ length: 3 }, (_, index) => ({ id: `z${index}`, title: `Zone ${index}` }));
-    const chart = await chartOf(viewOf(recordOf({ zones, points: [row(AT.first, 1, true, 1, 0, "plugin", [[2, "full"]])] })));
+    const chart = await chartOf(viewOf(recordOf({ zones, points: [row(AT.first, 100, true, 100, null, "plugin", [[2, "full"]])] })));
     expect(rowNames(chart)).toEqual(["Zone 0", "Zone 1", "Zone 2", "Boiler call (the plugin's call, not the flame)"]);
   });
 
-  it("no zones: only the votes and the call", async () => {
-    const chart = await chartOf(viewOf(recordOf({ zones: [], points: [row(AT.first, 1, true)] })));
+  it("no zones: only the fill and the call", async () => {
+    const chart = await chartOf(viewOf(recordOf({ zones: [], points: [row(AT.first, 100, true)] })));
     expect(rowNames(chart)).toEqual(["Boiler call (the plugin's call, not the flame)"]);
   });
 });
@@ -1032,7 +997,7 @@ describe("the hours on show", () => {
   });
 
   it("a young record: the axis begins with it, and the chart says so", async () => {
-    const view = viewOf(recordOf({ points: [row(NOW - 4800, 1, true, 1, 0, "plugin", [[0, "full"], [1, "none"]])] }));
+    const view = viewOf(recordOf({ points: [row(NOW - 4800, 100, true, 100, null, "plugin", [[0, "full"], [1, "none"]])] }));
     for (const hours of [6, 24] as const) {
       const chart = await chartOf(view, {}, hours);
       expect(valueMin(chart)).toBe(NOW - 4800);
@@ -1040,7 +1005,7 @@ describe("the hours on show", () => {
       expect(all(chart, "rect.nodata")).toHaveLength(0);
     }
     // a record of three minutes: the axis has a quarter of an hour, the words the record's own beginning
-    const new_ = viewOf(recordOf({ points: [row(NOW - 180, 1, true, 1, 0, "plugin", [[0, "full"], [1, "none"]])] }));
+    const new_ = viewOf(recordOf({ points: [row(NOW - 180, 100, true, 100, null, "plugin", [[0, "full"], [1, "none"]])] }));
     const newest = await chartOf(new_, {}, 6);
     expect(valueMin(newest)).toBe(NOW - 900);
     expect(words(one(newest, ".about"))).toBe(`The record begins: ${dayClockText(NOW - 180, NOW, "en")}.`);
@@ -1086,7 +1051,7 @@ describe("the hours on show", () => {
     const chart = await chartOf(viewOf());
     const states = () => all(chart, ".row-state").map(words);
     expect(states()).toEqual(
-      ["has a vote", "asks, does not count", "the plugin calls the boiler"].map((state) => `${dayClockText(NOW, NOW, "en")}: ${state}`),
+      ["needs heat and counts", "needs heat, does not count", "the plugin calls the boiler"].map((state) => `${dayClockText(NOW, NOW, "en")}: ${state}`),
     );
     await press(chart, "Home");
     const at = dayClockText(START, NOW, "en");
@@ -1097,7 +1062,7 @@ describe("the hours on show", () => {
     clockAt(NOW + 86_400);
     const chart = await chartOf(viewOf());
     expect(all(chart, ".row-state").map(words)).toEqual(
-      ["has a vote", "asks, does not count", "the plugin calls the boiler"].map((state) => `Sat ${clockText(NOW, "en")}: ${state}`),
+      ["needs heat and counts", "needs heat, does not count", "the plugin calls the boiler"].map((state) => `Sat ${clockText(NOW, "en")}: ${state}`),
     );
   });
 });

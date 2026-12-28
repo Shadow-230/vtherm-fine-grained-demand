@@ -1,4 +1,4 @@
-// The plugin's two widgets in the VTherm Dashboard (plan H §5): the house, whole width on the
+// The plugin's two widgets in the VTherm Dashboard: the house, whole width on the
 // Overview, and the zone, on each Versatile Thermostat thermostat's overview. They only show; none
 // changes anything. The dashboard draws the box around each and hands the element its properties by
 // plain assignment (`Object.assign(element, props)`): `hass`, `narrow`, `language` and, on the
@@ -59,7 +59,7 @@ const HOUSE_STYLES = [
   `,
 ];
 
-/** The house, on the Overview: does the plugin ask for heat and why, the gauge of the votes, the last hours
+/** The house, on the Overview: does the plugin ask for heat and why, the gauge of the fill, the last hours
  * as a small chart, which zones count, what Versatile Thermostat's boiler says, and the active repairs at
  * the top. Who decides is said only where it is not this plugin; the rest is on the tab's own page, one
  * link away. */
@@ -136,7 +136,7 @@ export class HouseWidget extends LitElement {
         ${card.why === null ? nothing : html`<p class="why">${card.why}</p>`}
         ${card.decides === null || card.decides.icon === "check" ? nothing : line(card.decides, "small")}
         ${card.boiler.map((one) => line(one, "small"))} ${this.pictures(t, language)}
-        ${card.power === null ? nothing : html`<p class="grey small">${card.power}</p>`}
+        ${card.limits.map((text) => html`<p class="grey small">${text}</p>`)}
         ${card.vtLimits === null ? nothing : line(card.vtLimits, "small")}
         ${card.vtCallers === null ? nothing : html`<p class="grey small">${card.vtCallers}</p>`}
         ${zonesThatCount(card, shown, t)}
@@ -145,11 +145,11 @@ export class HouseWidget extends LitElement {
     `;
   }
 
-  /** The gauge of the votes and the small chart of the last hours; nothing for what there is no data of. */
+  /** The gauge of the fill and the small chart of the last hours; nothing for what there is no data of. */
   private pictures(t: Translate, language: string): TemplateResult | typeof nothing {
     const shown = this.poll.shown;
     if (shown.kind !== "view") return nothing;
-    // Where the sum is not known there is nothing to draw: the head says why.
+    // Where the fill is not known there is nothing to draw: the head says why.
     const known = gaugeOf(shown.view, t, language);
     const gauge = known === null || known.value === null ? null : known;
     const stored = this.history.shown;

@@ -7385,6 +7385,9 @@ LANE_GUARD_EXCUSES = {
     "no document",
     "frontend/e2e/server.mjs": "names the media types it serves (.svg, .png) to the browser; "
     "reads no document",
+    "frontend/src/settings.ts": "shows only the plugin's own pictures (.svg of its own folder); "
+    "reads no document",
+    "tests/test_frontend.py": "reads the two pictures of the plugin's own folder, no document",
 }
 CHANGELOG_TEST = "tests/test_release.py::test_the_changelog_is_ready_for_the_next_release"
 

@@ -99,6 +99,7 @@ def _snapshot(snapshot: Snapshot | None) -> dict[str, Any] | None:
     return {
         "at": plain(snapshot.at),
         "decision": plain(snapshot.decision),
+        "boiler_on": snapshot.boiler_on,
         "central": plain(snapshot.central),
         "registration": plain(snapshot.registration),
         "others": len(snapshot.others),
@@ -149,6 +150,7 @@ async def async_get_config_entry_diagnostics(
             "answer": plain(runtime.answer),
             "answer_age_s": plain(runtime.answer_age_s),
             "blind": runtime.blind,
+            "clock": plain(runtime.now()),
             "control": {**plain(control), "state": control.state.value},
             "failed": runtime.failed,
             "stopped": runtime.stopped,

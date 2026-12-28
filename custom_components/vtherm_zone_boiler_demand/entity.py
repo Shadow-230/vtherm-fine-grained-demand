@@ -30,7 +30,9 @@ from homeassistant.util.unit_conversion import TemperatureDeltaConverter
 
 from .const import DOMAIN
 from .core.house import UNREADABLE as UNREADABLE_BLOCKS
-from .core.house import Outcome, Role, ZoneShare
+from .core.house import HouseReason, Outcome, Role, ZoneShare
+from .core.params import HouseParams, Way
+from .core.reading import Problem
 from .core.zone import Block
 
 if TYPE_CHECKING:
@@ -44,10 +46,10 @@ if TYPE_CHECKING:
 __all__ = [
     "FAILED_REASON",
     "MANUFACTURER",
+    "NOT_CHOSEN",
     "NOT_READABLE_REASON",
     "SKIPPED_BLOCKS",
     "UNREADABLE_BLOCKS",
-    "PowerCriterion",
     "ZbdEntity",
     "ZbdZoneEntity",
     "ZoneEntities",
@@ -55,13 +57,15 @@ __all__ = [
     "delta",
     "heat_call_attributes",
     "iso",
+    "limit_up",
+    "percent",
     "zone_attributes",
     "zone_request_state",
 ]
 
 _LOGGER = logging.getLogger(__name__)
 
-SKIPPED_BLOCKS: Final = frozenset({Block.ZONE_OFF, Block.WINDOW_OPEN})
+SKIPPED_BLOCKS: Final = frozenset({Block.ZONE_OFF, Block.WINDOW_OPEN, Block.COOLING})
 """A zone blocked for these is known not to need heat: its request is "skipped"."""
 FAILED_REASON: Final = "evaluation_failed"
 """The heat call's reason while the last evaluation failed."""
@@ -69,30 +73,21 @@ NOT_READABLE_REASON: Final = "vt_not_readable"
 """The heat call's reason while the plugin is blind: it can read nothing of VT's zones."""
 MANUFACTURER: Final = "Zone Boiler Demand for Versatile Thermostat"
 """The device's manufacturer: the product's proper name, not translated."""
+NOT_CHOSEN: Final = "not_chosen"
+"""A zone's ``way`` while nobody has chosen one."""
 
-_NOT_OPEN: Final = frozenset({Role.OPENING, Role.CLOSED, Role.OPENING_UNKNOWN})
-"""The roles of a zone that asks but does not count as open."""
-_FULL: Final = 1.0
-_PARTIAL: Final = 0.5
+_NOT_JUDGED: Final = frozenset({Block.BAD_PARAMS, Block.NO_CLOCK})
+_NOT_KNOWN: Final = frozenset({Role.UNREADABLE, Role.UNSURE, Role.NO_PERCENT})
+"""The roles of a zone whose request cannot be told."""
 
 
 class ZoneRequest(StrEnum):
     """A zone's request to the boiler, as its sensor shows it."""
 
     NONE = "none"
-    PARTIAL = "partial"
-    FULL = "full"
+    ASKS = "asks"
     SKIPPED = "skipped"
-    """Off, or its window open: known not to need heat."""
-
-
-class PowerCriterion(StrEnum):
-    """VT's power criterion as the plugin judges it."""
-
-    ON = "on"
-    OFF = "off"
-    NOT_SET = "not_set"
-    """No start value in the settings: the criterion is not used."""
+    """Off, its window open or cooling: known not to need heat."""
 
 
 def _finite(value: object) -> float | None:
@@ -134,19 +129,36 @@ def delta(value: object, unit: str, digits: int) -> float | None:
     return _rounded(converted, digits)
 
 
-def _percent(value: object) -> int | None:
+def percent(value: object) -> float | None:
+    """A share or a request, 0.125 -> 12.5; down to one decimal, so never shown as reached while
+    it is not."""
+    number = _finite(value)
+    return None if number is None else math.floor((number + 1e-6) * 1000) / 10
+
+
+def limit_up(value: object, digits: int) -> float | None:
+    """A limit in the unit it is shown in, up: per cent to 1 digit, degrees to 2; never shown
+    lower than it is."""
+    number = _finite(value)
+    if number is None:
+        return None
+    scale = 10.0**digits
+    return math.ceil((number - 1e-6) * scale) / scale
+
+
+def _whole_percent(value: object) -> int | None:
     """A share 0–1 as a whole percentage; None for anything that is not a finite number."""
     number = _finite(value)
     return None if number is None else round(number * 100)
 
 
 def _pairs(snapshot: Snapshot) -> list[tuple[ZoneView, ZoneShare]]:
-    """Each zone with its share in the decision; none when the decision names no zone (wrong
-    parameters, no clock) or does not match the zones."""
+    """Each zone with its share in the decision, by its id; none when the decision names no zone
+    (wrong parameters, no clock) or misses one."""
     shares = snapshot.decision.zones
-    if len(shares) != len(snapshot.zones):
+    if any(view.unique_id not in shares for view in snapshot.zones):
         return []
-    return list(zip(snapshot.zones, shares, strict=True))
+    return [(view, shares[view.unique_id]) for view in snapshot.zones]
 
 
 def _on_off(value: bool | None) -> str | None:
@@ -170,7 +182,6 @@ def heat_call_attributes(
     snapshot: Snapshot,
     answer: Outcome,
     failed: bool,
-    settings: Settings,
     control: ControlView | None = None,
     blind: bool = False,
 ) -> dict[str, Any]:
@@ -178,75 +189,124 @@ def heat_call_attributes(
     what VT said at its last question, and the zones. The answer is the runtime's, not the
     decision's: they differ while the plugin is blind, failed or recovering.
 
-    While the last evaluation failed, nothing of the last snapshot is shown as current: the
-    requests and the power criterion are None, the zone lists empty. The control and VT's last
-    question are not of the snapshot (they are as VT last said), so they stay; without a ``control``
-    they are None."""
+    While the last evaluation failed or the plugin is blind, nothing of the zones is shown as
+    current: the fill is None, the zone lists empty. The control and VT's last question are not of
+    the snapshot (they are as VT last said), so they stay; without a ``control`` they are None."""
     decision = snapshot.decision
-    pairs = [] if failed else _pairs(snapshot)
+    current = not failed and not blind
+    pairs = _pairs(snapshot) if current else []
+    judged = (
+        current
+        and decision.outcome is not Outcome.DEFER
+        and decision.reason is not HouseReason.NO_ZONE_DATA
+    )
     asked = control.asked if control is not None else None
-    if settings.house.power_on_w is None:
-        power = PowerCriterion.NOT_SET
-    else:
-        power = PowerCriterion.ON if decision.power_on else PowerCriterion.OFF
+    valued = [(view, share) for view, share in pairs if share.value is not None]
     return {
         "answer": answer.value,
         "reason": _reason(decision.reason.value, failed, blind),
         "control": control.state.value if control is not None else None,
         "vt_thresholds": _on_off(asked.thresholds) if asked is not None else None,
         "vt_boiler": _on_off(asked.boiler_on) if asked is not None else None,
-        "requests": None if failed else _rounded(decision.weighted, 2),
-        "power_criterion": None if failed else power.value,
+        "fill": percent(decision.fill) if judged else None,
         "zones_calling": [
-            {
-                "zone": view.title,
-                "rule": share.reason.value if share.reason is not None else "none",
-                "request": "full" if view.result.request >= _FULL else "partial",
-            }
+            {"zone": view.title, "way": _way(view), "part": percent(share.part)}
             for view, share in pairs
-            if share.role is Role.COUNTED and share.weighted > 0
+            if share.part > 0
         ],
-        "zones_not_open": [view.title for view, share in pairs if share.role in _NOT_OPEN],
-        "zones_joining": [view.title for view, share in pairs if share.role is Role.JOINS],
-        "zones_unreadable": [view.title for view, share in pairs if share.role is Role.UNREADABLE],
+        "zones_in_call": [view.title for view, share in pairs if share.holds],
+        "zones_joining": [
+            view.title for view, share in valued if view.result.counts and share.part <= 0
+        ],
+        "zones_not_open": [
+            view.title
+            for view, share in valued
+            if not view.result.counts and share.role is not Role.HELD_OPEN
+        ],
+        "zones_unreadable": [
+            view.title for view, share in pairs if share.role in (Role.UNREADABLE, Role.UNSURE)
+        ],
         "zones_counted": len(snapshot.zones),
     }
 
 
-def zone_request_state(view: ZoneView, failed: bool) -> ZoneRequest | None:
-    """A zone's request; None (unknown) while it cannot be read or the last evaluation failed."""
-    result = view.result
-    if failed or view.problem is not None or result.blocked in UNREADABLE_BLOCKS:
+def _way(view: ZoneView) -> str:
+    way = view.settings.way
+    return NOT_CHOSEN if way is None else way.value
+
+
+def _figure(view: ZoneView) -> float | None:
+    """What the zone's way reads of it: its shortage in kelvin or its request; None without a way
+    or without the reading."""
+    way = view.settings.way
+    if way is Way.TEMPERATURE:
+        return view.result.shortage_k
+    if way is Way.PERCENT:
+        return view.result.demand
+    return None
+
+
+def zone_request_state(view: ZoneView, share: ZoneShare | None, failed: bool) -> ZoneRequest | None:
+    """A zone's request; None (unknown) while it cannot be told or the last evaluation failed. A
+    zone the running call still heats asks, also above its setpoint."""
+    blocked = view.result.blocked
+    if failed or share is None or blocked in _NOT_JUDGED:
         return None
-    if result.blocked in SKIPPED_BLOCKS:
+    if share.role in _NOT_KNOWN or view.problem is Problem.SAFETY:
+        return None
+    if blocked in SKIPPED_BLOCKS:
         return ZoneRequest.SKIPPED
-    if result.request >= _FULL:
-        return ZoneRequest.FULL
-    if result.request >= _PARTIAL:
-        return ZoneRequest.PARTIAL
+    if _figure(view) is None:
+        return None
+    if share.value is not None or share.member:
+        return ZoneRequest.ASKS
     return ZoneRequest.NONE
+
+
+def _to_end(view: ZoneView, share: ZoneShare | None, house: HouseParams) -> float | None:
+    """How far a zone in the call is from its end, in kelvin or as a part of the request, by its
+    way; None outside a call or where its figure is not known."""
+    figure = _finite(_figure(view))
+    if share is None or not share.member or figure is None:
+        return None
+    if view.settings.way is Way.TEMPERATURE:
+        return max(figure + house.end_k, 0.0)
+    return max(figure - house.end_pct, 0.0)
 
 
 def zone_attributes(
     view: ZoneView, share: ZoneShare | None, settings: Settings, unit: str
 ) -> dict[str, Any]:
-    """A zone request sensor's attributes: why, rounded so they change at whole units only. The
-    shortfall is in Home Assistant's temperature ``unit`` (one decimal), which ``temperature_unit``
-    names; the core and the diagnostics keep kelvin."""
+    """A zone request sensor's attributes: why, rounded so they change with a new reading or
+    request. Temperature differences are in Home Assistant's temperature ``unit``, which
+    ``temperature_unit`` names; the core and the diagnostics keep kelvin. ``own_limit`` and
+    ``to_end`` are in the zone's own way."""
     result = view.result
+    way = view.settings.way
+    own = share.own_limit if share is not None else None
+    to_end = _to_end(view, share, settings.house)
+    if way is Way.PERCENT:
+        own_shown = None if own is None else limit_up(own * 100, 1)
+        end_shown = percent(to_end)
+    else:
+        own_shown = limit_up(delta(own, unit, 9), 2)
+        end_shown = delta(to_end, unit, 2)
     return {
-        "rule": result.reason.value,
+        "way": _way(view),
         "role": share.role.value if share is not None else None,
         "blocked": result.blocked.value if result.blocked is not None else None,
         "problem": view.problem.value if view.problem is not None else None,
-        "alone": view.unique_id in settings.alone,
-        "may_call": view.may_call,
+        "may_call": view.settings.may_call,
+        "member": share.member if share is not None else None,
+        "holds": share.holds if share is not None else None,
         "open": result.open,
-        "demand": _percent(result.demand),
-        "shortfall": delta(result.shortfall, unit, 1),
+        "demand": percent(result.demand),
+        "shortfall": delta(result.shortage_k, unit, 2),
         "temperature_unit": unit,
-        "waiting_since": iso(result.state.cold_since),
-        "asking_share": _percent(view.asking_share),
+        "part": percent(share.part) if share is not None else None,
+        "own_limit": own_shown,
+        "to_end": end_shown,
+        "asking_share": _whole_percent(view.asking_share),
         "rogue": view.rogue,
         "never": [reason.value for reason in view.never],
     }
@@ -311,15 +371,13 @@ class ZbdZoneEntity(ZbdEntity):
         self._attr_translation_placeholders = {"zone": view.title or view.unique_id}
 
     def _find(self) -> tuple[ZoneView, ZoneShare | None] | None:
-        """The zone in the last snapshot, with its share when the decision names the zones."""
+        """The zone in the last snapshot, with its share when the decision names it."""
         snapshot = self.runtime.snapshot
         if snapshot is None:
             return None
-        shares = snapshot.decision.zones
-        aligned = len(shares) == len(snapshot.zones)
-        for index, view in enumerate(snapshot.zones):
+        for view in snapshot.zones:
             if view.unique_id == self.zone:
-                return view, shares[index] if aligned else None
+                return view, snapshot.decision.zones.get(self.zone)
         return None
 
 

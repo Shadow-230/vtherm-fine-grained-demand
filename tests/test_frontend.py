@@ -21,6 +21,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree
 
 import pytest
 
@@ -28,9 +29,23 @@ from custom_components.vtherm_zone_boiler_demand import dashboard as dashboard_m
 from custom_components.vtherm_zone_boiler_demand import runtime as runtime_module
 from custom_components.vtherm_zone_boiler_demand import websocket_api
 from custom_components.vtherm_zone_boiler_demand.core.answer import ANSWER_MAX_AGE_S
-from custom_components.vtherm_zone_boiler_demand.core.house import HouseReason, Outcome, Role
+from custom_components.vtherm_zone_boiler_demand.core.house import (
+    HouseInput,
+    HouseReason,
+    HouseState,
+    Outcome,
+    Role,
+    ZoneCall,
+    decide,
+)
+from custom_components.vtherm_zone_boiler_demand.core.params import (
+    HouseParams,
+    Way,
+    ZoneSettings,
+    weights,
+)
 from custom_components.vtherm_zone_boiler_demand.core.reading import Problem
-from custom_components.vtherm_zone_boiler_demand.core.zone import Block, Reason
+from custom_components.vtherm_zone_boiler_demand.core.zone import Block, ZoneResult, ZoneState
 from custom_components.vtherm_zone_boiler_demand.entity import (
     FAILED_REASON,
     NOT_READABLE_REASON,
@@ -256,55 +271,45 @@ def test_the_screens_patience_is_the_plugins_tick_and_shorter_than_an_answers_li
 @pytest.mark.parametrize("name", ["answer.ts"])
 def test_every_key_of_the_answer_is_named_by_the_typescript_that_reads_it(name: str) -> None:
     body = source(name)
-    keys = (
-        websocket_api_keys()["answer"]
-        | websocket_api_keys()["zone"]
-        | websocket_api_keys()["limits"]
-    )
-    for key in sorted(keys):
+    for key in sorted(set().union(*websocket_api_keys().values())):
         assert re.search(rf"\b{key}\b", body), f"{name} does not name {key!r}"
 
 
 def websocket_api_keys() -> dict[str, set[str]]:
-    """The keys of the answer (§6.1, §15.2), as the command sends them."""
+    """The keys of the answer, as the command sends them."""
     return {
-        "answer": {
-            "answer",
-            "reason",
-            "control",
-            "unit",
-            "zones",
-            "others",
-            "issues",
-            "house",
-            "limits",
-        },
+        "answer": {"answer", "reason", "control", "unit", "zones", "others", "issues", "house"},
         "zone": {
             "id",
             "title",
             "state",
             "role",
-            "rule",
+            "way",
             "blocked",
             "problem",
-            "alone",
+            "may_call",
+            "member",
+            "holds",
             "demand",
             "shortfall",
-            "waiting_min",
+            "part",
+            "own_limit",
+            "to_end",
+            "temperature",
+            "setpoint",
         },
-        "limits": {
-            "call_on",
-            "call_off",
-            "power_on_w",
-            "power_off_w",
-            "demand_on",
-            "demand_off",
-            "wait_on",
-            "wait_min",
-            "very_cold_on",
-            "partial_on",
-        },
+        "house": {"fill", "ran"},
     }
+
+
+@pytest.mark.parametrize("path", sorted((FRONT / "tests/fixtures").glob("*.json")), ids=str)
+def test_the_shared_answers_have_exactly_the_keys_of_the_answer(path: Path) -> None:
+    keys = websocket_api_keys()
+    shared = load(path)
+    assert set(shared) == keys["answer"]
+    for zone in shared["zones"]:
+        assert set(zone) == keys["zone"]
+    assert shared["house"] is None or set(shared["house"]) == keys["house"]
 
 
 def test_the_codes_python_sends_are_the_codes_the_typescript_knows() -> None:
@@ -411,8 +416,8 @@ def test_the_plugins_own_texts_have_a_sentence_for_every_rule_problem_and_repair
     own words: each code the command can send has them (§5)."""
     translations = load(PACKAGE / "translations" / f"{language}.json")
     attributes = translations["entity"]["sensor"]["zone_request"]["state_attributes"]
-    for rule in Reason:
-        assert attributes["rule"]["state"].get(rule.value), rule
+    for way in Way:
+        assert attributes["way"]["state"].get(way.value), way
     for problem in Problem:
         if problem.value in {"bad_params"}:
             continue
@@ -805,3 +810,126 @@ def test_the_cards_part_imports_no_vt_names_no_entity_and_writes_nothing() -> No
     # VT's dashboard is not a dependency of the cards either
     assert "register_ui_plugin" not in body
     assert "stored_api" not in body
+
+
+# --- the two pictures of the settings ------------------------------------------------------------
+
+PICTURES = ("one-zone.svg", "several-zones.svg")
+PICTURE_PARAGRAPH = re.compile(r"!\[[^\]]*\]\(([^)]*)\)")
+SVG = "{http://www.w3.org/2000/svg}"
+
+
+def every_text(node: Any) -> list[str]:
+    if isinstance(node, str):
+        return [node]
+    return [one for value in node.values() for one in every_text(value)]
+
+
+@pytest.mark.parametrize("language", ["en", "pl"])
+def test_each_picture_named_in_the_texts_exists_and_is_in_the_served_folder(language: str) -> None:
+    named: set[str] = set()
+    for folder in (PACKAGE / "translations", FRONT / "translations"):
+        for sentence in every_text(load(folder / f"{language}.json")):
+            for address in PICTURE_PARAGRAPH.findall(sentence):
+                assert address.startswith("{pictures}/"), address
+                name = address.removeprefix("{pictures}/")
+                assert (BUILT / name).is_file(), name
+                named.add(name)
+    assert named == set(PICTURES)
+
+
+@pytest.mark.parametrize("name", PICTURES)
+def test_the_pictures_hold_no_words_no_degrees_no_script_and_no_address(name: str) -> None:
+    body = text(BUILT / name)
+    root = ElementTree.fromstring(body)
+    assert root.tag == f"{SVG}svg"
+    assert root.get("width") == "360"
+    for element in root.iter():
+        tag = element.tag.removeprefix(SVG)
+        assert tag in {"svg", "g", "rect", "circle", "path", "line", "text"}, tag
+        for attribute, value in element.attrib.items():
+            assert not attribute.startswith("on"), attribute
+            assert "href" not in attribute, attribute
+            assert "url(" not in value, value
+            assert "//" not in value, value
+        said = (element.text or "").strip()
+        if tag == "text":
+            assert re.fullmatch(r"(\d+ )?%", said), said  # per cent only
+            assert float(element.get("font-size", "0")) >= 12
+        else:
+            assert not said, said
+    assert "°" not in body
+    assert body.count("http") == 1  # the SVG namespace
+
+
+def rows_of(name: str) -> list[tuple[list[int], bool]]:
+    """Each row of a picture, by its figures of per cent and whether it ends in a flame."""
+    root = ElementTree.fromstring(text(BUILT / name))
+    bars: dict[float, list[int]] = {}
+    flames: list[float] = []
+    for element in root.iter():
+        found = re.fullmatch(r"(\d+) %", (element.text or "").strip())
+        # the figure of a part stands above its bar; the "100 %" of the line stands below it
+        if element.tag == f"{SVG}text" and found and element.get("font-size") == "13":
+            bars.setdefault(float(element.get("y", "nan")), []).append(int(found.group(1)))
+        place = re.match(r"translate\(\d+ (\d+)\)", element.get("transform", ""))
+        if element.tag == f"{SVG}path" and place:
+            flames.append(float(place.group(1)))
+    heights = sorted(bars)
+    return [(bars[y], any(abs(y - flame) < 34 for flame in flames)) for y in heights]
+
+
+POWERS = {"small": 500.0, "small_2": 500.0, "middle": 1000.0, "middle_2": 1000.0, "big": 2000.0}
+
+
+def cold(way: Way, value: float) -> ZoneCall:
+    """A zone with an open valve that is ``value`` short (kelvin) or asks for ``value``."""
+    by_temperature = way is Way.TEMPERATURE
+    result = ZoneResult(
+        blocked=None,
+        demand=None if by_temperature else value,
+        shortage_k=value if by_temperature else 0.0,
+        open=True,
+        open_now=True,
+        open_since=0.0,
+        opening_known=True,
+        opening=False,
+        held_open=False,
+        counts=True,
+        resting=False,
+        gone=False,
+        unsure=False,
+        state=ZoneState(),
+    )
+    return ZoneCall(result=result, settings=ZoneSettings(way=way))
+
+
+def decided(zones: dict[str, ZoneCall]) -> tuple[list[int], bool]:
+    """The zones' parts in per cent and whether the house of them calls the boiler."""
+    weight = weights(POWERS)
+    given = {
+        name: ZoneCall(result=call.result, settings=call.settings, weight=weight[name])
+        for name, call in zones.items()
+    }
+    decision = decide(HouseState(), HouseInput(zones=given), HouseParams(), 1000.0)
+    parts = [round(decision.zones[name].part * 100) for name in zones]
+    return parts, decision.outcome is Outcome.HEAT
+
+
+def test_the_pictures_say_what_the_rule_does() -> None:
+    params = HouseParams()
+    half = params.limit_k / 2
+    one = [decided({name: cold(Way.TEMPERATURE, half)}) for name in ("big", "middle", "small")]
+    assert rows_of("one-zone.svg") == one
+    assert [heats for _, heats in one] == [True, False, False]
+    several = [
+        decided(
+            {
+                "middle": cold(Way.TEMPERATURE, half),
+                "small": cold(Way.PERCENT, params.limit_pct),
+            }
+        ),
+        decided({"small": cold(Way.TEMPERATURE, half), "small_2": cold(Way.TEMPERATURE, half)}),
+    ]
+    assert rows_of("several-zones.svg") == several
+    assert [heats for _, heats in several] == [True, False]
