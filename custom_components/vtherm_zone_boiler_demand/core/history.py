@@ -1,7 +1,9 @@
 """The last 24 hours of the house's decision, for the chart in the dashboard. Nothing decides on it.
 
-A **point** is what held from its time until the next point: the sum of the votes and its two
-limits, the call, who decided, each zone's state and the power. Only what changed makes a point.
+A **point** is what held from its time until the next point: how full the common measure is
+(``votes``, in per cent) and the line at which the boiler starts (``call_on``), the call, who
+decided and each zone's state. ``call_off`` and ``power_w`` keep their places in a point and are
+None. Only what changed makes a point.
 
 **How many points.** At most one a minute: the minute's last change stands, at its own time, and
 one that turned back within the minute leaves none. Beside it every change of the call is kept at
@@ -62,9 +64,11 @@ class ZoneMark(StrEnum):
     """Known, and asks for nothing."""
     HALF = "half"
     HALF_UNCOUNTED = "half_uncounted"
-    """Asks for half a vote that does not count now: not open, or held back."""
+    """Not written; the two half states keep their places among the codes."""
     FULL = "full"
+    """Asks, and counts: it fills a part of the measure or is in the call."""
     FULL_UNCOUNTED = "full_uncounted"
+    """Asks, and does not count now."""
     UNKNOWN = "unknown"
 
 
@@ -90,7 +94,7 @@ class HistoryPoint:
     at: float
     """UTC seconds."""
     votes: float | None
-    """The sum the house compared with its limits; None when nothing could be judged."""
+    """The fill of the measure in per cent; None when nothing could be judged."""
     call_on: float | None
     call_off: float | None
     call: bool | None
@@ -99,7 +103,7 @@ class HistoryPoint:
     zones: tuple[tuple[str, ZoneMark], ...]
     """(zone id, state). In a ``History``: only the known ones, by id."""
     power_w: float | None = None
-    """The power the criterion judges; None while it is off or not known."""
+    """Not written."""
 
 
 @dataclass(frozen=True, slots=True)
