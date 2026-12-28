@@ -15,7 +15,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from custom_components.vtherm_zone_boiler_demand.core.params import HouseParams, ZoneParams
+from custom_components.vtherm_zone_boiler_demand.core.params import ZoneParams
 
 from .model import Device, House, Zone
 
@@ -71,7 +71,7 @@ class StepRecord:
     source: Source
     """Whose decision the call is: the plugin's own answer, or VT's (a baseline, or a defer)."""
     asked: Mapping[str, bool]
-    """Each zone: the plugin asks for heat (its request over 0)."""
+    """Each zone: it has a value in the plugin's decision."""
     true_c: Mapping[str, float]
     demand: Mapping[str, float | None]
     open_zones: frozenset[str]
@@ -79,8 +79,6 @@ class StepRecord:
     burner_w: float
     started: bool
     """The burner started at this step."""
-    requests: Mapping[str, float]
-    weights: Mapping[str, float]
     defer_reason: str | None
     emitted_w: Mapping[str, float]
     """Each zone's heat into its space, W."""
@@ -101,11 +99,9 @@ class Trace:
     outdoor_c: array[float] = field(default_factory=lambda: array("d"))
     started: array[int] = field(default_factory=lambda: array("b"))
     defer: list[str | None] = field(default_factory=list)
-    weights: dict[str, float] = field(default_factory=dict)
     asked: dict[str, array[int]] = field(default_factory=dict)
     true_c: dict[str, array[float]] = field(default_factory=dict)
     demand: dict[str, array[float]] = field(default_factory=dict)
-    requests: dict[str, array[float]] = field(default_factory=dict)
     emitted_w: dict[str, array[float]] = field(default_factory=dict)
     open: dict[str, array[int]] = field(default_factory=dict)
 
@@ -114,7 +110,6 @@ class Trace:
             self.asked[name] = array("b")
             self.true_c[name] = array("d")
             self.demand[name] = array("d")
-            self.requests[name] = array("d")
             self.emitted_w[name] = array("d")
             self.open[name] = array("b")
 
@@ -127,12 +122,10 @@ class Trace:
         self.started.append(1 if step.started else 0)
         self.defer.append(step.defer_reason)
         for name in self.names:
-            self.weights[name] = step.weights[name]
             self.asked[name].append(1 if step.asked[name] else 0)
             self.true_c[name].append(step.true_c[name])
             demand = step.demand[name]
             self.demand[name].append(math.nan if demand is None else demand)
-            self.requests[name].append(step.requests[name])
             self.emitted_w[name].append(step.emitted_w[name])
             self.open[name].append(1 if name in step.open_zones else 0)
 
@@ -154,8 +147,6 @@ class Trace:
                 frozenset(n for n in self.names if self.open[n][i]),
                 self.burner_w[i],
                 bool(self.started[i]),
-                {n: self.requests[n][i] for n in self.names},
-                dict(self.weights),
                 self.defer[i],
                 {n: self.emitted_w[n][i] for n in self.names},
                 self.outdoor_c[i],
@@ -208,13 +199,10 @@ class RunMetrics:
     burn_median_s: float
     burn_min_s: float
     warm_heat_kwh: float
-    group_only_s: float
     defer_s: Mapping[str, float]
     flags: Flags
     warm_starts_zbd: int = 0
     """The plugin's own call starts while every open zone was at or above its setpoint."""
-    solo_unopen_zbd_s: float = 0.0
-    """The plugin's own call on while one zone of weight over 1 asked alone and was shut."""
     lowflow_fire_s: float = 0.0
     """The burner firing while the heat the emitters actually give (their summed output) is under
     the burner's minimum output (shown, not a criterion)."""
@@ -252,7 +240,7 @@ class _ZoneAcc:
         self.name = zone.name
         self.setpoint = zone.setpoint_c
         self.threshold = zone.threshold
-        self.wait_limit = zone_params.wait_s + zone_params.persist_s + SERVED_MARGIN_S
+        self.wait_limit = zone_params.opening_s + SERVED_MARGIN_S
         if zone.device is Device.SWITCH:
             self.wait_limit += zone.cycle_s
         self.window_s = max(zone.cycle_s, zone_params.persist_s)
@@ -297,17 +285,11 @@ class Accumulator:
         self,
         house: House,
         zone: ZoneParams,
-        house_params: HouseParams,
         measured_from_s: float,
     ) -> None:
         self._house = house
-        self._call_on = house_params.call_on
         self._from = measured_from_s
         self._zones = {z.name: _ZoneAcc(z, zone) for z in house.zones}
-        self._group_of: dict[str, int] = {}
-        for index, group in enumerate(house.groups):
-            for member in group:
-                self._group_of[member] = index
         self._pending: StepRecord | None = None
         self._last_dt = 0.0
         self._prev_called: bool | None = None
@@ -324,10 +306,8 @@ class Accumulator:
         self._starts = 0
         self._gas_j = 0.0
         self._warm_heat_j = 0.0
-        self._group_only = 0.0
         self._defer: dict[str, float] = {}
         self._warm_starts = 0
-        self._solo_unopen = 0.0
         self._lowflow = 0.0
 
     def add(self, step: StepRecord) -> None:
@@ -376,11 +356,9 @@ class Accumulator:
             median,
             burns[0] if burns else 0.0,
             self._warm_heat_j / J_PER_KWH,
-            self._group_only,
             dict(self._defer),
             flags,
             self._warm_starts,
-            self._solo_unopen,
             self._lowflow,
         )
 
@@ -491,8 +469,6 @@ class Accumulator:
                 self._warm_call += dt
             if none_open:
                 self._unopen[source] += dt
-            if source == "zbd":
-                self._group_and_solo(rec, dt)
         if burning and none_open:
             self._bypass[source] += dt
         elif burning and sum(rec.emitted_w.values()) < self._house.boiler.min_w:
@@ -514,29 +490,6 @@ class Accumulator:
             if not (exceeds(-short, NEED_K) or idle):
                 return False
         return True
-
-    def _group_and_solo(self, rec: StepRecord, dt: float) -> None:
-        plain = 0.0
-        grouped = 0.0
-        best: dict[int, float] = {}
-        for name in self._zones:
-            if name not in rec.open_zones:
-                continue
-            weighted = rec.weights[name] * rec.requests[name]
-            plain += weighted
-            group = self._group_of.get(name)
-            if group is None:
-                grouped += weighted
-            else:
-                best[group] = max(best.get(group, 0.0), weighted)
-        grouped += sum(best.values())
-        if reaches(plain, self._call_on) and not reaches(grouped, self._call_on):
-            self._group_only += dt
-        askers = [name for name in self._zones if rec.requests[name] > 0.0]
-        if len(askers) == 1:
-            name = askers[0]
-            if rec.weights[name] > 1.0 and name not in rec.open_zones:
-                self._solo_unopen += dt
 
     def _zone_step(self, acc: _ZoneAcc, rec: StepRecord, dt: float, short: float) -> None:
         t = rec.t_s
@@ -595,11 +548,10 @@ def metrics_of(
     trace: Trace,
     house: House,
     zone: ZoneParams,
-    house_params: HouseParams,
     flags: Flags,
 ) -> RunMetrics:
     """The metrics of a kept trace: the same as streaming it through an ``Accumulator``."""
-    accumulator = Accumulator(house, zone, house_params, trace.measured_from_s)
+    accumulator = Accumulator(house, zone, trace.measured_from_s)
     for record in trace.records():
         accumulator.add(record)
     return accumulator.result(flags)

@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from custom_components.vtherm_zone_boiler_demand.core.params import HouseParams, ZoneParams
+from custom_components.vtherm_zone_boiler_demand.core.params import ZoneParams
 from sim.metrics import (
     Accumulator,
     RunMetrics,
@@ -68,7 +68,7 @@ class Series:
     """Step records appended in runs; ``add(n, …)`` is n steps of 10 s with the same fields.
 
     ``short`` gives a zone's shortfall in K (its true temperature is the setpoint less that);
-    ``demand``, ``asked``, ``requests`` are per zone; anything else is a ``StepRecord`` field.
+    ``demand``, ``asked`` are per zone; anything else is a ``StepRecord`` field.
     """
 
     def __init__(
@@ -80,7 +80,7 @@ class Series:
     ) -> None:
         self.house = house
         self.names = [z.name for z in house.zones]
-        self.acc = Accumulator(house, zone or ZoneParams(), HouseParams(), measured_from_s)
+        self.acc = Accumulator(house, zone or ZoneParams(), measured_from_s)
         self.t = 0.0
 
     def add(
@@ -91,7 +91,6 @@ class Series:
         true: Mapping[str, float] | None = None,
         demand: Mapping[str, float | None] | None = None,
         asked: Mapping[str, bool] | None = None,
-        requests: Mapping[str, float] | None = None,
         emitted: Mapping[str, float] | None = None,
         **fields: Any,
     ) -> Series:
@@ -102,9 +101,6 @@ class Series:
         demands.update(demand or {})
         asks = dict.fromkeys(self.names, False)
         asks.update(asked or {})
-        asks_for = dict.fromkeys(self.names, 0.0)
-        asks_for.update(requests or {})
-        weights = {z.name: z.weight for z in self.house.zones}
         base: dict[str, Any] = {
             "called": False,
             "source": "zbd",
@@ -121,8 +117,6 @@ class Series:
                     asked=asks,
                     true_c=true_c,
                     demand=demands,
-                    requests=asks_for,
-                    weights=weights,
                     emitted_w={**dict.fromkeys(self.names, 0.0), **(emitted or {})},
                     **base,
                 )
@@ -306,9 +300,9 @@ def _served(
 
 
 DEFAULTS = ZoneParams()
-MARGIN_STEPS = round((DEFAULTS.wait_s + DEFAULTS.persist_s + 60.0) / STEP)
-"""The served margin of a zone, in steps: the defaults' wait and persistence plus 60 s, read from
-the defaults themselves (they move after a simulation; ``test_params.py`` pins them)."""
+MARGIN_STEPS = round((DEFAULTS.opening_s + 60.0) / STEP)
+"""The served margin of a zone, in steps: VT's delay plus 60 s, read from the defaults themselves
+(``test_params.py`` pins them)."""
 RELAY_MARGIN_STEPS = MARGIN_STEPS + 60  # a relay zone adds its cycle (600 s)
 
 
@@ -406,7 +400,6 @@ def test_the_demand_counts_whatever_the_plugin_asked(house: House, source: str):
         short={"a": 0.125},
         demand={"a": 0.25},
         asked={"a": False},
-        requests={"a": 0.0},
     )
     metrics = quiet(series).result()
     assert metrics.needless_zbd_s + metrics.needless_defer_s == 0.0
@@ -457,7 +450,6 @@ def test_a_broken_zone_cold_open_and_asking_does_not_make_a_call_needed(broken_a
         demand={"a": 0.8},
         open_zones=frozenset({"a"}),
         asked={"a": True},
-        requests={"a": 1.0},
     )
     metrics = quiet(series).result()
     assert metrics.needless_zbd_s == 100.0
@@ -801,49 +793,6 @@ def test_window_means_are_taken_while_the_zone_is_near_its_setpoint(house: House
 def test_window_means_of_a_steady_demand(house: House):
     series = Series(house).add(300, demand={"a": 0.25})
     assert _zone(series.result(), "a").window_means == pytest.approx((0.25, 0.25, 0.25))
-
-
-# --- zone groups -----------------------------------------------------------------------
-
-
-def test_halves_of_one_group_call_only_by_the_double_count(house: House):
-    grouped = replace(house, groups=(("a", "b"),))
-    both = frozenset({"a", "b"})  # the house counts a request only while its zone is open
-    series = quiet(Series(grouped)).add(
-        10, called=True, open_zones=both, requests={"a": 0.5, "b": 0.5}
-    )
-    assert quiet(series).result().group_only_s == 100.0  # ½ + ½ = 1 calls; the group's max ½ not
-
-
-def test_a_group_whose_largest_request_calls_alone_is_not_counted(house: House):
-    grouped = replace(house, groups=(("a", "b"),))
-    both = frozenset({"a", "b"})
-    series = quiet(Series(grouped)).add(
-        10, called=True, open_zones=both, requests={"a": 1.0, "b": 0.0}
-    )
-    assert quiet(series).result().group_only_s == 0.0
-
-
-def test_a_group_with_a_zone_outside_it_calls_by_the_sum_of_the_largest(house: House):
-    grouped = replace(house, groups=(("a", "b"),))
-    requests = {"a": 0.5, "b": 0.5, "s": 0.5}  # the group's ½ + s's ½ = 1: still calls
-    series = quiet(Series(grouped)).add(
-        10, called=True, open_zones=frozenset({"a", "b", "s"}), requests=requests
-    )
-    assert quiet(series).result().group_only_s == 0.0
-
-
-def test_without_groups_or_without_a_call_nothing_is_group_only(house: House):
-    both = frozenset({"a", "b"})
-    series = quiet(Series(house)).add(
-        10, called=True, open_zones=both, requests={"a": 0.5, "b": 0.5}
-    )
-    assert quiet(series).result().group_only_s == 0.0
-    grouped = replace(house, groups=(("a", "b"),))
-    idle = quiet(Series(grouped)).add(
-        10, called=False, open_zones=both, requests={"a": 0.5, "b": 0.5}
-    )
-    assert quiet(idle).result().group_only_s == 0.0
 
 
 # --- gas, starts, burns ----------------------------------------------------------------

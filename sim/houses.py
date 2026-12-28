@@ -236,10 +236,10 @@ def ref_vt_2345() -> House:
 
 
 def ref_floor_relay() -> House:
-    """A small floor zone on a relay (weight 2) beside radiator zones on valves."""
+    """A small floor zone on a relay beside radiator zones on valves."""
     b = _Builder(
         "ref_floor_relay",
-        "A small floor zone on a relay with a thermal actuator, of weight 2, beside three "
+        "A small floor zone on a relay with a thermal actuator, beside three "
         "radiator zones on valves.",
     )
     floor = b.space(_space("floor", 6.0))
@@ -254,7 +254,6 @@ def ref_floor_relay() -> House:
         Device.SWITCH,
         Algorithm.TPI,
         2400.0,
-        weight=2.0,
     )
     for name, space in (("living", living), ("kitchen", kitchen), ("hall", hall)):
         _valve_zone(b, name, space, 1.3, 0.05, Algorithm.TPI)
