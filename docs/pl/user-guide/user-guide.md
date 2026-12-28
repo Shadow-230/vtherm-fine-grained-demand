@@ -233,7 +233,8 @@ oknem albo chłodząca nie bierze w tym udziału. Strefa z milczącym termometre
 
 **Czekanie.** „Jak długo brak musi trwać” to domyślnie 0 minut: wezwanie zaczyna się od razu. Przy
 większej wartości musi wystarczać przez tyle czasu, liczonego od chwili, gdy zawór zgłoszono jako
-otwarty.
+otwarty. Przerwa trwająca 2 minuty lub dłużej zaczyna ten czas od nowa; nie robi tego tylko przerwa
+przekaźnika, który doprowadził do startu (jego przerwa i 2 minuty po niej).
 
 **Start się cofa**, dopóki kocioł jeszcze nie pracował: gdy udziały przestają dawać 100 %, wezwanie
 kończy się od razu.
@@ -287,6 +288,8 @@ Każda strefa, którą liczy kocioł centralny VT, ma własne ustawienia na stro
 - **Strefa, która nie może wołać kotła sama, nie dostanie ciepła, gdy zimno jest tylko w niej, nawet
   w mróz.** Tylko pomaga innym strefom uruchomić kocioł. Dwie takie strefy razem mogą go jednak
   uruchomić.
+- **„Własny próg” pojawia się dopiero po wybraniu mechanizmu** (na stronie w dashboardzie po zapisaniu
+  mechanizmu). Własna wartość otwiera się na liczbie automatycznej, zaokrąglonej w górę do kroku pola.
 - **Ustawienia zostają**, gdy strefa zostanie odznaczona i znów zaznaczona w VT.
 - **Nic nie robią, gdy decydują progi VT** (starszy VT, wyłączona wtyczka).
 
@@ -358,8 +361,8 @@ jedną wyłączono ręcznie, zostawiając jej zawór otwarty, może liczyć się
 Nic nie jest pamiętane: liczą się tylko świeże odczyty, a wezwanie zaczyna się od nowa. Każda strefa
 liczy się, gdy tylko poda świeże dane, bez czekania na inne. Po każdym starcie wtyczki albo Home
 Assistanta pracujący kocioł jest raz zatrzymywany i nie ma grzania przez czas opóźnienia załączenia.
-Dopóki VT po raz pierwszy nie zapyta wtyczki, powód może brzmieć „droga dla wody nie jest jeszcze
-gotowa”, choć zawory są otwarte. Czujnik „Brak ciepła z kotła”
+Dopóki VT po raz pierwszy nie zapyta wtyczki, powód może brzmieć „Strefy potrzebują ciepła, ale droga dla
+wody nie jest jeszcze gotowa”, choć zawory są otwarte. Czujnik „Brak ciepła z kotła”
 ([9.1](#91-brak-ciepła-z-kotła-i-smartpi)) liczy swoje minuty od nowa i może być nieznany, dopóki VT
 nie zapyta wtyczki.
 
@@ -375,8 +378,9 @@ i strona „Podgląd” tylko pokazują; strona „Ustawienia” zmienia ustawie
   albo niegotowy i jak długo może trwać jego start. Jeden wskaźnik pokazuje, ile dają razem otwarte
   strefy, wobec 100 %. Gdy kocioł już pracował, pokazuje zamiast tego, dla których stref wezwanie trwa
   i ile każdej zostało. Mały wykres pokazuje ostatnie 6 godzin. Niżej są nazwy stref, które się liczą,
-  które potrzebują ciepła, ale się nie liczą, i których nie da się odczytać; gdy wszystkie strefy są
-  wyłączone, kafelek to mówi. Odnośnik „Więcej na stronie „Podgląd”” prowadzi do powodów. Na górze
+  które
+  potrzebują ciepła, ale się nie liczą, których nie da się odczytać i tych, dla których „Nie wybrano
+  sposobu wołania”; gdy wszystkie strefy są wyłączone, kafelek to mówi. Odnośnik „Więcej na stronie „Podgląd”” prowadzi do powodów. Na górze
   stoją otwarte naprawy wtyczki, każda z odnośnikiem do Napraw.
 - **Kafelek „Strefy”** zajmuje miejsce kafelka „Termostaty” z dashboardu. Liczy strefy, które
   potrzebują ciepła i się liczą, które się nie liczą, oraz te wyłączone lub niedostępne. Pod nimi
@@ -608,7 +612,7 @@ Dopóki trwa któraś z czterech ostatnich, wtyczka pomija strefę w wezwaniu ko
 **Wtyczka**
 
 - „Części ustawień nie dało się użyć”: zapisane ustawienia, których nie dało się użyć, wróciły do
-  domyślnych. Otwórz opcje; „Zapisz i zakończ” zapisuje wartości domyślne i naprawa znika.
+  domyślnych. Naprawa je wymienia, strefę po nazwie. Otwórz opcje; „Zapisz i zakończ” zapisuje wartości domyślne i naprawa znika.
 
 ### 7.1 Strefa, która ciągle prosi
 
@@ -680,7 +684,8 @@ dlaczego:
   „Otwarte strefy razem potrzebują dość ciepła, by uruchomić kocioł”, „Strefy potrzebują ciepła, ale
   za mało, by uruchomić kocioł”, „Wezwanie trwa, ale przekaźniki jego stref są teraz wyłączone: nie
   grzać, aż któryś się włączy”, „Strefy potrzebują ciepła, ale droga dla wody nie jest jeszcze
-  gotowa”, „Żadna strefa nie potrzebuje ciepła”.
+  gotowa”, „Żadna strefa, która może wołać, nie potrzebuje
+  ciepła”.
 
 - „Sterowanie”: czy VT idzie za wtyczką: „Versatile Thermostat pyta wtyczkę”, „Czekanie, aż
   Versatile Thermostat zapyta wtyczkę”, „Ten Versatile Thermostat nie umie zapytać wtyczki”, „W
@@ -813,8 +818,8 @@ opcjach. Na górze menu wymienia, co wtyczka znajduje w VT: że VT jest, jego ko
 pyta wtyczkę, jego progi i liczone strefy.
 
 - **Przy dodawaniu** zatwierdź „Dom” i na stronie „Strefy” wybierz mechanizm dla każdej strefy. Dopóki
-  tego nie zrobisz, ostatni wiersz to „Konfiguracja niekompletna”; potem jest „Utwórz”. Gdy VT nie da
-  się odczytać, możesz skończyć, a o mechanizmy zapyta później naprawa. W opcjach ostatni wiersz to
+  tego nie zrobisz, ostatni wiersz to „Konfiguracja niekompletna”; potem jest „Utwórz”. Gdy nie widać żadnej strefy, możesz skończyć, a mechanizmy wybrać później w „Strefy”; zapyta o nie
+  naprawa. W opcjach ostatni wiersz to
   zawsze „Zapisz i zakończ”.
 - Pole pojawia się tylko przy wyborze, do którego należy.
 - Nic się nie zapisuje, dopóki nie wybierzesz tego ostatniego wiersza. Zamknięcie okna porzuca zmiany.
@@ -840,11 +845,12 @@ Im więcej stref, tym prędzej uruchomią kocioł razem: w domu z dziesięcioma 
 dwa pokoje, którym brakuje po jednym kroku termometru.
 
 **Start i koniec same się nie zejdą.** Przy końcu 0 °C strefa woła od 0,1 °C, a według procentów od 2
-punktów powyżej końca. Pokazywana jest obowiązująca liczba. Odrzucany jest tylko koniec według
-procentów, który nie jest niższy niż próg domu i niż każdy próg wpisany dla strefy.
+punktów powyżej końca. Pokazywana jest obowiązująca liczba. Według procentów próg mniej niż 2 punkty powyżej końca działa od 2 punktów powyżej niego. Odrzucany
+jest tylko próg według procentów, który nie jest wyższy niż koniec: koniec na stronie „Dom” musi być
+niższy niż próg domu i każda wartość wpisana dla strefy, a wartość strefy wyższa niż koniec.
 
 „Jak długo brak musi trwać” nie pasuje do termostatu bez procentów, który sam się włącza i wyłącza:
-każda jego przerwa zaczyna czas od nowa.
+każda jego przerwa trwająca 2 minuty lub dłużej zaczyna czas od nowa.
 
 ### 12.2 Strefy
 
