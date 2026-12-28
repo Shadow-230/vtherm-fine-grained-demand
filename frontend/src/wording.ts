@@ -130,7 +130,7 @@ function percent(value: number | null, language: string): string {
 
 /** A temperature difference with its unit; "—" where it is not known. */
 function degrees(value: number | null, unit: string, language: string, most: number, least = 0): string {
-  return value === null ? DASH : `${formatted(value, language, most, least)} ${unit}`.trim();
+  return value === null ? DASH : `${formatted(value, language, most, least)}\u00a0${unit}`.trim();
 }
 
 // -------------------------------------------------------------------------------------- codes
@@ -278,7 +278,9 @@ function boilerLines(vt: VtBoiler, t: Translate, language: string): Line[] {
   if (vt.notReady) lines.push(say("warning", "warning", t("dashboard.house.boiler.not_ready")));
   if (vt.startsIn !== null && vt.startsIn > 0) {
     const n = formatted(Math.round(vt.startsIn), language, 0);
-    lines.push(say("pause", "idle", t("dashboard.house.boiler.starts_in", { n })));
+    // the figure and its unit stay on one line
+    const text = t("dashboard.house.boiler.starts_in", { n }).replace(`${n} `, `${n}\u00a0`);
+    lines.push(say("pause", "idle", text));
   }
   return lines;
 }
@@ -319,7 +321,7 @@ function vtLimitsLine(vt: VtBoiler, t: Translate, language: string): Line {
   if (vt.powerThreshold !== null && vt.powerThreshold > 0) {
     parts.push(
       t("dashboard.house.vt_limits.power", {
-        p: vt.power === null ? DASH : `${formatted(vt.power, language, 2)} ${vt.powerUnit}`.trim(),
+        p: vt.power === null ? DASH : `${formatted(vt.power, language, 2)}\u00a0${vt.powerUnit}`.trim(),
         m: formatted(vt.powerThreshold, language, 2),
       }),
     );

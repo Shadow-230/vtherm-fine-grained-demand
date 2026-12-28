@@ -315,11 +315,11 @@ describe("what the upper chart shows of a day", () => {
     expect(votes.querySelectorAll("rect.nodata").length).toBeGreaterThan(0);
   });
 
-  it("the line of 100 % stands half way up, over everything else, and names itself; there is no second line", async () => {
+  it("the line of 100% stands half way up, over everything else, and names itself; there is no second line", async () => {
     const chart = await chartOf(viewOf());
     const votes = all(chart, "svg")[0] as Element;
     const limit = votes.querySelector(".limit-on")?.getAttribute("d") ?? "";
-    // the scale is 0 to 200 % on 154 px: 100 % is at 85
+    // the scale is 0 to 200 % on 154 px: 100% is at 85
     expect(limit).toContain(" 85H");
     expect([...limit.matchAll(/V([\d.]+)/g)].every((found) => found[1] === "85")).toBe(true);
     expect(votes.querySelector(".limit-off")).toBeNull();
@@ -379,7 +379,7 @@ describe("what the upper chart shows of a day", () => {
     const chart = await chartOf(viewOf());
     const labels = all(chart, "svg[role=img]").map((svg) => svg.getAttribute("aria-label") ?? "");
     expect(labels[0]).toBe(
-      "How near the boiler was to starting over the last hours. It starts from 100 %. The rows below say what each zone and the boiler's call did.",
+      "How near the boiler was to starting over the last hours. It starts from 100%. The rows below say what each zone and the boiler's call did.",
     );
     expect(labels[1]).toMatch(/^Living room: /);
     expect(labels[2]).toMatch(/^Bedroom: /);

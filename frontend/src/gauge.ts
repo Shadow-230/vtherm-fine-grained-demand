@@ -87,7 +87,7 @@ export function gaugeDrawing(gauge: Gauge, why = true): TemplateResult {
     <path class="track" d=${track}></path>
     ${filled === "" ? nothing : svg`<path class="filled" d=${filled}></path>`} ${mark}
     <text class="big" x=${centre} y="88" text-anchor="middle">${gauge.valueText}</text>
-    ${gauge.why === undefined ? svg`<text class="small" x=${centre} y="108" text-anchor="middle">${gauge.caption}</text>` : nothing}
+    ${gauge.why === undefined ? svg`<text class="small" x=${centre} y="114" text-anchor="middle">${gauge.caption}</text>` : nothing}
   </svg>${gauge.why === undefined || !why ? nothing : html`<p class="grey small why">${gauge.why}</p>`}`;
 }
 

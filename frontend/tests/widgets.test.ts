@@ -148,7 +148,7 @@ describe("the house widget", () => {
     expect(text).toContain("Need heat, but are closed: Kitchen");
     expect(text).toContain("Cannot be read: Study");
     // the fill is the gauge's; that all is as it should be needs no words
-    expect(element.shadowRoot?.querySelector("svg.gauge")?.getAttribute("aria-label")).toBe("Now 150% of what starts the boiler. It starts from 100 %.");
+    expect(element.shadowRoot?.querySelector("svg.gauge")?.getAttribute("aria-label")).toBe("Now 150% of what starts the boiler. It starts from 100%.");
     expect(text).not.toMatch(/follows this plugin|[Vv]otes/);
   });
 
@@ -227,7 +227,7 @@ describe("the house widget", () => {
     const chart = element.shadowRoot?.querySelector<HTMLElement>("vtherm-zone-boiler-demand-chart") as HTMLElement;
     await settle(chart);
     expect(chart.shadowRoot?.querySelector("svg")?.getAttribute("aria-label")).toBe(
-      "How near the boiler was to starting over the last hours. It starts from 100 %.",
+      "How near the boiler was to starting over the last hours. It starts from 100%.",
     );
   });
 
@@ -392,7 +392,7 @@ describe("the zone widget", () => {
     expect(text).toContain("Zone Boiler Demand: does this zone ask for heat?");
     expect(text).toContain("Calls the boiler until it has had enough");
     expect(text).toContain("By temperature: 1.2 °C below its setpoint");
-    expect(text).toContain("Gives 100% of the 100 % that start the boiler");
+    expect(text).toContain("Gives 100% of the 100% that start the boiler");
     expect(text).toContain("Starts the boiler by itself from 1 °C below its setpoint");
     expect(text).not.toContain("The plugin does not decide about the boiler now");
   });

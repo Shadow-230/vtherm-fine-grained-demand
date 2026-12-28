@@ -383,8 +383,8 @@ describe.each(LANGUAGES)("what the plugin cannot show (%s)", (language) => {
     );
     expect(card.vtLimits?.text).toBe(
       language === "en"
-        ? "Versatile Thermostat's own thresholds decide now: active devices 1, threshold 2; power 700 W, threshold 1500"
-        : "Teraz decydują progi Versatile Thermostat: aktywne urządzenia 1, próg 2; moc 700 W, próg 1500",
+        ? "Versatile Thermostat's own thresholds decide now: active devices 1, threshold 2; power 700\u00a0W, threshold 1500"
+        : "Teraz decydują progi Versatile Thermostat: aktywne urządzenia 1, próg 2; moc 700\u00a0W, próg 1500",
     );
     expect(card.vtLimits?.tone).toBe("warning");
     const bare = houseShown({ kind: "not_running" }, language, vt({ state: "unknown" }));
@@ -439,7 +439,7 @@ describe.each(LANGUAGES)("Versatile Thermostat's boiler, as it says (%s)", (lang
   it("a delayed start: up to n seconds, only above 0", () => {
     const text = (startsIn: number | null) =>
       house({}, language, vt({ state: "off", startsIn })).boiler.map((line) => line.text);
-    const expected = language === "en" ? "Starts in up to 45 s" : "Ruszy najdalej za 45 s";
+    const expected = language === "en" ? "Starts in up to 45\u00a0s" : "Ruszy najdalej za 45\u00a0s";
     expect(text(45)).toContain(expected);
     expect(text(0)).toHaveLength(1);
     expect(text(-5)).toHaveLength(1);
@@ -484,7 +484,7 @@ describe.each(LANGUAGES)("Versatile Thermostat's boiler, as it says (%s)", (lang
   it("a delayed start: up to n seconds, only above 0", () => {
     const text = (startsIn: number | null) =>
       house({}, language, vt({ state: "off", startsIn })).boiler.map((line) => line.text);
-    const expected = language === "en" ? "Starts in up to 45 s" : "Ruszy najdalej za 45 s";
+    const expected = language === "en" ? "Starts in up to 45\u00a0s" : "Ruszy najdalej za 45\u00a0s";
     expect(text(45)).toContain(expected);
     expect(text(0)).toHaveLength(1);
     expect(text(-5)).toHaveLength(1);
@@ -503,8 +503,8 @@ describe.each(LANGUAGES)("Versatile Thermostat's boiler, as it says (%s)", (lang
 describe.each(LANGUAGES)("what the call goes by (%s)", (language) => {
   const words = (en: string, pl: string) => (language === "en" ? en : pl);
   const SUM = words(
-    "The parts of the open zones add up. The boiler starts at 100 %.",
-    "Udziały otwartych stref się dodają. Kocioł rusza przy 100 %.",
+    "The parts of the open zones add up. The boiler starts at 100%.",
+    "Udziały otwartych stref się dodają. Kocioł rusza przy 100%.",
   );
   const CAPPED = words(
     "A zone that may not call alone counts at most as much as the others.",
@@ -547,7 +547,7 @@ describe.each(LANGUAGES)("what the call goes by (%s)", (language) => {
       warm({ id: "w", title: "Not a member" }),
     ];
     expect(house(run(zones), language).limits).toEqual([
-      words("Living room: until it is 0.4 °C warmer", "Living room: aż ogrzeje się jeszcze o 0,4 °C"),
+      words("Living room: until it is 0.4\u00a0°C warmer", "Living room: aż ogrzeje się jeszcze o 0,4\u00a0°C"),
       words("Bedroom: until its request falls by 7.5%", "Bedroom: aż jej prośba spadnie jeszcze o 7,5%"),
       words("Unknown: not known now", "Unknown: teraz nie wiadomo"),
       words("No figure: not known now", "No figure: teraz nie wiadomo"),
@@ -557,7 +557,7 @@ describe.each(LANGUAGES)("what the call goes by (%s)", (language) => {
   });
 
   it("the rest is in the answer's unit", () => {
-    expect(house(run([living({ to_end: 0.72 })], { unit: "°F" }), language).limits[0]).toContain(words("0.72 °F", "0,72 °F"));
+    expect(house(run([living({ to_end: 0.72 })], { unit: "°F" }), language).limits[0]).toContain(words("0.72\u00a0°F", "0,72\u00a0°F"));
   });
 
   it.each(["true", 1, null])("a `holds` of %j is not true: the zone is only heated along", (holds) => {
@@ -592,8 +592,8 @@ describe.each(LANGUAGES)("Versatile Thermostat's own thresholds (%s)", (language
     const card = house(DEFER, language, BOTH);
     expect(card.vtLimits?.text).toBe(
       decide(
-        "Versatile Thermostat's own thresholds decide now: active devices 1, threshold 2; power 700 W, threshold 1500",
-        "Teraz decydują progi Versatile Thermostat: aktywne urządzenia 1, próg 2; moc 700 W, próg 1500",
+        "Versatile Thermostat's own thresholds decide now: active devices 1, threshold 2; power 700\u00a0W, threshold 1500",
+        "Teraz decydują progi Versatile Thermostat: aktywne urządzenia 1, próg 2; moc 700\u00a0W, próg 1500",
       ),
     );
     expect(card.vtLimits?.tone).toBe("warning");
@@ -623,8 +623,8 @@ describe.each(LANGUAGES)("Versatile Thermostat's own thresholds (%s)", (language
     const card = house(DEFER, language, vt({ ...BOTH, countThreshold: 0 }));
     expect(card.vtLimits?.text).toBe(
       decide(
-        "Versatile Thermostat's own thresholds decide now: power 700 W, threshold 1500",
-        "Teraz decydują progi Versatile Thermostat: moc 700 W, próg 1500",
+        "Versatile Thermostat's own thresholds decide now: power 700\u00a0W, threshold 1500",
+        "Teraz decydują progi Versatile Thermostat: moc 700\u00a0W, próg 1500",
       ),
     );
     const power = house(DEFER, language, vt({ ...BOTH, powerThreshold: 0 }));
@@ -658,7 +658,7 @@ describe.each(LANGUAGES)("Versatile Thermostat's own thresholds (%s)", (language
 
   it("shows the unit Versatile Thermostat gives the power", () => {
     const card = house(DEFER, language, vt({ ...BOTH, power: 1.5, powerThreshold: 3, powerUnit: "kW" }));
-    expect(card.vtLimits?.text).toContain("1.5 kW".replace(".", language === "en" ? "." : ","));
+    expect(card.vtLimits?.text).toContain("1.5\u00a0kW".replace(".", language === "en" ? "." : ","));
   });
 });
 

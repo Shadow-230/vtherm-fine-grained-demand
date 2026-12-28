@@ -49,21 +49,21 @@ function viewWith(house: Record<string, unknown> | null, name: SampleName = "hea
 const filled = (fill: unknown, ran: unknown = false, patch: Answer = {}) => viewWith({ fill, ran }, "heat-together", patch);
 
 describe("the gauge shows the fill", () => {
-  it("the fill, the mark at 100 %, and the whole gauge in words", () => {
+  it("the fill, the mark at 100%, and the whole gauge in words", () => {
     expect(gaugeOf(filled(50), en, "en")).toEqual({
       max: 200,
       value: 50,
       start: 100,
       valueText: "50%",
-      caption: "the boiler starts from 100 %",
-      label: "Now 50% of what starts the boiler. It starts from 100 %.",
+      caption: "the boiler starts from 100%",
+      label: "Now 50% of what starts the boiler. It starts from 100%.",
     });
   });
 
   it("in Polish", () => {
     const gauge = gaugeOf(filled(50), pl, "pl");
-    expect(gauge?.caption).toBe("kocioł rusza od 100 %");
-    expect(gauge?.label).toBe("Teraz 50% tego, co uruchamia kocioł. Rusza on od 100 %.");
+    expect(gauge?.caption).toBe("kocioł rusza od 100%");
+    expect(gauge?.label).toBe("Teraz 50% tego, co uruchamia kocioł. Rusza on od 100%.");
   });
 
   it.each<[number, string]>([
@@ -203,9 +203,9 @@ describe("zoneRowsOf", () => {
     const rows = zoneRowsOf(shownOf("heat-together"), en, "en");
     expect(rows.map((one) => one.title)).toEqual(["Bedroom", "Hallway", "Kitchen", "Living room", "Study"]);
     const byName = Object.fromEntries(rows.map((one) => [one.title, one]));
-    expect(byName["Living room"]).toMatchObject({ id: "entry-living", temperature: "19.8 °C, set to 21 °C, 1.2 °C missing" });
-    expect(byName["Bedroom"]?.temperature).toBe("20.4 °C, set to 21 °C, 0.6 °C missing");
-    expect(byName["Hallway"]?.temperature).toBe("20.6 °C, set to 21 °C, 0.4 °C missing");
+    expect(byName["Living room"]).toMatchObject({ id: "entry-living", temperature: "19.8\u00a0°C, set to 21\u00a0°C, 1.2\u00a0°C missing" });
+    expect(byName["Bedroom"]?.temperature).toBe("20.4\u00a0°C, set to 21\u00a0°C, 0.6\u00a0°C missing");
+    expect(byName["Hallway"]?.temperature).toBe("20.6\u00a0°C, set to 21\u00a0°C, 0.4\u00a0°C missing");
     // a zone that cannot be read has no figure, not a 0
     expect(byName["Study"]?.temperature).toBe("not known");
     for (const one of rows) expect(one.reason).not.toBe("");
@@ -215,7 +215,7 @@ describe("zoneRowsOf", () => {
     const rows = zoneRowsOf(shownOf("heat-together"), en, "en");
     const living = rows.find((one) => one.title === "Living room");
     expect(living?.reason).toBe("Calls the boiler until it has had enough");
-    expect(living?.detail).toContain("Gives 100% of the 100 % that start the boiler");
+    expect(living?.detail).toContain("Gives 100% of the 100% that start the boiler");
     expect(rows.find((one) => one.title === "Study")?.reason).toBe("Not known now");
   });
 
@@ -223,7 +223,7 @@ describe("zoneRowsOf", () => {
     const rows = zoneRowsOf(shownOf("heat-together"), pl, "pl");
     expect(rows.find((one) => one.title === "Living room")).toMatchObject({
       reason: "Woła kocioł, aż będzie miała dość",
-      temperature: "19,8 °C, nastawa 21 °C, brakuje 1,2 °C",
+      temperature: "19,8\u00a0°C, nastawa 21\u00a0°C, brakuje 1,2\u00a0°C",
     });
   });
 
@@ -239,33 +239,33 @@ describe("zoneRowsOf", () => {
 
   it("in Home Assistant's unit: degrees Fahrenheit are shown as they are, never converted", () => {
     const rows = zoneRowsOf(shownOf("heat-fahrenheit"), en, "en");
-    expect(rows.find((one) => one.title === "Living room")?.temperature).toBe("68 °F, set to 69.8 °F, 1.8 °F missing");
-    expect(rows.find((one) => one.title === "Bedroom")?.temperature).toBe("68.9 °F, set to 69.8 °F, 0.9 °F missing");
+    expect(rows.find((one) => one.title === "Living room")?.temperature).toBe("68\u00a0°F, set to 69.8\u00a0°F, 1.8\u00a0°F missing");
+    expect(rows.find((one) => one.title === "Bedroom")?.temperature).toBe("68.9\u00a0°F, set to 69.8\u00a0°F, 0.9\u00a0°F missing");
     expect(JSON.stringify(rows)).not.toContain("°C");
-    expect(zoneRowsOf(shownOf("heat-fahrenheit"), pl, "pl").find((one) => one.title === "Living room")?.temperature).toContain("brakuje 1,8 °F");
+    expect(zoneRowsOf(shownOf("heat-fahrenheit"), pl, "pl").find((one) => one.title === "Living room")?.temperature).toContain("brakuje 1,8\u00a0°F");
   });
 
   it("a zone that is off: why it does not ask, its temperature, and no word of its setpoint", () => {
     const rows = zoneRowsOf(shownOf("idle-nothing"), pl, "pl");
     const off = rows.find((one) => one.reason === "Nie: strefa jest wyłączona");
-    expect(off?.temperature).toMatch(/^[\d,]+ °C$/);
+    expect(off?.temperature).toMatch(/^[\d,]+\u00a0°C$/);
   });
 
   it("an open window: the temperature and the setpoint, not judged", () => {
     const answer = answerOf("heat-together");
     Object.assign((answer["zones"] as object[])[0] as object, { state: "skipped", role: "quiet", blocked: "window_open" });
     const rows = zoneRowsOf({ kind: "view", view: viewOf(answer) }, en, "en");
-    expect(rows.find((one) => one.id === "entry-living")?.temperature).toBe("19.8 °C, set to 21 °C");
+    expect(rows.find((one) => one.id === "entry-living")?.temperature).toBe("19.8\u00a0°C, set to 21\u00a0°C");
   });
 
   it.each([undefined, null, "20", Number.NaN])("a temperature and a setpoint of %s are left out: only what is known is said", (wrong) => {
     const answer = answerOf("heat-together");
     Object.assign((answer["zones"] as object[])[0] as object, { temperature: wrong, setpoint: wrong });
     const rows = zoneRowsOf({ kind: "view", view: viewOf(answer) }, en, "en");
-    expect(rows.find((one) => one.id === "entry-living")?.temperature).toBe("1.2 °C missing");
+    expect(rows.find((one) => one.id === "entry-living")?.temperature).toBe("1.2\u00a0°C missing");
   });
 
-  it.each([[0.04, "0.04 °C missing"], [0.54, "0.54 °C missing"], [0.3, "0.3 °C missing"], [0, "nothing missing"], [-0.4, "nothing missing"]])(
+  it.each([[0.04, "0.04\u00a0°C missing"], [0.54, "0.54\u00a0°C missing"], [0.3, "0.3\u00a0°C missing"], [0, "nothing missing"], [-0.4, "nothing missing"]])(
     "what is missing, %s, is never rounded to nothing",
     (shortfall, expected) => {
       const answer = answerOf("heat-together");
@@ -462,10 +462,10 @@ describe("the page, with the plugin running", () => {
     const element = await page(new Backend());
     const gauge = shadow(element).querySelector("svg.gauge") as Element;
     expect(gauge.getAttribute("role")).toBe("img");
-    expect(gauge.getAttribute("aria-label")).toBe("Now 150% of what starts the boiler. It starts from 100 %.");
+    expect(gauge.getAttribute("aria-label")).toBe("Now 150% of what starts the boiler. It starts from 100%.");
     expect(words(gauge.querySelector(".big"))).toBe("150%");
-    expect(words(gauge.querySelector(".small"))).toBe("the boiler starts from 100 %");
-    // the filled arc and the mark at 100 % are there
+    expect(words(gauge.querySelector(".small"))).toBe("the boiler starts from 100%");
+    // the filled arc and the mark at 100% are there
     expect(gauge.querySelector("path.filled")).not.toBeNull();
     expect(gauge.querySelector("line.start")).not.toBeNull();
   });
