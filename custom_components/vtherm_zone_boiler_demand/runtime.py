@@ -62,6 +62,7 @@ from .core.answer import (
 from .core.compare import Agreement, CompareState, observe_compare
 from .core.house import Decision, HouseInput, HouseState, Outcome, ZoneCall, call_of, decide
 from .core.never import NeverCall, NeverState, never_reasons, observe_never
+from .core.params import ZoneSettings
 from .core.reading import Problem, ZoneRaw, ZoneReading, read
 from .core.rogue import RogueState, cumulative, is_rogue, observe
 from .core.zone import Block, ZoneResult, ZoneState, step_zone
@@ -72,6 +73,7 @@ from .vt_boundary import (
     DeciderStatus,
     Request,
     VtAsk,
+    VtBoiler,
     VtCentral,
     read_central,
 )
@@ -138,9 +140,12 @@ class ZoneView:
     """The zone's asking time over its run time since the last reset; None before any run."""
     run_s: float = 0.0
     """The zone's run time since the last reset."""
-    may_call: bool = True
-    """The zone's switch: False when it is switched off, so it may not start the boiler alone
-    (its request counts only beside an open zone that may call)."""
+    settings: ZoneSettings = field(default_factory=ZoneSettings)
+    """What is set for the zone."""
+    power_w: float | None = None
+    """Its emitter's power in watts; None where nobody has given one."""
+    has_percent: bool | None = None
+    """Whether VT works out a percentage for it; None when its kind is not known."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,7 +155,7 @@ class Snapshot:
     at: float
     """The core's clock, UTC seconds."""
     decision: Decision
-    """``decision.zones`` aligned with ``zones``."""
+    """``decision.zones`` by unique id."""
     zones: tuple[ZoneView, ...]
     others: tuple[str, ...]
     """VT thermostats not counted (unique ids)."""
@@ -158,6 +163,8 @@ class Snapshot:
     registration: Registration
     compare: CompareState = field(default_factory=CompareState)
     """The answer beside VT's own rule, as of this evaluation."""
+    boiler_on: bool | None = None
+    """Whether the boiler runs, as the house was judged with; None: not known."""
 
 
 class ControlState(StrEnum):
@@ -377,6 +384,14 @@ def _zone_line(view: ZoneView) -> tuple[object, ...]:
         result.reason,
         view.reading.given.opening,
     )
+
+
+def valve_time(boiler: VtBoiler) -> float | None:
+    """How long a valve takes to open, seconds: VT's activation delay of its central boiler. 0 where
+    VT's boiler was read without it, as VT takes it; None where it was not read."""
+    if boiler.delay_s is not None:
+        return boiler.delay_s
+    return None if boiler.activate is None and boiler.deactivate is None else 0.0
 
 
 def _is_blind(registered: bool, views: Sequence[ZoneView]) -> bool:
