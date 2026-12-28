@@ -1,15 +1,15 @@
 """How a zone, as read from VT, becomes what the core knows of it (``ZoneInput``).
 
 A zone is one VT thermostat. What the plugin's Home Assistant side read of it — its mode, its off
-reason, its temperature and that temperature's age, its demand, its emitter — arrives here as raw
-values (``ZoneRaw``), each ``None`` when it could not be read, and leaves as a ``ZoneInput`` with
-the first problem found, if any.
+reason, its temperature and that temperature's age, its demand, its action, its emitter — arrives
+here as raw values (``ZoneRaw``), each ``None`` when it could not be read, and leaves as a
+``ZoneInput`` with the first problem found, if any.
 
-- **Mode.** ``heat``, ``heat_cool`` and ``auto`` let the zone heat (a cooling device in ``auto``
-  asks nothing: its room is not short of its setpoint). A zone that VT's window detection turned
-  off while its requested mode is one of these has its window open. Any other known mode — off by
-  the user, by VT's central mode, by an inhibition, ``sleep``, ``cool`` — does not let it heat. An
-  unknown mode is unknown.
+- **Mode.** ``heat``, ``heat_cool`` and ``auto`` let the zone heat; a device that cools in one of
+  them is told by VT's action (``cooling``). A zone that VT's window detection turned off while its
+  requested mode is one of these has its window open. Any other known mode — off by the user, by
+  VT's central mode, by an inhibition, ``sleep``, ``cool`` — does not let it heat. An unknown mode
+  is unknown.
 - **VT's safety.** A zone VT's safety turned off is off, and the problem names it. Safety while the
   zone still heats (VT holds a small opening) is not looked for: the zone asks by its own demand
   while its own temperature is fresh, whatever the age of the outdoor one.
@@ -22,9 +22,14 @@ the first problem found, if any.
 - **VT's safety delay missing.** VT's configuration was read and holds no usable delay for the zone:
   none, no number, not finite, or not above 0 (taken literally, 0 would make every temperature too
   old). Said whatever the zone's mode; unknown when the configuration was not read.
-- **Demand** only from a proportional algorithm. **Opening** unknown when VT says "not active"
-  while an underlying is unknown (VT folds that into "not active"). **Power** by VT's own unit
-  rule: ``kw`` and ``kW`` are kilowatts, anything else watts.
+- **Demand** only from a proportional algorithm. **The wish** follows it: a relay wants heat from
+  any demand above 0, a valve from 1 %, and a thermostat of a kind not known is taken as a valve.
+  A thermostat without a proportional algorithm has no demand: it wants heat while VT reports it
+  heating.
+- **Opening** unknown when VT says "not active" while an underlying is unknown (VT folds that into
+  "not active"), and for a zone off, not by a window, without a temperature: VT has not started it
+  yet and shows its emitter as "not active".
+- **Power** by VT's own unit rule: ``kw`` and ``kW`` are kilowatts, anything else watts.
 
 Pure logic: no Home Assistant, nothing raises. The default and its basis are in ``params``.
 """
@@ -37,16 +42,20 @@ from enum import StrEnum
 from typing import Final
 
 from .params import NO_SAFETY_DELAY_S
-from .zone import ZoneInput
+from .zone import ZoneInput, demand_of
 
 WINDOW_OFF_REASON: Final = "hvac_off_window_detection"
 """VT's off reason when its window detection turned the zone off."""
 SAFETY_OFF_REASON: Final = "hvac_off_safety_detection"
 """VT's off reason when its safety turned the zone off."""
+SWITCH_TYPE: Final = "thermostat_over_switch"
+"""VT's kind of a thermostat that drives relays."""
 KILOWATT_UNITS: Final = frozenset({"kw", "kW"})
 """The power units VT reads as kilowatts; every other is watts."""
 HEATING_MODES: Final = frozenset({"heat", "heat_cool", "auto"})
 """The modes in which a zone may heat."""
+HEATING_ACTIONS: Final = frozenset({"heating", "preheating"})
+"""VT's actions of a zone that heats."""
 UNKNOWN_MODES: Final = frozenset({"", "unknown", "unavailable", "none"})
 """A mode read as one of these is unknown."""
 
@@ -103,23 +112,21 @@ class ZoneRaw:
     """VT's verdict on the zone's emitter."""
     underlyings_unknown: object = None
     """True when one of the zone's underlyings is unknown."""
-    device_power: object = None
-    """The zone's emitter power, in ``power_unit``."""
-    power_unit: object = None
-    """VT's power unit."""
     safety_delay_min: object = None
     """VT's safety delay for the zone, minutes."""
     config_read: object = None
     """True when VT's configuration of the zone, which holds the safety delay, was read."""
+    thermostat_type: object = None
+    """VT's kind of the thermostat, as text."""
+    hvac_action: object = None
+    """What VT says the zone is doing, as text, or None."""
 
 
 @dataclass(frozen=True, slots=True)
 class ZoneReading:
-    """A zone as the core receives it, with its power and the first problem found."""
+    """A zone as the core receives it, with the first problem found."""
 
     given: ZoneInput
-    power_w: float | None
-    """The zone's emitter power in watts; None when unknown."""
     problem: Problem | None
     stale_limit_s: float | None
     """The temperature's age limit applied; None when the age was not judged."""
@@ -165,13 +172,24 @@ def safety_delay_s(value: object) -> float | None:
 
 def power_of(device_power: object, power_unit: object) -> float | None:
     """The emitter power in watts by VT's rule (``kw``/``kW`` kilowatts, anything else watts);
-    None unless the power is a finite number ≥ 0."""
+    None unless the power is a number ≥ 0, finite in watts too."""
     power = _finite(device_power)
     if power is None or power < 0.0:
         return None
     if isinstance(power_unit, str) and power_unit in KILOWATT_UNITS:
-        return power * _WATTS_PER_KILOWATT
+        return _finite(power * _WATTS_PER_KILOWATT)
     return power
+
+
+def wanted_of(demand: object, relay: bool | None, heating: bool | None) -> bool | None:
+    """Whether the zone wants heat; ``heating`` is given only for a thermostat without a
+    percentage. None without a usable demand where there should be one."""
+    if heating is not None:
+        return heating
+    share = demand_of(demand)
+    if share is None:
+        return None
+    return share > 0.0 if relay is True else round(share * 100) >= 1
 
 
 def read(raw: ZoneRaw) -> ZoneReading:
@@ -179,9 +197,19 @@ def read(raw: ZoneRaw) -> ZoneReading:
     delay_s = safety_delay_s(raw.safety_delay_min)
     delay_missing = delay_s is None if raw.config_read is True else None
     if raw.linked is not True:
-        return ZoneReading(_UNKNOWN, None, Problem.UNLINKED, None, delay_missing)
+        return ZoneReading(
+            given=_UNKNOWN,
+            problem=Problem.UNLINKED,
+            stale_limit_s=None,
+            delay_missing=delay_missing,
+        )
     if raw.read_error is True:
-        return ZoneReading(_UNKNOWN, None, Problem.READ_ERROR, None, delay_missing)
+        return ZoneReading(
+            given=_UNKNOWN,
+            problem=Problem.READ_ERROR,
+            stale_limit_s=None,
+            delay_missing=delay_missing,
+        )
 
     mode = mode_of(raw.mode)
     requested = mode_of(raw.requested_mode)
@@ -223,8 +251,16 @@ def read(raw: ZoneRaw) -> ZoneReading:
             fresh, problem = False, Problem.STALE
 
     demand = raw.on_percent if raw.has_prop is True else None
+    action, kind = mode_of(raw.hvac_action), mode_of(raw.thermostat_type)
+    relay = None if kind is None else kind == SWITCH_TYPE
+    heating: bool | None = None
+    if raw.has_prop is False and action is not None and mode is not None:
+        heating = action in HEATING_ACTIONS and mode in HEATING_MODES
+    not_started = heating_allowed is False and raw.current_c is None
     if raw.device_active is True:
         opening: bool | None = True
+    elif not_started:
+        opening = None
     elif raw.device_active is False and raw.underlyings_unknown is False:
         opening = False
     else:
@@ -241,7 +277,14 @@ def read(raw: ZoneRaw) -> ZoneReading:
         target=raw.target_c,
         opening=opening,
         cycle_s=cycle_s,
+        wanted=wanted_of(demand, relay, heating),
+        cooling=action == "cooling",
+        relay=relay,
     )
-    power_w = power_of(raw.device_power, raw.power_unit)
-    recent = raw.current_c is not None and in_time
-    return ZoneReading(given, power_w, problem, limit, delay_missing, recent)
+    return ZoneReading(
+        given=given,
+        problem=problem,
+        stale_limit_s=limit,
+        delay_missing=delay_missing,
+        temperature_recent=raw.current_c is not None and in_time,
+    )
