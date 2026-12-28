@@ -60,7 +60,7 @@ from custom_components.vtherm_zone_boiler_demand.issues import (
     IssueKey,
 )
 from custom_components.vtherm_zone_boiler_demand.runtime import ZbdRuntime
-from custom_components.vtherm_zone_boiler_demand.zones import ZonesUnreadable
+from custom_components.vtherm_zone_boiler_demand.zones import LINKS_KEY, ZonesUnreadable
 from tests.test_runtime import Home, set_up_entry
 from tests.test_websocket_api import (
     HOUSES,
@@ -424,6 +424,18 @@ async def test_the_four_tools_in_order_read_only_with_their_schemas(home: Home) 
         assert not schema.get("required")
 
 
+async def test_no_description_is_longer_than_a_model_provider_takes(home: Home) -> None:
+    """A provider may refuse the whole request over 1024 characters in one description."""
+    await stand(home, TOGETHER)
+    expose_house(home.hass)
+    for name, tool in the_tools(home.hass).items():
+        assert tool.description is not None
+        assert len(tool.description) <= 1000, (name, len(tool.description))
+        schema = probatio.to_openapi(tool.parameters, custom_serializer=llm.selector_serializer)
+        for key, parameter in schema.get("properties", {}).items():
+            assert len(parameter["description"]) <= 1000, (name, key)
+
+
 async def test_the_words_given_to_the_assistant_are_the_rules(home: Home) -> None:
     """The prompt and the descriptions speak of the common measure and name the keys an assistant
     would misread; nothing of votes, a power criterion or switches is left in them."""
@@ -433,11 +445,26 @@ async def test_the_words_given_to_the_assistant_are_the_rules(home: Home) -> Non
     assert found is not None
     words = {tool.name.rpartition("__")[2]: str(tool.description) for tool in found.tools}
     assert "100 %" in found.prompt
-    for key in ("fill_pct", "call_has_run", "zones_in_call", "vt_activation_delay_s"):
-        assert key in words["status"], key
-    for key in ("own_limit", "part_pct", "to_end", "holds_call", "held_open"):
-        assert key in words["zones"], key
-    assert "chosen" in words["zones"] + words["settings"]
+    # what one description has no room for stands in the prompt
+    said = " ".join((found.prompt, *words.values()))
+    for key in (
+        "fill_pct",
+        "call_has_run",
+        "zones_in_call",
+        "vt_activation_delay_s",
+        "own_limit",
+        "part_pct",
+        "to_end",
+        "holds_call",
+        "held_open",
+        "resting",
+        "all_silent",
+        "evaluation_failed",
+        "limit_unit",
+        "_not_exposed",
+    ):
+        assert key in said, key
+    assert "chosen" in said
     for text in (found.prompt, *words.values()):
         for gone in ("votes", "switch)", "double vote", "power criterion", "small_zones"):
             assert gone not in text.casefold(), (gone, text)
@@ -704,8 +731,10 @@ async def test_zones_say_what_the_dashboard_and_the_zone_sensors_say(home: Home,
         assert row["may_call_alone"] == shown["may_call"]
         assert row["in_call"] == shown["member"]
         assert row["holds_call"] == shown["holds"]
-        for key in ("way", "role", "blocked", "problem", "temperature", "setpoint", "shortfall"):
+        for key in ("way", "role", "blocked", "problem", "temperature", "setpoint"):
             assert row[key] == shown[key], (shown["id"], key)
+        # no shortage beside a temperature that is not told
+        assert row["shortfall"] == (None if shown["temperature"] is None else shown["shortfall"])
         assert row["to_end"] == shown["to_end"], shown["id"]
         assert row["own_limit"] == (None if shown["way"] is None else shown["own_limit"])
         assert row["part_pct"] == (None if shown["way"] is None else shown["part"])
@@ -819,19 +848,24 @@ async def test_a_zones_power_and_weight(
 async def test_a_lost_request_stands_for_under_two_minutes_and_is_then_not_told(
     home: Home,
 ) -> None:
-    house = H(zones=(Z("entry-living", "Living room", demand=0.97, way="percent"),))
+    house = H(
+        zones=(
+            Z("entry-living", "Living room", demand=0.97, way="percent"),
+            Z("entry-bedroom", "Bedroom"),  # warm: the house stays judged without the request
+        )
+    )
     runtime = await stand(home, house)
     expose_house(home.hass, "entry-living")
     home.fakes["entry-living"].on_percent = None
     runtime.async_evaluate()
     await home.advance(119)
     runtime.async_evaluate()
-    (row,) = (await call(home.hass, "zones"))["zones"]
+    row = rows_of(await call(home.hass, "zones"))["Living room"]
     assert row["part_pct"] > 0
     assert row["holds_call"] is True
     await home.advance(1)
     runtime.async_evaluate()
-    (row,) = (await call(home.hass, "zones"))["zones"]
+    row = rows_of(await call(home.hass, "zones"))["Living room"]
     assert row["demand_pct"] is None
     assert row["request"] is None
     assert row["part_pct"] == 0
@@ -962,6 +996,47 @@ async def test_no_measure_is_told_for_a_house_not_judged(home: Home, case: str) 
     assert (await call(home.hass, "history"))["entries"][0]["fill_pct"] is None
 
 
+async def test_an_old_shortage_is_not_told_beside_no_temperature(home: Home) -> None:
+    """A zone switched off keeps its last figures for the dashboard; here an old temperature and
+    what was worked out from it are both left out."""
+    house = H(zones=(Z("entry-living", "Living room", lack=1.2, mode="off", valve="closed"),))
+    runtime = await stand(home, house)
+    expose_house(home.hass, "entry-living")
+    home.silent.add("entry-living")
+    home.fakes["entry-living"].last_temperature_measure = dt_util.utcnow() - timedelta(hours=3)
+    runtime.async_evaluate()
+    (shown,) = websocket_api.dashboard_view(home.hass, runtime)["zones"]
+    assert shown["temperature"] is None
+    (row,) = (await call(home.hass, "zones"))["zones"]
+    assert (row["temperature"], row["shortfall"]) == (None, None)
+
+
+async def test_while_blind_the_last_request_is_not_told_as_current(home: Home) -> None:
+    """For two minutes the last answer stands and the dashboard still shows the last figures."""
+    house = H(
+        zones=(
+            Z("entry-living", "Living room", lack=1.2, demand=0.97),
+            Z("entry-bedroom", "Bedroom", demand=0.97, way="percent"),
+        )
+    )
+    runtime = await stand(home, house)
+    expose_house(home.hass, "entry-living", "entry-bedroom")
+    assert (await call(home.hass, "status"))["zones_asking"] == 2
+    home.hass.data[LINKS_KEY].clear()  # VT's thermostats are not reached any more
+    runtime.async_evaluate()
+    await home.hass.async_block_till_done()
+    assert runtime.blind
+    status = await call(home.hass, "status")
+    assert status["reason"] == "vt_not_readable"
+    for key in NOT_JUDGED:
+        assert status[key] is None, key
+    assert status["zones_not_readable"] == 2
+    for row in (await call(home.hass, "zones"))["zones"]:
+        assert (row["request"], row["demand_pct"], row["role"]) == (None, None, "unreadable")
+        for key in ("part_pct", "in_call", "holds_call", "to_end"):
+            assert row[key] is None, (row["name"], key)
+
+
 async def test_the_ages_and_the_boilers_command_after_vt_asked_once(
     home: Home, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -971,7 +1046,8 @@ async def test_the_ages_and_the_boilers_command_after_vt_asked_once(
     home.link("z1")
     runtime = await set_up_entry(home)
     expose_house(home.hass, "z1")
-    home.boiler.decide = lambda **_: None  # VT has asked once, at the start, and asks no more
+    await home.advance(30)  # VT takes the "no heat" of the start first, then the heat
+    home.boiler.decide = lambda **_: None  # and asks no more
     await home.advance(30)
     asked = runtime.control.asked
     assert asked is not None
@@ -1104,6 +1180,8 @@ async def test_while_vt_cannot_be_read_nobody_is_named(home: Home) -> None:
     assert status["zones_not_exposed"] == len(ROLES.zones)
     assert status["repairs_not_exposed"] == 1  # nobody knows whether its thermostat is gone
     assert answers["zones"]["zones_not_exposed"] == len(ROLES.zones)
+    history = answers["history"]
+    assert history["zones_not_exposed"] == len(ROLES.zones)
     settings = answers["settings"]
     assert (settings["zones"], settings["zones_not_exposed"]) == ([], None)
     for key in BY_TEMPERATURE | BY_PERCENT:  # nobody knows which zones count
