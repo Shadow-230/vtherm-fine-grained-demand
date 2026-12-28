@@ -1,8 +1,8 @@
 // The last 24 hours for the charts, the tab's and the house card's (plan J §D.3 and §D.4): the answer of the plugin's
 // `vtherm_zone_boiler_demand/history` command read as a `HistoryView`, how it is asked (at opening
 // and every five minutes), and the pure model the chart draws and words: for every moment of the
-// day the votes with their limits as they were then, each zone's state, the plugin's call to the boiler
-// and the power.
+// day the fill with the start limit as it was then, each zone's state and the plugin's call to the
+// boiler.
 //
 // Rules of the model (the plugin's `core/history.py` is the other side of them):
 // - A point holds until the next one; the last holds until the answer's end. Before the first point
@@ -16,7 +16,7 @@
 import type { ReactiveController } from "lit";
 import { IncompleteAnswer } from "./answer";
 import { codeOf, NOT_RUNNING_CODES, type PollHost } from "./poll";
-import { formatted, localeOf, type Translate } from "./shared";
+import { formatted, localeOf, shareText, type Translate } from "./shared";
 
 /** The plugin's websocket command (`history.py`, `COMMAND`). */
 export const HISTORY_COMMAND = "vtherm_zone_boiler_demand/history";
@@ -29,8 +29,8 @@ export const HISTORY_TIMEOUT_MS = 60_000;
 // -------------------------------------------------------------------------------------- the answer
 
 /** A zone's state as the record says it. */
-export type Mark = "none" | "half" | "half_uncounted" | "full" | "full_uncounted" | "unknown";
-const MARKS: readonly string[] = ["none", "half", "half_uncounted", "full", "full_uncounted", "unknown"];
+export type Mark = "none" | "full" | "full_uncounted" | "unknown";
+const MARKS: readonly string[] = ["none", "full", "full_uncounted", "unknown"];
 
 /** Who decided whether the boiler heats; a code this page does not know is `unknown`. */
 export type Decider = "plugin" | "vt" | "unknown";
@@ -44,22 +44,14 @@ export interface HistoryZone {
 export interface HistoryPoint {
   /** UTC seconds. */
   at: number;
-  /** The sum of the votes; `null`: not known. */
+  /** The fill, in per cent of what starts the boiler; `null`: not known. */
   votes: number | null;
   /** What Versatile Thermostat gets; `null`: no answer. */
   call: boolean | null;
   callOn: number | null;
-  callOff: number | null;
   decidedBy: Decider;
   /** The zones that changed since the point before (the first names every zone). */
   changes: { zone: number; mark: Mark }[];
-}
-
-export interface HistoryPower {
-  onW: number | null;
-  offW: number | null;
-  /** Only the changes; `watts` `null`: not known. */
-  points: { at: number; watts: number | null }[];
 }
 
 export interface HistoryView {
@@ -67,8 +59,6 @@ export interface HistoryView {
   to: number;
   zones: HistoryZone[];
   points: HistoryPoint[];
-  /** `null`: the power criterion is off. */
-  power: HistoryPower | null;
   /** Times nobody watched: (from, to), oldest first. */
   gaps: [number, number][];
 }
@@ -82,7 +72,7 @@ function figure(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-/** A finite number ≥ 0, else `null`: a negative amount of votes or watts is not known either. */
+/** A finite number ≥ 0, else `null`: a negative fill is not known either. */
 function amount(value: unknown): number | null {
   const number = figure(value);
   return number === null || number < 0 ? null : number;
@@ -128,27 +118,13 @@ function pointOf(value: unknown, zones: number): HistoryPoint {
     votes: amount(value[1]),
     call: typeof value[2] === "boolean" ? value[2] : null,
     callOn: amount(value[3]),
-    callOff: amount(value[4]),
     decidedBy: deciderOf(value[5]),
     changes,
   };
 }
 
-function powerOf(value: unknown): HistoryPower | null {
-  if (value === null) return null;
-  if (!isRecord(value) || !Array.isArray(value.points)) throw new IncompleteAnswer("power");
-  return {
-    onW: amount(value.on_w),
-    offW: amount(value.off_w),
-    points: value.points.map((row): HistoryPower["points"][number] => {
-      if (!Array.isArray(row) || row.length < 2) throw new IncompleteAnswer("power");
-      return { at: timeOf(row[0], "power"), watts: amount(row[1]) };
-    }),
-  };
-}
-
 /** The answer as a `HistoryView`. Throws `IncompleteAnswer` unless it is an object with the finite
- * times `from` < `to`, the lists `zones`, `points` and `gaps`, `power` (an object or `null`), every
+ * times `from` < `to`, the lists `zones`, `points` and `gaps`, every
  * point a row of at least seven with a finite time and its zone changes placeable, in time order.
  * A figure that is not finite or is negative becomes `null` ("not known"); a state or a decider
  * this page does not know becomes `unknown`. */
@@ -171,8 +147,7 @@ export function historyOf(answer: unknown): HistoryView {
     const end = timeOf(row[1], "gaps");
     if (start < end) gaps.push([start, end]);
   }
-  if (!("power" in answer)) throw new IncompleteAnswer("power");
-  return { from, to, zones, points, power: powerOf(answer.power), gaps };
+  return { from, to, zones, points, gaps };
 }
 
 // ---------------------------------------------------------------------------------- how it is asked
@@ -327,7 +302,7 @@ export type ZoneKind = Mark | "nodata";
  * plugin decided; `nodata`. */
 export type CallKind = "heat" | "idle" | "vt" | "nodata";
 
-/** A stretch of the votes chart: the votes, the limits and who decided, as they were then. */
+/** A stretch of the upper chart: the fill, the start limit and who decided, as they were then. */
 export interface VotesSpan {
   from: number;
   to: number;
@@ -335,15 +310,7 @@ export interface VotesSpan {
   gap: boolean;
   votes: number | null;
   callOn: number | null;
-  callOff: number | null;
   decidedBy: Decider;
-}
-
-export interface PowerSpan {
-  from: number;
-  to: number;
-  /** `null`: not known. */
-  watts: number | null;
 }
 
 export interface ZoneRowModel {
@@ -360,8 +327,6 @@ export interface HistoryModel {
   votes: VotesSpan[];
   zones: ZoneRowModel[];
   call: Span<CallKind>[];
-  /** `null`: the power criterion is off. */
-  power: { onW: number | null; offW: number | null; spans: PowerSpan[] } | null;
 }
 
 /** The gaps clipped to the window, in order, overlapping or touching ones made one. */
@@ -451,29 +416,12 @@ export function modelOf(view: HistoryView): HistoryModel {
       gap: point === undefined,
       votes: point?.votes ?? null,
       callOn: point?.callOn ?? null,
-      callOff: point?.callOff ?? null,
       decidedBy: point?.decidedBy ?? "unknown",
     });
     call.push({ from: moment.from, to: moment.to, kind: point === undefined ? "nodata" : callKindOf(point) });
     rows.forEach((row, zone) => {
       row.push({ from: moment.from, to: moment.to, kind: marks?.[zone] ?? "nodata" });
     });
-  }
-  let power: HistoryModel["power"] = null;
-  if (view.power !== null) {
-    const changes = view.power.points;
-    let at = -1;
-    const spans: PowerSpan[] = [];
-    for (const moment of moments) {
-      while (at + 1 < changes.length && (changes[at + 1]?.at ?? Infinity) <= moment.from) at += 1;
-      const known = moment.index !== null && at >= 0;
-      spans.push({ from: moment.from, to: moment.to, watts: known ? (changes[at]?.watts ?? null) : null });
-    }
-    power = {
-      onW: view.power.onW,
-      offW: view.power.offW,
-      spans: joined(spans, (a, b) => a.watts === b.watts),
-    };
   }
   return {
     from: view.from,
@@ -485,7 +433,6 @@ export function modelOf(view: HistoryView): HistoryModel {
         a.gap === b.gap &&
         a.votes === b.votes &&
         a.callOn === b.callOn &&
-        a.callOff === b.callOff &&
         a.decidedBy === b.decidedBy,
     ),
     zones: view.zones.map((zone, index) => ({
@@ -494,7 +441,6 @@ export function modelOf(view: HistoryView): HistoryModel {
       spans: joined(rows[index] ?? [], (a, b) => a.kind === b.kind),
     })),
     call: joined(call, (a, b) => a.kind === b.kind),
-    power,
   };
 }
 
@@ -504,7 +450,7 @@ export const FIRST_RANGE = 6;
 /** The chart is never narrower than this, however young the record is. */
 const LEAST_WINDOW_S = 900;
 
-/** Where the record begins to know something: the first stretch with votes, a decider, a zone's state or a
+/** Where the record begins to know something: the first stretch with a fill, a decider, a zone's state or a
  * call; the window's start where nothing is known at all. */
 export function knownFrom(model: HistoryModel): number {
   const starts = [
@@ -531,7 +477,6 @@ export function windowOf(model: HistoryModel, hours: number): HistoryModel {
     votes: clipped(model.votes, from),
     zones: model.zones.map((zone) => ({ ...zone, spans: clipped(zone.spans, from) })),
     call: clipped(model.call, from),
-    power: model.power === null ? null : { ...model.power, spans: clipped(model.power.spans, from) },
   };
 }
 
@@ -551,10 +496,8 @@ export function spanAt<T extends { from: number; to: number }>(spans: readonly T
 /** Which kind wins where one pixel holds several, for a bar drawn small: what asks for heat before
  * what is not known, that before what asks for nothing. */
 const ZONE_PRIORITY: Readonly<Record<ZoneKind, number>> = {
-  full: 7,
-  full_uncounted: 6,
-  half: 5,
-  half_uncounted: 4,
+  full: 5,
+  full_uncounted: 4,
   unknown: 3,
   nodata: 2,
   none: 1,
@@ -601,31 +544,10 @@ export const reducedCall = (spans: readonly Span<CallKind>[], from: number, to: 
 
 // ----------------------------------------------------------------------------------------- the scales
 
-/** The top of the votes chart and the lines across it: whole votes, at least two. */
-export function votesScale(spans: readonly VotesSpan[]): { max: number; ticks: number[] } {
-  let top = 0;
-  for (const span of spans) {
-    for (const value of [span.votes, span.callOn, span.callOff]) if (value !== null && value > top) top = value;
-  }
-  const max = Math.max(2, Math.ceil(top));
-  const step = max <= 4 ? 1 : max <= 10 ? 2 : Math.ceil(max / 5);
-  const ticks: number[] = [];
-  for (let value = 0; value <= max; value += step) ticks.push(value);
-  return { max, ticks };
-}
-
-/** The top of the power chart: 1, 2 or 5 times a power of ten, and the lines across it. */
-export function powerScale(
-  spans: readonly PowerSpan[],
-  onW: number | null,
-  offW: number | null,
-): { max: number; ticks: number[] } {
-  let top = Math.max(onW ?? 0, offW ?? 0);
-  for (const span of spans) if (span.watts !== null && span.watts > top) top = span.watts;
-  if (top <= 0) return { max: 1, ticks: [0, 1] };
-  const base = 10 ** Math.floor(Math.log10(top));
-  const max = [1, 2, 5, 10].map((one) => one * base).find((one) => one >= top) ?? 10 * base;
-  return { max, ticks: [0, max / 2, max] };
+/** The top of the upper chart and the lines across it, in per cent: 100 starts the boiler, and a
+ * higher fill is drawn at the top. */
+export function votesScale(): { max: number; ticks: number[] } {
+  return { max: 200, ticks: [0, 100, 200] };
 }
 
 // ------------------------------------------------------------------------------------- times in words
@@ -726,8 +648,8 @@ export function summaryOf<K extends string>(
 
 /** A line of the words of a moment: what it is about stands apart from the sentence. */
 export interface ReadoutLine {
-  /** A zone's name, as it is, to be drawn as text, or "Votes", "Boiler call", "Power"; `null` for a line
-   * that goes with the one before it. */
+  /** A zone's name, as it is, to be drawn as text, or "How near a start", "Boiler call"; `null` for a
+   * line that goes with the one before it. */
   label: string | null;
   text: string;
 }
@@ -738,7 +660,7 @@ export interface Readout {
   lines: ReadoutLine[];
 }
 
-const ZONE_KINDS: readonly ZoneKind[] = ["none", "half", "half_uncounted", "full", "full_uncounted", "unknown", "nodata"];
+const ZONE_KINDS: readonly ZoneKind[] = ["none", "full", "full_uncounted", "unknown", "nodata"];
 
 export function zoneWords(kind: ZoneKind, t: Translate): string {
   return t(`dashboard.chart.state.${ZONE_KINDS.includes(kind) ? kind : "unknown"}`);
@@ -754,8 +676,8 @@ function range(from: number, to: number, reference: number, language: string): s
   return `${dayClockText(from, reference, language)}–${clockText(to, language)}`;
 }
 
-/** The moment `time` of the chart in words: the votes with their limits, who decided, every zone, the
- * call, and the power; each with the stretch it holds for. Times are in the browser's zone. */
+/** The moment `time` of the chart in words: the fill with the start limit, who decided, every zone and
+ * the call; each with the stretch it holds for. Times are in the browser's zone. */
 export function readoutAt(model: HistoryModel, time: number, t: Translate, language: string): Readout {
   // A moment that is not a number reads as the newest one.
   const at = Number.isFinite(time) ? Math.min(Math.max(time, model.from), model.to) : model.to;
@@ -771,9 +693,8 @@ export function readoutAt(model: HistoryModel, time: number, t: Translate, langu
       lines.push({
         label: votesLabel,
         text: t("dashboard.chart.readout.votes", {
-          votes: formatted(votes.votes, language, 2),
-          on: votes.callOn === null ? "—" : formatted(votes.callOn, language, 2),
-          off: votes.callOff === null ? "—" : formatted(votes.callOff, language, 2),
+          votes: shareText(votes.votes, language),
+          on: shareText(votes.callOn, language),
           range: stretch,
         }),
       });
@@ -800,19 +721,6 @@ export function readoutAt(model: HistoryModel, time: number, t: Translate, langu
         range: range(call.from, call.to, reference, language),
       }),
     });
-  }
-  if (model.power !== null) {
-    const span = spanAt(model.power.spans, at);
-    if (span !== undefined) {
-      const stretch = range(span.from, span.to, reference, language);
-      lines.push({
-        label: t("dashboard.chart.readout.power_label"),
-        text:
-          span.watts === null
-            ? t("dashboard.chart.readout.unknown", { range: stretch })
-            : t("dashboard.chart.readout.power", { power: formatted(span.watts, language, 0), range: stretch }),
-      });
-    }
   }
   return { time: dayClockText(at, reference, language), lines };
 }
