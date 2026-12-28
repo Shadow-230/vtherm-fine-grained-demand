@@ -3058,6 +3058,8 @@ async def test_way_missing_counts_a_zone_that_is_off_and_waits_without_vt(
     [
         (1000.0, False),
         (20.0, False),
+        (1e7, False),
+        (12e6, True),
         (19.9, True),
         (0.0, True),
         (-5.0, True),
@@ -3102,6 +3104,7 @@ async def test_power_missing_needs_two_zones_and_does_not_wait_for_vt(
         ({"device_power": 1000}, False),
         ({"device_power": 1.5, UNIT_KEY: "kW"}, False),
         ({"device_power": 20}, False),
+        ({"device_power": 12000, UNIT_KEY: "kW"}, True),
         ({"device_power": 19.9}, True),
         ({"device_power": 1}, True),
         ({"device_power": 1, UNIT_KEY: "kW"}, True),

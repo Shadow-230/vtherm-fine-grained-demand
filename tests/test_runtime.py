@@ -4745,17 +4745,20 @@ async def test_a_call_begun_before_vt_has_asked_has_not_run(home: Home) -> None:
     assert True not in home.boiler.commands
 
 
-@pytest.mark.parametrize(
-    ("dropped", "blocked_s"),
-    [(False, OPENING_S), (True, OPENING_S + START_PROOF_S)],
-    ids=["vt-asks-at-the-delays-end", "the-start-dropped-unsaid"],
-)
-async def test_a_boiler_taken_out_of_vt_leaves_the_answer_to_the_rule(
-    home: Home, dropped: bool, blocked_s: float
-) -> None:
-    """VT last asked in its delay and got "heat"; without a boiler it takes no "no heat" any more,
-    so a new "heat" does not wait for one. But the start outlives VT's own reload, and the valve
-    has been shut since: "heat" is shown again only once that start can no longer go out."""
+def take_the_boiler_out(home: Home, *, dropped: bool = False) -> None:
+    """VT's central boiler loses its commands; ``dropped``: VT also drops, without a word, a start
+    that waited, as after a thermostat changed while its central configuration was unloaded."""
+    if dropped:
+        home.boiler.reload_central()
+        home.boiler.decide()
+        home.boiler.loaded = True
+        assert home.boiler.pending_start is False
+    home.boiler.has_activate = home.boiler.has_deactivate = False
+
+
+async def shut_and_opened_without_a_boiler(home: Home, *, dropped: bool) -> ZbdRuntime:
+    """VT was last told "heat" and lost its central boiler in the delay; the valve has been shut
+    since and is open again."""
     home.vt()
     home.valve_time(OPENING_S)
     home.add_zone("z1")
@@ -4764,82 +4767,51 @@ async def test_a_boiler_taken_out_of_vt_leaves_the_answer_to_the_rule(
     await home.advance(60)
     assert asks_of(home)[-1].answer is True
     assert home.boiler.pending_start is True
-    home.boiler.has_activate = home.boiler.has_deactivate = False
+    take_the_boiler_out(home, dropped=dropped)
     await switch(home, "z1", False)
     assert runtime.command is False
     assert runtime.control.state is runtime_module.ControlState.NOT_CONFIGURED
     assert asks_of(home)[-1].answer is True  # still VT's last question
-    if dropped:  # a thermostat changed while VT had its central configuration unloaded
-        home.boiler.reload_central()
-        home.boiler.decide()
-        home.boiler.loaded = True
-        assert home.boiler.pending_start is False
     await home.advance(30)
     await switch(home, "z1", True)
     assert runtime.command is False
-    await home.advance(blocked_s - 60 - 1)  # the start was decided 60 s ago
+    return runtime
+
+
+async def test_without_a_boiler_a_heat_is_held_until_vt_asks_at_its_delays_end(home: Home) -> None:
+    """The start VT still holds asks once more when its delay is over: "no heat" ends it, and only
+    then is a new "heat" given."""
+    runtime = await shut_and_opened_without_a_boiler(home, dropped=False)
+    before = len(asks_of(home))
+    await home.advance(OPENING_S - 60 - 1)  # the start was decided 60 s ago
+    assert len(asks_of(home)) == before
     assert runtime.command is False
     await home.advance(1 + 30)
+    assert asks_of(home)[before].answer is False
     assert runtime.command is True
-    assert snap(runtime).boiler_on is None
     assert True not in home.boiler.commands
 
 
-def take_the_boiler_out(home: Home) -> None:
-    """VT's central boiler loses its commands, and VT drops a start that waited without a word."""
-    home.boiler.reload_central()
-    home.boiler.decide()
-    home.boiler.loaded = True
-    assert home.boiler.pending_start is False
-    home.boiler.has_activate = home.boiler.has_deactivate = False
-
-
-@pytest.mark.parametrize(
-    ("delay", "held_s"),
-    [
-        (60, 60),
-        (180, 180),
-        (600, 600),
-        (601, 600),
-        (-1, 600),
-        ("x", 600),
-        (math.nan, 600),
-        (None, 600),
-        (ABSENT, 600),
-    ],
-    ids=repr,
-)
-async def test_without_a_boiler_a_heat_is_held_while_vt_may_still_start_the_last_one(
-    home: Home, delay: Any, held_s: float
-) -> None:
-    """From VT's last question on: its delay, the longest where that is not known, and the proof."""
-    home.vt()
-    home.valve_time(held_s)
-    zone = home.add_zone("z1")
-    zone.entry_infos = {k: v for k, v in zone.entry_infos.items() if k != DELAY_KEY}
-    if delay is not ABSENT:
-        home.infos(**{DELAY_KEY: delay})
-    home.link("z1")
-    runtime = await home.start()
+async def test_without_a_boiler_a_heat_is_held_for_as_long_as_vt_asks_nothing(home: Home) -> None:
+    """VT may hold the start for as long as it likes: "heat" comes only after it has a boiler again,
+    has asked and got "no heat"."""
+    runtime = await shut_and_opened_without_a_boiler(home, dropped=True)
+    before = len(asks_of(home))
+    for _minute in range(60):
+        await home.advance(60)
+        assert runtime.command is False
+        assert snap(runtime).decision.reason is HouseReason.NOT_OPEN
+        assert snap(runtime).boiler_on is None
+    assert len(asks_of(home)) == before
+    home.boiler.has_activate = home.boiler.has_deactivate = True
     await home.advance(60)
-    last = asks_of(home)[-1]
-    asked = runtime.control.asked
-    assert asked is not None
-    assert (last.answer, asked.answer) == (True, True)
-    take_the_boiler_out(home)
-    await switch(home, "z1", False)
-    await home.advance(30)
-    await switch(home, "z1", True)
-    assert runtime.control.state is runtime_module.ControlState.NOT_CONFIGURED
-    await home.advance(asked.at + held_s + START_PROOF_S - home.clock() - 1)
-    assert runtime.command is False
-    await home.advance(1 + 30)
+    assert asks_of(home)[before].answer is False
+    assert asks_of(home)[-1].answer is True
     assert runtime.command is True
+    assert True not in home.boiler.commands
 
 
-async def test_without_a_boiler_from_the_start_a_heat_is_held_from_the_start_on(
-    home: Home,
-) -> None:
+async def test_without_a_boiler_from_the_start_a_heat_is_held_too(home: Home) -> None:
     """VT has asked this plugin nothing, and may hold a start from before it."""
     home.vt()
     home.valve_time(OPENING_S)
@@ -4847,11 +4819,13 @@ async def test_without_a_boiler_from_the_start_a_heat_is_held_from_the_start_on(
     home.add_zone("z1")
     home.link("z1")
     runtime = await home.start()
-    await home.advance(OPENING_S + START_PROOF_S - 1)
+    await home.advance(3600)
     assert runtime.control.state is runtime_module.ControlState.NOT_CONFIGURED
     assert runtime.control.asked is None
     assert runtime.command is False
-    await home.advance(1 + 30)
+    home.boiler.has_activate = home.boiler.has_deactivate = True
+    await home.advance(60)
+    assert asks_of(home)[0].answer is False
     assert runtime.command is True
 
 

@@ -35,9 +35,9 @@ PUMP_STOP_MIN_S: Final = 60.0
 PUMP_UNREADABLE_S: Final = 120.0
 """A pump that cannot be read for this long leaves it to the minutes. (Own.)"""
 START_PROOF_S: Final = 60.0
-"""How long after an assumed start "still off" refutes it. (Own.) Draft."""
+"""How long after an assumed start "still off" refutes it. (Own.)"""
 SAME_DECISION_S: Final = 1.0
-"""A repeated question sooner than this belongs to the same decision of VT. (Own.) Draft."""
+"""A repeated question sooner than this belongs to the same decision of VT. (Own.)"""
 
 _DELAY_MAX_S: Final = 600.0
 """The longest activation delay VT's form accepts; used when the delay is unknown."""

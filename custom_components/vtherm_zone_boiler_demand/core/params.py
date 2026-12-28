@@ -265,15 +265,18 @@ def _ordered(errors: list[str], owner: _Owner) -> list[str]:
     return sorted(set(errors), key=order.index)
 
 
+def usable_power(power: object) -> float | None:
+    """A zone's power in watts; None where it counts as not given."""
+    return _within(power, LEAST_POWER_W, _MOST_POWER_W)
+
+
 def weights(powers: Mapping[str, object]) -> dict[str, float]:
     """The weight of each zone VT counts, from its power in watts: its part of the median power,
     held in ``weight_min`` to ``weight_max``; 1 for a zone without a power, which is no part of the
     median."""
     house = HouseParams()
     known = {
-        zone: watts
-        for zone, power in powers.items()
-        if (watts := _within(power, LEAST_POWER_W, _MOST_POWER_W)) is not None
+        zone: watts for zone, power in powers.items() if (watts := usable_power(power)) is not None
     }
     middle = median(known.values()) if known else 1.0
     return {

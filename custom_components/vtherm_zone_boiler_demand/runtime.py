@@ -57,7 +57,6 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .core.answer import (
     ANSWER_MAX_AGE_S,
-    DELAY_MAX_S,
     FOLLOW_MARGIN_S,
     AnswerState,
     answer_at,
@@ -65,7 +64,7 @@ from .core.answer import (
     judged,
 )
 from .core.compare import Agreement, CompareState, observe_compare
-from .core.heat import START_PROOF_S, HeatState
+from .core.heat import HeatState
 from .core.heat import asked as after_question
 from .core.house import Decision, HouseInput, HouseState, Outcome, ZoneCall, decide
 from .core.never import NeverCall, NeverState, never_reasons, observe_never
@@ -447,8 +446,6 @@ class ZbdRuntime:
         self._clock: Callable[[], float] = clock if clock is not None else hass.loop.time
         """The runtime's clock, seconds: monotonic. The zones, the house and the answer are judged
         on it."""
-        self._began = self._now()
-        """When this runtime began: VT may still hold a start from before it."""
         self._answered = AnswerState()
         self._blind = False
         self._ask_listeners: list[Callable[[VtAsk], None]] = []
@@ -604,25 +601,17 @@ class ZbdRuntime:
         return self._boiler.boiler
 
     def _off_taken(self) -> bool:
-        """Whether a "heat" now begins VT's delay anew: VT's last decision was "no heat", or VT
-        will not ask and can hold no start any more."""
+        """Whether a "heat" now begins VT's delay anew: VT's last decision was "no heat", or this VT
+        does not ask this plugin at all."""
         control, asked = self.control.state, self._decider.asked
         if asked is not None:
             decided = asked.answer if asked.answer is not None else asked.thresholds
             if decided is False:
                 return True
-        if control not in NOT_ASKING:
-            return False
-        # A start that waits for VT's delay outlives VT's own reload and this plugin's, also one
-        # begun again after a command that failed: none is left once a whole delay is over.
-        if asked is None and control is not ControlState.NOT_CONFIGURED:
-            return True
-        since, now = asked.at if asked is not None else self._began, self._now()
-        if since is None or now is None:
-            return False
-        # Only a delay that was read counts: one that is missing or unusable is the longest here.
-        read_s = self._snapshot.central.boiler.delay_s if self._snapshot is not None else None
-        return now >= since + (read_s if read_s is not None else DELAY_MAX_S) + START_PROOF_S
+        # recheck: VT 13.1.0 (a start it holds outlives its own reload and this plugin's, and waits
+        # for the boiler's entity as long as that is away: only a "no heat" ends it, which VT cannot
+        # be told while it has no central boiler)
+        return control in (ControlState.UNSUPPORTED, ControlState.TAKEN)
 
     def _unjudged(self, answered: AnswerState) -> AnswerState:
         """The answer after an evaluation that could judge nothing: a "heat" stands only while VT

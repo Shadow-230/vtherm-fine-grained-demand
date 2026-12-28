@@ -549,6 +549,8 @@ async def test_the_list_without_zones_says_why_and_leads_back(
         (19.9, "W", True),
         (20, "W", False),
         (1.5, "kW", False),
+        (10_000, "kW", False),
+        (12_000, "kW", True),
     ],
 )
 async def test_the_zones_without_a_power_are_named(

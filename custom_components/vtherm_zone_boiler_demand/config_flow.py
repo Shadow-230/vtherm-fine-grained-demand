@@ -59,11 +59,11 @@ from homeassistant.helpers.translation import async_get_translations
 
 from .const import DOMAIN
 from .core.params import (
-    LEAST_POWER_W,
     PUMP_DOMAINS,
     HouseParams,
     Way,
     own_limit,
+    usable_power,
     weights,
     written,
 )
@@ -535,7 +535,7 @@ def _auto_note(
         if limit > value + _MET:
             own = limit_text(settings.way, limit, degrees, language)
             lines.append(option_text(selector, _AUTO_NOTE, "in_force").replace("{own}", own))
-    if zone.power_w is None or zone.power_w < LEAST_POWER_W:
+    if usable_power(zone.power_w) is None:
         lines.append(option_text(selector, _AUTO_NOTE, "no_power"))
     else:
         share = number_text(round(weight * 100.0, 1), "%", language)
@@ -570,11 +570,7 @@ def page_notes(
     if offer.note is not None:
         notes["note"] = option_text(selector, _ZONES_NOTE, offer.note.value)
     if len(offer.zones) > 1:
-        without = [
-            zone.title
-            for zone in offer.zones
-            if zone.power_w is None or zone.power_w < LEAST_POWER_W
-        ]
+        without = [zone.title for zone in offer.zones if usable_power(zone.power_w) is None]
         text = option_text(selector, "power_note", "no_power" if without else "powers_given")
         notes["power_note"] = text.replace("{zones}", ", ".join(without))
     zone = offer.zone(unique_id)

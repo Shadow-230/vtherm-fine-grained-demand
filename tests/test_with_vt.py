@@ -785,6 +785,42 @@ async def test_a_start_older_than_the_plugin_never_meets_a_valve_that_has_shut_s
     assert second.command is True
 
 
+async def test_a_start_that_waits_for_the_boiler_never_meets_a_valve_that_has_just_opened(
+    world: World,
+) -> None:
+    """VT's delay ends while the boiler's switch is unavailable: VT keeps the start until it is
+    back, over the reload of its central configuration too. The relay goes off meanwhile and on
+    again minutes later: the boiler starts one whole delay after that, not with the reload."""
+    await delayed_house(world, 60)
+    runtime = await world.plugin()
+    await world.advance(60)
+    recorder, since = Recorder(world), world.clock()
+    await world.heat(ZONE_A, 30.0)
+    await world.until(since + 30)
+    assert runtime.command is True
+    world.hass.states.async_set(BOILER, "unavailable")
+    central = world.entries[CENTRAL].entry_id
+    await world.until(since + 70)
+    assert await world.hass.config_entries.async_unload(central)
+    await world.until(since + 75)
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="off")
+    await world.until(since + 200)
+    world.hass.states.async_set(BOILER, "off")
+    await world.until(since + 300)
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="heat")
+    await world.until(since + 305)
+    assert runtime.control.state is runtime_module.ControlState.NOT_CONFIGURED
+    assert runtime.command is False
+    assert await world.hass.config_entries.async_setup(central)
+    await world.until(since + 460)
+    trace = recorder.stop()
+    again = switched(trace, "input_boolean.test_zone_a_switch")[2][0]
+    assert again == pytest.approx(300, abs=1)
+    [(started, _)] = [item for item in boiler_states(trace) if item[1] == "on"]
+    assert 60 <= started - again <= 60 + 60
+    assert runtime.command is True
+
+
 async def test_a_call_that_ends_within_vts_delay_never_starts_the_boiler(world: World) -> None:
     """The plugin's "no heat" while VT's delay runs ends the start, though the relay is still on and
     VT's threshold is met."""

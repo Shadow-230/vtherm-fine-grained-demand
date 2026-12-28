@@ -38,7 +38,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN, VT_REQUIRED
 from .core.never import NeverCall
-from .core.params import LEAST_POWER_W, NO_SAFETY_DELAY_S, Way
+from .core.params import NO_SAFETY_DELAY_S, Way, usable_power
 from .core.persist import Hold, HoldState, step_hold
 from .core.reading import Problem
 from .core.zone import SHORTFALL_TOLERANCE_K
@@ -423,11 +423,7 @@ def _power_missing(snapshot: Snapshot | None) -> Condition:
     names: list[str] = []
     value: bool | None = None
     if snapshot is not None:
-        names = [
-            _name(view)
-            for view in snapshot.zones
-            if view.power_w is None or not view.power_w >= LEAST_POWER_W
-        ]
+        names = [_name(view) for view in snapshot.zones if usable_power(view.power_w) is None]
         value = len(snapshot.zones) > 1 and bool(names)
     return _listed(IssueKey.POWER_MISSING, names, value, VT_HOLD)
 
