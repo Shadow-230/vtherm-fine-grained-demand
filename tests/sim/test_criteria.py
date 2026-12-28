@@ -44,7 +44,7 @@ def zone(name: str = HEALTHY, **given: Any) -> ZoneMetrics:
     return ZoneMetrics(**fields)
 
 
-def run(variant: str = "zbd_partial", **given: Any) -> RunMetrics:
+def run(variant: str = "zbd", **given: Any) -> RunMetrics:
     """A run in which nothing went wrong: the healthy zone fine, the broken one flagged."""
     fields: dict[str, Any] = {
         "house": "test",
@@ -69,7 +69,6 @@ def run(variant: str = "zbd_partial", **given: Any) -> RunMetrics:
         "burn_median_s": 600.0,
         "burn_min_s": 300.0,
         "warm_heat_kwh": 0.0,
-        "group_only_s": 0.0,
         "defer_s": {},
         "flags": {BROKEN: (("never_open", 7200.0),)},
     }
@@ -600,7 +599,7 @@ def test_the_warmth_is_summed_over_the_healthy_zones_only(house_factory: HouseMa
         )
         return run(variant, zones=zones, **given)
 
-    zbd = made("zbd_partial", 500.0, 500.0, 0.0, gas_kwh=100.0)  # a sum of 1000 s
+    zbd = made("zbd", 500.0, 500.0, 0.0, gas_kwh=100.0)  # a sum of 1000 s
     # 1100 s over the healthy zones (the broken zone's 200000 s is nobody's comfort): within
     # 1000 × 1.05 + 60 = 1110 s, as warm, and with half the gas
     as_warm = made("vt_count", 600.0, 500.0, 200000.0, gas_kwh=50.0)
