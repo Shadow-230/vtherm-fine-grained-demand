@@ -1,9 +1,9 @@
-"""The answer's law (plan G §4.3 to §4.5, §5, §7.1): ``core/answer.py``, pure, nothing raises.
+"""The answer's law: ``core/answer.py``, pure, nothing raises.
 
 Three functions and one state. ``judged`` records an evaluation that could judge, ``answer_at``
 says what the plugin may answer VT now (heat, no heat, or None: "the thresholds decide"), and
 ``ask_again`` says whether the plugin should ask VT once more because VT has not followed its
-command. The tests are written from the plan's contract, not from the code.
+command. The tests are written from the rule, not from the code.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from custom_components.vtherm_zone_boiler_demand.core.answer import (
 T0 = 10_000.0
 
 # What is not a usable clock reading or interval: wrong type, NaN and infinity. (A bool is left out:
-# the plan does not say how it is read.)
+# nothing says how it is read.)
 UNUSABLE: list[object] = [None, "x", "100", [], {}, math.nan, math.inf, -math.inf, 10**400]
 
 
@@ -432,8 +432,8 @@ def test_a_command_that_is_followed_never_asks_again() -> None:
 def test_a_boiler_state_that_is_not_the_command_object_counts_as_different(
     boiler_on: object,
 ) -> None:
-    """None is the plan's own case (VT's state not known): different, so ask again. The others are
-    mixed-up input; "is not that object" is the plan's rule."""
+    """None is VT's state not known: different, so ask again. The others are mixed-up input: what
+    is not the very boolean of the command is different too."""
     assert asks(False, boiler_on, FOLLOW_MARGIN_S) is True
     assert asks(True, boiler_on, FOLLOW_MARGIN_S + DELAY_MAX_S) is True
     assert asks(False, boiler_on, FOLLOW_MARGIN_S - 1.0) is False

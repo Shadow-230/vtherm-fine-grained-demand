@@ -2,9 +2,9 @@
 of its run time since the last reset, for an hour, once it has run over 40 hours, is flagged for
 the installer. The run time resets by itself above 400 hours.
 
-The asking is G36's **reset request** on the zone's demand: on at a demand of 0.95 or more, held
-until the demand is under 0.85. The zone asks while it runs and the request is on; a blocked zone,
-or one whose thermometer is silent, does not run, does not ask, and keeps its latch.
+The asking is the guideline's **reset request** on the zone's demand: on at a demand of 0.95 or
+more, held until the demand is under 0.85. The zone asks while it runs and the request is on; a
+blocked zone, or one whose thermometer is silent, does not run, does not ask, and keeps its latch.
 
 Written from the rule, not from the code. One observation a
 minute unless a case says otherwise; every time and total is a whole number of seconds, so the sums
@@ -166,8 +166,8 @@ def test_asking_exactly_70_percent_is_never_over_70_percent_for_an_hour() -> Non
 
 
 def test_a_cold_morning_is_not_a_rogue_zone() -> None:
-    """3 h asking, then 40 h warm: the old last-hour rule would have flagged the morning; the
-    cumulative share is under 7 % once the zone has run over 40 hours."""
+    """3 h asking, then 40 h warm: the share is of the whole run time, so it is under 7 % once the
+    zone has run over 40 hours."""
     states = trace([1.0] * 180 + [0.0] * 2401)
     assert states[-1].run_s > HOURS_40
     assert cumulative(states[-1]) == pytest.approx(180 / 2580)
@@ -382,7 +382,7 @@ def test_a_zone_that_holds_its_valve_wide_open_all_the_time_is_flagged() -> None
 
 
 def test_a_zone_that_keeps_between_the_ends_after_one_peak_stays_flagged() -> None:
-    """The hold is the point of the band: 0.86–0.94 after a 0.95 is still asking (G36's 85 %)."""
+    """The hold is the point of the band: 0.86–0.94 after a 0.95 is still asking (down to 85 %)."""
     demands = [0.95] + [0.86 + 0.08 * (m % 2) for m in range(2401)]
     states = trace(demands)
     assert states[-1].latched is True
