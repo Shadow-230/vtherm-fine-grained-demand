@@ -17,7 +17,6 @@ from typing import Any
 
 import pytest
 
-from custom_components.vtherm_zone_boiler_demand.core import zone as zone_module
 from custom_components.vtherm_zone_boiler_demand.core.params import ZoneParams
 from custom_components.vtherm_zone_boiler_demand.core.reading import wanted_of
 from custom_components.vtherm_zone_boiler_demand.core.zone import (
@@ -871,10 +870,6 @@ def opened(
     return [result.open for result in run(steps, params)]
 
 
-def test_the_gap_limit_is_a_module_constant_of_two_minutes() -> None:
-    assert zone_module.OPENING_GAP_S == 120.0
-
-
 @pytest.mark.parametrize(
     ("gap_s", "kept"),
     [
@@ -1003,20 +998,11 @@ def test_an_unread_zone_that_reports_its_emitter_closed_ends_the_run_at_once() -
     assert [r.open for r in results[3:]] == [False, False, True]
 
 
-@pytest.mark.parametrize(
-    ("persist_s", "limit_s"),
-    [(0.0, 0.0), (60.0, 60.0), (100.0, 100.0), (120.0, 120.0), (300.0, 120.0), (1800.0, 120.0)],
-    ids=["persist_0", "persist_60", "persist_100", "persist_120", "persist_300", "persist_1800"],
-)
-def test_the_gap_limit_is_the_smaller_of_persist_s_and_two_minutes(
-    persist_s: float, limit_s: float
-) -> None:
+@pytest.mark.parametrize("persist_s", [60.0, 120.0, 300.0])
+def test_the_gap_limit_is_persist_s(persist_s: float) -> None:
     params = replace(SLOW, persist_s=persist_s)
-    for gap_s, kept in ((limit_s - 1.0, True), (limit_s, False), (limit_s + 1.0, False)):
-        if gap_s < 1.0 and kept:
-            continue  # nothing shorter than a step to keep
-        back = 250.0 + max(gap_s, 1.0)
-        steps = [(0.0, OPEN), (200.0, OPEN), (250.0, NO_VERDICT), (back, OPEN)]
+    for gap_s, kept in ((persist_s - 1.0, True), (persist_s, False), (persist_s + 1.0, False)):
+        steps = [(0.0, OPEN), (200.0, OPEN), (250.0, NO_VERDICT), (250.0 + gap_s, OPEN)]
         assert opened(steps, params)[3] is kept, (persist_s, gap_s)
 
 

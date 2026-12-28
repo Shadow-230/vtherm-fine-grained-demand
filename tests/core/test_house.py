@@ -171,7 +171,7 @@ def over(decision: Decision) -> bool:
     if state.on or heats(decision):
         return False
     assert (state.heating, state.heat_since) == (False, None)
-    assert (state.since, state.ran, dict(state.members)) == (None, False, {})
+    assert (state.ran, dict(state.members)) == (False, {})
     assert not any(share.member or share.holds for share in decision.zones.values())
     return True
 
@@ -224,7 +224,6 @@ def test_the_records_have_the_contracts_fields_and_defaults() -> None:
         "heating",
         "heat_since",
         "on",
-        "since",
         "ran",
         "members",
         "start_since",
@@ -245,7 +244,7 @@ def test_the_records_have_the_contracts_fields_and_defaults() -> None:
     assert (given.boiler_on, given.off_taken) == (None, True)
     state = HouseState()
     assert (state.heating, state.on, state.ran, dict(state.members)) == (False, False, False, {})
-    assert (state.heat_since, state.since, state.start_since) == (None, None, None)
+    assert (state.heat_since, state.start_since) == (None, None)
 
 
 def test_a_share_is_frozen() -> None:
@@ -604,6 +603,78 @@ def test_the_rest_of_a_zone_that_made_the_start_bridges_the_break(way: Way) -> N
         assert heats(home.at(900.0 + pause_s, floor=on)) is kept
 
 
+def first_heat(
+    way: Way, shares: Callable[[float], dict[str, tuple[float, str]]], stop: float
+) -> float | None:
+    """When a home that must be short for 10 min first heats, one evaluation every 10 s; ``shares``:
+    for each zone its value as a share of the home's limit, and its valve."""
+    home = Home(TEN)
+    for now in grid(stop, 10.0):
+        given = shares(now)
+        zones = {name: zone(way, part * LIMIT[way], valve) for name, (part, valve) in given.items()}
+        if heats(home.at(now, **zones)):
+            return now
+    return None
+
+
+@both_ways
+def test_only_the_rest_a_break_began_with_bridges_it(way: Way) -> None:
+    """A valve and a relay make the start together. The valve shuts from 200 to 400 s; the relay
+    rests from 250 to 600 s, or, in the twin, from 190 s on, so that the break began with it."""
+
+    def shares(rests_from: float) -> Callable[[float], dict[str, tuple[float, str]]]:
+        def at(now: float) -> dict[str, tuple[float, str]]:
+            relay = "rest" if rests_from <= now % 600.0 else "open"
+            return {
+                "hall": (0.5, "shut" if 200.0 <= now < 400.0 else "open"),
+                "floor": (0.5, relay),
+            }
+
+        return at
+
+    assert first_heat(way, shares(190.0), 1300.0) == 600.0
+    assert first_heat(way, shares(250.0), 1300.0) == 1200.0
+
+
+@both_ways
+def test_a_need_gone_in_the_on_phase_is_not_bridged_by_the_pause_after_it(way: Way) -> None:
+    def at(now: float) -> dict[str, tuple[float, str]]:
+        relay = "open" if now % 600.0 < 250.0 else "rest"
+        return {"floor": (0.9 if 200.0 <= now < 400.0 else 1.0, relay)}
+
+    assert first_heat(way, at, 1300.0) == 1200.0
+
+
+@both_ways
+@pytest.mark.parametrize(("back", "begun"), [(510.0, 600.0), (520.0, 1120.0)])
+def test_of_two_relays_only_the_rest_the_break_began_with_bridges_it(
+    way: Way, back: float, begun: float
+) -> None:
+    """The first rests from 150 s and is on again at 400 s, the second rests from 300 s: no start
+    then, and the 2 min run from 400 s."""
+
+    def at(now: float) -> dict[str, tuple[float, str]]:
+        first = "rest" if 150.0 <= now < 400.0 else "open"
+        return {"one": (0.5, first), "two": (0.5, "rest" if 300.0 <= now < back else "open")}
+
+    assert first_heat(way, at, 1300.0) == begun
+
+
+@both_ways
+def test_a_relay_that_goes_on_cycling_after_a_call_begins_the_time_anew(way: Way) -> None:
+    """At 20 % of a 5-min cycle. Its call, begun at 600 s, is over at 1500 s, as the room is warm;
+    the relay goes on, and at 9000 s the room is at its limit again: heat 10 min after that."""
+    home, last, heat = Home(TEN), False, []
+    for now in grid(9900.0, 10.0):
+        value = LIMIT[way] if now < 1500.0 or now >= 9000.0 else (-1.0 if way is A else 0.02)
+        floor = zone(way, value, "open" if now % 300.0 < 60.0 else "rest")
+        last = heats(home.at(now, last, not last, floor=floor))
+        heat += [now] if last else []
+    assert min(heat) == 600.0
+    assert max(now for now in heat if now < 9000.0) == 1250.0
+    assert min(now for now in heat if now >= 1500.0) == 9600.0
+
+
 @both_ways
 def test_another_zones_rest_bridges_nothing(way: Way) -> None:
     home = Home(TEN)
@@ -818,11 +889,10 @@ def test_two_zones_that_may_not_call_alone_at_the_edge_make_one_call(
         }
 
     home = burning(params, **pair(values[0]))
-    since = home.state.since
     for index in range(60):
         decision = home.at(240.0 + 60.0 * index, True, False, **pair(values[index % 2]))
         assert heats(decision), index
-        assert decision.state.since == since
+        assert {share.member for share in decision.zones.values()} == {"joined"}
     shut = home.at(4000.0, True, False, **pair(values[0], "shut"))
     assert not heats(shut)  # the one zone that holds the call is shut
     assert shut.state.on is True
@@ -1013,7 +1083,6 @@ def in_call(heating: bool, heat_since: float | None = HEAT_SINCE, **members: boo
         heating=heating,
         heat_since=heat_since if heating else None,
         on=True,
-        since=0.0,
         ran=True,
         members=members or {"hall": True},
     )

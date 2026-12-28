@@ -271,8 +271,10 @@ def test_the_checks_do_not_change_their_input() -> None:
         ({"a": 800.0, "b": 800, "c": 800.0}, {"a": 1.0, "b": 1.0, "c": 1.0}),
         # 20 W is a power
         ({"a": 20.0, "b": 40.0, "c": 80.0}, {"a": 0.5, "b": 1.0, "c": 2.0}),
+        # and so is 10 MW
+        ({"a": 1e7, "b": 8e6, "c": 4e6}, {"a": 1.25, "b": 1.0, "c": 0.5}),
     ],
-    ids=["none", "three", "two", "four", "held", "one", "alike", "from-20-w"],
+    ids=["none", "three", "two", "four", "held", "one", "alike", "from-20-w", "to-10-mw"],
 )
 def test_weights(powers: dict[str, Any], expected: dict[str, float]) -> None:
     assert weights(powers) == pytest.approx(expected)
@@ -280,7 +282,10 @@ def test_weights(powers: dict[str, Any], expected: dict[str, float]) -> None:
 
 @pytest.mark.parametrize(
     "power",
-    [19.9, 1, 1.0, 0, -1000.0, math.nan, math.inf, -math.inf, "1000", True, None, [], 10**400],
+    [
+        *[19.9, 1, 1.0, 0, -1000.0, 10000001.0, 1e308, math.nan, math.inf, -math.inf],
+        *["1000", True, None, [], 10**400],
+    ],
     ids=repr,
 )
 def test_a_zone_without_a_power_weighs_one_and_is_no_part_of_the_median(power: Any) -> None:
@@ -288,6 +293,7 @@ def test_a_zone_without_a_power_weighs_one_and_is_no_part_of_the_median(power: A
     assert found == pytest.approx({"a": 2.0, "odd": 1.0, "b": 1.0, "c": 0.5})
     assert weights({"odd": power}) == {"odd": 1.0}
     assert weights({"odd": power, "a": 700.0}) == {"odd": 1.0, "a": 1.0}
+    assert weights({"odd": power, "too": power}) == {"odd": 1.0, "too": 1.0}
 
 
 def test_the_weights_leave_the_powers_as_they_were() -> None:
