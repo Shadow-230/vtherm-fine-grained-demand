@@ -1,0 +1,29 @@
+{
+  "answer": "idle",
+  "reason": "nothing",
+  "control": "active",
+  "unit": "°C",
+  "zones": [
+    {
+      "id": "entry-guest", "title": "Guest room",
+      "state": "skipped", "role": "quiet", "way": "temperature", "blocked": "window_open", "problem": null,
+      "may_call": true, "member": null, "holds": false, "demand": 0.0, "shortfall": 0.5,
+      "part": 0.0, "own_limit": 0.1, "to_end": null, "temperature": 20.5, "setpoint": 21.0
+    },
+    {
+      "id": "entry-office", "title": "Office",
+      "state": "skipped", "role": "quiet", "way": "percent", "blocked": "cooling", "problem": null,
+      "may_call": true, "member": null, "holds": false, "demand": 0.0, "shortfall": -0.5,
+      "part": 0.0, "own_limit": 15.0, "to_end": null, "temperature": 21.5, "setpoint": 21.0
+    },
+    {
+      "id": "entry-cellar", "title": "Cellar",
+      "state": "skipped", "role": "quiet", "way": "temperature", "blocked": "zone_off", "problem": null,
+      "may_call": true, "member": null, "holds": false, "demand": null, "shortfall": null,
+      "part": 0.0, "own_limit": 0.1, "to_end": null, "temperature": 21.0, "setpoint": null
+    }
+  ],
+  "others": [],
+  "issues": [],
+  "house": {"fill": 0.0, "ran": false}
+}

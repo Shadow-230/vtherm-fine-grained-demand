@@ -1,0 +1,23 @@
+{
+  "answer": "heat",
+  "reason": "together",
+  "control": "active",
+  "unit": "°C",
+  "zones": [
+    {
+      "id": "entry-bedroom", "title": "Bedroom",
+      "state": "asks", "role": "adds", "way": "percent", "blocked": null, "problem": null,
+      "may_call": true, "member": "joined", "holds": true, "demand": 9.0, "shortfall": 0.2,
+      "part": 60.0, "own_limit": 15.0, "to_end": 4.0, "temperature": 20.8, "setpoint": 21.0
+    },
+    {
+      "id": "entry-living", "title": "Living room",
+      "state": "asks", "role": "adds", "way": "temperature", "blocked": null, "problem": null,
+      "may_call": true, "member": "joined", "holds": true, "demand": 10.0, "shortfall": 0.06,
+      "part": 60.0, "own_limit": 0.1, "to_end": 0.16, "temperature": 20.94, "setpoint": 21.0
+    }
+  ],
+  "others": [],
+  "issues": [],
+  "house": {"fill": 120.0, "ran": false}
+}
