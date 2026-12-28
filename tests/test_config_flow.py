@@ -1285,18 +1285,18 @@ def test_every_check_code_has_a_text_in_the_translations() -> None:
 
 def test_the_fields_of_each_section_are_brought_beside_the_others() -> None:
     answers = {
-        "cold": {"wait_on_k": 0.5, "wait_min": 10},
-        "reached": {"reached_k": 0.1},
-        "level": "advanced",
+        "temperature": {"limit_k": 0.5, "end_k": 0.1},
+        "percent": {"limit_pct": 20},
+        "way": "percent",
     }
     assert flatten_answers(answers) == {
-        "wait_on_k": 0.5,
-        "wait_min": 10,
-        "reached_k": 0.1,
-        "level": "advanced",
+        "limit_k": 0.5,
+        "end_k": 0.1,
+        "limit_pct": 20,
+        "way": "percent",
     }
     assert flatten_answers({}) == {}
-    assert flatten_answers({"call_on": 2.0}) == {"call_on": 2.0}
+    assert flatten_answers({"may_call": False}) == {"may_call": False}
 
 
 @pytest.mark.parametrize("name", ["temperature", "percent", "common"])
@@ -1308,14 +1308,14 @@ def test_every_sections_id_is_flattened(name: str) -> None:
 def test_a_section_that_is_no_mapping_is_kept_as_it_came(bad: Any) -> None:
     """Negative: a section answered with something else is no answer for its fields; it stays under
     its own key, and the checks then find no value for them."""
-    flat = flatten_answers({"cold": bad, "wait_min": 10})
-    assert "wait_on_k" not in flat
-    assert flat["wait_min"] == 10
-    assert "cold" in flat
+    flat = flatten_answers({"common": bad, "limit_k": 0.5})
+    assert "lasts_min" not in flat
+    assert flat["limit_k"] == 0.5
+    assert "common" in flat
 
 
 def test_an_entry_of_a_section_that_is_not_a_name_is_left_out() -> None:
-    assert flatten_answers({"cold": {5: 1, "wait_min": 10, None: 2}}) == {"wait_min": 10}
+    assert flatten_answers({"common": {5: 1, "lasts_min": 10, None: 2}}) == {"lasts_min": 10}
 
 
 def test_a_key_that_is_no_section_with_a_mapping_stays_as_it_came() -> None:
@@ -1323,6 +1323,6 @@ def test_a_key_that_is_no_section_with_a_mapping_stays_as_it_came() -> None:
 
 
 def test_flatten_does_not_change_its_input() -> None:
-    answers = {"cold": {"wait_min": 10}}
+    answers = {"common": {"lasts_min": 10}}
     flatten_answers(answers)
-    assert answers == {"cold": {"wait_min": 10}}
+    assert answers == {"common": {"lasts_min": 10}}
