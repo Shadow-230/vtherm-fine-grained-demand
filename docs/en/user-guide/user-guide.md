@@ -230,7 +230,9 @@ nothing (a bypass, a hand) counts for nothing. A zone that is off, has its windo
 has no say. Neither has a zone whose thermometer is silent ([4.2](#42-the-settings-of-each-zone)).
 
 **The wait.** "How long the need must last" is 0 minutes by default: the call begins at once. With
-more, there must be enough for that long, counted from the moment the valve is reported open.
+more, there must be enough for that long, counted from the moment the valve is reported open. A break
+of 2 minutes or more begins the time anew; only the pause of a relay that made the start does not (its
+pause and 2 minutes after it).
 
 **The start is taken back** as long as the boiler has not run: when the parts no longer add up to
 100 %, the call ends at once.
@@ -283,6 +285,8 @@ Each zone VT's central boiler counts has its own settings, on the page "Zones"
 
 - **A zone that may not call the boiler alone gets no heat when only it is cold, not even in frost.**
   It only helps other zones to start the boiler. Two such zones together may still start it.
+- **"Own limit" shows only once a way of calling is chosen** (on the dashboard's page, after the way is
+  saved). A value of its own opens at the automatic figure, rounded up to the field's step.
 - **The settings stay** when the zone is unticked and ticked again in VT.
 - **They do nothing while VT's thresholds decide** (an older VT, a disabled plugin).
 
@@ -350,8 +354,8 @@ open.
 Nothing is remembered: only fresh readings count, and a call begins anew. Each zone counts as soon as
 it reports fresh data, without waiting for the others. After every start of the plugin or of Home
 Assistant a burning boiler is stopped once, and there is no heat for the activation delay. Until VT
-has asked the plugin for the first time, the reason may read "the way for the water is not ready
-yet", though valves are open. The sensor "Heat unavailable" ([9.1](#91-heat-unavailable-and-smartpi))
+has asked the plugin for the first time, the reason may read "Zones need heat, but the way for the water is
+not ready yet", though valves are open. The sensor "Heat unavailable" ([9.1](#91-heat-unavailable-and-smartpi))
 counts its minutes from the start again, and may be unknown until VT asks the plugin.
 
 ### 4.5 In the VTherm Dashboard
@@ -366,7 +370,8 @@ the page "Overview" only show; the page "Settings" changes the plugin's settings
   and how long its start may take. One gauge shows what the open zones give together, against 100 %.
   Once the boiler has run, it shows instead for which zones the call goes on and how much is left for
   each. A small chart shows the last 6 hours. Below are the names of the zones that count, of those
-  that need heat but do not count, and of those that cannot be read; with every zone off, the tile
+  that need heat but do not count, of those that cannot be read and of those with "Way of calling not
+  chosen"; with every zone off, the tile
   says so. The link "More on the page “Overview”" leads to the reasons. The plugin's open repairs
   stand at its top, each a link to Repairs.
 - **The tile "Zones"** takes the place of the dashboard's "Thermostats" tile. It counts the zones that
@@ -590,7 +595,7 @@ While one of the last four lasts, the plugin leaves the zone out of the boiler c
 **The plugin**
 
 - "Some settings could not be used": stored settings that could not be used are back at their
-  defaults. Open the options; "Save and finish" stores the defaults and the repair goes.
+  defaults. The repair names them, a zone by its name. Open the options; "Save and finish" stores the defaults and the repair goes.
 
 ### 7.1 A zone that keeps asking
 
@@ -659,8 +664,8 @@ shows only what the plugin would answer. The attributes say why:
 - "Why": the reason, in words. For example "A zone has reached its own limit and calls the boiler by
   itself", "The open zones together need enough heat to start the boiler", "Zones need heat, but not
   enough of it to start the boiler", "The call goes on, but the relays of its zones are off for now:
-  no heat until one is on again", "Zones need heat, but the way for the water is not ready yet", "No
-  zone needs heat".
+  no heat until one is on again", "Zones need heat, but the way for the water is not ready yet", "No zone that can call needs
+  heat".
 
 - "Control": whether VT follows the plugin: "Versatile Thermostat asks the plugin", "Waiting for
   Versatile Thermostat to ask the plugin", "This Versatile Thermostat cannot ask the plugin",
@@ -796,8 +801,8 @@ add it and in its options. At the top the menu lists what the plugin finds in VT
 its central boiler, whether VT asks the plugin, its thresholds and the zones counted.
 
 - **When adding**, confirm "Home" and choose a way of calling for every zone on "Zones". Until then
-  the last line is "Configuration incomplete"; then it is "Create". Where VT cannot be read, you can
-  finish, and a repair asks for the ways later. In the options the last line is always "Save and
+  the last line is "Configuration incomplete"; then it is "Create". Where no zone is known, you can finish and choose the
+  ways later under "Zones"; a repair asks for them. In the options the last line is always "Save and
   finish".
 - A field appears only with the choice it belongs to.
 - Nothing is saved before you choose that last line. Closing the window discards the changes.
@@ -823,11 +828,13 @@ With several zones, the more there are, the sooner they start the boiler togethe
 two rooms short by one step of the thermometer may be enough.
 
 **The start and the end stay apart by themselves.** With an end of 0 °C a zone calls from 0.1 °C, by
-per cent from 2 points above the end. The figure in force is shown. The only value refused is an end by
-per cent that is not under the home's limit and under every limit written in for a zone.
+per cent from 2 points above the end. The figure in force is shown. By per cent a limit less than 2 points
+above the end works from 2 points above it. Refused is only a limit by per cent that is not above the
+end: the end on "Home" must be under the home's limit and every value written in for a zone, and a
+zone's value must be above the end.
 
 "How long the need must last" does not suit a thermostat without a percentage that switches itself on
-and off: each of its pauses begins the time anew.
+and off: each of its pauses of 2 minutes or more begins the time anew.
 
 ### 12.2 Zones
 

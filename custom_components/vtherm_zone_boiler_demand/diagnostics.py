@@ -149,6 +149,7 @@ async def async_get_config_entry_diagnostics(
             "answer": plain(runtime.answer),
             "answer_age_s": plain(runtime.answer_age_s),
             "blind": runtime.blind,
+            "clock": plain(runtime.now()),
             "control": {**plain(control), "state": control.state.value},
             "failed": runtime.failed,
             "stopped": runtime.stopped,

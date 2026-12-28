@@ -30,7 +30,10 @@ from custom_components.vtherm_zone_boiler_demand.config_flow import (
     TITLE,
     VtCheck,
     ZoneBoilerDemandConfigFlow,
+    _Parts,
     async_checks_text,
+    error_number,
+    field_entry,
     flatten_answers,
     vt_checks,
 )
@@ -40,7 +43,18 @@ from custom_components.vtherm_zone_boiler_demand.core.params import (
     HouseParams,
     Way,
 )
-from custom_components.vtherm_zone_boiler_demand.options import OptionError, Settings
+from custom_components.vtherm_zone_boiler_demand.options import (
+    CELSIUS,
+    FAHRENHEIT,
+    Group,
+    OptionError,
+    OptionField,
+    Settings,
+    Step,
+    Unit,
+    field_of,
+    shown_range,
+)
 from custom_components.vtherm_zone_boiler_demand.runtime import ControlState, ZbdRuntime
 from custom_components.vtherm_zone_boiler_demand.vt_boundary import VtBoiler, VtCentral
 from custom_components.vtherm_zone_boiler_demand.zones import VtZone
@@ -227,19 +241,20 @@ async def test_zones_alone_without_the_home_page_do_not_complete_the_setup(
     assert form["step_id"] == "home"
 
 
-@pytest.mark.parametrize("house", ["unreadable", "vt_missing", "no_zones"])
+@pytest.mark.parametrize("house", ["unreadable", "vt_missing", "no_zones", "none_counted"])
 async def test_the_setup_can_be_finished_where_no_zone_is_known(
     hass: HomeAssistant, house: str
 ) -> None:
     vt_house(
         hass,
         loaded=house != "vt_missing",
-        zones=() if house == "no_zones" else (("za", "Zone A", True),),
+        zones=() if house == "no_zones" else (("za", "Zone A", house != "none_counted"),),
     )
     context = vt_entries_unreadable(hass) if house == "unreadable" else nullcontext()
     with context:
         menu = await confirm(hass, await open_menu(hass), "home")
         assert menu["menu_options"][-1] == "finish"
+        assert state_of(menu) == selector_text("menu_state", "ready_no_zones")
         result = await finish(hass, menu)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["options"] == {}
@@ -448,7 +463,8 @@ async def test_a_dependent_field_carries_its_conditions(hass: HomeAssistant) -> 
     assert conditions(form, "own_k") == {("way", "temperature"), ("limit_by", "value")}
     assert conditions(form, "own_pct") == {("way", "percent"), ("limit_by", "value")}
     assert conditions(form, "keep") == {("may_call", False)}
-    for key in ("way", "may_call", "limit_by"):
+    assert conditions(form, "limit_by") == {("way", ("temperature", "percent"))}
+    for key in ("way", "may_call"):
         assert conditions(form, key) == set(), key
     assert default_of(form, "may_call") is True
     assert default_of(form, "limit_by") == "auto"
@@ -580,6 +596,57 @@ async def test_an_automatic_figure_is_rounded_up(hass: HomeAssistant) -> None:
     form = await open_zone(hass, await open_menu(hass), "za")
     auto = form["description_placeholders"]["auto"]
     assert selector_text("auto_note", "both", own_k="0.08 °C", own_pct="11.2 %") in auto
+
+
+@pytest.mark.parametrize("unit", ["celsius", "fahrenheit"])
+@pytest.mark.parametrize(
+    ("data", "uid", "kelvin", "percent"),
+    [
+        (POWERS, "za", 0.05, 7.5),
+        (POWERS, "zb", 0.2, 30.0),
+        (POWERS, "zc", 0.1, 15.0),
+        ({"za": relay(1350), "zb": relay(1000), "zc": relay(1000)}, "za", 0.075, 11.2),
+    ],
+)
+async def test_an_own_limits_field_opens_at_the_automatic_figure_never_under_it(
+    hass: HomeAssistant, unit: str, data: Any, uid: str, kelvin: float, percent: float
+) -> None:
+    if unit == "fahrenheit":
+        hass.config.units = US_CUSTOMARY_SYSTEM
+    vt_house(hass, zones=THREE, data=data)
+    form = await open_zone(hass, await open_menu(hass), uid)
+    for key, figure in (
+        ("own_k", kelvin * (1.8 if unit == "fahrenheit" else 1.0)),
+        ("own_pct", percent),
+    ):
+        item = field_of(key)
+        assert item is not None
+        limits = shown_range(item, FAHRENHEIT if unit == "fahrenheit" else CELSIUS)
+        assert limits is not None
+        step = selector_config(form, key)["step"]
+        shown = default_of(form, key)
+        assert figure - 0.001 <= shown < max(figure, limits[0]) + step + 0.001, (key, shown)
+        assert limits[0] <= shown <= limits[1], (key, shown)
+
+
+@pytest.mark.parametrize("way", ["temperature", "percent"])
+async def test_an_own_limit_with_no_number_is_refused_at_its_field(
+    hass: HomeAssistant, way: str
+) -> None:
+    """The step is given the answer itself: Home Assistant's own check of the form stands before
+    it, which refuses a null and puts the field's default where an answer is left out."""
+    vt_house(hass)
+    key = "own_k" if way == "temperature" else "own_pct"
+    for extra in ({}, {key: None}):
+        form = await open_zone(hass, await open_menu(hass), "za")
+        flow = handler_of(hass, form)
+        refused = await flow.async_step_zone({"way": way, "limit_by": "value", **extra})
+        assert refused["step_id"] == "zone", extra
+        assert error_codes(refused) == {key: "out_of_range"}, extra
+        assert flow._options == {}
+    form = await open_zone(hass, await open_menu(hass), "za")
+    with pytest.raises(InvalidData):
+        await send(manager_of(hass), form, {"way": way, "limit_by": "value", key: None})
 
 
 @pytest.mark.parametrize(
@@ -1326,3 +1393,107 @@ def test_flatten_does_not_change_its_input() -> None:
     answers = {"common": {"lasts_min": 10}}
     flatten_answers(answers)
     assert answers == {"common": {"lasts_min": 10}}
+
+
+# --- paths no walk through the forms reaches ----------------------------------------------------
+
+OUT_OF_RANGE = {"house": {"limit_k": 9.0}}
+
+
+def test_a_number_without_a_unit_has_none_in_its_selector() -> None:
+    item = OptionField("some_count", Group.HOUSE, "some", Step.HOME, Unit.COUNT, 1)
+    _marker, selector = field_entry(item, 2, CELSIUS)
+    assert "unit_of_measurement" not in selector.config
+
+
+@pytest.mark.parametrize("value", [None, "text"])
+def test_an_error_names_what_is_no_number_as_it_is(value: object) -> None:
+    assert error_number(value, "°C", "en") == str(value)
+
+
+async def test_an_answer_refused_after_the_unit_changed_is_shown_in_the_new_unit(
+    hass: HomeAssistant,
+) -> None:
+    form = await home_form(hass)
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    again = await send(manager_of(hass), form, {"limit_k": 9})
+    assert again["errors"]
+    assert default_of(again, "limit_k") == pytest.approx(16.2)
+
+
+async def test_an_own_limit_under_the_least_that_counts_says_what_is_in_force(
+    hass: HomeAssistant,
+) -> None:
+    vt_house(hass)
+    menu = await set_zone(
+        hass, await open_menu(hass), "za", way="percent", limit_by="value", own_pct=6
+    )
+    form = await open_zone(hass, menu, "za")
+    auto = form["description_placeholders"]["auto"]
+    assert selector_text("auto_note", "in_force", own="7 %") in auto
+
+
+async def test_pictures_that_cannot_be_served_leave_the_page_without_them(
+    hass: HomeAssistant,
+) -> None:
+    package = "custom_components.vtherm_zone_boiler_demand.dashboard"
+    with (
+        patch(f"{package}.frontend_running", return_value=True),
+        patch(f"{package}.async_serve", side_effect=RuntimeError("no web server")),
+    ):
+        form = await home_form(hass)
+    assert form["type"] is FlowResultType.FORM
+    assert form["description_placeholders"]["pictures"] == ""
+
+
+async def test_the_parts_have_no_main_menu_of_their_own(hass: HomeAssistant) -> None:
+    vt_house(hass)
+    flow = handler_of(hass, await open_menu(hass))
+    with pytest.raises(NotImplementedError):
+        await _Parts._async_main_menu(flow)
+
+
+async def test_a_pick_that_is_no_zone_shows_the_list_again(hass: HomeAssistant) -> None:
+    vt_house(hass)
+    form = await zones_form(hass)
+    again = await handler_of(hass, form).async_step_zones({"zone": "nowhere"})
+    assert again["step_id"] == "zones"
+
+
+async def test_the_setup_leads_to_what_is_still_missing(hass: HomeAssistant) -> None:
+    vt_house(hass)
+    menu = await confirm(hass, await open_menu(hass), "home")
+    flow = handler_of(hass, menu)
+    for step in (flow.async_step_incomplete, flow.async_step_finish):
+        result = await step()
+        assert result["step_id"] == "zones"
+    assert entries(hass) == []
+
+
+async def test_create_with_settings_that_cannot_be_used_opens_the_home_page(
+    hass: HomeAssistant,
+) -> None:
+    vt_house(hass)
+    flow = handler_of(hass, await open_menu(hass))
+    flow._options = dict(OUT_OF_RANGE)
+    result = await flow.async_step_finish()
+    assert result["step_id"] == "home"
+    assert error_codes(result) == {"temperature": "out_of_range"}
+    assert entries(hass) == []
+
+
+async def test_save_with_settings_that_cannot_be_used_opens_the_home_page(
+    hass: HomeAssistant,
+) -> None:
+    vt_house(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    manager = hass.config_entries.options
+    menu = await manager.async_init(entry.entry_id)
+    flow = manager._progress[menu["flow_id"]]
+    flow._options = dict(OUT_OF_RANGE)
+    result = await manager.async_configure(menu["flow_id"], {"next_step_id": "save"})
+    assert result["step_id"] == "home"
+    assert error_codes(result) == {"temperature": "out_of_range"}
+    assert dict(entry.options) == {}

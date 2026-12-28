@@ -2,36 +2,11 @@
 // Thermostat's boiler can say, and the cards of the shared answers.
 import type { Shown } from "../src/answer";
 import type { VtBoiler } from "../src/boiler";
-import { translations } from "../src/texts";
-import { houseCard, zoneCard, type HouseCard, type Translate, type ZoneCard } from "../src/wording";
+import { houseCard, zoneCard, type HouseCard, type ZoneCard } from "../src/wording";
 import { answerOf, shownOf, zoneOf, type Answer, type FixtureName } from "./fixtures";
+import { VT_SILENT, translator, type Language } from "./languages";
 
-export type Language = "en" | "pl";
-export const LANGUAGES: readonly Language[] = ["en", "pl"];
-
-/** The translating function of the widgets, for one language. */
-export function translator(language: string): Translate {
-  return (key, params) => translations.resolve(language, key, params);
-}
-
-/** Versatile Thermostat's boiler as it says nothing at all. */
-export const VT_SILENT: VtBoiler = {
-  present: false,
-  state: "unknown",
-  notReady: false,
-  startsIn: null,
-  count: null,
-  countThreshold: null,
-  power: null,
-  powerThreshold: null,
-  powerUnit: "",
-  callers: null,
-};
-
-/** Versatile Thermostat's boiler as it is there (its entity is known to the tile), with some parts said. */
-export function vt(part: Partial<VtBoiler> = {}): VtBoiler {
-  return { ...VT_SILENT, present: true, ...part };
-}
+export { LANGUAGES, VT_SILENT, textsOf, translator, vt, type Language } from "./languages";
 
 /** The house card of a shared answer (with parts replaced). */
 export function house(
@@ -65,18 +40,4 @@ export function zone(
 /** The zone card of a thermostat id the answer may not hold. */
 export function zoneById(name: FixtureName, thermostatId: string, language: Language = "en", patch: Answer = {}): ZoneCard {
   return zoneCard(shownOf(name, patch), thermostatId, translator(language), language);
-}
-
-/** Every text a card holds, as one list. */
-export function textsOf(card: HouseCard | ZoneCard): string[] {
-  const found: string[] = [];
-  const walk = (value: unknown): void => {
-    if (typeof value === "string") found.push(value);
-    else if (Array.isArray(value)) value.forEach(walk);
-    else if (typeof value === "object" && value !== null) Object.values(value).forEach(walk);
-  };
-  // The icon and tone are names, not words.
-  const clean = JSON.parse(JSON.stringify(card), (key, value) => (key === "icon" || key === "tone" ? undefined : value)) as unknown;
-  walk(clean);
-  return found;
 }
