@@ -410,8 +410,13 @@ def _right_type(value: object, item: OptionField, choices: tuple[str, ...]) -> b
 
 
 def _differs(answer: object, shown: object) -> bool:
-    """Whether an answer of the right type is another value than the one shown."""
-    if isinstance(answer, int | float) and isinstance(shown, int | float):
+    """Whether an answer is another value than the one shown."""
+    if (
+        isinstance(answer, int | float)
+        and isinstance(shown, int | float)
+        and _finite(answer)
+        and _finite(shown)
+    ):
         return abs(answer - shown) > NO_DRIFT_TOLERANCE
     return answer != shown
 
