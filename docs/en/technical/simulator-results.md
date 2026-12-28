@@ -179,12 +179,13 @@ Too cold by 0.1 °C, mean and coldest; starts; gas. Series: `2026-12-28-above-se
 
 ### 3.8 The two ways of calling
 
-These series tried the present rule, before it was built. Every open zone gives a part of 100 %, and each zone
-calls by temperature (how far it is below its setpoint) or by per cent (how much heat its regulator asks for).
+The first series tried the present rule before it was built, the second the finished plugin. Every open
+zone gives a part of 100 %, and each zone calls by temperature (how far it is below its setpoint) or by per
+cent (how much heat its regulator asks for).
 The [user guide](../user-guide/user-guide.md#41-when-the-plugin-calls-the-boiler) describes the rule. By
 temperature was tried with a limit of 0.1, 0.15 and 0.2 °C, by per cent with a start at 15 % and an end at 5 %,
 and mixed with every second zone by per cent and the others by temperature at 0.1 °C. VT's activation delay was
-2 minutes.
+3 minutes, for the runs with VT's own threshold 2 minutes.
 
 Too cold by 0.1 °C, mean and coldest; starts; gas. Series: `2026-12-28-two-ways`.
 
@@ -208,7 +209,29 @@ Too cold by 0.1 °C, mean and coldest; starts; gas. Series: `2026-12-28-two-ways
   little cooler, above all in frost; by per cent the house behaves much as with VT's threshold. The choice is
   made for each zone.
 
-<!-- built-core: main session -->
+**The finished plugin.** The same cases again, with the plugin's own code instead of the trial rule, at its
+default values: by temperature 0.1 °C, by per cent 15 %. Series: `2026-12-28-gate`.
+
+| What calls the boiler | SmartPI, 7 °C | SmartPI, -8 °C | TPI, 7 °C | TPI, 0 °C | TPI, -8 °C |
+|---|---|---|---|---|---|
+| By temperature | 7.4 and 20.8 %; 31.9; 39.4 | 9.8 and 21.9 %; 40.1; 90.5 | 1.9 and 6.8 %; 17.8; 47.1 | 5.6 and 14.0 %; 22.0; 76.8 | 11.8 and 26.0 %; 25.9; 110.3 |
+| By per cent | 6.3 and 15.3 %; 35.1; 39.8 | 5.5 and 18.4 %; 52.9; 91.2 | 1.9 and 7.5 %; 25.7; 47.3 | 1.9 and 3.3 %; 40.0; 77.9 | 3.5 and 7.0 %; 41.0; 111.6 |
+| Mixed | 7.8 and 18.1 %; 34.0; 39.5 | 8.3 and 24.4 %; 48.6; 90.9 | 1.8 and 6.3 %; 23.2; 47.3 | 3.1 and 6.6 %; 32.1; 77.6 | 4.1 and 7.8 %; 37.3; 111.4 |
+
+- **The averages repeat the trials.** Only two houses, both with floors, differed noticeably from the trial: in
+  their coldest zone by up to 11 points with SmartPI, up or down, and by 2.4 at most with TPI. The plugin says
+  "no heat" once when it starts, and from there the runs drift apart. With that one answer put into the trial
+  rule, both gave the same figures.
+- **What must never happen did not** in 333 runs, 186 of them with unusual homes: relays only, one zone, twenty
+  zones, silent thermometers, zones that may not call alone, VT's delay from 0 to 10 minutes. The boiler never
+  started with every valve shut, nor on a valve that had not been open for VT's whole delay (a relay's pauses
+  apart). No call began without a zone that needs heat, and none went on after its last zone had had enough.
+- **A call may last all day.** At -8 °C in the same two houses it ran up to 22 hours a day by temperature and
+  about 23 by per cent; by per cent some runs had no break for the whole week. The boiler then switches itself
+  off and on by the temperature of its water.
+- **In homes with relays only the boiler stands still in the relays' pauses** (cycles of 5, 10 and 30
+  minutes): for 2.3 hours a day by temperature and 5.4 by per cent. It burned for less than 10 minutes 29 and
+  60 times a day.
 
 ## 4. What the simulator cannot tell
 

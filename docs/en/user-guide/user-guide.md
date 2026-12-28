@@ -984,7 +984,10 @@ entities:
   ([12.5](#125-how-to-choose-a-limit)).
 - **The boiler starts in a warm home.** A zone set to per cent asks for heat above its setpoint: look at
   its regulator ([12.3](#123-which-way-for-which-zone)).
-
+- **The heat call lasts all day.** Often a zone in it never has enough: its radiator is too weak for the
+  weather, or its regulator never stops asking. "The call goes on for it" in the zones' sensors shows
+  which. Look at its setpoint and its regulator. Or switch off its "May call the boiler alone" and set
+  "Heating on when the other zones are done" to "never" ([12.2](#122-zones)).
 - **The plugin does not list a zone.** Tick the central boiler in that thermostat, in VT.
 - **The zones' own limits look odd.** Enter the power of every zone in VT
   ([12.4](#124-the-power-of-a-zone)).
