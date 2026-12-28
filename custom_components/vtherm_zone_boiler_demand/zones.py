@@ -42,7 +42,7 @@ from vtherm_api.const import DOMAIN as VT_API_DOMAIN
 from vtherm_api.const import VTHERM_API_NAME
 
 from .const import DOMAIN
-from .core.reading import ZoneRaw
+from .core.reading import ZoneRaw, power_of, safety_delay_s
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -61,9 +61,18 @@ NOTIFY_KEY: HassKey[Callable[[], None]] = HassKey(f"{DOMAIN}_notify")
 COUNTED_KEY: Final = "used_by_controls_central_boiler"
 TYPE_KEY: Final = "thermostat_type"
 CENTRAL_TYPE: Final = "thermostat_central_config"
+SWITCH_TYPE: Final = "thermostat_over_switch"
+VALVE_TYPE: Final = "thermostat_over_valve"
+CLIMATE_TYPE: Final = "thermostat_over_climate"
+REGULATION_KEY: Final = "auto_regulation_mode"
+VALVE_REGULATION: Final = "auto_regulation_valve"
+"""The regulation with which VT itself opens the valves of a thermostat over climates."""
 SAFETY_DELAY_KEY: Final = "safety_delay_min"
 POWER_KEY: Final = "device_power"
 UNIT_KEY: Final = "power_unit"
+CYCLE_KEY: Final = "cycle_min"
+SHORTEST_CYCLE_S: Final = 60.0
+"""VT takes a shorter cycle as one minute."""
 
 
 class Registration(StrEnum):
@@ -84,6 +93,12 @@ class VtZone:
     title: str
     counted: bool
     """VT's central boiler counts it: entry and climate enabled, the flag ticked."""
+    power_w: float | None = None
+    """Its emitter's power in watts; None where nobody has given one."""
+    has_percent: bool | None = None
+    """Whether VT works out a percentage for it; None when its kind is not known."""
+    relay_cycle_s: float | None = None
+    """A relay's cycle, seconds; None for any other kind, or without a usable cycle."""
 
 
 def _notify(hass: HomeAssistant) -> None:
@@ -346,6 +361,32 @@ def _climate_disabled(registry: er.EntityRegistry | None, unique_id: str) -> boo
     return entry is not None and entry.disabled_by is not None
 
 
+def _power_w(data: Mapping[str, object]) -> float | None:
+    """The power given for a thermostat, in watts. Exactly 1 is none, whatever its unit: VT's form
+    fills in 1 W by itself, and VT's update of older entries made 1 kW of it."""
+    power = data.get(POWER_KEY)
+    return None if power == 1 else power_of(power, data.get(UNIT_KEY))
+
+
+def _has_percent(data: Mapping[str, object]) -> bool | None:
+    """Whether VT works out a percentage for a thermostat: VT builds it from these two fields, so
+    this holds whether it is running or not. None for a kind not known."""
+    kind = data.get(TYPE_KEY)
+    if kind in (SWITCH_TYPE, VALVE_TYPE):
+        return True
+    if kind == CLIMATE_TYPE:
+        return data.get(REGULATION_KEY) == VALVE_REGULATION
+    return None
+
+
+def _relay_cycle_s(data: Mapping[str, object]) -> float | None:
+    """The cycle of a thermostat over relays, in seconds, as VT takes it."""
+    if data.get(TYPE_KEY) != SWITCH_TYPE:
+        return None
+    cycle_s = safety_delay_s(data.get(CYCLE_KEY))  # minutes too, and usable by the same test
+    return None if cycle_s is None else max(cycle_s, SHORTEST_CYCLE_S)
+
+
 class ZonesUnreadable(Exception):
     """VT's config entries could not be read: the zones are unknown, not absent."""
 
@@ -374,6 +415,9 @@ def vt_zones(hass: HomeAssistant) -> tuple[VtZone, ...]:
                     unique_id=entry.entry_id,
                     title=str(entry.title),
                     counted=counted,
+                    power_w=_power_w(data),
+                    has_percent=_has_percent(data),
+                    relay_cycle_s=_relay_cycle_s(data),
                 )
             )
     except Exception as err:

@@ -165,12 +165,12 @@ def safety_delay_s(value: object) -> float | None:
 
 def power_of(device_power: object, power_unit: object) -> float | None:
     """The emitter power in watts by VT's rule (``kw``/``kW`` kilowatts, anything else watts);
-    None unless the power is a finite number ≥ 0."""
+    None unless the power is a number ≥ 0, finite in watts too."""
     power = _finite(device_power)
     if power is None or power < 0.0:
         return None
     if isinstance(power_unit, str) and power_unit in KILOWATT_UNITS:
-        return power * _WATTS_PER_KILOWATT
+        return _finite(power * _WATTS_PER_KILOWATT)
     return power
 
 
