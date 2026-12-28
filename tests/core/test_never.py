@@ -975,9 +975,6 @@ def test_readings_held_under_the_warm_limit_through_the_zone_reset_after_persist
     assert states[10].unopened_s == 0.0  # 120 s warm: reset
 
 
-# negative
-
-
 def floor_inputs(on_s: float, short_k: float, hours: float = 12.0) -> list[ZoneInput]:
     """A floor on a 30-minute cycle: 1 K short at 97 % for its first minute, then ``short_k`` short
     at 18 %, its relay on for the first ``on_s`` of each cycle."""
@@ -1014,6 +1011,7 @@ def test_the_same_floor_left_half_a_kelvin_short_is_flagged(on_s: float) -> None
     assert all(NeverCall.NEVER_OPEN in found for found in reasons(states)[flag:])
 
 
+@pytest.mark.parametrize("demand", [1.0, 0.0])
 @pytest.mark.parametrize(
     "shortage", [None, math.nan, math.inf, -math.inf, "0.1", False, True, 10**400, [], -(10**400)]
 )
