@@ -85,7 +85,16 @@ TOP = {
     "heat",  # K: the "Heat unavailable" sensor's watch, beside runtime and snapshot
 }
 HEAT_KEYS = {"unavailable", "reason", "pump", "boiler", "off_for_s"}
-SNAPSHOT_KEYS = {"at", "decision", "central", "registration", "others", "zones", "compare"}
+SNAPSHOT_KEYS = {
+    "at",
+    "decision",
+    "boiler_on",
+    "central",
+    "registration",
+    "others",
+    "zones",
+    "compare",
+}
 RUNTIME_KEYS = {
     "command",
     "answer",
@@ -200,6 +209,7 @@ async def test_a_running_entry_gives_every_section_of_the_plan(site: Site) -> No
     assert data["snapshot"]["registration"] == site.snap.registration.value
     assert data["snapshot"]["others"] == len(site.snap.others) == 1  # a count (§5), not the ids
     assert data["snapshot"]["decision"]["outcome"] == site.snap.decision.outcome.value
+    assert data["snapshot"]["boiler_on"] is site.snap.boiler_on
     central = data["snapshot"]["central"]
     assert central["vt_loaded"] is site.snap.central.vt_loaded is True
     assert central["boiler"] == {"activate": True, "deactivate": True, "delay_s": 0.0}

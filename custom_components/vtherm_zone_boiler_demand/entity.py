@@ -266,7 +266,7 @@ def zone_request_state(view: ZoneView, share: ZoneShare | None, failed: bool) ->
 def _to_end(view: ZoneView, share: ZoneShare | None, house: HouseParams) -> float | None:
     """How far a zone in the call is from its end, in kelvin or as a part of the request, by its
     way; None outside a call or where its figure is not known."""
-    figure = _figure(view)
+    figure = _finite(_figure(view))
     if share is None or not share.member or figure is None:
         return None
     if view.settings.way is Way.TEMPERATURE:
