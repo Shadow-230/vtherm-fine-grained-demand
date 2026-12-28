@@ -11,8 +11,7 @@ after every evaluation, and a hold (``core/persist.py``): it is raised once its 
 for the raise time and cleared once it has been false for the clear time; an unknown condition
 neither raises nor clears, and its time counts toward neither. Zone repairs wait (unknown) while
 VT itself is not loaded or does not accept the plugin, so a VT outage is one repair. There is no
-repair for a boiler that did not follow: what VT does with its commands is VT's. The times are
-drafts until the owner's test session (P6).
+repair for a boiler that did not follow: what VT does with its commands is VT's.
 
 Across a reload the repairs stay: the next watcher adopts every active repair of the entry —
 also one whose zone is gone, which then clears. Disabling the plugin deletes them; removing it
@@ -120,24 +119,24 @@ VERY_COLD_K: Final = 2.0
 """A zone this far below its setpoint without heat is told. (Own.)"""
 
 VT_HOLD: Final = Hold(900.0, 300.0)
-"""VT's own repairs: longer than a VT or Home Assistant restart. Draft."""
+"""VT's own repairs: longer than a VT or Home Assistant restart."""
 CONTROL_HOLD: Final = Hold(0.0, 300.0)
 """A VT that cannot ask, or another plugin in its one place: raised at once, a state that only
-a restart of VT or of the plugin ends. Draft."""
+a restart of VT or of the plugin ends."""
 LEFT_ON_HOLD: Final = Hold(300.0, 0.0)
-"""The boiler left on: raised once the condition has held this long, cleared at once. Draft."""
+"""The boiler left on: raised once the condition has held this long, cleared at once."""
 DECIDER_MAX: Final = 100
 """The most characters of the other decider's name in a repair."""
 ZONE_HOLD: Final = Hold(3600.0, 600.0)
-"""A zone not readable: its own staleness has already waited its limit. Draft."""
+"""A zone not readable: its own staleness has already waited its limit."""
 ROGUE_HOLD: Final = Hold(0.0, 3600.0)
-"""The core holds the flag itself (G36's hour); the clear is the plugin's. Draft."""
+"""The core holds the flag itself (G36's hour); the clear is the plugin's."""
 NEVER_HOLD: Final = Hold(0.0, 600.0)
-"""The core holds the flag itself; the clear is the plugin's. Draft."""
+"""The core holds the flag itself; the clear is the plugin's."""
 AT_ONCE: Final = Hold(0.0, 0.0)
 COLD_HOLD: Final = Hold(3600.0, 0.0)
 """A cold zone without heat: told after an hour; one burn with its valve open clears it at once,
-since short burns would never last out a clearing time. Draft."""
+since short burns would never last out a clearing time."""
 
 WATCHER_KEY: HassKey[IssueWatcher] = HassKey(f"{DOMAIN}_issues")
 

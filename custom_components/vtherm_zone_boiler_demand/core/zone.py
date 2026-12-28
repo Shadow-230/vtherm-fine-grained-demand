@@ -19,9 +19,9 @@ for ``persist_s``, has no shortage and no say.
 **The opening.** A zone is *reported open* while VT says its emitter is active and it wants it;
 active without a wish it is *held open*, as good as shut. Its *run* is the time it has been reported
 open on end. It goes on while the wish is gone for less than ``persist_s`` because the request fell,
-and through a gap in the reports shorter than that and than ``OPENING_GAP_S``; an emitter found shut
-after a gap has been shut since the gap began. A zone *counts* while in its run and is *open* once
-the run has lasted ``opening_s``.
+and through a gap in the reports shorter than that; an emitter found shut after a gap has been shut
+since the gap began. A zone *counts* while in its run and is *open* once the run has lasted
+``opening_s``.
 
 **A relay's pause.** A valve on a thermal actuator closes about as slowly as it opens (assumed). So
 a relay that was open stays so while reported shut, for less than ``opening_s`` and only where the
@@ -51,8 +51,6 @@ CYCLE_MIN_S = 60.0
 """VT's shortest cycle, 1 min."""
 CYCLE_MAX_S = 60000.0
 """VT's longest cycle, 1000 min."""
-OPENING_GAP_S = 120.0
-"""A gap in the opening this long restarts it, however long ``persist_s`` is."""
 SHORT_OFF_CYCLE_S = 300.0
 """The shortest cycle a short OFF phase is judged on: VT's default, the shortest simulated."""
 OFF_TOLERANCE_S = 1e-6
@@ -238,7 +236,7 @@ def _opening_gap(state: ZoneState, params: ZoneParams, now: float) -> tuple[floa
     """In a gap of the opening, or at its end: the opening's start (None once the gap has been
     too long) and the gap's start."""
     since = _start(state.opening_unknown_since, now)
-    short = now - since < min(params.persist_s, OPENING_GAP_S)
+    short = now - since < params.persist_s
     return state.open_since if short else None, since
 
 

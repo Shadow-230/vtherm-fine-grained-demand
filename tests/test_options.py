@@ -118,8 +118,8 @@ def test_empty_options_show_the_cores_defaults() -> None:
 @pytest.mark.parametrize(
     ("chosen", "shown"),
     [
-        ({"way": None, "may_call": True, "limit_by": "auto"}, {"way", "may_call", "limit_by"}),
-        ({"way": None, "may_call": True, "limit_by": "value"}, {"way", "may_call", "limit_by"}),
+        ({"way": None, "may_call": True, "limit_by": "auto"}, {"way", "may_call"}),
+        ({"way": None, "may_call": True, "limit_by": "value"}, {"way", "may_call"}),
         (
             {"way": "temperature", "may_call": True, "limit_by": "value"},
             {"way", "may_call", "limit_by", "own_k"},

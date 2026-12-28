@@ -1,9 +1,8 @@
 // What the plugin answers in each case the browser runs for the cards (plan "cards"), and the settings each card
 // is given. Pure data and functions, no page: the harness (in the browser, cards-host.js) and the tests (in
 // Node) both read it. Generic sample values only. The answers are those of the dashboard's suite (cases.js):
-// the shared answers of the plugin's command (`frontend/tests/fixtures/`), the generated one for 20 zones with
-// long names, and the record of the last 24 hours built for the moment the page asks.
-import { HISTORY_COMMAND, allOffAnswer, historyAnswer, manyAnswer } from "./cases.js";
+// the shared answers of the plugin's command (`frontend/tests/fixtures/`), the generated ones, and the record of the last 24 hours built for the moment the page asks.
+import { HISTORY_COMMAND, generatedAnswer as dashboardAnswer, historyAnswer, manyAnswer } from "./cases.js";
 
 export { HISTORY_COMMAND };
 
@@ -31,22 +30,40 @@ const ZONES_OF_IDLE = [
   { id: "entry-pantry", title: "Pantry" },
 ];
 
+/** A house in which nobody asks, with one zone switched off and one with its window open. */
+function zonesOffAnswer() {
+  const zone = (id, title, extra) => ({
+    id, title, state: "none", role: "warm", way: "temperature", blocked: null, problem: null, may_call: true,
+    member: null, holds: false, demand: 0, shortfall: 0, part: 0, own_limit: 0.1, to_end: null,
+    temperature: 21, setpoint: 21, ...extra,
+  });
+  return {
+    ...dashboardAnswer("all_off"),
+    zones: [
+      zone("entry-bedroom", "Bedroom", {}),
+      zone("entry-living", "Living room", {}),
+      zone("entry-pantry", "Pantry", {}),
+      zone("entry-cellar", "Cellar", { state: "skipped", role: "quiet", blocked: "zone_off", shortfall: null }),
+      zone("entry-guest", "Guest room", { state: "skipped", role: "quiet", blocked: "window_open", shortfall: null }),
+    ],
+  };
+}
+
 /** The cases. `fixture`: the name of a shared answer; `generate`: `many` (20 zones with long names) or
- * `all_off`; `error`: the command is refused; `history`: `filled`, `young`, `busy` or `{ error }`. */
+ * `all_off` or `zones_off`; `error`: the command is refused; `history`: `filled`, `young`, `busy` or `{ error }`. */
 export const CARD_CASES = {
   // The plugin asks for heat; a day with something in it.
-  asking: { fixture: "heat-requests", history: "filled", power: true, zones: ZONES_OF_ANSWER },
+  asking: { fixture: "heat-together", history: "filled", zones: ZONES_OF_ANSWER },
   // Nobody asks; one zone is off, one has its window open; a young record. The cards' settings show here.
-  zones_off: { fixture: "idle-no-requests", history: "young", power: false, zones: ZONES_OF_IDLE },
+  zones_off: { generate: "zones_off", history: "young", zones: ZONES_OF_IDLE },
   // 20 zones with long names and 1500 points: the layout under load.
-  many: { generate: "many", history: "busy", power: true, zones: "many" },
+  many: { generate: "many", history: "busy", zones: "many" },
   // Every zone off: the list the zones card hides is all of it.
-  all_off: { generate: "all_off", history: "young", power: false, zones: ZONES_OF_IDLE },
+  all_off: { generate: "all_off", history: "young", zones: ZONES_OF_IDLE },
   // The plugin is not running: both commands refused.
   not_running: {
     error: { code: "not_running", message: "The plugin is not running" },
     history: { error: { code: "not_running", message: "The plugin is not running" } },
-    power: false,
     zones: ZONES_OF_ANSWER,
   },
 };
@@ -90,10 +107,10 @@ export function recordZones(caseName) {
 export function recordOf(caseName, now) {
   const found = CARD_CASES[caseName];
   if (found.history?.error) return { error: found.history.error };
-  return historyAnswer(found.history, now, recordZones(caseName), found.power === true);
+  return historyAnswer(found.history, now, recordZones(caseName));
 }
 
 /** The generated answers of the cases that have one. */
 export function generatedAnswer(name) {
-  return name === "many" ? manyAnswer() : allOffAnswer();
+  return name === "zones_off" ? zonesOffAnswer() : dashboardAnswer(name);
 }

@@ -1055,7 +1055,12 @@ export class SettingsPage extends LitElement {
         this.banner = { kind: "error", text: `${t("dashboard.settings.changed")} ${t("dashboard.settings.reread_failed")}` };
       }
     } else if (code === BAD_PAGE) {
-      if (await this.reread()) this.banner = { kind: "warning", text: t("dashboard.settings.bad_page") };
+      // What was typed on the page that is gone is listed by the reading (`adopt`): the list stays.
+      const before = this.banner;
+      if (await this.reread()) {
+        const list = this.banner === before ? [] : (this.banner?.list ?? []);
+        this.banner = { kind: "warning", text: t("dashboard.settings.bad_page"), list };
+      }
     } else if (typeof code === "string" && NOT_RUNNING_CODES.includes(code)) {
       this.load = "not_running";
     } else if (code === UNAUTHORIZED) {

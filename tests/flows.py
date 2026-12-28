@@ -291,14 +291,16 @@ def select_options(result: Mapping[str, Any], key: str) -> list[tuple[str, str]]
 
 
 def conditions(result: Mapping[str, Any], key: str) -> set[tuple[str, object]]:
-    """The conditions under which a form shows ``key``, as (other field, its value); none when it
-    is always shown."""
+    """The conditions under which a form shows ``key``, as (other field, its value; a tuple where
+    any one of several will do); none when it is always shown."""
     visible = getattr(fields(result)[key][0], "visible", None)
     if visible is None:
         return set()
     listed = visible if isinstance(visible, list) else [visible]
-    assert all(c.get("operator", "eq") == "eq" for c in listed), listed
-    return {(c["field"], c["value"]) for c in listed}
+    assert all(c.get("operator", "eq") in ("eq", "in") for c in listed), listed
+    return {
+        (c["field"], tuple(c["value"]) if c.get("operator") == "in" else c["value"]) for c in listed
+    }
 
 
 def error_codes(result: Mapping[str, Any]) -> dict[str, str]:

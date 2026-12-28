@@ -26,6 +26,8 @@ from typing import Final
 
 LEAST_POWER_W: Final = 20.0
 """A zone's power under this is taken as not given. (Own: no emitter is that small.)"""
+_MOST_POWER_W: Final = 1e7
+"""…and so is one over this. (Own: no emitter is that large.)"""
 
 
 class Way(StrEnum):
@@ -122,7 +124,7 @@ class CheckParams:
     rogue_off: float = 0.85
     """…and under which it stops. (ASHRAE G36 Addendum h's reset request: until under 85 %.)"""
     never_s: float = 7200.0
-    """A zone with no rule able to ask, or asking but not open long enough, is flagged after
+    """A zone VT gives no request for, or one asking but not open long enough, is flagged after
     this long. (Own: the literature is silent.)"""
 
 
@@ -131,8 +133,8 @@ class HeatParams:
     """The sensor "Heat unavailable". It changes no decision."""
 
     overrun_s: float = 300.0
-    """How long the water still heats after the boiler is switched off. (Own: the owner's rule; the
-    literature gives the overrun as a function, not a figure.) Draft."""
+    """How long the water still heats after the boiler is switched off. (Own: the literature gives
+    the overrun as a function, not a figure.)"""
     pump_entity_id: str | None = None
     """The entity that is on while the boiler's pump runs; None: the overrun alone counts."""
 
@@ -271,7 +273,7 @@ def weights(powers: Mapping[str, object]) -> dict[str, float]:
     known = {
         zone: watts
         for zone, power in powers.items()
-        if (watts := _number(power)) is not None and watts >= LEAST_POWER_W
+        if (watts := _within(power, LEAST_POWER_W, _MOST_POWER_W)) is not None
     }
     middle = median(known.values()) if known else 1.0
     return {
