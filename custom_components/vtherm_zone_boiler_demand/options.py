@@ -50,7 +50,7 @@ from .core.params import (
     written,
 )
 
-E2_KEYS: Final = frozenset({"house", "heat", "zones"})
+OWNED_KEYS: Final = frozenset({"house", "heat", "zones"})
 """The top-level keys the forms own; every other key is kept as it is stored."""
 ZONES: Final = "zones"
 NO_DRIFT_TOLERANCE: Final = 1e-9
@@ -161,7 +161,8 @@ class OptionField:
     choices: tuple[str, ...] = ()
     """The values of a choice; empty for any other field."""
     when: tuple[tuple[str, object], ...] = ()
-    """The field is shown only when each of these fields of the same page has this value."""
+    """The field is shown only when each of these fields of the same page has this value; a tuple
+    stands for any one of its values."""
 
 
 _H, _HEAT, _ZS = Group.HOUSE, Group.HEAT, Group.ZONES
@@ -212,7 +213,16 @@ FIELDS: Final[tuple[OptionField, ...]] = (
 ZONE_FIELDS: Final[tuple[OptionField, ...]] = (
     OptionField(WAY, _ZS, WAY, _ZONE, Unit.COUNT, 1, choices=tuple(way.value for way in Way)),
     OptionField(MAY_CALL, _ZS, MAY_CALL, _ZONE, Unit.COUNT, 1, flag=True),
-    OptionField(LIMIT_BY, _ZS, "", _ZONE, Unit.COUNT, 1, choices=(LIMIT_AUTO, LIMIT_VALUE)),
+    OptionField(
+        LIMIT_BY,
+        _ZS,
+        "",
+        _ZONE,
+        Unit.COUNT,
+        1,
+        choices=(LIMIT_AUTO, LIMIT_VALUE),
+        when=((WAY, tuple(way.value for way in Way)),),
+    ),
     OptionField(
         OWN_KEYS[Way.TEMPERATURE],
         _ZS,
@@ -286,7 +296,13 @@ def shown_fields(
 ) -> tuple[OptionField, ...]:
     """The fields of a page that stand on it, given the page's values, its choices as just
     answered."""
-    return tuple(f for f in fields if all(chosen.get(k) == v for k, v in f.when))
+    return tuple(
+        f
+        for f in fields
+        if all(
+            chosen.get(k) in v if isinstance(v, tuple) else chosen.get(k) == v for k, v in f.when
+        )
+    )
 
 
 def _finite(value: object) -> float | None:
@@ -375,7 +391,7 @@ def to_stored(field: OptionField, shown: float, degrees: Degrees = CELSIUS) -> f
     if field.unit is Unit.MINUTES:
         return float(shown) * 60.0
     if field.unit is Unit.DEGREES and degrees.per_k != 1.0:
-        return round(float(shown) / degrees.per_k, 4)
+        return round(float(shown) / degrees.per_k, 6)
     return float(shown)
 
 
@@ -512,8 +528,8 @@ def zone_values(
     degrees: Degrees = CELSIUS,
 ) -> dict[str, Any]:
     """The values of one zone's form, the hidden fields' too. ``way`` None: nobody has chosen. An
-    own limit that is not stored is the automatic one (``own_limits``, in the core's units), at
-    the nearest step inside the field's range."""
+    own limit that is not stored is the automatic one (``own_limits``, in the core's units), up to
+    the next step, inside the field's range: never below the figure in force."""
     record = _record(options, unique_id)
     way = record.get(WAY)
     way = way if _valid(_BY_KEY[WAY], way) else None
@@ -533,8 +549,9 @@ def zone_values(
             values[key] = to_shown(item, stored, degrees)
         elif automatic is not None and limits is not None:
             size = shown_step(item, degrees)
-            nearest = round(to_shown(item, automatic, degrees) / size) * size
-            values[key] = round(min(max(nearest, limits[0]), limits[1]), 6)
+            scale = 100.0 if item.unit is Unit.PERCENT else degrees.per_k
+            up = math.ceil((automatic * scale - _MET) / size) * size
+            values[key] = round(min(max(up, limits[0]), limits[1]), 6)
         else:
             values[key] = None
     return values
@@ -679,11 +696,7 @@ def form_errors(
     else:
         record = _record(applied, unique_id)
         for item in shown:
-            if (
-                item.key in _OWN_WAYS
-                and item.name in record
-                and not _valid(item, record[item.name])
-            ):
+            if item.key in _OWN_WAYS and not _valid(item, record.get(item.name)):
                 errors[item.key] = OptionError.OUT_OF_RANGE.value
         ask_end = True
     if not errors and ask_end:
@@ -736,7 +749,7 @@ def clean_options(raw: object) -> tuple[dict[str, Any], tuple[str, ...]]:
         if problem not in problems:
             problems.append(problem)
 
-    result: dict[str, Any] = {key: value for key, value in raw.items() if key not in E2_KEYS}
+    result: dict[str, Any] = {key: value for key, value in raw.items() if key not in OWNED_KEYS}
     for group in (Group.HOUSE, Group.HEAT):
         if group.value in raw:
             values = _clean_group(group, raw[group.value], note)
@@ -859,20 +872,20 @@ def form_values(
     return values
 
 
-def merged(e2: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
+def merged(forms: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, Any]:
     """What "Save and finish" stores: the forms' keys from the flow, every other key as it is
     stored now."""
-    result = {key: value for key, value in current.items() if key not in E2_KEYS}
-    result.update({key: value for key, value in e2.items() if key in E2_KEYS})
+    result = {key: value for key, value in current.items() if key not in OWNED_KEYS}
+    result.update({key: value for key, value in forms.items() if key in OWNED_KEYS})
     return result
 
 
 def revision(options: object) -> str:
-    """A digest of the settings the forms own (the keys of ``E2_KEYS``, cleaned as ``clean_options``
-    makes them): the same for the same settings, another once one of them changes. Whoever edits
-    keeps the revision it read; a save with an older one means the settings changed meanwhile.
-    Every other key is outside it. Never raises."""
+    """A digest of the settings the forms own (the keys of ``OWNED_KEYS``, cleaned as
+    ``clean_options`` makes them): the same for the same settings, another once one of them
+    changes. Whoever edits keeps the revision it read; a save with an older one means the settings
+    changed meanwhile. Every other key is outside it. Never raises."""
     cleaned, _problems = clean_options(options)
-    owned = {key: cleaned[key] for key in sorted(E2_KEYS) if key in cleaned}
+    owned = {key: cleaned[key] for key in sorted(OWNED_KEYS) if key in cleaned}
     text = json.dumps(owned, sort_keys=True, separators=(",", ":"), default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
