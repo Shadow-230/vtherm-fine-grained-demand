@@ -59,7 +59,7 @@
         "not_checked": "Strefy teraz niesprawdzone",
         "held_open": "Nie liczą się: zawór jest otwarty, ale strefa o to nie prosi",
         "silent": "Ich termometr milczy: nie liczą się",
-        "no_way": "Nie wybrano sposobu wołania",
+        "no_way": "Nie wybrano mechanizmu",
         "no_percent": "Ustawione na procenty, ale termostat ich nie podaje: nie wołają",
         "not_alone": "Nie mogą same wołać kotła"
       },

@@ -379,8 +379,7 @@ i strona „Podgląd” tylko pokazują; strona „Ustawienia” zmienia ustawie
   strefy, wobec 100 %. Gdy kocioł już pracował, pokazuje zamiast tego, dla których stref wezwanie trwa
   i ile każdej zostało. Mały wykres pokazuje ostatnie 6 godzin. Niżej są nazwy stref, które się liczą,
   które
-  potrzebują ciepła, ale się nie liczą, których nie da się odczytać i tych, dla których „Nie wybrano
-  sposobu wołania”; gdy wszystkie strefy są wyłączone, kafelek to mówi. Odnośnik „Więcej na stronie „Podgląd”” prowadzi do powodów. Na górze
+  potrzebują ciepła, ale się nie liczą, których nie da się odczytać i tych, dla których „Nie wybrano mechanizmu”; gdy wszystkie strefy są wyłączone, kafelek to mówi. Odnośnik „Więcej na stronie „Podgląd”” prowadzi do powodów. Na górze
   stoją otwarte naprawy wtyczki, każda z odnośnikiem do Napraw.
 - **Kafelek „Strefy”** zajmuje miejsce kafelka „Termostaty” z dashboardu. Liczy strefy, które
   potrzebują ciepła i się liczą, które się nie liczą, oraz te wyłączone lub niedostępne. Pod nimi
