@@ -13,8 +13,8 @@ evaluation answers at once.
 **Asking VT again.** VT decides only when something changes on its side. ``ask_again`` says whether
 its last known command still differs from the plugin's answer after the time VT may take.
 
-Pure logic: no Home Assistant, nothing raises. The boiler's run times are not here: they are Smart
-Boiler's or the boiler's own. Every value is a draft until the owner's test session.
+Pure logic: no Home Assistant, nothing raises. The boiler's run times are not here: they are the
+boiler's own.
 """
 
 from __future__ import annotations
@@ -25,15 +25,15 @@ from typing import Final
 
 ANSWER_MAX_AGE_S: Final = 120.0
 """How old the last judged answer may be. (Own: four missed ticks; within the maker's rule that a
-sender repeats at most every half of the receiver's monitoring time, Theben EU 1 KNX.) Draft."""
+sender repeats at most every half of the receiver's monitoring time, Theben EU 1 KNX.)"""
 RECOVER_S: Final = 180.0
 """How long judged evaluations must go on before the plugin answers again. (Own: with the age
-limit, at most one switch each way in five minutes.) Draft."""
+limit, at most one switch each way in five minutes.)"""
 FOLLOW_MARGIN_S: Final = 90.0
 """How long VT's command may differ from the answer before VT is asked again. (ASHRAE G36 Addendum
-y §5.21.10.6: a status differing from the command for 90 seconds, an analogue.) Draft."""
+y §5.21.10.6: a status differing from the command for 90 seconds, an analogue.)"""
 DELAY_MAX_S: Final = 600.0
-"""The longest activation delay VT's form accepts; used when the delay cannot be read. Draft."""
+"""The longest activation delay VT's form accepts; used when the delay cannot be read."""
 
 
 @dataclass(frozen=True, slots=True)
