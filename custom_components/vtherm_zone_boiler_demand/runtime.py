@@ -57,6 +57,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .core.answer import (
     ANSWER_MAX_AGE_S,
+    DELAY_MAX_S,
     FOLLOW_MARGIN_S,
     AnswerState,
     answer_at,
@@ -64,7 +65,7 @@ from .core.answer import (
     judged,
 )
 from .core.compare import Agreement, CompareState, observe_compare
-from .core.heat import HeatState
+from .core.heat import START_PROOF_S, HeatState
 from .core.heat import asked as after_question
 from .core.house import Decision, HouseInput, HouseState, Outcome, ZoneCall, decide
 from .core.never import NeverCall, NeverState, never_reasons, observe_never
@@ -446,6 +447,8 @@ class ZbdRuntime:
         self._clock: Callable[[], float] = clock if clock is not None else hass.loop.time
         """The runtime's clock, seconds: monotonic. The zones, the house and the answer are judged
         on it."""
+        self._began = self._now()
+        """When this runtime began: VT may still hold a start from before it."""
         self._answered = AnswerState()
         self._blind = False
         self._ask_listeners: list[Callable[[VtAsk], None]] = []
@@ -602,15 +605,24 @@ class ZbdRuntime:
 
     def _off_taken(self) -> bool:
         """Whether a "heat" now begins VT's delay anew: VT's last decision was "no heat", or VT
-        will not ask."""
-        if self.control.state in NOT_ASKING:  # first: an old question outlives the control
-            # A start that waits for VT's delay outlives VT's own reload.
-            waits_until, now = self._boiler.proof_at, self._now()
-            return waits_until is None or (now is not None and now >= waits_until)
-        asked = self._decider.asked
-        if asked is None:
+        will not ask and can hold no start any more."""
+        control, asked = self.control.state, self._decider.asked
+        if asked is not None:
+            decided = asked.answer if asked.answer is not None else asked.thresholds
+            if decided is False:
+                return True
+        if control not in NOT_ASKING:
             return False
-        return (asked.answer if asked.answer is not None else asked.thresholds) is False
+        # A start that waits for VT's delay outlives VT's own reload and this plugin's, also one
+        # begun again after a command that failed: none is left once a whole delay is over.
+        if asked is None and control is not ControlState.NOT_CONFIGURED:
+            return True
+        since, now = asked.at if asked is not None else self._began, self._now()
+        if since is None or now is None:
+            return False
+        # Only a delay that was read counts: one that is missing or unusable is the longest here.
+        read_s = self._snapshot.central.boiler.delay_s if self._snapshot is not None else None
+        return now >= since + (read_s if read_s is not None else DELAY_MAX_S) + START_PROOF_S
 
     def _unjudged(self, answered: AnswerState) -> AnswerState:
         """The answer after an evaluation that could judge nothing: a "heat" stands only while VT
@@ -753,8 +765,16 @@ class ZbdRuntime:
         the boiler, and only schedule."""
         if self._stopped:
             return
-        # While VT itself knows nothing of the boiler, what was known before does not count.
-        before = self._boiler if ask.boiler_on is not None else HeatState()
+        before = self._boiler
+        if ask.boiler_on is None:
+            # VT itself knows nothing of the boiler: only the start it waits for still counts, or
+            # its question at the delay's end would be taken for a new one; without a proof in
+            # time that start is lost.
+            proof = before.proof_at
+            if before.start_lost or (proof is not None and ask.at >= proof):
+                before = HeatState(start_lost=True)
+            else:
+                before = HeatState(start_at=before.start_at, proof_at=proof)
         self._boiler = after_question(
             before, ask.answer, ask.thresholds, ask.boiler_on, self._delay_s(), ask.at
         )
@@ -777,21 +797,23 @@ class ZbdRuntime:
     def reset_rogue(self, unique_id: str) -> bool:
         """Start a zone's count of run and asking time again, as the user confirmed in the
         repair of a zone that keeps asking (G36: "since the last reset"), then evaluate. False
-        when stopped or the zone has no count. The totals follow through the usual delayed save
-        (never ``Store.async_save``: it would cancel a pending delayed write)."""
+        when stopped, the zone has no count or VT does not count it now. The totals follow through
+        the usual delayed save (never ``Store.async_save``: it would cancel a pending delayed
+        write)."""
         if self._stopped:
             return False
         state = self._rogue.get(unique_id)
-        if state is None:
+        views = self._snapshot.zones if self._snapshot is not None else ()
+        view = next((view for view in views if view.unique_id == unique_id), None)
+        if state is None or (view is None and self._snapshot is not None):
             return False
         # ``last`` cleared too: the time before the confirmation is not counted after it.
         self._rogue[unique_id] = replace(state, run_s=0.0, asked_s=0.0, over_since=None, last=None)
         # What a save writes follows at once, so the reset is kept even if the evaluation fails.
         self._totals = _totals_data(self._rogue, self._never, self._compare)
-        views = self._snapshot.zones if self._snapshot is not None else ()
-        title = next((view.title for view in views if view.unique_id == unique_id), unique_id)
         _LOGGER.info(
-            "The count of zone %s that keeps asking starts again, as the user confirmed", title
+            "The count of zone %s that keeps asking starts again, as the user confirmed",
+            view.title if view is not None else unique_id,
         )
         self.async_evaluate()
         return True
@@ -930,6 +952,11 @@ class ZbdRuntime:
                 # again.
                 unwatched = read(ZoneRaw()).given
                 states[uid] = step_zone(before, unwatched, params, clock).state
+                # Its totals stay, and go on once it is counted again; no spell runs meanwhile.
+                if (kept := self._rogue.get(uid)) is not None:
+                    rogue[uid] = replace(kept, last=None, over_since=None)
+                if (seen := self._never.get(uid)) is not None:
+                    never[uid] = replace(seen, last=None, opened_since=None, warm_since=None)
                 continue
             link = link_of.get(uid)
             reading = read(read_zone(hass, link, now))
