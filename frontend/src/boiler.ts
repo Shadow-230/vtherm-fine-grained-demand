@@ -1,5 +1,5 @@
 // What Versatile Thermostat's central boiler says, as the house widget shows it beside the plugin's
-// own answer (plan H §15.2). It is read in the browser from the entities of Versatile Thermostat's
+// own answer. It is read in the browser from the entities of Versatile Thermostat's
 // central device, found through the dashboard's SDK (`getEntryEntities`): the boiler's on/off
 // sensor and its attributes, the sensor of the active devices and the sensor of their power, and,
 // from the climate entities' attributes, which thermostats it counts as heating now. Only

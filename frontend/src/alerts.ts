@@ -1,10 +1,10 @@
 // Versatile Thermostat's thermostats as the zones tile reads them from Home Assistant's own states
-// (plan J §D.7): which `climate` entities are Versatile Thermostat's, what each is doing now, and
+// (`zones_tile.ts`): which `climate` entities are Versatile Thermostat's, what each is doing now, and
 // which of the seven alerts it carries. Nothing here is asked of the server, and nothing is written.
 //
 // The dashboard's SDK gives no function for the alerts, so they are read here from the attributes
-// Versatile Thermostat publishes on its `climate` entity (as released in 13.0.2), each by the
-// table of the plan. Rules of this file:
+// Versatile Thermostat publishes on its `climate` entity (as released in 13.0.2), each by its own
+// attribute. Rules of this file:
 // - A missing, null or wrongly typed attribute gives no alert, never a crash; a state of an
 //   unavailable thermostat has no alert (it is counted under "unavailable").
 // - Only the alerts listed here are known. A message this page does not know is simply not there;

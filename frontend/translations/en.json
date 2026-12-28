@@ -3,7 +3,6 @@
     "loading": "Loading…",
     "not_running": "The plugin is not running",
     "unreadable": "Cannot be read now; trying again",
-    "rule_unknown": "A rule this page does not know",
     "problem_unknown": "A problem this page does not know",
     "repair_unknown": "A problem is reported; see Repairs",
     "house": {
@@ -15,18 +14,8 @@
         "defer": "No answer now"
       },
       "why": {
-        "requests": "Zones ask for heat",
-        "held": "Zones still ask for some heat",
-        "power": "The open zones together take enough heat",
-        "no_requests": "No zone asks for heat",
         "all_off": "All zones are off",
-        "too_little": "What the zones ask for is too little to start the boiler",
         "none_readable_asks": "No zone that can be read asks for heat",
-        "no_opening": "Zones ask, but none that may call the boiler is open, or not long enough yet",
-        "too_weak": "Zones ask, but too weakly to call the boiler",
-        "only_joining": "Only zones that may not call the boiler alone now ask",
-        "opening_unknown": "Zones ask, but it is not known whether they are open",
-        "no_zone_data": "No zone can be read",
         "no_zone": "No zone to ask. Tick the zones that heat from the boiler in Versatile Thermostat",
         "last_failed": "The last answer; the newest check failed",
         "last_blind": "The last answer; Versatile Thermostat cannot be read now",
@@ -35,7 +24,8 @@
         "defer_bad_params": "The settings cannot be used",
         "defer_no_clock": "The clock cannot be used",
         "defer_other": "The plugin waits until it can judge again",
-        "unknown": "The reason is not known to this page"
+        "unknown": "The reason is not known to this page",
+        "not_alone": "Only one zone needs heat, and it may not call the boiler alone"
       },
       "control": {
         "active": "Versatile Thermostat follows this plugin. Its own counts and thresholds are only the backup",
@@ -52,11 +42,6 @@
         "not_ready": "Versatile Thermostat says the boiler is not ready",
         "starts_in": "Starts in up to {n} s"
       },
-      "limits": {
-        "requests": "Zones' votes: {requests}. The boiler starts from {call_on} and heats while there are more than {call_off}",
-        "power": "Power asked: {power} W. The boiler starts at {on} W and stops below {off} W",
-        "weights": "A cold zone has one vote, a slightly cold one half"
-      },
       "vt_limits": {
         "head": "Versatile Thermostat's own thresholds decide now",
         "devices": "active devices {count}, threshold {n}",
@@ -68,14 +53,29 @@
       },
       "zones": {
         "counted": "Zones that count: {n} of {m}",
-        "closed": "Not counted, because closed",
-        "opening": "Not counted yet, because their valve has just opened",
-        "opening_unknown": "Not counted, because it is not known whether they are open",
-        "joining": "Ask, but may not call the boiler alone now",
+        "closed": "Need heat, but are closed",
+        "opening_unknown": "Need heat, but it is not known whether they are open",
         "unreadable": "Cannot be read",
-        "not_checked": "Zones not checked now"
+        "not_checked": "Zones not checked now",
+        "held_open": "Not counted: their valve is open, but the zone does not ask for it",
+        "silent": "Their thermometer is silent: they do not count",
+        "no_way": "Way of calling not chosen",
+        "no_percent": "Set to per cent, but their thermostat gives none: they do not call",
+        "not_alone": "May not call the boiler alone"
       },
-      "more": "More on the page “Overview”"
+      "more": "More on the page “Overview”",
+      "limits": {
+        "sum": "The parts of the open zones add up. The boiler starts at 100 %.",
+        "capped": "A zone that may not call alone counts at most as much as the others.",
+        "taken_back": "The boiler has not started yet: the call is taken back at once when the need goes."
+      },
+      "end": {
+        "temperature": "{zone}: until it is {left} warmer",
+        "percent": "{zone}: until its request falls by {left}",
+        "unknown": "{zone}: not known now",
+        "others": "{zone}: while other zones are heated, then by its setting",
+        "along": "{zone}: only heated along, the call does not wait for it"
+      }
     },
     "zone": {
       "title": "Zone Boiler Demand: does this zone ask for heat?",
@@ -84,34 +84,22 @@
       "off": "No: the zone is off",
       "window_open": "No: its window is open",
       "skipped": "No: the zone is off or its window is open",
-      "closed_asks": "It asks, but does not count: it is closed",
-      "unknown_asks": "It asks, but does not count: it is not known whether it is open",
-      "opening_asks": "Asks, its valve has just opened: counts after a short delay",
       "role_unknown": "This page does not know how this zone counts",
-      "joins": "Asks, but may not call the boiler alone now: counts once an open zone that may call asks too",
-      "joins_none": "Does not ask; may not call the boiler alone now",
-      "closed_power": "It would count by the power of its heating, but it is closed",
-      "unknown_power": "It would count by the power of its heating, but it is not known whether it is open",
-      "full": "Yes, it asks for heat",
-      "partial_heat": "Partly: it helps keep the heat on",
-      "partial_other": "Partly: its request alone is usually not enough",
-      "power_only": "It does not ask, but the power of its heating counts",
-      "waiting": "Not yet: cooler than its setpoint for {n} min",
-      "not_enough": "Not enough to ask",
-      "not_enough_both": "Not enough to ask: close to its setpoint, and its demand is not high",
-      "not_enough_close": "Not enough to ask: close to its setpoint",
-      "not_enough_demand": "Not enough to ask: its demand is not high",
       "others": "No: Versatile Thermostat's central boiler does not count this thermostat. Tick it there if it heats from the boiler",
       "neither": "Not known yet",
-      "cooler": "Cooler than its setpoint for {n} min",
-      "double": "This zone counts double",
       "note": "The plugin does not decide about the boiler now; see the Overview",
-      "demand": "Demand: {demand} (asks from {demand_on}, until below {demand_off})",
-      "demand_no_rule": "Demand: {demand} (the plugin does not react to it now: switched off in the settings)",
-      "below": "{lack} below its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting; helps from {partial_on})",
-      "below_no_partial": "{lack} below its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting)",
-      "at_setpoint": "At its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting; helps from {partial_on})",
-      "at_setpoint_no_partial": "At its setpoint (asks from {wait_on} after {wait_min} min, from {very_cold_on} without waiting)"
+      "cooling": "No: the zone is cooling",
+      "lack": "By temperature: {lack} below its setpoint",
+      "above": "By temperature: {over} above its setpoint",
+      "at": "By temperature: at its setpoint",
+      "request": "By per cent: asks for {demand}",
+      "part": "Gives {part} of the 100 % that start the boiler",
+      "alone_k": "Starts the boiler by itself from {limit} below its setpoint",
+      "alone_pct": "Starts the boiler by itself from a request of {limit}",
+      "not_alone": "May not call the boiler alone (set in the plugin)",
+      "until_k": "The call goes on until it is {left} warmer",
+      "until_pct": "The call goes on until its request falls by {left}",
+      "until_others": "The call goes on while other zones are heated, then by its setting"
     },
     "tile": {
       "title": "Zones",
@@ -124,9 +112,8 @@
       },
       "head": "{total}, heating: {heating}",
       "state": {
-        "full": "Full vote",
-        "half": "Half vote",
-        "none": "No vote",
+        "full": "Needs heat and counts",
+        "none": "Does not count now",
         "unknown": "Not known",
         "heating": "Heating",
         "idle": "Not heating",
@@ -135,11 +122,10 @@
       },
       "count_item": "{label}: {n}",
       "bar": "Thermostats by state: {parts}",
-      "total": "Together {requests} votes, the boiler starts from {call_on}",
       "not_running": "The plugin is not running, Versatile Thermostat decides. The counts are from Home Assistant",
       "unreadable": "The plugin's answer cannot be read now; the counts are from Home Assistant",
       "defer": "The plugin gives no answer now, Versatile Thermostat decides. The counts are from Home Assistant",
-      "not_used": "The boiler does not use these votes now; the plugin's other tile says why",
+      "not_used": "The boiler does not follow the plugin now; the plugin's other tile says why",
       "alerts": "Alerts",
       "alert_open": "Open this thermostat",
       "alert": {
@@ -154,7 +140,7 @@
     },
     "zones": {
       "note": {
-        "waiting": "Versatile Thermostat has not asked the plugin yet, so these votes do not decide"
+        "waiting": "Versatile Thermostat has not asked the plugin yet, so its answer does not count yet"
       }
     },
     "tab": {
@@ -164,21 +150,22 @@
     },
     "overview": {
       "now": "Now",
-      "votes": "Votes of the zones",
+      "votes": "How near the boiler is to starting",
       "day": "The last hours",
       "zones": "Zones",
       "repairs": "Problems the plugin reports",
       "no_zones": "No zone to show",
       "gauge": {
-        "start": "the boiler starts from {n}",
-        "start_unknown": "the start limit is not known",
-        "aria": "Votes: {votes}. The boiler starts from {start}.",
-        "aria_unknown": "The votes are not known now.",
-        "aria_unused": "Votes: {votes}. {why}",
-        "none": "No votes to show now."
+        "start": "the boiler starts from 100 %",
+        "aria": "Now {value} of what starts the boiler. It starts from 100 %.",
+        "aria_unknown": "How near the boiler is to starting is not known now.",
+        "aria_unused": "Now {value} of what starts the boiler. {why}",
+        "none": "Nothing to show now.",
+        "ran": "the call goes on, zones: {n}",
+        "over": "over {n}"
       },
       "zone": {
-        "asks": "Asks for heat?",
+        "asks": "Needs heat?",
         "temperature": "Temperature",
         "setpoint": "set to {setpoint}",
         "missing": "{lack} missing",
@@ -196,34 +183,26 @@
       "range": "Hours to show",
       "since": "The record begins: {time}.",
       "slider": "Chart of the last hours",
-      "votes_title": "Votes and the boiler's start limit",
-      "votes_aria": "Votes over the last hours, with the start limit as it was then. The rows below say what each zone and the boiler's call did.",
-      "votes_aria_compact": "Votes over the last hours, with the start limit as it was then.",
+      "votes_title": "How near the boiler is to starting",
+      "votes_aria": "How near the boiler was to starting over the last hours. It starts from 100 %. The rows below say what each zone and the boiler's call did.",
+      "votes_aria_compact": "How near the boiler was to starting over the last hours. It starts from 100 %.",
       "limit_label": "the boiler starts from {n}",
-      "zones_title": "Requests of the zones",
+      "zones_title": "Zones",
       "call_row": "Boiler call (the plugin's call, not the flame)",
-      "power_title": "Power the zones ask for",
-      "power_aria": "Power over the last hours. The boiler starts at {on} W and stops below {off} W.",
-      "power_on": "Starts at {n} W",
-      "power_off": "Stops below {n} W",
       "legend": {
         "title": "Legend",
-        "votes": "Votes",
-        "limit_on": "The boiler starts from (the limit as it was then)",
-        "limit_off": "The boiler heats while there are more (the limit as it was then)",
-        "full": "Has a vote",
-        "half": "Half a vote",
-        "uncounted": "Asks, but does not count",
-        "none": "Does not ask",
+        "votes": "How near a start",
+        "limit_on": "From here the boiler starts",
+        "full": "Needs heat and counts",
+        "uncounted": "Needs heat, does not count",
+        "none": "Needs none",
         "nodata": "No data",
         "vt": "Versatile Thermostat or another plugin decided"
       },
       "state": {
-        "none": "does not ask",
-        "half": "half a vote",
-        "half_uncounted": "asks for half a vote, does not count",
-        "full": "has a vote",
-        "full_uncounted": "asks, does not count",
+        "none": "needs none",
+        "full": "needs heat and counts",
+        "full_uncounted": "needs heat, does not count",
         "unknown": "no data",
         "nodata": "no data"
       },
@@ -242,24 +221,22 @@
       "readout": {
         "title": "The chosen moment: {time}",
         "note": "In brackets: from when to when it was so.",
-        "votes_label": "Votes",
-        "votes": "{votes}; the boiler starts from {on} and heats while there are more than {off} ({range})",
+        "votes_label": "How near a start",
+        "votes": "{votes}; the boiler starts from {on} ({range})",
         "zone": "{state} ({range})",
         "call_label": "Boiler call",
         "call": "{state} ({range})",
-        "power_label": "Power",
-        "power": "{power} W ({range})",
         "unknown": "no data ({range})"
       }
     },
     "cards": {
       "boiler": {
         "title": "Zone Boiler Demand: boiler",
-        "description": "Whether the plugin asks for heat and why, the votes of the zones and which zones count."
+        "description": "Whether the plugin calls the boiler and why, how near it is, and which zones count."
       },
       "chart": {
         "title": "Zone Boiler Demand: chart",
-        "description": "The votes, each zone and the call to the boiler over the last hour, 6 hours or day."
+        "description": "How near a start was, each zone and the call to the boiler over the last hour, 6 hours or day."
       },
       "zones": {
         "title": "Zone Boiler Demand: zones",
@@ -280,7 +257,6 @@
       }
     },
     "settings": {
-      "advanced": "Show advanced settings",
       "unauthorized": "Only administrators can change these settings.",
       "unreadable": "The settings cannot be read now.",
       "retry": "Try again",
@@ -296,7 +272,7 @@
       "not_a_number": "This is not a number. Write digits, with a comma or a point for the decimals.",
       "ambiguous": "Write this without a thousands mark: 1500, or 1.5",
       "empty": "Enter a value.",
-      "optional": "optional",
+      "choose": "choose",
       "read_only": "This setting cannot be changed here. Change it in the plugin's options in Home Assistant.",
       "empty_value": "empty",
       "on": "on",
@@ -304,12 +280,7 @@
       "changed": "The settings were changed elsewhere in the meantime. Nothing was saved. They have been read again, so enter your changes again.",
       "bad_page": "This page of settings is no longer offered. The settings have been read again.",
       "lost": "What you had typed and not saved:",
-      "lost_item": "{page}: {name}: {value}",
-      "hidden": "Values you typed in settings that are hidden now are kept until you leave this page. They are saved only if you show the advanced settings again and save:",
-      "restore_title": "Undo your changes in the advanced settings?",
-      "restore_text": "Saving this page now sets the advanced settings back to their defaults. It cannot be undone.",
-      "restore_confirm": "Restore defaults",
-      "restore_cancel": "Do not restore"
+      "lost_item": "{page}: {name}: {value}"
     }
   }
 }

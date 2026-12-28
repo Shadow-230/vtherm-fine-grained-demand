@@ -1,19 +1,18 @@
-// The chart of the tab, over the last hour, six hours or day (plan J §D.4): the votes with the start
-// limit as it was then, under it one bar for each zone and one for the boiler's call, and, with the power criterion on, a second
-// small chart. Drawn by hand as SVG; what is drawn comes from `history.ts` (the model, pure), so
+// The chart of the tab, over the last hour, six hours or day: the fill with the start
+// limit as it was then, under it one bar for each zone and one for the boiler's call. Drawn by hand as SVG; what is drawn comes from `history.ts` (the model, pure), so
 // this file only sets the model on a scale.
 //
 // Rules of the drawing:
 // - Colours come from Home Assistant's theme variables only, so light and dark both read; no
-//   meaning rests on colour: every kind has its own pattern or shape (a full vote is a tall solid
-//   bar, half a vote a short striped one, one that asks but does not count an outline with dots,
+//   meaning rests on colour: every kind has its own pattern or shape (a zone that counts is a tall
+//   solid bar, one that needs heat but does not count an outline with dots,
 //   "no data" an even pale ground with its words, "Versatile Thermostat decided" horizontal lines), and the legend
 //   says each in words.
 // - The time axis begins where the record does, when that is later than the chosen hours.
 // - The start limit is drawn last, on a halo of the card's colour, and names itself.
 // - A gap, a stretch before the record and an unknown value are drawn as "no data", never as zero.
 // - Every moment has words: a tap, a click, a mouse over the chart or the arrow keys put a cursor on
-//   it and the text below says the votes, the limits, who decided, each zone and the call; the plot is
+//   it and the text below says the fill, the start limit, who decided, each zone and the call; the plot is
 //   a slider (no live region) whose value text is the same words; each bar also has its summary of
 //   how long each state lasted, for a screen reader.
 // - What does not depend on the cursor is drawn once for a record, a width, a layout and a language;
@@ -31,7 +30,6 @@ import {
   callWords,
   dayClockText,
   modelOf,
-  powerScale,
   readoutAt,
   readoutText,
   reducedCall,
@@ -52,7 +50,7 @@ import {
   type ZoneKind,
   knownFrom,
 } from "./history";
-import { formatted, translate } from "./shared";
+import { formatted, shareText, translate } from "./shared";
 
 /** The element's tag name. */
 export const CHART_TAG = "vtherm-zone-boiler-demand-chart";
@@ -64,12 +62,10 @@ const DEFAULT_WIDTH = 640;
 const VOTES_HEIGHT = 170;
 const VOTES_HEIGHT_NARROW = 140;
 const VOTES_HEIGHT_COMPACT = 110;
-const POWER_HEIGHT = 84;
 const BAR_HEIGHT = 36;
-/** A bar's own place in its row: its top, its bottom, and the top of one of half the height. */
+/** A bar's own place in its row: its top and its bottom. */
 const BAR_TOP = 3;
 const BAR_BOTTOM = 33;
-const BAR_MIDDLE = 18;
 /** The narrowest a stretch is drawn, and the narrowest that holds the words "no data". */
 const LEAST_MARK = 1.5;
 const LEAST_WORDS = 90;
@@ -97,9 +93,6 @@ const px = (value: number): number => Math.round(value * 10) / 10;
 /** The patterns that tell the kinds apart without colour. Each svg has its own, under its own ids. */
 function patterns(id: string): TemplateResult {
   return svg`<defs>
-    <pattern id="${id}-half" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-      <rect width="2.5" height="5" class="fill-heat"></rect>
-    </pattern>
     <pattern id="${id}-dots" width="4" height="4" patternUnits="userSpaceOnUse">
       <circle cx="2" cy="2" r="0.9" class="fill-heat"></circle>
     </pattern>
@@ -233,13 +226,6 @@ const STYLES = css`
     fill: var(--zbd-grey);
     opacity: 0.13;
   }
-  .limit-off {
-    stroke: var(--primary-text-color);
-    stroke-width: 1.5;
-    stroke-dasharray: 1.5 3;
-    fill: none;
-    opacity: 0.8;
-  }
   .band-vt {
     opacity: 0.9;
   }
@@ -338,10 +324,6 @@ const STYLES = css`
   .sw.full {
     background: var(--heat);
   }
-  .sw.half {
-    background: repeating-linear-gradient(135deg, var(--heat) 0 2px, transparent 2px 5px);
-    border: 1px solid var(--heat);
-  }
   .sw.uncounted {
     background: radial-gradient(circle, var(--heat) 0 1px, transparent 1.5px) 0 0 / 4px 4px;
     border: 1.5px solid var(--heat);
@@ -365,10 +347,6 @@ const STYLES = css`
   .sw.dashed {
     height: 0;
     border-top: 3px dashed var(--primary-text-color);
-  }
-  .sw.dotted {
-    height: 0;
-    border-top: 2px dotted var(--primary-text-color);
   }
   .readout ul {
     margin: 0;
@@ -570,21 +548,22 @@ export class HistoryChart extends LitElement {
     return svg`<line class="cursor" x1=${at} x2=${at} y1=${top} y2=${bottom}></line>`;
   }
 
-  /** The votes, the two limits as they were, and who decided. */
+  /** The fill, the start limit as it was, and who decided. */
   private votesChart(model: HistoryModel, t: ReturnType<typeof translate>): TemplateResult {
     const height = this.compact ? VOTES_HEIGHT_COMPACT : this.slim ? VOTES_HEIGHT_NARROW : VOTES_HEIGHT;
     const top = PLOT_TOP;
     const bottom = height - PLOT_BOTTOM;
     // What does not depend on the cursor is drawn once per record, width, layout and language.
     const body = this.cached("votes", () => {
-      const scale = votesScale(model.votes);
+      const scale = votesScale();
       const y = (value: number): number => bottom - (value / scale.max) * (bottom - top);
       const x = (time: number): number => this.x(time);
       const id = `zbd${this.uid}-votes`;
-      const votes = (span: VotesSpan): number | null => (span.gap ? null : span.votes);
-      // The plugin's limits moved the boiler only while the plugin decided: elsewhere they are not drawn.
+      const drawn = (value: number | null): number | null => (value === null ? null : Math.min(value, scale.max));
+      const votes = (span: VotesSpan): number | null => (span.gap ? null : drawn(span.votes));
+      // The plugin's limit moved the boiler only while the plugin decided: elsewhere it is not drawn.
       const limit = (pick: (span: VotesSpan) => number | null) => (span: VotesSpan): number | null =>
-        span.gap || span.decidedBy !== "plugin" ? null : pick(span);
+        span.gap || span.decidedBy !== "plugin" ? null : drawn(pick(span));
       // One ground for a whole unknown stretch, whatever else changed in it; one that Versatile Thermostat
       // decided has its own pattern.
       const unknown: { from: number; to: number }[] = [];
@@ -610,7 +589,7 @@ export class HistoryChart extends LitElement {
         const start = px(x(from)) + 6;
         const right = this.width - PAD_RIGHT;
         const fits = start + LIMIT_WORDS <= right;
-        return svg`<text class="limit-text" x=${fits ? start : right} text-anchor=${fits ? "start" : "end"} y=${px(above < top + 12 ? y(on) + 17 : above)}>${t("dashboard.chart.limit_label", { n: formatted(on, this.language, 2) })}</text>`;
+        return svg`<text class="limit-text" x=${fits ? start : right} text-anchor=${fits ? "start" : "end"} y=${px(above < top + 12 ? y(on) + 17 : above)}>${t("dashboard.chart.limit_label", { n: shareText(on, this.language) })}</text>`;
       };
       const vt = model.votes.filter((span) => !span.gap && span.decidedBy === "vt");
       const span = (one: VotesSpan, fill: string, extra: string) =>
@@ -618,14 +597,13 @@ export class HistoryChart extends LitElement {
       return svg`${patterns(id)}
       ${scale.ticks.map(
         (tick) => svg`<line class="grid" x1=${PAD_LEFT} x2=${this.width - PAD_RIGHT} y1=${px(y(tick))} y2=${px(y(tick))}></line>
-          <text class="axis-text" x=${PAD_LEFT - 6} y=${px(y(tick)) + 4} text-anchor="end">${formatted(tick, this.language, 0)}</text>`,
+          <text class="axis-text" x=${PAD_LEFT - 6} y=${px(y(tick)) + 4} text-anchor="end">${shareText(tick, this.language)}</text>`,
       )}
       ${this.verticals(model, top, bottom)}
       ${unknown.map((one) => this.noData(one, top, bottom - top))}
       ${vt.map((one) => span(one, `url(#${id}-vt)`, "band-vt"))}
       <path class="votes-area" d=${stepArea(model.votes, votes, x, y, y(0))}></path>
       <path class="votes-line" d=${stepPath(model.votes, votes, x, y)}></path>
-      <path class="limit-off" d=${stepPath(model.votes, limit((one) => one.callOff), x, y)}></path>
       <path class="halo" d=${limitOn}></path>
       <path class="limit-on" d=${limitOn}></path>
       ${newest === null ? nothing : limitText(newest)}`;
@@ -653,17 +631,12 @@ export class HistoryChart extends LitElement {
       const x0 = px(this.x(one.from));
       const w = px(Math.max(LEAST_MARK, this.x(one.to) - this.x(one.from)));
       const tall = BAR_BOTTOM - BAR_TOP;
-      const short = BAR_BOTTOM - BAR_MIDDLE;
       switch (one.kind) {
         case "full":
         case "heat":
           return svg`<rect class="heat" x=${x0} y=${BAR_TOP} width=${w} height=${tall}></rect>`;
-        case "half":
-          return svg`<rect class="outline" x=${x0} y=${BAR_MIDDLE} width=${w} height=${short} fill="url(#${id}-half)"></rect>`;
         case "full_uncounted":
           return svg`<rect class="outline" x=${x0} y=${BAR_TOP} width=${w} height=${tall} fill="url(#${id}-dots)"></rect>`;
-        case "half_uncounted":
-          return svg`<rect class="outline" x=${x0} y=${BAR_MIDDLE} width=${w} height=${short} fill="url(#${id}-dots)"></rect>`;
         case "vt":
           return svg`<rect x=${x0} y=${BAR_TOP} width=${w} height=${tall} fill="url(#${id}-vt)"></rect>`;
         case "none":
@@ -688,65 +661,6 @@ export class HistoryChart extends LitElement {
     </svg>`;
   }
 
-  /** The power, the second small chart: where it starts and stops the boiler. */
-  private powerChart(model: HistoryModel, t: ReturnType<typeof translate>): TemplateResult | typeof nothing {
-    const power = model.power;
-    if (power === null) return nothing;
-    const top = PLOT_TOP;
-    const bottom = POWER_HEIGHT - PLOT_BOTTOM;
-    const body = this.cached("power", () => {
-      const scale = powerScale(power.spans, power.onW, power.offW);
-      const y = (value: number): number => bottom - (value / scale.max) * (bottom - top);
-      const id = `zbd${this.uid}-power`;
-      const unknown = power.spans.filter((one) => one.watts === null);
-      const line = (value: number | null) =>
-        value === null
-          ? nothing
-          : svg`<line class=${value === power.onW ? "limit-on" : "limit-off"} x1=${PAD_LEFT} x2=${this.width - PAD_RIGHT} y1=${px(y(value))} y2=${px(y(value))}></line>`;
-      // The spans are shaped as the votes' for the same step line.
-      const asVotes: VotesSpan[] = power.spans.map((one) => ({
-        from: one.from,
-        to: one.to,
-        gap: one.watts === null,
-        votes: one.watts,
-        callOn: null,
-        callOff: null,
-        decidedBy: "unknown",
-      }));
-      const x = (time: number): number => this.x(time);
-      const watts = (one: VotesSpan): number | null => one.votes;
-      return svg`${patterns(id)}
-        ${scale.ticks.map(
-          (tick) => svg`<line class="grid" x1=${PAD_LEFT} x2=${this.width - PAD_RIGHT} y1=${px(y(tick))} y2=${px(y(tick))}></line>
-            <text class="axis-text" x=${PAD_LEFT - 6} y=${px(y(tick)) + 4} text-anchor="end">${formatted(tick, this.language, 0)}</text>`,
-        )}
-        ${this.verticals(model, top, bottom)}
-        ${unknown.map((one) => this.noData(one, top, bottom - top))}
-        <path class="votes-area" d=${stepArea(asVotes, watts, x, y, y(0))}></path>
-        <path class="votes-line" d=${stepPath(asVotes, watts, x, y)}></path>
-        ${line(power.offW)} ${line(power.onW)}`;
-    });
-    return html`
-      <h4 class="title">${t("dashboard.chart.power_title")}</h4>
-      <svg
-        width=${this.width}
-        height=${POWER_HEIGHT}
-        viewBox="0 0 ${this.width} ${POWER_HEIGHT}"
-        role="img"
-        aria-label=${t("dashboard.chart.power_aria", {
-          on: power.onW === null ? "—" : formatted(power.onW, this.language, 0),
-          off: power.offW === null ? "—" : formatted(power.offW, this.language, 0),
-        })}
-      >
-        ${body} ${this.cursorLine(top, bottom)}
-      </svg>
-      <ul class="legend">
-        <li><span class="sw dashed"></span>${t("dashboard.chart.power_on", { n: power.onW === null ? "—" : formatted(power.onW, this.language, 0) })}</li>
-        <li><span class="sw dotted"></span>${t("dashboard.chart.power_off", { n: power.offW === null ? "—" : formatted(power.offW, this.language, 0) })}</li>
-      </ul>
-    `;
-  }
-
   /** The time axis. Its right edge says "now" while the record is current, else the record's own time
    * (`edge`, with its day when it is not today), so a record that stopped is never shown as now. */
   private axis(model: HistoryModel, edge: string): TemplateResult {
@@ -769,8 +683,7 @@ export class HistoryChart extends LitElement {
     return html`<h4 class="title">${t("dashboard.chart.legend.title")}</h4>
     <ul class="legend" aria-label=${t("dashboard.chart.legend.title")}>
       ${item("line", "dashboard.chart.legend.votes")} ${item("dashed", "dashboard.chart.legend.limit_on")}
-      ${item("dotted", "dashboard.chart.legend.limit_off")} ${item("full", "dashboard.chart.legend.full")}
-      ${item("half", "dashboard.chart.legend.half")} ${item("uncounted", "dashboard.chart.legend.uncounted")}
+      ${item("full", "dashboard.chart.legend.full")} ${item("uncounted", "dashboard.chart.legend.uncounted")}
       ${item("none", "dashboard.chart.legend.none")} ${item("nodata", "dashboard.chart.legend.nodata")}
       ${item("vt", "dashboard.chart.legend.vt")}
     </ul>`;
@@ -881,7 +794,7 @@ export class HistoryChart extends LitElement {
           ),
         )}
         ${call()}
-        ${this.axis(model, edge)} ${this.powerChart(model, t)}
+        ${this.axis(model, edge)}
       </div>
       ${this.readout(whole, t)} ${this.legend(t)}
     `;

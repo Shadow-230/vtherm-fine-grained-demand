@@ -6,6 +6,45 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **When the boiler starts:** every zone that needs heat and has its valve open gives a part of
+  100 %. At 100 % the boiler starts, for one zone or for several together. With the usual limits a
+  zone of middle power starts it by itself when it is 0.1 °C too cold, or when it asks for 15 %.
+  Before: votes, waiting times and a request of 95 %. Nothing to do; the guide, section
+  [4.1](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#41-when-the-plugin-calls-the-boiler), explains it.
+- **When it stops:** once the boiler runs, it heats until the zones in the call have had enough:
+  0.1 °C above the setpoint, a request under 5 %, or a valve that their regulator has shut. Before:
+  a regulator's request ended under 30 %.
+- **Two ways of calling,** chosen for each zone: by temperature or by per cent. Before: one rule for
+  all. Choose the way of every zone under "Zones": until you do, the zone does not call the boiler and
+  a repair names it.
+- **Power counts by itself:** a stronger zone calls sooner. Before: a separate rule that was off.
+  Enter "Device power" in every thermostat in Versatile Thermostat.
+- **VT's "Activation delay" is the valves' time,** and the plugin has no such time of its own. Set it to
+  the time your slowest valve needs to open, about 3 minutes for many. **The advice to set it to 0 no
+  longer holds.** See the guide, section
+  [4.3](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold).
+- **Relays:** give every thermostat on a relay that calls the boiler a cycle of 30 minutes, radiators
+  too. With a shorter one a zone may never start the boiler.
+- **The switches of the zones are gone:** "May call the boiler alone" is now a setting of the zone.
+  Change the automations that used the switches, and delete those left "unavailable" by hand.
+- **New settings, "Home" and "Zones":** of the earlier ones only the boiler pump's entity and the
+  minutes the water still heats stay. Open the options after the update. See the guide, section
+  [12](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#options-and-risks).
+- **The dashboard and the cards** show one gauge up to 100 %, each zone's way and part, and what is left
+  of a running call. Before: votes and power. Refresh the page in the browser after the update.
+
+### Diagnostics
+
+- **New repairs:** "Choose how these zones call the boiler", "The power of some zones is not given",
+  "The boiler may start before the valves are open", a zone that cannot call by per cent, "No zone says
+  whether its valve is open", "No thermometer reports any more", and a zone far below its setpoint that
+  gets no heat.
+- **Gone:** "The boiler's start delays add up".
+
+## [0.1.0-beta.2] - 2026-12-27
+
 These notes describe the whole plugin. It is a beta: it passed its checks on a test Home Assistant,
 but has not run for long yet.
 
