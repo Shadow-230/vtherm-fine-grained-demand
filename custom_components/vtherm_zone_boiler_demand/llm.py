@@ -6,10 +6,11 @@ that uses a language model. The plugin has no MCP code of its own, and nothing i
 imports this module: whatever fails here, the heating is not touched.
 
 **Who gets them.** The tools stand in the set "Assist" only, and only while at least one of the
-plugin's own entities is exposed to the assistant asking (Home Assistant's "Expose" screen). A zone
-is told only where its VT climate is exposed too; the others are counted and never named, in every
-tool. An entity (the boiler's pump) is named only where it is exposed. What a tool answers goes to
-the AI provider the user chose, so when in doubt less is told.
+plugin's own entities is exposed to the assistant asking (Home Assistant's "Expose" screen); each
+call checks it again, since a client may keep its list of tools. A zone is told only where its VT
+climate is exposed too; the others are counted and never named, in every tool. An entity (the
+boiler's pump) is named only where it is exposed. What a tool answers goes to the AI provider the
+user chose, so when in doubt less is told.
 
 **What they tell** is what the dashboard's commands and the entities already show, worked out by the
 same functions, and the settings the running plugin judges with. No tool evaluates, writes, calls a
@@ -18,7 +19,8 @@ and of a house that could not be judged no figure of the common measure or the c
 Codes come with their texts in Home Assistant's language (``<key>_text``), temperatures in its unit,
 times in its time zone.
 
-A tool never raises: wrong arguments, a plugin that does not run and a failure are error results.
+A tool never raises: wrong arguments, a plugin that does not run or is not exposed any more and a
+failure are error results.
 """
 
 from __future__ import annotations
@@ -77,10 +79,56 @@ if TYPE_CHECKING:
     from .options import Degrees
     from .runtime import ZbdRuntime, ZoneView
 
-__all__ = ["FAILED", "INVALID_ARGUMENTS", "NOT_EXPOSED", "PROMPT", "TOOLS", "async_get_tools"]
+__all__ = [
+    "FAILED",
+    "INVALID_ARGUMENTS",
+    "NOT_EXPOSED",
+    "NO_LONGER_EXPOSED",
+    "PROMPT",
+    "TOOLS",
+    "async_get_tools",
+]
 
 _LOGGER = logging.getLogger(__name__)
 
+# What the keys mean, for those who read only the prompt or only the answers: a client of the Model
+# Context Protocol server lists the tools and may never ask for the prompt.
+_HIDDEN: Final = (
+    "Zones not exposed to this assistant are only counted, in the keys that end in _not_exposed."
+)
+_CODES: Final = (
+    "A key that ends in _text says its code in words. null: not known, or there is none."
+)
+_LIMIT_UNIT: Final = "own_limit and to_end are in limit_unit."
+_MEASURE: Final = (
+    "The measure: the parts of the zones add up. A zone that may not call alone counts at most as "
+    "much as the others together; one whose thermometer is silent (role unsure) not at all."
+)
+_CALL: Final = (
+    "The call: until the boiler has run in it, a call ends as soon as the zones together fall "
+    "under 100 %; after that it goes on until no zone holds it."
+)
+_HOLDS: Final = (
+    "A zone in the call holds it until it has had enough (to_end); one that may not call alone "
+    "only while the valve of another zone in the call is open, or while it is at its own limit and "
+    "its setting keep allows it."
+)
+_REASONS: Final = (
+    "Reason resting: the call goes on, the boiler stands still until a relay is on again; no other "
+    "room's open valve can carry the burn meanwhile. Reason all_silent: no thermometer reports, no "
+    "heat until one does. Reason evaluation_failed: nothing current is known."
+)
+_ZONE_TERMS: Final = (
+    "full_demand_share_pct: the share of a zone's running time at full demand since that count "
+    "began, possibly weeks; keeps_asking: that share is suspiciously high; never: why the zone can "
+    "never call. An old temperature is null, and the shortfall with it."
+)
+_VT_SIDE: Final = (
+    "vt_thresholds and vt_boiler_before: what VT said at its last question, vt_asked_ago_s seconds "
+    "ago, the second being its command before that question. vt_rule: the plugin's answer beside "
+    "VT's own rule; only_vt_heat: only VT's rule would have heated; only_plugin_heat: only the "
+    "plugin wanted heat."
+)
 PROMPT: Final = (
     "Zone Boiler Demand for Versatile Thermostat decides whether the house needs the boiler now: "
     "every zone with an open valve fills a part of one measure: its shortage of temperature, or "
@@ -88,30 +136,22 @@ PROMPT: Final = (
     f"Versatile Thermostat (VT) for heat, and VT switches the boiler. Its tools ({DOMAIN}__…) tell "
     "its answer and why, the zones as it sees them, its last 24 hours and its settings. They only "
     "read: none of them changes the boiler, a zone or a setting, and none reads the boiler itself. "
-    "Temperatures are in the unit each answer names, own_limit and to_end in limit_unit. Zones not "
-    "exposed to this assistant are only counted, in the keys that end in _not_exposed; "
-    "zones_asking and zones_counted include them. A key that ends in _text says its code in words. "
-    "null: not known, or there is none. The measure: the parts of the zones add up. A zone that "
-    "may not call alone counts at most as much as the others together; one whose thermometer is "
-    "silent (role unsure) not at all. The call: it goes on until no zone holds it. A zone that may "
-    "not call alone holds it while the valve of another zone in the call is open; as the only open "
-    "one only by its setting keep. Reason resting: the call goes on, the boiler stands still until "
-    "a relay is on again; no other room's open valve can carry the burn meanwhile. Reason "
-    "all_silent: no thermometer reports, no heat until one does. Reason evaluation_failed: nothing "
-    "current is known. The zones: full_demand_share_pct is the share of a zone's running time at "
-    "full demand since that count began, possibly weeks; keeps_asking: that share is suspiciously "
-    "high; never: why the zone can never call. An old temperature is null, and the shortfall with "
-    "it. VT's side: vt_thresholds and vt_boiler_before are what VT said at its last question, "
-    "vt_asked_ago_s seconds ago, the second being its command before that question. only_vt_heat: "
-    "only VT's rule would have heated; only_plugin_heat: only the plugin wanted heat."
+    "Temperatures are in the unit each answer names. "
+    f"{_LIMIT_UNIT} {_HIDDEN} {_CODES} {_MEASURE} {_CALL} {_HOLDS} {_REASONS} {_ZONE_TERMS} "
+    f"{_VT_SIDE}"
 )
 INVALID_ARGUMENTS: Final = "invalid_arguments"
 FAILED: Final = "failed"
+NO_LONGER_EXPOSED: Final = "not_exposed"
 NOT_EXPOSED: Final = "set, not exposed"
 """What is told of an entity that is chosen but not exposed to the assistant asking."""
 _NOT_RUNNING_MESSAGE: Final = (
     "Zone Boiler Demand is not running: it is not set up, it is disabled, or its setup failed. "
     "Check it under Settings → Devices & services."
+)
+_NO_LONGER_EXPOSED_MESSAGE: Final = (
+    "Zone Boiler Demand is not exposed to this assistant any more, so nothing is told. To allow it "
+    "again, expose one of its entities under Settings → Voice assistants → Expose."
 )
 _FAILED_MESSAGE: Final = (
     "The tool could not read Zone Boiler Demand's data; the error is in Home Assistant's log."
@@ -121,6 +161,8 @@ HOURS_MAX: Final = 24
 """The record's whole length, and the default."""
 LIMIT_DEFAULT: Final = 50
 LIMIT_MAX: Final = 200
+NAME_MAX: Final = 100
+"""A zone's name is cut there: it is the user's text and may be of any length."""
 _TEXT_CATEGORIES: Final = ("entity", "options", "selector", "issues")
 _HEAT_CALL: Final = "binary_sensor.heat_call"
 _HEAT_UNAVAILABLE: Final = "binary_sensor.heat_unavailable"
@@ -190,7 +232,7 @@ class _Ask:
             return None
         if not _exposed(self.hass, self.assistant, entity_id):
             return None
-        return zone.title.strip() or unique_id, entity_id
+        return _name(zone.title) or _name(unique_id), entity_id
 
     def text(self, path: str, code: object) -> str | None:
         """The text of a code, ``path`` without the part before the entity's name; the code itself
@@ -212,6 +254,11 @@ class _Ask:
             told[name] = values[name]
             told[f"{name}_text"] = self.attribute(entity, name, values[name])
         return told
+
+
+def _name(title: str) -> str:
+    """A title in one line of at most ``NAME_MAX`` characters."""
+    return " ".join(title.split())[:NAME_MAX].rstrip()
 
 
 def _time(seconds: object) -> str | None:
@@ -283,6 +330,8 @@ class ReadTool(ha_llm.Tool):
     from memory; an error result, never an exception, where any of it fails."""
 
     integration = DOMAIN
+    notes: str
+    """What the description has no room for, told with every answer."""
     annotations = ha_llm.ToolAnnotations(
         read_only=True, destructive=False, idempotent=True, open_world=False
     )
@@ -309,16 +358,19 @@ class ReadTool(ha_llm.Tool):
             )
             if runtime is None or entry is None:
                 return _error(NOT_RUNNING, _NOT_RUNNING_MESSAGE)
+            assistant = str(llm_context.assistant or "")
+            if not _own_entity_exposed(hass, assistant):
+                return _error(NO_LONGER_EXPOSED, _NO_LONGER_EXPOSED_MESSAGE)
             ask = _Ask(
                 hass,
                 runtime,
                 entry,
-                str(llm_context.assistant or ""),
+                assistant,
                 texts,
                 None if version is None else str(version),
                 _zones_now(hass),
             )
-            return ha_llm.ToolResult(data=self.answer(ask, args))
+            return ha_llm.ToolResult(data={**self.answer(ask, args), "notes": self.notes})
         except Exception:
             _LOGGER.exception("The AI assistants' tool %s failed", self.name)
             return _error(FAILED, _FAILED_MESSAGE)
@@ -337,16 +389,20 @@ class StatusTool(ReadTool):
     description = (
         "Whether Zone Boiler Demand asks for the boiler's heat now, and why. answer: what "
         "Versatile Thermostat (VT) gets when it asks: heat, idle (no heat), or defer. With defer, "
-        "or while control is not active, VT's own thresholds decide. fill_pct: the open zones "
-        "together, 100 starts the boiler; null when the house could not be judged. It tells when a "
-        "call begins, not how long it lasts: with call_has_run true (the boiler has run in this "
-        "call, or may have) the call goes on for zones_in_call, however small fill_pct is. After "
-        "the answer turns to heat VT still waits vt_activation_delay_s; a valve must stay open all "
-        "that time. zones_asking: how many need heat. boiler_command: VT's last command, worked "
-        "out from its questions, not a reading of the boiler. heat_unavailable: whether the "
-        "radiators get no heat from it. vt_rule: the answer beside VT's own rule. repairs: what "
-        "needs the user. answer_age_s: since the plugin last judged the house. Use it for 'does "
-        "the house call the boiler, and why?'."
+        "or while control is not active, VT's own thresholds, or another plugin (control taken), "
+        "decide. fill_pct: the open zones together, 100 starts the boiler; null when the house "
+        "could not be judged. It tells when a call begins, not how long it lasts: with "
+        "call_has_run true (the boiler has run in this call, or may have) the call goes on for "
+        "zones_in_call, however small fill_pct is. After the answer turns to heat VT still waits "
+        "vt_activation_delay_s; a valve must stay open all that time. zones_asking: how many need "
+        "heat. boiler_command: VT's last command, worked out from its questions, not a reading of "
+        "the boiler. heat_unavailable: whether the radiators get no heat from it. repairs: what "
+        "needs the user. notes: what the other keys mean. Use it for 'does the house call the "
+        "boiler, and why?'."
+    )
+    notes = (
+        f"{_CALL} {_REASONS} {_VT_SIDE} answer_age_s: since the plugin last judged the house. "
+        f"{_HIDDEN} zones_asking and zones_counted include them. {_CODES}"
     )
 
     def answer(self, ask: _Ask, args: Mapping[str, Any]) -> dict[str, Any]:
@@ -379,7 +435,7 @@ class StatusTool(ReadTool):
                 if current
                 else None
             ),
-            "zones_outside": len(view["others"]),
+            "zones_outside": len(view["others"]) if current else None,
             "heat_unavailable": _heat_unavailable(ask),
             "vt_rule": _vt_rule(ask, current=current),
             "repairs": repairs,
@@ -488,13 +544,14 @@ class ZonesTool(ReadTool):
         "above its setpoint. holds_call: the call goes on for it. role: what it does, or why it "
         "does not count; held_open: open, not at its request. open: long enough. power_w null: not "
         "given in VT; counts_as_pct: its weight, 100 for middle power. current false: nothing "
-        "current is known, no zone is told. Use it for 'which zone keeps the boiler on?', 'why "
-        "does this zone not call?'."
+        "current is known. notes: more on these. Use it for 'which zone keeps the boiler on?', "
+        "'why does this zone not call?'."
     )
+    notes = f"{_MEASURE} {_CALL} {_HOLDS} {_LIMIT_UNIT} {_ZONE_TERMS} {_HIDDEN} {_CODES}"
 
     def answer(self, ask: _Ask, args: Mapping[str, Any]) -> dict[str, Any]:
         view = dashboard_view(ask.hass, ask.runtime)
-        details = _zone_details(ask)
+        details, current = _zone_details(ask), view["reason"] != FAILED_REASON
         zones: list[dict[str, Any]] = []
         hidden = 0
         for row in _rows(ask, view):
@@ -528,11 +585,11 @@ class ZonesTool(ReadTool):
             )
         return {
             "temperature_unit": ask.unit,
-            "current": view["reason"] != FAILED_REASON,
+            "current": current,
             "evaluated_at": _evaluated_at(ask),
             **ask.coded(_HEAT_CALL, view, "reason"),
             "zones": zones,
-            "zones_not_exposed": hidden,
+            "zones_not_exposed": hidden if current else None,
         }
 
 
@@ -592,18 +649,25 @@ class HistoryTool(ReadTool):
     name = f"{DOMAIN}__history"
     title = "Boiler demand history"
     description = (
-        "What the plugin answered over the last hours (24 at most), the newest first. Each entry "
-        "holds from its time until the next newer one or a gap (nobody watched); the last can be "
-        "from before the window. plugin_answer: true for heat, false for none, null for no answer. "
-        "decided_by vt: VT's own thresholds decided then, whatever plugin_answer says; what they "
-        "decided is not in the record. fill_pct: the open zones together, 100 starts the boiler; a "
-        "call that runs goes on below it. zones_asking: who needed heat. counts true: it filled a "
-        "part or was in the call; a zone that only counts together, one that calls alone and one "
-        "the call still heats just above its setpoint look the same. counts false: it did not "
-        "count, for example with its valve shut. zones_not_known: not readable, a silent "
-        "thermometer, no way of calling chosen, or not counted then. older_not_shown: entries left "
-        "out by limit. Use it for 'how often did the house call the boiler last night, and which "
-        "zone did?'."
+        "What the plugin answered over the last hours (24 at most), the newest first. An entry "
+        "begins where the answer, who decides or what a zone does changes, and holds until the "
+        "next newer one or a gap (nobody watched); the last can be from before the window. "
+        "plugin_answer: true for heat, false for none, null for no answer. decided_by vt: VT's own "
+        "thresholds, or another plugin (control taken), decided, whatever plugin_answer says; what "
+        "they decided is not in the record. fill_pct: the figure at the entry's time, not after "
+        "it; 100 starts the boiler, a call that runs goes on below it. zones_asking: who needed "
+        "heat; counts true: it filled a part or was in the call, false: it did not count, for "
+        "example with its valve shut. zones_not_known: not readable, a silent thermometer, no way "
+        "of calling chosen, or set to per cent and its thermostat gives none. older_not_shown: "
+        "entries left out by limit. Use it for 'how often did the house call the boiler last "
+        "night, and which zone did?'."
+    )
+    notes = (
+        "counts true: a zone that only counts together, one that calls alone and one the call "
+        "still heats just above its setpoint look the same. fill_pct: the open zones together, in "
+        "per cent of what starts the boiler; it moves on within an entry. A zone not counted then "
+        "is in zones_not_known; a thermostat VT no longer has is left out. "
+        f"{_HIDDEN} {_CODES}"
     )
     parameters = probatio.Schema(
         {
@@ -628,20 +692,16 @@ class HistoryTool(ReadTool):
         record = history_view(ask.hass, ask.runtime)
         end = record["to"]
         start = max(record["from"], end - math.ceil(args["hours"] * 3600))
-        zones = [ask.zone(zone["id"]) for zone in record["zones"]]
-        names = [None if zone is None else zone[0] for zone in zones]
-        snapshot = ask.runtime.snapshot
-        counted = {view.unique_id for view in snapshot.zones} if snapshot is not None else set()
-        known = [zone["id"] in counted for zone in record["zones"]]
+        zones = _recorded(ask, record)
         gaps = [(max(first, start), last) for first, last in record["gaps"] if last > start]
-        points = _points(record)
-        inside = [point for point in points if point.at > start]
-        before = [point for point in points if point.at <= start]
+        entries = _entries(record, zones)
+        inside = [entry for entry in entries if entry[0] > start]
+        before = [entry for entry in entries if entry[0] <= start]
         # What held at the window's start, unless nobody watched any more by then.
-        if before and not any(before[-1].at <= first <= start for first, _last in record["gaps"]):
+        if before and not any(before[-1][0] <= first <= start for first, _last in record["gaps"]):
             inside.insert(0, before[-1])
         else:  # nothing is known before the first entry or the first gap: a time nobody watched
-            until = min([end, *(point.at for point in inside[:1]), *(gap[0] for gap in gaps[:1])])
+            until = min([end, *(entry[0] for entry in inside[:1]), *(gap[0] for gap in gaps[:1])])
             if gaps and gaps[0][0] == until:
                 gaps[0] = (start, gaps[0][1])
             elif until > start:
@@ -650,64 +710,77 @@ class HistoryTool(ReadTool):
         return {
             "from": _time(start),
             "to": _time(end),
-            "entries": [_entry(point, names, known) for point in reversed(told)],
+            "entries": [{"time": _time(at), **entry} for at, entry in reversed(told)],
             "older_not_shown": len(inside) - len(told),
             "gaps": [{"from": _time(first), "to": _time(last)} for first, last in gaps],
-            "zones_not_exposed": sum(
-                name is None and (ask.zones is None or zone["id"] in ask.zones)
-                for name, zone in zip(names, record["zones"], strict=True)
-            ),
+            "zones_not_exposed": sum(zone.name is None and not zone.gone for zone in zones),
         }
 
 
 @dataclass(frozen=True, slots=True)
-class _Point:
-    """A point of the record in full: what held from ``at`` on."""
+class _Recorded:
+    """A zone of the record as it stands now."""
 
-    at: int
-    fill: float | None
-    """How full the common measure is, in per cent; None when the house was not judged."""
-    call: bool | None
-    decided_by: str
-    marks: Mapping[int, str]
-    """The zones' states, by the zone's place in the record."""
+    name: str | None
+    """None: it may not be told."""
+    gone: bool
+    """VT no longer has the thermostat, so whether it was exposed is not known: it is left out.
+    While VT cannot be read none is gone."""
+    counted: bool
+    """Judged now: one no longer counted is not "not known" ever since."""
 
 
-def _points(record: Mapping[str, Any]) -> list[_Point]:
-    """The record's points, oldest first, the zones' states carried on from the points before."""
+def _recorded(ask: _Ask, record: Mapping[str, Any]) -> list[_Recorded]:
+    """The record's zones, by their places in it."""
+    snapshot = ask.runtime.snapshot
+    counted = {view.unique_id for view in snapshot.zones} if snapshot is not None else set()
+    zones: list[_Recorded] = []
+    for unique_id in (zone["id"] for zone in record["zones"]):
+        zone = ask.zone(unique_id)
+        gone = ask.zones is not None and unique_id not in ask.zones
+        zones.append(_Recorded(None if zone is None else zone[0], gone, unique_id in counted))
+    return zones
+
+
+def _entries(record: Mapping[str, Any], zones: list[_Recorded]) -> list[tuple[int, dict[str, Any]]]:
+    """The record as it is told, oldest first, each entry with its time. A point begins an entry
+    where anything told but the figure of the fill changes, and after a gap; an entry has the fill
+    at its time."""
     marks: dict[int, str] = {}
-    points: list[_Point] = []
+    entries: list[tuple[int, dict[str, Any]]] = []
+    said: tuple[object, ...] | None = None
+    seen = 0
     for at, fill, call, _call_on, _call_off, decided_by, changed in record["points"]:
-        marks = {**marks, **dict(changed)}
-        points.append(_Point(at, fill, call, decided_by, marks))
-    return points
+        marks.update(changed)
+        asked = _asked(marks, zones)
+        says = (call, decided_by, fill is None, asked)
+        if says != said or any(seen <= first < at for first, _last in record["gaps"]):
+            answer = {"plugin_answer": call, "decided_by": decided_by, "fill_pct": fill}
+            entries.append((at, {**answer, **asked}))
+        said, seen = says, at
+    return entries
 
 
-def _entry(point: _Point, names: list[str | None], counted: list[bool]) -> dict[str, Any]:
-    """A point as it is told. By the zone's place: ``names``, None for one not told, and ``counted``
-    now: one no longer counted is not "not known" ever since."""
+def _asked(marks: Mapping[int, str], zones: list[_Recorded]) -> dict[str, Any]:
+    """Who needed heat, and of whom nothing was known, by the zones' marks at their places."""
     asking: list[dict[str, Any]] = []
     not_known: list[str] = []
     asking_hidden = not_known_hidden = 0
-    for index, mark in sorted(point.marks.items()):
-        name = names[index]
-        if mark == ZoneMark.NONE:
+    for index, mark in sorted(marks.items()):
+        zone = zones[index]
+        if mark == ZoneMark.NONE or zone.gone:
             continue
         if mark != ZoneMark.UNKNOWN:
-            if name is None:
+            if zone.name is None:
                 asking_hidden += 1
             else:
-                asking.append({"zone": name, "counts": mark == ZoneMark.FULL})
-        elif counted[index]:
-            if name is None:
+                asking.append({"zone": zone.name, "counts": mark == ZoneMark.FULL})
+        elif zone.counted:
+            if zone.name is None:
                 not_known_hidden += 1
             else:
-                not_known.append(name)
+                not_known.append(zone.name)
     return {
-        "time": _time(point.at),
-        "plugin_answer": point.call,
-        "decided_by": point.decided_by,
-        "fill_pct": point.fill,
         "zones_asking": asking,
         "zones_asking_not_exposed": asking_hidden,
         "zones_not_known": not_known,
@@ -728,8 +801,13 @@ class SettingsTool(ReadTool):
         "own_limit null: worked out from the home's limit and the zone's power; the figure in "
         "force is in the zones tool. keep, only where it may not call alone: whether it is heated "
         "on once the other zones are done. not_usable, not_usable_of_zones (setting null: all of "
-        "it): stored settings that were wrong and are back at their defaults. An entity is named "
-        "only where it is exposed. Use it for 'how is it set up?'."
+        "it): stored settings that were wrong and are back at their defaults; "
+        "not_usable_not_exposed counts the others, also those of thermostats VT no longer has. Use "
+        "it for 'how is it set up?'."
+    )
+    notes = (
+        f"own_limit is in limit_unit. An entity is named only where it is exposed. {_HIDDEN} "
+        f"{_CODES}"
     )
 
     def answer(self, ask: _Ask, args: Mapping[str, Any]) -> dict[str, Any]:

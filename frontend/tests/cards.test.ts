@@ -806,7 +806,7 @@ describe("the zones card", () => {
     for (const row of zoneRowsOf(shownOf("heat-together"), translator("en"), "en")) {
       expect(text).toContain(row.title);
       expect(text).toContain(row.reason);
-      expect(text).toContain(row.temperature);
+      expect(text).toContain(row.temperature.replace(/\s+/g, " "));
     }
   });
 

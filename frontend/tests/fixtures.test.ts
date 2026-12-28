@@ -123,7 +123,7 @@ describe.each(NAMES)("%s", (name) => {
     if (house.fill === null) return;
     const parts = zonesOf(name).reduce((sum, zone) => sum + ((zone["part"] as number | null) ?? 0), 0);
     expect(Math.abs(house.fill - parts)).toBeLessThanOrEqual(0.1 * zonesOf(name).length + 1e-9);
-    // 100 % starts the boiler
+    // 100% starts the boiler
     if (one()["answer"] === "idle" && one()["reason"] !== "too_short" && !(house as { ran?: boolean }).ran) {
       expect(house.fill).toBeLessThan(100);
     }
@@ -211,9 +211,9 @@ describe("what the panel says of each shared answer", () => {
   });
 
   it("heat-lasting: each zone of the call with its rest", () => {
-    expect(house("heat-lasting").limits).toEqual(["Bedroom: until its request falls by 5%", "Living room: until it is 0.05 °C warmer"]);
-    expect(zone("heat-lasting", "living").why[0]).toBe("By temperature: 0.05 °C above its setpoint");
-    expect(zone("heat-lasting", "living").limits).toContain("The call goes on until it is 0.05 °C warmer");
+    expect(house("heat-lasting").limits).toEqual(["Bedroom: until its request falls by 5%", "Living room: until it is 0.05\u00a0°C warmer"]);
+    expect(zone("heat-lasting", "living").why[0]).toBe("By temperature: 0.05\u00a0°C above its setpoint");
+    expect(zone("heat-lasting", "living").limits).toContain("The call goes on until it is 0.05\u00a0°C warmer");
     expect(zone("heat-lasting", "bedroom").limits).toContain("The call goes on until its request falls by 5%");
   });
 
@@ -274,12 +274,12 @@ describe("what the panel says of each shared answer", () => {
   });
 
   it("idle-custom-limits: each zone's own limit in its way", () => {
-    expect(zone("idle-custom-limits", "living").limits).toEqual(["Starts the boiler by itself from 0.5 °C below its setpoint"]);
+    expect(zone("idle-custom-limits", "living").limits).toEqual(["Starts the boiler by itself from 0.5\u00a0°C below its setpoint"]);
     expect(zone("idle-custom-limits", "bedroom").limits).toEqual(["Starts the boiler by itself from a request of 60%"]);
   });
 
   it("heat-fahrenheit: figures in °F, never converted", () => {
-    expect(zone("heat-fahrenheit", "bedroom").why[0]).toBe("By temperature: 0.11 °F below its setpoint");
+    expect(zone("heat-fahrenheit", "bedroom").why[0]).toBe("By temperature: 0.11\u00a0°F below its setpoint");
     expect(JSON.stringify([house("heat-fahrenheit"), zoneRowsOf(shownOf("heat-fahrenheit"), t, "en")])).not.toContain("°C");
   });
 
