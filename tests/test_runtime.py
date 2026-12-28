@@ -3684,13 +3684,13 @@ async def test_no_stored_file_is_a_clean_start(
     assert [m for m in messages(caplog, logging.WARNING) if "could not be restored" in m] == []
 
 
-async def test_the_totals_are_saved_at_stop_for_the_counted_zones_only(
+async def test_the_totals_are_saved_at_stop_for_the_zones_vt_still_has(
     home: Home, hass_storage: dict[str, Any]
 ) -> None:
-    stored(
-        hass_storage,
-        {"zones": {"z1": dict(TOTALS), "gone": dict(TOTALS), "z3": dict(TOTALS)}},
-    )
+    """A zone unticked in VT when the plugin starts keeps its totals; one VT no longer has does
+    not."""
+    unticked = {**TOTALS, "run_s": 200.0}
+    stored(hass_storage, {"zones": {"z1": dict(TOTALS), "gone": dict(TOTALS), "z3": unticked}})
     home.vt()
     home.add_zone("z1")
     home.add_zone("z3", counted=False)
@@ -3698,8 +3698,7 @@ async def test_the_totals_are_saved_at_stop_for_the_counted_zones_only(
     await home.stop()
     saved = hass_storage[STORE_KEY]
     assert saved["version"] == STORE_VERSION
-    assert set(saved["data"]["zones"]) == {"z1"}
-    assert saved["data"]["zones"]["z1"] == TOTALS
+    assert saved["data"]["zones"] == {"z1": TOTALS, "z3": unticked}
 
 
 async def test_a_zone_added_later_is_saved_too(home: Home, hass_storage: dict[str, Any]) -> None:
