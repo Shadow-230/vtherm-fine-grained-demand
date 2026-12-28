@@ -1658,28 +1658,30 @@ def test_a_stale_zone_never_asks(age: object, way: Way) -> None:
 
 @pytest.mark.parametrize("way", Way)
 @pytest.mark.parametrize(
-    ("changes", "reason"),
+    ("changes", "reason", "shown"),
     [
-        ({"mode": None}, HouseReason.NO_ZONE_DATA),
-        ({"mode": "unavailable"}, HouseReason.NO_ZONE_DATA),
-        ({"read_error": True}, HouseReason.NO_ZONE_DATA),
-        ({"linked": False}, HouseReason.NO_ZONE_DATA),
-        ({"current_c": None}, HouseReason.ALL_SILENT),
-        ({"temperature_age_s": None}, HouseReason.ALL_SILENT),
+        ({"mode": None}, HouseReason.NO_ZONE_DATA, HouseReason.OPENING_UNKNOWN),
+        ({"mode": "unavailable"}, HouseReason.NO_ZONE_DATA, HouseReason.OPENING_UNKNOWN),
+        ({"read_error": True}, HouseReason.NO_ZONE_DATA, HouseReason.NO_ZONE_DATA),
+        ({"linked": False}, HouseReason.NO_ZONE_DATA, HouseReason.NO_ZONE_DATA),
+        ({"current_c": None}, HouseReason.ALL_SILENT, HouseReason.ALL_SILENT),
+        ({"temperature_age_s": None}, HouseReason.ALL_SILENT, HouseReason.ALL_SILENT),
     ],
     ids=repr,
 )
 def test_a_zone_that_cannot_be_judged_is_never_a_call(
-    changes: dict[str, Any], reason: HouseReason, way: Way
+    changes: dict[str, Any], reason: HouseReason, shown: HouseReason, way: Way
 ) -> None:
     """Negative: unknown, not ready, unread, unlinked: full demand, cold zone — still no "heat":
     the house, with nothing else to read, says "no heat" from the first step, and names what is
-    missing. A zone without a temperature counts as a silent one after two minutes."""
+    missing. A zone without a temperature counts as a silent one after two minutes. By
+    temperature (``shown``) the shortage is still read while the mode is unknown: what is missing
+    then is the opening."""
     zone = replace(_asking(current_c=10.0, target_c=21.0), **changes)
     for now, decision in _run([zone], 7200.0, way):
         assert decision.outcome is Outcome.IDLE
         if now >= 120.0:
-            assert decision.reason is reason
+            assert decision.reason is (shown if way is Way.TEMPERATURE else reason)
 
 
 @pytest.mark.parametrize("way", Way)
