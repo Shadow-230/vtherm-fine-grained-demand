@@ -35,7 +35,7 @@ from homeassistant import core as ha
 from homeassistant import loader
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EVENT_CALL_SERVICE, EVENT_STATE_CHANGED
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, ServiceCall, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import frame, translation
 from homeassistant.setup import async_setup_component
@@ -232,6 +232,10 @@ class World:
             async_fire_time_changed(self.hass, dt_util.utcnow())
             await self.hass.async_block_till_done()
             left -= part
+
+    async def until(self, moment: float) -> None:
+        """Move on to ``moment`` of the plugin's clock, a second at a time."""
+        await self.advance(moment - self.clock(), step=1)
 
     # --- VT ---
 
@@ -626,10 +630,13 @@ async def test_a_reload_of_vt_does_not_switch_a_boiler_that_heats(
     assert runtime.control.state is runtime_module.ControlState.ACTIVE
 
 
-async def delayed_house(world: World, delay: int) -> None:
-    """VT with this activation delay, its count threshold one, and the relay thermostat."""
+async def delayed_house(world: World, delay: int, **central: Any) -> None:
+    """VT with this activation delay, its count threshold one, and the relay thermostat;
+    ``central``: more of its central configuration."""
     await world.vt()
-    await world.add(CENTRAL, {**central_data(), "central_boiler_activation_delay_sec": delay})
+    await world.add(
+        CENTRAL, {**central_data(), "central_boiler_activation_delay_sec": delay, **central}
+    )
     await world.add(ZONE_A, zone_data("zone_a", True))
     await world.call("number", "set_value", entity_id=THRESHOLD, value=1)
 
@@ -681,6 +688,101 @@ async def test_a_relay_off_and_on_in_vts_delay_begins_it_anew(world: World) -> N
     again = relay[2][0]
     assert 180 <= started - again <= 180 + 2 * DEBOUNCE_S + 1
     assert runtime.command is True
+
+
+async def shut_and_open_while_the_boiler_is_away(world: World, since: float, begin: float) -> None:
+    """VT's central configuration is unloaded at ``begin`` (seconds from ``since``), the zone is off
+    from 5 to 25 s after, and the configuration is set up again 10 s later. VT keeps a start it
+    still holds over all of it, and cannot be told "no heat"."""
+    hass, central = world.hass, world.entries[CENTRAL].entry_id
+    await world.until(since + begin)
+    assert world.state(BOILER) == "off"
+    assert await hass.config_entries.async_unload(central)
+    await world.until(since + begin + 5)
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="off")
+    await world.until(since + begin + 25)
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="heat")
+    while world.clock() < since + begin + 34:
+        await world.advance(1, step=1)
+        assert world.state("input_boolean.test_zone_a_switch") == "on"
+        assert world.runtime.control.state is runtime_module.ControlState.NOT_CONFIGURED
+        assert world.runtime.command is False
+    await world.until(since + begin + 35)
+    assert await hass.config_entries.async_setup(central)
+    await hass.async_block_till_done()
+
+
+async def test_a_start_vt_began_again_never_meets_a_valve_that_has_shut_since(world: World) -> None:
+    """VT cannot send its start, for the service is gone, and begins its delay a second time. The
+    relay goes off and on while VT's central configuration is away: the boiler starts one whole
+    delay after that, not at the end of the second one."""
+    service = ("test", "start_boiler")
+
+    async def start_boiler(_call: ServiceCall) -> None:
+        await world.hass.services.async_call(
+            "input_boolean", "turn_on", {"entity_id": BOILER}, blocking=True
+        )
+
+    world.hass.services.async_register(*service, start_boiler)
+    await delayed_house(
+        world, 180, central_boiler_activation_service=f"{BOILER}/{'.'.join(service)}"
+    )
+    runtime = await world.plugin()
+    await world.advance(60)
+    recorder, since = Recorder(world), world.clock()
+    await world.heat(ZONE_A, 30.0)
+    await world.until(since + 170)
+    assert runtime.command is True
+    world.hass.services.async_remove(*service)
+    await world.until(since + 249)
+    world.hass.services.async_register(*service, start_boiler)
+    await shut_and_open_while_the_boiler_is_away(world, since, 250)
+    await world.until(since + 540)
+    trace = recorder.stop()
+    [(started, state)] = boiler_states(trace)
+    assert state == "on"
+    again = switched(trace, "input_boolean.test_zone_a_switch")[2][0]
+    assert again == pytest.approx(275, abs=1)
+    assert 180 <= started - again <= 180 + 60
+    assert runtime.command is True
+
+
+async def test_a_start_older_than_the_plugin_never_meets_a_valve_that_has_shut_since(
+    world: World,
+) -> None:
+    """The plugin starts again while VT's central configuration is away and a start still waits:
+    VT has asked the new one nothing yet, and the relay has been off since that start began."""
+    await delayed_house(world, 180)
+    first = await world.plugin()
+    await world.advance(60)
+    recorder, since = Recorder(world), world.clock()
+    await world.heat(ZONE_A, 30.0)
+    await world.until(since + 100)
+    assert first.command is True
+    central = world.entries[CENTRAL].entry_id
+    assert await world.hass.config_entries.async_unload(central)
+    await world.until(since + 105)
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="off")
+    await world.until(since + 110)
+    await first.async_stop()
+    second = await world.plugin()
+    await world.until(since + 125)
+    await world.call("climate", "set_hvac_mode", entity_id="climate.zone_a", hvac_mode="heat")
+    while world.clock() < since + 134:
+        await world.advance(1, step=1)
+        assert second.control.state is runtime_module.ControlState.NOT_CONFIGURED
+        assert second.control.asked is None
+        assert second.command is False
+    await world.until(since + 135)
+    assert await world.hass.config_entries.async_setup(central)
+    await world.until(since + 390)
+    trace = recorder.stop()
+    [(started, state)] = boiler_states(trace)
+    assert state == "on"
+    again = switched(trace, "input_boolean.test_zone_a_switch")[2][0]
+    assert again == pytest.approx(125, abs=1)
+    assert 180 <= started - again <= 180 + 60
+    assert second.command is True
 
 
 async def test_a_call_that_ends_within_vts_delay_never_starts_the_boiler(world: World) -> None:

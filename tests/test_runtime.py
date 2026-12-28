@@ -3684,13 +3684,13 @@ async def test_no_stored_file_is_a_clean_start(
     assert [m for m in messages(caplog, logging.WARNING) if "could not be restored" in m] == []
 
 
-async def test_the_totals_are_saved_at_stop_for_the_counted_zones_only(
+async def test_the_totals_are_saved_at_stop_for_the_zones_vt_still_has(
     home: Home, hass_storage: dict[str, Any]
 ) -> None:
-    stored(
-        hass_storage,
-        {"zones": {"z1": dict(TOTALS), "gone": dict(TOTALS), "z3": dict(TOTALS)}},
-    )
+    """A zone unticked in VT when the plugin starts keeps its totals; one VT no longer has does
+    not."""
+    unticked = {**TOTALS, "run_s": 200.0}
+    stored(hass_storage, {"zones": {"z1": dict(TOTALS), "gone": dict(TOTALS), "z3": unticked}})
     home.vt()
     home.add_zone("z1")
     home.add_zone("z3", counted=False)
@@ -3698,8 +3698,7 @@ async def test_the_totals_are_saved_at_stop_for_the_counted_zones_only(
     await home.stop()
     saved = hass_storage[STORE_KEY]
     assert saved["version"] == STORE_VERSION
-    assert set(saved["data"]["zones"]) == {"z1"}
-    assert saved["data"]["zones"]["z1"] == TOTALS
+    assert saved["data"]["zones"] == {"z1": TOTALS, "z3": unticked}
 
 
 async def test_a_zone_added_later_is_saved_too(home: Home, hass_storage: dict[str, Any]) -> None:
@@ -4339,8 +4338,121 @@ async def test_a_zone_unticked_in_vt_cannot_be_reset(
     )
     await home.advance(60)
     assert "z2" not in {z.unique_id for z in snap(runtime).zones}
+    before = zone_totals(runtime, "z2")
     assert runtime.reset_rogue("z2") is False
     assert runtime.reset_rogue("z1") is True
+    assert zone_totals(runtime, "z2") == before
+
+
+# --- a zone unticked in VT for a moment keeps its totals ---------------------------------------
+
+
+def tick(home: Home, uid: str, counted: bool) -> None:
+    """The user ticks the thermostat for VT's central boiler, or takes the tick away."""
+    entry = home.hass.config_entries.async_get_entry(uid)
+    assert entry is not None
+    data = {**entry.data, "used_by_controls_central_boiler": counted}
+    home.hass.config_entries.async_update_entry(entry, data=data)
+
+
+async def counted_house(home: Home, hass_storage: dict[str, Any]) -> ZbdRuntime:
+    """One zone for each count: z1 runs and asks, z2 asks behind a shut valve, z3 has no request."""
+    uids = ("z1", "z2", "z3")
+    stored(hass_storage, {"zones": {uid: dict(KEEPING) for uid in uids}})
+    home.vt()
+    home.add_zone("z1", on_percent=1.0)
+    home.add_zone("z2", on_percent=1.0, active=False)
+    home.add_zone("z3").on_percent = None
+    home.link_all()
+    runtime = await home.start(quick_checks())
+    await home.advance(RUN_S)
+    assert zone_totals(runtime, "z1")["asked_s"] > KEEPING["asked_s"]
+    assert zone_totals(runtime, "z2")["unopened_s"] > KEEPING["unopened_s"]
+    assert zone_totals(runtime, "z3")["no_rule_s"] > KEEPING["no_rule_s"]
+    return runtime
+
+
+@pytest.mark.parametrize("evaluations", [1, 10])
+async def test_a_zone_unticked_for_a_while_keeps_its_totals_and_they_grow_on(
+    home: Home, hass_storage: dict[str, Any], evaluations: int
+) -> None:
+    runtime = await counted_house(home, hass_storage)
+    before = {uid: zone_totals(runtime, uid) for uid in home.fakes}
+    assert view(runtime, "z1").rogue is True
+    for uid in home.fakes:
+        tick(home, uid, False)
+    for _ in range(evaluations):
+        await home.advance(30)
+        assert snap(runtime).zones == ()
+        assert {uid: zone_totals(runtime, uid) for uid in home.fakes} == before
+    for uid in home.fakes:
+        tick(home, uid, True)
+    await home.advance(30)
+    assert {uid: zone_totals(runtime, uid) for uid in home.fakes} == before
+    assert view(runtime, "z1").run_s == before["z1"]["run_s"]
+    assert view(runtime, "z1").rogue is False  # how long it has been over the share begins anew
+    await home.advance(30)
+    for uid, name in (
+        ("z1", "run_s"),
+        ("z1", "asked_s"),
+        ("z2", "unopened_s"),
+        ("z3", "no_rule_s"),
+    ):
+        assert zone_totals(runtime, uid)[name] == before[uid][name] + 30.0
+    await home.advance(30)
+    assert view(runtime, "z1").rogue is True
+
+
+async def test_the_totals_of_an_unticked_zone_are_stored(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    runtime = await counted_house(home, hass_storage)
+    before = {uid: zone_totals(runtime, uid) for uid in home.fakes}
+    tick(home, "z2", False)
+    await home.advance(30)
+    await home.stop()
+    saved = hass_storage[STORE_KEY]["data"]["zones"]
+    assert set(saved) == {"z1", "z2", "z3"}
+    assert saved["z2"] == before["z2"]
+
+
+async def test_a_spell_of_an_open_valve_begins_anew_after_a_zone_was_unticked(home: Home) -> None:
+    """Its valve is open for good, but the count of asking behind a shut valve ends only once it has
+    been seen open for two minutes on end."""
+    home.vt()
+    home.valve_time(OPENING_S)
+    home.add_zone("z1", active=False)
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(300)
+    await switch(home, "z1", True)
+    await home.advance(OPENING_S + 60)
+    assert view(runtime, "z1").result.open is True
+    unopened = zone_totals(runtime, "z1")["unopened_s"]
+    assert unopened > 0.0
+    tick(home, "z1", False)
+    await home.advance(30)
+    tick(home, "z1", True)
+    await home.advance(30)
+    assert view(runtime, "z1").result.open is True
+    await home.advance(PERSIST_S - 30)
+    assert zone_totals(runtime, "z1")["unopened_s"] == unopened
+    await home.advance(30)
+    assert zone_totals(runtime, "z1")["unopened_s"] == 0.0
+
+
+async def test_a_zone_removed_from_vt_loses_its_totals(
+    home: Home, hass_storage: dict[str, Any]
+) -> None:
+    runtime = await counted_house(home, hass_storage)
+    tick(home, "z2", False)
+    await home.advance(30)
+    assert await home.hass.config_entries.async_remove("z2")
+    await home.advance(30)
+    zones = runtime.totals["zones"]
+    assert set(zones) == {"z1", "z3"}  # type: ignore[call-overload]
+    await home.stop()
+    assert set(hass_storage[STORE_KEY]["data"]["zones"]) == {"z1", "z3"}
 
 
 async def test_nothing_can_be_reset_after_stop(home: Home, hass_storage: dict[str, Any]) -> None:
@@ -4673,6 +4785,104 @@ async def test_a_boiler_taken_out_of_vt_leaves_the_answer_to_the_rule(
     assert True not in home.boiler.commands
 
 
+def take_the_boiler_out(home: Home) -> None:
+    """VT's central boiler loses its commands, and VT drops a start that waited without a word."""
+    home.boiler.reload_central()
+    home.boiler.decide()
+    home.boiler.loaded = True
+    assert home.boiler.pending_start is False
+    home.boiler.has_activate = home.boiler.has_deactivate = False
+
+
+@pytest.mark.parametrize(
+    ("delay", "held_s"),
+    [
+        (60, 60),
+        (180, 180),
+        (600, 600),
+        (601, 600),
+        (-1, 600),
+        ("x", 600),
+        (math.nan, 600),
+        (None, 600),
+        (ABSENT, 600),
+    ],
+    ids=repr,
+)
+async def test_without_a_boiler_a_heat_is_held_while_vt_may_still_start_the_last_one(
+    home: Home, delay: Any, held_s: float
+) -> None:
+    """From VT's last question on: its delay, the longest where that is not known, and the proof."""
+    home.vt()
+    home.valve_time(held_s)
+    zone = home.add_zone("z1")
+    zone.entry_infos = {k: v for k, v in zone.entry_infos.items() if k != DELAY_KEY}
+    if delay is not ABSENT:
+        home.infos(**{DELAY_KEY: delay})
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(60)
+    last = asks_of(home)[-1]
+    asked = runtime.control.asked
+    assert asked is not None
+    assert (last.answer, asked.answer) == (True, True)
+    take_the_boiler_out(home)
+    await switch(home, "z1", False)
+    await home.advance(30)
+    await switch(home, "z1", True)
+    assert runtime.control.state is runtime_module.ControlState.NOT_CONFIGURED
+    await home.advance(asked.at + held_s + START_PROOF_S - home.clock() - 1)
+    assert runtime.command is False
+    await home.advance(1 + 30)
+    assert runtime.command is True
+
+
+async def test_without_a_boiler_from_the_start_a_heat_is_held_from_the_start_on(
+    home: Home,
+) -> None:
+    """VT has asked this plugin nothing, and may hold a start from before it."""
+    home.vt()
+    home.valve_time(OPENING_S)
+    home.boiler.has_activate = home.boiler.has_deactivate = False
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(OPENING_S + START_PROOF_S - 1)
+    assert runtime.control.state is runtime_module.ControlState.NOT_CONFIGURED
+    assert runtime.control.asked is None
+    assert runtime.command is False
+    await home.advance(1 + 30)
+    assert runtime.command is True
+
+
+async def test_without_a_boiler_a_heat_is_not_held_where_vt_was_last_told_no_heat(
+    home: Home,
+) -> None:
+    runtime = await house(home, False, thresholds=False)
+    home.valve_time(OPENING_S)
+    home.boiler.has_activate = home.boiler.has_deactivate = False
+    await home.advance(30)
+    want(home, True)
+    await home.advance(30)
+    assert runtime.control.state is runtime_module.ControlState.NOT_CONFIGURED
+    assert runtime.command is True
+
+
+@pytest.mark.parametrize("how", ["unsupported", "taken"])
+async def test_where_vt_cannot_ask_this_plugin_no_heat_is_held(home: Home, how: str) -> None:
+    api = home.vt()
+    if how == "unsupported":
+        api.supported = False
+    else:
+        api.register_central_boiler_decider(OtherDecider())
+    home.valve_time(OPENING_S)
+    home.add_zone("z1")
+    home.link("z1")
+    runtime = await home.start()
+    await home.advance(30)
+    assert runtime.command is True
+
+
 async def test_a_start_vt_could_not_send_is_unknown_not_off(home: Home) -> None:
     """Whether the boiler runs is not known then: the call is not taken back, nor its heat."""
     runtime = await house(home, False, thresholds=False)
@@ -4709,6 +4919,30 @@ async def test_a_start_is_confirmed_at_the_next_evaluation(home: Home, delay: in
     await home.advance(600)
     assert len(requests(home)) == base + 2
     assert home.boiler.commands[sent:] == [True]
+
+
+@pytest.mark.parametrize("delay", [60, 180])
+async def test_a_start_is_confirmed_too_where_vt_did_not_know_the_boilers_state(
+    home: Home, delay: int
+) -> None:
+    """VT's question at the end of its delay still says "unknown": the count is not begun anew."""
+    runtime = await house(home, False, thresholds=False)
+    home.valve_time(delay)
+    await home.advance(30)
+    home.boiler.is_on = None
+    heard: list[Any] = []
+    runtime.async_add_ask_listener(heard.append)
+    changed, sent = await flip(home, runtime, True), len(home.boiler.commands)
+    await home.advance(delay - 1, step=1)
+    assert snap(runtime).boiler_on is not True
+    await home.advance(DEBOUNCE_S + 1, step=1)
+    assert home.boiler.commands[sent:] == [True]
+    assert snap(runtime).boiler_on is True
+    asked = [ask.boiler_on for ask in heard if ask.at > changed]
+    assert asked == [None, True]
+    await home.advance(600)
+    assert home.boiler.commands[sent:] == [True]
+    assert snap(runtime).boiler_on is True
 
 
 async def test_a_start_is_known_seconds_after_it_not_at_the_next_tick(home: Home) -> None:
