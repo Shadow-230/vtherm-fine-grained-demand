@@ -212,6 +212,8 @@ potrzebuje dwa razy więcej. „Przeciętna” to mediana mocy Twoich stref.
 | Średnia | próg domu | 0,1 °C | 15 % |
 | Mała: połowa przeciętnej mocy | dwa razy próg domu | 0,2 °C | 30 % |
 
+![Trzy grzejniki, każdemu brakuje 0,05 °C, przy progu 0,1 °C. Duży wypełnia 100 % i uruchamia kocioł. Średni wypełnia 50 %, a mały 25 %: żaden z nich sam go nie uruchomi.](../../../custom_components/vtherm_zone_boiler_demand/frontend/one-zone.svg)
+
 **Udział strefy** to jej brak temperatury albo jej prośba w stosunku do jej własnego progu. Połowa
 progu daje 50 %. Przy zwykłych ustawieniach dwie strefy o przeciętnej mocy, każda w połowie swojego
 progu, uruchamiają kocioł razem. Jedna z nich sama nie. Im więcej stref, tym prędzej uruchomią go
@@ -223,6 +225,8 @@ razem.
   0) albo prośba o mniej niż 2 punkty ponad koniec (poniżej 7 %).
 - Kolejna strefa nigdy nie zmniejsza sumy. Nic nie jest uśredniane.
 - Strefa, która nie może sama wołać kotła, dokłada najwyżej tyle, ile wszystkie pozostałe razem.
+
+![Strefy się sumują. Na górze: średnia strefa, której brakuje 0,05 °C, daje 50 %, a mała, która prosi o 15 %, też 50 %: razem 100 %, kocioł rusza. Na dole: dwie małe strefy, którym brakuje po 0,05 °C, dają po 25 %: razem 50 %, kocioł nie rusza.](../../../custom_components/vtherm_zone_boiler_demand/frontend/several-zones.svg)
 
 **Liczą się tylko otwarte strefy.** Strefa chce ciepła, gdy jej przekaźnik ma prośbę powyżej 0, gdy
 jej zawór ma prośbę 1 % lub więcej, a przy termostacie, który nie podaje procentów, gdy VT zgłasza,

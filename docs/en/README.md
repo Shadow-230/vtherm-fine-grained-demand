@@ -22,6 +22,7 @@ English is the main language; every current document also has a Polish copy at t
 |---|---|---|
 | [User guide](user-guide/user-guide.md) | current | [yes](../pl/user-guide/user-guide.md) |
 | [Technical documentation](technical/technical.md) | current | [yes](../pl/technical/technical.md) |
+| [Simulator results](technical/simulator-results.md) | current | [yes](../pl/technical/simulator-results.md) |
 | [Development plan: the board of what is done, in work and to do](development/plan.md) | current | [yes](../pl/development/plan.md) |
 | [Plan of 0.1](development/plans/plan-0.1.md) | history | no |
 

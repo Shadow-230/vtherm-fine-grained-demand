@@ -211,6 +211,8 @@ half as strong twice as much. "Middle" is the median power of your zones.
 | Middle | the home's limit | 0.1 °C | 15 % |
 | Small: half the middle power | twice the home's limit | 0.2 °C | 30 % |
 
+![Three radiators, each 0.05 °C too cold, with a limit of 0.1 °C. The big one fills 100 % and starts the boiler. The middle one fills 50 % and the small one 25 %: neither of them does alone.](../../../custom_components/vtherm_zone_boiler_demand/frontend/one-zone.svg)
+
 **The part of a zone** is its shortage of temperature, or its request, as a share of its own limit.
 Half of the limit gives 50 %. With the usual settings two zones of middle power, each at half of its
 limit, start the boiler together. One of them alone does not. The more zones, the sooner they start
@@ -222,6 +224,8 @@ it together.
   or a request less than 2 points above the end (under 7 %).
 - One more zone never makes the sum smaller. Nothing is averaged.
 - A zone that may not call the boiler alone adds at most as much as all the others together.
+
+![Zones adding up. Top: a middle zone 0.05 °C too cold gives 50 %, and a small one that asks for 15 % gives 50 %: together 100 %, the boiler starts. Bottom: two small zones, each 0.05 °C too cold, give 25 % each: together 50 %, it does not.](../../../custom_components/vtherm_zone_boiler_demand/frontend/several-zones.svg)
 
 **Only open zones count.** A zone wants heat when its relay has a request above 0, when its valve has
 a request of 1 % or more, or, for a thermostat that gives no per cent, when VT reports it heating. It
