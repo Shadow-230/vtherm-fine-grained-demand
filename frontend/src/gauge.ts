@@ -8,7 +8,6 @@ import type { View } from "./answer";
 import { shareText, type Translate } from "./shared";
 import { decidesOf } from "./wording";
 
-const DASH = "—";
 
 /** The gauge: a half circle from none to `max`, the fill filled, the start marked. A figure that is
  * not known is `null`, and nothing is drawn for it. */
