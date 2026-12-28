@@ -431,13 +431,15 @@ async def test_one_point_a_minute_at_most_while_the_zone_flickers(house: House, 
     flicker = house.add_zone("z2")
     await house.setup()
     await house.settle()
+    since = dt_util.utcnow().timestamp()
     for n in range(60):  # warm for a tick, then cold for four minutes: half an hour
         flicker.current_temperature = 19.5 if n % 9 != 0 else 21.5
         await house.advance(TICK_S)
     # (by the function: a connection's sign-in does not last this long on the frozen clock)
     answer = history_module.history_view(house.hass, house.runtime)
     assert calls_of(answer) == [False, True]  # one start, and the call stands through it all
-    minutes = [row[0] // 60 for row in answer["points"]]
+    # (from the flicker on: a change of the call, as at the start, is a point of its own)
+    minutes = [row[0] // 60 for row in answer["points"] if row[0] >= since]
     assert len(minutes) == len(set(minutes))  # not two in a minute, whatever the zone does
     assert len(minutes) >= 8  # and the flicker is there: it was not dropped
     states = {row["zones"]["z2"] for row in decode(answer)}
@@ -535,7 +537,7 @@ async def test_a_house_the_plugin_is_blind_in_is_not_drawn_as_quiet(
     assert last["decided_by"] == "vt"
 
 
-# --- the line the boiler starts at, and the fill ---------------------------------------------------
+# --- the line the boiler starts at, and the fill --------------------------------------------------
 
 
 async def test_the_line_is_always_a_hundred_per_cent_and_no_power_is_answered(
