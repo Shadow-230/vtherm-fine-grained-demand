@@ -38,6 +38,12 @@ All notable changes to this project are documented here. The format follows
 - **The dashboard and the cards** show one gauge up to 100 %, each zone's way and part, and what is left
   of a running call. Before: votes and power. Refresh the page in the browser after the update.
 
+- **For AI assistants:** four tools that only read the plugin's answer, zones, history and settings,
+  also through Home Assistant's MCP server. Before: none. They are off until you expose one of the
+  plugin's entities; a zone is named only where its thermostat is exposed, and what a tool answers
+  goes to the AI provider you chose. See the guide, section
+  [4.7](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#47-ai-assistants-mcp).
+
 ### Diagnostics
 
 - **New repairs:** "Choose how these zones call the boiler", "The power of some zones is not given",

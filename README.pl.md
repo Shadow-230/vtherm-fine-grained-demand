@@ -33,7 +33,7 @@ lekko uchylonego zaworu. Kocioł centralny VT zostaje: pyta wtyczkę i to on wys
 
 To **nie** jest regulator pomieszczeń (pomieszczenia zostają przy VT i jego algorytmach). Nie
 ustawia temperatury wody w kotle, nie steruje zaworami, pompami ani pompami ciepła i nie wysyła
-żadnych danych poza Twój Home Assistant.
+żadnych danych poza Twój Home Assistant, chyba że pozwolisz je czytać asystentowi AI.
 
 **Jeden próg pasuje do niewielu domów.** Kocioł centralny VT włącza kocioł według jednego progu dla
 całego domu: liczby aktywnych urządzeń (zaworów, przełączników) albo ich łącznej mocy. Gdy próg jest
@@ -117,6 +117,8 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
 - **Dane, które udostępnia:** wezwanie do grzania z powodem, zgodność z regułą VT, dwa liczniki minut, dla
   każdej strefy jej prośba oraz „Brak ciepła z kotła”: czy grzejniki nie dostają ciepła z kotła, dla
   regulatora takiego jak SmartPI.
+- **Dla asystentów AI,** jeśli to włączysz: cztery narzędzia, które tylko czytają odpowiedź wtyczki,
+  strefy, historię i ustawienia, także przez serwer MCP Home Assistanta.
 - Każda opcja ma ostrożną wartość domyślną i opis, który mówi, co robi i czym ryzykuje.
 
 # Jak to wygląda
@@ -172,7 +174,7 @@ użytkownika][guide] · 🇬🇧 [User guide][guide-en]:
 | Co chcesz wiedzieć | Gdzie w przewodniku |
 |---|---|
 | [Co jest potrzebne][guide-prerequisites], [jak zainstalować][guide-install], [pierwsze ustawienia][guide-start] | 1–3 |
-| [Jak to działa: kiedy kocioł jest wzywany, ustawienia każdej strefy, wolne zawory, dashboard, karty][guide-how] | 4 |
+| [Jak to działa: kiedy kocioł jest wzywany, ustawienia każdej strefy, wolne zawory, dashboard, karty, asystenci AI][guide-how] | 4 |
 | [Połączenie z Versatile Thermostat][guide-link] | 5 |
 | [Bezpieczeństwo: kto kiedy decyduje i co zostaje w razie awarii][guide-safety] | 6 |
 | [Co znaczy każda naprawa][guide-repairs] | 7 |
