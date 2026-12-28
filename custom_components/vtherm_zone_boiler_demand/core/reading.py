@@ -11,7 +11,7 @@ here as raw values (``ZoneRaw``), each ``None`` when it could not be read, and l
   VT's central mode, by an inhibition, ``sleep``, ``cool`` — does not let it heat. An unknown mode
   is unknown.
 - **VT's safety.** A zone VT's safety turned off is off, and the problem names it. Safety while the
-  zone still heats (VT holds a small opening) is not looked for: the zone asks by its own demand
+  zone still heats (VT holds a small opening) is not looked for: the zone asks in its own way
   while its own temperature is fresh, whatever the age of the outdoor one.
 - **Fresh.** Never before VT has a temperature of the zone. A zone known not to heat (off, or its
   window open) is fresh from then on: the temperature's age does not matter. Otherwise the age

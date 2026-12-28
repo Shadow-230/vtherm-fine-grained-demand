@@ -1,6 +1,6 @@
 """The 24-hour record behind the dashboard's chart: ``core/history.py``, pure, nothing raises.
 
-Written from plan-0.1-j (D.3, D.4, J.2, J.4 "J2"), not from the code. The record keeps only what
+Written from the rule, not from the code. The record keeps only what
 changed, at most one point a minute (the minute's last state) plus every change of the call, 24
 hours and the last point before them, 3,000 points at most. A point holds until the next. A gap (a
 time nobody watched) is never drawn as zero and is never claimed to be anything; a value that is
@@ -387,7 +387,7 @@ def test_the_first_state_ever_seen_keeps_its_call_when_the_call_changes_in_its_m
 
 
 def test_ten_relay_zones_switching_twice_a_minute_for_a_day_stay_within_the_size() -> None:
-    """The worst case of the plan: one point a minute, 1,440 points a day, about 150 kB."""
+    """The worst case: one point a minute, 1,440 points a day, about 150 kB."""
     ids = [f"zone-{n}" for n in range(10)]
     titles = {uid: f"Zone {n}" for n, uid in enumerate(ids)}
     history = History()

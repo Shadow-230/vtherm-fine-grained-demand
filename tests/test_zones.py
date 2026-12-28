@@ -125,6 +125,9 @@ class Mode:
     def __str__(self) -> str:
         return self._value
 
+    def __repr__(self) -> str:
+        return f"Mode({self._value!r})"
+
 
 async def registered_factory(hass: HomeAssistant, api: FakeApi | None = None) -> Any:
     """Register the plugin's factory with a fake VT API and return the factory VT would hold."""
