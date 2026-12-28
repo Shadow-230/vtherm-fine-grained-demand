@@ -1,5 +1,5 @@
 // The plugin's views as three cards for the user's own dashboards (Lovelace), beside the tab and the
-// tiles of the VTherm Dashboard: the boiler (what the zones ask and why, the gauge of the votes, the
+// tiles of the VTherm Dashboard: the boiler (what the zones ask and why, the gauge of the fill, the
 // zones that count), the chart (the last hours) and the zones (each with its reason and its
 // temperature). The plugin loads this module on every page of Home Assistant while it runs
 // (`cards.py`), so the cards are in the card picker with no step of the user's.
