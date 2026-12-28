@@ -540,6 +540,16 @@ def _auto_note(
     return " ".join(lines)
 
 
+def automatic_limits(
+    offer: ZonesOffer, options: Mapping[str, Any], unique_id: str
+) -> dict[Way, float]:
+    """A zone's automatic limit by either way, from its weight, in the core's units."""
+    house = settings_from_options(options)[0].house
+    settings = zone_settings(options, unique_id)
+    weight = offer.weights.get(unique_id, 1.0)
+    return {way: own_limit(house, replace(settings, way=way, own=None), weight) for way in Way}
+
+
 def page_notes(
     offer: ZonesOffer,
     options: Mapping[str, Any],
@@ -811,12 +821,7 @@ class _Parts(ConfigEntryBaseFlow):
                     self._changed.add(Step.ZONES)
                 self._options = dict(candidate)
                 return await self.async_step_zones()
-        house = settings_from_options(self._options)[0].house
-        settings = zone_settings(self._options, zone.unique_id)
-        weight = offer.weights.get(zone.unique_id, 1.0)
-        automatic = {
-            way: own_limit(house, replace(settings, way=way, own=None), weight) for way in Way
-        }
+        automatic = automatic_limits(offer, self._options, zone.unique_id)
         values = zone_values(self._options, zone.unique_id, automatic, degrees=degrees)
         for item in ZONE_FIELDS:
             if item.key in answers:
