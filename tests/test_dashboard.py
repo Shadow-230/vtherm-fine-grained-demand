@@ -172,13 +172,14 @@ EXPECTED_HEATING = {
     "decider": True,
     "command": True,
     "boiler_on": True,
-    "commands": [True],
-    "trace": [True],
+    "commands": [False, True],
+    "trace": [False, True],
     "last_answer": True,
     "registrations": 1,
     "service_calls": 0,
 }
-"""One zone that asks, VT's thresholds saying no: VT follows the plugin and starts the boiler once,
+"""One zone that asks, VT's thresholds saying no: VT follows the plugin and starts the boiler once
+(a start comes one evaluation later, so VT's first decision, before it, switches the boiler off),
 with the same one registration of the decider, whatever the dashboard part does."""
 
 

@@ -760,10 +760,11 @@ def walk_strings(value: Any) -> Any:
 # --- the same houses, other ways ----------------------------------------------------------------
 
 ASKING = H(
-    zones=(Z("entry-living", "Living room", lack=1.2, demand=0.97, cold_min=3),),
-    horizon_s=600,
+    zones=(Z("entry-living", "Living room", lack=1.2, demand=0.97),),
+    horizon_s=720,  # past the valves' time
+    runs=True,
 )
-"""One zone that asks, built quickly."""
+"""One zone that asks, its boiler running."""
 QUIET = H(zones=(Z("entry-living", "Living room", lack=0.0, demand=0.10),), horizon_s=600)
 
 
@@ -989,7 +990,7 @@ async def test_ran_is_true_only_in_a_call_that_has_run(home: Home, ask: Asker) -
 
 
 async def test_a_start_the_boiler_has_not_followed_has_not_run(home: Home, ask: Asker) -> None:
-    await build(home, ASKING)
+    await build(home, replace(ASKING, horizon_s=300, runs=False))  # VT's delay still runs
     answer = await ask()
     assert answer["answer"] == "heat"
     assert answer["house"]["ran"] is False
