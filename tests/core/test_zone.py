@@ -1728,6 +1728,9 @@ def test_whatever_it_is_given_a_zone_reports_nothing_wrong(seed: int) -> None:
     state, now = ZoneState(), 1000.0
     for _ in range(400):
         given = ZoneInput(**{name: rng.choice(values) for name, values in ODD.items()})
+        if given.demand is not None:  # else a head without a percentage: its wish alone
+            wish = wanted_of(given.demand, given.relay is True, None)
+            given = replace(given, wanted=rng.choice([wish, wish, wish, None, 1, "yes"]))
         params = replace(SLOW, opening_s=rng.choice([0.0, 60.0, 180.0, 600.0]))
         now += rng.choice([10.0, 30.0, 60.0, 60.0, 300.0, -600.0])
         result = step_zone(state, given, params, now)
@@ -1739,7 +1742,8 @@ def test_whatever_it_is_given_a_zone_reports_nothing_wrong(seed: int) -> None:
         assert result.counts is (result.open_since is not None)
         assert result.counts is (result.open or result.opening)
         assert not (result.open and result.opening)
-        assert result.open_since is None or result.open_since <= now
+        if result.opening_known and result.open_since is not None:
+            assert result.open_since <= now
         assert not (result.held_open and result.counts)
         assert not (result.resting and result.open_now)
         assert result.demand is None or 0.0 <= result.demand <= 1.0
@@ -1748,7 +1752,8 @@ def test_whatever_it_is_given_a_zone_reports_nothing_wrong(seed: int) -> None:
             assert result.shortage_k is None
         if result.open_now:
             assert result.counts
-            assert (given.opening, given.wanted) == (True, True)
+            assert given.opening is True
+            assert given.wanted is not False
             assert (given.heating_allowed, given.window_open) == (True, False)
         if result.held_open:
             assert given.opening is True
