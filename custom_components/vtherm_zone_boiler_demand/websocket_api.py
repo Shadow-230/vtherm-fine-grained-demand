@@ -40,7 +40,6 @@ from .core.zone import temperature_of
 from .entity import (
     FAILED_REASON,
     NOT_CHOSEN,
-    delta,
     heat_call_attributes,
     zone_attributes,
     zone_request_state,
