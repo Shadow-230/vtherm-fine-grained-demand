@@ -44,7 +44,7 @@ from .core.persist import Hold, HoldState, step_hold
 from .core.reading import Problem
 from .core.zone import SHORTFALL_TOLERANCE_K
 from .entity import SKIPPED_BLOCKS
-from .options import Settings, clean_options
+from .options import ZONES, Settings, clean_options
 from .runtime import ControlState, valve_time
 from .vt_boundary import DeciderStatus, VtCentral, count_threshold_off, power_threshold_off
 from .zones import Registration
@@ -156,7 +156,7 @@ _UNREADABLE_KEYS: Final[Mapping[Problem, IssueKey]] = MappingProxyType(
 _NEVER_KEYS: Final[Mapping[NeverCall, IssueKey]] = MappingProxyType(
     {NeverCall.NO_RULE: IssueKey.ZONE_NO_RULE, NeverCall.NEVER_OPEN: IssueKey.ZONE_NEVER_OPEN}
 )
-"""Why a zone can never call → its repair; a zero weight has none (not a form field, E3-29)."""
+"""Why a zone can never call → its repair."""
 _PREFIXES: Final[Mapping[str, tuple[Hold, IssueKey]]] = MappingProxyType(
     {
         ZONE_UNREADABLE: (ZONE_HOLD, IssueKey.ZONE_STALE),
@@ -611,6 +611,20 @@ def _zone(
     ]
 
 
+def _named(problems: Sequence[str], snapshot: Snapshot | None) -> list[str]:
+    """The settings of ``clean_options``' problems as the repair lists them: a zone by its title
+    in place of its entry's id, where the title is known."""
+    named = list(problems)
+    for view in snapshot.zones if snapshot is not None else ():
+        where = f"{ZONES}.{view.unique_id}"
+        for index, problem in enumerate(problems):
+            if problem == where:
+                named[index] = _name(view)
+            elif problem.startswith(f"{where}."):
+                named[index] = f"{_name(view)} / {problem[len(where) + 1 :]}"
+    return named
+
+
 def conditions(
     snapshot: Snapshot | None,
     failed: bool,
@@ -638,7 +652,7 @@ def conditions(
             IssueKey.SETTINGS_REPLACED,
             bool(problems),
             AT_ONCE,
-            MappingProxyType({"settings": ", ".join(problems)}),
+            MappingProxyType({"settings": ", ".join(_named(problems, snapshot))}),
         )
     )
     if snapshot is not None:
