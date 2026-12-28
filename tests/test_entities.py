@@ -766,7 +766,8 @@ async def test_both_boiler_commands_missing_make_the_control_not_configured(site
     await site.advance(SETTLED_S)
     attrs = site.heat().attributes
     assert attrs["control"] == ControlState.NOT_CONFIGURED.value == "not_configured"
-    assert site.heat().state == "on"  # the plugin decides all the same
+    assert attrs["reason"] == HouseReason.NOT_OPEN.value  # the zones are judged all the same
+    assert site.heat().state == "off"  # but no "heat" before VT can be told "no heat"
     assert site.boiler.commands == []  # and VT could send nothing
 
 

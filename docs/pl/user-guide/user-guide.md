@@ -561,7 +561,8 @@ wtedy każda strefa wyglądałaby na zepsutą z tej samej przyczyny.
   albo gdy Home Assistant się zrestartuje.
 - „Kocioł centralny Versatile Thermostat nie współpracuje z wtyczką”: VT nie pyta wtyczki albo nie
   może przełączać kotła. Sprawdź, czy kocioł centralny ma obie komendy i czy żadna z jego encji nie
-  jest wyłączona, potem przeładuj VT.
+  jest wyłączona, potem przeładuj VT. Dopóki to nie jest w porządku, wtyczka nie zaczyna nowego
+  „Grzać”.
 - „Versatile Thermostat nie ma zwłoki trybu bezpiecznego”: wtyczka nie wie, kiedy przestać ufać
   temperaturze stref, które wymienia, i przyjmuje 60 minut. Wpisz zwłokę trybu bezpiecznego w
   ustawieniach zaawansowanych VT, centralnych albo strefy.
