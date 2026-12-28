@@ -8,14 +8,16 @@ delay, queued decisions), fake thermostat runtimes the test links through the pl
 Home Assistant's registry and entries dressed as VT's would be. There is no observing mode (D-7):
 a working plugin always answers heat or no heat; ``None`` only when it does not work.
 
-Two clocks, as in the plugin: the answer's is the loop's time (a ``FakeClock`` the test moves), the
-core's is the wall clock (the frozen one). ``Home.advance`` moves both together and fires the loop's
-timer. Every test asserts what VT gets or does: the command, the boiler's own commands, the
-requests, no crash.
+Two clocks, as in the plugin: the zones, the house, the answer and VT's questions are timed on the
+loop's time (a ``FakeClock`` the test moves); the age of what VT reports, the checks, the comparison
+and what is shown go by the time of day (the frozen one). ``Home.advance`` moves both together and
+fires the loop's timer. Every test asserts what VT gets or does: the command, the boiler's own
+commands, the requests, no crash.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import math
 from collections.abc import Callable
@@ -340,6 +342,12 @@ class Home:
         due = self.boiler.start_due if self.api is not None else None
         return None if due is None else (due - dt_util.utcnow()).total_seconds()
 
+    async def settle(self) -> None:
+        """Let everything queued run: the plugin's evaluation, its request, VT's decision."""
+        for _ in range(4):
+            await asyncio.sleep(0)
+            await self.hass.async_block_till_done()
+
     async def advance(self, seconds: float, step: float = 30.0) -> None:
         """Move both clocks on, ``step`` seconds at a time: the sensors report, a pending start of
         VT ends its delay on time, the timer fires, the decisions VT queued run."""
@@ -353,9 +361,9 @@ class Home:
             wait = self.start_in()
             if wait is not None and wait <= 0.0:
                 self.boiler.finish_delay()
-                await self.hass.async_block_till_done()
+                await self.settle()
             async_fire_time_changed(self.hass, dt_util.utcnow())
-            await self.hass.async_block_till_done()
+            await self.settle()
             left -= part
 
 
@@ -609,18 +617,24 @@ async def test_the_snapshot_is_the_zones_as_the_house_saw_them(home: Home) -> No
     assert snapshot.central.vt_loaded is True
 
 
-async def test_the_core_runs_on_the_wall_clock_and_the_answer_on_the_loops(home: Home) -> None:
-    """The snapshot's time is the wall clock; the answer's age is the loop's time, moved apart."""
+async def test_the_snapshot_has_the_time_of_day_and_the_house_the_loops_time(home: Home) -> None:
+    """Moved apart: the answer's age, a valve's run and a "heat" follow the loop's time alone."""
     runtime = await house(home, True, settled=60)
     at = snap(runtime).at
+    since = view(runtime, "z1").result.open_since
+    heat_since = snap(runtime).decision.state.heat_since
+    assert (since, heat_since) == (1000.0, 1030.0)
     assert runtime.answer_age_s == pytest.approx(0.0, abs=1.0)
     home.clock.advance(100)  # only the loop's clock
     assert runtime.answer_age_s == pytest.approx(100.0, abs=1.0)
     assert snap(runtime).at == at
     home.freezer.tick(timedelta(seconds=500))  # only the wall clock
     assert runtime.answer_age_s == pytest.approx(100.0, abs=1.0)
+    home.refresh_sensors()
     runtime.async_evaluate()
     assert snap(runtime).at - at == pytest.approx(500.0, abs=1.0)
+    assert view(runtime, "z1").result.open_since == since
+    assert snap(runtime).decision.state.heat_since == heat_since
 
 
 async def test_the_clock_is_the_loops_time_unless_one_is_given(home: Home) -> None:
@@ -4536,7 +4550,7 @@ async def switch(home: Home, uid: str, on: bool) -> None:
     """VT opens or shuts the zone's emitter and tells the plugin at once."""
     home.fakes[uid].is_device_active = on
     await links(home.hass)[uid].refresh_state()
-    await home.hass.async_block_till_done()
+    await home.settle()
 
 
 async def test_what_is_known_of_the_boiler(home: Home) -> None:
@@ -4619,9 +4633,17 @@ async def test_a_call_begun_before_vt_has_asked_has_not_run(home: Home) -> None:
     assert True not in home.boiler.commands
 
 
-async def test_a_boiler_taken_out_of_vt_leaves_the_answer_to_the_rule(home: Home) -> None:
-    """VT last asked in its delay and got "heat"; without a boiler it will not ask again, so no
-    "heat" waits for it to take a "no heat"."""
+@pytest.mark.parametrize(
+    ("dropped", "blocked_s"),
+    [(False, OPENING_S), (True, OPENING_S + START_PROOF_S)],
+    ids=["vt-asks-at-the-delays-end", "the-start-dropped-unsaid"],
+)
+async def test_a_boiler_taken_out_of_vt_leaves_the_answer_to_the_rule(
+    home: Home, dropped: bool, blocked_s: float
+) -> None:
+    """VT last asked in its delay and got "heat"; without a boiler it takes no "no heat" any more,
+    so a new "heat" does not wait for one. But the start outlives VT's own reload, and the valve
+    has been shut since: "heat" is shown again only once that start can no longer go out."""
     home.vt()
     home.valve_time(OPENING_S)
     home.add_zone("z1")
@@ -4635,10 +4657,20 @@ async def test_a_boiler_taken_out_of_vt_leaves_the_answer_to_the_rule(home: Home
     assert runtime.command is False
     assert runtime.control.state is runtime_module.ControlState.NOT_CONFIGURED
     assert asks_of(home)[-1].answer is True  # still VT's last question
+    if dropped:  # a thermostat changed while VT had its central configuration unloaded
+        home.boiler.reload_central()
+        home.boiler.decide()
+        home.boiler.loaded = True
+        assert home.boiler.pending_start is False
     await home.advance(30)
     await switch(home, "z1", True)
+    assert runtime.command is False
+    await home.advance(blocked_s - 60 - 1)  # the start was decided 60 s ago
+    assert runtime.command is False
+    await home.advance(1 + 30)
     assert runtime.command is True
     assert snap(runtime).boiler_on is None
+    assert True not in home.boiler.commands
 
 
 async def test_a_start_vt_could_not_send_is_unknown_not_off(home: Home) -> None:
@@ -4662,12 +4694,16 @@ async def test_a_start_vt_could_not_send_is_unknown_not_off(home: Home) -> None:
 
 @pytest.mark.parametrize("delay", [0, 60, 120])
 async def test_a_start_is_confirmed_at_the_next_evaluation(home: Home, delay: int) -> None:
+    """The evaluation after the start asks VT once more. With no delay that is the next tick, and
+    what it was judged with is still unknown; VT's answer stands in the one after."""
     runtime = await house(home, False, thresholds=False)
     home.valve_time(delay)
     await home.advance(30)
     base, sent = len(requests(home)), len(home.boiler.commands)
     changed = await flip(home, runtime, True)
     await home.advance(delay + 30)
+    assert snap(runtime).boiler_on is (True if delay else None)
+    await home.advance(30)
     assert snap(runtime).boiler_on is True
     assert requests(home)[base:] == [changed, changed + max(delay, 30)]  # once more, that is all
     await home.advance(600)
@@ -4804,6 +4840,48 @@ async def test_a_second_valve_opened_later_never_takes_over_the_delay(
     await home.advance(delay - 1)
     assert True not in home.boiler.commands
     await home.advance(1)
+    assert home.boiler.burning is True
+
+
+@pytest.mark.parametrize("jump", [3600, -110], ids=["forwards", "backwards"])
+async def test_a_time_of_day_corrected_in_vts_delay_makes_no_valve_open_for_longer(
+    home: Home, jump: int
+) -> None:
+    """The first valve brings the "heat"; the second has been open for 20 s when the first shuts,
+    whatever the time of day says since its correction in between."""
+
+    async def evaluate() -> None:  # Home Assistant's timers stand still after a step backwards
+        runtime.async_evaluate()
+        await home.settle()
+
+    home.vt()
+    home.valve_time(OPENING_S)
+    home.add_zone("z1", active=False)
+    home.add_zone("z2", active=False)
+    home.link_all()
+    runtime = await home.start()
+    await home.advance(60)
+    await switch(home, "z1", True)
+    assert home.boiler.pending_start is True
+    await home.advance(100, step=10)
+    await switch(home, "z2", True)
+    opened = home.clock()
+    await home.advance(10, step=5)
+    home.freezer.tick(timedelta(seconds=jump))
+    home.boiler.start_due += timedelta(seconds=jump)  # VT's timer is not on the time of day
+    home.refresh_sensors()
+    await evaluate()
+    assert runtime.command is True
+    await home.advance(10, step=5)
+    await switch(home, "z1", False)
+    assert runtime.command is False
+    assert home.boiler.pending_start is False
+    while home.clock() < opened + OPENING_S:
+        await home.advance(10, step=10)
+        await evaluate()
+        assert True not in home.boiler.commands
+    assert runtime.command is True  # by the second valve, its delay counted from the "no heat" on
+    await home.advance(60, step=10)
     assert home.boiler.burning is True
 
 
@@ -5251,7 +5329,7 @@ async def test_a_zones_settings_apply_at_once_in_a_running_call(home: Home) -> N
     not_alone = share_with(replace(BY_PERCENT, may_call=False))
     assert (not_alone.member, not_alone.holds) == ("joined", True)  # while it is still cold
     assert runtime.command is True
-    assert snap(runtime).decision.state.since == before.state.since  # one call all along
+    assert snap(runtime).decision.state.heat_since == before.state.heat_since  # one "heat"
     await home.hass.async_block_till_done()
     assert home.boiler.trace == [False, True]
     share_with(replace(BY_PERCENT, may_call=False, keep=Keep.NEVER))
