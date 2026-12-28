@@ -117,8 +117,9 @@ describe.each(NAMES)("%s", (name) => {
     const house = one()["house"] as { fill: number | null } | null;
     expect(house === null).toBe(one()["reason"] === "evaluation_failed");
     if (house === null) return;
-    const blind = one()["answer"] === "defer" || one()["reason"] === "no_zone_data";
-    expect(house.fill === null, "fill is not known while the plugin defers or has no zone data").toBe(blind);
+    // An answer of `defer` after a gap still judges the zones: the number stays, and the panel draws a dash.
+    const blind = ["vt_not_readable", "no_zone_data"].includes(one()["reason"] as string);
+    expect(house.fill === null, "fill is not known only while the zones cannot be judged").toBe(blind);
     if (house.fill === null) return;
     const parts = zonesOf(name).reduce((sum, zone) => sum + ((zone["part"] as number | null) ?? 0), 0);
     expect(Math.abs(house.fill - parts)).toBeLessThanOrEqual(0.1 * zonesOf(name).length + 1e-9);
