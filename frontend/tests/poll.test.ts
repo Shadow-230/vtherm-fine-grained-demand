@@ -6,7 +6,7 @@ import type { ReactiveController } from "lit";
 import { createFakeHass, type FakeHass } from "@vtherm/dashboard-sdk/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COMMAND, Poll, REFRESH_MS, STALE_MS, type PollHost } from "../src/poll";
-import { answerOf, type Answer } from "./fixtures";
+import { answerOf, type Answer } from "./samples";
 
 /** Just enough of a Lit element for the controller: it holds `hass`, the controllers and counts the
  * updates it was asked for. */
@@ -32,7 +32,7 @@ class FakeElement implements PollHost {
 /** A plugin whose answer a test sets and whose questions it counts. */
 class Plugin {
   asked: Record<string, unknown>[] = [];
-  next: () => unknown = () => answerOf("heat-requests");
+  next: () => unknown = () => answerOf("heat-together");
   readonly hass: FakeHass;
   constructor() {
     this.hass = createFakeHass();
@@ -134,9 +134,9 @@ describe("Poll asks", () => {
     connected();
     await settle();
     expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "heat" } });
-    plugin.next = () => answerOf("idle-no-requests");
+    plugin.next = () => answerOf("idle-nothing");
     await vi.advanceTimersByTimeAsync(REFRESH_MS);
-    expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "idle", reason: "no_requests" } });
+    expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "idle", reason: "nothing" } });
   });
 
   it("asks nothing at a change of Home Assistant's state", async () => {
@@ -204,7 +204,7 @@ describe("Poll, the plugin not running", () => {
     };
     await poll.ask();
     expect(poll.shown.kind).toBe("not_running");
-    plugin.next = () => answerOf("heat-requests");
+    plugin.next = () => answerOf("heat-together");
     await vi.advanceTimersByTimeAsync(REFRESH_MS);
     expect(poll.shown.kind).toBe("view");
   });
@@ -287,7 +287,7 @@ describe("Poll, a failure", () => {
     await settle();
     fail();
     await vi.advanceTimersByTimeAsync(80_000);
-    plugin.next = () => answerOf("idle-no-requests");
+    plugin.next = () => answerOf("idle-nothing");
     await poll.ask();
     const second = poll.shown;
     expect(second).toMatchObject({ kind: "view", view: { answer: "idle" } });
@@ -306,7 +306,7 @@ describe("Poll, a failure", () => {
     });
     await settle();
     expect(poll.shown.kind).toBe("unreadable");
-    plugin.next = () => answerOf("heat-requests");
+    plugin.next = () => answerOf("heat-together");
     await vi.advanceTimersByTimeAsync(REFRESH_MS);
     expect(poll.shown.kind).toBe("view");
   });
@@ -315,12 +315,12 @@ describe("Poll, a failure", () => {
     ["null", null],
     ["a text", "heat"],
     ["a list", []],
-    ["an answer without its limits", (() => {
-      const answer: Answer = answerOf("heat-requests");
-      delete answer["limits"];
+    ["an answer without its house", (() => {
+      const answer: Answer = answerOf("heat-together");
+      delete answer["house"];
       return answer;
     })()],
-    ["an unknown answer code", answerOf("heat-requests", { answer: "maybe" })],
+    ["an unknown answer code", answerOf("heat-together", { answer: "maybe" })],
   ])("an answer that is %s is a failure, never drawn", async (_label, answer) => {
     connectedWith(() => answer);
     await settle();
@@ -355,10 +355,10 @@ describe("Poll, answers that arrive out of order", () => {
     const waiting = held();
     const first = poll.ask();
     const second = poll.ask();
-    waiting[1]?.resolve(answerOf("idle-no-requests"));
+    waiting[1]?.resolve(answerOf("idle-nothing"));
     await second;
     expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "idle" } });
-    waiting[0]?.resolve(answerOf("heat-requests"));
+    waiting[0]?.resolve(answerOf("heat-together"));
     await first;
     expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "idle" } });
   });
@@ -368,7 +368,7 @@ describe("Poll, answers that arrive out of order", () => {
     const waiting = held();
     const first = poll.ask();
     const second = poll.ask();
-    waiting[1]?.resolve(answerOf("heat-requests"));
+    waiting[1]?.resolve(answerOf("heat-together"));
     await second;
     waiting[0]?.reject(new Error("late"));
     await first;
@@ -380,7 +380,7 @@ describe("Poll, answers that arrive out of order", () => {
     const waiting = held();
     const first = poll.ask();
     const second = poll.ask();
-    waiting[1]?.resolve(answerOf("heat-requests"));
+    waiting[1]?.resolve(answerOf("heat-together"));
     await second;
     waiting[0]?.reject({ code: "not_running" });
     await first;
@@ -392,9 +392,9 @@ describe("Poll, answers that arrive out of order", () => {
     const waiting = held();
     const first = poll.ask();
     const second = poll.ask();
-    waiting[0]?.resolve(answerOf("heat-requests"));
+    waiting[0]?.resolve(answerOf("heat-together"));
     await first;
-    waiting[1]?.resolve(answerOf("idle-no-requests"));
+    waiting[1]?.resolve(answerOf("idle-nothing"));
     await second;
     expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "idle" } });
   });
@@ -407,7 +407,7 @@ describe("Poll, answers that arrive out of order", () => {
     const second = poll.ask();
     waiting[1]?.reject(new Error("newer failed"));
     await second;
-    waiting[0]?.resolve(answerOf("idle-no-requests"));
+    waiting[0]?.resolve(answerOf("idle-nothing"));
     await first;
     expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "heat" } });
   });
@@ -464,7 +464,7 @@ describe("Poll, a reload and a removal", () => {
     const pending = poll.ask();
     poll.hostDisconnected();
     const updates = element.updates;
-    release(answerOf("heat-requests"));
+    release(answerOf("heat-together"));
     await pending;
     expect(element.updates).toBe(updates);
     expect(poll.shown).toEqual({ kind: "loading" });
@@ -491,10 +491,10 @@ describe("Poll, a reload and a removal", () => {
     poll.hostConnected();
     const fresh = Promise.resolve();
     await fresh;
-    waiting[1]?.(answerOf("idle-no-requests"));
+    waiting[1]?.(answerOf("idle-nothing"));
     await settle();
     expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "idle" } });
-    waiting[0]?.(answerOf("heat-requests"));
+    waiting[0]?.(answerOf("heat-together"));
     await old;
     expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "idle" } });
   });
@@ -625,9 +625,9 @@ describe("Poll, an answer that never comes", () => {
     await vi.advanceTimersByTimeAsync(REFRESH_MS * 5);
     expect(poll.shown).toEqual({ kind: "unreadable" });
     expect(pending.length).toBeGreaterThan(0);
-    pending[pending.length - 1]?.resolve(answerOf("idle-no-requests"));
+    pending[pending.length - 1]?.resolve(answerOf("idle-nothing"));
     await settle();
-    expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "idle", reason: "no_requests" } });
+    expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "idle", reason: "nothing" } });
   });
 
   it("a late good answer brings the view back also when none ever came", async () => {
@@ -637,7 +637,7 @@ describe("Poll, an answer that never comes", () => {
     await settle();
     await vi.advanceTimersByTimeAsync(REFRESH_MS * 5);
     expect(poll.shown).toEqual({ kind: "unreadable" });
-    pending[pending.length - 1]?.resolve(answerOf("heat-requests"));
+    pending[pending.length - 1]?.resolve(answerOf("heat-together"));
     await settle();
     expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "heat" } });
   });
@@ -648,9 +648,9 @@ describe("Poll, an answer that never comes", () => {
     hang();
     await vi.advanceTimersByTimeAsync(REFRESH_MS * 5);
     const [oldest] = pending;
-    pending[pending.length - 1]?.resolve(answerOf("idle-no-requests"));
+    pending[pending.length - 1]?.resolve(answerOf("idle-nothing"));
     await settle();
-    oldest?.resolve(answerOf("heat-requests"));
+    oldest?.resolve(answerOf("heat-together"));
     await settle();
     expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "idle" } });
   });
@@ -678,7 +678,7 @@ describe("Poll, an answer that never comes", () => {
     expect(poll.shown).toEqual({ kind: "unreadable" });
     expect(element.updates).toBeGreaterThan(updates);
     // and the next good answer shows again
-    plugin.next = () => answerOf("heat-requests");
+    plugin.next = () => answerOf("heat-together");
     await poll.ask();
     expect(poll.shown.kind).toBe("view");
   });
@@ -734,7 +734,7 @@ describe("Poll, an answer that never comes", () => {
     poll.hostConnected();
     await settle();
     expect(poll.shown).toEqual({ kind: "unreadable" });
-    plugin.next = () => answerOf("idle-no-requests");
+    plugin.next = () => answerOf("idle-nothing");
     await vi.advanceTimersByTimeAsync(REFRESH_MS);
     expect(poll.shown).toMatchObject({ kind: "view", view: { answer: "idle" } });
   });
