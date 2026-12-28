@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
 import math
 from collections.abc import Mapping
 from datetime import timedelta
@@ -29,16 +30,20 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
+from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.vtherm_zone_boiler_demand import settings_api
 from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
 from custom_components.vtherm_zone_boiler_demand.core.params import HouseParams, Way
 from custom_components.vtherm_zone_boiler_demand.options import revision
-from custom_components.vtherm_zone_boiler_demand.runtime import ZbdRuntime
+from custom_components.vtherm_zone_boiler_demand.runtime import (
+    STORE_KEY,
+    STORE_VERSION,
+    ZbdRuntime,
+)
 from custom_components.vtherm_zone_boiler_demand.zones import MANAGER_NAME, ZoneLinkFactory
-from tests.flows import no_percent, relay, send, translations
+from tests.flows import default_of, no_percent, relay, send, translations
 from tests.vt_fakes import (
     FakeRuntime,
     RecordingApi,
@@ -367,7 +372,7 @@ async def test_the_view_has_the_home_page_and_the_zones_page(house: House, tab: 
     [section] = page_of(view, "zones")["sections"]
     assert (section["id"], section["name"]) == ("z1", "Hall")
     assert set(fields_of(view, "zones")) == {
-        f"z1.{key}" for key in ("way", "may_call", "limit_by", "own_k", "own_pct", "keep")
+        f"z1.{key}" for key in ("way", "may_call", "own_k", "own_pct", "keep")
     }
 
 
@@ -381,7 +386,7 @@ async def test_no_way_is_preselected_in_the_panel(house: House, tab: Tab) -> Non
 
 
 async def test_the_panels_fields_carry_the_forms_conditions(house: House, tab: Tab) -> None:
-    await running(house)
+    await running(house, {"zones": {"z1": {"way": "temperature"}}})
     view = await tab.read()
     zones = fields_of(view, "zones")
     assert when(zones["z1.own_k"]) == {("z1.way", "temperature"), ("z1.limit_by", "value")}
@@ -394,6 +399,47 @@ async def test_the_panels_fields_carry_the_forms_conditions(house: House, tab: T
     assert "overrun_by" not in home
     assert "pump_entity" not in home
     assert when(home["overrun_min"]) == set()
+
+
+async def test_the_choice_of_a_limit_comes_once_a_way_is_stored(house: House, tab: Tab) -> None:
+    await running(house)
+    assert "z1.limit_by" not in fields_of(await tab.read(), "zones")
+    mark = house.mark()
+    errors = await tab.errors("zones", {"z1.limit_by": "value"})
+    assert set(errors) == {"z1.limit_by"}
+    unknown = translations("en")["selector"]["settings_error"]["options"]["unknown_field"]
+    assert errors["z1.limit_by"].startswith(unknown.split("{")[0])
+    house.assert_untouched(mark)
+    await tab.ok("zones", {"z1.way": "percent"})
+    field = fields_of(tab.view, "zones")["z1.limit_by"]
+    assert (field["value"], field["when"]) == ("auto", [])
+
+
+@pytest.mark.parametrize("pump", [False, True], ids=["minutes", "pump"])
+async def test_the_overruns_own_text_stands_before_its_field(
+    house: House, tab: Tab, pump: bool
+) -> None:
+    await running(house, {"heat": {"pump_entity_id": PUMP}} if pump else {})
+    home = fields_of(await tab.read(), "home")
+    section = translations("en")["options"]["step"]["home"]["sections"]["common"]
+    text = section["data_description"]["overrun_by"].split("{")[0].strip()
+    assert text
+    assert home["pump_entity" if pump else "overrun_min"]["description"].startswith(text)
+
+
+@pytest.mark.parametrize("way", ["temperature", "percent"])
+async def test_an_own_limit_sent_with_no_number_is_refused_at_its_field(
+    house: House, tab: Tab, way: str
+) -> None:
+    await running(house, {"zones": {"z1": {"way": way}}})
+    await tab.read()
+    mark = house.mark()
+    key = "z1.own_k" if way == "temperature" else "z1.own_pct"
+    errors = await tab.errors("zones", {"z1.limit_by": "value", key: None})
+    assert set(errors) == {key}
+    out_of_range = translations("en")["options"]["error"]["out_of_range"]
+    assert errors[key].startswith(out_of_range.split("{")[0])
+    house.assert_untouched(mark)
 
 
 async def test_with_a_stored_pump_the_panel_has_the_pump_alone(house: House, tab: Tab) -> None:
@@ -783,3 +829,245 @@ async def test_a_tab_that_read_before_the_options_flow_saved_is_refused_as_chang
     mark = house.mark()
     assert (await tab.failure("home", {"lasts_min": 12}))["code"] == "changed"
     house.assert_untouched(mark)
+
+
+# --- wrong types, the log, the totals -----------------------------------------------------------
+
+NOT_A_NUMBER: list[Any] = [True, "0.3", math.nan, 10**400, [0.3]]
+NOT_A_CHOICE: list[Any] = [True, "zzz", math.nan, 10**400, ["auto"]]
+NOT_A_FLAG: list[Any] = ["true", 1, math.nan, 10**400, [True]]
+OWN_STORED = {"zones": {"z1": {"way": "temperature", "own_k": 0.5, "may_call": False}}}
+
+
+@pytest.mark.parametrize(
+    ("page", "key", "bad"),
+    [
+        (page, key, bad)
+        for page, key, values in (
+            ("home", "limit_k", NOT_A_NUMBER),
+            ("home", "end_pct", NOT_A_NUMBER),
+            ("home", "lasts_min", NOT_A_NUMBER),
+            ("home", "overrun_min", NOT_A_NUMBER),
+            ("zones", "z1.own_k", NOT_A_NUMBER),
+            ("zones", "z1.way", NOT_A_CHOICE),
+            ("zones", "z1.limit_by", NOT_A_CHOICE),
+            ("zones", "z1.keep", NOT_A_CHOICE),
+            ("zones", "z1.may_call", NOT_A_FLAG),
+        )
+        for bad in values
+    ],
+    ids=lambda item: str(item)[:20],
+)
+async def test_a_value_of_the_wrong_type_is_refused_at_its_field(
+    house: House, tab: Tab, page: str, key: str, bad: Any
+) -> None:
+    await running(house, OWN_STORED)
+    view = await tab.read()
+    mark = house.mark()
+    result = await Direct(house).save(view, page, {key: bad})
+    assert result["saved"] is False
+    assert set(result["errors"]) == {key}
+    house.assert_untouched(mark)
+
+
+async def test_the_log_holds_no_value_of_the_users(
+    house: House, tab: Tab, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG, logger=PACKAGE)
+    stored = {
+        "house": {"limit_k": 7777.5},
+        "heat": {"pump_entity_id": "sensor.cellar_secret"},
+        "zones": {"z1": {"way": "percent", "own_pct": 8888.5}},
+    }
+    await running(house, stored)
+    await tab.read()
+    await tab.errors("zones", {"z1.way": "typed_secret"})
+    await tab.errors("home", {"limit_k": 9999.5})
+    await tab.ok("home", {"lasts_min": 9})
+    logged = [
+        record.getMessage() + str(record.exc_info or "")
+        for record in caplog.records
+        if record.name.startswith(PACKAGE)
+    ]
+    assert any("house.limit_k" in line for line in logged)  # the settings are named
+    for value in ("7777", "8888", "9999", "secret"):
+        assert not [line for line in logged if value in line], value
+
+
+TOTALS = {"run_s": 100.0, "asked_s": 50.0, "no_rule_s": 7.0, "unopened_s": 3.0}
+
+
+@pytest.mark.parametrize("through", ["tab", "options"])
+async def test_the_checks_totals_are_kept_through_a_save(
+    house: House, tab: Tab, hass_storage: dict[str, Any], through: str
+) -> None:
+    hass_storage[STORE_KEY] = {
+        "version": STORE_VERSION,
+        "minor_version": 1,
+        "key": STORE_KEY,
+        "data": {"zones": {"z1": dict(TOTALS)}},
+    }
+    add_vt_entry(house.hass, "z1", counted=True, title="Zone z1")  # no link: nothing opens
+    runtime = await house.setup()
+    if through == "tab":
+        await tab.read()
+        await tab.ok("zones", {"z1.way": "temperature"})
+    else:
+        manager = house.hass.config_entries.options
+        menu = await manager.async_init(house.entry.entry_id)
+        form = await manager.async_configure(menu["flow_id"], {"next_step_id": "home"})
+        menu = await send(manager, form, {"lasts_min": 9})
+        await manager.async_configure(menu["flow_id"], {"next_step_id": "save"})
+    await house.hass.async_block_till_done()
+    assert house.entry.runtime_data is runtime
+    await house.stop()
+    saved = hass_storage[STORE_KEY]["data"]["zones"]["z1"]
+    for name, total in TOTALS.items():
+        assert saved[name] >= total, name
+
+
+# --- no drift -----------------------------------------------------------------------------------
+
+DRIFTING: dict[str, Any] = {
+    "house": {
+        "limit_k": 0.35,
+        "end_k": 0.07,
+        "limit_pct": 0.123456,
+        "end_pct": 0.0333,
+        "lasts_s": 95.0,
+    },
+    "heat": {"overrun_s": 77.0},
+    "zones": {
+        "z1": {"way": "temperature", "own_k": 0.33},
+        "z2": {"way": "percent", "own_pct": 0.2345, "may_call": False, "keep": "never"},
+    },
+}
+
+
+async def test_a_page_saved_unchanged_ten_times_in_each_unit_moves_no_stored_value(
+    house: House, tab: Tab, hass: HomeAssistant
+) -> None:
+    house.add_zone("z1")
+    house.add_zone("z2")
+    await house.setup(copy.deepcopy(DRIFTING))
+    assert house.options == DRIFTING
+    for system in (US_CUSTOMARY_SYSTEM, METRIC_SYSTEM, US_CUSTOMARY_SYSTEM):
+        hass.config.units = system
+        for _ in range(10):
+            view = await tab.read()
+            for page in ("home", "zones"):
+                await tab.ok(page, values_of(tab.view, page))
+                assert house.options == DRIFTING, (system, page)
+            assert (await tab.read())["revision"] == view["revision"]
+
+
+@pytest.mark.parametrize("unit", ["celsius", "fahrenheit"])
+@pytest.mark.parametrize("page", ["home", "zones"])
+async def test_the_tab_stores_exactly_what_the_options_flow_stores_for_the_same_answers(
+    house: House, tab: Tab, hass: HomeAssistant, unit: str, page: str
+) -> None:
+    if unit == "fahrenheit":
+        hass.config.units = US_CUSTOMARY_SYSTEM
+    degrees = 1.8 if unit == "fahrenheit" else 1.0
+    house.add_zone("z1")
+    house.add_zone("z2")
+    start = {"zones": {"z2": {"way": "temperature"}}}
+    await house.setup(copy.deepcopy(start))
+    home = {
+        "limit_k": round(0.3 * degrees, 2),
+        "end_k": round(0.15 * degrees, 2),
+        "limit_pct": 22,
+        "end_pct": 7,
+        "lasts_min": 3,
+        "overrun_min": 4,
+    }
+    zones = {
+        "z1": {"way": "temperature", "limit_by": "value", "own_k": round(0.45 * degrees, 2)},
+        "z2": {
+            "way": "percent",
+            "may_call": False,
+            "limit_by": "value",
+            "own_pct": 33,
+            "keep": "never",
+        },
+    }
+    await tab.read()
+    if page == "home":
+        await tab.ok("home", home)
+    else:
+        await tab.ok("zones", {"z1.way": "temperature", "z2.way": "percent"})
+        await tab.ok(
+            "zones",
+            {
+                f"{uid}.{key}": value
+                for uid, answers in zones.items()
+                for key, value in answers.items()
+            },
+        )
+    by_tab = house.options
+    assert by_tab != start
+
+    hass.config_entries.async_update_entry(house.entry, options=copy.deepcopy(start))
+    await hass.async_block_till_done()
+    manager = hass.config_entries.options
+    menu = await manager.async_init(house.entry.entry_id)
+    if page == "home":
+        form = await manager.async_configure(menu["flow_id"], {"next_step_id": "home"})
+        menu = await send(manager, form, home)
+    else:
+        listed = await manager.async_configure(menu["flow_id"], {"next_step_id": "zones"})
+        for uid, answers in zones.items():
+            form = await send(manager, listed, {"zone": uid})
+            listed = await send(manager, form, answers)
+        menu = await send(manager, listed, {"zone": default_of(listed, "zone")})
+    saved = await manager.async_configure(menu["flow_id"], {"next_step_id": "save"})
+    assert saved["type"] is FlowResultType.CREATE_ENTRY, saved
+    assert house.options == by_tab
+
+
+# Every value in °F from the low end of the range to the high one.
+TYPED_F = [step / 100 for step in range(9, 361)]
+
+
+async def test_every_difference_typed_in_fahrenheit_is_shown_back_by_the_tab(
+    house: House, tab: Tab, hass: HomeAssistant
+) -> None:
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    await running(house, {"zones": {"z1": {"way": "temperature"}}})
+    view = await tab.read()
+    direct = Direct(house)
+    for typed in TYPED_F:
+        result = await direct.save(view, "home", {"limit_k": typed})
+        assert result["saved"] is True, (typed, result)
+        view = result["view"]
+        assert fields_of(view, "home")["limit_k"]["value"] == typed
+        answers = {"z1.limit_by": "value", "z1.own_k": typed}
+        result = await direct.save(view, "zones", answers)
+        assert result["saved"] is True, (typed, result)
+        view = result["view"]
+        assert fields_of(view, "zones")["z1.own_k"]["value"] == typed
+
+
+async def test_every_difference_typed_in_fahrenheit_is_shown_back_by_the_options_flow(
+    house: House, hass: HomeAssistant
+) -> None:
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    await running(house, {"zones": {"z1": {"way": "temperature"}}})
+    manager = hass.config_entries.options
+    menu = await manager.async_init(house.entry.entry_id)
+
+    async def step(step_id: str) -> Any:
+        return await manager.async_configure(menu["flow_id"], {"next_step_id": step_id})
+
+    for typed in TYPED_F:
+        menu = await send(manager, await step("home"), {"limit_k": typed})
+        form = await step("home")
+        assert default_of(form, "limit_k") == typed
+        menu = await send(manager, form, {})
+        listed = await step("zones")
+        form = await send(manager, listed, {"zone": "z1"})
+        listed = await send(manager, form, {"limit_by": "value", "own_k": typed})
+        form = await send(manager, listed, {"zone": "z1"})
+        assert default_of(form, "own_k") == typed
+        listed = await send(manager, form, {})
+        menu = await send(manager, listed, {"zone": default_of(listed, "zone")})
