@@ -36,7 +36,8 @@ All notable changes to this project are documented here. The format follows
   minutes the water still heats stay. Open the options after the update. See the guide, section
   [12](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#options-and-risks).
 - **The dashboard and the cards** show one gauge up to 100 %, each zone's way and part, and what is left
-  of a running call. Before: votes and power. Refresh the page in the browser after the update.
+  of a running call. Before: votes and power. Refresh the page in the browser after the update. The
+  chart of the last 24 hours starts again: the old one counted votes.
 
 - **For AI assistants:** four tools that only read the plugin's answer, zones, history and settings,
   also through Home Assistant's MCP server. Before: none. They are off until you expose one of the

@@ -81,10 +81,24 @@ def store_key(entry_id: str) -> str:
     return f"{DOMAIN}.{entry_id}.history"
 
 
-def _store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+class _RecordStore(Store[dict[str, Any]]):
+    """The record's file."""
+
+    async def _async_migrate_func(
+        self, old_major_version: int, old_minor_version: int, old_data: Any
+    ) -> dict[str, Any]:
+        """A file of version 1 holds votes and their limits, which the chart no longer has: the
+        record starts again, and that is no fault."""
+        if old_major_version != 1:
+            raise NotImplementedError
+        _LOGGER.info("The history for the dashboard starts again: the old one counted votes")
+        return to_data(History())
+
+
+def _store(hass: HomeAssistant, entry_id: str) -> _RecordStore:
     # Atomic: a write cut short would leave a damaged file, for which Home Assistant raises a
     # critical repair of its own.
-    return Store(hass, STORE_VERSION, store_key(entry_id), atomic_writes=True)
+    return _RecordStore(hass, STORE_VERSION, store_key(entry_id), atomic_writes=True)
 
 
 def _mark(view: ZoneView, share: ZoneShare | None) -> ZoneMark:

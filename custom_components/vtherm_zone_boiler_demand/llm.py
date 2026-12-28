@@ -7,10 +7,11 @@ imports this module: whatever fails here, the heating is not touched.
 
 **Who gets them.** The tools stand in the set "Assist" only, and only while at least one of the
 plugin's own entities is exposed to the assistant asking (Home Assistant's "Expose" screen); each
-call checks it again, since a client may keep its list of tools. A zone is told only where its VT
-climate is exposed too; the others are counted and never named, in every tool. An entity (the
-boiler's pump) is named only where it is exposed. What a tool answers goes to the AI provider the
-user chose, so when in doubt less is told.
+call checks it again, since a set once put together may still be in use. The Model Context Protocol
+server puts it together anew for each call, so there a tool taken back is not found at all. A zone
+is told only where its VT climate is exposed too; the others are counted and never named, in every
+tool. An entity (the boiler's pump) is named only where it is exposed. What a tool answers goes to
+the AI provider the user chose, so when in doubt less is told.
 
 **What they tell** is what the dashboard's commands and the entities already show, worked out by the
 same functions, and the settings the running plugin judges with. No tool evaluates, writes, calls a
