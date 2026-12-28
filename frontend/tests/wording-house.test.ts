@@ -1,18 +1,47 @@
-// What the house widget says (plan H §5.1 and §15.3), one test for each reason, each `control` and each
-// line, in English and in Polish: the head from `answer` and its reason alone, who decides from
-// `control` alone, Versatile Thermostat's boiler as it says, the plugin's thresholds only where its
-// answer is used, and Versatile Thermostat's own only where they decide.
+// What the house widget says: the head from `answer` and its reason alone, who decides from `control`
+// alone, Versatile Thermostat's boiler as it says, what the running call goes by only where the
+// plugin's answer is used, Versatile Thermostat's own thresholds only where they decide, and each zone
+// in the list its part and its role put it in. In English and in Polish.
 import { describe, expect, it } from "vitest";
 import type { Shown } from "../src/answer";
-import { FIXTURES, answerOf, shownOf, type Answer, type FixtureName } from "./fixtures";
-import { LANGUAGES, VT_SILENT, house, houseShown, textsOf, vt, type Language } from "./support";
+import type { VtBoiler } from "../src/boiler";
+import { houseCard, type HouseCard } from "../src/wording";
+import { LANGUAGES, VT_SILENT, textsOf, translator, vt, type Language } from "./languages";
+import { answer, bedroom, living, shown, study, zoneRow, type Raw } from "./made-answers";
 
 /** A string in each language. */
 type Words = Record<Language, string>;
 
-const NAMES = Object.keys(FIXTURES) as FixtureName[];
+/** The house card of an answer written here, with the parts given replaced. */
+function house(patch: Raw = {}, language: Language = "en", boiler: VtBoiler = VT_SILENT): HouseCard {
+  return houseCard(shown(patch), boiler, translator(language), language);
+}
+
+function houseShown(what: Shown, language: Language = "en", boiler: VtBoiler = VT_SILENT): HouseCard {
+  return houseCard(what, boiler, translator(language), language);
+}
+
 const CONTROLS = ["active", "waiting", "unsupported", "taken", "not_configured"] as const;
 const ANSWERS = ["heat", "idle", "defer"] as const;
+
+const HEAT_REASONS = ["alone", "together", "lasting"] as const;
+const CALM_REASONS = ["below_limit", "too_short", "not_open", "resting"] as const;
+const WARNING_REASONS = ["opening_unknown", "all_silent", "no_zone_data"] as const;
+const REASONS = [
+  ...HEAT_REASONS,
+  ...CALM_REASONS,
+  ...WARNING_REASONS,
+  "nothing",
+  "no_clock",
+  "bad_params",
+  "evaluation_failed",
+  "vt_not_readable",
+] as const;
+
+const REASON_KEY = "entity.binary_sensor.heat_call.state_attributes.reason.state.";
+
+/** The plugin's own sentence for a reason, as the card must show it. */
+const sentence = (reason: string, language: Language): string => translator(language)(`${REASON_KEY}${reason}`);
 
 const HEAD: Record<string, Words> = {
   heat: { en: "Heat needed", pl: "Ciepło potrzebne" },
@@ -21,243 +50,192 @@ const HEAD: Record<string, Words> = {
   defer: { en: "No answer now", pl: "Teraz brak odpowiedzi" },
 };
 
+const warm = (patch: Raw = {}): Raw => zoneRow({ id: "entry-hall", title: "Hall", ...patch });
+const IDLE: Raw = { answer: "idle", reason: "nothing", zones: [warm()], house: { fill: 0, ran: false } };
+const BELOW: Raw = {
+  answer: "idle",
+  reason: "below_limit",
+  zones: [bedroom(), warm()],
+  house: { fill: 30, ran: false },
+};
+const DEFER: Raw = { answer: "defer", reason: "bad_params" };
+const FAILED: Raw = { reason: "evaluation_failed", house: null, zones: [] };
+
+/** Answers of different shapes, for what must hold in all of them. */
+const SOURCES: readonly (readonly [string, Raw])[] = [
+  ["heat", {}],
+  ["heat once the boiler has run", { reason: "lasting", house: { fill: 40, ran: true } }],
+  ["idle", IDLE],
+  ["below the limit", BELOW],
+  ["no zone", { answer: "idle", reason: "no_zone_data", zones: [], house: { fill: null, ran: false } }],
+  ["defer", DEFER],
+  ["failed", FAILED],
+];
+
+const RICH: Raw = {
+  zones: [
+    living(),
+    bedroom({ may_call: false }),
+    warm({ role: "closed", state: "asks" }),
+    warm({ id: "a", title: "A", role: "opening_unknown", state: "asks" }),
+    warm({ id: "b", title: "B", role: "held_open" }),
+    warm({ id: "c", title: "C", role: "unsure", state: null }),
+    warm({ id: "d", title: "D", role: "no_percent", state: null }),
+    warm({ id: "e", title: "E", role: "no_way", way: null }),
+    study(),
+  ],
+};
+
 describe.each(LANGUAGES)("the house's head and its reason (%s)", (language) => {
   const say = (words: Words) => words[language];
 
-  describe("heat", () => {
-    it.each<[string, FixtureName, Words]>([
-      ["requests", "heat-requests", { en: "Zones ask for heat", pl: "Strefy proszą o ciepło" }],
-      ["held", "heat-held", { en: "Zones still ask for some heat", pl: "Strefy wciąż trochę proszą o ciepło" }],
-      [
-        "power",
-        "heat-power",
-        { en: "The open zones together take enough heat", pl: "Otwarte strefy razem odbiorą dość ciepła" },
-      ],
-    ])("%s: the head says heat is needed, with the reason", (_reason, name, why) => {
-      const card = house(name, {}, language);
-      expect(card.head.text).toBe(say(HEAD["heat"] as Words));
-      expect(card.head.tone).toBe("heat");
-      expect(card.why).toBe(say(why));
-    });
-
-    it("never says heat is not needed", () => {
-      for (const name of ["heat-requests", "heat-held", "heat-power", "heat-alone", "heat-fahrenheit"] as const) {
-        expect(house(name, {}, language).head.text).not.toBe(say(HEAD["no_heat"] as Words));
-      }
-    });
+  it.each(HEAT_REASONS)("heat, %s: heat needed, a flame, the plugin's own sentence", (reason) => {
+    const card = house({ reason }, language);
+    expect(card.head).toEqual({ icon: "flame", tone: "heat", text: say(HEAD["heat"] as Words) });
+    expect(card.why).toBe(sentence(reason, language));
   });
 
-  describe("idle", () => {
-    it("no_requests with nothing listed: no heat needed, no zone asks", () => {
-      const card = house("idle-no-requests", {}, language);
-      expect(card.head.text).toBe(say(HEAD["no_heat"] as Words));
-      expect(card.head.tone).toBe("idle");
-      expect(card.why).toBe(language === "en" ? "No zone asks for heat" : "Żadna strefa nie prosi o ciepło");
-    });
+  it("nothing: no heat needed, calm, with the plugin's sentence", () => {
+    const card = house(IDLE, language);
+    expect(card.head).toEqual({ icon: "pause", tone: "idle", text: say(HEAD["no_heat"] as Words) });
+    expect(card.why).toBe(sentence("nothing", language));
+  });
 
-    it("too_weak: zones ask, but too weakly to call the boiler (a warning, the head as for no_opening)", () => {
-      for (const name of ["idle-too-weak", "idle-too-little", "idle-custom-limits"] as const) {
-        const card = house(name, {}, language);
-        expect(card.head.text, name).toBe(say(HEAD["not_called"] as Words));
-        expect(card.head.tone, name).toBe("warning");
-        expect(card.why, name).toBe(
-          language === "en"
-            ? "Zones ask, but too weakly to call the boiler"
-            : "Strefy proszą o ciepło, ale za słabo, by wezwać kocioł",
-        );
-        expect(card.head).toEqual(house("idle-no-opening", {}, language).head);
-      }
-    });
+  it("nothing with every zone switched off says that all are off", () => {
+    const off = [warm({ blocked: "zone_off", state: "skipped", role: "quiet" }), warm({ id: "x", blocked: "zone_off", state: "skipped", role: "quiet" })];
+    const card = house({ ...IDLE, zones: off }, language);
+    expect(card.why).toBe(language === "en" ? "All zones are off" : "Wszystkie strefy są wyłączone");
+    expect(card.head.text).toBe(say(HEAD["no_heat"] as Words));
+    // not where one is on, nor where there is none
+    for (const zones of [[...off, warm({ id: "y" })], []]) {
+      expect(house({ ...IDLE, zones }, language).why).toBe(sentence("nothing", language));
+    }
+  });
 
-    it("too_weak is never 'No heat needed' and never 'No zone asks for heat'", () => {
-      for (const name of NAMES) {
-        const card = house(name, { answer: "idle", reason: "too_weak" }, language);
-        expect(card.head.text, name).not.toBe(say(HEAD["no_heat"] as Words));
-        expect(card.why, name).not.toMatch(/No zone asks|Żadna strefa nie prosi/);
-      }
-    });
-
-    it("no_requests with some zone listed: the boiler is not called, what the zones ask is too little", () => {
-      const card = house("idle-too-little", { reason: "no_requests" }, language);
-      expect(card.head.text).toBe(say(HEAD["not_called"] as Words));
-      expect(card.head.tone).toBe("idle");
-      expect(card.why).toBe(
-        language === "en"
-          ? "What the zones ask for is too little to start the boiler"
-          : "To, o co proszą strefy, to za mało, by uruchomić kocioł",
-      );
-    });
-
-    it.each<FixtureName>(["idle-no-opening", "idle-opening"])(
-      "no_opening: zones ask, but none that may call is open, or not long enough yet (a warning), %s",
-      (name) => {
-        const card = house(name, {}, language);
-        expect(card.head.text).toBe(say(HEAD["not_called"] as Words));
-        expect(card.head.tone).toBe("warning");
-        expect(card.why).toBe(
-          language === "en"
-            ? "Zones ask, but none that may call the boiler is open, or not long enough yet"
-            : "Strefy proszą o ciepło, ale żadna, która może wzywać kocioł, nie jest otwarta albo jest otwarta zbyt krótko",
-        );
-      },
+  it.each([
+    ["a zone that cannot be read", study()],
+    ["a zone whose thermometer is silent", warm({ role: "unsure", state: null })],
+  ])("nothing with %s: not called, only the zones that can be read do not ask", (_label, row) => {
+    const card = house({ ...IDLE, zones: [warm({ id: "x" }), row] }, language);
+    expect(card.head.text).toBe(say(HEAD["not_called"] as Words));
+    expect(card.head.tone).toBe("idle");
+    expect(card.why).toBe(
+      language === "en" ? "No zone that can be read asks for heat" : "Żadna ze stref, które da się odczytać, nie prosi o ciepło",
     );
+  });
 
-    it("opening_unknown: zones ask, but it is not known whether they are open", () => {
-      const card = house("idle-opening-unknown", {}, language);
-      expect(card.head.text).toBe(say(HEAD["not_called"] as Words));
-      expect(card.head.tone).toBe("warning");
-      expect(card.why).toBe(
-        language === "en"
-          ? "Zones ask, but it is not known whether they are open"
-          : "Strefy proszą o ciepło, ale nie wiadomo, czy są otwarte",
-      );
+  it.each(CALM_REASONS)("%s: the boiler is not called, calm, the pause, with the sentence", (reason) => {
+    const card = house({ ...BELOW, reason }, language);
+    expect(card.head).toEqual({ icon: "pause", tone: "idle", text: say(HEAD["not_called"] as Words) });
+    expect(card.why).toBe(sentence(reason, language));
+  });
+
+  it.each(WARNING_REASONS)("%s: the boiler is not called, as a warning, with the sentence", (reason) => {
+    const card = house({ ...BELOW, reason }, language);
+    expect(card.head).toEqual({ icon: "warning", tone: "warning", text: say(HEAD["not_called"] as Words) });
+    expect(card.why).toBe(sentence(reason, language));
+  });
+
+  it("no_zone_data without zones: no zone to ask, tick them in Versatile Thermostat", () => {
+    const card = house({ ...BELOW, reason: "no_zone_data", zones: [] }, language);
+    expect(card.why).toBe(
+      language === "en"
+        ? "No zone to ask. Tick the zones that heat from the boiler in Versatile Thermostat"
+        : "Nie ma stref, które mogłyby prosić. Zaznacz w Versatile Thermostat strefy ogrzewane z kotła",
+    );
+  });
+
+  describe("the head says that the only cold zone may not call alone", () => {
+    const NOT_ALONE: Words = {
+      en: "Only one zone needs heat, and it may not call the boiler alone",
+      pl: "Ciepła potrzebuje tylko jedna strefa, a ona nie może sama wołać kotła",
+    };
+
+    it.each(["below_limit", "too_short", "not_open"])("under %s, as a warning", (reason) => {
+      const card = house({ ...BELOW, reason, zones: [bedroom({ may_call: false }), warm()] }, language);
+      expect(card.why).toBe(say(NOT_ALONE));
+      expect(card.head).toEqual({ icon: "warning", tone: "warning", text: say(HEAD["not_called"] as Words) });
     });
 
-    it("only_joining: the boiler is not called, only zones that may not call it alone ask (idle tone, not a warning)", () => {
-      const card = house("idle-only-joining", {}, language);
-      expect(card.head.text).toBe(say(HEAD["not_called"] as Words));
-      expect(card.head.tone).toBe("idle");
-      expect(card.why).toBe(
-        language === "en"
-          ? "Only zones that may not call the boiler alone now ask"
-          : "Proszą tylko strefy, które teraz nie mogą same wzywać kotła",
-      );
-    });
-
-    it("only_joining is never 'No heat needed' and never 'No zone asks for heat', whatever is listed", () => {
-      for (const name of NAMES) {
-        const card = house(name, { answer: "idle", reason: "only_joining" }, language);
-        expect(card.head.text, name).not.toBe(say(HEAD["no_heat"] as Words));
-        expect(card.why, name).not.toMatch(/No zone asks|Żadna strefa nie prosi/);
-      }
-    });
-
-    it("only_joining with a heat answer or a defer is not worded as the idle reason", () => {
-      for (const answer of ["heat", "defer"]) {
-        const card = house("heat-requests", { answer, reason: "only_joining" }, language);
-        expect(card.why, answer).not.toMatch(/may not call|nie mogą same wzywać/);
-      }
-    });
-
-    it("no_zone_data with zones: no zone can be read", () => {
-      const card = house("idle-no-zone-data", {}, language);
-      expect(card.head.text).toBe(say(HEAD["not_called"] as Words));
-      expect(card.head.tone).toBe("warning");
-      expect(card.why).toBe(language === "en" ? "No zone can be read" : "Żadnej strefy nie da się odczytać");
-    });
-
-    it("no_zone_data without zones: no zone to ask, tick them in Versatile Thermostat", () => {
-      const card = house("idle-no-zones", {}, language);
-      expect(card.head.text).toBe(say(HEAD["not_called"] as Words));
-      expect(card.head.tone).toBe("warning");
-      expect(card.why).toBe(
-        language === "en"
-          ? "No zone to ask. Tick the zones that heat from the boiler in Versatile Thermostat"
-          : "Nie ma stref, które mogłyby prosić. Zaznacz w Versatile Thermostat strefy ogrzewane z kotła",
-      );
-    });
-
-    it("no_requests with only zones that cannot be read listed: the boiler is not called, the readable ones do not ask", () => {
-      const card = house("idle-no-zone-data", { reason: "no_requests" }, language);
-      expect(card.head.text).toBe(say(HEAD["not_called"] as Words));
-      expect(card.head.tone).toBe("idle");
-      expect(card.why).toBe(
-        language === "en"
-          ? "No zone that can be read asks for heat"
-          : "Żadna ze stref, które da się odczytać, nie prosi o ciepło",
-      );
-    });
-
-    it("says no heat is needed only for no_requests with nothing listed", () => {
-      const reasons = ["no_requests", "too_weak", "no_opening", "opening_unknown", "only_joining", "no_zone_data", "bad_params", "no_clock", "vt_not_readable", "evaluation_failed", "from_the_future"];
-      for (const name of NAMES) {
-        for (const reason of reasons) {
-          const patch = { answer: "idle", reason };
-          const card = house(name, patch, language);
-          const expectsNone = reason === "no_requests" && listedNothing(shownOf(name, patch));
-          expect(card.head.text === say(HEAD["no_heat"] as Words), `${name} ${reason}`).toBe(expectsNone);
-        }
+    it("not with two zones that need heat, nor where the only one may call", () => {
+      const two = [bedroom({ may_call: false }), warm({ state: "asks", role: "adds", may_call: false })];
+      for (const zones of [two, [bedroom(), warm({ may_call: false })]]) {
+        const card = house({ ...BELOW, zones }, language);
+        expect(card.why).toBe(sentence("below_limit", language));
+        expect(card.head.tone).toBe("idle");
       }
     });
   });
 
-  describe("heat or idle with a check that failed, or a Versatile Thermostat that cannot be read", () => {
-    it.each<[string, string, Words]>([
-      [
-        "evaluation_failed",
-        "heat-failed",
-        { en: "The last answer; the newest check failed", pl: "To ostatnia odpowiedź; najnowsze sprawdzenie się nie udało" },
-      ],
-      [
-        "vt_not_readable",
-        "heat-requests",
-        {
-          en: "The last answer; Versatile Thermostat cannot be read now",
-          pl: "To ostatnia odpowiedź; nie da się teraz odczytać Versatile Thermostat",
-        },
-      ],
-    ])("heat, %s: the head as the answer says", (reason, name, why) => {
-      const card = house(name as FixtureName, { reason }, language);
+  it("no heat is needed only for `nothing` with every zone judged", () => {
+    for (const [name, source] of SOURCES) {
+      for (const reason of [...REASONS, "from_the_future"]) {
+        const card = house({ ...source, answer: "idle", reason, zones: [warm()] }, language);
+        expect(card.head.text === say(HEAD["no_heat"] as Words), `${name} ${reason}`).toBe(reason === "nothing");
+      }
+    }
+  });
+
+  describe("a check that failed, or a Versatile Thermostat that cannot be read", () => {
+    const LAST: Record<string, Words> = {
+      evaluation_failed: {
+        en: "The last answer; the newest check failed",
+        pl: "To ostatnia odpowiedź; najnowsze sprawdzenie się nie udało",
+      },
+      vt_not_readable: {
+        en: "The last answer; Versatile Thermostat cannot be read now",
+        pl: "To ostatnia odpowiedź; nie da się teraz odczytać Versatile Thermostat",
+      },
+    };
+
+    it.each(Object.keys(LAST))("heat, %s: the head as the answer says", (reason) => {
+      const card = house({ reason }, language);
       expect(card.head.text).toBe(say(HEAD["heat"] as Words));
       expect(card.head.tone).toBe("heat");
-      expect(card.why).toBe(say(why));
+      expect(card.why).toBe(say(LAST[reason] as Words));
     });
 
-    it.each<[string, Words]>([
-      [
-        "evaluation_failed",
-        { en: "The last answer; the newest check failed", pl: "To ostatnia odpowiedź; najnowsze sprawdzenie się nie udało" },
-      ],
-      [
-        "vt_not_readable",
-        {
-          en: "The last answer; Versatile Thermostat cannot be read now",
-          pl: "To ostatnia odpowiedź; nie da się teraz odczytać Versatile Thermostat",
-        },
-      ],
-    ])("idle, %s: the boiler is not called, as a warning, with the reason", (reason, why) => {
-      const card = house("heat-failed", { answer: "idle", reason }, language);
+    it.each(Object.keys(LAST))("idle, %s: the boiler is not called, as a warning", (reason) => {
+      const card = house({ ...IDLE, reason }, language);
       expect(card.head.text).toBe(say(HEAD["not_called"] as Words));
       expect(card.head.tone).toBe("warning");
-      expect(card.why).toBe(say(why));
-    });
-
-    it("idle after a failed check is never 'No heat needed'", () => {
-      expect(house("heat-failed", { answer: "idle" }, language).head.text).not.toBe(say(HEAD["no_heat"] as Words));
+      expect(card.why).toBe(say(LAST[reason] as Words));
     });
   });
 
-  describe("defer", () => {
-    it.each<[string, FixtureName, Words]>([
-      ["evaluation_failed", "defer-failed", { en: "The check failed", pl: "Sprawdzenie się nie udało" }],
-      [
-        "vt_not_readable",
-        "defer-not-readable",
-        { en: "Versatile Thermostat cannot be read", pl: "Nie da się odczytać Versatile Thermostat" },
-      ],
-      ["bad_params", "defer-failed", { en: "The settings cannot be used", pl: "Ustawień nie da się użyć" }],
-      ["no_clock", "defer-failed", { en: "The clock cannot be used", pl: "Zegara nie da się użyć" }],
-      [
-        "anything_else",
-        "defer-failed",
-        { en: "The plugin waits until it can judge again", pl: "Wtyczka czeka, aż znowu będzie mogła ocenić" },
-      ],
-    ])("%s: no answer now, with the reason", (reason, name, why) => {
-      const card = house(name, { reason }, language);
-      expect(card.head.text).toBe(say(HEAD["defer"] as Words));
-      expect(card.why).toBe(say(why));
-    });
+  it.each<[string, Words]>([
+    ["evaluation_failed", { en: "The check failed", pl: "Sprawdzenie się nie udało" }],
+    ["vt_not_readable", { en: "Versatile Thermostat cannot be read", pl: "Nie da się odczytać Versatile Thermostat" }],
+    ["bad_params", { en: "The settings cannot be used", pl: "Ustawień nie da się użyć" }],
+    ["no_clock", { en: "The clock cannot be used", pl: "Zegara nie da się użyć" }],
+    ["anything_else", { en: "The plugin waits until it can judge again", pl: "Wtyczka czeka, aż znowu będzie mogła ocenić" }],
+  ])("defer, %s: no answer now, with the reason", (reason, why) => {
+    const card = house({ ...DEFER, reason }, language);
+    expect(card.head.text).toBe(say(HEAD["defer"] as Words));
+    expect(card.why).toBe(say(why));
   });
 });
 
-/** Whether a shown answer lists no zone: none that counts, is closed, has its valve just opened, has
- * its opening unknown or cannot be read (a quiet zone, and one that is off or has its window open,
- * are not listed). */
-function listedNothing(shown: Shown): boolean {
-  if (shown.kind !== "view") return true;
-  const listed = ["counted", "power_only", "closed", "opening", "opening_unknown", "joins", "unreadable"];
-  return !shown.view.zones.some((zone) => listed.includes(zone.role ?? ""));
-}
+describe.each(LANGUAGES)("every reason is said in this language (%s)", (language) => {
+  it.each(REASONS)("%s: a sentence of the plugin, no raw key, no {placeholder}", (reason) => {
+    const said = sentence(reason, language);
+    expect(said).not.toContain(REASON_KEY);
+    expect(said).not.toMatch(/[{}]/);
+    expect(said.length).toBeGreaterThan(5);
+    if (language === "pl") expect(said).not.toBe(sentence(reason, "en"));
+  });
+
+  it("a reason this page does not know gets general words, never \"no heat needed\"", () => {
+    for (const reason of ["from_the_future", "", "requests", "held", "power", "no_requests", "too_little", "too_weak", "only_joining"]) {
+      for (const code of ANSWERS) {
+        const card = house({ ...IDLE, answer: code, reason }, language);
+        expect(card.head.text, `${code} ${reason}`).not.toBe((HEAD["no_heat"] as Words)[language]);
+        for (const known of REASONS) expect(card.why, `${code} ${reason}`).not.toBe(sentence(known, language));
+        for (const text of textsOf(card)) expect(text).not.toMatch(/\{\w*\}|^(dashboard|entity|issues)\./);
+      }
+    }
+  });
+});
 
 describe.each(LANGUAGES)("who decides, from `control` alone (%s)", (language) => {
   const LINES: Record<(typeof CONTROLS)[number], Words> = {
@@ -284,25 +262,25 @@ describe.each(LANGUAGES)("who decides, from `control` alone (%s)", (language) =>
   };
 
   it.each(CONTROLS)("%s", (control) => {
-    const card = house("heat-requests", { control }, language);
+    const card = house({ control }, language);
     expect(card.decides?.text).toBe(LINES[control][language]);
   });
 
   it("follows this plugin only for active", () => {
     for (const control of CONTROLS) {
-      const text = house("heat-requests", { control }, language).decides?.text ?? "";
+      const text = house({ control }, language).decides?.text ?? "";
       expect(text.includes("follows this plugin") || text.includes("słucha tej wtyczki")).toBe(control === "active");
     }
   });
 
   it("warns for a control that means the answer is not used", () => {
     for (const control of ["unsupported", "taken", "not_configured"] as const) {
-      expect(house("heat-requests", { control }, language).decides?.tone).toBe("warning");
+      expect(house({ control }, language).decides?.tone).toBe("warning");
     }
   });
 
   it("does not say who decides for a control this page does not know, nor 'follows this plugin'", () => {
-    const text = house("heat-requests", { control: "from_the_future" }, language).decides?.text ?? "";
+    const text = house({ control: "from_the_future" }, language).decides?.text ?? "";
     expect(text).not.toBe("");
     expect(text).not.toContain("follows this plugin");
     expect(text).not.toContain("słucha tej wtyczki");
@@ -313,100 +291,61 @@ describe.each(LANGUAGES)("who decides, from `control` alone (%s)", (language) =>
   it("the second line is the same whatever the answer, except that defer with a followed answer says it once in VT's thresholds line", () => {
     for (const answer of ["heat", "idle"] as const) {
       for (const control of CONTROLS) {
-        expect(house("heat-requests", { answer, control }, language).decides?.text).toBe(LINES[control][language]);
+        expect(house({ answer, control }, language).decides?.text).toBe(LINES[control][language]);
       }
     }
-    expect(house("defer-failed", { control: "active" }, language).decides).toBeNull();
+    expect(house(DEFER, language).decides).toBeNull();
   });
 });
 
 describe.each(LANGUAGES)("every answer with every control (%s)", (language) => {
-  const SOURCES: Record<(typeof ANSWERS)[number], FixtureName> = {
-    heat: "heat-requests",
-    idle: "idle-too-little",
-    defer: "defer-not-readable",
-  };
   const BOILER = vt({ state: "on", count: 2, countThreshold: 2, power: 1800, powerThreshold: 1500, powerUnit: "W", callers: ["Bedroom"] });
+  const OF: Record<(typeof ANSWERS)[number], Raw> = { heat: {}, idle: BELOW, defer: DEFER };
 
-  describe.each(ANSWERS)("answer %s", (answer) => {
+  describe.each(ANSWERS)("answer %s", (code) => {
     it.each(CONTROLS)("with control %s", (control) => {
-      const name = SOURCES[answer];
-      const patch: Answer = { answer, control };
-      const card = house(name, patch, language, BOILER);
+      const patch: Raw = { ...OF[code], answer: code, control };
+      const card = house(patch, language, BOILER);
 
       // The head comes from the answer and its reason alone.
-      const followed = house(name, { answer, control: "active" }, language, BOILER);
+      const followed = house({ ...patch, control: "active" }, language, BOILER);
       expect(card.head).toEqual(followed.head);
       expect(card.why).toBe(followed.why);
 
       const used = control === "active" || control === "waiting";
-      // The plugin's own thresholds: only while Versatile Thermostat follows its answer (active), and
-      // the answer is not defer (plan H §15.8 item 4: "or waiting" is withdrawn).
-      expect(card.limits.length > 0).toBe(control === "active" && answer !== "defer");
+      // What the call goes by: only while Versatile Thermostat follows the answer and there is one.
+      expect(card.limits.length > 0).toBe(control === "active" && code !== "defer");
       // Versatile Thermostat's thresholds: only where Versatile Thermostat decides by itself.
-      expect(card.vtLimits !== null).toBe((answer === "defer" && used) || control === "unsupported");
+      expect(card.vtLimits !== null).toBe((code === "defer" && used) || control === "unsupported");
       expect(card.vtCallers !== null).toBe(card.vtLimits !== null);
 
-      // Without Versatile Thermostat's central boiler there is nothing to name: no thresholds line,
-      // no callers' line, whatever the answer and the control (item 3); ours are as before.
-      const absent = house(name, patch, language, VT_SILENT);
+      const absent = house(patch, language, VT_SILENT);
       expect(absent.vtLimits).toBeNull();
       expect(absent.vtCallers).toBeNull();
       expect(absent.limits).toEqual(card.limits);
     });
   });
 
-  it("defer with control active and a full zone: the house says Versatile Thermostat decides, not the plugin", () => {
-    // The answer of the shared file `defer-active-full-zone`: the plugin hands the decision over while its
-    // zone asks in full; the house must not say it asks, nor show its own thresholds.
-    const card = house("defer-active-full-zone", {}, language, BOILER);
-    expect(card.head.text).toBe((HEAD["defer"] as Words)[language]);
+  it("defer with a followed answer: the house says Versatile Thermostat decides, not the plugin", () => {
+    const card = house(DEFER, language, BOILER);
     expect(card.limits).toEqual([]);
     expect(card.decides).toBeNull();
-    expect(card.vtLimits?.text).toMatch(language === "en" ? /^Versatile Thermostat's own thresholds decide now/ : /^Teraz decydują progi Versatile Thermostat/);
     expect(card.vtLimits?.tone).toBe("warning");
-    const texts = textsOf(card).join(" | ");
-    expect(texts).not.toMatch(/Heat needed|Ciepło potrzebne|follows this plugin|słucha tej wtyczki|Zones' votes:|Głosy stref/);
-  });
-
-  it("defer with control active, a full zone, and no boiler of Versatile Thermostat: no line on its thresholds", () => {
-    const card = house("defer-active-full-zone", {}, language);
-    expect(card.vtLimits).toBeNull();
-    expect(card.vtCallers).toBeNull();
-    expect(card.limits).toEqual([]);
-    expect(card.head.text).toBe((HEAD["defer"] as Words)[language]);
-  });
-
-  it("names Versatile Thermostat's thresholds never while heat or idle and control active", () => {
-    for (const name of NAMES) {
-      for (const answer of ["heat", "idle"]) {
-        const card = house(name, { answer, control: "active" }, language, BOILER);
-        expect(card.vtLimits).toBeNull();
-        expect(textsOf(card).join(" ")).not.toMatch(/own thresholds decide|Teraz decydują progi/);
-      }
-    }
+    expect(textsOf(card).join(" | ")).not.toMatch(/Heat needed|Ciepło potrzebne|follows this plugin|słucha tej wtyczki/);
   });
 });
 
 describe.each(LANGUAGES)("a check that failed shows no zones (%s)", (language) => {
-  it.each<[string, FixtureName]>([
-    ["heat", "heat-failed"],
-    ["defer", "defer-failed"],
-  ])("%s with evaluation_failed: no counts, no zones", (_answer, name) => {
-    const card = house(name, {}, language);
+  it.each(["heat", "defer"])("%s with evaluation_failed: no counts, no zones, even where they were sent", (code) => {
+    const card = house({ ...RICH, answer: code, reason: "evaluation_failed" }, language);
     expect(card.zones).toBeNull();
-    expect(textsOf(card).join(" ")).not.toContain("garage");
-  });
-
-  it("even where the shared answer's zones were sent along", () => {
-    const zones = answerOf("heat-requests")["zones"];
-    const card = house("heat-failed", { zones }, language);
-    expect(card.zones).toBeNull();
+    expect(textsOf(card).join(" ")).not.toContain("Living room");
+    expect(card.limits).toEqual([]);
   });
 
   it("the other answers have zones", () => {
-    expect(house("heat-requests", {}, language).zones).not.toBeNull();
-    expect(house("idle-no-zones", {}, language).zones).not.toBeNull();
+    expect(house({}, language).zones).not.toBeNull();
+    expect(house({ zones: [] }, language).zones).not.toBeNull();
   });
 });
 
@@ -474,19 +413,19 @@ describe.each(LANGUAGES)("Versatile Thermostat's boiler, as it says (%s)", (lang
     ["on", { en: "The boiler is on", pl: "Kocioł jest włączony" }],
     ["off", { en: "The boiler is off", pl: "Kocioł jest wyłączony" }],
   ])("the boiler %s", (state, words) => {
-    const lines = house("heat-requests", {}, language, vt({ state })).boiler;
+    const lines = house({}, language, vt({ state })).boiler;
     expect(lines.map((line) => line.text)).toEqual([words[language]]);
   });
 
   it("a boiler whose state is not known says so, never on or off", () => {
-    const lines = house("heat-requests", {}, language, vt({ state: "unknown" })).boiler;
+    const lines = house({}, language, vt({ state: "unknown" })).boiler;
     expect(lines).toHaveLength(1);
     expect(lines[0]?.text).toMatch(language === "en" ? /state is not known/ : /Stan kotła nieznany/);
     expect(lines[0]?.text).not.toMatch(/is on|is off|włączony|wyłączony/);
   });
 
   it("not ready: a warning", () => {
-    const lines = house("heat-requests", {}, language, vt({ state: "off", notReady: true })).boiler;
+    const lines = house({}, language, vt({ state: "off", notReady: true })).boiler;
     const line = lines.find((one) => one.tone === "warning");
     expect(line?.text).toBe(
       language === "en"
@@ -497,7 +436,7 @@ describe.each(LANGUAGES)("Versatile Thermostat's boiler, as it says (%s)", (lang
 
   it("a delayed start: up to n seconds, only above 0", () => {
     const text = (startsIn: number | null) =>
-      house("heat-requests", {}, language, vt({ state: "off", startsIn })).boiler.map((line) => line.text);
+      house({}, language, vt({ state: "off", startsIn })).boiler.map((line) => line.text);
     const expected = language === "en" ? "Starts in up to 45 s" : "Ruszy najdalej za 45 s";
     expect(text(45)).toContain(expected);
     expect(text(0)).toHaveLength(1);
@@ -506,109 +445,140 @@ describe.each(LANGUAGES)("Versatile Thermostat's boiler, as it says (%s)", (lang
   });
 
   it("always shows, whatever the answer or control", () => {
-    for (const name of NAMES) {
+    for (const [name, source] of SOURCES) {
       for (const control of CONTROLS) {
-        expect(house(name, { control }, language, vt({ state: "on" })).boiler.length).toBeGreaterThan(0);
+        expect(house({ ...source, control }, language, vt({ state: "on" })).boiler.length, name).toBeGreaterThan(0);
       }
     }
   });
 });
 
-describe.each(LANGUAGES)("the plugin's own thresholds (%s)", (language) => {
-  it("the defaults: the request sum, where the boiler starts and stays on", () => {
-    const card = house("heat-requests", {}, language);
-    expect(card.limits[0]).toBe(
-      language === "en"
-        ? "Zones' votes: 2.5. The boiler starts from 1 and heats while there are more than 0"
-        : "Głosy stref: 2,5. Kocioł rusza od 1 i grzeje, póki jest ich więcej niż 0",
-    );
-    expect(card.limits).toContain(
-      language === "en" ? "A cold zone has one vote, a slightly cold one half" : "Zimna strefa ma jeden głos, trochę zimna pół",
-    );
-    expect(card.limits).toHaveLength(2);
+describe.each(LANGUAGES)("Versatile Thermostat's boiler, as it says (%s)", (language) => {
+  it.each<["on" | "off" | "unknown", Words]>([
+    ["on", { en: "The boiler is on", pl: "Kocioł jest włączony" }],
+    ["off", { en: "The boiler is off", pl: "Kocioł jest wyłączony" }],
+  ])("the boiler %s", (state, words) => {
+    const lines = house({}, language, vt({ state })).boiler;
+    expect(lines.map((line) => line.text)).toEqual([words[language]]);
   });
 
-  it("with the power criterion: the power asked and where the boiler starts and stops", () => {
-    const card = house("heat-power", {}, language);
-    expect(card.limits).toContain(
-      language === "en"
-        ? "Power asked: 1800 W. The boiler starts at 1500 W and stops below 1000 W"
-        : "Żądana moc: 1800 W. Kocioł rusza od 1500 W, a staje poniżej 1000 W",
-    );
-    expect(card.limits[0]).toBe(
-      language === "en"
-        ? "Zones' votes: 0. The boiler starts from 1 and heats while there are more than 0"
-        : "Głosy stref: 0. Kocioł rusza od 1 i grzeje, póki jest ich więcej niż 0",
-    );
+  it("a boiler whose state is not known says so, never on or off", () => {
+    const lines = house({}, language, vt({ state: "unknown" })).boiler;
+    expect(lines).toHaveLength(1);
+    expect(lines[0]?.text).toMatch(language === "en" ? /state is not known/ : /Stan kotła nieznany/);
+    expect(lines[0]?.text).not.toMatch(/is on|is off|włączony|wyłączony/);
   });
 
-  it("without the power criterion: no power line", () => {
-    for (const line of house("heat-requests", {}, language).limits) expect(line).not.toMatch(/ W\b/);
-  });
-
-  it("call_on 2.5, call_off 1: the boiler starts at 2.5 and stays on above 1", () => {
-    const card = house("idle-custom-limits", {}, language);
-    expect(card.limits[0]).toBe(
+  it("not ready: a warning", () => {
+    const lines = house({}, language, vt({ state: "off", notReady: true })).boiler;
+    const line = lines.find((one) => one.tone === "warning");
+    expect(line?.text).toBe(
       language === "en"
-        ? "Zones' votes: 2. The boiler starts from 2.5 and heats while there are more than 1"
-        : "Głosy stref: 2. Kocioł rusza od 2,5 i grzeje, póki jest ich więcej niż 1",
-    );
-    expect(card.limits).toContain(
-      language === "en"
-        ? "Power asked: 1320 W. The boiler starts at 2000 W and stops below 1500 W"
-        : "Żądana moc: 1320 W. Kocioł rusza od 2000 W, a staje poniżej 1500 W",
+        ? "Versatile Thermostat says the boiler is not ready"
+        : "Versatile Thermostat zgłasza, że kocioł nie jest gotowy",
     );
   });
 
-  it("call_on 2 with one full zone that counts double", () => {
-    const limits = { ...(answerOf("heat-alone")["limits"] as object), call_on: 2, call_off: 0.5 };
-    const card = house("heat-alone", { limits }, language);
-    expect(card.limits[0]).toBe(
-      language === "en"
-        ? "Zones' votes: 2. The boiler starts from 2 and heats while there are more than 0.5"
-        : "Głosy stref: 2. Kocioł rusza od 2 i grzeje, póki jest ich więcej niż 0,5",
-    );
+  it("a delayed start: up to n seconds, only above 0", () => {
+    const text = (startsIn: number | null) =>
+      house({}, language, vt({ state: "off", startsIn })).boiler.map((line) => line.text);
+    const expected = language === "en" ? "Starts in up to 45 s" : "Ruszy najdalej za 45 s";
+    expect(text(45)).toContain(expected);
+    expect(text(0)).toHaveLength(1);
+    expect(text(-5)).toHaveLength(1);
+    expect(text(null)).toHaveLength(1);
   });
 
-  it("shows for control active, and for no other (waiting is withdrawn: plan H §15.8 item 4)", () => {
-    for (const control of CONTROLS) {
-      for (const name of ["heat-requests", "heat-power", "idle-too-little"] as const) {
-        const card = house(name, { control }, language);
-        expect(card.limits.length > 0, `${name} ${control}`).toBe(control === "active");
+  it("always shows, whatever the answer or control", () => {
+    for (const [, source] of SOURCES) {
+      for (const control of CONTROLS) {
+        expect(house({ ...source, control }, language, vt({ state: "on" })).boiler.length).toBeGreaterThan(0);
       }
     }
   });
+});
 
-  it("is not shown for a control this page does not know", () => {
-    expect(house("heat-requests", { control: "from_the_future" }, language).limits).toEqual([]);
+describe.each(LANGUAGES)("what the call goes by (%s)", (language) => {
+  const words = (en: string, pl: string) => (language === "en" ? en : pl);
+  const SUM = words(
+    "The parts of the open zones add up. The boiler starts at 100 %.",
+    "Udziały otwartych stref się dodają. Kocioł rusza przy 100 %.",
+  );
+  const CAPPED = words(
+    "A zone that may not call alone counts at most as much as the others.",
+    "Strefa, która nie może wołać sama, liczy się najwyżej tyle, ile pozostałe.",
+  );
+  const TAKEN_BACK = words(
+    "The boiler has not started yet: the call is taken back at once when the need goes.",
+    "Kocioł jeszcze nie ruszył: gdy potrzeba minie, wezwanie od razu się cofnie.",
+  );
+  const idle = (zones: Raw[]): Raw => ({ ...BELOW, zones });
+  const run = (zones: Raw[], patch: Raw = {}): Raw => ({ reason: "lasting", zones, house: { fill: 40, ran: true }, ...patch });
+
+  it("with no call: the parts add up", () => {
+    expect(house(idle([bedroom(), warm()]), language).limits).toEqual([SUM]);
   });
 
-  it("is not shown under defer with control active either: the plugin hands the decision over", () => {
-    expect(house("heat-requests", { answer: "defer", control: "active" }, language).limits).toEqual([]);
-    expect(house("defer-active-full-zone", {}, language).limits).toEqual([]);
+  it("with no call and a counted zone that may not call alone: it counts no more than the others", () => {
+    expect(house(idle([bedroom({ may_call: false })]), language).limits).toEqual([SUM, CAPPED]);
+    // one that may not call alone but counts for nothing changes nothing
+    expect(house(idle([bedroom(), warm({ may_call: false })]), language).limits).toEqual([SUM]);
   });
 
-  it("is not shown while the check failed (the house is not known)", () => {
-    expect(house("heat-failed", {}, language).limits).toEqual([]);
-    expect(house("heat-requests", { house: null }, language).limits).toEqual([]);
+  it("a call before the boiler has run is taken back at once", () => {
+    expect(house({ zones: [living(), bedroom()] }, language).limits).toEqual([TAKEN_BACK]);
+    expect(house({ zones: [living({ member: "joined", holds: false })] }, language).limits).toEqual([TAKEN_BACK]);
   });
 
-  it("is not shown under defer, whatever the control", () => {
-    for (const control of CONTROLS) {
-      expect(house("defer-not-readable", { control }, language).limits).toEqual([]);
+  it.each(["true", 1, null, undefined])("a `ran` of %j is not true: the call has not run", (ran) => {
+    expect(house({ house: { fill: 100, ran } }, language).limits).toEqual([TAKEN_BACK]);
+  });
+
+  it("once the boiler has run the limit is gone: a line for each member, its own rest", () => {
+    const zones = [
+      living(),
+      bedroom({ member: "joined", holds: true, to_end: 7.5 }),
+      warm({ id: "u", title: "Unknown", member: "joined", holds: true, way: null, to_end: null }),
+      warm({ id: "n", title: "No figure", member: "joined", holds: true, to_end: null }),
+      warm({ id: "o", title: "Others", member: "joined", holds: true, may_call: false, to_end: 1 }),
+      warm({ id: "g", title: "Along", member: "joined", holds: false }),
+      warm({ id: "w", title: "Not a member" }),
+    ];
+    expect(house(run(zones), language).limits).toEqual([
+      words("Living room: until it is 0.4 °C warmer", "Living room: aż ogrzeje się jeszcze o 0,4 °C"),
+      words("Bedroom: until its request falls by 7.5%", "Bedroom: aż jej prośba spadnie jeszcze o 7,5%"),
+      words("Unknown: not known now", "Unknown: teraz nie wiadomo"),
+      words("No figure: not known now", "No figure: teraz nie wiadomo"),
+      words("Others: while other zones are heated, then by its setting", "Others: dopóki grzeją się inne strefy, potem według jej ustawienia"),
+      words("Along: only heated along, the call does not wait for it", "Along: tylko grzeje się przy okazji, wezwanie na nią nie czeka"),
+    ]);
+  });
+
+  it("the rest is in the answer's unit", () => {
+    expect(house(run([living({ to_end: 0.72 })], { unit: "°F" }), language).limits[0]).toContain(words("0.72 °F", "0,72 °F"));
+  });
+
+  it.each(["true", 1, null])("a `holds` of %j is not true: the zone is only heated along", (holds) => {
+    expect(house(run([living({ holds })]), language).limits).toEqual([
+      words("Living room: only heated along, the call does not wait for it", "Living room: tylko grzeje się przy okazji, wezwanie na nią nie czeka"),
+    ]);
+  });
+
+  it("while the relays rest: the same lines, and no flame", () => {
+    const card = house(run([living()], { answer: "idle", reason: "resting" }), language);
+    expect(card.head.icon).toBe("pause");
+    expect(card.limits).toEqual(house(run([living()]), language).limits);
+  });
+
+  it("shows for control active and for no other, never under defer, nor where the house is not known", () => {
+    for (const control of [...CONTROLS, "from_the_future"]) {
+      for (const source of [{}, BELOW, run([living()])]) {
+        expect(house({ ...source, control }, language).limits.length > 0, control).toBe(control === "active");
+      }
     }
-  });
-
-  it("a request sum that is not known is a dash, not a number", () => {
-    const card = house("heat-requests", { house: { requests: null, power_w: null } }, language);
-    expect(card.limits[0]).toContain("—");
-    expect(card.limits[0]).not.toMatch(/NaN|null|undefined/);
-  });
-
-  it("a power asked that is not known is a dash", () => {
-    const card = house("heat-power", { house: { requests: 0, power_w: null } }, language);
-    const power = card.limits.find((line) => line.includes(" W"));
-    expect(power).toContain("—");
+    expect(house(DEFER, language).limits).toEqual([]);
+    expect(house({ answer: "defer" }, language).limits).toEqual([]);
+    expect(house({ house: null }, language).limits).toEqual([]);
   });
 });
 
@@ -617,7 +587,7 @@ describe.each(LANGUAGES)("Versatile Thermostat's own thresholds (%s)", (language
   const decide = (en: string, pl: string) => (language === "en" ? en : pl);
 
   it("defer with control active: they decide, named with Versatile Thermostat's counts", () => {
-    const card = house("defer-failed", {}, language, BOTH);
+    const card = house(DEFER, language, BOTH);
     expect(card.vtLimits?.text).toBe(
       decide(
         "Versatile Thermostat's own thresholds decide now: active devices 1, threshold 2; power 700 W, threshold 1500",
@@ -628,19 +598,19 @@ describe.each(LANGUAGES)("Versatile Thermostat's own thresholds (%s)", (language
   });
 
   it("defer with control waiting: they decide too", () => {
-    expect(house("defer-failed", { control: "waiting" }, language, BOTH).vtLimits).not.toBeNull();
+    expect(house({ ...DEFER, control: "waiting" }, language, BOTH).vtLimits).not.toBeNull();
   });
 
   it("control unsupported: they decide, whatever the answer", () => {
     for (const answer of ANSWERS) {
-      expect(house("heat-requests", { answer, control: "unsupported" }, language, BOTH).vtLimits).not.toBeNull();
+      expect(house({ answer, control: "unsupported" }, language, BOTH).vtLimits).not.toBeNull();
     }
   });
 
   it("control taken or not configured: neither ours nor Versatile Thermostat's as deciding", () => {
     for (const control of ["taken", "not_configured"]) {
       for (const answer of ANSWERS) {
-        const card = house("heat-requests", { answer, control }, language, BOTH);
+        const card = house({ answer, control }, language, BOTH);
         expect(card.vtLimits).toBeNull();
         expect(card.limits).toEqual([]);
       }
@@ -648,14 +618,14 @@ describe.each(LANGUAGES)("Versatile Thermostat's own thresholds (%s)", (language
   });
 
   it("a part whose threshold is 0 is left out", () => {
-    const card = house("defer-failed", {}, language, vt({ ...BOTH, countThreshold: 0 }));
+    const card = house(DEFER, language, vt({ ...BOTH, countThreshold: 0 }));
     expect(card.vtLimits?.text).toBe(
       decide(
         "Versatile Thermostat's own thresholds decide now: power 700 W, threshold 1500",
         "Teraz decydują progi Versatile Thermostat: moc 700 W, próg 1500",
       ),
     );
-    const power = house("defer-failed", {}, language, vt({ ...BOTH, powerThreshold: 0 }));
+    const power = house(DEFER, language, vt({ ...BOTH, powerThreshold: 0 }));
     expect(power.vtLimits?.text).toBe(
       decide(
         "Versatile Thermostat's own thresholds decide now: active devices 1, threshold 2",
@@ -665,101 +635,94 @@ describe.each(LANGUAGES)("Versatile Thermostat's own thresholds (%s)", (language
   });
 
   it("a part whose threshold is not known is left out", () => {
-    const card = house("defer-failed", {}, language, vt({ ...BOTH, powerThreshold: null }));
+    const card = house(DEFER, language, vt({ ...BOTH, powerThreshold: null }));
     expect(card.vtLimits?.text).not.toMatch(/power|moc/);
   });
 
   it("with neither threshold known: only that they decide", () => {
-    const card = house("defer-failed", {}, language, vt({ state: "off" }));
+    const card = house(DEFER, language, vt({ state: "off" }));
     expect(card.vtLimits?.text).toBe(
       decide("Versatile Thermostat's own thresholds decide now", "Teraz decydują progi Versatile Thermostat"),
     );
-    const zero = house("defer-failed", {}, language, vt({ countThreshold: 0, powerThreshold: 0 }));
+    const zero = house(DEFER, language, vt({ countThreshold: 0, powerThreshold: 0 }));
     expect(zero.vtLimits?.text).toBe(card.vtLimits?.text);
   });
 
   it("a count that is not known is a dash", () => {
-    const card = house("defer-failed", {}, language, vt({ ...BOTH, count: null, power: null }));
+    const card = house(DEFER, language, vt({ ...BOTH, count: null, power: null }));
     expect(card.vtLimits?.text).toContain("—");
     expect(card.vtLimits?.text).not.toMatch(/NaN|null|undefined/);
   });
 
   it("shows the unit Versatile Thermostat gives the power", () => {
-    const card = house("defer-failed", {}, language, vt({ ...BOTH, power: 1.5, powerThreshold: 3, powerUnit: "kW" }));
+    const card = house(DEFER, language, vt({ ...BOTH, power: 1.5, powerThreshold: 3, powerUnit: "kW" }));
     expect(card.vtLimits?.text).toContain("1.5 kW".replace(".", language === "en" ? "." : ","));
   });
 });
 
-describe.each(LANGUAGES)("every zone switched off (%s)", (language) => {
-  const off = (rows: Record<string, unknown>[]) =>
-    rows.map((row) => ({ ...row, state: "skipped", role: "quiet", rule: "none", blocked: "zone_off" }));
-  const rows = () => answerOf("idle-no-requests")["zones"] as Record<string, unknown>[];
-
-  it("says that all are off, not only that none asks", () => {
-    const card = house("idle-no-requests", { zones: off(rows()) }, language);
-    expect(card.why).toBe(language === "en" ? "All zones are off" : "Wszystkie strefy są wyłączone");
-  });
-
-  it("not where one is on, nor where there is none", () => {
-    const why = language === "en" ? "No zone asks for heat" : "Żadna strefa nie prosi o ciepło";
-    expect(house("idle-no-requests", {}, language).why).toBe(why);
-    expect(house("idle-no-requests", { zones: [] }, language).why).toBe(why);
-  });
-});
-
 describe.each(LANGUAGES)("the zones of the house (%s)", (language) => {
-  it("names the zones that count, the one that lacks the most first", () => {
-    const zones = house("heat-requests", {}, language).zones;
-    expect(zones?.total).toBe(5);
-    expect(zones?.counted).toEqual(["Living room", "Bedroom", "Hallway"]);
+  const of = (patch: Raw) => house(patch, language).zones;
+
+  it("puts each zone that is in no call and has no part in the list of its role", () => {
+    expect(of(RICH)).toEqual({
+      counted: ["Living room", "Bedroom"],
+      total: 9,
+      closed: ["Hall"],
+      openingUnknown: ["A"],
+      heldOpen: ["B"],
+      silent: ["C"],
+      noPercent: ["D"],
+      notAlone: ["Bedroom"],
+      unreadable: ["Study"],
+    });
   });
 
-  it("names the zones that are closed, and those that cannot be read, each in its own list", () => {
-    const zones = house("heat-requests", {}, language).zones;
-    expect(zones?.closed).toEqual(["Kitchen"]);
-    expect(zones?.unreadable).toEqual(["Study"]);
-    expect(zones?.openingUnknown).toEqual([]);
-    expect(house("idle-opening-unknown", {}, language).zones?.openingUnknown).toEqual(["Living room"]);
-    expect(house("idle-no-opening", {}, language).zones?.closed).toEqual(["Living room", "Bedroom"]);
+  it("only a zone with a part or in the call counts", () => {
+    const counted = (patch: Raw) => of({ zones: [warm(patch)] })?.counted.length === 1;
+    expect(counted({ part: 0.1 })).toBe(true);
+    expect(counted({ part: 0, member: "caller" })).toBe(true);
+    expect(counted({ part: null, member: "joined" })).toBe(true);
+    for (const part of [0, null, -1, Number.NaN, "40"]) expect(counted({ part, role: "adds", state: "asks" }), String(part)).toBe(false);
   });
 
-  it("goes by role, whatever the state", () => {
-    const answer = answerOf("heat-requests");
-    const rows = answer["zones"] as Record<string, unknown>[];
-    rows.forEach((row) => (row["state"] = null));
-    const zones = house("heat-requests", { zones: rows }, language).zones;
-    expect(zones?.counted).toEqual(["Living room", "Bedroom", "Hallway"]);
-    expect(zones?.closed).toEqual(["Kitchen"]);
-    expect(zones?.unreadable).toEqual(["Study"]);
+  it("a counted zone stands in no list of its role, whatever the role", () => {
+    for (const role of ["closed", "opening_unknown", "held_open", "unsure", "no_percent", "unreadable"]) {
+      const lists = of({ zones: [warm({ role, part: 10 })] });
+      expect(lists?.counted, role).toEqual(["Hall"]);
+      for (const name of ["closed", "openingUnknown", "heldOpen", "silent", "noPercent", "unreadable"] as const) {
+        expect(lists?.[name], `${role} ${name}`).toEqual([]);
+      }
+    }
   });
 
-  it("counts a zone that counts by the power of its heating", () => {
-    const zones = house("heat-power", {}, language).zones;
-    expect(zones?.counted).toEqual(["Floor"]);
-    expect(zones?.closed).toEqual(["Annex"]);
-    expect(zones?.total).toBe(3);
+  it("no cold zone falls out of every list: cut to nothing, it stands among those that may not call alone", () => {
+    const lists = of({ zones: [bedroom({ part: 0, may_call: false })] });
+    expect(lists?.notAlone).toEqual(["Bedroom"]);
+    expect(lists?.counted).toEqual([]);
+    // joined and above its setpoint: it counts
+    expect(of({ zones: [warm({ member: "joined", shortfall: -0.3 })] })?.counted).toEqual(["Hall"]);
   });
 
-  it("a quiet zone, and a zone that is off or has its window open, is in no list but the total", () => {
-    const zones = house("idle-no-requests", {}, language).zones;
-    expect(zones?.total).toBe(5);
-    expect(zones?.counted).toEqual([]);
-    expect(zones?.closed).toEqual([]);
-    expect(zones?.openingUnknown).toEqual([]);
-    expect(zones?.unreadable).toEqual([]);
+  it("a role this page does not know is in no list but the total", () => {
+    for (const role of ["joins", "opening", "Closed", "", null]) {
+      const lists = of({ zones: [warm({ role })] });
+      expect(lists?.total).toBe(1);
+      expect([...(lists?.counted ?? []), ...(lists?.closed ?? []), ...(lists?.heldOpen ?? []), ...(lists?.notAlone ?? [])], String(role)).toEqual([]);
+    }
   });
 
-  it("titles are kept as the owner typed them", () => {
-    const rows = answerOf("heat-requests")["zones"] as Record<string, unknown>[];
-    Object.assign(rows[0] as object, { title: "<img src=x onerror=alert(1)> & {n}" });
-    const zones = house("heat-requests", { zones: rows }, language).zones;
-    expect(zones?.counted[0]).toBe("<img src=x onerror=alert(1)> & {n}");
+  it("keeps the titles as typed, and names one without a title by its id", () => {
+    const title = "<img src=x onerror=alert(1)> & {n}";
+    expect(of({ zones: [living({ title })] })?.counted).toEqual([title]);
+    expect(of({ zones: [living({ title: "  " })] })?.counted).toEqual(["entry-living"]);
   });
 });
 
 describe.each(LANGUAGES)("the repairs at the top (%s)", (language) => {
+  const repair = (key: string, placeholders: Raw = {}) => ({ id: key, key, placeholders });
+
   it("each active repair, in its own title, in the order given", () => {
-    const card = house("heat-requests", {}, language);
+    const card = house({ issues: [repair("thresholds_zero"), repair("zone_stale", { zone: "Study" })] }, language);
     expect(card.repairs).toEqual(
       language === "en"
         ? ["Versatile Thermostat's thresholds are both off", "Zone Study: its data are too old or unknown"]
@@ -768,223 +731,57 @@ describe.each(LANGUAGES)("the repairs at the top (%s)", (language) => {
   });
 
   it("none when there is none", () => {
-    expect(house("heat-held", {}, language).repairs).toEqual([]);
+    expect(house({}, language).repairs).toEqual([]);
   });
 
-  it("a repair this page does not know gets a general text, not a raw key", () => {
-    const card = house("heat-held", { issues: [{ id: "x", key: "from_the_future", placeholders: {} }] }, language);
-    expect(card.repairs).toHaveLength(1);
-    expect(card.repairs[0]).not.toMatch(/issues\.|from_the_future|dashboard\./);
-  });
-
-  it("a repair whose placeholder is missing is not shown with a raw {placeholder}", () => {
-    const card = house("heat-held", { issues: [{ id: "x", key: "zone_stale", placeholders: {} }] }, language);
-    expect(card.repairs[0]).not.toMatch(/\{|\}/);
+  it("a repair this page does not know, or whose placeholder is missing, shows no raw key or {placeholder}", () => {
+    for (const key of ["from_the_future", "zone_stale"]) {
+      const card = house({ issues: [repair(key)] }, language);
+      expect(card.repairs).toHaveLength(1);
+      expect(card.repairs[0]).not.toMatch(/issues\.|from_the_future|dashboard\.|\{|\}/);
+    }
   });
 
   it("stay while the check failed, and while the answer is deferred", () => {
-    expect(house("heat-failed", {}, language).repairs).toHaveLength(1);
-    expect(house("defer-failed", {}, language).repairs).toHaveLength(1);
-    expect(house("defer-not-readable", {}, language).repairs).toHaveLength(2);
+    for (const source of [FAILED, DEFER]) {
+      expect(house({ ...source, issues: [repair("no_zones")] }, language).repairs).toHaveLength(1);
+    }
   });
 
   it("a zone title in a repair is plain text", () => {
-    const issues = [{ id: "x", key: "zone_stale", placeholders: { zone: "<b>Study</b>" } }];
-    expect(house("heat-held", { issues }, language).repairs[0]).toContain("<b>Study</b>");
+    expect(house({ issues: [repair("zone_stale", { zone: "<b>Study</b>" })] }, language).repairs[0]).toContain("<b>Study</b>");
   });
 });
 
 describe.each(LANGUAGES)("no raw key, no {placeholder} (%s)", (language) => {
-  const BOILERS = [VT_SILENT, vt({ state: "on", notReady: true, startsIn: 30, count: 2, countThreshold: 2, power: 5, powerThreshold: 7, powerUnit: "W" })];
+  const BOILERS = [VT_SILENT, vt({ state: "on", notReady: true, startsIn: 30, count: 2, countThreshold: 2, power: 5, powerThreshold: 7, powerUnit: "W", callers: ["Bedroom"] })];
 
-  it("in any card of any shared answer with any control", () => {
-    for (const name of NAMES) {
-      for (const control of [...CONTROLS, "from_the_future"]) {
-        for (const boiler of BOILERS) {
-          const card = house(name, { control }, language, boiler);
-          for (const text of textsOf(card)) {
-            expect(text, `${name} ${control}`).not.toMatch(/\{\w*\}|^(dashboard|entity|issues)\.|undefined|NaN|\[object/);
+  it("in any card of any reason, control and answer, with every role in the house", () => {
+    for (const code of ANSWERS) {
+      for (const reason of [...REASONS, "from_the_future", ""]) {
+        for (const control of [...CONTROLS, "from_the_future"]) {
+          for (const ran of [false, true]) {
+            for (const boiler of BOILERS) {
+              const card = house({ ...RICH, answer: code, reason, control, house: { fill: 40, ran } }, language, boiler);
+              for (const text of textsOf(card)) {
+                expect(text, `${code} ${reason} ${control}`).not.toMatch(/\{\w*\}|^(dashboard|entity|issues)\.|undefined|NaN|\[object/);
+              }
+              for (const line of [card.head, card.decides, ...card.boiler, card.vtLimits]) {
+                if (line === null) continue;
+                expect(line.icon).not.toBe("");
+                expect(line.text).not.toBe("");
+              }
+            }
           }
         }
       }
     }
   });
-
-  it("in any card of any reason, known or not", () => {
-    const reasons = ["requests", "held", "power", "no_requests", "too_weak", "no_opening", "opening_unknown", "no_zone_data", "no_clock", "bad_params", "vt_not_readable", "evaluation_failed", "from_the_future", ""];
-    for (const answer of ANSWERS) {
-      for (const reason of reasons) {
-        for (const name of ["heat-requests", "idle-no-zones", "defer-failed"] as const) {
-          const card = house(name, { answer, reason }, language, BOILERS[1]);
-          for (const text of textsOf(card)) {
-            expect(text, `${answer} ${reason}`).not.toMatch(/\{\w*\}|^(dashboard|entity|issues)\.|undefined|NaN|\[object/);
-          }
-        }
-      }
-    }
-  });
-
-  it("every line has an icon and words", () => {
-    for (const name of NAMES) {
-      const card = house(name, {}, language, BOILERS[1]);
-      for (const line of [card.head, card.decides, ...card.boiler, card.vtLimits]) {
-        if (line === null) continue;
-        expect(line.icon).not.toBe("");
-        expect(line.text).not.toBe("");
-      }
-    }
-  });
 });
 
-describe("a reason or control this page does not know", () => {
-  it("heat with a reason it does not know: still heat, with a general reason, never one of the known", () => {
-    const card = house("heat-requests", { reason: "from_the_future" });
-    expect(card.head.text).toBe("Heat needed");
-    for (const known of ["Zones ask for heat", "Zones still ask for some heat", "The open zones together take enough heat"]) {
-      expect(card.why).not.toBe(known);
-    }
-    expect(card.why).not.toBe("");
-  });
-
-  it("idle with a reason it does not know: the boiler is not called, never 'No heat needed'", () => {
-    const card = house("idle-no-requests", { reason: "from_the_future" });
-    expect(card.head.text).toBe("The boiler is not called");
-    expect(card.why).not.toBe("No zone asks for heat");
-  });
-
-  it("defer with a reason it does not know: the plugin waits", () => {
-    expect(house("defer-failed", { reason: "from_the_future" }).why).toBe("The plugin waits until it can judge again");
-  });
-
-  it("an answer code it does not know is refused before it gets here", () => {
-    expect(() => shownOf("heat-requests", { answer: "from_the_future" })).toThrow();
-  });
-});
-
-describe.each(LANGUAGES)("the zones whose valve has just opened (%s)", (language) => {
-  it("are listed on their own, not among those that count, nor among the closed", () => {
-    const zones = house("idle-opening", {}, language).zones;
-    expect(zones?.opening).toEqual(["Living room"]);
-    expect(zones?.counted).toEqual([]);
-    expect(zones?.closed).toEqual(["Bedroom"]);
-    expect(zones?.openingUnknown).toEqual([]);
-    expect(zones?.unreadable).toEqual([]);
-    expect(zones?.total).toBe(3);
-  });
-
-  it("go by role, whatever the state", () => {
-    const rows = answerOf("idle-opening")["zones"] as Record<string, unknown>[];
-    rows.forEach((row) => (row["state"] = null));
-    expect(house("idle-opening", { zones: rows }, language).zones?.opening).toEqual(["Living room"]);
-  });
-
-  it("are none in the answers that have none", () => {
-    for (const name of NAMES) {
-      const hasOne = (answerOf(name)["zones"] as Record<string, unknown>[]).some((row) => row["role"] === "opening");
-      const listed = house(name, {}, language).zones?.opening ?? [];
-      expect(listed.length > 0, name).toBe(hasOne);
-    }
-  });
-
-  it("count as listed zones: with no_requests the head is not 'No heat needed'", () => {
-    const card = house("idle-opening", { reason: "no_requests" }, language);
-    expect(card.head.text).not.toBe((HEAD["no_heat"] as Words)[language]);
-  });
-});
-
-describe.each(LANGUAGES)("the zones held back by their switch (%s)", (language) => {
-  const rowsOf = (name: FixtureName): Record<string, unknown>[] => answerOf(name)["zones"] as Record<string, unknown>[];
-
-  it("are listed on their own, by name in the answer's order, not among those that count, nor the closed", () => {
-    const zones = house("idle-only-joining", {}, language).zones;
-    expect(zones?.joining).toEqual(["Study", "Attic"]);
-    expect(zones?.counted).toEqual([]);
-    expect(zones?.closed).toEqual([]);
-    expect(zones?.opening).toEqual([]);
-    expect(zones?.openingUnknown).toEqual([]);
-    expect(zones?.unreadable).toEqual([]);
-    expect(zones?.total).toBe(3);
-  });
-
-  // Plan H §15.8 item 9: the list holds only the held-back zones that ask (state full or partial); one that
-  // adds only its power (state none), or whose state is not known, is in no list but the total.
-  it("holds only those whose state is full or partial", () => {
-    for (const state of ["full", "partial"]) {
-      const rows = rowsOf("idle-only-joining");
-      rows.forEach((row) => (row["state"] = state));
-      expect(house("idle-only-joining", { zones: rows }, language).zones?.joining, state).toEqual(["Study", "Attic"]);
-    }
-  });
-
-  it.each(["none", null, "skipped"])("leaves out a held-back zone whose state is %j: in no list but the total", (state) => {
-    const rows = rowsOf("idle-only-joining");
-    Object.assign(rows[0] as object, { state, rule: "none" });
-    const zones = house("idle-only-joining", { zones: rows }, language).zones;
-    expect(zones?.joining).toEqual(["Attic"]);
-    expect(zones?.total).toBe(3);
-    expect(zones?.counted).toEqual([]);
-    expect(zones?.closed).toEqual([]);
-    expect(zones?.unreadable).toEqual([]);
-    expect(JSON.stringify(zones)).not.toContain("Study");
-  });
-
-  it("a held-back zone that does not ask, alone, is in no list at all", () => {
-    const rows = rowsOf("idle-only-joining");
-    rows.forEach((row) => Object.assign(row, { state: "none", rule: "none" }));
-    const zones = house("idle-only-joining", { zones: rows }, language).zones;
-    expect(zones?.joining).toEqual([]);
-    expect(zones?.total).toBe(3);
-    expect(JSON.stringify(zones?.counted)).toBe("[]");
-  });
-
-  it("are none in the answers that have none", () => {
-    for (const name of NAMES) {
-      const hasOne = rowsOf(name).some((row) => row["role"] === "joins");
-      const listed = house(name, {}, language).zones?.joining ?? [];
-      expect(listed.length > 0, name).toBe(hasOne);
-    }
-  });
-
-  it("count as listed zones: with no_requests the head is not 'No heat needed'", () => {
-    const card = house("idle-only-joining", { reason: "no_requests" }, language);
-    expect(card.head.text).not.toBe((HEAD["no_heat"] as Words)[language]);
-  });
-
-  it("one beside a zone that counts is listed in its own list, the counted one keeps its row", () => {
-    const rows = rowsOf("heat-requests");
-    Object.assign(rows[1] as object, { role: "joins" });
-    const zones = house("heat-requests", { zones: rows }, language).zones;
-    expect(zones?.joining).toEqual(["Bedroom"]);
-    expect(zones?.counted).toEqual(["Living room", "Hallway"]);
-  });
-
-  it("one with no name is listed by its id, never as an empty name", () => {
-    for (const title of ["", "   "]) {
-      const rows = rowsOf("idle-only-joining");
-      Object.assign(rows[0] as object, { title });
-      expect(house("idle-only-joining", { zones: rows }, language).zones?.joining).toEqual(["entry-study", "Attic"]);
-    }
-  });
-
-  it("one with no title at all is an answer that is not whole: refused, not drawn", () => {
-    const rows = rowsOf("idle-only-joining");
-    delete (rows[0] as Record<string, unknown>)["title"];
-    expect(() => shownOf("idle-only-joining", { zones: rows })).toThrow();
-  });
-
-  it("a role this page does not know is in no list, and the house does not claim it is held back", () => {
-    const rows = rowsOf("idle-only-joining");
-    for (const role of ["joining", "Joins", "", null, 5, ["joins"]]) {
-      Object.assign(rows[0] as object, { role });
-      const card = house("idle-only-joining", { zones: rows }, language);
-      expect(card.zones?.joining, String(role)).toEqual(["Attic"]);
-    }
-  });
-
-  it("titles are kept as typed", () => {
-    const rows = rowsOf("idle-only-joining");
-    Object.assign(rows[0] as object, { title: "<b>Study</b> & {n}" });
-    expect(house("idle-only-joining", { zones: rows }, language).zones?.joining[0]).toBe("<b>Study</b> & {n}");
+describe("an answer code this page does not know", () => {
+  it("is refused before it gets to the card", () => {
+    expect(() => shown(answer({ answer: "from_the_future" }))).toThrow();
   });
 });
 
@@ -994,20 +791,20 @@ describe.each(LANGUAGES)("who calls when Versatile Thermostat decides (%s)", (la
   const NONE = decide("No thermostat is heating now", "Teraz nie grzeje żaden termostat");
 
   it("names the thermostats Versatile Thermostat counts as heating now", () => {
-    const card = house("defer-failed", {}, language, vt({ callers: ["Bedroom", "Living room"] }));
+    const card = house(DEFER, language, vt({ callers: ["Bedroom", "Living room"] }));
     expect(card.vtCallers).toBe(HEATING("Bedroom, Living room"));
   });
 
   it("names one thermostat without a separator", () => {
-    expect(house("defer-failed", {}, language, vt({ callers: ["Bedroom"] })).vtCallers).toBe(HEATING("Bedroom"));
+    expect(house(DEFER, language, vt({ callers: ["Bedroom"] })).vtCallers).toBe(HEATING("Bedroom"));
   });
 
   it("an empty list says that no thermostat is heating", () => {
-    expect(house("defer-failed", {}, language, vt({ callers: [] })).vtCallers).toBe(NONE);
+    expect(house(DEFER, language, vt({ callers: [] })).vtCallers).toBe(NONE);
   });
 
   it("a list that is not known gives no line, and leaves Versatile Thermostat's thresholds line alone", () => {
-    const card = house("defer-failed", {}, language, vt({ callers: null }));
+    const card = house(DEFER, language, vt({ callers: null }));
     expect(card.vtCallers).toBeNull();
     expect(card.vtLimits).not.toBeNull();
   });
@@ -1015,17 +812,17 @@ describe.each(LANGUAGES)("who calls when Versatile Thermostat decides (%s)", (la
   it("a list of a wrong type gives no line and no crash", () => {
     for (const callers of ["Bedroom", 3, { 0: "Bedroom" }, true, undefined]) {
       const boiler = { ...VT_SILENT, callers } as unknown as typeof VT_SILENT;
-      const card = house("defer-failed", {}, language, boiler);
+      const card = house(DEFER, language, boiler);
       expect(card.vtCallers, String(callers)).toBeNull();
     }
   });
 
   it("is set exactly where Versatile Thermostat's thresholds line is set, and nowhere else", () => {
     const boiler = vt({ state: "on", count: 2, countThreshold: 2, callers: ["Bedroom"] });
-    for (const name of NAMES) {
+    for (const [name, source] of SOURCES) {
       for (const answer of ANSWERS) {
         for (const control of [...CONTROLS, "from_the_future"]) {
-          const card = house(name, { answer, control }, language, boiler);
+          const card = house({ ...source, answer, control }, language, boiler);
           expect(card.vtCallers !== null, `${name} ${answer} ${control}`).toBe(card.vtLimits !== null);
         }
       }
@@ -1035,10 +832,10 @@ describe.each(LANGUAGES)("who calls when Versatile Thermostat decides (%s)", (la
   it("is shown where Versatile Thermostat decides: defer with an answer that is used, and control unsupported", () => {
     const boiler = vt({ callers: ["Bedroom"] });
     for (const control of ["active", "waiting"]) {
-      expect(house("defer-failed", { control }, language, boiler).vtCallers, control).toBe(HEATING("Bedroom"));
+      expect(house({ ...DEFER, control }, language, boiler).vtCallers, control).toBe(HEATING("Bedroom"));
     }
     for (const answer of ANSWERS) {
-      expect(house("heat-requests", { answer, control: "unsupported" }, language, boiler).vtCallers, answer).toBe(
+      expect(house({ answer, control: "unsupported" }, language, boiler).vtCallers, answer).toBe(
         HEATING("Bedroom"),
       );
     }
@@ -1046,10 +843,10 @@ describe.each(LANGUAGES)("who calls when Versatile Thermostat decides (%s)", (la
 
   it("is never shown while the plugin decides", () => {
     const boiler = vt({ callers: ["Bedroom"] });
-    for (const name of NAMES) {
+    for (const [name, source] of SOURCES) {
       for (const answer of ["heat", "idle"]) {
         for (const control of ["active", "waiting"]) {
-          const card = house(name, { answer, control }, language, boiler);
+          const card = house({ ...source, answer, control }, language, boiler);
           expect(card.vtCallers, `${name} ${answer} ${control}`).toBeNull();
           expect(textsOf(card).join(" "), `${name} ${answer} ${control}`).not.toMatch(
             /Heating now|Teraz grzeją|is heating now|nie grzeje/,
@@ -1063,7 +860,7 @@ describe.each(LANGUAGES)("who calls when Versatile Thermostat decides (%s)", (la
     const boiler = vt({ callers: ["Bedroom"] });
     for (const control of ["taken", "not_configured", "from_the_future"]) {
       for (const answer of ANSWERS) {
-        expect(house("heat-requests", { answer, control }, language, boiler).vtCallers, `${answer} ${control}`).toBeNull();
+        expect(house({ answer, control }, language, boiler).vtCallers, `${answer} ${control}`).toBeNull();
       }
     }
   });
@@ -1080,20 +877,8 @@ describe.each(LANGUAGES)("who calls when Versatile Thermostat decides (%s)", (la
 
   it("keeps the names as typed: markup, braces and quotes are text", () => {
     const names = ["<img src=x onerror=alert(1)>", "{room}", "Room \"a\" & 'b'", "<script>x</script>"];
-    const card = house("defer-failed", {}, language, vt({ callers: names }));
+    const card = house(DEFER, language, vt({ callers: names }));
     expect(card.vtCallers).toBe(HEATING(names.join(", ")));
   });
 
-  it("holds no raw key and no unfilled placeholder in any answer", () => {
-    for (const callers of [null, [], ["Bedroom"], ["Bedroom", "Study"]]) {
-      for (const name of NAMES) {
-        for (const control of CONTROLS) {
-          const card = house(name, { control }, language, vt({ callers }));
-          for (const text of textsOf(card)) {
-            expect(text, `${name} ${control}`).not.toMatch(/\{\w*\}|^(dashboard|entity|issues)\.|undefined|NaN|\[object/);
-          }
-        }
-      }
-    }
-  });
 });
