@@ -26,10 +26,11 @@ Status: aktualny.
 
 ## Zrobione
 
-Od najnowszych. Wszystko poza nową regułą (N) jest w najnowszej becie.
+Od najnowszych. Wszystko poza nową regułą (N) i danymi dla asystentów AI (M) jest w najnowszej becie.
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
+| 0.1 | M | Dane wtyczki dla asystentów AI: cztery narzędzia, które tylko czytają jej odpowiedź, strefy, historię i ustawienia, wyłączone, dopóki żadna jej encja nie jest udostępniona | — |
 | 0.1 | N | Nowa reguła: każda otwarta strefa daje część ze 100 %, według temperatury albo procentów, z wagą z jej mocy; osobna strona dla każdej strefy. Zastępuje głosy, czasy oczekiwania i przełączniki z wierszy niżej | — |
 | 0.1 | NAME | [Druga beta, pod nową nazwą](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.2), 2026-12-27: Zone Boiler Demand for Versatile Thermostat we wtyczce, jej identyfikatorach, dokumentach i repozytorium; o kotle wtyczka decyduje tak jak w pierwszej becie | — |
 | 0.1 | P7 | [Pierwsza beta, pod nazwą VTherm Fine-Grained Demand](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.1), 2026-12-27: bez czekania na koniec testów z P6 i na pełne wydanie Versatile Thermostat 13.1.0 | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P7 |

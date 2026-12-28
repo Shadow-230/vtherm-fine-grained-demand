@@ -65,6 +65,7 @@ Całość trzyma się na pięciu zasadach:
 ```text
 custom_components/vtherm_zone_boiler_demand/   integracja (strona HA)
 ├── core/                                        czysta logika, bez importów HA
+├── llm.py                                       narzędzia dla asystentów AI, tylko do odczytu
 ├── translations/                                en.json (źródło) i pl.json
 └── frontend/                                    zbudowane moduły (dashboard, karty) i ich licencje
 frontend/                                        ich źródło (TypeScript, Lit, Vite)
@@ -212,6 +213,26 @@ wpisy w rejestrze zostają, więc wracają te same encje.
 - Co nieaktualne, nie jest pokazywane jako aktualne: po nieudanej ocenie albo gdy wynik jest za
   stary, odpowiedź nie zawiera żadnej strefy ani liczby dotyczącej domu.
 
+### Narzędzia dla asystentów AI (`llm.py`)
+
+- Home Assistant zbiera cztery narzędzia z tego pliku, gdy składa zestaw narzędzi AI, dla swojego
+  serwera MCP i dla asystenta głosowego z modelem językowym. Wtyczka nie ma własnego kodu MCP.
+- Nic w paczce nie importuje tego modułu, więc jego błąd nie dotyka ogrzewania. Narzędzie nigdy nie
+  rzuca wyjątku: zwraca wynik z błędem.
+- Narzędzia są tylko w zestawie „Assist” (nowszy Home Assistant pokazuje go jako „Device control”) i
+  tylko dopóki jakaś encja wtyczki jest udostępniona pytającemu asystentowi. Każde wywołanie sprawdza
+  to na nowo, bo aplikacja AI może trzymać swoją listę narzędzi.
+- Każda odpowiedź ma `notes`: co znaczą jej klucze. Aplikacja AI połączona przez MCP może nigdy nie
+  poprosić o tekst, który objaśnia cały zestaw.
+- O tym, czy strefę wolno nazwać, w każdym narzędziu decyduje jedna reguła: VT ma teraz ten
+  termostat, a jego encja climate jest udostępniona. Strefa nosi obecny tytuł z VT. Pozostałe strefy
+  są tylko liczone, a ich identyfikatory nigdy nie są podawane.
+- Pytanie niczego nie ocenia, niczego nie zapisuje, nie wywołuje usług i nie prosi VT o decyzję.
+  Odpowiedzi pochodzą z tego, co wtyczka już ma, z tych samych funkcji co encje i komendy dashboardu.
+  Narzędzia nie mają własnych wzorów reguły.
+- Co nieaktualne, nie jest podawane jako aktualne, a o domu, którego nie oceniono, nie pada żadna
+  liczba o strefach razem ani o wezwaniu.
+
 ## 4. Jedna ocena
 
 `ZbdRuntime.async_evaluate` działa co 30 sekund. Poza tym rusza wkrótce po zmianie stanu encji
@@ -329,6 +350,9 @@ wyłączenie je kasuje, a usunięcie kasuje też zapis 24 godzin.
    prawdziwym VTherm Dashboard oraz karty na własnej stronie, w przeglądarce bez okna.
    `tests/test_frontend.py` sprawdza, że zbudowane moduły zgadzają się ze źródłem.
 4. **Testowy Home Assistant**: scenariusze nazwane w pull requestach, wykonywane przed wydaniem.
+
+`tests/test_llm.py` sprawdza też, że strefa, która nie jest udostępniona, nie pojawia się z nazwy w
+odpowiedzi żadnego narzędzia, i że pytania niczego nie zmieniają.
 
 Każde wejście ma też testy negatywne: zły typ, poza zakresem, nie liczba, brak, za stare, sprzeczne.
 Sprawdzają, co zrobiłby dom, a nie tylko to, że nic się nie wywróciło.

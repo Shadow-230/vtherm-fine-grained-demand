@@ -25,10 +25,11 @@ Status: current.
 
 ## Done
 
-Newest first. All of it but the new rule (N) is in the newest beta.
+Newest first. All of it but the new rule (N) and the data for AI assistants (M) is in the newest beta.
 
 | Release | Code | What | Plan |
 |---|---|---|---|
+| 0.1 | M | The plugin's data for AI assistants: four tools that only read its answer, zones, history and settings, off until one of its entities is exposed | — |
 | 0.1 | N | A new rule: every open zone gives a part of 100 %, by temperature or by per cent, weighed by its power; a page for each zone. It replaces the votes, the waits and the switches of the rows below | — |
 | 0.1 | NAME | [The second beta, under the new name](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.2), 2026-12-27: Zone Boiler Demand for Versatile Thermostat, in the plugin, its identifiers, the documents and the repository; what the plugin decides is as in the first beta | — |
 | 0.1 | P7 | [The first beta, under the name VTherm Fine-Grained Demand](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.1), 2026-12-27: without waiting for the end of the tests of P6 or for the full release of Versatile Thermostat 13.1.0 | [`plan-0.1.md`](plans/plan-0.1.md), P7 |

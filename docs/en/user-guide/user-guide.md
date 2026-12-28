@@ -452,6 +452,59 @@ The boiler's card is `custom:vtherm-zone-boiler-demand-boiler-card`.
   refresh Home Assistant does not know the cards and shows an error in their place. They come back when
   the plugin runs and the page is refreshed.
 
+### 4.7 AI assistants (MCP)
+
+The plugin gives AI assistants four tools. With them you can ask in your own words, for example "Why
+is the boiler running?", "Which zone keeps it on?", "How often did the house call it last night?" or
+"How is the plugin set up?". The tools are for:
+
+- Home Assistant's own voice assistant, when it uses a language model and that model's settings let it
+  use this set of tools;
+- any AI app connected to Home Assistant through the integration "Model Context Protocol" (Home
+  Assistant's MCP server).
+
+Home Assistant calls this set of tools "Assist" or, in newer versions, "Device control".
+
+| Tool | What it answers |
+|---|---|
+| Boiler demand status | whether the plugin calls the boiler and why, how much of a start the zones make together, for which zones the call still lasts, what VT does with it, "Heat unavailable", the open repairs |
+| Zones and the boiler | each zone's way of calling, what it lacks, its part, from what it calls alone, what holds it back, its temperature, setpoint and power |
+| Boiler demand history | when the plugin called the boiler over the last 24 hours and which zones needed heat |
+| Boiler demand settings | the settings of the home and of each zone, their defaults and which of the home's you changed |
+
+The tools only read. Nothing can be changed through them, and they do not read the boiler itself.
+
+**How to turn them on.** They are off until you expose one of the plugin's entities:
+
+1. Open Settings → Voice assistants → Expose.
+2. Choose "Expose entities", tick one of the plugin's entities, for example "Heat call", and expose it
+   to Assist.
+
+Home Assistant does not expose any of the plugin's entities by itself. If you exposed one earlier,
+the tools are on as soon as you update. **To turn them off,** stop exposing all of the plugin's
+entities.
+
+**What is told, and what is not:**
+
+- **Only what you expose.** A zone is named, with its figures and settings, only when its thermostat
+  is exposed too. The other zones are only counted. Home Assistant exposes thermostats by itself while
+  "Expose new entities" is on; turning that off does not take back those already exposed. To keep a
+  room out of the answers, stop exposing its thermostat. This holds for the plugin's tools. Another
+  set of tools, "Home Assistant", reads everything whatever you expose; only administrators get it,
+  and the MCP server offers it too unless you choose otherwise in its settings.
+- **The pump.** The answer names the chosen pump only when its entity is exposed; otherwise it says
+  that one is set. Home Assistant exposes switches by itself too, and an assistant can turn an exposed
+  pump switch on and off. If you do not want that, stop exposing it.
+- **A zone without a way of calling** is told as "Not chosen".
+- **No old figures.** When the plugin's answer is too old, or the house could not be judged, the tools
+  give no figure of the zones together or of the call.
+
+**One exposed entity opens all four tools,** the settings too. Every user and app that may use the
+assistant gets them, not only administrators.
+
+**Privacy.** What a tool answers goes to the AI provider you chose. It can show when your house is
+heated, its temperatures and the names of its rooms.
+
 <a id="link-with-vt"></a>
 
 ## 5. The link with Versatile Thermostat
@@ -791,10 +844,12 @@ wrong.
 
 ## 11. What stays local
 
-Everything. The plugin talks to no cloud service and sends nothing outside Home Assistant. It keeps
-only its settings, the totals of its minute counters and checks, and the last 24 hours for the
-dashboard's chart, in Home Assistant's own storage, and its entities go to Home Assistant's recorder like any other. A diagnostics download
-removes the zones' names and every entity id before you share it
+Everything, with one exception that you turn on yourself: what the tools for
+[AI assistants](#47-ai-assistants-mcp) answer goes to the AI provider you chose. The plugin itself
+talks to no cloud service and sends nothing outside Home Assistant. It keeps only its settings, the
+totals of its minute counters and checks, and the last 24 hours for the dashboard's chart, in Home
+Assistant's own storage, and its entities go to Home Assistant's recorder like any other. A
+diagnostics download removes the zones' names and every entity id before you share it
 ([14](#14-troubleshooting)).
 
 <a id="options-and-risks"></a>

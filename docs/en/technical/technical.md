@@ -64,6 +64,7 @@ Five principles hold the design together:
 ```text
 custom_components/vtherm_zone_boiler_demand/   the integration (HA side)
 ├── core/                                        pure logic, no HA imports
+├── llm.py                                       the read-only tools for AI assistants
 ├── translations/                                en.json (the source) and pl.json
 └── frontend/                                    the built modules (dashboard, cards) and their licenses
 frontend/                                        its source (TypeScript, Lit, Vite)
@@ -208,6 +209,26 @@ Their registry entries stay, so the same entities come back.
 - What is not current is not shown as current: after a failed evaluation, or when the snapshot is
   too old, the answer holds no zone and no figure of the house.
 
+### Tools for AI assistants (`llm.py`)
+
+- Home Assistant collects the four tools from this file when it puts a set of AI tools together, for
+  its MCP server and for a voice assistant with a language model. The plugin has no MCP code of its
+  own.
+- Nothing in the package imports the module, so a failure in it does not touch the heating. A tool
+  never raises: it gives an error result.
+- The tools are in the set "Assist" only (newer Home Assistant shows it as "Device control"), and only
+  while an entity of the plugin is exposed to the assistant asking. Each call checks it again, because
+  an AI app may keep its list of tools.
+- Every answer has `notes`: what its keys mean. An AI app connected through MCP may never ask for the
+  text that explains the whole set.
+- One rule names a zone, for every tool: VT has the thermostat now and its climate is exposed. It is
+  named by VT's current title. Other zones are only counted, and their ids are never told.
+- A question evaluates nothing, stores nothing, calls no service and asks VT for no decision. The
+  answers come from what the plugin already holds, by the same functions as the entities and the
+  dashboard's commands. The tools hold no formula of the rule.
+- What is not current is not told as current, and of a house that was not judged no figure of the
+  zones together or of the call is told.
+
 ## 4. One evaluation
 
 `ZbdRuntime.async_evaluate` runs every 30 seconds. It also runs soon after a zone's climate changes
@@ -323,6 +344,9 @@ removing also deletes the 24-hour record.
    and pages in the real VTherm Dashboard and the cards on a page of their own, in a headless browser.
    `tests/test_frontend.py` checks that the built modules fit their source.
 4. **A test Home Assistant**: the scenarios named in the pull requests, run before a release.
+
+`tests/test_llm.py` also checks that a zone that is not exposed is named in no answer of any tool,
+and that asking changes nothing.
 
 Every input has negative tests too: wrong type, out of range, not a number, missing, too old,
 contradictory. They check what the house would do, not only that nothing crashed.
