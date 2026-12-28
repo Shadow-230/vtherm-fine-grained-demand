@@ -227,7 +227,10 @@ function headOf(view: View, unreadable: boolean, t: Translate): { head: Line; wh
     else why = mark === undefined || said === null ? t("dashboard.house.why.unknown") : said;
     if (reason === "nothing") {
       if (allOff(view.zones)) why = t("dashboard.house.why.all_off");
-      else if (unreadable) why = t("dashboard.house.why.none_readable_asks");
+      // "No heat needed" only where every zone in use can be judged.
+      else if (unreadable) {
+        return { head: say(icon, tone, t("dashboard.house.head.not_called")), why: t("dashboard.house.why.none_readable_asks") };
+      }
       return { head: say(icon, tone, t("dashboard.house.head.no_heat")), why };
     }
     if (reason === "no_zone_data" && view.zones.length === 0) why = t("dashboard.house.why.no_zone");
