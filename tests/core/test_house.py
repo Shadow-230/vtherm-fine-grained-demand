@@ -1437,9 +1437,7 @@ def test_a_clock_gone_back_ends_nothing_and_begins_the_waiting_anew(way: Way) ->
     decision = home.at(100.0, True, False, hall=cold)
     assert heats(decision)
     assert decision.zones["hall"].member == "caller"
-    assert decision.state.since is not None
-    assert decision.state.heat_since is not None
-    assert max(decision.state.since, decision.state.heat_since) <= 100.0
+    assert decision.state.heat_since == 100.0
     home = Home(TEN)
     home.at(5000.0, hall=cold)
     home.at(5300.0, hall=zone(way, 1.0, "shut"))
