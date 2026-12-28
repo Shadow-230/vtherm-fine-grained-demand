@@ -271,6 +271,7 @@
       "not_a_number": "To nie jest liczba. Wpisz cyfry, ułamek po przecinku lub kropce.",
       "ambiguous": "Wpisz bez znaku tysięcy: 1500 albo 1,5",
       "empty": "Wpisz wartość.",
+      "choose": "wybierz",
       "read_only": "Tego ustawienia nie można tu zmienić. Zmienisz je w opcjach wtyczki w Home Assistant.",
       "empty_value": "puste",
       "on": "włączone",

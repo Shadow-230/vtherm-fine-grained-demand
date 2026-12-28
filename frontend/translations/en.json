@@ -271,6 +271,7 @@
       "not_a_number": "This is not a number. Write digits, with a comma or a point for the decimals.",
       "ambiguous": "Write this without a thousands mark: 1500, or 1.5",
       "empty": "Enter a value.",
+      "choose": "choose",
       "read_only": "This setting cannot be changed here. Change it in the plugin's options in Home Assistant.",
       "empty_value": "empty",
       "on": "on",
