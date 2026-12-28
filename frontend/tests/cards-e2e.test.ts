@@ -95,6 +95,8 @@ describe("the cases of the cards", () => {
   it("the generated answers are whole, as the cards' own reading accepts them", async () => {
     const { generatedAnswer } = await cases();
     expect(viewOf(generatedAnswer("many")).zones).toHaveLength(20);
+    const some = viewOf(generatedAnswer("zones_off"));
+    expect(some.zones.filter((zone) => zone.blocked === "zone_off").map((zone) => zone.title)).toEqual(["Cellar"]);
     const off = viewOf(generatedAnswer("all_off"));
     expect(off.zones).toHaveLength(3);
     for (const zone of off.zones) {
@@ -227,8 +229,8 @@ describe("the words the views must show", () => {
     const { expectations } = await suite();
     const { generatedAnswer } = await cases();
     const answers: Record<string, { zones: { title: string; blocked: string | null; state: string | null }[] }> = {
-      asking: FIXTURES["heat-requests"] as never,
-      zones_off: FIXTURES["idle-no-requests"] as never,
+      asking: FIXTURES["heat-together"] as never,
+      zones_off: generatedAnswer("zones_off"),
       many: generatedAnswer("many"),
       all_off: generatedAnswer("all_off"),
     };
