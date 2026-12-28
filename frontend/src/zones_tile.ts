@@ -1,12 +1,12 @@
 // The zones tile of the Overview, in the place of the dashboard's "Thermostats" tile (plan J §D.7):
-// how many Versatile Thermostat thermostats there are, how many heat, how the plugin's votes split
-// among them, which are off or unavailable, and which carry an alert. It only shows; it changes
+// how many Versatile Thermostat thermostats there are, how many heat, which of them count for the
+// plugin's call, which are off or unavailable, and which carry an alert. It only shows; it changes
 // nothing.
 //
 // Two sources, kept apart so that the tile stays right when the plugin is silent:
 // - Home Assistant's states (`alerts.ts`): the thermostats, whether each heats, is off or is
 //   unavailable, and the alerts. These never depend on the plugin.
-// - The plugin's answer (`poll.ts`): the votes, and the sum of them. Without a usable answer the
+// - The plugin's answer (`poll.ts`): which zones count. Without a usable answer the
 //   tile says so and counts heating, not heating, off and unavailable from the states alone.
 //
 // `tileCard` is the wording as a pure function; the element only draws it. Every name is drawn as
@@ -25,8 +25,8 @@ export type { Translate } from "./shared";
 /** The element's tag name; the dashboard's definition names it (`dashboard.ts`). */
 export const ZONES_TAG = "vtherm-zone-boiler-demand-zones";
 
-/** What a part of the bar stands for: with the plugin's answer the votes, else what Home Assistant says. */
-export type SegmentKind = "full" | "half" | "none" | "unknown" | "heating" | "idle" | "off" | "unavailable";
+/** What a part of the bar stands for: with the plugin's answer what counts, else what Home Assistant says. */
+export type SegmentKind = "full" | "none" | "unknown" | "heating" | "idle" | "off" | "unavailable";
 
 export interface Segment {
   kind: SegmentKind;
@@ -57,9 +57,7 @@ export interface TileCard {
   segments: Segment[];
   /** The bar for a reader who cannot see it: every part with its count. `null` without a bar. */
   barLabel: string | null;
-  /** The sum of the votes and where the boiler starts: only where asked for and where the answer is used. */
-  total: string | null;
-  /** Why the votes are not shown, or that the answer is not used. */
+  /** Why the plugin's answer is not shown, or that the answer is not used. */
   note: TileNote | null;
   /** Errors first, then warnings, each by the zone's name. */
   alerts: AlertLine[];
@@ -95,7 +93,7 @@ function thermostatsText(count: number, t: Translate, language: string): string 
   );
 }
 
-/** The plugin's answer where its votes may be shown: an answer that decides, and was worked out. */
+/** The plugin's answer where what counts may be shown: an answer that decides, and was worked out. */
 function votingView(shown: Shown): View | null {
   if (shown.kind !== "view") return null;
   const view = shown.view;
@@ -107,7 +105,7 @@ function noteOf(shown: Shown, voting: View | null, t: Translate): TileNote | nul
   if (shown.kind === "not_running") return { text: t("dashboard.tile.not_running"), tone: "warning" };
   if (shown.kind === "unreadable") return { text: t("dashboard.tile.unreadable"), tone: "unknown" };
   if (voting === null) {
-    // An answer without a decision (it defers, or its last check failed): no votes to count on.
+    // An answer without a decision (it defers, or its last check failed): nothing to count on.
     const failed = shown.kind === "view" && shown.view.reason === "evaluation_failed";
     return { text: t(failed ? "dashboard.tile.unreadable" : "dashboard.tile.defer"), tone: "unknown" };
   }
@@ -117,22 +115,20 @@ function noteOf(shown: Shown, voting: View | null, t: Translate): TileNote | nul
   return { text: t("dashboard.tile.not_used"), tone: "warning" };
 }
 
-/** A thermostat's part of the bar with the plugin's votes: off and unavailable by Home Assistant
- * first; then the plugin's request. A thermostat Versatile Thermostat's central boiler does not
- * count (the answer's `others`), or whose row says it does not ask, has no vote; one it cannot read,
+/** A thermostat's part of the bar with the plugin's answer: off and unavailable by Home Assistant
+ * first; then whether it counts. A thermostat Versatile Thermostat's central boiler does not
+ * count (the answer's `others`), or whose row has no part, does not count; one it cannot read,
  * or has neither a row nor a place in `others` for, is "not known". */
 function voteOf(thermostat: Thermostat, rows: ReadonlyMap<string, ZoneRow>, others: ReadonlySet<string>): SegmentKind {
   if (thermostat.condition === "off" || thermostat.condition === "unavailable") return thermostat.condition;
   const row = thermostat.entryId === null ? undefined : rows.get(thermostat.entryId);
   if (row === undefined) return thermostat.entryId !== null && others.has(thermostat.entryId) ? "none" : "unknown";
-  if (row.state === null) return "unknown";
-  // Only a request that counts is a vote: one that asks but is closed, still opening or held back is not.
-  if (row.role === "counted" && row.state === "full") return "full";
-  if (row.role === "counted" && row.state === "partial") return "half";
-  return "none";
+  if ((row.part ?? 0) > 0 || row.member !== null) return "full";
+  const unread = row.role === "unreadable" || row.role === "unsure" || row.role === "opening_unknown";
+  return row.state === null || unread ? "unknown" : "none";
 }
 
-const VOTE_ORDER: readonly SegmentKind[] = ["full", "half", "none", "unknown", "off", "unavailable"];
+const VOTE_ORDER: readonly SegmentKind[] = ["full", "none", "unknown", "off", "unavailable"];
 const PLAIN_ORDER: readonly SegmentKind[] = ["heating", "idle", "off", "unavailable"];
 
 /** The plugin's rows by zone id (the thermostat's configuration entry). */
@@ -162,15 +158,6 @@ function segmentsOf(
     .map((kind) => ({ kind, count: counts.get(kind) ?? 0, label: t(`dashboard.tile.state.${kind}`) }));
 }
 
-/** "Together 1.5 votes, the boiler starts from 1": only where the plugin's answer is the one the boiler follows. */
-function totalOf(voting: View | null, t: Translate, language: string): string | null {
-  if (voting === null || voting.control !== "active" || voting.house === null) return null;
-  const requests = voting.house.requests;
-  const start = voting.limits.call_on;
-  if (requests === null || start === null) return null;
-  return t("dashboard.tile.total", { requests: figure(requests, language), call_on: figure(start, language) });
-}
-
 /** The alerts of every thermostat, errors first, then warnings; within a kind by the zone's name. */
 function alertLinesOf(
   thermostats: readonly Thermostat[],
@@ -191,14 +178,12 @@ function alertLinesOf(
   return lines.sort((a, b) => rank(a) - rank(b) || BY_NAME.compare(a.zone, b.zone));
 }
 
-/** What the tile says. `showTotal`: the line with the sum of the votes, for a page that has no
- * house tile; the house tile already gives it. */
+/** What the tile says. */
 export function tileCard(
   shown: Shown,
   thermostats: readonly Thermostat[],
   t: Translate,
   language: string,
-  showTotal = false,
 ): TileCard {
   const voting = votingView(shown);
   const rows = rowsOf(voting);
@@ -218,7 +203,6 @@ export function tileCard(
         : t("dashboard.tile.head", { total: thermostatsText(thermostats.length, t, language), heating }),
     segments,
     barLabel,
-    total: showTotal ? totalOf(voting, t, language) : null,
     note: noteOf(shown, voting, t),
     alerts: alertLinesOf(thermostats, rows, t),
   };
@@ -290,10 +274,6 @@ const STYLES = css`
   .full,
   .heating {
     background: var(--heat);
-  }
-  .half {
-    background: repeating-linear-gradient(135deg, var(--heat) 0 3px, transparent 3px 6px);
-    box-shadow: inset 0 0 0 1px var(--heat);
   }
   .none,
   .idle {
@@ -386,16 +366,12 @@ export class ZonesTile extends LitElement {
   static properties = {
     narrow: { attribute: false },
     language: { attribute: false },
-    showTotal: { attribute: false },
   };
 
   /** The dashboard on a narrow screen, as it says: a phone. */
   declare narrow: boolean;
   /** The user's language, as the dashboard sets it. An ordinary writable property. */
   declare language: string | undefined;
-  /** Say the sum of the votes: for a page without the house tile. Off: the plugin's house tile is
-   * declared by the same module, without a condition, so it stands on every page this tile does. */
-  declare showTotal: boolean;
   private current: Hass | undefined;
   private thermostats: Thermostat[] = [];
   private thermostatsKey = "[]";
@@ -405,7 +381,6 @@ export class ZonesTile extends LitElement {
     super();
     this.narrow = false;
     this.language = undefined;
-    this.showTotal = false;
   }
 
   /** Home Assistant's state, handed at each change of anything in the house. The tile asks nothing:
@@ -434,7 +409,7 @@ export class ZonesTile extends LitElement {
   render(): TemplateResult {
     const language = languageOf(this.language, this.current);
     const t = translate(language);
-    const card = tileCard(this.poll.shown, this.thermostats, t, language, this.showTotal);
+    const card = tileCard(this.poll.shown, this.thermostats, t, language);
     return html`
       <h3>${card.title}</h3>
       <div class="stack">
@@ -451,7 +426,6 @@ export class ZonesTile extends LitElement {
                 )}
               </ul>
             `}
-        ${card.total === null ? nothing : html`<p class="small">${card.total}</p>`}
         ${card.note === null
           ? nothing
           : html`<p class="small ${card.note.tone === "warning" ? "warning-note" : "grey"}">${card.note.text}</p>`}

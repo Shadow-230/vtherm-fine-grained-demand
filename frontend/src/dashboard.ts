@@ -3,9 +3,9 @@
 // plugin serves it (`dashboard.py`) and declares it to the dashboard in Python under the same id.
 //
 // The widgets take the place of Versatile Thermostat's own boiler tiles, which show its thresholds
-// and counts, and the plugin's own thresholds are shown there instead: the house widget replaces
+// and counts, and what the plugin's call goes by is shown there instead: the house widget replaces
 // the boiler tile, the zone widget replaces the thermostat's tile, and the boiler power tile is
-// removed (the house widget shows the power). Versatile Thermostat's tiles come back when the plugin
+// removed (its threshold does not decide while the plugin does). Versatile Thermostat's tiles come back when the plugin
 // is not declared and the page is loaded anew; they stay the backup, and its settings stay in
 // Versatile Thermostat. Beside the widgets the plugin has its own tab in the top bar, with the
 // overview of the last 24 hours (`tab.ts`, `overview.ts`, `chart.ts`).

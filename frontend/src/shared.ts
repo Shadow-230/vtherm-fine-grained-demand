@@ -36,6 +36,15 @@ export function translate(language: string): Translate {
   return (key, params) => resolver(language, key, params);
 }
 
+/** A share of the measure that starts the boiler, in per cent of it: whole, rounded down, so that
+ * it is never shown as reached while it is not; "—" where it is not known. */
+export function shareText(value: number | null, language: string): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+  const whole = Math.floor(value);
+  if (whole > 999) return translate(language)("dashboard.overview.gauge.over", { n: "999%" });
+  return `${formatted(whole, language, 0)}%`;
+}
+
 /** A language tag `Intl` accepts, else English: a tag it refuses must not stop an element drawing. */
 export function localeOf(language: string): string {
   try {
