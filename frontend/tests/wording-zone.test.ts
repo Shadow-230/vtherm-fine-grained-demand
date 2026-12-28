@@ -85,8 +85,8 @@ describe.each(LANGUAGES)("a card speaks by its role (%s)", (language) => {
   it.each(["unsure", "no_percent"])("%s without a state keeps its known temperature", (role) => {
     const view = viewOf(answer({ zones: [zoneRow({ role, state: null, temperature: 19.5, setpoint: 21, shortfall: 1.5 })] }));
     const said = temperatureText(view.zones[0]!, view, translator(language), language);
-    expect(said).toContain(language === "en" ? "19.5 °C" : "19,5 °C");
-    expect(said).toContain(language === "en" ? "set to 21 °C" : "21 °C");
+    expect(said).toContain(language === "en" ? "19.5\u00a0°C" : "19,5\u00a0°C");
+    expect(said).toContain(language === "en" ? "set to 21\u00a0°C" : "21\u00a0°C");
   });
 
   it("adds with no part and in no call is not shown as heating anything", () => {
@@ -174,13 +174,13 @@ describe.each(LANGUAGES)("a tile speaks in its zone's way (%s)", (language) => {
   const why = (row: Raw, patch: Raw = {}) => card({ role: "warm", part: 0, ...row }, language, patch).why;
 
   it("by temperature: below, at and above its setpoint", () => {
-    expect(why({ shortfall: 0.5 })).toEqual([words("By temperature: 0.5 °C below its setpoint", "Według temperatury: brakuje 0,5 °C do nastawy")]);
+    expect(why({ shortfall: 0.5 })).toEqual([words("By temperature: 0.5\u00a0°C below its setpoint", "Według temperatury: brakuje 0,5\u00a0°C do nastawy")]);
     expect(why({ shortfall: 0 })).toEqual([words("By temperature: at its setpoint", "Według temperatury: ma tyle, ile ustawiono")]);
-    expect(why({ shortfall: -0.25 })).toEqual([words("By temperature: 0.25 °C above its setpoint", "Według temperatury: 0,25 °C powyżej nastawy")]);
+    expect(why({ shortfall: -0.25 })).toEqual([words("By temperature: 0.25\u00a0°C above its setpoint", "Według temperatury: 0,25\u00a0°C powyżej nastawy")]);
   });
 
   it("by temperature in degrees Fahrenheit", () => {
-    expect(why({ shortfall: 0.9 }, { unit: "°F" })).toEqual([words("By temperature: 0.9 °F below its setpoint", "Według temperatury: brakuje 0,9 °F do nastawy")]);
+    expect(why({ shortfall: 0.9 }, { unit: "°F" })).toEqual([words("By temperature: 0.9\u00a0°F below its setpoint", "Według temperatury: brakuje 0,9\u00a0°F do nastawy")]);
   });
 
   it("by per cent: what it asks for, and nothing of its temperature", () => {
@@ -189,7 +189,7 @@ describe.each(LANGUAGES)("a tile speaks in its zone's way (%s)", (language) => {
 
   it("with its way not chosen: both figures and no part", () => {
     expect(why({ role: "no_way", way: null, shortfall: 0.5, demand: 40, part: 50 })).toEqual([
-      words("By temperature: 0.5 °C below its setpoint", "Według temperatury: brakuje 0,5 °C do nastawy"),
+      words("By temperature: 0.5\u00a0°C below its setpoint", "Według temperatury: brakuje 0,5\u00a0°C do nastawy"),
       words("By per cent: asks for 40%", "Według procentów: prosi o 40%"),
     ]);
   });
@@ -205,7 +205,7 @@ describe.each(LANGUAGES)("a tile speaks in its zone's way (%s)", (language) => {
 
   it("its part, whole per cent rounded down, above 999 as over, nothing for none", () => {
     const part = (value: unknown) => why({ shortfall: null, part: value });
-    const line = (share: string) => words(`Gives ${share} of the 100 % that start the boiler`, `Daje ${share} ze 100 %, przy których rusza kocioł`);
+    const line = (share: string) => words(`Gives ${share} of the 100% that start the boiler`, `Daje ${share} ze 100%, przy których rusza kocioł`);
     expect(part(50)).toEqual([line("50%")]);
     expect(part(99.9)).toEqual([line("99%")]);
     expect(part(1200)).toEqual([line(words("over 999%", "ponad 999%"))]);
@@ -213,8 +213,8 @@ describe.each(LANGUAGES)("a tile speaks in its zone's way (%s)", (language) => {
   });
 
   it.each<[Raw, string, string]>([
-    [{ own_limit: 0.13 }, "0.13 °C below its setpoint", "brakuje jej 0,13 °C"],
-    [{ own_limit: 0.13, unit: "°F" }, "0.13 °F below its setpoint", "brakuje jej 0,13 °F"],
+    [{ own_limit: 0.13 }, "0.13\u00a0°C below its setpoint", "brakuje jej 0,13\u00a0°C"],
+    [{ own_limit: 0.13, unit: "°F" }, "0.13\u00a0°F below its setpoint", "brakuje jej 0,13\u00a0°F"],
     [{ way: "percent", own_limit: 7.5 }, "from a request of 7.5%", "od prośby 7,5%"],
     [{ way: "percent", own_limit: 15 }, "from a request of 15%", "od prośby 15%"],
     [{ way: "percent", own_limit: 100 }, "from a request of 100%", "od prośby 100%"],
@@ -239,9 +239,9 @@ describe.each(LANGUAGES)("a tile speaks in its zone's way (%s)", (language) => {
 
   it("a member of a call that has run: its rest, in its way", () => {
     const rest = (row: Raw, patch: Raw = {}) => ran({ role: "calls", member: "caller", holds: true, ...row }, language, patch).limits.slice(1);
-    expect(rest({ to_end: 0.4 })).toEqual([words("The call goes on until it is 0.4 °C warmer", "Wezwanie trwa, aż ogrzeje się jeszcze o 0,4 °C")]);
+    expect(rest({ to_end: 0.4 })).toEqual([words("The call goes on until it is 0.4\u00a0°C warmer", "Wezwanie trwa, aż ogrzeje się jeszcze o 0,4\u00a0°C")]);
     expect(rest({ to_end: 0.72 }, { unit: "°F" })).toEqual([
-      words("The call goes on until it is 0.72 °F warmer", "Wezwanie trwa, aż ogrzeje się jeszcze o 0,72 °F"),
+      words("The call goes on until it is 0.72\u00a0°F warmer", "Wezwanie trwa, aż ogrzeje się jeszcze o 0,72\u00a0°F"),
     ]);
     expect(rest({ way: "percent", to_end: 7.5 })).toEqual([
       words("The call goes on until its request falls by 7.5%", "Wezwanie trwa, aż jej prośba spadnie jeszcze o 7,5%"),
