@@ -140,14 +140,14 @@ def test_ref_vt_2345_has_one_cold_zone_beside_warm_ones():
     assert house.groups == ()
 
 
-def test_ref_floor_relay_has_the_small_floor_zone_on_a_relay_with_weight_2():
+def test_ref_floor_relay_has_the_small_floor_zone_on_a_relay_with_weight_1():
     house = _house("ref_floor_relay")
     zones = {zone.name: zone for zone in house.zones}
     floor = zones["floor"]
     assert floor.device is Device.SWITCH
     assert floor.algorithm is Algorithm.TPI
     assert floor.cycle_s == 2400.0
-    assert floor.weight == 2.0
+    assert floor.weight == 1.0
     emitter = next(e for e in house.emitters if e.name == floor.emitters[0])
     assert emitter.kind.value == "floor"
     assert emitter.supply_max_c == 35.0  # the mixing limit
