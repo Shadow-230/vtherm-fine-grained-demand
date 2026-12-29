@@ -239,7 +239,7 @@ Their registry entries stay, so the same entities come back.
 
 `ZbdRuntime.async_evaluate` runs every 30 seconds. It also runs soon after a zone's climate changes
 state, after a control cycle of VT's and when a thermostat appears or goes, at most once in 5
-seconds.
+seconds. A change of VT's power threshold starts none: it is read at the next one.
 It does no input or output and never raises.
 
 ```mermaid

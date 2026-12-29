@@ -8,8 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- **After the update choose the way of calling of every zone under "Zones".** Until you do, the
-  boiler is not called, VT's thresholds do not take over, and the house may get cold.
+- **After the update from the second beta choose the way of calling of every zone under "Zones".** Until
+  you do, the boiler is not called, VT's thresholds do not take over, and the house may get cold.
 - **When the boiler starts:** each zone calls in one of two ways, and the boiler starts when the open
   zones of one way are enough. The two are never added. Before: votes, waiting times and a request of
   95 %. The guide, section
@@ -23,18 +23,17 @@ All notable changes to this project are documented here. The format follows
   starts the boiler; a zone by temperature counts as one of middle power. Before, power counted only by a
   separate rule that was off.
 - **For zones by power set the power threshold in VT's central boiler:** its entity "Power activation
-  threshold" (VT starts with 0, off). Before, it was only VT's fall-back; now it also decides while the
-  plugin works. There is no default: take the watts the smallest zone that is to start the boiler by
-  itself should ask for (for example 350 W). Check a threshold you already have. Without one, these
-  zones start the boiler only with watts of their own, and a repair says so. While the plugin does not
-  work, VT decides by this threshold and counts shut valves too: see the guide, section
-  [6](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#6-safety-who-decides-when).
+  threshold" (VT starts with 0, off). Check one you already have: before, it was only VT's fall-back, now
+  it also decides while the plugin works. There is no default: take the watts the smallest zone that is
+  to start the boiler by itself should ask for (for example 350 W). Without a threshold these zones start
+  the boiler only with watts of their own, and a repair says so. A change of it is noticed within 30
+  seconds. While the plugin does not work, VT decides by it and counts shut valves too: see the guide,
+  section [6](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#6-safety-who-decides-when).
 - **When it stops:** once the boiler runs, it heats until the zones in the call have had enough:
   0.1 °C above the setpoint, a regulator that asks for almost nothing, or a valve it has shut. Before:
   a regulator's request ended under 30 %.
-- **VT's "Activation delay" is the valves' time,** and the plugin has no such time of its own. Set it to
-  the time your slowest valve needs to open, about 3 minutes for many. **The advice to set it to 0 no
-  longer holds.** See the guide, section
+- **VT's "Activation delay" is the valves' time.** Set it to the time your slowest valve needs to open,
+  about 3 minutes for many. **The advice to set it to 0 no longer holds.** See the guide, section
   [4.3](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold).
 - **Relays:** give every thermostat on a relay that calls the boiler a cycle of 30 minutes, radiators
   too. With a shorter one a zone may never start the boiler.
@@ -42,15 +41,14 @@ All notable changes to this project are documented here. The format follows
   Change the automations that used the switches, and delete those left "unavailable" by hand. After
   the update every zone may call alone; turn that off again where a switch was off.
 - **New settings, "Home" and "Zones":** of the earlier ones only the boiler pump's entity and the
-  minutes the water still heats stay. Open the options after the update. See the guide, section
+  minutes the water still heats stay. See the guide, section
   [12](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#options-and-risks).
 - **The entities' attributes changed:** the heat call now has "asked_w" and "vt_power_threshold", and
   each zone its way and, by power, its watts. Before: votes, the power rule and waiting times. Change the
   templates and automations that read them.
 - **The dashboard and the cards** show how near each way is to a start, each zone's watts or shortfall,
   and what is left of a running call. Before: votes and power. Refresh the page in the browser after the
-  update.
-- **The chart of the last 24 hours starts again** after the update: the old one counted votes.
+  update. The chart of the last 24 hours starts again: the old one counted votes.
 - **For AI assistants:** four tools that only read the plugin's answer, zones, history and settings,
   also through Home Assistant's MCP server. Before: none. They are off until you expose one of the
   plugin's entities (if you already did, they are on after the update); a zone is named only where
@@ -71,17 +69,22 @@ All notable changes to this project are documented here. The format follows
 
 - Tested automatically on Home Assistant 2026.11.0 and 2026.12.2 with VT 13.1.0, and in a simulator of
   several model houses. The default values have not been measured in a real house.
-- On a test Home Assistant (2026.12.1, VT 13.1.0) every check that was run passed: calling by
-  temperature (in an earlier form of the rule), zones of different power, valves that open part way,
-  the update from the second beta, and the tools for AI assistants. With SmartPI it ran for about two
-  hours without an error; that is too short to say how well it heats.
+- On a test Home Assistant (2026.12.1, VT 13.1.0) every check that was run passed: calling by power
+  (together, alone from given watts, never alone), both ways in one home, a power threshold that is off,
+  out of reach or changed, the limits of the settings, and the panel with its cards. Valves that open
+  part way, the update from the second beta and the tools for AI assistants passed there in an earlier
+  form of the rule. These were short checks, of an hour or two.
+- **Not checked on a Home Assistant yet:**
+  - calling by power over a longer time with SmartPI or Auto TPI: with SmartPI there was one start only;
+  - zones by power without "Device power", and a home's power sensor in kW;
+  - the tools for AI assistants with watts, with a real language model or by voice;
+  - temperatures in °F, and clicking through the settings in a browser;
+  - a thermostat that does not say how much it asks for, and VT refusing the plugin.
 - In the simulator, zones by power were as warm as with VT's own threshold of the same height, or
   warmer, with about as many starts of the boiler, a few more at a high threshold. A high threshold
-  leaves rooms colder: at 350 W the smallest home was too cold, with either rule. See the
+  leaves rooms colder: at 350 W the smallest home was too cold, with either rule. In a home with both
+  ways a room may wait 3 to 25 minutes longer for its own. See the
   [simulator results](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/technical/simulator-results.md#39-by-power-against-vts-power-threshold).
-- Not checked on a Home Assistant yet: calling by power, a long run, a
-  thermostat that does not say how much it asks for, VT refusing the plugin, and the AI tools with a real language model or
-  by voice.
 - If the boiler does not do what you expect, disable the plugin: VT's thresholds take over. Please
   [report it](https://github.com/Shadow-230/vtherm-zone-boiler-demand/issues).
 
