@@ -51,8 +51,8 @@ const HEADS: Record<string, readonly [string, string, Words]> = {
     "warning",
     "warning",
     {
-      en: "Needs heat, but the power threshold or its own power is missing in VT: does not start the boiler by itself",
-      pl: "Potrzebuje ciepła, ale brakuje progu mocy lub jej mocy w VT: sama nie uruchomi kotła",
+      en: "Needs heat, but the power threshold or its own power is missing in VT: its watts do not count",
+      pl: "Potrzebuje ciepła, ale w VT brakuje progu mocy albo jej mocy: jej waty się nie liczą",
     },
   ],
   unsure: [
