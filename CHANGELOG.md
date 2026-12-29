@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-beta.3] - 2026-12-29
+
 ### Changed
 
 - **After the update from the second beta open the plugin's options, choose the way of calling of every
