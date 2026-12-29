@@ -19,9 +19,9 @@ from. The [technical documentation](technical.md#7-testing) describes the simula
   worst zone of each house. **Shortfall** is how many °C a zone is below its setpoint on average. **Starts** are
   the burner's starts in a day, **gas** is in kWh a day.
 - **The earlier beta** means the rule of the plugin's earlier beta, with the default values of that day: there
-  the zones had votes. The present rule, with its two ways of calling, is in 3.8. **VT's threshold** is VT's own
-  power threshold, set to 2.8 % of the power of all zones together; its activation delay is 0 in the series of
-  2026-12-27 and 2 minutes in those of 2026-12-28.
+  the zones had votes. The present rule, with its two ways of calling, is in 3.8 and 3.9. **VT's threshold** is
+  VT's own power threshold, set to 2.8 % of the power of all zones together unless the text says otherwise; its
+  activation delay is 0 in the series of 2026-12-27 and 2 minutes in those of 2026-12-28.
 - **Series** is the name of the raw results, with the date in front. They are not in the repository.
 - **Chance:** each run has a seed, the number from which its random noise is made. With SmartPI, on the average
   of five houses, a new seed alone changes the difference between two rules by 3 to 4 points (mean), 5 to 12
@@ -179,9 +179,11 @@ Too cold by 0.1 °C, mean and coldest; starts; gas. Series: `2026-12-28-above-se
 
 ### 3.8 The two ways of calling
 
-The first series tried the present rule before it was built, the second the finished plugin. Every open
-zone gives a part of 100 %, and each zone calls by temperature (how far it is below its setpoint) or by per
-cent (how much heat its regulator asks for).
+The first series tried the rule before it was built, the second the plugin's own code. Every open zone gives
+points, the boiler starts at 100 together, and each zone calls by temperature (how far it is below its
+setpoint) or by per cent (how much heat its regulator asks for). **By per cent was measured differently here:**
+a zone of middle power had 100 points at a request of 15 %. The plugin no longer has that form; the present one,
+in watts against VT's power threshold, is in 3.9. By temperature is as it is now.
 The [user guide](../user-guide/user-guide.md#41-when-the-plugin-calls-the-boiler) describes the rule. By
 temperature was tried with a limit of 0.1, 0.15 and 0.2 °C, by per cent with a start at 15 % and an end at 5 %,
 and mixed with every second zone by per cent and the others by temperature at 0.1 °C. VT's activation delay was
@@ -209,8 +211,8 @@ Too cold by 0.1 °C, mean and coldest; starts; gas. Series: `2026-12-28-two-ways
   little cooler, above all in frost; by per cent the house behaves much as with VT's threshold. The choice is
   made for each zone.
 
-**The finished plugin.** The same cases again, with the plugin's own code instead of the trial rule, at its
-default values: by temperature 0.1 °C, by per cent 15 %. Series: `2026-12-28-gate`.
+**The plugin's own code.** The same cases again, with the built plugin instead of the trial rule, at the
+default values of that day: by temperature 0.1 °C, by per cent 15 %. Series: `2026-12-28-gate`.
 
 | What calls the boiler | SmartPI, 7 °C | SmartPI, -8 °C | TPI, 7 °C | TPI, 0 °C | TPI, -8 °C |
 |---|---|---|---|---|---|

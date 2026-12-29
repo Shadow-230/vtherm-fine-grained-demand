@@ -19,9 +19,9 @@ symulator opisuje [dokumentacja techniczna](technical.md#7-testowanie).
   najgorsza strefa w każdym domu. **Niedobór** mówi, ile °C średnio brakuje strefie do nastawy. **Starty** to
   starty palnika na dobę, a **gaz** podany jest w kWh na dobę.
 - **Wcześniejsza beta** to reguła wcześniejszej bety wtyczki, z wartościami domyślnymi z danego dnia: strefy
-  miały w niej głosy. Obecną regułę, z dwoma mechanizmami wołania, opisuje 3.8. **Próg VT** to własny próg mocy
-  VT, ustawiony na 2,8 % mocy wszystkich stref razem. Jego opóźnienie aktywacji to 0 w seriach z 27.12.2026 i 2
-  minuty w seriach z 28.12.2026.
+  miały w niej głosy. Obecną regułę, z dwoma mechanizmami wołania, opisują 3.8 i 3.9. **Próg VT** to własny próg
+  mocy VT, ustawiony na 2,8 % mocy wszystkich stref razem, chyba że tekst mówi inaczej. Jego opóźnienie
+  aktywacji to 0 w seriach z 27.12.2026 i 2 minuty w seriach z 28.12.2026.
 - **Seria** to nazwa surowych wyników, z datą na początku. Nie ma ich w repozytorium.
 - **Przypadek:** każdy przebieg ma ziarno, czyli liczbę, z której powstają jego losowe zakłócenia. Ze SmartPI, w
   średniej z pięciu domów, samo nowe ziarno zmienia różnicę między dwiema regułami o 3 do 4 punktów (średnio), 5
@@ -183,9 +183,11 @@ Za zimno o 0,1 °C, średnio i najzimniejsza; starty; gaz. Seria: `2026-12-28-ab
 
 ### 3.8 Dwa mechanizmy wołania
 
-Pierwsza seria sprawdzała obecną regułę, zanim powstała, druga gotową wtyczkę. Każda otwarta strefa daje
-udział w 100 %, a każda strefa woła temperaturą (ile brakuje jej do nastawy) albo procentami (o ile ciepła
-prosi jej regulator). Regułę opisuje
+Pierwsza seria sprawdzała regułę, zanim powstała, druga kod samej wtyczki. Każda otwarta strefa daje punkty,
+kocioł rusza przy 100 razem, a każda strefa woła temperaturą (ile brakuje jej do nastawy) albo procentami (o
+ile ciepła prosi jej regulator). **Procenty liczyły się tu inaczej:** strefa o przeciętnej mocy miała 100
+punktów przy prośbie o 15 %. Tej postaci we wtyczce już nie ma; obecną, w watach wobec progu mocy VT, opisuje
+3.9. Wołanie temperaturą jest takie samo jak teraz. Regułę opisuje
 [przewodnik użytkownika](../user-guide/user-guide.md#41-kiedy-wtyczka-wzywa-kocioł). Wołanie temperaturą
 sprawdzono z progiem 0,1, 0,15 i 0,2 °C, procentami ze startem od 15 % i końcem przy 5 %, a mieszane z co drugą
 strefą wołającą procentami i resztą temperaturą przy 0,1 °C. Opóźnienie załączenia VT
@@ -213,8 +215,8 @@ Za zimno o 0,1 °C, średnio i najzimniejsza; starty; gaz. Seria: `2026-12-28-tw
   chłodniejsze, głównie w mróz; przy wołaniu procentami dom zachowuje się podobnie jak z progiem VT. Wybór robi
   się dla każdej strefy.
 
-**Gotowa wtyczka.** Te same przypadki jeszcze raz, z kodem samej wtyczki zamiast próbnej reguły, z jej
-wartościami domyślnymi: temperaturą 0,1 °C, procentami 15 %. Seria: `2026-12-28-gate`.
+**Kod samej wtyczki.** Te same przypadki jeszcze raz, z gotową wtyczką zamiast próbnej reguły, z
+wartościami domyślnymi z tamtego dnia: temperaturą 0,1 °C, procentami 15 %. Seria: `2026-12-28-gate`.
 
 | Co wzywa kocioł | SmartPI, 7 °C | SmartPI, -8 °C | TPI, 7 °C | TPI, 0 °C | TPI, -8 °C |
 |---|---|---|---|---|---|
