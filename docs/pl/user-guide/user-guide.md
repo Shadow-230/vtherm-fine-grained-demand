@@ -794,8 +794,8 @@ strefa jest znów liczona. Atrybuty mówią, dlaczego:
 - „Mechanizm”: „według temperatury”, „według mocy” albo „Nie wybrano”.
 - „Udział w wezwaniu kotła”: na przykład „Woła kocioł, aż będzie miała dość”, „Liczy się razem z
   innymi strefami”, „Potrzebuje ciepła, ale jej zawór jest zamknięty”, „Jej zawór jest otwarty, ale
-  nie na jej prośbę: nie liczy się”, „Dość ciepło, nie woła”. „Potrzebuje ciepła, ale brakuje progu mocy
-  lub jej mocy w VT: sama nie uruchomi kotła” dotyczy strefy według mocy.
+  nie na jej prośbę: nie liczy się”, „Dość ciepło, nie woła”. „Potrzebuje ciepła, ale w VT brakuje progu
+  mocy albo jej mocy: jej waty się nie liczą” dotyczy strefy według mocy.
 - Według temperatury: „Własny próg (poniżej nastawy)” (od czego woła sama) i „Ile zostało do końca”.
 - Według mocy: „O ile mocy prosi (W)”, „Moc strefy (W)”, „Sama od (W)” (puste, gdy nigdy sama nie woła)
   i „Ile zostało do końca (W)”.

@@ -775,7 +775,7 @@ why:
 - "In the boiler call": for example "Calls the boiler until it has had enough", "Counts together with
   the other zones", "Needs heat, but its valve is closed", "Its valve is open, but not at its
   request: does not count", "Warm enough, does not call". "Needs heat, but the power threshold or its own
-  power is missing in VT: does not start the boiler by itself" is said of a zone by power.
+  power is missing in VT: its watts do not count" is said of a zone by power.
 - By temperature: "Own limit (below the setpoint)" (from where it calls alone) and "Left until it has
   had enough".
 - By power: "Power it asks for (W)", "The zone's power (W)", "Alone from (W)" (empty where it never
