@@ -131,12 +131,9 @@ _OOR = OptionError.OUT_OF_RANGE.value
 
 ERROR_CASES: list[tuple[str, dict[str, Any], dict[str, str]]] = [
     ("nan-limit", {"limit_k": math.nan}, {"temperature": _OOR}),
-    ("nan-end-pct", {"end_pct": math.nan}, {"percent": _OOR}),
     ("limit-over", {"limit_k": 2.05}, {"temperature": _OOR}),
     ("end-over", {"end_k": 0.55}, {"temperature": _OOR}),
-    ("end-pct-under", {"end_pct": -1}, {"percent": _OOR}),
-    ("end-pct-over", {"end_pct": 51}, {"percent": _OOR}),
-    ("lasts-over", {"lasts_min": 61}, {"common": _OOR}),
+    ("lasts-over", {"lasts_min": 61}, {"temperature": _OOR}),
     ("nan-heat-minutes", {"overrun_min": math.nan}, {"common": _OOR}),
     ("pump-chosen-none-picked", {"overrun_by": "entity"}, {"common": "wrong_entity"}),
 ]

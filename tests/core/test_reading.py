@@ -1074,7 +1074,7 @@ def test_a_stale_zone_has_no_say_however_long_its_delay(
         assert decision.outcome is Outcome.IDLE
         assert decision.reason is HouseReason.ALL_SILENT
         assert decision.zones["z0"].role is Role.UNSURE
-        assert decision.fill == 0.0
+        assert math.fsum(share.part for share in decision.zones.values()) == 0.0
 
 
 @pytest.mark.parametrize("way", Way)

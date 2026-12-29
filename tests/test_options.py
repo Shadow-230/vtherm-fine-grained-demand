@@ -12,7 +12,6 @@ from typing import Any
 import pytest
 
 from custom_components.vtherm_zone_boiler_demand.core.params import (
-    OWN_PCT_SUGGESTED,
     OWN_RANGE,
     HeatParams,
     HouseParams,
@@ -22,17 +21,20 @@ from custom_components.vtherm_zone_boiler_demand.core.params import (
     field_range,
 )
 from custom_components.vtherm_zone_boiler_demand.options import (
-    ALONE_BY,
+    ALONE_FROM,
     CELSIUS,
     FAHRENHEIT,
     FIELDS,
-    LIMIT_AUTO,
-    LIMIT_VALUE,
+    HELPS,
+    START_BY,
+    TOGETHER,
     ZONE_FIELDS,
     Degrees,
+    OptionError,
     OptionField,
     Section,
     Step,
+    Unit,
     apply_form,
     apply_zone,
     clean_options,
@@ -53,7 +55,6 @@ PUMP = "switch.pump"
 HOME_DEFAULTS_SHOWN = {
     "limit_k": HOUSE.limit_k,
     "end_k": HOUSE.end_k,
-    "end_pct": round(HOUSE.end_pct * 100, 6),
     "lasts_min": round(HOUSE.lasts_s / 60, 6),
     "overrun_by": "minutes",
     "overrun_min": round(HEAT.overrun_s / 60, 6),
@@ -63,7 +64,6 @@ HOME_DEFAULTS_SHOWN = {
 RANGES: dict[str, tuple[float, float]] = {
     "limit_k": (0, 2),
     "end_k": (0, 0.5),
-    "end_pct": (0, 50),
     "lasts_min": (0, 60),
     "overrun_min": (0, 60),
 }
@@ -71,7 +71,6 @@ RANGES: dict[str, tuple[float, float]] = {
 STORED: dict[str, tuple[str, str, float]] = {
     "limit_k": ("house", "limit_k", 1.0),
     "end_k": ("house", "end_k", 1.0),
-    "end_pct": ("house", "end_pct", 0.01),
     "lasts_min": ("house", "lasts_s", 60.0),
     "overrun_min": ("heat", "overrun_s", 60.0),
 }
@@ -97,7 +96,6 @@ def test_the_two_pages_hold_the_plans_fields() -> None:
     assert {item.key for item in FIELDS} == {
         "limit_k",
         "end_k",
-        "end_pct",
         "lasts_min",
         "overrun_by",
         "overrun_min",
@@ -108,24 +106,30 @@ def test_the_two_pages_hold_the_plans_fields() -> None:
         "may_call",
         "limit_by",
         "own_k",
-        "alone_by",
-        "own_pct",
+        "start_by",
+        "own_w",
         "keep",
     }
 
 
-def test_by_per_cent_the_home_sets_only_the_end() -> None:
-    """The measure is VT's own power threshold: no second one stands beside it."""
-    assert [item.key for item in FIELDS if item.section is Section.PERCENT] == ["end_pct"]
+def test_by_power_the_home_sets_nothing() -> None:
+    """The measure is VT's own power threshold: no setting of the plugin's stands beside it."""
+    assert [item.key for item in FIELDS if item.section is Section.PERCENT] == []
+    assert by_key("lasts_min").section is Section.TEMPERATURE
 
 
-def test_when_a_zone_calls_alone_is_a_choice_of_two() -> None:
-    assert ALONE_BY == "alone_by"
-    assert by_key(ALONE_BY).choices == (LIMIT_AUTO, LIMIT_VALUE) == ("auto", "value")
+def test_when_a_zone_by_power_starts_the_boiler_is_one_choice_of_three() -> None:
+    assert START_BY == "start_by"
+    assert (TOGETHER, ALONE_FROM, HELPS) == ("together", "alone_from", "helps")
+    assert by_key(START_BY).choices == (TOGETHER, ALONE_FROM, HELPS)
+    assert Unit.WATTS == "W"
+    assert by_key("own_w").unit is Unit.WATTS
+    assert not hasattr(Unit, "PERCENT")
+    assert not hasattr(OptionError, "END_TOO_HIGH")
 
 
-AUTO = {"limit_by": "auto", "alone_by": "auto"}
-WRITTEN = {"limit_by": "value", "alone_by": "value"}
+AUTO = {"limit_by": "auto"}
+WRITTEN = {"limit_by": "value"}
 
 
 def test_empty_options_show_the_cores_defaults() -> None:
@@ -137,8 +141,8 @@ def test_empty_options_show_the_cores_defaults() -> None:
 @pytest.mark.parametrize(
     ("chosen", "shown"),
     [
-        ({"way": None, "may_call": True, **AUTO}, {"way", "may_call"}),
-        ({"way": None, "may_call": True, **WRITTEN}, {"way", "may_call"}),
+        ({"way": None, "may_call": True, **AUTO}, {"way"}),
+        ({"way": None, "may_call": True, **WRITTEN}, {"way"}),
         ({"way": "temperature", "may_call": True, **AUTO}, {"way", "may_call", "limit_by"}),
         (
             {"way": "temperature", "may_call": True, **WRITTEN},
@@ -148,14 +152,19 @@ def test_empty_options_show_the_cores_defaults() -> None:
             {"way": "temperature", "may_call": False, **WRITTEN},
             {"way", "may_call", "limit_by", "own_k", "keep"},
         ),
-        ({"way": "percent", "may_call": True, **AUTO}, {"way", "may_call", "alone_by"}),
+        ({"way": "percent", "start_by": None}, {"way", "start_by"}),
+        ({"way": "percent", "start_by": "together"}, {"way", "start_by"}),
+        ({"way": "percent", "start_by": "alone_from"}, {"way", "start_by", "own_w"}),
+        ({"way": "percent", "start_by": "helps"}, {"way", "start_by", "keep"}),
+        # nothing of the other way's choices shows
         (
-            {"way": "percent", "may_call": True, **WRITTEN},
-            {"way", "may_call", "alone_by", "own_pct"},
+            {"way": "percent", "may_call": False, **WRITTEN, "start_by": "together"},
+            {"way", "start_by"},
         ),
-        # it may not call alone: there is nothing to say of when it does
-        ({"way": "percent", "may_call": False, **AUTO}, {"way", "may_call", "keep"}),
-        ({"way": "percent", "may_call": False, **WRITTEN}, {"way", "may_call", "keep"}),
+        (
+            {"way": "temperature", "may_call": True, **AUTO, "start_by": "alone_from"},
+            {"way", "may_call", "limit_by"},
+        ),
     ],
 )
 def test_only_what_belongs_to_the_choices_is_shown(chosen: dict[str, Any], shown: set[str]) -> None:
@@ -172,10 +181,10 @@ def test_only_one_of_the_minutes_and_the_pump_is_shown(chosen: str, key: str) ->
 # --- conversions, ranges, no drift ----------------------------------------------------------------
 
 
-def test_a_per_cent_is_stored_as_a_fraction_and_a_default_not_at_all() -> None:
-    stored = home({}, end_pct=20)
-    assert stored == {"house": {"end_pct": pytest.approx(0.2)}}
-    assert home(stored, end_pct=round(HOUSE.end_pct * 100, 6)) == {}
+def test_the_minutes_a_shortage_must_last_are_stored_in_seconds_and_a_default_not_at_all() -> None:
+    stored = home({}, lasts_min=5)
+    assert stored == {"house": {"lasts_s": pytest.approx(300.0)}}
+    assert home(stored, lasts_min=round(HOUSE.lasts_s / 60, 6)) == {}
 
 
 def test_a_difference_in_fahrenheit_has_no_offset() -> None:
@@ -219,11 +228,11 @@ def test_the_ranges_are_the_cores(key: str) -> None:
 
 @pytest.mark.parametrize("bad", ["1", math.nan, math.inf, True, None, [], 15, 10**400], ids=repr)
 def test_a_wrong_value_of_a_known_name_is_named_and_back_at_its_default(bad: Any) -> None:
-    raw = {"house": {"end_pct": bad, "limit_k": 0.3}}
+    raw = {"house": {"end_k": bad, "limit_k": 0.3}}
     cleaned, problems = clean_options(raw)
-    assert problems == ("house.end_pct",)
+    assert problems == ("house.end_k",)
     assert cleaned == {"house": {"limit_k": 0.3}}
-    assert settings_from_options(raw)[0].house.end_pct == HOUSE.end_pct
+    assert settings_from_options(raw)[0].house.end_k == HOUSE.end_k
 
 
 @pytest.mark.parametrize("raw", [{"zones": []}, {"zones": "text"}, {"zones": 5}])
@@ -234,10 +243,10 @@ def test_zones_that_are_no_mapping_are_named(raw: dict[str, Any]) -> None:
 
 
 def test_a_record_that_is_no_mapping_is_named_and_the_others_hold() -> None:
-    raw = {"zones": {"a": "text", "b": {"way": "percent"}}}
+    raw = {"zones": {"a": "text", "b": {"way": "temperature"}}}
     cleaned, problems = clean_options(raw)
     assert problems == ("zones.a",)
-    assert cleaned == {"zones": {"b": {"way": "percent"}}}
+    assert cleaned == {"zones": {"b": {"way": "temperature"}}}
 
 
 @pytest.mark.parametrize(
@@ -264,10 +273,54 @@ def test_a_wrong_name_in_a_record_is_named_and_the_rest_of_it_holds(name: str, b
         assert kept.get("may_call") is False
 
 
+@pytest.mark.parametrize(
+    ("name", "bad"),
+    [
+        ("start_by", "sometimes"),
+        ("start_by", None),
+        ("start_by", 1),
+        ("start_by", True),
+        ("own_w", "200"),
+        ("own_w", math.nan),
+        ("own_w", math.inf),
+        ("own_w", True),
+        ("own_w", 0),
+        ("own_w", -200),
+        ("own_w", 0.5),
+        ("own_w", 2e7),
+        ("own_w", 10**400),
+    ],
+    ids=repr,
+)
+def test_a_wrong_name_in_a_record_by_power_is_named_and_the_way_holds(name: str, bad: Any) -> None:
+    record = {"way": "percent", "start_by": "alone_from", "own_w": 200.0, name: bad}
+    cleaned, problems = clean_options({"zones": {"a": record}})
+    assert f"zones.a.{name}" in problems
+    kept = cleaned["zones"]["a"]
+    assert kept["way"] == "percent"
+    assert kept.get(name) != bad
+    settings = zone_settings({"zones": {"a": record}}, "a")
+    assert (settings.way, settings.may_call) == (Way.PERCENT, True)
+    if name == "own_w":
+        assert settings.own is None
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"way": "percent", "start_by": "together"},
+        {"way": "percent", "start_by": "alone_from", "own_w": 200.0},
+        {"way": "percent", "start_by": "helps", "keep": "never"},
+    ],
+)
+def test_a_record_by_power_is_canonical_as_it_stands(record: dict[str, Any]) -> None:
+    assert clean_options({"zones": {"a": record}}) == ({"zones": {"a": record}}, ())
+
+
 def test_an_unknown_stored_name_is_ignored_without_a_word() -> None:
     raw = {
-        "house": {"call_on": 2, "limit_k": 0.3},
-        "zones": {"a": {"way": "percent", "weight": 0}},
+        "house": {"call_on": 2, "limit_k": 0.3, "end_pct": 0.2},
+        "zones": {"a": {"way": "percent", "start_by": "together", "weight": 0, "own_pct": 0.3}},
         "zone": {"wait_on_k": 0.4},
         "level": "advanced",
         "alone": ["a"],
@@ -277,21 +330,24 @@ def test_an_unknown_stored_name_is_ignored_without_a_word() -> None:
     cleaned, problems = clean_options(raw)
     assert problems == ()
     assert cleaned["house"] == {"limit_k": 0.3}
-    assert cleaned["zones"] == {"a": {"way": "percent"}}
+    assert cleaned["zones"] == {"a": {"way": "percent", "start_by": "together"}}
     for key in ("zone", "level", "alone", "joining", "later"):
         assert cleaned[key] == raw[key], key  # not ours: stays as stored, unread
 
 
 @pytest.mark.parametrize("stored", [0.15, 0.4, 0, 15, "0.2", None, math.nan, []], ids=repr)
-def test_the_homes_limit_by_per_cent_of_an_older_version_goes_without_a_word(stored: Any) -> None:
-    """Right or wrong: the measure is VT's threshold now. The rest of the home's settings holds, and
-    nobody is told of a change of the settings that is none."""
-    cleaned, problems = clean_options({"house": {"limit_pct": stored, "end_pct": 0.1}})
-    assert (cleaned, problems) == ({"house": {"end_pct": 0.1}}, ())
-    assert clean_options({"house": {"limit_pct": stored}}) == ({}, ())
-    settings, problems = settings_from_options({"house": {"limit_pct": stored}})
+@pytest.mark.parametrize("name", ["limit_pct", "end_pct"])
+def test_a_per_cent_of_the_home_of_an_older_version_goes_without_a_word(
+    name: str, stored: Any
+) -> None:
+    """Right or wrong. The rest of the home's settings holds, and nobody is told of a change of the
+    settings that is none."""
+    cleaned, problems = clean_options({"house": {name: stored, "end_k": 0.05}})
+    assert (cleaned, problems) == ({"house": {"end_k": 0.05}}, ())
+    assert clean_options({"house": {name: stored}}) == ({}, ())
+    settings, problems = settings_from_options({"house": {name: stored}})
     assert (settings.house, problems) == (HOUSE, ())
-    assert revision({"house": {"limit_pct": stored}}) == revision({})
+    assert revision({"house": {name: stored}}) == revision({})
 
 
 @pytest.mark.parametrize("raw", [None, "text", 5, []])
@@ -302,26 +358,19 @@ def test_options_that_are_no_mapping_read_as_the_defaults(raw: object) -> None:
 
 
 def test_the_value_of_the_other_way_is_dropped_without_a_word() -> None:
-    raw = {"zones": {"a": {"way": "temperature", "own_pct": 0.3, "keep": "never"}}}
+    raw = {"zones": {"a": {"way": "temperature", "own_w": 300, "start_by": "helps"}}}
     cleaned, problems = clean_options(raw)
     assert problems == ()
     assert cleaned == {"zones": {"a": {"way": "temperature"}}}
 
 
-def test_a_per_cent_stored_for_a_zone_that_may_not_call_alone_is_dropped_without_a_word() -> None:
-    """Its field is not on the page. By temperature the limit stays: there it still says when the
-    zone is cold."""
-    barred = {"may_call": False, "keep": "never"}
-    raw = {
-        "zones": {
-            "a": {"way": "percent", "own_pct": 0.3, **barred},
-            "b": {"way": "percent", "own_pct": 0.3},
-            "c": {"way": "temperature", "own_k": 0.3, **barred},
-        }
-    }
+@pytest.mark.parametrize("start_by", ["together", "helps"])
+def test_watts_stored_beside_a_choice_that_has_no_field_for_them_do_not_act(start_by: str) -> None:
+    raw = {"zones": {"a": {"way": "percent", "start_by": start_by, "own_w": 300.0}}}
     cleaned, problems = clean_options(raw)
     assert problems == ()
-    assert cleaned == {"zones": {**raw["zones"], "a": {"way": "percent", **barred}}}
+    assert "own_w" not in cleaned["zones"]["a"]
+    assert zone_settings(raw, "a").own is None
 
 
 def test_minutes_beside_a_pump_are_dropped_without_a_word() -> None:
@@ -338,7 +387,7 @@ def test_minutes_beside_a_pump_are_dropped_without_a_word() -> None:
     [
         {},
         {"zones": {}},
-        {"zones": {"b": {"way": "percent"}}},
+        {"zones": {"b": {"way": "percent", "start_by": "together"}}},
         {"zones": {"a": {}}},
         {"zones": {"a": {"way": "both"}}},
         {"zones": {"a": "text"}},
@@ -358,20 +407,33 @@ def test_a_zone_nobody_has_chosen_a_way_for_has_none(options: Any) -> None:
     [
         ({"way": "temperature"}, ZoneSettings(way=Way.TEMPERATURE)),
         ({"way": "temperature", "own_k": 0.3}, ZoneSettings(way=Way.TEMPERATURE, own=0.3)),
-        ({"way": "percent", "own_pct": 0.4}, ZoneSettings(way=Way.PERCENT, own=0.4)),
-        (
-            {"way": "percent", "may_call": False, "keep": "never"},
-            ZoneSettings(way=Way.PERCENT, may_call=False, keep=Keep.NEVER),
-        ),
-        (
-            {"way": "percent", "may_call": False, "own_pct": 0.4},
-            ZoneSettings(way=Way.PERCENT, may_call=False),
-        ),
         (
             {"way": "temperature", "may_call": False, "own_k": 0.3},
             ZoneSettings(way=Way.TEMPERATURE, may_call=False, own=0.3),
         ),
-        ({"way": "temperature", "own_pct": 0.4}, ZoneSettings(way=Way.TEMPERATURE)),
+        ({"way": "temperature", "own_w": 400}, ZoneSettings(way=Way.TEMPERATURE)),
+        ({"way": "percent", "start_by": "together"}, ZoneSettings(way=Way.PERCENT)),
+        (
+            {"way": "percent", "start_by": "alone_from", "own_w": 400},
+            ZoneSettings(way=Way.PERCENT, own=400.0),
+        ),
+        (
+            {"way": "percent", "start_by": "helps", "keep": "never"},
+            ZoneSettings(way=Way.PERCENT, may_call=False, keep=Keep.NEVER),
+        ),
+        ({"way": "percent", "start_by": "helps"}, ZoneSettings(way=Way.PERCENT, may_call=False)),
+        # the choice says whether it may call alone, whatever else is stored
+        (
+            {"way": "percent", "start_by": "together", "may_call": False},
+            ZoneSettings(way=Way.PERCENT),
+        ),
+        # stored by an earlier version, without the choice
+        ({"way": "percent"}, ZoneSettings(way=Way.PERCENT)),
+        ({"way": "percent", "own_pct": 0.4}, ZoneSettings(way=Way.PERCENT)),
+        (
+            {"way": "percent", "may_call": False, "keep": "never", "own_pct": 0.4},
+            ZoneSettings(way=Way.PERCENT, may_call=False, keep=Keep.NEVER),
+        ),
     ],
 )
 def test_the_zones_record_is_read_by_its_way(
@@ -385,159 +447,235 @@ def test_the_zones_record_is_read_by_its_way(
 
 @pytest.mark.parametrize("way", [w.value for w in Way])
 def test_a_chosen_way_is_always_stored(way: str) -> None:
-    assert zone({}, way=way, may_call=True, **AUTO) == {"zones": {"a": {"way": way}}}
+    answers: dict[str, Any] = {"way": way, "may_call": True, **AUTO}
+    expected = {"way": way}
+    if way == "percent":
+        answers = {"way": way, "start_by": "together"}
+        expected["start_by"] = "together"
+    assert zone({}, **answers) == {"zones": {"a": expected}}
 
 
 def test_saving_one_zone_leaves_every_other_record() -> None:
     gone = {"way": "temperature", "own_k": 0.5}
     wrong = {"way": "both", "own_k": "x"}
-    options = {"zones": {"gone": gone, "wrong": wrong, "a": {"way": "percent"}}}
+    odd = {"way": "percent", "start_by": "alone_from", "own_w": 5.0}
+    options = {"zones": {"gone": gone, "wrong": wrong, "odd": odd, "a": {"way": "percent"}}}
     before = copy.deepcopy(options)
     result = zone(options, way="temperature", may_call=False, limit_by="auto", keep="never")
     assert options == before
     assert result["zones"]["gone"] is options["zones"]["gone"]
     assert result["zones"]["wrong"] is options["zones"]["wrong"]
+    assert result["zones"]["odd"] is options["zones"]["odd"]
     assert result["zones"]["a"] == {"way": "temperature", "may_call": False, "keep": "never"}
 
 
 def test_only_the_shown_is_stored() -> None:
-    both = {**WRITTEN, "own_k": 0.3, "own_pct": 40}
-    value = zone({}, way="temperature", may_call=True, **both)
+    both: dict[str, Any] = {**WRITTEN, "own_k": 0.3, "own_w": 400, "keep": "never"}
+    value = zone({}, way="temperature", may_call=True, start_by="alone_from", **both)
     assert value == {"zones": {"a": {"way": "temperature", "own_k": pytest.approx(0.3)}}}
-    other = zone(value, way="percent", may_call=True, **both)
-    assert other == {"zones": {"a": {"way": "percent", "own_pct": pytest.approx(0.4)}}}
-    off = zone(other, way="percent", may_call=False, keep="never", **both)
-    assert off == {"zones": {"a": {"way": "percent", "may_call": False, "keep": "never"}}}
-    on = zone(off, way="percent", may_call=True, keep="never", **AUTO)
-    assert on == {"zones": {"a": {"way": "percent"}}}
+    other = zone(value, way="percent", may_call=True, start_by="alone_from", **both)
+    assert other == {"zones": {"a": {"way": "percent", "start_by": "alone_from", "own_w": 400}}}
+    off = zone(other, way="percent", start_by="helps", **both)
+    assert off == {"zones": {"a": {"way": "percent", "start_by": "helps", "keep": "never"}}}
+    on = zone(off, way="percent", start_by="together", **both)
+    assert on == {"zones": {"a": {"way": "percent", "start_by": "together"}}}
 
 
 def test_the_choice_of_one_way_says_nothing_of_the_others_limit() -> None:
-    by_temperature = zone({}, way="temperature", limit_by="auto", alone_by="value", own_k=0.3)
+    by_temperature = zone({}, way="temperature", limit_by="auto", start_by="helps", own_k=0.3)
     assert by_temperature == {"zones": {"a": {"way": "temperature"}}}
-    by_per_cent = zone({}, way="percent", limit_by="value", alone_by="auto", own_pct=40)
-    assert by_per_cent == {"zones": {"a": {"way": "percent"}}}
+    by_power = zone({}, way="percent", limit_by="value", start_by="together", own_w=400)
+    assert by_power == {"zones": {"a": {"way": "percent", "start_by": "together"}}}
 
 
 def test_a_value_chosen_is_kept_though_it_equals_the_one_shown_first() -> None:
     result = zone({}, way="temperature", limit_by="value", own_k=HOUSE.limit_k)
     assert result["zones"]["a"]["own_k"] == pytest.approx(HOUSE.limit_k)
-    result = zone({}, way="percent", alone_by="value", own_pct=OWN_PCT_SUGGESTED * 100)
-    assert result["zones"]["a"]["own_pct"] == pytest.approx(OWN_PCT_SUGGESTED)
+    result = zone({}, way="percent", start_by="alone_from", own_w=300)
+    assert result["zones"]["a"]["own_w"] == pytest.approx(300)
 
 
-@pytest.mark.parametrize(
-    ("way", "own"), [("temperature", {"own_k": 1.5}), ("percent", {"own_pct": 40})]
-)
-def test_the_hidden_own_limit_never_acts(way: str, own: dict[str, float]) -> None:
-    options = zone({}, way=way, **WRITTEN, **own)
+def test_the_hidden_own_limit_never_acts() -> None:
+    options = zone({}, way="temperature", may_call=True, **WRITTEN, own_k=1.5)
     assert zone_settings(options, "a").own is not None
-    result = zone(options, way=way, **AUTO, **own)
+    result = zone(options, way="temperature", may_call=True, **AUTO, own_k=1.5)
     assert zone_settings(result, "a").own is None
+    options = zone({}, way="percent", start_by="alone_from", own_w=400)
+    assert zone_settings(options, "a").own == pytest.approx(400)
+    for choice in ("together", "helps"):
+        result = zone(options, way="percent", start_by=choice, own_w=400)
+        assert zone_settings(result, "a").own is None
 
 
-@pytest.mark.parametrize(
-    ("way", "key", "shown", "own"),
-    [
-        *[(Way.TEMPERATURE, "own_k", own, own) for own in OWN_RANGE[Way.TEMPERATURE]],
-        *[(Way.PERCENT, "own_pct", own * 100, own) for own in OWN_RANGE[Way.PERCENT]],
-    ],
-)
-def test_both_ends_of_a_zones_own_limit_are_taken(
-    way: Way, key: str, shown: float, own: float
-) -> None:
-    result = zone({}, way=way.value, **WRITTEN, **{key: shown})
+@pytest.mark.parametrize("own", OWN_RANGE[Way.TEMPERATURE])
+def test_both_ends_of_a_zones_own_limit_by_temperature_are_taken(own: float) -> None:
+    result = zone({}, way="temperature", may_call=True, **WRITTEN, own_k=own)
     assert zone_settings(result, "a").own == pytest.approx(own)
     assert clean_options(result)[1] == ()
 
 
-@pytest.mark.parametrize(
-    ("alone_from", "shown"),
-    [
-        (0.35, 35.0),
-        (0.351, 36.0),  # up to the next whole one, never under the figure in force
-        (0.07, 7.0),
-        (1.0, 100.0),
-        # it never calls by itself, or nobody knows from what on: an example to begin with
-        (350.0 / 300.0, OWN_PCT_SUGGESTED * 100),
-        (35.0, OWN_PCT_SUGGESTED * 100),
-        (None, OWN_PCT_SUGGESTED * 100),
-    ],
-)
-def test_the_per_cent_a_zones_page_shows_first(alone_from: float | None, shown: float) -> None:
-    own_limits = {Way.TEMPERATURE: 0.1, Way.PERCENT: alone_from}
-    values = zone_values({"zones": {"a": {"way": "percent"}}}, "a", own_limits)
-    assert (values["alone_by"], values["own_pct"]) == ("auto", pytest.approx(shown))
-    stored = zone_values({"zones": {"a": {"way": "percent", "own_pct": 0.4}}}, "a", own_limits)
-    assert (stored["alone_by"], stored["own_pct"]) == ("value", pytest.approx(40.0))
-    assert stored["own_k"] == values["own_k"] == pytest.approx(0.1)
+@pytest.mark.parametrize("own", OWN_RANGE[Way.PERCENT])
+def test_both_ends_of_a_zones_own_watts_are_taken(own: float) -> None:
+    result = zone({}, way="percent", start_by="alone_from", own_w=own)
+    assert zone_settings(result, "a").own == pytest.approx(own)
+    assert clean_options(result)[1] == ()
 
 
-# --- the end and the per cents written in ---------------------------------------------------------
-
-HOUSE_OF_ZONES = {
-    "zones": {
-        "a": {"way": "percent", "own_pct": 0.1},
-        "b": {"way": "percent", "own_pct": 0.3},
-        "auto": {"way": "percent"},
-        "barred": {"way": "percent", "may_call": False, "own_pct": 0.02},
-        "warmth": {"way": "temperature", "own_k": 0.05},
-        "gone": {"way": "percent", "own_pct": 0.02},
-    }
-}
-COUNTED = ("a", "b", "auto", "barred", "warmth")
+def test_nothing_is_chosen_beforehand_by_power() -> None:
+    values = zone_values({}, "a", {Way.TEMPERATURE: 0.1})
+    assert (values["way"], values["start_by"]) == (None, None)
 
 
 @pytest.mark.parametrize(
-    ("counted", "end", "named"),
+    ("power_w", "threshold_w", "shown"),
     [
-        (COUNTED, 9, None),
-        (COUNTED, 10, {"high": 9.0, "own": 10.0, "zone": "a"}),
-        (COUNTED, 50, {"high": 9.0, "own": 10.0, "zone": "a"}),
-        (("b", "auto"), 29, None),
-        (("b", "auto"), 30, {"high": 29.0, "own": 30.0, "zone": "b"}),
-        (("auto", "barred", "warmth"), 50, None),  # nothing written in: the rule keeps them apart
-        ((), 50, None),
+        (1000.0, None, 300),
+        (1000.0, 0.0, 300),
+        (1000.0, 350.0, 300),
+        (2000.0, 1500.0, 600),
+        (1234.0, None, 370),
+        (100.0, None, 30),
+        (1000.0, 3000.0, 300),
     ],
 )
-def test_the_end_has_to_be_under_every_per_cent_written_in(
-    counted: tuple[str, ...], end: float, named: dict[str, Any] | None
+def test_the_watts_a_zones_page_shows_first(
+    power_w: float, threshold_w: float | None, shown: float
 ) -> None:
-    """For a zone VT counts, that calls by per cent and may call alone; the error names the zone."""
-    answers = {"end_pct": end}
-    errors = form_errors(HOUSE_OF_ZONES, Step.HOME, answers, counted=counted)
-    assert errors == ({} if named is None else {"end_pct": "end_too_high"})
-    if named is not None:
-        applied = home(HOUSE_OF_ZONES, **answers)
-        found = error_values(applied, Step.HOME, "end_pct", "end_too_high", counted=counted)
-        assert found == named
+    """30 % of the zone's power, rounded to 10 W."""
+    options = {"zones": {"a": {"way": "percent", "start_by": "together"}}}
+    values = zone_values(options, "a", {}, power_w=power_w, threshold_w=threshold_w)
+    assert values["own_w"] == pytest.approx(shown)
+
+
+@pytest.mark.parametrize(("power_w", "threshold_w"), [(1000.0, 300.0), (1000.0, 250.0)])
+def test_the_watts_shown_first_are_never_at_or_over_the_threshold(
+    power_w: float, threshold_w: float
+) -> None:
+    values = zone_values({}, "a", {}, power_w=power_w, threshold_w=threshold_w)
+    assert 0.07 * power_w <= values["own_w"] < threshold_w
 
 
 @pytest.mark.parametrize(
-    ("answers", "errors"),
-    [
-        ({"alone_by": "value", "own_pct": 6}, {}),
-        ({"alone_by": "value", "own_pct": 100}, {}),
-        ({"alone_by": "value", "own_pct": 5}, {"own_pct": "own_too_low"}),
-        ({"alone_by": "value", "own_pct": 1}, {"own_pct": "own_too_low"}),
-        ({"alone_by": "value", "own_pct": 0}, {"own_pct": "out_of_range"}),
-        ({"alone_by": "value", "own_pct": 101}, {"own_pct": "out_of_range"}),
-        ({"alone_by": "value", "own_pct": math.nan}, {"own_pct": "out_of_range"}),
-        ({"alone_by": "value", "own_pct": "30"}, {"own_pct": "out_of_range"}),
-        ({"alone_by": "maybe", "own_pct": 30}, {"alone_by": "out_of_range"}),
-        ({"alone_by": "auto", "own_pct": 1}, {}),  # hidden
-        ({"alone_by": "value", "own_pct": 1, "may_call": False}, {}),  # hidden
-    ],
-    ids=repr,
+    "power_w", [None, 0, 1.0, -1000.0, math.nan, math.inf, "1000", True], ids=repr
 )
-def test_the_per_cent_on_a_zones_page_is_checked_where_it_is_shown(
-    answers: dict[str, Any], errors: dict[str, str]
+def test_without_a_power_no_watts_are_shown(power_w: object) -> None:
+    values = zone_values({}, "a", {}, power_w=power_w, threshold_w=350.0)
+    assert values["own_w"] is None
+
+
+def test_the_watts_stored_are_shown_as_stored() -> None:
+    options = {"zones": {"a": {"way": "percent", "start_by": "alone_from", "own_w": 450.0}}}
+    values = zone_values(options, "a", {}, power_w=1000.0, threshold_w=1500.0)
+    assert (values["start_by"], values["own_w"]) == ("alone_from", pytest.approx(450.0))
+
+
+# --- the choice and the watts written in ----------------------------------------------------------
+
+
+def errors_of(
+    answers: dict[str, Any],
+    power_w: object = 1000.0,
+    threshold_w: object = None,
+    options: dict[str, Any] | None = None,
+    uid: str = "a",
+) -> dict[str, str]:
+    given = {"way": "percent", **answers}
+    return form_errors(
+        options or {}, Step.ZONE, given, unique_id=uid, power_w=power_w, threshold_w=threshold_w
+    )
+
+
+@pytest.mark.parametrize("answers", [{}, {"start_by": None}], ids=["absent", "none"])
+def test_the_choice_by_power_has_to_be_made(answers: dict[str, Any]) -> None:
+    assert set(errors_of(answers)) == {"start_by"}
+
+
+@pytest.mark.parametrize("bad", ["sometimes", "", 1, True, []], ids=repr)
+def test_a_wrong_choice_is_refused(bad: Any) -> None:
+    assert set(errors_of({"start_by": bad})) == {"start_by"}
+
+
+@pytest.mark.parametrize(
+    ("own_w", "power_w", "threshold_w", "code", "values"),
+    [
+        (70, 1000.0, None, None, {}),
+        (69, 1000.0, None, "own_too_low", {"low": 70}),
+        (1, 1000.0, 350.0, "own_too_low", {"low": 70}),
+        (70, 1010.0, None, "own_too_low", {"low": 71}),  # 70.7 W, up to the next whole one
+        (71, 1010.0, None, None, {}),
+        (1000, 1000.0, None, None, {}),
+        (1001, 1000.0, None, "own_too_high", {"high": 1000}),
+        (5000, 1000.0, 3000.0, "own_too_high", {"high": 1000}),
+        (349, 1000.0, 350.0, None, {}),
+        (350, 1000.0, 350.0, "own_needless", {"threshold": 350}),
+        (900, 1000.0, 350.0, "own_needless", {"threshold": 350}),
+        (999, 1000.0, 1000.0, None, {}),
+        (1000, 1000.0, 1000.0, "own_needless", {"threshold": 1000}),
+        (1000, 1000.0, 1500.0, None, {}),  # the threshold is over its power
+        (350, 1000.0, 0.0, None, {}),
+    ],
+)
+def test_the_watts_on_a_zones_page_fit_its_power_and_the_threshold(
+    own_w: float,
+    power_w: float,
+    threshold_w: float | None,
+    code: str | None,
+    values: dict[str, float],
 ) -> None:
-    given = {"way": "percent", "may_call": True, **answers}
-    assert form_errors({}, Step.ZONE, given, unique_id="a") == errors
-    if errors == {"own_pct": "own_too_low"}:
-        found = error_values(zone({}, **given), Step.ZONE, "own_pct", "own_too_low", unique_id="a")
-        assert found == {"low": 6.0, "end": 5.0}
+    answers = {"start_by": "alone_from", "own_w": own_w}
+    found = errors_of(answers, power_w, threshold_w)
+    assert found == ({} if code is None else {"own_w": code})
+    if code is not None:
+        applied = zone({}, way="percent", **answers)
+        numbers = error_values(
+            applied,
+            Step.ZONE,
+            "own_w",
+            code,
+            unique_id="a",
+            power_w=power_w,
+            threshold_w=threshold_w,
+        )
+        assert numbers == values
+
+
+@pytest.mark.parametrize(
+    "power_w", [None, 0, 1.0, -1.0, math.nan, math.inf, "1000", True], ids=repr
+)
+@pytest.mark.parametrize("own_w", [5, 350, 5000])
+def test_without_a_power_the_watts_are_not_judged(power_w: object, own_w: float) -> None:
+    assert errors_of({"start_by": "alone_from", "own_w": own_w}, power_w, 350.0) == {}
+
+
+@pytest.mark.parametrize("threshold_w", [None, math.nan, math.inf, -350.0, "350", True], ids=repr)
+def test_without_a_threshold_no_watts_are_needless(threshold_w: object) -> None:
+    assert errors_of({"start_by": "alone_from", "own_w": 1000}, 1000.0, threshold_w) == {}
+
+
+@pytest.mark.parametrize("bad", [0, -200, 0.5, 2e7, math.nan, math.inf, "200", True], ids=repr)
+def test_watts_that_are_none_are_out_of_range(bad: Any) -> None:
+    assert errors_of({"start_by": "alone_from", "own_w": bad}) == {"own_w": "out_of_range"}
+
+
+def test_the_choice_of_own_watts_asks_for_them() -> None:
+    assert set(errors_of({"start_by": "alone_from"}, power_w=None)) == {"own_w"}
+
+
+@pytest.mark.parametrize("choice", ["together", "helps"])
+def test_hidden_watts_are_not_judged(choice: str) -> None:
+    assert errors_of({"start_by": choice, "own_w": 1}, 1000.0, 350.0) == {}
+
+
+def test_a_stored_odd_value_blocks_no_other_page() -> None:
+    """VT's later change can leave stored watts over a power or a threshold."""
+    odd = {"way": "percent", "start_by": "alone_from", "own_w": 5000.0}
+    options = {"zones": {"b": odd}}
+    assert errors_of({"start_by": "together"}, 1000.0, 350.0, options) == {}
+    answers = {"start_by": "alone_from", "own_w": 200}
+    assert errors_of(answers, 1000.0, 350.0, options) == {}
+    assert form_errors(options, Step.HOME, {"limit_k": 0.2}) == {}
+    saved = errors_of({"start_by": "alone_from", "own_w": 5000}, 1000.0, 350.0, options, "b")
+    assert saved == {"own_w": "own_too_high"}
 
 
 def test_a_pump_chosen_stores_it_and_removes_the_minutes() -> None:
@@ -560,6 +698,6 @@ def test_a_key_absent_from_the_answers_stays_as_stored() -> None:
 
 def test_the_revision_covers_the_zones() -> None:
     base = revision({})
-    assert revision({"zones": {"a": {"way": "percent"}}}) != base
+    assert revision({"zones": {"a": {"way": "percent", "start_by": "together"}}}) != base
     assert revision({"house": {"limit_k": 0.4}}) != base
     assert revision({"joining": ["a"], "level": "advanced", "zone": {"x": 1}}) == base

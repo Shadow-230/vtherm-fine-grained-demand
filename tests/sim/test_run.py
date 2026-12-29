@@ -123,7 +123,7 @@ REFUSED: list[tuple[str, dict[str, Any], str]] = [
     ("settings for an unknown zone", {"settings": (("ghost", ZoneSettings()),)}, "ghost"),
     (
         "an own limit its way cannot have",
-        {"settings": (("hall", ZoneSettings(way=Way.PERCENT, own=1.5)),)},
+        {"settings": (("hall", ZoneSettings(way=Way.PERCENT, own=2e7)),)},
         "own limit",
     ),
 ]
@@ -159,7 +159,7 @@ def test_check_spec_refuses_and_says_what(changes: dict[str, Any], mentions: str
         {"vt_delay_s": 600.0},
         {"overrides": (("house.lasts_s", 900.0), ("zone.persist_s", 120.0))},
         {"overrides": (("check.never_s", 3600.0), ("house.limit_k", 0.2))},
-        {"settings": (("hall", ZoneSettings(way=Way.PERCENT, own=0.5)),)},
+        {"settings": (("hall", ZoneSettings(way=Way.PERCENT, own=500.0)),)},
         {"settings": (("hall", ZoneSettings(way=Way.PERCENT, may_call=False)),)},
         {"house": "ref_floor_relay", "cycle": ("floor", 60.0)},
         {"house": "ref_floor_relay", "cycle": ("floor", 120.0)},
@@ -330,9 +330,9 @@ def test_by_per_cent_the_boiler_starts_only_at_the_variants_power_threshold():
         assert asked >= variant.vt.power_w - 1.0, trace.t_s[step]
 
 
-def test_a_zone_of_a_run_can_call_from_a_per_cent_of_its_own():
-    """The floor from 15 %: it starts the boiler before the home's watts do."""
-    own = ZoneSettings(way=Way.PERCENT, own=0.15)
+def test_a_zone_of_a_run_can_call_from_watts_of_its_own():
+    """The floor from 15 % of its power: it starts the boiler before the home's watts do."""
+    own = ZoneSettings(way=Way.PERCENT, own=0.15 * FLOOR_POWERS["floor"])
     plain, starts = _by_percent()
     trace, earlier = _by_percent(settings=(("floor", own),))
     assert trace.t_s[earlier[0]] < plain.t_s[starts[0]]

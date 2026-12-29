@@ -222,14 +222,14 @@ def test_two_hours_of_ticks_equal_a_direct_replay_of_the_core(
         (350.0, None, 0.18, Outcome.HEAT),
         (350.0, None, 0.17, Outcome.IDLE),
         (700.0, None, 0.34, Outcome.IDLE),
-        (350.0, 0.3, 0.3, Outcome.HEAT),
-        (350.0, 0.3, 0.29, Outcome.IDLE),
+        (350.0, 300.0, 0.15, Outcome.HEAT),
+        (350.0, 300.0, 0.14, Outcome.IDLE),
         (0.0, None, 1.0, Outcome.IDLE),
-        (0.0, 0.3, 0.3, Outcome.HEAT),
+        (0.0, 300.0, 0.15, Outcome.HEAT),
         (None, None, 1.0, Outcome.IDLE),
     ],
 )
-def test_the_zones_watts_the_threshold_and_an_own_per_cent_reach_the_core(
+def test_the_zones_watts_the_threshold_and_own_watts_reach_the_core(
     house_factory: HouseMaker,
     view_factory: Views,
     threshold_w: float | None,
@@ -237,7 +237,7 @@ def test_the_zones_watts_the_threshold_and_an_own_per_cent_reach_the_core(
     demand: float,
     outcome: Outcome,
 ):
-    """The zone by per cent (2000 W) alone; the other one is warm and asks for nothing."""
+    """The zone by power (2000 W) alone; the other one is warm and asks for nothing."""
     _, zbd = _zbd(house_factory, threshold_w, replace(B, own=own))
     views = [
         view_factory(name="a", demand=0.0, sensor_c=21.5, opening=False),
