@@ -619,7 +619,7 @@ describe("the look of a card box", () => {
 // ------------------------------------------------------------------------------------------ what each card asks and draws
 
 describe("the boiler card", () => {
-  it("asks the plugin's command once, nothing else, and draws the head, the gauge and the zones that count", async () => {
+  it("asks the plugin's command once, nothing else, and draws the head, the gauges and the zones that count", async () => {
     const { hass, asked } = plugin();
     const element = await show(BOILER, {}, hass);
     expect(asked.dashboard).toBe(1);
@@ -629,8 +629,8 @@ describe("the boiler card", () => {
     expect(text).toContain(say("en", "cards.boiler.title"));
     expect(text).toContain("Heat needed");
     expect(text).toContain(translations.resolve("en", "entity.binary_sensor.heat_call.state_attributes.reason.state.together"));
-    expect(text).toContain("Zones that count: 3 of 5: Living room (100 pts), Bedroom (30 pts), Hallway (20 pts)");
-    expect(element.shadowRoot?.querySelector("svg.gauge")).not.toBeNull();
+    expect(text).toContain("Zones that count: 3 of 5: Bedroom (240 W), Living room (1.2 °C missing), Hallway (0.4 °C missing)");
+    expect(element.shadowRoot?.querySelectorAll("svg.gauge")).toHaveLength(2);
     expect(chartOf(element)).toBeNull();
     expect(text).not.toMatch(RAW);
   });
@@ -643,7 +643,7 @@ describe("the boiler card", () => {
     expect(text).not.toContain("Heat needed");
   });
 
-  it("with the sum of votes not known there is no gauge, and the head says why", async () => {
+  it("where it is not known what the zones ask for there is no gauge, and the head says why", async () => {
     const { hass } = plugin({ dashboard: whole("defer-active-full-zone") });
     const element = await show(BOILER, {}, hass);
     expect(element.shadowRoot?.querySelector("svg.gauge")).toBeNull();
@@ -806,7 +806,7 @@ describe("the zones card", () => {
     const { shownOf } = await import("./samples");
     for (const row of zoneRowsOf(shownOf("heat-together"), translator("en"), "en")) {
       expect(text).toContain(row.title);
-      expect(text).toContain(row.reason);
+      for (const said of [row.asks, ...row.under]) expect(text).toContain(said.replace(/\s+/g, " "));
       expect(text).toContain(row.temperature.replace(/\s+/g, " "));
     }
   });

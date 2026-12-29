@@ -1,20 +1,23 @@
-// The chart of the tab, over the last hour, six hours or day: the points of the open zones together with the
-// start limit as it was then, under it one bar for each zone and one for the boiler's call. Drawn by hand as
-// SVG; what is drawn comes from `history.ts` (the model, pure), so this file only sets the model on a scale.
+// The chart of the tab, over the last hour, six hours or day: how near the open zones were to starting the
+// boiler, a line for each way of calling in use, under it one bar for each zone and one for the boiler's call.
+// Drawn by hand as SVG; what is drawn comes from `history.ts` (the model, pure), so this file only sets the
+// model on a scale.
 //
 // Rules of the drawing:
 // - Colours come from Home Assistant's theme variables only, so light and dark both read; no
 //   meaning rests on colour: every kind has its own pattern or shape (a zone that counts is a tall
 //   solid bar, one that needs heat but does not count an outline with dots,
 //   "no data" an even pale ground with its words, "Versatile Thermostat decided" horizontal lines), and the legend
-//   says each in words.
+//   says each kind on show in words.
 // - The time axis begins where the record does, when that is later than the chosen hours.
-// - The scale is always the same (`votesScale`); where more points than its top are drawn at the top, the
-//   top's figure has a plus ("150+"), and the words give the points as they were.
-// - The start limit is drawn last, on a halo of the card's colour, and names itself.
+// - Each line is drawn as a share of its own start, so one line, "the boiler starts", serves both, and there is
+//   no figure on the axis; the words give the watts. The scale is always the same: what is above its top is
+//   drawn at the top. By power is a solid line, by temperature a dotted one; alone, either is solid.
+// - By power there is no share without Versatile Thermostat's power threshold: the line breaks there.
+// - The start line is drawn last, on a halo of the card's colour, and names itself.
 // - A gap, a stretch before the record and an unknown value are drawn as "no data", never as zero.
 // - Every moment has words: a tap, a click, a mouse over the chart or the arrow keys put a cursor on
-//   it and the text below says the points, the start limit, who decided, each zone and the call; the plot is
+//   it and the text below says what each way asked for, who decided, each zone and the call; the plot is
 //   a slider (no live region) whose value text is the same words; each bar also has its summary of
 //   how long each state lasted, for a screen reader.
 // - What does not depend on the cursor is drawn once for a record, a width, a layout and a language;
@@ -36,34 +39,36 @@ import {
   readoutText,
   reducedCall,
   reducedZone,
+  shareOf,
   summaryOf,
   spanAt,
   tickStep,
   ticksOf,
-  votesScale,
+  wayName,
   windowOf,
   zoneWords,
   type CallKind,
   type HistoryModel,
   type HistoryView,
+  type LevelSpan,
   type Readout,
   type Span,
-  type VotesSpan,
   type ZoneKind,
   knownFrom,
 } from "./history";
-import { START_POINTS, formatted, pointsFigure, translate } from "./shared";
+import type { Way } from "./answer";
+import { TOP_SHARE, formatted, translate } from "./shared";
 
 /** The element's tag name. */
 export const CHART_TAG = "vtherm-zone-boiler-demand-chart";
 
-const PAD_LEFT = 36;
+const PAD_LEFT = 12;
 const PAD_RIGHT = 12;
 const MIN_WIDTH = 240;
 const DEFAULT_WIDTH = 640;
-const VOTES_HEIGHT = 170;
-const VOTES_HEIGHT_NARROW = 140;
-const VOTES_HEIGHT_COMPACT = 110;
+const LEVELS_HEIGHT = 170;
+const LEVELS_HEIGHT_NARROW = 140;
+const LEVELS_HEIGHT_COMPACT = 110;
 const BAR_HEIGHT = 36;
 /** A bar's own place in its row: its top and its bottom. */
 const BAR_TOP = 3;
@@ -73,8 +78,12 @@ const LEAST_MARK = 1.5;
 const LEAST_WORDS = 90;
 /** Under this width the chart has fewer hour marks and is lower. */
 const SLIM_WIDTH = 480;
-/** The room the start limit's words need, in pixels. */
-const LIMIT_WORDS = 170;
+/** The width of a character of the start line's words, at most on average, and the height the words take with the space
+ * to the line. */
+const START_CHAR = 7.5;
+const START_TALL = 21;
+/** The narrowest stretch without a threshold that holds its words. */
+const LEAST_THRESHOLD_WORDS = 190;
 const AXIS_HEIGHT = 22;
 /** The width of a character of the time axis, at most on average. */
 const AXIS_CHAR = 7;
@@ -106,8 +115,8 @@ function patterns(id: string): TemplateResult {
 
 /** The step line of a value that holds over each span; it is broken where there is no value. */
 export function stepPath(
-  spans: readonly VotesSpan[],
-  value: (span: VotesSpan) => number | null,
+  spans: readonly LevelSpan[],
+  value: (span: LevelSpan) => number | null,
   x: (time: number) => number,
   y: (value: number) => number,
 ): string {
@@ -127,8 +136,8 @@ export function stepPath(
 
 /** The area under the same step line, one closed shape for each unbroken run. */
 export function stepArea(
-  spans: readonly VotesSpan[],
-  value: (span: VotesSpan) => number | null,
+  spans: readonly LevelSpan[],
+  value: (span: LevelSpan) => number | null,
   x: (time: number) => number,
   y: (value: number) => number,
   base: number,
@@ -149,6 +158,31 @@ export function stepArea(
   }
   if (open) path += `V${px(base)}Z`;
   return path;
+}
+
+/** A way whose line is dotted: by temperature, beside the solid line by power. */
+function dotted(way: Way, ways: readonly Way[]): boolean {
+  return way === "temperature" && ways.length > 1;
+}
+
+/** The unbroken stretches of the spans that `picks` picks. */
+function stretches(spans: readonly LevelSpan[], picks: (span: LevelSpan) => boolean): { from: number; to: number }[] {
+  const found: { from: number; to: number }[] = [];
+  for (const one of spans) {
+    if (!picks(one)) continue;
+    const last = found[found.length - 1];
+    if (last !== undefined && last.to === one.from) last.to = one.to;
+    else found.push({ from: one.from, to: one.to });
+  }
+  return found;
+}
+
+/** The longest of the stretches, the newest of equals; `null` without one. */
+function longestOf(found: readonly { from: number; to: number }[]): { from: number; to: number } | null {
+  return found.reduce<{ from: number; to: number } | null>(
+    (best, one) => (best === null || one.to - one.from >= best.to - best.from ? one : best),
+    null,
+  );
 }
 
 const STYLES = css`
@@ -193,17 +227,22 @@ const STYLES = css`
     fill: var(--secondary-text-color);
     font-size: 11px;
   }
-  .votes-area {
+  .level-area {
     fill: var(--zbd-heat);
     opacity: 0.22;
   }
-  .votes-line {
+  .level-line {
     stroke: var(--zbd-heat);
     stroke-width: 1.5;
     fill: none;
     stroke-linejoin: round;
   }
-  .limit-on {
+  .level-line.dotted {
+    stroke-width: 3.5;
+    stroke-linecap: round;
+    stroke-dasharray: 0.1 6;
+  }
+  .start {
     stroke: var(--primary-text-color);
     stroke-width: 2.5;
     stroke-dasharray: 9 4;
@@ -215,7 +254,7 @@ const STYLES = css`
     fill: none;
     opacity: 0.85;
   }
-  .limit-text {
+  .start-text {
     fill: var(--primary-text-color);
     stroke: var(--zbd-ground);
     stroke-width: 4;
@@ -310,6 +349,9 @@ const STYLES = css`
     font-size: 13px;
     color: var(--secondary-text-color);
   }
+  .legend.lines {
+    margin: 0 0 4px;
+  }
   .legend li {
     display: flex;
     align-items: center;
@@ -345,6 +387,10 @@ const STYLES = css`
   .sw.line {
     height: 0;
     border-top: 2px solid var(--heat);
+  }
+  .sw.dotted {
+    height: 4px;
+    background: radial-gradient(circle, var(--heat) 0 1.7px, transparent 2.2px) 0 0 / 6px 4px;
   }
   .sw.dashed {
     height: 0;
@@ -398,7 +444,7 @@ export class HistoryChart extends LitElement {
   private declare width: number;
   /** The moment the reader put the cursor on (UTC seconds), or `null`. */
   private declare cursor: number | null;
-  /** Only the votes, the call and the time axis, over the hours shown first: a picture for a widget, with
+  /** Only the upper chart, the call and the time axis, over the hours shown first: a picture for a widget, with
    * nothing to choose. */
   declare compact: boolean;
   /** The hours on show: 1, 6 or 24, and 6 where not given. It is where the chart opens (the card's
@@ -550,72 +596,81 @@ export class HistoryChart extends LitElement {
     return svg`<line class="cursor" x1=${at} x2=${at} y1=${top} y2=${bottom}></line>`;
   }
 
-  /** The points, the start limit as it was, and who decided. */
-  private votesChart(model: HistoryModel, t: ReturnType<typeof translate>): TemplateResult {
-    const height = this.compact ? VOTES_HEIGHT_COMPACT : this.slim ? VOTES_HEIGHT_NARROW : VOTES_HEIGHT;
+  /** How near each way was to starting the boiler, the start itself, and who decided. */
+  private levelsChart(model: HistoryModel, ways: readonly Way[], t: ReturnType<typeof translate>): TemplateResult {
+    const height = this.compact ? LEVELS_HEIGHT_COMPACT : this.slim ? LEVELS_HEIGHT_NARROW : LEVELS_HEIGHT;
     const top = PLOT_TOP;
     const bottom = height - PLOT_BOTTOM;
     // What does not depend on the cursor is drawn once per record, width, layout and language.
-    const body = this.cached("votes", () => {
-      const scale = votesScale(model.votes);
-      const y = (value: number): number => bottom - (value / scale.max) * (bottom - top);
+    const body = this.cached("levels", () => {
+      const y = (value: number): number => bottom - (value / TOP_SHARE) * (bottom - top);
       const x = (time: number): number => this.x(time);
-      const id = `zbd${this.uid}-votes`;
-      const drawn = (value: number | null): number | null => (value === null ? null : Math.min(value, scale.max));
-      const votes = (span: VotesSpan): number | null => (span.gap ? null : drawn(span.votes));
-      // The plugin's limit moved the boiler only while the plugin decided: elsewhere it is not drawn.
-      const limit = (pick: (span: VotesSpan) => number | null) => (span: VotesSpan): number | null =>
-        span.gap || span.decidedBy !== "plugin" ? null : drawn(pick(span));
+      const id = `zbd${this.uid}-levels`;
+      const level = (way: Way) => (span: LevelSpan): number | null => {
+        const share = shareOf(span, way);
+        return share === null ? null : Math.min(share, TOP_SHARE);
+      };
       // One ground for a whole unknown stretch, whatever else changed in it; one that Versatile Thermostat
       // decided has its own pattern.
-      const unknown: { from: number; to: number }[] = [];
-      for (const one of model.votes) {
-        if (!one.gap && (one.votes !== null || one.decidedBy === "vt")) continue;
-        const last = unknown[unknown.length - 1];
-        if (last !== undefined && last.to === one.from) last.to = one.to;
-        else unknown.push({ from: one.from, to: one.to });
-      }
-      // The words name the newest limit, from where it began; near the right edge they end at the edge.
-      const callOn = limit((one) => one.callOn);
-      const limitOn = stepPath(model.votes, callOn, x, y);
-      let newest: { from: number; on: number } | null = null;
-      let before: number | null = null;
-      for (const one of model.votes) {
-        const on = callOn(one);
-        if (on === null) continue;
-        if (on !== before) newest = { from: one.from, on };
-        before = on;
-      }
-      const limitText = ({ from, on }: { from: number; on: number }): TemplateResult => {
-        const above = y(on) - 7;
-        const start = px(x(from)) + 6;
-        const right = this.width - PAD_RIGHT;
-        const fits = start + LIMIT_WORDS <= right;
-        return svg`<text class="limit-text" x=${fits ? start : right} text-anchor=${fits ? "start" : "end"} y=${px(above < top + 12 ? y(on) + 17 : above)}>${t("dashboard.chart.limit_label", { n: pointsFigure(on, this.language) })}</text>`;
+      const unknown = stretches(model.levels, (one) => one.gap || (one.askedW === null && one.shortage === null && one.decidedBy !== "vt"));
+      // The start moved the boiler only while the plugin decided, and only where a way had one.
+      const started = (one: LevelSpan): boolean =>
+        !one.gap && one.decidedBy === "plugin" && (one.shortage !== null || one.thresholdW !== null);
+      const start = stepPath(model.levels, (one) => (started(one) ? 1 : null), x, y);
+      // Its words stand over it on its longest stretch, at the first place where no line passes behind them, else
+      // under it; near the right edge they end at the edge.
+      const longest = longestOf(stretches(model.levels, started));
+      const right = this.width - PAD_RIGHT;
+      const words = t("dashboard.chart.start_label");
+      const room = words.length * START_CHAR;
+      const tall = (START_TALL / (bottom - top)) * TOP_SHARE;
+      const free = (left: number, low: number): boolean => {
+        if (left + room > right) return false;
+        const behind = model.levels.filter((one) => x(one.to) > left && x(one.from) < left + room);
+        return ways.every((way) => {
+          const shares = behind.flatMap((one) => level(way)(one) ?? []);
+          return shares.every((share) => share <= low + 1e-6) || shares.every((share) => share >= low + tall - 1e-6);
+        });
       };
-      const vt = model.votes.filter((span) => !span.gap && span.decidedBy === "vt");
-      const span = (one: VotesSpan, fill: string, extra: string) =>
-        svg`<rect class=${extra} x=${px(x(one.from))} y=${top} width=${px(Math.max(0.6, x(one.to) - x(one.from)))} height=${bottom - top} fill=${fill}></rect>`;
+      const startText = (stretch: { from: number; to: number }): TemplateResult => {
+        const places = [stretch.from, ...model.levels.filter((one) => one.from > stretch.from && one.from < stretch.to).map((one) => one.from)];
+        const over = places.find((at) => free(x(at) + 6, 1));
+        const under = over === undefined ? places.find((at) => free(x(at) + 6, 1 - tall)) : undefined;
+        const left = px(x(over ?? under ?? stretch.from)) + 6;
+        const fits = left + room <= right;
+        return svg`<text class="start-text" x=${fits ? left : right} text-anchor=${fits ? "start" : "end"} y=${px(y(1) + (under === undefined ? -7 : 16))}>${words}</text>`;
+      };
+      // Zones by power alone, and no threshold: nothing to draw them against, which the words say.
+      const bare = stretches(model.levels, (one) => !one.gap && one.askedW !== null && one.thresholdW === null && one.shortage === null);
+      const bareText = (one: { from: number; to: number }): TemplateResult | typeof nothing =>
+        x(one.to) - x(one.from) < LEAST_THRESHOLD_WORDS
+          ? nothing
+          : svg`<text class="axis-text" x=${px((x(one.from) + x(one.to)) / 2)} y=${px((top + bottom) / 2 + 4)} text-anchor="middle">${t("dashboard.overview.gauge.no_threshold")}</text>`;
+      const vt = model.levels.filter((span) => !span.gap && span.decidedBy === "vt");
+      const band = (one: LevelSpan) =>
+        svg`<rect class="band-vt" x=${px(x(one.from))} y=${top} width=${px(Math.max(0.6, x(one.to) - x(one.from)))} height=${bottom - top} fill="url(#${id}-vt)"></rect>`;
       return svg`${patterns(id)}
-      ${scale.ticks.map(
-        (tick) => svg`<line class="grid" x1=${PAD_LEFT} x2=${this.width - PAD_RIGHT} y1=${px(y(tick))} y2=${px(y(tick))}></line>
-          <text class="axis-text" x=${PAD_LEFT - 6} y=${px(y(tick)) + 4} text-anchor="end">${pointsFigure(tick, this.language)}${scale.over && tick === scale.max ? "+" : ""}</text>`,
-      )}
+      <line class="grid" x1=${PAD_LEFT} x2=${this.width - PAD_RIGHT} y1=${px(y(0))} y2=${px(y(0))}></line>
       ${this.verticals(model, top, bottom)}
       ${unknown.map((one) => this.noData(one, top, bottom - top))}
-      ${vt.map((one) => span(one, `url(#${id}-vt)`, "band-vt"))}
-      <path class="votes-area" d=${stepArea(model.votes, votes, x, y, y(0))}></path>
-      <path class="votes-line" d=${stepPath(model.votes, votes, x, y)}></path>
-      <path class="halo" d=${limitOn}></path>
-      <path class="limit-on" d=${limitOn}></path>
-      ${newest === null ? nothing : limitText(newest)}`;
+      ${vt.map(band)}
+      ${bare.map(bareText)}
+      ${ways.map((way) =>
+        dotted(way, ways)
+          ? svg`<path class="level-line dotted" d=${stepPath(model.levels, level(way), x, y)}></path>`
+          : svg`<path class="level-area" d=${stepArea(model.levels, level(way), x, y, y(0))}></path>
+              <path class="level-line" d=${stepPath(model.levels, level(way), x, y)}></path>`,
+      )}
+      <path class="halo" d=${start}></path>
+      <path class="start" d=${start}></path>
+      ${longest === null ? nothing : startText(longest)}`;
     });
     return html`<svg
       width=${this.width}
       height=${height}
       viewBox="0 0 ${this.width} ${height}"
       role="img"
-      aria-label=${t(this.compact ? "dashboard.chart.votes_aria_compact" : "dashboard.chart.votes_aria", { n: START_POINTS })}
+      aria-label=${t(this.compact ? "dashboard.chart.levels_aria_compact" : "dashboard.chart.levels_aria")}
     >
       ${body} ${this.cursorLine(top, bottom)}
     </svg>`;
@@ -672,30 +727,43 @@ export class HistoryChart extends LitElement {
       const room = (label: string): number => Math.max(44, (label.length / 2 + edge.length) * AXIS_CHAR + 8);
       const ticks = this.ticks(model).filter((tick) => this.x(tick.at) < right - room(tick.label));
       return html`<svg width=${this.width} height=${AXIS_HEIGHT} viewBox="0 0 ${this.width} ${AXIS_HEIGHT}" aria-hidden="true">
-        ${ticks.map(
-          (tick) => svg`<text class="axis-text" x=${px(this.x(tick.at))} y="14" text-anchor="middle">${tick.label}</text>`,
-        )}
+        ${ticks.map((tick) => {
+          // the first mark's words begin at the edge where they would be cut by it
+          const cut = this.x(tick.at) < (tick.label.length * AXIS_CHAR) / 2;
+          return svg`<text class="axis-text" x=${cut ? 0 : px(this.x(tick.at))} y="14" text-anchor=${cut ? "start" : "middle"}>${tick.label}</text>`;
+        })}
         <text class="axis-text" x=${right} y="14" text-anchor="end">${edge}</text>
       </svg>`;
     });
   }
 
-  private legend(t: ReturnType<typeof translate>): TemplateResult {
-    const item = (kind: string, key: string) => html`<li><span class="sw ${kind}"></span>${t(key)}</li>`;
+  /** The marks of the lines: which is which, where there are two. */
+  private lineMarks(ways: readonly Way[], t: ReturnType<typeof translate>): TemplateResult[] {
+    return ways.map(
+      (way) => html`<li><span class="sw ${dotted(way, ways) ? "dotted" : "line"}"></span>${wayName(way, t)}</li>`,
+    );
+  }
+
+  /** What stands on the chart now, in words; a kind that is not on it is not named. */
+  private legend(model: HistoryModel, ways: readonly Way[], t: ReturnType<typeof translate>): TemplateResult {
+    const item = (kind: string, there: boolean) =>
+      there ? html`<li><span class="sw ${kind}"></span>${t(`dashboard.chart.legend.${kind}`)}</li>` : nothing;
+    const zone = (kind: ZoneKind): boolean => model.zones.some((one) => one.spans.some((span) => span.kind === kind));
+    const nodata =
+      zone("unknown") || zone("nodata") || model.call.some((span) => span.kind === "nodata") || model.levels.some((span) => span.gap);
     return html`<h4 class="title">${t("dashboard.chart.legend.title")}</h4>
     <ul class="legend" aria-label=${t("dashboard.chart.legend.title")}>
-      ${item("line", "dashboard.chart.legend.votes")} ${item("dashed", "dashboard.chart.legend.limit_on")}
-      ${item("full", "dashboard.chart.legend.full")} ${item("uncounted", "dashboard.chart.legend.uncounted")}
-      ${item("none", "dashboard.chart.legend.none")} ${item("nodata", "dashboard.chart.legend.nodata")}
-      ${item("vt", "dashboard.chart.legend.vt")}
+      ${this.lineMarks(ways, t)}
+      ${item("full", zone("full"))} ${item("uncounted", zone("full_uncounted"))} ${item("none", zone("none"))}
+      ${item("nodata", nodata)} ${item("vt", model.levels.some((span) => !span.gap && span.decidedBy === "vt"))}
     </ul>`;
   }
 
   /** The words under the chart. Not a live region: the plot is a slider whose `aria-valuetext` says the
    * moment, so a screen reader reads it once, not twice. */
-  private readout(whole: HistoryModel, t: ReturnType<typeof translate>): TemplateResult {
+  private readout(whole: HistoryModel, ways: readonly Way[], t: ReturnType<typeof translate>): TemplateResult {
     if (this.cursor === null) return html`<p class="hint">${t("dashboard.chart.hint")}</p>`;
-    const words: Readout = readoutAt(whole, this.cursor, t, this.language);
+    const words: Readout = readoutAt(whole, this.cursor, t, this.language, ways);
     return html`<div class="readout">
       <h4 class="title time">${t("dashboard.chart.readout.title", { time: words.time })}</h4>
       <p class="about">${t("dashboard.chart.readout.note")}</p>
@@ -762,8 +830,9 @@ export class HistoryChart extends LitElement {
         () => summaryOf<CallKind>(model.call, (kind) => callWords(kind, t), t, this.language),
       );
     if (this.compact) {
-      return html`<h4 class="title">${t("dashboard.chart.votes_title")}</h4>
-        ${this.votesChart(model, t)} ${call()} ${this.axis(model, edge)}`;
+      return html`<h4 class="title">${t("dashboard.chart.levels_title")}</h4>
+        ${model.ways.length < 2 ? nothing : html`<ul class="legend lines">${this.lineMarks(model.ways, t)}</ul>`}
+        ${this.levelsChart(model, model.ways, t)} ${call()} ${this.axis(model, edge)}`;
     }
     const young = model.from > model.to - this.range * 3600 + 60;
     return html`
@@ -778,13 +847,13 @@ export class HistoryChart extends LitElement {
         aria-valuemin=${model.from}
         aria-valuemax=${model.to}
         aria-valuenow=${at}
-        aria-valuetext=${readoutText(readoutAt(whole, at, t, this.language))}
+        aria-valuetext=${readoutText(readoutAt(whole, at, t, this.language, model.ways))}
         @click=${this.pick}
         @pointermove=${this.hover}
         @keydown=${this.move}
       >
-        <h4 class="title">${t("dashboard.chart.votes_title")}</h4>
-        ${this.votesChart(model, t)}
+        <h4 class="title">${t("dashboard.chart.levels_title")}</h4>
+        ${this.levelsChart(model, model.ways, t)}
         ${model.zones.length === 0 ? nothing : html`<h4 class="title">${t("dashboard.chart.zones_title")}</h4>`}
         ${model.zones.map((zone, index) =>
           row(
@@ -798,7 +867,7 @@ export class HistoryChart extends LitElement {
         ${call()}
         ${this.axis(model, edge)}
       </div>
-      ${this.readout(whole, t)} ${this.legend(t)}
+      ${this.readout(whole, model.ways, t)} ${this.legend(model, model.ways, t)}
     `;
   }
 

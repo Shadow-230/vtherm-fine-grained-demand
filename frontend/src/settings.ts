@@ -51,6 +51,8 @@ export interface Field {
   selector: Readonly<Record<string, unknown>>;
   /** The field stands on the page only while each of these fields of the page holds that value. */
   when: readonly { field: string; value: unknown }[];
+  /** The other case in which it stands on the page: all of these hold; empty for none. */
+  or_when: readonly { field: string; value: unknown }[];
 }
 
 export interface Section {
@@ -101,8 +103,8 @@ function listOf(value: unknown, part: string): readonly unknown[] {
   return value;
 }
 
-/** The conditions of a field; a list that is missing or malformed (a value that is no text, number or
- * boolean) is none, so the field is shown. */
+/** The conditions of a field, or of its other case; a list that is missing or malformed (a value that is no
+ * text, number or boolean) is none: without a condition the field is shown, without another case there is none. */
 function whenOf(value: unknown): Field["when"] {
   if (!Array.isArray(value)) return [];
   const pairs: { field: string; value: unknown }[] = [];
@@ -125,6 +127,7 @@ function fieldOf(raw: unknown): Field {
     value: item["value"] ?? null,
     selector: recordOf(item["selector"], "field.selector"),
     when: whenOf(item["when"]),
+    or_when: whenOf(item["or_when"]),
   };
 }
 
@@ -333,15 +336,17 @@ export function sameDraft(field: Field, a: DraftValue | undefined, b: DraftValue
 /** Why a draft cannot be sent. */
 export type Problem = "not_a_number" | "empty" | "ambiguous";
 
-/** The fields of a page that stand on it with the choices as the draft holds them: each pair of a
- * field's `when` names a field of the page and the value it must have. */
+/** The fields of a page that stand on it with the choices as the draft holds them: each pair of a field's
+ * `when` names a field of the page and the value it must have, and so does each of its `or_when`, where it has
+ * one: either list, whole, is enough. */
 export function shownFields(page: Page, draft: Readonly<Record<string, DraftValue>>): Field[] {
   const fields = fieldsOf(page);
   const held = (key: string): unknown => {
     const other = fields.find((field) => field.key === key);
     return draft[key] ?? (other === undefined ? undefined : draftValueOf(other, "en"));
   };
-  return fields.filter((field) => field.when.every((pair) => held(pair.field) === pair.value));
+  const all = (pairs: Field["when"]): boolean => pairs.every((pair) => held(pair.field) === pair.value);
+  return fields.filter((field) => all(field.when) || (field.or_when.length > 0 && all(field.or_when)));
 }
 
 /** The values of a page for the saving command, and the fields whose draft cannot be sent: a number

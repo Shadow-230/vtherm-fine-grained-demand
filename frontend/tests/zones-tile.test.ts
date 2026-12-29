@@ -51,7 +51,7 @@ function answer(rows: RowSpec[], patch: Record<string, unknown> = {}): Record<st
     zones: rows.map(zoneRow),
     others: [],
     issues: [],
-    house: { points: 150, ran: false },
+    house: { shortage_fill: 1.5, asked_w: null, threshold_w: null, ran: false },
     ...patch,
   };
 }
@@ -64,10 +64,10 @@ function thermostat(entryId: string | null, condition: Condition = "idle", alert
   return { entityId: `climate.${entryId ?? "none"}`, entryId, title, condition, alerts };
 }
 
-/** A zone that counts now: it has points, though it is not in a call. */
-const counts = (id: string, title?: string): RowSpec => ({ id, title, state: "asks", role: "adds", extra: { points: 30 } });
+/** A zone that counts now: it adds something to a start, though it is not in a call. */
+const counts = (id: string, title?: string): RowSpec => ({ id, title, state: "asks", role: "adds", extra: { fill: 0.3 } });
 /** A zone that is in the call. */
-const calling = (id: string, title?: string): RowSpec => ({ id, title, state: "asks", role: "calls", extra: { points: 100, member: "caller" } });
+const calling = (id: string, title?: string): RowSpec => ({ id, title, state: "asks", role: "calls", extra: { fill: 1, member: "caller" } });
 
 /** The tile's card for what it is given, in a language. */
 function card(shown: Shown, thermostats: Thermostat[], language: Language = "en"): TileCard {
@@ -149,7 +149,7 @@ describe.each(LANGUAGES)("what counts, from the plugin's answer (%s)", (language
     expect(kinds(result)).toEqual([["full", 2]]);
   });
 
-  it("a zone that asks and has no points does not count: closed, by no way yet, without a per cent", () => {
+  it("a zone that asks and adds nothing does not count: closed, with no way chosen, with a request not known", () => {
     for (const role of ["closed", "no_way", "no_percent"]) {
       const shown = viewShown([{ id: "a", state: "asks", role }]);
       expect(kinds(card(shown, [thermostat("a", "heating")], language)), role).toEqual([["none", 1]]);
@@ -170,8 +170,8 @@ describe.each(LANGUAGES)("what counts, from the plugin's answer (%s)", (language
     }
   });
 
-  it("a zone that holds the call counts, though it brings no points now", () => {
-    const shown = viewShown([{ id: "a", state: "none", role: "held_open", extra: { member: "caller", points: 0 } }]);
+  it("a zone that holds the call counts, though it adds nothing now", () => {
+    const shown = viewShown([{ id: "a", state: "none", role: "held_open", extra: { member: "caller", fill: 0 } }]);
     expect(kinds(card(shown, [thermostat("a", "idle")], language))).toEqual([["full", 1]]);
   });
 
@@ -208,7 +208,7 @@ describe.each(LANGUAGES)("what counts, from the plugin's answer (%s)", (language
 
   it("a row that cannot be read counts as not known, never as counting", () => {
     const shown = viewShown([
-      { id: "a", state: null, role: "unreadable", extra: { problem: "stale", points: null } },
+      { id: "a", state: null, role: "unreadable", extra: { problem: "stale", fill: null } },
       { id: "b", state: null, role: "warm" },
       { id: "c", state: 5, role: "warm" } as unknown as RowSpec,
     ]);

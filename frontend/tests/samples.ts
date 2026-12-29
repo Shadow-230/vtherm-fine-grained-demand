@@ -17,7 +17,7 @@ const living = (patch: Raw = {}): Raw =>
     temperature: 19.8,
     setpoint: 21,
     shortfall: 1.2,
-    points: 100,
+    fill: 1.2,
     holds: true,
     to_end: 1.3,
     ...patch,
@@ -33,8 +33,10 @@ const bedroom = (patch: Raw = {}): Raw =>
     temperature: 20.4,
     setpoint: 21,
     shortfall: 0.6,
-    points: 30,
-    own_limit: 80,
+    fill: null,
+    asked_w: 240,
+    own_limit: null,
+    own_limit_w: 600,
     ...patch,
   });
 const hallway = (patch: Raw = {}): Raw =>
@@ -46,7 +48,7 @@ const hallway = (patch: Raw = {}): Raw =>
     temperature: 20.6,
     setpoint: 21,
     shortfall: 0.4,
-    points: 20,
+    fill: 0.4,
     ...patch,
   });
 const kitchen = (patch: Raw = {}): Raw =>
@@ -64,7 +66,7 @@ const unread = (name: string, title: string, problem: string): Raw =>
     temperature: null,
     setpoint: null,
     shortfall: null,
-    points: null,
+    fill: null,
     power_w: null,
     own_limit: null,
   });
@@ -82,7 +84,7 @@ function whole(patch: Raw): Raw {
     zones: [living(), bedroom(), hallway(), kitchen(), unread("study", "Study", "stale")],
     others: ["entry-garage"],
     issues: [thresholds, repair("zone_unreadable_entry-study", "zone_stale", { zone: "Study" })],
-    house: { points: 150, threshold_w: 800, ran: false },
+    house: { shortage_fill: 1.6, asked_w: 240, threshold_w: 800, ran: false },
     ...patch,
   };
 }
@@ -114,14 +116,14 @@ const SAMPLES = {
       quiet("guest", "Guest room", { role: "quiet", state: "skipped", blocked: "window_open", shortfall: null }),
     ],
     issues: [],
-    house: { points: 0, threshold_w: 800, ran: false },
+    house: { shortage_fill: 0, asked_w: null, threshold_w: 800, ran: false },
   }),
   "idle-below-limit": whole({
     answer: "idle",
     reason: "below_limit",
     zones: [bedroom(), hallway()],
     issues: [],
-    house: { points: 50, threshold_w: 800, ran: false },
+    house: { shortage_fill: 0.4, asked_w: 240, threshold_w: 800, ran: false },
   }),
   "idle-no-zone-data": whole({
     answer: "idle",
@@ -131,7 +133,7 @@ const SAMPLES = {
       repair("zone_unreadable_entry-loft", "zone_not_ready", { zone: "Loft" }),
       repair("zone_unreadable_entry-study", "zone_stale", { zone: "Study" }),
     ],
-    house: { points: null, threshold_w: 800, ran: false },
+    house: { shortage_fill: null, asked_w: null, threshold_w: 800, ran: false },
   }),
   "idle-no-zones": whole({
     answer: "idle",
@@ -139,7 +141,7 @@ const SAMPLES = {
     zones: [],
     others: ["entry-cellar", "entry-garage"],
     issues: [repair("no_zones", "no_zones")],
-    house: { points: null, threshold_w: 800, ran: false },
+    house: { shortage_fill: null, asked_w: null, threshold_w: 800, ran: false },
   }),
   "defer-failed": whole({ ...failed, answer: "defer" }),
   "defer-not-readable": whole({
@@ -150,9 +152,9 @@ const SAMPLES = {
       repair("zone_unreadable_entry-bedroom", "zone_unlinked", { zone: "Bedroom" }),
       repair("zone_unreadable_entry-living", "zone_unlinked", { zone: "Living room" }),
     ],
-    house: { points: null, threshold_w: 800, ran: false },
+    house: { shortage_fill: null, asked_w: null, threshold_w: 800, ran: false },
   }),
-  "defer-active-full-zone": whole({ answer: "defer", zones: [living()], issues: [], house: { points: 100, threshold_w: 800, ran: false } }),
+  "defer-active-full-zone": whole({ answer: "defer", zones: [living()], issues: [], house: { shortage_fill: 1.2, asked_w: null, threshold_w: 800, ran: false } }),
 } as const;
 
 export type SampleName = keyof typeof SAMPLES;

@@ -190,12 +190,25 @@ describe("the texts of the dashboard module", () => {
       expect(english[`dashboard.chart.call.${kind}`], kind).toBeTypeOf("string");
       expect(polish[`dashboard.chart.call.${kind}`], kind).toBeTypeOf("string");
     }
-    for (const kind of ["votes", "limit_on", "full", "uncounted", "none", "nodata", "vt"]) {
+    for (const kind of ["full", "uncounted", "none", "nodata", "vt"]) {
       expect(english[`dashboard.chart.legend.${kind}`], kind).toBeTypeOf("string");
     }
-    for (const gone of ["state.half", "state.half_uncounted", "legend.half", "legend.limit_off"]) {
+    for (const kind of ["power", "no_threshold", "enough", "little", "none"]) {
+      expect(english[`dashboard.chart.level.${kind}`], kind).toBeTypeOf("string");
+      expect(polish[`dashboard.chart.level.${kind}`], kind).toBeTypeOf("string");
+    }
+    for (const gone of ["state.half", "state.half_uncounted", "legend.half", "legend.limit_off", "legend.votes", "legend.limit_on"]) {
       expect(english[`dashboard.chart.${gone}`], gone).toBeUndefined();
       expect(polish[`dashboard.chart.${gone}`], gone).toBeUndefined();
+    }
+  });
+
+  it("no text measures the call in points, votes or per cent: only in watts and degrees", () => {
+    for (const texts of [english, polish]) {
+      // the decimal point of a number that is typed is no measure
+      const own = Object.entries(texts).filter(([key]) => key.startsWith("dashboard.") && key !== "dashboard.settings.not_a_number");
+      expect(own.length).toBeGreaterThan(150);
+      for (const [key, text] of own) expect(text, key).not.toMatch(/punkt(?!ualn)|\bpoints?\b|\bpts?\b|\bpkt\b|\bvotes?\b|\bgłos|procent|per ?cent|%/i);
     }
   });
 

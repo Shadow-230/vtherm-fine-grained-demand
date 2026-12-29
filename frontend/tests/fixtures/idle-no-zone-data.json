@@ -5,21 +5,66 @@
   "unit": "°C",
   "zones": [
     {
-      "id": "entry-loft", "title": "Loft",
-      "state": null, "role": "unreadable", "way": "temperature", "blocked": "no_data", "problem": null,
-      "may_call": true, "member": null, "holds": false, "demand": null, "shortfall": null,
-      "points": 0, "power_w": 1000.0, "own_limit": 0.1, "to_end": null, "temperature": 21.0, "setpoint": null
+      "id": "entry-loft",
+      "title": "Loft",
+      "state": null,
+      "role": "unreadable",
+      "way": "temperature",
+      "blocked": "no_data",
+      "problem": null,
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": null,
+      "shortfall": null,
+      "fill": null,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.1,
+      "own_limit_w": null,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": 21.0,
+      "setpoint": null
     },
     {
-      "id": "entry-study", "title": "Study",
-      "state": null, "role": "unsure", "way": "temperature", "blocked": "stale", "problem": "stale",
-      "may_call": true, "member": null, "holds": false, "demand": null, "shortfall": null,
-      "points": 0, "power_w": 1000.0, "own_limit": 0.1, "to_end": null, "temperature": null, "setpoint": null
+      "id": "entry-study",
+      "title": "Study",
+      "state": null,
+      "role": "unsure",
+      "way": "temperature",
+      "blocked": "stale",
+      "problem": "stale",
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": null,
+      "shortfall": null,
+      "fill": null,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.1,
+      "own_limit_w": null,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": null,
+      "setpoint": null
     }
   ],
   "others": [],
   "issues": [
-    {"id": "zone_unreadable_entry-study", "key": "zone_stale", "placeholders": {"zone": "Study"}}
+    {
+      "id": "zone_unreadable_entry-study",
+      "key": "zone_stale",
+      "placeholders": {
+        "zone": "Study"
+      }
+    }
   ],
-  "house": {"points": null, "threshold_w": 150, "ran": false}
+  "house": {
+    "shortage_fill": null,
+    "asked_w": null,
+    "threshold_w": 150,
+    "ran": false
+  }
 }

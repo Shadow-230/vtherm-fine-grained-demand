@@ -3,7 +3,7 @@
 // the panel says of each.
 import { describe, expect, it } from "vitest";
 import { viewOf } from "../src/answer";
-import { gaugeOf } from "../src/gauge";
+import { gaugesOf } from "../src/gauge";
 import { zoneRowsOf } from "../src/overview";
 import { houseCard, zoneCard } from "../src/wording";
 import readme from "./fixtures/README.md?raw";
@@ -62,12 +62,12 @@ describe.each(NAMES)("%s", (name) => {
     expect(Object.keys(one()).sort()).toEqual(["answer", "control", "house", "issues", "others", "reason", "unit", "zones"]);
     for (const zone of zonesOf(name)) {
       expect(Object.keys(zone).sort()).toEqual([
-        "blocked", "demand", "holds", "id", "may_call", "member", "own_limit", "points", "power_w", "problem", "role",
-        "setpoint", "shortfall", "state", "temperature", "title", "to_end", "way",
+        "asked_w", "blocked", "demand", "fill", "holds", "id", "may_call", "member", "own_limit", "own_limit_w", "power_w",
+        "problem", "role", "setpoint", "shortfall", "state", "temperature", "title", "to_end", "to_end_w", "way",
       ]);
     }
     const house = one()["house"] as Row | null;
-    if (house !== null) expect(Object.keys(house).sort()).toEqual(["points", "ran", "threshold_w"]);
+    if (house !== null) expect(Object.keys(house).sort()).toEqual(["asked_w", "ran", "shortage_fill", "threshold_w"]);
   });
 
   it("is of the right types, with known codes", () => {
@@ -81,7 +81,7 @@ describe.each(NAMES)("%s", (name) => {
       expect([null, "caller", "joined"]).toContain(zone["member"]);
       expect(typeof zone["may_call"]).toBe("boolean");
       expect(typeof zone["holds"]).toBe("boolean");
-      for (const key of ["demand", "shortfall", "points", "power_w", "own_limit", "to_end", "temperature", "setpoint"]) {
+      for (const key of ["demand", "shortfall", "fill", "asked_w", "power_w", "own_limit", "own_limit_w", "to_end", "to_end_w", "temperature", "setpoint"]) {
         const value = zone[key];
         expect(value === null || (typeof value === "number" && Number.isFinite(value)), key).toBe(true);
       }
@@ -114,36 +114,33 @@ describe.each(NAMES)("%s", (name) => {
     for (const other of one()["others"] as string[]) expect(ids).not.toContain(other);
   });
 
-  it("holds points only where they are judged, whole ones, that add up to the house's", () => {
-    const house = one()["house"] as { points: number | null; ran: boolean } | null;
-    expect(house === null).toBe(one()["reason"] === "evaluation_failed");
-    for (const zone of zonesOf(name)) expect(Number.isInteger(zone["points"]) && (zone["points"] as number) >= 0, String(zone["title"])).toBe(true);
-    if (house === null) return;
-    // An answer of `defer` after a gap still judges the zones: the number stays, and the panel draws a dash.
-    const blind = ["vt_not_readable", "no_zone_data"].includes(one()["reason"] as string);
-    expect(house.points === null, "points are not known only while the zones cannot be judged").toBe(blind);
-    if (house.points === null) return;
-    expect(Number.isInteger(house.points)).toBe(true);
-    // each is rounded down by itself, so the zones may come to a little less
-    const sum = zonesOf(name).reduce((all, zone) => all + (zone["points"] as number), 0);
-    expect(house.points - sum).toBeGreaterThanOrEqual(0);
-    expect(house.points - sum).toBeLessThan(Math.max(1, zonesOf(name).length));
-    // 100 points start the boiler
-    if (one()["answer"] === "idle" && one()["reason"] !== "too_short" && !house.ran) expect(house.points).toBeLessThan(100);
+  it("each zone has the figures of its own way, and none of the other", () => {
+    for (const zone of zonesOf(name)) {
+      const where = `${name} ${String(zone["title"])}`;
+      for (const key of ["asked_w", "own_limit_w", "to_end_w"]) if (zone["way"] !== "percent") expect(zone[key], `${where} ${key}`).toBeNull();
+      for (const key of ["fill", "own_limit", "to_end"]) if (zone["way"] !== "temperature") expect(zone[key], `${where} ${key}`).toBeNull();
+      if (zone["way"] !== "percent" || zone["asked_w"] === null) continue;
+      expect(zone["asked_w"], where).toBe(Math.round(((zone["demand"] as number) * (zone["power_w"] as number)) / 100));
+    }
   });
 
-  it("a zone by per cent: its points are its request, its power and the threshold, unless it is held back", () => {
-    const house = one()["house"] as { threshold_w: number | null } | null;
-    for (const zone of zonesOf(name)) {
-      if (zone["way"] !== "percent" || zone["state"] !== "asks") continue;
-      const where = `${name} ${String(zone["title"])}`;
-      const known = house !== null && house.threshold_w !== null && zone["power_w"] !== null;
-      if (zone["role"] === "no_power") expect([known, zone["points"]], where).toEqual([false, 0]);
-      if (!known || zone["role"] !== "adds" || (zone["points"] as number) === 0) continue;
-      const whole = Math.floor(((zone["demand"] as number) * (zone["power_w"] as number)) / (house.threshold_w as number) + 1e-6);
-      expect(zone["points"] as number, where).toBeLessThanOrEqual(whole);
-      if (zone["own_limit"] === 15) expect(zone["points"], where).toBe(whole);
-    }
+  it("holds the house's two sums apart: each is that of the zones of its way, and either one starts the boiler", () => {
+    const house = one()["house"] as { shortage_fill: number | null; asked_w: number | null; threshold_w: number | null; ran: boolean } | null;
+    expect(house === null).toBe(one()["reason"] === "evaluation_failed");
+    if (house === null) return;
+    const adding = zonesOf(name).filter((zone) => ["adds", "calls", "no_power"].includes(zone["role"] as string));
+    const sum = (way: string, key: string) => adding.filter((zone) => zone["way"] === way).reduce((all, zone) => all + ((zone[key] as number | null) ?? 0), 0);
+    if (house.shortage_fill !== null) expect(house.shortage_fill).toBeCloseTo(sum("temperature", "fill"), 5);
+    // a zone whose relay rests asks for its watts but adds none now
+    if (house.asked_w !== null) expect(house.asked_w).toBeLessThanOrEqual(sum("percent", "asked_w"));
+    if (house.asked_w !== null && one()["reason"] !== "resting") expect(house.asked_w).toBe(sum("percent", "asked_w"));
+    // nobody of a way: no sum of it
+    const used = (way: string) => zonesOf(name).some((zone) => zone["way"] === way);
+    if (!used("percent")) expect(house.asked_w).toBeNull();
+    if (!used("temperature")) expect(house.shortage_fill).toBeNull();
+    if (one()["answer"] !== "idle" || one()["reason"] === "too_short" || house.ran) return;
+    expect(house.shortage_fill ?? 0).toBeLessThan(1);
+    if (house.threshold_w !== null) expect(house.asked_w ?? 0).toBeLessThan(house.threshold_w);
   });
 
   it("is consistent in each zone", () => {
@@ -153,10 +150,10 @@ describe.each(NAMES)("%s", (name) => {
       if (role === "unreadable" || role === "unsure" || role === "no_percent" || role === "no_way") expect(zone["state"], where).toBeNull();
       expect(zone["state"] === "skipped", where).toBe(["zone_off", "window_open", "cooling"].includes(zone["blocked"] as string));
       if (role === "no_way") expect(zone["way"], where).toBeNull();
-      if ((zone["points"] as number | null) !== null && (zone["points"] as number) > 0) expect(zone["state"], where).toBe("asks");
+      if (((zone["fill"] as number | null) ?? 0) > 0) expect(zone["state"], where).toBe("asks");
       // Only a zone of the call holds it, and only it has a rest.
-      if (zone["holds"] === true || zone["to_end"] !== null) expect(zone["member"], where).not.toBeNull();
-      if (zone["to_end"] !== null) expect(zone["to_end"] as number, where).toBeGreaterThanOrEqual(0);
+      if (zone["holds"] === true || zone["to_end"] !== null || zone["to_end_w"] !== null) expect(zone["member"], where).not.toBeNull();
+      for (const key of ["to_end", "to_end_w"]) if (zone[key] !== null) expect(zone[key] as number, where).toBeGreaterThanOrEqual(0);
     }
   });
 
@@ -167,8 +164,8 @@ describe.each(NAMES)("%s", (name) => {
       for (const control of ["active", "waiting", "unsupported", "taken", "not_configured", "from_the_future"]) {
         const shown = shownOf(name, { control });
         const cards = [houseCard(shown, vt({ state: "on", callers: ["Attic"] }), t, language), ...ids.map((id) => zoneCard(shown, id, t, language))];
-        const gauge = shown.kind === "view" ? gaugeOf(shown.view, t, language) : null;
-        const texts = [...cards.flatMap(textsOf), ...zoneRowsOf(shown, t, language).flatMap((row) => [row.reason, row.detail ?? "", row.points ?? "", row.temperature]), gauge?.caption ?? "", gauge?.label ?? ""];
+        const gauges = shown.kind === "view" ? gaugesOf(shown.view, t, language) : null;
+        const texts = [...cards.flatMap(textsOf), ...zoneRowsOf(shown, t, language).flatMap((row) => [row.asks, ...row.under, row.temperature]), ...(gauges?.list ?? []).flatMap((one) => [one.title, one.value, one.caption ?? "", one.label]), gauges?.why ?? ""];
         for (const text of texts) expect(text, `${language} ${control}`).not.toMatch(/\{\w*\}|^(dashboard|entity|issues)\.|undefined|NaN|\[object/);
       }
     }
@@ -178,7 +175,7 @@ describe.each(NAMES)("%s", (name) => {
 describe("what the panel says of each shared answer", () => {
   const t = translator("en");
   const house = (name: FixtureName, language: Language = "en") => houseCard(shownOf(name), VT_SILENT, translator(language), language);
-  const gauge = (name: FixtureName) => gaugeOf(viewOf(answerOf(name)), t, "en");
+  const gauges = (name: FixtureName) => (gaugesOf(viewOf(answerOf(name)), t, "en")?.list ?? []).map((one) => [one.title, one.value, one.caption]);
   const zone = (name: FixtureName, id: string) => zoneCard(shownOf(name), `entry-${id}`, t, "en");
   const reason = (code: string) => t(`entity.binary_sensor.heat_call.state_attributes.reason.state.${code}`);
 
@@ -211,47 +208,55 @@ describe("what the panel says of each shared answer", () => {
     expect(house("idle-no-zones").why).toBe("No zone to ask. Tick the zones that heat from the boiler in Versatile Thermostat");
   });
 
-  it.each<[FixtureName, string | null, number | null]>([
-    ["heat-together", "120", 100],
-    ["heat-alone", "800", 100],
-    ["heat-lasting", "66", null],
-    ["heat-fahrenheit", "1060", 100],
-    ["idle-below-limit", "60", 100],
-    ["idle-too-short", "1200", 100],
-    ["idle-resting", "0", null],
-    ["idle-no-power", "60", 100],
-    ["idle-no-zone-data", "—", 100],
-    ["defer-active-full-zone", "—", 100],
-    ["defer-not-readable", "—", 100],
-  ])("%s: the gauge reads %s", (name, text, start) => {
-    const one = gauge(name);
-    expect(one?.valueText).toBe(text);
-    expect(one?.start).toBe(start);
+  const FROM_150 = "the boiler starts from 150\u00a0W";
+  const MARK = "the boiler starts at the mark";
+
+  it.each<[FixtureName, (string | null)[][]]>([
+    ["heat-together", [["By power", "180\u00a0W", FROM_150], ["By temperature", "too little", MARK]]],
+    ["heat-alone", [["By temperature", "enough", MARK]]],
+    ["heat-empty-title", [["By power", "990\u00a0W", FROM_150]]],
+    ["heat-lasting", [["By power", "100\u00a0W", "the call goes on"], ["By temperature", "heating", "the call goes on"]]],
+    ["heat-fahrenheit", [["By temperature", "enough", MARK]]],
+    ["heat-failed", []],
+    ["idle-nothing", [["By power", "0\u00a0W", FROM_150], ["By temperature", "nobody asks", MARK]]],
+    ["idle-below-limit", [["By power", "90\u00a0W", FROM_150], ["By temperature", "nobody asks", MARK]]],
+    ["idle-custom-limits", [["By power", "300\u00a0W", "the boiler starts from 1500\u00a0W"], ["By temperature", "too little", MARK]]],
+    ["idle-too-short", [["By temperature", "enough", MARK]]],
+    ["idle-resting", [["By power", "200\u00a0W", "the call goes on"]]],
+    ["idle-no-power", [["By power", "800\u00a0W", "no power threshold in VT"], ["By temperature", "too little", MARK]]],
+    ["idle-no-zones", []],
+    ["idle-no-zone-data", [["By temperature", "not known", MARK]]],
+    ["idle-all-silent", [["By temperature", "not known", MARK]]],
+    ["defer-active-full-zone", [["By temperature", "not known", MARK]]],
+    ["defer-not-readable", [["By temperature", "not known", MARK]]],
+    ["defer-failed", []],
+  ])("%s: the gauges, one for each way in use", (name, expected) => {
+    expect(gauges(name)).toEqual(expected);
   });
 
-  it("heat-lasting: each zone of the call with its rest", () => {
-    expect(house("heat-lasting").limits).toEqual(["Bedroom: until its request falls by 5%", "Living room: until it is 0.05\u00a0°C warmer"]);
-    expect(zone("heat-lasting", "living").why[0]).toBe("By temperature: 0.05\u00a0°C above its setpoint");
+  it("heat-lasting: each zone of the call with its rest, in its own way", () => {
+    expect(house("heat-lasting").limits).toEqual(["Bedroom: until it asks for 50\u00a0W less", "Living room: until it is 0.05\u00a0°C warmer"]);
+    expect(zone("heat-lasting", "living").why[0]).toBe("0.05\u00a0°C above its setpoint");
     expect(zone("heat-lasting", "living").limits).toContain("The call goes on until it is 0.05\u00a0°C warmer");
-    expect(zone("heat-lasting", "bedroom").limits).toContain("The call goes on until its request falls by 5%");
+    expect(zone("heat-lasting", "bedroom").limits).toContain("The call goes on until it asks for 50\u00a0W less");
   });
 
   it("idle-resting: the call goes on for the caller, the other zone only heated along", () => {
     expect(house("idle-resting").limits).toEqual([
-      "Living room: until its request falls by 35%",
+      "Living room: until it asks for 350\u00a0W less",
       "Bedroom: only heated along, the call does not wait for it",
     ]);
     expect(house("idle-resting").head.icon).toBe("pause");
   });
 
-  it("heat-together: a call the boiler has not started yet", () => {
+  it("heat-together: a call the boiler has not started yet, and each zone with what it asks for", () => {
     expect(house("heat-together").limits).toEqual(["The boiler has not started yet: the call is taken back at once when the need goes."]);
-    expect(house("heat-together").zones?.counted).toEqual(["Bedroom (60\u00a0pts)", "Living room (60\u00a0pts)"]);
+    expect(house("heat-together").zones?.counted).toEqual(["Bedroom (90\u00a0W)", "Kitchen (90\u00a0W)", "Living room (0.06\u00a0°C missing)"]);
   });
 
   it("heat-roles: every zone in the list its role puts it in, and each tile speaks by its role", () => {
     expect(house("heat-roles").zones).toEqual({
-      counted: ["Attic (800\u00a0pts)", "Bedroom (60\u00a0pts)"],
+      counted: ["Bedroom (90\u00a0W)", "Attic (0.8\u00a0°C missing)"],
       total: 11,
       closed: ["Kitchen"],
       openingUnknown: ["Nursery"],
@@ -290,49 +295,63 @@ describe("what the panel says of each shared answer", () => {
   it("idle-not-alone: the cold zone that may not call alone is still listed", () => {
     expect(house("idle-not-alone").zones?.notAlone).toEqual(["Attic"]);
     expect(house("idle-not-alone").zones?.counted).toEqual([]);
-    expect(zone("idle-not-alone", "attic").limits).toEqual(["May not call the boiler alone (set in the plugin)"]);
+    expect(zone("idle-not-alone", "attic").limits).toEqual(["Never alone, only helps the others"]);
   });
 
-  it("idle-below-limit: the points of the only open zone, what 100 of them are, and what stands behind them", () => {
-    expect(house("idle-below-limit").limits).toEqual([
-      "The points of the open zones add up.",
-      "For the zones by per cent, 100 points are 150\u00a0W: Versatile Thermostat's power threshold.",
-    ]);
+  it("idle-below-limit: the watts of the only open zone, and from how many the boiler starts", () => {
+    expect(house("idle-below-limit").limits).toEqual([]);
     expect(zone("idle-below-limit", "hallway")).toMatchObject({
-      why: ["By per cent: asks for 9% of 1000\u00a0W"],
-      part: "Gives 60\u00a0points; the boiler starts from\u00a0100",
-      limits: ["Starts the boiler by itself from a request of 15%"],
+      why: ["Asks for 90\u00a0W of 1000\u00a0W"],
+      limits: ["The boiler starts when the zones together ask for 150\u00a0W"],
     });
   });
 
-  it("idle-no-power: the zones without a threshold are named, and the one with a request of its own still calls from it", () => {
+  it("idle-no-power: the zones without a threshold are named, and the one with watts of its own still calls from them", () => {
     expect(house("idle-no-power").repairs).toEqual(["Versatile Thermostat's power threshold is off"]);
-    expect(house("idle-no-power").zones).toMatchObject({ counted: ["Hallway (60\u00a0pts)"], noPower: ["Bathroom", "Bedroom"] });
-    expect(house("idle-no-power").limits).toEqual(["The points of the open zones add up."]);
+    expect(house("idle-no-power").zones).toMatchObject({ counted: ["Hallway (0.06\u00a0°C missing)"], noPower: ["Bathroom", "Bedroom"] });
     const role = t("entity.sensor.zone_request.state_attributes.role.state.no_power");
     expect(zone("idle-no-power", "bedroom")).toMatchObject({
       head: { icon: "warning", tone: "warning", text: role },
-      why: ["By per cent: asks for 60% of 1000\u00a0W"],
-      part: null,
-      limits: [],
+      why: ["Asks for 600\u00a0W of 1000\u00a0W"],
+      limits: ["Versatile Thermostat has no power threshold"],
     });
-    expect(zone("idle-no-power", "bathroom").limits).toEqual(["Starts the boiler by itself from a request of 30%"]);
-    const rows = zoneRowsOf(shownOf("idle-no-power"), t, "en").map((row) => [row.title, row.points, row.some]);
-    expect(rows).toEqual([["Bathroom", "0\u00a0pts", false], ["Bedroom", "0\u00a0pts", false], ["Hallway", "60\u00a0pts", true]]);
+    expect(zone("idle-no-power", "bathroom").limits).toEqual(["Starts the boiler by itself when it asks for 300\u00a0W"]);
+    const rows = zoneRowsOf(shownOf("idle-no-power"), t, "en").map((row) => [row.title, row.asks, row.under, row.counts]);
+    expect(rows).toEqual([
+      ["Bathroom", "200\u00a0W of 1000\u00a0W", ["alone from 300\u00a0W"], false],
+      ["Bedroom", "600\u00a0W of 1000\u00a0W", ["no power threshold in VT"], false],
+      ["Hallway", "0.06\u00a0°C missing", ["alone from 0.1\u00a0°C"], true],
+    ]);
   });
 
   it("idle-custom-limits: each zone's own limit in its way", () => {
     expect(zone("idle-custom-limits", "living").limits).toEqual(["Starts the boiler by itself from 0.5\u00a0°C below its setpoint"]);
-    expect(zone("idle-custom-limits", "bedroom").limits).toEqual(["Starts the boiler by itself from a request of 60%"]);
-    // it asks for 30 %, 200 points of 150 W, but under its 60 % it has no more than the others
-    expect(zone("idle-custom-limits", "bedroom").why).toEqual([
-      "By per cent: asks for 30% of 1000\u00a0W",
-      "Under 60% it has at most as many points as the other zones together",
+    expect(zone("idle-custom-limits", "bedroom").limits).toEqual([
+      "The boiler starts when the zones together ask for 1500\u00a0W",
+      "Starts the boiler by itself when it asks for 600\u00a0W",
     ]);
+    expect(zone("idle-custom-limits", "bedroom").why).toEqual(["Asks for 300\u00a0W of 1000\u00a0W"]);
+  });
+
+  it("heat-roles: a zone that does not count still says what it asks for, under what is in the way", () => {
+    const rows = Object.fromEntries(zoneRowsOf(shownOf("heat-roles"), t, "en").map((row) => [row.title, [row.asks, ...row.under]]));
+    expect(rows).toEqual({
+      Attic: ["0.8\u00a0°C missing", "calls the boiler", "alone from 0.1\u00a0°C"],
+      Bedroom: ["90\u00a0W of 1000\u00a0W"],
+      Cellar: ["off"],
+      "Garden room": ["does not say how much it asks for"],
+      Hallway: ["valve open, but not asking", "0.3\u00a0°C missing"],
+      Kitchen: ["valve closed", "1000\u00a0W of 1000\u00a0W"],
+      Loft: ["way of calling not chosen"],
+      Nursery: ["not known if open", "400\u00a0W of 1000\u00a0W"],
+      Pantry: ["not asking"],
+      Porch: ["cannot be read", "Not reached through Versatile Thermostat"],
+      Study: ["thermometer silent", "Temperature too old"],
+    });
   });
 
   it("heat-fahrenheit: figures in °F, never converted", () => {
-    expect(zone("heat-fahrenheit", "bedroom").why[0]).toBe("By temperature: 0.11\u00a0°F below its setpoint");
+    expect(zone("heat-fahrenheit", "bedroom").why[0]).toBe("0.11\u00a0°F below its setpoint");
     expect(JSON.stringify([house("heat-fahrenheit"), zoneRowsOf(shownOf("heat-fahrenheit"), t, "en")])).not.toContain("°C");
   });
 
@@ -343,6 +362,6 @@ describe("what the panel says of each shared answer", () => {
     expect(house("defer-active-full-zone").limits).toEqual([]);
     expect(house("heat-control-taken").decides?.text).toBe("This answer is not used: another plugin decides");
     expect(house("heat-control-taken").limits).toEqual([]);
-    expect(house("heat-empty-title").zones?.counted).toEqual([expect.stringMatching(/^entry-loft \(\d+\spts\)$/)]);
+    expect(house("heat-empty-title").zones?.counted).toEqual(["entry-loft (990\u00a0W)"]);
   });
 });
