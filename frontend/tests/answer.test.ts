@@ -2,11 +2,11 @@
 // not an answer, is refused instead of drawn as a guess. A figure that is not finite is not known, and
 // only an explicit value changes what a zone may do or what the call has done.
 import { describe, expect, it } from "vitest";
-import { IncompleteAnswer, viewOf } from "../src/answer";
+import { IncompleteAnswer, viewOf, zoneCounts } from "../src/answer";
 import { answer, bedroom, living, study, type Raw } from "./made-answers";
 
 const NON_FINITE = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
-const FIGURES = ["demand", "temperature", "setpoint", "shortfall", "points", "power_w", "own_limit", "to_end"] as const;
+const FIGURES = ["demand", "temperature", "setpoint", "shortfall", "fill", "asked_w", "power_w", "own_limit", "own_limit_w", "to_end", "to_end_w"] as const;
 
 const first = (patch: Raw) => viewOf(answer({ zones: [living(patch)] })).zones[0];
 const houseOf = (house: unknown) => viewOf(answer({ house })).house;
@@ -15,7 +15,7 @@ describe("viewOf, a whole answer", () => {
   it("is read as the plugin sent it", () => {
     const view = viewOf(answer({ zones: [living(), bedroom(), study()] }));
     expect(view).toMatchObject({ answer: "heat", reason: "together", control: "active", unit: "°C", others: ["entry-garage"], issues: [] });
-    expect(view.house).toEqual({ points: 130, threshold_w: 800, ran: false });
+    expect(view.house).toEqual({ shortage_fill: 1.2, asked_w: 240, threshold_w: 800, ran: false });
     expect(view.zones[0]).toEqual({
       id: "entry-living",
       title: "Living room",
@@ -30,14 +30,17 @@ describe("viewOf, a whole answer", () => {
       temperature: 19.3,
       setpoint: 20.5,
       shortfall: 1.2,
-      points: 100,
+      fill: 1.2,
+      asked_w: null,
       power_w: 1000,
       own_limit: 1,
+      own_limit_w: null,
       holds: true,
       to_end: 0.4,
+      to_end_w: null,
     });
-    expect(view.zones[1]).toMatchObject({ way: "percent", member: null, holds: false, demand: 24, points: 30, power_w: 1000, own_limit: 80 });
-    expect(view.zones[2]).toMatchObject({ state: null, role: "unreadable", blocked: "stale", problem: "stale", points: null, power_w: null });
+    expect(view.zones[1]).toMatchObject({ way: "percent", member: null, holds: false, demand: 24, fill: null, asked_w: 240, power_w: 1000, own_limit: null, own_limit_w: 600 });
+    expect(view.zones[2]).toMatchObject({ state: null, role: "unreadable", blocked: "stale", problem: "stale", fill: null, asked_w: null, power_w: null });
   });
 
   it("carries no limits and nothing else it was sent besides", () => {
@@ -45,7 +48,8 @@ describe("viewOf, a whole answer", () => {
     expect(Object.keys(view).sort()).toEqual(["answer", "control", "house", "issues", "others", "reason", "unit", "zones"]);
     const row = first({ rule: "demand", alone: true, waiting_min: 3 }) as unknown as Raw;
     for (const key of ["rule", "alone", "waiting_min"]) expect(key in row, key).toBe(false);
-    expect(Object.keys(houseOf({ points: 1, threshold_w: 800, ran: true, fill: 2, power_w: 3 }) as object).sort()).toEqual(["points", "ran", "threshold_w"]);
+    const house = houseOf({ shortage_fill: 1, asked_w: 2, threshold_w: 800, ran: true, fill: 2, power_w: 3 });
+    expect(Object.keys(house as object).sort()).toEqual(["asked_w", "ran", "shortage_fill", "threshold_w"]);
   });
 
   it("takes house null (the check failed) as it is", () => {
@@ -176,7 +180,7 @@ describe("viewOf, a zone that is not whole", () => {
   });
 
   it("keeps a figure of zero and one below zero", () => {
-    expect(first({ points: 0, shortfall: -0.4, to_end: 0 })).toMatchObject({ points: 0, shortfall: -0.4, to_end: 0 });
+    expect(first({ fill: 0, asked_w: 0, shortfall: -0.4, to_end: 0 })).toMatchObject({ fill: 0, asked_w: 0, shortfall: -0.4, to_end: 0 });
   });
 
   it("takes a way only when it is one of the two: nobody has chosen it otherwise", () => {
@@ -204,23 +208,54 @@ describe("viewOf, a zone that is not whole", () => {
 });
 
 describe("viewOf, the house", () => {
-  it.each(NON_FINITE)("points or a threshold of %s are not known", (bad) => {
-    expect(houseOf({ points: bad, threshold_w: bad, ran: true })).toEqual({ points: null, threshold_w: null, ran: true });
+  const UNKNOWN = { shortage_fill: null, asked_w: null, threshold_w: null };
+
+  it.each(NON_FINITE)("sums or a threshold of %s are not known", (bad) => {
+    expect(houseOf({ shortage_fill: bad, asked_w: bad, threshold_w: bad, ran: true })).toEqual({ ...UNKNOWN, ran: true });
   });
 
-  it("points or a threshold that are a text, or missing, are not known", () => {
-    expect(houseOf({ points: "100", threshold_w: "800", ran: false })).toEqual({ points: null, threshold_w: null, ran: false });
-    expect(houseOf({})).toEqual({ points: null, threshold_w: null, ran: false });
+  it("sums or a threshold that are a text, or missing, are not known", () => {
+    expect(houseOf({ shortage_fill: "1", asked_w: "100", threshold_w: "800", ran: false })).toEqual({ ...UNKNOWN, ran: false });
+    expect(houseOf({})).toEqual({ ...UNKNOWN, ran: false });
   });
 
-  it("the per cent of the earlier measure is not taken for points", () => {
-    expect(houseOf({ fill: 75, ran: false })?.points).toBeNull();
-    expect(first({ part: 75, points: undefined })?.points).toBeNull();
+  it("a sum of nothing is 0, a threshold of nothing is none", () => {
+    expect(houseOf({ shortage_fill: 0, asked_w: 0, threshold_w: 800, ran: false })).toEqual({ shortage_fill: 0, asked_w: 0, threshold_w: 800, ran: false });
+    for (const threshold_w of [0, -1]) expect(houseOf({ asked_w: 100, threshold_w })?.threshold_w, String(threshold_w)).toBeNull();
   });
 
   it("the boiler has run only where the answer says `true`", () => {
-    expect(houseOf({ points: 100, ran: true })?.ran).toBe(true);
-    for (const ran of [false, null, undefined, 1, "true", [], {}]) expect(houseOf({ points: 100, ran })?.ran, String(ran)).toBe(false);
+    expect(houseOf({ shortage_fill: 1, ran: true })?.ran).toBe(true);
+    for (const ran of [false, null, undefined, 1, "true", [], {}]) expect(houseOf({ shortage_fill: 1, ran })?.ran, String(ran)).toBe(false);
+  });
+});
+
+describe("zoneCounts, whether a zone counts now", () => {
+  const counts = (patch: Raw): boolean => zoneCounts(first({ member: null, holds: false, role: "adds", ...patch })!);
+
+  it("an open zone that adds something: a part of the start, or watts, each by its own way", () => {
+    expect(counts({ fill: 0.1 })).toBe(true);
+    expect(counts({ way: "percent", fill: null, asked_w: 1 })).toBe(true);
+    // the other way's figure does not count for it
+    expect(counts({ fill: null, asked_w: 500 })).toBe(false);
+    expect(counts({ way: "percent", fill: 1, asked_w: null })).toBe(false);
+  });
+
+  it("nothing added, or not known, does not count", () => {
+    for (const fill of [0, null]) expect(counts({ fill }), String(fill)).toBe(false);
+    for (const asked_w of [0, null]) expect(counts({ way: "percent", fill: null, asked_w }), String(asked_w)).toBe(false);
+  });
+
+  it("a zone that is closed or cannot be judged does not count, however much it asks for", () => {
+    for (const role of ["closed", "held_open", "opening_unknown", "no_power", "unreadable", "warm"]) {
+      expect(counts({ role, fill: 2 }), role).toBe(false);
+      expect(counts({ role, way: "percent", fill: null, asked_w: 900 }), role).toBe(false);
+    }
+  });
+
+  it("a zone of the running call counts, whatever it asks for now", () => {
+    expect(counts({ role: "calls", fill: 0 })).toBe(true);
+    for (const member of ["caller", "joined"]) expect(counts({ member, role: "warm", fill: 0 }), member).toBe(true);
   });
 });
 

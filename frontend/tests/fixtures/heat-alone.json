@@ -5,19 +5,58 @@
   "unit": "°C",
   "zones": [
     {
-      "id": "entry-attic", "title": "Attic",
-      "state": "asks", "role": "calls", "way": "temperature", "blocked": null, "problem": null,
-      "may_call": true, "member": "caller", "holds": true, "demand": 40.0, "shortfall": 0.8,
-      "points": 800, "power_w": 1000.0, "own_limit": 0.1, "to_end": 0.9, "temperature": 20.2, "setpoint": 21.0
+      "id": "entry-attic",
+      "title": "Attic",
+      "state": "asks",
+      "role": "calls",
+      "way": "temperature",
+      "blocked": null,
+      "problem": null,
+      "may_call": true,
+      "member": "caller",
+      "holds": true,
+      "demand": 40.0,
+      "shortfall": 0.8,
+      "fill": 8.0,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.1,
+      "own_limit_w": null,
+      "to_end": 0.9,
+      "to_end_w": null,
+      "temperature": 20.2,
+      "setpoint": 21.0
     },
     {
-      "id": "entry-living", "title": "Living room",
-      "state": "none", "role": "warm", "way": "temperature", "blocked": null, "problem": null,
-      "may_call": true, "member": null, "holds": false, "demand": 10.0, "shortfall": 0.0,
-      "points": 0, "power_w": 1000.0, "own_limit": 0.1, "to_end": null, "temperature": 21.0, "setpoint": 21.0
+      "id": "entry-living",
+      "title": "Living room",
+      "state": "none",
+      "role": "warm",
+      "way": "temperature",
+      "blocked": null,
+      "problem": null,
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": 10.0,
+      "shortfall": 0.0,
+      "fill": 0.0,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.1,
+      "own_limit_w": null,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": 21.0,
+      "setpoint": 21.0
     }
   ],
   "others": [],
   "issues": [],
-  "house": {"points": 800, "threshold_w": 150, "ran": false}
+  "house": {
+    "shortage_fill": 8.0,
+    "asked_w": null,
+    "threshold_w": 150,
+    "ran": false
+  }
 }

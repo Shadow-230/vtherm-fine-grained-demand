@@ -126,7 +126,7 @@ function names(label: string, titles: readonly string[]): TemplateResult | typeo
   return titles.length === 0 ? nothing : html`<p class="grey small">${label}: ${titles.join(", ")}</p>`;
 }
 
-/** "Zones that count: 2 of 3: Kitchen (40 pts), Hall (12 pts)", the most points first. */
+/** "Zones that count: 2 of 3: Kitchen (1200 W), Hall (0.1 °C missing)", by power first. */
 export function zonesCounted(zones: NonNullable<HouseCard["zones"]>, t: Translate): TemplateResult {
   return html`<p class="counted">
     <strong>${t("dashboard.house.zones.counted", { n: zones.counted.length, m: zones.total })}</strong>${zones.counted

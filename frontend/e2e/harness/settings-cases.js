@@ -52,7 +52,7 @@ const TEXTS = {
   },
 };
 
-const field = (key, name, description, selector, value, when) => ({ key, name, description, value, selector, ...(when ? { when } : {}) });
+const field = (key, name, description, selector, value, when = [], or_when = []) => ({ key, name, description, value, selector, when, or_when });
 const numberBox = (unit) => ({ number: { mode: "box", unit_of_measurement: unit } });
 
 /**

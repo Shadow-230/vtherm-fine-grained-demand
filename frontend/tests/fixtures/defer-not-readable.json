@@ -5,22 +5,73 @@
   "unit": "°C",
   "zones": [
     {
-      "id": "entry-bedroom", "title": "Bedroom",
-      "state": null, "role": "unreadable", "way": "temperature", "blocked": "stale", "problem": "unlinked",
-      "may_call": true, "member": null, "holds": false, "demand": null, "shortfall": null,
-      "points": 0, "power_w": 1000.0, "own_limit": 0.1, "to_end": null, "temperature": null, "setpoint": null
+      "id": "entry-bedroom",
+      "title": "Bedroom",
+      "state": null,
+      "role": "unreadable",
+      "way": "temperature",
+      "blocked": "stale",
+      "problem": "unlinked",
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": null,
+      "shortfall": null,
+      "fill": null,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.1,
+      "own_limit_w": null,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": null,
+      "setpoint": null
     },
     {
-      "id": "entry-living", "title": "Living room",
-      "state": null, "role": "unreadable", "way": "temperature", "blocked": "stale", "problem": "unlinked",
-      "may_call": true, "member": null, "holds": false, "demand": null, "shortfall": null,
-      "points": 0, "power_w": 1000.0, "own_limit": 0.1, "to_end": null, "temperature": null, "setpoint": null
+      "id": "entry-living",
+      "title": "Living room",
+      "state": null,
+      "role": "unreadable",
+      "way": "temperature",
+      "blocked": "stale",
+      "problem": "unlinked",
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": null,
+      "shortfall": null,
+      "fill": null,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.1,
+      "own_limit_w": null,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": null,
+      "setpoint": null
     }
   ],
   "others": [],
   "issues": [
-    {"id": "zone_unreadable_entry-bedroom", "key": "zone_unlinked", "placeholders": {"zone": "Bedroom"}},
-    {"id": "zone_unreadable_entry-living", "key": "zone_unlinked", "placeholders": {"zone": "Living room"}}
+    {
+      "id": "zone_unreadable_entry-bedroom",
+      "key": "zone_unlinked",
+      "placeholders": {
+        "zone": "Bedroom"
+      }
+    },
+    {
+      "id": "zone_unreadable_entry-living",
+      "key": "zone_unlinked",
+      "placeholders": {
+        "zone": "Living room"
+      }
+    }
   ],
-  "house": {"points": null, "threshold_w": 150, "ran": false}
+  "house": {
+    "shortage_fill": null,
+    "asked_w": null,
+    "threshold_w": 150,
+    "ran": false
+  }
 }

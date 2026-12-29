@@ -4,9 +4,15 @@
   "control": "active",
   "unit": "°C",
   "zones": [],
-  "others": ["entry-garage"],
+  "others": [
+    "entry-garage"
+  ],
   "issues": [
-    {"id": "thresholds_zero", "key": "thresholds_zero", "placeholders": {}}
+    {
+      "id": "thresholds_zero",
+      "key": "thresholds_zero",
+      "placeholders": {}
+    }
   ],
   "house": null
 }

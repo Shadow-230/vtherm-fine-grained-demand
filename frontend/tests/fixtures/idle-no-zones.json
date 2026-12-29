@@ -4,9 +4,21 @@
   "control": "active",
   "unit": "°C",
   "zones": [],
-  "others": ["entry-cellar", "entry-garage"],
-  "issues": [
-    {"id": "no_zones", "key": "no_zones", "placeholders": {}}
+  "others": [
+    "entry-cellar",
+    "entry-garage"
   ],
-  "house": {"points": null, "threshold_w": 150, "ran": false}
+  "issues": [
+    {
+      "id": "no_zones",
+      "key": "no_zones",
+      "placeholders": {}
+    }
+  ],
+  "house": {
+    "shortage_fill": null,
+    "asked_w": null,
+    "threshold_w": 150,
+    "ran": false
+  }
 }

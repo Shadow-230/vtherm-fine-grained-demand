@@ -1,6 +1,6 @@
 // The plugin's views as three cards for the user's own dashboards (Lovelace), beside the tab and the
-// tiles of the VTherm Dashboard: the boiler (what the zones ask and why, the gauge of the points, the
-// zones that count), the chart (the last hours) and the zones (each with its reason and its
+// tiles of the VTherm Dashboard: the boiler (what the zones ask and why, a gauge for each way of calling,
+// the zones that count), the chart (the last hours) and the zones (each with what it asks for and its
 // temperature). The plugin loads this module on every page of Home Assistant while it runs
 // (`cards.py`), so the cards are in the card picker with no step of the user's.
 //
@@ -22,7 +22,7 @@ import type { Hass } from "@vtherm/dashboard-sdk";
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import type { VtBoiler } from "./boiler";
 import { defineChart } from "./chart";
-import { GAUGE_STYLES, gaugeDrawing, gaugeOf } from "./gauge";
+import { GAUGE_STYLES, gaugesDrawing, gaugesOf, knownGauges } from "./gauge";
 import { FIRST_RANGE, HistoryPoll, RANGES } from "./history";
 import { REPAIRS_PATH, STYLES, line, zonesThatCount } from "./lines";
 import { Poll, REFRESH_MS } from "./poll";
@@ -195,9 +195,6 @@ const CARD_STYLES = [
       border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, var(--divider-color, #cccccc));
       box-shadow: var(--ha-card-box-shadow, none);
     }
-    .gauge-block .gauge {
-      max-width: 260px;
-    }
   `,
 ];
 
@@ -260,8 +257,8 @@ abstract class PluginCard extends LitElement {
   static styles = CARD_STYLES;
 }
 
-/** The house in a card: does the plugin ask for heat and why, the gauge of the points, which zones count,
- * and the active repairs on top. */
+/** The house in a card: does the plugin ask for heat and why, a gauge for each way of calling, which zones
+ * count, and the active repairs on top. */
 export class BoilerCard extends PluginCard {
   protected readonly name = "boiler";
   private readonly poll = new Poll(this);
@@ -281,9 +278,8 @@ export class BoilerCard extends PluginCard {
   protected body(t: Translate, language: string): TemplateResult {
     const shown = this.poll.shown;
     const card = houseCard(shown, NO_BOILER, t, language);
-    // Where the points are not known there is nothing to draw: the head says why.
-    const known = shown.kind === "view" ? gaugeOf(shown.view, t, language) : null;
-    const gauge = known === null || known.value === null ? null : known;
+    // Where it is not known what the zones ask for there is nothing to draw: the head says why.
+    const gauges = shown.kind === "view" ? knownGauges(gaugesOf(shown.view, t, language)) : null;
     return html`<div class="stack">
       ${card.repairs.map((text) => {
         const said = line({ icon: "warning", text, tone: "warning" });
@@ -291,9 +287,9 @@ export class BoilerCard extends PluginCard {
       })}
       ${line(card.head, "head")} ${card.why === null ? nothing : html`<p class="why">${card.why}</p>`}
       ${card.decides === null || card.decides.icon === "check" ? nothing : line(card.decides, "small")}
-      ${gauge === null
+      ${gauges === null
         ? nothing
-        : html`<div class="gauge-block"><h4>${t("dashboard.overview.votes")}</h4>${gaugeDrawing(gauge, false)}</div>`}
+        : html`<div class="gauge-block"><h4>${t("dashboard.overview.near")}</h4>${gaugesDrawing(gauges, false)}</div>`}
       ${card.limits.map((text) => html`<p class="grey small">${text}</p>`)}
       ${zonesThatCount(card, shown, t)}
     </div>`;

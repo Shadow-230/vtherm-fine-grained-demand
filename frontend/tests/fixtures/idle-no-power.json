@@ -5,27 +5,89 @@
   "unit": "°C",
   "zones": [
     {
-      "id": "entry-bathroom", "title": "Bathroom",
-      "state": "asks", "role": "no_power", "way": "percent", "blocked": null, "problem": null,
-      "may_call": true, "member": null, "holds": false, "demand": 20.0, "shortfall": 0.4,
-      "points": 0, "power_w": 1000.0, "own_limit": 30.0, "to_end": null, "temperature": 20.6, "setpoint": 21.0
+      "id": "entry-bathroom",
+      "title": "Bathroom",
+      "state": "asks",
+      "role": "no_power",
+      "way": "percent",
+      "blocked": null,
+      "problem": null,
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": 20.0,
+      "shortfall": 0.4,
+      "fill": null,
+      "asked_w": 200,
+      "power_w": 1000,
+      "own_limit": null,
+      "own_limit_w": 300,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": 20.6,
+      "setpoint": 21.0
     },
     {
-      "id": "entry-bedroom", "title": "Bedroom",
-      "state": "asks", "role": "no_power", "way": "percent", "blocked": null, "problem": null,
-      "may_call": true, "member": null, "holds": false, "demand": 60.0, "shortfall": 0.3,
-      "points": 0, "power_w": 1000.0, "own_limit": null, "to_end": null, "temperature": 20.7, "setpoint": 21.0
+      "id": "entry-bedroom",
+      "title": "Bedroom",
+      "state": "asks",
+      "role": "no_power",
+      "way": "percent",
+      "blocked": null,
+      "problem": null,
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": 60.0,
+      "shortfall": 0.3,
+      "fill": null,
+      "asked_w": 600,
+      "power_w": 1000,
+      "own_limit": null,
+      "own_limit_w": null,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": 20.7,
+      "setpoint": 21.0
     },
     {
-      "id": "entry-hallway", "title": "Hallway",
-      "state": "asks", "role": "adds", "way": "temperature", "blocked": null, "problem": null,
-      "may_call": true, "member": null, "holds": false, "demand": 10.0, "shortfall": 0.06,
-      "points": 60, "power_w": 1000.0, "own_limit": 0.1, "to_end": null, "temperature": 20.94, "setpoint": 21.0
+      "id": "entry-hallway",
+      "title": "Hallway",
+      "state": "asks",
+      "role": "adds",
+      "way": "temperature",
+      "blocked": null,
+      "problem": null,
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": 10.0,
+      "shortfall": 0.06,
+      "fill": 0.6,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.1,
+      "own_limit_w": null,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": 20.94,
+      "setpoint": 21.0
     }
   ],
   "others": [],
   "issues": [
-    {"id": "power_threshold_missing", "key": "power_threshold_missing", "placeholders": {"zones": "Bedroom"}}
+    {
+      "id": "power_threshold_missing",
+      "key": "power_threshold_missing",
+      "placeholders": {
+        "zones": "Bedroom"
+      }
+    }
   ],
-  "house": {"points": 60, "threshold_w": null, "ran": false}
+  "house": {
+    "shortage_fill": 0.6,
+    "asked_w": 800,
+    "threshold_w": null,
+    "ran": false
+  }
 }

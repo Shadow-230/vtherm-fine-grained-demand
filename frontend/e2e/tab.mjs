@@ -24,7 +24,7 @@
 import { LOOKS as BASE_LOOKS, fit, open, picture, report } from "./browser.mjs";
 import { OWN_PREFIX, TEXT_INSET_PX, layoutProblems } from "./checks.mjs";
 import { quiet, ownText } from "./dashboard.mjs";
-import { HISTORY_COMMAND, TAB_CASE_NAMES, TAB_CHART, TAB_EXPECTED, TAB_READOUT } from "./harness/cases.js";
+import { HISTORY_COMMAND, TAB_ABSENT, TAB_CASES, TAB_CASE_NAMES, TAB_CHART, TAB_DAY, TAB_EXPECTED, TAB_READOUT } from "./harness/cases.js";
 import { pluginDeclaration } from "./server.mjs";
 
 /** The widgets' command (src/poll.ts `COMMAND`), asked by the page beside the record. */
@@ -176,6 +176,11 @@ function lacking(text, caseName, lang) {
   return (TAB_EXPECTED[caseName]?.[lang] ?? []).filter((words) => !text.includes(words)).map((words) => `"${words}" is not shown`);
 }
 
+/** What the page of a house with one way shows of the other (`TAB_ABSENT`, patterns). */
+function surplus(text, caseName, lang) {
+  return (TAB_ABSENT[caseName]?.[lang] ?? []).filter((pattern) => new RegExp(pattern).test(text)).map((pattern) => `"${pattern}" is shown, and must not be`);
+}
+
 /** Runs the suite; resolves to the number of views with problems. */
 export async function runTab(browser, origin) {
   const { id } = pluginDeclaration();
@@ -202,7 +207,8 @@ export async function runTab(browser, origin) {
           commands: [COMMAND, HISTORY_COMMAND],
         })),
       );
-      problems.push(...lacking(await page.evaluate(ownText, OWN_PREFIX), caseName, lang));
+      const text = await page.evaluate(ownText, OWN_PREFIX);
+      problems.push(...lacking(text, caseName, lang), ...surplus(text, caseName, lang));
       problems.push(...(await page.evaluate(layoutProblems, { prefix: OVERVIEW, inset: TEXT_INSET_PX, expect: null })));
       // The keyboard: the plot takes the focus, the left arrow puts the cursor a few minutes before the
       // end, and the words that are read out name the moment.
@@ -227,6 +233,10 @@ export async function runTab(browser, origin) {
         else {
           await page.waitForTimeout(200);
           problems.push(...(await page.evaluate(layoutProblems, { prefix: OVERVIEW, inset: TEXT_INSET_PX, expect: null })));
+          if (TAB_CASES[caseName].history.startsWith("filled")) {
+            const day = await page.evaluate(ownText, OWN_PREFIX);
+            problems.push(...TAB_DAY[lang].filter((words) => !day.includes(words)).map((words) => `"${words}" is not shown over the whole day`));
+          }
           await picture(page, `${name}-24h`);
         }
       }
