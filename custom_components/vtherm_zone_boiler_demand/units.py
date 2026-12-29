@@ -6,8 +6,7 @@ Assistant installation, a difference converted without an offset (1 K is 1.8 °F
 module is the one place that reads the unit from Home Assistant and writes numbers for people:
 
 - ``degrees_of(hass)``: the ``Degrees`` value the forms (``options.py``, which stays pure) take;
-- ``number_text(value, unit, language)``: a number with its unit, the decimal mark of the language;
-- ``example(degrees, language)``: the number of the example on the page "Home", in the user's unit.
+- ``number_text(value, unit, language)``: a number with its unit, the decimal mark of the language.
 """
 
 from __future__ import annotations
@@ -17,13 +16,12 @@ from typing import TYPE_CHECKING, Final
 
 from homeassistant.const import UnitOfTemperature
 
-from .core.params import HouseParams
 from .options import CELSIUS, FAHRENHEIT, Degrees
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
-__all__ = ["CELSIUS", "FAHRENHEIT", "Degrees", "degrees_of", "example", "number_text"]
+__all__ = ["CELSIUS", "FAHRENHEIT", "Degrees", "degrees_of", "number_text"]
 
 _COMMA_LANGUAGES: Final = ("pl",)
 """The languages of the plugin's texts that write a decimal comma."""
@@ -66,10 +64,3 @@ def number_text(value: float, unit: str, language: str) -> str:
     if _comma(language):
         text = text.replace(".", ",")
     return f"{text} {unit}".strip()
-
-
-def example(degrees: Degrees, language: str) -> dict[str, str]:
-    """The number of the example, with its unit: ``half`` of the default limit by temperature,
-    which every zone of the picture is short of. Always the one key."""
-    half = round(HouseParams().limit_k / 2.0 * degrees.per_k, 2)
-    return {"half": number_text(half, degrees.symbol, language)}

@@ -2,10 +2,10 @@
 to ask the plugin about the boiler (or another plugin holding the one place), VT's central boiler
 not working with the plugin, the boiler left on, VT's thresholds both off, a zone that cannot be
 read, keeps asking or can never call, a zone VT gives no safety delay, a zone with no way of
-calling chosen or one its thermostat cannot serve, zones that call by per cent with no power
-threshold in VT, a zone without a power, no time for the valves in VT, no valve's state known,
-every thermometer silent, a zone far too cold without heat, stored settings replaced. None of them
-changes a decision.
+calling chosen or one its thermostat cannot serve, zones that call by power with no power threshold
+in VT or one out of their reach, a zone without a power, no time for the valves in VT, no valve's
+state known, every thermometer silent, a zone far too cold without heat, stored settings replaced.
+None of them changes a decision.
 
 Each repair has a condition, read from the runtime's last snapshot and its view of VT's control
 after every evaluation, and a hold (``core/persist.py``): it is raised once its condition has held
@@ -26,6 +26,7 @@ one repair with a button (the thresholds) is settled by ``repairs.py``.
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -43,7 +44,7 @@ from .core.params import NO_SAFETY_DELAY_S, Way, usable_power, usable_threshold
 from .core.persist import Hold, HoldState, step_hold
 from .core.reading import Problem
 from .core.zone import SHORTFALL_TOLERANCE_K
-from .entity import SKIPPED_BLOCKS, by_threshold
+from .entity import SKIPPED_BLOCKS, by_threshold, watts_up
 from .options import ZONES, Settings, clean_options
 from .runtime import ControlState, valve_time
 from .vt_boundary import DeciderStatus, VtCentral, count_threshold_off, power_threshold_off
@@ -434,12 +435,12 @@ def _way_missing(snapshot: Snapshot | None) -> Condition:
     return _listed(IssueKey.WAY_MISSING, names, value, AT_ONCE)
 
 
-def _without_power(snapshot: Snapshot | None, needed: bool) -> Condition:
-    """Counted zones without a usable power, those off too: ``needed``, the ones only VT's power
-    threshold can give points, which start no boiler then; else the others, which only count for
-    more or less than they should (one zone alone in a home needs none). Two repairs, so that
-    ignoring the second does not hide the first. It is read from VT's entries, so it does not wait
-    for VT itself."""
+def _without_power(snapshot: Snapshot | None, way: Way) -> Condition:
+    """Counted zones without a usable power, those off too, that call by ``way``. By power they
+    never start the boiler; by temperature they only count for more or less than they should (one
+    zone alone in a home needs none). Two repairs, so that ignoring the second does not hide the
+    first. It is read from VT's entries, so it does not wait for VT itself."""
+    needed = way is Way.PERCENT
     key = IssueKey.POWER_NEEDED if needed else IssueKey.POWER_MISSING
     names: list[str] = []
     value: bool | None = None
@@ -447,53 +448,48 @@ def _without_power(snapshot: Snapshot | None, needed: bool) -> Condition:
         names = [
             _name(view)
             for view in snapshot.zones
-            if usable_power(view.power_w) is None and by_threshold(view.settings) is needed
+            if view.settings.way is way and usable_power(view.power_w) is None
         ]
         value = bool(names) and (needed or len(snapshot.zones) > 1)
     return _listed(key, names, value, VT_HOLD)
 
 
 def _power_threshold_high(snapshot: Snapshot | None) -> Condition:
-    """Nothing in the home can start the boiler: every zone that calls does so by VT's power
-    threshold, and all of them at full power stay under it. One zone by temperature that may not
-    call alone adds at most as much as they have. (Also what VT's number shows after a change of its
-    unit that VT did not convert.)"""
+    """The zones by power never start the boiler: none has a power of its own written in, and all
+    of them at full power stay under VT's threshold. Zones by temperature do not help them. (Also
+    what VT's number shows after a change of its unit that VT did not convert.)"""
     seen = _accepted(snapshot)
     zones: list[ZoneView] = []
     value: bool | None = None
     total, threshold = 0.0, None
     if seen is not None and seen.threshold_w is not None:
         threshold = usable_threshold(seen.threshold_w)
-        calling = [
+        zones = [
             view
             for view in seen.zones
-            if view.settings.way is not None
-            and not (view.settings.way is Way.PERCENT and view.has_percent is False)
+            if view.settings.way is Way.PERCENT and view.has_percent is not False
         ]
-        zones = [view for view in calling if by_threshold(view.settings)]
         powers = [usable_power(view.power_w) for view in zones]
         total = sum(power for power in powers if power is not None)
-        others = [view for view in calling if not by_threshold(view.settings)]
-        helped = len(others) == 1 and not others[0].settings.may_call
         value = (
             threshold is not None
             and bool(zones)
-            and (helped or not others)
+            and all(by_threshold(view.settings) for view in zones)
             and None not in powers  # a power that is missing has its own repair, and comes first
-            and total * (2 if helped else 1) < threshold * (1.0 - _MET)
+            and total < threshold * (1.0 - _MET)
         )
     placeholders = {
         "zones": ", ".join(sorted(_name(view) for view in zones)),
-        "power": f"{total:.0f}",
-        "threshold": "" if threshold is None else f"{threshold:.0f}",
+        "power": str(math.floor(total + _MET)),
+        "threshold": "" if threshold is None else str(watts_up(threshold)),
     }
     key = IssueKey.POWER_THRESHOLD_HIGH
     return Condition(key.value, key, value, VT_HOLD, MappingProxyType(placeholders))
 
 
 def _power_threshold_missing(snapshot: Snapshot | None) -> Condition:
-    """Counted zones, those off too, that only VT's power threshold can give points, while it is off
-    (told at once) or was never read (after VT's hold)."""
+    """Counted zones, those off too, that start the boiler only through VT's power threshold, while
+    it is off (told at once) or was never read (after VT's hold)."""
     seen = _accepted(snapshot)
     names: list[str] = []
     value: bool | None = None
@@ -582,7 +578,7 @@ def _cold(snapshot: Snapshot, view: ZoneView, control: ControlView | None) -> bo
 
 
 def _no_percent(view: ZoneView) -> bool | None:
-    """A zone set to call by per cent whose thermostat gives none."""
+    """A zone set to call by power whose thermostat does not say how much it asks for."""
     if view.settings.way is Way.TEMPERATURE or view.has_percent is True:
         return False
     if view.has_percent is None:
@@ -717,8 +713,8 @@ def conditions(
     result.append(_way_missing(seen))
     result.append(_power_threshold_missing(seen))
     result.append(_power_threshold_high(seen))
-    result.append(_without_power(seen, needed=True))
-    result.append(_without_power(seen, needed=False))
+    result.append(_without_power(seen, Way.PERCENT))
+    result.append(_without_power(seen, Way.TEMPERATURE))
     result.append(_no_valve_time(seen, control))
     result.append(_opening_unknown(seen))
     result.append(_all_silent(seen))
