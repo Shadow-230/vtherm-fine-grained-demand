@@ -1739,6 +1739,16 @@ async def test_the_larger_reading_holds_once_the_zones_powers_are_known(
     assert told(hass, "1.5", "kW", held, 2000.0) == ToldThreshold(1.5, "kW", 1500.0)
 
 
+async def test_a_total_of_as_many_kilowatts_is_reached_in_spite_of_rounding(
+    hass: HomeAssistant,
+) -> None:
+    """16.1 kW comes out a hair over 16,100 W."""
+    first = told(hass, "16.1", "W", None, 16_100.0)
+    healed = told(hass, "16.1", "kW", first, 16_100.0)
+    assert healed is not None
+    assert healed.watts == pytest.approx(16_100.0)
+
+
 @pytest.mark.parametrize(
     ("state", "unit", "then", "other", "watts"),
     [
@@ -1751,16 +1761,6 @@ async def test_the_larger_reading_holds_once_the_zones_powers_are_known(
         ("0", "W", "1.5", "kW", 1500.0),
     ],
 )
-async def test_a_total_of_as_many_kilowatts_is_reached_in_spite_of_rounding(
-    hass: HomeAssistant,
-) -> None:
-    """16.1 kW comes out a hair over 16,100 W."""
-    first = told(hass, "16.1", "W", None, 16_100.0)
-    healed = told(hass, "16.1", "kW", first, 16_100.0)
-    assert healed is not None
-    assert healed.watts == pytest.approx(16_100.0)
-
-
 @pytest.mark.parametrize("total_w", [0.0, 5000.0])
 @pytest.mark.parametrize("held_first", [False, True], ids=["at-once", "after-the-unit-changed"])
 async def test_another_number_is_a_new_threshold_with_its_unit_or_without(
