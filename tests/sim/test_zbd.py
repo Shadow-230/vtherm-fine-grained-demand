@@ -51,6 +51,8 @@ TICK_S = 30.0
 A = ZoneSettings(way=Way.TEMPERATURE)
 B = ZoneSettings(way=Way.PERCENT)
 POWERS = (("a", 1000.0), ("b", 2000.0))
+THRESHOLD_W = 350.0
+"""VT's power threshold: the zone by per cent calls alone from 17.5 % of its 2000 W."""
 
 
 def _house(house_factory: HouseMaker) -> House:
@@ -58,9 +60,13 @@ def _house(house_factory: HouseMaker) -> House:
     return replace(base, zones=(base.zones[0], replace(base.zones[1], device=Device.SWITCH)))
 
 
-def _zbd(house_factory: HouseMaker) -> tuple[House, Zbd]:
+def _zbd(
+    house_factory: HouseMaker, threshold_w: float | None = THRESHOLD_W, b: ZoneSettings = B
+) -> tuple[House, Zbd]:
     house = _house(house_factory)
-    return house, new_zbd(house, ZoneParams(), HouseParams(), CheckParams(), {"a": A, "b": B})
+    settings = {"a": A, "b": b}
+    params = (ZoneParams(), HouseParams(), CheckParams())
+    return house, new_zbd(house, *params, settings, threshold_w=threshold_w)
 
 
 def _step(zbd: Zbd, views: Sequence[ZoneView], vt_known: bool, t: float) -> Decision | None:
@@ -194,9 +200,12 @@ def test_two_hours_of_ticks_equal_a_direct_replay_of_the_core(
             never_states[view.name] = never.observe_never(
                 never_states[view.name], result, params, t
             )
-            calls[view.name] = ZoneCall(result, settings[view.name], weight[view.name])
+            calls[view.name] = ZoneCall(
+                result, settings[view.name], weight[view.name], power_w=view.power_w
+            )
             assert zbd.results[view.name] == result, (k, view.name)
-        expected = decide(house_state, HouseInput(calls, boiler_on, off_taken), house_params, t)
+        given = HouseInput(calls, boiler_on, off_taken, THRESHOLD_W)
+        expected = decide(house_state, given, house_params, t)
         house_state = expected.state
 
         assert decision == expected, k
@@ -205,6 +214,39 @@ def test_two_hours_of_ticks_equal_a_direct_replay_of_the_core(
     assert zbd.zones == zone_states
     assert zbd.rogue == rogue_states
     assert zbd.never == never_states
+
+
+@pytest.mark.parametrize(
+    ("threshold_w", "own", "demand", "outcome"),
+    [
+        (350.0, None, 0.18, Outcome.HEAT),
+        (350.0, None, 0.17, Outcome.IDLE),
+        (700.0, None, 0.34, Outcome.IDLE),
+        (350.0, 0.3, 0.3, Outcome.HEAT),
+        (350.0, 0.3, 0.29, Outcome.IDLE),
+        (0.0, None, 1.0, Outcome.IDLE),
+        (0.0, 0.3, 0.3, Outcome.HEAT),
+        (None, None, 1.0, Outcome.IDLE),
+    ],
+)
+def test_the_zones_watts_the_threshold_and_an_own_per_cent_reach_the_core(
+    house_factory: HouseMaker,
+    view_factory: Views,
+    threshold_w: float | None,
+    own: float | None,
+    demand: float,
+    outcome: Outcome,
+):
+    """The zone by per cent (2000 W) alone; the other one is warm and asks for nothing."""
+    _, zbd = _zbd(house_factory, threshold_w, replace(B, own=own))
+    views = [
+        view_factory(name="a", demand=0.0, sensor_c=21.5, opening=False),
+        view_factory(name="b", demand=demand, sensor_c=21.5, opening=True, power_w=2000.0),
+    ]
+    for k in range(4):
+        decision = _step(zbd, views, True, k * TICK_S)
+    assert decision is not None
+    assert decision.outcome is outcome
 
 
 def test_a_zone_vt_does_not_count_is_no_part_of_the_house(

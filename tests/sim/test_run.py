@@ -19,8 +19,10 @@ from typing import Any
 import pytest
 
 from custom_components.vtherm_zone_boiler_demand.core.params import Way, ZoneSettings
+from sim.houses import ref_floor_relay
 from sim.model import SimConfigError
 from sim.run import RunSpec, check_spec, main, run_one
+from sim.variants import variants
 
 HOUR = 3600.0
 DAY = 86400.0
@@ -115,6 +117,7 @@ REFUSED: list[tuple[str, dict[str, Any], str]] = [
     ("override inf", {"overrides": (("house.lasts_s", math.inf),)}, "lasts_s"),
     ("override of the wrong type", {"overrides": (("house.lasts_s", "900"),)}, "lasts_s"),
     ("override of an unknown field", {"overrides": (("zone.nothing", 1.0),)}, "nothing"),
+    ("the home's limit by per cent", {"overrides": (("house.limit_pct", 0.2),)}, "limit_pct"),
     ("override of an unknown group", {"overrides": (("room.lasts_s", 900.0),)}, "room"),
     ("a check parameter out of range", {"overrides": (("check.never_s", 1.0),)}, "never_s"),
     ("settings for an unknown zone", {"settings": (("ghost", ZoneSettings()),)}, "ghost"),
@@ -156,7 +159,8 @@ def test_check_spec_refuses_and_says_what(changes: dict[str, Any], mentions: str
         {"vt_delay_s": 600.0},
         {"overrides": (("house.lasts_s", 900.0), ("zone.persist_s", 120.0))},
         {"overrides": (("check.never_s", 3600.0), ("house.limit_k", 0.2))},
-        {"settings": (("hall", ZoneSettings(way=Way.PERCENT, own=0.5, may_call=False)),)},
+        {"settings": (("hall", ZoneSettings(way=Way.PERCENT, own=0.5)),)},
+        {"settings": (("hall", ZoneSettings(way=Way.PERCENT, may_call=False)),)},
         {"house": "ref_floor_relay", "cycle": ("floor", 60.0)},
         {"house": "ref_floor_relay", "cycle": ("floor", 120.0)},
         {"house": "ref_floor_relay", "cycle": ("floor", 300.0)},
@@ -296,6 +300,43 @@ def test_with_vts_delay_the_boiler_starts_only_once_the_floor_is_open():
     starts, shut = _starts_into_a_shut_floor(None)
     assert starts > 0
     assert shut == 0
+
+
+# --- by per cent: the variant's own power threshold -------------------------------------
+
+FLOOR_POWERS = {zone.name: zone.device_power_w for zone in ref_floor_relay().zones}
+
+
+def _by_percent(**changes: Any) -> tuple[Any, list[int]]:
+    """A day of the floor house by per cent, with no delay in VT: its trace and the steps at which
+    the boiler is called."""
+    run = {"house": "ref_floor_relay", "variant": "zbd_percent", "days_s": DAY, "warmup_s": 0.0}
+    _, trace = run_one(spec(**run, vt_delay_s=0.0, **changes), keep_trace=True)
+    assert trace is not None
+    called = trace.called
+    return trace, [i for i in range(1, len(called)) if called[i] and not called[i - 1]]
+
+
+def test_by_per_cent_the_boiler_starts_only_at_the_variants_power_threshold():
+    """At every start the zones ask for the threshold's watts at least (that only the open ones
+    are counted is tested in the core)."""
+    house = ref_floor_relay()
+    variant = next(v for v in variants(house) if v.name == "zbd_percent")
+    assert 0.0 < variant.vt.power_w < sum(FLOOR_POWERS.values())
+    trace, starts = _by_percent()
+    assert starts
+    for step in starts:
+        asked = sum(trace.demand[name][step] * power for name, power in FLOOR_POWERS.items())
+        assert asked >= variant.vt.power_w - 1.0, trace.t_s[step]
+
+
+def test_a_zone_of_a_run_can_call_from_a_per_cent_of_its_own():
+    """The floor from 15 %: it starts the boiler before the home's watts do."""
+    own = ZoneSettings(way=Way.PERCENT, own=0.15)
+    plain, starts = _by_percent()
+    trace, earlier = _by_percent(settings=(("floor", own),))
+    assert trace.t_s[earlier[0]] < plain.t_s[starts[0]]
+    assert trace.demand["floor"][earlier[0]] >= 0.15
 
 
 # --- the pump --------------------------------------------------------------------------
@@ -587,7 +628,7 @@ def test_three_sweep_fields_are_refused(tmp_path: Path, capsys: pytest.CaptureFi
         "--sweep",
         "house.limit_k=0.4,0.5",
         "--sweep",
-        "house.limit_pct=0.2,0.3",
+        "house.end_pct=0.03,0.04",
     ]
     code, printed = cli(capsys, base(tmp_path, *more))
     assert code == 2

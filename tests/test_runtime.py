@@ -98,6 +98,7 @@ from custom_components.vtherm_zone_boiler_demand.zones import (
 from tests.vt_fakes import (
     ABSENT,
     DELAY_KEY,
+    THRESHOLD_ENTITIES,
     VT_DOMAIN,
     Counter,
     FakeApi,
@@ -107,6 +108,7 @@ from tests.vt_fakes import (
     FakeValve,
     OtherDecider,
     RecordingApi,
+    add_threshold,
     add_vt_entry,
     central_infos,
     climate_entity,
@@ -131,6 +133,8 @@ NO_ASK = {"on_percent": 0.0, "active": False, "current_temperature": 21.0}
 """A zone that asks nothing in either way: warm, no demand, its valve closed."""
 BY_TEMPERATURE = ZoneSettings(way=Way.TEMPERATURE)
 BY_PERCENT = ZoneSettings(way=Way.PERCENT)
+KILOWATT = {"device_power": 1000, "power_unit": "W"}
+"""A zone's power, as its VT entry holds it."""
 PROOF_S = START_PROOF_S + TICK.total_seconds()
 """How long a start that does not come true may bring a question at each evaluation."""
 SETTLED_S = 150
@@ -288,6 +292,10 @@ class Home:
         self.infos(**{DELAY_KEY: seconds})
         self.boiler.activation_delay_s = seconds
 
+    def power_threshold(self, state: str, unit: object = "W") -> None:
+        """What VT's power threshold shows; the plugin reads it at its next evaluation."""
+        add_threshold(self.hass, "power", state, unit)
+
     def thresholds(self, heat: bool) -> None:
         """What VT's thresholds say, without VT deciding yet."""
         self.boiler.threshold_decision = heat
@@ -415,7 +423,7 @@ async def house(
     if thresholds is not None:
         home.thresholds(thresholds)
     if heat:
-        home.add_zone("z1")
+        home.add_zone("z1", data=KILOWATT if home.way is Way.PERCENT else None)
     else:
         home.add_zone("z1", **NO_ASK)
     home.link("z1")
@@ -613,6 +621,7 @@ async def test_the_snapshot_is_the_zones_as_the_house_saw_them(home: Home) -> No
     assert all(z.weight == 1.0 for z in snapshot.zones)
     assert all(z.settings == BY_TEMPERATURE for z in snapshot.zones)
     assert all(z.power_w is None and z.has_percent is None for z in snapshot.zones)
+    assert snapshot.threshold_w is None  # VT's power threshold is not there to read
     assert all(z.rogue is False and z.never == () for z in snapshot.zones)
     assert snapshot.central.vt_loaded is True
 
@@ -2435,16 +2444,18 @@ async def test_valid_options_log_no_warning(
 ) -> None:
     home.vt()
     options = {
-        "house": {"limit_k": 0.2, "end_k": 0.0, "limit_pct": 0.2, "end_pct": 0.1, "lasts_s": 60.0},
+        "house": {"limit_k": 0.2, "end_k": 0.0, "end_pct": 0.1, "lasts_s": 60.0},
         "heat": {"overrun_s": 600.0},
         "zones": {
             "z1": {"way": "temperature", "own_k": 0.3},
-            "z2": {"way": "percent", "own_pct": 0.3, "may_call": False, "keep": "never"},
+            "z2": {"way": "percent", "own_pct": 0.3},
+            "z3": {"way": "percent", "may_call": False, "keep": "never"},
         },
     }
     runtime = await set_up_entry(home, options)
     assert runtime.settings.zone_of("z1") == replace(BY_TEMPERATURE, own=0.3)
-    assert runtime.settings.zone_of("z2") == ZoneSettings(Way.PERCENT, False, 0.3, Keep.NEVER)
+    assert runtime.settings.zone_of("z2") == replace(BY_PERCENT, own=0.3)
+    assert runtime.settings.zone_of("z3") == ZoneSettings(Way.PERCENT, False, None, Keep.NEVER)
     assert settings_warnings(caplog) == []
 
 
@@ -2455,10 +2466,10 @@ INVALID_OPTIONS = [
         ("house.limit_k", "house.end_k"),
         Settings(house=HouseParams(lasts_s=60.0), zones={"z1": BY_TEMPERATURE}),
     ),
-    ("bool-for-number", {"house": {"limit_pct": True}}, ("house.limit_pct",), None),
+    ("bool-for-number", {"house": {"end_pct": True}}, ("house.end_pct",), None),
     ("text-for-number", {"house": {"end_k": "x"}}, ("house.end_k",), None),
     ("not-a-number", {"house": {"limit_k": math.nan}}, ("house.limit_k",), None),
-    ("per-cent-for-a-share", {"house": {"limit_pct": 15}}, ("house.limit_pct",), None),
+    ("per-cent-for-a-share", {"house": {"end_pct": 15}}, ("house.end_pct",), None),
     ("group-is-a-list", {"house": []}, ("house",), None),
     ("zones-is-a-list", {"zones": ["z1"]}, ("zones",), Settings()),
     ("a-zone-is-text", {"zones": {"z1": "percent"}}, ("zones.z1",), Settings()),
@@ -2516,7 +2527,7 @@ async def test_a_wrong_value_among_good_ones_is_replaced_alone(
 ) -> None:
     home.vt()
     options = {
-        "house": {"lasts_s": 60.0, "limit_pct": 15},
+        "house": {"lasts_s": 60.0, "end_pct": 15},
         "zones": {"z1": {"way": "percent", "own_pct": 0.0}, "z2": {"way": "temperature"}},
     }
     runtime = await set_up_entry(home, options)
@@ -2525,7 +2536,7 @@ async def test_a_wrong_value_among_good_ones_is_replaced_alone(
     )
     warnings = settings_warnings(caplog)
     assert len(warnings) == 1
-    assert "house.limit_pct" in warnings[0]
+    assert "house.end_pct" in warnings[0]
     assert "zones.z1.own_pct" in warnings[0]
     assert "lasts_s" not in warnings[0]
     assert "z2" not in warnings[0]
@@ -2543,6 +2554,8 @@ async def test_a_wrong_value_among_good_ones_is_replaced_alone(
         {"house": {"call_on": 2.0, "power_on_w": "x"}},
         {"alone": ["z1"], "joining": "z1", "level": "advanced"},
         {"zones": {"z1": {"way": "temperature", "weight": 2.0}}},
+        {"house": {"limit_pct": 0.2}},
+        {"house": {"limit_pct": "x"}},
     ],
     ids=[
         "reading",
@@ -2554,6 +2567,8 @@ async def test_a_wrong_value_among_good_ones_is_replaced_alone(
         "votes",
         "lists-of-zones",
         "in-a-zones-record",
+        "limit-by-per-cent",
+        "limit-by-per-cent-damaged",
     ],
 )
 async def test_the_keys_of_an_older_version_are_dropped_without_a_word_or_a_repair(
@@ -4095,7 +4110,8 @@ def test_the_new_fields_come_last_with_their_defaults() -> None:
     assert zone_fields["has_percent"].default is None
     assert list(zone_fields)[-3:] == ["settings", "power_w", "has_percent"]
     assert Snapshot.__dataclass_fields__["boiler_on"].default is None
-    assert list(Snapshot.__dataclass_fields__)[-1] == "boiler_on"
+    assert Snapshot.__dataclass_fields__["threshold_w"].default is None
+    assert list(Snapshot.__dataclass_fields__)[-2:] == ["boiler_on", "threshold_w"]
 
 
 async def test_the_totals_are_a_read_only_view_equal_to_what_the_store_writes(
@@ -5309,6 +5325,7 @@ WAYS = pytest.mark.parametrize("way", list(Way), ids=lambda w: w.value)
 @WAYS
 async def test_all_thermometers_silent_end_the_call_at_once(home: Home, way: Way) -> None:
     home.way = way
+    home.power_threshold("350")
     runtime = await house(home, True, settled=90)
     home.infos(safety_delay_min=5)
     home.silent.add("z1")
@@ -5459,11 +5476,13 @@ async def test_the_valves_time_follows_vt_and_the_last_one_read_stands(home: Hom
 async def test_a_zone_by_temperature_and_one_by_per_cent_fill_one_measure(
     home: Home, share: float, heats: bool
 ) -> None:
+    """Half of the limit by temperature, and 80 or 70 W of the 150 W of VT's power threshold."""
     home.vt()
+    home.power_threshold("150")
     home.add_zone("z1", on_percent=0.5, current_temperature=20.9)
-    home.add_zone("z2", on_percent=share, current_temperature=21.5)
+    home.add_zone("z2", on_percent=share, current_temperature=21.5, data=KILOWATT)
     home.link_all()
-    limits = HouseParams(limit_k=0.2, limit_pct=0.15)
+    limits = HouseParams(limit_k=0.2)
     runtime = await home.start(Settings(house=limits, zones={"z2": BY_PERCENT}))
     await home.advance(60)
     decision = snap(runtime).decision
@@ -5563,13 +5582,200 @@ async def test_a_way_ignores_the_others_figures(
 ) -> None:
     home.way = way
     home.vt()
-    home.add_zone("z1", **values)
+    home.power_threshold("350")
+    home.add_zone("z1", data=KILOWATT, **values)
     home.link("z1")
     runtime = await home.start()
     await home.advance(300)
     assert runtime.command is heats
     assert home.boiler.burning is heats
     assert runtime.failed is False
+
+
+# --- by per cent: the zones' watts against VT's power threshold ---------------------------------
+
+POWER = THRESHOLD_ENTITIES["power"]
+
+
+async def asking_watts(
+    home: Home,
+    *requests: float,
+    threshold: str | None = "350",
+    unit: object = "W",
+    power: dict[str, Any] = KILOWATT,
+    **settings: Any,
+) -> ZbdRuntime:
+    """Warm zones by per cent with these requests, their valves open; five minutes later."""
+    home.way = Way.PERCENT
+    home.vt()
+    if threshold is not None:
+        home.power_threshold(threshold, unit)
+    for number, request in enumerate(requests, 1):
+        home.add_zone(f"z{number}", on_percent=request, current_temperature=21.5, data=power)
+    home.link_all()
+    zones = {uid: replace(BY_PERCENT, **settings) for uid in home.fakes}
+    runtime = await home.start(Settings(zones=zones))
+    await home.advance(300)
+    return runtime
+
+
+@pytest.mark.parametrize(
+    ("threshold", "unit", "requests", "heats"),
+    [
+        ("350", "W", (0.35,), True),
+        ("350", "W", (0.34,), False),
+        ("350", "W", (0.2, 0.2), True),
+        ("350", "W", (0.2,), False),
+        ("0.35", "kW", (0.35,), True),
+        ("0.35", "kW", (0.34,), False),
+        ("3500", "W", (1.0, 1.0), False),
+    ],
+)
+async def test_zones_by_per_cent_call_once_their_watts_reach_vts_threshold(
+    home: Home, threshold: str, unit: str, requests: tuple[float, ...], heats: bool
+) -> None:
+    runtime = await asking_watts(home, *requests, threshold=threshold, unit=unit)
+    assert snap(runtime).threshold_w == pytest.approx(350.0 if threshold != "3500" else 3500.0)
+    fill = 1000.0 * sum(requests) / (3500.0 if threshold == "3500" else 350.0)
+    assert snap(runtime).decision.fill == pytest.approx(fill)
+    assert runtime.command is heats
+    assert home.boiler.burning is heats
+
+
+async def test_a_shut_zones_watts_are_not_counted(home: Home) -> None:
+    """Where VT's own sum counts them."""
+    runtime = await asking_watts(home, 0.2, 0.2)
+    assert runtime.command is True
+    home.fakes["z1"].on_percent = home.fakes["z2"].on_percent = 0.0
+    await home.advance(300)
+    assert runtime.command is False
+    home.fakes["z1"].on_percent = home.fakes["z2"].on_percent = 0.2
+    home.fakes["z2"].is_device_active = False
+    await home.advance(300)
+    assert snap(runtime).decision.fill == pytest.approx(200.0 / 350.0)
+    assert runtime.command is False
+
+
+NO_THRESHOLD: list[tuple[str | None, object]] = [
+    ("0", "W"),
+    ("0.0", "kW"),
+    ("-350", "W"),
+    (None, "W"),
+    ("unavailable", "W"),
+    ("unknown", "W"),
+    ("abc", "W"),
+    ("nan", "W"),
+    ("350", ABSENT),
+    ("350", "BTU/h"),
+]
+"""VT's power threshold off, not there, or nothing that can be read as watts."""
+
+
+@pytest.mark.parametrize(("threshold", "unit"), NO_THRESHOLD, ids=repr)
+async def test_without_vts_threshold_zones_by_per_cent_start_nothing(
+    home: Home, threshold: str | None, unit: object
+) -> None:
+    """Negative: they ask for all of their heat, and the plugin goes on working: its answer is "no
+    heat", and it says what is missing. One with a per cent of its own calls all the same."""
+    runtime = await asking_watts(home, 1.0, 1.0, threshold=threshold, unit=unit)
+    assert runtime.command is False
+    assert True not in home.boiler.commands
+    assert runtime.failed is False
+    decision = snap(runtime).decision
+    assert {share.role for share in decision.zones.values()} == {Role.NO_POWER}
+    assert decision.reason is HouseReason.BELOW_LIMIT
+    runtime.apply_settings(Settings(zones={"z1": replace(BY_PERCENT, own=0.3), "z2": BY_PERCENT}))
+    await home.advance(60)
+    assert runtime.command is True
+    assert {share.member for share in snap(runtime).decision.zones.values()} == {"caller", "joined"}
+
+
+@pytest.mark.parametrize(
+    "power",
+    [
+        {},
+        {"device_power": 1, "power_unit": "W"},
+        {"device_power": 1, "power_unit": "kW"},
+        {"device_power": 15, "power_unit": "W"},
+        {"device_power": 20000, "power_unit": "kW"},
+        {"device_power": "1000", "power_unit": "W"},
+    ],
+    ids=["none", "the-forms", "the-older-forms", "too-small", "too-large", "text"],
+)
+async def test_without_a_power_a_zone_by_per_cent_starts_nothing(
+    home: Home, power: dict[str, Any]
+) -> None:
+    runtime = await asking_watts(home, 1.0, power=power)
+    assert runtime.command is False
+    assert True not in home.boiler.commands
+    assert runtime.failed is False
+    share = snap(runtime).decision.zones["z1"]
+    assert (share.role, share.part, share.own_limit) == (Role.NO_POWER, 0.0, None)
+
+
+@pytest.mark.parametrize("own", [0.2, 0.5])
+async def test_a_per_cent_of_its_own_goes_before_vts_threshold(home: Home, own: float) -> None:
+    runtime = await asking_watts(home, own - 0.01, own=own)
+    assert runtime.command is False
+    home.fakes["z1"].on_percent = own
+    await home.advance(30)
+    assert runtime.command is True
+
+
+@pytest.mark.parametrize("lost", ["unavailable", "another unit", "no unit", "no state"])
+async def test_the_last_power_threshold_read_stands(home: Home, lost: str) -> None:
+    """It cannot be read any more, for an hour: a start still goes by the last one."""
+    runtime = await asking_watts(home, 0.2)
+    assert runtime.command is False
+    if lost == "no state":
+        home.hass.states.async_remove(POWER)
+    elif lost == "unavailable":
+        home.power_threshold("unavailable")
+    else:
+        home.power_threshold("200", "BTU/h" if lost == "another unit" else ABSENT)
+    await home.advance(3600)
+    assert snap(runtime).central.power_threshold_w is None
+    assert snap(runtime).threshold_w == 350.0
+    assert runtime.command is False
+    home.fakes["z1"].on_percent = 0.35
+    await home.advance(30)
+    assert runtime.command is True
+
+
+async def test_a_power_threshold_switched_off_is_no_lost_one(home: Home) -> None:
+    """0 is read, and is off at once; set again, the zone calls by it."""
+    runtime = await asking_watts(home, 0.2)
+    home.power_threshold("0")
+    await home.advance(30)
+    home.fakes["z1"].on_percent = 1.0
+    await home.advance(300)
+    assert not snap(runtime).threshold_w
+    assert snap(runtime).decision.zones["z1"].role is Role.NO_POWER
+    assert runtime.command is False
+    home.power_threshold("unavailable")  # the last one read was "off"
+    await home.advance(300)
+    assert runtime.command is False
+    home.power_threshold("350")
+    await home.advance(30)
+    assert runtime.command is True
+
+
+@pytest.mark.parametrize("then", ["3500", "0"])
+async def test_a_power_threshold_changed_in_mid_burn_ends_no_burn(home: Home, then: str) -> None:
+    """The zone is heated to its end, and only the next start goes by the new one."""
+    runtime = await asking_watts(home, 0.35)
+    commands = list(home.boiler.commands)
+    home.power_threshold(then)
+    home.fakes["z1"].on_percent = 0.05
+    await home.advance(300)
+    assert runtime.command is True
+    assert home.boiler.commands == commands
+    home.fakes["z1"].on_percent = 0.04
+    await home.advance(30)
+    assert runtime.command is False
+    home.fakes["z1"].on_percent = 1.0
+    await home.advance(300)
+    assert runtime.command is False
 
 
 # --- what the heat sensor reads of the runtime (plan K §5) -------------------------------------
