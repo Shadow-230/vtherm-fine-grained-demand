@@ -27,6 +27,7 @@ from custom_components.vtherm_zone_boiler_demand.core.never import never_reasons
 from custom_components.vtherm_zone_boiler_demand.core.params import (
     CheckParams,
     HouseParams,
+    Way,
     ZoneParams,
     ZoneSettings,
     check_errors,
@@ -53,6 +54,7 @@ from .model import (
     Algorithm,
     Burner,
     Device,
+    House,
     Outdoor,
     SimConfigError,
     Zone,
@@ -119,7 +121,11 @@ class RunSpec:
     cycle: tuple[str, float] | None = None
     """A zone and its VT cycle in seconds for this run; ``None``: the house's own."""
     settings: tuple[tuple[str, ZoneSettings], ...] = ()
-    """What is set for single zones instead of the variant's settings: a mixed home."""
+    """What is set for single zones instead of the variant's settings: a mixed home. A zone by power
+    has the watts it calls alone from in ``own``."""
+    alone_from: float | None = None
+    """…or those watts as a share of each zone's own power, for every zone by power that may call
+    alone and has none written in; ``None``: only VT's power threshold."""
 
 
 # --- checks -------------------------------------------------------------------------------
@@ -239,12 +245,18 @@ def check_spec(spec: RunSpec) -> None:
                 spec.cycle,
                 f"must be whole minutes, {CYCLE_MIN_S:g} to {CYCLE_MAX_S:g} s",
             )
-    kind = next(v.kind for v in variants(house) if v.name == spec.variant)
+    variant = next(v for v in variants(house) if v.name == spec.variant)
+    kind = variant.kind
     if kind is Kind.ZBD and zone_errors(ZoneParams(opening_s=_delay_of(spec, kind))):
         raise _fault(spec, "vt_delay_s", spec.vt_delay_s, "is over the plugin's longest valve time")
-    for zone, settings in spec.settings:
+    if spec.alone_from is not None and (
+        not _finite(spec.alone_from) or not 0.0 < spec.alone_from <= 1.0
+    ):
+        raise _fault(spec, "alone_from", spec.alone_from, "must be over 0 and at most 1")
+    for zone, _ in spec.settings:
         if zone not in {z.name for z in house.zones}:
             raise _fault(spec, "settings", zone, "unknown zone")
+    for settings in _settings_of(spec, variant, house).values():
         if settings.own is not None and written(settings) is None:
             raise _fault(spec, "settings", settings, "an own limit its way cannot have")
     if any(key == VALVE_TIME for key, _ in spec.overrides):
@@ -266,6 +278,18 @@ def _delay_of(spec: RunSpec, kind: Kind) -> float:
     if spec.vt_delay_s is not None:
         return spec.vt_delay_s
     return PLUGIN_DELAY_S if kind is Kind.ZBD else 0.0
+
+
+def _settings_of(spec: RunSpec, variant: Variant, house: House) -> dict[str, ZoneSettings]:
+    """What is set for each zone in this run."""
+    named = dict(spec.settings)
+    found = {zone.name: named.get(zone.name, variant.settings) for zone in house.zones}
+    for zone in house.zones:
+        chosen = found[zone.name]
+        by_power = chosen.way is Way.PERCENT and chosen.may_call and chosen.own is None
+        if spec.alone_from is not None and by_power:
+            found[zone.name] = replace(chosen, own=spec.alone_from * zone.device_power_w)
+    return found
 
 
 def _params_of(
@@ -384,8 +408,7 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
     vt_state = VtState()
     zbd: Zbd | None = None
     if is_zbd:
-        named = dict(spec.settings)
-        settings = {name: named.get(name, variant.settings) for name in names}
+        settings = _settings_of(spec, variant, house)
         zbd = new_zbd(house, zone_params, house_params, check_params, settings, variant.vt.power_w)
     accumulator = Accumulator(house, zone_params, spec.warmup_s)
     trace = Trace(spec.warmup_s, names) if keep_trace else None

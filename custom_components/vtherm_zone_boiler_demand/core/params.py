@@ -1,6 +1,6 @@
 """The parameters of a zone, of the house, of the flags and of the sensor "Heat unavailable", with
-their cautious defaults and their checks, what a zone's weight and its own limit are, from which
-request a zone calls alone, and the zones' reading's one default (``NO_SAFETY_DELAY_S``).
+their cautious defaults and their checks, what a zone's weight and its own limit are, from how much
+a zone by power calls alone, and the zones' reading's one default (``NO_SAFETY_DELAY_S``).
 
 Every default stands here only; whatever else needs one reads it from here. Each names its basis:
 ASHRAE Guideline 36 or actuator makers where they speak, the simulator or the plugin's own value
@@ -28,9 +28,11 @@ LEAST_POWER_W: Final = 20.0
 """A zone's power under this is taken as not given. (Own: no emitter is that small.)"""
 _MOST_POWER_W: Final = 1e7
 """…and so is one over this. (Own: no emitter is that large.)"""
-OWN_PCT_SUGGESTED: Final = 0.30
-"""The request the form shows first for a zone that is to call alone from one, where VT's power
-threshold gives none. (Own: an example, no rule.)"""
+SUGGESTED_SHARE: Final = 0.30
+"""The watts the form shows first for a zone that is to call alone from some, as a share of its
+power. (Own: an example, no rule.)"""
+_MET: Final = 1e-6
+"""A limit is met from this share below it: only rounding tells."""
 
 
 class Way(StrEnum):
@@ -39,7 +41,7 @@ class Way(StrEnum):
     TEMPERATURE = "temperature"
     """By its shortage: how far it is below its setpoint."""
     PERCENT = "percent"
-    """By its regulator's request: its power times that request."""
+    """By the power it asks for: its power times its regulator's request."""
 
 
 class Keep(StrEnum):
@@ -58,8 +60,8 @@ class ZoneSettings:
     may_call: bool = True
     """Whether the zone may call the boiler alone."""
     own: float | None = None
-    """Written in, as ``way`` says: its own limit in kelvin, or the request (0 to 1) from which it
-    calls alone; None: by itself, from the zone's power."""
+    """Written in, as ``way`` says: its own limit in kelvin, or the watts from which it calls alone;
+    None: nothing written in."""
     keep: Keep = Keep.WHILE_COLD
     """Asked only where the zone may not call alone."""
 
@@ -78,7 +80,7 @@ class ZoneParams:
 
 @dataclass(frozen=True, slots=True)
 class HouseParams:
-    """How the zones' shares become the boiler's call. Each default names its basis."""
+    """How the zones' values become the boiler's call. Each default names its basis."""
 
     limit_k: float = 0.1
     """By temperature: the shortage at which a zone of middle power calls the boiler alone. (The
@@ -86,9 +88,10 @@ class HouseParams:
     end_k: float = 0.1
     """…and a zone is done this far above its setpoint. (The simulator.)"""
     end_pct: float = 0.05
-    """By per cent: a zone is done once its request is below this. (The simulator.)"""
+    """By power: a zone is done once its request is below this. Not a setting. (The simulator.)"""
     lasts_s: float = 0.0
-    """How long a start must hold before the boiler is called. (Own: 0, no wait.)"""
+    """By temperature: how long a start must hold before the boiler is called. (Own: 0, no
+    wait.)"""
     least_k: float = 0.05
     """The least shortage that counts. (Own: half a step of a common sensor.)"""
     apart_k: float = 0.1
@@ -152,15 +155,14 @@ _ZONE_RANGES: dict[str, tuple[float, float]] = {"opening_s": (0.0, 600.0)}
 _HOUSE_RANGES: dict[str, tuple[float, float]] = {
     "limit_k": (0.0, 2.0),
     "end_k": (0.0, 0.5),
-    "end_pct": (0.0, 0.5),
     "lasts_s": (0.0, 3600.0),
 }
 
 OWN_RANGE: Final[dict[Way, tuple[float, float]]] = {
     Way.TEMPERATURE: (0.0, 2.0),
-    Way.PERCENT: (0.01, 1.0),
+    Way.PERCENT: (1.0, _MOST_POWER_W),
 }
-"""What can be written in for a zone, by its way."""
+"""What can be written in for a zone, by its way: kelvin, watts."""
 
 _CHECK_RANGES: dict[str, tuple[float, float]] = {
     "rogue_share": (0.01, 1.0),
@@ -291,8 +293,8 @@ def weights(powers: Mapping[str, object]) -> dict[str, float]:
 
 
 def written(zone: ZoneSettings) -> float | None:
-    """What is written in for the zone; None where there is nothing its way can have. By per cent
-    only a zone that may call alone has it."""
+    """What is written in for the zone, in kelvin or in watts by its way; None where there is
+    nothing its way can have. By power only a zone that may call alone has it."""
     if zone.way is None or (zone.way is Way.PERCENT and zone.may_call is False):
         return None
     return _within(zone.own, *OWN_RANGE[zone.way])
@@ -308,7 +310,7 @@ def least_value(house: HouseParams, way: Way) -> float:
 def own_limit(house: HouseParams, zone: ZoneSettings, weight: float) -> float:
     """By temperature: the shortage at which the zone acts, its full measure: the one written in,
     else the home's by its weight, held between the least value that counts and the most that can
-    be written in. Not asked of a zone that calls by per cent."""
+    be written in. Not asked of a zone that calls by power."""
     own = written(zone)
     if own is None:
         own = house.limit_k / weight
@@ -318,14 +320,33 @@ def own_limit(house: HouseParams, zone: ZoneSettings, weight: float) -> float:
 def calls_alone_from(
     house: HouseParams, zone: ZoneSettings, power_w: object, threshold_w: object
 ) -> float | None:
-    """By per cent: the request from which the zone calls alone, never under the least value that
-    counts: the one written in, else the one at which its power reaches VT's power threshold. Over
-    1: never by itself; None: without its power or a threshold. For a zone that may not call alone:
-    the request from which it is still cold, 1 at the most."""
-    alone_from = written(zone)
-    power, threshold = usable_power(power_w), usable_threshold(threshold_w)
-    if alone_from is None and power is not None and threshold is not None:
-        alone_from = threshold / power
+    """By power: the request from which the zone calls alone, never under the least value that
+    counts: the smaller of the one at which it asks for the watts written in, a full one at the
+    most, and the one at which it reaches VT's power threshold. Over 1: never by itself; None:
+    without its power, or with neither. For a zone that may not call alone: the request from which
+    it is still cold, 1 at the most."""
+    own, power, threshold = written(zone), usable_power(power_w), usable_threshold(threshold_w)
+    alone_from = None if power is None or threshold is None else threshold / power
+    if own is not None and power is not None:
+        request = min(own / power, 1.0)
+        alone_from = request if alone_from is None else min(request, alone_from)
     if zone.may_call is False:
         alone_from = 1.0 if alone_from is None else min(alone_from, 1.0)
     return None if alone_from is None else max(alone_from, least_value(house, Way.PERCENT))
+
+
+def own_limit_w(
+    house: HouseParams, zone: ZoneSettings, power_w: object, threshold_w: object
+) -> float | None:
+    """By power: the watts from which the zone starts the boiler by itself (``calls_alone_from`` in
+    watts). None where it never does: it may not call alone, its power is not known, or nothing is
+    written in and VT's power threshold is off, not known or over its power."""
+    own, power, threshold = written(zone), usable_power(power_w), usable_threshold(threshold_w)
+    if power is None or zone.may_call is False:
+        return None
+    limits: list[float] = []
+    if own is not None:
+        limits.append(min(own, power))
+    if threshold is not None and threshold <= power * (1.0 + _MET):
+        limits.append(threshold)
+    return max(min(limits), least_value(house, Way.PERCENT) * power) if limits else None
