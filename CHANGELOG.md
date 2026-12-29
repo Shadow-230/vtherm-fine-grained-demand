@@ -37,9 +37,9 @@ All notable changes to this project are documented here. The format follows
   [4.3](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold).
 - **Relays:** give every thermostat on a relay that calls the boiler a cycle of 30 minutes, radiators
   too. With a shorter one a zone may never start the boiler.
-- **The switches of the zones are gone:** "May call the boiler alone" is now a setting of the zone.
-  Change the automations that used the switches, and delete those left "unavailable" by hand. After
-  the update every zone may call alone; turn that off again where a switch was off.
+- **The switches of the zones are gone:** whether a zone may call the boiler alone is now one of its
+  settings. Where a switch was off, choose that again. Change the automations that used the switches,
+  and delete those left "unavailable" by hand.
 - **New settings, "Home" and "Zones":** of the earlier ones only the boiler pump's entity and the
   minutes the water still heats stay. See the guide, section
   [12](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#options-and-risks).
