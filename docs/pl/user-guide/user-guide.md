@@ -939,7 +939,10 @@ Zawory innych pokoi nie podtrzymują pracy kotła przez jej przerwy.
 
 ### 12.3 Który mechanizm dla której strefy
 
-Nic nie jest wybrane za Ciebie, a oba mechanizmy działają razem w jednym domu.
+Nic nie jest wybrane za Ciebie, a w jednym domu można używać obu mechanizmów. Strefy jednego nie pomagają
+strefom drugiego uruchomić kotła. Uważaj więc na małą strefę według mocy obok dużej, która woła według
+temperatury i ma wysoki własny próg: podaj małej „Sama od”, bo inaczej może czekać godzinami
+([wyniki](../technical/simulator-results.md#310-oba-mechanizmy-w-jednym-domu)).
 
 **Według temperatury** pasuje do każdego termostatu. W symulatorze kocioł zwykle ruszał rzadziej niż przy
 własnym progu mocy VT i grzał dłużej.
@@ -996,7 +999,7 @@ próg, sprawdź go: teraz decyduje także wtedy, gdy wtyczka działa. Zostaje te
 również zamknięte zawory ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
 
 W symulatorze przy progu około jednej trzydziestej mocy wszystkich stref razem w pokojach było ciepło
-([wyniki](../technical/simulator-results.md#39-procenty-wobec-progu-mocy-vt)). W najmniejszym domu 350 W
+([wyniki](../technical/simulator-results.md#39-według-mocy-wobec-progu-mocy-vt)). W najmniejszym domu 350 W
 było jedną piątą tej mocy: przy łagodnej pogodzie w najzimniejszym pokoju przez dużą część dnia było
 trochę za zimno. Jeśli zimna zostaje tylko jedna mała strefa, daj jej „Sama od”, zamiast obniżać próg
 wszystkim.

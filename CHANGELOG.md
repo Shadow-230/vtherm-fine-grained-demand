@@ -78,7 +78,7 @@ All notable changes to this project are documented here. The format follows
 - In the simulator, zones by power were as warm as with VT's own threshold of the same height, or
   warmer, with about as many starts of the boiler, a few more at a high threshold. A high threshold
   leaves rooms colder: at 350 W the smallest home was too cold, with either rule. See the
-  [simulator results](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/technical/simulator-results.md#39-by-per-cent-against-vts-power-threshold).
+  [simulator results](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/technical/simulator-results.md#39-by-power-against-vts-power-threshold).
 - Not checked on a Home Assistant yet: calling by power, a long run, a
   thermostat that does not say how much it asks for, VT refusing the plugin, and the AI tools with a real language model or
   by voice.

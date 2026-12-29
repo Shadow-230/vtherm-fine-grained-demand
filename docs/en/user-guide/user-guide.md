@@ -919,7 +919,10 @@ valves do not keep the boiler burning through its pauses.
 
 ### 12.3 Which way for which zone
 
-Nothing is chosen for you, and the two ways work together in one home.
+Nothing is chosen for you, and both ways may be used in one home. Zones of one way do not help the zones of
+the other to start the boiler. So mind a small zone by power beside a large one by temperature with a high
+limit of its own: give the small one "Alone from", or it may wait for hours
+([results](../technical/simulator-results.md#310-both-ways-in-one-home)).
 
 **By temperature** fits every thermostat. In the simulator the boiler usually started less often than
 with VT's own power threshold and burned longer.
@@ -977,7 +980,7 @@ threshold there, check it: now it also decides while the plugin works. It stays 
 counts shut valves too ([6](#6-safety-who-decides-when)).
 
 In the simulator a threshold of about one thirtieth of the power of all zones together kept the rooms
-warm ([results](../technical/simulator-results.md#39-by-per-cent-against-vts-power-threshold)). In the
+warm ([results](../technical/simulator-results.md#39-by-power-against-vts-power-threshold)). In the
 smallest home 350 W was a fifth of it: in mild weather the coldest room was a little too cold for much
 of the day. If only one small zone stays cold, give it "Alone from" instead of lowering the threshold
 for all.
