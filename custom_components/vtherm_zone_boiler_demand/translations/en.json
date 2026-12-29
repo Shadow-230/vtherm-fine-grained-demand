@@ -683,7 +683,7 @@
         "decider_taken": "Another plugin already decides about the boiler: this one does not reach it.",
         "decider_waiting": "Versatile Thermostat has not asked the plugin about the boiler yet.",
         "thresholds_zero": "Its thresholds: both off. While the plugin does not work there is no heat at all, also after you disable or remove it. A repair offers to set the number of active devices to one.",
-        "thresholds_set": "Its thresholds (the fall-back): {count} active devices, power {power}.",
+        "thresholds_set": "Its thresholds: {count} active devices, power {power}.",
         "thresholds_unknown": "Its thresholds: not readable now.",
         "zones_counted": "Zones its central boiler counts: {counted} of {total}.",
         "zones_none": "Zones its central boiler counts: none of {total}.",

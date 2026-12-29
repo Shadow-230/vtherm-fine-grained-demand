@@ -8,13 +8,13 @@
       "id": "entry-loft", "title": "Loft",
       "state": null, "role": "unsure", "way": "temperature", "blocked": "stale", "problem": "stale",
       "may_call": true, "member": null, "holds": false, "demand": null, "shortfall": null,
-      "points": 0, "power_w": 1000, "own_limit": 0.1, "to_end": null, "temperature": null, "setpoint": null
+      "points": 0, "power_w": 1000.0, "own_limit": 0.1, "to_end": null, "temperature": null, "setpoint": null
     },
     {
       "id": "entry-study", "title": "Study",
       "state": null, "role": "unsure", "way": "temperature", "blocked": "stale", "problem": "stale",
       "may_call": true, "member": null, "holds": false, "demand": null, "shortfall": null,
-      "points": 0, "power_w": 1000, "own_limit": 0.1, "to_end": null, "temperature": null, "setpoint": null
+      "points": 0, "power_w": 1000.0, "own_limit": 0.1, "to_end": null, "temperature": null, "setpoint": null
     }
   ],
   "others": [],

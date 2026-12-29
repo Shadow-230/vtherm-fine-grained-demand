@@ -8,67 +8,67 @@
       "id": "entry-cellar", "title": "Cellar",
       "state": "skipped", "role": "quiet", "way": "temperature", "blocked": "zone_off", "problem": null,
       "may_call": true, "member": null, "holds": false, "demand": 0.0, "shortfall": 1.0,
-      "points": 0, "power_w": 1000, "own_limit": 0.1, "to_end": null, "temperature": 20.0, "setpoint": 21.0
+      "points": 0, "power_w": 1000.0, "own_limit": 0.1, "to_end": null, "temperature": 20.0, "setpoint": 21.0
     },
     {
       "id": "entry-attic", "title": "Attic",
       "state": "asks", "role": "calls", "way": "temperature", "blocked": null, "problem": null,
       "may_call": true, "member": "caller", "holds": true, "demand": 40.0, "shortfall": 0.8,
-      "points": 800, "power_w": 1000, "own_limit": 0.1, "to_end": 0.9, "temperature": 20.2, "setpoint": 21.0
+      "points": 800, "power_w": 1000.0, "own_limit": 0.1, "to_end": 0.9, "temperature": 20.2, "setpoint": 21.0
     },
     {
       "id": "entry-loft", "title": "Loft",
       "state": null, "role": "no_way", "way": null, "blocked": null, "problem": null,
       "may_call": true, "member": null, "holds": false, "demand": 40.0, "shortfall": 0.5,
-      "points": 0, "power_w": 1000, "own_limit": null, "to_end": null, "temperature": 20.5, "setpoint": 21.0
+      "points": 0, "power_w": 1000.0, "own_limit": null, "to_end": null, "temperature": 20.5, "setpoint": 21.0
     },
     {
       "id": "entry-garden", "title": "Garden room",
       "state": null, "role": "no_percent", "way": "percent", "blocked": null, "problem": null,
       "may_call": true, "member": null, "holds": false, "demand": null, "shortfall": 0.35,
-      "points": 0, "power_w": 1000, "own_limit": 15.0, "to_end": null, "temperature": 20.65, "setpoint": 21.0
+      "points": 0, "power_w": 1000.0, "own_limit": 15.0, "to_end": null, "temperature": 20.65, "setpoint": 21.0
     },
     {
       "id": "entry-hallway", "title": "Hallway",
       "state": "asks", "role": "held_open", "way": "temperature", "blocked": null, "problem": null,
       "may_call": true, "member": null, "holds": false, "demand": 0.0, "shortfall": 0.3,
-      "points": 0, "power_w": 1000, "own_limit": 0.1, "to_end": null, "temperature": 20.7, "setpoint": 21.0
+      "points": 0, "power_w": 1000.0, "own_limit": 0.1, "to_end": null, "temperature": 20.7, "setpoint": 21.0
     },
     {
       "id": "entry-bedroom", "title": "Bedroom",
       "state": "asks", "role": "adds", "way": "percent", "blocked": null, "problem": null,
       "may_call": true, "member": "joined", "holds": true, "demand": 9.0, "shortfall": 0.25,
-      "points": 60, "power_w": 1000, "own_limit": 15.0, "to_end": 4.0, "temperature": 20.75, "setpoint": 21.0
+      "points": 60, "power_w": 1000.0, "own_limit": 15.0, "to_end": 4.0, "temperature": 20.75, "setpoint": 21.0
     },
     {
       "id": "entry-kitchen", "title": "Kitchen",
       "state": "asks", "role": "closed", "way": "percent", "blocked": null, "problem": null,
       "may_call": true, "member": null, "holds": false, "demand": 100.0, "shortfall": 0.2,
-      "points": 0, "power_w": 1000, "own_limit": 15.0, "to_end": null, "temperature": 20.8, "setpoint": 21.0
+      "points": 0, "power_w": 1000.0, "own_limit": 15.0, "to_end": null, "temperature": 20.8, "setpoint": 21.0
     },
     {
       "id": "entry-nursery", "title": "Nursery",
       "state": "asks", "role": "opening_unknown", "way": "percent", "blocked": null, "problem": null,
       "may_call": true, "member": null, "holds": false, "demand": 40.0, "shortfall": 0.15,
-      "points": 0, "power_w": 1000, "own_limit": 15.0, "to_end": null, "temperature": 20.85, "setpoint": 21.0
+      "points": 0, "power_w": 1000.0, "own_limit": 15.0, "to_end": null, "temperature": 20.85, "setpoint": 21.0
     },
     {
       "id": "entry-pantry", "title": "Pantry",
       "state": "none", "role": "warm", "way": "temperature", "blocked": null, "problem": null,
       "may_call": true, "member": null, "holds": false, "demand": 10.0, "shortfall": -0.4,
-      "points": 0, "power_w": 1000, "own_limit": 0.1, "to_end": null, "temperature": 21.4, "setpoint": 21.0
+      "points": 0, "power_w": 1000.0, "own_limit": 0.1, "to_end": null, "temperature": 21.4, "setpoint": 21.0
     },
     {
       "id": "entry-porch", "title": "Porch",
       "state": null, "role": "unreadable", "way": "temperature", "blocked": "stale", "problem": "unlinked",
       "may_call": true, "member": null, "holds": false, "demand": null, "shortfall": null,
-      "points": 0, "power_w": null, "own_limit": 0.1, "to_end": null, "temperature": null, "setpoint": null
+      "points": 0, "power_w": 1000.0, "own_limit": 0.1, "to_end": null, "temperature": null, "setpoint": null
     },
     {
       "id": "entry-study", "title": "Study",
       "state": null, "role": "unsure", "way": "temperature", "blocked": "stale", "problem": "stale",
       "may_call": true, "member": null, "holds": false, "demand": null, "shortfall": null,
-      "points": 0, "power_w": 1000, "own_limit": 0.1, "to_end": null, "temperature": null, "setpoint": null
+      "points": 0, "power_w": 1000.0, "own_limit": 0.1, "to_end": null, "temperature": null, "setpoint": null
     }
   ],
   "others": ["entry-garage"],

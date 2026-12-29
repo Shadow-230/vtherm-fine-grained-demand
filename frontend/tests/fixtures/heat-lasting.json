@@ -8,13 +8,13 @@
       "id": "entry-bedroom", "title": "Bedroom",
       "state": "asks", "role": "adds", "way": "percent", "blocked": null, "problem": null,
       "may_call": true, "member": "joined", "holds": true, "demand": 10.0, "shortfall": 0.3,
-      "points": 66, "power_w": 1000, "own_limit": 15.0, "to_end": 5.0, "temperature": 20.7, "setpoint": 21.0
+      "points": 66, "power_w": 1000.0, "own_limit": 15.0, "to_end": 5.0, "temperature": 20.7, "setpoint": 21.0
     },
     {
       "id": "entry-living", "title": "Living room",
       "state": "asks", "role": "calls", "way": "temperature", "blocked": null, "problem": null,
       "may_call": true, "member": "caller", "holds": true, "demand": 40.0, "shortfall": -0.05,
-      "points": 0, "power_w": 1000, "own_limit": 0.1, "to_end": 0.05, "temperature": 21.05, "setpoint": 21.0
+      "points": 0, "power_w": 1000.0, "own_limit": 0.1, "to_end": 0.05, "temperature": 21.05, "setpoint": 21.0
     }
   ],
   "others": [],

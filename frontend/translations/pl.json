@@ -40,7 +40,7 @@
         "not_alone": "Ciepła potrzebuje tylko jedna strefa, a ona nie może sama wołać kotła"
       },
       "control": {
-        "active": "Versatile Thermostat słucha tej wtyczki. Jego własne liczniki i progi to tylko zapas",
+        "active": "Versatile Thermostat słucha tej wtyczki. Sam decyduje według swoich progów tylko wtedy, gdy ona nie odpowiada",
         "waiting": "Versatile Thermostat nie pyta teraz tej wtyczki",
         "unsupported": "Ta odpowiedź nie jest używana: decydują progi Versatile Thermostat. Zaktualizuj Versatile Thermostat albo zajrzyj do Napraw",
         "taken": "Ta odpowiedź nie jest używana: decyduje inna wtyczka",

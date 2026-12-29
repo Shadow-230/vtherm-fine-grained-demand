@@ -2153,7 +2153,7 @@ async def test_no_hidden_name_with_every_repair_open(
 ) -> None:
     """Every house repair at once, those that list zones by name too, and one of the hidden
     zone's: only titles are told."""
-    assert len(HOUSE_KEYS) + 9 == len(IssueKey) == 23
+    assert len(HOUSE_KEYS) + 9 == len(IssueKey) == 24
     await stand(home, SECRET)
     await home.hass.async_block_till_done(wait_background_tasks=True)
     raised = {str(house_key): str(house_key) for house_key in HOUSE_KEYS}

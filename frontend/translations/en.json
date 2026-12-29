@@ -40,7 +40,7 @@
         "not_alone": "Only one zone needs heat, and it may not call the boiler alone"
       },
       "control": {
-        "active": "Versatile Thermostat follows this plugin. Its own counts and thresholds are only the backup",
+        "active": "Versatile Thermostat follows this plugin. It decides by its own thresholds only while the plugin does not answer",
         "waiting": "Versatile Thermostat is not asking this plugin now",
         "unsupported": "This answer is not used: Versatile Thermostat's thresholds decide. Update Versatile Thermostat, or see Repairs",
         "taken": "This answer is not used: another plugin decides",

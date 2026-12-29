@@ -243,8 +243,8 @@ describe.each(LANGUAGES)("every reason is said in this language (%s)", (language
 describe.each(LANGUAGES)("who decides, from `control` alone (%s)", (language) => {
   const LINES: Record<(typeof CONTROLS)[number], Words> = {
     active: {
-      en: "Versatile Thermostat follows this plugin. Its own counts and thresholds are only the backup",
-      pl: "Versatile Thermostat słucha tej wtyczki. Jego własne liczniki i progi to tylko zapas",
+      en: "Versatile Thermostat follows this plugin. It decides by its own thresholds only while the plugin does not answer",
+      pl: "Versatile Thermostat słucha tej wtyczki. Sam decyduje według swoich progów tylko wtedy, gdy ona nie odpowiada",
     },
     waiting: {
       en: "Versatile Thermostat is not asking this plugin now",

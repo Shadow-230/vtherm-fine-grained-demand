@@ -84,7 +84,9 @@ def holds(body: str, sentence: str) -> bool:
         written[1:-1].replace('\\"', '"'),
         json.dumps(written, ensure_ascii=False)[1:-1],
     )
-    return any(form in body for form in forms)
+    # The bundler writes a hard space as an escape; the sentence has the character itself.
+    plain = re.sub(r"\\+(?:xA0|u00[aA]0)", "\u00a0", body)
+    return any(form in plain for form in forms)
 
 
 def source(name: str) -> str:
@@ -163,6 +165,9 @@ def test_a_sentence_is_found_in_every_form_the_bundler_writes_and_no_other_is() 
     assert holds(f"x={as_json}", sentence)
     assert holds("x='Off.\\n\\nSay \"on\", then wait.'", sentence)
     assert holds(f"x=JSON.parse({json.dumps(as_json, ensure_ascii=False)})", sentence)
+    assert holds(r'x="from\xA05%"', "from\u00a05%")
+    assert holds(r'x=JSON.parse("{\"a\":\"from\xA05%\"}")', "from\u00a05%")
+    assert not holds(r'x="from 5%"', "from\u00a05%")
     for other in ("Off.", 'Off. Say "on", then wait.', "Off.\n\nSay 'on', then wait. Or not."):
         assert not holds("x=1", other)
         assert not holds(f"x={as_json}", f"{other} More.")

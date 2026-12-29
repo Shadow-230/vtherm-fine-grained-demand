@@ -683,7 +683,7 @@
         "decider_taken": "O kotle decyduje już inna wtyczka: ta do niego nie sięga.",
         "decider_waiting": "Versatile Thermostat jeszcze nie zapytał wtyczki o kocioł.",
         "thresholds_zero": "Jego progi: oba są wyłączone. Gdy wtyczka nie działa, nie ma żadnego ogrzewania, także po jej wyłączeniu lub usunięciu. Naprawa proponuje ustawić liczbę aktywnych urządzeń na jeden.",
-        "thresholds_set": "Jego progi (rezerwa): {count} aktywnych urządzeń, moc {power}.",
+        "thresholds_set": "Jego progi: {count} aktywnych urządzeń, moc {power}.",
         "thresholds_unknown": "Jego progi: teraz nie da się ich odczytać.",
         "zones_counted": "Strefy liczone przez jego kocioł centralny: {counted} z {total}.",
         "zones_none": "Strefy liczone przez jego kocioł centralny: żadna z {total}.",
