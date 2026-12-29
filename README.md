@@ -137,17 +137,17 @@ a warning when VT does not follow the plugin, how near the boiler is to starting
 last hours, and the zones that count. On a thermostat's page: this zone's way of calling, what it
 asks for, and from where it calls by itself.
 
-![The tile for the house with the gauge, the small chart and the zones, and beside it the tile for one zone](docs/images/dashboard-tiles-en.png)
+![The tile for the house with two gauges, one by power and one by temperature, the small chart and the zones, and beside it the tile for one zone](docs/images/dashboard-tiles-en.png)
 
 **The last hours, on the plugin's own tab.** The answer now, how near the boiler is to starting, what
 each zone needed over the last 1, 6 or 24 hours, and each zone's temperature, setpoint and reason.
 
-![The tab's page Overview: the answer now, the gauge of how near the boiler is to starting, the chart of the last hours and the zones with their temperatures](docs/images/dashboard-overview-en.png)
+![The tab's page Overview: the answer now, two gauges of how near the boiler is to starting, by power and by temperature, the chart of the last hours and the zones with their temperatures](docs/images/dashboard-overview-en.png)
 
 **Three cards for your own dashboard.** The boiler, the chart of the last hours and the zones. You add
 them from Home Assistant's list of cards and set them in its visual editor.
 
-![The three cards side by side: the boiler with the gauge of how near it is to starting, the chart of the last hours and the list of the zones](docs/images/cards-en.png)
+![The three cards side by side: the boiler with two gauges of how near it is to starting, by power and by temperature, the chart of the last hours and the list of the zones](docs/images/cards-en.png)
 
 # Use cases
 

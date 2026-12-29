@@ -269,7 +269,7 @@
               "calls": "Calls the boiler until it has had enough",
               "adds": "Counts together with the other zones",
               "held_open": "Its valve is open, but not at its request: does not count",
-              "no_power": "Needs heat, but the power threshold or its own power is missing in VT: does not start the boiler by itself",
+              "no_power": "Needs heat, but the power threshold or its own power is missing in VT: its watts do not count",
               "closed": "Needs heat, but its valve is closed",
               "opening_unknown": "Needs heat; not known whether its valve is open",
               "warm": "Warm enough, does not call",

@@ -287,6 +287,7 @@ HOUSES: dict[str, H] = {
             Z("entry-bedroom", "Bedroom", lack=0.2, demand=0.09, way="percent"),
             Z("entry-kitchen", "Kitchen", lack=0.2, demand=0.09, way="percent"),
         ),
+        horizon_s=300,
     ),
     "heat-alone": H(
         zones=(
@@ -482,6 +483,7 @@ HOUSES: dict[str, H] = {
             Z("entry-living", "Living room", lack=0.2, demand=0.90, own=0.5),
             Z("entry-bedroom", "Bedroom", lack=0.8, demand=0.30, way="percent", own=600.0),
         ),
+        threshold="1500",
     ),
 }
 """Each shared answer's house, by the file's name (the README in the fixtures' folder)."""
@@ -800,7 +802,7 @@ async def test_the_answer_is_the_shared_file_and_the_entities_say_the_same(
     for zone in expected["zones"]:
         sensor = zone_sensor(home.hass, entry.entry_id, zone["id"])
         assert sensor.state == (zone["state"] if zone["state"] is not None else "unknown")
-        elsewhere = {"id", "title", "state", "way", "power_w", "temperature", "setpoint"}
+        elsewhere = {"id", "title", "state", "way", "fill", "power_w", "temperature", "setpoint"}
         for key in sorted(ZONE_KEYS - elsewhere):
             assert sensor.attributes[key] == zone[key], (zone["id"], key)
         assert sensor.attributes["way"] == (zone["way"] or "not_chosen")

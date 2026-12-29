@@ -269,7 +269,7 @@
               "calls": "Woła kocioł, aż będzie miała dość",
               "adds": "Liczy się razem z innymi strefami",
               "held_open": "Jej zawór jest otwarty, ale nie na jej prośbę: nie liczy się",
-              "no_power": "Potrzebuje ciepła, ale brakuje progu mocy lub jej mocy w VT: sama nie uruchomi kotła",
+              "no_power": "Potrzebuje ciepła, ale w VT brakuje progu mocy albo jej mocy: jej waty się nie liczą",
               "closed": "Potrzebuje ciepła, ale jej zawór jest zamknięty",
               "opening_unknown": "Potrzebuje ciepła; nie wiadomo, czy jej zawór jest otwarty",
               "warm": "Dość ciepło, nie woła",

@@ -140,18 +140,18 @@ dlaczego, ostrzeżenie, gdy VT nie słucha wtyczki, jak blisko do startu kotła,
 godzin oraz strefy, które się liczą. Na stronie termostatu: mechanizm tej strefy, o ile prosi
 i od czego sama woła kocioł.
 
-![Kafelek domu ze wskaźnikiem, małym wykresem i strefami, a obok kafelek jednej strefy](docs/images/dashboard-tiles-pl.png)
+![Kafelek domu z dwoma wskaźnikami, według mocy i według temperatury, małym wykresem i strefami, a obok kafelek jednej strefy](docs/images/dashboard-tiles-pl.png)
 
 **Ostatnie godziny, na własnej zakładce wtyczki.** Odpowiedź teraz, jak blisko do startu kotła, czego
 potrzebowała każda strefa w ciągu ostatnich 1, 6 lub 24 godzin, oraz temperatura, nastawa i powód każdej
 strefy.
 
-![Strona Podgląd: odpowiedź teraz, wskaźnik tego, jak blisko do startu kotła, wykres ostatnich godzin i strefy z temperaturami](docs/images/dashboard-overview-pl.png)
+![Strona Podgląd: odpowiedź teraz, dwa wskaźniki tego, jak blisko do startu kotła, według mocy i według temperatury, wykres ostatnich godzin i strefy z temperaturami](docs/images/dashboard-overview-pl.png)
 
 **Trzy karty na własny dashboard.** Kocioł, wykres ostatnich godzin i strefy. Dodajesz je z listy kart
 Home Assistanta i ustawiasz w jego edytorze wizualnym.
 
-![Trzy karty obok siebie: kocioł ze wskaźnikiem tego, jak blisko do startu, wykres ostatnich godzin i lista stref](docs/images/cards-pl.png)
+![Trzy karty obok siebie: kocioł z dwoma wskaźnikami tego, jak blisko do startu, według mocy i według temperatury, wykres ostatnich godzin i lista stref](docs/images/cards-pl.png)
 
 # Do czego się przydaje
 
