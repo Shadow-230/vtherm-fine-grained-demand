@@ -57,6 +57,8 @@ class Zbd:
     relays: frozenset[str]
     house_params: HouseParams
     check_params: CheckParams
+    threshold_w: float
+    """VT's power threshold, W; 0: off."""
     zones: dict[str, ZoneState]
     house: HouseState
     rogue: dict[str, RogueState]
@@ -72,15 +74,18 @@ def new_zbd(
     house_params: HouseParams,
     check: CheckParams,
     settings: Mapping[str, ZoneSettings],
+    threshold_w: float = 0.0,
 ) -> Zbd:
     """The core's states afresh for a house; ``settings``: what is set for each zone (a zone not
-    named has nothing set)."""
+    named has nothing set); ``threshold_w``: VT's power threshold, on which the zones by per cent
+    decide."""
     return Zbd(
         zone,
         {z.name: settings.get(z.name, ZoneSettings()) for z in house.zones},
         frozenset(z.name for z in house.zones if z.device is Device.SWITCH),
         house_params,
         check,
+        threshold_w,
         {z.name: ZoneState() for z in house.zones},
         HouseState(),
         {z.name: RogueState() for z in house.zones},
@@ -129,8 +134,11 @@ def zbd_step(
         zbd.rogue[view.name] = observe(zbd.rogue[view.name], result, t_s, zbd.check_params)
         zbd.never[view.name] = observe_never(zbd.never[view.name], result, zbd.zone_params, t_s)
         if view.name in weight:
-            calls[view.name] = ZoneCall(result, zbd.settings[view.name], weight[view.name])
-    decision = decide(zbd.house, HouseInput(calls, boiler_on, off_taken), zbd.house_params, t_s)
+            calls[view.name] = ZoneCall(
+                result, zbd.settings[view.name], weight[view.name], power_w=view.power_w
+            )
+    home = HouseInput(calls, boiler_on, off_taken, zbd.threshold_w)
+    decision = decide(zbd.house, home, zbd.house_params, t_s)
     zbd.house = decision.state
     zbd.last = decision if vt_known else None
     return zbd.last

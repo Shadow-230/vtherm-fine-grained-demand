@@ -1,9 +1,9 @@
 """The last 24 hours of the house's decision, for the chart in the dashboard. Nothing decides on it.
 
 A **point** is what held from its time until the next point: how full the common measure is
-(``votes``, in per cent) and the line at which the boiler starts (``call_on``), the call, who
-decided and each zone's state. ``call_off`` and ``power_w`` keep their places in a point and are
-None. Only what changed makes a point.
+(``votes``: 100 is full, and it may be more) and the line at which the boiler starts
+(``call_on``), the call, who decided and each zone's state. ``call_off`` and ``power_w`` keep their
+places in a point and are None. Only what changed makes a point.
 
 **How many points.** At most one a minute: the minute's last change stands, at its own time, and
 one that turned back within the minute leaves none. Beside it every change of the call is kept at
@@ -94,7 +94,7 @@ class HistoryPoint:
     at: float
     """UTC seconds."""
     votes: float | None
-    """The fill of the measure in per cent; None when nothing could be judged."""
+    """The fill of the measure, 100 when it is full; None when nothing could be judged."""
     call_on: float | None
     call_off: float | None
     call: bool | None

@@ -1,10 +1,16 @@
 """The house's decision: does the boiler heat?
 
-**One measure.** Every zone with an open valve fills a part of it: its value — the shortage of
-temperature, or its regulator's request, by the zone's way — as a share of its own limit
-(``params.own_limit``). A zone at its own limit fills it alone, a few zones short of theirs do
-together. Nothing is averaged: another zone never makes the sum smaller. A zone that may not call
-alone fills at most as much as all the others together.
+**One measure.** Every zone with an open valve fills a part of it, by the zone's way. By
+temperature: its shortage as a share of its own limit (``params.own_limit``). By per cent: its power
+times its regulator's request, as a share of VT's own power threshold: VT's sum, but only of the
+zones that are open and want heat. One zone may fill it alone, a few do together. Nothing is
+averaged: another zone never makes the sum smaller. A zone that may not call alone fills at most as
+much as all the others together.
+
+**From a request.** By per cent a zone may have a request written in from which it calls alone. At
+that request it fills the measure by itself; below it, it only adds its power, as a zone that may
+not call alone. A zone without its power, or with no threshold in VT, adds nothing: it is heated
+with the others, and starts the boiler only at a request written in.
 
 **The start.** The parts reach 1 and one of the zones with a part is reported open. It must hold for
 ``lasts_s``. A break that begins with the relay's pause of a zone that made the start does not begin
@@ -40,7 +46,19 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from .params import HouseParams, Keep, Way, ZoneSettings, house_errors, least_value, own_limit
+from .params import (
+    HouseParams,
+    Keep,
+    Way,
+    ZoneSettings,
+    calls_alone_from,
+    house_errors,
+    least_value,
+    own_limit,
+    usable_power,
+    usable_threshold,
+    written,
+)
 from .zone import Block, ZoneResult, _reaches, _since, _start
 
 UNREADABLE = frozenset({Block.BAD_PARAMS, Block.NO_CLOCK, Block.STALE, Block.NO_DATA})
@@ -95,6 +113,8 @@ class Role(StrEnum):
     """Has a value that counts, or has joined the call."""
     HELD_OPEN = "held_open"
     """Its valve is open, not at its request."""
+    NO_POWER = "no_power"
+    """By per cent, and has a request, but without its power or VT's threshold it adds nothing."""
     CLOSED = "closed"
     """Has a value, but its valve is shut."""
     OPENING_UNKNOWN = "opening_unknown"
@@ -121,7 +141,9 @@ class ZoneShare:
     part: float
     """What it fills of the measure: 0 unless it counts."""
     own_limit: float | None
-    """The value at which it acts; None while its way is not chosen."""
+    """The value at which it acts; None while its way is not chosen. By per cent the request from
+    which it calls alone (``params.calls_alone_from``): over 1 never by itself, None without its
+    power or VT's threshold."""
     member: str | None
     """"caller" or "joined" in the call, None outside it."""
     holds: bool
@@ -138,6 +160,8 @@ class ZoneCall:
     weight: float = 1.0
     has_percent: bool = True
     """False: VT gives no percentage for this thermostat."""
+    power_w: float | None = None
+    """Its emitter's power in watts, as VT gives it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +173,8 @@ class HouseInput:
     """Whether the boiler runs, by VT; None: not known."""
     off_taken: bool = True
     """Whether VT's last decision was "no heat", so that a "heat" now begins its delay anew."""
+    threshold_w: float | None = None
+    """VT's power threshold in watts; 0: off, None: not known."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +215,8 @@ class _Judged:
     weight: float
     may: bool
     """It may call alone."""
+    alone: bool
+    """…and does so at the value it has now."""
     in_use: bool
     read: float | None
     """The shortage or the request, by its way; None: nothing to read."""
@@ -196,6 +224,8 @@ class _Judged:
     """``read`` where the zone has a say and it counts."""
     own: float | None
     """Its own limit."""
+    part: float | None
+    """What it fills of the measure where it counts; None: no value, or it cannot be worked out."""
     at_own: bool
     keeps: bool
     """At its own limit, and its setting lets it hold the call alone where it may not call alone."""
@@ -217,8 +247,8 @@ def _finite(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def _judge(call: ZoneCall, params: HouseParams) -> _Judged:
-    """The zone by its way: what is read of it, its own limit, and whether it is done."""
+def _judge(call: ZoneCall, params: HouseParams, threshold_w: float | None) -> _Judged:
+    """The zone by its way: what is read of it, its own limit, its part, and whether it is done."""
     result, settings = call.result, call.settings
     weight = _finite(call.weight)
     if weight is None or not params.weight_min <= weight <= params.weight_max:
@@ -232,21 +262,39 @@ def _judge(call: ZoneCall, params: HouseParams) -> _Judged:
         read = result.demand
         over = not _reaches(read, params.end_pct)
     in_use = result.blocked is None or result.blocked in UNREADABLE
-    own = None if way is None else own_limit(params, settings, weight)
+    may = settings.may_call is not False
+    own: float | None = None
+    full: float | None = None  # the value that fills the measure
+    request = None  # the one written in
+    if way is Way.TEMPERATURE:
+        own = full = own_limit(params, settings, weight)
+    elif way is Way.PERCENT:
+        request = written(settings)
+        own = calls_alone_from(params, settings, call.power_w, threshold_w)
+        power, threshold = usable_power(call.power_w), usable_threshold(threshold_w)
+        full = None if power is None or threshold is None else threshold / power
     value = None
     if way is not None and read is not None and in_use and not result.unsure:
         value = read if _reaches(read, least_value(params, way)) else None
-    at_own = value is not None and own is not None and _reaches(value, own)
+    part = None if value is None or full is None else value / full
+    if way is Way.PERCENT and may and request is None:  # its power alone decides, as in VT's sum
+        at_own = part is not None and _reaches(part, 1.0)
+    else:
+        at_own = value is not None and own is not None and _reaches(value, own)
+        if at_own and (may or way is Way.TEMPERATURE):
+            part = max(part or 0.0, 1.0)
     return _Judged(
         call=call,
         result=result,
         way=way,
         weight=weight,
-        may=settings.may_call is not False,
+        may=may,
+        alone=may and (request is None or at_own),
         in_use=in_use,
         read=read,
         value=value,
         own=own,
+        part=part,
         at_own=at_own,
         keeps=at_own and settings.keep is not Keep.NEVER,
         done=not in_use or result.unsure or read is None or over or result.gone,
@@ -254,17 +302,12 @@ def _judge(call: ZoneCall, params: HouseParams) -> _Judged:
 
 
 def _parts(zones: Mapping[str, _Judged]) -> dict[str, float]:
-    """What each of these zones with a value fills of the measure: at its own limit, met from just
-    under it, no less than 1. The largest part, where its zone may not call alone, is held to the
-    sum of the others."""
-    parts = {
-        zone: max(judged.value / judged.own, 1.0 if judged.at_own else 0.0)
-        for zone, judged in zones.items()
-        if judged.value is not None and judged.own is not None
-    }
+    """What each of these zones fills of the measure. The largest part, where its zone does not
+    call alone, is held to the sum of the others."""
+    parts = {zone: judged.part for zone, judged in zones.items() if judged.part is not None}
     if parts:
         largest = max(parts, key=parts.__getitem__)
-        if not zones[largest].may:
+        if not zones[largest].alone:
             others = math.fsum(part for zone, part in parts.items() if zone != largest)
             parts[largest] = min(parts[largest], others)
     return parts
@@ -345,6 +388,8 @@ def _role(zone: _Judged, caller: bool | None) -> Role:
         return Role.NO_PERCENT
     if result.held_open:
         return Role.HELD_OPEN
+    if caller is None and zone.value is not None and zone.part is None:
+        return Role.NO_POWER
     if caller is True or (counts and zone.may and zone.at_own):
         return Role.CALLS
     if caller is False or counts:
@@ -366,7 +411,7 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
     if clock is None:
         return _defer(HouseReason.NO_CLOCK)
 
-    zones = {zone: _judge(call, params) for zone, call in given.zones.items()}
+    zones = {zone: _judge(call, params, given.threshold_w) for zone, call in given.zones.items()}
     parts = _parts({zone: judged for zone, judged in zones.items() if judged.result.counts})
     fill = math.fsum(parts.values())
 

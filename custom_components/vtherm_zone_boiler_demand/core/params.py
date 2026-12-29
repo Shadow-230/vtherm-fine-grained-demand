@@ -1,6 +1,6 @@
 """The parameters of a zone, of the house, of the flags and of the sensor "Heat unavailable", with
-their cautious defaults and their checks, what a zone's weight and its own limit are, and the zones'
-reading's one default (``NO_SAFETY_DELAY_S``).
+their cautious defaults and their checks, what a zone's weight and its own limit are, from which
+request a zone calls alone, and the zones' reading's one default (``NO_SAFETY_DELAY_S``).
 
 Every default stands here only; whatever else needs one reads it from here. Each names its basis:
 ASHRAE Guideline 36 or actuator makers where they speak, the simulator or the plugin's own value
@@ -28,6 +28,9 @@ LEAST_POWER_W: Final = 20.0
 """A zone's power under this is taken as not given. (Own: no emitter is that small.)"""
 _MOST_POWER_W: Final = 1e7
 """…and so is one over this. (Own: no emitter is that large.)"""
+OWN_PCT_SUGGESTED: Final = 0.30
+"""The request the form shows first for a zone that is to call alone from one, where VT's power
+threshold gives none. (Own: an example, no rule.)"""
 
 
 class Way(StrEnum):
@@ -36,7 +39,7 @@ class Way(StrEnum):
     TEMPERATURE = "temperature"
     """By its shortage: how far it is below its setpoint."""
     PERCENT = "percent"
-    """By its regulator's request."""
+    """By its regulator's request: its power times that request."""
 
 
 class Keep(StrEnum):
@@ -55,8 +58,8 @@ class ZoneSettings:
     may_call: bool = True
     """Whether the zone may call the boiler alone."""
     own: float | None = None
-    """Its own limit written in, in kelvin or as a part of the request, as ``way`` says; None: by
-    itself, from the zone's power."""
+    """Written in, as ``way`` says: its own limit in kelvin, or the request (0 to 1) from which it
+    calls alone; None: by itself, from the zone's power."""
     keep: Keep = Keep.WHILE_COLD
     """Asked only where the zone may not call alone."""
 
@@ -82,11 +85,8 @@ class HouseParams:
     simulator; one step of a common sensor.)"""
     end_k: float = 0.1
     """…and a zone is done this far above its setpoint. (The simulator.)"""
-    limit_pct: float = 0.15
-    """By per cent: the request at which a zone of middle power calls the boiler alone. (The
-    simulator.)"""
     end_pct: float = 0.05
-    """…and a zone is done once its request is below this. (The simulator.)"""
+    """By per cent: a zone is done once its request is below this. (The simulator.)"""
     lasts_s: float = 0.0
     """How long a start must hold before the boiler is called. (Own: 0, no wait.)"""
     least_k: float = 0.05
@@ -152,7 +152,6 @@ _ZONE_RANGES: dict[str, tuple[float, float]] = {"opening_s": (0.0, 600.0)}
 _HOUSE_RANGES: dict[str, tuple[float, float]] = {
     "limit_k": (0.0, 2.0),
     "end_k": (0.0, 0.5),
-    "limit_pct": (0.01, 1.0),
     "end_pct": (0.0, 0.5),
     "lasts_s": (0.0, 3600.0),
 }
@@ -161,7 +160,7 @@ OWN_RANGE: Final[dict[Way, tuple[float, float]]] = {
     Way.TEMPERATURE: (0.0, 2.0),
     Way.PERCENT: (0.01, 1.0),
 }
-"""What can be written in as a zone's own limit, by its way."""
+"""What can be written in for a zone, by its way."""
 
 _CHECK_RANGES: dict[str, tuple[float, float]] = {
     "rogue_share": (0.01, 1.0),
@@ -270,6 +269,12 @@ def usable_power(power: object) -> float | None:
     return _within(power, LEAST_POWER_W, _MOST_POWER_W)
 
 
+def usable_threshold(value: object) -> float | None:
+    """VT's power threshold in watts; None where there is none: 0 is off."""
+    number = _number(value)
+    return number if number is not None and number > 0.0 else None
+
+
 def weights(powers: Mapping[str, object]) -> dict[str, float]:
     """The weight of each zone VT counts, from its power in watts: its part of the median power,
     held in ``weight_min`` to ``weight_max``; 1 for a zone without a power, which is no part of the
@@ -286,8 +291,11 @@ def weights(powers: Mapping[str, object]) -> dict[str, float]:
 
 
 def written(zone: ZoneSettings) -> float | None:
-    """The zone's own limit as written in; None where there is none its way can have."""
-    return None if zone.way is None else _within(zone.own, *OWN_RANGE[zone.way])
+    """What is written in for the zone; None where there is nothing its way can have. By per cent
+    only a zone that may call alone has it."""
+    if zone.way is None or (zone.way is Way.PERCENT and zone.may_call is False):
+        return None
+    return _within(zone.own, *OWN_RANGE[zone.way])
 
 
 def least_value(house: HouseParams, way: Way) -> float:
@@ -298,11 +306,26 @@ def least_value(house: HouseParams, way: Way) -> float:
 
 
 def own_limit(house: HouseParams, zone: ZoneSettings, weight: float) -> float:
-    """The value at which the zone acts, its 100 %: the one written in, else the home's by its
-    weight, held between the least value that counts and the most that can be written in. Asked only
-    of a zone whose way is chosen."""
-    way = zone.way or Way.TEMPERATURE
+    """By temperature: the shortage at which the zone acts, its full measure: the one written in,
+    else the home's by its weight, held between the least value that counts and the most that can
+    be written in. Not asked of a zone that calls by per cent."""
     own = written(zone)
     if own is None:
-        own = (house.limit_pct if way is Way.PERCENT else house.limit_k) / weight
-    return max(min(own, OWN_RANGE[way][1]), least_value(house, way))
+        own = house.limit_k / weight
+    return max(min(own, OWN_RANGE[Way.TEMPERATURE][1]), least_value(house, Way.TEMPERATURE))
+
+
+def calls_alone_from(
+    house: HouseParams, zone: ZoneSettings, power_w: object, threshold_w: object
+) -> float | None:
+    """By per cent: the request from which the zone calls alone, never under the least value that
+    counts: the one written in, else the one at which its power reaches VT's power threshold. Over
+    1: never by itself; None: without its power or a threshold. For a zone that may not call alone:
+    the request from which it is still cold, 1 at the most."""
+    alone_from = written(zone)
+    power, threshold = usable_power(power_w), usable_threshold(threshold_w)
+    if alone_from is None and power is not None and threshold is not None:
+        alone_from = threshold / power
+    if zone.may_call is False:
+        alone_from = 1.0 if alone_from is None else min(alone_from, 1.0)
+    return None if alone_from is None else max(alone_from, least_value(house, Way.PERCENT))

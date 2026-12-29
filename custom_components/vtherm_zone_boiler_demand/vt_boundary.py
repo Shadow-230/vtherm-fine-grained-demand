@@ -11,7 +11,8 @@ The only module that talks to VT's central boiler, and only through ``vtherm_api
   decider at a time; another one there is neither replaced nor taken over later.
 - **What VT's central configuration says of the boiler** (``read_central``): whether its two
   commands are there and the activation delay, from a thermostat's merged configuration; and VT's
-  two thresholds, the only values read from entities' states.
+  two thresholds, the only values read from entities' states: the power's in watts too, by the unit
+  its number shows.
 - **The plugin's only write** (``set_count_threshold``): when the user confirmed it in a repair,
   and only while both thresholds are off, VT's number of active devices is set to 1.
 
@@ -32,7 +33,7 @@ from typing import TYPE_CHECKING, Final
 
 from homeassistant.components.number import ATTR_VALUE, SERVICE_SET_VALUE
 from homeassistant.components.number import DOMAIN as NUMBER_DOMAIN
-from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.const import ATTR_ENTITY_ID, ATTR_UNIT_OF_MEASUREMENT, UnitOfPower
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
@@ -44,6 +45,7 @@ from vtherm_api.central_boiler import (
 )
 
 from .const import VT_REQUIRED
+from .core.reading import power_of
 from .zones import VT_DOMAIN, entry_infos, links, stored_api
 
 if TYPE_CHECKING:
@@ -441,6 +443,9 @@ class VtCentral:
     boiler: VtBoiler
     count_threshold: float | None
     power_threshold: float | None
+    """As VT's number shows it, in that number's unit."""
+    power_threshold_w: float | None = None
+    """The same in watts: 0 is off; None: not readable, its unit neither W nor kW included."""
     version: str | None = None
     """The loaded VT's version, for the texts; None while it cannot be read."""
 
@@ -516,6 +521,15 @@ def _number(hass: HomeAssistant, entity_id: str | None) -> float | None:
     return _finite(number)
 
 
+def _watts(hass: HomeAssistant, entity_id: str | None) -> float | None:
+    """A number entity's power in watts, by the unit it shows; None below 0, for a value that is no
+    finite number, and for any unit but W and kW."""
+    number = _number(hass, entity_id)
+    state = hass.states.get(entity_id) if entity_id is not None and number is not None else None
+    unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if state is not None else None
+    return power_of(number, unit) if unit in (UnitOfPower.WATT, UnitOfPower.KILO_WATT) else None
+
+
 def read_central(hass: HomeAssistant) -> VtCentral:
     """VT's central state; never raises."""
     try:
@@ -523,11 +537,13 @@ def read_central(hass: HomeAssistant) -> VtCentral:
     except Exception:
         _LOGGER.debug("Could not read VT's central configuration", exc_info=True)
         boiler = VtBoiler()
+    power_id = _number_id(hass, POWER_THRESHOLD_UNIQUE_ID)
     return VtCentral(
         vt_loaded=_vt_loaded(hass),
         boiler=boiler,
         count_threshold=_number(hass, _number_id(hass, COUNT_THRESHOLD_UNIQUE_ID)),
-        power_threshold=_number(hass, _number_id(hass, POWER_THRESHOLD_UNIQUE_ID)),
+        power_threshold=_number(hass, power_id),
+        power_threshold_w=_watts(hass, power_id),
         version=vt_version(hass),
     )
 

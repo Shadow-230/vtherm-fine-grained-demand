@@ -386,7 +386,7 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
     if is_zbd:
         named = dict(spec.settings)
         settings = {name: named.get(name, variant.settings) for name in names}
-        zbd = new_zbd(house, zone_params, house_params, check_params, settings)
+        zbd = new_zbd(house, zone_params, house_params, check_params, settings, variant.vt.power_w)
     accumulator = Accumulator(house, zone_params, spec.warmup_s)
     trace = Trace(spec.warmup_s, names) if keep_trace else None
     flags: dict[str, list[tuple[str, float]]] = {name: [] for name in names}

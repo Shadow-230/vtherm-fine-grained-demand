@@ -3,7 +3,7 @@ every zone calling by its temperature or every zone by its regulator's per cent.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from custom_components.vtherm_zone_boiler_demand.core.params import (
@@ -34,7 +34,8 @@ class Variant:
     name: str
     kind: Kind
     vt: VtSettings
-    """VT's thresholds: the baseline's own, or the plugin's fall-back when it defers."""
+    """VT's thresholds: the baseline's own, or the plugin's fall-back when it defers. On the power
+    threshold the plugin's zones by per cent decide too."""
     zone: ZoneParams = _ZONE
     house: HouseParams = _HOUSE
     check: CheckParams = _CHECK
@@ -44,6 +45,8 @@ class Variant:
 
 POWER_SHARES = (("vt_power_50", 0.5), ("vt_power_100", 1.0), ("vt_power_150", 1.5))
 """VT's power threshold as a share of the largest zone's device power."""
+PERCENT_SHARE = 0.5
+"""…and the one of ``zbd_percent``: that of ``vt_power_50``."""
 
 
 def variants(house: House) -> tuple[Variant, ...]:
@@ -51,9 +54,11 @@ def variants(house: House) -> tuple[Variant, ...]:
     (count off, a whole-watt threshold of 0.5, 1.0, 1.5 times the largest device power);
     ``zbd`` (every zone by temperature) and ``zbd_percent`` (every zone by per cent), both at the
     plugin's defaults.
-    The plugin's fall-back is ``vt_count``'s thresholds with no activation delay."""
+    The plugin's fall-back is ``vt_count``'s thresholds with no activation delay; ``zbd_percent``
+    has a power threshold beside them, ``PERCENT_SHARE`` of the largest device power."""
     fall_back = VtSettings(count=1, power_w=0.0, activation_delay_s=0.0)
     largest = max(zone.device_power_w for zone in house.zones)
+    by_power = replace(fall_back, power_w=float(int(PERCENT_SHARE * largest)))
     power = tuple(
         Variant(
             name,
@@ -66,5 +71,5 @@ def variants(house: House) -> tuple[Variant, ...]:
         Variant("vt_count", Kind.VT_COUNT, fall_back),
         *power,
         Variant("zbd", Kind.ZBD, fall_back, settings=ZoneSettings(way=Way.TEMPERATURE)),
-        Variant("zbd_percent", Kind.ZBD, fall_back, settings=ZoneSettings(way=Way.PERCENT)),
+        Variant("zbd_percent", Kind.ZBD, by_power, settings=ZoneSettings(way=Way.PERCENT)),
     )
