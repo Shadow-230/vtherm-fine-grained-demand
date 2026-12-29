@@ -57,9 +57,9 @@ Wtyczka działa przez VT, więc VT musi być ustawiony wcześniej:
   To rezerwa VT: VT z niej korzysta, gdy wtyczka nie działa. Mniej niż jedno aktywne urządzenie
   albo moc równą zero VT traktuje jak wyłączenie. Zostaw przynajmniej jeden włączony; patrz
   [Bezpieczeństwo](#6-bezpieczeństwo-kto-kiedy-decyduje).
-- **Próg mocy** musi być włączony, jeśli jakaś strefa woła według procentów
-  ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)). To encja VT „Power activation threshold”; VT zaczyna od 0,
-  czyli od wyłączonego.
+- **Próg mocy** jest potrzebny strefom według procentów (jaki ustawić, mówi
+  [12.5](#125-jak-dobrać-próg)). Ustawia się go w encji VT „Power activation threshold”, nie na
+  stronach ustawień VT. VT zaczyna od 0, czyli próg jest wyłączony.
 - **Strefy** to termostaty, które grzeją z kotła. Zaznacz w każdym z nich kocioł centralny, w VT.
   Te termostaty to strefy wtyczki.
 - **Strefę, która nigdy nie powinna uruchamiać kotła**, także gdy wtyczka nie działa, odznacza się
@@ -199,31 +199,24 @@ Co zostaje po stronie innych:
 ### 4.1 Kiedy wtyczka wzywa kocioł
 
 Każda strefa, która potrzebuje ciepła i ma otwarty zawór, dostaje punkty. Kocioł rusza, gdy strefy mają
-razem **100 punktów**. Wystarczy jedna strefa, w której jest wyraźnie za zimno, albo kilka, którym
-brakuje po trochu.
+razem **100 punktów**: jedna strefa, w której jest wyraźnie za zimno, albo kilka, którym brakuje po
+trochu.
 
-Dla każdej strefy wybierasz, według czego dostaje punkty: według **temperatury** albo według
-**procentów**, o które prosi jej regulator. Dopóki nie wybierzesz, strefa nie woła kotła, a mówi o tym
-naprawa. Który mechanizm pasuje do której strefy, mówi [12.3](#123-który-mechanizm-dla-której-strefy).
+Dla każdej strefy wybierasz, co daje jej punkty: **temperatura** albo **procenty**, o które prosi jej
+regulator ([12.3](#123-który-mechanizm-dla-której-strefy)). Dopóki nie wybierzesz, strefa nie woła
+kotła, a mówi o tym naprawa.
 
-**Według temperatury.** Liczy się to, ile strefie brakuje do nastawy. Strefa o przeciętnej mocy ma 100
-punktów, gdy brakuje jej 0,1 °C, a 50, gdy brakuje 0,05 °C. Mocniejsza dostaje więcej, słabsza mniej.
-„Przeciętna” to mediana mocy Twoich stref.
-
-| Strefa | Ma 100 punktów, więc sama uruchamia kocioł | Punkty, gdy brakuje 0,05 °C |
-|---|---|---|
-| Duża: dwa razy przeciętna moc | gdy brakuje 0,05 °C | 100 |
-| Średnia | gdy brakuje 0,1 °C | 50 |
-| Mała: połowa przeciętnej mocy | gdy brakuje 0,2 °C | 25 |
+**Według temperatury.** Liczy się, ile strefie brakuje do nastawy. Strefa o przeciętnej mocy (medianie
+mocy Twoich stref) ma 100 punktów, gdy brakuje jej 0,1 °C, dwa razy mocniejsza przy 0,05 °C, a o połowę
+słabsza przy 0,2 °C.
 
 ![Strefy, z których każdej brakuje 0,05 °C. Salon 2000 W ma sam 100 punktów: kocioł rusza. Sypialnia i kuchnia po 1000 W mają po 50, razem 100: kocioł rusza. Sypialnia 1000 W i łazienka 500 W mają 50 i 25, razem 75: kocioł czeka.](../../../custom_components/vtherm_zone_boiler_demand/frontend/points-pl.svg)
 
-- Strefa z własnym progiem ma 100 punktów przy tym progu.
-- Gdy brakuje mniej niż 0,05 °C, punktów nie ma (mniej niż 0,1 °C przy końcu ustawionym na 0).
+Własny próg strefy zastępuje ten. Gdy brakuje mniej niż 0,05 °C, punktów nie ma (0,1 °C przy końcu
+ustawionym na 0).
 
-**Według procentów.** Liczy się to, o ile ciepła strefa prosi: jej moc razy prośba jej regulatora. 100
-punktów to **próg mocy** kotła centralnego w Versatile Thermostat. Ustawiasz go w VT i tylko tam. Przykład
-z progiem 350 W:
+**Według procentów.** Liczy się moc strefy razy prośba jej regulatora. 100 punktów to **próg mocy**
+kotła centralnego VT, ustawiany tylko w VT. Przykład z progiem 350 W:
 
 | Które strefy proszą | Ile to ciepła | Punkty | Kocioł |
 |---|---|---|---|
@@ -231,72 +224,58 @@ z progiem 350 W:
 | Łazienka 300 W prosi o 100 % | 300 W | 85 | czeka |
 | Salon prosi o 14 %, łazienka o 70 % | 140 W i 210 W | 40 i 60, razem 100 | rusza |
 
-Ta łazienka sama nigdy nie uruchomi kotła. Jeśli ma to robić, podaj jej własny procent, na przykład
-30 %. Gdy poprosi o 30 % lub więcej, ma co najmniej 100 punktów. Gdy poprosi o mniej, tylko pomaga innym.
+Ta łazienka sama nigdy nie uruchomi kotła. Jeśli ma to robić, podaj jej własny procent, na przykład 30 %.
+Własny procent działa w obie strony: od tej prośby strefa woła sama, a poniżej tylko pomaga innym,
+nawet gdy jej moc by wystarczyła.
 
-VT ma ten próg także bez wtyczki. Wtyczka dodaje do niego:
+VT ma ten próg także bez wtyczki, ale dolicza też to, o co strefa prosi przy zamkniętym zaworze. Prośba
+o mniej niż 7 % nie daje punktów (2 punkty procentowe powyżej końca, który wynosi 5 %).
 
-- **Liczą się tylko otwarte strefy.** VT dolicza też to, o co strefa prosi przy zamkniętym zaworze.
-- **Mała strefa może wołać sama,** od własnego procentu.
-- **Strefie można nie pozwolić wołać samej.**
-- **Mechanizm wybierasz dla każdej strefy,** a punkty z obu mechanizmów się dodają.
-
-Prośba o mniej niż 7 % nie daje punktów (o 2 % więcej niż koniec, który wynosi 5 %).
-
-**Próg jest wyłączony albo brakuje mocy.** Gdy próg mocy w VT wynosi 0 albo strefa nie ma wpisanej mocy,
-strefa według procentów nie dostaje punktów. Uruchomi wtedy kocioł tylko wtedy, gdy podasz jej własny
-procent; bez niego grzeje się jedynie razem z innymi strefami. Mówią o tym naprawy ([7](#7-naprawy)). Gdy
-progu przez jakiś czas nie da się odczytać, liczy się ostatni odczytany.
+Gdy próg wynosi 0 albo strefa nie ma wpisanej „Mocy urządzenia”, strefa według procentów nie dostaje
+punktów. Uruchomi kocioł tylko od własnego procentu, a bez niego grzeje się razem z innymi strefami.
+Mówią o tym naprawy ([7](#7-naprawy)). Gdy progu nie da się odczytać, liczy się ostatni odczytany.
 
 **W obu mechanizmach:**
 
-- Punkty się tylko dodają. Kolejna strefa nigdy nie zmniejsza sumy.
-- Strefa może mieć więcej niż 100 punktów: przeciętna, której brakuje 0,3 °C, ma ich 300. Kocioł rusza od
-  100; więcej niczego nie zmienia.
-- Strefa, która nie może sama wołać kotła, dokłada najwyżej tyle punktów, ile mają wszystkie pozostałe
-  razem.
+- Punkty z obu mechanizmów się dodają. Kolejna strefa nigdy nie zmniejsza sumy.
+- Strefa może mieć więcej niż 100 punktów: przeciętna, której brakuje 0,3 °C, ma ich 300. Więcej niż 100
+  niczego nie zmienia.
+- Strefa, która nie może sama wołać kotła albo prosi o mniej niż własny procent, dokłada najwyżej tyle
+  punktów, ile mają wszystkie pozostałe razem.
 
-**Kiedy strefa się liczy.** Musi chcieć ciepła, a VT musi zgłaszać jej zawór lub przekaźnik jako otwarty.
-Chce ciepła od prośby 1 % (zawór) albo powyżej 0 (przekaźnik), a bez procentów wtedy, gdy VT zgłasza, że
-grzeje. Zawór otwarty, choć strefa o nic nie prosi (obejście, ręka), nie daje punktów. Nie dostaje ich też
-strefa wyłączona, z otwartym oknem, chłodząca albo z milczącym termometrem
-([4.2](#42-ustawienia-każdej-strefy)).
+**Kiedy strefa się liczy.** Chce ciepła, a VT zgłasza jej zawór lub przekaźnik jako otwarty. Chce ciepła
+od prośby 1 % (zawór) albo powyżej 0 (przekaźnik), a bez procentów wtedy, gdy VT zgłasza, że grzeje.
+Zawór otwarty bez prośby (obejście, ręka) nie daje punktów. Nie dostaje ich też strefa wyłączona, z
+otwartym oknem, chłodząca albo z milczącym termometrem ([4.2](#42-ustawienia-każdej-strefy)).
 
-**Czekanie.** „Jak długo brak musi trwać” to domyślnie 0 minut: wezwanie zaczyna się od razu. Przy
-większej wartości 100 punktów musi być przez tyle czasu, przy otwartym zaworze. Przerwa trwająca 2 minuty
-lub dłużej zaczyna ten czas od nowa. Nie robi tego przerwa przekaźnika, który doprowadził do startu, ani 2
-minuty po niej.
+**Czekanie.** „Jak długo brak musi trwać” to domyślnie 0 minut: wezwanie zaczyna się od razu. Gdy
+wpiszesz więcej, strefy muszą mieć 100 punktów przez tyle czasu, przy otwartym zaworze. Przerwa trwająca
+2 minuty lub dłużej zaczyna ten czas od nowa, poza przerwą przekaźnika, który doprowadził do startu, i 2
+minutami po niej. Start się cofa, gdy strefy mają mniej niż 100 punktów, zanim kocioł zaczął pracować.
 
-**Start się cofa,** gdy strefy mają mniej niż 100 punktów, zanim kocioł zaczął pracować.
+**Kto jest w wezwaniu.** Każda otwarta strefa, która potrzebuje ciepła, gdy wezwanie się zaczyna, także
+strefa według procentów bez punktów. Inne dołączają, dopóki otwarty jest zawór strefy, która wołała,
+albo strefy mają 100 punktów. Strefa „wołała”, gdy miała dość, by uruchomić kocioł sama, i może to
+robić.
 
-**Kto jest w wezwaniu.** Każda strefa, która ma punkty, gdy wezwanie się zaczyna. Inne dołączają później,
-dopóki otwarty jest zawór strefy, która wołała, albo strefy mają 100 punktów. Strefa „wołała”, gdy miała
-dość, by uruchomić kocioł sama, i może to robić.
+**Kiedy przestaje grzać.** Gdy kocioł ruszy, grzeje, aż każda strefa w wezwaniu ma dość: 0,1 °C powyżej
+nastawy, prośba poniżej 5 % albo zawór zamknięty przez jej regulator.
 
-**Kiedy przestaje grzać.** Gdy kocioł ruszy, grzeje, aż strefy w wezwaniu mają dość: 0,1 °C powyżej
-nastawy, prośba poniżej 5 % albo zawór zamknięty przez ich regulator.
-
-- Każda strefa kończy sama dla siebie. Ma też dość, gdy od 2 minut jej regulator o nic nie prosi albo nie
-  da się jej odczytać, gdy jej termometr milczy albo gdy zostanie wyłączona.
+- Strefa ma też dość, gdy od 2 minut jej regulator o nic nie prosi albo nie da się jej odczytać, gdy jej
+  termometr milczy albo gdy zostanie wyłączona.
 - Strefa, która dołączyła, też grzeje do swojego końca, nawet gdy strefy mają już mniej niż 100 punktów.
-- Strefa, która nie może sama wołać kotła, podtrzymuje wezwanie, dopóki otwarty jest zawór innej
-  strefy w wezwaniu. Potem decyduje jej ustawienie ([12.2](#122-strefy)).
-- Nie ma najkrótszego czasu pracy: ile kocioł grzeje, to sprawa kotła.
+- Strefa, która nie może sama wołać kotła, podtrzymuje wezwanie, dopóki otwarty jest zawór innej strefy
+  w wezwaniu. Potem decyduje jej ustawienie ([12.2](#122-strefy)).
 
-**Grzać tylko przez otwarty zawór.** Wtyczka mówi „grzać” tylko wtedy, gdy woda ma którędy płynąć:
-
-- Kocioł rusza tylko przez otwarty zawór strefy, dla której jest wezwanie.
-- Każdy taki zawór, otwarty dość długo, podtrzymuje pracę. Dopóki w wezwaniu jest strefa, która może sama
-  wołać, robi to też otwarty zawór każdej innej strefy, która może sama wołać, także w ciepłym pokoju.
-- Gdy wszystkie te zawory są zamknięte, kocioł staje od razu.
+**Grzać tylko przez otwarty zawór.** Kocioł rusza tylko przez otwarty zawór strefy, dla której jest
+wezwanie, i grzeje, dopóki taki zawór jest otwarty dość długo. Dopóki w wezwaniu jest strefa, która może
+wołać sama, pracę podtrzymuje też otwarty zawór każdej innej takiej strefy, także w ciepłym pokoju. Gdy
+wszystkie te zawory są zamknięte, kocioł staje od razu.
 
 **Przerwa przekaźnika.** Gdy przekaźnik był włączony dość długo, kocioł grzeje przez jego przerwę, jeśli
 jest krótsza niż **Opóźnienie załączenia** albo otwarty jest zawór, który może podtrzymać pracę. W innym
-razie staje. Gdy przekaźnik znów się włączy i minie opóźnienie, grzeje dalej bez ponownego zbierania 100
-punktów.
-
-**Jest 100 punktów, a kocioł nie grzeje?** Sprawdź zawór, „Jak długo brak musi trwać” i „Opóźnienie
-załączenia” w VT. Atrybut „Dlaczego” wezwania do grzania mówi, czego brakuje.
+razie staje i grzeje dalej, gdy przekaźnik znów się włączy i minie opóźnienie, bez ponownego zbierania
+100 punktów.
 
 ### 4.2 Ustawienia każdej strefy
 
@@ -594,6 +573,11 @@ aktywnych urządzeń na jeden i sprawdza, czy VT to przyjął. To jedyny zapis w
 rusza progu, który jest włączony, a gdy nie może odczytać progów, niczego nie zmienia. Próg mocy,
 którego potrzebują strefy według procentów, ustawiasz w VT samodzielnie.
 
+**Próg mocy jako rezerwa.** Gdy wtyczka nie działa, VT decyduje według tego progu i liczy też strefy z
+zamkniętymi zaworami, więc kocioł może pracować przy wszystkich zaworach zamkniętych. Instrukcja VT nie
+zaleca tego progu przy zaworach. Jeśli to dla Ciebie ryzyko, zostaw 0 i wybierz wołanie według
+temperatury albo podaj każdej strefie własny procent.
+
 <a id="repairs"></a>
 
 ## 7. Naprawy
@@ -639,8 +623,8 @@ wtedy każda strefa wyglądałaby na zepsutą z tej samej przyczyny.
   [Bezpieczeństwo](#6-bezpieczeństwo-kto-kiedy-decyduje). Otwórz naprawę i potwierdź „Ustaw liczbę
   aktywnych urządzeń”: liczba będzie wtedy równa jeden.
 - „Próg mocy w Versatile Thermostat jest wyłączony”: wymienione strefy wołają według procentów, a bez
-  progu mocy nie uruchomią kotła. Ustaw go w kotle centralnym VT, podaj każdej z nich własny procent albo
-  wybierz dla nich mechanizm według temperatury ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)). Jeśli próg jest
+  progu mocy nie uruchomią kotła. Ustaw go w kotle centralnym VT, podaj własny procent strefie, która może
+  wołać sama, albo wybierz mechanizm według temperatury ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)). Jeśli próg jest
   ustawiony, sprawdź, czy jego encja nie jest wyłączona: gdy w ogóle nie da się go odczytać, naprawa
   pojawia się po 15 minutach.
 - „Kocioł centralny Versatile Thermostat nie liczy żadnej strefy”: zaznacz kocioł centralny w
@@ -814,7 +798,8 @@ strefa jest znów liczona. Atrybuty mówią, dlaczego:
   nie na jej prośbę: nie liczy się”, „Dość ciepło, nie woła”. „Potrzebuje ciepła, ale brakuje progu mocy
   lub jej mocy w VT: sama nie uruchomi kotła” dotyczy strefy według procentów.
 - „Punkty strefy”, „Własny próg” (od czego woła sama, w swoim mechanizmie; pusty, gdy strefa według
-  procentów nigdy sama nie woła), „Ile zostało, aż będzie miała dość”.
+  procentów nigdy sama nie woła; u takiej strefy, która nie może wołać sama, prośba, od której jest
+  „nadal zimno”), „Ile zostało, aż będzie miała dość”.
 - „W trwającym wezwaniu” („wołała kocioł” albo „dołączyła”), „Wezwanie trwa dla niej”, „Może wołać
   kocioł sama”, „Otwarta dość długo”.
 - „Zapotrzebowanie (%)”, „Poniżej nastawy (minus: powyżej)” z „Jednostka niedogrzania” (°C albo °F,
@@ -918,7 +903,7 @@ pyta wtyczkę, jego progi i liczone strefy.
 |---|---|---|---|
 | „Próg” (strefy według temperatury) | 0,1 °C (0 do 2) | Gdy brakuje tyle, strefa o przeciętnej mocy sama uruchamia kocioł | Niżej: kocioł rusza wcześniej i częściej. Wyżej: w pokojach robi się chłodniej, zanim ruszy. Przy 0 uruchamia go każda strefa, której brakuje 0,05 °C lub więcej |
 | „Koniec powyżej nastawy o” | 0,1 °C (0 do 0,5) | Strefa woła, aż będzie o tyle powyżej nastawy | Wyżej: dłuższa praca, mniej startów, trochę cieplej w pokoju. Dopóki regulator trzyma pokój między startem a tym końcem, kocioł jest wołany |
-| „Koniec, gdy prośba spadnie poniżej” (strefy według procentów) | 5 % (0 do 50) | Strefa woła, aż poprosi o mniej; nowa prośba liczy się od wartości o 2 % wyższej | Wyżej: kocioł staje wcześniej. Przy 0 strefa woła, aż przestanie prosić |
+| „Koniec, gdy prośba spadnie poniżej” (strefy według procentów) | 5 % (0 do 50) | Strefa woła, aż poprosi o mniej; nowa prośba liczy się od wartości o 2 punkty procentowe wyższej | Wyżej: kocioł staje wcześniej. Przy 0 strefa woła, aż przestanie prosić |
 | „Jak długo brak musi trwać” | 0 minut (0 do 60) | Przez tyle czasu musi być 100 punktów, przy otwartym zaworze | Wyżej: krótki spadek niczego nie uruchomi, ale każda strefa czeka dłużej. Dochodzi do tego „Opóźnienie załączenia” z VT |
 | „Skąd wiadomo, że woda jeszcze grzeje” | „Podaję minuty”: 5 (0 do 60) albo „Encja mówi, że pompa pracuje” | Tylko dla czujnika „Brak ciepła z kotła” ([9.1](#91-brak-ciepła-z-kotła-i-smartpi)), nigdy dla kotła | Za mało minut: SmartPI słyszy „brak ciepła”, gdy woda jeszcze grzeje. Encja, która nie jest włączona zawsze, gdy pompa pracuje: czujnik zmienia się w złej chwili |
 
@@ -944,7 +929,7 @@ mechanizmu stoi na początku. Wybierz strefę, by ją ustawić.
 | „Mechanizm” | Według temperatury albo według procentów ([12.3](#123-który-mechanizm-dla-której-strefy)) | Trzeba go wybrać. Termostat bez procentów daje tylko temperaturę |
 | „Może wołać kocioł sama” | Wyłączone: strefa tylko pomaga innym i dokłada najwyżej tyle punktów, ile one mają | Gdy zimno jest tylko w tej strefie, nie dostanie ciepła, nawet w mróz |
 | „Własny próg” (według temperatury) | „automatyczny, z mocy strefy” albo „podana wartość” od 0 do 2 °C: przy niej strefa ma 100 punktów | Wyższy próg: strefa woła później i dokłada mniej punktów |
-| „Kiedy woła sama” (według procentów) | „gdy sama osiągnie próg mocy z VT” albo „od podanego procentu”, od 1 do 100 % | Strona mówi, przy jakiej prośbie strefa sama osiąga próg albo że nigdy go nie osiągnie. Poniżej podanego procentu tylko pomaga innym, duża strefa też |
+| „Kiedy woła sama” (według procentów) | „gdy sama osiągnie próg mocy z VT” albo „od podanego procentu”, od 1 do 100 % | Strona mówi, przy jakiej prośbie strefa sama osiąga próg albo że nigdy go nie osiągnie ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)) |
 | „Dogrzewanie, gdy inne strefy już skończyły” | Tylko gdy strefa nie może wołać sama | „gdy nadal zimno”: kocioł grzeje dalej, dopóki strefa miałaby sama 100 punktów; przy grzejniku za słabym na mróz cały dzień. „nigdy”: strefa czeka, aż inne strefy znów uruchomią kocioł |
 
 Dla strefy według procentów, która jest za mała, by sama osiągnąć próg, „nadal zimno” znaczy prośbę o
@@ -973,8 +958,8 @@ za regulatorami. Potrzebuje progu mocy w VT i mocy stref, a regulatorowi wierzy 
   się uczy.
 - Strefa, której regulator stale prosi o mało, sama nigdy nie uruchomi kotła. Regulator podnosi prośbę,
   gdy pokój stygnie.
-- Mała strefa może sama nigdy nie osiągnąć progu, nawet gdy prosi o 100 %. Podaj jej własny procent albo
-  wybierz temperaturę.
+- Mała strefa może sama nigdy nie osiągnąć progu, nawet gdy prosi o 100 %
+  ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)).
 - Strefa, której prośba nigdy nie spada poniżej końca, trzyma kocioł włączony cały dzień.
 
 ### 12.4 Moc strefy
@@ -999,11 +984,13 @@ Przez dwa tygodnie zostaw wartości domyślne. Potem, jeśli trzeba, zmieniaj je
 |---|---|---|
 | Kocioł rusza zbyt często | Wyższy próg albo wyższy koniec | Wyższy próg mocy w VT |
 | W pokojach jest za zimno | Niższy próg | Niższy próg mocy w VT |
-| Mała strefa pozostaje zimna | Jej własny, niższy próg | Jej własny procent |
+| Mała strefa pozostaje zimna | Jej własny, niższy próg | Zobacz [rozwiązywanie problemów](#14-rozwiązywanie-problemów) |
 | Jedna strefa woła za chętnie | Jej własny, wyższy próg albo wyłącz jej wołanie sama | Jej własny, wyższy procent albo wyłącz jej wołanie sama |
 
-Próg mocy w VT to także jego rezerwa: VT decyduje według niego, gdy wtyczka nie działa
-([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
+**Jaki próg mocy ustawić.** Nie ma wartości domyślnej. Weź najmniejszą strefę, która ma sama uruchamiać
+kocioł: jej moc razy prośba, od której ma to robić, na przykład 1000 W × 35 % = 350 W. Jeśli masz tam już
+jakiś próg, sprawdź go: teraz decyduje także wtedy, gdy wtyczka działa. Zostaje też rezerwą VT i liczy
+wtedy również zamknięte zawory ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
 
 Nigdy nie zmieniaj dwóch rzeczy naraz, bo nie będzie wiadomo, która pomogła.
 

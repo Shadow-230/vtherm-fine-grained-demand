@@ -28,8 +28,8 @@ oraz otwartych zaworów.
 wtyczka, nie jest częścią VT ani dziełem jego autorów. Decyduje, strefa po strefie, czy dom
 potrzebuje teraz kotła. Strefa to jeden termostat VT, który liczy kocioł centralny VT. Cel: każda
 strefa, której brakuje ciepła, je dostaje, a kocioł jest wzywany tylko wtedy, gdy jakaś strefa
-naprawdę może to ciepło odebrać — bez małej strefy marznącej za wysokim progiem i bez palenia dla
-lekko uchylonego zaworu. Kocioł centralny VT zostaje: pyta wtyczkę i to on wysyła kotłowi polecenia.
+naprawdę może to ciepło odebrać — bez małej strefy marznącej za wysokim progiem i bez palenia przy
+zamkniętych zaworach. Kocioł centralny VT zostaje: pyta wtyczkę i to on wysyła kotłowi polecenia.
 
 To **nie** jest regulator pomieszczeń (pomieszczenia zostają przy VT i jego algorytmach). Nie
 ustawia temperatury wody w kotle, nie steruje zaworami, pompami ani pompami ciepła i nie wysyła
@@ -83,8 +83,8 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
   o przeciętnej mocy ma 100 punktów, gdy brakuje jej 0,1 °C. **Według procentów:** jej moc razy to, o co
   prosi jej regulator; 100 punktów to próg mocy ustawiony w kotle centralnym VT. Dopóki nie wybierzesz,
   strefa nie woła kotła, a mówi o tym naprawa.
-- **Więcej niż własny próg mocy VT:** liczą się tylko otwarte strefy, mała strefa może wołać sama od
-  własnego procentu, a punkty z obu mechanizmów się dodają.
+- **Więcej niż własny próg mocy VT:** liczą się tylko otwarte strefy, a punkty z obu mechanizmów się
+  dodają. Strefa może mieć własny procent: od niego woła sama, a poniżej tylko pomaga innym.
 - **Moc liczy się sama.** Mocniejsza strefa woła wcześniej.
 - **Grzeje, aż strefy mają dość.** Gdy kocioł ruszy, grzeje, aż strefy w wezwaniu mają dość: 0,1 °C
   powyżej nastawy, prośba poniżej 5 % albo zawór zamknięty przez ich regulator.

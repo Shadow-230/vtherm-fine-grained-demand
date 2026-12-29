@@ -28,7 +28,7 @@ and from the open valves.
 plugin, not part of VT and not made by its authors. It decides, zone by zone, whether the house needs
 the boiler now. A zone is one VT thermostat that VT's central boiler counts. The aim: every zone that
 needs heat gets it, and the boiler is called only while a zone can really take the heat — no cold
-small zone behind a high threshold, no burn for a valve that is only a little open. VT's central
+small zone behind a high threshold, no burn while every valve is shut. VT's central
 boiler stays in place: it asks the plugin and sends the boiler its commands.
 
 It is **not** a room controller (the rooms stay with VT and its algorithms). It does not set the
@@ -82,8 +82,8 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
   zone of middle power has 100 points when it is 0.1 °C too cold. **By per cent:** its power times what
   its regulator asks for; 100 points are the power threshold set in VT's central boiler. Until you
   choose, a zone does not call the boiler, and a repair names it.
-- **More than VT's own power threshold:** only open zones count, a small zone can call alone from a per
-  cent of its own, and the points of both ways add up.
+- **More than VT's own power threshold:** only open zones count, and the points of both ways add up. A
+  zone can have a per cent of its own: from it the zone calls alone, below it it only helps others.
 - **Power counts by itself.** A stronger zone calls sooner.
 - **Heats until the zones have had enough.** Once the boiler runs, it heats until the zones in the
   call have had enough: 0.1 °C above the setpoint, a request under 5 %, or a valve that their

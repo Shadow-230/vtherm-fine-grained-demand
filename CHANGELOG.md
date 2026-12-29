@@ -18,11 +18,17 @@ All notable changes to this project are documented here. The format follows
   - **By temperature:** a zone of middle power has 100 points when it is 0.1 °C too cold, a stronger one
     sooner, a weaker one later.
   - **By per cent:** a zone's power times the request of its regulator. 100 points are the power
-    threshold set in VT's central boiler. Only open zones count. A small zone can call alone from a per
-    cent of its own.
-- **For zones by per cent set the power threshold in VT's central boiler.** VT starts with 0, which is
-  off: these zones then start the boiler only from a per cent of their own, and a repair says so. VT
-  itself decides by the same threshold while the plugin does not work.
+    threshold set in VT's central boiler. Only open zones count. A zone can have a per cent of its own:
+    from it the zone calls alone; below it, it only helps others, even when its power would be enough.
+- **For zones by per cent set the power threshold in VT's central boiler:** its entity "Power
+  activation threshold" (VT starts with 0, off). Before, it was only VT's fall-back; now it also decides
+  while the plugin works. There is no default: take the smallest zone that is to start the boiler by
+  itself, its power times the request from which it should (1000 W × 35 % = 350 W). Check a threshold
+  you already have. Without one, these zones start the boiler only from a per cent of their own, and a
+  repair says so. While the plugin does not work, VT decides by this threshold and also counts zones
+  whose valves are shut, so the boiler may run with every valve shut. VT's own guide advises against
+  this threshold for valves. If that worries you, leave it at 0 and let zones call by temperature, or
+  give each zone a per cent of its own.
 - **When it stops:** once the boiler runs, it heats until the zones in the call have had enough:
   0.1 °C above the setpoint, a request under 5 %, or a valve that their regulator has shut. Before:
   a regulator's request ended under 30 %.
@@ -40,6 +46,9 @@ All notable changes to this project are documented here. The format follows
 - **New settings, "Home" and "Zones":** of the earlier ones only the boiler pump's entity and the
   minutes the water still heats stay. Open the options after the update. See the guide, section
   [12](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#options-and-risks).
+- **The entities' attributes changed:** the heat call now has "points" and "vt_power_threshold", and
+  each zone its way, points and own limit. Before: votes, the power rule and waiting times. Change the
+  templates and automations that read them.
 - **The dashboard and the cards** show the points together, each zone's way and points, and what is left
   of a running call. Before: votes and power. Refresh the page in the browser after the update.
 - **The chart of the last 24 hours starts again** after the update: the old one counted votes.
