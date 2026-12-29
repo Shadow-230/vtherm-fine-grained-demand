@@ -1059,6 +1059,65 @@ def test_a_start_by_power_does_not_shorten_the_shortages_wait() -> None:
         assert not heats(home.at(now, False, True, hall=temp(0.2))), now
 
 
+def test_a_call_by_power_taken_back_leaves_a_shortage_with_an_open_valve_waiting() -> None:
+    """The power stops asking before the boiler has run; the room's valve stays open all along."""
+    home = Home(replace(P, lasts_s=300.0))
+    for now in (0.0, 30.0):
+        assert heats(home.at(now, False, now == 0.0, hall=temp(0.2), bath=pct(0.15)))
+    for now in (60.0, 299.0):
+        decision = home.at(now, False, True, hall=temp(0.2), bath=pct(0.0, "shut"))
+        assert (over(decision), decision.reason) == (True, HouseReason.TOO_SHORT), now
+    assert heats(home.at(300.0, False, True, hall=temp(0.2), bath=pct(0.0, "shut")))
+
+
+def test_a_shortage_that_has_lasted_keeps_the_call_power_began() -> None:
+    home = Home(replace(P, lasts_s=300.0))
+    assert heats(home.at(0.0, False, True, hall=temp(0.2), bath=pct(0.15)))
+    assert heats(home.at(300.0, False, False, hall=temp(0.2), bath=pct(0.15)))
+    home.params = replace(P, lasts_s=3600.0)  # a longer time set now does not take it back
+    assert heats(home.at(310.0, False, False, hall=temp(0.2), bath=pct(0.0, "shut")))
+
+
+@pytest.mark.parametrize("break_s", [60.0, 119.0, 120.0, 600.0])
+def test_a_shortage_that_broke_has_to_last_anew(break_s: float) -> None:
+    """It has lasted, breaks, and holds again while a call by power waits for the boiler: under
+    two minutes it goes on, from there it is a new one."""
+    home = Home(replace(P, lasts_s=300.0))
+    power, quiet = pct(0.15), pct(0.0, "shut")
+    assert heats(home.at(0.0, False, True, hall=temp(0.2), bath=power))
+    assert heats(home.at(300.0, False, False, hall=temp(0.2), bath=power))
+    assert heats(home.at(310.0, False, False, hall=temp(0.0), bath=power))
+    assert heats(home.at(310.0 + break_s, False, False, hall=temp(0.2), bath=power))
+    decision = home.at(320.0 + break_s, False, False, hall=temp(0.2), bath=quiet)
+    assert heats(decision) is (break_s < 120.0)
+
+
+def test_alone_is_said_only_of_a_zone_whose_way_makes_the_start() -> None:
+    """The room is at its own limit, but by temperature no valve is reported open now: the two
+    zones by power start the boiler together."""
+    room = temp(0.2, "pause")
+    decision = once(hall=room, bath=pct(HALF[B]), den=pct(HALF[B]))
+    assert (heats(decision), decision.reason) == (True, HouseReason.TOGETHER)
+    assert once(hall=temp(0.2), bath=pct(HALF[B]), den=pct(HALF[B])).reason is HouseReason.ALONE
+
+
+def test_an_opening_not_known_is_said_only_of_the_way_that_would_start() -> None:
+    """By power there is enough behind a shut valve; the room whose opening is not known is short
+    of less than its limit."""
+    short, enough = temp(HALF[A], "unknown"), pct(0.15, "shut")
+    assert once(hall=short, bath=enough).reason is HouseReason.NOT_OPEN
+    assert once(hall=temp(0.2, "unknown"), bath=enough).reason is HouseReason.OPENING_UNKNOWN
+
+
+@pytest.mark.parametrize(
+    "odd", [{"unsure": True}, {"shortage_k": None}, {"blocked": Block.ZONE_OFF}]
+)
+def test_no_shortage_is_told_where_no_zone_by_temperature_has_a_say(odd: dict[str, Any]) -> None:
+    silent = replace(temp(0.2), result=replace(temp(0.2).result, **odd))
+    assert once(hall=silent, bath=pct(0.05)).shortage_fill is None
+    assert once(hall=silent, den=temp(0.0), bath=pct(0.05)).shortage_fill == 0.0
+
+
 def test_a_start_by_temperature_waits_though_a_zone_by_power_asks_for_less() -> None:
     home = Home(replace(P, lasts_s=300.0))
     for now in (0.0, 290.0):

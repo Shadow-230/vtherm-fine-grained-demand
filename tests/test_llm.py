@@ -1476,10 +1476,9 @@ async def test_zones_not_known_are_only_zones_counted_now(
 async def test_the_record_is_told_in_plain_words(
     home: Home, hass_storage: dict[str, Any], hidden: bool
 ) -> None:
-    """Every mark: asks and counts, asks and does not, asks nothing, not known, and the two the
-    record writes no more (never told as counting); sums not judged stay None, never 0; those
-    over the start are not cut."""
-    uids = ("z1", "z2", "z3", "z4", "z5", "z6")
+    """Every mark: asks and counts, asks and does not, asks nothing, not known; sums not judged
+    stay None, never 0; those over the start are not cut."""
+    uids = ("z1", "z2", "z3", "z4")
     home.vt()
     for uid in uids:
         home.add_zone(uid)
@@ -1494,8 +1493,6 @@ async def test_the_record_is_told_in_plain_words(
                 ZoneMark.FULL_UNCOUNTED,
                 ZoneMark.NONE,
                 ZoneMark.UNKNOWN,
-                ZoneMark.HALF,
-                ZoneMark.HALF_UNCOUNTED,
             ),
             strict=True,
         )
@@ -1521,7 +1518,7 @@ async def test_the_record_is_told_in_plain_words(
     assert {key: unjudged[key] for key in NO_SUMS} == NO_SUMS
     if hidden:
         assert judged["zones_asking"] == []
-        assert judged["zones_asking_not_exposed"] == 4
+        assert judged["zones_asking_not_exposed"] == 2
         assert judged["zones_not_known"] == []
         assert judged["zones_not_known_not_exposed"] == 1
         assert_unnamed(data, *titles.values())
@@ -1529,8 +1526,6 @@ async def test_the_record_is_told_in_plain_words(
         assert judged["zones_asking"] == [
             {"zone": "Zone z1", "counts": True},
             {"zone": "Zone z2", "counts": False},
-            {"zone": "Zone z5", "counts": False},
-            {"zone": "Zone z6", "counts": False},
         ]
         assert judged["zones_not_known"] == ["Zone z4"]
         assert judged["zones_asking_not_exposed"] == 0

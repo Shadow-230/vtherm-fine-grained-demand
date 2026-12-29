@@ -64,9 +64,6 @@ class ZoneMark(StrEnum):
 
     NONE = "none"
     """Known, and asks for nothing."""
-    HALF = "half"
-    HALF_UNCOUNTED = "half_uncounted"
-    """Not written; the two half states keep their places among the codes."""
     FULL = "full"
     """Asks, and counts: it fills a part of its way's sum or is in the call."""
     FULL_UNCOUNTED = "full_uncounted"
@@ -78,8 +75,6 @@ _DECIDERS: Final = (DecidedBy.VT, DecidedBy.PLUGIN)
 """The stored codes are the places here: append only."""
 _MARKS: Final = (
     ZoneMark.NONE,
-    ZoneMark.HALF,
-    ZoneMark.HALF_UNCOUNTED,
     ZoneMark.FULL,
     ZoneMark.FULL_UNCOUNTED,
     ZoneMark.UNKNOWN,

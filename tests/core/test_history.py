@@ -254,8 +254,8 @@ def test_a_change_makes_a_point_and_the_point_before_holds_until_it() -> None:
         {"asked_w": 900.0},
         {"threshold_w": 1600.0},
         {"decided_by": DecidedBy.VT},
-        {"zones": ((ZONE_A, ZoneMark.HALF),)},
-        {"zones": ((ZONE_A, FULL), (ZONE_B, ZoneMark.HALF_UNCOUNTED))},
+        {"zones": ((ZONE_A, ZoneMark.FULL_UNCOUNTED),)},
+        {"zones": ((ZONE_A, FULL), (ZONE_B, ZoneMark.FULL_UNCOUNTED))},
         {"shortage": None},
         {"threshold_w": None},
     ],
@@ -835,12 +835,12 @@ def test_a_gap_over_the_start_of_the_window_begins_at_the_start() -> None:
 
 def stored_house() -> History:
     """Five minutes of changes, a restart's worth of zones."""
-    half = ((ZONE_A, ZoneMark.HALF), (ZONE_B, NONE))
+    waiting = ((ZONE_A, ZoneMark.FULL_UNCOUNTED), (ZONE_B, NONE))
     both = ((ZONE_A, FULL), (ZONE_B, ZoneMark.FULL_UNCOUNTED))
     return run(
         [
             (T0, {"shortage": 0.0, "call": False, "zones": ((ZONE_A, NONE), (ZONE_B, NONE))}),
-            (T0 + 300, {"shortage": 1.0, "call": False, "zones": half}),
+            (T0 + 300, {"shortage": 1.0, "call": False, "zones": waiting}),
             (T0 + 600, {"shortage": 1.5, "call": True, "zones": ((ZONE_A, FULL), (ZONE_B, NONE))}),
             (T0 + 900, {"shortage": 2.5, "call": True, "zones": both}),
             (
@@ -1000,7 +1000,7 @@ def test_a_zone_after_an_unreadable_point_is_unknown_until_a_point_names_it() ->
     now = float(history.last_seen or 0)
     rows = decode(ask(from_data(data, now), now))
     by_time = {row.t: row for row in rows}
-    assert by_time[int(T0 + 300)].zones[ZONE_A] == "half"
+    assert by_time[int(T0 + 300)].zones[ZONE_A] == "full_uncounted"
     assert by_time[int(T0 + 900)].zones[ZONE_A] in {
         "full",
         "unknown",

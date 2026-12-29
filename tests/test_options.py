@@ -365,6 +365,36 @@ def test_the_value_of_the_other_way_is_dropped_without_a_word() -> None:
     assert cleaned == {"zones": {"a": {"way": "temperature"}}}
 
 
+@pytest.mark.parametrize(
+    ("may_call", "start_by"), [(None, "together"), (True, "together"), (False, "helps")]
+)
+def test_a_record_by_power_of_an_older_version_has_its_choice_made(
+    may_call: bool | None, start_by: str
+) -> None:
+    """Read, shown and saved again without a question."""
+    record: dict[str, Any] = {"way": "percent", "own_pct": 0.3}
+    if may_call is not None:
+        record["may_call"] = may_call
+    raw = {"zones": {"a": record}}
+    assert clean_options(raw) == ({"zones": {"a": {"way": "percent", "start_by": start_by}}}, ())
+    assert zone_values(raw, "a", {})["start_by"] == start_by
+    assert form_errors(raw, Step.ZONE, {"way": "percent"}, unique_id="a") == {}
+    assert zone_settings(raw, "a").may_call is (start_by == "together")
+
+
+@pytest.mark.parametrize(("typed", "stored"), [(249.6, 250.0), (249.4, 249.0), (250, 250.0)])
+def test_watts_are_stored_whole(typed: float, stored: float) -> None:
+    saved = zone({}, way="percent", start_by="alone_from", own_w=typed)
+    assert saved["zones"]["a"]["own_w"] == stored
+
+
+def test_choices_by_power_without_their_watts_count_together_with_the_others() -> None:
+    raw = {"zones": {"a": {"way": "percent", "start_by": "alone_from"}}}
+    cleaned, problems = clean_options(raw)
+    assert cleaned == {"zones": {"a": {"way": "percent", "start_by": "together"}}}
+    assert problems == ("zones.a.own_w",)
+
+
 @pytest.mark.parametrize("start_by", ["together", "helps"])
 def test_watts_stored_beside_a_choice_that_has_no_field_for_them_do_not_act(start_by: str) -> None:
     raw = {"zones": {"a": {"way": "percent", "start_by": start_by, "own_w": 300.0}}}

@@ -198,8 +198,10 @@ class HouseState:
     members: Mapping[str, bool] = field(default_factory=dict)
     """The zones in the call: True a caller, False one that has joined."""
     start_since: tuple[float, float | None, frozenset[str]] | None = None
-    """Since when a start holds, when it broke, and the zones that made it; in a break only those
-    that have rested since it began."""
+    """Since when a start by temperature holds, when it broke, and the zones that made it; in a
+    break only those that have rested since it began."""
+    lasted: bool = False
+    """That start has held for as long as it must."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -460,6 +462,7 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
     since, broke, makers = state.start_since or (None, None, frozenset())
     if broke is not None and clock - broke >= params.break_s:
         since = None
+    served = state.lasted and since is not None
     if holds:
         since = _start(since, clock)
         makers = frozenset(zone for zone, part in short.items() if part > 0.0)
@@ -467,12 +470,13 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
         makers = frozenset(z for z in makers if z in zones and zones[z].result.resting)
     broke = _since(broke, not holds and not makers, clock)
     lasted = holds and since is not None and clock - since >= params.lasts_s
+    served = served or lasted
 
     # the call: who is in it, and for whom it goes on
     on, ran, before = state.on, state.ran, state.members
     if on:
         ran = ran or given.boiler_on is not False
-        on = ran or bool(starts)  # else taken back
+        on = ran or Way.PERCENT in starts or (holds and served)  # else taken back
     elif lasted or Way.PERCENT in starts:
         on, ran, before = True, given.boiler_on is not False, {}
     members: dict[str, bool] = {}
@@ -508,6 +512,7 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
             ran=ran,
             members=members,
             start_since=None if since is None else (since, broke, makers),
+            lasted=served,
         ),
         zones={
             zone: ZoneShare(

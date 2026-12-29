@@ -575,6 +575,7 @@ def _suggested_w(power_w: object, threshold_w: object) -> float | None:
     watts = math.floor(SUGGESTED_SHARE * power / _TENS + 0.5) * _TENS
     if threshold is not None:
         watts = min(watts, (math.ceil(threshold / _TENS - _MET) - 1) * _TENS)
+    watts = min(watts, OWN_RANGE[Way.PERCENT][1])
     return max(watts, float(_least_w(power)))
 
 
@@ -659,8 +660,7 @@ def apply_zone(
                 value = _answer_to_stored(item, answer, degrees)
         if value is None:
             continue
-        kept = item.name in (WAY, START_BY) or item.name in _OWN_WAYS
-        if kept or not _same(item, value, _default_of(item)):
+        if item.name == WAY or item.name in _OWN_WAYS or not _same(item, value, _default_of(item)):
             new[item.name] = value
     result = _copy(options)
     zones = _group_of(result, Group.ZONES)
@@ -714,7 +714,7 @@ def own_problem(
         return OptionError.OWN_TOO_LOW, {"low": float(low)}
     if own > power + _MET:
         return OptionError.OWN_TOO_HIGH, {"high": float(math.floor(power + _MET))}
-    if threshold is not None and threshold <= power + _MET and own >= threshold - _MET:
+    if threshold is not None and own >= threshold - _MET:
         return OptionError.OWN_NEEDLESS, {"threshold": float(math.ceil(threshold - _MET))}
     return None
 

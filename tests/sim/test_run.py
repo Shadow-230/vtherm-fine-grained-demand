@@ -54,6 +54,9 @@ REFUSED: list[tuple[str, dict[str, Any], str]] = [
     ("unknown house", {"house": "nowhere"}, "nowhere"),
     ("unknown variant", {"variant": "zbd_wishful"}, "zbd_wishful"),
     ("unknown weather", {"weather": "monsoon"}, "monsoon"),
+    ("alone from 0", {"alone_from": 0.0}, "alone_from"),
+    ("alone from over the power", {"alone_from": 1.01}, "alone_from"),
+    ("alone from nan", {"alone_from": math.nan}, "alone_from"),
     ("days 0", {"days_s": 0.0}, "days_s"),
     ("days negative", {"days_s": -DAY}, "days_s"),
     ("days nan", {"days_s": math.nan}, "days_s"),
@@ -1093,3 +1096,14 @@ def test_compare_leaves_a_folder_that_is_not_empty_alone(
     code, printed = _compare(capsys, result_folder, result_folder, taken)
     assert code == 2, printed
     assert {p.name for p in taken.iterdir()} == {"keep.txt"}
+
+
+def test_every_zone_of_a_run_can_call_from_a_share_of_its_power():
+    """As the watts of each zone, but for a zone whose own settings are given."""
+    share = ZoneSettings(way=Way.PERCENT, own=0.15 * FLOOR_POWERS["floor"])
+    helper = ZoneSettings(way=Way.PERCENT, may_call=False)
+    others = tuple((name, helper) for name in FLOOR_POWERS if name != "floor")
+    trace, starts = _by_percent(settings=(("floor", share), *others))
+    same, again = _by_percent(settings=others, alone_from=0.15)
+    assert starts
+    assert (again, same.called) == (starts, trace.called)

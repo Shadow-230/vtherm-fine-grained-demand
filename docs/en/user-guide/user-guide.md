@@ -910,7 +910,7 @@ of calling stands first. Choose one to set it.
 | "May call the boiler alone" (by temperature) | Off: the zone only helps other zones by temperature | When only this zone is cold, it gets no heat, not even in frost |
 | "Own limit" (by temperature) | "automatic, from the zone's power", or "a value" from 0 to 2 °C: there the zone calls alone | A higher limit: the zone calls later and helps others less |
 | "When this zone starts the boiler" (by power) | "together with other zones", "also alone, from a given power" or "never alone, only helps others" ([4.1](#41-when-the-plugin-calls-the-boiler)) | It has to be chosen. A zone that is never alone gets no heat when only it is cold, not even in frost |
-| "Alone from" (by power) | The watts from which the zone calls alone: at most its own power, and below VT's threshold | A value outside this is refused, and the message names the limit |
+| "Alone from" (by power) | The watts from which the zone calls alone: at most its own power, and below VT's threshold | A value outside this is refused, and the message names the limit. Where VT holds every request lower (`max_on_percent`), stay under that, or the zone never gets there |
 | "Heating on when the other zones are done" | Only where the zone may not call alone | "while it is still cold": the boiler heats on while the zone alone would be enough to start it; with a radiator too weak for the frost, all day. "never": the zone waits until other zones start the boiler again |
 
 For a zone by power too small to reach the threshold, "still cold" means that it asks for all its

@@ -341,12 +341,8 @@ def own_limit_w(
     """By power: the watts from which the zone starts the boiler by itself (``calls_alone_from`` in
     watts). None where it never does: it may not call alone, its power is not known, or nothing is
     written in and VT's power threshold is off, not known or over its power."""
-    own, power, threshold = written(zone), usable_power(power_w), usable_threshold(threshold_w)
+    power = usable_power(power_w)
     if power is None or zone.may_call is False:
         return None
-    limits: list[float] = []
-    if own is not None:
-        limits.append(min(own, power))
-    if threshold is not None and threshold <= power * (1.0 + _MET):
-        limits.append(threshold)
-    return max(min(limits), least_value(house, Way.PERCENT) * power) if limits else None
+    request = calls_alone_from(house, zone, power_w, threshold_w)
+    return None if request is None or request > 1.0 + _MET else request * power
