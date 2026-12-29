@@ -130,7 +130,7 @@ NO_ASK = {"on_percent": 0.0, "active": False, "current_temperature": 21.0}
 POWER_W = 1000.0
 """Every zone's "Device power" in VT, unless a test says another."""
 THRESHOLD_W = 150
-"""VT's own power threshold, unless a test says another: a zone of 1000 W by power reaches it at 150 W."""
+"""VT's own power threshold, unless a test says another."""
 
 HEAT_CALL_KEYS = {
     "answer",
