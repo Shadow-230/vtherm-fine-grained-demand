@@ -66,6 +66,7 @@ from .config_flow import (
 )
 from .const import DOMAIN
 from .options import (
+    ALONE_BY,
     FIELDS,
     LIMIT_BY,
     NO_DRIFT_TOLERANCE,
@@ -286,8 +287,7 @@ def _zone_sections(
     delay_s: float | None,
 ) -> list[dict[str, Any]]:
     """One section for each zone, every field with its condition and its value; under a zone only
-    what is said of that zone. A zone without a way of calling has no choice of its own limit
-    until a way is saved for it."""
+    what is said of that zone."""
     sections: list[dict[str, Any]] = []
     for zone in offer.zones:
         notes = page_notes(
@@ -302,6 +302,7 @@ def _zone_sections(
         said = {
             WAY: notes["way_note"],
             LIMIT_BY: "\n\n".join(filter(None, (notes["auto"], notes["relay_note"]))),
+            ALONE_BY: "\n\n".join(filter(None, (notes["alone"], notes["relay_note"]))),
         }
         automatic = automatic_limits(offer, stored, zone.unique_id)
         values = zone_values(stored, zone.unique_id, automatic, degrees)
@@ -315,16 +316,11 @@ def _zone_sections(
                 "selector": _selector(
                     item, degrees, texts, offered if item.key == WAY else item.choices
                 ),
-                # The page's conditions are equalities: "a way is chosen" is told by leaving the
-                # field out until one is stored, and then it has no condition.
-                "when": []
-                if item.key == LIMIT_BY
-                else [
+                "when": [
                     {"field": f"{zone.unique_id}.{key}", "value": value} for key, value in item.when
                 ],
             }
             for item in ZONE_FIELDS
-            if item.key != LIMIT_BY or values[WAY] is not None
         ]
         sections.append(
             {"id": zone.unique_id, "name": zone.title, "description": "", "fields": fields}
@@ -335,7 +331,7 @@ def _zone_sections(
 def _explanations(texts: _Texts, placeholders: Mapping[str, str]) -> str:
     """What the fields of a zone mean, said once for all the zones: each field's name and text of
     the flow's page of one zone, without what is said of a zone."""
-    empty = {**placeholders, "way_note": "", "auto": "", "relay_note": ""}
+    empty = {**placeholders, "way_note": "", "auto": "", "alone": "", "relay_note": ""}
     parts: list[str] = []
     for item in ZONE_FIELDS:
         text = _filled(_step_text(texts, Step.ZONE, "data_description", key=item.key), empty)
@@ -450,7 +446,6 @@ def _error_text(
             error_placeholders(
                 texts.options,
                 "options",
-                texts.selector,
                 candidate,
                 step,
                 item,

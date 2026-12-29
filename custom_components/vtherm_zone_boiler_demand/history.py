@@ -6,7 +6,7 @@ given and VT was asked, reads what the runtime then holds, and writes nothing bu
 file can only empty the chart.
 
 What is recorded is what VT gets (``runtime.command``), not the last evaluation's result; while
-the evaluation failed or the plugin is blind, the fill and every zone are "not known".
+the evaluation failed or the plugin is blind, the points and every zone are "not known".
 The store is written at most every ``SAVE_DELAY_S`` and at stop; a crash loses the time since the
 last write, which is then a gap.
 
@@ -41,7 +41,7 @@ from .core.history import (
     to_data,
 )
 from .core.house import HouseReason, Outcome, ZoneShare
-from .entity import ZoneRequest, percent, zone_request_state
+from .entity import ZoneRequest, points, zone_request_state
 from .runtime import ControlState
 from .websocket_api import NOT_RUNNING, running_runtime
 
@@ -66,8 +66,8 @@ _LOGGER = logging.getLogger(__name__)
 COMMAND: Final = f"{DOMAIN}/history"
 """The command's name, as the chart sends it."""
 STORE_VERSION: Final = 2
-FULL_MEASURE: Final = 100.0
-"""The line at which the boiler starts, in per cent of the measure."""
+START_POINTS: Final = 100.0
+"""The points at which the boiler starts: the chart's line."""
 SAVE_DELAY_S: Final = 600
 """The record is written at most this often while running, and at stop."""
 HISTORY_KEY: HassKey[HistoryRecorder] = HassKey(f"{DOMAIN}_history")
@@ -117,7 +117,7 @@ def house_point(runtime: ZbdRuntime, now: float) -> tuple[HistoryPoint, dict[str
     titles by id."""
     command = runtime.command
     followed = command is not None and runtime.control.state is ControlState.ACTIVE
-    fill: float | None = None
+    total: int | None = None
     marks: list[tuple[str, ZoneMark]] = []
     titles: dict[str, str] = {}
     snapshot = runtime.snapshot
@@ -129,11 +129,11 @@ def house_point(runtime: ZbdRuntime, now: float) -> tuple[HistoryPoint, dict[str
             share = decision.zones.get(view.unique_id) if judged else None
             marks.append((view.unique_id, _mark(view, share)))
         if judged and decision.reason is not HouseReason.NO_ZONE_DATA:
-            fill = percent(decision.fill)
+            total = points(decision.fill)
     point = HistoryPoint(
         at=now,
-        votes=fill,
-        call_on=FULL_MEASURE,
+        votes=total,
+        call_on=START_POINTS,
         call_off=None,
         call=command,
         decided_by=DecidedBy.PLUGIN if followed else DecidedBy.VT,
