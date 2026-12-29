@@ -638,7 +638,7 @@
     "alone": {
       "options": {
         "from": "Ta strefa ({power}) sama osiąga próg {threshold}, gdy prosi o {percent}.",
-        "never": "Ta strefa ({power}) sama nie osiągnie progu {threshold} i tylko pomaga innym. Jeśli ma wołać sama, podaj procent.",
+        "never": "Ta strefa ({power}) sama nie osiągnie progu {threshold}. Bez podanego procentu tylko pomaga innym.",
         "off": "Próg mocy w Versatile Thermostat jest wyłączony, więc strefa woła tylko od podanego procentu.",
         "unknown": "Progu mocy w Versatile Thermostat nie da się teraz odczytać. Jeśli strefa ma na pewno móc wołać sama, podaj procent.",
         "no_power": "Ta strefa nie ma podanej mocy w Versatile Thermostat, więc woła tylko od podanego procentu."

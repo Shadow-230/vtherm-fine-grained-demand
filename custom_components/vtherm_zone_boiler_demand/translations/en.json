@@ -638,7 +638,7 @@
     "alone": {
       "options": {
         "from": "This zone ({power}) reaches the threshold of {threshold} by itself when it asks for {percent}.",
-        "never": "This zone ({power}) does not reach the threshold of {threshold} by itself and only helps others. If it is to call alone, give a per cent.",
+        "never": "This zone ({power}) does not reach the threshold of {threshold} by itself. Without a per cent given it only helps others.",
         "off": "The power threshold in Versatile Thermostat is off, so the zone calls only from a per cent you give.",
         "unknown": "The power threshold in Versatile Thermostat cannot be read now. If the zone must be able to call alone, give a per cent.",
         "no_power": "This zone has no power in Versatile Thermostat, so it calls only from a per cent you give."
