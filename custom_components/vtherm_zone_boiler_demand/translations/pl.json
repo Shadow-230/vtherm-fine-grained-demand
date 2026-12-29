@@ -76,6 +76,20 @@
           "own_w": "Gdy ta strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Poniżej tylko dodaje swoje waty do innych.",
           "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
         }
+      },
+      "many": {
+        "title": "Wiele stref naraz",
+        "description": "Zaznacz strefy, wybierz, jak mają wołać kocioł, i wybierz „Zastosuj”. Strona zostaje otwarta dla następnej grupy. Ustawione: {done} z {all}.\n\nGdy skończysz, wybierz „Zastosuj” bez zaznaczonych stref: wrócisz do menu. Nic się nie zapisuje, dopóki tam nie zakończysz.\n\n{power_note}",
+        "data": {
+          "zones": "Strefy",
+          "set_to": "Jak mają wołać kocioł",
+          "own_w": "Sama od"
+        },
+        "data_description": {
+          "set_to": "Według mocy uruchamiają kocioł od progu mocy w Versatile Thermostat. {threshold_note}\n\nPozostałe ustawienia strefy są na jej własnej stronie.",
+          "own_w": "Dla każdej zaznaczonej strefy osobno: najwyżej tyle, ile ma mocy, i mniej niż próg mocy w Versatile Thermostat."
+        },
+        "submit": "Zastosuj"
       }
     },
     "error": {
@@ -86,7 +100,10 @@
       "own_needless": "„{field}”: podaj mniej niż {threshold}. Od tego progu strefa uruchamia kocioł i bez tego ustawienia.",
       "own_no_room": "Ta strefa sama uruchamia kocioł już przy progu {threshold}. Wybierz „razem z innymi strefami”.",
       "wrong_entity": "„{field}”: wybierz encję, która jest włączona albo wyłączona: czujnik binarny, pomocnik typu przełącznik albo encja przełącznika.",
-      "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy."
+      "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy.",
+      "not_given": "„{field}”: podaj moc w pełnych watach.",
+      "own_not_all": "„{field}” nie pasuje do: {zones}. Niczego nie ustawiono. Zmień liczbę albo odznacz te strefy.",
+      "no_percent": "Te strefy nie podają, o ile mocy proszą: {zones}. Niczego nie ustawiono. Odznacz je albo wybierz według temperatury."
     }
   },
   "entity": {
@@ -412,7 +429,7 @@
     },
     "way_missing": {
       "title": "Wybierz, jak te strefy mają wołać kocioł",
-      "description": "Nie wybrano mechanizmu dla: {zones}. Dopóki go nie wybierzesz, te strefy nie wołają kotła i mogą wystygnąć. W ustawieniach wtyczki, na stronie „Strefy”, wybierz „Mechanizm” dla każdej z nich. Mechanizm według temperatury pasuje do każdego termostatu."
+      "description": "Nie wybrano mechanizmu dla: {zones}. Dopóki go nie wybierzesz, te strefy nie wołają kotła i mogą wystygnąć. W ustawieniach wtyczki, na stronie „Strefy”, wybierz „Mechanizm” dla każdej z nich albo ustaw kilka w „Wiele stref naraz”. Mechanizm według temperatury pasuje do każdego termostatu."
     },
     "power_threshold_missing": {
       "title": "Próg mocy w Versatile Thermostat jest wyłączony",
@@ -570,6 +587,20 @@
           "own_w": "Gdy ta strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Poniżej tylko dodaje swoje waty do innych.",
           "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
         }
+      },
+      "many": {
+        "title": "Wiele stref naraz",
+        "description": "Zaznacz strefy, wybierz, jak mają wołać kocioł, i wybierz „Zastosuj”. Strona zostaje otwarta dla następnej grupy. Ustawione: {done} z {all}.\n\nGdy skończysz, wybierz „Zastosuj” bez zaznaczonych stref: wrócisz do menu. Nic się nie zapisuje, dopóki tam nie zakończysz.\n\n{power_note}",
+        "data": {
+          "zones": "Strefy",
+          "set_to": "Jak mają wołać kocioł",
+          "own_w": "Sama od"
+        },
+        "data_description": {
+          "set_to": "Według mocy uruchamiają kocioł od progu mocy w Versatile Thermostat. {threshold_note}\n\nPozostałe ustawienia strefy są na jej własnej stronie.",
+          "own_w": "Dla każdej zaznaczonej strefy osobno: najwyżej tyle, ile ma mocy, i mniej niż próg mocy w Versatile Thermostat."
+        },
+        "submit": "Zastosuj"
       }
     },
     "error": {
@@ -580,7 +611,10 @@
       "own_needless": "„{field}”: podaj mniej niż {threshold}. Od tego progu strefa uruchamia kocioł i bez tego ustawienia.",
       "own_no_room": "Ta strefa sama uruchamia kocioł już przy progu {threshold}. Wybierz „razem z innymi strefami”.",
       "wrong_entity": "„{field}”: wybierz encję, która jest włączona albo wyłączona: czujnik binarny, pomocnik typu przełącznik albo encja przełącznika.",
-      "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy."
+      "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy.",
+      "not_given": "„{field}”: podaj moc w pełnych watach.",
+      "own_not_all": "„{field}” nie pasuje do: {zones}. Niczego nie ustawiono. Zmień liczbę albo odznacz te strefy.",
+      "no_percent": "Te strefy nie podają, o ile mocy proszą: {zones}. Niczego nie ustawiono. Odznacz je albo wybierz według temperatury."
     }
   },
   "selector": {
@@ -609,6 +643,21 @@
         "helps": "nigdy sama, tylko pomaga innym"
       }
     },
+    "set_to": {
+      "options": {
+        "together": "według mocy (TPI, Auto TPI, SmartPI), razem z innymi strefami",
+        "alone_from": "według mocy (TPI, Auto TPI, SmartPI), także sama od podanej mocy",
+        "temperature": "według temperatury"
+      }
+    },
+    "misfit": {
+      "options": {
+        "no_percent": "{zone}",
+        "own_too_low": "{zone} (co najmniej {low})",
+        "own_too_high": "{zone} (najwyżej {high}, bo tyle ma mocy)",
+        "own_no_room": "{zone} (sama uruchamia kocioł już przy {threshold})"
+      }
+    },
     "keep": {
       "options": {
         "while_cold": "gdy nadal zimno",
@@ -626,7 +675,10 @@
         "alone_from": "także sama od {limit}",
         "helps": "tylko pomaga innym",
         "no_percent": "teraz nie woła",
-        "no_way": "wybierz mechanizm"
+        "no_way": "wybierz mechanizm",
+        "many": "Wiele stref naraz",
+        "not_set": "nie ustawiona",
+        "power_missing": "brak mocy w VT"
       }
     },
     "auto_note": {

@@ -1,14 +1,16 @@
 """The plugin's configuration: adding it, and its options.
 
 Both flows are a menu of two pages — Home (the limits of the whole home) and Zones (a list of the
-zones VT's central boiler counts, each with a page of its own). Each page returns once its checks
-pass; nothing is saved before "Create" (adding) or "Save and finish" (the options). Adding asks for
-the page "Home" confirmed and a way of calling for every counted zone. The menu's description
-lists what the plugin finds in Versatile Thermostat now; those checks never block. What is stored,
-shown and refused is ``options.py``'s; VT is read only through ``zones.py`` and
-``vt_boundary.py``. The plugin decides about the boiler once it is set up: the setup's notice
-stands on the page with "Create", and saved options apply live, without a reload. The flows write
-nothing to VT, its entities or the boiler.
+zones VT's central boiler counts, each with a page of its own). Where there are several, the list
+leads to a page that sets many of them at once, group after group: it opens with nothing ticked and
+nothing chosen, and is shown again after each group. Each page returns once its checks pass;
+nothing is saved before "Create" (adding) or "Save and finish" (the options). Adding asks for the
+page "Home" confirmed and a way of calling for every counted zone. The menu's description lists
+what the plugin finds in Versatile Thermostat now; those checks never block. What is stored, shown
+and refused is ``options.py``'s; VT is read only through ``zones.py`` and ``vt_boundary.py``. The
+plugin decides about the boiler once it is set up: the setup's notice stands on the page with
+"Create", and saved options apply live, without a reload. The flows write nothing to VT, its
+entities or the boiler.
 
 The page "Home" groups its settings in sections, all open. Home Assistant's form draws an error on
 a section, never on a field inside it, and a number refused by a selector inside a section comes
@@ -28,7 +30,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Final, TypeGuard
@@ -76,15 +78,19 @@ from .options import (
     BY_ENTITY,
     CELSIUS,
     FIELDS,
+    MANY_FIELDS,
     OVERRUN_BY,
     WAY,
     ZONE_FIELDS,
     Degrees,
+    ManyProblem,
+    ManyZone,
     OptionField,
     Section,
     Step,
     Unit,
     apply_form,
+    apply_many,
     apply_zone,
     clean_options,
     error_values,
@@ -92,6 +98,7 @@ from .options import (
     first_problem,
     form_errors,
     form_values,
+    many_problem,
     merged,
     revision,
     settings_from_options,
@@ -120,8 +127,13 @@ TITLE: Final = "Zone Boiler Demand"
 
 _BACK: Final = "back"
 """The last entry of the list of zones: back to the menu."""
+_MANY: Final = "many"
+"""The first entry of the list of zones, where there are several: many zones at once."""
 _ZONE: Final = "zone"
 """The key of the list of zones."""
+_TICKED: Final = "zones"
+"""The key of the zones ticked on the page of many."""
+_MISFIT: Final = "misfit"
 _VT_CHECK: Final = "vt_check"
 _ZONES_NOTE: Final = "zones_note"
 _MENU_STATE: Final = "menu_state"
@@ -556,6 +568,40 @@ def zone_line(
     return f"{zone.title} · {option_text(selector, _ZONE_LINE, way.value)} · {last}"
 
 
+def many_line(
+    zone: VtZone,
+    offer: ZonesOffer,
+    options: Mapping[str, Any],
+    selector: Mapping[str, str],
+    degrees: Degrees,
+    language: str,
+) -> str:
+    """A zone of the page of many: its title, its power in VT, and what is set for it now."""
+    power = usable_power(zone.power_w)
+    if power is None:
+        shown = option_text(selector, _ZONE_LINE, "power_missing")
+    else:
+        shown = watts_text(power, language)
+    named = replace(zone, title=f"{zone.title} ({shown})")
+    if zone_settings(options, zone.unique_id).way is None:
+        return f"{named.title} · {option_text(selector, _ZONE_LINE, 'not_set')}"
+    return zone_line(named, offer, options, selector, degrees, language)
+
+
+def misfits_text(
+    problem: ManyProblem, offer: ZonesOffer, selector: Mapping[str, str], language: str
+) -> str:
+    """The zones of many that do not fit, by their titles, each with the limit it breaks."""
+    names: list[str] = []
+    for unique_id, code, values in problem.zones:
+        zone = offer.zone(unique_id)
+        text = option_text(selector, _MISFIT, code.value)
+        for name, value in values.items():
+            text = text.replace("{" + name + "}", watts_text(value, language))
+        names.append(text.replace("{zone}", unique_id if zone is None else zone.title))
+    return ", ".join(names)
+
+
 def _power_line(
     zone: VtZone,
     offer: ZonesOffer,
@@ -874,6 +920,8 @@ class _Parts(ConfigEntryBaseFlow):
             picked = user_input.get(_ZONE)
             if picked == _BACK:
                 return await self._async_main_menu()
+            if picked == _MANY:
+                return await self.async_step_many()
             if isinstance(picked, str) and offer.zone(picked) is not None:
                 self._zone = picked
                 return await self.async_step_zone()
@@ -898,12 +946,93 @@ class _Parts(ConfigEntryBaseFlow):
             )
             for zone in ordered
         ]
+        if len(offer.zones) > 1:
+            many = SelectOptionDict(value=_MANY, label=option_text(texts, _ZONE_LINE, _MANY))
+            lines.insert(0, many)
         lines.append(SelectOptionDict(value=_BACK, label=option_text(texts, _ZONE_LINE, _BACK)))
         selector = SelectSelector(SelectSelectorConfig(options=lines, mode=SelectSelectorMode.LIST))
         return self.async_show_form(
             step_id=Step.ZONES.value,
             data_schema=probatio.Schema({probatio.Required(_ZONE, default=_BACK): selector}),
             description_placeholders=page_notes(offer, self._options, texts, degrees, language),
+        )
+
+    async def async_step_many(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Many zones at once: those ticked are set alike, then the page is shown again with
+        nothing ticked and nothing chosen, for the next group. Nothing ticked: back to the menu.
+        What does not fit one of them is set for none, and the answers stay. A zone VT no longer
+        counts is left out; with fewer than two zones there is only the list."""
+        offer = zones_offer(self.hass)
+        if len(offer.zones) < 2:
+            return await self.async_step_zones()
+        answers: dict[str, Any] = {}
+        problem: ManyProblem | None = None
+        if user_input is not None:
+            ticked = user_input.get(_TICKED) or []
+            if not ticked:
+                return await self._async_main_menu()
+            zones = [zone for zone in offer.zones if zone.unique_id in ticked]
+            answers = {**user_input, _TICKED: [zone.unique_id for zone in zones]}
+            if zones:
+                asked = [ManyZone(zone.unique_id, zone.power_w, zone.has_percent) for zone in zones]
+                problem = many_problem(self._options, asked, answers, offer.threshold_w)
+                if problem is None:
+                    changed = apply_many(self._options, answers[_TICKED], answers)
+                    if changed != self._options:
+                        self._changed.add(Step.ZONES)
+                    self._options = changed
+                    answers = {}
+        return await self._async_show_many(offer, answers, problem)
+
+    async def _async_show_many(
+        self, offer: ZonesOffer, answers: Mapping[str, Any], problem: ManyProblem | None
+    ) -> ConfigFlowResult:
+        """The page of many zones with ``answers`` (none: nothing ticked, nothing chosen). No field
+        is required, so that the page can always be left; ``problem`` stands on its field."""
+        degrees, language = degrees_of(self.hass), self.hass.config.language
+        texts = await _async_texts(self.hass, "selector")
+        lines = [
+            SelectOptionDict(
+                value=zone.unique_id,
+                label=many_line(zone, offer, self._options, texts, degrees, language),
+            )
+            for zone in offer.zones
+        ]
+        zones = SelectSelector(
+            SelectSelectorConfig(options=lines, multiple=True, mode=SelectSelectorMode.LIST)
+        )
+        schema: dict[Any, Any] = {
+            probatio.Optional(_TICKED, default=list(answers.get(_TICKED, []))): zones
+        }
+        for item in MANY_FIELDS:
+            value = answers.get(item.key)
+            suggested = None if value is None else {"suggested_value": value}
+            marker = data_entry_flow.Optional(
+                item.key, description=suggested, visible=_visible(item)
+            )
+            schema[marker] = field_entry(item, value, degrees)[1]
+        notes = page_notes(offer, self._options, texts, degrees, language)
+        left = len(zones_without_way(offer, self._options))
+        placeholders = {
+            **field_placeholders(notes, ""),
+            "zones": "",
+            "done": str(len(offer.zones) - left),
+            "all": str(len(offer.zones)),
+        }
+        errors: dict[str, str] | None = None
+        if problem is not None:
+            errors = {problem.key: problem.code.value}
+            item = next(item for item in MANY_FIELDS if item.key == problem.key)
+            labels = await _async_texts(self.hass, self._CATEGORY)
+            placeholders["field"] = field_label(labels, self._CATEGORY, item)
+            placeholders["zones"] = misfits_text(problem, offer, texts, language)
+            for name, value in problem.values.items():
+                placeholders[name] = watts_text(value, language)
+        return self.async_show_form(
+            step_id=Step.MANY.value,
+            data_schema=probatio.Schema(schema),
+            errors=errors,
+            description_placeholders=placeholders,
         )
 
     async def async_step_zone(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
