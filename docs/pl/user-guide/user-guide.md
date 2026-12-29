@@ -946,8 +946,8 @@ innych pokoi nie podtrzymują pracy kotła przez jej przerwy.
 
 Nic nie jest wybrane za Ciebie, a oba mechanizmy działają razem w jednym domu.
 
-**Według temperatury** pasuje do każdego termostatu. Kocioł rusza rzadziej niż przy własnym progu mocy VT
-i grzeje dłużej.
+**Według temperatury** pasuje do każdego termostatu. W symulatorze kocioł zwykle ruszał rzadziej niż przy
+własnym progu mocy VT i grzał dłużej.
 
 - Pokój najpierw trochę spada poniżej nastawy. Regulator, który grzeje z wyprzedzeniem (SmartPI,
   TPI), robi to na próżno, aż w strefie zrobi się za zimno.
@@ -960,6 +960,8 @@ i grzeje dłużej.
 **Według procentów** działa jak próg mocy w VT, ale tylko dla otwartych stref. Pasuje, gdy kocioł ma iść
 za regulatorami. Potrzebuje progu mocy w VT i mocy stref, a regulatorowi wierzy na słowo:
 
+- Najwięcej zależy od wysokości progu. Przy wysokim kocioł rusza późno, a pokoje najpierw stygną
+  ([12.5](#125-jak-dobrać-próg)).
 - Regulator, który prosi o ciepło powyżej nastawy, też woła kocioł: TPI robi tak w mróz, a SmartPI, gdy
   się uczy.
 - Strefa, której regulator stale prosi o mało, sama nigdy nie uruchomi kotła. Regulator podnosi prośbę,
@@ -990,13 +992,18 @@ Przez dwa tygodnie zostaw wartości domyślne. Potem, jeśli trzeba, zmieniaj je
 |---|---|---|
 | Kocioł rusza zbyt często | Wyższy próg albo wyższy koniec | Wyższy próg mocy w VT |
 | W pokojach jest za zimno | Niższy próg | Niższy próg mocy w VT |
-| Mała strefa pozostaje zimna | Jej własny, niższy próg | Zobacz [rozwiązywanie problemów](#14-rozwiązywanie-problemów) |
+| Mała strefa pozostaje zimna | Jej własny, niższy próg | Jej własny procent, na przykład 30 % |
 | Jedna strefa woła za chętnie | Jej własny, wyższy próg albo wyłącz jej wołanie sama | Jej własny, wyższy procent albo wyłącz jej wołanie sama |
 
 **Jaki próg mocy ustawić.** Nie ma wartości domyślnej. Weź najmniejszą strefę, która ma sama uruchamiać
 kocioł: jej moc razy prośba, od której ma to robić, na przykład 1000 W × 35 % = 350 W. Jeśli masz tam już
 jakiś próg, sprawdź go: teraz decyduje także wtedy, gdy wtyczka działa. Zostaje też rezerwą VT i liczy
 wtedy również zamknięte zawory ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
+
+Potem porównaj go z mocą wszystkich stref razem. W symulatorze przy progu około 3 % tej mocy w pokojach
+było ciepło. W najmniejszym domu 350 W było 20 % mocy i przy łagodnej pogodzie w najzimniejszym pokoju było
+przez większość dnia trochę za zimno. Jeśli zimna zostaje tylko jedna mała strefa, daj jej własny procent,
+zamiast obniżać próg wszystkim.
 
 Nigdy nie zmieniaj dwóch rzeczy naraz, bo nie będzie wiadomo, która pomogła.
 

@@ -925,8 +925,8 @@ valves do not keep the boiler burning through its pauses.
 
 Nothing is chosen for you, and the two ways work together in one home.
 
-**By temperature** fits every thermostat. The boiler starts less often than with VT's own power
-threshold and burns longer.
+**By temperature** fits every thermostat. In the simulator the boiler usually started less often than
+with VT's own power threshold and burned longer.
 
 - The room falls a little below its setpoint first. A regulator that heats ahead (SmartPI, TPI) does so
   in vain until its zone is too cold.
@@ -939,7 +939,9 @@ threshold and burns longer.
 boiler to follow the regulators. It needs the power threshold in VT and the power of the zones, and it
 takes the regulator at its word:
 
-- One that asks for heat above its setpoint calls the boiler too: TPI does in frost, and SmartPI while
+- The height of the threshold decides most. With a high one the boiler starts late, and the rooms cool
+  first ([12.5](#125-how-to-choose-a-limit)).
+- A regulator that asks for heat above its setpoint calls the boiler too: TPI does in frost, and SmartPI while
   it learns.
 - A zone whose regulator steadily asks for little never starts the boiler alone. A regulator raises its
   request as the room cools.
@@ -970,13 +972,18 @@ Start with the defaults for two weeks. Then, if needed, change one thing at a ti
 |---|---|---|
 | The boiler starts too often | A higher limit, or a higher end | A higher power threshold in VT |
 | Rooms are too cold | A lower limit | A lower power threshold in VT |
-| A small zone stays cold | A lower limit of its own | See [troubleshooting](#14-troubleshooting) |
+| A small zone stays cold | A lower limit of its own | A per cent of its own, for example 30 % |
 | One zone calls too eagerly | A higher limit of its own, or it may not call alone | A higher per cent of its own, or it may not call alone |
 
 **Which power threshold to set.** There is no default. Take the smallest zone that is to start the
 boiler by itself: its power times the request from which it should, for example 1000 W × 35 % = 350 W.
 If you already have a threshold there, check it: now it also decides while the plugin works. It stays
 VT's fall-back, and counts shut valves too ([6](#6-safety-who-decides-when)).
+
+Then compare it with the power of all zones together. In the simulator a threshold of about 3 % of that
+power kept the rooms warm. In the smallest home 350 W was 20 % of it, and in mild weather the coldest room
+was a little too cold for most of the day. If only one small zone stays cold, give it a per cent of its
+own instead of lowering the threshold for all.
 
 Never change two things at once, or you will not know which one helped.
 
