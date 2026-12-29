@@ -1,23 +1,23 @@
 // The tab's first page, "Overview": the repairs on top, "Now" (the house widget's own
-// wording), the gauge of the fill with what the call goes by under it, the chart of the last hours,
-// and the list of the zones: whether each needs heat and why, its temperature, its setpoint and what is missing, in
-// Home Assistant's unit. It only shows; it changes nothing.
+// wording), a gauge for each way of calling the home uses with what the call goes by under them, the chart of
+// the last hours, and the list of the zones: what each asks for, or why it does not count, its temperature and
+// its setpoint, in Home Assistant's unit. It only shows; it changes nothing.
 //
 // Two reads, kept apart: the plugin's answer (`poll.ts`, every 30 s like the tiles) for what is now,
 // and the history (`history.ts`, when the page opens and every 5 minutes) for the chart. Either may
 // fail alone; the page says which. A page left open after the plugin was removed says that the
 // plugin is not running and shows nothing else.
 //
-// `gaugeOf` (`gauge.ts`) and `zoneRowsOf` (`zone_list.ts`, which the zones' card draws too) are the wording as pure functions; the element only draws them. Every
+// `gaugesOf` (`gauge.ts`) and `zoneRowsOf` (`zone_list.ts`, which the zones' card draws too) are the wording as pure functions; the element only draws them. Every
 // name is drawn as text, never as HTML and never inside a translated sentence. Colours come from
-// the theme's variables only; the gauge's fill, track and limit differ by shape as well.
+// the theme's variables only; the gauge's filled part, track and start differ by shape as well.
 import type { Hass } from "@vtherm/dashboard-sdk";
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { vtBoiler } from "./boiler";
 import { defineChart } from "./chart";
-import { GAUGE_STYLES, gaugeDrawing, gaugeOf } from "./gauge";
+import { GAUGE_STYLES, gaugesDrawing, gaugesOf, knownGauges } from "./gauge";
 import { HistoryPoll } from "./history";
-import { REPAIRS_PATH, STYLES as WIDGET_STYLES, line } from "./lines";
+import { REPAIRS_PATH, STYLES as WIDGET_STYLES, line, zonesCounted } from "./lines";
 import { Poll } from "./poll";
 import { languageOf, translate, type Translate } from "./shared";
 import { ZONE_LIST_STYLES, zoneList, zoneRowsOf } from "./zone_list";
@@ -69,9 +69,6 @@ const STYLES = [
     }
     section.card h3 {
       margin: 0 0 8px;
-    }
-    .page.narrow .zones li {
-      grid-template-columns: minmax(0, 1fr);
     }
     .grey {
       color: var(--secondary-text-color);
@@ -131,7 +128,7 @@ export class OverviewPage extends LitElement {
     // Versatile Thermostat's central boiler is not known to a page (it has no central context): its
     // own lines are left out; the plugin's wording is the house widget's.
     const card = houseCard(shown, vtBoiler(this.current, undefined), t, language);
-    const gauge = shown.kind === "view" ? gaugeOf(shown.view, t, language) : null;
+    const gauges = shown.kind === "view" ? gaugesOf(shown.view, t, language) : null;
     const rows = zoneRowsOf(shown, t, language);
     return html`
       <div class=${this.narrow ? "page narrow" : "page"}>
@@ -152,9 +149,12 @@ export class OverviewPage extends LitElement {
             </div>
           </section>
           <section class="card">
-            <h3>${t("dashboard.overview.votes")}</h3>
-            ${gauge === null ? html`<p class="grey">${t("dashboard.overview.gauge.none")}</p>` : gaugeDrawing(gauge)}
-            ${card.limits.map((text) => html`<p class="grey small">${text}</p>`)}
+            <h3>${t("dashboard.overview.near")}</h3>
+            ${gauges === null ? html`<p class="grey">${t("dashboard.overview.gauge.none")}</p>` : gaugesDrawing(gauges)}
+            <div class="stack">
+              ${card.zones === null || knownGauges(gauges) === null ? nothing : zonesCounted(card.zones, t)}
+              ${card.limits.map((text) => html`<p class="grey small">${text}</p>`)}
+            </div>
           </section>
         </div>
         <section class="card">

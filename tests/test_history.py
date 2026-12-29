@@ -7,7 +7,7 @@ Written from plan-0.1-j (D.3, D.4, J.2, J.4 "J2"), not from the code; the record
 factory); the plugin's entry is set up through Home Assistant, the time runs on 30-second ticks,
 and the chart's question is asked through a real websocket connection.
 
-What is asserted is what the chart would read and what VT and the boiler get: the points, the zones
+What is asserted is what the chart would read and what VT and the boiler get: the sums, the zones
 (added, removed, renamed), who decided, the limits as they were then, the power only while its
 criterion is on, the gaps of a stop, a crash or a silence, never a zero for what is not known.
 The record is written after the decision and outside it, so the negative tests make every part of
@@ -52,14 +52,16 @@ from custom_components.vtherm_zone_boiler_demand.core.history import (
     to_data,
 )
 from custom_components.vtherm_zone_boiler_demand.core.house import HouseReason
-from custom_components.vtherm_zone_boiler_demand.entity import percent
+from custom_components.vtherm_zone_boiler_demand.core.params import Way
 from custom_components.vtherm_zone_boiler_demand.history import HISTORY_KEY, store_key
 from custom_components.vtherm_zone_boiler_demand.runtime import ZbdRuntime
 from custom_components.vtherm_zone_boiler_demand.zones import MANAGER_NAME, ZoneLinkFactory
 from tests.vt_fakes import (
+    THRESHOLD_ENTITIES,
     FakeRuntime,
     OtherDecider,
     RecordingApi,
+    add_threshold,
     add_vt_entry,
     central_infos,
     climate_entity,
@@ -77,7 +79,10 @@ SAFETY_DELAY_MIN = 60
 NOW = dt_util.parse_datetime("2026-12-18 12:00:00+00:00")
 assert NOW is not None
 NOW_TS = NOW.timestamp()
-ANSWER_KEYS = {"from", "to", "zones", "points", "power", "gaps"}
+ANSWER_KEYS = {"from", "to", "zones", "points", "gaps"}
+
+POWER_W = 1000.0
+"""Every zone's "Device power" in VT, unless a test says another."""
 
 NO_ASK = {"on_percent": 0.0, "is_device_active": False, "current_temperature": 21.0}
 """A zone that asks nothing: warm, no demand, its valve closed."""
@@ -128,10 +133,12 @@ class House:
         title: str | None = None,
         counted: bool = True,
         link: bool = True,
+        power: float = POWER_W,
         **values: Any,
     ) -> FakeRuntime:
         """A thermostat that asks (cold, full demand, valve open) unless ``values`` say not."""
-        add_vt_entry(self.hass, uid, counted=counted, title=title or f"Zone {uid}")
+        data = {"device_power": power, "power_unit": "W"}
+        add_vt_entry(self.hass, uid, counted=counted, title=title or f"Zone {uid}", data=data)
         infos = central_infos(delay=0, safety_delay_min=SAFETY_DELAY_MIN)
         base: dict[str, Any] = {
             "unique_id": uid,
@@ -153,10 +160,17 @@ class House:
         factory = self.api.get_feature_manager(MANAGER_NAME) or ZoneLinkFactory(self.hass)
         factory.create(self.fakes[uid])
 
-    async def setup(self, options: dict[str, Any] | None = None) -> ZbdRuntime:
+    def vt_power(self, state: str) -> None:
+        """VT's own power threshold of its central boiler, in watts."""
+        add_threshold(self.hass, "power", None)
+        set_state(self.hass, THRESHOLD_ENTITIES["power"], state, unit_of_measurement="W")
+
+    async def setup(
+        self, options: dict[str, Any] | None = None, way: str = "temperature"
+    ) -> ZbdRuntime:
         """The entry is set up as Home Assistant does it; the recorder starts in the background.
-        Each zone calls by temperature, those added later too."""
-        ways = {uid: {"way": "temperature"} for uid in ("z1", "z2", "z3", *self.fakes)}
+        Each zone calls by ``way``, those added later too."""
+        ways = {uid: {"way": way} for uid in ("z1", "z2", "z3", *self.fakes)}
         self.hass.config_entries.async_update_entry(
             self.entry, options={**(options or {}), "zones": ways}
         )
@@ -267,17 +281,17 @@ def decode(answer: dict[str, Any]) -> list[dict[str, Any]]:
     ids = [zone["id"] for zone in answer["zones"]]
     state: dict[str, str] = {}
     rows: list[dict[str, Any]] = []
-    for t, votes, call, call_on, call_off, decided_by, changes in answer["points"]:
+    for t, shortage, asked_w, threshold_w, call, decided_by, changes in answer["points"]:
         for index, mark in changes:
             assert 0 <= index < len(ids)
             state[ids[index]] = mark
         rows.append(
             {
                 "t": t,
-                "votes": votes,
+                "shortage": shortage,
+                "asked_w": asked_w,
+                "threshold_w": threshold_w,
                 "call": call,
-                "call_on": call_on,
-                "call_off": call_off,
                 "decided_by": decided_by,
                 "zones": {uid: state.get(uid, "unknown") for uid in ids},
             }
@@ -329,7 +343,7 @@ def warned(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     ]
 
 
-def seeded(hass_storage: dict[str, Any], data: Any, *, version: int = 2, key: str = KEY) -> None:
+def seeded(hass_storage: dict[str, Any], data: Any, *, version: int = 3, key: str = KEY) -> None:
     hass_storage[key] = {"version": version, "minor_version": 1, "key": key, "data": data}
 
 
@@ -341,7 +355,7 @@ def record_of_the_past(now_ts: float, *, minutes_ago: int = 30, call: bool = Fal
     for k in range(max(1, minutes_ago - 10)):
         at = start + k * 60
         point = HistoryPoint(
-            at, 0.0, 1.0, 0.0, call, DecidedBy.PLUGIN, (("z-old", ZoneMark.NONE),), None
+            at, 0.0, None, None, call, DecidedBy.PLUGIN, (("z-old", ZoneMark.NONE),)
         )
         history = observe(history, point, at, {"z-old": "Old zone"})
     return history
@@ -354,7 +368,7 @@ def test_the_command_and_the_file_are_named_as_the_plan_says() -> None:
     assert history_module.COMMAND == COMMAND
     assert store_key("abc") == f"{DOMAIN}.abc.history"
     assert store_key(ENTRY_ID) == KEY
-    assert history_module.STORE_VERSION == 2
+    assert history_module.STORE_VERSION == 3
     assert history_module.SAVE_DELAY_S == SAVE_DELAY_S
 
 
@@ -366,15 +380,14 @@ async def test_a_running_house_is_recorded_and_the_command_answers_it(
     assert_whole_answer(answer)
     assert answer["zones"] == [{"id": "z1", "title": "Zone z1"}]
     assert answer["gaps"] == []
-    assert answer["power"] is None
     assert answer["to"] == int(dt_util.utcnow().timestamp())
     last = the_last(answer)
     assert last["call"] is True
-    assert last["votes"] is not None
-    assert last["votes"] > 0
+    assert last["shortage"] is not None
+    assert last["shortage"] >= 1.0  # the start is at 1
+    assert last["asked_w"] is None  # no zone of the home calls by power
     assert last["decided_by"] == "plugin"
     assert last["zones"] == {"z1": "full"}
-    assert (last["call_on"], last["call_off"]) == (100.0, None)
     assert house.boiler.is_on is True
 
 
@@ -423,7 +436,7 @@ async def test_every_change_of_the_call_is_a_point_and_the_zone_follows(
     # the first point is from before VT has started the boiler: a start comes one evaluation later
     assert calls_of(answer) == [False, True, False, True]
     assert the_last(answer)["zones"] == {"z1": "full"}
-    assert the_last(answer)["votes"] > 0
+    assert the_last(answer)["shortage"] > 0
 
 
 async def test_one_point_a_minute_at_most_while_the_zone_flickers(house: House, ask: Asker) -> None:
@@ -456,7 +469,7 @@ async def test_a_zone_that_asks_but_is_not_open_is_drawn_so_not_as_none(
     last = the_last(await ask())
     assert last["zones"]["z1"] == "full_uncounted"
     assert last["call"] is False  # not counted: nothing to call for
-    assert last["votes"] is not None  # judged: a sum of nothing, not "not known"
+    assert last["shortage"] == 0.0  # judged: a sum of nothing, not "not known"
 
 
 async def test_a_zone_the_plugin_cannot_read_is_unknown_and_the_others_are_not_hidden(
@@ -502,29 +515,30 @@ async def test_a_failing_evaluation_is_not_known_and_after_it_vt_decides_never_a
     house.cleanups.append(failing.stop)
     await house.advance(60)  # its last answer still stands (it lives 120 s)
     during = the_last(await ask())
-    assert during["votes"] is None
+    assert during["shortage"] is None
+    assert during["asked_w"] is None
     assert during["zones"] == {"z1": "unknown"}
     await house.advance(300)  # long enough that the plugin gives no answer
     answer = await ask()
     last = the_last(answer)
     assert last["call"] is None
-    assert last["votes"] is None
+    assert last["shortage"] is None
     assert last["decided_by"] == "vt"
     assert last["zones"] == {"z1": "unknown"}
-    assert all(row["votes"] != 0 for row in decode(answer) if row["t"] > answer["to"] - 320)
+    assert all(row["shortage"] != 0 for row in decode(answer) if row["t"] > answer["to"] - 320)
     failing.stop()
     await house.advance(600)  # judged again, then trusted again
     last = the_last(await ask())
     assert last["call"] is True
     assert last["decided_by"] == "plugin"
-    assert last["votes"] is not None
+    assert last["shortage"] is not None
     assert last["zones"] == {"z1": "full"}
 
 
 async def test_a_house_the_plugin_is_blind_in_is_not_drawn_as_quiet(
     house: House, ask: Asker
 ) -> None:
-    """No thermostat can be read: nothing about votes or zones is known, and VT decides."""
+    """No thermostat can be read: nothing about sums or zones is known, and VT decides."""
     house.add_zone("z1", link=False)  # VT's entry exists; the plugin has no link to read it
     await house.setup()
     await house.advance(300)
@@ -532,31 +546,74 @@ async def test_a_house_the_plugin_is_blind_in_is_not_drawn_as_quiet(
     await house.advance(60)
     answer = await ask()
     last = the_last(answer)
-    assert last["votes"] is None
+    assert (last["shortage"], last["asked_w"]) == (None, None)
     assert last["zones"].get("z1", "unknown") == "unknown"
     assert last["decided_by"] == "vt"
 
 
-# --- the line the boiler starts at, and the fill --------------------------------------------------
+# --- the two sums and VT's threshold --------------------------------------------------------------
 
 
-async def test_the_line_is_always_a_hundred_per_cent_and_no_power_is_answered(
+async def test_a_home_by_temperature_is_drawn_by_its_share_of_the_start_and_no_watts(
     house: House, ask: Asker
 ) -> None:
+    house.vt_power("1500")  # VT's threshold is kept beside it, though no zone calls by power
     runtime = await running(house)
     runtime.apply_settings(
         replace(runtime.settings, house=replace(runtime.settings.house, limit_k=2.0, end_k=0.5))
     )
     await house.advance(180)
     answer = await ask()
-    assert {(row["call_on"], row["call_off"]) for row in decode(answer)} == {(100.0, None)}
-    assert answer["power"] is None
-    assert all(point.power_w is None for point in house.recorder.history.points)
-    assert the_last(answer)["votes"] == percent(runtime.snapshot.decision.fill)  # type: ignore[union-attr]
+    assert_whole_answer(answer)
+    assert "power" not in answer
+    assert all(row["asked_w"] is None for row in decode(answer))
+    assert the_last(answer)["threshold_w"] == 1500
+    assert runtime.snapshot is not None
+    fill = runtime.snapshot.decision.shortage_fill
+    assert the_last(answer)["shortage"] == pytest.approx(fill, abs=1e-4)
+
+
+async def test_by_power_the_chart_carries_whole_watts_beside_vts_threshold(
+    house: House, ask: Asker
+) -> None:
+    """Below the threshold no call; over it, as many watts as are asked: nothing is cut there."""
+    house.vt_power("1500")
+    bathroom = house.add_zone("z1", on_percent=0.99, power=1500.0)
+    hall = house.add_zone("z2", **{**NO_ASK, "current_temperature": 19.5}, power=6000.0)
+    await house.setup(way="percent")
+    await house.settle()
+    under = the_last(await ask())
+    assert (under["asked_w"], under["threshold_w"], under["call"]) == (1485, 1500, False)
+    assert under["shortage"] is None  # no zone by temperature has a say
+    assert house.boiler.is_on is False
+    bathroom.on_percent = 0.5
+    hall.on_percent, hall.is_device_active = 1.0, True
+    await house.advance(300)
+    answer = await ask()
+    assert_whole_answer(answer)
+    over = the_last(answer)
+    assert (over["asked_w"], over["threshold_w"], over["call"]) == (6750, 1500, True)
+    for row in decode(answer):
+        for key in ("asked_w", "threshold_w"):
+            assert row[key] is None or type(row[key]) is int
+    assert house.boiler.is_on is True
+
+
+@pytest.mark.parametrize("threshold", ["0", "unavailable", "-5", "nan"])
+async def test_without_vts_power_threshold_the_watts_are_shown_and_start_nothing(
+    house: House, ask: Asker, threshold: str
+) -> None:
+    house.vt_power(threshold)
+    house.add_zone("z1")
+    await house.setup(way="percent")
+    await house.settle()
+    last = the_last(await ask())
+    assert (last["asked_w"], last["threshold_w"], last["call"]) == (1000, None, False)
+    assert house.boiler.is_on is False
 
 
 def marked(runtime: ZbdRuntime, snapshot: Any, **states: Any) -> tuple[dict[str, str], Any]:
-    """The chart's point of a snapshot changed by hand: each zone's mark, and the fill."""
+    """The chart's point of a snapshot changed by hand: each zone's mark, and the two sums."""
     shown = SimpleNamespace(
         snapshot=snapshot,
         command=states.get("command", True),
@@ -565,7 +622,7 @@ def marked(runtime: ZbdRuntime, snapshot: Any, **states: Any) -> tuple[dict[str,
         blind=states.get("blind", False),
     )
     point, _titles = history_module.house_point(shown, NOW_TS)  # type: ignore[arg-type]
-    return {uid: mark.value for uid, mark in point.zones}, point.votes
+    return {uid: mark.value for uid, mark in point.zones}, (point.shortage, point.asked_w)
 
 
 async def test_the_marks_follow_state_part_and_membership_by_the_zones_id(house: House) -> None:
@@ -590,12 +647,27 @@ async def test_the_marks_follow_state_part_and_membership_by_the_zones_id(house:
     missing = marked(runtime, with_shares({"z1": asking}))[0]
     assert missing == {"z1": "full", "z2": "unknown"}
     for unjudged in ({"failed": True}, {"blind": True}):
-        marks, fill = marked(runtime, with_shares(both), **unjudged)
+        marks, shown = marked(runtime, with_shares(both), **unjudged)
         assert marks == {"z1": "unknown", "z2": "unknown"}
-        assert fill is None
+        assert shown == (None, None)
     no_data = with_shares(both, reason=HouseReason.NO_ZONE_DATA)
-    assert marked(runtime, no_data)[1] is None
-    assert marked(runtime, with_shares(both, fill=0.0))[1] == 0.0
+    assert marked(runtime, no_data)[1] == (None, None)
+    for fill, watts in ((0.0, 0.0), (0.123456, 1234.0), (1.0, None), (31.4159, 40000.0)):
+        shortage, asked = marked(runtime, with_shares(both, shortage_fill=fill, asked_w=watts))[1]
+        assert shortage == pytest.approx(fill, abs=1e-4)
+        assert asked is None  # no zone by power in this house, whatever the sum holds
+    zones = tuple(
+        replace(view, settings=replace(view.settings, way=Way.PERCENT))
+        if view.unique_id == "z1"
+        else view
+        for view in snapshot.zones
+    )
+    by_power = replace(snapshot, zones=zones)
+    for watts in (0.0, 1234.0, 40000.0, None):
+        shares = {"z1": replace(asking, asked_w=watts), "z2": quiet}
+        changed = replace(by_power, decision=replace(decision, zones=shares, asked_w=watts))
+        assert marked(runtime, changed)[1][1] == watts
+    assert marked(runtime, with_shares(both, shortage_fill=None, asked_w=None))[1] == (None, None)
 
 
 # --- zones: added, removed, renamed ----------------------------------------------------------
@@ -677,7 +749,7 @@ async def test_a_stop_writes_the_record_and_it_is_not_written_again_after_it(
     stopped_at = int(dt_util.utcnow().timestamp())
     await house.hass.config_entries.async_unload(house.entry.entry_id)
     await house.hass.async_block_till_done()
-    assert hass_storage[KEY]["version"] == 2
+    assert hass_storage[KEY]["version"] == 3
     data = hass_storage[KEY]["data"]
     assert data["last_seen"] == pytest.approx(stopped_at, abs=1)
     assert data["points"] != []
@@ -771,7 +843,7 @@ async def test_a_store_is_not_written_while_it_is_pending_and_is_written_every_t
         {},
         {"points": 5, "zones": "a", "gaps": 7, "last_seen": "x"},
         {"points": ["x", None, 3, "[]", "[1,2,3]"], "zones": [1, None], "last_seen": float("nan")},
-        {"points": ["[1,2,3,4,5,6,[0,99],8]"], "zones": [["z1", "t"]], "last_seen": 5},
+        {"points": ["[1,2,3,4,5,6,[0,99]]"], "zones": [["z1", "t"]], "last_seen": 5},
     ],
     ids=lambda data: json.dumps(data, default=repr)[:50],
 )
@@ -794,7 +866,7 @@ async def test_a_damaged_store_only_empties_the_chart_and_the_house_goes_on(
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
-@pytest.mark.parametrize("version", [0, 3, 99])
+@pytest.mark.parametrize("version", [0, 4, 99])
 async def test_a_store_of_a_version_nobody_knows_is_started_again(
     house: House,
     ask: Asker,
@@ -812,37 +884,45 @@ async def test_a_store_of_a_version_nobody_knows_is_started_again(
     assert len(warned(caplog)) == 1  # not our file: that is told
 
 
-def file_of_votes(now_ts: float) -> dict[str, Any]:
-    """What a build of the votes' rule stored: a sum of votes and its two limits, the half marks,
-    the power, a gap; written out by hand, for nothing makes such a file any more."""
+def older_file(now_ts: float, version: int) -> dict[str, Any]:
+    """What an earlier build stored: rows of eight values, of another measure, the half marks and
+    a gap; written out by hand, for nothing makes such a file any more."""
     start = int(now_ts) - 3 * 3600
+    limit = 1.0 if version == 1 else 100.0
     return {
         "zones": [["z1", "Zone z1"], ["z-old", "Old zone"]],
         "points": [
-            json.dumps([start, 0.5, False, 1.0, 0.0, 1, [0, 1, 1, 0], 0]),
-            json.dumps([start + 600, 1.5, True, 1.0, 0.0, 1, [0, 3, 1, 1], 1200]),
-            json.dumps([start + 4000, 0.0, False, 1.0, 0.0, 0, [0, 0], None]),
+            json.dumps([start, 0.5, False, limit, 0.0, 1, [0, 1, 1, 0], 0]),
+            json.dumps([start + 600, 1.5, True, limit, 0.0, 1, [0, 3, 1, 1], 1200]),
+            json.dumps([start + 4000, 0.0, False, limit, 0.0, 0, [0, 0], None]),
         ],
         "gaps": [[start + 2000, start + 2600]],
         "last_seen": start + 9000,
     }
 
 
-@pytest.mark.parametrize(
-    "data",
-    [file_of_votes(NOW_TS), to_data(record_of_the_past(NOW_TS)), {}, None, [], "votes", 7],
-    ids=["votes", "record", "empty", "none", "list", "text", "number"],
-)
-async def test_an_update_from_the_votes_rule_starts_the_chart_again_without_a_fault(
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("kind", ["older", "record", "empty", "none", "list", "text", "number"])
+async def test_an_older_record_starts_the_chart_again_without_a_fault(
     house: House,
     ask: Asker,
     hass_storage: dict[str, Any],
     caplog: pytest.LogCaptureFixture,
-    data: Any,
+    version: int,
+    kind: str,
 ) -> None:
-    """A file of version 1 held votes and limits of another measure: nothing of it is shown, no
-    warning is logged, and the next file is of the new version."""
-    seeded(hass_storage, data, version=1)
+    """A file of an earlier version holds another measure: nothing of it is shown, no warning is
+    logged, and the next file is of the new version."""
+    data: Any = {
+        "older": older_file(NOW_TS, version),
+        "record": to_data(record_of_the_past(NOW_TS)),
+        "empty": {},
+        "none": None,
+        "list": [],
+        "text": "old",
+        "number": 7,
+    }[kind]
+    seeded(hass_storage, data, version=version)
     runtime = await running(house)
     assert runtime.command is True
     answer = await ask()
@@ -850,9 +930,21 @@ async def test_an_update_from_the_votes_rule_starts_the_chart_again_without_a_fa
     assert [zone["id"] for zone in answer["zones"]] == ["z1"]
     assert min(row[0] for row in answer["points"]) == int(NOW_TS)
     assert answer["gaps"] == []
-    assert hass_storage[KEY]["version"] == 2
+    assert hass_storage[KEY]["version"] == 3
     assert warned(caplog) == []
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+async def test_rows_of_the_former_shape_in_a_current_file_are_not_shown(
+    house: House, ask: Asker, hass_storage: dict[str, Any]
+) -> None:
+    """Negative: eight values where a row has seven is a damaged row, never read as watts."""
+    seeded(hass_storage, older_file(NOW_TS, 2))
+    await running(house)
+    answer = await ask()
+    assert_whole_answer(answer)
+    assert [zone["id"] for zone in answer["zones"]] == ["z1"]
+    assert min(row[0] for row in answer["points"]) == int(NOW_TS)
 
 
 async def test_a_store_that_cannot_be_read_starts_again_with_a_message(
@@ -878,7 +970,7 @@ async def test_a_huge_store_is_read_within_the_caps(
     house: House, ask: Asker, hass_storage: dict[str, Any]
 ) -> None:
     start = int(NOW_TS) - 3 * 3600
-    rows = [json.dumps([start + n, 1.0, n % 2 == 0, 1.0, 0.0, 1, [], None]) for n in range(10_000)]
+    rows = [json.dumps([start + n, 1.0, None, None, n % 2 == 0, 1, []]) for n in range(10_000)]
     data = {
         "last_seen": start + 9_999,
         "zones": [[f"z-{n}", "t"] for n in range(5_000)],
@@ -1324,4 +1416,4 @@ async def test_the_view_with_no_recorder_is_an_empty_record_with_every_key(house
     house.hass.data.pop(HISTORY_KEY)
     view = history_module.history_view(house.hass, runtime)
     assert set(view) == ANSWER_KEYS
-    assert (view["points"], view["zones"], view["gaps"], view["power"]) == ([], [], [], None)
+    assert (view["points"], view["zones"], view["gaps"]) == ([], [], [])

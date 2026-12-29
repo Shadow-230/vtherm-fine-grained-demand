@@ -6,7 +6,8 @@ given and VT was asked, reads what the runtime then holds, and writes nothing bu
 file can only empty the chart.
 
 What is recorded is what VT gets (``runtime.command``), not the last evaluation's result; while
-the evaluation failed or the plugin is blind, the fill and every zone are "not known".
+the evaluation failed or the plugin is blind, both sums and every zone are "not known". VT's power
+threshold is recorded as it was then: the chart draws the power as a share of it.
 The store is written at most every ``SAVE_DELAY_S`` and at stop; a crash loses the time since the
 last write, which is then a gap.
 
@@ -40,8 +41,17 @@ from .core.history import (
     observe,
     to_data,
 )
-from .core.house import HouseReason, Outcome, ZoneShare
-from .entity import ZoneRequest, percent, zone_request_state
+from .core.house import Outcome, ZoneShare
+from .core.params import usable_threshold
+from .entity import (
+    ZoneRequest,
+    asked_watts,
+    house_asked,
+    house_judged,
+    share_of_start,
+    watts_up,
+    zone_request_state,
+)
 from .runtime import ControlState
 from .websocket_api import NOT_RUNNING, running_runtime
 
@@ -65,9 +75,7 @@ _LOGGER = logging.getLogger(__name__)
 
 COMMAND: Final = f"{DOMAIN}/history"
 """The command's name, as the chart sends it."""
-STORE_VERSION: Final = 2
-FULL_MEASURE: Final = 100.0
-"""The line at which the boiler starts, in per cent of the measure."""
+STORE_VERSION: Final = 3
 SAVE_DELAY_S: Final = 600
 """The record is written at most this often while running, and at stop."""
 HISTORY_KEY: HassKey[HistoryRecorder] = HassKey(f"{DOMAIN}_history")
@@ -87,11 +95,11 @@ class _RecordStore(Store[dict[str, Any]]):
     async def _async_migrate_func(
         self, old_major_version: int, old_minor_version: int, old_data: Any
     ) -> dict[str, Any]:
-        """A file of version 1 holds votes and their limits, which the chart no longer has: the
-        record starts again, and that is no fault."""
-        if old_major_version != 1:
+        """A file of an older version holds one measure for all the zones, which the chart does not
+        have: the record starts again, and that is no fault."""
+        if not 0 < old_major_version < STORE_VERSION:
             raise NotImplementedError
-        _LOGGER.info("The history for the dashboard starts again: the old one counted votes")
+        _LOGGER.info("The history for the dashboard starts again: the old one has another measure")
         return to_data(History())
 
 
@@ -117,24 +125,29 @@ def house_point(runtime: ZbdRuntime, now: float) -> tuple[HistoryPoint, dict[str
     titles by id."""
     command = runtime.command
     followed = command is not None and runtime.control.state is ControlState.ACTIVE
-    fill: float | None = None
+    shortage: float | None = None
+    asked_w: int | None = None
+    threshold_w: float | None = None
     marks: list[tuple[str, ZoneMark]] = []
     titles: dict[str, str] = {}
     snapshot = runtime.snapshot
     if snapshot is not None:
         decision = snapshot.decision
+        if not runtime.failed:
+            threshold_w = usable_threshold(snapshot.threshold_w)
         judged = not runtime.failed and not runtime.blind and decision.outcome is not Outcome.DEFER
         for view in snapshot.zones:
             titles[view.unique_id] = view.title
             share = decision.zones.get(view.unique_id) if judged else None
             marks.append((view.unique_id, _mark(view, share)))
-        if judged and decision.reason is not HouseReason.NO_ZONE_DATA:
-            fill = percent(decision.fill)
+        if judged and house_judged(snapshot):
+            shortage = share_of_start(decision.shortage_fill, 4)
+            asked_w = asked_watts(house_asked(snapshot), threshold_w)
     point = HistoryPoint(
         at=now,
-        votes=fill,
-        call_on=FULL_MEASURE,
-        call_off=None,
+        shortage=shortage,
+        asked_w=asked_w,
+        threshold_w=watts_up(threshold_w),
         call=command,
         decided_by=DecidedBy.PLUGIN if followed else DecidedBy.VT,
         zones=tuple(marks),

@@ -97,12 +97,14 @@ from custom_components.vtherm_zone_boiler_demand.vt_boundary import DeciderStatu
 from custom_components.vtherm_zone_boiler_demand.zones import MANAGER_NAME, ZoneLinkFactory
 from tests.vt_fakes import (
     ABSENT,
+    THRESHOLD_ENTITIES,
     VT_DOMAIN,
     DeciderApi,
     FakeApi,
     FakeRuntime,
     FakeValve,
     OtherDecider,
+    add_threshold,
     add_vt_entry,
     central_infos,
     climate_entity,
@@ -125,6 +127,10 @@ STALE_AFTER_S = 2 * 3600
 TITLE = "Zone Boiler Demand"
 """The entry's title, hence the device's name."""
 NO_ASK = {"on_percent": 0.0, "active": False, "current_temperature": 21.0}
+POWER_W = 1000.0
+"""Every zone's "Device power" in VT, unless a test says another."""
+THRESHOLD_W = 150
+"""VT's own power threshold, unless a test says another."""
 
 HEAT_CALL_KEYS = {
     "answer",
@@ -132,7 +138,9 @@ HEAT_CALL_KEYS = {
     "control",
     "vt_thresholds",
     "vt_boiler",
-    "fill",
+    "asked_w",
+    "temperature_unit",
+    "vt_power_threshold",
     "zones_calling",
     "zones_in_call",
     "zones_not_open",
@@ -152,9 +160,12 @@ ZONE_KEYS = {
     "demand",
     "shortfall",
     "temperature_unit",
-    "part",
+    "asked_w",
+    "power_w",
     "own_limit",
+    "own_limit_w",
     "to_end",
+    "to_end_w",
     "asking_share",
     "rogue",
     "never",
@@ -202,7 +213,13 @@ class Site:
     def vt(self, cls: type[DeciderApi] = DeciderApi) -> Any:
         """VT is loaded and has stored its API: one with a central boiler that asks the decider."""
         self.api = decider_api(self.hass, cls)
+        self.vt_power(str(THRESHOLD_W))
         return self.api
+
+    def vt_power(self, state: str, unit: str = "W") -> None:
+        """VT's own power threshold of its central boiler."""
+        add_threshold(self.hass, "power", None)
+        set_state(self.hass, THRESHOLD_ENTITIES["power"], state, unit_of_measurement=unit)
 
     def vt_without_decider(self) -> FakeApi:
         """VT as a release without the extension point: its API has no decider methods."""
@@ -225,10 +242,12 @@ class Site:
         on_percent: float = 1.0,
         active: bool = True,
         commands: bool | None = True,
+        power: float = POWER_W,
         **values: Any,
     ) -> FakeRuntime:
         name = f"Zone {uid}" if title is None else title
-        entry = add_vt_entry(self.hass, uid, counted=counted, title=name or "x")
+        data = {"device_power": power, "power_unit": "W"}
+        entry = add_vt_entry(self.hass, uid, counted=counted, title=name or "x", data=data)
         if name == "":
             self.hass.config_entries.async_update_entry(entry, title="")
         self.vt_entries[uid] = entry
@@ -604,7 +623,7 @@ async def test_an_entity_is_unavailable_before_the_first_evaluation_and_after_th
 # --- the heat call --------------------------------------------------------------------------------
 
 
-async def test_a_zone_at_its_limit_is_on_and_named_with_its_way_and_part(site: Site) -> None:
+async def test_a_zone_at_its_limit_is_on_and_named_with_its_way_and_shortfall(site: Site) -> None:
     site = await asking_site(site)
     state = site.heat()
     assert state.state == "on"
@@ -614,11 +633,14 @@ async def test_a_zone_at_its_limit_is_on_and_named_with_its_way_and_part(site: S
     assert attrs["reason"] == HouseReason.ALONE.value
     assert attrs["control"] == ControlState.ACTIVE.value == "active"
     assert attrs["vt_thresholds"] == "off"  # what VT's own rule said at its last question
-    for gone in ("mode", "vt_boiler_source", "requests", "power_criterion"):
+    for gone in ("mode", "vt_boiler_source", "requests", "power_criterion", "fill"):
         assert gone not in attrs
-    assert attrs["fill"] == 1500.0  # 1.5 K short of a limit of 0.1 K
+    assert attrs["asked_w"] is None  # no zone of the home calls by power
+    assert "points" not in attrs
+    assert attrs["temperature_unit"] == CELSIUS
+    assert attrs["vt_power_threshold"] == THRESHOLD_W
     assert attrs["zones_counted"] == 1
-    assert attrs["zones_calling"] == [{"zone": "Zone z1", "way": "temperature", "part": 1500.0}]
+    assert attrs["zones_calling"] == [{"zone": "Zone z1", "way": "temperature", "shortfall": 1.5}]
     assert attrs["zones_in_call"] == ["Zone z1"]
     assert attrs["zones_joining"] == []
     assert attrs["zones_not_open"] == []
@@ -633,22 +655,147 @@ async def test_nothing_asking_is_off_with_the_reason(site: Site) -> None:
     assert state.attributes["reason"] == HouseReason.NOTHING.value
     assert state.attributes["zones_calling"] == []
     assert state.attributes["zones_in_call"] == []
-    assert state.attributes["fill"] == 0.0
+    assert state.attributes["asked_w"] is None
 
 
 async def test_a_zone_asking_too_weakly_is_off_with_the_reason_below_limit(site: Site) -> None:
     site.way = Way.PERCENT
     site.vt()
-    site.add_zone("z1", on_percent=0.1)  # two thirds of the home's 15 %
+    site.add_zone("z1", on_percent=0.1)  # 100 W, two thirds of VT's threshold of 150 W
     await site.setup()
     site.link("z1")
     await site.advance(SETTLED_S)
     state = site.heat()
     assert state.state == "off"
     assert state.attributes["reason"] == HouseReason.BELOW_LIMIT.value == "below_limit"
-    assert state.attributes["fill"] == 66.6  # down, never shown as reached while it is not
+    assert state.attributes["asked_w"] == 100
+    assert state.attributes["zones_calling"] == [
+        {"zone": "Zone z1", "way": "percent", "asked_w": 100}
+    ]
     assert site.share("z1").role is Role.ADDS
     assert site.runtime.answer is Outcome.IDLE
+
+
+@pytest.mark.parametrize(
+    ("demand", "power", "threshold", "unit", "asked_w", "answer"),
+    [
+        (1.0, 1000.0, "1000", "W", 1000, Outcome.HEAT),  # exactly
+        (0.999, 1000.0, "1000", "W", 999, Outcome.IDLE),  # one watt under
+        (0.5, 1000.0, "1", "kW", 500, Outcome.IDLE),
+        (0.5, 1000.0, "0.5", "kW", 500, Outcome.HEAT),
+        (1.0, 4000.0, "500", "W", 4000, Outcome.HEAT),  # nothing cut at the threshold
+    ],
+)
+async def test_by_power_the_watts_asked_for_are_shown_beside_vts_threshold(
+    site: Site,
+    demand: float,
+    power: float,
+    threshold: str,
+    unit: str,
+    asked_w: int,
+    answer: Outcome,
+) -> None:
+    site.way = Way.PERCENT
+    site.vt()
+    site.vt_power(threshold, unit)
+    site.add_zone("z1", on_percent=demand, power=power)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    attrs = site.heat().attributes
+    assert attrs["asked_w"] == asked_w
+    assert type(attrs["asked_w"]) is int
+    zone = site.zone_request("z1").attributes
+    assert (zone["asked_w"], zone["power_w"]) == (asked_w, power)
+    assert (zone["own_limit"], zone["to_end"]) == (None, None)  # those are by temperature
+    assert attrs["vt_power_threshold"] == float(threshold) * (1000 if unit == "kW" else 1)
+    assert site.runtime.answer is answer
+    assert site.heat().state == ("on" if answer is Outcome.HEAT else "off")
+
+
+@pytest.mark.parametrize(
+    ("state", "unit"), [("0", "W"), ("unavailable", "W"), ("nan", "W"), ("1500", "MW")]
+)
+async def test_without_a_power_threshold_the_watts_are_shown_and_start_nothing(
+    site: Site, state: str, unit: str
+) -> None:
+    site.way = Way.PERCENT
+    site.vt()
+    site.vt_power(state, unit)
+    site.add_zone("z1", on_percent=1.0)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    heat = site.heat()
+    assert heat.state == "off"  # it asks for everything, but has no watts of its own to call from
+    assert heat.attributes["vt_power_threshold"] is None
+    assert heat.attributes["asked_w"] == 1000
+    zone = site.zone_request("z1")
+    assert zone.state == "asks"
+    assert (zone.attributes["asked_w"], zone.attributes["own_limit_w"]) == (1000, None)
+    assert site.runtime.answer is Outcome.IDLE
+
+
+@pytest.mark.parametrize("power", [1.0, 15.0, 2e7, -5.0])
+async def test_a_zone_by_power_without_a_usable_power_shows_no_watts_of_its_own(
+    site: Site, power: float
+) -> None:
+    """Negative: nothing is made up of VT's default or of a figure out of range."""
+    site.way = Way.PERCENT
+    site.vt()
+    site.add_zone("z1", on_percent=1.0, power=power)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    zone = site.zone_request("z1").attributes
+    assert zone["role"] == Role.NO_POWER.value
+    for key in ("asked_w", "power_w", "own_limit_w", "to_end_w"):
+        assert zone[key] is None, key
+    assert site.heat().attributes["asked_w"] is None  # nothing is known: no sum, not nought
+    assert site.runtime.answer is Outcome.IDLE
+
+
+OFF = {"vtherm_hvac_mode": "off", "requested_hvac_mode": "off"}
+
+
+@pytest.mark.parametrize(
+    ("zone", "asked_w"),
+    [
+        ({"on_percent": 0.0, "active": False}, 0),
+        ({"on_percent": 0.0, "active": False, **OFF}, 0),
+        ({"power": 1.0}, None),  # asking, with VT's default for no power
+        ({"has_prop": False}, None),
+        ({"ready": False}, None),
+    ],
+    ids=["asks-nothing", "off", "no-power", "no-percentage", "not-ready"],
+)
+async def test_nought_watts_is_told_only_where_it_is_known(
+    site: Site, zone: dict[str, Any], asked_w: int | None
+) -> None:
+    """The home's sum is nought for zones known to ask for nothing, and nothing at all where
+    nothing is known of any zone by power."""
+    site.way = Way.PERCENT
+    site.vt()
+    site.add_zone("z1", **zone)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    assert site.heat().attributes["asked_w"] == asked_w
+    assert site.runtime.answer is not Outcome.HEAT
+
+
+async def test_a_power_threshold_that_cannot_be_read_now_stands_as_last_read(site: Site) -> None:
+    site.way = Way.PERCENT
+    site = await asking_site(site)
+    shown = site.heat().attributes["asked_w"]
+    site.vt_power("unavailable")
+    await site.advance(300)
+    attrs = site.heat().attributes
+    assert (attrs["vt_power_threshold"], attrs["asked_w"]) == (THRESHOLD_W, shown)
+    assert site.heat().state == "on"
+    site.vt_power("0")  # read, and off: that is no threshold any more
+    await site.advance(60)
+    assert site.heat().attributes["vt_power_threshold"] is None
 
 
 async def test_a_zone_asking_nothing_beside_a_weak_one_does_not_change_the_reason(
@@ -1071,7 +1218,7 @@ async def test_zones_that_are_not_linked_leave_the_plugin_blind_and_the_call_unk
 
 
 async def test_nothing_of_the_last_snapshot_is_shown_as_current_while_failed(site: Site) -> None:
-    """E3-25: while the last evaluation failed, the fill is None, the lists are empty, and every
+    """E3-25: while the last evaluation failed, the watts are None, the lists empty, and every
     zone's attributes and state are None; they come back with the next good evaluation. The control
     and VT's last question are of VT, not of the snapshot: they stay."""
     site = await mixed_site(site)
@@ -1083,14 +1230,14 @@ async def test_nothing_of_the_last_snapshot_is_shown_as_current_while_failed(sit
         "zones_unreadable",
     )
     good = site.heat().attributes
-    for key in ("control", "vt_thresholds", "vt_boiler", "fill"):
+    for key in ("control", "vt_thresholds", "vt_boiler"):
         assert good[key] is not None, key
     with evaluation_fails():
         site.runtime.async_evaluate()
         await site.hass.async_block_till_done()
         assert site.runtime.failed is True
         attrs = site.heat().attributes
-        assert attrs["fill"] is None
+        assert attrs["asked_w"] is None
         for key in ("control", "vt_thresholds", "vt_boiler"):
             assert attrs[key] == good[key], key
         for key in lists:
@@ -1102,7 +1249,7 @@ async def test_nothing_of_the_last_snapshot_is_shown_as_current_while_failed(sit
             assert {k: zone.attributes[k] for k in ZONE_KEYS} == dict.fromkeys(ZONE_KEYS), uid
     await site.advance(30)
     assert site.runtime.failed is False
-    assert site.heat().attributes["fill"] is not None
+    assert site.heat().attributes["zones_calling"] != []
     assert site.zone_request("z1").attributes["role"] is not None
 
 
@@ -1124,7 +1271,7 @@ async def test_the_reason_comes_in_the_plans_order(site: Site, failed: bool, bli
 async def test_the_zone_lists_name_the_asking_the_closed_and_the_unreadable(site: Site) -> None:
     site = await mixed_site(site)
     attrs = site.heat().attributes
-    assert attrs["zones_calling"] == [{"zone": "Zone z1", "way": "temperature", "part": 1500.0}]
+    assert attrs["zones_calling"] == [{"zone": "Zone z1", "way": "temperature", "shortfall": 1.5}]
     assert attrs["zones_in_call"] == ["Zone z1"]
     assert attrs["zones_not_open"] == ["Zone z2"]
     assert attrs["zones_unreadable"] == ["Zone z3"]
@@ -1132,7 +1279,7 @@ async def test_the_zone_lists_name_the_asking_the_closed_and_the_unreadable(site
 
 
 async def test_wrong_parameters_leave_the_lists_empty_and_crash_nothing(site: Site) -> None:
-    """``decision.zones`` is empty on wrong parameters: the lists are then empty, the fill None."""
+    """``decision.zones`` is empty on wrong parameters: the lists are empty, the watts None."""
     site.vt()
     site.add_zone("z1", on_percent=1.0)
     await site.setup(settings=Settings(house=HouseParams(limit_k=math.nan)))
@@ -1146,20 +1293,21 @@ async def test_wrong_parameters_leave_the_lists_empty_and_crash_nothing(site: Si
     assert site.runtime.command is None  # the plugin cannot judge: VT's thresholds decide
     assert [ask.answer for ask in site.boiler.asks][-1] is None
     assert True not in site.boiler.commands
-    assert state.attributes["fill"] is None
+    assert state.attributes["asked_w"] is None
     for key in ("zones_calling", "zones_in_call", "zones_not_open", "zones_unreadable"):
         assert state.attributes[key] == [], key
     assert state.attributes["zones_counted"] == 1
 
 
-async def test_the_fill_is_unknown_without_zone_data_never_zero(site: Site) -> None:
+async def test_the_watts_are_unknown_without_zone_data_never_zero(site: Site) -> None:
+    site.way = Way.PERCENT
     site.vt()
-    site.add_zone("z1", on_percent=1.0, target_temperature=None)
+    site.add_zone("z1", on_percent=None)
     await site.setup()
     site.link("z1")
     await site.advance(SETTLED_S)
     assert site.snap.decision.reason is HouseReason.NO_ZONE_DATA
-    assert site.heat().attributes["fill"] is None
+    assert site.heat().attributes["asked_w"] is None
     assert site.heat().attributes["zones_unreadable"] == ["Zone z1"]
 
 
@@ -1203,10 +1351,10 @@ async def test_the_reason_is_the_decisions_unless_the_check_failed(site: Site) -
     assert bad["reason"] == FAILED_REASON
     assert bad["zones_calling"] == bad["zones_not_open"] == bad["zones_unreadable"] == []
     assert bad["zones_joining"] == bad["zones_in_call"] == []
-    assert bad["fill"] is None
+    assert bad["asked_w"] is None
     assert bad["zones_counted"] == len(site.snap.zones) == 3
     blind = heat_call_attributes(site.snap, Outcome.HEAT, False, blind=True)
-    assert blind["fill"] is None
+    assert blind["asked_w"] is None
     assert blind["zones_calling"] == blind["zones_unreadable"] == []
 
 
@@ -1221,11 +1369,11 @@ async def test_a_zone_that_may_not_call_alone_counts_only_together_and_is_named(
     site.link("z2")
     await site.advance(SETTLED_S)
     attrs = site.heat().attributes
-    assert attrs["reason"] == HouseReason.BELOW_LIMIT.value
+    assert attrs["reason"] == HouseReason.NOT_ALONE.value == "not_alone"
     assert attrs["zones_joining"] == ["Zone A"]
     assert attrs["zones_calling"] == []
     assert attrs["zones_in_call"] == []
-    assert attrs["fill"] == 0.0
+    assert attrs["asked_w"] is None
     assert site.share("z1").role is Role.ADDS
     assert site.zone_request("z1").attributes["may_call"] is False
     assert site.zone_request("z2").attributes["may_call"] is True
@@ -1283,7 +1431,7 @@ async def test_a_zone_in_the_call_that_does_not_hold_it_is_not_named_in_the_call
     site.add_zone("caller", on_percent=1.0)
     site.add_zone("small", on_percent=1.0)
     await site.setup(
-        options={"zones": {"small": {"way": "percent", "may_call": False, "keep": "never"}}}
+        options={"zones": {"small": {"way": "percent", "start_by": "helps", "keep": "never"}}}
     )
     site.link("caller")
     site.link("small")
@@ -1296,11 +1444,39 @@ async def test_a_zone_in_the_call_that_does_not_hold_it_is_not_named_in_the_call
     assert site.heat().attributes["zones_in_call"] == expected
 
 
-async def test_the_fill_is_rounded_down_to_one_decimal(site: Site) -> None:
+@pytest.mark.parametrize(
+    ("asked", "shown"), [(1234.4, 1234), (0.0, 0), (40000.0, 40000), (None, None)]
+)
+async def test_the_homes_watts_are_whole_or_nothing(
+    site: Site, asked: float | None, shown: int | None
+) -> None:
     site = await mixed_site(site)
-    decision = replace(site.snap.decision, fill=1.23456)
-    attrs = heat_call_attributes(replace(site.snap, decision=decision), Outcome.HEAT, False)
-    assert attrs["fill"] == 123.4
+    shares = dict(site.snap.decision.zones)
+    shares["z1"] = replace(shares["z1"], asked_w=asked)
+    decision = replace(site.snap.decision, asked_w=asked, zones=shares)
+    zones = tuple(
+        replace(view, settings=replace(view.settings, way=Way.PERCENT))
+        if view.unique_id == "z1"
+        else view
+        for view in site.snap.zones
+    )
+    snapshot = replace(site.snap, decision=decision, zones=zones)
+    attrs = heat_call_attributes(snapshot, Outcome.HEAT, False)
+    assert attrs["asked_w"] == shown
+    assert shown is None or type(attrs["asked_w"]) is int
+
+
+async def test_a_shortfall_in_the_heat_call_is_in_home_assistants_unit(site: Site) -> None:
+    site.hass.config.units = US_CUSTOMARY_SYSTEM
+    site.vt()
+    site.add_zone("z1", current_temperature=67.1, target_temperature=69.8)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    attrs = site.heat().attributes
+    assert attrs["temperature_unit"] == FAHRENHEIT
+    [row] = attrs["zones_calling"]
+    assert row["shortfall"] == pytest.approx(2.7, abs=0.01)
 
 
 async def test_a_zone_counts_as_calling_only_with_a_part(site: Site) -> None:
@@ -1349,7 +1525,7 @@ async def test_shares_are_matched_by_id_not_by_place(site: Site) -> None:
         assert request.native_value is None
         attributes = request.extra_state_attributes
         assert attributes is not None
-        assert (attributes["role"], attributes["part"]) == (None, None)
+        assert (attributes["role"], attributes["asked_w"]) == (None, None)
 
 
 async def test_the_lists_keep_the_snapshots_order_and_the_titles_as_they_are(site: Site) -> None:
@@ -1400,7 +1576,8 @@ async def test_the_zone_attributes_have_exactly_the_plans_keys_and_values(site: 
     assert attrs["open"] is view.result.open
     assert attrs["demand"] == 100.0
     assert attrs["shortfall"] == 1.5
-    assert attrs["part"] == 1500.0
+    assert (attrs["asked_w"], attrs["power_w"]) == (None, None)  # by temperature
+    assert (attrs["own_limit_w"], attrs["to_end_w"]) == (None, None)
     assert attrs["own_limit"] == 0.1
     assert attrs["to_end"] == 1.6  # its shortage and the end above the setpoint
     assert attrs["rogue"] is False
@@ -1411,8 +1588,7 @@ async def test_the_zone_attributes_have_exactly_the_plans_keys_and_values(site: 
     assert stale["problem"] == Problem.STALE.value
     assert stale["role"] == Role.UNSURE.value
     assert stale["shortfall"] is None
-    assert (stale["part"], stale["member"], stale["holds"], stale["to_end"]) == (
-        0.0,
+    assert (stale["member"], stale["holds"], stale["to_end"]) == (
         None,
         False,
         None,
@@ -1432,7 +1608,8 @@ async def test_a_zone_nobody_has_chosen_a_way_for_says_so(site: Site) -> None:
     assert state.attributes["role"] == Role.NO_WAY.value
     assert state.attributes["own_limit"] is None
     assert state.attributes["to_end"] is None
-    assert state.attributes["part"] == 0.0
+    for key in ("asked_w", "power_w", "own_limit_w", "to_end_w"):
+        assert state.attributes[key] is None, key
     assert site.heat().state == "off"
     assert site.heat().attributes["zones_calling"] == []
 
@@ -1461,6 +1638,52 @@ def test_a_figure_is_never_shown_as_reached_while_it_is_not(
     value: Any, expected: float | None
 ) -> None:
     assert percent(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("record", "power", "threshold", "expected"),
+    [
+        ({"way": "percent"}, 1000.0, "400", 400),
+        ({"way": "percent"}, 1500.0, "1000", 1000),
+        ({"way": "percent"}, 1000.0, "1000", 1000),
+        ({"way": "percent"}, 1000.0, "50", 70),  # 7 % of its power, the least that counts
+        ({"way": "percent"}, 1000.0, "1001", None),  # never by itself
+        ({"way": "percent"}, 1000.0, "0", None),
+        ({"way": "percent"}, 1.0, "400", None),  # VT's own default is no power
+        ({"way": "percent", "start_by": "alone_from", "own_w": 300.0}, 1000.0, "1001", 300),
+        ({"way": "percent", "start_by": "alone_from", "own_w": 300.0}, 1000.0, "0", 300),
+        ({"way": "percent", "start_by": "alone_from", "own_w": 300.0}, 1000.0, "200", 200),
+        ({"way": "percent", "start_by": "alone_from", "own_w": 1500.0}, 1000.0, "0", 1000),
+        ({"way": "percent", "start_by": "alone_from", "own_w": 20.0}, 1000.0, "0", 70),
+        ({"way": "percent", "start_by": "alone_from", "own_w": 300.0}, 1.0, "400", None),
+    ],
+)
+async def test_the_watts_a_zone_calls_from_are_shown_only_where_it_calls_by_itself(
+    site: Site,
+    record: dict[str, Any],
+    power: float,
+    threshold: str,
+    expected: int | None,
+) -> None:
+    site.vt()
+    site.vt_power(threshold)
+    site.add_zone("z1", power=power, **NO_ASK)
+    await site.setup(options={"zones": {"z1": record}})
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    attrs = site.zone_request("z1").attributes
+    assert attrs["own_limit_w"] == expected
+    assert attrs["own_limit"] is None
+
+
+async def test_the_own_limit_by_temperature_is_in_degrees_not_watts(site: Site) -> None:
+    site.vt()
+    site.add_zone("z1", **NO_ASK)
+    await site.setup(options={"zones": {"z1": {"way": "temperature"}}})
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    attrs = site.zone_request("z1").attributes
+    assert (attrs["own_limit"], attrs["own_limit_w"]) == (0.1, None)
 
 
 @pytest.mark.parametrize(
@@ -1508,12 +1731,18 @@ async def test_the_way_to_the_end(site: Site) -> None:
             settings=replace(view.settings, way=way),
             result=replace(view.result, shortage_k=shortage, demand=demand),
         )
-        return zone_attributes(changed, replace(share, member=member), settings, unit)["to_end"]
+        asked = None if demand is None else demand * 1000.0  # what its share says it asks for
+        found = zone_attributes(
+            changed, replace(share, member=member, asked_w=asked), settings, unit
+        )
+        here, there = ("to_end_w", "to_end") if way is Way.PERCENT else ("to_end", "to_end_w")
+        assert found[there] is None
+        return found[here]
 
     assert to_end(Way.TEMPERATURE) == 0.4
-    assert to_end(Way.PERCENT) == 35.0
+    assert to_end(Way.PERCENT) == 350  # 400 W asked, 5 % of its 1000 W ends the call
     assert to_end(Way.TEMPERATURE, shortage=-0.2) == 0.0
-    assert to_end(Way.PERCENT, demand=0.01) == 0.0
+    assert to_end(Way.PERCENT, demand=0.01) == 0
     assert to_end(Way.TEMPERATURE, unit=FAHRENHEIT) == 0.72  # a difference: no offset
     assert to_end(Way.TEMPERATURE, member=None) is None
     assert to_end(Way.PERCENT, member=None) is None

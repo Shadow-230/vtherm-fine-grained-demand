@@ -4,14 +4,15 @@
 one section for each zone VT's central boiler counts, with the fields of the flow's page of one
 zone, their keys ``<zone id>.<key>``. ``settings/save`` saves one page. Nothing here knows a
 field, a default, a range, a check or a text of its own: the fields are ``options.FIELDS`` and
-``options.ZONE_FIELDS``, the values ``form_values`` and ``zone_values``, the checks
+``options.ZONE_FIELDS``, the values ``form_values`` and ``shown_zone``, the checks
 ``form_errors`` and ``first_problem``, the changes ``apply_form`` and ``apply_zone``, and the
 texts the ``options`` translations of the options flow in the language asked (English where a
 text is missing). So a save here has the effect of "Save and finish" in the options flow, and the
 running plugin applies it live through the entry's update listener, without a reload.
 
-A field that depends on a choice carries the choice as its condition (``when``); a hidden one is
-sent with its value. How the overrun is told is not asked here: the page shows the field in force.
+A field that depends on a choice carries the choice as its condition: it is shown when every pair of
+``when`` holds, or every pair of ``or_when`` where that is not empty; a hidden one is sent with its
+value. How the overrun is told is not asked here: the page shows the field in force.
 
 **Safe by what it refuses.** A key that does not stand on the page for the choices made, a value
 of the wrong type, a value out of its range or one that does not fit another: the answer is
@@ -52,15 +53,16 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util.hass_dict import HassKey
 
 from .config_flow import (
+    ZONE_NOTES,
     ZonesOffer,
     async_pictures,
-    automatic_limits,
     error_placeholders,
     field_entry,
     field_label,
     field_placeholders,
     option_text,
     page_notes,
+    shown_zone,
     way_choices,
     zones_offer,
 )
@@ -71,6 +73,7 @@ from .options import (
     NO_DRIFT_TOLERANCE,
     OVERRUN_BY,
     OWN_KEYS,
+    START_BY,
     WAY,
     ZONE_FIELDS,
     Degrees,
@@ -87,7 +90,6 @@ from .options import (
     merged,
     revision,
     shown_fields,
-    zone_values,
 )
 from .units import degrees_of
 from .vt_boundary import read_central
@@ -273,9 +275,15 @@ def _home_sections(
                 "value": _entity_name(hass, value) if item.entity else value,
                 "selector": _selector(item, degrees, texts, item.choices),
                 "when": [],
+                "or_when": [],
             }
         )
     return sections
+
+
+def _pairs(unique_id: str, case: tuple[tuple[str, object], ...]) -> list[dict[str, object]]:
+    """The conditions of one case, each on a field of the same zone."""
+    return [{"field": f"{unique_id}.{key}", "value": value} for key, value in case]
 
 
 def _zone_sections(
@@ -286,8 +294,7 @@ def _zone_sections(
     delay_s: float | None,
 ) -> list[dict[str, Any]]:
     """One section for each zone, every field with its condition and its value; under a zone only
-    what is said of that zone. A zone without a way of calling has no choice of its own limit
-    until a way is saved for it."""
+    what is said of that zone."""
     sections: list[dict[str, Any]] = []
     for zone in offer.zones:
         notes = page_notes(
@@ -302,9 +309,9 @@ def _zone_sections(
         said = {
             WAY: notes["way_note"],
             LIMIT_BY: "\n\n".join(filter(None, (notes["auto"], notes["relay_note"]))),
+            START_BY: "\n\n".join(filter(None, (notes["alone"], notes["relay_note_w"]))),
         }
-        automatic = automatic_limits(offer, stored, zone.unique_id)
-        values = zone_values(stored, zone.unique_id, automatic, degrees)
+        values = shown_zone(offer, stored, zone.unique_id, degrees)
         offered = way_choices(zone, stored)
         fields = [
             {
@@ -315,16 +322,10 @@ def _zone_sections(
                 "selector": _selector(
                     item, degrees, texts, offered if item.key == WAY else item.choices
                 ),
-                # The page's conditions are equalities: "a way is chosen" is told by leaving the
-                # field out until one is stored, and then it has no condition.
-                "when": []
-                if item.key == LIMIT_BY
-                else [
-                    {"field": f"{zone.unique_id}.{key}", "value": value} for key, value in item.when
-                ],
+                "when": _pairs(zone.unique_id, item.when),
+                "or_when": _pairs(zone.unique_id, item.or_when),
             }
             for item in ZONE_FIELDS
-            if item.key != LIMIT_BY or values[WAY] is not None
         ]
         sections.append(
             {"id": zone.unique_id, "name": zone.title, "description": "", "fields": fields}
@@ -335,7 +336,7 @@ def _zone_sections(
 def _explanations(texts: _Texts, placeholders: Mapping[str, str]) -> str:
     """What the fields of a zone mean, said once for all the zones: each field's name and text of
     the flow's page of one zone, without what is said of a zone."""
-    empty = {**placeholders, "way_note": "", "auto": "", "relay_note": ""}
+    empty = {**placeholders, **dict.fromkeys(ZONE_NOTES, "")}
     parts: list[str] = []
     for item in ZONE_FIELDS:
         text = _filled(_step_text(texts, Step.ZONE, "data_description", key=item.key), empty)
@@ -373,7 +374,7 @@ def settings_view(
     offer = zones_offer(hass)
     delay_s = read_central(hass).boiler.delay_s
     notes = page_notes(offer, stored, texts.selector, degrees, texts.language)
-    placeholders = field_placeholders(degrees, texts.language, stored, notes, pictures)
+    placeholders = field_placeholders(notes, pictures)
     home = _home_sections(hass, stored, degrees, texts, placeholders)
     zones = _zone_sections(stored, offer, degrees, texts, delay_s)
     return {
@@ -450,7 +451,6 @@ def _error_text(
             error_placeholders(
                 texts.options,
                 "options",
-                texts.selector,
                 candidate,
                 step,
                 item,
@@ -500,7 +500,7 @@ def _save_home(
     if refused := _check(values, keys, texts, placeholders):
         return stored, refused
     applied = apply_form(stored, Step.HOME, values, degrees)
-    errors = form_errors(stored, Step.HOME, values, degrees, counted=offer.ids)
+    errors = form_errors(stored, Step.HOME, values, degrees)
     return applied, {
         (key if key in keys else _BASE): _error_text(
             texts, code, applied, Step.HOME, key, degrees, placeholders, offer
@@ -522,8 +522,7 @@ def _save_zones(
     keys: dict[str, tuple[OptionField, tuple[str, ...]]] = {}
     changed: dict[str, dict[str, Any]] = {}
     for zone in offer.zones:
-        automatic = automatic_limits(offer, stored, zone.unique_id)
-        shown = zone_values(stored, zone.unique_id, automatic, degrees)
+        shown = shown_zone(offer, stored, zone.unique_id, degrees)
         prefix = f"{zone.unique_id}."
         answers = {
             key.removeprefix(prefix): value
@@ -540,8 +539,15 @@ def _save_zones(
     applied = stored
     errors: dict[str, str] = {}
     for unique_id, answers in changed.items():
+        changing = offer.zone(unique_id)
         found = form_errors(
-            applied, Step.ZONE, answers, degrees, unique_id=unique_id, counted=offer.ids
+            applied,
+            Step.ZONE,
+            answers,
+            degrees,
+            unique_id=unique_id,
+            power_w=None if changing is None else changing.power_w,
+            threshold_w=offer.threshold_w,
         )
         applied = apply_zone(applied, unique_id, answers, degrees)
         for key, code in found.items():
@@ -565,7 +571,7 @@ def _save(
     stored, _problems = clean_options(entry.options)
     offer = zones_offer(hass)
     notes = page_notes(offer, stored, texts.selector, degrees, texts.language)
-    placeholders = field_placeholders(degrees, texts.language, stored, notes, pictures)
+    placeholders = field_placeholders(notes, pictures)
     save = _save_home if step is Step.HOME else _save_zones
     applied, errors = save(stored, values, degrees, texts, placeholders, offer)
     if not errors and (problem := first_problem(applied)) is not None:

@@ -11,7 +11,8 @@ export type AnswerCode = "heat" | "idle" | "defer";
 /** A zone's request: `null` while it cannot be known. */
 export type ZoneState = "none" | "asks" | "skipped";
 
-/** The way a zone calls the boiler: by how far below its setpoint it is, or by its request. */
+/** The way a zone calls the boiler: by how far below its setpoint it is, or by the power it asks for
+ * (`percent`, as the plugin stores it; a person reads "by power"). */
 export type Way = "temperature" | "percent";
 
 /** A zone's part in the running call: it called, or joined it. */
@@ -36,22 +37,31 @@ export interface ZoneRow {
   may_call: boolean;
   /** `null`: in no call. */
   member: Member | null;
-  /** The request, in per cent. */
+  /** The regulator's request as Versatile Thermostat gives it, in per cent; nothing shows it. */
   demand: number | null;
   /** The zone's temperature and its setpoint, in the answer's `unit`, two decimals; `null` where they are
-   * not known or not recent. An answer of an older plugin has neither. */
+   * not known or not recent. */
   temperature: number | null;
   setpoint: number | null;
   /** In the answer's `unit`, two decimals; negative above the setpoint. */
   shortfall: number | null;
-  /** The zone's part of the measure that starts the boiler, in per cent of it. */
-  part: number | null;
-  /** Where the zone alone starts the boiler, in its way's own unit: the answer's `unit`, or per cent. */
+  /** By temperature: what the zone adds to the start of the boiler, as a share of it (1: the start by
+   * itself); `null` by power. */
+  fill: number | null;
+  /** By power: the watts the zone asks for, whether it counts or not; `null` where its request or its power
+   * is not known, and by temperature. */
+  asked_w: number | null;
+  /** By power: the zone's power as Versatile Thermostat has it, in watts; `null`: none that can be used. */
+  power_w: number | null;
+  /** By temperature: how far below its setpoint the zone alone starts the boiler, in the answer's `unit`. */
   own_limit: number | null;
+  /** By power: at how many watts the zone alone starts the boiler; `null`: nowhere, or not known. */
+  own_limit_w: number | null;
   /** The running call goes on for it. */
   holds: boolean;
-  /** How far it is from its end, in its way's own unit. */
+  /** How far it is from its end: by temperature in the answer's `unit`, by power in watts. */
   to_end: number | null;
+  to_end_w: number | null;
 }
 
 /** An active repair of this plugin: the key of its text in the plugin's own translations. */
@@ -61,10 +71,17 @@ export interface IssueRow {
   placeholders: Record<string, string | number>;
 }
 
-/** What the house asks, as the plugin worked it out; `null` while the last check failed. */
+/** What the house asks, as the plugin worked it out; `null` while the last check failed. The two sums are
+ * never added: either one starts the boiler. */
 export interface HouseFigures {
-  /** The open zones together, in per cent of what starts the boiler. */
-  fill: number | null;
+  /** The zones by temperature together, as a share of the start (1 starts the boiler); `null`: none has a
+   * say, or it is not known. */
+  shortage_fill: number | null;
+  /** The watts the open zones by power ask for together; `null`: there is none, or it is not known. */
+  asked_w: number | null;
+  /** Versatile Thermostat's own power threshold in watts: from here the zones by power start the boiler;
+   * `null`: off, or not known. */
+  threshold_w: number | null;
   /** The boiler has run in the current call. */
   ran: boolean;
 }
@@ -137,10 +154,14 @@ function zoneOf(value: unknown): ZoneRow {
     temperature: figure(value.temperature),
     setpoint: figure(value.setpoint),
     shortfall: figure(value.shortfall),
-    part: figure(value.part),
+    fill: figure(value.fill),
+    asked_w: figure(value.asked_w),
+    power_w: figure(value.power_w),
     own_limit: figure(value.own_limit),
+    own_limit_w: figure(value.own_limit_w),
     holds: value.holds === true,
     to_end: figure(value.to_end),
+    to_end_w: figure(value.to_end_w),
   };
 }
 
@@ -160,7 +181,20 @@ function issueOf(value: unknown): IssueRow {
 function houseOf(value: unknown): HouseFigures | null {
   if (value === null) return null;
   if (!isRecord(value)) throw new IncompleteAnswer("house");
-  return { fill: figure(value.fill), ran: value.ran === true };
+  const threshold = figure(value.threshold_w);
+  return {
+    shortage_fill: figure(value.shortage_fill),
+    asked_w: figure(value.asked_w),
+    // A threshold of nothing is none: it is never drawn as a start at 0 W.
+    threshold_w: threshold !== null && threshold > 0 ? threshold : null,
+    ran: value.ran === true,
+  };
+}
+
+/** Whether the zone counts now: it is open and adds something to a start, or it is in the running call. */
+export function zoneCounts(zone: ZoneRow): boolean {
+  if (zone.member !== null || zone.role === "calls") return true;
+  return zone.role === "adds" && ((zone.way === "percent" ? zone.asked_w : zone.fill) ?? 0) > 0;
 }
 
 function listOf(answer: Record<string, unknown>, part: string): unknown[] {

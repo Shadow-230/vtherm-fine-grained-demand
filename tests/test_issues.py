@@ -98,6 +98,7 @@ from custom_components.vtherm_zone_boiler_demand.zones import Registration, Zone
 from tests.vt_fakes import (
     ABSENT,
     DELAY_KEY,
+    THRESHOLD_ENTITIES,
     VT_DOMAIN,
     BareApi,
     DeciderApi,
@@ -133,6 +134,9 @@ HOUSE_IDS = {
     "safety_delay_missing",
     "way_missing",
     "power_missing",
+    "power_needed",
+    "power_threshold_missing",
+    "power_threshold_high",
     "no_valve_time",
     "opening_unknown",
     "all_silent",
@@ -165,7 +169,7 @@ def _fresh_vt_api_class() -> Any:
 # --- the names are the plan's ---------------------------------------------------------------------
 
 
-def test_the_twenty_three_keys_are_the_plans() -> None:
+def test_the_twenty_six_keys_are_the_plans() -> None:
     assert {key.value for key in IssueKey} == {
         "vt_missing",
         "control_unsupported",
@@ -177,6 +181,9 @@ def test_the_twenty_three_keys_are_the_plans() -> None:
         "safety_delay_missing",
         "way_missing",
         "power_missing",
+        "power_needed",
+        "power_threshold_missing",
+        "power_threshold_high",
         "no_valve_time",
         "opening_unknown",
         "all_silent",
@@ -191,7 +198,7 @@ def test_the_twenty_three_keys_are_the_plans() -> None:
         "zone_no_percent",
         "zone_cold",
     }
-    assert len(IssueKey) == 23
+    assert len(IssueKey) == 26
     assert {key.value for key in HOUSE_KEYS} == HOUSE_IDS
     assert isinstance(IssueKey.VT_MISSING, str)
     assert not GONE_IDS & {key.value for key in IssueKey}
@@ -202,6 +209,9 @@ def test_the_repairs_whose_text_is_renewed() -> None:
         "safety_delay_missing",
         "way_missing",
         "power_missing",
+        "power_needed",
+        "power_threshold_missing",
+        "power_threshold_high",
     }
 
 
@@ -478,6 +488,11 @@ class IssueSite:
         self.vt()
         add_threshold(self.hass, "count", "1")
         add_threshold(self.hass, "power", "0")
+
+    def set_power_threshold(self, state: str, unit: str | None = "W") -> None:
+        """VT's own power threshold of its central boiler, with the unit VT's number carries."""
+        attributes = {} if unit is None else {"unit_of_measurement": unit}
+        set_state(self.hass, THRESHOLD_ENTITIES["power"], state, **attributes)
 
     def make_stale(self, uid: str) -> None:
         """The zone's temperature sensor reports no more, and its last report is old."""
@@ -2785,6 +2800,9 @@ async def test_a_healthy_house_has_no_safety_delay_repair_and_none_of_the_zone_s
         "safety_delay_missing",
         "way_missing",
         "power_missing",
+        "power_needed",
+        "power_threshold_missing",
+        "power_threshold_high",
         "no_valve_time",
         "opening_unknown",
         "all_silent",
@@ -3099,6 +3117,657 @@ async def test_power_missing_needs_two_zones_and_does_not_wait_for_vt(
 
 
 @pytest.mark.parametrize(
+    ("chosen", "power", "missing"),
+    [
+        (ZoneSettings(way=Way.PERCENT), None, True),
+        (ZoneSettings(way=Way.PERCENT), 19.9, True),
+        (ZoneSettings(way=Way.PERCENT), 1000.0, False),
+        (ZoneSettings(way=Way.PERCENT, own=300.0), None, True),
+        (ZoneSettings(way=Way.PERCENT, own=300.0), 1000.0, False),
+        (ZoneSettings(way=Way.PERCENT, may_call=False), None, True),
+        (ZoneSettings(way=Way.TEMPERATURE), None, False),
+        (ZoneSettings(way=Way.TEMPERATURE, own=0.3), None, False),
+        (ZoneSettings(), None, False),
+    ],
+    ids=[
+        "percent",
+        "percent-too-small",
+        "percent-with-power",
+        "percent-from-x",
+        "percent-from-x-with-power",
+        "percent-helps",
+        "temperature",
+        "temperature-own-limit",
+        "no-way",
+    ],
+)
+async def test_one_zone_alone_needs_a_power_only_by_power(
+    base: tuple[Snapshot, Settings], chosen: ZoneSettings, power: float | None, missing: bool
+) -> None:
+    """Among one zone there is no middle, so by temperature its power says nothing; by power it
+    asks for no watts without one, whatever is written in for it."""
+    snapshot, settings = base
+    one = replace(snapshot, zones=snapshot.zones[:1], decision=replace(snapshot.decision, zones={}))
+    found = conds(with_zone(one, "z1", settings=chosen, power_w=power), settings)
+    needed = found["power_needed"]
+    assert needed.key is IssueKey.POWER_NEEDED
+    assert needed.value is missing
+    assert named_zones(needed) == ("Zone z1" if missing else "")
+    assert needed.hold == VT_HOLD
+    assert not needed.data
+    assert found["power_missing"].value is False
+
+
+@pytest.mark.parametrize("power", [None, 19.9, 0.0, math.nan, 12e6], ids=repr)
+@pytest.mark.parametrize(
+    ("z1", "z2", "needed", "others"),
+    [
+        (ZoneSettings(way=Way.PERCENT), ZoneSettings(way=Way.TEMPERATURE), "Zone z1", "Zone z2"),
+        (ZoneSettings(way=Way.PERCENT), ZoneSettings(way=Way.PERCENT), "Zone z1, Zone z2", ""),
+        (
+            ZoneSettings(way=Way.PERCENT, own=300.0),
+            ZoneSettings(way=Way.PERCENT),
+            "Zone z1, Zone z2",
+            "",
+        ),
+        (ZoneSettings(way=Way.PERCENT, may_call=False), ZoneSettings(), "Zone z1", ""),
+        (ZoneSettings(way=Way.TEMPERATURE, own=0.3), ZoneSettings(), "", "Zone z1"),
+    ],
+    ids=["one-of-each", "both-together", "one-from-x", "helps", "no-way-is-neither"],
+)
+async def test_the_two_repairs_of_the_power_share_the_zones_between_them(
+    base: tuple[Snapshot, Settings],
+    z1: ZoneSettings,
+    z2: ZoneSettings,
+    needed: str,
+    others: str,
+    power: float | None,
+) -> None:
+    """Each zone without a power is told once: by power, that it starts no boiler; by
+    temperature, that it counts for more or less than it should."""
+    snapshot, settings = base
+    shown = with_zone(snapshot, "z1", settings=z1, power_w=power)
+    found = conds(with_zone(shown, "z2", settings=z2, power_w=power), settings)
+    for key, listed in (("power_needed", needed), ("power_missing", others)):
+        assert found[key].value is bool(listed), key
+        assert named_zones(found[key]) == listed
+
+
+async def test_power_needed_does_not_wait_for_vt(base: tuple[Snapshot, Settings]) -> None:
+    """The power is read from VT's entries, whether VT runs or not."""
+    snapshot, settings = base
+    bare = with_zone(with_way(snapshot, "z1", Way.PERCENT), "z1", power_w=None)
+    for shown in (
+        with_central(bare, vt_loaded=False),
+        replace(bare, registration=Registration.WAITING),
+        with_allowed(bare, "z1", False),
+    ):
+        cond = conds(shown, settings)["power_needed"]
+        assert (cond.value, named_zones(cond)) == (True, "Zone z1")
+    assert conds(bare, settings, failed=True)["power_needed"].value is None
+    assert conds(None, settings)["power_needed"].value is None
+
+
+async def test_a_lone_zone_by_per_cent_without_a_power_is_a_repair_until_it_has_one(
+    site: IssueSite,
+) -> None:
+    site.way = Way.PERCENT
+    site.healthy_vt()
+    site.set_power_threshold("500")
+    site.add_zone("z1", title="Alpha", data={"device_power": 1})
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    assert site.snap.decision.outcome is not Outcome.HEAT  # it asks, but its watts are not known
+    assert "power_needed" not in site.issues()  # VT's hold first
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert site.issue("power_needed").translation_placeholders == {"zones": "Alpha"}
+    assert "power_missing" not in site.issues()
+    site.set_data("z1", device_power=1000)
+    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert "power_needed" not in site.issues()
+    assert site.snap.decision.outcome is Outcome.HEAT
+
+
+def with_threshold(snapshot: Snapshot, held: float | None, read: float | None) -> Snapshot:
+    """VT's power threshold in watts: the last one read (``held``, None: never) and what its
+    number says now (``read``, None: not readable)."""
+    central = with_central(snapshot, power_threshold=read, power_threshold_w=read)
+    return replace(central, threshold_w=held)
+
+
+@pytest.mark.parametrize(
+    ("held", "read", "value"),
+    [
+        (0.0, 0.0, True),
+        (None, None, True),
+        (1000.0, 1000.0, False),
+        (0.1, 0.1, False),  # only 0 is off
+        (1000.0, None, False),  # not readable now: the last one read stands
+    ],
+    ids=["off", "never-read", "set", "a-tenth", "held"],
+)
+async def test_power_threshold_missing_by_what_is_known_of_vts_threshold(
+    base: tuple[Snapshot, Settings], held: float | None, read: float | None, value: bool
+) -> None:
+    snapshot, settings = base
+    shown = with_threshold(with_way(snapshot, "z1", Way.PERCENT), held, read)
+    cond = conds(shown, settings)["power_threshold_missing"]
+    assert cond.key is IssueKey.POWER_THRESHOLD_MISSING
+    assert cond.value is value
+    assert not cond.data
+    if value:
+        assert named_zones(cond) == "Zone z1"
+        # known to be off: told at once; not read yet: a restart of VT is waited out
+        assert cond.hold.raise_s == (VT_HOLD.raise_s if held is None else 0.0)
+
+
+@pytest.mark.parametrize("threshold", [0.0, None], ids=["off", "never-read"])
+@pytest.mark.parametrize(
+    ("z1", "z2", "listed"),
+    [
+        (ZoneSettings(way=Way.PERCENT), ZoneSettings(way=Way.TEMPERATURE), "Zone z1"),
+        (ZoneSettings(way=Way.PERCENT), ZoneSettings(way=Way.PERCENT), "Zone z1, Zone z2"),
+        (ZoneSettings(way=Way.PERCENT, own=300.0), ZoneSettings(way=Way.PERCENT), "Zone z2"),
+        (ZoneSettings(way=Way.PERCENT, may_call=False), ZoneSettings(), "Zone z1"),
+        (ZoneSettings(way=Way.PERCENT, own=300.0), ZoneSettings(way=Way.TEMPERATURE), ""),
+        (ZoneSettings(way=Way.TEMPERATURE), ZoneSettings(way=Way.TEMPERATURE, own=0.3), ""),
+        (ZoneSettings(), ZoneSettings(), ""),
+    ],
+    ids=["one", "both", "x-is-left-out", "may-not-call", "x-alone", "temperature", "no-way"],
+)
+async def test_power_threshold_missing_lists_the_zones_that_stand_on_it(
+    base: tuple[Snapshot, Settings],
+    z1: ZoneSettings,
+    z2: ZoneSettings,
+    listed: str,
+    threshold: float | None,
+) -> None:
+    snapshot, settings = base
+    shown = with_zone(with_zone(snapshot, "z1", settings=z1), "z2", settings=z2)
+    cond = conds(with_threshold(shown, threshold, threshold), settings)["power_threshold_missing"]
+    assert cond.value is bool(listed)
+    assert named_zones(cond) == listed
+
+
+async def test_power_threshold_missing_is_unknown_without_an_evaluation(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    shown = with_threshold(with_way(snapshot, "z1", Way.PERCENT), 0.0, 0.0)
+    assert conds(None, settings)["power_threshold_missing"].value is None
+    assert conds(shown, settings, failed=True)["power_threshold_missing"].value is None
+
+
+BY_THRESHOLD = ZoneSettings(way=Way.PERCENT)
+
+
+def high(snapshot: Snapshot, settings: Settings) -> Condition:
+    return conds(snapshot, settings)["power_threshold_high"]
+
+
+@pytest.mark.parametrize(
+    ("threshold", "value"),
+    [
+        (2001.0, True),
+        (500_000.0, True),  # 500 W as VT shows it in kW, not converted
+        (2000.0, False),  # reached exactly, with both at full power
+        (2000.0 * (1 + 0.5e-6), False),  # as near as the core takes for reached
+        (2000.0 * (1 + 3e-6), True),
+        (1999.0, False),
+        (0.0, False),  # off: another repair tells it
+        (None, None),  # never read
+    ],
+)
+async def test_power_threshold_high_by_the_watts_of_all_the_zones(
+    base: tuple[Snapshot, Settings], threshold: float | None, value: bool | None
+) -> None:
+    """Both zones have 1000 W and stand on VT's threshold."""
+    snapshot, settings = base
+    shown = with_way(with_way(snapshot, "z1", Way.PERCENT), "z2", Way.PERCENT)
+    cond = high(with_threshold(shown, threshold, threshold), settings)
+    assert cond.key is IssueKey.POWER_THRESHOLD_HIGH
+    assert cond.value is value
+    assert cond.hold == VT_HOLD
+    assert not cond.data
+    if value:
+        assert dict(cond.placeholders) == {
+            "zones": "Zone z1, Zone z2",
+            "power": "2000",
+            "threshold": f"{math.ceil(threshold - 1e-6)}",  # a limit is shown rounded up
+        }
+
+
+@pytest.mark.parametrize(
+    ("changes", "value", "listed", "power"),
+    [
+        ({"settings": BY_THRESHOLD}, True, "Zone z1, Zone z2", "2000"),
+        ({"settings": BY_THRESHOLD, "power_w": 1499.0}, True, "Zone z1, Zone z2", "2499"),
+        ({"settings": BY_THRESHOLD, "power_w": 1500.0}, True, "Zone z1, Zone z2", "2500"),
+        ({"settings": BY_THRESHOLD, "power_w": 2000.0}, False, None, None),
+        ({"settings": replace(BY_THRESHOLD, may_call=False)}, True, "Zone z1, Zone z2", "2000"),
+        # zones by temperature have no say: the zones by power are judged alone
+        ({"settings": ZoneSettings(way=Way.TEMPERATURE)}, True, "Zone z1", "1000"),
+        (
+            {"settings": ZoneSettings(way=Way.TEMPERATURE), "has_percent": False},
+            True,
+            "Zone z1",
+            "1000",
+        ),
+        ({"settings": replace(BY_THRESHOLD, own=300.0)}, False, None, None),
+        ({"settings": BY_THRESHOLD, "power_w": None}, False, None, None),
+        ({"settings": BY_THRESHOLD, "power_w": 19.9}, False, None, None),
+        ({"settings": BY_THRESHOLD, "power_w": math.nan}, False, None, None),
+        # these never call: neither their way nor their watts are in the sum
+        ({"settings": ZoneSettings(), "power_w": 9000.0}, True, "Zone z1", "1000"),
+        ({"settings": ZoneSettings(), "power_w": None}, True, "Zone z1", "1000"),
+        (
+            {"settings": BY_THRESHOLD, "power_w": 9000.0, "has_percent": False},
+            True,
+            "Zone z1",
+            "1000",
+        ),
+        (
+            {"settings": replace(BY_THRESHOLD, own=300.0), "has_percent": False},
+            True,
+            "Zone z1",
+            "1000",
+        ),
+        # not known whether it says how much it asks for: it may call
+        (
+            {"settings": BY_THRESHOLD, "power_w": 9000.0, "has_percent": None},
+            False,
+            None,
+            None,
+        ),
+    ],
+    ids=[
+        "both",
+        "one-short",
+        "more-but-not-enough",
+        "enough",
+        "helps",
+        "temperature",
+        "temperature-no-percentage",
+        "x",
+        "no-power",
+        "power-too-small",
+        "power-nan",
+        "no-way",
+        "no-way-no-power",
+        "no-percentage",
+        "x-no-percentage",
+        "percentage-unknown",
+    ],
+)
+async def test_power_threshold_high_only_where_nothing_else_can_start_the_boiler(
+    base: tuple[Snapshot, Settings],
+    changes: dict[str, Any],
+    value: bool,
+    listed: str | None,
+    power: str | None,
+) -> None:
+    """z1 stands on VT's threshold of 2600 W with its 1000 W; z2 as given."""
+    snapshot, settings = base
+    shown = with_threshold(with_way(snapshot, "z1", Way.PERCENT), 2600.0, 2600.0)
+    cond = high(with_zone(shown, "z2", **changes), settings)
+    assert cond.value is value
+    if value:
+        assert dict(cond.placeholders) == {"zones": listed, "power": power, "threshold": "2600"}
+
+
+HELPER = ZoneSettings(way=Way.TEMPERATURE, may_call=False)
+
+
+@pytest.mark.parametrize(
+    "other", [HELPER, ZoneSettings(way=Way.TEMPERATURE)], ids=["helps", "calls"]
+)
+@pytest.mark.parametrize(
+    ("threshold", "value"), [(1001.0, True), (9000.0, True), (1000.0, False), (999.0, False)]
+)
+async def test_power_threshold_high_in_a_home_with_zones_by_temperature_too(
+    base: tuple[Snapshot, Settings], threshold: float, value: bool, other: ZoneSettings
+) -> None:
+    """z1 calls by power with its 1000 W; z2 by temperature adds nothing to that sum."""
+    snapshot, settings = base
+    shown = with_zone(with_way(snapshot, "z1", Way.PERCENT), "z2", settings=other)
+    cond = high(with_threshold(shown, threshold, threshold), settings)
+    assert cond.value is value
+    if value:
+        assert cond.placeholders["zones"] == "Zone z1"
+        assert cond.placeholders["power"] == "1000"
+
+
+HELPS_BY_POWER = replace(BY_THRESHOLD, may_call=False)
+
+
+@pytest.mark.parametrize(
+    ("powers", "helps", "threshold", "value", "most"),
+    [
+        # a zone that never calls alone counts for no more than the others together
+        ((300.0, 2000.0), (False, True), 1500.0, True, "600"),
+        ((300.0, 2000.0), (False, True), 601.0, True, "600"),
+        ((300.0, 2000.0), (False, True), 600.0, False, None),
+        ((300.0, 2000.0), (False, False), 1500.0, False, None),
+        ((2000.0, 300.0), (False, True), 1500.0, False, None),
+        ((1000.0, 1000.0), (True, True), 2000.0, False, None),
+        ((300.0, 2000.0), (True, True), 1500.0, True, "600"),
+    ],
+)
+async def test_power_threshold_high_counts_a_helper_as_the_core_does(
+    base: tuple[Snapshot, Settings],
+    powers: tuple[float, float],
+    helps: tuple[bool, bool],
+    threshold: float,
+    value: bool,
+    most: str | None,
+) -> None:
+    snapshot, settings = base
+    shown = with_threshold(snapshot, threshold, threshold)
+    for name, power, helper in zip(("z1", "z2"), powers, helps, strict=True):
+        chosen = HELPS_BY_POWER if helper else BY_THRESHOLD
+        shown = with_zone(shown, name, settings=chosen, power_w=power)
+    cond = high(shown, settings)
+    assert cond.value is value
+    if value:
+        assert cond.placeholders["power"] == most
+
+
+@pytest.mark.parametrize(
+    ("other", "value"),
+    [(ZoneSettings(way=Way.TEMPERATURE), False), (HELPER, True), (ZoneSettings(), True)],
+    ids=["calls", "helps", "no-way"],
+)
+async def test_power_threshold_high_leaves_a_helper_alone_where_another_zone_calls(
+    base: tuple[Snapshot, Settings], other: ZoneSettings, value: bool
+) -> None:
+    """The only zone by power is never to call alone: that is what was chosen, unless nothing in
+    the home can start the boiler."""
+    snapshot, settings = base
+    shown = with_zone(snapshot, "z1", settings=HELPS_BY_POWER, power_w=9000.0)
+    cond = high(with_threshold(with_zone(shown, "z2", settings=other), 350.0, 350.0), settings)
+    assert cond.value is value
+    if value:
+        assert cond.placeholders["power"] == "0"
+
+
+async def test_power_threshold_high_needs_a_zone_that_stands_on_it(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    shown = with_threshold(snapshot, 1e6, 1e6)
+    for way in (None, Way.TEMPERATURE):
+        assert high(with_way(with_way(shown, "z1", way), "z2", way), settings).value is False
+    empty = replace(shown, zones=(), decision=replace(shown.decision, zones={}))
+    assert high(empty, settings).value is False
+
+
+async def test_power_threshold_high_goes_by_the_threshold_held_and_waits_for_vt(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    both = with_way(with_way(snapshot, "z1", Way.PERCENT), "z2", Way.PERCENT)
+    shown = with_threshold(both, 2500.0, None)
+    assert high(shown, settings).value is True  # not readable now: the last one stands
+    assert high(with_threshold(both, 1500.0, 1.5e6), settings).value is False  # its unit alone
+    for gone in (
+        with_central(shown, vt_loaded=False),
+        replace(shown, registration=Registration.WAITING),
+        None,
+    ):
+        assert conds(gone, settings)["power_threshold_high"].value is None
+    assert conds(shown, settings, failed=True)["power_threshold_high"].value is None
+
+
+async def percent_house(site: IssueSite, state: str, unit: str | None = "W") -> None:
+    """Two counted zones by per cent, Alpha asking with 1000 W, Beta quiet, and a third by per
+    cent that VT does not count; VT's power threshold as given."""
+    site.way = Way.PERCENT
+    site.healthy_vt()
+    site.set_power_threshold(state, unit)
+    site.add_zone("z1", title="Alpha")
+    site.add_zone("z2", title="Beta", **NO_ASK)
+    site.add_zone("z3", title="Gamma", counted=False)
+    await site.setup()
+    for uid in ("z1", "z2"):
+        site.link(uid)
+    await site.advance(SETTLED_S)
+
+
+async def store_zones(site: IssueSite, **records: dict[str, Any]) -> None:
+    assert site.entry is not None
+    site.hass.config_entries.async_update_entry(site.entry, options={"zones": records})
+    await site.hass.async_block_till_done()
+
+
+async def test_a_power_threshold_that_is_off_is_told_at_once(site: IssueSite) -> None:
+    await percent_house(site, "0")
+    issue = site.issue("power_threshold_missing")
+    assert issue.translation_placeholders == {"zones": "Alpha, Beta"}  # Gamma is not counted
+    assert issue.translation_key == "power_threshold_missing"
+    assert not issue.is_fixable
+    assert not entity_ids_in(issue)
+    # Alpha asks for everything with its valve open: without a threshold it starts nothing
+    assert site.snap.decision.outcome is not Outcome.HEAT
+    assert site.runtime.failed is False
+
+
+@pytest.mark.parametrize(
+    ("state", "unit"),
+    [("unavailable", "W"), ("nan", "W"), ("400", None), ("400", "MW")],
+    ids=["unavailable", "nan", "no-unit", "megawatts"],
+)
+async def test_a_power_threshold_never_read_is_told_only_after_the_hold(
+    site: IssueSite, state: str, unit: str | None
+) -> None:
+    await percent_house(site, state, unit)
+    await site.advance(VT_HOLD.raise_s - SETTLED_S - 2 * 60)
+    assert "power_threshold_missing" not in site.issues()
+    await site.advance(2 * 2 * 60)
+    assert site.issue("power_threshold_missing").translation_placeholders == {
+        "zones": "Alpha, Beta"
+    }
+    assert site.snap.decision.outcome is not Outcome.HEAT
+    site.set_power_threshold("400")
+    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert "power_threshold_missing" not in site.issues()
+    assert site.snap.decision.outcome is Outcome.HEAT
+
+
+async def test_a_power_threshold_read_once_stands_while_it_cannot_be_read(
+    site: IssueSite,
+) -> None:
+    await percent_house(site, "400")
+    assert site.snap.decision.outcome is Outcome.HEAT
+    site.set_power_threshold("unavailable")
+    await site.long(VT_HOLD.raise_s + 3 * LONG_STEP)
+    assert "power_threshold_missing" not in site.issues()
+    assert site.snap.decision.outcome is Outcome.HEAT
+
+
+@pytest.mark.parametrize("change", ["threshold", "kilowatts", "own watts", "way", "not counted"])
+async def test_the_repair_of_the_power_threshold_goes_whichever_way_it_is_set_right(
+    site: IssueSite, change: str
+) -> None:
+    await percent_house(site, "0")
+    assert "power_threshold_missing" in site.issues()
+    if change == "threshold":
+        site.set_power_threshold("400")
+    elif change == "kilowatts":
+        site.set_power_threshold("0.4", "kW")
+    elif change == "own watts":
+        own = {"way": "percent", "start_by": "alone_from", "own_w": 300.0}
+        await store_zones(site, z1=own, z2=own)
+    elif change == "way":
+        await store_zones(site, z1={"way": "temperature"}, z2={"way": "temperature"})
+    else:
+        site.set_counted("z1", False)
+        site.set_counted("z2", False)
+    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert "power_threshold_missing" not in site.issues()
+    heats = site.snap.decision.outcome is Outcome.HEAT
+    assert heats is (change != "not counted")  # Alpha asks, and now it can start the boiler
+
+
+async def test_the_repair_of_the_power_threshold_renews_its_zones(site: IssueSite) -> None:
+    await percent_house(site, "0")
+    assert site.issue("power_threshold_missing").translation_placeholders == {
+        "zones": "Alpha, Beta"
+    }
+    own = {"way": "percent", "start_by": "alone_from", "own_w": 300.0}
+    await store_zones(site, z1=own, z2={"way": "percent"})
+    await site.advance(120, step=60)
+    assert site.issue("power_threshold_missing").translation_placeholders == {"zones": "Beta"}
+    site.set_counted("z3", True)
+    await store_zones(site, z1={"way": "percent"}, z2={"way": "percent"}, z3={"way": "percent"})
+    await site.advance(120, step=60)
+    assert site.issue("power_threshold_missing").translation_placeholders == {
+        "zones": "Alpha, Beta, Gamma"
+    }
+
+
+@pytest.mark.parametrize(
+    ("state", "unit", "told"),
+    [
+        ("2500", "W", "2500"),
+        ("2.5", "kW", "2500"),
+        ("500", "kW", "500000"),
+        ("2000", "W", None),
+        ("2", "kW", None),
+        ("0", "W", None),
+        ("unavailable", "W", None),
+    ],
+)
+async def test_a_power_threshold_out_of_reach_is_told_after_the_hold(
+    site: IssueSite, state: str, unit: str, told: str | None
+) -> None:
+    await percent_house(site, state, unit)  # Alpha and Beta, 1000 W each; Gamma is not counted
+    await site.advance(VT_HOLD.raise_s - SETTLED_S - 2 * 60)
+    assert "power_threshold_high" not in site.issues()
+    await site.advance(2 * 2 * 60)
+    assert ("power_threshold_high" in site.issues()) is (told is not None)
+    assert site.runtime.failed is False
+    if told is None:
+        return
+    issue = site.issue("power_threshold_high")
+    assert issue.translation_key == "power_threshold_high"
+    assert issue.translation_placeholders == {
+        "zones": "Alpha, Beta",
+        "power": "2000",
+        "threshold": told,
+    }
+    assert not issue.is_fixable
+    assert not entity_ids_in(issue)
+    assert site.snap.decision.outcome is not Outcome.HEAT  # Alpha asks for all of its power
+
+
+@pytest.mark.parametrize("change", ["threshold", "power", "own watts", "way"])
+async def test_the_repair_of_a_threshold_out_of_reach_goes_whichever_way_it_is_set_right(
+    site: IssueSite, change: str
+) -> None:
+    await percent_house(site, "2500")
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert "power_threshold_high" in site.issues()
+    if change == "threshold":
+        site.set_power_threshold("1000")
+    elif change == "power":
+        site.set_data("z1", device_power=2600)
+    else:
+        by_temperature = {"way": "temperature"}
+        own = {"way": "percent", "start_by": "alone_from", "own_w": 300.0}
+        if change == "own watts":
+            await store_zones(site, z1=own, z2={"way": "percent"})
+        else:
+            await store_zones(site, z1=by_temperature, z2=by_temperature)
+    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert "power_threshold_high" not in site.issues()
+    assert site.snap.decision.outcome is Outcome.HEAT
+
+
+async def test_a_threshold_out_of_reach_is_told_anew_once_its_numbers_change(
+    site: IssueSite,
+) -> None:
+    await percent_house(site, "2500")
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+
+    def shown() -> tuple[str, str, str, bool]:
+        issue = site.issue("power_threshold_high")
+        told = issue.translation_placeholders or {}
+        return told["zones"], told["power"], told["threshold"], issue.dismissed_version is not None
+
+    site.ignore("power_threshold_high")
+    await site.advance(600, step=60)
+    assert shown() == ("Alpha, Beta", "2000", "2500", True)  # nothing changed: it stays ignored
+    site.set_power_threshold("3000")
+    await site.advance(120, step=60)
+    assert shown() == ("Alpha, Beta", "2000", "3000", False)
+    site.ignore("power_threshold_high")
+    site.set_data("z2", device_power=1200)
+    await site.advance(120, step=60)
+    assert shown() == ("Alpha, Beta", "2200", "3000", False)
+    site.ignore("power_threshold_high")
+    site.set_counted("z2", False)
+    await site.advance(120, step=60)
+    assert shown() == ("Alpha", "1000", "3000", False)
+
+
+async def test_a_threshold_whose_unit_alone_changes_is_never_told_as_out_of_reach(
+    site: IssueSite,
+) -> None:
+    await percent_house(site, "500")
+    assert site.snap.decision.outcome is Outcome.HEAT
+    site.set_power_threshold("500", "kW")
+    await site.long(VT_HOLD.raise_s + 3 * LONG_STEP)
+    assert "power_threshold_high" not in site.issues()
+    assert site.snap.decision.outcome is Outcome.HEAT
+
+
+async def test_a_zone_that_needs_a_power_is_told_anew_when_another_joins_it(
+    site: IssueSite,
+) -> None:
+    await percent_house(site, "1000")
+    site.set_data("z1", device_power=1)
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert site.issue("power_needed").translation_placeholders == {"zones": "Alpha"}
+    site.ignore("power_needed")
+    await site.advance(600, step=60)
+    assert site.issue("power_needed").dismissed_version is not None
+    site.set_data("z2", device_power=None)
+    await site.advance(120, step=60)
+    issue = site.issue("power_needed")
+    assert issue.translation_placeholders == {"zones": "Alpha, Beta"}
+    assert issue.dismissed_version is None
+    assert not entity_ids_in(issue)
+    assert "power_missing" not in site.issues()
+
+
+async def test_an_ignored_power_missing_does_not_hide_a_zone_that_can_no_longer_call(
+    site: IssueSite,
+) -> None:
+    """Alpha has no power. By temperature it only counts as a middle zone, and the user has
+    ignored that; switched to per cent it starts no boiler, which is told anew."""
+    site.healthy_vt()
+    site.set_power_threshold("500")
+    site.add_zone("z1", title="Alpha", data={"device_power": 1})
+    site.add_zone("z2", title="Beta", **NO_ASK)
+    await site.setup()
+    site.link("z1")
+    site.link("z2")
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert site.issue("power_missing").translation_placeholders == {"zones": "Alpha"}
+    assert "power_needed" not in site.issues()
+    assert site.snap.decision.outcome is Outcome.HEAT
+    site.ignore("power_missing")
+    await store_zones(site, z1={"way": "percent"}, z2={"way": "temperature"})
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    issue = site.issue("power_needed")
+    assert issue.translation_placeholders == {"zones": "Alpha"}
+    assert issue.dismissed_version is None
+    assert "power_missing" not in site.issues()
+
+
+@pytest.mark.parametrize("way", [Way.TEMPERATURE, Way.PERCENT])
+@pytest.mark.parametrize(
     ("data", "told"),
     [
         ({"device_power": 1000}, False),
@@ -3116,9 +3785,13 @@ async def test_power_missing_needs_two_zones_and_does_not_wait_for_vt(
     ],
     ids=repr,
 )
-async def test_power_missing_reads_what_vts_entry_holds(
-    site: IssueSite, data: dict[str, Any], told: bool
+async def test_a_missing_power_is_read_from_what_vts_entry_holds(
+    site: IssueSite, data: dict[str, Any], told: bool, way: Way
 ) -> None:
+    key, other = "power_missing", "power_needed"
+    if way is Way.PERCENT:
+        key, other = other, key
+    site.way = way
     site.healthy_vt()
     site.add_zone("z1", title="Alpha")
     site.add_zone("z2", title="Beta", data=data, **NO_ASK)
@@ -3126,9 +3799,10 @@ async def test_power_missing_reads_what_vts_entry_holds(
     site.link("z1")
     site.link("z2")
     await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
-    assert ("power_missing" in site.issues()) is told
+    assert (key in site.issues()) is told
+    assert other not in site.issues()
     if told:
-        issue = site.issue("power_missing")
+        issue = site.issue(key)
         assert dict(issue.translation_placeholders or {}) == {"zones": "Beta"}
         assert not issue.is_fixable
         assert not entity_ids_in(issue)
@@ -3489,6 +4163,7 @@ async def test_every_condition_that_reads_vt_waits_while_vt_cannot_be_read(
     found = conds(snap, settings, failed=failed, control=ACTIVE_VIEW)
     waiting = ["safety_delay_missing", "way_missing", "no_valve_time"]
     waiting += ["opening_unknown", "all_silent"]
+    waiting += ["power_threshold_missing", "power_threshold_high"]
     if snap is not None:
         waiting += [prefix + uid for uid in ("z1", "z2") for prefix in ZONE_PREFIXES]
     for iid in waiting:
@@ -3496,6 +4171,7 @@ async def test_every_condition_that_reads_vt_waits_while_vt_cannot_be_read(
     # power is read from VT's entries: it waits only where nothing was read at all
     read = snap is not None and not failed
     assert found["power_missing"].value is (True if read else None)
+    assert found["power_needed"].value is (False if read else None)
 
 
 @pytest.mark.parametrize(

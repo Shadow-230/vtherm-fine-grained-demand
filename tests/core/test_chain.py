@@ -3,15 +3,18 @@ the boiler.
 
 Written from the rule, not from the code. ``run`` stands in for VT: the boiler starts a whole delay
 (180 s) after the answer became "heat" and stops at once at "no heat"; a "no heat" on the way drops
-the start. The home's limits are set here, 0.2 K and 15 %, so another default changes nothing.
-Every run is watched by ``Marks``, which judges the answers from the inputs and from two numbers of
-the core, a zone's own limit and the least value that counts. A "never" has a twin that starts.
+the start. The home's limit by temperature is set here, 0.2 K, so another default changes nothing;
+by power VT's power threshold is 150 W, which a zone of 1000 W reaches at 15 %; the two ways have
+sums of their own. Every run is
+watched by ``Marks``, which judges the answers from the inputs and from a few numbers of the core: a
+zone's own limit in its way and the least value that counts. A "never" has a twin that starts.
 Times are in seconds.
 """
 
 from __future__ import annotations
 
 import copy
+import math
 import random
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
@@ -36,8 +39,11 @@ from custom_components.vtherm_zone_boiler_demand.core.params import (
     Way,
     ZoneParams,
     ZoneSettings,
+    calls_alone_from,
     least_value,
     own_limit,
+    usable_power,
+    usable_threshold,
     weights,
 )
 from custom_components.vtherm_zone_boiler_demand.core.reading import wanted_of
@@ -49,8 +55,10 @@ from custom_components.vtherm_zone_boiler_demand.core.zone import (
 )
 
 A, B = Way.TEMPERATURE, Way.PERCENT
-HOUSE = HouseParams(limit_k=0.2, end_k=0.1, limit_pct=0.15, end_pct=0.05)
-LIMIT = {A: 0.2, B: 0.15}
+HOUSE = HouseParams(limit_k=0.2, end_k=0.1, end_pct=0.05)
+THRESHOLD_W = 150.0
+MIDDLE_W = 1000.0
+LIMIT = {A: 0.2, B: THRESHOLD_W / MIDDLE_W}
 DELAY_S = 180.0
 ZONE = ZoneParams(opening_s=DELAY_S)
 SETPOINT = 21.0
@@ -85,7 +93,7 @@ class Zone:
     may_call: Any = True
     own: Any = None
     keep: Any = Keep.WHILE_COLD
-    power_w: Any = None
+    power_w: Any = MIDDLE_W
     weight: Any = None
     """The weight itself, in place of the one its power gives it."""
     counted: Any = True
@@ -145,10 +153,12 @@ def run(
     delay_s: float = DELAY_S,
     asked: bool = True,
     sees: Callable[[float, bool, bool], tuple[object, object]] | None = None,
+    threshold_w: Any = THRESHOLD_W,
 ) -> list[Step]:
     """Each step: every zone, the house's answer, VT's boiler after ``delay_s``. ``asked`` False:
     the plugin has just started and VT has not asked it yet. ``sees`` changes what the house is told
-    of the boiler and of VT's last word (a hand on the boiler, a state not known)."""
+    of the boiler and of VT's last word (a hand on the boiler, a state not known). ``threshold_w``:
+    VT's power threshold, the same all along or a function of time."""
     house, steps = HouseState(), []
     since: float | None = None  # since when VT's last word is "heat"
     marks = Marks(zone_params, house_params, by_vt=sees is None)
@@ -165,12 +175,13 @@ def run(
                 own = _at(zone.weight, now)
                 own = weight[number] if own is None else own
                 inputs[number] = given
-                calls[number] = ZoneCall(result, zone.settings(now), own, zone.percent)
+                power_w = _at(zone.power_w, now)
+                calls[number] = ZoneCall(result, zone.settings(now), own, zone.percent, power_w)
         boiler_on: object = since is not None and now - since >= delay_s
         off_taken: object = asked and since is None
         if sees is not None:
             boiler_on, off_taken = sees(now, boiler_on is True, off_taken is True)
-        house_given = HouseInput(calls, boiler_on, off_taken)  # type: ignore[arg-type]
+        house_given = HouseInput(calls, boiler_on, off_taken, _at(threshold_w, now))  # type: ignore[arg-type]
         decision = decide(house, house_given, house_params, now)
         marks.check(now, inputs, house_given, decision)
         heat = decision.outcome is Outcome.HEAT
@@ -183,8 +194,9 @@ def run(
 
 # -- the marks: judged from the inputs, never from what the core says of its zones -----------------
 #
-# Two numbers come from the core, a zone's own limit and the least value that counts (``own_limit``,
-# ``least_value``): ``test_params.py`` holds them against the rule.
+# A few numbers come from the core, a zone's own limit in its way and the least value that counts
+# (``own_limit``, ``calls_alone_from``, ``least_value``): ``test_params.py`` holds them against the
+# rule.
 
 SHORT_S = 120.0
 
@@ -294,7 +306,8 @@ class Marks:
             }
             assert open_ones, ("heat with no valve open", label)
             may = {n for n in zones if given.zones[n].settings.may_call is not False}
-            allowed = {n for n in live & open_ones if self._holds(n, live, may, given, zones)}
+            holding = {n for n in live if self._holds(n, live, may, given, zones)}
+            allowed = holding & open_ones
             if running and self.heat_since is not None and live & may:
                 allowed |= open_ones & may
             assert allowed, ("heat for no zone that may have it", label)
@@ -320,8 +333,24 @@ class Marks:
             return -seen.value < self.house.end_k - 1e-6
         return seen.value >= self.house.end_pct - 1e-6
 
-    def _own(self, call: ZoneCall) -> float:
-        return own_limit(self.house, call.settings, call.weight)
+    def _own(self, call: ZoneCall, threshold_w: object) -> float:
+        """The value at which the zone acts by itself; by per cent without a power or a threshold
+        there is none."""
+        if call.settings.way is not B:
+            return own_limit(self.house, call.settings, call.weight)
+        watts = usable_power(call.power_w), usable_threshold(threshold_w)
+        alone_from = calls_alone_from(self.house, call.settings, *watts)
+        return math.inf if alone_from is None else alone_from
+
+    def _adds(self, call: ZoneCall, value: float, threshold_w: object) -> bool:
+        """Whether a value that counts fills a part: by per cent only with a power and a threshold,
+        or at the per cent written in for the zone."""
+        if call.settings.way is not B:
+            return True
+        if usable_power(call.power_w) is not None and usable_threshold(threshold_w) is not None:
+            return True
+        may = call.settings.may_call is not False
+        return may and value >= self._own(call, threshold_w) - 1e-6
 
     def _holds(
         self, name: Any, live: set[Any], may: set[Any], given: HouseInput, zones: dict[Any, Seen]
@@ -329,7 +358,7 @@ class Marks:
         if name in may or any(zones[other].run is not None for other in live - {name}):
             return True
         call, value = given.zones[name], zones[name].value
-        cold = value is not None and value >= self._own(call) - 1e-6
+        cold = value is not None and value >= self._own(call, given.threshold_w) - 1e-6
         return call.settings.keep is not Keep.NEVER and cold  # a wrong one is the default
 
     def _begun(self, given: HouseInput, zones: dict[Any, Seen], label: object) -> None:
@@ -341,30 +370,54 @@ class Marks:
             ):
                 continue
             least = least_value(self.house, call.settings.way)
-            if seen.value is not None and seen.value >= least - 1e-6:
+            if seen.value is None or seen.value < least - 1e-6:
+                continue
+            if self._adds(call, seen.value, given.threshold_w):
                 with_part[name] = seen
-        assert any(seen.reported for seen in with_part.values()), ("begun by no open valve", label)
-        if len(with_part) == 1:
-            ((name, seen),) = with_part.items()
-            call = given.zones[name]
-            assert call.settings.may_call is not False, ("begun by one that may not alone", label)
-            assert seen.value is not None
-            assert seen.value >= self._own(call) - 1e-6, ("begun under its own limit", label)
+        ways = [
+            {n: s for n, s in with_part.items() if given.zones[n].settings.way is way}
+            for way in Way
+        ]
+        assert any(
+            any(seen.reported for seen in group.values())
+            and (len(group) > 1 or all(self._by_itself(n, s, given) for n, s in group.items()))
+            for group in ways
+        ), ("begun by no way with an open valve and enough in it", label)
+
+    def _by_itself(self, name: Any, seen: Seen, given: HouseInput) -> bool:
+        call = given.zones[name]
+        assert seen.value is not None
+        own = self._own(call, given.threshold_w)
+        return call.settings.may_call is not False and seen.value >= own - 1e-6
 
 
 # -- small helpers ---------------------------------------------------------------------------------
 
 
-def asking(way: Way, share: Any, **changes: Any) -> Zone:
+def parts(decision: Decision, given: HouseInput, way: Way) -> float:
+    """What the parts of the zones of ``way`` add up to."""
+    return math.fsum(
+        share.part
+        for name, share in decision.zones.items()
+        if given.zones[name].settings.way is way
+    )
+
+
+def sized(way: Way, size: float) -> dict[str, Any]:
+    """A zone ``size`` times a middle one: by temperature its weight, by per cent its watts."""
+    return {"weight": size} if way is A else {"power_w": MIDDLE_W * size}
+
+
+def asking(way: Way, share: Any, size: float = 1.0, **changes: Any) -> Zone:
     """A zone that fills ``share`` of its own limit in its way, its valve open unless said
     otherwise. What its way does not read says the opposite: a zone by temperature asks for 2 %,
     one by per cent is 1 K too warm."""
-    limit = LIMIT[way] / _at(changes.get("weight") or 1.0, 0.0)
+    limit = LIMIT[way] / size
     if way is A:
         own = {"temperature": lambda now: SETPOINT - _at(share, now) * limit, "demand": 0.02}
     else:
         own = {"temperature": SETPOINT + 1.0, "demand": lambda now: _at(share, now) * limit}
-    return Zone(**{"target": SETPOINT, "way": way, **own, **changes})
+    return Zone(**{"target": SETPOINT, "way": way, **own, **sized(way, size), **changes})
 
 
 def cold(way: Way, **changes: Any) -> Zone:
@@ -441,24 +494,36 @@ def at(steps: Sequence[Step], now: float) -> Step:
 
 
 @pytest.mark.parametrize(
-    ("way", "small", "enough", "home", "weight"),
+    ("way", "small", "enough", "threshold_w", "own"),
     [
-        (A, 0.19, 0.2, HOUSE, 1.0),
-        (B, 0.14, 0.15, HOUSE, 1.0),
-        (B, 0.99, 1.0, replace(HOUSE, limit_pct=0.6), 0.5),
+        (A, 0.19, 0.2, THRESHOLD_W, None),
+        (B, 0.14, 0.15, THRESHOLD_W, None),
+        (B, 0.34, 0.35, 350.0, None),
+        (B, 0.99, 1.0, 1000.0, None),
+        (B, 0.29, 0.3, 350.0, 300.0),
+        (B, 0.29, 0.3, 1200.0, 300.0),
+        (B, 0.29, 0.3, None, 300.0),
     ],
-    ids=["0.19 K", "14 %", "99 % where 120 would be its limit"],
+    ids=[
+        "0.19 K",
+        "14 % of 1000 W, 150 W needed",
+        "34 %, 350 W needed",
+        "99 %, 1000 W needed",
+        "290 W, 300 W written in",
+        "290 W, 300 W written in, 1200 W needed",
+        "290 W, 300 W written in, no threshold",
+    ],
 )
 def test_a_small_need_never_starts(
-    way: Way, small: float, enough: float, home: HouseParams, weight: float
+    way: Way, small: float, enough: float, threshold_w: float | None, own: float | None
 ) -> None:
     def zone(value: float) -> Zone:
         if way is A:
-            return Zone(SETPOINT - value, SETPOINT, 1.0, weight=weight)
-        return Zone(SETPOINT - 5.0, SETPOINT, value, way=B, weight=weight)
+            return Zone(SETPOINT - value, SETPOINT, 1.0)
+        return Zone(SETPOINT - 5.0, SETPOINT, value, way=B, own=own)
 
-    assert call(run([zone(small)], DAY, step_s=60.0, house_params=home)) == []
-    steps = run([zone(enough)], HOUR, house_params=home)
+    assert call(run([zone(small)], DAY, step_s=60.0, threshold_w=threshold_w)) == []
+    steps = run([zone(enough)], HOUR, threshold_w=threshold_w)
     assert (heat(steps), boiler(steps)) == ([(0.0, None)], [(180.0, None)])
 
 
@@ -511,7 +576,7 @@ def test_a_valve_held_open_by_a_hand_does_not_count() -> None:
     [
         (lambda: [asking(A, 0.5), asking(A, 0.5)], True),
         (lambda: [asking(B, 0.5), asking(B, 0.5)], True),
-        (lambda: [asking(A, 0.5), asking(B, 0.5)], True),
+        (lambda: [asking(A, 0.5), asking(B, 0.5)], False),
         (lambda: [asking(A, 0.5), asking(B, 0.074 / 0.15)], False),
         (lambda: [Zone(20.95, 21.0, 0.5, power_w=2000.0), *powers(20.9, 22.0)], True),
         (lambda: [Zone(22.0, 21.0, 0.5, power_w=2000.0), *powers(20.9, 20.8)], True),
@@ -521,7 +586,7 @@ def test_a_valve_held_open_by_a_hand_does_not_count() -> None:
     ids=[
         "0.1 K twice",
         "7.5 % twice",
-        "0.1 K and 7.5 %",
+        "0.1 K and 7.5 %: not added",
         "0.1 K and 7.4 %",
         "2000 W 0.05 K, 1000 W 0.1 K",
         "1000 W 0.1 K, 500 W 0.2 K",
@@ -541,7 +606,7 @@ def powers(middle: float, small: float) -> list[Zone]:
     ]
 
 
-def test_a_written_limit_is_the_zones_own_measure() -> None:
+def test_by_temperature_a_written_limit_is_the_zones_own_measure() -> None:
     def short(value: float) -> Zone:
         return Zone(SETPOINT - value, SETPOINT, 0.5, own=0.5)
 
@@ -549,17 +614,47 @@ def test_a_written_limit_is_the_zones_own_measure() -> None:
     assert heat(run([short(0.5)], HOUR)) == [(0.0, None)]
     assert call(run([short(0.3), asking(A, 0.35)], HOUR)) == []
     assert heat(run([short(0.3), asking(A, 0.4)], HOUR)) == [(0.0, None)]
-    for own in (None, 0.12):
-        first, second = (Zone(SETPOINT, SETPOINT, demand, way=B) for demand in (0.11, 0.07))
-        assert heat(run([replace(first, own=own), second], HOUR)) == [(0.0, None)]
+
+
+@pytest.mark.parametrize(
+    ("own", "first", "second", "starts"),
+    [
+        (None, 0.11, 0.07, True),  # 180 W of 150
+        (120.0, 0.11, 0.07, True),  # under its own watts nothing is held back
+        (120.0, 0.11, 0.0, False),
+        (120.0, 0.12, 0.0, True),  # its own watts
+        (120.0, 0.11, 0.069, False),  # the other is under the least request
+        (140.0, 0.075, 0.074, False),  # 149 W
+        (140.0, 0.08, 0.07, True),
+    ],
+)
+def test_by_power_a_zone_under_its_own_watts_adds_them_all(
+    own: float | None, first: float, second: float, starts: bool
+) -> None:
+    zones = [
+        Zone(SETPOINT, SETPOINT, first, way=B, own=own),
+        Zone(SETPOINT, SETPOINT, second, way=B),
+    ]
+    assert heat(run(zones, HOUR)) == ([(0.0, None)] if starts else [])
+
+
+@pytest.mark.parametrize(
+    ("short", "request_", "starts"),
+    [(0.12, 0.09, False), (0.19, 0.14, False), (0.2, 0.09, True), (0.12, 0.15, True)],
+    ids=["0.6 and 0.6", "both just under", "temperature alone", "power alone"],
+)
+def test_the_two_sums_are_never_added(short: float, request_: float, starts: bool) -> None:
+    zones = [Zone(SETPOINT - short, SETPOINT, 0.5), Zone(SETPOINT, SETPOINT, request_, way=B)]
+    steps = run(zones, 2 * HOUR)
+    assert (heat(steps), call(steps)) == (([(0.0, None)], [(0.0, None)]) if starts else ([], []))
 
 
 @both_ways
 def test_not_alone(way: Way) -> None:
     far = {"may_call": False}
     assert call(run([cold(way, **far)], DAY, step_s=60.0)) == []
-    assert call(run([cold(way, **far), asking(way, 0.4, weight=0.5)], HOUR)) == []
-    steps = run([cold(way, **far), asking(way, 0.5, weight=0.5)], HOUR)
+    assert call(run([cold(way, **far), asking(way, 0.4, size=0.5)], HOUR)) == []
+    steps = run([cold(way, **far), asking(way, 0.5, size=0.5)], HOUR)
     assert (heat(steps), boiler(steps)) == ([(0.0, None)], [(180.0, None)])
 
 
@@ -587,7 +682,7 @@ def test_a_call_goes_on_to_the_end(way: Way) -> None:
     over = 3000.0 if way is A else 3010.0
     steps = run([asking(way, falling(way, 3000.0))], 2 * HOUR)
     assert (heat(steps), call(steps)) == ([(0.0, over)], [(0.0, over)])
-    assert at(steps, 2000.0).decision.fill < 1.0
+    assert parts(at(steps, 2000.0).decision, at(steps, 2000.0).given, way) < 1.0
     each = run([asking(way, falling(way, 3000.0)), asking(way, falling(way, 6000.0))], 2 * HOUR)
     assert at(each, over - 10.0).decision.zones[0].member == "caller"
     assert at(each, over).decision.zones[0].member is None
@@ -661,7 +756,7 @@ def test_a_zone_its_regulator_shut_is_done(way: Way) -> None:
 @both_ways
 def test_a_floor_in_its_pause_starts_nothing(way: Way) -> None:
     """Beside a small open room that may not call alone: nothing until the floor's ON phase."""
-    small = cold(way, may_call=False, weight=0.5)
+    small = cold(way, may_call=False, size=0.5)
     steps = run([floor(way, start=1500.0), small], HOUR)
     assert heat(steps)[0][0] == 1500.0
     assert boiler(steps)[0][0] == 1680.0
@@ -682,7 +777,7 @@ def test_a_call_through_a_relays_pause(way: Way) -> None:
     assert boiler(steps) == [(180.0, 360.0), (1980.0, stops)]
     assert call(steps) == [(0.0, None)]
     assert at(steps, 1200.0).decision.reason is HouseReason.RESTING
-    assert at(steps, 1896.0).decision.fill < 1.0
+    assert parts(at(steps, 1896.0).decision, at(steps, 1896.0).given, way) < 1.0
 
 
 @both_ways
@@ -802,7 +897,7 @@ def test_no_burn_is_carried_for_a_room_that_may_not_call_alone(way: Way, alone: 
     open valve: the boiler burns in its ON phases only, less the delay, until minute 240."""
     demand = 0.2 if way is A else 0.35
     kitchen = asking(way, before(900.0, 1.0, -1.0 if way is A else 0.0))
-    small = floor(way, demand, may_call=alone, weight=0.5)
+    small = floor(way, demand, may_call=alone, **sized(way, 0.5))
     steps = run([kitchen, small, warm()], 240.0)
     burned = sum(10.0 for step in steps if 900.0 <= step.now < 14400.0 and step.boiler)
     in_phases = 7 * (demand * 1800.0 - DELAY_S)
@@ -891,9 +986,17 @@ def test_a_boiler_that_runs_with_no_heat_standing(way: Way, off_taken: bool) -> 
 # -- how long it must last -------------------------------------------------------------------------
 
 TEN = replace(HOUSE, lasts_s=600.0)
+waiting = pytest.mark.parametrize("way", [A], ids=["temperature"])
 
 
-@both_ways
+def test_by_power_nothing_waits() -> None:
+    late = asking(B, 1.0, opening=before(300.0, False, True))
+    assert heat(run([late], 20.0, house_params=TEN)) == [(300.0, None)]
+    zones = [asking(A, 1.0), floor(B, start=300.0)]
+    assert heat(run(zones, 20.0, house_params=TEN))[0][0] == 300.0
+
+
+@waiting
 def test_how_long_it_must_last(way: Way) -> None:
     def begins(*zones: Zone, minutes: float = HOUR, step_s: float = 1.0) -> float | None:
         steps = run(zones, minutes, step_s=step_s, house_params=TEN)
@@ -910,7 +1013,7 @@ def test_how_long_it_must_last(way: Way) -> None:
     assert begins(shut, other, minutes=20.0) == 1080.0
 
 
-@both_ways
+@waiting
 def test_how_long_it_must_last_with_a_relay_of_ten_minutes(way: Way) -> None:
     """At 32 % it is on for 192 s: due after 10 min, it starts in the ON phase that begins then, and
     12 s are left after the delay. Its request at 0 for 2 min in the pause begins the time anew."""
@@ -994,13 +1097,30 @@ def test_changes_in_a_call(way: Way) -> None:
     assert ends(changed("way", way, other)) == 600.0
     assert ends(changed("way", way, None)) == 600.0
     assert ends(changed("own", None, 1.0)) is None
-    assert ends(changed("weight", 1.0, 0.5)) is None
+    ((size, middle),), ((_, half),) = (sized(way, by).items() for by in (1.0, 0.5))
+    assert ends(changed(size, middle, half)) is None
     assert ends(changed("may_call", True, False)) is None  # cold: "while it is still cold"
     barred = changed("may_call", True, False)
     barred.keep = Keep.NEVER
     assert ends(barred) == 600.0
     assert ends(changed("counted", True, False), asking(way, 0.5)) is None
     assert ends(changed("counted", True, False), asking(way, 0.5, opening=False)) == 600.0
+
+
+def test_vts_power_threshold_changed_in_a_call() -> None:
+    """Higher, off or not readable: the burn goes on to the zone's end, and only the next start
+    asks for more. Before the boiler has run it is taken back."""
+
+    def room(ends_at: float) -> Zone:
+        return Zone(SETPOINT, SETPOINT, between(ends_at, ends_at + 600.0, 0.04, 0.35), way=B)
+
+    for then in (351.0, 0.0, None):
+        steps = run([room(1200.0)], HOUR, threshold_w=before(600.0, 350.0, then))
+        assert (heat(steps), boiler(steps)) == ([(0.0, 1200.0)], [(180.0, 1200.0)])
+        steps = run([room(1200.0)], HOUR, threshold_w=before(90.0, 350.0, then))
+        assert (heat(steps), boiler(steps)) == ([(0.0, 90.0)], [])
+    steps = run([room(1200.0)], HOUR, threshold_w=before(600.0, None, 350.0))
+    assert heat(steps) == [(600.0, 1200.0), (1800.0, None)]
 
 
 @both_ways
@@ -1036,6 +1156,33 @@ def test_no_percentage() -> None:
     steps = run([head(B)], DAY, step_s=60.0)
     assert call(steps) == []
     assert steps[-1].decision.zones[0].role is Role.NO_PERCENT
+
+
+@pytest.mark.parametrize(
+    ("power_w", "threshold_w"),
+    [(None, 350.0), (1.0, 350.0), (1000.0, None), (1000.0, 0.0)],
+    ids=["no power", "the 1 W of VT's form", "no threshold", "threshold off"],
+)
+def test_no_power_or_no_threshold(power_w: float | None, threshold_w: float | None) -> None:
+    """A zone by power asks for everything all day: it starts nothing, alone or with its like.
+    Where a room calls, it is heated with it, and on to its own end. Watts written in start it only
+    where it has a power."""
+
+    def far(**changes: Any) -> Zone:
+        return Zone(SETPOINT - 5.0, SETPOINT, 1.0, way=B, power_w=power_w, **changes)
+
+    steps = run([far(), far(may_call=False), far()], DAY, step_s=60.0, threshold_w=threshold_w)
+    assert call(steps) == []
+    assert {share.role for step in steps for share in step.decision.zones.values()} == {
+        Role.NO_POWER
+    }
+    bath = far()
+    bath.demand = before(3000.0, 1.0, 0.0)
+    room = asking(A, between(600.0, 1200.0, 1.0, -1.0))
+    steps = run([bath, room], 2 * HOUR, threshold_w=threshold_w)
+    assert (heat(steps), call(steps)) == ([(600.0, 3000.0)], [(600.0, 3000.0)])
+    written = run([far(own=300.0)], HOUR, threshold_w=threshold_w)
+    assert heat(written) == ([(0.0, None)] if power_w == 1000.0 else [])
 
 
 def test_no_way_chosen() -> None:
@@ -1115,7 +1262,7 @@ def random_zone(rng: random.Random) -> Zone:
         name: (lambda now, values=values: values[round(now / STEP_S)])
         for name, values in lines.items()
     }
-    return Zone(
+    zone = Zone(
         **given,
         relay=kind in ("relay", "brief relay"),
         cycle_s=cycle,
@@ -1127,6 +1274,9 @@ def random_zone(rng: random.Random) -> Zone:
         own=rng.choice([None, None, None, 0.1, 0.5]),
         power_w=rng.choice([None, 500.0, 1000.0, 2000.0]),
     )
+    if zone.way is B and zone.own is not None:
+        zone.own *= 1000.0  # watts
+    return zone
 
 
 def on_the_way(last: Step, step: Step) -> str | None:
@@ -1150,7 +1300,7 @@ def on_the_way(last: Step, step: Step) -> str | None:
 
 def test_random_homes_keep_the_marks_and_the_properties() -> None:
     """200 homes for 80 min each, every step watched by ``Marks``. Beside them: another zone never
-    lowers the fill, a start is a call at once, the same input gives the same answer, and nothing
+    lowers a way's sum, a start is a call at once, the same input gives the same answer, and nothing
     given is changed. ``met`` counts what the homes went through, so that no mark is kept for want
     of a case."""
     rng = random.Random(28)
@@ -1163,6 +1313,7 @@ def test_random_homes_keep_the_marks_and_the_properties() -> None:
         "taken over by another valve": 0,
         "stopped by a relay's pause": 0,
         "burning through a relay's pause": 0,
+        "no power": 0,
     }
     for home in range(200):
         zones = [random_zone(rng) for _ in range(rng.choice([1, 1, 2, 2, 3, 3, 4, 7]))]
@@ -1170,9 +1321,10 @@ def test_random_homes_keep_the_marks_and_the_properties() -> None:
         params = replace(
             HOUSE,
             limit_k=rng.choice([0.0, 0.1, 0.2]),
-            limit_pct=rng.choice([0.07, 0.15, 0.3]),
             lasts_s=rng.choice([0.0, 0.0, 0.0, 300.0]),
         )
+        thresholds = [rng.choice([70.0, 150.0, 150.0, 300.0, 350.0, 0.0, None]) for _ in range(2)]
+        changed_at = rng.choice([0.0, 0.0, rng.uniform(0.0, STEPS * STEP_S)])
         steps = run(
             zones,
             STEPS * STEP_S / 60.0,
@@ -1181,6 +1333,7 @@ def test_random_homes_keep_the_marks_and_the_properties() -> None:
             house_params=params,
             delay_s=delay,
             asked=rng.random() < 0.5,
+            threshold_w=before(changed_at, *thresholds),
         )
         met["calls"] += len(call(steps))
         met["burns"] += len(boiler(steps))
@@ -1196,8 +1349,18 @@ def test_random_homes_keep_the_marks_and_the_properties() -> None:
                 met["burning through a relay's pause"] += any(valve.resting for valve in valves)
             met["heat"] += step.heating
             met["carried on"] += step.heating and step.decision.reason is HouseReason.LASTING
-            opens = any(s.part and step.given.zones[n].result.open_now for n, s in shares.items())
-            if params.lasts_s == 0.0 and step.decision.fill >= 1.0 and opens:
+            met["no power"] += any(share.role is Role.NO_POWER for share in shares.values())
+            sums = [parts(step.decision, step.given, way) for way in Way]
+            opens = any(
+                any(
+                    s.part and step.given.zones[n].result.open_now
+                    for n, s in shares.items()
+                    if step.given.zones[n].settings.way is way
+                )
+                and total >= 1.0
+                for way, total in zip(Way, sums, strict=True)
+            )
+            if params.lasts_s == 0.0 and opens:
                 assert step.decision.state.on or step.before.on, (home, step)
         for step in rng.sample(steps, 6):
             given = copy.deepcopy((step.before, step.given))
@@ -1206,7 +1369,9 @@ def test_random_homes_keep_the_marks_and_the_properties() -> None:
             for name in step.given.zones:
                 fewer = {n: c for n, c in step.given.zones.items() if n != name}
                 without = decide(step.before, replace(step.given, zones=fewer), params, step.now)
-                assert without.fill <= step.decision.fill + 1e-9, (home, step, name)
+                for total in ("shortage_fill", "asked_w"):
+                    less = getattr(without, total) or 0.0
+                    assert less <= (getattr(step.decision, total) or 0.0) + 1e-9, (home, step, name)
     assert min(met.values()) >= 20, met
 
 
@@ -1222,20 +1387,21 @@ WRONG: list[Any] = [None, float("nan"), float("inf"), -1.0, 5.0, "1", "yes", 1, 
         ("keep", A, {"may_call": False}),
         ("weight", A, {}),
         ("percent", B, {}),
+        ("power_w", B, {}),
     ],
 )
 def test_a_wrong_field_of_a_zone_gives_no_heat_of_its_own(
     name: str, way: Way, settings: dict[str, Any]
 ) -> None:
-    """Two zones just short of the measure, a wrong value in a field that one of them reads: no
-    heat, no crash; where that zone is cold the home stays under the marks. A little more, and the
-    same home starts."""
+    """Two zones of one way just short of its start, a wrong value in a field that one of them
+    reads: no heat, no crash; where that zone is cold the home stays under the marks. A little
+    more, and the same home starts."""
 
     def home(share: float, **wrong: Any) -> list[Zone]:
         zone = asking(way, share, **settings)
         for field_name, value in wrong.items():
             setattr(zone, field_name, value)
-        return [zone, asking(B, 0.5)]
+        return [zone, asking(way, 0.5)]
 
     for value in WRONG:
         assert call(run(home(0.45, **{name: value}), 10.0)) == [], value

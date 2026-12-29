@@ -11,6 +11,7 @@ import type { Hass } from "@vtherm/dashboard-sdk";
 import { createFakeHass, type FakeHass } from "@vtherm/dashboard-sdk/testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CHART_TAG, HistoryChart } from "../src/chart";
+import { translations } from "../src/texts";
 import enTexts from "../translations/en.json";
 import plTexts from "../translations/pl.json";
 import { answerOf, zoneOf, type Answer, type SampleName } from "./samples";
@@ -618,7 +619,7 @@ describe("the look of a card box", () => {
 // ------------------------------------------------------------------------------------------ what each card asks and draws
 
 describe("the boiler card", () => {
-  it("asks the plugin's command once, nothing else, and draws the head, the gauge and the zones that count", async () => {
+  it("asks the plugin's command once, nothing else, and draws the head, the gauges and the zones that count", async () => {
     const { hass, asked } = plugin();
     const element = await show(BOILER, {}, hass);
     expect(asked.dashboard).toBe(1);
@@ -627,9 +628,9 @@ describe("the boiler card", () => {
     const text = drawn(element);
     expect(text).toContain(say("en", "cards.boiler.title"));
     expect(text).toContain("Heat needed");
-    expect(text).toContain("The open zones together need enough heat to start the boiler");
-    expect(text).toContain("Zones that count: 3 of 5: Living room, Bedroom, Hallway");
-    expect(element.shadowRoot?.querySelector("svg.gauge")).not.toBeNull();
+    expect(text).toContain(translations.resolve("en", "entity.binary_sensor.heat_call.state_attributes.reason.state.together"));
+    expect(text).toContain("Zones that count: 3 of 5: Bedroom (240 W), Living room (1.2 °C missing), Hallway (0.4 °C missing)");
+    expect(element.shadowRoot?.querySelectorAll("svg.gauge")).toHaveLength(2);
     expect(chartOf(element)).toBeNull();
     expect(text).not.toMatch(RAW);
   });
@@ -642,7 +643,7 @@ describe("the boiler card", () => {
     expect(text).not.toContain("Heat needed");
   });
 
-  it("with the sum of votes not known there is no gauge, and the head says why", async () => {
+  it("where it is not known what the zones ask for there is no gauge, and the head says why", async () => {
     const { hass } = plugin({ dashboard: whole("defer-active-full-zone") });
     const element = await show(BOILER, {}, hass);
     expect(element.shadowRoot?.querySelector("svg.gauge")).toBeNull();
@@ -805,7 +806,7 @@ describe("the zones card", () => {
     const { shownOf } = await import("./samples");
     for (const row of zoneRowsOf(shownOf("heat-together"), translator("en"), "en")) {
       expect(text).toContain(row.title);
-      expect(text).toContain(row.reason);
+      for (const said of [row.asks, ...row.under]) expect(text).toContain(said.replace(/\s+/g, " "));
       expect(text).toContain(row.temperature.replace(/\s+/g, " "));
     }
   });

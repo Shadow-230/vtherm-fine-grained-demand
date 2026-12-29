@@ -6,9 +6,7 @@ Assistant installation, a difference converted without an offset (1 K is 1.8 °F
 module is the one place that reads the unit from Home Assistant and writes numbers for people:
 
 - ``degrees_of(hass)``: the ``Degrees`` value the forms (``options.py``, which stays pure) take;
-- ``number_text(value, unit, language)``: a number with its unit, the decimal mark of the language;
-- ``example(degrees, language, house)``: the numbers of the examples on the page "Home", in the
-  user's unit.
+- ``number_text(value, unit, language)``: a number with its unit, the decimal mark of the language.
 """
 
 from __future__ import annotations
@@ -18,16 +16,13 @@ from typing import TYPE_CHECKING, Final
 
 from homeassistant.const import UnitOfTemperature
 
-from .core.params import HouseParams, Way, least_value
 from .options import CELSIUS, FAHRENHEIT, Degrees
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
-__all__ = ["CELSIUS", "FAHRENHEIT", "Degrees", "degrees_of", "example", "number_text"]
+__all__ = ["CELSIUS", "FAHRENHEIT", "Degrees", "degrees_of", "number_text"]
 
-_EXAMPLE_SETPOINT: Final = {CELSIUS.symbol: 21.0, FAHRENHEIT.symbol: 70.0}
-"""The setpoint of the example in each unit: a plain room temperature."""
 _COMMA_LANGUAGES: Final = ("pl",)
 """The languages of the plugin's texts that write a decimal comma."""
 
@@ -69,28 +64,3 @@ def number_text(value: float, unit: str, language: str) -> str:
     if _comma(language):
         text = text.replace(".", ",")
     return f"{text} {unit}".strip()
-
-
-def example(degrees: Degrees, language: str, house: HouseParams | None = None) -> dict[str, str]:
-    """The numbers of the examples, each with its unit. From the plugin's defaults: the ``gap``
-    below the setpoint (the limit by temperature), ``half`` of it, the ``setpoint``, the
-    temperature ``from`` which the gap counts, the distance held ``apart`` and the request a zone
-    by per cent is asked for (``ask``). From ``house``, the options on the page (else the
-    defaults): the ``least`` shortage that counts. Always the seven keys."""
-    defaults = HouseParams()
-
-    def shown(kelvin: float) -> str:
-        return number_text(round(kelvin * degrees.per_k, 2), degrees.symbol, language)
-
-    gap = round(defaults.limit_k * degrees.per_k, 2)
-    setpoint = _EXAMPLE_SETPOINT.get(degrees.symbol, 21.0 * degrees.per_k)
-    start = round(setpoint - gap, 2)
-    return {
-        "gap": number_text(gap, degrees.symbol, language),
-        "setpoint": number_text(setpoint, degrees.symbol, language),
-        "from": number_text(start, degrees.symbol, language),
-        "half": shown(defaults.limit_k / 2.0),
-        "least": shown(least_value(house or defaults, Way.TEMPERATURE)),
-        "apart": shown(defaults.apart_k),
-        "ask": number_text(round(defaults.limit_pct * 100.0, 1), "%", language),
-    }

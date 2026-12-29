@@ -68,7 +68,7 @@ from .core.heat import HeatState
 from .core.heat import asked as after_question
 from .core.house import Decision, HouseInput, HouseState, Outcome, ZoneCall, decide
 from .core.never import NeverCall, NeverState, never_reasons, observe_never
-from .core.params import ZoneParams, ZoneSettings, weights
+from .core.params import ZoneParams, ZoneSettings, usable_power, weights
 from .core.reading import Problem, ZoneRaw, ZoneReading, read
 from .core.rogue import RogueState, cumulative, is_rogue, observe
 from .core.zone import Block, ZoneResult, ZoneState, step_zone
@@ -78,10 +78,12 @@ from .vt_boundary import (
     DeciderRegistration,
     DeciderStatus,
     Request,
+    ToldThreshold,
     VtAsk,
     VtBoiler,
     VtCentral,
     read_central,
+    told_threshold,
 )
 from .zones import (
     NOTIFY_KEY,
@@ -169,6 +171,9 @@ class Snapshot:
     """The answer beside VT's own rule, as of this evaluation."""
     boiler_on: bool | None = None
     """Whether the boiler runs, as the house was judged with; None: not known."""
+    threshold_w: float | None = None
+    """VT's power threshold in watts, as the house was judged with: the last one read. 0: off;
+    None: never read."""
 
 
 class ControlState(StrEnum):
@@ -469,6 +474,10 @@ class ZbdRuntime:
         self._house = HouseState()
         self._valve_s: float | None = None
         """VT's activation delay as last read: how long a valve takes to open."""
+        self._threshold: ToldThreshold | None = None
+        """VT's power threshold as last told."""
+        self._total_w = 0.0
+        """The power of all counted zones, as last read."""
         self._boiler = HeatState()
         """VT's last command to the boiler, from its questions."""
         self._start_seen: float | None = None
@@ -495,6 +504,10 @@ class ZbdRuntime:
     def snapshot(self) -> Snapshot | None:
         """The last successful evaluation."""
         return self._snapshot
+
+    def threshold_of(self, central: VtCentral) -> ToldThreshold | None:
+        """VT's power threshold in ``central`` as an evaluation now would take it."""
+        return told_threshold(central, self._threshold, self._total_w)
 
     @property
     def settings(self) -> Settings:
@@ -925,6 +938,10 @@ class ZbdRuntime:
         read_s = valve_time(central.boiler)
         valve_s = read_s if read_s is not None else self._valve_s
         params = ZoneParams() if valve_s is None else ZoneParams(opening_s=valve_s)
+        powers = [usable_power(zone.power_w) for zone in every if zone.counted]
+        total_w = sum(power for power in powers if power is not None)
+        threshold = told_threshold(central, self._threshold, total_w)
+        threshold_w = threshold.watts if threshold is not None else None
         weight_of = weights({zone.unique_id: zone.power_w for zone in every if zone.counted})
         boiler_on = self._boiler_on()
 
@@ -951,7 +968,9 @@ class ZbdRuntime:
             reading = read(read_zone(hass, link, now))
             result = step_zone(before, reading.given, params, clock)
             chosen = settings.zone_of(uid)
-            calls[uid] = ZoneCall(result, chosen, weight_of[uid], zone.has_percent is not False)
+            calls[uid] = ZoneCall(
+                result, chosen, weight_of[uid], zone.has_percent is not False, zone.power_w
+            )
             checked = self._rogue.get(uid, RogueState())
             if chosen.may_call:
                 rogue[uid] = observe(checked, result, t, settings.checks)
@@ -980,7 +999,7 @@ class ZbdRuntime:
                     has_percent=zone.has_percent,
                 )
             )
-        house = HouseInput(calls, boiler_on, self._off_taken())
+        house = HouseInput(calls, boiler_on, self._off_taken(), threshold_w)
         decision = decide(self._house, house, settings.house, clock)
         blind = _is_blind(registered, views)
         answered = self._answered
@@ -999,6 +1018,7 @@ class ZbdRuntime:
             registration=self._registration.state,
             compare=compare,
             boiler_on=boiler_on,
+            threshold_w=threshold_w,
         )
         tracked = frozenset(view.entity_id for view in views if view.entity_id is not None)
         totals = _totals_data(rogue, never, compare)
@@ -1008,7 +1028,7 @@ class ZbdRuntime:
         # The commit: nothing below can fail.
         self._zones, self._rogue, self._never = states, rogue, never
         self._house = replace(decision.state, heating=answer is Outcome.HEAT)
-        self._valve_s = valve_s
+        self._valve_s, self._threshold, self._total_w = valve_s, threshold, total_w
         self._answered, self._blind = answered, blind
         self._compare = compare
         self._snapshot = snapshot

@@ -11,12 +11,13 @@
 //   central boiler is there; the plugin's lines on the call only while Versatile Thermostat follows
 //   its answer (`control` `active`). Where the plugin's answer is not used (another plugin decides,
 //   Versatile Thermostat's central boiler is not set up), neither is named.
-// - A value that is not known is "—", never a guess; a raw key or an unfilled `{placeholder}` is
-//   never shown.
+// - What a zone asks for is said in its own way: watts of its power, or how far it is below its setpoint.
+// - A value that is not known is "—" or says so, never a guess and never 0; a raw key or an unfilled
+//   `{placeholder}` is never shown.
 import type { TranslationParams } from "@vtherm/dashboard-sdk";
-import type { Shown, View, ZoneRow } from "./answer";
+import { zoneCounts, type Shown, type View, type ZoneRow } from "./answer";
 import type { VtBoiler } from "./boiler";
-import { formatted, shareText, type Translate } from "./shared";
+import { formatted, wattsText, type Translate } from "./shared";
 
 export type { Shown } from "./answer";
 export type { Translate } from "./shared";
@@ -50,6 +51,7 @@ export interface HouseCard {
   vtCallers: string | null;
   /** `null`: the zones were not checked (no answer, or the last check failed). */
   zones: {
+    /** Each with what it asks for, by power first, in a way the most first: "Living room (1200 W)". */
     counted: string[];
     total: number;
     closed: string[];
@@ -60,6 +62,8 @@ export interface HouseCard {
     /** Zones for which nobody has chosen the way of calling. */
     noWay: string[];
     noPercent: string[];
+    /** Zones by power that cannot start the boiler: no power threshold, or no power of theirs. */
+    noPower: string[];
     /** Every zone that may not call the boiler alone, counted or not. */
     notAlone: string[];
     unreadable: string[];
@@ -68,9 +72,9 @@ export interface HouseCard {
 
 export interface ZoneCard {
   head: Line;
-  /** The zone's figure, its part, and what else is said of it, one sentence each. */
+  /** The zone's figure and what else is said of it, one sentence each. */
   why: string[];
-  /** From what it calls the boiler alone, and until when the running call goes on for it. */
+  /** From what the boiler starts for it; or, once it runs for the zone, until when. */
   limits: string[];
   /** A grey line, when the plugin does not decide about the boiler now. */
   note: string | null;
@@ -88,6 +92,7 @@ const ROLE_MARKS: Readonly<Record<string, readonly [string, Tone]>> = {
   opening_unknown: ["warning", "warning"],
   unsure: ["warning", "warning"],
   no_percent: ["warning", "warning"],
+  no_power: ["warning", "warning"],
 };
 
 /** The icon and tone of the head under each reason of a decision, "heat" and "no heat" apart. */
@@ -95,6 +100,7 @@ const HEAT_MARKS: readonly string[] = ["alone", "together", "lasting"];
 const IDLE_MARKS: Readonly<Record<string, readonly [string, Tone]>> = {
   nothing: ["pause", "idle"],
   below_limit: ["pause", "idle"],
+  not_alone: ["warning", "warning"],
   too_short: ["pause", "idle"],
   not_open: ["pause", "idle"],
   resting: ["pause", "idle"],
@@ -123,11 +129,6 @@ function number(value: number | null, language: string, most: number, least = 0)
   return value === null ? DASH : formatted(value, language, most, least);
 }
 
-/** A request's per cent, at most one decimal: a limit of 7.5 % never reads 7 %. */
-function percent(value: number | null, language: string): string {
-  return value === null ? DASH : `${formatted(value, language, 1)}%`;
-}
-
 /** A temperature difference with its unit; "—" where it is not known. */
 function degrees(value: number | null, unit: string, language: string, most: number, least = 0): string {
   return value === null ? DASH : `${formatted(value, language, most, least)}\u00a0${unit}`.trim();
@@ -135,7 +136,8 @@ function degrees(value: number | null, unit: string, language: string, most: num
 
 // -------------------------------------------------------------------------------------- codes
 
-function problemText(t: Translate, problem: string): string {
+/** A problem of a zone in the plugin's own words. */
+export function problemText(t: Translate, problem: string): string {
   return lookup(t, `${PROBLEM_KEY}${problem}`) ?? t("dashboard.problem_unknown");
 }
 
@@ -156,41 +158,77 @@ function withoutView(shown: Exclude<Shown, { kind: "view" }>, t: Translate): Lin
 
 // ---------------------------------------------------------------------------- the house widget
 
-/** The house's lists: what counts goes by part and call, the rest by role. */
+/** What a zone asks for or misses, in a few words: "1200 W of 2000 W", or by temperature "0.1 °C missing";
+ * `null` where that is not known. */
+export function askedText(zone: ZoneRow, view: View, t: Translate, language: string): string | null {
+  if (zone.way === "percent") {
+    if (zone.power_w === null) return t("dashboard.overview.zone.power_missing");
+    if (zone.asked_w === null) return null;
+    return t("dashboard.overview.zone.asked", {
+      asked: wattsText(zone.asked_w, language),
+      power: wattsText(zone.power_w, language),
+    });
+  }
+  if (zone.shortfall === null) return null;
+  const size = degrees(Math.abs(zone.shortfall), view.unit, language, 2);
+  if (zone.shortfall > 0) return t("dashboard.overview.zone.missing", { lack: size });
+  if (zone.shortfall < 0) return t("dashboard.overview.zone.above", { over: size });
+  return t("dashboard.overview.zone.at");
+}
+
+/** From what the zone starts the boiler by itself, as a figure with its unit; `null` where it does not, where
+ * it is not known, and by power where only the common threshold says so (the gauge names that one). */
+export function aloneLimit(zone: ZoneRow, view: View, language: string): string | null {
+  if (!zone.may_call) return null;
+  if (zone.way === "temperature") {
+    return zone.own_limit === null ? null : degrees(zone.own_limit, view.unit, language, 2);
+  }
+  if (zone.way !== "percent" || zone.own_limit_w === null) return null;
+  const threshold = view.house?.threshold_w ?? null;
+  return threshold !== null && zone.own_limit_w >= threshold ? null : wattsText(zone.own_limit_w, language);
+}
+
+/** What a zone that counts asks for, short: "1200 W", "0.1 °C missing"; `null` where that is not known. */
+function countedText(zone: ZoneRow, view: View, t: Translate, language: string): string | null {
+  if (zone.way !== "percent" || zone.power_w === null) return askedText(zone, view, t, language);
+  return zone.asked_w === null ? null : wattsText(zone.asked_w, language);
+}
+
+/** The zones that count, those by power first; in a way the one that asks for the most first. */
+function countedZones(zones: readonly ZoneRow[]): ZoneRow[] {
+  const size = (zone: ZoneRow): number => (zone.way === "percent" ? zone.asked_w : zone.fill) ?? 0;
+  const place = (zone: ZoneRow): number => (zone.way === "percent" ? 0 : 1);
+  return zones.filter(zoneCounts).sort((a, b) => place(a) - place(b) || size(b) - size(a));
+}
+
+/** The house's lists: what counts, the rest by role. */
 function listsOf(zones: readonly ZoneRow[]) {
-  const counts = (zone: ZoneRow): boolean => (zone.part ?? 0) > 0 || zone.member !== null;
-  const rest = zones.filter((zone) => !counts(zone));
+  const rest = zones.filter((zone) => !zoneCounts(zone));
   const by = (role: string): ZoneRow[] => rest.filter((zone) => zone.role === role);
   return {
-    counted: zones.filter(counts),
+    counted: countedZones(zones),
     closed: by("closed"),
     openingUnknown: by("opening_unknown"),
     heldOpen: by("held_open"),
     silent: by("unsure"),
     noWay: by("no_way"),
     noPercent: by("no_percent"),
+    noPower: by("no_power"),
     notAlone: zones.filter((zone) => !zone.may_call),
     unreadable: by("unreadable"),
   };
 }
 
-/** A zone's temperature in words: what it is, what it is set to and how much is missing. A zone that is
- * off has no setpoint to reach, and one with its window open is not judged by it. */
+/** A zone's temperature in words: what it is and what it is set to. A zone that is off has no setpoint to
+ * reach. */
 export function temperatureText(zone: ZoneRow, view: View, t: Translate, language: string): string {
   const parts: string[] = [];
   // A silent zone comes without a state and still has its figures.
   if (zone.role !== null && zone.role !== "unreadable" && view.reason !== "evaluation_failed") {
-    const degreesOf = (value: number, least: number): string => degrees(value, view.unit, language, 2, least);
-    if (zone.temperature !== null) parts.push(degreesOf(zone.temperature, 0));
+    const degreesOf = (value: number): string => degrees(value, view.unit, language, 2);
+    if (zone.temperature !== null) parts.push(degreesOf(zone.temperature));
     if (zone.setpoint !== null && zone.blocked !== "zone_off") {
-      parts.push(t("dashboard.overview.zone.setpoint", { setpoint: degreesOf(zone.setpoint, 0) }));
-    }
-    if (zone.shortfall !== null && zone.state !== "skipped") {
-      parts.push(
-        zone.shortfall > 0
-          ? t("dashboard.overview.zone.missing", { lack: degreesOf(zone.shortfall, 1) })
-          : t("dashboard.overview.zone.reached"),
-      );
+      parts.push(t("dashboard.overview.zone.setpoint", { setpoint: degreesOf(zone.setpoint) }).replaceAll(" ", "\u00a0"));
     }
   }
   return parts.length === 0 ? t("dashboard.overview.zone.unknown") : parts.join(", ");
@@ -208,7 +246,7 @@ function onlyNotAlone(zones: readonly ZoneRow[]): boolean {
 }
 
 /** `unreadable`: some zone has no say: it cannot be read, its thermometer is silent, no way of calling
- * is chosen for it, or it is set to per cent and gives none. */
+ * is chosen for it, or by power what it asks for is not known or starts nothing. */
 function headOf(view: View, unreadable: boolean, t: Translate): { head: Line; why: string } {
   const reason = view.reason;
   const failed = reason === "evaluation_failed";
@@ -238,9 +276,9 @@ function headOf(view: View, unreadable: boolean, t: Translate): { head: Line; wh
       return { head: say(icon, tone, t("dashboard.house.head.no_heat")), why };
     }
     if (reason === "no_zone_data" && view.zones.length === 0) why = t("dashboard.house.why.no_zone");
-    if ((reason === "below_limit" || reason === "too_short" || reason === "not_open") && onlyNotAlone(view.zones)) {
+    if ((reason === "below_limit" || reason === "not_alone" || reason === "too_short" || reason === "not_open") && onlyNotAlone(view.zones)) {
       [icon, tone] = ["warning", "warning"];
-      why = t("dashboard.house.why.not_alone");
+      why = t("dashboard.house.why.only_not_alone");
     }
     return { head: say(icon, tone, t("dashboard.house.head.not_called")), why };
   }
@@ -285,25 +323,32 @@ function boilerLines(vt: VtBoiler, t: Translate, language: string): Line[] {
   return lines;
 }
 
+/** A way of calling as the texts name it; the plugin's `percent` is "power" for a person. */
+function wayKey(zone: ZoneRow): "power" | "temperature" {
+  return zone.way === "percent" ? "power" : "temperature";
+}
+
+/** How far a zone of the call is from its end: watts, or degrees; `null` where that is not known. */
+function leftOf(zone: ZoneRow, view: View, language: string): string | null {
+  if (zone.way === "percent") return zone.to_end_w === null ? null : wattsText(zone.to_end_w, language);
+  return zone.way === null || zone.to_end === null ? null : degrees(zone.to_end, view.unit, language, 2);
+}
+
 /** What the running call still waits for from one of its zones. */
 function endLine(zone: ZoneRow, view: View, t: Translate, language: string): string {
   const name = { zone: zone.title };
   if (!zone.holds) return t("dashboard.house.end.along", name);
   if (!zone.may_call) return t("dashboard.house.end.others", name);
-  if (zone.way === null || zone.to_end === null) return t("dashboard.house.end.unknown", name);
-  if (zone.way === "percent") return t("dashboard.house.end.percent", { ...name, left: percent(zone.to_end, language) });
-  return t("dashboard.house.end.temperature", { ...name, left: degrees(zone.to_end, view.unit, language, 2) });
+  const left = leftOf(zone, view, language);
+  return left === null ? t("dashboard.house.end.unknown", name) : t(`dashboard.house.end.${wayKey(zone)}`, { ...name, left });
 }
 
 /** What the call goes by, for an answer that is used: once the boiler has run, what is left for each
- * zone of the call; before, how the boiler starts. */
-function ownLimits(view: View, counted: readonly ZoneRow[], t: Translate, language: string): string[] {
+ * zone of the call; before, that it has not started yet. How the boiler starts is said by the gauges. */
+function ownLimits(view: View, t: Translate, language: string): string[] {
   const members = view.zones.filter((zone) => zone.member !== null);
   if (view.house?.ran === true) return members.map((zone) => endLine(zone, view, t, language));
-  if (members.length > 0) return [t("dashboard.house.limits.taken_back")];
-  const lines = [t("dashboard.house.limits.sum")];
-  if (counted.some((zone) => !zone.may_call)) lines.push(t("dashboard.house.limits.capped"));
-  return lines;
+  return members.length > 0 ? [t("dashboard.house.limits.taken_back")] : [];
 }
 
 /** Versatile Thermostat's thresholds, named as deciding: a part whose threshold is 0 or not known is
@@ -359,13 +404,14 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
   const failed = view.reason === "evaluation_failed";
   const lists = failed ? null : listsOf(view.zones);
   const unreadable =
-    lists !== null && lists.unreadable.length + lists.silent.length + lists.noWay.length + lists.noPercent.length > 0;
+    lists !== null &&
+    [lists.unreadable, lists.silent, lists.noWay, lists.noPercent, lists.noPower].some((list) => list.length > 0);
   const { head, why } = headOf(view, unreadable, t);
   const used = view.control === "active" || view.control === "waiting";
   // The plugin's lines only while Versatile Thermostat follows its answer (`active`); where the
   // plugin hands the decision to Versatile Thermostat (`defer`) they are not what decides.
   const ours = view.house !== null && view.control === "active" && view.answer !== "defer";
-  const limits = ours && lists !== null ? ownLimits(view, lists.counted, t, language) : [];
+  const limits = ours && lists !== null ? ownLimits(view, t, language) : [];
   const vtDecides = view.control === "unsupported" || (view.answer === "defer" && used);
   return {
     repairs: view.issues.map((issue) => repairText(t, issue.key, issue.placeholders)),
@@ -380,7 +426,10 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
       lists === null
         ? null
         : {
-            counted: lists.counted.map((zone) => zone.title),
+            counted: lists.counted.map((zone) => {
+              const asked = countedText(zone, view, t, language);
+              return asked === null ? zone.title : `${zone.title} (${asked})`;
+            }),
             total: view.zones.length,
             closed: lists.closed.map((zone) => zone.title),
             openingUnknown: lists.openingUnknown.map((zone) => zone.title),
@@ -388,6 +437,7 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
             silent: lists.silent.map((zone) => zone.title),
             noWay: lists.noWay.map((zone) => zone.title),
             noPercent: lists.noPercent.map((zone) => zone.title),
+            noPower: lists.noPower.map((zone) => zone.title),
             notAlone: lists.notAlone.map((zone) => zone.title),
             unreadable: lists.unreadable.map((zone) => zone.title),
           },
@@ -396,41 +446,51 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
 
 // ---------------------------------------------------------------------------- the zone widget
 
-/** The zone's figure in the way it calls; without a way chosen, both. */
-function figureLines(zone: ZoneRow, view: View, t: Translate, language: string): string[] {
-  const unchosen = zone.way === null && zone.role === "no_way";
+/** What the zone asks for, as a sentence; without a way chosen, how far it is from its setpoint. */
+function askedLine(zone: ZoneRow, view: View, t: Translate, language: string): string | null {
+  if (zone.way === "percent") {
+    if (zone.power_w === null) return t("dashboard.zone.power_missing");
+    if (zone.asked_w === null) return null;
+    return t("dashboard.zone.asked", {
+      asked: wattsText(zone.asked_w, language),
+      power: wattsText(zone.power_w, language),
+    });
+  }
+  if (zone.shortfall === null) return null;
+  const size = degrees(Math.abs(zone.shortfall), view.unit, language, 2);
+  if (zone.shortfall > 0) return t("dashboard.zone.lack", { lack: size });
+  if (zone.shortfall < 0) return t("dashboard.zone.above", { over: size });
+  return t("dashboard.zone.at");
+}
+
+/** From what the boiler starts for the zone; or, once the running call goes on for it, until when. */
+function callLines(zone: ZoneRow, view: View, t: Translate, language: string): string[] {
+  if (zone.way === null) return [];
+  if (view.house?.ran === true && zone.holds) {
+    if (!zone.may_call) return [t("dashboard.zone.until_others")];
+    const left = leftOf(zone, view, language);
+    return left === null ? [] : [t(`dashboard.zone.until_${wayKey(zone)}`, { left })];
+  }
   const lines: string[] = [];
-  if ((zone.way === "temperature" || unchosen) && zone.shortfall !== null) {
-    const lack = zone.shortfall;
-    const size = degrees(Math.abs(lack), view.unit, language, 2);
-    if (lack > 0) lines.push(t("dashboard.zone.lack", { lack: size }));
-    else if (lack < 0) lines.push(t("dashboard.zone.above", { over: size }));
-    else lines.push(t("dashboard.zone.at"));
+  const limit = aloneLimit(zone, view, language);
+  // Where the plugin gives no answer of its own, the threshold may only be not known; a zone with a figure of
+  // its own starts the boiler without it.
+  if (zone.way === "percent" && view.house !== null && view.answer !== "defer") {
+    const threshold = view.house.threshold_w;
+    if (threshold !== null) lines.push(t("dashboard.zone.together", { power: wattsText(threshold, language) }));
+    else if (limit === null) lines.push(t("dashboard.zone.no_threshold"));
   }
-  if ((zone.way === "percent" || unchosen) && zone.demand !== null) {
-    lines.push(t("dashboard.zone.request", { demand: percent(zone.demand, language) }));
-  }
+  if (!zone.may_call) lines.push(t("dashboard.zone.not_alone"));
+  else if (limit !== null) lines.push(t(`dashboard.zone.alone_${wayKey(zone)}`, { limit }));
   return lines;
 }
 
-/** From what the zone calls the boiler alone, and until when the running call goes on for it. */
-function callLines(zone: ZoneRow, view: View, t: Translate, language: string): string[] {
-  const lines: string[] = [];
-  const ran = view.house?.ran === true;
-  const inOwnWay = (value: number): string =>
-    zone.way === "percent" ? percent(value, language) : degrees(value, view.unit, language, 2);
-  const suffix = zone.way === "percent" ? "pct" : "k";
-  if (!zone.may_call) lines.push(t("dashboard.zone.not_alone"));
-  else if (zone.way !== null && zone.own_limit !== null) {
-    lines.push(t(`dashboard.zone.alone_${suffix}`, { limit: inOwnWay(zone.own_limit) }));
-  }
-  if (ran && zone.holds) {
-    if (!zone.may_call) lines.push(t("dashboard.zone.until_others"));
-    else if (zone.way !== null && zone.to_end !== null) {
-      lines.push(t(`dashboard.zone.until_${suffix}`, { left: inOwnWay(zone.to_end) }));
-    }
-  }
-  return lines;
+/** The zone counts, but adds nothing now: it may not call alone and no other of its way counts. */
+function addsNothing(zone: ZoneRow, view: View): boolean {
+  if (zone.role !== "adds" || zone.member !== null) return false;
+  if (zone.way !== "percent") return (zone.fill ?? 0) <= 0;
+  const others = view.zones.some((one) => one !== zone && one.way === "percent" && zoneCounts(one));
+  return !zoneCounts(zone) || (!zone.may_call && !others);
 }
 
 export function zoneCard(shown: Shown, thermostatId: string, t: Translate, language: string): ZoneCard {
@@ -447,28 +507,24 @@ export function zoneCard(shown: Shown, thermostatId: string, t: Translate, langu
       : bare(say("unknown", "unknown", t("dashboard.zone.neither")));
   }
   const problem = zone.problem === null ? [] : [problemText(t, zone.problem)];
-  // By role: a zone that is silent or gives no per cent has no state and has its own sentence.
+  // By role: a zone that is silent or whose request is not known has no state and has its own sentence.
   if (zone.role === null || zone.role === "unreadable") {
-    return { head: say("unknown", "unknown", t("dashboard.zone.unknown")), why: problem, limits: [], note };
+    return { ...bare(say("unknown", "unknown", t("dashboard.zone.unknown"))), why: problem };
   }
   if (zone.state === "skipped") {
     const known = zone.blocked === "window_open" || zone.blocked === "cooling";
     const key = zone.blocked === "zone_off" ? "off" : known ? zone.blocked : "skipped";
-    return { head: say("pause", "idle", t(`dashboard.zone.${key}`)), why: problem, limits: [], note };
+    return { ...bare(say("pause", "idle", t(`dashboard.zone.${key}`))), why: problem };
   }
   // A role this page does not know: how the zone counts is not known, so it is never said to ask.
   const mark = Object.hasOwn(ROLE_MARKS, zone.role) ? ROLE_MARKS[zone.role] : undefined;
   const said = lookup(t, `${ROLE_KEY}${zone.role}`);
   if (mark === undefined || said === null) {
-    return { head: say("unknown", "unknown", t("dashboard.zone.role_unknown")), why: problem, limits: [], note };
+    return { ...bare(say("unknown", "unknown", t("dashboard.zone.role_unknown"))), why: problem };
   }
   // A zone that adds nothing now and is in no call is not shown as heating anything.
-  const idle = zone.role === "adds" && zone.part === 0 && zone.member === null;
-  const [icon, tone] = idle ? (["pause", "idle"] as const) : mark;
-  const why = figureLines(zone, view, t, language);
-  if (zone.role !== "no_way" && zone.part !== null && zone.part > 0) {
-    why.push(t("dashboard.zone.part", { part: shareText(zone.part, language) }));
-  }
-  why.push(...problem);
+  const [icon, tone] = addsNothing(zone, view) ? (["pause", "idle"] as const) : mark;
+  const asked = askedLine(zone, view, t, language);
+  const why = asked === null ? problem : [asked, ...problem];
   return { head: say(icon, tone, said), why, limits: callLines(zone, view, t, language), note };
 }

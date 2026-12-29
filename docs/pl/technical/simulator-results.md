@@ -19,9 +19,9 @@ symulator opisuje [dokumentacja techniczna](technical.md#7-testowanie).
   najgorsza strefa w każdym domu. **Niedobór** mówi, ile °C średnio brakuje strefie do nastawy. **Starty** to
   starty palnika na dobę, a **gaz** podany jest w kWh na dobę.
 - **Wcześniejsza beta** to reguła wcześniejszej bety wtyczki, z wartościami domyślnymi z danego dnia: strefy
-  miały w niej głosy. Obecną regułę, z dwoma mechanizmami wołania, opisuje 3.8. **Próg VT** to własny próg mocy
-  VT, ustawiony na 2,8 % mocy wszystkich stref razem. Jego opóźnienie aktywacji to 0 w seriach z 27.12.2026 i 2
-  minuty w seriach z 28.12.2026.
+  miały w niej głosy. Obecną regułę opisują 3.8 (według temperatury), 3.9 (według mocy) i 3.10 (oba mechanizmy w jednym domu). **Próg VT** to własny próg
+  mocy VT, ustawiony na 2,8 % mocy wszystkich stref razem, chyba że tekst mówi inaczej. Jego opóźnienie
+  aktywacji to 0 w seriach z 27.12.2026 i 2 minuty w seriach z 28.12.2026.
 - **Seria** to nazwa surowych wyników, z datą na początku. Nie ma ich w repozytorium.
 - **Przypadek:** każdy przebieg ma ziarno, czyli liczbę, z której powstają jego losowe zakłócenia. Ze SmartPI, w
   średniej z pięciu domów, samo nowe ziarno zmienia różnicę między dwiema regułami o 3 do 4 punktów (średnio), 5
@@ -183,43 +183,45 @@ Za zimno o 0,1 °C, średnio i najzimniejsza; starty; gaz. Seria: `2026-12-28-ab
 
 ### 3.8 Dwa mechanizmy wołania
 
-Pierwsza seria sprawdzała obecną regułę, zanim powstała, druga gotową wtyczkę. Każda otwarta strefa daje
-udział w 100 %, a każda strefa woła temperaturą (ile brakuje jej do nastawy) albo procentami (o ile ciepła
-prosi jej regulator). Regułę opisuje
-[przewodnik użytkownika](../user-guide/user-guide.md#41-kiedy-wtyczka-wzywa-kocioł). Wołanie temperaturą
-sprawdzono z progiem 0,1, 0,15 i 0,2 °C, procentami ze startem od 15 % i końcem przy 5 %, a mieszane z co drugą
-strefą wołającą procentami i resztą temperaturą przy 0,1 °C. Opóźnienie załączenia VT
-wynosiło 3 minuty, a w przebiegach z własnym progiem VT 2 minuty.
+Pierwsza seria sprawdzała regułę, zanim powstała, druga kod samej wtyczki. Każda strefa woła według temperatury
+(ile brakuje jej do nastawy) albo według prośby swojego regulatora, a liczą się tylko otwarte strefy. **Według
+temperatury jest tak samo jak teraz. Dwie rzeczy były wtedy inne:** według prośby strefa o przeciętnej mocy
+uruchamiała kocioł sama od 15 % swojej mocy, bez względu na próg VT, a w domu mieszanym strefy obu mechanizmów
+dodawały się do siebie. Wtyczka nie ma już ani jednego, ani drugiego: zobacz 3.9 i 3.10. Obecną regułę opisuje
+[przewodnik użytkownika](../user-guide/user-guide.md#41-kiedy-wtyczka-wzywa-kocioł). Według temperatury
+sprawdzono z progiem 0,1, 0,15 i 0,2 °C, według prośby ze startem od 15 % i końcem przy 5 %, a mieszane z co
+drugą strefą według prośby i resztą według temperatury przy 0,1 °C. Opóźnienie załączenia VT wynosiło 3 minuty,
+a w przebiegach z własnym progiem VT 2 minuty.
 
 Za zimno o 0,1 °C, średnio i najzimniejsza; starty; gaz. Seria: `2026-12-28-two-ways`.
 
 | Co wzywa kocioł | SmartPI, 7 °C | SmartPI, -8 °C | TPI, 7 °C | TPI, 0 °C | TPI, -8 °C |
 |---|---|---|---|---|---|
 | próg VT | 6,2 i 15,9 %; 36,7; 39,9 | 6,2 i 19,8 %; 52,8; 91,2 | 1,4 i 7,9 %; 26,2; 47,4 | 2,3 i 4,7 %; 41,5; 78,0 | 3,8 i 7,9 %; 41,2; 111,6 |
-| temperaturą, 0,1 °C | 7,1 i 21,1 %; 31,7; 39,4 | 10,3 i 22,6 %; 39,5; 90,4 | 2,0 i 7,1 %; 17,9; 47,1 | 5,6 i 13,6 %; 21,7; 76,7 | 11,7 i 25,9 %; 26,1; 110,3 |
-| temperaturą, 0,15 °C | 8,2 i 20,7 %; 30,2; 39,4 | 12,9 i 23,8 %; 40,5; 90,5 | 3,4 i 10,0 %; 17,2; 47,2 | 6,9 i 16,5 %; 20,8; 76,5 | 13,5 i 28,0 %; 25,9; 110,3 |
-| temperaturą, 0,2 °C | 10,3 i 26,1 %; 30,0; 39,3 | 13,6 i 24,0 %; 38,1; 90,4 | 4,0 i 12,7 %; 16,5; 47,0 | 7,7 i 17,3 %; 20,4; 76,4 | 14,6 i 28,4 %; 25,8; 110,3 |
-| procentami, 15 % | 6,4 i 15,8 %; 35,8; 39,8 | 6,1 i 19,4 %; 53,2; 91,2 | 1,9 i 7,4 %; 26,1; 47,3 | 2,0 i 3,3 %; 39,8; 77,9 | 3,5 i 7,0 %; 41,0; 111,6 |
+| według temperatury, 0,1 °C | 7,1 i 21,1 %; 31,7; 39,4 | 10,3 i 22,6 %; 39,5; 90,4 | 2,0 i 7,1 %; 17,9; 47,1 | 5,6 i 13,6 %; 21,7; 76,7 | 11,7 i 25,9 %; 26,1; 110,3 |
+| według temperatury, 0,15 °C | 8,2 i 20,7 %; 30,2; 39,4 | 12,9 i 23,8 %; 40,5; 90,5 | 3,4 i 10,0 %; 17,2; 47,2 | 6,9 i 16,5 %; 20,8; 76,5 | 13,5 i 28,0 %; 25,9; 110,3 |
+| według temperatury, 0,2 °C | 10,3 i 26,1 %; 30,0; 39,3 | 13,6 i 24,0 %; 38,1; 90,4 | 4,0 i 12,7 %; 16,5; 47,0 | 7,7 i 17,3 %; 20,4; 76,4 | 14,6 i 28,4 %; 25,8; 110,3 |
+| według prośby, 15 % | 6,4 i 15,8 %; 35,8; 39,8 | 6,1 i 19,4 %; 53,2; 91,2 | 1,9 i 7,4 %; 26,1; 47,3 | 2,0 i 3,3 %; 39,8; 77,9 | 3,5 i 7,0 %; 41,0; 111,6 |
 | mieszane | 7,8 i 18,0 %; 33,4; 39,5 | 8,7 i 24,0 %; 48,5; 90,9 | 1,8 i 6,4 %; 23,1; 47,3 | 3,2 i 6,8 %; 32,0; 77,5 | 4,1 i 7,8 %; 37,6; 111,4 |
 
-- **Wołanie temperaturą przy 0,1 °C:** kocioł ruszał od 5 do 20 razy na dobę rzadziej niż z progiem VT i zużywał
+- **Według temperatury przy 0,1 °C:** kocioł ruszał od 5 do 20 razy na dobę rzadziej niż z progiem VT i zużywał
   od 0,3 do 1,3 kWh gazu na dobę mniej. Ceną jest ciepło: średnio strefie brakowało go przez czas dłuższy o 0,6
   do 8 punktów, najwięcej w mróz z TPI.
 - **Wyższy próg** (0,15 lub 0,2 °C) oszczędza już niewiele startów, a pokoje są chłodniejsze. Próg obecnej
   reguły to 0,1 °C.
-- **Przy wołaniu procentami** ciepło, starty i gaz były prawie takie same jak z progiem VT.
+- **Według prośby** ciepło, starty i gaz były prawie takie same jak z progiem VT.
 - **Mieszane** ma starty pośrednie między jednym a drugim. W cieple nigdy nie było gorsze od słabszego z nich o więcej niż około 1,5 punktu.
-- **Dla domu i kotła:** przy wołaniu temperaturą kocioł rzadziej rusza na krótko, a pokoje są trochę
-  chłodniejsze, głównie w mróz; przy wołaniu procentami dom zachowuje się podobnie jak z progiem VT. Wybór robi
+- **Dla domu i kotła:** według temperatury kocioł rzadziej rusza na krótko, a pokoje są trochę
+  chłodniejsze, głównie w mróz; według prośby dom zachowuje się podobnie jak z progiem VT. Wybór robi
   się dla każdej strefy.
 
-**Gotowa wtyczka.** Te same przypadki jeszcze raz, z kodem samej wtyczki zamiast próbnej reguły, z jej
-wartościami domyślnymi: temperaturą 0,1 °C, procentami 15 %. Seria: `2026-12-28-gate`.
+**Kod samej wtyczki.** Te same przypadki jeszcze raz, z gotową wtyczką zamiast próbnej reguły, z
+wartościami domyślnymi z tamtego dnia: według temperatury 0,1 °C, według prośby 15 %. Seria: `2026-12-28-gate`.
 
 | Co wzywa kocioł | SmartPI, 7 °C | SmartPI, -8 °C | TPI, 7 °C | TPI, 0 °C | TPI, -8 °C |
 |---|---|---|---|---|---|
-| temperaturą | 7,4 i 20,8 %; 31,9; 39,4 | 9,8 i 21,9 %; 40,1; 90,5 | 1,9 i 6,8 %; 17,8; 47,1 | 5,6 i 14,0 %; 22,0; 76,8 | 11,8 i 26,0 %; 25,9; 110,3 |
-| procentami | 6,3 i 15,3 %; 35,1; 39,8 | 5,5 i 18,4 %; 52,9; 91,2 | 1,9 i 7,5 %; 25,7; 47,3 | 1,9 i 3,3 %; 40,0; 77,9 | 3,5 i 7,0 %; 41,0; 111,6 |
+| według temperatury | 7,4 i 20,8 %; 31,9; 39,4 | 9,8 i 21,9 %; 40,1; 90,5 | 1,9 i 6,8 %; 17,8; 47,1 | 5,6 i 14,0 %; 22,0; 76,8 | 11,8 i 26,0 %; 25,9; 110,3 |
+| według prośby | 6,3 i 15,3 %; 35,1; 39,8 | 5,5 i 18,4 %; 52,9; 91,2 | 1,9 i 7,5 %; 25,7; 47,3 | 1,9 i 3,3 %; 40,0; 77,9 | 3,5 i 7,0 %; 41,0; 111,6 |
 | mieszane | 7,8 i 18,1 %; 34,0; 39,5 | 8,3 i 24,4 %; 48,6; 90,9 | 1,8 i 6,3 %; 23,2; 47,3 | 3,1 i 6,6 %; 32,1; 77,6 | 4,1 i 7,8 %; 37,3; 111,4 |
 
 - **Średnie powtarzają wyniki prób.** Wyraźnie od prób odbiegły tylko dwa domy, oba z podłogówką: w
@@ -231,12 +233,73 @@ wartościami domyślnymi: temperaturą 0,1 °C, procentami 15 %. Seria: `2026-12
   opóźnienie VT od 0 do 10 minut. Kocioł nigdy nie ruszył przy wszystkich zaworach zamkniętych ani na zaworze,
   który nie był otwarty przez całe opóźnienie VT (poza przerwami przekaźnika). Żadne wezwanie nie zaczęło się
   bez strefy, która potrzebuje ciepła, i żadne nie trwało, gdy ostatnia jego strefa miała już dość.
-- **Wezwanie może trwać całą dobę.** Przy -8 °C w tych samych dwóch domach trwało przy wołaniu temperaturą do
-  22 godzin na dobę, a procentami około 23; przy procentach w części przebiegów nie przerwało się przez cały
+- **Wezwanie może trwać całą dobę.** Przy -8 °C w tych samych dwóch domach trwało według temperatury do
+  22 godzin na dobę, a według prośby około 23; tu w części przebiegów nie przerwało się przez cały
   tydzień. Kocioł wyłącza się wtedy i włącza sam, według temperatury swojej wody.
 - **W domach z samymi przekaźnikami kocioł stoi w ich przerwach** (cykle 5, 10 i 30 minut): przez 2,3 godziny
-  na dobę przy wołaniu temperaturą i 5,4 przy wołaniu procentami. Krócej niż 10 minut palił 29 i 60 razy na
+  na dobę według temperatury i 5,4 według prośby. Krócej niż 10 minut palił 29 i 60 razy na
   dobę.
+
+### 3.9 Według mocy, wobec progu mocy VT
+
+Obecny mechanizm według mocy: strefa prosi o swoją moc razy prośbę regulatora, w watach, a kocioł rusza, gdy
+otwarte strefy proszą razem o tyle, ile wynosi próg mocy VT. To domy i dni z 3.8 z kodem decyzji samej wtyczki,
+każda strefa według mocy, obok własnej reguły VT. Każdy dom miał dwa progi: 2,8 % mocy wszystkich swoich stref
+(od 48 do 398 W) i 350 W (od 2,5 do 20 % tej mocy). Opóźnienie załączenia VT wynosiło 3 minuty, a przy regule VT
+z progiem 2,8 % 2 minuty. Seria: `2026-12-29-watts`.
+
+Za zimno o 0,1 °C, średnio i najzimniejsza; starty; gaz.
+
+| Co wzywa kocioł | SmartPI, 7 °C | SmartPI, -8 °C | TPI, 7 °C | TPI, 0 °C | TPI, -8 °C |
+|---|---|---|---|---|---|
+| reguła VT, 2,8 % | 6,2 i 15,9 %; 36,7; 39,9 | 6,2 i 19,8 %; 52,8; 91,2 | 1,4 i 7,9 %; 26,2; 47,4 | 2,3 i 4,7 %; 41,5; 78,0 | 3,8 i 7,9 %; 41,2; 111,6 |
+| według mocy, 2,8 % | 5,7 i 15,2 %; 35,5; 39,8 | 6,0 i 18,5 %; 52,2; 91,2 | 1,3 i 7,3 %; 24,7; 47,3 | 2,1 i 3,7 %; 39,5; 77,9 | 3,6 i 7,1 %; 41,0; 111,6 |
+| reguła VT, 350 W | 14,4 i 38,1 %; 29,4; 39,1 | 11,1 i 31,9 %; 48,2; 90,8 | 3,9 i 12,7 %; 21,6; 47,0 | 5,7 i 14,5 %; 34,8; 77,6 | 6,0 i 12,4 %; 36,2; 111,4 |
+| według mocy, 350 W | 13,4 i 29,8 %; 30,8; 39,2 | 7,5 i 21,4 %; 49,3; 91,0 | 3,9 i 13,4 %; 21,9; 47,3 | 4,1 i 10,5 %; 33,4; 77,5 | 4,0 i 7,2 %; 39,0; 111,5 |
+| to samo, najmniejsza strefa także sama, od 30 % swojej mocy | 10,6 i 25,0 %; 32,0; 39,4 | 7,0 i 20,7 %; 49,7; 91,0 | 2,8 i 9,9 %; 22,4; 47,2 | 3,1 i 6,2 %; 34,1; 77,6 | 3,5 i 7,1 %; 39,5; 111,5 |
+
+- **Najwięcej zależy od wysokości progu.** Przy 2,8 % mocy w pokojach było tak samo ciepło jak z regułą VT. Przy 350 W kocioł ruszał od 2 do 6 razy na dobę rzadziej, ale przy łagodnej
+  pogodzie w pokojach było chłodniej. Najgorzej wypadł najmniejszy dom, w którym 350 W to 20 % mocy: w jego
+  najzimniejszej strefie było za zimno przez 31 do 73 % czasu (SmartPI, 7 °C, trzy ziarna).
+- **Przy tym samym progu w pokojach było tak samo ciepło jak z regułą VT albo cieplej.** Przy 350 W najzimniejszej
+  strefie brakowało ciepła przez czas krótszy o 4 do 11 punktów w czterech kolumnach z pięciu, a w piątej tak
+  samo długo. W dodatkowych przebiegach przy 700 W, poza tabelą, było to 13 do 24 punktów mniej, za 2 do 7
+  startów na dobę więcej (bez prób ze SmartPI przy -8 °C).
+- **Przy samych zaworach grzejnikowych wezwania są dłuższe i jest ich mniej,** bo każda strefa grzeje do swojego końca, a wezwanie nie kończy się,
+  gdy suma spadnie poniżej progu. Palnik rusza mniej więcej tak samo często: w długim wezwaniu kocioł sam ustala
+  sobie rytm.
+- **Wszystkie zawory zamknięte:** reguła VT wzywała wtedy kocioł jeszcze nawet przez 0,9 godziny na dobę, wtyczka
+  najwyżej przez 0,03 (średnie z kolumn).
+- **Własne waty najmniejszej strefy** („Sama od”) pomagają przy łagodnej pogodzie, za około jeden start na dobę więcej.
+- **Gaz** różnił się najwyżej o 2 %, a mniej szło go tam, gdzie w pokojach było chłodniej. Żadnej oszczędności
+  to nie pokazuje.
+- **Co zostaje zimne,** tak samo jak z samą regułą VT (-8 °C, TPI): przy progu wyższym niż moc wszystkich stref
+  albo bez progu nic nie uruchamiało kotła i dom stygł. Pokój o mocy 257 W, grzany jako jedyny przy progu 350 W,
+  wystygł w trzy dni do 14 °C. Z „Sama od” równym 30 % jego mocy w pokojach zostawało 21 °C.
+- **Nie zdarzyło się nic, co nie może się zdarzyć,** w 718 przebiegach, w tym 260 z nietypowymi domami i progami:
+  wyłączonym, nie do odczytania, zmiennym, bardzo niskim, nieosiągalnym. Poza punktami z 3.8 sprawdzono też, że
+  żadne wezwanie nie zaczyna się poniżej progu i że zaczyna się każde, gdy otwarte strefy go osiągną.
+
+### 3.10 Oba mechanizmy w jednym domu
+
+Obu mechanizmów nigdy się nie dodaje: kocioł rusza, gdy wystarczą strefy według temperatury albo strefy według
+mocy. Porównano to z regułą, która je dodaje. Według temperatury wołała największa strefa, najmniejsza albo co
+druga, reszta według mocy, z progiem od 48 do 398 W, 350 W i 1500 W. Dni i domy są te same co w 3.8. Seria:
+`2026-12-29-watts-only`.
+
+- **Ceną jest odrobina ciepła.** Gdy według temperatury wołała najmniejsza strefa albo co druga, w najzimniejszej
+  strefie było za zimno o 0,4 i 0,8 punktu dłużej z TPI, a o 1 i 2 punkty dłużej ze SmartPI. Strefa, której brakuje
+  prawie tyle, ile wynosi próg, czeka, aż wystarczy jej własny mechanizm, zwykle od 3 do 25 minut. Starty i gaz
+  były takie same.
+- **Gdy według temperatury wołała największa strefa, nic się nie zmieniło:** jej automatyczny próg jest tak niski,
+  że woła sama przy pierwszym kroku termometru.
+- **Wysoki własny próg dużej strefy może zostawić małą w chłodzie.** W domu z dwoma pokojami duży wołał według
+  temperatury dopiero przy 0,5 °C, a mały, o mocy 515 W, według mocy z progiem 350 W. W małym było o 0,5 °C za zimno
+  przez 22 % czasu zamiast 7: nawet przez 3 godziny każdemu brakowało niewiele do startu i nikt nie wołał. Podaj
+  takiej małej strefie „Sama od” albo daj dużej niższy próg.
+- **Dom z jednym mechanizmem** dał w każdym przebiegu te same liczby co wcześniej.
+- **Nie zdarzyło się nic, co nie może się zdarzyć,** w 695 przebiegach: żaden start jednego mechanizmu z pomocą
+  drugiego, żaden bez dostatecznej prośby i żaden przy wszystkich zaworach zamkniętych.
 
 ## 4. Czego symulator nie powie
 

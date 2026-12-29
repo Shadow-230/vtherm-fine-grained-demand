@@ -5,6 +5,7 @@
 import type { CentralContext, Hass } from "@vtherm/dashboard-sdk";
 import { createFakeHass, type FakeHass, type FakeHost } from "@vtherm/dashboard-sdk/testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { translations } from "../src/texts";
 import { hostWithNatives } from "./dashboard-host";
 import { answerOf, type Answer, type SampleName } from "./samples";
 import { filledRecord } from "./history-support";
@@ -143,13 +144,16 @@ describe("the house widget", () => {
     const text = drawn(element);
     expect(text).toContain("Zone Boiler Demand: what the zones ask");
     expect(text).toContain("Heat needed");
-    expect(text).toContain("The open zones together need enough heat to start the boiler");
-    expect(text).toContain("Zones that count: 3 of 5: Living room, Bedroom, Hallway");
+    expect(text).toContain(translations.resolve("en", "entity.binary_sensor.heat_call.state_attributes.reason.state.together"));
+    expect(text).toContain("Zones that count: 3 of 5: Bedroom (240 W), Living room (1.2 °C missing), Hallway (0.4 °C missing)");
     expect(text).toContain("Need heat, but are closed: Kitchen");
     expect(text).toContain("Cannot be read: Study");
-    // the fill is the gauge's; that all is as it should be needs no words
-    expect(element.shadowRoot?.querySelector("svg.gauge")?.getAttribute("aria-label")).toBe("Now 150% of what starts the boiler. It starts from 100%.");
-    expect(text).not.toMatch(/follows this plugin|[Vv]otes/);
+    // how near the start is belongs to the gauges; that all is as it should be needs no words
+    expect([...(element.shadowRoot?.querySelectorAll("svg.gauge") ?? [])].map((one) => one.getAttribute("aria-label"))).toEqual([
+      "By power: 240\u00a0W; starts at 800\u00a0W together",
+      "By temperature: enough to start the boiler",
+    ]);
+    expect(text).not.toContain("follows this plugin");
   });
 
   it("draws the answer in Polish", async () => {
@@ -158,7 +162,7 @@ describe("the house widget", () => {
     const text = drawn(element);
     expect(text).toContain("Zone Boiler Demand: o co proszą strefy");
     expect(text).toContain("Ciepło potrzebne");
-    expect(text).toContain("Strefy, które się liczą: 3 z 5: Living room, Bedroom, Hallway");
+    expect(text).toContain("Strefy, które się liczą: 3 z 5: Bedroom (240 W), Living room (brakuje 1,2 °C), Hallway (brakuje 0,4 °C)");
     expect(text).toContain("Potrzebują ciepła, ale są zamknięte: Kitchen");
     expect(text).toContain("Nie da się odczytać: Study");
     expect(text).not.toMatch(/Heat needed|Zones that count/);
@@ -207,7 +211,7 @@ describe("the house widget", () => {
     expect(more?.textContent).toBe("Więcej na stronie „Podgląd”");
   });
 
-  it("the small chart of the last hours: the fill, the call and the axis, with nothing to choose", async () => {
+  it("the small chart of the last hours: how near the start was, the call and the axis, with nothing to choose", async () => {
     const hass = createFakeHass();
     hass.setWebSocketHandler((message) => (message["type"] === COMMAND ? answerOf("heat-together") : filledRecord()));
     const element = await show(HOUSE_TAG, houseProps(hass));
@@ -216,7 +220,7 @@ describe("the house widget", () => {
     const root = chart?.shadowRoot as ShadowRoot;
     expect(root.querySelectorAll("svg")).toHaveLength(3);
     expect(root.querySelectorAll("button, [role=slider], .legend, .readout, .hint")).toHaveLength(0);
-    expect(root.querySelector(".limit-text")?.textContent).toBe("the boiler starts from 100%");
+    expect(root.querySelector(".start-text")?.textContent).toBe("the boiler starts");
     expect(root.querySelectorAll(".row-label")).toHaveLength(1);
   });
 
@@ -227,7 +231,7 @@ describe("the house widget", () => {
     const chart = element.shadowRoot?.querySelector<HTMLElement>("vtherm-zone-boiler-demand-chart") as HTMLElement;
     await settle(chart);
     expect(chart.shadowRoot?.querySelector("svg")?.getAttribute("aria-label")).toBe(
-      "How near the boiler was to starting over the last hours. It starts from 100%.",
+      "How near the open zones were to starting the boiler over the last hours.",
     );
   });
 
@@ -246,7 +250,7 @@ describe("the house widget", () => {
     expect(drawn(off)).toContain("The plugin is not running");
   });
 
-  it("a sum of votes that is not known has no gauge", async () => {
+  it("where it is not known what the zones ask for there is no gauge", async () => {
     const { hass } = pluginAnswering(whole("defer-active-full-zone"));
     const element = await show(HOUSE_TAG, houseProps(hass));
     expect(element.shadowRoot?.querySelector("svg.gauge")).toBeNull();
@@ -314,7 +318,7 @@ describe("the house widget", () => {
 
   it("a zone that may not call alone stays listed, and the boiler is not called", async () => {
     const rows = answerOf("idle-below-limit")["zones"] as Record<string, unknown>[];
-    rows.forEach((row) => Object.assign(row, { may_call: false, part: 0 }));
+    rows.forEach((row) => Object.assign(row, { may_call: false, ...(row["way"] === "percent" ? { asked_w: 0 } : { fill: 0 }) }));
     const { hass } = pluginAnswering(whole("idle-below-limit", { zones: rows }));
     const text = drawn(await show(HOUSE_TAG, houseProps(hass)));
     expect(text).toContain("The boiler is not called");
@@ -391,20 +395,20 @@ describe("the zone widget", () => {
     const text = drawn(element);
     expect(text).toContain("Zone Boiler Demand: does this zone ask for heat?");
     expect(text).toContain("Calls the boiler until it has had enough");
-    expect(text).toContain("By temperature: 1.2 °C below its setpoint");
-    expect(text).toContain("Gives 100% of the 100% that start the boiler");
+    expect(text).toContain("1.2 °C below its setpoint");
     expect(text).toContain("Starts the boiler by itself from 1 °C below its setpoint");
     expect(text).not.toContain("The plugin does not decide about the boiler now");
   });
 
-  it("a zone by per cent once the boiler has run: what it asks for, and what is left", async () => {
+  it("a zone by power once the boiler has run: what it asks for, and what is left", async () => {
     const rows = answerOf("heat-together")["zones"] as Record<string, unknown>[];
-    Object.assign(rows[1] as object, { member: "joined", holds: true, to_end: 7.5 });
-    const { hass } = pluginAnswering(whole("heat-together", { zones: rows, house: { fill: 40, ran: true } }));
+    Object.assign(rows[1] as object, { member: "joined", holds: true, to_end_w: 75 });
+    const { hass } = pluginAnswering(whole("heat-together", { zones: rows, house: { shortage_fill: 0.4, asked_w: 240, threshold_w: 800, ran: true } }));
     const text = drawn(await show(ZONE_TAG, zoneProps(hass, "entry-bedroom")));
-    expect(text).toContain("By per cent: asks for 40%");
-    expect(text).toContain("Starts the boiler by itself from a request of 80%");
-    expect(text).toContain("The call goes on until its request falls by 7.5%");
+    expect(text).toContain("Asks for 240 W of 1000 W");
+    expect(text).toContain("The call goes on until it asks for 75 W less");
+    // from what it starts the boiler says nothing now
+    expect(text).not.toContain("starts");
   });
 
   it("draws it in Polish", async () => {
@@ -413,7 +417,7 @@ describe("the zone widget", () => {
     const text = drawn(element);
     expect(text).toContain("Zone Boiler Demand: czy ta strefa prosi o ciepło?");
     expect(text).toContain("Woła kocioł, aż będzie miała dość");
-    expect(text).toContain("Według temperatury: brakuje 1,2 °C do nastawy");
+    expect(text).toContain("Brakuje 1,2 °C do nastawy");
   });
 
   it("each thermostat gets its own zone", async () => {

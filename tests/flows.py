@@ -90,12 +90,13 @@ def vt_house(
     infos: Mapping[str, Any] | None = None,
     count: str | None = "1",
     power: str | None = "0",
+    power_unit: str = "W",
     data: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> None:
     """VT, as the plugin reads it: loaded or not, its central configuration, its thermostats
     (entry id, title, counted), one link that carries VT's merged configuration (``boiler``: with
     both commands, or ``infos`` as given; False: no link yet, as in the setup before VT has made
-    any) and its two thresholds (``None``: not there)."""
+    any) and its two thresholds (``None``: not there), the power one in ``power_unit``."""
     if loaded:
         vt_loaded(hass)
     if central:
@@ -109,7 +110,7 @@ def vt_house(
     if count is not None:
         add_threshold(hass, "count", count)
     if power is not None:
-        add_threshold(hass, "power", power)
+        add_threshold(hass, "power", power, power_unit)
 
 
 @contextmanager
@@ -130,14 +131,10 @@ _OOR = OptionError.OUT_OF_RANGE.value
 
 ERROR_CASES: list[tuple[str, dict[str, Any], dict[str, str]]] = [
     ("nan-limit", {"limit_k": math.nan}, {"temperature": _OOR}),
-    ("nan-end-pct", {"end_pct": math.nan}, {"percent": _OOR}),
     ("limit-over", {"limit_k": 2.05}, {"temperature": _OOR}),
     ("end-over", {"end_k": 0.55}, {"temperature": _OOR}),
-    ("limit-pct-under", {"limit_pct": 0}, {"percent": _OOR}),
-    ("end-pct-over", {"end_pct": 51}, {"percent": _OOR}),
-    ("lasts-over", {"lasts_min": 61}, {"common": _OOR}),
+    ("lasts-over", {"lasts_min": 61}, {"temperature": _OOR}),
     ("nan-heat-minutes", {"overrun_min": math.nan}, {"common": _OOR}),
-    ("end-at-limit", {"limit_pct": 5, "end_pct": 5}, {"percent": "end_too_high"}),
     ("pump-chosen-none-picked", {"overrun_by": "entity"}, {"common": "wrong_entity"}),
 ]
 """Wrong answers the home page refuses, in either flow: (id, what is typed, the errors as the form

@@ -1074,7 +1074,7 @@ def test_a_stale_zone_has_no_say_however_long_its_delay(
         assert decision.outcome is Outcome.IDLE
         assert decision.reason is HouseReason.ALL_SILENT
         assert decision.zones["z0"].role is Role.UNSURE
-        assert decision.fill == 0.0
+        assert math.fsum(share.part for share in decision.zones.values()) == 0.0
 
 
 @pytest.mark.parametrize("way", Way)
@@ -1401,8 +1401,8 @@ def _run(
     zones: list[ZoneRaw] | House, seconds: float, way: Way = Way.TEMPERATURE, tick: float = 30.0
 ) -> list[tuple[float, Decision]]:
     """The zones through the core, every ``tick`` seconds, with the default values, all in
-    one way of calling. VT has taken every "no heat", and its boiler runs once a "heat" has stood
-    for the valve's time."""
+    one way of calling, each of 1000 W with VT's power threshold at 150 W. VT has taken every "no
+    heat", and its boiler runs once a "heat" has stood for the valve's time."""
     states: dict[str, ZoneState] = {}
     house = HouseState()
     heat_since: float | None = None
@@ -1414,10 +1414,11 @@ def _run(
             name = f"z{index}"
             result = step_zone(states.get(name, ZoneState()), read(zone).given, ZoneParams(), now)
             states[name] = result.state
-            settings = ZoneSettings(way=way)
-            calls[name] = ZoneCall(result, settings, has_percent=zone.has_prop is not False)
+            settings, has_percent = ZoneSettings(way=way), zone.has_prop is not False
+            calls[name] = ZoneCall(result, settings, has_percent=has_percent, power_w=1000.0)
         burning = heat_since is not None and now - heat_since >= ZoneParams().opening_s
-        decision = decide(house, HouseInput(calls, burning, off_taken=True), HouseParams(), now)
+        given = HouseInput(calls, burning, off_taken=True, threshold_w=150.0)
+        decision = decide(house, given, HouseParams(), now)
         house = decision.state
         if decision.outcome is not Outcome.HEAT:
             heat_since = None

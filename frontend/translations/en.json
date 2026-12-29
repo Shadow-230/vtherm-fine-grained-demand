@@ -5,6 +5,10 @@
     "unreadable": "Cannot be read now; trying again",
     "problem_unknown": "A problem this page does not know",
     "repair_unknown": "A problem is reported; see Repairs",
+    "way": {
+      "power": "By power",
+      "temperature": "By temperature"
+    },
     "house": {
       "title": "Zone Boiler Demand: what the zones ask",
       "head": {
@@ -25,10 +29,10 @@
         "defer_no_clock": "The clock cannot be used",
         "defer_other": "The plugin waits until it can judge again",
         "unknown": "The reason is not known to this page",
-        "not_alone": "Only one zone needs heat, and it may not call the boiler alone"
+        "only_not_alone": "Only one zone needs heat, and it may not call the boiler alone"
       },
       "control": {
-        "active": "Versatile Thermostat follows this plugin. Its own counts and thresholds are only the backup",
+        "active": "Versatile Thermostat follows this plugin",
         "waiting": "Versatile Thermostat is not asking this plugin now",
         "unsupported": "This answer is not used: Versatile Thermostat's thresholds decide. Update Versatile Thermostat, or see Repairs",
         "taken": "This answer is not used: another plugin decides",
@@ -60,18 +64,17 @@
         "held_open": "Not counted: their valve is open, but the zone does not ask for it",
         "silent": "Their thermometer is silent: they do not count",
         "no_way": "Way of calling not chosen",
-        "no_percent": "Set to per cent, but their thermostat gives none: they do not call",
+        "no_percent": "Do not say how much power they ask for: they do not call",
+        "no_power": "Will not start the boiler: the power threshold or their power is missing in Versatile Thermostat",
         "not_alone": "May not call the boiler alone"
       },
       "more": "More on the page “Overview”",
       "limits": {
-        "sum": "The parts of the open zones add up. The boiler starts at 100%.",
-        "capped": "A zone that may not call alone counts at most as much as the others.",
         "taken_back": "The boiler has not started yet: the call is taken back at once when the need goes."
       },
       "end": {
         "temperature": "{zone}: until it is {left} warmer",
-        "percent": "{zone}: until its request falls by {left}",
+        "power": "{zone}: until it asks for {left} less",
         "unknown": "{zone}: not known now",
         "others": "{zone}: while other zones are heated, then by its setting",
         "along": "{zone}: only heated along, the call does not wait for it"
@@ -89,16 +92,18 @@
       "neither": "Not known yet",
       "note": "The plugin does not decide about the boiler now; see the Overview",
       "cooling": "No: the zone is cooling",
-      "lack": "By temperature: {lack} below its setpoint",
-      "above": "By temperature: {over} above its setpoint",
-      "at": "By temperature: at its setpoint",
-      "request": "By per cent: asks for {demand}",
-      "part": "Gives {part} of the 100% that start the boiler",
-      "alone_k": "Starts the boiler by itself from {limit} below its setpoint",
-      "alone_pct": "Starts the boiler by itself from a request of {limit}",
-      "not_alone": "May not call the boiler alone (set in the plugin)",
-      "until_k": "The call goes on until it is {left} warmer",
-      "until_pct": "The call goes on until its request falls by {left}",
+      "lack": "{lack} below its setpoint",
+      "above": "{over} above its setpoint",
+      "at": "At its setpoint",
+      "asked": "Asks for {asked} of {power}",
+      "power_missing": "Its power is not given in Versatile Thermostat",
+      "together": "The boiler starts when the zones together ask for {power}",
+      "no_threshold": "Versatile Thermostat has no power threshold",
+      "alone_temperature": "Starts the boiler by itself from {limit} below its setpoint",
+      "alone_power": "Starts the boiler by itself when it asks for {limit}",
+      "not_alone": "Never alone, only helps the others",
+      "until_temperature": "The call goes on until it is {left} warmer",
+      "until_power": "The call goes on until it asks for {left} less",
       "until_others": "The call goes on while other zones are heated, then by its setting"
     },
     "tile": {
@@ -150,27 +155,54 @@
     },
     "overview": {
       "now": "Now",
-      "votes": "How near the boiler is to starting",
+      "near": "How near the boiler is to starting",
       "day": "The last hours",
       "zones": "Zones",
       "repairs": "Problems the plugin reports",
       "no_zones": "No zone to show",
       "gauge": {
-        "start": "the boiler starts from 100%",
-        "aria": "Now {value} of what starts the boiler. It starts from 100%.",
-        "aria_unknown": "How near the boiler is to starting is not known now.",
-        "aria_unused": "Now {value} of what starts the boiler. {why}",
         "none": "Nothing to show now.",
-        "ran": "the call goes on, zones: {n}",
-        "over": "over {n}"
+        "start_power": "starts at {power} together",
+        "start_temperature": "starts at the mark",
+        "no_threshold": "no power threshold in VT",
+        "ran": "the call goes on",
+        "unknown": "not known",
+        "little": "too little",
+        "little_said": "too little to start the boiler",
+        "enough": "enough",
+        "enough_said": "enough to start the boiler",
+        "nobody": "nobody asks",
+        "nobody_said": "nobody asks",
+        "warming": "heating",
+        "warming_said": "the zones are heating"
       },
       "zone": {
-        "asks": "Needs heat?",
-        "temperature": "Temperature",
-        "setpoint": "set to {setpoint}",
+        "asked": "{asked} of {power}",
         "missing": "{lack} missing",
-        "reached": "nothing missing",
-        "unknown": "not known"
+        "above": "{over} above setpoint",
+        "at": "at its setpoint",
+        "power_missing": "no power in VT",
+        "setpoint": "set to {setpoint}",
+        "unknown": "temperature not known",
+        "calls": "calls the boiler",
+        "no_threshold": "no power threshold in VT",
+        "not_alone": "never alone",
+        "alone": "alone from {limit}",
+        "status": {
+          "closed": "valve closed",
+          "opening_unknown": "not known if open",
+          "held_open": "valve open, but not asking",
+          "unsure": "thermometer silent",
+          "no_way": "way of calling not chosen",
+          "no_percent": "does not say how much it asks for",
+          "unreadable": "cannot be read",
+          "zone_off": "off",
+          "window_open": "window open",
+          "cooling": "cooling",
+          "skipped": "off or window open",
+          "none": "not asking",
+          "unknown": "not known"
+        }
       }
     },
     "chart": {
@@ -183,16 +215,14 @@
       "range": "Hours to show",
       "since": "The record begins: {time}.",
       "slider": "Chart of the last hours",
-      "votes_title": "How near the boiler is to starting",
-      "votes_aria": "How near the boiler was to starting over the last hours. It starts from 100%. The rows below say what each zone and the boiler's call did.",
-      "votes_aria_compact": "How near the boiler was to starting over the last hours. It starts from 100%.",
-      "limit_label": "the boiler starts from {n}",
+      "levels_title": "How near the boiler was to starting",
+      "levels_aria": "How near the open zones were to starting the boiler over the last hours. The rows below say what each zone and the boiler's call did.",
+      "levels_aria_compact": "How near the open zones were to starting the boiler over the last hours.",
+      "start_label": "the boiler starts",
       "zones_title": "Zones",
       "call_row": "Boiler call (the plugin's call, not the flame)",
       "legend": {
         "title": "Legend",
-        "votes": "How near a start",
-        "limit_on": "From here the boiler starts",
         "full": "Needs heat and counts",
         "uncounted": "Needs heat, does not count",
         "none": "Needs none",
@@ -218,11 +248,16 @@
         "hours": "{h} h",
         "both": "{h} h {m} min"
       },
+      "level": {
+        "power": "{asked} of {start}",
+        "no_threshold": "{asked}, no power threshold in VT",
+        "enough": "enough",
+        "little": "too little",
+        "none": "no zone counts"
+      },
       "readout": {
         "title": "The chosen moment: {time}",
         "note": "In brackets: from when to when it was so.",
-        "votes_label": "How near a start",
-        "votes": "{votes}; the boiler starts from {on} ({range})",
         "zone": "{state} ({range})",
         "call_label": "Boiler call",
         "call": "{state} ({range})",

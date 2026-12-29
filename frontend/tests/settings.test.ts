@@ -63,7 +63,8 @@ const boolean = (): Raw => ({ boolean: {} });
 const number = (unit = "\u00b0C"): Raw => ({ number: { mode: "box", unit_of_measurement: unit } });
 const select = (options: unknown[]): Raw => ({ select: { options, mode: "list" } });
 
-/** One setting of an answer, as `settings_api.py` builds it (`key, name, description, value, selector, when`). */
+/** One setting of an answer, as `settings_api.py` builds it (`key, name, description, value, selector, when,
+ * or_when`). */
 function field(key: string, selector: Raw, value: unknown, patch: Raw = {}): Raw {
   return { key, name: `Name of ${key}`, description: "", value, selector, ...patch };
 }
@@ -155,7 +156,7 @@ describe("the answer of the reading command", () => {
     expect(when?.title).toBe("When to heat");
     expect(when?.sections[0]?.id).toBe("cold");
     expect(when?.sections[0]?.fields.map((one) => one.key)).toEqual(["alpha", "beta", "gamma"]);
-    expect(when?.sections[0]?.fields[2]).toEqual({ key: "gamma", name: "Name of gamma", description: "", value: 100, selector: number("W"), when: [] });
+    expect(when?.sections[0]?.fields[2]).toEqual({ key: "gamma", name: "Name of gamma", description: "", value: 100, selector: number("W"), when: [], or_when: [] });
     expect(result.pages[0]?.sections[0]?.id).toBeNull();
   });
 
@@ -285,7 +286,7 @@ describe("the conditions of a field (`when`)", () => {
 // -------------------------------------------------------------------------------------- the kinds
 
 describe("the kind of a field, from its selector", () => {
-  const kind = (selector: Raw): string => kindOf({ key: "k", name: "K", description: "", value: null, selector, when: [] });
+  const kind = (selector: Raw): string => kindOf({ key: "k", name: "K", description: "", value: null, selector, when: [], or_when: [] });
 
   it("boolean, number, one choice", () => {
     expect(kind(boolean())).toBe("boolean");
@@ -311,7 +312,7 @@ describe("the kind of a field, from its selector", () => {
   });
 
   it("the options of a select: texts, or value and label; a label that is missing is the value", () => {
-    const one = { key: "k", name: "K", description: "", value: null, when: [], selector: select(["a", { value: "b", label: "B" }, { value: "c" }, { value: "d", label: "" }]) };
+    const one = { key: "k", name: "K", description: "", value: null, when: [], or_when: [], selector: select(["a", { value: "b", label: "B" }, { value: "c" }, { value: "d", label: "" }]) };
     expect(choicesOf(one)).toEqual([
       { value: "a", label: "a" },
       { value: "b", label: "B" },
@@ -321,7 +322,7 @@ describe("the kind of a field, from its selector", () => {
   });
 
   it("the unit of a number, or none", () => {
-    const base = { key: "k", name: "K", description: "", value: null, when: [] };
+    const base = { key: "k", name: "K", description: "", value: null, when: [], or_when: [] };
     expect(unitOf({ ...base, selector: number("°F") })).toBe("°F");
     expect(unitOf({ ...base, selector: number("") })).toBe("");
     expect(unitOf({ ...base, selector: { number: { unit_of_measurement: 5 } } })).toBe("");
@@ -468,7 +469,7 @@ describe("a number as it is typed", () => {
 // -------------------------------------------------------------------------------------- the drafts
 
 describe("what a field starts from", () => {
-  const f = (selector: Raw, value: unknown): Field => ({ key: "k", name: "K", description: "", value, selector, when: [] });
+  const f = (selector: Raw, value: unknown): Field => ({ key: "k", name: "K", description: "", value, selector, when: [], or_when: [] });
 
   it("a number as the language writes it: the comma in Polish, the point in English, no grouping", () => {
     expect(draftValueOf(f(number(), 0.3), "pl")).toBe("0,3");
@@ -609,6 +610,25 @@ function zoneFields(zone: string, { way = null, may = true, by = "auto" }: Zone 
   ];
 }
 
+/** A page of one zone with the fields and the conditions the plugin sends for it. */
+function powerView(zone: { way?: string; may?: boolean; start?: string | null } = {}): Raw {
+  const z = (name: string) => `one.${name}`;
+  const warm = is(z("way"), "temperature");
+  const power = is(z("way"), "percent");
+  const fields = [
+    field(z("way"), select(["temperature", "percent"]), zone.way ?? "percent"),
+    field(z("may_call"), boolean(), zone.may ?? true, { when: [warm] }),
+    field(z("limit_by"), select(LIMITS), "auto", { when: [warm] }),
+    field(z("own_k"), number(), 0.5, { when: [warm, is(z("limit_by"), "value")] }),
+    field(z("start_by"), select(["together", "alone_from", "helps"]), zone.start ?? null, { when: [power] }),
+    field(z("own_w"), number("W"), 800, { when: [power, is(z("start_by"), "alone_from")] }),
+    field(z("keep"), select(["while", "never"]), "while", { when: [warm, is(z("may_call"), false)], or_when: [power, is(z("start_by"), "helps")] }),
+  ];
+  return { ...view(), pages: [{ id: "zones", title: "Zones", description: "", sections: [{ id: "one", name: "One", description: "", fields }] }] };
+}
+
+const powerPage = (zone: Parameters<typeof powerView>[0] = {}): Page => pageOf(powerView(zone), "zones");
+
 const zonesPage = (first: Zone = {}, second: Zone = {}): Raw => ({
   id: "zones",
   title: "Zones",
@@ -656,6 +676,56 @@ describe("only the fields whose choices fit stand on the page", () => {
     expect(keysOf(page, {}, "two")).toEqual(["way", "may", "by"]);
     expect(keysOf(page, { "two.by": "value" }, "two")).toEqual(["way", "may", "by", "own_b"]);
     expect(keysOf(page, { "two.by": "value" }, "one")).toContain("own_a");
+  });
+
+  it("a zone by power: what it does for the start picks the field, and what follows from a zone that only helps", () => {
+    const page = powerPage({ way: "percent", start: "together" });
+    expect(keysOf(page, {})).toEqual(["way", "start_by"]);
+    expect(keysOf(page, { "one.start_by": "alone_from" })).toEqual(["way", "start_by", "own_w"]);
+    expect(keysOf(page, { "one.start_by": "helps" })).toEqual(["way", "start_by", "keep"]);
+    // the other way: its own fields, whatever is chosen or stored of this one
+    expect(keysOf(page, { "one.start_by": "alone_from", "one.way": "temperature" })).toEqual(["way", "may_call", "limit_by"]);
+    expect(keysOf(page, { "one.start_by": "helps", "one.way": "temperature" })).toEqual(["way", "may_call", "limit_by"]);
+    expect(keysOf(powerPage({ way: "percent", start: "alone_from" }), {})).toEqual(["way", "start_by", "own_w"]);
+    // watts that are not on the page are not sent, whole ones that are go as a number
+    expect(valuesOf(page, {}).values).toEqual({ "one.way": "percent", "one.start_by": "together" });
+    expect(valuesOf(page, { "one.start_by": "alone_from", "one.own_w": "600" }).values).toEqual({ "one.way": "percent", "one.start_by": "alone_from", "one.own_w": 600 });
+  });
+
+  it("a field with two cases stands on the page in either of them, once, and in no other", () => {
+    const at = (way: string, may: boolean, start: string | null) => keysOf(powerPage({ way, may, start }), {}).filter((key) => key === "keep");
+    expect(at("temperature", false, null)).toEqual(["keep"]);
+    expect(at("percent", true, "helps")).toEqual(["keep"]);
+    // the half of one case and the half of the other are no case
+    expect(at("temperature", true, "helps")).toEqual([]);
+    expect(at("percent", false, "together")).toEqual([]);
+    expect(at("percent", false, null)).toEqual([]);
+    expect(at("temperature", false, "helps")).toEqual(["keep"]);
+    expect(valuesOf(powerPage({ way: "percent", start: "helps" }), {}).values).toHaveProperty(["one.keep"], "while");
+    expect(valuesOf(powerPage({ way: "percent", start: "together", may: false }), {}).values).not.toHaveProperty(["one.keep"]);
+  });
+
+  it.each<[string, unknown]>([
+    ["missing", undefined],
+    ["null", null],
+    ["empty", []],
+    ["a text", "alpha"],
+    ["a list of a text", ["alpha"]],
+    ["a pair without a field", [{ value: 1 }]],
+    ["a pair whose value is a list", [{ field: "alpha", value: [1] }]],
+  ])("an `or_when` that is %s is no other case: `when` alone decides", (_name, other) => {
+    const raw = view();
+    Object.assign(fieldList(raw)[1] as Raw, { when: [is("alpha", "1")], or_when: other });
+    const page = pageOf(raw, "when");
+    expect(fieldsOf(page)[1]?.or_when).toEqual([]);
+    expect(shownFields(page, { alpha: "1" }).map((one) => one.key)).toEqual(["alpha", "beta", "gamma"]);
+    expect(shownFields(page, { alpha: "2" }).map((one) => one.key)).toEqual(["alpha", "gamma"]);
+  });
+
+  it("without a condition the field is shown, whatever its `or_when` says", () => {
+    const raw = view();
+    Object.assign(fieldList(raw)[1] as Raw, { when: [], or_when: [is("alpha", "never")] });
+    expect(shownFields(pageOf(raw, "when"), {}).map((one) => one.key)).toContain("beta");
   });
 
   it("a zone stored as one way whose thermostat offers only the other keeps its way until it is changed", () => {
@@ -1506,6 +1576,31 @@ describe("saving", () => {
     expect(zones.querySelector('[data-field="one.own_a"]')).toBeNull();
     const top = [...zones.querySelectorAll(":scope > p.error")].map((one) => one.textContent?.trim());
     expect(top).toEqual([S("page_refused"), "The limit cannot be used."]);
+  });
+
+  it.each<[Language, string]>([
+    ["en", "\u201cHow does it start the boiler?\u201d: choose one of the options."],
+    ["pl", "\u201eJak uruchamia kocioł?\u201d: wybierz jedną z możliwości."],
+  ])("a choice that has to be made and is not (%s): nothing of it is sent, and the plugin's own words stand at it until it is made", async (language, words) => {
+    const chosen = (values: unknown) => (values as Raw)["one.start_by"] !== undefined;
+    const server = plugin({
+      language,
+      read: () => powerView(),
+      save: (message) => (chosen(message["values"]) ? { saved: true, view: { ...powerView({ start: "together" }), revision: "r2" } } : { saved: false, errors: { "one.start_by": words } }),
+    });
+    const element = await show(server.hass);
+    const start = () => card(element, "zones").querySelector('[data-field="one.start_by"]') as HTMLElement;
+    // none of the three is marked for the person
+    expect([...start().querySelectorAll<HTMLInputElement>("input")].map((one) => one.checked)).toEqual([false, false, false]);
+    await save(element, "zones");
+    expect(server.saves()[0]?.["values"]).toEqual({ "one.way": "percent" });
+    expect(start().querySelector(".error")?.textContent?.trim()).toBe(words);
+    expect(drawn(element)).not.toContain(S("saved", language));
+    await choose(element, "one.start_by", 0);
+    expect(start().querySelector(".error")).toBeNull();
+    await save(element, "zones");
+    expect(server.saves()[1]?.["values"]).toEqual({ "one.way": "percent", "one.start_by": "together" });
+    expect(drawn(element)).toContain(S("saved", language));
   });
 
   it("refused with an error text that is empty or no text: a sentence of the page's own", async () => {
@@ -2536,12 +2631,12 @@ describe("the page's source knows no setting of the plugin's", () => {
       const body = new RegExp(`^class ${name}\\b[\\s\\S]*?(?=^\\S)`, "m").exec(params)?.[0] ?? "";
       return [...body.matchAll(/^    ([a-z][a-z0-9_]*): /gm)].map((one) => one[1] as string);
     });
-    return [...new Set([...found, "own_k", "own_pct", "lasts_min", "limit_by", "overrun_by"])];
+    return [...new Set([...found, "own_k", "own_w", "start_by", "lasts_min", "limit_by", "overrun_by"])];
   }
 
   it("the keys are read (so the check below checks something)", () => {
     expect(keys().length).toBeGreaterThan(10);
-    expect(keys()).toEqual(expect.arrayContaining(["limit_k", "end_pct", "way", "may_call", "keep", "overrun_s"]));
+    expect(keys()).toEqual(expect.arrayContaining(["limit_k", "end_k", "way", "may_call", "keep", "overrun_s", "start_by"]));
   });
 
   it("no key of a setting stands in the page's code", () => {

@@ -1,23 +1,62 @@
 {
   "answer": "idle",
-  "reason": "below_limit",
+  "reason": "not_alone",
   "control": "active",
   "unit": "°C",
   "zones": [
     {
-      "id": "entry-attic", "title": "Attic",
-      "state": "asks", "role": "adds", "way": "temperature", "blocked": null, "problem": null,
-      "may_call": false, "member": null, "holds": false, "demand": 40.0, "shortfall": 0.8,
-      "part": 0.0, "own_limit": 0.1, "to_end": null, "temperature": 20.2, "setpoint": 21.0
+      "id": "entry-attic",
+      "title": "Attic",
+      "state": "asks",
+      "role": "adds",
+      "way": "temperature",
+      "blocked": null,
+      "problem": null,
+      "may_call": false,
+      "member": null,
+      "holds": false,
+      "demand": 40.0,
+      "shortfall": 0.8,
+      "fill": 0.0,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.1,
+      "own_limit_w": null,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": 20.2,
+      "setpoint": 21.0
     },
     {
-      "id": "entry-living", "title": "Living room",
-      "state": "none", "role": "warm", "way": "temperature", "blocked": null, "problem": null,
-      "may_call": true, "member": null, "holds": false, "demand": 10.0, "shortfall": 0.0,
-      "part": 0.0, "own_limit": 0.1, "to_end": null, "temperature": 21.0, "setpoint": 21.0
+      "id": "entry-living",
+      "title": "Living room",
+      "state": "none",
+      "role": "warm",
+      "way": "temperature",
+      "blocked": null,
+      "problem": null,
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": 10.0,
+      "shortfall": 0.0,
+      "fill": 0.0,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.1,
+      "own_limit_w": null,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": 21.0,
+      "setpoint": 21.0
     }
   ],
   "others": [],
   "issues": [],
-  "house": {"fill": 0.0, "ran": false}
+  "house": {
+    "shortage_fill": 0.0,
+    "asked_w": null,
+    "threshold_w": 150,
+    "ran": false
+  }
 }

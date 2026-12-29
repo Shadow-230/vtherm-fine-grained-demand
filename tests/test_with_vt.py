@@ -1637,6 +1637,247 @@ async def test_the_button_changes_nothing_else_in_vt(world: World) -> None:
     } == before
 
 
+# --- by power: VT's own power threshold, and only the valves that are open --------------------
+
+FULL_W = {"device_power": 1000, "power_unit": "w"}
+"""A thermostat's power, in the words VT stores."""
+
+
+async def percent_house(
+    world: World, threshold: float, *, central: dict[str, Any] | None = None
+) -> None:
+    """VT with one counted relay thermostat of 1000 W that calls by power; VT's threshold of
+    active devices is off, its power threshold as given, in the unit its number has."""
+    world.way = Way.PERCENT
+    await world.vt()
+    await world.add(CENTRAL, central_data() | (central or {}))
+    await world.add(ZONE_A, zone_data("zone_a", True) | FULL_W)
+    await both_thresholds(world, 0, threshold)
+
+
+@pytest.mark.parametrize(
+    ("central", "unit", "above", "reached"),
+    [({}, "W", 1001, 1000), ({"power_unit": "kw"}, "kW", 1.1, 1.0)],
+    ids=["watts", "kilowatts"],
+)
+async def test_a_zone_by_power_starts_the_boiler_at_vts_own_power_threshold(
+    world: World, central: dict[str, Any], unit: str, above: float, reached: float
+) -> None:
+    """VT's number is changed while everything runs: it counts at once, nothing is reloaded."""
+    await percent_house(world, above, central=central)
+    number = power_threshold_entity(world)
+    assert world.attrs(number)["unit_of_measurement"] == unit
+    runtime = await world.plugin()
+    await world.heat(ZONE_A, 30.0)  # far above the room: VT's duty is full, all of its 1000 W
+    await world.advance(120)
+    share = world.snap.decision.zones[ZONE_A]
+    assert world.state("input_boolean.test_zone_a_switch") == "on"
+    assert world.zone(ZONE_A).power_w == 1000.0
+    assert 0.9 < share.part < 1.0
+    assert share.asked_w == world.snap.decision.asked_w
+    assert 900.0 < world.snap.decision.asked_w <= 1000.0
+    assert world.snap.decision.shortage_fill is None  # no zone by temperature
+    assert world.snap.decision.reason is HouseReason.BELOW_LIMIT
+    assert runtime.command is False
+    assert world.state(BOILER) == "off"
+    await world.call("number", "set_value", entity_id=number, value=reached)
+    await world.advance(60)
+    assert read_central(world.hass).power_threshold_w == 1000.0
+    assert world.snap.threshold_w == 1000.0
+    assert world.snap.decision.zones[ZONE_A].part == pytest.approx(1.0)
+    assert runtime.command is True
+    assert world.state(BOILER) == "on"
+    assert world.runtime is runtime
+    assert runtime.failed is False
+
+
+HOME_POWER = "sensor.test_home_power"
+AUTO_UNIT = {"power_sensor_entity_id": HOME_POWER, "power_unit": "auto"}
+"""VT's central configuration with the home's power sensor, VT's unit left to follow it."""
+
+
+def home_power(world: World) -> None:
+    """The home's power sensor reports, in kW."""
+    world.hass.states.async_set(HOME_POWER, "2.4", {"unit_of_measurement": "kW"})
+
+
+def shown_threshold(world: World) -> tuple[float, str]:
+    """VT's own number for its power threshold, as the user sees it."""
+    number = power_threshold_entity(world)
+    return float(world.state(number)), world.attrs(number)["unit_of_measurement"]
+
+
+async def second_kilowatt(world: World) -> None:
+    """Another counted thermostat of 1000 W, off: with it the zones have 2000 W."""
+    await world.add(ZONE_B, zone_data("zone_b", True) | FULL_W)
+
+
+@pytest.mark.parametrize("reach", [False, True], ids=["zones-under-it", "zones-over-it"])
+async def test_the_homes_power_sensor_gone_makes_no_lower_threshold_of_vts_number(
+    world: World, reach: bool
+) -> None:
+    """VT's number follows the unit of the sensor and is not converted: 1.5 kW becomes 1.5 W while
+    the sensor is missing. The zone asks for some 260 W: many times 1.5 W, far under 1500 W."""
+    home_power(world)
+    await percent_house(world, 1.5, central=AUTO_UNIT)
+    if reach:
+        await second_kilowatt(world)
+    assert shown_threshold(world) == (1.5, "kW")
+    runtime = await world.plugin()
+    await world.heat(ZONE_A, 19.2)
+    await world.advance(60)
+    assert world.snap.threshold_w == 1500.0
+    world.hass.states.async_remove(HOME_POWER)
+    asked: list[float] = []
+    for _ in range(20):
+        await world.advance(30)
+        asked.append(world.snap.decision.zones[ZONE_A].part)
+        assert runtime.command is False
+        assert world.state(BOILER) == "off"
+    assert shown_threshold(world) == (1.5, "W")  # the fact the rule rests on
+    assert read_central(world.hass).power_threshold_w == 1.5
+    assert world.snap.threshold_w == 1500.0
+    assert 0.1 < max(asked) < 0.3  # it did ask, with its valve open
+    home_power(world)
+    await world.advance(60)
+    assert shown_threshold(world) == (1.5, "kW")
+    assert (world.snap.threshold_w, runtime.command) == (1500.0, False)
+    world.hass.states.async_remove(HOME_POWER)
+    await world.advance(60)
+    number = power_threshold_entity(world)
+    await world.call("number", "set_value", entity_id=number, value=200)  # the user's, in W
+    burned = set()
+    for _ in range(12):  # a whole cycle of its relay: the boiler rests while that is off
+        await world.advance(30)
+        burned.add((runtime.command, world.state(BOILER)))
+    assert world.snap.threshold_w == 200.0
+    assert (True, "on") in burned
+    assert runtime.failed is False
+
+
+async def test_a_start_while_the_homes_power_sensor_is_missing_heals_once_it_is_back(
+    world: World,
+) -> None:
+    """The plugin starts while VT shows 1.5 kW as 1.5 W and can know no better; the sensor back,
+    VT shows 1.5 kW, which the zones' 2000 W can reach: a small request starts nothing then."""
+    home_power(world)
+    await percent_house(world, 1.5, central=AUTO_UNIT)
+    await second_kilowatt(world)
+    world.hass.states.async_remove(HOME_POWER)
+    await world.advance(60)
+    assert shown_threshold(world) == (1.5, "W")
+    runtime = await world.plugin()
+    await world.advance(60)
+    assert world.snap.threshold_w == 1.5
+    home_power(world)
+    await world.advance(60)
+    assert shown_threshold(world) == (1.5, "kW")
+    assert world.snap.threshold_w == 1500.0
+    await world.heat(ZONE_A, 19.2)  # some 260 W
+    asked: list[float] = []
+    for present in (True, False):
+        if not present:
+            world.hass.states.async_remove(HOME_POWER)
+        for _ in range(12):
+            await world.advance(30)
+            asked.append(world.snap.decision.zones[ZONE_A].part)
+            assert world.snap.threshold_w == 1500.0
+            assert runtime.command is False
+            assert world.state(BOILER) == "off"
+    assert 0.1 < max(asked) < 0.3  # it did ask, with its valve open
+    assert runtime.failed is False
+
+
+async def test_the_homes_power_sensor_come_later_makes_no_higher_threshold_of_vts_number(
+    world: World,
+) -> None:
+    """The other way round: 900 W, set while the sensor was not there, becomes 900 kW."""
+    await percent_house(world, 900, central=AUTO_UNIT)
+    assert shown_threshold(world) == (900.0, "W")
+    runtime = await world.plugin()
+    await world.advance(60)
+    home_power(world)
+    await world.advance(60)
+    assert shown_threshold(world) == (900.0, "kW")
+    assert world.snap.threshold_w == 900.0
+    assert runtime.command is False
+    await world.heat(ZONE_A, 30.0)  # all of its 1000 W
+    await world.advance(120)
+    assert world.snap.decision.zones[ZONE_A].part == pytest.approx(1000.0 / 900.0)
+    assert runtime.command is True
+    assert world.state(BOILER) == "on"
+
+
+async def test_what_counts_by_power_is_the_share_of_the_power_vt_asks_for(
+    world: World,
+) -> None:
+    """VT asks for 45.5 % of 1000 W: under a threshold of 500 W, over one of 400 W."""
+    await percent_house(world, 500)
+    world.temp(ZONE_A, "20.0")
+    runtime = await world.plugin()
+    await world.advance(60)
+    await world.heat(ZONE_A, 20.5)
+    await world.advance(30)
+    assert world.state("input_boolean.test_zone_a_switch") == "on"
+    assert world.snap.decision.zones[ZONE_A].part == pytest.approx(0.91, abs=0.02)
+    assert runtime.command is False
+    assert world.state(BOILER) == "off"
+    await world.call("number", "set_value", entity_id=power_threshold_entity(world), value=400)
+    await world.advance(30)
+    assert world.state("input_boolean.test_zone_a_switch") == "on"
+    assert world.snap.decision.zones[ZONE_A].part == pytest.approx(1.14, abs=0.02)
+    assert runtime.command is True
+    assert world.state(BOILER) == "on"
+
+
+async def test_a_zone_by_power_with_its_valve_shut_starts_nothing_until_it_opens(
+    world: World,
+) -> None:
+    """The head's valve reports 0 while VT asks for all of its power: many times over VT's
+    threshold, and still no call."""
+    world.way = Way.PERCENT
+    await world.vt()
+    await world.add(CENTRAL, central_data())
+    await both_thresholds(world, 0, 100)
+    world.temp(ZONE_T, "15.0")
+    world.trv(action="idle", opening=0)
+    await world.add(ZONE_T, trv_data() | FULL_W)
+    await world.heat(ZONE_T, 21.0)
+    world.trv(action="idle", opening=0)  # VT's commands to the head are not obeyed
+    runtime = await world.plugin()
+    await world.advance(300)
+    given = world.zone(ZONE_T).reading.given
+    assert given.opening is False
+    assert given.demand is not None
+    assert given.demand * 1000.0 > 100.0
+    assert world.snap.decision.zones[ZONE_T].part == 0.0
+    assert runtime.command is False
+    assert world.state(BOILER) == "off"
+    world.trv(action="idle", opening=100)
+    await world.advance(120)
+    assert world.zone(ZONE_T).reading.given.opening is True
+    assert runtime.command is True
+    assert world.state(BOILER) == "on"
+
+
+async def test_with_vts_power_threshold_off_only_watts_given_start_the_boiler(
+    world: World,
+) -> None:
+    await percent_house(world, 0)
+    runtime = await world.plugin()
+    await world.heat(ZONE_A, 30.0)
+    await world.advance(120)
+    assert world.snap.decision.zones[ZONE_A].role is Role.NO_POWER
+    assert runtime.command is False
+    assert world.state(BOILER) == "off"
+    given = ZoneSettings(way=Way.PERCENT, own=300.0)
+    runtime.apply_settings(world.chosen(Settings(zones={ZONE_A: given})))
+    await world.advance(60)
+    assert world.snap.decision.zones[ZONE_A].role is Role.CALLS
+    assert runtime.command is True
+    assert world.state(BOILER) == "on"
+
+
 # --- a zone that may not call the boiler alone, beside the real VT --------------------------------
 
 
@@ -1654,7 +1895,7 @@ async def test_a_zone_that_may_not_call_alone_does_not_however_cold(
     assert share.value == pytest.approx(target - 19.0)  # it asks; its setting holds it back
     assert (share.part, share.member) == (0.0, None)
     assert world.snap.decision.outcome is Outcome.IDLE
-    assert world.snap.decision.reason is HouseReason.BELOW_LIMIT
+    assert world.snap.decision.reason is HouseReason.NOT_ALONE
     assert runtime.command is False
     assert world.state(BOILER) == "off"
     assert runtime.failed is False

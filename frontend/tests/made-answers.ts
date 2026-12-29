@@ -20,10 +20,14 @@ export function zoneRow(patch: Raw = {}): Raw {
     temperature: 21,
     setpoint: 20.5,
     shortfall: -0.5,
-    part: 0,
+    fill: 0,
+    asked_w: null,
+    power_w: 1000,
     own_limit: 1,
+    own_limit_w: null,
     holds: false,
     to_end: null,
+    to_end_w: null,
     ...patch,
   };
 }
@@ -39,13 +43,14 @@ export const living = (patch: Raw = {}): Raw =>
     temperature: 19.3,
     setpoint: 20.5,
     shortfall: 1.2,
-    part: 100,
+    fill: 1.2,
     holds: true,
     to_end: 0.4,
     ...patch,
   });
 
-/** A zone by per cent that counts with the others and is in no call. */
+/** A zone by power that counts with the others and is in no call: 24 % of its 1000 W is 240 W, of the threshold
+ * of 800 W; from 600 W it starts the boiler alone. */
 export const bedroom = (patch: Raw = {}): Raw =>
   zoneRow({
     id: "entry-bedroom",
@@ -53,10 +58,12 @@ export const bedroom = (patch: Raw = {}): Raw =>
     state: "asks",
     role: "adds",
     way: "percent",
-    demand: 40,
+    demand: 24,
     shortfall: 0.2,
-    part: 30,
-    own_limit: 80,
+    fill: null,
+    asked_w: 240,
+    own_limit: null,
+    own_limit_w: 600,
     ...patch,
   });
 
@@ -73,7 +80,8 @@ export const study = (patch: Raw = {}): Raw =>
     temperature: null,
     setpoint: null,
     shortfall: null,
-    part: null,
+    fill: null,
+    power_w: null,
     own_limit: null,
     ...patch,
   });
@@ -87,7 +95,7 @@ export function answer(patch: Raw = {}): Raw {
     zones: [living(), bedroom()],
     others: ["entry-garage"],
     issues: [],
-    house: { fill: 130, ran: false },
+    house: { shortage_fill: 1.2, asked_w: 240, threshold_w: 800, ran: false },
     ...patch,
   };
 }

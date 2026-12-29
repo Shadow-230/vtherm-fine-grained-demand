@@ -28,7 +28,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, ClassVar, Final, TypeGuard
@@ -62,12 +62,15 @@ from .core.params import (
     PUMP_DOMAINS,
     HouseParams,
     Way,
+    ZoneSettings,
     own_limit,
+    own_limit_w,
     usable_power,
+    usable_threshold,
     weights,
     written,
 )
-from .entity import limit_up
+from .entity import by_threshold, limit_up, start_by, watts_up
 from .heat import own_entities
 from .options import (
     BY_ENTITY,
@@ -85,6 +88,7 @@ from .options import (
     apply_zone,
     clean_options,
     error_values,
+    field_of,
     first_problem,
     form_errors,
     form_values,
@@ -97,7 +101,7 @@ from .options import (
     zone_values,
 )
 from .runtime import ControlState, ZbdRuntime
-from .units import degrees_of, example, number_text
+from .units import degrees_of, number_text
 from .vt_boundary import (
     VtCentral,
     count_threshold_off,
@@ -123,6 +127,11 @@ _ZONES_NOTE: Final = "zones_note"
 _MENU_STATE: Final = "menu_state"
 _ZONE_LINE: Final = "zone_line"
 _AUTO_NOTE: Final = "auto_note"
+_THRESHOLD_NOTE: Final = "threshold_note"
+_ALONE: Final = "alone"
+_RELAY_NOTE: Final = "relay_note"
+ZONE_NOTES: Final = ("way_note", "auto", "alone", "relay_note", "relay_note_w")
+"""The notes (``page_notes``) that say something of one zone."""
 _SECTION_IDS: Final = frozenset(item.value for item in Section)
 """The ids of the form's sections: the keys of an answer that hold the section's fields."""
 _MET: Final = 1e-6
@@ -222,7 +231,9 @@ def vt_checks(
     elif count_threshold_off(count) and power_threshold_off(power):
         checks.append((VtCheck.THRESHOLDS_ZERO, {}))
     else:
-        values = {"count": f"{count:g}", "power": f"{power:g}"}
+        unit = central.power_threshold_unit
+        shown = f"{power:g}" if unit is None else f"{power:g} {unit}"  # as VT shows it
+        values = {"count": f"{count:g}", "power": shown}
         checks.append((VtCheck.THRESHOLDS_SET, values))
     if zones is None:
         checks.append((VtCheck.ZONES_UNREADABLE, {}))
@@ -254,33 +265,76 @@ class ZonesOffer:
     """The zones VT's central boiler counts; empty when none, or VT cannot be read."""
     weights: Mapping[str, float]
     """Each one's weight, from the powers of them all."""
+    threshold_w: float | None
+    """VT's own power threshold in watts: 0 is off; None while it cannot be read."""
     note: ZonesNote | None
     """Set only when there is no zone to show."""
-
-    @property
-    def ids(self) -> tuple[str, ...]:
-        return tuple(zone.unique_id for zone in self.zones)
 
     def zone(self, unique_id: str) -> VtZone | None:
         return next((zone for zone in self.zones if zone.unique_id == unique_id), None)
 
 
+def _threshold_w(hass: HomeAssistant) -> float | None:
+    """VT's power threshold in watts, as the running plugin takes it; None while VT shows none that
+    can be read."""
+    central = read_central(hass)
+    if central.power_threshold_w is None:
+        return None
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        runtime = getattr(entry, "runtime_data", None)
+        if isinstance(runtime, ZbdRuntime):
+            told = runtime.threshold_of(central)
+            return None if told is None else told.watts
+    return central.power_threshold_w
+
+
 def zones_offer(hass: HomeAssistant) -> ZonesOffer:
     """The zones to show now, from ``zones.py`` only. Never raises for an unreadable VT."""
     if VT_DOMAIN not in hass.config.components:
-        return ZonesOffer((), {}, ZonesNote.VT_MISSING)
+        return ZonesOffer((), {}, None, ZonesNote.VT_MISSING)
+    threshold_w = _threshold_w(hass)
     try:
         zones = counted_zones(vt_zones(hass))
     except ZonesUnreadable:
-        return ZonesOffer((), {}, ZonesNote.UNREADABLE)
+        return ZonesOffer((), {}, threshold_w, ZonesNote.UNREADABLE)
     powers = {zone.unique_id: zone.power_w for zone in zones}
-    return ZonesOffer(zones, weights(powers), None if zones else ZonesNote.NONE)
+    return ZonesOffer(zones, weights(powers), threshold_w, None if zones else ZonesNote.NONE)
 
 
 def unit_text(item: OptionField, degrees: Degrees) -> str:
     """The unit written beside ``item``'s number, in a form or an error text: Home Assistant's
     for a temperature difference."""
     return degrees.symbol if item.unit is Unit.DEGREES else item.unit.value
+
+
+def _visible(item: OptionField) -> Any:
+    """When the form shows ``item``, as Home Assistant's conditions, all of which have to hold;
+    None: always. Home Assistant has no "or", so of two cases a choice that only one of them names
+    must not have another value: in the other case it is hidden, and has none. Such a field is
+    shown too while that choice is still to be made."""
+    if not item.or_when:
+        return [{"field": key, "value": wanted} for key, wanted in item.when] or None
+    cases = dict(item.when), dict(item.or_when)
+    conditions: list[dict[str, Any]] = []
+    for key in {**cases[0], **cases[1]}:
+        wanted = [case[key] for case in cases if key in case]
+        asked = field_of(key)
+        values: Sequence[object] = (asked.choices if asked else ()) or (True, False)
+        others = [value for value in values if value not in wanted]
+        if len(wanted) < len(cases):
+            one = len(others) == 1
+            conditions.append(
+                {
+                    "field": key,
+                    "operator": "not_eq" if one else "not_in",
+                    "value": others[0] if one else others,
+                }
+            )
+        elif others:
+            conditions.append({"field": key, "operator": "in", "value": wanted})
+        else:
+            conditions.append({"field": key, "operator": "exists"})
+    return conditions
 
 
 def field_entry(
@@ -298,12 +352,7 @@ def field_entry(
     preselected. ``choices``: those offered, where not all of the field's. ``excluded``: the
     entities an entity's selector does not offer. A field shown only for some choices carries
     them as its condition."""
-    visible: Any = [
-        {"field": key, "operator": "in", "value": list(wanted)}
-        if isinstance(wanted, tuple)
-        else {"field": key, "value": wanted}
-        for key, wanted in item.when
-    ] or None
+    visible = _visible(item)
     selector: BooleanSelector | EntitySelector | NumberSelector | SelectSelector
     if item.entity:
         selector = EntitySelector(
@@ -383,8 +432,8 @@ def flatten_answers(answers: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def way_choices(zone: VtZone, options: Mapping[str, Any]) -> tuple[str, ...]:
-    """The ways a zone's page offers: per cent only where VT gives a percentage, and where it is
-    stored already (nothing switches by itself)."""
+    """The ways a zone's page offers: by power only where VT says how much the zone asks for, and
+    where it is stored already (nothing switches by itself)."""
     offered = zone.has_percent is not False
     if offered or zone_settings(options, zone.unique_id).way is Way.PERCENT:
         return tuple(way.value for way in Way)
@@ -438,18 +487,20 @@ def error_number(value: object, unit: str, language: str) -> str:
     return str(value)
 
 
-def limit_text(way: Way, limit: float, degrees: Degrees, language: str) -> str:
-    """A zone's limit (in the core's unit) as a person reads it, rounded up, so that the zone
-    acts at the figure shown: degrees with two decimals at most, per cent with one."""
-    if way is Way.PERCENT:
-        return number_text(limit_up(limit * 100.0, 1) or 0.0, "%", language)
+def limit_text(limit: float, degrees: Degrees, language: str) -> str:
+    """A zone's limit by temperature, in kelvin, as a person reads it: two decimals at most,
+    rounded up, so that the zone acts at the figure shown."""
     return number_text(limit_up(limit * degrees.per_k, 2) or 0.0, degrees.symbol, language)
+
+
+def watts_text(power: float, language: str) -> str:
+    """A power as a person reads it, in whole watts; a limit is given up (``watts_up``)."""
+    return number_text(round(power), Unit.WATTS.value, language)
 
 
 def error_placeholders(
     texts: Mapping[str, str],
     category: str,
-    selector: Mapping[str, str],
     candidate: Mapping[str, Any],
     step: Step,
     item: OptionField,
@@ -459,47 +510,69 @@ def error_placeholders(
     offer: ZonesOffer,
     unique_id: str = "",
 ) -> dict[str, str]:
-    """The placeholders of an error's text: the setting's label (``field``), and what
-    ``options.py`` says of the error, in the unit and the language given; ``zone`` is the title
-    of the zone whose limit it is, or the whole home. ``candidate``: the options the error was
-    found in (the answers applied)."""
+    """The placeholders of an error's text: the setting's label (``field``), and the numbers
+    ``options.py`` says of the error, in the unit and the language given. ``candidate``: the
+    options the error was found in (the answers applied)."""
     found: dict[str, str] = {"field": field_label(texts, category, item)}
     unit = unit_text(item, degrees)
-    values = error_values(candidate, step, item.key, code, degrees, unique_id, offer.ids)
+    zone = offer.zone(unique_id)
+    values = error_values(
+        candidate,
+        step,
+        item.key,
+        code,
+        degrees,
+        unique_id,
+        power_w=None if zone is None else zone.power_w,
+        threshold_w=offer.threshold_w,
+    )
     for name, value in values.items():
-        if name == "zone":
-            zone = offer.zone(value) if isinstance(value, str) else None
-            found[name] = zone.title if zone else option_text(selector, _AUTO_NOTE, "home")
-        elif name == "own" and _is_number(value):
-            found[name] = error_number(limit_up(value, 1), unit, language)
-        else:
-            number = round(value, 2) if _is_number(value) else value
-            found[name] = error_number(number, unit, language)
+        found[name] = error_number(round(value, 2), unit, language)
     return found
 
 
 def zone_line(
     zone: VtZone,
-    weight: float,
+    offer: ZonesOffer,
     options: Mapping[str, Any],
     selector: Mapping[str, str],
     degrees: Degrees,
     language: str,
 ) -> str:
     """A zone of the list in a few words: its title, its way and from where it calls."""
+    house = settings_from_options(options)[0].house
     settings = zone_settings(options, zone.unique_id)
     way = settings.way
     if way is None:
         return f"{zone.title} · {option_text(selector, _ZONE_LINE, 'no_way')}"
-    if way is Way.PERCENT and zone.has_percent is False:
-        last = option_text(selector, _ZONE_LINE, "no_percent")
+    if way is Way.PERCENT:
+        last = _power_line(zone, offer, settings, house, selector, language)
     elif not settings.may_call:
         last = option_text(selector, _ZONE_LINE, "not_alone")
     else:
-        house = settings_from_options(options)[0].house
-        limit = limit_text(way, own_limit(house, settings, weight), degrees, language)
+        weight = offer.weights.get(zone.unique_id, 1.0)
+        limit = limit_text(own_limit(house, settings, weight), degrees, language)
         last = option_text(selector, _ZONE_LINE, "from").replace("{limit}", limit)
     return f"{zone.title} · {option_text(selector, _ZONE_LINE, way.value)} · {last}"
+
+
+def _power_line(
+    zone: VtZone,
+    offer: ZonesOffer,
+    settings: ZoneSettings,
+    house: HouseParams,
+    selector: Mapping[str, str],
+    language: str,
+) -> str:
+    """When a zone by power starts the boiler; or that it does not call now: VT does not say how
+    much it asks for, it has no power, or it waits for VT's power threshold and there is none."""
+    choice = start_by(settings) or "no_percent"
+    no_threshold = by_threshold(settings) and usable_threshold(offer.threshold_w) is None
+    if zone.has_percent is False or usable_power(zone.power_w) is None or no_threshold:
+        choice = "no_percent"
+    limit = watts_up(own_limit_w(house, settings, zone.power_w, offer.threshold_w))
+    text = option_text(selector, _ZONE_LINE, choice)
+    return text.replace("{limit}", "" if limit is None else watts_text(limit, language))
 
 
 def zones_without_way(offer: ZonesOffer, options: Mapping[str, Any]) -> list[str]:
@@ -517,40 +590,88 @@ def _auto_note(
     degrees: Degrees,
     language: str,
 ) -> str:
-    """The automatic limit of a zone and what stands behind it: both ways' figures as they are in
-    force, a written value that is raised, and the zone's weight."""
+    """The automatic limit of a zone by temperature and what stands behind it: the figure in force,
+    a written value that is raised, and the zone's weight."""
     house: HouseParams = settings_from_options(options)[0].house
     settings = zone_settings(options, zone.unique_id)
-    figures: dict[str, str] = {}
-    for way, name in ((Way.TEMPERATURE, "own_k"), (Way.PERCENT, "own_pct")):
-        limit = own_limit(house, replace(settings, way=way, own=None), weight)
-        figures[name] = limit_text(way, limit, degrees, language)
-    line = option_text(selector, _AUTO_NOTE, "temperature" if zone.has_percent is False else "both")
-    for name, figure in figures.items():
-        line = line.replace("{" + name + "}", figure)
-    lines = [line]
-    value = written(settings)
-    if settings.way is not None and value is not None:
+    automatic = own_limit(house, ZoneSettings(way=Way.TEMPERATURE), weight)
+    own_k = limit_text(automatic, degrees, language)
+    lines = [option_text(selector, _AUTO_NOTE, "temperature").replace("{own_k}", own_k)]
+    value = written(settings) if settings.way is Way.TEMPERATURE else None
+    if value is not None:
         limit = own_limit(house, settings, weight)
         if limit > value + _MET:
-            own = limit_text(settings.way, limit, degrees, language)
+            own = limit_text(limit, degrees, language)
             lines.append(option_text(selector, _AUTO_NOTE, "in_force").replace("{own}", own))
     if usable_power(zone.power_w) is None:
         lines.append(option_text(selector, _AUTO_NOTE, "no_power"))
     else:
-        share = number_text(round(weight * 100.0, 1), "%", language)
-        lines.append(option_text(selector, _AUTO_NOTE, "weight").replace("{weight}", share))
+        times = number_text(round(weight, 2), "×", language)
+        lines.append(option_text(selector, _AUTO_NOTE, "weight").replace("{weight}", times))
     return " ".join(lines)
 
 
-def automatic_limits(
-    offer: ZonesOffer, options: Mapping[str, Any], unique_id: str
-) -> dict[Way, float]:
-    """A zone's automatic limit by either way, from its weight, in the core's units."""
+def _threshold_note(offer: ZonesOffer, selector: Mapping[str, str], language: str) -> str:
+    """What VT's own power threshold is now, from which the zones by power start the boiler."""
+    if offer.threshold_w is None:
+        return option_text(selector, _THRESHOLD_NOTE, "unknown")
+    threshold = usable_threshold(offer.threshold_w)
+    if threshold is None:
+        return option_text(selector, _THRESHOLD_NOTE, "off")
+    power = watts_text(watts_up(threshold) or 0, language)
+    return option_text(selector, _THRESHOLD_NOTE, "set").replace("{power}", power)
+
+
+def _alone_note(zone: VtZone, offer: ZonesOffer, selector: Mapping[str, str], language: str) -> str:
+    """Whether a zone by power can reach VT's power threshold by itself, or why it cannot be
+    told."""
+    threshold, power = usable_threshold(offer.threshold_w), usable_power(zone.power_w)
+    if power is None:
+        return option_text(selector, _ALONE, "no_power")
+    if threshold is None:
+        return option_text(selector, _ALONE, "unknown" if offer.threshold_w is None else "off")
+    reaches = power >= threshold * (1.0 - _MET)
+    text = option_text(selector, _ALONE, "reaches" if reaches else "never")
+    limit = watts_up(threshold) or 0
+    shown = max(round(power), limit) if reaches else min(round(power), limit - 1)
+    text = text.replace("{power}", watts_text(shown, language))
+    return text.replace("{threshold}", watts_text(limit, language))
+
+
+def _relay_notes(
+    zone: VtZone, delay_s: float | None, selector: Mapping[str, str], language: str
+) -> tuple[str, str]:
+    """From how long a turn of its relay, and from how many watts asked for, the zone's valve has
+    time to open: a share of the relay's cycle by temperature, watts by power. Each empty where it
+    cannot be told; both without a relay."""
+    cycle, power = zone.relay_cycle_s, usable_power(zone.power_w)
+    if cycle is None or cycle <= 0 or delay_s is None or delay_s <= 0:
+        return "", ""
+    share = min(delay_s / cycle, 1.0)
+    on_time = option_text(selector, _RELAY_NOTE, "on_time")
+    on_time = on_time.replace("{n}", number_text(math.ceil(share * 100.0 - _MET), "%", language))
+    if power is None:
+        return on_time, ""
+    asked = watts_text(math.ceil(share * power - _MET), language)
+    return on_time, option_text(selector, _RELAY_NOTE, "from").replace("{n}", asked)
+
+
+def shown_zone(
+    offer: ZonesOffer, options: Mapping[str, Any], unique_id: str, degrees: Degrees
+) -> dict[str, Any]:
+    """The values of a zone's page (``zone_values``) with what VT says of the zone now."""
     house = settings_from_options(options)[0].house
-    settings = zone_settings(options, unique_id)
-    weight = offer.weights.get(unique_id, 1.0)
-    return {way: own_limit(house, replace(settings, way=way, own=None), weight) for way in Way}
+    zone = offer.zone(unique_id)
+    by_temperature = ZoneSettings(way=Way.TEMPERATURE)
+    automatic = own_limit(house, by_temperature, offer.weights.get(unique_id, 1.0))
+    return zone_values(
+        options,
+        unique_id,
+        {Way.TEMPERATURE: automatic},
+        degrees,
+        power_w=None if zone is None else zone.power_w,
+        threshold_w=offer.threshold_w,
+    )
 
 
 def page_notes(
@@ -564,15 +685,22 @@ def page_notes(
     delay_s: float | None = None,
 ) -> dict[str, str]:
     """The lines the pages make from what VT says now, each empty where it has nothing to say:
-    ``note`` (why there is no zone), ``power_note``, and of the zone ``unique_id`` ``way_note``,
-    ``auto`` and ``relay_note``. ``delay_s``: VT's activation delay."""
-    notes = dict.fromkeys(("note", "power_note", "way_note", "auto", "relay_note"), "")
+    ``note`` (why there is no zone), ``power_note``, ``threshold_note``, and of the zone
+    ``unique_id`` ``way_note``, ``auto``, ``alone``, ``relay_note`` (by temperature) and
+    ``relay_note_w`` (by power). ``delay_s``: VT's activation delay."""
+    notes = dict.fromkeys(("note", "power_note", "threshold_note", *ZONE_NOTES), "")
+    notes["threshold_note"] = _threshold_note(offer, selector, language)
     if offer.note is not None:
         notes["note"] = option_text(selector, _ZONES_NOTE, offer.note.value)
-    if len(offer.zones) > 1:
-        without = [zone.title for zone in offer.zones if usable_power(zone.power_w) is None]
-        text = option_text(selector, "power_note", "no_power" if without else "powers_given")
-        notes["power_note"] = text.replace("{zones}", ", ".join(without))
+    without = [zone for zone in offer.zones if usable_power(zone.power_w) is None]
+    # One zone alone by temperature needs no power: there is none to compare it with.
+    by_power = [
+        zone for zone in without if zone_settings(options, zone.unique_id).way is Way.PERCENT
+    ]
+    if by_power or (without and len(offer.zones) > 1):
+        text = option_text(selector, "power_note", "no_power")
+        titles = ", ".join(zone.title for zone in without)
+        notes["power_note"] = text.replace("{zones}", titles)
     zone = offer.zone(unique_id)
     if zone is None:
         return notes
@@ -581,11 +709,8 @@ def page_notes(
         notes["way_note"] = option_text(selector, "way_note", "lost" if lost else "no_percent")
     weight = offer.weights.get(unique_id, 1.0)
     notes["auto"] = _auto_note(zone, weight, options, selector, degrees, language)
-    cycle = zone.relay_cycle_s
-    if cycle is not None and cycle > 0 and delay_s is not None and delay_s > 0:
-        share = min(math.ceil(delay_s / cycle * 100.0 - _MET), 100)
-        text = option_text(selector, "relay_note", "from")
-        notes["relay_note"] = text.replace("{n}", number_text(share, "%", language))
+    notes["alone"] = _alone_note(zone, offer, selector, language)
+    notes["relay_note"], notes["relay_note_w"] = _relay_notes(zone, delay_s, selector, language)
     return notes
 
 
@@ -603,27 +728,17 @@ async def async_pictures(hass: HomeAssistant) -> str:
     return STATIC_URL
 
 
-def field_placeholders(
-    degrees: Degrees,
-    language: str,
-    options: Mapping[str, Any],
-    notes: Mapping[str, str],
-    pictures: str,
-) -> dict[str, str]:
+def field_placeholders(notes: Mapping[str, str], pictures: str) -> dict[str, str]:
     """The placeholders the texts of the pages and errors carry, always all of them (an error's
-    empty until an error fills them): the numbers of the examples in the user's unit, written as
-    ``language`` writes them, the pictures' address and the notes (``page_notes``)."""
-    house = settings_from_options(options)[0].house
+    empty until an error fills them): the pictures' address and the notes (``page_notes``)."""
     return {
-        **example(degrees, language, house),
         "pictures": pictures,
         **notes,
         "zone": "",
         "field": "",
         "low": "",
         "high": "",
-        "own": "",
-        "end": "",
+        "threshold": "",
     }
 
 
@@ -733,7 +848,6 @@ class _Parts(ConfigEntryBaseFlow):
                 answers,
                 degrees=asked,
                 own_entities=own_entities(self.hass),
-                counted=offer.ids,
             )
             if not errors:
                 before = self._options
@@ -775,7 +889,7 @@ class _Parts(ConfigEntryBaseFlow):
                 value=zone.unique_id,
                 label=zone_line(
                     zone,
-                    offer.weights.get(zone.unique_id, 1.0),
+                    offer,
                     self._options,
                     texts,
                     degrees,
@@ -812,7 +926,8 @@ class _Parts(ConfigEntryBaseFlow):
                 answers,
                 degrees=asked,
                 unique_id=zone.unique_id,
-                counted=offer.ids,
+                power_w=zone.power_w,
+                threshold_w=offer.threshold_w,
             )
             candidate = apply_zone(self._options, zone.unique_id, answers, degrees=asked)
             if not errors:
@@ -820,8 +935,7 @@ class _Parts(ConfigEntryBaseFlow):
                     self._changed.add(Step.ZONES)
                 self._options = dict(candidate)
                 return await self.async_step_zones()
-        automatic = automatic_limits(offer, self._options, zone.unique_id)
-        values = zone_values(self._options, zone.unique_id, automatic, degrees=degrees)
+        values = shown_zone(offer, self._options, zone.unique_id, degrees)
         for item in ZONE_FIELDS:
             if item.key in answers:
                 values[item.key] = _retyped(item, answers[item.key], asked, degrees)
@@ -853,7 +967,7 @@ class _Parts(ConfigEntryBaseFlow):
             delay_s=read_central(self.hass).boiler.delay_s,
         )
         pictures = await async_pictures(self.hass)
-        placeholders = field_placeholders(degrees, language, candidate, notes, pictures)
+        placeholders = field_placeholders(notes, pictures)
         choices: dict[str, Sequence[str]] = {}
         if zone is not None:
             placeholders["zone"] = zone.title
@@ -869,7 +983,6 @@ class _Parts(ConfigEntryBaseFlow):
                 error_placeholders(
                     texts,
                     self._CATEGORY,
-                    selector,
                     candidate,
                     step,
                     item,

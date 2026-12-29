@@ -5,19 +5,58 @@
   "unit": "°C",
   "zones": [
     {
-      "id": "entry-bedroom", "title": "Bedroom",
-      "state": "asks", "role": "adds", "way": "percent", "blocked": null, "problem": null,
-      "may_call": true, "member": null, "holds": false, "demand": 30.0, "shortfall": 0.8,
-      "part": 50.0, "own_limit": 60.0, "to_end": null, "temperature": 20.2, "setpoint": 21.0
+      "id": "entry-bedroom",
+      "title": "Bedroom",
+      "state": "asks",
+      "role": "adds",
+      "way": "percent",
+      "blocked": null,
+      "problem": null,
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": 30.0,
+      "shortfall": 0.8,
+      "fill": null,
+      "asked_w": 300,
+      "power_w": 1000,
+      "own_limit": null,
+      "own_limit_w": 600,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": 20.2,
+      "setpoint": 21.0
     },
     {
-      "id": "entry-living", "title": "Living room",
-      "state": "asks", "role": "adds", "way": "temperature", "blocked": null, "problem": null,
-      "may_call": true, "member": null, "holds": false, "demand": 90.0, "shortfall": 0.2,
-      "part": 40.0, "own_limit": 0.5, "to_end": null, "temperature": 20.8, "setpoint": 21.0
+      "id": "entry-living",
+      "title": "Living room",
+      "state": "asks",
+      "role": "adds",
+      "way": "temperature",
+      "blocked": null,
+      "problem": null,
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": 90.0,
+      "shortfall": 0.2,
+      "fill": 0.4,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.5,
+      "own_limit_w": null,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": 20.8,
+      "setpoint": 21.0
     }
   ],
   "others": [],
   "issues": [],
-  "house": {"fill": 90.0, "ran": false}
+  "house": {
+    "shortage_fill": 0.4,
+    "asked_w": 300,
+    "threshold_w": 1500,
+    "ran": false
+  }
 }

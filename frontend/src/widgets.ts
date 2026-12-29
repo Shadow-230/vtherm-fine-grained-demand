@@ -13,7 +13,7 @@
 import type { CentralContext, Hass } from "@vtherm/dashboard-sdk";
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { vtBoiler, type VtBoiler } from "./boiler";
-import { GAUGE_STYLES, gaugeDrawing, gaugeOf } from "./gauge";
+import { GAUGE_STYLES, gaugesDrawing, gaugesOf, knownGauges } from "./gauge";
 import { HistoryPoll } from "./history";
 import { REPAIRS_PATH, STYLES, line, zonesThatCount } from "./lines";
 import { Poll } from "./poll";
@@ -42,9 +42,6 @@ const HOUSE_STYLES = [
     .pictures.narrow {
       grid-template-columns: minmax(0, 1fr);
     }
-    .pictures .gauge {
-      max-width: 260px;
-    }
     @container (max-width: 640px) {
       .pictures {
         grid-template-columns: minmax(0, 1fr);
@@ -59,8 +56,8 @@ const HOUSE_STYLES = [
   `,
 ];
 
-/** The house, on the Overview: does the plugin ask for heat and why, the gauge of the fill, the last hours
- * as a small chart, which zones count, what Versatile Thermostat's boiler says, and the active repairs at
+/** The house, on the Overview: does the plugin ask for heat and why, a gauge for each way of calling, the last
+ * hours as a small chart, which zones count, what Versatile Thermostat's boiler says, and the active repairs at
  * the top. Who decides is said only where it is not this plugin; the rest is on the tab's own page, one
  * link away. */
 export class HouseWidget extends LitElement {
@@ -145,19 +142,18 @@ export class HouseWidget extends LitElement {
     `;
   }
 
-  /** The gauge of the fill and the small chart of the last hours; nothing for what there is no data of. */
+  /** The gauges and the small chart of the last hours; nothing for what there is no data of. */
   private pictures(t: Translate, language: string): TemplateResult | typeof nothing {
     const shown = this.poll.shown;
     if (shown.kind !== "view") return nothing;
-    // Where the fill is not known there is nothing to draw: the head says why.
-    const known = gaugeOf(shown.view, t, language);
-    const gauge = known === null || known.value === null ? null : known;
+    // Where it is not known what the zones ask for there is nothing to draw: the head says why.
+    const gauges = knownGauges(gaugesOf(shown.view, t, language));
     const stored = this.history.shown;
-    if (gauge === null && stored.kind !== "view") return nothing;
+    if (gauges === null && stored.kind !== "view") return nothing;
     return html`<div class=${this.narrow ? "pictures narrow" : "pictures"}>
-      ${gauge === null
+      ${gauges === null
         ? nothing
-        : html`<div><h4>${t("dashboard.overview.votes")}</h4>${gaugeDrawing(gauge, false)}</div>`}
+        : html`<div><h4>${t("dashboard.overview.near")}</h4>${gaugesDrawing(gauges, false)}</div>`}
       ${stored.kind !== "view"
         ? nothing
         : html`<vtherm-zone-boiler-demand-chart

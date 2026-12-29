@@ -42,7 +42,6 @@ from custom_components.vtherm_zone_boiler_demand.core.params import (
     HouseParams,
     Way,
     ZoneSettings,
-    weights,
 )
 from custom_components.vtherm_zone_boiler_demand.core.reading import Problem
 from custom_components.vtherm_zone_boiler_demand.core.zone import Block, ZoneResult, ZoneState
@@ -72,6 +71,21 @@ def built(path: Path) -> str:
     """A built file's text; its absence is a failure that says what to build."""
     assert path.is_file(), f"{path.name} is not built (npm run build); it ships with the plugin"
     return text(path)
+
+
+def holds(body: str, sentence: str) -> bool:
+    """The built module has the sentence, in any form the bundler writes one: a string of an
+    object, the inside of a literal in other quotes, or (a large catalog) a string within the text
+    of a ``JSON.parse("…")``, where every escape is escaped once more."""
+    written = json.dumps(sentence, ensure_ascii=False)
+    forms = (
+        written,
+        written[1:-1].replace('\\"', '"'),
+        json.dumps(written, ensure_ascii=False)[1:-1],
+    )
+    # The bundler writes a hard space as an escape; the sentence has the character itself.
+    plain = re.sub(r"\\+(?:xA0|u00[aA]0)", "\u00a0", body)
+    return any(form in plain for form in forms)
 
 
 def source(name: str) -> str:
@@ -144,6 +158,20 @@ def test_the_built_module_holds_no_path_outside_the_frontend_folder() -> None:
     assert not found, f"a path outside frontend/ is in the module: {found[:3]}"
 
 
+def test_a_sentence_is_found_in_every_form_the_bundler_writes_and_no_other_is() -> None:
+    sentence = 'Off.\n\nSay "on", then wait.'
+    as_json = json.dumps({"a": sentence}, ensure_ascii=False)
+    assert holds(f"x={as_json}", sentence)
+    assert holds("x='Off.\\n\\nSay \"on\", then wait.'", sentence)
+    assert holds(f"x=JSON.parse({json.dumps(as_json, ensure_ascii=False)})", sentence)
+    assert holds(r'x="from\xA05%"', "from\u00a05%")
+    assert holds(r'x=JSON.parse("{\"a\":\"from\xA05%\"}")', "from\u00a05%")
+    assert not holds(r'x="from 5%"', "from\u00a05%")
+    for other in ("Off.", 'Off. Say "on", then wait.', "Off.\n\nSay 'on', then wait. Or not."):
+        assert not holds("x=1", other)
+        assert not holds(f"x={as_json}", f"{other} More.")
+
+
 @pytest.mark.parametrize("language", ["en", "pl"])
 def test_the_built_module_holds_the_texts_as_they_are_now(language: str) -> None:
     """The module bundles the plugin's own entity and repair texts beside the tiles': a text changed
@@ -157,12 +185,7 @@ def test_the_built_module_holds_the_texts_as_they_are_now(language: str) -> None
 
     wanted = texts({key: plugin[key] for key in ("entity", "issues")})
     wanted += texts(tiles["dashboard"])
-    missing = [
-        text
-        for text in wanted
-        if json.dumps(text, ensure_ascii=False) not in body
-        and json.dumps(text, ensure_ascii=False)[1:-1].replace('\\"', '"') not in body
-    ]
+    missing = [text for text in wanted if not holds(body, text)]
     assert not missing, f"build the module again (npm run build in frontend/): {missing[:3]}"
 
 
@@ -292,13 +315,17 @@ def websocket_api_keys() -> dict[str, set[str]]:
             "holds",
             "demand",
             "shortfall",
-            "part",
+            "fill",
+            "asked_w",
+            "power_w",
             "own_limit",
+            "own_limit_w",
             "to_end",
+            "to_end_w",
             "temperature",
             "setpoint",
         },
-        "house": {"fill", "ran"},
+        "house": {"shortage_fill", "asked_w", "ran", "threshold_w"},
     }
 
 
@@ -669,12 +696,7 @@ def test_the_cards_module_holds_the_texts_as_they_are_now(language: str) -> None
     for section in ("cards", "house", "zone", "overview", "chart"):
         wanted += texts(dashboard[section])
     wanted += [dashboard[key] for key in ("loading", "not_running", "unreadable")]
-    missing = [
-        text
-        for text in wanted
-        if json.dumps(text, ensure_ascii=False) not in body
-        and json.dumps(text, ensure_ascii=False)[1:-1].replace('\\"', '"') not in body
-    ]
+    missing = [text for text in wanted if not holds(body, text)]
     assert not missing, f"build the module again (npm run build in frontend/): {missing[:3]}"
 
 
@@ -812,9 +834,9 @@ def test_the_cards_part_imports_no_vt_names_no_entity_and_writes_nothing() -> No
     assert "stored_api" not in body
 
 
-# --- the two pictures of the settings ------------------------------------------------------------
+# --- the picture of the settings ------------------------------------------------------------------
 
-PICTURES = ("one-zone.svg", "several-zones.svg")
+PICTURES = ("start-en.svg", "start-pl.svg")
 PICTURE_PARAGRAPH = re.compile(r"!\[[^\]]*\]\(([^)]*)\)")
 SVG = "{http://www.w3.org/2000/svg}"
 
@@ -835,60 +857,71 @@ def test_each_picture_named_in_the_texts_exists_and_is_in_the_served_folder(lang
                 name = address.removeprefix("{pictures}/")
                 assert (BUILT / name).is_file(), name
                 named.add(name)
-    assert named == set(PICTURES)
+    assert named == {f"start-{language}.svg"}
+    assert not list(BUILT.glob("points-*.svg"))
 
 
-@pytest.mark.parametrize("name", PICTURES)
-def test_the_pictures_hold_no_words_no_degrees_no_script_and_no_address(name: str) -> None:
-    body = text(BUILT / name)
+STARTS = {"en": "boiler starts", "pl": "kocioł rusza"}
+WAITS = {"en": "boiler waits", "pl": "kocioł czeka"}
+THE_MEASURE_GONE = re.compile(r"punkt|\bpoints?\b|procent|per ?cent", re.IGNORECASE)
+PICTURE_WATTS = {1500, 1600, 800, 700, 600, 300}
+"""VT's threshold of the picture's home and its zones' watts."""
+
+
+def picture_words(language: str) -> list[tuple[float, str]]:
+    """Each text of a picture with its height, from the top down."""
+    root = ElementTree.fromstring(text(BUILT / f"start-{language}.svg"))
+    found = [
+        (float(element.get("y", "nan")), "".join(element.itertext()).strip())
+        for element in root.iter(f"{SVG}text")
+    ]
+    return sorted(found, key=lambda pair: pair[0])
+
+
+@pytest.mark.parametrize("language", ["en", "pl"])
+def test_the_pictures_hold_no_degrees_no_points_no_script_and_no_address(language: str) -> None:
+    body = text(BUILT / f"start-{language}.svg")
     root = ElementTree.fromstring(body)
     assert root.tag == f"{SVG}svg"
     assert root.get("width") == "360"
     for element in root.iter():
         tag = element.tag.removeprefix(SVG)
-        assert tag in {"svg", "g", "rect", "circle", "path", "line", "text"}, tag
+        assert tag in {"svg", "g", "rect", "circle", "path", "line", "text", "tspan"}, tag
         for attribute, value in element.attrib.items():
             assert not attribute.startswith("on"), attribute
             assert "href" not in attribute, attribute
             assert "url(" not in value, value
             assert "//" not in value, value
-        said = (element.text or "").strip()
         if tag == "text":
-            assert re.fullmatch(r"(\d+ )?%", said), said  # per cent only
             assert float(element.get("font-size", "0")) >= 12
-        else:
-            assert not said, said
-    assert "°" not in body
+    for _, said in picture_words(language):
+        assert not THE_MEASURE_GONE.search(said), said
+    assert "°" not in body  # it holds for either unit and any limit
+    assert "%" not in body
     assert body.count("http") == 1  # the SVG namespace
 
 
-def rows_of(name: str) -> list[tuple[list[int], bool]]:
-    """Each row of a picture, by its figures of per cent and whether it ends in a flame."""
-    root = ElementTree.fromstring(text(BUILT / name))
-    bars: dict[float, list[int]] = {}
-    flames: list[float] = []
-    for element in root.iter():
-        found = re.fullmatch(r"(\d+) %", (element.text or "").strip())
-        # the figure of a part stands above its bar; the "100 %" of the line stands below it
-        if element.tag == f"{SVG}text" and found and element.get("font-size") == "13":
-            bars.setdefault(float(element.get("y", "nan")), []).append(int(found.group(1)))
-        place = re.match(r"translate\(\d+ (\d+)\)", element.get("transform", ""))
-        if element.tag == f"{SVG}path" and place:
-            flames.append(float(place.group(1)))
-    heights = sorted(bars)
-    return [(bars[y], any(abs(y - flame) < 34 for flame in flames)) for y in heights]
+@pytest.mark.parametrize("language", ["en", "pl"])
+def test_each_picture_shows_both_ways_with_their_starts_and_waits(language: str) -> None:
+    """By temperature two starts and a wait, then by power two starts and a wait."""
+    words = [said for _, said in picture_words(language)]
+    outcomes = [
+        STARTS[language] in said
+        for said in words
+        if STARTS[language] in said or WAITS[language] in said
+    ]
+    assert outcomes == [True, True, False, True, True, False]
+    watts = {int(figure) for said in words for figure in re.findall(r"(\d+) W\b", said)}
+    assert PICTURE_WATTS <= watts
 
 
-POWERS = {"small": 500.0, "small_2": 500.0, "middle": 1000.0, "middle_2": 1000.0, "big": 2000.0}
-
-
-def cold(way: Way, value: float) -> ZoneCall:
-    """A zone with an open valve that is ``value`` short (kelvin) or asks for ``value``."""
-    by_temperature = way is Way.TEMPERATURE
+def zone_call(way: Way, *, short: float | None = None, watts: float | None = None) -> ZoneCall:
+    """A zone with an open valve: ``short`` of its setpoint (kelvin), or asking for ``watts`` of
+    its 2000 W."""
     result = ZoneResult(
         blocked=None,
-        demand=None if by_temperature else value,
-        shortage_k=value if by_temperature else 0.0,
+        demand=None if watts is None else watts / 2000.0,
+        shortage_k=short,
         open=True,
         open_now=True,
         open_since=0.0,
@@ -901,35 +934,32 @@ def cold(way: Way, value: float) -> ZoneCall:
         unsure=False,
         state=ZoneState(),
     )
-    return ZoneCall(result=result, settings=ZoneSettings(way=way))
+    return ZoneCall(result=result, settings=ZoneSettings(way=way), power_w=2000.0)
 
 
-def decided(zones: dict[str, ZoneCall]) -> tuple[list[int], bool]:
-    """The zones' parts in per cent and whether the house of them calls the boiler."""
-    weight = weights(POWERS)
-    given = {
-        name: ZoneCall(result=call.result, settings=call.settings, weight=weight[name])
-        for name, call in zones.items()
-    }
-    decision = decide(HouseState(), HouseInput(zones=given), HouseParams(), 1000.0)
-    parts = [round(decision.zones[name].part * 100) for name in zones]
-    return parts, decision.outcome is Outcome.HEAT
+def starts(calls: list[ZoneCall]) -> bool:
+    zones = {str(index): call for index, call in enumerate(calls)}
+    given = HouseInput(zones=zones, threshold_w=1500.0)
+    return decide(HouseState(), given, HouseParams(), 1000.0).outcome is Outcome.HEAT
 
 
 def test_the_pictures_say_what_the_rule_does() -> None:
-    params = HouseParams()
-    half = params.limit_k / 2
-    one = [decided({name: cold(Way.TEMPERATURE, half)}) for name in ("big", "middle", "small")]
-    assert rows_of("one-zone.svg") == one
-    assert [heats for _, heats in one] == [True, False, False]
-    several = [
-        decided(
-            {
-                "middle": cold(Way.TEMPERATURE, half),
-                "small": cold(Way.PERCENT, params.limit_pct),
-            }
-        ),
-        decided({"small": cold(Way.TEMPERATURE, half), "small_2": cold(Way.TEMPERATURE, half)}),
+    limit = HouseParams().limit_k
+    by_temperature = [
+        [zone_call(Way.TEMPERATURE, short=limit)],
+        [zone_call(Way.TEMPERATURE, short=limit / 2) for _ in range(2)],
+        [zone_call(Way.TEMPERATURE, short=limit / 2)],
     ]
-    assert rows_of("several-zones.svg") == several
-    assert [heats for _, heats in several] == [True, False]
+    by_power = [
+        [zone_call(Way.PERCENT, watts=1600.0)],
+        [zone_call(Way.PERCENT, watts=800.0), zone_call(Way.PERCENT, watts=700.0)],
+        [zone_call(Way.PERCENT, watts=600.0), zone_call(Way.PERCENT, watts=300.0)],
+    ]
+    assert [starts(row) for row in by_temperature + by_power] == [
+        True,
+        True,
+        False,
+        True,
+        True,
+        False,
+    ]

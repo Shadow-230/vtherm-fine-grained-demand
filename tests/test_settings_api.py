@@ -43,10 +43,12 @@ from custom_components.vtherm_zone_boiler_demand.runtime import (
     ZbdRuntime,
 )
 from custom_components.vtherm_zone_boiler_demand.zones import MANAGER_NAME, ZoneLinkFactory
-from tests.flows import default_of, no_percent, relay, send, translations
+from tests.flows import default_of, no_percent, relay, selector_text, send, translations
 from tests.vt_fakes import (
+    THRESHOLD_ENTITIES,
     FakeRuntime,
     RecordingApi,
+    add_threshold,
     add_vt_entry,
     central_infos,
     climate_entity,
@@ -141,6 +143,11 @@ class House:
         factory = self.api.get_feature_manager(MANAGER_NAME) or ZoneLinkFactory(self.hass)
         factory.create(fake)
         return fake
+
+    def vt_power(self, state: str, unit: str = "W") -> None:
+        """VT's own power threshold of its central boiler."""
+        add_threshold(self.hass, "power", None)
+        set_state(self.hass, THRESHOLD_ENTITIES["power"], state, unit_of_measurement=unit)
 
     async def setup(self, options: dict[str, Any] | None = None) -> ZbdRuntime:
         if options is not None:
@@ -341,16 +348,23 @@ def values_of(view: Mapping[str, Any], page_id: str) -> dict[str, Any]:
     """What the page would send back untouched: the fields its conditions show, the pump apart."""
     fields = fields_of(view, page_id)
     values = {key: item["value"] for key, item in fields.items()}
+
+    def holds(case: list[dict[str, Any]]) -> bool:
+        return all(values.get(c["field"]) == c["value"] for c in case)
+
     return {
         key: value
         for key, value in values.items()
         if key != "pump_entity"
-        and all(values.get(c["field"]) == c["value"] for c in fields[key]["when"])
+        and (
+            holds(fields[key]["when"])
+            or (bool(fields[key]["or_when"]) and holds(fields[key]["or_when"]))
+        )
     }
 
 
-def when(item: Mapping[str, Any]) -> set[tuple[str, object]]:
-    return {(c["field"], c["value"]) for c in item["when"]}
+def when(item: Mapping[str, Any], name: str = "when") -> set[tuple[str, object]]:
+    return {(c["field"], c["value"]) for c in item[name]}
 
 
 # --- reading ------------------------------------------------------------------------------------
@@ -366,14 +380,15 @@ async def test_the_view_has_the_home_page_and_the_zones_page(house: House, tab: 
     assert view["unit"] == "°C"
     assert [section["id"] for section in page_of(view, "home")["sections"]] == [
         "temperature",
-        "percent",
         "common",
     ]
     [section] = page_of(view, "zones")["sections"]
     assert (section["id"], section["name"]) == ("z1", "Hall")
-    assert set(fields_of(view, "zones")) == {
-        f"z1.{key}" for key in ("way", "may_call", "own_k", "own_pct", "keep")
+    # the two choices of a way's own may wait until a way is stored
+    assert set(fields_of(view, "zones")) - {"z1.limit_by", "z1.start_by"} == {
+        f"z1.{key}" for key in ("way", "may_call", "own_k", "own_w", "keep")
     }
+    assert not {"limit_pct", "end_pct"} & set(fields_of(view, "home"))
 
 
 async def test_no_way_is_preselected_in_the_panel(house: House, tab: Tab) -> None:
@@ -385,15 +400,28 @@ async def test_no_way_is_preselected_in_the_panel(house: House, tab: Tab) -> Non
         assert fields[f"{uid}.way"]["value"] is None, uid
 
 
-async def test_the_panels_fields_carry_the_forms_conditions(house: House, tab: Tab) -> None:
-    await running(house, {"zones": {"z1": {"way": "temperature"}}})
+@pytest.mark.parametrize("way", ["temperature", "percent"])
+async def test_the_panels_fields_carry_the_forms_conditions(
+    house: House, tab: Tab, way: str
+) -> None:
+    await running(house, {"zones": {"z1": {"way": way}}})
     view = await tab.read()
     zones = fields_of(view, "zones")
+    assert when(zones["z1.limit_by"]) == {("z1.way", "temperature")}
     assert when(zones["z1.own_k"]) == {("z1.way", "temperature"), ("z1.limit_by", "value")}
-    assert when(zones["z1.own_pct"]) == {("z1.way", "percent"), ("z1.limit_by", "value")}
-    assert when(zones["z1.keep"]) == {("z1.may_call", False)}
-    for key in ("z1.way", "z1.may_call", "z1.limit_by"):
-        assert when(zones[key]) == set(), key
+    assert when(zones["z1.may_call"]) == {("z1.way", "temperature")}
+    assert when(zones["z1.start_by"]) == {("z1.way", "percent")}
+    assert when(zones["z1.own_w"]) == {("z1.way", "percent"), ("z1.start_by", "alone_from")}
+    keys = [item["key"] for s in page_of(view, "zones")["sections"] for item in s["fields"]]
+    assert len(keys) == len(set(keys))  # each field once
+    keep = zones["z1.keep"]
+    assert when(keep) == {("z1.way", "temperature"), ("z1.may_call", False)}
+    assert when(keep, "or_when") == {("z1.way", "percent"), ("z1.start_by", "helps")}
+    for key, item in (*zones.items(), *fields_of(view, "home").items()):
+        assert key == "z1.keep" or item["or_when"] == [], key
+    assert when(zones["z1.way"]) == set()
+    assert zones["z1.limit_by"]["value"] == "auto"
+    assert zones["z1.start_by"]["value"] == (None if way == "temperature" else "together")
     assert zones["z1.keep"]["value"] == "while_cold"  # a hidden field is sent with its value
     home = fields_of(view, "home")
     assert "overrun_by" not in home
@@ -401,18 +429,249 @@ async def test_the_panels_fields_carry_the_forms_conditions(house: House, tab: T
     assert when(home["overrun_min"]) == set()
 
 
-async def test_the_choice_of_a_limit_comes_once_a_way_is_stored(house: House, tab: Tab) -> None:
+@pytest.mark.parametrize(
+    ("way", "key", "other"),
+    [
+        ("temperature", "z1.limit_by", "z1.start_by"),
+        ("percent", "z1.start_by", "z1.limit_by"),
+    ],
+)
+async def test_the_choice_of_a_limit_is_the_ways_own(
+    house: House, tab: Tab, way: str, key: str, other: str
+) -> None:
+    """Negative: without a way, and with the other way, the choice is no answer to give."""
     await running(house)
-    assert "z1.limit_by" not in fields_of(await tab.read(), "zones")
-    mark = house.mark()
-    errors = await tab.errors("zones", {"z1.limit_by": "value"})
-    assert set(errors) == {"z1.limit_by"}
+    await tab.read()
     unknown = translations("en")["selector"]["settings_error"]["options"]["unknown_field"]
-    assert errors["z1.limit_by"].startswith(unknown.split("{")[0])
+    answer = {"z1.limit_by": "value", "z1.start_by": "helps"}
+
+    async def refused(name: str) -> None:
+        mark = house.mark()
+        errors = await tab.errors("zones", {name: answer[name]})
+        assert set(errors) == {name}
+        assert errors[name].startswith(unknown.split("{")[0])
+        house.assert_untouched(mark)
+
+    for name in (key, other):
+        await refused(name)
+    chosen = {"z1.start_by": "together"} if way == "percent" else {}
+    await tab.ok("zones", {"z1.way": way, **chosen})
+    stands = "together" if way == "percent" else "auto"
+    assert fields_of(tab.view, "zones")[key]["value"] == stands
+    await refused(other)
+
+
+async def test_a_way_by_power_is_not_saved_until_its_start_is_chosen(
+    house: House, tab: Tab
+) -> None:
+    await running(house)
+    await tab.read()
+    mark = house.mark()
+    errors = await tab.errors("zones", {"z1.way": "percent"})
+    assert set(errors) == {"z1.start_by"}
+    text = translations("en")["options"]["error"]["not_chosen"]
+    assert errors["z1.start_by"].startswith(text.split("{")[0])
+    assert "{" not in errors["z1.start_by"]
     house.assert_untouched(mark)
-    await tab.ok("zones", {"z1.way": "percent"})
-    field = fields_of(tab.view, "zones")["z1.limit_by"]
-    assert (field["value"], field["when"]) == ("auto", [])
+
+
+@pytest.mark.parametrize(
+    ("chosen", "stands"),
+    [
+        ({"z1.way": "percent", "z1.start_by": "helps"}, True),
+        ({"z1.way": "temperature", "z1.may_call": False}, True),
+        ({"z1.way": "percent", "z1.start_by": "together"}, False),
+        ({"z1.way": "temperature"}, False),
+    ],
+    ids=["helps", "may-not-call", "together", "may-call"],
+)
+async def test_when_to_keep_a_call_is_asked_of_a_zone_that_never_calls_alone(
+    house: House, tab: Tab, chosen: dict[str, Any], stands: bool
+) -> None:
+    """Either of the two cases asks it (``when`` or ``or_when``); elsewhere it is no answer."""
+    await running(house)
+    await tab.read()
+    answers = {**chosen, "z1.keep": "never"}
+    if stands:
+        await tab.ok("zones", answers)
+        assert house.options["zones"]["z1"]["keep"] == "never"
+        return
+    mark = house.mark()
+    assert set(await tab.errors("zones", answers)) == {"z1.keep"}
+    house.assert_untouched(mark)
+
+
+async def test_stored_watts_that_became_odd_block_no_other_save_in_the_tab(
+    house: House, tab: Tab
+) -> None:
+    """VT's power and threshold changed after a zone was saved: its watts stand as they are, and
+    the home page and another zone are saved all the same."""
+    odd = {"way": "percent", "start_by": "alone_from", "own_w": 900}
+    house.vt_power("400")
+    house.add_zone("z1", data=relay(500))
+    house.add_zone("z2", data=relay(1000))
+    await house.setup({"zones": {"z1": odd}})
+    await tab.read()
+    await tab.ok("zones", {"z2.way": "percent", "z2.start_by": "together"})
+    await tab.ok("home", {"limit_k": 0.3})
+    assert house.options["zones"]["z1"] == odd
+    errors = await tab.errors("zones", {"z1.own_w": 901})  # its own page is judged
+    assert set(errors) == {"z1.own_w"}
+
+
+async def test_a_way_by_power_and_its_watts_are_saved_together(house: House, tab: Tab) -> None:
+    await running(house)
+    await tab.read()
+    answers = {"z1.way": "percent", "z1.start_by": "alone_from", "z1.own_w": 300}
+    await tab.ok("zones", answers)
+    record = {"way": "percent", "start_by": "alone_from", "own_w": 300}
+    assert house.options == {"zones": {"z1": record}}
+    fields = fields_of(tab.view, "zones")
+    assert (fields["z1.start_by"]["value"], fields["z1.own_w"]["value"]) == ("alone_from", 300)
+    await tab.ok("zones", {"z1.start_by": "helps"})  # its watts have no say any more
+    assert house.options == {"zones": {"z1": {"way": "percent", "start_by": "helps"}}}
+
+
+@pytest.mark.parametrize(
+    ("power", "threshold", "code", "named"),
+    [
+        (1000, "400", "reaches", {"power": "1000 W", "threshold": "400 W"}),
+        (500, "1000", "never", {"power": "500 W", "threshold": "1000 W"}),
+        (1000, "0", "off", {}),
+        (1, "1000", "no_power", {}),
+        (1000, "unavailable", "unknown", {}),
+        (1000, "nan", "unknown", {}),
+    ],
+)
+async def test_the_panel_says_whether_a_zone_by_power_can_start_the_boiler_alone(
+    house: House, tab: Tab, power: int, threshold: str, code: str, named: dict[str, str]
+) -> None:
+    house.vt_power(threshold)
+    await running(house, {"zones": {"z1": {"way": "percent"}}}, data=relay(power))
+    fields = fields_of(await tab.read(), "zones")
+    assert selector_text("alone", code, **named) in fields["z1.start_by"]["description"]
+
+
+@pytest.mark.parametrize(
+    ("state", "unit", "code", "named"),
+    [
+        ("1.5", "kW", "set", {"power": "1500 W"}),
+        ("0", "W", "off", {}),
+        ("unavailable", "W", "unknown", {}),
+        ("1500", "MW", "unknown", {}),
+    ],
+)
+async def test_the_panels_home_page_says_vts_power_threshold(
+    house: House, tab: Tab, state: str, unit: str, code: str, named: dict[str, str]
+) -> None:
+    house.vt_power(state, unit)
+    await running(house)
+    home = page_of(await tab.read(), "home")
+    assert selector_text("threshold_note", code, **named) in home["description"]
+
+
+def threshold_lines(view: Mapping[str, Any]) -> tuple[str, str]:
+    """Where the panel speaks of VT's power threshold: the home's page, and the zone's field."""
+    description = page_of(view, "home")["description"]
+    return description, fields_of(view, "zones")["z1.start_by"]["description"]
+
+
+async def test_the_panel_says_the_threshold_the_plugin_goes_by_while_its_unit_alone_changed(
+    house: House, tab: Tab
+) -> None:
+    """1.5 kW is shown by VT as 1.5 W while the home's power sensor is missing."""
+    house.vt_power("1.5", "kW")
+    await running(house, {"zones": {"z1": {"way": "percent"}}}, data=relay(2000))
+    kept = {"power": "2000 W", "threshold": "1500 W"}
+    for state, unit in (("1.5", "kW"), ("1.5", "W")):
+        house.vt_power(state, unit)
+        await house.advance(60)
+        home, zone = threshold_lines(await tab.read())
+        assert selector_text("threshold_note", "set", power="1500 W") in home, unit
+        assert selector_text("alone", "reaches", **kept) in zone, unit
+    house.vt_power("1000", "W")  # another number is said at once, before the next evaluation
+    home, zone = threshold_lines(await tab.read())
+    assert selector_text("threshold_note", "set", power="1000 W") in home
+    assert selector_text("alone", "reaches", power="2000 W", threshold="1000 W") in zone
+
+
+@pytest.mark.parametrize(
+    ("number", "first", "then", "power", "before", "after"),
+    [
+        ("1.5", "W", "kW", 2000, "2 W", 1500),  # whole watts
+        ("1.5", "W", "kW", 1000, "2 W", 1500),
+        ("500", "kW", "W", 500, "500000 W", 500),
+        ("500", "kW", "W", 499, "500000 W", 500_000),
+    ],
+    ids=["too-small-for-any-zone", "out-of-reach-too", "only-the-smaller-in-reach", "neither"],
+)
+async def test_the_panel_says_the_reading_that_holds_once_the_unit_alone_changed(
+    house: House, tab: Tab, number: str, first: str, then: str, power: int, before: str, after: int
+) -> None:
+    """The plugin started while VT showed its number in the other unit. The panel says at once what
+    the next evaluation goes by, and the same after it."""
+    house.vt_power(number, first)
+    runtime = await running(house, {"zones": {"z1": {"way": "percent"}}}, data=relay(power))
+    home, _zone = threshold_lines(await tab.read())
+    assert selector_text("threshold_note", "set", power=before) in home
+    house.vt_power(number, then)
+    for _ in range(2):
+        home, zone = threshold_lines(await tab.read())
+        assert selector_text("threshold_note", "set", power=f"{after} W") in home
+        assert f"{after} W" in zone
+        await house.advance(60)
+    assert runtime.snapshot is not None
+    assert runtime.snapshot.threshold_w == float(after)
+
+
+@pytest.mark.parametrize(
+    ("state", "unit"), [("unavailable", "kW"), ("nan", "kW"), ("1.5", "MW")], ids=repr
+)
+async def test_the_panel_says_a_threshold_not_readable_now_is_that_and_never_off(
+    house: House, tab: Tab, state: str, unit: str
+) -> None:
+    """The running plugin goes on by the last one; the panel says what VT shows now."""
+    house.vt_power("1.5", "kW")
+    runtime = await running(house, {"zones": {"z1": {"way": "percent"}}}, data=relay(2000))
+    house.vt_power(state, unit)
+    await house.advance(60)
+    assert runtime.snapshot is not None
+    assert runtime.snapshot.threshold_w == 1500.0
+    home, zone = threshold_lines(await tab.read())
+    for kind, text in (("threshold_note", home), ("alone", zone)):
+        assert selector_text(kind, "unknown") in text
+        assert selector_text(kind, "off") not in text
+    # the pictures' own words name a threshold of their example: the notes' sentences are looked at
+    assert selector_text("threshold_note", "set", power="1500 W") not in home
+    for code in ("reaches", "never"):
+        said = selector_text("alone", code, power="2000 W", threshold="1500 W")
+        assert said not in zone, code
+
+
+@pytest.mark.parametrize(
+    ("watts", "code", "named"),
+    [
+        (69, "own_too_low", "70"),
+        (1001, "own_too_high", "1000"),
+        (500, "own_needless", "500"),
+        (900, "own_needless", "500"),
+    ],
+)
+async def test_the_panel_refuses_watts_that_do_not_fit_the_zone_or_the_threshold(
+    house: House, tab: Tab, watts: int, code: str, named: str
+) -> None:
+    house.vt_power("500")
+    await running(house, data=relay(1000))
+    await tab.read()
+    mark = house.mark()
+    answers = {"z1.way": "percent", "z1.start_by": "alone_from", "z1.own_w": watts}
+    errors = await tab.errors("zones", answers)
+    assert set(errors) == {"z1.own_w"}
+    text = translations("en")["options"]["error"][code]
+    assert errors["z1.own_w"].startswith(text.split("{")[0])
+    assert named in errors["z1.own_w"]
+    assert "{" not in errors["z1.own_w"]
+    house.assert_untouched(mark)
 
 
 @pytest.mark.parametrize("pump", [False, True], ids=["minutes", "pump"])
@@ -427,15 +686,20 @@ async def test_the_overruns_own_text_stands_before_its_field(
     assert home["pump_entity" if pump else "overrun_min"]["description"].startswith(text)
 
 
-@pytest.mark.parametrize("way", ["temperature", "percent"])
+@pytest.mark.parametrize(
+    ("way", "by", "choice", "key"),
+    [
+        ("temperature", "z1.limit_by", "value", "z1.own_k"),
+        ("percent", "z1.start_by", "alone_from", "z1.own_w"),
+    ],
+)
 async def test_an_own_limit_sent_with_no_number_is_refused_at_its_field(
-    house: House, tab: Tab, way: str
+    house: House, tab: Tab, way: str, by: str, choice: str, key: str
 ) -> None:
     await running(house, {"zones": {"z1": {"way": way}}})
     await tab.read()
     mark = house.mark()
-    key = "z1.own_k" if way == "temperature" else "z1.own_pct"
-    errors = await tab.errors("zones", {"z1.limit_by": "value", key: None})
+    errors = await tab.errors("zones", {by: choice, key: None})
     assert set(errors) == {key}
     out_of_range = translations("en")["options"]["error"]["out_of_range"]
     assert errors[key].startswith(out_of_range.split("{")[0])
@@ -451,17 +715,20 @@ async def test_with_a_stored_pump_the_panel_has_the_pump_alone(house: House, tab
 
 
 @pytest.mark.parametrize("language", ["en", "pl"])
+@pytest.mark.parametrize("threshold", ["1500", "500", "0", "unavailable"])
 async def test_the_texts_are_the_options_flows_without_placeholders(
-    house: House, tab: Tab, language: str
+    house: House, tab: Tab, language: str, threshold: str
 ) -> None:
-    await running(house, data=relay())
+    house.vt_power(threshold)
+    await running(house, {"zones": {"z1": {"way": "percent"}}}, data=relay())
     view = await tab.read(language=language)
     steps = translations(language)["options"]["step"]
     assert page_of(view, "home")["title"] == steps["home"]["title"]
     assert page_of(view, "zones")["title"] == steps["zones"]["title"]
     texts = json.dumps(view, ensure_ascii=False)
-    for name in ("{gap}", "{auto}", "{way_note}", "{relay_note}", "{note}", "{power_note}"):
-        assert name not in texts, (language, name)
+    names = ("half", "auto", "way_note", "relay_note", "relay_note_w", "note", "power_note")
+    for name in (*names, "threshold_note", "alone", "power", "threshold", "pictures", "limit"):
+        assert "{" + name + "}" not in texts, (language, name)
 
 
 async def test_reading_stores_nothing(house: House, tab: Tab) -> None:
@@ -500,10 +767,26 @@ async def test_a_saved_way_decides_the_next_evaluation(house: House, tab: Tab) -
     assert house.api.calls.count("register") == registrations
 
 
+async def test_a_zone_by_power_without_a_threshold_calls_only_from_watts_saved(
+    house: House, tab: Tab
+) -> None:
+    """VT's power threshold is off, the zone asks for everything: by itself it cannot start the
+    boiler; from the moment its own watts are saved it does."""
+    house.vt_power("0")
+    await running(house, data=relay(1000))
+    await tab.read()
+    await tab.ok("zones", {"z1.way": "percent", "z1.start_by": "together"})
+    await house.settle()
+    assert house.boiler.is_on is False
+    await tab.ok("zones", {"z1.start_by": "alone_from", "z1.own_w": 300})
+    await house.settle()
+    assert house.boiler.is_on is True
+
+
 async def test_a_page_of_zones_saves_only_the_changed_ones(house: House, tab: Tab) -> None:
     house.add_zone("z1")
     house.add_zone("z2", data=no_percent())
-    lost = {"way": "percent", "own_pct": 0.4}
+    lost = {"way": "percent", "start_by": "alone_from", "own_w": 400}
     gone = {"way": "temperature"}
     await house.setup({"zones": {"z2": lost, "gone": gone}})
     view = await tab.read()
@@ -540,7 +823,32 @@ async def test_the_panel_leaves_what_it_cannot_ask(
 @pytest.mark.parametrize(
     ("page", "values", "key"),
     [
-        ("zones", {"z1.way": "percent", "z1.limit_by": "value", "z1.own_pct": 5}, "z1.own_pct"),
+        *(
+            (
+                "zones",
+                {"z1.way": "percent", "z1.start_by": "alone_from", "z1.own_w": watts},
+                "z1.own_w",
+            )
+            for watts in (0, -5, 2e7)
+        ),
+        ("zones", {"z1.way": "percent"}, "z1.start_by"),
+        ("zones", {"z1.way": "percent", "z1.start_by": "sometimes"}, "z1.start_by"),
+        (
+            "zones",
+            {"z1.way": "percent", "z1.start_by": "together", "z1.own_w": 300},
+            "z1.own_w",
+        ),
+        (
+            "zones",
+            {"z1.way": "percent", "z1.start_by": "helps", "z1.may_call": False},
+            "z1.may_call",
+        ),
+        (
+            "zones",
+            {"z1.way": "percent", "z1.start_by": "together", "z1.limit_by": "value"},
+            "z1.limit_by",
+        ),
+        ("zones", {"z1.way": "temperature", "z1.start_by": "helps"}, "z1.start_by"),
         (
             "zones",
             {"z1.way": "temperature", "z1.limit_by": "value", "z1.own_k": 2.1},
@@ -553,7 +861,8 @@ async def test_the_panel_leaves_what_it_cannot_ask(
         ("zones", {"way": "percent"}, "way"),
         ("home", {"limit_k": "0.3"}, "limit_k"),
         ("home", {"limit_k": 2.05}, "limit_k"),
-        ("home", {"limit_pct": 15, "end_pct": 15}, "end_pct"),
+        ("home", {"limit_pct": 15}, "limit_pct"),
+        ("home", {"end_pct": 5}, "end_pct"),
         ("home", {"pump_entity": PUMP}, "pump_entity"),
         ("home", {"overrun_by": "entity"}, "overrun_by"),
         ("home", {"call_on": 2}, "call_on"),
@@ -569,6 +878,15 @@ async def test_a_refusal_stands_at_the_field_and_nothing_is_stored(
     assert key in errors, errors
     assert all("{" not in text for text in errors.values()), errors
     house.assert_untouched(mark)
+
+
+async def test_the_homes_former_settings_by_per_cent_go_with_the_next_save(
+    house: House, tab: Tab
+) -> None:
+    await running(house, {"house": {"limit_pct": 0.4, "end_pct": 0.2, "limit_k": 0.3}})
+    assert not {"limit_pct", "end_pct"} & set(fields_of(await tab.read(), "home"))
+    await tab.ok("home", {"lasts_min": 3})
+    assert house.options == {"house": {"limit_k": 0.3, "lasts_s": 180.0}}
 
 
 @pytest.mark.parametrize("bad", [math.nan, math.inf, 10**400], ids=["nan", "inf", "huge"])
@@ -794,7 +1112,7 @@ async def test_two_saves_at_once_from_the_same_reading_store_one(house: House, t
     await running(house)
     await tab.read()
     replies = await asyncio.gather(
-        tab.save("home", {"lasts_min": 9}), tab.save("zones", {"z1.way": "percent"})
+        tab.save("home", {"lasts_min": 9}), tab.save("zones", {"z1.way": "temperature"})
     )
     assert sorted(reply["success"] for reply in replies) == [False, True]
     assert len(house.writes) == 1
@@ -836,32 +1154,34 @@ async def test_a_tab_that_read_before_the_options_flow_saved_is_refused_as_chang
 NOT_A_NUMBER: list[Any] = [True, "0.3", math.nan, 10**400, [0.3]]
 NOT_A_CHOICE: list[Any] = [True, "zzz", math.nan, 10**400, ["auto"]]
 NOT_A_FLAG: list[Any] = ["true", 1, math.nan, 10**400, [True]]
-OWN_STORED = {"zones": {"z1": {"way": "temperature", "own_k": 0.5, "may_call": False}}}
+BY_DEGREES = {"way": "temperature", "own_k": 0.5, "may_call": False}
+BY_POWER = {"way": "percent", "start_by": "alone_from", "own_w": 300}
 
 
 @pytest.mark.parametrize(
-    ("page", "key", "bad"),
+    ("record", "page", "key", "bad"),
     [
-        (page, key, bad)
-        for page, key, values in (
-            ("home", "limit_k", NOT_A_NUMBER),
-            ("home", "end_pct", NOT_A_NUMBER),
-            ("home", "lasts_min", NOT_A_NUMBER),
-            ("home", "overrun_min", NOT_A_NUMBER),
-            ("zones", "z1.own_k", NOT_A_NUMBER),
-            ("zones", "z1.way", NOT_A_CHOICE),
-            ("zones", "z1.limit_by", NOT_A_CHOICE),
-            ("zones", "z1.keep", NOT_A_CHOICE),
-            ("zones", "z1.may_call", NOT_A_FLAG),
+        (record, page, key, bad)
+        for record, page, key, values in (
+            (BY_DEGREES, "home", "limit_k", NOT_A_NUMBER),
+            (BY_DEGREES, "home", "lasts_min", NOT_A_NUMBER),
+            (BY_DEGREES, "home", "overrun_min", NOT_A_NUMBER),
+            (BY_DEGREES, "zones", "z1.own_k", NOT_A_NUMBER),
+            (BY_DEGREES, "zones", "z1.way", NOT_A_CHOICE),
+            (BY_DEGREES, "zones", "z1.limit_by", NOT_A_CHOICE),
+            (BY_DEGREES, "zones", "z1.keep", NOT_A_CHOICE),
+            (BY_DEGREES, "zones", "z1.may_call", NOT_A_FLAG),
+            (BY_POWER, "zones", "z1.start_by", NOT_A_CHOICE),
+            (BY_POWER, "zones", "z1.own_w", NOT_A_NUMBER),
         )
         for bad in values
     ],
-    ids=lambda item: str(item)[:20],
+    ids=lambda item: item["way"] if isinstance(item, dict) else str(item)[:20],
 )
 async def test_a_value_of_the_wrong_type_is_refused_at_its_field(
-    house: House, tab: Tab, page: str, key: str, bad: Any
+    house: House, tab: Tab, record: dict[str, Any], page: str, key: str, bad: Any
 ) -> None:
-    await running(house, OWN_STORED)
+    await running(house, {"zones": {"z1": dict(record)}})
     view = await tab.read()
     mark = house.mark()
     result = await Direct(house).save(view, page, {key: bad})
@@ -877,7 +1197,7 @@ async def test_the_log_holds_no_value_of_the_users(
     stored = {
         "house": {"limit_k": 7777.5},
         "heat": {"pump_entity_id": "sensor.cellar_secret"},
-        "zones": {"z1": {"way": "percent", "own_pct": 8888.5}},
+        "zones": {"z1": {"way": "percent", "start_by": "alone_from", "own_w": 8888.5}},
     }
     await running(house, stored)
     await tab.read()
@@ -932,14 +1252,13 @@ DRIFTING: dict[str, Any] = {
     "house": {
         "limit_k": 0.35,
         "end_k": 0.07,
-        "limit_pct": 0.123456,
-        "end_pct": 0.0333,
         "lasts_s": 95.0,
     },
     "heat": {"overrun_s": 77.0},
     "zones": {
         "z1": {"way": "temperature", "own_k": 0.33},
-        "z2": {"way": "percent", "own_pct": 0.2345, "may_call": False, "keep": "never"},
+        "z2": {"way": "percent", "start_by": "alone_from", "own_w": 234.5},
+        "z3": {"way": "percent", "start_by": "helps", "keep": "never"},
     },
 }
 
@@ -947,8 +1266,8 @@ DRIFTING: dict[str, Any] = {
 async def test_a_page_saved_unchanged_ten_times_in_each_unit_moves_no_stored_value(
     house: House, tab: Tab, hass: HomeAssistant
 ) -> None:
-    house.add_zone("z1")
-    house.add_zone("z2")
+    for uid in DRIFTING["zones"]:
+        house.add_zone(uid)
     await house.setup(copy.deepcopy(DRIFTING))
     assert house.options == DRIFTING
     for system in (US_CUSTOMARY_SYSTEM, METRIC_SYSTEM, US_CUSTOMARY_SYSTEM):
@@ -969,33 +1288,34 @@ async def test_the_tab_stores_exactly_what_the_options_flow_stores_for_the_same_
     if unit == "fahrenheit":
         hass.config.units = US_CUSTOMARY_SYSTEM
     degrees = 1.8 if unit == "fahrenheit" else 1.0
-    house.add_zone("z1")
-    house.add_zone("z2")
+    for uid in ("z1", "z2", "z3"):
+        house.add_zone(uid)
     start = {"zones": {"z2": {"way": "temperature"}}}
     await house.setup(copy.deepcopy(start))
     home = {
         "limit_k": round(0.3 * degrees, 2),
         "end_k": round(0.15 * degrees, 2),
-        "limit_pct": 22,
-        "end_pct": 7,
         "lasts_min": 3,
         "overrun_min": 4,
     }
     zones = {
         "z1": {"way": "temperature", "limit_by": "value", "own_k": round(0.45 * degrees, 2)},
-        "z2": {
-            "way": "percent",
-            "may_call": False,
-            "limit_by": "value",
-            "own_pct": 33,
-            "keep": "never",
-        },
+        "z2": {"way": "percent", "start_by": "alone_from", "own_w": 330},
+        "z3": {"way": "percent", "start_by": "helps", "keep": "never"},
     }
     await tab.read()
     if page == "home":
         await tab.ok("home", home)
     else:
-        await tab.ok("zones", {"z1.way": "temperature", "z2.way": "percent"})
+        await tab.ok(
+            "zones",
+            {
+                f"{uid}.{key}": answers[key]
+                for uid, answers in zones.items()
+                for key in ("way", "start_by", "own_w")
+                if key in answers
+            },
+        )
         await tab.ok(
             "zones",
             {

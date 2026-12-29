@@ -606,9 +606,10 @@ THRESHOLD_ENTITIES = {
 """Where ``add_threshold`` puts VT's two thresholds."""
 
 
-def add_threshold(hass: HomeAssistant, kind: str, state: str | None) -> str:
+def add_threshold(hass: HomeAssistant, kind: str, state: str | None, unit: object = "W") -> str:
     """One of VT's thresholds (``"count"`` or ``"power"``) as a number entity with its state as
-    text (``None``: registered, but no state yet)."""
+    text (``None``: registered, but no state yet). The power threshold has its ``unit``, as VT
+    gives it one always (``ABSENT``: none)."""
     unique_id = {
         "count": COUNT_THRESHOLD_UNIQUE_ID,
         "power": POWER_THRESHOLD_UNIQUE_ID,
@@ -617,8 +618,9 @@ def add_threshold(hass: HomeAssistant, kind: str, state: str | None) -> str:
     er.async_get(hass).async_get_or_create(
         "number", VT_DOMAIN, unique_id, suggested_object_id=entity_id.split(".")[1]
     )
+    attributes = {} if kind == "count" or unit is ABSENT else {"unit_of_measurement": unit}
     if state is not None:
-        hass.states.async_set(entity_id, state)
+        hass.states.async_set(entity_id, state, attributes)
     return entity_id
 
 

@@ -19,9 +19,9 @@ from. The [technical documentation](technical.md#7-testing) describes the simula
   worst zone of each house. **Shortfall** is how many °C a zone is below its setpoint on average. **Starts** are
   the burner's starts in a day, **gas** is in kWh a day.
 - **The earlier beta** means the rule of the plugin's earlier beta, with the default values of that day: there
-  the zones had votes. The present rule, with its two ways of calling, is in 3.8. **VT's threshold** is VT's own
-  power threshold, set to 2.8 % of the power of all zones together; its activation delay is 0 in the series of
-  2026-12-27 and 2 minutes in those of 2026-12-28.
+  the zones had votes. The present rule is in 3.8 (by temperature), 3.9 (by power) and 3.10 (both in one home). **VT's threshold** is
+  VT's own power threshold, set to 2.8 % of the power of all zones together unless the text says otherwise; its
+  activation delay is 0 in the series of 2026-12-27 and 2 minutes in those of 2026-12-28.
 - **Series** is the name of the raw results, with the date in front. They are not in the repository.
 - **Chance:** each run has a seed, the number from which its random noise is made. With SmartPI, on the average
   of five houses, a new seed alone changes the difference between two rules by 3 to 4 points (mean), 5 to 12
@@ -179,12 +179,14 @@ Too cold by 0.1 °C, mean and coldest; starts; gas. Series: `2026-12-28-above-se
 
 ### 3.8 The two ways of calling
 
-The first series tried the present rule before it was built, the second the finished plugin. Every open
-zone gives a part of 100 %, and each zone calls by temperature (how far it is below its setpoint) or by per
-cent (how much heat its regulator asks for).
-The [user guide](../user-guide/user-guide.md#41-when-the-plugin-calls-the-boiler) describes the rule. By
-temperature was tried with a limit of 0.1, 0.15 and 0.2 °C, by per cent with a start at 15 % and an end at 5 %,
-and mixed with every second zone by per cent and the others by temperature at 0.1 °C. VT's activation delay was
+The first series tried the rule before it was built, the second the plugin's own code. Each zone calls by
+temperature (how far it is below its setpoint) or by its regulator's request, and only open zones count.
+**By temperature is as it is now. Two things were different then:** by request a zone of middle power started
+the boiler alone at 15 % of its power, whatever VT's threshold, and in a mixed home the zones of both ways
+were added together. The plugin has neither any more: see 3.9 and 3.10. The
+[user guide](../user-guide/user-guide.md#41-when-the-plugin-calls-the-boiler) describes the present rule. By
+temperature was tried with a limit of 0.1, 0.15 and 0.2 °C, by request with a start at 15 % and an end at 5 %,
+and mixed with every second zone by request and the others by temperature at 0.1 °C. VT's activation delay was
 3 minutes, for the runs with VT's own threshold 2 minutes.
 
 Too cold by 0.1 °C, mean and coldest; starts; gas. Series: `2026-12-28-two-ways`.
@@ -195,7 +197,7 @@ Too cold by 0.1 °C, mean and coldest; starts; gas. Series: `2026-12-28-two-ways
 | By temperature, 0.1 °C | 7.1 and 21.1 %; 31.7; 39.4 | 10.3 and 22.6 %; 39.5; 90.4 | 2.0 and 7.1 %; 17.9; 47.1 | 5.6 and 13.6 %; 21.7; 76.7 | 11.7 and 25.9 %; 26.1; 110.3 |
 | By temperature, 0.15 °C | 8.2 and 20.7 %; 30.2; 39.4 | 12.9 and 23.8 %; 40.5; 90.5 | 3.4 and 10.0 %; 17.2; 47.2 | 6.9 and 16.5 %; 20.8; 76.5 | 13.5 and 28.0 %; 25.9; 110.3 |
 | By temperature, 0.2 °C | 10.3 and 26.1 %; 30.0; 39.3 | 13.6 and 24.0 %; 38.1; 90.4 | 4.0 and 12.7 %; 16.5; 47.0 | 7.7 and 17.3 %; 20.4; 76.4 | 14.6 and 28.4 %; 25.8; 110.3 |
-| By per cent, 15 % | 6.4 and 15.8 %; 35.8; 39.8 | 6.1 and 19.4 %; 53.2; 91.2 | 1.9 and 7.4 %; 26.1; 47.3 | 2.0 and 3.3 %; 39.8; 77.9 | 3.5 and 7.0 %; 41.0; 111.6 |
+| By request, 15 % | 6.4 and 15.8 %; 35.8; 39.8 | 6.1 and 19.4 %; 53.2; 91.2 | 1.9 and 7.4 %; 26.1; 47.3 | 2.0 and 3.3 %; 39.8; 77.9 | 3.5 and 7.0 %; 41.0; 111.6 |
 | Mixed | 7.8 and 18.0 %; 33.4; 39.5 | 8.7 and 24.0 %; 48.5; 90.9 | 1.8 and 6.4 %; 23.1; 47.3 | 3.2 and 6.8 %; 32.0; 77.5 | 4.1 and 7.8 %; 37.6; 111.4 |
 
 - **By temperature at 0.1 °C** the boiler started 5 to 20 times a day less often than with VT's threshold and
@@ -203,19 +205,19 @@ Too cold by 0.1 °C, mean and coldest; starts; gas. Series: `2026-12-28-two-ways
   the time longer, most in frost with TPI.
 - **A higher limit** (0.15 or 0.2 °C) saves few further starts and leaves the rooms colder. The limit of the
   present rule is 0.1 °C.
-- **By per cent** the rooms, the starts and the gas were nearly the same as with VT's threshold.
+- **By request** the rooms, the starts and the gas were nearly the same as with VT's threshold.
 - **Mixed** lies between the two in starts. In warmth it was never more than about 1.5 points worse than the worse of them.
 - **For the house and the boiler:** by temperature the boiler runs less in small pieces and the rooms stay a
-  little cooler, above all in frost; by per cent the house behaves much as with VT's threshold. The choice is
+  little cooler, above all in frost; by request the house behaves much as with VT's threshold. The choice is
   made for each zone.
 
-**The finished plugin.** The same cases again, with the plugin's own code instead of the trial rule, at its
-default values: by temperature 0.1 °C, by per cent 15 %. Series: `2026-12-28-gate`.
+**The plugin's own code.** The same cases again, with the built plugin instead of the trial rule, at the
+default values of that day: by temperature 0.1 °C, by request 15 %. Series: `2026-12-28-gate`.
 
 | What calls the boiler | SmartPI, 7 °C | SmartPI, -8 °C | TPI, 7 °C | TPI, 0 °C | TPI, -8 °C |
 |---|---|---|---|---|---|
 | By temperature | 7.4 and 20.8 %; 31.9; 39.4 | 9.8 and 21.9 %; 40.1; 90.5 | 1.9 and 6.8 %; 17.8; 47.1 | 5.6 and 14.0 %; 22.0; 76.8 | 11.8 and 26.0 %; 25.9; 110.3 |
-| By per cent | 6.3 and 15.3 %; 35.1; 39.8 | 5.5 and 18.4 %; 52.9; 91.2 | 1.9 and 7.5 %; 25.7; 47.3 | 1.9 and 3.3 %; 40.0; 77.9 | 3.5 and 7.0 %; 41.0; 111.6 |
+| By request | 6.3 and 15.3 %; 35.1; 39.8 | 5.5 and 18.4 %; 52.9; 91.2 | 1.9 and 7.5 %; 25.7; 47.3 | 1.9 and 3.3 %; 40.0; 77.9 | 3.5 and 7.0 %; 41.0; 111.6 |
 | Mixed | 7.8 and 18.1 %; 34.0; 39.5 | 8.3 and 24.4 %; 48.6; 90.9 | 1.8 and 6.3 %; 23.2; 47.3 | 3.1 and 6.6 %; 32.1; 77.6 | 4.1 and 7.8 %; 37.3; 111.4 |
 
 - **The averages repeat the trials.** Only two houses, both with floors, differed noticeably from the trial: in
@@ -227,11 +229,68 @@ default values: by temperature 0.1 °C, by per cent 15 %. Series: `2026-12-28-ga
   started with every valve shut, nor on a valve that had not been open for VT's whole delay (a relay's pauses
   apart). No call began without a zone that needs heat, and none went on after its last zone had had enough.
 - **A call may last all day.** At -8 °C in the same two houses it ran up to 22 hours a day by temperature and
-  about 23 by per cent; by per cent some runs had no break for the whole week. The boiler then switches itself
+  about 23 by request; by request some runs had no break for the whole week. The boiler then switches itself
   off and on by the temperature of its water.
 - **In homes with relays only the boiler stands still in the relays' pauses** (cycles of 5, 10 and 30
-  minutes): for 2.3 hours a day by temperature and 5.4 by per cent. It burned for less than 10 minutes 29 and
+  minutes): for 2.3 hours a day by temperature and 5.4 by request. It burned for less than 10 minutes 29 and
   60 times a day.
+
+### 3.9 By power against VT's power threshold
+
+The present way by power: a zone asks for its power times its regulator's request, in watts, and the boiler
+starts when the open zones ask for VT's power threshold together. These are the homes and days of 3.8 with the
+plugin's own code for the decision, every zone by power, beside VT's own rule. Each home had two thresholds:
+2.8 % of the power of all its zones (48 to 398 W), and 350 W (2.5 to 20 % of it). VT's activation delay was
+3 minutes, for VT's rule at 2.8 % it was 2 minutes. Series: `2026-12-29-watts`.
+
+Too cold by 0.1 °C, mean and coldest; starts; gas.
+
+| What calls the boiler | SmartPI, 7 °C | SmartPI, -8 °C | TPI, 7 °C | TPI, 0 °C | TPI, -8 °C |
+|---|---|---|---|---|---|
+| VT's rule, 2.8 % | 6.2 and 15.9 %; 36.7; 39.9 | 6.2 and 19.8 %; 52.8; 91.2 | 1.4 and 7.9 %; 26.2; 47.4 | 2.3 and 4.7 %; 41.5; 78.0 | 3.8 and 7.9 %; 41.2; 111.6 |
+| By power, 2.8 % | 5.7 and 15.2 %; 35.5; 39.8 | 6.0 and 18.5 %; 52.2; 91.2 | 1.3 and 7.3 %; 24.7; 47.3 | 2.1 and 3.7 %; 39.5; 77.9 | 3.6 and 7.1 %; 41.0; 111.6 |
+| VT's rule, 350 W | 14.4 and 38.1 %; 29.4; 39.1 | 11.1 and 31.9 %; 48.2; 90.8 | 3.9 and 12.7 %; 21.6; 47.0 | 5.7 and 14.5 %; 34.8; 77.6 | 6.0 and 12.4 %; 36.2; 111.4 |
+| By power, 350 W | 13.4 and 29.8 %; 30.8; 39.2 | 7.5 and 21.4 %; 49.3; 91.0 | 3.9 and 13.4 %; 21.9; 47.3 | 4.1 and 10.5 %; 33.4; 77.5 | 4.0 and 7.2 %; 39.0; 111.5 |
+| The same, the smallest zone also alone, from 30 % of its power | 10.6 and 25.0 %; 32.0; 39.4 | 7.0 and 20.7 %; 49.7; 91.0 | 2.8 and 9.9 %; 22.4; 47.2 | 3.1 and 6.2 %; 34.1; 77.6 | 3.5 and 7.1 %; 39.5; 111.5 |
+
+- **The height of the threshold decides most.** At 2.8 % of the power the rooms were as warm as with VT's rule. At 350 W the boiler started 2 to 6 times a day less often, but in mild weather
+  the rooms were colder. Worst was the smallest home, where 350 W is 20 % of the power: its coldest zone was too
+  cold for 31 to 73 % of the time (SmartPI, 7 °C, three seeds).
+- **At the same threshold the rooms were as warm as with VT's rule or warmer.** At 350 W the coldest zone was too
+  cold for 4 to 11 points less in four of the five columns, and the same in the fifth. In extra runs at 700 W,
+  not in the table, it was 13 to 24 points less, for 2 to 7 more starts a day (not tried with SmartPI at -8 °C).
+- **With radiator valves alone the calls are longer and fewer,** because each zone is heated to its own end and the call does not stop when
+  the sum falls under the threshold. The burner starts about as often: in a long call the boiler paces itself.
+- **Every valve shut:** VT's rule still called the boiler for up to 0.9 hours a day, the plugin for 0.03 at most
+  (the averages of the columns).
+- **Watts of its own for the smallest zone** ("Alone from") help in mild weather, for about one more start a day.
+- **Gas** differed by 2 % at most, and less was used where the rooms were colder. No saving is shown.
+- **What stays cold,** as with VT's rule alone (-8 °C, TPI): with a threshold above the power of all zones, or
+  with none, nothing started the boiler, and the house cooled down. A room of 257 W, heated alone against a
+  threshold of 350 W, fell to 14 °C in three days. With an "Alone from" of 30 % of its power the rooms stayed at 21 °C.
+- **What must never happen did not,** in 718 runs, 260 of them with unusual homes and thresholds: off, not
+  readable, moving, very low, out of reach. Besides the points of 3.8 this now also covers that no call begins
+  under the threshold, and that none fails to begin when the open zones reach it.
+
+### 3.10 Both ways in one home
+
+The two ways are never added: the boiler starts when the zones by temperature are enough, or the zones by power.
+This was compared with a rule that adds them, with the largest zone, the smallest one or every second zone by
+temperature and the others by power, against 48 to 398 W, 350 W and 1500 W. The other days and homes are those
+of 3.8. Series: `2026-12-29-watts-only`.
+
+- **The price is a little warmth.** With the smallest zone or every second one by temperature the coldest zone was
+  too cold for 0.4 and 0.8 points longer with TPI, 1 and 2 points with SmartPI. A zone just short of its limit
+  waits until its own way is enough, usually 3 to 25 minutes. Starts and gas were the same.
+- **With the largest zone by temperature nothing changed:** its automatic limit is so low that it calls alone at the
+  first step of its thermometer.
+- **A high own limit for a large zone can leave a small one cold.** In a home of two rooms the large one called by
+  temperature only at 0.5 °C, and the small one, 515 W, by power against 350 W. The small room was 0.5 °C too cold
+  for 22 % of the time instead of 7: for up to 3 hours each was nearly enough in its own way, and nobody called.
+  Give such a small zone an "Alone from", or the large one a lower limit.
+- **A home with one way alone** gave the same figures as before in every run.
+- **What must never happen did not,** in 695 runs: no start of one way with the other's help, none without enough,
+  none with every valve shut.
 
 ## 4. What the simulator cannot tell
 

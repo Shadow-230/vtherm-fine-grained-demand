@@ -7,17 +7,21 @@ range is read at run time from ``core/params.py`` (``defaults()``, ``field_range
 
 The layout::
 
-    {"house": {...},        # limit_k, end_k, limit_pct, end_pct, lasts_s
+    {"house": {...},        # limit_k, end_k, lasts_s
      "heat": {...},         # overrun_s, or pump_entity_id
-     "zones": {"<VT entry id>": {"way", "may_call", "own_k" | "own_pct", "keep"}, ...},
+     "zones": {"<VT entry id>": {"way": "temperature", "may_call", "own_k", "keep"}
+                                | {"way": "percent", "start_by", "own_w", "keep"}, ...},
      <any other top-level key, kept as it was>}
 
 A group is there only when non-empty. A zone's ``way`` is stored whenever it was chosen; a zone
-without it has not been chosen for. A zone VT no longer counts keeps its record.
+without it has not been chosen for. ``own_k`` is its own limit by temperature. By power
+(``"percent"``) ``start_by`` says when the zone starts the boiler, and ``own_w`` from how many
+watts it does so alone, only with ``alone_from``. A record by power without ``start_by`` (an earlier
+version) is read by its ``may_call``. A zone VT no longer counts keeps its record.
 
 A stored name the plugin does not know is skipped without a word; a wrong value of a known name is
-named and back at its default; a right value that nothing shows (the other way's own limit, the
-minutes beside a pump) goes without a word.
+named and back at its default; a right value that nothing shows (what is written in for the other
+way, the minutes beside a pump) goes without a word.
 
 Temperature differences are stored in kelvin. The forms show them in the user's unit through a
 ``Degrees`` value that the caller makes (``units.py``, the Home Assistant side): this module only
@@ -39,6 +43,7 @@ from typing import Any, Final
 
 from .core.params import (
     OWN_RANGE,
+    SUGGESTED_SHARE,
     CheckParams,
     HeatParams,
     HouseParams,
@@ -46,8 +51,10 @@ from .core.params import (
     Way,
     ZoneSettings,
     field_range,
+    least_value,
     pump_entity_ok,
-    written,
+    usable_power,
+    usable_threshold,
 )
 
 OWNED_KEYS: Final = frozenset({"house", "heat", "zones"})
@@ -57,6 +64,8 @@ NO_DRIFT_TOLERANCE: Final = 1e-9
 """An answer this close to the value the form showed is the same value: the stored one stays."""
 _MET: Final = 1e-6
 """A limit is met from this far below it."""
+_TENS: Final = 10.0
+"""What the watts shown first are rounded to."""
 
 OVERRUN_BY: Final = "overrun_by"
 BY_MINUTES: Final = "minutes"
@@ -64,11 +73,20 @@ BY_ENTITY: Final = "entity"
 WAY: Final = "way"
 MAY_CALL: Final = "may_call"
 LIMIT_BY: Final = "limit_by"
+"""By temperature: where a zone's own limit comes from."""
 LIMIT_AUTO: Final = "auto"
 LIMIT_VALUE: Final = "value"
+START_BY: Final = "start_by"
+"""By power: when the zone starts the boiler."""
+TOGETHER: Final = "together"
+"""When the zones by power reach VT's power threshold, it alone too."""
+ALONE_FROM: Final = "alone_from"
+"""…and alone from the watts written in."""
+HELPS: Final = "helps"
+"""Never alone."""
 KEEP: Final = "keep"
-OWN_KEYS: Final[Mapping[Way, str]] = {Way.TEMPERATURE: "own_k", Way.PERCENT: "own_pct"}
-"""The key of a zone's own limit, on the form and in its record, by its way."""
+OWN_KEYS: Final[Mapping[Way, str]] = {Way.TEMPERATURE: "own_k", Way.PERCENT: "own_w"}
+"""The key of what is written in for a zone, on the form and in its record, by its way."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,16 +128,16 @@ class Section(StrEnum):
     """A section of a form (``step.<id>.sections.<section>`` in the translations)."""
 
     TEMPERATURE = "temperature"
-    PERCENT = "percent"
     COMMON = "common"
 
 
 class Unit(StrEnum):
     """The unit a field is shown in."""
 
-    PERCENT = "%"
     DEGREES = "degrees"
     """A temperature difference: the symbol is the ``Degrees`` value's."""
+    WATTS = "W"
+    """Whole watts."""
     MINUTES = "min"
     COUNT = ""
 
@@ -128,10 +146,16 @@ class OptionError(StrEnum):
     """An error a form shows on a field (``config.error.<code>`` in the translations)."""
 
     OUT_OF_RANGE = "out_of_range"
-    END_TOO_HIGH = "end_too_high"
-    """By per cent the end is not under a limit."""
+    NOT_CHOSEN = "not_chosen"
+    """A choice that has to be made is not."""
     OWN_TOO_LOW = "own_too_low"
-    """A zone's own limit by per cent is not over the end."""
+    """The watts written in for a zone are under the least it is counted from."""
+    OWN_TOO_HIGH = "own_too_high"
+    """…or over its power."""
+    OWN_NEEDLESS = "own_needless"
+    """…or not under VT's power threshold, which the zone reaches by itself."""
+    OWN_NO_ROOM = "own_no_room"
+    """No watts fit: VT's power threshold is not over the least the zone is counted from."""
     WRONG_ENTITY = "wrong_entity"
     """Not the id of an entity the pump may be."""
     OWN_ENTITY = "own_entity"
@@ -161,21 +185,22 @@ class OptionField:
     choices: tuple[str, ...] = ()
     """The values of a choice; empty for any other field."""
     when: tuple[tuple[str, object], ...] = ()
-    """The field is shown only when each of these fields of the same page has this value; a tuple
-    stands for any one of its values."""
+    """The field is shown only when each of these fields of the same page has this value…"""
+    or_when: tuple[tuple[str, object], ...] = ()
+    """…or when each of these has; empty: there is no other case."""
 
 
 _H, _HEAT, _ZS = Group.HOUSE, Group.HEAT, Group.ZONES
 _HOME, _ZONE = Step.HOME, Step.ZONE
 _S = Section
-_D, _P = Unit.DEGREES, Unit.PERCENT
+_D = Unit.DEGREES
+_BY_TEMPERATURE: Final = (WAY, Way.TEMPERATURE.value)
+_BY_POWER: Final = (WAY, Way.PERCENT.value)
 
 FIELDS: Final[tuple[OptionField, ...]] = (
     OptionField("limit_k", _H, "limit_k", _HOME, _D, 0.05, section=_S.TEMPERATURE),
     OptionField("end_k", _H, "end_k", _HOME, _D, 0.05, section=_S.TEMPERATURE),
-    OptionField("limit_pct", _H, "limit_pct", _HOME, _P, 1, section=_S.PERCENT),
-    OptionField("end_pct", _H, "end_pct", _HOME, _P, 1, section=_S.PERCENT),
-    OptionField("lasts_min", _H, "lasts_s", _HOME, Unit.MINUTES, 1, section=_S.COMMON),
+    OptionField("lasts_min", _H, "lasts_s", _HOME, Unit.MINUTES, 1, section=_S.TEMPERATURE),
     OptionField(
         OVERRUN_BY,
         _HEAT,
@@ -212,7 +237,7 @@ FIELDS: Final[tuple[OptionField, ...]] = (
 
 ZONE_FIELDS: Final[tuple[OptionField, ...]] = (
     OptionField(WAY, _ZS, WAY, _ZONE, Unit.COUNT, 1, choices=tuple(way.value for way in Way)),
-    OptionField(MAY_CALL, _ZS, MAY_CALL, _ZONE, Unit.COUNT, 1, flag=True),
+    OptionField(MAY_CALL, _ZS, MAY_CALL, _ZONE, Unit.COUNT, 1, flag=True, when=(_BY_TEMPERATURE,)),
     OptionField(
         LIMIT_BY,
         _ZS,
@@ -221,7 +246,7 @@ ZONE_FIELDS: Final[tuple[OptionField, ...]] = (
         Unit.COUNT,
         1,
         choices=(LIMIT_AUTO, LIMIT_VALUE),
-        when=((WAY, tuple(way.value for way in Way)),),
+        when=(_BY_TEMPERATURE,),
     ),
     OptionField(
         OWN_KEYS[Way.TEMPERATURE],
@@ -230,16 +255,26 @@ ZONE_FIELDS: Final[tuple[OptionField, ...]] = (
         _ZONE,
         _D,
         0.05,
-        when=((WAY, Way.TEMPERATURE.value), (LIMIT_BY, LIMIT_VALUE)),
+        when=(_BY_TEMPERATURE, (LIMIT_BY, LIMIT_VALUE)),
+    ),
+    OptionField(
+        START_BY,
+        _ZS,
+        START_BY,
+        _ZONE,
+        Unit.COUNT,
+        1,
+        choices=(TOGETHER, ALONE_FROM, HELPS),
+        when=(_BY_POWER,),
     ),
     OptionField(
         OWN_KEYS[Way.PERCENT],
         _ZS,
         OWN_KEYS[Way.PERCENT],
         _ZONE,
-        _P,
+        Unit.WATTS,
         1,
-        when=((WAY, Way.PERCENT.value), (LIMIT_BY, LIMIT_VALUE)),
+        when=(_BY_POWER, (START_BY, ALONE_FROM)),
     ),
     OptionField(
         KEEP,
@@ -249,7 +284,8 @@ ZONE_FIELDS: Final[tuple[OptionField, ...]] = (
         Unit.COUNT,
         1,
         choices=tuple(keep.value for keep in Keep),
-        when=((MAY_CALL, False),),
+        when=(_BY_TEMPERATURE, (MAY_CALL, False)),
+        or_when=(_BY_POWER, (START_BY, HELPS)),
     ),
 )
 """Every setting of one zone, in the form's order."""
@@ -296,13 +332,11 @@ def shown_fields(
 ) -> tuple[OptionField, ...]:
     """The fields of a page that stand on it, given the page's values, its choices as just
     answered."""
-    return tuple(
-        f
-        for f in fields
-        if all(
-            chosen.get(k) in v if isinstance(v, tuple) else chosen.get(k) == v for k, v in f.when
-        )
-    )
+
+    def held(pairs: tuple[tuple[str, object], ...]) -> bool:
+        return all(chosen.get(key) == value for key, value in pairs)
+
+    return tuple(f for f in fields if held(f.when) or (f.or_when and held(f.or_when)))
 
 
 def _finite(value: object) -> float | None:
@@ -366,9 +400,21 @@ def _group(options: object, group: Group) -> Mapping[str, Any]:
 
 
 def _record(options: object, unique_id: str) -> Mapping[str, Any]:
-    """The stored record of a zone; empty when missing or not a mapping."""
+    """The stored record of a zone, ``start_by`` always there by power (``_start_by``); empty when
+    missing or not a mapping."""
     value = _group(options, Group.ZONES).get(unique_id)
-    return value if isinstance(value, Mapping) else {}
+    if not isinstance(value, Mapping):
+        return {}
+    return {**value, START_BY: _start_by(value)} if value.get(WAY) == Way.PERCENT else value
+
+
+def _start_by(record: Mapping[str, Any]) -> str:
+    """When a zone by power starts the boiler: what is stored, or of a record of an earlier version
+    what its ``may_call`` says."""
+    stored = record.get(START_BY)
+    if _valid(_BY_KEY[START_BY], stored):
+        return str(stored)
+    return HELPS if record.get(MAY_CALL) is False else TOGETHER
 
 
 def _stored_of(options: Mapping[str, Any], item: OptionField) -> object:
@@ -386,8 +432,8 @@ def _decimals(degrees: Degrees) -> int:
 
 def to_stored(field: OptionField, shown: float, degrees: Degrees = CELSIUS) -> float:
     """A value as the form shows it, in the core's unit (kelvin for a temperature difference)."""
-    if field.unit is Unit.PERCENT:
-        return float(shown) / 100.0
+    if field.unit is Unit.WATTS:
+        return float(round(shown))
     if field.unit is Unit.MINUTES:
         return float(shown) * 60.0
     if field.unit is Unit.DEGREES and degrees.per_k != 1.0:
@@ -397,8 +443,6 @@ def to_stored(field: OptionField, shown: float, degrees: Degrees = CELSIUS) -> f
 
 def to_shown(field: OptionField, stored: float, degrees: Degrees = CELSIUS) -> float:
     """A value in the core's unit, as the form shows it."""
-    if field.unit is Unit.PERCENT:
-        return round(float(stored) * 100.0, 6)
     if field.unit is Unit.MINUTES:
         return round(float(stored) / 60.0, 6)
     if field.unit is Unit.DEGREES and degrees.per_k != 1.0:
@@ -521,39 +565,72 @@ def apply_form(
     return _shaped(result)
 
 
+def _suggested_w(power_w: object, threshold_w: object) -> float | None:
+    """The watts shown first for a zone that is to call alone from some: a share of its power in
+    whole tens, under VT's power threshold, never under the least that counts; None without its
+    power, and where no watts fit."""
+    power, threshold = usable_power(power_w), usable_threshold(threshold_w)
+    if power is None or _no_room(power, threshold):
+        return None
+    watts = math.floor(SUGGESTED_SHARE * power / _TENS + 0.5) * _TENS
+    if threshold is not None:
+        watts = min(watts, (math.ceil(threshold / _TENS - _MET) - 1) * _TENS)
+    watts = min(watts, OWN_RANGE[Way.PERCENT][1])
+    return max(watts, float(_least_w(power)))
+
+
+def _least_w(power: float) -> int:
+    """The least whole watts a zone of this power is counted from."""
+    return math.ceil(least_value(HouseParams(), Way.PERCENT) * power - _MET)
+
+
+def _no_room(power: float, threshold: float | None) -> bool:
+    """Whether a zone of this power reaches VT's power threshold with the least it is counted from,
+    so that watts of its own would change nothing."""
+    return threshold is not None and _least_w(power) >= threshold - _MET
+
+
 def zone_values(
     options: Mapping[str, Any],
     unique_id: str,
-    own_limits: Mapping[Way, float],
+    own_limits: Mapping[Way, float | None],
     degrees: Degrees = CELSIUS,
+    *,
+    power_w: object = None,
+    threshold_w: object = None,
 ) -> dict[str, Any]:
-    """The values of one zone's form, the hidden fields' too. ``way`` None: nobody has chosen. An
-    own limit that is not stored is the automatic one (``own_limits``, in the core's units), up to
-    the next step, inside the field's range: never below the figure in force."""
+    """The values of one zone's form, the hidden fields' too. ``way`` None: nobody has chosen, and
+    so ``start_by``. An own limit by temperature that is not stored is the automatic one
+    (``own_limits``, in kelvin), up to the next step, inside the field's range: never below the
+    figure in force. Watts that are not stored are an example from the zone's power and VT's power
+    threshold as VT gives them now (``power_w``, ``threshold_w``); None without that power."""
     record = _record(options, unique_id)
     way = record.get(WAY)
     way = way if _valid(_BY_KEY[WAY], way) else None
     keep = record.get(KEEP)
+    own_k, own_w = OWN_KEYS[Way.TEMPERATURE], OWN_KEYS[Way.PERCENT]
+    by_value = way == Way.TEMPERATURE and own_k in record
     values: dict[str, Any] = {
         WAY: way,
         MAY_CALL: record.get(MAY_CALL) is not False,
-        LIMIT_BY: LIMIT_VALUE if way and OWN_KEYS[Way(way)] in record else LIMIT_AUTO,
+        LIMIT_BY: LIMIT_VALUE if by_value else LIMIT_AUTO,
+        START_BY: record.get(START_BY) if way == Way.PERCENT else None,
         KEEP: keep if _valid(_BY_KEY[KEEP], keep) else Keep.WHILE_COLD.value,
     }
-    for of_way, key in OWN_KEYS.items():
-        item = _BY_KEY[key]
-        stored = _finite(record.get(key))
-        automatic = _finite(own_limits.get(of_way))
-        limits = shown_range(item, degrees)
-        if stored is not None:
-            values[key] = to_shown(item, stored, degrees)
-        elif automatic is not None and limits is not None:
-            size = shown_step(item, degrees)
-            scale = 100.0 if item.unit is Unit.PERCENT else degrees.per_k
-            up = math.ceil((automatic * scale - _MET) / size) * size
-            values[key] = round(min(max(up, limits[0]), limits[1]), 6)
-        else:
-            values[key] = None
+    item = _BY_KEY[own_k]
+    stored = _finite(record.get(own_k))
+    automatic = _finite(own_limits.get(Way.TEMPERATURE))
+    limits = shown_range(item, degrees)
+    if stored is not None:
+        values[own_k] = to_shown(item, stored, degrees)
+    elif automatic is not None and limits is not None:
+        size = shown_step(item, degrees)
+        up = math.ceil((automatic * degrees.per_k - _MET) / size) * size
+        values[own_k] = round(min(max(up, limits[0]), limits[1]), 6)
+    else:
+        values[own_k] = None
+    stored = _finite(record.get(own_w))
+    values[own_w] = stored if stored is not None else _suggested_w(power_w, threshold_w)
     return values
 
 
@@ -565,8 +642,9 @@ def apply_zone(
 ) -> dict[str, Any]:
     """New options with one zone's answers applied (``options`` is not changed, nor is any other
     zone's record). The record is made anew from the fields that stand on the page for the
-    choices just made and differ from their defaults; the way and an own limit chosen are always
-    kept. A key absent from ``answers`` stays as stored. No record left empty."""
+    choices just made and differ from their defaults; the way, when a zone by power starts the
+    boiler and what is written in are always kept. A key absent from ``answers`` stays as stored.
+    No record left empty."""
     record = _record(options, unique_id)
     chosen = _chosen(ZONE_FIELDS, zone_values(options, unique_id, {}, degrees), answers)
     new: dict[str, Any] = {}
@@ -582,8 +660,7 @@ def apply_zone(
                 value = _answer_to_stored(item, answer, degrees)
         if value is None:
             continue
-        kept = item.name == WAY or item.name in _OWN_WAYS
-        if kept or not _same(item, value, _default_of(item)):
+        if item.name == WAY or item.name in _OWN_WAYS or not _same(item, value, _default_of(item)):
             new[item.name] = value
     result = _copy(options)
     zones = _group_of(result, Group.ZONES)
@@ -618,35 +695,27 @@ def _house(options: Mapping[str, Any]) -> HouseParams:
     return replace(HouseParams(), **values)
 
 
-def end_problem(
-    options: Mapping[str, Any], step: Step, unique_id: str, counted: Collection[str]
-) -> tuple[str, OptionError, dict[str, float | str | None]] | None:
-    """By per cent the end has to be under every limit. On the page "Home": the end against the
-    home's limit and every own limit written in for a zone VT counts now (``counted``); on a
-    zone's page: its own limit against the end. The field, the error and its numbers as shown
-    (``zone``: whose limit it is, None for the home's); None when all is well."""
-    house = _house(options)
-    end = round(house.end_pct * 100.0, 6)
-    if step is Step.HOME:
-        limits: list[tuple[float, str | None]] = [(house.limit_pct, None)]
-        for zone in sorted(counted):
-            settings = zone_settings(options, zone)
-            own = written(settings)
-            if settings.way is Way.PERCENT and own is not None:
-                limits.append((own, zone))
-        smallest, whose = min(limits, key=lambda limit: limit[0])
-        if house.end_pct < smallest - _MET:
-            return None
-        shown = round(smallest * 100.0, 6)
-        high = float(max(math.ceil(shown - _MET * 100.0) - 1, 0))
-        return "end_pct", OptionError.END_TOO_HIGH, {"high": high, "own": shown, "zone": whose}
-    if step is Step.ZONE:
-        settings = zone_settings(options, unique_id)
-        own = written(settings)
-        if settings.way is not Way.PERCENT or own is None or own > house.end_pct + _MET:
-            return None
-        low = float(math.floor(end + _MET * 100.0) + 1)
-        return OWN_KEYS[Way.PERCENT], OptionError.OWN_TOO_LOW, {"low": low, "end": end}
+def own_problem(
+    options: Mapping[str, Any], unique_id: str, power_w: object, threshold_w: object
+) -> tuple[OptionError, dict[str, float]] | None:
+    """Whether the watts written in for a zone fit its power and VT's power threshold as VT gives
+    them now: the error and its numbers in whole watts; None when they do, when no number is
+    written in (unless none fits), or without the zone's power."""
+    record = _record(options, unique_id)
+    own, power = _finite(record.get(OWN_KEYS[Way.PERCENT])), usable_power(power_w)
+    if record.get(START_BY) != ALONE_FROM or power is None:
+        return None
+    low, threshold = _least_w(power), usable_threshold(threshold_w)
+    if threshold is not None and _no_room(power, threshold):
+        return OptionError.OWN_NO_ROOM, {"threshold": float(math.ceil(threshold - _MET))}
+    if own is None:
+        return None
+    if own < low:
+        return OptionError.OWN_TOO_LOW, {"low": float(low)}
+    if own > power + _MET:
+        return OptionError.OWN_TOO_HIGH, {"high": float(math.floor(power + _MET))}
+    if threshold is not None and own >= threshold - _MET:
+        return OptionError.OWN_NEEDLESS, {"threshold": float(math.ceil(threshold - _MET))}
     return None
 
 
@@ -657,12 +726,15 @@ def form_errors(
     degrees: Degrees = CELSIUS,
     own_entities: Collection[str] = (),
     unique_id: str = "",
-    counted: Collection[str] = (),
+    *,
+    power_w: object = None,
+    threshold_w: object = None,
 ) -> dict[str, str]:
     """The errors to show on the page "Home" or on the page of the zone ``unique_id`` for
     ``answers``, by form key, only on fields that stand on the page; empty when the step may be
-    confirmed. ``own_entities``: the plugin's own, none of which may be the pump. ``counted``:
-    the zones VT counts now."""
+    confirmed. ``own_entities``: the plugin's own, none of which may be the pump. ``power_w`` and
+    ``threshold_w``: that zone's power and VT's power threshold in watts, as VT gives them now;
+    what is not known judges nothing."""
     if step is Step.HOME:
         fields = FIELDS
         values = form_values(options, step, degrees)
@@ -678,7 +750,9 @@ def form_errors(
     errors: dict[str, str] = {}
     for item in shown:
         answer = answers.get(item.key)
-        if item.key in answers and (item.choices or item.flag) and not _valid(item, answer):
+        if item.key == START_BY and answer is None and chosen.get(START_BY) is None:
+            errors[item.key] = OptionError.NOT_CHOSEN.value
+        elif item.key in answers and (item.choices or item.flag) and not _valid(item, answer):
             errors[item.key] = OptionError.OUT_OF_RANGE.value
         elif item.entity and isinstance(answer, str) and answer in own_entities:
             errors[item.key] = OptionError.OWN_ENTITY.value
@@ -691,18 +765,14 @@ def form_errors(
     if step is Step.HOME:
         for key, code in all_errors(applied).items():
             errors.setdefault(key, code)
-        before, after = _house(options), _house(applied)
-        ask_end = (before.limit_pct, before.end_pct) != (after.limit_pct, after.end_pct)
     else:
         record = _record(applied, unique_id)
         for item in shown:
             if item.key in _OWN_WAYS and not _valid(item, record.get(item.name)):
                 errors[item.key] = OptionError.OUT_OF_RANGE.value
-        ask_end = True
-    if not errors and ask_end:
-        problem = end_problem(applied, step, unique_id, counted)
+        problem = own_problem(applied, unique_id, power_w, threshold_w)
         if problem is not None:
-            errors[problem[0]] = problem[1].value
+            errors[OWN_KEYS[Way.PERCENT]] = problem[0].value
     keys = [item.key for item in shown]
     return {key: errors[key] for key in keys if key in errors}
 
@@ -714,19 +784,24 @@ def error_values(
     code: str,
     degrees: Degrees = CELSIUS,
     unique_id: str = "",
-    counted: Collection[str] = (),
-) -> dict[str, float | str | None]:
-    """The numbers an error's text names, no text, in the shown unit: ``low`` and ``high``, the
-    limit ``own`` and whose it is (``zone``, None for the home's), the ``end``; only those the
-    error has. ``options`` are the ones the error was found in (the answers applied); ``key`` the
-    form key the error stands on. Unknown input gives nothing. Never raises."""
+    *,
+    power_w: object = None,
+    threshold_w: object = None,
+) -> dict[str, float]:
+    """The numbers an error's text names, no text, in the shown unit: ``low``, ``high`` or
+    ``threshold``; only those the error has. ``options`` are the ones the error was found in (the
+    answers applied); ``key`` the form key the error stands on; ``power_w`` and ``threshold_w`` as
+    ``form_errors`` had them. Unknown input gives nothing. Never raises."""
     item = _BY_KEY.get(key)
-    if code == OptionError.OUT_OF_RANGE.value and item is not None:
+    if item is None:
+        return {}
+    if code == OptionError.OUT_OF_RANGE.value:
         limits = shown_range(item, degrees)
         return {} if limits is None else {"low": limits[0], "high": limits[1]}
-    if code in (OptionError.END_TOO_HIGH.value, OptionError.OWN_TOO_LOW.value):
-        problem = end_problem(options, step, unique_id, counted)
-        return {} if problem is None else problem[2]
+    if step is Step.ZONE and key == OWN_KEYS[Way.PERCENT]:
+        problem = own_problem(options, unique_id, power_w, threshold_w)
+        if problem is not None and problem[0].value == code:
+            return problem[1]
     return {}
 
 
@@ -817,10 +892,23 @@ def _clean_record(
     for of_way, key in OWN_KEYS.items():
         if of_way.value != way:
             right.pop(key, None)
-    if right.get(MAY_CALL) is not False or right.get(KEEP) == Keep.WHILE_COLD.value:
+    if way == Way.PERCENT:
+        start_by = _start_by(right)
+        if start_by != ALONE_FROM:
+            right.pop(OWN_KEYS[Way.PERCENT], None)
+        elif OWN_KEYS[Way.PERCENT] not in right:  # from no watts it does not call alone
+            note(f"{where}.{OWN_KEYS[Way.PERCENT]}")
+            start_by = TOGETHER
+        right[START_BY] = start_by
+        right.pop(MAY_CALL, None)
+        alone = start_by != HELPS
+    else:
+        right.pop(START_BY, None)
+        alone = right.get(MAY_CALL) is not False
+        if alone:
+            right.pop(MAY_CALL, None)
+    if alone or right.get(KEEP) == Keep.WHILE_COLD.value:
         right.pop(KEEP, None)
-    if right.get(MAY_CALL) is True:
-        del right[MAY_CALL]
     return right
 
 
@@ -831,7 +919,7 @@ def zone_settings(options: object, unique_id: str) -> ZoneSettings:
     way = Way(record[WAY]) if WAY in record else None
     return ZoneSettings(
         way=way,
-        may_call=record.get(MAY_CALL, True),
+        may_call=record.get(START_BY) != HELPS and record.get(MAY_CALL) is not False,
         own=None if way is None else record.get(OWN_KEYS[way]),
         keep=Keep(record.get(KEEP, Keep.WHILE_COLD)),
     )

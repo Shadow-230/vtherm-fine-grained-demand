@@ -3,7 +3,7 @@
 // the plugin's `history` command read as a `HistoryView` (what is not whole is refused, what is not
 // known is "not known"), the model the chart draws and words (a point holds until the next; a gap, the
 // time before the first point and a value nobody knew are "no data", never zero; where Versatile
-// Thermostat decided the plugin's call is not what was followed), the scales, the clock in the
+// Thermostat decided the plugin's call is not what was followed), the shares of a start, the clock in the
 // browser's time zone (also on a day of 23 and of 25 hours), the words of a moment, and how the
 // history is asked: when the page opens and every 5 minutes, a failed refresh keeps the last record,
 // and once removed nothing runs.
@@ -28,21 +28,23 @@ import {
   readoutText,
   reducedCall,
   reducedZone,
+  shareOf,
   spanAt,
   summaryOf,
   tickStep,
   ticksOf,
-  votesScale,
+  wayName,
   windowOf,
   zoneWords,
   type CallKind,
   type HistoryModel,
+  type LevelSpan,
   type Span,
   type ZoneKind,
 } from "../src/history";
 import { formatted } from "../src/shared";
 import { translations } from "../src/texts";
-import { AT, COMMAND, DAY, FROM, NOW, busyRecord, filledRecord, recordOf, row, seeded, viewFor } from "./history-support";
+import { AT, COMMAND, DAY, FROM, NOW, bothWaysRecord, busyRecord, filledRecord, recordOf, row, seeded, temperatureRecord, viewFor } from "./history-support";
 
 // The clock of the tests is Warsaw's, so a day of 23 and of 25 hours is in them (the time zone of the
 // process is read when it starts, so it is set before anything is imported).
@@ -85,30 +87,29 @@ describe("historyOf, a whole answer", () => {
     expect(view.points).toHaveLength(4);
     expect(view.points[0]).toEqual({
       at: AT.first,
-      votes: 150,
+      shortage: null,
+      askedW: 1500,
+      thresholdW: 1000,
       call: true,
-      callOn: 100,
       decidedBy: "plugin",
       changes: [
         { zone: 0, mark: "full" },
         { zone: 1, mark: "full_uncounted" },
       ],
     });
-    expect(view.points[2]).toMatchObject({ votes: null, call: null, decidedBy: "vt" });
+    expect(view.points[2]).toMatchObject({ askedW: null, call: null, decidedBy: "vt" });
     expect(view.gaps).toEqual([[AT.gapFrom, AT.gapTo]]);
+  });
+
+  it("reads each way's figure apart: a share by temperature, watts by power, and the one that is not there as not there", () => {
+    expect(viewFor(bothWaysRecord()).points[0]).toMatchObject({ shortage: 0.6, askedW: 1500, thresholdW: 1000 });
+    expect(viewFor(temperatureRecord()).points[0]).toMatchObject({ shortage: 0.6, askedW: null, thresholdW: null });
+    expect(viewFor(filledRecord()).points[0]).toMatchObject({ shortage: null, askedW: 1500, thresholdW: 1000 });
   });
 
   it("an empty record is a record: no point, no gap, no zone", () => {
     const view = historyOf(recordOf({ zones: [] }));
     expect(view).toEqual({ from: FROM, to: NOW, zones: [], points: [], gaps: [] });
-  });
-
-  it("reads nothing of a power record: there with figures, broken or missing", () => {
-    const without = recordOf();
-    delete without["power"];
-    for (const answer of [without, recordOf({ power: { on_w: 100, off_w: 50, points: [[AT.first, 5]] } }), recordOf({ power: "x" })]) {
-      expect(Object.keys(viewFor(answer)).sort()).toEqual(["from", "gaps", "points", "to", "zones"]);
-    }
   });
 
   it("takes a zone's name as it is, and its id where the name is empty or blank", () => {
@@ -134,17 +135,17 @@ describe("historyOf, a whole answer", () => {
       recordOf({
         extra: { anything: 1 },
         points: [
-          [AT.first, 1, true, 100, null, "plugin", [[0, "full"]], "something later"],
-          [AT.first, 2, true, 100, null, "plugin", []],
+          [AT.first, null, 1, 1000, true, "plugin", [[0, "full"]], "something later"],
+          [AT.first, null, 2, 1000, true, "plugin", []],
         ],
       }),
     );
     expect(view.points).toHaveLength(2);
-    expect(view.points[1]?.votes).toBe(2);
+    expect(view.points[1]?.askedW).toBe(2);
   });
 
   it("a point before the window (the last one before it) and one on its edges are whole points", () => {
-    const view = viewFor(recordOf({ points: [row(FROM - 600, 1, true, 100, null, "plugin", [[0, "full"]]), row(NOW, 1, true)] }));
+    const view = viewFor(recordOf({ points: [row(FROM - 600, 1, true, 1000, "plugin", [[0, "full"]]), row(NOW, 1, true)] }));
     expect(view.points.map((point) => point.at)).toEqual([FROM - 600, NOW]);
   });
 
@@ -230,9 +231,9 @@ describe("historyOf, an answer that is not whole is refused", () => {
     ["null", null],
     ["a text", "row"],
     ["an object", { at: 1 }],
-    ["six parts", [AT.first, 1, true, 100, null, "plugin"]],
-    ["the changes not a list", [AT.first, 1, true, 100, null, "plugin", "full"]],
-    ["the changes null", [AT.first, 1, true, 100, null, "plugin", null]],
+    ["six parts", [AT.first, null, 1, 1000, true, "plugin"]],
+    ["the changes not a list", [AT.first, null, 1, 1000, true, "plugin", "full"]],
+    ["the changes null", [AT.first, null, 1, 1000, true, "plugin", null]],
     ["a time that is NaN", row(Number.NaN, 1, true)],
     ["a time that is infinite", row(Number.POSITIVE_INFINITY, 1, true)],
     ["a time that is a text", row("12:00" as unknown as number, 1, true)],
@@ -253,15 +254,15 @@ describe("historyOf, an answer that is not whole is refused", () => {
     ["an index past the last zone", [2, "full"]],
     ["null", null],
   ])("a zone change that is %s: refused, a zone is never left in a state it is not in", (_label, change) => {
-    expect(refused(recordOf({ points: [row(AT.first, 1, true, 100, null, "plugin", [change])] }))).toBe("points");
+    expect(refused(recordOf({ points: [row(AT.first, 1, true, 1000, "plugin", [change])] }))).toBe("points");
   });
 
   it("the last zone's index is the largest that is allowed", () => {
-    expect(() => historyOf(recordOf({ points: [row(AT.first, 1, true, 100, null, "plugin", [[1, "full"]])] }))).not.toThrow();
+    expect(() => historyOf(recordOf({ points: [row(AT.first, 1, true, 1000, "plugin", [[1, "full"]])] }))).not.toThrow();
   });
 
   it("with no zone at all, any change names a zone that is not there", () => {
-    expect(refused(recordOf({ zones: [], points: [row(AT.first, 1, true, 100, null, "plugin", [[0, "full"]])] }))).toBe("points");
+    expect(refused(recordOf({ zones: [], points: [row(AT.first, 1, true, 1000, "plugin", [[0, "full"]])] }))).toBe("points");
   });
 
   it("points out of order", () => {
@@ -295,24 +296,23 @@ describe("historyOf, a figure that is not known is not known (never zero)", () =
     ["a boolean", true],
     ["null", null],
     ["a list", [2]],
-  ])("votes that are %s", (_label, value) => {
-    const point = first([AT.first, value, true, 100, null, "plugin", []]);
-    expect(point?.votes).toBeNull();
-    expect(point?.votes).not.toBe(0);
+  ])("watts and a share that are %s", (_label, value) => {
+    const point = first([AT.first, value, value, 1000, true, "plugin", []]);
+    expect(point).toMatchObject({ shortage: null, askedW: null, thresholdW: 1000 });
   });
 
-  it("zero votes are zero: a known value", () => {
-    expect(first([AT.first, 0, false, 100, null, "plugin", []])?.votes).toBe(0);
+  it("zero is zero: a known value", () => {
+    expect(first([AT.first, 0, 0, 1000, false, "plugin", []])).toMatchObject({ shortage: 0, askedW: 0 });
   });
 
   it.each<[string, unknown]>([
     ["NaN", Number.NaN],
     ["negative", -1],
+    ["zero", 0],
     ["a text", "1"],
     ["null", null],
-  ])("a limit that is %s", (_label, value) => {
-    const point = first([AT.first, 1, true, value, value, "plugin", []]);
-    expect(point?.callOn).toBeNull();
+  ])("a threshold that is %s is none", (_label, value) => {
+    expect(first([AT.first, null, 1, value, true, "plugin", []])).toMatchObject({ askedW: 1, thresholdW: null, call: true });
   });
 
   it.each<[string, unknown]>([
@@ -321,7 +321,7 @@ describe("historyOf, a figure that is not known is not known (never zero)", () =
     ["null", null],
     ["a list", []],
   ])("a call that is %s is no answer (`null`), not a call", (_label, value) => {
-    expect(first([AT.first, 1, value, 100, null, "plugin", []])?.call).toBeNull();
+    expect(first([AT.first, null, 1, 1000, value, "plugin", []])?.call).toBeNull();
   });
 
   it.each<[string, unknown]>([
@@ -330,7 +330,7 @@ describe("historyOf, a figure that is not known is not known (never zero)", () =
     ["a number", 1],
     ["another case", "VT"],
   ])("who decided: %s is `unknown`", (_label, value) => {
-    expect(first([AT.first, 1, true, 1, 0, value, []])?.decidedBy).toBe("unknown");
+    expect(first([AT.first, null, 1, 1000, true, value, []])?.decidedBy).toBe("unknown");
   });
 
   it.each<[string, unknown]>([
@@ -341,12 +341,12 @@ describe("historyOf, a figure that is not known is not known (never zero)", () =
     ["half a vote", "half"],
     ["half a vote that does not count", "half_uncounted"],
   ])("a zone's state that is %s is `unknown`, not `none`", (_label, value) => {
-    const point = first([AT.first, 1, true, 100, null, "plugin", [[0, value]]]);
+    const point = first([AT.first, null, 1, 1000, true, "plugin", [[0, value]]]);
     expect(point?.changes).toEqual([{ zone: 0, mark: "unknown" }]);
   });
 
   it.each(["none", "full", "full_uncounted", "unknown"])("the state %s is read as it is", (state) => {
-    expect(first([AT.first, 1, true, 100, null, "plugin", [[0, state]]])?.changes[0]?.mark).toBe(state);
+    expect(first([AT.first, null, 1, 1000, true, "plugin", [[0, state]]])?.changes[0]?.mark).toBe(state);
   });
 
 });
@@ -393,13 +393,13 @@ const spans = <K>(list: readonly Span<K>[]) => list.map((one) => [one.from, one.
 describe("modelOf, a point holds until the next one", () => {
   const model = modelOf(
     small([
-      row(2000, 1, true, 100, null, "plugin", [[0, "full"], [1, "none"]]),
-      row(6000, 0.5, false, 100, null, "plugin", [[0, "full_uncounted"]]),
+      row(2000, 1, true, 1000, "plugin", [[0, "full"], [1, "none"]]),
+      row(6000, 0.5, false, 1000, "plugin", [[0, "full_uncounted"]]),
     ]),
   );
 
-  it("the votes: nothing is known before the first point, then each holds until the next, the last until the end", () => {
-    expect(model.votes.map((one) => [one.from, one.to, one.gap, one.votes])).toEqual([
+  it("the watts: nothing is known before the first point, then each holds until the next, the last until the end", () => {
+    expect(model.levels.map((one) => [one.from, one.to, one.gap, one.askedW])).toEqual([
       [0, 2000, true, null],
       [2000, 6000, false, 1],
       [6000, 10_000, false, 0.5],
@@ -434,7 +434,7 @@ describe("modelOf, a point holds until the next one", () => {
   });
 
   it("every list tiles the window: no hole, no overlap, neighbours differ", () => {
-    for (const list of [model.votes, model.call, ...model.zones.map((zone) => zone.spans)]) {
+    for (const list of [model.levels, model.call, ...model.zones.map((zone) => zone.spans)]) {
       expect(list[0]?.from).toBe(0);
       expect(list[list.length - 1]?.to).toBe(10_000);
       for (let at = 1; at < list.length; at += 1) expect(list[at]?.from).toBe(list[at - 1]?.to);
@@ -446,62 +446,62 @@ describe("modelOf, no data is never zero", () => {
   it("an empty record: the whole day is no data, and the model says it is empty", () => {
     const model = modelOf(small([]));
     expect(model.empty).toBe(true);
-    expect(model.votes).toEqual([{ from: 0, to: 10_000, gap: true, votes: null, callOn: null, decidedBy: "unknown" }]);
+    expect(model.levels).toEqual([{ from: 0, to: 10_000, gap: true, shortage: null, askedW: null, thresholdW: null, decidedBy: "unknown" }]);
     expect(spans(model.call)).toEqual([[0, 10_000, "nodata"]]);
     for (const zone of model.zones) expect(spans(zone.spans)).toEqual([[0, 10_000, "nodata"]]);
   });
 
-  it("a gap in the middle is no data on every row, with the limits and the call not known either", () => {
+  it("a gap in the middle is no data on every row, with the threshold and the call not known either", () => {
     const model = modelOf(
       small(
-        [row(1000, 2, true, 100, null, "plugin", [[0, "full"], [1, "full"]]), row(5000, 1, false, 100, null, "plugin", [[0, "none"]])],
+        [row(1000, 2, true, 1000, "plugin", [[0, "full"], [1, "full"]]), row(5000, 1, false, 1000, "plugin", [[0, "none"]])],
         [[3000, 4000]],
       ),
     );
-    expect(model.votes.map((one) => [one.from, one.to, one.gap, one.votes, one.callOn])).toEqual([
+    expect(model.levels.map((one) => [one.from, one.to, one.gap, one.askedW, one.thresholdW])).toEqual([
       [0, 1000, true, null, null],
-      [1000, 3000, false, 2, 100],
+      [1000, 3000, false, 2, 1000],
       [3000, 4000, true, null, null],
       // the point before the gap holds again after it (until the plugin's next point)
-      [4000, 5000, false, 2, 100],
-      [5000, 10_000, false, 1, 100],
+      [4000, 5000, false, 2, 1000],
+      [5000, 10_000, false, 1, 1000],
     ]);
     expect(spans(model.call)).toContainEqual([3000, 4000, "nodata"]);
     for (const zone of model.zones) expect(zone.spans.find((one) => one.from === 3000)).toMatchObject({ to: 4000, kind: "nodata" });
   });
 
   it("a gap wins over a point inside it; the point holds from the gap's end", () => {
-    const model = modelOf(small([row(3500, 2, true, 100, null, "plugin", [[0, "full"], [1, "full"]])], [[3000, 4000]]));
+    const model = modelOf(small([row(3500, 2, true, 1000, "plugin", [[0, "full"], [1, "full"]])], [[3000, 4000]]));
     // nothing of the point shows before the gap's end (and nothing before the point is known either)
-    expect(model.votes.map((one) => [one.from, one.to, one.gap])).toEqual([[0, 4000, true], [4000, 10_000, false]]);
+    expect(model.levels.map((one) => [one.from, one.to, one.gap])).toEqual([[0, 4000, true], [4000, 10_000, false]]);
   });
 
   it("overlapping gaps are one gap; a gap outside the window changes nothing", () => {
-    const model = modelOf(small([row(1000, 1, true, 100, null, "plugin", [[0, "full"], [1, "full"]])], [[2000, 3000], [2500, 4000], [-500, 0], [11_000, 12_000], [-100, 200]]));
-    expect(model.votes.filter((one) => one.gap).map((one) => [one.from, one.to])).toEqual([[0, 1000], [2000, 4000]]);
+    const model = modelOf(small([row(1000, 1, true, 1000, "plugin", [[0, "full"], [1, "full"]])], [[2000, 3000], [2500, 4000], [-500, 0], [11_000, 12_000], [-100, 200]]));
+    expect(model.levels.filter((one) => one.gap).map((one) => [one.from, one.to])).toEqual([[0, 1000], [2000, 4000]]);
   });
 
-  it("votes the plugin did not know (a point with no sum) are no data inside a known stretch, not 0", () => {
-    const model = modelOf(small([row(1000, 2, true), row(4000, null, null, 100, null, "plugin"), row(7000, 0, false)]));
-    const middle = model.votes.find((one) => one.from === 4000);
-    expect(middle).toMatchObject({ to: 7000, gap: false, votes: null });
-    expect(middle?.votes).not.toBe(0);
-    expect(model.votes.find((one) => one.from === 7000)?.votes).toBe(0);
+  it("watts the plugin did not know (a point with no sum) are no data inside a known stretch, not 0", () => {
+    const model = modelOf(small([row(1000, 2, true), row(4000, null, null, 1000, "plugin"), row(7000, 0, false)]));
+    const middle = model.levels.find((one) => one.from === 4000);
+    expect(middle).toMatchObject({ to: 7000, gap: false, askedW: null });
+    expect(middle?.askedW).not.toBe(0);
+    expect(model.levels.find((one) => one.from === 7000)?.askedW).toBe(0);
     // and the call of that stretch is no data, not "does not call"
     expect(model.call.find((one) => one.from === 4000)?.kind).toBe("nodata");
   });
 
   it("a zone the first point does not name is not known, never `none`", () => {
-    const model = modelOf(small([row(1000, 1, true, 100, null, "plugin", [[0, "full"]])]));
+    const model = modelOf(small([row(1000, 1, true, 1000, "plugin", [[0, "full"]])]));
     expect(spans(model.zones[1]?.spans ?? [])).toEqual([[0, 1000, "nodata"], [1000, 10_000, "unknown"]]);
   });
 
   it("a zone that is unknown stays unknown until the plugin names it again", () => {
     const model = modelOf(
       small([
-        row(1000, 1, true, 100, null, "plugin", [[0, "full"], [1, "none"]]),
-        row(3000, null, null, 100, null, "plugin", [[0, "unknown"], [1, "unknown"]]),
-        row(5000, 1, true, 100, null, "plugin", [[1, "none"]]),
+        row(1000, 1, true, 1000, "plugin", [[0, "full"], [1, "none"]]),
+        row(3000, null, null, 1000, "plugin", [[0, "unknown"], [1, "unknown"]]),
+        row(5000, 1, true, 1000, "plugin", [[1, "none"]]),
       ]),
     );
     expect(spans(model.zones[0]?.spans ?? [])).toEqual([[0, 1000, "nodata"], [1000, 3000, "full"], [3000, 10_000, "unknown"]]);
@@ -513,10 +513,10 @@ describe("modelOf, no data is never zero", () => {
 describe("modelOf, Versatile Thermostat decided", () => {
   const model = modelOf(
     small([
-      row(1000, 2, true, 100, null, "plugin", [[0, "full"], [1, "full"]]),
+      row(1000, 2, true, 1000, "plugin", [[0, "full"], [1, "full"]]),
       // VT decided: the plugin's own call says "heat" but it is not what the boiler followed
-      row(4000, 2, true, 100, null, "vt", [[0, "full"]]),
-      row(7000, 0, false, 100, null, "plugin", [[0, "none"], [1, "none"]]),
+      row(4000, 2, true, 1000, "vt", [[0, "full"]]),
+      row(7000, 0, false, 1000, "plugin", [[0, "none"], [1, "none"]]),
     ]),
   );
 
@@ -524,37 +524,37 @@ describe("modelOf, Versatile Thermostat decided", () => {
     expect(spans(model.call)).toEqual([[0, 1000, "nodata"], [1000, 4000, "heat"], [4000, 7000, "vt"], [7000, 10_000, "idle"]]);
   });
 
-  it("the votes keep who decided, so the chart can hatch it", () => {
-    expect(model.votes.map((one) => one.decidedBy)).toEqual(["unknown", "plugin", "vt", "plugin"]);
-    // the fill and the limit are still shown for it (the plugin's own figures)
-    expect(model.votes.find((one) => one.from === 4000)).toMatchObject({ votes: 2, callOn: 100, gap: false });
+  it("the levels keep who decided, so the chart can hatch it", () => {
+    expect(model.levels.map((one) => one.decidedBy)).toEqual(["unknown", "plugin", "vt", "plugin"]);
+    // the watts and the threshold are still there for it (the plugin's own figures)
+    expect(model.levels.find((one) => one.from === 4000)).toMatchObject({ askedW: 2, thresholdW: 1000, gap: false });
   });
 
   it("a decider this page does not know is no data for the call, not heat and not VT", () => {
-    const strange = modelOf(small([row(1000, 2, true, 100, null, "somebody")]));
+    const strange = modelOf(small([row(1000, 2, true, 1000, "somebody")]));
     expect(spanAt(strange.call, 5000)?.kind).toBe("nodata");
   });
 
   it("no answer (call `null`) under the plugin is no data, not 'does not call'", () => {
-    const silent = modelOf(small([row(1000, 2, null, 100, null, "plugin")]));
+    const silent = modelOf(small([row(1000, 2, null, 1000, "plugin")]));
     expect(spanAt(silent.call, 5000)?.kind).toBe("nodata");
   });
 
   it("with VT deciding and no call at all, it is still `vt`", () => {
-    const vt = modelOf(small([row(1000, null, null, 100, null, "vt")]));
+    const vt = modelOf(small([row(1000, null, null, 1000, "vt")]));
     expect(vt.call.find((one) => one.from === 1000)?.kind).toBe("vt");
   });
 
   it("in a gap nobody decided: not `vt`", () => {
-    const covered = modelOf(small([row(1000, 2, true, 100, null, "vt")], [[2000, 3000]]));
+    const covered = modelOf(small([row(1000, 2, true, 1000, "vt")], [[2000, 3000]]));
     expect(covered.call.find((one) => one.from === 2000)?.kind).toBe("nodata");
   });
 });
 
-describe("modelOf, the limits are the ones of the time", () => {
-  it("each stretch carries the start limit it was recorded with", () => {
+describe("modelOf, the threshold is the one of the time", () => {
+  it("each stretch carries the threshold it was recorded with", () => {
     const model = modelOf(small([row(1000, 1, true, 100), row(4000, 1, true, 200), row(7000, 1, true, 150)]));
-    expect(model.votes.map((one) => [one.from, one.callOn])).toEqual([
+    expect(model.levels.map((one) => [one.from, one.thresholdW])).toEqual([
       [0, null],
       [1000, 100],
       [4000, 200],
@@ -562,38 +562,38 @@ describe("modelOf, the limits are the ones of the time", () => {
     ]);
   });
 
-  it("a limit that was not known then is not known, and does not take the later value", () => {
+  it("a threshold that was not known then is not known, and does not take the later value", () => {
     const model = modelOf(small([row(1000, 1, true, null), row(4000, 1, true, 200)]));
-    expect(model.votes.find((one) => one.from === 1000)).toMatchObject({ callOn: null });
+    expect(model.levels.find((one) => one.from === 1000)).toMatchObject({ thresholdW: null });
   });
 
   it("points that say the same are one stretch", () => {
     const model = modelOf(small([row(1000, 1, true), row(2000, 1, true), row(3000, 1, true)]));
-    expect(model.votes.map((one) => [one.from, one.to])).toEqual([[0, 1000], [1000, 10_000]]);
+    expect(model.levels.map((one) => [one.from, one.to])).toEqual([[0, 1000], [1000, 10_000]]);
     expect(model.call.map((one) => [one.from, one.to])).toEqual([[0, 1000], [1000, 10_000]]);
   });
 });
 
 describe("modelOf, the edges of the window", () => {
   it("the last point before the window holds from its start: no gap at the start", () => {
-    const model = modelOf(small([row(-600, 1, true, 100, null, "plugin", [[0, "full"], [1, "none"]])]));
-    expect(model.votes).toHaveLength(1);
-    expect(model.votes[0]).toMatchObject({ from: 0, to: 10_000, gap: false, votes: 1 });
+    const model = modelOf(small([row(-600, 1, true, 1000, "plugin", [[0, "full"], [1, "none"]])]));
+    expect(model.levels).toHaveLength(1);
+    expect(model.levels[0]).toMatchObject({ from: 0, to: 10_000, gap: false, askedW: 1 });
     expect(model.zones[0]?.spans).toEqual([{ from: 0, to: 10_000, kind: "full" }]);
   });
 
   it("a point at the very start holds from the start", () => {
-    const model = modelOf(small([row(0, 1, true, 100, null, "plugin", [[0, "full"], [1, "none"]])]));
-    expect(model.votes[0]).toMatchObject({ from: 0, gap: false });
+    const model = modelOf(small([row(0, 1, true, 1000, "plugin", [[0, "full"], [1, "none"]])]));
+    expect(model.levels[0]).toMatchObject({ from: 0, gap: false });
   });
 
   it("a point at or after the end draws nothing and changes nothing", () => {
-    const model = modelOf(small([row(1000, 1, true, 100, null, "plugin", [[0, "full"], [1, "none"]]), row(10_000, 9, false, 100, null, "plugin", [[0, "full_uncounted"]]), row(12_000, 9, false)]));
-    expect(model.votes.map((one) => one.votes)).toEqual([null, 1]);
-    expect(model.votes[model.votes.length - 1]?.to).toBe(10_000);
+    const model = modelOf(small([row(1000, 1, true, 1000, "plugin", [[0, "full"], [1, "none"]]), row(10_000, 9, false, 1000, "plugin", [[0, "full_uncounted"]]), row(12_000, 9, false)]));
+    expect(model.levels.map((one) => one.askedW)).toEqual([null, 1]);
+    expect(model.levels[model.levels.length - 1]?.to).toBe(10_000);
   });
 
-  it("no zones: only the votes, the call", () => {
+  it("no zones: only the levels and the call", () => {
     const model = modelOf(small([row(1000, 1, true)], [], 0));
     expect(model.zones).toEqual([]);
     expect(model.call.length).toBeGreaterThan(0);
@@ -604,13 +604,13 @@ describe("modelOf, a whole sample day", () => {
   const model = modelOf(viewFor(filledRecord()));
 
   it("shows each part of the day as it was", () => {
-    expect(model.votes.map((one) => [one.from - FROM, one.to - FROM, one.gap, one.votes, one.callOn, one.decidedBy])).toEqual([
+    expect(model.levels.map((one) => [one.from - FROM, one.to - FROM, one.gap, one.askedW, one.thresholdW, one.decidedBy])).toEqual([
       [0, 3600, true, null, null, "unknown"],
-      [3600, 10_800, false, 150, 100, "plugin"],
-      [10_800, 14_400, false, 50, 100, "plugin"],
+      [3600, 10_800, false, 1500, 1000, "plugin"],
+      [10_800, 14_400, false, 500, 1000, "plugin"],
       [14_400, 18_000, true, null, null, "unknown"],
-      [18_000, 30_000, false, null, 100, "vt"],
-      [30_000, DAY, false, 200, 100, "plugin"],
+      [18_000, 30_000, false, null, 1000, "vt"],
+      [30_000, DAY, false, 2000, 1000, "plugin"],
     ]);
     expect(spans(model.call).map(([from, to, kind]) => [Number(from) - FROM, Number(to) - FROM, kind])).toEqual([
       [0, 3600, "nodata"],
@@ -641,7 +641,7 @@ describe("modelOf, many points", () => {
       for (let index = 0; index < 1 + Math.floor(random() * 30); index += 1) {
         at += Math.floor(random() * 700);
         const changes = [[Math.floor(random() * 3), states[Math.floor(random() * states.length)]]];
-        points.push(row(at, random() < 0.2 ? null : Math.floor(random() * 5) * 50, random() < 0.2 ? null : random() < 0.5, 100, null, random() < 0.2 ? "vt" : "plugin", changes));
+        points.push(row(at, random() < 0.2 ? null : Math.floor(random() * 5) * 50, random() < 0.2 ? null : random() < 0.5, 1000, random() < 0.2 ? "vt" : "plugin", changes));
       }
       const gaps: [number, number][] = [];
       for (let index = 0; index < Math.floor(random() * 5); index += 1) {
@@ -650,7 +650,7 @@ describe("modelOf, many points", () => {
       }
       const model = modelOf(small(points, gaps, 3));
       const lists: Span<string>[][] = [model.call, ...model.zones.map((zone) => zone.spans)];
-      for (const list of [...lists, model.votes] as { from: number; to: number }[][]) {
+      for (const list of [...lists, model.levels] as { from: number; to: number }[][]) {
         expect(list[0]?.from, `round ${round}`).toBe(0);
         expect(list[list.length - 1]?.to, `round ${round}`).toBe(10_000);
         for (let index = 1; index < list.length; index += 1) {
@@ -669,15 +669,15 @@ describe("modelOf, ten zones and 3000 points", () => {
     const started = performance.now();
     const view = historyOf(answer);
     const model = modelOf(view);
-    const reduced = model.zones.map((zone) => reducedZone(zone.spans, model.from, model.to, 592));
-    reducedCall(model.call, model.from, model.to, 592);
+    const reduced = model.zones.map((zone) => reducedZone(zone.spans, model.from, model.to, 616));
+    reducedCall(model.call, model.from, model.to, 616);
     for (let index = 0; index < 50; index += 1) readoutAt(model, FROM + index * 1700, en, "en");
     const lasted = performance.now() - started;
     expect(view.points).toHaveLength(3000);
     expect(model.zones).toHaveLength(10);
     expect(lasted).toBeLessThan(5000);
-    // a bar of 592 pixels holds at most twice as many stretches as pixels (more are drawn by pixel columns)
-    for (const one of reduced) expect(one.length).toBeLessThanOrEqual(2 * 592);
+    // a bar of 616 pixels holds at most twice as many stretches as pixels (more are drawn by pixel columns)
+    for (const one of reduced) expect(one.length).toBeLessThanOrEqual(2 * 616);
   });
 });
 
@@ -778,11 +778,52 @@ describe("reducedZone and reducedCall: a bar of more stretches than pixels", () 
   });
 });
 
-// -------------------------------------------------------------------------------------------- scales
+// ----------------------------------------------------------------------------- how near, and by which way
 
-describe("votesScale", () => {
-  it("is always 0 to 200 %, with lines at 0, 100 and 200: whatever the record holds", () => {
-    expect(votesScale()).toEqual({ max: 200, ticks: [0, 100, 200] });
+describe("shareOf, how near a way was to its start", () => {
+  const span = (patch: Partial<LevelSpan>): LevelSpan => ({ from: 0, to: 1, gap: false, shortage: null, askedW: null, thresholdW: null, decidedBy: "plugin", ...patch });
+
+  it("by power: the watts as a share of the threshold of that time, 0 where nobody asks", () => {
+    expect(shareOf(span({ askedW: 750, thresholdW: 1500 }), "percent")).toBe(0.5);
+    expect(shareOf(span({ askedW: 3000, thresholdW: 1500 }), "percent")).toBe(2);
+    expect(shareOf(span({ askedW: 0, thresholdW: 1500 }), "percent")).toBe(0);
+  });
+
+  it("by power without a threshold, or with watts nobody knew, there is no share, not 0", () => {
+    expect(shareOf(span({ askedW: 750 }), "percent")).toBeNull();
+    expect(shareOf(span({ thresholdW: 1500 }), "percent")).toBeNull();
+  });
+
+  it("by temperature: the share the plugin gave, whatever the watts and the threshold are", () => {
+    expect(shareOf(span({ shortage: 0.6 }), "temperature")).toBe(0.6);
+    expect(shareOf(span({ shortage: 0.6, askedW: 1500, thresholdW: 1500 }), "temperature")).toBe(0.6);
+    expect(shareOf(span({ askedW: 1500, thresholdW: 1500 }), "temperature")).toBeNull();
+  });
+
+  it("in a gap there is none of either", () => {
+    const gap = span({ gap: true, shortage: 0.6, askedW: 1500, thresholdW: 1500 });
+    for (const way of ["percent", "temperature"] as const) expect(shareOf(gap, way)).toBeNull();
+  });
+});
+
+describe("the ways of calling a record shows", () => {
+  it("those it knows something of, by power first; none of an empty record", () => {
+    expect(modelOf(viewFor(bothWaysRecord())).ways).toEqual(["percent", "temperature"]);
+    expect(modelOf(viewFor(filledRecord())).ways).toEqual(["percent"]);
+    expect(modelOf(viewFor(temperatureRecord())).ways).toEqual(["temperature"]);
+    expect(modelOf(viewFor(recordOf())).ways).toEqual([]);
+  });
+
+  it("a part of the day shows the ways of that part only", () => {
+    const points = [row(NOW - 20 * 3600, 500, false, 1000, "plugin", [], 0.4), row(NOW - 10 * 3600, null, false, null, "plugin", [], 0.4)];
+    const whole = modelOf(viewFor(recordOf({ points })));
+    expect(whole.ways).toEqual(["percent", "temperature"]);
+    expect(windowOf(whole, 6).ways).toEqual(["temperature"]);
+  });
+
+  it("their names, in both languages", () => {
+    expect([wayName("percent", en), wayName("temperature", en)]).toEqual(["By power", "By temperature"]);
+    expect([wayName("percent", pl), wayName("temperature", pl)]).toEqual(["Według mocy", "Według temperatury"]);
   });
 });
 
@@ -914,7 +955,7 @@ describe("a day of 23 and of 25 hours in the readout of the model", () => {
         from: to - DAY,
         to,
         zones: [{ id: "a", title: "A" }],
-        points: [row(Date.UTC(2026, 2, 29, 0, 30) / 1000, 1, true, 100, null, "plugin", [[0, "full"]]), row(Date.UTC(2026, 2, 29, 1, 20) / 1000, 0, false, 100, null, "plugin", [[0, "none"]])],
+        points: [row(Date.UTC(2026, 2, 29, 0, 30) / 1000, 1, true, 1000, "plugin", [[0, "full"]]), row(Date.UTC(2026, 2, 29, 1, 20) / 1000, 0, false, 1000, "plugin", [[0, "none"]])],
         gaps: [],
       }),
     );
@@ -938,9 +979,9 @@ describe("a day of 23 and of 25 hours in the readout of the model", () => {
     );
     expect(readoutAt(model, Date.UTC(2026, 9, 25, 0, 30) / 1000, en, "en").time).toMatch(/^02:30\s?AM$/);
     expect(readoutAt(model, Date.UTC(2026, 9, 25, 1, 30) / 1000, en, "en").time).toMatch(/^02:30\s?AM$/);
-    // the stretches are told apart by their words (the votes of each)
-    expect(readoutAt(model, Date.UTC(2026, 9, 25, 0, 30) / 1000, en, "en").lines[0]?.text).toContain("2%; the boiler");
-    expect(readoutAt(model, Date.UTC(2026, 9, 25, 1, 30) / 1000, en, "en").lines[0]?.text).toContain("3%; the boiler");
+    // the stretches are told apart by their words (the watts of each)
+    expect(readoutAt(model, Date.UTC(2026, 9, 25, 0, 30) / 1000, en, "en").lines[0]?.text).toContain("2\u00a0W of 1000\u00a0W");
+    expect(readoutAt(model, Date.UTC(2026, 9, 25, 1, 30) / 1000, en, "en").lines[0]?.text).toContain("3\u00a0W of 1000\u00a0W");
   });
 });
 
@@ -1049,12 +1090,13 @@ describe("zoneWords and callWords", () => {
 
 describe("knownFrom and windowOf", () => {
   const recordFrom = (offset: number) =>
-    modelOf(historyOf(recordOf({ points: [row(FROM + offset, 1, true, 100, null, "plugin", [[0, "full"], [1, "none"]])] })));
+    modelOf(historyOf(recordOf({ points: [row(FROM + offset, 1, true, 1000, "plugin", [[0, "full"], [1, "none"]])] })));
 
-  it("the record begins where anything is first known", () => {
+  it("the record begins where anything is first known, of either way", () => {
     expect(knownFrom(recordFrom(3600))).toBe(FROM + 3600);
-    const unknown = row(FROM + 100, null, null, null, null, "unknown", [[0, "unknown"], [1, "unknown"]]);
-    const later = modelOf(historyOf(recordOf({ points: [unknown, row(FROM + 7200, null, null, null, null, "unknown", [[1, "none"]])] })));
+    expect(knownFrom(modelOf(viewFor(recordOf({ points: [row(FROM + 100, null, null, null, "unknown"), row(FROM + 900, null, null, null, "unknown", [], 0)] }))))).toBe(FROM + 900);
+    const unknown = row(FROM + 100, null, null, null, "unknown", [[0, "unknown"], [1, "unknown"]]);
+    const later = modelOf(historyOf(recordOf({ points: [unknown, row(FROM + 7200, null, null, null, "unknown", [[1, "none"]])] })));
     expect(knownFrom(later)).toBe(FROM + 7200);
     expect(knownFrom(modelOf(historyOf(recordOf({ points: [unknown] }))))).toBe(FROM);
   });
@@ -1074,7 +1116,7 @@ describe("knownFrom and windowOf", () => {
     const before = JSON.stringify(whole);
     for (const hours of RANGES) {
       const part = windowOf(whole, hours);
-      for (const spans of [part.votes, part.call, ...part.zones.map((zone) => zone.spans)]) {
+      for (const spans of [part.levels, part.call, ...part.zones.map((zone) => zone.spans)]) {
         expect(spans[0]?.from).toBe(part.from);
         expect(spans.at(-1)?.to).toBe(whole.to);
       }
@@ -1100,46 +1142,84 @@ describe("readoutAt and readoutText", () => {
   const model: HistoryModel = modelOf(viewFor(filledRecord()));
   const at = (offset: number, say = en, language = "en") => readoutAt(model, FROM + offset, say, language);
 
-  it("in a gap: no data for the fill, the zones and the call, and no figure of any of them", () => {
+  it("in a gap: no data for the watts, the zones and the call, and no figure of any of them", () => {
     const readout = at(16_000);
     const text = readoutText(readout);
     expect(readout.lines[0]?.text).toMatch(/^no data \(/);
     expect(readout.lines.filter((line) => ["Living room", "Bedroom"].includes(line.label ?? "")).map((line) => line.text.split(" (")[0])).toEqual(["no data", "no data"]);
     expect(text).toContain("Boiler call: no data");
-    expect(text).toContain("How near a start: no data");
-    expect(text).not.toMatch(/How near a start: 0|Power/);
+    expect(text).toContain("By power: no data");
+    expect(text).not.toMatch(/\d\u00a0W/);
   });
 
   it("before the first point: no data, as in a gap", () => {
     expect(at(100).lines[0]?.text).toMatch(/^no data/);
-    expect(readoutText(at(100))).toContain("How near a start: no data");
+    expect(readoutText(at(100))).toContain("By power: no data");
   });
 
-  it("with data: the fill with the limit of that time, each zone and the call, each with its stretch", () => {
+  it("with data: the watts with the threshold of that time, each zone and the call, each with its stretch", () => {
     const readout = at(5000);
-    expect(readout.lines[0]?.text).toMatch(/^150%; the boiler starts from 100% \(.+–.+\)$/);
-    expect(readout.lines.map((line) => line.label)).toEqual(["How near a start", "Living room", "Bedroom", "Boiler call"]);
+    expect(readout.lines[0]?.text).toMatch(/^1500\u00a0W of 1000\u00a0W \(.+–.+\)$/);
+    expect(readout.lines.map((line) => line.label)).toEqual(["By power", "Living room", "Bedroom", "Boiler call"]);
     expect(readout.lines[1]?.text).toMatch(/^needs heat and counts \(/);
     expect(readout.lines[2]?.text).toMatch(/^needs heat, does not count \(/);
     expect(readout.lines[3]?.text).toMatch(/^the plugin calls the boiler \(/);
   });
 
-  it("in Polish: the Polish sentences, and a whole per cent rounded down", () => {
+  it("in Polish: the Polish sentences, and whole watts, as many as there are", () => {
     const readout = at(5000, pl, "pl");
-    expect(readout.lines[0]?.label).toBe("Jak blisko do startu");
-    expect(readout.lines[0]?.text).toMatch(/^150%; kocioł rusza od 100% \(/);
+    expect(readout.lines[0]?.label).toBe("Według mocy");
+    expect(readout.lines[0]?.text).toMatch(/^1500\u00a0W z 1000\u00a0W \(/);
     expect(readout.lines[3]?.text).toMatch(/^wtyczka wzywa kocioł \(/);
-    expect(readoutText(at(16_000, pl, "pl"))).toContain("Jak blisko do startu: brak danych");
-    const under = modelOf(viewFor(recordOf({ points: [row(FROM + 100, 99.9, false)] })));
-    expect(readoutAt(under, FROM + 500, pl, "pl").lines[0]?.text).toMatch(/^99%;/);
-    const over = modelOf(viewFor(recordOf({ points: [row(FROM + 100, 5000, true)] })));
-    expect(readoutAt(over, FROM + 500, en, "en").lines[0]?.text).toMatch(/^over 999%;/);
+    expect(readoutText(at(16_000, pl, "pl"))).toContain("Według mocy: brak danych");
+    const over = modelOf(viewFor(recordOf({ points: [row(FROM + 100, 12_000.4, true)] })));
+    expect(readoutAt(over, FROM + 500, en, "en").lines[0]?.text).toMatch(/^12\D?000\u00a0W of 1000\u00a0W/);
   });
 
-  it("a limit that was not known is a dash, not 0", () => {
-    const view = historyOf(recordOf({ points: [row(FROM + 100, 100, true, null, null, "plugin", [[0, "full"], [1, "none"]])] }));
-    const text = readoutAt(modelOf(view), FROM + 500, en, "en").lines[0]?.text ?? "";
-    expect(text).toMatch(/^100%; the boiler starts from — \(/);
+  it.each([["en", en, "no power threshold in VT"], ["pl", pl, "brak progu mocy w VT"]] as const)("without a threshold it says the watts and that there is none (%s), not 0", (language, say, why) => {
+    const view = historyOf(recordOf({ points: [row(FROM + 100, 100, true, null, "plugin", [[0, "full"], [1, "none"]])] }));
+    const text = readoutAt(modelOf(view), FROM + 500, say, language).lines[0]?.text ?? "";
+    expect(text.startsWith(`100\u00a0W, ${why} (`)).toBe(true);
+  });
+
+  it("both ways: a line for each, by temperature in words only", () => {
+    const both = modelOf(viewFor(bothWaysRecord()));
+    const lines = (offset: number, say = en, language = "en") => readoutAt(both, FROM + offset, say, language).lines.slice(0, 2).map((line) => `${line.label}: ${line.text.split(" (")[0]}`);
+    expect(lines(5000)).toEqual(["By power: 1500\u00a0W of 1000\u00a0W", "By temperature: too little"]);
+    expect(lines(40_000)).toEqual(["By power: 2000\u00a0W of 1000\u00a0W", "By temperature: enough"]);
+    expect(lines(40_000, pl, "pl")).toEqual(["Według mocy: 2000\u00a0W z 1000\u00a0W", "Według temperatury: dość"]);
+    expect(lines(16_000)).toEqual(["By power: no data", "By temperature: no data"]);
+  });
+
+  it("by temperature: enough from the whole start on; at 0 no zone counts, though one may ask", () => {
+    const said = (shortage: number | null) => {
+      const view = historyOf(recordOf({ points: [row(FROM + 100, null, false, null, "plugin", [], 0.5), row(FROM + 200, null, false, null, "plugin", [], shortage)] }));
+      return readoutAt(modelOf(view), FROM + 500, en, "en").lines[0]?.text.split(" (")[0];
+    };
+    expect([0, 0.001, 0.999, 1, 1.7, null].map(said)).toEqual(["no zone counts", "too little", "too little", "enough", "enough", "no data"]);
+  });
+
+  it("a home with one way has no line of the other", () => {
+    expect(readoutText(at(5000))).not.toContain("By temperature");
+    const warm = readoutText(readoutAt(modelOf(viewFor(temperatureRecord())), FROM + 5000, en, "en"));
+    expect(warm).toContain("By temperature: too little");
+    expect(warm).not.toMatch(/By power|\d\u00a0W|threshold/);
+  });
+
+  it("a line's stretch is as long as its own words stay the same, whatever the other way does", () => {
+    const view = historyOf(
+      recordOf({
+        points: [
+          row(NOW - 3 * 3600, 500, false, 1000, "plugin", [[0, "full"], [1, "none"]], 0.4),
+          row(NOW - 2 * 3600, 500, false, 1000, "plugin", [], 0.6),
+          row(NOW - 3600, 800, false, 1000, "plugin", [], 0.7),
+        ],
+      }),
+    );
+    const lines = readoutAt(modelOf(view), NOW - 1.5 * 3600, pl, "pl").lines;
+    const clock = (hours: number) => clockText(NOW - hours * 3600, "pl");
+    expect(lines[0]?.text).toBe(`500\u00a0W z 1000\u00a0W (${clock(3)}–${clock(1)})`);
+    expect(lines[1]?.text).toBe(`za mało (${clock(3)}–${clock(0)})`);
   });
 
   it("where Versatile Thermostat decided it says so, once, and the call is not the plugin's", () => {
@@ -1153,7 +1233,7 @@ describe("readoutAt and readoutText", () => {
     expect(readoutText(at(5000))).not.toContain(vt);
   });
 
-  it("a fill the plugin did not know is no data, with no figure of it", () => {
+  it("watts the plugin did not know are no data, with no figure of it", () => {
     const readout = at(20_000);
     expect(readout.lines[0]?.text).toMatch(/^no data/);
     expect(readoutText(readout)).toContain("no data (");
@@ -1161,12 +1241,12 @@ describe("readoutAt and readoutText", () => {
   });
 
   it("a stretch that ends on another day names both days; one within a day does not name its end's", () => {
-    const view = historyOf(recordOf({ points: [row(NOW - 23 * 3600, 1, true, 100, null, "plugin", [[0, "full"], [1, "none"]])] }));
+    const view = historyOf(recordOf({ points: [row(NOW - 23 * 3600, 1, true, 1000, "plugin", [[0, "full"], [1, "none"]])] }));
     const start = dayClockText(NOW - 23 * 3600, NOW, "pl");
     const long = readoutAt(modelOf(view), NOW, pl, "pl").lines[1]?.text ?? "";
     expect(long).toBe(`potrzebuje ciepła i się liczy (${start}–${dayClockText(NOW, FROM, "pl")})`);
     expect(long).toMatch(/\(pt\. \d\d:\d\d–sob\. \d\d:\d\d\)$/);
-    const today = historyOf(recordOf({ points: [row(NOW - 3600, 1, true, 100, null, "plugin", [[0, "full"], [1, "none"]])] }));
+    const today = historyOf(recordOf({ points: [row(NOW - 3600, 1, true, 1000, "plugin", [[0, "full"], [1, "none"]])] }));
     expect(readoutAt(modelOf(today), NOW, pl, "pl").lines[1]?.text).toBe(`potrzebuje ciepła i się liczy (${clockText(NOW - 3600, "pl")}–${clockText(NOW, "pl")})`);
   });
 
@@ -1188,7 +1268,7 @@ describe("readoutAt and readoutText", () => {
 
   it("a zone's name stands apart from the sentence: markup stays text and a placeholder is not filled in", () => {
     const title = `<b>{state}</b> & {range}`;
-    const view = historyOf(recordOf({ zones: [{ id: "a", title }], points: [row(FROM + 100, 1, true, 100, null, "plugin", [[0, "full"]])] }));
+    const view = historyOf(recordOf({ zones: [{ id: "a", title }], points: [row(FROM + 100, 1, true, 1000, "plugin", [[0, "full"]])] }));
     const readout = readoutAt(modelOf(view), FROM + 500, en, "en");
     const line = readout.lines[1];
     expect(line?.label).toBe(title);
@@ -1660,7 +1740,7 @@ describe("HistoryPoll", () => {
       ["a text", () => "heat"],
       ["a list", () => []],
       ["points out of order", () => recordOf({ points: [row(AT.second, 1, true), row(AT.first, 1, true)] })],
-      ["a zone change for a zone that is not there", () => recordOf({ points: [row(AT.first, 1, true, 100, null, "plugin", [[5, "full"]])] })],
+      ["a zone change for a zone that is not there", () => recordOf({ points: [row(AT.first, 1, true, 1000, "plugin", [[5, "full"]])] })],
       ["a time that is NaN", () => recordOf({ from: Number.NaN })],
     ])("an answer that is %s is a failed refresh, never drawn", async (_label, answer) => {
       connectedWith(answer);

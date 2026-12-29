@@ -1,5 +1,6 @@
 """The parameters: cautious defaults, every value checked, and what is counted from them: the zones'
-weights by their power, the least value that counts and a zone's own limit.
+weights by their power, the least value that counts, a zone's own limit by temperature and, by
+power, the request and the watts from which it calls alone.
 
 Written from the rule, not from the code. **This file's tables are the only place that pins the
 defaults' numbers**; every other test reads them from ``core/params.py`` or passes its own.
@@ -15,9 +16,11 @@ from typing import Any
 
 import pytest
 
+from custom_components.vtherm_zone_boiler_demand.core import params as params_module
 from custom_components.vtherm_zone_boiler_demand.core.params import (
     LEAST_POWER_W,
     NO_SAFETY_DELAY_S,
+    OWN_RANGE,
     PUMP_DOMAINS,
     CheckParams,
     HeatParams,
@@ -26,13 +29,16 @@ from custom_components.vtherm_zone_boiler_demand.core.params import (
     Way,
     ZoneParams,
     ZoneSettings,
+    calls_alone_from,
     check_errors,
     field_range,
     heat_errors,
     house_errors,
     least_value,
     own_limit,
+    own_limit_w,
     pump_entity_ok,
+    usable_threshold,
     weights,
     zone_errors,
 )
@@ -51,7 +57,6 @@ ZONE_DEFAULTS: dict[str, Any] = {"persist_s": 120.0, "opening_s": 180.0}
 HOUSE_DEFAULTS: dict[str, Any] = {
     "limit_k": 0.1,
     "end_k": 0.1,
-    "limit_pct": 0.15,
     "end_pct": 0.05,
     "lasts_s": 0.0,
     "least_k": 0.05,
@@ -83,13 +88,19 @@ ZONE_RANGES: dict[str, tuple[float, float]] = {"opening_s": (0.0, 600.0)}
 HOUSE_RANGES: dict[str, tuple[float, float]] = {
     "limit_k": (0.0, 2.0),
     "end_k": (0.0, 0.5),
-    "limit_pct": (0.01, 1.0),
-    "end_pct": (0.0, 0.5),
     "lasts_s": (0.0, 3600.0),
 }
 FIXED = {
     ZoneParams: ("persist_s",),
-    HouseParams: ("least_k", "apart_k", "least_over_end", "weight_min", "weight_max", "break_s"),
+    HouseParams: (
+        "end_pct",
+        "least_k",
+        "apart_k",
+        "least_over_end",
+        "weight_min",
+        "weight_max",
+        "break_s",
+    ),
 }
 Changes = dict[str, Any] | None
 
@@ -107,6 +118,21 @@ def test_the_defaults_are_the_chosen_values() -> None:
     assert dataclasses.asdict(CheckParams()) == CHECK_DEFAULTS
     assert LEAST_POWER_W == 20.0
     assert NO_SAFETY_DELAY_S == 3600.0  # VT's own default, 60 min
+    assert OWN_RANGE[Way.PERCENT] == (1.0, 1e5)  # watts
+    assert OWN_RANGE[Way.TEMPERATURE] == (0.0, 2.0)
+
+
+def test_the_end_by_power_is_no_setting() -> None:
+    assert field_range(HouseParams, "end_pct") is None
+    assert HouseParams().end_pct == 0.05
+    assert not hasattr(params_module, "OWN_PCT_SUGGESTED")
+
+
+def test_the_home_has_no_limit_by_per_cent() -> None:
+    """The measure by per cent is VT's own power threshold: no number of the plugin's stands
+    beside it."""
+    assert not hasattr(HouseParams(), "limit_pct")
+    assert field_range(HouseParams, "limit_pct") is None
 
 
 def test_the_names_of_the_choices() -> None:
@@ -198,8 +224,7 @@ def test_wrong_house_numbers_are_named(field: str, value: Any) -> None:
 def test_the_ends_of_a_house_range_are_valid(field: str) -> None:
     for end in HOUSE_RANGES[field]:
         assert house_errors(replace(HouseParams(), **{field: end})) == []
-    if field != "limit_pct":  # its low end is no whole number
-        assert house_errors(replace(HouseParams(), **{field: 0})) == []
+    assert house_errors(replace(HouseParams(), **{field: 0})) == []
 
 
 def test_wrong_house_numbers_are_each_named_once_in_the_fields_order() -> None:
@@ -210,17 +235,9 @@ def test_wrong_house_numbers_are_each_named_once_in_the_fields_order() -> None:
     assert house_errors(two) == [name for name in order if name in ("lasts_s", "limit_k")]
 
 
-@pytest.mark.parametrize(
-    "changes",
-    [
-        {"limit_pct": 0.05, "end_pct": 0.05},
-        {"limit_pct": 0.01, "end_pct": 0.5},
-        {"limit_k": 0.0, "end_k": 0.0},
-    ],
-)
-def test_a_start_near_or_under_the_end_is_no_error(changes: dict[str, float]) -> None:
+def test_a_start_near_the_end_is_no_error() -> None:
     """The rule itself holds the start and the end apart (``least_value``, ``own_limit``)."""
-    assert house_errors(replace(HouseParams(), **changes)) == []
+    assert house_errors(HouseParams(limit_k=0.0, end_k=0.0)) == []
 
 
 def test_the_checks_do_not_change_their_input() -> None:
@@ -314,7 +331,7 @@ def test_the_least_value_of_a_way_knows_nothing_of_the_other_ways_end() -> None:
     assert least_value(replace(house, end_k=0.5), Way.PERCENT) == pytest.approx(0.52)
 
 
-HOME = HouseParams(limit_k=0.1, end_k=0.1, limit_pct=0.15, end_pct=0.05)
+HOME = HouseParams(limit_k=0.1, end_k=0.1, end_pct=0.05)
 A = ZoneSettings(way=Way.TEMPERATURE)
 B = ZoneSettings(way=Way.PERCENT)
 
@@ -322,23 +339,19 @@ B = ZoneSettings(way=Way.PERCENT)
 @pytest.mark.parametrize(
     ("house", "zone", "weight", "own"),
     [
-        # by itself: the home's limit of its way by its weight
+        # by itself: the home's limit by its weight
         (HOME, A, 2.0, 0.05),
         (HOME, A, 1.0, 0.1),
         (HOME, A, 0.5, 0.2),
-        (HOME, B, 2.0, 0.075),
-        (HOME, B, 1.0, 0.15),
-        (HOME, B, 0.5, 0.30),
         # written in: that number, whatever the weight
         (HOME, replace(A, own=0.5), 2.0, 0.5),
         (HOME, replace(A, own=0.5), 0.5, 0.5),
         (HOME, replace(A, own=2), 1.0, 2.0),
-        (HOME, replace(B, own=0.4), 0.5, 0.4),
-        (HOME, replace(B, own=1), 2.0, 1.0),
+        # …also where it may not call alone
+        (HOME, replace(A, own=0.5, may_call=False), 1.0, 0.5),
         # never over what can be written in
         (replace(HOME, limit_k=2.0), A, 0.5, 2.0),
         (replace(HOME, limit_k=1.2), A, 0.5, 2.0),
-        (replace(HOME, limit_pct=0.6), B, 0.5, 1.0),
         # never under the least value that counts
         (replace(HOME, limit_k=0.0), A, 1.0, 0.05),
         (replace(HOME, limit_k=0.0, end_k=0.0), A, 1.0, 0.1),
@@ -346,13 +359,11 @@ B = ZoneSettings(way=Way.PERCENT)
         (HOME, replace(A, own=0), 1.0, 0.05),
         (HOME, replace(A, own=0.02), 1.0, 0.05),
         (replace(HOME, end_k=0.0), replace(A, own=0.06), 1.0, 0.1),
-        (replace(HOME, limit_pct=0.12), B, 2.0, 0.07),
-        (HOME, replace(B, own=0.06), 1.0, 0.07),
-        (HOME, replace(B, own=0.01), 1.0, 0.07),
-        (replace(HOME, end_pct=0.5), B, 1.0, 0.52),
     ],
 )
-def test_own_limit(house: HouseParams, zone: ZoneSettings, weight: float, own: float) -> None:
+def test_own_limit_by_temperature(
+    house: HouseParams, zone: ZoneSettings, weight: float, own: float
+) -> None:
     assert own_limit(house, zone, weight) == pytest.approx(own)
 
 
@@ -364,15 +375,9 @@ def test_a_wrong_written_shortage_is_the_homes_limit(own: Any) -> None:
     assert own_limit(HOME, replace(A, own=own), 0.5) == pytest.approx(0.2)
 
 
-@pytest.mark.parametrize("own", [*WRONG_OWN, 0, 0.009, 1.01, 40], ids=repr)
-def test_a_wrong_written_share_is_the_homes_limit(own: Any) -> None:
-    """A percentage given as 40 is not a share, and 0 is no limit by per cent."""
-    assert own_limit(HOME, replace(B, own=own), 0.5) == pytest.approx(0.3)
-
-
-def test_the_start_and_the_end_always_stay_apart() -> None:
-    """Over every setting's whole range: the own limit is 0.1 °C, or 2 points, from the end, never
-    under the least value and never over what can be written in."""
+def test_by_temperature_the_start_and_the_end_always_stay_apart() -> None:
+    """Over every setting's whole range: the own limit is 0.1 °C from the end, never under the
+    least value and never over what can be written in."""
     for weight in (0.5, 1.0, 1.7, 2.0):
         for limit in (0.0, 0.01, 0.05, 0.1, 0.7, 2.0):
             for end in (0.0, 0.03, 0.1, 0.5):
@@ -381,13 +386,166 @@ def test_the_start_and_the_end_always_stay_apart() -> None:
                     own = own_limit(house, zone, weight)
                     assert least_value(house, Way.TEMPERATURE) <= own <= 2.0
                     assert own + end >= 0.1 - 1e-9
-        for limit in (0.01, 0.05, 0.15, 0.6, 1.0):
-            for end in (0.0, 0.05, 0.3, 0.5):
-                house = replace(HOME, limit_pct=limit, end_pct=end)
-                for zone in (B, replace(B, own=limit)):
-                    own = own_limit(house, zone, weight)
-                    assert least_value(house, Way.PERCENT) <= own <= 1.0
-                    assert own - end >= 0.02 - 1e-9
+
+
+# --- by per cent: VT's power threshold, and the request from which a zone calls alone -------------
+
+
+@pytest.mark.parametrize(
+    ("value", "watts"),
+    [(350.0, 350.0), (350, 350.0), (0.1, 0.1), (1, 1.0), (1e7, 1e7), (1e12, 1e12)],
+)
+def test_a_threshold_is_any_finite_number_over_0(value: object, watts: float) -> None:
+    assert usable_threshold(value) == watts
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        *[0, 0.0, -0.0, -1, -350.0, math.nan, math.inf, -math.inf, 10**400],
+        *["350", "", "unavailable", True, False, None, [350.0], {}],
+    ],
+    ids=repr,
+)
+def test_0_is_no_threshold_and_neither_is_anything_that_is_no_number(value: object) -> None:
+    assert usable_threshold(value) is None
+
+
+@pytest.mark.parametrize(
+    ("zone", "power_w", "threshold_w", "alone_from"),
+    [
+        # by itself: the request at which its own watts reach VT's threshold
+        (B, 1000.0, 350.0, 0.35),
+        (B, 2000.0, 350.0, 0.175),
+        (B, 350.0, 350.0, 1.0),
+        # it never does by itself: over all it can ask for
+        (B, 300.0, 350.0, 350.0 / 300.0),
+        (B, 100.0, 3500.0, 35.0),
+        # never under the least request that counts
+        (B, 10000.0, 350.0, 0.07),
+        # nothing to work it out from
+        (B, None, 350.0, None),
+        (B, 1000.0, None, None),
+        (B, 1000.0, 0.0, None),
+        (B, None, None, None),
+        # watts written in, as a share of its power: the smaller of that and the threshold's
+        (replace(B, own=200.0), 1000.0, 350.0, 0.2),
+        (replace(B, own=600.0), 1000.0, 350.0, 0.35),
+        (replace(B, own=200.0), 300.0, 350.0, 200.0 / 300.0),
+        (replace(B, own=300), 300.0, 350.0, 1.0),
+        # …and alone where there is no threshold
+        (replace(B, own=200.0), 1000.0, None, 0.2),
+        (replace(B, own=200.0), 1000.0, 0.0, 0.2),
+        # more than its power: it acts from all of its power
+        (replace(B, own=1200.0), 1000.0, None, 1.0),
+        (replace(B, own=1e5), 1000.0, None, 1.0),
+        # less than the least request: from the least one
+        (replace(B, own=10.0), 1000.0, None, 0.07),
+        (replace(B, own=1.0), 1000.0, 350.0, 0.07),
+        # without its power the watts are no request
+        (replace(B, own=200.0), None, 350.0, None),
+        (replace(B, own=200.0), 10.0, None, None),
+    ],
+)
+def test_the_request_from_which_a_zone_calls_alone(
+    zone: ZoneSettings, power_w: float | None, threshold_w: float | None, alone_from: float | None
+) -> None:
+    found = calls_alone_from(HOME, zone, power_w, threshold_w)
+    assert found == (None if alone_from is None else pytest.approx(alone_from))
+
+
+@pytest.mark.parametrize(
+    ("zone", "power_w", "threshold_w", "watts"),
+    [
+        (B, 1000.0, 350.0, 350.0),
+        (B, 2000.0, 350.0, 350.0),
+        (B, 350.0, 350.0, 350.0),
+        (B, 10000.0, 350.0, 700.0),  # the least request: 7 % of 10 kW
+        # it cannot start the boiler by itself
+        (B, 300.0, 350.0, None),
+        (B, None, 350.0, None),
+        (B, 1000.0, None, None),
+        (B, 1000.0, 0.0, None),
+        (replace(B, own=200.0), None, 350.0, None),
+        (replace(B, own=200.0), None, None, None),
+        # written in
+        (replace(B, own=200.0), 1000.0, 350.0, 200.0),
+        (replace(B, own=600.0), 1000.0, 350.0, 350.0),
+        (replace(B, own=200.0), 300.0, 350.0, 200.0),
+        (replace(B, own=300.0), 300.0, 350.0, 300.0),
+        (replace(B, own=200.0), 1000.0, None, 200.0),
+        (replace(B, own=200.0), 1000.0, 0.0, 200.0),
+        (replace(B, own=1200.0), 1000.0, None, 1000.0),
+        (replace(B, own=10.0), 1000.0, None, 70.0),
+        # a zone that never calls alone, whatever its power and what is written in
+        (replace(B, may_call=False), 1000.0, 350.0, None),
+        (replace(B, may_call=False, own=200.0), 1000.0, 350.0, None),
+    ],
+)
+def test_the_watts_from_which_a_zone_calls_alone(
+    zone: ZoneSettings, power_w: float | None, threshold_w: float | None, watts: float | None
+) -> None:
+    found = own_limit_w(HOME, zone, power_w, threshold_w)
+    assert found == (None if watts is None else pytest.approx(watts))
+
+
+NO_WATTS = [None, 0, 1.0, 19.9, -1000.0, 1e308, math.nan, math.inf, "1000", True, [], 10**400]
+
+
+@pytest.mark.parametrize("power", NO_WATTS, ids=repr)
+def test_without_a_usable_power_there_are_no_watts(power: object) -> None:
+    for zone in (B, replace(B, own=200.0)):
+        assert own_limit_w(HOME, zone, power, 350.0) is None
+
+
+@pytest.mark.parametrize(
+    "threshold", [None, 0, -350.0, math.nan, math.inf, "350", True, 10**400], ids=repr
+)
+def test_without_a_usable_threshold_only_the_watts_written_in_count(threshold: object) -> None:
+    assert own_limit_w(HOME, B, 1000.0, threshold) is None
+    assert own_limit_w(HOME, replace(B, own=200.0), 1000.0, threshold) == pytest.approx(200.0)
+
+
+@pytest.mark.parametrize("own", [None, 200.0, 900.0], ids=repr)
+@pytest.mark.parametrize(
+    ("power_w", "threshold_w", "cold_from"),
+    [
+        (1000.0, 350.0, 0.35),
+        (300.0, 350.0, 1.0),  # held to all of its power: else it would never be "still cold"
+        (10000.0, 350.0, 0.07),
+        (None, 350.0, 1.0),
+        (1000.0, None, 1.0),
+        (1000.0, 0.0, 1.0),
+    ],
+)
+def test_the_request_at_which_a_zone_that_may_not_call_alone_is_still_cold(
+    own: float | None, power_w: float | None, threshold_w: float | None, cold_from: float
+) -> None:
+    """Watts stored for it are ignored: their field is not on the page."""
+    zone = replace(B, may_call=False, own=own)
+    assert calls_alone_from(HOME, zone, power_w, threshold_w) == pytest.approx(cold_from)
+
+
+@pytest.mark.parametrize(
+    "own", [math.nan, math.inf, -math.inf, "200", True, False, [], 10**400, -200.0, 0, 0.9, 2e7]
+)
+def test_wrong_written_watts_are_none(own: Any) -> None:
+    zone = replace(B, own=own)
+    assert calls_alone_from(HOME, zone, 1000.0, 350.0) == pytest.approx(0.35)
+    assert calls_alone_from(HOME, zone, 1000.0, None) is None
+    assert own_limit_w(HOME, zone, 1000.0, None) is None
+
+
+def test_by_power_the_start_by_itself_and_the_end_always_stay_apart() -> None:
+    """Whatever VT's threshold, the zone's power and the watts written in: 2 points at least."""
+    for threshold in (0.1, 35.0, 350.0, 1e6, None):
+        for power in (20.0, 350.0, 1000.0, 1e7):
+            for own in (None, 1.0, 350.0, 1e5):
+                for may in (True, False):
+                    zone = replace(B, may_call=may, own=own)
+                    alone_from = calls_alone_from(HOME, zone, power, threshold)
+                    if alone_from is not None:
+                        assert alone_from >= least_value(HOME, Way.PERCENT) - 1e-9
 
 
 # --- the flags' settings: their own class, their own check ----------------------------------------

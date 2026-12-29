@@ -15,10 +15,10 @@
 // and a count in words, so no meaning rests on colour.
 import type { Hass } from "@vtherm/dashboard-sdk";
 import { LitElement, css, html, nothing, svg, type TemplateResult } from "lit";
-import type { View, ZoneRow } from "./answer";
+import { zoneCounts, type View, type ZoneRow } from "./answer";
 import { alertKind, vtThermostats, type AlertId, type AlertKind, type Thermostat } from "./alerts";
 import { Poll, type Shown } from "./poll";
-import { languageOf, localeOf, translate, type Translate } from "./shared";
+import { languageOf, localeOf, pluralOf, translate, type Translate } from "./shared";
 
 export type { Translate } from "./shared";
 
@@ -79,12 +79,7 @@ function lookup(t: Translate, key: string, params?: Readonly<Record<string, stri
 /** "5 thermostats" in the language's own plural form: the key's `one`, `few`, `many` or `other`
  * (a language has the forms it needs; a form not given falls to `other`). */
 function thermostatsText(count: number, t: Translate, language: string): string {
-  let category = "other";
-  try {
-    category = new Intl.PluralRules(localeOf(language)).select(count);
-  } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
-  }
+  const category = pluralOf(count, language);
   const params = { count: figure(count, language) };
   return (
     lookup(t, `dashboard.tile.thermostats.${category}`, params) ??
@@ -117,13 +112,13 @@ function noteOf(shown: Shown, voting: View | null, t: Translate): TileNote | nul
 
 /** A thermostat's part of the bar with the plugin's answer: off and unavailable by Home Assistant
  * first; then whether it counts. A thermostat Versatile Thermostat's central boiler does not
- * count (the answer's `others`), or whose row has no part, does not count; one it cannot read,
+ * count (the answer's `others`), or whose row adds nothing, does not count; one it cannot read,
  * or has neither a row nor a place in `others` for, is "not known". */
 function voteOf(thermostat: Thermostat, rows: ReadonlyMap<string, ZoneRow>, others: ReadonlySet<string>): SegmentKind {
   if (thermostat.condition === "off" || thermostat.condition === "unavailable") return thermostat.condition;
   const row = thermostat.entryId === null ? undefined : rows.get(thermostat.entryId);
   if (row === undefined) return thermostat.entryId !== null && others.has(thermostat.entryId) ? "none" : "unknown";
-  if ((row.part ?? 0) > 0 || row.member !== null) return "full";
+  if (zoneCounts(row)) return "full";
   const unread = row.role === "unreadable" || row.role === "unsure" || row.role === "opening_unknown";
   return row.state === null || unread ? "unknown" : "none";
 }

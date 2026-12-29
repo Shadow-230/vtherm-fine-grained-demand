@@ -1,9 +1,9 @@
 """The last 24 hours of the house's decision, for the chart in the dashboard. Nothing decides on it.
 
-A **point** is what held from its time until the next point: how full the common measure is
-(``votes``, in per cent) and the line at which the boiler starts (``call_on``), the call, who
-decided and each zone's state. ``call_off`` and ``power_w`` keep their places in a point and are
-None. Only what changed makes a point.
+A **point** is what held from its time until the next point: the sum of each way — by temperature
+as a share of its start, by power in watts, with VT's power threshold, at which it starts the
+boiler, beside it — the call, who decided and each zone's state. A sum under its start is never
+rounded up to it. Only what changed makes a point.
 
 **How many points.** At most one a minute: the minute's last change stands, at its own time, and
 one that turned back within the minute leaves none. Beside it every change of the call is kept at
@@ -43,6 +43,8 @@ WINDOW_S: Final = 86400
 MINUTE_S: Final = 60.0
 GAP_S: Final = ANSWER_MAX_AGE_S
 """A silence longer than this is a gap: by then the plugin's answer is no longer given either."""
+_MET: Final = 1e-6
+"""A start is met from this share below it, as the house takes it."""
 MAX_POINTS: Final = 3000
 MAX_GAPS: Final = 300
 MAX_ZONES: Final = 1000
@@ -62,11 +64,8 @@ class ZoneMark(StrEnum):
 
     NONE = "none"
     """Known, and asks for nothing."""
-    HALF = "half"
-    HALF_UNCOUNTED = "half_uncounted"
-    """Not written; the two half states keep their places among the codes."""
     FULL = "full"
-    """Asks, and counts: it fills a part of the measure or is in the call."""
+    """Asks, and counts: it fills a part of its way's sum or is in the call."""
     FULL_UNCOUNTED = "full_uncounted"
     """Asks, and does not count now."""
     UNKNOWN = "unknown"
@@ -76,8 +75,6 @@ _DECIDERS: Final = (DecidedBy.VT, DecidedBy.PLUGIN)
 """The stored codes are the places here: append only."""
 _MARKS: Final = (
     ZoneMark.NONE,
-    ZoneMark.HALF,
-    ZoneMark.HALF_UNCOUNTED,
     ZoneMark.FULL,
     ZoneMark.FULL_UNCOUNTED,
     ZoneMark.UNKNOWN,
@@ -93,17 +90,17 @@ class HistoryPoint:
 
     at: float
     """UTC seconds."""
-    votes: float | None
-    """The fill of the measure in per cent; None when nothing could be judged."""
-    call_on: float | None
-    call_off: float | None
+    shortage: float | None
+    """The sum by temperature, 1 at the start and maybe more; None: no such zone, or not known."""
+    asked_w: int | None
+    """The watts the zones by power ask for; None: no such zone, or not known."""
+    threshold_w: int | None
+    """VT's power threshold in watts; None: off, or not known."""
     call: bool | None
     """What VT gets when it asks: heat, no heat, or None for no answer."""
     decided_by: DecidedBy
     zones: tuple[tuple[str, ZoneMark], ...]
     """(zone id, state). In a ``History``: only the known ones, by id."""
-    power_w: float | None = None
-    """Not written."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,10 +128,18 @@ def _finite(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def _amount(value: object, digits: int) -> float | None:
-    """A finite number ≥ 0, rounded; None for anything else."""
+def _amount(value: object) -> float | None:
+    """A finite number ≥ 0; None for anything else."""
     number = _finite(value)
-    return None if number is None or number < 0.0 else round(number, digits)
+    return None if number is None or number < 0.0 else number
+
+
+def _rounded(value: float, digits: int, start: float | None) -> float:
+    """The value rounded; one under ``start`` stays under it."""
+    number = round(value, digits)
+    if start is None or value >= start * (1.0 - _MET):
+        return number
+    return min(number, round(start, digits) - 10.0**-digits)
 
 
 def _marks(zones: object) -> dict[str, ZoneMark]:
@@ -163,15 +168,15 @@ def _clean(point: HistoryPoint, marks: Mapping[str, ZoneMark]) -> HistoryPoint |
     at = _finite(point.at)
     if at is None or at < 0.0:
         return None
+    shortage, asked, threshold = map(_amount, (point.shortage, point.asked_w, point.threshold_w))
     return HistoryPoint(
         at=at,
-        votes=_amount(point.votes, 2),
-        call_on=_amount(point.call_on, 2),
-        call_off=_amount(point.call_off, 2),
+        shortage=None if shortage is None else _rounded(shortage, 4, 1.0),
+        asked_w=None if asked is None else max(int(_rounded(asked, 0, threshold or None)), 0),
+        threshold_w=round(threshold or 0.0) or None,
         call=point.call if point.call is True or point.call is False else None,
         decided_by=DecidedBy.PLUGIN if point.decided_by == DecidedBy.PLUGIN else DecidedBy.VT,
         zones=_known(marks),
-        power_w=_amount(point.power_w, 0),
     )
 
 
@@ -301,19 +306,18 @@ def _changes(history: History) -> Iterator[tuple[HistoryPoint, list[tuple[int, Z
 def to_data(history: History) -> dict[str, Any]:
     """What the store keeps, times in whole seconds:
     ``{last_seen, zones: [[id, title]], points: [text], gaps: [[from, to]]}``, each text the JSON
-    of ``[t, votes, call, call_on, call_off, decider, [index, state, index, state, …], power_w]``
-    with the codes of ``_DECIDERS`` and ``_MARKS``."""
+    of ``[t, shortage, asked_w, threshold_w, call, decider, [index, state, index, state, …]]`` with
+    the codes of ``_DECIDERS`` and ``_MARKS``."""
     points = [
         json.dumps(
             [
                 math.floor(point.at),
-                point.votes,
+                point.shortage,
+                point.asked_w,
+                point.threshold_w,
                 point.call,
-                point.call_on,
-                point.call_off,
                 _DECIDERS.index(point.decided_by),
                 [code for index, mark in changed for code in (index, _MARKS.index(mark))],
-                point.power_w,
             ],
             separators=(",", ":"),
         )
@@ -360,15 +364,15 @@ def _stored_point(
         row = json.loads(text)
     except ValueError, RecursionError:
         return None
-    if not isinstance(row, list) or len(row) != 8:
+    if not isinstance(row, list) or len(row) != 7:
         return None
-    at, votes, call, call_on, call_off, decider, codes, power_w = row
+    at, shortage, asked_w, threshold_w, call, decider, codes = row
     if not _is_place(decider, _DECIDERS) or not isinstance(codes, list) or len(codes) % 2:
         return None
     after = dict(marks)
     for index, code in zip(codes[::2], codes[1::2], strict=True):
         if not zones:
-            break  # the list itself is lost: no zone is known, the votes and the call still are
+            break  # the list itself is lost: no zone is known, the sums and the call still are
         if not _is_place(index, zones) or not _is_place(code, _MARKS):
             return None
         zone = zones[index]
@@ -376,7 +380,7 @@ def _stored_point(
             after[zone[0]] = _MARKS[code]
     # every other value of the row is checked there
     point = _clean(
-        HistoryPoint(at, votes, call_on, call_off, call, _DECIDERS[decider], (), power_w), after
+        HistoryPoint(at, shortage, asked_w, threshold_w, call, _DECIDERS[decider], ()), after
     )
     return None if point is None else (point, after)
 
@@ -434,13 +438,10 @@ def from_data(data: object, now: object) -> History:
     return History(kept, holes, _titled(_named(kept), titles), clock)
 
 
-def answer_of(
-    history: History, now: float, power_on_w: float | None = None, power_off_w: float | None = None
-) -> dict[str, Any]:
+def answer_of(history: History, now: float) -> dict[str, Any]:
     """The record as the dashboard's command sends it at ``now``, times in whole UTC seconds:
-    ``{from, to, zones: [{id, title}], points: [[t, votes, call, call_on, call_off, decided_by,
-    [[zone_index, state]]]], power, gaps: [[from, to]]}``. ``power`` is None while the criterion
-    is off (``power_on_w`` None), else ``{on_w, off_w, points: [[t, w]]}``, only its changes."""
+    ``{from, to, zones: [{id, title}], points: [[t, shortage, asked_w, threshold_w, call,
+    decided_by, [[zone_index, state]]]], gaps: [[from, to]]}``."""
     kept = _until(history, now)
     gaps = kept.gaps
     if kept.last_seen is not None and now - kept.last_seen > GAP_S:
@@ -448,19 +449,6 @@ def answer_of(
     points, gaps = _trimmed(kept.points, gaps, now)
     end = math.floor(now)
     start = end - WINDOW_S
-    power: dict[str, Any] | None = None
-    if power_on_w is not None:
-        rows: list[list[float | None]] = []
-        before: float | None = None
-        for point in points:
-            if point.power_w != before:
-                rows.append([math.floor(point.at), point.power_w])
-            before = point.power_w
-        power = {
-            "on_w": _amount(power_on_w, 0),
-            "off_w": _amount(power_off_w, 0),
-            "points": rows,
-        }
     spans = [[max(start, math.floor(first)), math.floor(last)] for first, last in gaps]
     return {
         "from": start,
@@ -469,15 +457,14 @@ def answer_of(
         "points": [
             [
                 math.floor(point.at),
-                point.votes,
+                point.shortage,
+                point.asked_w,
+                point.threshold_w,
                 point.call,
-                point.call_on,
-                point.call_off,
                 point.decided_by.value,
                 [[index, mark.value] for index, mark in changed],
             ]
             for point, changed in _changes(replace(kept, points=points))
         ],
-        "power": power,
         "gaps": [span for span in spans if span[0] < span[1]],
     }

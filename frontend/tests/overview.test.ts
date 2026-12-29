@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The tab's page "Overview" (plan J §D.4): the gauge of the fill, the list of the zones, and the page
+// The tab's page "Overview" (plan J §D.4): the gauges of the two ways of calling, the list of the zones, and the page
 // as the dashboard mounts it (`Object.assign(element, props)` with `hass`, `narrow`, `language`):
 // repairs on top, "Now", the gauge, the chart of the last 24 hours and the zones; the two reads kept
 // apart (the plugin's answer every 30 s, the record when the page opens and every 5 minutes); the
@@ -7,15 +7,16 @@
 import type { Hass } from "@vtherm/dashboard-sdk";
 import { createFakeHass, type FakeHass } from "@vtherm/dashboard-sdk/testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { viewOf, type Shown } from "../src/answer";
+import { viewOf, type Shown, type View, type Way } from "../src/answer";
 import { HISTORY_REFRESH_MS, clockText } from "../src/history";
-import { arcPoint, gaugeOf } from "../src/gauge";
+import { arcPoint, gaugesOf, knownGauges, type Gauge } from "../src/gauge";
 import { OVERVIEW_TAG, OverviewPage, defineOverview, zoneRowsOf } from "../src/overview";
 import { REFRESH_MS } from "../src/poll";
 import { formatted, languageOf, localeOf } from "../src/shared";
 import { translations } from "../src/texts";
+import { bedroom, living, zoneRow } from "./made-answers";
 import { answerOf, shownOf, viewOfSample, type Answer, type SampleName } from "./samples";
-import { AT, busyRecord, filledRecord, recordOf, row } from "./history-support";
+import { AT, busyRecord, filledRecord, recordOf, row, temperatureRecord } from "./history-support";
 
 vi.hoisted(() => {
   process.env["TZ"] = "Europe/Warsaw";
@@ -41,47 +42,172 @@ afterEach(() => {
 
 // ----------------------------------------------------------------------------------------- the gauge
 
-/** The view of a sample with its house figures replaced. */
-function viewWith(house: Record<string, unknown> | null, name: SampleName = "heat-together", patch: Answer = {}) {
-  return viewOf(answerOf(name, { ...patch, house }));
+type Row = Record<string, unknown>;
+
+/** An answer with these zones and house figures, that Versatile Thermostat follows. */
+const viewWith = (zones: Row[], house: Row | null, patch: Answer = {}): View => viewOf(answerOf("heat-together", { zones, house, ...patch }));
+
+const HOUSE = { shortage_fill: null, asked_w: null, threshold_w: 1500, ran: false };
+/** Open zones by power that ask for so many watts each, of 2000 W. */
+const watts = (...asked: unknown[]): Row[] => asked.map((asked_w, at) => bedroom({ id: `w${at}`, asked_w, power_w: 2000 }));
+/** Open zones by temperature with so much of the start each. */
+const shares = (...fill: unknown[]): Row[] => fill.map((one, at) => living({ id: `t${at}`, role: "adds", member: null, holds: false, fill: one }));
+const total = (list: unknown[]): number => list.reduce<number>((sum, one) => sum + (typeof one === "number" && one > 0 ? one : 0), 0);
+
+const byPower = (asked: unknown[], house: Row = {}, patch: Answer = {}): View => viewWith(watts(...asked), { ...HOUSE, asked_w: total(asked), ...house }, patch);
+const byTemperature = (fill: unknown[], house: Row = {}, patch: Answer = {}): View => viewWith(shares(...fill), { ...HOUSE, shortage_fill: total(fill), ...house }, patch);
+
+const listOf = (view: View, say = en, language = "en"): Gauge[] => gaugesOf(view, say, language)?.list ?? [];
+/** The only gauge of a view. */
+function gauge(view: View, say = en, language = "en"): Gauge {
+  const list = listOf(view, say, language);
+  expect(list).toHaveLength(1);
+  return list[0] as Gauge;
 }
 
-const filled = (fill: unknown, ran: unknown = false, patch: Answer = {}) => viewWith({ fill, ran }, "heat-together", patch);
+const START = 1 / 1.5;
 
-describe("the gauge shows the fill", () => {
-  it("the fill, the mark at 100%, and the whole gauge in words", () => {
-    expect(gaugeOf(filled(50), en, "en")).toEqual({
-      max: 200,
-      value: 50,
-      start: 100,
-      valueText: "50%",
-      caption: "the boiler starts from 100%",
-      label: "Now 50% of what starts the boiler. It starts from 100%.",
+describe("the gauge by power", () => {
+  it("the watts asked for, the start at VT's threshold, a joint between two zones, and the whole gauge in words", () => {
+    const one = gauge(byPower([300, 1200]));
+    expect(one).toMatchObject({
+      way: "percent",
+      title: "By power",
+      value: "1500\u00a0W",
+      caption: "starts at 1500\u00a0W together",
+      label: "By power: 1500\u00a0W; starts at 1500\u00a0W together",
     });
+    expect(one.filled).toBeCloseTo(START);
+    expect(one.start).toBeCloseTo(START);
+    expect(one.joints).toHaveLength(1);
+    expect(one.joints[0]).toBeCloseTo((1200 / 1500) * START);
   });
 
   it("in Polish", () => {
-    const gauge = gaugeOf(filled(50), pl, "pl");
-    expect(gauge?.caption).toBe("kocioł rusza od 100%");
-    expect(gauge?.label).toBe("Teraz 50% tego, co uruchamia kocioł. Rusza on od 100%.");
+    expect(gauge(byPower([300, 700]), pl, "pl")).toMatchObject({
+      title: "Według mocy",
+      value: "1000\u00a0W",
+      caption: "start od 1500\u00a0W razem",
+      label: "Według mocy: 1000\u00a0W; start od 1500\u00a0W razem",
+    });
   });
 
-  it.each<[number, string]>([
-    [0, "0%"],
-    [99.9, "99%"],
-    [100, "100%"],
-    [340, "340%"],
-    [999.9, "999%"],
-    [1000, "over 999%"],
-    [123456, "over 999%"],
-  ])("a fill of %s reads %s, on an arc that ends at 200", (fill, text) => {
-    const gauge = gaugeOf(filled(fill), en, "en");
-    expect(gauge).toMatchObject({ max: 200, value: fill, valueText: text });
+  it.each([[0, 0], [1, 1 / 2250], [750, 1 / 3], [1500, START], [2250, 1], [3000, 1], [123456, 1]])("%s W are said as they are; the arc holds one and a half thresholds", (asked, filled) => {
+    const one = gauge(byPower([asked]));
+    expect(one.value.replace(/\D/g, "")).toBe(String(asked));
+    expect(one.filled).toBeCloseTo(filled);
+    expect(one.start).toBeCloseTo(START);
   });
 
-  it("over 999 in Polish", () => {
-    expect(gaugeOf(filled(1500), pl, "pl")?.valueText).toBe("ponad 999%");
+  it("without a threshold in VT: the watts, that there is none, and no mark", () => {
+    for (const threshold_w of [null, 0, Number.NaN, undefined]) {
+      const one = gauge(byPower([300, 700], { threshold_w }));
+      expect(one, String(threshold_w)).toMatchObject({ value: "1000\u00a0W", start: null, caption: "no power threshold in VT", label: "By power: 1000\u00a0W; no power threshold in VT" });
+      // the arc is all the power of these zones
+      expect(one.filled).toBeCloseTo(1000 / 4000);
+    }
+    expect(gauge(byPower([300], { threshold_w: null }), pl, "pl").caption).toBe("brak progu mocy w VT");
   });
+
+  it("a zone that asks with a power VT does not give: not known, never 0 W", () => {
+    const zone = bedroom({ role: "no_power", asked_w: null, power_w: null });
+    expect(gauge(viewWith([zone], { ...HOUSE, asked_w: 0 }))).toMatchObject({ value: "not known", filled: null, joints: [] });
+    // others of its way that do ask are still summed
+    expect(gauge(viewWith([zone, ...watts(300)], { ...HOUSE, asked_w: 300 }))).toMatchObject({ value: "300\u00a0W" });
+  });
+});
+
+describe("the gauge by temperature", () => {
+  it("words, not a figure: enough from the whole start on", () => {
+    const said = (fill: unknown[], say = en, language = "en") => gauge(byTemperature(fill), say, language).value;
+    expect([[0.2], [0.5, 0.49], [0.5, 0.5], [1], [7]].map((fill) => said(fill))).toEqual(["too little", "too little", "enough", "enough", "enough"]);
+    expect([[0.2], [1]].map((fill) => said(fill, pl, "pl"))).toEqual(["za mało", "dość"]);
+  });
+
+  it("the start, the joints and the whole gauge in words", () => {
+    const one = gauge(byTemperature([0.3, 0.6]));
+    expect(one).toMatchObject({
+      way: "temperature",
+      title: "By temperature",
+      value: "too little",
+      caption: "starts at the mark",
+      label: "By temperature: too little to start the boiler",
+    });
+    expect(one.filled).toBeCloseTo(0.9 * START);
+    expect(one.start).toBeCloseTo(START);
+    expect(one.joints).toHaveLength(1);
+    expect(one.joints[0]).toBeCloseTo(0.6 * START);
+    expect(gauge(byTemperature([0.6, 0.6]), pl, "pl").label).toBe("Według temperatury: dość, żeby uruchomić kocioł");
+  });
+
+  it("nobody asks: said so, not 'too little'; a zone that asks behind a closed valve does ask", () => {
+    const calm = zoneRow({ role: "warm", state: "none", fill: 0 });
+    expect(gauge(viewWith([calm], { ...HOUSE, shortage_fill: 0 }))).toMatchObject({ value: "nobody asks", filled: 0 });
+    const closed = living({ role: "closed", state: "asks", member: null, fill: 0 });
+    expect(gauge(viewWith([calm, closed], { ...HOUSE, shortage_fill: 0 })).value).toBe("too little");
+  });
+});
+
+describe("the two gauges stand apart", () => {
+  const both = (asked: number, fill: number, house: Row = {}): View => viewWith([...shares(fill), ...watts(asked)], { ...HOUSE, asked_w: asked, shortage_fill: fill, ...house });
+
+  it("one for each way in use, by power first; nothing of one is in the other", () => {
+    const list = listOf(both(900, 0.6));
+    expect(list.map((one) => [one.way, one.value])).toEqual([["percent", "900\u00a0W"], ["temperature", "too little"]]);
+    // neither starts the boiler, and they are not added
+    for (const one of list) expect(one.filled).toBeLessThan(START);
+    expect(list[1]?.label).not.toMatch(/\d/);
+    expect(list[0]?.label).not.toMatch(/temperature/);
+  });
+
+  it("a home with one way has one gauge", () => {
+    for (const [view, way] of [[byPower([900]), "percent"], [byTemperature([0.6]), "temperature"]] as const) {
+      expect(listOf(view).map((one) => one.way)).toEqual([way satisfies Way]);
+    }
+  });
+
+  it("one way not known beside one that is: both stand, one of them as not known", () => {
+    const silent = living({ role: "unsure", state: null, member: null, fill: null });
+    const view = viewWith([silent, ...watts(900)], { ...HOUSE, asked_w: 900, shortage_fill: null });
+    const list = listOf(view);
+    expect(list.map((one) => [one.value, one.filled === null])).toEqual([["900\u00a0W", false], ["not known", true]]);
+    expect(knownGauges(gaugesOf(view, en, "en"))?.list).toHaveLength(2);
+  });
+
+  it("a way whose zones are all switched off asks for nothing, which is known", () => {
+    const off = bedroom({ role: "quiet", state: "skipped", blocked: "zone_off", asked_w: null });
+    expect(gauge(viewWith([off], { ...HOUSE, asked_w: 0 }))).toMatchObject({ value: "0\u00a0W", filled: 0 });
+  });
+
+  it("no per cent and no points anywhere", () => {
+    for (const [say, language] of [[en, "en"], [pl, "pl"]] as const) {
+      for (const view of [both(900, 0.6), both(0, 0), both(4000, 3), both(900, 0.6, { ran: true }), both(900, 0.6, { threshold_w: null })]) {
+        expect(JSON.stringify(gaugesOf(view, say, language))).not.toMatch(/%|\bpoints?\b|punkt|per cent|procent/i);
+      }
+    }
+  });
+});
+
+describe("the joints", () => {
+  const joints = (view: View): number[] => gauge(view).joints.map((one) => Math.round(one * 2250));
+
+  it("one piece for each zone that counts, the largest first; none past what is filled or past the arc", () => {
+    expect(joints(byPower([600]))).toEqual([]);
+    expect(joints(byPower([150, 0, 600, 375]))).toEqual([600, 975]);
+    expect(joints(byPower([1350, 1500, 900]))).toEqual([1500]);
+    expect(joints(byPower([4500, 300]))).toEqual([]);
+  });
+
+  it("none where the pieces are not the sum: which zones it is made of is not known", () => {
+    // 600 W of the house, 1000 W of the zones: a relay rests
+    expect(joints(byPower([600, 400], { asked_w: 600 }))).toEqual([]);
+    // each figure is rounded by itself
+    expect(joints(byPower([600, 400], { asked_w: 1001 }))).toEqual([600]);
+  });
+});
+
+describe("what is not known is said, never drawn as 0", () => {
+  const unknown = { value: "not known", filled: null, joints: [] };
 
   it.each<[string, unknown]>([
     ["null", null],
@@ -89,73 +215,85 @@ describe("the gauge shows the fill", () => {
     ["infinity", Number.POSITIVE_INFINITY],
     ["a text", "50"],
     ["missing", undefined],
-  ])("a fill that is %s is a dash and never 0", (_label, value) => {
-    const gauge = gaugeOf(filled(value), en, "en");
-    expect(gauge).toMatchObject({ value: null, valueText: "—", label: "How near the boiler is to starting is not known now." });
+  ])("a sum that is %s", (_label, value) => {
+    expect(gauge(byPower([300], { asked_w: value }))).toMatchObject({ ...unknown, label: "By power: not known; starts at 1500\u00a0W together" });
+    expect(gauge(byTemperature([0.3], { shortage_fill: value }))).toMatchObject({ ...unknown, label: "By temperature: not known" });
+    expect(gauge(byPower([300], { asked_w: value }), pl, "pl").value).toBe("nie wiadomo");
+    expect(knownGauges(gaugesOf(byPower([300], { asked_w: value }), en, "en"))).toBeNull();
   });
 
   it("no house figures, or a check that failed: nothing to show", () => {
-    expect(gaugeOf(viewWith(null), en, "en")).toBeNull();
-    expect(gaugeOf(viewOfSample("heat-failed"), en, "en")).toBeNull();
-    expect(gaugeOf(viewOfSample("defer-failed"), en, "en")).toBeNull();
+    expect(gaugesOf(viewWith(watts(300), null), en, "en")).toBeNull();
+    expect(gaugesOf(viewOfSample("heat-failed"), en, "en")).toBeNull();
+    expect(gaugesOf(viewOfSample("defer-failed"), en, "en")).toBeNull();
     // even where the answer still carries figures
-    expect(gaugeOf(viewWith({ fill: 50, ran: false }, "heat-together", { reason: "evaluation_failed" }), en, "en")).toBeNull();
+    expect(gaugesOf(byPower([300], {}, { reason: "evaluation_failed" }), en, "en")).toBeNull();
+    expect(knownGauges(null)).toBeNull();
   });
 
-  it.each<[string, ReturnType<typeof viewOfSample>]>([
-    ["a deferred answer, even with a fill in it", viewOfSample("defer-active-full-zone")],
-    ["blind", viewOfSample("defer-not-readable")],
-    ["no zone data with zones listed", viewWith({ fill: 0, ran: false }, "idle-no-zone-data")],
-  ])("%s: a dash", (_label, view) => {
-    const gauge = gaugeOf(view, en, "en");
-    expect(gauge).toMatchObject({ value: null, valueText: "—", label: "How near the boiler is to starting is not known now." });
+  it("no zone, or none with a way of calling: nothing to show", () => {
+    expect(gaugesOf(viewOfSample("idle-no-zones"), en, "en")).toBeNull();
+    expect(gaugesOf(viewWith([zoneRow({ role: "no_way", way: null })], { ...HOUSE, asked_w: 0, shortage_fill: 0 }), en, "en")).toBeNull();
   });
 
-  it("no zone at all (no zone data, nothing listed): the fill that was sent", () => {
-    expect(gaugeOf(viewWith({ fill: 0, ran: false }, "idle-no-zones"), en, "en")).toMatchObject({ value: 0, valueText: "0%" });
+  it.each<[string, Answer]>([
+    ["a deferred answer, even with a sum in it", { answer: "defer", reason: "alone" }],
+    ["blind", { answer: "defer", reason: "vt_not_readable" }],
+    ["no zone data with zones listed", { answer: "idle", reason: "no_zone_data" }],
+  ])("%s", (_label, patch) => {
+    expect(gauge(byPower([300], {}, patch))).toMatchObject(unknown);
+    expect(gauge(byTemperature([0.3], {}, patch))).toMatchObject(unknown);
+    // the threshold may only be not known: it is not said to be missing
+    expect(gauge(byPower([300], { threshold_w: null }, { ...patch, answer: "defer" })).caption).toBeNull();
   });
 
-  describe("the mark and 'starts from' stand only while the plugin decides", () => {
-    const starts = (text: string): boolean => /starts from|rusza od/.test(text);
-
-    it.each(["waiting", "taken", "unsupported", "not_configured", "from_a_later_version"])("control %s: no mark, and the caption says who decides", (control) => {
-      for (const [say, language] of [[en, "en"], [pl, "pl"]] as const) {
-        const gauge = gaugeOf(filled(50, false, { control }), say, language);
-        expect(gauge?.start, control).toBeNull();
-        expect(gauge?.value).toBe(50);
-        expect(starts(gauge?.caption ?? "")).toBe(false);
-        expect(gauge?.why).toBe(gauge?.caption);
-        expect(gauge?.caption).not.toMatch(/dashboard\.|\{\w+\}|undefined|null/);
-      }
-    });
+  it("no zone of a way can be read: a sum of 0 is not known", () => {
+    const silent = bedroom({ role: "unsure", state: null, asked_w: null });
+    expect(gauge(viewWith([silent], { ...HOUSE, asked_w: 0 }))).toMatchObject(unknown);
   });
 });
 
-describe("once the boiler has run the limit is gone", () => {
-  const holding = (holds: unknown[]) =>
-    holds.map((one, at) => ({ ...(answerOf("heat-together")["zones"] as Record<string, unknown>[])[0], id: `z${at}`, holds: one }));
-
-  it("no mark, and the caption counts the zones that hold the call", () => {
-    for (const [say, language, text] of [[en, "en", "the call goes on, zones: 2"], [pl, "pl", "wezwanie trwa, stref: 2"]] as const) {
-      const gauge = gaugeOf(filled(40, true, { zones: holding([true, true, false, "true", 1]) }), say, language);
-      expect(gauge?.start, language).toBeNull();
-      expect(gauge?.caption).toBe(text);
-      expect(gauge?.value).toBe(40);
+describe("the mark and 'starts' stand only while the plugin decides", () => {
+  it.each(["waiting", "taken", "unsupported", "not_configured", "from_a_later_version"])("control %s: no mark, no caption, and a line says who decides", (control) => {
+    for (const [say, language] of [[en, "en"], [pl, "pl"]] as const) {
+      for (const view of [byPower([300], {}, { control }), byTemperature([0.3], {}, { control })]) {
+        const gauges = gaugesOf(view, say, language);
+        expect(gauges?.list[0]).toMatchObject({ start: null, caption: null });
+        expect(gauges?.list[0]?.filled).toBeGreaterThan(0);
+        expect(gauges?.why).not.toBeNull();
+        expect(gauges?.why).not.toMatch(/dashboard\.|\{\w+\}|undefined|null/);
+      }
     }
   });
 
+  it("while it decides, no such line", () => {
+    expect(gaugesOf(byPower([300]), en, "en")?.why).toBeNull();
+  });
+});
+
+describe("once the boiler has run the start is gone", () => {
+  const ran = { ran: true };
+
+  it("no mark; the watts stay, by temperature the zones of the call are heating, however little is missing", () => {
+    for (const [say, language, goes, heating] of [[en, "en", "the call goes on", "heating"], [pl, "pl", "wezwanie trwa", "grzeją się"]] as const) {
+      expect(gauge(byPower([300], ran), say, language)).toMatchObject({ start: null, caption: goes, value: "300\u00a0W" });
+      const holding = viewWith([living({ fill: 0, holds: true })], { ...HOUSE, shortage_fill: 0, ran: true });
+      expect(gauge(holding, say, language)).toMatchObject({ start: null, caption: goes, value: heating, filled: 0 });
+    }
+    // none of them holds the call: they are not said to be heating
+    expect(gauge(byTemperature([0.3], ran)).value).toBe("too little");
+  });
+
   it("the same while the relays rest", () => {
-    const gauge = gaugeOf(filled(0, true, { answer: "idle", reason: "resting" }), en, "en");
-    expect(gauge?.start).toBeNull();
-    expect(gauge?.caption).toMatch(/^the call goes on/);
+    expect(gauge(byPower([0], ran, { answer: "idle", reason: "resting" }))).toMatchObject({ start: null, caption: "the call goes on" });
   });
 
-  it.each<[unknown]>([[false], ["true"], [1], [null], [undefined]])("a `ran` of %j is not true: the mark stays", (ran) => {
-    expect(gaugeOf(filled(40, ran), en, "en")?.start).toBe(100);
+  it.each<[unknown]>([[false], ["true"], [1], [null], [undefined]])("a `ran` of %j is not true: the mark stays", (one) => {
+    expect(gauge(byPower([300], { ran: one })).start).toBeCloseTo(START);
   });
 
-  it("idle before any call: the mark is there", () => {
-    expect(gaugeOf(viewOfSample("idle-below-limit"), en, "en")?.start).toBe(100);
+  it("idle before any call: the mark is there on both", () => {
+    expect(listOf(viewOfSample("idle-below-limit")).map((one) => one.start)).toEqual([START, START]);
   });
 });
 
@@ -163,33 +301,33 @@ describe("arcPoint", () => {
   const centre = 100;
   const radius = 78;
 
-  it("none is the left end, the whole scale the right end, half the top", () => {
-    const left = arcPoint(0, 4, centre, radius);
+  it("0 is the left end, 1 the right end, a half the top", () => {
+    const left = arcPoint(0, centre, radius);
     expect(left.x).toBeCloseTo(22);
     expect(left.y).toBeCloseTo(100);
-    const right = arcPoint(4, 4, centre, radius);
+    const right = arcPoint(1, centre, radius);
     expect(right.x).toBeCloseTo(178);
     expect(right.y).toBeCloseTo(100);
-    const top = arcPoint(2, 4, centre, radius);
+    const top = arcPoint(0.5, centre, radius);
     expect(top.x).toBeCloseTo(100);
     expect(top.y).toBeCloseTo(22);
   });
 
   it("a quarter is where a quarter of the half circle is", () => {
-    const point = arcPoint(1, 4, centre, radius);
+    const point = arcPoint(0.25, centre, radius);
     expect(point.x).toBeCloseTo(centre - radius * Math.SQRT1_2);
     expect(point.y).toBeCloseTo(centre - radius * Math.SQRT1_2);
   });
 
-  it("a value off the scale stays on the ends of it", () => {
-    expect(arcPoint(-3, 4, centre, radius).x).toBeCloseTo(22);
-    expect(arcPoint(9, 4, centre, radius).x).toBeCloseTo(178);
-    expect(arcPoint(Number.POSITIVE_INFINITY, 4, centre, radius).x).toBeCloseTo(178);
+  it("a place off the arc stays on the ends of it", () => {
+    expect(arcPoint(-3, centre, radius).x).toBeCloseTo(22);
+    expect(arcPoint(9, centre, radius).x).toBeCloseTo(178);
+    expect(arcPoint(Number.POSITIVE_INFINITY, centre, radius).x).toBeCloseTo(178);
   });
 
   it("every point lies on the circle", () => {
-    for (let value = 0; value <= 4; value += 0.37) {
-      const { x, y } = arcPoint(value, 4, centre, radius);
+    for (let place = 0; place <= 1; place += 0.09) {
+      const { x, y } = arcPoint(place, centre, radius);
       expect(Math.hypot(x - centre, y - centre)).toBeCloseTo(radius);
       expect(y).toBeLessThanOrEqual(centre + 1e-9);
     }
@@ -199,81 +337,104 @@ describe("arcPoint", () => {
 // -------------------------------------------------------------------------------------- the zone list
 
 describe("zoneRowsOf", () => {
-  it("every zone with its name, what it does, what else is said of it, and its temperature", () => {
+  const rowsOf = (answer: Answer, say = en, language = "en") => zoneRowsOf({ kind: "view", view: viewOf(answer) }, say, language);
+  const named = (name: SampleName, say = en, language = "en") => Object.fromEntries(zoneRowsOf(shownOf(name), say, language).map((one) => [one.title, one]));
+  /** The row of one zone, with the parts of the answer replaced. */
+  const only = (zone: Row, patch: Answer = {}, say = en, language = "en") => rowsOf(answerOf("heat-together", { zones: [zone], ...patch }), say, language)[0];
+
+  it("every zone with its name, what it asks for in its own way or why it does not count, and its temperature", () => {
     const rows = zoneRowsOf(shownOf("heat-together"), en, "en");
     expect(rows.map((one) => one.title)).toEqual(["Bedroom", "Hallway", "Kitchen", "Living room", "Study"]);
-    const byName = Object.fromEntries(rows.map((one) => [one.title, one]));
-    expect(byName["Living room"]).toMatchObject({ id: "entry-living", temperature: "19.8\u00a0°C, set to 21\u00a0°C, 1.2\u00a0°C missing" });
-    expect(byName["Bedroom"]?.temperature).toBe("20.4\u00a0°C, set to 21\u00a0°C, 0.6\u00a0°C missing");
-    expect(byName["Hallway"]?.temperature).toBe("20.6\u00a0°C, set to 21\u00a0°C, 0.4\u00a0°C missing");
+    const byName = named("heat-together");
+    expect(byName["Living room"]).toEqual({
+      id: "entry-living",
+      title: "Living room",
+      asks: "1.2\u00a0°C missing",
+      counts: true,
+      under: ["calls the boiler", "alone from 1\u00a0°C"],
+      temperature: "19.8\u00a0°C, set\u00a0to\u00a021\u00a0°C",
+    });
+    expect(byName["Bedroom"]).toMatchObject({ asks: "240\u00a0W of 1000\u00a0W", counts: true, under: ["alone from 600\u00a0W"], temperature: "20.4\u00a0°C, set\u00a0to\u00a021\u00a0°C" });
+    // its valve is closed: it asks, and does not count
+    expect(byName["Kitchen"]).toMatchObject({ asks: "valve closed", counts: false, under: ["0.3\u00a0°C missing"] });
     // a zone that cannot be read has no figure, not a 0
-    expect(byName["Study"]?.temperature).toBe("not known");
-    for (const one of rows) expect(one.reason).not.toBe("");
-  });
-
-  it("the reason is the zone widget's own wording, with its figures beside it", () => {
-    const rows = zoneRowsOf(shownOf("heat-together"), en, "en");
-    const living = rows.find((one) => one.title === "Living room");
-    expect(living?.reason).toBe("Calls the boiler until it has had enough");
-    expect(living?.detail).toContain("Gives 100% of the 100% that start the boiler");
-    expect(rows.find((one) => one.title === "Study")?.reason).toBe("Not known now");
+    expect(byName["Study"]).toMatchObject({ asks: "cannot be read", counts: false, under: ["Temperature too old"], temperature: "temperature not known" });
   });
 
   it("in Polish", () => {
-    const rows = zoneRowsOf(shownOf("heat-together"), pl, "pl");
-    expect(rows.find((one) => one.title === "Living room")).toMatchObject({
-      reason: "Woła kocioł, aż będzie miała dość",
-      temperature: "19,8\u00a0°C, nastawa 21\u00a0°C, brakuje 1,2\u00a0°C",
+    const rows = named("heat-together", pl, "pl");
+    expect(rows["Living room"]).toMatchObject({
+      asks: "brakuje 1,2\u00a0°C",
+      under: ["woła kocioł", "sama od 1\u00a0°C"],
+      temperature: "19,8\u00a0°C, nastawa\u00a021\u00a0°C",
+    });
+    expect(rows["Bedroom"]).toMatchObject({ asks: "240\u00a0W z 1000\u00a0W", under: ["sama od 600\u00a0W"] });
+    expect(rows["Kitchen"]?.asks).toBe("zawór zamknięty");
+  });
+
+  it("a zone that does not ask, is off or has its window open says so in a word", () => {
+    const quiet = named("idle-nothing");
+    expect(Object.fromEntries(Object.entries(quiet).map(([title, one]) => [title, [one.asks, one.under, one.counts]]))).toEqual({
+      Bedroom: ["not asking", [], false],
+      Cellar: ["off", [], false],
+      "Guest room": ["window open", [], false],
+      "Living room": ["not asking", [], false],
+      Pantry: ["not asking", [], false],
     });
   });
 
-  it("at the setpoint it says so, and a setpoint passed is not 'below'", () => {
-    const answer = answerOf("heat-together");
-    const zones = answer["zones"] as Record<string, unknown>[];
-    (zones[0] as Record<string, unknown>)["shortfall"] = 0;
-    (zones[1] as Record<string, unknown>)["shortfall"] = -0.4;
-    const rows = zoneRowsOf({ kind: "view", view: viewOf(answer) }, en, "en");
-    expect(rows.find((one) => one.id === "entry-living")?.temperature).toContain("nothing missing");
-    expect(rows.find((one) => one.id === "entry-bedroom")?.temperature).toContain("nothing missing");
+  it("by power: its own watts only where they are fewer than the threshold, and that the threshold is missing", () => {
+    const under = (patch: Row, house: Row = {}) => only(bedroom(patch), { house: { ...HOUSE, asked_w: 240, threshold_w: 800, ...house } })?.under;
+    expect(under({ own_limit_w: 800 })).toEqual([]);
+    expect(under({ own_limit_w: 799 })).toEqual(["alone from 799\u00a0W"]);
+    expect(under({ may_call: false, own_limit_w: null })).toEqual(["never alone"]);
+    expect(under({ own_limit_w: null }, { threshold_w: null })).toEqual(["no power threshold in VT"]);
+    // with watts of its own it does not need the threshold
+    expect(under({ own_limit_w: 600 }, { threshold_w: null })).toEqual(["alone from 600\u00a0W"]);
+  });
+
+  it("by power: a power VT does not give is said, a request that is not known is not 0 W", () => {
+    expect(only(bedroom({ role: "no_power", power_w: null, asked_w: null, own_limit_w: null }), { house: { ...HOUSE, threshold_w: null } })).toMatchObject({ asks: "no power in VT", counts: false, under: [] });
+    expect(only(bedroom({ asked_w: null }))).toMatchObject({ asks: "not known", counts: false });
+    expect(only(bedroom({ role: "no_percent", state: null, asked_w: null }))).toMatchObject({ asks: "does not say how much it asks for", counts: false });
+  });
+
+  it("at the setpoint it says so, and a setpoint passed is not 'missing'", () => {
+    for (const [shortfall, expected] of [[0.04, "0.04\u00a0°C missing"], [0.54, "0.54\u00a0°C missing"], [0.3, "0.3\u00a0°C missing"], [0, "at its setpoint"], [-0.4, "0.4\u00a0°C above setpoint"]] as const) {
+      expect(only(living({ shortfall }))?.asks, String(shortfall)).toBe(expected);
+    }
   });
 
   it("in Home Assistant's unit: degrees Fahrenheit are shown as they are, never converted", () => {
-    const rows = zoneRowsOf(shownOf("heat-fahrenheit"), en, "en");
-    expect(rows.find((one) => one.title === "Living room")?.temperature).toBe("68\u00a0°F, set to 69.8\u00a0°F, 1.8\u00a0°F missing");
-    expect(rows.find((one) => one.title === "Bedroom")?.temperature).toBe("68.9\u00a0°F, set to 69.8\u00a0°F, 0.9\u00a0°F missing");
+    const rows = named("heat-fahrenheit");
+    expect(rows["Living room"]).toMatchObject({ temperature: "68\u00a0°F, set\u00a0to\u00a069.8\u00a0°F", asks: "1.8\u00a0°F missing" });
+    expect(rows["Bedroom"]?.temperature).toBe("68.9\u00a0°F, set\u00a0to\u00a069.8\u00a0°F");
     expect(JSON.stringify(rows)).not.toContain("°C");
-    expect(zoneRowsOf(shownOf("heat-fahrenheit"), pl, "pl").find((one) => one.title === "Living room")?.temperature).toContain("brakuje 1,8\u00a0°F");
+    expect(named("heat-fahrenheit", pl, "pl")["Living room"]?.asks).toBe("brakuje 1,8\u00a0°F");
   });
 
-  it("a zone that is off: why it does not ask, its temperature, and no word of its setpoint", () => {
-    const rows = zoneRowsOf(shownOf("idle-nothing"), pl, "pl");
-    const off = rows.find((one) => one.reason === "Nie: strefa jest wyłączona");
-    expect(off?.temperature).toMatch(/^[\d,]+\u00a0°C$/);
+  it("a zone that is off: its temperature, and no word of its setpoint", () => {
+    expect(named("idle-nothing", pl, "pl")["Cellar"]).toMatchObject({ asks: "wyłączona", temperature: "16\u00a0°C" });
   });
 
   it("an open window: the temperature and the setpoint, not judged", () => {
-    const answer = answerOf("heat-together");
-    Object.assign((answer["zones"] as object[])[0] as object, { state: "skipped", role: "quiet", blocked: "window_open" });
-    const rows = zoneRowsOf({ kind: "view", view: viewOf(answer) }, en, "en");
-    expect(rows.find((one) => one.id === "entry-living")?.temperature).toBe("19.8\u00a0°C, set to 21\u00a0°C");
+    expect(only(living({ state: "skipped", role: "quiet", blocked: "window_open" }))).toMatchObject({ asks: "window open", temperature: "19.3\u00a0°C, set\u00a0to\u00a020.5\u00a0°C" });
   });
 
   it.each([undefined, null, "20", Number.NaN])("a temperature and a setpoint of %s are left out: only what is known is said", (wrong) => {
-    const answer = answerOf("heat-together");
-    Object.assign((answer["zones"] as object[])[0] as object, { temperature: wrong, setpoint: wrong });
-    const rows = zoneRowsOf({ kind: "view", view: viewOf(answer) }, en, "en");
-    expect(rows.find((one) => one.id === "entry-living")?.temperature).toBe("1.2\u00a0°C missing");
+    expect(only(living({ temperature: wrong }))?.temperature).toBe("set\u00a0to\u00a020.5\u00a0°C");
+    expect(only(living({ setpoint: wrong }))?.temperature).toBe("19.3\u00a0°C");
+    expect(only(living({ temperature: wrong, setpoint: wrong }))).toMatchObject({ temperature: "temperature not known", asks: "1.2\u00a0°C missing" });
+    expect(only(living({ shortfall: wrong }))?.asks).toBe("not known");
   });
 
-  it.each([[0.04, "0.04\u00a0°C missing"], [0.54, "0.54\u00a0°C missing"], [0.3, "0.3\u00a0°C missing"], [0, "nothing missing"], [-0.4, "nothing missing"]])(
-    "what is missing, %s, is never rounded to nothing",
-    (shortfall, expected) => {
-      const answer = answerOf("heat-together");
-      Object.assign((answer["zones"] as object[])[0] as object, { temperature: null, setpoint: null, shortfall });
-      const rows = zoneRowsOf({ kind: "view", view: viewOf(answer) }, en, "en");
-      expect(rows.find((one) => one.id === "entry-living")?.temperature).toBe(expected);
-    },
-  );
+  it("a home with one way: nothing of the other in any row", () => {
+    const said = (zones: Row[], language: "en" | "pl") => JSON.stringify(rowsOf(answerOf("heat-together", { zones }), language === "en" ? en : pl, language).map((one) => [one.asks, one.under]));
+    for (const language of ["en", "pl"] as const) {
+      expect(said([...shares(0.4, 1.2), living({ role: "closed", member: null })], language)).not.toMatch(/\d\u00a0W\b|threshold|próg|power|moc/);
+      expect(said([...watts(400, 1200), bedroom({ id: "c", role: "closed" })], language)).not.toMatch(/°|missing|brakuje|setpoint|nastaw/);
+    }
+  });
 
   it("a role this page does not know gets a general text, never a raw key", () => {
     const answer = answerOf("heat-together");
@@ -286,7 +447,7 @@ describe("zoneRowsOf", () => {
     const answer = answerOf("heat-together", { reason: "evaluation_failed" });
     const rows = zoneRowsOf({ kind: "view", view: viewOf(answer) }, en, "en");
     expect(rows).toHaveLength(5);
-    for (const one of rows) expect(one.temperature).toBe("not known");
+    for (const one of rows) expect(one.temperature).toBe("temperature not known");
   });
 
   it.each<[string, Shown]>([
@@ -458,36 +619,57 @@ describe("the page, with the plugin running", () => {
     expect(headings(element)[0]).toBe("Teraz");
   });
 
-  it("the gauge says the fill and where the boiler starts, in words for a screen reader too", async () => {
+  it("a gauge for each way of calling: what is asked for and where the boiler starts, in words for a screen reader too", async () => {
     const element = await page(new Backend());
-    const gauge = shadow(element).querySelector("svg.gauge") as Element;
-    expect(gauge.getAttribute("role")).toBe("img");
-    expect(gauge.getAttribute("aria-label")).toBe("Now 150% of what starts the boiler. It starts from 100%.");
-    expect(words(gauge.querySelector(".big"))).toBe("150%");
-    expect(words(gauge.querySelector(".small"))).toBe("the boiler starts from 100%");
-    // the filled arc and the mark at 100% are there
-    expect(gauge.querySelector("path.filled")).not.toBeNull();
-    expect(gauge.querySelector("line.start")).not.toBeNull();
+    const gauges = [...shadow(element).querySelectorAll("svg.gauge")];
+    expect(gauges.map((one) => one.getAttribute("role"))).toEqual(["img", "img"]);
+    expect(gauges.map((one) => one.getAttribute("aria-label"))).toEqual([
+      "By power: 240\u00a0W; starts at 800\u00a0W together",
+      "By temperature: enough to start the boiler",
+    ]);
+    expect(gauges.map((one) => words(one.querySelector(".big")))).toEqual(["240 W", "enough"]);
+    expect([...shadow(element).querySelectorAll(".gauge-title")].map(words)).toEqual(["By power", "By temperature"]);
+    expect([...shadow(element).querySelectorAll(".gauge-caption")].map(words)).toEqual(["starts at 800 W together", "starts at the mark"]);
+    // what is drawn beside the pictures is in their labels: a screen reader hears it once
+    for (const one of shadow(element).querySelectorAll(".gauge-title, .gauge-caption")) expect(one.getAttribute("aria-hidden")).toBe("true");
+    // the filled arcs, a line between the two zones by temperature, and the marks
+    for (const one of gauges) {
+      expect(one.querySelector("path.filled")).not.toBeNull();
+      expect(one.querySelectorAll("line.start")).toHaveLength(1);
+      for (const text of one.querySelectorAll("text")) expect(text.classList.contains("big")).toBe(true);
+    }
+    expect(gauges.map((one) => one.querySelectorAll("line.joint").length)).toEqual([0, 1]);
   });
 
-  it("a fill of zero draws no filled arc, but the gauge and its mark stay", async () => {
+  it("nobody asks: no filled arc, but the gauge and its mark stay", async () => {
     const backend = new Backend();
     backend.dashboard = () => answerOf("idle-nothing", { control: "active" });
     const element = await page(backend);
-    const gauge = shadow(element).querySelector("svg.gauge") as Element;
+    const gauges = shadow(element).querySelectorAll("svg.gauge");
+    expect(gauges).toHaveLength(1);
+    const gauge = gauges[0] as Element;
     expect(gauge.querySelector("path.filled")).toBeNull();
     expect(gauge.querySelector("path.track")).not.toBeNull();
     expect(gauge.querySelector("line.start")).not.toBeNull();
-    expect(words(gauge.querySelector(".big"))).toBe("0%");
+    expect(words(gauge.querySelector(".big"))).toBe("nobody asks");
   });
 
-  it("once the boiler has run: no mark, and under the gauge what is left for the zone that holds the call", async () => {
+  it("the text in the middle is smaller the longer it is, so that it stays inside the arc", async () => {
+    const size = async (asked: number): Promise<string> => {
+      const backend = new Backend();
+      backend.dashboard = () => answerOf("heat-together", { zones: watts(asked), house: { ...HOUSE, asked_w: asked } });
+      return shadow(await page(backend)).querySelector("svg.gauge text")?.getAttribute("class") ?? "";
+    };
+    expect([await size(90), await size(900), await size(1820), await size(123456789)]).toEqual(["big", "big", "big words", "big longest"]);
+  });
+
+  it("once the boiler has run: no mark, and under the gauges what is left for the zone that holds the call", async () => {
     const backend = new Backend();
-    backend.dashboard = () => answerOf("heat-together", { reason: "lasting", house: { fill: 40, ran: true } });
+    backend.dashboard = () => answerOf("heat-together", { reason: "lasting", house: { shortage_fill: 0.4, asked_w: 240, threshold_w: 800, ran: true } });
     const element = await page(backend);
-    const gauge = shadow(element).querySelector("svg.gauge") as Element;
-    expect(gauge.querySelector("line.start")).toBeNull();
-    expect(words(gauge.querySelector(".small"))).toBe("the call goes on, zones: 1");
+    expect(shadow(element).querySelector("line.start")).toBeNull();
+    expect([...shadow(element).querySelectorAll(".gauge-caption")].map(words)).toEqual(["the call goes on", "the call goes on"]);
+    expect([...shadow(element).querySelectorAll("svg.gauge .big")].map(words)).toEqual(["240 W", "heating"]);
     expect(words(shadow(element))).toContain("Living room: until it is 1.3 °C warmer");
   });
 
@@ -503,27 +685,30 @@ describe("the page, with the plugin running", () => {
   it.each([
     ["a zone that cannot be read (no zone data)", "idle-no-zone-data"],
     ["blind (Versatile Thermostat cannot be read)", "defer-not-readable"],
-    ["a deferred answer that still has a fill", "defer-active-full-zone"],
-  ] as const)("%s: the gauge says it is not known, a dash, no arc filled", async (_label, fixture) => {
+    ["a deferred answer that still has a sum", "defer-active-full-zone"],
+  ] as const)("%s: the gauge says in words that it is not known, no arc filled", async (_label, fixture) => {
     const backend = new Backend();
-    backend.dashboard = () => answerOf(fixture);
+    // the zones that cannot be read keep the way chosen for them
+    const answer = answerOf(fixture);
+    for (const zone of answer["zones"] as Row[]) zone["way"] = "temperature";
+    backend.dashboard = () => answer;
     const element = await page(backend);
     const gauge = shadow(element).querySelector("svg.gauge") as Element;
-    expect(words(gauge.querySelector(".big"))).toBe("—");
+    expect(words(gauge.querySelector(".big"))).toBe("not known");
     expect(gauge.querySelector("path.filled")).toBeNull();
-    expect(gauge.getAttribute("aria-label")).toBe("How near the boiler is to starting is not known now.");
+    expect(gauge.getAttribute("aria-label")).toBe("By temperature: not known");
     // the rest of the page still says what it says
     expect(headings(element)).toHaveLength(4);
   });
 
-  it("control not active: the gauge does not say where the boiler starts, the fill stays", async () => {
+  it("control not active: the gauges do not say where the boiler starts, what is asked for stays", async () => {
     const backend = new Backend();
     backend.dashboard = () => answerOf("heat-together", { control: "taken" });
     const element = await page(backend);
-    const gauge = shadow(element).querySelector("svg.gauge") as Element;
-    expect(words(gauge.querySelector(".big"))).toBe("150%");
-    expect(gauge.querySelector("line.start")).toBeNull();
-    expect(words(gauge.parentElement?.querySelector("p.why") ?? null)).toBe("This answer is not used: another plugin decides");
+    expect([...shadow(element).querySelectorAll("svg.gauge .big")].map(words)).toEqual(["240 W", "enough"]);
+    expect(shadow(element).querySelector("line.start")).toBeNull();
+    expect(shadow(element).querySelector(".gauge-caption")).toBeNull();
+    expect(words(shadow(element).querySelector(".gauges + p.why"))).toBe("This answer is not used: another plugin decides");
   });
 
   it("draws the record in the chart, with the language and the narrowness it was given", async () => {
@@ -545,13 +730,44 @@ describe("the page, with the plugin running", () => {
     expect(shadow(element).querySelectorAll(".zones li")).toHaveLength(5);
   });
 
-  it("the zones, by name, each with its reason and its temperature", async () => {
+  it("the zones, by name, each with what it asks for beside it and its temperature under it", async () => {
     const element = await page(new Backend());
     const rows = [...shadow(element).querySelectorAll(".zones li")];
     expect(rows.map((one) => words(one.querySelector(".name")))).toEqual(["Bedroom", "Hallway", "Kitchen", "Living room", "Study"]);
-    expect(words(rows[3]?.querySelector(".temperature") ?? null)).toBe("19.8 °C, set to 21 °C, 1.2 °C missing");
-    expect(words(rows[3]?.querySelector(".reason") ?? null)).toContain("Calls the boiler until it has had enough");
-    expect(words(rows[4]?.querySelector(".temperature") ?? null)).toBe("not known");
+    expect(rows.map((one) => words(one.querySelector(".asks")))).toEqual(["240 W of 1000 W", "0.4 °C missing", "valve closed", "1.2 °C missing", "cannot be read"]);
+    // those that count are told apart by more than their words
+    expect(rows.map((one) => one.querySelector(".asks")?.classList.contains("counts"))).toEqual([true, true, false, true, false]);
+    expect(words(rows[3]?.querySelector(".temperature") ?? null)).toBe("19.8 °C, set to 21 °C");
+    expect([...(rows[3]?.querySelectorAll(".under > span") ?? [])].map(words)).toEqual(["calls the boiler", "alone from 1 °C"]);
+    expect(words(rows[4]?.querySelector(".temperature") ?? null)).toBe("temperature not known");
+  });
+
+  it("under the gauges the zones that count, each with what it asks for", async () => {
+    const element = await page(new Backend());
+    expect(words(shadow(element).querySelector(".counted"))).toBe("Zones that count: 3 of 5: Bedroom (240 W), Living room (1.2 °C missing), Hallway (0.4 °C missing)");
+    // what is not known names nobody
+    const backend = new Backend();
+    backend.dashboard = () => answerOf("defer-active-full-zone");
+    expect(shadow(await page(backend)).querySelector(".counted")).toBeNull();
+  });
+
+  it("a home with one way of calling shows nothing of the other, chart included", async () => {
+    const said = async (zones: Row[], house: Row, record: unknown, language: string): Promise<string> => {
+      const backend = new Backend(language);
+      backend.dashboard = () => answerOf("heat-together", { zones, house: { ...HOUSE, ...house }, issues: [] });
+      backend.history = () => record;
+      const element = await page(backend, { language });
+      const labels = everything(element, "[aria-label]").map((one) => one.getAttribute("aria-label") ?? "");
+      return [shadow(element).textContent ?? "", chartRoot(element).textContent ?? "", ...labels].join(" ");
+    };
+    for (const language of ["en", "pl"]) {
+      const warm = await said(shares(1.2, 0.4), { shortage_fill: 1.6 }, temperatureRecord(), language);
+      expect(warm).toMatch(/By temperature|Według temperatury/);
+      expect(warm).not.toMatch(/\d\u00a0W\b|[Bb]y power|[Ww]edług mocy|threshold|próg/);
+      const power = await said(watts(1200, 400), { asked_w: 1600 }, filledRecord(), language);
+      expect(power).toMatch(/By power|Według mocy/);
+      expect(power).not.toMatch(/[Bb]y temperature|[Ww]edług temperatury|missing|brakuje|at the mark|od kreski/);
+    }
   });
 
   it("°F: Home Assistant's own unit is the page's", async () => {
@@ -559,7 +775,7 @@ describe("the page, with the plugin running", () => {
     backend.dashboard = () => answerOf("heat-fahrenheit");
     const element = await page(backend);
     const lacks = [...shadow(element).querySelectorAll(".zones .temperature")].map(words);
-    expect(lacks).toEqual(["68.9 °F, set to 69.8 °F, 0.9 °F missing", "68 °F, set to 69.8 °F, 1.8 °F missing"]);
+    expect(lacks).toEqual(["68.9 °F, set to 69.8 °F", "68 °F, set to 69.8 °F"]);
     expect(words(shadow(element))).not.toContain("°C");
   });
 
@@ -631,7 +847,7 @@ describe("a zone's name is only ever text, on the page", () => {
     const answer = answerOf("heat-together");
     (answer["zones"] as Record<string, unknown>[])[0]!["title"] = title;
     backend.dashboard = () => answer;
-    backend.history = () => recordOf({ zones: [{ id: "entry-living", title }], points: [row(AT.first, 100, true, 100, null, "plugin", [[0, "full"]])] });
+    backend.history = () => recordOf({ zones: [{ id: "entry-living", title }], points: [row(AT.first, 100, true, 1000, "plugin", [[0, "full"]])] });
     const element = await page(backend);
     expect(everything(element, "img, script")).toHaveLength(0);
     expect([...shadow(element).querySelectorAll(".zones .name")].map(words)).toContain(title);
@@ -749,7 +965,7 @@ describe("the page, when it is not whole", () => {
   it("a record that is not whole is never drawn: out of order, a zone that is not there, a figure of a wrong type", async () => {
     for (const bad of [
       recordOf({ points: [row(AT.second, 100, true), row(AT.first, 100, true)] }),
-      recordOf({ points: [row(AT.first, 100, true, 100, null, "plugin", [[9, "full"]])] }),
+      recordOf({ points: [row(AT.first, 100, true, 1000, "plugin", [[9, "full"]])] }),
       recordOf({ from: "x" }),
       null,
       "text",
