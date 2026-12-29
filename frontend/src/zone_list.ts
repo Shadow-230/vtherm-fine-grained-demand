@@ -1,19 +1,24 @@
-// The list of the zones, drawn by the tab's Overview and by the zones' card alike: each zone with the
-// reason it gives and how far below its setpoint it is, in the answer's unit. `zoneRowsOf` is the
+// The list of the zones, drawn by the tab's Overview and by the zones' card alike: each zone with its points,
+// the reason it gives and how far below its setpoint it is, in the answer's unit. `zoneRowsOf` is the
 // wording as a pure function; `zoneList` only draws it. Every name is drawn as text, never as HTML and
 // never inside a translated sentence. Nothing here reads Home Assistant or the dashboard's SDK.
 import { css, html, nothing, type TemplateResult } from "lit";
 import type { Shown } from "./answer";
-import { localeOf, type Translate } from "./shared";
+import { localeOf, pointsText, type Translate } from "./shared";
 import { temperatureText, zoneCard } from "./wording";
 
 export interface ZoneListRow {
   id: string;
   /** Versatile Thermostat's name for the zone, as it is. */
   title: string;
+  /** What it gives, in points, short: "60 pts"; `null` where the zone has no say now (off, not read). */
+  points: string | null;
+  /** It gives some points now. */
+  some: boolean;
   /** What the zone does, in words: asks, does not count, does not ask, not known. */
   reason: string;
-  /** The rule and what else is said of it; `null` for none. */
+  /** What stands behind the points: its shortage, or its request and power; and what else is said of it;
+   * `null` for none. */
   detail: string | null;
   /** The zone's temperature, its setpoint and how much is missing, in the answer's unit. */
   temperature: string;
@@ -34,6 +39,8 @@ export function zoneRowsOf(shown: Shown, t: Translate, language: string, hideOff
       return {
         id: zone.id,
         title: zone.title,
+        points: zone.state === "asks" || zone.state === "none" ? pointsText(zone.points, t, language, true) : null,
+        some: (zone.points ?? 0) > 0,
         reason: card.head.text,
         detail: card.why.length === 0 ? null : card.why.join(" · "),
         temperature: temperatureText(zone, view, t, language),
@@ -58,7 +65,10 @@ export function zoneList(shown: Shown, rows: readonly ZoneListRow[], t: Translat
   return html`<ul class="zones">
     ${rows.map(
       (row) => html`<li>
-        <span class="name">${row.title}</span>
+        <div class="who">
+          <span class="name">${row.title}</span>
+          ${row.points === null ? nothing : html`<span class=${row.some ? "points" : "points zero"}>${row.points}</span>`}
+        </div>
         <dl>
           <dt>${t("dashboard.overview.zone.asks")}</dt>
           <dd class="reason">${row.reason}${row.detail === null ? nothing : html`<span class="detail">${row.detail}</span>`}</dd>
@@ -87,9 +97,23 @@ export const ZONE_LIST_STYLES = css`
   .zones li + li {
     border-top: 1px solid var(--divider-color, #cccccc);
   }
-  .zones .name {
+  .zones .who {
+    display: flex;
+    flex-direction: column;
+    gap: 0 12px;
+    min-width: 0;
     font-weight: 600;
+  }
+  .zones .name {
+    min-width: 0;
     overflow-wrap: anywhere;
+  }
+  .zones .points {
+    white-space: nowrap;
+  }
+  .zones .points.zero {
+    color: var(--secondary-text-color);
+    font-weight: 400;
   }
   .zones dl {
     display: grid;
@@ -112,9 +136,25 @@ export const ZONE_LIST_STYLES = css`
     color: var(--secondary-text-color);
     font-size: 13px;
   }
+  /* Under each other: the name and its points share a line. */
   @container (max-width: 640px) {
     .zones li {
       grid-template-columns: minmax(0, 1fr);
+    }
+    .zones .who {
+      flex-flow: row wrap;
+      justify-content: space-between;
+    }
+  }
+  /* A phone or a narrow card: the values get the whole width. */
+  @container (max-width: 400px) {
+    .zones dl {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0;
+    }
+    .zones dt {
+      margin-top: 4px;
+      font-size: 13px;
     }
   }
 `;

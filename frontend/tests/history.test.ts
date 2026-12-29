@@ -526,7 +526,7 @@ describe("modelOf, Versatile Thermostat decided", () => {
 
   it("the votes keep who decided, so the chart can hatch it", () => {
     expect(model.votes.map((one) => one.decidedBy)).toEqual(["unknown", "plugin", "vt", "plugin"]);
-    // the fill and the limit are still shown for it (the plugin's own figures)
+    // the points and the limit are still shown for it (the plugin's own figures)
     expect(model.votes.find((one) => one.from === 4000)).toMatchObject({ votes: 2, callOn: 100, gap: false });
   });
 
@@ -781,8 +781,20 @@ describe("reducedZone and reducedCall: a bar of more stretches than pixels", () 
 // -------------------------------------------------------------------------------------------- scales
 
 describe("votesScale", () => {
-  it("is always 0 to 200 %, with lines at 0, 100 and 200: whatever the record holds", () => {
-    expect(votesScale()).toEqual({ max: 200, ticks: [0, 100, 200] });
+  const spans = (...votes: (number | null)[]) => votes.map((one, at) => ({ from: at, to: at + 1, votes: one, callOn: 100, decidedBy: "plugin" as const, gap: false }));
+
+  it("is always 0 to 150 points, with the start at 100 on it: whatever the record holds", () => {
+    for (const votes of [spans(), spans(0), spans(null), spans(75, 100), spans(150)]) {
+      expect(votesScale(votes)).toEqual({ max: 150, ticks: [0, 50, 100, 150], over: false });
+    }
+  });
+
+  it("says that some stretch had more than its top, and does not stretch for it", () => {
+    for (const votes of [spans(150.5), spans(20, 1200, 30)]) {
+      expect(votesScale(votes)).toEqual({ max: 150, ticks: [0, 50, 100, 150], over: true });
+    }
+    // a gap has no points of its own
+    expect(votesScale(spans(1200).map((one) => ({ ...one, gap: true }))).over).toBe(false);
   });
 });
 
@@ -939,8 +951,8 @@ describe("a day of 23 and of 25 hours in the readout of the model", () => {
     expect(readoutAt(model, Date.UTC(2026, 9, 25, 0, 30) / 1000, en, "en").time).toMatch(/^02:30\s?AM$/);
     expect(readoutAt(model, Date.UTC(2026, 9, 25, 1, 30) / 1000, en, "en").time).toMatch(/^02:30\s?AM$/);
     // the stretches are told apart by their words (the votes of each)
-    expect(readoutAt(model, Date.UTC(2026, 9, 25, 0, 30) / 1000, en, "en").lines[0]?.text).toContain("2%; the boiler");
-    expect(readoutAt(model, Date.UTC(2026, 9, 25, 1, 30) / 1000, en, "en").lines[0]?.text).toContain("3%; the boiler");
+    expect(readoutAt(model, Date.UTC(2026, 9, 25, 0, 30) / 1000, en, "en").lines[0]?.text).toContain("2\u00a0points; the boiler");
+    expect(readoutAt(model, Date.UTC(2026, 9, 25, 1, 30) / 1000, en, "en").lines[0]?.text).toContain("3\u00a0points; the boiler");
   });
 });
 
@@ -1100,46 +1112,46 @@ describe("readoutAt and readoutText", () => {
   const model: HistoryModel = modelOf(viewFor(filledRecord()));
   const at = (offset: number, say = en, language = "en") => readoutAt(model, FROM + offset, say, language);
 
-  it("in a gap: no data for the fill, the zones and the call, and no figure of any of them", () => {
+  it("in a gap: no data for the points, the zones and the call, and no figure of any of them", () => {
     const readout = at(16_000);
     const text = readoutText(readout);
     expect(readout.lines[0]?.text).toMatch(/^no data \(/);
     expect(readout.lines.filter((line) => ["Living room", "Bedroom"].includes(line.label ?? "")).map((line) => line.text.split(" (")[0])).toEqual(["no data", "no data"]);
     expect(text).toContain("Boiler call: no data");
-    expect(text).toContain("How near a start: no data");
-    expect(text).not.toMatch(/How near a start: 0|Power/);
+    expect(text).toContain("Points together: no data");
+    expect(text).not.toMatch(/Points together: 0|Power/);
   });
 
   it("before the first point: no data, as in a gap", () => {
     expect(at(100).lines[0]?.text).toMatch(/^no data/);
-    expect(readoutText(at(100))).toContain("How near a start: no data");
+    expect(readoutText(at(100))).toContain("Points together: no data");
   });
 
-  it("with data: the fill with the limit of that time, each zone and the call, each with its stretch", () => {
+  it("with data: the points with the limit of that time, each zone and the call, each with its stretch", () => {
     const readout = at(5000);
-    expect(readout.lines[0]?.text).toMatch(/^150%; the boiler starts from 100% \(.+–.+\)$/);
-    expect(readout.lines.map((line) => line.label)).toEqual(["How near a start", "Living room", "Bedroom", "Boiler call"]);
+    expect(readout.lines[0]?.text).toMatch(/^150\u00a0points; the boiler starts from 100 \(.+–.+\)$/);
+    expect(readout.lines.map((line) => line.label)).toEqual(["Points together", "Living room", "Bedroom", "Boiler call"]);
     expect(readout.lines[1]?.text).toMatch(/^needs heat and counts \(/);
     expect(readout.lines[2]?.text).toMatch(/^needs heat, does not count \(/);
     expect(readout.lines[3]?.text).toMatch(/^the plugin calls the boiler \(/);
   });
 
-  it("in Polish: the Polish sentences, and a whole per cent rounded down", () => {
+  it("in Polish: the Polish sentences, and whole points rounded down, as many as there are", () => {
     const readout = at(5000, pl, "pl");
-    expect(readout.lines[0]?.label).toBe("Jak blisko do startu");
-    expect(readout.lines[0]?.text).toMatch(/^150%; kocioł rusza od 100% \(/);
+    expect(readout.lines[0]?.label).toBe("Punkty razem");
+    expect(readout.lines[0]?.text).toMatch(/^150\u00a0punktów; kocioł rusza od 100 \(/);
     expect(readout.lines[3]?.text).toMatch(/^wtyczka wzywa kocioł \(/);
-    expect(readoutText(at(16_000, pl, "pl"))).toContain("Jak blisko do startu: brak danych");
+    expect(readoutText(at(16_000, pl, "pl"))).toContain("Punkty razem: brak danych");
     const under = modelOf(viewFor(recordOf({ points: [row(FROM + 100, 99.9, false)] })));
-    expect(readoutAt(under, FROM + 500, pl, "pl").lines[0]?.text).toMatch(/^99%;/);
+    expect(readoutAt(under, FROM + 500, pl, "pl").lines[0]?.text).toMatch(/^99\u00a0punktów;/);
     const over = modelOf(viewFor(recordOf({ points: [row(FROM + 100, 5000, true)] })));
-    expect(readoutAt(over, FROM + 500, en, "en").lines[0]?.text).toMatch(/^over 999%;/);
+    expect(readoutAt(over, FROM + 500, en, "en").lines[0]?.text).toMatch(/^5000\u00a0points;/);
   });
 
   it("a limit that was not known is a dash, not 0", () => {
     const view = historyOf(recordOf({ points: [row(FROM + 100, 100, true, null, null, "plugin", [[0, "full"], [1, "none"]])] }));
     const text = readoutAt(modelOf(view), FROM + 500, en, "en").lines[0]?.text ?? "";
-    expect(text).toMatch(/^100%; the boiler starts from — \(/);
+    expect(text).toMatch(/^100\u00a0points; the boiler starts from — \(/);
   });
 
   it("where Versatile Thermostat decided it says so, once, and the call is not the plugin's", () => {
@@ -1153,7 +1165,7 @@ describe("readoutAt and readoutText", () => {
     expect(readoutText(at(5000))).not.toContain(vt);
   });
 
-  it("a fill the plugin did not know is no data, with no figure of it", () => {
+  it("points the plugin did not know are no data, with no figure of it", () => {
     const readout = at(20_000);
     expect(readout.lines[0]?.text).toMatch(/^no data/);
     expect(readoutText(readout)).toContain("no data (");

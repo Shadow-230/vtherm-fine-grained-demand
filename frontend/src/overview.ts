@@ -1,5 +1,5 @@
 // The tab's first page, "Overview": the repairs on top, "Now" (the house widget's own
-// wording), the gauge of the fill with what the call goes by under it, the chart of the last hours,
+// wording), the gauge of the points with what the call goes by under it, the chart of the last hours,
 // and the list of the zones: whether each needs heat and why, its temperature, its setpoint and what is missing, in
 // Home Assistant's unit. It only shows; it changes nothing.
 //
@@ -10,14 +10,14 @@
 //
 // `gaugeOf` (`gauge.ts`) and `zoneRowsOf` (`zone_list.ts`, which the zones' card draws too) are the wording as pure functions; the element only draws them. Every
 // name is drawn as text, never as HTML and never inside a translated sentence. Colours come from
-// the theme's variables only; the gauge's fill, track and limit differ by shape as well.
+// the theme's variables only; the gauge's filled part, track and start differ by shape as well.
 import type { Hass } from "@vtherm/dashboard-sdk";
 import { LitElement, css, html, nothing, type TemplateResult } from "lit";
 import { vtBoiler } from "./boiler";
 import { defineChart } from "./chart";
 import { GAUGE_STYLES, gaugeDrawing, gaugeOf } from "./gauge";
 import { HistoryPoll } from "./history";
-import { REPAIRS_PATH, STYLES as WIDGET_STYLES, line } from "./lines";
+import { REPAIRS_PATH, STYLES as WIDGET_STYLES, line, zonesCounted } from "./lines";
 import { Poll } from "./poll";
 import { languageOf, translate, type Translate } from "./shared";
 import { ZONE_LIST_STYLES, zoneList, zoneRowsOf } from "./zone_list";
@@ -72,6 +72,10 @@ const STYLES = [
     }
     .page.narrow .zones li {
       grid-template-columns: minmax(0, 1fr);
+    }
+    .page.narrow .zones .who {
+      flex-flow: row wrap;
+      justify-content: space-between;
     }
     .grey {
       color: var(--secondary-text-color);
@@ -154,7 +158,10 @@ export class OverviewPage extends LitElement {
           <section class="card">
             <h3>${t("dashboard.overview.votes")}</h3>
             ${gauge === null ? html`<p class="grey">${t("dashboard.overview.gauge.none")}</p>` : gaugeDrawing(gauge)}
-            ${card.limits.map((text) => html`<p class="grey small">${text}</p>`)}
+            <div class="stack">
+              ${card.zones === null || gauge === null || gauge.value === null ? nothing : zonesCounted(card.zones, t)}
+              ${card.limits.map((text) => html`<p class="grey small">${text}</p>`)}
+            </div>
           </section>
         </div>
         <section class="card">

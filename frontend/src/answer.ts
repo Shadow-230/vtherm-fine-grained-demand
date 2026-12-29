@@ -44,9 +44,13 @@ export interface ZoneRow {
   setpoint: number | null;
   /** In the answer's `unit`, two decimals; negative above the setpoint. */
   shortfall: number | null;
-  /** The zone's part of the measure that starts the boiler, in per cent of it. */
-  part: number | null;
-  /** Where the zone alone starts the boiler, in its way's own unit: the answer's `unit`, or per cent. */
+  /** What the zone gives towards the start of the boiler, in points: `START_POINTS` start it, and one zone
+   * may have more. */
+  points: number | null;
+  /** The zone's power as Versatile Thermostat has it, in watts; `null`: none that can be used. */
+  power_w: number | null;
+  /** Where the zone alone starts the boiler, in its way's own unit: the answer's `unit`, or per cent;
+   * `null`: nowhere, or not known. */
   own_limit: number | null;
   /** The running call goes on for it. */
   holds: boolean;
@@ -63,8 +67,11 @@ export interface IssueRow {
 
 /** What the house asks, as the plugin worked it out; `null` while the last check failed. */
 export interface HouseFigures {
-  /** The open zones together, in per cent of what starts the boiler. */
-  fill: number | null;
+  /** The points of the open zones together. */
+  points: number | null;
+  /** Versatile Thermostat's own power threshold in watts, which is `START_POINTS` for the zones by per cent;
+   * `null`: off, or not known. */
+  threshold_w: number | null;
   /** The boiler has run in the current call. */
   ran: boolean;
 }
@@ -137,7 +144,8 @@ function zoneOf(value: unknown): ZoneRow {
     temperature: figure(value.temperature),
     setpoint: figure(value.setpoint),
     shortfall: figure(value.shortfall),
-    part: figure(value.part),
+    points: figure(value.points),
+    power_w: figure(value.power_w),
     own_limit: figure(value.own_limit),
     holds: value.holds === true,
     to_end: figure(value.to_end),
@@ -160,7 +168,7 @@ function issueOf(value: unknown): IssueRow {
 function houseOf(value: unknown): HouseFigures | null {
   if (value === null) return null;
   if (!isRecord(value)) throw new IncompleteAnswer("house");
-  return { fill: figure(value.fill), ran: value.ran === true };
+  return { points: figure(value.points), threshold_w: figure(value.threshold_w), ran: value.ran === true };
 }
 
 function listOf(answer: Record<string, unknown>, part: string): unknown[] {

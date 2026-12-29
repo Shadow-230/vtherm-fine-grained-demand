@@ -16,7 +16,7 @@
 import type { TranslationParams } from "@vtherm/dashboard-sdk";
 import type { Shown, View, ZoneRow } from "./answer";
 import type { VtBoiler } from "./boiler";
-import { formatted, shareText, type Translate } from "./shared";
+import { START_POINTS, formatted, pointsText, type Translate } from "./shared";
 
 export type { Shown } from "./answer";
 export type { Translate } from "./shared";
@@ -50,6 +50,7 @@ export interface HouseCard {
   vtCallers: string | null;
   /** `null`: the zones were not checked (no answer, or the last check failed). */
   zones: {
+    /** Each with its points, the most first: "Living room (60 pts)". */
     counted: string[];
     total: number;
     closed: string[];
@@ -60,6 +61,8 @@ export interface HouseCard {
     /** Zones for which nobody has chosen the way of calling. */
     noWay: string[];
     noPercent: string[];
+    /** Zones by per cent whose points cannot be worked out: no power threshold, or no power of theirs. */
+    noPower: string[];
     /** Every zone that may not call the boiler alone, counted or not. */
     notAlone: string[];
     unreadable: string[];
@@ -68,8 +71,10 @@ export interface HouseCard {
 
 export interface ZoneCard {
   head: Line;
-  /** The zone's figure, its part, and what else is said of it, one sentence each. */
+  /** The zone's figure and what else is said of it, one sentence each. */
   why: string[];
+  /** What it gives, in points, as a sentence; `null` where it gives none. */
+  part: string | null;
   /** From what it calls the boiler alone, and until when the running call goes on for it. */
   limits: string[];
   /** A grey line, when the plugin does not decide about the boiler now. */
@@ -88,6 +93,7 @@ const ROLE_MARKS: Readonly<Record<string, readonly [string, Tone]>> = {
   opening_unknown: ["warning", "warning"],
   unsure: ["warning", "warning"],
   no_percent: ["warning", "warning"],
+  no_power: ["warning", "warning"],
 };
 
 /** The icon and tone of the head under each reason of a decision, "heat" and "no heat" apart. */
@@ -123,6 +129,11 @@ function number(value: number | null, language: string, most: number, least = 0)
   return value === null ? DASH : formatted(value, language, most, least);
 }
 
+/** A power in whole watts. */
+function watts(value: number, language: string): string {
+  return `${formatted(value, language, 0)}\u00a0W`;
+}
+
 /** A request's per cent, at most one decimal: a limit of 7.5 % never reads 7 %. */
 function percent(value: number | null, language: string): string {
   return value === null ? DASH : `${formatted(value, language, 1)}%`;
@@ -156,19 +167,34 @@ function withoutView(shown: Exclude<Shown, { kind: "view" }>, t: Translate): Lin
 
 // ---------------------------------------------------------------------------- the house widget
 
-/** The house's lists: what counts goes by part and call, the rest by role. */
+/** Whether a zone gives fewer points than its request and power come to, because it may not call the boiler
+ * alone now: it has as many as the others together. Told by the figures, for an open zone in no call; one by
+ * temperature that may not call alone shows it only where nothing is left. */
+function heldBack(zone: ZoneRow, view: View): boolean {
+  if (zone.role !== "adds" || zone.member !== null || zone.points === null) return false;
+  if (!zone.may_call && zone.points === 0) return true;
+  const threshold = view.house?.threshold_w ?? null;
+  if (zone.way !== "percent" || zone.demand === null || zone.power_w === null || threshold === null || threshold <= 0) {
+    return false;
+  }
+  // The figures are rounded: a difference of a point, or of two in a hundred, is none.
+  return (zone.demand * zone.power_w) / threshold > (zone.points + 1) * 1.02;
+}
+
+/** The house's lists: what counts goes by points and call, the rest by role. */
 function listsOf(zones: readonly ZoneRow[]) {
-  const counts = (zone: ZoneRow): boolean => (zone.part ?? 0) > 0 || zone.member !== null;
+  const counts = (zone: ZoneRow): boolean => (zone.points ?? 0) > 0 || zone.member !== null;
   const rest = zones.filter((zone) => !counts(zone));
   const by = (role: string): ZoneRow[] => rest.filter((zone) => zone.role === role);
   return {
-    counted: zones.filter(counts),
+    counted: zones.filter(counts).sort((a, b) => (b.points ?? 0) - (a.points ?? 0)),
     closed: by("closed"),
     openingUnknown: by("opening_unknown"),
     heldOpen: by("held_open"),
     silent: by("unsure"),
     noWay: by("no_way"),
     noPercent: by("no_percent"),
+    noPower: by("no_power"),
     notAlone: zones.filter((zone) => !zone.may_call),
     unreadable: by("unreadable"),
   };
@@ -208,7 +234,7 @@ function onlyNotAlone(zones: readonly ZoneRow[]): boolean {
 }
 
 /** `unreadable`: some zone has no say: it cannot be read, its thermometer is silent, no way of calling
- * is chosen for it, or it is set to per cent and gives none. */
+ * is chosen for it, or it is set to per cent and gives none or its points cannot be worked out. */
 function headOf(view: View, unreadable: boolean, t: Translate): { head: Line; why: string } {
   const reason = view.reason;
   const failed = reason === "evaluation_failed";
@@ -302,7 +328,13 @@ function ownLimits(view: View, counted: readonly ZoneRow[], t: Translate, langua
   if (view.house?.ran === true) return members.map((zone) => endLine(zone, view, t, language));
   if (members.length > 0) return [t("dashboard.house.limits.taken_back")];
   const lines = [t("dashboard.house.limits.sum")];
-  if (counted.some((zone) => !zone.may_call)) lines.push(t("dashboard.house.limits.capped"));
+  const threshold = view.house?.threshold_w ?? null;
+  if (threshold !== null && threshold > 0 && view.zones.some((zone) => zone.way === "percent" && zone.state === "asks")) {
+    lines.push(t("dashboard.house.limits.power", { n: START_POINTS, power: watts(threshold, language) }));
+  }
+  if (counted.some((zone) => !zone.may_call) || view.zones.some((zone) => zone.may_call && heldBack(zone, view))) {
+    lines.push(t("dashboard.house.limits.capped"));
+  }
   return lines;
 }
 
@@ -359,7 +391,8 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
   const failed = view.reason === "evaluation_failed";
   const lists = failed ? null : listsOf(view.zones);
   const unreadable =
-    lists !== null && lists.unreadable.length + lists.silent.length + lists.noWay.length + lists.noPercent.length > 0;
+    lists !== null &&
+    [lists.unreadable, lists.silent, lists.noWay, lists.noPercent, lists.noPower].some((list) => list.length > 0);
   const { head, why } = headOf(view, unreadable, t);
   const used = view.control === "active" || view.control === "waiting";
   // The plugin's lines only while Versatile Thermostat follows its answer (`active`); where the
@@ -380,7 +413,9 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
       lists === null
         ? null
         : {
-            counted: lists.counted.map((zone) => zone.title),
+            counted: lists.counted.map((zone) =>
+              zone.points === null ? zone.title : `${zone.title} (${pointsText(zone.points, t, language, true)})`,
+            ),
             total: view.zones.length,
             closed: lists.closed.map((zone) => zone.title),
             openingUnknown: lists.openingUnknown.map((zone) => zone.title),
@@ -388,6 +423,7 @@ export function houseCard(shown: Shown, vt: VtBoiler, t: Translate, language: st
             silent: lists.silent.map((zone) => zone.title),
             noWay: lists.noWay.map((zone) => zone.title),
             noPercent: lists.noPercent.map((zone) => zone.title),
+            noPower: lists.noPower.map((zone) => zone.title),
             notAlone: lists.notAlone.map((zone) => zone.title),
             unreadable: lists.unreadable.map((zone) => zone.title),
           },
@@ -408,7 +444,12 @@ function figureLines(zone: ZoneRow, view: View, t: Translate, language: string):
     else lines.push(t("dashboard.zone.at"));
   }
   if ((zone.way === "percent" || unchosen) && zone.demand !== null) {
-    lines.push(t("dashboard.zone.request", { demand: percent(zone.demand, language) }));
+    const demand = percent(zone.demand, language);
+    lines.push(
+      zone.power_w === null
+        ? t("dashboard.zone.request", { demand })
+        : t("dashboard.zone.request_power", { demand, power: watts(zone.power_w, language) }),
+    );
   }
   return lines;
 }
@@ -423,6 +464,9 @@ function callLines(zone: ZoneRow, view: View, t: Translate, language: string): s
   if (!zone.may_call) lines.push(t("dashboard.zone.not_alone"));
   else if (zone.way !== null && zone.own_limit !== null) {
     lines.push(t(`dashboard.zone.alone_${suffix}`, { limit: inOwnWay(zone.own_limit) }));
+  } else if (zone.way === "percent" && zone.power_w !== null && (view.house?.threshold_w ?? null) !== null) {
+    // Both powers are known and there is no limit: its whole power is under the threshold.
+    lines.push(t("dashboard.zone.alone_never"));
   }
   if (ran && zone.holds) {
     if (!zone.may_call) lines.push(t("dashboard.zone.until_others"));
@@ -434,11 +478,11 @@ function callLines(zone: ZoneRow, view: View, t: Translate, language: string): s
 }
 
 export function zoneCard(shown: Shown, thermostatId: string, t: Translate, language: string): ZoneCard {
-  if (shown.kind !== "view") return { head: withoutView(shown, t), why: [], limits: [], note: null };
+  if (shown.kind !== "view") return { head: withoutView(shown, t), why: [], part: null, limits: [], note: null };
   const view = shown.view;
   // The plugin decides about the boiler only while it answers and Versatile Thermostat follows.
   const note = view.control === "active" && view.answer !== "defer" ? null : t("dashboard.zone.note");
-  const bare = (head: Line): ZoneCard => ({ head, why: [], limits: [], note });
+  const bare = (head: Line): ZoneCard => ({ head, why: [], part: null, limits: [], note });
   if (view.reason === "evaluation_failed") return bare(say("unknown", "unknown", t("dashboard.zone.failed")));
   const zone = view.zones.find((one) => one.id === thermostatId);
   if (zone === undefined) {
@@ -449,26 +493,30 @@ export function zoneCard(shown: Shown, thermostatId: string, t: Translate, langu
   const problem = zone.problem === null ? [] : [problemText(t, zone.problem)];
   // By role: a zone that is silent or gives no per cent has no state and has its own sentence.
   if (zone.role === null || zone.role === "unreadable") {
-    return { head: say("unknown", "unknown", t("dashboard.zone.unknown")), why: problem, limits: [], note };
+    return { ...bare(say("unknown", "unknown", t("dashboard.zone.unknown"))), why: problem };
   }
   if (zone.state === "skipped") {
     const known = zone.blocked === "window_open" || zone.blocked === "cooling";
     const key = zone.blocked === "zone_off" ? "off" : known ? zone.blocked : "skipped";
-    return { head: say("pause", "idle", t(`dashboard.zone.${key}`)), why: problem, limits: [], note };
+    return { ...bare(say("pause", "idle", t(`dashboard.zone.${key}`))), why: problem };
   }
   // A role this page does not know: how the zone counts is not known, so it is never said to ask.
   const mark = Object.hasOwn(ROLE_MARKS, zone.role) ? ROLE_MARKS[zone.role] : undefined;
   const said = lookup(t, `${ROLE_KEY}${zone.role}`);
   if (mark === undefined || said === null) {
-    return { head: say("unknown", "unknown", t("dashboard.zone.role_unknown")), why: problem, limits: [], note };
+    return { ...bare(say("unknown", "unknown", t("dashboard.zone.role_unknown"))), why: problem };
   }
   // A zone that adds nothing now and is in no call is not shown as heating anything.
-  const idle = zone.role === "adds" && zone.part === 0 && zone.member === null;
+  const idle = zone.role === "adds" && zone.points === 0 && zone.member === null;
   const [icon, tone] = idle ? (["pause", "idle"] as const) : mark;
   const why = figureLines(zone, view, t, language);
-  if (zone.role !== "no_way" && zone.part !== null && zone.part > 0) {
-    why.push(t("dashboard.zone.part", { part: shareText(zone.part, language) }));
+  if (heldBack(zone, view)) {
+    // One that may call alone is held back only under the request written in for it.
+    const under = zone.may_call && zone.own_limit !== null;
+    why.push(under ? t("dashboard.zone.held_under", { limit: percent(zone.own_limit, language) }) : t("dashboard.zone.held"));
   }
   why.push(...problem);
-  return { head: say(icon, tone, said), why, limits: callLines(zone, view, t, language), note };
+  const gives = zone.role !== "no_way" && zone.points !== null && zone.points > 0;
+  const part = gives ? t("dashboard.zone.part", { points: pointsText(zone.points, t, language), n: START_POINTS }) : null;
+  return { head: say(icon, tone, said), why, part, limits: callLines(zone, view, t, language), note };
 }

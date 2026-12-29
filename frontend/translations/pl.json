@@ -5,6 +5,18 @@
     "unreadable": "Nie da się teraz odczytać; próbuję dalej",
     "problem_unknown": "Problem, którego ta strona nie zna",
     "repair_unknown": "Zgłoszono problem; zajrzyj do Napraw",
+    "points": {
+      "one": "punkt",
+      "few": "punkty",
+      "many": "punktów",
+      "other": "punktu"
+    },
+    "points_short": {
+      "one": "pkt",
+      "few": "pkt",
+      "many": "pkt",
+      "other": "pkt"
+    },
     "house": {
       "title": "Zone Boiler Demand: o co proszą strefy",
       "head": {
@@ -61,12 +73,14 @@
         "silent": "Ich termometr milczy: nie liczą się",
         "no_way": "Nie wybrano mechanizmu",
         "no_percent": "Ustawione na procenty, ale termostat ich nie podaje: nie wołają",
+        "no_power": "Nie mają punktów: w Versatile Thermostat brakuje progu mocy lub ich mocy",
         "not_alone": "Nie mogą same wołać kotła"
       },
       "more": "Więcej na stronie „Podgląd”",
       "limits": {
-        "sum": "Udziały otwartych stref się dodają. Kocioł rusza przy 100%.",
-        "capped": "Strefa, która nie może wołać sama, liczy się najwyżej tyle, ile pozostałe.",
+        "sum": "Punkty otwartych stref się dodają.",
+        "power": "Dla stref według procentów {n} punktów to {power}: próg mocy z Versatile Thermostat.",
+        "capped": "Strefa, która nie może teraz wołać sama, ma najwyżej tyle punktów, ile pozostałe razem.",
         "taken_back": "Kocioł jeszcze nie ruszył: gdy potrzeba minie, wezwanie od razu się cofnie."
       },
       "end": {
@@ -93,9 +107,13 @@
       "above": "Według temperatury: {over} powyżej nastawy",
       "at": "Według temperatury: ma tyle, ile ustawiono",
       "request": "Według procentów: prosi o {demand}",
-      "part": "Daje {part} ze 100%, przy których rusza kocioł",
+      "request_power": "Według procentów: prosi o {demand} z {power}",
+      "part": "Daje {points}; kocioł rusza od {n}",
+      "held": "Ma najwyżej tyle punktów, ile inne strefy razem",
+      "held_under": "Poniżej {limit} ma najwyżej tyle punktów, ile inne strefy razem",
       "alone_k": "Sama uruchamia kocioł, gdy brakuje jej {limit}",
       "alone_pct": "Sama uruchamia kocioł od prośby {limit}",
+      "alone_never": "Sama nie osiągnie progu mocy z Versatile Thermostat, tylko pomaga innym",
       "not_alone": "Nie może sama wołać kotła (tak ustawiono we wtyczce)",
       "until_k": "Wezwanie trwa, aż ogrzeje się jeszcze o {left}",
       "until_pct": "Wezwanie trwa, aż jej prośba spadnie jeszcze o {left}",
@@ -156,13 +174,11 @@
       "repairs": "Problemy zgłoszone przez wtyczkę",
       "no_zones": "Brak stref do pokazania",
       "gauge": {
-        "start": "kocioł rusza od 100%",
-        "aria": "Teraz {value} tego, co uruchamia kocioł. Rusza on od 100%.",
-        "aria_unknown": "Nie wiadomo teraz, jak blisko do startu kotła.",
-        "aria_unused": "Teraz {value} tego, co uruchamia kocioł. {why}",
+        "start": "kocioł rusza od {n}",
+        "aria": "Teraz {value}: {why}",
+        "aria_unknown": "Nie wiadomo teraz, ile punktów mają strefy.",
         "none": "Teraz nie ma czego pokazać.",
-        "ran": "wezwanie trwa, stref: {n}",
-        "over": "ponad {n}"
+        "ran": "wezwanie trwa, stref: {n}"
       },
       "zone": {
         "asks": "Potrzebuje ciepła?",
@@ -183,15 +199,15 @@
       "range": "Ile godzin pokazać",
       "since": "Początek zapisu: {time}.",
       "slider": "Wykres ostatnich godzin",
-      "votes_title": "Jak blisko do startu kotła",
-      "votes_aria": "Jak blisko było do startu kotła w ostatnich godzinach. Kocioł rusza od 100%. Wiersze niżej mówią, co robiła każda strefa i wezwanie kotła.",
-      "votes_aria_compact": "Jak blisko było do startu kotła w ostatnich godzinach. Kocioł rusza od 100%.",
+      "votes_title": "Punkty otwartych stref razem",
+      "votes_aria": "Punkty otwartych stref razem w ostatnich godzinach. Kocioł rusza od {n}. Wiersze niżej mówią, co robiła każda strefa i wezwanie kotła.",
+      "votes_aria_compact": "Punkty otwartych stref razem w ostatnich godzinach. Kocioł rusza od {n}.",
       "limit_label": "kocioł rusza od {n}",
       "zones_title": "Strefy",
       "call_row": "Wezwanie kotła (wezwanie wtyczki, nie płomień)",
       "legend": {
         "title": "Legenda",
-        "votes": "Jak blisko do startu",
+        "votes": "Punkty razem",
         "limit_on": "Odtąd rusza kocioł",
         "full": "Potrzebuje ciepła i się liczy",
         "uncounted": "Potrzebuje ciepła, ale się nie liczy",
@@ -221,7 +237,7 @@
       "readout": {
         "title": "Wybrana chwila: {time}",
         "note": "W nawiasie: od kiedy do kiedy tak było.",
-        "votes_label": "Jak blisko do startu",
+        "votes_label": "Punkty razem",
         "votes": "{votes}; kocioł rusza od {on} ({range})",
         "zone": "{state} ({range})",
         "call_label": "Wezwanie kotła",

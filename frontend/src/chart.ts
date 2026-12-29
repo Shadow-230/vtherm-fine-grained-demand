@@ -1,6 +1,6 @@
-// The chart of the tab, over the last hour, six hours or day: the fill with the start
-// limit as it was then, under it one bar for each zone and one for the boiler's call. Drawn by hand as SVG; what is drawn comes from `history.ts` (the model, pure), so
-// this file only sets the model on a scale.
+// The chart of the tab, over the last hour, six hours or day: the points of the open zones together with the
+// start limit as it was then, under it one bar for each zone and one for the boiler's call. Drawn by hand as
+// SVG; what is drawn comes from `history.ts` (the model, pure), so this file only sets the model on a scale.
 //
 // Rules of the drawing:
 // - Colours come from Home Assistant's theme variables only, so light and dark both read; no
@@ -9,10 +9,12 @@
 //   "no data" an even pale ground with its words, "Versatile Thermostat decided" horizontal lines), and the legend
 //   says each in words.
 // - The time axis begins where the record does, when that is later than the chosen hours.
+// - The scale is always the same (`votesScale`); where more points than its top are drawn at the top, the
+//   top's figure has a plus ("150+"), and the words give the points as they were.
 // - The start limit is drawn last, on a halo of the card's colour, and names itself.
 // - A gap, a stretch before the record and an unknown value are drawn as "no data", never as zero.
 // - Every moment has words: a tap, a click, a mouse over the chart or the arrow keys put a cursor on
-//   it and the text below says the fill, the start limit, who decided, each zone and the call; the plot is
+//   it and the text below says the points, the start limit, who decided, each zone and the call; the plot is
 //   a slider (no live region) whose value text is the same words; each bar also has its summary of
 //   how long each state lasted, for a screen reader.
 // - What does not depend on the cursor is drawn once for a record, a width, a layout and a language;
@@ -50,7 +52,7 @@ import {
   type ZoneKind,
   knownFrom,
 } from "./history";
-import { formatted, shareText, translate } from "./shared";
+import { START_POINTS, formatted, pointsFigure, translate } from "./shared";
 
 /** The element's tag name. */
 export const CHART_TAG = "vtherm-zone-boiler-demand-chart";
@@ -548,14 +550,14 @@ export class HistoryChart extends LitElement {
     return svg`<line class="cursor" x1=${at} x2=${at} y1=${top} y2=${bottom}></line>`;
   }
 
-  /** The fill, the start limit as it was, and who decided. */
+  /** The points, the start limit as it was, and who decided. */
   private votesChart(model: HistoryModel, t: ReturnType<typeof translate>): TemplateResult {
     const height = this.compact ? VOTES_HEIGHT_COMPACT : this.slim ? VOTES_HEIGHT_NARROW : VOTES_HEIGHT;
     const top = PLOT_TOP;
     const bottom = height - PLOT_BOTTOM;
     // What does not depend on the cursor is drawn once per record, width, layout and language.
     const body = this.cached("votes", () => {
-      const scale = votesScale();
+      const scale = votesScale(model.votes);
       const y = (value: number): number => bottom - (value / scale.max) * (bottom - top);
       const x = (time: number): number => this.x(time);
       const id = `zbd${this.uid}-votes`;
@@ -589,7 +591,7 @@ export class HistoryChart extends LitElement {
         const start = px(x(from)) + 6;
         const right = this.width - PAD_RIGHT;
         const fits = start + LIMIT_WORDS <= right;
-        return svg`<text class="limit-text" x=${fits ? start : right} text-anchor=${fits ? "start" : "end"} y=${px(above < top + 12 ? y(on) + 17 : above)}>${t("dashboard.chart.limit_label", { n: shareText(on, this.language) })}</text>`;
+        return svg`<text class="limit-text" x=${fits ? start : right} text-anchor=${fits ? "start" : "end"} y=${px(above < top + 12 ? y(on) + 17 : above)}>${t("dashboard.chart.limit_label", { n: pointsFigure(on, this.language) })}</text>`;
       };
       const vt = model.votes.filter((span) => !span.gap && span.decidedBy === "vt");
       const span = (one: VotesSpan, fill: string, extra: string) =>
@@ -597,7 +599,7 @@ export class HistoryChart extends LitElement {
       return svg`${patterns(id)}
       ${scale.ticks.map(
         (tick) => svg`<line class="grid" x1=${PAD_LEFT} x2=${this.width - PAD_RIGHT} y1=${px(y(tick))} y2=${px(y(tick))}></line>
-          <text class="axis-text" x=${PAD_LEFT - 6} y=${px(y(tick)) + 4} text-anchor="end">${shareText(tick, this.language)}</text>`,
+          <text class="axis-text" x=${PAD_LEFT - 6} y=${px(y(tick)) + 4} text-anchor="end">${pointsFigure(tick, this.language)}${scale.over && tick === scale.max ? "+" : ""}</text>`,
       )}
       ${this.verticals(model, top, bottom)}
       ${unknown.map((one) => this.noData(one, top, bottom - top))}
@@ -613,7 +615,7 @@ export class HistoryChart extends LitElement {
       height=${height}
       viewBox="0 0 ${this.width} ${height}"
       role="img"
-      aria-label=${t(this.compact ? "dashboard.chart.votes_aria_compact" : "dashboard.chart.votes_aria")}
+      aria-label=${t(this.compact ? "dashboard.chart.votes_aria_compact" : "dashboard.chart.votes_aria", { n: START_POINTS })}
     >
       ${body} ${this.cursorLine(top, bottom)}
     </svg>`;

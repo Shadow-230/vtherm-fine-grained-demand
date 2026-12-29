@@ -1,7 +1,7 @@
 // What the house widget says: the head from `answer` and its reason alone, who decides from `control`
 // alone, Versatile Thermostat's boiler as it says, what the running call goes by only where the
 // plugin's answer is used, Versatile Thermostat's own thresholds only where they decide, and each zone
-// in the list its part and its role put it in. In English and in Polish.
+// in the list its points and its role put it in. In English and in Polish.
 import { describe, expect, it } from "vitest";
 import type { Shown } from "../src/answer";
 import type { VtBoiler } from "../src/boiler";
@@ -51,12 +51,12 @@ const HEAD: Record<string, Words> = {
 };
 
 const warm = (patch: Raw = {}): Raw => zoneRow({ id: "entry-hall", title: "Hall", ...patch });
-const IDLE: Raw = { answer: "idle", reason: "nothing", zones: [warm()], house: { fill: 0, ran: false } };
+const IDLE: Raw = { answer: "idle", reason: "nothing", zones: [warm()], house: { points: 0, ran: false } };
 const BELOW: Raw = {
   answer: "idle",
   reason: "below_limit",
   zones: [bedroom(), warm()],
-  house: { fill: 30, ran: false },
+  house: { points: 30, threshold_w: 800, ran: false },
 };
 const DEFER: Raw = { answer: "defer", reason: "bad_params" };
 const FAILED: Raw = { reason: "evaluation_failed", house: null, zones: [] };
@@ -64,10 +64,10 @@ const FAILED: Raw = { reason: "evaluation_failed", house: null, zones: [] };
 /** Answers of different shapes, for what must hold in all of them. */
 const SOURCES: readonly (readonly [string, Raw])[] = [
   ["heat", {}],
-  ["heat once the boiler has run", { reason: "lasting", house: { fill: 40, ran: true } }],
+  ["heat once the boiler has run", { reason: "lasting", house: { points: 40, ran: true } }],
   ["idle", IDLE],
   ["below the limit", BELOW],
-  ["no zone", { answer: "idle", reason: "no_zone_data", zones: [], house: { fill: null, ran: false } }],
+  ["no zone", { answer: "idle", reason: "no_zone_data", zones: [], house: { points: null, ran: false } }],
   ["defer", DEFER],
   ["failed", FAILED],
 ];
@@ -82,6 +82,7 @@ const RICH: Raw = {
     warm({ id: "c", title: "C", role: "unsure", state: null }),
     warm({ id: "d", title: "D", role: "no_percent", state: null }),
     warm({ id: "e", title: "E", role: "no_way", way: null }),
+    warm({ id: "f", title: "F", role: "no_power", state: "asks", way: "percent", demand: 40, points: null, power_w: null, own_limit: null }),
     study(),
   ],
 };
@@ -503,28 +504,49 @@ describe.each(LANGUAGES)("Versatile Thermostat's boiler, as it says (%s)", (lang
 describe.each(LANGUAGES)("what the call goes by (%s)", (language) => {
   const words = (en: string, pl: string) => (language === "en" ? en : pl);
   const SUM = words(
-    "The parts of the open zones add up. The boiler starts at 100%.",
-    "Udziały otwartych stref się dodają. Kocioł rusza przy 100%.",
+    "The points of the open zones add up.",
+    "Punkty otwartych stref się dodają.",
   );
   const CAPPED = words(
-    "A zone that may not call alone counts at most as much as the others.",
-    "Strefa, która nie może wołać sama, liczy się najwyżej tyle, ile pozostałe.",
+    "A zone that may not call alone now has at most as many points as the others together.",
+    "Strefa, która nie może teraz wołać sama, ma najwyżej tyle punktów, ile pozostałe razem.",
+  );
+  const POWER = words(
+    "For the zones by per cent, 100 points are 800\u00a0W: Versatile Thermostat's power threshold.",
+    "Dla stref według procentów 100 punktów to 800\u00a0W: próg mocy z Versatile Thermostat.",
   );
   const TAKEN_BACK = words(
     "The boiler has not started yet: the call is taken back at once when the need goes.",
     "Kocioł jeszcze nie ruszył: gdy potrzeba minie, wezwanie od razu się cofnie.",
   );
   const idle = (zones: Raw[]): Raw => ({ ...BELOW, zones });
-  const run = (zones: Raw[], patch: Raw = {}): Raw => ({ reason: "lasting", zones, house: { fill: 40, ran: true }, ...patch });
+  const run = (zones: Raw[], patch: Raw = {}): Raw => ({ reason: "lasting", zones, house: { points: 40, ran: true }, ...patch });
 
-  it("with no call: the parts add up", () => {
-    expect(house(idle([bedroom(), warm()]), language).limits).toEqual([SUM]);
+  it("with no call: the points add up, and what 100 of them are for the zones by per cent", () => {
+    expect(house(idle([bedroom(), warm()]), language).limits).toEqual([SUM, POWER]);
+    // nobody by per cent asks: the threshold says nothing here
+    expect(house(idle([warm({ state: "asks", role: "adds", points: 30 })]), language).limits).toEqual([SUM]);
+    expect(house(idle([bedroom({ state: "none", role: "quiet", demand: 0, points: 0 })]), language).limits).toEqual([SUM]);
+  });
+
+  it.each([null, 0, -800, Number.NaN, "800", undefined])("a threshold of %j is not named", (threshold_w) => {
+    expect(house({ ...idle([bedroom()]), house: { points: 30, threshold_w, ran: false } }, language).limits).toEqual([SUM]);
   });
 
   it("with no call and a counted zone that may not call alone: it counts no more than the others", () => {
-    expect(house(idle([bedroom({ may_call: false })]), language).limits).toEqual([SUM, CAPPED]);
+    expect(house(idle([bedroom({ may_call: false })]), language).limits).toEqual([SUM, POWER, CAPPED]);
     // one that may not call alone but counts for nothing changes nothing
-    expect(house(idle([bedroom(), warm({ may_call: false })]), language).limits).toEqual([SUM]);
+    expect(house(idle([bedroom(), warm({ may_call: false })]), language).limits).toEqual([SUM, POWER]);
+  });
+
+  it("with no call and a zone under the request written in for it: it counts no more than the others", () => {
+    // 60 % of 1000 W would be 75 points of 800 W; it has the 30 of the other one
+    const under = bedroom({ id: "u", title: "Under", demand: 60, own_limit: 90 });
+    expect(house(idle([under, bedroom()]), language).limits).toEqual([SUM, POWER, CAPPED]);
+    // all it asks for counts: nothing to say
+    expect(house(idle([{ ...under, points: 75 }, bedroom()]), language).limits).toEqual([SUM, POWER]);
+    // rounding is no difference
+    expect(house(idle([{ ...under, points: 74 }, bedroom()]), language).limits).toEqual([SUM, POWER]);
   });
 
   it("a call before the boiler has run is taken back at once", () => {
@@ -533,7 +555,7 @@ describe.each(LANGUAGES)("what the call goes by (%s)", (language) => {
   });
 
   it.each(["true", 1, null, undefined])("a `ran` of %j is not true: the call has not run", (ran) => {
-    expect(house({ house: { fill: 100, ran } }, language).limits).toEqual([TAKEN_BACK]);
+    expect(house({ house: { points: 100, ran } }, language).limits).toEqual([TAKEN_BACK]);
   });
 
   it("once the boiler has run the limit is gone: a line for each member, its own rest", () => {
@@ -664,46 +686,49 @@ describe.each(LANGUAGES)("Versatile Thermostat's own thresholds (%s)", (language
 
 describe.each(LANGUAGES)("the zones of the house (%s)", (language) => {
   const of = (patch: Raw) => house(patch, language).zones;
+  const PTS = language === "en" ? "pts" : "pkt";
+  const PT = language === "en" ? "pt" : "pkt";
 
-  it("puts each zone that is in no call and has no part in the list of its role", () => {
+  it("puts each zone that is in no call and has no points in the list of its role", () => {
     expect(of(RICH)).toEqual({
-      counted: ["Living room", "Bedroom"],
-      total: 9,
+      counted: [`Living room (100\u00a0${PTS})`, `Bedroom (30\u00a0${PTS})`],
+      total: 10,
       closed: ["Hall"],
       openingUnknown: ["A"],
       heldOpen: ["B"],
       silent: ["C"],
       noWay: ["E"],
       noPercent: ["D"],
+      noPower: ["F"],
       notAlone: ["Bedroom"],
       unreadable: ["Study"],
     });
   });
 
-  it("only a zone with a part or in the call counts", () => {
+  it("only a zone with points or in the call counts", () => {
     const counted = (patch: Raw) => of({ zones: [warm(patch)] })?.counted.length === 1;
-    expect(counted({ part: 0.1 })).toBe(true);
-    expect(counted({ part: 0, member: "caller" })).toBe(true);
-    expect(counted({ part: null, member: "joined" })).toBe(true);
-    for (const part of [0, null, -1, Number.NaN, "40"]) expect(counted({ part, role: "adds", state: "asks" }), String(part)).toBe(false);
+    expect(counted({ points: 0.1 })).toBe(true);
+    expect(counted({ points: 0, member: "caller" })).toBe(true);
+    expect(counted({ points: null, member: "joined" })).toBe(true);
+    for (const points of [0, null, -1, Number.NaN, "40"]) expect(counted({ points, role: "adds", state: "asks" }), String(points)).toBe(false);
   });
 
   it("a counted zone stands in no list of its role, whatever the role", () => {
-    for (const role of ["closed", "opening_unknown", "held_open", "unsure", "no_way", "no_percent", "unreadable"]) {
-      const lists = of({ zones: [warm({ role, part: 10 })] });
-      expect(lists?.counted, role).toEqual(["Hall"]);
-      for (const name of ["closed", "openingUnknown", "heldOpen", "silent", "noWay", "noPercent", "unreadable"] as const) {
+    for (const role of ["closed", "opening_unknown", "held_open", "unsure", "no_way", "no_percent", "no_power", "unreadable"]) {
+      const lists = of({ zones: [warm({ role, points: 10 })] });
+      expect(lists?.counted, role).toEqual([`Hall (10\u00a0${PTS})`]);
+      for (const name of ["closed", "openingUnknown", "heldOpen", "silent", "noWay", "noPercent", "noPower", "unreadable"] as const) {
         expect(lists?.[name], `${role} ${name}`).toEqual([]);
       }
     }
   });
 
   it("no cold zone falls out of every list: cut to nothing, it stands among those that may not call alone", () => {
-    const lists = of({ zones: [bedroom({ part: 0, may_call: false })] });
+    const lists = of({ zones: [bedroom({ points: 0, may_call: false })] });
     expect(lists?.notAlone).toEqual(["Bedroom"]);
     expect(lists?.counted).toEqual([]);
     // joined and above its setpoint: it counts
-    expect(of({ zones: [warm({ member: "joined", shortfall: -0.3 })] })?.counted).toEqual(["Hall"]);
+    expect(of({ zones: [warm({ member: "joined", shortfall: -0.3 })] })?.counted).toEqual([`Hall (0\u00a0${PTS})`]);
   });
 
   it("a role this page does not know is in no list but the total", () => {
@@ -716,8 +741,18 @@ describe.each(LANGUAGES)("the zones of the house (%s)", (language) => {
 
   it("keeps the titles as typed, and names one without a title by its id", () => {
     const title = "<img src=x onerror=alert(1)> & {n}";
-    expect(of({ zones: [living({ title })] })?.counted).toEqual([title]);
-    expect(of({ zones: [living({ title: "  " })] })?.counted).toEqual(["entry-living"]);
+    expect(of({ zones: [living({ title })] })?.counted).toEqual([`${title} (100\u00a0${PTS})`]);
+    expect(of({ zones: [living({ title: "  " })] })?.counted).toEqual([`entry-living (100\u00a0${PTS})`]);
+  });
+
+  it("names what counts with its points, the most first; a zone of the call whose points are not known by its name alone", () => {
+    const row = (title: string, points: unknown, patch: Raw = {}) => warm({ id: title, title, state: "asks", role: "adds", points, ...patch });
+    expect(of({ zones: [row("A", 1), row("B", 250), row("C", 12), row("D", null, { member: "joined" })] })?.counted).toEqual([
+      `B (250\u00a0${PTS})`,
+      `C (12\u00a0${PTS})`,
+      `A (1\u00a0${PT})`,
+      "D",
+    ]);
   });
 });
 
@@ -765,7 +800,7 @@ describe.each(LANGUAGES)("no raw key, no {placeholder} (%s)", (language) => {
         for (const control of [...CONTROLS, "from_the_future"]) {
           for (const ran of [false, true]) {
             for (const boiler of BOILERS) {
-              const card = house({ ...RICH, answer: code, reason, control, house: { fill: 40, ran } }, language, boiler);
+              const card = house({ ...RICH, answer: code, reason, control, house: { points: 40, ran } }, language, boiler);
               for (const text of textsOf(card)) {
                 expect(text, `${code} ${reason} ${control}`).not.toMatch(/\{\w*\}|^(dashboard|entity|issues)\.|undefined|NaN|\[object/);
               }

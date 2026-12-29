@@ -6,7 +6,7 @@ import { IncompleteAnswer, viewOf } from "../src/answer";
 import { answer, bedroom, living, study, type Raw } from "./made-answers";
 
 const NON_FINITE = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
-const FIGURES = ["demand", "temperature", "setpoint", "shortfall", "part", "own_limit", "to_end"] as const;
+const FIGURES = ["demand", "temperature", "setpoint", "shortfall", "points", "power_w", "own_limit", "to_end"] as const;
 
 const first = (patch: Raw) => viewOf(answer({ zones: [living(patch)] })).zones[0];
 const houseOf = (house: unknown) => viewOf(answer({ house })).house;
@@ -15,7 +15,7 @@ describe("viewOf, a whole answer", () => {
   it("is read as the plugin sent it", () => {
     const view = viewOf(answer({ zones: [living(), bedroom(), study()] }));
     expect(view).toMatchObject({ answer: "heat", reason: "together", control: "active", unit: "°C", others: ["entry-garage"], issues: [] });
-    expect(view.house).toEqual({ fill: 130, ran: false });
+    expect(view.house).toEqual({ points: 130, threshold_w: 800, ran: false });
     expect(view.zones[0]).toEqual({
       id: "entry-living",
       title: "Living room",
@@ -30,13 +30,14 @@ describe("viewOf, a whole answer", () => {
       temperature: 19.3,
       setpoint: 20.5,
       shortfall: 1.2,
-      part: 100,
+      points: 100,
+      power_w: 1000,
       own_limit: 1,
       holds: true,
       to_end: 0.4,
     });
-    expect(view.zones[1]).toMatchObject({ way: "percent", member: null, holds: false, demand: 40, part: 30, own_limit: 80 });
-    expect(view.zones[2]).toMatchObject({ state: null, role: "unreadable", blocked: "stale", problem: "stale", part: null });
+    expect(view.zones[1]).toMatchObject({ way: "percent", member: null, holds: false, demand: 24, points: 30, power_w: 1000, own_limit: 80 });
+    expect(view.zones[2]).toMatchObject({ state: null, role: "unreadable", blocked: "stale", problem: "stale", points: null, power_w: null });
   });
 
   it("carries no limits and nothing else it was sent besides", () => {
@@ -44,7 +45,7 @@ describe("viewOf, a whole answer", () => {
     expect(Object.keys(view).sort()).toEqual(["answer", "control", "house", "issues", "others", "reason", "unit", "zones"]);
     const row = first({ rule: "demand", alone: true, waiting_min: 3 }) as unknown as Raw;
     for (const key of ["rule", "alone", "waiting_min"]) expect(key in row, key).toBe(false);
-    expect(Object.keys(houseOf({ fill: 1, ran: true, requests: 2, power_w: 3 }) as object).sort()).toEqual(["fill", "ran"]);
+    expect(Object.keys(houseOf({ points: 1, threshold_w: 800, ran: true, fill: 2, power_w: 3 }) as object).sort()).toEqual(["points", "ran", "threshold_w"]);
   });
 
   it("takes house null (the check failed) as it is", () => {
@@ -175,7 +176,7 @@ describe("viewOf, a zone that is not whole", () => {
   });
 
   it("keeps a figure of zero and one below zero", () => {
-    expect(first({ part: 0, shortfall: -0.4, to_end: 0 })).toMatchObject({ part: 0, shortfall: -0.4, to_end: 0 });
+    expect(first({ points: 0, shortfall: -0.4, to_end: 0 })).toMatchObject({ points: 0, shortfall: -0.4, to_end: 0 });
   });
 
   it("takes a way only when it is one of the two: nobody has chosen it otherwise", () => {
@@ -203,18 +204,23 @@ describe("viewOf, a zone that is not whole", () => {
 });
 
 describe("viewOf, the house", () => {
-  it.each(NON_FINITE)("a fill of %s is not known", (bad) => {
-    expect(houseOf({ fill: bad, ran: true })).toEqual({ fill: null, ran: true });
+  it.each(NON_FINITE)("points or a threshold of %s are not known", (bad) => {
+    expect(houseOf({ points: bad, threshold_w: bad, ran: true })).toEqual({ points: null, threshold_w: null, ran: true });
   });
 
-  it("a fill that is a text, or missing, is not known", () => {
-    expect(houseOf({ fill: "100", ran: false })?.fill).toBeNull();
-    expect(houseOf({})).toEqual({ fill: null, ran: false });
+  it("points or a threshold that are a text, or missing, are not known", () => {
+    expect(houseOf({ points: "100", threshold_w: "800", ran: false })).toEqual({ points: null, threshold_w: null, ran: false });
+    expect(houseOf({})).toEqual({ points: null, threshold_w: null, ran: false });
+  });
+
+  it("the per cent of the earlier measure is not taken for points", () => {
+    expect(houseOf({ fill: 75, ran: false })?.points).toBeNull();
+    expect(first({ part: 75, points: undefined })?.points).toBeNull();
   });
 
   it("the boiler has run only where the answer says `true`", () => {
-    expect(houseOf({ fill: 100, ran: true })?.ran).toBe(true);
-    for (const ran of [false, null, undefined, 1, "true", [], {}]) expect(houseOf({ fill: 100, ran })?.ran, String(ran)).toBe(false);
+    expect(houseOf({ points: 100, ran: true })?.ran).toBe(true);
+    for (const ran of [false, null, undefined, 1, "true", [], {}]) expect(houseOf({ points: 100, ran })?.ran, String(ran)).toBe(false);
   });
 });
 

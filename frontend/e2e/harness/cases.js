@@ -58,11 +58,11 @@ export const CASE_NAMES = Object.keys(CASES);
 
 /** The words each case must show in each language (a few, not the whole screen). */
 export const EXPECTED = {
-  asking: { house: { en: ["Heat needed", "The open zones together need enough heat to start the boiler", "Zones that count: 2 of 2"], pl: ["Ciepło potrzebne", "Otwarte strefy razem potrzebują dość ciepła, by uruchomić kocioł", "Strefy, które się liczą: 2 z 2"] }, zone: { en: ["Gives 60% of the 100% that start the boiler"], pl: ["Daje 60% ze 100%, przy których rusza kocioł"] } },
+  asking: { house: { en: ["Heat needed", "Zones that count: 2 of 2: Bedroom (60 pts), Living room (60 pts)"], pl: ["Ciepło potrzebne", "Strefy, które się liczą: 2 z 2: Bedroom (60 pkt), Living room (60 pkt)"] }, zone: { en: ["Gives 60 points; the boiler starts from 100"], pl: ["Daje 60 punktów; kocioł rusza od 100"] } },
   no_answer: { house: { en: ["No answer now", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Teraz brak odpowiedzi", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["Not known now"], pl: ["Teraz nie wiadomo"] } },
   not_counted: { house: { en: ["Heat needed", "Cannot be read: Porch", "Set to per cent"], pl: ["Ciepło potrzebne", "Nie da się odczytać: Porch", "Ustawione na procenty"] }, zone: { en: ["does not count this thermostat"], pl: ["nie liczy tego termostatu"] } },
   many: { house: { en: ["Heat needed", "Zones that count: 12 of 20"], pl: ["Ciepło potrzebne", "Strefy, które się liczą: 12 z 20"] }, zone: { en: ["Starts the boiler by itself"], pl: ["Sama uruchamia kocioł"] } },
-  all_off: { house: { en: ["No heat needed", "All zones are off", "the boiler starts from 100%", "Zones that count: 0 of 3", "More on the page"], pl: ["Ciepło niepotrzebne", "Wszystkie strefy są wyłączone", "kocioł rusza od 100%", "Strefy, które się liczą: 0 z 3", "Więcej na stronie"] }, zone: { en: ["No: the zone is off"], pl: ["Nie: strefa jest wyłączona"] } },
+  all_off: { house: { en: ["No heat needed", "All zones are off", "the boiler starts from 100", "Zones that count: 0 of 3", "More on the page"], pl: ["Ciepło niepotrzebne", "Wszystkie strefy są wyłączone", "kocioł rusza od 100", "Strefy, które się liczą: 0 z 3", "Więcej na stronie"] }, zone: { en: ["No: the zone is off"], pl: ["Nie: strefa jest wyłączona"] } },
   held_back: { house: { en: ["The boiler is not called", "Only one zone needs heat, and it may not call the boiler alone", "May not call the boiler alone: Study"], pl: ["Kocioł nie jest wzywany", "Ciepła potrzebuje tylko jedna strefa, a ona nie może sama wołać kotła", "Nie mogą same wołać kotła: Study"] }, zone: { en: ["May not call the boiler alone (set in the plugin)"], pl: ["Nie może sama wołać kotła (tak ustawiono we wtyczce)"] } },
   deferred: { house: { en: ["No answer now", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Teraz brak odpowiedzi", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["The plugin does not decide about the boiler now"], pl: ["Wtyczka nie decyduje teraz o kotle"] } },
   not_running: { house: { en: ["The plugin is not running", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Wtyczka nie działa", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["The plugin is not running"], pl: ["Wtyczka nie działa"] } },
@@ -125,7 +125,8 @@ function zoneRow(extra) {
     holds: false,
     demand: 0,
     shortfall: 0,
-    part: 0,
+    points: 0,
+    power_w: 1000,
     own_limit: 0.1,
     to_end: null,
     temperature: 21,
@@ -136,8 +137,8 @@ function zoneRow(extra) {
 
 /** A whole answer of the command around the given zones. */
 function answerWith(zones, patch) {
-  const fill = Math.round(zones.reduce((sum, zone) => sum + (zone.part ?? 0), 0) * 10) / 10;
-  return { answer: "heat", reason: "together", control: "active", unit: "°C", zones, others: [], issues: [], house: { fill, ran: false }, ...patch };
+  const points = zones.reduce((sum, zone) => sum + (zone.points ?? 0), 0);
+  return { answer: "heat", reason: "together", control: "active", unit: "°C", zones, others: [], issues: [], house: { points, threshold_w: 1500, ran: false }, ...patch };
 }
 
 /** The answer for 20 zones with long names: 12 count, 3 are closed, 2 have an opening that is not
@@ -164,7 +165,7 @@ export function manyAnswer() {
         member: i === 0 ? "caller" : "joined",
         holds: true,
         shortfall,
-        part: i === 0 ? 2400 : 20,
+        points: i === 0 ? 2400 : 20,
         to_end: Math.round((shortfall + 0.1) * 10) / 10,
       }),
     );
@@ -218,7 +219,7 @@ export const HISTORY_COMMAND = "vtherm_zone_boiler_demand/history";
 /** The cases of the tab. `history`: `filled`, `young`, `empty`, `busy` (many zones and points) or `{ error }` for a
  * refusal; `zones`: those of the record. */
 export const TAB_CASES = {
-  // A day with something in it: the fill changes, a gap, a stretch Versatile Thermostat decided.
+  // A day with something in it: the points change, a gap, a stretch Versatile Thermostat decided.
   tab_filled: { fixture: "heat-together", boiler: ON, history: "filled", zones: ZONES_OF_TOGETHER },
   // The same day in degrees Fahrenheit (the zones' list is in Home Assistant's unit).
   tab_fahrenheit: { fixture: "heat-fahrenheit", boiler: ON, history: "filled", zones: ZONES_OF_TOGETHER },
@@ -262,8 +263,8 @@ function seeded(seed) {
 
 /**
  * The record of the last 24 hours as `history.py` sends it, built for `now` (UTC seconds): `{ from, to, zones:
- * [{ id, title }], points: [[t, fill, call, call_on, null, decided_by, [[zone index, state]]]], power: null,
- * gaps: [[from, to]] }`; the fill is in per cent of what starts the boiler. `kind`: `filled`, `young`, `empty`
+ * [{ id, title }], points: [[t, points, call, call_on, null, decided_by, [[zone index, state]]]], power: null,
+ * gaps: [[from, to]] }`; 100 points start the boiler. `kind`: `filled`, `young`, `empty`
  * or `busy`.
  */
 export function historyAnswer(kind, now, zones) {
@@ -283,16 +284,16 @@ export function historyAnswer(kind, now, zones) {
       for (let zone = 0; zone < zones.length; zone += 1) {
         if (at === 0 || random() < 0.05) changes.push([zone, states[Math.floor(random() * states.length)]]);
       }
-      // A stretch Versatile Thermostat decided has no fill and no call of ours (as in the filled day).
+      // A stretch Versatile Thermostat decided has no points and no call of ours (as in the filled day).
       const vt = random() < 0.1;
-      const fill = Math.round(random() * 4000) / 10;
+      const total = Math.floor(random() * 400);
       const call = random() < 0.5;
-      points.push([Math.floor(from + ((at + 1) / (count + 1)) * 86400), vt ? null : fill, vt ? null : call, 100, null, vt ? "vt" : "plugin", changes]);
+      points.push([Math.floor(from + ((at + 1) / (count + 1)) * 86400), vt ? null : total, vt ? null : call, 100, null, vt ? "vt" : "plugin", changes]);
     }
     return { ...base, points, gaps: [[hour(4), hour(5)], [hour(13), hour(13.5)]] };
   }
   if (kind === "young") {
-    const row = (minutes, fill, call, ...marks) => [to - minutes * 60, fill, call, 100, null, "plugin", marks.map((mark, index) => [index, mark])];
+    const row = (minutes, total, call, ...marks) => [to - minutes * 60, total, call, 100, null, "plugin", marks.map((mark, index) => [index, mark])];
     return {
       ...base,
       points: [
@@ -339,8 +340,8 @@ const HEADINGS = {
   pl: ["Teraz", "Jak blisko do startu kotła", "Ostatnie godziny", "Strefy"],
 };
 const CHART = {
-  en: ["the boiler starts from 100%", "Boiler call (the plugin's call, not the flame)", "No data", "Versatile Thermostat or another plugin decided", "Needs heat, does not count"],
-  pl: ["kocioł rusza od 100%", "Wezwanie kotła (wezwanie wtyczki, nie płomień)", "Brak danych", "Decydował Versatile Thermostat lub inna wtyczka", "Potrzebuje ciepła, ale się nie liczy"],
+  en: ["Points of the open zones together", "the boiler starts from 100", "Boiler call (the plugin's call, not the flame)", "No data", "Versatile Thermostat or another plugin decided", "Needs heat, does not count"],
+  pl: ["Punkty otwartych stref razem", "kocioł rusza od 100", "Wezwanie kotła (wezwanie wtyczki, nie płomień)", "Brak danych", "Decydował Versatile Thermostat lub inna wtyczka", "Potrzebuje ciepła, ale się nie liczy"],
 };
 export const TAB_EXPECTED = {
   tab_filled: {
@@ -366,9 +367,9 @@ export const TAB_EXPECTED = {
 /** What the chart's words say of a moment after the reader presses the left arrow on it once (a few minutes
  * before the end of the day, where the last point of the record still holds). */
 export const TAB_READOUT = {
-  tab_filled: { en: ["How near a start: 200%; the boiler starts from 100%", "Boiler call: the plugin calls the boiler"], pl: ["Jak blisko do startu: 200%; kocioł rusza od 100%", "Wezwanie kotła: wtyczka wzywa kocioł"] },
-  tab_fahrenheit: { en: ["How near a start: 200%; the boiler starts from 100%"], pl: ["Jak blisko do startu: 200%; kocioł rusza od 100%"] },
-  tab_young: { en: ["the boiler starts from 100%", "Boiler call: the plugin"], pl: ["kocioł rusza od 100%", "Wezwanie kotła: wtyczka"] },
+  tab_filled: { en: ["Points together: 200 points; the boiler starts from 100", "Boiler call: the plugin calls the boiler"], pl: ["Punkty razem: 200 punktów; kocioł rusza od 100", "Wezwanie kotła: wtyczka wzywa kocioł"] },
+  tab_fahrenheit: { en: ["Points together: 200 points; the boiler starts from 100"], pl: ["Punkty razem: 200 punktów; kocioł rusza od 100"] },
+  tab_young: { en: ["the boiler starts from 100", "Boiler call: the plugin"], pl: ["kocioł rusza od 100", "Wezwanie kotła: wtyczka"] },
   tab_busy: { en: ["Boiler call:"], pl: ["Wezwanie kotła:"] },
 };
 

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// The tab's page "Overview" (plan J §D.4): the gauge of the fill, the list of the zones, and the page
+// The tab's page "Overview" (plan J §D.4): the gauge of the points, the list of the zones, and the page
 // as the dashboard mounts it (`Object.assign(element, props)` with `hass`, `narrow`, `language`):
 // repairs on top, "Now", the gauge, the chart of the last 24 hours and the zones; the two reads kept
 // apart (the plugin's answer every 30 s, the record when the page opens and every 5 minutes); the
@@ -46,41 +46,64 @@ function viewWith(house: Record<string, unknown> | null, name: SampleName = "hea
   return viewOf(answerOf(name, { ...patch, house }));
 }
 
-const filled = (fill: unknown, ran: unknown = false, patch: Answer = {}) => viewWith({ fill, ran }, "heat-together", patch);
+const filled = (points: unknown, ran: unknown = false, patch: Answer = {}) => viewWith({ points, ran }, "heat-together", patch);
+/** A house of open zones with so many points each. */
+const pieces = (points: unknown[], house: unknown = points.reduce<number>((sum, one) => sum + (typeof one === "number" ? one : 0), 0)) =>
+  filled(house, false, {
+    zones: points.map((one, at) => ({ ...(answerOf("heat-together")["zones"] as Record<string, unknown>[])[0], id: `z${at}`, points: one })),
+  });
 
-describe("the gauge shows the fill", () => {
-  it("the fill, the mark at 100%, and the whole gauge in words", () => {
-    expect(gaugeOf(filled(50), en, "en")).toEqual({
-      max: 200,
-      value: 50,
+describe("the gauge shows the points", () => {
+  it("the points, the start at 100, a joint between two zones, and the whole gauge in words", () => {
+    expect(gaugeOf(pieces([15, 60]), en, "en")).toEqual({
+      max: 150,
+      value: 75,
+      joints: [60],
       start: 100,
-      valueText: "50%",
-      caption: "the boiler starts from 100%",
-      label: "Now 50% of what starts the boiler. It starts from 100%.",
+      valueText: "75",
+      unitText: "points",
+      caption: "the boiler starts from 100",
+      label: "Now 75\u00a0points: the boiler starts from 100",
     });
   });
 
   it("in Polish", () => {
-    const gauge = gaugeOf(filled(50), pl, "pl");
-    expect(gauge?.caption).toBe("kocioł rusza od 100%");
-    expect(gauge?.label).toBe("Teraz 50% tego, co uruchamia kocioł. Rusza on od 100%.");
+    const gauge = gaugeOf(filled(75), pl, "pl");
+    expect(gauge).toMatchObject({ valueText: "75", unitText: "punktów", caption: "kocioł rusza od 100" });
+    expect(gauge?.label).toBe("Teraz 75\u00a0punktów: kocioł rusza od 100");
   });
 
-  it.each<[number, string]>([
-    [0, "0%"],
-    [99.9, "99%"],
-    [100, "100%"],
-    [340, "340%"],
-    [999.9, "999%"],
-    [1000, "over 999%"],
-    [123456, "over 999%"],
-  ])("a fill of %s reads %s, on an arc that ends at 200", (fill, text) => {
-    const gauge = gaugeOf(filled(fill), en, "en");
-    expect(gauge).toMatchObject({ max: 200, value: fill, valueText: text });
+  it.each<[number, string, string, string]>([
+    [0, "0", "points", "punktów"],
+    [1, "1", "point", "punkt"],
+    [2, "2", "points", "punkty"],
+    [5, "5", "points", "punktów"],
+    [12, "12", "points", "punktów"],
+    [22, "22", "points", "punkty"],
+    [99.9, "99", "points", "punktów"],
+    [100, "100", "points", "punktów"],
+    [250, "250", "points", "punktów"],
+    [1200, "1200", "points", "punktów"],
+    [123456, "123456", "points", "punktów"],
+  ])("%s points read %s, as they are, on an arc that ends at 150", (points, figure, word, slowo) => {
+    expect(gaugeOf(filled(points), en, "en")).toMatchObject({ max: 150, value: points, valueText: figure, unitText: word });
+    expect(gaugeOf(filled(points), pl, "pl")).toMatchObject({ valueText: figure, unitText: slowo });
   });
 
-  it("over 999 in Polish", () => {
-    expect(gaugeOf(filled(1500), pl, "pl")?.valueText).toBe("ponad 999%");
+  it("nowhere a per cent", () => {
+    for (const points of [0, 75, 100, 250]) {
+      for (const [say, language] of [[en, "en"], [pl, "pl"]] as const) expect(JSON.stringify(gaugeOf(filled(points), say, language))).not.toContain("%");
+    }
+  });
+
+  it("one piece for each zone that has points, the largest first; none past the end of the arc", () => {
+    expect(gaugeOf(pieces([40]), en, "en")?.joints).toEqual([]);
+    expect(gaugeOf(pieces([10, 0, 40, 25]), en, "en")?.joints).toEqual([40, 65]);
+    expect(gaugeOf(pieces([90, 100, 60]), en, "en")?.joints).toEqual([100]);
+    expect(gaugeOf(pieces([300, 20]), en, "en")?.joints).toEqual([]);
+    expect(gaugeOf(pieces([30, null, Number.NaN, -5, "20", 10], 40), en, "en")?.joints).toEqual([30]);
+    // points that are not known have no pieces
+    expect(gaugeOf(pieces([30, 10], null), en, "en")?.joints).toEqual([]);
   });
 
   it.each<[string, unknown]>([
@@ -89,9 +112,9 @@ describe("the gauge shows the fill", () => {
     ["infinity", Number.POSITIVE_INFINITY],
     ["a text", "50"],
     ["missing", undefined],
-  ])("a fill that is %s is a dash and never 0", (_label, value) => {
+  ])("points that are %s are a dash and never 0", (_label, value) => {
     const gauge = gaugeOf(filled(value), en, "en");
-    expect(gauge).toMatchObject({ value: null, valueText: "—", label: "How near the boiler is to starting is not known now." });
+    expect(gauge).toMatchObject({ value: null, valueText: "—", unitText: "", label: "How many points the zones have is not known now." });
   });
 
   it("no house figures, or a check that failed: nothing to show", () => {
@@ -99,20 +122,20 @@ describe("the gauge shows the fill", () => {
     expect(gaugeOf(viewOfSample("heat-failed"), en, "en")).toBeNull();
     expect(gaugeOf(viewOfSample("defer-failed"), en, "en")).toBeNull();
     // even where the answer still carries figures
-    expect(gaugeOf(viewWith({ fill: 50, ran: false }, "heat-together", { reason: "evaluation_failed" }), en, "en")).toBeNull();
+    expect(gaugeOf(viewWith({ points: 50, ran: false }, "heat-together", { reason: "evaluation_failed" }), en, "en")).toBeNull();
   });
 
   it.each<[string, ReturnType<typeof viewOfSample>]>([
-    ["a deferred answer, even with a fill in it", viewOfSample("defer-active-full-zone")],
+    ["a deferred answer, even with points in it", viewOfSample("defer-active-full-zone")],
     ["blind", viewOfSample("defer-not-readable")],
-    ["no zone data with zones listed", viewWith({ fill: 0, ran: false }, "idle-no-zone-data")],
+    ["no zone data with zones listed", viewWith({ points: 0, ran: false }, "idle-no-zone-data")],
   ])("%s: a dash", (_label, view) => {
     const gauge = gaugeOf(view, en, "en");
-    expect(gauge).toMatchObject({ value: null, valueText: "—", label: "How near the boiler is to starting is not known now." });
+    expect(gauge).toMatchObject({ value: null, valueText: "—", label: "How many points the zones have is not known now." });
   });
 
-  it("no zone at all (no zone data, nothing listed): the fill that was sent", () => {
-    expect(gaugeOf(viewWith({ fill: 0, ran: false }, "idle-no-zones"), en, "en")).toMatchObject({ value: 0, valueText: "0%" });
+  it("no zone at all (no zone data, nothing listed): the points that were sent", () => {
+    expect(gaugeOf(viewWith({ points: 0, ran: false }, "idle-no-zones"), en, "en")).toMatchObject({ value: 0, valueText: "0" });
   });
 
   describe("the mark and 'starts from' stand only while the plugin decides", () => {
@@ -215,7 +238,8 @@ describe("zoneRowsOf", () => {
     const rows = zoneRowsOf(shownOf("heat-together"), en, "en");
     const living = rows.find((one) => one.title === "Living room");
     expect(living?.reason).toBe("Calls the boiler until it has had enough");
-    expect(living?.detail).toContain("Gives 100% of the 100% that start the boiler");
+    expect(living?.detail).toContain("By temperature: 1.2\u00a0°C below its setpoint");
+    expect(living?.detail).not.toContain("points");
     expect(rows.find((one) => one.title === "Study")?.reason).toBe("Not known now");
   });
 
@@ -225,6 +249,23 @@ describe("zoneRowsOf", () => {
       reason: "Woła kocioł, aż będzie miała dość",
       temperature: "19,8\u00a0°C, nastawa 21\u00a0°C, brakuje 1,2\u00a0°C",
     });
+  });
+
+  it("each zone's points, short, with what stands behind them; none for a zone that cannot be read or is off", () => {
+    const of = (say: typeof en, language: string, name: SampleName = "heat-together") =>
+      Object.fromEntries(zoneRowsOf(shownOf(name), say, language).map((one) => [one.title, one]));
+    const rows = of(en, "en");
+    expect(rows["Living room"]).toMatchObject({ points: "100\u00a0pts", some: true });
+    expect(rows["Bedroom"]).toMatchObject({ points: "30\u00a0pts", some: true });
+    expect(rows["Bedroom"]?.detail).toContain("By per cent: asks for 24% of 1000\u00a0W");
+    // its valve is closed: it asks and gives nothing
+    expect(rows["Kitchen"]).toMatchObject({ points: "0\u00a0pts", some: false });
+    expect(rows["Study"]?.points).toBeNull();
+    expect(of(pl, "pl")["Bedroom"]).toMatchObject({ points: "30\u00a0pkt", some: true });
+    const quiet = of(en, "en", "idle-nothing");
+    expect(quiet["Pantry"]?.points).toBe("0\u00a0pts");
+    expect(quiet["Cellar"]?.points).toBeNull();
+    expect(quiet["Guest room"]?.points).toBeNull();
   });
 
   it("at the setpoint it says so, and a setpoint passed is not 'below'", () => {
@@ -458,19 +499,22 @@ describe("the page, with the plugin running", () => {
     expect(headings(element)[0]).toBe("Teraz");
   });
 
-  it("the gauge says the fill and where the boiler starts, in words for a screen reader too", async () => {
+  it("the gauge says the points and where the boiler starts, in words for a screen reader too", async () => {
     const element = await page(new Backend());
     const gauge = shadow(element).querySelector("svg.gauge") as Element;
     expect(gauge.getAttribute("role")).toBe("img");
-    expect(gauge.getAttribute("aria-label")).toBe("Now 150% of what starts the boiler. It starts from 100%.");
-    expect(words(gauge.querySelector(".big"))).toBe("150%");
-    expect(words(gauge.querySelector(".small"))).toBe("the boiler starts from 100%");
-    // the filled arc and the mark at 100% are there
+    expect(gauge.getAttribute("aria-label")).toBe("Now 150\u00a0points: the boiler starts from 100");
+    expect(words(gauge.querySelector(".big"))).toBe("150");
+    expect(words(gauge.querySelector(".unit"))).toBe("points");
+    expect(words(gauge.querySelector(".small"))).toBe("the boiler starts from 100");
+    // the filled arc, a line between two zones and the mark at 100 with its figure are there
+    expect(gauge.querySelectorAll("line.joint")).toHaveLength(2);
+    expect(words(gauge.querySelector(".mark"))).toBe("100");
     expect(gauge.querySelector("path.filled")).not.toBeNull();
     expect(gauge.querySelector("line.start")).not.toBeNull();
   });
 
-  it("a fill of zero draws no filled arc, but the gauge and its mark stay", async () => {
+  it("no points draw no filled arc, but the gauge and its mark stay", async () => {
     const backend = new Backend();
     backend.dashboard = () => answerOf("idle-nothing", { control: "active" });
     const element = await page(backend);
@@ -478,12 +522,12 @@ describe("the page, with the plugin running", () => {
     expect(gauge.querySelector("path.filled")).toBeNull();
     expect(gauge.querySelector("path.track")).not.toBeNull();
     expect(gauge.querySelector("line.start")).not.toBeNull();
-    expect(words(gauge.querySelector(".big"))).toBe("0%");
+    expect(words(gauge.querySelector(".big"))).toBe("0");
   });
 
   it("once the boiler has run: no mark, and under the gauge what is left for the zone that holds the call", async () => {
     const backend = new Backend();
-    backend.dashboard = () => answerOf("heat-together", { reason: "lasting", house: { fill: 40, ran: true } });
+    backend.dashboard = () => answerOf("heat-together", { reason: "lasting", house: { points: 40, ran: true } });
     const element = await page(backend);
     const gauge = shadow(element).querySelector("svg.gauge") as Element;
     expect(gauge.querySelector("line.start")).toBeNull();
@@ -503,7 +547,7 @@ describe("the page, with the plugin running", () => {
   it.each([
     ["a zone that cannot be read (no zone data)", "idle-no-zone-data"],
     ["blind (Versatile Thermostat cannot be read)", "defer-not-readable"],
-    ["a deferred answer that still has a fill", "defer-active-full-zone"],
+    ["a deferred answer that still has points", "defer-active-full-zone"],
   ] as const)("%s: the gauge says it is not known, a dash, no arc filled", async (_label, fixture) => {
     const backend = new Backend();
     backend.dashboard = () => answerOf(fixture);
@@ -511,18 +555,19 @@ describe("the page, with the plugin running", () => {
     const gauge = shadow(element).querySelector("svg.gauge") as Element;
     expect(words(gauge.querySelector(".big"))).toBe("—");
     expect(gauge.querySelector("path.filled")).toBeNull();
-    expect(gauge.getAttribute("aria-label")).toBe("How near the boiler is to starting is not known now.");
+    expect(gauge.getAttribute("aria-label")).toBe("How many points the zones have is not known now.");
     // the rest of the page still says what it says
     expect(headings(element)).toHaveLength(4);
   });
 
-  it("control not active: the gauge does not say where the boiler starts, the fill stays", async () => {
+  it("control not active: the gauge does not say where the boiler starts, the points stay", async () => {
     const backend = new Backend();
     backend.dashboard = () => answerOf("heat-together", { control: "taken" });
     const element = await page(backend);
     const gauge = shadow(element).querySelector("svg.gauge") as Element;
-    expect(words(gauge.querySelector(".big"))).toBe("150%");
+    expect(words(gauge.querySelector(".big"))).toBe("150");
     expect(gauge.querySelector("line.start")).toBeNull();
+    expect(gauge.querySelector(".mark")).toBeNull();
     expect(words(gauge.parentElement?.querySelector("p.why") ?? null)).toBe("This answer is not used: another plugin decides");
   });
 
@@ -552,6 +597,18 @@ describe("the page, with the plugin running", () => {
     expect(words(rows[3]?.querySelector(".temperature") ?? null)).toBe("19.8 °C, set to 21 °C, 1.2 °C missing");
     expect(words(rows[3]?.querySelector(".reason") ?? null)).toContain("Calls the boiler until it has had enough");
     expect(words(rows[4]?.querySelector(".temperature") ?? null)).toBe("not known");
+  });
+
+  it("each zone's points beside its name, and under the gauge the zones that count and why the sum is what it is", async () => {
+    const element = await page(new Backend());
+    const rows = [...shadow(element).querySelectorAll(".zones li")];
+    expect(rows.map((one) => words(one.querySelector(".points")))).toEqual(["30 pts", "20 pts", "0 pts", "100 pts", ""]);
+    expect(rows[2]?.querySelector(".points")?.classList.contains("zero")).toBe(true);
+    expect(words(shadow(element).querySelector(".counted"))).toBe("Zones that count: 3 of 5: Living room (100 pts), Bedroom (30 pts), Hallway (20 pts)");
+    // what is not known names nobody
+    const backend = new Backend();
+    backend.dashboard = () => answerOf("defer-active-full-zone");
+    expect(shadow(await page(backend)).querySelector(".counted")).toBeNull();
   });
 
   it("°F: Home Assistant's own unit is the page's", async () => {

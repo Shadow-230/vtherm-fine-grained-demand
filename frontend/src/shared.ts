@@ -36,13 +36,36 @@ export function translate(language: string): Translate {
   return (key, params) => resolver(language, key, params);
 }
 
-/** A share of the measure that starts the boiler, in per cent of it: whole, rounded down, so that
- * it is never shown as reached while it is not; "—" where it is not known. */
-export function shareText(value: number | null, language: string): string {
-  if (value === null || !Number.isFinite(value)) return "—";
-  const whole = Math.floor(value);
-  if (whole > 999) return translate(language)("dashboard.overview.gauge.over", { n: "999%" });
-  return `${formatted(whole, language, 0)}%`;
+/** The measure is shown in points, and the boiler starts at this many. */
+export const START_POINTS = 100;
+/** The top of what the gauge and the chart draw, in points: one scale that stays, with the start at two
+ * thirds of it. More points are drawn at the top; the words give them as they are. */
+export const TOP_POINTS = 150;
+
+/** Points as a figure: whole, rounded down, so that the start is never shown as reached while it is not;
+ * "—" where they are not known. */
+export function pointsFigure(value: number | null, language: string): string {
+  return value === null || !Number.isFinite(value) ? "—" : formatted(Math.floor(value), language, 0);
+}
+
+/** The word that goes with so many points in the language's own plural form ("punkt", "punkty",
+ * "punktów"); `short`: "pkt". A form the language does not have falls to `other`. */
+export function pointsWord(value: number, t: Translate, language: string, short = false): string {
+  const key = `dashboard.${short ? "points_short" : "points"}.`;
+  const one = `${key}${pluralOf(Math.floor(value), language)}`;
+  const word = t(one);
+  return word === one ? t(`${key}other`) : word;
+}
+
+/** "75 points", or `short` "75 pts"; "—" where they are not known. */
+export function pointsText(value: number | null, t: Translate, language: string, short = false): string {
+  const figure = pointsFigure(value, language);
+  return value === null || !Number.isFinite(value) ? figure : `${figure}\u00a0${pointsWord(value, t, language, short)}`;
+}
+
+/** The plural form a number takes in the language: `one`, `few`, `many`, `other`. */
+export function pluralOf(value: number, language: string): string {
+  return new Intl.PluralRules(localeOf(language)).select(value);
 }
 
 /** A language tag `Intl` accepts, else English: a tag it refuses must not stop an element drawing. */

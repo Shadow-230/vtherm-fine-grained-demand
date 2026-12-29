@@ -1,5 +1,5 @@
 // What the thermostat's widget says: why the zone is not judged, else the sentence of its role, its
-// figures in the way it calls, its part, from what it calls the boiler alone and until when the running
+// figures in the way it calls, its points, from what it calls the boiler alone and until when the running
 // call goes on for it; and the grey line when the plugin does not decide about the boiler now. Each in
 // English and in Polish.
 import { describe, expect, it } from "vitest";
@@ -20,7 +20,7 @@ function card(row: Raw = {}, language: Language = "en", patch: Raw = {}): ZoneCa
 
 /** The same once the boiler has run in the call. */
 const ran = (row: Raw, language: Language = "en", patch: Raw = {}): ZoneCard =>
-  card(row, language, { house: { fill: 40, ran: true }, ...patch });
+  card(row, language, { house: { points: 40, ran: true }, ...patch });
 
 const HEADS: Record<string, readonly [string, string, Words]> = {
   calls: ["flame", "heat", { en: "Calls the boiler until it has had enough", pl: "Woła kocioł, aż będzie miała dość" }],
@@ -42,6 +42,14 @@ const HEADS: Record<string, readonly [string, string, Words]> = {
     "warning",
     "warning",
     { en: "Needs heat; not known whether its valve is open", pl: "Potrzebuje ciepła; nie wiadomo, czy jej zawór jest otwarty" },
+  ],
+  no_power: [
+    "warning",
+    "warning",
+    {
+      en: "Needs heat, but the power threshold or its own power is missing in VT: does not start the boiler by itself",
+      pl: "Potrzebuje ciepła, ale brakuje progu mocy lub jej mocy w VT: sama nie uruchomi kotła",
+    },
   ],
   unsure: [
     "warning",
@@ -73,12 +81,12 @@ describe.each(LANGUAGES)("a card speaks by its role (%s)", (language) => {
 
   it.each(Object.keys(HEADS))("%s: its own sentence, icon and tone", (role) => {
     const [icon, tone, words] = HEADS[role] as (typeof HEADS)[string];
-    const one = card({ role, state: "asks", part: 20 }, language);
+    const one = card({ role, state: "asks", points: 20 }, language);
     expect(one.head).toEqual({ icon, tone, text: say(words) });
   });
 
   it.each(["unsure", "no_percent", "no_way"])("%s without a state still has its own sentence", (role) => {
-    const one = card({ role, state: null, part: null, way: role === "no_way" ? null : "temperature" }, language);
+    const one = card({ role, state: null, points: null, way: role === "no_way" ? null : "temperature" }, language);
     expect(one.head.text).toBe(say((HEADS[role] as (typeof HEADS)[string])[2]));
   });
 
@@ -89,12 +97,12 @@ describe.each(LANGUAGES)("a card speaks by its role (%s)", (language) => {
     expect(said).toContain(language === "en" ? "set to 21\u00a0°C" : "21\u00a0°C");
   });
 
-  it("adds with no part and in no call is not shown as heating anything", () => {
-    expect(card({ role: "adds", state: "asks", part: 0, may_call: false }, language).head).toMatchObject({ icon: "pause", tone: "idle" });
+  it("adds with no points and in no call is not shown as heating anything", () => {
+    expect(card({ role: "adds", state: "asks", points: 0, may_call: false }, language).head).toMatchObject({ icon: "pause", tone: "idle" });
     for (const member of ["joined", "caller"]) {
-      expect(card({ role: "adds", state: "asks", part: 0, member }, language).head, member).toMatchObject({ icon: "flame", tone: "heat" });
+      expect(card({ role: "adds", state: "asks", points: 0, member }, language).head, member).toMatchObject({ icon: "flame", tone: "heat" });
     }
-    expect(card({ role: "adds", state: "asks", part: 12 }, language).head.icon).toBe("flame");
+    expect(card({ role: "adds", state: "asks", points: 12 }, language).head.icon).toBe("flame");
   });
 
   it.each([null, "unreadable"])("role %j: not known now, with the problem and no figures", (role) => {
@@ -105,7 +113,7 @@ describe.each(LANGUAGES)("a card speaks by its role (%s)", (language) => {
   });
 
   it.each(["joins", "opening", "Calls", "", "from_the_future"])("a role this page does not know (%j) claims nothing", (role) => {
-    const one = card({ role, state: "asks", part: 50, member: "caller", holds: true }, language);
+    const one = card({ role, state: "asks", points: 50, member: "caller", holds: true }, language);
     expect(one.head).toEqual({ icon: "unknown", tone: "unknown", text: say(ROLE_UNKNOWN) });
     expect(one.why).toEqual([]);
     expect(one.limits).toEqual([]);
@@ -171,7 +179,7 @@ describe.each(LANGUAGES)("every role is said in this language (%s)", (language) 
 
 describe.each(LANGUAGES)("a tile speaks in its zone's way (%s)", (language) => {
   const words = (en: string, pl: string) => (language === "en" ? en : pl);
-  const why = (row: Raw, patch: Raw = {}) => card({ role: "warm", part: 0, ...row }, language, patch).why;
+  const why = (row: Raw, patch: Raw = {}) => card({ role: "warm", points: 0, ...row }, language, patch).why;
 
   it("by temperature: below, at and above its setpoint", () => {
     expect(why({ shortfall: 0.5 })).toEqual([words("By temperature: 0.5\u00a0°C below its setpoint", "Według temperatury: brakuje 0,5\u00a0°C do nastawy")]);
@@ -183,15 +191,26 @@ describe.each(LANGUAGES)("a tile speaks in its zone's way (%s)", (language) => {
     expect(why({ shortfall: 0.9 }, { unit: "°F" })).toEqual([words("By temperature: 0.9\u00a0°F below its setpoint", "Według temperatury: brakuje 0,9\u00a0°F do nastawy")]);
   });
 
-  it("by per cent: what it asks for, and nothing of its temperature", () => {
-    expect(why({ way: "percent", demand: 7.5, shortfall: 1 })).toEqual([words("By per cent: asks for 7.5%", "Według procentów: prosi o 7,5%")]);
+  it("by per cent: what it asks for and of what power, and nothing of its temperature", () => {
+    expect(why({ way: "percent", demand: 7.5, shortfall: 1 })).toEqual([
+      words("By per cent: asks for 7.5% of 1000\u00a0W", "Według procentów: prosi o 7,5% z\u00a01000\u00a0W"),
+    ]);
+    // a power that is not known is not named
+    for (const power_w of [null, undefined, Number.NaN, "1000"]) {
+      expect(why({ way: "percent", demand: 7.5, power_w }), String(power_w)).toEqual([words("By per cent: asks for 7.5%", "Według procentów: prosi o 7,5%")]);
+    }
   });
 
-  it("with its way not chosen: both figures and no part", () => {
-    expect(why({ role: "no_way", way: null, shortfall: 0.5, demand: 40, part: 50 })).toEqual([
+  it("by temperature its power says nothing", () => {
+    expect(why({ shortfall: 0.5 }).join(" ")).not.toContain("1000");
+  });
+
+  it("with its way not chosen: both figures and no points", () => {
+    expect(why({ role: "no_way", way: null, shortfall: 0.5, demand: 40, points: 50 })).toEqual([
       words("By temperature: 0.5\u00a0°C below its setpoint", "Według temperatury: brakuje 0,5\u00a0°C do nastawy"),
-      words("By per cent: asks for 40%", "Według procentów: prosi o 40%"),
+      words("By per cent: asks for 40% of 1000\u00a0W", "Według procentów: prosi o 40% z\u00a01000\u00a0W"),
     ]);
+    expect(card({ role: "no_way", way: null, demand: 40, points: 50 }, language).part).toBeNull();
   });
 
   it("a way that is not known and a role that is not no_way: neither figure", () => {
@@ -203,13 +222,76 @@ describe.each(LANGUAGES)("a tile speaks in its zone's way (%s)", (language) => {
     expect(why({ way: "percent", demand: bad })).toEqual([]);
   });
 
-  it("its part, whole per cent rounded down, above 999 as over, nothing for none", () => {
-    const part = (value: unknown) => why({ shortfall: null, part: value });
-    const line = (share: string) => words(`Gives ${share} of the 100% that start the boiler`, `Daje ${share} ze 100%, przy których rusza kocioł`);
-    expect(part(50)).toEqual([line("50%")]);
-    expect(part(99.9)).toEqual([line("99%")]);
-    expect(part(1200)).toEqual([line(words("over 999%", "ponad 999%"))]);
-    for (const none of [0, -5, null, Number.NaN, "50"]) expect(part(none), String(none)).toEqual([]);
+  it.each<[number, string, string]>([
+    [0.4, "0\u00a0points", "0\u00a0punktów"],
+    [1, "1\u00a0point", "1\u00a0punkt"],
+    [3, "3\u00a0points", "3\u00a0punkty"],
+    [50, "50\u00a0points", "50\u00a0punktów"],
+    [99.9, "99\u00a0points", "99\u00a0punktów"],
+    [133, "133\u00a0points", "133\u00a0punkty"],
+    [1200, "1200\u00a0points", "1200\u00a0punktów"],
+  ])("its points, whole and rounded down, as they are: %s", (points, en, pl) => {
+    const one = card({ role: "warm", shortfall: null, points }, language);
+    expect(one.part).toBe(words(`Gives ${en}; the boiler starts from\u00a0100`, `Daje ${pl}; kocioł rusza od\u00a0100`));
+    expect(one.why).toEqual([]);
+  });
+
+  it("no points: no sentence of them", () => {
+    for (const none of [0, -5, null, Number.NaN, "50"]) expect(card({ points: none }, language).part, String(none)).toBeNull();
+  });
+
+  describe("held back while it may not call alone", () => {
+    const HELD = words("Has at most as many points as the other zones together", "Ma najwyżej tyle punktów, ile inne strefy razem");
+    const UNDER = words(
+      "Under 90% it has at most as many points as the other zones together",
+      "Poniżej 90% ma najwyżej tyle punktów, ile inne strefy razem",
+    );
+    /** 60 % of 1000 W, 75 points of 800 W, with `points` of them given. */
+    const asks = (points: unknown, row: Raw = {}, patch: Raw = {}) =>
+      card({ role: "adds", state: "asks", way: "percent", demand: 60, own_limit: 90, points, ...row }, language, {
+        house: { points: 30, threshold_w: 800, ran: false },
+        ...patch,
+      }).why.slice(1);
+
+    it("said where it gives fewer than its request and power come to", () => {
+      expect(asks(30)).toEqual([UNDER]);
+      expect(asks(30, { may_call: false })).toEqual([HELD]);
+      expect(asks(0, { may_call: false })).toEqual([HELD]);
+    });
+
+    it("not said where it gives them all, rounded or not", () => {
+      for (const points of [75, 74, 76]) {
+        expect(asks(points)).toEqual([]);
+        expect(asks(points, { may_call: false })).toEqual([]);
+      }
+    });
+
+    it("not said where nobody can tell, or it does not add", () => {
+      expect(asks(30, { power_w: null })).toEqual([]);
+      expect(asks(30, { demand: null })).toEqual([]);
+      expect(asks(null)).toEqual([]);
+      expect(asks(30, {}, { house: { points: 30, threshold_w: null, ran: false } })).toEqual([]);
+      expect(asks(30, {}, { house: null })).toEqual([]);
+      expect(asks(30, { role: "calls", member: "caller" })).toEqual([]);
+      expect(asks(0, { role: "closed" })).toEqual([]);
+    });
+
+    it("by temperature: only where nothing is left of it", () => {
+      const by = (points: number, may_call = false) => card({ role: "adds", state: "asks", shortfall: 0.5, points, may_call }, language).why.slice(1);
+      expect(by(0)).toEqual([HELD]);
+      expect(by(20)).toEqual([]);
+      expect(by(0, true)).toEqual([]);
+    });
+  });
+
+  it("its points cannot be worked out: what it asks for, no points and no limit of its own", () => {
+    const row = { role: "no_power", state: "asks", way: "percent", demand: 40, points: null, own_limit: null };
+    const one = card(row, language, { house: { points: 0, threshold_w: null, ran: false } });
+    expect(one.head).toMatchObject({ icon: "warning", tone: "warning" });
+    expect(one.part).toBeNull();
+    expect(one.why).toEqual([words("By per cent: asks for 40% of 1000\u00a0W", "Według procentów: prosi o 40% z\u00a01000\u00a0W")]);
+    expect(one.limits).toEqual([]);
+    expect(card({ ...row, power_w: null }, language).limits).toEqual([]);
   });
 
   it.each<[Raw, string, string]>([
@@ -229,6 +311,19 @@ describe.each(LANGUAGES)("a tile speaks in its zone's way (%s)", (language) => {
     for (const row of [{ own_limit: null }, { own_limit: Number.NaN }, { way: null, role: "no_way" }]) {
       expect(card(row, language).limits).toEqual([]);
     }
+  });
+
+  it("a zone by per cent whose whole power is under the threshold says that it never gets there alone", () => {
+    const never = words(
+      "Never reaches Versatile Thermostat's power threshold alone, only helps the others",
+      "Sama nie osiągnie progu mocy z Versatile Thermostat, tylko pomaga innym",
+    );
+    expect(card({ way: "percent", power_w: 500, own_limit: null }, language).limits).toEqual([never]);
+    // by temperature, or with one of the two powers not known, there is nothing to say
+    expect(card({ power_w: 500, own_limit: null }, language).limits).toEqual([]);
+    expect(card({ way: "percent", power_w: null, own_limit: null }, language).limits).toEqual([]);
+    expect(card({ way: "percent", own_limit: null }, language, { house: { points: 0, threshold_w: null, ran: false } }).limits).toEqual([]);
+    expect(card({ way: "percent", own_limit: null }, language, { house: null }).limits).toEqual([]);
   });
 
   it("a zone that may not call alone says so instead", () => {
@@ -257,7 +352,7 @@ describe.each(LANGUAGES)("a tile speaks in its zone's way (%s)", (language) => {
     expect(card(row, language).limits).toHaveLength(1);
     expect(ran({ ...row, holds: false }, language).limits).toHaveLength(1);
     expect(ran({ ...row, holds: "true" }, language).limits).toHaveLength(1);
-    expect(card(row, language, { house: { fill: 100, ran: "true" } }).limits).toHaveLength(1);
+    expect(card(row, language, { house: { points: 100, ran: "true" } }).limits).toHaveLength(1);
     expect(card(row, language, { house: null }).limits).toHaveLength(1);
   });
 });
@@ -289,6 +384,7 @@ describe.each(LANGUAGES)("no answer to read (%s)", (language) => {
     for (const one of [of({ kind: "not_running" }), of({ kind: "unreadable" }), of({ kind: "loading" })]) {
       expect(one.limits).toEqual([]);
       expect(one.why).toEqual([]);
+      expect(one.part).toBeNull();
     }
   });
 });
@@ -299,7 +395,7 @@ describe.each(LANGUAGES)("no raw key, no {placeholder} (%s)", (language) => {
       for (const way of ["temperature", "percent", null]) {
         for (const state of ["asks", "none", "skipped", null]) {
           for (const control of ["active", "waiting", "from_the_future"]) {
-            const one = ran({ role, way, state, part: 30, member: "joined", holds: true, to_end: 1, problem: "stale" }, language, { control });
+            const one = ran({ role, way, state, points: 30, member: "joined", holds: true, to_end: 1, problem: "stale" }, language, { control });
             for (const text of textsOf(one)) {
               expect(text, `${role} ${way} ${state}`).not.toMatch(/\{\w*\}|^(dashboard|entity|issues)\.|undefined|NaN|\[object/);
             }
