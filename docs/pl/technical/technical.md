@@ -102,7 +102,7 @@ repozytorium.
 |---|---|
 | `reading.py` | Zamienia surowe wartości strefy (`ZoneRaw`) na to, co wiedzą o niej reguły (`ZoneInput`), z pierwszym znalezionym problemem: niepodłączona, niegotowa, tryb nieznany, za stara, zatrzymana przez zabezpieczenie VT |
 | `zone.py` | Co robi jedna strefa, niezależnie od mechanizmu: czy chce ciepła, czy jej zawór lub przekaźnik liczy się jako otwarty, czy przekaźnik ma przerwę, ile brakuje jej do nastawy, czy jej termometr milczy (`step_zone`) |
-| `house.py` | Decyzja domu ze wszystkich stref: wartość każdej strefy według jej mechanizmu, jej własny próg i udział, suma, start i jego cofnięcie, kto jest w wezwaniu i kto je podtrzymuje oraz grzanie (`decide`) |
+| `house.py` | Decyzja domu ze wszystkich stref: udział każdej strefy według jej mechanizmu, suma, start i jego cofnięcie, kto jest w wezwaniu i kto je podtrzymuje oraz grzanie (`decide`) |
 | `answer.py` | Odpowiedź w czasie: jak długo obowiązuje, kiedy po przerwie wtyczka znów może odpowiadać, kiedy trzeba ponownie poprosić VT |
 | `compare.py` | Odpowiedź obok tego, co zdecydowałyby progi VT, w minutach i w okresach |
 | `rogue.py` | Oznaczenie strefy, która wciąż prosi o ciepło |
@@ -116,12 +116,15 @@ repozytorium.
 przekaźnik zgłoszono jako otwarty i od jak dawna oraz czy przekaźnik ma fazę „wyłączony”, którą można
 przetrzymać. Strefa bez świeżej temperatury jest niepewna: nie ma udziału ani miejsca w wezwaniu.
 
-**Decyzja domu.** `decide` daje każdej strefie wartość według jej mechanizmu (brak temperatury albo
-prośba), dzieli ją przez własny próg strefy i dodaje udziały stref, które się liczą. Mechanizm decyduje tylko o tym, co odczytuje się ze
-strefy, i o jej końcu (`house.py`). Suma równa 1 rozpoczyna wezwanie, cofane, dopóki kocioł nie pracował; potem
-wezwanie trwa, aż strefy, które je podtrzymują, mają dość. „Grzać” pada w jednym miejscu, tylko gdy
-woda ma którędy płynąć. Każda decyzja nazywa udział każdej strefy (`ZoneShare`), a teksty na ekranie
-powstają tylko z tych kodów.
+**Decyzja domu.** `decide` daje udział każdej strefie, która się liczy, i dodaje te udziały. Według
+temperatury udział to brak podzielony przez własny próg strefy, który bierze się z jej mocy wobec mediany
+stref. Według procentów to prośba razy moc strefy przez próg mocy VT, obie w watach; gdy jednej z nich
+brakuje, udział wynosi 0. Od własnego procentu taka strefa ma udział co najmniej 1, a poniżej niego
+traktuje się ją jak strefę, która nie może wołać sama. Mechanizm decyduje tylko o tym i o końcu strefy.
+Suma równa 1 (100 punktów na ekranie) rozpoczyna wezwanie, cofane, dopóki kocioł nie pracował; potem
+wezwanie trwa, aż strefy, które je podtrzymują, mają dość. „Grzać” pada w jednym miejscu, tylko gdy woda
+ma którędy płynąć. Każda decyzja nazywa udział każdej strefy (`ZoneShare`), a teksty na ekranie powstają
+tylko z tych kodów.
 
 **Oznaczenia** (`rogue.py`, `never.py`) mówią użytkownikowi o strefie. Nie zmieniają żadnej decyzji.
 
@@ -149,14 +152,16 @@ powstają tylko z tych kodów.
 - VT ma jedno miejsce na taką wtyczkę. Innej, która już tam jest, wtyczka nie zastępuje ani nie
   przejmuje po niej miejsca.
 - `read_central` czyta, czy ustawione są oba polecenia kotła, opóźnienie załączenia VT (czas, jaki
-  dostają zawory na otwarcie) i jego dwa progi. `set_count_threshold` to jedyny zapis wtyczki.
+  dostają zawory na otwarcie) i jego dwa progi. Próg mocy podaje też w watach, według jednostki encji VT
+  (W albo kW), dla stref według procentów. `set_count_threshold` to jedyny zapis wtyczki.
 
 ### Pętla (`runtime.py`)
 
 `ZbdRuntime` trzyma stany stref i domu, ocenia, przechowuje ostatni wynik (`Snapshot`), daje
-polecenie VT i powiadamia słuchaczy. `ControlView` mówi jednym słowem, czy VT idzie za wtyczką:
-`active`, `waiting`, `unsupported`, `taken` albo `not_configured`. Jedną ocenę krok po kroku
-opisuje [rozdział 4](#4-jedna-ocena).
+polecenie VT i powiadamia słuchaczy. Próg mocy VT, jego opóźnienie załączenia i moce stref czyta przy
+każdej ocenie; ostatnie odczytane obowiązują, dopóki nie da się ich odczytać. `ControlView` mówi jednym
+słowem, czy VT idzie za wtyczką: `active`, `waiting`, `unsupported`, `taken` albo `not_configured`. Jedną
+ocenę krok po kroku opisuje [rozdział 4](#4-jedna-ocena).
 
 ### Ustawienia (`options.py`, `config_flow.py`, `settings_api.py`, `units.py`)
 
@@ -176,10 +181,10 @@ opisuje [rozdział 4](#4-jedna-ocena).
 
 | Moduł | Co robi |
 |---|---|
-| `entity.py` | Podstawa encji i jedyne miejsce, które zamienia wynik na stany i atrybuty |
+| `entity.py` | Podstawa encji i jedyne miejsce, które zamienia wynik na stany i atrybuty; tu udział staje się całkowitymi punktami |
 | `binary_sensor.py` | Wezwanie do grzania: odpowiedź, którą dostaje VT; „Brak ciepła z kotła” |
 | `heat.py` | `HeatWatch`: podaje regule z `core/heat.py` pytania VT, encję pompy i zegar, dla czujnika „Brak ciepła z kotła” |
-| `sensor.py` | Zgodność z regułą VT, dwa liczniki minut, stan każdej strefy: czy potrzebuje ciepła, jej mechanizm, udział i własny próg |
+| `sensor.py` | Zgodność z regułą VT, dwa liczniki minut, stan każdej strefy: czy potrzebuje ciepła, jej mechanizm, punkty i własny próg |
 | `issues.py` | Naprawy: `IssueWatcher` czyta każdy warunek po każdej ocenie i pokazuje naprawę albo ją usuwa po jej czasie |
 | `repairs.py` | Dwie naprawy z przyciskiem: oba progi VT wyłączone oraz strefa, która wciąż prosi |
 | `diagnostics.py` | Plik diagnostyki, bez nazw stref i identyfikatorów encji |
@@ -203,7 +208,7 @@ wpisy w rejestrze zostają, więc wracają te same encje.
 
 | Polecenie | Kto może pytać | Co daje |
 |---|---|---|
-| `vtherm_zone_boiler_demand/dashboard` | każdy zalogowany użytkownik | to, co teraz pokazują encje i naprawy, z sumą otwartych stref, mechanizmem, udziałem, własnym progiem, temperaturą i nastawą każdej strefy w jednostce HA |
+| `vtherm_zone_boiler_demand/dashboard` | każdy zalogowany użytkownik | to, co teraz pokazują encje i naprawy, z punktami otwartych stref razem, progiem mocy VT oraz mechanizmem, punktami, mocą, własnym progiem, temperaturą i nastawą każdej strefy w jednostce HA |
 | `vtherm_zone_boiler_demand/history` | każdy zalogowany użytkownik | ostatnie 24 godziny na wykres |
 | `vtherm_zone_boiler_demand/settings` | administratorzy | strony ustawień z tekstami, wartościami i zakresami |
 | `vtherm_zone_boiler_demand/settings/save` | administratorzy | zapisuje jedną stronę albo mówi, co jest w niej źle |

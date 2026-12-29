@@ -100,7 +100,7 @@ docs/                                            the documentation, one folder p
 |---|---|
 | `reading.py` | Turns the raw values of a zone (`ZoneRaw`) into what the rules know of it (`ZoneInput`), with the first problem found: not linked, not ready, mode unknown, too old, stopped by VT's safety |
 | `zone.py` | What one zone does, whatever its way of calling: whether it wants heat, whether its valve or relay counts as open, whether a relay rests in its pause, how far below its setpoint it is, whether its thermometer is silent (`step_zone`) |
-| `house.py` | The house's decision from all the zones: each zone's value by its way, its own limit and its part, the sum, the start and its taking back, who is in the call and who holds it, and the heat (`decide`) |
+| `house.py` | The house's decision from all the zones: each zone's part by its way, the sum, the start and its taking back, who is in the call and who holds it, and the heat (`decide`) |
 | `answer.py` | The answer over time: how long it holds, when the plugin may answer again after a break, when VT must be asked again |
 | `compare.py` | The answer beside what VT's thresholds would decide, in minutes and in spells |
 | `rogue.py` | The flag of a zone that keeps asking for heat |
@@ -115,10 +115,13 @@ heat (a wish), whether the valve or relay is reported open and for how long, and
 the OFF phase it can bridge. A zone without a fresh temperature is unsure: it has no part and no place
 in a call.
 
-**The house's decision.** `decide` gives each zone a value by its way (the shortage of temperature, or
-the request), divides it by the zone's own limit and adds the parts of the zones that count. The way only decides what is read of a zone and its
-end (`house.py`). A sum of 1 starts a call, taken back while the boiler has not run; then
-the call goes on until the zones that hold it are done. "Heat" is given in one place, only while the
+**The house's decision.** `decide` gives each zone that counts a part and adds the parts up. By
+temperature the part is the shortage over the zone's own limit, which comes from its power beside the
+median of the zones. By per cent it is the request times the zone's power over VT's power threshold,
+both in watts; without one of the two it is 0. From a per cent of its own such a zone has a part of 1 at
+least, and under it the zone is held as one that may not call alone. The way decides only this and the
+zone's end. A sum of 1 (100 points on the screen) starts a call, taken back while the boiler has not run;
+then the call goes on until the zones that hold it are done. "Heat" is given in one place, only while the
 water has a way. Every decision names each zone's part in it (`ZoneShare`), and the texts on the screen
 are made from those codes only.
 
@@ -147,14 +150,17 @@ are made from those codes only.
   running VT cannot ask a plugin; a method being there proves nothing.
 - VT has one place for such a plugin. Another one there is neither replaced nor taken over later.
 - `read_central` reads whether the boiler's two commands are set, VT's activation delay (the time the
-  valves get to open) and its two thresholds. `set_count_threshold` is the plugin's only write.
+  valves get to open) and its two thresholds. The power threshold is also given in watts, by the unit of
+  VT's number entity (W or kW), for the zones by per cent. `set_count_threshold` is the plugin's only
+  write.
 
 ### The loop (`runtime.py`)
 
 `ZbdRuntime` holds the states of the zones and of the house, evaluates, keeps the last result
-(`Snapshot`), gives the command to VT and tells its listeners. `ControlView` says in one word
-whether VT follows: `active`, `waiting`, `unsupported`, `taken` or `not_configured`.
-[Section 4](#4-one-evaluation) follows one evaluation.
+(`Snapshot`), gives the command to VT and tells its listeners. VT's power threshold, its activation
+delay and the zones' powers are read in every evaluation; the last ones read stand while they cannot be
+read. `ControlView` says in one word whether VT follows: `active`, `waiting`, `unsupported`, `taken` or
+`not_configured`. [Section 4](#4-one-evaluation) follows one evaluation.
 
 ### Settings (`options.py`, `config_flow.py`, `settings_api.py`, `units.py`)
 
@@ -173,10 +179,10 @@ whether VT follows: `active`, `waiting`, `unsupported`, `taken` or `not_configur
 
 | Module | What it does |
 |---|---|
-| `entity.py` | The base of the entities and the one place that words a snapshot as states and attributes |
+| `entity.py` | The base of the entities and the one place that words a snapshot as states and attributes; a part becomes whole points here |
 | `binary_sensor.py` | The heat call: the answer VT gets; "Heat unavailable" |
 | `heat.py` | `HeatWatch`: feeds the rule of `core/heat.py` with VT's questions, the pump's entity and the clock, for the sensor "Heat unavailable" |
-| `sensor.py` | The agreement with VT's rule, the two minute counters, each zone's state: whether it needs heat, its way of calling, its part and its own limit |
+| `sensor.py` | The agreement with VT's rule, the two minute counters, each zone's state: whether it needs heat, its way of calling, its points and its own limit |
 | `issues.py` | The repairs: `IssueWatcher` reads each condition after every evaluation and raises or clears it after its hold time |
 | `repairs.py` | The two repairs with a button: VT's thresholds both off, and a zone that keeps asking |
 | `diagnostics.py` | The diagnostics download, without zone names and entity ids |
@@ -200,7 +206,7 @@ Their registry entries stay, so the same entities come back.
 
 | Command | Who may ask | What it gives |
 |---|---|---|
-| `vtherm_zone_boiler_demand/dashboard` | any signed-in user | what the entities and the repairs show now, with the sum of the open zones, each zone's way, part, own limit, temperature and setpoint in HA's unit |
+| `vtherm_zone_boiler_demand/dashboard` | any signed-in user | what the entities and the repairs show now, with the points of the open zones together, VT's power threshold, and each zone's way, points, power, own limit, temperature and setpoint in HA's unit |
 | `vtherm_zone_boiler_demand/history` | any signed-in user | the last 24 hours for the chart |
 | `vtherm_zone_boiler_demand/settings` | administrators | the settings pages with their texts, values and ranges |
 | `vtherm_zone_boiler_demand/settings/save` | administrators | saves one page, or says what is wrong with it |
