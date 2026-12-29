@@ -545,20 +545,27 @@ class ToldThreshold:
     watts: float
 
 
-def told_threshold(central: VtCentral, last: ToldThreshold | None) -> ToldThreshold | None:
+def told_threshold(
+    central: VtCentral, last: ToldThreshold | None, total_w: float
+) -> ToldThreshold | None:
     """The power threshold that holds now: what VT shows, or ``last`` while it cannot be read.
+    ``total_w``: the power of all zones VT counts, 0 where none is known.
 
     VT gives its number the unit of the home's power sensor and falls back to W while that sensor
     is not there, without converting the number: 1.5 kW is then shown as 1.5 W, or 500 W as 500 kW.
-    So the same number in the other unit is no new threshold: ``last`` stands until the number
-    itself changes. (Whoever changes the unit on purpose restarts VT, which converts it.)"""
+    So the same number in the other unit is no new threshold. Of the two readings, a thousand times
+    apart, the larger holds where the zones can reach it (a threshold of less than a thousandth of
+    their power says nothing), else ``last``, until the number itself changes. (Whoever changes the
+    unit on purpose restarts VT, which converts the number.)"""
     number, watts = central.power_threshold, central.power_threshold_w
     unit = central.power_threshold_unit
     if number is None or watts is None or unit is None:
         return last
-    if last is not None and number == last.number and unit != last.unit:
-        return last
-    return ToldThreshold(number, unit, watts)
+    now = ToldThreshold(number, unit, watts)
+    if last is None or number != last.number or unit == last.unit:
+        return now
+    larger = now if now.watts > last.watts else last
+    return larger if larger.watts <= total_w else last
 
 
 def read_central(hass: HomeAssistant) -> VtCentral:
