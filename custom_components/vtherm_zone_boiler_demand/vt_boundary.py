@@ -535,6 +535,10 @@ def _watts(hass: HomeAssistant, entity_id: str | None) -> tuple[float | None, st
     return (None, None) if power is None else (power, str(unit))
 
 
+_ROUNDING: Final = 1e-6
+"""kW become watts with an error this small at most."""
+
+
 @dataclass(frozen=True, slots=True)
 class ToldThreshold:
     """VT's power threshold as it was last told."""
@@ -565,7 +569,7 @@ def told_threshold(
     if last is None or number != last.number or unit == last.unit:
         return now
     larger = now if now.watts > last.watts else last
-    return larger if larger.watts <= total_w else last
+    return larger if larger.watts <= total_w * (1.0 + _ROUNDING) else last
 
 
 def read_central(hass: HomeAssistant) -> VtCentral:
