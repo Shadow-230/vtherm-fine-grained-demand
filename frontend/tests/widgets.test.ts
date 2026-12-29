@@ -150,7 +150,7 @@ describe("the house widget", () => {
     expect(text).toContain("Cannot be read: Study");
     // how near the start is belongs to the gauges; that all is as it should be needs no words
     expect([...(element.shadowRoot?.querySelectorAll("svg.gauge") ?? [])].map((one) => one.getAttribute("aria-label"))).toEqual([
-      "By power: 240\u00a0W; the boiler starts from 800\u00a0W",
+      "By power: 240\u00a0W; starts at 800\u00a0W together",
       "By temperature: enough to start the boiler",
     ]);
     expect(text).not.toContain("follows this plugin");

@@ -162,8 +162,8 @@
       "no_zones": "Brak stref do pokazania",
       "gauge": {
         "none": "Teraz nie ma czego pokazać.",
-        "start_power": "kocioł rusza od {power}",
-        "start_temperature": "kocioł rusza od kreski",
+        "start_power": "start od {power} razem",
+        "start_temperature": "start od kreski",
         "no_threshold": "brak progu mocy w VT",
         "ran": "wezwanie trwa",
         "unknown": "nie wiadomo",
@@ -194,7 +194,7 @@
           "held_open": "zawór otwarty, ale nie prosi",
           "unsure": "termometr milczy",
           "no_way": "nie wybrano mechanizmu",
-          "no_percent": "nie podaje, o ile prosi",
+          "no_percent": "nie podaje, o ile mocy prosi",
           "unreadable": "nie da się odczytać",
           "zone_off": "wyłączona",
           "window_open": "otwarte okno",
@@ -253,7 +253,7 @@
         "no_threshold": "{asked}, brak progu mocy w VT",
         "enough": "dość",
         "little": "za mało",
-        "none": "nikt nie prosi"
+        "none": "żadna strefa się nie liczy"
       },
       "readout": {
         "title": "Wybrana chwila: {time}",

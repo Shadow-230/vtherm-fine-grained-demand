@@ -68,7 +68,7 @@ const HEADS: Record<string, readonly [string, string, Words]> = {
     "warning",
     {
       en: "Set to call by power, but its thermostat does not say how much it asks for: does not call",
-      pl: "Ma wołać według mocy, ale jej termostat nie podaje, o ile prosi: nie woła",
+      pl: "Ma wołać według mocy, ale jej termostat nie podaje, o ile mocy prosi: nie woła",
     },
   ],
 };

@@ -162,8 +162,8 @@
       "no_zones": "No zone to show",
       "gauge": {
         "none": "Nothing to show now.",
-        "start_power": "the boiler starts from {power}",
-        "start_temperature": "the boiler starts at the mark",
+        "start_power": "starts at {power} together",
+        "start_temperature": "starts at the mark",
         "no_threshold": "no power threshold in VT",
         "ran": "the call goes on",
         "unknown": "not known",
@@ -253,7 +253,7 @@
         "no_threshold": "{asked}, no power threshold in VT",
         "enough": "enough",
         "little": "too little",
-        "none": "nobody asks"
+        "none": "no zone counts"
       },
       "readout": {
         "title": "The chosen moment: {time}",

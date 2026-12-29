@@ -1191,12 +1191,12 @@ describe("readoutAt and readoutText", () => {
     expect(lines(16_000)).toEqual(["By power: no data", "By temperature: no data"]);
   });
 
-  it("by temperature: enough from the whole start on, nobody asks at 0", () => {
+  it("by temperature: enough from the whole start on; at 0 no zone counts, though one may ask", () => {
     const said = (shortage: number | null) => {
       const view = historyOf(recordOf({ points: [row(FROM + 100, null, false, null, "plugin", [], 0.5), row(FROM + 200, null, false, null, "plugin", [], shortage)] }));
       return readoutAt(modelOf(view), FROM + 500, en, "en").lines[0]?.text.split(" (")[0];
     };
-    expect([0, 0.001, 0.999, 1, 1.7, null].map(said)).toEqual(["nobody asks", "too little", "too little", "enough", "enough", "no data"]);
+    expect([0, 0.001, 0.999, 1, 1.7, null].map(said)).toEqual(["no zone counts", "too little", "too little", "enough", "enough", "no data"]);
   });
 
   it("a home with one way has no line of the other", () => {

@@ -74,8 +74,8 @@ describe("the gauge by power", () => {
       way: "percent",
       title: "By power",
       value: "1500\u00a0W",
-      caption: "the boiler starts from 1500\u00a0W",
-      label: "By power: 1500\u00a0W; the boiler starts from 1500\u00a0W",
+      caption: "starts at 1500\u00a0W together",
+      label: "By power: 1500\u00a0W; starts at 1500\u00a0W together",
     });
     expect(one.filled).toBeCloseTo(START);
     expect(one.start).toBeCloseTo(START);
@@ -87,8 +87,8 @@ describe("the gauge by power", () => {
     expect(gauge(byPower([300, 700]), pl, "pl")).toMatchObject({
       title: "Według mocy",
       value: "1000\u00a0W",
-      caption: "kocioł rusza od 1500\u00a0W",
-      label: "Według mocy: 1000\u00a0W; kocioł rusza od 1500\u00a0W",
+      caption: "start od 1500\u00a0W razem",
+      label: "Według mocy: 1000\u00a0W; start od 1500\u00a0W razem",
     });
   });
 
@@ -130,7 +130,7 @@ describe("the gauge by temperature", () => {
       way: "temperature",
       title: "By temperature",
       value: "too little",
-      caption: "the boiler starts at the mark",
+      caption: "starts at the mark",
       label: "By temperature: too little to start the boiler",
     });
     expect(one.filled).toBeCloseTo(0.9 * START);
@@ -216,7 +216,7 @@ describe("what is not known is said, never drawn as 0", () => {
     ["a text", "50"],
     ["missing", undefined],
   ])("a sum that is %s", (_label, value) => {
-    expect(gauge(byPower([300], { asked_w: value }))).toMatchObject({ ...unknown, label: "By power: not known; the boiler starts from 1500\u00a0W" });
+    expect(gauge(byPower([300], { asked_w: value }))).toMatchObject({ ...unknown, label: "By power: not known; starts at 1500\u00a0W together" });
     expect(gauge(byTemperature([0.3], { shortage_fill: value }))).toMatchObject({ ...unknown, label: "By temperature: not known" });
     expect(gauge(byPower([300], { asked_w: value }), pl, "pl").value).toBe("nie wiadomo");
     expect(knownGauges(gaugesOf(byPower([300], { asked_w: value }), en, "en"))).toBeNull();
@@ -624,12 +624,12 @@ describe("the page, with the plugin running", () => {
     const gauges = [...shadow(element).querySelectorAll("svg.gauge")];
     expect(gauges.map((one) => one.getAttribute("role"))).toEqual(["img", "img"]);
     expect(gauges.map((one) => one.getAttribute("aria-label"))).toEqual([
-      "By power: 240\u00a0W; the boiler starts from 800\u00a0W",
+      "By power: 240\u00a0W; starts at 800\u00a0W together",
       "By temperature: enough to start the boiler",
     ]);
     expect(gauges.map((one) => words(one.querySelector(".big")))).toEqual(["240 W", "enough"]);
     expect([...shadow(element).querySelectorAll(".gauge-title")].map(words)).toEqual(["By power", "By temperature"]);
-    expect([...shadow(element).querySelectorAll(".gauge-caption")].map(words)).toEqual(["the boiler starts from 800 W", "the boiler starts at the mark"]);
+    expect([...shadow(element).querySelectorAll(".gauge-caption")].map(words)).toEqual(["starts at 800 W together", "starts at the mark"]);
     // what is drawn beside the pictures is in their labels: a screen reader hears it once
     for (const one of shadow(element).querySelectorAll(".gauge-title, .gauge-caption")) expect(one.getAttribute("aria-hidden")).toBe("true");
     // the filled arcs, a line between the two zones by temperature, and the marks

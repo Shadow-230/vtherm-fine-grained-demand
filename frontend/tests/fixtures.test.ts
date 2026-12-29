@@ -208,8 +208,8 @@ describe("what the panel says of each shared answer", () => {
     expect(house("idle-no-zones").why).toBe("No zone to ask. Tick the zones that heat from the boiler in Versatile Thermostat");
   });
 
-  const FROM_150 = "the boiler starts from 150\u00a0W";
-  const MARK = "the boiler starts at the mark";
+  const FROM_150 = "starts at 150\u00a0W together";
+  const MARK = "starts at the mark";
 
   it.each<[FixtureName, (string | null)[][]]>([
     ["heat-together", [["By power", "180\u00a0W", FROM_150], ["By temperature", "too little", MARK]]],
@@ -220,7 +220,7 @@ describe("what the panel says of each shared answer", () => {
     ["heat-failed", []],
     ["idle-nothing", [["By power", "0\u00a0W", FROM_150], ["By temperature", "nobody asks", MARK]]],
     ["idle-below-limit", [["By power", "90\u00a0W", FROM_150], ["By temperature", "nobody asks", MARK]]],
-    ["idle-custom-limits", [["By power", "300\u00a0W", "the boiler starts from 1500\u00a0W"], ["By temperature", "too little", MARK]]],
+    ["idle-custom-limits", [["By power", "300\u00a0W", "starts at 1500\u00a0W together"], ["By temperature", "too little", MARK]]],
     ["idle-too-short", [["By temperature", "enough", MARK]]],
     ["idle-resting", [["By power", "200\u00a0W", "the call goes on"]]],
     ["idle-no-power", [["By power", "800\u00a0W", "no power threshold in VT"], ["By temperature", "too little", MARK]]],
