@@ -8,5 +8,5 @@
   "issues": [
     {"id": "no_zones", "key": "no_zones", "placeholders": {}}
   ],
-  "house": {"fill": null, "ran": false}
+  "house": {"points": null, "threshold_w": 150, "ran": false}
 }

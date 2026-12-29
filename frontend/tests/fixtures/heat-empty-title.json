@@ -8,10 +8,10 @@
       "id": "entry-loft", "title": "entry-loft",
       "state": "asks", "role": "calls", "way": "percent", "blocked": null, "problem": null,
       "may_call": true, "member": "caller", "holds": true, "demand": 99.0, "shortfall": 0.7,
-      "part": 660.0, "own_limit": 15.0, "to_end": 94.0, "temperature": 20.3, "setpoint": 21.0
+      "points": 660, "power_w": 1000, "own_limit": 15.0, "to_end": 94.0, "temperature": 20.3, "setpoint": 21.0
     }
   ],
   "others": [],
   "issues": [],
-  "house": {"fill": 660.0, "ran": false}
+  "house": {"points": 660, "threshold_w": 150, "ran": false}
 }

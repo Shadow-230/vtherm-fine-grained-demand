@@ -34,7 +34,7 @@ const ZONES_OF_IDLE = [
 function zonesOffAnswer() {
   const zone = (id, title, extra) => ({
     id, title, state: "none", role: "warm", way: "temperature", blocked: null, problem: null, may_call: true,
-    member: null, holds: false, demand: 0, shortfall: 0, part: 0, own_limit: 0.1, to_end: null,
+    member: null, holds: false, demand: 0, shortfall: 0, points: 0, power_w: 1000, own_limit: 0.1, to_end: null,
     temperature: 21, setpoint: 21, ...extra,
   });
   return {

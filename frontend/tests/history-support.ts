@@ -1,7 +1,7 @@
 // What the tab's tests share: sample answers of the plugin's `history` command, as `history.py` and
 // `core/history.py` (`answer_of`) send them: `{from, to, zones: [{id, title}], points: [[t, votes|null,
 // call|null, call_on, null, "plugin"|"vt", [[zone index, state]]]], power: null, gaps: [[from, to]]}`;
-// the votes are the fill in per cent of what starts the boiler. Generic sample values only; every answer is built here,
+// the votes are the points of the open zones together, and 100 start the boiler. Generic sample values only; every answer is built here,
 // none is read from a shared file.
 import { historyOf, type HistoryView } from "../src/history";
 
@@ -15,7 +15,7 @@ export const COMMAND = "vtherm_zone_boiler_demand/history";
 /** What the command answers: plain data a test may change a part of. */
 export type Record_ = Record<string, unknown>;
 
-/** One row of `points`: the time, the fill, the call, the start limit and an empty place, who decided, the
+/** One row of `points`: the time, the points, the call, the start limit and an empty place, who decided, the
  * zones that changed. */
 export function row(
   at: number,
@@ -45,14 +45,14 @@ export function recordOf(patch: Record_ = {}): Record_ {
   };
 }
 
-/** A day with something in it: the fill changes, a gap, a stretch Versatile Thermostat decided. Times in
+/** A day with something in it: the points change, a gap, a stretch Versatile Thermostat decided. Times in
  * seconds after `FROM`:
  *
- * - 3600: 150 %, the plugin calls; the living room counts, the bedroom asks but does not count
- * - 10800: 50 %, no call; the living room needs none
+ * - 3600: 150 points, the plugin calls; the living room counts, the bedroom asks but does not count
+ * - 10800: 50 points, no call; the living room needs none
  * - 14400 to 18000: a gap (nobody watched)
- * - 18000: Versatile Thermostat decides, nothing known of the fill; every zone unknown
- * - 30000: 200 %, the plugin calls; the living room counts, the bedroom asks but does not count
+ * - 18000: Versatile Thermostat decides, nothing known of the points; every zone unknown
+ * - 30000: 200 points, the plugin calls; the living room counts, the bedroom asks but does not count
  */
 export const AT = { first: FROM + 3600, second: FROM + 10800, gapFrom: FROM + 14400, gapTo: FROM + 18000, vt: FROM + 18000, last: FROM + 30000 };
 

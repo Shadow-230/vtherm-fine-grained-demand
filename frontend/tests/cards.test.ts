@@ -11,6 +11,7 @@ import type { Hass } from "@vtherm/dashboard-sdk";
 import { createFakeHass, type FakeHass } from "@vtherm/dashboard-sdk/testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CHART_TAG, HistoryChart } from "../src/chart";
+import { translations } from "../src/texts";
 import enTexts from "../translations/en.json";
 import plTexts from "../translations/pl.json";
 import { answerOf, zoneOf, type Answer, type SampleName } from "./samples";
@@ -627,8 +628,8 @@ describe("the boiler card", () => {
     const text = drawn(element);
     expect(text).toContain(say("en", "cards.boiler.title"));
     expect(text).toContain("Heat needed");
-    expect(text).toContain("The open zones together need enough heat to start the boiler");
-    expect(text).toContain("Zones that count: 3 of 5: Living room, Bedroom, Hallway");
+    expect(text).toContain(translations.resolve("en", "entity.binary_sensor.heat_call.state_attributes.reason.state.together"));
+    expect(text).toContain("Zones that count: 3 of 5: Living room (100 pts), Bedroom (30 pts), Hallway (20 pts)");
     expect(element.shadowRoot?.querySelector("svg.gauge")).not.toBeNull();
     expect(chartOf(element)).toBeNull();
     expect(text).not.toMatch(RAW);

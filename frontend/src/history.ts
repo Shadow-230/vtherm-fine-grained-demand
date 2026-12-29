@@ -1,7 +1,7 @@
 // The last 24 hours for the charts, the tab's and the house card's: the answer of the plugin's
 // `vtherm_zone_boiler_demand/history` command read as a `HistoryView`, how it is asked (at opening
 // and every five minutes), and the pure model the chart draws and words: for every moment of the
-// day the fill with the start limit as it was then, each zone's state and the plugin's call to the
+// day the points of the open zones with the start limit as it was then, each zone's state and the plugin's call to the
 // boiler.
 //
 // Rules of the model (the plugin's `core/history.py` is the other side of them):
@@ -16,7 +16,7 @@
 import type { ReactiveController } from "lit";
 import { IncompleteAnswer } from "./answer";
 import { codeOf, NOT_RUNNING_CODES, type PollHost } from "./poll";
-import { formatted, localeOf, shareText, type Translate } from "./shared";
+import { START_POINTS, TOP_POINTS, formatted, localeOf, pointsFigure, pointsText, type Translate } from "./shared";
 
 /** The plugin's websocket command (`history.py`, `COMMAND`). */
 export const HISTORY_COMMAND = "vtherm_zone_boiler_demand/history";
@@ -44,7 +44,7 @@ export interface HistoryZone {
 export interface HistoryPoint {
   /** UTC seconds. */
   at: number;
-  /** The fill, in per cent of what starts the boiler; `null`: not known. */
+  /** The points of the open zones together; `null`: not known. */
   votes: number | null;
   /** What Versatile Thermostat gets; `null`: no answer. */
   call: boolean | null;
@@ -72,7 +72,7 @@ function figure(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-/** A finite number ≥ 0, else `null`: a negative fill is not known either. */
+/** A finite number ≥ 0, else `null`: negative points are not known either. */
 function amount(value: unknown): number | null {
   const number = figure(value);
   return number === null || number < 0 ? null : number;
@@ -302,7 +302,7 @@ export type ZoneKind = Mark | "nodata";
  * plugin decided; `nodata`. */
 export type CallKind = "heat" | "idle" | "vt" | "nodata";
 
-/** A stretch of the upper chart: the fill, the start limit and who decided, as they were then. */
+/** A stretch of the upper chart: the points, the start limit and who decided, as they were then. */
 export interface VotesSpan {
   from: number;
   to: number;
@@ -450,7 +450,7 @@ export const FIRST_RANGE = 6;
 /** The chart is never narrower than this, however young the record is. */
 const LEAST_WINDOW_S = 900;
 
-/** Where the record begins to know something: the first stretch with a fill, a decider, a zone's state or a
+/** Where the record begins to know something: the first stretch with points, a decider, a zone's state or a
  * call; the window's start where nothing is known at all. */
 export function knownFrom(model: HistoryModel): number {
   const starts = [
@@ -544,10 +544,15 @@ export const reducedCall = (spans: readonly Span<CallKind>[], from: number, to: 
 
 // ----------------------------------------------------------------------------------------- the scales
 
-/** The top of the upper chart and the lines across it, in per cent: 100 starts the boiler, and a
- * higher fill is drawn at the top. */
-export function votesScale(): { max: number; ticks: number[] } {
-  return { max: 200, ticks: [0, 100, 200] };
+/** The top of the upper chart and the lines across it, in points. The scale is always the same, so the start
+ * stands at one height whatever the day was: a cold morning of 1200 points must not press what is under the
+ * start into nothing. More than the top is drawn at the top, and `over` says that some stretch is. */
+export function votesScale(votes: readonly VotesSpan[]): { max: number; ticks: number[]; over: boolean } {
+  return {
+    max: TOP_POINTS,
+    ticks: [0, START_POINTS / 2, START_POINTS, TOP_POINTS],
+    over: votes.some((span) => !span.gap && span.votes !== null && span.votes > TOP_POINTS),
+  };
 }
 
 // ------------------------------------------------------------------------------------- times in words
@@ -648,7 +653,7 @@ export function summaryOf<K extends string>(
 
 /** A line of the words of a moment: what it is about stands apart from the sentence. */
 export interface ReadoutLine {
-  /** A zone's name, as it is, to be drawn as text, or "How near a start", "Boiler call"; `null` for a
+  /** A zone's name, as it is, to be drawn as text, or "Points together", "Boiler call"; `null` for a
    * line that goes with the one before it. */
   label: string | null;
   text: string;
@@ -676,7 +681,7 @@ function range(from: number, to: number, reference: number, language: string): s
   return `${dayClockText(from, reference, language)}–${clockText(to, language)}`;
 }
 
-/** The moment `time` of the chart in words: the fill with the start limit, who decided, every zone and
+/** The moment `time` of the chart in words: the points with the start limit, who decided, every zone and
  * the call; each with the stretch it holds for. Times are in the browser's zone. */
 export function readoutAt(model: HistoryModel, time: number, t: Translate, language: string): Readout {
   // A moment that is not a number reads as the newest one.
@@ -693,8 +698,8 @@ export function readoutAt(model: HistoryModel, time: number, t: Translate, langu
       lines.push({
         label: votesLabel,
         text: t("dashboard.chart.readout.votes", {
-          votes: shareText(votes.votes, language),
-          on: shareText(votes.callOn, language),
+          votes: pointsText(votes.votes, t, language),
+          on: pointsFigure(votes.callOn, language),
           range: stretch,
         }),
       });

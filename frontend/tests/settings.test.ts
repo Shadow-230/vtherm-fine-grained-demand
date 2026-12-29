@@ -658,6 +658,36 @@ describe("only the fields whose choices fit stand on the page", () => {
     expect(keysOf(page, { "two.by": "value" }, "one")).toContain("own_a");
   });
 
+  it("a zone by per cent: when it calls alone, and the request given for it, under two and three choices at once", () => {
+    const own = (way: string, may: boolean, by: string, alone: string): Page => {
+      const z = (name: string) => `one.${name}`;
+      const fields = [
+        field(z("way"), select(["temperature", "percent"]), way),
+        field(z("may_call"), boolean(), may),
+        field(z("limit_by"), select(LIMITS), by, { when: [is(z("way"), "temperature")] }),
+        field(z("own_k"), number(), 0.5, { when: [is(z("way"), "temperature"), is(z("limit_by"), "value")] }),
+        field(z("alone_by"), select(LIMITS), alone, { when: [is(z("way"), "percent"), is(z("may_call"), true)] }),
+        field(z("own_pct"), number("%"), 30, { when: [is(z("way"), "percent"), is(z("may_call"), true), is(z("alone_by"), "value")] }),
+        field(z("keep"), select(["while", "never"]), "while", { when: [is(z("may_call"), false)] }),
+      ];
+      return pageOf({ ...view(), pages: [{ id: "zones", title: "Zones", description: "", sections: [{ id: "one", name: "One", description: "", fields }] }] }, "zones");
+    };
+    const percent = own("percent", true, "auto", "auto");
+    expect(keysOf(percent, {})).toEqual(["way", "may_call", "alone_by"]);
+    // all three hold: the request can be written in
+    expect(keysOf(percent, { "one.alone_by": "value" })).toEqual(["way", "may_call", "alone_by", "own_pct"]);
+    // any one of the three not: it is gone
+    expect(keysOf(percent, { "one.alone_by": "value", "one.may_call": false })).toEqual(["way", "may_call", "keep"]);
+    expect(keysOf(percent, { "one.alone_by": "value", "one.way": "temperature" })).toEqual(["way", "may_call", "limit_by"]);
+    expect(keysOf(percent, { "one.alone_by": "auto" })).toEqual(["way", "may_call", "alone_by"]);
+    // stored so, and what is stored of the other way does not count
+    expect(keysOf(own("percent", true, "value", "value"), {})).toEqual(["way", "may_call", "alone_by", "own_pct"]);
+    expect(keysOf(own("percent", false, "value", "value"), {})).toEqual(["way", "may_call", "keep"]);
+    expect(keysOf(own("temperature", true, "value", "value"), {})).toEqual(["way", "may_call", "limit_by", "own_k"]);
+    // a request that is not on the page is not sent
+    expect(valuesOf(own("percent", false, "auto", "value"), {}).values).not.toHaveProperty(["one.own_pct"]);
+  });
+
   it("a zone stored as one way whose thermostat offers only the other keeps its way until it is changed", () => {
     const raw = zonesView({ way: "by_b", by: "value" });
     Object.assign((((raw["pages"] as Raw[])[0]!["sections"] as Raw[])[0]!["fields"] as Raw[])[0] as Raw, { selector: select([WAYS[0]]) });

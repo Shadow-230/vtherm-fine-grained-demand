@@ -5,6 +5,18 @@
     "unreadable": "Cannot be read now; trying again",
     "problem_unknown": "A problem this page does not know",
     "repair_unknown": "A problem is reported; see Repairs",
+    "points": {
+      "one": "point",
+      "few": "points",
+      "many": "points",
+      "other": "points"
+    },
+    "points_short": {
+      "one": "pt",
+      "few": "pts",
+      "many": "pts",
+      "other": "pts"
+    },
     "house": {
       "title": "Zone Boiler Demand: what the zones ask",
       "head": {
@@ -61,12 +73,14 @@
         "silent": "Their thermometer is silent: they do not count",
         "no_way": "Way of calling not chosen",
         "no_percent": "Set to per cent, but their thermostat gives none: they do not call",
+        "no_power": "They have no points: Versatile Thermostat has no power threshold, or not their power",
         "not_alone": "May not call the boiler alone"
       },
       "more": "More on the page “Overview”",
       "limits": {
-        "sum": "The parts of the open zones add up. The boiler starts at 100%.",
-        "capped": "A zone that may not call alone counts at most as much as the others.",
+        "sum": "The points of the open zones add up.",
+        "power": "For the zones by per cent, {n} points are {power}: Versatile Thermostat's power threshold.",
+        "capped": "A zone that may not call alone now has at most as many points as the others together.",
         "taken_back": "The boiler has not started yet: the call is taken back at once when the need goes."
       },
       "end": {
@@ -93,9 +107,13 @@
       "above": "By temperature: {over} above its setpoint",
       "at": "By temperature: at its setpoint",
       "request": "By per cent: asks for {demand}",
-      "part": "Gives {part} of the 100% that start the boiler",
+      "request_power": "By per cent: asks for {demand} of {power}",
+      "part": "Gives {points}; the boiler starts from {n}",
+      "held": "Has at most as many points as the other zones together",
+      "held_under": "Under {limit} it has at most as many points as the other zones together",
       "alone_k": "Starts the boiler by itself from {limit} below its setpoint",
       "alone_pct": "Starts the boiler by itself from a request of {limit}",
+      "alone_never": "Never reaches Versatile Thermostat's power threshold alone, only helps the others",
       "not_alone": "May not call the boiler alone (set in the plugin)",
       "until_k": "The call goes on until it is {left} warmer",
       "until_pct": "The call goes on until its request falls by {left}",
@@ -156,13 +174,11 @@
       "repairs": "Problems the plugin reports",
       "no_zones": "No zone to show",
       "gauge": {
-        "start": "the boiler starts from 100%",
-        "aria": "Now {value} of what starts the boiler. It starts from 100%.",
-        "aria_unknown": "How near the boiler is to starting is not known now.",
-        "aria_unused": "Now {value} of what starts the boiler. {why}",
+        "start": "the boiler starts from {n}",
+        "aria": "Now {value}: {why}",
+        "aria_unknown": "How many points the zones have is not known now.",
         "none": "Nothing to show now.",
-        "ran": "the call goes on, zones: {n}",
-        "over": "over {n}"
+        "ran": "the call goes on, zones: {n}"
       },
       "zone": {
         "asks": "Needs heat?",
@@ -183,15 +199,15 @@
       "range": "Hours to show",
       "since": "The record begins: {time}.",
       "slider": "Chart of the last hours",
-      "votes_title": "How near the boiler is to starting",
-      "votes_aria": "How near the boiler was to starting over the last hours. It starts from 100%. The rows below say what each zone and the boiler's call did.",
-      "votes_aria_compact": "How near the boiler was to starting over the last hours. It starts from 100%.",
+      "votes_title": "Points of the open zones together",
+      "votes_aria": "The points of the open zones together over the last hours. The boiler starts from {n}. The rows below say what each zone and the boiler's call did.",
+      "votes_aria_compact": "The points of the open zones together over the last hours. The boiler starts from {n}.",
       "limit_label": "the boiler starts from {n}",
       "zones_title": "Zones",
       "call_row": "Boiler call (the plugin's call, not the flame)",
       "legend": {
         "title": "Legend",
-        "votes": "How near a start",
+        "votes": "Points together",
         "limit_on": "From here the boiler starts",
         "full": "Needs heat and counts",
         "uncounted": "Needs heat, does not count",
@@ -221,7 +237,7 @@
       "readout": {
         "title": "The chosen moment: {time}",
         "note": "In brackets: from when to when it was so.",
-        "votes_label": "How near a start",
+        "votes_label": "Points together",
         "votes": "{votes}; the boiler starts from {on} ({range})",
         "zone": "{state} ({range})",
         "call_label": "Boiler call",

@@ -8,13 +8,13 @@
       "id": "entry-loft", "title": "Loft",
       "state": null, "role": "unsure", "way": "temperature", "blocked": "stale", "problem": "stale",
       "may_call": true, "member": null, "holds": false, "demand": null, "shortfall": null,
-      "part": 0.0, "own_limit": 0.1, "to_end": null, "temperature": null, "setpoint": null
+      "points": 0, "power_w": 1000, "own_limit": 0.1, "to_end": null, "temperature": null, "setpoint": null
     },
     {
       "id": "entry-study", "title": "Study",
       "state": null, "role": "unsure", "way": "temperature", "blocked": "stale", "problem": "stale",
       "may_call": true, "member": null, "holds": false, "demand": null, "shortfall": null,
-      "part": 0.0, "own_limit": 0.1, "to_end": null, "temperature": null, "setpoint": null
+      "points": 0, "power_w": 1000, "own_limit": 0.1, "to_end": null, "temperature": null, "setpoint": null
     }
   ],
   "others": [],
@@ -23,5 +23,5 @@
     {"id": "zone_unreadable_entry-loft", "key": "zone_stale", "placeholders": {"zone": "Loft"}},
     {"id": "zone_unreadable_entry-study", "key": "zone_stale", "placeholders": {"zone": "Study"}}
   ],
-  "house": {"fill": 0.0, "ran": false}
+  "house": {"points": 0, "threshold_w": 150, "ran": false}
 }

@@ -59,7 +59,7 @@ const HOUSE_STYLES = [
   `,
 ];
 
-/** The house, on the Overview: does the plugin ask for heat and why, the gauge of the fill, the last hours
+/** The house, on the Overview: does the plugin ask for heat and why, the gauge of the points, the last hours
  * as a small chart, which zones count, what Versatile Thermostat's boiler says, and the active repairs at
  * the top. Who decides is said only where it is not this plugin; the rest is on the tab's own page, one
  * link away. */
@@ -145,11 +145,11 @@ export class HouseWidget extends LitElement {
     `;
   }
 
-  /** The gauge of the fill and the small chart of the last hours; nothing for what there is no data of. */
+  /** The gauge of the points and the small chart of the last hours; nothing for what there is no data of. */
   private pictures(t: Translate, language: string): TemplateResult | typeof nothing {
     const shown = this.poll.shown;
     if (shown.kind !== "view") return nothing;
-    // Where the fill is not known there is nothing to draw: the head says why.
+    // Where the points are not known there is nothing to draw: the head says why.
     const known = gaugeOf(shown.view, t, language);
     const gauge = known === null || known.value === null ? null : known;
     const stored = this.history.shown;
@@ -219,6 +219,7 @@ export class ZoneWidget extends LitElement {
       <div class="stack">
         ${line(card.head, "head")}
         ${card.why.map((text) => html`<p class="why">${text}</p>`)}
+        ${card.part === null ? nothing : html`<p class="part">${card.part}</p>`}
         ${card.limits.map((text) => html`<p class="grey small">${text}</p>`)}
         ${card.note === null ? nothing : html`<p class="grey small">${card.note}</p>`}
       </div>

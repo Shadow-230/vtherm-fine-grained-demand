@@ -109,8 +109,8 @@ export function hoursWord(lang, hours) {
 
 /** What the chart says of a record, whatever it holds. */
 const CHART_WORDS = {
-  en: ["the boiler starts from 100%", "Boiler call (the plugin's call, not the flame)"],
-  pl: ["kocioł rusza od 100%", "Wezwanie kotła (wezwanie wtyczki, nie płomień)"],
+  en: ["the boiler starts from 100", "Boiler call (the plugin's call, not the flame)"],
+  pl: ["kocioł rusza od 100", "Wezwanie kotła (wezwanie wtyczki, nie płomień)"],
 };
 
 /** The head of the house, in each case where the plugin answers. */

@@ -87,18 +87,18 @@ describe("the cases the browser runs", () => {
 
   it("the thermostat of a shared answer's zone is there where the case says the plugin counts it", async () => {
     const { CASES } = await import(/* @vite-ignore */ join(E2E, "harness/cases.js"));
-    const answerOf = (name: string) => FIXTURES[CASES[name].fixture as keyof typeof FIXTURES] as { zones: { id: string; part: number | null }[]; others: string[] };
-    // asking: the page's own thermostat is a zone with a part of the fill; not_counted: one the plugin does not count.
+    const answerOf = (name: string) => FIXTURES[CASES[name].fixture as keyof typeof FIXTURES] as { zones: { id: string; points: number | null }[]; others: string[] };
+    // asking: the page's own thermostat is a zone with points; not_counted: one the plugin does not count.
     const own = answerOf("asking").zones.find((zone) => zone.id === CASES.asking.thermostat);
-    expect(own?.part).toBeGreaterThan(0);
+    expect(own?.points).toBeGreaterThan(0);
     expect(answerOf("not_counted").others).toContain(CASES.not_counted.thermostat);
   });
 
   it("the held-back case opens the only zone that needs heat, one that may not call alone, and words it in both languages", async () => {
     const { CASES, EXPECTED, generatedAnswer } = await import(/* @vite-ignore */ join(E2E, "harness/cases.js"));
-    const answer = generatedAnswer(CASES.held_back.generate) as { reason: string; zones: { id: string; state: string; may_call: boolean; part: number }[] };
+    const answer = generatedAnswer(CASES.held_back.generate) as { reason: string; zones: { id: string; state: string; may_call: boolean; points: number }[] };
     expect(answer.reason).toBe("below_limit");
-    expect(answer.zones.filter((zone) => zone.state === "asks")).toEqual([expect.objectContaining({ id: CASES.held_back.thermostat, may_call: false, part: 0 })]);
+    expect(answer.zones.filter((zone) => zone.state === "asks")).toEqual([expect.objectContaining({ id: CASES.held_back.thermostat, may_call: false, points: 0 })]);
     expect(EXPECTED.held_back.house.en.join(" ")).toContain("may not call the boiler alone");
     expect(EXPECTED.held_back.house.pl.join(" ")).toContain("nie może sama wołać kotła");
     expect(EXPECTED.held_back.zone.en.join(" ")).toContain("May not call the boiler alone");
@@ -343,7 +343,7 @@ describe("the tab's cases the browser runs", () => {
       const model = modelOf(historyOf(historyOfCase(name, NOW)));
       for (const lang of ["en", "pl"]) {
         // the first press of the left arrow puts the cursor a quarter of an hour before the end
-        const read = readoutText(readoutAt(model, model.to - 900, say(lang), lang));
+        const read = readoutText(readoutAt(model, model.to - 900, say(lang), lang)).replace(/\u00a0/g, " ");
         for (const words of TAB_READOUT[name][lang] as string[]) expect(read, `${name} ${lang}`).toContain(words);
       }
     }
