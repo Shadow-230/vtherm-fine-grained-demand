@@ -73,7 +73,7 @@
         "silent": "Their thermometer is silent: they do not count",
         "no_way": "Way of calling not chosen",
         "no_percent": "Set to per cent, but their thermostat gives none: they do not call",
-        "no_power": "They have no points: Versatile Thermostat has no power threshold, or not their power",
+        "no_power": "They have no points: the power threshold or their power is missing in Versatile Thermostat",
         "not_alone": "May not call the boiler alone"
       },
       "more": "More on the page “Overview”",

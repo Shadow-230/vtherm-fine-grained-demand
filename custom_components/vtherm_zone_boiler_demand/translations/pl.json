@@ -32,7 +32,7 @@
           },
           "percent": {
             "name": "Strefy, które wołają według procentów",
-            "description": "Liczy się moc strefy razy procent, o który prosi jej regulator. 100 punktów to próg mocy ustawiony w kotle centralnym Versatile Thermostat. {threshold_note}",
+            "description": "Liczy się moc strefy razy procent, o który prosi jej regulator. 100 punktów to próg mocy z kotła centralnego Versatile Thermostat (jego encja „Power activation threshold”). {threshold_note}",
             "data": {
               "end_pct": "Koniec, gdy prośba spadnie poniżej"
             },
@@ -83,7 +83,7 @@
           "limit_by": "Przy tym progu strefa ma 100 punktów.\n\n{auto}\n\n{relay_note}",
           "own_k": "Wyższy próg: strefa woła później i ma mniej punktów.",
           "alone_by": "{alone}\n\n{relay_note}",
-          "own_pct": "Od tej prośby strefa sama uruchamia kocioł, poniżej tylko pomaga innym. Przykład: 30 % dla małej łazienki.",
+          "own_pct": "Od tej prośby strefa sama uruchamia kocioł. Poniżej tylko pomaga innym, nawet gdy jej moc by wystarczyła. Przykład: 30 % dla małej łazienki.",
           "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
         }
       }
@@ -91,7 +91,7 @@
     "error": {
       "out_of_range": "„{field}”: dozwolone od {low} do {high}.",
       "end_too_high": "„{field}”: najwyżej {high}. Musi być niżej niż procent podany dla strefy {zone}: {own}.",
-      "own_too_low": "„{field}”: co najmniej {low}. Wezwanie kończy się poniżej {end} (strona „Dom”), a liczy się dopiero prośba o 2 % wyższa.",
+      "own_too_low": "„{field}”: co najmniej {low}. Wezwanie kończy się poniżej {end} (strona „Dom”), a liczy się dopiero prośba o 2 punkty procentowe wyższa.",
       "wrong_entity": "„{field}”: wybierz encję, która jest włączona albo wyłączona: czujnik binarny, pomocnik typu przełącznik albo encja przełącznika.",
       "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy."
     }
@@ -410,7 +410,7 @@
     },
     "power_threshold_missing": {
       "title": "Próg mocy w Versatile Thermostat jest wyłączony",
-      "description": "Te strefy wołają według procentów: {zones}. Bez progu mocy w kotle centralnym Versatile Thermostat nie uruchomią kotła. Ustaw tam próg mocy, podaj strefie własny procent albo wybierz dla niej wołanie według temperatury. Jeśli próg jest ustawiony, sprawdź, czy jego encja nie jest wyłączona."
+      "description": "Te strefy wołają według procentów: {zones}. Bez progu mocy w kotle centralnym Versatile Thermostat nie uruchomią kotła. Ustaw jego encję „Power activation threshold”, podaj własny procent strefie, która może wołać sama, albo wybierz dla niej wołanie według temperatury. Jeśli próg jest ustawiony, sprawdź, czy ta encja nie jest wyłączona."
     },
     "power_missing": {
       "title": "Nie podano mocy niektórych stref",
@@ -454,7 +454,7 @@
     },
     "zone_cold": {
       "title": "Strefa {zone} jest dużo poniżej nastawy i nie dostaje ciepła",
-      "description": "Od godziny kocioł ani razu nie pracował przy otwartym zaworze tej strefy. Albo strefa nie może wołać go sama, albo jej własny próg lub procent jest za wysoki, albo, wołając według procentów, nie osiąga progu mocy z Versatile Thermostat, albo jej zawór się nie otwiera lub zamyka się, zanim minie „Opóźnienie załączenia” w Versatile Thermostat. Sprawdź ustawienia tej strefy we wtyczce i jej zawór. Wtyczka nie chroni jej przed mrozem."
+      "description": "Od godziny kocioł ani razu nie pracował przy otwartym zaworze tej strefy. Możliwe przyczyny: strefa nie może wołać go sama, jej własny próg lub procent jest za wysoki, według procentów sama nie osiąga progu mocy z Versatile Thermostat albo jej zawór się nie otwiera lub zamyka się, zanim minie „Opóźnienie załączenia” w Versatile Thermostat. Sprawdź ustawienia tej strefy we wtyczce i jej zawór. Wtyczka nie chroni jej przed mrozem."
     },
     "zone_rogue": {
       "title": "Strefa {zone} ciągle prosi o ciepło",
@@ -512,7 +512,7 @@
           },
           "percent": {
             "name": "Strefy, które wołają według procentów",
-            "description": "Liczy się moc strefy razy procent, o który prosi jej regulator. 100 punktów to próg mocy ustawiony w kotle centralnym Versatile Thermostat. {threshold_note}",
+            "description": "Liczy się moc strefy razy procent, o który prosi jej regulator. 100 punktów to próg mocy z kotła centralnego Versatile Thermostat (jego encja „Power activation threshold”). {threshold_note}",
             "data": {
               "end_pct": "Koniec, gdy prośba spadnie poniżej"
             },
@@ -563,7 +563,7 @@
           "limit_by": "Przy tym progu strefa ma 100 punktów.\n\n{auto}\n\n{relay_note}",
           "own_k": "Wyższy próg: strefa woła później i ma mniej punktów.",
           "alone_by": "{alone}\n\n{relay_note}",
-          "own_pct": "Od tej prośby strefa sama uruchamia kocioł, poniżej tylko pomaga innym. Przykład: 30 % dla małej łazienki.",
+          "own_pct": "Od tej prośby strefa sama uruchamia kocioł. Poniżej tylko pomaga innym, nawet gdy jej moc by wystarczyła. Przykład: 30 % dla małej łazienki.",
           "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
         }
       }
@@ -571,7 +571,7 @@
     "error": {
       "out_of_range": "„{field}”: dozwolone od {low} do {high}.",
       "end_too_high": "„{field}”: najwyżej {high}. Musi być niżej niż procent podany dla strefy {zone}: {own}.",
-      "own_too_low": "„{field}”: co najmniej {low}. Wezwanie kończy się poniżej {end} (strona „Dom”), a liczy się dopiero prośba o 2 % wyższa.",
+      "own_too_low": "„{field}”: co najmniej {low}. Wezwanie kończy się poniżej {end} (strona „Dom”), a liczy się dopiero prośba o 2 punkty procentowe wyższa.",
       "wrong_entity": "„{field}”: wybierz encję, która jest włączona albo wyłączona: czujnik binarny, pomocnik typu przełącznik albo encja przełącznika.",
       "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy."
     }
@@ -631,7 +631,7 @@
     "threshold_note": {
       "options": {
         "set": "Teraz: {power}.",
-        "off": "Teraz jest wyłączony: ustaw go tam, inaczej te strefy nie uruchomią kotła.",
+        "off": "Teraz jest wyłączony: dopóki go nie ustawisz, kocioł uruchomią tylko strefy z własnym procentem.",
         "unknown": "Teraz nie da się go odczytać."
       }
     },

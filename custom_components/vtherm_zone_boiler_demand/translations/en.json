@@ -32,7 +32,7 @@
           },
           "percent": {
             "name": "Zones that call by per cent",
-            "description": "What counts is the zone's power times the per cent its regulator asks for. 100 points are the power threshold set in Versatile Thermostat's central boiler. {threshold_note}",
+            "description": "What counts is the zone's power times the per cent its regulator asks for. 100 points are the power threshold of Versatile Thermostat's central boiler (its entity “Power activation threshold”). {threshold_note}",
             "data": {
               "end_pct": "End when the request falls below"
             },
@@ -83,7 +83,7 @@
           "limit_by": "At this limit the zone has 100 points.\n\n{auto}\n\n{relay_note}",
           "own_k": "A higher limit: the zone calls later and has fewer points.",
           "alone_by": "{alone}\n\n{relay_note}",
-          "own_pct": "From this request the zone starts the boiler by itself; below that it only helps others. Example: 30 % for a small bathroom.",
+          "own_pct": "From this request the zone starts the boiler by itself. Below it, it only helps others, even if its power would be enough. Example: 30 % for a small bathroom.",
           "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day.\n\n**Never:** the zone waits until others start the boiler again."
         }
       }
@@ -91,7 +91,7 @@
     "error": {
       "out_of_range": "“{field}”: allowed from {low} to {high}.",
       "end_too_high": "“{field}”: at most {high}. It must be lower than the per cent given for the zone {zone}: {own}.",
-      "own_too_low": "“{field}”: at least {low}. The call ends under {end} (page “Home”), and only a request 2 % above that counts.",
+      "own_too_low": "“{field}”: at least {low}. The call ends under {end} (page “Home”), and only a request 2 percentage points above that counts.",
       "wrong_entity": "“{field}”: choose an entity that is on or off: a binary sensor, a toggle helper or a switch.",
       "own_entity": "“{field}”: this entity belongs to this plugin. Choose the pump's own."
     }
@@ -410,7 +410,7 @@
     },
     "power_threshold_missing": {
       "title": "Versatile Thermostat's power threshold is off",
-      "description": "These zones call by per cent: {zones}. Without a power threshold in Versatile Thermostat's central boiler they do not start the boiler. Set the power threshold there, give a zone a per cent of its own, or let it call by temperature. If the threshold is set, check that its entity is not disabled."
+      "description": "These zones call by per cent: {zones}. Without a power threshold in Versatile Thermostat's central boiler they do not start the boiler. Set its entity “Power activation threshold”, give a zone that may call alone a per cent of its own, or let it call by temperature. If the threshold is set, check that this entity is not disabled."
     },
     "power_missing": {
       "title": "The power of some zones is not given",
@@ -454,7 +454,7 @@
     },
     "zone_cold": {
       "title": "Zone {zone} is far below its setpoint and gets no heat",
-      "description": "For an hour the boiler has not run while this zone's valve was open. Either the zone may not call it alone, or its own limit or per cent is too high, or, calling by per cent, it does not reach Versatile Thermostat's power threshold, or its valve does not open, or it shuts before “Activation delay” in Versatile Thermostat is over. Check the zone's settings in the plugin and its valve. The plugin does not protect it from frost."
+      "description": "For an hour the boiler has not run while this zone's valve was open. Possible causes: the zone may not call it alone, its own limit or per cent is too high, by per cent it does not reach Versatile Thermostat's power threshold by itself, or its valve does not open or shuts before “Activation delay” in Versatile Thermostat is over. Check the zone's settings in the plugin and its valve. The plugin does not protect it from frost."
     },
     "zone_rogue": {
       "title": "Zone {zone} keeps asking for heat",
@@ -512,7 +512,7 @@
           },
           "percent": {
             "name": "Zones that call by per cent",
-            "description": "What counts is the zone's power times the per cent its regulator asks for. 100 points are the power threshold set in Versatile Thermostat's central boiler. {threshold_note}",
+            "description": "What counts is the zone's power times the per cent its regulator asks for. 100 points are the power threshold of Versatile Thermostat's central boiler (its entity “Power activation threshold”). {threshold_note}",
             "data": {
               "end_pct": "End when the request falls below"
             },
@@ -563,7 +563,7 @@
           "limit_by": "At this limit the zone has 100 points.\n\n{auto}\n\n{relay_note}",
           "own_k": "A higher limit: the zone calls later and has fewer points.",
           "alone_by": "{alone}\n\n{relay_note}",
-          "own_pct": "From this request the zone starts the boiler by itself; below that it only helps others. Example: 30 % for a small bathroom.",
+          "own_pct": "From this request the zone starts the boiler by itself. Below it, it only helps others, even if its power would be enough. Example: 30 % for a small bathroom.",
           "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day.\n\n**Never:** the zone waits until others start the boiler again."
         }
       }
@@ -571,7 +571,7 @@
     "error": {
       "out_of_range": "“{field}”: allowed from {low} to {high}.",
       "end_too_high": "“{field}”: at most {high}. It must be lower than the per cent given for the zone {zone}: {own}.",
-      "own_too_low": "“{field}”: at least {low}. The call ends under {end} (page “Home”), and only a request 2 % above that counts.",
+      "own_too_low": "“{field}”: at least {low}. The call ends under {end} (page “Home”), and only a request 2 percentage points above that counts.",
       "wrong_entity": "“{field}”: choose an entity that is on or off: a binary sensor, a toggle helper or a switch.",
       "own_entity": "“{field}”: this entity belongs to this plugin. Choose the pump's own."
     }
@@ -631,7 +631,7 @@
     "threshold_note": {
       "options": {
         "set": "Now: {power}.",
-        "off": "It is off now: set it there, or these zones will not start the boiler.",
+        "off": "It is off now: until you set it, only zones with a per cent of their own start the boiler.",
         "unknown": "It cannot be read now."
       }
     },
