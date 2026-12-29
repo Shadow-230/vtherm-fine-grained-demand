@@ -812,9 +812,9 @@ def test_the_cards_part_imports_no_vt_names_no_entity_and_writes_nothing() -> No
     assert "stored_api" not in body
 
 
-# --- the two pictures of the settings ------------------------------------------------------------
+# --- the picture of the settings ------------------------------------------------------------------
 
-PICTURES = ("one-zone.svg", "several-zones.svg")
+PICTURES = ("several-zones.svg",)
 PICTURE_PARAGRAPH = re.compile(r"!\[[^\]]*\]\(([^)]*)\)")
 SVG = "{http://www.w3.org/2000/svg}"
 
@@ -919,9 +919,6 @@ def decided(zones: dict[str, ZoneCall]) -> tuple[list[int], bool]:
 def test_the_pictures_say_what_the_rule_does() -> None:
     params = HouseParams()
     half = params.limit_k / 2
-    one = [decided({name: cold(Way.TEMPERATURE, half)}) for name in ("big", "middle", "small")]
-    assert rows_of("one-zone.svg") == one
-    assert [heats for _, heats in one] == [True, False, False]
     several = [
         decided(
             {

@@ -214,8 +214,6 @@ half as strong twice as much. "Middle" is the median power of your zones.
 | Middle | the home's limit | 0.1 °C | 15 % |
 | Small: half the middle power | twice the home's limit | 0.2 °C | 30 % |
 
-![Three radiators, each 0.05 °C too cold, with a limit of 0.1 °C. The big one fills 100 % and starts the boiler. The middle one fills 50 % and the small one 25 %: neither of them does alone.](../../../custom_components/vtherm_zone_boiler_demand/frontend/one-zone.svg)
-
 **The part of a zone** is its shortage of temperature, or its request, as a share of its own limit.
 Half of the limit gives 50 %. With the usual settings two zones of middle power, each at half of its
 limit, start the boiler together. One of them alone does not. The more zones, the sooner they start
@@ -856,7 +854,8 @@ diagnostics download removes the zones' names and every entity id before you sha
 
 ## 12. Options and risks
 
-Every option has a cautious default. Its form says what it does and what a wrong value risks.
+Every option has a cautious default. Its form says in a sentence or two what it does and what it
+risks; the details are below.
 
 The plugin has one entry for the whole house. It has two pages, "Home" and "Zones", the same when you
 add it and in its options. At the top the menu lists what the plugin finds in VT: that VT is found,

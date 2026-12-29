@@ -559,12 +559,7 @@ async def test_the_zones_without_a_power_are_named(
     vt_house(hass, data={"za": relay(power, unit=unit), "zb": relay(1000)})
     form = await zones_form(hass)
     note = form["description_placeholders"]["power_note"]
-    expected = (
-        selector_text("power_note", "no_power", zones="Zone A")
-        if named
-        else selector_text("power_note", "powers_given")
-    )
-    assert note == expected
+    assert note == (selector_text("power_note", "no_power", zones="Zone A") if named else "")
 
 
 async def test_with_one_counted_zone_there_is_no_note_on_power(hass: HomeAssistant) -> None:

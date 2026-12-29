@@ -16,7 +16,7 @@
       },
       "home": {
         "title": "Dom",
-        "description": "Wtyczka uruchamia kocioł, gdy strefa potrzebuje ciepła i ma otwarty zawór. Każda strefa woła według jednego z dwóch mechanizmów: temperatury albo procentów. Mechanizm wybierasz na stronie „Strefy”; tu są progi dla całego domu.\n\nW Versatile Thermostat ustaw trzy rzeczy: **Opóźnienie załączenia**, czyli czas potrzebny zaworom na otwarcie (nie puste i nie 0); **Moc urządzenia** każdej strefy, bo strefa o większej mocy woła wcześniej; cykl 30 minut w każdym termostacie na przekaźniku.\n\n{power_note}\n\nStrefy pomagają sobie nawzajem. Przy zwykłych ustawieniach strefa o przeciętnej mocy w połowie swojego progu daje 50 %, niezależnie od mechanizmu. Gdy otwarte strefy mają razem 100 %, kocioł rusza:\n\n![Średnia strefa, której brakuje {half}, daje 50 %, a mała, która prosi o {ask}, też 50 %: kocioł rusza. Dwie małe, którym brakuje {half}, dają po 25 %: nie rusza.]({pictures}/several-zones.svg)\n\n100 % jest potrzebne tylko do startu. Potem każda strefa, która dołączyła, grzeje do swojego końca, nawet gdy razem jest już mniej niż 100 %.",
+        "description": "Kocioł rusza, gdy strefy, które chcą ciepła i mają otwarty zawór, uzbierają razem 100 %. Potem każda z nich grzeje do swojego końca.\n\n![Średnia strefa, której brakuje {half}, daje 50 %, a mała, która prosi o {ask}, też 50 %: kocioł rusza. Dwie małe, którym brakuje {half}, dają po 25 %: nie rusza.]({pictures}/several-zones.svg)\n\nPrzy swoim progu strefa daje 100 %, w połowie progu 50 %. Tu są progi dla całego domu; mechanizm każdej strefy wybierasz na stronie „Strefy”.\n\nW Versatile Thermostat podaj **Opóźnienie załączenia** (czas otwierania zaworów), **Moc urządzenia** każdej strefy i cykl 30 minut dla termostatów na przekaźniku.\n\n{power_note}",
         "sections": {
           "temperature": {
             "name": "Strefy, które wołają według temperatury",
@@ -26,25 +26,25 @@
               "end_k": "Koniec powyżej nastawy o"
             },
             "data_description": {
-              "limit_k": "Przy {gap} strefa o przeciętnej mocy sama uruchamia kocioł, gdy brakuje jej {gap}: przy nastawie {setpoint} od {from} w dół. Strefa dwa razy mocniejsza uruchamia go przy połowie tej wartości, dwa razy słabsza przy dwukrotności. Im więcej stref, tym prędzej uruchomią go razem. Mniej: kocioł rusza wcześniej i częściej. Więcej: w pokojach robi się chłodniej, zanim ruszy. 0: wystarczy jedna strefa, której brakuje {least} lub więcej.\n\nPrzykład dla progu {gap}. Każdej z trzech stref brakuje {half}:\n\n![Duża strefa wypełnia 100 % i uruchamia kocioł. Średnia wypełnia 50 %, mała 25 %: one nie.]({pictures}/one-zone.svg)",
-              "end_k": "Strefa woła kocioł, aż będzie o tyle powyżej nastawy albo aż Versatile Thermostat zamknie jej zawór na dobre. Więcej: kocioł grzeje dłużej i rzadziej rusza, ale w pokoju robi się trochę cieplej. Dopóki regulator trzyma pokój między startem a tym końcem, kocioł jest wołany. 0: woła aż do nastawy, a zaczyna dopiero, gdy brakuje jej {apart}."
+              "limit_k": "Gdy tyle brakuje, strefa o przeciętnej mocy sama uruchamia kocioł; mocniejsza wcześniej, słabsza później. Więcej: kocioł rusza rzadziej, ale w pokojach robi się chłodniej.",
+              "end_k": "Strefa woła kocioł, aż będzie o tyle powyżej nastawy. Więcej: kocioł rusza rzadziej i grzeje dłużej, ale w pokoju robi się trochę cieplej."
             }
           },
           "percent": {
             "name": "Strefy, które wołają według procentów",
-            "description": "Liczy się, o ile ciepła prosi w strefie Versatile Thermostat: 0 % to nic, 100 % to pełna moc.",
+            "description": "Liczy się, o ile ciepła strefa prosi: 100 % to pełna moc.",
             "data": {
               "limit_pct": "Próg",
               "end_pct": "Koniec, gdy prośba spadnie poniżej"
             },
             "data_description": {
-              "limit_pct": "Od takiej prośby strefa o przeciętnej mocy sama uruchamia kocioł. Strefa dwa razy mocniejsza uruchamia go od połowy tej wartości, dwa razy słabsza od dwukrotności, najwyżej od 100 %. Im więcej stref, tym prędzej uruchomią go razem. Mniej: kocioł rusza wcześniej i częściej. Próg niższy niż 2 punkty powyżej końca działa od 2 punktów powyżej niego. **Więcej: gdy o ciepło prosi tylko jedna strefa, i to o mniej, nie dostanie go, nawet w mróz.** Gdy zamilknie czujnik zewnętrzny, Versatile Thermostat prosi domyślnie tylko o 10 %.",
-              "end_pct": "Strefa woła kocioł, aż poprosi o mniej. Nowa prośba liczy się od wartości o 2 punkty wyższej: przy 5 od 7 %. Ta wartość musi być niższa niż próg powyżej i niż każdy próg podany dla jednej strefy. 0: aż przestanie prosić."
+              "limit_pct": "Od takiej prośby strefa o przeciętnej mocy sama uruchamia kocioł; mocniejsza wcześniej, słabsza później. **Więcej: gdy prosi tylko jedna strefa, i to o mniej, nie dostanie ciepła, nawet w mróz.**",
+              "end_pct": "Strefa woła kocioł, aż poprosi o mniej. Więcej: kocioł staje wcześniej. Koniec musi być niższy niż każdy próg w procentach."
             }
           },
           "common": {
             "name": "Dla obu mechanizmów",
-            "description": "Dotyczą każdej strefy, niezależnie od mechanizmu.",
+            "description": "Liczą się dla każdej strefy.",
             "data": {
               "lasts_min": "Jak długo brak musi trwać",
               "overrun_by": "Skąd wiadomo, że woda jeszcze grzeje",
@@ -52,17 +52,17 @@
               "pump_entity": "Encja pompy kotła"
             },
             "data_description": {
-              "lasts_min": "Wtyczka wzywa kocioł dopiero, gdy ciepła brakuje przez tyle czasu przy otwartym zaworze. 0: od razu. Więcej: krótki spadek niczego nie uruchomi, ale każda strefa czeka dłużej. Dochodzi do tego **Opóźnienie załączenia** z Versatile Thermostat.",
-              "overrun_by": "Tylko dla czujnika „Brak ciepła z kotła”; praca kotła od tego nie zależy. Czujnik jest włączony, gdy grzejniki nie dostają ciepła z kotła. W SmartPI wybierz go w polu **Heating unavailable entity**, ale nie wtedy, gdy kocioł włącza coś jeszcze poza Versatile Thermostat.",
-              "overrun_min": "Liczone od chwili, gdy Versatile Thermostat wyłączy kocioł. Sprawdź, jak długo pompa jeszcze pracuje, albo zajrzyj do instrukcji kotła. Jeśli nie wiesz, zostaw 5.",
-              "pump_entity": "Ma być włączona zawsze, gdy pompa pracuje: gdy kocioł grzeje i jeszcze przez chwilę po jego wyłączeniu. Gdy pompa po grzaniu stanie, ciepło się skończyło. Pompa, która nigdy nie staje, liczy się najwyżej godzinę. Gdy nie da się jej odczytać albo pompa po zatrzymaniu kotła nie pracowała, liczy się 5 minut."
+              "lasts_min": "Kocioł jest wzywany, gdy ciepła brakuje przez tyle czasu; 0 to od razu. Więcej: krótki spadek niczego nie uruchomi, ale każda strefa czeka dłużej.",
+              "overrun_by": "Tylko dla czujnika „Brak ciepła z kotła”, który w SmartPI wybierasz w polu **Heating unavailable entity**. Praca kotła od tego nie zależy.",
+              "overrun_min": "Tyle, ile pompa pracuje po wyłączeniu kotła. Jeśli nie wiesz, zostaw 5.",
+              "pump_entity": "Ma być włączona zawsze, gdy pompa pracuje, także po wyłączeniu kotła. Gdy nie da się jej odczytać, liczy się 5 minut."
             }
           }
         }
       },
       "zones": {
         "title": "Strefy",
-        "description": "Tu ustawiasz, jak każda strefa woła kocioł. Lista pochodzi z Versatile Thermostat; tylko tam dodaje się i usuwa strefy.\n\n{note}\n\n{power_note}",
+        "description": "Wybierz strefę i ustaw, jak woła kocioł. Strefy dodaje się i usuwa w Versatile Thermostat.\n\n{note}\n\n{power_note}",
         "data": {
           "zone": "Strefa"
         }
@@ -79,12 +79,12 @@
           "keep": "Dogrzewanie, gdy inne strefy już skończyły"
         },
         "data_description": {
-          "way": "**Według temperatury:** kocioł rusza rzadziej i grzeje dłużej, ale w pokoju najpierw robi się trochę chłodniej. Pasuje do każdego termostatu.\n\n**Według procentów:** strefa woła, gdy jej regulator prosi o ciepło, także przy nastawie. Temperatura mniej się waha, ale kocioł rusza częściej.\n\n{way_note}",
-          "may_call": "Wyłączone: strefa nigdy sama nie uruchomi kotła. Może tylko pomóc innym i dokłada najwyżej tyle, ile one. **Gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.**",
-          "limit_by": "Przy tym progu strefa daje 100 % i sama uruchamia kocioł. Jeśli nie może wołać sama, próg mówi, ile dokłada i czy nadal jest w niej zimno. Automatyczny próg zmienia się, gdy w Versatile Thermostat dojdzie strefa albo zmieni się moc.\n\n{auto}\n\n{relay_note}",
-          "own_k": "Gdy tyle jej brakuje, daje 100 %. Wyższy próg: woła później i mniej dokłada do innych stref.",
-          "own_pct": "Od takiej prośby daje 100 %. Wyższy próg: woła później i mniej dokłada do innych stref.",
-          "keep": "Dopóki grzeją się inne strefy, ta grzeje się razem z nimi. A gdy one już skończą? Gdy nadal zimno: kocioł grzeje dla niej dalej, dopóki brakuje jej tyle, ile wynosi jej własny próg, albo więcej (według procentów: dopóki o tyle prosi); jeśli jej grzejnik jest za słaby na mróz, kocioł pracuje wtedy cały dzień. Nigdy: strefa czeka, aż inne strefy znów uruchomią kocioł."
+          "way": "**Według temperatury:** kocioł rusza rzadziej i grzeje dłużej, ale w pokoju najpierw robi się trochę chłodniej.\n\n**Według procentów:** temperatura mniej się waha, ale kocioł rusza częściej.\n\n{way_note}",
+          "may_call": "Wyłączone: strefa tylko pomaga innym i sama nie uruchomi kotła. **Gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.**",
+          "limit_by": "Przy tym progu strefa daje 100 %.\n\n{auto}\n\n{relay_note}",
+          "own_k": "Wyższy próg: woła później i mniej dokłada do innych.",
+          "own_pct": "Wyższy próg: woła później i mniej dokłada do innych.",
+          "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
         }
       }
     },
@@ -488,7 +488,7 @@
       },
       "home": {
         "title": "Dom",
-        "description": "Wtyczka uruchamia kocioł, gdy strefa potrzebuje ciepła i ma otwarty zawór. Każda strefa woła według jednego z dwóch mechanizmów: temperatury albo procentów. Mechanizm wybierasz na stronie „Strefy”; tu są progi dla całego domu.\n\nW Versatile Thermostat ustaw trzy rzeczy: **Opóźnienie załączenia**, czyli czas potrzebny zaworom na otwarcie (nie puste i nie 0); **Moc urządzenia** każdej strefy, bo strefa o większej mocy woła wcześniej; cykl 30 minut w każdym termostacie na przekaźniku.\n\n{power_note}\n\nStrefy pomagają sobie nawzajem. Przy zwykłych ustawieniach strefa o przeciętnej mocy w połowie swojego progu daje 50 %, niezależnie od mechanizmu. Gdy otwarte strefy mają razem 100 %, kocioł rusza:\n\n![Średnia strefa, której brakuje {half}, daje 50 %, a mała, która prosi o {ask}, też 50 %: kocioł rusza. Dwie małe, którym brakuje {half}, dają po 25 %: nie rusza.]({pictures}/several-zones.svg)\n\n100 % jest potrzebne tylko do startu. Potem każda strefa, która dołączyła, grzeje do swojego końca, nawet gdy razem jest już mniej niż 100 %.",
+        "description": "Kocioł rusza, gdy strefy, które chcą ciepła i mają otwarty zawór, uzbierają razem 100 %. Potem każda z nich grzeje do swojego końca.\n\n![Średnia strefa, której brakuje {half}, daje 50 %, a mała, która prosi o {ask}, też 50 %: kocioł rusza. Dwie małe, którym brakuje {half}, dają po 25 %: nie rusza.]({pictures}/several-zones.svg)\n\nPrzy swoim progu strefa daje 100 %, w połowie progu 50 %. Tu są progi dla całego domu; mechanizm każdej strefy wybierasz na stronie „Strefy”.\n\nW Versatile Thermostat podaj **Opóźnienie załączenia** (czas otwierania zaworów), **Moc urządzenia** każdej strefy i cykl 30 minut dla termostatów na przekaźniku.\n\n{power_note}",
         "sections": {
           "temperature": {
             "name": "Strefy, które wołają według temperatury",
@@ -498,25 +498,25 @@
               "end_k": "Koniec powyżej nastawy o"
             },
             "data_description": {
-              "limit_k": "Przy {gap} strefa o przeciętnej mocy sama uruchamia kocioł, gdy brakuje jej {gap}: przy nastawie {setpoint} od {from} w dół. Strefa dwa razy mocniejsza uruchamia go przy połowie tej wartości, dwa razy słabsza przy dwukrotności. Im więcej stref, tym prędzej uruchomią go razem. Mniej: kocioł rusza wcześniej i częściej. Więcej: w pokojach robi się chłodniej, zanim ruszy. 0: wystarczy jedna strefa, której brakuje {least} lub więcej.\n\nPrzykład dla progu {gap}. Każdej z trzech stref brakuje {half}:\n\n![Duża strefa wypełnia 100 % i uruchamia kocioł. Średnia wypełnia 50 %, mała 25 %: one nie.]({pictures}/one-zone.svg)",
-              "end_k": "Strefa woła kocioł, aż będzie o tyle powyżej nastawy albo aż Versatile Thermostat zamknie jej zawór na dobre. Więcej: kocioł grzeje dłużej i rzadziej rusza, ale w pokoju robi się trochę cieplej. Dopóki regulator trzyma pokój między startem a tym końcem, kocioł jest wołany. 0: woła aż do nastawy, a zaczyna dopiero, gdy brakuje jej {apart}."
+              "limit_k": "Gdy tyle brakuje, strefa o przeciętnej mocy sama uruchamia kocioł; mocniejsza wcześniej, słabsza później. Więcej: kocioł rusza rzadziej, ale w pokojach robi się chłodniej.",
+              "end_k": "Strefa woła kocioł, aż będzie o tyle powyżej nastawy. Więcej: kocioł rusza rzadziej i grzeje dłużej, ale w pokoju robi się trochę cieplej."
             }
           },
           "percent": {
             "name": "Strefy, które wołają według procentów",
-            "description": "Liczy się, o ile ciepła prosi w strefie Versatile Thermostat: 0 % to nic, 100 % to pełna moc.",
+            "description": "Liczy się, o ile ciepła strefa prosi: 100 % to pełna moc.",
             "data": {
               "limit_pct": "Próg",
               "end_pct": "Koniec, gdy prośba spadnie poniżej"
             },
             "data_description": {
-              "limit_pct": "Od takiej prośby strefa o przeciętnej mocy sama uruchamia kocioł. Strefa dwa razy mocniejsza uruchamia go od połowy tej wartości, dwa razy słabsza od dwukrotności, najwyżej od 100 %. Im więcej stref, tym prędzej uruchomią go razem. Mniej: kocioł rusza wcześniej i częściej. Próg niższy niż 2 punkty powyżej końca działa od 2 punktów powyżej niego. **Więcej: gdy o ciepło prosi tylko jedna strefa, i to o mniej, nie dostanie go, nawet w mróz.** Gdy zamilknie czujnik zewnętrzny, Versatile Thermostat prosi domyślnie tylko o 10 %.",
-              "end_pct": "Strefa woła kocioł, aż poprosi o mniej. Nowa prośba liczy się od wartości o 2 punkty wyższej: przy 5 od 7 %. Ta wartość musi być niższa niż próg powyżej i niż każdy próg podany dla jednej strefy. 0: aż przestanie prosić."
+              "limit_pct": "Od takiej prośby strefa o przeciętnej mocy sama uruchamia kocioł; mocniejsza wcześniej, słabsza później. **Więcej: gdy prosi tylko jedna strefa, i to o mniej, nie dostanie ciepła, nawet w mróz.**",
+              "end_pct": "Strefa woła kocioł, aż poprosi o mniej. Więcej: kocioł staje wcześniej. Koniec musi być niższy niż każdy próg w procentach."
             }
           },
           "common": {
             "name": "Dla obu mechanizmów",
-            "description": "Dotyczą każdej strefy, niezależnie od mechanizmu.",
+            "description": "Liczą się dla każdej strefy.",
             "data": {
               "lasts_min": "Jak długo brak musi trwać",
               "overrun_by": "Skąd wiadomo, że woda jeszcze grzeje",
@@ -524,17 +524,17 @@
               "pump_entity": "Encja pompy kotła"
             },
             "data_description": {
-              "lasts_min": "Wtyczka wzywa kocioł dopiero, gdy ciepła brakuje przez tyle czasu przy otwartym zaworze. 0: od razu. Więcej: krótki spadek niczego nie uruchomi, ale każda strefa czeka dłużej. Dochodzi do tego **Opóźnienie załączenia** z Versatile Thermostat.",
-              "overrun_by": "Tylko dla czujnika „Brak ciepła z kotła”; praca kotła od tego nie zależy. Czujnik jest włączony, gdy grzejniki nie dostają ciepła z kotła. W SmartPI wybierz go w polu **Heating unavailable entity**, ale nie wtedy, gdy kocioł włącza coś jeszcze poza Versatile Thermostat.",
-              "overrun_min": "Liczone od chwili, gdy Versatile Thermostat wyłączy kocioł. Sprawdź, jak długo pompa jeszcze pracuje, albo zajrzyj do instrukcji kotła. Jeśli nie wiesz, zostaw 5.",
-              "pump_entity": "Ma być włączona zawsze, gdy pompa pracuje: gdy kocioł grzeje i jeszcze przez chwilę po jego wyłączeniu. Gdy pompa po grzaniu stanie, ciepło się skończyło. Pompa, która nigdy nie staje, liczy się najwyżej godzinę. Gdy nie da się jej odczytać albo pompa po zatrzymaniu kotła nie pracowała, liczy się 5 minut."
+              "lasts_min": "Kocioł jest wzywany, gdy ciepła brakuje przez tyle czasu; 0 to od razu. Więcej: krótki spadek niczego nie uruchomi, ale każda strefa czeka dłużej.",
+              "overrun_by": "Tylko dla czujnika „Brak ciepła z kotła”, który w SmartPI wybierasz w polu **Heating unavailable entity**. Praca kotła od tego nie zależy.",
+              "overrun_min": "Tyle, ile pompa pracuje po wyłączeniu kotła. Jeśli nie wiesz, zostaw 5.",
+              "pump_entity": "Ma być włączona zawsze, gdy pompa pracuje, także po wyłączeniu kotła. Gdy nie da się jej odczytać, liczy się 5 minut."
             }
           }
         }
       },
       "zones": {
         "title": "Strefy",
-        "description": "Tu ustawiasz, jak każda strefa woła kocioł. Lista pochodzi z Versatile Thermostat; tylko tam dodaje się i usuwa strefy.\n\n{note}\n\n{power_note}",
+        "description": "Wybierz strefę i ustaw, jak woła kocioł. Strefy dodaje się i usuwa w Versatile Thermostat.\n\n{note}\n\n{power_note}",
         "data": {
           "zone": "Strefa"
         }
@@ -551,12 +551,12 @@
           "keep": "Dogrzewanie, gdy inne strefy już skończyły"
         },
         "data_description": {
-          "way": "**Według temperatury:** kocioł rusza rzadziej i grzeje dłużej, ale w pokoju najpierw robi się trochę chłodniej. Pasuje do każdego termostatu.\n\n**Według procentów:** strefa woła, gdy jej regulator prosi o ciepło, także przy nastawie. Temperatura mniej się waha, ale kocioł rusza częściej.\n\n{way_note}",
-          "may_call": "Wyłączone: strefa nigdy sama nie uruchomi kotła. Może tylko pomóc innym i dokłada najwyżej tyle, ile one. **Gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.**",
-          "limit_by": "Przy tym progu strefa daje 100 % i sama uruchamia kocioł. Jeśli nie może wołać sama, próg mówi, ile dokłada i czy nadal jest w niej zimno. Automatyczny próg zmienia się, gdy w Versatile Thermostat dojdzie strefa albo zmieni się moc.\n\n{auto}\n\n{relay_note}",
-          "own_k": "Gdy tyle jej brakuje, daje 100 %. Wyższy próg: woła później i mniej dokłada do innych stref.",
-          "own_pct": "Od takiej prośby daje 100 %. Wyższy próg: woła później i mniej dokłada do innych stref.",
-          "keep": "Dopóki grzeją się inne strefy, ta grzeje się razem z nimi. A gdy one już skończą? Gdy nadal zimno: kocioł grzeje dla niej dalej, dopóki brakuje jej tyle, ile wynosi jej własny próg, albo więcej (według procentów: dopóki o tyle prosi); jeśli jej grzejnik jest za słaby na mróz, kocioł pracuje wtedy cały dzień. Nigdy: strefa czeka, aż inne strefy znów uruchomią kocioł."
+          "way": "**Według temperatury:** kocioł rusza rzadziej i grzeje dłużej, ale w pokoju najpierw robi się trochę chłodniej.\n\n**Według procentów:** temperatura mniej się waha, ale kocioł rusza częściej.\n\n{way_note}",
+          "may_call": "Wyłączone: strefa tylko pomaga innym i sama nie uruchomi kotła. **Gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.**",
+          "limit_by": "Przy tym progu strefa daje 100 %.\n\n{auto}\n\n{relay_note}",
+          "own_k": "Wyższy próg: woła później i mniej dokłada do innych.",
+          "own_pct": "Wyższy próg: woła później i mniej dokłada do innych.",
+          "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
         }
       }
     },
@@ -616,7 +616,7 @@
     },
     "relay_note": {
       "options": {
-        "from": "Na przekaźniku strefa musi też być włączona dłużej, niż wynosi **Opóźnienie załączenia** w Versatile Thermostat: przy tym cyklu od prośby {n}. Pomaga cykl 30 minut."
+        "from": "Na przekaźniku przy tym cyklu liczy się dopiero prośba od {n}, bo zawór musi zdążyć się otworzyć. Pomaga cykl 30 minut."
       }
     },
     "way_note": {
@@ -627,8 +627,7 @@
     },
     "power_note": {
       "options": {
-        "no_power": "Bez podanej mocy: {zones}. Liczą się jak przeciętne. Wartość 1, którą Versatile Thermostat wpisuje sam, nie liczy się jako moc; dla 1 kW wpisz 1000 W.",
-        "powers_given": "Każda strefa ma podaną moc."
+        "no_power": "Bez podanej mocy: {zones}. Liczą się jak przeciętne. Wpisz ich moc w Versatile Thermostat (1 kW to 1000 W)."
       }
     },
     "menu_state": {

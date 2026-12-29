@@ -1356,3 +1356,33 @@ def test_the_errors_of_the_plan_are_in_both_flows_and_the_gone_ones_are_not(
         errors = tree[kind]["error"]
         assert errors[code].strip(), (language, kind, code)
         assert not {"wait_not_above_release", "stale_default_above_max"} & set(errors)
+
+
+# --- the settings' texts are short ----------------------------------------------------------------
+
+PARAGRAPH = re.compile(r"\n\n")
+A_PICTURE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+A_NOTE = re.compile(r"\{\w+\}")
+
+
+def own_sentences(text: str) -> list[str]:
+    """The sentences of a text, without its picture and the notes the plugin fills in."""
+    bare = [A_NOTE.sub("", A_PICTURE.sub("", part)).strip() for part in PARAGRAPH.split(text)]
+    return [one for part in bare for one in SENTENCE_END.split(part) if one.strip("* ")]
+
+
+@pytest.mark.parametrize("language", LANGUAGES)
+def test_the_settings_say_each_field_in_a_few_short_sentences(language: str) -> None:
+    """A form is read at a glance: the details stand in the guide. At most three sentences and
+    220 characters to a field; the page's own words at most six sentences, with one picture."""
+    data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
+    for kind in KINDS:
+        for step in STEPS_WITH_FIELDS:
+            node = data[kind]["step"][step.value]
+            for key, text in descriptions_of(node).items():
+                said = own_sentences(text)
+                assert len(said) <= 3, (key, said)
+                assert sum(map(len, said)) <= 220, (key, sum(map(len, said)))
+                assert not A_PICTURE.search(text), key
+            assert len(own_sentences(node["description"])) <= 6
+            assert len(A_PICTURE.findall(node["description"])) <= 1

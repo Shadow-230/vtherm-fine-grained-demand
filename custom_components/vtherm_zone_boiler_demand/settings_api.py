@@ -373,7 +373,7 @@ def settings_view(
     offer = zones_offer(hass)
     delay_s = read_central(hass).boiler.delay_s
     notes = page_notes(offer, stored, texts.selector, degrees, texts.language)
-    placeholders = field_placeholders(degrees, texts.language, stored, notes, pictures)
+    placeholders = field_placeholders(degrees, texts.language, notes, pictures)
     home = _home_sections(hass, stored, degrees, texts, placeholders)
     zones = _zone_sections(stored, offer, degrees, texts, delay_s)
     return {
@@ -565,7 +565,7 @@ def _save(
     stored, _problems = clean_options(entry.options)
     offer = zones_offer(hass)
     notes = page_notes(offer, stored, texts.selector, degrees, texts.language)
-    placeholders = field_placeholders(degrees, texts.language, stored, notes, pictures)
+    placeholders = field_placeholders(degrees, texts.language, notes, pictures)
     save = _save_home if step is Step.HOME else _save_zones
     applied, errors = save(stored, values, degrees, texts, placeholders, offer)
     if not errors and (problem := first_problem(applied)) is not None:

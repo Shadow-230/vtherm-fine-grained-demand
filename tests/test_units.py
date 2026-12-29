@@ -199,8 +199,7 @@ def test_an_integer_and_a_float_of_the_same_value_read_the_same(value: float) ->
 
 # --- example --------------------------------------------------------------------------------------
 
-EXAMPLE_KEYS = {"gap", "setpoint", "from", "half", "least", "apart", "ask"}
-TEMPERATURES = sorted(EXAMPLE_KEYS - {"ask"})
+EXAMPLE_KEYS = {"half", "ask"}
 
 
 @pytest.mark.parametrize("degrees", [CELSIUS, FAHRENHEIT], ids=["celsius", "fahrenheit"])
@@ -208,36 +207,20 @@ TEMPERATURES = sorted(EXAMPLE_KEYS - {"ask"})
 def test_the_example_has_its_numbers_each_with_its_unit(degrees: Degrees, language: str) -> None:
     found = example(degrees, language)
     assert set(found) == EXAMPLE_KEYS
-    for key in TEMPERATURES:
-        assert found[key].endswith(f" {degrees.symbol}"), (key, found[key])
+    assert found["half"].endswith(f" {degrees.symbol}")
     assert found["ask"].endswith(" %")
-
-
-def test_the_example_setpoint_is_a_plain_room_temperature_in_each_unit() -> None:
-    assert example(CELSIUS, "en")["setpoint"] == "21 °C"
-    assert example(FAHRENHEIT, "en")["setpoint"] == "70 °F"
 
 
 @pytest.mark.parametrize("degrees", [CELSIUS, FAHRENHEIT], ids=["celsius", "fahrenheit"])
 def test_the_examples_numbers_are_the_cores_in_the_shown_unit(degrees: Degrees) -> None:
     house = HouseParams()
     found = example(degrees, "en")
-    expected = {
-        "gap": house.limit_k,
-        "half": house.limit_k / 2,
-        "apart": house.apart_k,
-        "least": max(house.least_k, house.apart_k - house.end_k),
-    }
-    for key, kelvin in expected.items():
-        assert parse(found[key]) == pytest.approx(kelvin * degrees.per_k, abs=0.005), key
+    assert parse(found["half"]) == pytest.approx(house.limit_k / 2 * degrees.per_k, abs=0.005)
     assert parse(found["ask"]) == pytest.approx(house.limit_pct * 100)
-    assert parse(found["from"]) == pytest.approx(
-        parse(found["setpoint"]) - parse(found["gap"]), abs=0.005
-    )
 
 
 @pytest.mark.parametrize("limit", [0.1, 0.2])
-def test_the_examples_follow_a_changed_default(
+def test_the_example_follows_a_changed_default(
     monkeypatch: pytest.MonkeyPatch, limit: float
 ) -> None:
     """The defaults stand in ``core/params.py`` alone: the example follows them."""
@@ -245,7 +228,6 @@ def test_the_examples_follow_a_changed_default(
     monkeypatch.setattr(units_module, "HouseParams", lambda: patched)
     for degrees in (CELSIUS, FAHRENHEIT):
         found = example(degrees, "en")
-        assert parse(found["gap"]) == pytest.approx(limit * degrees.per_k, abs=0.005)
         assert parse(found["half"]) == pytest.approx(limit * degrees.per_k / 2, abs=0.005)
 
 
@@ -254,16 +236,14 @@ def test_the_example_follows_the_decimal_mark_of_the_language() -> None:
     polish = example(FAHRENHEIT, "pl")
     assert {key: value.replace(".", ",") for key, value in english.items()} == polish
     assert "," not in "".join(english.values())
-    assert "," in polish["gap"]
+    assert "," in polish["half"]
 
 
-def test_an_unknown_unit_gets_a_plain_setpoint_in_it() -> None:
+def test_a_unit_nobody_knows_keeps_its_own_symbol() -> None:
     """A unit the plugin does not know (a future one): no crash, every key, the unit's symbol."""
-    odd = Degrees(per_k=2.0, symbol="°X", step=0.1)
-    found = example(odd, "en")
+    found = example(Degrees(per_k=2.0, symbol="°X", step=0.1), "en")
     assert set(found) == EXAMPLE_KEYS
-    assert all(found[key].endswith(" °X") for key in TEMPERATURES)
-    assert parse(found["setpoint"]) == pytest.approx(21.0 * 2.0)
+    assert found["half"].endswith(" °X")
 
 
 @pytest.mark.parametrize("language", [None, 5, "", "xx"], ids=repr)

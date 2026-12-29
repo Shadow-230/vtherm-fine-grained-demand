@@ -460,7 +460,7 @@ async def test_the_texts_are_the_options_flows_without_placeholders(
     assert page_of(view, "home")["title"] == steps["home"]["title"]
     assert page_of(view, "zones")["title"] == steps["zones"]["title"]
     texts = json.dumps(view, ensure_ascii=False)
-    for name in ("{gap}", "{auto}", "{way_note}", "{relay_note}", "{note}", "{power_note}"):
+    for name in ("{half}", "{auto}", "{way_note}", "{relay_note}", "{note}", "{power_note}"):
         assert name not in texts, (language, name)
 
 

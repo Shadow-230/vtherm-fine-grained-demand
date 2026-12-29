@@ -215,8 +215,6 @@ potrzebuje dwa razy więcej. „Przeciętna” to mediana mocy Twoich stref.
 | Średnia | próg domu | 0,1 °C | 15 % |
 | Mała: połowa przeciętnej mocy | dwa razy próg domu | 0,2 °C | 30 % |
 
-![Trzy grzejniki, każdemu brakuje 0,05 °C, przy progu 0,1 °C. Duży wypełnia 100 % i uruchamia kocioł. Średni wypełnia 50 %, a mały 25 %: żaden z nich sam go nie uruchomi.](../../../custom_components/vtherm_zone_boiler_demand/frontend/one-zone.svg)
-
 **Udział strefy** to jej brak temperatury albo jej prośba w stosunku do jej własnego progu. Połowa
 progu daje 50 %. Przy zwykłych ustawieniach dwie strefy o przeciętnej mocy, każda w połowie swojego
 progu, uruchamiają kocioł razem. Jedna z nich sama nie. Im więcej stref, tym prędzej uruchomią go
@@ -877,7 +875,8 @@ inne. Pobrana diagnostyka nie zawiera nazw stref ani identyfikatorów encji
 
 ## 12. Opcje i ryzyko
 
-Każda opcja ma ostrożną wartość domyślną. Jej formularz mówi, co robi i czym grozi zła wartość.
+Każda opcja ma ostrożną wartość domyślną. Jej formularz mówi w jednym lub dwóch zdaniach, co robi i
+czym grozi; szczegóły są niżej.
 
 Wtyczka ma jeden wpis dla całego domu. Ma dwie strony, „Dom” i „Strefy”, te same przy dodawaniu i w
 opcjach. Na górze menu wymienia, co wtyczka znajduje w VT: że VT jest, jego kocioł centralny, czy VT

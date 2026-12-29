@@ -571,8 +571,9 @@ def page_notes(
         notes["note"] = option_text(selector, _ZONES_NOTE, offer.note.value)
     if len(offer.zones) > 1:
         without = [zone.title for zone in offer.zones if usable_power(zone.power_w) is None]
-        text = option_text(selector, "power_note", "no_power" if without else "powers_given")
-        notes["power_note"] = text.replace("{zones}", ", ".join(without))
+        if without:
+            text = option_text(selector, "power_note", "no_power")
+            notes["power_note"] = text.replace("{zones}", ", ".join(without))
     zone = offer.zone(unique_id)
     if zone is None:
         return notes
@@ -606,16 +607,14 @@ async def async_pictures(hass: HomeAssistant) -> str:
 def field_placeholders(
     degrees: Degrees,
     language: str,
-    options: Mapping[str, Any],
     notes: Mapping[str, str],
     pictures: str,
 ) -> dict[str, str]:
     """The placeholders the texts of the pages and errors carry, always all of them (an error's
-    empty until an error fills them): the numbers of the examples in the user's unit, written as
-    ``language`` writes them, the pictures' address and the notes (``page_notes``)."""
-    house = settings_from_options(options)[0].house
+    empty until an error fills them): the numbers of the picture's words in the user's unit,
+    written as ``language`` writes them, the pictures' address and the notes (``page_notes``)."""
     return {
-        **example(degrees, language, house),
+        **example(degrees, language),
         "pictures": pictures,
         **notes,
         "zone": "",
@@ -853,7 +852,7 @@ class _Parts(ConfigEntryBaseFlow):
             delay_s=read_central(self.hass).boiler.delay_s,
         )
         pictures = await async_pictures(self.hass)
-        placeholders = field_placeholders(degrees, language, candidate, notes, pictures)
+        placeholders = field_placeholders(degrees, language, notes, pictures)
         choices: dict[str, Sequence[str]] = {}
         if zone is not None:
             placeholders["zone"] = zone.title
