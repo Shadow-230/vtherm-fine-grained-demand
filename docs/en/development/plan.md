@@ -11,7 +11,7 @@ Status: current.
 
 | Code | What | State | Waits for | Plan |
 |---|---|---|---|---|
-| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2 and 13.1.0. The new rule passed there too: both ways of calling, zones of different power, valves that open part way, the update from the second beta, the tools for AI assistants; with SmartPI about two hours, without an error. Not checked yet: a long run, a thermostat that gives no per cent, Versatile Thermostat refusing the plugin, the AI tools with a real language model or by voice | a long run on a test Home Assistant | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
+| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2 and 13.1.0. The new rule passed there too: calling by temperature, zones of different power, valves that open part way, the update from the second beta, the tools for AI assistants; with SmartPI about two hours, without an error. Not checked yet: calling by per cent against Versatile Thermostat's power threshold, a long run, a thermostat that gives no per cent, Versatile Thermostat refusing the plugin, the AI tools with a real language model or by voice | a long run on a test Home Assistant | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
 | DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as it will be released | P6 | — |
 
 ## To do
@@ -30,7 +30,7 @@ Newest first. All of it but the new rule (N) and the data for AI assistants (M) 
 | Release | Code | What | Plan |
 |---|---|---|---|
 | 0.1 | M | The plugin's data for AI assistants: four tools that only read its answer, zones, history and settings, off until one of its entities is exposed | — |
-| 0.1 | N | A new rule: every open zone gives a part of 100 %, by temperature or by per cent, weighed by its power; a page for each zone. It replaces the votes, the waits and the switches of the rows below | — |
+| 0.1 | N | A new rule: every open zone gets points, and the boiler starts at 100 together. By temperature they come from what a zone lacks and its power, by per cent from its power and its request against Versatile Thermostat's own power threshold; a page for each zone. It replaces the votes, the waits and the switches of the rows below | — |
 | 0.1 | NAME | [The second beta, under the new name](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.2), 2026-12-27: Zone Boiler Demand for Versatile Thermostat, in the plugin, its identifiers, the documents and the repository; what the plugin decides is as in the first beta | — |
 | 0.1 | P7 | [The first beta, under the name VTherm Fine-Grained Demand](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.1), 2026-12-27: without waiting for the end of the tests of P6 or for the full release of Versatile Thermostat 13.1.0 | [`plan-0.1.md`](plans/plan-0.1.md), P7 |
 | 0.1 | — | New default values after runs with Versatile Thermostat's own regulators: cold zones ask sooner, and the regulator's request ends sooner in warm ones | — |

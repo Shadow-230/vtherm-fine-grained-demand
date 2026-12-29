@@ -10,19 +10,24 @@ All notable changes to this project are documented here. The format follows
 
 - **After the update choose the way of calling of every zone under "Zones".** Until you do, the
   boiler is not called, VT's thresholds do not take over, and the house may get cold.
-- **When the boiler starts:** every zone that needs heat and has its valve open gives a part of
-  100 %. At 100 % the boiler starts, for one zone or for several together. With the usual limits a
-  zone of middle power starts it by itself when it is 0.1 °C too cold, or when it asks for 15 %.
-  Before: votes, waiting times and a request of 95 %. The guide, section
+- **When the boiler starts:** every zone that needs heat and has its valve open gets points, and the
+  boiler starts when the zones have 100 points together, for one zone or for several. Before: votes,
+  waiting times and a request of 95 %. The guide, section
   [4.1](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#41-when-the-plugin-calls-the-boiler), explains it.
+- **Two ways of calling,** chosen for each zone. Before: one rule for all.
+  - **By temperature:** a zone of middle power has 100 points when it is 0.1 °C too cold, a stronger one
+    sooner, a weaker one later.
+  - **By per cent:** a zone's power times the request of its regulator. 100 points are the power
+    threshold set in VT's central boiler. Only open zones count. A small zone can call alone from a per
+    cent of its own.
+- **For zones by per cent set the power threshold in VT's central boiler.** VT starts with 0, which is
+  off: these zones then start the boiler only from a per cent of their own, and a repair says so. VT
+  itself decides by the same threshold while the plugin does not work.
 - **When it stops:** once the boiler runs, it heats until the zones in the call have had enough:
   0.1 °C above the setpoint, a request under 5 %, or a valve that their regulator has shut. Before:
   a regulator's request ended under 30 %.
-- **Two ways of calling,** chosen for each zone: by temperature or by per cent. Before: one rule for
-  all. Choose the way of every zone under "Zones": until you do, the zone does not call the boiler and
-  a repair names it.
-- **Power counts by itself:** a stronger zone calls sooner. Before: a separate rule that was off.
-  Enter "Device power" in every thermostat in Versatile Thermostat.
+- **Power counts by itself.** Before: a separate rule that was off. Enter "Device power" in every
+  thermostat in Versatile Thermostat.
 - **VT's "Activation delay" is the valves' time,** and the plugin has no such time of its own. Set it to
   the time your slowest valve needs to open, about 3 minutes for many. **The advice to set it to 0 no
   longer holds.** See the guide, section
@@ -35,7 +40,7 @@ All notable changes to this project are documented here. The format follows
 - **New settings, "Home" and "Zones":** of the earlier ones only the boiler pump's entity and the
   minutes the water still heats stay. Open the options after the update. See the guide, section
   [12](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#options-and-risks).
-- **The dashboard and the cards** show one gauge up to 100 %, each zone's way and part, and what is left
+- **The dashboard and the cards** show the points together, each zone's way and points, and what is left
   of a running call. Before: votes and power. Refresh the page in the browser after the update.
 - **The chart of the last 24 hours starts again** after the update: the old one counted votes.
 - **For AI assistants:** four tools that only read the plugin's answer, zones, history and settings,
@@ -47,22 +52,22 @@ All notable changes to this project are documented here. The format follows
 
 ### Diagnostics
 
-- **New repairs:** "Choose how these zones call the boiler", "The power of some zones is not given",
-  "The boiler may start before the valves are open", a zone that cannot call by per cent, "No zone says
-  whether its valve is open", "No thermometer reports any more", and a zone far below its setpoint that
-  gets no heat.
+- **New repairs:** "Choose how these zones call the boiler", "Versatile Thermostat's power threshold is
+  off", "The power of some zones is not given", "The boiler may start before the valves are open", a
+  zone that cannot call by per cent, "No zone says whether its valve is open", "No thermometer reports any
+  more", and a zone far below its setpoint that gets no heat.
 - **Gone:** "The boiler's start delays add up".
 
 ### Tested, and its limits
 
 - Tested automatically on Home Assistant 2026.11.0 and 2026.12.2 with VT 13.1.0, and in a simulator of
   several model houses. The default values have not been measured in a real house.
-- On a test Home Assistant (2026.12.1, VT 13.1.0) every check that was run passed: both ways of calling,
-  zones of different power, valves that open part way, the update from the second beta, and the tools
-  for AI assistants. With SmartPI it ran for about two hours without an error; that is too short to say
-  how well it heats.
-- Not checked there yet: a long run, a thermostat that gives no per cent, VT refusing the plugin, and the
-  AI tools with a real language model or by voice.
+- On a test Home Assistant (2026.12.1, VT 13.1.0) every check that was run passed: calling by
+  temperature, zones of different power, valves that open part way, the update from the second beta, and
+  the tools for AI assistants. With SmartPI it ran for about two hours without an error; that is too short
+  to say how well it heats.
+- Not checked there yet: calling by per cent against VT's power threshold, a long run, a thermostat that
+  gives no per cent, VT refusing the plugin, and the AI tools with a real language model or by voice.
 - If the boiler does not do what you expect, disable the plugin: VT's thresholds take over. Please
   [report it](https://github.com/Shadow-230/vtherm-zone-boiler-demand/issues).
 
