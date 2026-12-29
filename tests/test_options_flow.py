@@ -237,11 +237,36 @@ async def test_the_stored_values_are_shown_in_the_unit_of_home_assistant(
 
 async def test_the_end_by_per_cent_is_refused_at_its_section(hass: HomeAssistant) -> None:
     vt_house(hass)
-    entry = await set_up(hass, {})
+    options = {"zones": {"za": {"way": "percent", "own_pct": 0.2}}}
+    entry = await set_up(hass, options)
     refused = await home(hass, await open_init(hass, entry), end_pct=20)
     assert refused["step_id"] == "home"
     assert error_codes(refused) == {"percent": "end_too_high"}
-    assert dict(entry.options) == {}
+    assert refused["description_placeholders"]["zone"] == "Zone A"
+    assert dict(entry.options) == options
+    assert runtime_of(entry).settings.house.end_pct == HouseParams().end_pct
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"way": "percent"},
+        {"way": "percent", "may_call": False, "own_pct": 0.1},
+        {"way": "temperature", "own_pct": 0.1},
+    ],
+    ids=["by-itself", "may-not-call-alone", "by-temperature"],
+)
+async def test_a_per_cent_that_does_not_count_holds_no_end(
+    hass: HomeAssistant, record: dict[str, Any]
+) -> None:
+    """A per cent stored where it has no say (the zone may not call alone, or calls by
+    temperature) refuses nothing."""
+    vt_house(hass)
+    entry = await set_up(hass, {"zones": {"za": record}})
+    menu = await home(hass, await open_init(hass, entry), end_pct=20)
+    result = await save(hass, menu)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert runtime_of(entry).settings.house.end_pct == pytest.approx(0.2)
 
 
 async def test_a_power_changed_in_vt_refuses_nothing_at_the_final_save(
@@ -250,7 +275,7 @@ async def test_a_power_changed_in_vt_refuses_nothing_at_the_final_save(
     vt_house(hass)
     entry = await set_up(hass, {})
     menu = await set_zone(
-        hass, await open_init(hass, entry), "za", way="percent", limit_by="value", own_pct=20
+        hass, await open_init(hass, entry), "za", way="percent", alone_by="value", own_pct=20
     )
     za = hass.config_entries.async_get_entry("za")
     assert za is not None
@@ -259,6 +284,99 @@ async def test_a_power_changed_in_vt_refuses_nothing_at_the_final_save(
     )
     result = await save(hass, menu)
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {"zones": {"za": {"way": "percent", "own_pct": pytest.approx(0.2)}}}
+
+
+async def test_a_zone_that_may_no_longer_call_alone_loses_its_per_cent(
+    hass: HomeAssistant,
+) -> None:
+    vt_house(hass)
+    entry = await set_up(hass, {"zones": {"za": {"way": "percent", "own_pct": 0.3}}})
+    assert runtime_of(entry).settings.zone_of("za").own == pytest.approx(0.3)
+    menu = await set_zone(hass, await open_init(hass, entry), "za", may_call=False)
+    await save(hass, menu)
+    assert entry.options == {"zones": {"za": {"way": "percent", "may_call": False}}}
+    assert runtime_of(entry).settings.zone_of("za").own is None
+
+
+# --- the options of an earlier version ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", [0.15, 0.4, 7, "x", None, [0.2]], ids=repr)
+async def test_the_homes_former_limit_by_per_cent_is_skipped_and_goes_at_the_next_save(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture, value: Any
+) -> None:
+    """``house.limit_pct`` is a name the plugin no longer knows, whatever it holds: nothing is
+    logged or named in the menu, every other setting stands, and the next save drops it."""
+    vt_house(hass)
+    zones = {"za": {"way": "percent", "own_pct": 0.3}, "zb": {"way": "percent"}}
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        entry = await set_up(
+            hass, {"house": {"limit_pct": value, "limit_k": 0.3, "end_pct": 0.1}, "zones": zones}
+        )
+    assert settings_warnings(caplog) == []
+    settings = runtime_of(entry).settings
+    assert settings.house == HouseParams(limit_k=0.3, end_pct=0.1)
+    assert settings.zone_of("za").way is Way.PERCENT
+    assert settings.zone_of("za").own == pytest.approx(0.3)
+    assert settings.zone_of("zb").own is None
+    menu = await open_init(hass, entry)
+    assert state_of(menu) == selector_text("menu_state", "unchanged")
+    result = await save(hass, menu)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {"house": {"limit_k": 0.3, "end_pct": 0.1}, "zones": zones}
+    assert runtime_of(entry).settings == settings
+
+
+async def test_a_per_cent_stored_for_a_zone_that_may_not_call_alone_goes_without_a_word(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    vt_house(hass)
+    record = {"way": "percent", "may_call": False, "own_pct": 0.3, "keep": "never"}
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        entry = await set_up(hass, {"zones": {"za": record}})
+    assert settings_warnings(caplog) == []
+    assert runtime_of(entry).settings.zone_of("za").own is None
+    menu = await open_init(hass, entry)
+    assert state_of(menu) == selector_text("menu_state", "unchanged")
+    await save(hass, menu)
+    assert entry.options == {
+        "zones": {"za": {"way": "percent", "may_call": False, "keep": "never"}}
+    }
+
+
+async def test_the_options_of_beta_2_leave_the_defaults_and_no_way_chosen(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The update from 0.1.0-beta.2: its zones' settings and the home's call are names the plugin
+    no longer knows. Nothing is logged, no zone has a way (the repair asks for it), the overrun
+    stands; a way by per cent chosen then works as on a new entry."""
+    vt_house(hass)
+    old = {
+        "level": "advanced",
+        "alone": ["za"],
+        "joining": ["zb"],
+        "zone": {"wait_on_k": 0.4, "wait_s": 600.0, "persist_s": 60.0},
+        "house": {"call_on": 1.5, "call_off": 0.5, "persist_s": 60.0},
+        "heat": {"overrun_s": 600.0},
+    }
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        entry = await set_up(hass, old)
+    assert settings_warnings(caplog) == []
+    settings = runtime_of(entry).settings
+    assert settings.house == HouseParams()
+    assert settings.heat.overrun_s == 600.0
+    assert settings.zone_of("za").way is None
+    assert settings.zone_of("zb").way is None
+    menu = await open_init(hass, entry)
+    assert state_of(menu) == selector_text("menu_state", "unchanged")
+    menu = await set_zone(hass, menu, "za", way="percent", alone_by="value", own_pct=30)
+    result = await save(hass, menu)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert "house" not in entry.options
+    assert entry.options["heat"] == {"overrun_s": 600.0}
+    assert entry.options["zones"] == {"za": {"way": "percent", "own_pct": pytest.approx(0.3)}}
+    assert runtime_of(entry).settings.zone_of("za").own == pytest.approx(0.3)
 
 
 # --- stored options the core refuses --------------------------------------------------------------
@@ -269,6 +387,8 @@ async def test_a_power_changed_in_vt_refuses_nothing_at_the_final_save(
     [
         ({"house": {"limit_k": "x"}}, "house.limit_k", "home"),
         ({"zones": {"za": {"way": "temperature", "own_k": 9}}}, "zones.za.own_k", "zones"),
+        ({"zones": {"za": {"way": "percent", "own_pct": 30}}}, "zones.za.own_pct", "zones"),
+        ({"zones": {"za": {"way": "percent", "own_pct": 0}}}, "zones.za.own_pct", "zones"),
         ({"zones": []}, "zones", "zones"),
     ],
 )

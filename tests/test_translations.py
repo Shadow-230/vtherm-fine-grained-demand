@@ -359,7 +359,8 @@ HEAT_CALL_STATES: dict[str, set[str] | None] = {
     "control": values(ControlState),
     "vt_thresholds": {"on", "off"},
     "vt_boiler": {"on", "off"},
-    "fill": None,
+    "points": None,
+    "vt_power_threshold": None,
     "zones_calling": None,
     "zones_in_call": None,
     "zones_joining": None,
@@ -381,7 +382,7 @@ ZONE_STATES: dict[str, set[str] | None] = {
     "demand": None,
     "shortfall": None,
     "temperature_unit": None,
-    "part": None,
+    "points": None,
     "own_limit": None,
     "to_end": None,
     "asking_share": None,
@@ -497,17 +498,26 @@ def test_the_heat_call_names_what_it_is_the_plugins_answer_not_an_observation() 
     assert "threshold" in answer["defer"].lower()  # "defer" says whose thresholds decide
 
 
-CYCLE_ADVICE = ("issues.zone_never_open.description", "issues.no_valve_time.description")
-"""The repairs that advise a relay's cycle: the one number a text holds."""
+HEAT_CALL_ATTRIBUTES = "entity.binary_sensor.heat_call.state_attributes"
+NUMBERS_TOLD = {
+    # the repairs that advise a relay's cycle, in minutes
+    "issues.zone_never_open.description": ["30"],
+    "issues.no_valve_time.description": ["30"],
+    # the points the boiler starts at: part of the rule, no setting
+    f"{HEAT_CALL_ATTRIBUTES}.points.name": ["100"],
+    f"{HEAT_CALL_ATTRIBUTES}.reason.state.below_limit": ["100"],
+}
+"""The only numbers a text of an entity or a repair holds."""
 
 
 @pytest.mark.parametrize("language", ["en.json", *LANGUAGES])
-def test_no_entity_or_issue_text_holds_a_digit_but_the_advised_cycle(language: str) -> None:
-    """No default number in any text; the two repairs on relays advise a cycle of 30 minutes."""
+def test_no_entity_or_issue_text_holds_a_digit_but_the_cycle_and_the_start(language: str) -> None:
+    """No default number in any text; the two repairs on relays advise a cycle of 30 minutes, and
+    the points are told with the hundred the boiler starts at."""
     data = json.loads((TRANSLATIONS / language).read_text(encoding="utf-8"))
     for tree in ("entity", "issues"):
         for key, text in flatten(data.get(tree, {}), tree).items():
-            expected = ["30"] if key in CYCLE_ADVICE else []
+            expected = NUMBERS_TOLD.get(key, [])
             assert re.findall(r"\d+", text) == expected, (language, key, text)
 
 
@@ -789,6 +799,7 @@ ISSUE_PLACEHOLDERS: dict[str, set[str]] = {
     "safety_delay_missing": {"zones", "minutes"},  # plan J.1
     "way_missing": {"zones"},
     "power_missing": {"zones"},
+    "power_threshold_missing": {"zones"},
     "no_valve_time": NO_PLACEHOLDER,
     "opening_unknown": NO_PLACEHOLDER,
     "all_silent": NO_PLACEHOLDER,
@@ -811,7 +822,7 @@ def issue_keys() -> set[str]:
 
 def test_the_table_here_is_the_issue_keys_of_the_code() -> None:
     assert set(ISSUE_PLACEHOLDERS) == issue_keys()
-    assert len(ISSUE_PLACEHOLDERS) == 23
+    assert len(ISSUE_PLACEHOLDERS) == 24
     assert not GONE_REPAIRS & issue_keys()
 
 
@@ -1072,6 +1083,10 @@ GONE_NAMES = {
     "wait_above_grade",
     "restore_conflict",
     "hidden_conflict",
+    # the measure in per cent, and the home's limit by per cent
+    "fill",
+    "part",
+    "limit_pct",
 }
 """Names no key of any translation may have any more."""
 OBSERVING = {
@@ -1386,3 +1401,211 @@ def test_the_settings_say_each_field_in_a_few_short_sentences(language: str) -> 
                 assert not A_PICTURE.search(text), key
             assert len(own_sentences(node["description"])) <= 6
             assert len(A_PICTURE.findall(node["description"])) <= 1
+            for name, part in node.get("sections", {}).items():
+                assert len(own_sentences(part["description"])) <= 3, name
+                assert len(part["description"]) <= 220, name
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_a_sections_text_holds_no_markup(language: str) -> None:
+    """Home Assistant draws a section's description as plain text: a bold mark, a new line or a
+    picture would stand there as written. The line put into it is under the same rule."""
+    tree = tree_of(language)
+    texts = dict(tree["selector"]["threshold_note"]["options"])
+    for kind in KINDS:
+        for step in STEPS_WITH_FIELDS:
+            for name, part in tree[kind]["step"][step.value].get("sections", {}).items():
+                texts[f"{kind}.{step.value}.{name}"] = part["description"]
+    for key, text in texts.items():
+        for mark in ("**", "\n", "![", "`"):
+            assert mark not in text, (key, mark)
+
+
+NOTES = ("threshold_note", "alone", "auto_note", "relay_note", "way_note")
+"""The lines the plugin puts into a field's or a section's text as the form is filled in."""
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+@pytest.mark.parametrize("selector", NOTES)
+def test_the_lines_put_into_a_fields_text_are_as_short_as_the_text(
+    selector: str, language: str
+) -> None:
+    for code, text in tree_of(language)["selector"][selector]["options"].items():
+        assert text.strip(), code
+        assert len(SENTENCE_END.split(text.strip())) <= 3, (code, text)
+        assert len(text) <= 220, (code, len(text))
+
+
+# --- the measure is in points (2026-12-29) --------------------------------------------------------
+
+ALONE_PLACEHOLDERS = {
+    "from": {"power", "threshold", "percent"},
+    "never": {"power", "threshold"},
+    "off": NO_PLACEHOLDER,
+    "no_power": NO_PLACEHOLDER,
+}
+THRESHOLD_PLACEHOLDERS = {"set": {"power"}, "off": NO_PLACEHOLDER, "unknown": NO_PLACEHOLDER}
+A_HUNDRED_PER_CENT = re.compile(r"\b100\s*%")
+NOT_FOR_THE_USER = {
+    "en.json": re.compile(r"\b(votes?|voting|bars?|weigh(s|t|ts|ed|ing)?)\b", re.IGNORECASE),
+    "pl.json": re.compile(
+        r"\b(głos\w*|pas(ek|ka|ku|kiem|ki|ków|kami|kach)|wag(a|i|ę|ą|om|ami|ach))\b", re.IGNORECASE
+    ),
+}
+"""Words of the rule before, of the chart's drawing and of the code; the user reads "points"."""
+IN_PER_CENT = {
+    "en.json": re.compile(r"%|\bper ?cent"),
+    "pl.json": re.compile(r"%|\bprocent"),
+}
+MEASURE_TEXTS = (
+    f"{HEAT_CALL_ATTRIBUTES}.points.name",
+    f"{HEAT_CALL_ATTRIBUTES}.reason.state.alone",
+    f"{HEAT_CALL_ATTRIBUTES}.reason.state.together",
+    f"{HEAT_CALL_ATTRIBUTES}.reason.state.below_limit",
+    "entity.sensor.zone_request.state_attributes.points.name",
+)
+"""The texts that name the measure, or tell how much of it there is."""
+
+
+def visible_texts(language: str) -> dict[str, str]:
+    """Every text of the plugin and of its widgets and cards, without the placeholders: what a
+    figure brings with it is filled in later."""
+    widgets = TRANSLATIONS.parents[2] / "frontend" / "translations" / language
+    found = flatten(tree_of(language))
+    found |= flatten(json.loads(widgets.read_text(encoding="utf-8")), "widgets")
+    return {key: PLACEHOLDER.sub("", text) for key, text in found.items()}
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_no_text_measures_the_call_in_per_cent_of_a_hundred(language: str) -> None:
+    """The boiler starts from 100 points. Per cent stands only for what a regulator asks and for
+    a valve, and no text of those needs a full hundred of them."""
+    texts = visible_texts(language)
+    assert [key for key, text in texts.items() if A_HUNDRED_PER_CENT.search(text)] == []
+    for key in MEASURE_TEXTS:
+        assert not IN_PER_CENT[language].search(texts[key]), (key, texts[key])
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_no_text_speaks_of_votes_a_bar_or_a_weight(language: str) -> None:
+    texts = visible_texts(language)
+    found = [key for key, text in texts.items() if NOT_FOR_THE_USER[language].search(text)]
+    assert found == []
+
+
+def test_the_checks_of_the_measures_words_find_each_and_spare_the_others() -> None:
+    for text in ("The boiler starts from 100 %.", "od 100% wołania", "100 % of the measure"):
+        assert A_HUNDRED_PER_CENT.search(text), text
+    for text in ("The boiler starts from 100 points.", "30 % for a small bathroom", "2100 W"):
+        assert not A_HUNDRED_PER_CENT.search(text), text
+    english, polish = NOT_FOR_THE_USER["en.json"], NOT_FOR_THE_USER["pl.json"]
+    for text in ("A vote", "the votes", "above the bar", "its weight", "Weighs more"):
+        assert english.search(text), text
+    for text in ("Pivotal", "bare", "a barrier", "weightless"):
+        assert not english.search(text), text
+    for text in ("Suma głosów", "na pasku: pasek", "waga strefy", "według wagi"):
+        assert polish.search(text), text
+    for text in ("zgłoszono problem", "zapas", "uwaga", "odwagi", "przy tym pasuje"):
+        assert not polish.search(text), text
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_measure_is_named_points_with_the_start_beside_it(language: str) -> None:
+    word = {"en.json": "point", "pl.json": "punkt"}[language]
+    texts = flatten(tree_of(language))
+    for key in MEASURE_TEXTS:
+        assert word in texts[key].lower(), (key, texts[key])
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_lines_of_a_zone_by_per_cent_carry_their_figures_and_no_others(language: str) -> None:
+    selectors = tree_of(language)["selector"]
+    for selector, expected in (
+        ("alone", ALONE_PLACEHOLDERS),
+        ("threshold_note", THRESHOLD_PLACEHOLDERS),
+    ):
+        options = selectors[selector]["options"]
+        found = {code: placeholders(text) for code, text in options.items()}
+        # a line of its own for a threshold that cannot be read holds no figure of it
+        assert found.pop("unknown", NO_PLACEHOLDER) <= {"power"}, selector
+        assert found == {code: names for code, names in expected.items() if code != "unknown"}
+    assert set(selectors["alone_by"]["options"]) == {"auto", "value"}
+    # the own limit's line is of a zone by temperature alone
+    for code, text in selectors["auto_note"]["options"].items():
+        assert "own_pct" not in placeholders(text), code
+        assert not IN_PER_CENT[language].search(text), (code, text)
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_fields_of_a_zone_by_per_cent_show_the_lines_the_plugin_fills_in(
+    language: str,
+) -> None:
+    tree = tree_of(language)
+    for kind in KINDS:
+        steps = tree[kind]["step"]
+        percent = steps["home"]["sections"]["percent"]
+        assert placeholders(percent["description"]) == {"threshold_note"}
+        assert set(percent["data"]) == {"end_pct"}
+        described = steps["zone"]["data_description"]
+        assert placeholders(described["alone_by"]) == {"alone", "relay_note"}
+        assert placeholders(described["limit_by"]) == {"auto", "relay_note"}
+        assert placeholders(described["own_pct"]) == set()
+
+
+@pytest.mark.parametrize(
+    ("path", "polish"),
+    [
+        (("options", "step", "zone", "data", "alone_by"), "Kiedy woła sama"),
+        (("options", "step", "zone", "data", "own_pct"), "Woła sama od prośby o"),
+        (("selector", "alone_by", "options", "value"), "od podanego procentu"),
+        (("selector", "alone_by", "options", "auto"), "gdy sama osiągnie próg mocy z VT"),
+        ((*HEAT_CALL, "points", "name"), "Punkty (kocioł rusza od 100)"),
+        ((*HEAT_CALL, "vt_power_threshold", "name"), "Próg mocy z Versatile Thermostat (W)"),
+        ((*ZONE_REQUEST, "points", "name"), "Punkty strefy"),
+        (
+            (*ZONE_REQUEST, "role", "state", "no_power"),
+            "Potrzebuje ciepła, ale brakuje progu mocy lub jej mocy w VT: sama nie uruchomi kotła",
+        ),
+        (
+            ("issues", "power_threshold_missing", "title"),
+            "Próg mocy w Versatile Thermostat jest wyłączony",
+        ),
+    ],
+    ids=lambda value: value[-2] if isinstance(value, tuple) else "",
+)
+def test_the_names_of_the_watts_and_points_are_those_agreed(
+    path: tuple[str, ...], polish: str
+) -> None:
+    assert path_text("pl.json", *path) == polish
+    assert path_text("en.json", *path).strip() != polish
+
+
+@pytest.mark.parametrize(
+    ("language", "ways_out"),
+    [
+        ("en.json", ("power threshold", "per cent", "by temperature")),
+        ("pl.json", ("próg mocy", "procent", "według temperatury")),
+    ],
+)
+def test_the_repair_of_a_missing_threshold_names_the_zones_and_the_three_ways_out(
+    language: str, ways_out: tuple[str, ...]
+) -> None:
+    text = tree_of(language)["issues"]["power_threshold_missing"]["description"]
+    assert placeholders(text) == {"zones"}
+    assert "Versatile Thermostat" in text
+    for way_out in ways_out:
+        assert way_out in text.lower(), way_out
+
+
+@pytest.mark.parametrize(
+    ("language", "word"), [("en.json", "power threshold"), ("pl.json", "próg mocy")]
+)
+def test_an_off_threshold_is_told_with_its_cost_where_it_is_set(language: str, word: str) -> None:
+    """On "Home": the threshold is off now, and the zones start no boiler until it is set."""
+    tree = tree_of(language)
+    percent = tree["options"]["step"]["home"]["sections"]["percent"]["description"]
+    assert word in percent.lower()
+    assert "Versatile Thermostat" in percent
+    line = tree["selector"]["threshold_note"]["options"]["off"]
+    assert {"en.json": "boiler", "pl.json": "kotła"}[language] in line
+    assert line != tree["selector"]["threshold_note"]["options"]["unknown"]

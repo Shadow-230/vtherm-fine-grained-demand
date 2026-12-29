@@ -74,6 +74,19 @@ def built(path: Path) -> str:
     return text(path)
 
 
+def holds(body: str, sentence: str) -> bool:
+    """The built module has the sentence, in any form the bundler writes one: a string of an
+    object, the inside of a literal in other quotes, or (a large catalog) a string within the text
+    of a ``JSON.parse("…")``, where every escape is escaped once more."""
+    written = json.dumps(sentence, ensure_ascii=False)
+    forms = (
+        written,
+        written[1:-1].replace('\\"', '"'),
+        json.dumps(written, ensure_ascii=False)[1:-1],
+    )
+    return any(form in body for form in forms)
+
+
 def source(name: str) -> str:
     return text(SRC / name)
 
@@ -144,6 +157,17 @@ def test_the_built_module_holds_no_path_outside_the_frontend_folder() -> None:
     assert not found, f"a path outside frontend/ is in the module: {found[:3]}"
 
 
+def test_a_sentence_is_found_in_every_form_the_bundler_writes_and_no_other_is() -> None:
+    sentence = 'Off.\n\nSay "on", then wait.'
+    as_json = json.dumps({"a": sentence}, ensure_ascii=False)
+    assert holds(f"x={as_json}", sentence)
+    assert holds("x='Off.\\n\\nSay \"on\", then wait.'", sentence)
+    assert holds(f"x=JSON.parse({json.dumps(as_json, ensure_ascii=False)})", sentence)
+    for other in ("Off.", 'Off. Say "on", then wait.', "Off.\n\nSay 'on', then wait. Or not."):
+        assert not holds("x=1", other)
+        assert not holds(f"x={as_json}", f"{other} More.")
+
+
 @pytest.mark.parametrize("language", ["en", "pl"])
 def test_the_built_module_holds_the_texts_as_they_are_now(language: str) -> None:
     """The module bundles the plugin's own entity and repair texts beside the tiles': a text changed
@@ -157,12 +181,7 @@ def test_the_built_module_holds_the_texts_as_they_are_now(language: str) -> None
 
     wanted = texts({key: plugin[key] for key in ("entity", "issues")})
     wanted += texts(tiles["dashboard"])
-    missing = [
-        text
-        for text in wanted
-        if json.dumps(text, ensure_ascii=False) not in body
-        and json.dumps(text, ensure_ascii=False)[1:-1].replace('\\"', '"') not in body
-    ]
+    missing = [text for text in wanted if not holds(body, text)]
     assert not missing, f"build the module again (npm run build in frontend/): {missing[:3]}"
 
 
@@ -292,13 +311,14 @@ def websocket_api_keys() -> dict[str, set[str]]:
             "holds",
             "demand",
             "shortfall",
-            "part",
+            "points",
+            "power_w",
             "own_limit",
             "to_end",
             "temperature",
             "setpoint",
         },
-        "house": {"fill", "ran"},
+        "house": {"points", "ran", "threshold_w"},
     }
 
 
@@ -669,12 +689,7 @@ def test_the_cards_module_holds_the_texts_as_they_are_now(language: str) -> None
     for section in ("cards", "house", "zone", "overview", "chart"):
         wanted += texts(dashboard[section])
     wanted += [dashboard[key] for key in ("loading", "not_running", "unreadable")]
-    missing = [
-        text
-        for text in wanted
-        if json.dumps(text, ensure_ascii=False) not in body
-        and json.dumps(text, ensure_ascii=False)[1:-1].replace('\\"', '"') not in body
-    ]
+    missing = [text for text in wanted if not holds(body, text)]
     assert not missing, f"build the module again (npm run build in frontend/): {missing[:3]}"
 
 
