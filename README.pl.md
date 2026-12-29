@@ -134,22 +134,18 @@ polecenia do kotła.
 
 Obrazki niżej pokazują wymyślone strefy: najpierw wtyczkę w prawdziwym VTherm Dashboard, potem jej karty.
 
-**Dom, na stronie przeglądu dashboardu.** Czy ciepło jest potrzebne i dlaczego, ostrzeżenie, gdy VT
-nie słucha wtyczki, wskaźnik tego, jak blisko do startu kotła, mały wykres ostatnich godzin
-oraz nazwy stref, które się liczą. Odnośnik otwiera własną stronę wtyczki, „Podgląd”.
+**Dwa kafelki w dashboardzie: dom i jedna strefa.** Na stronie przeglądu: czy ciepło jest potrzebne i
+dlaczego, ostrzeżenie, gdy VT nie słucha wtyczki, jak blisko do startu kotła, mały wykres ostatnich
+godzin oraz strefy, które się liczą, z punktami. Na stronie termostatu: mechanizm tej strefy, jej punkty
+i od czego sama woła kocioł.
 
-![Kafelek domu: ciepło potrzebne, wskaźnik tego, jak blisko do startu kotła, mały wykres ostatnich godzin i strefy, które się liczą](docs/images/dashboard-house-pl.png)
+![Kafelek domu ze wskaźnikiem, małym wykresem i strefami z punktami, a obok kafelek jednej strefy](docs/images/dashboard-tiles-pl.png)
 
 **Ostatnie godziny, na własnej zakładce wtyczki.** Odpowiedź teraz, jak blisko do startu kotła, czego
 potrzebowała każda strefa w ciągu ostatnich 1, 6 lub 24 godzin, oraz temperatura, nastawa i powód każdej
 strefy.
 
 ![Strona Podgląd: odpowiedź teraz, wskaźnik tego, jak blisko do startu kotła, wykres ostatnich godzin i strefy z temperaturami](docs/images/dashboard-overview-pl.png)
-
-**Jedna strefa, na stronie jej termostatu.** Co robi ta strefa: jej mechanizm, jej punkty i od czego sama
-woła kocioł.
-
-<img src="docs/images/dashboard-zone-pl.png" alt="Kafelek jednej strefy: jej mechanizm, jej wartość, punkty i własny próg" width="340">
 
 **Trzy karty na własny dashboard.** Kocioł, wykres ostatnich godzin i strefy. Dodajesz je z listy kart
 Home Assistanta i ustawiasz w jego edytorze wizualnym.

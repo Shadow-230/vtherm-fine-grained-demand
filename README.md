@@ -132,21 +132,17 @@ sends the commands to the boiler.
 
 The pictures below show made-up zones: first the plugin in the real VTherm Dashboard, then its cards.
 
-**The house, on the dashboard's overview.** Whether heat is needed and why, a warning when VT does
-not follow the plugin, a gauge of how near the boiler is to starting, a small chart of
-the last hours, and the names of the zones that count. A link opens the plugin's own page, "Overview".
+**Two tiles in the dashboard: the house and one zone.** On the overview: whether heat is needed and why,
+a warning when VT does not follow the plugin, how near the boiler is to starting, a small chart of the
+last hours, and the zones that count with their points. On a thermostat's page: this zone's way of
+calling, its points, and from where it calls by itself.
 
-![The tile for the house: heat needed, the gauge of how near the boiler is to starting, a small chart of the last hours and the zones that count](docs/images/dashboard-house-en.png)
+![The tile for the house with the gauge, the small chart and the zones with their points, and beside it the tile for one zone](docs/images/dashboard-tiles-en.png)
 
 **The last hours, on the plugin's own tab.** The answer now, how near the boiler is to starting, what
 each zone needed over the last 1, 6 or 24 hours, and each zone's temperature, setpoint and reason.
 
 ![The tab's page Overview: the answer now, the gauge of how near the boiler is to starting, the chart of the last hours and the zones with their temperatures](docs/images/dashboard-overview-en.png)
-
-**One zone, on its thermostat's page.** What this zone does: its way of calling, its points, and from
-where it calls by itself.
-
-<img src="docs/images/dashboard-zone-en.png" alt="The tile for one zone: its way of calling, its value, its points and its own limit" width="340">
 
 **Three cards for your own dashboard.** The boiler, the chart of the last hours and the zones. You add
 them from Home Assistant's list of cards and set them in its visual editor.
