@@ -86,7 +86,7 @@ PUMP = "input_boolean.test_secret_pump"
 ROLES = HOUSES["heat-roles"]
 """Eleven zones, most roles there are, a house repair and a zone's."""
 TOGETHER = HOUSES["heat-together"]
-"""The living room by temperature and the bedroom by per cent, together in a call."""
+"""The living room by temperature and two others by power, together in a call."""
 
 STATUS_KEYS = {
     "plugin_version",
@@ -108,9 +108,8 @@ STATUS_KEYS = {
     "boiler_command",
     "boiler_command_text",
     "boiler_off_min",
-    "points",
-    "starts_at",
-    "power_threshold_w",
+    "power",
+    "temperature",
     "call_has_run",
     "zones_in_call",
     "zones_in_call_not_exposed",
@@ -127,7 +126,6 @@ STATUS_KEYS = {
     "notes",
 }
 NOT_JUDGED = (
-    "points",
     "call_has_run",
     "zones_in_call",
     "zones_in_call_not_exposed",
@@ -137,13 +135,14 @@ NOT_JUDGED = (
 """None whenever the house was not judged."""
 NOT_CURRENT = (
     *NOT_JUDGED,
-    "power_threshold_w",
     "zones_counted",
     "zones_not_exposed",
     "zones_not_readable",
     "zones_outside",
 )
 """None while nothing is current."""
+NO_SUMS = {"power": {"asked_w": None, "starts_at_w": None}, "temperature": {"share_of_start": None}}
+"""The two sums while nothing is current."""
 ZONE_KEYS = {
     "name",
     "entity_id",
@@ -166,11 +165,14 @@ ZONE_KEYS = {
     "in_call",
     "in_call_text",
     "holds_call",
-    "points",
+    "share_of_start",
     "own_limit",
     "to_end",
     "limit_unit",
+    "asked_w",
     "power_w",
+    "own_limit_w",
+    "to_end_w",
     "counts_as_pct",
     "full_demand_share_pct",
     "keeps_asking",
@@ -181,7 +183,8 @@ ENTRY_KEYS = {
     "time",
     "plugin_answer",
     "decided_by",
-    "points",
+    "power",
+    "temperature",
     "zones_asking",
     "zones_asking_not_exposed",
     "zones_not_known",
@@ -206,6 +209,9 @@ ZONE_SETTING_KEYS = {
     "may_call_alone",
     "own_limit",
     "limit_unit",
+    "start_by",
+    "start_by_text",
+    "own_limit_w",
     "keep",
     "keep_text",
 }
@@ -220,13 +226,12 @@ RULE_KEYS = {
     "counted_since",
 }
 HOME_PAGE = {
-    "temperature": ["limit_k", "end_k"],
-    "percent": ["end_pct"],
-    "common": ["lasts_min", "overrun_by", "overrun_min", "pump_entity"],
+    "temperature": ["limit_k", "end_k", "lasts_min"],
+    "common": ["overrun_by", "overrun_min", "pump_entity"],
 }
 """The page "Home": its sections and their fields, in the page's order."""
-BY_TEMPERATURE = {"limit_k", "end_k"}
-BY_PERCENT = {"end_pct"}
+BY_TEMPERATURE = {"limit_k", "end_k", "lasts_min"}
+"""The home's settings that only zones by temperature use."""
 
 
 @dataclass(frozen=True)
@@ -449,21 +454,24 @@ async def test_no_description_is_longer_than_a_model_provider_takes(home: Home) 
 
 
 async def test_the_words_given_to_the_assistant_are_the_rules(home: Home) -> None:
-    """The prompt and the descriptions speak of the common measure in points and name the keys an
-    assistant would misread; nothing of votes, a power criterion or switches is left in them, nor
-    of a measure in per cent."""
+    """The prompt and the descriptions speak of the two sums, never added, and name the keys an
+    assistant would misread; nothing of points, votes or switches is left in them, nor of a limit
+    in per cent."""
     await stand(home, TOGETHER)
     expose_house(home.hass)
     found = zbd_llm.async_get_tools(home.hass, context(), llm.LLM_API_ASSIST)
     assert found is not None
     words = {tool.name.rpartition("__")[2]: str(tool.description) for tool in found.tools}
-    assert "100 points" in found.prompt
+    assert "never added" in found.prompt
     # what one description has no room for stands in the prompt
     said = " ".join((found.prompt, *words.values()))
     for key in (
-        "points",
-        "starts_at",
-        "power_threshold_w",
+        "asked_w",
+        "starts_at_w",
+        "share_of_start",
+        "own_limit_w",
+        "to_end_w",
+        "start_by",
         "call_has_run",
         "zones_in_call",
         "vt_activation_delay_s",
@@ -480,28 +488,28 @@ async def test_the_words_given_to_the_assistant_are_the_rules(home: Home) -> Non
     ):
         assert key in said, key
     assert "chosen" in said
-    assert "watt" in said.casefold()  # what a zone by per cent adds
-    # a model must not read the points as a per cent, nor 100 as the most there can be
-    assert re.search(r"\b(no|not|never)\b[^.]*(\bper ?cent|%)", said), said
-    assert re.search(r"\b(more than|over|above) 100\b", said), said
+    assert "watt" in said.casefold()
     notes = {short: answer["notes"] for short, answer in (await every_answer(home.hass)).items()}
     assert all(isinstance(note, str) and note for note in notes.values())
-    assert "100" in notes["status"]
-    assert "points" in notes["status"]
-    assert "points" in notes["zones"]
+    assert "never added" in notes["status"]
+    for key in ("asked_w", "share_of_start"):
+        assert key in notes["status"], key
+        assert key in notes["zones"], key
     assert "zones_asking" in notes["status"]
     for text in (found.prompt, *words.values(), *notes.values()):
+        assert not re.search(r"\bpoints?\b|\bper ?cent\b|\bstarts_at\b", text.casefold()), text
         for gone in (
             "votes",
             "switch)",
             "double vote",
             "power criterion",
+            "power_threshold_w",
             "small_zones",
             "fill_pct",
             "part_pct",
             "limit_pct",
-            "from 100 %",
-            "from 100%",
+            "end_pct",
+            "own_pct",
         ):
             assert gone not in text.casefold(), (gone, text)
 
@@ -601,12 +609,14 @@ async def test_status_says_what_the_command_and_the_entities_say(home: Home) -> 
         assert data[key] == heat.attributes[attribute], key
         expected = None if data[key] is None else texts[attribute]["state"][data[key]]
         assert data[f"{key}_text"] == expected, key
-    assert data["points"] == board["house"]["points"] == heat.attributes["points"]
-    assert data["points"] > 100  # heat by one zone alone: not cut at the start
-    assert isinstance(data["points"], int)
-    assert data["starts_at"] == 100
-    assert data["power_threshold_w"] == board["house"]["threshold_w"] == float(ROLES.threshold)
-    assert data["power_threshold_w"] == heat.attributes["vt_power_threshold"]
+    share = data["temperature"]["share_of_start"]
+    assert share == board["house"]["shortage_fill"]
+    assert share > 1  # heat by one zone alone: not cut at the start
+    assert set(data["power"]) == {"asked_w", "starts_at_w"}
+    assert data["power"]["asked_w"] == board["house"]["asked_w"] == heat.attributes["asked_w"]
+    assert isinstance(data["power"]["asked_w"], int)
+    assert data["power"]["starts_at_w"] == board["house"]["threshold_w"] == float(ROLES.threshold)
+    assert data["power"]["starts_at_w"] == heat.attributes["vt_power_threshold"]
     assert data["call_has_run"] is board["house"]["ran"] is False
     in_call = [row["title"] for row in board["zones"] if row["holds"]]
     assert in_call
@@ -679,10 +689,14 @@ async def test_the_measure_is_told_as_the_heat_call_shows_it(
     heat = home.hass.states.get(own_entity(home.hass, "binary_sensor", "heat_call"))
     assert heat is not None
     board = websocket_api.dashboard_view(home.hass, runtime)
-    assert status["points"] is not None
-    assert status["points"] == heat.attributes["points"] == board["house"]["points"]
-    if not ran:  # nothing lasts on yet: heat only where the points are really there
-        assert (status["points"] >= status["starts_at"]) is (status["answer"] == "heat")
+    share = status["temperature"]["share_of_start"]
+    asked, starts_at = status["power"]["asked_w"], status["power"]["starts_at_w"]
+    assert share == board["house"]["shortage_fill"]
+    assert asked == heat.attributes["asked_w"] == board["house"]["asked_w"]
+    assert starts_at == board["house"]["threshold_w"]
+    if not ran:  # nothing lasts on yet: heat only where one of the sums is really there
+        reached = (share or 0) >= 1 or (asked or 0) >= starts_at
+        assert reached is (status["answer"] == "heat")
     assert status["call_has_run"] is ran
     if shown:
         assert set(status["zones_in_call"]) == in_call
@@ -757,15 +771,18 @@ async def test_zones_say_what_the_dashboard_and_the_zone_sensors_say(home: Home,
         "current",
         "reason",
         "reason_text",
-        "starts_at",
-        "power_threshold_w",
+        "power",
+        "temperature",
         "zones",
         "zones_not_exposed",
         "notes",
     }
     assert data["current"] is True
-    assert data["starts_at"] == 100
-    assert data["power_threshold_w"] == board["house"]["threshold_w"]
+    assert data["power"] == {
+        "asked_w": board["house"]["asked_w"],
+        "starts_at_w": board["house"]["threshold_w"],
+    }
+    assert data["temperature"] == {"share_of_start": board["house"]["shortage_fill"]}
     assert data["temperature_unit"] == house.unit
     assert data["reason"] == board["reason"]
     assert data["zones_not_exposed"] == 0
@@ -784,13 +801,15 @@ async def test_zones_say_what_the_dashboard_and_the_zone_sensors_say(home: Home,
         assert row["shortfall"] == (None if shown["temperature"] is None else shown["shortfall"])
         assert row["to_end"] == shown["to_end"], shown["id"]
         assert row["own_limit"] == (None if shown["way"] is None else shown["own_limit"])
-        assert row["points"] == (None if shown["way"] is None else shown["points"])
+        assert row["share_of_start"] == shown["fill"], shown["id"]
+        for key in ("asked_w", "power_w", "own_limit_w", "to_end_w"):
+            assert row[key] == shown[key], (shown["id"], key)
         assert row["way_text"] == attribute_text("en", "way", shown["way"] or "not_chosen")
-        units = {None: None, "percent": "%", "temperature": house.unit}
+        units = {None: None, "percent": None, "temperature": house.unit}
         assert row["limit_unit"] == units[shown["way"]], shown["id"]
         assert row["power_w"] == POWER_W
-        # the weight is of the way by temperature: a zone by per cent counts by its watts
-        assert row["counts_as_pct"] in ((100,) if shown["way"] == "temperature" else (100, None))
+        # the weight is of the way by temperature: a zone by power counts by its watts
+        assert row["counts_as_pct"] == (None if shown["way"] == "percent" else 100), shown["id"]
         sensor = hass.states.get(own_entity(hass, "sensor", f"zone_request_{shown['id']}"))
         assert sensor is not None
         assert row["full_demand_share_pct"] == sensor.attributes["asking_share"]
@@ -800,13 +819,13 @@ async def test_zones_say_what_the_dashboard_and_the_zone_sensors_say(home: Home,
 
 @pytest.mark.parametrize("unit", ["°C", "°F"])
 async def test_each_zone_speaks_in_its_own_way(home: Home, unit: str) -> None:
-    """By temperature in the degrees of a difference (no offset), by per cent in per cent; the
-    own limit automatic (VT's power threshold over the zone's power), none where the zone never
-    calls alone by itself, or written; ``to_end`` only in the call."""
+    """By temperature in the degrees of a difference (no offset), by power in watts; the own
+    limit by power is VT's power threshold or the watts written, none where the zone never calls
+    alone by itself; how far the end is, only in the call."""
     house = H(
         zones=(
             Powered("entry-living", "Living room", lack=0.8, demand=0.02),
-            Powered("entry-bedroom", "Bedroom", lack=0.0, demand=0.4, way="percent", own=0.3),
+            Powered("entry-bedroom", "Bedroom", lack=0.0, demand=0.4, way="percent", own=300.0),
             Powered("entry-attic", "Attic", lack=0.2, own=0.5),
             Powered("entry-office", "Office", lack=0.0, demand=0.0, way="percent", power=500.0),
             Powered("entry-hall", "Hall", lack=0.0, demand=0.0, way="percent", power=2000.0),
@@ -829,20 +848,20 @@ async def test_each_zone_speaks_in_its_own_way(home: Home, unit: str) -> None:
     assert living["to_end"] == pytest.approx(0.9 * per_k)
     assert living["in_call"] == "caller"
     assert living["may_call_alone"] is True
-    assert (bedroom["way"], bedroom["limit_unit"]) == ("percent", "%")
-    assert bedroom["own_limit"] == 30
-    assert bedroom["to_end"] == 35
+    assert (bedroom["way"], bedroom["limit_unit"]) == ("percent", None)
+    assert (bedroom["own_limit"], bedroom["to_end"], bedroom["share_of_start"]) == (None,) * 3
+    assert (bedroom["asked_w"], bedroom["own_limit_w"], bedroom["to_end_w"]) == (400, 300, 350)
     assert bedroom["demand_pct"] == 40
+    assert (living["own_limit_w"], living["to_end_w"], living["asked_w"]) == (None,) * 3
     assert rows["Attic"]["own_limit"] == pytest.approx(0.5 * per_k)
-    assert bedroom["points"] == 100  # from its own 30 % on, though 400 W of 600 W is two thirds
-    assert rows["Office"]["own_limit"] is None  # it would need 120 % of its 500 W: never alone
-    assert rows["Office"]["limit_unit"] == "%"
-    assert rows["Hall"]["own_limit"] == 30  # 600 W of its 2000 W
-    assert rows["Office"]["to_end"] is None
+    assert rows["Office"]["own_limit_w"] is None  # 500 W never reach 600 W: never alone
+    assert rows["Hall"]["own_limit_w"] == 600
+    assert rows["Office"]["to_end_w"] is None
     assert rows["Office"]["in_call"] is None
     assert rows["Office"]["in_call_text"] is None
     assert rows["Kitchen"]["may_call_alone"] is False
     assert rows["Kitchen"]["to_end"] is None
+    assert data["power"]["starts_at_w"] == 600
 
 
 @pytest.mark.parametrize(
@@ -883,7 +902,7 @@ async def test_a_zone_without_a_usable_power_has_none_and_weighs_as_a_middle_one
     [(None, "150"), (1.0, "150"), (1000.0, "0"), (1000.0, "unavailable")],
     ids=["no_power", "vts_default_power", "threshold_off", "threshold_not_readable"],
 )
-async def test_a_zone_by_per_cent_that_cannot_be_worked_out_says_so_and_calls_no_heat(
+async def test_a_zone_by_power_that_cannot_be_worked_out_says_so_and_calls_no_heat(
     home: Home, power: float | None, threshold: str
 ) -> None:
     house = H(
@@ -898,12 +917,14 @@ async def test_a_zone_by_per_cent_that_cannot_be_worked_out_says_so_and_calls_no
         "no_power",
         attribute_text("en", "role", "no_power"),
     )
-    assert (row["points"], row["own_limit"], row["in_call"]) == (0, None, None)
+    assert (row["own_limit_w"], row["to_end_w"], row["in_call"]) == (None, None, None)
+    assert row["share_of_start"] is None
     status = await call(home.hass, "status")
     assert status["answer"] != "heat"
-    assert status["points"] == 0
-    assert status["starts_at"] == 100
-    assert status["power_threshold_w"] == (150 if threshold == "150" else None)
+    assert status["temperature"] == {"share_of_start": None}
+    assert status["power"]["starts_at_w"] == (150 if threshold == "150" else None)
+    if threshold == "150":  # no power to make watts of: it asks for none
+        assert (status["power"]["asked_w"], row["asked_w"]) == (0, None)
 
 
 @pytest.mark.parametrize(
@@ -943,15 +964,15 @@ async def test_a_lost_request_stands_for_under_two_minutes_and_is_then_not_told(
     await home.advance(119)
     runtime.async_evaluate()
     row = rows_of(await call(home.hass, "zones"))["Living room"]
-    assert row["points"] > 0
+    assert row["asked_w"] > 0
     assert row["holds_call"] is True
     await home.advance(1)
     runtime.async_evaluate()
     row = rows_of(await call(home.hass, "zones"))["Living room"]
     assert row["demand_pct"] is None
     assert row["request"] is None
-    assert row["points"] == 0
-    assert row["to_end"] is None
+    assert row["asked_w"] in (None, 0)
+    assert row["to_end_w"] is None
     assert row["holds_call"] is False
     status = await call(home.hass, "status")
     assert status["zones_in_call"] == []
@@ -975,13 +996,16 @@ async def test_a_silent_zone_is_told_as_unsure_in_both_ways(home: Home) -> None:
         assert row["request"] is None
         assert row["temperature"] is None
         assert row["shortfall"] is None
-        assert row["points"] == 0
-        assert row["to_end"] is None
+        assert row["share_of_start"] in (None, 0)
+        assert row["asked_w"] in (None, 0)
+        assert (row["to_end"], row["to_end_w"]) == (None, None)
         assert row["in_call"] is None
         assert row["holds_call"] is False
     status = await call(home.hass, "status")  # all silent: judged, nothing fills the measure
     assert status["zones_not_readable"] == 2
-    assert (status["points"], status["reason"]) == (0, "all_silent")
+    assert status["reason"] == "all_silent"
+    assert status["temperature"]["share_of_start"] in (None, 0)
+    assert status["power"]["asked_w"] in (None, 0)
     assert status["reason_text"]
     assert status["call_has_run"] is False
     assert status["zones_in_call"] == []
@@ -1013,7 +1037,8 @@ async def test_wrong_figures_of_a_zone_give_plain_json_and_no_false_heat(
     assert answers["status"]["answer"] != "heat"
     for zone in answers["zones"]["zones"]:
         assert zone["request"] != "asks"
-        assert zone["points"] in (None, 0)
+        assert zone["share_of_start"] in (None, 0)
+        assert zone["asked_w"] in (None, 0)
         if way == "percent":
             assert zone["demand_pct"] is None
 
@@ -1039,6 +1064,7 @@ async def test_a_failed_or_old_evaluation_is_not_told_as_current(
     assert status["reason_text"]
     for key in NOT_CURRENT:
         assert status[key] is None, key
+    assert {key: status[key] for key in NO_SUMS} == NO_SUMS
     assert status["vt_rule"]["state"] == "not_compared"
     assert status["vt_rule"]["since"] is None
     zones = await call(home.hass, "zones")
@@ -1046,11 +1072,13 @@ async def test_a_failed_or_old_evaluation_is_not_told_as_current(
     assert zones["reason"] == "evaluation_failed"
     assert zones["zones"] == []
     assert zones["zones_not_exposed"] is None
-    assert zones["power_threshold_w"] is None
+    assert {key: zones[key] for key in NO_SUMS} == NO_SUMS
     assert zones["notes"]
     assert_unnamed(zones, *(zone.title for zone in house.zones))
     if name:  # the plugin itself saw the failure, so the record says so too
-        assert (await call(home.hass, "history"))["entries"][0]["points"] is None
+        newest = (await call(home.hass, "history"))["entries"][0]
+        assert newest["temperature"] == {"share_of_start": None}
+        assert newest["power"]["asked_w"] is None
 
 
 # --- a house that could not be judged, ages, who decided -------------------------------------
@@ -1072,13 +1100,25 @@ async def test_no_measure_is_told_for_a_house_not_judged(home: Home, case: str) 
     assert status["reason"] != "evaluation_failed"
     for key in NOT_JUDGED:
         assert status[key] is None, key
+    assert status["temperature"] == {"share_of_start": None}
+    assert status["power"]["asked_w"] is None
     assert status["zones_counted"] == len(house.zones)
     if case != "defer":  # both zones of these houses cannot be read
         assert status["zones_not_readable"] == 2
     for row in (await call(home.hass, "zones"))["zones"]:
-        for key in ("points", "in_call", "in_call_text", "holds_call", "to_end"):
+        for key in (
+            "share_of_start",
+            "asked_w",
+            "in_call",
+            "in_call_text",
+            "holds_call",
+            "to_end",
+            "to_end_w",
+        ):
             assert row[key] is None, (row["name"], key)
-    assert (await call(home.hass, "history"))["entries"][0]["points"] is None
+    newest = (await call(home.hass, "history"))["entries"][0]
+    assert newest["temperature"] == {"share_of_start": None}
+    assert newest["power"]["asked_w"] is None
 
 
 async def test_an_old_shortage_is_not_told_beside_no_temperature(home: Home) -> None:
@@ -1115,10 +1155,12 @@ async def test_while_blind_the_last_request_is_not_told_as_current(home: Home) -
     assert status["reason"] == "vt_not_readable"
     for key in NOT_JUDGED:
         assert status[key] is None, key
+    assert status["temperature"] == {"share_of_start": None}
+    assert status["power"]["asked_w"] is None
     assert status["zones_not_readable"] == 2
     for row in (await call(home.hass, "zones"))["zones"]:
         assert (row["request"], row["demand_pct"], row["role"]) == (None, None, "unreadable")
-        for key in ("points", "in_call", "holds_call", "to_end"):
+        for key in ("share_of_start", "asked_w", "in_call", "holds_call", "to_end", "to_end_w"):
             assert row[key] is None, (row["name"], key)
 
 
@@ -1269,7 +1311,7 @@ async def test_while_vt_cannot_be_read_nobody_is_named(home: Home) -> None:
     assert history["zones_not_exposed"] == len(ROLES.zones)
     settings = answers["settings"]
     assert (settings["zones"], settings["zones_not_exposed"]) == ([], None)
-    for key in BY_TEMPERATURE | BY_PERCENT:  # nobody knows which zones count
+    for key in BY_TEMPERATURE:  # nobody knows which zones count
         assert settings_of(settings)[key]["in_use"] is None, key
 
 
@@ -1384,13 +1426,18 @@ def stored_history(home: Home, hass_storage: dict[str, Any], record: History) ->
 
 
 def point(
-    at: float, fill: float | None, call: bool, zones: tuple[tuple[str, ZoneMark], ...]
+    at: float,
+    shortage: float | None,
+    call: bool,
+    zones: tuple[tuple[str, ZoneMark], ...],
+    asked_w: int | None = None,
 ) -> HistoryPoint:
+    """A point of the record; with watts asked, VT's threshold is 1500 W."""
     return HistoryPoint(
         at=at,
-        votes=fill,
-        call_on=100.0,
-        call_off=None,
+        shortage=shortage,
+        asked_w=asked_w,
+        threshold_w=None if asked_w is None else 1500,
         call=call,
         decided_by=DecidedBy.PLUGIN,
         zones=zones,
@@ -1413,7 +1460,7 @@ async def test_zones_not_known_are_only_zones_counted_now(
     for minute in range(20, 9, -1):
         at = now - minute * 60
         marks = (("z1", ZoneMark.NONE), ("z2", ZoneMark.FULL))
-        record = observe(record, point(at, 100.0, True, marks), at, titles)
+        record = observe(record, point(at, 1.0, True, marks), at, titles)
     stored_history(home, hass_storage, record)
     await set_up_entry(home)
     await home.hass.async_block_till_done(wait_background_tasks=True)
@@ -1429,7 +1476,7 @@ async def test_the_record_is_told_in_plain_words(
     home: Home, hass_storage: dict[str, Any], hidden: bool
 ) -> None:
     """Every mark: asks and counts, asks and does not, asks nothing, not known, and the two the
-    record writes no more (never told as counting); points not judged stay None, never 0; those
+    record writes no more (never told as counting); sums not judged stay None, never 0; those
     over the start are not cut."""
     uids = ("z1", "z2", "z3", "z4", "z5", "z6")
     home.vt()
@@ -1453,7 +1500,8 @@ async def test_the_record_is_told_in_plain_words(
         )
     )
     record = History()
-    record = observe(record, point(now - 1200, 1205.0, True, marks), now - 1200, titles)
+    judged_point = point(now - 1200, 12.05, True, marks, asked_w=1820)
+    record = observe(record, judged_point, now - 1200, titles)
     record = observe(record, point(now - 1140, None, False, marks), now - 1140, titles)
     stored_history(home, hass_storage, record)
     await set_up_entry(home)
@@ -1465,12 +1513,11 @@ async def test_the_record_is_told_in_plain_words(
     assert all(set(entry) == ENTRY_KEYS for entry in data["entries"])
     old = [entry for entry in data["entries"] if ago(entry) >= 19]
     unjudged, judged = old
-    assert (judged["points"], judged["plugin_answer"], judged["decided_by"]) == (
-        1205,
-        True,
-        "plugin",
-    )
-    assert (unjudged["points"], unjudged["plugin_answer"]) == (None, False)
+    assert (judged["plugin_answer"], judged["decided_by"]) == (True, "plugin")
+    assert judged["temperature"] == {"share_of_start": 12.05}
+    assert judged["power"] == {"asked_w": 1820, "starts_at_w": 1500}
+    assert unjudged["plugin_answer"] is False
+    assert {key: unjudged[key] for key in NO_SUMS} == NO_SUMS
     if hidden:
         assert judged["zones_asking"] == []
         assert judged["zones_asking_not_exposed"] == 4
@@ -1491,8 +1538,8 @@ async def test_the_record_is_told_in_plain_words(
 async def test_an_entry_begins_only_where_something_told_changes(
     home: Home, hass_storage: dict[str, Any]
 ) -> None:
-    """Points that only moved, or hidden zones changing places or counting, begin no entry; a
-    count of the hidden, points no longer known and a zone told do. A limit counts entries."""
+    """Sums that only moved, or hidden zones changing places or counting, begin no entry; a
+    count of the hidden, sums no longer known and a zone told do. A limit counts entries."""
     uids = ("z1", "h1", "h2")
     home.vt()
     for uid in uids:
@@ -1501,17 +1548,18 @@ async def test_an_entry_begins_only_where_something_told_changes(
     now = dt_util.utcnow().timestamp()
     full, none, waits = ZoneMark.FULL, ZoneMark.NONE, ZoneMark.FULL_UNCOUNTED
     record = History()
-    for minute, fill, marks in (
-        (20, 120.0, (full, full, none)),
-        (19, 130.0, (full, full, none)),  # the figure alone
-        (18, 130.0, (full, none, full)),  # one hidden zone for another
-        (17, 130.0, (full, none, waits)),  # a hidden zone no longer counts
-        (16, 130.0, (full, full, waits)),  # one more hidden
-        (15, None, (full, full, waits)),
-        (14, None, (none, full, waits)),
+    for minute, shortage, asked_w, marks in (
+        (20, 1.2, 500, (full, full, none)),
+        (19, 1.3, 600, (full, full, none)),  # the figures alone
+        (18, 1.3, 600, (full, none, full)),  # one hidden zone for another
+        (17, 1.3, 600, (full, none, waits)),  # a hidden zone no longer counts
+        (16, 1.3, 600, (full, full, waits)),  # one more hidden
+        (15, None, None, (full, full, waits)),
+        (14, None, None, (none, full, waits)),
     ):
         at = now - minute * 60
-        record = observe(record, point(at, fill, True, tuple(zip(uids, marks, strict=True))), at)
+        held = point(at, shortage, True, tuple(zip(uids, marks, strict=True)), asked_w=asked_w)
+        record = observe(record, held, at)
     stored_history(home, hass_storage, record)
     await set_up_entry(home)
     await home.hass.async_block_till_done(wait_background_tasks=True)
@@ -1519,7 +1567,8 @@ async def test_an_entry_begins_only_where_something_told_changes(
     data = await call(home.hass, "history")
     old = [entry for entry in data["entries"] if ago(entry) > 0]
     assert [ago(entry) for entry in old] == [14, 15, 16, 20]
-    assert [entry["points"] for entry in old] == [None, None, 130, 120]
+    assert [entry["temperature"]["share_of_start"] for entry in old] == [None, None, 1.3, 1.2]
+    assert [entry["power"]["asked_w"] for entry in old] == [None, None, 600, 500]
     assert [entry["zones_asking_not_exposed"] for entry in old] == [2, 2, 2, 1]
     one = await call(home.hass, "history", {"limit": 1})
     assert one["older_not_shown"] == len(data["entries"]) - 1
@@ -1541,7 +1590,7 @@ def seeded_past(now: float) -> History:
             ("entry-gone", ZoneMark.FULL_UNCOUNTED if on else ZoneMark.NONE),
         )
         at = now - minute * 60
-        record = observe(record, point(at, 120.0 if on else 0.0, on, marks), at, titles)
+        record = observe(record, point(at, 1.2 if on else 0.0, on, marks), at, titles)
     return record
 
 
@@ -1583,7 +1632,6 @@ async def test_history_tells_the_record_newest_first_with_its_gap(recorded: Home
     assert set(data) == {
         "from",
         "to",
-        "starts_at",
         "entries",
         "older_not_shown",
         "gaps",
@@ -1591,7 +1639,6 @@ async def test_history_tells_the_record_newest_first_with_its_gap(recorded: Home
         "notes",
     }
     assert moment(data["to"]) - moment(data["from"]) == timedelta(hours=24)
-    assert data["starts_at"] == 100
     assert data["older_not_shown"] == 0
     assert data["zones_not_exposed"] == 0  # a zone VT no longer has is not counted
     assert_unnamed(data, "entry-gone", "Ghost")
@@ -1602,7 +1649,8 @@ async def test_history_tells_the_record_newest_first_with_its_gap(recorded: Home
     old = [entry for entry in entries if ago(entry) > 0]
     assert [ago(entry) for entry in old] == [30, 120, 180]
     assert [entry["plugin_answer"] for entry in old] == [False, True, False]
-    assert [entry["points"] for entry in old] == [0, 120, 0]
+    assert [entry["temperature"]["share_of_start"] for entry in old] == [0, 1.2, 0]
+    assert [entry["power"] for entry in old] == [NO_SUMS["power"]] * 3  # no zone by power
     for entry in old:
         assert entry["decided_by"] == "plugin"
         assert entry["zones_not_known"] == []
@@ -1774,7 +1822,6 @@ async def test_settings_of_a_fresh_plugin_are_the_defaults(home: Home) -> None:
     assert {key: (row["value"], row["unit"]) for key, row in rows.items()} == {
         "limit_k": (0.1, "°C"),
         "end_k": (0.1, "°C"),
-        "end_pct": (5, "%"),
         "lasts_min": (0, "min"),
         "overrun_by": ("minutes", None),
         "overrun_min": (5, "min"),
@@ -1782,7 +1829,7 @@ async def test_settings_of_a_fresh_plugin_are_the_defaults(home: Home) -> None:
     }
     assert rows["overrun_by"]["value_text"] == choice_text("en", "overrun_by", "minutes")
     assert rows["limit_k"]["value_text"] is None
-    assert not_in_use(data) == BY_PERCENT | {"pump_entity"}
+    assert not_in_use(data) == {"pump_entity"}
     (zone,) = data["zones"]
     assert set(zone) == ZONE_SETTING_KEYS
     assert zone == {
@@ -1792,6 +1839,9 @@ async def test_settings_of_a_fresh_plugin_are_the_defaults(home: Home) -> None:
         "may_call_alone": True,
         "own_limit": None,
         "limit_unit": "°C",
+        "start_by": None,
+        "start_by_text": None,
+        "own_limit_w": None,
         "keep": None,
         "keep_text": None,
     }
@@ -1808,13 +1858,12 @@ async def test_settings_stored(home: Home, unit: str) -> None:
     house = H(
         zones=(
             Z("entry-living", "Living room", own=0.5, may_call=False, keep="never"),
-            Z("entry-bedroom", "Bedroom", way="percent", own=0.4),
+            Z("entry-bedroom", "Bedroom", way="percent", own=400.0),
         ),
         options={
             "house": {
                 "limit_k": 0.2,
                 "end_k": 0.3,
-                "end_pct": 0.1,
                 "lasts_s": 600.0,
             },
             "heat": {"overrun_s": 900.0},
@@ -1831,7 +1880,6 @@ async def test_settings_stored(home: Home, unit: str) -> None:
     expected = {
         "limit_k": (0.36 if degrees else 0.2, 0.18 if degrees else 0.1, unit),
         "end_k": (0.54 if degrees else 0.3, 0.18 if degrees else 0.1, unit),
-        "end_pct": (10, 5, "%"),
         "lasts_min": (10, 0, "min"),
         "overrun_min": (15, 5, "min"),
     }
@@ -1853,14 +1901,17 @@ async def test_settings_stored(home: Home, unit: str) -> None:
     assert living["own_limit"] == pytest.approx(0.9 if degrees else 0.5)
     assert living["limit_unit"] == unit
     assert living["keep_text"] == choice_text("en", "keep", "never")
-    assert (bedroom["way"], bedroom["own_limit"], bedroom["limit_unit"]) == ("percent", 40, "%")
+    assert (bedroom["way"], bedroom["own_limit"], bedroom["limit_unit"]) == ("percent", None, None)
+    assert (bedroom["start_by"], bedroom["own_limit_w"]) == ("alone_from", 400)
+    assert bedroom["start_by_text"] == choice_text("en", "start_by", "alone_from")
+    assert (living["start_by"], living["own_limit_w"]) == (None, None)
     assert (bedroom["keep"], bedroom["keep_text"]) == (None, None)
 
 
 @pytest.mark.parametrize(
     ("options", "off"),
     [
-        ({"zones": {"z1": {"way": "temperature"}}}, BY_PERCENT | {"pump_entity"}),
+        ({"zones": {"z1": {"way": "temperature"}}}, {"pump_entity"}),
         ({"zones": {"z1": {"way": "percent"}}}, BY_TEMPERATURE | {"pump_entity"}),
         (
             {"zones": {"z1": {"way": "percent"}, "z2": {"way": "temperature"}}},
@@ -1868,20 +1919,20 @@ async def test_settings_stored(home: Home, unit: str) -> None:
         ),
         (
             {"zones": {"z1": {"way": "temperature"}}, "heat": {"pump_entity_id": PUMP}},
-            BY_PERCENT | {"overrun_min"},
+            {"overrun_min"},
         ),
-        ({"zones": {"z1": {}}}, BY_TEMPERATURE | BY_PERCENT | {"pump_entity"}),
+        ({"zones": {"z1": {}}}, BY_TEMPERATURE | {"pump_entity"}),
         (  # a zone VT does not count calls by nothing
             {"zones": {"z1": {"way": "temperature"}, "z3": {"way": "percent"}}},
-            BY_PERCENT | {"pump_entity"},
+            {"pump_entity"},
         ),
         (
             {"zones": {"z1": {"way": "sideways"}}},
-            BY_TEMPERATURE | BY_PERCENT | {"pump_entity"},
+            BY_TEMPERATURE | {"pump_entity"},
         ),
         (
             {"zones": {"z1": {"way": "temperature"}}, "heat": {"pump_entity_id": 7}},
-            BY_PERCENT | {"pump_entity"},
+            {"pump_entity"},
         ),
     ],
     ids=["temperature", "percent", "both", "pump", "no_way", "not_counted", "bad_way", "bad_pump"],
@@ -1955,14 +2006,17 @@ async def test_the_pump_is_named_only_where_it_is_exposed(home: Home, exposed: b
 
 
 @pytest.mark.parametrize("limit", [0.15, 0.3, 1.0, "broken", None])
-async def test_the_homes_old_limit_by_per_cent_is_told_nowhere(home: Home, limit: Any) -> None:
+@pytest.mark.parametrize("name", ["limit_pct", "end_pct"])
+async def test_the_homes_former_settings_by_per_cent_are_told_nowhere(
+    home: Home, name: str, limit: Any
+) -> None:
     """Stored by an earlier version; no setting any more, and nothing a user could repair."""
     home.vt()
     home.add_zone("z1")
-    await set_up_entry(home, {"house": {"limit_pct": limit, "limit_k": 0.2}})
+    await set_up_entry(home, {"house": {name: limit, "limit_k": 0.2}})
     expose_house(home.hass, "z1")
     answers = await every_answer(home.hass)
-    assert_unnamed(answers, "limit_pct")
+    assert_unnamed(answers, name)
     settings = answers["settings"]
     assert settings["not_usable"] == []
     assert settings_of(settings)["limit_k"]["value"] == 0.2
@@ -1970,15 +2024,17 @@ async def test_the_homes_old_limit_by_per_cent_is_told_nowhere(home: Home, limit
 
 
 @pytest.mark.parametrize(
-    ("record", "own_limit"),
+    ("record", "start_by", "own_limit_w"),
     [
-        ({"way": "percent", "own_pct": 0.4}, 40),
-        ({"way": "percent"}, None),
-        ({"way": "percent", "may_call": False, "own_pct": 0.4}, None),  # has no such limit
+        ({"way": "percent", "start_by": "alone_from", "own_w": 400}, "alone_from", 400),
+        ({"way": "percent", "start_by": "together"}, "together", None),
+        ({"way": "percent", "start_by": "helps", "own_w": 400}, "helps", None),
+        ({"way": "percent", "own_pct": 0.4}, "together", None),  # an earlier version's
+        ({"way": "percent", "may_call": False, "own_pct": 0.4}, "helps", None),
     ],
 )
-async def test_the_per_cent_a_zone_calls_alone_from_is_told_only_where_it_is_in_force(
-    home: Home, record: dict[str, Any], own_limit: int | None
+async def test_the_watts_a_zone_calls_alone_from_are_told_only_where_they_are_in_force(
+    home: Home, record: dict[str, Any], start_by: str, own_limit_w: int | None
 ) -> None:
     home.vt()
     home.add_zone("z1")
@@ -1986,8 +2042,9 @@ async def test_the_per_cent_a_zone_calls_alone_from_is_told_only_where_it_is_in_
     await set_up_entry(home, {"zones": {"z1": record}})
     expose_house(home.hass, "z1")
     (zone,) = (await call(home.hass, "settings"))["zones"]
-    assert (zone["way"], zone["own_limit"], zone["limit_unit"]) == ("percent", own_limit, "%")
-    assert zone["may_call_alone"] is record.get("may_call", True)
+    assert (zone["way"], zone["own_limit"], zone["limit_unit"]) == ("percent", None, None)
+    assert (zone["start_by"], zone["own_limit_w"]) == (start_by, own_limit_w)
+    assert zone["may_call_alone"] is (start_by != "helps")
 
 
 async def test_damaged_stored_options_are_told_and_the_defaults_judged(home: Home) -> None:
@@ -2015,7 +2072,6 @@ async def test_damaged_stored_options_are_told_and_the_defaults_judged(home: Hom
     assert data["not_usable_not_exposed"] == 0
     rows = settings_of(data)
     assert rows["limit_k"]["value"] == 0.1
-    assert rows["end_pct"]["value"] == 5
     assert rows["overrun_min"]["value"] == 5
     assert not any(row["differs"] for row in rows.values())
     (zone,) = data["zones"]
@@ -2028,7 +2084,7 @@ async def test_the_settings_of_a_zone_are_told_only_where_it_is_exposed(home: Ho
     home.add_zone("shown_zone")
     home.add_zone("hidden_zone", title="Quokka den")
     home.add_zone("left_out", title="Wombat loft", counted=False)
-    record = {"way": "percent", "may_call": False, "own_pct": 0.77, "keep": "never"}
+    record = {"way": "percent", "start_by": "alone_from", "own_w": 777}
     await set_up_entry(
         home,
         {
@@ -2044,7 +2100,7 @@ async def test_the_settings_of_a_zone_are_told_only_where_it_is_exposed(home: Ho
     assert list(rows_of(data)) == ["Zone shown_zone"]
     assert data["zones_not_exposed"] == 1
     assert_unnamed(data, "quokka", "wombat", "hidden_zone", "left_out")
-    assert not [row for row in data["zones"] if row["own_limit"] is not None]
+    assert not [row for row in data["zones"] if row["own_limit_w"] is not None]
 
 
 async def test_a_damaged_record_of_a_hidden_zone_shows_no_id(home: Home) -> None:
