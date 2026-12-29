@@ -19,7 +19,7 @@ symulator opisuje [dokumentacja techniczna](technical.md#7-testowanie).
   najgorsza strefa w każdym domu. **Niedobór** mówi, ile °C średnio brakuje strefie do nastawy. **Starty** to
   starty palnika na dobę, a **gaz** podany jest w kWh na dobę.
 - **Wcześniejsza beta** to reguła wcześniejszej bety wtyczki, z wartościami domyślnymi z danego dnia: strefy
-  miały w niej głosy. Obecną regułę, z dwoma mechanizmami wołania, opisują 3.8 i 3.9. **Próg VT** to własny próg
+  miały w niej głosy. Z obecnej reguły wołanie temperaturą opisuje 3.8, a procentami 3.9. **Próg VT** to własny próg
   mocy VT, ustawiony na 2,8 % mocy wszystkich stref razem, chyba że tekst mówi inaczej. Jego opóźnienie
   aktywacji to 0 w seriach z 27.12.2026 i 2 minuty w seriach z 28.12.2026.
 - **Seria** to nazwa surowych wyników, z datą na początku. Nie ma ich w repozytorium.
@@ -245,7 +245,8 @@ wartościami domyślnymi z tamtego dnia: temperaturą 0,1 °C, procentami 15 %. 
 Obecne wołanie procentami: moc strefy razy jej prośba, 100 punktów to próg mocy VT, a liczą się tylko otwarte
 strefy. To domy i dni z 3.8 z kodem decyzji samej wtyczki, każda strefa według procentów, obok własnej reguły VT.
 Każdy dom miał dwa progi: 2,8 % mocy wszystkich swoich stref (od 48 do 398 W) i 350 W (od 2,5 do 20 % tej mocy).
-Seria: `2026-12-29-watts`.
+Opóźnienie załączenia VT wynosiło 3 minuty, a przy regule VT z progiem 2,8 % 2 minuty. Seria:
+`2026-12-29-watts`.
 
 Za zimno o 0,1 °C, średnio i najzimniejsza; starty; gaz.
 
@@ -258,26 +259,27 @@ Za zimno o 0,1 °C, średnio i najzimniejsza; starty; gaz.
 | to samo, najmniejsza strefa sama od 30 % | 10,6 i 25,0 %; 32,0; 39,4 | 7,0 i 20,7 %; 49,7; 91,0 | 2,8 i 9,9 %; 22,4; 47,2 | 3,1 i 6,2 %; 34,1; 77,6 | 3,5 i 7,1 %; 39,5; 111,5 |
 
 - **Najwięcej zależy od wysokości progu.** Przy 2,8 % mocy w pokojach było tak samo ciepło jak z regułą VT i jak
-  z wcześniejszą postacią z 3.8. Przy 350 W kocioł ruszał od 2 do 8 razy na dobę rzadziej, ale przy łagodnej
+  z wcześniejszą postacią z 3.8. Przy 350 W kocioł ruszał od 2 do 6 razy na dobę rzadziej, ale przy łagodnej
   pogodzie w pokojach było chłodniej. Najgorzej wypadł najmniejszy dom, w którym 350 W to 20 % mocy: w jego
   najzimniejszej strefie było za zimno przez 31 do 73 % czasu (SmartPI, 7 °C, trzy ziarna).
 - **Przy tym samym progu w pokojach było tak samo ciepło jak z regułą VT albo cieplej.** Przy 350 W najzimniejszej
   strefie brakowało ciepła przez czas krótszy o 4 do 11 punktów w czterech kolumnach z pięciu, a w piątej tak
-  samo długo. Przy 700 W było to 13 do 24 punktów mniej, za 2 do 7 startów na dobę więcej (bez prób ze SmartPI
-  przy -8 °C).
-- **Wezwania są dłuższe i jest ich mniej,** bo każda strefa grzeje do swojego końca, a wezwanie nie kończy się,
+  samo długo. W dodatkowych przebiegach przy 700 W, poza tabelą, było to 13 do 24 punktów mniej, za 2 do 7
+  startów na dobę więcej (bez prób ze SmartPI przy -8 °C).
+- **Przy samych zaworach grzejnikowych wezwania są dłuższe i jest ich mniej,** bo każda strefa grzeje do swojego końca, a wezwanie nie kończy się,
   gdy suma spadnie poniżej progu. Palnik rusza mniej więcej tak samo często: w długim wezwaniu kocioł sam ustala
   sobie rytm.
 - **Wszystkie zawory zamknięte:** reguła VT wzywała wtedy kocioł jeszcze nawet przez 0,9 godziny na dobę, wtyczka
   najwyżej przez 0,03 (średnie z kolumn).
 - **Własny procent najmniejszej strefy** pomaga przy łagodnej pogodzie, za około jeden start na dobę więcej.
-- **Gaz** różnił się o mniej niż 2 %, tak jak ciepło w pokojach. Żadnej oszczędności to nie pokazuje.
+- **Gaz** różnił się najwyżej o 2 %, a mniej szło go tam, gdzie w pokojach było chłodniej. Żadnej oszczędności
+  to nie pokazuje.
 - **Co zostaje zimne,** tak samo jak z samą regułą VT (-8 °C, TPI): przy progu wyższym niż moc wszystkich stref
   albo bez progu nic nie uruchamiało kotła i dom stygł. Pokój o mocy 257 W, grzany jako jedyny przy progu 350 W,
   wystygł w trzy dni do 14 °C. Z własnym procentem, 30 %, w pokojach zostawało 21 °C.
 - **Nie zdarzyło się nic, co nie może się zdarzyć,** w 718 przebiegach, w tym 260 z nietypowymi domami i progami:
   wyłączonym, nie do odczytania, zmiennym, bardzo niskim, nieosiągalnym. Poza punktami z 3.8 sprawdzono też, że
-  żadne wezwanie nie zaczyna się poniżej progu i że zaczyna się każde, gdy otwarte strefy go osiągną.
+  żadne wezwanie nie zaczyna się poniżej 100 punktów i że zaczyna się każde, gdy otwarte strefy je mają.
 
 ## 4. Czego symulator nie powie
 

@@ -628,7 +628,7 @@ wtedy każda strefa wyglądałaby na zepsutą z tej samej przyczyny.
   ustawiony, sprawdź, czy jego encja nie jest wyłączona: gdy w ogóle nie da się go odczytać, naprawa
   pojawia się po 15 minutach.
 - „Próg mocy w Versatile Thermostat jest nieosiągalny”: każda strefa, która mogłaby uruchomić kocioł, woła
-  według procentów, a wszystkie razem mają za mało mocy na ten próg. Zmniejsz próg i sprawdź też jego
+  według procentów i nie ma własnego procentu, a wszystkie razem mają za mało mocy na ten próg. Zmniejsz próg i sprawdź też jego
   jednostkę: VT może pokazywać tę samą liczbę w kW zamiast w W. Możesz też podać którejś strefie własny
   procent albo wybrać dla niej mechanizm według temperatury.
 - „Kocioł centralny Versatile Thermostat nie liczy żadnej strefy”: zaznacz kocioł centralny w
@@ -1002,12 +1002,13 @@ wtedy również zamknięte zawory ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
 
 Potem porównaj go z mocą wszystkich stref razem. W symulatorze przy progu około 3 % tej mocy w pokojach
 było ciepło ([wyniki](../technical/simulator-results.md#39-procenty-wobec-progu-mocy-vt)). W najmniejszym domu
-350 W było 20 % mocy i przy łagodnej pogodzie w najzimniejszym pokoju było trochę za zimno nawet przez 70 %
-dnia. Jeśli zimna zostaje tylko jedna mała strefa, daj jej własny procent,
+350 W było 20 % mocy i przy łagodnej pogodzie w najzimniejszym pokoju było trochę za zimno nawet przez
+około 70 % dnia. Jeśli zimna zostaje tylko jedna mała strefa, daj jej własny procent,
 zamiast obniżać próg wszystkim.
 
 Gdy brakuje czujnika mocy domu, VT 13.1.0 pokazuje próg w W bez przeliczenia: 1,5 kW zamienia się w 1,5 W.
-Wtyczka trzyma się wtedy progu, który znała, aż zmieni się sama liczba.
+Wtyczka trzyma się wtedy progu, który znała, aż zmieni się sama liczba. Jeśli uruchomi się w tym czasie, nie
+zna innego i do powrotu czujnika kieruje się 1,5 W.
 
 Nigdy nie zmieniaj dwóch rzeczy naraz, bo nie będzie wiadomo, która pomogła.
 

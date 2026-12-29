@@ -19,7 +19,7 @@ from. The [technical documentation](technical.md#7-testing) describes the simula
   worst zone of each house. **Shortfall** is how many °C a zone is below its setpoint on average. **Starts** are
   the burner's starts in a day, **gas** is in kWh a day.
 - **The earlier beta** means the rule of the plugin's earlier beta, with the default values of that day: there
-  the zones had votes. The present rule, with its two ways of calling, is in 3.8 and 3.9. **VT's threshold** is
+  the zones had votes. Of the present rule, by temperature is in 3.8 and by per cent in 3.9. **VT's threshold** is
   VT's own power threshold, set to 2.8 % of the power of all zones together unless the text says otherwise; its
   activation delay is 0 in the series of 2026-12-27 and 2 minutes in those of 2026-12-28.
 - **Series** is the name of the raw results, with the date in front. They are not in the repository.
@@ -240,7 +240,8 @@ default values of that day: by temperature 0.1 °C, by per cent 15 %. Series: `2
 The present way by per cent: a zone's power times its request, 100 points are VT's power threshold, and only
 open zones count. These are the homes and days of 3.8 with the plugin's own code for the decision, every zone by
 per cent, beside VT's own rule. Each home had two thresholds: 2.8 % of the power of all its zones (48 to 398 W),
-and 350 W (2.5 to 20 % of it). Series: `2026-12-29-watts`.
+and 350 W (2.5 to 20 % of it). VT's activation delay was 3 minutes, for VT's rule at 2.8 % it was 2 minutes.
+Series: `2026-12-29-watts`.
 
 Too cold by 0.1 °C, mean and coldest; starts; gas.
 
@@ -253,24 +254,24 @@ Too cold by 0.1 °C, mean and coldest; starts; gas.
 | The same, the smallest zone alone from 30 % | 10.6 and 25.0 %; 32.0; 39.4 | 7.0 and 20.7 %; 49.7; 91.0 | 2.8 and 9.9 %; 22.4; 47.2 | 3.1 and 6.2 %; 34.1; 77.6 | 3.5 and 7.1 %; 39.5; 111.5 |
 
 - **The height of the threshold decides most.** At 2.8 % of the power the rooms were as warm as with VT's rule and
-  as with the earlier form in 3.8. At 350 W the boiler started 2 to 8 times a day less often, but in mild weather
+  as with the earlier form in 3.8. At 350 W the boiler started 2 to 6 times a day less often, but in mild weather
   the rooms were colder. Worst was the smallest home, where 350 W is 20 % of the power: its coldest zone was too
   cold for 31 to 73 % of the time (SmartPI, 7 °C, three seeds).
 - **At the same threshold the rooms were as warm as with VT's rule or warmer.** At 350 W the coldest zone was too
-  cold for 4 to 11 points less in four of the five columns, and the same in the fifth. At 700 W it was 13 to 24
-  points less, for 2 to 7 more starts a day (not tried with SmartPI at -8 °C).
-- **The calls are longer and fewer,** because each zone is heated to its own end and the call does not stop when
+  cold for 4 to 11 points less in four of the five columns, and the same in the fifth. In extra runs at 700 W,
+  not in the table, it was 13 to 24 points less, for 2 to 7 more starts a day (not tried with SmartPI at -8 °C).
+- **With radiator valves alone the calls are longer and fewer,** because each zone is heated to its own end and the call does not stop when
   the sum falls under the threshold. The burner starts about as often: in a long call the boiler paces itself.
 - **Every valve shut:** VT's rule still called the boiler for up to 0.9 hours a day, the plugin for 0.03 at most
   (the averages of the columns).
 - **A per cent of its own for the smallest zone** helps in mild weather, for about one more start a day.
-- **Gas** differed by less than 2 %, as the warmth of the rooms did. No saving is shown.
+- **Gas** differed by 2 % at most, and less was used where the rooms were colder. No saving is shown.
 - **What stays cold,** as with VT's rule alone (-8 °C, TPI): with a threshold above the power of all zones, or
   with none, nothing started the boiler, and the house cooled down. A room of 257 W, heated alone against a
   threshold of 350 W, fell to 14 °C in three days. With a per cent of its own, 30 %, the rooms stayed at 21 °C.
 - **What must never happen did not,** in 718 runs, 260 of them with unusual homes and thresholds: off, not
   readable, moving, very low, out of reach. Besides the points of 3.8 this now also covers that no call begins
-  under the threshold, and that none fails to begin when the open zones reach it.
+  under 100 points, and that none fails to begin when the open zones have them.
 
 ## 4. What the simulator cannot tell
 

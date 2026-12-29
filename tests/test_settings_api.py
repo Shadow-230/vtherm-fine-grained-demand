@@ -531,25 +531,32 @@ async def test_the_panel_says_the_threshold_the_plugin_goes_by_while_its_unit_al
 
 
 @pytest.mark.parametrize(
-    ("power", "said"), [(2000, "1500 W"), (1500, "1500 W"), (1499, "2 W")], ids=str
+    ("number", "first", "then", "power", "before", "after"),
+    [
+        ("1.5", "W", "kW", 2000, "2 W", 1500),  # whole watts
+        ("1.5", "W", "kW", 1000, "2 W", 1500),
+        ("500", "kW", "W", 500, "500000 W", 500),
+        ("500", "kW", "W", 499, "500000 W", 500_000),
+    ],
+    ids=["too-small-for-any-zone", "out-of-reach-too", "only-the-smaller-in-reach", "neither"],
 )
-async def test_the_panel_says_the_larger_reading_where_the_zones_reach_it(
-    house: House, tab: Tab, power: int, said: str
+async def test_the_panel_says_the_reading_that_holds_once_the_unit_alone_changed(
+    house: House, tab: Tab, number: str, first: str, then: str, power: int, before: str, after: int
 ) -> None:
-    """The plugin started while VT showed 1.5 W. Shown as 1.5 kW now, the panel says at once what
+    """The plugin started while VT showed its number in the other unit. The panel says at once what
     the next evaluation goes by, and the same after it."""
-    house.vt_power("1.5", "W")
+    house.vt_power(number, first)
     runtime = await running(house, {"zones": {"z1": {"way": "percent"}}}, data=relay(power))
     home, _zone = threshold_lines(await tab.read())
-    assert selector_text("threshold_note", "set", power="2 W") in home  # whole watts
-    house.vt_power("1.5", "kW")
+    assert selector_text("threshold_note", "set", power=before) in home
+    house.vt_power(number, then)
     for _ in range(2):
         home, zone = threshold_lines(await tab.read())
-        assert selector_text("threshold_note", "set", power=said) in home
-        assert said in zone
+        assert selector_text("threshold_note", "set", power=f"{after} W") in home
+        assert f"{after} W" in zone
         await house.advance(60)
     assert runtime.snapshot is not None
-    assert runtime.snapshot.threshold_w == (1500.0 if said == "1500 W" else 1.5)
+    assert runtime.snapshot.threshold_w == float(after)
 
 
 @pytest.mark.parametrize(

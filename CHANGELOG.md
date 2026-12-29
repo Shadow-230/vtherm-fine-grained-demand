@@ -77,11 +77,12 @@ All notable changes to this project are documented here. The format follows
   the tools for AI assistants. With SmartPI it ran for about two hours without an error; that is too short
   to say how well it heats.
 - In the simulator, zones by per cent were as warm as with VT's own threshold of the same height, or
-  warmer, with about as many starts of the boiler. A high threshold leaves rooms colder: at 350 W the
-  smallest home was too cold, with either rule. See the
+  warmer, with about as many starts of the boiler, a few more at a high threshold. A high threshold
+  leaves rooms colder: at 350 W the smallest home was too cold, with either rule. See the
   [simulator results](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/technical/simulator-results.md#39-by-per-cent-against-vts-power-threshold).
-- Not checked there yet: calling by per cent against VT's power threshold, a long run, a thermostat that
-  gives no per cent, VT refusing the plugin, and the AI tools with a real language model or by voice.
+- Not checked on a Home Assistant yet: calling by per cent against VT's power threshold, a long run, a
+  thermostat that gives no per cent, VT refusing the plugin, and the AI tools with a real language model or
+  by voice.
 - If the boiler does not do what you expect, disable the plugin: VT's thresholds take over. Please
   [report it](https://github.com/Shadow-230/vtherm-zone-boiler-demand/issues).
 
