@@ -751,8 +751,37 @@ async def test_a_zone_by_power_without_a_usable_power_shows_no_watts_of_its_own(
     assert zone["role"] == Role.NO_POWER.value
     for key in ("asked_w", "power_w", "own_limit_w", "to_end_w"):
         assert zone[key] is None, key
-    assert site.heat().attributes["asked_w"] == 0
+    assert site.heat().attributes["asked_w"] is None  # nothing is known: no sum, not nought
     assert site.runtime.answer is Outcome.IDLE
+
+
+OFF = {"vtherm_hvac_mode": "off", "requested_hvac_mode": "off"}
+
+
+@pytest.mark.parametrize(
+    ("zone", "asked_w"),
+    [
+        ({"on_percent": 0.0, "active": False}, 0),
+        ({"on_percent": 0.0, "active": False, **OFF}, 0),
+        ({"power": 1.0}, None),  # asking, with VT's default for no power
+        ({"has_prop": False}, None),
+        ({"ready": False}, None),
+    ],
+    ids=["asks-nothing", "off", "no-power", "no-percentage", "not-ready"],
+)
+async def test_nought_watts_is_told_only_where_it_is_known(
+    site: Site, zone: dict[str, Any], asked_w: int | None
+) -> None:
+    """The home's sum is nought for zones known to ask for nothing, and nothing at all where
+    nothing is known of any zone by power."""
+    site.way = Way.PERCENT
+    site.vt()
+    site.add_zone("z1", **zone)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    assert site.heat().attributes["asked_w"] == asked_w
+    assert site.runtime.answer is not Outcome.HEAT
 
 
 async def test_a_power_threshold_that_cannot_be_read_now_stands_as_last_read(site: Site) -> None:
@@ -1422,8 +1451,17 @@ async def test_the_homes_watts_are_whole_or_nothing(
     site: Site, asked: float | None, shown: int | None
 ) -> None:
     site = await mixed_site(site)
-    decision = replace(site.snap.decision, asked_w=asked)
-    attrs = heat_call_attributes(replace(site.snap, decision=decision), Outcome.HEAT, False)
+    shares = dict(site.snap.decision.zones)
+    shares["z1"] = replace(shares["z1"], asked_w=asked)
+    decision = replace(site.snap.decision, asked_w=asked, zones=shares)
+    zones = tuple(
+        replace(view, settings=replace(view.settings, way=Way.PERCENT))
+        if view.unique_id == "z1"
+        else view
+        for view in site.snap.zones
+    )
+    snapshot = replace(site.snap, decision=decision, zones=zones)
+    attrs = heat_call_attributes(snapshot, Outcome.HEAT, False)
     assert attrs["asked_w"] == shown
     assert shown is None or type(attrs["asked_w"]) is int
 
@@ -1693,7 +1731,10 @@ async def test_the_way_to_the_end(site: Site) -> None:
             settings=replace(view.settings, way=way),
             result=replace(view.result, shortage_k=shortage, demand=demand),
         )
-        found = zone_attributes(changed, replace(share, member=member), settings, unit)
+        asked = None if demand is None else demand * 1000.0  # what its share says it asks for
+        found = zone_attributes(
+            changed, replace(share, member=member, asked_w=asked), settings, unit
+        )
         here, there = ("to_end_w", "to_end") if way is Way.PERCENT else ("to_end", "to_end_w")
         assert found[there] is None
         return found[here]

@@ -114,7 +114,8 @@ def test_the_two_pages_hold_the_plans_fields() -> None:
 
 def test_by_power_the_home_sets_nothing() -> None:
     """The measure is VT's own power threshold: no setting of the plugin's stands beside it."""
-    assert [item.key for item in FIELDS if item.section is Section.PERCENT] == []
+    assert not hasattr(Section, "PERCENT")
+    assert {item.section for item in FIELDS} == {Section.TEMPERATURE, Section.COMMON}
     assert by_key("lasts_min").section is Section.TEMPERATURE
 
 
@@ -652,9 +653,28 @@ def test_without_a_threshold_no_watts_are_needless(threshold_w: object) -> None:
     assert errors_of({"start_by": "alone_from", "own_w": 1000}, 1000.0, threshold_w) == {}
 
 
-@pytest.mark.parametrize("bad", [0, -200, 0.5, 2e7, math.nan, math.inf, "200", True], ids=repr)
-def test_watts_that_are_none_are_out_of_range(bad: Any) -> None:
+@pytest.mark.parametrize("bad", [math.nan, math.inf, "200", True], ids=repr)
+def test_watts_that_are_no_number_are_out_of_range(bad: Any) -> None:
     assert errors_of({"start_by": "alone_from", "own_w": bad}) == {"own_w": "out_of_range"}
+
+
+@pytest.mark.parametrize(
+    ("own_w", "code"),
+    [(0, "own_too_low"), (-200, "own_too_low"), (0.5, "own_too_low"), (2e7, "own_too_high")],
+)
+def test_with_the_power_known_watts_off_the_range_are_told_by_the_figure_allowed(
+    own_w: float, code: str
+) -> None:
+    assert errors_of({"start_by": "alone_from", "own_w": own_w}) == {"own_w": code}
+
+
+@pytest.mark.parametrize(
+    ("own_w", "fits"),
+    [(0, False), (0.4, False), (1, True), (100_000, True), (100_001, False), (2e7, False)],
+)
+def test_without_a_power_the_watts_stay_from_1_w_to_100_kw(own_w: float, fits: bool) -> None:
+    found = errors_of({"start_by": "alone_from", "own_w": own_w}, None)
+    assert found == ({} if fits else {"own_w": "out_of_range"})
 
 
 def test_the_choice_of_own_watts_asks_for_them() -> None:

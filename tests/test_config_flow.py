@@ -536,6 +536,7 @@ async def test_the_list_offers_the_counted_zones_and_the_way_back(hass: HomeAssi
 
 async def test_the_list_shows_each_zone_in_a_few_words(hass: HomeAssistant) -> None:
     vt_house(hass, zones=THREE, data=POWERS | {"zc": no_percent()})
+    vt_power(hass, "600")
     menu = await set_zone(hass, await open_menu(hass), "za", way="temperature")
     menu = await set_zone(hass, menu, "zb", **HELPS)
     form = await pick(manager_of(hass), menu, "zones")
@@ -907,12 +908,26 @@ def listed(last: str, limit: str = "") -> str:
     ("data", "threshold", "answers", "last", "limit"),
     [
         (relay(500), "1000", TOGETHER, "together", ""),
-        (relay(1000), "0", TOGETHER, "together", ""),
+        (relay(1000), "0", TOGETHER, "no_percent", ""),
+        (relay(1000), "unavailable", TOGETHER, "no_percent", ""),
+        (relay(1), "1000", TOGETHER, "no_percent", ""),
         (relay(1000), "400", alone_from(150), "alone_from", "150 W"),
         (relay(1000), "0", alone_from(300), "alone_from", "300 W"),
         (relay(500), "1000", HELPS, "helps", ""),
+        (relay(500), "0", HELPS, "no_percent", ""),
+        (relay(1), "0", alone_from(300), "no_percent", ""),
     ],
-    ids=["together", "together-off", "from-x", "from-x-off", "helps"],
+    ids=[
+        "together",
+        "together-off",
+        "together-unreadable",
+        "together-no-power",
+        "from-x",
+        "from-x-off",
+        "helps",
+        "helps-off",
+        "from-x-no-power",
+    ],
 )
 async def test_the_list_says_when_a_zone_by_power_starts_the_boiler(
     hass: HomeAssistant,
@@ -1118,11 +1133,25 @@ async def test_watts_that_make_no_sense_are_refused_with_the_figure(
     assert handler_of(hass, result)._options == {}
 
 
-@pytest.mark.parametrize("watts", [0, -30, math.nan, math.inf, 2e7], ids=repr)
-async def test_watts_out_of_range_are_refused(hass: HomeAssistant, watts: float) -> None:
-    result = await saved_watts(hass, 1000, "0", watts)
+@pytest.mark.parametrize(
+    ("power", "watts", "code"),
+    [
+        (1000, 0, "own_too_low"),
+        (1000, -30, "own_too_low"),
+        (1000, 2e7, "own_too_high"),
+        (1000, math.nan, "out_of_range"),
+        (1000, math.inf, "out_of_range"),
+        (1, 0, "out_of_range"),
+        (1, 100_001, "out_of_range"),
+    ],
+    ids=repr,
+)
+async def test_watts_off_the_range_are_refused(
+    hass: HomeAssistant, power: int, watts: float, code: str
+) -> None:
+    result = await saved_watts(hass, power, "0", watts)
     assert result["step_id"] == "zone"
-    assert error_codes(result) == {"own_w": "out_of_range"}
+    assert error_codes(result) == {"own_w": code}
     assert handler_of(hass, result)._options == {}
 
 

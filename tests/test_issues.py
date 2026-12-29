@@ -3334,7 +3334,7 @@ async def test_power_threshold_high_by_the_watts_of_all_the_zones(
         assert dict(cond.placeholders) == {
             "zones": "Zone z1, Zone z2",
             "power": "2000",
-            "threshold": f"{threshold:.0f}",
+            "threshold": f"{math.ceil(threshold - 1e-6)}",  # a limit is shown rounded up
         }
 
 

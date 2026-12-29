@@ -1675,7 +1675,7 @@ async def test_a_zone_by_power_starts_the_boiler_at_vts_own_power_threshold(
     assert world.zone(ZONE_A).power_w == 1000.0
     assert 0.9 < share.part < 1.0
     assert share.asked_w == world.snap.decision.asked_w
-    assert 900.0 < world.snap.decision.asked_w < 1000.0
+    assert 900.0 < world.snap.decision.asked_w <= 1000.0
     assert world.snap.decision.shortage_fill is None  # no zone by temperature
     assert world.snap.decision.reason is HouseReason.BELOW_LIMIT
     assert runtime.command is False

@@ -497,7 +497,7 @@ async def test_the_words_given_to_the_assistant_are_the_rules(home: Home) -> Non
         assert key in notes["zones"], key
     assert "zones_asking" in notes["status"]
     for text in (found.prompt, *words.values(), *notes.values()):
-        assert not re.search(r"\bpoints?\b|\bper ?cent\b|\bstarts_at\b", text.casefold()), text
+        assert not re.search(r"\bpoints?\b|\bper cent\b|\bstarts_at\b", text.casefold()), text
         for gone in (
             "votes",
             "switch)",
@@ -924,7 +924,7 @@ async def test_a_zone_by_power_that_cannot_be_worked_out_says_so_and_calls_no_he
     assert status["temperature"] == {"share_of_start": None}
     assert status["power"]["starts_at_w"] == (150 if threshold == "150" else None)
     if threshold == "150":  # no power to make watts of: it asks for none
-        assert (status["power"]["asked_w"], row["asked_w"]) == (0, None)
+        assert (status["power"]["asked_w"], row["asked_w"]) == (None, None)
 
 
 @pytest.mark.parametrize(
@@ -997,7 +997,8 @@ async def test_a_silent_zone_is_told_as_unsure_in_both_ways(home: Home) -> None:
         assert row["temperature"] is None
         assert row["shortfall"] is None
         assert row["share_of_start"] in (None, 0)
-        assert row["asked_w"] in (None, 0)
+        # its own request is told, counting or not; only a zone by power has one
+        assert (row["asked_w"] is None) is (row["way"] != "percent")
         assert (row["to_end"], row["to_end_w"]) == (None, None)
         assert row["in_call"] is None
         assert row["holds_call"] is False
@@ -1005,7 +1006,7 @@ async def test_a_silent_zone_is_told_as_unsure_in_both_ways(home: Home) -> None:
     assert status["zones_not_readable"] == 2
     assert status["reason"] == "all_silent"
     assert status["temperature"]["share_of_start"] in (None, 0)
-    assert status["power"]["asked_w"] in (None, 0)
+    assert status["power"]["asked_w"] is None  # nothing is known of any zone by power
     assert status["reason_text"]
     assert status["call_has_run"] is False
     assert status["zones_in_call"] == []

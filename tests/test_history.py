@@ -52,6 +52,7 @@ from custom_components.vtherm_zone_boiler_demand.core.history import (
     to_data,
 )
 from custom_components.vtherm_zone_boiler_demand.core.house import HouseReason
+from custom_components.vtherm_zone_boiler_demand.core.params import Way
 from custom_components.vtherm_zone_boiler_demand.history import HISTORY_KEY, store_key
 from custom_components.vtherm_zone_boiler_demand.runtime import ZbdRuntime
 from custom_components.vtherm_zone_boiler_demand.zones import MANAGER_NAME, ZoneLinkFactory
@@ -654,7 +655,18 @@ async def test_the_marks_follow_state_part_and_membership_by_the_zones_id(house:
     for fill, watts in ((0.0, 0.0), (0.123456, 1234.0), (1.0, None), (31.4159, 40000.0)):
         shortage, asked = marked(runtime, with_shares(both, shortage_fill=fill, asked_w=watts))[1]
         assert shortage == pytest.approx(fill, abs=1e-4)
-        assert asked == watts
+        assert asked is None  # no zone by power in this house, whatever the sum holds
+    zones = tuple(
+        replace(view, settings=replace(view.settings, way=Way.PERCENT))
+        if view.unique_id == "z1"
+        else view
+        for view in snapshot.zones
+    )
+    by_power = replace(snapshot, zones=zones)
+    for watts in (0.0, 1234.0, 40000.0, None):
+        shares = {"z1": replace(asking, asked_w=watts), "z2": quiet}
+        changed = replace(by_power, decision=replace(decision, zones=shares, asked_w=watts))
+        assert marked(runtime, changed)[1][1] == watts
     assert marked(runtime, with_shares(both, shortage_fill=None, asked_w=None))[1] == (None, None)
 
 
@@ -737,7 +749,7 @@ async def test_a_stop_writes_the_record_and_it_is_not_written_again_after_it(
     stopped_at = int(dt_util.utcnow().timestamp())
     await house.hass.config_entries.async_unload(house.entry.entry_id)
     await house.hass.async_block_till_done()
-    assert hass_storage[KEY]["version"] == 2
+    assert hass_storage[KEY]["version"] == 3
     data = hass_storage[KEY]["data"]
     assert data["last_seen"] == pytest.approx(stopped_at, abs=1)
     assert data["points"] != []

@@ -1601,11 +1601,11 @@ def test_the_name_of_a_figure_in_watts_says_w(language: str, path: tuple[str, st
 
 
 @pytest.mark.parametrize(
-    ("language", "word"), [("en.json", "by power"), ("pl.json", "według mocy")]
+    ("language", "word"), [("en.json", "by the power"), ("pl.json", "według mocy")]
 )
 def test_the_way_by_the_regulators_request_is_named_by_power(language: str, word: str) -> None:
     node = entity_node("sensor", "zone_request", language)["state_attributes"]["way"]["state"]
-    assert node["percent"].lower() == word
+    assert node["percent"].lower() == ("by power" if language == "en.json" else word)
     selectors = tree_of(language)["selector"]
     assert word in selectors["way"]["options"]["percent"].lower()
 

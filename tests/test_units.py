@@ -1,16 +1,13 @@
 """The unit temperature differences are shown in (plan-0.1-j, J.1 ``units.py`` and C).
 
 Written from the plan, not from the code: the unit is Home Assistant's, read in one place; a
-difference is converted without an offset; the numbers of the settings' examples come with their
-unit and the decimal mark of the language. No test names a default's number: the gap is the core's
-default read at run time, or the default is patched.
+difference is converted without an offset; a number is written with its unit and the decimal mark
+of the language.
 """
 
 from __future__ import annotations
 
 import math
-import re
-from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -19,18 +16,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 
 from custom_components.vtherm_zone_boiler_demand import units as units_module
-from custom_components.vtherm_zone_boiler_demand.core.params import HouseParams
 from custom_components.vtherm_zone_boiler_demand.options import CELSIUS, FAHRENHEIT, Degrees
-from custom_components.vtherm_zone_boiler_demand.units import degrees_of, example, number_text
-
-NUMBER = re.compile(r"-?\d+(?:[.,]\d+)?")
-
-
-def parse(text: str) -> float:
-    """The number in ``"0,3 °C"`` or ``"21 °C"``, whatever the decimal mark."""
-    found = NUMBER.match(text)
-    assert found is not None, text
-    return float(found.group().replace(",", "."))
+from custom_components.vtherm_zone_boiler_demand.units import degrees_of, number_text
 
 
 def fake_hass(unit: Any) -> Any:
@@ -50,7 +37,6 @@ def test_the_module_offers_the_two_units_the_options_define() -> None:
         "FAHRENHEIT",
         "Degrees",
         "degrees_of",
-        "example",
         "number_text",
     }
 
@@ -195,55 +181,3 @@ def test_the_empty_text_has_no_unit_either() -> None:
 @pytest.mark.parametrize("value", [1, 2.5, -3, 0])
 def test_an_integer_and_a_float_of_the_same_value_read_the_same(value: float) -> None:
     assert number_text(value, "°C", "en") == number_text(float(value), "°C", "en")
-
-
-# --- example --------------------------------------------------------------------------------------
-
-EXAMPLE_KEYS = {"half"}
-
-
-@pytest.mark.parametrize("degrees", [CELSIUS, FAHRENHEIT], ids=["celsius", "fahrenheit"])
-@pytest.mark.parametrize("language", ["en", "pl"])
-def test_the_example_has_its_number_with_its_unit(degrees: Degrees, language: str) -> None:
-    found = example(degrees, language)
-    assert set(found) == EXAMPLE_KEYS
-    assert found["half"].endswith(f" {degrees.symbol}")
-
-
-@pytest.mark.parametrize("degrees", [CELSIUS, FAHRENHEIT], ids=["celsius", "fahrenheit"])
-def test_the_examples_number_is_the_cores_in_the_shown_unit(degrees: Degrees) -> None:
-    house = HouseParams()
-    found = example(degrees, "en")
-    assert parse(found["half"]) == pytest.approx(house.limit_k / 2 * degrees.per_k, abs=0.005)
-
-
-@pytest.mark.parametrize("limit", [0.1, 0.2])
-def test_the_example_follows_a_changed_default(
-    monkeypatch: pytest.MonkeyPatch, limit: float
-) -> None:
-    """The defaults stand in ``core/params.py`` alone: the example follows them."""
-    patched = replace(HouseParams(), limit_k=limit)
-    monkeypatch.setattr(units_module, "HouseParams", lambda: patched)
-    for degrees in (CELSIUS, FAHRENHEIT):
-        found = example(degrees, "en")
-        assert parse(found["half"]) == pytest.approx(limit * degrees.per_k / 2, abs=0.005)
-
-
-def test_the_example_follows_the_decimal_mark_of_the_language() -> None:
-    english = example(FAHRENHEIT, "en")
-    polish = example(FAHRENHEIT, "pl")
-    assert {key: value.replace(".", ",") for key, value in english.items()} == polish
-    assert "," not in "".join(english.values())
-    assert "," in polish["half"]
-
-
-def test_a_unit_nobody_knows_keeps_its_own_symbol() -> None:
-    """A unit the plugin does not know (a future one): no crash, every key, the unit's symbol."""
-    found = example(Degrees(per_k=2.0, symbol="°X", step=0.1), "en")
-    assert set(found) == EXAMPLE_KEYS
-    assert found["half"].endswith(" °X")
-
-
-@pytest.mark.parametrize("language", [None, 5, "", "xx"], ids=repr)
-def test_the_example_with_a_strange_language_is_english_and_does_not_raise(language: Any) -> None:
-    assert example(CELSIUS, language) == example(CELSIUS, "en")

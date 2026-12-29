@@ -344,30 +344,27 @@ def fields_of(view: Mapping[str, Any], page_id: str) -> dict[str, dict[str, Any]
     }
 
 
-def cases_of(view: Mapping[str, Any], key: str) -> list[set[tuple[str, object]]]:
-    """The conditions a zone's field stands under, one set for each entry of it on the page."""
-    return [
-        when(item)
-        for section in page_of(view, "zones")["sections"]
-        for item in section["fields"]
-        if item["key"] == key
-    ]
-
-
 def values_of(view: Mapping[str, Any], page_id: str) -> dict[str, Any]:
     """What the page would send back untouched: the fields its conditions show, the pump apart."""
     fields = fields_of(view, page_id)
     values = {key: item["value"] for key, item in fields.items()}
+
+    def holds(case: list[dict[str, Any]]) -> bool:
+        return all(values.get(c["field"]) == c["value"] for c in case)
+
     return {
         key: value
         for key, value in values.items()
         if key != "pump_entity"
-        and all(values.get(c["field"]) == c["value"] for c in fields[key]["when"])
+        and (
+            holds(fields[key]["when"])
+            or (bool(fields[key]["or_when"]) and holds(fields[key]["or_when"]))
+        )
     }
 
 
-def when(item: Mapping[str, Any]) -> set[tuple[str, object]]:
-    return {(c["field"], c["value"]) for c in item["when"]}
+def when(item: Mapping[str, Any], name: str = "when") -> set[tuple[str, object]]:
+    return {(c["field"], c["value"]) for c in item[name]}
 
 
 # --- reading ------------------------------------------------------------------------------------
@@ -415,10 +412,13 @@ async def test_the_panels_fields_carry_the_forms_conditions(
     assert when(zones["z1.may_call"]) == {("z1.way", "temperature")}
     assert when(zones["z1.start_by"]) == {("z1.way", "percent")}
     assert when(zones["z1.own_w"]) == {("z1.way", "percent"), ("z1.start_by", "alone_from")}
-    keep = cases_of(view, "z1.keep")
-    assert len(keep) == 2
-    assert {("z1.way", "temperature"), ("z1.may_call", False)} in keep
-    assert {("z1.way", "percent"), ("z1.start_by", "helps")} in keep
+    keys = [item["key"] for s in page_of(view, "zones")["sections"] for item in s["fields"]]
+    assert len(keys) == len(set(keys))  # each field once
+    keep = zones["z1.keep"]
+    assert when(keep) == {("z1.way", "temperature"), ("z1.may_call", False)}
+    assert when(keep, "or_when") == {("z1.way", "percent"), ("z1.start_by", "helps")}
+    for key, item in (*zones.items(), *fields_of(view, "home").items()):
+        assert key == "z1.keep" or item["or_when"] == [], key
     assert when(zones["z1.way"]) == set()
     assert zones["z1.limit_by"]["value"] == "auto"
     assert zones["z1.start_by"]["value"] == (None if way == "temperature" else "together")
@@ -469,8 +469,54 @@ async def test_a_way_by_power_is_not_saved_until_its_start_is_chosen(
     mark = house.mark()
     errors = await tab.errors("zones", {"z1.way": "percent"})
     assert set(errors) == {"z1.start_by"}
+    text = translations("en")["options"]["error"]["not_chosen"]
+    assert errors["z1.start_by"].startswith(text.split("{")[0])
     assert "{" not in errors["z1.start_by"]
     house.assert_untouched(mark)
+
+
+@pytest.mark.parametrize(
+    ("chosen", "stands"),
+    [
+        ({"z1.way": "percent", "z1.start_by": "helps"}, True),
+        ({"z1.way": "temperature", "z1.may_call": False}, True),
+        ({"z1.way": "percent", "z1.start_by": "together"}, False),
+        ({"z1.way": "temperature"}, False),
+    ],
+    ids=["helps", "may-not-call", "together", "may-call"],
+)
+async def test_when_to_keep_a_call_is_asked_of_a_zone_that_never_calls_alone(
+    house: House, tab: Tab, chosen: dict[str, Any], stands: bool
+) -> None:
+    """Either of the two cases asks it (``when`` or ``or_when``); elsewhere it is no answer."""
+    await running(house)
+    await tab.read()
+    answers = {**chosen, "z1.keep": "never"}
+    if stands:
+        await tab.ok("zones", answers)
+        assert house.options["zones"]["z1"]["keep"] == "never"
+        return
+    mark = house.mark()
+    assert set(await tab.errors("zones", answers)) == {"z1.keep"}
+    house.assert_untouched(mark)
+
+
+async def test_stored_watts_that_became_odd_block_no_other_save_in_the_tab(
+    house: House, tab: Tab
+) -> None:
+    """VT's power and threshold changed after a zone was saved: its watts stand as they are, and
+    the home page and another zone are saved all the same."""
+    odd = {"way": "percent", "start_by": "alone_from", "own_w": 900}
+    house.vt_power("400")
+    house.add_zone("z1", data=relay(500))
+    house.add_zone("z2", data=relay(1000))
+    await house.setup({"zones": {"z1": odd}})
+    await tab.read()
+    await tab.ok("zones", {"z2.way": "percent", "z2.start_by": "together"})
+    await tab.ok("home", {"limit_k": 0.3})
+    assert house.options["zones"]["z1"] == odd
+    errors = await tab.errors("zones", {"z1.own_w": 901})  # its own page is judged
+    assert set(errors) == {"z1.own_w"}
 
 
 async def test_a_way_by_power_and_its_watts_are_saved_together(house: House, tab: Tab) -> None:
@@ -595,7 +641,11 @@ async def test_the_panel_says_a_threshold_not_readable_now_is_that_and_never_off
     for kind, text in (("threshold_note", home), ("alone", zone)):
         assert selector_text(kind, "unknown") in text
         assert selector_text(kind, "off") not in text
-        assert "1500" not in text
+    # the pictures' own words name a threshold of their example: the notes' sentences are looked at
+    assert selector_text("threshold_note", "set", power="1500 W") not in home
+    for code in ("reaches", "never"):
+        said = selector_text("alone", code, power="2000 W", threshold="1500 W")
+        assert said not in zone, code
 
 
 @pytest.mark.parametrize(
@@ -1262,7 +1312,7 @@ async def test_the_tab_stores_exactly_what_the_options_flow_stores_for_the_same_
             {
                 f"{uid}.{key}": answers[key]
                 for uid, answers in zones.items()
-                for key in ("way", "start_by")
+                for key in ("way", "start_by", "own_w")
                 if key in answers
             },
         )

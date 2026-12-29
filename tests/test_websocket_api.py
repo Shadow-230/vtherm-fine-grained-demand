@@ -1047,7 +1047,8 @@ async def test_without_a_threshold_or_a_power_a_zone_by_power_starts_nothing(
     assert row["own_limit_w"] is None
     assert row["power_w"] == (power if used else None)  # a figure not used: none
     assert answer["answer"] == "idle"
-    assert answer["house"]["asked_w"] == (POWER_W if used else 0)
+    # nothing is known of what a zone without a usable power asks for: no sum, not nought
+    assert answer["house"]["asked_w"] == (POWER_W if used else None)
     known = answer["house"]["threshold_w"]
     assert known == (float(threshold) if threshold == THRESHOLD_W else None)
     if not used:
