@@ -36,12 +36,15 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .const import DOMAIN
 from .core.answer import ANSWER_MAX_AGE_S
-from .core.params import usable_power
+from .core.params import Way, usable_power
 from .core.zone import temperature_of
 from .entity import (
     FAILED_REASON,
     NOT_CHOSEN,
     heat_call_attributes,
+    house_judged,
+    share_of_start,
+    watts,
     zone_attributes,
     zone_request_state,
 )
@@ -70,9 +73,11 @@ _ROW_KEYS: Final = (
     "holds",
     "demand",
     "shortfall",
-    "points",
     "own_limit",
     "to_end",
+    "asked_w",
+    "own_limit_w",
+    "to_end_w",
 )
 """What a zone's row takes from the sensor's attributes."""
 
@@ -125,6 +130,8 @@ def _zones(snapshot: Snapshot, settings: Settings, unit: str) -> list[dict[str, 
         # only while it is recent itself.
         known = given.fresh is True
         recent = known and view.reading.temperature_recent
+        by_temperature = view.settings.way is Way.TEMPERATURE
+        filled = share.part if share and by_temperature and state is not None else None
         rows.append(
             {
                 "id": view.unique_id,
@@ -134,7 +141,8 @@ def _zones(snapshot: Snapshot, settings: Settings, unit: str) -> list[dict[str, 
                 "way": None if attributes["way"] == NOT_CHOSEN else attributes["way"],
                 "temperature": _temperature(given.current, recent, unit),
                 "setpoint": _temperature(given.target, known, unit),
-                "power_w": _rounded(usable_power(view.power_w), 1),
+                "fill": share_of_start(filled),
+                "power_w": watts(usable_power(view.power_w)),
             }
         )
     return sorted(rows, key=_zone_order)
@@ -178,7 +186,12 @@ def _issues(hass: HomeAssistant) -> list[dict[str, Any]]:
 
 
 def dashboard_view(hass: HomeAssistant, runtime: ZbdRuntime) -> dict[str, Any]:
-    """The answer of the command, every key always present. Reads only; see the module."""
+    """The answer of the command, every key always present. Reads only; see the module.
+
+    Of the house: ``shortage_fill``, what the zones by temperature fill of their start (1.0), and
+    ``asked_w``, what the zones by power ask for, beside ``threshold_w``, where they start the
+    boiler. The two are never added. Each is None where no such zone has a say, and where the house
+    could not be judged. A zone's ``fill`` is its own share of the first."""
     settings = runtime.settings
     snapshot = runtime.snapshot
     unit = str(hass.config.units.temperature_unit)
@@ -194,14 +207,17 @@ def dashboard_view(hass: HomeAssistant, runtime: ZbdRuntime) -> dict[str, Any]:
     zones: list[dict[str, Any]] = []
     house: dict[str, Any] | None = None
     if snapshot is not None:
-        attributes = heat_call_attributes(snapshot, answer, failed, control, runtime.blind)
+        attributes = heat_call_attributes(snapshot, answer, failed, control, runtime.blind, unit)
         reason = str(attributes["reason"])
         others = list(snapshot.others)
         if not failed:
             zones = _zones(snapshot, settings, unit)
             state = snapshot.decision.state
+            judged = not runtime.blind and house_judged(snapshot)
+            fill = snapshot.decision.shortage_fill if judged else None
             house = {
-                "points": attributes["points"],
+                "shortage_fill": share_of_start(fill),
+                "asked_w": attributes["asked_w"],
                 "threshold_w": attributes["vt_power_threshold"],
                 "ran": state.on and state.ran,
             }
