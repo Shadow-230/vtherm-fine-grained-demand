@@ -3419,6 +3419,35 @@ async def test_power_threshold_high_only_where_nothing_else_can_start_the_boiler
         assert dict(cond.placeholders) == {"zones": listed, "power": power, "threshold": "2600"}
 
 
+HELPER = ZoneSettings(way=Way.TEMPERATURE, may_call=False)
+
+
+@pytest.mark.parametrize(
+    ("threshold", "helpers", "value"),
+    [
+        (2001.0, ["z2"], True),  # it adds as much again at most
+        (9000.0, ["z2"], True),
+        (2000.0, ["z2"], False),
+        (1500.0, ["z2"], False),
+        (9000.0, ["z2", "z3"], False),  # only the largest is held to the others
+    ],
+)
+async def test_power_threshold_high_counts_with_a_helper_by_temperature(
+    base: tuple[Snapshot, Settings], threshold: float, helpers: list[str], value: bool
+) -> None:
+    """z1 stands on the threshold with its 1000 W; the others may not call alone."""
+    snapshot, settings = base
+    shown = with_zone(with_way(snapshot, "z1", Way.PERCENT), "z2", settings=HELPER)
+    if "z3" in helpers:
+        third = replace(next(v for v in shown.zones if v.unique_id == "z2"), unique_id="z3")
+        shown = replace(shown, zones=(*shown.zones, third))
+    cond = high(with_threshold(shown, threshold, threshold), settings)
+    assert cond.value is value
+    if value:
+        assert cond.placeholders["zones"] == "Zone z1"
+        assert cond.placeholders["power"] == "1000"
+
+
 async def test_power_threshold_high_needs_a_zone_that_stands_on_it(
     base: tuple[Snapshot, Settings],
 ) -> None:

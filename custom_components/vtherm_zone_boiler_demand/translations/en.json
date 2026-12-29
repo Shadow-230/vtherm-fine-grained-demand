@@ -639,7 +639,7 @@
     "threshold_note": {
       "options": {
         "set": "Now: {power}.",
-        "off": "It is off now: until you set it, only zones with a per cent of their own start the boiler.",
+        "off": "It is off now: until you set it, of these zones only those with a per cent of their own start the boiler.",
         "unknown": "It cannot be read now."
       }
     },
