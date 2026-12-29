@@ -7,8 +7,7 @@ module is the one place that reads the unit from Home Assistant and writes numbe
 
 - ``degrees_of(hass)``: the ``Degrees`` value the forms (``options.py``, which stays pure) take;
 - ``number_text(value, unit, language)``: a number with its unit, the decimal mark of the language;
-- ``example(degrees, language)``: the numbers of the example on the page "Home", in the user's
-  unit.
+- ``example(degrees, language)``: the number of the example on the page "Home", in the user's unit.
 """
 
 from __future__ import annotations
@@ -70,12 +69,7 @@ def number_text(value: float, unit: str, language: str) -> str:
 
 
 def example(degrees: Degrees, language: str) -> dict[str, str]:
-    """The numbers of the example, each with its unit. From the plugin's defaults: ``half`` of the
-    limit by temperature and the request a zone by per cent is asked for (``ask``). Always the two
-    keys."""
-    defaults = HouseParams()
-    half = round(defaults.limit_k / 2.0 * degrees.per_k, 2)
-    return {
-        "half": number_text(half, degrees.symbol, language),
-        "ask": number_text(round(defaults.limit_pct * 100.0, 1), "%", language),
-    }
+    """The number of the example, with its unit: ``half`` of the default limit by temperature,
+    which every zone of the picture is short of. Always the one key."""
+    half = round(HouseParams().limit_k / 2.0 * degrees.per_k, 2)
+    return {"half": number_text(half, degrees.symbol, language)}

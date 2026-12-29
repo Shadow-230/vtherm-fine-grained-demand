@@ -226,7 +226,7 @@ it together.
 - One more zone never makes the sum smaller. Nothing is averaged.
 - A zone that may not call the boiler alone adds at most as much as all the others together.
 
-![Zones adding up. Top: a middle zone 0.05 °C too cold gives 50 %, and a small one that asks for 15 % gives 50 %: together 100 %, the boiler starts. Bottom: two small zones, each 0.05 °C too cold, give 25 % each: together 50 %, it does not.](../../../custom_components/vtherm_zone_boiler_demand/frontend/several-zones.svg)
+![The points of zones that are each 0.05 °C too cold; 100 points are 100 %. The living room, 2000 W, has 100 by itself: the boiler starts. The bedroom and the kitchen, 1000 W each, have 50 each, 100 together: the boiler starts. The bedroom, 1000 W, and the bathroom, 500 W, have 50 and 25, 75 together: the boiler waits.](../../../custom_components/vtherm_zone_boiler_demand/frontend/points-en.svg)
 
 **Only open zones count.** A zone wants heat when its relay has a request above 0, when its valve has
 a request of 1 % or more, or, for a thermostat that gives no per cent, when VT reports it heating. It

@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="270" viewBox="0 0 360 270" fill="#f5f7fa" font-family="sans-serif">
+<rect width="360" height="270" rx="12" fill="#1e232b"/>
+<rect x="14" y="21" width="73" height="3" fill="#ff8a3d"/>
+<rect x="14" y="38" width="73" height="3" fill="#ff8a3d"/>
+<rect x="16" y="16" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<rect x="25" y="16" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<rect x="34" y="16" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<rect x="43" y="16" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<rect x="52" y="16" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<rect x="61" y="16" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<rect x="70" y="16" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<rect x="79" y="16" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<text x="94" y="28" font-size="13" font-weight="600">Salon</text>
+<text x="94" y="44" font-size="12" fill="#c3cad4">2000 W</text>
+<rect class="bar" x="14" y="58" width="244" height="16" fill="#3a424e"/>
+<rect class="part" x="14" y="58" width="244" height="16" fill="#ff8a3d"/><text x="136" y="71" text-anchor="middle" font-size="13" font-weight="600" style="fill:#1e232b">100</text>
+<path d="M258 52V80" stroke="#ffffff" stroke-width="2" stroke-dasharray="4 3"/>
+<text x="310" y="80" text-anchor="middle" font-size="12" fill="#c3cad4">100 punktów</text>
+<path class="flame" transform="translate(290.8 19) scale(1.6)" d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1-3.6 2.2-4.8.3 1.6 1 2.6 2 3.1C11 9 11.3 6 12 3z" fill="#ff8a3d"/>
+<text x="310" y="64" text-anchor="middle" font-size="12">kocioł rusza</text>
+<path d="M14 90H346" stroke="#3a424e" stroke-width="1"/>
+<rect x="14" y="109" width="37" height="3" fill="#ff8a3d"/>
+<rect x="14" y="126" width="37" height="3" fill="#ff8a3d"/>
+<rect x="16" y="104" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<rect x="25" y="104" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<rect x="34" y="104" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<rect x="43" y="104" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<text x="58" y="116" font-size="13" font-weight="600">Sypialnia</text>
+<text x="58" y="132" font-size="12" fill="#c3cad4">1000 W</text>
+<rect x="154" y="109" width="37" height="3" fill="#ffc08a"/>
+<rect x="154" y="126" width="37" height="3" fill="#ffc08a"/>
+<rect x="156" y="104" width="6" height="30" rx="3" fill="#ffc08a"/>
+<rect x="165" y="104" width="6" height="30" rx="3" fill="#ffc08a"/>
+<rect x="174" y="104" width="6" height="30" rx="3" fill="#ffc08a"/>
+<rect x="183" y="104" width="6" height="30" rx="3" fill="#ffc08a"/>
+<text x="198" y="116" font-size="13" font-weight="600">Kuchnia</text>
+<text x="198" y="132" font-size="12" fill="#c3cad4">1000 W</text>
+<rect class="bar" x="14" y="146" width="244" height="16" fill="#3a424e"/>
+<rect class="part" x="14" y="146" width="122" height="16" fill="#ff8a3d"/><text x="75" y="159" text-anchor="middle" font-size="13" font-weight="600" style="fill:#1e232b">50</text>
+<rect class="part" x="136" y="146" width="122" height="16" fill="#ffc08a"/><text x="197" y="159" text-anchor="middle" font-size="13" font-weight="600" style="fill:#1e232b">50</text>
+<path d="M258 140V168" stroke="#ffffff" stroke-width="2" stroke-dasharray="4 3"/>
+<text x="310" y="168" text-anchor="middle" font-size="12" fill="#c3cad4">100 punktów</text>
+<path class="flame" transform="translate(290.8 107) scale(1.6)" d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1-3.6 2.2-4.8.3 1.6 1 2.6 2 3.1C11 9 11.3 6 12 3z" fill="#ff8a3d"/>
+<text x="310" y="152" text-anchor="middle" font-size="12">kocioł rusza</text>
+<path d="M14 178H346" stroke="#3a424e" stroke-width="1"/>
+<rect x="14" y="197" width="37" height="3" fill="#ff8a3d"/>
+<rect x="14" y="214" width="37" height="3" fill="#ff8a3d"/>
+<rect x="16" y="192" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<rect x="25" y="192" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<rect x="34" y="192" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<rect x="43" y="192" width="6" height="30" rx="3" fill="#ff8a3d"/>
+<text x="58" y="204" font-size="13" font-weight="600">Sypialnia</text>
+<text x="58" y="220" font-size="12" fill="#c3cad4">1000 W</text>
+<rect x="154" y="197" width="19" height="3" fill="#ffc08a"/>
+<rect x="154" y="214" width="19" height="3" fill="#ffc08a"/>
+<rect x="156" y="192" width="6" height="30" rx="3" fill="#ffc08a"/>
+<rect x="165" y="192" width="6" height="30" rx="3" fill="#ffc08a"/>
+<text x="180" y="204" font-size="13" font-weight="600">Łazienka</text>
+<text x="180" y="220" font-size="12" fill="#c3cad4">500 W</text>
+<rect class="bar" x="14" y="234" width="244" height="16" fill="#3a424e"/>
+<rect class="part" x="14" y="234" width="122" height="16" fill="#ff8a3d"/><text x="75" y="247" text-anchor="middle" font-size="13" font-weight="600" style="fill:#1e232b">50</text>
+<rect class="part" x="136" y="234" width="61" height="16" fill="#ffc08a"/><text x="166.5" y="247" text-anchor="middle" font-size="13" font-weight="600" style="fill:#1e232b">25</text>
+<path d="M258 228V256" stroke="#ffffff" stroke-width="2" stroke-dasharray="4 3"/>
+<text x="310" y="256" text-anchor="middle" font-size="12" fill="#c3cad4">75 punktów</text>
+<rect x="301" y="202" width="6" height="22" rx="2" fill="#aab4c0"/>
+<rect x="313" y="202" width="6" height="22" rx="2" fill="#aab4c0"/>
+<text x="310" y="240" text-anchor="middle" font-size="12">kocioł czeka</text>
+</svg>

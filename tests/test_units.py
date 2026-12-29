@@ -199,24 +199,22 @@ def test_an_integer_and_a_float_of_the_same_value_read_the_same(value: float) ->
 
 # --- example --------------------------------------------------------------------------------------
 
-EXAMPLE_KEYS = {"half", "ask"}
+EXAMPLE_KEYS = {"half"}
 
 
 @pytest.mark.parametrize("degrees", [CELSIUS, FAHRENHEIT], ids=["celsius", "fahrenheit"])
 @pytest.mark.parametrize("language", ["en", "pl"])
-def test_the_example_has_its_numbers_each_with_its_unit(degrees: Degrees, language: str) -> None:
+def test_the_example_has_its_number_with_its_unit(degrees: Degrees, language: str) -> None:
     found = example(degrees, language)
     assert set(found) == EXAMPLE_KEYS
     assert found["half"].endswith(f" {degrees.symbol}")
-    assert found["ask"].endswith(" %")
 
 
 @pytest.mark.parametrize("degrees", [CELSIUS, FAHRENHEIT], ids=["celsius", "fahrenheit"])
-def test_the_examples_numbers_are_the_cores_in_the_shown_unit(degrees: Degrees) -> None:
+def test_the_examples_number_is_the_cores_in_the_shown_unit(degrees: Degrees) -> None:
     house = HouseParams()
     found = example(degrees, "en")
     assert parse(found["half"]) == pytest.approx(house.limit_k / 2 * degrees.per_k, abs=0.005)
-    assert parse(found["ask"]) == pytest.approx(house.limit_pct * 100)
 
 
 @pytest.mark.parametrize("limit", [0.1, 0.2])

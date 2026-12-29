@@ -227,7 +227,7 @@ razem.
 - Kolejna strefa nigdy nie zmniejsza sumy. Nic nie jest uśredniane.
 - Strefa, która nie może sama wołać kotła, dokłada najwyżej tyle, ile wszystkie pozostałe razem.
 
-![Strefy się sumują. Na górze: średnia strefa, której brakuje 0,05 °C, daje 50 %, a mała, która prosi o 15 %, też 50 %: razem 100 %, kocioł rusza. Na dole: dwie małe strefy, którym brakuje po 0,05 °C, dają po 25 %: razem 50 %, kocioł nie rusza.](../../../custom_components/vtherm_zone_boiler_demand/frontend/several-zones.svg)
+![Punkty stref, z których każdej brakuje 0,05 °C; 100 punktów to 100 %. Salon 2000 W ma sam 100: kocioł rusza. Sypialnia i kuchnia po 1000 W mają po 50, razem 100: kocioł rusza. Sypialnia 1000 W i łazienka 500 W mają 50 i 25, razem 75: kocioł czeka.](../../../custom_components/vtherm_zone_boiler_demand/frontend/points-pl.svg)
 
 **Liczą się tylko otwarte strefy.** Strefa chce ciepła, gdy jej przekaźnik ma prośbę powyżej 0, gdy
 jej zawór ma prośbę 1 % lub więcej, a przy termostacie, który nie podaje procentów, gdy VT zgłasza,

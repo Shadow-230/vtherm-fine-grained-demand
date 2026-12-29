@@ -16,7 +16,7 @@
       },
       "home": {
         "title": "Dom",
-        "description": "Kocioł rusza, gdy strefy, które chcą ciepła i mają otwarty zawór, uzbierają razem 100 %. Potem każda z nich grzeje do swojego końca.\n\n![Średnia strefa, której brakuje {half}, daje 50 %, a mała, która prosi o {ask}, też 50 %: kocioł rusza. Dwie małe, którym brakuje {half}, dają po 25 %: nie rusza.]({pictures}/several-zones.svg)\n\nPrzy swoim progu strefa daje 100 %, w połowie progu 50 %. Tu są progi dla całego domu; mechanizm każdej strefy wybierasz na stronie „Strefy”.\n\nW Versatile Thermostat podaj **Opóźnienie załączenia** (czas otwierania zaworów), **Moc urządzenia** każdej strefy i cykl 30 minut dla termostatów na przekaźniku.\n\n{power_note}",
+        "description": "Każda strefa, która chce ciepła i ma otwarty zawór, dostaje punkty: tym więcej, im więcej ciepła jej brakuje i im większa jej moc. Kocioł rusza, gdy strefy mają razem **100 punktów**. Wystarczy jedna strefa, której jest wyraźnie za zimno, albo kilka, którym brakuje po trochu.\n\nPrzykład, gdy każdej strefie brakuje {half}:\n\n![Salon 2000 W ma sam 100 punktów: kocioł rusza. Sypialnia i kuchnia po 1000 W mają po 50, razem 100: kocioł rusza. Sypialnia 1000 W i łazienka 500 W mają 50 i 25, razem 75: kocioł czeka.]({pictures}/points-pl.svg)\n\nTu są progi dla całego domu; mechanizm każdej strefy wybierasz na stronie „Strefy”.\n\nW Versatile Thermostat podaj **Opóźnienie załączenia** (czas otwierania zaworów), **Moc urządzenia** każdej strefy i cykl 30 minut dla termostatów na przekaźniku.\n\n{power_note}",
         "sections": {
           "temperature": {
             "name": "Strefy, które wołają według temperatury",
@@ -32,7 +32,7 @@
           },
           "percent": {
             "name": "Strefy, które wołają według procentów",
-            "description": "Liczy się, o ile ciepła strefa prosi: 100 % to pełna moc.",
+            "description": "Liczy się, o ile ciepła prosi regulator w Versatile Thermostat: 100 % to pełna moc.",
             "data": {
               "limit_pct": "Próg",
               "end_pct": "Koniec, gdy prośba spadnie poniżej"
@@ -81,9 +81,9 @@
         "data_description": {
           "way": "**Według temperatury:** kocioł rusza rzadziej i grzeje dłużej, ale w pokoju najpierw robi się trochę chłodniej.\n\n**Według procentów:** temperatura mniej się waha, ale kocioł rusza częściej.\n\n{way_note}",
           "may_call": "Wyłączone: strefa tylko pomaga innym i sama nie uruchomi kotła. **Gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.**",
-          "limit_by": "Przy tym progu strefa daje 100 %.\n\n{auto}\n\n{relay_note}",
-          "own_k": "Wyższy próg: woła później i mniej dokłada do innych.",
-          "own_pct": "Wyższy próg: woła później i mniej dokłada do innych.",
+          "limit_by": "Przy tym progu strefa ma 100 punktów.\n\n{auto}\n\n{relay_note}",
+          "own_k": "Wyższy próg: strefa woła później i ma mniej punktów.",
+          "own_pct": "Wyższy próg: strefa woła później i ma mniej punktów.",
           "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
         }
       }
@@ -488,7 +488,7 @@
       },
       "home": {
         "title": "Dom",
-        "description": "Kocioł rusza, gdy strefy, które chcą ciepła i mają otwarty zawór, uzbierają razem 100 %. Potem każda z nich grzeje do swojego końca.\n\n![Średnia strefa, której brakuje {half}, daje 50 %, a mała, która prosi o {ask}, też 50 %: kocioł rusza. Dwie małe, którym brakuje {half}, dają po 25 %: nie rusza.]({pictures}/several-zones.svg)\n\nPrzy swoim progu strefa daje 100 %, w połowie progu 50 %. Tu są progi dla całego domu; mechanizm każdej strefy wybierasz na stronie „Strefy”.\n\nW Versatile Thermostat podaj **Opóźnienie załączenia** (czas otwierania zaworów), **Moc urządzenia** każdej strefy i cykl 30 minut dla termostatów na przekaźniku.\n\n{power_note}",
+        "description": "Każda strefa, która chce ciepła i ma otwarty zawór, dostaje punkty: tym więcej, im więcej ciepła jej brakuje i im większa jej moc. Kocioł rusza, gdy strefy mają razem **100 punktów**. Wystarczy jedna strefa, której jest wyraźnie za zimno, albo kilka, którym brakuje po trochu.\n\nPrzykład, gdy każdej strefie brakuje {half}:\n\n![Salon 2000 W ma sam 100 punktów: kocioł rusza. Sypialnia i kuchnia po 1000 W mają po 50, razem 100: kocioł rusza. Sypialnia 1000 W i łazienka 500 W mają 50 i 25, razem 75: kocioł czeka.]({pictures}/points-pl.svg)\n\nTu są progi dla całego domu; mechanizm każdej strefy wybierasz na stronie „Strefy”.\n\nW Versatile Thermostat podaj **Opóźnienie załączenia** (czas otwierania zaworów), **Moc urządzenia** każdej strefy i cykl 30 minut dla termostatów na przekaźniku.\n\n{power_note}",
         "sections": {
           "temperature": {
             "name": "Strefy, które wołają według temperatury",
@@ -504,7 +504,7 @@
           },
           "percent": {
             "name": "Strefy, które wołają według procentów",
-            "description": "Liczy się, o ile ciepła strefa prosi: 100 % to pełna moc.",
+            "description": "Liczy się, o ile ciepła prosi regulator w Versatile Thermostat: 100 % to pełna moc.",
             "data": {
               "limit_pct": "Próg",
               "end_pct": "Koniec, gdy prośba spadnie poniżej"
@@ -553,9 +553,9 @@
         "data_description": {
           "way": "**Według temperatury:** kocioł rusza rzadziej i grzeje dłużej, ale w pokoju najpierw robi się trochę chłodniej.\n\n**Według procentów:** temperatura mniej się waha, ale kocioł rusza częściej.\n\n{way_note}",
           "may_call": "Wyłączone: strefa tylko pomaga innym i sama nie uruchomi kotła. **Gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.**",
-          "limit_by": "Przy tym progu strefa daje 100 %.\n\n{auto}\n\n{relay_note}",
-          "own_k": "Wyższy próg: woła później i mniej dokłada do innych.",
-          "own_pct": "Wyższy próg: woła później i mniej dokłada do innych.",
+          "limit_by": "Przy tym progu strefa ma 100 punktów.\n\n{auto}\n\n{relay_note}",
+          "own_k": "Wyższy próg: strefa woła później i ma mniej punktów.",
+          "own_pct": "Wyższy próg: strefa woła później i ma mniej punktów.",
           "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
         }
       }
@@ -610,7 +610,7 @@
         "temperature": "Automatyczny: brakuje {own_k}.",
         "in_force": "Podana wartość działa od {own}: mniej się nie liczy.",
         "home": "cały dom",
-        "weight": "Mocą liczy się jak {weight} przeciętnej strefy.",
+        "weight": "Jej moc: {weight} przeciętna.",
         "no_power": "Nie ma podanej mocy w Versatile Thermostat, więc liczy się jak przeciętna."
       }
     },

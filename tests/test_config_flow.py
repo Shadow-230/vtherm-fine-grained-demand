@@ -571,9 +571,9 @@ async def test_with_one_counted_zone_there_is_no_note_on_power(hass: HomeAssista
 @pytest.mark.parametrize(
     ("uid", "kelvin", "percent", "weight"),
     [
-        ("za", "0.05 °C", "7.5 %", "200 %"),
-        ("zb", "0.2 °C", "30 %", "50 %"),
-        ("zc", "0.1 °C", "15 %", "100 %"),
+        ("za", "0.05 °C", "7.5 %", "2 ×"),
+        ("zb", "0.2 °C", "30 %", "0.5 ×"),
+        ("zc", "0.1 °C", "15 %", "1 ×"),
     ],
 )
 async def test_the_automatic_figures_are_the_cores(

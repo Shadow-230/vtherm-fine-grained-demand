@@ -814,7 +814,7 @@ def test_the_cards_part_imports_no_vt_names_no_entity_and_writes_nothing() -> No
 
 # --- the picture of the settings ------------------------------------------------------------------
 
-PICTURES = ("several-zones.svg",)
+PICTURES = ("points-en.svg", "points-pl.svg")
 PICTURE_PARAGRAPH = re.compile(r"!\[[^\]]*\]\(([^)]*)\)")
 SVG = "{http://www.w3.org/2000/svg}"
 
@@ -835,15 +835,28 @@ def test_each_picture_named_in_the_texts_exists_and_is_in_the_served_folder(lang
                 name = address.removeprefix("{pictures}/")
                 assert (BUILT / name).is_file(), name
                 named.add(name)
-    assert named == set(PICTURES)
+    assert named == {f"points-{language}.svg"}
 
 
-@pytest.mark.parametrize("name", PICTURES)
-def test_the_pictures_hold_no_words_no_degrees_no_script_and_no_address(name: str) -> None:
-    body = text(BUILT / name)
+ZONE_NAMES = {
+    "en": ("Living room", "Bedroom", "Kitchen", "Bathroom"),
+    "pl": ("Salon", "Sypialnia", "Kuchnia", "Łazienka"),
+}
+STARTS = {"en": "boiler starts", "pl": "kocioł rusza"}
+WAITS = {"en": "boiler waits", "pl": "kocioł czeka"}
+TOGETHER = {"en": "points", "pl": "punktów"}
+
+
+@pytest.mark.parametrize("language", ["en", "pl"])
+def test_the_pictures_name_zones_and_hold_no_degrees_no_script_and_no_address(
+    language: str,
+) -> None:
+    body = text(BUILT / f"points-{language}.svg")
     root = ElementTree.fromstring(body)
     assert root.tag == f"{SVG}svg"
     assert root.get("width") == "360"
+    words = {*ZONE_NAMES[language], STARTS[language], WAITS[language]}
+    said: set[str] = set()
     for element in root.iter():
         tag = element.tag.removeprefix(SVG)
         assert tag in {"svg", "g", "rect", "circle", "path", "line", "text"}, tag
@@ -852,43 +865,54 @@ def test_the_pictures_hold_no_words_no_degrees_no_script_and_no_address(name: st
             assert "href" not in attribute, attribute
             assert "url(" not in value, value
             assert "//" not in value, value
-        said = (element.text or "").strip()
+        words_here = (element.text or "").strip()
         if tag == "text":
-            assert re.fullmatch(r"(\d+ )?%", said), said  # per cent only
+            figure = re.fullmatch(rf"\d+( W| {TOGETHER[language]})?", words_here)
+            assert words_here in words or figure, words_here
             assert float(element.get("font-size", "0")) >= 12
+            said.add(words_here)
         else:
-            assert not said, said
+            assert not words_here, words_here
+    assert words <= said
     assert "°" not in body
+    assert "%" not in body
     assert body.count("http") == 1  # the SVG namespace
 
 
-def rows_of(name: str) -> list[tuple[list[int], bool]]:
-    """Each row of a picture, by its figures of per cent and whether it ends in a flame."""
-    root = ElementTree.fromstring(text(BUILT / name))
-    bars: dict[float, list[int]] = {}
+def rows_of(language: str) -> list[tuple[list[float], list[int], int, bool]]:
+    """Each row of a picture: its zones' powers, their points in the bar, the points together, and
+    whether the boiler starts, by the words and by the flame."""
+    root = ElementTree.fromstring(text(BUILT / f"points-{language}.svg"))
+    found: list[tuple[float, str]] = []
     flames: list[float] = []
     for element in root.iter():
-        found = re.fullmatch(r"(\d+) %", (element.text or "").strip())
-        # the figure of a part stands above its bar; the "100 %" of the line stands below it
-        if element.tag == f"{SVG}text" and found and element.get("font-size") == "13":
-            bars.setdefault(float(element.get("y", "nan")), []).append(int(found.group(1)))
-        place = re.match(r"translate\(\d+ (\d+)\)", element.get("transform", ""))
-        if element.tag == f"{SVG}path" and place:
+        place = re.match(r"translate\([\d.]+ ([\d.]+)\)", element.get("transform", ""))
+        if place:
             flames.append(float(place.group(1)))
-    heights = sorted(bars)
-    return [(bars[y], any(abs(y - flame) < 34 for flame in flames)) for y in heights]
+        elif element.tag == f"{SVG}text":
+            found.append((float(element.get("y", "nan")), element.text or ""))
+    rows: list[tuple[list[float], list[int], int, bool]] = []
+    for top in (0, 90, 178):
+        here = [said for y, said in found if top <= y < top + 90]
+        powers = [float(said.removesuffix(" W")) for said in here if said.endswith(" W")]
+        parts = [int(said) for said in here if said.isdigit()]
+        (together,) = (int(said.split()[0]) for said in here if said.endswith(TOGETHER[language]))
+        starts = STARTS[language] in here
+        assert (WAITS[language] in here) is not starts
+        assert any(top <= flame < top + 90 for flame in flames) is starts
+        rows.append((powers, parts, together, starts))
+    return rows
 
 
-POWERS = {"small": 500.0, "small_2": 500.0, "middle": 1000.0, "middle_2": 1000.0, "big": 2000.0}
+POWERS = {"small": 500.0, "middle": 1000.0, "middle_2": 1000.0, "big": 2000.0}
 
 
-def cold(way: Way, value: float) -> ZoneCall:
-    """A zone with an open valve that is ``value`` short (kelvin) or asks for ``value``."""
-    by_temperature = way is Way.TEMPERATURE
+def cold(value: float) -> ZoneCall:
+    """A zone by temperature with an open valve that is ``value`` short (kelvin)."""
     result = ZoneResult(
         blocked=None,
-        demand=None if by_temperature else value,
-        shortage_k=value if by_temperature else 0.0,
+        demand=None,
+        shortage_k=value,
         open=True,
         open_now=True,
         open_since=0.0,
@@ -901,32 +925,28 @@ def cold(way: Way, value: float) -> ZoneCall:
         unsure=False,
         state=ZoneState(),
     )
-    return ZoneCall(result=result, settings=ZoneSettings(way=way))
+    return ZoneCall(result=result, settings=ZoneSettings(way=Way.TEMPERATURE))
 
 
-def decided(zones: dict[str, ZoneCall]) -> tuple[list[int], bool]:
-    """The zones' parts in per cent and whether the house of them calls the boiler."""
+def decided(names: tuple[str, ...], short: float) -> tuple[list[float], list[int], int, bool]:
+    """What the rule makes of these zones, each ``short`` of its setpoint, as a picture's row."""
     weight = weights(POWERS)
     given = {
         name: ZoneCall(result=call.result, settings=call.settings, weight=weight[name])
-        for name, call in zones.items()
+        for name in names
+        for call in (cold(short),)
     }
     decision = decide(HouseState(), HouseInput(zones=given), HouseParams(), 1000.0)
-    parts = [round(decision.zones[name].part * 100) for name in zones]
-    return parts, decision.outcome is Outcome.HEAT
+    parts = [round(decision.zones[name].part * 100) for name in names]
+    together = round(decision.fill * 100)
+    return [POWERS[name] for name in names], parts, together, decision.outcome is Outcome.HEAT
 
 
-def test_the_pictures_say_what_the_rule_does() -> None:
-    params = HouseParams()
-    half = params.limit_k / 2
-    several = [
-        decided(
-            {
-                "middle": cold(Way.TEMPERATURE, half),
-                "small": cold(Way.PERCENT, params.limit_pct),
-            }
-        ),
-        decided({"small": cold(Way.TEMPERATURE, half), "small_2": cold(Way.TEMPERATURE, half)}),
+@pytest.mark.parametrize("language", ["en", "pl"])
+def test_the_pictures_say_what_the_rule_does(language: str) -> None:
+    half = HouseParams().limit_k / 2
+    rows = [
+        decided(zones, half) for zones in (("big",), ("middle", "middle_2"), ("middle", "small"))
     ]
-    assert rows_of("several-zones.svg") == several
-    assert [heats for _, heats in several] == [True, False]
+    assert rows_of(language) == rows
+    assert [starts for *_, starts in rows] == [True, True, False]

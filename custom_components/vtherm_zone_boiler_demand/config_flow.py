@@ -538,8 +538,8 @@ def _auto_note(
     if usable_power(zone.power_w) is None:
         lines.append(option_text(selector, _AUTO_NOTE, "no_power"))
     else:
-        share = number_text(round(weight * 100.0, 1), "%", language)
-        lines.append(option_text(selector, _AUTO_NOTE, "weight").replace("{weight}", share))
+        times = number_text(round(weight, 2), "×", language)
+        lines.append(option_text(selector, _AUTO_NOTE, "weight").replace("{weight}", times))
     return " ".join(lines)
 
 
@@ -611,8 +611,8 @@ def field_placeholders(
     pictures: str,
 ) -> dict[str, str]:
     """The placeholders the texts of the pages and errors carry, always all of them (an error's
-    empty until an error fills them): the numbers of the picture's words in the user's unit,
-    written as ``language`` writes them, the pictures' address and the notes (``page_notes``)."""
+    empty until an error fills them): the number of the example in the user's unit, written
+    as ``language`` writes it, the pictures' address and the notes (``page_notes``)."""
     return {
         **example(degrees, language),
         "pictures": pictures,

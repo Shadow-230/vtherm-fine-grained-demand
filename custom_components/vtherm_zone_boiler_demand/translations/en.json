@@ -16,7 +16,7 @@
       },
       "home": {
         "title": "Home",
-        "description": "The boiler starts when the zones that want heat and have their valve open make 100 % together. After that each of them heats until its own end.\n\n![A middle zone, {half} too cold, gives 50 %; a small one that asks for {ask} gives 50 %: the boiler starts. Two small ones, {half} too cold, give 25 % each: it does not.]({pictures}/several-zones.svg)\n\nAt its own limit a zone gives 100 %, at half of it 50 %. Here are the limits for the whole home; you choose the way each zone calls under “Zones”.\n\nIn Versatile Thermostat give the **Activation delay** (the time your valves need to open), the **Device power** of each zone, and a cycle of 30 minutes for thermostats on a relay.\n\n{power_note}",
+        "description": "Every zone that wants heat and has its valve open gets points: the more heat it lacks and the greater its power, the more points. The boiler starts when the zones have **100 points** together. One zone that is clearly too cold is enough, or several that are each a little short.\n\nAn example, with every zone {half} too cold:\n\n![The living room, 2000 W, has 100 points by itself: the boiler starts. The bedroom and the kitchen, 1000 W each, have 50 each, 100 together: the boiler starts. The bedroom, 1000 W, and the bathroom, 500 W, have 50 and 25, 75 together: the boiler waits.]({pictures}/points-en.svg)\n\nHere are the limits for the whole home; you choose the way each zone calls under “Zones”.\n\nIn Versatile Thermostat give the **Activation delay** (the time your valves need to open), the **Device power** of each zone, and a cycle of 30 minutes for thermostats on a relay.\n\n{power_note}",
         "sections": {
           "temperature": {
             "name": "Zones that call by temperature",
@@ -32,7 +32,7 @@
           },
           "percent": {
             "name": "Zones that call by per cent",
-            "description": "What counts is how much heat a zone asks for: 100 % is full power.",
+            "description": "What counts is how much heat the regulator in Versatile Thermostat asks for: 100 % is full power.",
             "data": {
               "limit_pct": "Limit",
               "end_pct": "End when the request falls below"
@@ -81,9 +81,9 @@
         "data_description": {
           "way": "**By temperature:** the boiler starts less often and heats longer, but the room gets a little colder first.\n\n**By per cent:** the room is steadier, but the boiler starts more often.\n\n{way_note}",
           "may_call": "Off: the zone only helps others and never starts the boiler by itself. **When only this zone is cold, it gets no heat, not even in frost.**",
-          "limit_by": "At this limit the zone gives 100 %.\n\n{auto}\n\n{relay_note}",
-          "own_k": "A higher limit: it calls later and adds less to the others.",
-          "own_pct": "A higher limit: it calls later and adds less to the others.",
+          "limit_by": "At this limit the zone has 100 points.\n\n{auto}\n\n{relay_note}",
+          "own_k": "A higher limit: the zone calls later and has fewer points.",
+          "own_pct": "A higher limit: the zone calls later and has fewer points.",
           "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day.\n\n**Never:** the zone waits until others start the boiler again."
         }
       }
@@ -488,7 +488,7 @@
       },
       "home": {
         "title": "Home",
-        "description": "The boiler starts when the zones that want heat and have their valve open make 100 % together. After that each of them heats until its own end.\n\n![A middle zone, {half} too cold, gives 50 %; a small one that asks for {ask} gives 50 %: the boiler starts. Two small ones, {half} too cold, give 25 % each: it does not.]({pictures}/several-zones.svg)\n\nAt its own limit a zone gives 100 %, at half of it 50 %. Here are the limits for the whole home; you choose the way each zone calls under “Zones”.\n\nIn Versatile Thermostat give the **Activation delay** (the time your valves need to open), the **Device power** of each zone, and a cycle of 30 minutes for thermostats on a relay.\n\n{power_note}",
+        "description": "Every zone that wants heat and has its valve open gets points: the more heat it lacks and the greater its power, the more points. The boiler starts when the zones have **100 points** together. One zone that is clearly too cold is enough, or several that are each a little short.\n\nAn example, with every zone {half} too cold:\n\n![The living room, 2000 W, has 100 points by itself: the boiler starts. The bedroom and the kitchen, 1000 W each, have 50 each, 100 together: the boiler starts. The bedroom, 1000 W, and the bathroom, 500 W, have 50 and 25, 75 together: the boiler waits.]({pictures}/points-en.svg)\n\nHere are the limits for the whole home; you choose the way each zone calls under “Zones”.\n\nIn Versatile Thermostat give the **Activation delay** (the time your valves need to open), the **Device power** of each zone, and a cycle of 30 minutes for thermostats on a relay.\n\n{power_note}",
         "sections": {
           "temperature": {
             "name": "Zones that call by temperature",
@@ -504,7 +504,7 @@
           },
           "percent": {
             "name": "Zones that call by per cent",
-            "description": "What counts is how much heat a zone asks for: 100 % is full power.",
+            "description": "What counts is how much heat the regulator in Versatile Thermostat asks for: 100 % is full power.",
             "data": {
               "limit_pct": "Limit",
               "end_pct": "End when the request falls below"
@@ -553,9 +553,9 @@
         "data_description": {
           "way": "**By temperature:** the boiler starts less often and heats longer, but the room gets a little colder first.\n\n**By per cent:** the room is steadier, but the boiler starts more often.\n\n{way_note}",
           "may_call": "Off: the zone only helps others and never starts the boiler by itself. **When only this zone is cold, it gets no heat, not even in frost.**",
-          "limit_by": "At this limit the zone gives 100 %.\n\n{auto}\n\n{relay_note}",
-          "own_k": "A higher limit: it calls later and adds less to the others.",
-          "own_pct": "A higher limit: it calls later and adds less to the others.",
+          "limit_by": "At this limit the zone has 100 points.\n\n{auto}\n\n{relay_note}",
+          "own_k": "A higher limit: the zone calls later and has fewer points.",
+          "own_pct": "A higher limit: the zone calls later and has fewer points.",
           "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day.\n\n**Never:** the zone waits until others start the boiler again."
         }
       }
@@ -610,7 +610,7 @@
         "temperature": "Automatic: {own_k} too cold.",
         "in_force": "The value given acts from {own}: less does not count.",
         "home": "the whole home",
-        "weight": "In power it counts as {weight} of a middle zone.",
+        "weight": "Its power: {weight} the middle one.",
         "no_power": "It has no power in Versatile Thermostat, so it counts as a middle zone."
       }
     },
