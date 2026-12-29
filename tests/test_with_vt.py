@@ -1637,7 +1637,7 @@ async def test_the_button_changes_nothing_else_in_vt(world: World) -> None:
     } == before
 
 
-# --- by per cent: VT's own power threshold, and only the valves that are open --------------------
+# --- by power: VT's own power threshold, and only the valves that are open --------------------
 
 FULL_W = {"device_power": 1000, "power_unit": "w"}
 """A thermostat's power, in the words VT stores."""
@@ -1646,7 +1646,7 @@ FULL_W = {"device_power": 1000, "power_unit": "w"}
 async def percent_house(
     world: World, threshold: float, *, central: dict[str, Any] | None = None
 ) -> None:
-    """VT with one counted relay thermostat of 1000 W that calls by per cent; VT's threshold of
+    """VT with one counted relay thermostat of 1000 W that calls by power; VT's threshold of
     active devices is off, its power threshold as given, in the unit its number has."""
     world.way = Way.PERCENT
     await world.vt()
@@ -1660,7 +1660,7 @@ async def percent_house(
     [({}, "W", 1001, 1000), ({"power_unit": "kw"}, "kW", 1.1, 1.0)],
     ids=["watts", "kilowatts"],
 )
-async def test_a_zone_by_per_cent_starts_the_boiler_at_vts_own_power_threshold(
+async def test_a_zone_by_power_starts_the_boiler_at_vts_own_power_threshold(
     world: World, central: dict[str, Any], unit: str, above: float, reached: float
 ) -> None:
     """VT's number is changed while everything runs: it counts at once, nothing is reloaded."""
@@ -1674,6 +1674,9 @@ async def test_a_zone_by_per_cent_starts_the_boiler_at_vts_own_power_threshold(
     assert world.state("input_boolean.test_zone_a_switch") == "on"
     assert world.zone(ZONE_A).power_w == 1000.0
     assert 0.9 < share.part < 1.0
+    assert share.asked_w == world.snap.decision.asked_w
+    assert 900.0 < world.snap.decision.asked_w < 1000.0
+    assert world.snap.decision.shortage_fill is None  # no zone by temperature
     assert world.snap.decision.reason is HouseReason.BELOW_LIMIT
     assert runtime.command is False
     assert world.state(BOILER) == "off"
@@ -1805,7 +1808,7 @@ async def test_the_homes_power_sensor_come_later_makes_no_higher_threshold_of_vt
     assert world.state(BOILER) == "on"
 
 
-async def test_what_counts_by_per_cent_is_the_share_of_the_power_vt_asks_for(
+async def test_what_counts_by_power_is_the_share_of_the_power_vt_asks_for(
     world: World,
 ) -> None:
     """VT asks for 45.5 % of 1000 W: under a threshold of 500 W, over one of 400 W."""
@@ -1827,7 +1830,7 @@ async def test_what_counts_by_per_cent_is_the_share_of_the_power_vt_asks_for(
     assert world.state(BOILER) == "on"
 
 
-async def test_a_zone_by_per_cent_with_its_valve_shut_starts_nothing_until_it_opens(
+async def test_a_zone_by_power_with_its_valve_shut_starts_nothing_until_it_opens(
     world: World,
 ) -> None:
     """The head's valve reports 0 while VT asks for all of its power: many times over VT's
@@ -1857,7 +1860,7 @@ async def test_a_zone_by_per_cent_with_its_valve_shut_starts_nothing_until_it_op
     assert world.state(BOILER) == "on"
 
 
-async def test_with_vts_power_threshold_off_only_a_per_cent_given_starts_the_boiler(
+async def test_with_vts_power_threshold_off_only_watts_given_start_the_boiler(
     world: World,
 ) -> None:
     await percent_house(world, 0)
@@ -1867,7 +1870,7 @@ async def test_with_vts_power_threshold_off_only_a_per_cent_given_starts_the_boi
     assert world.snap.decision.zones[ZONE_A].role is Role.NO_POWER
     assert runtime.command is False
     assert world.state(BOILER) == "off"
-    given = ZoneSettings(way=Way.PERCENT, own=0.3)
+    given = ZoneSettings(way=Way.PERCENT, own=300.0)
     runtime.apply_settings(world.chosen(Settings(zones={ZONE_A: given})))
     await world.advance(60)
     assert world.snap.decision.zones[ZONE_A].role is Role.CALLS
@@ -1892,7 +1895,7 @@ async def test_a_zone_that_may_not_call_alone_does_not_however_cold(
     assert share.value == pytest.approx(target - 19.0)  # it asks; its setting holds it back
     assert (share.part, share.member) == (0.0, None)
     assert world.snap.decision.outcome is Outcome.IDLE
-    assert world.snap.decision.reason is HouseReason.BELOW_LIMIT
+    assert world.snap.decision.reason is HouseReason.NOT_ALONE
     assert runtime.command is False
     assert world.state(BOILER) == "off"
     assert runtime.failed is False
