@@ -36,6 +36,7 @@ from custom_components.vtherm_zone_boiler_demand.config_flow import (
     field_entry,
     flatten_answers,
     vt_checks,
+    zones_offer,
 )
 from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
 from custom_components.vtherm_zone_boiler_demand.core.params import (
@@ -190,6 +191,10 @@ def handler_of(hass: HomeAssistant, result: Any) -> Any:
 def state_of(menu: Any) -> str:
     state: str = menu["description_placeholders"]["state"]
     return state
+
+
+def repr_type(value: object) -> str:
+    return type(value).__name__
 
 
 def vt_power(hass: HomeAssistant, state: str, unit: str | None = "W") -> None:
@@ -470,6 +475,22 @@ async def test_the_threshold_said_is_the_one_vt_has_now(hass: HomeAssistant) -> 
     form = await pick(manager_of(hass), menu, "home")
     note = form["description_placeholders"]["threshold_note"]
     assert note == selector_text("threshold_note", "set", power="900 W")
+
+
+@pytest.mark.parametrize("runtime_data", [None, "not a runtime", object()], ids=repr_type)
+async def test_without_a_running_plugin_the_threshold_is_the_one_shown(
+    hass: HomeAssistant, runtime_data: Any
+) -> None:
+    """Nothing holds an earlier one: what VT shows is what a start would take."""
+    vt_house(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry.add_to_hass(hass)
+    if runtime_data is not None:
+        entry.runtime_data = runtime_data
+    vt_power(hass, "500", "W")
+    assert zones_offer(hass).threshold_w == 500.0
+    vt_power(hass, "500", "kW")
+    assert zones_offer(hass).threshold_w == 500_000.0
 
 
 async def test_by_temperature_nothing_is_refused(hass: HomeAssistant) -> None:
@@ -859,11 +880,16 @@ async def test_a_zone_without_a_power_calls_only_from_a_per_cent_given(
 async def test_with_vts_threshold_unreadable_no_request_is_made_up(
     hass: HomeAssistant, state: str, unit: str | None
 ) -> None:
+    """Negative: nor is it said to be off, which would send the user to set what is set."""
     vt_house(hass, data={"za": relay(1000)})
     vt_power(hass, state, unit)
     menu = await set_zone(hass, await open_menu(hass), "za", way="percent")
     form = await open_zone(hass, menu, "za")
     line = form["description_placeholders"]["alone"]
+    assert line == selector_text("alone", "unknown") != selector_text("alone", "off")
+    assert form["description_placeholders"]["threshold_note"] == selector_text(
+        "threshold_note", "unknown"
+    )
     assert "%" not in line
     assert "400" not in line
     assert not re.search(r"[{}]", line)
@@ -1161,7 +1187,7 @@ def register_own(hass: HomeAssistant, unique_id: str, *, disabled: bool = False)
 COUNTED_OF_THREE = ("zones_counted", {"counted": "2", "total": "3"})
 VT_FOUND = ("vt_found", {})
 BOILER_FOUND = ("boiler_found", {})
-SET_1_0 = ("thresholds_set", {"count": "1", "power": "0"})
+SET_1_0 = ("thresholds_set", {"count": "1", "power": "0 W"})
 UNKNOWN = ("thresholds_unknown", {})
 CHECK_CASES: list[tuple[str, dict[str, Any], list[tuple[str, dict[str, str]]]]] = [
     ("vt-missing", {"loaded": False}, [("vt_missing", {})]),
@@ -1203,12 +1229,12 @@ CHECK_CASES: list[tuple[str, dict[str, Any], list[tuple[str, dict[str, str]]]]] 
         [VT_FOUND, BOILER_FOUND, ("thresholds_zero", {}), COUNTED_OF_THREE],
     ),
     (
-        "power-fraction",  # GT: 0.5 kW is a real power threshold, not off
+        "power-fraction",  # GT: only 0 is off
         {"count": "0", "power": "0.5"},
         [
             VT_FOUND,
             BOILER_FOUND,
-            ("thresholds_set", {"count": "0", "power": "0.5"}),
+            ("thresholds_set", {"count": "0", "power": "0.5 W"}),
             COUNTED_OF_THREE,
         ],
     ),
@@ -1218,7 +1244,7 @@ CHECK_CASES: list[tuple[str, dict[str, Any], list[tuple[str, dict[str, str]]]]] 
         [
             VT_FOUND,
             BOILER_FOUND,
-            ("thresholds_set", {"count": "0.5", "power": "0.9"}),
+            ("thresholds_set", {"count": "0.5", "power": "0.9 W"}),
             COUNTED_OF_THREE,
         ],
     ),
@@ -1233,7 +1259,7 @@ CHECK_CASES: list[tuple[str, dict[str, Any], list[tuple[str, dict[str, str]]]]] 
         [
             VT_FOUND,
             BOILER_FOUND,
-            ("thresholds_set", {"count": "0", "power": "1"}),
+            ("thresholds_set", {"count": "0", "power": "1 W"}),
             COUNTED_OF_THREE,
         ],
     ),
@@ -1243,7 +1269,7 @@ CHECK_CASES: list[tuple[str, dict[str, Any], list[tuple[str, dict[str, str]]]]] 
         [
             VT_FOUND,
             BOILER_FOUND,
-            ("thresholds_set", {"count": "1", "power": "0.5"}),
+            ("thresholds_set", {"count": "1", "power": "0.5 W"}),
             COUNTED_OF_THREE,
         ],
     ),
@@ -1254,7 +1280,27 @@ CHECK_CASES: list[tuple[str, dict[str, Any], list[tuple[str, dict[str, str]]]]] 
         [
             VT_FOUND,
             BOILER_FOUND,
-            ("thresholds_set", {"count": "2", "power": "1500"}),
+            ("thresholds_set", {"count": "2", "power": "1500 W"}),
+            COUNTED_OF_THREE,
+        ],
+    ),
+    (
+        "power-in-kilowatts",  # as VT shows it: the user compares it with VT's own number
+        {"count": "0", "power": "1.5", "power_unit": "kW"},
+        [
+            VT_FOUND,
+            BOILER_FOUND,
+            ("thresholds_set", {"count": "0", "power": "1.5 kW"}),
+            COUNTED_OF_THREE,
+        ],
+    ),
+    (
+        "power-without-a-unit",
+        {"count": "0", "power": "1500", "power_unit": ABSENT},
+        [
+            VT_FOUND,
+            BOILER_FOUND,
+            ("thresholds_set", {"count": "0", "power": "1500"}),
             COUNTED_OF_THREE,
         ],
     ),
@@ -1681,6 +1727,23 @@ def test_the_thresholds_line(
     assert line(checks, 2) == expected
 
 
+@pytest.mark.parametrize(
+    ("power", "watts", "unit", "shown"),
+    [
+        (1.5, 1500.0, "kW", "1.5 kW"),
+        (1500.0, 1500.0, "W", "1500 W"),
+        (10000.0, 10000.0, "W", "10000 W"),
+        (0.0, 0.0, "kW", "0 kW"),
+        (1500.0, None, None, "1500"),
+    ],
+)
+def test_the_thresholds_line_has_vts_own_unit(
+    power: float, watts: float | None, unit: str | None, shown: str
+) -> None:
+    given = central(power_threshold=power, power_threshold_w=watts, power_threshold_unit=unit)
+    assert line(vt_checks(given, ()), 2) == ("thresholds_set", {"count": "1", "power": shown})
+
+
 def test_the_zones_lines() -> None:
     three = (zone("a", "A"), zone("b", "B"), zone("c", "C", counted=False))
     assert line(vt_checks(central(), three), -1) == (
@@ -1793,6 +1856,55 @@ async def test_an_own_limit_under_the_least_that_counts_says_what_is_in_force(
     form = await open_zone(hass, menu, "za")
     auto = form["description_placeholders"]["auto"]
     assert selector_text("auto_note", "in_force", own="0.05 °C") in auto
+
+
+@pytest.mark.parametrize(
+    ("end", "own", "acts"),
+    [
+        (5, 6, "7 %"),
+        (9, 10, "11 %"),
+        (28, 29, "30 %"),
+        (5, 7, None),  # two points above the end: it acts from where it says
+        (9, 11, None),
+        (5, 30, None),
+        (5, 100, None),
+    ],
+)
+@pytest.mark.parametrize("threshold", ["500", "0", "unavailable"])
+async def test_a_per_cent_too_close_above_the_end_says_from_where_it_acts(
+    hass: HomeAssistant, threshold: str, end: int, own: int, acts: str | None
+) -> None:
+    vt_house(hass, data={"za": relay(1000)})
+    vt_power(hass, threshold)
+    menu = await confirm(hass, await open_menu(hass), "home", {"end_pct": end})
+    menu = await set_zone(hass, menu, "za", way="percent", alone_by="value", own_pct=own)
+    form = await open_zone(hass, menu, "za")
+    alone = form["description_placeholders"]["alone"]
+    code, named = {
+        "500": ("from", {"power": "1000 W", "threshold": "500 W", "percent": "50 %"}),
+        "0": ("off", {}),
+        "unavailable": ("unknown", {}),
+    }[threshold]
+    line = selector_text("alone", code, **named)
+    in_force = "" if acts is None else " " + selector_text("auto_note", "in_force", own=acts)
+    assert alone == line + in_force
+
+
+async def test_where_a_per_cent_acts_is_said_only_of_one_that_stands(hass: HomeAssistant) -> None:
+    """Negative: by temperature, and for a zone that may not call alone, there is none."""
+    vt_house(hass, data={"za": relay(1000)})
+    vt_power(hass, "500")
+    line = selector_text("alone", "from", power="1000 W", threshold="500 W", percent="50 %")
+    menu = await open_menu(hass)
+    for answers in (
+        {"way": "temperature", "limit_by": "value", "own_k": 0.02},
+        {"way": "percent", "may_call": False},
+        {"way": "percent"},
+    ):
+        menu = await set_zone(hass, menu, "za", **answers)
+        form = await open_zone(hass, menu, "za")
+        assert form["description_placeholders"]["alone"] == line, answers
+        menu = await back_to_menu(hass, await send(manager_of(hass), form, answers))
 
 
 async def test_pictures_that_cannot_be_served_leave_the_page_without_them(

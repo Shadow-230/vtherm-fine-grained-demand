@@ -799,7 +799,9 @@ ISSUE_PLACEHOLDERS: dict[str, set[str]] = {
     "safety_delay_missing": {"zones", "minutes"},  # plan J.1
     "way_missing": {"zones"},
     "power_missing": {"zones"},
+    "power_needed": {"zones"},
     "power_threshold_missing": {"zones"},
+    "power_threshold_high": {"zones", "power", "threshold"},
     "no_valve_time": NO_PLACEHOLDER,
     "opening_unknown": NO_PLACEHOLDER,
     "all_silent": NO_PLACEHOLDER,
@@ -822,7 +824,7 @@ def issue_keys() -> set[str]:
 
 def test_the_table_here_is_the_issue_keys_of_the_code() -> None:
     assert set(ISSUE_PLACEHOLDERS) == issue_keys()
-    assert len(ISSUE_PLACEHOLDERS) == 24
+    assert len(ISSUE_PLACEHOLDERS) == 26
     assert not GONE_REPAIRS & issue_keys()
 
 
@@ -1601,6 +1603,28 @@ def test_the_repair_of_a_missing_threshold_names_the_zones_and_the_three_ways_ou
     assert "Versatile Thermostat" in text
     for way_out in ways_out:
         assert way_out in text.lower(), way_out
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+@pytest.mark.parametrize(
+    "key", ["power_missing", "power_needed", "power_threshold_missing", "power_threshold_high"]
+)
+def test_the_repairs_of_the_watts_have_their_placeholders_in_every_language(
+    language: str, key: str
+) -> None:
+    node = tree_of(language)["issues"][key]
+    assert set(node) == {"title", "description"}
+    assert placeholders(node["title"]) == set()  # the assistants are told the title alone
+    assert placeholders(node["description"]) == ISSUE_PLACEHOLDERS[key]
+    for name in ISSUE_PLACEHOLDERS[key] - {"zones"}:
+        assert "{" + name + "} W" in node["description"], name  # whole watts, and said so
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_repairs_of_the_watts_are_told_apart_by_their_titles(language: str) -> None:
+    issues = tree_of(language)["issues"]
+    titles = [node.get("title", "") for node in issues.values()]
+    assert len(set(titles)) == len(titles)
 
 
 @pytest.mark.parametrize(

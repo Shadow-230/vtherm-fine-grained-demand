@@ -470,6 +470,8 @@ async def test_a_way_by_per_cent_and_its_per_cent_are_saved_together(
         (500, "1000", "never", {"power": "500 W", "threshold": "1000 W"}),
         (1000, "0", "off", {}),
         (1, "1000", "no_power", {}),
+        (1000, "unavailable", "unknown", {}),
+        (1000, "nan", "unknown", {}),
     ],
 )
 async def test_the_panel_says_from_which_request_a_zone_calls_alone(
@@ -499,6 +501,69 @@ async def test_the_panels_home_page_says_vts_power_threshold(
     [section] = [s for s in page_of(view, "home")["sections"] if s["id"] == "percent"]
     assert selector_text("threshold_note", code, **named) in section["description"]
     assert [item["key"] for item in section["fields"]] == ["end_pct"]
+
+
+def threshold_lines(view: Mapping[str, Any]) -> tuple[str, str]:
+    """Where the panel speaks of VT's power threshold: the home's section, and the zone's field."""
+    [section] = [s for s in page_of(view, "home")["sections"] if s["id"] == "percent"]
+    return section["description"], fields_of(view, "zones")["z1.alone_by"]["description"]
+
+
+async def test_the_panel_says_the_threshold_the_plugin_goes_by_while_its_unit_alone_changed(
+    house: House, tab: Tab
+) -> None:
+    """1.5 kW is shown by VT as 1.5 W while the home's power sensor is missing."""
+    house.vt_power("1.5", "kW")
+    await running(house, {"zones": {"z1": {"way": "percent"}}}, data=relay(2000))
+    kept = {"power": "2000 W", "threshold": "1500 W", "percent": "75 %"}
+    for state, unit in (("1.5", "kW"), ("1.5", "W")):
+        house.vt_power(state, unit)
+        await house.advance(60)
+        home, zone = threshold_lines(await tab.read())
+        assert selector_text("threshold_note", "set", power="1500 W") in home, unit
+        assert selector_text("alone", "from", **kept) in zone, unit
+    house.vt_power("1000", "W")  # another number is said at once, before the next evaluation
+    home, zone = threshold_lines(await tab.read())
+    assert selector_text("threshold_note", "set", power="1000 W") in home
+    assert (
+        selector_text("alone", "from", **{**kept, "threshold": "1000 W", "percent": "50 %"}) in zone
+    )
+
+
+@pytest.mark.parametrize(
+    ("state", "unit"), [("unavailable", "kW"), ("nan", "kW"), ("1.5", "MW")], ids=repr
+)
+async def test_the_panel_says_a_threshold_not_readable_now_is_that_and_never_off(
+    house: House, tab: Tab, state: str, unit: str
+) -> None:
+    """The running plugin goes on by the last one; the panel says what VT shows now."""
+    house.vt_power("1.5", "kW")
+    runtime = await running(house, {"zones": {"z1": {"way": "percent"}}}, data=relay(2000))
+    house.vt_power(state, unit)
+    await house.advance(60)
+    assert runtime.snapshot is not None
+    assert runtime.snapshot.threshold_w == 1500.0
+    home, zone = threshold_lines(await tab.read())
+    for kind, text in (("threshold_note", home), ("alone", zone)):
+        assert selector_text(kind, "unknown") in text
+        assert selector_text(kind, "off") not in text
+        assert "1500" not in text
+
+
+@pytest.mark.parametrize(
+    ("end", "own", "acts"), [(0.05, 0.06, "7 %"), (0.09, 0.1, "11 %"), (0.05, 0.3, None)]
+)
+async def test_the_panel_says_from_where_a_per_cent_too_close_above_the_end_acts(
+    house: House, tab: Tab, end: float, own: float, acts: str | None
+) -> None:
+    house.vt_power("500")
+    options = {"house": {"end_pct": end}, "zones": {"z1": {"way": "percent", "own_pct": own}}}
+    await running(house, options, data=relay(1000))
+    _home, zone = threshold_lines(await tab.read())
+    if acts is None:
+        assert selector_text("auto_note", "in_force").split("{")[0] not in zone
+    else:
+        assert selector_text("auto_note", "in_force", own=acts) in zone
 
 
 @pytest.mark.parametrize("pump", [False, True], ids=["minutes", "pump"])

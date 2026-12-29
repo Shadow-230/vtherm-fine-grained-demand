@@ -1688,6 +1688,82 @@ async def test_a_zone_by_per_cent_starts_the_boiler_at_vts_own_power_threshold(
     assert runtime.failed is False
 
 
+HOME_POWER = "sensor.test_home_power"
+AUTO_UNIT = {"power_sensor_entity_id": HOME_POWER, "power_unit": "auto"}
+"""VT's central configuration with the home's power sensor, VT's unit left to follow it."""
+
+
+def home_power(world: World) -> None:
+    """The home's power sensor reports, in kW."""
+    world.hass.states.async_set(HOME_POWER, "2.4", {"unit_of_measurement": "kW"})
+
+
+def shown_threshold(world: World) -> tuple[float, str]:
+    """VT's own number for its power threshold, as the user sees it."""
+    number = power_threshold_entity(world)
+    return float(world.state(number)), world.attrs(number)["unit_of_measurement"]
+
+
+async def test_the_homes_power_sensor_gone_makes_no_lower_threshold_of_vts_number(
+    world: World,
+) -> None:
+    """VT's number follows the unit of the sensor and is not converted: 1.5 kW becomes 1.5 W while
+    the sensor is missing. The zone asks for some 260 W: many times 1.5 W, far under 1500 W."""
+    home_power(world)
+    await percent_house(world, 1.5, central=AUTO_UNIT)
+    assert shown_threshold(world) == (1.5, "kW")
+    runtime = await world.plugin()
+    await world.heat(ZONE_A, 19.2)
+    await world.advance(60)
+    assert world.snap.threshold_w == 1500.0
+    world.hass.states.async_remove(HOME_POWER)
+    asked: list[float] = []
+    for _ in range(20):
+        await world.advance(30)
+        asked.append(world.snap.decision.zones[ZONE_A].part)
+        assert runtime.command is False
+        assert world.state(BOILER) == "off"
+    assert shown_threshold(world) == (1.5, "W")  # the fact the rule rests on
+    assert read_central(world.hass).power_threshold_w == 1.5
+    assert world.snap.threshold_w == 1500.0
+    assert 0.1 < max(asked) < 0.3  # it did ask, with its valve open
+    home_power(world)
+    await world.advance(60)
+    assert shown_threshold(world) == (1.5, "kW")
+    assert (world.snap.threshold_w, runtime.command) == (1500.0, False)
+    world.hass.states.async_remove(HOME_POWER)
+    await world.advance(60)
+    number = power_threshold_entity(world)
+    await world.call("number", "set_value", entity_id=number, value=200)  # the user's, in W
+    burned = set()
+    for _ in range(12):  # a whole cycle of its relay: the boiler rests while that is off
+        await world.advance(30)
+        burned.add((runtime.command, world.state(BOILER)))
+    assert world.snap.threshold_w == 200.0
+    assert (True, "on") in burned
+    assert runtime.failed is False
+
+
+async def test_the_homes_power_sensor_come_later_makes_no_higher_threshold_of_vts_number(
+    world: World,
+) -> None:
+    """The other way round: 900 W, set while the sensor was not there, becomes 900 kW."""
+    await percent_house(world, 900, central=AUTO_UNIT)
+    assert shown_threshold(world) == (900.0, "W")
+    runtime = await world.plugin()
+    await world.advance(60)
+    home_power(world)
+    await world.advance(60)
+    assert shown_threshold(world) == (900.0, "kW")
+    assert world.snap.threshold_w == 900.0
+    assert runtime.command is False
+    await world.heat(ZONE_A, 30.0)  # all of its 1000 W
+    await world.advance(120)
+    assert world.snap.decision.zones[ZONE_A].part == pytest.approx(1000.0 / 900.0)
+    assert runtime.command is True
+    assert world.state(BOILER) == "on"
+
+
 async def test_what_counts_by_per_cent_is_the_share_of_the_power_vt_asks_for(
     world: World,
 ) -> None:
