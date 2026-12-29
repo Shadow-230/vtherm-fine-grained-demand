@@ -3122,7 +3122,9 @@ async def test_power_missing_needs_two_zones_and_does_not_wait_for_vt(
         (ZoneSettings(way=Way.PERCENT), None, True),
         (ZoneSettings(way=Way.PERCENT), 19.9, True),
         (ZoneSettings(way=Way.PERCENT), 1000.0, False),
-        (ZoneSettings(way=Way.PERCENT, own=0.3), None, False),
+        (ZoneSettings(way=Way.PERCENT, own=300.0), None, True),
+        (ZoneSettings(way=Way.PERCENT, own=300.0), 1000.0, False),
+        (ZoneSettings(way=Way.PERCENT, may_call=False), None, True),
         (ZoneSettings(way=Way.TEMPERATURE), None, False),
         (ZoneSettings(way=Way.TEMPERATURE, own=0.3), None, False),
         (ZoneSettings(), None, False),
@@ -3132,16 +3134,18 @@ async def test_power_missing_needs_two_zones_and_does_not_wait_for_vt(
         "percent-too-small",
         "percent-with-power",
         "percent-from-x",
+        "percent-from-x-with-power",
+        "percent-helps",
         "temperature",
         "temperature-own-limit",
         "no-way",
     ],
 )
-async def test_one_zone_alone_needs_a_power_only_by_per_cent_without_one_given(
+async def test_one_zone_alone_needs_a_power_only_by_power(
     base: tuple[Snapshot, Settings], chosen: ZoneSettings, power: float | None, missing: bool
 ) -> None:
-    """Among one zone there is no middle, so by temperature its power says nothing; by per cent
-    its watts are what is held against VT's threshold."""
+    """Among one zone there is no middle, so by temperature its power says nothing; by power it
+    asks for no watts without one, whatever is written in for it."""
     snapshot, settings = base
     one = replace(snapshot, zones=snapshot.zones[:1], decision=replace(snapshot.decision, zones={}))
     found = conds(with_zone(one, "z1", settings=chosen, power_w=power), settings)
@@ -3161,20 +3165,15 @@ async def test_one_zone_alone_needs_a_power_only_by_per_cent_without_one_given(
         (ZoneSettings(way=Way.PERCENT), ZoneSettings(way=Way.TEMPERATURE), "Zone z1", "Zone z2"),
         (ZoneSettings(way=Way.PERCENT), ZoneSettings(way=Way.PERCENT), "Zone z1, Zone z2", ""),
         (
-            ZoneSettings(way=Way.PERCENT, own=0.3),
+            ZoneSettings(way=Way.PERCENT, own=300.0),
             ZoneSettings(way=Way.PERCENT),
-            "Zone z2",
-            "Zone z1",
+            "Zone z1, Zone z2",
+            "",
         ),
-        (
-            ZoneSettings(way=Way.PERCENT, own=0.3, may_call=False),
-            ZoneSettings(),
-            "Zone z1",
-            "Zone z2",
-        ),
-        (ZoneSettings(way=Way.TEMPERATURE, own=0.3), ZoneSettings(), "", "Zone z1, Zone z2"),
+        (ZoneSettings(way=Way.PERCENT, may_call=False), ZoneSettings(), "Zone z1", ""),
+        (ZoneSettings(way=Way.TEMPERATURE, own=0.3), ZoneSettings(), "", "Zone z1"),
     ],
-    ids=["one-of-each", "both-by-threshold", "x-is-left-out", "may-not-call", "none"],
+    ids=["one-of-each", "both-together", "one-from-x", "helps", "no-way-is-neither"],
 )
 async def test_the_two_repairs_of_the_power_share_the_zones_between_them(
     base: tuple[Snapshot, Settings],
@@ -3184,8 +3183,8 @@ async def test_the_two_repairs_of_the_power_share_the_zones_between_them(
     others: str,
     power: float | None,
 ) -> None:
-    """Each zone without a power is told once: where only VT's threshold gives it points, that it
-    starts no boiler; else that it counts for more or less than it should."""
+    """Each zone without a power is told once: by power, that it starts no boiler; by
+    temperature, that it counts for more or less than it should."""
     snapshot, settings = base
     shown = with_zone(snapshot, "z1", settings=z1, power_w=power)
     found = conds(with_zone(shown, "z2", settings=z2, power_w=power), settings)
@@ -3269,9 +3268,9 @@ async def test_power_threshold_missing_by_what_is_known_of_vts_threshold(
     [
         (ZoneSettings(way=Way.PERCENT), ZoneSettings(way=Way.TEMPERATURE), "Zone z1"),
         (ZoneSettings(way=Way.PERCENT), ZoneSettings(way=Way.PERCENT), "Zone z1, Zone z2"),
-        (ZoneSettings(way=Way.PERCENT, own=0.3), ZoneSettings(way=Way.PERCENT), "Zone z2"),
+        (ZoneSettings(way=Way.PERCENT, own=300.0), ZoneSettings(way=Way.PERCENT), "Zone z2"),
         (ZoneSettings(way=Way.PERCENT, may_call=False), ZoneSettings(), "Zone z1"),
-        (ZoneSettings(way=Way.PERCENT, own=0.3), ZoneSettings(way=Way.TEMPERATURE), ""),
+        (ZoneSettings(way=Way.PERCENT, own=300.0), ZoneSettings(way=Way.TEMPERATURE), ""),
         (ZoneSettings(way=Way.TEMPERATURE), ZoneSettings(way=Way.TEMPERATURE, own=0.3), ""),
         (ZoneSettings(), ZoneSettings(), ""),
     ],
@@ -3343,24 +3342,23 @@ async def test_power_threshold_high_by_the_watts_of_all_the_zones(
     ("changes", "value", "listed", "power"),
     [
         ({"settings": BY_THRESHOLD}, True, "Zone z1, Zone z2", "2000"),
-        ({"settings": BY_THRESHOLD, "power_w": 1499.6}, True, "Zone z1, Zone z2", "2500"),
+        ({"settings": BY_THRESHOLD, "power_w": 1499.0}, True, "Zone z1, Zone z2", "2499"),
         ({"settings": BY_THRESHOLD, "power_w": 1500.0}, True, "Zone z1, Zone z2", "2500"),
         ({"settings": BY_THRESHOLD, "power_w": 2000.0}, False, None, None),
         ({"settings": replace(BY_THRESHOLD, may_call=False)}, True, "Zone z1, Zone z2", "2000"),
-        # a per cent stored for a zone that may not call alone has no say
+        # zones by temperature have no say: the zones by power are judged alone
+        ({"settings": ZoneSettings(way=Way.TEMPERATURE)}, True, "Zone z1", "1000"),
         (
-            {"settings": replace(BY_THRESHOLD, may_call=False, own=0.3)},
+            {"settings": ZoneSettings(way=Way.TEMPERATURE), "has_percent": False},
             True,
-            "Zone z1, Zone z2",
-            "2000",
+            "Zone z1",
+            "1000",
         ),
-        ({"settings": ZoneSettings(way=Way.TEMPERATURE)}, False, None, None),
-        ({"settings": ZoneSettings(way=Way.TEMPERATURE), "has_percent": False}, False, None, None),
-        ({"settings": replace(BY_THRESHOLD, own=0.3)}, False, None, None),
+        ({"settings": replace(BY_THRESHOLD, own=300.0)}, False, None, None),
         ({"settings": BY_THRESHOLD, "power_w": None}, False, None, None),
         ({"settings": BY_THRESHOLD, "power_w": 19.9}, False, None, None),
         ({"settings": BY_THRESHOLD, "power_w": math.nan}, False, None, None),
-        # these two never call: neither their way nor their watts are in the sum
+        # these never call: neither their way nor their watts are in the sum
         ({"settings": ZoneSettings(), "power_w": 9000.0}, True, "Zone z1", "1000"),
         ({"settings": ZoneSettings(), "power_w": None}, True, "Zone z1", "1000"),
         (
@@ -3370,12 +3368,12 @@ async def test_power_threshold_high_by_the_watts_of_all_the_zones(
             "1000",
         ),
         (
-            {"settings": replace(BY_THRESHOLD, own=0.3), "has_percent": False},
+            {"settings": replace(BY_THRESHOLD, own=300.0), "has_percent": False},
             True,
             "Zone z1",
             "1000",
         ),
-        # not known whether it has a per cent: it may call
+        # not known whether it says how much it asks for: it may call
         (
             {"settings": BY_THRESHOLD, "power_w": 9000.0, "has_percent": None},
             False,
@@ -3385,11 +3383,10 @@ async def test_power_threshold_high_by_the_watts_of_all_the_zones(
     ],
     ids=[
         "both",
-        "rounded",
+        "one-short",
         "more-but-not-enough",
         "enough",
-        "may-not-call-alone",
-        "may-not-call-alone-x-stored",
+        "helps",
         "temperature",
         "temperature-no-percentage",
         "x",
@@ -3423,24 +3420,17 @@ HELPER = ZoneSettings(way=Way.TEMPERATURE, may_call=False)
 
 
 @pytest.mark.parametrize(
-    ("threshold", "helpers", "value"),
-    [
-        (2001.0, ["z2"], True),  # it adds as much again at most
-        (9000.0, ["z2"], True),
-        (2000.0, ["z2"], False),
-        (1500.0, ["z2"], False),
-        (9000.0, ["z2", "z3"], False),  # only the largest is held to the others
-    ],
+    "other", [HELPER, ZoneSettings(way=Way.TEMPERATURE)], ids=["helps", "calls"]
 )
-async def test_power_threshold_high_counts_with_a_helper_by_temperature(
-    base: tuple[Snapshot, Settings], threshold: float, helpers: list[str], value: bool
+@pytest.mark.parametrize(
+    ("threshold", "value"), [(1001.0, True), (9000.0, True), (1000.0, False), (999.0, False)]
+)
+async def test_power_threshold_high_in_a_home_with_zones_by_temperature_too(
+    base: tuple[Snapshot, Settings], threshold: float, value: bool, other: ZoneSettings
 ) -> None:
-    """z1 stands on the threshold with its 1000 W; the others may not call alone."""
+    """z1 calls by power with its 1000 W; z2 by temperature adds nothing to that sum."""
     snapshot, settings = base
-    shown = with_zone(with_way(snapshot, "z1", Way.PERCENT), "z2", settings=HELPER)
-    if "z3" in helpers:
-        third = replace(next(v for v in shown.zones if v.unique_id == "z2"), unique_id="z3")
-        shown = replace(shown, zones=(*shown.zones, third))
+    shown = with_zone(with_way(snapshot, "z1", Way.PERCENT), "z2", settings=other)
     cond = high(with_threshold(shown, threshold, threshold), settings)
     assert cond.value is value
     if value:
@@ -3542,7 +3532,7 @@ async def test_a_power_threshold_read_once_stands_while_it_cannot_be_read(
     assert site.snap.decision.outcome is Outcome.HEAT
 
 
-@pytest.mark.parametrize("change", ["threshold", "kilowatts", "own per cent", "way", "not counted"])
+@pytest.mark.parametrize("change", ["threshold", "kilowatts", "own watts", "way", "not counted"])
 async def test_the_repair_of_the_power_threshold_goes_whichever_way_it_is_set_right(
     site: IssueSite, change: str
 ) -> None:
@@ -3552,8 +3542,8 @@ async def test_the_repair_of_the_power_threshold_goes_whichever_way_it_is_set_ri
         site.set_power_threshold("400")
     elif change == "kilowatts":
         site.set_power_threshold("0.4", "kW")
-    elif change == "own per cent":
-        own = {"way": "percent", "own_pct": 0.3}
+    elif change == "own watts":
+        own = {"way": "percent", "start_by": "alone_from", "own_w": 300.0}
         await store_zones(site, z1=own, z2=own)
     elif change == "way":
         await store_zones(site, z1={"way": "temperature"}, z2={"way": "temperature"})
@@ -3571,7 +3561,8 @@ async def test_the_repair_of_the_power_threshold_renews_its_zones(site: IssueSit
     assert site.issue("power_threshold_missing").translation_placeholders == {
         "zones": "Alpha, Beta"
     }
-    await store_zones(site, z1={"way": "percent", "own_pct": 0.3}, z2={"way": "percent"})
+    own = {"way": "percent", "start_by": "alone_from", "own_w": 300.0}
+    await store_zones(site, z1=own, z2={"way": "percent"})
     await site.advance(120, step=60)
     assert site.issue("power_threshold_missing").translation_placeholders == {"zones": "Beta"}
     site.set_counted("z3", True)
@@ -3617,7 +3608,7 @@ async def test_a_power_threshold_out_of_reach_is_told_after_the_hold(
     assert site.snap.decision.outcome is not Outcome.HEAT  # Alpha asks for all of its power
 
 
-@pytest.mark.parametrize("change", ["threshold", "power", "own per cent", "way"])
+@pytest.mark.parametrize("change", ["threshold", "power", "own watts", "way"])
 async def test_the_repair_of_a_threshold_out_of_reach_goes_whichever_way_it_is_set_right(
     site: IssueSite, change: str
 ) -> None:
@@ -3629,8 +3620,12 @@ async def test_the_repair_of_a_threshold_out_of_reach_goes_whichever_way_it_is_s
     elif change == "power":
         site.set_data("z1", device_power=2600)
     else:
-        given = {"way": "percent", "own_pct": 0.3} if change == "own per cent" else None
-        await store_zones(site, z1=given or {"way": "temperature"}, z2={"way": "percent"})
+        by_temperature = {"way": "temperature"}
+        own = {"way": "percent", "start_by": "alone_from", "own_w": 300.0}
+        if change == "own watts":
+            await store_zones(site, z1=own, z2={"way": "percent"})
+        else:
+            await store_zones(site, z1=by_temperature, z2=by_temperature)
     await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
     assert "power_threshold_high" not in site.issues()
     assert site.snap.decision.outcome is Outcome.HEAT
