@@ -113,14 +113,15 @@ kotle**, więc najpierw sprawdź progi VT: to one są rezerwą.
 
 **Aktualizacja z drugiej bety.** Ustawienia zaczynają od wartości domyślnych, poza minutami,
 przez które woda jeszcze grzeje, i encją pompy kotła. **Zaraz po aktualizacji żadna strefa nie ma
-mechanizmu, więc kocioł nie jest wzywany, a progi VT nie przejmują decyzji. Od razu otwórz „Strefy”
-i wybierz mechanizm dla każdej strefy.** Strefa według mocy potrzebuje też progu mocy w VT
+mechanizmu, więc kocioł nie jest wzywany, a progi VT nie przejmują decyzji. Od razu otwórz opcje
+wtyczki, w „Strefach” wybierz mechanizm dla każdej strefy i zakończ przez „Zapisz i zakończ”:** bez
+tego nic się nie zapisze. Strefa według mocy potrzebuje też progu mocy w VT
 ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)). Każda strefa znów może wołać sama; tam, gdzie przełącznik
 był wyłączony, ustaw to od nowa. Przełączników już nie ma: te z drugiej bety zostają jako
 „niedostępne”. Usuń je ręcznie i wyjmij ze swoich automatyzacji.
 
-**Tam, gdzie strefy mają już wybrany mechanizm,** aktualizacja go zachowuje. Strefy według mocy nadal
-potrzebują progu mocy w VT albo ustawienia „Sama od”: gdy nie mają żadnego z nich, mówi o tym naprawa.
+**Kolejne aktualizacje** zachowują mechanizm każdej strefy. Strefy według mocy potrzebują „Mocy
+urządzenia” oraz progu mocy w VT albo ustawienia „Sama od”; o braku mówi naprawa.
 
 <a id="from-the-first-beta"></a>
 

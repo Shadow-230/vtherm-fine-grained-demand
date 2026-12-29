@@ -8,8 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- **After the update from the second beta choose the way of calling of every zone under "Zones".** Until
-  you do, the boiler is not called, VT's thresholds do not take over, and the house may get cold.
+- **After the update from the second beta open the plugin's options, choose the way of calling of every
+  zone under "Zones", and end with "Save and finish".** Until you do, the boiler is not called, VT's
+  thresholds do not take over, and the house may get cold.
 - **When the boiler starts:** each zone calls in one of two ways, and the boiler starts when the open
   zones of one way are enough. The two are never added. Before: votes, waiting times and a request of
   95 %. The guide, section
@@ -25,21 +26,25 @@ All notable changes to this project are documented here. The format follows
 - **For zones by power set the power threshold in VT's central boiler:** its entity "Power activation
   threshold" (VT starts with 0, off). Check one you already have: before, it was only VT's fall-back, now
   it also decides while the plugin works. There is no default: take the watts the smallest zone that is
-  to start the boiler by itself should ask for (for example 350 W). Without a threshold these zones start
-  the boiler only with watts of their own, and a repair says so. A change of it is noticed within 30
-  seconds. While the plugin does not work, VT decides by it and counts shut valves too: see the guide,
-  section [6](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#6-safety-who-decides-when).
-- **When it stops:** once the boiler runs, it heats until the zones in the call have had enough:
-  0.1 °C above the setpoint, a regulator that asks for almost nothing, or a valve it has shut. Before:
-  a regulator's request ended under 30 %.
+  to start the boiler by itself should ask for. A zone with less power than the threshold never starts
+  the boiler by itself: give it "Alone from". With the threshold off only zones with "Alone from" start
+  the boiler by power, and a repair says so. A change of it is noticed within 30 seconds. While the
+  plugin does not work, VT decides by it and counts shut valves too: see the guide, section
+  [6](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#6-safety-who-decides-when).
+- **When it stops:** once the boiler runs, it heats until the zones in the call have had enough: by
+  temperature 0.1 °C above the setpoint, by power a regulator that asks for almost nothing; either way
+  also a valve that the regulator has shut. Before: a request under 30 % in a zone that had reached its
+  setpoint.
 - **VT's "Activation delay" is the valves' time.** Set it to the time your slowest valve needs to open,
   about 3 minutes for many. **The advice to set it to 0 no longer holds.** See the guide, section
   [4.3](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold).
 - **Relays:** give every thermostat on a relay that calls the boiler a cycle of 30 minutes, radiators
   too. With a shorter one a zone may never start the boiler.
 - **The switches of the zones are gone:** whether a zone may call the boiler alone is now one of its
-  settings. Where a switch was off, choose that again. Change the automations that used the switches,
-  and delete those left "unavailable" by hand.
+  settings. Where a switch was off, turn "May call the boiler alone" off, or by power choose "never
+  alone, only helps others". Such a zone helps only zones of its own way, and while it is still cold the
+  boiler heats on for it when the others are done; "Heating on when the other zones are done" changes
+  that. Change the automations that used the switches, and delete those left "unavailable" by hand.
 - **New settings, "Home" and "Zones":** of the earlier ones only the boiler pump's entity and the
   minutes the water still heats stay. See the guide, section
   [12](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#options-and-risks).
@@ -82,9 +87,11 @@ All notable changes to this project are documented here. The format follows
   - a thermostat that does not say how much it asks for, and VT refusing the plugin.
 - In the simulator, zones by power were as warm as with VT's own threshold of the same height, or
   warmer, with about as many starts of the boiler, a few more at a high threshold. A high threshold
-  leaves rooms colder: at 350 W the smallest home was too cold, with either rule. In a home with both
-  ways a room may wait 3 to 25 minutes longer for its own. See the
-  [simulator results](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/technical/simulator-results.md#39-by-power-against-vts-power-threshold).
+  leaves rooms colder: at 350 W the smallest home was too cold, with either rule
+  ([results](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/technical/simulator-results.md#39-by-power-against-vts-power-threshold)).
+- In a home with both ways a room just short of its limit usually waits 3 to 25 minutes longer, and a small
+  room by power up to 3 hours where a large zone by temperature has a high limit of its own: give the
+  small one "Alone from" ([results](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/technical/simulator-results.md#310-both-ways-in-one-home)).
 - If the boiler does not do what you expect, disable the plugin: VT's thresholds take over. Please
   [report it](https://github.com/Shadow-230/vtherm-zone-boiler-demand/issues).
 

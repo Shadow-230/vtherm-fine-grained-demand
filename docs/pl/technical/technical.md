@@ -244,7 +244,7 @@ wpisy w rejestrze zostają, więc wracają te same encje.
 
 `ZbdRuntime.async_evaluate` działa co 30 sekund. Poza tym rusza wkrótce po zmianie stanu encji
 climate strefy, po cyklu sterowania VT i gdy termostat pojawia się lub znika, najwyżej raz na 5
-sekund. Zmiana progu mocy w VT jej nie wywołuje: próg jest czytany przy następnej. Nie czeka na żaden plik ani sieć i nigdy nie zgłasza wyjątku.
+sekund. Zmiana progu mocy w VT nie wywołuje oceny: próg jest czytany przy następnej. Nie czeka na żaden plik ani sieć i nigdy nie zgłasza wyjątku.
 
 ```mermaid
 flowchart TD

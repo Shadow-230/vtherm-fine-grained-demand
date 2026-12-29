@@ -112,14 +112,15 @@ once**, so check VT's thresholds first: they are the fall-back.
 
 **Updating from the second beta.** The settings start from the defaults, except the minutes the
 water still heats and the boiler pump's entity. **Right after the update no zone has a way of
-calling, so the boiler is not called and VT's thresholds do not take over. Open "Zones" at once and
-choose the way for every zone.** A zone by power also needs VT's power threshold
+calling, so the boiler is not called and VT's thresholds do not take over. Open the plugin's options at
+once, choose the way for every zone under "Zones", and end with "Save and finish":** without it nothing
+is saved. A zone by power also needs VT's power threshold
 ([4.1](#41-when-the-plugin-calls-the-boiler)). Every zone may call alone again; set that anew where a switch was
 off. There are no switches any more: those of the second beta stay "unavailable". Delete them by
 hand and take them out of your automations.
 
-**Where the zones already have a way of calling,** an update keeps it. Zones by power still need VT's
-power threshold or an "Alone from": a repair says so when they have neither.
+**Later updates** keep each zone's way of calling. Zones by power need "Device power", and VT's power
+threshold or an "Alone from"; a repair says what is missing.
 
 <a id="from-the-first-beta"></a>
 
