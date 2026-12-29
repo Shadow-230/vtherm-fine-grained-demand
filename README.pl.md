@@ -50,7 +50,7 @@ woła kocioł, a liczą się tylko otwarte strefy.
 | Home Assistant | 2026.11.0 lub nowszy |
 | Versatile Thermostat | 13.1.0 lub nowszy: pierwsze wydanie, które umie zapytać wtyczkę o kocioł. Kocioł centralny musi być w nim ustawiony |
 | `vtherm_api` | 0.15.0 lub nowsza; Home Assistant instaluje ją z wtyczką |
-| SmartPI, Auto-TPI | opcjonalne; działa każdy algorytm stref VT. Strefa, której algorytm nie podaje procentów, woła tylko według temperatury |
+| SmartPI, Auto-TPI | opcjonalne; działa każdy algorytm stref VT. Strefa, której algorytm nie podaje, o ile prosi, woła tylko według temperatury |
 | VTherm Dashboard | opcjonalny; 0.5.2 lub nowszy, przed 1.0 |
 
 Nadaje się każdy kocioł, który VT potrafi włączać i wyłączać jako kocioł centralny. Wtyczka czyta strefy VT przez
@@ -76,18 +76,19 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
 
 # Co robi
 
-- **Decyduje strefa po strefie.** Każda strefa, która potrzebuje ciepła i ma otwarty zawór, dostaje
-  punkty. Kocioł rusza, gdy strefy mają razem 100 punktów. Wystarczy jedna strefa, w której jest wyraźnie
-  za zimno, albo kilka, którym brakuje po trochu.
+- **Decyduje strefa po strefie.** Liczą się tylko strefy, które potrzebują ciepła i mają otwarty
+  zawór. Kocioł uruchamia jedna strefa, której wyraźnie brakuje ciepła, albo kilka, którym brakuje po
+  trochu.
 - **Dwa mechanizmy,** wybierane dla każdej strefy. **Według temperatury:** ile brakuje do nastawy; strefa
-  o przeciętnej mocy ma 100 punktów, gdy brakuje jej 0,1 °C. **Według procentów:** jej moc razy to, o co
-  prosi jej regulator; 100 punktów to próg mocy ustawiony w kotle centralnym VT. Dopóki nie wybierzesz,
-  strefa nie woła kotła, a mówi o tym naprawa.
-- **Więcej niż własny próg mocy VT:** liczą się tylko otwarte strefy, a punkty z obu mechanizmów się
-  dodają. Strefa może mieć własny procent: od niego woła sama, a poniżej tylko pomaga innym.
-- **Moc liczy się sama.** Mocniejsza strefa woła wcześniej.
+  o przeciętnej mocy sama uruchamia kocioł, gdy brakuje jej 0,1 °C. **Według mocy:** waty, o które prosi;
+  otwarte strefy razem muszą dojść do progu mocy ustawionego w kotle centralnym VT. Kocioł rusza, gdy
+  wystarczy jeden mechanizm; obu się nie dodaje. Dopóki nie wybierzesz, strefa nie woła kotła, a mówi o
+  tym naprawa.
+- **Więcej niż własny próg mocy VT:** liczą się tylko otwarte strefy. Strefa może też wołać sama od
+  watów, które podasz.
+- **Moc liczy się sama.** Według temperatury mocniejsza strefa woła wcześniej.
 - **Grzeje, aż strefy mają dość.** Gdy kocioł ruszy, grzeje, aż strefy w wezwaniu mają dość: 0,1 °C
-  powyżej nastawy, prośba poniżej 5 % albo zawór zamknięty przez ich regulator.
+  powyżej nastawy, regulator, który prosi już prawie o nic, albo zawór przez niego zamknięty.
 - **Grzać tylko przy otwartym zaworze:** wtyczka nie wzywa kotła, gdy VT zgłasza wszystkie zawory
   jako zamknięte. **Opóźnienie załączenia** w VT ustaw na czas, którego zawory potrzebują na
   otwarcie.
@@ -99,7 +100,7 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
   przewodniku](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia).
 - **Mówi dlaczego, słowami.** Wezwanie do grzania podaje powód odpowiedzi i wymienia strefy, które się
   liczą, które są zamknięte i których nie da się odczytać. Każda strefa ma własny czujnik: czego
-  potrzebuje, ile ma punktów i co ją wstrzymuje.
+  potrzebuje, o ile prosi i co ją wstrzymuje.
 - **Pokazuje, co zmienia.** Liczy minuty, w których własna reguła VT by grzała, a wtyczka nie, i te, w
   których wtyczka grzała, a reguła VT by nie grzała. Statystyki Home Assistanta przechowują je dzień
   po dniu.
@@ -109,12 +110,12 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
 - **Ostrożna wobec złych danych.** Strefa, której temperatura jest starsza niż zwłoka trybu
   bezpiecznego VT, nie liczy się. Gdy milczą wszystkie termometry, nie ma grzania.
 - **W VTherm Dashboard,** jeśli go używasz: kafelek domu, kafelek wszystkich stref i kafelek na każdym
-  termostacie oraz zakładka ze wskaźnikiem punktów i wykresem ostatnich 24 godzin. Gdy kocioł już
+  termostacie oraz zakładka ze wskaźnikiem każdego mechanizmu i wykresem ostatnich 24 godzin. Gdy kocioł już
   pracował, wskaźnik pokazuje, ile zostało strefom z wezwania.
 - **Na Twoich dashboardach w Home Assistant:** trzy karty, kocioł, wykres i strefy, ze zwykłej listy
   kart Home Assistanta. Nie potrzebują VTherm Dashboard.
 - **Naprawy prostym językiem,** gdy potrzebna jest Twoja reakcja: kocioł centralny VT bez poleceń, oba
-  jego progi wyłączone, brak progu mocy dla stref według procentów, strefa bez mechanizmu albo bez mocy,
+  jego progi wyłączone, brak progu mocy dla stref według mocy, strefa bez mechanizmu albo bez mocy,
   opóźnienie załączenia równe 0, strefa dużo poniżej nastawy bez ciepła.
 - **Czasy kotła zostają na swoim miejscu.** Minimalny czas pracy, odpoczynek i opóźnienie przed
   zatrzymaniem nie należą do tej wtyczki. Okna należą do VT.
@@ -136,10 +137,10 @@ Obrazki niżej pokazują wymyślone strefy: najpierw wtyczkę w prawdziwym VTher
 
 **Dwa kafelki w dashboardzie: dom i jedna strefa.** Na stronie przeglądu: czy ciepło jest potrzebne i
 dlaczego, ostrzeżenie, gdy VT nie słucha wtyczki, jak blisko do startu kotła, mały wykres ostatnich
-godzin oraz strefy, które się liczą, z punktami. Na stronie termostatu: mechanizm tej strefy, jej punkty
+godzin oraz strefy, które się liczą. Na stronie termostatu: mechanizm tej strefy, o ile prosi
 i od czego sama woła kocioł.
 
-![Kafelek domu ze wskaźnikiem, małym wykresem i strefami z punktami, a obok kafelek jednej strefy](docs/images/dashboard-tiles-pl.png)
+![Kafelek domu ze wskaźnikiem, małym wykresem i strefami, a obok kafelek jednej strefy](docs/images/dashboard-tiles-pl.png)
 
 **Ostatnie godziny, na własnej zakładce wtyczki.** Odpowiedź teraz, jak blisko do startu kotła, czego
 potrzebowała każda strefa w ciągu ostatnich 1, 6 lub 24 godzin, oraz temperatura, nastawa i powód każdej
@@ -155,8 +156,8 @@ Home Assistanta i ustawiasz w jego edytorze wizualnym.
 # Do czego się przydaje
 
 - **Mała strefa, która pozostaje zimna.** Sama mała strefa nigdy nie sięga progu dla całego domu. Gdy
-  woła według temperatury albo od własnego procentu, jest ogrzewana sama dla siebie.
-- **Dwie strefy, którym brakuje po trochu.** Po 50 punktów każda, razem uruchamiają kocioł.
+  woła według temperatury albo od własnych watów, jest ogrzewana sama dla siebie.
+- **Dwie strefy, którym brakuje po trochu.** Dwie z jednego mechanizmu, każdej brakuje po trochu, razem uruchamiają kocioł.
 - **Kocioł, który rusza dla każdego lekko uchylonego zaworu.** Zawór otwarty bez prośby nie woła kotła;
   woła go strefa, której brakuje ciepła.
 - **Pokój gościnny,** ustawiony tak, by grzał się razem z innymi: sam nie uruchamia kotła, ale im

@@ -116,15 +116,15 @@ repozytorium.
 przekaźnik zgłoszono jako otwarty i od jak dawna oraz czy przekaźnik ma fazę „wyłączony”, którą można
 przetrzymać. Strefa bez świeżej temperatury jest niepewna: nie ma udziału ani miejsca w wezwaniu.
 
-**Decyzja domu.** `decide` daje udział każdej strefie, która się liczy, i dodaje te udziały. Według
-temperatury udział to brak podzielony przez własny próg strefy, który bierze się z jej mocy wobec mediany
-stref. Według procentów to prośba razy moc strefy przez próg mocy VT, obie w watach; gdy jednej z nich
-brakuje, udział wynosi 0. Od własnego procentu taka strefa ma udział co najmniej 1, a poniżej niego
-traktuje się ją jak strefę, która nie może wołać sama. Mechanizm decyduje tylko o tym i o końcu strefy.
-Suma równa 1 (100 punktów na ekranie) rozpoczyna wezwanie, cofane, dopóki kocioł nie pracował; potem
-wezwanie trwa, aż strefy, które je podtrzymują, mają dość. „Grzać” pada w jednym miejscu, tylko gdy woda
-ma którędy płynąć. Każda decyzja nazywa udział każdej strefy (`ZoneShare`), a teksty na ekranie powstają
-tylko z tych kodów.
+**Decyzja domu.** `decide` sumuje strefy każdego mechanizmu osobno i tych dwóch sum nigdy nie dodaje.
+Według temperatury udział strefy to jej niedogrzanie przez jej własny próg, który wynika z jej mocy
+wobec mediany stref; suma równa 1 rozpoczyna wezwanie. Według mocy strefa prosi o prośbę razy swoją moc,
+w watach; suma równa progowi mocy VT rozpoczyna wezwanie. Strefa z własnymi watami też je rozpoczyna,
+gdy o nie poprosi; strefa, która nie może wołać sama, dokłada najwyżej tyle, ile pozostałe jej
+mechanizmu. Po starcie wezwanie jest jedno dla domu: cofa się, dopóki kocioł nie pracował, i trwa, aż
+strefy, które je trzymają, mają dość. „Grzać” jest dawane w jednym miejscu, tylko dopóki woda ma drogę.
+Każda decyzja nazywa udział w niej każdej strefy (`ZoneShare`), a teksty na ekranie powstają wyłącznie z
+tych kodów.
 
 **Oznaczenia** (`rogue.py`, `never.py`) mówią użytkownikowi o strefie. Nie zmieniają żadnej decyzji.
 
@@ -137,7 +137,7 @@ tylko z tych kodów.
   włączoną encję climate. Pozostałe są tylko wymieniane.
 - `read_zone` czyta widok działającego termostatu, nie stan encji: tryb i powód wyłączenia,
   zapotrzebowanie, temperatury i wiek pomiaru, czy grzejnik jest czynny, opóźnienie zabezpieczenia VT.
-  Moc, to, czy termostat podaje zapotrzebowanie w procentach, i cykl przekaźnika pochodzą z wpisu VT dla
+  Moc, to, czy termostat podaje zapotrzebowanie jako liczbę, i cykl przekaźnika pochodzą z wpisu VT dla
   termostatu.
 - Łącze niczego nie dodaje do VT. Każda metoda łapie każdy wyjątek, mówi VT „bez zmian” i tylko
   zamawia ocenę na później: wtyczka nigdy nie liczy wewnątrz wywołania VT.
@@ -153,7 +153,7 @@ tylko z tych kodów.
   przejmuje po niej miejsca.
 - `read_central` czyta, czy ustawione są oba polecenia kotła, opóźnienie załączenia VT (czas, jaki
   dostają zawory na otwarcie) i jego dwa progi. Próg mocy podaje też w watach, według jednostki encji VT
-  (W albo kW), dla stref według procentów. `set_count_threshold` to jedyny zapis wtyczki.
+  (W albo kW), dla stref według mocy. `set_count_threshold` to jedyny zapis wtyczki.
 
 ### Pętla (`runtime.py`)
 
@@ -181,10 +181,10 @@ ocenę krok po kroku opisuje [rozdział 4](#4-jedna-ocena).
 
 | Moduł | Co robi |
 |---|---|
-| `entity.py` | Podstawa encji i jedyne miejsce, które zamienia wynik na stany i atrybuty; tu udział staje się całkowitymi punktami |
+| `entity.py` | Podstawa encji i jedyne miejsce, które zamienia wynik na stany i atrybuty; tu waty są zaokrąglane do całych |
 | `binary_sensor.py` | Wezwanie do grzania: odpowiedź, którą dostaje VT; „Brak ciepła z kotła” |
 | `heat.py` | `HeatWatch`: podaje regule z `core/heat.py` pytania VT, encję pompy i zegar, dla czujnika „Brak ciepła z kotła” |
-| `sensor.py` | Zgodność z regułą VT, dwa liczniki minut, stan każdej strefy: czy potrzebuje ciepła, jej mechanizm, punkty i własny próg |
+| `sensor.py` | Zgodność z regułą VT, dwa liczniki minut, stan każdej strefy: czy potrzebuje ciepła, jej mechanizm, waty i własny próg |
 | `issues.py` | Naprawy: `IssueWatcher` czyta każdy warunek po każdej ocenie i pokazuje naprawę albo ją usuwa po jej czasie |
 | `repairs.py` | Dwie naprawy z przyciskiem: oba progi VT wyłączone oraz strefa, która wciąż prosi |
 | `diagnostics.py` | Plik diagnostyki, bez nazw stref i identyfikatorów encji |
@@ -208,7 +208,7 @@ wpisy w rejestrze zostają, więc wracają te same encje.
 
 | Polecenie | Kto może pytać | Co daje |
 |---|---|---|
-| `vtherm_zone_boiler_demand/dashboard` | każdy zalogowany użytkownik | to, co teraz pokazują encje i naprawy, z punktami otwartych stref razem, progiem mocy VT oraz mechanizmem, punktami, mocą, własnym progiem, temperaturą i nastawą każdej strefy w jednostce HA |
+| `vtherm_zone_boiler_demand/dashboard` | każdy zalogowany użytkownik | to, co teraz pokazują encje i naprawy, z tym, jak blisko startu jest każdy mechanizm, progiem mocy VT oraz mechanizmem, udziałem albo watami, mocą, własnym progiem, temperaturą i nastawą każdej strefy w jednostce HA |
 | `vtherm_zone_boiler_demand/history` | każdy zalogowany użytkownik | ostatnie 24 godziny na wykres |
 | `vtherm_zone_boiler_demand/settings` | administratorzy | strony ustawień z tekstami, wartościami i zakresami |
 | `vtherm_zone_boiler_demand/settings/save` | administratorzy | zapisuje jedną stronę albo mówi, co jest w niej źle |
@@ -340,7 +340,7 @@ wyłączenie je kasuje, a usunięcie kasuje też zapis 24 godzin.
   pozostałe zostają.
 - **Zapis 24 godzin** ma najwyżej jeden punkt na minutę, a oprócz tego każdą zmianę wezwania, i nigdy
   nie więcej niż 3000. Czas, którego nikt nie obserwował, to przerwa, a nie zero. Uszkodzony plik
-  może co najwyżej opróżnić wykres. Plik z dwóch pierwszych bet, które liczyły głosy, zaczyna się od nowa.
+  może co najwyżej opróżnić wykres. Plik w starszym formacie jest odrzucany i wykres zaczyna się od nowa.
 - **Nie zapisuje się nic, co decyduje.** Otwarcia, wezwanie i liczenie
   czujnika „Brak ciepła z kotła” zaczynają się od nowa przy każdym starcie, więc żaden stary stan nie uruchomi ani nie podtrzyma kotła. Nagłe
   przerwanie pracy zabiera najwyżej 10 minut sum i wykresu.

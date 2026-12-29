@@ -115,15 +115,14 @@ heat (a wish), whether the valve or relay is reported open and for how long, and
 the OFF phase it can bridge. A zone without a fresh temperature is unsure: it has no part and no place
 in a call.
 
-**The house's decision.** `decide` gives each zone that counts a part and adds the parts up. By
-temperature the part is the shortage over the zone's own limit, which comes from its power beside the
-median of the zones. By per cent it is the request times the zone's power over VT's power threshold,
-both in watts; without one of the two it is 0. From a per cent of its own such a zone has a part of 1 at
-least, and under it the zone is held as one that may not call alone. The way decides only this and the
-zone's end. A sum of 1 (100 points on the screen) starts a call, taken back while the boiler has not run;
-then the call goes on until the zones that hold it are done. "Heat" is given in one place, only while the
-water has a way. Every decision names each zone's part in it (`ZoneShare`), and the texts on the screen
-are made from those codes only.
+**The house's decision.** `decide` sums the zones of each way apart, and the two sums are never added.
+By temperature a zone's part is the shortage over its own limit, which comes from its power beside the
+median of the zones; a sum of 1 starts a call. By power a zone asks for its request times its power, in
+watts; a sum at VT's power threshold starts a call. A zone with watts of its own also starts one when it
+asks for them; a zone that may not call alone adds at most as much as the others of its way. After the
+start the call is one for the house: it is taken back while the boiler has not run, and goes on until the
+zones that hold it are done. "Heat" is given in one place, only while the water has a way. Every decision
+names each zone's part in it (`ZoneShare`), and the texts on the screen are made from those codes only.
 
 **The flags** (`rogue.py`, `never.py`) tell the user about a zone. They change no decision.
 
@@ -136,7 +135,7 @@ are made from those codes only.
   entity enabled. The others are only listed.
 - `read_zone` reads the thermostat's runtime view, not the state of an entity: the mode and the
   reason it is off, the demand, the temperatures and the age of the measurement, whether the emitter
-  is active, VT's safety delay. The power, whether the thermostat gives a demand in per cent and a
+  is active, VT's safety delay. The power, whether the thermostat gives a demand as a number and a
   relay's cycle come from VT's entry for the thermostat.
 - A link adds nothing to VT. Every method catches every exception, tells VT "no change" and only
   schedules an evaluation for later: the plugin never evaluates inside a call of VT's.
@@ -151,7 +150,7 @@ are made from those codes only.
 - VT has one place for such a plugin. Another one there is neither replaced nor taken over later.
 - `read_central` reads whether the boiler's two commands are set, VT's activation delay (the time the
   valves get to open) and its two thresholds. The power threshold is also given in watts, by the unit of
-  VT's number entity (W or kW), for the zones by per cent. `set_count_threshold` is the plugin's only
+  VT's number entity (W or kW), for the zones by power. `set_count_threshold` is the plugin's only
   write.
 
 ### The loop (`runtime.py`)
@@ -179,10 +178,10 @@ read. `ControlView` says in one word whether VT follows: `active`, `waiting`, `u
 
 | Module | What it does |
 |---|---|
-| `entity.py` | The base of the entities and the one place that words a snapshot as states and attributes; a part becomes whole points here |
+| `entity.py` | The base of the entities and the one place that words a snapshot as states and attributes; watts are rounded to whole ones here |
 | `binary_sensor.py` | The heat call: the answer VT gets; "Heat unavailable" |
 | `heat.py` | `HeatWatch`: feeds the rule of `core/heat.py` with VT's questions, the pump's entity and the clock, for the sensor "Heat unavailable" |
-| `sensor.py` | The agreement with VT's rule, the two minute counters, each zone's state: whether it needs heat, its way of calling, its points and its own limit |
+| `sensor.py` | The agreement with VT's rule, the two minute counters, each zone's state: whether it needs heat, its way of calling, its watts and its own limit |
 | `issues.py` | The repairs: `IssueWatcher` reads each condition after every evaluation and raises or clears it after its hold time |
 | `repairs.py` | The two repairs with a button: VT's thresholds both off, and a zone that keeps asking |
 | `diagnostics.py` | The diagnostics download, without zone names and entity ids |
@@ -206,7 +205,7 @@ Their registry entries stay, so the same entities come back.
 
 | Command | Who may ask | What it gives |
 |---|---|---|
-| `vtherm_zone_boiler_demand/dashboard` | any signed-in user | what the entities and the repairs show now, with the points of the open zones together, VT's power threshold, and each zone's way, points, power, own limit, temperature and setpoint in HA's unit |
+| `vtherm_zone_boiler_demand/dashboard` | any signed-in user | what the entities and the repairs show now, with how near each way is to a start, VT's power threshold, and each zone's way, share or watts, power, own limit, temperature and setpoint in HA's unit |
 | `vtherm_zone_boiler_demand/history` | any signed-in user | the last 24 hours for the chart |
 | `vtherm_zone_boiler_demand/settings` | administrators | the settings pages with their texts, values and ranges |
 | `vtherm_zone_boiler_demand/settings/save` | administrators | saves one page, or says what is wrong with it |
@@ -337,7 +336,7 @@ removing also deletes the 24-hour record.
   stay.
 - **The record** has at most one point a minute, besides every change of the call, and never more
   than 3000. A time nobody watched is a gap, not a zero. A damaged file can only empty the chart.
-  A file from the first two betas, which counted votes, is started again.
+  A file of an older format is dropped and the chart begins anew.
 - **Nothing that decides is stored.** Openings, the call and the count of "Heat unavailable" begin afresh
   at every start, so no old state can start or hold the boiler. A crash loses at most 10 minutes of the
   totals and of the chart.

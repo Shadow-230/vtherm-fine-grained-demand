@@ -12,7 +12,7 @@ Status: aktualny.
 
 | Kod | Co | Stan | Czeka na | Plan |
 |---|---|---|---|---|
-| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Wszystkie wykonane sprawdzenia przeszły, z Versatile Thermostat 13.0.2 i 13.1.0. Przeszła tam też nowa reguła: wołanie według temperatury, strefy o różnej mocy, zawory, które otwierają się częściowo, aktualizacja z drugiej bety, narzędzia dla asystentów AI; ze SmartPI około dwóch godzin, bez błędu. Jeszcze niesprawdzone: wołanie według procentów wobec progu mocy z Versatile Thermostat, długa praca, termostat, który nie podaje procentu, odmowa wtyczce przez Versatile Thermostat, narzędzia AI z prawdziwym modelem językowym i głosem | długa praca na testowym Home Assistant | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
+| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Wszystkie wykonane sprawdzenia przeszły, z Versatile Thermostat 13.0.2 i 13.1.0. Przeszła tam też nowa reguła: wołanie według temperatury, strefy o różnej mocy, zawory, które otwierają się częściowo, aktualizacja z drugiej bety, narzędzia dla asystentów AI; ze SmartPI około dwóch godzin, bez błędu. Jeszcze niesprawdzone: wołanie według mocy w obecnej postaci, długa praca, termostat, który nie podaje, o ile prosi, odmowa wtyczce przez Versatile Thermostat, narzędzia AI z prawdziwym modelem językowym i głosem | długa praca na testowym Home Assistant | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
 | DOC | Dokumentacja wersji 0.1: README, przewodnik, dokumentacja techniczna, mapa dokumentacji, ta tablica | Wszystkie opisują wersję 0.1 taką, jaka zostanie wydana | P6 | — |
 
 ## Do zrobienia
@@ -31,7 +31,7 @@ Od najnowszych. Wszystko poza nową regułą (N) i danymi dla asystentów AI (M)
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
 | 0.1 | M | Dane wtyczki dla asystentów AI: cztery narzędzia, które tylko czytają jej odpowiedź, strefy, historię i ustawienia, wyłączone, dopóki żadna jej encja nie jest udostępniona | — |
-| 0.1 | N | Nowa reguła: każda otwarta strefa dostaje punkty, a kocioł rusza przy 100 razem. Według temperatury biorą się z tego, ile strefie brakuje, i z jej mocy, według procentów z jej mocy i prośby wobec progu mocy z Versatile Thermostat; osobna strona dla każdej strefy. Zastępuje głosy, czasy oczekiwania i przełączniki z wierszy niżej | — |
+| 0.1 | N | Nowa reguła, osobna strona dla każdej strefy: strefa woła według temperatury, z tego, ile jej brakuje, i z jej mocy, albo według mocy, z watów, o które prosi jej regulator, wobec progu mocy z Versatile Thermostat. Kocioł rusza, gdy wystarczą otwarte strefy jednego mechanizmu; obu się nie dodaje. Zastępuje głosy, czasy oczekiwania i przełączniki z wierszy niżej | — |
 | 0.1 | NAME | [Druga beta, pod nową nazwą](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.2), 2026-12-27: Zone Boiler Demand for Versatile Thermostat we wtyczce, jej identyfikatorach, dokumentach i repozytorium; o kotle wtyczka decyduje tak jak w pierwszej becie | — |
 | 0.1 | P7 | [Pierwsza beta, pod nazwą VTherm Fine-Grained Demand](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.1), 2026-12-27: bez czekania na koniec testów z P6 i na pełne wydanie Versatile Thermostat 13.1.0 | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P7 |
 | 0.1 | — | Nowe wartości domyślne po próbach z regulatorami Versatile Thermostat: zimne strefy proszą wcześniej, a prośba regulatora w ciepłych kończy się szybciej | — |

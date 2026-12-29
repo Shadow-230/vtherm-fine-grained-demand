@@ -49,7 +49,7 @@ it. The plugin looks at each zone on its own: you choose how each one calls, and
 | Home Assistant | 2026.11.0 or later |
 | Versatile Thermostat | 13.1.0 or newer: the first release that can ask a plugin about the boiler. Its central boiler must be set up |
 | `vtherm_api` | 0.15.0 or later; Home Assistant installs it with the plugin |
-| SmartPI, Auto-TPI | optional; any VT zone algorithm works. A zone whose algorithm gives no per cent calls by temperature only |
+| SmartPI, Auto-TPI | optional; any VT zone algorithm works. A zone whose algorithm does not say how much it asks for calls by temperature only |
 | VTherm Dashboard | optional; 0.5.2 or later, before 1.0 |
 
 Any boiler that VT's central boiler can switch will do. The plugin reads VT's zones through VT's own
@@ -75,19 +75,19 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
 
 # What it does
 
-- **Decides zone by zone.** Every zone that needs heat and has its valve open gets points. The boiler
-  starts when the zones have 100 points together. One zone that is clearly too cold is enough, or
-  several that are each a little short.
+- **Decides zone by zone.** Only zones that need heat and have an open valve count. One zone that is
+  clearly short of heat starts the boiler, or several that are each a little short.
 - **Two ways of calling,** chosen for each zone. **By temperature:** how far it is below its setpoint; a
-  zone of middle power has 100 points when it is 0.1 °C too cold. **By per cent:** its power times what
-  its regulator asks for; 100 points are the power threshold set in VT's central boiler. Until you
-  choose, a zone does not call the boiler, and a repair names it.
-- **More than VT's own power threshold:** only open zones count, and the points of both ways add up. A
-  zone can have a per cent of its own: from it the zone calls alone, below it it only helps others.
-- **Power counts by itself.** A stronger zone calls sooner.
+  zone of middle power starts the boiler alone at 0.1 °C too cold. **By power:** the watts it asks for;
+  the open zones together must reach the power threshold set in VT's central boiler. The boiler starts
+  when one way is enough; the two are never added. Until you choose, a zone does not call the boiler,
+  and a repair names it.
+- **More than VT's own power threshold:** only open zones count. A zone can also call alone from watts
+  you give.
+- **Power counts by itself.** By temperature a stronger zone calls sooner.
 - **Heats until the zones have had enough.** Once the boiler runs, it heats until the zones in the
-  call have had enough: 0.1 °C above the setpoint, a request under 5 %, or a valve that their
-  regulator has shut.
+  call have had enough: 0.1 °C above the setpoint, a regulator that asks for almost nothing, or a
+  valve it has shut.
 - **Heat only with an open valve:** the plugin does not call the boiler while VT reports every valve
   shut. Set VT's **Activation delay** to the time the valves need to open.
 - **Not every zone has to start the boiler:** a setting for each zone. One that may not call the boiler
@@ -97,8 +97,8 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
   start in every cycle: see [relays in the
   guide](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold).
 - **Says why, in words.** The heat call gives the reason for its answer and names the zones that count,
-  that are closed and that cannot be read. Each zone has a sensor of its own: what it needs, its points
-  and what holds it back.
+  that are closed and that cannot be read. Each zone has a sensor of its own: what it needs, what it asks
+  for and what holds it back.
 - **Shows what it changes.** It counts the minutes in which VT's own rule would have heated and the
   plugin did not, and those in which the plugin heated and VT's rule would not have. Home Assistant's
   statistics keep them day by day.
@@ -107,12 +107,12 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
 - **Careful with bad data.** A zone whose temperature is older than VT's safety delay does not count.
   When every thermometer is silent, there is no heat.
 - **In the VTherm Dashboard,** if you use it: a tile for the house, one for all zones and one on each
-  thermostat, and a tab with a gauge of the points and a chart of the last 24 hours. Once the boiler has
+  thermostat, and a tab with a gauge for each way and a chart of the last 24 hours. Once the boiler has
   run, the gauge shows what is left for the zones of the call.
 - **On your own Home Assistant dashboards:** three cards, the boiler, the chart and the zones, from Home
   Assistant's list of cards. They do not need the VTherm Dashboard.
 - **Repairs in plain words** for what needs you: VT's central boiler without commands, both its
-  thresholds off, no power threshold for the zones by per cent, a zone without a way of calling or
+  thresholds off, no power threshold for the zones by power, a zone without a way of calling or
   without a power, an Activation delay of 0, a zone far below its setpoint that gets no heat.
 - **Boiler timers stay where they belong.** Minimum burn, rest and the delay before stopping are
   not this plugin's. Windows are VT's.
@@ -134,10 +134,10 @@ The pictures below show made-up zones: first the plugin in the real VTherm Dashb
 
 **Two tiles in the dashboard: the house and one zone.** On the overview: whether heat is needed and why,
 a warning when VT does not follow the plugin, how near the boiler is to starting, a small chart of the
-last hours, and the zones that count with their points. On a thermostat's page: this zone's way of
-calling, its points, and from where it calls by itself.
+last hours, and the zones that count. On a thermostat's page: this zone's way of calling, what it
+asks for, and from where it calls by itself.
 
-![The tile for the house with the gauge, the small chart and the zones with their points, and beside it the tile for one zone](docs/images/dashboard-tiles-en.png)
+![The tile for the house with the gauge, the small chart and the zones, and beside it the tile for one zone](docs/images/dashboard-tiles-en.png)
 
 **The last hours, on the plugin's own tab.** The answer now, how near the boiler is to starting, what
 each zone needed over the last 1, 6 or 24 hours, and each zone's temperature, setpoint and reason.
@@ -152,8 +152,8 @@ them from Home Assistant's list of cards and set them in its visual editor.
 # Use cases
 
 - **A small zone that stays cold.** A small zone alone never reaches the house-wide threshold. Called by
-  temperature, or from a per cent of its own, it is heated for itself.
-- **Two zones that need a little.** With 50 points each they start the boiler together.
+  temperature, or from watts of its own, it is heated for itself.
+- **Two zones that need a little.** Two of one way, each a little short, start the boiler together.
 - **A boiler that starts for every slightly open valve.** A valve held open without a request does not
   call the boiler; a zone that is short of heat does.
 - **A guest room,** set so that it warms along with the others: it does not start the boiler alone, but
