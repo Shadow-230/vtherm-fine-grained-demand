@@ -77,7 +77,7 @@ def new_zbd(
     threshold_w: float = 0.0,
 ) -> Zbd:
     """The core's states afresh for a house; ``settings``: what is set for each zone (a zone not
-    named has nothing set); ``threshold_w``: VT's power threshold, on which the zones by per cent
+    named has nothing set); ``threshold_w``: VT's power threshold, on which the zones by power
     decide."""
     return Zbd(
         zone,
