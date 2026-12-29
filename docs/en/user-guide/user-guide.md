@@ -610,8 +610,8 @@ plugin's own last check failed, because then every zone would look broken for th
   alone a per cent of its own, or choose by temperature ([4.1](#41-when-the-plugin-calls-the-boiler)). If
   the threshold is set, check that its entity is not disabled: when it cannot be read at all, the repair
   comes after 15 minutes.
-- "Versatile Thermostat's power threshold is out of reach": every zone calls by per cent, and all of
-  them together have less power than the threshold, so the boiler never starts. Lower the threshold
+- "Versatile Thermostat's power threshold is out of reach": every zone that could start the boiler calls by
+  per cent, and all of them together have too little power for the threshold. Lower the threshold
   and look at its unit too: VT may show the same number in kW instead of W. Or give a zone a per cent of
   its own, or choose by temperature for one.
 - "Versatile Thermostat's central boiler counts no zone": tick the central boiler in the
@@ -984,6 +984,9 @@ Then compare it with the power of all zones together. In the simulator a thresho
 power kept the rooms warm. In the smallest home 350 W was 20 % of it, and in mild weather the coldest room
 was a little too cold for most of the day. If only one small zone stays cold, give it a per cent of its
 own instead of lowering the threshold for all.
+
+While the home's power sensor is missing, VT 13.1.0 shows the threshold in W without converting it: 1.5 kW
+becomes 1.5 W. The plugin then keeps the threshold it had, until the number itself changes.
 
 Never change two things at once, or you will not know which one helped.
 
