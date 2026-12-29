@@ -245,7 +245,10 @@ async def test_the_snapshot_holds_the_zones_readings_results_and_shares(site: Si
     for uid, share in site.snap.decision.zones.items():
         assert shares[uid]["role"] == share.role.value
         assert shares[uid]["part"] == share.part
-    assert snapshot["decision"]["fill"] == site.snap.decision.fill
+        assert shares[uid]["asked_w"] is None  # by temperature
+    assert snapshot["decision"]["shortage_fill"] == site.snap.decision.shortage_fill
+    assert snapshot["decision"]["asked_w"] is None
+    assert "fill" not in snapshot["decision"]
 
 
 async def test_the_power_threshold_as_read_now_stands_beside_the_one_decided_with(
@@ -261,7 +264,10 @@ async def test_the_power_threshold_as_read_now_stands_beside_the_one_decided_wit
     assert snapshot["zones"][0]["power_w"] == POWER_W
     share = snapshot["decision"]["zones"]["z1"]
     assert share["part"] == pytest.approx(POWER_W / 300)
-    assert share["own_limit"] == pytest.approx(300 / POWER_W)
+    assert share["own_limit"] == 300  # watts
+    assert share["asked_w"] == pytest.approx(POWER_W)
+    assert snapshot["decision"]["asked_w"] == pytest.approx(POWER_W)
+    assert snapshot["decision"]["shortage_fill"] is None
     site.vt_power("unavailable")
     await site.advance(60)
     snapshot = (await diagnostics(site))["snapshot"]
@@ -269,7 +275,7 @@ async def test_the_power_threshold_as_read_now_stands_beside_the_one_decided_wit
     assert snapshot["decision"]["outcome"] == "heat"
 
 
-async def test_a_zone_by_per_cent_without_a_threshold_has_its_role_in_the_file(site: Site) -> None:
+async def test_a_zone_by_power_without_a_threshold_has_its_watts_in_the_file(site: Site) -> None:
     site.way = Way.PERCENT
     site.vt()
     site.vt_power("0")
@@ -279,7 +285,7 @@ async def test_a_zone_by_per_cent_without_a_threshold_has_its_role_in_the_file(s
     await site.advance(SETTLED_S)
     data = await diagnostics(site)
     share = data["snapshot"]["decision"]["zones"]["z1"]
-    assert (share["role"], share["part"], share["own_limit"]) == ("no_power", 0.0, None)
+    assert (share["asked_w"], share["own_limit"]) == (POWER_W, None)
     assert data["snapshot"]["central"]["power_threshold_w"] == 0.0  # off, told from "not read"
     assert not data["snapshot"]["threshold_w"]
     assert data["snapshot"]["decision"]["outcome"] == "idle"
@@ -304,7 +310,7 @@ async def test_the_snapshot_names_the_role_and_reason_in_plain_words(site: Site)
 
 
 async def test_the_settings_are_plain_data_with_each_zones_record(site: Site) -> None:
-    record = {"way": "percent", "may_call": False, "keep": "never"}
+    record = {"way": "percent", "start_by": "helps", "keep": "never"}
     site = await house(site, options={"zones": {"z2": record}})
     data = await diagnostics(site)
     settings = data["settings"]
@@ -313,7 +319,13 @@ async def test_the_settings_are_plain_data_with_each_zones_record(site: Site) ->
     assert "limit_pct" not in settings["house"]
     assert settings["heat"] == {"overrun_s": HeatParams().overrun_s, "pump_entity_id": None}
     assert set(settings["zones"]) == {"z1", "z2", "z3", "z4"}
-    assert settings["zones"]["z2"] == {**record, "own": None}
+    assert settings["zones"]["z2"] == {
+        "way": "percent",
+        "may_call": False,
+        "keep": "never",
+        "own": None,
+    }
+    assert "end_pct" not in data["entry"]["options"].get("house", {})
     assert settings["zones"]["z1"]["way"] == "temperature"
     assert data["settings_problems"] == []
     json_bytes(data)
@@ -779,7 +791,7 @@ async def test_the_download_passes_the_json_encoder_with_a_frozenset_and_nan(sit
     bad = replace(
         snapshot,
         zones=tuple(zones),
-        decision=replace(snapshot.decision, fill=math.inf),
+        decision=replace(snapshot.decision, shortage_fill=math.inf, asked_w=math.nan),
         central=replace(
             snapshot.central,
             count_threshold=math.nan,
@@ -807,7 +819,8 @@ async def test_the_download_passes_the_json_encoder_with_a_frozenset_and_nan(sit
     assert zone["result"]["demand"] is None
     assert zone["result"]["shortage_k"] is None
     assert zone["asking_share"] is None
-    assert data["snapshot"]["decision"]["fill"] is None
+    assert data["snapshot"]["decision"]["shortage_fill"] is None
+    assert data["snapshot"]["decision"]["asked_w"] is None
     assert data["snapshot"]["central"]["count_threshold"] is None
     assert data["snapshot"]["central"]["power_threshold"] is None
     assert data["snapshot"]["central"]["power_threshold_w"] is None
@@ -817,7 +830,7 @@ async def test_the_download_passes_the_json_encoder_with_a_frozenset_and_nan(sit
 
 
 async def test_every_value_of_a_normal_download_is_plain_json(site: Site) -> None:
-    site = await house(site, options={"zones": {"z2": {"way": "percent", "may_call": False}}})
+    site = await house(site, options={"zones": {"z2": {"way": "percent", "start_by": "helps"}}})
     data = await diagnostics(site)
     assert json.loads(json.dumps(data, allow_nan=False)) == data  # nothing a round trip changes
     json_bytes(data)
