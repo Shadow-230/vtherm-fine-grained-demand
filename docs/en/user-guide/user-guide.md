@@ -981,9 +981,10 @@ If you already have a threshold there, check it: now it also decides while the p
 VT's fall-back, and counts shut valves too ([6](#6-safety-who-decides-when)).
 
 Then compare it with the power of all zones together. In the simulator a threshold of about 3 % of that
-power kept the rooms warm. In the smallest home 350 W was 20 % of it, and in mild weather the coldest room
-was a little too cold for most of the day. If only one small zone stays cold, give it a per cent of its
-own instead of lowering the threshold for all.
+power kept the rooms warm ([results](../technical/simulator-results.md#39-by-per-cent-against-vts-power-threshold)).
+In the smallest home 350 W was 20 % of it, and in mild weather the coldest room was a little too cold for up
+to 70 % of the day. If only one small zone stays cold, give it a per cent of its own instead of lowering the
+threshold for all.
 
 While the home's power sensor is missing, VT 13.1.0 shows the threshold in W without converting it: 1.5 kW
 becomes 1.5 W. The plugin then keeps the threshold it had, until the number itself changes.

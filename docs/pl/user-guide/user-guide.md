@@ -1001,8 +1001,9 @@ jakiś próg, sprawdź go: teraz decyduje także wtedy, gdy wtyczka działa. Zos
 wtedy również zamknięte zawory ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
 
 Potem porównaj go z mocą wszystkich stref razem. W symulatorze przy progu około 3 % tej mocy w pokojach
-było ciepło. W najmniejszym domu 350 W było 20 % mocy i przy łagodnej pogodzie w najzimniejszym pokoju było
-przez większość dnia trochę za zimno. Jeśli zimna zostaje tylko jedna mała strefa, daj jej własny procent,
+było ciepło ([wyniki](../technical/simulator-results.md#39-procenty-wobec-progu-mocy-vt)). W najmniejszym domu
+350 W było 20 % mocy i przy łagodnej pogodzie w najzimniejszym pokoju było trochę za zimno nawet przez 70 %
+dnia. Jeśli zimna zostaje tylko jedna mała strefa, daj jej własny procent,
 zamiast obniżać próg wszystkim.
 
 Gdy brakuje czujnika mocy domu, VT 13.1.0 pokazuje próg w W bez przeliczenia: 1,5 kW zamienia się w 1,5 W.

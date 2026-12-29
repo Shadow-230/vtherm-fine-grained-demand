@@ -240,6 +240,45 @@ wartościami domyślnymi z tamtego dnia: temperaturą 0,1 °C, procentami 15 %. 
   na dobę przy wołaniu temperaturą i 5,4 przy wołaniu procentami. Krócej niż 10 minut palił 29 i 60 razy na
   dobę.
 
+### 3.9 Procenty wobec progu mocy VT
+
+Obecne wołanie procentami: moc strefy razy jej prośba, 100 punktów to próg mocy VT, a liczą się tylko otwarte
+strefy. To domy i dni z 3.8 z kodem decyzji samej wtyczki, każda strefa według procentów, obok własnej reguły VT.
+Każdy dom miał dwa progi: 2,8 % mocy wszystkich swoich stref (od 48 do 398 W) i 350 W (od 2,5 do 20 % tej mocy).
+Seria: `2026-12-29-watts`.
+
+Za zimno o 0,1 °C, średnio i najzimniejsza; starty; gaz.
+
+| Co wzywa kocioł | SmartPI, 7 °C | SmartPI, -8 °C | TPI, 7 °C | TPI, 0 °C | TPI, -8 °C |
+|---|---|---|---|---|---|
+| reguła VT, 2,8 % | 6,2 i 15,9 %; 36,7; 39,9 | 6,2 i 19,8 %; 52,8; 91,2 | 1,4 i 7,9 %; 26,2; 47,4 | 2,3 i 4,7 %; 41,5; 78,0 | 3,8 i 7,9 %; 41,2; 111,6 |
+| procentami, 2,8 % | 5,7 i 15,2 %; 35,5; 39,8 | 6,0 i 18,5 %; 52,2; 91,2 | 1,3 i 7,3 %; 24,7; 47,3 | 2,1 i 3,7 %; 39,5; 77,9 | 3,6 i 7,1 %; 41,0; 111,6 |
+| reguła VT, 350 W | 14,4 i 38,1 %; 29,4; 39,1 | 11,1 i 31,9 %; 48,2; 90,8 | 3,9 i 12,7 %; 21,6; 47,0 | 5,7 i 14,5 %; 34,8; 77,6 | 6,0 i 12,4 %; 36,2; 111,4 |
+| procentami, 350 W | 13,4 i 29,8 %; 30,8; 39,2 | 7,5 i 21,4 %; 49,3; 91,0 | 3,9 i 13,4 %; 21,9; 47,3 | 4,1 i 10,5 %; 33,4; 77,5 | 4,0 i 7,2 %; 39,0; 111,5 |
+| to samo, najmniejsza strefa sama od 30 % | 10,6 i 25,0 %; 32,0; 39,4 | 7,0 i 20,7 %; 49,7; 91,0 | 2,8 i 9,9 %; 22,4; 47,2 | 3,1 i 6,2 %; 34,1; 77,6 | 3,5 i 7,1 %; 39,5; 111,5 |
+
+- **Najwięcej zależy od wysokości progu.** Przy 2,8 % mocy w pokojach było tak samo ciepło jak z regułą VT i jak
+  z wcześniejszą postacią z 3.8. Przy 350 W kocioł ruszał od 2 do 8 razy na dobę rzadziej, ale przy łagodnej
+  pogodzie w pokojach było chłodniej. Najgorzej wypadł najmniejszy dom, w którym 350 W to 20 % mocy: w jego
+  najzimniejszej strefie było za zimno przez 31 do 73 % czasu (SmartPI, 7 °C, trzy ziarna).
+- **Przy tym samym progu w pokojach było tak samo ciepło jak z regułą VT albo cieplej.** Przy 350 W najzimniejszej
+  strefie brakowało ciepła przez czas krótszy o 4 do 11 punktów w czterech kolumnach z pięciu, a w piątej tak
+  samo długo. Przy 700 W było to 13 do 24 punktów mniej, za 2 do 7 startów na dobę więcej (bez prób ze SmartPI
+  przy -8 °C).
+- **Wezwania są dłuższe i jest ich mniej,** bo każda strefa grzeje do swojego końca, a wezwanie nie kończy się,
+  gdy suma spadnie poniżej progu. Palnik rusza mniej więcej tak samo często: w długim wezwaniu kocioł sam ustala
+  sobie rytm.
+- **Wszystkie zawory zamknięte:** reguła VT wzywała wtedy kocioł jeszcze nawet przez 0,9 godziny na dobę, wtyczka
+  najwyżej przez 0,03 (średnie z kolumn).
+- **Własny procent najmniejszej strefy** pomaga przy łagodnej pogodzie, za około jeden start na dobę więcej.
+- **Gaz** różnił się o mniej niż 2 %, tak jak ciepło w pokojach. Żadnej oszczędności to nie pokazuje.
+- **Co zostaje zimne,** tak samo jak z samą regułą VT (-8 °C, TPI): przy progu wyższym niż moc wszystkich stref
+  albo bez progu nic nie uruchamiało kotła i dom stygł. Pokój o mocy 257 W, grzany jako jedyny przy progu 350 W,
+  wystygł w trzy dni do 14 °C. Z własnym procentem, 30 %, w pokojach zostawało 21 °C.
+- **Nie zdarzyło się nic, co nie może się zdarzyć,** w 718 przebiegach, w tym 260 z nietypowymi domami i progami:
+  wyłączonym, nie do odczytania, zmiennym, bardzo niskim, nieosiągalnym. Poza punktami z 3.8 sprawdzono też, że
+  żadne wezwanie nie zaczyna się poniżej progu i że zaczyna się każde, gdy otwarte strefy go osiągną.
+
 ## 4. Czego symulator nie powie
 
 - **Ile gazu naprawdę się oszczędzi.** Woda płynie zawsze z temperaturą 60 °C, a sprawność kotła się nie
