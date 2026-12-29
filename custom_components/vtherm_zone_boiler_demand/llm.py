@@ -47,10 +47,10 @@ from .const import DOMAIN
 from .core.heat import HeatReason
 from .core.history import ZoneMark
 from .core.house import Role
-from .core.params import Way, usable_power
+from .core.params import Way, written
 from .entity import FAILED_REASON, NOT_CHOSEN, ZoneRequest, zone_attributes
 from .heat import HEAT_KEY
-from .history import history_view
+from .history import START_POINTS, history_view
 from .issues import zone_prefix
 from .options import (
     FIELDS,
@@ -102,12 +102,19 @@ _CODES: Final = (
 )
 _LIMIT_UNIT: Final = "own_limit and to_end are in limit_unit."
 _MEASURE: Final = (
-    "The measure: the parts of the zones add up. A zone that may not call alone counts at most as "
-    "much as the others together; one whose thermometer is silent (role unsure) not at all."
+    "Points are no per cent: they add up, the boiler starts when the open zones have starts_at "
+    "(100) together, and one zone can have more than 100 by itself. A zone that calls by "
+    "temperature has 100 when its shortfall reaches its own_limit. One that calls by percent "
+    "brings watts: its power_w times its request, 100 points being power_threshold_w, the power "
+    "threshold set in VT's central boiler; while that threshold is null (off, or never read) or "
+    "its power_w is null (role no_power) it has none. Where a request is written in for it "
+    "(own_limit in the settings tool), it has at least 100 from that request on, and under it "
+    "only adds to the others. A zone that may not call alone counts at most as much as the others "
+    "together; one whose thermometer is silent (role unsure) not at all."
 )
 _CALL: Final = (
     "The call: until the boiler has run in it, a call ends as soon as the zones together fall "
-    "under 100 %; after that it goes on until no zone holds it."
+    "under 100 points; after that it goes on until no zone holds it."
 )
 _HOLDS: Final = (
     "A zone in the call holds it until it has had enough (to_end); one that may not call alone "
@@ -132,9 +139,10 @@ _VT_SIDE: Final = (
 )
 PROMPT: Final = (
     "Zone Boiler Demand for Versatile Thermostat decides whether the house needs the boiler now: "
-    "every zone with an open valve fills a part of one measure: its shortage of temperature, or "
-    "its regulator's per cent, as a share of the zone's own limit; at 100 % the plugin asks "
-    f"Versatile Thermostat (VT) for heat, and VT switches the boiler. Its tools ({DOMAIN}__…) tell "
+    "every zone that wants heat and has its valve open gets points, by its shortage of temperature "
+    "or by the power its regulator asks for, as set for the zone; at 100 points together the "
+    "plugin asks Versatile Thermostat (VT) for heat, and VT switches the boiler. Its tools "
+    f"({DOMAIN}__…) tell "
     "its answer and why, the zones as it sees them, its last 24 hours and its settings. They only "
     "read: none of them changes the boiler, a zone or a setting, and none reads the boiler itself. "
     "Temperatures are in the unit each answer names. "
@@ -282,16 +290,16 @@ def _zones_now(hass: HomeAssistant) -> dict[str, VtZone] | None:
 
 def _judged(view: Mapping[str, Any]) -> bool:
     """Whether the last evaluation is current and could judge the house: the dashboard's answer has
-    its measure then, and only then."""
+    its points then, and only then."""
     house = view["house"]
-    return house is not None and house["fill"] is not None
+    return house is not None and house["points"] is not None
 
 
 def _rows(ask: _Ask, view: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The dashboard's rows of the zones, less what is not current: the shortfall beside an old
     temperature; of a house not judged, the places in the measure and in the call; and while
     nothing of VT can be read, what the last readings left standing for a while. A zone whose way
-    of calling is not chosen has no part."""
+    of calling is not chosen has no points."""
     judged = _judged(view)
     rows: list[dict[str, Any]] = []
     for given in view["zones"]:
@@ -299,15 +307,23 @@ def _rows(ask: _Ask, view: Mapping[str, Any]) -> list[dict[str, Any]]:
         if row["temperature"] is None:
             row["shortfall"] = None
         if row["way"] is None:
-            row["part"] = None
+            row["points"] = None
         if not judged:
-            row.update(dict.fromkeys(("part", "member", "holds", "to_end")))
+            row.update(dict.fromkeys(("points", "member", "holds", "to_end")))
         if ask.runtime.blind:
             row.update(state=None, demand=None)
             if row["role"] not in (Role.NO_WAY, Role.UNSURE):
                 row["role"] = Role.UNREADABLE.value
         rows.append(row)
     return rows
+
+
+def _measure(house: Mapping[str, Any] | None) -> dict[str, Any]:
+    """What starts the boiler: the points, and VT's power threshold, as many of them by per cent."""
+    return {
+        "starts_at": round(START_POINTS),
+        "power_threshold_w": None if house is None else house["threshold_w"],
+    }
 
 
 def _on_off(value: bool | None) -> str | None:
@@ -391,10 +407,10 @@ class StatusTool(ReadTool):
         "Whether Zone Boiler Demand asks for the boiler's heat now, and why. answer: what "
         "Versatile Thermostat (VT) gets when it asks: heat, idle (no heat), or defer. With defer, "
         "or while control is not active, VT's own thresholds, or another plugin (control taken), "
-        "decide. fill_pct: the open zones together, 100 starts the boiler; null when the house "
-        "could not be judged. It tells when a call begins, not how long it lasts: with "
+        "decide. points: the open zones together; at starts_at the boiler starts; null when the "
+        "house could not be judged. They tell when a call begins, not how long it lasts: with "
         "call_has_run true (the boiler has run in this call, or may have) the call goes on for "
-        "zones_in_call, however small fill_pct is. After the answer turns to heat VT still waits "
+        "zones_in_call, however few points are. After the answer turns to heat VT still waits "
         "vt_activation_delay_s; a valve must stay open all that time. zones_asking: how many need "
         "heat. boiler_command: VT's last command, worked out from its questions, not a reading of "
         "the boiler. heat_unavailable: whether the radiators get no heat from it. repairs: what "
@@ -402,7 +418,8 @@ class StatusTool(ReadTool):
         "boiler, and why?'."
     )
     notes = (
-        f"{_CALL} {_REASONS} {_VT_SIDE} answer_age_s: since the plugin last judged the house. "
+        f"{_MEASURE} {_CALL} {_REASONS} {_VT_SIDE} answer_age_s: since the plugin last judged the "
+        "house. "
         f"{_HIDDEN} zones_asking and zones_counted include them. {_CODES}"
     )
 
@@ -423,7 +440,8 @@ class StatusTool(ReadTool):
             **ask.coded(_HEAT_CALL, view, "answer", "reason", "control"),
             "answer_age_s": None if age is None else round(age),
             **_vt_said(ask),
-            "fill_pct": house["fill"] if judged else None,
+            "points": house["points"] if judged else None,
+            **_measure(house),
             "call_has_run": house["ran"] if judged else None,
             "zones_in_call": names if judged else None,
             "zones_in_call_not_exposed": len(in_call) - len(names) if judged else None,
@@ -535,18 +553,18 @@ class ZonesTool(ReadTool):
     name = f"{DOMAIN}__zones"
     title = "Zones and the boiler"
     description = (
-        "Each zone (a VT thermostat its central boiler counts) as the plugin sees it, the coldest "
-        "first. way: how it calls the boiler. temperature: it needs heat below its setpoint "
-        "(shortfall, negative above); percent: by its regulator's request (demand_pct); the other "
-        "figure is shown only. null: not chosen, and the zone does not call the boiler until its "
-        "way is chosen in the settings. own_limit is its 100 %: there it starts the boiler by "
-        "itself, if may_call_alone. part_pct: what it fills of the measure. to_end: what is left "
-        "until it has had enough; a zone in the call has the request asks until then, also just "
-        "above its setpoint. holds_call: the call goes on for it. role: what it does, or why it "
-        "does not count; held_open: open, not at its request. open: long enough. power_w null: not "
-        "given in VT; counts_as_pct: its weight, 100 for middle power. current false: nothing "
-        "current is known. notes: more on these. Use it for 'which zone keeps the boiler on?', "
-        "'why does this zone not call?'."
+        "Each zone (a VT thermostat its central boiler counts) as the plugin sees it, the coldest"
+        " first. way: how it calls the boiler. temperature: it needs heat below its setpoint "
+        "(shortfall, negative above); percent: by watts, power_w times its regulator's request "
+        "(demand_pct). null: not chosen, and the zone does not call the boiler until it is chosen"
+        " in the settings. points: what it brings; at starts_at together the boiler starts. "
+        "own_limit: from there it starts the boiler by itself, if may_call_alone; null by "
+        "percent: never by itself. to_end: what is left until it has had enough; a zone in the "
+        "call has the request asks until then. holds_call: the call goes on for it. role: what it"
+        " does, or why it does not count; held_open: open, not at its request. open: long enough."
+        " power_w null: not given in VT. counts_as_pct, by temperature: its weight, 100 for "
+        "middle power. current false: nothing current is known. notes: more. Use it for 'which "
+        "zone keeps the boiler on?', 'why does this zone not call?'."
     )
     notes = f"{_MEASURE} {_CALL} {_HOLDS} {_LIMIT_UNIT} {_ZONE_TERMS} {_HIDDEN} {_CODES}"
 
@@ -577,10 +595,11 @@ class ZonesTool(ReadTool):
                     "in_call": row["member"],
                     "in_call_text": ask.attribute(_ZONE_REQUEST, "member", row["member"]),
                     "holds_call": row["holds"],
-                    "part_pct": row["part"],
+                    "points": row["points"],
                     "own_limit": row["own_limit"],
                     "to_end": row["to_end"],
                     "limit_unit": _limit_unit(row["way"], ask.unit),
+                    "power_w": row["power_w"],
                     **details[row["id"]],
                 }
             )
@@ -589,6 +608,7 @@ class ZonesTool(ReadTool):
             "current": current,
             "evaluated_at": _evaluated_at(ask),
             **ask.coded(_HEAT_CALL, view, "reason"),
+            **_measure(view["house"]),
             "zones": zones,
             "zones_not_exposed": hidden if current else None,
         }
@@ -611,11 +631,11 @@ def _zone_details(ask: _Ask) -> dict[str, dict[str, Any]]:
 
 def _details(ask: _Ask, view: ZoneView) -> dict[str, Any]:
     attributes = zone_attributes(view, None, ask.runtime.settings, ask.unit)
-    power, never = usable_power(view.power_w), attributes["never"]
+    never = attributes["never"]
+    weighed = view.settings.way is not Way.PERCENT  # by per cent the watts count, no weight
     return {
         "open": view.result.open if view.result.opening_known else None,  # the sensor says no
-        "power_w": None if power is None else round(power, 1),
-        "counts_as_pct": round(view.weight * 100),
+        "counts_as_pct": round(view.weight * 100) if weighed else None,
         "full_demand_share_pct": attributes["asking_share"],
         "keeps_asking": attributes["rogue"],
         "never": never,
@@ -653,9 +673,9 @@ class HistoryTool(ReadTool):
         "next newer one or a gap (nobody watched); the last can be from before the window. "
         "plugin_answer: true for heat, false for none, null for no answer. decided_by vt: VT's own "
         "thresholds, or another plugin (control taken), decided, whatever plugin_answer says; what "
-        "they decided is not in the record. fill_pct: the figure at the entry's time, not after "
-        "it; 100 starts the boiler, a call that runs goes on below it. zones_asking: who needed "
-        "heat; counts true: it filled a part or was in the call, false: it did not count, for "
+        "they decided is not in the record. points: the figure at the entry's time, not after it; "
+        "starts_at starts the boiler, a call that runs goes on below it. zones_asking: who needed "
+        "heat; counts true: it had points or was in the call, false: it did not count, for "
         "example with its valve shut. zones_not_known: not readable, a silent thermometer, no way "
         "of calling chosen, or set to per cent and its thermostat gives none. older_not_shown: "
         "entries left out by limit. Use it for 'how often did the house call the boiler last "
@@ -663,9 +683,9 @@ class HistoryTool(ReadTool):
     )
     notes = (
         "counts true: a zone that only counts together, one that calls alone and one the call "
-        "still heats just above its setpoint look the same. fill_pct: the open zones together, in "
-        "per cent of what starts the boiler; it moves on within an entry. A zone not counted then "
-        "is in zones_not_known; a thermostat VT no longer has is left out. "
+        "still heats just above its setpoint look the same. points: the open zones together, no "
+        "per cent; they move on within an entry. A zone not counted then is in zones_not_known; a "
+        "thermostat VT no longer has is left out. "
         f"{_HIDDEN} {_CODES}"
     )
     parameters = probatio.Schema(
@@ -709,6 +729,7 @@ class HistoryTool(ReadTool):
         return {
             "from": _time(start),
             "to": _time(end),
+            "starts_at": round(START_POINTS),
             "entries": [{"time": _time(at), **entry} for at, entry in reversed(told)],
             "older_not_shown": len(inside) - len(told),
             "gaps": [{"from": _time(first), "to": _time(last)} for first, last in gaps],
@@ -743,18 +764,18 @@ def _recorded(ask: _Ask, record: Mapping[str, Any]) -> list[_Recorded]:
 
 def _entries(record: Mapping[str, Any], zones: list[_Recorded]) -> list[tuple[int, dict[str, Any]]]:
     """The record as it is told, oldest first, each entry with its time. A point begins an entry
-    where anything told but the figure of the fill changes, and after a gap; an entry has the fill
-    at its time."""
+    where anything told but the figure of the points changes, and after a gap; an entry has the
+    points at its time."""
     marks: dict[int, str] = {}
     entries: list[tuple[int, dict[str, Any]]] = []
     said: tuple[object, ...] | None = None
     seen = 0
-    for at, fill, call, _call_on, _call_off, decided_by, changed in record["points"]:
+    for at, points, call, _call_on, _call_off, decided_by, changed in record["points"]:
         marks.update(changed)
         asked = _asked(marks, zones)
-        says = (call, decided_by, fill is None, asked)
+        says = (call, decided_by, points is None, asked)
         if says != said or any(seen <= first < at for first, _last in record["gaps"]):
-            answer = {"plugin_answer": call, "decided_by": decided_by, "fill_pct": fill}
+            answer = {"plugin_answer": call, "decided_by": decided_by, "points": points}
             entries.append((at, {**answer, **asked}))
         said, seen = says, at
     return entries
@@ -791,22 +812,23 @@ class SettingsTool(ReadTool):
     name = f"{DOMAIN}__settings"
     title = "Boiler demand settings"
     description = (
-        "The settings the plugin judges with now. home: its page 'Home' by sections: for each way "
-        "of calling the limit (there a zone of middle power starts the boiler by itself) and the "
-        "end (there a zone has had enough); for both how long the need must last; and how to tell "
-        "that the water still heats, for the sensor 'Heat unavailable'. in_use false: it does "
-        "nothing now: no counted zone calls that way, or another choice hides it. zones: way null: "
-        "not chosen, the zone does not call the boiler until its way is chosen in the settings. "
-        "own_limit null: worked out from the home's limit and the zone's power; the figure in "
-        "force is in the zones tool. keep, only where it may not call alone: whether it is heated "
-        "on once the other zones are done. not_usable, not_usable_of_zones (setting null: all of "
-        "it): stored settings that were wrong and are back at their defaults; "
-        "not_usable_not_exposed counts the others, also those of thermostats VT no longer has. Use "
-        "it for 'how is it set up?'."
+        "The settings the plugin judges with now. home: its page 'Home' by sections: by "
+        "temperature the limit (there a zone of middle power starts the boiler by itself); for "
+        "each way of calling the end (there a zone has had enough); for both how long the need "
+        "must last; and how to tell that the water still heats, for the sensor 'Heat unavailable'. "
+        "in_use false: it does nothing now. zones: way null: not chosen, the zone does not call "
+        "the boiler until its way is chosen in the settings. own_limit null: worked out from the "
+        "zone's power, by percent with VT's power threshold; the figure in force is in the zones "
+        "tool. keep, only where it may not call alone: whether it is heated on once the other "
+        "zones are done. not_usable, not_usable_of_zones (setting null: all of it): stored "
+        "settings that were wrong and are back at their defaults; not_usable_not_exposed counts "
+        "the others. Use it for 'how is it set up?'."
     )
     notes = (
-        f"own_limit is in limit_unit. An entity is named only where it is exposed. {_HIDDEN} "
-        f"{_CODES}"
+        "own_limit is in limit_unit; by percent it is the request from which the zone calls alone. "
+        "in_use false: no counted zone calls that way, or another choice hides it. "
+        "not_usable_not_exposed: also those of thermostats VT no longer has. An entity is named "
+        f"only where it is exposed. {_HIDDEN} {_CODES}"
     )
 
     def answer(self, ask: _Ask, args: Mapping[str, Any]) -> dict[str, Any]:
@@ -878,9 +900,9 @@ def _shown(ask: _Ask, item: OptionField, value: Any) -> Any:
 
 def _zone_set(ask: _Ask, name: str, zone: ZoneSettings, degrees: Degrees) -> dict[str, Any]:
     """What is set for a zone that may be told."""
-    way, own = zone.way, None
-    if way is not None and zone.own is not None and (item := field_of(OWN_KEYS[way])) is not None:
-        own = to_shown(item, zone.own, degrees)
+    way, own = zone.way, written(zone)
+    if way is not None and own is not None and (item := field_of(OWN_KEYS[way])) is not None:
+        own = to_shown(item, own, degrees)
     keep = None if zone.may_call else zone.keep.value
     return {
         "name": name,

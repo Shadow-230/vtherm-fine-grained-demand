@@ -4,7 +4,7 @@ unavailable", whether the radiators get no heat from it.
 The heat call. On: heat; off: no heat; unknown: the plugin does not work now and VT's thresholds
 decide. It is what VT gets when it asks, not a control signal to act on (E3-32): VT sends the
 boiler's commands. Its attributes say why, whether VT follows, what VT's thresholds said at its
-last question, and name the zones that count with the part of each
+last question, and name the zones that count with the points of each
 (``entity.heat_call_attributes``).
 
 Heat unavailable. On: the boiler is off and its water no longer heats; off: heat available;

@@ -31,7 +31,7 @@ from homeassistant.util.unit_conversion import TemperatureDeltaConverter
 from .const import DOMAIN
 from .core.house import UNREADABLE as UNREADABLE_BLOCKS
 from .core.house import HouseReason, Outcome, Role, ZoneShare
-from .core.params import HouseParams, Way
+from .core.params import HouseParams, Way, ZoneSettings, usable_threshold, written
 from .core.reading import Problem
 from .core.zone import Block
 
@@ -54,11 +54,14 @@ __all__ = [
     "ZbdZoneEntity",
     "ZoneEntities",
     "ZoneRequest",
+    "by_threshold",
     "delta",
     "heat_call_attributes",
     "iso",
     "limit_up",
     "percent",
+    "percent_up",
+    "points",
     "zone_attributes",
     "zone_request_state",
 ]
@@ -136,6 +139,13 @@ def percent(value: object) -> float | None:
     return None if number is None else math.floor((number + 1e-6) * 1000) / 10
 
 
+def points(value: object) -> int | None:
+    """A part of the measure in points, 0.75 -> 75, where 1 (100 points) starts the boiler: whole,
+    down, so never shown as reached while it is not. Not capped: a zone may have more."""
+    number = _finite(value)
+    return None if number is None else math.floor((number + 1e-6) * 100)
+
+
 def limit_up(value: object, digits: int) -> float | None:
     """A limit in the unit it is shown in, up: per cent to 1 digit, degrees to 2; never shown
     lower than it is."""
@@ -144,6 +154,14 @@ def limit_up(value: object, digits: int) -> float | None:
         return None
     scale = 10.0**digits
     return math.ceil((number - 1e-6) * scale) / scale
+
+
+def percent_up(value: object) -> float | None:
+    """A request from which a zone acts, 0.125 -> 12.5, up; None where a full one is not enough."""
+    number = _finite(value)
+    if number is None or number > 1.0 + 1e-6:
+        return None
+    return limit_up(min(number, 1.0) * 100, 1)
 
 
 def _whole_percent(value: object) -> int | None:
@@ -159,6 +177,12 @@ def _pairs(snapshot: Snapshot) -> list[tuple[ZoneView, ZoneShare]]:
     if any(view.unique_id not in shares for view in snapshot.zones):
         return []
     return [(view, shares[view.unique_id]) for view in snapshot.zones]
+
+
+def by_threshold(settings: ZoneSettings) -> bool:
+    """Whether only VT's power threshold can give the zone points: it calls by per cent, with no
+    per cent of its own written in."""
+    return settings.way is Way.PERCENT and written(settings) is None
 
 
 def _on_off(value: bool | None) -> str | None:
@@ -190,8 +214,10 @@ def heat_call_attributes(
     decision's: they differ while the plugin is blind, failed or recovering.
 
     While the last evaluation failed or the plugin is blind, nothing of the zones is shown as
-    current: the fill is None, the zone lists empty. The control and VT's last question are not of
-    the snapshot (they are as VT last said), so they stay; without a ``control`` they are None."""
+    current: the points are None, the zone lists empty. The control and VT's last question are not
+    of the snapshot (they are as VT last said), so they stay; without a ``control`` they are None.
+    VT's power threshold is the one the plugin works with, also while it is blind; None: off, or
+    never read."""
     decision = snapshot.decision
     current = not failed and not blind
     pairs = _pairs(snapshot) if current else []
@@ -202,15 +228,17 @@ def heat_call_attributes(
     )
     asked = control.asked if control is not None else None
     valued = [(view, share) for view, share in pairs if share.value is not None]
+    threshold = None if failed else usable_threshold(snapshot.threshold_w)
     return {
         "answer": answer.value,
         "reason": _reason(decision.reason.value, failed, blind),
         "control": control.state.value if control is not None else None,
         "vt_thresholds": _on_off(asked.thresholds) if asked is not None else None,
         "vt_boiler": _on_off(asked.boiler_on) if asked is not None else None,
-        "fill": percent(decision.fill) if judged else None,
+        "points": points(decision.fill) if judged else None,
+        "vt_power_threshold": None if threshold is None else round(threshold),
         "zones_calling": [
-            {"zone": view.title, "way": _way(view), "part": percent(share.part)}
+            {"zone": view.title, "way": _way(view), "points": points(share.part)}
             for view, share in pairs
             if share.part > 0
         ],
@@ -280,13 +308,14 @@ def zone_attributes(
     """A zone request sensor's attributes: why, rounded so they change with a new reading or
     request. Temperature differences are in Home Assistant's temperature ``unit``, which
     ``temperature_unit`` names; the core and the diagnostics keep kelvin. ``own_limit`` and
-    ``to_end`` are in the zone's own way."""
+    ``to_end`` are in the zone's own way; by per cent ``own_limit`` is None where not even a full
+    request starts the boiler."""
     result = view.result
     way = view.settings.way
     own = share.own_limit if share is not None else None
     to_end = _to_end(view, share, settings.house)
     if way is Way.PERCENT:
-        own_shown = None if own is None else limit_up(own * 100, 1)
+        own_shown = percent_up(own)
         end_shown = percent(to_end)
     else:
         own_shown = limit_up(delta(own, unit, 9), 2)
@@ -303,7 +332,7 @@ def zone_attributes(
         "demand": percent(result.demand),
         "shortfall": delta(result.shortage_k, unit, 2),
         "temperature_unit": unit,
-        "part": percent(share.part) if share is not None else None,
+        "points": points(share.part) if share is not None else None,
         "own_limit": own_shown,
         "to_end": end_shown,
         "asking_share": _whole_percent(view.asking_share),

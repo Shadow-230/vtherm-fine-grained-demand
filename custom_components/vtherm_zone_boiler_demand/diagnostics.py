@@ -101,6 +101,7 @@ def _snapshot(snapshot: Snapshot | None) -> dict[str, Any] | None:
         "decision": plain(snapshot.decision),
         "boiler_on": snapshot.boiler_on,
         "central": plain(snapshot.central),
+        "threshold_w": plain(snapshot.threshold_w),
         "registration": plain(snapshot.registration),
         "others": len(snapshot.others),
         "compare": plain(snapshot.compare),

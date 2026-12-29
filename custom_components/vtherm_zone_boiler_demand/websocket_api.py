@@ -36,6 +36,7 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .const import DOMAIN
 from .core.answer import ANSWER_MAX_AGE_S
+from .core.params import usable_power
 from .core.zone import temperature_of
 from .entity import (
     FAILED_REASON,
@@ -69,7 +70,7 @@ _ROW_KEYS: Final = (
     "holds",
     "demand",
     "shortfall",
-    "part",
+    "points",
     "own_limit",
     "to_end",
 )
@@ -133,6 +134,7 @@ def _zones(snapshot: Snapshot, settings: Settings, unit: str) -> list[dict[str, 
                 "way": None if attributes["way"] == NOT_CHOSEN else attributes["way"],
                 "temperature": _temperature(given.current, recent, unit),
                 "setpoint": _temperature(given.target, known, unit),
+                "power_w": _rounded(usable_power(view.power_w), 1),
             }
         )
     return sorted(rows, key=_zone_order)
@@ -198,7 +200,11 @@ def dashboard_view(hass: HomeAssistant, runtime: ZbdRuntime) -> dict[str, Any]:
         if not failed:
             zones = _zones(snapshot, settings, unit)
             state = snapshot.decision.state
-            house = {"fill": attributes["fill"], "ran": state.on and state.ran}
+            house = {
+                "points": attributes["points"],
+                "threshold_w": attributes["vt_power_threshold"],
+                "ran": state.on and state.ran,
+            }
     return {
         "answer": answer.value,
         "reason": reason,

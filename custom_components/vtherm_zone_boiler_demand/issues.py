@@ -2,9 +2,10 @@
 to ask the plugin about the boiler (or another plugin holding the one place), VT's central boiler
 not working with the plugin, the boiler left on, VT's thresholds both off, a zone that cannot be
 read, keeps asking or can never call, a zone VT gives no safety delay, a zone with no way of
-calling chosen or one its thermostat cannot serve, a zone without a power, no time for the valves
-in VT, no valve's state known, every thermometer silent, a zone far too cold without heat, stored
-settings replaced. None of them changes a decision.
+calling chosen or one its thermostat cannot serve, zones that call by per cent with no power
+threshold in VT, a zone without a power, no time for the valves in VT, no valve's state known,
+every thermometer silent, a zone far too cold without heat, stored settings replaced. None of them
+changes a decision.
 
 Each repair has a condition, read from the runtime's last snapshot and its view of VT's control
 after every evaluation, and a hold (``core/persist.py``): it is raised once its condition has held
@@ -38,11 +39,11 @@ from homeassistant.util.hass_dict import HassKey
 
 from .const import DOMAIN, VT_REQUIRED
 from .core.never import NeverCall
-from .core.params import NO_SAFETY_DELAY_S, Way, usable_power
+from .core.params import NO_SAFETY_DELAY_S, Way, usable_power, usable_threshold
 from .core.persist import Hold, HoldState, step_hold
 from .core.reading import Problem
 from .core.zone import SHORTFALL_TOLERANCE_K
-from .entity import SKIPPED_BLOCKS
+from .entity import SKIPPED_BLOCKS, by_threshold
 from .options import ZONES, Settings, clean_options
 from .runtime import ControlState, valve_time
 from .vt_boundary import DeciderStatus, VtCentral, count_threshold_off, power_threshold_off
@@ -69,6 +70,7 @@ class IssueKey(StrEnum):
     NO_ZONES = "no_zones"
     SAFETY_DELAY_MISSING = "safety_delay_missing"
     WAY_MISSING = "way_missing"
+    POWER_THRESHOLD_MISSING = "power_threshold_missing"
     POWER_MISSING = "power_missing"
     NO_VALVE_TIME = "no_valve_time"
     OPENING_UNKNOWN = "opening_unknown"
@@ -103,6 +105,7 @@ HOUSE_KEYS: Final = (
     IssueKey.NO_ZONES,
     IssueKey.SAFETY_DELAY_MISSING,
     IssueKey.WAY_MISSING,
+    IssueKey.POWER_THRESHOLD_MISSING,
     IssueKey.POWER_MISSING,
     IssueKey.NO_VALVE_TIME,
     IssueKey.OPENING_UNKNOWN,
@@ -110,9 +113,10 @@ HOUSE_KEYS: Final = (
     IssueKey.SETTINGS_REPLACED,
 )
 """The repairs that are not a zone's: each issue id is its key."""
-RENEWED: Final = frozenset(
-    {IssueKey.SAFETY_DELAY_MISSING, IssueKey.WAY_MISSING, IssueKey.POWER_MISSING}
-)
+TOLD_ANEW: Final = frozenset({IssueKey.WAY_MISSING, IssueKey.POWER_THRESHOLD_MISSING})
+"""The repairs whose zones may get cold: other zones are told also to a user who ignored the last
+ones."""
+RENEWED: Final = TOLD_ANEW | {IssueKey.SAFETY_DELAY_MISSING, IssueKey.POWER_MISSING}
 """The repairs whose raised text is renewed when its placeholders change (the zones listed); the
 others keep the text they were raised with until they clear."""
 VERY_COLD_K: Final = 2.0
@@ -418,14 +422,30 @@ def _way_missing(snapshot: Snapshot | None) -> Condition:
 
 
 def _power_missing(snapshot: Snapshot | None) -> Condition:
-    """A counted zone without a usable power, those off too; one zone alone needs none. It is read
-    from VT's entries, so it does not wait for VT itself."""
-    names: list[str] = []
+    """A counted zone without a usable power, those off too; one zone alone needs none, unless only
+    VT's power threshold gives it points. It is read from VT's entries, so it does not wait for VT
+    itself."""
+    without: list[ZoneView] = []
     value: bool | None = None
     if snapshot is not None:
-        names = [_name(view) for view in snapshot.zones if usable_power(view.power_w) is None]
-        value = len(snapshot.zones) > 1 and bool(names)
-    return _listed(IssueKey.POWER_MISSING, names, value, VT_HOLD)
+        without = [view for view in snapshot.zones if usable_power(view.power_w) is None]
+        value = bool(without) and (len(snapshot.zones) > 1 or by_threshold(without[0].settings))
+    return _listed(IssueKey.POWER_MISSING, [_name(view) for view in without], value, VT_HOLD)
+
+
+def _power_threshold_missing(snapshot: Snapshot | None) -> Condition:
+    """Counted zones, those off too, that only VT's power threshold can give points, while it is off
+    (told at once) or was never read (after VT's hold)."""
+    seen = _accepted(snapshot)
+    names: list[str] = []
+    value: bool | None = None
+    hold = AT_ONCE
+    if seen is not None:
+        names = [_name(view) for view in seen.zones if by_threshold(view.settings)]
+        value = bool(names) and usable_threshold(seen.threshold_w) is None
+        if value and seen.threshold_w is None:
+            hold = VT_HOLD
+    return _listed(IssueKey.POWER_THRESHOLD_MISSING, names, value, hold)
 
 
 def _no_valve_time(snapshot: Snapshot | None, control: ControlView | None) -> Condition:
@@ -637,6 +657,7 @@ def conditions(
     result = _house(seen, control, entry_id)
     result.append(_safety_delay(seen))
     result.append(_way_missing(seen))
+    result.append(_power_threshold_missing(seen))
     result.append(_power_missing(seen))
     result.append(_no_valve_time(seen, control))
     result.append(_opening_unknown(seen))
@@ -826,9 +847,8 @@ class IssueWatcher:
                     )
                 ):
                     # Created again in place: Home Assistant keeps an "ignore" the user gave.
-                    # Other zones without a way are told anew: ignoring one is not ignoring
-                    # the next, which may get cold.
-                    if condition.key is IssueKey.WAY_MISSING:
+                    # Ignoring one zone that may get cold is not ignoring the next.
+                    if condition.key in TOLD_ANEW:
                         ir.async_delete_issue(self._hass, DOMAIN, issue_id)
                     self._create(condition)
             elif before.raised and not after.raised:
