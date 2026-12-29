@@ -1320,7 +1320,7 @@ UNIT_PATTERNS = (
     re.compile(r"(?<![\w{])K(?![\w}])"),
     re.compile(r"\b(kelvin|celsius|fahrenheit)\w*", re.IGNORECASE),
 )
-PLAN_ERRORS = ["out_of_range", "own_too_low", "own_too_high", "own_needless"]
+PLAN_ERRORS = ["out_of_range", "not_chosen", "own_too_low", "own_too_high", "own_needless"]
 """The errors both flows carry, beside the pump's two."""
 
 
