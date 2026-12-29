@@ -39,6 +39,7 @@ from custom_components.vtherm_zone_boiler_demand.vt_boundary import (
     DeciderStatus,
     Request,
     ThresholdResult,
+    ToldThreshold,
     VtAsk,
     VtBoiler,
     VtCentral,
@@ -46,6 +47,7 @@ from custom_components.vtherm_zone_boiler_demand.vt_boundary import (
     power_threshold_off,
     read_central,
     set_count_threshold,
+    told_threshold,
     vt_version,
 )
 from custom_components.vtherm_zone_boiler_demand.zones import LINKS_KEY
@@ -167,6 +169,7 @@ def test_the_value_types_are_frozen() -> None:
         count_threshold=None,
         power_threshold=None,
         power_threshold_w=None,
+        power_threshold_unit=None,
     )
     with pytest.raises(FrozenInstanceError):
         central.vt_loaded = False  # type: ignore[misc]
@@ -1604,6 +1607,7 @@ async def test_the_power_threshold_is_given_in_watts_too(
     central = read_central(hass)
     assert central.power_threshold == shown  # as VT shows it
     assert central.power_threshold_w == pytest.approx(watts)
+    assert central.power_threshold_unit == unit
 
 
 @pytest.mark.parametrize(
@@ -1617,7 +1621,7 @@ async def test_a_power_threshold_in_a_unit_not_known_has_no_watts(
     add_threshold(hass, "power", "350", unit)
     central = read_central(hass)
     assert central.power_threshold == 350.0
-    assert central.power_threshold_w is None
+    assert (central.power_threshold_w, central.power_threshold_unit) == (None, None)
 
 
 @pytest.mark.parametrize("unit", ["W", "kW"])
@@ -1637,6 +1641,128 @@ async def test_a_power_threshold_below_0_never_becomes_one_to_reach(hass: HomeAs
     add_threshold(hass, "power", "-350")
     watts = read_central(hass).power_threshold_w
     assert watts is None or watts <= 0.0
+
+
+# --- the power threshold that holds: a change of its unit alone is none -------------------------
+
+
+def told(
+    hass: HomeAssistant, state: str, unit: object, last: ToldThreshold | None = None
+) -> ToldThreshold | None:
+    """What holds once VT's number shows this, after ``last``."""
+    add_threshold(hass, "power", state, unit)
+    return told_threshold(read_central(hass), last)
+
+
+@pytest.mark.parametrize(
+    ("state", "unit", "watts"),
+    [
+        ("1.5", "kW", 1500.0),
+        ("1.5", "W", 1.5),
+        ("500", "W", 500.0),
+        ("0", "W", 0.0),
+        ("0", "kW", 0),
+    ],
+)
+async def test_the_first_power_threshold_is_taken_as_shown(
+    hass: HomeAssistant, state: str, unit: str, watts: float
+) -> None:
+    assert told(hass, state, unit) == ToldThreshold(float(state), unit, watts)
+
+
+@pytest.mark.parametrize(
+    ("state", "unit", "again", "other", "watts"),
+    [
+        ("1.5", "kW", "1.5", "W", 1500.0),
+        ("500", "W", "500", "kW", 500.0),
+        ("500", "W", "500.0", "kW", 500.0),  # the same number, written another way
+        ("0", "W", "0.0", "kW", 0.0),  # off stays off
+        ("0.0", "kW", "0", "W", 0.0),
+    ],
+)
+async def test_the_same_number_in_the_other_unit_is_no_new_threshold(
+    hass: HomeAssistant, state: str, unit: str, again: str, other: str, watts: float
+) -> None:
+    """VT changes the unit with the home's power sensor and does not convert the number."""
+    first = told(hass, state, unit)
+    assert first is not None
+    held = told(hass, again, other, first)
+    assert held == first
+    assert told(hass, again, other, held) == first  # for as long as it is shown so
+    back = told(hass, state, unit, held)
+    assert back == first
+    assert back.watts == watts
+
+
+@pytest.mark.parametrize(
+    ("state", "unit", "then", "other", "watts"),
+    [
+        ("1.5", "kW", "2", "kW", 2000.0),
+        ("1.5", "kW", "1500", "W", 1500.0),
+        ("1.5", "kW", "200", "W", 200.0),
+        ("500", "W", "0.6", "kW", 600.0),
+        ("500", "W", "501", "W", 501.0),
+        ("1.5", "kW", "0", "W", 0.0),  # switched off, whatever the unit
+        ("0", "W", "1.5", "kW", 1500.0),
+    ],
+)
+@pytest.mark.parametrize("held_first", [False, True], ids=["at-once", "after-the-unit-changed"])
+async def test_another_number_is_a_new_threshold_with_its_unit_or_without(
+    hass: HomeAssistant,
+    state: str,
+    unit: str,
+    then: str,
+    other: str,
+    watts: float,
+    held_first: bool,
+) -> None:
+    last = told(hass, state, unit)
+    if held_first:
+        last = told(hass, state, "W" if unit == "kW" else "kW", last)
+    assert told(hass, then, other, last) == ToldThreshold(float(then), other, watts)
+
+
+@pytest.mark.parametrize(
+    ("state", "unit"),
+    [
+        ("unavailable", "kW"),
+        ("unknown", "kW"),
+        ("nan", "kW"),
+        ("inf", "kW"),
+        ("2,5", "kW"),
+        ("much", "kW"),
+        ("", "kW"),
+        ("-2", "kW"),
+        ("-1.5", "W"),
+        ("2", ABSENT),
+        ("2", None),
+        ("2", "MW"),
+        ("2", "%"),
+        ("2", 5),
+    ],
+    ids=repr,
+)
+async def test_a_power_threshold_that_cannot_be_read_leaves_the_last_one(
+    hass: HomeAssistant, state: str, unit: object
+) -> None:
+    """Negative: neither watts nor a unit come out of it, so nothing new is told; after it the
+    same number in the other unit is still no new one."""
+    first = told(hass, "1.5", "kW")
+    held = told(hass, state, unit, first)
+    central = read_central(hass)
+    assert (central.power_threshold_w, central.power_threshold_unit) == (None, None)
+    assert held == first == ToldThreshold(1.5, "kW", 1500.0)
+    assert told(hass, "1.5", "W", held) == first
+    assert told(hass, state, unit) is None  # nothing was ever told: still nothing
+
+
+async def test_a_power_threshold_whose_entity_is_gone_leaves_the_last_one(
+    hass: HomeAssistant,
+) -> None:
+    first = told(hass, "1.5", "kW")
+    hass.states.async_remove(POWER)
+    assert told_threshold(read_central(hass), first) == first
+    assert told_threshold(read_central(hass), None) is None
 
 
 async def test_a_missing_threshold_state_or_entity_is_none(hass: HomeAssistant) -> None:

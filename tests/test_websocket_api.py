@@ -987,8 +987,16 @@ async def test_a_zone_whose_valve_is_not_known_to_be_open_has_no_points(
 
 @pytest.mark.parametrize(
     ("threshold", "power"),
-    [("0", POWER_W), ("unavailable", POWER_W), ("nan", POWER_W), (THRESHOLD_W, 1.0)],
-    ids=["off", "unavailable", "nan", "no-power"],
+    [
+        ("0", POWER_W),
+        ("unavailable", POWER_W),
+        ("nan", POWER_W),
+        (THRESHOLD_W, 1.0),
+        (THRESHOLD_W, 15.0),
+        (THRESHOLD_W, 2e7),
+        (THRESHOLD_W, -500.0),
+    ],
+    ids=["off", "unavailable", "nan", "no-power", "too-small", "too-large", "below-0"],
 )
 async def test_without_a_threshold_or_a_power_a_zone_by_per_cent_starts_nothing_and_says_why(
     home: Home, ask: Asker, threshold: str, power: float
@@ -999,7 +1007,7 @@ async def test_without_a_threshold_or_a_power_a_zone_by_per_cent_starts_nothing_
     assert_whole_answer(answer)
     [row] = answer["zones"]
     assert (row["role"], row["points"], row["own_limit"]) == ("no_power", 0, None)
-    assert row["power_w"] == (None if power == 1.0 else power)
+    assert row["power_w"] == (power if power == POWER_W else None)  # a figure not used: none
     assert answer["answer"] == "idle"
     assert answer["house"]["points"] == 0
     known = answer["house"]["threshold_w"]
@@ -1025,6 +1033,19 @@ async def test_from_the_per_cent_given_a_zone_calls_whatever_vts_threshold_is(
     assert row["points"] == (100 if calls else 0)
     assert answer["answer"] == ("heat" if calls else "idle")
     assert row["role"] == ("calls" if calls else "no_power")
+
+
+@pytest.mark.parametrize(
+    ("power", "shown"), [(15.0, None), (1.0, None), (20.0, 20.0), (1000.0, 1000.0)]
+)
+async def test_by_temperature_too_a_power_that_is_not_used_is_not_shown(
+    home: Home, ask: Asker, power: float, shown: float | None
+) -> None:
+    zone = Z("entry-living", "Living room", lack=0.5, demand=0.5, power=power)
+    await build(home, H(zones=(zone,), horizon_s=600))
+    answer = await ask()
+    [row] = answer["zones"]
+    assert (row["power_w"], answer["answer"]) == (shown, "heat")
 
 
 @pytest.mark.parametrize(

@@ -5742,6 +5742,69 @@ async def test_the_last_power_threshold_read_stands(home: Home, lost: str) -> No
     assert runtime.command is True
 
 
+@pytest.mark.parametrize("between", [None, "unavailable"], ids=["at-once", "after-a-gap"])
+async def test_a_threshold_shown_a_thousand_times_lower_by_its_unit_alone_starts_nothing(
+    home: Home, between: str | None
+) -> None:
+    """VT gives its number the unit W while the home's power sensor is missing, and does not
+    convert it: 1.5 kW is shown as 1.5 W, which any request would reach."""
+    runtime = await asking_watts(home, 0.2, threshold="1.5", unit="kW")
+    assert (snap(runtime).threshold_w, runtime.command) == (1500.0, False)
+    if between is not None:
+        home.power_threshold(between)
+        await home.advance(300)
+    home.power_threshold("1.5", "W")
+    await home.advance(3600)
+    assert snap(runtime).central.power_threshold_w == 1.5  # what VT shows
+    assert snap(runtime).threshold_w == 1500.0
+    assert snap(runtime).decision.zones["z1"].part == pytest.approx(200.0 / 1500.0)
+    assert runtime.command is False
+    assert True not in home.boiler.commands
+    home.power_threshold("1.5", "kW")  # the sensor is back
+    await home.advance(300)
+    assert (snap(runtime).threshold_w, runtime.command) == (1500.0, False)
+    home.power_threshold("200", "W")  # another number: a threshold somebody has set
+    await home.advance(30)
+    assert (snap(runtime).threshold_w, runtime.command) == (200.0, True)
+
+
+async def test_a_threshold_shown_a_thousand_times_higher_by_its_unit_alone_holds_no_call_back(
+    home: Home,
+) -> None:
+    """The other way round: 500 W is shown as 500 kW once the sensor, in kW, is there."""
+    runtime = await asking_watts(home, 0.2, threshold="500", unit="W")
+    home.power_threshold("500", "kW")
+    await home.advance(300)
+    assert snap(runtime).central.power_threshold_w == 500_000.0
+    assert (snap(runtime).threshold_w, runtime.command) == (500.0, False)
+    home.fakes["z1"].on_percent = 0.5
+    await home.advance(30)
+    assert runtime.command is True
+    assert home.boiler.burning is True
+    home.fakes["z1"].on_percent = 0.0
+    await home.advance(300)
+    assert runtime.command is False
+    home.power_threshold("0.6", "kW")
+    home.fakes["z1"].on_percent = 0.5
+    await home.advance(300)
+    assert (snap(runtime).threshold_w, runtime.command) == (600.0, False)
+
+
+async def test_a_new_start_takes_the_power_threshold_as_it_is_shown(home: Home) -> None:
+    """What was held is not kept over a start."""
+    first = await asking_watts(home, 0.2, threshold="500", unit="W")
+    home.power_threshold("500", "kW")
+    await home.advance(300)
+    assert snap(first).threshold_w == 500.0
+    await first.async_stop()
+    second = await home.start(Settings(zones={"z1": BY_PERCENT}))
+    await home.advance(300)
+    assert snap(second).threshold_w == 500_000.0
+    home.fakes["z1"].on_percent = 1.0
+    await home.advance(300)
+    assert second.command is False
+
+
 async def test_a_power_threshold_switched_off_is_no_lost_one(home: Home) -> None:
     """0 is read, and is off at once; set again, the zone calls by it."""
     runtime = await asking_watts(home, 0.2)
