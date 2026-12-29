@@ -412,9 +412,17 @@
       "title": "Versatile Thermostat's power threshold is off",
       "description": "These zones call by per cent: {zones}. Without a power threshold in Versatile Thermostat's central boiler they do not start the boiler. Set its entity “Power activation threshold”, give a zone that may call alone a per cent of its own, or let it call by temperature. If the threshold is set, check that this entity is not disabled."
     },
+    "power_threshold_high": {
+      "title": "Versatile Thermostat's power threshold is out of reach",
+      "description": "The zones that call by per cent have {power} W together: {zones}. The power threshold in Versatile Thermostat is {threshold} W, so they never start the boiler. Lower it (its entity “Power activation threshold”; look at its unit too), give a zone that may call alone a per cent of its own, or let it call by temperature."
+    },
+    "power_needed": {
+      "title": "Zones without a power do not start the boiler",
+      "description": "These zones call by per cent and have no power in Versatile Thermostat, or only its default value: {zones}. They get no points, so they do not start the boiler. Enter “Device power” in the settings of each of these thermostats in Versatile Thermostat (one kilowatt in watts), or give a zone that may call alone a per cent of its own."
+    },
     "power_missing": {
       "title": "The power of some zones is not given",
-      "description": "These zones have no power in Versatile Thermostat, or only its default value: {zones}. A zone that calls by temperature then counts as a middle one: a big one calls the boiler too late, a small one too soon. A zone that calls by per cent does not start the boiler, unless you give it a per cent of its own. Enter “Device power” in the settings of each of these thermostats in Versatile Thermostat; one kilowatt has to be entered in watts."
+      "description": "These zones have no power in Versatile Thermostat, or only its default value: {zones}. A zone that calls by temperature then counts as a middle one: a big one calls the boiler too late, a small one too soon. By per cent such a zone adds no points to those of the others. Enter “Device power” in the settings of each of these thermostats in Versatile Thermostat; one kilowatt has to be entered in watts."
     },
     "no_valve_time": {
       "title": "The boiler may start before the valves are open",

@@ -446,6 +446,8 @@ class VtCentral:
     """As VT's number shows it, in that number's unit."""
     power_threshold_w: float | None = None
     """The same in watts: 0 is off; None: not readable, its unit neither W nor kW included."""
+    power_threshold_unit: str | None = None
+    """The unit it was worked out by; None with ``power_threshold_w``."""
     version: str | None = None
     """The loaded VT's version, for the texts; None while it cannot be read."""
 
@@ -521,13 +523,42 @@ def _number(hass: HomeAssistant, entity_id: str | None) -> float | None:
     return _finite(number)
 
 
-def _watts(hass: HomeAssistant, entity_id: str | None) -> float | None:
-    """A number entity's power in watts, by the unit it shows; None below 0, for a value that is no
-    finite number, and for any unit but W and kW."""
+def _watts(hass: HomeAssistant, entity_id: str | None) -> tuple[float | None, str | None]:
+    """A number entity's power in watts, by the unit it shows, and that unit; None for both below 0,
+    for a value that is no finite number, and for any unit but W and kW."""
     number = _number(hass, entity_id)
     state = hass.states.get(entity_id) if entity_id is not None and number is not None else None
     unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if state is not None else None
-    return power_of(number, unit) if unit in (UnitOfPower.WATT, UnitOfPower.KILO_WATT) else None
+    if unit not in (UnitOfPower.WATT, UnitOfPower.KILO_WATT):
+        return None, None
+    power = power_of(number, unit)
+    return (None, None) if power is None else (power, str(unit))
+
+
+@dataclass(frozen=True, slots=True)
+class ToldThreshold:
+    """VT's power threshold as it was last told."""
+
+    number: float
+    """As VT's number showed it, in ``unit``."""
+    unit: str
+    watts: float
+
+
+def told_threshold(central: VtCentral, last: ToldThreshold | None) -> ToldThreshold | None:
+    """The power threshold that holds now: what VT shows, or ``last`` while it cannot be read.
+
+    VT gives its number the unit of the home's power sensor and falls back to W while that sensor
+    is not there, without converting the number: 1.5 kW is then shown as 1.5 W, or 500 W as 500 kW.
+    So the same number in the other unit is no new threshold: ``last`` stands until the number
+    itself changes. (Whoever changes the unit on purpose restarts VT, which converts it.)"""
+    number, watts = central.power_threshold, central.power_threshold_w
+    unit = central.power_threshold_unit
+    if number is None or watts is None or unit is None:
+        return last
+    if last is not None and number == last.number and unit != last.unit:
+        return last
+    return ToldThreshold(number, unit, watts)
 
 
 def read_central(hass: HomeAssistant) -> VtCentral:
@@ -538,12 +569,14 @@ def read_central(hass: HomeAssistant) -> VtCentral:
         _LOGGER.debug("Could not read VT's central configuration", exc_info=True)
         boiler = VtBoiler()
     power_id = _number_id(hass, POWER_THRESHOLD_UNIQUE_ID)
+    threshold_w, threshold_unit = _watts(hass, power_id)
     return VtCentral(
         vt_loaded=_vt_loaded(hass),
         boiler=boiler,
         count_threshold=_number(hass, _number_id(hass, COUNT_THRESHOLD_UNIQUE_ID)),
         power_threshold=_number(hass, power_id),
-        power_threshold_w=_watts(hass, power_id),
+        power_threshold_w=threshold_w,
+        power_threshold_unit=threshold_unit,
         version=vt_version(hass),
     )
 

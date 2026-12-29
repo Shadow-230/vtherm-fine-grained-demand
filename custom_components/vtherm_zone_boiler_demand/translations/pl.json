@@ -412,9 +412,17 @@
       "title": "Próg mocy w Versatile Thermostat jest wyłączony",
       "description": "Te strefy wołają według procentów: {zones}. Bez progu mocy w kotle centralnym Versatile Thermostat nie uruchomią kotła. Ustaw jego encję „Power activation threshold”, podaj własny procent strefie, która może wołać sama, albo wybierz dla niej wołanie według temperatury. Jeśli próg jest ustawiony, sprawdź, czy ta encja nie jest wyłączona."
     },
+    "power_threshold_high": {
+      "title": "Próg mocy w Versatile Thermostat jest nieosiągalny",
+      "description": "Strefy, które wołają według procentów, mają razem {power} W: {zones}. Próg mocy w Versatile Thermostat wynosi {threshold} W, więc nigdy nie uruchomią kotła. Zmniejsz go (jego encja „Power activation threshold”; sprawdź też jej jednostkę), podaj własny procent strefie, która może wołać sama, albo wybierz dla niej wołanie według temperatury."
+    },
+    "power_needed": {
+      "title": "Strefy bez podanej mocy nie uruchomią kotła",
+      "description": "Te strefy wołają według procentów, a w Versatile Thermostat nie mają podanej mocy albo mają tylko wartość domyślną: {zones}. Nie dostają punktów, więc nie uruchomią kotła. Wpisz „Moc urządzenia” w ustawieniach każdego z tych termostatów w Versatile Thermostat (jeden kilowat w watach) albo podaj własny procent strefie, która może wołać sama."
+    },
     "power_missing": {
       "title": "Nie podano mocy niektórych stref",
-      "description": "Te strefy nie mają w Versatile Thermostat podanej mocy albo mają tylko wartość domyślną: {zones}. Strefa, która woła według temperatury, liczy się wtedy jak średnia: duża zawoła kocioł za późno, mała za wcześnie. Strefa, która woła według procentów, nie uruchomi kotła, chyba że podasz jej własny procent. Wpisz „Moc urządzenia” w ustawieniach każdego z tych termostatów w Versatile Thermostat; jeden kilowat wpisz w watach."
+      "description": "Te strefy nie mają w Versatile Thermostat podanej mocy albo mają tylko wartość domyślną: {zones}. Strefa, która woła według temperatury, liczy się wtedy jak średnia: duża zawoła kocioł za późno, mała za wcześnie. Według procentów taka strefa nie dokłada innym punktów. Wpisz „Moc urządzenia” w ustawieniach każdego z tych termostatów w Versatile Thermostat; jeden kilowat wpisz w watach."
     },
     "no_valve_time": {
       "title": "Kocioł może ruszyć, zanim zawory się otworzą",

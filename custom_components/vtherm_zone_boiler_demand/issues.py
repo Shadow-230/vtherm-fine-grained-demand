@@ -71,6 +71,8 @@ class IssueKey(StrEnum):
     SAFETY_DELAY_MISSING = "safety_delay_missing"
     WAY_MISSING = "way_missing"
     POWER_THRESHOLD_MISSING = "power_threshold_missing"
+    POWER_THRESHOLD_HIGH = "power_threshold_high"
+    POWER_NEEDED = "power_needed"
     POWER_MISSING = "power_missing"
     NO_VALVE_TIME = "no_valve_time"
     OPENING_UNKNOWN = "opening_unknown"
@@ -106,6 +108,8 @@ HOUSE_KEYS: Final = (
     IssueKey.SAFETY_DELAY_MISSING,
     IssueKey.WAY_MISSING,
     IssueKey.POWER_THRESHOLD_MISSING,
+    IssueKey.POWER_THRESHOLD_HIGH,
+    IssueKey.POWER_NEEDED,
     IssueKey.POWER_MISSING,
     IssueKey.NO_VALVE_TIME,
     IssueKey.OPENING_UNKNOWN,
@@ -113,7 +117,14 @@ HOUSE_KEYS: Final = (
     IssueKey.SETTINGS_REPLACED,
 )
 """The repairs that are not a zone's: each issue id is its key."""
-TOLD_ANEW: Final = frozenset({IssueKey.WAY_MISSING, IssueKey.POWER_THRESHOLD_MISSING})
+TOLD_ANEW: Final = frozenset(
+    {
+        IssueKey.WAY_MISSING,
+        IssueKey.POWER_THRESHOLD_MISSING,
+        IssueKey.POWER_THRESHOLD_HIGH,
+        IssueKey.POWER_NEEDED,
+    }
+)
 """The repairs whose zones may get cold: other zones are told also to a user who ignored the last
 ones."""
 RENEWED: Final = TOLD_ANEW | {IssueKey.SAFETY_DELAY_MISSING, IssueKey.POWER_MISSING}
@@ -122,6 +133,8 @@ others keep the text they were raised with until they clear."""
 VERY_COLD_K: Final = 2.0
 """A zone this far below its setpoint without heat is told. (Own.)"""
 
+_MET: Final = 1e-6
+"""A sum this near its threshold has reached it (as in the core)."""
 VT_HOLD: Final = Hold(900.0, 300.0)
 """VT's own repairs: longer than a VT or Home Assistant restart."""
 CONTROL_HOLD: Final = Hold(0.0, 300.0)
@@ -421,16 +434,58 @@ def _way_missing(snapshot: Snapshot | None) -> Condition:
     return _listed(IssueKey.WAY_MISSING, names, value, AT_ONCE)
 
 
-def _power_missing(snapshot: Snapshot | None) -> Condition:
-    """A counted zone without a usable power, those off too; one zone alone needs none, unless only
-    VT's power threshold gives it points. It is read from VT's entries, so it does not wait for VT
-    itself."""
-    without: list[ZoneView] = []
+def _without_power(snapshot: Snapshot | None, needed: bool) -> Condition:
+    """Counted zones without a usable power, those off too: ``needed``, the ones only VT's power
+    threshold can give points, which start no boiler then; else the others, which only count for
+    more or less than they should (one zone alone in a home needs none). Two repairs, so that
+    ignoring the second does not hide the first. It is read from VT's entries, so it does not wait
+    for VT itself."""
+    key = IssueKey.POWER_NEEDED if needed else IssueKey.POWER_MISSING
+    names: list[str] = []
     value: bool | None = None
     if snapshot is not None:
-        without = [view for view in snapshot.zones if usable_power(view.power_w) is None]
-        value = bool(without) and (len(snapshot.zones) > 1 or by_threshold(without[0].settings))
-    return _listed(IssueKey.POWER_MISSING, [_name(view) for view in without], value, VT_HOLD)
+        names = [
+            _name(view)
+            for view in snapshot.zones
+            if usable_power(view.power_w) is None and by_threshold(view.settings) is needed
+        ]
+        value = bool(names) and (needed or len(snapshot.zones) > 1)
+    return _listed(key, names, value, VT_HOLD)
+
+
+def _power_threshold_high(snapshot: Snapshot | None) -> Condition:
+    """Nothing in the home can start the boiler: every zone that calls does so by VT's power
+    threshold, and all of them at full power stay under it. (Also what VT's number shows after a
+    change of its unit that VT did not convert.)"""
+    seen = _accepted(snapshot)
+    zones: list[ZoneView] = []
+    value: bool | None = None
+    total, threshold = 0.0, None
+    if seen is not None and seen.threshold_w is not None:
+        threshold = usable_threshold(seen.threshold_w)
+        calling = [
+            view
+            for view in seen.zones
+            if view.settings.way is not None
+            and not (view.settings.way is Way.PERCENT and view.has_percent is False)
+        ]
+        zones = [view for view in calling if by_threshold(view.settings)]
+        powers = [usable_power(view.power_w) for view in zones]
+        total = sum(power for power in powers if power is not None)
+        value = (
+            threshold is not None
+            and bool(zones)
+            and len(zones) == len(calling)
+            and None not in powers  # a power that is missing has its own repair, and comes first
+            and total < threshold * (1.0 - _MET)
+        )
+    placeholders = {
+        "zones": ", ".join(sorted(_name(view) for view in zones)),
+        "power": f"{total:.0f}",
+        "threshold": "" if threshold is None else f"{threshold:.0f}",
+    }
+    key = IssueKey.POWER_THRESHOLD_HIGH
+    return Condition(key.value, key, value, VT_HOLD, MappingProxyType(placeholders))
 
 
 def _power_threshold_missing(snapshot: Snapshot | None) -> Condition:
@@ -658,7 +713,9 @@ def conditions(
     result.append(_safety_delay(seen))
     result.append(_way_missing(seen))
     result.append(_power_threshold_missing(seen))
-    result.append(_power_missing(seen))
+    result.append(_power_threshold_high(seen))
+    result.append(_without_power(seen, needed=True))
+    result.append(_without_power(seen, needed=False))
     result.append(_no_valve_time(seen, control))
     result.append(_opening_unknown(seen))
     result.append(_all_silent(seen))

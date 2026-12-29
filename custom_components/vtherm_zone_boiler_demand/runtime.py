@@ -78,10 +78,12 @@ from .vt_boundary import (
     DeciderRegistration,
     DeciderStatus,
     Request,
+    ToldThreshold,
     VtAsk,
     VtBoiler,
     VtCentral,
     read_central,
+    told_threshold,
 )
 from .zones import (
     NOTIFY_KEY,
@@ -472,8 +474,8 @@ class ZbdRuntime:
         self._house = HouseState()
         self._valve_s: float | None = None
         """VT's activation delay as last read: how long a valve takes to open."""
-        self._threshold_w: float | None = None
-        """VT's power threshold in watts as last read; 0: off."""
+        self._threshold: ToldThreshold | None = None
+        """VT's power threshold as last told."""
         self._boiler = HeatState()
         """VT's last command to the boiler, from its questions."""
         self._start_seen: float | None = None
@@ -500,6 +502,10 @@ class ZbdRuntime:
     def snapshot(self) -> Snapshot | None:
         """The last successful evaluation."""
         return self._snapshot
+
+    def threshold_of(self, central: VtCentral) -> ToldThreshold | None:
+        """VT's power threshold in ``central`` as an evaluation now would take it."""
+        return told_threshold(central, self._threshold)
 
     @property
     def settings(self) -> Settings:
@@ -930,8 +936,8 @@ class ZbdRuntime:
         read_s = valve_time(central.boiler)
         valve_s = read_s if read_s is not None else self._valve_s
         params = ZoneParams() if valve_s is None else ZoneParams(opening_s=valve_s)
-        read_w = central.power_threshold_w
-        threshold_w = read_w if read_w is not None else self._threshold_w
+        threshold = told_threshold(central, self._threshold)
+        threshold_w = threshold.watts if threshold is not None else None
         weight_of = weights({zone.unique_id: zone.power_w for zone in every if zone.counted})
         boiler_on = self._boiler_on()
 
@@ -1018,7 +1024,7 @@ class ZbdRuntime:
         # The commit: nothing below can fail.
         self._zones, self._rogue, self._never = states, rogue, never
         self._house = replace(decision.state, heating=answer is Outcome.HEAT)
-        self._valve_s, self._threshold_w = valve_s, threshold_w
+        self._valve_s, self._threshold = valve_s, threshold
         self._answered, self._blind = answered, blind
         self._compare = compare
         self._snapshot = snapshot

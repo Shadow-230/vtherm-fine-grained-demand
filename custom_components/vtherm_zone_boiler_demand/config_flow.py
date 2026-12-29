@@ -227,7 +227,9 @@ def vt_checks(
     elif count_threshold_off(count) and power_threshold_off(power):
         checks.append((VtCheck.THRESHOLDS_ZERO, {}))
     else:
-        values = {"count": f"{count:g}", "power": f"{power:g}"}
+        unit = central.power_threshold_unit
+        shown = f"{power:g}" if unit is None else f"{power:g} {unit}"  # as VT shows it
+        values = {"count": f"{count:g}", "power": shown}
         checks.append((VtCheck.THRESHOLDS_SET, values))
     if zones is None:
         checks.append((VtCheck.ZONES_UNREADABLE, {}))
@@ -272,11 +274,25 @@ class ZonesOffer:
         return next((zone for zone in self.zones if zone.unique_id == unique_id), None)
 
 
+def _threshold_w(hass: HomeAssistant) -> float | None:
+    """VT's power threshold in watts, as the running plugin takes it; None while VT shows none that
+    can be read."""
+    central = read_central(hass)
+    if central.power_threshold_w is None:
+        return None
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        runtime = getattr(entry, "runtime_data", None)
+        if isinstance(runtime, ZbdRuntime):
+            told = runtime.threshold_of(central)
+            return None if told is None else told.watts
+    return central.power_threshold_w
+
+
 def zones_offer(hass: HomeAssistant) -> ZonesOffer:
     """The zones to show now, from ``zones.py`` only. Never raises for an unreadable VT."""
     if VT_DOMAIN not in hass.config.components:
         return ZonesOffer((), {}, None, ZonesNote.VT_MISSING)
-    threshold_w = read_central(hass).power_threshold_w
+    threshold_w = _threshold_w(hass)
     try:
         zones = counted_zones(vt_zones(hass))
     except ZonesUnreadable:
@@ -589,6 +605,22 @@ def _alone_note(
     return text
 
 
+def _alone_in_force(
+    zone: VtZone, options: Mapping[str, Any], selector: Mapping[str, str], language: str
+) -> str:
+    """From where a per cent written in acts, where it stands too close above the end; else ""."""
+    settings = zone_settings(options, zone.unique_id)
+    value = written(settings) if settings.way is Way.PERCENT else None
+    if value is None:
+        return ""
+    house = settings_from_options(options)[0].house
+    limit = calls_alone_from(house, settings, zone.power_w, None)
+    if limit is None or limit <= value + _MET:
+        return ""
+    own = number_text(percent_up(limit) or 0, "%", language)
+    return option_text(selector, _AUTO_NOTE, "in_force").replace("{own}", own)
+
+
 def automatic_limits(
     offer: ZonesOffer, options: Mapping[str, Any], unique_id: str
 ) -> dict[Way, float | None]:
@@ -641,7 +673,9 @@ def page_notes(
         notes["way_note"] = option_text(selector, "way_note", "lost" if lost else "no_percent")
     weight = offer.weights.get(unique_id, 1.0)
     notes["auto"] = _auto_note(zone, weight, options, selector, degrees, language)
-    notes["alone"] = _alone_note(zone, offer, options, selector, language)
+    alone = _alone_note(zone, offer, options, selector, language)
+    in_force = _alone_in_force(zone, options, selector, language)
+    notes["alone"] = " ".join(text for text in (alone, in_force) if text)
     cycle = zone.relay_cycle_s
     if cycle is not None and cycle > 0 and delay_s is not None and delay_s > 0:
         share = min(math.ceil(delay_s / cycle * 100.0 - _MET), 100)
