@@ -1320,7 +1320,14 @@ UNIT_PATTERNS = (
     re.compile(r"(?<![\w{])K(?![\w}])"),
     re.compile(r"\b(kelvin|celsius|fahrenheit)\w*", re.IGNORECASE),
 )
-PLAN_ERRORS = ["out_of_range", "not_chosen", "own_too_low", "own_too_high", "own_needless"]
+PLAN_ERRORS = [
+    "out_of_range",
+    "not_chosen",
+    "own_too_low",
+    "own_too_high",
+    "own_needless",
+    "own_no_room",
+]
 """The errors both flows carry, beside the pump's two."""
 
 
@@ -1471,6 +1478,7 @@ ERROR_PLACEHOLDERS = {
     "own_too_low": {"field", "low"},
     "own_too_high": {"field", "high"},
     "own_needless": {"field", "threshold"},
+    "own_no_room": {"threshold"},
 }
 NOT_FOR_THE_USER = {
     "en.json": re.compile(r"\b(votes?|voting|bars?|weigh(s|t|ts|ed|ing)?)\b", re.IGNORECASE),

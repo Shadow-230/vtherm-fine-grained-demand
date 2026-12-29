@@ -456,12 +456,14 @@ def _without_power(snapshot: Snapshot | None, way: Way) -> Condition:
 
 def _power_threshold_high(snapshot: Snapshot | None) -> Condition:
     """The zones by power never start the boiler: none has a power of its own written in, and all
-    of them at full power stay under VT's threshold. Zones by temperature do not help them. (Also
-    what VT's number shows after a change of its unit that VT did not convert.)"""
+    of them at full power stay under VT's threshold, the largest of those that never call alone
+    counted for no more than the others together. Zones by temperature do not help them. (Also
+    what VT's number shows after a change of its unit that VT did not convert.) Where all of them
+    are never to call alone and a zone by temperature may, that is what was chosen."""
     seen = _accepted(snapshot)
     zones: list[ZoneView] = []
     value: bool | None = None
-    total, threshold = 0.0, None
+    most, threshold = 0.0, None
     if seen is not None and seen.threshold_w is not None:
         threshold = usable_threshold(seen.threshold_w)
         zones = [
@@ -471,16 +473,27 @@ def _power_threshold_high(snapshot: Snapshot | None) -> Condition:
         ]
         powers = [usable_power(view.power_w) for view in zones]
         total = sum(power for power in powers if power is not None)
+        helpers = [
+            power or 0.0
+            for power, view in zip(powers, zones, strict=True)
+            if view.settings.may_call is False
+        ]
+        most = min(total, 2.0 * (total - max(helpers, default=0.0)))
+        only_help = len(helpers) == len(zones) and any(
+            view.settings.way is Way.TEMPERATURE and view.settings.may_call is not False
+            for view in seen.zones
+        )
         value = (
             threshold is not None
             and bool(zones)
+            and not only_help
             and all(by_threshold(view.settings) for view in zones)
             and None not in powers  # a power that is missing has its own repair, and comes first
-            and total < threshold * (1.0 - _MET)
+            and most < threshold * (1.0 - _MET)
         )
     placeholders = {
         "zones": ", ".join(sorted(_name(view) for view in zones)),
-        "power": str(math.floor(total + _MET)),
+        "power": str(math.floor(most + _MET)),
         "threshold": "" if threshold is None else str(watts_up(threshold)),
     }
     key = IssueKey.POWER_THRESHOLD_HIGH

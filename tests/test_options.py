@@ -614,10 +614,17 @@ def test_a_wrong_choice_is_refused(bad: Any) -> None:
         (1000, 1000.0, 1000.0, "own_needless", {"threshold": 1000}),
         (1000, 1000.0, 1500.0, None, {}),  # the threshold is over its power
         (350, 1000.0, 0.0, None, {}),
+        # the threshold is not over the least the zone is counted from: no watts fit
+        (140, 2000.0, 100.0, "own_no_room", {"threshold": 100}),
+        (99, 2000.0, 100.0, "own_no_room", {"threshold": 100}),
+        (140, 2000.0, 140.0, "own_no_room", {"threshold": 140}),
+        (5000, 2000.0, 139.5, "own_no_room", {"threshold": 140}),
+        (None, 2000.0, 100.0, "own_no_room", {"threshold": 100}),
+        (140, 2000.0, 141.0, None, {}),
     ],
 )
 def test_the_watts_on_a_zones_page_fit_its_power_and_the_threshold(
-    own_w: float,
+    own_w: float | None,
     power_w: float,
     threshold_w: float | None,
     code: str | None,
@@ -646,6 +653,17 @@ def test_the_watts_on_a_zones_page_fit_its_power_and_the_threshold(
 @pytest.mark.parametrize("own_w", [5, 350, 5000])
 def test_without_a_power_the_watts_are_not_judged(power_w: object, own_w: float) -> None:
     assert errors_of({"start_by": "alone_from", "own_w": own_w}, power_w, 350.0) == {}
+
+
+@pytest.mark.parametrize("power_w", [100.0, 300.0, 1010.0, 2000.0, 20000.0])
+@pytest.mark.parametrize("threshold_w", [None, 0.0, 60.0, 100.0, 140.0, 141.0, 350.0, 1500.0])
+def test_the_watts_shown_first_can_be_saved(power_w: float, threshold_w: float | None) -> None:
+    """The page never proposes watts it refuses; where none fit, it proposes none."""
+    start = zone_values({}, "a", {}, power_w=power_w, threshold_w=threshold_w)["own_w"]
+    found = errors_of({"start_by": "alone_from", "own_w": start}, power_w, threshold_w)
+    no_room = bool(threshold_w) and math.ceil(0.07 * power_w - 1e-6) >= (threshold_w or 0.0)
+    assert (start is None) is no_room
+    assert found == ({"own_w": "own_no_room"} if no_room else {})
 
 
 @pytest.mark.parametrize("threshold_w", [None, math.nan, math.inf, -350.0, "350", True], ids=repr)

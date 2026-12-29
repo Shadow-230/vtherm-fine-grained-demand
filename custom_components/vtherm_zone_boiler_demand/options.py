@@ -154,6 +154,8 @@ class OptionError(StrEnum):
     """…or over its power."""
     OWN_NEEDLESS = "own_needless"
     """…or not under VT's power threshold, which the zone reaches by itself."""
+    OWN_NO_ROOM = "own_no_room"
+    """No watts fit: VT's power threshold is not over the least the zone is counted from."""
     WRONG_ENTITY = "wrong_entity"
     """Not the id of an entity the pump may be."""
     OWN_ENTITY = "own_entity"
@@ -566,9 +568,9 @@ def apply_form(
 def _suggested_w(power_w: object, threshold_w: object) -> float | None:
     """The watts shown first for a zone that is to call alone from some: a share of its power in
     whole tens, under VT's power threshold, never under the least that counts; None without its
-    power."""
+    power, and where no watts fit."""
     power, threshold = usable_power(power_w), usable_threshold(threshold_w)
-    if power is None:
+    if power is None or _no_room(power, threshold):
         return None
     watts = math.floor(SUGGESTED_SHARE * power / _TENS + 0.5) * _TENS
     if threshold is not None:
@@ -579,6 +581,12 @@ def _suggested_w(power_w: object, threshold_w: object) -> float | None:
 def _least_w(power: float) -> int:
     """The least whole watts a zone of this power is counted from."""
     return math.ceil(least_value(HouseParams(), Way.PERCENT) * power - _MET)
+
+
+def _no_room(power: float, threshold: float | None) -> bool:
+    """Whether a zone of this power reaches VT's power threshold with the least it is counted from,
+    so that watts of its own would change nothing."""
+    return threshold is not None and _least_w(power) >= threshold - _MET
 
 
 def zone_values(
@@ -692,12 +700,16 @@ def own_problem(
 ) -> tuple[OptionError, dict[str, float]] | None:
     """Whether the watts written in for a zone fit its power and VT's power threshold as VT gives
     them now: the error and its numbers in whole watts; None when they do, when no number is
-    written in, or without the zone's power."""
+    written in (unless none fits), or without the zone's power."""
     record = _record(options, unique_id)
     own, power = _finite(record.get(OWN_KEYS[Way.PERCENT])), usable_power(power_w)
-    if record.get(START_BY) != ALONE_FROM or own is None or power is None:
+    if record.get(START_BY) != ALONE_FROM or power is None:
         return None
     low, threshold = _least_w(power), usable_threshold(threshold_w)
+    if threshold is not None and _no_room(power, threshold):
+        return OptionError.OWN_NO_ROOM, {"threshold": float(math.ceil(threshold - _MET))}
+    if own is None:
+        return None
     if own < low:
         return OptionError.OWN_TOO_LOW, {"low": float(low)}
     if own > power + _MET:

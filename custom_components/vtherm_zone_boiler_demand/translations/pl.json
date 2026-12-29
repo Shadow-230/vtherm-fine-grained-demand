@@ -69,10 +69,10 @@
         },
         "data_description": {
           "way": "**Według temperatury:** pokój najpierw trochę stygnie, ale kocioł zwykle rusza rzadziej i na dłużej.\n\n**Według mocy:** jak próg mocy w VT, ale liczą się tylko otwarte strefy. Im wyższy próg, tym później rusza kocioł.\n\n{way_note}",
-          "may_call": "Wyłączone: strefa tylko pomaga innym i sama nie uruchomi kotła. **Gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.**",
+          "may_call": "Wyłączone: strefa tylko pomaga innym strefom według temperatury i sama nie uruchomi kotła. **Gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.**",
           "limit_by": "Przy tym progu strefa sama uruchamia kocioł, jeśli jej wolno.\n\n{auto}\n\n{relay_note}",
           "own_k": "Wyższy próg: strefa woła później i mniej pomaga innym.",
-          "start_by": "{alone}\n\n**Nigdy sama:** gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.\n\n{relay_note_w}",
+          "start_by": "{alone}\n\n**Nigdy sama:** pomaga tylko strefom według mocy; gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.\n\n{relay_note_w}",
           "own_w": "Gdy ta strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Poniżej tylko dodaje swoje waty do innych.",
           "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
         }
@@ -84,6 +84,7 @@
       "own_too_low": "„{field}”: co najmniej {low}.",
       "own_too_high": "„{field}”: najwyżej {high}, bo tyle mocy ma ta strefa.",
       "own_needless": "„{field}”: podaj mniej niż {threshold}. Od tego progu strefa uruchamia kocioł i bez tego ustawienia.",
+      "own_no_room": "Ta strefa sama uruchamia kocioł już przy progu {threshold}. Wybierz „razem z innymi strefami”.",
       "wrong_entity": "„{field}”: wybierz encję, która jest włączona albo wyłączona: czujnik binarny, pomocnik typu przełącznik albo encja przełącznika.",
       "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy."
     }
@@ -113,7 +114,7 @@
               "lasting": "Wezwanie trwa, aż strefy, które w nim są, będą miały dość",
               "nothing": "Żadna strefa, która może wołać, nie potrzebuje ciepła",
               "below_limit": "Strefy potrzebują ciepła, ale razem jeszcze za mało, żeby uruchomić kocioł",
-              "not_alone": "Dość ciepła potrzebuje tylko strefa, która nie może wołać sama",
+              "not_alone": "Strefa, która nie może wołać sama, potrzebuje ciepła, ale inne potrzebują go za mało",
               "too_short": "Strefy potrzebują dość ciepła, ale jeszcze za krótko",
               "resting": "Wezwanie trwa, ale przekaźniki jego stref są teraz wyłączone: nie grzać, aż któryś się włączy",
               "not_open": "Strefy potrzebują ciepła, ale droga dla wody nie jest jeszcze gotowa",
@@ -275,7 +276,7 @@
               "warm": "Dość ciepło, nie woła",
               "quiet": "Nie potrzebuje ciepła",
               "unsure": "Jej termometr milczy: strefa się nie liczy, aż znowu się odezwie",
-              "no_percent": "Ma wołać według mocy, ale jej termostat nie podaje, o ile prosi: nie woła",
+              "no_percent": "Ma wołać według mocy, ale jej termostat nie podaje, o ile mocy prosi: nie woła",
               "unreadable": "Nie da się jej odczytać",
               "no_way": "Nie wybrano jej mechanizmu: nie woła kotła"
             }
@@ -419,7 +420,7 @@
     },
     "power_threshold_high": {
       "title": "Próg mocy w Versatile Thermostat jest nieosiągalny",
-      "description": "Strefy, które wołają według mocy, mają razem {power} W: {zones}. Próg mocy w Versatile Thermostat wynosi {threshold} W, więc nigdy nie uruchomią kotła. Zmniejsz go (encja „Power activation threshold”; sprawdź też jej jednostkę) albo na stronie „Strefy” wybierz dla strefy „także sama, od podanej mocy” lub mechanizm według temperatury."
+      "description": "Strefy, które wołają według mocy, liczą się razem najwyżej za {power} W: {zones}. Strefa, która nigdy nie woła sama, liczy się najwyżej za tyle, co pozostałe razem. Próg mocy w Versatile Thermostat wynosi {threshold} W, więc nigdy nie uruchomią kotła. Zmniejsz go (encja „Power activation threshold”; sprawdź też jej jednostkę) albo na stronie „Strefy” wybierz dla strefy „także sama, od podanej mocy” lub mechanizm według temperatury."
     },
     "power_needed": {
       "title": "Strefy bez podanej mocy nie uruchomią kotła",
@@ -562,10 +563,10 @@
         },
         "data_description": {
           "way": "**Według temperatury:** pokój najpierw trochę stygnie, ale kocioł zwykle rusza rzadziej i na dłużej.\n\n**Według mocy:** jak próg mocy w VT, ale liczą się tylko otwarte strefy. Im wyższy próg, tym później rusza kocioł.\n\n{way_note}",
-          "may_call": "Wyłączone: strefa tylko pomaga innym i sama nie uruchomi kotła. **Gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.**",
+          "may_call": "Wyłączone: strefa tylko pomaga innym strefom według temperatury i sama nie uruchomi kotła. **Gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.**",
           "limit_by": "Przy tym progu strefa sama uruchamia kocioł, jeśli jej wolno.\n\n{auto}\n\n{relay_note}",
           "own_k": "Wyższy próg: strefa woła później i mniej pomaga innym.",
-          "start_by": "{alone}\n\n**Nigdy sama:** gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.\n\n{relay_note_w}",
+          "start_by": "{alone}\n\n**Nigdy sama:** pomaga tylko strefom według mocy; gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.\n\n{relay_note_w}",
           "own_w": "Gdy ta strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Poniżej tylko dodaje swoje waty do innych.",
           "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
         }
@@ -577,6 +578,7 @@
       "own_too_low": "„{field}”: co najmniej {low}.",
       "own_too_high": "„{field}”: najwyżej {high}, bo tyle mocy ma ta strefa.",
       "own_needless": "„{field}”: podaj mniej niż {threshold}. Od tego progu strefa uruchamia kocioł i bez tego ustawienia.",
+      "own_no_room": "Ta strefa sama uruchamia kocioł już przy progu {threshold}. Wybierz „razem z innymi strefami”.",
       "wrong_entity": "„{field}”: wybierz encję, która jest włączona albo wyłączona: czujnik binarny, pomocnik typu przełącznik albo encja przełącznika.",
       "own_entity": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy."
     }
@@ -645,7 +647,7 @@
     "alone": {
       "options": {
         "reaches": "Ta strefa ma {power}, więc próg {threshold} może osiągnąć także sama.",
-        "never": "Ta strefa ma {power}, więc sama nie osiągnie progu {threshold}.",
+        "never": "Ta strefa ma {power}, więc sama nie osiągnie progu {threshold}: gdy zimno jest tylko w niej, ogrzeje ją tylko wybór „także sama, od podanej mocy”.",
         "off": "Próg mocy w Versatile Thermostat jest wyłączony: ta strefa uruchomi kocioł tylko z wyborem „także sama, od podanej mocy”.",
         "unknown": "Progu mocy w Versatile Thermostat nie da się teraz odczytać.",
         "no_power": "**Ta strefa nie ma podanej mocy w Versatile Thermostat, więc nie uruchomi kotła.**"

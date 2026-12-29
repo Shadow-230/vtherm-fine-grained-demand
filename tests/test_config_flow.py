@@ -1062,6 +1062,14 @@ async def test_the_lines_on_a_relay(
     assert notes["relay_note_w"] == selector_text("relay_note", "from", n=watts)
 
 
+async def test_the_line_on_a_relay_names_no_watts_without_a_power(hass: HomeAssistant) -> None:
+    vt_house(hass, infos=central_infos(delay=180), data={"za": relay(1, cycle_min=5)})
+    form = await open_zone(hass, await open_menu(hass), "za")
+    notes = form["description_placeholders"]
+    assert notes["relay_note"] == selector_text("relay_note", "on_time", n="60 %")
+    assert notes["relay_note_w"] == ""
+
+
 @pytest.mark.parametrize(
     ("delay", "data"), [(0, relay()), (180, {}), (180, no_percent())], ids=["0", "?", "valve"]
 )
@@ -1114,6 +1122,8 @@ async def test_watts_that_make_sense_are_taken(
         (1000, "400", 400, "own_needless", ("threshold", "400")),
         (1000, "400", 900, "own_needless", ("threshold", "400")),
         (1000, "1000", 1000, "own_needless", ("threshold", "1000")),
+        (2000, "100", 140, "own_no_room", ("threshold", "100")),
+        (2000, "100", 99, "own_no_room", ("threshold", "100")),
     ],
 )
 async def test_watts_that_make_no_sense_are_refused_with_the_figure(

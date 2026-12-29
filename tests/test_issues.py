@@ -3438,6 +3438,59 @@ async def test_power_threshold_high_in_a_home_with_zones_by_temperature_too(
         assert cond.placeholders["power"] == "1000"
 
 
+HELPS_BY_POWER = replace(BY_THRESHOLD, may_call=False)
+
+
+@pytest.mark.parametrize(
+    ("powers", "helps", "threshold", "value", "most"),
+    [
+        # a zone that never calls alone counts for no more than the others together
+        ((300.0, 2000.0), (False, True), 1500.0, True, "600"),
+        ((300.0, 2000.0), (False, True), 601.0, True, "600"),
+        ((300.0, 2000.0), (False, True), 600.0, False, None),
+        ((300.0, 2000.0), (False, False), 1500.0, False, None),
+        ((2000.0, 300.0), (False, True), 1500.0, False, None),
+        ((1000.0, 1000.0), (True, True), 2000.0, False, None),
+        ((300.0, 2000.0), (True, True), 1500.0, True, "600"),
+    ],
+)
+async def test_power_threshold_high_counts_a_helper_as_the_core_does(
+    base: tuple[Snapshot, Settings],
+    powers: tuple[float, float],
+    helps: tuple[bool, bool],
+    threshold: float,
+    value: bool,
+    most: str | None,
+) -> None:
+    snapshot, settings = base
+    shown = with_threshold(snapshot, threshold, threshold)
+    for name, power, helper in zip(("z1", "z2"), powers, helps, strict=True):
+        chosen = HELPS_BY_POWER if helper else BY_THRESHOLD
+        shown = with_zone(shown, name, settings=chosen, power_w=power)
+    cond = high(shown, settings)
+    assert cond.value is value
+    if value:
+        assert cond.placeholders["power"] == most
+
+
+@pytest.mark.parametrize(
+    ("other", "value"),
+    [(ZoneSettings(way=Way.TEMPERATURE), False), (HELPER, True), (ZoneSettings(), True)],
+    ids=["calls", "helps", "no-way"],
+)
+async def test_power_threshold_high_leaves_a_helper_alone_where_another_zone_calls(
+    base: tuple[Snapshot, Settings], other: ZoneSettings, value: bool
+) -> None:
+    """The only zone by power is never to call alone: that is what was chosen, unless nothing in
+    the home can start the boiler."""
+    snapshot, settings = base
+    shown = with_zone(snapshot, "z1", settings=HELPS_BY_POWER, power_w=9000.0)
+    cond = high(with_threshold(with_zone(shown, "z2", settings=other), 350.0, 350.0), settings)
+    assert cond.value is value
+    if value:
+        assert cond.placeholders["power"] == "0"
+
+
 async def test_power_threshold_high_needs_a_zone_that_stands_on_it(
     base: tuple[Snapshot, Settings],
 ) -> None:
