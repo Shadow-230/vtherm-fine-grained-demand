@@ -30,17 +30,21 @@ from custom_components.vtherm_zone_boiler_demand.options import (
     TOGETHER,
     ZONE_FIELDS,
     Degrees,
+    ManyZone,
     OptionError,
     OptionField,
     Section,
     Step,
     Unit,
     apply_form,
+    apply_many,
     apply_zone,
     clean_options,
     error_values,
     form_errors,
     form_values,
+    many_answers,
+    many_problem,
     revision,
     settings_from_options,
     shown_fields,
@@ -769,3 +773,261 @@ def test_the_revision_covers_the_zones() -> None:
     assert revision({"zones": {"a": {"way": "percent", "start_by": "together"}}}) != base
     assert revision({"house": {"limit_k": 0.4}}) != base
     assert revision({"joining": ["a"], "level": "advanced", "zone": {"x": 1}}) == base
+
+
+# --- many zones at once ---------------------------------------------------------------------------
+
+BY_TEMPERATURE = {"set_to": "temperature"}
+BY_TOGETHER = {"set_to": "together"}
+
+
+def from_w(watts: object) -> dict[str, Any]:
+    """The page of many answered "by power, also alone from"."""
+    return {"set_to": "alone_from", "own_w": watts}
+
+
+def ticked(*powers: object) -> list[ManyZone]:
+    """Zones "z1", "z2", ... of these powers, each saying how much it asks for."""
+    return [ManyZone(f"z{n}", power, True) for n, power in enumerate(powers, 1)]
+
+
+@pytest.mark.parametrize(
+    ("answers", "as_on_a_zones_page"),
+    [
+        (BY_TEMPERATURE, {"way": "temperature"}),
+        (BY_TEMPERATURE | {"own_w": 300}, {"way": "temperature"}),
+        (BY_TOGETHER, {"way": "percent", "start_by": "together"}),
+        (BY_TOGETHER | {"own_w": 300}, {"way": "percent", "start_by": "together"}),
+        (from_w(300), {"way": "percent", "start_by": "alone_from", "own_w": 300}),
+        (
+            {"set_to": "alone_from"},
+            {"way": "percent", "start_by": "alone_from", "own_w": None},
+        ),
+    ],
+    ids=repr,
+)
+def test_each_choice_of_many_says_what_a_zones_page_would(
+    answers: dict[str, Any], as_on_a_zones_page: dict[str, Any]
+) -> None:
+    assert many_answers(answers) == as_on_a_zones_page
+
+
+NOT_A_CHOICE: list[dict[str, Any]] = [
+    {},
+    {"own_w": 300},
+    {"set_to": None},
+    {"set_to": ""},
+    {"set_to": "percent"},
+    {"set_to": "helps"},
+    {"set_to": "Temperature"},
+    {"set_to": 1},
+    {"set_to": True},
+    {"set_to": ["together"]},
+]
+
+
+@pytest.mark.parametrize("answers", NOT_A_CHOICE, ids=repr)
+def test_without_a_choice_of_the_three_nothing_is_said_or_applied(
+    answers: dict[str, Any],
+) -> None:
+    options = {"zones": {"z1": {"way": "temperature"}}}
+    assert many_answers(answers) == {}
+    assert apply_many(options, ["z1", "z2"], answers) == options
+    problem = many_problem(options, ticked(1000, 1000), answers, 1500)
+    assert problem is not None
+    assert (problem.key, problem.code) == ("set_to", OptionError.NOT_CHOSEN)
+    assert problem.zones == ()
+
+
+@pytest.mark.parametrize(
+    "answers", [BY_TEMPERATURE, BY_TOGETHER, from_w(300)], ids=lambda a: a["set_to"]
+)
+def test_answers_that_fit_every_zone_have_no_problem(answers: dict[str, Any]) -> None:
+    assert many_problem({}, ticked(1000, 2000, 500), answers, 1500) is None
+
+
+@pytest.mark.parametrize("answers", [BY_TOGETHER, from_w(300), from_w(None)], ids=repr)
+def test_by_power_each_zone_without_a_request_is_named(answers: dict[str, Any]) -> None:
+    zones = [
+        ManyZone("z1", 1000, False),
+        ManyZone("z2", 1000, True),
+        ManyZone("z3", 1000, None),  # not known: not refused
+        ManyZone("z4", None, False),
+    ]
+    problem = many_problem({}, zones, answers, 1500)
+    assert problem is not None
+    assert (problem.key, problem.code) == ("set_to", OptionError.NO_PERCENT)
+    assert [uid for uid, _, _ in problem.zones] == ["z1", "z4"]
+
+
+def test_by_temperature_a_zone_without_a_request_or_a_power_is_fine() -> None:
+    zones = [ManyZone("z1", None, False), ManyZone("z2", 1, None)]
+    assert many_problem({}, zones, BY_TEMPERATURE | {"own_w": math.nan}, 100) is None
+
+
+@pytest.mark.parametrize("answers", [{"set_to": "alone_from"}, from_w(None)], ids=repr)
+def test_watts_of_many_not_written_in_are_asked_for(answers: dict[str, Any]) -> None:
+    problem = many_problem({}, ticked(1000), answers, 1500)
+    assert problem is not None
+    assert (problem.key, problem.code, problem.zones) == ("own_w", OptionError.NOT_GIVEN, ())
+
+
+@pytest.mark.parametrize(
+    "watts",
+    ["300", "", True, False, [300], math.nan, math.inf, -math.inf, 0, -1, 100_001, 10**400],
+    ids=lambda w: repr(w)[:12],
+)
+def test_watts_of_many_off_the_range_are_refused_with_it(watts: object) -> None:
+    problem = many_problem({}, ticked(1000), from_w(watts), None)
+    assert problem is not None
+    assert (problem.key, problem.code) == ("own_w", OptionError.OUT_OF_RANGE)
+    assert dict(problem.values) == dict(zip(("low", "high"), OWN_RANGE[Way.PERCENT], strict=True))
+    assert problem.zones == ()
+
+
+@pytest.mark.parametrize("watts", [1, 100_000])
+def test_both_ends_of_the_range_of_many_are_taken(watts: int) -> None:
+    assert many_problem({}, ticked(None), from_w(watts), None) is None
+
+
+@pytest.mark.parametrize(
+    ("watts", "threshold", "fits"),
+    [
+        (399, 400, True),
+        (400, 400, False),
+        (401, 400, False),
+        (400, 399.5, False),
+        (900, None, True),
+        (900, 0, True),
+        (900, math.nan, True),
+        (900, "400", True),
+    ],
+    ids=repr,
+)
+def test_watts_of_many_at_or_over_vts_threshold_are_needless(
+    watts: int, threshold: object, fits: bool
+) -> None:
+    problem = many_problem({}, ticked(1000, 1000), from_w(watts), threshold)
+    if fits:
+        assert problem is None
+        return
+    assert problem is not None
+    assert (problem.key, problem.code) == ("own_w", OptionError.OWN_NEEDLESS)
+    assert dict(problem.values) == {"threshold": 400}
+
+
+@pytest.mark.parametrize(
+    ("power", "threshold", "watts", "code", "limit"),
+    [
+        (1000, None, 70, None, {}),
+        (1000, None, 69, OptionError.OWN_TOO_LOW, {"low": 70}),
+        (1010, None, 70, OptionError.OWN_TOO_LOW, {"low": 71}),
+        (1000, None, 1000, None, {}),
+        (1000, None, 1001, OptionError.OWN_TOO_HIGH, {"high": 1000}),
+        (1000, 1500, 1200, OptionError.OWN_TOO_HIGH, {"high": 1000}),
+        (2000, 100, 99, OptionError.OWN_NO_ROOM, {"threshold": 100}),
+        (None, 1500, 1200, None, {}),
+        (1, 1500, 1200, None, {}),
+        (0, 1500, 1200, None, {}),
+        (math.nan, 1500, 1200, None, {}),
+        ("1000", 1500, 1200, None, {}),
+    ],
+    ids=repr,
+)
+def test_watts_of_many_are_judged_by_each_zones_own_limits(
+    power: object,
+    threshold: object,
+    watts: int,
+    code: OptionError | None,
+    limit: dict[str, int],
+) -> None:
+    problem = many_problem({}, ticked(power), from_w(watts), threshold)
+    if code is None:
+        assert problem is None
+        return
+    assert problem is not None
+    assert (problem.key, problem.code) == ("own_w", OptionError.OWN_NOT_ALL)
+    assert [(uid, why, dict(values)) for uid, why, values in problem.zones] == [("z1", code, limit)]
+
+
+def test_every_zone_the_watts_do_not_fit_is_named_in_order() -> None:
+    zones = ticked(2000, 500, 80, None, 1000)
+    problem = many_problem({}, zones, from_w(100), None)
+    assert problem is not None
+    assert [(uid, why, dict(values)) for uid, why, values in problem.zones] == [
+        ("z1", OptionError.OWN_TOO_LOW, {"low": 140}),
+        ("z3", OptionError.OWN_TOO_HIGH, {"high": 80}),
+    ]
+
+
+BEFORE: dict[str, dict[str, Any]] = {
+    "none": {},
+    "temperature": {"way": "temperature"},
+    "own-limit": {"way": "temperature", "own_k": 0.5},
+    "not-alone": {"way": "temperature", "may_call": False, "keep": "never"},
+    "together": {"way": "percent", "start_by": "together"},
+    "alone-from": {"way": "percent", "start_by": "alone_from", "own_w": 300},
+    "helps": {"way": "percent", "start_by": "helps", "keep": "never"},
+    "earlier-helps": {"way": "percent", "may_call": False},
+    "broken": {"way": "sometimes", "own_k": "x", "keep": 3},
+}
+"""What a zone may have stored before."""
+MANY_CHOICES: list[tuple[dict[str, Any], dict[str, Any]]] = [
+    (BY_TEMPERATURE, {"way": "temperature"}),
+    (BY_TOGETHER, {"way": "percent", "start_by": "together"}),
+    (from_w(400), {"way": "percent", "start_by": "alone_from", "own_w": 400}),
+]
+
+
+@pytest.mark.parametrize(("many", "own_page"), MANY_CHOICES, ids=["temperature", "tog", "from"])
+def test_many_gives_each_ticked_zone_what_its_own_page_would(
+    many: dict[str, Any], own_page: dict[str, Any]
+) -> None:
+    options = {"zones": copy.deepcopy(BEFORE), "later_key": "x"}
+    original = copy.deepcopy(options)
+    ids = [uid for uid in BEFORE if uid != "alone-from"]
+    ids.append("new")
+    result = apply_many(options, ids, many)
+    assert options == original  # never changed in place
+    one_by_one = options
+    for uid in ids:
+        one_by_one = apply_zone(one_by_one, uid, own_page)
+    assert result == one_by_one
+    assert result["zones"]["alone-from"] == BEFORE["alone-from"]  # not ticked
+    assert result["later_key"] == "x"
+    assert apply_many(result, ids, many) == result  # twice changes nothing more
+
+
+@pytest.mark.parametrize(
+    ("before", "many", "after"),
+    [
+        ("own-limit", BY_TEMPERATURE, {"way": "temperature", "own_k": 0.5}),
+        ("not-alone", BY_TEMPERATURE, {"way": "temperature", "may_call": False, "keep": "never"}),
+        # never alone by power is replaced by the new answer, and what hung on it goes
+        ("helps", BY_TEMPERATURE, {"way": "temperature"}),
+        ("helps", BY_TOGETHER, {"way": "percent", "start_by": "together"}),
+        ("alone-from", BY_TOGETHER, {"way": "percent", "start_by": "together"}),
+        ("own-limit", BY_TOGETHER, {"way": "percent", "start_by": "together"}),
+        ("not-alone", BY_TOGETHER, {"way": "percent", "start_by": "together"}),
+        ("earlier-helps", BY_TOGETHER, {"way": "percent", "start_by": "together"}),
+        ("alone-from", from_w(500), {"way": "percent", "start_by": "alone_from", "own_w": 500}),
+    ],
+    ids=repr,
+)
+def test_what_the_page_of_many_does_not_show_stays_where_it_belongs(
+    before: str, many: dict[str, Any], after: dict[str, Any]
+) -> None:
+    options = {"zones": {"z1": BEFORE[before]}}
+    assert apply_many(options, ["z1"], many) == {"zones": {"z1": after}}
+
+
+def test_many_applied_to_no_zone_changes_nothing() -> None:
+    options = {"zones": {"z1": {"way": "temperature"}}}
+    assert apply_many(options, [], BY_TOGETHER) == options
+
+
+def test_a_refusal_of_many_leaves_the_options_as_they_were() -> None:
+    options = {"zones": {"z1": {"way": "temperature"}}}
+    original = copy.deepcopy(options)
+    assert many_problem(options, ticked(1000, 100), from_w(500), None) is not None
+    assert options == original
