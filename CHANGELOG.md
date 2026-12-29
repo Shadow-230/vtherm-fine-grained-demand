@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Many zones can be set at once.** Under "Zones", "Many zones at once" (from two zones on): tick a
+  group, choose by power together with others, by power also alone from watts you give, or by
+  temperature, and "Apply"; then take the next group. Watts that do not fit one ticked zone are set for
+  none, and the message names it. Before: each zone only on its own page. After the update you have
+  nothing to do. The guide, section
+  [12.2](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#122-zones), explains it.
+
 ## [0.1.0-beta.3] - 2026-12-29
 
 ### Changed

@@ -26,10 +26,12 @@ Status: aktualny.
 
 ## Zrobione
 
-Od najnowszych. Wszystko jest w najnowszej becie.
+Od najnowszych. Wszystko od wiersza trzeciej bety w dół jest w najnowszej becie; to, co stoi nad nim,
+nie jest jeszcze wydane.
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
+| 0.1 | — | Wiele stref ustawianych naraz w ustawieniach wtyczki, grupa po grupie: zaznaczasz je i raz wybierasz, jak mają wołać kocioł | — |
 | 0.1 | — | [Trzecia beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.3), 2026-12-29: nowa reguła wołania kotła (N) i dane dla asystentów AI (M) | — |
 | 0.1 | M | Dane wtyczki dla asystentów AI: cztery narzędzia, które tylko czytają jej odpowiedź, strefy, historię i ustawienia, wyłączone, dopóki żadna jej encja nie jest udostępniona | — |
 | 0.1 | N | Nowa reguła, osobna strona dla każdej strefy: strefa woła według temperatury, z tego, ile jej brakuje, i z jej mocy, albo według mocy, z watów, o które prosi jej regulator, wobec progu mocy z Versatile Thermostat. Kocioł rusza, gdy wystarczą otwarte strefy jednego mechanizmu; obu się nie dodaje. Zastępuje głosy, czasy oczekiwania i przełączniki z wierszy niżej | — |
