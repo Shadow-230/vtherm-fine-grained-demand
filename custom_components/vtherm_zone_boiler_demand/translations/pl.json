@@ -78,7 +78,7 @@
           "keep": "Dogrzewanie, gdy inne strefy już skończyły"
         },
         "data_description": {
-          "way": "**Według temperatury:** kocioł rusza rzadziej i na dłużej, ale pokój najpierw trochę stygnie.\n\n**Według procentów:** jak próg mocy w VT, ale liczą się tylko otwarte strefy. Temperatura mniej się waha, kocioł rusza częściej.\n\n{way_note}",
+          "way": "**Według temperatury:** pokój najpierw trochę stygnie, za to kocioł zwykle rusza rzadziej i grzeje dłużej.\n\n**Według procentów:** jak próg mocy w VT, ale liczą się tylko otwarte strefy. Im wyższy próg, tym później rusza kocioł.\n\n{way_note}",
           "may_call": "Wyłączone: strefa tylko pomaga innym i sama nie uruchomi kotła. **Gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.**",
           "limit_by": "Przy tym progu strefa ma 100 punktów.\n\n{auto}\n\n{relay_note}",
           "own_k": "Wyższy próg: strefa woła później i ma mniej punktów.",
@@ -566,7 +566,7 @@
           "keep": "Dogrzewanie, gdy inne strefy już skończyły"
         },
         "data_description": {
-          "way": "**Według temperatury:** kocioł rusza rzadziej i na dłużej, ale pokój najpierw trochę stygnie.\n\n**Według procentów:** jak próg mocy w VT, ale liczą się tylko otwarte strefy. Temperatura mniej się waha, kocioł rusza częściej.\n\n{way_note}",
+          "way": "**Według temperatury:** pokój najpierw trochę stygnie, za to kocioł zwykle rusza rzadziej i grzeje dłużej.\n\n**Według procentów:** jak próg mocy w VT, ale liczą się tylko otwarte strefy. Im wyższy próg, tym później rusza kocioł.\n\n{way_note}",
           "may_call": "Wyłączone: strefa tylko pomaga innym i sama nie uruchomi kotła. **Gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.**",
           "limit_by": "Przy tym progu strefa ma 100 punktów.\n\n{auto}\n\n{relay_note}",
           "own_k": "Wyższy próg: strefa woła później i ma mniej punktów.",

@@ -78,7 +78,7 @@
           "keep": "Heating on when the other zones are done"
         },
         "data_description": {
-          "way": "**By temperature:** the boiler starts less often and for longer, but the room cools a little first.\n\n**By per cent:** like VT's power threshold, but only open zones count. The room is steadier, the boiler starts more often.\n\n{way_note}",
+          "way": "**By temperature:** the room cools a little first, but the boiler usually starts less often and runs longer.\n\n**By per cent:** like VT's power threshold, but only open zones count. The higher the threshold, the later the boiler starts.\n\n{way_note}",
           "may_call": "Off: the zone only helps others and never starts the boiler by itself. **When only this zone is cold, it gets no heat, not even in frost.**",
           "limit_by": "At this limit the zone has 100 points.\n\n{auto}\n\n{relay_note}",
           "own_k": "A higher limit: the zone calls later and has fewer points.",
@@ -566,7 +566,7 @@
           "keep": "Heating on when the other zones are done"
         },
         "data_description": {
-          "way": "**By temperature:** the boiler starts less often and for longer, but the room cools a little first.\n\n**By per cent:** like VT's power threshold, but only open zones count. The room is steadier, the boiler starts more often.\n\n{way_note}",
+          "way": "**By temperature:** the room cools a little first, but the boiler usually starts less often and runs longer.\n\n**By per cent:** like VT's power threshold, but only open zones count. The higher the threshold, the later the boiler starts.\n\n{way_note}",
           "may_call": "Off: the zone only helps others and never starts the boiler by itself. **When only this zone is cold, it gets no heat, not even in frost.**",
           "limit_by": "At this limit the zone has 100 points.\n\n{auto}\n\n{relay_note}",
           "own_k": "A higher limit: the zone calls later and has fewer points.",
