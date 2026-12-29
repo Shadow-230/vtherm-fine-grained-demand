@@ -1626,7 +1626,9 @@ def test_the_lines_of_a_zone_by_power_carry_their_figures_and_no_others(language
                 assert names == expected[code], (selector, code)
     assert set(selectors["start_by"]["options"]) == {"together", "alone_from", "helps"}
     assert "alone_by" not in selectors
-    assert placeholders(selectors["relay_note"]["options"]["from"]) == {"n"}
+    assert set(selectors["relay_note"]["options"]) == {"on_time", "from"}
+    for text in selectors["relay_note"]["options"].values():
+        assert placeholders(text) == {"n"}
 
 
 @pytest.mark.parametrize("language", ALL_LANGUAGES)
@@ -1640,7 +1642,7 @@ def test_the_pages_show_the_lines_the_plugin_fills_in(language: str) -> None:
         assert "lasts_min" in home["sections"]["temperature"]["data"]
         assert "lasts_min" not in home["sections"]["common"]["data"]
         described = steps["zone"]["data_description"]
-        assert placeholders(described["start_by"]) == {"alone", "relay_note"}
+        assert placeholders(described["start_by"]) == {"alone", "relay_note_w"}
         assert placeholders(described["limit_by"]) == {"auto", "relay_note"}
         assert placeholders(described["own_w"]) == set()
         assert steps["zone"]["data"]["start_by"].strip()
