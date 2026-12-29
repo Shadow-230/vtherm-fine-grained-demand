@@ -36,9 +36,8 @@ All notable changes to this project are documented here. The format follows
   minutes the water still heats stay. Open the options after the update. See the guide, section
   [12](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#options-and-risks).
 - **The dashboard and the cards** show one gauge up to 100 %, each zone's way and part, and what is left
-  of a running call. Before: votes and power. Refresh the page in the browser after the update. The
-  chart of the last 24 hours starts again: the old one counted votes.
-
+  of a running call. Before: votes and power. Refresh the page in the browser after the update.
+- **The chart of the last 24 hours starts again** after the update: the old one counted votes.
 - **For AI assistants:** four tools that only read the plugin's answer, zones, history and settings,
   also through Home Assistant's MCP server. Before: none. They are off until you expose one of the
   plugin's entities (if you already did, they are on after the update); a zone is named only where
@@ -53,6 +52,19 @@ All notable changes to this project are documented here. The format follows
   whether its valve is open", "No thermometer reports any more", and a zone far below its setpoint that
   gets no heat.
 - **Gone:** "The boiler's start delays add up".
+
+### Tested, and its limits
+
+- Tested automatically on Home Assistant 2026.11.0 and 2026.12.2 with VT 13.1.0, and in a simulator of
+  several model houses. The default values have not been measured in a real house.
+- On a test Home Assistant (2026.12.1, VT 13.1.0) every check that was run passed: both ways of calling,
+  zones of different power, valves that open part way, the update from the second beta, and the tools
+  for AI assistants. With SmartPI it ran for about two hours without an error; that is too short to say
+  how well it heats.
+- Not checked there yet: a long run, a thermostat that gives no per cent, VT refusing the plugin, and the
+  AI tools with a real language model or by voice.
+- If the boiler does not do what you expect, disable the plugin: VT's thresholds take over. Please
+  [report it](https://github.com/Shadow-230/vtherm-zone-boiler-demand/issues).
 
 ## [0.1.0-beta.2] - 2026-12-27
 

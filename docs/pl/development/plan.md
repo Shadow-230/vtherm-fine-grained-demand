@@ -12,7 +12,7 @@ Status: aktualny.
 
 | Kod | Co | Stan | Czeka na | Plan |
 |---|---|---|---|---|
-| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Wszystkie wykonane sprawdzenia przeszły, z Versatile Thermostat 13.0.2 i 13.1.0. Niesprawdzone i nieplanowane dla pierwszej bety: długa praca, sterowanie ze SmartPI, koniec prośby dokładnie przy 30 %, odmowa wtyczce przez Versatile Thermostat. Druga beta, pod nową nazwą, nie była tam jeszcze instalowana, a nowa reguła nie jest tam jeszcze sprawdzona | sprawdzenie nowej reguły na testowym Home Assistant | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
+| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Wszystkie wykonane sprawdzenia przeszły, z Versatile Thermostat 13.0.2 i 13.1.0. Przeszła tam też nowa reguła: oba sposoby wołania, strefy o różnej mocy, zawory, które otwierają się częściowo, aktualizacja z drugiej bety, narzędzia dla asystentów AI; ze SmartPI około dwóch godzin, bez błędu. Jeszcze niesprawdzone: długa praca, termostat, który nie podaje procentu, odmowa wtyczce przez Versatile Thermostat, narzędzia AI z prawdziwym modelem językowym i głosem | długa praca na testowym Home Assistant | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
 | DOC | Dokumentacja wersji 0.1: README, przewodnik, dokumentacja techniczna, mapa dokumentacji, ta tablica | Wszystkie opisują wersję 0.1 taką, jaka zostanie wydana | P6 | — |
 
 ## Do zrobienia
