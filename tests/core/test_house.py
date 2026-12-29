@@ -743,8 +743,7 @@ def test_while_still_cold_goes_by_vts_threshold_and_by_100_per_cent_at_most(
     kept = cellar_left_alone(cold_from, power_w, Keep.WHILE_COLD, threshold_w)
     share = kept.zones["cellar"]
     assert (heats(kept), share.member, share.holds) == (True, "joined", True)
-    if power_w is not None and threshold_w and threshold_w <= power_w:
-        assert share.own_limit == pytest.approx(threshold_w)
+    assert share.own_limit is None  # it never starts the boiler by itself
     assert share.part == 0.0  # it does not raise its part: there is no other
     assert over(cellar_left_alone(cold_from - 0.01, power_w, Keep.WHILE_COLD, threshold_w))
     assert over(cellar_left_alone(1.0, power_w, Keep.NEVER, threshold_w))
@@ -755,7 +754,7 @@ def test_watts_stored_for_a_zone_that_may_not_call_alone_are_ignored() -> None:
     alone = against(T, cellar=barred)
     assert over(alone)
     assert (alone.reason, alone.asked_w) == (HouseReason.NOT_ALONE, pytest.approx(1000.0))
-    assert alone.zones["cellar"].own_limit == pytest.approx(350.0)
+    assert alone.zones["cellar"].own_limit is None
     assert over(cellar_left_alone(0.34, 1000.0, Keep.WHILE_COLD, own=200.0))
     assert heats(cellar_left_alone(0.35, 1000.0, Keep.WHILE_COLD, own=900.0))
 
@@ -2018,7 +2017,8 @@ def test_every_role_outside_a_call(role: Role, call: ZoneCall) -> None:
     if role in (Role.NO_WAY, Role.UNSURE, Role.UNREADABLE, Role.NO_PERCENT):
         assert (share.value, share.part, share.holds) == (None, 0.0, False)
     if call.settings.way is B:
-        assert (share.own_limit is None) is (call.power_w is None)
+        never = call.power_w is None or call.settings.may_call is False
+        assert (share.own_limit is None) is never
     else:
         assert (share.own_limit is None) is (call.settings.way is None)
 

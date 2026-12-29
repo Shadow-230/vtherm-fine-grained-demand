@@ -477,8 +477,9 @@ def test_the_request_from_which_a_zone_calls_alone(
         (replace(B, own=200.0), 1000.0, 0.0, 200.0),
         (replace(B, own=1200.0), 1000.0, None, 1000.0),
         (replace(B, own=10.0), 1000.0, None, 70.0),
-        # a zone that may not call alone, its power at or over the threshold: still cold from it
-        (replace(B, may_call=False), 1000.0, 350.0, 350.0),
+        # a zone that never calls alone, whatever its power and what is written in
+        (replace(B, may_call=False), 1000.0, 350.0, None),
+        (replace(B, may_call=False, own=200.0), 1000.0, 350.0, None),
     ],
 )
 def test_the_watts_from_which_a_zone_calls_alone(

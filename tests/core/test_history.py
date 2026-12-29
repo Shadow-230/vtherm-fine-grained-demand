@@ -546,7 +546,8 @@ def test_a_wrong_number_is_not_known_never_a_zero(field: str, wrong: Any) -> Non
     ("field", "given", "kept"),
     [
         ("shortage", 0.123449, 0.1234),
-        ("shortage", 0.999951, 1.0),
+        ("shortage", 0.999951, 0.9999),  # under the start it never reads as the start
+        ("shortage", 1.0, 1.0),
         ("shortage", 0.0, 0.0),
         ("asked_w", 1234.4, 1234),
         ("asked_w", 1234.6, 1235),
