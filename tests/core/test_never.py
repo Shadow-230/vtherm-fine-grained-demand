@@ -1150,8 +1150,8 @@ def decisions_whatever(never: NeverState) -> list[tuple[Outcome, HouseReason, Ho
         result = step_zone(zone, asking(opening=on(now), cycle_s=LONG_CYCLE_S), DEFAULT_ZONE, now)
         zone = result.state
         never = observe_never(never, result, DEFAULT_ZONE, now)
-        call = ZoneCall(result, ZoneSettings(way=Way.PERCENT))
-        given = HouseInput({"hall": call}, house.heating, not house.heating)
+        call = ZoneCall(result, ZoneSettings(way=Way.PERCENT), power_w=1000.0)
+        given = HouseInput({"hall": call}, house.heating, not house.heating, threshold_w=150.0)
         decision = decide(house, given, HouseParams(), now)
         house = decision.state
         out.append((decision.outcome, decision.reason, decision.state))
