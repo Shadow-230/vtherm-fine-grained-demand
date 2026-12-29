@@ -1292,10 +1292,16 @@ LABEL_KEY = re.compile(r"(^|\.)(title|name)$|\.data\.[^.]+$|\.menu_options\.[^.]
 menu items."""
 QUOTED = {"en.json": re.compile(r"“([^”]+)”"), "pl.json": re.compile(r"„([^”]+)”")}
 VT_NAMES = {
-    "en.json": {"Safety delay", "Device power", "Activation delay"},
-    "pl.json": {"Zwłoka trybu bezpiecznego", "Moc urządzenia", "Opóźnienie załączenia"},
+    "en.json": {"Safety delay", "Device power", "Activation delay", "Power activation threshold"},
+    "pl.json": {
+        "Zwłoka trybu bezpiecznego",
+        "Moc urządzenia",
+        "Opóźnienie załączenia",
+        "Power activation threshold",
+    },
 }
-"""Versatile Thermostat's own names, which our texts quote so that the user finds them there."""
+"""Versatile Thermostat's own names, which our texts quote so that the user finds them there (the
+threshold is an entity, and VT has one name for it in every language)."""
 UNIT_PATTERNS = (
     re.compile(r"°"),
     re.compile(r"(?<![\w{])K(?![\w}])"),
@@ -1584,7 +1590,7 @@ def test_the_names_of_the_watts_and_points_are_those_agreed(
     ("language", "ways_out"),
     [
         ("en.json", ("power threshold", "per cent", "by temperature")),
-        ("pl.json", ("próg mocy", "procent", "według temperatury")),
+        ("pl.json", ("progu mocy", "procent", "według temperatury")),
     ],
 )
 def test_the_repair_of_a_missing_threshold_names_the_zones_and_the_three_ways_out(
@@ -1607,5 +1613,5 @@ def test_an_off_threshold_is_told_with_its_cost_where_it_is_set(language: str, w
     assert word in percent.lower()
     assert "Versatile Thermostat" in percent
     line = tree["selector"]["threshold_note"]["options"]["off"]
-    assert {"en.json": "boiler", "pl.json": "kotła"}[language] in line
+    assert {"en.json": "boiler", "pl.json": "kocioł"}[language] in line
     assert line != tree["selector"]["threshold_note"]["options"]["unknown"]
