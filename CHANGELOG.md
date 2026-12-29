@@ -62,7 +62,8 @@ All notable changes to this project are documented here. The format follows
 ### Diagnostics
 
 - **New repairs:** "Choose how these zones call the boiler", "Versatile Thermostat's power threshold is
-  off", "The power of some zones is not given", "The boiler may start before the valves are open", a
+  off", "Versatile Thermostat's power threshold is out of reach", "Zones without a power do not start the
+  boiler", "The power of some zones is not given", "The boiler may start before the valves are open", a
   zone that cannot call by per cent, "No zone says whether its valve is open", "No thermometer reports any
   more", and a zone far below its setpoint that gets no heat.
 - **Gone:** "The boiler's start delays add up".

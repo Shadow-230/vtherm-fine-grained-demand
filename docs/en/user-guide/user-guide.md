@@ -610,6 +610,10 @@ plugin's own last check failed, because then every zone would look broken for th
   alone a per cent of its own, or choose by temperature ([4.1](#41-when-the-plugin-calls-the-boiler)). If
   the threshold is set, check that its entity is not disabled: when it cannot be read at all, the repair
   comes after 15 minutes.
+- "Versatile Thermostat's power threshold is out of reach": every zone calls by per cent, and all of
+  them together have less power than the threshold, so the boiler never starts. Lower the threshold
+  and look at its unit too: VT may show the same number in kW instead of W. Or give a zone a per cent of
+  its own, or choose by temperature for one.
 - "Versatile Thermostat's central boiler counts no zone": tick the central boiler in the
   thermostats that heat from the boiler.
 
@@ -618,9 +622,11 @@ plugin's own last check failed, because then every zone would look broken for th
 - "Choose how these zones call the boiler": no way of calling is chosen for the zones named. Until
   you choose it, they do not call the boiler and may get cold. Choose "Way of calling" on the page
   "Zones" ([12.3](#123-which-way-for-which-zone)).
-- "The power of some zones is not given": by temperature such a zone counts as a middle one, by per
-  cent it gets no points. Enter "Device power" in VT; one kilowatt has to be entered in watts
-  ([12.4](#124-the-power-of-a-zone)).
+- "Zones without a power do not start the boiler": the zones named call by per cent, and without a power
+  they get no points. Enter "Device power" in VT; one kilowatt has to be entered in watts
+  ([12.4](#124-the-power-of-a-zone)). Or give the zone a per cent of its own, if it may call alone.
+- "The power of some zones is not given": by temperature such a zone counts as a middle one, and by per
+  cent it adds no points to the others'. Enter its power in the same way.
 - "Zone ... cannot call the boiler by per cent": the zone is set to per cent, but its thermostat
   gives none. Choose by temperature for it.
 - "No zone says whether its valve is open": the boiler starts only when at least one valve is known to

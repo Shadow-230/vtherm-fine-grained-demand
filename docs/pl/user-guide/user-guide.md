@@ -627,6 +627,10 @@ wtedy każda strefa wyglądałaby na zepsutą z tej samej przyczyny.
   wołać sama, albo wybierz mechanizm według temperatury ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)). Jeśli próg jest
   ustawiony, sprawdź, czy jego encja nie jest wyłączona: gdy w ogóle nie da się go odczytać, naprawa
   pojawia się po 15 minutach.
+- „Próg mocy w Versatile Thermostat jest nieosiągalny”: każda strefa woła według procentów, a wszystkie
+  razem mają mniej mocy, niż wynosi próg, więc kocioł nigdy nie ruszy. Zmniejsz próg i sprawdź też jego
+  jednostkę: VT może pokazywać tę samą liczbę w kW zamiast w W. Możesz też podać którejś strefie własny
+  procent albo wybrać dla niej mechanizm według temperatury.
 - „Kocioł centralny Versatile Thermostat nie liczy żadnej strefy”: zaznacz kocioł centralny w
   termostatach, które grzeją z kotła.
 
@@ -635,9 +639,11 @@ wtedy każda strefa wyglądałaby na zepsutą z tej samej przyczyny.
 - „Wybierz, jak te strefy mają wołać kocioł”: dla wymienionych stref nie wybrano mechanizmu. Dopóki
   go nie wybierzesz, nie wołają kotła i mogą wystygnąć. Wybierz „Mechanizm” na stronie „Strefy”
   ([12.3](#123-który-mechanizm-dla-której-strefy)).
-- „Nie podano mocy niektórych stref”: według temperatury taka strefa liczy się jak przeciętna, według
-  procentów nie dostaje punktów. Wpisz „Moc urządzenia” w VT; jeden kilowat wpisz w watach
-  ([12.4](#124-moc-strefy)).
+- „Strefy bez podanej mocy nie uruchomią kotła”: wymienione strefy wołają według procentów, a bez mocy
+  nie dostają punktów. Wpisz „Moc urządzenia” w VT; jeden kilowat wpisz w watach
+  ([12.4](#124-moc-strefy)). Możesz też podać strefie własny procent, jeśli może wołać sama.
+- „Nie podano mocy niektórych stref”: według temperatury taka strefa liczy się jak przeciętna, a według
+  procentów nie dokłada innym punktów. Wpisz jej moc w ten sam sposób.
 - „Strefa ... nie może wołać kotła według procentów”: strefa jest ustawiona na procenty, ale jej
   termostat ich nie podaje. Wybierz dla niej mechanizm według temperatury.
 - „Żadna strefa nie mówi, czy jej zawór jest otwarty”: kocioł rusza tylko wtedy, gdy wiadomo, że choć
