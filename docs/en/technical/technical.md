@@ -331,7 +331,8 @@ removing also deletes the 24-hour record.
 
 - **The options** hold only what differs from the defaults, in the core's units. A setting left
   alone follows the default when an update improves it; a zone's way of calling is always stored. An
-  unknown key is kept as it is and never read.
+  unknown key beside them is kept as it is and never read; an unknown setting inside a record goes at the
+  next save.
 - **The totals** are restored part by part: one that cannot be read starts again, and the others
   stay.
 - **The record** has at most one point a minute, besides every change of the call, and never more

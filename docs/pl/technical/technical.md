@@ -334,7 +334,8 @@ wyłączenie je kasuje, a usunięcie kasuje też zapis 24 godzin.
 
 - **Opcje** trzymają tylko to, co różni się od wartości domyślnych, w jednostkach rdzenia.
   Ustawienie, którego nikt nie ruszał, idzie za wartością domyślną, gdy aktualizacja ją poprawi.
-  Mechanizm strefy zapisuje się zawsze. Nieznany klucz zostaje bez zmian i nie jest czytany.
+  Mechanizm strefy zapisuje się zawsze. Nieznany klucz obok nich zostaje bez zmian i nie jest
+  czytany; nieznane ustawienie we wpisie znika przy następnym zapisie.
 - **Sumy** odtwarzają się część po części: ta, której nie da się odczytać, zaczyna od nowa, a
   pozostałe zostają.
 - **Zapis 24 godzin** ma najwyżej jeden punkt na minutę, a oprócz tego każdą zmianę wezwania, i nigdy

@@ -57,9 +57,9 @@ Wtyczka działa przez VT, więc VT musi być ustawiony wcześniej:
   To rezerwa VT: VT z niej korzysta, gdy wtyczka nie działa. Mniej niż jedno aktywne urządzenie
   albo moc równą zero VT traktuje jak wyłączenie. Zostaw przynajmniej jeden włączony; patrz
   [Bezpieczeństwo](#6-bezpieczeństwo-kto-kiedy-decyduje).
-- **Próg mocy** musi być włączony, jeśli jakaś strefa woła według procentów: mówi, ile ciepła te
-  strefy muszą razem potrzebować, by uruchomić kocioł ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)). To encja
-  VT „Power activation threshold”. VT zaczyna od 0, czyli od wyłączonego.
+- **Próg mocy** musi być włączony, jeśli jakaś strefa woła według procentów
+  ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)). To encja VT „Power activation threshold”; VT zaczyna od 0,
+  czyli od wyłączonego.
 - **Strefy** to termostaty, które grzeją z kotła. Zaznacz w każdym z nich kocioł centralny, w VT.
   Te termostaty to strefy wtyczki.
 - **Strefę, która nigdy nie powinna uruchamiać kotła**, także gdy wtyczka nie działa, odznacza się
@@ -68,10 +68,8 @@ Wtyczka działa przez VT, więc VT musi być ustawiony wcześniej:
 - **Moc stref.** W każdym termostacie w VT wpisz **Moc urządzenia**. Strefa o większej mocy woła
   kocioł wcześniej. Wartość 1, którą VT wpisuje sam, się nie liczy; dla 1 kW wpisz 1000 W. Strefy bez
   mocy wymienia naprawa ([12.4](#124-moc-strefy)).
-- **Opóźnienie załączenia.** Najpierw droga dla wody, potem kocioł. **Opóźnienie załączenia** kotła
-  w Versatile Thermostat ustaw na czas, którego potrzebuje Twój najwolniejszy zawór; wiele zaworów
-  potrzebuje około 3 minut. Nie zostawiaj tego pola pustego ani na 0, bo pompa może tłoczyć wodę na
-  zamknięte zawory ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
+- **Opóźnienie załączenia** kotła centralnego to czas, którego najwolniejszy zawór potrzebuje na
+  otwarcie, nigdy 0 ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
 - **Zwłoka trybu bezpiecznego** w ustawieniach zaawansowanych VT jest wpisana. Mówi, jak stara może
   być temperatura strefy, zanim przestanie się jej ufać, a wtyczka używa tej samej granicy. Zobacz
   [ustawienia każdej strefy](#42-ustawienia-każdej-strefy).
@@ -156,9 +154,8 @@ Potem zmień to, co korzystało ze starej wtyczki:
    zaznaczenie w każdym termostacie, który grzeje z kotła ([Wymagania](#1-wymagania)). Dla stref,
    które mają wołać według procentów, ustaw próg mocy.
 2. **Wpisz moc każdej strefy:** „Moc urządzenia” w każdym termostacie.
-3. **Ustaw „Opóźnienie załączenia”.** Najpierw droga dla wody, potem kocioł. **Opóźnienie
-   załączenia** kotła w Versatile Thermostat ustaw na czas, którego potrzebuje Twój najwolniejszy
-   zawór; wiele zaworów potrzebuje około 3 minut. Nie zostawiaj tego pola pustego ani na 0, bo pompa
+3. **Ustaw „Opóźnienie załączenia” kotła** na czas, którego Twój najwolniejszy zawór potrzebuje na
+   otwarcie; wiele zaworów potrzebuje około 3 minut. Nie zostawiaj tego pola pustego ani na 0, bo pompa
    może tłoczyć wodę na zamknięte zawory.
 4. **Wydłuż cykl przekaźników.** Każdy termostat na przekaźniku, który woła kocioł, potrzebuje w
    Versatile Thermostat cyklu 30 minut, przy grzejnikach tak samo jak przy podłogówce.
@@ -179,8 +176,7 @@ Po każdym starcie wtyczki albo Home Assistanta nie ma grzania przez czas opóź
 ## 4. Jak to działa
 
 Wtyczka obserwuje dom strefa po strefie. Strefa to jeden termostat [Versatile Thermostat][vt]
-(VT), który liczy kocioł centralny VT. Każda strefa, która potrzebuje ciepła i ma otwarty zawór,
-dostaje punkty. Kocioł rusza, gdy strefy mają razem 100 punktów.
+(VT), który liczy kocioł centralny VT.
 
 Wtyczka nie jest regulatorem. TPI, Auto TPI albo SmartPI wybierasz dalej w Versatile Thermostat;
 wtyczka decyduje tylko o kotle.
@@ -284,7 +280,7 @@ nastawy, prośba poniżej 5 % albo zawór zamknięty przez ich regulator.
   da się jej odczytać, gdy jej termometr milczy albo gdy zostanie wyłączona.
 - Strefa, która dołączyła, też grzeje do swojego końca, nawet gdy strefy mają już mniej niż 100 punktów.
 - Strefa, która nie może sama wołać kotła, podtrzymuje wezwanie, dopóki otwarty jest zawór innej
-  strefy w wezwaniu. Potem decyduje jej ustawienie ([4.2](#42-ustawienia-każdej-strefy)).
+  strefy w wezwaniu. Potem decyduje jej ustawienie ([12.2](#122-strefy)).
 - Nie ma najkrótszego czasu pracy: ile kocioł grzeje, to sprawa kotła.
 
 **Grzać tylko przez otwarty zawór.** Wtyczka mówi „grzać” tylko wtedy, gdy woda ma którędy płynąć:
@@ -304,16 +300,9 @@ załączenia” w VT. Atrybut „Dlaczego” wezwania do grzania mówi, czego br
 
 ### 4.2 Ustawienia każdej strefy
 
-Każda strefa, którą liczy kocioł centralny VT, ma własne ustawienia na stronie „Strefy”
-([12.2](#122-strefy)). Lista stref pochodzi z VT: tylko tam dodaje się i usuwa strefy.
-
-| Ustawienie | Co mówi |
-|---|---|
-| „Mechanizm” | Według temperatury albo według procentów. Nic nie jest wybrane z góry |
-| „Może wołać kocioł sama” | Tak (domyślnie) albo nie |
-| „Własny próg” | Tylko według temperatury: automatyczny, z mocy strefy, albo własna wartość |
-| „Kiedy woła sama” | Tylko według procentów, dla strefy, która może wołać sama: gdy sama osiągnie próg mocy z VT albo od podanego procentu |
-| „Dogrzewanie, gdy inne strefy już skończyły” | Tylko dla strefy, która nie może wołać sama: „gdy nadal zimno” albo „nigdy” |
+Każda strefa, którą liczy kocioł centralny VT, ma własne ustawienia na stronie „Strefy”: według czego
+dostaje punkty, czy i od czego może sama wołać kocioł i czy kocioł grzeje dla niej dalej, gdy inne już
+skończyły. Każde objaśnia [12.2](#122-strefy). Strefy dodaje się i usuwa tylko w VT.
 
 - **Strefa, która nie może wołać kotła sama, nie dostanie ciepła, gdy zimno jest tylko w niej, nawet
   w mróz.** Tylko pomaga innym strefom uruchomić kocioł. Dwie takie strefy razem mogą go jednak
@@ -431,11 +420,10 @@ aż będzie miała dość.
   strefa jest wyłączona.
 
 „Ustawienia” to te same ustawienia co w opcjach wtyczki ([12](#12-opcje-i-ryzyko)), tylko dla
-administratorów: strona „Dom” i strona „Strefy” z jedną sekcją dla każdej strefy. Każdą stronę
-zapisuje jej własny przycisk „Zapisz” i działa ona od razu. Gdy jakiejś wartości nie da się użyć, nic
-się nie zapisuje, a strona mówi, której i dlaczego. Gdy ustawienia zmieniono w międzyczasie gdzie
-indziej, też nic się nie zapisuje: strona odczytuje je jeszcze raz i wymienia to, co było wpisane.
-Encję pompy kotła strona tylko pokazuje; zmienisz ją w opcjach wtyczki.
+administratorów. Każda strona ma własny przycisk „Zapisz” i działa od razu. Gdy jakiejś wartości nie da
+się użyć, nic się nie zapisuje, a strona mówi dlaczego. Gdy ustawienia zmieniono w międzyczasie gdzie
+indziej, też nic się nie zapisuje: strona odczytuje je jeszcze raz i wymienia to, co było wpisane. Encję
+pompy kotła strona tylko pokazuje; zmienisz ją w opcjach wtyczki.
 
 Kafelki **zastępują** trzy kafelki kotła z VT (kocioł, moc kotła i kafelek kotła na termostacie),
 dopóki wtyczka jest skonfigurowana. Gdy decydują progi VT, kafelek domu mówi o tym i je podaje.
@@ -652,8 +640,9 @@ wtedy każda strefa wyglądałaby na zepsutą z tej samej przyczyny.
   aktywnych urządzeń”: liczba będzie wtedy równa jeden.
 - „Próg mocy w Versatile Thermostat jest wyłączony”: wymienione strefy wołają według procentów, a bez
   progu mocy nie uruchomią kotła. Ustaw go w kotle centralnym VT, podaj każdej z nich własny procent albo
-  wybierz dla nich mechanizm według temperatury ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)). Naprawa pojawia
-  się też, po 15 minutach, gdy progu nie da się odczytać.
+  wybierz dla nich mechanizm według temperatury ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)). Jeśli próg jest
+  ustawiony, sprawdź, czy jego encja nie jest wyłączona: gdy w ogóle nie da się go odczytać, naprawa
+  pojawia się po 15 minutach.
 - „Kocioł centralny Versatile Thermostat nie liczy żadnej strefy”: zaznacz kocioł centralny w
   termostatach, które grzeją z kotła.
 
@@ -1135,7 +1124,6 @@ która utrzymuje wtyczkę, dopasować je do diagnostyki samego VT.
   strefa nie będzie się liczyć.
 - W domu ze strefami obu mechanizmów brak temperatury i prośba o ciepło się dodają, choć to różne rzeczy.
   Panel pokazuje punkty każdej strefy.
-- Próg mocy w VT to jedna liczba do dwóch rzeczy: 100 punktów dla stref według procentów i rezerwa VT.
 - „Opóźnienie załączenia” w VT to jedna liczba dla całego domu. Gdy ostatni otwarty zawór zamknie
   się, a inny dopiero zaczął się otwierać, kocioł staje i opóźnienie zaczyna się od nowa.
 - Pompy pracującej dla ciepłej wody albo na polecenie z ręki wtyczka nie widzi.
