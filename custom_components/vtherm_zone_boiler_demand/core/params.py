@@ -160,7 +160,7 @@ _HOUSE_RANGES: dict[str, tuple[float, float]] = {
 
 OWN_RANGE: Final[dict[Way, tuple[float, float]]] = {
     Way.TEMPERATURE: (0.0, 2.0),
-    Way.PERCENT: (1.0, _MOST_POWER_W),
+    Way.PERCENT: (1.0, 1e5),
 }
 """What can be written in for a zone, by its way: kelvin, watts."""
 

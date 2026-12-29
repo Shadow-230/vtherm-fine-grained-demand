@@ -665,7 +665,7 @@ def test_watts_written_in_under_the_least_request_act_from_the_least(
     assert heats(against(None, hall=watts(least / 1000.0, 1000.0, **given)))
 
 
-@pytest.mark.parametrize("own", [301.0, 1000.0, 1e7])
+@pytest.mark.parametrize("own", [301.0, 1000.0, 1e5])
 def test_watts_written_over_the_power_act_from_all_of_it(own: float) -> None:
     """A power lowered later in VT leaves no zone unable to call."""
     given: dict[str, Any] = {"settings": {"own": own}}

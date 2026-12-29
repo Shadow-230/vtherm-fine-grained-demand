@@ -118,7 +118,7 @@ def test_the_defaults_are_the_chosen_values() -> None:
     assert dataclasses.asdict(CheckParams()) == CHECK_DEFAULTS
     assert LEAST_POWER_W == 20.0
     assert NO_SAFETY_DELAY_S == 3600.0  # VT's own default, 60 min
-    assert OWN_RANGE[Way.PERCENT] == (1.0, 1e7)  # watts
+    assert OWN_RANGE[Way.PERCENT] == (1.0, 1e5)  # watts
     assert OWN_RANGE[Way.TEMPERATURE] == (0.0, 2.0)
 
 
@@ -438,7 +438,7 @@ def test_0_is_no_threshold_and_neither_is_anything_that_is_no_number(value: obje
         (replace(B, own=200.0), 1000.0, 0.0, 0.2),
         # more than its power: it acts from all of its power
         (replace(B, own=1200.0), 1000.0, None, 1.0),
-        (replace(B, own=1e7), 1000.0, None, 1.0),
+        (replace(B, own=1e5), 1000.0, None, 1.0),
         # less than the least request: from the least one
         (replace(B, own=10.0), 1000.0, None, 0.07),
         (replace(B, own=1.0), 1000.0, 350.0, 0.07),
@@ -540,7 +540,7 @@ def test_by_power_the_start_by_itself_and_the_end_always_stay_apart() -> None:
     """Whatever VT's threshold, the zone's power and the watts written in: 2 points at least."""
     for threshold in (0.1, 35.0, 350.0, 1e6, None):
         for power in (20.0, 350.0, 1000.0, 1e7):
-            for own in (None, 1.0, 350.0, 1e7):
+            for own in (None, 1.0, 350.0, 1e5):
                 for may in (True, False):
                     zone = replace(B, may_call=may, own=own)
                     alone_from = calls_alone_from(HOME, zone, power, threshold)

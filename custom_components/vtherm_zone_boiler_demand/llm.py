@@ -576,8 +576,9 @@ class ZonesTool(ReadTool):
         "the zone does not call until it is chosen in the settings. to_end, to_end_w: what is left "
         "until it has had enough; a zone in the call has the request asks until then. holds_call: "
         "the call goes on for it. role: what it does, or why it does not count; held_open: open, "
-        "not at its request. open: long enough. power_w null: not given in VT. counts_as_pct, by "
-        "temperature: its size, 100 for middle power. current false: nothing current is known. "
+        "not at its request; no_power: its power or VT's threshold is missing. open: long enough. "
+        "power_w null: not given in VT. counts_as_pct, by temperature: its size, 100 for middle "
+        "power. current false: nothing current is known. "
         "notes: more. Use it for 'which zone keeps the boiler on?', 'why does this zone not call?'."
     )
     notes = f"{_MEASURE} {_CALL} {_HOLDS} {_LIMIT_UNIT} {_ZONE_TERMS} {_HIDDEN} {_CODES}"
