@@ -39,7 +39,7 @@ from custom_components.vtherm_zone_boiler_demand import runtime as runtime_modul
 from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
 from custom_components.vtherm_zone_boiler_demand.core.heat import HeatReason, Pump
 from custom_components.vtherm_zone_boiler_demand.core.house import Outcome
-from custom_components.vtherm_zone_boiler_demand.core.params import HeatParams, HouseParams
+from custom_components.vtherm_zone_boiler_demand.core.params import HeatParams, HouseParams, Way
 from custom_components.vtherm_zone_boiler_demand.core.reading import Problem
 from custom_components.vtherm_zone_boiler_demand.diagnostics import (
     async_get_config_entry_diagnostics,
@@ -49,8 +49,10 @@ from custom_components.vtherm_zone_boiler_demand.heat import HeatWatch
 from custom_components.vtherm_zone_boiler_demand.runtime import ControlState, ZbdRuntime
 from tests.test_entities import (
     NO_ASK,
+    POWER_W,
     PUMP_ID,
     SETTLED_S,
+    THRESHOLD_W,
     TITLE,
     Site,
     idle_the_zone,
@@ -92,6 +94,7 @@ SNAPSHOT_KEYS = {
     "central",
     "registration",
     "others",
+    "threshold_w",
     "zones",
     "compare",
 }
@@ -213,6 +216,8 @@ async def test_a_running_entry_gives_every_section_of_the_plan(site: Site) -> No
     central = data["snapshot"]["central"]
     assert central["vt_loaded"] is site.snap.central.vt_loaded is True
     assert central["boiler"] == {"activate": True, "deactivate": True, "delay_s": 0.0}
+    assert central["power_threshold_w"] == site.snap.central.power_threshold_w == THRESHOLD_W
+    assert data["snapshot"]["threshold_w"] == site.snap.threshold_w == THRESHOLD_W
     for gone in ("boiler_source", "boiler_restored", "boiler_entity_id"):
         assert gone not in central
 
@@ -243,6 +248,44 @@ async def test_the_snapshot_holds_the_zones_readings_results_and_shares(site: Si
     assert snapshot["decision"]["fill"] == site.snap.decision.fill
 
 
+async def test_the_power_threshold_as_read_now_stands_beside_the_one_decided_with(
+    site: Site,
+) -> None:
+    """While VT's threshold cannot be read the last one stands: the file shows both."""
+    site.way = Way.PERCENT
+    site = await house(site)
+    site.vt_power("0.3", "kW")
+    await site.advance(60)
+    snapshot = (await diagnostics(site))["snapshot"]
+    assert (snapshot["central"]["power_threshold_w"], snapshot["threshold_w"]) == (300, 300)
+    assert snapshot["zones"][0]["power_w"] == POWER_W
+    share = snapshot["decision"]["zones"]["z1"]
+    assert share["part"] == pytest.approx(POWER_W / 300)
+    assert share["own_limit"] == pytest.approx(300 / POWER_W)
+    site.vt_power("unavailable")
+    await site.advance(60)
+    snapshot = (await diagnostics(site))["snapshot"]
+    assert (snapshot["central"]["power_threshold_w"], snapshot["threshold_w"]) == (None, 300)
+    assert snapshot["decision"]["outcome"] == "heat"
+
+
+async def test_a_zone_by_per_cent_without_a_threshold_has_its_role_in_the_file(site: Site) -> None:
+    site.way = Way.PERCENT
+    site.vt()
+    site.vt_power("0")
+    site.add_zone("z1", title=TITLES["z1"], on_percent=1.0)
+    await site.setup()
+    site.link("z1")
+    await site.advance(SETTLED_S)
+    data = await diagnostics(site)
+    share = data["snapshot"]["decision"]["zones"]["z1"]
+    assert (share["role"], share["part"], share["own_limit"]) == ("no_power", 0.0, None)
+    assert data["snapshot"]["central"]["power_threshold_w"] == 0.0  # off, told from "not read"
+    assert not data["snapshot"]["threshold_w"]
+    assert data["snapshot"]["decision"]["outcome"] == "idle"
+    json_bytes(data)
+
+
 async def test_the_snapshot_names_the_role_and_reason_in_plain_words(site: Site) -> None:
     """A zone that needs heat with its valve shut: the role and the reason come out as the enums'
     texts, in plain JSON."""
@@ -267,6 +310,7 @@ async def test_the_settings_are_plain_data_with_each_zones_record(site: Site) ->
     settings = data["settings"]
     assert set(settings) == {"house", "checks", "zones", "heat"}
     assert settings["house"]["limit_k"] == HouseParams().limit_k  # read, never a literal
+    assert "limit_pct" not in settings["house"]
     assert settings["heat"] == {"overrun_s": HeatParams().overrun_s, "pump_entity_id": None}
     assert set(settings["zones"]) == {"z1", "z2", "z3", "z4"}
     assert settings["zones"]["z2"] == {**record, "own": None}
@@ -736,7 +780,13 @@ async def test_the_download_passes_the_json_encoder_with_a_frozenset_and_nan(sit
         snapshot,
         zones=tuple(zones),
         decision=replace(snapshot.decision, fill=math.inf),
-        central=replace(snapshot.central, count_threshold=math.nan, power_threshold=math.inf),
+        central=replace(
+            snapshot.central,
+            count_threshold=math.nan,
+            power_threshold=math.inf,
+            power_threshold_w=math.inf,
+        ),
+        threshold_w=math.nan,
     )
     totals = {
         "zones": {"z1": {"run_s": math.nan, "asked_s": math.inf}},
@@ -760,6 +810,8 @@ async def test_the_download_passes_the_json_encoder_with_a_frozenset_and_nan(sit
     assert data["snapshot"]["decision"]["fill"] is None
     assert data["snapshot"]["central"]["count_threshold"] is None
     assert data["snapshot"]["central"]["power_threshold"] is None
+    assert data["snapshot"]["central"]["power_threshold_w"] is None
+    assert data["snapshot"]["threshold_w"] is None
     assert data["totals"]["zones"]["z1"] == {"run_s": None, "asked_s": None}
     assert data["totals"]["seen"] == ["z1", "z2"]
 

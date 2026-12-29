@@ -39,6 +39,7 @@ from custom_components.vtherm_zone_boiler_demand.config_flow import (
 )
 from custom_components.vtherm_zone_boiler_demand.const import DOMAIN
 from custom_components.vtherm_zone_boiler_demand.core.params import (
+    OWN_PCT_SUGGESTED,
     HeatParams,
     HouseParams,
     Way,
@@ -83,13 +84,16 @@ from tests.flows import (
 )
 from tests.vt_fakes import (
     ABSENT,
+    THRESHOLD_ENTITIES,
     VT_DOMAIN,
     FakeApi,
     NumberService,
     OtherDecider,
+    add_threshold,
     central_infos,
     decider_api,
     reset_vtherm_api_class,
+    set_state,
     store_api,
 )
 
@@ -186,6 +190,12 @@ def handler_of(hass: HomeAssistant, result: Any) -> Any:
 def state_of(menu: Any) -> str:
     state: str = menu["description_placeholders"]["state"]
     return state
+
+
+def vt_power(hass: HomeAssistant, state: str, unit: str | None = "W") -> None:
+    """VT's own power threshold of its central boiler, with the unit VT's number carries."""
+    attributes = {} if unit is None else {"unit_of_measurement": unit}
+    set_state(hass, THRESHOLD_ENTITIES["power"], state, **attributes)
 
 
 # --- the path -------------------------------------------------------------------------------------
@@ -291,11 +301,11 @@ async def test_the_home_page_has_three_sections_and_the_cores_defaults(
     form = await home_form(hass)
     assert sections_of(form) == {
         "temperature": ["limit_k", "end_k"],
-        "percent": ["limit_pct", "end_pct"],
+        "percent": ["end_pct"],  # the start is VT's own power threshold, not set here
         "common": ["lasts_min", "overrun_by", "overrun_min", "pump_entity"],
     }
     assert default_of(form, "limit_k") == HOUSE.limit_k
-    assert default_of(form, "limit_pct") == pytest.approx(HOUSE.limit_pct * 100)
+    assert default_of(form, "end_pct") == pytest.approx(HOUSE.end_pct * 100)
     assert default_of(form, "overrun_min") == HeatParams().overrun_s / 60
     assert default_of(form, "overrun_by") == "minutes"
     assert shown_of(form, "pump_entity") is MISSING
@@ -307,7 +317,7 @@ async def test_a_dependent_field_of_the_home_page_carries_its_condition(
     form = await home_form(hass)
     assert conditions(form, "overrun_min") == {("overrun_by", "minutes")}
     assert conditions(form, "pump_entity") == {("overrun_by", "entity")}
-    for key in ("limit_k", "limit_pct", "lasts_min", "overrun_by"):
+    for key in ("limit_k", "end_pct", "lasts_min", "overrun_by"):
         assert conditions(form, key) == set(), key
 
 
@@ -346,17 +356,120 @@ async def test_a_refused_page_keeps_the_choices_just_made(hass: HomeAssistant) -
 
 
 @pytest.mark.parametrize(
-    ("end", "limit", "taken"), [(5, 5, False), (5, 4, False), (5, 6, True), (0, 1, True)]
+    ("end", "taken"), [(0, True), (7, True), (8, False), (9, False), (50, False)]
 )
-async def test_the_end_stays_under_the_homes_limit(
-    hass: HomeAssistant, end: int, limit: int, taken: bool
+async def test_the_end_stays_under_every_per_cent_given_for_a_zone(
+    hass: HomeAssistant, end: int, taken: bool
 ) -> None:
-    form = await home_form(hass)
-    result = await send(manager_of(hass), form, {"end_pct": end, "limit_pct": limit})
+    vt_house(hass)
+    menu = await open_menu(hass)
+    menu = await set_zone(hass, menu, "za", way="percent", alone_by="value", own_pct=8)
+    menu = await set_zone(hass, menu, "zb", way="percent", alone_by="value", own_pct=40)
+    before = handler_of(hass, menu)._options
+    form = await pick(manager_of(hass), menu, "home")
+    result = await send(manager_of(hass), form, {"end_pct": end})
     if taken:
         assert result["type"] is FlowResultType.MENU
-    else:
-        assert error_codes(result) == {"percent": "end_too_high"}
+        return
+    assert result["step_id"] == "home"
+    assert error_codes(result) == {"percent": "end_too_high"}
+    given = result["description_placeholders"]
+    assert (given["zone"], given["own"]) == ("Zone A", "8 %")  # the zone in the way is named
+    assert handler_of(hass, result)._options == before
+
+
+@pytest.mark.parametrize("threshold", ["0", "10", "1000", "unavailable"])
+async def test_without_a_per_cent_given_for_a_zone_nothing_holds_the_end(
+    hass: HomeAssistant, threshold: str
+) -> None:
+    """The point where a zone reaches VT's threshold by itself is VT's: it is no setting here, and
+    it can change at any time, so it never refuses an end."""
+    vt_house(hass, data={"za": relay(1000), "zb": relay(500)})
+    vt_power(hass, threshold)
+    menu = await open_menu(hass)
+    for uid in ("za", "zb"):
+        menu = await set_zone(hass, menu, uid, way="percent")
+    result = await confirm(hass, menu, "home", {"end_pct": 50})
+    assert result["type"] is FlowResultType.MENU
+    assert handler_of(hass, result)._options["house"] == {"end_pct": pytest.approx(0.5)}
+
+
+async def test_the_home_has_no_limit_by_per_cent_any_more(hass: HomeAssistant) -> None:
+    """Negative: the former field is no field of the page; sent all the same, nothing is stored."""
+    form = await home_form(hass)
+    assert "limit_pct" not in fields(form)
+    with pytest.raises(InvalidData):
+        await send(manager_of(hass), form, {"percent": {"limit_pct": 20}})
+    assert handler_of(hass, form)._options == {}
+
+
+@pytest.mark.parametrize(
+    ("state", "unit", "power"),
+    [
+        ("1500", "W", "1500 W"),
+        ("1.5", "kW", "1500 W"),
+        ("0.5", "kW", "500 W"),
+        ("10000", "W", "10000 W"),
+    ],
+)
+async def test_the_section_by_per_cent_says_vts_power_threshold_in_watts(
+    hass: HomeAssistant, state: str, unit: str, power: str
+) -> None:
+    vt_house(hass)
+    vt_power(hass, state, unit)
+    form = await home_form(hass)
+    note = form["description_placeholders"]["threshold_note"]
+    assert note == selector_text("threshold_note", "set", power=power)
+
+
+@pytest.mark.parametrize("unit", ["W", "kW"])
+async def test_a_power_threshold_that_is_off_is_said_on_the_home_page(
+    hass: HomeAssistant, unit: str
+) -> None:
+    vt_house(hass)
+    vt_power(hass, "0", unit)
+    form = await home_form(hass)
+    note = form["description_placeholders"]["threshold_note"]
+    assert note == selector_text("threshold_note", "off")
+
+
+@pytest.mark.parametrize(
+    ("state", "unit"),
+    [
+        (None, None),
+        ("unavailable", "W"),
+        ("unknown", "W"),
+        ("nan", "W"),
+        ("much", "W"),
+        ("1500", None),
+        ("1500", "MW"),
+        ("1500", "%"),
+    ],
+    ids=["no-entity", "unavailable", "unknown", "nan", "text", "no-unit", "megawatts", "per-cent"],
+)
+async def test_a_power_threshold_that_cannot_be_read_is_never_said_as_a_number_or_as_off(
+    hass: HomeAssistant, state: str | None, unit: str | None
+) -> None:
+    vt_house(hass, power=None)
+    if state is not None:
+        add_threshold(hass, "power", None)
+        vt_power(hass, state, unit)
+    form = await home_form(hass)
+    note = form["description_placeholders"]["threshold_note"]
+    assert note == selector_text("threshold_note", "unknown")
+
+
+async def test_the_threshold_said_is_the_one_vt_has_now(hass: HomeAssistant) -> None:
+    """VT's number is changed while the setup is open: the page opened again says the new one."""
+    vt_house(hass)
+    vt_power(hass, "1500")
+    menu = await open_menu(hass)
+    form = await pick(manager_of(hass), menu, "home")
+    menu = await send(manager_of(hass), form, {})
+    vt_power(hass, "900")
+    form = await pick(manager_of(hass), menu, "home")
+    note = form["description_placeholders"]["threshold_note"]
+    assert note == selector_text("threshold_note", "set", power="900 W")
 
 
 async def test_by_temperature_nothing_is_refused(hass: HomeAssistant) -> None:
@@ -459,16 +572,94 @@ async def test_no_way_is_preselected(hass: HomeAssistant, data: Any) -> None:
 async def test_a_dependent_field_carries_its_conditions(hass: HomeAssistant) -> None:
     vt_house(hass)
     form = await open_zone(hass, await open_menu(hass), "za")
-    assert set(fields(form)) == {"way", "may_call", "limit_by", "own_k", "own_pct", "keep"}
+    assert set(fields(form)) == {
+        "way",
+        "may_call",
+        "limit_by",
+        "own_k",
+        "alone_by",
+        "own_pct",
+        "keep",
+    }
+    assert conditions(form, "limit_by") == {("way", "temperature")}
     assert conditions(form, "own_k") == {("way", "temperature"), ("limit_by", "value")}
-    assert conditions(form, "own_pct") == {("way", "percent"), ("limit_by", "value")}
+    assert conditions(form, "alone_by") == {("way", "percent"), ("may_call", True)}
+    assert conditions(form, "own_pct") == {
+        ("way", "percent"),
+        ("may_call", True),
+        ("alone_by", "value"),
+    }
     assert conditions(form, "keep") == {("may_call", False)}
-    assert conditions(form, "limit_by") == {("way", ("temperature", "percent"))}
     for key in ("way", "may_call"):
         assert conditions(form, key) == set(), key
     assert default_of(form, "may_call") is True
     assert default_of(form, "limit_by") == "auto"
+    assert default_of(form, "alone_by") == "auto"
     assert default_of(form, "keep") == "while_cold"
+    for key in ("limit_by", "alone_by"):
+        assert [value for value, _ in select_options(form, key)] == ["auto", "value"], key
+
+
+@pytest.mark.parametrize(
+    ("answers", "stored"),
+    [
+        ({"way": "percent"}, {"way": "percent"}),
+        (
+            {"way": "percent", "alone_by": "value", "own_pct": 30},
+            {"way": "percent", "own_pct": pytest.approx(0.3)},
+        ),
+        ({"way": "percent", "alone_by": "auto", "own_pct": 30}, {"way": "percent"}),
+        (
+            {"way": "percent", "may_call": False, "alone_by": "value", "own_pct": 30},
+            {"way": "percent", "may_call": False},
+        ),
+        (
+            {"way": "percent", "may_call": False, "keep": "never"},
+            {"way": "percent", "may_call": False, "keep": "never"},
+        ),
+        ({"way": "percent", "limit_by": "value", "own_k": 0.5}, {"way": "percent"}),
+        ({"way": "temperature", "alone_by": "value", "own_pct": 30}, {"way": "temperature"}),
+        (
+            {"way": "temperature", "limit_by": "value", "own_k": 0.5},
+            {"way": "temperature", "own_k": 0.5},
+        ),
+    ],
+    ids=[
+        "percent",
+        "percent-from-x",
+        "percent-x-not-chosen",
+        "percent-not-alone-has-no-x",
+        "percent-not-alone-never",
+        "percent-has-no-kelvin",
+        "temperature-has-no-x",
+        "temperature-own-limit",
+    ],
+)
+async def test_only_what_stands_on_the_page_for_the_choices_made_is_stored(
+    hass: HomeAssistant, answers: dict[str, Any], stored: dict[str, Any]
+) -> None:
+    vt_house(hass)
+    form = await open_zone(hass, await open_menu(hass), "za")
+    result = await send(manager_of(hass), form, answers)
+    assert result["step_id"] == "zones"
+    assert handler_of(hass, result)._options == {"zones": {"za": stored}}
+
+
+async def test_a_per_cent_given_is_shown_again_and_goes_with_its_choice(
+    hass: HomeAssistant,
+) -> None:
+    vt_house(hass)
+    menu = await set_zone(
+        hass, await open_menu(hass), "za", way="percent", alone_by="value", own_pct=30
+    )
+    form = await open_zone(hass, menu, "za")
+    assert default_of(form, "alone_by") == "value"
+    assert default_of(form, "own_pct") == 30
+    zones = await send(manager_of(hass), form, {})  # sent as shown: nothing moves
+    assert handler_of(hass, zones)._options["zones"]["za"]["own_pct"] == pytest.approx(0.3)
+    form = await open_zone(hass, await back_to_menu(hass, zones), "za")
+    zones = await send(manager_of(hass), form, {"alone_by": "auto"})
+    assert handler_of(hass, zones)._options == {"zones": {"za": {"way": "percent"}}}
 
 
 async def test_saving_a_zone_returns_to_the_list(hass: HomeAssistant) -> None:
@@ -569,22 +760,18 @@ async def test_with_one_counted_zone_there_is_no_note_on_power(hass: HomeAssista
 
 
 @pytest.mark.parametrize(
-    ("uid", "kelvin", "percent", "weight"),
-    [
-        ("za", "0.05 °C", "7.5 %", "2 ×"),
-        ("zb", "0.2 °C", "30 %", "0.5 ×"),
-        ("zc", "0.1 °C", "15 %", "1 ×"),
-    ],
+    ("uid", "kelvin", "weight"),
+    [("za", "0.05 °C", "2 ×"), ("zb", "0.2 °C", "0.5 ×"), ("zc", "0.1 °C", "1 ×")],
 )
 async def test_the_automatic_figures_are_the_cores(
-    hass: HomeAssistant, uid: str, kelvin: str, percent: str, weight: str
+    hass: HomeAssistant, uid: str, kelvin: str, weight: str
 ) -> None:
     vt_house(hass, zones=THREE, data=POWERS)
     form = await open_zone(hass, await open_menu(hass), uid)
     auto = form["description_placeholders"]["auto"]
-    assert selector_text("auto_note", "both", own_k=kelvin, own_pct=percent) in auto
+    assert selector_text("auto_note", "temperature", own_k=kelvin) in auto
     assert selector_text("auto_note", "weight", weight=weight) in auto
-    assert default_of(form, "own_pct") == pytest.approx(float(percent.split()[0]), abs=1)
+    assert "%" not in auto  # by per cent the limit is VT's threshold: another field says it
 
 
 async def test_an_automatic_figure_is_rounded_up(hass: HomeAssistant) -> None:
@@ -592,17 +779,172 @@ async def test_an_automatic_figure_is_rounded_up(hass: HomeAssistant) -> None:
     vt_house(hass, zones=THREE, data=data)
     form = await open_zone(hass, await open_menu(hass), "za")
     auto = form["description_placeholders"]["auto"]
-    assert selector_text("auto_note", "both", own_k="0.08 °C", own_pct="11.2 %") in auto
+    assert selector_text("auto_note", "temperature", own_k="0.08 °C") in auto
+
+
+ALONE_FROM: list[tuple[object, str, str, str, tuple[str, str, str]]] = [
+    # the zone's power and its unit, VT's threshold and its unit, what the line says
+    (1000, "W", "400", "W", ("1000 W", "400 W", "40 %")),
+    (1500, "W", "1000", "W", ("1500 W", "1000 W", "66.7 %")),  # rounded up: it acts there
+    (1.5, "kW", "1", "kW", ("1500 W", "1000 W", "66.7 %")),
+    (1.5, "kW", "900", "W", ("1500 W", "900 W", "60 %")),
+    (1000, "W", "1000", "W", ("1000 W", "1000 W", "100 %")),  # only at full power
+    (10000, "W", "100", "W", ("10000 W", "100 W", "7 %")),  # 1 %: the least that counts
+]
+
+
+@pytest.mark.parametrize("chosen", [False, True], ids=["no-way-yet", "by-per-cent"])
+@pytest.mark.parametrize(("power", "unit", "state", "state_unit", "said"), ALONE_FROM)
+async def test_a_zone_that_reaches_vts_threshold_is_told_from_which_request(
+    hass: HomeAssistant,
+    power: object,
+    unit: str,
+    state: str,
+    state_unit: str,
+    said: tuple[str, str, str],
+    chosen: bool,
+) -> None:
+    """The line stands already before a way is chosen: the page shows its field the moment "by per
+    cent" is picked, without asking the plugin again."""
+    vt_house(hass, data={"za": relay(power, unit=unit)})
+    vt_power(hass, state, state_unit)
+    menu = await open_menu(hass)
+    if chosen:
+        menu = await set_zone(hass, menu, "za", way="percent")
+    form = await open_zone(hass, menu, "za")
+    named = dict(zip(("power", "threshold", "percent"), said, strict=True))
+    assert form["description_placeholders"]["alone"] == selector_text("alone", "from", **named)
+
+
+@pytest.mark.parametrize(("power", "state"), [(500, "1000"), (999, "1000"), (20, "10000")])
+async def test_a_zone_that_never_reaches_vts_threshold_is_told_so(
+    hass: HomeAssistant, power: int, state: str
+) -> None:
+    vt_house(hass, data={"za": relay(power)})
+    vt_power(hass, state)
+    menu = await set_zone(hass, await open_menu(hass), "za", way="percent")
+    form = await open_zone(hass, menu, "za")
+    assert form["description_placeholders"]["alone"] == selector_text(
+        "alone", "never", power=f"{power} W", threshold=f"{state} W"
+    )
+
+
+async def test_with_vts_threshold_off_a_zone_calls_only_from_a_per_cent_given(
+    hass: HomeAssistant,
+) -> None:
+    vt_house(hass, data={"za": relay(1000)})
+    vt_power(hass, "0")
+    menu = await set_zone(hass, await open_menu(hass), "za", way="percent")
+    form = await open_zone(hass, menu, "za")
+    assert form["description_placeholders"]["alone"] == selector_text("alone", "off")
+
+
+@pytest.mark.parametrize("data", [relay(1), relay(19.9), relay(1, unit="kW"), relay("much"), {}])
+async def test_a_zone_without_a_power_calls_only_from_a_per_cent_given(
+    hass: HomeAssistant, data: dict[str, Any]
+) -> None:
+    """Negative: exactly 1 is VT's own default, whatever the unit, so it is no power."""
+    vt_house(hass, data={"za": data})
+    vt_power(hass, "1000")
+    menu = await set_zone(hass, await open_menu(hass), "za", way="percent")
+    form = await open_zone(hass, menu, "za")
+    assert form["description_placeholders"]["alone"] == selector_text("alone", "no_power")
+
+
+@pytest.mark.parametrize(
+    ("state", "unit"),
+    [("unavailable", "W"), ("nan", "W"), ("400", None), ("400", "MW")],
+    ids=["unavailable", "nan", "no-unit", "megawatts"],
+)
+async def test_with_vts_threshold_unreadable_no_request_is_made_up(
+    hass: HomeAssistant, state: str, unit: str | None
+) -> None:
+    vt_house(hass, data={"za": relay(1000)})
+    vt_power(hass, state, unit)
+    menu = await set_zone(hass, await open_menu(hass), "za", way="percent")
+    form = await open_zone(hass, menu, "za")
+    line = form["description_placeholders"]["alone"]
+    assert "%" not in line
+    assert "400" not in line
+    assert not re.search(r"[{}]", line)
+
+
+@pytest.mark.parametrize(
+    ("data", "threshold", "answers", "words"),
+    [
+        (relay(1000), "400", {}, "sama od 40 %"),
+        (relay(1500), "1000", {}, "sama od 66,7 %"),
+        (relay(500), "1000", {}, "pomaga innym"),
+        (relay(1000), "0", {}, "pomaga innym"),
+        (relay(1), "1000", {}, "pomaga innym"),
+        (relay(500), "1000", {"alone_by": "value", "own_pct": 30}, "sama od 30 %"),
+        (relay(1000), "0", {"alone_by": "value", "own_pct": 30}, "sama od 30 %"),
+        (relay(1), "1000", {"alone_by": "value", "own_pct": 30}, "sama od 30 %"),
+        (relay(1000), "400", {"may_call": False}, "nie sama"),
+    ],
+    ids=[
+        "reaches",
+        "rounded-up",
+        "too-weak",
+        "threshold-off",
+        "no-power",
+        "x-though-too-weak",
+        "x-though-off",
+        "x-though-no-power",
+        "may-not",
+    ],
+)
+async def test_the_list_says_from_where_a_zone_by_per_cent_calls(
+    hass: HomeAssistant,
+    data: dict[str, Any],
+    threshold: str,
+    answers: dict[str, Any],
+    words: str,
+) -> None:
+    hass.config.language = "pl"
+    vt_house(hass, data={"za": data})
+    vt_power(hass, threshold)
+    menu = await set_zone(hass, await open_menu(hass), "za", way="percent", **answers)
+    form = await pick(manager_of(hass), menu, "zones")
+    assert labels(form)["za"] == f"Zone A · procenty · {words}"
+
+
+@pytest.mark.parametrize(
+    ("data", "threshold", "opens"),
+    [
+        (relay(1000), "400", 40),
+        (relay(1500), "1000", 67),  # up to the next whole per cent, never under the figure
+        (relay(1000), "1000", 100),
+        (relay(10000), "100", 7),
+        (relay(500), "1000", None),
+        (relay(1000), "0", None),
+        (relay(1000), "unavailable", None),
+        (relay(1), "1000", None),
+    ],
+    ids=["reaches", "rounded-up", "full", "least", "too-weak", "off", "unreadable", "no-power"],
+)
+async def test_the_per_cent_opens_at_the_zones_own_point_or_at_an_example(
+    hass: HomeAssistant, data: dict[str, Any], threshold: str, opens: int | None
+) -> None:
+    vt_house(hass, data={"za": data})
+    vt_power(hass, threshold)
+    form = await open_zone(hass, await open_menu(hass), "za")
+    expected = OWN_PCT_SUGGESTED * 100 if opens is None else opens
+    assert default_of(form, "own_pct") == pytest.approx(expected)
+    assert OWN_PCT_SUGGESTED == 0.3
+    zones = await send(manager_of(hass), form, {"way": "percent"})
+    # what the field opens at is only a proposal: not chosen, it is not stored
+    assert handler_of(hass, zones)._options == {"zones": {"za": {"way": "percent"}}}
 
 
 @pytest.mark.parametrize("unit", ["celsius", "fahrenheit"])
 @pytest.mark.parametrize(
     ("data", "uid", "kelvin", "percent"),
     [
-        (POWERS, "za", 0.05, 7.5),
-        (POWERS, "zb", 0.2, 30.0),
-        (POWERS, "zc", 0.1, 15.0),
-        ({"za": relay(1350), "zb": relay(1000), "zc": relay(1000)}, "za", 0.075, 11.2),
+        (POWERS, "za", 0.05, 15.0),
+        (POWERS, "zb", 0.2, 60.0),
+        (POWERS, "zc", 0.1, 30.0),
+        ({"za": relay(1350), "zb": relay(1000), "zc": relay(1000)}, "za", 0.075, 22.23),
     ],
 )
 async def test_an_own_limits_field_opens_at_the_automatic_figure_never_under_it(
@@ -611,6 +953,7 @@ async def test_an_own_limits_field_opens_at_the_automatic_figure_never_under_it(
     if unit == "fahrenheit":
         hass.config.units = US_CUSTOMARY_SYSTEM
     vt_house(hass, zones=THREE, data=data)
+    vt_power(hass, "300")
     form = await open_zone(hass, await open_menu(hass), uid)
     for key, figure in (
         ("own_k", kelvin * (1.8 if unit == "fahrenheit" else 1.0)),
@@ -626,24 +969,26 @@ async def test_an_own_limits_field_opens_at_the_automatic_figure_never_under_it(
         assert limits[0] <= shown <= limits[1], (key, shown)
 
 
-@pytest.mark.parametrize("way", ["temperature", "percent"])
+@pytest.mark.parametrize(
+    ("way", "by", "key"),
+    [("temperature", "limit_by", "own_k"), ("percent", "alone_by", "own_pct")],
+)
 async def test_an_own_limit_with_no_number_is_refused_at_its_field(
-    hass: HomeAssistant, way: str
+    hass: HomeAssistant, way: str, by: str, key: str
 ) -> None:
     """The step is given the answer itself: Home Assistant's own check of the form stands before
     it, which refuses a null and puts the field's default where an answer is left out."""
     vt_house(hass)
-    key = "own_k" if way == "temperature" else "own_pct"
     for extra in ({}, {key: None}):
         form = await open_zone(hass, await open_menu(hass), "za")
         flow = handler_of(hass, form)
-        refused = await flow.async_step_zone({"way": way, "limit_by": "value", **extra})
+        refused = await flow.async_step_zone({"way": way, by: "value", **extra})
         assert refused["step_id"] == "zone", extra
         assert error_codes(refused) == {key: "out_of_range"}, extra
         assert flow._options == {}
     form = await open_zone(hass, await open_menu(hass), "za")
     with pytest.raises(InvalidData):
-        await send(manager_of(hass), form, {"way": way, "limit_by": "value", key: None})
+        await send(manager_of(hass), form, {"way": way, by: "value", key: None})
 
 
 @pytest.mark.parametrize(
@@ -668,22 +1013,37 @@ async def test_no_line_on_a_relay_without_a_delay_or_a_relay(
     assert form["description_placeholders"]["relay_note"] == ""
 
 
-@pytest.mark.parametrize(("own", "code"), [(5, "own_too_low"), (6, None), (100, None)])
-async def test_a_zones_own_limit_by_per_cent_is_over_the_end(
-    hass: HomeAssistant, own: int, code: str | None
+@pytest.mark.parametrize(
+    ("own", "code"),
+    [
+        (1, "own_too_low"),
+        (5, "own_too_low"),
+        (6, None),
+        (100, None),
+        (0, "out_of_range"),
+        (101, "out_of_range"),
+        (-30, "out_of_range"),
+        (math.nan, "out_of_range"),
+        (math.inf, "out_of_range"),
+    ],
+)
+async def test_a_zones_per_cent_is_over_the_end_and_in_its_range(
+    hass: HomeAssistant, own: float, code: str | None
 ) -> None:
     vt_house(hass)
     form = await open_zone(hass, await open_menu(hass), "za")
     result = await send(
-        manager_of(hass), form, {"way": "percent", "limit_by": "value", "own_pct": own}
+        manager_of(hass), form, {"way": "percent", "alone_by": "value", "own_pct": own}
     )
     if code is None:
         assert result["step_id"] == "zones"
+        assert handler_of(hass, result)._options["zones"]["za"]["own_pct"] == own / 100
     else:
         assert result["step_id"] == "zone"
         assert error_codes(result) == {"own_pct": code}
         assert default_of(result, "way") == "percent"
-        assert default_of(result, "limit_by") == "value"
+        assert default_of(result, "alone_by") == "value"
+        assert handler_of(hass, result)._options == {}
 
 
 async def test_the_homes_end_is_checked_against_the_zones_vt_counts_only(
@@ -691,7 +1051,7 @@ async def test_the_homes_end_is_checked_against_the_zones_vt_counts_only(
 ) -> None:
     vt_house(hass)
     menu = await set_zone(
-        hass, await open_menu(hass), "za", way="percent", limit_by="value", own_pct=8
+        hass, await open_menu(hass), "za", way="percent", alone_by="value", own_pct=8
     )
     form = await pick(manager_of(hass), menu, "home")
     refused = await send(manager_of(hass), form, {"end_pct": 8})
@@ -717,9 +1077,13 @@ async def test_the_errors_name_their_numbers(hass: HomeAssistant) -> None:
 
 
 @pytest.mark.parametrize("language", ["en", "pl"])
-async def test_no_page_shows_a_raw_placeholder(hass: HomeAssistant, language: str) -> None:
+@pytest.mark.parametrize("threshold", ["1500", "500", "0", "unavailable"])
+async def test_no_page_shows_a_raw_placeholder(
+    hass: HomeAssistant, language: str, threshold: str
+) -> None:
     hass.config.language = language
     vt_house(hass, data={"za": relay()})
+    vt_power(hass, threshold)
     menu = await open_menu(hass)
     pages = [await pick(manager_of(hass), menu, "home")]
     pages.append(await open_zone(hass, await open_menu(hass), "za"))
@@ -1140,6 +1504,7 @@ def central(**changes: Any) -> VtCentral:
         "boiler": VtBoiler(activate=True, deactivate=True),
         "count_threshold": 1.0,
         "power_threshold": 0.0,
+        "power_threshold_w": 0.0,
     }
     base.update(changes)
     return VtCentral(**base)
@@ -1350,13 +1715,13 @@ def test_every_check_code_has_a_text_in_the_translations() -> None:
 def test_the_fields_of_each_section_are_brought_beside_the_others() -> None:
     answers = {
         "temperature": {"limit_k": 0.5, "end_k": 0.1},
-        "percent": {"limit_pct": 20},
+        "percent": {"end_pct": 20},
         "way": "percent",
     }
     assert flatten_answers(answers) == {
         "limit_k": 0.5,
         "end_k": 0.1,
-        "limit_pct": 20,
+        "end_pct": 20,
         "way": "percent",
     }
     assert flatten_answers({}) == {}
@@ -1423,11 +1788,11 @@ async def test_an_own_limit_under_the_least_that_counts_says_what_is_in_force(
 ) -> None:
     vt_house(hass)
     menu = await set_zone(
-        hass, await open_menu(hass), "za", way="percent", limit_by="value", own_pct=6
+        hass, await open_menu(hass), "za", way="temperature", limit_by="value", own_k=0.02
     )
     form = await open_zone(hass, menu, "za")
     auto = form["description_placeholders"]["auto"]
-    assert selector_text("auto_note", "in_force", own="7 %") in auto
+    assert selector_text("auto_note", "in_force", own="0.05 °C") in auto
 
 
 async def test_pictures_that_cannot_be_served_leave_the_page_without_them(

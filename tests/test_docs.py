@@ -15,7 +15,9 @@ The checks (numbered; 3, 4 and 6 are not used here):
 5. no current document says "before the first release" or "not released", nor the Polish for
    each;
 7. the plugin's old name (before its rename) does not come back in any tracked file, not a
-   document only, nor in a file's name: here, so that a change of documents alone is checked too.
+   document only, nor in a file's name: here, so that a change of documents alone is checked too;
+8. no document a user reads (the README pair, the user guide) measures the call in per cent ("from
+   100 %") or speaks of votes: the boiler starts from 100 points.
 """
 
 from __future__ import annotations
@@ -524,6 +526,44 @@ def check_forbidden_phrases(root: Path) -> list[Finding]:
 
 
 # ---------------------------------------------------------------------------------------------
+# Check 8: the measure is in points
+# ---------------------------------------------------------------------------------------------
+
+# A request may be 100 %, and a setting may go "to 100 %"; the boiler starts from 100 points.
+_NOT_THE_MEASURE: tuple[tuple[str, str], ...] = (
+    ("en", r"\bfrom\s+100\s*%"),
+    ("en", r"\bvotes?\b"),
+    ("pl", r"\bod\s+100\s*%"),
+    ("pl", r"\bgłos(?:y|ów|u|em|ami|ach)?\b"),
+)
+# The technical documents tell what earlier builds stored and how the old rule was tried.
+_FOR_USERS = re.compile(
+    rf"README(?:\.pl)?\.md|docs/(?:{'|'.join(LANGUAGES)})/user-guide(?:/.+)?\.md"
+)
+
+
+def check_measure_words(root: Path) -> list[Finding]:
+    """No document a user reads says that the call starts "from 100 %", or counts votes, in either
+    language; code is not read."""
+    tree = Tree(root)
+    findings: list[Finding] = []
+    for doc in filter(_FOR_USERS.fullmatch, current_documents(tree)):
+        text = mask_code(tree.text(doc))
+        for _lang, phrase in _NOT_THE_MEASURE:
+            for m in re.finditer(phrase, text, re.IGNORECASE):
+                said = " ".join(m.group(0).split())
+                findings.append(
+                    Finding(
+                        doc,
+                        _line_of(text, m.start()),
+                        f"a document for users says '{said}': the measure is in points",
+                        said.lower(),
+                    )
+                )
+    return findings
+
+
+# ---------------------------------------------------------------------------------------------
 # The checks on the real repository
 # ---------------------------------------------------------------------------------------------
 
@@ -558,6 +598,12 @@ def test_no_current_document_says_it_is_not_released() -> None:
     _assert_none(findings)
     tree = Tree(REPO)
     _assert_known_gaps_are_real(findings, set(current_documents(tree)))
+
+
+def test_no_document_for_users_measures_the_call_in_per_cent_or_votes() -> None:
+    _assert_none(check_measure_words(REPO))
+    read = [doc for doc in current_documents(Tree(REPO)) if _FOR_USERS.fullmatch(doc)]
+    assert set(read) >= {"README.md", "README.pl.md", *GUIDES}
 
 
 def test_the_checks_read_the_real_repository_and_do_not_pass_for_want_of_input() -> None:
@@ -665,6 +711,7 @@ _ALL_CHECKS = [
     check_links,
     check_twins,
     check_forbidden_phrases,
+    check_measure_words,
 ]
 
 
@@ -1525,6 +1572,57 @@ def test_the_current_documents_are_the_docs_of_each_language_outside_development
         SETUP_PL,
         GUIDE_PL,
     ]
+
+
+# --- check 8: the measure is in points --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("doc", "said"),
+    [
+        (GUIDE_EN, "The boiler starts from 100 %."),
+        (GUIDE_EN, "It starts from\n100% on."),
+        (GUIDE_EN, "Each zone has one vote."),
+        (GUIDE_PL, "Kocioł rusza od 100 %."),
+        (GUIDE_PL, "Od 100% wołania."),
+        (GUIDE_PL, "Liczy się suma głosów."),
+    ],
+)
+def test_the_measure_in_per_cent_or_votes_fails_at_its_line(
+    tmp_path: Path, doc: str, said: str
+) -> None:
+    root = build(tmp_path)
+    put(root, doc, f"# Title\n\n{said}\n")
+    finding = _only(check_measure_words(root))
+    assert (finding.file, finding.line) == (doc, 3)
+    assert "points" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("doc", "said"),
+    [
+        (GUIDE_EN, "The boiler starts from 100 points."),
+        (GUIDE_EN, "The bathroom asks for 100 %; choose from 1 to 100 %."),
+        (GUIDE_EN, "`votes` keeps its name in the answer; a pivot is no such word."),
+        (GUIDE_PL, "Kocioł rusza od 100 punktów."),
+        (GUIDE_PL, "Od 1 do 100 %, na przykład od 30 %."),
+        (GUIDE_PL, "Zgłoś to asystentowi głosowemu; ma dwie głowice."),
+    ],
+)
+def test_a_request_in_per_cent_and_words_that_only_look_like_votes_pass(
+    tmp_path: Path, doc: str, said: str
+) -> None:
+    root = build(tmp_path)
+    put(root, doc, f"# Title\n\n{said}\n")
+    assert check_measure_words(root) == []
+
+
+def test_history_may_keep_the_words_of_its_time(tmp_path: Path) -> None:
+    root = build(tmp_path)
+    put(root, "docs/en/technical/results.md", "# Results\n\nOf the votes' rule.\n")
+    put(root, PLAN_A, "# Plan A\n\nTwo votes, or from 100 %.\n")
+    put(root, "CHANGELOG.md", "# Changelog\n\nVotes, from 100 %.\n")
+    assert check_measure_words(root) == []
 
 
 def test_a_finding_prints_its_file_and_line() -> None:

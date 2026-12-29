@@ -52,14 +52,16 @@ from custom_components.vtherm_zone_boiler_demand.core.history import (
     to_data,
 )
 from custom_components.vtherm_zone_boiler_demand.core.house import HouseReason
-from custom_components.vtherm_zone_boiler_demand.entity import percent
+from custom_components.vtherm_zone_boiler_demand.entity import points
 from custom_components.vtherm_zone_boiler_demand.history import HISTORY_KEY, store_key
 from custom_components.vtherm_zone_boiler_demand.runtime import ZbdRuntime
 from custom_components.vtherm_zone_boiler_demand.zones import MANAGER_NAME, ZoneLinkFactory
 from tests.vt_fakes import (
+    THRESHOLD_ENTITIES,
     FakeRuntime,
     OtherDecider,
     RecordingApi,
+    add_threshold,
     add_vt_entry,
     central_infos,
     climate_entity,
@@ -78,6 +80,9 @@ NOW = dt_util.parse_datetime("2026-12-18 12:00:00+00:00")
 assert NOW is not None
 NOW_TS = NOW.timestamp()
 ANSWER_KEYS = {"from", "to", "zones", "points", "power", "gaps"}
+
+POWER_W = 1000.0
+"""Every zone's "Device power" in VT, unless a test says another."""
 
 NO_ASK = {"on_percent": 0.0, "is_device_active": False, "current_temperature": 21.0}
 """A zone that asks nothing: warm, no demand, its valve closed."""
@@ -128,10 +133,12 @@ class House:
         title: str | None = None,
         counted: bool = True,
         link: bool = True,
+        power: float = POWER_W,
         **values: Any,
     ) -> FakeRuntime:
         """A thermostat that asks (cold, full demand, valve open) unless ``values`` say not."""
-        add_vt_entry(self.hass, uid, counted=counted, title=title or f"Zone {uid}")
+        data = {"device_power": power, "power_unit": "W"}
+        add_vt_entry(self.hass, uid, counted=counted, title=title or f"Zone {uid}", data=data)
         infos = central_infos(delay=0, safety_delay_min=SAFETY_DELAY_MIN)
         base: dict[str, Any] = {
             "unique_id": uid,
@@ -153,10 +160,17 @@ class House:
         factory = self.api.get_feature_manager(MANAGER_NAME) or ZoneLinkFactory(self.hass)
         factory.create(self.fakes[uid])
 
-    async def setup(self, options: dict[str, Any] | None = None) -> ZbdRuntime:
+    def vt_power(self, state: str) -> None:
+        """VT's own power threshold of its central boiler, in watts."""
+        add_threshold(self.hass, "power", None)
+        set_state(self.hass, THRESHOLD_ENTITIES["power"], state, unit_of_measurement="W")
+
+    async def setup(
+        self, options: dict[str, Any] | None = None, way: str = "temperature"
+    ) -> ZbdRuntime:
         """The entry is set up as Home Assistant does it; the recorder starts in the background.
-        Each zone calls by temperature, those added later too."""
-        ways = {uid: {"way": "temperature"} for uid in ("z1", "z2", "z3", *self.fakes)}
+        Each zone calls by ``way``, those added later too."""
+        ways = {uid: {"way": way} for uid in ("z1", "z2", "z3", *self.fakes)}
         self.hass.config_entries.async_update_entry(
             self.entry, options={**(options or {}), "zones": ways}
         )
@@ -537,10 +551,10 @@ async def test_a_house_the_plugin_is_blind_in_is_not_drawn_as_quiet(
     assert last["decided_by"] == "vt"
 
 
-# --- the line the boiler starts at, and the fill --------------------------------------------------
+# --- the line the boiler starts at, and the points ------------------------------------------------
 
 
-async def test_the_line_is_always_a_hundred_per_cent_and_no_power_is_answered(
+async def test_the_line_is_always_at_a_hundred_points_and_no_power_is_answered(
     house: House, ask: Asker
 ) -> None:
     runtime = await running(house)
@@ -552,11 +566,48 @@ async def test_the_line_is_always_a_hundred_per_cent_and_no_power_is_answered(
     assert {(row["call_on"], row["call_off"]) for row in decode(answer)} == {(100.0, None)}
     assert answer["power"] is None
     assert all(point.power_w is None for point in house.recorder.history.points)
-    assert the_last(answer)["votes"] == percent(runtime.snapshot.decision.fill)  # type: ignore[union-attr]
+    assert the_last(answer)["votes"] == points(runtime.snapshot.decision.fill)  # type: ignore[union-attr]
+
+
+async def test_by_per_cent_the_chart_carries_whole_points_that_are_not_cut_at_the_line(
+    house: House, ask: Asker
+) -> None:
+    """Watts asked for over VT's power threshold: below the line no call, over it as many points
+    as there are. The names of the answer and the store's version stay as they were."""
+    house.vt_power("1500")
+    bathroom = house.add_zone("z1", on_percent=0.9999, power=1500.0)
+    hall = house.add_zone("z2", **{**NO_ASK, "current_temperature": 19.5}, power=6000.0)
+    await house.setup(way="percent")
+    await house.settle()
+    under = the_last(await ask())
+    assert (under["votes"], under["call"]) == (99, False)  # 99.99 is not shown as reached
+    assert house.boiler.is_on is False
+    bathroom.on_percent = 0.5
+    hall.on_percent, hall.is_device_active = 1.0, True
+    await house.advance(300)
+    answer = await ask()
+    assert_whole_answer(answer)
+    over = the_last(answer)
+    assert (over["votes"], over["call"], over["call_on"]) == (450, True, 100)
+    assert all(row["votes"] is None or row["votes"] == int(row["votes"]) for row in decode(answer))
+    assert house.boiler.is_on is True
+
+
+@pytest.mark.parametrize("threshold", ["0", "unavailable", "-5", "nan"])
+async def test_without_vts_power_threshold_a_zone_by_per_cent_has_no_points_and_no_call(
+    house: House, ask: Asker, threshold: str
+) -> None:
+    house.vt_power(threshold)
+    house.add_zone("z1")
+    await house.setup(way="percent")
+    await house.settle()
+    last = the_last(await ask())
+    assert (last["votes"], last["call"]) == (0, False)  # judged, and nothing: not "unknown"
+    assert house.boiler.is_on is False
 
 
 def marked(runtime: ZbdRuntime, snapshot: Any, **states: Any) -> tuple[dict[str, str], Any]:
-    """The chart's point of a snapshot changed by hand: each zone's mark, and the fill."""
+    """The chart's point of a snapshot changed by hand: each zone's mark, and the points."""
     shown = SimpleNamespace(
         snapshot=snapshot,
         command=states.get("command", True),
@@ -590,12 +641,13 @@ async def test_the_marks_follow_state_part_and_membership_by_the_zones_id(house:
     missing = marked(runtime, with_shares({"z1": asking}))[0]
     assert missing == {"z1": "full", "z2": "unknown"}
     for unjudged in ({"failed": True}, {"blind": True}):
-        marks, fill = marked(runtime, with_shares(both), **unjudged)
+        marks, shown = marked(runtime, with_shares(both), **unjudged)
         assert marks == {"z1": "unknown", "z2": "unknown"}
-        assert fill is None
+        assert shown is None
     no_data = with_shares(both, reason=HouseReason.NO_ZONE_DATA)
     assert marked(runtime, no_data)[1] is None
-    assert marked(runtime, with_shares(both, fill=0.0))[1] == 0.0
+    for fill, shown in ((0.0, 0), (0.99999, 99), (1.0, 100), (31.4159, 3141)):
+        assert marked(runtime, with_shares(both, fill=fill))[1] == shown
 
 
 # --- zones: added, removed, renamed ----------------------------------------------------------
