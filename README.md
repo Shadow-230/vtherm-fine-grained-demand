@@ -79,11 +79,10 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
   clearly short of heat starts the boiler, or several that are each a little short.
 - **Two ways of calling,** chosen for each zone. **By temperature:** how far it is below its setpoint; a
   zone of middle power starts the boiler alone at 0.1 °C too cold. **By power:** the watts it asks for;
-  the open zones together must reach the power threshold set in VT's central boiler. The boiler starts
+  the open zones together must reach the power threshold set in VT's central boiler, or one zone the
+  watts you give it. The boiler starts
   when one way is enough; the two are never added. Until you choose, a zone does not call the boiler,
   and a repair names it.
-- **More than VT's own power threshold:** only open zones count. A zone can also call alone from watts
-  you give.
 - **Power counts by itself.** By temperature a stronger zone calls sooner.
 - **Heats until the zones have had enough.** Once the boiler runs, it heats until the zones in the
   call have had enough: 0.1 °C above the setpoint, a regulator that asks for almost nothing, or a
@@ -134,8 +133,8 @@ The pictures below show made-up zones: first the plugin in the real VTherm Dashb
 
 **Two tiles in the dashboard: the house and one zone.** On the overview: whether heat is needed and why,
 a warning when VT does not follow the plugin, how near the boiler is to starting, a small chart of the
-last hours, and the zones that count. On a thermostat's page: this zone's way of calling, what it
-asks for, and from where it calls by itself.
+last hours, and the zones that count. On a thermostat's page: how much this zone lacks or asks for,
+and when the boiler starts.
 
 ![The tile for the house with two gauges, one by power and one by temperature, the small chart and the zones, and beside it the tile for one zone](docs/images/dashboard-tiles-en.png)
 

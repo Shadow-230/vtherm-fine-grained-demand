@@ -119,7 +119,8 @@ przetrzymać. Strefa bez świeżej temperatury jest niepewna: nie ma udziału an
 **Decyzja domu.** `decide` sumuje strefy każdego mechanizmu osobno i tych dwóch sum nigdy nie dodaje.
 Według temperatury udział strefy to jej niedogrzanie przez jej własny próg, który wynika z jej mocy
 wobec mediany stref; suma równa 1 rozpoczyna wezwanie. Według mocy strefa prosi o prośbę razy swoją moc,
-w watach; suma równa progowi mocy VT rozpoczyna wezwanie. Strefa z własnymi watami też je rozpoczyna,
+w watach; suma równa progowi mocy VT rozpoczyna wezwanie. Każda z sum potrzebuje strefy, której zawór jest
+zgłoszony jako otwarty. Strefa z własnymi watami też je rozpoczyna,
 gdy o nie poprosi; strefa, która nie może wołać sama, dokłada najwyżej tyle, ile pozostałe jej
 mechanizmu. Po starcie wezwanie jest jedno dla domu: cofa się, dopóki kocioł nie pracował, i trwa, aż
 strefy, które je trzymają, mają dość. „Grzać” jest dawane w jednym miejscu, tylko dopóki woda ma drogę.

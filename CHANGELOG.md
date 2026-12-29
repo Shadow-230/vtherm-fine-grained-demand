@@ -19,19 +19,19 @@ All notable changes to this project are documented here. The format follows
   - **By power:** the open zones together ask for at least VT's power threshold, in watts (a zone's
     "Device power" times what its regulator asks for). For each zone choose: together with others, also
     alone from watts you give, or never alone.
+- **Enter "Device power" in every thermostat in Versatile Thermostat.** Without it a zone by power never
+  starts the boiler; a zone by temperature counts as one of middle power. Before, power counted only by a
+  separate rule that was off.
 - **For zones by power set the power threshold in VT's central boiler:** its entity "Power activation
   threshold" (VT starts with 0, off). Before, it was only VT's fall-back; now it also decides while the
   plugin works. There is no default: take the watts the smallest zone that is to start the boiler by
   itself should ask for (for example 350 W). Check a threshold you already have. Without one, these
   zones start the boiler only with watts of their own, and a repair says so. While the plugin does not
-  work, VT decides by this threshold and also counts zones whose valves are shut, so the boiler may run
-  with every valve shut. VT's own guide advises against this threshold for valves. If that worries you,
-  leave it at 0 and let zones call by temperature, or give each zone by power watts of its own.
+  work, VT decides by this threshold and counts shut valves too: see the guide, section
+  [6](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#6-safety-who-decides-when).
 - **When it stops:** once the boiler runs, it heats until the zones in the call have had enough:
   0.1 °C above the setpoint, a regulator that asks for almost nothing, or a valve it has shut. Before:
   a regulator's request ended under 30 %.
-- **Power counts by itself,** in both ways. Before: a separate rule that was off. Enter "Device
-  power" in every thermostat in Versatile Thermostat.
 - **VT's "Activation delay" is the valves' time,** and the plugin has no such time of its own. Set it to
   the time your slowest valve needs to open, about 3 minutes for many. **The advice to set it to 0 no
   longer holds.** See the guide, section

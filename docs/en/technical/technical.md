@@ -118,7 +118,7 @@ in a call.
 **The house's decision.** `decide` sums the zones of each way apart, and the two sums are never added.
 By temperature a zone's part is the shortage over its own limit, which comes from its power beside the
 median of the zones; a sum of 1 starts a call. By power a zone asks for its request times its power, in
-watts; a sum at VT's power threshold starts a call. A zone with watts of its own also starts one when it
+watts; a sum at VT's power threshold starts a call. Either sum needs one of its zones reported open. A zone with watts of its own also starts one when it
 asks for them; a zone that may not call alone adds at most as much as the others of its way. After the
 start the call is one for the house: it is taken back while the boiler has not run, and goes on until the
 zones that hold it are done. "Heat" is given in one place, only while the water has a way. Every decision

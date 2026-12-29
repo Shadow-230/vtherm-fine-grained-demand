@@ -81,11 +81,10 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
   trochu.
 - **Dwa mechanizmy,** wybierane dla każdej strefy. **Według temperatury:** ile brakuje do nastawy; strefa
   o przeciętnej mocy sama uruchamia kocioł, gdy brakuje jej 0,1 °C. **Według mocy:** waty, o które prosi;
-  otwarte strefy razem muszą dojść do progu mocy ustawionego w kotle centralnym VT. Kocioł rusza, gdy
+  otwarte strefy razem muszą dojść do progu mocy ustawionego w kotle centralnym VT albo jedna strefa do
+  watów, które jej podasz. Kocioł rusza, gdy
   wystarczy jeden mechanizm; obu się nie dodaje. Dopóki nie wybierzesz, strefa nie woła kotła, a mówi o
   tym naprawa.
-- **Więcej niż własny próg mocy VT:** liczą się tylko otwarte strefy. Strefa może też wołać sama od
-  watów, które podasz.
 - **Moc liczy się sama.** Według temperatury mocniejsza strefa woła wcześniej.
 - **Grzeje, aż strefy mają dość.** Gdy kocioł ruszy, grzeje, aż strefy w wezwaniu mają dość: 0,1 °C
   powyżej nastawy, regulator, który prosi już prawie o nic, albo zawór przez niego zamknięty.
@@ -137,8 +136,8 @@ Obrazki niżej pokazują wymyślone strefy: najpierw wtyczkę w prawdziwym VTher
 
 **Dwa kafelki w dashboardzie: dom i jedna strefa.** Na stronie przeglądu: czy ciepło jest potrzebne i
 dlaczego, ostrzeżenie, gdy VT nie słucha wtyczki, jak blisko do startu kotła, mały wykres ostatnich
-godzin oraz strefy, które się liczą. Na stronie termostatu: mechanizm tej strefy, o ile prosi
-i od czego sama woła kocioł.
+godzin oraz strefy, które się liczą. Na stronie termostatu: ile tej strefie brakuje albo o ile prosi
+i kiedy rusza kocioł.
 
 ![Kafelek domu z dwoma wskaźnikami, według mocy i według temperatury, małym wykresem i strefami, a obok kafelek jednej strefy](docs/images/dashboard-tiles-pl.png)
 
