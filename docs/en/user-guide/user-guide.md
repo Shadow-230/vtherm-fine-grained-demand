@@ -110,13 +110,17 @@ Only one entry of the plugin can exist: it serves the whole house. After the res
 [quick start](#3-quick-start). **When you choose "Create", the plugin decides about the boiler at
 once**, so check VT's thresholds first: they are the fall-back.
 
-**Updating from an earlier beta.** The settings start from the defaults, except the minutes the
+**Updating from the second beta.** The settings start from the defaults, except the minutes the
 water still heats and the boiler pump's entity. **Right after the update no zone has a way of
-calling, so the boiler is not called and VT's thresholds do not take over. Open "Zones" at once and
-choose the way for every zone.** A zone by power also needs VT's power threshold
+calling, so the boiler is not called and VT's thresholds do not take over. Open the plugin's options at
+once, choose the way for every zone under "Zones", and end with "Save and finish":** without it nothing
+is saved. A zone by power also needs VT's power threshold
 ([4.1](#41-when-the-plugin-calls-the-boiler)). Every zone may call alone again; set that anew where a switch was
-off. There are no switches any more: those of the earlier beta stay "unavailable". Delete them by
+off. There are no switches any more: those of the second beta stay "unavailable". Delete them by
 hand and take them out of your automations.
+
+**Later updates** keep each zone's way of calling. Zones by power need "Device power", and VT's power
+threshold or an "Alone from"; a repair says what is missing.
 
 <a id="from-the-first-beta"></a>
 
@@ -505,9 +509,9 @@ asks VT to decide again if VT's last command differs from the answer.
 **What the plugin writes.** Nothing to the boiler. To VT one thing only: the number of active
 devices, set to one after you confirm it in the repair ([6](#6-safety-who-decides-when)).
 
-**Automations that change VT's thresholds.** One that changes the power threshold also changes, at
-once, when the zones by power start the boiler. The number of active devices steers the boiler only
-while VT's thresholds decide.
+**Automations that change VT's thresholds.** One that changes the power threshold also changes when the
+zones by power start the boiler. The plugin notices the change at its next check, so within 30 s. The
+number of active devices steers the boiler only while VT's thresholds decide.
 
 **VT's keep-alive** (a delay in VT's central boiler configuration that makes VT repeat the
 boiler's command) stays VT's and goes on working. If the heat call says "Heat" and the boiler
@@ -834,7 +838,7 @@ wrong.
 ## 10. How often data updates
 
 - The plugin checks every zone every **30 s**, and about **5 s** after a thermostat changes or VT
-  ends a control cycle.
+  ends a control cycle. A change of VT's power threshold starts no check: it counts from the next one.
 
 - Every entity is written after each check. What the plugin shows in the
   VTherm Dashboard and on its cards is refreshed every **30 s**, the chart every **5 minutes**.

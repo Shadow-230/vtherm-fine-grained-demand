@@ -111,13 +111,17 @@ Może istnieć tylko jeden wpis wtyczki: obsługuje cały dom. Po ponownym uruch
 [szybki start](#3-szybki-start). **Gdy wybierzesz „Utwórz”, wtyczka od razu zacznie decydować o
 kotle**, więc najpierw sprawdź progi VT: to one są rezerwą.
 
-**Aktualizacja z wcześniejszej bety.** Ustawienia zaczynają od wartości domyślnych, poza minutami,
+**Aktualizacja z drugiej bety.** Ustawienia zaczynają od wartości domyślnych, poza minutami,
 przez które woda jeszcze grzeje, i encją pompy kotła. **Zaraz po aktualizacji żadna strefa nie ma
-mechanizmu, więc kocioł nie jest wzywany, a progi VT nie przejmują decyzji. Od razu otwórz „Strefy”
-i wybierz mechanizm dla każdej strefy.** Strefa według mocy potrzebuje też progu mocy w VT
+mechanizmu, więc kocioł nie jest wzywany, a progi VT nie przejmują decyzji. Od razu otwórz opcje
+wtyczki, w „Strefach” wybierz mechanizm dla każdej strefy i zakończ przez „Zapisz i zakończ”:** bez
+tego nic się nie zapisze. Strefa według mocy potrzebuje też progu mocy w VT
 ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)). Każda strefa znów może wołać sama; tam, gdzie przełącznik
-był wyłączony, ustaw to od nowa. Przełączników już nie ma: te z wcześniejszej bety zostają jako
+był wyłączony, ustaw to od nowa. Przełączników już nie ma: te z drugiej bety zostają jako
 „niedostępne”. Usuń je ręcznie i wyjmij ze swoich automatyzacji.
+
+**Kolejne aktualizacje** zachowują mechanizm każdej strefy. Strefy według mocy potrzebują „Mocy
+urządzenia” oraz progu mocy w VT albo ustawienia „Sama od”; o braku mówi naprawa.
 
 <a id="from-the-first-beta"></a>
 
@@ -520,9 +524,9 @@ prosi VT, by zdecydował jeszcze raz, jeśli ostatnie polecenie VT różni się 
 **Co wtyczka zapisuje.** Do kotła nic. Do VT tylko jedno: liczbę aktywnych urządzeń, ustawianą na
 jeden, gdy potwierdzisz to w naprawie ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
 
-**Automatyzacje, które zmieniają progi VT.** Ta, która zmienia próg mocy, od razu zmienia też to, kiedy
-kocioł uruchamiają strefy według mocy. Liczba aktywnych urządzeń steruje kotłem tylko wtedy, gdy
-decydują progi VT.
+**Automatyzacje, które zmieniają progi VT.** Ta, która zmienia próg mocy, zmienia też to, kiedy kocioł
+uruchamiają strefy według mocy. Wtyczka zauważa zmianę przy najbliższym sprawdzeniu, czyli w ciągu
+30 s. Liczba aktywnych urządzeń steruje kotłem tylko wtedy, gdy decydują progi VT.
 
 **Podtrzymanie VT** (keep-alive: opóźnienie w konfiguracji kotła centralnego VT, po którym VT
 powtarza polecenie dla kotła) zostaje po stronie VT i działa dalej. Jeśli wezwanie do grzania
@@ -855,7 +859,7 @@ VT: czujnik mówiłby „brak ciepła” przy ciepłych grzejnikach, a SmartPI �
 ## 10. Jak często odświeżają się dane
 
 - Wtyczka sprawdza każdą strefę co **30 s** i około **5 s** po zmianie termostatu albo po końcu cyklu
-  VT.
+  VT. Zmiana progu mocy w VT nie wywołuje sprawdzenia: liczy się od najbliższego.
 
 - Każda encja jest zapisywana po każdym sprawdzeniu. To, co wtyczka pokazuje w VTherm
   Dashboard i na jej kartach, odświeża się co **30 s**, a wykres co **5 minut**.
