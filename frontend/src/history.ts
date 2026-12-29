@@ -1,22 +1,24 @@
-// The last 24 hours for the charts, the tab's and the house card's (plan J §D.3 and §D.4): the answer of the plugin's
+// The last 24 hours for the charts, the tab's and the house card's: the answer of the plugin's
 // `vtherm_zone_boiler_demand/history` command read as a `HistoryView`, how it is asked (at opening
 // and every five minutes), and the pure model the chart draws and words: for every moment of the
-// day the votes with their limits as they were then, each zone's state, the plugin's call to the boiler
-// and the power.
+// day how near the open zones of each way were to starting the boiler, each zone's state and the plugin's call
+// to the boiler.
 //
 // Rules of the model (the plugin's `core/history.py` is the other side of them):
 // - A point holds until the next one; the last holds until the answer's end. Before the first point
 //   nothing is known.
 // - A gap, a stretch before the first point and a value the plugin did not know are "no data", never
 //   zero: each is its own kind (`nodata`) and has its own words.
+// - By power, how near is the watts asked for as a share of Versatile Thermostat's threshold as it was then; where
+//   there was none, there is no share. By temperature the plugin gives the share itself. The two are never added.
 // - Where Versatile Thermostat (or another plugin) decided, the plugin's own call is not what the
 //   boiler followed: the stretch is `vt`, whatever the call said.
 // - A point names only the zones that changed; a zone it does not name is as it was.
 // - Nothing here draws, and a zone's name is never put into a translated sentence.
 import type { ReactiveController } from "lit";
-import { IncompleteAnswer } from "./answer";
+import { IncompleteAnswer, type Way } from "./answer";
 import { codeOf, NOT_RUNNING_CODES, type PollHost } from "./poll";
-import { formatted, localeOf, type Translate } from "./shared";
+import { formatted, localeOf, wattsText, type Translate } from "./shared";
 
 /** The plugin's websocket command (`history.py`, `COMMAND`). */
 export const HISTORY_COMMAND = "vtherm_zone_boiler_demand/history";
@@ -29,8 +31,8 @@ export const HISTORY_TIMEOUT_MS = 60_000;
 // -------------------------------------------------------------------------------------- the answer
 
 /** A zone's state as the record says it. */
-export type Mark = "none" | "half" | "half_uncounted" | "full" | "full_uncounted" | "unknown";
-const MARKS: readonly string[] = ["none", "half", "half_uncounted", "full", "full_uncounted", "unknown"];
+export type Mark = "none" | "full" | "full_uncounted" | "unknown";
+const MARKS: readonly string[] = ["none", "full", "full_uncounted", "unknown"];
 
 /** Who decided whether the boiler heats; a code this page does not know is `unknown`. */
 export type Decider = "plugin" | "vt" | "unknown";
@@ -44,22 +46,17 @@ export interface HistoryZone {
 export interface HistoryPoint {
   /** UTC seconds. */
   at: number;
-  /** The sum of the votes; `null`: not known. */
-  votes: number | null;
+  /** The open zones by temperature together, as a share of the start (1); `null`: none, or not known. */
+  shortage: number | null;
+  /** The watts the open zones by power ask for together; `null`: none, or not known. */
+  askedW: number | null;
+  /** Versatile Thermostat's power threshold then; `null`: off, or not known. */
+  thresholdW: number | null;
   /** What Versatile Thermostat gets; `null`: no answer. */
   call: boolean | null;
-  callOn: number | null;
-  callOff: number | null;
   decidedBy: Decider;
   /** The zones that changed since the point before (the first names every zone). */
   changes: { zone: number; mark: Mark }[];
-}
-
-export interface HistoryPower {
-  onW: number | null;
-  offW: number | null;
-  /** Only the changes; `watts` `null`: not known. */
-  points: { at: number; watts: number | null }[];
 }
 
 export interface HistoryView {
@@ -67,8 +64,6 @@ export interface HistoryView {
   to: number;
   zones: HistoryZone[];
   points: HistoryPoint[];
-  /** `null`: the power criterion is off. */
-  power: HistoryPower | null;
   /** Times nobody watched: (from, to), oldest first. */
   gaps: [number, number][];
 }
@@ -82,7 +77,7 @@ function figure(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-/** A finite number ≥ 0, else `null`: a negative amount of votes or watts is not known either. */
+/** A finite number ≥ 0, else `null`: a negative amount is not known either. */
 function amount(value: unknown): number | null {
   const number = figure(value);
   return number === null || number < 0 ? null : number;
@@ -125,30 +120,17 @@ function pointOf(value: unknown, zones: number): HistoryPoint {
   }
   return {
     at: timeOf(value[0], "points"),
-    votes: amount(value[1]),
-    call: typeof value[2] === "boolean" ? value[2] : null,
-    callOn: amount(value[3]),
-    callOff: amount(value[4]),
+    shortage: amount(value[1]),
+    askedW: amount(value[2]),
+    thresholdW: amount(value[3]) || null, // a threshold of nothing is none
+    call: typeof value[4] === "boolean" ? value[4] : null,
     decidedBy: deciderOf(value[5]),
     changes,
   };
 }
 
-function powerOf(value: unknown): HistoryPower | null {
-  if (value === null) return null;
-  if (!isRecord(value) || !Array.isArray(value.points)) throw new IncompleteAnswer("power");
-  return {
-    onW: amount(value.on_w),
-    offW: amount(value.off_w),
-    points: value.points.map((row): HistoryPower["points"][number] => {
-      if (!Array.isArray(row) || row.length < 2) throw new IncompleteAnswer("power");
-      return { at: timeOf(row[0], "power"), watts: amount(row[1]) };
-    }),
-  };
-}
-
 /** The answer as a `HistoryView`. Throws `IncompleteAnswer` unless it is an object with the finite
- * times `from` < `to`, the lists `zones`, `points` and `gaps`, `power` (an object or `null`), every
+ * times `from` < `to`, the lists `zones`, `points` and `gaps`, every
  * point a row of at least seven with a finite time and its zone changes placeable, in time order.
  * A figure that is not finite or is negative becomes `null` ("not known"); a state or a decider
  * this page does not know becomes `unknown`. */
@@ -171,8 +153,7 @@ export function historyOf(answer: unknown): HistoryView {
     const end = timeOf(row[1], "gaps");
     if (start < end) gaps.push([start, end]);
   }
-  if (!("power" in answer)) throw new IncompleteAnswer("power");
-  return { from, to, zones, points, power: powerOf(answer.power), gaps };
+  return { from, to, zones, points, gaps };
 }
 
 // ---------------------------------------------------------------------------------- how it is asked
@@ -327,23 +308,16 @@ export type ZoneKind = Mark | "nodata";
  * plugin decided; `nodata`. */
 export type CallKind = "heat" | "idle" | "vt" | "nodata";
 
-/** A stretch of the votes chart: the votes, the limits and who decided, as they were then. */
-export interface VotesSpan {
+/** A stretch of the upper chart: what the zones asked for, the threshold and who decided, as they were then. */
+export interface LevelSpan {
   from: number;
   to: number;
   /** Nobody watched, or before the record: nothing of the rest is known. */
   gap: boolean;
-  votes: number | null;
-  callOn: number | null;
-  callOff: number | null;
+  shortage: number | null;
+  askedW: number | null;
+  thresholdW: number | null;
   decidedBy: Decider;
-}
-
-export interface PowerSpan {
-  from: number;
-  to: number;
-  /** `null`: not known. */
-  watts: number | null;
 }
 
 export interface ZoneRowModel {
@@ -357,11 +331,11 @@ export interface HistoryModel {
   to: number;
   /** The record has no point at all: the chart fills with time. */
   empty: boolean;
-  votes: VotesSpan[];
+  levels: LevelSpan[];
+  /** The ways of calling with something to show, by power first. */
+  ways: Way[];
   zones: ZoneRowModel[];
   call: Span<CallKind>[];
-  /** `null`: the power criterion is off. */
-  power: { onW: number | null; offW: number | null; spans: PowerSpan[] } | null;
 }
 
 /** The gaps clipped to the window, in order, overlapping or touching ones made one. */
@@ -429,6 +403,22 @@ function callKindOf(point: HistoryPoint): CallKind {
   return point.call ? "heat" : "idle";
 }
 
+/** The ways a stretch of the record knows something of, by power first. */
+function waysOf(levels: readonly LevelSpan[]): Way[] {
+  const ways: Way[] = [];
+  if (levels.some((span) => span.askedW !== null)) ways.push("percent");
+  if (levels.some((span) => span.shortage !== null)) ways.push("temperature");
+  return ways;
+}
+
+/** How near a way was to starting the boiler, as a share of the start (1 starts it); `null` where that is not
+ * known, and by power where there is no threshold. */
+export function shareOf(span: LevelSpan, way: Way): number | null {
+  if (span.gap) return null;
+  if (way === "temperature") return span.shortage;
+  return span.askedW === null || span.thresholdW === null ? null : span.askedW / span.thresholdW;
+}
+
 /** The model of a record: what to draw for each moment of the day. */
 export function modelOf(view: HistoryView): HistoryModel {
   const moments = momentsOf(view);
@@ -439,19 +429,19 @@ export function modelOf(view: HistoryView): HistoryModel {
     for (const change of point.changes) current[change.zone] = change.mark;
     states.push(current.slice());
   }
-  const votes: VotesSpan[] = [];
+  const pieces: LevelSpan[] = [];
   const call: Span<CallKind>[] = [];
   const rows: Span<ZoneKind>[][] = view.zones.map(() => []);
   for (const moment of moments) {
     const point = moment.index === null ? undefined : view.points[moment.index];
     const marks = moment.index === null ? undefined : states[moment.index];
-    votes.push({
+    pieces.push({
       from: moment.from,
       to: moment.to,
       gap: point === undefined,
-      votes: point?.votes ?? null,
-      callOn: point?.callOn ?? null,
-      callOff: point?.callOff ?? null,
+      shortage: point?.shortage ?? null,
+      askedW: point?.askedW ?? null,
+      thresholdW: point?.thresholdW ?? null,
       decidedBy: point?.decidedBy ?? "unknown",
     });
     call.push({ from: moment.from, to: moment.to, kind: point === undefined ? "nodata" : callKindOf(point) });
@@ -459,42 +449,27 @@ export function modelOf(view: HistoryView): HistoryModel {
       row.push({ from: moment.from, to: moment.to, kind: marks?.[zone] ?? "nodata" });
     });
   }
-  let power: HistoryModel["power"] = null;
-  if (view.power !== null) {
-    const changes = view.power.points;
-    let at = -1;
-    const spans: PowerSpan[] = [];
-    for (const moment of moments) {
-      while (at + 1 < changes.length && (changes[at + 1]?.at ?? Infinity) <= moment.from) at += 1;
-      const known = moment.index !== null && at >= 0;
-      spans.push({ from: moment.from, to: moment.to, watts: known ? (changes[at]?.watts ?? null) : null });
-    }
-    power = {
-      onW: view.power.onW,
-      offW: view.power.offW,
-      spans: joined(spans, (a, b) => a.watts === b.watts),
-    };
-  }
+  const levels = joined(
+    pieces,
+    (a, b) =>
+      a.gap === b.gap &&
+      a.shortage === b.shortage &&
+      a.askedW === b.askedW &&
+      a.thresholdW === b.thresholdW &&
+      a.decidedBy === b.decidedBy,
+  );
   return {
     from: view.from,
     to: view.to,
     empty: view.points.length === 0,
-    votes: joined(
-      votes,
-      (a, b) =>
-        a.gap === b.gap &&
-        a.votes === b.votes &&
-        a.callOn === b.callOn &&
-        a.callOff === b.callOff &&
-        a.decidedBy === b.decidedBy,
-    ),
+    levels,
+    ways: waysOf(levels),
     zones: view.zones.map((zone, index) => ({
       id: zone.id,
       title: zone.title,
       spans: joined(rows[index] ?? [], (a, b) => a.kind === b.kind),
     })),
     call: joined(call, (a, b) => a.kind === b.kind),
-    power,
   };
 }
 
@@ -504,11 +479,11 @@ export const FIRST_RANGE = 6;
 /** The chart is never narrower than this, however young the record is. */
 const LEAST_WINDOW_S = 900;
 
-/** Where the record begins to know something: the first stretch with votes, a decider, a zone's state or a
+/** Where the record begins to know something: the first stretch with what a way asked for, a decider, a zone's state or a
  * call; the window's start where nothing is known at all. */
 export function knownFrom(model: HistoryModel): number {
   const starts = [
-    model.votes.find((span) => !span.gap && (span.votes !== null || span.decidedBy === "vt")),
+    model.levels.find((span) => span.askedW !== null || span.shortage !== null || span.decidedBy === "vt"),
     model.call.find((span) => span.kind !== "nodata"),
     ...model.zones.map((zone) => zone.spans.find((span) => span.kind !== "nodata" && span.kind !== "unknown")),
   ].flatMap((span) => (span === undefined ? [] : [span.from]));
@@ -525,19 +500,19 @@ export function windowOf(model: HistoryModel, hours: number): HistoryModel {
   const start = Math.min(Math.max(model.to - hours * 3600, knownFrom(model)), model.to - LEAST_WINDOW_S);
   const from = Math.max(model.from, start);
   if (from === model.from) return model;
+  const levels = clipped(model.levels, from);
   return {
     ...model,
     from,
-    votes: clipped(model.votes, from),
+    levels,
+    ways: waysOf(levels),
     zones: model.zones.map((zone) => ({ ...zone, spans: clipped(zone.spans, from) })),
     call: clipped(model.call, from),
-    power: model.power === null ? null : { ...model.power, spans: clipped(model.power.spans, from) },
   };
 }
 
-/** The span of a list that tiles the window, at `time` (clamped to the window). */
-export function spanAt<T extends { from: number; to: number }>(spans: readonly T[], time: number): T | undefined {
-  if (spans.length === 0) return undefined;
+/** The place of the span at `time` (clamped to the window) in a list that tiles it; -1 for an empty one. */
+function indexAt(spans: readonly { from: number; to: number }[], time: number): number {
   let low = 0;
   let high = spans.length - 1;
   while (low < high) {
@@ -545,16 +520,19 @@ export function spanAt<T extends { from: number; to: number }>(spans: readonly T
     if ((spans[middle]?.from ?? Infinity) <= time) low = middle;
     else high = middle - 1;
   }
-  return spans[low];
+  return Math.min(low, spans.length - 1);
+}
+
+/** The span of a list that tiles the window, at `time` (clamped to the window). */
+export function spanAt<T extends { from: number; to: number }>(spans: readonly T[], time: number): T | undefined {
+  return spans[indexAt(spans, time)];
 }
 
 /** Which kind wins where one pixel holds several, for a bar drawn small: what asks for heat before
  * what is not known, that before what asks for nothing. */
 const ZONE_PRIORITY: Readonly<Record<ZoneKind, number>> = {
-  full: 7,
-  full_uncounted: 6,
-  half: 5,
-  half_uncounted: 4,
+  full: 5,
+  full_uncounted: 4,
   unknown: 3,
   nodata: 2,
   none: 1,
@@ -598,35 +576,6 @@ export const reducedZone = (spans: readonly Span<ZoneKind>[], from: number, to: 
   reducedSpans(spans, from, to, pixels, ZONE_PRIORITY);
 export const reducedCall = (spans: readonly Span<CallKind>[], from: number, to: number, pixels: number) =>
   reducedSpans(spans, from, to, pixels, CALL_PRIORITY);
-
-// ----------------------------------------------------------------------------------------- the scales
-
-/** The top of the votes chart and the lines across it: whole votes, at least two. */
-export function votesScale(spans: readonly VotesSpan[]): { max: number; ticks: number[] } {
-  let top = 0;
-  for (const span of spans) {
-    for (const value of [span.votes, span.callOn, span.callOff]) if (value !== null && value > top) top = value;
-  }
-  const max = Math.max(2, Math.ceil(top));
-  const step = max <= 4 ? 1 : max <= 10 ? 2 : Math.ceil(max / 5);
-  const ticks: number[] = [];
-  for (let value = 0; value <= max; value += step) ticks.push(value);
-  return { max, ticks };
-}
-
-/** The top of the power chart: 1, 2 or 5 times a power of ten, and the lines across it. */
-export function powerScale(
-  spans: readonly PowerSpan[],
-  onW: number | null,
-  offW: number | null,
-): { max: number; ticks: number[] } {
-  let top = Math.max(onW ?? 0, offW ?? 0);
-  for (const span of spans) if (span.watts !== null && span.watts > top) top = span.watts;
-  if (top <= 0) return { max: 1, ticks: [0, 1] };
-  const base = 10 ** Math.floor(Math.log10(top));
-  const max = [1, 2, 5, 10].map((one) => one * base).find((one) => one >= top) ?? 10 * base;
-  return { max, ticks: [0, max / 2, max] };
-}
 
 // ------------------------------------------------------------------------------------- times in words
 
@@ -726,8 +675,8 @@ export function summaryOf<K extends string>(
 
 /** A line of the words of a moment: what it is about stands apart from the sentence. */
 export interface ReadoutLine {
-  /** A zone's name, as it is, to be drawn as text, or "Votes", "Boiler call", "Power"; `null` for a line
-   * that goes with the one before it. */
+  /** A zone's name, as it is, to be drawn as text, or "By power", "Boiler call"; `null` for a
+   * line that goes with the one before it. */
   label: string | null;
   text: string;
 }
@@ -738,7 +687,7 @@ export interface Readout {
   lines: ReadoutLine[];
 }
 
-const ZONE_KINDS: readonly ZoneKind[] = ["none", "half", "half_uncounted", "full", "full_uncounted", "unknown", "nodata"];
+const ZONE_KINDS: readonly ZoneKind[] = ["none", "full", "full_uncounted", "unknown", "nodata"];
 
 export function zoneWords(kind: ZoneKind, t: Translate): string {
   return t(`dashboard.chart.state.${ZONE_KINDS.includes(kind) ? kind : "unknown"}`);
@@ -754,31 +703,63 @@ function range(from: number, to: number, reference: number, language: string): s
   return `${dayClockText(from, reference, language)}–${clockText(to, language)}`;
 }
 
-/** The moment `time` of the chart in words: the votes with their limits, who decided, every zone, the
- * call, and the power; each with the stretch it holds for. Times are in the browser's zone. */
-export function readoutAt(model: HistoryModel, time: number, t: Translate, language: string): Readout {
+/** What one way asked for in a stretch, in words: "1200 W of 1500 W", or by temperature "too little"; `null`
+ * where that is not known. */
+function levelWords(span: LevelSpan, way: Way, t: Translate, language: string): string | null {
+  if (span.gap) return null;
+  if (way === "temperature") {
+    if (span.shortage === null) return null;
+    return t(`dashboard.chart.level.${span.shortage >= 1 ? "enough" : span.shortage > 0 ? "little" : "none"}`);
+  }
+  if (span.askedW === null) return null;
+  const asked = wattsText(span.askedW, language);
+  return span.thresholdW === null
+    ? t("dashboard.chart.level.no_threshold", { asked })
+    : t("dashboard.chart.level.power", { asked, start: wattsText(span.thresholdW, language) });
+}
+
+/** The name of a way as a label: "By power", "By temperature". */
+export function wayName(way: Way, t: Translate): string {
+  return t(`dashboard.way.${way === "percent" ? "power" : "temperature"}`);
+}
+
+/** The moment `time` of the chart in words: what each way asked for and from what the boiler starts, who
+ * decided, every zone and the call; each with the stretch it holds for. `ways`: those on show. Times are in
+ * the browser's zone. */
+export function readoutAt(
+  model: HistoryModel,
+  time: number,
+  t: Translate,
+  language: string,
+  ways: readonly Way[] = model.ways,
+): Readout {
   // A moment that is not a number reads as the newest one.
   const at = Number.isFinite(time) ? Math.min(Math.max(time, model.from), model.to) : model.to;
   const reference = model.to;
   const lines: ReadoutLine[] = [];
-  const votes = spanAt(model.votes, at);
-  const votesLabel = t("dashboard.chart.readout.votes_label");
-  if (votes !== undefined) {
-    const stretch = range(votes.from, votes.to, reference, language);
-    if (votes.gap || votes.votes === null) {
-      lines.push({ label: votesLabel, text: t("dashboard.chart.readout.unknown", { range: stretch }) });
-    } else {
+  const place = indexAt(model.levels, at);
+  const now = model.levels[place];
+  if (now !== undefined) {
+    for (const way of ways) {
+      const words = levelWords(now, way, t, language);
+      // As long as the words stay the same, whatever else changed meanwhile.
+      const same = (index: number): boolean => {
+        const other = model.levels[index];
+        return other !== undefined && levelWords(other, way, t, language) === words;
+      };
+      let [first, last] = [place, place];
+      while (same(first - 1)) first -= 1;
+      while (same(last + 1)) last += 1;
+      const stretch = range(model.levels[first]?.from ?? now.from, model.levels[last]?.to ?? now.to, reference, language);
       lines.push({
-        label: votesLabel,
-        text: t("dashboard.chart.readout.votes", {
-          votes: formatted(votes.votes, language, 2),
-          on: votes.callOn === null ? "—" : formatted(votes.callOn, language, 2),
-          off: votes.callOff === null ? "—" : formatted(votes.callOff, language, 2),
-          range: stretch,
-        }),
+        label: wayName(way, t),
+        text:
+          words === null
+            ? t("dashboard.chart.readout.unknown", { range: stretch })
+            : t("dashboard.chart.readout.zone", { state: words, range: stretch }),
       });
     }
-    if (!votes.gap && votes.decidedBy === "vt") lines.push({ label: null, text: t("dashboard.chart.legend.vt") });
+    if (!now.gap && now.decidedBy === "vt") lines.push({ label: null, text: t("dashboard.chart.legend.vt") });
   }
   for (const zone of model.zones) {
     const span = spanAt(zone.spans, at);
@@ -800,19 +781,6 @@ export function readoutAt(model: HistoryModel, time: number, t: Translate, langu
         range: range(call.from, call.to, reference, language),
       }),
     });
-  }
-  if (model.power !== null) {
-    const span = spanAt(model.power.spans, at);
-    if (span !== undefined) {
-      const stretch = range(span.from, span.to, reference, language);
-      lines.push({
-        label: t("dashboard.chart.readout.power_label"),
-        text:
-          span.watts === null
-            ? t("dashboard.chart.readout.unknown", { range: stretch })
-            : t("dashboard.chart.readout.power", { power: formatted(span.watts, language, 0), range: stretch }),
-      });
-    }
   }
   return { time: dayClockText(at, reference, language), lines };
 }

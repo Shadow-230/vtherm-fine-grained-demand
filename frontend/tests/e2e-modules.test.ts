@@ -24,6 +24,13 @@ const BUILT = join(ROOT, "custom_components/vtherm_zone_boiler_demand/frontend/v
 // A computed specifier: the modules are plain JavaScript, outside the type check.
 const load = async (file: string): Promise<any> => import(/* @vite-ignore */ join(E2E, file));
 
+/** The house's reasons, which the page words with the plugin's own texts. */
+const reasons = (lang: string): string[] =>
+  Object.values(
+    JSON.parse(readFileSync(join(ROOT, `custom_components/vtherm_zone_boiler_demand/translations/${lang}.json`), "utf8")).entity.binary_sensor
+      .heat_call.state_attributes.reason.state as Record<string, string>,
+  );
+
 describe("the browser tests' modules", () => {
   it.each(["browser.mjs", "checks.mjs", "dashboard.mjs", "selftest.mjs", "server.mjs", "tab.mjs"])("%s loads", async (file) => {
     await expect(load(file)).resolves.toBeTypeOf("object");
@@ -80,29 +87,38 @@ describe("the cases the browser runs", () => {
 
   it("the thermostat of a shared answer's zone is there where the case says the plugin counts it", async () => {
     const { CASES } = await import(/* @vite-ignore */ join(E2E, "harness/cases.js"));
-    const zones = (FIXTURES["heat-requests"] as { zones: { id: string; role: string }[] }).zones;
-    const role = (id: string) => zones.find((zone) => zone.id === id)?.role;
-    // asking: the page's own thermostat is a zone that counts; not_counted: one the plugin does not count.
-    expect(role(CASES.asking.thermostat)).toBe("counted");
-    expect(role(CASES.not_counted.thermostat)).not.toBe("counted");
+    const answerOf = (name: string) => FIXTURES[CASES[name].fixture as keyof typeof FIXTURES] as { zones: { id: string; fill: number | null }[]; others: string[] };
+    // asking: the page's own thermostat is a zone that adds to the start; not_counted: one the plugin does not count.
+    const own = answerOf("asking").zones.find((zone) => zone.id === CASES.asking.thermostat);
+    expect(own?.fill).toBeGreaterThan(0);
+    expect(answerOf("not_counted").others).toContain(CASES.not_counted.thermostat);
   });
 
-  it("the held-back case opens a zone that the plugin holds back, and words it in both languages", async () => {
-    const { CASES, EXPECTED } = await import(/* @vite-ignore */ join(E2E, "harness/cases.js"));
-    const found = CASES.held_back as { fixture: string; thermostat: string };
-    const answer = FIXTURES[found.fixture as keyof typeof FIXTURES] as { reason: string; zones: { id: string; role: string }[] };
-    expect(answer.reason).toBe("only_joining");
-    expect(answer.zones.find((zone) => zone.id === found.thermostat)?.role).toBe("joins");
-    expect(EXPECTED.held_back.house.en.join(" ")).toContain("may not call the boiler alone now");
-    expect(EXPECTED.held_back.house.pl.join(" ")).toContain("nie mogą same wzywać kotła");
-    expect(EXPECTED.held_back.zone.en.join(" ")).toContain("may not call the boiler alone now");
-    expect(EXPECTED.held_back.zone.pl.join(" ")).toContain("nie może sama wzywać kotła");
+  it("the held-back case opens the only zone that needs heat, one that may not call alone, and words it in both languages", async () => {
+    const { CASES, EXPECTED, generatedAnswer } = await import(/* @vite-ignore */ join(E2E, "harness/cases.js"));
+    const answer = generatedAnswer(CASES.held_back.generate) as { reason: string; house: { asked_w: number; threshold_w: number; shortage_fill: null }; zones: { id: string; state: string; may_call: boolean; way: string }[] };
+    expect(answer.reason).toBe("not_alone");
+    // it asks for enough, and all the house is by power
+    expect(answer.house.asked_w).toBeGreaterThanOrEqual(answer.house.threshold_w);
+    expect(answer.house.shortage_fill).toBeNull();
+    expect(answer.zones.filter((zone) => zone.state === "asks")).toEqual([expect.objectContaining({ id: CASES.held_back.thermostat, may_call: false, way: "percent" })]);
+    expect(EXPECTED.held_back.house.en.join(" ")).toContain("may not call the boiler alone");
+    expect(EXPECTED.held_back.house.pl.join(" ")).toContain("nie może sama wołać kotła");
+    expect(EXPECTED.held_back.zone.en.join(" ")).toContain("Never alone, only helps the others");
+    expect(EXPECTED.held_back.zone.pl.join(" ")).toContain("Nigdy sama, tylko pomaga innym");
   });
 
-  it("the generated answer keeps the very cold level, as every shared answer does", async () => {
-    const { manyAnswer } = await import(/* @vite-ignore */ join(E2E, "harness/cases.js"));
-    expect(manyAnswer().limits.very_cold_on).toBe(2);
-    expect(viewOf(manyAnswer()).limits.very_cold_on).toBe(2);
+  it("the generated answers have exactly the keys of the shared answers, and the widgets read them", async () => {
+    const { generatedAnswer } = await import(/* @vite-ignore */ join(E2E, "harness/cases.js"));
+    const shared = FIXTURES["heat-together"];
+    const keys = (value: object) => Object.keys(value).sort();
+    for (const name of ["many", "all_off", "held_back"]) {
+      const answer = generatedAnswer(name);
+      expect(keys(answer), name).toEqual(keys(shared));
+      expect(keys(answer.house), name).toEqual(keys(shared.house as object));
+      for (const zone of answer.zones) expect(keys(zone), name).toEqual(keys(shared.zones[0] as object));
+      expect(() => viewOf(answer), name).not.toThrow();
+    }
   });
 
   it("where Versatile Thermostat decides, the house page names who heats, in both languages; where the plugin decides, it does not", async () => {
@@ -135,7 +151,7 @@ describe("the cases the browser runs", () => {
     const ids = answer.zones.map((zone: { id: string }) => zone.id);
     expect(new Set(ids).size).toBe(20);
     expect(ids).toContain("entry-living");
-    const counted = answer.zones.filter((zone: { role: string }) => zone.role === "counted").length;
+    const counted = answer.zones.filter((zone: { role: string }) => zone.role === "calls" || zone.role === "adds").length;
     expect(counted).toBe(12);
     expect(EXPECTED.many.house.en.join(" ")).toContain("12 of 20");
     // The widgets' own reading accepts it.
@@ -251,7 +267,6 @@ describe("the tab's cases the browser runs", () => {
       const view = historyOf(record);
       expect(view.zones.length, name).toBeGreaterThan(0);
       expect(view.to - view.from, name).toBe(86_400);
-      expect(view.power !== null, `${name}: the power chart is as the case says`).toBe(found.power);
       if (found.history === "empty") expect(view.points, name).toHaveLength(0);
       else {
         expect(view.points.length, name).toBeGreaterThan(0);
@@ -263,8 +278,21 @@ describe("the tab's cases the browser runs", () => {
         // a gap, and a stretch Versatile Thermostat decided: the two things the chart must tell apart from zero
         expect(view.gaps.length, name).toBeGreaterThan(0);
         expect(view.points.some((one) => one.decidedBy === "vt"), name).toBe(true);
-        expect(view.points.some((one) => one.votes === null), name).toBe(true);
+        expect(view.points.some((one) => one.shortage === null && one.askedW === null), name).toBe(true);
       }
+    }
+  });
+
+  it("the record of a house by temperature has no watts, and its page must show nothing of the other way", async () => {
+    const { TAB_ABSENT, TAB_CASES, historyOfCase } = await cases();
+    const answered = FIXTURES[TAB_CASES.tab_fahrenheit.fixture as keyof typeof FIXTURES] as { zones: { way: string }[] };
+    expect(answered.zones.every((zone) => zone.way === "temperature")).toBe(true);
+    expect(historyOf(historyOfCase("tab_fahrenheit", NOW)).points.every((one) => one.askedW === null)).toBe(true);
+    expect(historyOf(historyOfCase("tab_filled", NOW)).points.some((one) => one.askedW !== null)).toBe(true);
+    for (const lang of ["en", "pl"]) {
+      const patterns = (TAB_ABSENT.tab_fahrenheit[lang] as string[]).map((one) => new RegExp(one));
+      expect(patterns.some((one) => one.test(catalogs[lang]?.["dashboard.way.power"] ?? "")), lang).toBe(true);
+      expect(patterns.some((one) => one.test("180 W")), lang).toBe(true);
     }
   });
 
@@ -304,7 +332,8 @@ describe("the tab's cases the browser runs", () => {
   });
 
   it("every word a case must show is a text of the module (a template with its values), a zone's title or the empty record's words", async () => {
-    const { TAB_CASE_NAMES, TAB_EXPECTED } = await cases();
+    const { TAB_CASE_NAMES, TAB_DAY, TAB_EXPECTED } = await cases();
+    for (const lang of ["en", "pl"]) for (const words of TAB_DAY[lang] as string[]) expect(Object.values(catalogs[lang] ?? {}), words).toContain(words);
     for (const name of TAB_CASE_NAMES) {
       const titles = (await answeredZones(name)).map((zone) => zone.title);
       for (const lang of ["en", "pl"]) {
@@ -312,7 +341,7 @@ describe("the tab's cases the browser runs", () => {
           (text) => new RegExp(`^${text.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{[a-z_]+\}/g, ".+")}$`),
         );
         for (const words of TAB_EXPECTED[name][lang] as string[]) {
-          const known = templates.some((one) => one.test(words)) || titles.includes(words);
+          const known = templates.some((one) => one.test(words)) || titles.includes(words) || reasons(lang).includes(words);
           expect(known, `${name} ${lang}: "${words}"`).toBe(true);
         }
       }
@@ -321,7 +350,7 @@ describe("the tab's cases the browser runs", () => {
 
   it("the words differ between the languages where the module's words do (nothing is copied across)", async () => {
     const { TAB_EXPECTED } = await cases();
-    const same = (TAB_EXPECTED.tab_filled.en as string[]).filter((words, at) => words === TAB_EXPECTED.tab_filled.pl[at] && !["Living room", "Bedroom", "Hallway"].includes(words));
+    const same = (TAB_EXPECTED.tab_filled.en as string[]).filter((words, at) => words === TAB_EXPECTED.tab_filled.pl[at] && !["Living room", "Bedroom", "Kitchen"].includes(words));
     expect(same).toEqual([]);
   });
 
@@ -331,7 +360,7 @@ describe("the tab's cases the browser runs", () => {
       const model = modelOf(historyOf(historyOfCase(name, NOW)));
       for (const lang of ["en", "pl"]) {
         // the first press of the left arrow puts the cursor a quarter of an hour before the end
-        const read = readoutText(readoutAt(model, model.to - 900, say(lang), lang));
+        const read = readoutText(readoutAt(model, model.to - 900, say(lang), lang)).replace(/\u00a0/g, " ");
         for (const words of TAB_READOUT[name][lang] as string[]) expect(read, `${name} ${lang}`).toContain(words);
       }
     }

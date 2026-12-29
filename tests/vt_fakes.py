@@ -19,6 +19,7 @@ import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntryDisabler, ConfigEntryState
@@ -235,11 +236,11 @@ class FakeBoiler:
     ``False`` are followed, ``None``, an exception or a non-bool leave the thresholds (M3, M4);
     ``False`` cancels a pending start and switches off at once (M2); a repeated decision with the
     same result sends nothing, a start waiting for the delay is "already scheduled" (M13); while
-    VT's central configuration is unloaded and a decider is registered the boiler stays as it is
-    (M5); a requested decision runs after the caller returns, and a request from inside an answer
-    raises ``RuntimeError`` (M6, F4); a command that fails at the call leaves ``is_on`` as it was
-    and is repeated at the next decision, one that fails while executing has set it (M7), and
-    with one command missing VT sends nothing and still sets it (M7).
+    VT's central configuration is unloaded and a decider is registered the boiler stays as it is,
+    and a decision drops a waiting start (M5); a requested decision runs after the caller returns,
+    and a request from inside an answer raises ``RuntimeError`` (M6, F4); a command that fails at
+    the call leaves ``is_on`` as it was and is repeated at the next decision, one that fails while
+    executing has set it (M7), and with one command missing VT sends nothing and still sets it (M7).
 
     ``commands`` is every command VT sent (``True`` activation, ``False`` deactivation, also one
     that failed at the call, not one that no command existed for); ``trace`` the ones that took
@@ -259,13 +260,17 @@ class FakeBoiler:
         """VT is not ready, or its thermostats are starting: it does not ask, accepts requests."""
         self.fail_command: str | None = None
         """``"call"``: the command fails at the call (``is_on`` unchanged); ``"executing"``: the
-        switch fails while executing (``is_on`` set, no effect)."""
+        switch fails while executing (``is_on`` set, no effect); ``"entity"``: the command's entity
+        is not there: no command, ``is_on`` unchanged, and the delay that ran is not begun anew."""
         self.decisions: list[BoilerDecision] = []
         self.requests = 0
         """Requests accepted."""
         self.commands: list[bool] = []
         self.trace: list[bool] = []
         self.pending_start = False
+        self.start_due: datetime | None = None
+        """When the delay of the pending start ends, by Home Assistant's clock."""
+        self._delay_served = False
         self._in_answer = False
         self._queued = False
 
@@ -302,6 +307,8 @@ class FakeBoiler:
             return
         decider = self.api.get_central_boiler_decider()
         if not self.loaded and decider is not None:
+            if self.is_on is not True:
+                self._drop_start()
             return
         answer: Any = None
         asked = False
@@ -327,9 +334,13 @@ class FakeBoiler:
         )
         self._apply(wanted, delay_elapsed)
 
+    def _drop_start(self) -> None:
+        self.pending_start = self._delay_served = False
+        self.start_due = None
+
     def _apply(self, wanted: bool, delay_elapsed: bool) -> None:
         if not wanted:
-            self.pending_start = False
+            self._drop_start()
             if self.is_on is not False:
                 self._send(False)
             return
@@ -337,16 +348,20 @@ class FakeBoiler:
             return  # "already scheduled" (M13)
         if self.is_on is True:
             return
-        if self.activation_delay_s > 0 and not delay_elapsed:
+        if self.activation_delay_s > 0 and not (delay_elapsed or self._delay_served):
             self.pending_start = True
+            self.start_due = dt_util.utcnow() + timedelta(seconds=self.activation_delay_s)
             return
-        self.pending_start = False
+        self._drop_start()
         self._send(True)
 
     def _send(self, on: bool) -> None:
         missing = not (self.has_activate if on else self.has_deactivate)
         if missing:
             self.is_on = on  # nothing to call, and still set (M7)
+            return
+        if self.fail_command == "entity":
+            self._delay_served = on
             return
         self.commands.append(on)
         if self.fail_command == "call":
@@ -591,9 +606,10 @@ THRESHOLD_ENTITIES = {
 """Where ``add_threshold`` puts VT's two thresholds."""
 
 
-def add_threshold(hass: HomeAssistant, kind: str, state: str | None) -> str:
+def add_threshold(hass: HomeAssistant, kind: str, state: str | None, unit: object = "W") -> str:
     """One of VT's thresholds (``"count"`` or ``"power"``) as a number entity with its state as
-    text (``None``: registered, but no state yet)."""
+    text (``None``: registered, but no state yet). The power threshold has its ``unit``, as VT
+    gives it one always (``ABSENT``: none)."""
     unique_id = {
         "count": COUNT_THRESHOLD_UNIQUE_ID,
         "power": POWER_THRESHOLD_UNIQUE_ID,
@@ -602,8 +618,9 @@ def add_threshold(hass: HomeAssistant, kind: str, state: str | None) -> str:
     er.async_get(hass).async_get_or_create(
         "number", VT_DOMAIN, unique_id, suggested_object_id=entity_id.split(".")[1]
     )
+    attributes = {} if kind == "count" or unit is ABSENT else {"unit_of_measurement": unit}
     if state is not None:
-        hass.states.async_set(entity_id, state)
+        hass.states.async_set(entity_id, state, attributes)
     return entity_id
 
 

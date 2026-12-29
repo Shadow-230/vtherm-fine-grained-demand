@@ -1,15 +1,13 @@
 """The unit temperature differences are shown in (plan-0.1-j, J.1 ``units.py`` and C).
 
 Written from the plan, not from the code: the unit is Home Assistant's, read in one place; a
-difference is converted without an offset; the numbers of the "When to heat" example come with their
-unit and the decimal mark of the language. No test names a default's number: the gap is the core's
-default read at run time, or the default is patched.
+difference is converted without an offset; a number is written with its unit and the decimal mark
+of the language.
 """
 
 from __future__ import annotations
 
 import math
-import re
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,18 +16,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 
 from custom_components.vtherm_zone_boiler_demand import units as units_module
-from custom_components.vtherm_zone_boiler_demand.core.params import ZoneParams
 from custom_components.vtherm_zone_boiler_demand.options import CELSIUS, FAHRENHEIT, Degrees
-from custom_components.vtherm_zone_boiler_demand.units import degrees_of, example, number_text
-
-NUMBER = re.compile(r"-?\d+(?:[.,]\d+)?")
-
-
-def parse(text: str) -> float:
-    """The number in ``"0,3 °C"`` or ``"21 °C"``, whatever the decimal mark."""
-    found = NUMBER.match(text)
-    assert found is not None, text
-    return float(found.group().replace(",", "."))
+from custom_components.vtherm_zone_boiler_demand.units import degrees_of, number_text
 
 
 def fake_hass(unit: Any) -> Any:
@@ -49,7 +37,6 @@ def test_the_module_offers_the_two_units_the_options_define() -> None:
         "FAHRENHEIT",
         "Degrees",
         "degrees_of",
-        "example",
         "number_text",
     }
 
@@ -194,84 +181,3 @@ def test_the_empty_text_has_no_unit_either() -> None:
 @pytest.mark.parametrize("value", [1, 2.5, -3, 0])
 def test_an_integer_and_a_float_of_the_same_value_read_the_same(value: float) -> None:
     assert number_text(value, "°C", "en") == number_text(float(value), "°C", "en")
-
-
-# --- example --------------------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("degrees", [CELSIUS, FAHRENHEIT], ids=["celsius", "fahrenheit"])
-@pytest.mark.parametrize("language", ["en", "pl"])
-def test_the_example_has_the_three_numbers_each_with_its_unit(
-    degrees: Degrees, language: str
-) -> None:
-    found = example(degrees, language)
-    assert set(found) == {"gap", "setpoint", "from"}
-    for value in found.values():
-        assert isinstance(value, str)
-        assert value.endswith(f" {degrees.symbol}"), value
-        assert NUMBER.match(value)
-
-
-def test_the_example_setpoint_is_a_plain_room_temperature_in_each_unit() -> None:
-    assert example(CELSIUS, "en")["setpoint"] == "21 °C"
-    assert example(FAHRENHEIT, "en")["setpoint"] == "70 °F"
-
-
-@pytest.mark.parametrize("degrees", [CELSIUS, FAHRENHEIT], ids=["celsius", "fahrenheit"])
-def test_the_gap_is_the_default_cold_zone_shortfall_in_the_shown_unit(degrees: Degrees) -> None:
-    gap = parse(example(degrees, "en")["gap"])
-    assert gap == pytest.approx(ZoneParams().wait_on_k * degrees.per_k, abs=0.005)
-
-
-@pytest.mark.parametrize("degrees", [CELSIUS, FAHRENHEIT], ids=["celsius", "fahrenheit"])
-def test_the_example_counts_from_the_setpoint_less_the_gap(degrees: Degrees) -> None:
-    found = example(degrees, "en")
-    assert parse(found["from"]) == pytest.approx(
-        parse(found["setpoint"]) - parse(found["gap"]), abs=0.005
-    )
-
-
-@pytest.mark.parametrize("degrees", [CELSIUS, FAHRENHEIT], ids=["celsius", "fahrenheit"])
-def test_the_example_shows_at_most_two_decimals(degrees: Degrees) -> None:
-    for value in example(degrees, "en").values():
-        digits = NUMBER.match(value)
-        assert digits is not None
-        assert len(digits.group().partition(".")[2]) <= 2, value
-
-
-def test_the_example_follows_the_decimal_mark_of_the_language() -> None:
-    english = example(FAHRENHEIT, "en")
-    polish = example(FAHRENHEIT, "pl")
-    assert {key: value.replace(".", ",") for key, value in english.items()} == polish
-    assert "," not in "".join(english.values())
-    # the gap is not a whole number in either unit, so the comma shows
-    assert "," in polish["gap"] or "," in polish["from"]
-
-
-def test_the_example_in_fahrenheit_is_the_celsius_example_times_one_point_eight() -> None:
-    celsius = example(CELSIUS, "en")
-    fahrenheit = example(FAHRENHEIT, "en")
-    assert parse(fahrenheit["gap"]) == pytest.approx(parse(celsius["gap"]) * 1.8, abs=0.01)
-
-
-def test_the_example_follows_a_changed_default(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The simulation changes the default in ``core/params.py`` only: the example follows."""
-    patched = ZoneParams().wait_on_k + 0.2
-    monkeypatch.setattr(units_module, "ZoneParams", lambda: SimpleNamespace(wait_on_k=patched))
-    assert parse(example(CELSIUS, "en")["gap"]) == pytest.approx(patched, abs=0.005)
-    assert parse(example(FAHRENHEIT, "en")["gap"]) == pytest.approx(patched * 1.8, abs=0.005)
-
-
-def test_an_unknown_unit_gets_a_plain_setpoint_in_it_and_the_three_keys() -> None:
-    """A unit the plugin does not know (a future one): no crash, three keys, the unit's symbol."""
-    odd = Degrees(per_k=2.0, symbol="°X", step=0.1)
-    found = example(odd, "en")
-    assert set(found) == {"gap", "setpoint", "from"}
-    assert all(value.endswith(" °X") for value in found.values())
-    assert parse(found["setpoint"]) == pytest.approx(21.0 * 2.0)
-    assert parse(found["gap"]) == pytest.approx(ZoneParams().wait_on_k * 2.0, abs=0.005)
-
-
-@pytest.mark.parametrize("language", [None, 5, "", "xx"], ids=repr)
-def test_the_example_with_a_strange_language_is_english_and_does_not_raise(language: Any) -> None:
-    assert example(CELSIUS, language) == example(CELSIUS, "en")

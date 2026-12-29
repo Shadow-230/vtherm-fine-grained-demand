@@ -17,7 +17,6 @@ a spell across a restart counts twice.
 VT's zones act at their cycles' ends, so a few minutes at each change are timing, not a wrong
 decision: the minutes are counted raw, and the spells tell a lag from a lasting difference. VT's
 side is its thresholds' result, not the state of the boiler: VT's activation delay is not in it.
-Every value is a draft until the owner's test session (P6).
 """
 
 from __future__ import annotations

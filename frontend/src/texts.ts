@@ -1,4 +1,4 @@
-// The widgets' texts for the dashboard (plan H §6.3): the catalogs of `catalogs.ts` (the plugin's
+// The widgets' texts for the dashboard: the catalogs of `catalogs.ts` (the plugin's
 // entity texts, its repairs' titles, the widgets' own sentences, each in English and Polish) given to
 // the dashboard's SDK, which takes flat keys ("dashboard.house.title"). Only the dashboard's module
 // imports this file; the cards' module reads the catalogs through `catalogs.ts` and carries none

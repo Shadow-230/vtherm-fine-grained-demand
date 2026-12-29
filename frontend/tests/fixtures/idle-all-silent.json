@@ -1,0 +1,82 @@
+{
+  "answer": "idle",
+  "reason": "all_silent",
+  "control": "active",
+  "unit": "°C",
+  "zones": [
+    {
+      "id": "entry-loft",
+      "title": "Loft",
+      "state": null,
+      "role": "unsure",
+      "way": "temperature",
+      "blocked": "stale",
+      "problem": "stale",
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": null,
+      "shortfall": null,
+      "fill": null,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.1,
+      "own_limit_w": null,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": null,
+      "setpoint": null
+    },
+    {
+      "id": "entry-study",
+      "title": "Study",
+      "state": null,
+      "role": "unsure",
+      "way": "temperature",
+      "blocked": "stale",
+      "problem": "stale",
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": null,
+      "shortfall": null,
+      "fill": null,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.1,
+      "own_limit_w": null,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": null,
+      "setpoint": null
+    }
+  ],
+  "others": [],
+  "issues": [
+    {
+      "id": "all_silent",
+      "key": "all_silent",
+      "placeholders": {}
+    },
+    {
+      "id": "zone_unreadable_entry-loft",
+      "key": "zone_stale",
+      "placeholders": {
+        "zone": "Loft"
+      }
+    },
+    {
+      "id": "zone_unreadable_entry-study",
+      "key": "zone_stale",
+      "placeholders": {
+        "zone": "Study"
+      }
+    }
+  ],
+  "house": {
+    "shortage_fill": null,
+    "asked_w": null,
+    "threshold_w": 150,
+    "ran": false
+  }
+}

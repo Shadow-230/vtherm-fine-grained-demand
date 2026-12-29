@@ -7,21 +7,24 @@ import defer_not_readable from "./fixtures/defer-not-readable.json";
 import heat_alone from "./fixtures/heat-alone.json";
 import heat_control_taken from "./fixtures/heat-control-taken.json";
 import heat_empty_title from "./fixtures/heat-empty-title.json";
-import heat_failed from "./fixtures/heat-failed.json";
 import heat_fahrenheit from "./fixtures/heat-fahrenheit.json";
-import heat_held from "./fixtures/heat-held.json";
-import heat_power from "./fixtures/heat-power.json";
-import heat_requests from "./fixtures/heat-requests.json";
+import heat_failed from "./fixtures/heat-failed.json";
+import heat_lasting from "./fixtures/heat-lasting.json";
+import heat_roles from "./fixtures/heat-roles.json";
+import heat_together from "./fixtures/heat-together.json";
+import idle_all_off from "./fixtures/idle-all-off.json";
+import idle_all_silent from "./fixtures/idle-all-silent.json";
+import idle_below_limit from "./fixtures/idle-below-limit.json";
 import idle_custom_limits from "./fixtures/idle-custom-limits.json";
-import idle_no_opening from "./fixtures/idle-no-opening.json";
-import idle_no_requests from "./fixtures/idle-no-requests.json";
-import idle_only_joining from "./fixtures/idle-only-joining.json";
-import idle_opening from "./fixtures/idle-opening.json";
-import idle_too_weak from "./fixtures/idle-too-weak.json";
+import idle_no_power from "./fixtures/idle-no-power.json";
 import idle_no_zone_data from "./fixtures/idle-no-zone-data.json";
 import idle_no_zones from "./fixtures/idle-no-zones.json";
+import idle_not_alone from "./fixtures/idle-not-alone.json";
+import idle_not_open from "./fixtures/idle-not-open.json";
+import idle_nothing from "./fixtures/idle-nothing.json";
 import idle_opening_unknown from "./fixtures/idle-opening-unknown.json";
-import idle_too_little from "./fixtures/idle-too-little.json";
+import idle_resting from "./fixtures/idle-resting.json";
+import idle_too_short from "./fixtures/idle-too-short.json";
 import { viewOf, type Shown, type View } from "../src/answer";
 
 /** Every shared answer, by its file name without `.json`. */
@@ -32,21 +35,24 @@ export const FIXTURES = {
   "heat-alone": heat_alone,
   "heat-control-taken": heat_control_taken,
   "heat-empty-title": heat_empty_title,
-  "heat-failed": heat_failed,
   "heat-fahrenheit": heat_fahrenheit,
-  "heat-held": heat_held,
-  "heat-power": heat_power,
-  "heat-requests": heat_requests,
+  "heat-failed": heat_failed,
+  "heat-lasting": heat_lasting,
+  "heat-roles": heat_roles,
+  "heat-together": heat_together,
+  "idle-all-off": idle_all_off,
+  "idle-all-silent": idle_all_silent,
+  "idle-below-limit": idle_below_limit,
   "idle-custom-limits": idle_custom_limits,
-  "idle-no-opening": idle_no_opening,
-  "idle-no-requests": idle_no_requests,
+  "idle-no-power": idle_no_power,
   "idle-no-zone-data": idle_no_zone_data,
   "idle-no-zones": idle_no_zones,
-  "idle-only-joining": idle_only_joining,
-  "idle-opening": idle_opening,
+  "idle-not-alone": idle_not_alone,
+  "idle-not-open": idle_not_open,
+  "idle-nothing": idle_nothing,
   "idle-opening-unknown": idle_opening_unknown,
-  "idle-too-little": idle_too_little,
-  "idle-too-weak": idle_too_weak,
+  "idle-resting": idle_resting,
+  "idle-too-short": idle_too_short,
 } as const;
 
 export type FixtureName = keyof typeof FIXTURES;

@@ -27,9 +27,12 @@ from custom_components.vtherm_zone_boiler_demand.core.never import never_reasons
 from custom_components.vtherm_zone_boiler_demand.core.params import (
     CheckParams,
     HouseParams,
+    Way,
     ZoneParams,
+    ZoneSettings,
     check_errors,
     house_errors,
+    written,
     zone_errors,
 )
 from custom_components.vtherm_zone_boiler_demand.core.rogue import is_rogue
@@ -51,6 +54,7 @@ from .model import (
     Algorithm,
     Burner,
     Device,
+    House,
     Outdoor,
     SimConfigError,
     Zone,
@@ -84,6 +88,10 @@ EXIT_STOPPED = 3
 EXIT_NO_ZBD = 4
 BLIND = "blind"
 """Why VT's thresholds decide while the plugin cannot see VT."""
+PLUGIN_DELAY_S = ZoneParams().opening_s
+"""VT's activation delay in a run of the plugin that names none."""
+VALVE_TIME = "zone.opening_s"
+"""The parameter that is no override: it is always the run's VT delay."""
 
 Override = tuple[str, float | bool]
 
@@ -107,10 +115,17 @@ class RunSpec:
     overrides: tuple[tuple[str, float | bool], ...] = ()
     overrun_s: float | None = None
     """The pump's overrun after the boiler is called no more; ``None``: the house's own."""
-    vt_delay_s: float = 0.0
-    """VT's activation delay, for the baselines and the plugin's fall-back, never for its HEAT."""
+    vt_delay_s: float | None = None
+    """VT's activation delay: every start of the boiler waits for it, the plugin's too, and it is
+    the plugin's valve time; ``None``: none for the baselines, ``PLUGIN_DELAY_S`` for the plugin."""
     cycle: tuple[str, float] | None = None
     """A zone and its VT cycle in seconds for this run; ``None``: the house's own."""
+    settings: tuple[tuple[str, ZoneSettings], ...] = ()
+    """What is set for single zones instead of the variant's settings: a mixed home. A zone by power
+    has the watts it calls alone from in ``own``."""
+    alone_from: float | None = None
+    """…or those watts as a share of each zone's own power, for every zone by power that may call
+    alone and has none written in; ``None``: only VT's power threshold."""
 
 
 # --- checks -------------------------------------------------------------------------------
@@ -193,7 +208,7 @@ def check_spec(spec: RunSpec) -> None:
         raise _fault(spec, "restart_gap_s", spec.restart_gap_s, "must be 0 or more")
     if spec.overrun_s is not None and (not _finite(spec.overrun_s) or spec.overrun_s < 0.0):
         raise _fault(spec, "overrun_s", spec.overrun_s, "must be a finite number of 0 or more")
-    if not _finite(spec.vt_delay_s) or spec.vt_delay_s < 0.0:
+    if spec.vt_delay_s is not None and (not _finite(spec.vt_delay_s) or spec.vt_delay_s < 0.0):
         raise _fault(spec, "vt_delay_s", spec.vt_delay_s, "must be a finite number of 0 or more")
     end = spec.warmup_s + spec.days_s
     if spec.restart_at_s is not None and (
@@ -230,6 +245,22 @@ def check_spec(spec: RunSpec) -> None:
                 spec.cycle,
                 f"must be whole minutes, {CYCLE_MIN_S:g} to {CYCLE_MAX_S:g} s",
             )
+    variant = next(v for v in variants(house) if v.name == spec.variant)
+    kind = variant.kind
+    if kind is Kind.ZBD and zone_errors(ZoneParams(opening_s=_delay_of(spec, kind))):
+        raise _fault(spec, "vt_delay_s", spec.vt_delay_s, "is over the plugin's longest valve time")
+    if spec.alone_from is not None and (
+        not _finite(spec.alone_from) or not 0.0 < spec.alone_from <= 1.0
+    ):
+        raise _fault(spec, "alone_from", spec.alone_from, "must be over 0 and at most 1")
+    for zone, _ in spec.settings:
+        if zone not in {z.name for z in house.zones}:
+            raise _fault(spec, "settings", zone, "unknown zone")
+    for settings in _settings_of(spec, variant, house).values():
+        if settings.own is not None and written(settings) is None:
+            raise _fault(spec, "settings", settings, "an own limit its way cannot have")
+    if any(key == VALVE_TIME for key, _ in spec.overrides):
+        raise _fault(spec, "overrides", VALVE_TIME, "is the run's vt_delay_s, not an override")
     unknown, refused = override_errors(spec.overrides)
     if unknown:
         raise _fault(spec, "overrides", unknown, "unknown field")
@@ -241,6 +272,24 @@ def check_spec(spec: RunSpec) -> None:
 
 
 # --- one run ------------------------------------------------------------------------------
+
+
+def _delay_of(spec: RunSpec, kind: Kind) -> float:
+    if spec.vt_delay_s is not None:
+        return spec.vt_delay_s
+    return PLUGIN_DELAY_S if kind is Kind.ZBD else 0.0
+
+
+def _settings_of(spec: RunSpec, variant: Variant, house: House) -> dict[str, ZoneSettings]:
+    """What is set for each zone in this run."""
+    named = dict(spec.settings)
+    found = {zone.name: named.get(zone.name, variant.settings) for zone in house.zones}
+    for zone in house.zones:
+        chosen = found[zone.name]
+        by_power = chosen.way is Way.PERCENT and chosen.may_call and chosen.own is None
+        if spec.alone_from is not None and by_power:
+            found[zone.name] = replace(chosen, own=spec.alone_from * zone.device_power_w)
+    return found
 
 
 def _params_of(
@@ -322,8 +371,12 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
         house = tune_tpi(house, weather)
     check_house(house, spec.dt_s)
     zone_params, house_params, check_params = _params_of(variant, spec.overrides)
-    # VT's own delay: the baselines' and the plugin's fall-back's, never the plugin's HEAT
-    vt_settings = replace(variant.vt, activation_delay_s=spec.vt_delay_s)
+    delay_s = _delay_of(spec, variant.kind)
+    vt_settings = replace(variant.vt, activation_delay_s=delay_s)
+    # the valve time is VT's delay; the metrics judge every variant by the plugin's
+    zone_params = replace(
+        zone_params, opening_s=PLUGIN_DELAY_S if spec.vt_delay_s is None else spec.vt_delay_s
+    )
 
     dt = spec.dt_s
     steps = round((spec.warmup_s + spec.days_s) / dt)
@@ -331,7 +384,6 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
     tick_every = round(spec.tick_s / dt)
     is_zbd = variant.kind is Kind.ZBD
     names = tuple(z.name for z in house.zones)
-    weights = {z.name: z.weight for z in house.zones}
 
     physics = initial_physics(house)
     outdoor_model = Outdoor(weather, random.Random(f"{spec.seed}:{house.name}:outdoor"))
@@ -354,8 +406,11 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
     positions = {e.name: 0.0 for e in house.emitters}
     histories: dict[str, deque[tuple[float, float]]] = {e.name: deque() for e in house.emitters}
     vt_state = VtState()
-    zbd: Zbd | None = new_zbd(house, zone_params, house_params, check_params) if is_zbd else None
-    accumulator = Accumulator(house, zone_params, house_params, spec.warmup_s)
+    zbd: Zbd | None = None
+    if is_zbd:
+        settings = _settings_of(spec, variant, house)
+        zbd = new_zbd(house, zone_params, house_params, check_params, settings, variant.vt.power_w)
+    accumulator = Accumulator(house, zone_params, spec.warmup_s)
     trace = Trace(spec.warmup_s, names) if keep_trace else None
     flags: dict[str, list[tuple[str, float]]] = {name: [] for name in names}
     flagged: set[tuple[str, str]] = set()
@@ -364,6 +419,8 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
     defer_reason: str | None = None
     first_tick = True
     applied = False
+    heat_since: float | None = None  # the plugin's "heat", for VT's delay
+    boiler_on, off_taken = False, False  # what the plugin is told: nothing until VT has asked
     restarted = False
     restart_end = math.inf
     restart_at = spec.restart_at_s
@@ -391,6 +448,7 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
                     zr.awake = False
             if zbd is not None:
                 restart(zbd)
+            heat_since, off_taken = None, False
             first_tick = True
         if vt_state.starting and t >= restart_end - EPS:
             vt_state.starting = False
@@ -457,34 +515,39 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
         edge = vt_known != seen_known or in_gap != seen_in_gap or gaps != seen_gaps
         seen_known, seen_in_gap, seen_gaps = vt_known, in_gap, gaps
         if zbd is not None and (k % tick_every == 0 or first_tick or edge):
+            boiler_on = False if first_tick else applied
             first_tick = False
-            decision = zbd_step(zbd, views, vt_known, t)
+            decision = zbd_step(zbd, views, vt_known, t, boiler_on, off_taken)
             # blind: no decision, VT's thresholds decide as on a defer
             decided = Outcome.DEFER if decision is None else decision.outcome
             if decided is Outcome.DEFER and outcome is not Outcome.DEFER:
                 vt_state.on = applied
                 vt_state.pending_since = None
             outcome = decided
+            off_taken = outcome is Outcome.IDLE
             if outcome is Outcome.DEFER:
                 defer_reason = BLIND if decision is None else decision.reason.value
             else:
                 defer_reason = None
             for zr in zone_runs:
-                weight = zbd.zone_params[zr.name].weight
-                if is_rogue(zbd.rogue[zr.name], t, check_params, weight):
+                if is_rogue(zbd.rogue[zr.name], t, check_params):
                     _flag(flags, flagged, zr.name, "rogue", t)
-                for reason in never_reasons(zbd.never[zr.name], weight, check_params):
+                for reason in never_reasons(zbd.never[zr.name], check_params):
                     _flag(flags, flagged, zr.name, reason.value, t)
         # (8) the applied call
         source: Source
         if zbd is None:
             called, source = vt_state.on, "vt"
         elif outcome is Outcome.HEAT:
-            called, source = True, "zbd"
+            # VT delays the plugin's start as its own; a boiler that runs keeps running
+            heat_since = t if heat_since is None else heat_since
+            called, source = applied or t - heat_since >= delay_s - EPS, "zbd"
         elif outcome is Outcome.IDLE:
             called, source = False, "zbd"
         else:
             called, source = vt_state.on, "vt"
+        if outcome is not Outcome.HEAT or zbd is None:
+            heat_since = None  # "no heat" on the way drops the start
         applied = called
         # (9) the burner
         starts_before = burner.starts
@@ -514,14 +577,10 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
         # (11) physics
         flows = step_physics(house, physics, positions, burner_w, outdoor, t, dt, pump)
         # (12) metrics
-        results = zbd.results if zbd is not None else {}
-        asked = {}
-        requests = {}
-        for zr in zone_runs:
-            result = results.get(zr.name)
-            request = result.request if result is not None else 0.0
-            requests[zr.name] = request
-            asked[zr.name] = request > 0.0
+        shares = zbd.last.zones if zbd is not None and zbd.last is not None else {}
+        asked = {
+            zr.name: zr.name in shares and shares[zr.name].value is not None for zr in zone_runs
+        }
         record = StepRecord(
             t,
             called,
@@ -532,8 +591,6 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
             flows.open_zones,
             burner_w,
             burner.starts > starts_before,
-            requests,
-            weights,
             defer_reason if source == "vt" and zbd is not None else None,
             {zr.name: sum(flows.emitted_w[name] for name in zr.emitters) for zr in zone_runs},
             outdoor,
@@ -545,10 +602,9 @@ def run_one(spec: RunSpec, keep_trace: bool = False) -> tuple[RunMetrics, Trace 
     if zbd is not None:
         t_end = steps * dt
         for zr in zone_runs:
-            weight = zbd.zone_params[zr.name].weight
-            if is_rogue(zbd.rogue[zr.name], t_end, check_params, weight):
+            if is_rogue(zbd.rogue[zr.name], t_end, check_params):
                 _flag(flags, flagged, zr.name, "rogue", t_end)
-            for reason in never_reasons(zbd.never[zr.name], weight, check_params):
+            for reason in never_reasons(zbd.never[zr.name], check_params):
                 _flag(flags, flagged, zr.name, reason.value, t_end)
     metrics = accumulator.result({name: tuple(found) for name, found in flags.items()})
     return (
@@ -605,8 +661,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--vt-delay",
         type=float,
-        default=0.0,
-        help="VT's activation delay in seconds, for the baselines and the fall-back (default 0)",
+        help="VT's activation delay in seconds, the plugin's valve time (default: 0 for the "
+        "baselines, 180 for the plugin)",
     )
     parser.add_argument("--weather", action="append", help="repeatable; default all")
     parser.add_argument("--variant", action="append", help="repeatable; default all")
@@ -733,6 +789,8 @@ def _plan(args: argparse.Namespace) -> list[RunSpec]:
     )
     specs: list[RunSpec] = []
     for overrides in combos or [tuple(sets)]:
+        if any(key == VALVE_TIME for key, _ in overrides):
+            raise SimConfigError(f"{VALVE_TIME}: not an override, give --vt-delay")
         unknown, refused = override_errors(overrides)
         if unknown:
             raise SimConfigError(f"{_describe(overrides)}: unknown field ({', '.join(unknown)})")

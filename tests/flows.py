@@ -61,7 +61,7 @@ def check_lines(*lines: tuple[str, Mapping[str, str]], language: str = "en") -> 
 
 def menu_label(kind: str, step: str, option: str, language: str = "en") -> str:
     """The label of a menu item: ``kind`` is ``"config"`` or ``"options"``, ``step`` the menu's
-    step (``menu``, ``init`` or ``advanced``)."""
+    step (``menu`` or ``init``)."""
     label: str = translations(language)[kind]["step"][step]["menu_options"][option]
     return label
 
@@ -90,23 +90,27 @@ def vt_house(
     infos: Mapping[str, Any] | None = None,
     count: str | None = "1",
     power: str | None = "0",
+    power_unit: str = "W",
+    data: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> None:
     """VT, as the plugin reads it: loaded or not, its central configuration, its thermostats
     (entry id, title, counted), one link that carries VT's merged configuration (``boiler``: with
     both commands, or ``infos`` as given; False: no link yet, as in the setup before VT has made
-    any) and its two thresholds (``None``: not there)."""
+    any) and its two thresholds (``None``: not there), the power one in ``power_unit``."""
     if loaded:
         vt_loaded(hass)
     if central:
         add_vt_entry(hass, "central", central=True, counted=..., title="Central", climate=None)
     for entry_id, title, counted in zones:
-        add_vt_entry(hass, entry_id, counted=counted, title=title)
+        add_vt_entry(
+            hass, entry_id, counted=counted, title=title, data=dict((data or {}).get(entry_id, {}))
+        )
     if boiler:
         add_link(hass, "link-a", entry_infos=central_infos() if infos is None else dict(infos))
     if count is not None:
         add_threshold(hass, "count", count)
     if power is not None:
-        add_threshold(hass, "power", power)
+        add_threshold(hass, "power", power, power_unit)
 
 
 @contextmanager
@@ -124,66 +128,17 @@ def vt_entries_unreadable(hass: HomeAssistant) -> Iterator[None]:
 
 
 _OOR = OptionError.OUT_OF_RANGE.value
-_NOT_BELOW = OptionError.NOT_BELOW_ON.value
 
-ERROR_CASES: list[tuple[str, str, str, dict[str, Any], dict[str, str]]] = [
-    ("nan", "simple", "when", {"wait_min": math.nan}, {"cold": _OOR}),
-    ("nan-advanced", "advanced", "advanced_call", {"call_on": math.nan}, {"call_on": _OOR}),
-    (
-        "nan-heat-minutes",
-        "advanced",
-        "advanced_heat",
-        {"overrun_min": math.nan},
-        {"overrun_min": _OOR},
-    ),
-    (
-        "pair",
-        "advanced",
-        "advanced_call",
-        {"call_on": 2.0, "call_off": 2.0},
-        {"call_off": _NOT_BELOW},
-    ),
-    (
-        "power-pair",
-        "advanced",
-        "advanced_requests",
-        {"power_on_w": 3000, "power_off_w": 3000},
-        {"power": _NOT_BELOW},
-    ),
-    # No "wait above the grade" case here: with the real ranges the grade (2 K) is the wait's own
-    # top, so no value the form accepts is above it; ``test_options_flow.py`` stores a lower grade.
-    (
-        "stop-without-start",
-        "advanced",
-        "advanced_requests",
-        {"power_off_w": 2000},
-        {"power": OptionError.POWER_OFF_WITHOUT_ON.value},
-    ),
-    (
-        "start-too-low",
-        "advanced",
-        "advanced_requests",
-        {"power_on_w": 1},
-        {"power": OptionError.POWER_ON_TOO_LOW.value},
-    ),
-    (
-        "end-of-requests-not-below-the-cold-start",
-        "advanced",
-        "when",
-        {"wait_on_k": 0.5, "reached_k": 0.5},
-        {"reached": _NOT_BELOW},
-    ),
-    (
-        "regulator-pair-in-its-section",
-        "advanced",
-        "advanced_requests",
-        {"request_on_pct": 50, "request_off_pct": 50},
-        {"regulator": _NOT_BELOW},
-    ),
+ERROR_CASES: list[tuple[str, dict[str, Any], dict[str, str]]] = [
+    ("nan-limit", {"limit_k": math.nan}, {"temperature": _OOR}),
+    ("limit-over", {"limit_k": 2.05}, {"temperature": _OOR}),
+    ("end-over", {"end_k": 0.55}, {"temperature": _OOR}),
+    ("lasts-over", {"lasts_min": 61}, {"temperature": _OOR}),
+    ("nan-heat-minutes", {"overrun_min": math.nan}, {"common": _OOR}),
+    ("pump-chosen-none-picked", {"overrun_by": "entity"}, {"common": "wrong_entity"}),
 ]
-"""Wrong answers a part refuses, in either flow: (id, level, step, what is typed, the errors as
-the form shows them: on the section a field stands in, on the field where the form has no
-section). The error codes are the plan's, the numbers the plan's ranges."""
+"""Wrong answers the home page refuses, in either flow: (id, what is typed, the errors as the form
+shows them: on the section a field stands in)."""
 
 
 def patch_everywhere(monkeypatch: pytest.MonkeyPatch, name: str, value: Any) -> None:
@@ -192,6 +147,26 @@ def patch_everywhere(monkeypatch: pytest.MonkeyPatch, name: str, value: Any) -> 
     monkeypatch.setattr(options_module, name, value)
     if hasattr(config_flow_module, name):
         monkeypatch.setattr(config_flow_module, name, value)
+
+
+def relay(power: object = 1000, cycle_min: object = 5, unit: str = "W") -> dict[str, Any]:
+    """The entry data of a thermostat over relays: it has a percentage, a cycle and a power."""
+    return {
+        "thermostat_type": "thermostat_over_switch",
+        "cycle_min": cycle_min,
+        "device_power": power,
+        "power_unit": unit,
+    }
+
+
+def no_percent(power: object = 1000) -> dict[str, Any]:
+    """A thermostat over a climate that VT gives no percentage for."""
+    return {
+        "thermostat_type": "thermostat_over_climate",
+        "auto_regulation_mode": "auto_regulation_strong",
+        "device_power": power,
+        "power_unit": "W",
+    }
 
 
 # --- forms read back ------------------------------------------------------------------------------
@@ -310,6 +285,23 @@ def select_options(result: Mapping[str, Any], key: str) -> list[tuple[str, str]]
         (o, o) if isinstance(o, str) else (o["value"], o["label"])
         for o in selector_config(result, key)["options"]
     ]
+
+
+def conditions(result: Mapping[str, Any], key: str) -> set[tuple[str, object]]:
+    """The conditions under which a form shows ``key``, as (other field, its value; a tuple where
+    any one of several will do); none when it is always shown."""
+    visible = getattr(fields(result)[key][0], "visible", None)
+    if visible is None:
+        return set()
+    listed = visible if isinstance(visible, list) else [visible]
+    assert all(c.get("operator", "eq") in ("eq", "in") for c in listed), listed
+    return {
+        (c["field"], tuple(c["value"]) if c.get("operator") == "in" else c["value"]) for c in listed
+    }
+
+
+def error_codes(result: Mapping[str, Any]) -> dict[str, str]:
+    return dict(result["errors"] or {})
 
 
 # --- walking a flow -------------------------------------------------------------------------------

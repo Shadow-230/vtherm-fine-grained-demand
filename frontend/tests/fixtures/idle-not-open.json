@@ -1,0 +1,62 @@
+{
+  "answer": "idle",
+  "reason": "not_open",
+  "control": "active",
+  "unit": "°C",
+  "zones": [
+    {
+      "id": "entry-living",
+      "title": "Living room",
+      "state": "asks",
+      "role": "closed",
+      "way": "percent",
+      "blocked": null,
+      "problem": null,
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": 98.0,
+      "shortfall": 1.2,
+      "fill": null,
+      "asked_w": 980,
+      "power_w": 1000,
+      "own_limit": null,
+      "own_limit_w": 150,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": 19.8,
+      "setpoint": 21.0
+    },
+    {
+      "id": "entry-bedroom",
+      "title": "Bedroom",
+      "state": "asks",
+      "role": "closed",
+      "way": "temperature",
+      "blocked": null,
+      "problem": null,
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": 40.0,
+      "shortfall": 0.6,
+      "fill": 0.0,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.1,
+      "own_limit_w": null,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": 20.4,
+      "setpoint": 21.0
+    }
+  ],
+  "others": [],
+  "issues": [],
+  "house": {
+    "shortage_fill": 0.0,
+    "asked_w": 0,
+    "threshold_w": 150,
+    "ran": false
+  }
+}

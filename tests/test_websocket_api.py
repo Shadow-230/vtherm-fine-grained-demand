@@ -1,9 +1,8 @@
 """The command the plugin's widgets in the VTherm Dashboard ask (``.../dashboard``).
 
-Written from plan-0.1 item H (§6.1, §6.2, §8 "The command", §15.2, §15.4), not from the code. The
-shared answers in ``frontend/tests/fixtures/`` are the contract between this side and the widgets:
-each file is one whole answer for one house, the README there says which. The houses are built here
-with the same fakes the runtime's tests use (``tests/vt_fakes.py``, ``Home`` of
+The shared answers in ``frontend/tests/fixtures/`` are the contract between this side and the
+widgets: each file is one whole answer for one house, the README there says which. The houses are
+built here with the same fakes the runtime's tests use (``tests/vt_fakes.py``, ``Home`` of
 ``tests/test_runtime.py``), the plugin's entry is set up through Home Assistant, and the command is
 asked through a real websocket connection; the answer must equal the file, key for key. The
 entities of the same moment say the same thing as the answer.
@@ -46,10 +45,12 @@ from custom_components.vtherm_zone_boiler_demand.core.answer import ANSWER_MAX_A
 from custom_components.vtherm_zone_boiler_demand.runtime import ZbdRuntime
 from tests.test_runtime import Home, set_up_entry
 from tests.vt_fakes import (
+    THRESHOLD_ENTITIES,
     VT_DOMAIN,
     FakeRuntime,
     FakeValve,
     OtherDecider,
+    add_threshold,
     add_vt_entry,
     central_infos,
     reset_vtherm_api_class,
@@ -75,57 +76,58 @@ ANSWER_KEYS = {
     "others",
     "issues",
     "house",
-    "limits",
 }
 ZONE_KEYS = {
     "id",
     "title",
     "state",
     "role",
-    "rule",
+    "way",
     "blocked",
     "problem",
-    "alone",
+    "may_call",
+    "member",
+    "holds",
     "demand",
+    "shortfall",
+    "fill",
+    "asked_w",
+    "power_w",
+    "own_limit",
+    "own_limit_w",
+    "to_end",
+    "to_end_w",
     "temperature",
     "setpoint",
+}
+FIGURE_KEYS = (
+    "demand",
     "shortfall",
-    "waiting_min",
+    "fill",
+    "asked_w",
+    "power_w",
+    "own_limit",
+    "own_limit_w",
+    "to_end",
+    "to_end_w",
+    "temperature",
+    "setpoint",
+)
+VALVE_S = 600
+"""VT's activation delay in the fake houses, the longest there is: a start asked in the last minutes
+has not reached the boiler yet."""
+POWER_W = 1000.0
+"""The emitters' power of every zone: all weigh 1, and no repair asks for a power."""
+THRESHOLD_W = "150"
+"""VT's own power threshold in the houses, watts: a zone of 1000 W by power reaches it by itself
+when it asks for 150 W."""
+BOILER_HOME: dict[str, Any] = {
+    "limit_k": 0.1,
+    "end_k": 0.1,
+    "lasts_s": 0.0,
 }
-LIMIT_KEYS = {
-    "call_on",
-    "call_off",
-    "power_on_w",
-    "power_off_w",
-    "demand_on",
-    "demand_off",
-    "demand_rule",
-    "wait_on",
-    "wait_min",
-    "very_cold_on",
-    "partial_on",
-}
-LIMITS_ZONE: dict[str, Any] = {
-    "wait_on_k": 0.3,
-    "wait_s": 300.0,
-    "request_on": 0.95,
-    "request_off": 0.10,
-    "partial_on_k": 0.25,
-    "reached_k": 0.05,
-}
-"""The zone limits every house sets for itself, so that a shared answer does not move when a
-default does (a simulation may move them): the files say what these are."""
-LIMITS_HOUSE: dict[str, Any] = {"call_on": 1.0, "call_off": 0.0}
-
-
-def with_limits(options: dict[str, Any] | None) -> dict[str, Any]:
-    """The stored options of a house: its own, over the limits set above."""
-    given = options or {}
-    return {
-        **given,
-        "zone": {**LIMITS_ZONE, **given.get("zone", {})},
-        "house": {**LIMITS_HOUSE, **given.get("house", {})},
-    }
+"""The home's settings every house sets for itself, so that a shared answer does not move when a
+default does."""
 
 
 @pytest.fixture(autouse=True)
@@ -140,6 +142,7 @@ async def home(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Any:
     """The runtime tests' house (``Home``), on the same frozen day."""
     freezer.move_to("2026-12-18 12:00:00+00:00")
     house = Home(hass, freezer)
+    house.way = None  # every house here says itself which way each of its zones has
     yield house
     await house.stop()
 
@@ -149,35 +152,75 @@ async def home(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> Any:
 
 @dataclass(frozen=True)
 class Z:
-    """One VT thermostat of a house, as its fake runtime and its entry would be."""
+    """One VT thermostat of a house, as its fake runtime, its entry and the plugin's record of it
+    would be."""
 
     uid: str
     title: str
     lack: float = 0.0
     """How far below its setpoint, in kelvin (negative: above)."""
-    demand: float = 0.0
+    demand: float = 0.1
     """VT's on-percent, 0 to 1."""
     cold_min: int | None = None
     """The lack begins this many whole minutes before the question; None: from the start."""
     valve: str = "open"
     """``"open"``, ``"closed"`` or ``"unknown"``: what VT reports of the emitter."""
-    opens_s: int | None = None
-    """VT reports the emitter active only this many seconds before the question (the valve was
-    closed before): the zone is still opening if that is under the opening delay."""
+    shuts_s: int | None = None
+    """VT reports the emitter inactive from this many seconds before the question (open before)."""
     counted: bool = True
     """Ticked as heating from VT's central boiler."""
     mode: str = "heat"
     """``"heat"``, ``"off"`` or ``"window"`` (off because its window is open)."""
     problem: str | None = None
     """``"stale"``, ``"not_ready"`` or ``"unlinked"``: why VT's data cannot be read."""
-    power_w: float | None = None
-    """The emitters' power as VT's merged settings carry it."""
+    way: str | None = "temperature"
+    """The zone's way of calling in the plugin's options; None: nobody has chosen one."""
+    may_call: bool = True
+    own: float | None = None
+    """Its own limit written in: kelvin, or watts, as ``way`` says."""
+    keep: str | None = None
+    power: float = POWER_W
+    """Its "Device power" in VT, watts (1: VT's own default, so none is given)."""
+    kind: str | None = None
+    """``"relay"`` (a thermostat over switches, cycle 20 min) or ``"climate"`` (a thermostat over a
+    climate without valve regulation: no percentage, VT reports it heating)."""
     later: tuple[tuple[int, float, float], ...] = ()
     """``(minutes before the question, lack, demand)``: the zone changes then, in turn."""
     infos: dict[str, Any] = field(default_factory=dict)
     """Anything else in the thermostat's merged settings."""
     values: dict[str, Any] = field(default_factory=dict)
     """Anything else in its fake runtime (wrong figures, for the negative tests)."""
+
+    def data(self) -> dict[str, Any]:
+        """What the thermostat's config entry says."""
+        data: dict[str, Any] = {"device_power": self.power, "power_unit": "W"}
+        if self.kind == "relay":
+            data |= {"thermostat_type": "thermostat_over_switch", "cycle_min": 20}
+        elif self.kind == "climate":
+            data["thermostat_type"] = "thermostat_over_climate"
+        return data
+
+    def record(self) -> dict[str, Any]:
+        """The plugin's stored record of the zone."""
+        record: dict[str, Any] = {}
+        if self.way is not None:
+            record["way"] = self.way
+        if self.way == "percent":
+            if not self.may_call:
+                record["start_by"] = "helps"
+            elif self.own is None:
+                record["start_by"] = "together"
+            else:
+                record["start_by"] = "alone_from"
+                record["own_w"] = self.own
+        else:
+            if not self.may_call:
+                record["may_call"] = False
+            if self.own is not None:
+                record["own_k"] = self.own
+        if self.keep is not None:
+            record["keep"] = self.keep
+        return record
 
 
 @dataclass(frozen=True)
@@ -186,7 +229,11 @@ class H:
 
     zones: tuple[Z, ...] = ()
     options: dict[str, Any] = field(default_factory=dict)
+    """Over the home's settings above and the zones' records."""
     unit: str = "°C"
+    threshold: str = THRESHOLD_W
+    """The state of VT's own power threshold; ``"0"`` is off."""
+    threshold_unit: str = "W"
     taken: bool = False
     """Another decider has VT's one place."""
     asked: bool = True
@@ -201,6 +248,19 @@ class H:
     others: tuple[str, ...] = ()
     """VT thermostats not ticked for the central boiler, by entry id."""
     horizon_s: int = HORIZON_S
+    runs: bool = False
+    """VT asks early and its activation delay ends, so that the boiler has run."""
+
+
+def options_of(house: H) -> dict[str, Any]:
+    """The stored options of a house: the home's settings, the zones' records, then its own."""
+    records = {zone.uid: zone.record() for zone in house.zones if zone.record()}
+    given = house.options
+    return {
+        **given,
+        "house": {**BOILER_HOME, **given.get("house", {})},
+        "zones": {**records, **given.get("zones", {})},
+    }
 
 
 NO_FIGURES: dict[str, Any] = {"has_prop": False, "target_temperature": None}
@@ -212,78 +272,88 @@ def unreadable_repair(uid: str, key: str, title: str) -> tuple[str, str, dict[st
     return (f"zone_unreadable_{uid}", key, {"zone": title})
 
 
+HEATED = H(
+    zones=(Z("entry-living", "Living room", lack=1.2, demand=0.97),),
+    others=("entry-garage",),
+    repairs=(REPAIR_ZERO,),
+    runs=True,
+)
+"""A house whose boiler runs, for the failures."""
+
 HOUSES: dict[str, H] = {
-    "heat-requests": H(
+    "heat-together": H(
         zones=(
-            Z("entry-living", "Living room", lack=1.2, demand=0.97, cold_min=3),
-            Z("entry-bedroom", "Bedroom", lack=0.6, demand=0.40, cold_min=12),
-            Z("entry-hallway", "Hallway", lack=0.4, demand=0.30, cold_min=4),
-            Z("entry-kitchen", "Kitchen", lack=0.2, demand=1.0, valve="closed"),
-            Z("entry-study", "Study", problem="stale", values=NO_FIGURES),
+            Z("entry-living", "Living room", lack=0.06, demand=0.10, cold_min=3),
+            Z("entry-bedroom", "Bedroom", lack=0.2, demand=0.09, way="percent"),
+            Z("entry-kitchen", "Kitchen", lack=0.2, demand=0.09, way="percent"),
         ),
-        others=("entry-garage",),
-        repairs=(REPAIR_ZERO, unreadable_repair("entry-study", "zone_stale", "Study")),
-    ),
-    "heat-held": H(
-        zones=(
-            Z("entry-hallway", "Hallway", lack=0.4, demand=0.30, cold_min=4),
-            # it asked fully (so the house was calling), then its demand fell under the release
-            # with the room at its setpoint (a request ends only then), then came back to a
-            # middling one: quiet, and the house holds on to Hallway's half
-            Z(
-                "entry-living",
-                "Living room",
-                lack=1.2,
-                demand=0.97,
-                later=((4, 0.0, 0.05), (1, 0.1, 0.20)),
-            ),
-        ),
-    ),
-    "heat-power": H(
-        zones=(
-            Z("entry-floor", "Floor", lack=0.2, demand=0.60, power_w=3000),
-            Z("entry-annex", "Annex", lack=0.2, demand=0.70, valve="closed", power_w=2000),
-            Z("entry-guest", "Guest room", lack=0.5, mode="window"),
-        ),
-        options={"house": {"power_on_w": 1500.0, "power_off_w": 1000.0}},
+        horizon_s=300,
     ),
     "heat-alone": H(
         zones=(
-            Z("entry-attic", "Attic", lack=0.8, demand=0.40, cold_min=14),
-            Z("entry-living", "Living room", lack=0.0, demand=0.10),
+            Z("entry-attic", "Attic", lack=0.8, demand=0.40, cold_min=3),
+            Z("entry-living", "Living room", lack=0.0),
         ),
-        options={"alone": ["entry-attic"]},
     ),
-    "heat-empty-title": H(
-        zones=(Z("entry-loft", "", lack=0.7, demand=0.99, cold_min=3),),
+    "heat-lasting": H(
+        zones=(
+            Z(
+                "entry-living",
+                "Living room",
+                lack=0.8,
+                demand=0.40,
+                later=((4, -0.05, 0.40),),
+            ),
+            Z("entry-bedroom", "Bedroom", lack=0.3, demand=0.10, way="percent"),
+        ),
+        runs=True,
+    ),
+    "heat-roles": H(
+        zones=(
+            Z("entry-attic", "Attic", lack=0.8, demand=0.40, cold_min=3),
+            Z("entry-bedroom", "Bedroom", lack=0.25, demand=0.09, way="percent"),
+            Z("entry-kitchen", "Kitchen", lack=0.2, demand=1.0, way="percent", valve="closed"),
+            Z("entry-nursery", "Nursery", lack=0.15, demand=0.40, way="percent", valve="unknown"),
+            Z("entry-hallway", "Hallway", lack=0.3, demand=0.0),
+            Z("entry-pantry", "Pantry", lack=-0.4, valve="closed"),
+            Z("entry-cellar", "Cellar", lack=1.0, demand=0.0, mode="off", valve="closed"),
+            Z("entry-loft", "Loft", lack=0.5, demand=0.40, way=None),
+            Z(
+                "entry-garden",
+                "Garden room",
+                lack=0.35,
+                way="percent",
+                kind="climate",
+                values={"has_prop": False, "hvac_action": "heating"},
+            ),
+            Z("entry-porch", "Porch", problem="unlinked"),
+            Z("entry-study", "Study", problem="stale", values=NO_FIGURES),
+        ),
+        others=("entry-garage",),
+        repairs=(unreadable_repair("entry-study", "zone_stale", "Study"),),
+        horizon_s=840,  # before the repairs that wait 15 minutes
     ),
     "heat-control-taken": H(
         zones=(Z("entry-living", "Living room", lack=1.2, demand=0.97, cold_min=3),),
         taken=True,
         repairs=(("control_taken", "control_taken", {"decider": "Other plugin"}),),
     ),
+    "heat-empty-title": H(
+        zones=(Z("entry-loft", "", lack=0.7, demand=0.99, way="percent"),),
+        horizon_s=300,  # by power the call is from the start: asked before VT's delay ends
+    ),
     "heat-fahrenheit": H(
         zones=(
             Z("entry-living", "Living room", lack=1.0, demand=0.97, cold_min=3),
-            Z("entry-bedroom", "Bedroom", lack=0.5, demand=0.30, cold_min=4),
+            Z("entry-bedroom", "Bedroom", lack=0.06, demand=0.30, cold_min=3),
         ),
         unit="°F",
     ),
-    "heat-failed": H(
-        zones=(Z("entry-living", "Living room", lack=1.2, demand=0.97, cold_min=3),),
-        others=("entry-garage",),
-        repairs=(REPAIR_ZERO,),
-        fail_for_s=60,
-    ),
-    "defer-failed": H(
-        zones=(Z("entry-living", "Living room", lack=1.2, demand=0.97, cold_min=3),),
-        others=("entry-garage",),
-        repairs=(REPAIR_ZERO,),
-        fail_for_s=180,
-    ),
+    "heat-failed": replace(HEATED, fail_for_s=60),
+    "defer-failed": replace(HEATED, fail_for_s=180),
     "defer-active-full-zone": H(
         # the plugin judged, then failed for 150 s (longer than its answer lives), then judged again
-        # for 60 s: not trusted yet (180 s), so the answer is defer while its zone asks in full
+        # for 60 s: not trusted yet (180 s), so the answer is defer while its zone calls
         zones=(Z("entry-living", "Living room", lack=1.2, demand=0.97, cold_min=4),),
         fail_for_s=210,
         recover_s=60,
@@ -298,102 +368,122 @@ HOUSES: dict[str, H] = {
             unreadable_repair("entry-living", "zone_unlinked", "Living room"),
         ),
     ),
-    "idle-no-requests": H(
+    "idle-nothing": H(
         zones=(
-            Z("entry-bedroom", "Bedroom", lack=0.3, demand=0.15, cold_min=1),
+            Z("entry-bedroom", "Bedroom", lack=0.3, demand=0.05, way="percent"),
+            Z("entry-living", "Living room", lack=0.0),
+            Z("entry-pantry", "Pantry", lack=-0.4, demand=0.0, valve="closed"),
+        ),
+    ),
+    "idle-all-off": H(
+        zones=(
+            Z("entry-cellar", "Cellar", mode="off", values=NO_FIGURES, valve="closed"),
+            Z("entry-guest", "Guest room", lack=0.5, demand=0.0, mode="window", valve="closed"),
+            Z(
+                "entry-office",
+                "Office",
+                lack=-0.5,
+                demand=0.0,
+                way="percent",
+                valve="closed",
+                values={"hvac_action": "cooling"},
+            ),
+        ),
+    ),
+    "idle-below-limit": H(
+        zones=(
+            Z("entry-hallway", "Hallway", lack=0.4, demand=0.09, way="percent"),
             Z("entry-living", "Living room", lack=0.0, demand=0.12),
-            Z("entry-pantry", "Pantry", lack=-0.4, demand=0.0),
-            Z("entry-cellar", "Cellar", mode="off", values=NO_FIGURES),
-            Z("entry-guest", "Guest room", mode="window", values={"target_temperature": None}),
+            Z("entry-bedroom", "Bedroom", lack=-0.3, demand=0.0, way="percent", valve="closed"),
         ),
-        asked=False,
-        horizon_s=840,  # VT has not asked for under 15 minutes: no repair about that yet
     ),
-    "idle-too-little": H(
+    "idle-no-power": H(
         zones=(
-            Z("entry-hallway", "Hallway", lack=0.4, demand=0.30, cold_min=4),
-            Z("entry-living", "Living room", lack=0.0, demand=0.12),
-            Z("entry-bedroom", "Bedroom", lack=-0.3, demand=0.0),
+            Z("entry-bathroom", "Bathroom", lack=0.4, demand=0.20, way="percent", own=300.0),
+            Z("entry-bedroom", "Bedroom", lack=0.3, demand=0.60, way="percent"),
+            Z("entry-hallway", "Hallway", lack=0.06, demand=0.10),
         ),
+        threshold="0",  # VT's power threshold is off: only a zone with watts of its own could start
     ),
-    "idle-no-opening": H(
+    "idle-too-short": H(
+        zones=(Z("entry-living", "Living room", lack=1.2, demand=0.97, cold_min=3),),
+        options={"house": {"lasts_s": 1800.0}},
+    ),
+    "idle-resting": H(
         zones=(
-            Z("entry-living", "Living room", lack=1.2, demand=0.98, cold_min=3, valve="closed"),
-            Z("entry-bedroom", "Bedroom", lack=0.6, demand=0.40, cold_min=12, valve="closed"),
+            Z(
+                "entry-living",
+                "Living room",
+                lack=0.8,
+                demand=0.40,
+                way="percent",
+                kind="relay",
+                shuts_s=300,
+            ),
+            Z(
+                "entry-bedroom",
+                "Bedroom",
+                lack=0.3,
+                demand=0.20,
+                way="percent",
+                may_call=False,
+                keep="never",
+            ),
+        ),
+        runs=True,
+    ),
+    "idle-not-open": H(
+        zones=(
+            Z("entry-living", "Living room", lack=1.2, demand=0.98, way="percent", valve="closed"),
+            Z("entry-bedroom", "Bedroom", lack=0.6, demand=0.40, valve="closed"),
         ),
     ),
-    "idle-opening": H(
+    "idle-opening-unknown": H(
         zones=(
             Z(
                 "entry-living",
                 "Living room",
                 lack=1.2,
                 demand=0.98,
-                cold_min=3,
-                valve="closed",
-                opens_s=90,
+                way="percent",
+                valve="unknown",
             ),
-            Z("entry-bedroom", "Bedroom", lack=0.6, demand=0.40, cold_min=12, valve="closed"),
-            Z("entry-hallway", "Hallway", lack=-0.1, demand=0.05),
+            Z("entry-kitchen", "Kitchen", lack=0.0),
         ),
     ),
-    "idle-too-weak": H(
+    "idle-all-silent": H(
         zones=(
-            Z("entry-living", "Living room", lack=1.2, demand=0.97, cold_min=3),
-            Z("entry-bedroom", "Bedroom", lack=0.6, demand=0.40, cold_min=12),
-            Z("entry-hallway", "Hallway", lack=0.4, demand=0.30, cold_min=4),
+            Z("entry-loft", "Loft", problem="stale", values=NO_FIGURES),
+            Z("entry-study", "Study", problem="stale", values=NO_FIGURES),
         ),
-        options={"level": "advanced", "house": {"call_on": 3.0, "call_off": 1.0}},
+        repairs=(
+            unreadable_repair("entry-loft", "zone_stale", "Loft"),
+            unreadable_repair("entry-study", "zone_stale", "Study"),
+        ),
     ),
-    "idle-opening-unknown": H(
+    "idle-not-alone": H(
         zones=(
-            Z("entry-living", "Living room", lack=1.2, demand=0.98, cold_min=3, valve="unknown"),
-            Z("entry-kitchen", "Kitchen", lack=0.0, demand=0.10),
+            Z("entry-attic", "Attic", lack=0.8, demand=0.40, may_call=False),
+            Z("entry-living", "Living room", lack=0.0),
         ),
     ),
     "idle-no-zone-data": H(
         zones=(
-            Z("entry-loft", "Loft", problem="not_ready", values={"has_prop": False}),
+            Z("entry-loft", "Loft", values=NO_FIGURES),
             Z("entry-study", "Study", problem="stale", values=NO_FIGURES),
         ),
-        repairs=(
-            unreadable_repair("entry-loft", "zone_not_ready", "Loft"),
-            unreadable_repair("entry-study", "zone_stale", "Study"),
-        ),
+        repairs=(unreadable_repair("entry-study", "zone_stale", "Study"),),
     ),
     "idle-no-zones": H(
         others=("entry-cellar", "entry-garage"),
         repairs=(("no_zones", "no_zones", {}),),
     ),
-    "idle-only-joining": H(
-        zones=(
-            Z("entry-study", "Study", lack=1.2, demand=0.97, cold_min=3),
-            Z("entry-attic", "Attic", lack=0.8, demand=0.40, cold_min=14),
-            Z("entry-living", "Living room", lack=0.0, demand=0.10),
-        ),
-        options={"joining": ["entry-attic", "entry-study"]},
-    ),
     "idle-custom-limits": H(
         zones=(
-            Z("entry-living", "Living room", lack=1.2, demand=0.92, cold_min=7, power_w=1000),
-            Z("entry-bedroom", "Bedroom", lack=0.8, demand=0.40, cold_min=16, power_w=1000),
+            Z("entry-living", "Living room", lack=0.2, demand=0.90, own=0.5),
+            Z("entry-bedroom", "Bedroom", lack=0.8, demand=0.30, way="percent", own=600.0),
         ),
-        options={
-            "level": "advanced",
-            "zone": {
-                "wait_on_k": 0.5,
-                "wait_s": 900.0,
-                "request_on": 0.9,
-                "request_off": 0.15,
-                "partial_shortfall": False,
-            },
-            "house": {
-                "call_on": 2.5,
-                "call_off": 1.0,
-                "power_on_w": 2000.0,
-                "power_off_w": 1500.0,
-            },
-        },
+        threshold="1500",
     ),
 }
 """Each shared answer's house, by the file's name (the README in the fixtures' folder)."""
@@ -421,6 +511,7 @@ def add_zone(home: Home, zone: Z, *, lack: float | None, unit: str) -> FakeRunti
         counted=zone.counted,
         title=zone.title or "x",
         climate=None,
+        data=zone.data(),
     )
     entity_id = f"climate.test_{zone.uid.replace('-', '_')}"
     er.async_get(home.hass).async_get_or_create(
@@ -429,18 +520,28 @@ def add_zone(home: Home, zone: Z, *, lack: float | None, unit: str) -> FakeRunti
     values: dict[str, Any] = {
         "unique_id": zone.uid,
         "entity_id": entity_id,
-        "entry_infos": central_infos(delay=0, safety_delay_min=SAFETY_DELAY_MIN),
+        "entry_infos": {
+            **central_infos(delay=VALVE_S, safety_delay_min=SAFETY_DELAY_MIN),
+            **zone.data(),
+        },
         "on_percent": zone.demand,
         "is_device_active": zone.valve == "open",
         "current_temperature": None if lack is None else degrees(SETPOINT - lack, unit),
         "target_temperature": degrees(SETPOINT, unit),
         "last_temperature_measure": dt_util.utcnow(),
+        **({"cycle_min": 20} if zone.kind == "relay" else {}),
         **zone.values,
     }
     fake = FakeRuntime(home.hass, **values)
     home.fakes[zone.uid] = fake
     set_state(home.hass, entity_id, "heat")
     return fake
+
+
+def set_threshold(home: Home, state: str, unit: str = "W") -> None:
+    """VT's own power threshold of its central boiler."""
+    add_threshold(home.hass, "power", None)
+    set_state(home.hass, THRESHOLD_ENTITIES["power"], state, unit_of_measurement=unit)
 
 
 async def build(home: Home, house: H, *, ask: bool = True) -> ZbdRuntime:
@@ -451,6 +552,8 @@ async def build(home: Home, house: H, *, ask: bool = True) -> ZbdRuntime:
     if house.unit == "°F":
         hass.config.units = US_CUSTOMARY_SYSTEM
     api = home.vt()
+    home.boiler.activation_delay_s = float(VALVE_S)
+    set_threshold(home, house.threshold, house.threshold_unit)
     if house.taken:
         api.register_central_boiler_decider(OtherDecider(False))
     if not house.asked:
@@ -458,7 +561,7 @@ async def build(home: Home, house: H, *, ask: bool = True) -> ZbdRuntime:
     for uid in house.others:
         add_vt_entry(hass, uid, counted=False, title=f"Other {uid}")
     changes: dict[int, list[tuple[str, float, float]]] = {}
-    openings: dict[int, list[str]] = {}
+    shuts: dict[int, list[str]] = {}
     for zone in house.zones:
         start_lack = 0.0 if zone.cold_min is not None else zone.lack
         fake = add_zone(
@@ -480,12 +583,8 @@ async def build(home: Home, house: H, *, ask: bool = True) -> ZbdRuntime:
             fake.vtherm_hvac_mode = "off"
             fake.requested_hvac_mode = "heat"
             fake.hvac_off_reason = "hvac_off_window_detection"
-        if zone.power_w is not None:
-            fake.entry_infos = {
-                **fake.entry_infos,
-                "device_power": zone.power_w,
-                "power_unit": "W",
-            }
+        if zone.valve == "closed":
+            fake.is_device_active = False
         if zone.infos:
             fake.entry_infos = {**fake.entry_infos, **zone.infos}
         if zone.problem == "stale":
@@ -496,8 +595,8 @@ async def build(home: Home, house: H, *, ask: bool = True) -> ZbdRuntime:
         if zone.cold_min is not None:
             at = house.horizon_s - zone.cold_min * 60 - TICK_S
             changes.setdefault(at, []).append((zone.uid, zone.lack, zone.demand))
-        if zone.opens_s is not None:
-            openings.setdefault(house.horizon_s - zone.opens_s, []).append(zone.uid)
+        if zone.shuts_s is not None:
+            shuts.setdefault(house.horizon_s - zone.shuts_s, []).append(zone.uid)
         for minutes, lack, demand in zone.later:
             changes.setdefault(house.horizon_s - minutes * 60 - TICK_S, []).append(
                 (zone.uid, lack, demand)
@@ -514,16 +613,22 @@ async def build(home: Home, house: H, *, ask: bool = True) -> ZbdRuntime:
             translation_key=key,
             translation_placeholders=placeholders or None,
         )
-    runtime = await set_up_entry(home, with_limits(house.options))
+    runtime = await set_up_entry(home, options_of(house))
     failing = patch.object(runtime_module, "read_central", side_effect=RuntimeError("boom"))
     elapsed = 0
+    pending_s = 0
     while elapsed < house.horizon_s:
         for uid, lack, demand in changes.get(elapsed, []):
             fake = home.fakes[uid]
             fake.current_temperature = degrees(SETPOINT - lack, house.unit)
             fake.on_percent = demand
-        for uid in openings.get(elapsed, []):
-            home.fakes[uid].is_device_active = True
+        for uid in shuts.get(elapsed, []):
+            home.fakes[uid].is_device_active = False
+        if house.runs and elapsed == 2 * TICK_S:
+            home.boiler.decide()
+        if house.runs and pending_s >= VALVE_S:
+            home.boiler.finish_delay()
+            await hass.async_block_till_done()
         if elapsed == house.horizon_s - house.fail_for_s - 2 * TICK_S and house.asked and ask:
             home.boiler.decide()  # VT asks once, as it does at every change on its side
         if house.fail_for_s and elapsed == house.horizon_s - house.fail_for_s:
@@ -533,6 +638,7 @@ async def build(home: Home, house: H, *, ask: bool = True) -> ZbdRuntime:
             failing.stop()
         await home.advance(TICK_S)
         elapsed += TICK_S
+        pending_s = pending_s + TICK_S if home.boiler.pending_start else 0
     if ask and house.asked and (not house.fail_for_s or house.recover_s):
         home.boiler.decide()
         await hass.async_block_till_done()
@@ -588,23 +694,33 @@ def finite_or_none(value: Any) -> bool:
     )
 
 
+def whole(value: Any) -> bool:
+    """Watts are whole numbers, never below none."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 def assert_whole_answer(answer: dict[str, Any]) -> None:
     """Every key always present, every number finite or null, as the widgets require."""
     assert set(answer) == ANSWER_KEYS
-    assert set(answer["limits"]) == LIMIT_KEYS
-    assert isinstance(answer["limits"]["demand_rule"], bool)
-    assert all(
-        finite_or_none(value) for key, value in answer["limits"].items() if key != "demand_rule"
-    )
     for zone in answer["zones"]:
         assert set(zone) == ZONE_KEYS
-        assert all(
-            finite_or_none(zone[key])
-            for key in ("demand", "temperature", "setpoint", "shortfall", "waiting_min")
-        )
+        assert all(finite_or_none(zone[key]) for key in FIGURE_KEYS)
+        assert zone["asked_w"] is None or whole(zone["asked_w"])
+        if zone["way"] == "percent":
+            assert zone["fill"] is None
+            assert (zone["own_limit"], zone["to_end"]) == (None, None)
+        else:
+            assert (zone["asked_w"], zone["own_limit_w"], zone["to_end_w"]) == (None, None, None)
+        assert zone["way"] in ("temperature", "percent", None)
+        assert zone["member"] in ("caller", "joined", None)
+        assert zone["may_call"] in (True, False)
+        assert zone["holds"] in (True, False)
     if answer["house"] is not None:
-        assert set(answer["house"]) == {"requests", "power_w"}
-        assert all(finite_or_none(value) for value in answer["house"].values())
+        assert set(answer["house"]) == {"shortage_fill", "asked_w", "ran", "threshold_w"}
+        assert finite_or_none(answer["house"]["shortage_fill"])
+        assert answer["house"]["asked_w"] is None or whole(answer["house"]["asked_w"])
+        assert finite_or_none(answer["house"]["threshold_w"])
+        assert answer["house"]["ran"] in (True, False)
     json.dumps(answer, allow_nan=False)  # what goes on the wire is plain JSON
 
 
@@ -678,21 +794,19 @@ async def test_the_answer_is_the_shared_file_and_the_entities_say_the_same(
     assert state.attributes["answer"] == expected["answer"]
     assert state.attributes["reason"] == expected["reason"]
     assert state.attributes["control"] == expected["control"]
-    requests = None if expected["house"] is None else expected["house"]["requests"]
-    assert state.attributes["requests"] == requests
+    asked_w = None if expected["house"] is None else expected["house"]["asked_w"]
+    assert state.attributes["asked_w"] == asked_w
+    assert "points" not in state.attributes
+    if expected["house"] is not None:
+        assert state.attributes["vt_power_threshold"] == expected["house"]["threshold_w"]
     for zone in expected["zones"]:
         sensor = zone_sensor(home.hass, entry.entry_id, zone["id"])
         assert sensor.state == (zone["state"] if zone["state"] is not None else "unknown")
-        for key in ("role", "rule", "blocked", "problem", "alone", "demand"):
+        elsewhere = {"id", "title", "state", "way", "fill", "power_w", "temperature", "setpoint"}
+        for key in sorted(ZONE_KEYS - elsewhere):
             assert sensor.attributes[key] == zone[key], (zone["id"], key)
-        # the entity names its unit and gives the shortfall in it, to one decimal: the answer's two
-        # decimals, rounded again, may differ by a tenth at most
+        assert sensor.attributes["way"] == (zone["way"] or "not_chosen")
         assert sensor.attributes["temperature_unit"] == expected["unit"]
-        if zone["shortfall"] is None:
-            assert sensor.attributes["shortfall"] is None
-        else:
-            assert sensor.attributes["shortfall"] == pytest.approx(zone["shortfall"], abs=0.051)
-            assert sensor.attributes["shortfall"] == round(sensor.attributes["shortfall"], 1)
     strings = list(walk_strings(answer))
     entity_ids = set(home.hass.states.async_entity_ids())
     assert not entity_ids & set(strings), "an entity id is in the answer"
@@ -714,15 +828,16 @@ def walk_strings(value: Any) -> Any:
 # --- the same houses, other ways ----------------------------------------------------------------
 
 ASKING = H(
-    zones=(Z("entry-living", "Living room", lack=1.2, demand=0.97, cold_min=3),),
-    horizon_s=600,
+    zones=(Z("entry-living", "Living room", lack=1.2, demand=0.97),),
+    horizon_s=720,  # past the valves' time
+    runs=True,
 )
-"""One zone that asks, built quickly."""
+"""One zone that asks, its boiler running."""
 QUIET = H(zones=(Z("entry-living", "Living room", lack=0.0, demand=0.10),), horizon_s=600)
 
 
 async def test_the_function_and_the_command_give_the_same_answer(home: Home, ask: Asker) -> None:
-    runtime = await build(home, HOUSES["heat-requests"])
+    runtime = await build(home, HOUSES["heat-together"])
     from_function = websocket_api.dashboard_view(home.hass, runtime)
     assert json.loads(json.dumps(from_function, allow_nan=False)) == await ask()
 
@@ -776,104 +891,334 @@ async def test_a_signed_in_user_who_is_not_an_administrator_may_ask(
     assert [zone["id"] for zone in answer["zones"]] == ["entry-living"]
 
 
-async def test_the_limits_are_the_options_just_saved_without_a_reload(
-    home: Home, ask: Asker
-) -> None:
+async def test_the_settings_just_saved_show_without_a_reload(home: Home, ask: Asker) -> None:
     runtime = await build(home, ASKING)
-    before = (await ask())["limits"]
-    assert before == {
-        "call_on": LIMITS_HOUSE["call_on"],
-        "call_off": LIMITS_HOUSE["call_off"],
-        "power_on_w": None,
-        "power_off_w": None,
-        "demand_on": round(LIMITS_ZONE["request_on"] * 100),
-        "demand_off": round(LIMITS_ZONE["request_off"] * 100),
-        "demand_rule": True,
-        "wait_on": LIMITS_ZONE["wait_on_k"],
-        "wait_min": round(LIMITS_ZONE["wait_s"] / 60),
-        "very_cold_on": 2.0,
-        "partial_on": LIMITS_ZONE["partial_on_k"],
-    }
+    [before] = (await ask())["zones"]
+    assert (before["way"], before["own_limit"], before["may_call"]) == ("temperature", 0.1, True)
+    assert before["own_limit_w"] is None
     home.hass.config_entries.async_update_entry(
         home.entry,
-        options=with_limits(
-            {
-                "level": "advanced",
-                "zone": {"wait_on_k": 0.45, "wait_s": 1200.0, "partial_shortfall": False},
-                "house": {
-                    "call_on": 1.5,
-                    "call_off": 0.5,
-                    "power_on_w": 2000.0,
-                    "power_off_w": 1400.0,
-                },
-            }
-        ),
+        options=options_of(H(zones=(replace(ASKING.zones[0], way="percent", own=100.0),))),
     )
     await home.hass.async_block_till_done()
     assert home.entry.runtime_data is runtime  # not reloaded
-    after = (await ask())["limits"]
-    assert after["call_on"] == 1.5
-    assert after["call_off"] == 0.5
-    assert after["power_on_w"] == 2000
-    assert after["power_off_w"] == 1400
-    assert after["wait_on"] == 0.45
-    assert after["wait_min"] == 20
-    assert after["partial_on"] is None  # partial requests are off
-    assert (after["demand_on"], after["demand_off"]) == (95, 10)  # untouched
-    assert after["demand_rule"] is True
-
-
-async def test_the_demand_rule_switched_off_shows_in_the_limits_and_keeps_the_demand_limits(
-    home: Home, ask: Asker
-) -> None:
-    """The limits say the rule is off; its two thresholds stay what they were (a tile that says
-    "not reacting to the demand" still names them)."""
-    runtime = await build(home, ASKING)
+    [after] = (await ask())["zones"]
+    assert (after["way"], after["own_limit_w"], after["may_call"]) == ("percent", 100, True)
+    assert after["own_limit"] is None
     home.hass.config_entries.async_update_entry(
-        home.entry, options=with_limits({"zone": {"demand_rule": False}})
+        home.entry,
+        options=options_of(H(zones=(replace(ASKING.zones[0], way="percent", may_call=False),))),
     )
     await home.hass.async_block_till_done()
-    assert home.entry.runtime_data is runtime  # not reloaded
-    limits = (await ask())["limits"]
-    assert limits["demand_rule"] is False
-    assert limits["demand_on"] == round(LIMITS_ZONE["request_on"] * 100)
-    assert limits["demand_off"] == round(LIMITS_ZONE["request_off"] * 100)
-    assert set(limits) == LIMIT_KEYS
-
-
-@pytest.mark.parametrize("bad", ["no", 0, None, [False]], ids=repr)
-async def test_a_demand_rule_that_is_no_bool_in_the_options_is_not_taken(
-    home: Home, ask: Asker, bad: Any
-) -> None:
-    """Negative: stored settings with a wrong flag are replaced by the defaults, so the answer
-    still holds a bool, and the rule that is on by default stays on."""
-    runtime = await build(home, ASKING)
-    home.hass.config_entries.async_update_entry(
-        home.entry, options=with_limits({"zone": {"demand_rule": bad}})
-    )
-    await home.hass.async_block_till_done()
-    assert home.entry.runtime_data is runtime
-    limits = (await ask())["limits"]
-    assert limits["demand_rule"] is True
+    [after] = (await ask())["zones"]
+    assert (after["way"], after["may_call"]) == ("percent", False)
 
 
 @pytest.mark.parametrize(
-    ("name", "expected"),
+    ("name", "kelvin", "watts"),
     [
-        ("heat-requests", 2.0),
-        ("idle-custom-limits", 2.0),  # no setting of the forms moves the very cold level
-        ("heat-fahrenheit", 3.6),
+        (
+            "idle-custom-limits",
+            {"entry-living": 0.5, "entry-bedroom": None},
+            {"entry-living": None},
+        ),
+        ("heat-fahrenheit", {"entry-living": 0.18, "entry-bedroom": 0.18}, {}),
     ],
 )
-async def test_the_very_cold_level_is_a_difference_in_the_users_unit(
-    home: Home, ask: Asker, name: str, expected: float
+async def test_the_own_limit_is_in_the_zones_way_and_the_users_unit(
+    home: Home,
+    ask: Asker,
+    name: str,
+    kelvin: dict[str, float | None],
+    watts: dict[str, int | None],
 ) -> None:
-    """Plan I §3 and §5.7: 2.0 K is the fixed level; a difference is only scaled, never offset."""
+    """A difference is only scaled, never offset; watts stay watts in either unit."""
     await build(home, HOUSES[name])
-    limits = (await ask())["limits"]
-    assert limits["very_cold_on"] == expected
-    assert isinstance(limits["very_cold_on"], float)
-    assert limits["very_cold_on"] > limits["wait_on"]
+    rows = {row["id"]: row for row in (await ask())["zones"]}
+    assert {uid: row["own_limit"] for uid, row in rows.items()} == kelvin
+    for uid, figure in watts.items():
+        assert rows[uid]["own_limit_w"] == figure
+    if name == "idle-custom-limits":
+        assert rows["entry-bedroom"]["own_limit_w"] is not None
+
+
+# --- watts, and VT's own power threshold --------------------------------------------------------
+
+
+def by_power(demand: float, **changes: Any) -> Z:
+    """One zone of 1000 W by power, its valve open."""
+    return replace(
+        Z("entry-living", "Living room", lack=0.5, demand=demand, way="percent"), **changes
+    )
+
+
+@pytest.mark.parametrize(
+    ("demand", "power", "threshold", "unit", "asked_w", "answer"),
+    [
+        (0.75, 1000.0, "1000", "W", 750, "idle"),
+        (0.999, 1000.0, "1000", "W", 999, "idle"),  # one watt under
+        (1.0, 1000.0, "1000", "W", 1000, "heat"),  # exactly
+        (1.0, 1000.0, "1", "kW", 1000, "heat"),
+        (0.3, 1000.0, "300", "W", 300, "heat"),
+        (0.3, 1000.0, "0.3", "kW", 300, "heat"),
+        (1.0, 1000.0, "300", "W", 1000, "heat"),  # nothing cut at the threshold
+        (0.5, 3000.0, "500", "W", 1500, "heat"),  # its own watts, no weight held to twice
+        (1.0, 500.0, "1000", "W", 500, "idle"),
+    ],
+)
+async def test_a_zone_by_power_asks_for_its_watts_against_vts_threshold(
+    home: Home,
+    ask: Asker,
+    demand: float,
+    power: float,
+    threshold: str,
+    unit: str,
+    asked_w: int,
+    answer: str,
+) -> None:
+    house = H(
+        zones=(by_power(demand, power=power),),
+        threshold=threshold,
+        threshold_unit=unit,
+        horizon_s=600,
+    )
+    await build(home, house)
+    got = await ask()
+    assert_whole_answer(got)
+    [row] = got["zones"]
+    assert (row["asked_w"], got["house"]["asked_w"], got["answer"]) == (asked_w, asked_w, answer)
+    assert row["power_w"] == power
+    assert got["house"]["shortage_fill"] is None  # no zone by temperature
+    watts = float(threshold) * (1000.0 if unit == "kW" else 1.0)
+    assert got["house"]["threshold_w"] == watts
+    assert row["own_limit_w"] == (watts if watts <= power else None)
+    assert row["own_limit"] is None
+
+
+async def test_two_zones_by_power_reach_vts_threshold_together(home: Home, ask: Asker) -> None:
+    zones = (
+        by_power(0.6),
+        by_power(0.4, uid="entry-bedroom", title="Bedroom"),
+    )
+    await build(home, H(zones=zones, threshold="1000", horizon_s=300))
+    answer = await ask()
+    assert {row["id"]: row["asked_w"] for row in answer["zones"]} == {
+        "entry-living": 600,
+        "entry-bedroom": 400,
+    }
+    assert (answer["house"]["asked_w"], answer["answer"]) == (1000, "heat")
+    assert answer["reason"] == "together"
+
+
+@pytest.mark.parametrize("valve", ["closed", "unknown"])
+async def test_a_zone_whose_valve_is_not_known_to_be_open_adds_no_watts(
+    home: Home, ask: Asker, valve: str
+) -> None:
+    """Negative: VT's own threshold is passed many times over by its watts, yet its valve is shut
+    or tells nothing: nothing in the sum, no call."""
+    await build(home, H(zones=(by_power(1.0, valve=valve),), horizon_s=600))
+    answer = await ask()
+    [row] = answer["zones"]
+    assert answer["house"]["asked_w"] == 0
+    assert row["role"] == ("closed" if valve == "closed" else "opening_unknown")
+    assert answer["answer"] == "idle"
+
+
+@pytest.mark.parametrize(
+    ("threshold", "power"),
+    [
+        ("0", POWER_W),
+        ("unavailable", POWER_W),
+        ("nan", POWER_W),
+        (THRESHOLD_W, 1.0),
+        (THRESHOLD_W, 15.0),
+        (THRESHOLD_W, 2e7),
+        (THRESHOLD_W, -500.0),
+    ],
+    ids=["off", "unavailable", "nan", "no-power", "too-small", "too-large", "below-0"],
+)
+async def test_without_a_threshold_or_a_power_a_zone_by_power_starts_nothing(
+    home: Home, ask: Asker, threshold: str, power: float
+) -> None:
+    house = H(zones=(by_power(1.0, power=power),), threshold=threshold, horizon_s=600)
+    await build(home, house)
+    answer = await ask()
+    assert_whole_answer(answer)
+    [row] = answer["zones"]
+    used = power == POWER_W
+    assert row["own_limit_w"] is None
+    assert row["power_w"] == (power if used else None)  # a figure not used: none
+    assert answer["answer"] == "idle"
+    # nothing is known of what a zone without a usable power asks for: no sum, not nought
+    assert answer["house"]["asked_w"] == (POWER_W if used else None)
+    known = answer["house"]["threshold_w"]
+    assert known == (float(threshold) if threshold == THRESHOLD_W else None)
+    if not used:
+        assert row["role"] == "no_power"
+
+
+@pytest.mark.parametrize("threshold", ["0", "unavailable"])
+@pytest.mark.parametrize(
+    ("demand", "calls"), [(0.3, True), (0.299, False)], ids=["at-its-watts", "one-watt-under"]
+)
+async def test_from_its_own_watts_a_zone_calls_without_vts_threshold(
+    home: Home, ask: Asker, threshold: str, demand: float, calls: bool
+) -> None:
+    house = H(zones=(by_power(demand, own=300.0),), threshold=threshold, horizon_s=600)
+    await build(home, house)
+    answer = await ask()
+    [row] = answer["zones"]
+    assert row["own_limit_w"] == 300
+    assert answer["answer"] == ("heat" if calls else "idle")
+
+
+@pytest.mark.parametrize("power", [1.0, 15.0, 2e7])
+async def test_own_watts_do_not_help_a_zone_without_a_power(
+    home: Home, ask: Asker, power: float
+) -> None:
+    """Negative: it asks for no watts, so no figure of its own is ever reached."""
+    house = H(zones=(by_power(1.0, power=power, own=300.0),), threshold="0", horizon_s=600)
+    await build(home, house)
+    answer = await ask()
+    [row] = answer["zones"]
+    assert (answer["answer"], row["own_limit_w"], row["role"]) == ("idle", None, "no_power")
+
+
+@pytest.mark.parametrize(("demand", "answer"), [(1.0, "heat"), (0.999, "idle")])
+async def test_own_watts_over_a_power_lowered_in_vt_act_from_the_power(
+    home: Home, ask: Asker, demand: float, answer: str
+) -> None:
+    house = H(zones=(by_power(demand, own=1500.0),), threshold="0", horizon_s=600)
+    await build(home, house)
+    got = await ask()
+    assert (got["answer"], got["zones"][0]["own_limit_w"]) == (answer, 1000)
+
+
+@pytest.mark.parametrize(("demand", "answer"), [(0.07, "heat"), (0.069, "idle")])
+async def test_own_watts_under_the_least_request_that_counts_act_from_it(
+    home: Home, ask: Asker, demand: float, answer: str
+) -> None:
+    house = H(zones=(by_power(demand, own=20.0),), threshold="0", horizon_s=600)
+    await build(home, house)
+    got = await ask()
+    assert (got["answer"], got["zones"][0]["own_limit_w"]) == (answer, 70)
+
+
+async def test_under_its_own_watts_nothing_of_a_zone_is_held_back(home: Home, ask: Asker) -> None:
+    """200 W of a zone "also alone from 250 W" and 160 W of another reach a threshold of 350 W."""
+    zones = (
+        by_power(0.2, own=250.0),
+        by_power(0.16, uid="entry-bedroom", title="Bedroom"),
+    )
+    await build(home, H(zones=zones, threshold="350", horizon_s=300))
+    answer = await ask()
+    assert (answer["house"]["asked_w"], answer["answer"]) == (360, "heat")
+
+
+@pytest.mark.parametrize(
+    ("threshold", "own_limit_w"), [("400", 400), ("1000", 1000), ("1001", None), ("50", 70)]
+)
+async def test_from_which_watts_a_zone_calls_is_vts_threshold(
+    home: Home, ask: Asker, threshold: str, own_limit_w: int | None
+) -> None:
+    """None where the zone never reaches the threshold by itself, 7 % of its power the least."""
+    await build(home, H(zones=(by_power(0.0),), threshold=threshold, horizon_s=300))
+    [row] = (await ask())["zones"]
+    assert row["own_limit_w"] == own_limit_w
+
+
+async def test_what_is_left_to_the_end_of_a_call_is_in_watts(home: Home, ask: Asker) -> None:
+    await build(home, H(zones=(by_power(0.6),), threshold="500", horizon_s=300))
+    [row] = (await ask())["zones"]
+    assert (row["member"], row["to_end_w"], row["to_end"]) == ("caller", 550, None)
+
+
+async def test_vts_threshold_changed_shows_without_a_reload_and_stands_while_unreadable(
+    home: Home, ask: Asker
+) -> None:
+    runtime = await build(home, H(zones=(by_power(0.5),), threshold="1000", horizon_s=300))
+    before = await ask()
+    assert (before["house"]["asked_w"], before["answer"]) == (500, "idle")
+    set_threshold(home, "500")
+    await home.advance(2 * TICK_S)
+    after = await ask()
+    assert (after["answer"], after["house"]["threshold_w"]) == ("heat", 500)
+    set_threshold(home, "unavailable")
+    await home.advance(2 * TICK_S)
+    held = await ask()
+    assert (held["answer"], held["house"]["threshold_w"]) == ("heat", 500)
+    assert held["zones"][0]["role"] == "calls"
+    assert home.entry.runtime_data is runtime
+
+
+# --- two sums, never added ----------------------------------------------------------------------
+
+
+def by_shortage(lack: float, **changes: Any) -> Z:
+    """One zone of 1000 W by temperature; the home's limit is 0.1 K."""
+    return replace(Z("entry-attic", "Attic", lack=lack, demand=0.3), **changes)
+
+
+@pytest.mark.parametrize(
+    ("lack", "demand", "answer"),
+    [
+        (0.06, 0.6, "idle"),  # 0.6 of each start: never added up
+        (0.1, 0.0, "heat"),  # by temperature alone
+        (0.0, 1.0, "heat"),  # by power alone
+        (0.09, 0.999, "idle"),
+    ],
+)
+async def test_the_two_ways_are_summed_apart(
+    home: Home, ask: Asker, lack: float, demand: float, answer: str
+) -> None:
+    zones = (by_shortage(lack), by_power(demand))
+    await build(home, H(zones=zones, threshold="1000", horizon_s=600))
+    got = await ask()
+    assert_whole_answer(got)
+    assert got["answer"] == answer
+    assert got["house"]["asked_w"] == round(demand * 1000)
+    assert got["house"]["shortage_fill"] == pytest.approx(lack / 0.1, abs=1e-3)
+    rows = {row["id"]: row for row in got["zones"]}
+    assert rows["entry-attic"]["fill"] == pytest.approx(lack / 0.1, abs=1e-3)
+
+
+async def test_a_zone_that_only_helps_beside_zones_by_temperature_never_starts(
+    home: Home, ask: Asker
+) -> None:
+    zones = (by_shortage(0.06), by_power(1.0, may_call=False))
+    await build(home, H(zones=zones, threshold="500", horizon_s=600))
+    got = await ask()
+    assert (got["answer"], got["reason"]) == ("idle", "not_alone")
+
+
+async def test_a_call_by_one_way_is_joined_by_a_zone_of_the_other(home: Home, ask: Asker) -> None:
+    zones = (by_shortage(0.5), by_power(0.2))
+    await build(home, H(zones=zones, threshold="1000", horizon_s=600))
+    got = await ask()
+    rows = {row["id"]: row for row in got["zones"]}
+    assert got["answer"] == "heat"
+    assert rows["entry-attic"]["member"] == "caller"
+    assert rows["entry-living"]["member"] == "joined"
+
+
+@pytest.mark.parametrize(
+    ("zones", "answer"),
+    [
+        ((by_shortage(0.5),), "idle"),  # by temperature the shortage has to last
+        ((by_power(1.0),), "heat"),  # by power it starts at once
+        ((by_shortage(0.5), by_power(1.0)), "heat"),
+    ],
+    ids=["temperature", "power", "both"],
+)
+async def test_only_a_start_by_temperature_waits_for_the_shortage_to_last(
+    home: Home, ask: Asker, zones: tuple[Z, ...], answer: str
+) -> None:
+    house = H(zones=zones, threshold="1000", options={"house": {"lasts_s": 1800.0}}, horizon_s=600)
+    await build(home, house)
+    got = await ask()
+    assert got["answer"] == answer
+    if answer == "idle":
+        assert got["reason"] == "too_short"
 
 
 @pytest.mark.parametrize(
@@ -891,9 +1236,8 @@ async def test_the_very_cold_level_is_a_difference_in_the_users_unit(
 async def test_the_shortfall_is_converted_from_the_unrounded_value_with_two_decimals(
     home: Home, ask: Asker, lack: float, unit: str, expected: float
 ) -> None:
-    """Plan H §15.8 item 6: the shortfall is converted by Home Assistant's delta converter from the
-    value as it is, and rounded once, to two decimals, as the limits are — so a shortfall at its
-    limit reads the same as the limit, and a small one is not a rounded zero."""
+    """The shortfall is converted by Home Assistant's delta converter from the value as it is, and
+    rounded once, to two decimals, so a small one is not a rounded zero."""
     house = H(
         zones=(Z("entry-living", "Living room", lack=lack, demand=0.30),), unit=unit, horizon_s=600
     )
@@ -903,19 +1247,6 @@ async def test_the_shortfall_is_converted_from_the_unrounded_value_with_two_deci
     assert answer["unit"] == unit
     assert [zone["shortfall"] for zone in answer["zones"]] == [expected]
     assert isinstance(answer["zones"][0]["shortfall"], float)
-
-
-@pytest.mark.parametrize("unit", ["°C", "°F"])
-@pytest.mark.parametrize(("lack", "limit"), [(0.3, "wait_on"), (0.25, "partial_on")])
-async def test_a_shortfall_at_a_limit_reads_the_same_as_the_limit(
-    home: Home, ask: Asker, unit: str, lack: float, limit: str
-) -> None:
-    house = H(
-        zones=(Z("entry-living", "Living room", lack=lack, demand=0.30),), unit=unit, horizon_s=600
-    )
-    await build(home, house)
-    answer = await ask()
-    assert answer["zones"][0]["shortfall"] == pytest.approx(answer["limits"][limit], abs=1e-9)
 
 
 @pytest.mark.parametrize(
@@ -954,16 +1285,20 @@ async def test_an_old_temperature_of_a_zone_that_does_not_heat_is_not_shown_as_n
 async def test_a_shortfall_above_the_setpoint_is_negative_with_its_decimals(
     home: Home, ask: Asker, lack: float
 ) -> None:
-    house = H(zones=(Z("entry-living", "Living room", lack=lack, demand=0.0),), horizon_s=600)
+    house = H(
+        zones=(Z("entry-living", "Living room", lack=lack, demand=0.0, valve="closed"),),
+        horizon_s=600,
+    )
     await build(home, house)
-    assert (await ask())["zones"][0]["shortfall"] == lack
+    [row] = (await ask())["zones"]
+    assert (row["shortfall"], row["role"], row["fill"]) == (lack, "warm", 0.0)
 
 
-async def test_defer_with_control_active_and_a_full_zone_is_what_the_plugin_really_sends(
+async def test_defer_with_control_active_and_a_calling_zone_is_what_the_plugin_really_sends(
     home: Home, ask: Asker
 ) -> None:
     """The shared answer ``defer-active-full-zone``: the plugin judged the zones again after a gap
-    but is not trusted yet; VT is asking it (``active``), the zone asks in full. The widgets say
+    but is not trusted yet; VT is asking it (``active``), the zone calls. The widgets say
     "Versatile Thermostat decides" for the house and the thermostat alike."""
     await build(home, HOUSES["defer-active-full-zone"])
     answer = await ask()
@@ -971,27 +1306,61 @@ async def test_defer_with_control_active_and_a_full_zone_is_what_the_plugin_real
     assert answer["control"] == "active"
     assert answer["reason"] != "evaluation_failed"
     assert [(zone["id"], zone["state"], zone["role"]) for zone in answer["zones"]] == [
-        ("entry-living", "full", "counted")
+        ("entry-living", "asks", "calls")
     ]
     assert answer["house"] is not None
     assert answer == shared("defer-active-full-zone")
 
 
-async def test_a_zone_held_back_with_no_title_is_still_named_by_its_id(
+async def test_a_zone_that_may_not_call_alone_with_no_title_is_still_named_by_its_id(
     home: Home, ask: Asker
 ) -> None:
-    """Its switch is off and it asks: role ``joins``, the house idle ``only_joining``, one name."""
-    house = replace(
-        ASKING,
-        zones=(replace(ASKING.zones[0], title=""),),
-        options={"joining": ["entry-living"]},
-    )
+    house = replace(ASKING, zones=(replace(ASKING.zones[0], title="", may_call=False),))
     await build(home, house)
     answer = await ask()
-    assert (answer["answer"], answer["reason"]) == ("idle", "only_joining")
+    assert (answer["answer"], answer["reason"]) == ("idle", "not_alone")
     assert [(zone["id"], zone["title"], zone["role"]) for zone in answer["zones"]] == [
-        ("entry-living", "entry-living", "joins")
+        ("entry-living", "entry-living", "adds")
     ]
+
+
+async def test_a_zone_nobody_has_chosen_a_way_for_has_no_figure_of_the_measure(
+    home: Home, ask: Asker
+) -> None:
+    await build(home, replace(ASKING, zones=(replace(ASKING.zones[0], way=None),)))
+    answer = await ask()
+    assert_whole_answer(answer)
+    [row] = answer["zones"]
+    assert (row["way"], row["role"], row["state"]) == (None, "no_way", None)
+    for key in ("own_limit", "own_limit_w", "to_end", "to_end_w", "fill", "asked_w"):
+        assert row[key] is None, key
+    assert (row["member"], row["holds"]) == (None, False)
+    assert row["shortfall"] == 1.2  # what is read is shown all the same
+    assert answer["answer"] == "idle"
+    assert zone_sensor(home.hass, home.entry.entry_id, "entry-living").attributes["way"] == (
+        "not_chosen"
+    )
+
+
+async def test_ran_is_true_only_in_a_call_that_has_run(home: Home, ask: Asker) -> None:
+    await build(home, HEATED)
+    assert (await ask())["house"]["ran"] is True
+    fake = home.fakes["entry-living"]
+    fake.current_temperature = SETPOINT + 0.5
+    fake.on_percent = 0.0
+    await home.advance(2 * TICK_S)
+    answer = await ask()
+    assert (answer["house"]["shortage_fill"], answer["house"]["ran"]) == (0.0, False)
+    assert [(z["member"], z["holds"], z["to_end"]) for z in answer["zones"]] == [
+        (None, False, None)
+    ]
+
+
+async def test_a_start_the_boiler_has_not_followed_has_not_run(home: Home, ask: Asker) -> None:
+    await build(home, replace(ASKING, horizon_s=300, runs=False))  # VT's delay still runs
+    answer = await ask()
+    assert answer["answer"] == "heat"
+    assert answer["house"]["ran"] is False
 
 
 async def test_a_reload_of_the_entry_gives_the_same_command_again(home: Home, ask: Asker) -> None:
@@ -1002,7 +1371,7 @@ async def test_a_reload_of_the_entry_gives_the_same_command_again(home: Home, as
     await ask.reconnect()
     answer = await ask()
     assert_whole_answer(answer)
-    assert answer["limits"]["call_on"] == 1.0
+    assert [zone["way"] for zone in answer["zones"]] == ["temperature"]
 
 
 # --- titles, order, the repairs ----------------------------------------------------------------
@@ -1099,6 +1468,8 @@ async def test_the_repairs_are_this_domains_active_and_not_ignored_in_the_plugin
         "zone_rogue_entry-a",
         "control_taken",
         "zone_unreadable_entry-a",
+        "zone_no_percent_entry-a",
+        "zone_cold_entry-a",
         "vt_missing",
     ):
         key = {
@@ -1106,6 +1477,8 @@ async def test_the_repairs_are_this_domains_active_and_not_ignored_in_the_plugin
             "zone_unreadable_entry-b": "zone_not_ready",
             "zone_never_entry-a": "zone_never_open",
             "zone_rogue_entry-a": "zone_rogue",
+            "zone_no_percent_entry-a": "zone_no_percent",
+            "zone_cold_entry-a": "zone_cold",
         }.get(issue_id)
         raise_issue(home, issue_id, key, {"zone": "A zone"} if key else None)
     # the same id of a foreign integration
@@ -1124,7 +1497,9 @@ async def test_the_repairs_are_this_domains_active_and_not_ignored_in_the_plugin
         "control_taken",
         "thresholds_zero",
         "no_zones",
+        "zone_cold_entry-a",
         "zone_never_entry-a",
+        "zone_no_percent_entry-a",
         "zone_rogue_entry-a",
         "zone_unreadable_entry-a",
         "zone_unreadable_entry-b",
@@ -1260,7 +1635,6 @@ async def test_with_no_snapshot_at_all_nothing_is_shown_as_current(home: Home, a
     assert answer["house"] is None
     assert answer["others"] == []  # nothing is known of them either
     assert answer["answer"] in ("idle", "defer")  # never "heat" without a judged evaluation
-    assert set(answer["limits"]) == LIMIT_KEYS  # the settings are known whatever happened
 
 
 async def test_a_failure_then_a_recovery_shows_the_zones_again(home: Home, ask: Asker) -> None:
@@ -1313,14 +1687,13 @@ async def test_a_snapshot_is_current_only_within_zero_and_the_answers_limit(
         assert answer["zones"] == []
         assert answer["house"] is None
         assert answer["others"] == []  # known on its own, here none
-        assert set(answer["limits"]) == LIMIT_KEYS
     assert answer["answer"] == runtime.answer.value  # the answer is the runtime's, whatever its age
 
 
 async def test_an_old_snapshot_keeps_only_what_is_known_on_its_own(
     home: Home, freezer: FrozenDateTimeFactory
 ) -> None:
-    house = replace(HOUSES["heat-requests"], horizon_s=900)
+    house = replace(HEATED, horizon_s=900)
     runtime = await build(home, house)
     assert runtime.snapshot is not None
     freezer.move_to(dt_util.utc_from_timestamp(runtime.snapshot.at) + timedelta(seconds=121))
@@ -1330,7 +1703,6 @@ async def test_an_old_snapshot_keeps_only_what_is_known_on_its_own(
     assert answer["house"] is None
     assert answer["others"] == ["entry-garage"]  # the thermostats not counted, as last known
     assert {issue["id"] for issue in answer["issues"]} >= {"thresholds_zero"}
-    assert answer["limits"]["call_on"] == 1.0
 
 
 # --- wrong data: nothing wrong decided, nothing crashes ------------------------------------------
@@ -1372,21 +1744,21 @@ async def asked_with(home: Home, ask: Asker, zone: Z) -> dict[str, Any]:
 async def test_the_zone_of_the_wrong_figures_asks_when_its_data_are_right(
     home: Home, ask: Asker
 ) -> None:
-    """The control of the two tests below: with right data this very zone asks, so that no wrong
+    """The control of the two tests below: with right data this very zone calls, so that no wrong
     figure leaves it quiet by being quiet anyway."""
-    by_wait = await asked_with(home, ask, Z("entry-living", "Living room", lack=1.2, demand=0.0))
-    assert by_wait["answer"] == "heat"
-    assert by_wait["zones"][0]["state"] == "full"
+    answer = await asked_with(home, ask, Z("entry-living", "Living room", lack=1.2, demand=0.97))
+    assert answer["answer"] == "heat"
+    assert answer["zones"][0]["state"] == "asks"
 
 
 @pytest.mark.parametrize("values", WRONG_TEMPERATURES, ids=repr)
-async def test_a_wrong_temperature_is_no_shortfall_and_so_no_request(
+async def test_a_wrong_temperature_is_no_shortfall_and_so_no_call(
     home: Home, ask: Asker, values: dict[str, Any]
 ) -> None:
     """Whatever VT's temperatures hold, the answer is whole JSON, every figure finite or null; a
-    value that is not a temperature is no shortfall, and what only a shortfall would have asked
-    for (here the long wait of a cold zone) is not asked."""
-    zone = Z("entry-living", "Living room", lack=1.2, demand=0.0, values=values)
+    value that is not a temperature is no shortfall, and a zone that calls by temperature does not
+    call without one."""
+    zone = Z("entry-living", "Living room", lack=1.2, demand=0.97, values=values)
     answer = await asked_with(home, ask, zone)
     [row] = answer["zones"]
     assert row["shortfall"] is None
@@ -1395,52 +1767,24 @@ async def test_a_wrong_temperature_is_no_shortfall_and_so_no_request(
         wrong, right = right, wrong
     assert row[wrong] is None
     assert row[right] is not None
-    assert row["waiting_min"] is None
+    assert not row["fill"]
+    assert row["to_end"] is None
     assert answer["answer"] != "heat"
-    assert row["state"] != "full"
+    assert row["state"] is None
 
 
 @pytest.mark.parametrize("values", WRONG_DEMANDS, ids=repr)
-async def test_a_wrong_demand_is_no_demand_and_so_no_request(
+async def test_a_wrong_demand_is_no_demand_and_so_no_call(
     home: Home, ask: Asker, values: dict[str, Any]
 ) -> None:
     """A demand that is not a fraction between 0 and 1 (a percentage, a negative, text, NaN) is
-    none: a zone that would ask on its demand does not."""
-    zone = Z("entry-living", "Living room", lack=0.1, demand=0.97, values=values)
+    none: a zone that would call on its demand does not."""
+    zone = Z("entry-living", "Living room", lack=0.1, demand=0.97, way="percent", values=values)
     answer = await asked_with(home, ask, zone)
     [row] = answer["zones"]
-    assert row["demand"] is None
+    assert (row["demand"], row["asked_w"], row["to_end_w"]) == (None, None, None)
     assert answer["answer"] != "heat"
-    assert row["state"] != "full"
-
-
-@pytest.mark.parametrize(
-    "info",
-    [
-        {"device_power": NAN, "power_unit": "W"},
-        {"device_power": -500, "power_unit": "W"},
-        {"device_power": "lots", "power_unit": "W"},
-        {"device_power": 1500, "power_unit": "furlongs"},
-        {"device_power": 1.5, "power_unit": None},
-    ],
-    ids=repr,
-)
-async def test_wrong_power_data_with_the_power_criterion_on_never_gives_a_wrong_figure(
-    home: Home, ask: Asker, info: dict[str, Any]
-) -> None:
-    zone = Z("entry-living", "Living room", lack=0.5, demand=0.6, infos=info, cold_min=2)
-    house = H(
-        zones=(zone,),
-        options={"house": {"power_on_w": 1500.0, "power_off_w": 1000.0}},
-        horizon_s=600,
-    )
-    await build(home, house)
-    answer = await ask()
-    assert_whole_answer(answer)
-    house_part = answer["house"]
-    assert house_part is not None
-    assert house_part["power_w"] is not None  # the criterion is on: a number, never null here
-    assert 0 <= house_part["power_w"] <= 2_000_000
+    assert row["state"] is None
 
 
 async def test_a_thermostat_unticked_in_vt_moves_to_the_other_thermostats(
@@ -1483,11 +1827,12 @@ async def test_a_zone_that_cannot_be_read_does_not_hide_the_ones_that_can(
     answer = await ask()
     assert_whole_answer(answer)
     rows = {zone["id"]: zone for zone in answer["zones"]}
-    assert rows["entry-living"]["state"] == "full"
+    assert rows["entry-living"]["state"] == "asks"
+    assert rows["entry-study"]["role"] == "unsure"
+    assert rows["entry-loft"]["role"] == "unreadable"
     for uid in ("entry-study", "entry-loft"):
         assert rows[uid]["state"] is None
-        assert rows[uid]["role"] == "unreadable"
         assert rows[uid]["shortfall"] is None
         assert rows[uid]["temperature"] is None
         assert rows[uid]["setpoint"] is None
-    assert answer["answer"] == "heat"  # the readable zone decides; an unreadable one asks nothing
+    assert answer["answer"] == "heat"  # the readable zone decides; an unreadable one calls nothing

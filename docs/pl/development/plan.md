@@ -12,9 +12,8 @@ Status: aktualny.
 
 | Kod | Co | Stan | Czeka na | Plan |
 |---|---|---|---|---|
-| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Wszystkie wykonane sprawdzenia przeszły, z Versatile Thermostat 13.0.2 i 13.1.0. Niesprawdzone i nieplanowane dla pierwszej bety: długa praca, sterowanie ze SmartPI, koniec prośby dokładnie przy 30 %, odmowa wtyczce przez Versatile Thermostat | pomiar prośby regulatora od 95 %, do 2026-12-30 | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
-| NAME | Nowa nazwa, Zone Boiler Demand for Versatile Thermostat: wtyczka, jej identyfikatory, dokumenty | Kod i dokumenty mają nową nazwę. Repozytorium też już ją ma (2026-12-27). Jeszcze przed nami: następna beta | następna beta | — |
-| DOC | Dokumentacja wersji 0.1: README, przewodnik, dokumentacja techniczna, mapa dokumentacji, ta tablica | Wszystkie opisują wersję 0.1 taką, jaka zostanie wydana, z wartościami domyślnymi, które potwierdziła symulacja | P6 | — |
+| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Wszystkie wykonane sprawdzenia przeszły, z Versatile Thermostat 13.0.2 i 13.1.0. Reguła w obecnej postaci przeszła tam 29.12.2026: wołanie według mocy, oba mechanizmy w jednym domu, próg mocy wyłączony, poza zasięgiem i zmieniony, granice ustawień, panel i karty. Jej wcześniejsza postać przeszła ze strefami o różnej mocy, zaworami, które otwierają się częściowo, aktualizacją z drugiej bety i narzędziami dla asystentów AI; ze SmartPI około dwóch godzin, bez błędu. Jeszcze niesprawdzone: długa praca według mocy ze SmartPI albo Auto TPI, strefy według mocy bez podanej mocy, czujnik mocy w kW, temperatury w °F, klikanie w ustawieniach w przeglądarce, termostat, który nie podaje, o ile prosi, odmowa wtyczce przez Versatile Thermostat, narzędzia AI z watami, z prawdziwym modelem językowym i głosem | długa praca na testowym Home Assistant | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
+| DOC | Dokumentacja wersji 0.1: README, przewodnik, dokumentacja techniczna, mapa dokumentacji, ta tablica | Wszystkie opisują wersję 0.1 taką, jaka zostanie wydana | P6 | — |
 
 ## Do zrobienia
 
@@ -23,13 +22,17 @@ Status: aktualny.
 | 0.1 | DOC-2 | Specyfikacja: zakres, literatura, kody odnośników używane w kodzie | — |
 | Po pierwszej becie | — | Strefa na przekaźniku z cyklem około 10 minut: w symulatorze kocioł rusza zbyt często | — |
 | Później | — | Progi, które same się dostrajają, domyślnie wyłączone; zgłoszenie, gdy wezwanie kotła zmienia się zbyt często | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), Later |
+| Później | — | Pomysł: gdy decyduje wtyczka, Versatile Thermostat pomija własne opóźnienie załączenia kotła, tak jak już pomija progi; gdy wtyczka nie decyduje, opóźnienie działa jak dotąd. Wymaga to zmiany w Versatile Thermostat, a wtyczka musiałaby wtedy sama czekać na zawory: teraz polega na tym opóźnieniu | — |
 
 ## Zrobione
 
-Od najnowszych. Wszystko to jest w pierwszej becie.
+Od najnowszych. Wszystko poza nową regułą (N) i danymi dla asystentów AI (M) jest w najnowszej becie.
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
+| 0.1 | M | Dane wtyczki dla asystentów AI: cztery narzędzia, które tylko czytają jej odpowiedź, strefy, historię i ustawienia, wyłączone, dopóki żadna jej encja nie jest udostępniona | — |
+| 0.1 | N | Nowa reguła, osobna strona dla każdej strefy: strefa woła według temperatury, z tego, ile jej brakuje, i z jej mocy, albo według mocy, z watów, o które prosi jej regulator, wobec progu mocy z Versatile Thermostat. Kocioł rusza, gdy wystarczą otwarte strefy jednego mechanizmu; obu się nie dodaje. Zastępuje głosy, czasy oczekiwania i przełączniki z wierszy niżej | — |
+| 0.1 | NAME | [Druga beta, pod nową nazwą](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.2), 2026-12-27: Zone Boiler Demand for Versatile Thermostat we wtyczce, jej identyfikatorach, dokumentach i repozytorium; o kotle wtyczka decyduje tak jak w pierwszej becie | — |
 | 0.1 | P7 | [Pierwsza beta, pod nazwą VTherm Fine-Grained Demand](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.1), 2026-12-27: bez czekania na koniec testów z P6 i na pełne wydanie Versatile Thermostat 13.1.0 | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P7 |
 | 0.1 | — | Nowe wartości domyślne po próbach z regulatorami Versatile Thermostat: zimne strefy proszą wcześniej, a prośba regulatora w ciepłych kończy się szybciej | — |
 | 0.1 | L | Strefa na przekaźniku liczy się dalej przez krótkie przerwy przekaźnika, więc kocioł nie gaśnie przy każdej z nich | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P8 |

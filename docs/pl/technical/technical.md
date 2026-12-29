@@ -65,6 +65,7 @@ Całość trzyma się na pięciu zasadach:
 ```text
 custom_components/vtherm_zone_boiler_demand/   integracja (strona HA)
 ├── core/                                        czysta logika, bez importów HA
+├── llm.py                                       narzędzia dla asystentów AI, tylko do odczytu
 ├── translations/                                en.json (źródło) i pl.json
 └── frontend/                                    zbudowane moduły (dashboard, karty) i ich licencje
 frontend/                                        ich źródło (TypeScript, Lit, Vite)
@@ -100,8 +101,8 @@ repozytorium.
 | Moduł | Co robi |
 |---|---|
 | `reading.py` | Zamienia surowe wartości strefy (`ZoneRaw`) na to, co wiedzą o niej reguły (`ZoneInput`), z pierwszym znalezionym problemem: niepodłączona, niegotowa, tryb nieznany, za stara, zatrzymana przez zabezpieczenie VT |
-| `zone.py` | Prośba jednej strefy: pełna, połówka albo żadna, z powodem; czy jej zawór lub przekaźnik liczy się jako otwarty; ile brakuje jej do nastawy (`step_zone`) |
-| `house.py` | Decyzja domu ze wszystkich stref: głosy, moc, strefy, które tylko się dołączają (`decide`) |
+| `zone.py` | Co robi jedna strefa, niezależnie od mechanizmu: czy chce ciepła, czy jej zawór lub przekaźnik liczy się jako otwarty, czy przekaźnik ma przerwę, ile brakuje jej do nastawy, czy jej termometr milczy (`step_zone`) |
+| `house.py` | Decyzja domu ze wszystkich stref: udział każdej strefy według jej mechanizmu, suma, start i jego cofnięcie, kto jest w wezwaniu i kto je podtrzymuje oraz grzanie (`decide`) |
 | `answer.py` | Odpowiedź w czasie: jak długo obowiązuje, kiedy po przerwie wtyczka znów może odpowiadać, kiedy trzeba ponownie poprosić VT |
 | `compare.py` | Odpowiedź obok tego, co zdecydowałyby progi VT, w minutach i w okresach |
 | `rogue.py` | Oznaczenie strefy, która wciąż prosi o ciepło |
@@ -111,17 +112,20 @@ repozytorium.
 | `history.py` | Ostatnie 24 godziny jako punkty, razem z przerwami, na wykres |
 | `params.py` | Każdy parametr: wartość domyślna, uzasadnienie, zakres i sprawdzenia |
 
-**Prośba strefy.** `step_zone` daje pełną prośbę (jeden głos) przy wysokim zapotrzebowaniu, przy
-braku ciepła trwającym przez czas oczekiwania albo gdy strefa jest bardzo zimna; połówkę przy
-umiarkowanym braku albo przy zapotrzebowaniu, które się utrzymuje. Cokolwiek ją zaczęło, kończy się,
-gdy strefa osiągnie nastawę. Otwarcie ocenia się osobno: prośba mówi „ta strefa potrzebuje ciepła”,
-otwarcie mówi „woda ma dokąd płynąć”. Strefa, która liczy się jako otwarta, liczy się dalej przez
-przerwę przekaźnika krótszą niż jej opóźnienie otwarcia.
+**Co robi strefa.** `step_zone` nic nie wie o mechanizmie. Mówi, czy strefa chce ciepła, czy zawór lub
+przekaźnik zgłoszono jako otwarty i od jak dawna oraz czy przekaźnik ma fazę „wyłączony”, którą można
+przetrzymać. Strefa bez świeżej temperatury jest niepewna: nie ma udziału ani miejsca w wezwaniu.
 
-**Decyzja domu.** `decide` dodaje głosy stref, które proszą i są otwarte, a obok nich moc otwartych
-stref, jeśli to kryterium jest włączone. Jedno i drugie ma poziom startu i poziom końca. Gdy żadna
-otwarta strefa nic nie dodaje, wezwanie kończy się od razu. Każda decyzja nazywa udział każdej
-strefy (`ZoneShare`), a teksty na ekranie powstają tylko z tych kodów.
+**Decyzja domu.** `decide` sumuje strefy każdego mechanizmu osobno i tych dwóch sum nigdy nie dodaje.
+Według temperatury udział strefy to jej niedogrzanie przez jej własny próg, który wynika z jej mocy
+wobec mediany stref; suma równa 1 rozpoczyna wezwanie. Według mocy strefa prosi o prośbę razy swoją moc,
+w watach; suma równa progowi mocy VT rozpoczyna wezwanie. Każda z sum potrzebuje strefy, której zawór jest
+zgłoszony jako otwarty. Strefa z własnymi watami też je rozpoczyna,
+gdy o nie poprosi; strefa, która nie może wołać sama, dokłada najwyżej tyle, ile pozostałe jej
+mechanizmu. Po starcie wezwanie jest jedno dla domu: cofa się, dopóki kocioł nie pracował, i trwa, aż
+strefy, które je trzymają, mają dość. „Grzać” jest dawane w jednym miejscu, tylko dopóki woda ma drogę.
+Każda decyzja nazywa udział w niej każdej strefy (`ZoneShare`), a teksty na ekranie powstają wyłącznie z
+tych kodów.
 
 **Oznaczenia** (`rogue.py`, `never.py`) mówią użytkownikowi o strefie. Nie zmieniają żadnej decyzji.
 
@@ -133,8 +137,9 @@ strefy (`ZoneShare`), a teksty na ekranie powstają tylko z tych kodów.
 - Strefa to termostat, który w VT ma zaznaczone, że używa go kocioł centralny, jest włączony i ma
   włączoną encję climate. Pozostałe są tylko wymieniane.
 - `read_zone` czyta widok działającego termostatu, nie stan encji: tryb i powód wyłączenia,
-  zapotrzebowanie, temperatury i wiek pomiaru, czy grzejnik jest czynny, moc, opóźnienie
-  zabezpieczenia VT.
+  zapotrzebowanie, temperatury i wiek pomiaru, czy grzejnik jest czynny, opóźnienie zabezpieczenia VT.
+  Moc, to, czy termostat podaje zapotrzebowanie jako liczbę, i cykl przekaźnika pochodzą z wpisu VT dla
+  termostatu.
 - Łącze niczego nie dodaje do VT. Każda metoda łapie każdy wyjątek, mówi VT „bez zmian” i tylko
   zamawia ocenę na później: wtyczka nigdy nie liczy wewnątrz wywołania VT.
 
@@ -147,26 +152,29 @@ strefy (`ZoneShare`), a teksty na ekranie powstają tylko z tych kodów.
   zapytać wtyczki, mówi tylko typowany błąd biblioteki; sama obecność metody niczego nie dowodzi.
 - VT ma jedno miejsce na taką wtyczkę. Innej, która już tam jest, wtyczka nie zastępuje ani nie
   przejmuje po niej miejsca.
-- `read_central` czyta, czy ustawione są oba polecenia kotła, opóźnienie załączenia VT i jego dwa
-  progi. `set_count_threshold` to jedyny zapis wtyczki.
+- `read_central` czyta, czy ustawione są oba polecenia kotła, opóźnienie załączenia VT (czas, jaki
+  dostają zawory na otwarcie) i jego dwa progi. Próg mocy podaje też w watach, według jednostki encji VT
+  (W albo kW), dla stref według mocy. `set_count_threshold` to jedyny zapis wtyczki.
 
 ### Pętla (`runtime.py`)
 
 `ZbdRuntime` trzyma stany stref i domu, ocenia, przechowuje ostatni wynik (`Snapshot`), daje
-polecenie VT i powiadamia słuchaczy. `ControlView` mówi jednym słowem, czy VT idzie za wtyczką:
-`active`, `waiting`, `unsupported`, `taken` albo `not_configured`. Jedną ocenę krok po kroku
-opisuje [rozdział 4](#4-jedna-ocena).
+polecenie VT i powiadamia słuchaczy. Próg mocy VT, jego opóźnienie załączenia i moce stref czyta przy
+każdej ocenie; ostatnie odczytane obowiązują, dopóki nie da się ich odczytać. `ControlView` mówi jednym
+słowem, czy VT idzie za wtyczką: `active`, `waiting`, `unsupported`, `taken` albo `not_configured`. Jedną
+ocenę krok po kroku opisuje [rozdział 4](#4-jedna-ocena).
 
 ### Ustawienia (`options.py`, `config_flow.py`, `settings_api.py`, `units.py`)
 
-- `options.py` to jedyna tabela ustawień: który formularz pokazuje które pole, jego jednostka i
-  krok, co jest odrzucane, co się zapisuje. Wartości domyślne i zakresy pochodzą z `core/params.py`.
-  Nie importuje HA.
-- `config_flow.py` rysuje z tej tabeli konfigurację i opcje jako menu części. Nic się nie zapisuje
-  przed „Utwórz” albo „Zapisz i zakończ”.
+- `options.py` to jedyna tabela ustawień: która strona pokazuje które pole, jego jednostka i krok, kiedy
+  jest widoczne (warunki `visible`), co jest odrzucane, co się zapisuje. Wartości domyślne i zakresy
+  pochodzą z `core/params.py`. Nie importuje HA.
+- `config_flow.py` rysuje z tej tabeli konfigurację i opcje: stronę „Dom”, listę stref i stronę każdej
+  strefy. Nic się nie zapisuje przed „Utwórz” albo „Zapisz i zakończ”.
 - `settings_api.py` podaje te same strony zakładce w dashboardzie, tylko administratorom. Strona
   zapisuje się cała albo wcale, a zapis zrobiony z ustawień, które od tego czasu się zmieniły, jest
-  odrzucany. Zapis, który nic nie mówi o małych strefach, zostawia ich zaznaczenia bez zmian.
+  odrzucany. Każda strefa ma jeden
+  wpis, a zapis strefy przepisuje ten wpis i nie rusza pozostałych.
 - `units.py` to jedyne miejsce, które zna jednostkę temperatury użytkownika. Wewnątrz różnica jest
   zawsze w kelwinach.
 
@@ -174,11 +182,10 @@ opisuje [rozdział 4](#4-jedna-ocena).
 
 | Moduł | Co robi |
 |---|---|
-| `entity.py` | Podstawa encji i jedyne miejsce, które zamienia wynik na stany i atrybuty |
+| `entity.py` | Podstawa encji i jedyne miejsce, które zamienia wynik na stany i atrybuty; tu waty są zaokrąglane do całych |
 | `binary_sensor.py` | Wezwanie do grzania: odpowiedź, którą dostaje VT; „Brak ciepła z kotła” |
 | `heat.py` | `HeatWatch`: podaje regule z `core/heat.py` pytania VT, encję pompy i zegar, dla czujnika „Brak ciepła z kotła” |
-| `sensor.py` | Zgodność z regułą VT, dwa liczniki minut, prośba każdej strefy |
-| `switch.py` | Przełącznik „może wzywać kocioł” dla każdej strefy; jego stan jest opcją, więc jest znany od pierwszej oceny po restarcie |
+| `sensor.py` | Zgodność z regułą VT, dwa liczniki minut, stan każdej strefy: czy potrzebuje ciepła, jej mechanizm, waty i własny próg |
 | `issues.py` | Naprawy: `IssueWatcher` czyta każdy warunek po każdej ocenie i pokazuje naprawę albo ją usuwa po jej czasie |
 | `repairs.py` | Dwie naprawy z przyciskiem: oba progi VT wyłączone oraz strefa, która wciąż prosi |
 | `diagnostics.py` | Plik diagnostyki, bez nazw stref i identyfikatorów encji |
@@ -202,7 +209,7 @@ wpisy w rejestrze zostają, więc wracają te same encje.
 
 | Polecenie | Kto może pytać | Co daje |
 |---|---|---|
-| `vtherm_zone_boiler_demand/dashboard` | każdy zalogowany użytkownik | to, co teraz pokazują encje i naprawy, z temperaturą i nastawą każdej strefy w jednostce HA |
+| `vtherm_zone_boiler_demand/dashboard` | każdy zalogowany użytkownik | to, co teraz pokazują encje i naprawy, z tym, jak blisko startu jest każdy mechanizm, progiem mocy VT oraz mechanizmem, udziałem albo watami, mocą, własnym progiem, temperaturą i nastawą każdej strefy w jednostce HA |
 | `vtherm_zone_boiler_demand/history` | każdy zalogowany użytkownik | ostatnie 24 godziny na wykres |
 | `vtherm_zone_boiler_demand/settings` | administratorzy | strony ustawień z tekstami, wartościami i zakresami |
 | `vtherm_zone_boiler_demand/settings/save` | administratorzy | zapisuje jedną stronę albo mówi, co jest w niej źle |
@@ -212,16 +219,36 @@ wpisy w rejestrze zostają, więc wracają te same encje.
 - Co nieaktualne, nie jest pokazywane jako aktualne: po nieudanej ocenie albo gdy wynik jest za
   stary, odpowiedź nie zawiera żadnej strefy ani liczby dotyczącej domu.
 
+### Narzędzia dla asystentów AI (`llm.py`)
+
+- Home Assistant zbiera cztery narzędzia z tego pliku, gdy składa zestaw narzędzi AI, dla swojego
+  serwera MCP i dla asystenta głosowego z modelem językowym. Wtyczka nie ma własnego kodu MCP.
+- Nic w paczce nie importuje tego modułu, więc jego błąd nie dotyka ogrzewania. Narzędzie nigdy nie
+  rzuca wyjątku: zwraca wynik z błędem.
+- Narzędzia są tylko w zestawie „Assist” (nowszy Home Assistant pokazuje go jako „Device control”) i
+  tylko dopóki jakaś encja wtyczki jest udostępniona pytającemu asystentowi. Każde wywołanie sprawdza
+  to na nowo, bo raz złożony zestaw może być jeszcze w użyciu. Serwer MCP w HA składa go od nowa przy
+  każdym wywołaniu: cofniętego narzędzia tam „nie ma” („not found”).
+- Każda odpowiedź ma `notes`: co znaczą jej klucze. Aplikacja AI połączona przez MCP może nigdy nie
+  poprosić o tekst, który objaśnia cały zestaw.
+- O tym, czy strefę wolno nazwać, w każdym narzędziu decyduje jedna reguła: VT ma teraz ten
+  termostat, a jego encja climate jest udostępniona. Strefa nosi obecny tytuł z VT. Pozostałe strefy
+  są tylko liczone, a ich identyfikatory nigdy nie są podawane.
+- Pytanie niczego nie ocenia, niczego nie zapisuje, nie wywołuje usług i nie prosi VT o decyzję.
+  Odpowiedzi pochodzą z tego, co wtyczka już ma, z tych samych funkcji co encje i komendy dashboardu.
+  Narzędzia nie mają własnych wzorów reguły.
+- Co nieaktualne, nie jest podawane jako aktualne, a o domu, którego nie oceniono, nie pada żadna
+  liczba o strefach razem ani o wezwaniu.
+
 ## 4. Jedna ocena
 
 `ZbdRuntime.async_evaluate` działa co 30 sekund. Poza tym rusza wkrótce po zmianie stanu encji
 climate strefy, po cyklu sterowania VT i gdy termostat pojawia się lub znika, najwyżej raz na 5
-sekund; oraz sekundę po przestawieniu przełącznika strefy, raz dla wszystkich przestawionych w tym
-czasie. Nie czeka na żaden plik ani sieć i nigdy nie zgłasza wyjątku.
+sekund. Zmiana progu mocy w VT nie wywołuje oceny: próg jest czytany przy następnej. Nie czeka na żaden plik ani sieć i nigdy nie zgłasza wyjątku.
 
 ```mermaid
 flowchart TD
-    A[Zegar, zdarzenie albo przełącznik] --> B[Sprawdź rejestrację łączy stref, odczytaj ustawienia centralne VT]
+    A[Zegar albo zdarzenie] --> B[Sprawdź rejestrację łączy stref, odczytaj ustawienia centralne VT]
     B --> C[Dla każdej liczonej strefy: read_zone, read, step_zone]
     C --> D[Oznaczenia: observe, observe_never]
     D --> E[Dom: decide]
@@ -242,7 +269,14 @@ flowchart TD
 - **Która ocena się liczy.** Nie ta, która zgłosiła wyjątek, nie ta, w której nie da się użyć
   własnych ustawień lub zegara wtyczki, i nie ślepa, czyli taka, w której VT nie przyjmuje łączy
   wtyczki albo nie da się odczytać żadnej liczonej strefy. Termometr, który zamilkł, to nie ślepota:
-  ta strefa nie prosi, a pozostałe są oceniane.
+  ta strefa się nie liczy, a pozostałe są oceniane; gdy milczą wszystkie, odpowiedź brzmi „nie grzać”.
+- **Czy kocioł pracował**, wynika z pytań VT, które niosą polecenie wysłane przez VT wcześniej. Mówi to
+  rdzeniowi, czy wezwanie można jeszcze cofnąć.
+- **„Grzać” po „nie grzać”** pada dopiero, gdy VT przyjął to „nie grzać”, żeby VT odliczył opóźnienie
+  załączenia od początku. Dopóki VT nie ma kotła centralnego, niczego nie przyjmuje, więc nowe
+  „grzać” nie pada.
+- **Odpowiedź, której nie dało się ocenić,** zostaje „grzać” tylko wtedy, gdy kocioł pracuje; inaczej
+  to „nie grzać”, a rdzeń się o tym dowiaduje.
 - **Jak długo obowiązuje odpowiedź.** `ANSWER_MAX_AGE_S`, 2 minuty, mierzone w chwili pytania VT.
   Potem odpowiedzi nie ma, a wtyczka odpowiada znowu dopiero, gdy udane oceny trwają przez
   `RECOVER_S`, 3 minuty. Pierwsza po starcie odpowiada od razu.
@@ -279,9 +313,8 @@ nie awaria: wtyczka działa, mówi o tym i rejestruje się, gdy VT się pojawi.
 w VT zostają.
 
 **Restart HA.** Nic nie czeka na wszystkie strefy: każda liczy się, gdy tylko zostanie odczytana.
-Zawór, który przy pierwszym odczycie jest już otwarty, liczy się jako otwarty od razu, bo nic nie
-mówi, od kiedy jest otwarty; każde późniejsze otwarcie czeka swoje opóźnienie, chyba że
-następuje po krótkiej przerwie przekaźnika.
+Otwarcie zaworu liczy się od pierwszego zgłoszenia, więc pracujący kocioł jest raz zatrzymywany i nie
+ma grzania przez opóźnienie załączenia VT.
 
 **Przeładowanie VT.** VT przekazuje termostaty od nowa, a wtyczka dostaje nowe łącza. Potem prosi VT
 o ponowną decyzję.
@@ -296,19 +329,20 @@ wyłączenie je kasuje, a usunięcie kasuje też zapis 24 godzin.
 
 | Co | Gdzie | Kiedy zapisywane |
 |---|---|---|
-| Ustawienia, strefy, które same mogą uruchomić kocioł, przełączniki wyłączone | opcje wpisu konfiguracji | przy „Zapisz i zakończ”, przy zapisie w zakładce, przy każdym przełączniku |
+| Ustawienia, z jednym wpisem na strefę | opcje wpisu konfiguracji | przy „Zapisz i zakończ” i przy zapisie w zakładce |
 | Sumy obu oznaczeń i porównania z VT | magazyn HA, `vtherm_zone_boiler_demand.checks` | najwyżej co 10 minut i przy zatrzymaniu |
 | Ostatnie 24 godziny na wykres | magazyn HA, `vtherm_zone_boiler_demand.<wpis>.history` | najwyżej co 10 minut i przy zatrzymaniu |
 
 - **Opcje** trzymają tylko to, co różni się od wartości domyślnych, w jednostkach rdzenia.
   Ustawienie, którego nikt nie ruszał, idzie za wartością domyślną, gdy aktualizacja ją poprawi.
-  Nieznany klucz zostaje bez zmian; ustawienie, którego wtyczka już nie ma, jest usuwane.
+  Mechanizm strefy zapisuje się zawsze. Nieznany klucz obok nich zostaje bez zmian i nie jest
+  czytany; nieznane ustawienie we wpisie znika przy następnym zapisie.
 - **Sumy** odtwarzają się część po części: ta, której nie da się odczytać, zaczyna od nowa, a
   pozostałe zostają.
 - **Zapis 24 godzin** ma najwyżej jeden punkt na minutę, a oprócz tego każdą zmianę wezwania, i nigdy
   nie więcej niż 3000. Czas, którego nikt nie obserwował, to przerwa, a nie zero. Uszkodzony plik
-  może co najwyżej opróżnić wykres.
-- **Nie zapisuje się nic, co decyduje.** Prośby, czasy oczekiwania, otwarcia, wezwanie i liczenie
+  może co najwyżej opróżnić wykres. Plik w starszym formacie jest odrzucany i wykres zaczyna się od nowa.
+- **Nie zapisuje się nic, co decyduje.** Otwarcia, wezwanie i liczenie
   czujnika „Brak ciepła z kotła” zaczynają się od nowa przy każdym starcie, więc żaden stary stan nie uruchomi ani nie podtrzyma kotła. Nagłe
   przerwanie pracy zabiera najwyżej 10 minut sum i wykresu.
 - Z tych trzech tylko zapis 24 godzin zawiera nazwy stref.
@@ -325,12 +359,15 @@ wyłączenie je kasuje, a usunięcie kasuje też zapis 24 godzin.
    `tests/test_frontend.py` sprawdza, że zbudowane moduły zgadzają się ze źródłem.
 4. **Testowy Home Assistant**: scenariusze nazwane w pull requestach, wykonywane przed wydaniem.
 
+`tests/test_llm.py` sprawdza też, że strefa, która nie jest udostępniona, nie pojawia się z nazwy w
+odpowiedzi żadnego narzędzia, i że pytania niczego nie zmieniają.
+
 Każde wejście ma też testy negatywne: zły typ, poza zakresem, nie liczba, brak, za stare, sprzeczne.
 Sprawdzają, co zrobiłby dom, a nie tylko to, że nic się nie wywróciło.
 
 **Symulator** (`sim/`, `python -m sim.run`) prowadzi ogólne domy, kocioł i regułę VT przez zmyśloną
-pogodę, z prawdziwym rdzeniem wtyczki w środku, i mierzy komfort, starty i zbędne grzanie. Na nim
-ocenia się wartości domyślne (`sim/criteria.py`). Model VT powstał z udokumentowanego zachowania VT.
+pogodę, z prawdziwym rdzeniem wtyczki w środku, i mierzy komfort, starty i zbędne grzanie. To, według czego
+oceniany jest przebieg, zawiera `sim/criteria.py`. Model VT powstał z udokumentowanego zachowania VT.
 Nie ma w nim żadnego prawdziwego domu.
 
 **Strażnicy repozytorium** pilnują zasad opisanych wyżej: `test_layout.py` (jak wtyczka sięga do VT,

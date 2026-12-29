@@ -1,0 +1,39 @@
+{
+  "answer": "idle",
+  "reason": "too_short",
+  "control": "active",
+  "unit": "°C",
+  "zones": [
+    {
+      "id": "entry-living",
+      "title": "Living room",
+      "state": "asks",
+      "role": "calls",
+      "way": "temperature",
+      "blocked": null,
+      "problem": null,
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": 97.0,
+      "shortfall": 1.2,
+      "fill": 12.0,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.1,
+      "own_limit_w": null,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": 19.8,
+      "setpoint": 21.0
+    }
+  ],
+  "others": [],
+  "issues": [],
+  "house": {
+    "shortage_fill": 12.0,
+    "asked_w": null,
+    "threshold_w": 150,
+    "ran": false
+  }
+}

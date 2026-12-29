@@ -14,12 +14,14 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
+from homeassistant.components.climate import HVACAction
 from homeassistant.config_entries import ConfigEntries, ConfigEntryState
 from homeassistant.core import HomeAssistant, StateMachine
 from homeassistant.helpers import entity_registry as er
@@ -122,6 +124,9 @@ class Mode:
 
     def __str__(self) -> str:
         return self._value
+
+    def __repr__(self) -> str:
+        return f"Mode({self._value!r})"
 
 
 async def registered_factory(hass: HomeAssistant, api: FakeApi | None = None) -> Any:
@@ -880,6 +885,172 @@ async def test_a_zone_with_a_link_and_one_without_are_both_listed(hass: HomeAssi
     assert set(links(hass)) == {"z1"}
 
 
+# --- what a thermostat's entry says by itself: power, percentage, a relay's cycle -----------------
+
+SWITCH, VALVE, HEAD = (
+    "thermostat_over_switch",
+    "thermostat_over_valve",
+    "thermostat_over_climate",
+)
+"""VT's kinds of a thermostat, as its entries hold them."""
+
+
+def of_entry(hass: HomeAssistant, **data: Any) -> VtZone:
+    """The one zone of an entry that holds ``data`` (``ABSENT``: not there), read twice: before
+    VT has loaded it and with its link. Both must say the same."""
+    held = {key: value for key, value in data.items() if value is not ABSENT}
+    entry = add_vt_entry(hass, "z1", data=held, state=ConfigEntryState.NOT_LOADED)
+    assert "z1" not in links(hass)
+    (unlinked,) = vt_zones(hass)
+    entry.mock_state(hass, ConfigEntryState.LOADED)
+    add_link(hass, "z1")
+    (linked,) = vt_zones(hass)
+    assert linked == unlinked
+    return linked
+
+
+async def test_an_entry_that_says_nothing_leaves_all_three_unknown(hass: HomeAssistant) -> None:
+    found = of_entry(hass)
+    assert (found.power_w, found.has_percent, found.relay_cycle_s) == (None, None, None)
+    bare = VtZone("z1", "Zone", True)
+    assert (bare.power_w, bare.has_percent, bare.relay_cycle_s) == (None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("power", "unit", "watts"),
+    [
+        (1000, "W", 1000.0),
+        (1000.0, "w", 1000.0),
+        (1000, ABSENT, 1000.0),
+        (1000, None, 1000.0),
+        (1000, "KW", 1000.0),  # not one of VT's kilowatts
+        (1.5, "kW", 1500.0),
+        (1.5, "kw", 1500.0),
+        (1.5, "W", 1.5),
+        (0.99, "kW", 990.0),
+        (0, "W", 0.0),
+        (0, "kW", 0.0),
+        # exactly 1 is what VT fills in by itself, whatever its unit
+        (1, "W", None),
+        (1.0, "W", None),
+        (1, "kW", None),
+        (1.0, "kw", None),
+        (1, ABSENT, None),
+        (1, None, None),
+        # no power at all, or none that can be used
+        (ABSENT, "W", None),
+        (ABSENT, ABSENT, None),
+        (None, "kW", None),
+        ("1000", "W", None),
+        ("", "W", None),
+        (True, "W", None),
+        (False, "kW", None),
+        ([1000], "W", None),
+        (math.nan, "W", None),
+        (math.inf, "W", None),
+        (-1, "W", None),
+        (-1000.0, "kW", None),
+        (1e308, "kW", None),
+        (10**400, "W", None),
+    ],
+    ids=repr,
+)
+async def test_a_zones_power_comes_from_its_entry(
+    hass: HomeAssistant, power: Any, unit: Any, watts: float | None
+) -> None:
+    """Negative: a power nobody has given is none, never a figure that would weigh the zone."""
+    found = of_entry(hass, device_power=power, power_unit=unit)
+    assert found.power_w == (None if watts is None else pytest.approx(watts))
+    assert found.counted is True
+
+
+async def test_the_power_a_running_thermostat_shows_is_not_looked_at(hass: HomeAssistant) -> None:
+    """The entry alone says it: the same whatever VT's merged settings hold, or cannot give."""
+    add_vt_entry(hass, "z1", data={"device_power": 800, "power_unit": "W"})
+    runtime = add_link(hass, "z1", entry_infos=infos(device_power=2000, power_unit="kW"))
+    assert vt_zones(hass)[0].power_w == 800.0
+    runtime.entry_infos = RuntimeError("broken")
+    assert vt_zones(hass)[0].power_w == 800.0
+
+
+@pytest.mark.parametrize(
+    ("kind", "regulation", "expected"),
+    [
+        (SWITCH, ABSENT, True),
+        (VALVE, ABSENT, True),
+        (SWITCH, "auto_regulation_none", True),  # a field left over from another kind
+        (HEAD, "auto_regulation_valve", True),
+        (HEAD, "auto_regulation_none", False),
+        (HEAD, "auto_regulation_light", False),
+        (HEAD, "auto_regulation_expert", False),
+        (HEAD, "AUTO_REGULATION_VALVE", False),
+        (HEAD, None, False),
+        (HEAD, ABSENT, False),
+        (HEAD, True, False),
+        (HEAD, ["auto_regulation_valve"], False),
+        (ABSENT, "auto_regulation_valve", None),
+        (None, "auto_regulation_valve", None),
+        ("", ABSENT, None),
+        ("thermostat_over_something", ABSENT, None),
+        (5, ABSENT, None),
+        (True, ABSENT, None),
+        ([SWITCH], ABSENT, None),
+    ],
+    ids=repr,
+)
+async def test_whether_a_zone_has_a_percentage(
+    hass: HomeAssistant, kind: Any, regulation: Any, expected: bool | None
+) -> None:
+    """VT works out a percentage for relays and valves, and for heads whose valves it opens itself.
+    Negative: a kind that is missing or not known says nothing, neither yes nor no."""
+    found = of_entry(hass, thermostat_type=kind, auto_regulation_mode=regulation)
+    assert found.has_percent is expected
+    assert found.counted is True
+
+
+@pytest.mark.parametrize(
+    ("cycle", "seconds"),
+    [
+        (5, 300.0),
+        (30, 1800.0),
+        (30.0, 1800.0),
+        (1, 60.0),
+        (0.5, 60.0),  # VT takes no shorter one
+        (1000, 60000.0),
+        (ABSENT, None),
+        (None, None),
+        (0, None),
+        (0.0, None),
+        (-5, None),
+        ("30", None),
+        (True, None),
+        (False, None),
+        ([30], None),
+        (math.nan, None),
+        (math.inf, None),
+        (10**400, None),
+    ],
+    ids=repr,
+)
+async def test_the_cycle_of_a_relay_zone(
+    hass: HomeAssistant, cycle: Any, seconds: float | None
+) -> None:
+    """Negative: no cycle that can be used is none, never a made-up one."""
+    found = of_entry(hass, thermostat_type=SWITCH, cycle_min=cycle)
+    assert found.relay_cycle_s == seconds
+    assert found.has_percent is True
+
+
+@pytest.mark.parametrize(
+    "kind", [VALVE, HEAD, ABSENT, None, "thermostat_over_something", 5], ids=repr
+)
+async def test_only_a_relay_zone_has_a_relays_cycle(hass: HomeAssistant, kind: Any) -> None:
+    found = of_entry(
+        hass, thermostat_type=kind, auto_regulation_mode="auto_regulation_valve", cycle_min=30
+    )
+    assert found.relay_cycle_s is None
+
+
 # --- read_zone: the plain fields ------------------------------------------------------------------
 
 
@@ -902,10 +1073,10 @@ def test_a_raw_zone_has_exactly_the_planned_fields() -> None:
         "cycle_min",
         "device_active",
         "underlyings_unknown",
-        "device_power",
-        "power_unit",
         "safety_delay_min",
         "config_read",
+        "thermostat_type",
+        "hvac_action",
     }
     assert REMOVED_FIELDS.isdisjoint(ZoneRaw.__dataclass_fields__)
 
@@ -924,10 +1095,10 @@ def assert_baseline(raw: ZoneRaw) -> None:
     assert raw.cycle_min == 10
     assert raw.device_active is False
     assert raw.underlyings_unknown is False
-    assert raw.device_power is None
-    assert raw.power_unit is None
     assert raw.safety_delay_min is None
     assert raw.config_read is True
+    assert raw.thermostat_type is None
+    assert raw.hvac_action is None
 
 
 async def test_no_link_is_a_raw_that_is_not_linked(hass: HomeAssistant) -> None:
@@ -947,26 +1118,22 @@ async def test_the_settings_come_from_the_entry_infos(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     link, _runtime = zone(
-        hass, entry_infos=infos(device_power=1.5, power_unit="kW", safety_delay_min=45)
+        hass, entry_infos=infos(thermostat_type="thermostat_over_switch", safety_delay_min=45)
     )
     now = now_is(freezer)
     raw = read_zone(hass, link, now)
-    assert raw.device_power == 1.5
-    assert raw.power_unit == "kW"
+    assert raw.thermostat_type == "thermostat_over_switch"
     assert raw.safety_delay_min == 45
 
 
 async def test_wrong_settings_are_passed_on_as_they_are(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
-    """The reading judges them (``power_of``, ``stale_limit``); the zone's reader does not."""
-    link, _runtime = zone(
-        hass, entry_infos=infos(device_power="1500", power_unit=3, safety_delay_min="soon")
-    )
+    """The reading judges them (``mode_of``, ``safety_delay_s``); the zone's reader does not."""
+    link, _runtime = zone(hass, entry_infos=infos(thermostat_type=3, safety_delay_min="soon"))
     now = now_is(freezer)
     raw = read_zone(hass, link, now)
-    assert raw.device_power == "1500"
-    assert raw.power_unit == 3
+    assert raw.thermostat_type == 3
     assert raw.safety_delay_min == "soon"
 
 
@@ -1155,12 +1322,60 @@ async def test_unreadable_entry_infos_leave_the_settings_unknown(
     link, _runtime = zone(hass, entry_infos=infos_value)
     now = now_is(freezer)
     raw = read_zone(hass, link, now)
-    assert raw.device_power is None
-    assert raw.power_unit is None
+    assert raw.thermostat_type is None
     assert raw.safety_delay_min is None
     assert raw.config_read is False
     assert raw.read_error is False
     assert raw.temperature_age_s == 90.0
+
+
+# --- read_zone: what the zone is doing, and its kind ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("action", "expected"),
+    [
+        ("heating", "heating"),
+        (HVACAction.HEATING, "heating"),
+        (HVACAction.IDLE, "idle"),
+        (Mode("cooling"), "cooling"),
+        (5, "5"),
+        (None, None),
+        (ABSENT, None),
+        (RuntimeError("broken"), None),
+    ],
+    ids=repr,
+)
+@pytest.mark.parametrize(
+    ("kind", "read_kind"),
+    [
+        ("thermostat_over_switch", "thermostat_over_switch"),
+        (None, None),
+        (5, 5),
+        (ABSENT, None),
+    ],
+    ids=repr,
+)
+async def test_the_action_and_the_kind_are_never_a_read_error(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    action: Any,
+    expected: str | None,
+    kind: Any,
+    read_kind: Any,
+) -> None:
+    """Negative: an action VT does not offer, or cannot give, and a kind that is missing or wrong
+    take nothing else of the zone away: it is read as before."""
+    settings = infos() if kind is ABSENT else infos(thermostat_type=kind)
+    link, _runtime = zone(hass, entry_infos=settings, hvac_action=action)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.hvac_action == expected
+    assert type(raw.hvac_action) in (str, type(None))
+    assert raw.thermostat_type == read_kind
+    assert raw.read_error is False
+    assert replace(raw, hvac_action=None, thermostat_type=None) == read_zone(
+        hass, zone(hass)[0], NOW
+    )
 
 
 # --- read_zone: Home Assistant's unit system ------------------------------------------------------
@@ -1206,6 +1421,22 @@ async def test_temperatures_in_fahrenheit_become_celsius(
     raw = read_zone(hass, link, now)
     assert raw.current_c == pytest.approx(20.0)
     assert raw.target_c == pytest.approx(21.1111, abs=1e-3)
+
+
+async def test_a_shortage_in_fahrenheit_is_the_same(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """70 °F asked and 69.64 °F read are 0.2 K short, no more and no less than in °C, so the zone
+    acts at the same limit in either unit."""
+    now = now_is(freezer)
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    link, _runtime = zone(hass, current_temperature=69.64, target_temperature=70)
+    given = read(read_zone(hass, link, now)).given
+    assert given.target - given.current == pytest.approx(0.2, abs=1e-7)
+    hass.config.units = METRIC_SYSTEM
+    link, _runtime = zone(hass, current_temperature=20.8, target_temperature=21)
+    given = read(read_zone(hass, link, now)).given
+    assert given.target - given.current == pytest.approx(0.2, abs=1e-7)
 
 
 @pytest.mark.parametrize("value", [True, False, "68", None, [68], {"t": 68}], ids=repr)

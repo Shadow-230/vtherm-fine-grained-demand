@@ -1,11 +1,11 @@
-"""The law of the "Heat unavailable" sensor (plan K §4): ``core/heat.py``, pure, nothing raises.
+"""The law of the "Heat unavailable" sensor: ``core/heat.py``, pure, nothing raises.
 
 Three functions and one state. ``asked`` takes one question of VT (its answer, the thresholds'
 verdict, the command VT had sent before the question) and works out the boiler's command, ``step``
 reads the pump and gives the verdict (the sensor, the reason, when the clock alone may change it),
-``forget`` and ``new_pump`` are the two resets. Every row of §4.1's table, every row of both tables
-of §4.2 and every sequence of §4.3 is a test here. The tests are written from the plan's contract,
-not from the code.
+``forget`` and ``new_pump`` are the two resets. Every case of a question, every verdict and every
+reading of the pump is a test here, then whole sequences of them. The tests are written from the
+rule, not from the code.
 
 Times are seconds on one clock; the sequences' tests run each sequence twice, stepping every
 second and stepping only where an event comes or the verdict's ``due`` says, and the two must give
@@ -38,12 +38,12 @@ from custom_components.vtherm_zone_boiler_demand.core.heat import (
     step,
 )
 
-OVERRUN = 300.0  # the plan's default, 5 min; the tests here pass it, they do not read it
+OVERRUN = 300.0  # 5 min; the tests here pass it, they do not read the default
 
 # --- the constants, the enums and the state -----------------------------------------------------
 
 
-def test_the_constants_are_the_plans_drafts() -> None:
+def test_the_constants_are_the_chosen_values() -> None:
     assert PUMP_RUN_MAX_S == 3600.0
     assert PUMP_STOP_MIN_S == 60.0
     assert PUMP_UNREADABLE_S == 120.0
@@ -52,7 +52,7 @@ def test_the_constants_are_the_plans_drafts() -> None:
 
 
 def test_the_enums_values_are_the_translation_keys() -> None:
-    """§7 has a text for each value of both; the values are the keys of the sensor's states."""
+    """Each value of both has a text; the values are the keys of the sensor's states."""
     assert {member.value for member in Pump} == {"not_set", "running", "stopped", "unreadable"}
     assert {member.value for member in HeatReason} == {
         "boiler_on",
@@ -151,7 +151,9 @@ def count_state(**changes: Any) -> HeatState:
     return replace(HeatState(boiler=False, decided=False, off_since=0.0), **changes)
 
 
-# --- §4.1: ``asked``, row by row ----------------------------------------------------------------
+# --- ``asked``, row by row ------------------------------------------------------------------------
+#
+# The rows are the cases of a question in the order they are looked at: the first that fits decides.
 
 BAD_ANSWERS: list[tuple[object, object]] = [
     (None, None),
@@ -441,9 +443,8 @@ def refuted_start(delay: float = 0.0) -> HeatState:
 @pytest.mark.parametrize("delay", [0.0, 60.0], ids=["delay-0", "delay-60"])
 @pytest.mark.parametrize("how", ["answer", "thresholds"])
 def test_a_start_after_a_decided_stop_is_a_new_attempt_a_day_later(delay: float, how: str) -> None:
-    """Plan §4.1 (2026-12-26): a start refuted (the sensor is on again), then decided off, then a
-    day later the thresholds say heat with the boiler off: a start is assumed at its delay and the
-    sensor goes off."""
+    """A start refuted (the sensor is on again), then decided off, then a day later the thresholds
+    say heat with the boiler off: a start is assumed at its delay and the sensor goes off."""
     state = refuted_start(delay)
     assert state.start_lost is True
     state = ask(state, False, False, 1500.0, delay, via=how)  # decided off: nothing lost any more
@@ -606,7 +607,7 @@ def test_a_command_that_is_no_bool_is_no_command(boiler: object) -> None:
     assert started.start_at == 500.0
 
 
-# --- §4.2: ``step`` ----------------------------------------------------------------------------
+# --- ``step`` -------------------------------------------------------------------------------------
 
 
 def test_step_with_no_clock_changes_nothing_and_knows_nothing() -> None:
@@ -653,7 +654,7 @@ def test_step_2_a_start_not_yet_due_waits() -> None:
     )
 
 
-# the verdict table, row by row
+# the verdicts, row by row: the first that fits is given
 
 
 def test_verdict_row1_boiler_unknown_gives_unknown_and_wakes_at_the_start() -> None:
@@ -847,7 +848,7 @@ def test_a_wrong_overrun_counts_as_an_hour(overrun: object) -> None:
     assert at.unavailable is True
 
 
-# the pump's reading, step 3
+# the pump's reading
 
 
 def test_reading_not_set_clears_the_pumps_three_fields() -> None:
@@ -954,8 +955,8 @@ def test_the_undoing_needs_every_condition(changes: dict[str, Any], now: float) 
 
 
 def test_a_pump_that_was_not_running_at_the_switching_off_leaves_the_minutes() -> None:
-    """¹: when the pump was not seen running at or after the switching off, the minutes count
-    whatever the pump does now."""
+    """When the pump was not seen running at or after the switching off, the minutes count whatever
+    the pump does now."""
     state = count_state(pump=False, pump_ran=False, pump_stopped_at=-500.0)
     _, verdict = stepped(state, 100.0, Pump.STOPPED)
     assert (verdict.unavailable, verdict.reason) == (False, HeatReason.OVERRUN)
@@ -975,7 +976,7 @@ def test_new_pump_forgets_the_pump_and_keeps_the_count_the_latch_and_pump_ran() 
     assert got.pump_ran is True
 
 
-# --- the sequences of §4.3 ---------------------------------------------------------------------
+# --- whole sequences of questions and pump changes ------------------------------------------------
 
 Event = tuple[Any, ...]
 
@@ -1508,10 +1509,10 @@ def test_random_sequences_step_the_same_every_second_or_at_the_dues(seed: int) -
         assert dues.verdicts[at] == every.verdicts[at], f"seed {seed}: first difference at {at}"
 
 
-# --- §4.3 e: the same stop twice within a second ----------------------------------------------
+# --- the same stop twice within a second ----------------------------------------------------------
 
 
-def test_sequence_e_the_same_stop_asked_twice_within_a_second_is_one_count_from_the_first() -> None:
+def test_the_same_stop_asked_twice_within_a_second_is_one_count_from_the_first() -> None:
     state = ask(HeatState(), True, True, 900.0)
     first = ask(state, False, True, 1000.0)
     second = ask(first, False, True, 1000.4)
@@ -1524,10 +1525,10 @@ def test_sequence_e_the_same_stop_asked_twice_within_a_second_is_one_count_from_
     assert verdict.unavailable is True
 
 
-# --- §4.3 n, direct: a start withdrawn before any step -----------------------------------------
+# --- a start withdrawn before any step ------------------------------------------------------------
 
 
-def test_sequence_n_a_start_withdrawn_before_it_went_out_keeps_the_old_latch() -> None:
+def test_a_start_withdrawn_before_it_went_out_keeps_the_old_latch() -> None:
     state, _ = stepped(ask(HeatState(), False, True, 0.0), OVERRUN)
     assert state.gone is HeatReason.MINUTES_OVER
     state = ask(state, True, False, 1000.0)
@@ -1580,7 +1581,7 @@ def test_a_start_never_sent_turns_the_sensor_off_once_and_back_to_the_old_verdic
         if not runs or runs[-1] is not value:
             runs.append(value)
     assert runs == [True, False, True]
-    # after the refutation the old verdict does not change any more
+    # after the refutation the verdict stays as it was before the start
     last_off = max(at for at in range(300, 7001) if trace.verdicts[at][0] is False)
     assert last_off < 1000 + delay + 2 * START_PROOF_S + 100
     assert trace.verdicts[7000] == (True, MINUTES)
@@ -1769,8 +1770,8 @@ def test_a_pump_stop_before_with_or_after_the_switching_off(offset: int) -> None
 
 
 def test_a_pump_stop_and_the_switching_off_at_one_instant_end_in_the_same_on_or_off() -> None:
-    """Plan K §9: for the two orders of the two events at one instant only the final on or off is
-    the same; the reason and the moment are the tables'."""
+    """For the two orders of the two events at one instant only the final on or off is the same; the
+    reason and the moment differ."""
     pump_first = run(
         [p(-100, Pump.RUNNING), q(-50, T, T), p(0, Pump.STOPPED), q(0, F, T)],
         OVERRUN,
@@ -1785,8 +1786,8 @@ def test_a_pump_stop_and_the_switching_off_at_one_instant_end_in_the_same_on_or_
     )
     assert pump_first.verdicts[0][0] is stop_first.verdicts[0][0] is False
     assert pump_first.verdicts[1000][0] is stop_first.verdicts[1000][0] is True
-    # each order follows the table: the pump that had stopped before the stop leaves the minutes;
-    # the pump seen running at the stop decides
+    # the pump that had stopped before the stop leaves the minutes; the pump seen running at the
+    # stop decides
     assert pump_first.verdicts[300] == (True, MINUTES)
     assert stop_first.verdicts[60] == (True, STOPPED_R)
 

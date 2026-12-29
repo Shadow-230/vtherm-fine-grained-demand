@@ -109,8 +109,8 @@ export function hoursWord(lang, hours) {
 
 /** What the chart says of a record, whatever it holds. */
 const CHART_WORDS = {
-  en: ["Votes and the boiler's start limit", "Boiler call (the plugin's call, not the flame)"],
-  pl: ["Głosy i próg startu kotła", "Wezwanie kotła (wezwanie wtyczki, nie płomień)"],
+  en: ["the boiler starts", "Boiler call (the plugin's call, not the flame)"],
+  pl: ["kocioł rusza", "Wezwanie kotła (wezwanie wtyczki, nie płomień)"],
 };
 
 /** The head of the house, in each case where the plugin answers. */
@@ -123,7 +123,7 @@ const HEAD = {
 
 /** The zones each case names, and those the zones card hides where `hide_off` is on. */
 const ZONES = {
-  asking: { names: ["Living room", "Bedroom", "Hallway", "Kitchen", "Study"], off: [] },
+  asking: { names: ["Living room", "Bedroom", "Kitchen"], off: [] },
   zones_off: { names: ["Living room", "Bedroom", "Pantry", "Cellar", "Guest room"], off: ["Cellar"] },
   many: { names: ["Upstairs guest bedroom above the garage number 1"], off: [] },
   all_off: { names: ["Living room", "Bedroom", "Pantry"], off: ["Living room", "Bedroom", "Pantry"] },

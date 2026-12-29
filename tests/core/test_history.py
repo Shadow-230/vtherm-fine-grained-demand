@@ -1,12 +1,14 @@
 """The 24-hour record behind the dashboard's chart: ``core/history.py``, pure, nothing raises.
 
-Written from plan-0.1-j (D.3, D.4, J.2, J.4 "J2"), not from the code. The record keeps only what
+Written from the rule, not from the code. The record keeps only what
 changed, at most one point a minute (the minute's last state) plus every change of the call, 24
 hours and the last point before them, 3,000 points at most. A point holds until the next. A gap (a
 time nobody watched) is never drawn as zero and is never claimed to be anything; a value that is
 not known is None, a zone that is not known is "unknown", never a zero. The answer's shape is
-``{from, to, zones, points: [[t, votes, call, call_on, call_off, decided_by, [[zone index,
-state]]]], power, gaps}``.
+``{from, to, zones, points: [[t, shortage, asked_w, threshold_w, call, decided_by, [[zone index,
+state]]]], gaps}``: ``shortage`` is the sum of the zones by temperature (1.0 is the start),
+``asked_w`` what the zones by power ask for and ``threshold_w`` VT's power threshold, in whole
+watts.
 
 The tests read the record the way the chart does: through ``answer_of`` (and ``to_data`` /
 ``from_data`` for the store), carrying each zone's state forward from the points that name it.
@@ -20,6 +22,7 @@ from __future__ import annotations
 import json
 import math
 import time
+from dataclasses import replace
 from itertools import pairwise
 from typing import Any, NamedTuple
 
@@ -68,24 +71,22 @@ WRONG_CLOCKS: list[object] = [None, "x", "100", math.nan, math.inf, -math.inf, T
 
 def point(
     at: float,
-    votes: float | None = 1.0,
+    shortage: float | None = 1.0,
     call: bool | None = True,
     zones: tuple[tuple[str, ZoneMark], ...] = ((ZONE_A, FULL),),
     *,
-    call_on: float | None = 1.0,
-    call_off: float | None = 0.5,
+    asked_w: float | None = 800.0,
+    threshold_w: float | None = 1500.0,
     decided_by: DecidedBy = DecidedBy.PLUGIN,
-    power_w: float | None = None,
 ) -> HistoryPoint:
     return HistoryPoint(
         at=at,
-        votes=votes,
-        call_on=call_on,
-        call_off=call_off,
+        shortage=shortage,
+        asked_w=asked_w,
+        threshold_w=threshold_w,
         call=call,
         decided_by=decided_by,
         zones=zones,
-        power_w=power_w,
     )
 
 
@@ -96,10 +97,10 @@ def seen(history: History, at: float, **changes: Any) -> History:
 
 class Row(NamedTuple):
     t: int
-    votes: float | None
+    shortage: float | None
+    asked_w: float | None
+    threshold_w: float | None
     call: bool | None
-    call_on: float | None
-    call_off: float | None
     decided_by: str
     zones: dict[str, str]
     """Every zone's state at this point, the changes carried forward; before a zone's first
@@ -111,17 +112,17 @@ def decode(answer: dict[str, Any]) -> list[Row]:
     ids = [zone["id"] for zone in answer["zones"]]
     state: dict[str, str] = {}
     rows: list[Row] = []
-    for t, votes, call, call_on, call_off, decided_by, changes in answer["points"]:
+    for t, shortage, asked_w, threshold_w, call, decided_by, changes in answer["points"]:
         for index, mark in changes:
             assert 0 <= index < len(ids)
             state[ids[index]] = mark
         rows.append(
             Row(
                 t,
-                votes,
+                shortage,
+                asked_w,
+                threshold_w,
                 call,
-                call_on,
-                call_off,
                 decided_by,
                 {z: state.get(z, "unknown") for z in ids},
             )
@@ -129,8 +130,8 @@ def decode(answer: dict[str, Any]) -> list[Row]:
     return rows
 
 
-def ask(history: History, now: float, *power: float | None) -> dict[str, Any]:
-    answer = answer_of(history, now, *power)
+def ask(history: History, now: float) -> dict[str, Any]:
+    answer = answer_of(history, now)
     json.dumps(answer, allow_nan=False)  # what goes on the wire is plain JSON
     return answer
 
@@ -150,16 +151,7 @@ def run(steps: list[tuple[float, dict[str, Any]]], *, fill: bool = True) -> Hist
             last = history.points[-1]
             moment = history.last_seen + 60
             while moment < at:
-                held = HistoryPoint(
-                    moment,
-                    last.votes,
-                    last.call_on,
-                    last.call_off,
-                    last.call,
-                    last.decided_by,
-                    last.zones,
-                    last.power_w,
-                )
+                held = replace(last, at=moment)
                 history = observe(history, held, moment, TITLES)
                 moment += 60
         history = seen(history, at, **values)
@@ -176,20 +168,19 @@ def test_the_window_and_the_cap_are_the_plans() -> None:
 
 def test_an_empty_record_answers_with_every_key_and_nothing_in_it() -> None:
     answer = ask(History(), T0)
-    assert set(answer) == {"from", "to", "zones", "points", "power", "gaps"}
+    assert set(answer) == {"from", "to", "zones", "points", "gaps"}
     assert answer["to"] == int(T0)
     assert answer["from"] == int(T0) - WINDOW_S
     assert answer["zones"] == []
     assert answer["points"] == []
-    assert answer["power"] is None
     assert answer["gaps"] == []
 
 
-def test_a_point_is_t_votes_call_limits_decider_and_the_zones_that_changed() -> None:
-    history = seen(History(), T0, votes=1.5, call=True)
+def test_a_point_is_t_the_two_sums_the_threshold_call_decider_and_the_zones_that_changed() -> None:
+    history = seen(History(), T0, shortage=1.5, call=True)
     answer = ask(history, T0 + 10)
     assert answer["zones"] == [{"id": ZONE_A, "title": "Living room"}]
-    assert answer["points"] == [[int(T0), 1.5, True, 1.0, 0.5, "plugin", [[0, "full"]]]]
+    assert answer["points"] == [[int(T0), 1.5, 800, 1500, True, "plugin", [[0, "full"]]]]
     assert (answer["from"], answer["to"]) == (int(T0 + 10) - WINDOW_S, int(T0 + 10))
 
 
@@ -198,7 +189,7 @@ def test_a_point_names_only_the_zones_that_changed() -> None:
     history = run(
         [
             (T0, {"zones": both}),
-            (T0 + 120, {"zones": ((ZONE_A, NONE), (ZONE_B, NONE)), "votes": 0.0, "call": False}),
+            (T0 + 120, {"zones": ((ZONE_A, NONE), (ZONE_B, NONE)), "shortage": 0.0, "call": False}),
         ]
     )
     answer = ask(history, T0 + 130)
@@ -223,7 +214,7 @@ def test_times_in_the_answer_are_whole_seconds() -> None:
 def test_observing_never_changes_the_record_it_is_given() -> None:
     before = seen(History(), T0)
     snapshot = (before.points, before.gaps, before.zones, before.last_seen)
-    after = seen(before, T0 + 300, votes=2.0)
+    after = seen(before, T0 + 300, shortage=2.0)
     assert after is not before
     assert (before.points, before.gaps, before.zones, before.last_seen) == snapshot
 
@@ -243,13 +234,13 @@ def test_the_same_state_seen_again_makes_no_new_point() -> None:
 def test_a_change_makes_a_point_and_the_point_before_holds_until_it() -> None:
     history = run(
         [
-            (T0, {"votes": 1.0}),
-            (T0 + 120, {"votes": 2.0}),
-            (T0 + 240, {"votes": 0.5, "call": False}),
+            (T0, {"shortage": 1.0}),
+            (T0 + 120, {"shortage": 2.0}),
+            (T0 + 240, {"shortage": 0.5, "call": False}),
         ]
     )
     rows = decode(ask(history, T0 + 250))
-    assert [(row.t, row.votes, row.call) for row in rows] == [
+    assert [(row.t, row.shortage, row.call) for row in rows] == [
         (int(T0), 1.0, True),
         (int(T0 + 120), 2.0, True),
         (int(T0 + 240), 0.5, False),
@@ -259,13 +250,14 @@ def test_a_change_makes_a_point_and_the_point_before_holds_until_it() -> None:
 @pytest.mark.parametrize(
     "change",
     [
-        {"votes": 1.5},
-        {"call_on": 2.0},
-        {"call_off": 0.25},
+        {"shortage": 1.5},
+        {"asked_w": 900.0},
+        {"threshold_w": 1600.0},
         {"decided_by": DecidedBy.VT},
-        {"zones": ((ZONE_A, ZoneMark.HALF),)},
-        {"zones": ((ZONE_A, FULL), (ZONE_B, ZoneMark.HALF_UNCOUNTED))},
-        {"power_w": 800.0},
+        {"zones": ((ZONE_A, ZoneMark.FULL_UNCOUNTED),)},
+        {"zones": ((ZONE_A, FULL), (ZONE_B, ZoneMark.FULL_UNCOUNTED))},
+        {"shortage": None},
+        {"threshold_w": None},
     ],
     ids=lambda change: next(iter(change)),
 )
@@ -275,22 +267,22 @@ def test_a_change_of_any_part_of_the_state_is_a_point(change: dict[str, Any]) ->
 
 
 def test_a_new_limit_is_recorded_as_it_was_then() -> None:
-    """The limit, and who decided, as it was then: not today's limit for yesterday's point."""
+    """The threshold as it was then: not today's for yesterday's point."""
     history = run(
         [
-            (T0, {"call_on": 1.5, "call_off": 0.5}),
-            (T0 + 300, {"call_on": 2.5, "call_off": 1.0}),
+            (T0, {"asked_w": 700.0, "threshold_w": 1500.0}),
+            (T0 + 300, {"asked_w": 900.0, "threshold_w": 2000.0}),
         ]
     )
     rows = decode(ask(history, T0 + 310))
-    assert [(row.call_on, row.call_off) for row in rows] == [(1.5, 0.5), (2.5, 1.0)]
+    assert [(row.asked_w, row.threshold_w) for row in rows] == [(700, 1500), (900, 2000)]
 
 
 def test_who_decided_is_recorded_as_it_was_then() -> None:
     history = run(
         [
             (T0, {"decided_by": DecidedBy.PLUGIN}),
-            (T0 + 300, {"decided_by": DecidedBy.VT, "call": None, "votes": None}),
+            (T0 + 300, {"decided_by": DecidedBy.VT, "call": None, "shortage": None}),
             (T0 + 600, {"decided_by": DecidedBy.PLUGIN}),
         ]
     )
@@ -304,31 +296,31 @@ def test_who_decided_is_recorded_as_it_was_then() -> None:
 def test_the_minutes_last_state_stands_and_makes_one_point() -> None:
     history = run(
         [
-            (T0 + 600, {"votes": 1.0}),
-            (T0 + 660, {"votes": 2.0}),
-            (T0 + 670, {"votes": 3.0}),
-            (T0 + 690, {"votes": 4.0}),
-            (T0 + 710, {"votes": 5.0}),
+            (T0 + 600, {"shortage": 1.0}),
+            (T0 + 660, {"shortage": 2.0}),
+            (T0 + 670, {"shortage": 3.0}),
+            (T0 + 690, {"shortage": 4.0}),
+            (T0 + 710, {"shortage": 5.0}),
         ]
     )
     rows = decode(ask(history, T0 + 720))
     minutes = [row.t // 60 for row in rows]
     assert len(minutes) == len(set(minutes))  # not two in a minute
-    assert rows[-1].votes == 5.0  # the last state of the minute 660..719 stands
-    assert 2.0 not in [row.votes for row in rows]
-    assert 3.0 not in [row.votes for row in rows]
+    assert rows[-1].shortage == 5.0  # the last state of the minute 660..719 stands
+    assert 2.0 not in [row.shortage for row in rows]
+    assert 3.0 not in [row.shortage for row in rows]
 
 
 def test_a_state_that_turned_back_within_the_minute_leaves_no_point() -> None:
     history = run(
         [
-            (T0, {"votes": 1.0}),
-            (T0 + 70, {"votes": 2.0}),
-            (T0 + 80, {"votes": 1.0}),
+            (T0, {"shortage": 1.0}),
+            (T0 + 70, {"shortage": 2.0}),
+            (T0 + 80, {"shortage": 1.0}),
         ]
     )
     rows = decode(ask(history, T0 + 90))
-    assert [(row.t, row.votes) for row in rows] == [(int(T0), 1.0)]
+    assert [(row.t, row.shortage) for row in rows] == [(int(T0), 1.0)]
 
 
 def test_every_change_of_the_call_is_kept_even_within_a_minute() -> None:
@@ -352,14 +344,14 @@ def test_every_change_of_the_call_is_kept_even_within_a_minute() -> None:
 
 
 def test_a_change_after_a_change_of_the_call_in_its_minute_does_not_lose_the_call() -> None:
-    """The call went to false, then the votes changed within the same minute: the call's own
+    """The call went to false, then the sum changed within the same minute: the call's own
     change stays, and what the call was before it is not lost either."""
     history = run(
         [
-            (T0, {"call": True, "votes": 2.0}),
-            (T0 + 300, {"call": True, "votes": 3.0}),
-            (T0 + 320, {"call": False, "votes": 0.5}),
-            (T0 + 330, {"call": False, "votes": 0.25}),
+            (T0, {"call": True, "shortage": 2.0}),
+            (T0 + 300, {"call": True, "shortage": 3.0}),
+            (T0 + 320, {"call": False, "shortage": 0.5}),
+            (T0 + 330, {"call": False, "shortage": 0.25}),
         ]
     )
     rows = decode(ask(history, T0 + 340))
@@ -371,15 +363,15 @@ def test_a_change_after_a_change_of_the_call_in_its_minute_does_not_lose_the_cal
         True,
         False,
     ]
-    assert rows[-1].votes == 0.25
+    assert rows[-1].shortage == 0.25
 
 
 def test_the_first_state_ever_seen_keeps_its_call_when_the_call_changes_in_its_minute() -> None:
     history = run(
         [
-            (T0, {"call": True, "votes": 2.0}),
-            (T0 + 20, {"call": False, "votes": 0.5}),
-            (T0 + 30, {"call": False, "votes": 0.25}),
+            (T0, {"call": True, "shortage": 2.0}),
+            (T0 + 20, {"call": False, "shortage": 0.5}),
+            (T0 + 30, {"call": False, "shortage": 0.25}),
         ]
     )
     rows = decode(ask(history, T0 + 40))
@@ -387,7 +379,7 @@ def test_the_first_state_ever_seen_keeps_its_call_when_the_call_changes_in_its_m
 
 
 def test_ten_relay_zones_switching_twice_a_minute_for_a_day_stay_within_the_size() -> None:
-    """The worst case of the plan: one point a minute, 1,440 points a day, about 150 kB."""
+    """The worst case: one point a minute, 1,440 points a day, about 150 kB."""
     ids = [f"zone-{n}" for n in range(10)]
     titles = {uid: f"Zone {n}" for n, uid in enumerate(ids)}
     history = History()
@@ -415,7 +407,7 @@ def test_an_ordinary_day_stays_small() -> None:
     for n in range(300):
         at = T0 + n * 280
         marks = tuple((uid, FULL if (n + i) % 3 == 0 else NONE) for i, uid in enumerate(ids))
-        history = observe(history, point(at, votes=float(n % 7), zones=marks), at)
+        history = observe(history, point(at, shortage=float(n % 7), zones=marks), at)
     assert len(history.points) <= 300
     assert len(json.dumps(to_data(history), separators=(",", ":"))) < 60_000
 
@@ -427,7 +419,7 @@ def test_the_oldest_points_go_when_the_cap_is_reached() -> None:
     count = 4000
     for n in range(count):
         at = T0 + n * step
-        history = observe(history, point(at, call=n % 2 == 0, votes=float(n % 5)), at)
+        history = observe(history, point(at, call=n % 2 == 0, shortage=float(n % 5)), at)
     now = T0 + (count - 1) * step
     answer = ask(history, now)
     assert len(answer["points"]) <= MAX_POINTS
@@ -442,29 +434,29 @@ def test_the_oldest_points_go_when_the_cap_is_reached() -> None:
 def test_what_is_older_than_a_day_goes_but_the_last_point_before_the_window_stays() -> None:
     history = run(
         [
-            (T0, {"votes": 1.0}),
-            (T0 + 1000, {"votes": 2.0}),
-            (T0 + 2000, {"votes": 3.0}),
+            (T0, {"shortage": 1.0}),
+            (T0 + 1000, {"shortage": 2.0}),
+            (T0 + 2000, {"shortage": 3.0}),
         ]
     )
     now = T0 + DAY + 1500  # the window starts at T0 + 1500, between the second and the third
-    history = observe(history, point(now, votes=4.0), now)
+    history = observe(history, point(now, shortage=4.0), now)
     rows = decode(ask(history, now))
-    assert [row.votes for row in rows] == [2.0, 3.0, 4.0]
+    assert [row.shortage for row in rows] == [2.0, 3.0, 4.0]
     assert rows[0].t < int(now) - WINDOW_S  # the point before says what held at the start
 
 
 def test_a_point_inside_the_window_is_never_dropped() -> None:
-    history = run([(T0, {"votes": 1.0}), (T0 + 600, {"votes": 2.0})])
+    history = run([(T0, {"shortage": 1.0}), (T0 + 600, {"shortage": 2.0})])
     now = T0 + DAY - 10
-    history = observe(history, point(now, votes=3.0), now)
-    assert [row.votes for row in decode(ask(history, now))] == [1.0, 2.0, 3.0]
+    history = observe(history, point(now, shortage=3.0), now)
+    assert [row.shortage for row in decode(ask(history, now))] == [1.0, 2.0, 3.0]
 
 
 def test_the_answer_leaves_out_what_the_window_has_left_since_the_last_observation() -> None:
     """Nobody observes for a day and a half (the plugin was not running): the answer is asked
     later than the record was written."""
-    history = run([(T0, {"votes": 1.0}), (T0 + 600, {"votes": 2.0})])
+    history = run([(T0, {"shortage": 1.0}), (T0 + 600, {"shortage": 2.0})])
     now = T0 + 3 * DAY
     answer = ask(history, now)
     assert answer["points"] == []  # nothing is known of this window
@@ -477,14 +469,14 @@ def test_the_answer_leaves_out_what_the_window_has_left_since_the_last_observati
 def test_a_clock_gone_back_drops_what_is_later_than_it() -> None:
     history = run(
         [
-            (T0, {"votes": 1.0}),
-            (T0 + 600, {"votes": 2.0}),
-            (T0 + 1200, {"votes": 3.0}),
+            (T0, {"shortage": 1.0}),
+            (T0 + 600, {"shortage": 2.0}),
+            (T0 + 1200, {"shortage": 3.0}),
         ]
     )
-    later = observe(history, point(T0 + 700, votes=9.0), T0 + 700, TITLES)
+    later = observe(history, point(T0 + 700, shortage=9.0), T0 + 700, TITLES)
     rows = decode(ask(later, T0 + 710))
-    assert [(row.t, row.votes) for row in rows] == [
+    assert [(row.t, row.shortage) for row in rows] == [
         (int(T0), 1.0),
         (int(T0 + 600), 2.0),
         (int(T0 + 700), 9.0),
@@ -494,10 +486,10 @@ def test_a_clock_gone_back_drops_what_is_later_than_it() -> None:
 
 
 def test_a_clock_gone_back_leaves_no_gap_or_point_in_the_future() -> None:
-    history = run([(T0, {}), (T0 + 600, {"votes": 2.0})])
-    history = observe(history, point(T0 + 5000, votes=3.0), T0 + 5000)  # a gap before it
+    history = run([(T0, {}), (T0 + 600, {"shortage": 2.0})])
+    history = observe(history, point(T0 + 5000, shortage=3.0), T0 + 5000)  # a gap before it
     assert ask(history, T0 + 5000)["gaps"] != []
-    back = observe(history, point(T0 + 300, votes=7.0), T0 + 300)
+    back = observe(history, point(T0 + 300, shortage=7.0), T0 + 300)
     answer = ask(back, T0 + 310)
     assert all(row[0] <= int(T0 + 300) for row in answer["points"])
     assert all(end <= int(T0 + 310) for _start, end in answer["gaps"])
@@ -511,15 +503,15 @@ def test_a_point_from_the_future_of_its_own_clock_is_left_out() -> None:
 
 
 def test_a_point_older_than_the_end_of_the_record_is_left_out() -> None:
-    before = run([(T0, {}), (T0 + 600, {"votes": 2.0})])
-    after = observe(before, point(T0 + 300, votes=8.0), T0 + 700)
+    before = run([(T0, {}), (T0 + 600, {"shortage": 2.0})])
+    after = observe(before, point(T0 + 300, shortage=8.0), T0 + 700)
     assert after.points == before.points
 
 
 @pytest.mark.parametrize("clock", WRONG_CLOCKS, ids=repr)
 def test_a_clock_that_fails_changes_nothing(clock: object) -> None:
     before = seen(History(), T0)
-    after = observe(before, point(T0 + 120, votes=5.0), clock, TITLES)
+    after = observe(before, point(T0 + 120, shortage=5.0), clock, TITLES)
     assert after.points == before.points
     assert after.gaps == before.gaps
     assert after.last_seen == before.last_seen
@@ -541,24 +533,43 @@ def test_a_failing_clock_on_an_empty_record_leaves_it_empty() -> None:
 
 
 @pytest.mark.parametrize("wrong", WRONG_NUMBERS, ids=repr)
-@pytest.mark.parametrize("field", ["votes", "call_on", "call_off", "power_w"])
+@pytest.mark.parametrize("field", ["shortage", "asked_w", "threshold_w"])
 def test_a_wrong_number_is_not_known_never_a_zero(field: str, wrong: Any) -> None:
     history = observe(History(), point(T0, **{field: wrong}), T0)
     assert len(history.points) == 1
     assert getattr(history.points[0], field) is None
-    answer = ask(history, T0, 1500.0, 1000.0)
-    index = {"votes": 1, "call_on": 3, "call_off": 4}.get(field)
-    if index is not None:
-        assert answer["points"][0][index] is None
-    else:
-        assert answer["power"]["points"] == []
+    index = {"shortage": 1, "asked_w": 2, "threshold_w": 3}[field]
+    assert ask(history, T0)["points"][0][index] is None
+
+
+@pytest.mark.parametrize(
+    ("field", "given", "kept"),
+    [
+        ("shortage", 0.123449, 0.1234),
+        ("shortage", 0.999951, 0.9999),  # under the start it never reads as the start
+        ("shortage", 1.0, 1.0),
+        ("shortage", 0.0, 0.0),
+        ("asked_w", 1234.4, 1234),
+        ("asked_w", 1234.6, 1235),
+        ("asked_w", 0.0, 0),
+        ("threshold_w", 1499.7, 1500),
+        ("threshold_w", 1e7, 10_000_000),
+    ],
+)
+def test_the_sum_is_kept_to_four_places_and_the_watts_whole(
+    field: str, given: float, kept: float
+) -> None:
+    history = observe(History(), point(T0, **{field: given}), T0)
+    assert getattr(history.points[0], field) == kept
+    index = {"shortage": 1, "asked_w": 2, "threshold_w": 3}[field]
+    assert ask(history, T0)["points"][0][index] == kept
 
 
 @pytest.mark.parametrize("wrong", [None, "yes", "true", 1, 0, 1.0, [], math.nan])
 def test_a_call_that_is_not_true_or_false_is_no_answer(wrong: Any) -> None:
     history = observe(History(), point(T0, call=wrong), T0)
     assert history.points[0].call is None
-    assert ask(history, T0)["points"][0][2] is None
+    assert ask(history, T0)["points"][0][4] is None
 
 
 @pytest.mark.parametrize("wrong", [None, "other", "", 1, True, [], "PLUGIN "])
@@ -578,15 +589,15 @@ def test_the_decider_is_the_plugin_or_vt_nothing_else() -> None:
     assert {row[5] for row in ask(history, T0 + 130)["points"]} == {"plugin", "vt"}
 
 
-def test_votes_that_are_not_known_stay_null_and_are_a_change_from_a_known_sum() -> None:
-    history = run([(T0, {"votes": 0.0}), (T0 + 120, {"votes": None, "call": None})])
+def test_a_sum_that_is_not_known_stays_null_and_is_a_change_from_a_known_one() -> None:
+    history = run([(T0, {"shortage": 0.0}), (T0 + 120, {"shortage": None, "call": None})])
     rows = decode(ask(history, T0 + 130))
-    assert [row.votes for row in rows] == [0.0, None]
+    assert [row.shortage for row in rows] == [0.0, None]
     assert [row.call for row in rows] == [True, None]
 
 
-def test_votes_of_zero_are_a_known_zero_and_not_null() -> None:
-    history = seen(History(), T0, votes=0.0)
+def test_a_sum_of_zero_is_a_known_zero_and_not_null() -> None:
+    history = seen(History(), T0, shortage=0.0)
     assert ask(history, T0)["points"][0][1] == 0.0
     assert ask(history, T0)["points"][0][1] is not None
 
@@ -595,13 +606,13 @@ def test_a_vt_decision_with_no_answer_of_the_plugin_is_drawn_so() -> None:
     history = seen(
         History(),
         T0,
-        votes=None,
+        shortage=None,
         call=None,
         decided_by=DecidedBy.VT,
         zones=((ZONE_A, UNKNOWN), (ZONE_B, UNKNOWN)),
     )
     (row,) = decode(ask(history, T0))
-    assert (row.votes, row.call, row.decided_by) == (None, None, "vt")
+    assert (row.shortage, row.call, row.decided_by) == (None, None, "vt")
     assert row.zones == {ZONE_A: "unknown", ZONE_B: "unknown"}
 
 
@@ -662,7 +673,7 @@ def test_a_zone_removed_leaves_the_list_once_no_point_in_the_window_names_it() -
 
 def test_a_zone_renamed_has_its_new_title_at_all_its_points() -> None:
     history = seen(History(), T0)
-    history = observe(history, point(T0 + 300, votes=2.0), T0 + 300, {ZONE_A: "Study"})
+    history = observe(history, point(T0 + 300, shortage=2.0), T0 + 300, {ZONE_A: "Study"})
     answer = ask(history, T0 + 310)
     assert answer["zones"] == [{"id": ZONE_A, "title": "Study"}]
     assert [row.zones for row in decode(answer)] == [{ZONE_A: "full"}, {ZONE_A: "full"}]
@@ -677,7 +688,7 @@ def test_two_zones_with_their_titles_swapped_keep_their_own_states() -> None:
     )
     history = observe(
         history,
-        point(T0 + 300, zones=((ZONE_A, FULL), (ZONE_B, NONE)), votes=2.0),
+        point(T0 + 300, zones=((ZONE_A, FULL), (ZONE_B, NONE)), shortage=2.0),
         T0 + 300,
         {ZONE_A: "Bedroom", ZONE_B: "Living room"},
     )
@@ -711,7 +722,7 @@ def test_a_zone_without_a_title_is_listed_by_its_id() -> None:
 @pytest.mark.parametrize("title", [None, "", "   ", 5, [], math.nan, True])
 def test_a_wrong_title_never_replaces_a_title_that_is_known(title: Any) -> None:
     history = observe(History(), point(T0), T0, {ZONE_A: "Study"})
-    history = observe(history, point(T0 + 300, votes=2.0), T0 + 300, {ZONE_A: title})
+    history = observe(history, point(T0 + 300, shortage=2.0), T0 + 300, {ZONE_A: title})
     assert ask(history, T0 + 310)["zones"] == [{"id": ZONE_A, "title": "Study"}]
 
 
@@ -784,7 +795,7 @@ def test_the_answer_a_moment_after_the_last_observation_has_no_gap() -> None:
 def test_a_gap_is_never_a_zero() -> None:
     """What the point before a gap says does not become what was seen inside it: the chart draws
     the gap from the answer's ``gaps`` and every point is a real observation."""
-    history = run([(T0, {"votes": 3.0}), (T0 + 3600, {"votes": 3.0})], fill=False)
+    history = run([(T0, {"shortage": 3.0}), (T0 + 3600, {"shortage": 3.0})], fill=False)
     answer = ask(history, T0 + 3610)
     assert answer["gaps"] == [[int(T0), int(T0 + 3600)]]
     assert all(row[1] == 3.0 for row in answer["points"])
@@ -824,15 +835,18 @@ def test_a_gap_over_the_start_of_the_window_begins_at_the_start() -> None:
 
 def stored_house() -> History:
     """Five minutes of changes, a restart's worth of zones."""
-    half = ((ZONE_A, ZoneMark.HALF), (ZONE_B, NONE))
+    waiting = ((ZONE_A, ZoneMark.FULL_UNCOUNTED), (ZONE_B, NONE))
     both = ((ZONE_A, FULL), (ZONE_B, ZoneMark.FULL_UNCOUNTED))
     return run(
         [
-            (T0, {"votes": 0.0, "call": False, "zones": ((ZONE_A, NONE), (ZONE_B, NONE))}),
-            (T0 + 300, {"votes": 1.0, "call": False, "zones": half}),
-            (T0 + 600, {"votes": 1.5, "call": True, "zones": ((ZONE_A, FULL), (ZONE_B, NONE))}),
-            (T0 + 900, {"votes": 2.5, "call": True, "zones": both}),
-            (T0 + 1200, {"votes": 0.0, "call": False, "zones": ((ZONE_A, NONE), (ZONE_B, NONE))}),
+            (T0, {"shortage": 0.0, "call": False, "zones": ((ZONE_A, NONE), (ZONE_B, NONE))}),
+            (T0 + 300, {"shortage": 1.0, "call": False, "zones": waiting}),
+            (T0 + 600, {"shortage": 1.5, "call": True, "zones": ((ZONE_A, FULL), (ZONE_B, NONE))}),
+            (T0 + 900, {"shortage": 2.5, "call": True, "zones": both}),
+            (
+                T0 + 1200,
+                {"shortage": 0.0, "call": False, "zones": ((ZONE_A, NONE), (ZONE_B, NONE))},
+            ),
         ]
     )
 
@@ -862,7 +876,7 @@ def test_a_restart_after_a_stop_keeps_the_record_and_the_stop_is_a_gap() -> None
     stopped_at = float(history.last_seen or 0)
     back = through_the_file(history, stopped_at + 3600)
     answer = ask(back, stopped_at + 3600)
-    assert [row.votes for row in decode(answer)] == [0.0, 1.0, 1.5, 2.5, 0.0]
+    assert [row.shortage for row in decode(answer)] == [0.0, 1.0, 1.5, 2.5, 0.0]
     assert answer["gaps"] == [[int(stopped_at), int(stopped_at + 3600)]]
 
 
@@ -879,16 +893,7 @@ def test_the_first_observation_after_a_restart_is_a_point_even_when_nothing_chan
 
 def history_point_of(history: History, at: float) -> HistoryPoint:
     last = history.points[-1]
-    return HistoryPoint(
-        at,
-        last.votes,
-        last.call_on,
-        last.call_off,
-        last.call,
-        last.decided_by,
-        last.zones,
-        last.power_w,
-    )
+    return replace(last, at=at)
 
 
 def test_a_crash_is_a_gap_from_the_last_write() -> None:
@@ -905,8 +910,8 @@ def test_a_restored_record_goes_on_where_it_was() -> None:
     history = stored_house()
     now = float(history.last_seen or 0) + 3600
     back = through_the_file(history, now)
-    back = observe(back, point(now + 30, votes=5.0), now + 30, TITLES)
-    assert [row.votes for row in decode(ask(back, now + 40))][-1] == 5.0
+    back = observe(back, point(now + 30, shortage=5.0), now + 30, TITLES)
+    assert [row.shortage for row in decode(ask(back, now + 40))][-1] == 5.0
     assert len(back.points) == len(history.points) + 1
 
 
@@ -924,7 +929,7 @@ def test_a_restored_record_goes_on_where_it_was() -> None:
         {"points": {"a": 1}},
         {"points": [None, 5, "x", [], {}, "[]", "null", "[1,2]", "{}"]},
         {"points": ["not json", "[", "[[[[[[[[[[[[[[[[[[[["]},
-        {"points": [json.dumps([T0, 1.0, True, 1.0, 0.5, 9, [], None])]},
+        {"points": [json.dumps([T0, 1.0, 800, 1500, True, 9, []])]},
         {"last_seen": "x", "zones": "y", "points": "z", "gaps": "w"},
     ],
     ids=lambda data: json.dumps(data, default=repr)[:60],
@@ -995,7 +1000,7 @@ def test_a_zone_after_an_unreadable_point_is_unknown_until_a_point_names_it() ->
     now = float(history.last_seen or 0)
     rows = decode(ask(from_data(data, now), now))
     by_time = {row.t: row for row in rows}
-    assert by_time[int(T0 + 300)].zones[ZONE_A] == "half"
+    assert by_time[int(T0 + 300)].zones[ZONE_A] == "full_uncounted"
     assert by_time[int(T0 + 900)].zones[ZONE_A] in {
         "full",
         "unknown",
@@ -1015,12 +1020,12 @@ def test_a_zone_after_an_unreadable_point_is_unknown_until_a_point_names_it() ->
         lambda row: [*row[:5], 7, *row[6:]],  # a decider that is not on the list
         lambda row: [*row[:5], True, *row[6:]],
         lambda row: [*row[:5], "plugin", *row[6:]],
-        lambda row: [*row[:6], "x", row[7]],  # zone codes that are not a list
-        lambda row: [*row[:6], [0], row[7]],  # an odd number of codes
-        lambda row: [*row[:6], [99, 1], row[7]],  # a zone that is not in the list
-        lambda row: [*row[:6], [-1, 1], row[7]],
-        lambda row: [*row[:6], [True, 1], row[7]],
-        lambda row: [*row[:6], [0, 99], row[7]],  # a state that does not exist
+        lambda row: [*row[:6], "x"],  # zone codes that are not a list
+        lambda row: [*row[:6], [0]],  # an odd number of codes
+        lambda row: [*row[:6], [99, 1]],  # a zone that is not in the list
+        lambda row: [*row[:6], [-1, 1]],
+        lambda row: [*row[:6], [True, 1]],
+        lambda row: [*row[:6], [0, 99]],  # a state that does not exist
     ],
     ids=range(15),
 )
@@ -1044,15 +1049,14 @@ def test_a_wrong_number_in_a_stored_point_is_not_known_never_a_zero() -> None:
     history = stored_house()
     data = to_data(history)
     row = json.loads(data["points"][1])
-    row[1] = "lots"  # the votes
-    row[3] = None  # the call's limit
-    row[7] = "big"  # the power
+    row[1] = "lots"  # the sum by temperature
+    row[2] = None  # the watts asked for
+    row[3] = "big"  # the threshold
     data["points"][1] = json.dumps(row)
     now = float(history.last_seen or 0)
     rows = decode(ask(from_data(data, now), now))
     changed = next(r for r in rows if r.t == int(T0 + 300))
-    assert changed.votes is None
-    assert changed.call_on is None
+    assert (changed.shortage, changed.asked_w, changed.threshold_w) == (None, None, None)
 
 
 def test_a_stored_point_from_the_future_is_dropped() -> None:
@@ -1092,7 +1096,7 @@ def test_a_huge_store_is_read_within_the_caps() -> None:
     data = to_data(history)
     rows = []
     for n in range(20_000):
-        rows.append(json.dumps([int(T0) + n * 3, 1.0, n % 2 == 0, 1.0, 0.5, 1, [], None]))
+        rows.append(json.dumps([int(T0) + n * 3, 1.0, 800, 1500, n % 2 == 0, 1, []]))
     data["points"] = rows
     data["zones"] = [[f"zone-{n}", "title"] for n in range(100_000)]
     data["gaps"] = [[int(T0) + n * 3, int(T0) + n * 3 + 1] for n in range(20_000)]
@@ -1121,68 +1125,26 @@ def test_a_store_written_without_points_is_an_empty_record_not_a_gap() -> None:
     assert ask(back, T0)["gaps"] == []
 
 
-# --- power: its criterion on and off, unknown is not zero ----------------------------------------
+# --- the stored row ------------------------------------------------------------------------------
 
 
-def test_with_the_criterion_off_there_is_no_power_in_the_answer() -> None:
-    history = run([(T0, {"power_w": 500.0}), (T0 + 120, {"power_w": 900.0})])
-    assert ask(history, T0 + 130)["power"] is None
-    assert ask(history, T0 + 130, None, None)["power"] is None
-    assert ask(history, T0 + 130, None, 1000.0)["power"] is None
+def test_a_stored_row_is_the_time_the_sums_the_threshold_the_call_the_decider_and_codes() -> None:
+    history = seen(History(), T0, shortage=0.5, asked_w=600.0, threshold_w=None, call=False)
+    (row,) = [json.loads(text) for text in to_data(history)["points"]]
+    assert row[:6] == [int(T0), 0.5, 600, None, False, 1]
+    assert len(row) == 7
 
 
-def test_with_the_criterion_on_the_power_has_its_limits_and_only_its_changes() -> None:
-    history = run(
-        [
-            (T0, {"power_w": 500.0}),
-            (T0 + 120, {"power_w": 500.0, "votes": 2.0}),  # the votes changed, the power did not
-            (T0 + 240, {"power_w": 1800.0}),
-            (T0 + 360, {"power_w": 0.0}),
-        ]
-    )
-    power = ask(history, T0 + 370, 1500.0, 1000.0)["power"]
-    assert power == {
-        "on_w": 1500,
-        "off_w": 1000,
-        "points": [[int(T0), 500], [int(T0 + 240), 1800], [int(T0 + 360), 0]],
-    }
-
-
-def test_a_power_that_is_not_known_is_null_in_the_series_and_not_zero() -> None:
-    history = run(
-        [
-            (T0, {"power_w": 500.0}),
-            (T0 + 120, {"power_w": None}),
-            (T0 + 240, {"power_w": 0.0}),
-        ]
-    )
-    power = ask(history, T0 + 250, 1500.0, 1000.0)["power"]
-    assert power is not None
-    assert power["points"] == [[int(T0), 500], [int(T0 + 120), None], [int(T0 + 240), 0]]
-
-
-def test_a_power_that_was_never_known_has_no_points() -> None:
-    history = run([(T0, {}), (T0 + 120, {"votes": 2.0})])
-    power = ask(history, T0 + 130, 1500.0, 1000.0)["power"]
-    assert power is not None
-    assert power["points"] == []
-    assert (power["on_w"], power["off_w"]) == (1500, 1000)
-
-
-@pytest.mark.parametrize("wrong", [math.nan, math.inf, "1500", True, -5.0])
-def test_a_wrong_limit_of_the_criterion_is_null_and_the_answer_stays_plain_json(wrong: Any) -> None:
-    history = seen(History(), T0, power_w=500.0)
-    power = ask(history, T0, wrong, 1000.0)["power"]
-    assert power is not None
-    assert power["on_w"] is None
-    power = ask(history, T0, 1500.0, wrong)["power"]
-    assert power is not None
-    assert power["off_w"] is None
-
-
-def test_the_power_of_a_point_before_a_gap_is_not_carried_over_it() -> None:
-    history = run([(T0, {"power_w": 500.0}), (T0 + 3600, {"power_w": 500.0})], fill=False)
-    power = ask(history, T0 + 3610, 1500.0, 1000.0)["power"]
-    assert power is not None
-    assert power["points"] == [[int(T0), 500]]  # unchanged: one row, the gap says the rest
-    assert ask(history, T0 + 3610)["gaps"] == [[int(T0), int(T0 + 3600)]]
+@pytest.mark.parametrize(
+    "row",
+    [
+        [T0, 1.0, True, 1.0, 0.5, 1, [], None],  # the eight fields of the earlier record
+        [T0, 1.0, True, 1.0, 0.5, 1, [0, 4], 800.0],
+    ],
+    ids=["no zones", "with a zone"],
+)
+def test_a_record_of_the_earlier_shape_is_not_read(row: list[Any]) -> None:
+    data = {"last_seen": T0, "zones": [[ZONE_A, "Room"]], "points": [json.dumps(row)], "gaps": []}
+    back = from_data(data, T0 + 60)
+    assert back.points == ()
+    assert ask(back, T0 + 60)["points"] == []

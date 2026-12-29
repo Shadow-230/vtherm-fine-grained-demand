@@ -126,6 +126,16 @@ function names(label: string, titles: readonly string[]): TemplateResult | typeo
   return titles.length === 0 ? nothing : html`<p class="grey small">${label}: ${titles.join(", ")}</p>`;
 }
 
+/** "Zones that count: 2 of 3: Kitchen (1200 W), Hall (0.1 °C missing)", by power first. */
+export function zonesCounted(zones: NonNullable<HouseCard["zones"]>, t: Translate): TemplateResult {
+  return html`<p class="counted">
+    <strong>${t("dashboard.house.zones.counted", { n: zones.counted.length, m: zones.total })}</strong>${zones.counted
+      .length === 0
+      ? nothing
+      : html`<span class="names">: ${zones.counted.join(", ")}</span>`}
+  </p>`;
+}
+
 /** Which zones count and which do not, and why: the house widget's, the card's. Where the zones were
  * not checked (the last check failed) it says so; where there is no answer it draws nothing. */
 export function zonesThatCount(card: HouseCard, shown: Shown, t: Translate): TemplateResult | typeof nothing {
@@ -134,16 +144,15 @@ export function zonesThatCount(card: HouseCard, shown: Shown, t: Translate): Tem
     return shown.kind === "view" ? html`<p class="grey small">${t("dashboard.house.zones.not_checked")}</p>` : nothing;
   }
   return html`
-    <p class="counted">
-      <strong>${t("dashboard.house.zones.counted", { n: zones.counted.length, m: zones.total })}</strong>${zones.counted
-        .length === 0
-        ? nothing
-        : html`<span class="names">: ${zones.counted.join(", ")}</span>`}
-    </p>
+    ${zonesCounted(zones, t)}
     ${names(t("dashboard.house.zones.closed"), zones.closed)}
-    ${names(t("dashboard.house.zones.opening"), zones.opening)}
     ${names(t("dashboard.house.zones.opening_unknown"), zones.openingUnknown)}
-    ${names(t("dashboard.house.zones.joining"), zones.joining)}
+    ${names(t("dashboard.house.zones.held_open"), zones.heldOpen)}
+    ${names(t("dashboard.house.zones.silent"), zones.silent)}
+    ${names(t("dashboard.house.zones.no_way"), zones.noWay)}
+    ${names(t("dashboard.house.zones.no_percent"), zones.noPercent)}
+    ${names(t("dashboard.house.zones.no_power"), zones.noPower)}
+    ${names(t("dashboard.house.zones.not_alone"), zones.notAlone)}
     ${names(t("dashboard.house.zones.unreadable"), zones.unreadable)}
   `;
 }

@@ -6,7 +6,8 @@ given and VT was asked, reads what the runtime then holds, and writes nothing bu
 file can only empty the chart.
 
 What is recorded is what VT gets (``runtime.command``), not the last evaluation's result; while
-the evaluation failed or the plugin is blind, the votes, the power and every zone are "not known".
+the evaluation failed or the plugin is blind, both sums and every zone are "not known". VT's power
+threshold is recorded as it was then: the chart draws the power as a share of it.
 The store is written at most every ``SAVE_DELAY_S`` and at stop; a crash loses the time since the
 last write, which is then a gap.
 
@@ -40,8 +41,17 @@ from .core.history import (
     observe,
     to_data,
 )
-from .core.house import HouseReason, Outcome, ZoneShare
-from .entity import ZoneRequest, zone_request_state
+from .core.house import Outcome, ZoneShare
+from .core.params import usable_threshold
+from .entity import (
+    ZoneRequest,
+    asked_watts,
+    house_asked,
+    house_judged,
+    share_of_start,
+    watts_up,
+    zone_request_state,
+)
 from .runtime import ControlState
 from .websocket_api import NOT_RUNNING, running_runtime
 
@@ -65,7 +75,7 @@ _LOGGER = logging.getLogger(__name__)
 
 COMMAND: Final = f"{DOMAIN}/history"
 """The command's name, as the chart sends it."""
-STORE_VERSION: Final = 1
+STORE_VERSION: Final = 3
 SAVE_DELAY_S: Final = 600
 """The record is written at most this often while running, and at stop."""
 HISTORY_KEY: HassKey[HistoryRecorder] = HassKey(f"{DOMAIN}_history")
@@ -79,55 +89,68 @@ def store_key(entry_id: str) -> str:
     return f"{DOMAIN}.{entry_id}.history"
 
 
-def _store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+class _RecordStore(Store[dict[str, Any]]):
+    """The record's file."""
+
+    async def _async_migrate_func(
+        self, old_major_version: int, old_minor_version: int, old_data: Any
+    ) -> dict[str, Any]:
+        """A file of an older version holds one measure for all the zones, which the chart does not
+        have: the record starts again, and that is no fault."""
+        if not 0 < old_major_version < STORE_VERSION:
+            raise NotImplementedError
+        _LOGGER.info("The history for the dashboard starts again: the old one has another measure")
+        return to_data(History())
+
+
+def _store(hass: HomeAssistant, entry_id: str) -> _RecordStore:
     # Atomic: a write cut short would leave a damaged file, for which Home Assistant raises a
     # critical repair of its own.
-    return Store(hass, STORE_VERSION, store_key(entry_id), atomic_writes=True)
+    return _RecordStore(hass, STORE_VERSION, store_key(entry_id), atomic_writes=True)
 
 
 def _mark(view: ZoneView, share: ZoneShare | None) -> ZoneMark:
     """The zone's state for the chart; ``share`` None: the house did not judge it."""
-    request = zone_request_state(view, False)
+    request = zone_request_state(view, share, False)
     if share is None or request is None:
         return ZoneMark.UNKNOWN
-    counted = share.weighted > 0.0
-    if request is ZoneRequest.FULL:
+    if request is ZoneRequest.ASKS:
+        counted = share.part > 0.0 or share.member is not None
         return ZoneMark.FULL if counted else ZoneMark.FULL_UNCOUNTED
-    if request is ZoneRequest.PARTIAL:
-        return ZoneMark.HALF if counted else ZoneMark.HALF_UNCOUNTED
     return ZoneMark.NONE
 
 
 def house_point(runtime: ZbdRuntime, now: float) -> tuple[HistoryPoint, dict[str, str]]:
     """What the runtime holds at ``now`` (UTC seconds) as a point of the record, and the zones'
     titles by id."""
-    house = runtime.settings.house
     command = runtime.command
     followed = command is not None and runtime.control.state is ControlState.ACTIVE
-    votes: float | None = None
-    power_w: float | None = None
+    shortage: float | None = None
+    asked_w: int | None = None
+    threshold_w: float | None = None
     marks: list[tuple[str, ZoneMark]] = []
     titles: dict[str, str] = {}
     snapshot = runtime.snapshot
     if snapshot is not None:
         decision = snapshot.decision
+        if not runtime.failed:
+            threshold_w = usable_threshold(snapshot.threshold_w)
         judged = not runtime.failed and not runtime.blind and decision.outcome is not Outcome.DEFER
-        aligned = judged and len(decision.zones) == len(snapshot.zones)
-        for index, view in enumerate(snapshot.zones):
+        for view in snapshot.zones:
             titles[view.unique_id] = view.title
-            marks.append((view.unique_id, _mark(view, decision.zones[index] if aligned else None)))
-        if judged and decision.reason is not HouseReason.NO_ZONE_DATA:
-            votes = decision.weighted
-            power_w = None if house.power_on_w is None else decision.power_w
+            share = decision.zones.get(view.unique_id) if judged else None
+            marks.append((view.unique_id, _mark(view, share)))
+        if judged and house_judged(snapshot):
+            shortage = share_of_start(decision.shortage_fill, 4)
+            asked_w = asked_watts(house_asked(snapshot), threshold_w)
     point = HistoryPoint(
         at=now,
-        votes=votes,
-        call_on=house.call_on,
-        call_off=house.call_off,
+        shortage=shortage,
+        asked_w=asked_w,
+        threshold_w=watts_up(threshold_w),
         call=command,
         decided_by=DecidedBy.PLUGIN if followed else DecidedBy.VT,
         zones=tuple(marks),
-        power_w=power_w,
     )
     return point, titles
 
@@ -266,12 +289,9 @@ def history_view(hass: HomeAssistant, runtime: ZbdRuntime) -> dict[str, Any]:
     """The answer of the command, every key always present (``core.history.answer_of``); an empty
     record while none is kept."""
     recorder = hass.data.get(HISTORY_KEY)
-    house = runtime.settings.house
     return answer_of(
         recorder.history if recorder is not None else History(),
         dt_util.utcnow().timestamp(),
-        house.power_on_w,
-        house.power_off_w,
     )
 
 

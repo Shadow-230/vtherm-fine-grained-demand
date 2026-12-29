@@ -11,9 +11,10 @@ import type { Hass } from "@vtherm/dashboard-sdk";
 import { createFakeHass, type FakeHass } from "@vtherm/dashboard-sdk/testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { CHART_TAG, HistoryChart } from "../src/chart";
+import { translations } from "../src/texts";
 import enTexts from "../translations/en.json";
 import plTexts from "../translations/pl.json";
-import { answerOf, zoneOf, type Answer, type FixtureName } from "./fixtures";
+import { answerOf, zoneOf, type Answer, type SampleName } from "./samples";
 import { filledRecord, recordOf } from "./history-support";
 
 const BOILER = "vtherm-zone-boiler-demand-boiler-card";
@@ -130,11 +131,11 @@ function plugin(answers: Answers = {}): Plugin {
   hass.setWebSocketHandler((message) => {
     if (message["type"] === COMMAND) {
       asked.dashboard += 1;
-      return (answers.dashboard ?? (() => answerOf("heat-requests")))();
+      return (answers.dashboard ?? (() => answerOf("heat-together")))();
     }
     if (message["type"] === HISTORY) {
       asked.history += 1;
-      return (answers.history ?? (() => filledRecord(true)))();
+      return (answers.history ?? (() => filledRecord()))();
     }
     asked.other.push(String(message["type"]));
     throw { code: "unknown_command", message: String(message["type"]) };
@@ -142,7 +143,7 @@ function plugin(answers: Answers = {}): Plugin {
   return { hass, asked };
 }
 
-const whole = (name: FixtureName, patch: Answer = {}) => (): unknown => answerOf(name, patch);
+const whole = (name: SampleName, patch: Answer = {}) => (): unknown => answerOf(name, patch);
 
 async function settle(element: HTMLElement): Promise<void> {
   for (let i = 0; i < 30; i += 1) await Promise.resolve();
@@ -618,7 +619,7 @@ describe("the look of a card box", () => {
 // ------------------------------------------------------------------------------------------ what each card asks and draws
 
 describe("the boiler card", () => {
-  it("asks the plugin's command once, nothing else, and draws the head, the gauge and the zones that count", async () => {
+  it("asks the plugin's command once, nothing else, and draws the head, the gauges and the zones that count", async () => {
     const { hass, asked } = plugin();
     const element = await show(BOILER, {}, hass);
     expect(asked.dashboard).toBe(1);
@@ -627,9 +628,9 @@ describe("the boiler card", () => {
     const text = drawn(element);
     expect(text).toContain(say("en", "cards.boiler.title"));
     expect(text).toContain("Heat needed");
-    expect(text).toContain("Zones ask for heat");
-    expect(text).toContain("Zones that count: 3 of 5: Living room, Bedroom, Hallway");
-    expect(element.shadowRoot?.querySelector("svg.gauge")).not.toBeNull();
+    expect(text).toContain(translations.resolve("en", "entity.binary_sensor.heat_call.state_attributes.reason.state.together"));
+    expect(text).toContain("Zones that count: 3 of 5: Bedroom (240 W), Living room (1.2 °C missing), Hallway (0.4 °C missing)");
+    expect(element.shadowRoot?.querySelectorAll("svg.gauge")).toHaveLength(2);
     expect(chartOf(element)).toBeNull();
     expect(text).not.toMatch(RAW);
   });
@@ -642,7 +643,7 @@ describe("the boiler card", () => {
     expect(text).not.toContain("Heat needed");
   });
 
-  it("with the sum of votes not known there is no gauge, and the head says why", async () => {
+  it("where it is not known what the zones ask for there is no gauge, and the head says why", async () => {
     const { hass } = plugin({ dashboard: whole("defer-active-full-zone") });
     const element = await show(BOILER, {}, hass);
     expect(element.shadowRoot?.querySelector("svg.gauge")).toBeNull();
@@ -745,7 +746,7 @@ describe("the chart card", () => {
       const { hass, asked } = plugin({
         history: () => {
           if (down) throw { code: "not_running" };
-          return filledRecord(true);
+          return filledRecord();
         },
       });
       const element = await show(CHART, {}, hass);
@@ -802,11 +803,11 @@ describe("the zones card", () => {
     const text = drawn(await show(ZONES, {}, hass));
     const { zoneRowsOf } = await import("../src/overview");
     const { translator } = await import("./support");
-    const { shownOf } = await import("./fixtures");
-    for (const row of zoneRowsOf(shownOf("heat-requests"), translator("en"), "en")) {
+    const { shownOf } = await import("./samples");
+    for (const row of zoneRowsOf(shownOf("heat-together"), translator("en"), "en")) {
       expect(text).toContain(row.title);
-      expect(text).toContain(row.reason);
-      expect(text).toContain(row.temperature);
+      for (const said of [row.asks, ...row.under]) expect(text).toContain(said.replace(/\s+/g, " "));
+      expect(text).toContain(row.temperature.replace(/\s+/g, " "));
     }
   });
 
@@ -820,19 +821,19 @@ describe("the zones card", () => {
 
   it("hide_off false (and absent) shows the zone that is switched off; true hides it, and only it", async () => {
     for (const config of [{}, { hide_off: false }, { hide_off: null }]) {
-      const { hass } = plugin({ dashboard: whole("idle-no-requests") });
+      const { hass } = plugin({ dashboard: whole("idle-nothing") });
       const text = drawn(await show(ZONES, config, hass));
       expect(text, JSON.stringify(config)).toContain("Cellar");
       expect(text).toContain("Bedroom");
     }
-    const { hass } = plugin({ dashboard: whole("idle-no-requests") });
+    const { hass } = plugin({ dashboard: whole("idle-nothing") });
     const text = drawn(await show(ZONES, { hide_off: true }, hass));
     expect(text).not.toContain("Cellar");
     for (const name of ["Bedroom", "Living room", "Pantry", "Guest room"]) expect(text).toContain(name);
   });
 
   it("hide_off follows a new configuration of the same element, asking nothing", async () => {
-    const { hass, asked } = plugin({ dashboard: whole("idle-no-requests") });
+    const { hass, asked } = plugin({ dashboard: whole("idle-nothing") });
     const element = await show(ZONES, { hide_off: true }, hass);
     expect(drawn(element)).not.toContain("Cellar");
     element.setConfig({ hide_off: false });
@@ -845,7 +846,7 @@ describe("the zones card", () => {
   });
 
   it("hide_off hides a zone that is skipped because it is off, and only that: not one skipped for an open window, not one merely blocked", async () => {
-    const answer = answerOf("idle-no-requests");
+    const answer = answerOf("idle-nothing");
     // Pantry: blocked as off but not skipped (as the plugin did not judge it so): it stays.
     Object.assign(zoneOf(answer, "Pantry"), { blocked: "zone_off", state: "none" });
     const { hass } = plugin({ dashboard: () => answer });
@@ -858,7 +859,7 @@ describe("the zones card", () => {
   });
 
   it.each(LANGUAGES)("with every zone off and hide_off on, no zone is named and the card says no zone is on (%s)", async (language) => {
-    const answer = answerOf("idle-no-requests");
+    const answer = answerOf("idle-nothing");
     for (const row of answer["zones"] as Record<string, unknown>[]) Object.assign(row, { blocked: "zone_off", state: "skipped" });
     const { hass } = plugin({ dashboard: () => answer, language });
     const element = await show(ZONES, { hide_off: true }, hass);
@@ -870,7 +871,7 @@ describe("the zones card", () => {
   });
 
   it("the same houses with hide_off off still list every zone, and never say no zone is on", async () => {
-    const answer = answerOf("idle-no-requests");
+    const answer = answerOf("idle-nothing");
     for (const row of answer["zones"] as Record<string, unknown>[]) Object.assign(row, { blocked: "zone_off", state: "skipped" });
     const { hass } = plugin({ dashboard: () => answer });
     const text = drawn(await show(ZONES, {}, hass));
@@ -888,8 +889,8 @@ describe("the zones card", () => {
   it("zoneRowsOf, which both the Overview and the card draw, hides off zones only when told to", async () => {
     const { zoneRowsOf } = await import("../src/overview");
     const { translator } = await import("./support");
-    const { shownOf } = await import("./fixtures");
-    const shown = shownOf("idle-no-requests");
+    const { shownOf } = await import("./samples");
+    const shown = shownOf("idle-nothing");
     const names = (rows: { title: string }[]): string[] => rows.map((row) => row.title);
     expect(names(zoneRowsOf(shown, translator("en"), "en"))).toContain("Cellar");
     expect(names(zoneRowsOf(shown, translator("en"), "en", false))).toContain("Cellar");
@@ -914,7 +915,7 @@ describe("the zones card", () => {
   });
 
   it("figures that are no figures (NaN, infinity, a text) are shown as not known, never as themselves", async () => {
-    const answer = answerOf("heat-requests");
+    const answer = answerOf("heat-together");
     const living = zoneOf(answer, "Living room");
     Object.assign(living, { temperature: NaN, setpoint: Infinity, shortfall: "warm", demand: -Infinity, waiting_min: NaN });
     const hallway = zoneOf(answer, "Hallway");
@@ -929,7 +930,7 @@ describe("the zones card", () => {
     const { hass } = plugin({ dashboard: whole("heat-empty-title") });
     const text = drawn(await show(ZONES, {}, hass));
     expect(text).toContain("entry-loft");
-    const answer = answerOf("heat-requests");
+    const answer = answerOf("heat-together");
     zoneOf(answer, "Bedroom")["title"] = "   ";
     const other = plugin({ dashboard: () => answer });
     expect(() => show(ZONES, {}, other.hass)).not.toThrow();
@@ -1151,7 +1152,7 @@ describe("a zone's name is text, never markup", () => {
   const MARKUP = `<img src=x onerror="window.__pwned=1"><b>Loud</b> room`;
 
   it.each([BOILER, ZONES])("%s: a name with tags is shown as the characters it is", async (tag) => {
-    const answer = answerOf("heat-requests");
+    const answer = answerOf("heat-together");
     zoneOf(answer, "Living room")["title"] = MARKUP;
     const { hass } = plugin({ dashboard: () => answer });
     const element = await show(tag, {}, hass);
@@ -1161,7 +1162,7 @@ describe("a zone's name is text, never markup", () => {
   });
 
   it("the chart card: a zone's name in the record is only read out as text", async () => {
-    const record = filledRecord(true);
+    const record = filledRecord();
     (record["zones"] as { id: string; title: string }[])[0]!.title = MARKUP;
     const { hass } = plugin({ history: () => record });
     const element = await show(CHART, { hours: 24 }, hass);
@@ -1172,7 +1173,7 @@ describe("a zone's name is text, never markup", () => {
   });
 
   it("a name that is a lone surrogate, a very long word or all spaces does not break the card", async () => {
-    const answer = answerOf("heat-requests");
+    const answer = answerOf("heat-together");
     zoneOf(answer, "Living room")["title"] = "\ud800 " + "x".repeat(400);
     zoneOf(answer, "Bedroom")["title"] = "      ";
     const { hass } = plugin({ dashboard: () => answer });
@@ -1255,7 +1256,7 @@ describe.each(CARDS)("$tag: the hass setter and the order Home Assistant works i
 // ------------------------------------------------------------------------------------------ removal, two of a kind
 
 describe("a user who may not open Home Assistant's settings", () => {
-  const repairs = whole("heat-requests");
+  const repairs = whole("heat-together");
 
   it.each([[true, 1], [undefined, 1], [false, 0]])("is_admin %s: the repairs are named, and lead there only where they may", async (admin, links) => {
     const { hass } = plugin({ dashboard: repairs });
@@ -1291,7 +1292,7 @@ describe.each(CARDS)("$tag: removed", ({ tag, asks }) => {
     const element = await show(tag, {}, hass);
     element.remove();
     mounted.splice(mounted.indexOf(element), 1);
-    release(asks === COMMAND ? answerOf("heat-requests") : filledRecord(true));
+    release(asks === COMMAND ? answerOf("heat-together") : filledRecord());
     await settle(element);
     expect(() => {
       element.hass = hass;
@@ -1312,7 +1313,7 @@ describe.each(CARDS)("$tag: removed", ({ tag, asks }) => {
 
 describe("two cards of a kind on one page", () => {
   it("two zones cards: each its own settings, its own title, none of the other's", async () => {
-    const { hass } = plugin({ dashboard: whole("idle-no-requests") });
+    const { hass } = plugin({ dashboard: whole("idle-nothing") });
     const all = await show(ZONES, { title: "All zones" }, hass);
     const some = await show(ZONES, { title: "Awake zones", hide_off: true }, hass);
     expect(drawn(all)).toContain("All zones");
@@ -1339,8 +1340,8 @@ describe("two cards of a kind on one page", () => {
   });
 
   it("two boiler cards on two different Home Assistant states do not mix their answers", async () => {
-    const asking = plugin({ dashboard: whole("heat-requests") });
-    const quiet = plugin({ dashboard: whole("idle-no-requests") });
+    const asking = plugin({ dashboard: whole("heat-together") });
+    const quiet = plugin({ dashboard: whole("idle-nothing") });
     const heat = await show(BOILER, {}, asking.hass);
     const idle = await show(BOILER, {}, quiet.hass);
     expect(drawn(heat)).toContain("Heat needed");

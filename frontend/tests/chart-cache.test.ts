@@ -1,19 +1,19 @@
 // @vitest-environment happy-dom
 // The chart's drawing is kept for a record, a width, a language (and the height a narrow screen gives it,
 // and whether the last refresh failed); a move of the cursor redraws only the line and the words. What
-// is counted is the work the drawing asks of the record's model (the scales, the bars reduced to pixels,
+// is counted is the work the drawing asks of the record's model (the shares of the start, the bars reduced to pixels,
 // the marks of the axis): none of it is done again for a cursor that moves.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const calls = vi.hoisted(() => ({ votesScale: 0, reducedZone: 0, reducedCall: 0, ticksOf: 0, powerScale: 0, readoutAt: 0 }));
+const calls = vi.hoisted(() => ({ shareOf: 0, reducedZone: 0, reducedCall: 0, ticksOf: 0, readoutAt: 0 }));
 
 vi.mock("../src/history", async (original) => {
   const real = await original<typeof import("../src/history")>();
   return {
     ...real,
-    votesScale: (...args: Parameters<typeof real.votesScale>) => {
-      calls.votesScale += 1;
-      return real.votesScale(...args);
+    shareOf: (...args: Parameters<typeof real.shareOf>) => {
+      calls.shareOf += 1;
+      return real.shareOf(...args);
     },
     reducedZone: (...args: Parameters<typeof real.reducedZone>) => {
       calls.reducedZone += 1;
@@ -26,10 +26,6 @@ vi.mock("../src/history", async (original) => {
     ticksOf: (...args: Parameters<typeof real.ticksOf>) => {
       calls.ticksOf += 1;
       return real.ticksOf(...args);
-    },
-    powerScale: (...args: Parameters<typeof real.powerScale>) => {
-      calls.powerScale += 1;
-      return real.powerScale(...args);
     },
     readoutAt: (...args: Parameters<typeof real.readoutAt>) => {
       calls.readoutAt += 1;
@@ -79,14 +75,14 @@ async function press(chart: HistoryChart, key: string): Promise<void> {
 }
 
 /** The work of the drawing, counted since the last call of `reset`. */
-const drawing = (): number => calls.votesScale + calls.reducedZone + calls.reducedCall + calls.ticksOf + calls.powerScale;
+const drawing = (): number => calls.shareOf + calls.reducedZone + calls.reducedCall + calls.ticksOf;
 const reset = (): void => {
   for (const key of Object.keys(calls) as (keyof typeof calls)[]) calls[key] = 0;
 };
 
 describe("the chart's drawing is kept while the cursor moves", () => {
   it("the first draw does the work; a cursor that moves, again and again, does none of it, and still moves the line and the words", async () => {
-    const chart = await chartOf(historyOf(filledRecord(true)));
+    const chart = await chartOf(historyOf(filledRecord()));
     expect(drawing()).toBeGreaterThan(0);
     reset();
     const seen = new Set<string>();
@@ -128,7 +124,7 @@ describe("the chart's drawing is kept while the cursor moves", () => {
     reset();
     for (let step = 0; step < 5; step += 1) await press(chart, "ArrowLeft");
     expect(drawing()).toBe(0);
-    expect(root(chart).querySelectorAll("svg").length).toBe(1 + 10 + 1 + 1 + 1);
+    expect(root(chart).querySelectorAll("svg").length).toBe(1 + 10 + 1 + 1);
   });
 });
 
@@ -136,10 +132,10 @@ describe("what changes the drawing draws it again", () => {
   it("a new record", async () => {
     const chart = await chartOf(historyOf(filledRecord()));
     reset();
-    chart.history = historyOf(filledRecord(true));
+    chart.history = historyOf(filledRecord());
     await chart.updateComplete;
     expect(drawing()).toBeGreaterThan(0);
-    expect(root(chart).querySelectorAll("svg").length).toBe(1 + 2 + 1 + 1 + 1);
+    expect(root(chart).querySelectorAll("svg").length).toBe(1 + 2 + 1 + 1);
   });
 
   it("the same record again (the same object) is not a new record", async () => {

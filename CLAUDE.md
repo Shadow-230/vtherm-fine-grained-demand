@@ -147,7 +147,8 @@ Each topic lives only in its file; do not copy it here.
   rules on sub-agents and local tests below follow its current ones too.
 - **Larger work is shared among several agents working in parallel** (the owner, 2026-12-26):
   literature, runs of the simulator, code, tests, criticism, documentation. Small matters are done
-  without them. Up to five at once, at most two of them on heavy work.
+  without them. Up to ten at once (the owner, 2026-12-27; five before), at most
+  two of them on heavy work; more only for a piece of work the owner names.
 - **Agents never change the same files at the same time. A critic is always another agent than the
   author** (the owner, 2026-12-26).
 - Sub-agents bound by these rules, given in full; a multi-agent workflow (a script that starts
@@ -168,7 +169,7 @@ Each topic lives only in its file; do not copy it here.
   same). The main session checks every finding, merges the branches, runs the local checks and
   opens one pull request; it alone writes `CLAUDE.md`, `.github/`, `pyproject.toml` and the public
   plans. One exception: a small fix of tests alone, while the code they test does not change, is
-  the main session's. Up to five sub-agents at once, at most two of them on heavy work.
+  the main session's. Up to ten sub-agents at once, at most two of them on heavy work.
 - **A change is tested and sent when it is potentially finished, never piece by piece:** its
   pieces are committed on the working branch with no test run. The coder runs no tests, the test
   writer only its own files; the main session runs the local checks once, when everything the
@@ -176,7 +177,7 @@ Each topic lives only in its file; do not copy it here.
   together go into one pull request.
 - Parallel agents split by files: one per area of files, its own and the
   others' files named in its task, each in its own worktree under `.claude/worktrees/` on its own
-  branch; within the limit of five. Work is not queued on one agent: a new finding goes to a new
+  branch; within the limit of ten. Work is not queued on one agent: a new finding goes to a new
   one, and to the files' owner only when small.
 - Memory: the machine has 8 GB shared with other sessions — no heavy commands in parallel.
 - Sessions started here get their own worktree under `.claude/worktrees/` (the bridge does it);

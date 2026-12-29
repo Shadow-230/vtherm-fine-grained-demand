@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="422" viewBox="0 0 360 422" fill="#f5f7fa" font-family="sans-serif">
+<rect width="360" height="422" rx="12" fill="#1e232b"/>
+<text x="14" y="25" font-size="14" font-weight="700">Według temperatury</text>
+<text x="14" y="51" font-size="13" font-weight="600">Salon</text>
+<rect class="bar" x="14" y="58" width="248" height="18" fill="#3a424e"/>
+<rect class="part" x="14" y="58" width="225" height="18" fill="#ff8a3d"/><text x="126.5" y="71.5" text-anchor="middle" font-size="12" style="fill:#1e232b">cały próg</text>
+<text x="239" y="50" text-anchor="middle" font-size="12" fill="#c3cad4">próg</text>
+<path d="M239 54V80" stroke="#1e232b" stroke-width="5"/>
+<path d="M239 54V80" stroke="#ffffff" stroke-width="2" stroke-dasharray="4 3"/>
+<path class="flame" transform="translate(294.4 35) scale(1.3)" d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1-3.6 2.2-4.8.3 1.6 1 2.6 2 3.1C11 9 11.3 6 12 3z" fill="#ff8a3d"/>
+<text x="310" y="75" text-anchor="middle" font-size="12">kocioł rusza</text>
+<text x="14" y="109" font-size="13" font-weight="600">Sypialnia</text>
+<text x="126.5" y="109" font-size="13" font-weight="600">Kuchnia</text>
+<rect class="bar" x="14" y="116" width="248" height="18" fill="#3a424e"/>
+<rect class="part" x="14" y="116" width="112.5" height="18" fill="#ff8a3d"/><text x="70.2" y="129.5" text-anchor="middle" font-size="12" style="fill:#1e232b">pół progu</text>
+<rect class="part" x="126.5" y="116" width="112.5" height="18" fill="#ffc08a"/><text x="182.8" y="129.5" text-anchor="middle" font-size="12" style="fill:#1e232b">pół progu</text>
+<path d="M239 112V138" stroke="#1e232b" stroke-width="5"/>
+<path d="M239 112V138" stroke="#ffffff" stroke-width="2" stroke-dasharray="4 3"/>
+<path class="flame" transform="translate(294.4 93) scale(1.3)" d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1-3.6 2.2-4.8.3 1.6 1 2.6 2 3.1C11 9 11.3 6 12 3z" fill="#ff8a3d"/>
+<text x="310" y="133" text-anchor="middle" font-size="12">kocioł rusza</text>
+<text x="14" y="167" font-size="13" font-weight="600">Sypialnia</text>
+<rect class="bar" x="14" y="174" width="248" height="18" fill="#3a424e"/>
+<rect class="part" x="14" y="174" width="112.5" height="18" fill="#ff8a3d"/><text x="70.2" y="187.5" text-anchor="middle" font-size="12" style="fill:#1e232b">pół progu</text>
+<path d="M239 170V196" stroke="#1e232b" stroke-width="5"/>
+<path d="M239 170V196" stroke="#ffffff" stroke-width="2" stroke-dasharray="4 3"/>
+<rect x="302" y="157" width="5" height="18" rx="2" fill="#aab4c0"/>
+<rect x="313" y="157" width="5" height="18" rx="2" fill="#aab4c0"/>
+<text x="310" y="191" text-anchor="middle" font-size="12">kocioł czeka</text>
+<path d="M14 212H346" stroke="#3a424e" stroke-width="1"/>
+<text x="14" y="237" font-size="14" font-weight="700">Według mocy, próg 1500 W</text>
+<text x="14" y="263" font-size="13" font-weight="600">Salon</text>
+<rect class="bar" x="14" y="270" width="248" height="18" fill="#3a424e"/>
+<rect class="part" x="14" y="270" width="240" height="18" fill="#ff8a3d"/><text x="134" y="283.5" text-anchor="middle" font-size="12" style="fill:#1e232b">1600 W</text>
+<text x="239" y="262" text-anchor="middle" font-size="12" fill="#c3cad4">próg</text>
+<path d="M239 266V292" stroke="#1e232b" stroke-width="5"/>
+<path d="M239 266V292" stroke="#ffffff" stroke-width="2" stroke-dasharray="4 3"/>
+<path class="flame" transform="translate(294.4 247) scale(1.3)" d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1-3.6 2.2-4.8.3 1.6 1 2.6 2 3.1C11 9 11.3 6 12 3z" fill="#ff8a3d"/>
+<text x="310" y="287" text-anchor="middle" font-size="12">kocioł rusza</text>
+<text x="14" y="321" font-size="13" font-weight="600">Sypialnia</text>
+<text x="134" y="321" font-size="13" font-weight="600">Kuchnia</text>
+<rect class="bar" x="14" y="328" width="248" height="18" fill="#3a424e"/>
+<rect class="part" x="14" y="328" width="120" height="18" fill="#ff8a3d"/><text x="74" y="341.5" text-anchor="middle" font-size="12" style="fill:#1e232b">800 W</text>
+<rect class="part" x="134" y="328" width="105" height="18" fill="#ffc08a"/><text x="186.5" y="341.5" text-anchor="middle" font-size="12" style="fill:#1e232b">700 W</text>
+<path d="M239 324V350" stroke="#1e232b" stroke-width="5"/>
+<path d="M239 324V350" stroke="#ffffff" stroke-width="2" stroke-dasharray="4 3"/>
+<path class="flame" transform="translate(294.4 305) scale(1.3)" d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1-3.6 2.2-4.8.3 1.6 1 2.6 2 3.1C11 9 11.3 6 12 3z" fill="#ff8a3d"/>
+<text x="310" y="345" text-anchor="middle" font-size="12">kocioł rusza</text>
+<text x="14" y="379" font-size="13" font-weight="600">Sypialnia</text>
+<text x="104" y="379" font-size="13" font-weight="600">Gabinet</text>
+<rect class="bar" x="14" y="386" width="248" height="18" fill="#3a424e"/>
+<rect class="part" x="14" y="386" width="90" height="18" fill="#ff8a3d"/><text x="59" y="399.5" text-anchor="middle" font-size="12" style="fill:#1e232b">600 W</text>
+<rect class="part" x="104" y="386" width="45" height="18" fill="#ffc08a"/><text x="126.5" y="399.5" text-anchor="middle" font-size="12" style="fill:#1e232b">300 W</text>
+<path d="M239 382V408" stroke="#1e232b" stroke-width="5"/>
+<path d="M239 382V408" stroke="#ffffff" stroke-width="2" stroke-dasharray="4 3"/>
+<rect x="302" y="369" width="5" height="18" rx="2" fill="#aab4c0"/>
+<rect x="313" y="369" width="5" height="18" rx="2" fill="#aab4c0"/>
+<text x="310" y="403" text-anchor="middle" font-size="12">kocioł czeka</text>
+</svg>

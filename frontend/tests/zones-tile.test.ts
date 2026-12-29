@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /// <reference types="node" />
 // The zones tile that takes the place of the dashboard's "Thermostats" tile (plan J §D.7; its texts, B.6).
-// First what it says as a pure function (`tileCard`): the votes from the plugin's answer, off and
+// First what it says as a pure function (`tileCard`): what counts in the plugin's answer, off and
 // unavailable and the alerts from Home Assistant's states, the plugin silent, no thermostat, the Polish
 // plurals, a zone's name that is markup. Then the element as the dashboard mounts it, with a fake Home
 // Assistant, in both languages. The data here is built in the tests, not read from the shared answers.
@@ -15,6 +15,7 @@ import { viewOf, type Shown } from "../src/answer";
 import { tileCard, type TileCard } from "../src/zones_tile";
 import { hostWithNatives } from "./dashboard-host";
 import { FIXTURES } from "./fixtures";
+import { zoneRow as madeRow } from "./made-answers";
 import { LANGUAGES, translator, type Language } from "./support";
 
 const ZONES_TAG = "vtherm-zone-boiler-demand-zones";
@@ -31,46 +32,26 @@ interface RowSpec {
 }
 
 function zoneRow(spec: RowSpec): Record<string, unknown> {
-  return {
+  return madeRow({
     id: spec.id,
     title: spec.title ?? spec.id,
     state: spec.state === undefined ? "none" : spec.state,
-    role: spec.role === undefined ? "quiet" : spec.role,
-    rule: "none",
-    blocked: null,
-    problem: null,
-    alone: false,
-    demand: 50,
-    shortfall: 0.5,
-    waiting_min: null,
+    role: spec.role === undefined ? "warm" : spec.role,
     ...spec.extra,
-  };
+  });
 }
 
 /** An answer of the plugin with the given zones; `patch` replaces parts of it. */
 function answer(rows: RowSpec[], patch: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     answer: "heat",
-    reason: "requests",
+    reason: "together",
     control: "active",
     unit: "°C",
     zones: rows.map(zoneRow),
     others: [],
     issues: [],
-    house: { requests: 1.5, power_w: null },
-    limits: {
-      call_on: 1,
-      call_off: 0,
-      power_on_w: null,
-      power_off_w: null,
-      demand_on: 95,
-      demand_off: 10,
-      demand_rule: true,
-      wait_on: 0.3,
-      wait_min: 10,
-      very_cold_on: 2,
-      partial_on: 0.25,
-    },
+    house: { shortage_fill: 1.5, asked_w: null, threshold_w: null, ran: false },
     ...patch,
   };
 }
@@ -83,11 +64,14 @@ function thermostat(entryId: string | null, condition: Condition = "idle", alert
   return { entityId: `climate.${entryId ?? "none"}`, entryId, title, condition, alerts };
 }
 
-const counted = (id: string, state: "full" | "partial", title?: string): RowSpec => ({ id, title, state, role: "counted" });
+/** A zone that counts now: it adds something to a start, though it is not in a call. */
+const counts = (id: string, title?: string): RowSpec => ({ id, title, state: "asks", role: "adds", extra: { fill: 0.3 } });
+/** A zone that is in the call. */
+const calling = (id: string, title?: string): RowSpec => ({ id, title, state: "asks", role: "calls", extra: { fill: 1, member: "caller" } });
 
 /** The tile's card for what it is given, in a language. */
-function card(shown: Shown, thermostats: Thermostat[], language: Language = "en", showTotal = false): TileCard {
-  return tileCard(shown, thermostats, translator(language), language, showTotal);
+function card(shown: Shown, thermostats: Thermostat[], language: Language = "en"): TileCard {
+  return tileCard(shown, thermostats, translator(language), language);
 }
 
 /** Every text of a card, as one list (kinds and entity ids are names, not words). */
@@ -106,19 +90,19 @@ function words(value: TileCard): string[] {
 const kinds = (value: TileCard): [string, number][] => value.segments.map((one) => [one.kind, one.count]);
 const labels = (value: TileCard): string[] => value.segments.map((one) => `${one.label} ${one.count}`);
 
-const VOTE_LABELS: Record<Language, Record<string, string>> = {
-  en: { full: "Full vote", half: "Half vote", none: "No vote", unknown: "Not known", heating: "Heating", idle: "Not heating", off: "Off", unavailable: "Unavailable" },
-  pl: { full: "Cały głos", half: "Pół głosu", none: "Bez głosu", unknown: "Nie wiadomo", heating: "Grzeją", idle: "Nie grzeją", off: "Wyłączone", unavailable: "Niedostępne" },
+const PART_LABELS: Record<Language, Record<string, string>> = {
+  en: { full: "Needs heat and counts", none: "Does not count now", unknown: "Not known", heating: "Heating", idle: "Not heating", off: "Off", unavailable: "Unavailable" },
+  pl: { full: "Potrzebuje ciepła i się liczy", none: "Nie liczy się teraz", unknown: "Nie wiadomo", heating: "Grzeją", idle: "Nie grzeją", off: "Wyłączone", unavailable: "Niedostępne" },
 };
 
-// ----------------------------------------------------------------------------------- the votes
+// --------------------------------------------------------------------------------- what counts
 
-describe.each(LANGUAGES)("the votes from the plugin's answer (%s)", (language) => {
-  const say = VOTE_LABELS[language];
+describe.each(LANGUAGES)("what counts, from the plugin's answer (%s)", (language) => {
+  const say = PART_LABELS[language];
 
-  /** The plan's sketch: five thermostats, three of them heating, one off, one unavailable. */
+  /** Five thermostats, three of them heating, one off, one unavailable. */
   const sketch = (): { shown: Shown; thermostats: Thermostat[] } => ({
-    shown: viewShown([counted("a", "full"), counted("b", "partial"), { id: "c" }]),
+    shown: viewShown([calling("a"), counts("b"), { id: "c" }]),
     thermostats: [
       thermostat("a", "heating"),
       thermostat("b", "heating"),
@@ -128,11 +112,11 @@ describe.each(LANGUAGES)("the votes from the plugin's answer (%s)", (language) =
     ],
   });
 
-  it("the plan's sketch: a full vote, a half, none, one off, one unavailable, in that order", () => {
+  it("two that count, one that does not, one off, one unavailable, in that order", () => {
     const { shown, thermostats } = sketch();
     const result = card(shown, thermostats, language);
-    expect(kinds(result)).toEqual([["full", 1], ["half", 1], ["none", 1], ["off", 1], ["unavailable", 1]]);
-    expect(labels(result)).toEqual([`${say["full"]} 1`, `${say["half"]} 1`, `${say["none"]} 1`, `${say["off"]} 1`, `${say["unavailable"]} 1`]);
+    expect(kinds(result)).toEqual([["full", 2], ["none", 1], ["off", 1], ["unavailable", 1]]);
+    expect(labels(result)).toEqual([`${say["full"]} 2`, `${say["none"]} 1`, `${say["off"]} 1`, `${say["unavailable"]} 1`]);
     expect(result.note).toBeNull();
     expect(result.alerts).toEqual([]);
   });
@@ -143,8 +127,8 @@ describe.each(LANGUAGES)("the votes from the plugin's answer (%s)", (language) =
     expect(card(shown, thermostats, "pl").head).toBe("5 termostatów, grzeją: 3");
   });
 
-  it("the heating count is Home Assistant's, not the votes': a vote of a thermostat that is not heating is not heating", () => {
-    const shown = viewShown([counted("a", "full"), counted("b", "full")]);
+  it("the heating count is Home Assistant's, not the plugin's: a zone that counts and does not heat is not heating", () => {
+    const shown = viewShown([counts("a"), counts("b")]);
     const result = card(shown, [thermostat("a", "idle"), thermostat("b", "idle")], language);
     expect(result.head).toBe(language === "en" ? "2 thermostats, heating: 0" : "2 termostaty, grzeją: 0");
     expect(kinds(result)).toEqual([["full", 2]]);
@@ -154,71 +138,79 @@ describe.each(LANGUAGES)("the votes from the plugin's answer (%s)", (language) =
     const { shown, thermostats } = sketch();
     const result = card(shown, thermostats, language);
     expect(result.barLabel).not.toBeNull();
-    for (const kind of ["full", "half", "none", "off", "unavailable"]) expect(result.barLabel).toContain(`${say[kind]}: 1`);
+    expect(result.barLabel).toContain(`${say["full"]}: 2`);
+    for (const kind of ["none", "off", "unavailable"]) expect(result.barLabel).toContain(`${say[kind]}: 1`);
     expect(result.barLabel).not.toContain(say["unknown"]);
   });
 
   it("only the parts that have a thermostat in them", () => {
-    const shown = viewShown([counted("a", "full"), counted("b", "full")]);
+    const shown = viewShown([counts("a"), calling("b")]);
     const result = card(shown, [thermostat("a", "heating"), thermostat("b", "heating")], language);
     expect(kinds(result)).toEqual([["full", 2]]);
   });
 
-  it("a zone that asks but does not count has no vote: closed, still opening, opening not known, held back", () => {
-    for (const role of ["closed", "opening", "opening_unknown", "joins"]) {
-      const shown = viewShown([{ id: "a", state: "full", role }]);
+  it("a zone that asks and adds nothing does not count: closed, with no way chosen, with a request not known", () => {
+    for (const role of ["closed", "no_way", "no_percent"]) {
+      const shown = viewShown([{ id: "a", state: "asks", role }]);
       expect(kinds(card(shown, [thermostat("a", "heating")], language)), role).toEqual([["none", 1]]);
     }
   });
 
-  it("a zone the plugin skips, or that is quiet, has no vote", () => {
-    for (const [state, role] of [["skipped", "skipped"], ["none", "quiet"], ["none", "counted"], ["skipped", "counted"]] as const) {
-      const shown = viewShown([{ id: "a", state, role }]);
-      expect(kinds(card(shown, [thermostat("a", "idle")], language)), `${state} ${role}`).toEqual([["none", 1]]);
+  it("a zone whose opening is not known, or that is not sure, is not known, never 'does not count'", () => {
+    for (const role of ["opening_unknown", "unsure"]) {
+      const shown = viewShown([{ id: "a", state: "asks", role }]);
+      expect(kinds(card(shown, [thermostat("a", "heating")], language)), role).toEqual([["unknown", 1]]);
     }
   });
 
-  it("a thermostat outside the boiler's control has no vote: the plugin names it among the others", () => {
-    const shown = viewShown([counted("a", "full")], { others: ["outside"] });
+  it("a zone that is warm or quiet does not count", () => {
+    for (const role of ["warm", "quiet"]) {
+      const shown = viewShown([{ id: "a", state: "none", role }]);
+      expect(kinds(card(shown, [thermostat("a", "idle")], language)), role).toEqual([["none", 1]]);
+    }
+  });
+
+  it("a zone that holds the call counts, though it adds nothing now", () => {
+    const shown = viewShown([{ id: "a", state: "none", role: "held_open", extra: { member: "caller", fill: 0 } }]);
+    expect(kinds(card(shown, [thermostat("a", "idle")], language))).toEqual([["full", 1]]);
+  });
+
+  it("a thermostat outside the boiler's control does not count: the plugin names it among the others", () => {
+    const shown = viewShown([counts("a")], { others: ["outside"] });
     const result = card(shown, [thermostat("a", "heating"), thermostat("outside", "heating")], language);
     expect(kinds(result)).toEqual([["full", 1], ["none", 1]]);
     expect(result.head).toBe(language === "en" ? "2 thermostats, heating: 2" : "2 termostaty, grzeją: 2");
   });
 
-  it("a thermostat the answer does not name at all (no row, not among the others) is not known, never 'no vote'", () => {
-    const shown = viewShown([counted("a", "full")], { others: ["outside"] });
+  it("a thermostat the answer does not name at all (no row, not among the others) is not known, never 'does not count'", () => {
+    const shown = viewShown([counts("a")], { others: ["outside"] });
     const result = card(shown, [thermostat("a", "heating"), thermostat("outside", "heating"), thermostat("stranger", "heating")], language);
     expect(kinds(result)).toEqual([["full", 1], ["none", 1], ["unknown", 1]]);
     expect(labels(result)).toEqual([`${say["full"]} 1`, `${say["none"]} 1`, `${say["unknown"]} 1`]);
     expect(result.barLabel).toContain(`${say["unknown"]}: 1`);
   });
 
-  it("a thermostat whose entry is not known (no registry) is not known, never a vote and never 'no vote'", () => {
-    const shown = viewShown([counted("a", "full")]);
+  it("a thermostat whose entry is not known (no registry) is not known, never counted and never 'does not count'", () => {
+    const shown = viewShown([counts("a")]);
     expect(kinds(card(shown, [thermostat(null, "heating")], language))).toEqual([["unknown", 1]]);
-    expect(kinds(card(viewShown([counted("a", "full")], { others: [""] }), [thermostat(null, "heating")], language))).toEqual([["unknown", 1]]);
+    expect(kinds(card(viewShown([counts("a")], { others: [""] }), [thermostat(null, "heating")], language))).toEqual([["unknown", 1]]);
   });
 
   it("a thermostat that is off or unavailable is that, named by the answer or not", () => {
-    const shown = viewShown([counted("a", "full")]);
+    const shown = viewShown([counts("a")]);
     expect(kinds(card(shown, [thermostat("stranger", "off"), thermostat(null, "unavailable")], language))).toEqual([["off", 1], ["unavailable", 1]]);
   });
 
-  it("a thermostat with a row that says nothing is asked is still 'no vote': the row says so", () => {
-    const shown = viewShown([{ id: "a", state: "none", role: "quiet" }]);
-    expect(kinds(card(shown, [thermostat("a", "idle")], language))).toEqual([["none", 1]]);
-  });
-
   it("a zone the plugin has and Home Assistant has no thermostat for is not counted", () => {
-    const shown = viewShown([counted("a", "full"), counted("ghost", "full")]);
+    const shown = viewShown([counts("a"), counts("ghost")]);
     expect(kinds(card(shown, [thermostat("a", "heating")], language))).toEqual([["full", 1]]);
   });
 
-  it("a row that cannot be read counts as not known, never as a vote", () => {
+  it("a row that cannot be read counts as not known, never as counting", () => {
     const shown = viewShown([
-      { id: "a", state: null, role: "unreadable", extra: { problem: "stale" } },
-      { id: "b", state: "from_a_later_version", role: "counted" },
-      { id: "c", state: 5, role: "counted" } as unknown as RowSpec,
+      { id: "a", state: null, role: "unreadable", extra: { problem: "stale", fill: null } },
+      { id: "b", state: null, role: "warm" },
+      { id: "c", state: 5, role: "warm" } as unknown as RowSpec,
     ]);
     const result = card(shown, [thermostat("a"), thermostat("b"), thermostat("c")], language);
     expect(kinds(result)).toEqual([["unknown", 3]]);
@@ -226,67 +218,67 @@ describe.each(LANGUAGES)("the votes from the plugin's answer (%s)", (language) =
   });
 
   it("a thermostat that is off or unavailable is that, whatever the plugin has for it", () => {
-    const shown = viewShown([counted("a", "full"), counted("b", "partial"), { id: "c", state: null, role: "unreadable" }]);
+    const shown = viewShown([calling("a"), counts("b"), { id: "c", state: null, role: "unreadable" }]);
     const result = card(shown, [thermostat("a", "off"), thermostat("b", "unavailable"), thermostat("c", "off")], language);
     expect(kinds(result)).toEqual([["off", 2], ["unavailable", 1]]);
   });
 
-  it("a role this page does not know is no vote, and it does not crash", () => {
-    const shown = viewShown([{ id: "a", state: "full", role: "invented_later" }, { id: "b", state: "full", role: null }]);
+  it("a role this page does not know does not count, and it does not crash", () => {
+    const shown = viewShown([{ id: "a", state: "asks", role: "invented_later" }, { id: "b", state: "asks", role: null }]);
     expect(kinds(card(shown, [thermostat("a"), thermostat("b")], language))).toEqual([["none", 2]]);
   });
 
   it("two thermostats of one entry (a registry gone wrong) are both read, nothing crashes", () => {
-    const shown = viewShown([counted("a", "full")]);
+    const shown = viewShown([counts("a")]);
     expect(kinds(card(shown, [thermostat("a", "heating"), thermostat("a", "heating")], language))).toEqual([["full", 2]]);
   });
 
   it("a plugin row that repeats an id: the later one is read, nothing crashes", () => {
-    const shown = viewShown([counted("a", "full"), counted("a", "partial")]);
+    const shown = viewShown([counts("a"), { id: "a" }]);
     const result = card(shown, [thermostat("a", "heating")], language);
-    expect(result.segments).toHaveLength(1);
+    expect(kinds(result)).toEqual([["none", 1]]);
   });
 
-  it("control not active: the votes are shown, and a line says the boiler does not use them", () => {
-    const note = language === "en" ? "The boiler does not use these votes now" : "Kocioł nie używa teraz tych głosów";
+  it("control not active: what counts is shown, and a line says the boiler does not follow the plugin", () => {
+    const note =
+      language === "en"
+        ? "The boiler does not follow the plugin now; the plugin's other tile says why"
+        : "Kocioł nie słucha teraz wtyczki; powód podaje jej drugi kafelek";
     for (const control of ["taken", "unsupported", "not_configured", "from_a_later_version"]) {
-      const result = card(viewShown([counted("a", "full")], { control }), [thermostat("a", "heating")], language);
+      const result = card(viewShown([counts("a")], { control }), [thermostat("a", "heating")], language);
       expect(kinds(result), control).toEqual([["full", 1]]);
-      expect(result.note?.text, control).toContain(note);
+      expect(result.note?.text, control).toBe(note);
       expect(result.note?.tone, control).toBe("warning");
     }
   });
 
   it("control active: no such line", () => {
-    expect(card(viewShown([counted("a", "full")], { control: "active" }), [thermostat("a", "heating")], language).note).toBeNull();
+    expect(card(viewShown([counts("a")], { control: "active" }), [thermostat("a", "heating")], language).note).toBeNull();
   });
 
-  it("control waiting (Versatile Thermostat has not asked yet): the votes are shown, a note of its own says they do not decide, no total", () => {
+  it("control waiting (Versatile Thermostat has not asked yet): what counts is shown, with a note of its own", () => {
     const text =
       language === "en"
-        ? "Versatile Thermostat has not asked the plugin yet, so these votes do not decide"
-        : "Versatile Thermostat jeszcze nie zapytał wtyczki, więc te głosy nie decydują";
-    const shown = viewShown([counted("a", "full")], { control: "waiting" });
-    const result = card(shown, [thermostat("a", "heating")], language, true);
+        ? "Versatile Thermostat has not asked the plugin yet, so its answer does not count yet"
+        : "Versatile Thermostat jeszcze nie zapytał wtyczki, więc jej odpowiedź jeszcze nie działa";
+    const result = card(viewShown([counts("a")], { control: "waiting" }), [thermostat("a", "heating")], language);
     expect(kinds(result)).toEqual([["full", 1]]);
     expect(result.note?.text).toBe(text);
-    expect(result.note?.text).not.toBe(card(viewShown([counted("a", "full")], { control: "taken" }), [thermostat("a", "heating")], language).note?.text);
-    expect(result.total).toBeNull();
     expect(words(result).join(" ")).not.toMatch(/dashboard\.|\{\w+\}/);
   });
 
-  it("the other controls keep their own line, not the waiting one", () => {
-    for (const control of ["taken", "unsupported", "not_configured", "from_a_later_version"]) {
-      const result = card(viewShown([counted("a", "full")], { control }), [thermostat("a", "heating")], language);
-      expect(result.note?.text, control).not.toContain(language === "en" ? "has not asked the plugin yet" : "jeszcze nie zapytał");
-    }
+  it("draws no sum and no start of the boiler: the house's tile gives them", () => {
+    const { shown, thermostats } = sketch();
+    const result = card(shown, thermostats, language);
+    expect(result).not.toHaveProperty("total");
+    expect(words(result).join(" ")).not.toMatch(/%|150/);
   });
 });
 
 // ----------------------------------------------------------------------------- the plugin silent
 
 describe.each(LANGUAGES)("the plugin gives no answer that can be used (%s)", (language) => {
-  const say = VOTE_LABELS[language];
+  const say = PART_LABELS[language];
   const thermostats = (): Thermostat[] => [
     thermostat("a", "heating"),
     thermostat("b", "heating"),
@@ -295,7 +287,7 @@ describe.each(LANGUAGES)("the plugin gives no answer that can be used (%s)", (la
     thermostat("e", "unavailable"),
   ];
   /** An answer that asks for votes: it must not be shown as votes while the plugin does not decide. */
-  const asking = [counted("a", "full"), counted("b", "partial"), { id: "c" }];
+  const asking = [calling("a"), counts("b"), { id: "c" }];
 
   const silent: [string, Shown][] = [
     ["not running", { kind: "not_running" }],
@@ -307,18 +299,14 @@ describe.each(LANGUAGES)("the plugin gives no answer that can be used (%s)", (la
     ["a failed evaluation whose answer says heat", viewShown(asking, { answer: "heat", reason: "evaluation_failed", house: null })],
   ];
 
-  it.each(silent)("%s: heating, not heating, off, unavailable, from Home Assistant, and no votes", (_name, shown) => {
+  it.each(silent)("%s: heating, not heating, off, unavailable, from Home Assistant, and nothing counted", (_name, shown) => {
     const result = card(shown, thermostats(), language);
     expect(kinds(result)).toEqual([["heating", 2], ["idle", 1], ["off", 1], ["unavailable", 1]]);
     expect(labels(result)).toEqual([`${say["heating"]} 2`, `${say["idle"]} 1`, `${say["off"]} 1`, `${say["unavailable"]} 1`]);
     const all = words(result).join(" ");
-    for (const vote of ["full", "half", "none", "unknown"]) expect(all).not.toContain(`${say[vote]}: `);
+    for (const part of ["full", "none", "unknown"]) expect(all).not.toContain(`${say[part]}: `);
     expect(result.barLabel).not.toContain(say["full"]);
     expect(result.head).toBe(language === "en" ? "5 thermostats, heating: 2" : "5 termostatów, grzeją: 2");
-  });
-
-  it.each(silent)("%s: no total line, even where it is asked for", (_name, shown) => {
-    expect(card(shown, thermostats(), language, true).total).toBeNull();
   });
 
   it.each(silent)("%s: says why, in words, and the counts are marked as Home Assistant's", (_name, shown) => {
@@ -362,55 +350,13 @@ describe.each(LANGUAGES)("the plugin gives no answer that can be used (%s)", (la
   });
 });
 
-// ------------------------------------------------------------------------------------- the total
-
-describe.each(LANGUAGES)("the line with the sum of the votes (%s)", (language) => {
-  const rows = [counted("a", "full"), counted("b", "partial")];
-  const both = (): Thermostat[] => [thermostat("a", "heating"), thermostat("b", "heating")];
-  const text = (requests: string): string =>
-    language === "en" ? `Together ${requests} votes, the boiler starts from 1` : `Razem głosów: ${requests}, kocioł rusza od 1`;
-
-  it("is off by default: the house tile gives it", () => {
-    expect(card(viewShown(rows), both(), language).total).toBeNull();
-  });
-
-  it("asked for, with the plugin deciding: the sum and where the boiler starts", () => {
-    expect(card(viewShown(rows), both(), language, true).total).toBe(text(language === "en" ? "1.5" : "1,5"));
-  });
-
-  it("a sum of nothing is 0, not nothing", () => {
-    const shown = viewShown(rows, { house: { requests: 0, power_w: null } });
-    expect(card(shown, both(), language, true).total).toBe(text("0"));
-  });
-
-  it("not where the answer is not the one the boiler follows", () => {
-    for (const control of ["taken", "unsupported", "not_configured"]) {
-      expect(card(viewShown(rows, { control }), both(), language, true).total, control).toBeNull();
-    }
-  });
-
-  it("not where the sum is not known: the check failed, a figure that is not a number, no start threshold", () => {
-    expect(card(viewShown(rows, { house: null }), both(), language, true).total).toBeNull();
-    for (const bad of [null, "1.5", Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(card(viewShown(rows, { house: { requests: bad, power_w: null } }), both(), language, true).total, String(bad)).toBeNull();
-    }
-    const limits = { ...(answer(rows)["limits"] as object), call_on: null };
-    expect(card(viewShown(rows, { limits }), both(), language, true).total).toBeNull();
-  });
-
-  it("never shows NaN, null or undefined", () => {
-    const shown = viewShown(rows, { house: { requests: Number.NaN, power_w: null } });
-    expect(words(card(shown, both(), language, true)).join(" ")).not.toMatch(/NaN|null|undefined|\{/);
-  });
-});
-
 // ----------------------------------------------------------------------------- no thermostat
 
 describe.each(LANGUAGES)("no thermostat (%s)", (language) => {
   const none = language === "en" ? "No Versatile Thermostat thermostat found" : "Nie znaleziono termostatów Versatile Thermostat";
 
   it.each([
-    ["with an answer", viewShown([counted("a", "full")])],
+    ["with an answer", viewShown([counts("a")])],
     ["without one", { kind: "not_running" } as Shown],
     ["loading", { kind: "loading" } as Shown],
   ])("%s: it says so, with no bar and no alert", (_name, shown) => {
@@ -419,7 +365,6 @@ describe.each(LANGUAGES)("no thermostat (%s)", (language) => {
     expect(result.segments).toEqual([]);
     expect(result.barLabel).toBeNull();
     expect(result.alerts).toEqual([]);
-    expect(result.total).toBeNull();
   });
 
   it("says no count of thermostats and no 'heating'", () => {
@@ -518,7 +463,7 @@ describe.each(LANGUAGES)("the alerts (%s)", (language) => {
   });
 
   it("never says that there is no alert: with none, the list is empty and no text mentions it", () => {
-    for (const shown of [quiet, viewShown([counted("a", "full")])]) {
+    for (const shown of [quiet, viewShown([counts("a")])]) {
       const result = card(shown, [thermostat("a", "heating")], language);
       expect(result.alerts).toEqual([]);
       expect(words(result).join(" ")).not.toMatch(/no alert|brak alert|bez alert|no problem|brak problem/i);
@@ -650,34 +595,27 @@ describe("the element", () => {
     expect(host.resolved("global_widget").map((entry) => entry.id)).toContain("vtherm_zone_boiler_demand.widget.zones");
   });
 
-  it("draws the votes from the plugin and the rest from Home Assistant, in English", async () => {
+  it("draws what counts from the plugin and the rest from Home Assistant, in English", async () => {
     const hass = house(ENTRIES);
-    plugin(hass, () => answer([counted("a", "full"), counted("b", "partial"), { id: "c" }]));
+    plugin(hass, () => answer([calling("a"), counts("b"), { id: "c" }]));
     const text = drawn(await show(hass));
     expect(text).toContain("Zones");
     expect(text).toContain("5 thermostats, heating: 2");
-    for (const part of ["Full vote 1", "Half vote 1", "No vote 1", "Off 1", "Unavailable 1"]) expect(text).toContain(part);
+    for (const part of ["Needs heat and counts 2", "Does not count now 1", "Off 1", "Unavailable 1"]) expect(text).toContain(part);
   });
 
   it("draws it in Polish, in the profile's language", async () => {
     const hass = house(ENTRIES, "pl");
-    plugin(hass, () => answer([counted("a", "full"), counted("b", "partial"), { id: "c" }]));
+    plugin(hass, () => answer([calling("a"), counts("b"), { id: "c" }]));
     const text = drawn(await show(hass));
     expect(text).toContain("Strefy");
     expect(text).toContain("5 termostatów, grzeją: 2");
-    for (const part of ["Cały głos 1", "Pół głosu 1", "Bez głosu 1", "Wyłączone 1", "Niedostępne 1"]) expect(text).toContain(part);
-  });
-
-  it("draws no total by default, and the sum where it is asked for", async () => {
-    const hass = house(ENTRIES);
-    plugin(hass, () => answer([counted("a", "full"), counted("b", "partial"), { id: "c" }]));
-    expect(drawn(await show(hass))).not.toContain("Together");
-    expect(drawn(await show(hass, { showTotal: true }))).toContain("Together 1.5 votes, the boiler starts from 1");
+    for (const part of ["Potrzebuje ciepła i się liczy 2", "Nie liczy się teraz 1", "Wyłączone 1", "Niedostępne 1"]) expect(text).toContain(part);
   });
 
   it("says that there is no alert in no case, with alerts or without", async () => {
     const hass = house(ENTRIES);
-    plugin(hass, () => answer([counted("a", "full")]));
+    plugin(hass, () => answer([counts("a")]));
     expect(drawn(await show(hass))).not.toMatch(/no alert/i);
     expect(drawn(await show(hass))).not.toContain("Alerts");
   });
@@ -687,7 +625,7 @@ describe("the element", () => {
       { id: "a", name: "Living room", attributes: { is_ready: false } },
       { id: "b", name: "Bath", attributes: { safety_manager: { safety_state: "on" } } },
     ]);
-    plugin(hass, () => answer([counted("a", "full", "Living room"), counted("b", "partial", "Bath")]));
+    plugin(hass, () => answer([calling("a", "Living room"), counts("b", "Bath")]));
     const element = await show(hass);
     const buttons = [...(element.shadowRoot?.querySelectorAll("button.alert") ?? [])] as HTMLButtonElement[];
     expect(buttons.map((one) => one.textContent?.replace(/\s+/g, " ").trim())).toEqual(["Bath: safety mode", "Living room: thermostat not ready"]);
@@ -703,7 +641,7 @@ describe("the element", () => {
   it("a zone's name that is markup is drawn as text: no element comes of it", async () => {
     const markup = "<img src=x onerror=alert(1)><b>Bath</b>";
     const hass = house([{ id: "a", name: markup, attributes: { is_ready: false } }]);
-    plugin(hass, () => answer([counted("a", "full", markup)]));
+    plugin(hass, () => answer([counts("a", markup)]));
     const element = await show(hass);
     const root = element.shadowRoot as ShadowRoot;
     expect(root.querySelector("img")).toBeNull();
@@ -733,15 +671,15 @@ describe("the element", () => {
     const text = drawn(await show(hass));
     expect(text).toContain("5 thermostats, heating: 2");
     expect(text).toContain("cannot be read now");
-    expect(text).not.toContain("Full vote");
+    expect(text).not.toContain("Needs heat and counts");
   });
 
   it("a plugin that defers: no votes, the counts are Home Assistant's", async () => {
     const hass = house(ENTRIES);
-    plugin(hass, () => answer([counted("a", "full")], { answer: "defer", reason: "not_readable", house: null }));
+    plugin(hass, () => answer([counts("a")], { answer: "defer", reason: "not_readable", house: null }));
     const text = drawn(await show(hass));
     expect(text).toContain("gives no answer now, Versatile Thermostat decides");
-    expect(text).not.toContain("Full vote");
+    expect(text).not.toContain("Needs heat and counts");
     expect(text).toContain("Heating 2");
   });
 
@@ -757,13 +695,13 @@ describe("the element", () => {
     const hass = house([{ id: "a", name: "Mine" }]);
     hass.setEntity({ entity_id: "climate.other", platform: "generic_thermostat" });
     hass.setState("climate.other", "heat", { friendly_name: "Other", hvac_action: "heating" });
-    plugin(hass, () => answer([counted("a", "full")]));
+    plugin(hass, () => answer([counts("a")]));
     expect(drawn(await show(hass))).toContain("1 thermostat, heating: 0");
   });
 
   it("follows the states without asking the plugin again, and draws what changed", async () => {
     const hass = house([{ id: "a", name: "Living room" }]);
-    const server = plugin(hass, () => answer([counted("a", "full", "Living room")]));
+    const server = plugin(hass, () => answer([counts("a", "Living room")]));
     const element = await show(hass);
     expect(drawn(element)).toContain("1 thermostat, heating: 0");
     expect(server.asked()).toBe(1);
@@ -777,7 +715,7 @@ describe("the element", () => {
 
   it("an unavailable thermostat is counted, not alerted, though its last attributes held an alert", async () => {
     const hass = house([{ id: "a", name: "Living room", state: "unavailable", attributes: { is_ready: false } }]);
-    plugin(hass, () => answer([counted("a", "full")]));
+    plugin(hass, () => answer([counts("a")]));
     const element = await show(hass);
     expect(drawn(element)).toContain("Unavailable 1");
     expect(element.shadowRoot?.querySelectorAll("button.alert").length).toBe(0);
@@ -794,7 +732,7 @@ describe("the element", () => {
 
   it("colours come from the theme's variables only", async () => {
     const hass = house([{ id: "a", name: "Hall" }]);
-    plugin(hass, () => answer([counted("a", "full")]));
+    plugin(hass, () => answer([counts("a")]));
     const element = await show(hass);
     const styles = (element.constructor as unknown as { styles: { cssText: string } }).styles.cssText;
     expect(styles).toContain("var(--");
@@ -808,7 +746,7 @@ describe("the element", () => {
 describe("what the browser test expects of the tile is what the tile says", () => {
   it("each case's words for the zones tile, in both languages, on the harness's thermostats", async () => {
     const here = dirname(fileURLToPath(import.meta.url));
-    const { CASES, CASE_NAMES, EXPECTED, STATE_TWEAKS, THERMOSTATS, allOffAnswer, manyAnswer } = await import(/* @vite-ignore */ join(here, "../e2e/harness/cases.js"));
+    const { CASES, CASE_NAMES, EXPECTED, STATE_TWEAKS, THERMOSTATS, generatedAnswer } = await import(/* @vite-ignore */ join(here, "../e2e/harness/cases.js"));
     // Home Assistant as the harness builds it: each thermostat's climate, its device and the entity registry.
     const states: Record<string, unknown> = {};
     const entities: Record<string, unknown> = {};
@@ -835,7 +773,7 @@ describe("what the browser test expects of the tile is what the tile says", () =
       const shown: Shown =
         one.error !== undefined
           ? { kind: "not_running" }
-          : { kind: "view", view: viewOf(one.generate === "many" ? manyAnswer() : one.generate === "all_off" ? allOffAnswer() : FIXTURES[one.fixture as keyof typeof FIXTURES]) };
+          : { kind: "view", view: viewOf(one.generate !== undefined ? generatedAnswer(one.generate) : FIXTURES[one.fixture as keyof typeof FIXTURES]) };
       for (const language of ["en", "pl"] as const) {
         const result = card(shown, found, language);
         const said = [result.title, result.head, ...result.segments.map((part) => `${part.label} ${part.count}`), result.note?.text ?? "", ...result.alerts.map((line) => `${line.zone}: ${line.alert}`)].join(" | ");

@@ -1,5 +1,5 @@
 // The answer of the plugin's `vtherm_zone_boiler_demand/dashboard` command, as the widgets read it
-// (plan H §6.1 and §15.2). The command always sends every key; a part that is not there or has a
+// (`websocket_api.py`). The command always sends every key; a part that is not there or has a
 // wrong type means the page and the plugin disagree (a page left open over an update, a cut
 // answer), and the read fails with `IncompleteAnswer` instead of drawing a guess. A figure that is
 // not finite is "not known" (`null`); a code this page does not know is kept as it is and gets a
@@ -9,34 +9,59 @@
 export type AnswerCode = "heat" | "idle" | "defer";
 
 /** A zone's request: `null` while it cannot be known. */
-export type ZoneState = "none" | "partial" | "full" | "skipped";
+export type ZoneState = "none" | "asks" | "skipped";
+
+/** The way a zone calls the boiler: by how far below its setpoint it is, or by the power it asks for
+ * (`percent`, as the plugin stores it; a person reads "by power"). */
+export type Way = "temperature" | "percent";
+
+/** A zone's part in the running call: it called, or joined it. */
+export type Member = "caller" | "joined";
 
 const ANSWER_CODES: readonly string[] = ["heat", "idle", "defer"];
-const ZONE_STATES: readonly string[] = ["none", "partial", "full", "skipped"];
+const ZONE_STATES: readonly string[] = ["none", "asks", "skipped"];
 
 /** One zone (one Versatile Thermostat thermostat the central boiler counts). The codes are the
- * entities' own (`role`, `rule`, `blocked`, `problem`); one this page does not know stays as the
- * plugin sent it. */
+ * entities' own (`role`, `blocked`, `problem`); one this page does not know stays as the plugin
+ * sent it. */
 export interface ZoneRow {
   id: string;
   /** Versatile Thermostat's name for it, or its id where the name is empty. */
   title: string;
   state: ZoneState | null;
   role: string | null;
-  rule: string | null;
+  /** `null`: not chosen, or not known. */
+  way: Way | null;
   blocked: string | null;
   problem: string | null;
-  alone: boolean;
-  /** A whole percentage. */
+  may_call: boolean;
+  /** `null`: in no call. */
+  member: Member | null;
+  /** The regulator's request as Versatile Thermostat gives it, in per cent; nothing shows it. */
   demand: number | null;
   /** The zone's temperature and its setpoint, in the answer's `unit`, two decimals; `null` where they are
-   * not known or not recent. An answer of an older plugin has neither. */
+   * not known or not recent. */
   temperature: number | null;
   setpoint: number | null;
   /** In the answer's `unit`, two decimals; negative above the setpoint. */
   shortfall: number | null;
-  /** Whole minutes from the wait's start to the snapshot. */
-  waiting_min: number | null;
+  /** By temperature: what the zone adds to the start of the boiler, as a share of it (1: the start by
+   * itself); `null` by power. */
+  fill: number | null;
+  /** By power: the watts the zone asks for, whether it counts or not; `null` where its request or its power
+   * is not known, and by temperature. */
+  asked_w: number | null;
+  /** By power: the zone's power as Versatile Thermostat has it, in watts; `null`: none that can be used. */
+  power_w: number | null;
+  /** By temperature: how far below its setpoint the zone alone starts the boiler, in the answer's `unit`. */
+  own_limit: number | null;
+  /** By power: at how many watts the zone alone starts the boiler; `null`: nowhere, or not known. */
+  own_limit_w: number | null;
+  /** The running call goes on for it. */
+  holds: boolean;
+  /** How far it is from its end: by temperature in the answer's `unit`, by power in watts. */
+  to_end: number | null;
+  to_end_w: number | null;
 }
 
 /** An active repair of this plugin: the key of its text in the plugin's own translations. */
@@ -46,33 +71,19 @@ export interface IssueRow {
   placeholders: Record<string, string | number>;
 }
 
-/** What the house asks, as the plugin worked it out; `null` while the last check failed. */
+/** What the house asks, as the plugin worked it out; `null` while the last check failed. The two sums are
+ * never added: either one starts the boiler. */
 export interface HouseFigures {
-  /** The sum of weight × request, two decimals. */
-  requests: number | null;
-  /** Whole W; `null` while the power criterion is off. */
-  power_w: number | null;
-}
-
-/** The settings now in force that the shown rules use. */
-export interface Limits {
-  call_on: number | null;
-  call_off: number | null;
-  /** Both `null`: the power criterion is off. */
-  power_on_w: number | null;
-  power_off_w: number | null;
-  /** Whole percentages. */
-  demand_on: number | null;
-  demand_off: number | null;
-  /** The zones' regulator rule is on. An answer of an older plugin has no such part: it counts as on. */
-  demand_rule: boolean;
-  /** In the answer's `unit`, two decimals; whole minutes. */
-  wait_on: number | null;
-  wait_min: number | null;
-  /** The shortfall from which a zone asks without waiting, in the answer's `unit`, two decimals. */
-  very_cold_on: number | null;
-  /** `null` when partial requests are off. */
-  partial_on: number | null;
+  /** The zones by temperature together, as a share of the start (1 starts the boiler); `null`: none has a
+   * say, or it is not known. */
+  shortage_fill: number | null;
+  /** The watts the open zones by power ask for together; `null`: there is none, or it is not known. */
+  asked_w: number | null;
+  /** Versatile Thermostat's own power threshold in watts: from here the zones by power start the boiler;
+   * `null`: off, or not known. */
+  threshold_w: number | null;
+  /** The boiler has run in the current call. */
+  ran: boolean;
 }
 
 export interface View {
@@ -85,7 +96,6 @@ export interface View {
   others: string[];
   issues: IssueRow[];
   house: HouseFigures | null;
-  limits: Limits;
 }
 
 /** What a widget shows: nothing asked yet, an answer, the plugin not running, or no answer that can
@@ -134,15 +144,24 @@ function zoneOf(value: unknown): ZoneRow {
     title: title.trim() === "" ? id : title,
     state,
     role: text(value.role),
-    rule: text(value.rule),
+    way: value.way === "temperature" || value.way === "percent" ? value.way : null,
     blocked: text(value.blocked),
     problem: text(value.problem),
-    alone: value.alone === true,
+    // Only an explicit `false` takes it away; only an explicit `true` holds the call.
+    may_call: value.may_call !== false,
+    member: value.member === "caller" || value.member === "joined" ? value.member : null,
     demand: figure(value.demand),
     temperature: figure(value.temperature),
     setpoint: figure(value.setpoint),
     shortfall: figure(value.shortfall),
-    waiting_min: figure(value.waiting_min),
+    fill: figure(value.fill),
+    asked_w: figure(value.asked_w),
+    power_w: figure(value.power_w),
+    own_limit: figure(value.own_limit),
+    own_limit_w: figure(value.own_limit_w),
+    holds: value.holds === true,
+    to_end: figure(value.to_end),
+    to_end_w: figure(value.to_end_w),
   };
 }
 
@@ -162,25 +181,20 @@ function issueOf(value: unknown): IssueRow {
 function houseOf(value: unknown): HouseFigures | null {
   if (value === null) return null;
   if (!isRecord(value)) throw new IncompleteAnswer("house");
-  return { requests: figure(value.requests), power_w: figure(value.power_w) };
+  const threshold = figure(value.threshold_w);
+  return {
+    shortage_fill: figure(value.shortage_fill),
+    asked_w: figure(value.asked_w),
+    // A threshold of nothing is none: it is never drawn as a start at 0 W.
+    threshold_w: threshold !== null && threshold > 0 ? threshold : null,
+    ran: value.ran === true,
+  };
 }
 
-function limitsOf(value: unknown): Limits {
-  if (!isRecord(value)) throw new IncompleteAnswer("limits");
-  return {
-    call_on: figure(value.call_on),
-    call_off: figure(value.call_off),
-    power_on_w: figure(value.power_on_w),
-    power_off_w: figure(value.power_off_w),
-    demand_on: figure(value.demand_on),
-    demand_off: figure(value.demand_off),
-    // Only an explicit `false` switches the line off; a missing or wrong part is the rule on.
-    demand_rule: value.demand_rule !== false,
-    wait_on: figure(value.wait_on),
-    wait_min: figure(value.wait_min),
-    very_cold_on: figure(value.very_cold_on),
-    partial_on: figure(value.partial_on),
-  };
+/** Whether the zone counts now: it is open and adds something to a start, or it is in the running call. */
+export function zoneCounts(zone: ZoneRow): boolean {
+  if (zone.member !== null || zone.role === "calls") return true;
+  return zone.role === "adds" && ((zone.way === "percent" ? zone.asked_w : zone.fill) ?? 0) > 0;
 }
 
 function listOf(answer: Record<string, unknown>, part: string): unknown[] {
@@ -197,8 +211,7 @@ function textOf(answer: Record<string, unknown>, part: string): string {
 
 /** The answer as a `View`. Throws `IncompleteAnswer` unless the answer is an object with `answer`
  * one of the three codes, the texts `reason`, `control` and `unit`, the lists `zones`, `others` and
- * `issues`, every zone with a text `id` and `title`, and `house` (an object or `null`) and `limits`
- * (an object). A figure that is not finite becomes `null`. */
+ * `issues`, every zone with a text `id` and `title`, and `house` (an object or `null`). A figure that is not finite becomes `null`. */
 export function viewOf(answer: unknown): View {
   if (!isRecord(answer)) throw new IncompleteAnswer("answer");
   const code = required(answer, "answer");
@@ -212,6 +225,5 @@ export function viewOf(answer: unknown): View {
     others: listOf(answer, "others").filter((one): one is string => typeof one === "string"),
     issues: listOf(answer, "issues").map(issueOf),
     house: houseOf(required(answer, "house")),
-    limits: limitsOf(required(answer, "limits")),
   };
 }

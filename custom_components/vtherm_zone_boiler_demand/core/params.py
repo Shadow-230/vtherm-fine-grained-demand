@@ -1,14 +1,14 @@
 """The parameters of a zone, of the house, of the flags and of the sensor "Heat unavailable", with
-their cautious defaults and their checks, and the zones' reading's one default
-(``NO_SAFETY_DELAY_S``).
+their cautious defaults and their checks, what a zone's weight and its own limit are, from how much
+a zone by power calls alone, and the zones' reading's one default (``NO_SAFETY_DELAY_S``).
 
 Every default stands here only; whatever else needs one reads it from here. Each names its basis:
-ASHRAE Guideline 36 or actuator makers where they speak, the simulator (P3) or the plugin's own
-value where the literature is silent.
+ASHRAE Guideline 36 or actuator makers where they speak, the simulator or the plugin's own value
+where the literature is silent.
 
-Times are in seconds, temperatures in kelvin of difference, demand as a fraction 0–1, power in
-watts. Every limit is a pair — an "on" value and an "off" value — with a persistence where the
-plan gives one. A check names every field that is wrong; it never raises, whatever it is given.
+Times are in seconds, temperatures in kelvin of difference, requests as a fraction 0–1, power in
+watts. A check names every field that is wrong; it never raises, whatever it is given. A number that
+is no setting has no range and is not checked.
 
 The boiler's run times — a minimum burn, a minimum rest, a delay before stopping, a starts
 budget — are not this plugin's: they belong to the boiler or to what controls it.
@@ -18,99 +18,91 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, fields
+from enum import StrEnum
+from statistics import median
 from typing import Final
+
+LEAST_POWER_W: Final = 20.0
+"""A zone's power under this is taken as not given. (Own: no emitter is that small.)"""
+_MOST_POWER_W: Final = 1e7
+"""…and so is one over this. (Own: no emitter is that large.)"""
+SUGGESTED_SHARE: Final = 0.30
+"""The watts the form shows first for a zone that is to call alone from some, as a share of its
+power. (Own: an example, no rule.)"""
+_MET: Final = 1e-6
+"""A limit is met from this share below it: only rounding tells."""
+
+
+class Way(StrEnum):
+    """How a zone calls the boiler."""
+
+    TEMPERATURE = "temperature"
+    """By its shortage: how far it is below its setpoint."""
+    PERCENT = "percent"
+    """By the power it asks for: its power times its regulator's request."""
+
+
+class Keep(StrEnum):
+    """Whether a zone that may not call alone is heated on once the others are done."""
+
+    WHILE_COLD = "while_cold"
+    NEVER = "never"
+
+
+@dataclass(frozen=True, slots=True)
+class ZoneSettings:
+    """What the user has set for one zone."""
+
+    way: Way | None = None
+    """None: nobody has chosen yet, and the zone has no say."""
+    may_call: bool = True
+    """Whether the zone may call the boiler alone."""
+    own: float | None = None
+    """Written in, as ``way`` says: its own limit in kelvin, or the watts from which it calls alone;
+    None: nothing written in."""
+    keep: Keep = Keep.WHILE_COLD
+    """Asked only where the zone may not call alone."""
 
 
 @dataclass(frozen=True, slots=True)
 class ZoneParams:
-    """How one zone asks for heat. Each default names its basis."""
+    """How one zone is read. Neither is a setting of the plugin's."""
 
-    weight: float = 1.0
-    """0: never counts; 1: a normal zone; 2: may start the boiler alone. (ASHRAE G36 Addendum t:
-    the importance multiplier, default 1.)"""
-    demand_rule: bool = True
-    """Whether the zone's demand by itself asks fully; off, the other rules alone ask. (On: ASHRAE
-    G36 Addendum h §5.6.8.4, a request on the valve.)"""
-    request_on: float = 0.95
-    """A zone asks fully once its demand reaches this. (ASHRAE G36 Addendum h §5.6.8.4: a valve
-    over 95 %.)"""
-    request_off: float = 0.30
-    """…and stops once its demand is below this and the zone has reached its setpoint. (The
-    simulator, with VT's own regulators: at 10 % a warm zone rarely stops asking, at 50 % a slow
-    floor on a relay is cooler in frost. ASHRAE G36 Addendum h §5.6.8.4 holds until under 10 %,
-    without the setpoint, which is the plugin's own condition.)"""
-    wait_on_k: float = 0.2
-    """The bounded wait runs while the zone is this far below its setpoint. (The simulator, P3;
-    the literature is silent.)"""
-    wait_s: float = 300.0
-    """The bounded wait's length: then the zone asks fully whatever its demand. (The plugin's own
-    value; the literature is silent.)"""
-    reached_k: float = 0.05
-    """A zone has reached its setpoint once it is short of it by less than this; 0: once it is
-    exactly at it, or above. The one end of every request; only the power criterion has its own.
-    (The plugin's own value, a draft until the simulator has run; the literature is silent.)"""
-    lasting: bool = False
-    """Whether a lasting demand asks partly (½). (Off: the simulator, P3 — on, it adds needless
-    calls and burner starts.)"""
-    lasting_on: float = 0.30
-    """A partial request once the demand's mean over a window reaches this. (The simulator, P3.)"""
-    lasting_off: float = 0.20
-    """…released once the window's mean is below this and the zone has reached its setpoint. (The
-    simulator, P3: lower, warm zones with a valve ajar keep half requests.)"""
-    partial_shortfall: bool = True
-    """Whether a moderate shortfall asks partly (½). (VT #2367's two-zone rule.)"""
-    partial_on_k: float = 0.15
-    """A partial request once the zone is this far below its setpoint, held; released once it has
-    reached its setpoint, held. (The simulator, P3; VT #2367's two-zone rule as the structure.)"""
-    power_short_on_k: float = 0.1
-    """The power criterion counts the zone once it is this far below setpoint. (VT #2345's
-    0.1 °C.)"""
-    power_short_off_k: float = 0.0
-    """…and stops counting it once its shortfall falls below this. (Own: the literature is
-    silent.)"""
-    persist_s: float = 120.0
-    """How long a change must hold before a rule follows it; a gap's grace. (ASHRAE G36 Addendum h
-    §5.11.8.3: a zone's shortfall "for 2 minutes", an analogue.)"""
     opening_s: float = 180.0
-    """How long VT must report the emitter active before the zone counts as open; 0 follows the
-    relay's ON phase. A zone that counts stays counted through a relay's OFF phase shorter than
-    this: the valve closes about as slowly. (Thermal actuator makers: full stroke about 3 minutes;
-    a zoning controller's maker delays the boiler 180 s.)"""
-    level2_shortfall_k: float = 2.0
-    """Grade 2 once this far below setpoint for ``level_s``: the zone then asks fully without the
-    bounded wait. (ASHRAE G36 Addendum h §5.11.8.3 b: 2 °C, there for the supply air's reset, an
-    analogue.)"""
-    level3_shortfall_k: float = 3.0
-    """Grade 3 once this far below setpoint for ``level_s``; information only. (ASHRAE G36
-    Addendum h §5.11.8.3: 3 °C.)"""
-    level_s: float = 120.0
-    """How long a shortfall must hold before its grade is reported, and before a very cold zone
-    asks. (ASHRAE G36 Addendum h §5.11.8.3: "for 2 minutes".)"""
-    level_release_k: float = 0.3
-    """A grade is released once the shortfall is this far below its threshold. (Own: G36 has no
-    release margin; this one keeps the grade from flickering.)"""
+    """How long a valve takes to open: VT's activation delay of its central boiler; this default
+    only while VT was never read. (Thermal actuator makers: full stroke about 3 minutes.)"""
+    persist_s: float = 120.0
+    """How long a lost reading stands, and how long a wish must be gone to be over. (ASHRAE G36
+    Addendum h §5.11.8.3: a zone's shortfall "for 2 minutes", an analogue.)"""
 
 
 @dataclass(frozen=True, slots=True)
 class HouseParams:
-    """How the zones' requests become the boiler's call. Each default names its basis."""
+    """How the zones' values become the boiler's call. Each default names its basis."""
 
-    call_on: float = 1.0
-    """Not calling, the boiler is called once Σ weight × request reaches this. (ASHRAE G36
-    Addendum y §5.21.2.2: requests over the ignores, 0 by default.)"""
-    call_off: float = 0.0
-    """Calling, the call goes on while Σ weight × request is above this. (ASHRAE G36 Addendum y
-    §5.21.2.3: requests at or under the ignores.)"""
-    power_on_w: float | None = None
-    """VT's power criterion, kept: on once Σ power × demand reaches this, held. (Off by default,
-    as VT ships it.)"""
-    power_off_w: float | None = None
-    """…off once it falls below this (at least 1 W), held. Both None: off. (Off by default, as VT
-    ships it.)"""
-    persist_s: float = 180.0
-    """How long the power criterion's change must hold. (ASHRAE G36 Addendum y §5.21.2.3 a:
-    requests at or under the ignores "for 3 minutes", an analogue.)"""
+    limit_k: float = 0.1
+    """By temperature: the shortage at which a zone of middle power calls the boiler alone. (The
+    simulator; one step of a common sensor.)"""
+    end_k: float = 0.1
+    """…and a zone is done this far above its setpoint. (The simulator.)"""
+    end_pct: float = 0.05
+    """By power: a zone is done once its request is below this. Not a setting. (The simulator.)"""
+    lasts_s: float = 0.0
+    """By temperature: how long a start must hold before the boiler is called. (Own: 0, no
+    wait.)"""
+    least_k: float = 0.05
+    """The least shortage that counts. (Own: half a step of a common sensor.)"""
+    apart_k: float = 0.1
+    """…and the least distance between a zone's start and its end by temperature. (Own.)"""
+    least_over_end: float = 0.02
+    """The least request that counts lies this far above the end. (Own.)"""
+    weight_min: float = 0.5
+    weight_max: float = 2.0
+    """What a zone's weight is held in. (Own: from half to twice a zone of middle power.)"""
+    break_s: float = 120.0
+    """A break in a start shorter than this does not begin ``lasts_s`` anew. (As ``persist_s``.)"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,7 +127,7 @@ class CheckParams:
     rogue_off: float = 0.85
     """…and under which it stops. (ASHRAE G36 Addendum h's reset request: until under 85 %.)"""
     never_s: float = 7200.0
-    """A zone with no rule able to ask, or asking but not open long enough, is flagged after
+    """A zone VT gives no request for, or one asking but not open long enough, is flagged after
     this long. (Own: the literature is silent.)"""
 
 
@@ -144,8 +136,8 @@ class HeatParams:
     """The sensor "Heat unavailable". It changes no decision."""
 
     overrun_s: float = 300.0
-    """How long the water still heats after the boiler is switched off. (Own: the owner's rule; the
-    literature gives the overrun as a function, not a figure.) Draft."""
+    """How long the water still heats after the boiler is switched off. (Own: the literature gives
+    the overrun as a function, not a figure.)"""
     pump_entity_id: str | None = None
     """The entity that is on while the boiler's pump runs; None: the overrun alone counts."""
 
@@ -158,42 +150,19 @@ NO_SAFETY_DELAY_S: Final = 3600.0
 the future its timestamp may lie at most. Not a setting. (VT's own default of that delay.)"""
 
 
-_ZONE_RANGES: dict[str, tuple[float, float]] = {
-    "weight": (0.0, 3.0),
-    "request_on": (0.5, 1.0),
-    "request_off": (0.0, 0.5),
-    "wait_on_k": (0.2, 2.0),
-    "wait_s": (300.0, 3600.0),
-    "reached_k": (0.0, 0.5),
-    "lasting_on": (0.05, 0.9),
-    "lasting_off": (0.0, 0.5),
-    "partial_on_k": (0.1, 2.0),
-    "power_short_on_k": (0.0, 2.0),
-    "power_short_off_k": (-0.5, 2.0),
-    "persist_s": (0.0, 1800.0),
-    "opening_s": (0.0, 600.0),
-    "level2_shortfall_k": (0.2, 5.0),
-    "level3_shortfall_k": (0.2, 5.0),
-    "level_s": (0.0, 3600.0),
-    "level_release_k": (0.0, 2.0),
-}
-_ZONE_FLAGS = ("demand_rule", "lasting", "partial_shortfall")
-
-_ZONE_PAIRS = (
-    ("request_on", "request_off"),
-    ("wait_on_k", "reached_k"),
-    ("lasting_on", "lasting_off"),
-    ("partial_on_k", "reached_k"),
-    ("power_short_on_k", "power_short_off_k"),
-)
-"""Each (on, off) pair: the "off" field is wrong when it is not below the "on" one. ``reached_k``
-ends every rule on the shortfall, so it stands under each of their starts."""
+_ZONE_RANGES: dict[str, tuple[float, float]] = {"opening_s": (0.0, 600.0)}
 
 _HOUSE_RANGES: dict[str, tuple[float, float]] = {
-    "call_on": (1.0, 6.0),
-    "call_off": (0.0, 5.5),
-    "persist_s": (0.0, 1800.0),
+    "limit_k": (0.0, 2.0),
+    "end_k": (0.0, 0.5),
+    "lasts_s": (0.0, 3600.0),
 }
+
+OWN_RANGE: Final[dict[Way, tuple[float, float]]] = {
+    Way.TEMPERATURE: (0.0, 2.0),
+    Way.PERCENT: (1.0, 1e5),
+}
+"""What can be written in for a zone, by its way: kelvin, watts."""
 
 _CHECK_RANGES: dict[str, tuple[float, float]] = {
     "rogue_share": (0.01, 1.0),
@@ -210,20 +179,12 @@ _HEAT_RANGES: dict[str, tuple[float, float]] = {"overrun_s": (0.0, 3600.0)}
 _PUMP_ENTITY: Final = re.compile(rf"(?:{'|'.join(PUMP_DOMAINS)})\.[a-z0-9]+(?:_[a-z0-9]+)*")
 """An entity id of ``PUMP_DOMAINS``: no leading, trailing or double underscore in its name."""
 
-POWER_RANGE_W: Final = (1.0, 1e6)
-"""The power criterion's valid values, start and stop, in watts."""
-
-_POWER_FIELDS: Final = ("power_on_w", "power_off_w")
-
-
 type _Owner = type[ZoneParams] | type[HouseParams] | type[CheckParams] | type[HeatParams]
 
 
 def field_range(owner: _Owner, name: str) -> tuple[float, float] | None:
-    """The closed range the check applies to a numeric field; ``POWER_RANGE_W`` for the power
-    pair; None for a flag, the pump's entity or an unknown name."""
-    if owner is HouseParams and name in _POWER_FIELDS:
-        return POWER_RANGE_W
+    """The closed range the check applies to a numeric field; None for a number that is no setting,
+    the pump's entity or an unknown name."""
     ranges: dict[type[object], dict[str, tuple[float, float]]] = {
         ZoneParams: _ZONE_RANGES,
         HouseParams: _HOUSE_RANGES,
@@ -250,48 +211,22 @@ def _within(value: object, low: float, high: float) -> float | None:
     return number if number is not None and low <= number <= high else None
 
 
-def _flag(value: object) -> bool:
-    """True when the value is exactly ``True`` or ``False`` (not 1, 0, text or None)."""
-    return value is True or value is False
-
-
 def zone_errors(params: ZoneParams) -> list[str]:
     """The fields of ``params`` that are wrong, in their order; empty when all are right."""
-    good = {name: _within(getattr(params, name), *limits) for name, limits in _ZONE_RANGES.items()}
-    errors = [name for name, value in good.items() if value is None]
-    errors += [name for name in _ZONE_FLAGS if not _flag(getattr(params, name))]
-    for on_name, off_name in _ZONE_PAIRS:
-        on, off = good[on_name], good[off_name]
-        if on is not None and off is not None and off >= on:
-            errors.append(off_name)
-    level2, level3 = good["level2_shortfall_k"], good["level3_shortfall_k"]
-    if level2 is not None and level3 is not None and level3 <= level2:
-        errors.append("level3_shortfall_k")
-    release = good["level_release_k"]
-    if level2 is not None and release is not None and release >= level2:
-        errors.append("level_release_k")
-    wait = good["wait_on_k"]
-    if wait is not None and level2 is not None and wait > level2:
-        errors.append("wait_on_k")
-    return _ordered(errors, ZoneParams)
+    return [
+        name
+        for name, limits in _ZONE_RANGES.items()
+        if _within(getattr(params, name), *limits) is None
+    ]
 
 
 def house_errors(params: HouseParams) -> list[str]:
     """The fields of ``params`` that are wrong, in their order; empty when all are right."""
-    good = {name: _within(getattr(params, name), *limits) for name, limits in _HOUSE_RANGES.items()}
-    errors = [name for name, value in good.items() if value is None]
-    call_on, call_off = good["call_on"], good["call_off"]
-    if call_on is not None and call_off is not None and call_off >= call_on:
-        errors.append("call_off")
-    on, off = params.power_on_w, params.power_off_w
-    if on is not None or off is not None:
-        on_w = _within(on, *POWER_RANGE_W) if on is not None else None
-        off_w = _within(off, *POWER_RANGE_W) if off is not None else None
-        if on_w is None:
-            errors.append("power_on_w")
-        if off_w is None or (on_w is not None and off_w >= on_w):
-            errors.append("power_off_w")
-    return _ordered(errors, HouseParams)
+    return [
+        name
+        for name, limits in _HOUSE_RANGES.items()
+        if _within(getattr(params, name), *limits) is None
+    ]
 
 
 def check_errors(params: CheckParams) -> list[str]:
@@ -326,6 +261,88 @@ def heat_errors(params: HeatParams) -> list[str]:
 
 
 def _ordered(errors: list[str], owner: _Owner) -> list[str]:
-    """Each field once, in the order ``owner`` lists them (``persist_s`` is in both classes)."""
+    """Each field once, in the order ``owner`` lists them."""
     order = [field.name for field in fields(owner)]
     return sorted(set(errors), key=order.index)
+
+
+def usable_power(power: object) -> float | None:
+    """A zone's power in watts; None where it counts as not given."""
+    return _within(power, LEAST_POWER_W, _MOST_POWER_W)
+
+
+def usable_threshold(value: object) -> float | None:
+    """VT's power threshold in watts; None where there is none: 0 is off."""
+    number = _number(value)
+    return number if number is not None and number > 0.0 else None
+
+
+def weights(powers: Mapping[str, object]) -> dict[str, float]:
+    """The weight of each zone VT counts, from its power in watts: its part of the median power,
+    held in ``weight_min`` to ``weight_max``; 1 for a zone without a power, which is no part of the
+    median."""
+    house = HouseParams()
+    known = {
+        zone: watts for zone, power in powers.items() if (watts := usable_power(power)) is not None
+    }
+    middle = median(known.values()) if known else 1.0
+    return {
+        zone: min(max(known.get(zone, middle) / middle, house.weight_min), house.weight_max)
+        for zone in powers
+    }
+
+
+def written(zone: ZoneSettings) -> float | None:
+    """What is written in for the zone, in kelvin or in watts by its way; None where there is
+    nothing its way can have. By power only a zone that may call alone has it."""
+    if zone.way is None or (zone.way is Way.PERCENT and zone.may_call is False):
+        return None
+    return _within(zone.own, *OWN_RANGE[zone.way])
+
+
+def least_value(house: HouseParams, way: Way) -> float:
+    """The least value of a zone that counts: it keeps the zone's start and its end apart."""
+    if way is Way.PERCENT:
+        return house.end_pct + house.least_over_end
+    return max(house.least_k, house.apart_k - house.end_k)
+
+
+def own_limit(house: HouseParams, zone: ZoneSettings, weight: float) -> float:
+    """By temperature: the shortage at which the zone acts, its full measure: the one written in,
+    else the home's by its weight, held between the least value that counts and the most that can
+    be written in. Not asked of a zone that calls by power."""
+    own = written(zone)
+    if own is None:
+        own = house.limit_k / weight
+    return max(min(own, OWN_RANGE[Way.TEMPERATURE][1]), least_value(house, Way.TEMPERATURE))
+
+
+def calls_alone_from(
+    house: HouseParams, zone: ZoneSettings, power_w: object, threshold_w: object
+) -> float | None:
+    """By power: the request from which the zone calls alone, never under the least value that
+    counts: the smaller of the one at which it asks for the watts written in, a full one at the
+    most, and the one at which it reaches VT's power threshold. Over 1: never by itself; None:
+    without its power, or with neither. For a zone that may not call alone: the request from which
+    it is still cold, 1 at the most."""
+    own, power, threshold = written(zone), usable_power(power_w), usable_threshold(threshold_w)
+    alone_from = None if power is None or threshold is None else threshold / power
+    if own is not None and power is not None:
+        request = min(own / power, 1.0)
+        alone_from = request if alone_from is None else min(request, alone_from)
+    if zone.may_call is False:
+        alone_from = 1.0 if alone_from is None else min(alone_from, 1.0)
+    return None if alone_from is None else max(alone_from, least_value(house, Way.PERCENT))
+
+
+def own_limit_w(
+    house: HouseParams, zone: ZoneSettings, power_w: object, threshold_w: object
+) -> float | None:
+    """By power: the watts from which the zone starts the boiler by itself (``calls_alone_from`` in
+    watts). None where it never does: it may not call alone, its power is not known, or nothing is
+    written in and VT's power threshold is off, not known or over its power."""
+    power = usable_power(power_w)
+    if power is None or zone.may_call is False:
+        return None
+    request = calls_alone_from(house, zone, power_w, threshold_w)
+    return None if request is None or request > 1.0 + _MET else request * power

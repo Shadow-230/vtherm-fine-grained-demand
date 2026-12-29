@@ -64,6 +64,7 @@ Five principles hold the design together:
 ```text
 custom_components/vtherm_zone_boiler_demand/   the integration (HA side)
 ├── core/                                        pure logic, no HA imports
+├── llm.py                                       the read-only tools for AI assistants
 ├── translations/                                en.json (the source) and pl.json
 └── frontend/                                    the built modules (dashboard, cards) and their licenses
 frontend/                                        its source (TypeScript, Lit, Vite)
@@ -98,8 +99,8 @@ docs/                                            the documentation, one folder p
 | Module | What it does |
 |---|---|
 | `reading.py` | Turns the raw values of a zone (`ZoneRaw`) into what the rules know of it (`ZoneInput`), with the first problem found: not linked, not ready, mode unknown, too old, stopped by VT's safety |
-| `zone.py` | One zone's request: full, half or none, with its reason; whether its valve or relay counts as open; how far below its setpoint it is (`step_zone`) |
-| `house.py` | The house's decision from all the zones: the votes, the power, the zones that only join (`decide`) |
+| `zone.py` | What one zone does, whatever its way of calling: whether it wants heat, whether its valve or relay counts as open, whether a relay rests in its pause, how far below its setpoint it is, whether its thermometer is silent (`step_zone`) |
+| `house.py` | The house's decision from all the zones: each zone's part by its way, the sum, the start and its taking back, who is in the call and who holds it, and the heat (`decide`) |
 | `answer.py` | The answer over time: how long it holds, when the plugin may answer again after a break, when VT must be asked again |
 | `compare.py` | The answer beside what VT's thresholds would decide, in minutes and in spells |
 | `rogue.py` | The flag of a zone that keeps asking for heat |
@@ -109,17 +110,19 @@ docs/                                            the documentation, one folder p
 | `history.py` | The last 24 hours as points, gaps included, for the chart |
 | `params.py` | Every parameter with its default, its basis, its range and its checks |
 
-**A zone's request.** `step_zone` gives a full request (one vote) for a high demand, for a shortfall
-that lasted the waiting time, or for a very cold zone; a half request for a moderate shortfall or a
-lasting demand. Whatever began it, it ends when the zone has reached its setpoint. The opening is
-judged apart: the request says "this zone needs heat", the opening says "the water has somewhere to
-go". A zone that counts as open stays so through a relay's OFF phase shorter than its opening
-delay.
+**What a zone does.** `step_zone` knows nothing of the way of calling. It says whether the zone wants
+heat (a wish), whether the valve or relay is reported open and for how long, and whether a relay is in
+the OFF phase it can bridge. A zone without a fresh temperature is unsure: it has no part and no place
+in a call.
 
-**The house's decision.** `decide` adds the votes of the zones that ask and are open, and beside
-them the power of the open zones where that criterion is on. Each has a start and a stop level. With
-no open zone that adds anything, the call ends at once. Every decision names each zone's part in it
-(`ZoneShare`), and the texts on the screen are made from those codes only.
+**The house's decision.** `decide` sums the zones of each way apart, and the two sums are never added.
+By temperature a zone's part is the shortage over its own limit, which comes from its power beside the
+median of the zones; a sum of 1 starts a call. By power a zone asks for its request times its power, in
+watts; a sum at VT's power threshold starts a call. Either sum needs one of its zones reported open. A zone with watts of its own also starts one when it
+asks for them; a zone that may not call alone adds at most as much as the others of its way. After the
+start the call is one for the house: it is taken back while the boiler has not run, and goes on until the
+zones that hold it are done. "Heat" is given in one place, only while the water has a way. Every decision
+names each zone's part in it (`ZoneShare`), and the texts on the screen are made from those codes only.
 
 **The flags** (`rogue.py`, `never.py`) tell the user about a zone. They change no decision.
 
@@ -132,7 +135,8 @@ no open zone that adds anything, the call ends at once. Every decision names eac
   entity enabled. The others are only listed.
 - `read_zone` reads the thermostat's runtime view, not the state of an entity: the mode and the
   reason it is off, the demand, the temperatures and the age of the measurement, whether the emitter
-  is active, the power, VT's safety delay.
+  is active, VT's safety delay. The power, whether the thermostat gives a demand as a number and a
+  relay's cycle come from VT's entry for the thermostat.
 - A link adds nothing to VT. Every method catches every exception, tells VT "no change" and only
   schedules an evaluation for later: the plugin never evaluates inside a call of VT's.
 
@@ -144,25 +148,29 @@ no open zone that adds anything, the call ends at once. Every decision names eac
   (`request_central_boiler_decision`) and removes it. Only the library's typed error tells that the
   running VT cannot ask a plugin; a method being there proves nothing.
 - VT has one place for such a plugin. Another one there is neither replaced nor taken over later.
-- `read_central` reads whether the boiler's two commands are set, VT's activation delay and its two
-  thresholds. `set_count_threshold` is the plugin's only write.
+- `read_central` reads whether the boiler's two commands are set, VT's activation delay (the time the
+  valves get to open) and its two thresholds. The power threshold is also given in watts, by the unit of
+  VT's number entity (W or kW), for the zones by power. `set_count_threshold` is the plugin's only
+  write.
 
 ### The loop (`runtime.py`)
 
 `ZbdRuntime` holds the states of the zones and of the house, evaluates, keeps the last result
-(`Snapshot`), gives the command to VT and tells its listeners. `ControlView` says in one word
-whether VT follows: `active`, `waiting`, `unsupported`, `taken` or `not_configured`.
-[Section 4](#4-one-evaluation) follows one evaluation.
+(`Snapshot`), gives the command to VT and tells its listeners. VT's power threshold, its activation
+delay and the zones' powers are read in every evaluation; the last ones read stand while they cannot be
+read. `ControlView` says in one word whether VT follows: `active`, `waiting`, `unsupported`, `taken` or
+`not_configured`. [Section 4](#4-one-evaluation) follows one evaluation.
 
 ### Settings (`options.py`, `config_flow.py`, `settings_api.py`, `units.py`)
 
-- `options.py` is the one table of the settings: which form shows which field, its unit and step,
-  what is refused, what is stored. Defaults and ranges come from `core/params.py`. It imports no HA.
-- `config_flow.py` draws the setup and the options from that table, as menus of parts. Nothing is
-  saved before "Create" or "Save and finish".
+- `options.py` is the one table of the settings: which page shows which field, its unit and step, when
+  it is shown (`visible` conditions), what is refused, what is stored. Defaults and ranges come from
+  `core/params.py`. It imports no HA.
+- `config_flow.py` draws the setup and the options from that table: the page "Home", a list of the
+  zones and a page for each zone. Nothing is saved before "Create" or "Save and finish".
 - `settings_api.py` serves the same pages to the dashboard's tab, for administrators only. A page is
-  saved whole or not at all, and a save made from settings that have changed since is refused. A save
-  that says nothing of the small zones leaves their ticks as they are.
+  saved whole or not at all, and a save made from settings that have changed since is refused. Each zone has one record,
+  and saving a zone copies that record and leaves the others as they are.
 - `units.py` is the one place that knows the user's temperature unit. Inside, a difference is always
   in kelvin.
 
@@ -170,11 +178,10 @@ whether VT follows: `active`, `waiting`, `unsupported`, `taken` or `not_configur
 
 | Module | What it does |
 |---|---|
-| `entity.py` | The base of the entities and the one place that words a snapshot as states and attributes |
+| `entity.py` | The base of the entities and the one place that words a snapshot as states and attributes; watts are rounded to whole ones here |
 | `binary_sensor.py` | The heat call: the answer VT gets; "Heat unavailable" |
 | `heat.py` | `HeatWatch`: feeds the rule of `core/heat.py` with VT's questions, the pump's entity and the clock, for the sensor "Heat unavailable" |
-| `sensor.py` | The agreement with VT's rule, the two minute counters, each zone's request |
-| `switch.py` | "May call the boiler" for each zone; its state is an option, so it is there from the first evaluation after a restart |
+| `sensor.py` | The agreement with VT's rule, the two minute counters, each zone's state: whether it needs heat, its way of calling, its watts and its own limit |
 | `issues.py` | The repairs: `IssueWatcher` reads each condition after every evaluation and raises or clears it after its hold time |
 | `repairs.py` | The two repairs with a button: VT's thresholds both off, and a zone that keeps asking |
 | `diagnostics.py` | The diagnostics download, without zone names and entity ids |
@@ -198,7 +205,7 @@ Their registry entries stay, so the same entities come back.
 
 | Command | Who may ask | What it gives |
 |---|---|---|
-| `vtherm_zone_boiler_demand/dashboard` | any signed-in user | what the entities and the repairs show now, with each zone's temperature and setpoint in HA's unit |
+| `vtherm_zone_boiler_demand/dashboard` | any signed-in user | what the entities and the repairs show now, with how near each way is to a start, VT's power threshold, and each zone's way, share or watts, power, own limit, temperature and setpoint in HA's unit |
 | `vtherm_zone_boiler_demand/history` | any signed-in user | the last 24 hours for the chart |
 | `vtherm_zone_boiler_demand/settings` | administrators | the settings pages with their texts, values and ranges |
 | `vtherm_zone_boiler_demand/settings/save` | administrators | saves one page, or says what is wrong with it |
@@ -207,16 +214,37 @@ Their registry entries stay, so the same entities come back.
 - What is not current is not shown as current: after a failed evaluation, or when the snapshot is
   too old, the answer holds no zone and no figure of the house.
 
+### Tools for AI assistants (`llm.py`)
+
+- Home Assistant collects the four tools from this file when it puts a set of AI tools together, for
+  its MCP server and for a voice assistant with a language model. The plugin has no MCP code of its
+  own.
+- Nothing in the package imports the module, so a failure in it does not touch the heating. A tool
+  never raises: it gives an error result.
+- The tools are in the set "Assist" only (newer Home Assistant shows it as "Device control"), and only
+  while an entity of the plugin is exposed to the assistant asking. Each call checks it again,
+  because a set once put together may still be in use. HA's MCP server puts it together anew for each
+  call: there a tool that was taken back is "not found".
+- Every answer has `notes`: what its keys mean. An AI app connected through MCP may never ask for the
+  text that explains the whole set.
+- One rule names a zone, for every tool: VT has the thermostat now and its climate is exposed. It is
+  named by VT's current title. Other zones are only counted, and their ids are never told.
+- A question evaluates nothing, stores nothing, calls no service and asks VT for no decision. The
+  answers come from what the plugin already holds, by the same functions as the entities and the
+  dashboard's commands. The tools hold no formula of the rule.
+- What is not current is not told as current, and of a house that was not judged no figure of the
+  zones together or of the call is told.
+
 ## 4. One evaluation
 
 `ZbdRuntime.async_evaluate` runs every 30 seconds. It also runs soon after a zone's climate changes
 state, after a control cycle of VT's and when a thermostat appears or goes, at most once in 5
-seconds; and 1 second after a zone's switch is turned, once for all the switches turned meanwhile.
+seconds. A change of VT's power threshold starts none: it is read at the next one.
 It does no input or output and never raises.
 
 ```mermaid
 flowchart TD
-    A[Timer, event or switch] --> B[Check the registration of the zones' links, read VT's central settings]
+    A[Timer or event] --> B[Check the registration of the zones' links, read VT's central settings]
     B --> C[For each counted zone: read_zone, read, step_zone]
     C --> D[The flags: observe, observe_never]
     D --> E[The house: decide]
@@ -236,8 +264,15 @@ flowchart TD
   failures.
 - **Which evaluation judges.** Not one that raised, not one where the plugin's own settings or clock
   cannot be used, and not a blind one, where VT does not take the plugin's links or no counted zone
-  can be read. A thermometer that went silent is not blindness: that zone does not ask, the others
-  are judged.
+  can be read. A thermometer that went silent is not blindness: that zone has no say, the others
+  are judged, and with all of them silent the answer is no heat.
+- **Whether the boiler has run** is worked out from VT's questions, which carry the command VT had
+  sent before them. It tells the core whether a call may still be taken back.
+- **A "heat" after a "no heat"** is given only once VT has taken that "no heat", so that VT counts its
+  activation delay from the beginning. While VT has no central boiler it takes none, so no new "heat"
+  is given.
+- **An answer that could not be judged** stays "heat" only while the boiler runs; else it is "no heat",
+  and the core is told so.
 - **How long an answer holds.** `ANSWER_MAX_AGE_S`, 2 minutes, measured when VT asks. After that
   there is no answer, and the plugin answers again only once judged evaluations have gone on for
   `RECOVER_S`, 3 minutes. The first one after a start answers at once.
@@ -272,9 +307,9 @@ is not a failure: the plugin runs, says so and registers once VT is there.
 **A change of settings** applies in the running loop, without a reload: the zones' timers and the
 registration with VT stay.
 
-**A restart of HA.** Nothing waits for all the zones: each counts as soon as it is read. A valve
-that is already open at its first reading counts as open at once, since nothing says how long it has
-been open; every later opening waits its delay, unless it follows a short OFF phase of a relay.
+**A restart of HA.** Nothing waits for all the zones: each counts as soon as it is read. A valve's
+opening is counted from its first report, so a burning boiler is stopped once and there is no heat for
+VT's activation delay.
 
 **A reload of VT.** VT hands its thermostats over again and the plugin gets new links. The plugin
 then asks VT to decide again.
@@ -289,20 +324,21 @@ removing also deletes the 24-hour record.
 
 | What | Where | Written |
 |---|---|---|
-| The settings, the zones that may start the boiler alone, the switches that are off | the options of the config entry | at "Save and finish", at a save in the tab, at each switch |
+| The settings, with one record for each zone | the options of the config entry | at "Save and finish" and at a save in the tab |
 | The totals of the two flags and of the comparison with VT | HA's storage, `vtherm_zone_boiler_demand.checks` | at most every 10 minutes, and at stop |
 | The last 24 hours for the chart | HA's storage, `vtherm_zone_boiler_demand.<entry>.history` | at most every 10 minutes, and at stop |
 
 - **The options** hold only what differs from the defaults, in the core's units. A setting left
-  alone follows the default when an update improves it. An
-  unknown key is kept as it is; a setting the plugin no longer has is dropped.
+  alone follows the default when an update improves it; a zone's way of calling is always stored. An
+  unknown key beside them is kept as it is and never read; an unknown setting inside a record goes at the
+  next save.
 - **The totals** are restored part by part: one that cannot be read starts again, and the others
   stay.
 - **The record** has at most one point a minute, besides every change of the call, and never more
   than 3000. A time nobody watched is a gap, not a zero. A damaged file can only empty the chart.
-- **Nothing that decides is stored.** Requests, waiting times, openings, the call and the count of "Heat
-  unavailable" begin afresh at
-  every start, so no old state can start or hold the boiler. A crash loses at most 10 minutes of the
+  A file of an older format is dropped and the chart begins anew.
+- **Nothing that decides is stored.** Openings, the call and the count of "Heat unavailable" begin afresh
+  at every start, so no old state can start or hold the boiler. A crash loses at most 10 minutes of the
   totals and of the chart.
 - Of these three, only the 24-hour record holds zone names.
 
@@ -317,12 +353,15 @@ removing also deletes the 24-hour record.
    `tests/test_frontend.py` checks that the built modules fit their source.
 4. **A test Home Assistant**: the scenarios named in the pull requests, run before a release.
 
+`tests/test_llm.py` also checks that a zone that is not exposed is named in no answer of any tool,
+and that asking changes nothing.
+
 Every input has negative tests too: wrong type, out of range, not a number, missing, too old,
 contradictory. They check what the house would do, not only that nothing crashed.
 
 **The simulator** (`sim/`, `python -m sim.run`) steps generic houses, a boiler and VT's own rule
 through made-up weather, with the plugin's real core inside, and measures comfort, starts and
-needless heating. The default values are judged on it (`sim/criteria.py`). Its model of VT is
+needless heating. `sim/criteria.py` holds what a run is judged by. Its model of VT is
 written from VT's documented behaviour. No real home is described in it.
 
 **Guards of the repository** keep the rules above true: `test_layout.py` (how VT is reached, no

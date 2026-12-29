@@ -1,24 +1,27 @@
 """The plugin's settings in the VTherm Dashboard's tab: two commands, for administrators only.
 
-``settings`` reads the pages of the options flow as the tab draws them; ``settings/save`` saves one
-page. Nothing here knows a field, a default, a range, a check or a text of its own: the pages and
-their fields are ``options.FIELDS`` at the level shown (``shown_fields``), the values are
-``form_values``, the checks are ``form_errors`` and ``first_problem``, the changes are
-``apply_form`` and ``alone_from_answer``, and the texts are the ``options`` translations of the
-options flow in the language asked (English where a text is missing), the selectors the options
-flow draws. So a save here has the effect of "Save and finish" in the options flow, and the running
-plugin applies it live through the entry's update listener, without a reload.
+``settings`` reads two pages as the tab draws them: "Home", the options flow's page, and "Zones",
+one section for each zone VT's central boiler counts, with the fields of the flow's page of one
+zone, their keys ``<zone id>.<key>``. ``settings/save`` saves one page. Nothing here knows a
+field, a default, a range, a check or a text of its own: the fields are ``options.FIELDS`` and
+``options.ZONE_FIELDS``, the values ``form_values`` and ``shown_zone``, the checks
+``form_errors`` and ``first_problem``, the changes ``apply_form`` and ``apply_zone``, and the
+texts the ``options`` translations of the options flow in the language asked (English where a
+text is missing). So a save here has the effect of "Save and finish" in the options flow, and the
+running plugin applies it live through the entry's update listener, without a reload.
 
-**Safe by what it refuses.** A key not shown on the page, a value of the wrong type, a value out of
-its range or a pair that does not fit: the answer is ``{"saved": false, "errors": {...}}`` with a
-text for each, and nothing is stored (all of a save's fields or none, and a pair that
-depends on each other stands on one page). A save carries every field its page shows; the zones'
-ticks left out stay as they are stored. The boiler's pump is shown by its name and changed only in
-the options flow: a save that carries it is refused, any other keeps it. A save made from older
-settings (another editor, or another unit) is refused with the error ``changed``: the revision the
-page was read with covers the stored settings and the temperature unit. The zones' switches'
-``joining`` is outside the revision and is always kept (``merged``). The level a page is shown at is
-the page's draft: a save stores it with the page, reading never does.
+A field that depends on a choice carries the choice as its condition: it is shown when every pair of
+``when`` holds, or every pair of ``or_when`` where that is not empty; a hidden one is sent with its
+value. How the overrun is told is not asked here: the page shows the field in force.
+
+**Safe by what it refuses.** A key that does not stand on the page for the choices made, a value
+of the wrong type, a value out of its range or one that does not fit another: the answer is
+``{"saved": false, "errors": {...}}`` with a text for each, and nothing is stored. A save of
+"Zones" writes only the zones whose answers differ from what is stored. The boiler's pump is
+shown by its name and changed only in the options flow: a save that carries it is refused, any
+other keeps it. A save made from older settings (another editor, another unit, or other zones) is
+refused with the error ``changed``: the revision the page was read with covers the stored
+settings, the temperature unit and the zones shown.
 
 The revision is compared and the entry written with no ``await`` between them, so no other editor
 can slip in. Loading the texts is Home Assistant's own cached translation read (an executor job).
@@ -50,29 +53,35 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util.hass_dict import HassKey
 
 from .config_flow import (
-    ZonesNote,
+    ZONE_NOTES,
     ZonesOffer,
+    async_pictures,
     error_placeholders,
     field_entry,
     field_label,
     field_placeholders,
     option_text,
+    page_notes,
+    shown_zone,
+    way_choices,
     zones_offer,
 )
 from .const import DOMAIN
 from .options import (
-    ADVANCED_STEPS,
-    ALONE,
-    LEVEL,
-    LEVEL_ADVANCED,
-    LEVELS,
-    RESTORE,
+    FIELDS,
+    LIMIT_BY,
+    NO_DRIFT_TOLERANCE,
+    OVERRUN_BY,
+    OWN_KEYS,
+    START_BY,
+    WAY,
+    ZONE_FIELDS,
     Degrees,
     OptionField,
     Section,
     Step,
-    alone_from_answer,
     apply_form,
+    apply_zone,
     clean_options,
     field_of,
     first_problem,
@@ -83,7 +92,9 @@ from .options import (
     shown_fields,
 )
 from .units import degrees_of
+from .vt_boundary import read_central
 from .websocket_api import NOT_RUNNING
+from .zones import VtZone
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -105,15 +116,15 @@ SAVE_COMMAND: Final = f"{DOMAIN}/settings/save"
 CHANGED: Final = "changed"
 """The error code of a save made from settings that changed meanwhile (or from another unit)."""
 BAD_PAGE: Final = "bad_page"
-"""The error code of a save for a page the level shown does not offer, or none."""
+"""The error code of a save for a page there is none of."""
 
 _REGISTERED: HassKey[bool] = HassKey(f"{DOMAIN}_settings_websocket")
 _BASE: Final = "base"
 """The key of an error that stands on none of the page's fields."""
 _LANGUAGE: Final = re.compile(r"[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8}){0,3}")
 """What a language tag looks like; anything else is Home Assistant's own language."""
-_PAGES: Final[tuple[Step, ...]] = (Step.GENERAL, Step.WHEN, *ADVANCED_STEPS)
-"""The pages, in the menus' order; the advanced ones only at the advanced level."""
+_PAGES: Final[tuple[Step, ...]] = (Step.HOME, Step.ZONES)
+"""The pages, in the menus' order."""
 
 
 class ApiError(StrEnum):
@@ -178,34 +189,16 @@ def _running_entry(hass: HomeAssistant) -> ConfigEntry | None:
     return None
 
 
-def view_revision(options: object, degrees: Degrees) -> str:
-    """What a page read is saved against: the stored settings (``options.revision``) and the unit
-    their differences are shown in, so a save after the unit changed is refused as well."""
-    text = f"{revision(options)}|{degrees.symbol}"
+def view_revision(options: object, degrees: Degrees, zones: tuple[VtZone, ...]) -> str:
+    """What a page read is saved against: the stored settings (``options.revision``), the unit
+    their differences are shown in, and the zones shown with whether VT gives each a percentage,
+    so a save after any of them changed is refused."""
+    shown = ",".join(f"{zone.unique_id}:{zone.has_percent}" for zone in zones)
+    text = f"{revision(options)}|{degrees.symbol}|{shown}"
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
 # The view
-
-
-def _pages_at(level: str) -> tuple[Step, ...]:
-    """The pages the level shows."""
-    return _PAGES if level == LEVEL_ADVANCED else (Step.GENERAL, Step.WHEN)
-
-
-def _number_selector(item: OptionField, degrees: Degrees, texts: _Texts) -> dict[str, Any]:
-    """A number's selector as the options flow draws it, in box mode with no range (the server
-    checks it and says the range), the votes' unit already translated."""
-    _marker, selector = field_entry(item, None, degrees, ranged=False)
-    serialized: Any = selector.serialize()["selector"]
-    kind, config = next(iter(serialized.items()))
-    config = dict(config)
-    key = config.pop("translation_key", None)
-    if key is not None:  # the votes: the form's own translation key, here the text itself
-        unit = config.get("unit_of_measurement", "")
-        path = f"component.{DOMAIN}.selector.{key}.unit_of_measurement.{unit}"
-        config["unit_of_measurement"] = texts.selector.get(path, "")
-    return {kind: config}
 
 
 def _entity_name(hass: HomeAssistant, entity_id: object) -> str | None:
@@ -218,205 +211,179 @@ def _entity_name(hass: HomeAssistant, entity_id: object) -> str | None:
     return name if isinstance(name, str) and name else entity_id
 
 
-def _field(
-    hass: HomeAssistant,
-    item: OptionField,
-    value: object,
-    degrees: Degrees,
-    texts: _Texts,
-    placeholders: Mapping[str, str],
+def _selector(
+    item: OptionField, degrees: Degrees, texts: _Texts, choices: tuple[str, ...]
 ) -> dict[str, Any]:
-    """One setting of a page: its texts, the value now, its selector. An entity (the pump) is
-    shown by its name; the page draws that selector as read-only."""
-    selector: dict[str, Any]
+    """A field's selector as the options flow draws it, a choice with its labels."""
     if item.entity:
-        selector, value = {"entity": {}}, _entity_name(hass, value)
-    elif item.flag:
-        selector = {"boolean": {}}
-    else:
-        selector = _number_selector(item, degrees, texts)
-    name = _step_text(texts, item.step, "data", item.section, item.key)
-    description = _step_text(texts, item.step, "data_description", item.section, item.key)
-    return {
-        "key": item.key,
-        "name": _filled(name, placeholders) or item.key,
-        "description": _filled(description, placeholders),
-        "value": value,
-        "selector": selector,
-        "optional": item.optional,
-    }
-
-
-def _extra_field(
-    step: Step,
-    key: str,
-    value: object,
-    selector: dict[str, Any],
-    texts: _Texts,
-    placeholders: Mapping[str, str],
-    *,
-    optional: bool,
-) -> dict[str, Any]:
-    """A field of a page that is no ``OptionField``: the level, the restore tick, small zones."""
-    name = _step_text(texts, step, "data", key=key)
-    description = _step_text(texts, step, "data_description", key=key)
-    return {
-        "key": key,
-        "name": _filled(name, placeholders) or key,
-        "description": _filled(description, placeholders),
-        "value": value,
-        "selector": selector,
-        "optional": optional,
-    }
-
-
-def _plain_section(fields: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The one section of a page that has none: no id, no texts of its own."""
-    return [{"id": None, "name": "", "description": "", "fields": fields}] if fields else []
-
-
-def _general_page(
-    stored: Mapping[str, Any], texts: _Texts, placeholders: Mapping[str, str]
-) -> list[dict[str, Any]]:
-    """General: the level (the stored one is the value), and the tick that restores the advanced
-    settings to their defaults."""
-    values = form_values(stored, Step.GENERAL)
-    levels = [
-        {"value": level, "label": option_text(texts.selector, LEVEL, level)} for level in LEVELS
-    ]
-    return _plain_section(
-        [
-            _extra_field(
-                Step.GENERAL,
-                LEVEL,
-                values[LEVEL],
-                {"select": {"options": levels, "mode": "list"}},
-                texts,
-                placeholders,
-                optional=False,
-            ),
-            _extra_field(
-                Step.GENERAL, RESTORE, False, {"boolean": {}}, texts, placeholders, optional=False
-            ),
+        return {"entity": {}}
+    if item.flag:
+        return {"boolean": {}}
+    if item.choices:
+        options = [
+            {"value": value, "label": option_text(texts.selector, item.key, value)}
+            for value in choices
         ]
-    )
+        return {"select": {"options": options, "mode": "list"}}
+    _marker, selector = field_entry(item, None, degrees)
+    serialized: Any = selector.serialize()["selector"]
+    return dict(serialized)
 
 
-def _zones_page(
-    stored: Mapping[str, Any],
-    offer: ZonesOffer,
-    texts: _Texts,
-    placeholders: Mapping[str, str],
-) -> list[dict[str, Any]]:
-    """Small zones: the zones VT's central boiler counts, those ticked now as the value. With none
-    on offer the page has no field (its note says why)."""
-    if not offer.choices:
-        return []
-    ids = [choice["value"] for choice in offer.choices]
-    ticked = [item for item in form_values(stored, Step.ZONES)[ALONE] if item in ids]
-    options = [{"value": choice["value"], "label": choice["label"]} for choice in offer.choices]
-    return _plain_section(
-        [
-            _extra_field(
-                Step.ZONES,
-                ALONE,
-                ticked,
-                {"select": {"options": options, "multiple": True, "mode": "list"}},
-                texts,
-                placeholders,
-                optional=True,
-            )
-        ]
-    )
-
-
-def _sections(
+def _home_sections(
     hass: HomeAssistant,
-    step: Step,
-    options: Mapping[str, Any],
+    stored: Mapping[str, Any],
     degrees: Degrees,
     texts: _Texts,
     placeholders: Mapping[str, str],
 ) -> list[dict[str, Any]]:
-    """The sections of a page of settings: those with a field shown at the level, in the form's
-    order; fields with no section stand in one without an id."""
-    values = form_values(options, step, degrees)
+    """The sections of "Home", with the fields in force: of the two that tell the overrun only
+    one, no choice between them, and before its text what the choice's says."""
+    values = form_values(stored, Step.HOME, degrees)
     sections: list[dict[str, Any]] = []
     current: Section | None = None
-    for item in shown_fields(options, step):
-        if not sections or item.section != current:
+    overrun = _filled(
+        _step_text(texts, Step.HOME, "data_description", Section.COMMON, OVERRUN_BY), placeholders
+    )
+    for item in shown_fields(FIELDS, values):
+        if item.key == OVERRUN_BY:
+            continue
+        if item.section is not None and item.section != current:
             current = item.section
-            name = description = ""
-            if current is not None:
-                name = _step_text(texts, step, "name", current)
-                description = _step_text(texts, step, "description", current)
+            name = _step_text(texts, Step.HOME, "name", current)
+            description = _step_text(texts, Step.HOME, "description", current)
             sections.append(
                 {
-                    "id": current.value if current is not None else None,
+                    "id": current.value,
                     "name": _filled(name, placeholders),
                     "description": _filled(description, placeholders),
                     "fields": [],
                 }
             )
+        value = values[item.key]
+        name = _step_text(texts, Step.HOME, "data", item.section, item.key)
+        description = _filled(
+            _step_text(texts, Step.HOME, "data_description", item.section, item.key), placeholders
+        )
+        if item.when and item.when[0][0] == OVERRUN_BY:
+            description = "\n\n".join(filter(None, (overrun, description)))
         sections[-1]["fields"].append(
-            _field(hass, item, values[item.key], degrees, texts, placeholders)
+            {
+                "key": item.key,
+                "name": _filled(name, placeholders) or item.key,
+                "description": description,
+                "value": _entity_name(hass, value) if item.entity else value,
+                "selector": _selector(item, degrees, texts, item.choices),
+                "when": [],
+                "or_when": [],
+            }
         )
     return sections
 
 
-def _page(
-    hass: HomeAssistant,
-    step: Step,
+def _pairs(unique_id: str, case: tuple[tuple[str, object], ...]) -> list[dict[str, object]]:
+    """The conditions of one case, each on a field of the same zone."""
+    return [{"field": f"{unique_id}.{key}", "value": value} for key, value in case]
+
+
+def _zone_sections(
     stored: Mapping[str, Any],
-    shown: Mapping[str, Any],
-    degrees: Degrees,
     offer: ZonesOffer,
+    degrees: Degrees,
+    texts: _Texts,
+    delay_s: float | None,
+) -> list[dict[str, Any]]:
+    """One section for each zone, every field with its condition and its value; under a zone only
+    what is said of that zone."""
+    sections: list[dict[str, Any]] = []
+    for zone in offer.zones:
+        notes = page_notes(
+            offer,
+            stored,
+            texts.selector,
+            degrees,
+            texts.language,
+            unique_id=zone.unique_id,
+            delay_s=delay_s,
+        )
+        said = {
+            WAY: notes["way_note"],
+            LIMIT_BY: "\n\n".join(filter(None, (notes["auto"], notes["relay_note"]))),
+            START_BY: "\n\n".join(filter(None, (notes["alone"], notes["relay_note_w"]))),
+        }
+        values = shown_zone(offer, stored, zone.unique_id, degrees)
+        offered = way_choices(zone, stored)
+        fields = [
+            {
+                "key": f"{zone.unique_id}.{item.key}",
+                "name": _step_text(texts, Step.ZONE, "data", key=item.key) or item.key,
+                "description": said.get(item.key, ""),
+                "value": values[item.key],
+                "selector": _selector(
+                    item, degrees, texts, offered if item.key == WAY else item.choices
+                ),
+                "when": _pairs(zone.unique_id, item.when),
+                "or_when": _pairs(zone.unique_id, item.or_when),
+            }
+            for item in ZONE_FIELDS
+        ]
+        sections.append(
+            {"id": zone.unique_id, "name": zone.title, "description": "", "fields": fields}
+        )
+    return sections
+
+
+def _explanations(texts: _Texts, placeholders: Mapping[str, str]) -> str:
+    """What the fields of a zone mean, said once for all the zones: each field's name and text of
+    the flow's page of one zone, without what is said of a zone."""
+    empty = {**placeholders, **dict.fromkeys(ZONE_NOTES, "")}
+    parts: list[str] = []
+    for item in ZONE_FIELDS:
+        text = _filled(_step_text(texts, Step.ZONE, "data_description", key=item.key), empty)
+        if text := text.strip():
+            name = _step_text(texts, Step.ZONE, "data", key=item.key) or item.key
+            parts.append(f"**{name}**\n\n{text}")
+    return "\n\n".join(parts)
+
+
+def _page(
+    step: Step,
+    sections: list[dict[str, Any]],
     texts: _Texts,
     placeholders: Mapping[str, str],
 ) -> dict[str, Any]:
-    """One page: its texts and its sections. ``stored``: the options as stored (their values are
-    what the page shows); ``shown``: the same at the level the page is shown at."""
-    if step is Step.GENERAL:
-        sections = _general_page(stored, texts, placeholders)
-    elif step is Step.ZONES:
-        sections = _zones_page(stored, offer, texts, placeholders)
-        note = ZonesNote.SOME if offer.choices else (offer.note or ZonesNote.NONE)
-        placeholders = {
-            **placeholders,
-            "note": option_text(texts.selector, "zones_note", note.value),
-        }
-    else:
-        sections = _sections(hass, step, shown, degrees, texts, placeholders)
+    """One page: its texts and its sections."""
+    description = _filled(_step_text(texts, step, "description"), placeholders).strip()
+    if step is Step.ZONES and sections:
+        description = f"{description}\n\n{_explanations(texts, placeholders)}"
     return {
         "id": step.value,
         "title": _filled(_step_text(texts, step, "title"), placeholders),
-        "description": _filled(_step_text(texts, step, "description"), placeholders),
+        "description": description,
         "sections": sections,
     }
 
 
 def settings_view(
-    hass: HomeAssistant, entry: ConfigEntry, texts: _Texts, level: str | None = None
+    hass: HomeAssistant, entry: ConfigEntry, texts: _Texts, pictures: str = ""
 ) -> dict[str, Any]:
-    """The answer of the reading command and the view a save returns: the pages at ``level`` (the
-    stored level when None or unknown), the settings as stored, the revision to save against. Reads
-    only."""
+    """The answer of the reading command and the view a save returns: the pages, the revision to
+    save against and the unit. ``pictures``: the address of the pictures. Reads only."""
     degrees = degrees_of(hass)
     stored, _problems = clean_options(entry.options)
-    shown_level = level if level in LEVELS else stored[LEVEL]
-    shown = {**stored, LEVEL: shown_level}
     offer = zones_offer(hass)
-    placeholders = field_placeholders(degrees, texts.language)
-    pages = [
-        _page(hass, step, stored, shown, degrees, offer, texts, placeholders)
-        for step in _pages_at(shown_level)
-    ]
+    delay_s = read_central(hass).boiler.delay_s
+    notes = page_notes(offer, stored, texts.selector, degrees, texts.language)
+    placeholders = field_placeholders(notes, pictures)
+    home = _home_sections(hass, stored, degrees, texts, placeholders)
+    zones = _zone_sections(stored, offer, degrees, texts, delay_s)
     return {
-        "revision": view_revision(entry.options, degrees),
-        "level": shown_level,
-        "stored_level": stored[LEVEL],
+        "revision": view_revision(entry.options, degrees, offer.zones),
         "unit": degrees.symbol,
-        "pages": pages,
+        "pages": [
+            _page(Step.HOME, home, texts, placeholders),
+            _page(Step.ZONES, zones, texts, placeholders),
+        ],
     }
 
 
@@ -433,37 +400,31 @@ def _finite(value: object) -> bool:
         return False
 
 
-def _page_keys(
-    step: Step, shown: Mapping[str, Any], offer: ZonesOffer
-) -> dict[str, OptionField | None]:
-    """The keys a save of ``step`` may carry, each with its setting (None for the level, the
-    restore tick and the small zones). Not the pump: it is changed in the options flow only."""
-    if step is Step.GENERAL:
-        return {LEVEL: None, RESTORE: None}
-    if step is Step.ZONES:
-        return {ALONE: None} if offer.choices else {}
-    return {item.key: item for item in shown_fields(shown, step) if not item.entity}
-
-
-def _right_type(key: str, value: object, item: OptionField | None) -> bool:
-    """Whether ``value`` is the kind of value the field holds: a level, a bool, a list of zone ids,
-    a finite number, or (the power pair only) nothing."""
-    if key == LEVEL:
-        return isinstance(value, str) and value in LEVELS
-    if key == ALONE:
-        return isinstance(value, list | tuple) and all(
-            isinstance(entry, str) and entry for entry in value
-        )
-    if key == RESTORE or (item is not None and item.flag):
+def _right_type(value: object, item: OptionField, choices: tuple[str, ...]) -> bool:
+    """Whether ``value`` is the kind of value the field holds: one of the choices offered, a bool
+    or a finite number; an own limit sent empty is a missing one, which the checks name."""
+    if item.choices:
+        return isinstance(value, str) and value in choices
+    if item.flag:
         return isinstance(value, bool)
-    if item is not None and item.optional and value is None:
-        return True
-    return _finite(value)
+    return _finite(value) or (value is None and item.key in OWN_KEYS.values())
+
+
+def _differs(answer: object, shown: object) -> bool:
+    """Whether an answer is another value than the one shown."""
+    if (
+        isinstance(answer, int | float)
+        and isinstance(shown, int | float)
+        and _finite(answer)
+        and _finite(shown)
+    ):
+        return abs(answer - shown) > NO_DRIFT_TOLERANCE
+    return answer != shown
 
 
 def _api_text(texts: _Texts, code: ApiError, key: str, placeholders: Mapping[str, str]) -> str:
     """The text of an ``ApiError``, its ``{field}`` the setting's name."""
-    item = field_of(key)
+    item = field_of(key.rpartition(".")[2])
     label = field_label(texts.options, "options", item) if item is not None else key
     text = option_text(texts.selector, "settings_error", code.value)
     return _filled(text, {**placeholders, "field": label})
@@ -477,89 +438,151 @@ def _error_text(
     key: str,
     degrees: Degrees,
     placeholders: Mapping[str, str],
+    offer: ZonesOffer,
+    unique_id: str = "",
 ) -> str:
-    """The text of an ``OptionError`` on ``key``: the options flow's, with the setting's name, the
-    range and the other setting as the flow names them, in the user's unit."""
+    """The text of an ``OptionError`` on ``key``: the options flow's, with the setting's name and
+    the numbers as the flow names them, in the user's unit."""
     text = texts.options.get(f"component.{DOMAIN}.options.error.{code}") or code
     found = dict(placeholders)
     item = field_of(key)
     if item is not None:
         found.update(
             error_placeholders(
-                texts.options, "options", candidate, step, item, code, degrees, texts.language
+                texts.options,
+                "options",
+                candidate,
+                step,
+                item,
+                code,
+                degrees,
+                texts.language,
+                offer,
+                unique_id,
             )
         )
     return _filled(text, found)
 
 
-def _offered(asked: object, offer: ZonesOffer) -> list[str]:
-    """The zone ids the page offered (as it sent them back, without any that VT does not have),
-    else those on offer now."""
-    if isinstance(asked, list | tuple):
-        return [
-            item
-            for item in asked
-            if isinstance(item, str) and (offer.existing is None or item in offer.existing)
-        ]
-    return [choice["value"] for choice in offer.choices]
+def _check(
+    values: Mapping[str, Any],
+    keys: Mapping[str, tuple[OptionField, tuple[str, ...]]],
+    texts: _Texts,
+    placeholders: Mapping[str, str],
+) -> dict[str, str]:
+    """The answers that are not on the page or are no value their field can have."""
+    refused: dict[str, str] = {}
+    for key, value in values.items():
+        if key not in keys:
+            refused[str(key)] = _api_text(texts, ApiError.UNKNOWN_FIELD, str(key), placeholders)
+        elif not _right_type(value, *keys[key]):
+            refused[key] = _api_text(texts, ApiError.WRONG_TYPE, key, placeholders)
+    return refused
+
+
+def _save_home(
+    stored: Mapping[str, Any],
+    values: Mapping[str, Any],
+    degrees: Degrees,
+    texts: _Texts,
+    placeholders: Mapping[str, str],
+    offer: ZonesOffer,
+) -> tuple[Mapping[str, Any], dict[str, str]]:
+    """ "Home" with the answers applied, and why it is refused (empty when it is not). Neither the
+    choice of how the overrun is told nor the pump is among its keys."""
+    chosen = {**form_values(stored, Step.HOME, degrees), **values}
+    chosen[OVERRUN_BY] = form_values(stored, Step.HOME, degrees)[OVERRUN_BY]
+    keys = {
+        item.key: (item, item.choices)
+        for item in shown_fields(FIELDS, chosen)
+        if not item.entity and item.key != OVERRUN_BY
+    }
+    if refused := _check(values, keys, texts, placeholders):
+        return stored, refused
+    applied = apply_form(stored, Step.HOME, values, degrees)
+    errors = form_errors(stored, Step.HOME, values, degrees)
+    return applied, {
+        (key if key in keys else _BASE): _error_text(
+            texts, code, applied, Step.HOME, key, degrees, placeholders, offer
+        )
+        for key, code in errors.items()
+    }
+
+
+def _save_zones(
+    stored: Mapping[str, Any],
+    values: Mapping[str, Any],
+    degrees: Degrees,
+    texts: _Texts,
+    placeholders: Mapping[str, str],
+    offer: ZonesOffer,
+) -> tuple[Mapping[str, Any], dict[str, str]]:
+    """ "Zones" with the answers applied, and why it is refused (empty when it is not). Only a zone
+    whose answers differ from what is shown of it is written."""
+    keys: dict[str, tuple[OptionField, tuple[str, ...]]] = {}
+    changed: dict[str, dict[str, Any]] = {}
+    for zone in offer.zones:
+        shown = shown_zone(offer, stored, zone.unique_id, degrees)
+        prefix = f"{zone.unique_id}."
+        answers = {
+            key.removeprefix(prefix): value
+            for key, value in values.items()
+            if key.startswith(prefix)
+        }
+        for item in shown_fields(ZONE_FIELDS, {**shown, **answers}):
+            choices = way_choices(zone, stored) if item.key == WAY else item.choices
+            keys[prefix + item.key] = item, choices
+        if any(_differs(value, shown.get(key)) for key, value in answers.items()):
+            changed[zone.unique_id] = answers
+    if refused := _check(values, keys, texts, placeholders):
+        return stored, refused
+    applied = stored
+    errors: dict[str, str] = {}
+    for unique_id, answers in changed.items():
+        changing = offer.zone(unique_id)
+        found = form_errors(
+            applied,
+            Step.ZONE,
+            answers,
+            degrees,
+            unique_id=unique_id,
+            power_w=None if changing is None else changing.power_w,
+            threshold_w=offer.threshold_w,
+        )
+        applied = apply_zone(applied, unique_id, answers, degrees)
+        for key, code in found.items():
+            errors[f"{unique_id}.{key}"] = _error_text(
+                texts, code, applied, Step.ZONE, key, degrees, placeholders, offer, unique_id
+            )
+    return applied, errors
 
 
 def _save(
-    hass: HomeAssistant, entry: ConfigEntry, texts: _Texts, step: Step, msg: Mapping[str, Any]
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    texts: _Texts,
+    step: Step,
+    values: Mapping[str, Any],
+    pictures: str,
 ) -> dict[str, Any]:
     """Check one page and, when it is whole and right, store it. No ``await``: nothing can change
     the entry between the checks and the write."""
     degrees = degrees_of(hass)
     stored, _problems = clean_options(entry.options)
-    level: str = msg["level"]
-    shown = {**stored, LEVEL: level}
     offer = zones_offer(hass)
-    placeholders = field_placeholders(degrees, texts.language)
-    values: Mapping[str, Any] = msg["values"]
-    keys = _page_keys(step, shown, offer)
-
-    refused: dict[str, str] = {}
-    for key, value in values.items():
-        if key not in keys:
-            refused[str(key)] = _api_text(texts, ApiError.UNKNOWN_FIELD, str(key), placeholders)
-        elif not _right_type(key, value, keys[key]):
-            refused[key] = _api_text(texts, ApiError.WRONG_TYPE, key, placeholders)
-    if refused:
-        return {"saved": False, "errors": refused}
-
-    base: Mapping[str, Any] = shown
-    answers: dict[str, Any] = dict(values)
-    if step is Step.GENERAL:
-        base = stored
-        answers = {LEVEL: values.get(LEVEL, level), RESTORE: values.get(RESTORE, False)}
-        applied = apply_form(base, step, answers, degrees)
-    elif step is Step.ZONES and ALONE not in values:
-        applied = shown  # no answer about the zones: their ticks stay as they are stored
-    elif step is Step.ZONES:
-        offered = _offered(msg.get("offered"), offer)
-        alone = alone_from_answer(stored.get(ALONE), offered, values[ALONE], offer.existing)
-        applied = {**shown, ALONE: alone}
-    else:
-        applied = apply_form(base, step, answers, degrees)
-
-    errors = form_errors(base, step, answers, degrees) if step is not Step.ZONES else {}
-    where = step
-    if not errors:
-        problem = first_problem(applied)
-        if problem is not None:
-            where, errors = problem
+    notes = page_notes(offer, stored, texts.selector, degrees, texts.language)
+    placeholders = field_placeholders(notes, pictures)
+    save = _save_home if step is Step.HOME else _save_zones
+    applied, errors = save(stored, values, degrees, texts, placeholders, offer)
+    if not errors and (problem := first_problem(applied)) is not None:
+        where, found = problem
+        key, code = next(iter(found.items()))
+        text = _error_text(texts, code, applied, where, key, degrees, placeholders, offer)
+        errors = {_BASE: text}
     if errors:
-        return {
-            "saved": False,
-            "errors": {
-                (key if key in keys else _BASE): _error_text(
-                    texts, code, applied, where, key, degrees, placeholders
-                )
-                for key, code in errors.items()
-            },
-        }
+        return {"saved": False, "errors": errors}
     hass.config_entries.async_update_entry(entry, options=merged(applied, entry.options))
-    return {"saved": True, "view": settings_view(hass, entry, texts)}
+    return {"saved": True, "view": settings_view(hass, entry, texts, pictures)}
 
 
 # The commands
@@ -569,7 +592,6 @@ def _save(
     {
         probatio.Required("type"): COMMAND,
         probatio.Optional("language"): str,
-        probatio.Optional("level"): probatio.In(LEVELS),
     }
 )
 @require_admin
@@ -577,17 +599,17 @@ def _save(
 async def ws_settings(
     hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """The settings page: the pages at the level asked (the stored one by default), read from the
-    stored options; nothing is stored."""
+    """The settings pages, read from the stored options; nothing is stored."""
     if _running_entry(hass) is None:
         connection.send_error(msg["id"], NOT_RUNNING, "The plugin is not running")
         return
     texts = await _async_texts(hass, _language(hass, msg.get("language")))
+    pictures = await async_pictures(hass)
     entry = _running_entry(hass)  # the texts were awaited: the plugin may have stopped meanwhile
     if entry is None:
         connection.send_error(msg["id"], NOT_RUNNING, "The plugin is not running")
         return
-    connection.send_result(msg["id"], settings_view(hass, entry, texts, msg.get("level")))
+    connection.send_result(msg["id"], settings_view(hass, entry, texts, pictures))
 
 
 @websocket_command(
@@ -595,10 +617,8 @@ async def ws_settings(
         probatio.Required("type"): SAVE_COMMAND,
         probatio.Optional("language"): str,
         probatio.Required("revision"): str,
-        probatio.Required("level"): probatio.In(LEVELS),
         probatio.Required("page"): str,
         probatio.Required("values"): dict,
-        probatio.Optional("offered"): [str],
     }
 )
 @require_admin
@@ -606,36 +626,30 @@ async def ws_settings(
 async def ws_settings_save(
     hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Save one page. Refused, nothing stored: the plugin not running (``not_running``), settings
-    or unit changed since the page was read (``changed``), a page the level does not offer
+    """Save one page. Refused, nothing stored: the plugin not running (``not_running``), settings,
+    unit or zones changed since the page was read (``changed``), a page there is none of
     (``bad_page``). Refused with the errors (``saved`` false): a key not on the page, a wrong type,
-    a value out of its range, a pair that does not fit. Else stored as the options flow stores it,
-    and the new view returned."""
+    a value out of its range or one that does not fit another. Else stored as the options flow
+    stores it, and the new view returned."""
     if _running_entry(hass) is None:
         connection.send_error(msg["id"], NOT_RUNNING, "The plugin is not running")
         return
     texts = await _async_texts(hass, _language(hass, msg.get("language")))
+    pictures = await async_pictures(hass)
     # From here to the write nothing is awaited: the revision is checked on what is stored now.
     entry = _running_entry(hass)
     if entry is None:
         connection.send_error(msg["id"], NOT_RUNNING, "The plugin is not running")
         return
-    if msg["revision"] != view_revision(entry.options, degrees_of(hass)):
+    current = view_revision(entry.options, degrees_of(hass), zones_offer(hass).zones)
+    if msg["revision"] != current:
         connection.send_error(msg["id"], CHANGED, "The settings changed meanwhile")
         return
-    page = _page_named(msg["page"], msg["level"])
+    page = next((step for step in _PAGES if step.value == msg["page"]), None)
     if page is None:
-        connection.send_error(msg["id"], BAD_PAGE, "This page is not offered")
+        connection.send_error(msg["id"], BAD_PAGE, "There is no such page")
         return
-    connection.send_result(msg["id"], _save(hass, entry, texts, page, msg))
-
-
-def _page_named(name: str, level: str) -> Step | None:
-    """The page ``name`` when the level offers it, else None."""
-    for step in _pages_at(level):
-        if step.value == name:
-            return step
-    return None
+    connection.send_result(msg["id"], _save(hass, entry, texts, page, msg["values"], pictures))
 
 
 @callback

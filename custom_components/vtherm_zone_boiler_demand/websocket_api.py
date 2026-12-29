@@ -36,13 +36,23 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 
 from .const import DOMAIN
 from .core.answer import ANSWER_MAX_AGE_S
+from .core.params import Way, usable_power
 from .core.zone import temperature_of
-from .entity import FAILED_REASON, delta, heat_call_attributes, zone_attributes, zone_request_state
+from .entity import (
+    FAILED_REASON,
+    NOT_CHOSEN,
+    heat_call_attributes,
+    house_judged,
+    share_of_start,
+    watts,
+    zone_attributes,
+    zone_request_state,
+)
 from .issues import HOUSE_KEYS, known_issue, zone_prefix
 
 if TYPE_CHECKING:
     from .options import Settings
-    from .runtime import Snapshot, ZbdRuntime, ZoneView
+    from .runtime import Snapshot, ZbdRuntime
 
 __all__ = ["COMMAND", "NOT_RUNNING", "async_register", "dashboard_view", "running_runtime"]
 
@@ -53,6 +63,23 @@ NOT_RUNNING: Final = "not_running"
 
 _REGISTERED: HassKey[bool] = HassKey(f"{DOMAIN}_websocket")
 _HOUSE_ORDER: Final = {str(key): index for index, key in enumerate(HOUSE_KEYS)}
+_ROW_KEYS: Final = (
+    "role",
+    "way",
+    "blocked",
+    "problem",
+    "may_call",
+    "member",
+    "holds",
+    "demand",
+    "shortfall",
+    "own_limit",
+    "to_end",
+    "asked_w",
+    "own_limit_w",
+    "to_end_w",
+)
+"""What a zone's row takes from the sensor's attributes."""
 
 
 def _finite(value: object) -> float | None:
@@ -71,27 +98,6 @@ def _rounded(value: object, digits: int) -> float | None:
     """A finite number rounded to ``digits`` decimals; None for anything else."""
     number = _finite(value)
     return None if number is None else round(number, digits)
-
-
-def _whole(value: object) -> int | None:
-    """A finite number as a whole number; None for anything else."""
-    number = _finite(value)
-    return None if number is None else round(number)
-
-
-def _waiting_min(view: ZoneView, snapshot: Snapshot) -> int | None:
-    """Whole minutes from the start of the zone's wait to the snapshot; None while there is none."""
-    since = _finite(view.result.state.cold_since)
-    at = _finite(snapshot.at)
-    if since is None or at is None:
-        return None
-    return max(0, math.floor((at - since) / 60.0))
-
-
-def _scaled(value: object, factor: float) -> int | None:
-    """A finite number times ``factor`` as a whole number; None for anything else."""
-    number = _finite(value)
-    return None if number is None else round(number * factor)
 
 
 def _temperature(value: object, shown: bool, unit: str) -> float | None:
@@ -114,32 +120,29 @@ def _zone_order(row: dict[str, Any]) -> tuple[bool, float, str, str]:
 def _zones(snapshot: Snapshot, settings: Settings, unit: str) -> list[dict[str, Any]]:
     """The counted zones as the widgets show them, the largest shortfall first, those with none
     known last, then by title."""
-    shares = snapshot.decision.zones
-    aligned = len(shares) == len(snapshot.zones)
     rows: list[dict[str, Any]] = []
-    for index, view in enumerate(snapshot.zones):
-        attributes = zone_attributes(view, shares[index] if aligned else None, settings, unit)
-        state = zone_request_state(view, False)
+    for view in snapshot.zones:
+        share = snapshot.decision.zones.get(view.unique_id)
+        attributes = zone_attributes(view, share, settings, unit)
+        state = zone_request_state(view, share, False)
         given = view.reading.given
         # A zone that is off or has its window open is "fresh" at any age: its temperature is shown
         # only while it is recent itself.
         known = given.fresh is True
         recent = known and view.reading.temperature_recent
+        by_temperature = view.settings.way is Way.TEMPERATURE
+        filled = share.part if share and by_temperature and state is not None else None
         rows.append(
             {
                 "id": view.unique_id,
                 "title": view.title if view.title.strip() else view.unique_id,
                 "state": state.value if state is not None else None,
-                "role": attributes["role"],
-                "rule": attributes["rule"],
-                "blocked": attributes["blocked"],
-                "problem": attributes["problem"],
-                "alone": attributes["alone"],
-                "demand": attributes["demand"],
+                **{key: attributes[key] for key in _ROW_KEYS},
+                "way": None if attributes["way"] == NOT_CHOSEN else attributes["way"],
                 "temperature": _temperature(given.current, recent, unit),
                 "setpoint": _temperature(given.target, known, unit),
-                "shortfall": delta(view.result.shortfall, unit, 2),
-                "waiting_min": _waiting_min(view, snapshot),
+                "fill": share_of_start(filled),
+                "power_w": watts(usable_power(view.power_w)),
             }
         )
     return sorted(rows, key=_zone_order)
@@ -182,26 +185,13 @@ def _issues(hass: HomeAssistant) -> list[dict[str, Any]]:
     return rows
 
 
-def _limits(runtime: ZbdRuntime, unit: str) -> dict[str, Any]:
-    """The settings now in force that the shown rules use: those of the options just saved."""
-    zone, house = runtime.settings.zone, runtime.settings.house
-    return {
-        "call_on": _rounded(house.call_on, 2),
-        "call_off": _rounded(house.call_off, 2),
-        "power_on_w": _whole(house.power_on_w),
-        "power_off_w": _whole(house.power_off_w),
-        "demand_on": _scaled(zone.request_on, 100.0),
-        "demand_off": _scaled(zone.request_off, 100.0),
-        "demand_rule": zone.demand_rule,
-        "wait_on": delta(zone.wait_on_k, unit, 2),
-        "wait_min": _scaled(zone.wait_s, 1.0 / 60.0),
-        "very_cold_on": delta(zone.level2_shortfall_k, unit, 2),
-        "partial_on": delta(zone.partial_on_k, unit, 2) if zone.partial_shortfall else None,
-    }
-
-
 def dashboard_view(hass: HomeAssistant, runtime: ZbdRuntime) -> dict[str, Any]:
-    """The answer of the command, every key always present. Reads only; see the module."""
+    """The answer of the command, every key always present. Reads only; see the module.
+
+    Of the house: ``shortage_fill``, what the zones by temperature fill of their start (1.0), and
+    ``asked_w``, what the zones by power ask for, beside ``threshold_w``, where they start the
+    boiler. The two are never added. Each is None where no such zone has a say, and where the house
+    could not be judged. A zone's ``fill`` is its own share of the first."""
     settings = runtime.settings
     snapshot = runtime.snapshot
     unit = str(hass.config.units.temperature_unit)
@@ -217,18 +207,19 @@ def dashboard_view(hass: HomeAssistant, runtime: ZbdRuntime) -> dict[str, Any]:
     zones: list[dict[str, Any]] = []
     house: dict[str, Any] | None = None
     if snapshot is not None:
-        attributes = heat_call_attributes(
-            snapshot, answer, failed, settings, control, runtime.blind
-        )
+        attributes = heat_call_attributes(snapshot, answer, failed, control, runtime.blind, unit)
         reason = str(attributes["reason"])
         others = list(snapshot.others)
         if not failed:
             zones = _zones(snapshot, settings, unit)
+            state = snapshot.decision.state
+            judged = not runtime.blind and house_judged(snapshot)
+            fill = snapshot.decision.shortage_fill if judged else None
             house = {
-                "requests": attributes["requests"],
-                "power_w": (
-                    None if settings.house.power_on_w is None else _whole(snapshot.decision.power_w)
-                ),
+                "shortage_fill": share_of_start(fill),
+                "asked_w": attributes["asked_w"],
+                "threshold_w": attributes["vt_power_threshold"],
+                "ran": state.on and state.ran,
             }
     return {
         "answer": answer.value,
@@ -239,7 +230,6 @@ def dashboard_view(hass: HomeAssistant, runtime: ZbdRuntime) -> dict[str, Any]:
         "others": others,
         "issues": _issues(hass),
         "house": house,
-        "limits": _limits(runtime, unit),
     }
 
 

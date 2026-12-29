@@ -1,30 +1,62 @@
 {
   "answer": "heat",
-  "reason": "requests",
+  "reason": "alone",
   "control": "active",
   "unit": "°C",
   "zones": [
     {
-      "id": "entry-attic", "title": "Attic",
-      "state": "full", "role": "counted", "rule": "waited", "blocked": null, "problem": null,
-      "alone": true, "demand": 40,
-      "temperature": 20.2, "setpoint": 21.0, "shortfall": 0.8, "waiting_min": 14
+      "id": "entry-attic",
+      "title": "Attic",
+      "state": "asks",
+      "role": "calls",
+      "way": "temperature",
+      "blocked": null,
+      "problem": null,
+      "may_call": true,
+      "member": "caller",
+      "holds": true,
+      "demand": 40.0,
+      "shortfall": 0.8,
+      "fill": 8.0,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.1,
+      "own_limit_w": null,
+      "to_end": 0.9,
+      "to_end_w": null,
+      "temperature": 20.2,
+      "setpoint": 21.0
     },
     {
-      "id": "entry-living", "title": "Living room",
-      "state": "none", "role": "quiet", "rule": "none", "blocked": null, "problem": null,
-      "alone": false, "demand": 10,
-      "temperature": 21.0, "setpoint": 21.0, "shortfall": 0.0, "waiting_min": null
+      "id": "entry-living",
+      "title": "Living room",
+      "state": "none",
+      "role": "warm",
+      "way": "temperature",
+      "blocked": null,
+      "problem": null,
+      "may_call": true,
+      "member": null,
+      "holds": false,
+      "demand": 10.0,
+      "shortfall": 0.0,
+      "fill": 0.0,
+      "asked_w": null,
+      "power_w": 1000,
+      "own_limit": 0.1,
+      "own_limit_w": null,
+      "to_end": null,
+      "to_end_w": null,
+      "temperature": 21.0,
+      "setpoint": 21.0
     }
   ],
   "others": [],
   "issues": [],
-  "house": {"requests": 2.0, "power_w": null},
-  "limits": {
-    "call_on": 1.0, "call_off": 0.0,
-    "power_on_w": null, "power_off_w": null,
-    "demand_on": 95, "demand_off": 10, "demand_rule": true,
-    "wait_on": 0.3, "wait_min": 5, "very_cold_on": 2.0,
-    "partial_on": 0.25
+  "house": {
+    "shortage_fill": 8.0,
+    "asked_w": null,
+    "threshold_w": 150,
+    "ran": false
   }
 }

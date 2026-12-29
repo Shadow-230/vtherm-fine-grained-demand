@@ -11,9 +11,8 @@ Status: current.
 
 | Code | What | State | Waits for | Plan |
 |---|---|---|---|---|
-| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2 and 13.1.0. Not checked, and not planned for the first beta: a long run, control with SmartPI, a request that ends at exactly 30 %, Versatile Thermostat refusing the plugin | the measurement of the regulator's request from 95 %, until 2026-12-30 | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
-| NAME | The new name, Zone Boiler Demand for Versatile Thermostat: the plugin, its identifiers, the documents | The code and the documents carry the new name. The repository has it too (2026-12-27). Still to come: the next beta | the next beta | — |
-| DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as it will be released, with the default values the simulation confirmed | P6 | — |
+| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2 and 13.1.0. The rule as it is now passed there on 2026-12-29: calling by power, both ways in one home, the power threshold off, out of reach and changed, the limits of the settings, the panel and the cards. An earlier form of it passed with zones of different power, valves that open part way, the update from the second beta and the tools for AI assistants; with SmartPI about two hours, without an error. Not checked yet: a long run by power with SmartPI or Auto TPI, zones by power without a power, a power sensor in kW, temperatures in °F, clicking through the settings in a browser, a thermostat that does not say how much it asks for, Versatile Thermostat refusing the plugin, the AI tools with watts, with a real language model or by voice | a long run on a test Home Assistant | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
+| DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as it will be released | P6 | — |
 
 ## To do
 
@@ -22,13 +21,17 @@ Status: current.
 | 0.1 | DOC-2 | The specification: the scope, the literature, the reference codes used in the code | — |
 | After the first beta | — | A zone on a relay with a cycle of about 10 minutes: in the simulator the boiler starts too often | — |
 | Later | — | Limits that adjust themselves, off by default; a notice when the boiler call changes too often | [`plan-0.1.md`](plans/plan-0.1.md), Later |
+| Later | — | Idea: while the plugin decides, Versatile Thermostat leaves out its own activation delay for the boiler, as it already does with its thresholds; when the plugin does not decide, the delay works as before. It needs a change in Versatile Thermostat, and the plugin would then have to wait for the valves itself: it now relies on this delay | — |
 
 ## Done
 
-Newest first. All of it is in the first beta.
+Newest first. All of it but the new rule (N) and the data for AI assistants (M) is in the newest beta.
 
 | Release | Code | What | Plan |
 |---|---|---|---|
+| 0.1 | M | The plugin's data for AI assistants: four tools that only read its answer, zones, history and settings, off until one of its entities is exposed | — |
+| 0.1 | N | A new rule, a page for each zone: a zone calls by temperature, from what it lacks and its power, or by power, from the watts its regulator asks for against Versatile Thermostat's own power threshold. The boiler starts when the open zones of one way are enough; the two are never added. It replaces the votes, the waits and the switches of the rows below | — |
+| 0.1 | NAME | [The second beta, under the new name](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.2), 2026-12-27: Zone Boiler Demand for Versatile Thermostat, in the plugin, its identifiers, the documents and the repository; what the plugin decides is as in the first beta | — |
 | 0.1 | P7 | [The first beta, under the name VTherm Fine-Grained Demand](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.1), 2026-12-27: without waiting for the end of the tests of P6 or for the full release of Versatile Thermostat 13.1.0 | [`plan-0.1.md`](plans/plan-0.1.md), P7 |
 | 0.1 | — | New default values after runs with Versatile Thermostat's own regulators: cold zones ask sooner, and the regulator's request ends sooner in warm ones | — |
 | 0.1 | L | A zone on a relay stays counted through the relay's short breaks, so the boiler does not stop at each of them | [`plan-0.1.md`](plans/plan-0.1.md), P8 |

@@ -31,7 +31,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from typing import Any
-from unittest.mock import AsyncMock, PropertyMock, patch
+from unittest.mock import PropertyMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -49,24 +49,32 @@ from custom_components.vtherm_zone_boiler_demand.const import DOMAIN, VT_REQUIRE
 from custom_components.vtherm_zone_boiler_demand.core.house import Outcome, Role
 from custom_components.vtherm_zone_boiler_demand.core.never import NeverCall
 from custom_components.vtherm_zone_boiler_demand.core.params import (
+    LEAST_POWER_W,
     NO_SAFETY_DELAY_S,
     CheckParams,
+    Way,
     ZoneParams,
 )
 from custom_components.vtherm_zone_boiler_demand.core.persist import Hold, hold_errors
 from custom_components.vtherm_zone_boiler_demand.core.reading import Problem
 from custom_components.vtherm_zone_boiler_demand.issues import (
     AT_ONCE,
+    COLD_HOLD,
     CONTROL_HOLD,
     DECIDER_MAX,
     FIXABLE,
+    HOUSE_KEYS,
     LEFT_ON_HOLD,
     NEVER_HOLD,
+    RENEWED,
     ROGUE_HOLD,
+    VERY_COLD_K,
     VT_HOLD,
     WATCHER_KEY,
+    ZONE_COLD,
     ZONE_HOLD,
     ZONE_NEVER,
+    ZONE_NO_PERCENT,
     ZONE_ROGUE,
     ZONE_UNREADABLE,
     Condition,
@@ -82,6 +90,7 @@ from custom_components.vtherm_zone_boiler_demand.runtime import (
     Settings,
     Snapshot,
     ZbdRuntime,
+    ZoneSettings,
     ZoneView,
 )
 from custom_components.vtherm_zone_boiler_demand.vt_boundary import DeciderStatus, VtAsk
@@ -89,6 +98,7 @@ from custom_components.vtherm_zone_boiler_demand.zones import Registration, Zone
 from tests.vt_fakes import (
     ABSENT,
     DELAY_KEY,
+    THRESHOLD_ENTITIES,
     VT_DOMAIN,
     BareApi,
     DeciderApi,
@@ -122,16 +132,30 @@ HOUSE_IDS = {
     "thresholds_zero",
     "no_zones",
     "safety_delay_missing",
-    "delays_add_up",
+    "way_missing",
+    "power_missing",
+    "power_needed",
+    "power_threshold_missing",
+    "power_threshold_high",
+    "no_valve_time",
+    "opening_unknown",
+    "all_silent",
     "settings_replaced",
 }
-GONE_IDS = {"boiler_missing", "start_waiting", "vt_unsupported"}
+ZONE_PREFIXES = (ZONE_UNREADABLE, ZONE_ROGUE, ZONE_NEVER, ZONE_NO_PERCENT, ZONE_COLD)
+GONE_IDS = {"boiler_missing", "start_waiting", "vt_unsupported", "delays_add_up"}
 """The older build's repairs that are no longer raised."""
 CONTROL_IDS = {"control_unsupported", "control_taken", "boiler_left_on", "boiler_not_configured"}
 """The repairs that stand on the runtime's view of VT's control."""
 LONG_STEP = 300
 """A step for the long advances (a repair's hold is minutes or an hour): one evaluation per step."""
 ENTITY_ID = re.compile(r"\b[a-z_]+\.[a-z0-9_]+\b")
+VALVE_S = 60.0
+"""VT's activation delay in the houses here: without one the plugin tells of it."""
+POWER_W = 1000.0
+"""Each zone's power in VT: without one the plugin tells of it."""
+UNIT_KEY = "power_unit"
+TYPE_KEY = "thermostat_type"
 ASKED = VtAsk(thresholds=True, boiler_on=False, answer=True, at=0.0)
 
 
@@ -145,7 +169,7 @@ def _fresh_vt_api_class() -> Any:
 # --- the names are the plan's ---------------------------------------------------------------------
 
 
-def test_the_seventeen_keys_are_the_plans() -> None:
+def test_the_twenty_six_keys_are_the_plans() -> None:
     assert {key.value for key in IssueKey} == {
         "vt_missing",
         "control_unsupported",
@@ -155,7 +179,14 @@ def test_the_seventeen_keys_are_the_plans() -> None:
         "thresholds_zero",
         "no_zones",
         "safety_delay_missing",
-        "delays_add_up",
+        "way_missing",
+        "power_missing",
+        "power_needed",
+        "power_threshold_missing",
+        "power_threshold_high",
+        "no_valve_time",
+        "opening_unknown",
+        "all_silent",
         "settings_replaced",
         "zone_unlinked",
         "zone_not_ready",
@@ -164,10 +195,24 @@ def test_the_seventeen_keys_are_the_plans() -> None:
         "zone_rogue",
         "zone_never_open",
         "zone_no_rule",
+        "zone_no_percent",
+        "zone_cold",
     }
-    assert len(IssueKey) == 17
+    assert len(IssueKey) == 26
+    assert {key.value for key in HOUSE_KEYS} == HOUSE_IDS
     assert isinstance(IssueKey.VT_MISSING, str)
     assert not GONE_IDS & {key.value for key in IssueKey}
+
+
+def test_the_repairs_whose_text_is_renewed() -> None:
+    assert {key.value for key in RENEWED} == {
+        "safety_delay_missing",
+        "way_missing",
+        "power_missing",
+        "power_needed",
+        "power_threshold_missing",
+        "power_threshold_high",
+    }
 
 
 def test_only_the_thresholds_and_the_rogue_reset_are_fixable() -> None:
@@ -178,6 +223,8 @@ def test_the_zone_issue_ids_are_a_prefix_and_the_vt_entry_id() -> None:
     assert ZONE_UNREADABLE == "zone_unreadable_"
     assert ZONE_ROGUE == "zone_rogue_"
     assert ZONE_NEVER == "zone_never_"
+    assert ZONE_NO_PERCENT == "zone_no_percent_"
+    assert ZONE_COLD == "zone_cold_"
 
 
 def test_the_holds_are_valid_and_ordered_as_the_plan_says() -> None:
@@ -189,6 +236,10 @@ def test_the_holds_are_valid_and_ordered_as_the_plan_says() -> None:
     assert ROGUE_HOLD.clear_s > 0.0
     assert NEVER_HOLD.clear_s > 0.0
     assert AT_ONCE == Hold(0.0, 0.0)
+    assert hold_errors(COLD_HOLD) == []
+    assert COLD_HOLD == Hold(3600.0, 0.0)  # an hour; one burn that serves the zone clears it
+    assert VERY_COLD_K == 2.0
+    assert LEAST_POWER_W == 20.0
 
 
 def test_the_control_holds_are_the_plans() -> None:
@@ -235,6 +286,11 @@ class IssueSite:
         self.silent: set[str] = set()
         """The zones whose temperature sensor reports no more."""
         self.commands: dict[str, Any] = central_infos()
+        self.way: Way | None = Way.TEMPERATURE
+        """The way of calling chosen for every zone the options say nothing of; None: nobody has
+        chosen one."""
+        self.valve_s: Any = VALVE_S
+        """VT's activation delay: in every zone's settings, and what VT's boiler waits."""
         self._patch: Any = None
         self.events: list[tuple[str, str]] = []
         hass.bus.async_listen(ir.EVENT_REPAIRS_ISSUE_REGISTRY_UPDATED, self._registry_event)
@@ -248,6 +304,8 @@ class IssueSite:
             self.api = decider_api(self.hass)
         else:
             store_api(self.hass, self.api)
+        if hasattr(self.api, "boiler"):
+            self.boiler.activation_delay_s = self.valve_s
 
     @property
     def boiler(self) -> Any:
@@ -273,11 +331,13 @@ class IssueSite:
         counted: bool = True,
         title: str | None = None,
         on_percent: float = 1.0,
-        active: bool = True,
+        active: bool | None = True,
+        data: Mapping[str, Any] | None = None,
         **values: Any,
     ) -> FakeRuntime:
         name = f"Zone {uid}" if title is None else title
-        entry = add_vt_entry(self.hass, uid, counted=counted, title=name or "x")
+        given = {"device_power": POWER_W, TYPE_KEY: "thermostat_over_switch", **(data or {})}
+        entry = add_vt_entry(self.hass, uid, counted=counted, title=name or "x", data=given)
         if name == "":
             self.hass.config_entries.async_update_entry(entry, title="")
         self.vt_entries[uid] = entry
@@ -286,7 +346,7 @@ class IssueSite:
             self.hass,
             unique_id=uid,
             entity_id=climate_entity(uid),
-            entry_infos={**self.commands, "safety_delay_min": 60},
+            entry_infos={**self.commands, "safety_delay_min": 60, DELAY_KEY: self.valve_s},
             on_percent=on_percent,
             is_device_active=active,
             last_temperature_measure=dt_util.utcnow(),
@@ -300,6 +360,28 @@ class IssueSite:
         """VT makes the thermostat's link through the factory the plugin registered."""
         return ZoneLinkFactory(self.hass).create(self.fakes[uid])
 
+    def set_valve_time(self, value: Any) -> None:
+        """VT's activation delay (``ABSENT``: its field not set)."""
+        self.valve_s = 0.0 if value is ABSENT else value
+        for fake in self.fakes.values():
+            infos = {k: v for k, v in fake.entry_infos.items() if k != DELAY_KEY}
+            if value is not ABSENT:
+                infos[DELAY_KEY] = value
+            fake.entry_infos = infos
+        if hasattr(self.api, "boiler"):
+            self.boiler.activation_delay_s = self.valve_s
+
+    def set_data(self, uid: str, **changes: Any) -> None:
+        """Change what VT's entry of the thermostat holds."""
+        entry = self.vt_entries[uid]
+        self.hass.config_entries.async_update_entry(entry, data={**entry.data, **changes})
+
+    def ways(self) -> dict[str, Way]:
+        """The way chosen for each zone of the tests, those added later included."""
+        if self.way is None:
+            return {}
+        return dict.fromkeys(["z1", "z2", "z3", "z4", *self.fakes], self.way)
+
     def set_counted(self, uid: str, counted: bool) -> None:
         entry = self.vt_entries[uid]
         data = {**entry.data, "used_by_controls_central_boiler": counted}
@@ -308,7 +390,16 @@ class IssueSite:
     # the plugin's side
 
     async def setup(self, options: Any = None, *, settings: Settings | None = None) -> Any:
+        ways = self.ways()
+        given = dict(options or {})
+        zones = given.get("zones", {})
+        if ways and isinstance(zones, dict):
+            records = {uid: {"way": way.value} for uid, way in ways.items()}
+            given["zones"] = {**records, **zones}
+        options = given
         if settings is not None and self._patch is None:
+            chosen = {uid: ZoneSettings(way=way) for uid, way in ways.items()}
+            settings = replace(settings, zones={**chosen, **settings.zones})
             self._patch = patch.object(
                 options_module, "settings_from_options", return_value=(settings, ())
             )
@@ -353,6 +444,10 @@ class IssueSite:
             part = min(step, left)
             self.freezer.tick(timedelta(seconds=part))
             self.refresh_sensors()
+            due = getattr(getattr(self.api, "boiler", None), "start_due", None)
+            if due is not None and due <= dt_util.utcnow():
+                self.boiler.finish_delay()
+                await self.hass.async_block_till_done()
             async_fire_time_changed(self.hass, dt_util.utcnow())
             await self.hass.async_block_till_done()
             left -= part
@@ -393,6 +488,11 @@ class IssueSite:
         self.vt()
         add_threshold(self.hass, "count", "1")
         add_threshold(self.hass, "power", "0")
+
+    def set_power_threshold(self, state: str, unit: str | None = "W") -> None:
+        """VT's own power threshold of its central boiler, with the unit VT's number carries."""
+        attributes = {} if unit is None else {"unit_of_measurement": unit}
+        set_state(self.hass, THRESHOLD_ENTITIES["power"], state, **attributes)
 
     def make_stale(self, uid: str) -> None:
         """The zone's temperature sensor reports no more, and its last report is old."""
@@ -518,10 +618,9 @@ def with_zone(snapshot: Snapshot, uid: str, **changes: Any) -> Snapshot:
 
 
 def with_share(snapshot: Snapshot, uid: str, **changes: Any) -> Snapshot:
-    ids = [view.unique_id for view in snapshot.zones]
-    shares = list(snapshot.decision.zones)
-    shares[ids.index(uid)] = replace(shares[ids.index(uid)], **changes)
-    return replace(snapshot, decision=replace(snapshot.decision, zones=tuple(shares)))
+    shares = dict(snapshot.decision.zones)
+    shares[uid] = replace(shares[uid], **changes)
+    return replace(snapshot, decision=replace(snapshot.decision, zones=shares))
 
 
 @pytest.fixture
@@ -541,7 +640,7 @@ async def test_a_healthy_house_has_no_condition_true(base: tuple[Snapshot, Setti
     assert {iid for iid in found if iid in HOUSE_IDS} == HOUSE_IDS
     assert not set(found) & GONE_IDS
     for uid in ("z1", "z2"):
-        for prefix in (ZONE_UNREADABLE, ZONE_ROGUE, ZONE_NEVER):
+        for prefix in ZONE_PREFIXES:
             assert prefix + uid in found
     assert not [iid for iid, cond in found.items() if cond.value is True], values(found)
     assert found["vt_missing"].value is False
@@ -556,13 +655,9 @@ async def test_the_conditions_name_every_zone_of_the_snapshot_and_no_more(
 ) -> None:
     snapshot, settings = base
     ids = set(conds(snapshot, settings))
-    assert ids == HOUSE_IDS | {
-        prefix + uid for uid in ("z1", "z2") for prefix in (ZONE_UNREADABLE, ZONE_ROGUE, ZONE_NEVER)
-    }
-    one = replace(snapshot, zones=snapshot.zones[:1], decision=replace(snapshot.decision, zones=()))
-    assert set(conds(one, settings)) == HOUSE_IDS | {
-        prefix + "z1" for prefix in (ZONE_UNREADABLE, ZONE_ROGUE, ZONE_NEVER)
-    }
+    assert ids == HOUSE_IDS | {prefix + uid for uid in ("z1", "z2") for prefix in ZONE_PREFIXES}
+    one = replace(snapshot, zones=snapshot.zones[:1], decision=replace(snapshot.decision, zones={}))
+    assert set(conds(one, settings)) == HOUSE_IDS | {prefix + "z1" for prefix in ZONE_PREFIXES}
 
 
 async def test_without_a_snapshot_every_condition_but_the_settings_is_unknown(
@@ -932,7 +1027,7 @@ async def test_thresholds_zero_means_both_off_as_vt_reads_them(
 
 async def test_no_zones_needs_vt_loaded_and_registered(base: tuple[Snapshot, Settings]) -> None:
     snapshot, settings = base
-    empty = replace(snapshot, zones=(), decision=replace(snapshot.decision, zones=()))
+    empty = replace(snapshot, zones=(), decision=replace(snapshot.decision, zones={}))
     cond = conds(empty, settings)["no_zones"]
     assert cond.value is True
     assert cond.key is IssueKey.NO_ZONES
@@ -998,7 +1093,7 @@ async def test_zone_repairs_wait_while_vt_is_missing_or_does_not_accept_the_plug
     ]
     for shown in waiting:
         found = conds(shown, settings)
-        for prefix in (ZONE_UNREADABLE, ZONE_ROGUE, ZONE_NEVER):
+        for prefix in ZONE_PREFIXES:
             for uid in ("z1", "z2"):
                 assert found[prefix + uid].value is None, (prefix, uid, shown.registration)
 
@@ -1057,17 +1152,14 @@ async def test_a_zone_over_the_share_but_not_yet_flagged_is_unknown_not_false(
     assert conds(flagged, settings)[ZONE_ROGUE + "z1"].value is True
 
 
-async def test_a_zone_that_can_never_call_names_the_first_reason_but_weight_zero(
+async def test_a_zone_that_can_never_call_names_the_first_reason(
     base: tuple[Snapshot, Settings],
 ) -> None:
     snapshot, settings = base
     cases: list[tuple[tuple[NeverCall, ...], IssueKey | None]] = [
         ((), None),
-        ((NeverCall.WEIGHT_ZERO,), None),
         ((NeverCall.NO_RULE,), IssueKey.ZONE_NO_RULE),
         ((NeverCall.NEVER_OPEN,), IssueKey.ZONE_NEVER_OPEN),
-        ((NeverCall.WEIGHT_ZERO, NeverCall.NO_RULE), IssueKey.ZONE_NO_RULE),
-        ((NeverCall.WEIGHT_ZERO, NeverCall.NEVER_OPEN), IssueKey.ZONE_NEVER_OPEN),
         ((NeverCall.NO_RULE, NeverCall.NEVER_OPEN), IssueKey.ZONE_NO_RULE),
     ]
     for reasons, key in cases:
@@ -1109,7 +1201,7 @@ async def test_a_snapshot_whose_decision_has_no_shares_gives_no_zone_condition_t
 ) -> None:
     """Wrong parameters or no clock: ``decision.zones`` is empty while the zones are listed."""
     snapshot, settings = base
-    shown = replace(snapshot, decision=replace(snapshot.decision, zones=()))
+    shown = replace(snapshot, decision=replace(snapshot.decision, zones={}))
     found = conds(shown, settings)
     assert found[ZONE_UNREADABLE + "z1"].value is False
     assert ZONE_NEVER + "z1" in found
@@ -1528,21 +1620,17 @@ async def test_a_zone_that_asks_but_is_never_open_is_raised_and_clears_when_it_o
     assert dict(issue.translation_placeholders or {}) == {"zone": site.view("z1").title}
     assert issue.is_fixable is False
     site.fakes["z1"].is_device_active = True
-    opening = ZoneParams().opening_s
-    # G0: counted open from 180 s on, but the count is reset only once it has stayed open for
-    # another 180 s: at 300 s the zone is open for 120 s and is still flagged
-    await site.advance(opening + 2 * 60, step=60)
+    # G0: counted open once VT's activation delay has passed, but the count is reset only once it
+    # has stayed open for that long again
+    await site.advance(VALVE_S + 30, step=30)
     assert NeverCall.NEVER_OPEN in site.view("z1").never
     assert ZONE_NEVER + "z1" in site.issues()
-    await site.advance(NEVER_HOLD.clear_s - 2 * 60 - (opening + 2 * 60), step=60)
+    await site.advance(VALVE_S + 60, step=30)
     assert site.view("z1").never == ()
+    assert ZONE_NEVER + "z1" in site.issues()  # the clear time has not passed
+    await site.advance(NEVER_HOLD.clear_s - VALVE_S - 2 * 60, step=60)
     assert ZONE_NEVER + "z1" in site.issues()
-    # (a) D-35, G0: the valve counts as open 180 s after VT reports it active, and the count is
-    # reset only once it has stayed open for another 180 s, so the issue's clearing hold starts
-    # two opening delays after the valve's report: one delay before it is over, it is still there
-    await site.advance(2 * 60 + opening, step=60)
-    assert ZONE_NEVER + "z1" in site.issues()
-    await site.advance(2 * 60 + opening, step=60)
+    await site.advance(3 * 60, step=60)
     assert ZONE_NEVER + "z1" not in site.issues()
 
 
@@ -1587,15 +1675,15 @@ async def test_stored_settings_replaced_by_defaults_are_a_repair_at_once_and_go_
 ) -> None:
     site.healthy_vt()
     site.add_zone("z1", **NO_ASK)
-    entry = await site.setup(options={"zone": "not a group", "house": []})
+    entry = await site.setup(options={"zones": "not a record", "house": []})
     issue = site.issue("settings_replaced")  # at once: no hold
     assert issue.is_fixable is False
     shown = (issue.translation_placeholders or {})["settings"]
-    assert "zone" in shown
+    assert "zones" in shown
     assert "house" in shown
     # the options rewritten clean (the options flow's "Save and finish"): gone without a reload
     runtime = site.runtime
-    site.hass.config_entries.async_update_entry(entry, options={"level": "simple", "alone": []})
+    site.hass.config_entries.async_update_entry(entry, options={})
     await site.advance(60)
     assert "settings_replaced" not in site.issues()
     assert site.runtime is runtime  # not reloaded
@@ -1603,7 +1691,7 @@ async def test_stored_settings_replaced_by_defaults_are_a_repair_at_once_and_go_
 
 async def test_settings_replaced_is_raised_even_while_the_evaluation_fails(site: IssueSite) -> None:
     with evaluation_fails():
-        await site.setup(options={"zone": "not a group"})
+        await site.setup(options={"zones": "not a record"})
         assert site.runtime.failed is True
         assert "settings_replaced" in site.issues()
         assert "vt_missing" not in site.issues()
@@ -2104,7 +2192,7 @@ async def test_no_repair_of_the_plugin_names_an_entity_id(site: IssueSite) -> No
     add_threshold(site.hass, "count", "0")
     add_threshold(site.hass, "power", "0")
     site.add_zone("z1", on_percent=1.0)
-    await site.setup(options={"zone": "x"})
+    await site.setup(options={"zones": "x"})
     site.link("z1")
     await site.advance(SETTLED_S)
     site.make_stale("z1")
@@ -2118,13 +2206,11 @@ async def test_no_repair_of_the_plugin_names_an_entity_id(site: IssueSite) -> No
 async def test_the_watchers_holds_are_the_issue_ids_it_tracks(site: IssueSite) -> None:
     await healthy_house(site)
     holds = dict(site.watcher.holds)
-    known = HOUSE_IDS | {
-        prefix + uid for uid in ("z1", "z2") for prefix in (ZONE_UNREADABLE, ZONE_ROGUE, ZONE_NEVER)
-    }
+    known = HOUSE_IDS | {prefix + uid for uid in ("z1", "z2") for prefix in ZONE_PREFIXES}
     assert set(holds) <= known  # only ids of the plan's kinds, none invented
     assert not set(holds) & GONE_IDS
     assert all(hold.raised is False for hold in holds.values())  # a healthy house
-    assert site.snap.decision.zones[0].role is Role.COUNTED
+    assert site.snap.decision.zones["z1"].role is Role.CALLS
 
 
 # --- the repairs about VT's control (plan §7.6) ---------------------------------------------------
@@ -2678,7 +2764,8 @@ async def test_a_zone_switched_off_or_in_the_mode_off_counts_for_the_safety_dela
     snapshot, settings = base
     zone = snapshot.zones[0]
     off = replace(zone.reading, given=replace(zone.reading.given, heating_allowed=False))
-    shown = with_zone(snapshot, "z1", reading=off, may_call=False)
+    kept_off = ZoneSettings(way=Way.TEMPERATURE, may_call=False)
+    shown = with_zone(snapshot, "z1", reading=off, settings=kept_off)
     shown = delay_missing_of(shown, z1=True, z2=False)
     assert conds(shown, settings)["safety_delay_missing"].value is True
 
@@ -2704,13 +2791,22 @@ async def test_the_safety_delay_condition_waits_while_vt_cannot_be_read(
     assert found["safety_delay_missing"].value is None
 
 
-async def test_a_healthy_house_has_no_safety_delay_repair_and_no_delays_repair(
+async def test_a_healthy_house_has_no_safety_delay_repair_and_none_of_the_zone_setup_ones(
     site: IssueSite,
 ) -> None:
     await healthy_house(site)
     await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
-    assert "safety_delay_missing" not in site.issues()
-    assert "delays_add_up" not in site.issues()
+    assert not set(site.issues()) & {
+        "safety_delay_missing",
+        "way_missing",
+        "power_missing",
+        "power_needed",
+        "power_threshold_missing",
+        "power_threshold_high",
+        "no_valve_time",
+        "opening_unknown",
+        "all_silent",
+    }
 
 
 def set_delay_of(site: IssueSite, uid: str, value: Any) -> None:
@@ -2895,15 +2991,14 @@ async def test_the_safety_delay_repair_is_gone_with_the_disabled_plugin(site: Is
     assert "safety_delay_missing" not in site.issues()
 
 
-async def test_a_two_minute_delay_with_a_ten_minute_sensor_is_no_repair_and_no_vote(
+async def test_a_two_minute_delay_with_a_ten_minute_sensor_is_no_repair(
     site: IssueSite,
 ) -> None:
     """The known gap, pinned: VT's value is taken as it is. The sensor is stale between its
-    reports, the zone never holds its request, nothing is reported and the boiler is not called."""
+    reports and then does not count, so nothing calls the boiler for it, and no repair tells."""
     await two_zones(site, z1=2)
     site.silent.add("z1")
     await site.advance(4 * 60, step=60)  # the first reading has aged past its two minutes
-    commands = len(site.boiler.commands)
     for _ in range(12):
         site.fakes["z1"].last_temperature_measure = dt_util.utcnow()
         await site.advance(9 * 60, step=60)  # almost the next report: nine minutes old
@@ -2912,215 +3007,1186 @@ async def test_a_two_minute_delay_with_a_ten_minute_sensor_is_no_repair_and_no_v
         await site.advance(60, step=60)
     assert "safety_delay_missing" not in site.issues()
     assert not [iid for iid in site.issues() if iid.startswith("zone_")]
-    assert True not in site.boiler.commands[commands:]  # no call from this zone's reports
     assert site.runtime.failed is False
 
 
-# --- the plugin's wait for the valves is added to VT's delay (delays_add_up) ----------------
+# --- the repairs' conditions on the zones' set-up ------------------------------------------------
 
 
-def set_vt_delay(site: IssueSite, value: Any) -> None:
-    """VT's central activation delay in every thermostat's merged settings (``ABSENT``: no key)."""
-    for fake in site.fakes.values():
-        infos = {k: v for k, v in fake.entry_infos.items() if k != DELAY_KEY}
-        if value is not ABSENT:
-            infos[DELAY_KEY] = value
-        fake.entry_infos = infos
+def named_zones(cond: Condition) -> str:
+    return cond.placeholders["zones"]
 
 
-def opening_settings(opening_s: float) -> Settings:
-    return Settings(zone=replace(ZoneParams(), opening_s=opening_s))
+def with_way(snapshot: Snapshot, uid: str, way: Way | None) -> Snapshot:
+    return with_zone(snapshot, uid, settings=ZoneSettings(way=way))
 
 
-async def delayed_house(site: IssueSite, vt_delay: Any, opening_s: float = 180.0) -> None:
+def with_result(snapshot: Snapshot, uid: str, **changes: Any) -> Snapshot:
+    view = next(view for view in snapshot.zones if view.unique_id == uid)
+    return with_zone(snapshot, uid, result=replace(view.result, **changes))
+
+
+def with_allowed(snapshot: Snapshot, uid: str, allowed: bool | None) -> Snapshot:
+    view = next(view for view in snapshot.zones if view.unique_id == uid)
+    given = replace(view.reading.given, heating_allowed=allowed)
+    return with_zone(snapshot, uid, reading=replace(view.reading, given=given))
+
+
+def with_boiler(snapshot: Snapshot, **changes: Any) -> Snapshot:
+    return with_central(snapshot, boiler=replace(snapshot.central.boiler, **changes))
+
+
+@pytest.mark.parametrize(
+    ("ways", "value", "listed"),
+    [
+        ((Way.TEMPERATURE, Way.PERCENT), False, ""),
+        ((Way.TEMPERATURE, None), True, "Zone z2"),
+        ((None, None), True, "Zone z1, Zone z2"),
+    ],
+)
+async def test_way_missing_lists_the_zones_nobody_chose_for(
+    base: tuple[Snapshot, Settings], ways: tuple[Way | None, ...], value: bool, listed: str
+) -> None:
+    snapshot, settings = base
+    for uid, way in zip(("z1", "z2"), ways, strict=True):
+        snapshot = with_way(snapshot, uid, way)
+    cond = conds(snapshot, settings)["way_missing"]
+    assert cond.value is value
+    assert named_zones(cond) == listed
+    assert cond.hold == AT_ONCE
+    assert not cond.data
+
+
+async def test_way_missing_counts_a_zone_that_is_off_and_waits_without_vt(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    shown = with_way(with_allowed(snapshot, "z2", False), "z2", None)
+    assert conds(shown, settings)["way_missing"].value is True
+    for gone in (
+        with_central(shown, vt_loaded=False),
+        replace(shown, registration=Registration.WAITING),
+        None,
+    ):
+        assert conds(gone, settings)["way_missing"].value is None
+
+
+@pytest.mark.parametrize(
+    ("power", "missing"),
+    [
+        (1000.0, False),
+        (20.0, False),
+        (1e7, False),
+        (12e6, True),
+        (19.9, True),
+        (0.0, True),
+        (-5.0, True),
+        (math.nan, True),
+        (None, True),
+    ],
+    ids=repr,
+)
+async def test_power_missing_by_the_power_of_one_of_two_zones(
+    base: tuple[Snapshot, Settings], power: float | None, missing: bool
+) -> None:
+    snapshot, settings = base
+    cond = conds(with_zone(snapshot, "z2", power_w=power), settings)["power_missing"]
+    assert cond.value is missing
+    assert named_zones(cond) == ("Zone z2" if missing else "")
+    assert cond.hold == VT_HOLD
+
+
+async def test_power_missing_needs_two_zones_and_does_not_wait_for_vt(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    bare = with_zone(with_zone(snapshot, "z1", power_w=None), "z2", power_w=None)
+    for shown in (
+        bare,
+        with_central(bare, vt_loaded=False),
+        replace(bare, registration=Registration.WAITING),
+        with_allowed(bare, "z2", False),
+    ):
+        cond = conds(shown, settings)["power_missing"]
+        assert cond.value is True
+        assert named_zones(cond) == "Zone z1, Zone z2"
+    one = replace(bare, zones=bare.zones[:1], decision=replace(bare.decision, zones={}))
+    assert conds(one, settings)["power_missing"].value is False
+    assert conds(bare, settings, failed=True)["power_missing"].value is None
+    assert conds(None, settings)["power_missing"].value is None
+
+
+@pytest.mark.parametrize(
+    ("chosen", "power", "missing"),
+    [
+        (ZoneSettings(way=Way.PERCENT), None, True),
+        (ZoneSettings(way=Way.PERCENT), 19.9, True),
+        (ZoneSettings(way=Way.PERCENT), 1000.0, False),
+        (ZoneSettings(way=Way.PERCENT, own=300.0), None, True),
+        (ZoneSettings(way=Way.PERCENT, own=300.0), 1000.0, False),
+        (ZoneSettings(way=Way.PERCENT, may_call=False), None, True),
+        (ZoneSettings(way=Way.TEMPERATURE), None, False),
+        (ZoneSettings(way=Way.TEMPERATURE, own=0.3), None, False),
+        (ZoneSettings(), None, False),
+    ],
+    ids=[
+        "percent",
+        "percent-too-small",
+        "percent-with-power",
+        "percent-from-x",
+        "percent-from-x-with-power",
+        "percent-helps",
+        "temperature",
+        "temperature-own-limit",
+        "no-way",
+    ],
+)
+async def test_one_zone_alone_needs_a_power_only_by_power(
+    base: tuple[Snapshot, Settings], chosen: ZoneSettings, power: float | None, missing: bool
+) -> None:
+    """Among one zone there is no middle, so by temperature its power says nothing; by power it
+    asks for no watts without one, whatever is written in for it."""
+    snapshot, settings = base
+    one = replace(snapshot, zones=snapshot.zones[:1], decision=replace(snapshot.decision, zones={}))
+    found = conds(with_zone(one, "z1", settings=chosen, power_w=power), settings)
+    needed = found["power_needed"]
+    assert needed.key is IssueKey.POWER_NEEDED
+    assert needed.value is missing
+    assert named_zones(needed) == ("Zone z1" if missing else "")
+    assert needed.hold == VT_HOLD
+    assert not needed.data
+    assert found["power_missing"].value is False
+
+
+@pytest.mark.parametrize("power", [None, 19.9, 0.0, math.nan, 12e6], ids=repr)
+@pytest.mark.parametrize(
+    ("z1", "z2", "needed", "others"),
+    [
+        (ZoneSettings(way=Way.PERCENT), ZoneSettings(way=Way.TEMPERATURE), "Zone z1", "Zone z2"),
+        (ZoneSettings(way=Way.PERCENT), ZoneSettings(way=Way.PERCENT), "Zone z1, Zone z2", ""),
+        (
+            ZoneSettings(way=Way.PERCENT, own=300.0),
+            ZoneSettings(way=Way.PERCENT),
+            "Zone z1, Zone z2",
+            "",
+        ),
+        (ZoneSettings(way=Way.PERCENT, may_call=False), ZoneSettings(), "Zone z1", ""),
+        (ZoneSettings(way=Way.TEMPERATURE, own=0.3), ZoneSettings(), "", "Zone z1"),
+    ],
+    ids=["one-of-each", "both-together", "one-from-x", "helps", "no-way-is-neither"],
+)
+async def test_the_two_repairs_of_the_power_share_the_zones_between_them(
+    base: tuple[Snapshot, Settings],
+    z1: ZoneSettings,
+    z2: ZoneSettings,
+    needed: str,
+    others: str,
+    power: float | None,
+) -> None:
+    """Each zone without a power is told once: by power, that it starts no boiler; by
+    temperature, that it counts for more or less than it should."""
+    snapshot, settings = base
+    shown = with_zone(snapshot, "z1", settings=z1, power_w=power)
+    found = conds(with_zone(shown, "z2", settings=z2, power_w=power), settings)
+    for key, listed in (("power_needed", needed), ("power_missing", others)):
+        assert found[key].value is bool(listed), key
+        assert named_zones(found[key]) == listed
+
+
+async def test_power_needed_does_not_wait_for_vt(base: tuple[Snapshot, Settings]) -> None:
+    """The power is read from VT's entries, whether VT runs or not."""
+    snapshot, settings = base
+    bare = with_zone(with_way(snapshot, "z1", Way.PERCENT), "z1", power_w=None)
+    for shown in (
+        with_central(bare, vt_loaded=False),
+        replace(bare, registration=Registration.WAITING),
+        with_allowed(bare, "z1", False),
+    ):
+        cond = conds(shown, settings)["power_needed"]
+        assert (cond.value, named_zones(cond)) == (True, "Zone z1")
+    assert conds(bare, settings, failed=True)["power_needed"].value is None
+    assert conds(None, settings)["power_needed"].value is None
+
+
+async def test_a_lone_zone_by_per_cent_without_a_power_is_a_repair_until_it_has_one(
+    site: IssueSite,
+) -> None:
+    site.way = Way.PERCENT
     site.healthy_vt()
-    site.add_zone("z1", on_percent=1.0)
-    site.add_zone("z2", **NO_ASK)
-    set_vt_delay(site, vt_delay)
-    await site.setup(settings=opening_settings(opening_s))
+    site.set_power_threshold("500")
+    site.add_zone("z1", title="Alpha", data={"device_power": 1})
+    await site.setup()
     site.link("z1")
-    site.link("z2")
+    await site.advance(SETTLED_S)
+    assert site.snap.decision.outcome is not Outcome.HEAT  # it asks, but its watts are not known
+    assert "power_needed" not in site.issues()  # VT's hold first
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert site.issue("power_needed").translation_placeholders == {"zones": "Alpha"}
+    assert "power_missing" not in site.issues()
+    site.set_data("z1", device_power=1000)
+    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert "power_needed" not in site.issues()
+    assert site.snap.decision.outcome is Outcome.HEAT
+
+
+def with_threshold(snapshot: Snapshot, held: float | None, read: float | None) -> Snapshot:
+    """VT's power threshold in watts: the last one read (``held``, None: never) and what its
+    number says now (``read``, None: not readable)."""
+    central = with_central(snapshot, power_threshold=read, power_threshold_w=read)
+    return replace(central, threshold_w=held)
+
+
+@pytest.mark.parametrize(
+    ("held", "read", "value"),
+    [
+        (0.0, 0.0, True),
+        (None, None, True),
+        (1000.0, 1000.0, False),
+        (0.1, 0.1, False),  # only 0 is off
+        (1000.0, None, False),  # not readable now: the last one read stands
+    ],
+    ids=["off", "never-read", "set", "a-tenth", "held"],
+)
+async def test_power_threshold_missing_by_what_is_known_of_vts_threshold(
+    base: tuple[Snapshot, Settings], held: float | None, read: float | None, value: bool
+) -> None:
+    snapshot, settings = base
+    shown = with_threshold(with_way(snapshot, "z1", Way.PERCENT), held, read)
+    cond = conds(shown, settings)["power_threshold_missing"]
+    assert cond.key is IssueKey.POWER_THRESHOLD_MISSING
+    assert cond.value is value
+    assert not cond.data
+    if value:
+        assert named_zones(cond) == "Zone z1"
+        # known to be off: told at once; not read yet: a restart of VT is waited out
+        assert cond.hold.raise_s == (VT_HOLD.raise_s if held is None else 0.0)
+
+
+@pytest.mark.parametrize("threshold", [0.0, None], ids=["off", "never-read"])
+@pytest.mark.parametrize(
+    ("z1", "z2", "listed"),
+    [
+        (ZoneSettings(way=Way.PERCENT), ZoneSettings(way=Way.TEMPERATURE), "Zone z1"),
+        (ZoneSettings(way=Way.PERCENT), ZoneSettings(way=Way.PERCENT), "Zone z1, Zone z2"),
+        (ZoneSettings(way=Way.PERCENT, own=300.0), ZoneSettings(way=Way.PERCENT), "Zone z2"),
+        (ZoneSettings(way=Way.PERCENT, may_call=False), ZoneSettings(), "Zone z1"),
+        (ZoneSettings(way=Way.PERCENT, own=300.0), ZoneSettings(way=Way.TEMPERATURE), ""),
+        (ZoneSettings(way=Way.TEMPERATURE), ZoneSettings(way=Way.TEMPERATURE, own=0.3), ""),
+        (ZoneSettings(), ZoneSettings(), ""),
+    ],
+    ids=["one", "both", "x-is-left-out", "may-not-call", "x-alone", "temperature", "no-way"],
+)
+async def test_power_threshold_missing_lists_the_zones_that_stand_on_it(
+    base: tuple[Snapshot, Settings],
+    z1: ZoneSettings,
+    z2: ZoneSettings,
+    listed: str,
+    threshold: float | None,
+) -> None:
+    snapshot, settings = base
+    shown = with_zone(with_zone(snapshot, "z1", settings=z1), "z2", settings=z2)
+    cond = conds(with_threshold(shown, threshold, threshold), settings)["power_threshold_missing"]
+    assert cond.value is bool(listed)
+    assert named_zones(cond) == listed
+
+
+async def test_power_threshold_missing_is_unknown_without_an_evaluation(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    shown = with_threshold(with_way(snapshot, "z1", Way.PERCENT), 0.0, 0.0)
+    assert conds(None, settings)["power_threshold_missing"].value is None
+    assert conds(shown, settings, failed=True)["power_threshold_missing"].value is None
+
+
+BY_THRESHOLD = ZoneSettings(way=Way.PERCENT)
+
+
+def high(snapshot: Snapshot, settings: Settings) -> Condition:
+    return conds(snapshot, settings)["power_threshold_high"]
+
+
+@pytest.mark.parametrize(
+    ("threshold", "value"),
+    [
+        (2001.0, True),
+        (500_000.0, True),  # 500 W as VT shows it in kW, not converted
+        (2000.0, False),  # reached exactly, with both at full power
+        (2000.0 * (1 + 0.5e-6), False),  # as near as the core takes for reached
+        (2000.0 * (1 + 3e-6), True),
+        (1999.0, False),
+        (0.0, False),  # off: another repair tells it
+        (None, None),  # never read
+    ],
+)
+async def test_power_threshold_high_by_the_watts_of_all_the_zones(
+    base: tuple[Snapshot, Settings], threshold: float | None, value: bool | None
+) -> None:
+    """Both zones have 1000 W and stand on VT's threshold."""
+    snapshot, settings = base
+    shown = with_way(with_way(snapshot, "z1", Way.PERCENT), "z2", Way.PERCENT)
+    cond = high(with_threshold(shown, threshold, threshold), settings)
+    assert cond.key is IssueKey.POWER_THRESHOLD_HIGH
+    assert cond.value is value
+    assert cond.hold == VT_HOLD
+    assert not cond.data
+    if value:
+        assert dict(cond.placeholders) == {
+            "zones": "Zone z1, Zone z2",
+            "power": "2000",
+            "threshold": f"{math.ceil(threshold - 1e-6)}",  # a limit is shown rounded up
+        }
+
+
+@pytest.mark.parametrize(
+    ("changes", "value", "listed", "power"),
+    [
+        ({"settings": BY_THRESHOLD}, True, "Zone z1, Zone z2", "2000"),
+        ({"settings": BY_THRESHOLD, "power_w": 1499.0}, True, "Zone z1, Zone z2", "2499"),
+        ({"settings": BY_THRESHOLD, "power_w": 1500.0}, True, "Zone z1, Zone z2", "2500"),
+        ({"settings": BY_THRESHOLD, "power_w": 2000.0}, False, None, None),
+        ({"settings": replace(BY_THRESHOLD, may_call=False)}, True, "Zone z1, Zone z2", "2000"),
+        # zones by temperature have no say: the zones by power are judged alone
+        ({"settings": ZoneSettings(way=Way.TEMPERATURE)}, True, "Zone z1", "1000"),
+        (
+            {"settings": ZoneSettings(way=Way.TEMPERATURE), "has_percent": False},
+            True,
+            "Zone z1",
+            "1000",
+        ),
+        ({"settings": replace(BY_THRESHOLD, own=300.0)}, False, None, None),
+        ({"settings": BY_THRESHOLD, "power_w": None}, False, None, None),
+        ({"settings": BY_THRESHOLD, "power_w": 19.9}, False, None, None),
+        ({"settings": BY_THRESHOLD, "power_w": math.nan}, False, None, None),
+        # these never call: neither their way nor their watts are in the sum
+        ({"settings": ZoneSettings(), "power_w": 9000.0}, True, "Zone z1", "1000"),
+        ({"settings": ZoneSettings(), "power_w": None}, True, "Zone z1", "1000"),
+        (
+            {"settings": BY_THRESHOLD, "power_w": 9000.0, "has_percent": False},
+            True,
+            "Zone z1",
+            "1000",
+        ),
+        (
+            {"settings": replace(BY_THRESHOLD, own=300.0), "has_percent": False},
+            True,
+            "Zone z1",
+            "1000",
+        ),
+        # not known whether it says how much it asks for: it may call
+        (
+            {"settings": BY_THRESHOLD, "power_w": 9000.0, "has_percent": None},
+            False,
+            None,
+            None,
+        ),
+    ],
+    ids=[
+        "both",
+        "one-short",
+        "more-but-not-enough",
+        "enough",
+        "helps",
+        "temperature",
+        "temperature-no-percentage",
+        "x",
+        "no-power",
+        "power-too-small",
+        "power-nan",
+        "no-way",
+        "no-way-no-power",
+        "no-percentage",
+        "x-no-percentage",
+        "percentage-unknown",
+    ],
+)
+async def test_power_threshold_high_only_where_nothing_else_can_start_the_boiler(
+    base: tuple[Snapshot, Settings],
+    changes: dict[str, Any],
+    value: bool,
+    listed: str | None,
+    power: str | None,
+) -> None:
+    """z1 stands on VT's threshold of 2600 W with its 1000 W; z2 as given."""
+    snapshot, settings = base
+    shown = with_threshold(with_way(snapshot, "z1", Way.PERCENT), 2600.0, 2600.0)
+    cond = high(with_zone(shown, "z2", **changes), settings)
+    assert cond.value is value
+    if value:
+        assert dict(cond.placeholders) == {"zones": listed, "power": power, "threshold": "2600"}
+
+
+HELPER = ZoneSettings(way=Way.TEMPERATURE, may_call=False)
+
+
+@pytest.mark.parametrize(
+    "other", [HELPER, ZoneSettings(way=Way.TEMPERATURE)], ids=["helps", "calls"]
+)
+@pytest.mark.parametrize(
+    ("threshold", "value"), [(1001.0, True), (9000.0, True), (1000.0, False), (999.0, False)]
+)
+async def test_power_threshold_high_in_a_home_with_zones_by_temperature_too(
+    base: tuple[Snapshot, Settings], threshold: float, value: bool, other: ZoneSettings
+) -> None:
+    """z1 calls by power with its 1000 W; z2 by temperature adds nothing to that sum."""
+    snapshot, settings = base
+    shown = with_zone(with_way(snapshot, "z1", Way.PERCENT), "z2", settings=other)
+    cond = high(with_threshold(shown, threshold, threshold), settings)
+    assert cond.value is value
+    if value:
+        assert cond.placeholders["zones"] == "Zone z1"
+        assert cond.placeholders["power"] == "1000"
+
+
+HELPS_BY_POWER = replace(BY_THRESHOLD, may_call=False)
+
+
+@pytest.mark.parametrize(
+    ("powers", "helps", "threshold", "value", "most"),
+    [
+        # a zone that never calls alone counts for no more than the others together
+        ((300.0, 2000.0), (False, True), 1500.0, True, "600"),
+        ((300.0, 2000.0), (False, True), 601.0, True, "600"),
+        ((300.0, 2000.0), (False, True), 600.0, False, None),
+        ((300.0, 2000.0), (False, False), 1500.0, False, None),
+        ((2000.0, 300.0), (False, True), 1500.0, False, None),
+        ((1000.0, 1000.0), (True, True), 2000.0, False, None),
+        ((300.0, 2000.0), (True, True), 1500.0, True, "600"),
+    ],
+)
+async def test_power_threshold_high_counts_a_helper_as_the_core_does(
+    base: tuple[Snapshot, Settings],
+    powers: tuple[float, float],
+    helps: tuple[bool, bool],
+    threshold: float,
+    value: bool,
+    most: str | None,
+) -> None:
+    snapshot, settings = base
+    shown = with_threshold(snapshot, threshold, threshold)
+    for name, power, helper in zip(("z1", "z2"), powers, helps, strict=True):
+        chosen = HELPS_BY_POWER if helper else BY_THRESHOLD
+        shown = with_zone(shown, name, settings=chosen, power_w=power)
+    cond = high(shown, settings)
+    assert cond.value is value
+    if value:
+        assert cond.placeholders["power"] == most
+
+
+@pytest.mark.parametrize(
+    ("other", "value"),
+    [(ZoneSettings(way=Way.TEMPERATURE), False), (HELPER, True), (ZoneSettings(), True)],
+    ids=["calls", "helps", "no-way"],
+)
+async def test_power_threshold_high_leaves_a_helper_alone_where_another_zone_calls(
+    base: tuple[Snapshot, Settings], other: ZoneSettings, value: bool
+) -> None:
+    """The only zone by power is never to call alone: that is what was chosen, unless nothing in
+    the home can start the boiler."""
+    snapshot, settings = base
+    shown = with_zone(snapshot, "z1", settings=HELPS_BY_POWER, power_w=9000.0)
+    cond = high(with_threshold(with_zone(shown, "z2", settings=other), 350.0, 350.0), settings)
+    assert cond.value is value
+    if value:
+        assert cond.placeholders["power"] == "0"
+
+
+async def test_power_threshold_high_needs_a_zone_that_stands_on_it(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    shown = with_threshold(snapshot, 1e6, 1e6)
+    for way in (None, Way.TEMPERATURE):
+        assert high(with_way(with_way(shown, "z1", way), "z2", way), settings).value is False
+    empty = replace(shown, zones=(), decision=replace(shown.decision, zones={}))
+    assert high(empty, settings).value is False
+
+
+async def test_power_threshold_high_goes_by_the_threshold_held_and_waits_for_vt(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    both = with_way(with_way(snapshot, "z1", Way.PERCENT), "z2", Way.PERCENT)
+    shown = with_threshold(both, 2500.0, None)
+    assert high(shown, settings).value is True  # not readable now: the last one stands
+    assert high(with_threshold(both, 1500.0, 1.5e6), settings).value is False  # its unit alone
+    for gone in (
+        with_central(shown, vt_loaded=False),
+        replace(shown, registration=Registration.WAITING),
+        None,
+    ):
+        assert conds(gone, settings)["power_threshold_high"].value is None
+    assert conds(shown, settings, failed=True)["power_threshold_high"].value is None
+
+
+async def percent_house(site: IssueSite, state: str, unit: str | None = "W") -> None:
+    """Two counted zones by per cent, Alpha asking with 1000 W, Beta quiet, and a third by per
+    cent that VT does not count; VT's power threshold as given."""
+    site.way = Way.PERCENT
+    site.healthy_vt()
+    site.set_power_threshold(state, unit)
+    site.add_zone("z1", title="Alpha")
+    site.add_zone("z2", title="Beta", **NO_ASK)
+    site.add_zone("z3", title="Gamma", counted=False)
+    await site.setup()
+    for uid in ("z1", "z2"):
+        site.link(uid)
     await site.advance(SETTLED_S)
 
 
-async def test_the_two_delays_both_above_zero_are_a_repair_after_fifteen_minutes(
-    site: IssueSite,
-) -> None:
-    await delayed_house(site, 180, 180.0)
-    await site.advance(VT_HOLD.raise_s - 2 * 60)
-    assert "delays_add_up" not in site.issues()
-    await site.advance(2 * 2 * 60)
-    issue = site.issue("delays_add_up")
-    placeholders = dict(issue.translation_placeholders or {})
-    assert {k: placeholders[k] for k in ("opening", "vt_delay", "total")} == {
-        "opening": "180",
-        "vt_delay": "180",
-        "total": "360",
-    }
-    assert placeholders["vt_field"]
-    assert issue.severity is ir.IssueSeverity.WARNING
-    assert issue.is_fixable is False
-    assert issue.translation_key == "delays_add_up"
+async def store_zones(site: IssueSite, **records: dict[str, Any]) -> None:
+    assert site.entry is not None
+    site.hass.config_entries.async_update_entry(site.entry, options={"zones": records})
+    await site.hass.async_block_till_done()
+
+
+async def test_a_power_threshold_that_is_off_is_told_at_once(site: IssueSite) -> None:
+    await percent_house(site, "0")
+    issue = site.issue("power_threshold_missing")
+    assert issue.translation_placeholders == {"zones": "Alpha, Beta"}  # Gamma is not counted
+    assert issue.translation_key == "power_threshold_missing"
+    assert not issue.is_fixable
     assert not entity_ids_in(issue)
-    decides(site)
+    # Alpha asks for everything with its valve open: without a threshold it starts nothing
+    assert site.snap.decision.outcome is not Outcome.HEAT
+    assert site.runtime.failed is False
 
 
 @pytest.mark.parametrize(
-    ("state", "expected"),
+    ("state", "unit"),
+    [("unavailable", "W"), ("nan", "W"), ("400", None), ("400", "MW")],
+    ids=["unavailable", "nan", "no-unit", "megawatts"],
+)
+async def test_a_power_threshold_never_read_is_told_only_after_the_hold(
+    site: IssueSite, state: str, unit: str | None
+) -> None:
+    await percent_house(site, state, unit)
+    await site.advance(VT_HOLD.raise_s - SETTLED_S - 2 * 60)
+    assert "power_threshold_missing" not in site.issues()
+    await site.advance(2 * 2 * 60)
+    assert site.issue("power_threshold_missing").translation_placeholders == {
+        "zones": "Alpha, Beta"
+    }
+    assert site.snap.decision.outcome is not Outcome.HEAT
+    site.set_power_threshold("400")
+    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert "power_threshold_missing" not in site.issues()
+    assert site.snap.decision.outcome is Outcome.HEAT
+
+
+async def test_a_power_threshold_read_once_stands_while_it_cannot_be_read(
+    site: IssueSite,
+) -> None:
+    await percent_house(site, "400")
+    assert site.snap.decision.outcome is Outcome.HEAT
+    site.set_power_threshold("unavailable")
+    await site.long(VT_HOLD.raise_s + 3 * LONG_STEP)
+    assert "power_threshold_missing" not in site.issues()
+    assert site.snap.decision.outcome is Outcome.HEAT
+
+
+@pytest.mark.parametrize("change", ["threshold", "kilowatts", "own watts", "way", "not counted"])
+async def test_the_repair_of_the_power_threshold_goes_whichever_way_it_is_set_right(
+    site: IssueSite, change: str
+) -> None:
+    await percent_house(site, "0")
+    assert "power_threshold_missing" in site.issues()
+    if change == "threshold":
+        site.set_power_threshold("400")
+    elif change == "kilowatts":
+        site.set_power_threshold("0.4", "kW")
+    elif change == "own watts":
+        own = {"way": "percent", "start_by": "alone_from", "own_w": 300.0}
+        await store_zones(site, z1=own, z2=own)
+    elif change == "way":
+        await store_zones(site, z1={"way": "temperature"}, z2={"way": "temperature"})
+    else:
+        site.set_counted("z1", False)
+        site.set_counted("z2", False)
+    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert "power_threshold_missing" not in site.issues()
+    heats = site.snap.decision.outcome is Outcome.HEAT
+    assert heats is (change != "not counted")  # Alpha asks, and now it can start the boiler
+
+
+async def test_the_repair_of_the_power_threshold_renews_its_zones(site: IssueSite) -> None:
+    await percent_house(site, "0")
+    assert site.issue("power_threshold_missing").translation_placeholders == {
+        "zones": "Alpha, Beta"
+    }
+    own = {"way": "percent", "start_by": "alone_from", "own_w": 300.0}
+    await store_zones(site, z1=own, z2={"way": "percent"})
+    await site.advance(120, step=60)
+    assert site.issue("power_threshold_missing").translation_placeholders == {"zones": "Beta"}
+    site.set_counted("z3", True)
+    await store_zones(site, z1={"way": "percent"}, z2={"way": "percent"}, z3={"way": "percent"})
+    await site.advance(120, step=60)
+    assert site.issue("power_threshold_missing").translation_placeholders == {
+        "zones": "Alpha, Beta, Gamma"
+    }
+
+
+@pytest.mark.parametrize(
+    ("state", "unit", "told"),
     [
-        (ControlState.ACTIVE, True),
-        (ControlState.WAITING, None),
-        (ControlState.UNSUPPORTED, False),
-        (ControlState.TAKEN, False),
-        (ControlState.NOT_CONFIGURED, False),
-        (None, None),
+        ("2500", "W", "2500"),
+        ("2.5", "kW", "2500"),
+        ("500", "kW", "500000"),
+        ("2000", "W", None),
+        ("2", "kW", None),
+        ("0", "W", None),
+        ("unavailable", "W", None),
     ],
 )
-async def test_the_delays_add_up_only_while_vt_follows_the_plugin(
-    site: IssueSite, state: ControlState | None, expected: bool | None
+async def test_a_power_threshold_out_of_reach_is_told_after_the_hold(
+    site: IssueSite, state: str, unit: str, told: str | None
 ) -> None:
-    """Where VT decides alone, its delay is the only wait for the valves: never advised away."""
-    await delayed_house(site, 180, 180.0)
-    snapshot = site.runtime.snapshot
-    assert snapshot is not None
-    control = VIEWS[state] if state is not None else None
-    found = conds(snapshot, opening_settings(180.0), control=control)
-    assert found["delays_add_up"].value is expected
+    await percent_house(site, state, unit)  # Alpha and Beta, 1000 W each; Gamma is not counted
+    await site.advance(VT_HOLD.raise_s - SETTLED_S - 2 * 60)
+    assert "power_threshold_high" not in site.issues()
+    await site.advance(2 * 2 * 60)
+    assert ("power_threshold_high" in site.issues()) is (told is not None)
+    assert site.runtime.failed is False
+    if told is None:
+        return
+    issue = site.issue("power_threshold_high")
+    assert issue.translation_key == "power_threshold_high"
+    assert issue.translation_placeholders == {
+        "zones": "Alpha, Beta",
+        "power": "2000",
+        "threshold": told,
+    }
+    assert not issue.is_fixable
+    assert not entity_ids_in(issue)
+    assert site.snap.decision.outcome is not Outcome.HEAT  # Alpha asks for all of its power
 
 
-async def test_the_plugins_wait_at_zero_or_vts_delay_at_zero_is_no_repair(site: IssueSite) -> None:
-    await delayed_house(site, 180, 0.0)  # the plugin's wait 0, VT's 180
+@pytest.mark.parametrize("change", ["threshold", "power", "own watts", "way"])
+async def test_the_repair_of_a_threshold_out_of_reach_goes_whichever_way_it_is_set_right(
+    site: IssueSite, change: str
+) -> None:
+    await percent_house(site, "2500")
     await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
-    assert "delays_add_up" not in site.issues()
-    decides(site)
+    assert "power_threshold_high" in site.issues()
+    if change == "threshold":
+        site.set_power_threshold("1000")
+    elif change == "power":
+        site.set_data("z1", device_power=2600)
+    else:
+        by_temperature = {"way": "temperature"}
+        own = {"way": "percent", "start_by": "alone_from", "own_w": 300.0}
+        if change == "own watts":
+            await store_zones(site, z1=own, z2={"way": "percent"})
+        else:
+            await store_zones(site, z1=by_temperature, z2=by_temperature)
+    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert "power_threshold_high" not in site.issues()
+    assert site.snap.decision.outcome is Outcome.HEAT
 
 
-async def test_vts_delay_at_zero_is_no_repair(site: IssueSite) -> None:
-    await delayed_house(site, 0, 180.0)
-    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
-    assert "delays_add_up" not in site.issues()
-    decides(site)
-
-
-async def test_either_delay_set_to_zero_clears_the_repair_after_five_minutes(
+async def test_a_threshold_out_of_reach_is_told_anew_once_its_numbers_change(
     site: IssueSite,
 ) -> None:
-    await delayed_house(site, 180, 180.0)
+    await percent_house(site, "2500")
     await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
-    assert "delays_add_up" in site.issues()
-    set_vt_delay(site, 0)
-    await site.advance(VT_HOLD.clear_s - 2 * 60, step=60)
-    assert "delays_add_up" in site.issues()
-    await site.advance(2 * 2 * 60, step=60)
-    assert "delays_add_up" not in site.issues()
-    set_vt_delay(site, 180)
-    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
-    assert "delays_add_up" in site.issues()
-    site.runtime.apply_settings(opening_settings(0.0))
-    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
-    assert "delays_add_up" not in site.issues()
-    decides(site)
+
+    def shown() -> tuple[str, str, str, bool]:
+        issue = site.issue("power_threshold_high")
+        told = issue.translation_placeholders or {}
+        return told["zones"], told["power"], told["threshold"], issue.dismissed_version is not None
+
+    site.ignore("power_threshold_high")
+    await site.advance(600, step=60)
+    assert shown() == ("Alpha, Beta", "2000", "2500", True)  # nothing changed: it stays ignored
+    site.set_power_threshold("3000")
+    await site.advance(120, step=60)
+    assert shown() == ("Alpha, Beta", "2000", "3000", False)
+    site.ignore("power_threshold_high")
+    site.set_data("z2", device_power=1200)
+    await site.advance(120, step=60)
+    assert shown() == ("Alpha, Beta", "2200", "3000", False)
+    site.ignore("power_threshold_high")
+    site.set_counted("z2", False)
+    await site.advance(120, step=60)
+    assert shown() == ("Alpha", "1000", "3000", False)
 
 
-@pytest.mark.parametrize(
-    "value", [ABSENT, None, math.nan, math.inf, "60", "", -1, True, False, [60]], ids=repr
-)
-async def test_a_delay_vt_does_not_give_validly_raises_no_repair_and_guesses_nothing(
-    site: IssueSite, value: Any
+async def test_a_threshold_whose_unit_alone_changes_is_never_told_as_out_of_reach(
+    site: IssueSite,
 ) -> None:
-    """Negative: missing, None, NaN, infinity, text, negative, a bool: no repair, no crash, the
-    decision untouched."""
-    await delayed_house(site, value, 180.0)
+    await percent_house(site, "500")
+    assert site.snap.decision.outcome is Outcome.HEAT
+    site.set_power_threshold("500", "kW")
+    await site.long(VT_HOLD.raise_s + 3 * LONG_STEP)
+    assert "power_threshold_high" not in site.issues()
+    assert site.snap.decision.outcome is Outcome.HEAT
+
+
+async def test_a_zone_that_needs_a_power_is_told_anew_when_another_joins_it(
+    site: IssueSite,
+) -> None:
+    await percent_house(site, "1000")
+    site.set_data("z1", device_power=1)
     await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
-    assert "delays_add_up" not in site.issues()
-    decides(site)
-
-
-async def test_a_raised_repair_stays_while_vts_delay_cannot_be_read(site: IssueSite) -> None:
-    await delayed_house(site, 180, 180.0)
-    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
-    set_vt_delay(site, "unreadable")
-    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
-    assert "delays_add_up" in site.issues()  # unknown: neither cleared nor changed
-    decides(site)
-
-
-async def test_a_changed_number_renews_the_text_in_place(site: IssueSite) -> None:
-    await delayed_house(site, 180, 180.0)
-    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
-    site.events.clear()
-    set_vt_delay(site, 120)
+    assert site.issue("power_needed").translation_placeholders == {"zones": "Alpha"}
+    site.ignore("power_needed")
+    await site.advance(600, step=60)
+    assert site.issue("power_needed").dismissed_version is not None
+    site.set_data("z2", device_power=None)
     await site.advance(120, step=60)
-    placeholders = dict(site.issue("delays_add_up").translation_placeholders or {})
-    assert (placeholders["vt_delay"], placeholders["total"]) == ("120", "300")
-    assert ("remove", "delays_add_up") not in site.events
-    site.runtime.apply_settings(opening_settings(60.0))
-    await site.advance(120, step=60)
-    placeholders = dict(site.issue("delays_add_up").translation_placeholders or {})
-    assert (placeholders["opening"], placeholders["vt_delay"], placeholders["total"]) == (
-        "60",
-        "120",
-        "180",
-    )
-    decides(site)
+    issue = site.issue("power_needed")
+    assert issue.translation_placeholders == {"zones": "Alpha, Beta"}
+    assert issue.dismissed_version is None
+    assert not entity_ids_in(issue)
+    assert "power_missing" not in site.issues()
 
 
-async def test_an_ignored_repair_stays_ignored_when_its_numbers_change(site: IssueSite) -> None:
-    await delayed_house(site, 180, 180.0)
-    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
-    site.ignore("delays_add_up")
-    assert site.issue("delays_add_up").dismissed_version is not None
-    set_vt_delay(site, 90)
-    await site.advance(120, step=60)
-    issue = site.issue("delays_add_up")
-    assert issue.translation_placeholders["vt_delay"] == "90"  # type: ignore[index]
-    assert issue.dismissed_version is not None
-    decides(site)
-
-
-async def test_a_reload_keeps_the_ignored_delays_repair_ignored(site: IssueSite) -> None:
-    await delayed_house(site, 180, 180.0)
-    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
-    site.ignore("delays_add_up")
-    assert site.entry is not None
-    assert await site.hass.config_entries.async_reload(site.entry.entry_id)
-    await site.hass.async_block_till_done()
+async def test_an_ignored_power_missing_does_not_hide_a_zone_that_can_no_longer_call(
+    site: IssueSite,
+) -> None:
+    """Alpha has no power. By temperature it only counts as a middle zone, and the user has
+    ignored that; switched to per cent it starts no boiler, which is told anew."""
+    site.healthy_vt()
+    site.set_power_threshold("500")
+    site.add_zone("z1", title="Alpha", data={"device_power": 1})
+    site.add_zone("z2", title="Beta", **NO_ASK)
+    await site.setup()
     site.link("z1")
     site.link("z2")
     await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
-    assert site.issue("delays_add_up").dismissed_version is not None
+    assert site.issue("power_missing").translation_placeholders == {"zones": "Alpha"}
+    assert "power_needed" not in site.issues()
+    assert site.snap.decision.outcome is Outcome.HEAT
+    site.ignore("power_missing")
+    await store_zones(site, z1={"way": "percent"}, z2={"way": "temperature"})
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    issue = site.issue("power_needed")
+    assert issue.translation_placeholders == {"zones": "Alpha"}
+    assert issue.dismissed_version is None
+    assert "power_missing" not in site.issues()
 
 
-VT_LABEL_KEY = f"component.{VT_DOMAIN}.config.step.central_boiler.data.{DELAY_KEY}"
+@pytest.mark.parametrize("way", [Way.TEMPERATURE, Way.PERCENT])
+@pytest.mark.parametrize(
+    ("data", "told"),
+    [
+        ({"device_power": 1000}, False),
+        ({"device_power": 1.5, UNIT_KEY: "kW"}, False),
+        ({"device_power": 20}, False),
+        ({"device_power": 12000, UNIT_KEY: "kW"}, True),
+        ({"device_power": 19.9}, True),
+        ({"device_power": 1}, True),
+        ({"device_power": 1, UNIT_KEY: "kW"}, True),
+        ({"device_power": None}, True),
+        ({"device_power": 0}, True),
+        ({"device_power": -100}, True),
+        ({"device_power": "1000"}, True),
+        ({"device_power": math.nan}, True),
+    ],
+    ids=repr,
+)
+async def test_a_missing_power_is_read_from_what_vts_entry_holds(
+    site: IssueSite, data: dict[str, Any], told: bool, way: Way
+) -> None:
+    key, other = "power_missing", "power_needed"
+    if way is Way.PERCENT:
+        key, other = other, key
+    site.way = way
+    site.healthy_vt()
+    site.add_zone("z1", title="Alpha")
+    site.add_zone("z2", title="Beta", data=data, **NO_ASK)
+    await site.setup()
+    site.link("z1")
+    site.link("z2")
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert (key in site.issues()) is told
+    assert other not in site.issues()
+    if told:
+        issue = site.issue(key)
+        assert dict(issue.translation_placeholders or {}) == {"zones": "Beta"}
+        assert not issue.is_fixable
+        assert not entity_ids_in(issue)
+    assert site.runtime.failed is False
+
+
+async def test_power_missing_renews_its_names_and_stays_ignored(site: IssueSite) -> None:
+    site.healthy_vt()
+    site.add_zone("z1", title="Alpha", data={"device_power": None})
+    site.add_zone("z2", title="Beta", data={"device_power": None}, **NO_ASK)
+    await site.setup()
+    site.link("z1")
+    site.link("z2")
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert site.issue("power_missing").translation_placeholders == {"zones": "Alpha, Beta"}
+    site.ignore("power_missing")
+    site.events.clear()
+    site.set_data("z2", device_power=800)
+    await site.advance(120, step=60)
+    issue = site.issue("power_missing")
+    assert issue.translation_placeholders == {"zones": "Alpha"}
+    assert issue.dismissed_version is not None
+    assert ("remove", "power_missing") not in site.events
 
 
 @pytest.mark.parametrize(
-    ("texts", "label"),
-    [
-        ({VT_LABEL_KEY: "Delay of the boiler"}, "Delay of the boiler"),
-        ({}, None),
-        ({VT_LABEL_KEY: "   "}, None),
-        (RuntimeError("no translations"), None),
-    ],
-    ids=["found", "missing", "blank", "raises"],
+    ("delay", "value"), [(0.0, True), (None, True), (1.0, False), (600.0, False)]
 )
-async def test_vts_own_name_of_the_field_is_used_when_it_is_found_and_never_breaks_the_repair(
-    site: IssueSite, texts: Any, label: str | None
+async def test_no_valve_time_by_vts_activation_delay(
+    base: tuple[Snapshot, Settings], delay: float | None, value: bool
 ) -> None:
-    """The label missing, blank or unreadable: the repair is raised all the same, with something
-    to find the field by."""
-    translations = AsyncMock(side_effect=texts) if isinstance(texts, Exception) else AsyncMock()
-    if not isinstance(texts, Exception):
-        translations.return_value = texts
-    with patch(
-        "custom_components.vtherm_zone_boiler_demand.issues.async_get_translations", translations
-    ):
-        await delayed_house(site, 180, 180.0)
-        await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
-        await site.advance(120, step=60)
-    field = site.issue("delays_add_up").translation_placeholders["vt_field"]  # type: ignore[index]
-    assert field
-    if label is not None:
-        assert field == label
-    assert site.runtime.failed is False
-    decides(site)
+    snapshot, settings = base
+    shown = with_boiler(snapshot, delay_s=delay)
+    cond = conds(shown, settings, control=ACTIVE_VIEW)["no_valve_time"]
+    assert cond.value is value
+    assert cond.hold == VT_HOLD
+
+
+async def test_no_valve_time_waits_for_what_it_does_not_know(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    zero = with_boiler(snapshot, delay_s=0.0)
+    unread = with_boiler(snapshot, delay_s=None, activate=None, deactivate=None)
+
+    def value(shown: Snapshot | None, control: ControlView | None) -> bool | None:
+        return conds(shown, settings, control=control)["no_valve_time"].value
+
+    assert value(unread, ACTIVE_VIEW) is None
+    assert value(zero, VIEWS[ControlState.WAITING]) is None
+    assert value(zero, None) is None
+    assert value(with_central(zero, vt_loaded=False), ACTIVE_VIEW) is None
+    for state in (ControlState.TAKEN, ControlState.UNSUPPORTED, ControlState.NOT_CONFIGURED):
+        assert value(zero, VIEWS[state]) is False  # VT decides alone: nothing of the plugin's
+
+
+@pytest.mark.parametrize(("delay", "told"), [(0, True), (ABSENT, True), (1, False), (600, False)])
+async def test_no_valve_time_is_a_repair_while_vt_gives_the_valves_no_time(
+    site: IssueSite, delay: Any, told: bool
+) -> None:
+    site.valve_s = 0.0 if delay is ABSENT else delay
+    site.healthy_vt()
+    site.add_zone("z1")
+    site.add_zone("z2", **NO_ASK)
+    site.set_valve_time(delay)
+    await site.setup()
+    site.link("z1")
+    site.link("z2")
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert ("no_valve_time" in site.issues()) is told
+    if not told:
+        return
+    site.ignore("no_valve_time")
+    await site.long(VT_HOLD.raise_s)
+    assert site.issue("no_valve_time").dismissed_version is not None
+    site.set_valve_time(60)
+    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert "no_valve_time" not in site.issues()
+
+
+@pytest.mark.parametrize(
+    ("way", "has_percent", "value"),
+    [
+        (Way.PERCENT, True, False),
+        (Way.PERCENT, False, True),
+        (Way.PERCENT, None, None),
+        (Way.TEMPERATURE, True, False),
+        (Way.TEMPERATURE, False, False),
+        (Way.TEMPERATURE, None, False),
+        (None, False, False),
+    ],
+)
+async def test_no_percent_by_the_way_and_what_the_thermostat_gives(
+    base: tuple[Snapshot, Settings], way: Way | None, has_percent: bool | None, value: bool | None
+) -> None:
+    snapshot, settings = base
+    shown = with_zone(with_way(snapshot, "z1", way), "z1", has_percent=has_percent)
+    cond = conds(shown, settings)[ZONE_NO_PERCENT + "z1"]
+    assert cond.value is value
+    assert cond.key is IssueKey.ZONE_NO_PERCENT
+    assert dict(cond.placeholders) == {"zone": "Zone z1"}
+    assert cond.hold == VT_HOLD
+
+
+@pytest.mark.parametrize("changed_in", ["plugin", "vt"])
+async def test_a_zone_by_per_cent_without_one_is_a_repair_until_either_side_is_set_right(
+    site: IssueSite, changed_in: str
+) -> None:
+    site.way = Way.PERCENT
+    site.healthy_vt()
+    site.add_zone("z1", data={TYPE_KEY: "thermostat_over_climate"})
+    site.add_zone("z2", **NO_ASK)
+    await site.setup()
+    site.link("z1")
+    site.link("z2")
+    await site.long(VT_HOLD.raise_s + 2 * LONG_STEP)
+    assert ZONE_NO_PERCENT + "z1" in site.issues()
+    assert ZONE_NO_PERCENT + "z2" not in site.issues()
+    if changed_in == "plugin":
+        assert site.entry is not None
+        records = {"z1": {"way": "temperature"}, "z2": {"way": "percent"}}
+        site.hass.config_entries.async_update_entry(site.entry, options={"zones": records})
+    else:
+        site.set_data("z1", auto_regulation_mode="auto_regulation_valve")
+    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert ZONE_NO_PERCENT + "z1" not in site.issues()
+
+
+async def test_way_missing_is_told_at_once_and_goes_at_once(site: IssueSite) -> None:
+    site.way = None
+    site.healthy_vt()
+    site.add_zone("z1", title="Alpha")
+    site.add_zone("z2", title="Beta", **NO_ASK)
+    await site.setup()
+    site.link("z1")
+    site.link("z2")
+    await site.advance(60)
+    assert site.issue("way_missing").translation_placeholders == {"zones": "Alpha, Beta"}
+    site.ignore("way_missing")
+    await site.long(COLD_HOLD.raise_s + 2 * LONG_STEP)
+    assert site.issue("way_missing").dismissed_version is not None
+    assert ZONE_COLD + "z1" not in site.issues()  # this repair tells of it
+    assert site.entry is not None
+    chosen = {"z1": {"way": "temperature"}}
+    site.hass.config_entries.async_update_entry(site.entry, options={"zones": chosen})
+    await site.advance(60)
+    issue = site.issue("way_missing")
+    assert issue.translation_placeholders == {"zones": "Beta"}
+    assert issue.dismissed_version is None  # other names: told anew
+    both = {**chosen, "z2": {"way": "percent"}}
+    site.hass.config_entries.async_update_entry(site.entry, options={"zones": both})
+    await site.advance(60)
+    assert "way_missing" not in site.issues()
+    site.add_zone("z3", title="Gamma", **NO_ASK)
+    site.link("z3")
+    await site.advance(60)
+    assert site.issue("way_missing").translation_placeholders == {"zones": "Gamma"}
+
+
+def judged(snapshot: Snapshot, **zones: dict[str, Any]) -> Snapshot:
+    for uid, changes in zones.items():
+        allowed = changes.pop("allowed", True)
+        snapshot = with_result(with_allowed(snapshot, uid, allowed), uid, **changes)
+    return snapshot
+
+
+SHUT = {"opening_known": False, "unsure": False, "blocked": None}
+KNOWN = {"opening_known": True, "unsure": False, "blocked": None}
+SILENT = {"opening_known": False, "unsure": True, "blocked": None}
+OFF = {"allowed": False, "opening_known": False, "unsure": False}
+UNREAD = {"allowed": None, "opening_known": False, "unsure": False, "blocked": None}
+
+
+@pytest.mark.parametrize(
+    ("z1", "z2", "value"),
+    [
+        (SHUT, SHUT, True),
+        (SHUT, KNOWN, False),
+        (SHUT, OFF, True),
+        (OFF, OFF, False),
+        (SHUT, SILENT, True),
+        (UNREAD, OFF, None),
+        (UNREAD, KNOWN, False),
+        (SILENT, SILENT, False),
+    ],
+)
+async def test_opening_unknown_by_the_zones_in_use(
+    base: tuple[Snapshot, Settings],
+    z1: dict[str, Any],
+    z2: dict[str, Any],
+    value: bool | None,
+) -> None:
+    snapshot, settings = base
+    shown = judged(snapshot, z1=dict(z1), z2=dict(z2))
+    cond = conds(shown, settings)["opening_unknown"]
+    assert cond.value is value
+    assert cond.hold == VT_HOLD
+
+
+@pytest.mark.parametrize(
+    ("z1", "z2", "value"),
+    [
+        (SILENT, SILENT, True),
+        (SILENT, KNOWN, False),
+        (SILENT, OFF, True),
+        (KNOWN, OFF, False),
+        (OFF, OFF, False),
+        (SILENT, UNREAD, None),
+    ],
+)
+async def test_all_silent_by_the_zones_in_use(
+    base: tuple[Snapshot, Settings],
+    z1: dict[str, Any],
+    z2: dict[str, Any],
+    value: bool | None,
+) -> None:
+    snapshot, settings = base
+    shown = judged(snapshot, z1=dict(z1), z2=dict(z2))
+    cond = conds(shown, settings)["all_silent"]
+    assert cond.value is value
+    assert cond.hold == VT_HOLD
+
+
+async def test_no_valve_known_is_a_repair_after_fifteen_minutes(site: IssueSite) -> None:
+    site.healthy_vt()
+    site.add_zone("z1", active=None)
+    site.add_zone("z2", active=None, current_temperature=21.0, on_percent=0.0)
+    await site.setup()
+    site.link("z1")
+    site.link("z2")
+    await site.advance(VT_HOLD.raise_s - 60, step=60)
+    assert "opening_unknown" not in site.issues()
+    await site.advance(3 * 60, step=60)
+    assert "opening_unknown" in site.issues()
+    assert "all_silent" not in site.issues()
+    site.fakes["z2"].is_device_active = False
+    await site.long(VT_HOLD.clear_s + 2 * LONG_STEP)
+    assert "opening_unknown" not in site.issues()
+
+
+async def test_every_thermometer_silent_is_a_repair_and_goes_once_one_reports(
+    site: IssueSite,
+) -> None:
+    await healthy_house(site)
+    site.make_stale("z1")
+    site.make_stale("z2")
+    await site.advance(VT_HOLD.raise_s - 60, step=60)
+    assert "all_silent" not in site.issues()
+    await site.advance(5 * 60, step=60)
+    assert "all_silent" in site.issues()
+    assert "opening_unknown" not in site.issues()
+    site.make_fresh("z2")
+    await site.advance(VT_HOLD.clear_s + 3 * 60, step=60)
+    assert "all_silent" not in site.issues()
+
+
+# --- a zone far below its setpoint without heat ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("shortage", "value"),
+    [(3.0, True), (2.0, True), (1.9, False), (0.0, False), (-1.0, False), (None, None)],
+)
+async def test_zone_cold_from_two_kelvin(
+    base: tuple[Snapshot, Settings], shortage: float | None, value: bool | None
+) -> None:
+    snapshot, settings = base
+    shown = with_result(replace(snapshot, boiler_on=False), "z1", shortage_k=shortage)
+    cond = conds(shown, settings, control=ACTIVE_VIEW)[ZONE_COLD + "z1"]
+    assert cond.value is value
+    assert cond.key is IssueKey.ZONE_COLD
+    assert dict(cond.placeholders) == {"zone": "Zone z1"}
+    assert cond.hold == COLD_HOLD
+
+
+@pytest.mark.parametrize(
+    ("on", "boiler_on", "valve", "served"),
+    [
+        (True, True, True, True),
+        (True, True, False, False),
+        (True, None, True, False),
+        (True, False, True, False),
+        (False, True, True, False),
+    ],
+)
+async def test_zone_cold_is_silent_only_while_a_burn_serves_the_zone(
+    base: tuple[Snapshot, Settings], on: bool, boiler_on: bool | None, valve: bool, served: bool
+) -> None:
+    snapshot, settings = base
+    shown = with_result(snapshot, "z1", shortage_k=3.0, open=valve)
+    decision = replace(shown.decision, state=replace(shown.decision.state, on=on))
+    shown = replace(shown, decision=decision, boiler_on=boiler_on)
+    cond = conds(shown, settings, control=ACTIVE_VIEW)[ZONE_COLD + "z1"]
+    assert cond.value is (not served)
+
+
+async def test_zone_cold_only_where_the_plugin_decides_and_the_zone_is_in_use(
+    base: tuple[Snapshot, Settings],
+) -> None:
+    snapshot, settings = base
+    cold = with_result(replace(snapshot, boiler_on=False), "z1", shortage_k=3.0)
+
+    def value(shown: Snapshot, control: ControlView | None) -> bool | None:
+        return conds(shown, settings, control=control)[ZONE_COLD + "z1"].value
+
+    assert value(cold, ACTIVE_VIEW) is True
+    assert value(cold, VIEWS[ControlState.TAKEN]) is False
+    assert value(cold, VIEWS[ControlState.WAITING]) is None
+    assert value(cold, None) is None
+    assert value(with_way(cold, "z1", None), ACTIVE_VIEW) is False
+    assert value(with_allowed(cold, "z1", False), ACTIVE_VIEW) is False
+    assert value(with_allowed(cold, "z1", None), ACTIVE_VIEW) is None
+    assert value(with_central(cold, vt_loaded=False), ACTIVE_VIEW) is None
+
+
+async def test_a_cold_zone_is_told_after_an_hour_and_a_burn_that_serves_it_begins_it_anew(
+    site: IssueSite,
+) -> None:
+    """z1 may not call alone and its valve is shut; z2 has the boiler burning all the while."""
+    site.healthy_vt()
+    site.add_zone("z1", current_temperature=16.0, active=False)
+    site.add_zone("z2")
+    alone = {"z1": {"way": "temperature", "may_call": False}}
+    await site.setup(options={"zones": alone})
+    site.link("z1")
+    site.link("z2")
+    await site.advance(59 * 60, step=60)
+    shortage = site.view("z1").result.shortage_k
+    assert shortage is not None
+    assert shortage >= VERY_COLD_K
+    assert site.snap.boiler_on is True
+    assert ZONE_COLD + "z1" not in site.issues()
+    await site.advance(3 * 60, step=60)
+    assert ZONE_COLD + "z1" in site.issues()
+    site.fakes["z1"].is_device_active = True  # its valve opens during the burn
+    await site.advance(3 * 60, step=60)
+    assert ZONE_COLD + "z1" not in site.issues()
+    site.fakes["z1"].is_device_active = False
+    await site.advance(58 * 60, step=60)
+    assert ZONE_COLD + "z1" not in site.issues()
+    await site.advance(5 * 60, step=60)
+    assert ZONE_COLD + "z1" in site.issues()
+
+
+@pytest.mark.parametrize("shown", ["no-snapshot", "failed", "vt-gone", "waiting", "unsupported"])
+async def test_every_condition_that_reads_vt_waits_while_vt_cannot_be_read(
+    base: tuple[Snapshot, Settings], shown: str
+) -> None:
+    snapshot, settings = base
+    bare = with_zone(with_way(snapshot, "z1", None), "z2", power_w=None)
+    snap, failed = {
+        "no-snapshot": (None, False),
+        "failed": (bare, True),
+        "vt-gone": (with_central(bare, vt_loaded=False), False),
+        "waiting": (replace(bare, registration=Registration.WAITING), False),
+        "unsupported": (replace(bare, registration=Registration.UNSUPPORTED), False),
+    }[shown]
+    found = conds(snap, settings, failed=failed, control=ACTIVE_VIEW)
+    waiting = ["safety_delay_missing", "way_missing", "no_valve_time"]
+    waiting += ["opening_unknown", "all_silent"]
+    waiting += ["power_threshold_missing", "power_threshold_high"]
+    if snap is not None:
+        waiting += [prefix + uid for uid in ("z1", "z2") for prefix in ZONE_PREFIXES]
+    for iid in waiting:
+        assert found[iid].value is None, iid
+    # power is read from VT's entries: it waits only where nothing was read at all
+    read = snap is not None and not failed
+    assert found["power_missing"].value is (True if read else None)
+    assert found["power_needed"].value is (False if read else None)
+
+
+@pytest.mark.parametrize(
+    ("problem", "listed"),
+    [
+        ("zones.z1.own_k", "Zone z1 / own_k"),
+        ("zones.z2", "Zone z2"),
+        ("zones.gone.own_k", "zones.gone.own_k"),
+        ("zones.gone", "zones.gone"),
+        ("house.lasts_s", "house.lasts_s"),
+    ],
+)
+async def test_settings_replaced_names_a_zone_by_its_title_where_it_is_known(
+    base: tuple[Snapshot, Settings], problem: str, listed: str
+) -> None:
+    snapshot, settings = base
+    cond = conds(snapshot, settings, problems=(problem,))["settings_replaced"]
+    assert cond.placeholders["settings"] == listed

@@ -36,6 +36,20 @@ export function translate(language: string): Translate {
   return (key, params) => resolver(language, key, params);
 }
 
+/** The top of what the gauge and the chart draw, as a share of the start: the start stands at two thirds of
+ * it, always. More than that is drawn at the top; the words give it as it is. */
+export const TOP_SHARE = 1.5;
+
+/** A power in whole watts, "1500 W"; "—" where it is not known. */
+export function wattsText(value: number | null, language: string): string {
+  return value === null || !Number.isFinite(value) ? "—" : `${formatted(value, language, 0)}\u00a0W`;
+}
+
+/** The plural form a number takes in the language: `one`, `few`, `many`, `other`. */
+export function pluralOf(value: number, language: string): string {
+  return new Intl.PluralRules(localeOf(language)).select(value);
+}
+
 /** A language tag `Intl` accepts, else English: a tag it refuses must not stop an element drawing. */
 export function localeOf(language: string): string {
   try {
