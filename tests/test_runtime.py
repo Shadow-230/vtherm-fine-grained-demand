@@ -5747,7 +5747,8 @@ async def test_a_threshold_shown_a_thousand_times_lower_by_its_unit_alone_starts
     home: Home, between: str | None
 ) -> None:
     """VT gives its number the unit W while the home's power sensor is missing, and does not
-    convert it: 1.5 kW is shown as 1.5 W, which any request would reach."""
+    convert it: 1.5 kW is shown as 1.5 W, which any request would reach. The zone's 1000 W do not
+    reach 1.5 kW either: the last one stands all the same."""
     runtime = await asking_watts(home, 0.2, threshold="1.5", unit="kW")
     assert (snap(runtime).threshold_w, runtime.command) == (1500.0, False)
     if between is not None:
@@ -5788,6 +5789,101 @@ async def test_a_threshold_shown_a_thousand_times_higher_by_its_unit_alone_holds
     home.fakes["z1"].on_percent = 0.5
     await home.advance(300)
     assert (snap(runtime).threshold_w, runtime.command) == (600.0, False)
+
+
+async def started_at_a_thousandth(home: Home, *zones: dict[str, Any]) -> ZbdRuntime:
+    """The plugin starts while VT shows 1.5 kW as 1.5 W, with quiet zones by per cent (what
+    ``add_zone`` takes of each); then VT shows 1.5 kW again."""
+    home.way = Way.PERCENT
+    home.vt()
+    home.power_threshold("1.5", "W")
+    for number, given in enumerate(zones, 1):
+        home.add_zone(f"z{number}", on_percent=0.0, current_temperature=21.5, **given)
+    home.link_all()
+    runtime = await home.start()
+    await home.advance(300)
+    assert snap(runtime).threshold_w == 1.5  # nothing else is known
+    home.power_threshold("1.5", "kW")
+    await home.advance(300)
+    return runtime
+
+
+def watts_of(power: object, unit: str = "W") -> dict[str, Any]:
+    return {"device_power": power, "power_unit": unit}
+
+
+@pytest.mark.parametrize(
+    ("second", "healed"),
+    [
+        ({"data": watts_of(1000)}, True),
+        ({"data": watts_of(500)}, True),  # the two reach it exactly
+        ({"data": watts_of(0.5, "kW")}, True),
+        ({"data": watts_of(499)}, False),
+        ({"data": watts_of(9000), "counted": False}, False),
+        ({"data": {}}, False),
+        ({"data": watts_of(1, "kW")}, False),  # VT's own default, no power given
+        ({"data": watts_of(20_000, "kW")}, False),  # over what any zone can have
+        ({"data": watts_of("9000")}, False),
+        ({"data": watts_of(math.nan)}, False),
+        ({"data": watts_of(-9000)}, False),
+    ],
+    ids=[
+        "enough",
+        "exactly",
+        "exactly-in-kilowatts",
+        "too-little",
+        "not-counted",
+        "no-power",
+        "vts-default",
+        "too-large",
+        "text",
+        "nan",
+        "below-0",
+    ],
+)
+async def test_a_start_at_a_thousandth_of_the_threshold_heals_by_the_power_of_the_zones(
+    home: Home, second: dict[str, Any], healed: bool
+) -> None:
+    """z1 has 1000 W. Only what VT counts, with a power that is used, is added to it: without
+    1500 W together the last reading stands."""
+    runtime = await started_at_a_thousandth(home, {"data": KILOWATT}, second)
+    assert snap(runtime).threshold_w == (1500.0 if healed else 1.5)
+    assert True not in home.boiler.commands
+    home.fakes["z1"].on_percent = 0.2  # 200 W: far under 1500 W, many times 1.5 W
+    await home.advance(300)
+    assert runtime.command is not healed
+    assert home.boiler.burning is not healed
+    assert runtime.failed is False
+
+
+async def test_a_power_too_small_to_be_used_does_not_help_the_zones_reach_the_threshold(
+    home: Home,
+) -> None:
+    given = ({"data": watts_of(1490)}, {"data": watts_of(15)})
+    runtime = await started_at_a_thousandth(home, *given)
+    assert snap(runtime).threshold_w == 1.5
+
+
+async def test_no_zone_with_a_power_leaves_the_last_threshold(home: Home) -> None:
+    runtime = await started_at_a_thousandth(home, {"data": {}})
+    assert snap(runtime).threshold_w == 1.5
+    home.fakes["z1"].on_percent = 1.0
+    await home.advance(300)
+    assert runtime.command is False  # and without a power it starts nothing
+
+
+async def test_a_power_entered_later_heals_the_threshold_without_a_new_start(home: Home) -> None:
+    runtime = await started_at_a_thousandth(home, {"data": KILOWATT})
+    assert snap(runtime).threshold_w == 1.5
+    entry = home.hass.config_entries.async_get_entry("z1")
+    assert entry is not None
+    home.hass.config_entries.async_update_entry(entry, data={**entry.data, "device_power": 2000})
+    await home.advance(60)
+    assert snap(runtime).threshold_w == 1500.0
+    home.power_threshold("1.5", "W")  # the sensor is missing again
+    home.fakes["z1"].on_percent = 0.2
+    await home.advance(300)
+    assert (snap(runtime).threshold_w, runtime.command) == (1500.0, False)
 
 
 async def test_a_new_start_takes_the_power_threshold_as_it_is_shown(home: Home) -> None:

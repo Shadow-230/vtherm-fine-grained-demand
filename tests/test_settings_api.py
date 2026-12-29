@@ -531,6 +531,28 @@ async def test_the_panel_says_the_threshold_the_plugin_goes_by_while_its_unit_al
 
 
 @pytest.mark.parametrize(
+    ("power", "said"), [(2000, "1500 W"), (1500, "1500 W"), (1499, "2 W")], ids=str
+)
+async def test_the_panel_says_the_larger_reading_where_the_zones_reach_it(
+    house: House, tab: Tab, power: int, said: str
+) -> None:
+    """The plugin started while VT showed 1.5 W. Shown as 1.5 kW now, the panel says at once what
+    the next evaluation goes by, and the same after it."""
+    house.vt_power("1.5", "W")
+    runtime = await running(house, {"zones": {"z1": {"way": "percent"}}}, data=relay(power))
+    home, _zone = threshold_lines(await tab.read())
+    assert selector_text("threshold_note", "set", power="2 W") in home  # whole watts
+    house.vt_power("1.5", "kW")
+    for _ in range(2):
+        home, zone = threshold_lines(await tab.read())
+        assert selector_text("threshold_note", "set", power=said) in home
+        assert said in zone
+        await house.advance(60)
+    assert runtime.snapshot is not None
+    assert runtime.snapshot.threshold_w == (1500.0 if said == "1500 W" else 1.5)
+
+
+@pytest.mark.parametrize(
     ("state", "unit"), [("unavailable", "kW"), ("nan", "kW"), ("1.5", "MW")], ids=repr
 )
 async def test_the_panel_says_a_threshold_not_readable_now_is_that_and_never_off(
