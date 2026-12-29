@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 import re
 from contextlib import nullcontext
+from dataclasses import replace
 from typing import Any
 from unittest.mock import AsyncMock, PropertyMock, patch
 
@@ -587,6 +588,17 @@ async def test_a_dependent_field_carries_its_conditions(hass: HomeAssistant) -> 
         "together",
         "alone_from",
         "helps",
+    ]
+
+
+def test_a_field_of_two_cases_on_one_choice_is_shown_for_the_answers_of_both() -> None:
+    """No setting has two such cases today: one that gets them is not to be shown for the third
+    answer too."""
+    keep = field_of("keep")
+    assert keep is not None
+    item = replace(keep, when=(("start_by", "helps"),), or_when=(("start_by", "together"),))
+    assert config_flow_module._visible(item) == [
+        {"field": "start_by", "operator": "in", "value": ["helps", "together"]}
     ]
 
 
