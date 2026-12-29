@@ -45,6 +45,7 @@ from vtherm_api.central_boiler import (
 )
 
 from .const import VT_REQUIRED
+from .core.params import LEAST_POWER_W
 from .core.reading import power_of
 from .zones import VT_DOMAIN, entry_infos, links, stored_api
 
@@ -557,10 +558,11 @@ def told_threshold(
 
     VT gives its number the unit of the home's power sensor and falls back to W while that sensor
     is not there, without converting the number: 1.5 kW is then shown as 1.5 W, or 500 W as 500 kW.
-    So the same number in the other unit is no new threshold. Of the two readings, a thousand times
-    apart, the larger holds where the zones can reach it (a threshold of less than a thousandth of
-    their power says nothing), else ``last``, until the number itself changes. (Whoever changes the
-    unit on purpose restarts VT, which converts the number.)"""
+    So the same number in the other unit is no new threshold: of the two readings, a thousand times
+    apart, the one a home can have holds until the number itself changes. That is the larger where
+    the zones can reach it, or where the smaller is less than any zone's power; the smaller where
+    only that one can be reached; else ``last``. (Whoever changes the unit on purpose restarts VT,
+    which converts the number.)"""
     number, watts = central.power_threshold, central.power_threshold_w
     unit = central.power_threshold_unit
     if number is None or watts is None or unit is None:
@@ -568,8 +570,11 @@ def told_threshold(
     now = ToldThreshold(number, unit, watts)
     if last is None or number != last.number or unit == last.unit:
         return now
-    larger = now if now.watts > last.watts else last
-    return larger if larger.watts <= total_w * (1.0 + _ROUNDING) else last
+    smaller, larger = (last, now) if now.watts > last.watts else (now, last)
+    reach = total_w * (1.0 + _ROUNDING)
+    if larger.watts <= reach or smaller.watts < LEAST_POWER_W:
+        return larger
+    return smaller if smaller.watts <= reach else last
 
 
 def read_central(hass: HomeAssistant) -> VtCentral:

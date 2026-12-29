@@ -455,8 +455,9 @@ def _without_power(snapshot: Snapshot | None, needed: bool) -> Condition:
 
 def _power_threshold_high(snapshot: Snapshot | None) -> Condition:
     """Nothing in the home can start the boiler: every zone that calls does so by VT's power
-    threshold, and all of them at full power stay under it. (Also what VT's number shows after a
-    change of its unit that VT did not convert.)"""
+    threshold, and all of them at full power stay under it. One zone by temperature that may not
+    call alone adds at most as much as they have. (Also what VT's number shows after a change of its
+    unit that VT did not convert.)"""
     seen = _accepted(snapshot)
     zones: list[ZoneView] = []
     value: bool | None = None
@@ -472,12 +473,14 @@ def _power_threshold_high(snapshot: Snapshot | None) -> Condition:
         zones = [view for view in calling if by_threshold(view.settings)]
         powers = [usable_power(view.power_w) for view in zones]
         total = sum(power for power in powers if power is not None)
+        others = [view for view in calling if not by_threshold(view.settings)]
+        helped = len(others) == 1 and not others[0].settings.may_call
         value = (
             threshold is not None
             and bool(zones)
-            and len(zones) == len(calling)
+            and (helped or not others)
             and None not in powers  # a power that is missing has its own repair, and comes first
-            and total < threshold * (1.0 - _MET)
+            and total * (2 if helped else 1) < threshold * (1.0 - _MET)
         )
     placeholders = {
         "zones": ", ".join(sorted(_name(view) for view in zones)),

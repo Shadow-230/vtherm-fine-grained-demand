@@ -639,7 +639,7 @@
     "threshold_note": {
       "options": {
         "set": "Teraz: {power}.",
-        "off": "Teraz jest wyłączony: dopóki go nie ustawisz, kocioł uruchomią tylko strefy z własnym procentem.",
+        "off": "Teraz jest wyłączony: dopóki go nie ustawisz, z tych stref uruchomią kocioł tylko te z własnym procentem.",
         "unknown": "Teraz nie da się go odczytać."
       }
     },
