@@ -51,7 +51,7 @@ function answer(rows: RowSpec[], patch: Record<string, unknown> = {}): Record<st
     zones: rows.map(zoneRow),
     others: [],
     issues: [],
-    house: { shortage_fill: 1.5, asked_w: null, threshold_w: null, ran: false },
+    house: { shortage_fill: 1.5, asked_w: null, threshold_w: null, hysteresis_w: 50, end_w: null, ran: false },
     ...patch,
   };
 }

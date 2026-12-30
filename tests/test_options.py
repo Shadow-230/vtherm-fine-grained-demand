@@ -30,17 +30,21 @@ from custom_components.vtherm_zone_boiler_demand.options import (
     TOGETHER,
     ZONE_FIELDS,
     Degrees,
+    ManyZone,
     OptionError,
     OptionField,
     Section,
     Step,
     Unit,
     apply_form,
+    apply_many,
     apply_zone,
     clean_options,
     error_values,
     form_errors,
     form_values,
+    many_answers,
+    many_problem,
     revision,
     settings_from_options,
     shown_fields,
@@ -56,6 +60,7 @@ HOME_DEFAULTS_SHOWN = {
     "limit_k": HOUSE.limit_k,
     "end_k": HOUSE.end_k,
     "lasts_min": round(HOUSE.lasts_s / 60, 6),
+    "hysteresis_w": HOUSE.hysteresis_w,
     "overrun_by": "minutes",
     "overrun_min": round(HEAT.overrun_s / 60, 6),
     "pump_entity": None,
@@ -65,6 +70,7 @@ RANGES: dict[str, tuple[float, float]] = {
     "limit_k": (0, 2),
     "end_k": (0, 0.5),
     "lasts_min": (0, 60),
+    "hysteresis_w": (0, 5000),
     "overrun_min": (0, 60),
 }
 """The plan's ranges, as a form in °C shows them: both ends belong."""
@@ -72,6 +78,7 @@ STORED: dict[str, tuple[str, str, float]] = {
     "limit_k": ("house", "limit_k", 1.0),
     "end_k": ("house", "end_k", 1.0),
     "lasts_min": ("house", "lasts_s", 60.0),
+    "hysteresis_w": ("house", "hysteresis_w", 1.0),
     "overrun_min": ("heat", "overrun_s", 60.0),
 }
 """Where each number of the home page is stored, and what one shown unit is there."""
@@ -97,6 +104,7 @@ def test_the_two_pages_hold_the_plans_fields() -> None:
         "limit_k",
         "end_k",
         "lasts_min",
+        "hysteresis_w",
         "overrun_by",
         "overrun_min",
         "pump_entity",
@@ -112,11 +120,18 @@ def test_the_two_pages_hold_the_plans_fields() -> None:
     }
 
 
-def test_by_power_the_home_sets_nothing() -> None:
-    """The measure is VT's own power threshold: no setting of the plugin's stands beside it."""
+def test_by_power_the_home_sets_the_hysteresis_alone() -> None:
+    """The start is VT's own power threshold: no setting of the plugin's stands beside it."""
     assert not hasattr(Section, "PERCENT")
-    assert {item.section for item in FIELDS} == {Section.TEMPERATURE, Section.COMMON}
+    assert [item.key for item in FIELDS if item.section is Section.POWER] == ["hysteresis_w"]
     assert by_key("lasts_min").section is Section.TEMPERATURE
+    field = by_key("hysteresis_w")
+    assert (field.unit, field.step_size, field.when) == (Unit.WATTS, 10, ())
+
+
+def test_the_section_by_power_stands_between_the_two_others() -> None:
+    sections = list(dict.fromkeys(item.section for item in FIELDS))
+    assert sections == [Section.TEMPERATURE, Section.POWER, Section.COMMON]
 
 
 def test_when_a_zone_by_power_starts_the_boiler_is_one_choice_of_three() -> None:
@@ -188,6 +203,48 @@ def test_the_minutes_a_shortage_must_last_are_stored_in_seconds_and_a_default_no
     assert home(stored, lasts_min=round(HOUSE.lasts_s / 60, 6)) == {}
 
 
+@pytest.mark.parametrize(
+    ("typed", "stored"),
+    [(0, 0.0), (10, 10.0), (55, 55.0), (49.4, 49.0), (120.6, 121.0), (5000, 5000.0)],
+)
+def test_the_hysteresis_is_stored_in_whole_watts(typed: float, stored: float) -> None:
+    options = home({}, hysteresis_w=typed)
+    assert options == {"house": {"hysteresis_w": stored}}
+    assert clean_options(options) == (options, ())
+    assert form_values(options, Step.HOME)["hysteresis_w"] == stored
+    assert settings_from_options(options)[0].house == HouseParams(hysteresis_w=stored)
+
+
+@pytest.mark.parametrize("typed", [HOUSE.hysteresis_w, int(HOUSE.hysteresis_w), 50.2], ids=repr)
+def test_the_default_hysteresis_is_not_stored(typed: float) -> None:
+    assert home({}, hysteresis_w=typed) == {}
+    assert home({"house": {"hysteresis_w": 80.0}}, hysteresis_w=typed) == {}
+    assert clean_options({"house": {"hysteresis_w": typed}})[1] == ()
+
+
+def test_a_hysteresis_is_the_same_number_in_fahrenheit() -> None:
+    options = home({}, FAHRENHEIT, hysteresis_w=90)
+    assert options == {"house": {"hysteresis_w": 90.0}}
+    assert form_values(options, Step.HOME, FAHRENHEIT)["hysteresis_w"] == 90.0
+    assert form_values({}, Step.HOME, FAHRENHEIT)["hysteresis_w"] == HOUSE.hysteresis_w
+
+
+@pytest.mark.parametrize("bad", [-1, 5001, math.nan, math.inf, "50", True, None, []], ids=repr)
+def test_a_hysteresis_that_makes_no_sense_is_refused(bad: Any) -> None:
+    assert form_errors({}, Step.HOME, {"hysteresis_w": bad}) == {"hysteresis_w": "out_of_range"}
+    numbers = error_values({}, Step.HOME, "hysteresis_w", "out_of_range")
+    assert numbers == {"low": 0.0, "high": 5000.0}
+
+
+@pytest.mark.parametrize("good", [0, 0.0, 50, 5000])
+def test_a_hysteresis_of_the_range_is_taken_whatever_the_zones_have(good: float) -> None:
+    """Also one over a threshold or over a zone's own watts: they are then held until they ask for
+    nothing."""
+    options = {"zones": {"a": {"way": "percent", "start_by": "alone_from", "own_w": 20.0}}}
+    assert form_errors(options, Step.HOME, {"hysteresis_w": good}) == {}
+    assert home(options, hysteresis_w=good)["zones"] == options["zones"]
+
+
 def test_a_difference_in_fahrenheit_has_no_offset() -> None:
     stored = home({}, FAHRENHEIT, limit_k=0.36, end_k=0.09)
     assert stored["house"] == {"limit_k": pytest.approx(0.2), "end_k": pytest.approx(0.05)}
@@ -197,7 +254,8 @@ def test_a_difference_in_fahrenheit_has_no_offset() -> None:
 
 @pytest.mark.parametrize("degrees", [CELSIUS, FAHRENHEIT], ids=["c", "f"])
 def test_a_page_saved_unchanged_moves_nothing(degrees: Degrees) -> None:
-    options = {"house": {"limit_k": 0.33, "end_k": 0.07}, "zones": {"a": {"way": "temperature"}}}
+    house = {"limit_k": 0.33, "end_k": 0.07, "hysteresis_w": 72.0}
+    options = {"house": house, "zones": {"a": {"way": "temperature"}}}
     result = options
     for _ in range(10):
         result = apply_form(result, Step.HOME, form_values(result, Step.HOME, degrees), degrees)
@@ -234,6 +292,20 @@ def test_a_wrong_value_of_a_known_name_is_named_and_back_at_its_default(bad: Any
     assert problems == ("house.end_k",)
     assert cleaned == {"house": {"limit_k": 0.3}}
     assert settings_from_options(raw)[0].house.end_k == HOUSE.end_k
+
+
+@pytest.mark.parametrize(
+    "bad", ["50", math.nan, math.inf, -math.inf, True, None, [], -1, 5001, 10**400], ids=repr
+)
+def test_a_wrong_stored_hysteresis_is_named_and_back_at_its_default(bad: Any) -> None:
+    raw = {"house": {"hysteresis_w": bad, "limit_k": 0.3}}
+    cleaned, problems = clean_options(raw)
+    assert problems == ("house.hysteresis_w",)
+    assert cleaned == {"house": {"limit_k": 0.3}}
+    settings, problems = settings_from_options(raw)
+    assert settings.house == HouseParams(limit_k=0.3)
+    assert problems == ("house.hysteresis_w",)
+    assert form_values(cleaned, Step.HOME)["hysteresis_w"] == HOUSE.hysteresis_w
 
 
 @pytest.mark.parametrize("raw", [{"zones": []}, {"zones": "text"}, {"zones": 5}])
@@ -567,6 +639,8 @@ def test_nothing_is_chosen_beforehand_by_power() -> None:
         (1234.0, None, 370),
         (100.0, None, 30),
         (1000.0, 3000.0, 300),
+        (20.0, None, 10),
+        (20000.0, 350.0, 340),
     ],
 )
 def test_the_watts_a_zones_page_shows_first(
@@ -578,12 +652,16 @@ def test_the_watts_a_zones_page_shows_first(
     assert values["own_w"] == pytest.approx(shown)
 
 
-@pytest.mark.parametrize(("power_w", "threshold_w"), [(1000.0, 300.0), (1000.0, 250.0)])
+@pytest.mark.parametrize(
+    ("power_w", "threshold_w"),
+    [(1000.0, 300.0), (1000.0, 250.0), (1000.0, 60.0), (20000.0, 10.0), (20.0, 1.5)],
+)
 def test_the_watts_shown_first_are_never_at_or_over_the_threshold(
     power_w: float, threshold_w: float
 ) -> None:
     values = zone_values({}, "a", {}, power_w=power_w, threshold_w=threshold_w)
-    assert 0.07 * power_w <= values["own_w"] < threshold_w
+    assert 1 <= values["own_w"] < threshold_w
+    assert values["own_w"] == round(values["own_w"])
 
 
 @pytest.mark.parametrize(
@@ -629,11 +707,12 @@ def test_a_wrong_choice_is_refused(bad: Any) -> None:
 @pytest.mark.parametrize(
     ("own_w", "power_w", "threshold_w", "code", "values"),
     [
-        (70, 1000.0, None, None, {}),
-        (69, 1000.0, None, "own_too_low", {"low": 70}),
-        (1, 1000.0, 350.0, "own_too_low", {"low": 70}),
-        (70, 1010.0, None, "own_too_low", {"low": 71}),  # 70.7 W, up to the next whole one
-        (71, 1010.0, None, None, {}),
+        # from 1 W, however small a part of its power that is
+        (1, 1000.0, None, None, {}),
+        (1, 20000.0, 350.0, None, {}),
+        (69, 1000.0, 350.0, None, {}),
+        (0, 1000.0, None, "out_of_range", {"low": 1, "high": 100_000}),
+        (0, 1000.0, 350.0, "out_of_range", {"low": 1, "high": 100_000}),
         (1000, 1000.0, None, None, {}),
         (1001, 1000.0, None, "own_too_high", {"high": 1000}),
         (5000, 1000.0, 3000.0, "own_too_high", {"high": 1000}),
@@ -644,13 +723,14 @@ def test_a_wrong_choice_is_refused(bad: Any) -> None:
         (1000, 1000.0, 1000.0, "own_needless", {"threshold": 1000}),
         (1000, 1000.0, 1500.0, None, {}),  # the threshold is over its power
         (350, 1000.0, 0.0, None, {}),
-        # the threshold is not over the least the zone is counted from: no watts fit
-        (140, 2000.0, 100.0, "own_no_room", {"threshold": 100}),
-        (99, 2000.0, 100.0, "own_no_room", {"threshold": 100}),
-        (140, 2000.0, 140.0, "own_no_room", {"threshold": 140}),
-        (5000, 2000.0, 139.5, "own_no_room", {"threshold": 140}),
-        (None, 2000.0, 100.0, "own_no_room", {"threshold": 100}),
-        (140, 2000.0, 141.0, None, {}),
+        (99, 2000.0, 100.0, None, {}),
+        (100, 2000.0, 100.0, "own_needless", {"threshold": 100}),
+        # a threshold of 1 W or less: no watts are under it
+        (1, 2000.0, 1.0, "own_no_room", {"threshold": 1}),
+        (5000, 2000.0, 0.5, "own_no_room", {"threshold": 1}),
+        (None, 2000.0, 1.0, "own_no_room", {"threshold": 1}),
+        (1, 2000.0, 1.5, None, {}),
+        (2, 2000.0, 1.5, "own_needless", {"threshold": 2}),
     ],
 )
 def test_the_watts_on_a_zones_page_fit_its_power_and_the_threshold(
@@ -686,12 +766,12 @@ def test_without_a_power_the_watts_are_not_judged(power_w: object, own_w: float)
 
 
 @pytest.mark.parametrize("power_w", [100.0, 300.0, 1010.0, 2000.0, 20000.0])
-@pytest.mark.parametrize("threshold_w", [None, 0.0, 60.0, 100.0, 140.0, 141.0, 350.0, 1500.0])
+@pytest.mark.parametrize("threshold_w", [None, 0.0, 0.5, 1.0, 1.5, 10.0, 60.0, 350.0, 1500.0])
 def test_the_watts_shown_first_can_be_saved(power_w: float, threshold_w: float | None) -> None:
     """The page never proposes watts it refuses; where none fit, it proposes none."""
     start = zone_values({}, "a", {}, power_w=power_w, threshold_w=threshold_w)["own_w"]
     found = errors_of({"start_by": "alone_from", "own_w": start}, power_w, threshold_w)
-    no_room = bool(threshold_w) and math.ceil(0.07 * power_w - 1e-6) >= (threshold_w or 0.0)
+    no_room = threshold_w is not None and 0.0 < threshold_w <= 1.0
     assert (start is None) is no_room
     assert found == ({"own_w": "own_no_room"} if no_room else {})
 
@@ -708,7 +788,7 @@ def test_watts_that_are_no_number_are_out_of_range(bad: Any) -> None:
 
 @pytest.mark.parametrize(
     ("own_w", "code"),
-    [(0, "own_too_low"), (-200, "own_too_low"), (0.5, "own_too_low"), (2e7, "own_too_high")],
+    [(0, "out_of_range"), (-200, "out_of_range"), (0.4, "out_of_range"), (2e7, "own_too_high")],
 )
 def test_with_the_power_known_watts_off_the_range_are_told_by_the_figure_allowed(
     own_w: float, code: str
@@ -768,4 +848,263 @@ def test_the_revision_covers_the_zones() -> None:
     base = revision({})
     assert revision({"zones": {"a": {"way": "percent", "start_by": "together"}}}) != base
     assert revision({"house": {"limit_k": 0.4}}) != base
+    assert revision({"house": {"hysteresis_w": 0}}) != base
+    assert revision({"house": {"hysteresis_w": HOUSE.hysteresis_w}}) == base
     assert revision({"joining": ["a"], "level": "advanced", "zone": {"x": 1}}) == base
+
+
+# --- many zones at once ---------------------------------------------------------------------------
+
+BY_TEMPERATURE = {"set_to": "temperature"}
+BY_TOGETHER = {"set_to": "together"}
+
+
+def from_w(watts: object) -> dict[str, Any]:
+    """The page of many answered "by power, also alone from"."""
+    return {"set_to": "alone_from", "own_w": watts}
+
+
+def ticked(*powers: object) -> list[ManyZone]:
+    """Zones "z1", "z2", ... of these powers, each saying how much it asks for."""
+    return [ManyZone(f"z{n}", power, True) for n, power in enumerate(powers, 1)]
+
+
+@pytest.mark.parametrize(
+    ("answers", "as_on_a_zones_page"),
+    [
+        (BY_TEMPERATURE, {"way": "temperature"}),
+        (BY_TEMPERATURE | {"own_w": 300}, {"way": "temperature"}),
+        (BY_TOGETHER, {"way": "percent", "start_by": "together"}),
+        (BY_TOGETHER | {"own_w": 300}, {"way": "percent", "start_by": "together"}),
+        (from_w(300), {"way": "percent", "start_by": "alone_from", "own_w": 300}),
+        (
+            {"set_to": "alone_from"},
+            {"way": "percent", "start_by": "alone_from", "own_w": None},
+        ),
+    ],
+    ids=repr,
+)
+def test_each_choice_of_many_says_what_a_zones_page_would(
+    answers: dict[str, Any], as_on_a_zones_page: dict[str, Any]
+) -> None:
+    assert many_answers(answers) == as_on_a_zones_page
+
+
+NOT_A_CHOICE: list[dict[str, Any]] = [
+    {},
+    {"own_w": 300},
+    {"set_to": None},
+    {"set_to": ""},
+    {"set_to": "percent"},
+    {"set_to": "helps"},
+    {"set_to": "Temperature"},
+    {"set_to": 1},
+    {"set_to": True},
+    {"set_to": ["together"]},
+]
+
+
+@pytest.mark.parametrize("answers", NOT_A_CHOICE, ids=repr)
+def test_without_a_choice_of_the_three_nothing_is_said_or_applied(
+    answers: dict[str, Any],
+) -> None:
+    options = {"zones": {"z1": {"way": "temperature"}}}
+    assert many_answers(answers) == {}
+    assert apply_many(options, ["z1", "z2"], answers) == options
+    problem = many_problem(options, ticked(1000, 1000), answers, 1500)
+    assert problem is not None
+    assert (problem.key, problem.code) == ("set_to", OptionError.NOT_CHOSEN)
+    assert problem.zones == ()
+
+
+@pytest.mark.parametrize(
+    "answers", [BY_TEMPERATURE, BY_TOGETHER, from_w(300)], ids=lambda a: a["set_to"]
+)
+def test_answers_that_fit_every_zone_have_no_problem(answers: dict[str, Any]) -> None:
+    assert many_problem({}, ticked(1000, 2000, 500), answers, 1500) is None
+
+
+@pytest.mark.parametrize("answers", [BY_TOGETHER, from_w(300), from_w(None)], ids=repr)
+def test_by_power_each_zone_without_a_request_is_named(answers: dict[str, Any]) -> None:
+    zones = [
+        ManyZone("z1", 1000, False),
+        ManyZone("z2", 1000, True),
+        ManyZone("z3", 1000, None),  # not known: not refused
+        ManyZone("z4", None, False),
+    ]
+    problem = many_problem({}, zones, answers, 1500)
+    assert problem is not None
+    assert (problem.key, problem.code) == ("set_to", OptionError.NO_PERCENT)
+    assert [uid for uid, _, _ in problem.zones] == ["z1", "z4"]
+
+
+def test_by_temperature_a_zone_without_a_request_or_a_power_is_fine() -> None:
+    zones = [ManyZone("z1", None, False), ManyZone("z2", 1, None)]
+    assert many_problem({}, zones, BY_TEMPERATURE | {"own_w": math.nan}, 100) is None
+
+
+@pytest.mark.parametrize("answers", [{"set_to": "alone_from"}, from_w(None)], ids=repr)
+def test_watts_of_many_not_written_in_are_asked_for(answers: dict[str, Any]) -> None:
+    problem = many_problem({}, ticked(1000), answers, 1500)
+    assert problem is not None
+    assert (problem.key, problem.code, problem.zones) == ("own_w", OptionError.NOT_GIVEN, ())
+
+
+@pytest.mark.parametrize(
+    "watts",
+    ["300", "", True, False, [300], math.nan, math.inf, -math.inf, 0, -1, 100_001, 10**400],
+    ids=lambda w: repr(w)[:12],
+)
+def test_watts_of_many_off_the_range_are_refused_with_it(watts: object) -> None:
+    problem = many_problem({}, ticked(1000), from_w(watts), None)
+    assert problem is not None
+    assert (problem.key, problem.code) == ("own_w", OptionError.OUT_OF_RANGE)
+    assert dict(problem.values) == dict(zip(("low", "high"), OWN_RANGE[Way.PERCENT], strict=True))
+    assert problem.zones == ()
+
+
+@pytest.mark.parametrize("watts", [1, 100_000])
+def test_both_ends_of_the_range_of_many_are_taken(watts: int) -> None:
+    assert many_problem({}, ticked(None), from_w(watts), None) is None
+
+
+@pytest.mark.parametrize(
+    ("watts", "threshold", "fits"),
+    [
+        (399, 400, True),
+        (400, 400, False),
+        (401, 400, False),
+        (400, 399.5, False),
+        (900, None, True),
+        (900, 0, True),
+        (900, math.nan, True),
+        (900, "400", True),
+    ],
+    ids=repr,
+)
+def test_watts_of_many_at_or_over_vts_threshold_are_needless(
+    watts: int, threshold: object, fits: bool
+) -> None:
+    problem = many_problem({}, ticked(1000, 1000), from_w(watts), threshold)
+    if fits:
+        assert problem is None
+        return
+    assert problem is not None
+    assert (problem.key, problem.code) == ("own_w", OptionError.OWN_NEEDLESS)
+    assert dict(problem.values) == {"threshold": 400}
+
+
+@pytest.mark.parametrize(
+    ("power", "threshold", "watts", "code", "limit"),
+    [
+        (1000, None, 1, None, {}),
+        (100_000, None, 1, None, {}),
+        (1000, None, 1000, None, {}),
+        (1000, None, 1001, OptionError.OWN_TOO_HIGH, {"high": 1000}),
+        (1000, 1500, 1200, OptionError.OWN_TOO_HIGH, {"high": 1000}),
+        (2000, 100, 99, None, {}),
+        (None, 1500, 1200, None, {}),
+        (1, 1500, 1200, None, {}),
+        (0, 1500, 1200, None, {}),
+        (math.nan, 1500, 1200, None, {}),
+        ("1000", 1500, 1200, None, {}),
+    ],
+    ids=repr,
+)
+def test_watts_of_many_are_judged_by_each_zones_own_limits(
+    power: object,
+    threshold: object,
+    watts: int,
+    code: OptionError | None,
+    limit: dict[str, int],
+) -> None:
+    problem = many_problem({}, ticked(power), from_w(watts), threshold)
+    if code is None:
+        assert problem is None
+        return
+    assert problem is not None
+    assert (problem.key, problem.code) == ("own_w", OptionError.OWN_NOT_ALL)
+    assert [(uid, why, dict(values)) for uid, why, values in problem.zones] == [("z1", code, limit)]
+
+
+def test_every_zone_the_watts_do_not_fit_is_named_in_order() -> None:
+    zones = ticked(2000, 500, 80, None, 1000)
+    problem = many_problem({}, zones, from_w(600), None)
+    assert problem is not None
+    assert [(uid, why, dict(values)) for uid, why, values in problem.zones] == [
+        ("z2", OptionError.OWN_TOO_HIGH, {"high": 500}),
+        ("z3", OptionError.OWN_TOO_HIGH, {"high": 80}),
+    ]
+
+
+BEFORE: dict[str, dict[str, Any]] = {
+    "none": {},
+    "temperature": {"way": "temperature"},
+    "own-limit": {"way": "temperature", "own_k": 0.5},
+    "not-alone": {"way": "temperature", "may_call": False, "keep": "never"},
+    "together": {"way": "percent", "start_by": "together"},
+    "alone-from": {"way": "percent", "start_by": "alone_from", "own_w": 300},
+    "helps": {"way": "percent", "start_by": "helps", "keep": "never"},
+    "earlier-helps": {"way": "percent", "may_call": False},
+    "broken": {"way": "sometimes", "own_k": "x", "keep": 3},
+}
+"""What a zone may have stored before."""
+MANY_CHOICES: list[tuple[dict[str, Any], dict[str, Any]]] = [
+    (BY_TEMPERATURE, {"way": "temperature"}),
+    (BY_TOGETHER, {"way": "percent", "start_by": "together"}),
+    (from_w(400), {"way": "percent", "start_by": "alone_from", "own_w": 400}),
+]
+
+
+@pytest.mark.parametrize(("many", "own_page"), MANY_CHOICES, ids=["temperature", "tog", "from"])
+def test_many_gives_each_ticked_zone_what_its_own_page_would(
+    many: dict[str, Any], own_page: dict[str, Any]
+) -> None:
+    options = {"zones": copy.deepcopy(BEFORE), "later_key": "x"}
+    original = copy.deepcopy(options)
+    ids = [uid for uid in BEFORE if uid != "alone-from"]
+    ids.append("new")
+    result = apply_many(options, ids, many)
+    assert options == original  # never changed in place
+    one_by_one = options
+    for uid in ids:
+        one_by_one = apply_zone(one_by_one, uid, own_page)
+    assert result == one_by_one
+    assert result["zones"]["alone-from"] == BEFORE["alone-from"]  # not ticked
+    assert result["later_key"] == "x"
+    assert apply_many(result, ids, many) == result  # twice changes nothing more
+
+
+@pytest.mark.parametrize(
+    ("before", "many", "after"),
+    [
+        ("own-limit", BY_TEMPERATURE, {"way": "temperature", "own_k": 0.5}),
+        ("not-alone", BY_TEMPERATURE, {"way": "temperature", "may_call": False, "keep": "never"}),
+        # never alone by power is replaced by the new answer, and what hung on it goes
+        ("helps", BY_TEMPERATURE, {"way": "temperature"}),
+        ("helps", BY_TOGETHER, {"way": "percent", "start_by": "together"}),
+        ("alone-from", BY_TOGETHER, {"way": "percent", "start_by": "together"}),
+        ("own-limit", BY_TOGETHER, {"way": "percent", "start_by": "together"}),
+        ("not-alone", BY_TOGETHER, {"way": "percent", "start_by": "together"}),
+        ("earlier-helps", BY_TOGETHER, {"way": "percent", "start_by": "together"}),
+        ("alone-from", from_w(500), {"way": "percent", "start_by": "alone_from", "own_w": 500}),
+    ],
+    ids=repr,
+)
+def test_what_the_page_of_many_does_not_show_stays_where_it_belongs(
+    before: str, many: dict[str, Any], after: dict[str, Any]
+) -> None:
+    options = {"zones": {"z1": BEFORE[before]}}
+    assert apply_many(options, ["z1"], many) == {"zones": {"z1": after}}
+
+
+def test_many_applied_to_no_zone_changes_nothing() -> None:
+    options = {"zones": {"z1": {"way": "temperature"}}}
+    assert apply_many(options, [], BY_TOGETHER) == options
+
+
+def test_a_refusal_of_many_leaves_the_options_as_they_were() -> None:
+    options = {"zones": {"z1": {"way": "temperature"}}}
+    original = copy.deepcopy(options)
+    assert many_problem(options, ticked(1000, 100), from_w(500), None) is not None
+    assert options == original

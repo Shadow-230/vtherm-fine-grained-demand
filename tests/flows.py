@@ -134,6 +134,9 @@ ERROR_CASES: list[tuple[str, dict[str, Any], dict[str, str]]] = [
     ("limit-over", {"limit_k": 2.05}, {"temperature": _OOR}),
     ("end-over", {"end_k": 0.55}, {"temperature": _OOR}),
     ("lasts-over", {"lasts_min": 61}, {"temperature": _OOR}),
+    ("nan-hysteresis", {"hysteresis_w": math.nan}, {"power": _OOR}),
+    ("hysteresis-under", {"hysteresis_w": -1}, {"power": _OOR}),
+    ("hysteresis-over", {"hysteresis_w": 5001}, {"power": _OOR}),
     ("nan-heat-minutes", {"overrun_min": math.nan}, {"common": _OOR}),
     ("pump-chosen-none-picked", {"overrun_by": "entity"}, {"common": "wrong_entity"}),
 ]

@@ -8,6 +8,49 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Updating from the second beta?** Read the
+  [notes of the third](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.3)
+  first: until you choose how every zone calls the boiler, it is not called. From the third beta the
+  update keeps your settings.
+- **By power the call now ends in watts.** The zones hold it until together they ask for less than VT's
+  power threshold minus a hysteresis, a new setting on the page "Home" (50 W to begin with, 0 for none).
+  With a threshold of 350 W the boiler starts at 350 W and stops under 300 W. A zone "also alone, from a
+  given power" ends the same way under its own watts. Before: each zone was heated until it asked for less
+  than 5 % of its power. By temperature nothing changes.
+  - **After the update** look at the hysteresis once. With a threshold, or an "Alone from", of 50 W or
+    less set a smaller one, or the call goes on until the zones ask for nothing. If the boiler starts and
+    stops often near the threshold, set a larger one.
+  - By power the boiler may stop earlier than before, and with a low threshold later.
+- **By power every request counts,** however small, and "Alone from" can be any whole number of watts from
+  1 on. Before: both only from 7 % of the zone's power.
+- **Many zones can be set at once.** Under "Zones" open "Many zones at once", tick a group, choose how it
+  calls the boiler, and "Apply"; then take the next group. Before: each zone only on its own page. See the
+  guide, section
+  [12.2](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#122-zones).
+- **The chart of the last hours shows where a call by power ends,** as a thin line under the start. The
+  hours before the update have none. Before: only the start.
+- **The zones' attribute `to_end_w` is gone.** `end_w` is the level under which the call ends, not the
+  watts left: a zone has it while its own watts hold the call, the heat call has it for the zones
+  together. Change the templates and automations that used the old one.
+
+### Fixed
+
+- **The gauge always shows where the boiler starts,** also while it runs, and by power also under how many
+  watts it stops. The start stands in the middle, and the arc has one colour. Before: the mark was gone
+  once the boiler had run. Refresh the page in the browser after the update.
+
+### Tested, and its limits
+
+- Tested automatically on Home Assistant 2026.11.0 and 2026.12.2 with VT 13.1.0. On a test Home Assistant
+  every check of these changes passed, the update from the third beta too: it keeps the settings and the
+  chart.
+- Not checked yet: a long run by power with SmartPI or Auto TPI. So 50 W is only a value to begin with, not
+  a measured one.
+
+## [0.1.0-beta.3] - 2026-12-29
+
+### Changed
+
 - **After the update from the second beta open the plugin's options, choose the way of calling of every
   zone under "Zones", and end with "Save and finish".** Until you do, the boiler is not called, VT's
   thresholds do not take over, and the house may get cold.

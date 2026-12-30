@@ -62,12 +62,12 @@ describe.each(NAMES)("%s", (name) => {
     expect(Object.keys(one()).sort()).toEqual(["answer", "control", "house", "issues", "others", "reason", "unit", "zones"]);
     for (const zone of zonesOf(name)) {
       expect(Object.keys(zone).sort()).toEqual([
-        "asked_w", "blocked", "demand", "fill", "holds", "id", "may_call", "member", "own_limit", "own_limit_w", "power_w",
-        "problem", "role", "setpoint", "shortfall", "state", "temperature", "title", "to_end", "to_end_w", "way",
+        "asked_w", "blocked", "demand", "end_w", "fill", "holds", "id", "may_call", "member", "own_limit", "own_limit_w", "power_w",
+        "problem", "role", "setpoint", "shortfall", "state", "temperature", "title", "to_end", "way",
       ]);
     }
     const house = one()["house"] as Row | null;
-    if (house !== null) expect(Object.keys(house).sort()).toEqual(["asked_w", "ran", "shortage_fill", "threshold_w"]);
+    if (house !== null) expect(Object.keys(house).sort()).toEqual(["asked_w", "end_w", "hysteresis_w", "ran", "shortage_fill", "threshold_w"]);
   });
 
   it("is of the right types, with known codes", () => {
@@ -81,7 +81,7 @@ describe.each(NAMES)("%s", (name) => {
       expect([null, "caller", "joined"]).toContain(zone["member"]);
       expect(typeof zone["may_call"]).toBe("boolean");
       expect(typeof zone["holds"]).toBe("boolean");
-      for (const key of ["demand", "shortfall", "fill", "asked_w", "power_w", "own_limit", "own_limit_w", "to_end", "to_end_w", "temperature", "setpoint"]) {
+      for (const key of ["demand", "shortfall", "fill", "asked_w", "power_w", "own_limit", "own_limit_w", "to_end", "end_w", "temperature", "setpoint"]) {
         const value = zone[key];
         expect(value === null || (typeof value === "number" && Number.isFinite(value)), key).toBe(true);
       }
@@ -117,7 +117,7 @@ describe.each(NAMES)("%s", (name) => {
   it("each zone has the figures of its own way, and none of the other", () => {
     for (const zone of zonesOf(name)) {
       const where = `${name} ${String(zone["title"])}`;
-      for (const key of ["asked_w", "own_limit_w", "to_end_w"]) if (zone["way"] !== "percent") expect(zone[key], `${where} ${key}`).toBeNull();
+      for (const key of ["asked_w", "own_limit_w", "end_w"]) if (zone["way"] !== "percent") expect(zone[key], `${where} ${key}`).toBeNull();
       for (const key of ["fill", "own_limit", "to_end"]) if (zone["way"] !== "temperature") expect(zone[key], `${where} ${key}`).toBeNull();
       if (zone["way"] !== "percent" || zone["asked_w"] === null) continue;
       expect(zone["asked_w"], where).toBe(Math.round(((zone["demand"] as number) * (zone["power_w"] as number)) / 100));
@@ -125,15 +125,19 @@ describe.each(NAMES)("%s", (name) => {
   });
 
   it("holds the house's two sums apart: each is that of the zones of its way, and either one starts the boiler", () => {
-    const house = one()["house"] as { shortage_fill: number | null; asked_w: number | null; threshold_w: number | null; ran: boolean } | null;
+    const house = one()["house"] as { shortage_fill: number | null; asked_w: number | null; threshold_w: number | null; hysteresis_w: number | null; end_w: number | null; ran: boolean } | null;
     expect(house === null).toBe(one()["reason"] === "evaluation_failed");
     if (house === null) return;
     const adding = zonesOf(name).filter((zone) => ["adds", "calls", "no_power"].includes(zone["role"] as string));
     const sum = (way: string, key: string) => adding.filter((zone) => zone["way"] === way).reduce((all, zone) => all + ((zone[key] as number | null) ?? 0), 0);
     if (house.shortage_fill !== null) expect(house.shortage_fill).toBeCloseTo(sum("temperature", "fill"), 5);
-    // a zone whose relay rests asks for its watts but adds none now
-    if (house.asked_w !== null) expect(house.asked_w).toBeLessThanOrEqual(sum("percent", "asked_w"));
-    if (house.asked_w !== null && one()["reason"] !== "resting") expect(house.asked_w).toBe(sum("percent", "asked_w"));
+    // in a call that runs, a zone whose relay rests still adds its watts
+    if (house.asked_w !== null) expect(house.asked_w).toBe(sum("percent", "asked_w"));
+    // the sum ends the call short of its start, and only a call has an end
+    if (house.end_w !== null) {
+      expect(house.end_w).toBe(Math.max((house.threshold_w ?? 0) - (house.hysteresis_w ?? 0), 0));
+      expect(zonesOf(name).some((zone) => zone["member"] !== null && zone["way"] === "percent")).toBe(true);
+    }
     // nobody of a way: no sum of it
     const used = (way: string) => zonesOf(name).some((zone) => zone["way"] === way);
     if (!used("percent")) expect(house.asked_w).toBeNull();
@@ -151,9 +155,9 @@ describe.each(NAMES)("%s", (name) => {
       expect(zone["state"] === "skipped", where).toBe(["zone_off", "window_open", "cooling"].includes(zone["blocked"] as string));
       if (role === "no_way") expect(zone["way"], where).toBeNull();
       if (((zone["fill"] as number | null) ?? 0) > 0) expect(zone["state"], where).toBe("asks");
-      // Only a zone of the call holds it, and only it has a rest.
-      if (zone["holds"] === true || zone["to_end"] !== null || zone["to_end_w"] !== null) expect(zone["member"], where).not.toBeNull();
-      for (const key of ["to_end", "to_end_w"]) if (zone[key] !== null) expect(zone[key] as number, where).toBeGreaterThanOrEqual(0);
+      // Only a zone of the call holds it, and only it has a rest or an end.
+      if (zone["holds"] === true || zone["to_end"] !== null || zone["end_w"] !== null) expect(zone["member"], where).not.toBeNull();
+      for (const key of ["to_end", "end_w"]) if (zone[key] !== null) expect(zone[key] as number, where).toBeGreaterThanOrEqual(0);
     }
   });
 
@@ -208,21 +212,21 @@ describe("what the panel says of each shared answer", () => {
     expect(house("idle-no-zones").why).toBe("No zone to ask. Tick the zones that heat from the boiler in Versatile Thermostat");
   });
 
-  const FROM_150 = "starts at 150\u00a0W together";
+  const FROM_150 = "starts at 150\u00a0W, stops under 100\u00a0W";
   const MARK = "starts at the mark";
 
   it.each<[FixtureName, (string | null)[][]]>([
     ["heat-together", [["By power", "180\u00a0W", FROM_150], ["By temperature", "too little", MARK]]],
     ["heat-alone", [["By temperature", "enough", MARK]]],
     ["heat-empty-title", [["By power", "990\u00a0W", FROM_150]]],
-    ["heat-lasting", [["By power", "100\u00a0W", "the call goes on"], ["By temperature", "heating", "the call goes on"]]],
+    ["heat-lasting", [["By power", "100\u00a0W", "starts at 150\u00a0W, held together down to 100\u00a0W"], ["By temperature", "heating", "starts at the mark, the call goes on"]]],
     ["heat-fahrenheit", [["By temperature", "enough", MARK]]],
     ["heat-failed", []],
     ["idle-nothing", [["By power", "0\u00a0W", FROM_150], ["By temperature", "nobody asks", MARK]]],
     ["idle-below-limit", [["By power", "90\u00a0W", FROM_150], ["By temperature", "nobody asks", MARK]]],
-    ["idle-custom-limits", [["By power", "300\u00a0W", "starts at 1500\u00a0W together"], ["By temperature", "too little", MARK]]],
+    ["idle-custom-limits", [["By power", "300\u00a0W", "starts at 1500\u00a0W together, stops under 1450\u00a0W"], ["By temperature", "too little", MARK]]],
     ["idle-too-short", [["By temperature", "enough", MARK]]],
-    ["idle-resting", [["By power", "200\u00a0W", "the call goes on"]]],
+    ["idle-resting", [["By power", "600\u00a0W", FROM_150]]],
     ["idle-no-power", [["By power", "800\u00a0W", "no power threshold in VT"], ["By temperature", "too little", MARK]]],
     ["idle-no-zones", []],
     ["idle-no-zone-data", [["By temperature", "not known", MARK]]],
@@ -234,18 +238,15 @@ describe("what the panel says of each shared answer", () => {
     expect(gauges(name)).toEqual(expected);
   });
 
-  it("heat-lasting: each zone of the call with its rest, in its own way", () => {
-    expect(house("heat-lasting").limits).toEqual(["Bedroom: until it asks for 50\u00a0W less", "Living room: until it is 0.05\u00a0°C warmer"]);
+  it("heat-lasting: until when the zones by power hold the call together, and the rest of the one by temperature", () => {
+    expect(house("heat-lasting").limits).toEqual(["Zones by power: until they ask for less than 100\u00a0W together", "Living room: until it is 0.05\u00a0°C warmer"]);
     expect(zone("heat-lasting", "living").why[0]).toBe("0.05\u00a0°C above its setpoint");
     expect(zone("heat-lasting", "living").limits).toContain("The call goes on until it is 0.05\u00a0°C warmer");
-    expect(zone("heat-lasting", "bedroom").limits).toContain("The call goes on until it asks for 50\u00a0W less");
+    expect(zone("heat-lasting", "bedroom").limits).toEqual(["The zones by power hold the call together until they ask for less than 100\u00a0W"]);
   });
 
-  it("idle-resting: the call goes on for the caller, the other zone only heated along", () => {
-    expect(house("idle-resting").limits).toEqual([
-      "Living room: until it asks for 350\u00a0W less",
-      "Bedroom: only heated along, the call does not wait for it",
-    ]);
+  it("idle-resting: the call goes on for what the zones ask for together", () => {
+    expect(house("idle-resting").limits).toEqual(["Zones by power: until they ask for less than 100\u00a0W together"]);
     expect(house("idle-resting").head.icon).toBe("pause");
   });
 

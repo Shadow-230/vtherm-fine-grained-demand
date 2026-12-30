@@ -7,7 +7,8 @@ file can only empty the chart.
 
 What is recorded is what VT gets (``runtime.command``), not the last evaluation's result; while
 the evaluation failed or the plugin is blind, both sums and every zone are "not known". VT's power
-threshold is recorded as it was then: the chart draws the power as a share of it.
+threshold is recorded as it was then, for the chart draws the power as a share of it, and so are
+the watts under which the zones by power end a call.
 The store is written at most every ``SAVE_DELAY_S`` and at stop; a crash loses the time since the
 last write, which is then a gap.
 
@@ -128,6 +129,7 @@ def house_point(runtime: ZbdRuntime, now: float) -> tuple[HistoryPoint, dict[str
     shortage: float | None = None
     asked_w: int | None = None
     threshold_w: float | None = None
+    end_w: float | None = None
     marks: list[tuple[str, ZoneMark]] = []
     titles: dict[str, str] = {}
     snapshot = runtime.snapshot
@@ -135,6 +137,8 @@ def house_point(runtime: ZbdRuntime, now: float) -> tuple[HistoryPoint, dict[str
         decision = snapshot.decision
         if not runtime.failed:
             threshold_w = usable_threshold(snapshot.threshold_w)
+        if threshold_w is not None:
+            end_w = max(threshold_w - runtime.settings.house.hysteresis_w, 0.0)
         judged = not runtime.failed and not runtime.blind and decision.outcome is not Outcome.DEFER
         for view in snapshot.zones:
             titles[view.unique_id] = view.title
@@ -151,6 +155,7 @@ def house_point(runtime: ZbdRuntime, now: float) -> tuple[HistoryPoint, dict[str
         call=command,
         decided_by=DecidedBy.PLUGIN if followed else DecidedBy.VT,
         zones=tuple(marks),
+        end_w=watts_up(end_w),
     )
     return point, titles
 

@@ -8,28 +8,44 @@ Plany są po angielsku.
 
 Status: aktualny.
 
+**W skrócie:** funkcje wersji 0.1 są zbudowane; zostały testy na testowym Home Assistant i wydanie. Po niej
+nowych funkcji nie planujemy. Wcześniejsze pomysły odpadły; dlaczego, mówi część „Odrzucone”.
+
 ## W pracy
 
 | Kod | Co | Stan | Czeka na | Plan |
 |---|---|---|---|---|
-| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Wszystkie wykonane sprawdzenia przeszły, z Versatile Thermostat 13.0.2 i 13.1.0. Reguła w obecnej postaci przeszła tam 29.12.2026: wołanie według mocy, oba mechanizmy w jednym domu, próg mocy wyłączony, poza zasięgiem i zmieniony, granice ustawień, panel i karty. Jej wcześniejsza postać przeszła ze strefami o różnej mocy, zaworami, które otwierają się częściowo, aktualizacją z drugiej bety i narzędziami dla asystentów AI; ze SmartPI około dwóch godzin, bez błędu. Jeszcze niesprawdzone: długa praca według mocy ze SmartPI albo Auto TPI, strefy według mocy bez podanej mocy, czujnik mocy w kW, temperatury w °F, klikanie w ustawieniach w przeglądarce, termostat, który nie podaje, o ile prosi, odmowa wtyczce przez Versatile Thermostat, narzędzia AI z watami, z prawdziwym modelem językowym i głosem | długa praca na testowym Home Assistant | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
+| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Wszystkie wykonane sprawdzenia przeszły, z Versatile Thermostat 13.0.2 i 13.1.0. Reguła trzeciej bety przeszła tam 29.12.2026: wołanie według mocy, oba mechanizmy w jednym domu, próg mocy wyłączony, poza zasięgiem i zmieniony, granice ustawień, panel i karty. 30.12.2026 przeszedł też jej koniec w watach, z histerezą, wskaźnikiem i nową linią na wykresie, ustawianie wielu stref naraz w przeglądarce i aktualizacja z trzeciej bety. Jej wcześniejsza postać przeszła ze strefami o różnej mocy, zaworami, które otwierają się częściowo, aktualizacją z drugiej bety i narzędziami dla asystentów AI; ze SmartPI około dwóch godzin, bez błędu. Jeszcze niesprawdzone: długa praca według mocy ze SmartPI albo Auto TPI, która pokaże też, czy histereza 50 W wystarcza, gdy prośby stref się wahają, strefy według mocy bez podanej mocy, czujnik mocy w kW, temperatury w °F, klikanie w pozostałych ustawieniach w przeglądarce, termostat, który nie podaje, o ile prosi, odmowa wtyczce przez Versatile Thermostat, narzędzia AI z watami, z prawdziwym modelem językowym i głosem | długa praca na testowym Home Assistant | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
 | DOC | Dokumentacja wersji 0.1: README, przewodnik, dokumentacja techniczna, mapa dokumentacji, ta tablica | Wszystkie opisują wersję 0.1 taką, jaka zostanie wydana | P6 | — |
 
 ## Do zrobienia
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
-| 0.1 | DOC-2 | Specyfikacja: zakres, literatura, kody odnośników używane w kodzie | — |
-| Po pierwszej becie | — | Strefa na przekaźniku z cyklem około 10 minut: w symulatorze kocioł rusza zbyt często | — |
-| Później | — | Progi, które same się dostrajają, domyślnie wyłączone; zgłoszenie, gdy wezwanie kotła zmienia się zbyt często | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), Later |
-| Później | — | Pomysł: gdy decyduje wtyczka, Versatile Thermostat pomija własne opóźnienie załączenia kotła, tak jak już pomija progi; gdy wtyczka nie decyduje, opóźnienie działa jak dotąd. Wymaga to zmiany w Versatile Thermostat, a wtyczka musiałaby wtedy sama czekać na zawory: teraz polega na tym opóźnieniu | — |
+| 0.1 | — | Pełne wydanie 0.1. Czeka na koniec prac z tabeli wyżej, na zwykłe wydanie Versatile Thermostat 13.1, na razie tylko wstępne, i na zgodę właściciela | — |
+
+## Odrzucone
+
+Pomysły, które stały na tej tablicy i nie powstaną. Zgłoszenia użytkowników mogą któryś przywrócić.
+
+| Co | Dlaczego |
+|---|---|
+| Progi, które same się dostrajają | Według temperatury próg każdej strefy już wynika z jej mocy. Według mocy progi ustawiasz sam, w watach: próg mocy w Versatile Thermostat i, jeśli chcesz, własny próg strefy |
+| Powiadomienie, gdy wezwanie kotła zmienia się zbyt często | Przyczyna w większości zniknęła: przy ustawieniach domyślnych wezwanie kończy się trochę dalej, niż się zaczęło. Każde wezwanie widać na wykresie ostatnich 24 godzin, a przewodnik mówi, [co zmienić](../user-guide/user-guide.md#125-jak-dobrać-próg), gdy jest ich za dużo |
+| Mniej startów dla strefy na przekaźniku z cyklem około 10 minut | Lepiej pomaga dłuższy cykl: w symulatorze, z regułą wcześniejszej bety i przy -8 °C na dworze, grzejniki uruchamiały kocioł 69 razy na dobę przy 10 minutach i 32 razy przy 30, a w pokojach było cieplej. Przewodnik radzi [30 minut dla każdego przekaźnika](../user-guide/user-guide.md#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia) |
+| Pomijanie opóźnienia załączenia w Versatile Thermostat, gdy decyduje wtyczka | To opóźnienie jest teraz czasem na otwarcie zaworów. Bez niego wtyczka musiałaby sama na nie czekać, a Versatile Thermostat musiałby się zmienić |
+| Specyfikacja jako osobny dokument (DOC-2) | README mówi, co wtyczka robi, a czego nie, [dokumentacja techniczna](../technical/technical.md), jak jest zbudowana, a [wyniki symulatora](../technical/simulator-results.md), skąd wzięły się wartości |
 
 ## Zrobione
 
-Od najnowszych. Wszystko poza nową regułą (N) i danymi dla asystentów AI (M) jest w najnowszej becie.
+Od najnowszych. Wszystko od wiersza trzeciej bety w dół jest w najnowszej becie; to, co stoi nad nim,
+nie jest jeszcze wydane.
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
+| 0.1 | — | Wezwanie według mocy kończy się w watach, poniżej progu mocy z Versatile Thermostat minus histereza, nowe ustawienie (50 W); liczy się każda prośba; wskaźnik w dashboardzie zawsze pokazuje, gdzie kocioł rusza. Niesymulowane | — |
+| 0.1 | — | Wiele stref ustawianych naraz w ustawieniach wtyczki, grupa po grupie: zaznaczasz je i raz wybierasz, jak mają wołać kocioł | — |
+| 0.1 | — | [Trzecia beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.3), 2026-12-29: nowa reguła wołania kotła (N) i dane dla asystentów AI (M) | — |
 | 0.1 | M | Dane wtyczki dla asystentów AI: cztery narzędzia, które tylko czytają jej odpowiedź, strefy, historię i ustawienia, wyłączone, dopóki żadna jej encja nie jest udostępniona | — |
 | 0.1 | N | Nowa reguła, osobna strona dla każdej strefy: strefa woła według temperatury, z tego, ile jej brakuje, i z jej mocy, albo według mocy, z watów, o które prosi jej regulator, wobec progu mocy z Versatile Thermostat. Kocioł rusza, gdy wystarczą otwarte strefy jednego mechanizmu; obu się nie dodaje. Zastępuje głosy, czasy oczekiwania i przełączniki z wierszy niżej | — |
 | 0.1 | NAME | [Druga beta, pod nową nazwą](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.2), 2026-12-27: Zone Boiler Demand for Versatile Thermostat we wtyczce, jej identyfikatorach, dokumentach i repozytorium; o kotle wtyczka decyduje tak jak w pierwszej becie | — |

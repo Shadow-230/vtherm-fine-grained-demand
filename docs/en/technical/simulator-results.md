@@ -19,7 +19,7 @@ from. The [technical documentation](technical.md#7-testing) describes the simula
   worst zone of each house. **Shortfall** is how many °C a zone is below its setpoint on average. **Starts** are
   the burner's starts in a day, **gas** is in kWh a day.
 - **The earlier beta** means the rule of the plugin's earlier beta, with the default values of that day: there
-  the zones had votes. The present rule is in 3.8 (by temperature), 3.9 (by power) and 3.10 (both in one home). **VT's threshold** is
+  the zones had votes. The way by temperature as it is now is in 3.8; 3.9 (by power) and 3.10 (both in one home) are of the third beta. **VT's threshold** is
   VT's own power threshold, set to 2.8 % of the power of all zones together unless the text says otherwise; its
   activation delay is 0 in the series of 2026-12-27 and 2 minutes in those of 2026-12-28.
 - **Series** is the name of the raw results, with the date in front. They are not in the repository.
@@ -237,11 +237,13 @@ default values of that day: by temperature 0.1 °C, by request 15 %. Series: `20
 
 ### 3.9 By power against VT's power threshold
 
-The present way by power: a zone asks for its power times its regulator's request, in watts, and the boiler
-starts when the open zones ask for VT's power threshold together. These are the homes and days of 3.8 with the
+The way by power of the third beta: a zone asked for its power times its regulator's request, in watts, and the boiler
+started when the open zones asked for VT's power threshold together. These are the homes and days of 3.8 with the
 plugin's own code for the decision, every zone by power, beside VT's own rule. Each home had two thresholds:
 2.8 % of the power of all its zones (48 to 398 W), and 350 W (2.5 to 20 % of it). VT's activation delay was
-3 minutes, for VT's rule at 2.8 % it was 2 minutes. Series: `2026-12-29-watts`.
+3 minutes, for VT's rule at 2.8 % it was 2 minutes. Series: `2026-12-29-watts`. These runs, and those of
+3.10, were made with the ends of that time (a zone counted from 7 % of its power and was done under
+5 %); the rule since then has not been simulated.
 
 Too cold by 0.1 °C, mean and coldest; starts; gas.
 
@@ -259,8 +261,8 @@ Too cold by 0.1 °C, mean and coldest; starts; gas.
 - **At the same threshold the rooms were as warm as with VT's rule or warmer.** At 350 W the coldest zone was too
   cold for 4 to 11 points less in four of the five columns, and the same in the fifth. In extra runs at 700 W,
   not in the table, it was 13 to 24 points less, for 2 to 7 more starts a day (not tried with SmartPI at -8 °C).
-- **With radiator valves alone the calls are longer and fewer,** because each zone is heated to its own end and the call does not stop when
-  the sum falls under the threshold. The burner starts about as often: in a long call the boiler paces itself.
+- **With radiator valves alone the calls are longer and fewer,** because each zone was then heated to its own end and the call did not stop when
+  the sum fell under the threshold. The burner starts about as often: in a long call the boiler paces itself.
 - **Every valve shut:** VT's rule still called the boiler for up to 0.9 hours a day, the plugin for 0.03 at most
   (the averages of the columns).
 - **Watts of its own for the smallest zone** ("Alone from") help in mild weather, for about one more start a day.

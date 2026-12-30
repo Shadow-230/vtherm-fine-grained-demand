@@ -67,8 +67,8 @@ export const EXPECTED = {
   no_answer: { house: { en: ["No answer now", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Teraz brak odpowiedzi", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["Not known now"], pl: ["Teraz nie wiadomo"] } },
   not_counted: { house: { en: ["Heat needed", "Cannot be read: Porch", "Way of calling not chosen: Loft"], pl: ["Ciepło potrzebne", "Nie da się odczytać: Porch", "Nie wybrano mechanizmu: Loft"] }, zone: { en: ["does not count this thermostat"], pl: ["nie liczy tego termostatu"] } },
   many: { house: { en: ["Heat needed", "Zones that count: 12 of 20"], pl: ["Ciepło potrzebne", "Strefy, które się liczą: 12 z 20"] }, zone: { en: ["Starts the boiler by itself"], pl: ["Sama uruchamia kocioł"] } },
-  all_off: { house: { en: ["No heat needed", "All zones are off", "nobody asks", "starts at the mark", "starts at 1500 W together", "Zones that count: 0 of 3", "More on the page"], pl: ["Ciepło niepotrzebne", "Wszystkie strefy są wyłączone", "nikt nie prosi", "start od kreski", "start od 1500 W razem", "Strefy, które się liczą: 0 z 3", "Więcej na stronie"] }, zone: { en: ["No: the zone is off"], pl: ["Nie: strefa jest wyłączona"] } },
-  held_back: { house: { en: ["The boiler is not called", "Only one zone needs heat, and it may not call the boiler alone", "May not call the boiler alone: Study"], pl: ["Kocioł nie jest wzywany", "Ciepła potrzebuje tylko jedna strefa, a ona nie może sama wołać kotła", "Nie mogą same wołać kotła: Study"] }, zone: { en: ["Asks for 1600 W of 2000 W", "Never alone, only helps the others"], pl: ["Prosi o 1600 W z 2000 W", "Nigdy sama, tylko pomaga innym"] } },
+  all_off: { house: { en: ["No heat needed", "All zones are off", "nobody asks", "starts at the mark", "starts at 1500 W", "stops under 1450 W", "Zones that count: 0 of 3", "More on the page"], pl: ["Ciepło niepotrzebne", "Wszystkie strefy są wyłączone", "nikt nie prosi", "start od kreski", "rusza od 1500 W", "staje poniżej 1450 W", "Strefy, które się liczą: 0 z 3", "Więcej na stronie"] }, zone: { en: ["No: the zone is off"], pl: ["Nie: strefa jest wyłączona"] } },
+  held_back: { house: { en: ["The boiler is not called", "Only one zone needs heat, and it may not call the boiler alone", "May not call the boiler alone, and count towards a start for no more than the others together: Study"], pl: ["Kocioł nie jest wzywany", "Ciepła potrzebuje tylko jedna strefa, a ona nie może sama wołać kotła", "Nie mogą same wołać kotła, a do startu liczą się najwyżej za tyle, co pozostałe razem: Study"] }, zone: { en: ["Asks for 1600 W of 2000 W", "Never alone, only helps the others"], pl: ["Prosi o 1600 W z 2000 W", "Nigdy sama, tylko pomaga innym"] } },
   deferred: { house: { en: ["No answer now", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Teraz brak odpowiedzi", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["The plugin does not decide about the boiler now"], pl: ["Wtyczka nie decyduje teraz o kotle"] } },
   not_running: { house: { en: ["The plugin is not running", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Wtyczka nie działa", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["The plugin is not running"], pl: ["Wtyczka nie działa"] } },
 };
@@ -136,7 +136,7 @@ export function zoneRow(extra) {
     own_limit: 0.1,
     own_limit_w: null,
     to_end: null,
-    to_end_w: null,
+    end_w: null,
     temperature: 21,
     setpoint: 21,
     ...extra,
@@ -158,7 +158,7 @@ function sumOf(zones, way, field) {
 
 /** A whole answer of the command around the given zones; the two sums of the house are never one. */
 export function answerWith(zones, patch) {
-  const house = { shortage_fill: sumOf(zones, "temperature", "fill"), asked_w: sumOf(zones, "percent", "asked_w"), threshold_w: 1500, ran: false };
+  const house = { shortage_fill: sumOf(zones, "temperature", "fill"), asked_w: sumOf(zones, "percent", "asked_w"), threshold_w: 1500, hysteresis_w: 50, end_w: null, ran: false };
   return { answer: "heat", reason: "together", control: "active", unit: "°C", zones, others: [], issues: [], house, ...patch };
 }
 
@@ -190,7 +190,7 @@ export function manyAnswer() {
         shortfall,
         ...(i < 6
           ? { fill: i === 0 ? 1.2 : 0.1, own_limit: 2, to_end: Math.round((shortfall + 0.1) * 10) / 10 }
-          : { ...byPower(asked), demand: asked / 10, to_end_w: asked - 50 }),
+          : { ...byPower(asked), demand: asked / 10, end_w: null }),
       }),
     );
   }
@@ -287,12 +287,14 @@ function seeded(seed) {
 
 /** The threshold of the shared answers' house, in watts; the records carry the same. */
 const THRESHOLD_W = 150;
+/** The watts under which its zones by power end a call. */
+const END_W = 100;
 
 /**
  * The record of the last 24 hours as `history.py` sends it, built for `now` (UTC seconds): `{ from, to, zones:
- * [{ id, title }], points: [[t, shortage, asked_w, threshold_w, call, decided_by, [[zone index, state]]]],
+ * [{ id, title }], points: [[t, shortage, asked_w, threshold_w, call, decided_by, [[zone index, state]], end_w]],
  * gaps: [[from, to]] }`; the zones by temperature start the boiler at a shortage of 1, those by power at the
- * threshold. `kind`: `filled`, `young`, `empty` or `busy`; `filled_temperature` and `young_power` are the
+ * threshold, and end their call under `end_w`. `kind`: `filled`, `young`, `empty` or `busy`; `filled_temperature` and `young_power` are the
  * record of a house with one way only.
  */
 export function historyAnswer(kind, now, zones) {
@@ -318,14 +320,14 @@ export function historyAnswer(kind, now, zones) {
       const asked = Math.floor(random() * 3000);
       const call = random() < 0.5;
       const time = Math.floor(from + ((at + 1) / (count + 1)) * 86400);
-      points.push([time, vt ? null : shortage, vt ? null : asked, 1500, vt ? null : call, vt ? "vt" : "plugin", changes]);
+      points.push([time, vt ? null : shortage, vt ? null : asked, 1500, vt ? null : call, vt ? "vt" : "plugin", changes, 1450]);
     }
     return { ...base, points, gaps: [[hour(4), hour(5)], [hour(13), hour(13.5)]] };
   }
   const placed = (marks) => marks.map((mark, index) => [index, mark]).filter(([index]) => index < zones.length);
   if (kind === "young" || kind === "young_power") {
     const both = kind === "young";
-    const row = (minutes, shortage, asked, call, ...marks) => [to - minutes * 60, both ? shortage : null, asked, THRESHOLD_W, call, "plugin", placed(marks)];
+    const row = (minutes, shortage, asked, call, ...marks) => [to - minutes * 60, both ? shortage : null, asked, THRESHOLD_W, call, "plugin", placed(marks), END_W];
     return {
       ...base,
       points: [
@@ -338,14 +340,14 @@ export function historyAnswer(kind, now, zones) {
         row(37, 0, 170, true, "full", "full_uncounted", "none"),
         row(31, 0, 0, false, "none", "none", "none"),
         row(12, 0, 180, true, "full", "none", "none"),
-        row(7, 0, 75, true, "full", "none", "none"),
+        row(7, 0, 120, true, "full", "none", "none"),
         row(3, 0, 0, false, "none", "none", "none"),
       ],
     };
   }
   // filled: the zones of the record, up to three.
   const byPower = kind !== "filled_temperature";
-  const row = (hours, shortage, asked, call, by, changes) => [hour(hours), shortage, byPower ? asked : null, THRESHOLD_W, call, by, changes];
+  const row = (hours, shortage, asked, call, by, changes) => [hour(hours), shortage, byPower ? asked : null, THRESHOLD_W, call, by, changes, END_W];
   const points = [
     row(0.5, 0, 0, false, "plugin", every("none")),
     row(5, 0.8, 165, true, "plugin", placed(["full", "full", "none"])),
@@ -380,8 +382,8 @@ const CHART = {
 const BOTH = { en: ["By power", "By temperature"], pl: ["Według mocy", "Według temperatury"] };
 export const TAB_EXPECTED = {
   tab_filled: {
-    en: [...HEADINGS.en, ...CHART.en, ...BOTH.en, "Living room", "Bedroom", "Kitchen", "Heat needed", "starts at 150 W together", "90 W of 1000 W", "set to 21 °C", "0.06 °C missing", "alone from 0.1 °C", "too little"],
-    pl: [...HEADINGS.pl, ...CHART.pl, ...BOTH.pl, "Living room", "Bedroom", "Kitchen", "Ciepło potrzebne", "start od 150 W razem", "90 W z 1000 W", "nastawa 21 °C", "brakuje 0,06 °C", "sama od 0,1 °C", "za mało"],
+    en: [...HEADINGS.en, ...CHART.en, ...BOTH.en, "stops by power", "Living room", "Bedroom", "Kitchen", "Heat needed", "starts at 150 W", "stops under 100 W", "90 W of 1000 W", "set to 21 °C", "0.06 °C missing", "alone from 0.1 °C", "too little"],
+    pl: [...HEADINGS.pl, ...CHART.pl, ...BOTH.pl, "staje według mocy", "Living room", "Bedroom", "Kitchen", "Ciepło potrzebne", "rusza od 150 W", "staje poniżej 100 W", "90 W z 1000 W", "nastawa 21 °C", "brakuje 0,06 °C", "sama od 0,1 °C", "za mało"],
   },
   tab_fahrenheit: {
     en: [...HEADINGS.en, ...CHART.en, "Living room", "Bedroom", "1.8 °F missing", "0.11 °F missing", "starts at the mark", "enough"],
@@ -413,7 +415,7 @@ export const TAB_DAY = {
 /** What the chart's words say of a moment after the reader presses the left arrow on it once (a few minutes
  * before the end of the day, where the last point of the record still holds). */
 export const TAB_READOUT = {
-  tab_filled: { en: ["By power: 180 W of 150 W", "By temperature: too little", "Boiler call: the plugin calls the boiler"], pl: ["Według mocy: 180 W z 150 W", "Według temperatury: za mało", "Wezwanie kotła: wtyczka wzywa kocioł"] },
+  tab_filled: { en: ["By power: 180 W of 150 W, stops under 100 W", "By temperature: too little", "Boiler call: the plugin calls the boiler"], pl: ["Według mocy: 180 W z 150 W, staje poniżej 100 W", "Według temperatury: za mało", "Wezwanie kotła: wtyczka wzywa kocioł"] },
   tab_fahrenheit: { en: ["too little", "Boiler call: the plugin calls the boiler"], pl: ["za mało", "Wezwanie kotła: wtyczka wzywa kocioł"] },
   tab_young: { en: ["By power: ", "By temperature: no zone counts", "Boiler call: the plugin"], pl: ["Według mocy: ", "Według temperatury: żadna strefa się nie liczy", "Wezwanie kotła: wtyczka"] },
   tab_busy: { en: ["Boiler call:"], pl: ["Wezwanie kotła:"] },

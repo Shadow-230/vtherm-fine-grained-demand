@@ -85,14 +85,15 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
   and a repair names it.
 - **Power counts by itself.** By temperature a stronger zone calls sooner.
 - **Heats until the zones have had enough.** Once the boiler runs, it heats until the zones in the
-  call have had enough: 0.1 °C above the setpoint, a regulator that asks for almost nothing, or a
-  valve it has shut.
+  call have had enough. By temperature: 0.1 °C above the setpoint, or a valve the regulator has shut.
+  By power: the zones together ask for less than the power threshold minus a hysteresis you set (50 W
+  to begin with), so with 350 W it starts at 350 W and stops under 300 W.
 - **Heat only with an open valve:** the plugin does not call the boiler while VT reports every valve
   shut. Set VT's **Activation delay** to the time the valves need to open.
 - **Not every zone has to start the boiler:** a setting for each zone. One that may not call the boiler
   alone gets no heat when only it is cold, not even in frost.
-- **A call does not end at its own start.** It is taken back only before the boiler has run, and a
-  zone ends a little past where it began. A relay with a short cycle may make the boiler stop and
+- **A call does not end at its own start.** It is taken back only before the boiler has run, and it
+  ends a little past where it began. A relay with a short cycle may make the boiler stop and
   start in every cycle: see [relays in the
   guide](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold).
 - **Says why, in words.** The heat call gives the reason for its answer and names the zones that count,
@@ -106,8 +107,8 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
 - **Careful with bad data.** A zone whose temperature is older than VT's safety delay does not count.
   When every thermometer is silent, there is no heat.
 - **In the VTherm Dashboard,** if you use it: a tile for the house, one for all zones and one on each
-  thermostat, and a tab with a gauge for each way and a chart of the last 24 hours. Once the boiler has
-  run, the gauge shows what is left for the zones of the call.
+  thermostat, and a tab with a gauge for each way and a chart of the last 24 hours. The gauge
+  shows where the boiler starts and, by power, where it stops.
 - **On your own Home Assistant dashboards:** three cards, the boiler, the chart and the zones, from Home
   Assistant's list of cards. They do not need the VTherm Dashboard.
 - **Repairs in plain words** for what needs you: VT's central boiler without commands, both its
@@ -200,10 +201,10 @@ What changes, item by item: [CHANGELOG.md](CHANGELOG.md). Every release is on th
 
 | Release | Content |
 |---|---|
-| 0.1 The boiler call | the decision zone by zone through VT, the settings of each zone, the entities, the repairs, the dashboard tiles and tab, the cards for your own dashboards |
-| Later, in an order set when planned | limits that adjust themselves, off by default; a notice when the boiler call changes too often |
+| 0.1 The boiler call | the decision zone by zone through VT, the settings of each zone, the entities, the repairs, the dashboard tiles and tab, the cards for your own dashboards, the data for AI assistants |
 
-Targets are aims, not commitments.
+No new functions are planned after 0.1. What comes later depends on what you [report][issues]; the ideas
+that were dropped, and why, are in the [development plan][plan]. Targets are aims, not commitments.
 
 # Contributing
 

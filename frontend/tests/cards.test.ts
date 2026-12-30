@@ -635,6 +635,15 @@ describe("the boiler card", () => {
     expect(text).not.toMatch(RAW);
   });
 
+  it("over the gauges: how near the start is, and once the boiler has run how long the call goes on", async () => {
+    const heading = async (ran: boolean) => {
+      const house = { shortage_fill: 1, asked_w: 780, threshold_w: 800, hysteresis_w: 50, end_w: ran ? 750 : null, ran };
+      const { hass } = plugin({ dashboard: whole("heat-together", { house }) });
+      return (await show(BOILER, {}, hass)).shadowRoot?.querySelector(".gauge-block h4")?.textContent;
+    };
+    expect([await heading(false), await heading(true)]).toEqual(["How near the boiler is to starting", "How long the call goes on"]);
+  });
+
   it("draws it in Polish where Home Assistant's profile is Polish", async () => {
     const { hass } = plugin({ language: "pl" });
     const text = drawn(await show(BOILER, {}, hass));

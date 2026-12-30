@@ -7,28 +7,44 @@ to do, each row with its plan. The plans are in English. A plan's own ✅ marks 
 
 Status: current.
 
+**In short:** the functions of version 0.1 are built; its tests on a test Home Assistant and its release are
+left. No new functions are planned after it. The earlier ideas are dropped; "Dropped" says why.
+
 ## In work
 
 | Code | What | State | Waits for | Plan |
 |---|---|---|---|---|
-| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2 and 13.1.0. The rule as it is now passed there on 2026-12-29: calling by power, both ways in one home, the power threshold off, out of reach and changed, the limits of the settings, the panel and the cards. An earlier form of it passed with zones of different power, valves that open part way, the update from the second beta and the tools for AI assistants; with SmartPI about two hours, without an error. Not checked yet: a long run by power with SmartPI or Auto TPI, zones by power without a power, a power sensor in kW, temperatures in °F, clicking through the settings in a browser, a thermostat that does not say how much it asks for, Versatile Thermostat refusing the plugin, the AI tools with watts, with a real language model or by voice | a long run on a test Home Assistant | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
+| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2 and 13.1.0. The rule of the third beta passed there on 2026-12-29: calling by power, both ways in one home, the power threshold off, out of reach and changed, the limits of the settings, the panel and the cards. On 2026-12-30 its end in watts passed too, with the hysteresis, the gauge and the chart's new line, many zones set at once in a browser, and the update from the third beta. An earlier form of it passed with zones of different power, valves that open part way, the update from the second beta and the tools for AI assistants; with SmartPI about two hours, without an error. Not checked yet: a long run by power with SmartPI or Auto TPI, which will also show whether a hysteresis of 50 W is enough when the zones' requests waver, zones by power without a power, a power sensor in kW, temperatures in °F, clicking through the other settings in a browser, a thermostat that does not say how much it asks for, Versatile Thermostat refusing the plugin, the AI tools with watts, with a real language model or by voice | a long run on a test Home Assistant | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
 | DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as it will be released | P6 | — |
 
 ## To do
 
 | Aimed at | Code | What | Plan |
 |---|---|---|---|
-| 0.1 | DOC-2 | The specification: the scope, the literature, the reference codes used in the code | — |
-| After the first beta | — | A zone on a relay with a cycle of about 10 minutes: in the simulator the boiler starts too often | — |
-| Later | — | Limits that adjust themselves, off by default; a notice when the boiler call changes too often | [`plan-0.1.md`](plans/plan-0.1.md), Later |
-| Later | — | Idea: while the plugin decides, Versatile Thermostat leaves out its own activation delay for the boiler, as it already does with its thresholds; when the plugin does not decide, the delay works as before. It needs a change in Versatile Thermostat, and the plugin would then have to wait for the valves itself: it now relies on this delay | — |
+| 0.1 | — | The full release of 0.1. It waits for the end of the work above, for a regular release of Versatile Thermostat 13.1, so far only a pre-release, and for the owner's word | — |
+
+## Dropped
+
+Ideas that stood on this board and will not be built. What users report may bring one back.
+
+| What | Why |
+|---|---|
+| Limits that adjust themselves | By temperature, the limit of each zone already follows from its power. By power, you set the limits yourself, in watts: the power threshold in Versatile Thermostat and, where you want it, a zone's own |
+| A notice when the boiler call changes too often | The cause is mostly gone: with the default settings a call ends a little past where it starts. The chart of the last 24 hours shows every call, and the user guide says [what to change](../user-guide/user-guide.md#125-how-to-choose-a-limit) when there are too many |
+| Fewer starts for a zone on a relay with a cycle of about 10 minutes | A longer cycle is the better cure: in the simulator, with the rule of an earlier beta and -8 °C outside, radiators started the boiler 69 times a day with 10 minutes and 32 times with 30, and the rooms were warmer. The user guide advises [30 minutes for every relay](../user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold) |
+| Versatile Thermostat leaving out its own activation delay while the plugin decides | That delay is now the time the valves get to open. Without it the plugin would have to wait for them itself, and Versatile Thermostat would have to change |
+| A specification as a document of its own (DOC-2) | The README says what the plugin does and does not do, the [technical documentation](../technical/technical.md) how it is built, and the [simulator results](../technical/simulator-results.md) where the values come from |
 
 ## Done
 
-Newest first. All of it but the new rule (N) and the data for AI assistants (M) is in the newest beta.
+Newest first. All from the third beta's row down is in the newest beta; what stands above it is not
+released yet.
 
 | Release | Code | What | Plan |
 |---|---|---|---|
+| 0.1 | — | A call by power ends in watts, under Versatile Thermostat's power threshold minus a hysteresis, a new setting (50 W); every request counts; the dashboard's gauge always shows where the boiler starts. Not simulated | — |
+| 0.1 | — | Many zones set at once in the plugin's settings, group after group: tick them and choose once how they call the boiler | — |
+| 0.1 | — | [The third beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.3), 2026-12-29: the new rule of the boiler call (N) and the data for AI assistants (M) | — |
 | 0.1 | M | The plugin's data for AI assistants: four tools that only read its answer, zones, history and settings, off until one of its entities is exposed | — |
 | 0.1 | N | A new rule, a page for each zone: a zone calls by temperature, from what it lacks and its power, or by power, from the watts its regulator asks for against Versatile Thermostat's own power threshold. The boiler starts when the open zones of one way are enough; the two are never added. It replaces the votes, the waits and the switches of the rows below | — |
 | 0.1 | NAME | [The second beta, under the new name](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.2), 2026-12-27: Zone Boiler Demand for Versatile Thermostat, in the plugin, its identifiers, the documents and the repository; what the plugin decides is as in the first beta | — |

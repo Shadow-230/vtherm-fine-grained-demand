@@ -6,7 +6,7 @@ import { IncompleteAnswer, viewOf, zoneCounts } from "../src/answer";
 import { answer, bedroom, living, study, type Raw } from "./made-answers";
 
 const NON_FINITE = [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY];
-const FIGURES = ["demand", "temperature", "setpoint", "shortfall", "fill", "asked_w", "power_w", "own_limit", "own_limit_w", "to_end", "to_end_w"] as const;
+const FIGURES = ["demand", "temperature", "setpoint", "shortfall", "fill", "asked_w", "power_w", "own_limit", "own_limit_w", "to_end", "end_w"] as const;
 
 const first = (patch: Raw) => viewOf(answer({ zones: [living(patch)] })).zones[0];
 const houseOf = (house: unknown) => viewOf(answer({ house })).house;
@@ -15,7 +15,7 @@ describe("viewOf, a whole answer", () => {
   it("is read as the plugin sent it", () => {
     const view = viewOf(answer({ zones: [living(), bedroom(), study()] }));
     expect(view).toMatchObject({ answer: "heat", reason: "together", control: "active", unit: "°C", others: ["entry-garage"], issues: [] });
-    expect(view.house).toEqual({ shortage_fill: 1.2, asked_w: 240, threshold_w: 800, ran: false });
+    expect(view.house).toEqual({ shortage_fill: 1.2, asked_w: 240, threshold_w: 800, hysteresis_w: 50, end_w: null, ran: false });
     expect(view.zones[0]).toEqual({
       id: "entry-living",
       title: "Living room",
@@ -37,7 +37,7 @@ describe("viewOf, a whole answer", () => {
       own_limit_w: null,
       holds: true,
       to_end: 0.4,
-      to_end_w: null,
+      end_w: null,
     });
     expect(view.zones[1]).toMatchObject({ way: "percent", member: null, holds: false, demand: 24, fill: null, asked_w: 240, power_w: 1000, own_limit: null, own_limit_w: 600 });
     expect(view.zones[2]).toMatchObject({ state: null, role: "unreadable", blocked: "stale", problem: "stale", fill: null, asked_w: null, power_w: null });
@@ -48,8 +48,8 @@ describe("viewOf, a whole answer", () => {
     expect(Object.keys(view).sort()).toEqual(["answer", "control", "house", "issues", "others", "reason", "unit", "zones"]);
     const row = first({ rule: "demand", alone: true, waiting_min: 3 }) as unknown as Raw;
     for (const key of ["rule", "alone", "waiting_min"]) expect(key in row, key).toBe(false);
-    const house = houseOf({ shortage_fill: 1, asked_w: 2, threshold_w: 800, ran: true, fill: 2, power_w: 3 });
-    expect(Object.keys(house as object).sort()).toEqual(["asked_w", "ran", "shortage_fill", "threshold_w"]);
+    const house = houseOf({ shortage_fill: 1, asked_w: 2, threshold_w: 800, hysteresis_w: 50, end_w: 750, ran: true, fill: 2, power_w: 3 });
+    expect(Object.keys(house as object).sort()).toEqual(["asked_w", "end_w", "hysteresis_w", "ran", "shortage_fill", "threshold_w"]);
   });
 
   it("takes house null (the check failed) as it is", () => {
@@ -208,19 +208,20 @@ describe("viewOf, a zone that is not whole", () => {
 });
 
 describe("viewOf, the house", () => {
-  const UNKNOWN = { shortage_fill: null, asked_w: null, threshold_w: null };
+  const UNKNOWN = { shortage_fill: null, asked_w: null, threshold_w: null, hysteresis_w: null, end_w: null };
 
-  it.each(NON_FINITE)("sums or a threshold of %s are not known", (bad) => {
-    expect(houseOf({ shortage_fill: bad, asked_w: bad, threshold_w: bad, ran: true })).toEqual({ ...UNKNOWN, ran: true });
+  it.each(NON_FINITE)("sums, a threshold or an end of %s are not known", (bad) => {
+    expect(houseOf({ shortage_fill: bad, asked_w: bad, threshold_w: bad, hysteresis_w: bad, end_w: bad, ran: true })).toEqual({ ...UNKNOWN, ran: true });
   });
 
-  it("sums or a threshold that are a text, or missing, are not known", () => {
-    expect(houseOf({ shortage_fill: "1", asked_w: "100", threshold_w: "800", ran: false })).toEqual({ ...UNKNOWN, ran: false });
+  it("sums, a threshold or an end that are a text, or missing, are not known", () => {
+    expect(houseOf({ shortage_fill: "1", asked_w: "100", threshold_w: "800", hysteresis_w: "50", end_w: "750", ran: false })).toEqual({ ...UNKNOWN, ran: false });
     expect(houseOf({})).toEqual({ ...UNKNOWN, ran: false });
   });
 
-  it("a sum of nothing is 0, a threshold of nothing is none", () => {
-    expect(houseOf({ shortage_fill: 0, asked_w: 0, threshold_w: 800, ran: false })).toEqual({ shortage_fill: 0, asked_w: 0, threshold_w: 800, ran: false });
+  it("a sum, a hysteresis or an end of nothing is 0, a threshold of nothing is none", () => {
+    const zeros = { shortage_fill: 0, asked_w: 0, threshold_w: 800, hysteresis_w: 0, end_w: 0, ran: true };
+    expect(houseOf(zeros)).toEqual(zeros);
     for (const threshold_w of [0, -1]) expect(houseOf({ asked_w: 100, threshold_w })?.threshold_w, String(threshold_w)).toBeNull();
   });
 

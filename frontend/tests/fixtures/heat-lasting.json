@@ -8,12 +8,12 @@
       "id": "entry-bedroom",
       "title": "Bedroom",
       "state": "asks",
-      "role": "adds",
+      "role": "calls",
       "way": "percent",
       "blocked": null,
       "problem": null,
       "may_call": true,
-      "member": "joined",
+      "member": "caller",
       "holds": true,
       "demand": 10.0,
       "shortfall": 0.3,
@@ -23,7 +23,7 @@
       "own_limit": null,
       "own_limit_w": 150,
       "to_end": null,
-      "to_end_w": 50,
+      "end_w": null,
       "temperature": 20.7,
       "setpoint": 21.0
     },
@@ -46,7 +46,7 @@
       "own_limit": 0.1,
       "own_limit_w": null,
       "to_end": 0.05,
-      "to_end_w": null,
+      "end_w": null,
       "temperature": 21.05,
       "setpoint": 21.0
     }
@@ -57,6 +57,8 @@
     "shortage_fill": 0.0,
     "asked_w": 100,
     "threshold_w": 150,
+    "hysteresis_w": 50,
+    "end_w": 100,
     "ran": true
   }
 }

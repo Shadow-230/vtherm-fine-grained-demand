@@ -27,7 +27,7 @@ export function zoneRow(patch: Raw = {}): Raw {
     own_limit_w: null,
     holds: false,
     to_end: null,
-    to_end_w: null,
+    end_w: null,
     ...patch,
   };
 }
@@ -95,7 +95,7 @@ export function answer(patch: Raw = {}): Raw {
     zones: [living(), bedroom()],
     others: ["entry-garage"],
     issues: [],
-    house: { shortage_fill: 1.2, asked_w: 240, threshold_w: 800, ran: false },
+    house: { shortage_fill: 1.2, asked_w: 240, threshold_w: 800, hysteresis_w: 50, end_w: null, ran: false },
     ...patch,
   };
 }

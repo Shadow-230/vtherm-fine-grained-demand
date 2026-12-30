@@ -96,10 +96,11 @@ ZONE_KEYS = {
     "own_limit",
     "own_limit_w",
     "to_end",
-    "to_end_w",
+    "end_w",
     "temperature",
     "setpoint",
 }
+HOUSE_KEYS = {"shortage_fill", "asked_w", "threshold_w", "hysteresis_w", "end_w", "ran"}
 FIGURE_KEYS = (
     "demand",
     "shortfall",
@@ -109,7 +110,7 @@ FIGURE_KEYS = (
     "own_limit",
     "own_limit_w",
     "to_end",
-    "to_end_w",
+    "end_w",
     "temperature",
     "setpoint",
 )
@@ -125,6 +126,7 @@ BOILER_HOME: dict[str, Any] = {
     "limit_k": 0.1,
     "end_k": 0.1,
     "lasts_s": 0.0,
+    "hysteresis_w": 50.0,
 }
 """The home's settings every house sets for itself, so that a shared answer does not move when a
 default does."""
@@ -304,7 +306,14 @@ HOUSES: dict[str, H] = {
                 demand=0.40,
                 later=((4, -0.05, 0.40),),
             ),
-            Z("entry-bedroom", "Bedroom", lack=0.3, demand=0.10, way="percent"),
+            Z(
+                "entry-bedroom",
+                "Bedroom",
+                lack=0.3,
+                demand=0.30,
+                way="percent",
+                later=((4, 0.3, 0.10),),
+            ),
         ),
         runs=True,
     ),
@@ -370,7 +379,7 @@ HOUSES: dict[str, H] = {
     ),
     "idle-nothing": H(
         zones=(
-            Z("entry-bedroom", "Bedroom", lack=0.3, demand=0.05, way="percent"),
+            Z("entry-bedroom", "Bedroom", lack=0.3, demand=0.0, way="percent", valve="closed"),
             Z("entry-living", "Living room", lack=0.0),
             Z("entry-pantry", "Pantry", lack=-0.4, demand=0.0, valve="closed"),
         ),
@@ -710,13 +719,15 @@ def assert_whole_answer(answer: dict[str, Any]) -> None:
             assert zone["fill"] is None
             assert (zone["own_limit"], zone["to_end"]) == (None, None)
         else:
-            assert (zone["asked_w"], zone["own_limit_w"], zone["to_end_w"]) == (None, None, None)
+            assert (zone["asked_w"], zone["own_limit_w"], zone["end_w"]) == (None, None, None)
         assert zone["way"] in ("temperature", "percent", None)
         assert zone["member"] in ("caller", "joined", None)
         assert zone["may_call"] in (True, False)
         assert zone["holds"] in (True, False)
     if answer["house"] is not None:
-        assert set(answer["house"]) == {"shortage_fill", "asked_w", "ran", "threshold_w"}
+        assert set(answer["house"]) == HOUSE_KEYS
+        assert whole(answer["house"]["hysteresis_w"])
+        assert answer["house"]["end_w"] is None or whole(answer["house"]["end_w"])
         assert finite_or_none(answer["house"]["shortage_fill"])
         assert answer["house"]["asked_w"] is None or whole(answer["house"]["asked_w"])
         assert finite_or_none(answer["house"]["threshold_w"])
@@ -796,6 +807,7 @@ async def test_the_answer_is_the_shared_file_and_the_entities_say_the_same(
     assert state.attributes["control"] == expected["control"]
     asked_w = None if expected["house"] is None else expected["house"]["asked_w"]
     assert state.attributes["asked_w"] == asked_w
+    assert state.attributes["end_w"] == (expected["house"] or {}).get("end_w")
     assert "points" not in state.attributes
     if expected["house"] is not None:
         assert state.attributes["vt_power_threshold"] == expected["house"]["threshold_w"]
@@ -1094,14 +1106,14 @@ async def test_own_watts_over_a_power_lowered_in_vt_act_from_the_power(
     assert (got["answer"], got["zones"][0]["own_limit_w"]) == (answer, 1000)
 
 
-@pytest.mark.parametrize(("demand", "answer"), [(0.07, "heat"), (0.069, "idle")])
-async def test_own_watts_under_the_least_request_that_counts_act_from_it(
+@pytest.mark.parametrize(("demand", "answer"), [(0.02, "heat"), (0.019, "idle")])
+async def test_own_watts_however_few_are_the_zones_start(
     home: Home, ask: Asker, demand: float, answer: str
 ) -> None:
     house = H(zones=(by_power(demand, own=20.0),), threshold="0", horizon_s=600)
     await build(home, house)
     got = await ask()
-    assert (got["answer"], got["zones"][0]["own_limit_w"]) == (answer, 70)
+    assert (got["answer"], got["zones"][0]["own_limit_w"]) == (answer, 20)
 
 
 async def test_under_its_own_watts_nothing_of_a_zone_is_held_back(home: Home, ask: Asker) -> None:
@@ -1116,21 +1128,67 @@ async def test_under_its_own_watts_nothing_of_a_zone_is_held_back(home: Home, as
 
 
 @pytest.mark.parametrize(
-    ("threshold", "own_limit_w"), [("400", 400), ("1000", 1000), ("1001", None), ("50", 70)]
+    ("threshold", "own_limit_w"), [("400", 400), ("1000", 1000), ("1001", None), ("50", 50)]
 )
 async def test_from_which_watts_a_zone_calls_is_vts_threshold(
     home: Home, ask: Asker, threshold: str, own_limit_w: int | None
 ) -> None:
-    """None where the zone never reaches the threshold by itself, 7 % of its power the least."""
+    """None where the zone never reaches the threshold by itself."""
     await build(home, H(zones=(by_power(0.0),), threshold=threshold, horizon_s=300))
     [row] = (await ask())["zones"]
     assert row["own_limit_w"] == own_limit_w
 
 
-async def test_what_is_left_to_the_end_of_a_call_is_in_watts(home: Home, ask: Asker) -> None:
-    await build(home, H(zones=(by_power(0.6),), threshold="500", horizon_s=300))
-    [row] = (await ask())["zones"]
-    assert (row["member"], row["to_end_w"], row["to_end"]) == ("caller", 550, None)
+@pytest.mark.parametrize(
+    ("hysteresis", "end_w", "own_end_w"),
+    [(50.0, 450, 150), (0.0, 500, 200), (200.0, 300, 0), (500.0, 0, 0), (5000.0, 0, 0)],
+)
+async def test_where_a_call_by_power_ends_together_and_by_a_zones_own_watts(
+    home: Home, ask: Asker, hysteresis: float, end_w: int, own_end_w: int
+) -> None:
+    """600 W reach the threshold of 500 W, and 400 W of them the zone's own 200 W: each end is
+    its start less the hysteresis, never under nothing."""
+    zones = (by_power(0.4, own=200.0), by_power(0.2, uid="entry-bedroom", title="Bedroom"))
+    options = {"house": {"hysteresis_w": hysteresis}}
+    await build(home, H(zones=zones, options=options, threshold="500", horizon_s=300))
+    answer = await ask()
+    assert_whole_answer(answer)
+    assert (answer["house"]["hysteresis_w"], answer["house"]["end_w"]) == (hysteresis, end_w)
+    rows = {row["id"]: row for row in answer["zones"]}
+    assert rows["entry-living"]["end_w"] == own_end_w
+    assert rows["entry-living"]["to_end"] is None
+    # with the others it is only in the sum
+    assert (rows["entry-bedroom"]["holds"], rows["entry-bedroom"]["end_w"]) == (True, None)
+
+
+async def test_outside_a_call_there_is_no_end_and_the_hysteresis_is_told(
+    home: Home, ask: Asker
+) -> None:
+    """One watt under the threshold no call begins, though it is over the end of one."""
+    await build(home, H(zones=(by_power(0.499),), threshold="500", horizon_s=300))
+    answer = await ask()
+    assert (answer["answer"], answer["house"]["asked_w"]) == ("idle", 499)
+    assert (answer["house"]["hysteresis_w"], answer["house"]["end_w"]) == (50, None)
+    assert answer["zones"][0]["end_w"] is None
+
+
+@pytest.mark.parametrize(
+    ("demand", "answer", "asked_w", "end_w"),
+    [(0.45, "heat", 450, 450), (0.449, "idle", 449, None)],
+    ids=["at-the-end", "one-watt-under"],
+)
+async def test_the_sum_holds_the_call_to_its_end(
+    home: Home, ask: Asker, demand: float, answer: str, asked_w: int, end_w: int | None
+) -> None:
+    zone = by_power(0.6, later=((4, 0.5, demand),))
+    await build(home, H(zones=(zone,), threshold="500", runs=True))
+    got = await ask()
+    assert (got["answer"], got["house"]["asked_w"], got["house"]["end_w"]) == (
+        answer,
+        asked_w,
+        end_w,
+    )
+    assert got["house"]["ran"] is (answer == "heat")
 
 
 async def test_vts_threshold_changed_shows_without_a_reload_and_stands_while_unreadable(
@@ -1332,7 +1390,7 @@ async def test_a_zone_nobody_has_chosen_a_way_for_has_no_figure_of_the_measure(
     assert_whole_answer(answer)
     [row] = answer["zones"]
     assert (row["way"], row["role"], row["state"]) == (None, "no_way", None)
-    for key in ("own_limit", "own_limit_w", "to_end", "to_end_w", "fill", "asked_w"):
+    for key in ("own_limit", "own_limit_w", "to_end", "end_w", "fill", "asked_w"):
         assert row[key] is None, key
     assert (row["member"], row["holds"]) == (None, False)
     assert row["shortfall"] == 1.2  # what is read is shown all the same
@@ -1782,7 +1840,7 @@ async def test_a_wrong_demand_is_no_demand_and_so_no_call(
     zone = Z("entry-living", "Living room", lack=0.1, demand=0.97, way="percent", values=values)
     answer = await asked_with(home, ask, zone)
     [row] = answer["zones"]
-    assert (row["demand"], row["asked_w"], row["to_end_w"]) == (None, None, None)
+    assert (row["demand"], row["asked_w"], row["end_w"]) == (None, None, None)
     assert answer["answer"] != "heat"
     assert row["state"] is None
 

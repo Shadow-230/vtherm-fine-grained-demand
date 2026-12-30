@@ -23,7 +23,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData, UnknownFlow
 from homeassistant.helpers import entity_registry as er
-from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
+from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.vtherm_zone_boiler_demand import config_flow as config_flow_module
@@ -68,6 +68,7 @@ from tests.flows import (
     default_of,
     error_codes,
     error_text,
+    field_label,
     fields,
     main_label,
     no_percent,
@@ -79,6 +80,7 @@ from tests.flows import (
     selector_text,
     send,
     shown_of,
+    suggested_of,
     translations,
     vt_entries_unreadable,
     vt_house,
@@ -111,6 +113,8 @@ def alone_from(watts: object) -> dict[str, Any]:
 
 
 MENU = ["home", "zones"]
+MANY = "many"
+"""The list's entry that leads to the page of many zones."""
 
 
 @pytest.fixture(autouse=True)
@@ -172,8 +176,8 @@ async def choose_ways(hass: HomeAssistant, menu: Any) -> Any:
     zones = await pick(manager_of(hass), menu, "zones")
     if "data_schema" not in zones or zones["data_schema"] is None:
         return await back_to_menu(hass, zones)
-    back = default_of(zones, "zone")
-    uids = [value for value, _ in select_options(zones, "zone") if value != back]
+    other = {default_of(zones, "zone"), MANY}
+    uids = [value for value, _ in select_options(zones, "zone") if value not in other]
     menu = await back_to_menu(hass, zones)
     for uid in uids:
         menu = await set_zone(hass, menu, uid)
@@ -309,15 +313,17 @@ async def home_form(hass: HomeAssistant) -> Any:
     return await pick(manager_of(hass), await open_menu(hass), "home")
 
 
-async def test_the_home_page_has_two_sections_and_the_cores_defaults(
+async def test_the_home_page_has_three_sections_and_the_cores_defaults(
     hass: HomeAssistant,
 ) -> None:
     form = await home_form(hass)
     assert sections_of(form) == {
         "temperature": ["limit_k", "end_k", "lasts_min"],
+        "power": ["hysteresis_w"],  # no start: that is VT's own threshold
         "common": ["overrun_by", "overrun_min", "pump_entity"],
-    }  # nothing is set for the zones by power: they start at VT's own threshold
+    }
     assert default_of(form, "limit_k") == HOUSE.limit_k
+    assert default_of(form, "hysteresis_w") == HOUSE.hysteresis_w
     assert default_of(form, "overrun_min") == HeatParams().overrun_s / 60
     assert default_of(form, "overrun_by") == "minutes"
     assert shown_of(form, "pump_entity") is MISSING
@@ -329,8 +335,50 @@ async def test_a_dependent_field_of_the_home_page_carries_its_condition(
     form = await home_form(hass)
     assert conditions(form, "overrun_min") == {("overrun_by", "minutes")}
     assert conditions(form, "pump_entity") == {("overrun_by", "entity")}
-    for key in ("limit_k", "lasts_min", "overrun_by"):
+    for key in ("limit_k", "lasts_min", "hysteresis_w", "overrun_by"):
         assert conditions(form, key) == set(), key
+
+
+@pytest.mark.parametrize("units", [METRIC_SYSTEM, US_CUSTOMARY_SYSTEM], ids=["metric", "us"])
+async def test_the_hysteresis_is_asked_in_watts_and_stored_as_typed(
+    hass: HomeAssistant, units: Any
+) -> None:
+    hass.config.units = units
+    form = await home_form(hass)
+    config = selector_config(form, "hysteresis_w")
+    assert (config["unit_of_measurement"], config["step"], config["mode"]) == ("W", 10, "box")
+    assert not {"min", "max"} & set(config)  # the plugin refuses, and says why
+    menu = await send(manager_of(hass), form, {"hysteresis_w": 80})
+    assert menu["type"] is FlowResultType.MENU
+    assert handler_of(hass, menu)._options == {"house": {"hysteresis_w": 80.0}}
+    form = await pick(manager_of(hass), menu, "home")
+    assert default_of(form, "hysteresis_w") == 80
+    menu = await send(manager_of(hass), form, {"hysteresis_w": HOUSE.hysteresis_w})
+    assert handler_of(hass, menu)._options == {}
+
+
+@pytest.mark.parametrize("watts", [0, 5000])
+async def test_both_ends_of_the_hysteresis_are_taken(hass: HomeAssistant, watts: int) -> None:
+    menu = await send(manager_of(hass), await home_form(hass), {"hysteresis_w": watts})
+    assert menu["type"] is FlowResultType.MENU
+    assert handler_of(hass, menu)._options == {"house": {"hysteresis_w": watts}}
+
+
+@pytest.mark.parametrize("language", ["en", "pl"])
+async def test_a_refused_hysteresis_is_named_with_its_range_in_watts(
+    hass: HomeAssistant, language: str
+) -> None:
+    hass.config.language = language
+    again = await send(manager_of(hass), await home_form(hass), {"hysteresis_w": 5001})
+    placeholders = again["description_placeholders"]
+    label = field_label("config", "home", "hysteresis_w", language)
+    assert (placeholders["field"], placeholders["low"], placeholders["high"]) == (
+        label,
+        "0 W",
+        "5000 W",
+    )
+    assert default_of(again, "hysteresis_w") == 5001  # what was typed stays
+    assert handler_of(hass, again)._options == {}
 
 
 async def test_a_hidden_value_is_dropped_also_inside_a_section(hass: HomeAssistant) -> None:
@@ -531,7 +579,8 @@ async def test_the_list_offers_the_counted_zones_and_the_way_back(hass: HomeAssi
     vt_house(hass)
     form = await zones_form(hass)
     back = default_of(form, "zone")
-    assert set(labels(form)) == {"za", "zb", back}
+    assert set(labels(form)) == {MANY, "za", "zb", back}
+    assert select_options(form, "zone")[0] == (MANY, selector_text("zone_line", "many"))
     assert select_options(form, "zone")[-1] == (back, selector_text("zone_line", "back"))
 
 
@@ -543,7 +592,7 @@ async def test_the_list_shows_each_zone_in_a_few_words(hass: HomeAssistant) -> N
     form = await pick(manager_of(hass), menu, "zones")
     found = labels(form)
     assert found["zc"] == f"Zone C · {selector_text('zone_line', 'no_way')}"
-    assert next(value for value, _ in select_options(form, "zone")) == "zc"  # stands first
+    assert [value for value, _ in select_options(form, "zone")][:2] == [MANY, "zc"]
     assert found["za"].startswith(f"Zone A · {selector_text('zone_line', 'temperature')} · ")
     assert "°C" in found["za"]
     assert found["zb"] == (
@@ -924,6 +973,7 @@ def listed(last: str, limit: str = "") -> str:
         (relay(1000), "unavailable", TOGETHER, "no_percent", ""),
         (relay(1), "1000", TOGETHER, "no_percent", ""),
         (relay(1000), "400", alone_from(150), "alone_from", "150 W"),
+        (relay(1000), "400", alone_from(1), "alone_from", "1 W"),
         (relay(1000), "0", alone_from(300), "alone_from", "300 W"),
         (relay(500), "1000", HELPS, "helps", ""),
         (relay(500), "0", HELPS, "no_percent", ""),
@@ -935,6 +985,7 @@ def listed(last: str, limit: str = "") -> str:
         "together-unreadable",
         "together-no-power",
         "from-x",
+        "from-1-w",
         "from-x-off",
         "helps",
         "helps-off",
@@ -980,7 +1031,9 @@ async def test_the_watts_open_at_a_share_of_the_zones_power(
     assert handler_of(hass, zones)._options == {"zones": {"za": TOGETHER}}
 
 
-@pytest.mark.parametrize(("power", "threshold"), [(2000, "400"), (1000, "300"), (1000, "75")])
+@pytest.mark.parametrize(
+    ("power", "threshold"), [(2000, "400"), (1000, "300"), (1000, "75"), (2000, "10"), (2000, "2")]
+)
 async def test_the_watts_never_open_at_or_over_vts_threshold_nor_under_the_least(
     hass: HomeAssistant, power: int, threshold: str
 ) -> None:
@@ -988,9 +1041,7 @@ async def test_the_watts_never_open_at_or_over_vts_threshold_nor_under_the_least
     vt_power(hass, threshold)
     form = await open_zone(hass, await open_menu(hass), "za")
     shown = shown_of(form, "own_w")
-    least = power * 0.07
-    assert least - 0.001 <= shown
-    assert shown < float(threshold) or shown == pytest.approx(least, abs=1)
+    assert 1 <= shown < float(threshold)
 
 
 @pytest.mark.parametrize("data", [relay(1), {}])
@@ -1107,7 +1158,9 @@ async def saved_watts(hass: HomeAssistant, power: object, threshold: str, watts:
 @pytest.mark.parametrize(
     ("power", "threshold", "watts"),
     [
-        (1000, "0", 70),  # 7 % of the power
+        (1000, "0", 1),  # however small a part of its power
+        (1000, "400", 1),
+        (2000, "100", 99),
         (1000, "0", 1000),  # the whole power
         (1000, "400", 399),
         (1000, "1500", 1000),  # a threshold the zone never reaches needs nothing to be under
@@ -1126,16 +1179,16 @@ async def test_watts_that_make_sense_are_taken(
 @pytest.mark.parametrize(
     ("power", "threshold", "watts", "code", "named"),
     [
-        (1000, "0", 69, "own_too_low", ("low", "70")),
-        (1000, "400", 1, "own_too_low", ("low", "70")),
-        (1010, "0", 70, "own_too_low", ("low", "71")),  # 70.7 W, rounded up
+        (1000, "0", 0, "out_of_range", ("low", "1 W")),
+        (1000, "400", 0, "out_of_range", ("low", "1 W")),
         (1000, "0", 1001, "own_too_high", ("high", "1000")),
         (1000, "1500", 1200, "own_too_high", ("high", "1000")),
         (1000, "400", 400, "own_needless", ("threshold", "400")),
         (1000, "400", 900, "own_needless", ("threshold", "400")),
         (1000, "1000", 1000, "own_needless", ("threshold", "1000")),
-        (2000, "100", 140, "own_no_room", ("threshold", "100")),
-        (2000, "100", 99, "own_no_room", ("threshold", "100")),
+        (2000, "100", 100, "own_needless", ("threshold", "100")),
+        (2000, "1", 1, "own_no_room", ("threshold", "1 W")),
+        (2000, "1", 99, "own_no_room", ("threshold", "1 W")),
     ],
 )
 async def test_watts_that_make_no_sense_are_refused_with_the_figure(
@@ -1158,8 +1211,8 @@ async def test_watts_that_make_no_sense_are_refused_with_the_figure(
 @pytest.mark.parametrize(
     ("power", "watts", "code"),
     [
-        (1000, 0, "own_too_low"),
-        (1000, -30, "own_too_low"),
+        (1000, 0, "out_of_range"),
+        (1000, -30, "out_of_range"),
         (1000, 2e7, "own_too_high"),
         (1000, math.nan, "out_of_range"),
         (1000, math.inf, "out_of_range"),
@@ -1218,6 +1271,8 @@ async def test_no_page_shows_a_raw_placeholder(
     pages = [await pick(manager_of(hass), menu, "home")]
     pages.append(await open_zone(hass, await open_menu(hass), "za"))
     pages.append(await zones_form(hass))
+    pages.append(await send(manager_of(hass), pages[-1], {"zone": MANY}))
+    assert pages[-1]["step_id"] == "many"
     for page in pages:
         step = translations(language)["config"]["step"][page["step_id"]]
         texts = str(step)
@@ -1882,12 +1937,14 @@ def test_every_check_code_has_a_text_in_the_translations() -> None:
 def test_the_fields_of_each_section_are_brought_beside_the_others() -> None:
     answers = {
         "temperature": {"limit_k": 0.5, "end_k": 0.1},
+        "power": {"hysteresis_w": 80},
         "common": {"overrun_min": 20},
         "way": "percent",
     }
     assert flatten_answers(answers) == {
         "limit_k": 0.5,
         "end_k": 0.1,
+        "hysteresis_w": 80,
         "overrun_min": 20,
         "way": "percent",
     }
@@ -1895,7 +1952,7 @@ def test_the_fields_of_each_section_are_brought_beside_the_others() -> None:
     assert flatten_answers({"may_call": False}) == {"may_call": False}
 
 
-@pytest.mark.parametrize("name", ["temperature", "common"])
+@pytest.mark.parametrize("name", ["temperature", "power", "common"])
 def test_every_sections_id_is_flattened(name: str) -> None:
     assert flatten_answers({name: {"x": 1}}) == {"x": 1}
 
@@ -2045,3 +2102,596 @@ async def test_save_with_settings_that_cannot_be_used_opens_the_home_page(
     assert result["step_id"] == "home"
     assert error_codes(result) == {"temperature": "out_of_range"}
     assert dict(entry.options) == {}
+
+
+# --- many zones at once ---------------------------------------------------------------------------
+
+KINDS = ["config", "options"]
+NINE = tuple((f"z{n}", f"Zone {name}", True) for n, name in enumerate("ABCDEFGHI", 1))
+TEMPERATURE = {"way": "temperature"}
+
+
+async def opened(hass: HomeAssistant, kind: str, options: Any = None) -> tuple[Any, Any]:
+    """Either flow at its menu: its manager and the menu. ``options``: what is stored already
+    (the setup has none: it is put into the flow)."""
+    if kind == "config":
+        menu = await open_menu(hass)
+        handler_of(hass, menu)._options = dict(options or {})
+        return manager_of(hass), menu
+    entry = MockConfigEntry(domain=DOMAIN, data={}, options=options or {})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    manager = hass.config_entries.options
+    return manager, await manager.async_init(entry.entry_id)
+
+
+def flow_of(manager: Any, result: Any) -> Any:
+    return manager._progress[result["flow_id"]]
+
+
+async def open_many(manager: Any, menu: Any) -> Any:
+    zones = await pick(manager, menu, "zones")
+    page = await send(manager, zones, {"zone": MANY})
+    assert page["step_id"] == "many", page
+    return page
+
+
+async def apply(manager: Any, page: Any, ticked: list[str], **answers: Any) -> Any:
+    """ "Apply" on the page of many with these zones ticked."""
+    return await send(manager, page, {"zones": ticked, **answers})
+
+
+def ticked_of(page: Any) -> Any:
+    """The zones the page shows ticked."""
+    return suggested_of(page, "zones")
+
+
+def zone_labels(page: Any) -> dict[str, str]:
+    return dict(select_options(page, "zones"))
+
+
+def many_label(title: str, power: str | None, *said: str, language: str = "en") -> str:
+    """A zone's label on the page of many: ``said`` are codes of ``selector.zone_line``."""
+    shown = power or selector_text("zone_line", "power_missing", language)
+    lines = [selector_text("zone_line", code, language) for code in said or ("not_set",)]
+    return " · ".join([f"{title} ({shown})", *lines])
+
+
+def assert_clean(page: Any, done: int, total: int) -> None:
+    """The page with nothing ticked, nothing chosen, no number suggested and no error."""
+    assert page["step_id"] == "many", page
+    assert error_codes(page) == {}
+    assert ticked_of(page) == default_of(page, "zones") == []
+    for key in ("set_to", "own_w"):
+        assert shown_of(page, key) is MISSING, key
+    notes = page["description_placeholders"]
+    assert (notes["done"], notes["all"]) == (str(done), str(total))
+
+
+@pytest.mark.parametrize(
+    ("zones", "offered"),
+    [
+        ((), False),
+        ((("za", "Zone A", True),), False),
+        ((("za", "Zone A", True), ("zc", "Zone C", False)), False),
+        ((("za", "Zone A", True), ("zb", "Zone B", True)), True),
+        (NINE, True),
+    ],
+    ids=["none", "one", "one-counted", "two", "nine"],
+)
+@pytest.mark.parametrize("kind", KINDS)
+async def test_the_list_starts_with_many_zones_only_where_two_are_counted(
+    hass: HomeAssistant, kind: str, zones: Any, offered: bool
+) -> None:
+    vt_house(hass, zones=zones)
+    manager, menu = await opened(hass, kind)
+    form = await pick(manager, menu, "zones")
+    values = [value for value, _ in select_options(form, "zone")] if zones else []
+    assert (MANY in values) is offered
+    if offered:
+        assert values[0] == MANY
+
+
+@pytest.mark.parametrize("kind", KINDS)
+async def test_the_page_of_many_opens_with_nothing_ticked_chosen_or_suggested(
+    hass: HomeAssistant, kind: str
+) -> None:
+    vt_house(hass, zones=THREE, data=POWERS)
+    vt_power(hass, "1500")
+    manager, menu = await opened(hass, kind)
+    page = await open_many(manager, menu)
+    assert_clean(page, 0, 3)
+    assert set(fields(page)) == {"zones", "set_to", "own_w"}
+    assert [value for value, _ in select_options(page, "zones")] == ["za", "zb", "zc"]
+    assert selector_config(page, "zones")["multiple"] is True
+    assert selector_config(page, "zones")["mode"] == "list"
+    assert [value for value, _ in select_options(page, "set_to")] == [
+        "together",
+        "alone_from",
+        "temperature",
+    ]
+    assert conditions(page, "own_w") == {("set_to", "alone_from")}
+    assert conditions(page, "set_to") == conditions(page, "zones") == set()
+    assert selector_config(page, "own_w")["unit_of_measurement"] == "W"
+    # sent as shown, the page is left: no field is required
+    menu = await send(manager, page, {})
+    assert menu["type"] is FlowResultType.MENU
+    assert flow_of(manager, menu)._options == {}
+
+
+@pytest.mark.parametrize("language", ["en", "pl"])
+async def test_a_zones_label_has_its_power_and_what_is_set_for_it(
+    hass: HomeAssistant, language: str
+) -> None:
+    hass.config.language = language
+    data = {"za": relay(2000), "zb": relay(1.5, unit="kW"), "zc": relay(1)}
+    vt_house(hass, zones=THREE, data=data)
+    vt_power(hass, "2000")
+    manager, menu = await opened(hass, "config", {"zones": {"zb": HELPS, "zc": TEMPERATURE}})
+    found = zone_labels(await open_many(manager, menu))
+    assert found["za"] == many_label("Zone A", "2000 W", language=language)
+    assert found["zb"] == many_label("Zone B", "1500 W", "percent", "helps", language=language)
+    start = many_label("Zone C", None, "temperature", language=language)
+    assert found["zc"].startswith(f"{start} · ")
+
+
+@pytest.mark.parametrize("kind", KINDS)
+async def test_nine_zones_are_set_in_three_groups(hass: HomeAssistant, kind: str) -> None:
+    """Five by power together, then two by temperature, then two by power also alone from X W."""
+    ids = [uid for uid, _, _ in NINE]
+    titles = {uid: title for uid, title, _ in NINE}
+    vt_house(hass, zones=NINE, data={uid: relay(1000) for uid in ids})
+    vt_power(hass, "1500")
+    manager, menu = await opened(hass, kind)
+    if kind == "config":
+        menu = await send(manager, await pick(manager, menu, "home"), {})
+    page = await open_many(manager, menu)
+    expected = {uid: many_label(titles[uid], "1000 W") for uid in ids}
+    assert_clean(page, 0, 9)
+    assert zone_labels(page) == expected
+
+    page = await apply(manager, page, ids[:5], set_to="together")
+    expected |= {uid: many_label(titles[uid], "1000 W", "percent", "together") for uid in ids[:5]}
+    assert_clean(page, 5, 9)
+    assert zone_labels(page) == expected
+
+    page = await apply(manager, page, ids[5:7], set_to="temperature")
+    assert_clean(page, 7, 9)
+    for uid in ids[5:7]:
+        start = many_label(titles[uid], "1000 W", "temperature")
+        assert zone_labels(page)[uid].startswith(f"{start} · "), uid
+        expected[uid] = zone_labels(page)[uid]
+    assert zone_labels(page) | expected == zone_labels(page)
+
+    page = await apply(manager, page, ids[7:], set_to="alone_from", own_w=400)
+    assert_clean(page, 9, 9)
+    last = selector_text("zone_line", "alone_from", limit="400 W")
+    for uid in ids[7:]:
+        start = many_label(titles[uid], "1000 W", "percent")
+        assert zone_labels(page)[uid] == f"{start} · {last}"
+
+    menu = await apply(manager, page, [])
+    assert menu["type"] is FlowResultType.MENU, menu
+    stored = {
+        **dict.fromkeys(ids[:5], TOGETHER),
+        **dict.fromkeys(ids[5:7], TEMPERATURE),
+        **dict.fromkeys(ids[7:], alone_from(400)),
+    }
+    assert flow_of(manager, menu)._options["zones"] == stored
+    result = await pick(manager, menu, "finish" if kind == "config" else "save")
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    [entry] = entries(hass)
+    assert entry.options == {"zones": stored}
+
+
+Refusal = tuple[list[str], dict[str, Any], str, str]
+"""The zones ticked, the answers, the field the error stands on, its code."""
+EVERY = ["za", "zb", "zc"]
+
+
+def misfit(code: str, zone: str, **limits: str) -> str:
+    return selector_text("misfit", code, zone=zone, **limits)
+
+
+@pytest.mark.parametrize(
+    ("threshold", "ticked", "answers", "key", "code", "named", "figures"),
+    [
+        ("0", EVERY, {}, "set_to", "not_chosen", [], {}),
+        ("0", EVERY, {"set_to": "alone_from"}, "own_w", "not_given", [], {}),
+        (
+            "0",
+            EVERY,
+            {"set_to": "alone_from", "own_w": math.nan},
+            "own_w",
+            "out_of_range",
+            [],
+            {"low": "1", "high": "100"},
+        ),
+        (
+            "0",
+            EVERY,
+            {"set_to": "alone_from", "own_w": 0},
+            "own_w",
+            "out_of_range",
+            [],
+            {"low": "1", "high": "100"},
+        ),
+        (
+            "0",
+            EVERY,
+            {"set_to": "alone_from", "own_w": 100_001},
+            "own_w",
+            "out_of_range",
+            [],
+            {"low": "1", "high": "100"},
+        ),
+        (
+            "400",
+            EVERY,
+            {"set_to": "alone_from", "own_w": 400},
+            "own_w",
+            "own_needless",
+            [],
+            {"threshold": "400"},
+        ),
+        (
+            "400",
+            EVERY,
+            {"set_to": "alone_from", "own_w": 900},
+            "own_w",
+            "own_needless",
+            [],
+            {"threshold": "400"},
+        ),
+        (
+            "0",
+            EVERY,
+            {"set_to": "alone_from", "own_w": 600},
+            "own_w",
+            "own_not_all",
+            [("own_too_high", "Zone B", {"high": "500 W"})],
+            {},
+        ),
+        (
+            "0",
+            ["zc", "za", "zb"],  # named in the list's order, whatever was ticked first
+            {"set_to": "alone_from", "own_w": 1500},
+            "own_w",
+            "own_not_all",
+            [
+                ("own_too_high", "Zone B", {"high": "500 W"}),
+                ("own_too_high", "Zone C", {"high": "1000 W"}),
+            ],
+            {},
+        ),
+        (
+            "1",  # no watts are under it
+            EVERY,
+            {"set_to": "alone_from", "own_w": 1},
+            "own_w",
+            "own_needless",
+            [],
+            {"threshold": "1"},
+        ),
+    ],
+    ids=[
+        "nothing-chosen",
+        "no-watts",
+        "nan",
+        "zero",
+        "over-the-range",
+        "at-the-threshold",
+        "over-the-threshold",
+        "over-one-zones-power",
+        "two-zones",
+        "no-room",
+    ],
+)
+@pytest.mark.parametrize("kind", KINDS)
+async def test_a_refusal_sets_no_zone_and_keeps_what_was_answered(
+    hass: HomeAssistant,
+    kind: str,
+    threshold: str,
+    ticked: list[str],
+    answers: dict[str, Any],
+    key: str,
+    code: str,
+    named: list[tuple[str, str, dict[str, str]]],
+    figures: dict[str, str],
+) -> None:
+    vt_house(hass, zones=THREE, data=POWERS)  # 2000 W, 500 W, 1000 W
+    vt_power(hass, threshold)
+    before = {"zones": {"zb": TEMPERATURE}}
+    manager, menu = await opened(hass, kind, before)
+    page = await apply(manager, await open_many(manager, menu), ticked, **answers)
+
+    assert page["step_id"] == "many"
+    assert error_codes(page) == {key: code}
+    assert flow_of(manager, page)._options == before  # not even the zones that fit
+    assert sorted(ticked_of(page)) == sorted(ticked)
+    assert shown_of(page, "set_to") == answers.get("set_to", MISSING)
+    own = answers.get("own_w", MISSING)
+    if isinstance(own, float) and math.isnan(own):
+        assert math.isnan(shown_of(page, "own_w"))
+    else:
+        assert shown_of(page, "own_w") == own
+
+    notes = page["description_placeholders"]
+    assert notes["field"] == field_label(kind, "many", key)
+    assert notes["zones"] == ", ".join(misfit(c, zone, **limits) for c, zone, limits in named)
+    for name, figure in figures.items():
+        assert notes[name].startswith(figure), name
+    assert not re.search(r"\{\w+\}", error_text(kind, code, **notes))
+    assert (notes["done"], notes["all"]) == ("1", "3")
+
+    menu = await apply(manager, page, [])  # ... and the page can still be left
+    assert menu["type"] is FlowResultType.MENU
+    assert flow_of(manager, menu)._options == before
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"set_to": "together"},
+        {"set_to": "alone_from", "own_w": 300},
+        {"set_to": "alone_from"},  # the way is named before the watts
+    ],
+    ids=["together", "alone-from", "alone-from-no-watts"],
+)
+@pytest.mark.parametrize("kind", KINDS)
+async def test_by_power_a_zone_without_a_request_refuses_them_all(
+    hass: HomeAssistant, kind: str, answers: dict[str, Any]
+) -> None:
+    vt_house(hass, zones=THREE, data={"za": no_percent(), "zb": relay(), "zc": no_percent()})
+    vt_power(hass, "0")
+    manager, menu = await opened(hass, kind)
+    page = await apply(manager, await open_many(manager, menu), EVERY, **answers)
+    assert error_codes(page) == {"set_to": "no_percent"}
+    named = [misfit("no_percent", title) for title in ("Zone A", "Zone C")]
+    assert page["description_placeholders"]["zones"] == ", ".join(named)
+    assert flow_of(manager, page)._options == {}
+    # unticked as the error says, the rest is set
+    page = await apply(manager, page, ["zb"], **answers | {"own_w": 300})
+    assert_clean(page, 1, 3)
+    assert set(flow_of(manager, page)._options["zones"]) == {"zb"}
+
+
+async def test_by_temperature_a_zone_without_a_request_or_a_power_is_set_too(
+    hass: HomeAssistant,
+) -> None:
+    vt_house(hass, zones=THREE, data={"za": no_percent(), "zb": relay(1), "zc": relay()})
+    manager, menu = await opened(hass, "config")
+    page = await apply(manager, await open_many(manager, menu), EVERY, set_to="temperature")
+    assert_clean(page, 3, 3)
+    assert flow_of(manager, page)._options == {"zones": dict.fromkeys(EVERY, TEMPERATURE)}
+
+
+async def test_a_zone_without_a_power_is_not_refused_own_watts(hass: HomeAssistant) -> None:
+    """As on its own page: there is nothing to judge the watts by."""
+    vt_house(hass, zones=THREE, data={"za": relay(1), "zb": relay(1000), "zc": relay()})
+    vt_power(hass, "0")
+    manager, menu = await opened(hass, "config")
+    page = await open_many(manager, menu)
+    page = await apply(manager, page, ["za", "zb"], set_to="alone_from", own_w=900)
+    assert_clean(page, 2, 3)
+    stored = dict.fromkeys(("za", "zb"), alone_from(900))
+    assert flow_of(manager, page)._options == {"zones": stored}
+
+
+@pytest.mark.parametrize("bad", ["300", True, [300]], ids=repr)
+async def test_watts_that_are_no_number_are_refused_by_the_page_itself(
+    hass: HomeAssistant, bad: Any
+) -> None:
+    """The step is given the answer itself: Home Assistant's own check of the form stands before
+    it."""
+    vt_house(hass, zones=THREE, data=POWERS)
+    manager, menu = await opened(hass, "config")
+    flow = flow_of(manager, await open_many(manager, menu))
+    page = await flow.async_step_many({"zones": EVERY, "set_to": "alone_from", "own_w": bad})
+    assert error_codes(page) == {"own_w": "out_of_range"}
+    assert flow._options == {}
+
+
+async def test_an_answer_without_the_ticks_after_a_refusal_ticks_none(
+    hass: HomeAssistant,
+) -> None:
+    """The ticks shown again are no answer: left out of the next one, they set nothing."""
+    vt_house(hass, zones=THREE, data=POWERS)
+    manager, menu = await opened(hass, "options")
+    page = await apply(manager, await open_many(manager, menu), EVERY, set_to="alone_from")
+    assert error_codes(page) == {"own_w": "not_given"}
+    menu = await send(manager, page, {"set_to": "temperature"})
+    assert menu["type"] is FlowResultType.MENU
+    assert flow_of(manager, menu)._options == {}
+
+
+@pytest.mark.parametrize(
+    ("threshold", "code", "names", "weak"),
+    [
+        ("1500", "set", {"power": "1500 W"}, "Zone B, Zone C"),
+        ("1000", "set", {"power": "1000 W"}, "Zone B"),
+        ("500", "set", {"power": "500 W"}, None),
+        ("0", "off", {}, None),
+        ("unavailable", "unknown", {}, None),
+    ],
+    ids=["two-too-small", "one-at-the-threshold", "none-too-small", "off", "not-readable"],
+)
+@pytest.mark.parametrize("language", ["en", "pl"])
+async def test_the_page_of_many_says_the_threshold_and_who_cannot_reach_it_alone(
+    hass: HomeAssistant,
+    language: str,
+    threshold: str,
+    code: str,
+    names: dict[str, str],
+    weak: str | None,
+) -> None:
+    """The risk of "together", told before anything is chosen."""
+    hass.config.language = language
+    vt_house(hass, zones=THREE, data=POWERS)  # 2000 W, 500 W, 1000 W
+    vt_power(hass, threshold)
+    manager, menu = await opened(hass, "config")
+    notes = (await open_many(manager, menu))["description_placeholders"]
+    assert notes["threshold_note"] == selector_text("threshold_note", code, language, **names)
+    said = "" if weak is None else selector_text("alone", "never_many", language, zones=weak)
+    assert notes["weak_note"] == said
+    assert notes["power_note"] == ""
+
+
+async def test_the_page_of_many_names_the_zones_without_a_power(hass: HomeAssistant) -> None:
+    """They are not among those too small, nor is a zone that cannot call by power at all."""
+    data = {"za": relay(1), "zb": no_percent(500), "zc": relay(1000)}
+    vt_house(hass, zones=THREE, data=data)
+    vt_power(hass, "1500")
+    manager, menu = await opened(hass, "config")
+    notes = (await open_many(manager, menu))["description_placeholders"]
+    assert notes["power_note"] == selector_text("power_note", "no_power", zones="Zone A")
+    assert notes["weak_note"] == selector_text("alone", "never_many", zones="Zone C")
+
+
+async def test_the_page_of_many_shows_limits_in_home_assistants_unit(hass: HomeAssistant) -> None:
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    vt_house(hass, zones=THREE, data=dict.fromkeys(EVERY, relay()))
+    manager, menu = await opened(hass, "config")
+    page = await apply(manager, await open_many(manager, menu), EVERY, set_to="temperature")
+    for label in zone_labels(page).values():
+        assert "°F" in label
+        assert "°C" not in label
+
+
+async def test_a_title_with_braces_is_named_as_it_stands(hass: HomeAssistant) -> None:
+    zones = (("za", "Zone {low}", True), ("zb", "Zone {zone}", True))
+    vt_house(hass, zones=zones, data={"za": relay(600), "zb": relay(500)})
+    manager, menu = await opened(hass, "config")
+    page = await open_many(manager, menu)
+    page = await apply(manager, page, ["za", "zb"], set_to="alone_from", own_w=700)
+    named = [selector_text("misfit", "own_too_high", high=high) for high in ("600 W", "500 W")]
+    titles = ("Zone {low}", "Zone {zone}")
+    expected = [text.replace("{zone}", title) for text, title in zip(named, titles, strict=True)]
+    assert page["description_placeholders"]["zones"] == ", ".join(expected)
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {},
+        {"set_to": "temperature"},
+        {"set_to": "together"},
+        {"set_to": "alone_from"},
+        {"set_to": "alone_from", "own_w": 0},
+        {"set_to": "alone_from", "own_w": 300},
+    ],
+    ids=repr,
+)
+@pytest.mark.parametrize("kind", KINDS)
+async def test_apply_with_nothing_ticked_leads_to_the_menu_and_changes_nothing(
+    hass: HomeAssistant, kind: str, answers: dict[str, Any]
+) -> None:
+    vt_house(hass, zones=THREE, data={"za": no_percent(), "zb": relay()})
+    manager, menu = await opened(hass, kind, {"zones": {"za": TEMPERATURE}})
+    # the menu as drawn with what is stored
+    menu = await send(manager, await pick(manager, menu, "zones"), {})
+    state = state_of(menu)
+    menu = await apply(manager, await open_many(manager, menu), [], **answers)
+    assert menu["type"] is FlowResultType.MENU, menu
+    assert menu["step_id"] == ("menu" if kind == "config" else "init")
+    assert flow_of(manager, menu)._options == {"zones": {"za": TEMPERATURE}}
+    assert state_of(menu) == state
+
+
+@pytest.mark.parametrize(
+    ("record", "answers", "stored", "changed"),
+    [
+        (
+            {"way": "temperature", "own_k": 0.5, "may_call": False, "keep": "never"},
+            {"set_to": "temperature"},
+            {"way": "temperature", "own_k": 0.5, "may_call": False, "keep": "never"},
+            False,
+        ),
+        (HELPS | {"keep": "never"}, {"set_to": "together"}, TOGETHER, True),
+        (alone_from(300), {"set_to": "together"}, TOGETHER, True),
+        (TOGETHER, {"set_to": "together"}, TOGETHER, False),
+    ],
+    ids=["never-alone-and-limit-stay", "never-alone-replaced", "watts-dropped", "the-same-again"],
+)
+async def test_what_the_page_does_not_show_stays_and_only_a_change_is_told(
+    hass: HomeAssistant,
+    record: dict[str, Any],
+    answers: dict[str, Any],
+    stored: dict[str, Any],
+    changed: bool,
+) -> None:
+    vt_house(hass, zones=THREE, data=POWERS)
+    other = {"way": "temperature", "may_call": False, "keep": "never"}
+    manager, menu = await opened(hass, "options", {"zones": {"za": record, "zc": other}})
+    page = await apply(manager, await open_many(manager, menu), ["za"], **answers)
+    assert flow_of(manager, page)._options == {"zones": {"za": stored, "zc": other}}
+    menu = await apply(manager, page, [])
+    assert (main_label("options", "zones") in state_of(menu)) is changed
+
+
+@pytest.mark.parametrize("kind", KINDS)
+async def test_a_group_applied_is_not_stored_when_the_flow_is_closed(
+    hass: HomeAssistant, kind: str
+) -> None:
+    vt_house(hass, zones=THREE, data=POWERS)
+    manager, menu = await opened(hass, kind)
+    page = await apply(manager, await open_many(manager, menu), EVERY, set_to="temperature")
+    assert_clean(page, 3, 3)
+    manager.async_abort(page["flow_id"])
+    await hass.async_block_till_done()
+    assert [dict(entry.options) for entry in entries(hass)] == ([] if kind == "config" else [{}])
+
+
+def uncount(hass: HomeAssistant, *uids: str) -> None:
+    """VT no longer counts these zones."""
+    for uid in uids:
+        entry = hass.config_entries.async_get_entry(uid)
+        assert entry is not None
+        data = {**entry.data, "used_by_controls_central_boiler": False}
+        hass.config_entries.async_update_entry(entry, data=data)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+async def test_a_zone_vt_no_longer_counts_is_left_out(hass: HomeAssistant, kind: str) -> None:
+    vt_house(hass, zones=THREE, data=POWERS)
+    manager, menu = await opened(hass, kind)
+    page = await open_many(manager, menu)
+    uncount(hass, "za")
+    # its own limit would refuse these watts: it is gone, so it does not
+    page = await apply(manager, page, EVERY, set_to="alone_from", own_w=100)
+    assert_clean(page, 2, 2)
+    assert set(zone_labels(page)) == {"zb", "zc"}
+    assert flow_of(manager, page)._options == {
+        "zones": dict.fromkeys(("zb", "zc"), alone_from(100))
+    }
+
+
+async def test_when_every_ticked_zone_is_gone_nothing_is_written(hass: HomeAssistant) -> None:
+    vt_house(hass, zones=THREE, data=POWERS)
+    manager, menu = await opened(hass, "options")
+    page = await open_many(manager, menu)
+    uncount(hass, "za")
+    page = await apply(manager, page, ["za"], set_to="temperature")
+    assert page["step_id"] == "many"
+    assert error_codes(page) == {}
+    assert ticked_of(page) == []
+    assert flow_of(manager, page)._options == {}
+    menu = await apply(manager, page, [])
+    assert state_of(menu) == selector_text("menu_state", "unchanged")
+
+
+@pytest.mark.parametrize("ticked", [EVERY, []], ids=["ticked", "none-ticked"])
+@pytest.mark.parametrize("kind", KINDS)
+async def test_with_fewer_than_two_zones_left_there_is_only_the_list(
+    hass: HomeAssistant, kind: str, ticked: list[str]
+) -> None:
+    vt_house(hass, zones=THREE, data=POWERS)
+    manager, menu = await opened(hass, kind)
+    page = await open_many(manager, menu)
+    uncount(hass, "za", "zb")
+    form = await apply(manager, page, ticked, set_to="temperature")
+    assert form["step_id"] == "zones"
+    assert MANY not in [value for value, _ in select_options(form, "zone")]
+    assert flow_of(manager, form)._options == {}

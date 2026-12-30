@@ -2,8 +2,8 @@
 
 A **point** is what held from its time until the next point: the sum of each way — by temperature
 as a share of its start, by power in watts, with VT's power threshold, at which it starts the
-boiler, beside it — the call, who decided and each zone's state. A sum under its start is never
-rounded up to it. Only what changed makes a point.
+boiler, and the watts under which it ends a call beside it — the call, who decided and each zone's
+state. A sum under its start is never rounded up to it. Only what changed makes a point.
 
 **How many points.** At most one a minute: the minute's last change stands, at its own time, and
 one that turned back within the minute leaves none. Beside it every change of the call is kept at
@@ -101,6 +101,9 @@ class HistoryPoint:
     decided_by: DecidedBy
     zones: tuple[tuple[str, ZoneMark], ...]
     """(zone id, state). In a ``History``: only the known ones, by id."""
+    end_w: int | None = None
+    """The watts under which the sum by power ends a call, by the setting then: the threshold less
+    the hysteresis, 0 for only at nothing; None: no threshold, or not known."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,14 +172,16 @@ def _clean(point: HistoryPoint, marks: Mapping[str, ZoneMark]) -> HistoryPoint |
     if at is None or at < 0.0:
         return None
     shortage, asked, threshold = map(_amount, (point.shortage, point.asked_w, point.threshold_w))
+    start, end = round(threshold or 0.0) or None, _amount(point.end_w)
     return HistoryPoint(
         at=at,
         shortage=None if shortage is None else _rounded(shortage, 4, 1.0),
         asked_w=None if asked is None else max(int(_rounded(asked, 0, threshold or None)), 0),
-        threshold_w=round(threshold or 0.0) or None,
+        threshold_w=start,
         call=point.call if point.call is True or point.call is False else None,
         decided_by=DecidedBy.PLUGIN if point.decided_by == DecidedBy.PLUGIN else DecidedBy.VT,
         zones=_known(marks),
+        end_w=None if start is None or end is None or end > start else round(end),
     )
 
 
@@ -306,8 +311,8 @@ def _changes(history: History) -> Iterator[tuple[HistoryPoint, list[tuple[int, Z
 def to_data(history: History) -> dict[str, Any]:
     """What the store keeps, times in whole seconds:
     ``{last_seen, zones: [[id, title]], points: [text], gaps: [[from, to]]}``, each text the JSON
-    of ``[t, shortage, asked_w, threshold_w, call, decider, [index, state, index, state, …]]`` with
-    the codes of ``_DECIDERS`` and ``_MARKS``."""
+    of ``[t, shortage, asked_w, threshold_w, call, decider, [index, state, index, state, …],
+    end_w]`` with the codes of ``_DECIDERS`` and ``_MARKS``."""
     points = [
         json.dumps(
             [
@@ -318,6 +323,7 @@ def to_data(history: History) -> dict[str, Any]:
                 point.call,
                 _DECIDERS.index(point.decided_by),
                 [code for index, mark in changed for code in (index, _MARKS.index(mark))],
+                point.end_w,
             ],
             separators=(",", ":"),
         )
@@ -364,11 +370,14 @@ def _stored_point(
         row = json.loads(text)
     except ValueError, RecursionError:
         return None
-    if not isinstance(row, list) or len(row) != 7:
+    if not isinstance(row, list) or len(row) not in (7, 8):
         return None
-    at, shortage, asked_w, threshold_w, call, decider, codes = row
+    at, shortage, asked_w, threshold_w, call, decider, codes, *rest = row
+    end_w = rest[0] if rest else None  # a row of before the end was recorded has none
     if not _is_place(decider, _DECIDERS) or not isinstance(codes, list) or len(codes) % 2:
         return None
+    if call is not None and not isinstance(call, bool):
+        return None  # not a row of this record: an earlier one had another value in this place
     after = dict(marks)
     for index, code in zip(codes[::2], codes[1::2], strict=True):
         if not zones:
@@ -380,7 +389,7 @@ def _stored_point(
             after[zone[0]] = _MARKS[code]
     # every other value of the row is checked there
     point = _clean(
-        HistoryPoint(at, shortage, asked_w, threshold_w, call, _DECIDERS[decider], ()), after
+        HistoryPoint(at, shortage, asked_w, threshold_w, call, _DECIDERS[decider], (), end_w), after
     )
     return None if point is None else (point, after)
 
@@ -441,7 +450,7 @@ def from_data(data: object, now: object) -> History:
 def answer_of(history: History, now: float) -> dict[str, Any]:
     """The record as the dashboard's command sends it at ``now``, times in whole UTC seconds:
     ``{from, to, zones: [{id, title}], points: [[t, shortage, asked_w, threshold_w, call,
-    decided_by, [[zone_index, state]]]], gaps: [[from, to]]}``."""
+    decided_by, [[zone_index, state]], end_w]], gaps: [[from, to]]}``."""
     kept = _until(history, now)
     gaps = kept.gaps
     if kept.last_seen is not None and now - kept.last_seen > GAP_S:
@@ -463,6 +472,7 @@ def answer_of(history: History, now: float) -> dict[str, Any]:
                 point.call,
                 point.decided_by.value,
                 [[index, mark.value] for index, mark in changed],
+                point.end_w,
             ]
             for point, changed in _changes(replace(kept, points=points))
         ],
