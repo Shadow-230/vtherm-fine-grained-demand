@@ -177,6 +177,20 @@ def older_vt(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delattr(VersatileThermostatAPI, "_get_central_boiler_runtime")
 
 
+@pytest.fixture
+def active_by_the_valve_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """VT as its first beta of 14 is: a thermostat over heads whose valves VT drives is "active" by
+    the valves' reported opening, whatever the heads report."""
+    from custom_components.versatile_thermostat.thermostat_climate_valve import (
+        ThermostatOverClimateValve,
+    )
+
+    def is_device_active(self: Any) -> bool:
+        return any(valve.is_device_active is True for valve in self._underlyings_valve_regulation)
+
+    monkeypatch.setattr(ThermostatOverClimateValve, "is_device_active", property(is_device_active))
+
+
 class World:
     """A Home Assistant with the test's inputs, VT's entries and, when asked, the runtime."""
 
@@ -1550,9 +1564,30 @@ async def test_a_head_that_is_off_is_closed_whatever_the_valve_reports(world: Wo
     await trv_house(world, mode="off", action="off", opening=100)
     runtime = await world.plugin()
     await world.advance(900)
-    assert vt_view(world).is_device_active is False
+    assert [str(u.observed_hvac_mode) for u in vt_view(world).underlying_diagnostics] == ["off"]
     assert world.zone(ZONE_T).reading.given.opening is False
     assert runtime.command is False
+    assert world.state(BOILER) == "off"
+
+
+async def test_a_head_that_is_off_is_closed_also_where_vt_calls_it_active_by_its_valve(
+    world: World, active_by_the_valve_alone: None
+) -> None:
+    """VT 14: the valve's report alone makes the thermostat active; the boiler must not start for
+    a head that is off, and must once the head is on again."""
+    await trv_house(world, mode="off", action="off", opening=100)
+    runtime = await world.plugin()
+    await world.advance(900)
+    assert vt_view(world).is_device_active is True
+    assert world.zone(ZONE_T).problem is None  # known and closed, not unknown
+    assert world.zone(ZONE_T).reading.given.opening is False
+    assert runtime.command is False
+    assert world.state(BOILER) == "off"
+    world.trv(mode="heat", action="idle", opening=100)
+    await world.advance(120)
+    assert world.zone(ZONE_T).reading.given.opening is True
+    assert runtime.command is True
+    assert world.state(BOILER) == "on"
 
 
 async def test_a_head_that_reports_heating_is_open_as_vt_says_it(world: World) -> None:

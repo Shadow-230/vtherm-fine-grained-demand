@@ -248,7 +248,11 @@ again in the released sources before code relies on it.
   and the tests run against (the owner, 2026-12-26). GitHub's "latest" is still **13.0.2**
   (2026-12-25, commit `ccf4fb451f369e11a81bcbd41c572a293e041bff`). VT 13.1.1 (2026-12-29, a pre-release
   too, commit `b753270f985f23072f9450f0e1b58f0994fbd2d4`) leaves the central boiler and the plugins' side
-  as they were; `tests/test_with_vt.py` passed with it once, on this machine (2026-12-30). `vtherm_api` **0.15.0** (2026-12-23). SmartPI 1.1.3 was
+  as they were; `tests/test_with_vt.py` passed with it once, on this machine (2026-12-30). VT 14.0.0-beta1
+  (2026-12-30, commit `36e2b196b9136fb8159f0d78c00a6190f621c43c`) keeps the decider; there
+  `is_device_active` of a thermostat over heads whose valves VT drives is the valves' reported opening
+  alone, so `zones.py` closes a zone whose heads are all off. The one test that fails with it states
+  how 13.1.0 answers. `vtherm_api` **0.15.0** (2026-12-23). SmartPI 1.1.3 was
   the newest on 2026-12-14.
 - The central boiler's extension point: `vtherm_api` 0.15.0 has the plugin's side (the decider,
   `vtherm_api/central_boiler.py`); VT's side (pull request #2358, commit `88cda8f`) is in VT from
