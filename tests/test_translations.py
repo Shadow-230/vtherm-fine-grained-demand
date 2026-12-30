@@ -360,6 +360,7 @@ HEAT_CALL_STATES: dict[str, set[str] | None] = {
     "vt_thresholds": {"on", "off"},
     "vt_boiler": {"on", "off"},
     "asked_w": None,
+    "end_w": None,
     "temperature_unit": None,
     "vt_power_threshold": None,
     "zones_calling": None,
@@ -388,7 +389,7 @@ ZONE_STATES: dict[str, set[str] | None] = {
     "own_limit": None,
     "own_limit_w": None,
     "to_end": None,
-    "to_end_w": None,
+    "end_w": None,
     "asking_share": None,
     "rogue": None,
     "never": values(NeverCall),
@@ -1100,6 +1101,9 @@ GONE_NAMES = {
     "end_too_high",
     "own_pct",
     "alone_by",
+    # the least request that counted, and an end told as what is left to it
+    "own_too_low",
+    "to_end_w",
 }
 """Names no key of any translation may have any more."""
 OBSERVING = {
@@ -1323,7 +1327,6 @@ UNIT_PATTERNS = (
 PLAN_ERRORS = [
     "out_of_range",
     "not_chosen",
-    "own_too_low",
     "own_too_high",
     "own_needless",
     "own_no_room",
@@ -1475,7 +1478,6 @@ ALONE_PLACEHOLDERS = {
 }
 THRESHOLD_PLACEHOLDERS = {"set": {"power"}, "off": NO_PLACEHOLDER, "unknown": NO_PLACEHOLDER}
 ERROR_PLACEHOLDERS = {
-    "own_too_low": {"field", "low"},
     "own_too_high": {"field", "high"},
     "own_needless": {"field", "threshold"},
     "own_no_room": {"threshold"},
@@ -1594,11 +1596,12 @@ def test_every_reason_of_the_two_sums_has_its_text(language: str, reason: str) -
     "path",
     [
         ("binary_sensor", "heat_call", "asked_w"),
+        ("binary_sensor", "heat_call", "end_w"),
         ("binary_sensor", "heat_call", "vt_power_threshold"),
         ("sensor", "zone_request", "asked_w"),
         ("sensor", "zone_request", "power_w"),
         ("sensor", "zone_request", "own_limit_w"),
-        ("sensor", "zone_request", "to_end_w"),
+        ("sensor", "zone_request", "end_w"),
     ],
     ids=lambda path: f"{path[1]}-{path[2]}",
 )
@@ -1645,8 +1648,12 @@ def test_the_pages_show_the_lines_the_plugin_fills_in(language: str) -> None:
     for kind in KINDS:
         steps = tree[kind]["step"]
         home = steps["home"]
-        assert {"threshold_note", "power_note", "pictures"} <= placeholders(home["description"])
-        assert "percent" not in home["sections"]  # nothing is set for the zones by power
+        assert placeholders(home["description"]) == {"power_note", "pictures"}
+        assert list(home["sections"]) == ["temperature", "power", "common"]
+        by_power = home["sections"]["power"]
+        assert placeholders(by_power["description"]) == {"threshold_note"}
+        assert set(by_power["data"]) == set(by_power["data_description"]) == {"hysteresis_w"}
+        assert placeholders(by_power["data_description"]["hysteresis_w"]) == set()
         assert "lasts_min" in home["sections"]["temperature"]["data"]
         assert "lasts_min" not in home["sections"]["common"]["data"]
         described = steps["zone"]["data_description"]
@@ -1655,6 +1662,31 @@ def test_the_pages_show_the_lines_the_plugin_fills_in(language: str) -> None:
         assert placeholders(described["own_w"]) == set()
         assert steps["zone"]["data"]["start_by"].strip()
         assert steps["zone"]["data"]["own_w"].strip()
+
+
+@pytest.mark.parametrize(
+    ("language", "word", "cost"),
+    [("en.json", "hysteresis", "longer"), ("pl.json", "histereza", "dłużej")],
+)
+def test_the_hysteresis_says_where_a_call_by_power_ends_and_what_more_of_it_costs(
+    language: str, word: str, cost: str
+) -> None:
+    """The example is the difference it names; a zone's own watts and a zone heated on alone point
+    to the same setting, by its name."""
+    tree = tree_of(language)
+    for kind in KINDS:
+        steps = tree[kind]["step"]
+        by_power = steps["home"]["sections"]["power"]
+        text = by_power["data_description"]["hysteresis_w"]
+        start, less, end = (int(number) for number in re.findall(r"(\d+) W", text))
+        assert start - less == end
+        assert cost in text
+        assert tree["selector"]["start_by"]["options"]["alone_from"] in text
+        assert by_power["data"]["hysteresis_w"].lower() == word
+        described = steps["zone"]["data_description"]
+        assert word in described["own_w"]
+        assert steps["home"]["title"] in described["own_w"]
+        assert word in described["keep"]
 
 
 @pytest.mark.parametrize("language", ALL_LANGUAGES)
@@ -1711,7 +1743,7 @@ def test_the_repairs_of_the_watts_are_told_apart_by_their_titles(language: str) 
 def test_an_off_threshold_is_told_with_its_cost_where_it_is_set(language: str, word: str) -> None:
     """On "Home": the threshold is off now, and only a zone with watts of its own starts."""
     tree = tree_of(language)
-    home = tree["options"]["step"]["home"]["description"]
+    home = tree["options"]["step"]["home"]["sections"]["power"]["description"]
     assert word in home.lower()
     assert "Versatile Thermostat" in home
     line = tree["selector"]["threshold_note"]["options"]["off"]
