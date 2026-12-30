@@ -9,12 +9,17 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 
 - **By power the call now ends in watts.** The zones hold it until together they ask for less than
-  VT's power threshold less a hysteresis, a new setting on the page "Home" under "Zones that call by
+  VT's power threshold minus a hysteresis, a new setting on the page "Home" under "Zones that call by
   power" (50 W to begin with, 0 for none). With a threshold of 350 W the boiler starts at 350 W and
-  stops under 300 W. A zone "also alone, from" a given power ends under that power less the same.
+  stops under 300 W. A zone "also alone, from a given power" ends under that power minus the same.
   Before: each zone was heated until it asked for less than 5 % of its power, whatever the threshold.
-  By power the boiler may now stop earlier than before. Nothing to do after the update.
-- **By power every request counts,** however small. Before: only from 7 % of the zone's power.
+  - By power the boiler may now stop earlier than before, and with a low threshold later.
+  - After the update: with a threshold of 50 W or less set a smaller hysteresis, or the call goes on until
+    the zones ask for nothing.
+  - The zones' attribute "Left until the end (W)" (`to_end_w`) is gone; "Ends when it asks for less than
+    (W)" (`end_w`) takes its place. Change the templates and automations that used it.
+- **By power every request counts,** however small, and "Alone from" can be any whole number of watts from
+  1 on. Before: both only from 7 % of the zone's power.
 - **Many zones can be set at once.** Under "Zones", "Many zones at once" (from two zones on): tick a
   group, choose by power together with others, by power also alone from watts you give, or by
   temperature, and "Apply"; then take the next group. Watts that do not fit one ticked zone are set for

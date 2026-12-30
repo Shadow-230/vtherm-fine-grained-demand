@@ -125,17 +125,18 @@ _MEASURE: Final = (
 )
 _CALL: Final = (
     "The call: until the boiler has run in it, it is taken back as soon as no start holds (by "
-    "power: less hysteresis_w); after that it goes on until nothing holds it. end_w beside "
-    "asked_w: the zones by power hold it together until they ask for less; it is starts_at_w less "
-    "hysteresis_w, a setting of the home."
+    "power: already the level where it would end); after that it goes on until nothing holds it. "
+    "end_w beside asked_w: the zones by power hold it together until they ask for less; it is "
+    "starts_at_w minus hysteresis_w, a setting of the home."
 )
 _HOLDS: Final = (
     "What holds the call. By temperature each zone in it, until it has had enough (to_end); one "
     "that may not call alone only while the valve of another zone in the call is open, or while it "
     "is still cold and its setting keep allows it. By power the zones together, until asked_w is "
-    "under end_w; and a zone set to call alone from given watts by itself too, until it asks for "
-    "less than its own end_w: those watts less hysteresis_w. end_w 0: until they ask for nothing; "
-    "null: no such hold now."
+    "under end_w (one that may not call alone counts there at most as much as the others, unless "
+    "its keep is while_cold); and a zone set to call alone from given watts by itself too, until "
+    "it asks for less than its own end_w: those watts minus hysteresis_w. end_w 0: until they ask "
+    "for nothing; null: no such hold now."
 )
 _REASONS: Final = (
     "Reason resting: the call goes on, the boiler stands still until a relay is on again; no other "
@@ -434,16 +435,17 @@ class StatusTool(ReadTool):
         "decide. power: the watts the open zones ask for (asked_w); at starts_at_w the boiler "
         "starts. temperature: what the others fill of their start, 1. Either starts it, the two "
         "are never added. With call_has_run true the call goes on for zones_in_call: by "
-        "temperature until each has had enough, by power until asked_w is under end_w. After the "
-        "answer turns to heat VT still waits vt_activation_delay_s; a valve must stay open all "
-        "that time. zones_asking: how many need heat. boiler_command: VT's last command, worked "
-        "out from its questions, not a reading of the boiler. heat_unavailable: whether the "
-        "radiators get no heat from it. repairs: what needs the user. notes: more. Use it for "
+        "temperature until each has had enough, by power until they ask for under end_w (null: "
+        "notes). After the answer turns to heat VT still waits vt_activation_delay_s; a valve "
+        "must stay open all that time. zones_asking: how many need heat. boiler_command: VT's "
+        "last command, worked out from its questions, not a reading of the boiler. "
+        "heat_unavailable: whether the radiators get no heat from it. repairs: what needs the "
+        "user. notes: more. Use it for "
         "'does the house call the boiler, and why?'."
     )
     notes = (
-        f"{_MEASURE} {_CALL} {_REASONS} {_VT_SIDE} answer_age_s: since the plugin last judged the "
-        "house. "
+        f"{_MEASURE} {_CALL} {_HOLDS} {_REASONS} {_VT_SIDE} answer_age_s: since the plugin last "
+        "judged the house. "
         f"{_HIDDEN} zones_asking and zones_counted include them. {_CODES}"
     )
 

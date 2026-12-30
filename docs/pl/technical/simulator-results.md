@@ -19,7 +19,7 @@ symulator opisuje [dokumentacja techniczna](technical.md#7-testowanie).
   najgorsza strefa w każdym domu. **Niedobór** mówi, ile °C średnio brakuje strefie do nastawy. **Starty** to
   starty palnika na dobę, a **gaz** podany jest w kWh na dobę.
 - **Wcześniejsza beta** to reguła wcześniejszej bety wtyczki, z wartościami domyślnymi z danego dnia: strefy
-  miały w niej głosy. Obecną regułę opisują 3.8 (według temperatury), 3.9 (według mocy) i 3.10 (oba mechanizmy w jednym domu). **Próg VT** to własny próg
+  miały w niej głosy. Obecny mechanizm według temperatury opisuje 3.8; 3.9 (według mocy) i 3.10 (oba mechanizmy w jednym domu) dotyczą trzeciej bety. **Próg VT** to własny próg
   mocy VT, ustawiony na 2,8 % mocy wszystkich stref razem, chyba że tekst mówi inaczej. Jego opóźnienie
   aktywacji to 0 w seriach z 27.12.2026 i 2 minuty w seriach z 28.12.2026.
 - **Seria** to nazwa surowych wyników, z datą na początku. Nie ma ich w repozytorium.
@@ -242,8 +242,8 @@ wartościami domyślnymi z tamtego dnia: według temperatury 0,1 °C, według pr
 
 ### 3.9 Według mocy, wobec progu mocy VT
 
-Obecny mechanizm według mocy: strefa prosi o swoją moc razy prośbę regulatora, w watach, a kocioł rusza, gdy
-otwarte strefy proszą razem o tyle, ile wynosi próg mocy VT. To domy i dni z 3.8 z kodem decyzji samej wtyczki,
+Mechanizm według mocy z trzeciej bety: strefa prosiła o swoją moc razy prośbę regulatora, w watach, a kocioł ruszał, gdy
+otwarte strefy prosiły razem o tyle, ile wynosi próg mocy VT. To domy i dni z 3.8 z kodem decyzji samej wtyczki,
 każda strefa według mocy, obok własnej reguły VT. Każdy dom miał dwa progi: 2,8 % mocy wszystkich swoich stref
 (od 48 do 398 W) i 350 W (od 2,5 do 20 % tej mocy). Opóźnienie załączenia VT wynosiło 3 minuty, a przy regule VT
 z progiem 2,8 % 2 minuty. Seria: `2026-12-29-watts`. Te przebiegi, i te z 3.10, zrobiono z ówczesnymi
@@ -266,8 +266,8 @@ Za zimno o 0,1 °C, średnio i najzimniejsza; starty; gaz.
   strefie brakowało ciepła przez czas krótszy o 4 do 11 punktów w czterech kolumnach z pięciu, a w piątej tak
   samo długo. W dodatkowych przebiegach przy 700 W, poza tabelą, było to 13 do 24 punktów mniej, za 2 do 7
   startów na dobę więcej (bez prób ze SmartPI przy -8 °C).
-- **Przy samych zaworach grzejnikowych wezwania są dłuższe i jest ich mniej,** bo każda strefa grzeje do swojego końca, a wezwanie nie kończy się,
-  gdy suma spadnie poniżej progu. Palnik rusza mniej więcej tak samo często: w długim wezwaniu kocioł sam ustala
+- **Przy samych zaworach grzejnikowych wezwania są dłuższe i jest ich mniej,** bo każda strefa grzała wtedy do swojego końca, a wezwanie nie kończyło się,
+  gdy suma spadła poniżej progu. Palnik rusza mniej więcej tak samo często: w długim wezwaniu kocioł sam ustala
   sobie rytm.
 - **Wszystkie zawory zamknięte:** reguła VT wzywała wtedy kocioł jeszcze nawet przez 0,9 godziny na dobę, wtyczka
   najwyżej przez 0,03 (średnie z kolumn).

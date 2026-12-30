@@ -86,7 +86,7 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
 - **Power counts by itself.** By temperature a stronger zone calls sooner.
 - **Heats until the zones have had enough.** Once the boiler runs, it heats until the zones in the
   call have had enough. By temperature: 0.1 °C above the setpoint, or a valve the regulator has shut.
-  By power: the zones together ask for less than the power threshold less a hysteresis you set (50 W
+  By power: the zones together ask for less than the power threshold minus a hysteresis you set (50 W
   to begin with), so with 350 W it starts at 350 W and stops under 300 W.
 - **Heat only with an open valve:** the plugin does not call the boiler while VT reports every valve
   shut. Set VT's **Activation delay** to the time the valves need to open.

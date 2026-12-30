@@ -39,7 +39,7 @@
               "hysteresis_w": "Hysteresis"
             },
             "data_description": {
-              "hysteresis_w": "The boiler stops when the zones together ask for this much less than the threshold (350 W less 50 W: under 300 W). A zone “also alone, from a given power” ends the same way. More: fewer starts, longer burns; 0: none."
+              "hysteresis_w": "The boiler stops this much under the threshold (350 W, 50 W: under 300 W); a zone “also alone, from a given power” likewise. More: fewer starts, longer burns. As large as the threshold: until nobody asks."
             }
           },
           "common": {
@@ -83,8 +83,8 @@
           "limit_by": "At this limit the zone starts the boiler by itself, if it may.\n\n{auto}\n\n{relay_note}",
           "own_k": "A higher limit: the zone calls later and helps others less.",
           "start_by": "{alone}\n\n**Never alone:** it helps zones by power only; when only this zone is cold, it gets no heat, not even in frost.\n\n{relay_note_w}",
-          "own_w": "When this zone asks for at least this much, the boiler starts for it alone. Below that it only adds its watts to the others'. It ends below this power less the hysteresis from the page “Home”.",
-          "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day. By power: only from the threshold less hysteresis.\n\n**Never:** it waits until others start the boiler again."
+          "own_w": "When this zone asks for at least this much, the boiler starts for it alone. Below that it only adds its watts to the others'. It ends below this power minus the hysteresis from the page “Home”.",
+          "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day. By power: only while it asks for the threshold minus the hysteresis.\n\n**Never:** it waits until others start the boiler again."
         }
       },
       "many": {
@@ -562,7 +562,7 @@
               "hysteresis_w": "Hysteresis"
             },
             "data_description": {
-              "hysteresis_w": "The boiler stops when the zones together ask for this much less than the threshold (350 W less 50 W: under 300 W). A zone “also alone, from a given power” ends the same way. More: fewer starts, longer burns; 0: none."
+              "hysteresis_w": "The boiler stops this much under the threshold (350 W, 50 W: under 300 W); a zone “also alone, from a given power” likewise. More: fewer starts, longer burns. As large as the threshold: until nobody asks."
             }
           },
           "common": {
@@ -606,8 +606,8 @@
           "limit_by": "At this limit the zone starts the boiler by itself, if it may.\n\n{auto}\n\n{relay_note}",
           "own_k": "A higher limit: the zone calls later and helps others less.",
           "start_by": "{alone}\n\n**Never alone:** it helps zones by power only; when only this zone is cold, it gets no heat, not even in frost.\n\n{relay_note_w}",
-          "own_w": "When this zone asks for at least this much, the boiler starts for it alone. Below that it only adds its watts to the others'. It ends below this power less the hysteresis from the page “Home”.",
-          "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day. By power: only from the threshold less hysteresis.\n\n**Never:** it waits until others start the boiler again."
+          "own_w": "When this zone asks for at least this much, the boiler starts for it alone. Below that it only adds its watts to the others'. It ends below this power minus the hysteresis from the page “Home”.",
+          "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day. By power: only while it asks for the threshold minus the hysteresis.\n\n**Never:** it waits until others start the boiler again."
         }
       },
       "many": {

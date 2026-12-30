@@ -254,12 +254,13 @@ mała. Nie liczy się strefa wyłączona, z otwartym oknem, chłodząca albo z m
 zaczyna się od razu. Gdy wpiszesz więcej, strefy muszą wystarczać przez tyle czasu, przy otwartym
 zaworze. Przerwa trwająca 2 minuty lub dłużej zaczyna ten czas od nowa, poza przerwą przekaźnika, który
 doprowadził do startu, i 2 minutami po niej. Według mocy wezwanie zaczyna się od razu. Start się cofa,
-gdy żaden mechanizm nie ma dość, zanim kocioł zaczął pracować; według mocy „dość” to wtedy już poziom,
-na którym wezwanie by się skończyło (niżej), więc suma, która waha się przy progu, nie cofa wezwania.
+gdy żaden mechanizm nie ma dość, zanim kocioł zaczął pracować. Według mocy cofa się wtedy dopiero poniżej
+poziomu, na którym wezwanie by się skończyło. Suma, która waha się przy progu, nie cofa więc wezwania.
 
 **Kto jest w wezwaniu.** Każda otwarta strefa, która potrzebuje ciepła, gdy wezwanie się zaczyna. Inne
 dołączają, dopóki otwarty jest zawór strefy, która wołała, albo dopóki jeden mechanizm ma dość. Strefa
-„wołała”, gdy miała dość, by uruchomić kocioł sama, i może to robić.
+„wołała”, gdy miała dość, by uruchomić kocioł sama, i może to robić. Strefa według mocy wpuszcza inne
+tylko, dopóki strefy według mocy trzymają wezwanie.
 
 **Kiedy przestaje grzać.** Wezwanie jest jedno dla domu: gdy kocioł ruszy, trwa, dopóki trzyma je
 któryś mechanizm.
@@ -268,13 +269,13 @@ któryś mechanizm.
   jej regulator zamknął zawór.
 - **Według mocy** strefy trzymają je razem, aż proszą o mniej niż próg mocy minus **histereza**
   ([12.1](#121-dom)). Przy progu 350 W i histerezie 50 W kocioł rusza od 350 W, a wezwanie kończy się
-  poniżej 300 W. Suma trzyma wezwanie dopiero, gdy w nim osiągnęła próg.
+  poniżej 300 W. W każdym wezwaniu suma musi najpierw osiągnąć próg; dopiero wtedy je trzyma.
 - Strefa „także sama, od podanej mocy”, gdy raz poprosiła o tyle, trzyma wezwanie, aż prosi o mniej
   niż ta moc minus histereza.
-- Przekaźnik w przerwie nadal prosi, więc jego waty trzymają wezwanie. Kocioł stoi, gdy wszystkie
-  zawory są zamknięte.
-- Strefa według mocy w wezwaniu, którego strefy według mocy nie trzymają, grzeje się razem z innymi i
-  niczego nie trzyma.
+- Przekaźnik w przerwie nadal prosi, więc jego waty trzymają wezwanie. Czy kocioł wtedy grzeje: zobacz
+  „Przerwa przekaźnika” niżej.
+- Strefa według mocy w wezwaniu, którego strefy według mocy nie trzymają, grzeje się razem z innymi. Nie
+  trzyma wezwania, nie wpuszcza innych stref i nie podtrzymuje pracy kotła.
 
 - Strefa ma też dość, gdy od 2 minut jej regulator o nic nie prosi albo nie da się jej odczytać, gdy jej
   termometr milczy albo gdy zostanie wyłączona.
@@ -391,9 +392,10 @@ i strona „Podgląd” tylko pokazują; strona „Ustawienia” zmienia ustawie
 - **Kafelek domu** mówi, czy ciepło jest potrzebne i dlaczego; czy kocioł jest włączony, wyłączony albo
   niegotowy i jak długo może trwać jego start. Wskaźnik dla każdego używanego mechanizmu pokazuje, jak
   blisko do startu kotła, według mocy w watach, i zawsze to, gdzie kocioł rusza, także gdy pracuje. Według
-  mocy mówi też, gdzie staje: „rusza od 350 W, staje poniżej 300 W”. Gdy kocioł już pracował, linie pod
-  wskaźnikami mówią, jak długo trwa wezwanie: dla stref według mocy razem, dla każdej strefy trzymanej
-  własnymi watami, a według temperatury ile zostało każdej strefie. Mały wykres pokazuje ostatnie 6
+  mocy mówi też, gdzie staje: „rusza od 350 W, staje poniżej 300 W”; w wezwaniu, którego strefy według
+  mocy razem nie trzymają, mówi tylko o starcie. Gdy kocioł już pracował, linie pod wskaźnikami mówią, jak
+  długo trwa wezwanie: dla stref według mocy razem, dla każdej strefy, która trzyma je własnymi watami, a
+  według temperatury ile zostało każdej strefie. Mały wykres pokazuje ostatnie 6
   godzin. Niżej stoją strefy po nazwie: te, które się liczą, te, które potrzebują ciepła, ale się nie
   liczą, te, których nie da się odczytać, i te bez mechanizmu. Odnośnik „Więcej na stronie „Podgląd””
   prowadzi do powodów. Na górze stoją otwarte naprawy wtyczki, każda z odnośnikiem do Napraw.
@@ -404,8 +406,8 @@ i strona „Podgląd” tylko pokazują; strona „Ustawienia” zmienia ustawie
 
 **Na każdym termostacie** jeden kafelek mówi, co robi ta strefa: jej mechanizm, ile brakuje jej do
 nastawy albo o ile watów prosi, kiedy ona sama albo strefy razem uruchamiają kocioł i ile zostało, aż
-będzie miała dość (według mocy: poniżej ilu watów kończy, dopóki wezwanie trzymają jej własne
-waty).
+będzie miała dość (według mocy: poniżej ilu watów kończy się wezwanie, dla stref razem albo dla jej
+własnych watów).
 
 **Zakładka „Zone Boiler Demand”** ma dwie strony. „Podgląd” pokazuje:
 
@@ -490,7 +492,7 @@ Home Assistant nazywa ten zestaw narzędzi „Assist”, a w nowszych wersjach �
 
 | Narzędzie | Na co odpowiada |
 |---|---|
-| Boiler demand status | czy wtyczka woła kocioł i dlaczego, jak blisko startu jest każdy mechanizm, próg mocy z VT, dla których stref wezwanie jeszcze trwa, co robi z tym VT, „Brak ciepła z kotła”, otwarte naprawy |
+| Boiler demand status | czy wtyczka woła kocioł i dlaczego, jak blisko startu jest każdy mechanizm, próg mocy z VT, gdzie wezwanie według mocy się kończy, dla których stref jeszcze trwa, co robi z tym VT, „Brak ciepła z kotła”, otwarte naprawy |
 | Zones and the boiler | mechanizm każdej strefy, ile jej brakuje albo o ile prosi, jej własny próg, co ją wstrzymuje, jej temperatura, nastawa i moc |
 | Boiler demand history | kiedy w ostatnich 24 godzinach wtyczka wołała kocioł i które strefy potrzebowały ciepła |
 | Boiler demand settings | ustawienia domu i każdej strefy, ich wartości domyślne i to, które ustawienia domu są zmienione |
@@ -549,8 +551,10 @@ prosi VT, by zdecydował jeszcze raz, jeśli ostatnie polecenie VT różni się 
 jeden, gdy potwierdzisz to w naprawie ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
 
 **Automatyzacje, które zmieniają progi VT.** Ta, która zmienia próg mocy, zmienia też to, kiedy kocioł
-uruchamiają strefy według mocy. Wtyczka zauważa zmianę przy najbliższym sprawdzeniu, czyli w ciągu
-30 s. Liczba aktywnych urządzeń steruje kotłem tylko wtedy, gdy decydują progi VT.
+uruchamiają strefy według mocy i gdzie kończy się trwające wezwanie. Próg podniesiony ponad to, o co
+strefy proszą, albo ustawiony na 0, zatrzymuje kocioł, chyba że wezwanie trzyma strefa według temperatury
+albo własnymi watami. Wtyczka zauważa zmianę przy najbliższym sprawdzeniu, czyli w ciągu 30 s. Liczba
+aktywnych urządzeń steruje kotłem tylko wtedy, gdy decydują progi VT.
 
 **Podtrzymanie VT** (keep-alive: opóźnienie w konfiguracji kotła centralnego VT, po którym VT
 powtarza polecenie dla kotła) zostaje po stronie VT i działa dalej. Jeśli wezwanie do grzania
@@ -732,7 +736,7 @@ stateDiagram-v2
         state "Grzać" as Heat
         [*] --> Idle
         Idle --> Heat: wystarczają otwarte strefy jednego mechanizmu
-        Heat --> Idle: strefy w wezwaniu mają dość albo żaden otwarty zawór nie może podtrzymać pracy
+        Heat --> Idle: nic już nie trzyma wezwania albo żaden otwarty zawór nie może podtrzymać pracy
         Idle --> Heat: w wezwaniu jeden z jego przekaźników znów się włączył
     }
 
@@ -967,11 +971,11 @@ mechanizmu stoi na początku. Wybierz strefę, by ją ustawić, albo ustaw kilka
 | „Własny próg” (według temperatury) | „automatyczny, z mocy strefy” albo „podana wartość” od 0 do 2 °C: przy niej strefa woła sama | Wyższy próg: strefa woła później i mniej pomaga innym |
 | „Kiedy ta strefa uruchamia kocioł” (według mocy) | „razem z innymi strefami”, „także sama, od podanej mocy” albo „nigdy sama, tylko pomaga innym” ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)) | Trzeba wybrać. Strefa, która nigdy nie woła sama, nie dostanie ciepła, gdy zimno jest tylko w niej, nawet w mróz |
 | „Sama od” (według mocy) | Waty, od których strefa woła sama: najwyżej tyle, ile ma mocy, i mniej niż próg VT. Jej wezwanie kończy się poniżej tych watów minus histereza | Wartość spoza tego zakresu nie zostanie zapisana, a komunikat poda granicę. Gdy VT ogranicza każdą prośbę (`max_on_percent`), wpisz mniej, bo inaczej strefa tam nie dojdzie |
-| „Dogrzewanie, gdy inne strefy już skończyły” | Tylko gdy strefa nie może wołać sama | „gdy nadal zimno”: kocioł grzeje dalej, dopóki sama strefa wystarczałaby, by go uruchomić (według mocy: dopóki prosi o próg minus histereza); przy grzejniku za słabym na mróz cały dzień. „nigdy”: strefa czeka, aż inne strefy znów uruchomią kocioł |
+| „Dogrzewanie, gdy inne strefy już skończyły” | Tylko gdy strefa nie może wołać sama | „gdy nadal zimno”: kocioł grzeje dalej, dopóki sama strefa wystarczałaby, by go uruchomić (według mocy: dopóki prosi co najmniej o próg minus histereza); przy grzejniku za słabym na mróz cały dzień. „nigdy”: strefa czeka, aż inne strefy znów uruchomią kocioł |
 
-Strefa według mocy, która ma mniej mocy niż próg minus histereza, nigdy nie jest dogrzewana sama,
-cokolwiek tu ustawisz. Dopóki grzeją się inne strefy, strefa, która nie może wołać sama, grzeje się razem
-z nimi. Zawory innych pokoi nie podtrzymują pracy kotła przez jej przerwy.
+Strefa według mocy, która nie może wołać sama, nigdy nie jest dogrzewana sama, gdy ma mniej mocy niż próg
+minus histereza, cokolwiek tu ustawisz. Dopóki grzeją się inne strefy, strefa, która nie może wołać sama,
+grzeje się razem z nimi. Zawory innych pokoi nie podtrzymują pracy kotła przez jej przerwy.
 
 **Wiele stref naraz.** Przy dwóch strefach lub większej ich liczbie lista na stronie „Strefy” ma
 pozycję „Wiele stref naraz”. Ustawia, jak cała grupa woła kocioł:
@@ -1067,8 +1071,9 @@ również zamknięte zawory ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
 W symulatorze przy progu około jednej trzydziestej mocy wszystkich stref razem w pokojach było ciepło
 ([wyniki](../technical/simulator-results.md#39-według-mocy-wobec-progu-mocy-vt)). W najmniejszym domu 350 W
 było jedną piątą tej mocy: przy łagodnej pogodzie w najzimniejszym pokoju przez dużą część dnia było
-trochę za zimno. Jeśli zimna zostaje tylko jedna mała strefa, daj jej „Sama od”, zamiast obniżać próg
-wszystkim.
+trochę za zimno. Te przebiegi zrobiono z wcześniejszym końcem wezwania; obecnego nie symulowano. Jeśli
+zimna zostaje tylko jedna mała strefa, daj jej „Sama od”, zamiast obniżać próg wszystkim. Histereza niech
+będzie mniejsza niż próg.
 
 Gdy brakuje czujnika mocy domu, VT 13.1.0 pokazuje próg w W bez przeliczenia: 1,5 kW zamienia się w 1,5 W.
 Wtyczka trzyma się wtedy progu, który znała, aż zmieni się sama liczba. Jeśli uruchomi się w tym czasie, nie
