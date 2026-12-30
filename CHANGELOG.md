@@ -41,9 +41,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Tested, and its limits
 
-- Tested automatically on Home Assistant 2026.11.0 and 2026.12.2 with VT 13.1.0. On a test Home Assistant
-  every check of these changes passed, the update from the third beta too: it keeps the settings and the
-  chart.
+- **VT 13.1.0 or newer is needed, so far only a pre-release:** choose **Include pre-releases** for VT too.
+  With VT 13.0.2, the newest regular release, the plugin installs but does not decide about the boiler:
+  VT's own thresholds do, as without it, and a repair says so.
+- Tested automatically on Home Assistant 2026.11.0 and 2026.12.2 with VT 13.1.0; the tests beside the real
+  VT passed with 13.1.1 too. On a test Home Assistant every check of these changes passed, the update from
+  the third beta too: it keeps the settings and the chart.
 - Not checked yet: a long run by power with SmartPI or Auto TPI. So 50 W is only a value to begin with, not
   a measured one.
 

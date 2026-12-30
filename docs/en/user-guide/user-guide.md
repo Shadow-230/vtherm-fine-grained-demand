@@ -40,7 +40,7 @@ Assistant shows on screen.
 
 - **Home Assistant 2026.11.0 or later.**
 - **Versatile Thermostat 13.1.0 or newer**: 13.1.0 is the first release that can ask a plugin about
-  the boiler. As long as 13.1.0 is a pre-release, it is offered only once you choose **Include
+  the boiler. As long as 13.1 is only a pre-release, it is offered only once you choose **Include
   pre-releases** in the menu on Versatile Thermostat's page in the Marketplace. Its central boiler
   must be set up as listed below. With an older Versatile Thermostat the plugin does not control the
   boiler: VT's own thresholds decide as they did without it, and a repair says so
@@ -98,7 +98,7 @@ language they may read differently.
    needs the GitHub connection; Home Assistant asks for it the first time.
 2. Open **Zone Boiler Demand for Versatile Thermostat** and install it: it offers the newest
    release. Betas and release candidates are offered only once you choose **Include pre-releases**
-   in the menu on the plugin's page. While only a beta is out, do this first: without it the
+   in the menu on the plugin's page. While there is no other release, do this first: without it the
    installation stops with an error.
 3. Restart Home Assistant.
 
