@@ -920,8 +920,9 @@ its central boiler, whether VT asks the plugin, its thresholds and the zones cou
 - Saved settings work at once. Nothing restarts, and a save does not switch the boiler off.
 - Only the values you change are stored; a zone's way of calling is always stored.
 - Temperatures are in the unit of your Home Assistant, °C or °F.
-- The lines the plugin writes in the menu (what it found, what is left to do) are in Home
-  Assistant's system language.
+- The lines the plugin writes itself (what it found, what is left to do, the list of zones, the notes
+  with your values) are in Home Assistant's system language. In the plugin's tab in the VTherm
+  Dashboard they are in your user's language.
 
 ### 12.1 Home
 
@@ -1192,8 +1193,8 @@ stay: they are random, and let a maintainer match them to VT's own diagnostics.
 - The plugin does not see a boiler that fails to follow VT's command.
 - A zone renamed in VT keeps its sensor's name until the plugin reloads. You may rename the entity
   by hand.
-- The menu's generated lines (the check list and what is left to confirm) follow Home Assistant's
-  system language, not your user's.
+- On the pages of the plugin's settings, the lines it writes itself (the check list, the list of zones,
+  the notes with your values) follow Home Assistant's system language, not your user's.
 - The chart starts empty, and a crash or a power cut leaves a gap in it.
 - Each reload of the plugin restarts the repairs' waiting time.
 - "Heat unavailable" follows VT's last command, not the boiler. It does not see a boiler in lockout, one

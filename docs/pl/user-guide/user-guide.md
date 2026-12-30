@@ -940,8 +940,9 @@ pyta wtyczkę, jego progi i liczone strefy.
 - Zapisane ustawienia działają od razu. Nic się nie restartuje, a zapis nie wyłącza kotła.
 - Zapisywane są tylko wartości, które zmienisz; mechanizm strefy zapisuje się zawsze.
 - Temperatury są w jednostce Twojego Home Assistanta, °C albo °F.
-- Wiersze, które wtyczka pisze w menu (co znalazła, co jeszcze zrobić), są w języku systemowym Home
-  Assistanta.
+- Wiersze, które wtyczka pisze sama (co znalazła, co jeszcze zrobić, lista stref, uwagi z Twoimi
+  wartościami), są w języku systemowym Home Assistanta. W zakładce wtyczki w VTherm Dashboard są w
+  języku Twojego użytkownika.
 
 ### 12.1 Dom
 
@@ -1212,8 +1213,8 @@ która utrzymuje wtyczkę, dopasować je do diagnostyki samego VT.
 - Wtyczka nie widzi kotła, który nie poszedł za poleceniem VT.
 - Strefa przemianowana w VT zachowuje nazwę swojego czujnika, dopóki wtyczka się nie przeładuje.
   Encję można przemianować ręcznie.
-- Wiersze menu, które wtyczka sama generuje (lista sprawdzeń i to, co jeszcze do zatwierdzenia),
-  idą za językiem systemowym Home Assistanta, nie Twoim.
+- Na stronach ustawień wtyczki wiersze, które pisze sama (lista sprawdzeń, lista stref, uwagi z Twoimi
+  wartościami), są w języku systemowym Home Assistanta, a nie Twojego użytkownika.
 - Wykres zaczyna się pusty, a awaria albo zanik prądu zostawia w nim przerwę.
 - Każde przeładowanie wtyczki zaczyna od nowa czas oczekiwania napraw.
 - „Brak ciepła z kotła” idzie za ostatnim poleceniem VT, nie za kotłem. Nie widzi kotła zablokowanego przez
