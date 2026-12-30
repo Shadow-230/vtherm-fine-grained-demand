@@ -23,7 +23,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData, UnknownFlow
 from homeassistant.helpers import entity_registry as er
-from homeassistant.util.unit_system import US_CUSTOMARY_SYSTEM
+from homeassistant.util.unit_system import METRIC_SYSTEM, US_CUSTOMARY_SYSTEM
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.vtherm_zone_boiler_demand import config_flow as config_flow_module
@@ -68,6 +68,7 @@ from tests.flows import (
     default_of,
     error_codes,
     error_text,
+    field_label,
     fields,
     main_label,
     no_percent,
@@ -309,15 +310,17 @@ async def home_form(hass: HomeAssistant) -> Any:
     return await pick(manager_of(hass), await open_menu(hass), "home")
 
 
-async def test_the_home_page_has_two_sections_and_the_cores_defaults(
+async def test_the_home_page_has_three_sections_and_the_cores_defaults(
     hass: HomeAssistant,
 ) -> None:
     form = await home_form(hass)
     assert sections_of(form) == {
         "temperature": ["limit_k", "end_k", "lasts_min"],
+        "power": ["hysteresis_w"],  # no start: that is VT's own threshold
         "common": ["overrun_by", "overrun_min", "pump_entity"],
-    }  # nothing is set for the zones by power: they start at VT's own threshold
+    }
     assert default_of(form, "limit_k") == HOUSE.limit_k
+    assert default_of(form, "hysteresis_w") == HOUSE.hysteresis_w
     assert default_of(form, "overrun_min") == HeatParams().overrun_s / 60
     assert default_of(form, "overrun_by") == "minutes"
     assert shown_of(form, "pump_entity") is MISSING
@@ -329,8 +332,50 @@ async def test_a_dependent_field_of_the_home_page_carries_its_condition(
     form = await home_form(hass)
     assert conditions(form, "overrun_min") == {("overrun_by", "minutes")}
     assert conditions(form, "pump_entity") == {("overrun_by", "entity")}
-    for key in ("limit_k", "lasts_min", "overrun_by"):
+    for key in ("limit_k", "lasts_min", "hysteresis_w", "overrun_by"):
         assert conditions(form, key) == set(), key
+
+
+@pytest.mark.parametrize("units", [METRIC_SYSTEM, US_CUSTOMARY_SYSTEM], ids=["metric", "us"])
+async def test_the_hysteresis_is_asked_in_watts_and_stored_as_typed(
+    hass: HomeAssistant, units: Any
+) -> None:
+    hass.config.units = units
+    form = await home_form(hass)
+    config = selector_config(form, "hysteresis_w")
+    assert (config["unit_of_measurement"], config["step"], config["mode"]) == ("W", 10, "box")
+    assert not {"min", "max"} & set(config)  # the plugin refuses, and says why
+    menu = await send(manager_of(hass), form, {"hysteresis_w": 80})
+    assert menu["type"] is FlowResultType.MENU
+    assert handler_of(hass, menu)._options == {"house": {"hysteresis_w": 80.0}}
+    form = await pick(manager_of(hass), menu, "home")
+    assert default_of(form, "hysteresis_w") == 80
+    menu = await send(manager_of(hass), form, {"hysteresis_w": HOUSE.hysteresis_w})
+    assert handler_of(hass, menu)._options == {}
+
+
+@pytest.mark.parametrize("watts", [0, 5000])
+async def test_both_ends_of_the_hysteresis_are_taken(hass: HomeAssistant, watts: int) -> None:
+    menu = await send(manager_of(hass), await home_form(hass), {"hysteresis_w": watts})
+    assert menu["type"] is FlowResultType.MENU
+    assert handler_of(hass, menu)._options == {"house": {"hysteresis_w": watts}}
+
+
+@pytest.mark.parametrize("language", ["en", "pl"])
+async def test_a_refused_hysteresis_is_named_with_its_range_in_watts(
+    hass: HomeAssistant, language: str
+) -> None:
+    hass.config.language = language
+    again = await send(manager_of(hass), await home_form(hass), {"hysteresis_w": 5001})
+    placeholders = again["description_placeholders"]
+    label = field_label("config", "home", "hysteresis_w", language)
+    assert (placeholders["field"], placeholders["low"], placeholders["high"]) == (
+        label,
+        "0 W",
+        "5000 W",
+    )
+    assert default_of(again, "hysteresis_w") == 5001  # what was typed stays
+    assert handler_of(hass, again)._options == {}
 
 
 async def test_a_hidden_value_is_dropped_also_inside_a_section(hass: HomeAssistant) -> None:
@@ -924,6 +969,7 @@ def listed(last: str, limit: str = "") -> str:
         (relay(1000), "unavailable", TOGETHER, "no_percent", ""),
         (relay(1), "1000", TOGETHER, "no_percent", ""),
         (relay(1000), "400", alone_from(150), "alone_from", "150 W"),
+        (relay(1000), "400", alone_from(1), "alone_from", "1 W"),
         (relay(1000), "0", alone_from(300), "alone_from", "300 W"),
         (relay(500), "1000", HELPS, "helps", ""),
         (relay(500), "0", HELPS, "no_percent", ""),
@@ -935,6 +981,7 @@ def listed(last: str, limit: str = "") -> str:
         "together-unreadable",
         "together-no-power",
         "from-x",
+        "from-1-w",
         "from-x-off",
         "helps",
         "helps-off",
@@ -980,7 +1027,9 @@ async def test_the_watts_open_at_a_share_of_the_zones_power(
     assert handler_of(hass, zones)._options == {"zones": {"za": TOGETHER}}
 
 
-@pytest.mark.parametrize(("power", "threshold"), [(2000, "400"), (1000, "300"), (1000, "75")])
+@pytest.mark.parametrize(
+    ("power", "threshold"), [(2000, "400"), (1000, "300"), (1000, "75"), (2000, "10"), (2000, "2")]
+)
 async def test_the_watts_never_open_at_or_over_vts_threshold_nor_under_the_least(
     hass: HomeAssistant, power: int, threshold: str
 ) -> None:
@@ -988,9 +1037,7 @@ async def test_the_watts_never_open_at_or_over_vts_threshold_nor_under_the_least
     vt_power(hass, threshold)
     form = await open_zone(hass, await open_menu(hass), "za")
     shown = shown_of(form, "own_w")
-    least = power * 0.07
-    assert least - 0.001 <= shown
-    assert shown < float(threshold) or shown == pytest.approx(least, abs=1)
+    assert 1 <= shown < float(threshold)
 
 
 @pytest.mark.parametrize("data", [relay(1), {}])
@@ -1107,7 +1154,9 @@ async def saved_watts(hass: HomeAssistant, power: object, threshold: str, watts:
 @pytest.mark.parametrize(
     ("power", "threshold", "watts"),
     [
-        (1000, "0", 70),  # 7 % of the power
+        (1000, "0", 1),  # however small a part of its power
+        (1000, "400", 1),
+        (2000, "100", 99),
         (1000, "0", 1000),  # the whole power
         (1000, "400", 399),
         (1000, "1500", 1000),  # a threshold the zone never reaches needs nothing to be under
@@ -1126,16 +1175,16 @@ async def test_watts_that_make_sense_are_taken(
 @pytest.mark.parametrize(
     ("power", "threshold", "watts", "code", "named"),
     [
-        (1000, "0", 69, "own_too_low", ("low", "70")),
-        (1000, "400", 1, "own_too_low", ("low", "70")),
-        (1010, "0", 70, "own_too_low", ("low", "71")),  # 70.7 W, rounded up
+        (1000, "0", 0, "out_of_range", ("low", "1 W")),
+        (1000, "400", 0, "out_of_range", ("low", "1 W")),
         (1000, "0", 1001, "own_too_high", ("high", "1000")),
         (1000, "1500", 1200, "own_too_high", ("high", "1000")),
         (1000, "400", 400, "own_needless", ("threshold", "400")),
         (1000, "400", 900, "own_needless", ("threshold", "400")),
         (1000, "1000", 1000, "own_needless", ("threshold", "1000")),
-        (2000, "100", 140, "own_no_room", ("threshold", "100")),
-        (2000, "100", 99, "own_no_room", ("threshold", "100")),
+        (2000, "100", 100, "own_needless", ("threshold", "100")),
+        (2000, "1", 1, "own_no_room", ("threshold", "1 W")),
+        (2000, "1", 99, "own_no_room", ("threshold", "1 W")),
     ],
 )
 async def test_watts_that_make_no_sense_are_refused_with_the_figure(
@@ -1158,8 +1207,8 @@ async def test_watts_that_make_no_sense_are_refused_with_the_figure(
 @pytest.mark.parametrize(
     ("power", "watts", "code"),
     [
-        (1000, 0, "own_too_low"),
-        (1000, -30, "own_too_low"),
+        (1000, 0, "out_of_range"),
+        (1000, -30, "out_of_range"),
         (1000, 2e7, "own_too_high"),
         (1000, math.nan, "out_of_range"),
         (1000, math.inf, "out_of_range"),
@@ -1882,12 +1931,14 @@ def test_every_check_code_has_a_text_in_the_translations() -> None:
 def test_the_fields_of_each_section_are_brought_beside_the_others() -> None:
     answers = {
         "temperature": {"limit_k": 0.5, "end_k": 0.1},
+        "power": {"hysteresis_w": 80},
         "common": {"overrun_min": 20},
         "way": "percent",
     }
     assert flatten_answers(answers) == {
         "limit_k": 0.5,
         "end_k": 0.1,
+        "hysteresis_w": 80,
         "overrun_min": 20,
         "way": "percent",
     }
@@ -1895,7 +1946,7 @@ def test_the_fields_of_each_section_are_brought_beside_the_others() -> None:
     assert flatten_answers({"may_call": False}) == {"may_call": False}
 
 
-@pytest.mark.parametrize("name", ["temperature", "common"])
+@pytest.mark.parametrize("name", ["temperature", "power", "common"])
 def test_every_sections_id_is_flattened(name: str) -> None:
     assert flatten_answers({name: {"x": 1}}) == {"x": 1}
 

@@ -190,6 +190,22 @@ async def test_a_change_applies_at_once_without_a_reload(hass: HomeAssistant) ->
     assert first.settings.zone_of("za").may_call is False
 
 
+async def test_a_hysteresis_saved_is_stored_and_judged_with_at_once(hass: HomeAssistant) -> None:
+    vt_house(hass)
+    entry = await set_up(hass, {})
+    assert runtime_of(entry).settings.house.hysteresis_w == HouseParams().hysteresis_w
+    for watts in (0, 120):
+        menu = await home(hass, await open_init(hass, entry), hysteresis_w=watts)
+        assert main_label("options", "home") in state_of(menu)
+        await save(hass, menu)
+        assert entry.options == {"house": {"hysteresis_w": watts}}
+        assert runtime_of(entry).settings.house == HouseParams(hysteresis_w=watts)
+    default = HouseParams().hysteresis_w
+    await save(hass, await home(hass, await open_init(hass, entry), hysteresis_w=default))
+    assert entry.options == {}  # the default is followed, not stored
+    assert runtime_of(entry).settings.house == HouseParams()
+
+
 async def test_the_options_can_be_saved_with_a_zone_without_a_way(hass: HomeAssistant) -> None:
     vt_house(hass)
     entry = await set_up(hass, {})
@@ -365,6 +381,11 @@ async def test_the_options_of_beta_2_leave_the_defaults_and_no_way_chosen(
     ("options", "named", "page"),
     [
         ({"house": {"limit_k": "x"}}, "house.limit_k", "home"),
+        ({"house": {"hysteresis_w": "x"}}, "house.hysteresis_w", "home"),
+        ({"house": {"hysteresis_w": -1}}, "house.hysteresis_w", "home"),
+        ({"house": {"hysteresis_w": float("nan")}}, "house.hysteresis_w", "home"),
+        ({"house": {"hysteresis_w": 5001}}, "house.hysteresis_w", "home"),
+        ({"house": {"hysteresis_w": True}}, "house.hysteresis_w", "home"),
         ({"zones": {"za": {"way": "temperature", "own_k": 9}}}, "zones.za.own_k", "zones"),
         ({"zones": {"za": alone_from("x")}}, "zones.za.own_w", "zones"),
         ({"zones": {"za": alone_from(0)}}, "zones.za.own_w", "zones"),

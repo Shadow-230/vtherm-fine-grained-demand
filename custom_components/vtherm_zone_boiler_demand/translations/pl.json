@@ -16,7 +16,7 @@
       },
       "home": {
         "title": "Dom",
-        "description": "Każda strefa woła kocioł według temperatury albo według mocy; wybierasz to na stronie „Strefy”. Kocioł rusza, gdy zawołają jedne albo drugie. Liczą się tylko strefy z otwartym zaworem.\n\n![Według temperatury: salonowi brakuje tyle, ile wynosi próg, więc kocioł rusza. Sypialni i kuchni brakuje po pół progu: razem uruchamiają kocioł. Samej sypialni brakuje pół progu: kocioł czeka. Według mocy, przy progu 1500 W: salon prosi o 1600 W, więc kocioł rusza. Sypialnia prosi o 800 W, a kuchnia o 700 W: razem uruchamiają kocioł. Sypialnia prosi o 600 W, a gabinet o 300 W: kocioł czeka.]({pictures}/start-pl.svg)\n\n**Według mocy:** kocioł rusza, gdy te strefy proszą razem co najmniej o tyle, ile wynosi próg mocy w Versatile Thermostat (encja „Power activation threshold”). {threshold_note} Grzeje, aż przestaną prosić; tu nie ma nic do ustawiania.\n\nW Versatile Thermostat podaj **Opóźnienie załączenia** (czas otwierania zaworów), **Moc urządzenia** każdej strefy i cykl 30 minut dla termostatów na przekaźniku.\n\n{power_note}",
+        "description": "Każda strefa woła kocioł według temperatury albo według mocy; wybierasz to na stronie „Strefy”. Kocioł rusza, gdy zawołają jedne albo drugie. Liczą się tylko strefy z otwartym zaworem.\n\n![Według temperatury: salonowi brakuje tyle, ile wynosi próg, więc kocioł rusza. Sypialni i kuchni brakuje po pół progu: razem uruchamiają kocioł. Samej sypialni brakuje pół progu: kocioł czeka. Według mocy, przy progu 1500 W: salon prosi o 1600 W, więc kocioł rusza. Sypialnia prosi o 800 W, a kuchnia o 700 W: razem uruchamiają kocioł. Sypialnia prosi o 600 W, a gabinet o 300 W: kocioł czeka.]({pictures}/start-pl.svg)\n\nW Versatile Thermostat podaj **Opóźnienie załączenia** (czas otwierania zaworów), **Moc urządzenia** każdej strefy i cykl 30 minut dla termostatów na przekaźniku.\n\n{power_note}",
         "sections": {
           "temperature": {
             "name": "Strefy, które wołają według temperatury",
@@ -30,6 +30,16 @@
               "limit_k": "Gdy tyle brakuje, strefa o przeciętnej mocy sama uruchamia kocioł; mocniejsza wcześniej, słabsza później. Więcej: kocioł rusza rzadziej, ale w pokojach robi się chłodniej.",
               "end_k": "Strefa woła kocioł, aż będzie o tyle powyżej nastawy. Więcej: kocioł rusza rzadziej i grzeje dłużej, ale w pokoju robi się trochę cieplej.",
               "lasts_min": "Kocioł jest wzywany, gdy ciepła brakuje przez tyle czasu; 0 to od razu. Więcej: krótki spadek niczego nie uruchomi, ale strefa czeka dłużej."
+            }
+          },
+          "power": {
+            "name": "Strefy, które wołają według mocy",
+            "description": "Kocioł rusza, gdy te strefy proszą razem co najmniej o tyle, ile wynosi próg mocy w Versatile Thermostat (encja „Power activation threshold”). {threshold_note}",
+            "data": {
+              "hysteresis_w": "Histereza"
+            },
+            "data_description": {
+              "hysteresis_w": "Kocioł staje, gdy strefy proszą razem o tyle mniej niż próg (350 W minus 50 W: poniżej 300 W). Tak samo kończy strefa „także sama, od podanej mocy”. Więcej: kocioł rusza rzadziej, ale grzeje dłużej; 0: brak histerezy."
             }
           },
           "common": {
@@ -73,15 +83,14 @@
           "limit_by": "Przy tym progu strefa sama uruchamia kocioł, jeśli jej wolno.\n\n{auto}\n\n{relay_note}",
           "own_k": "Wyższy próg: strefa woła później i mniej pomaga innym.",
           "start_by": "{alone}\n\n**Nigdy sama:** pomaga tylko strefom według mocy; gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.\n\n{relay_note_w}",
-          "own_w": "Gdy ta strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Poniżej tylko dodaje swoje waty do innych.",
-          "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
+          "own_w": "Gdy ta strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Poniżej tylko dodaje swoje waty do innych. Kończy poniżej tej mocy minus histereza ze strony „Dom”.",
+          "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień. Według mocy: tylko gdy prosi o próg minus histereza.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
         }
       }
     },
     "error": {
       "out_of_range": "„{field}”: dozwolone od {low} do {high}.",
       "not_chosen": "„{field}”: wybierz jedną z możliwości.",
-      "own_too_low": "„{field}”: co najmniej {low}.",
       "own_too_high": "„{field}”: najwyżej {high}, bo tyle mocy ma ta strefa.",
       "own_needless": "„{field}”: podaj mniej niż {threshold}. Od tego progu strefa uruchamia kocioł i bez tego ustawienia.",
       "own_no_room": "Ta strefa sama uruchamia kocioł już przy progu {threshold}. Wybierz „razem z innymi strefami”.",
@@ -153,6 +162,9 @@
           },
           "asked_w": {
             "name": "O ile mocy proszą strefy (W)"
+          },
+          "end_w": {
+            "name": "Koniec, gdy strefy proszą razem o mniej niż (W)"
           },
           "vt_power_threshold": {
             "name": "Próg mocy z Versatile Thermostat (W)"
@@ -345,8 +357,8 @@
           "own_limit_w": {
             "name": "Sama od (W)"
           },
-          "to_end_w": {
-            "name": "Ile zostało do końca (W)"
+          "end_w": {
+            "name": "Koniec, gdy prosi o mniej niż (W)"
           },
           "asking_share": {
             "name": "Udział czasu z pełnym zapotrzebowaniem (%)"
@@ -510,7 +522,7 @@
       },
       "home": {
         "title": "Dom",
-        "description": "Każda strefa woła kocioł według temperatury albo według mocy; wybierasz to na stronie „Strefy”. Kocioł rusza, gdy zawołają jedne albo drugie. Liczą się tylko strefy z otwartym zaworem.\n\n![Według temperatury: salonowi brakuje tyle, ile wynosi próg, więc kocioł rusza. Sypialni i kuchni brakuje po pół progu: razem uruchamiają kocioł. Samej sypialni brakuje pół progu: kocioł czeka. Według mocy, przy progu 1500 W: salon prosi o 1600 W, więc kocioł rusza. Sypialnia prosi o 800 W, a kuchnia o 700 W: razem uruchamiają kocioł. Sypialnia prosi o 600 W, a gabinet o 300 W: kocioł czeka.]({pictures}/start-pl.svg)\n\n**Według mocy:** kocioł rusza, gdy te strefy proszą razem co najmniej o tyle, ile wynosi próg mocy w Versatile Thermostat (encja „Power activation threshold”). {threshold_note} Grzeje, aż przestaną prosić; tu nie ma nic do ustawiania.\n\nW Versatile Thermostat podaj **Opóźnienie załączenia** (czas otwierania zaworów), **Moc urządzenia** każdej strefy i cykl 30 minut dla termostatów na przekaźniku.\n\n{power_note}",
+        "description": "Każda strefa woła kocioł według temperatury albo według mocy; wybierasz to na stronie „Strefy”. Kocioł rusza, gdy zawołają jedne albo drugie. Liczą się tylko strefy z otwartym zaworem.\n\n![Według temperatury: salonowi brakuje tyle, ile wynosi próg, więc kocioł rusza. Sypialni i kuchni brakuje po pół progu: razem uruchamiają kocioł. Samej sypialni brakuje pół progu: kocioł czeka. Według mocy, przy progu 1500 W: salon prosi o 1600 W, więc kocioł rusza. Sypialnia prosi o 800 W, a kuchnia o 700 W: razem uruchamiają kocioł. Sypialnia prosi o 600 W, a gabinet o 300 W: kocioł czeka.]({pictures}/start-pl.svg)\n\nW Versatile Thermostat podaj **Opóźnienie załączenia** (czas otwierania zaworów), **Moc urządzenia** każdej strefy i cykl 30 minut dla termostatów na przekaźniku.\n\n{power_note}",
         "sections": {
           "temperature": {
             "name": "Strefy, które wołają według temperatury",
@@ -524,6 +536,16 @@
               "limit_k": "Gdy tyle brakuje, strefa o przeciętnej mocy sama uruchamia kocioł; mocniejsza wcześniej, słabsza później. Więcej: kocioł rusza rzadziej, ale w pokojach robi się chłodniej.",
               "end_k": "Strefa woła kocioł, aż będzie o tyle powyżej nastawy. Więcej: kocioł rusza rzadziej i grzeje dłużej, ale w pokoju robi się trochę cieplej.",
               "lasts_min": "Kocioł jest wzywany, gdy ciepła brakuje przez tyle czasu; 0 to od razu. Więcej: krótki spadek niczego nie uruchomi, ale strefa czeka dłużej."
+            }
+          },
+          "power": {
+            "name": "Strefy, które wołają według mocy",
+            "description": "Kocioł rusza, gdy te strefy proszą razem co najmniej o tyle, ile wynosi próg mocy w Versatile Thermostat (encja „Power activation threshold”). {threshold_note}",
+            "data": {
+              "hysteresis_w": "Histereza"
+            },
+            "data_description": {
+              "hysteresis_w": "Kocioł staje, gdy strefy proszą razem o tyle mniej niż próg (350 W minus 50 W: poniżej 300 W). Tak samo kończy strefa „także sama, od podanej mocy”. Więcej: kocioł rusza rzadziej, ale grzeje dłużej; 0: brak histerezy."
             }
           },
           "common": {
@@ -567,15 +589,14 @@
           "limit_by": "Przy tym progu strefa sama uruchamia kocioł, jeśli jej wolno.\n\n{auto}\n\n{relay_note}",
           "own_k": "Wyższy próg: strefa woła później i mniej pomaga innym.",
           "start_by": "{alone}\n\n**Nigdy sama:** pomaga tylko strefom według mocy; gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.\n\n{relay_note_w}",
-          "own_w": "Gdy ta strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Poniżej tylko dodaje swoje waty do innych.",
-          "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
+          "own_w": "Gdy ta strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Poniżej tylko dodaje swoje waty do innych. Kończy poniżej tej mocy minus histereza ze strony „Dom”.",
+          "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień. Według mocy: tylko gdy prosi o próg minus histereza.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
         }
       }
     },
     "error": {
       "out_of_range": "„{field}”: dozwolone od {low} do {high}.",
       "not_chosen": "„{field}”: wybierz jedną z możliwości.",
-      "own_too_low": "„{field}”: co najmniej {low}.",
       "own_too_high": "„{field}”: najwyżej {high}, bo tyle mocy ma ta strefa.",
       "own_needless": "„{field}”: podaj mniej niż {threshold}. Od tego progu strefa uruchamia kocioł i bez tego ustawienia.",
       "own_no_room": "Ta strefa sama uruchamia kocioł już przy progu {threshold}. Wybierz „razem z innymi strefami”.",
