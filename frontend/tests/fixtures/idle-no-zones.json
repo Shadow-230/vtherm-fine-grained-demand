@@ -19,6 +19,8 @@
     "shortage_fill": null,
     "asked_w": null,
     "threshold_w": 150,
+    "hysteresis_w": 50,
+    "end_w": null,
     "ran": false
   }
 }

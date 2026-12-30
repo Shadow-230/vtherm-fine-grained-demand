@@ -150,7 +150,7 @@ describe("the house widget", () => {
     expect(text).toContain("Cannot be read: Study");
     // how near the start is belongs to the gauges; that all is as it should be needs no words
     expect([...(element.shadowRoot?.querySelectorAll("svg.gauge") ?? [])].map((one) => one.getAttribute("aria-label"))).toEqual([
-      "By power: 240\u00a0W; starts at 800\u00a0W together",
+      "By power: 240\u00a0W; starts at 800\u00a0W, stops under 750\u00a0W",
       "By temperature: enough to start the boiler",
     ]);
     expect(text).not.toContain("follows this plugin");
@@ -400,13 +400,14 @@ describe("the zone widget", () => {
     expect(text).not.toContain("The plugin does not decide about the boiler now");
   });
 
-  it("a zone by power once the boiler has run: what it asks for, and what is left", async () => {
+  it("a zone by power once the boiler has run: what it asks for, and until when it holds the call", async () => {
     const rows = answerOf("heat-together")["zones"] as Record<string, unknown>[];
-    Object.assign(rows[1] as object, { member: "joined", holds: true, to_end_w: 75 });
-    const { hass } = pluginAnswering(whole("heat-together", { zones: rows, house: { shortage_fill: 0.4, asked_w: 240, threshold_w: 800, ran: true } }));
+    Object.assign(rows[1] as object, { member: "joined", holds: true, end_w: 550 });
+    const { hass } = pluginAnswering(whole("heat-together", { zones: rows, house: { shortage_fill: 0.4, asked_w: 240, threshold_w: 800, hysteresis_w: 50, end_w: 750, ran: true } }));
     const text = drawn(await show(ZONE_TAG, zoneProps(hass, "entry-bedroom")));
     expect(text).toContain("Asks for 240 W of 1000 W");
-    expect(text).toContain("The call goes on until it asks for 75 W less");
+    expect(text).toContain("The call goes on until the zones by power ask for less than 750 W together");
+    expect(text).toContain("Holds the call by itself until it asks for less than 550 W");
     // from what it starts the boiler says nothing now
     expect(text).not.toContain("starts");
   });

@@ -1,17 +1,18 @@
 // The gauges: how near the boiler is to starting, one for each way of calling the home uses. A half circle
-// filled by the open zones of that way, one piece for each, with the line that starts the boiler across it.
-// By power the middle says the watts the zones ask for together, and the start is Versatile Thermostat's own
-// power threshold; by temperature it says in words whether what is missing is enough. The two are never added:
+// filled by the open zones of that way, one piece for each, with the line that starts the boiler across it,
+// before a call and all through it: below the line, at it and beyond. By power the middle says the watts the
+// zones ask for together, the start is Versatile Thermostat's own power threshold, and a finer line marks where
+// the call ends; by temperature it says in words whether what is missing is enough. The two are never added:
 // either one starts the boiler. More than the arc holds fills it whole; the words are always as it is.
 // The tab's Overview, the house widget and the boiler's card draw them. `gaugesOf` is their wording, a pure
 // function; `gaugesDrawing` only draws them. Colours come from the theme's variables only; the filled part, the
-// track and the start differ by shape as well.
+// track, the start, the end and the joints differ by shape as well.
 import { css, html, nothing, svg, type TemplateResult } from "lit";
 import { zoneCounts, type View, type Way, type ZoneRow } from "./answer";
 import { TOP_SHARE, wattsText, type Translate } from "./shared";
 import { decidesOf } from "./wording";
 
-/** The gauge of one way. `filled`, `joints` and `start` are places on the arc, from 0 (its left end) to 1. */
+/** The gauge of one way. `filled`, `joints`, `start` and `end` are places on the arc, from 0 (its left end) to 1. */
 export interface Gauge {
   way: Way;
   /** "By power", "By temperature". */
@@ -20,12 +21,14 @@ export interface Gauge {
   filled: number | null;
   /** Where one zone's piece ends and the next one's begins: the largest piece first. */
   joints: number[];
-  /** Where the boiler starts, while it has yet to start and there is such a place; `null`: no mark. */
+  /** Where the boiler starts, also once it has; `null`: there is no such place, or another decides. */
   start: number | null;
+  /** By power: where a call ends, short of its start; `null`: at the start itself, only at nothing, or not known. */
+  end: number | null;
   /** In the middle: "1820 W", or by temperature "too little"; "not known". */
   value: string;
-  /** Under the gauge: from what the boiler starts, that there is no threshold, or that the call goes on;
-   * `null` where the plugin's answer is not the one the boiler follows. */
+  /** Under the gauge: by power from what the boiler starts and under what it stops, or that there is no
+   * threshold; by temperature that it starts at the mark, or that the call goes on; `null` where the plugin's answer is not the one the boiler follows. */
   caption: string | null;
   /** The whole gauge for a screen reader. */
   label: string;
@@ -94,6 +97,9 @@ function gaugeOf(view: View, way: Way, t: Translate, language: string): Gauge {
     per = threshold !== null ? 1 / (TOP_SHARE * threshold) : 1 / Math.max(whole, sum ?? 0, 1);
   }
   const begins = way === "percent" ? threshold !== null : true;
+  // Where a call by power ends; the plugin's own figure, so not known where it gives no answer.
+  const hysteresis = view.answer === "defer" ? null : (view.house?.hysteresis_w ?? null);
+  const ends = way === "temperature" || threshold === null || hysteresis === null ? null : Math.max(threshold - hysteresis, 0);
 
   let value: string;
   let said: string;
@@ -114,10 +120,13 @@ function gaugeOf(view: View, way: Way, t: Translate, language: string): Gauge {
 
   let caption: string | null = null;
   if (active) {
-    if (ran) caption = text("ran");
-    else if (way === "temperature") caption = text("start_temperature");
+    if (way === "temperature") caption = text(ran ? "ran" : "start_temperature");
+    else if (threshold !== null) {
+      let key = "start_power";
+      if (ends !== null) key = ends <= 0 ? "ends_at_nothing" : ends < threshold ? "ends_under" : "ends_at_start";
+      caption = text(key, { power: wattsText(threshold, language), end: wattsText(ends, language) });
+    }
     // Where the plugin gives no answer of its own, the threshold may only be not known.
-    else if (threshold !== null) caption = text("start_power", { power: wattsText(threshold, language) });
     else if (view.answer !== "defer") caption = text("no_threshold");
   }
   // The mark by temperature is a line to see; what it stands for is in the words already.
@@ -127,7 +136,8 @@ function gaugeOf(view: View, way: Way, t: Translate, language: string): Gauge {
     title,
     filled: sum === null ? null : Math.min(1, sum * per),
     joints: sum === null ? [] : jointsOf(zones, sum, per),
-    start: active && !ran && begins ? 1 / TOP_SHARE : null,
+    start: active && begins ? 1 / TOP_SHARE : null,
+    end: active && threshold !== null && ends !== null && ends > 0 && ends < threshold ? ends * per : null,
     value,
     caption,
     label: `${title}: ${[said, ...(heard === null ? [] : [heard])].join("; ")}`,
@@ -136,8 +146,7 @@ function gaugeOf(view: View, way: Way, t: Translate, language: string): Gauge {
 
 /** The gauges for an answer; `null` where the answer has nothing to show (its last check failed, or no zone has
  * a way of calling). What the zones ask for is not known where the plugin defers or cannot read them.
- * The start is marked only while Versatile Thermostat follows the plugin (`control` `active`) and the boiler
- * has not run in the call: after that the call ends by its zones. */
+ * The start and the end are marked while Versatile Thermostat follows the plugin (`control` `active`). */
 export function gaugesOf(view: View, t: Translate, language: string): Gauges | null {
   if (view.house === null || view.reason === "evaluation_failed") return null;
   const ways = (["percent", "temperature"] as const).filter((way) => view.zones.some((zone) => zone.way === way));
@@ -192,6 +201,7 @@ function gaugeDrawing(gauge: Gauge): TemplateResult {
       <path class="track" d=${track}></path>
       ${filled === "" ? nothing : svg`<path class="filled" d=${filled}></path>`}
       ${gauge.joints.map((joint) => across(joint, "joint", 0))}
+      ${gauge.end === null ? nothing : svg`${across(gauge.end, "end-halo", 1)}${across(gauge.end, "end", 1)}`}
       ${gauge.start === null ? nothing : svg`${across(gauge.start, "halo", 6)}${across(gauge.start, "start", 6)}`}
       <text class=${size} x=${centre} y="90" text-anchor="middle">${gauge.value}</text>
     </svg>
@@ -243,16 +253,25 @@ export const GAUGE_STYLES = css`
     stroke-linecap: butt;
   }
   .gauge .joint,
+  .gauge .end-halo,
   .gauge .halo {
     stroke: var(--ha-card-background, var(--card-background-color, #ffffff));
-    stroke-width: 2;
-  }
-  .gauge .halo {
     stroke-width: 7;
   }
-  .gauge .start {
+  .gauge .joint {
+    stroke-width: 1;
+    stroke-opacity: 0.6;
+  }
+  .gauge .end-halo {
+    stroke-width: 4;
+  }
+  .gauge .start,
+  .gauge .end {
     stroke: var(--primary-text-color);
     stroke-width: 3;
+  }
+  .gauge .end {
+    stroke-width: 1.5;
   }
   .gauge .big {
     fill: var(--primary-text-color);

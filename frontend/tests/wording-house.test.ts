@@ -51,12 +51,12 @@ const HEAD: Record<string, Words> = {
 };
 
 const warm = (patch: Raw = {}): Raw => zoneRow({ id: "entry-hall", title: "Hall", ...patch });
-const IDLE: Raw = { answer: "idle", reason: "nothing", zones: [warm()], house: { shortage_fill: 0, asked_w: null, threshold_w: null, ran: false } };
+const IDLE: Raw = { answer: "idle", reason: "nothing", zones: [warm()], house: { shortage_fill: 0, asked_w: null, threshold_w: null, hysteresis_w: 50, end_w: null, ran: false } };
 const BELOW: Raw = {
   answer: "idle",
   reason: "below_limit",
   zones: [bedroom(), warm()],
-  house: { shortage_fill: 0, asked_w: 240, threshold_w: 800, ran: false },
+  house: { shortage_fill: 0, asked_w: 240, threshold_w: 800, hysteresis_w: 50, end_w: null, ran: false },
 };
 const DEFER: Raw = { answer: "defer", reason: "bad_params" };
 const FAILED: Raw = { reason: "evaluation_failed", house: null, zones: [] };
@@ -67,7 +67,7 @@ const SOURCES: readonly (readonly [string, Raw])[] = [
   ["heat once the boiler has run", { reason: "lasting", house: { shortage_fill: 0.4, asked_w: 240, threshold_w: 800, ran: true } }],
   ["idle", IDLE],
   ["below the limit", BELOW],
-  ["no zone", { answer: "idle", reason: "no_zone_data", zones: [], house: { shortage_fill: null, asked_w: null, threshold_w: null, ran: false } }],
+  ["no zone", { answer: "idle", reason: "no_zone_data", zones: [], house: { shortage_fill: null, asked_w: null, threshold_w: null, hysteresis_w: 50, end_w: null, ran: false } }],
   ["defer", DEFER],
   ["failed", FAILED],
 ];
@@ -508,7 +508,8 @@ describe.each(LANGUAGES)("what the call goes by (%s)", (language) => {
     "Kocioł jeszcze nie ruszył: gdy potrzeba minie, wezwanie od razu się cofnie.",
   );
   const idle = (zones: Raw[]): Raw => ({ ...BELOW, zones });
-  const run = (zones: Raw[], patch: Raw = {}): Raw => ({ reason: "lasting", zones, house: { shortage_fill: 0.4, asked_w: 240, threshold_w: 800, ran: true }, ...patch });
+  const RAN = { shortage_fill: 0.4, asked_w: 240, threshold_w: 800, hysteresis_w: 50, end_w: null, ran: true };
+  const run = (zones: Raw[], patch: Raw = {}): Raw => ({ reason: "lasting", zones, house: RAN, ...patch });
 
   it("with no call: nothing, the gauges say from what the boiler starts", () => {
     expect(house(idle([bedroom(), warm()]), language).limits).toEqual([]);
@@ -525,26 +526,43 @@ describe.each(LANGUAGES)("what the call goes by (%s)", (language) => {
     expect(house({ house: { shortage_fill: 1, ran } }, language).limits).toEqual([TAKEN_BACK]);
   });
 
-  it("once the boiler has run the limit is gone: a line for each member, its own rest", () => {
+  it("once the boiler has run: a line for each member, by temperature its own rest, by power only where its own watts hold the call", () => {
     const zones = [
       living(),
-      bedroom({ member: "joined", holds: true, to_end_w: 75 }),
+      bedroom({ member: "joined", holds: true, end_w: 550 }),
+      bedroom({ id: "s", title: "Stops at nothing", member: "joined", holds: true, end_w: 0 }),
       warm({ id: "u", title: "Unknown", member: "joined", holds: true, way: null, to_end: null }),
       warm({ id: "n", title: "No figure", member: "joined", holds: true, to_end: null }),
-      bedroom({ id: "p", title: "No watts", member: "joined", holds: true, to_end_w: null, to_end: 3 }),
+      bedroom({ id: "p", title: "In the sum", member: "joined", holds: true, end_w: null, to_end: 3 }),
+      bedroom({ id: "q", title: "Helps", member: "joined", holds: false, may_call: false }),
       warm({ id: "o", title: "Others", member: "joined", holds: true, may_call: false, to_end: 1 }),
       warm({ id: "g", title: "Along", member: "joined", holds: false }),
       warm({ id: "w", title: "Not a member" }),
     ];
     expect(house(run(zones), language).limits).toEqual([
       words("Living room: until it is 0.4\u00a0°C warmer", "Living room: aż będzie cieplej o 0,4\u00a0°C"),
-      words("Bedroom: until it asks for 75\u00a0W less", "Bedroom: aż poprosi o 75\u00a0W mniej"),
+      words("Bedroom: until it asks for less than 550\u00a0W", "Bedroom: aż poprosi o mniej niż 550\u00a0W"),
+      words("Stops at nothing: until it stops asking", "Stops at nothing: aż przestanie prosić"),
       words("Unknown: not known now", "Unknown: teraz nie wiadomo"),
       words("No figure: not known now", "No figure: teraz nie wiadomo"),
-      words("No watts: not known now", "No watts: teraz nie wiadomo"),
       words("Others: while other zones are heated, then by its setting", "Others: dopóki grzeją się inne strefy, potem według jej ustawienia"),
       words("Along: only heated along, the call does not wait for it", "Along: tylko grzeje się przy okazji, wezwanie na nią nie czeka"),
     ]);
+  });
+
+  it("where the sum by power holds the call: one line for it, before those of the zones", () => {
+    const limits = (end_w: unknown, zones: Raw[]) => house(run(zones, { house: { ...RAN, end_w } }), language).limits;
+    const summed = bedroom({ member: "caller", holds: true });
+    const WARMER = words("Living room: until it is 0.4\u00a0°C warmer", "Living room: aż będzie cieplej o 0,4\u00a0°C");
+    const TOGETHER = words("Zones by power: until they ask for less than 750\u00a0W together", "Strefy według mocy: aż poproszą razem o mniej niż 750\u00a0W");
+    expect(limits(750, [summed, summed])).toEqual([TOGETHER]);
+    expect(limits(750, [living(), summed])).toEqual([TOGETHER, WARMER]);
+    expect(limits(750, [bedroom({ member: "caller", holds: true, end_w: 550 })])).toEqual([
+      TOGETHER,
+      words("Bedroom: until it asks for less than 550\u00a0W", "Bedroom: aż poprosi o mniej niż 550\u00a0W"),
+    ]);
+    expect(limits(0, [summed])).toEqual([words("Zones by power: until they stop asking", "Strefy według mocy: aż przestaną prosić")]);
+    for (const bad of [null, undefined, Number.NaN, Number.POSITIVE_INFINITY, "750"]) expect(limits(bad, [living(), summed]), String(bad)).toEqual([WARMER]);
   });
 
   it("the rest is in the answer's unit", () => {

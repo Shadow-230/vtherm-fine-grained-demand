@@ -270,8 +270,9 @@ def heat_call_attributes(
     current: what they ask for is None, the zone lists empty. The control and VT's last question
     are not of the snapshot (they are as VT last said), so they stay; without a ``control`` they
     are None. VT's power threshold is the one the plugin works with, also while it is blind; None:
-    off, or never read. ``asked_w`` as in ``house_asked``. Shortfalls are in Home Assistant's
-    temperature ``unit``."""
+    off, or never read. ``asked_w`` as in ``house_asked``; ``end_w``: the zones by power hold the
+    call until they ask for less together (None: together they hold none). Shortfalls are in Home
+    Assistant's temperature ``unit``."""
     decision = snapshot.decision
     current = not failed and not blind
     pairs = _pairs(snapshot) if current else []
@@ -285,6 +286,7 @@ def heat_call_attributes(
         "vt_thresholds": _on_off(asked.thresholds) if asked is not None else None,
         "vt_boiler": _on_off(asked.boiler_on) if asked is not None else None,
         "asked_w": asked_watts(house_asked(snapshot), threshold) if current else None,
+        "end_w": watts_up(decision.end_w) if current else None,
         "vt_power_threshold": watts_up(threshold),
         "temperature_unit": unit,
         "zones_calling": [_calling(view, share, unit) for view, share in pairs if share.part > 0],
@@ -358,18 +360,14 @@ def _by_temperature(
     }
 
 
-def _by_power(view: ZoneView, share: ZoneShare, settings: Settings) -> dict[str, Any]:
+def _by_power(view: ZoneView, share: ZoneShare) -> dict[str, Any]:
     """What a zone by power asks for, from where it starts the boiler by itself (None: never), and
-    how far it is from its end in a call."""
-    power, asked = usable_power(view.power_w), _finite(share.asked_w)
-    to_end = None
-    if share.member and asked is not None and power is not None:
-        to_end = max(asked - settings.house.end_pct * power, 0.0)
+    under what its own watts no longer hold the call (None: they hold none)."""
     alone = view.settings.may_call is not False
     return {
-        "asked_w": watts(asked),
+        "asked_w": watts(share.asked_w),
         "own_limit_w": watts_up(share.own_limit) if alone else None,
-        "to_end_w": watts(to_end),
+        "end_w": watts_up(share.end_w) if share.holds else None,
     }
 
 
@@ -384,14 +382,14 @@ def zone_attributes(
     result = view.result
     way = view.settings.way
     own: dict[str, Any] = dict.fromkeys(
-        ("own_limit", "to_end", "asked_w", "power_w", "own_limit_w", "to_end_w")
+        ("own_limit", "to_end", "asked_w", "power_w", "own_limit_w", "end_w")
     )
     if way is Way.PERCENT:
         own["power_w"] = watts(usable_power(view.power_w))
     if share is not None and way is Way.TEMPERATURE:
         own.update(_by_temperature(view, share, settings, unit))
     elif share is not None and way is Way.PERCENT:
-        own.update(_by_power(view, share, settings))
+        own.update(_by_power(view, share))
     return {
         "way": _way(view),
         "role": share.role.value if share is not None else None,

@@ -23,7 +23,7 @@
       "own_limit": 0.1,
       "own_limit_w": null,
       "to_end": null,
-      "to_end_w": null,
+      "end_w": null,
       "temperature": 20.0,
       "setpoint": 21.0
     },
@@ -46,7 +46,7 @@
       "own_limit": 0.1,
       "own_limit_w": null,
       "to_end": 0.9,
-      "to_end_w": null,
+      "end_w": null,
       "temperature": 20.2,
       "setpoint": 21.0
     },
@@ -69,7 +69,7 @@
       "own_limit": null,
       "own_limit_w": null,
       "to_end": null,
-      "to_end_w": null,
+      "end_w": null,
       "temperature": 20.5,
       "setpoint": 21.0
     },
@@ -92,7 +92,7 @@
       "own_limit": null,
       "own_limit_w": 150,
       "to_end": null,
-      "to_end_w": null,
+      "end_w": null,
       "temperature": 20.65,
       "setpoint": 21.0
     },
@@ -115,7 +115,7 @@
       "own_limit": 0.1,
       "own_limit_w": null,
       "to_end": null,
-      "to_end_w": null,
+      "end_w": null,
       "temperature": 20.7,
       "setpoint": 21.0
     },
@@ -129,7 +129,7 @@
       "problem": null,
       "may_call": true,
       "member": "joined",
-      "holds": true,
+      "holds": false,
       "demand": 9.0,
       "shortfall": 0.25,
       "fill": null,
@@ -138,7 +138,7 @@
       "own_limit": null,
       "own_limit_w": 150,
       "to_end": null,
-      "to_end_w": 40,
+      "end_w": null,
       "temperature": 20.75,
       "setpoint": 21.0
     },
@@ -161,7 +161,7 @@
       "own_limit": null,
       "own_limit_w": 150,
       "to_end": null,
-      "to_end_w": null,
+      "end_w": null,
       "temperature": 20.8,
       "setpoint": 21.0
     },
@@ -184,7 +184,7 @@
       "own_limit": null,
       "own_limit_w": 150,
       "to_end": null,
-      "to_end_w": null,
+      "end_w": null,
       "temperature": 20.85,
       "setpoint": 21.0
     },
@@ -207,7 +207,7 @@
       "own_limit": 0.1,
       "own_limit_w": null,
       "to_end": null,
-      "to_end_w": null,
+      "end_w": null,
       "temperature": 21.4,
       "setpoint": 21.0
     },
@@ -230,7 +230,7 @@
       "own_limit": 0.1,
       "own_limit_w": null,
       "to_end": null,
-      "to_end_w": null,
+      "end_w": null,
       "temperature": null,
       "setpoint": null
     },
@@ -253,7 +253,7 @@
       "own_limit": 0.1,
       "own_limit_w": null,
       "to_end": null,
-      "to_end_w": null,
+      "end_w": null,
       "temperature": null,
       "setpoint": null
     }
@@ -281,6 +281,8 @@
     "shortage_fill": 8.0,
     "asked_w": 90,
     "threshold_w": 150,
+    "hysteresis_w": 50,
+    "end_w": null,
     "ran": false
   }
 }

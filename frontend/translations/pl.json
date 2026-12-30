@@ -74,7 +74,10 @@
       },
       "end": {
         "temperature": "{zone}: aż będzie cieplej o {left}",
-        "power": "{zone}: aż poprosi o {left} mniej",
+        "power": "{zone}: aż poprosi o mniej niż {power}",
+        "power_nothing": "{zone}: aż przestanie prosić",
+        "together": "Strefy według mocy: aż poproszą razem o mniej niż {power}",
+        "together_nothing": "Strefy według mocy: aż przestaną prosić",
         "unknown": "{zone}: teraz nie wiadomo",
         "others": "{zone}: dopóki grzeją się inne strefy, potem według jej ustawienia",
         "along": "{zone}: tylko grzeje się przy okazji, wezwanie na nią nie czeka"
@@ -103,7 +106,10 @@
       "alone_power": "Sama uruchamia kocioł, gdy prosi o {limit}",
       "not_alone": "Nigdy sama, tylko pomaga innym",
       "until_temperature": "Wezwanie trwa, aż będzie cieplej o {left}",
-      "until_power": "Wezwanie trwa, aż poprosi o {left} mniej",
+      "until_power": "Sama trzyma wezwanie, aż poprosi o mniej niż {power}",
+      "until_power_nothing": "Sama trzyma wezwanie, aż przestanie prosić",
+      "until_together": "Wezwanie trwa, aż strefy według mocy poproszą razem o mniej niż {power}",
+      "until_together_nothing": "Wezwanie trwa, aż strefy według mocy przestaną prosić",
       "until_others": "Wezwanie trwa, dopóki grzeją się inne strefy, potem według jej ustawienia"
     },
     "tile": {
@@ -162,7 +168,10 @@
       "no_zones": "Brak stref do pokazania",
       "gauge": {
         "none": "Teraz nie ma czego pokazać.",
-        "start_power": "start od {power} razem",
+        "start_power": "rusza od {power}",
+        "ends_under": "rusza od {power}, staje poniżej {end}",
+        "ends_at_start": "rusza od {power}, poniżej staje",
+        "ends_at_nothing": "rusza od {power}, staje, gdy nikt nie prosi",
         "start_temperature": "start od kreski",
         "no_threshold": "brak progu mocy w VT",
         "ran": "wezwanie trwa",

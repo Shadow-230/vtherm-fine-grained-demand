@@ -112,24 +112,30 @@ _CODES: Final = (
 _LIMIT_UNIT: Final = "own_limit and to_end are in limit_unit."
 _MEASURE: Final = (
     "Two sums, never added: either one starts the boiler. power: the watts the open zones that "
-    "call by power ask for together (asked_w); at starts_at_w, the power threshold set in VT's "
-    "central boiler, the boiler starts (null: off, or never read). Such a zone asks for its "
-    "power_w times what its regulator demands. temperature: what the open zones that call by "
-    "temperature fill of their start (share_of_start), which is 1; a zone fills it by its "
-    "shortfall as a share of its own_limit. One zone can be enough: by temperature at its "
-    "own_limit, by power at its own_limit_w. A zone that may not call alone counts at most as "
+    "call by power ask for together (asked_w; in a call also those whose relay pauses); at "
+    "starts_at_w, the power threshold set in VT's central boiler, the boiler starts (null: off, or "
+    "never read). Such a zone asks for its power_w times what its regulator demands. "
+    "temperature: what the open zones that call by temperature fill of their start "
+    "(share_of_start), which is 1; a zone fills it by its shortfall as a share of its "
+    "own_limit. One zone can be enough: by temperature at its own_limit, by power at its "
+    "own_limit_w. A zone that may not call alone counts at most as "
     "much as the others of its way together; one whose thermometer is silent (role unsure) not at "
     "all; one by power without power_w never starts the boiler, nor does one without starts_at_w, "
     "unless it is set to start it alone from given watts."
 )
 _CALL: Final = (
-    "The call: until the boiler has run in it, a call ends as soon as neither sum reaches its "
-    "start; after that it goes on until no zone holds it."
+    "The call: until the boiler has run in it, it is taken back as soon as no start holds (by "
+    "power: less hysteresis_w); after that it goes on until nothing holds it. end_w beside "
+    "asked_w: the zones by power hold it together until they ask for less; it is starts_at_w less "
+    "hysteresis_w, a setting of the home."
 )
 _HOLDS: Final = (
-    "A zone in the call holds it until it has had enough (to_end, to_end_w); one that may not call "
-    "alone only while the valve of another zone in the call is open, or while it is still cold and "
-    "its setting keep allows it."
+    "What holds the call. By temperature each zone in it, until it has had enough (to_end); one "
+    "that may not call alone only while the valve of another zone in the call is open, or while it "
+    "is still cold and its setting keep allows it. By power the zones together, until asked_w is "
+    "under end_w; and a zone set to call alone from given watts by itself too, until it asks for "
+    "less than its own end_w: those watts less hysteresis_w. end_w 0: until they ask for nothing; "
+    "null: no such hold now."
 )
 _REASONS: Final = (
     "Reason resting: the call goes on, the boiler stands still until a relay is on again; no other "
@@ -319,7 +325,7 @@ def _rows(ask: _Ask, view: Mapping[str, Any]) -> list[dict[str, Any]]:
         if row["temperature"] is None:
             row["shortfall"] = None
         if not judged:
-            row.update(dict.fromkeys(("fill", "asked_w", "member", "holds", "to_end", "to_end_w")))
+            row.update(dict.fromkeys(("fill", "asked_w", "member", "holds", "to_end", "end_w")))
         if ask.runtime.blind:
             row.update(state=None, demand=None)
             if row["role"] not in (Role.NO_WAY, Role.UNSURE):
@@ -337,9 +343,11 @@ def _sums(asked_w: object, starts_at_w: object, share: object) -> dict[str, Any]
 
 
 def _house_sums(house: Mapping[str, Any] | None) -> dict[str, Any]:
-    if house is None:
-        return _sums(None, None, None)
-    return _sums(house["asked_w"], house["threshold_w"], house["shortage_fill"])
+    """The sums now, that by power with its end too."""
+    now = house or {}
+    sums = _sums(now.get("asked_w"), now.get("threshold_w"), now.get("shortage_fill"))
+    sums["power"].update({key: now.get(key) for key in ("hysteresis_w", "end_w")})
+    return sums
 
 
 def _on_off(value: bool | None) -> str | None:
@@ -425,13 +433,13 @@ class StatusTool(ReadTool):
         "or while control is not active, VT's own thresholds, or another plugin (control taken), "
         "decide. power: the watts the open zones ask for (asked_w); at starts_at_w the boiler "
         "starts. temperature: what the others fill of their start, 1. Either starts it, the two "
-        "are never added. They tell when a call begins, not how long it lasts: with call_has_run "
-        "true the call goes on for zones_in_call, however little they need. After the answer turns "
-        "to heat VT still waits vt_activation_delay_s; a valve must stay open all that time. "
-        "zones_asking: how many need heat. boiler_command: VT's last command, worked out from its "
-        "questions, not a reading of the boiler. heat_unavailable: whether the radiators get no "
-        "heat from it. repairs: what needs the user. notes: more. Use it for 'does the house call "
-        "the boiler, and why?'."
+        "are never added. With call_has_run true the call goes on for zones_in_call: by "
+        "temperature until each has had enough, by power until asked_w is under end_w. After the "
+        "answer turns to heat VT still waits vt_activation_delay_s; a valve must stay open all "
+        "that time. zones_asking: how many need heat. boiler_command: VT's last command, worked "
+        "out from its questions, not a reading of the boiler. heat_unavailable: whether the "
+        "radiators get no heat from it. repairs: what needs the user. notes: more. Use it for "
+        "'does the house call the boiler, and why?'."
     )
     notes = (
         f"{_MEASURE} {_CALL} {_REASONS} {_VT_SIDE} answer_age_s: since the plugin last judged the "
@@ -573,9 +581,9 @@ class ZonesTool(ReadTool):
         "(negative above); it starts the boiler alone at own_limit; share_of_start: what it adds, "
         "1 starts. percent: by power, the watts it asks for (asked_w of power_w); it starts the "
         "boiler alone at own_limit_w, null: never. Both only if may_call_alone. null: not chosen, "
-        "the zone does not call until it is in the settings. to_end, to_end_w: what is left "
-        "until it has had enough; in the call its request is asks until then. holds_call: "
-        "the call goes on for it. role: what it does, or why it does not count; held_open: open, "
+        "the zone does not call until it is in the settings. to_end: what is left until it has "
+        "had enough. end_w: its own watts hold the call until it asks for less. holds_call: the "
+        "call goes on for it. role: what it does, or why it does not count; held_open: open, "
         "not at its request; no_power: its power or VT's threshold is missing. open: long enough. "
         "power_w null: not in VT. counts_as_pct, by temperature: its size, 100 for middle "
         "power. current false: nothing is current. "
@@ -617,7 +625,7 @@ class ZonesTool(ReadTool):
                     "asked_w": row["asked_w"],
                     "power_w": row["power_w"],
                     "own_limit_w": row["own_limit_w"],
-                    "to_end_w": row["to_end_w"],
+                    "end_w": row["end_w"],
                     **details[row["id"]],
                 }
             )
@@ -701,9 +709,10 @@ class HistoryTool(ReadTool):
     notes = (
         "counts true: a zone that only counts together, one that calls alone and one the call "
         "still heats just above its setpoint look the same. power: the watts the open zones that "
-        "call by power asked for; temperature: what the open zones that call by temperature filled "
-        "of their start; the two are never added, and move on within an entry. A zone not counted "
-        "then is in zones_not_known; a thermostat VT no longer has is left out. "
+        "call by power asked for, in a call also those whose relay paused; "
+        "temperature: what the open zones that call by temperature filled of their start; "
+        "the two are never added, and move on within an entry. A zone not counted then is "
+        "in zones_not_known; a thermostat VT no longer has is left out. "
         f"{_HIDDEN} {_CODES}"
     )
     parameters = probatio.Schema(
@@ -831,8 +840,9 @@ class SettingsTool(ReadTool):
     description = (
         "The settings the plugin judges with now. home: its page 'Home' by sections: for the zones "
         "by temperature the limit (there a zone of middle power starts the boiler by itself), the "
-        "end and how long the shortage must last; and how to tell that the water still heats, for "
-        "the sensor 'Heat unavailable'. in_use false: it does nothing now. zones: way null: not "
+        "end and how long the shortage must last; for those by power hysteresis_w, how far under "
+        "its start a call ends; and how to tell that the water still heats, for the sensor "
+        "'Heat unavailable'. in_use false: it does nothing now. zones: way null: not "
         "chosen, the zone does not call the boiler until it is. By temperature: own_limit, null: "
         "worked out from the zone's power (the figure in force is in the zones tool). By power "
         "(way percent): start_by, when it starts the boiler, and own_limit_w, the watts given for "
@@ -842,11 +852,10 @@ class SettingsTool(ReadTool):
         "the others. Use it for 'how is it set up?'."
     )
     notes = (
-        "own_limit is in limit_unit. Zones by power have no setting for the home: they start the "
-        "boiler at the power threshold set in VT's central boiler. in_use false: no counted zone "
-        "calls that way, or another choice hides it. not_usable_not_exposed: also those of "
-        "thermostats VT no longer has. An entity is named "
-        f"only where it is exposed. {_HIDDEN} {_CODES}"
+        "own_limit is in limit_unit. Where the zones by power start the boiler is set in VT, as "
+        "its central boiler's power threshold. in_use false: no counted zone calls that way, or "
+        "another choice hides it. not_usable_not_exposed: also those of thermostats VT no longer "
+        f"has. An entity is named only where it is exposed. {_HIDDEN} {_CODES}"
     )
 
     def answer(self, ask: _Ask, args: Mapping[str, Any]) -> dict[str, Any]:
@@ -872,6 +881,10 @@ class SettingsTool(ReadTool):
         }
 
 
+_WAY_OF_SECTION: Final = {"temperature": Way.TEMPERATURE.value, "power": Way.PERCENT.value}
+"""The way of calling a section of the page is for; the other sections are for every home."""
+
+
 def _home(ask: _Ask, degrees: Degrees, ways: Collection[str] | None) -> list[dict[str, Any]]:
     """The settings of the home by the sections of their page, as it shows them."""
     stored, _problems = clean_options(ask.entry.options)
@@ -884,8 +897,8 @@ def _home(ask: _Ask, degrees: Degrees, ways: Collection[str] | None) -> list[dic
             continue
         value, standard = values[item.key], default[item.key]
         in_use: bool | None = item in shown
-        if item.section is not Section.COMMON:
-            in_use = None if ways is None else item.section.value in ways
+        if (way := _WAY_OF_SECTION.get(item.section.value)) is not None:
+            in_use = None if ways is None else way in ways
         sections.setdefault(item.section, []).append(
             {
                 "key": item.key,

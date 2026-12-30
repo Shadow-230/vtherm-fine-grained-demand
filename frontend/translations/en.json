@@ -74,7 +74,10 @@
       },
       "end": {
         "temperature": "{zone}: until it is {left} warmer",
-        "power": "{zone}: until it asks for {left} less",
+        "power": "{zone}: until it asks for less than {power}",
+        "power_nothing": "{zone}: until it stops asking",
+        "together": "Zones by power: until they ask for less than {power} together",
+        "together_nothing": "Zones by power: until they stop asking",
         "unknown": "{zone}: not known now",
         "others": "{zone}: while other zones are heated, then by its setting",
         "along": "{zone}: only heated along, the call does not wait for it"
@@ -103,7 +106,10 @@
       "alone_power": "Starts the boiler by itself when it asks for {limit}",
       "not_alone": "Never alone, only helps the others",
       "until_temperature": "The call goes on until it is {left} warmer",
-      "until_power": "The call goes on until it asks for {left} less",
+      "until_power": "Holds the call by itself until it asks for less than {power}",
+      "until_power_nothing": "Holds the call by itself until it stops asking",
+      "until_together": "The call goes on until the zones by power ask for less than {power} together",
+      "until_together_nothing": "The call goes on until the zones by power stop asking",
       "until_others": "The call goes on while other zones are heated, then by its setting"
     },
     "tile": {
@@ -162,7 +168,10 @@
       "no_zones": "No zone to show",
       "gauge": {
         "none": "Nothing to show now.",
-        "start_power": "starts at {power} together",
+        "start_power": "starts at {power}",
+        "ends_under": "starts at {power}, stops under {end}",
+        "ends_at_start": "starts at {power}, stops below it",
+        "ends_at_nothing": "starts at {power}, stops when nobody asks",
         "start_temperature": "starts at the mark",
         "no_threshold": "no power threshold in VT",
         "ran": "the call goes on",
