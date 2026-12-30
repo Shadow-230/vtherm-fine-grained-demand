@@ -354,10 +354,12 @@ def _judge(call: ZoneCall, params: HouseParams, threshold_w: float | None, own_o
     )
 
 
-def _parts(zones: Mapping[str, _Judged], way: Way, *, holding: bool = False) -> dict[str, float]:
+def _parts(
+    zones: Mapping[str, _Judged], way: Way, *, held: Collection[str] = ()
+) -> dict[str, float]:
     """What each of these zones that calls by ``way`` fills of that way's sum. The largest part,
-    where its zone may not call alone, is held to the sum of the others; while a call is only
-    held (``holding``) not where its setting lets it be heated on alone."""
+    where its zone may not call alone, is held to the sum of the others; not where the zone has its
+    place in the call already (``held``) and its setting lets it be heated on alone."""
     parts = {
         zone: judged.part
         for zone, judged in zones.items()
@@ -366,7 +368,7 @@ def _parts(zones: Mapping[str, _Judged], way: Way, *, holding: bool = False) -> 
     if parts:
         largest = max(parts, key=parts.__getitem__)
         judged = zones[largest]
-        if not (judged.may or (holding and judged.stays)):
+        if not (judged.may or (judged.stays and largest in held)):
             others = math.fsum(part for zone, part in parts.items() if zone != largest)
             parts[largest] = min(parts[largest], others)
     return parts
@@ -536,7 +538,7 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
         and (judged.result.counts or (judged.result.resting and zone in state.members))
     }
     own_on = frozenset(zone for zone, judged in standing.items() if judged.alone)
-    sum_on = _full(_parts(standing, Way.PERCENT, holding=True).values(), level)
+    sum_on = _full(_parts(standing, Way.PERCENT, held=state.members).values(), level)
 
     # by temperature: since when the start holds, when it broke, who made it
     holds = Way.TEMPERATURE in starts
