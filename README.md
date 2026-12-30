@@ -200,10 +200,11 @@ What changes, item by item: [CHANGELOG.md](CHANGELOG.md). Every release is on th
 
 | Release | Content |
 |---|---|
-| 0.1 The boiler call | the decision zone by zone through VT, the settings of each zone, the entities, the repairs, the dashboard tiles and tab, the cards for your own dashboards |
-| Later, in an order set when planned | limits that adjust themselves, off by default; a notice when the boiler call changes too often |
+| 0.1 The boiler call | the decision zone by zone through VT, the settings of each zone, the entities, the repairs, the dashboard tiles and tab, the cards for your own dashboards, the data for AI assistants |
+| After 0.1 | one function: another plugin, one that looks after the boiler, can say that the boiler cannot heat now, and why; this plugin then tells VT "no heat" and shows the reason |
 
-Targets are aims, not commitments.
+Nothing else is planned. What comes later depends on what you [report][issues]; the ideas that were
+dropped, and why, are on the [same board][plan]. Targets are aims, not commitments.
 
 # Contributing
 
