@@ -38,6 +38,9 @@ All notable changes to this project are documented here. The format follows
 - **The gauge always shows where the boiler starts,** also while it runs, and by power also under how many
   watts it stops. The start stands in the middle, and the arc has one colour. Before: the mark was gone
   once the boiler had run. Refresh the page in the browser after the update.
+- **A zone whose radiator heads are all off does not start the boiler, with VT 14 too.** Where VT drives
+  the heads' valves, its first beta of 14 goes by the valves alone, so a head that was off or
+  unavailable, with its valve still reported open, could start the boiler. With VT 13.1 nothing changes.
 
 ### Tested, and its limits
 
@@ -47,6 +50,8 @@ All notable changes to this project are documented here. The format follows
 - Tested automatically on Home Assistant 2026.11.0 and 2026.12.2 with VT 13.1.0; the tests beside the real
   VT passed with 13.1.1 too. On a test Home Assistant every check of these changes passed, the update from
   the third beta too: it keeps the settings and the chart.
+- VT 14 is only a first beta: with it the automatic tests beside the real VT were run, but not a test
+  Home Assistant.
 - Not checked yet: a long run by power with SmartPI or Auto TPI. So 50 W is only a value to begin with, not
   a measured one.
 
