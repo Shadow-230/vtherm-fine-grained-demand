@@ -331,9 +331,9 @@ describe("the house widget", () => {
     const { hass } = pluginAnswering(whole("idle-below-limit", { zones: rows }));
     const text = drawn(await show(HOUSE_TAG, houseProps(hass)));
     expect(text).toContain("The boiler is not called");
-    expect(text).toContain("May not call the boiler alone, and count for no more than the others together: Bedroom, Hallway");
+    expect(text).toContain("May not call the boiler alone, and count towards a start for no more than the others together: Bedroom, Hallway");
     expect(text).not.toContain("No heat needed");
-    expect(drawn(await show(HOUSE_TAG, houseProps(hass, { language: "pl" })))).toContain("Nie mogą same wołać kotła i liczą się najwyżej za tyle, co pozostałe razem: Bedroom, Hallway");
+    expect(drawn(await show(HOUSE_TAG, houseProps(hass, { language: "pl" })))).toContain("Nie mogą same wołać kotła, a do startu liczą się najwyżej za tyle, co pozostałe razem: Bedroom, Hallway");
   });
 
   it("shows no heat claim before the first answer", async () => {

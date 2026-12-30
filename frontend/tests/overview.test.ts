@@ -202,6 +202,30 @@ describe("the start and the end by power stand before a call and all through it"
     expect(gauge(byPower([120], { ran: true, end_w: 0, hysteresis_w: 1500 })).caption).toBe("starts at 1500\u00a0W, stops when nobody asks");
   });
 
+  it("where another zone holds the call too, the boiler does not stop at that end: only the hold of the sum is said to end", () => {
+    const own = bedroom({ role: "calls", member: "caller", holds: true, own_limit_w: 200, end_w: 150 });
+    const warming = living({ holds: true, fill: 0.2 });
+    for (const [other, starts] of [[own, "starts at 1500\u00a0W together"], [warming, "starts at 1500\u00a0W"]] as const) {
+      const said = (house: Row, say = en, language = "en") =>
+        listOf(viewWith([...watts(1480), other], { ...HOUSE, asked_w: 1480, shortage_fill: 0.2, ...RUNS, ...house }), say, language)[0] as Gauge;
+      expect(said({}).caption).toBe(`${starts}, held together down to 1450\u00a0W`);
+      expect(said({}).end).toBeCloseTo(START - APART);
+      expect(said({}, pl, "pl").caption).toMatch(/, razem trzymają do 1450\u00a0W$/);
+      expect(said({ hysteresis_w: 0, end_w: 1500 }).caption).toBe(`${starts}, held together down to 1500\u00a0W`);
+      expect(said({ hysteresis_w: 1500, end_w: 0 }).caption).toBe(starts);
+      // before the boiler has run nothing holds a call yet
+      expect(said({ ran: false, end_w: null }).caption).toBe(`${starts}, stops under 1450\u00a0W`);
+    }
+  });
+
+  it("the marks before the words are lines, not a background, which high contrast takes away", () => {
+    const rules = GAUGE_STYLES.cssText.match(/\.gauge-caption i[^{]*\{[^}]*\}/g) ?? [];
+    expect(rules).toHaveLength(3);
+    expect(rules.join("")).not.toMatch(/background/);
+    expect(rules.join("")).toMatch(/border: 0 solid var\(--primary-text-color\)/);
+    for (const kind of ["start", "end"]) expect(rules.join("")).toMatch(new RegExp(`i\\.${kind} \\{\\s*border-inline-start-width: \\d+px`));
+  });
+
   it("the arc is filled past the end's line from the end on, and never under it, though that line may stand too low", () => {
     for (const [threshold_w, hysteresis_w] of [[5000, 50], [1500, 1], [350, 50], [350, 300]] as const) {
       const ends = threshold_w - hysteresis_w;
@@ -824,7 +848,7 @@ describe("the page, with the plugin running", () => {
     const element = await page(backend);
     expect(headings(element)).toEqual(["Now", "How long the call goes on", "The last hours", "Zones"]);
     expect(shadow(element).querySelectorAll("line.start")).toHaveLength(2);
-    expect([...shadow(element).querySelectorAll(".gauge-caption")].map(words)).toEqual(["starts at 800 W together stops under 750 W", "starts at the mark the call goes on"]);
+    expect([...shadow(element).querySelectorAll(".gauge-caption")].map(words)).toEqual(["starts at 800 W together held together down to 750 W", "starts at the mark the call goes on"]);
     expect([...shadow(element).querySelectorAll("svg.gauge .big")].map(words)).toEqual(["780 W", "heating"]);
     expect(words(shadow(element))).toContain("Zones by power: until they ask for less than 750 W together");
     expect(words(shadow(element))).toContain("Living room: until it is 1.3 °C warmer");

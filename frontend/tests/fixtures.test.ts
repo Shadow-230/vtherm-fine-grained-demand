@@ -219,7 +219,7 @@ describe("what the panel says of each shared answer", () => {
     ["heat-together", [["By power", "180\u00a0W", FROM_150], ["By temperature", "too little", MARK]]],
     ["heat-alone", [["By temperature", "enough", MARK]]],
     ["heat-empty-title", [["By power", "990\u00a0W", FROM_150]]],
-    ["heat-lasting", [["By power", "100\u00a0W", FROM_150], ["By temperature", "heating", "starts at the mark, the call goes on"]]],
+    ["heat-lasting", [["By power", "100\u00a0W", "starts at 150\u00a0W, held together down to 100\u00a0W"], ["By temperature", "heating", "starts at the mark, the call goes on"]]],
     ["heat-fahrenheit", [["By temperature", "enough", MARK]]],
     ["heat-failed", []],
     ["idle-nothing", [["By power", "0\u00a0W", FROM_150], ["By temperature", "nobody asks", MARK]]],

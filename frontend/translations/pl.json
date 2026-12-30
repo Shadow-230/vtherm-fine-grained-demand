@@ -66,7 +66,7 @@
         "no_way": "Nie wybrano mechanizmu",
         "no_percent": "Nie podają, o ile mocy proszą: nie wołają",
         "no_power": "Nie uruchomią kotła: w Versatile Thermostat brakuje progu mocy lub ich mocy",
-        "not_alone": "Nie mogą same wołać kotła i liczą się najwyżej za tyle, co pozostałe razem"
+        "not_alone": "Nie mogą same wołać kotła, a do startu liczą się najwyżej za tyle, co pozostałe razem"
       },
       "more": "Więcej na stronie „Podgląd”",
       "limits": {
@@ -172,6 +172,7 @@
         "start_power": "rusza od {power}",
         "start_together": "razem rusza od {power}",
         "ends_under": "staje poniżej {power}",
+        "ends_together": "razem trzymają do {power}",
         "ends_at_start": "poniżej staje",
         "ends_at_nothing": "staje, gdy nikt nie prosi",
         "start_temperature": "start od kreski",

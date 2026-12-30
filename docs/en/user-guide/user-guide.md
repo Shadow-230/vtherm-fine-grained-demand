@@ -383,13 +383,14 @@ the page "Overview" only show; the page "Settings" changes the plugin's settings
   how long its start may take. A gauge for each way in use shows how near the boiler is to starting, by
   power in watts, and always where it starts, also while the boiler runs. By power it says too where it
   stops: "starts at 350 W, stops under 300 W". Where a zone starts the boiler at fewer watts of its own,
-  it says "starts at 350 W together". Once the boiler has run in a call that the zones by power do not hold
-  together, it says only the start. The lines under the gauges then say how long the call goes on: for the
-  zones by power together, for each zone that holds it with watts of its own, and by temperature
-  how much is left for each zone. A small chart shows the last 6 hours. Below stand the zones
-  by name: those that count, those that need heat but do not count, those that cannot be read and those
-  without a way of calling. The link "More on the page “Overview”" leads to the reasons. The plugin's open
-  repairs stand at its top, each a link to Repairs.
+  it says "starts at 350 W together". Once the boiler has run, it says only the start in a call that the
+  zones by power do not hold together, and "held together down to 300 W" where another zone holds the call
+  too. The lines under the gauges then say how long the call goes on: for the zones by power together, for
+  each zone that holds it with watts of its own, and by temperature how much is left for each zone. A
+  small chart shows the last 6 hours. Below stand the zones by name: those that count, those that need
+  heat but do not count, those that cannot be read and those without a way of calling. The link "More on
+  the page “Overview”" leads to the reasons. The plugin's open repairs stand at its top, each a link to
+  Repairs.
 - **The tile "Zones"** takes the place of the dashboard's "Thermostats" tile. It counts the zones that
   need heat and count, those that do not count, and those that are off or unavailable. Under them it
   lists alerts: a zone in safety mode, a heating failure, equipment that is unavailable. Selecting an

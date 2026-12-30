@@ -125,7 +125,11 @@ function gaugeOf(view: View, way: Way, t: Translate, language: string): Gauge {
       // Where a zone starts the boiler at fewer watts of its own, the threshold is that of the sum alone.
       const own = zones.some((zone) => aloneLimit(zone, view, language) !== null);
       captions.push({ line: "start", text: text(own ? "start_together" : "start_power", { power: wattsText(threshold, language) }) });
-      const key = ends === null ? null : ends <= 0 ? "ends_at_nothing" : ends < threshold ? "ends_under" : "ends_at_start";
+      // Where another zone holds the running call too, the boiler does not stop there: only the sum's hold ends.
+      const others = ran && view.zones.some((zone) => zone.holds && (zone.way === "temperature" || zone.end_w !== null));
+      let key: string | null = null;
+      if (ends !== null && others) key = ends > 0 ? "ends_together" : null;
+      else if (ends !== null) key = ends <= 0 ? "ends_at_nothing" : ends < threshold ? "ends_under" : "ends_at_start";
       if (key !== null) captions.push({ line: end === null ? null : "end", text: text(key, { power: wattsText(ends, language) }) });
     }
     // Where the plugin gives no answer of its own, the threshold may only be not known.
@@ -313,6 +317,7 @@ export const GAUGE_STYLES = css`
   @media (forced-colors: active) {
     .gauge .track {
       stroke: GrayText;
+      stroke-width: 2;
     }
     .gauge .big {
       fill: CanvasText;

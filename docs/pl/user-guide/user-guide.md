@@ -393,13 +393,14 @@ i strona „Podgląd” tylko pokazują; strona „Ustawienia” zmienia ustawie
   niegotowy i jak długo może trwać jego start. Wskaźnik dla każdego używanego mechanizmu pokazuje, jak
   blisko do startu kotła, według mocy w watach, i zawsze to, gdzie kocioł rusza, także gdy pracuje. Według
   mocy mówi też, gdzie staje: „rusza od 350 W, staje poniżej 300 W”. Gdy któraś strefa uruchamia kocioł od
-  mniejszej, własnej mocy, mówi „razem rusza od 350 W”. Gdy kocioł już pracował w wezwaniu, którego strefy
-  według mocy razem nie trzymają, mówi tylko o starcie. Linie pod wskaźnikami mówią wtedy, jak długo trwa
-  wezwanie: dla stref według mocy razem, dla każdej strefy, która trzyma je własnymi watami, a
-  według temperatury ile zostało każdej strefie. Mały wykres pokazuje ostatnie 6
-  godzin. Niżej stoją strefy po nazwie: te, które się liczą, te, które potrzebują ciepła, ale się nie
-  liczą, te, których nie da się odczytać, i te bez mechanizmu. Odnośnik „Więcej na stronie „Podgląd””
-  prowadzi do powodów. Na górze stoją otwarte naprawy wtyczki, każda z odnośnikiem do Napraw.
+  mniejszej, własnej mocy, mówi „razem rusza od 350 W”. Gdy kocioł już pracował, w wezwaniu, którego
+  strefy według mocy razem nie trzymają, mówi tylko o starcie, a gdy wezwanie trzyma też inna strefa:
+  „razem trzymają do 300 W”. Linie pod wskaźnikami mówią wtedy, jak długo trwa wezwanie: dla stref według
+  mocy razem, dla każdej strefy, która trzyma je własnymi watami, a według temperatury ile zostało każdej
+  strefie. Mały wykres pokazuje ostatnie 6 godzin. Niżej stoją strefy po nazwie: te, które się liczą, te,
+  które potrzebują ciepła, ale się nie liczą, te, których nie da się odczytać, i te bez mechanizmu.
+  Odnośnik „Więcej na stronie „Podgląd”” prowadzi do powodów. Na górze stoją otwarte naprawy wtyczki,
+  każda z odnośnikiem do Napraw.
 - **Kafelek „Strefy”** zajmuje miejsce kafelka „Termostaty” z dashboardu. Liczy strefy, które
   potrzebują ciepła i się liczą, które się nie liczą, oraz te wyłączone lub niedostępne. Pod nimi
   wymienia alerty: strefę w trybie bezpieczeństwa, awarię grzania, niedostępne urządzenie. Wybranie

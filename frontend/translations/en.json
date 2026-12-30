@@ -66,7 +66,7 @@
         "no_way": "Way of calling not chosen",
         "no_percent": "Do not say how much power they ask for: they do not call",
         "no_power": "Will not start the boiler: the power threshold or their power is missing in Versatile Thermostat",
-        "not_alone": "May not call the boiler alone, and count for no more than the others together"
+        "not_alone": "May not call the boiler alone, and count towards a start for no more than the others together"
       },
       "more": "More on the page “Overview”",
       "limits": {
@@ -172,6 +172,7 @@
         "start_power": "starts at {power}",
         "start_together": "starts at {power} together",
         "ends_under": "stops under {power}",
+        "ends_together": "held together down to {power}",
         "ends_at_start": "stops below it",
         "ends_at_nothing": "stops when nobody asks",
         "start_temperature": "starts at the mark",
