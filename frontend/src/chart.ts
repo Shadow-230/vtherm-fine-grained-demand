@@ -90,6 +90,8 @@ const SLIM_WIDTH = 480;
  * to the line. */
 const START_CHAR = 7.5;
 const START_TALL = 21;
+/** Which side of its line the words stand on. */
+type Side = "over" | "under";
 /** How far apart the places tried for the words are, at least. */
 const PLACE_STEP = 2;
 /** How near the start's line, and how near the ground, the end's line is drawn at the nearest, and how far under it what
@@ -659,28 +661,22 @@ export class HistoryChart extends LitElement {
       const end = stepPath(model.levels, endLine, x, y);
       const right = this.width - PAD_RIGHT;
       const tall = START_TALL / scale;
-      // The words of a line stand by it on its longest stretch, at the first place where no line passes behind them, on
-      // the first of its `sides` that has one; without such a place, where they hide the least of the lines and stand
-      // the least beside their own. Where they fit nowhere they end at the right edge.
-      const named = (
-        kind: string,
-        words: string,
-        stretch: { from: number; to: number } | null,
-        line: (one: LevelSpan) => number | null,
-        sides: readonly ((one: LevelSpan) => "over" | "under")[],
-      ): TemplateResult | typeof nothing => {
+      // The words of the start stand by it on its longest stretch, at the first place where no line passes behind them,
+      // over it and, where no call ends in watts, else under it; without such a place, where they hide the least of the
+      // lines and stand the least beside their own.
+      const startWords = t("dashboard.chart.start_label");
+      const placed = (stretch: { from: number; to: number } | null, sides: readonly Side[]): { one: LevelSpan; side: Side } | null => {
         const begin = stretch === null ? -1 : model.levels.findIndex((one) => one.from >= stretch.from);
         const first = model.levels[begin];
-        if (stretch === null || first === undefined) return nothing;
-        const room = words.length * START_CHAR;
-        const lines = [...ways.map(level), line];
+        if (stretch === null || first === undefined) return null;
+        const room = startWords.length * START_CHAR;
+        const lines = ways.map(level);
         /** How many pixels of the lines the words would hide at the span `index`, and how many of theirs stand beside
          * their own line; endless where they do not fit. No more is counted once it is not under `least`. */
-        const hidden = (index: number, one: LevelSpan, side: "over" | "under", least: number): number => {
+        const hidden = (index: number, one: LevelSpan, side: Side, least: number): number => {
           const [from, to] = [x(one.from) + 6, x(one.from) + 6 + room];
           if (to > right) return Infinity;
-          const at = line(one) ?? 1;
-          const low = side === "over" ? at : at - tall;
+          const low = side === "over" ? 1 : 1 - tall;
           let sum = Math.max(0, to - x(stretch.to));
           for (const of of lines) {
             let before: number | null = null;
@@ -696,33 +692,41 @@ export class HistoryChart extends LitElement {
           }
           return sum;
         };
-        let best = { one: first, side: sides[0]?.(first) ?? "over", hides: Infinity };
-        for (const sideOf of sides) {
+        let best = { one: first, side: sides[0] ?? "over", hides: Infinity };
+        for (const side of sides) {
           let tried = -Infinity;
           for (let index = begin; best.hides > 0 && index < model.levels.length; index += 1) {
             const one = model.levels[index];
             if (one === undefined || one.from >= stretch.to) break;
             if (x(one.from) - tried < PLACE_STEP) continue; // as good as the one just tried
             tried = x(one.from);
-            const side = sideOf(one);
             const hides = hidden(index, one, side, best.hides);
             if (hides < best.hides) best = { one, side, hides };
           }
         }
-        const { one, side } = best;
-        const left = px(x(one.from)) + 6;
-        const fits = left + room <= right;
-        return svg`<text class=${kind} x=${fits ? left : right} text-anchor=${fits ? "start" : "end"} y=${px(y(line(one) ?? 1) + (side === "over" ? -7 : 16))}>${words}</text>`;
+        return best;
       };
-      const over = (): "over" => "over";
-      const under = (): "under" => "under";
-      // The end's words stand under it, the start's over theirs, so that the two never meet; an end near the ground has
-      // no room under it.
-      const ended = longestOf(stretches(model.levels, (one) => ends(one) !== null));
-      const startText = named("start-text", t("dashboard.chart.start_label"), longestOf(stretches(model.levels, started)), () => 1, ended === null ? [over, under] : [over]);
+      /** The words of a line from the left of `at`; where they do not fit there they end at the right edge. */
+      const written = (kind: string, words: string, at: { one: LevelSpan; side: Side } | null, share: number): TemplateResult | typeof nothing => {
+        if (at === null) return nothing;
+        const left = px(x(at.one.from)) + 6;
+        const fits = left + words.length * START_CHAR <= right;
+        return svg`<text class=${kind} x=${fits ? left : right} text-anchor=${fits ? "start" : "end"} y=${px(y(share) + (at.side === "over" ? -7 : 16))}>${words}</text>`;
+      };
+      const ended = stretches(model.levels, (one) => ends(one) !== null);
+      const startAt = placed(longestOf(stretches(model.levels, started)), ended.length === 0 ? ["over", "under"] : ["over"]);
       // A call that went on under it says that the zones together are not the only ones that hold one.
       const endName = ways.length > 1 ? "end_label_power" : model.levels.some(heldByOthers) ? "end_label_together" : "end_label";
-      const endText = named("end-text", t(`dashboard.chart.${endName}`), ended, endLine, [(one) => ((endLine(one) ?? 1) < tall ? "over" : "under")]);
+      const endWords = t(`dashboard.chart.${endName}`);
+      // The end's words begin right under the start's, where their line goes on as long as they do; else where the
+      // longest stretch of it begins. They stand under the end and the start's over theirs, so that the two never
+      // meet; an end near the ground has no room under it.
+      const besideStart = ended.find((one) => startAt !== null && one.from <= startAt.one.from && x(one.to) >= x(startAt.one.from) + 6 + endWords.length * START_CHAR);
+      const longest = longestOf(ended);
+      const endOne = besideStart !== undefined ? startAt?.one : model.levels.find((one) => longest !== null && one.from >= longest.from);
+      const endShare = endOne === undefined ? 1 : (endLine(endOne) ?? 1);
+      const startText = written("start-text", startWords, startAt, 1);
+      const endText = written("end-text", endWords, endOne === undefined ? null : { one: endOne, side: endShare < tall ? "over" : "under" }, endShare);
       // Zones by power alone, and no threshold: nothing to draw them against, which the words say.
       const bare = stretches(model.levels, (one) => !one.gap && one.askedW !== null && one.thresholdW === null && one.shortage === null);
       const bareText = (one: { from: number; to: number }): TemplateResult | typeof nothing =>

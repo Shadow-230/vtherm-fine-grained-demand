@@ -544,22 +544,31 @@ describe("where a call by power ends", () => {
     }
   });
 
-  it("its name stands along its own line where there is room, not over the hours without one", async () => {
-    // the plugin began to record the end two hours ago of the six, and asked for nothing all the time
-    const at = (hours: number, end: number | null) => row(NOW - hours * 3600, 0, false, 1000, "plugin", [[0, "none"], [1, "none"]], null, end);
-    const level = all(await chartOf(viewOf(recordOf({ points: [at(7, 900), at(5, null)] })), {}, 6), "svg")[0] as Element;
-    expect(Number(within(level, ".end-text").getAttribute("x"))).toBe(18);
+  const lefts = (level: Element): number[] => [".start-text", ".end-text"].map((selector) => Number(within(level, selector).getAttribute("x")));
+  const levelOf = async (points: unknown[][]) => all(await chartOf(viewOf(recordOf({ points })), {}, 6), "svg")[0] as Element;
+
+  it("its name begins at the left, right under the start's, whatever line passes there", async () => {
+    const at = (hours: number, asked: number, end = 900) => row(NOW - hours * 3600, asked, true, 1000, "plugin", [[0, "full"], [1, "none"]], null, end);
+    for (const points of [[at(7, 200)], [at(7, 800), at(4, 200)], [at(7, 800), at(5, 750), at(3, 820), at(1, 780)], [at(7, 200, 1000)], [at(7, 200, 60)]]) {
+      expect(lefts(await levelOf(points))).toEqual([18, 18]);
+    }
   });
 
-  it("its name stands where it hides no line, or else the least of them", async () => {
+  it("where the start's name moves off a line that passes behind it, the end's moves with it", async () => {
     const at = (hours: number, asked: number) => row(NOW - hours * 3600, asked, true, 1000, "plugin", [[0, "full"], [1, "none"]], null, 900);
-    const level = async (points: unknown[][]) => all(await chartOf(viewOf(recordOf({ points })), {}, 6), "svg")[0] as Element;
-    // two hours just under the end, where its words would stand, then far under it
-    const beside = await level([at(7, 800), at(4, 200)]);
-    expect(Number(within(beside, ".end-text").getAttribute("x"))).toBeGreaterThan(12 + 616 / 3);
-    // no free place at all: still one name, inside the chart
-    const crowded = await level([at(7, 800), at(5, 750), at(3, 820), at(1, 780)]);
-    expect(crowded.querySelectorAll(".end-text")).toHaveLength(1);
+    const [start, end] = lefts(await levelOf([at(7, 1100), at(4, 200)]));
+    expect(start).toBeGreaterThan(12 + 616 / 3);
+    expect(end).toBe(start);
+  });
+
+  it("in the hours without an end its name begins where its line does", async () => {
+    // the plugin began to record the end two hours ago of the six, or stopped knowing it after one
+    const at = (hours: number, end: number | null) => row(NOW - hours * 3600, 0, false, 1000, "plugin", [[0, "none"], [1, "none"]], null, end);
+    const [start, end] = lefts(await levelOf([at(7, null), at(2, 900)]));
+    expect(start).toBe(18);
+    expect(end).toBeCloseTo(12 + (616 * 4) / 6 + 6, 0);
+    expect(lefts(await levelOf([at(7, 900), at(5, null)]))).toEqual([18, 18]);
+    expect(lefts(await levelOf([at(7, 900), at(5.9, null), at(3, 900)]))[1]).toBeCloseTo(12 + 616 / 2 + 6, 0);
   });
 });
 
