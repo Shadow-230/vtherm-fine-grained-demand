@@ -219,12 +219,12 @@ describe("what the panel says of each shared answer", () => {
     ["heat-together", [["By power", "180\u00a0W", FROM_150], ["By temperature", "too little", MARK]]],
     ["heat-alone", [["By temperature", "enough", MARK]]],
     ["heat-empty-title", [["By power", "990\u00a0W", FROM_150]]],
-    ["heat-lasting", [["By power", "100\u00a0W", FROM_150], ["By temperature", "heating", "the call goes on"]]],
+    ["heat-lasting", [["By power", "100\u00a0W", FROM_150], ["By temperature", "heating", "starts at the mark, the call goes on"]]],
     ["heat-fahrenheit", [["By temperature", "enough", MARK]]],
     ["heat-failed", []],
     ["idle-nothing", [["By power", "0\u00a0W", FROM_150], ["By temperature", "nobody asks", MARK]]],
     ["idle-below-limit", [["By power", "90\u00a0W", FROM_150], ["By temperature", "nobody asks", MARK]]],
-    ["idle-custom-limits", [["By power", "300\u00a0W", "starts at 1500\u00a0W, stops under 1450\u00a0W"], ["By temperature", "too little", MARK]]],
+    ["idle-custom-limits", [["By power", "300\u00a0W", "starts at 1500\u00a0W together, stops under 1450\u00a0W"], ["By temperature", "too little", MARK]]],
     ["idle-too-short", [["By temperature", "enough", MARK]]],
     ["idle-resting", [["By power", "600\u00a0W", FROM_150]]],
     ["idle-no-power", [["By power", "800\u00a0W", "no power threshold in VT"], ["By temperature", "too little", MARK]]],
@@ -242,7 +242,7 @@ describe("what the panel says of each shared answer", () => {
     expect(house("heat-lasting").limits).toEqual(["Zones by power: until they ask for less than 100\u00a0W together", "Living room: until it is 0.05\u00a0°C warmer"]);
     expect(zone("heat-lasting", "living").why[0]).toBe("0.05\u00a0°C above its setpoint");
     expect(zone("heat-lasting", "living").limits).toContain("The call goes on until it is 0.05\u00a0°C warmer");
-    expect(zone("heat-lasting", "bedroom").limits).toEqual(["The call goes on until the zones by power ask for less than 100\u00a0W together"]);
+    expect(zone("heat-lasting", "bedroom").limits).toEqual(["The zones by power hold the call together until they ask for less than 100\u00a0W"]);
   });
 
   it("idle-resting: the call goes on for what the zones ask for together", () => {

@@ -711,9 +711,11 @@ describe.each(LANGUAGES)("the zones of the house (%s)", (language) => {
       const zones = [warm({ role, fill: 2, state: "asks" })];
       expect(of({ zones })?.[name], role).toEqual(["Hall"]);
       expect(of({ zones })?.counted, role).toEqual([]);
+      // in the call it counts, but not by power behind a shut valve: its watts are not in the sum
       const member = of({ zones: [{ ...zones[0], member: "joined" }] });
-      expect(member?.[name], role).toEqual([]);
-      expect(member?.counted, role).toHaveLength(1);
+      const shut = role === "closed" || role === "opening_unknown";
+      expect(member?.[name], role).toHaveLength(shut ? 1 : 0);
+      expect(member?.counted, role).toHaveLength(shut ? 0 : 1);
     }
   });
 

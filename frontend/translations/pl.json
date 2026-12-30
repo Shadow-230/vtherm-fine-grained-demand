@@ -66,7 +66,7 @@
         "no_way": "Nie wybrano mechanizmu",
         "no_percent": "Nie podają, o ile mocy proszą: nie wołają",
         "no_power": "Nie uruchomią kotła: w Versatile Thermostat brakuje progu mocy lub ich mocy",
-        "not_alone": "Nie mogą same wołać kotła"
+        "not_alone": "Nie mogą same wołać kotła i liczą się najwyżej za tyle, co pozostałe razem"
       },
       "more": "Więcej na stronie „Podgląd”",
       "limits": {
@@ -108,8 +108,8 @@
       "until_temperature": "Wezwanie trwa, aż będzie cieplej o {left}",
       "until_power": "Sama trzyma wezwanie, aż poprosi o mniej niż {power}",
       "until_power_nothing": "Sama trzyma wezwanie, aż przestanie prosić",
-      "until_together": "Wezwanie trwa, aż strefy według mocy poproszą razem o mniej niż {power}",
-      "until_together_nothing": "Wezwanie trwa, aż strefy według mocy przestaną prosić",
+      "until_together": "Strefy według mocy razem trzymają wezwanie, aż poproszą o mniej niż {power}",
+      "until_together_nothing": "Strefy według mocy razem trzymają wezwanie, aż przestaną prosić",
       "until_others": "Wezwanie trwa, dopóki grzeją się inne strefy, potem według jej ustawienia"
     },
     "tile": {
@@ -170,6 +170,7 @@
       "gauge": {
         "none": "Teraz nie ma czego pokazać.",
         "start_power": "rusza od {power}",
+        "start_together": "razem rusza od {power}",
         "ends_under": "staje poniżej {power}",
         "ends_at_start": "poniżej staje",
         "ends_at_nothing": "staje, gdy nikt nie prosi",

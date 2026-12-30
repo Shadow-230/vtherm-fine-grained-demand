@@ -297,8 +297,8 @@ describe.each(LANGUAGES)("a tile speaks in its zone's way (%s)", (language) => {
   it("a zone by power in a call that has run: until when the zones hold it together, and until when this one does by itself", () => {
     const limits = (end_w: unknown, together: unknown, row: Raw = {}) =>
       ran({ ...POWER, role: "calls", member: "caller", holds: true, end_w, ...row }, language, { house: { ...HOUSE, end_w: together, ran: true } }).limits;
-    const TOGETHER_750 = words("The call goes on until the zones by power ask for less than 750\u00a0W together", "Wezwanie trwa, aż strefy według mocy poproszą razem o mniej niż 750\u00a0W");
-    const TOGETHER_0 = words("The call goes on until the zones by power stop asking", "Wezwanie trwa, aż strefy według mocy przestaną prosić");
+    const TOGETHER_750 = words("The zones by power hold the call together until they ask for less than 750\u00a0W", "Strefy według mocy razem trzymają wezwanie, aż poproszą o mniej niż 750\u00a0W");
+    const TOGETHER_0 = words("The zones by power hold the call together until they stop asking", "Strefy według mocy razem trzymają wezwanie, aż przestaną prosić");
     const OWN_550 = words("Holds the call by itself until it asks for less than 550\u00a0W", "Sama trzyma wezwanie, aż poprosi o mniej niż 550\u00a0W");
     const OWN_0 = words("Holds the call by itself until it stops asking", "Sama trzyma wezwanie, aż przestanie prosić");
     expect(limits(null, 750)).toEqual([TOGETHER_750]);

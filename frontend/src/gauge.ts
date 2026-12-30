@@ -11,7 +11,7 @@
 import { css, html, nothing, svg, type TemplateResult } from "lit";
 import { type View, type Way, type ZoneRow } from "./answer";
 import { wattsText, type Translate } from "./shared";
-import { decidesOf } from "./wording";
+import { aloneLimit, decidesOf } from "./wording";
 
 /** What stands under a gauge, with the line it is said of drawn before it; `null`: of none. */
 export interface Caption {
@@ -29,13 +29,13 @@ export interface Gauge {
   /** Where the boiler starts, also once it has; `null`: there is no such place, or another decides. */
   start: number | null;
   /** By power: where a call ends, short of its start and never so near it that the two lines would read as one;
-   * `null`: at the start itself, only at nothing, or not known. */
+   * `null`: at the start itself, only at nothing, not known, or while a call runs that the sum does not hold. */
   end: number | null;
   /** In the middle: "1820 W", or by temperature "too little"; "not known". */
   value: string;
   /** Under the gauge: by power from what the boiler starts and under what it stops, or that there is no
-   * threshold; by temperature that it starts at the mark, or that the call goes on. Empty where the plugin's
-   * answer is not the one the boiler follows. */
+   * threshold; by temperature that it starts at the mark, and that the call goes on while a zone of it holds it.
+   * Empty where the plugin's answer is not the one the boiler follows. */
   captions: Caption[];
   /** The same as one sentence; `null`: there is nothing under it. */
   caption: string | null;
@@ -44,7 +44,8 @@ export interface Gauge {
 }
 
 export interface Gauges {
-  /** Over them: how near the boiler is to starting, or, once it has run in the call, how long that goes on. */
+  /** Over them: how near the boiler is to starting, or, once it has run in a call the boiler follows, how long
+   * that goes on. */
   heading: string;
   /** By power first; only the ways the home's zones use. */
   list: Gauge[];
@@ -85,7 +86,12 @@ function gaugeOf(view: View, way: Way, t: Translate, language: string): Gauge {
   const per = begins === null ? 1 / Math.max(whole, sum ?? 0, 1) : 1 / (TOP * begins);
   // Where a call by power ends; the plugin's own figure, so not known where it gives no answer.
   const hysteresis = view.answer === "defer" ? null : (view.house?.hysteresis_w ?? null);
-  const ends = way === "temperature" || threshold === null || hysteresis === null ? null : Math.max(threshold - hysteresis, 0);
+  // In a call that the sum does not hold (a zone's own watts do, or the zones by temperature) it ends nothing:
+  // the lines under the gauges say what does.
+  const idle = ran && (view.house?.end_w ?? null) === null;
+  const ends = way === "temperature" || threshold === null || hysteresis === null || idle ? null : Math.max(threshold - hysteresis, 0);
+
+  const held = ran && zones.some((zone) => zone.holds);
 
   let value: string;
   let said: string;
@@ -98,7 +104,7 @@ function gaugeOf(view: View, way: Way, t: Translate, language: string): Gauge {
   } else {
     // Once the boiler has run, the call goes on for its zones, however little is missing.
     let key = sum >= 1 ? "enough" : "little";
-    if (ran && zones.some((zone) => zone.holds)) key = "warming";
+    if (held) key = "warming";
     else if (sum === 0 && !zones.some((zone) => zone.state === "asks")) key = "nobody";
     value = text(key);
     said = text(`${key}_said`);
@@ -107,11 +113,18 @@ function gaugeOf(view: View, way: Way, t: Translate, language: string): Gauge {
   const start = active && begins !== null ? begins * per : null;
   // Two lines that touch read as one: the end's is never drawn nearer than that, and the words say the watts.
   const end = start !== null && ends !== null && ends > 0 && ends < (threshold ?? 0) ? Math.max(Math.min(ends * per, start - APART), 0) : null;
+  // As the end's line may stand a little too low, the filled part keeps to the side of it where the sum is.
+  let filled = sum === null ? null : Math.min(1, sum * per);
+  if (filled !== null && sum !== null && end !== null && ends !== null) filled = sum < ends ? Math.min(filled, end) : Math.max(filled, end);
   const captions: Caption[] = [];
   if (active) {
-    if (way === "temperature") captions.push({ line: ran ? null : "start", text: text(ran ? "ran" : "start_temperature") });
-    else if (threshold !== null) {
-      captions.push({ line: "start", text: text("start_power", { power: wattsText(threshold, language) }) });
+    if (way === "temperature") {
+      captions.push({ line: "start", text: text("start_temperature") });
+      if (held) captions.push({ line: null, text: text("ran") });
+    } else if (threshold !== null) {
+      // Where a zone starts the boiler at fewer watts of its own, the threshold is that of the sum alone.
+      const own = zones.some((zone) => aloneLimit(zone, view, language) !== null);
+      captions.push({ line: "start", text: text(own ? "start_together" : "start_power", { power: wattsText(threshold, language) }) });
       const key = ends === null ? null : ends <= 0 ? "ends_at_nothing" : ends < threshold ? "ends_under" : "ends_at_start";
       if (key !== null) captions.push({ line: end === null ? null : "end", text: text(key, { power: wattsText(ends, language) }) });
     }
@@ -120,11 +133,11 @@ function gaugeOf(view: View, way: Way, t: Translate, language: string): Gauge {
   }
   // The line by temperature is one to see; what it stands for is in the words already.
   const caption = captions.length === 0 ? null : captions.map((one) => one.text).join(", ");
-  const heard = way === "temperature" && !ran ? null : caption;
+  const heard = way === "temperature" ? (active && held ? text("ran") : null) : caption;
   return {
     way,
     title,
-    filled: sum === null ? null : Math.min(1, sum * per),
+    filled,
     start,
     end,
     value,
@@ -142,7 +155,7 @@ export function gaugesOf(view: View, t: Translate, language: string): Gauges | n
   const ways = (["percent", "temperature"] as const).filter((way) => view.zones.some((zone) => zone.way === way));
   if (ways.length === 0) return null;
   return {
-    heading: t(`dashboard.overview.${view.house.ran ? "until" : "near"}`),
+    heading: t(`dashboard.overview.${view.house.ran && view.control === "active" ? "until" : "near"}`),
     list: ways.map((way) => gaugeOf(view, way, t, language)),
     why: view.control === "active" ? null : decidesOf(view.control, t).text,
   };
@@ -275,13 +288,13 @@ export const GAUGE_STYLES = css`
     height: 1em;
     margin-inline-end: 6px;
     vertical-align: -0.15em;
-    background: var(--primary-text-color);
+    border: 0 solid var(--primary-text-color);
   }
   .gauge-caption i.start {
-    width: 4px;
+    border-inline-start-width: 4px;
   }
   .gauge-caption i.end {
-    width: 2px;
+    border-inline-start-width: 2px;
   }
   .gauge .big {
     fill: var(--primary-text-color);
@@ -296,5 +309,21 @@ export const GAUGE_STYLES = css`
   }
   .gauge .big.longest {
     font-size: 17px;
+  }
+  @media (forced-colors: active) {
+    .gauge .track {
+      stroke: GrayText;
+    }
+    .gauge .big {
+      fill: CanvasText;
+    }
+    .gauge .start,
+    .gauge .end {
+      stroke: CanvasText;
+    }
+    .gauge .halo,
+    .gauge .end-halo {
+      stroke: Canvas;
+    }
   }
 `;

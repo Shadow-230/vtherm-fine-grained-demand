@@ -66,7 +66,7 @@
         "no_way": "Way of calling not chosen",
         "no_percent": "Do not say how much power they ask for: they do not call",
         "no_power": "Will not start the boiler: the power threshold or their power is missing in Versatile Thermostat",
-        "not_alone": "May not call the boiler alone"
+        "not_alone": "May not call the boiler alone, and count for no more than the others together"
       },
       "more": "More on the page “Overview”",
       "limits": {
@@ -108,8 +108,8 @@
       "until_temperature": "The call goes on until it is {left} warmer",
       "until_power": "Holds the call by itself until it asks for less than {power}",
       "until_power_nothing": "Holds the call by itself until it stops asking",
-      "until_together": "The call goes on until the zones by power ask for less than {power} together",
-      "until_together_nothing": "The call goes on until the zones by power stop asking",
+      "until_together": "The zones by power hold the call together until they ask for less than {power}",
+      "until_together_nothing": "The zones by power hold the call together until they stop asking",
       "until_others": "The call goes on while other zones are heated, then by its setting"
     },
     "tile": {
@@ -170,6 +170,7 @@
       "gauge": {
         "none": "Nothing to show now.",
         "start_power": "starts at {power}",
+        "start_together": "starts at {power} together",
         "ends_under": "stops under {power}",
         "ends_at_start": "stops below it",
         "ends_at_nothing": "stops when nobody asks",

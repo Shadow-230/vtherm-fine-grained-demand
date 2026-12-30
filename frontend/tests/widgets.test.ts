@@ -150,10 +150,19 @@ describe("the house widget", () => {
     expect(text).toContain("Cannot be read: Study");
     // how near the start is belongs to the gauges; that all is as it should be needs no words
     expect([...(element.shadowRoot?.querySelectorAll("svg.gauge") ?? [])].map((one) => one.getAttribute("aria-label"))).toEqual([
-      "By power: 240\u00a0W; starts at 800\u00a0W, stops under 750\u00a0W",
+      "By power: 240\u00a0W; starts at 800\u00a0W together, stops under 750\u00a0W",
       "By temperature: enough to start the boiler",
     ]);
     expect(text).not.toContain("follows this plugin");
+  });
+
+  it("over the gauges: how near the start is, and once the boiler has run how long the call goes on", async () => {
+    const heading = async (ran: boolean) => {
+      const house = { shortage_fill: 1, asked_w: 780, threshold_w: 800, hysteresis_w: 50, end_w: ran ? 750 : null, ran };
+      const element = await show(HOUSE_TAG, houseProps(pluginAnswering(whole("heat-together", { house })).hass));
+      return element.shadowRoot?.querySelector(".gauges")?.parentElement?.querySelector("h4")?.textContent;
+    };
+    expect([await heading(false), await heading(true)]).toEqual(["How near the boiler is to starting", "How long the call goes on"]);
   });
 
   it("draws the answer in Polish", async () => {
@@ -322,9 +331,9 @@ describe("the house widget", () => {
     const { hass } = pluginAnswering(whole("idle-below-limit", { zones: rows }));
     const text = drawn(await show(HOUSE_TAG, houseProps(hass)));
     expect(text).toContain("The boiler is not called");
-    expect(text).toContain("May not call the boiler alone: Bedroom, Hallway");
+    expect(text).toContain("May not call the boiler alone, and count for no more than the others together: Bedroom, Hallway");
     expect(text).not.toContain("No heat needed");
-    expect(drawn(await show(HOUSE_TAG, houseProps(hass, { language: "pl" })))).toContain("Nie mogą same wołać kotła: Bedroom, Hallway");
+    expect(drawn(await show(HOUSE_TAG, houseProps(hass, { language: "pl" })))).toContain("Nie mogą same wołać kotła i liczą się najwyżej za tyle, co pozostałe razem: Bedroom, Hallway");
   });
 
   it("shows no heat claim before the first answer", async () => {
@@ -406,7 +415,7 @@ describe("the zone widget", () => {
     const { hass } = pluginAnswering(whole("heat-together", { zones: rows, house: { shortage_fill: 0.4, asked_w: 240, threshold_w: 800, hysteresis_w: 50, end_w: 750, ran: true } }));
     const text = drawn(await show(ZONE_TAG, zoneProps(hass, "entry-bedroom")));
     expect(text).toContain("Asks for 240 W of 1000 W");
-    expect(text).toContain("The call goes on until the zones by power ask for less than 750 W together");
+    expect(text).toContain("The zones by power hold the call together until they ask for less than 750 W");
     expect(text).toContain("Holds the call by itself until it asks for less than 550 W");
     // from what it starts the boiler says nothing now
     expect(text).not.toContain("starts");

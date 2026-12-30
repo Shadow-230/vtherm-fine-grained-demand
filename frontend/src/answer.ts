@@ -201,8 +201,10 @@ function houseOf(value: unknown): HouseFigures | null {
   };
 }
 
-/** Whether the zone counts now: it is open and adds something to a start, or it is in the running call. */
+/** Whether the zone counts now: it is open and adds something to a start, or it is in the running call, by
+ * power not with a shut valve. */
 export function zoneCounts(zone: ZoneRow): boolean {
+  if (zone.role === "closed" || zone.role === "opening_unknown") return false;
   if (zone.member !== null || zone.role === "calls") return true;
   return zone.role === "adds" && ((zone.way === "percent" ? zone.asked_w : zone.fill) ?? 0) > 0;
 }
