@@ -541,22 +541,23 @@ def _regulated_valve_open(runtime: object) -> bool:
     return running and _mode_text(_optional(runtime, "hvac_action")) == "heating"
 
 
-def _every_climate_off(runtime: object) -> bool:
-    """Whether every climate of a thermostat over climates is known to be off.
+def _no_climate_on(runtime: object) -> bool:
+    """Whether every climate of a thermostat over climates is known to be off, or unavailable.
 
-    Up to VT 13.1 such a thermostat was never active. From VT 14's first beta on, where VT drives
-    the opening of the climates' valves, ``is_device_active`` is the valves' reported opening
-    alone, and a head that is off may still report its valve open; VT itself does not count such a
-    head for its central boiler. A climate whose mode is not known proves nothing: VT's word
-    stands, as it does for a thermostat with relays or valves of its own and for one whose
-    properties raise."""
+    With VT 13.1.0 such a thermostat is never active. In VT 14's first beta, where VT drives the
+    opening of the climates' valves, ``is_device_active`` is the valves' reported opening alone,
+    and a valve may still report open while its head is off or gone. All off, the zone is closed;
+    with an unavailable one among them it is unknown (``_underlyings_unknown``). A climate that is
+    there with a mode VT does not know proves nothing: VT's word stands, as it does for a
+    thermostat with relays or valves of its own and for one whose properties raise."""
     if _optional(runtime, "valve_diagnostics"):
         return False
     diagnostics = _optional(runtime, "underlying_diagnostics")
     if not isinstance(diagnostics, tuple) or not diagnostics:
         return False
     return all(
-        _mode_text(getattr(diagnostic, "observed_hvac_mode", None)) == "off"
+        getattr(diagnostic, "is_available", None) is False
+        or _mode_text(getattr(diagnostic, "observed_hvac_mode", None)) == "off"
         for diagnostic in diagnostics
     )
 
@@ -591,7 +592,7 @@ def read_zone(hass: HomeAssistant, link: ZoneLink | None, now: datetime) -> Zone
         device_active: object = _attr(runtime, "is_device_active")
         if device_active is False:
             device_active = _regulated_valve_open(runtime)
-        elif device_active is True and _every_climate_off(runtime):
+        elif device_active is True and _no_climate_on(runtime):
             device_active = False
     except Exception:
         _LOGGER.debug("Could not read whether a zone's emitter is active", exc_info=True)

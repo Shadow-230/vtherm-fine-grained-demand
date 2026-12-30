@@ -1763,7 +1763,8 @@ async def test_an_active_emitter_with_an_unknown_underlying_is_still_open(
 # unknown, and ``hvac_action`` is "heating". Everything else is as before. The names are invented.
 #
 # VT 14.0.0-beta1: ``is_device_active`` is there the valves' reported opening alone, so it is True
-# also where every climate is off and a valve still reports open. Such a zone is closed.
+# also where every climate is off and a valve still reports open. Such a zone is closed, and with
+# an unavailable climate it is unknown, as with VT 13.1.0.
 
 
 def trv_zone(hass: HomeAssistant, **changes: Any) -> tuple[ZoneLink, FakeRuntime]:
@@ -1928,7 +1929,7 @@ async def test_a_valve_of_unknown_opening_beside_a_trv_is_unknown_not_open(
 async def test_what_is_active_for_vt_is_not_second_guessed(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
-    """An active emitter is open whatever the action says; only its climates all off close it."""
+    """An active emitter is open whatever the action says, as long as one of its climates is on."""
     link, runtime = trv_zone(hass, is_device_active=True, hvac_action="idle")
     now = now_is(freezer)
     assert read_zone(hass, link, now).device_active is True
@@ -2019,18 +2020,42 @@ async def test_an_active_zone_with_a_valve_of_its_own_is_vts_whatever_its_climat
     assert opening_of(raw) is True
 
 
-async def test_a_head_that_is_off_but_gone_from_home_assistant_is_unknown_not_open(
+@pytest.mark.parametrize(
+    "diagnostics",
+    [
+        (FakeUnderlying(observed_hvac_mode=None, is_available=False),),
+        (
+            FakeUnderlying(observed_hvac_mode="off"),
+            FakeUnderlying(observed_hvac_mode=None, is_available=False),
+        ),
+    ],
+    ids=["alone", "beside-one-that-is-off"],
+)
+async def test_an_unavailable_head_with_its_valve_reported_open_is_unknown_not_open(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, diagnostics: Any
+) -> None:
+    """VT 14: active by the valve's report alone, though nothing says that the head heats."""
+    link, _runtime = trv_zone(hass, is_device_active=True, underlying_diagnostics=diagnostics)
+    raw = read_zone(hass, link, now_is(freezer))
+    assert raw.device_active is False
+    assert raw.underlyings_unknown is True
+    assert opening_of(raw) is None
+
+
+async def test_an_unavailable_head_beside_one_that_is_on_leaves_the_zone_open(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:
     link, _runtime = trv_zone(
         hass,
         is_device_active=True,
-        underlying_diagnostics=(FakeUnderlying(observed_hvac_mode="off", is_available=False),),
+        underlying_diagnostics=(
+            FakeUnderlying(observed_hvac_mode="heat"),
+            FakeUnderlying(observed_hvac_mode=None, is_available=False),
+        ),
     )
     raw = read_zone(hass, link, now_is(freezer))
-    assert raw.device_active is False
-    assert raw.underlyings_unknown is True
-    assert opening_of(raw) is None
+    assert raw.device_active is True
+    assert opening_of(raw) is True
 
 
 @pytest.mark.parametrize("active", [None, RuntimeError("broken"), ABSENT], ids=repr)

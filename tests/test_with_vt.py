@@ -1590,6 +1590,23 @@ async def test_a_head_that_is_off_is_closed_also_where_vt_calls_it_active_by_its
     assert world.state(BOILER) == "on"
 
 
+async def test_a_head_that_is_unavailable_is_unknown_though_its_valve_reports_open(
+    world: World, active_by_the_valve_alone: None
+) -> None:
+    await trv_house(world, action="idle", opening=100)
+    world.trv(mode="unavailable", action=None, opening=100)
+    runtime = await world.plugin()
+    await world.advance(120)
+    assert vt_view(world).is_device_active is True
+    assert world.zone(ZONE_T).reading.given.opening is None
+    assert runtime.command is not True
+    assert world.state(BOILER) == "off"
+    world.trv(mode="heat", action="idle", opening=100)
+    await world.advance(120)
+    assert world.zone(ZONE_T).reading.given.opening is True
+    assert runtime.command is True
+
+
 async def test_a_head_that_reports_heating_is_open_as_vt_says_it(world: World) -> None:
     await trv_house(world, action="heating", opening=100)
     runtime = await world.plugin()
