@@ -77,7 +77,7 @@ _ROW_KEYS: Final = (
     "to_end",
     "asked_w",
     "own_limit_w",
-    "to_end_w",
+    "end_w",
 )
 """What a zone's row takes from the sensor's attributes."""
 
@@ -191,7 +191,8 @@ def dashboard_view(hass: HomeAssistant, runtime: ZbdRuntime) -> dict[str, Any]:
     Of the house: ``shortage_fill``, what the zones by temperature fill of their start (1.0), and
     ``asked_w``, what the zones by power ask for, beside ``threshold_w``, where they start the
     boiler. The two are never added. Each is None where no such zone has a say, and where the house
-    could not be judged. A zone's ``fill`` is its own share of the first."""
+    could not be judged. A zone's ``fill`` is its own share of the first. ``hysteresis_w`` is the
+    setting, so that the end is known before a call; ``end_w`` is the end of the one that runs."""
     settings = runtime.settings
     snapshot = runtime.snapshot
     unit = str(hass.config.units.temperature_unit)
@@ -219,6 +220,8 @@ def dashboard_view(hass: HomeAssistant, runtime: ZbdRuntime) -> dict[str, Any]:
                 "shortage_fill": share_of_start(fill),
                 "asked_w": attributes["asked_w"],
                 "threshold_w": attributes["vt_power_threshold"],
+                "hysteresis_w": watts(settings.house.hysteresis_w),
+                "end_w": attributes["end_w"],
                 "ran": state.on and state.ran,
             }
     return {

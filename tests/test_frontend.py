@@ -321,11 +321,11 @@ def websocket_api_keys() -> dict[str, set[str]]:
             "own_limit",
             "own_limit_w",
             "to_end",
-            "to_end_w",
+            "end_w",
             "temperature",
             "setpoint",
         },
-        "house": {"shortage_fill", "asked_w", "ran", "threshold_w"},
+        "house": {"shortage_fill", "asked_w", "threshold_w", "hysteresis_w", "end_w", "ran"},
     }
 
 

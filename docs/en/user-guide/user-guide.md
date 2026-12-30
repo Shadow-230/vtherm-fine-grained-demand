@@ -801,7 +801,7 @@ sensor goes away, and it returns, with the same id, if the zone is counted again
 why:
 
 - "Way of calling": "By temperature", "By power" or "Not chosen".
-- "In the boiler call": for example "Calls the boiler until it has had enough", "Counts together with
+- "In the boiler call": for example "Calls the boiler", "Counts together with
   the other zones", "Needs heat, but its valve is closed", "Its valve is open, but not at its
   request: does not count", "Warm enough, does not call". "Needs heat, but the power threshold or its own
   power is missing in VT: its watts do not count" is said of a zone by power.

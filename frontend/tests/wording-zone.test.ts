@@ -13,7 +13,7 @@ type Words = Record<Language, string>;
 
 const ID = "entry-zone";
 /** What the house asks for by itself; VT's power threshold is 800 W. */
-const HOUSE = { shortage_fill: 0.4, asked_w: 240, threshold_w: 800, ran: false };
+const HOUSE = { shortage_fill: 0.4, asked_w: 240, threshold_w: 800, hysteresis_w: 50, end_w: null, ran: false };
 /** A zone by power: 240 W of its 1000 W. */
 const POWER: Raw = { way: "percent", fill: null, asked_w: 240, power_w: 1000, own_limit: null, own_limit_w: 800 };
 
@@ -27,7 +27,7 @@ const ran = (row: Raw, language: Language = "en", patch: Raw = {}): ZoneCard =>
   card(row, language, { house: { ...HOUSE, ran: true }, ...patch });
 
 const HEADS: Record<string, readonly [string, string, Words]> = {
-  calls: ["flame", "heat", { en: "Calls the boiler until it has had enough", pl: "Woła kocioł, aż będzie miała dość" }],
+  calls: ["flame", "heat", { en: "Calls the boiler", pl: "Woła kocioł" }],
   adds: ["flame", "heat", { en: "Counts together with the other zones", pl: "Liczy się razem z innymi strefami" }],
   held_open: [
     "pause",
@@ -285,14 +285,30 @@ describe.each(LANGUAGES)("a tile speaks in its zone's way (%s)", (language) => {
     expect(rest({ to_end: 0.72 }, { unit: "°F" })).toEqual([
       words("The call goes on until it is 0.72\u00a0°F warmer", "Wezwanie trwa, aż będzie cieplej o 0,72\u00a0°F"),
     ]);
-    expect(rest({ ...POWER, to_end_w: 75 })).toEqual([words("The call goes on until it asks for 75\u00a0W less", "Wezwanie trwa, aż poprosi o 75\u00a0W mniej")]);
-    // the rest of the other way is not its rest
-    expect(rest({ ...POWER, to_end: 0.4, to_end_w: null })).toEqual([]);
-    expect(rest({ to_end: null, to_end_w: 75 })).toEqual([]);
+    // the end of the other way is not its end
+    expect(rest({ ...POWER, to_end: 0.4, end_w: null })).toEqual([]);
+    expect(rest({ to_end: null, end_w: 550 })).toEqual([]);
     expect(rest({ may_call: false, to_end: 0.4 })).toEqual([
       words("The call goes on while other zones are heated, then by its setting", "Wezwanie trwa, dopóki grzeją się inne strefy, potem według jej ustawienia"),
     ]);
     for (const bad of [null, Number.NaN, "1"]) expect(rest({ to_end: bad }), String(bad)).toEqual([]);
+  });
+
+  it("a zone by power in a call that has run: until when the zones hold it together, and until when this one does by itself", () => {
+    const limits = (end_w: unknown, together: unknown, row: Raw = {}) =>
+      ran({ ...POWER, role: "calls", member: "caller", holds: true, end_w, ...row }, language, { house: { ...HOUSE, end_w: together, ran: true } }).limits;
+    const TOGETHER_750 = words("The call goes on until the zones by power ask for less than 750\u00a0W together", "Wezwanie trwa, aż strefy według mocy poproszą razem o mniej niż 750\u00a0W");
+    const TOGETHER_0 = words("The call goes on until the zones by power stop asking", "Wezwanie trwa, aż strefy według mocy przestaną prosić");
+    const OWN_550 = words("Holds the call by itself until it asks for less than 550\u00a0W", "Sama trzyma wezwanie, aż poprosi o mniej niż 550\u00a0W");
+    const OWN_0 = words("Holds the call by itself until it stops asking", "Sama trzyma wezwanie, aż przestanie prosić");
+    expect(limits(null, 750)).toEqual([TOGETHER_750]);
+    expect(limits(550, null)).toEqual([OWN_550]);
+    expect(limits(550, 750)).toEqual([TOGETHER_750, OWN_550]);
+    // a hysteresis as large as the start: until nobody asks
+    expect(limits(0, 0)).toEqual([TOGETHER_0, OWN_0]);
+    // one that may not call alone still adds to the sum that holds the call
+    expect(limits(null, 750, { may_call: false })).toEqual([TOGETHER_750]);
+    for (const bad of [null, undefined, Number.NaN, Number.POSITIVE_INFINITY, "750"]) expect(limits(bad, bad), String(bad)).toEqual([]);
   });
 
   it("nothing of an end before the boiler has run, or for a zone that does not hold the call", () => {
@@ -343,7 +359,7 @@ describe.each(LANGUAGES)("no raw key, no {placeholder} (%s)", (language) => {
       for (const way of ["temperature", "percent", null]) {
         for (const state of ["asks", "none", "skipped", null]) {
           for (const control of ["active", "waiting", "from_the_future"]) {
-            const one = ran({ role, way, state, fill: 0.3, asked_w: 240, member: "joined", holds: true, to_end: 1, to_end_w: 50, problem: "stale" }, language, { control });
+            const one = ran({ role, way, state, fill: 0.3, asked_w: 240, member: "joined", holds: true, to_end: 1, end_w: 50, problem: "stale" }, language, { control });
             for (const text of textsOf(one)) {
               expect(text, `${role} ${way} ${state}`).not.toMatch(/\{\w*\}|^(dashboard|entity|issues)\.|undefined|NaN|\[object/);
             }

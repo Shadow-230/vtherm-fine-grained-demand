@@ -132,7 +132,7 @@ describe("both widgets take the host's whole props, twice, and draw", () => {
     await settle(first);
     await settle(second);
     expect(drawn(first)).toContain("Heat needed");
-    expect(drawn(second)).toContain("Calls the boiler until it has had enough");
+    expect(drawn(second)).toContain("Calls the boiler");
   });
 });
 
@@ -150,7 +150,7 @@ describe("the house widget", () => {
     expect(text).toContain("Cannot be read: Study");
     // how near the start is belongs to the gauges; that all is as it should be needs no words
     expect([...(element.shadowRoot?.querySelectorAll("svg.gauge") ?? [])].map((one) => one.getAttribute("aria-label"))).toEqual([
-      "By power: 240\u00a0W; starts at 800\u00a0W together",
+      "By power: 240\u00a0W; starts at 800\u00a0W, stops under 750\u00a0W",
       "By temperature: enough to start the boiler",
     ]);
     expect(text).not.toContain("follows this plugin");
@@ -173,7 +173,7 @@ describe("the house widget", () => {
     const { hass } = pluginAnswering(whole("heat-together"));
     hass.setLanguage("pl");
     const element = await show(tag, { hass, narrow: false, language: "en", thermostatId: "entry-living", central: CENTRAL });
-    expect(drawn(element)).toContain(tag === HOUSE_TAG ? "Ciepło potrzebne" : "Woła kocioł, aż będzie miała dość");
+    expect(drawn(element)).toContain(tag === HOUSE_TAG ? "Ciepło potrzebne" : "Woła kocioł");
   });
 
   it("takes the language of Home Assistant's profile when the host gives none", async () => {
@@ -394,19 +394,20 @@ describe("the zone widget", () => {
     expect(asked()).toBe(1);
     const text = drawn(element);
     expect(text).toContain("Zone Boiler Demand: does this zone ask for heat?");
-    expect(text).toContain("Calls the boiler until it has had enough");
+    expect(text).toContain("Calls the boiler");
     expect(text).toContain("1.2 °C below its setpoint");
     expect(text).toContain("Starts the boiler by itself from 1 °C below its setpoint");
     expect(text).not.toContain("The plugin does not decide about the boiler now");
   });
 
-  it("a zone by power once the boiler has run: what it asks for, and what is left", async () => {
+  it("a zone by power once the boiler has run: what it asks for, and until when it holds the call", async () => {
     const rows = answerOf("heat-together")["zones"] as Record<string, unknown>[];
-    Object.assign(rows[1] as object, { member: "joined", holds: true, to_end_w: 75 });
-    const { hass } = pluginAnswering(whole("heat-together", { zones: rows, house: { shortage_fill: 0.4, asked_w: 240, threshold_w: 800, ran: true } }));
+    Object.assign(rows[1] as object, { member: "joined", holds: true, end_w: 550 });
+    const { hass } = pluginAnswering(whole("heat-together", { zones: rows, house: { shortage_fill: 0.4, asked_w: 240, threshold_w: 800, hysteresis_w: 50, end_w: 750, ran: true } }));
     const text = drawn(await show(ZONE_TAG, zoneProps(hass, "entry-bedroom")));
     expect(text).toContain("Asks for 240 W of 1000 W");
-    expect(text).toContain("The call goes on until it asks for 75 W less");
+    expect(text).toContain("The call goes on until the zones by power ask for less than 750 W together");
+    expect(text).toContain("Holds the call by itself until it asks for less than 550 W");
     // from what it starts the boiler says nothing now
     expect(text).not.toContain("starts");
   });
@@ -416,7 +417,7 @@ describe("the zone widget", () => {
     const element = await show(ZONE_TAG, zoneProps(hass, "entry-living", { language: "pl" }));
     const text = drawn(element);
     expect(text).toContain("Zone Boiler Demand: czy ta strefa prosi o ciepło?");
-    expect(text).toContain("Woła kocioł, aż będzie miała dość");
+    expect(text).toContain("Woła kocioł");
     expect(text).toContain("Brakuje 1,2 °C do nastawy");
   });
 
@@ -433,7 +434,7 @@ describe("the zone widget", () => {
   it("follows a change of the thermostat it is given", async () => {
     const { hass } = pluginAnswering(whole("heat-together"));
     const element = await show(ZONE_TAG, zoneProps(hass, "entry-living"));
-    expect(drawn(element)).toContain("Calls the boiler until it has had enough");
+    expect(drawn(element)).toContain("Calls the boiler");
     Object.assign(element, zoneProps(hass, "entry-garage"));
     await settle(element);
     expect(drawn(element)).toContain("does not count this thermostat");
@@ -678,7 +679,7 @@ describe("the house widget: who calls when Versatile Thermostat decides", () => 
     expect(house).toContain("Versatile Thermostat's own thresholds decide now");
     expect(house).not.toMatch(/Heat needed|follows this plugin|The boiler starts at/);
     const zone = drawn(await show(ZONE_TAG, zoneProps(hass, "entry-living")));
-    expect(zone).toContain("Calls the boiler until it has had enough");
+    expect(zone).toContain("Calls the boiler");
     expect(zone).toContain("The plugin does not decide about the boiler now");
   });
 

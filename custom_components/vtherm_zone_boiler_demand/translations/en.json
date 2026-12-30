@@ -137,7 +137,7 @@
             "state": {
               "alone": "One zone calls the boiler by itself",
               "together": "The open zones call the boiler together",
-              "lasting": "The call lasts until the zones in it have had enough",
+              "lasting": "The call goes on: its zones still need heat",
               "nothing": "No zone that can call needs heat",
               "below_limit": "Zones need heat, but together not yet enough to start the boiler",
               "not_alone": "A zone that may not call alone needs heat, but the others need too little",
@@ -296,7 +296,7 @@
           "role": {
             "name": "In the boiler call",
             "state": {
-              "calls": "Calls the boiler until it has had enough",
+              "calls": "Calls the boiler",
               "adds": "Counts together with the other zones",
               "held_open": "Its valve is open, but not at its request: does not count",
               "no_power": "Needs heat, but the power threshold or its own power is missing in VT: its watts do not count",

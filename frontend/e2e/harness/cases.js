@@ -67,7 +67,7 @@ export const EXPECTED = {
   no_answer: { house: { en: ["No answer now", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Teraz brak odpowiedzi", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["Not known now"], pl: ["Teraz nie wiadomo"] } },
   not_counted: { house: { en: ["Heat needed", "Cannot be read: Porch", "Way of calling not chosen: Loft"], pl: ["Ciepło potrzebne", "Nie da się odczytać: Porch", "Nie wybrano mechanizmu: Loft"] }, zone: { en: ["does not count this thermostat"], pl: ["nie liczy tego termostatu"] } },
   many: { house: { en: ["Heat needed", "Zones that count: 12 of 20"], pl: ["Ciepło potrzebne", "Strefy, które się liczą: 12 z 20"] }, zone: { en: ["Starts the boiler by itself"], pl: ["Sama uruchamia kocioł"] } },
-  all_off: { house: { en: ["No heat needed", "All zones are off", "nobody asks", "starts at the mark", "starts at 1500 W together", "Zones that count: 0 of 3", "More on the page"], pl: ["Ciepło niepotrzebne", "Wszystkie strefy są wyłączone", "nikt nie prosi", "start od kreski", "start od 1500 W razem", "Strefy, które się liczą: 0 z 3", "Więcej na stronie"] }, zone: { en: ["No: the zone is off"], pl: ["Nie: strefa jest wyłączona"] } },
+  all_off: { house: { en: ["No heat needed", "All zones are off", "nobody asks", "starts at the mark", "starts at 1500 W, stops under 1450 W", "Zones that count: 0 of 3", "More on the page"], pl: ["Ciepło niepotrzebne", "Wszystkie strefy są wyłączone", "nikt nie prosi", "start od kreski", "rusza od 1500 W, staje poniżej 1450 W", "Strefy, które się liczą: 0 z 3", "Więcej na stronie"] }, zone: { en: ["No: the zone is off"], pl: ["Nie: strefa jest wyłączona"] } },
   held_back: { house: { en: ["The boiler is not called", "Only one zone needs heat, and it may not call the boiler alone", "May not call the boiler alone: Study"], pl: ["Kocioł nie jest wzywany", "Ciepła potrzebuje tylko jedna strefa, a ona nie może sama wołać kotła", "Nie mogą same wołać kotła: Study"] }, zone: { en: ["Asks for 1600 W of 2000 W", "Never alone, only helps the others"], pl: ["Prosi o 1600 W z 2000 W", "Nigdy sama, tylko pomaga innym"] } },
   deferred: { house: { en: ["No answer now", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Teraz brak odpowiedzi", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["The plugin does not decide about the boiler now"], pl: ["Wtyczka nie decyduje teraz o kotle"] } },
   not_running: { house: { en: ["The plugin is not running", "Versatile Thermostat's own thresholds decide now", "Heating now: Living room"], pl: ["Wtyczka nie działa", "Teraz decydują progi Versatile Thermostat", "Teraz grzeją: Living room"] }, zone: { en: ["The plugin is not running"], pl: ["Wtyczka nie działa"] } },
@@ -136,7 +136,7 @@ export function zoneRow(extra) {
     own_limit: 0.1,
     own_limit_w: null,
     to_end: null,
-    to_end_w: null,
+    end_w: null,
     temperature: 21,
     setpoint: 21,
     ...extra,
@@ -158,7 +158,7 @@ function sumOf(zones, way, field) {
 
 /** A whole answer of the command around the given zones; the two sums of the house are never one. */
 export function answerWith(zones, patch) {
-  const house = { shortage_fill: sumOf(zones, "temperature", "fill"), asked_w: sumOf(zones, "percent", "asked_w"), threshold_w: 1500, ran: false };
+  const house = { shortage_fill: sumOf(zones, "temperature", "fill"), asked_w: sumOf(zones, "percent", "asked_w"), threshold_w: 1500, hysteresis_w: 50, end_w: null, ran: false };
   return { answer: "heat", reason: "together", control: "active", unit: "°C", zones, others: [], issues: [], house, ...patch };
 }
 
@@ -190,7 +190,7 @@ export function manyAnswer() {
         shortfall,
         ...(i < 6
           ? { fill: i === 0 ? 1.2 : 0.1, own_limit: 2, to_end: Math.round((shortfall + 0.1) * 10) / 10 }
-          : { ...byPower(asked), demand: asked / 10, to_end_w: asked - 50 }),
+          : { ...byPower(asked), demand: asked / 10, end_w: null }),
       }),
     );
   }
@@ -380,8 +380,8 @@ const CHART = {
 const BOTH = { en: ["By power", "By temperature"], pl: ["Według mocy", "Według temperatury"] };
 export const TAB_EXPECTED = {
   tab_filled: {
-    en: [...HEADINGS.en, ...CHART.en, ...BOTH.en, "Living room", "Bedroom", "Kitchen", "Heat needed", "starts at 150 W together", "90 W of 1000 W", "set to 21 °C", "0.06 °C missing", "alone from 0.1 °C", "too little"],
-    pl: [...HEADINGS.pl, ...CHART.pl, ...BOTH.pl, "Living room", "Bedroom", "Kitchen", "Ciepło potrzebne", "start od 150 W razem", "90 W z 1000 W", "nastawa 21 °C", "brakuje 0,06 °C", "sama od 0,1 °C", "za mało"],
+    en: [...HEADINGS.en, ...CHART.en, ...BOTH.en, "Living room", "Bedroom", "Kitchen", "Heat needed", "starts at 150 W, stops under 100 W", "90 W of 1000 W", "set to 21 °C", "0.06 °C missing", "alone from 0.1 °C", "too little"],
+    pl: [...HEADINGS.pl, ...CHART.pl, ...BOTH.pl, "Living room", "Bedroom", "Kitchen", "Ciepło potrzebne", "rusza od 150 W, staje poniżej 100 W", "90 W z 1000 W", "nastawa 21 °C", "brakuje 0,06 °C", "sama od 0,1 °C", "za mało"],
   },
   tab_fahrenheit: {
     en: [...HEADINGS.en, ...CHART.en, "Living room", "Bedroom", "1.8 °F missing", "0.11 °F missing", "starts at the mark", "enough"],

@@ -137,7 +137,7 @@
             "state": {
               "alone": "Jedna strefa sama woła kocioł",
               "together": "Otwarte strefy razem wołają kocioł",
-              "lasting": "Wezwanie trwa, aż strefy, które w nim są, będą miały dość",
+              "lasting": "Wezwanie trwa: jego strefy nadal potrzebują ciepła",
               "nothing": "Żadna strefa, która może wołać, nie potrzebuje ciepła",
               "below_limit": "Strefy potrzebują ciepła, ale razem jeszcze za mało, żeby uruchomić kocioł",
               "not_alone": "Strefa, która nie może wołać sama, potrzebuje ciepła, ale inne potrzebują go za mało",
@@ -296,7 +296,7 @@
           "role": {
             "name": "Udział w wezwaniu kotła",
             "state": {
-              "calls": "Woła kocioł, aż będzie miała dość",
+              "calls": "Woła kocioł",
               "adds": "Liczy się razem z innymi strefami",
               "held_open": "Jej zawór jest otwarty, ale nie na jej prośbę: nie liczy się",
               "no_power": "Potrzebuje ciepła, ale w VT brakuje progu mocy albo jej mocy: jej waty się nie liczą",
