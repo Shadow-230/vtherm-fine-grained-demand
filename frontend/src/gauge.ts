@@ -1,16 +1,16 @@
 // The gauges: how near the boiler is to starting, one for each way of calling the home uses. A half circle
-// filled by the open zones of that way, one piece for each in two shades by turns, with the line that starts the
-// boiler across it, before a call and all through it: below the line, at it and beyond. The arc always holds the
-// whole sum, so the line stands nearer its left end the more the zones ask for. By power the middle says the
-// watts they ask for together, the start is Versatile Thermostat's own power threshold, and a finer line marks
-// where the call ends; by temperature it says in words whether what is missing is enough. The two are never
-// added: either one starts the boiler. Only the start and the end are lines across the arc.
+// filled by what the open zones of that way ask for together, in one colour, on a scale that never moves: from
+// nothing to twice the start, so the line that starts the boiler always stands in the middle, before a call and
+// all through it. By power the middle says the watts, the start is Versatile Thermostat's own power threshold,
+// and a finer line beside it marks where the call ends; by temperature it says in words whether what is missing
+// is enough. More than twice the start fills the arc whole; the words are always as it is. The two are never
+// added: either one starts the boiler.
 // The tab's Overview, the house widget and the boiler's card draw them. `gaugesOf` is their wording, a pure
 // function; `gaugesDrawing` only draws them. Colours come from the theme's variables only; the filled part, the
-// track, the start and the end differ by shape as well; which zone asks for how much is in the words below.
+// track, the start and the end differ by shape as well.
 import { css, html, nothing, svg, type TemplateResult } from "lit";
-import { zoneCounts, type View, type Way, type ZoneRow } from "./answer";
-import { TOP_SHARE, wattsText, type Translate } from "./shared";
+import { type View, type Way, type ZoneRow } from "./answer";
+import { wattsText, type Translate } from "./shared";
 import { decidesOf } from "./wording";
 
 /** What stands under a gauge, with the line it is said of drawn before it; `null`: of none. */
@@ -19,15 +19,13 @@ export interface Caption {
   text: string;
 }
 
-/** The gauge of one way. `filled`, `joints`, `start` and `end` are places on the arc, from 0 (its left end) to 1. */
+/** The gauge of one way. `filled`, `start` and `end` are places on the arc, from 0 (its left end) to 1. */
 export interface Gauge {
   way: Way;
   /** "By power", "By temperature". */
   title: string;
   /** How much of the arc is filled; `null`: not known, and nothing is drawn. */
   filled: number | null;
-  /** Where one zone's piece ends and the next one's begins, in the other shade: the largest piece first. */
-  joints: number[];
   /** Where the boiler starts, also once it has; `null`: there is no such place, or another decides. */
   start: number | null;
   /** By power: where a call ends, short of its start and never so near it that the two lines would read as one;
@@ -54,41 +52,8 @@ export interface Gauges {
   why: string | null;
 }
 
-/** The top of the arc, as a share of the start: the start stands at two thirds of it while the zones ask for less
- * than that top, and further left the more they ask for, by steps (2, 3, 4, 6, 8, 12 … times the start). */
-export function topOf(share: number): number {
-  for (let step = 1; Number.isFinite(share); step *= 2) {
-    if (share < TOP_SHARE * step) return TOP_SHARE * step;
-    if (share < 2 * step) return 2 * step;
-  }
-  return TOP_SHARE;
-}
-
-/** What a zone adds to its way's sum: watts, or its share of the start. */
-function pieceOf(zone: ZoneRow): number {
-  return (zone.way === "percent" ? zone.asked_w : zone.fill) ?? 0;
-}
-
-/** Where the pieces of the zones meet, the largest first, as places on the arc: `sum` is what they come to
- * together and `per` the arc's length for one of it. None where the pieces are not the sum: which zones it is
- * made of is not known then, and no guess is drawn. */
-function jointsOf(zones: readonly ZoneRow[], sum: number, per: number): number[] {
-  const pieces = zones
-    .filter((zone) => zoneCounts(zone) || zone.role === "no_power")
-    .map(pieceOf)
-    .filter((piece) => piece > 0)
-    .sort((a, b) => b - a);
-  const total = pieces.reduce((all, piece) => all + piece, 0);
-  // Each figure is rounded by itself.
-  if (Math.abs(total - sum) > pieces.length + 0.01 * sum) return [];
-  const joints: number[] = [];
-  let end = 0;
-  for (const piece of pieces.slice(0, -1)) {
-    end += piece;
-    if (end * per < Math.min(1, sum * per)) joints.push(end * per);
-  }
-  return joints;
-}
+/** The right end of the arc, as a share of the start: always, so that a glance says how far it is. */
+const TOP = 2;
 
 /** The sum of a way; `null` where it is not known: no zone of it that is in use can be read, or a zone asks and
  * nobody knows for how much. A way whose zones are all switched off asks for nothing. */
@@ -117,7 +82,7 @@ function gaugeOf(view: View, way: Way, t: Translate, language: string): Gauge {
   const begins = way === "percent" ? threshold : 1;
   // Without a threshold the arc is all the power these zones have.
   const whole = zones.reduce((all, zone) => all + (zone.power_w ?? 0), 0);
-  const per = begins === null ? 1 / Math.max(whole, sum ?? 0, 1) : 1 / (begins * topOf((sum ?? 0) / begins));
+  const per = begins === null ? 1 / Math.max(whole, sum ?? 0, 1) : 1 / (TOP * begins);
   // Where a call by power ends; the plugin's own figure, so not known where it gives no answer.
   const hysteresis = view.answer === "defer" ? null : (view.house?.hysteresis_w ?? null);
   const ends = way === "temperature" || threshold === null || hysteresis === null ? null : Math.max(threshold - hysteresis, 0);
@@ -160,7 +125,6 @@ function gaugeOf(view: View, way: Way, t: Translate, language: string): Gauge {
     way,
     title,
     filled: sum === null ? null : Math.min(1, sum * per),
-    joints: sum === null ? [] : jointsOf(zones, sum, per),
     start,
     end,
     value,
@@ -217,9 +181,6 @@ function gaugeDrawing(gauge: Gauge): TemplateResult {
     return `M${a.x} ${a.y}A${RADIUS} ${RADIUS} 0 0 1 ${b.x} ${b.y}`;
   };
   const filled = gauge.filled ?? 0;
-  // The whole sum in one shade, and over it every second zone's piece in the other: no line between them.
-  const edges = [0, ...gauge.joints, filled];
-  const others = edges.slice(1).flatMap((to, at) => (at % 2 === 1 ? [arc(edges[at] ?? 0, to)] : []));
   /** A line across the arc at a place, `over` further than its width on both sides. */
   const across = (place: number, kind: string, over: number): TemplateResult => {
     const inner = arcPoint(place, CENTRE, RADIUS - 7 - over);
@@ -232,7 +193,6 @@ function gaugeDrawing(gauge: Gauge): TemplateResult {
     <svg class="gauge" viewBox="0 6 200 100" role="img" aria-label=${gauge.label}>
       <path class="track" d=${arc(0, 1)}></path>
       ${filled <= 0 ? nothing : svg`<path class="filled" d=${arc(0, filled)}></path>`}
-      ${others.map((piece) => svg`<path class="other" d=${piece}></path>`)}
       ${gauge.end === null ? nothing : svg`${across(gauge.end, "end-halo", 2)}${across(gauge.end, "end", 2)}`}
       ${gauge.start === null ? nothing : svg`${across(gauge.start, "halo", 6)}${across(gauge.start, "start", 6)}`}
       <text class=${size} x=${CENTRE} y="90" text-anchor="middle">${gauge.value}</text>
@@ -285,13 +245,6 @@ export const GAUGE_STYLES = css`
   .gauge .filled {
     fill: none;
     stroke: var(--state-climate-heat-color, var(--warning-color, #ff9800));
-    stroke-width: 14;
-    stroke-linecap: butt;
-  }
-  .gauge .other {
-    fill: none;
-    stroke: var(--ha-card-background, var(--card-background-color, #ffffff));
-    stroke-opacity: 0.35;
     stroke-width: 14;
     stroke-linecap: butt;
   }
