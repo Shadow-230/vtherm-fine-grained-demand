@@ -166,8 +166,8 @@ Potem zmień to, co korzystało ze starej wtyczki:
 5. **Dodaj wtyczkę.** Ustawienia → Urządzenia i usługi → Dodaj integrację →
    **Zone Boiler Demand for Versatile Thermostat**. Na górze menu wymienia, co wtyczka znajduje w VT.
    Otwórz „Dom” i zatwierdź. Otwórz „Strefy” i dla każdej strefy wybierz „Mechanizm”
-   ([12.3](#123-który-mechanizm-dla-której-strefy)). Potem wybierz „Utwórz”. Od tej chwili wtyczka
-   decyduje o kotle.
+   ([12.3](#123-który-mechanizm-dla-której-strefy)); kilka stref można ustawić naraz
+   ([12.2](#122-strefy)). Potem wybierz „Utwórz”. Od tej chwili wtyczka decyduje o kotle.
 6. **Spójrz na wezwanie do grzania.** Atrybut „Sterowanie” mówi, czy VT słucha wtyczki, a „Dlaczego”
    podaje powód odpowiedzi ([Encje](#9-encje)). Zajrzyj też do Napraw: wymieniają to, czego brakuje.
 7. **Po tygodniu lub dwóch spójrz na liczniki.** Pokazują, jak długo odpowiedź wtyczki i własna
@@ -298,8 +298,9 @@ wystarczać.
 ### 4.2 Ustawienia każdej strefy
 
 Każda strefa, którą liczy kocioł centralny VT, ma własne ustawienia na stronie „Strefy”: jak woła kocioł,
-czy i od czego może sama wołać kocioł i czy kocioł grzeje dla niej dalej, gdy inne już
-skończyły. Każde objaśnia [12.2](#122-strefy). Strefy dodaje się i usuwa tylko w VT.
+czy i od czego może sama wołać kocioł i czy kocioł grzeje dla niej dalej, gdy inne już skończyły. Każde
+objaśnia [12.2](#122-strefy), a także jak ustawić mechanizm kilku stref naraz. Strefy dodaje się i usuwa
+tylko w VT.
 
 - **Strefa, która nie może wołać kotła sama, nie dostanie ciepła, gdy zimno jest tylko w niej, nawet
   w mróz.** Tylko pomaga uruchomić kocioł innym strefom tego samego mechanizmu. Dwie takie strefy
@@ -387,16 +388,15 @@ i strona „Podgląd” tylko pokazują; strona „Ustawienia” zmienia ustawie
 
 **Na stronie przeglądu dashboardu**
 
-- **Kafelek domu** mówi, czy ciepło jest potrzebne i dlaczego; czy kocioł jest włączony, wyłączony
-  albo niegotowy i jak długo może trwać jego start. Wskaźnik dla każdego używanego mechanizmu pokazuje, jak
-  blisko do startu kotła, według mocy w watach, i zawsze to, gdzie kocioł rusza, także gdy pracuje.
-  Według mocy mówi też, gdzie staje: „rusza od 350 W, staje poniżej 300 W”. Gdy kocioł już pracował,
-  linie pod wskaźnikami mówią, jak długo trwa wezwanie: dla stref według mocy razem, dla każdej strefy
-  trzymanej własnymi watami, a według temperatury ile zostało każdej strefie.
-  Mały wykres pokazuje ostatnie 6 godzin. Niżej stoją strefy po nazwie: te, które się
-  liczą, te, które potrzebują ciepła, ale się nie liczą, te, których nie da się odczytać, i te bez
-  mechanizmu. Odnośnik „Więcej na stronie „Podgląd”” prowadzi do powodów. Na górze stoją otwarte naprawy
-  wtyczki, każda z odnośnikiem do Napraw.
+- **Kafelek domu** mówi, czy ciepło jest potrzebne i dlaczego; czy kocioł jest włączony, wyłączony albo
+  niegotowy i jak długo może trwać jego start. Wskaźnik dla każdego używanego mechanizmu pokazuje, jak
+  blisko do startu kotła, według mocy w watach, i zawsze to, gdzie kocioł rusza, także gdy pracuje. Według
+  mocy mówi też, gdzie staje: „rusza od 350 W, staje poniżej 300 W”. Gdy kocioł już pracował, linie pod
+  wskaźnikami mówią, jak długo trwa wezwanie: dla stref według mocy razem, dla każdej strefy trzymanej
+  własnymi watami, a według temperatury ile zostało każdej strefie. Mały wykres pokazuje ostatnie 6
+  godzin. Niżej stoją strefy po nazwie: te, które się liczą, te, które potrzebują ciepła, ale się nie
+  liczą, te, których nie da się odczytać, i te bez mechanizmu. Odnośnik „Więcej na stronie „Podgląd””
+  prowadzi do powodów. Na górze stoją otwarte naprawy wtyczki, każda z odnośnikiem do Napraw.
 - **Kafelek „Strefy”** zajmuje miejsce kafelka „Termostaty” z dashboardu. Liczy strefy, które
   potrzebują ciepła i się liczą, które się nie liczą, oraz te wyłączone lub niedostępne. Pod nimi
   wymienia alerty: strefę w trybie bezpieczeństwa, awarię grzania, niedostępne urządzenie. Wybranie
@@ -422,10 +422,11 @@ waty).
   strefa jest wyłączona.
 
 „Ustawienia” to te same ustawienia co w opcjach wtyczki ([12](#12-opcje-i-ryzyko)), tylko dla
-administratorów. Każda strona ma własny przycisk „Zapisz” i działa od razu. Gdy jakiejś wartości nie da
-się użyć, nic się nie zapisuje, a strona mówi dlaczego. Gdy ustawienia zmieniono w międzyczasie gdzie
-indziej, też nic się nie zapisuje: strona odczytuje je jeszcze raz i wymienia to, co było wpisane. Encję
-pompy kotła strona tylko pokazuje; zmienisz ją w opcjach wtyczki.
+administratorów. „Wiele stref naraz” ([12.2](#122-strefy)) jest tylko w opcjach wtyczki. Każda strona ma
+własny przycisk „Zapisz” i działa od razu. Gdy jakiejś wartości nie da się użyć, nic się nie zapisuje, a
+strona mówi dlaczego. Gdy ustawienia zmieniono w międzyczasie gdzie indziej, też nic się nie zapisuje:
+strona odczytuje je jeszcze raz i wymienia to, co było wpisane. Encję pompy kotła strona tylko pokazuje;
+zmienisz ją w opcjach wtyczki.
 
 Kafelki **zastępują** trzy kafelki kotła z VT (kocioł, moc kotła i kafelek kotła na termostacie),
 dopóki wtyczka jest skonfigurowana. Gdy decydują progi VT, kafelek domu mówi o tym i je podaje.
@@ -660,7 +661,8 @@ wtedy każda strefa wyglądałaby na zepsutą z tej samej przyczyny.
 
 - „Wybierz, jak te strefy mają wołać kocioł”: dla wymienionych stref nie wybrano mechanizmu. Dopóki
   go nie wybierzesz, nie wołają kotła i mogą wystygnąć. Wybierz „Mechanizm” na stronie „Strefy”
-  ([12.3](#123-który-mechanizm-dla-której-strefy)).
+  ([12.3](#123-który-mechanizm-dla-której-strefy)) albo ustaw kilka w „Wiele stref naraz”
+  ([12.2](#122-strefy)).
 - „Strefy bez podanej mocy nie uruchomią kotła”: wymienione strefy wołają według mocy, a bez mocy
   proszą o 0 W. Wpisz „Moc urządzenia” w VT; jeden kilowat wpisz w watach ([12.4](#124-moc-strefy)).
 - „Nie podano mocy niektórych stref”: według temperatury taka strefa liczy się jak przeciętna. Wpisz jej
@@ -827,9 +829,9 @@ strefa jest znów liczona. Atrybuty mówią, dlaczego:
   mocy albo jej mocy: jej waty się nie liczą” dotyczy strefy według mocy.
 - Według temperatury: „Własny próg (poniżej nastawy)” (przy takim braku woła sama) i „Ile zostało, aż będzie miała
   dość”.
-- Według mocy: „O ile mocy prosi (W)”, „Moc strefy (W)”, „Sama od (W)” (puste, gdy nigdy sama nie woła)
-    i „Koniec, gdy prosi o mniej niż (W)” (tylko dopóki wezwanie trzymają jej własne waty; 0: aż o nic
-  nie prosi).
+- Według mocy: „O ile mocy prosi (W)”, „Moc strefy (W)”, „Sama od (W)” (puste, gdy nigdy sama nie woła) i
+  „Koniec, gdy prosi o mniej niż (W)” (tylko dopóki wezwanie trzymają jej własne waty; 0: aż o nic nie
+  prosi).
 - „W trwającym wezwaniu” („wołała kocioł” albo „dołączyła”), „Wezwanie trwa dla niej”, „Może wołać
   kocioł sama”, „Otwarta dość długo”.
 - „Zapotrzebowanie (%)”, „Poniżej nastawy (minus: powyżej)” z „Jednostka niedogrzania” (°C albo °F,
@@ -920,7 +922,8 @@ pyta wtyczkę, jego progi i liczone strefy.
   zawsze „Zapisz i zakończ”.
 - Pole pojawia się tylko przy wyborze, do którego należy.
 - Nic się nie zapisuje, dopóki nie wybierzesz tego ostatniego wiersza. Zamknięcie okna porzuca zmiany.
-- Te same ustawienia są w VTherm Dashboard, w zakładce wtyczki ([4.5](#45-w-vtherm-dashboard)).
+- Te same ustawienia są w VTherm Dashboard, w zakładce wtyczki ([4.5](#45-w-vtherm-dashboard)), bez
+  „Wiele stref naraz”.
 - Zapisane ustawienia działają od razu. Nic się nie restartuje, a zapis nie wyłącza kotła.
 - Zapisywane są tylko wartości, które zmienisz; mechanizm strefy zapisuje się zawsze.
 - Temperatury są w jednostce Twojego Home Assistanta, °C albo °F.
@@ -952,7 +955,7 @@ rusza i staje raz po raz.
 ### 12.2 Strefy
 
 Strona wymienia strefy, które liczy kocioł centralny VT, z kilkoma słowami o każdej. Strefa bez
-mechanizmu stoi na początku. Wybierz strefę, by ją ustawić.
+mechanizmu stoi na początku. Wybierz strefę, by ją ustawić, albo ustaw kilka naraz (pod tabelą).
 
 | Ustawienie | Co robi | O czym pamiętać |
 |---|---|---|
@@ -964,8 +967,37 @@ mechanizmu stoi na początku. Wybierz strefę, by ją ustawić.
 | „Dogrzewanie, gdy inne strefy już skończyły” | Tylko gdy strefa nie może wołać sama | „gdy nadal zimno”: kocioł grzeje dalej, dopóki sama strefa wystarczałaby, by go uruchomić (według mocy: dopóki prosi o próg minus histereza); przy grzejniku za słabym na mróz cały dzień. „nigdy”: strefa czeka, aż inne strefy znów uruchomią kocioł |
 
 Strefa według mocy, która ma mniej mocy niż próg minus histereza, nigdy nie jest dogrzewana sama,
-cokolwiek tu ustawisz. Dopóki grzeją się inne strefy, strefa, która nie może wołać sama, grzeje się razem z nimi.
-Zawory innych pokoi nie podtrzymują pracy kotła przez jej przerwy.
+cokolwiek tu ustawisz. Dopóki grzeją się inne strefy, strefa, która nie może wołać sama, grzeje się razem
+z nimi. Zawory innych pokoi nie podtrzymują pracy kotła przez jej przerwy.
+
+**Wiele stref naraz.** Przy dwóch strefach lub większej ich liczbie lista na stronie „Strefy” ma
+pozycję „Wiele stref naraz”. Ustawia, jak cała grupa woła kocioł:
+
+1. Zaznacz strefy jednej grupy. Przy każdej widać jej moc i to, co ma ustawione.
+2. W polu „Jak każda z nich ma wołać kocioł” wybierz „według mocy (TPI, Auto TPI, SmartPI), razem z innymi
+   strefami”, „według mocy (TPI, Auto TPI, SmartPI), także sama, od podanej mocy” (wtedy podaj waty w polu
+   „Sama od”) albo „według temperatury”.
+3. Wybierz „Zastosuj”. Strona wraca bez zaznaczeń i bez wyboru, dla następnej grupy.
+4. Gdy skończysz, wybierz „Zastosuj” bez zaznaczonych stref: wrócisz do menu. Nic się nie zapisuje,
+   dopóki nie wybierzesz ostatniego wiersza menu.
+
+Na przykład przy sześciu strefach:
+
+- Zaznacz strefy 1, 2 i 3, wybierz według mocy, razem z innymi strefami, i „Zastosuj”.
+- Zaznacz strefy 4 i 5, wybierz według temperatury i „Zastosuj”.
+- Zaznacz strefę 6, wybierz według mocy, także sama, od podanej mocy, wpisz 800 W i „Zastosuj”.
+
+Wtyczka niczego nie podpowiada: wybierasz dla każdej grupy. Strona wymienia strefy za małe, by same
+osiągnąć próg VT: według mocy, razem z innymi strefami, taka strefa nie dostanie ciepła, gdy zimno jest
+tylko w niej, nawet w mróz.
+
+Waty muszą być mniejsze niż próg VT i pasować do każdej zaznaczonej strefy. Gdy do którejś nie pasują, nie
+zostaną ustawione dla żadnej, a komunikat poda strefę i jej granicę; zmień liczbę albo odznacz tę strefę.
+Wybór według mocy jest też odrzucany w całości, gdy zaznaczona strefa nie podaje, o ile mocy prosi.
+
+Pozostałe ustawienia strefy („nigdy sama”, „Może wołać kocioł sama”, własny próg, dogrzewanie) są na
+jej własnej stronie. Inny wybór niż dotąd je usuwa; „według temperatury” dla strefy, która już tak woła, je
+zachowuje.
 
 ### 12.3 Który mechanizm dla której strefy
 
@@ -1117,15 +1149,15 @@ entities:
   ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
 - **Strefa według mocy nie uruchamia kotła.** Sprawdź, czy próg mocy w VT nie wynosi 0 i czy strefa ma
   wpisaną moc. Gdy jej moc jest mniejsza niż próg, podaj jej „Sama od” ([12.2](#122-strefy)).
-- **Kocioł rusza zbyt często.** Każdemu przekaźnikowi daj cykl 30 minut, potem obejrzyj progi, próg mocy w VT, a przy
-  strefach według mocy także histerezę ([12.1](#121-dom), [12.5](#125-jak-dobrać-próg)).
+- **Kocioł rusza zbyt często.** Każdemu przekaźnikowi daj cykl 30 minut, potem obejrzyj progi, próg mocy w
+  VT, a przy strefach według mocy także histerezę ([12.1](#121-dom), [12.5](#125-jak-dobrać-próg)).
 - **Kocioł rusza w ciepłym domu.** Strefa według mocy prosi o ciepło powyżej nastawy:
   przyjrzyj się jej regulatorowi ([12.3](#123-który-mechanizm-dla-której-strefy)).
-- **Wezwanie trwa całą dobę.** Często jakaś strefa nigdy nie ma dość: jej grzejnik jest za słaby na
-  taką pogodę albo jej regulator nie przestaje prosić (według mocy:
-  strefy wciąż proszą o próg minus histereza). Która to, pokazuje „Wezwanie trwa dla niej” w
-  czujnikach stref. Sprawdź jej nastawę i regulator. Albo ustaw, żeby nigdy nie wołała sama, a
-  „Dogrzewanie, gdy inne strefy już skończyły” ustaw na „nigdy” ([12.2](#122-strefy)).
+- **Wezwanie trwa całą dobę.** Często jakaś strefa nigdy nie ma dość: jej grzejnik jest za słaby na taką
+  pogodę albo jej regulator nie przestaje prosić (według mocy: strefy wciąż proszą o próg minus
+  histereza). Która to, pokazuje „Wezwanie trwa dla niej” w czujnikach stref. Sprawdź jej nastawę i
+  regulator. Albo ustaw, żeby nigdy nie wołała sama, a „Dogrzewanie, gdy inne strefy już skończyły” ustaw
+  na „nigdy” ([12.2](#122-strefy)).
 - **Wtyczka nie wymienia strefy.** Zaznacz kocioł centralny w tym termostacie, w VT.
 - **Własne progi stref wyglądają dziwnie.** Wpisz w VT moc każdej strefy
   ([12.4](#124-moc-strefy)).

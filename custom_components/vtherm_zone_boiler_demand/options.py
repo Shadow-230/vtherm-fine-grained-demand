@@ -84,6 +84,8 @@ ALONE_FROM: Final = "alone_from"
 HELPS: Final = "helps"
 """Never alone."""
 KEEP: Final = "keep"
+SET_TO: Final = "set_to"
+"""On the page of many zones: how the ticked ones are to call, one choice for them all."""
 OWN_KEYS: Final[Mapping[Way, str]] = {Way.TEMPERATURE: "own_k", Way.PERCENT: "own_w"}
 """The key of what is written in for a zone, on the form and in its record, by its way."""
 
@@ -121,6 +123,7 @@ class Step(StrEnum):
     HOME = "home"
     ZONES = "zones"
     ZONE = "zone"
+    MANY = "many"
 
 
 class Section(StrEnum):
@@ -158,6 +161,12 @@ class OptionError(StrEnum):
     """Not the id of an entity the pump may be."""
     OWN_ENTITY = "own_entity"
     """One of the plugin's own entities."""
+    NOT_GIVEN = "not_given"
+    """The watts for many zones are not written in."""
+    OWN_NOT_ALL = "own_not_all"
+    """The watts written in for many zones do not fit each of them."""
+    NO_PERCENT = "no_percent"
+    """Some of many zones do not say how much they ask for: they cannot call by power."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -288,6 +297,29 @@ ZONE_FIELDS: Final[tuple[OptionField, ...]] = (
     ),
 )
 """Every setting of one zone, in the form's order."""
+
+MANY_FIELDS: Final[tuple[OptionField, ...]] = (
+    OptionField(
+        SET_TO,
+        _ZS,
+        "",
+        Step.MANY,
+        Unit.COUNT,
+        1,
+        choices=(TOGETHER, ALONE_FROM, Way.TEMPERATURE.value),
+    ),
+    OptionField(
+        OWN_KEYS[Way.PERCENT],
+        _ZS,
+        OWN_KEYS[Way.PERCENT],
+        Step.MANY,
+        Unit.WATTS,
+        1,
+        when=((SET_TO, ALONE_FROM),),
+    ),
+)
+"""What is set for many zones at once, beside the zones to tick. The rest of a zone's settings
+stand on its own page alone."""
 
 _BY_KEY: Final = {item.key: item for item in (*FIELDS, *ZONE_FIELDS)}
 _BY_NAME: Final = {(item.group, item.name): item for item in FIELDS if item.name}
@@ -709,6 +741,99 @@ def own_problem(
     if threshold is not None and own >= threshold - _MET:
         return OptionError.OWN_NEEDLESS, {"threshold": float(math.ceil(threshold - _MET))}
     return None
+
+
+@dataclass(frozen=True, slots=True)
+class ManyZone:
+    """One of the zones ticked, as VT gives it now."""
+
+    unique_id: str
+    power_w: object = None
+    has_percent: bool | None = None
+    """Whether VT says how much it asks for; None when its kind is not known."""
+
+
+@dataclass(frozen=True, slots=True)
+class ManyProblem:
+    """Why the zones ticked cannot all be set as asked."""
+
+    key: str
+    """The form key the error stands on."""
+    code: OptionError
+    values: Mapping[str, float] = field(default_factory=dict)
+    """The numbers the error's text names."""
+    zones: tuple[tuple[str, OptionError, Mapping[str, float]], ...] = ()
+    """Each zone that does not fit: its id, why, and the numbers of that."""
+
+
+def many_answers(answers: Mapping[str, Any]) -> dict[str, Any]:
+    """What the page of many zones says, as the answers of a zone's own page; empty while nothing
+    is chosen."""
+    choice = answers.get(SET_TO)
+    if choice == Way.TEMPERATURE.value:
+        return {WAY: Way.TEMPERATURE.value}
+    if choice not in (TOGETHER, ALONE_FROM):
+        return {}
+    found: dict[str, Any] = {WAY: Way.PERCENT.value, START_BY: choice}
+    if choice == ALONE_FROM:
+        own = OWN_KEYS[Way.PERCENT]
+        found[own] = answers.get(own)
+    return found
+
+
+def many_problem(
+    options: Mapping[str, Any],
+    zones: Collection[ManyZone],
+    answers: Mapping[str, Any],
+    threshold_w: object = None,
+) -> ManyProblem | None:
+    """Why ``answers`` of the page of many zones cannot be applied to every one of ``zones``; None
+    when they can. The watts have to be under VT's threshold, and are judged for each zone by the
+    rule of its own page (``own_problem``): one with less power refuses them for all."""
+    given = many_answers(answers)
+    if not given:
+        return ManyProblem(SET_TO, OptionError.NOT_CHOSEN)
+    if given[WAY] != Way.PERCENT.value:
+        return None
+    misfits: list[tuple[str, OptionError, Mapping[str, float]]] = [
+        (zone.unique_id, OptionError.NO_PERCENT, {}) for zone in zones if zone.has_percent is False
+    ]
+    if misfits:
+        return ManyProblem(SET_TO, OptionError.NO_PERCENT, zones=tuple(misfits))
+    if given[START_BY] != ALONE_FROM:
+        return None
+    key = OWN_KEYS[Way.PERCENT]
+    if given[key] is None:
+        return ManyProblem(key, OptionError.NOT_GIVEN)
+    item = _BY_KEY[key]
+    own = _finite(_answer_to_stored(item, given[key]))
+    low, high = OWN_RANGE[Way.PERCENT]
+    if own is None or not low <= own <= high:
+        return ManyProblem(key, OptionError.OUT_OF_RANGE, {"low": low, "high": high})
+    threshold = usable_threshold(threshold_w)
+    if threshold is not None and own >= threshold - _MET:
+        needless = {"threshold": float(math.ceil(threshold - _MET))}
+        return ManyProblem(key, OptionError.OWN_NEEDLESS, needless)
+    applied = apply_many(options, [zone.unique_id for zone in zones], answers)
+    for zone in zones:
+        problem = own_problem(applied, zone.unique_id, zone.power_w, threshold_w)
+        if problem is not None:
+            misfits.append((zone.unique_id, *problem))
+    return ManyProblem(key, OptionError.OWN_NOT_ALL, zones=tuple(misfits)) if misfits else None
+
+
+def apply_many(
+    options: Mapping[str, Any], unique_ids: Collection[str], answers: Mapping[str, Any]
+) -> dict[str, Any]:
+    """New options with the page of many zones applied to each of ``unique_ids``, as if the same
+    had been answered on its own page (``apply_zone``): what the page of many does not show stays
+    as stored where it still belongs. Nothing chosen changes nothing."""
+    result = dict(options)
+    given = many_answers(answers)
+    if given:
+        for unique_id in unique_ids:
+            result = apply_zone(result, unique_id, given)
+    return result
 
 
 def form_errors(

@@ -26,10 +26,12 @@ Status: current.
 
 ## Done
 
-Newest first. All of it is in the newest beta.
+Newest first. All from the third beta's row down is in the newest beta; what stands above it is not
+released yet.
 
 | Release | Code | What | Plan |
 |---|---|---|---|
+| 0.1 | — | Many zones set at once in the plugin's settings, group after group: tick them and choose once how they call the boiler | — |
 | 0.1 | — | [The third beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.3), 2026-12-29: the new rule of the boiler call (N) and the data for AI assistants (M) | — |
 | 0.1 | M | The plugin's data for AI assistants: four tools that only read its answer, zones, history and settings, off until one of its entities is exposed | — |
 | 0.1 | N | A new rule, a page for each zone: a zone calls by temperature, from what it lacks and its power, or by power, from the watts its regulator asks for against Versatile Thermostat's own power threshold. The boiler starts when the open zones of one way are enough; the two are never added. It replaces the votes, the waits and the switches of the rows below | — |

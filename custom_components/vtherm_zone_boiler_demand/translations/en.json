@@ -86,16 +86,33 @@
           "own_w": "When this zone asks for at least this much, the boiler starts for it alone. Below that it only adds its watts to the others'. It ends below this power less the hysteresis from the page “Home”.",
           "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day. By power: only from the threshold less hysteresis.\n\n**Never:** it waits until others start the boiler again."
         }
+      },
+      "many": {
+        "title": "Many zones at once",
+        "description": "Tick zones, choose how they are to call the boiler, and choose “Apply”. The page stays open for the next group. Set so far: {done} of {all}.\n\nWhen you are done, choose “Apply” with no zone ticked: you are back in the menu. Nothing is saved until you finish there.\n\n{power_note}",
+        "data": {
+          "zones": "Zones",
+          "set_to": "How they are to call the boiler",
+          "own_w": "Alone from"
+        },
+        "data_description": {
+          "set_to": "By power they start the boiler from the power threshold in Versatile Thermostat. {threshold_note}\n\n{weak_note}\n\nA choice other than before removes what was set on a zone's own page: its own limit, and that it never calls the boiler alone. Those settings stand only there.",
+          "own_w": "When a ticked zone asks for at least this much, the boiler starts for it alone. The number has to fit each of them: at most its power, and less than the power threshold in Versatile Thermostat."
+        },
+        "submit": "Apply"
       }
     },
     "error": {
       "out_of_range": "“{field}”: allowed from {low} to {high}.",
       "not_chosen": "“{field}”: choose one of the options.",
       "own_too_high": "“{field}”: at most {high}, as that is this zone's power.",
-      "own_needless": "“{field}”: give less than {threshold}. From that threshold on the zone starts the boiler without this setting too.",
+      "own_needless": "“{field}”: give less than {threshold}. From that threshold on a zone starts the boiler without this setting too.",
       "own_no_room": "This zone starts the boiler by itself already at the threshold of {threshold}. Choose “together with other zones”.",
       "wrong_entity": "“{field}”: choose an entity that is on or off: a binary sensor, a toggle helper or a switch.",
-      "own_entity": "“{field}”: this entity belongs to this plugin. Choose the pump's own."
+      "own_entity": "“{field}”: this entity belongs to this plugin. Choose the pump's own.",
+      "not_given": "“{field}”: give the power in whole watts.",
+      "own_not_all": "“{field}” does not fit: {zones}. Nothing was set. Change the number or untick these zones.",
+      "no_percent": "These zones do not say how much power they ask for: {zones}. Nothing was set. Untick them or choose by temperature."
     }
   },
   "entity": {
@@ -424,7 +441,7 @@
     },
     "way_missing": {
       "title": "Choose how these zones call the boiler",
-      "description": "No way of calling is chosen for: {zones}. Until you choose it, these zones do not call the boiler and may get cold. In the plugin's settings, on the page “Zones”, choose “Way of calling” for each of them. By temperature fits every thermostat."
+      "description": "No way of calling is chosen for: {zones}. Until you choose it, these zones do not call the boiler and may get cold. In the plugin's settings, on the page “Zones”, choose “Way of calling” for each of them, or set several in “Many zones at once”. By temperature fits every thermostat."
     },
     "power_threshold_missing": {
       "title": "Versatile Thermostat's power threshold is off",
@@ -592,16 +609,33 @@
           "own_w": "When this zone asks for at least this much, the boiler starts for it alone. Below that it only adds its watts to the others'. It ends below this power less the hysteresis from the page “Home”.",
           "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day. By power: only from the threshold less hysteresis.\n\n**Never:** it waits until others start the boiler again."
         }
+      },
+      "many": {
+        "title": "Many zones at once",
+        "description": "Tick zones, choose how they are to call the boiler, and choose “Apply”. The page stays open for the next group. Set so far: {done} of {all}.\n\nWhen you are done, choose “Apply” with no zone ticked: you are back in the menu. Nothing is saved until you finish there.\n\n{power_note}",
+        "data": {
+          "zones": "Zones",
+          "set_to": "How they are to call the boiler",
+          "own_w": "Alone from"
+        },
+        "data_description": {
+          "set_to": "By power they start the boiler from the power threshold in Versatile Thermostat. {threshold_note}\n\n{weak_note}\n\nA choice other than before removes what was set on a zone's own page: its own limit, and that it never calls the boiler alone. Those settings stand only there.",
+          "own_w": "When a ticked zone asks for at least this much, the boiler starts for it alone. The number has to fit each of them: at most its power, and less than the power threshold in Versatile Thermostat."
+        },
+        "submit": "Apply"
       }
     },
     "error": {
       "out_of_range": "“{field}”: allowed from {low} to {high}.",
       "not_chosen": "“{field}”: choose one of the options.",
       "own_too_high": "“{field}”: at most {high}, as that is this zone's power.",
-      "own_needless": "“{field}”: give less than {threshold}. From that threshold on the zone starts the boiler without this setting too.",
+      "own_needless": "“{field}”: give less than {threshold}. From that threshold on a zone starts the boiler without this setting too.",
       "own_no_room": "This zone starts the boiler by itself already at the threshold of {threshold}. Choose “together with other zones”.",
       "wrong_entity": "“{field}”: choose an entity that is on or off: a binary sensor, a toggle helper or a switch.",
-      "own_entity": "“{field}”: this entity belongs to this plugin. Choose the pump's own."
+      "own_entity": "“{field}”: this entity belongs to this plugin. Choose the pump's own.",
+      "not_given": "“{field}”: give the power in whole watts.",
+      "own_not_all": "“{field}” does not fit: {zones}. Nothing was set. Change the number or untick these zones.",
+      "no_percent": "These zones do not say how much power they ask for: {zones}. Nothing was set. Untick them or choose by temperature."
     }
   },
   "selector": {
@@ -630,6 +664,19 @@
         "helps": "never alone, only helps others"
       }
     },
+    "set_to": {
+      "options": {
+        "together": "by power (TPI, Auto TPI, SmartPI), together with other zones",
+        "alone_from": "by power (TPI, Auto TPI, SmartPI), also alone, from a given power",
+        "temperature": "by temperature"
+      }
+    },
+    "misfit": {
+      "options": {
+        "no_percent": "{zone}",
+        "own_too_high": "{zone} (at most {high}, its power)"
+      }
+    },
     "keep": {
       "options": {
         "while_cold": "while it is still cold",
@@ -647,7 +694,10 @@
         "alone_from": "also alone from {limit}",
         "helps": "only helps others",
         "no_percent": "does not call now",
-        "no_way": "choose the way of calling"
+        "no_way": "choose the way of calling",
+        "many": "Many zones at once",
+        "not_set": "not set",
+        "power_missing": "no power in VT"
       }
     },
     "auto_note": {
@@ -670,6 +720,7 @@
         "reaches": "This zone has {power}, so it can also reach the threshold of {threshold} by itself.",
         "never": "This zone has {power}, so it never reaches the threshold of {threshold} by itself: when only this zone is cold, only the choice “also alone, from a given power” heats it.",
         "off": "The power threshold in Versatile Thermostat is off: this zone starts the boiler only with the choice “also alone, from a given power”.",
+        "never_many": "Too small to reach it alone: {zones}. By power, together with other zones, such a zone gets no heat when only it is cold, not even in frost.",
         "unknown": "The power threshold in Versatile Thermostat cannot be read now.",
         "no_power": "**This zone has no power in Versatile Thermostat, so it does not start the boiler.**"
       }

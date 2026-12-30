@@ -36,6 +36,7 @@ from custom_components.vtherm_zone_boiler_demand.entity import (
 )
 from custom_components.vtherm_zone_boiler_demand.options import (
     FIELDS,
+    MANY_FIELDS,
     ZONE_FIELDS,
     OptionError,
     Step,
@@ -97,8 +98,8 @@ def test_the_check_finds_each_difference() -> None:
 # --- the flows' texts (E2) ------------------------------------------------------------------------
 
 KINDS = ["config", "options"]
-STEPS_WITH_FIELDS = [Step.HOME, Step.ZONE]
-SHARED_STEPS = [step.value for step in (Step.HOME, Step.ZONES, Step.ZONE)]
+STEPS_WITH_FIELDS = [Step.HOME, Step.ZONE, Step.MANY]
+SHARED_STEPS = [step.value for step in (Step.HOME, Step.ZONES, Step.ZONE, Step.MANY)]
 """The steps both flows have (the main menus differ: ``menu`` against ``init``)."""
 MAIN_MENU = {
     "config": ("menu", {"home", "zones", "finish", "incomplete"}),
@@ -106,13 +107,21 @@ MAIN_MENU = {
 }
 
 
+LISTS = {Step.MANY: {"zones"}}
+"""Fields of a form that are no setting: labelled, with no description (the zones to tick)."""
+
+
 def fields_of(step: Step) -> tuple[Any, ...]:
-    return ZONE_FIELDS if step is Step.ZONE else FIELDS
+    return {Step.ZONE: ZONE_FIELDS, Step.MANY: MANY_FIELDS}.get(step, FIELDS)
 
 
 def step_fields(step: Step) -> set[str]:
     """The keys a step's form has."""
-    return {field.key for field in fields_of(step)}
+    return {field.key for field in fields_of(step)} | LISTS.get(step, set())
+
+
+def described_fields(step: Step) -> set[str]:
+    return step_fields(step) - LISTS.get(step, set())
 
 
 def step_sections(step: Step) -> dict[str, set[str]]:
@@ -168,9 +177,10 @@ def test_a_step_translates_exactly_its_fields(kind: str, step: Step) -> None:
     expected = step_fields(step)
     labels, described = labels_of(node), descriptions_of(node)
     assert set(labels) == expected
-    assert set(described) == expected
+    assert set(described) == described_fields(step)
     for key in expected:
         assert labels[key].strip(), key
+    for key in described_fields(step):
         assert described[key].strip(), key
 
 
@@ -190,7 +200,7 @@ def test_a_step_has_its_sections_and_each_field_stands_in_its_own(kind: str, ste
         assert set(part["data_description"]) == keys, name
     outside = step_fields(step) - {key for keys in sections.values() for key in keys}
     assert set(node.get("data", {})) == outside
-    assert set(node.get("data_description", {})) == outside
+    assert set(node.get("data_description", {})) == outside - LISTS.get(step, set())
 
 
 @pytest.mark.parametrize("language", LANGUAGES)
@@ -1304,9 +1314,9 @@ def test_the_check_line_of_a_ready_decider_says_vt_asks_this_plugin() -> None:
 
 # --- the names the texts quote, and the unit no text fixes (plan J.1, J.4) ------------------------
 
-LABEL_KEY = re.compile(r"(^|\.)(title|name)$|\.data\.[^.]+$|\.menu_options\.[^.]+$")
+LABEL_KEY = re.compile(r"(^|\.)(title|name|submit)$|\.data\.[^.]+$|\.menu_options\.[^.]+$")
 """The keys that hold a label or a title the user sees: step and section titles, field labels,
-menu items."""
+menu items, a form's button."""
 QUOTED = {"en.json": re.compile(r"“([^”]+)”"), "pl.json": re.compile(r"„([^”]+)”")}
 VT_NAMES = {
     "en.json": {"Safety delay", "Device power", "Activation delay", "Power activation threshold"},
@@ -1472,6 +1482,7 @@ def test_the_lines_put_into_a_fields_text_are_as_short_as_the_text(
 ALONE_PLACEHOLDERS = {
     "reaches": {"power", "threshold"},
     "never": {"power", "threshold"},
+    "never_many": {"zones"},
     "off": NO_PLACEHOLDER,
     "unknown": NO_PLACEHOLDER,
     "no_power": NO_PLACEHOLDER,
@@ -1481,6 +1492,9 @@ ERROR_PLACEHOLDERS = {
     "own_too_high": {"field", "high"},
     "own_needless": {"field", "threshold"},
     "own_no_room": {"threshold"},
+    "not_given": {"field"},
+    "own_not_all": {"field", "zones"},
+    "no_percent": {"zones"},
 }
 NOT_FOR_THE_USER = {
     "en.json": re.compile(r"\b(votes?|voting|bars?|weigh(s|t|ts|ed|ing)?)\b", re.IGNORECASE),
@@ -1749,3 +1763,57 @@ def test_an_off_threshold_is_told_with_its_cost_where_it_is_set(language: str, w
     line = tree["selector"]["threshold_note"]["options"]["off"]
     assert {"en.json": "boiler", "pl.json": "kocioł"}[language] in line
     assert line != tree["selector"]["threshold_note"]["options"]["unknown"]
+
+
+# --- many zones at once ---------------------------------------------------------------------------
+
+MISFITS = {
+    "no_percent": {"zone"},
+    "own_too_high": {"zone", "high"},
+}
+"""The lines that name a zone which does not fit, each with what it brings."""
+
+
+def test_the_page_of_many_shares_only_its_watts_with_a_zones_page() -> None:
+    keys = [field.key for field in MANY_FIELDS]
+    assert len(keys) == len(set(keys))
+    assert set(keys) & {field.key for field in (*FIELDS, *ZONE_FIELDS)} == {"own_w"}
+    assert "zones" not in keys  # the zones to tick are no setting
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_choices_of_many_and_the_lines_of_misfits_have_their_texts(language: str) -> None:
+    selectors = tree_of(language)["selector"]
+    choices = selectors["set_to"]["options"]
+    assert set(choices) == set(MANY_FIELDS[0].choices) == {"together", "alone_from", "temperature"}
+    assert all(text.strip() and not placeholders(text) for text in choices.values())
+    assert len(set(choices.values())) == len(choices)
+    lines = selectors["misfit"]["options"]
+    assert {code: placeholders(text) for code, text in lines.items()} == MISFITS
+    for code in ("many", "not_set", "power_missing"):
+        text = selectors["zone_line"]["options"][code]
+        assert text.strip(), code
+        assert not placeholders(text), code
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_page_of_many_has_its_button_and_the_placeholders_the_flow_fills(
+    language: str, kind: str
+) -> None:
+    node = tree_of(language)[kind]["step"]["many"]
+    assert node["submit"].strip()
+    assert node["title"].strip()
+    assert placeholders(node["title"]) == set()
+    assert placeholders(node["description"]) == {"done", "all", "power_note"}
+    described = node["data_description"]
+    assert placeholders(described["set_to"]) == {"threshold_note", "weak_note"}
+    assert placeholders(described["own_w"]) == set()
+
+
+@pytest.mark.parametrize("language", ["en.json", "pl.json"])
+def test_the_repair_of_a_missing_way_names_the_page_of_many(language: str) -> None:
+    tree = tree_of(language)
+    title = tree["config"]["step"]["many"]["title"]
+    assert title == tree["selector"]["zone_line"]["options"]["many"]  # one name for the page
+    assert title in tree["issues"]["way_missing"]["description"]

@@ -15,12 +15,17 @@ All notable changes to this project are documented here. The format follows
   Before: each zone was heated until it asked for less than 5 % of its power, whatever the threshold.
   By power the boiler may now stop earlier than before. Nothing to do after the update.
 - **By power every request counts,** however small. Before: only from 7 % of the zone's power.
+- **Many zones can be set at once.** Under "Zones", "Many zones at once" (from two zones on): tick a
+  group, choose by power together with others, by power also alone from watts you give, or by
+  temperature, and "Apply"; then take the next group. Watts that do not fit one ticked zone are set for
+  none, and the message names it. Before: each zone only on its own page. After the update you have
+  nothing to do. The guide, section
+  [12.2](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/en/user-guide/user-guide.md#122-zones), explains it.
 
 ### Fixed
 
 - **The dashboard's gauge always shows where the boiler starts,** also while it runs, and by power
   says under how many watts it stops. Before: the mark was gone once the boiler had run.
-
 
 ## [0.1.0-beta.3] - 2026-12-29
 
