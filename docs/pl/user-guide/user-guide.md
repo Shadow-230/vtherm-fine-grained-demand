@@ -40,7 +40,7 @@ Assistant pokazuje na ekranie.
 
 - **Home Assistant 2026.11.0 lub nowszy.**
 - **Versatile Thermostat 13.1.0 lub nowszy**: 13.1.0 to pierwsze wydanie, które umie zapytać
-  wtyczkę o kocioł. Dopóki 13.1.0 jest wersją przedpremierową, zobaczysz ją dopiero, gdy
+  wtyczkę o kocioł. Dopóki 13.1 jest tylko wersją przedpremierową, zobaczysz ją dopiero, gdy
   wybierzesz **Include pre-releases** w menu na stronie Versatile Thermostat w Marketplace. Kocioł
   centralny musi być w nim ustawiony jak niżej. Ze starszym Versatile Thermostat wtyczka nie steruje
   kotłem: decydują własne progi VT, tak jak bez niej, a naprawa o tym mówi
@@ -99,7 +99,7 @@ interfejsie mogą brzmieć inaczej.
    połączenia z GitHubem; Home Assistant poprosi o nie za pierwszym razem.
 2. Otwórz **Zone Boiler Demand for Versatile Thermostat** i zainstaluj: proponuje najnowsze
    wydanie. Bety i kandydatów do wydania proponuje dopiero, gdy wybierzesz **Include pre-releases**
-   w menu na stronie wtyczki. Dopóki wydana jest tylko beta, zrób to najpierw: bez tego instalacja
+   w menu na stronie wtyczki. Dopóki innych wydań nie ma, zrób to najpierw: bez tego instalacja
    kończy się błędem.
 3. Uruchom ponownie Home Assistant.
 
