@@ -2470,8 +2470,8 @@ async def test_an_answer_without_the_ticks_after_a_refusal_ticks_none(
 @pytest.mark.parametrize(
     ("threshold", "code", "names", "weak"),
     [
-        ("1500", "set", {"power": "1500 W"}, "Zone B (500 W), Zone C (1000 W)"),
-        ("1000", "set", {"power": "1000 W"}, "Zone B (500 W)"),
+        ("1500", "set", {"power": "1500 W"}, "Zone B, Zone C"),
+        ("1000", "set", {"power": "1000 W"}, "Zone B"),
         ("500", "set", {"power": "500 W"}, None),
         ("0", "off", {}, None),
         ("unavailable", "unknown", {}, None),
@@ -2507,7 +2507,7 @@ async def test_the_page_of_many_names_the_zones_without_a_power(hass: HomeAssist
     manager, menu = await opened(hass, "config")
     notes = (await open_many(manager, menu))["description_placeholders"]
     assert notes["power_note"] == selector_text("power_note", "no_power", zones="Zone A")
-    assert notes["weak_note"] == selector_text("alone", "never_many", zones="Zone C (1000 W)")
+    assert notes["weak_note"] == selector_text("alone", "never_many", zones="Zone C")
 
 
 async def test_the_page_of_many_shows_limits_in_home_assistants_unit(hass: HomeAssistant) -> None:

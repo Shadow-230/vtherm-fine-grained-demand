@@ -87,7 +87,7 @@
         },
         "data_description": {
           "set_to": "Według mocy uruchamiają kocioł od progu mocy w Versatile Thermostat. {threshold_note}\n\n{weak_note}\n\nInny wybór niż dotąd usuwa to, co ustawiono na stronie strefy: jej własny próg i to, że nigdy nie woła kotła sama. Te ustawienia są tylko tam.",
-          "own_w": "Gdy zaznaczona strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Liczba musi pasować do każdej z nich: najwyżej tyle, ile ma mocy, nie znikoma jej część i mniej niż próg mocy w Versatile Thermostat."
+          "own_w": "Gdy zaznaczona strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Liczba musi pasować do każdej z nich: mniejsza niż próg mocy w Versatile Thermostat, nie większa niż moc strefy i nie znikoma wobec niej."
         },
         "submit": "Zastosuj"
       }
@@ -598,7 +598,7 @@
         },
         "data_description": {
           "set_to": "Według mocy uruchamiają kocioł od progu mocy w Versatile Thermostat. {threshold_note}\n\n{weak_note}\n\nInny wybór niż dotąd usuwa to, co ustawiono na stronie strefy: jej własny próg i to, że nigdy nie woła kotła sama. Te ustawienia są tylko tam.",
-          "own_w": "Gdy zaznaczona strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Liczba musi pasować do każdej z nich: najwyżej tyle, ile ma mocy, nie znikoma jej część i mniej niż próg mocy w Versatile Thermostat."
+          "own_w": "Gdy zaznaczona strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Liczba musi pasować do każdej z nich: mniejsza niż próg mocy w Versatile Thermostat, nie większa niż moc strefy i nie znikoma wobec niej."
         },
         "submit": "Zastosuj"
       }

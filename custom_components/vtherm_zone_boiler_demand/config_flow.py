@@ -689,14 +689,14 @@ def _alone_note(zone: VtZone, offer: ZonesOffer, selector: Mapping[str, str], la
     return text.replace("{threshold}", watts_text(limit, language))
 
 
-def _weak_note(offer: ZonesOffer, selector: Mapping[str, str], language: str) -> str:
+def _weak_note(offer: ZonesOffer, selector: Mapping[str, str]) -> str:
     """The zones that by power cannot reach VT's threshold by themselves, whatever they ask for;
     empty where there is none, or where it cannot be told (``_threshold_note`` says so)."""
     threshold = usable_threshold(offer.threshold_w)
     if threshold is None:
         return ""
     weak = [
-        f"{zone.title} ({watts_text(power, language)})"
+        zone.title
         for zone in offer.zones
         if zone.has_percent is not False
         and (power := usable_power(zone.power_w)) is not None
@@ -1038,7 +1038,7 @@ class _Parts(ConfigEntryBaseFlow):
         left = len(zones_without_way(offer, self._options))
         placeholders = {
             **field_placeholders(notes, ""),
-            "weak_note": _weak_note(offer, texts, language),
+            "weak_note": _weak_note(offer, texts),
             "zones": "",
             "done": str(len(offer.zones) - left),
             "all": str(len(offer.zones)),
