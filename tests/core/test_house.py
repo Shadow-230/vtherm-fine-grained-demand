@@ -4,8 +4,9 @@ end, and the heat, which is given only while the water has an open way.
 Written from the rule, not from the code. There are two sums, never added: by temperature the
 shortages as shares of the zones' limits (the home's is 0.2 K here), by power the watts the zones
 ask for against VT's power threshold (150 W here, so a zone of 1000 W reaches it at 15 %). The
-ends are 0.1 K above the setpoint and 5 %. Each limit is met and just missed, in both ways; the
-part "by power, in watts" has thresholds of its own. A zone is given as its step reports it
+ends are 0.1 K above the setpoint, for each zone, and 50 W under the threshold, for the sum. Each
+limit is met and just missed, in both ways; the parts "by power, in watts" and "the end by power"
+have a threshold of their own, 350 W. A zone is given as its step reports it
 (``valve`` names what its emitter does); the last part steps relays through ``step_zone``. Times
 are in seconds.
 """
@@ -15,7 +16,7 @@ from __future__ import annotations
 import dataclasses
 import math
 import random
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 from typing import Any
 
@@ -41,6 +42,8 @@ from custom_components.vtherm_zone_boiler_demand.core.params import (
     ZoneParams,
     ZoneSettings,
     check_errors,
+    least_shortage,
+    own_limit,
 )
 from custom_components.vtherm_zone_boiler_demand.core.reading import wanted_of
 from custom_components.vtherm_zone_boiler_demand.core.rogue import RogueState, is_rogue
@@ -53,12 +56,15 @@ from custom_components.vtherm_zone_boiler_demand.core.zone import (
 )
 
 A, B = Way.TEMPERATURE, Way.PERCENT
-P = HouseParams(limit_k=0.2, end_k=0.1, end_pct=0.05)
+P = HouseParams(limit_k=0.2, end_k=0.1, hysteresis_w=50.0)
 THRESHOLD_W = 150.0
 MIDDLE_W = 1000.0
 LIMIT = {A: 0.2, B: THRESHOLD_W / MIDDLE_W}
 """What a middle zone needs to call alone, by its way."""
 HALF = {A: 0.1, B: 0.075}
+EDGE = {A: 0.1, B: 0.1}
+"""Under the start of a middle zone, and not at its end: 100 W is the threshold less the
+hysteresis."""
 LONG_AGO = -100000.0
 
 both_ways = pytest.mark.parametrize("way", [A, B], ids=["temperature", "percent"])
@@ -175,9 +181,9 @@ def against(threshold_w: object, **zones: ZoneCall) -> Decision:
     return Home(threshold_w=threshold_w).at(0.0, **zones)
 
 
-def burning(params: HouseParams = P, **zones: ZoneCall) -> Home:
+def burning(params: HouseParams = P, threshold_w: object = THRESHOLD_W, **zones: ZoneCall) -> Home:
     """A home whose call has begun at 0 s with these zones and whose boiler runs from 180 s."""
-    home = Home(params)
+    home = Home(params, threshold_w=threshold_w)
     assert home.at(0.0, **zones).outcome is Outcome.HEAT
     assert home.at(180.0, True, False, **zones).outcome is Outcome.HEAT
     return home
@@ -200,6 +206,8 @@ def over(decision: Decision) -> bool:
         return False
     assert (state.heating, state.heat_since) == (False, None)
     assert (state.ran, dict(state.members)) == (False, {})
+    assert (state.sum_on, state.own_on, decision.end_w) == (False, frozenset(), None)
+    assert all(share.end_w is None for share in decision.zones.values())
     assert not any(share.member or share.holds for share in decision.zones.values())
     return True
 
@@ -252,6 +260,7 @@ def test_what_is_not_given_has_its_careful_value() -> None:
     state = HouseState()
     assert (state.heating, state.on, state.ran, dict(state.members)) == (False, False, False, {})
     assert (state.heat_since, state.start_since) == (None, None)
+    assert (state.sum_on, state.own_on) == (False, frozenset())
 
 
 def test_a_share_is_frozen() -> None:
@@ -411,25 +420,25 @@ def test_another_zone_never_lowers_a_sum_nor_takes_a_start_away(
         assert heats(after) or not heats(before), another
 
 
-@pytest.mark.parametrize(("end_pct", "least"), [(0.05, 0.07), (0.0, 0.02), (0.1, 0.12)])
-def test_by_per_cent_a_request_counts_from_two_points_above_the_end(
-    end_pct: float, least: float
-) -> None:
-    params = replace(P, end_pct=end_pct)
-    under = once(params, hall=pct(least - 0.001))
-    share = under.zones["hall"]
+@pytest.mark.parametrize("request_", [1e-5, 0.004, 0.01, 0.05, 0.069, 0.149])
+def test_by_power_every_request_above_0_counts(request_: float) -> None:
+    """There is no least request: 0.4 % of a relay and 1 % of a valve add their watts."""
+    decision = once(hall=pct(request_))
+    share = decision.zones["hall"]
+    assert (share.value, share.part) == (request_, pytest.approx(request_ / 0.15))
+    assert share.role is Role.ADDS
+    assert decision.asked_w == pytest.approx(1000.0 * request_)
+    assert (over(decision), decision.reason) == (True, HouseReason.BELOW_LIMIT)
+    rest = pct(0.15 - request_)
+    assert heats(once(hall=pct(request_), bath=rest))  # its watts make up the threshold
+    assert not heats(once(hall=pct(0.0), bath=rest))
+
+
+def test_by_power_a_request_of_0_is_none() -> None:
+    decision = once(hall=pct(0.0))
+    share = decision.zones["hall"]
     assert (share.value, share.part, share.role) == (None, 0.0, Role.QUIET)
-    assert under.reason is HouseReason.NOTHING
-    at = once(params, hall=pct(least)).zones["hall"]
-    assert (at.value, at.part) == (pytest.approx(least), pytest.approx(least / 0.15))
-    assert at.role is Role.ADDS
-
-
-def test_by_per_cent_a_zone_in_the_call_stays_under_the_least_request_that_counts() -> None:
-    decision = burning(hall=pct(0.2)).at(240.0, True, False, hall=pct(0.06))
-    assert (decision.outcome, decision.reason) == (Outcome.HEAT, HouseReason.LASTING)
-    assert decision.zones["hall"].member == "caller"
-    assert (decision.zones["hall"].value, filled(decision)) == (None, 0.0)
+    assert (decision.reason, decision.asked_w) == (HouseReason.NOTHING, 0.0)
 
 
 ALONE_BESIDE = [
@@ -513,8 +522,9 @@ T = 350.0
         ({"hall": watts(0.1, 2500.0), "bath": watts(1.0, 100.0)}, 350.0),
         ({"hall": watts(1.0, 300.0)}, 300.0),
         ({"hall": watts(1.0, 300.0), "bath": watts(0.5, 100.0)}, 350.0),
-        ({"hall": watts(0.07, 10000.0)}, 700.0),
-        ({"hall": watts(0.069, 10000.0)}, 0.0),
+        ({"hall": watts(0.035, 10000.0)}, 350.0),
+        ({"hall": watts(0.034, 10000.0)}, 340.0),
+        ({"hall": watts(0.346, 1000.0), "bath": watts(0.004, 1000.0)}, 350.0),
         ({"hall": watts(1.0, 5000.0)}, 5000.0),
         ({"hall": watts(0.2, 1000.0), "bath": watts(0.2, 1000.0, "shut")}, 200.0),
         ({"hall": watts(0.2, 1000.0), "bath": watts(0.2, 1000.0, "held")}, 200.0),
@@ -531,8 +541,9 @@ T = 350.0
         "a large and a small one",
         "a small one asks for everything",
         "a small one and a little more",
-        "the least request, of 10 kW",
-        "just under the least request, of 10 kW",
+        "3.5 % of 10 kW",
+        "3.4 % of 10 kW",
+        "0.4 % makes it up",
         "5 kW: nothing is held",
         "the other is shut",
         "the other is held open",
@@ -548,8 +559,7 @@ def test_the_watts_the_open_zones_ask_for_are_measured_by_vts_power_threshold(
     decision = against(T, **zones)
     assert filled(decision) == pytest.approx(asked_w / T)
     assert decision.shortage_fill is None
-    if asked_w or zones["hall"].result.demand != 0.069:  # under the least request: not pinned
-        assert decision.asked_w == pytest.approx(asked_w)
+    assert decision.asked_w == pytest.approx(asked_w)
     assert heats(decision) is (asked_w >= T)
     assert over(decision) is (asked_w < T)
 
@@ -604,7 +614,8 @@ OWN = [
     pytest.param(200.0, 1000.0, None, id="no threshold"),
     pytest.param(200.0, 1000.0, 0.0, id="the threshold is off"),
     pytest.param(1000.0, 1000.0, None, id="all of its power"),
-    pytest.param(700.0, 10000.0, None, id="the least request"),
+    pytest.param(1.0, 1000.0, T, id="1 W"),
+    pytest.param(10.0, 10000.0, None, id="10 W of 10 kW"),
 ]
 """The watts written in for a zone, its power and VT's threshold: under the threshold, so that
 they are what starts it."""
@@ -625,8 +636,8 @@ def test_the_watts_written_in_are_where_the_zone_starts_to_call_alone(
         assert share.asked_w == pytest.approx(asks), asks
     under = against(threshold_w, hall=watts((own - 1.0) / power_w, power_w, **given))
     assert over(under)
-    assert under.reason in (HouseReason.BELOW_LIMIT, HouseReason.NOTHING)
-    assert under.asked_w in (pytest.approx(own - 1.0), 0.0)  # 0 under the least request
+    assert under.reason is (HouseReason.BELOW_LIMIT if own > 1.0 else HouseReason.NOTHING)
+    assert under.asked_w == pytest.approx(own - 1.0)
 
 
 @pytest.mark.parametrize(
@@ -638,6 +649,9 @@ def test_the_watts_written_in_are_where_the_zone_starts_to_call_alone(
         (249.0, 100.0, False),
         (240.0, 110.0, True),
         (100.0, 250.0, True),
+        (249.0, 101.0, True),
+        (4.0, 346.0, True),  # 0.4 %
+        (4.0, 345.0, False),
         (249.0, 0.0, False),
         (250.0, 0.0, True),  # its own watts
     ],
@@ -648,21 +662,18 @@ def test_under_its_own_watts_a_zone_adds_all_its_watts(
     """1000 W that call alone from 250 W, beside a zone that asks for ``beside`` watts."""
     hall = watts(asks / 1000.0, 1000.0, settings={"own": 250.0})
     decision = against(T, hall=hall, room=watts(beside / 1000.0, 1000.0))
-    counted = beside if beside >= 70.0 else 0.0
-    assert decision.asked_w == pytest.approx(asks + counted)
+    assert decision.asked_w == pytest.approx(asks + beside)
     assert heats(decision) is starts
 
 
-@pytest.mark.parametrize(("own", "least"), [(1.0, 70.0), (50.0, 70.0), (69.0, 70.0), (70.0, 70.0)])
-def test_watts_written_in_under_the_least_request_act_from_the_least(
-    own: float, least: float
-) -> None:
-    """7 % of the zone's power: the start and the end stay apart, whatever is stored."""
+@pytest.mark.parametrize("own", [1.0, 5.0, 50.0, 69.0])
+def test_few_watts_written_in_act_as_they_are(own: float) -> None:
+    """No least request raises them."""
     given: dict[str, Any] = {"settings": {"own": own}}
-    under = against(None, hall=watts((least - 1.0) / 1000.0, 1000.0, **given))
-    assert over(under)
-    assert under.zones["hall"].value is None
-    assert heats(against(None, hall=watts(least / 1000.0, 1000.0, **given)))
+    under = against(None, hall=watts((own - 0.5) / 1000.0, 1000.0, **given))
+    assert (over(under), under.reason) == (True, HouseReason.BELOW_LIMIT)
+    at = against(None, hall=watts(own / 1000.0, 1000.0, **given))
+    assert (heats(at), at.zones["hall"].own_limit) == (True, pytest.approx(own))
 
 
 @pytest.mark.parametrize("own", [301.0, 1000.0, 1e5])
@@ -688,75 +699,13 @@ def test_watts_written_in_for_a_zone_without_a_power_start_nothing(
     assert (decision.asked_w, share.part) == (0.0, 0.0)
 
 
-def test_a_zone_that_called_from_its_own_watts_is_heated_to_its_end() -> None:
-    """Its own watts are for the start alone: under them the caller keeps the call until 5 %."""
-    for power_w, threshold_w, own in ((300.0, T, 90.0), (1000.0, None, 300.0), (2000.0, T, 200.0)):
-        given: dict[str, Any] = {"settings": {"own": own}}
-        value = own / power_w
-        home = Home(threshold_w=threshold_w)
-        assert heats(home.at(0.0, bath=watts(value, power_w, **given)))
-        for now, later in ((180.0, value - 0.01), (240.0, 0.06), (300.0, 0.05)):
-            decision = home.at(now, True, False, bath=watts(later, power_w, **given))
-            assert (decision.outcome, decision.reason) == (Outcome.HEAT, HouseReason.LASTING)
-            assert decision.zones["bath"].role is Role.CALLS, later
-        assert over(home.at(360.0, True, False, bath=watts(0.049, power_w, **given)))
-
-
-def test_a_zone_that_joined_under_its_own_watts_holds_the_call_and_calls_once_at_them() -> None:
-    given: dict[str, Any] = {"settings": {"own": 90.0}}
-    home = Home(threshold_w=T)
-    hall = temp(0.2)
-    home.at(0.0, hall=hall, bath=watts(0.1, 300.0, **given))
-    left = home.at(180.0, True, False, hall=done(A), bath=watts(0.1, 300.0, **given))
-    assert (heats(left), left.zones["bath"].member) == (True, "joined")
-    assert left.zones["bath"].role is Role.ADDS
-    at = home.at(240.0, True, False, hall=done(A), bath=watts(0.3, 300.0, **given))
-    assert (at.zones["bath"].member, at.zones["bath"].role) == ("caller", Role.CALLS)
-
-
-def cellar_left_alone(
-    asks: float, power_w: object, keep: Keep, threshold_w: object = T, **settings: Any
-) -> Decision:
-    """A call of a room by temperature and a cellar by per cent that may not call alone; the room is
-    done, the cellar asks for ``asks``."""
-    given = {**not_alone(keep), **settings}
-    home = Home(threshold_w=threshold_w)
-    assert heats(home.at(0.0, hall=temp(0.2), cellar=watts(1.0, power_w, settings=given)))
-    left = watts(asks, power_w, settings=given)
-    return home.at(180.0, True, False, hall=done(A), cellar=left)
-
-
-@pytest.mark.parametrize(
-    ("power_w", "threshold_w", "cold_from"),
-    [
-        (1000.0, T, 0.35),
-        (300.0, T, 1.0),
-        (None, T, 1.0),
-        (1000.0, None, 1.0),
-        (1000.0, 0.0, 1.0),
-    ],
-    ids=["1000 W", "too small for the threshold", "no power", "no threshold", "threshold off"],
-)
-def test_while_still_cold_goes_by_vts_threshold_and_by_100_per_cent_at_most(
-    power_w: float | None, threshold_w: float | None, cold_from: float
-) -> None:
-    kept = cellar_left_alone(cold_from, power_w, Keep.WHILE_COLD, threshold_w)
-    share = kept.zones["cellar"]
-    assert (heats(kept), share.member, share.holds) == (True, "joined", True)
-    assert share.own_limit is None  # it never starts the boiler by itself
-    assert share.part == 0.0  # it does not raise its part: there is no other
-    assert over(cellar_left_alone(cold_from - 0.01, power_w, Keep.WHILE_COLD, threshold_w))
-    assert over(cellar_left_alone(1.0, power_w, Keep.NEVER, threshold_w))
-
-
 def test_watts_stored_for_a_zone_that_may_not_call_alone_are_ignored() -> None:
     barred = watts(1.0, 1000.0, settings={**not_alone(), "own": 200.0})
     alone = against(T, cellar=barred)
     assert over(alone)
     assert (alone.reason, alone.asked_w) == (HouseReason.NOT_ALONE, pytest.approx(1000.0))
     assert alone.zones["cellar"].own_limit is None
-    assert over(cellar_left_alone(0.34, 1000.0, Keep.WHILE_COLD, own=200.0))
-    assert heats(cellar_left_alone(0.35, 1000.0, Keep.WHILE_COLD, own=900.0))
+    assert over(against(None, cellar=barred))
 
 
 def test_a_small_zone_that_may_not_call_alone_asks_for_everything_and_adds_its_watts() -> None:
@@ -790,8 +739,8 @@ def test_without_a_threshold_or_a_power_a_zone_by_per_cent_never_starts_the_boil
     power_w: object, threshold_w: object
 ) -> None:
     """Negative: it asks for all of its heat, its valve open, alone, beside its like and beside a
-    room just short of its limit: nothing starts. Where that room calls, it is heated too, to its
-    own end; it says why it does not call."""
+    room just short of its limit: nothing starts. Where that room calls, it is heated too, and no
+    longer than that room holds the call; it says why it does not call."""
     asking = watts(1.0, power_w)
     for zones in ({"hall": asking}, {"hall": asking, "bath": asking, "den": asking}):
         decision = against(threshold_w, **zones)
@@ -809,10 +758,9 @@ def test_without_a_threshold_or_a_power_a_zone_by_per_cent_never_starts_the_boil
     begun = home.at(0.0, hall=asking, room=temp(0.2))
     assert (begun.outcome, begun.reason) == (Outcome.HEAT, HouseReason.ALONE)
     assert (begun.zones["hall"].member, begun.zones["hall"].role) == ("joined", Role.ADDS)
-    for now, value in ((180.0, 1.0), (240.0, 0.05)):
-        left = home.at(now, True, False, hall=watts(value, power_w), room=done(A))
-        assert (heats(left), left.zones["hall"].holds) == (True, True), value
-    assert over(home.at(300.0, True, False, hall=watts(0.049, power_w), room=done(A)))
+    along = home.at(180.0, True, False, hall=asking, room=temp(0.0))
+    assert (heats(along), along.zones["hall"].holds, along.end_w) == (True, False, None)
+    assert over(home.at(240.0, True, False, hall=asking, room=done(A)))
 
 
 @pytest.mark.parametrize(
@@ -823,10 +771,10 @@ def test_without_a_threshold_or_a_power_a_zone_by_per_cent_never_starts_the_boil
         (Role.NO_POWER, watts(1.0, None, "opening", since=0.0)),
         (Role.NO_POWER, watts(1.0, None, "shut")),
         (Role.NO_POWER, watts(1.0, None, "unknown")),
-        (Role.NO_POWER, watts(0.07, None)),
+        (Role.NO_POWER, watts(0.004, None)),
         (Role.NO_POWER, watts(1.0, None, settings=not_alone())),
         (Role.NO_POWER, watts(0.5, None, settings={"own": 600.0})),
-        (Role.QUIET, watts(0.069, None)),
+        (Role.QUIET, watts(0.0, None)),
         (Role.QUIET, watts(1.0, None, "shut", blocked=Block.ZONE_OFF)),
         (Role.UNSURE, watts(1.0, None, **SILENT)),
         (Role.UNREADABLE, watts(None, None, blocked=Block.NO_DATA)),
@@ -850,27 +798,6 @@ def test_the_open_valve_of_a_zone_without_a_power_starts_nothing() -> None:
     assert not heats(against(T, room=room, hall=watts(1.0, None)))
     assert not heats(against(T, room=room, hall=watts(0.07, 1000.0)))  # the sums are not added
     assert heats(against(T, room=room, hall=watts(0.35, 1000.0)))
-
-
-@pytest.mark.parametrize("lost", ["threshold", "power"])
-def test_a_threshold_or_a_power_lost_in_a_call_ends_no_burn_but_a_start_not_yet_run(
-    lost: str,
-) -> None:
-    after = watts(0.35, None if lost == "power" else 1000.0)
-    for ran in (True, False):
-        home = Home(threshold_w=T)
-        assert heats(home.at(0.0, hall=watts(0.35, 1000.0)))
-        home.threshold_w = None if lost == "threshold" else T
-        decision = home.at(180.0, ran, False, hall=after)
-        assert heats(decision) is ran
-        if ran:
-            assert decision.zones["hall"].role is Role.CALLS
-            assert heats(
-                home.at(240.0, True, False, hall=replace(after, result=result(demand=0.05)))
-            )
-        else:
-            assert over(decision)  # taken back: no start holds any more
-            assert decision.zones["hall"].role is Role.NO_POWER
 
 
 @both_ways
@@ -1027,15 +954,16 @@ def test_a_call_begun_by_one_way_takes_in_the_other_ways_zones() -> None:
 
 
 @pytest.mark.parametrize(
-    ("starter", "holder", "done_way"),
-    [(temp(0.2), pct(0.08), A), (pct(0.15), temp(0.1), B)],
+    ("starter", "holder", "left", "done_way"),
+    [(temp(0.2), pct(0.15), pct(0.1), A), (pct(0.15), temp(0.1), temp(0.1), B)],
     ids=["temperature starts", "power starts"],
 )
 def test_the_call_is_held_by_the_other_ways_zone(
-    starter: ZoneCall, holder: ZoneCall, done_way: Way
+    starter: ZoneCall, holder: ZoneCall, left: ZoneCall, done_way: Way
 ) -> None:
+    """By power only once its sum has reached the threshold in this call."""
     home = burning(hall=starter, bath=holder)
-    decision = home.at(240.0, True, False, hall=done(done_way), bath=holder)
+    decision = home.at(240.0, True, False, hall=done(done_way), bath=left)
     assert (heats(decision), decision.reason) == (True, HouseReason.LASTING)
     assert (decision.zones["hall"].member, decision.zones["bath"].holds) == (None, True)
 
@@ -1377,18 +1305,18 @@ def test_a_call_takes_in_every_zone_with_a_part_and_a_joined_one_calls_at_its_li
 
 @both_ways
 def test_a_zone_is_done_at_its_end_and_not_before(way: Way) -> None:
-    """The sum falling ends nothing: a zone by temperature is heated to 0.1 K above its setpoint,
-    one by per cent down to a request of 5 %."""
-    before, at = (-0.099, -0.1) if way is A else (0.05, 0.049)
+    """The sum under its start ends nothing: a zone by temperature is heated to 0.1 K above its
+    setpoint, one by power until it asks for less than the threshold less 50 W."""
+    values, at = ((HALF[A], 0.06, -0.099), -0.1) if way is A else ((0.149, 0.11, 0.1), 0.099)
     home = burning(hall=zone(way, LIMIT[way]))
-    for now, value in ((240.0, HALF[way]), (300.0, 0.06), (360.0, before)):
+    for now, value in zip((240.0, 300.0, 360.0), values, strict=True):
         decision = home.at(now, True, False, hall=zone(way, value))
         assert (decision.outcome, decision.reason) == (Outcome.HEAT, HouseReason.LASTING), value
         assert decision.zones["hall"].member == "caller"
         assert decision.zones["hall"].role is Role.CALLS
     ended = home.at(420.0, True, False, hall=zone(way, at))
     assert over(ended)
-    assert ended.reason is HouseReason.NOTHING
+    assert ended.reason is (HouseReason.NOTHING if way is A else HouseReason.BELOW_LIMIT)
 
 
 DONE: dict[str, dict[str, Any]] = {
@@ -1427,8 +1355,9 @@ def test_a_later_zone_joins_only_beside_an_open_caller_or_a_start(way: Way) -> N
     assert later(hall=resting, bath=zone(way, LIMIT[way])) == "caller"  # a start by itself
     for valve in ("shut", "rest", "held", "unknown"):
         assert later(hall=hall, bath=zone(way, HALF[way], valve)) is None, valve
-    assert later(hall=hall, bath=zone(way, 0.049)) is None  # under the least that counts
-    assert later(hall=hall, bath=zone(way, 0.07)) == "joined"
+    none, least = (0.049, 0.07) if way is A else (0.0, 0.004)  # by power every request counts
+    assert later(hall=hall, bath=zone(way, none)) is None
+    assert later(hall=hall, bath=zone(way, least)) == "joined"
 
 
 @both_ways
@@ -1440,21 +1369,24 @@ def test_a_caller_in_its_run_lets_a_later_zone_in_though_no_start_holds(
     way: Way, valve: str, joins: bool
 ) -> None:
     """The hall called and is nearly warm: the two do not fill the measure. It keeps its place in
-    any case, in its relay's pause too."""
+    any case, in its relay's pause too; but by power a shut valve's watts hold nothing."""
     home = burning(hall=zone(way, 1.0))
     decision = home.at(240.0, True, False, hall=zone(way, 0.06, valve), den=zone(way, 0.07))
     assert filled(decision) < 1.0
+    if way is B and valve == "shut":  # 70 W are left
+        assert over(decision)
+        return
     assert decision.zones["hall"].member == "caller"
     assert decision.zones["den"].member == ("joined" if joins else None)
 
 
-@both_ways
+@pytest.mark.parametrize("way", [A], ids=["temperature"])
 @pytest.mark.parametrize("valve", ["shut", "open"])
 def test_a_caller_done_in_this_evaluation_lets_nobody_in(way: Way, valve: str) -> None:
     """The caller is done, its valve shut or still open, and a joined zone holds the call on: zones
     a little short do not hand one call on for ever."""
     hall, joined, late = zone(way, 1.0), zone(way, HALF[way]), zone(way, 0.07)
-    ended = done(way) if valve == "shut" else zone(way, -0.1 if way is A else 0.049)
+    ended = done(way) if valve == "shut" else zone(way, -0.1)
     home = burning(hall=hall, bath=joined)
     for now in (240.0, 300.0):
         decision = home.at(now, True, False, hall=ended, bath=joined, den=late)
@@ -1482,9 +1414,9 @@ def with_the_other_done(way: Way, keep: Keep, value: float, valve: str, weight: 
 def test_the_last_zone_of_a_call_that_may_not_call_alone(
     way: Way, weight: float, valve: str
 ) -> None:
-    """ "Never" does not hold the call, at any weight; "while still cold" holds it at its own limit,
-    in its own pause too, and not under it."""
-    limit = LIMIT[way] / weight
+    """ "Never" does not hold the call, at any weight; "while still cold" holds it at its own limit
+    (by power at the threshold less the hysteresis), in its own pause too, and not under it."""
+    limit = (LIMIT[A] if way is A else EDGE[B]) / weight
     assert over(with_the_other_done(way, Keep.NEVER, 1.0, valve, weight))
     cold = with_the_other_done(way, Keep.WHILE_COLD, limit, valve, weight)
     share = cold.zones["cellar"]
@@ -1502,13 +1434,14 @@ def test_the_last_zone_of_a_call_that_may_not_call_alone(
 def test_beside_another_open_valve_of_the_call_it_holds_it_too(
     way: Way, keep: Keep, valve: str, holds: bool
 ) -> None:
-    """Under its own limit it holds the call exactly while the other's valve is in its run."""
+    """Under its own limit it holds the call exactly while the other's valve is in its run. By
+    power the limit is the sum's, the resting hall's 1000 W in it: "while still cold" holds it."""
     cellar = zone(way, HALF[way], settings=not_alone(keep))
     home = burning(hall=zone(way, 1.0), cellar=cellar)
     decision = home.at(240.0, True, False, hall=zone(way, 1.0, valve), cellar=cellar)
     assert decision.state.on is True
     assert decision.zones["cellar"].member == "joined"
-    assert decision.zones["cellar"].holds is holds
+    assert decision.zones["cellar"].holds is (holds or (way is B and keep is Keep.WHILE_COLD))
 
 
 @both_ways
@@ -1520,14 +1453,15 @@ def test_a_warm_rooms_valve_outside_the_call_does_not_help_it_to_hold(way: Way) 
 
 @both_ways
 def test_a_small_zone_that_may_call_alone_holds_the_call_to_its_end(way: Way) -> None:
+    """500 W: by power it holds the call by the sum, at 20 % down to the 100 W of its end."""
+    values, at = ((HALF[A], 0.06, -0.099), -0.1) if way is A else ((0.29, 0.25, 0.2), 0.199)
     home = burning(hall=zone(way, 1.0), bath=zone(way, HALF[way], weight=0.5))
-    last = -0.099 if way is A else 0.05
-    for now, value in ((240.0, HALF[way]), (300.0, 0.06), (360.0, last)):
+    for now, value in zip((240.0, 300.0, 360.0), values, strict=True):
         bath = zone(way, value, weight=0.5)
         decision = home.at(now, True, False, hall=done(way), bath=bath)
         assert (decision.outcome, decision.reason) == (Outcome.HEAT, HouseReason.LASTING), value
         assert decision.zones["bath"].role is Role.ADDS
-    warm = zone(way, -0.1 if way is A else 0.049, weight=0.5)
+    warm = zone(way, at, weight=0.5)
     assert over(home.at(420.0, True, False, hall=done(way), bath=warm))
 
 
@@ -1555,7 +1489,7 @@ def test_two_zones_that_may_not_call_alone_at_the_edge_make_one_call(
         assert {share.member for share in decision.zones.values()} == {"joined"}
     shut = home.at(4000.0, True, False, **pair(values[0], "shut"))
     assert not heats(shut)  # the one zone that holds the call is shut
-    assert shut.state.on is True
+    assert shut.state.on is (way is A)  # by power it adds nothing, and neither does the attic
     assert over(home.at(4060.0, False, True, cellar=done(way), attic=pair(values[1])["attic"]))
 
 
@@ -1570,7 +1504,8 @@ def test_a_call_is_taken_back_at_once_while_the_boiler_has_not_run(
     home = Home()
     for index in range(times_off + 1):
         assert heats(home.at(60.0 * index, False, index == 0, hall=zone(way, LIMIT[way])))
-    decision = home.at(200.0, False, False, hall=zone(way, LIMIT[way] - 0.01))
+    under = LIMIT[A] - 0.01 if way is A else EDGE[B] - 0.001  # by power less the hysteresis
+    decision = home.at(200.0, False, False, hall=zone(way, under))
     assert over(decision)
     assert decision.reason is HouseReason.BELOW_LIMIT
 
@@ -1600,6 +1535,687 @@ def test_a_call_is_taken_back_when_no_valve_of_it_is_reported_open(way: Way) -> 
     assert decision.reason is HouseReason.NOT_OPEN
 
 
+# -- the end by power ------------------------------------------------------------------------------
+#
+# VT's threshold is 350 W here and the hysteresis 50 W, unless a test says otherwise.
+
+
+def asks(watts_: float, valve: str = "open", **changes: Any) -> ZoneCall:
+    """A zone of 2500 W that asks for these watts."""
+    return watts(watts_ / 2500.0, 2500.0, valve, **changes)
+
+
+def with_hysteresis(hysteresis_w: float) -> HouseParams:
+    return replace(P, hysteresis_w=hysteresis_w)
+
+
+def shared(total_w: float, count: int) -> dict[str, ZoneCall]:
+    """``count`` zones that ask for these watts together, each for as much as the others."""
+    names = ("hall", "bath", "den")[:count]
+    return {name: asks(total_w / count) for name in names}
+
+
+ENDS = [
+    (350.0, 50.0, 300.0, 299.9),
+    (350.0, 0.0, 350.0, 349.9),
+    (350.0, 0.5, 349.5, 349.4),
+    (350.0, 349.0, 1.0, 0.9),
+    (350.0, 350.0, 0.01, 0.0),
+    (350.0, 5000.0, 0.01, 0.0),
+    (150.0, 50.0, 100.0, 99.9),
+    (40.0, 50.0, 0.01, 0.0),
+    (2500.0, 50.0, 2450.0, 2449.9),
+]
+"""VT's threshold, the hysteresis, the last watts that hold the call, and the first that do not."""
+
+
+@pytest.mark.parametrize("count", [1, 2, 3])
+@pytest.mark.parametrize(("threshold_w", "hysteresis_w", "last", "under"), ENDS)
+def test_a_call_by_power_ends_under_the_threshold_less_the_hysteresis(
+    count: int, threshold_w: float, hysteresis_w: float, last: float, under: float
+) -> None:
+    """The zones hold it together, one or many. A hysteresis of 0 ends it where it starts, as VT
+    does; one as large as the threshold once they ask for nothing. Rounding is no shortfall."""
+    end_w = max(threshold_w - hysteresis_w, 0.0)
+    home = burning(with_hysteresis(hysteresis_w), threshold_w, **shared(threshold_w, count))
+    for now, asked in ((240.0, (threshold_w + last) / 2.0), (300.0, last), (360.0, last - 1e-6)):
+        decision = home.at(now, True, False, **shared(asked, count))
+        assert heats(decision), asked
+        assert (decision.asked_w, decision.end_w) == (pytest.approx(asked), pytest.approx(end_w))
+        assert all(share.holds and share.end_w is None for share in decision.zones.values())
+        if asked < threshold_w - 1e-3:
+            assert decision.reason is HouseReason.LASTING
+    ended = home.at(420.0, True, False, **shared(under, count))
+    assert over(ended)
+    assert ended.reason is (HouseReason.BELOW_LIMIT if under else HouseReason.NOTHING)
+    assert ended.asked_w == pytest.approx(under)
+
+
+@pytest.mark.parametrize("ran", [True, False], ids=["burning", "not yet"])
+def test_a_sum_on_the_edge_of_the_threshold_does_not_switch_the_boiler(ran: bool) -> None:
+    """It wobbles between 300 and 350 W, the boiler running or not yet: one call. Once it is over,
+    the start is at 350 W again."""
+    home = Home(threshold_w=T)
+    assert heats(home.at(0.0, False, True, **shared(350.0, 2)))
+    for index, asked in enumerate((349.9, 350.0, 300.0, 340.0, 301.0, 350.0, 300.0)):
+        decision = home.at(10.0 + 10.0 * index, ran, False, **shared(asked, 2))
+        reason = HouseReason.TOGETHER if asked == 350.0 else HouseReason.LASTING
+        assert (heats(decision), decision.reason) == (True, reason), asked
+        assert decision.end_w == pytest.approx(300.0)
+        assert decision.state.ran is ran
+    assert over(home.at(100.0, ran, False, **shared(299.9, 2)))
+    for now, asked in ((110.0, 300.0), (120.0, 349.9)):
+        assert over(home.at(now, False, True, **shared(asked, 2))), asked
+    assert heats(home.at(130.0, False, True, **shared(350.0, 2)))
+
+
+@pytest.mark.parametrize("ran", [True, False], ids=["burning", "not yet"])
+def test_without_a_hysteresis_every_wobble_ends_the_call(ran: bool) -> None:
+    home = Home(with_hysteresis(0.0), threshold_w=T)
+    for now in (0.0, 200.0, 400.0):
+        assert heats(home.at(now, False, True, **shared(350.0, 2)))
+        assert over(home.at(now + 100.0, ran, False, **shared(349.9, 2)))
+
+
+@pytest.mark.parametrize("hysteresis_w", [0.0, 50.0, 350.0, 5000.0])
+def test_the_hysteresis_starts_nothing(hysteresis_w: float) -> None:
+    for zones in (shared(349.9, 1), shared(349.9, 3), {"hall": asks(99.9, settings={"own": 100})}):
+        assert over(Home(with_hysteresis(hysteresis_w), threshold_w=T).at(0.0, **zones))
+
+
+# …a call the sum did not make
+
+
+@pytest.mark.parametrize("hysteresis_w", [0.0, 50.0, 350.0, 5000.0])
+def test_a_sum_that_has_not_reached_the_threshold_in_this_call_holds_nothing(
+    hysteresis_w: float,
+) -> None:
+    """A room by temperature began it: the zones by power are heated along, and as it is done the
+    call is over, though they are over their end."""
+    along = {"bath": asks(200.0), "den": asks(149.0)}
+    home = burning(with_hysteresis(hysteresis_w), T, room=temp(0.2), **along)
+    for now, short in ((240.0, 0.2), (300.0, 0.0), (360.0, -0.09)):
+        decision = home.at(now, True, False, room=temp(short), **along)
+        assert heats(decision)
+        assert [decision.zones[name].member for name in along] == ["joined", "joined"]
+        assert not any(decision.zones[name].holds for name in along)
+        assert (decision.end_w, decision.asked_w) == (None, pytest.approx(349.0))
+        assert all(decision.zones[name].end_w is None for name in along)
+    ended = home.at(420.0, True, False, room=temp(-0.1), **along)
+    assert (over(ended), ended.reason) == (True, HouseReason.BELOW_LIMIT)
+
+
+def test_a_sum_that_reaches_the_threshold_later_in_a_call_holds_it_from_then_on() -> None:
+    home = burning(P, T, room=temp(0.2), bath=asks(200.0), den=asks(149.0))
+    at = home.at(240.0, True, False, room=temp(0.2), bath=asks(200.0), den=asks(150.0))
+    assert (at.end_w, at.zones["bath"].holds) == (pytest.approx(300.0), True)
+    left = home.at(300.0, True, False, room=done(A), bath=asks(200.0), den=asks(100.0))
+    assert (heats(left), left.reason, left.end_w) == (True, HouseReason.LASTING, 300.0)
+    assert over(home.at(360.0, True, False, room=done(A), bath=asks(200.0), den=asks(99.9)))
+
+
+def test_a_sum_under_its_end_in_a_call_of_a_room_by_temperature_holds_nothing_any_more() -> None:
+    """The room keeps the call; the zones by power stay in it, heated along. Their sum is over with
+    its hold until it reaches the threshold again: not at 349 W."""
+    home = burning(P, T, room=temp(0.2), bath=asks(350.0))
+    for now, asked, holds in (
+        (240.0, 300.0, True),
+        (300.0, 299.9, False),
+        (360.0, 349.0, False),
+        (420.0, 350.0, True),
+        (480.0, 300.0, True),
+        (540.0, 1.0, False),
+    ):
+        decision = home.at(now, True, False, room=temp(0.2), bath=asks(asked))
+        share = decision.zones["bath"]
+        assert (heats(decision), share.member, share.holds) == (True, "caller", holds), asked
+        assert decision.end_w == (pytest.approx(300.0) if holds else None)
+        assert decision.zones["room"].holds
+    assert over(home.at(600.0, True, False, room=done(A), bath=asks(349.0)))
+
+
+def test_with_a_hysteresis_as_large_as_the_threshold_the_hold_ends_where_nothing_is_asked() -> None:
+    """The room keeps the call. Once the bath asks for 0 W, 349 W hold nothing any more. A zone
+    without a power asks for 0 W however open it is, and holds the call no longer than others."""
+    home = burning(with_hysteresis(T), T, room=temp(0.2), bath=asks(350.0))
+    for now, asked, holds in ((240.0, 1.0, True), (300.0, 0.0, False), (360.0, 349.0, False)):
+        decision = home.at(now, True, False, room=temp(0.2), bath=asks(asked))
+        assert (heats(decision), decision.zones["bath"].holds) == (True, holds), asked
+        assert decision.end_w == (0.0 if holds else None)
+    home = burning(with_hysteresis(T), T, bath=asks(350.0), den=watts(1.0, None))
+    assert heats(home.at(240.0, True, False, bath=asks(1.0), den=watts(1.0, None)))
+    assert over(home.at(300.0, True, False, bath=asks(0.0), den=watts(1.0, None)))
+
+
+def test_a_room_by_temperature_goes_on_to_its_own_end_after_the_sum_by_power() -> None:
+    """In a mixed home the end by power ends the hold of the zones by power alone."""
+    home = burning(P, T, bath=asks(350.0), room=temp(0.06))
+    for now, asked, short in ((240.0, 299.0, 0.06), (300.0, 0.0, 0.0), (360.0, 0.0, -0.099)):
+        decision = home.at(now, True, False, bath=asks(asked), room=temp(short))
+        assert (heats(decision), decision.reason) == (True, HouseReason.LASTING), asked
+        assert (decision.zones["room"].holds, decision.zones["bath"].holds) == (True, False)
+        assert decision.zones["bath"].member == ("caller" if asked else None)
+    assert over(home.at(420.0, True, False, bath=asks(0.0), room=temp(-0.1)))
+
+
+@pytest.mark.parametrize("asked", [349.0, 350.0])
+def test_a_zone_by_power_begins_a_burn_only_in_a_call_its_sum_holds(asked: float) -> None:
+    """The floor by temperature called and is in its pause; the boiler is off. The bath's open valve
+    begins a burn only where the zones by power hold the call too."""
+    home = burning(P, T, floor=temp(1.0), bath=asks(asked))
+    assert heats(home.at(240.0, True, False, floor=temp(1.0, "rest"), bath=asks(asked)))
+    for boiler_on in (False, None):
+        state = replace(home.state, heating=False, heat_since=None)
+        other = Home(state=state, threshold_w=T)
+        decision = other.at(300.0, boiler_on, True, floor=temp(1.0, "rest"), bath=asks(asked))
+        assert decision.state.on is True
+        assert heats(decision) is (asked == 350.0)
+
+
+# …relays in their pauses
+
+
+def test_a_relay_in_its_pause_holds_the_call_by_its_watts() -> None:
+    """Two relays of 200 W: one pauses, then both, then one is on again for less. With every valve
+    shut there is no heat, whatever the boiler does; the call goes on."""
+    home = burning(P, T, one=asks(200.0), two=asks(200.0))
+    decision = home.at(240.0, True, False, one=asks(200.0, "rest"), two=asks(200.0))
+    assert (heats(decision), decision.reason) == (True, HouseReason.LASTING)
+    assert (decision.asked_w, decision.end_w) == (pytest.approx(400.0), pytest.approx(300.0))
+    assert decision.zones["one"].holds
+    for now, boiler_on in ((300.0, True), (360.0, False), (420.0, None)):
+        both = {"one": asks(200.0, "rest"), "two": asks(200.0, "rest")}
+        decision = home.at(now, boiler_on, True, **both)
+        assert (heats(decision), decision.reason) == (False, HouseReason.RESTING)
+        assert (decision.state.on, decision.end_w) == (True, pytest.approx(300.0))
+        assert decision.asked_w == pytest.approx(400.0)
+        assert [share.part for share in decision.zones.values()] == [0.0, 0.0]
+    again = {"one": asks(150.0, "opening", since=480.0), "two": asks(150.0, "rest")}
+    decision = home.at(480.0, False, True, **again)
+    assert (heats(decision), decision.reason) == (True, HouseReason.LASTING)
+    ended = home.at(540.0, True, False, one=asks(150.0), two=asks(149.0, "rest"))
+    assert over(ended)
+    assert ended.asked_w == pytest.approx(150.0)  # out of a call only the open ones are counted
+
+
+def test_a_relay_in_its_pause_starts_nothing() -> None:
+    """Neither by the sum nor by its own watts."""
+    for pause in (asks(200.0, "rest"), asks(2500.0, "rest"), asks(200.0, "rest", settings=OWN_100)):
+        decision = against(T, one=pause, two=asks(200.0))
+        assert over(decision)
+        assert (decision.asked_w, decision.zones["one"].part) == (pytest.approx(200.0), 0.0)
+    assert heats(against(T, one=asks(200.0), two=asks(200.0)))
+
+
+def test_before_the_boiler_has_run_a_pause_takes_the_call_back() -> None:
+    """For a start resting zones do not count, and until then the start has to hold."""
+    for left, stays in ((299.9, False), (300.0, True)):
+        home = Home(threshold_w=T)
+        assert heats(home.at(0.0, False, True, one=asks(200.0), two=asks(left)))
+        decision = home.at(60.0, False, False, one=asks(200.0, "rest"), two=asks(left))
+        assert (heats(decision), over(decision)) == (stays, not stays)
+
+
+def test_a_sum_reached_with_a_relay_in_its_pause_holds_a_call_already_running() -> None:
+    """The room began it. The floor's 200 W in its pause and the bath's 150 W are 350 W: no start,
+    but from then on they hold the call."""
+    floor, bath = asks(200.0, "rest"), asks(150.0)
+    assert over(against(T, floor=floor, bath=bath))
+    home = burning(P, T, room=temp(0.2), floor=asks(200.0), bath=asks(100.0))
+    home.at(240.0, True, False, room=temp(0.2), floor=floor, bath=bath)
+    decision = home.at(300.0, True, False, room=done(A), floor=floor, bath=bath)
+    assert (heats(decision), decision.end_w) == (True, pytest.approx(300.0))
+
+
+@pytest.mark.parametrize(
+    ("valve", "holds"),
+    [
+        *[(valve, True) for valve in ("open", "opening", "pause", "gap", "rest")],
+        *[(valve, False) for valve in ("shut", "held", "unknown")],
+    ],
+)
+def test_which_valves_watts_hold_the_call(valve: str, holds: bool) -> None:
+    """Those in their run, and a relay's in its pause. A valve reported shut, held open without a
+    wish or not known asks for watts nobody can take."""
+    home = burning(P, T, one=asks(200.0), two=asks(200.0))
+    decision = home.at(240.0, True, False, one=asks(200.0, valve), two=asks(200.0))
+    assert decision.state.on is holds
+    assert over(decision) is not holds
+    if holds:
+        assert decision.asked_w == pytest.approx(400.0)
+
+
+# …its own watts
+
+OWN_100: dict[str, Any] = {"own": 100.0}
+
+
+@pytest.mark.parametrize(
+    ("own", "power_w", "threshold_w", "hysteresis_w", "last", "under", "end_w"),
+    [
+        (100.0, 300.0, T, 50.0, 50.0, 49.9, 50.0),
+        (100.0, 1000.0, T, 0.0, 100.0, 99.9, 100.0),
+        (100.0, 1000.0, None, 50.0, 50.0, 49.9, 50.0),
+        (100.0, 1000.0, 0.0, 50.0, 50.0, 49.9, 50.0),
+        (100.0, 1000.0, T, 100.0, 0.01, 0.0, 0.0),
+        (100.0, 1000.0, T, 5000.0, 0.01, 0.0, 0.0),
+        (30.0, 1000.0, T, 50.0, 0.01, 0.0, 0.0),
+        (1.0, 1000.0, T, 0.0, 1.0, 0.9, 1.0),
+        (500.0, 300.0, T, 50.0, 250.0, 249.9, 250.0),
+        (349.0, 1000.0, T, 50.0, 299.0, 298.9, 299.0),
+    ],
+    ids=[
+        "100 W",
+        "no hysteresis",
+        "no threshold",
+        "the threshold is off",
+        "a hysteresis as large as its watts",
+        "a larger one",
+        "watts smaller than the hysteresis",
+        "1 W",
+        "more than its power: from all of it",
+        "just under the threshold",
+    ],
+)
+def test_a_zone_that_called_from_its_own_watts_ends_under_them_less_the_hysteresis(
+    own: float,
+    power_w: float,
+    threshold_w: float | None,
+    hysteresis_w: float,
+    last: float,
+    under: float,
+    end_w: float,
+) -> None:
+    def bath(asked: float) -> ZoneCall:
+        return watts(asked / power_w, power_w, settings={"own": own})
+
+    start = min(own, power_w)
+    for ran in (True, False):
+        home = Home(with_hysteresis(hysteresis_w), threshold_w=threshold_w)
+        begun = home.at(0.0, False, True, bath=bath(start))
+        assert (heats(begun), begun.reason) == (True, HouseReason.ALONE)
+        for now, asked in ((60.0, (start + last) / 2.0), (120.0, last)):
+            decision = home.at(now, ran, False, bath=bath(asked))
+            share = decision.zones["bath"]
+            assert (heats(decision), share.member, share.holds) == (True, "caller", True), asked
+            assert (share.role, share.end_w) == (Role.CALLS, pytest.approx(end_w))
+            assert decision.end_w is None  # the sum has never been at the threshold
+            reason = HouseReason.ALONE if asked >= start else HouseReason.LASTING
+            assert decision.reason is reason
+        assert over(home.at(180.0, ran, False, bath=bath(under)))
+        if last < start:  # …and it starts at its own watts again, not at its end
+            assert over(home.at(240.0, False, True, bath=bath((start + last) / 2.0)))
+        assert heats(home.at(300.0, False, True, bath=bath(start)))
+
+
+@pytest.mark.parametrize(
+    ("bath_w", "hall_w", "goes_on", "end_w", "bath_end_w"),
+    [
+        (50.0, 40.0, True, None, 50.0),  # its own watts, whatever the others ask for
+        (50.0, 0.0, True, None, 50.0),
+        (49.9, 40.0, False, None, None),
+        (49.9, 300.0, False, None, None),  # 349.9 W, never at the threshold in this call
+        (49.9, 300.1, True, 300.0, None),  # 350 W: the sum
+        (99.0, 1.0, True, None, 50.0),
+    ],
+)
+def test_its_own_watts_beside_a_smaller_or_a_larger_sum(
+    bath_w: float, hall_w: float, goes_on: bool, end_w: float | None, bath_end_w: float | None
+) -> None:
+    """The bath called from its 100 W, the hall was heated along at 40 W."""
+    home = burning(P, T, bath=asks(100.0, settings=OWN_100), hall=asks(40.0))
+    given = {"bath": asks(bath_w, settings=OWN_100), "hall": asks(hall_w)}
+    decision = home.at(240.0, True, False, **given)
+    assert (heats(decision), over(decision)) == (goes_on, not goes_on)
+    assert decision.end_w == (None if end_w is None else pytest.approx(end_w))
+    assert decision.zones["bath"].end_w == (None if bath_end_w is None else 50.0)
+    assert decision.zones["hall"].end_w is None
+    assert decision.zones["hall"].holds is (goes_on and hall_w > 0.0)
+
+
+def test_the_sum_and_a_zones_own_watts_each_have_their_end() -> None:
+    """The bath calls from 100 W, the hall makes up the 350 W: under one's end the other holds."""
+    first = {"bath": asks(100.0, settings=OWN_100), "hall": asks(250.0)}
+    home = burning(P, T, **first)
+    share = home.at(240.0, True, False, **first).zones["bath"]
+    assert share.end_w == pytest.approx(50.0)
+    by_sum = home.at(300.0, True, False, bath=asks(40.0, settings=OWN_100), hall=asks(260.0))
+    assert (by_sum.end_w, by_sum.zones["bath"].end_w) == (pytest.approx(300.0), None)
+    assert (heats(by_sum), by_sum.zones["bath"].holds) == (True, True)
+    assert over(home.at(360.0, True, False, bath=asks(40.0, settings=OWN_100), hall=asks(259.0)))
+
+    home = burning(P, T, **first)
+    by_own = home.at(240.0, True, False, bath=asks(50.0, settings=OWN_100), hall=asks(0.0))
+    assert (by_own.end_w, by_own.zones["bath"].end_w) == (None, pytest.approx(50.0))
+    assert (heats(by_own), by_own.zones["hall"].member) == (True, None)
+
+
+def test_a_zone_under_the_end_of_its_own_watts_has_to_reach_them_again() -> None:
+    """The hall's 350 W hold the call meanwhile. At 99 W the bath holds nothing of its own; as the
+    hall is done, the call is over."""
+    home = burning(P, T, bath=asks(100.0, settings=OWN_100), hall=asks(350.0))
+    for now, asked, end_w in (
+        (240.0, 50.0, 50.0),
+        (300.0, 49.0, None),
+        (360.0, 99.0, None),
+        (420.0, 100.0, 50.0),
+        (480.0, 49.0, None),
+        (540.0, 99.0, None),
+    ):
+        given = {"bath": asks(asked, settings=OWN_100), "hall": asks(350.0)}
+        decision = home.at(now, True, False, **given)
+        assert (heats(decision), decision.zones["bath"].end_w) == (True, end_w), asked
+    left = {"bath": asks(99.0, settings=OWN_100), "hall": asks(0.0)}
+    assert over(home.at(600.0, True, False, **left))
+
+
+def test_a_zone_heated_along_under_its_own_watts_holds_the_call_once_at_them() -> None:
+    """The room by temperature began the call. At 99 W the bath is only heated along, at its 100 W
+    it calls and holds it, down to 50 W."""
+    given: dict[str, Any] = {"settings": OWN_100}
+    home = burning(P, T, room=temp(0.2), bath=asks(99.0, **given))
+    share = home.at(240.0, True, False, room=temp(0.2), bath=asks(99.0, **given)).zones["bath"]
+    assert (share.member, share.role, share.holds) == ("joined", Role.ADDS, False)
+    after = Home(state=home.state, threshold_w=T)
+    assert over(after.at(300.0, True, False, room=done(A), bath=asks(99.0, **given)))
+    share = home.at(300.0, True, False, room=temp(0.2), bath=asks(100.0, **given)).zones["bath"]
+    assert (share.member, share.role, share.holds) == ("caller", Role.CALLS, True)
+    assert heats(home.at(360.0, True, False, room=done(A), bath=asks(50.0, **given)))
+    assert over(home.at(420.0, True, False, room=done(A), bath=asks(49.9, **given)))
+
+
+def test_a_relay_that_called_from_its_own_watts_holds_the_call_in_its_pause() -> None:
+    given: dict[str, Any] = {"settings": OWN_100}
+    home = burning(P, None, floor=asks(100.0, **given))
+    decision = home.at(240.0, True, False, floor=asks(100.0, "rest", **given))
+    assert (heats(decision), decision.reason) == (False, HouseReason.RESTING)
+    assert (decision.state.on, decision.zones["floor"].end_w) == (True, pytest.approx(50.0))
+    assert decision.asked_w == pytest.approx(100.0)
+    assert heats(home.at(1800.0, False, True, floor=asks(50.0, **given)))
+    assert over(home.at(1860.0, True, False, floor=asks(49.0, "rest", **given)))
+
+
+# …a zone that may not call alone
+
+
+@pytest.mark.parametrize("keep", list(Keep))
+@pytest.mark.parametrize("ran", [True, False], ids=["burning", "not yet"])
+def test_beside_the_others_a_zone_that_may_not_call_alone_is_in_the_sum(
+    keep: Keep, ran: bool
+) -> None:
+    """It asks for 2500 W; the hall for 175 W, so together they are at 350 W. "Never" adds no more
+    than the hall to the end too; "while still cold" all its watts, once the boiler has run."""
+    cellar = asks(2500.0, settings=not_alone(keep))
+    home = Home(threshold_w=T)
+    assert over(Home(threshold_w=T).at(0.0, cellar=cellar, hall=asks(174.9)))
+    assert heats(home.at(0.0, False, True, cellar=cellar, hall=asks(175.0)))
+    at = home.at(60.0, ran, False, cellar=cellar, hall=asks(150.0))
+    assert (heats(at), at.end_w) == (True, pytest.approx(300.0))
+    assert at.zones["cellar"].member == "joined"
+    assert at.asked_w == pytest.approx(2650.0)  # nothing held back
+    under = home.at(120.0, ran, False, cellar=cellar, hall=asks(149.9))
+    cold = ran and keep is Keep.WHILE_COLD
+    assert (heats(under), over(under)) == (cold, not cold)
+
+
+def cellar_left_alone(
+    asked: float, keep: Keep, power_w: Any = 1000.0, threshold_w: Any = T, **settings: Any
+) -> Decision:
+    """A call of a room by temperature and a cellar by power that may not call alone and asks for
+    all of its heat; then the room is done, and the cellar asks for ``asked`` of its power."""
+    given = {**not_alone(keep), **settings}
+    home = burning(P, threshold_w, room=temp(0.2), cellar=watts(1.0, power_w, settings=given))
+    left = watts(asked, power_w, settings=given)
+    return home.at(240.0, True, False, room=done(A), cellar=left)
+
+
+@pytest.mark.parametrize(
+    ("power_w", "threshold_w", "last"),
+    [(1000.0, T, 0.3), (350.0, T, 300.0 / 350.0), (1000.0, 150.0, 0.1), (1000.0, 40.0, 0.001)],
+)
+def test_while_still_cold_it_is_heated_on_alone_down_to_the_end_of_the_sum(
+    power_w: float, threshold_w: float, last: float
+) -> None:
+    kept = cellar_left_alone(last, Keep.WHILE_COLD, power_w, threshold_w)
+    share = kept.zones["cellar"]
+    assert (heats(kept), kept.reason) == (True, HouseReason.LASTING)
+    assert (share.member, share.holds, share.role) == ("joined", True, Role.ADDS)
+    assert (share.own_limit, share.end_w) == (None, None)  # it never starts the boiler by itself
+    assert share.part == 0.0  # and fills nothing of a start: there is no other
+    assert kept.end_w == pytest.approx(max(threshold_w - 50.0, 0.0))
+    under = max(last - 0.001, 0.0)
+    assert over(cellar_left_alone(under, Keep.WHILE_COLD, power_w, threshold_w))
+    assert over(cellar_left_alone(1.0, Keep.NEVER, power_w, threshold_w))
+
+
+@pytest.mark.parametrize(
+    ("power_w", "threshold_w"),
+    [(349.0, T), (300.0, T), (None, T), (1000.0, None), (1000.0, 0.0)],
+    ids=["just too small", "too small", "no power", "no threshold", "threshold off"],
+)
+def test_without_the_thresholds_watts_a_cold_cellar_is_not_heated_on_alone(
+    power_w: float | None, threshold_w: float | None
+) -> None:
+    """All of its heat was never as much as the threshold; watts of its own stored for it do not
+    help."""
+    for keep in Keep:
+        assert over(cellar_left_alone(1.0, keep, power_w, threshold_w))
+        assert over(cellar_left_alone(1.0, keep, power_w, threshold_w, own=100.0))
+
+
+@pytest.mark.parametrize("keep", list(Keep))
+@pytest.mark.parametrize("hall", ["open", "rest"])
+def test_when_the_valve_of_a_zone_that_may_not_call_alone_begins_a_burn(
+    keep: Keep, hall: str
+) -> None:
+    """The boiler is off, the call goes on by the sum: through the cellar's valve while it is still
+    cold, or while the hall's is open; with "never" not in the hall's pause."""
+    cellar = asks(2500.0, settings=not_alone(keep))
+    home = burning(P, T, hall=asks(200.0), cellar=cellar)
+    resting = asks(2500.0, "rest", settings=not_alone(keep))
+    assert not heats(home.at(240.0, True, False, hall=asks(200.0, "rest"), cellar=resting))
+    decision = home.at(300.0, False, True, hall=asks(200.0, hall), cellar=cellar)
+    assert (decision.state.on, decision.end_w) == (True, pytest.approx(300.0))
+    begins = hall == "open" or keep is Keep.WHILE_COLD
+    assert (heats(decision), decision.zones["cellar"].holds) == (begins, begins)
+
+
+@pytest.mark.parametrize("keep", list(Keep))
+def test_in_a_call_held_by_anothers_own_watts_its_valve_begins_no_burn(keep: Keep) -> None:
+    """The floor called from its 100 W and pauses. The sum has never been at the threshold, so the
+    cellar's open valve is nothing to begin a burn with."""
+    cellar, given = asks(200.0, settings=not_alone(keep)), {"settings": OWN_100}
+    home = burning(P, T, floor=asks(100.0, **given), cellar=cellar)
+    floor = asks(100.0, "rest", **given)
+    decision = home.at(240.0, False, True, floor=floor, cellar=cellar)
+    share = decision.zones["cellar"]
+    assert (decision.state.on, share.member, share.holds) == (True, "joined", False)
+    assert (heats(decision), decision.reason) == (False, HouseReason.RESTING)
+    assert heats(home.at(300.0, False, True, floor=asks(100.0, **given), cellar=cellar))
+
+
+def test_two_zones_that_may_not_call_alone_hold_the_call_together() -> None:
+    """The larger adds as much as the smaller: 175 W each to start, 150 W to go on."""
+    given: dict[str, Any] = {"settings": not_alone(Keep.NEVER)}
+    big = asks(1000.0, **given)
+    assert over(against(T, cellar=big, attic=asks(174.0, **given)))
+    home = burning(P, T, cellar=big, attic=asks(175.0, **given))
+    assert heats(home.at(240.0, True, False, cellar=big, attic=asks(150.0, **given)))
+    assert over(home.at(300.0, True, False, cellar=big, attic=asks(149.0, **given)))
+
+
+# …changed in the call
+
+
+@pytest.mark.parametrize("ran", [True, False], ids=["burning", "not yet"])
+@pytest.mark.parametrize(
+    ("threshold_w", "hysteresis_w", "asked", "goes_on"),
+    [
+        (500.0, 50.0, 450.0, True),
+        (500.0, 50.0, 449.9, False),
+        (400.0, 50.0, 350.0, True),
+        (400.1, 50.0, 350.0, False),
+        (200.0, 50.0, 150.0, True),
+        (200.0, 50.0, 149.9, False),
+        (30.0, 50.0, 0.1, True),
+        (0.0, 50.0, 2500.0, False),
+        (None, 50.0, 2500.0, False),
+        (T, 0.0, 349.9, False),
+        (T, 0.0, 350.0, True),
+        (T, 200.0, 150.0, True),
+        (T, 200.0, 149.9, False),
+        (T, 5000.0, 0.1, True),
+        (500.0, 200.0, 300.0, True),
+    ],
+    ids=[
+        "raised, at its end",
+        "raised, under its end",
+        "raised by the hysteresis",
+        "raised by more",
+        "lowered, at its end",
+        "lowered, under its end",
+        "lowered under the hysteresis",
+        "switched off",
+        "none",
+        "no hysteresis any more",
+        "no hysteresis, at the threshold",
+        "a larger hysteresis, at its end",
+        "a larger hysteresis, under its end",
+        "the largest hysteresis",
+        "both",
+    ],
+)
+def test_a_threshold_or_a_hysteresis_changed_in_a_call_acts_at_once(
+    threshold_w: float | None, hysteresis_w: float, asked: float, goes_on: bool, ran: bool
+) -> None:
+    """The call began at 350 W with 50 W. Without a threshold there is no sum to hold it; where VT
+    does not tell it for a while, the one read last is given here."""
+    home = Home(threshold_w=T)
+    assert heats(home.at(0.0, False, True, hall=asks(350.0)))
+    home.params, home.threshold_w = with_hysteresis(hysteresis_w), threshold_w
+    decision = home.at(60.0, ran, False, hall=asks(asked))
+    assert (heats(decision), over(decision)) == (goes_on, not goes_on)
+    if goes_on:
+        assert threshold_w is not None
+        assert decision.end_w == pytest.approx(max(threshold_w - hysteresis_w, 0.0))
+
+
+def test_a_threshold_lowered_to_the_sum_in_a_call_of_a_room_lets_the_sum_hold_it() -> None:
+    home = burning(P, T, room=temp(0.2), bath=asks(300.0))
+    for threshold_w, holds in ((300.1, False), (300.0, True)):
+        home.threshold_w = threshold_w
+        decision = home.at(240.0, True, False, room=temp(0.2), bath=asks(300.0))
+        assert decision.zones["bath"].holds is holds
+        assert decision.end_w == (pytest.approx(250.0) if holds else None)
+
+
+@pytest.mark.parametrize("threshold_w", [None, 0.0, 5000.0])
+def test_a_threshold_out_of_reach_leaves_a_zones_own_watts_to_hold_the_call(
+    threshold_w: float | None,
+) -> None:
+    home = burning(P, T, bath=asks(100.0, settings=OWN_100), hall=asks(300.0))
+    home.threshold_w = threshold_w
+    decision = home.at(240.0, True, False, bath=asks(50.0, settings=OWN_100), hall=asks(300.0))
+    assert (heats(decision), decision.end_w) == (True, None)
+    assert decision.zones["bath"].end_w == pytest.approx(50.0)
+    ended = home.at(300.0, True, False, bath=asks(49.0, settings=OWN_100), hall=asks(300.0))
+    assert over(ended)
+
+
+@pytest.mark.parametrize(
+    ("power_w", "goes_on"), [(1000.0, True), (858.0, True), (857.0, False), (None, False)]
+)
+def test_a_power_changed_in_a_call_changes_the_watts_asked_for(
+    power_w: float | None, goes_on: bool
+) -> None:
+    """35 % of 1000 W began it; 35 % of 858 W are 300.3 W. Without a power it asks for 0 W."""
+    for ran in (True, False):
+        home = Home(threshold_w=T)
+        assert heats(home.at(0.0, False, True, hall=watts(0.35, 1000.0)))
+        decision = home.at(60.0, ran, False, hall=watts(0.35, power_w))
+        assert (heats(decision), over(decision)) == (goes_on, not goes_on)
+        if power_w is None:
+            assert decision.zones["hall"].role is Role.NO_POWER
+
+
+# …who is over, and who is told what
+
+
+@pytest.mark.parametrize("why", ["unsure", "off", "its window open", "cooling", "nothing to read"])
+def test_the_watts_of_a_zone_that_is_out_hold_nothing(why: str) -> None:
+    """Each of the two asks for 200 W; one falls out: 200 W are left, under the end."""
+    given = {"valve": "rest", **DONE[why]}
+    out = asks(200.0, **given)
+    home = burning(P, T, hall=asks(200.0), bath=asks(200.0))
+    assert over(home.at(240.0, True, False, hall=out, bath=asks(200.0)))
+
+
+def test_a_tiny_request_holds_the_call_as_it_starts_it() -> None:
+    """A relay at 0.4 % of 1000 W asks for 4 W, a valve at 1 % for 10 W: they count to the watt."""
+    tiny = {"relay": watts(0.004, 1000.0), "valve": watts(0.01, 1000.0)}
+    assert over(against(T, hall=asks(335.9), **tiny))
+    home = burning(P, T, hall=asks(336.0), **tiny)
+    assert [home.state.members[name] for name in tiny] == [False, False]
+    assert heats(home.at(240.0, True, False, hall=asks(286.0), **tiny))
+    assert over(home.at(300.0, True, False, hall=asks(285.9), **tiny))
+    home = burning(with_hysteresis(T), T, hall=asks(336.0), **tiny)
+    left = home.at(240.0, True, False, hall=asks(0.0), relay=tiny["relay"], valve=asks(0.0))
+    assert (heats(left), left.asked_w, left.end_w) == (True, pytest.approx(4.0), 0.0)
+    nothing = {name: asks(0.0) for name in ("hall", "relay", "valve")}
+    assert over(home.at(300.0, True, False, **nothing))
+
+
+@pytest.mark.parametrize(
+    ("reason", "zones"),
+    [
+        (HouseReason.ALONE, {"hall": asks(350.0)}),
+        (HouseReason.ALONE, {"hall": asks(100.0, settings=OWN_100)}),
+        (HouseReason.TOGETHER, {"hall": asks(200.0), "bath": asks(150.0)}),
+        (HouseReason.LASTING, {"hall": asks(349.9)}),
+        (HouseReason.LASTING, {"hall": asks(300.0)}),
+        (HouseReason.LASTING, {"hall": asks(150.0), "bath": asks(150.0)}),
+        (HouseReason.LASTING, {"hall": asks(50.0, settings=OWN_100)}),
+        (HouseReason.BELOW_LIMIT, {"hall": asks(299.9)}),
+        (HouseReason.BELOW_LIMIT, {"hall": asks(49.9, settings=OWN_100)}),
+        (HouseReason.RESTING, {"hall": asks(300.0, "rest")}),
+        (HouseReason.NOTHING, {"hall": asks(0.0)}),
+    ],
+)
+def test_every_reason_of_a_call_by_power(reason: HouseReason, zones: dict[str, ZoneCall]) -> None:
+    """The call was begun by the sum and by the hall's own watts."""
+    home = burning(P, T, hall=asks(350.0, settings=OWN_100), bath=asks(0.0))
+    given = {"hall": zones["hall"], "bath": zones.get("bath", asks(0.0, "shut"))}
+    decision = home.at(240.0, True, False, **given)
+    assert decision.reason is reason
+    assert heats(decision) is (
+        reason in (HouseReason.ALONE, HouseReason.TOGETHER, HouseReason.LASTING)
+    )
+    ended = reason in (HouseReason.BELOW_LIMIT, HouseReason.NOTHING)
+    assert over(decision) is ended
+
+
+def test_the_watts_asked_for_and_their_ends_are_told_in_a_call_and_out_of_it() -> None:
+    """In a call the resting zones' watts are in the sum, never those of a shut valve or of a silent
+    room; out of one only the open zones' are."""
+    others = {
+        "floor": asks(150.0, "rest"),
+        "shut": asks(700.0, "shut"),
+        "silent": asks(700.0, **SILENT),
+        "room": temp(0.0),
+    }
+    before = against(T, hall=asks(200.0), **others)
+    assert (over(before), before.asked_w) == (True, pytest.approx(200.0))
+    home = burning(P, T, **{**others, "hall": asks(200.0), "floor": asks(150.0)})
+    decision = home.at(240.0, True, False, hall=asks(200.0), **others)
+    assert (heats(decision), decision.asked_w) == (True, pytest.approx(350.0))
+    assert decision.end_w == pytest.approx(300.0)
+    shares = decision.zones
+    assert shares["floor"].asked_w == pytest.approx(150.0)
+    assert shares["shut"].asked_w == pytest.approx(700.0)  # a zone's own says what it asks for
+    assert shares["room"].asked_w is None
+    assert {share.end_w for share in shares.values()} == {None}
+
+
 # -- a member whose settings change in the call ----------------------------------------------------
 
 
@@ -1607,8 +2223,9 @@ def test_a_call_is_taken_back_when_no_valve_of_it_is_reported_open(way: Way) -> 
     ("before", "after", "member"),
     [
         (temp(1.0), pct(0.5), "caller"),
-        (temp(1.0), pct(0.06), "caller"),
-        (temp(1.0), pct(0.04), None),
+        (temp(1.0), pct(0.15), "caller"),
+        (temp(1.0), pct(0.149), None),
+        (temp(1.0), pct(0.0), None),
         (temp(1.0), pct(0.5, has_percent=False), None),
         (temp(1.0), zone(None, 0.5, shortage_k=5.0), None),
         (pct(1.0), temp(0.0), "caller"),
@@ -1616,7 +2233,8 @@ def test_a_call_is_taken_back_when_no_valve_of_it_is_reported_open(way: Way) -> 
     ],
     ids=[
         "asks",
-        "asks a little",
+        "at its new start",
+        "under its new start",
         "over by its new end",
         "no percentage",
         "none chosen",
@@ -1633,41 +2251,36 @@ def test_a_way_changed_in_a_call_is_judged_by_the_new_way(
     assert over(decision) is (member is None)
 
 
-@pytest.mark.parametrize(
-    ("way", "change", "part"),
-    [
-        (A, "own", 0.5),
-        (A, "size", 0.5),
-        (A, "home", 0.5),
-        (B, "size", 0.5),
-        (B, "home", 0.5),
-    ],
-)
-def test_a_limit_changed_in_a_call_is_in_force_at_once_and_ends_nothing(
-    way: Way, change: str, part: float
+def test_a_zone_changed_to_power_in_a_call_of_another_is_heated_along() -> None:
+    home = burning(hall=temp(1.0), bath=temp(1.0))
+    decision = home.at(240.0, True, False, hall=pct(0.14), bath=temp(1.0))
+    share = decision.zones["hall"]
+    assert (heats(decision), share.member, share.holds) == (True, "caller", False)
+    assert over(home.at(300.0, True, False, hall=pct(0.14), bath=done(A)))
+
+
+@pytest.mark.parametrize("change", ["own", "size", "home"])
+def test_a_limit_by_temperature_changed_in_a_call_is_in_force_at_once_and_ends_nothing(
+    change: str,
 ) -> None:
-    """Twice the limit by temperature: written in, by half the size or by the home's. By power half
-    the power, or twice VT's threshold."""
-    limit = LIMIT[way]
-    before = after = zone(way, limit)
-    params, threshold_w = P, THRESHOLD_W
+    """Twice the limit: written in, by half the size or by the home's."""
+    limit = LIMIT[A]
+    before = after = temp(limit)
+    params = P
     if change == "own":
-        after = zone(way, limit, settings={"own": 2 * limit})
+        after = temp(limit, settings={"own": 2 * limit})
     elif change == "size":
-        after = zone(way, limit, weight=0.5)
+        after = temp(limit, weight=0.5)
     else:
-        params, threshold_w = replace(P, limit_k=0.4), 2 * THRESHOLD_W
+        params = replace(P, limit_k=0.4)
     for ran in (True, False):
         home = burning(hall=before) if ran else Home()
         if not ran:
             home.at(0.0, hall=before)
-        home.params, home.threshold_w = params, threshold_w
+        home.params = params
         decision = home.at(240.0, ran, False, hall=after)
         share = decision.zones["hall"]
-        own = 2 * limit
-        if way is B:
-            own = THRESHOLD_W if change == "size" else 2 * THRESHOLD_W
-        assert (share.own_limit, share.part) == (pytest.approx(own), pytest.approx(part))
+        assert (share.own_limit, share.part) == (pytest.approx(2 * limit), pytest.approx(0.5))
         assert share.member == ("caller" if ran else None)
         assert heats(decision) is ran  # before the boiler has run: taken back
 
@@ -1684,7 +2297,22 @@ def test_may_call_alone_switched_off_in_a_call_of_one_zone(way: Way) -> None:
     assert over(after(HALF[way], Keep.WHILE_COLD))
 
 
-@both_ways
+def test_may_call_alone_switched_off_and_on_again_beside_a_zone_by_power() -> None:
+    """The hall called; barred it only adds, at most as much as the bath. Allowed again it is a
+    caller once it reaches the threshold by itself."""
+    home = burning(hall=pct(1.0), bath=pct(0.06))
+    barred = home.at(
+        240.0, True, False, hall=pct(1.0, settings=not_alone(Keep.NEVER)), bath=pct(0.06)
+    )
+    share = barred.zones["hall"]
+    assert (heats(barred), share.member, share.holds) == (True, "joined", True)
+    assert share.part == pytest.approx(60.0 / 150.0)
+    for now, value, member in ((300.0, 0.149, "joined"), (360.0, 0.15, "caller")):
+        decision = home.at(now, True, False, hall=pct(value), bath=pct(0.06))
+        assert decision.zones["hall"].member == member
+
+
+@pytest.mark.parametrize("way", [A], ids=["temperature"])
 def test_may_call_alone_switched_off_and_on_again_beside_another_zone(way: Way) -> None:
     half, little = zone(way, HALF[way]), zone(way, 0.06)
     home = burning(hall=zone(way, 1.0), bath=half)
@@ -1692,7 +2320,7 @@ def test_may_call_alone_switched_off_and_on_again_beside_another_zone(way: Way) 
     decision = home.at(240.0, True, False, hall=barred, bath=half)
     assert (decision.zones["hall"].member, decision.zones["hall"].holds) == ("joined", True)
     barred = zone(way, HALF[way], settings=not_alone(Keep.NEVER))
-    late = zone(way, 0.07, settings={"own": 1.0 if way is A else 1000.0})
+    late = zone(way, 0.07, settings={"own": 1.0})
     decision = home.at(300.0, True, False, hall=barred, bath=little, den=late)
     assert filled(decision) < 1.0
     assert decision.zones["den"].member is None  # it lets no one in
@@ -1714,7 +2342,7 @@ def test_whether_it_is_heated_on_changed_in_a_call_is_in_force_at_once(way: Way)
 
 @pytest.mark.parametrize(
     ("ends", "cold", "last"),
-    [({"end_k": 0.3}, temp(1.0), temp(-0.2)), ({"end_pct": 0.02}, pct(1.0), pct(0.03))],
+    [({"end_k": 0.3}, temp(1.0), temp(-0.2)), ({"hysteresis_w": 80.0}, pct(1.0), pct(0.07))],
     ids=["temperature", "percent"],
 )
 def test_an_end_changed_in_a_call_is_in_force_at_once(
@@ -1948,11 +2576,11 @@ def test_a_call_goes_on_through_a_relays_pause_and_heats_in_its_next_on_phase(wa
         decision = home.at(now, boiler_on, True, floor=resting)
         assert (decision.outcome, decision.reason) == (Outcome.IDLE, HouseReason.RESTING)
         assert decision.zones["floor"].member == "caller"
-    half = zone(way, HALF[way], "opening", since=1800.0)
-    decision = home.at(1800.0, False, True, floor=half)
+    less = zone(way, EDGE[way], "opening", since=1800.0)
+    decision = home.at(1800.0, False, True, floor=less)
     assert (decision.outcome, decision.reason) == (Outcome.HEAT, HouseReason.LASTING)
-    assert filled(decision) == pytest.approx(0.5)
-    assert heats(home.at(1980.0, True, False, floor=zone(way, HALF[way], since=1800.0)))
+    assert filled(decision) == pytest.approx(EDGE[way] / LIMIT[way])
+    assert heats(home.at(1980.0, True, False, floor=zone(way, EDGE[way], since=1800.0)))
     assert home.at(2400.0, True, False, floor=resting).state.on is True
     assert over(home.at(4400.0, False, True, floor=done(way)))
 
@@ -1968,7 +2596,8 @@ def test_a_call_goes_on_through_a_relays_pause_and_heats_in_its_next_on_phase(wa
         (HouseReason.TOGETHER, {"hall": temp(1.0, settings=not_alone()), "bath": temp(0.1)}),
         # the zone at its limit is shut: the others start
         (HouseReason.TOGETHER, {"hall": temp(1.0, "shut"), "bath": temp(0.1), "den": temp(0.1)}),
-        (HouseReason.NOTHING, {"hall": temp(-1.0), "bath": pct(0.06)}),
+        (HouseReason.NOTHING, {"hall": temp(-1.0), "bath": pct(0.0)}),
+        (HouseReason.BELOW_LIMIT, {"hall": temp(-1.0), "bath": pct(0.004)}),
         (HouseReason.NOTHING, {"hall": temp(1.0, "shut", blocked=Block.ZONE_OFF)}),
         (HouseReason.BELOW_LIMIT, {"hall": temp(0.1), "bath": temp(-1.0)}),
         (HouseReason.NOT_ALONE, {"hall": temp(1.0, "shut", settings=not_alone())}),
@@ -2059,8 +2688,9 @@ def test_every_reason_in_a_call(
         (Role.ADDS, pct(1.0, settings=not_alone())),
         (Role.WARM, temp(0.049)),
         (Role.WARM, temp(-3.0, "shut")),
-        (Role.QUIET, pct(0.069)),
+        (Role.QUIET, pct(0.0)),
         (Role.QUIET, pct(0.0, "unknown")),
+        (Role.ADDS, pct(0.004)),
         (Role.ADDS, pct(0.1, settings={"own": 120.0})),
         (Role.CALLS, pct(0.12, settings={"own": 120.0})),
         (Role.CLOSED, pct(0.12, "shut", settings={"own": 120.0})),
@@ -2082,15 +2712,21 @@ def test_every_role_outside_a_call(role: Role, call: ZoneCall) -> None:
         assert (share.own_limit is None) is (call.settings.way is None)
 
 
-@both_ways
-def test_a_zone_in_the_call_has_its_role_in_it_though_it_is_warm(way: Way) -> None:
-    """A zone just above its setpoint, or asking for 6 %, is still heated in the call."""
-    last = zone(way, -0.05 if way is A else 0.06)
+def test_a_zone_in_the_call_has_its_role_in_it_though_it_is_warm() -> None:
+    """A zone just above its setpoint is still heated in the call."""
+    last = temp(-0.05)
     state = in_call(True, hall=True, bath=False)
     zones = Home(state=state).at(NOW, True, hall=last, bath=last, den=last).zones
     assert [zones[name].role for name in ("hall", "bath")] == [Role.CALLS, Role.ADDS]
-    assert zones["den"].role is (Role.WARM if way is A else Role.QUIET)
+    assert zones["den"].role is Role.WARM
     assert [zones[name].value for name in ("hall", "bath", "den")] == [None, None, None]
+
+
+def test_a_zone_by_power_in_the_call_has_its_role_in_it_while_it_asks_for_little() -> None:
+    home = burning(hall=pct(0.15), bath=pct(0.01))
+    zones = home.at(240.0, True, False, hall=pct(0.09), bath=pct(0.01), den=pct(0.0)).zones
+    assert [share.role for share in zones.values()] == [Role.CALLS, Role.ADDS, Role.QUIET]
+    assert [share.member for share in zones.values()] == ["caller", "joined", None]
 
 
 def test_the_blocks_that_leave_a_zone_unreadable() -> None:
@@ -2175,7 +2811,7 @@ def most_it_can_fill(call: ZoneCall, threshold_w: float | None) -> float:
         return 0.0
     share = asks * power / threshold_w if threshold_w else 0.0
     own = settings.own if settings.may_call else None
-    at_own = own is not None and asks * power >= min(max(own, 0.07 * power), power) - 1e-3
+    at_own = own is not None and asks * power >= min(own, power) - 1e-3
     return max(share, 1.0) if at_own else share
 
 
@@ -2194,11 +2830,11 @@ def random_state(rng: random.Random, names: Sequence[str]) -> HouseState:
 def test_no_heat_without_a_valve_that_may_take_it_and_each_way_has_its_own_sum() -> None:
     """Over random homes: heat only through a valve in its run of a zone that may take it, at the
     start only through one reported open that holds the call; by temperature the parts add up to
-    the fill, and by power the watts are the counting zones'. By power no zone fills more than its
-    watts give it, and one that cannot be counted nothing."""
+    the fill, and by power the watts are the counting zones', in a call the resting ones' too. By
+    power no zone fills more than its watts give it, and one that cannot be counted nothing."""
     rng = random.Random(20261228)
     seen = {"heat": 0, "carried": 0, "taken back": 0, "ended": 0, "begun": 0, "no power": 0}
-    for _ in range(20000):
+    for _ in range(25000):
         zones = random_home(rng)
         state = random_state(rng, list(zones))
         threshold_w = rng.choice(RANDOM_THRESHOLDS)
@@ -2218,17 +2854,16 @@ def test_no_heat_without_a_valve_that_may_take_it_and_each_way_has_its_own_sum()
         if not by_power:
             assert decision.asked_w is None, label
         else:
-            counting = {
-                n: c.result.demand * c.power_w
-                for n, c in by_power.items()
-                if c.result.counts
+            asked = math.fsum(
+                c.result.demand * c.power_w
+                for c in by_power.values()
+                if (c.result.counts or (decision.state.on and c.result.resting))
                 and not c.result.unsure
                 and c.power_w is not None
                 and c.result.demand is not None
                 and not c.result.blocked
-            }
-            least = math.fsum(v for n, v in counting.items() if shares[n].value is not None)
-            assert least - 1e-6 <= decision.asked_w <= math.fsum(counting.values()) + 1e-6, label
+            )
+            assert decision.asked_w == pytest.approx(asked), label
         for name, share in shares.items():
             facts = zones[name].result
             assert share.part >= 0.0, label
@@ -2268,9 +2903,218 @@ def test_no_heat_without_a_valve_that_may_take_it_and_each_way_has_its_own_sum()
     assert min(seen.values()) > 100, seen
 
 
+class Rule:
+    """The rule of the two ways worked out a second time, in plain watts, from the text alone: who
+    is in the call, who holds it, and where it ends by power. By temperature it waits for nothing
+    here (``lasts_s`` 0). What it takes from the core: a zone's own limit by temperature and the
+    least shortage that counts (``test_params.py`` holds them against the rule)."""
+
+    def __init__(self, params: HouseParams) -> None:
+        self.params = params
+        self.on = self.ran = self.at_threshold = False
+        self.callers: dict[str, bool] = {}
+        self.at_its_watts: set[str] = set()
+
+    @staticmethod
+    def _held_back(asked: dict[str, float], barred: set[str]) -> float:
+        """The sum, the largest of it, where barred, no more than all the others."""
+        total = math.fsum(asked.values())
+        largest = max(asked, key=asked.__getitem__, default="")
+        others = total - asked.get(largest, 0.0)
+        return min(total, 2.0 * others) if largest in barred else total
+
+    def at(self, zones: dict[str, ZoneCall], boiler_on: bool | None, given_w: float | None) -> None:
+        params, threshold = self.params, given_w or math.inf  # 0 is off
+        says = {
+            n: c
+            for n, c in zones.items()
+            if not c.result.unsure and c.result.blocked in (None, *UNREADABLE)
+        }
+        read = {n: c.result.shortage_k for n, c in says.items() if c.settings.way is A}
+        read |= {n: c.result.demand for n, c in says.items() if c.settings.way is B}
+        value = {n: v for n, v in read.items() if v is not None}
+        least = least_shortage(params)
+        due = {n for n, v in value.items() if v >= (least if n in self._by(says, A) else 1e-9)}
+        run = {n for n, c in zones.items() if c.result.counts}
+        may = {n for n, c in zones.items() if c.settings.may_call}
+        barred, never = zones.keys() - may, self._never(zones)
+
+        # by temperature: the parts of the zones' own limits
+        limit = {
+            n: own_limit(params, zones[n].settings, zones[n].weight) for n in self._by(says, A)
+        }
+        part = {n: value[n] / limit[n] for n in limit if n in due & run}
+        full = {n for n in limit if n in due and value[n] >= limit[n] - 1e-6}
+        short = self._held_back(part, barred) >= 1.0 - 1e-6 and self._open(zones, part)
+
+        # by power: the watts asked for, for a start those of the open valves, else the resting too
+        power = {n: zones[n].power_w or 0.0 for n in self._by(says, B)}
+        asked = {n: value[n] * power[n] for n in power if n in due}
+        opened = {n: w for n, w in asked.items() if n in run}
+        standing = {n: w for n, w in asked.items() if n in run or zones[n].result.resting}
+        end_w = threshold - params.hysteresis_w if self.at_threshold else threshold
+        own = {
+            n: min(zones[n].settings.own, power[n])
+            for n in asked
+            if n in may and zones[n].settings.own and power[n]
+        }
+        ends = {n: w - params.hysteresis_w * (n in self.at_its_watts) for n, w in own.items()}
+        full |= {n for n in asked if asked[n] >= min(own.get(n, math.inf), threshold) - 1e-3}
+        kept = {n for n in own if n in standing and asked[n] >= ends[n] - 1e-3}
+        enough = self._reaches(self._held_back(opened, barred), end_w)
+        makers = {n for n, w in opened.items() if w and given_w} | kept
+        asks = bool(enough or kept & run) and self._open(zones, makers & run)
+        self.at_threshold = self._reaches(self._held_back(standing, barred & never), end_w)
+        self.at_its_watts = kept
+
+        # the call
+        starts, before = short or asks, dict(self.callers)
+        if self.on:
+            self.ran = self.ran or boiler_on is not False
+            self.on = self.ran or starts
+        elif starts:
+            self.on, self.ran, before = True, boiler_on is not False, {}
+        over = {n for n in limit if n in value and -value[n] >= params.end_k - 1e-6}
+        over |= {n for n in power if n not in due}
+        over |= {n for n in zones if n not in value or zones[n].result.gone}
+        members = {
+            n: n in may and (caller or n in full)
+            for n, caller in before.items()
+            if self.on and n in zones and n not in over
+        }
+        if self.on and (starts or any(members[n] for n in members.keys() & run)):
+            late = (due & run) - over - members.keys()
+            members |= {n: n in may and n in full for n in late}
+
+        # who holds it
+        held_by_power = self.at_threshold or bool(self.at_its_watts)
+        self.holders = set()
+        for n in members:
+            beside = bool((members.keys() & run) - {n})
+            if n in power:
+                cold = self.at_threshold and n not in never
+                holds = held_by_power and n in standing and (n in may or beside or cold)
+            else:
+                holds = n in may or beside or (n in full and n not in never)
+            if holds:
+                self.holders.add(n)
+        self.on = bool(self.holders)
+        self.callers = members if self.on else {}
+        if not self.on:
+            self.ran = self.at_threshold = False
+            self.at_its_watts = set()
+        self.asked_w = math.fsum((standing if self.on else opened).values())
+        self.end_w = max(threshold - params.hysteresis_w, 0.0) if self.at_threshold else None
+        self.ends = {n: max(own[n] - params.hysteresis_w, 0.0) for n in self.at_its_watts}
+
+    @staticmethod
+    def _by(zones: dict[str, ZoneCall], way: Way) -> set[str]:
+        return {n for n, c in zones.items() if c.settings.way is way}
+
+    @staticmethod
+    def _never(zones: dict[str, ZoneCall]) -> set[str]:
+        return {n for n, c in zones.items() if c.settings.keep is Keep.NEVER}
+
+    @staticmethod
+    def _open(zones: dict[str, ZoneCall], names: Iterable[str]) -> bool:
+        return any(zones[n].result.open_now for n in names)
+
+    @staticmethod
+    def _reaches(total: float, level: float) -> bool:
+        return total > 0.0 and total >= level - 1e-3
+
+
+@dataclasses.dataclass
+class Wanderer:
+    """A zone over time: its request or its shortage goes up and down by a little, its valve opens,
+    pauses and shuts, and now and then it falls silent, is switched off or is done."""
+
+    rng: random.Random
+    way: Way | None
+    value: float
+    settings: dict[str, Any]
+    weight: float
+    power_w: float | None
+    valve: str = "open"
+    changes: dict[str, Any] = dataclasses.field(default_factory=dict)
+
+    @classmethod
+    def any(cls, rng: random.Random) -> Wanderer:
+        way = rng.choice([A, B, B, B, None])
+        settings = {
+            "may_call": rng.random() < 0.6,
+            "keep": rng.choice(list(Keep)),
+            "own": rng.choice([None, None, 0.3 if way is A else rng.choice([40.0, 100.0, 5000.0])]),
+        }
+        power_w = rng.choice([None, 300.0, 1000.0, 1000.0, 2000.0])
+        weight = rng.choice([0.5, 1.0, 2.0])
+        return cls(rng, way, rng.uniform(0.0, 0.4), settings, weight, power_w)
+
+    def step(self) -> ZoneCall:
+        rng = self.rng
+        self.value += rng.uniform(-0.05, 0.05)
+        low, high = (-0.3, 0.3) if self.way is A else (0.0, 0.4)
+        self.value = round(min(max(self.value, low), high), 3)
+        if rng.random() < 0.25:
+            self.valve = rng.choice([*["open"] * 6, *["rest"] * 3, *VALVES])
+        if rng.random() < 0.1:
+            odd: list[dict[str, Any]] = [*[{}] * 8, SILENT, {"blocked": Block.ZONE_OFF}]
+            self.changes = rng.choice([*odd, {"demand": None, "shortage_k": None}, {"gone": True}])
+        changes = {} if self.changes.get("gone") and self.valve != "shut" else self.changes
+        call = zone(
+            self.way, self.value, self.valve, weight=self.weight, settings=self.settings, **changes
+        )
+        return replace(call, weight=self.weight, power_w=self.power_w)
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_random_mixed_homes_decide_as_the_rule_worked_out_a_second_time(seed: int) -> None:
+    """Homes over an hour, their requests wandering about VT's threshold and its end: the call, who
+    is in it, who holds it, the watts and the ends are those of ``Rule`` at every step."""
+    rng = random.Random(seed)
+    seen = dict.fromkeys(
+        ("by the hysteresis", "by its own watts", "by both", "in a pause", "not held", "ended"), 0
+    )
+    for _ in range(250):
+        params = replace(P, hysteresis_w=rng.choice([0.0, 50.0, 50.0, 200.0, 5000.0]))
+        threshold_w: float | None = rng.choice([150.0, T, T, T, 1500.0, 0.0, None])
+        wanderers = {n: Wanderer.any(rng) for n in ("hall", "bath", "den")[: rng.randint(1, 3)]}
+        home, rule, heating = Home(params), Rule(params), False
+        for index in range(60):
+            if rng.random() < 0.02:
+                threshold_w = rng.choice([150.0, T, 1500.0, 0.0, None])
+            home.threshold_w = threshold_w
+            zones = {name: wanderer.step() for name, wanderer in wanderers.items()}
+            boiler_on = rng.choice([heating, heating, heating, True, False, None])
+            before = home.state
+            decision = home.at(60.0 * index, boiler_on, not heating, **zones)
+            heating = heats(decision)
+            rule.at(zones, boiler_on, threshold_w)
+            label = (seed, index, params, threshold_w, before, zones, decision)
+            shares = decision.zones
+            assert decision.state.on is rule.on, label
+            assert dict(decision.state.members) == rule.callers, label
+            assert {n for n, share in shares.items() if share.holds} == rule.holders, label
+            assert (decision.asked_w or 0.0) == pytest.approx(rule.asked_w), label
+            assert decision.end_w == pytest.approx(rule.end_w), label
+            ends = {n: share.end_w for n, share in shares.items() if share.end_w is not None}
+            assert ends == pytest.approx(rule.ends), label
+            by_power = [n for n in shares if zones[n].settings.way is B]
+            of_sum, of_own = rule.end_w is not None, bool(rule.ends)
+            seen["by the hysteresis"] += of_sum and rule.asked_w < (threshold_w or 0.0)
+            seen["by its own watts"] += of_own and not of_sum
+            seen["by both"] += of_own and of_sum
+            seen["in a pause"] += (of_sum or of_own) and not any(
+                zones[n].result.counts for n in by_power
+            )
+            seen["not held"] += any(shares[n].member for n in by_power) and not (of_sum or of_own)
+            seen["ended"] += before.ran and not rule.on
+    assert min(seen.values()) > 50, seen
+
+
 def test_by_temperature_nothing_of_vts_threshold_or_of_a_power_is_looked_at() -> None:
     """Random homes with no zone by per cent: the same decision to the last digit, whatever VT's
-    threshold and the zones' powers are, right or wrong."""
+    threshold, the hysteresis and the zones' powers are, right or wrong."""
     rng = random.Random(29)
     heat = 0
     for _ in range(3000):
@@ -2285,7 +3129,8 @@ def test_by_temperature_nothing_of_vts_threshold_or_of_a_power_is_looked_at() ->
                 name: replace(call, power_w=rng.choice([20.0, 1e7, *NO_POWER]))  # type: ignore[arg-type]
                 for name, call in zones.items()
             }
-            home = Home(state=state, threshold_w=threshold_w)
+            params = with_hysteresis(rng.choice([0.0, 50.0, 5000.0]))
+            home = Home(params, state, threshold_w)
             assert home.at(NOW, boiler_on, off_taken, **other) == expected, (state, zones)
         heat += heats(expected)
     assert heat > 200
@@ -2395,6 +3240,7 @@ def test_no_usable_clock_gives_no_answer_and_clears_the_state(now: Any) -> None:
     decision = Home(state=in_call(True)).at(now, True, False, hall=temp(1.0))
     assert (decision.outcome, decision.reason) == (Outcome.DEFER, HouseReason.NO_CLOCK)
     assert (decision.shortage_fill, decision.asked_w, decision.state) == (None, None, HouseState())
+    assert decision.end_w is None
     assert not decision.zones
 
 
@@ -2403,6 +3249,7 @@ WRONG_PARAMS = [
     for name, values in {
         "limit_k": (-0.01, 2.01),
         "end_k": (-0.01, 0.51),
+        "hysteresis_w": (-0.1, 5000.1),
         "lasts_s": (-1.0, 3600.1),
     }.items()
     for value in (*values, math.nan, math.inf, None, True, "0.1", 10**400)
@@ -2414,6 +3261,7 @@ def test_wrong_parameters_give_no_answer_and_clear_the_state(params: HouseParams
     decision = Home(params, in_call(True)).at(100.0, True, False, hall=temp(1.0))
     assert (decision.outcome, decision.reason) == (Outcome.DEFER, HouseReason.BAD_PARAMS)
     assert (decision.shortage_fill, decision.asked_w, decision.state) == (None, None, HouseState())
+    assert decision.end_w is None
     assert not decision.zones
 
 
@@ -2577,14 +3425,19 @@ def test_an_unreadable_request_in_a_pause_breaks_nothing(way: Way, bad: object) 
 def test_with_an_unusable_cycle_the_heat_follows_the_relay(way: Way, cycle: object) -> None:
     trace = relay_house(way, [RelayZone(relay_on(240.0, 300.0), steady(0.8), cycle)], 900.0)
     assert heat_at(trace) == [now for now in grid(900.0, 10.0) if now % 300.0 < 240.0]
-    assert all(decision.state.on for _, decision in trace)  # a minute shut ends no call
+    if way is A:
+        assert all(decision.state.on for _, decision in trace)  # a minute shut ends no call
+    else:  # …by power it does: such a relay never rests, so its watts hold nothing
+        assert [now for now, decision in trace if decision.state.on] == heat_at(trace)
 
 
 @both_ways
-def test_a_relay_that_stays_off_ends_the_call_two_minutes_after_its_cycle(way: Way) -> None:
-    """Last on at 530 s: it rests to 2330 s, and is done at 2460 s."""
+def test_a_relay_that_stays_off_ends_the_call_after_its_cycle(way: Way) -> None:
+    """Last on at 530 s: it rests to 2330 s, and is done at 2460 s. By power its watts hold the
+    call while it rests, and no longer."""
     trace = relay_house(way, [RelayZone(lambda now: now < 540.0, steady(0.3), 1800.0)], 2600.0)
-    assert [now for now, decision in trace if decision.state.on] == grid(2450.0, 10.0)
+    last = 2450.0 if way is A else 2330.0
+    assert [now for now, decision in trace if decision.state.on] == grid(last, 10.0)
 
 
 @both_ways
