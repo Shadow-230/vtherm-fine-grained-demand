@@ -204,10 +204,10 @@ Co się zmienia, pozycja po pozycji: [CHANGELOG.md](CHANGELOG.md). Każde wydani
 | Wydanie | Zawartość |
 |---|---|
 | 0.1 Wezwanie kotła | decyzja strefa po strefie przez VT, ustawienia każdej strefy, encje, naprawy, kafelki i zakładka dashboardu, karty na własne dashboardy, dane dla asystentów AI |
-| Po 0.1 | jedna funkcja: inna wtyczka, taka, która pilnuje kotła, może zgłosić, że kocioł nie może teraz grzać, i podać powód; ta wtyczka mówi wtedy VT „nie grzać” i pokazuje powód |
+| Po 0.1 | jedna funkcja: inna wtyczka, taka, która pilnuje kotła, może przekazać, że kocioł nie może teraz grzać, i podać powód; ta wtyczka mówi wtedy VT „nie grzać” i pokazuje powód |
 
 Nic więcej nie jest planowane. Co będzie dalej, zależy od Waszych [zgłoszeń][issues]; pomysły, które
-odpadły, i powody są na [tej samej tablicy][plan]. Cele są zamierzeniami, nie zobowiązaniami.
+odpadły, i powody są w [planie rozwoju][plan]. Cele są zamierzeniami, nie zobowiązaniami.
 
 # Współtworzenie
 

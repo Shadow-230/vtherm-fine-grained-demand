@@ -7,8 +7,8 @@ to do, each row with its plan. The plans are in English. A plan's own ✅ marks 
 
 Status: current.
 
-**In short:** version 0.1 needs what stands under "In work" and "To do", and nothing more. After it one
-new function is planned. The other ideas are dropped; "Dropped" says why.
+**In short:** version 0.1 gets no new functions beyond those under "In work"; then come its tests and its
+release. After it one function is planned. The other ideas are dropped; "Dropped" says why.
 
 ## In work
 
@@ -22,7 +22,7 @@ new function is planned. The other ideas are dropped; "Dropped" says why.
 | Aimed at | Code | What | Plan |
 |---|---|---|---|
 | 0.1 | — | The full release of 0.1. It waits for the end of the work above, for a regular release of Versatile Thermostat 13.1, so far only a pre-release, and for the owner's word | — |
-| After 0.1 | — | "The boiler cannot heat now": another plugin, one that looks after the boiler, can say so and why. This plugin then answers Versatile Thermostat "no heat" and shows the reason. Today Versatile Thermostat goes on thinking that the boiler heats. Without such a plugin nothing changes | — |
+| After 0.1 | — | "The boiler cannot heat now": another plugin, one that looks after the boiler, can say so and why. This plugin then answers Versatile Thermostat "no heat" and shows the reason. Today Versatile Thermostat goes by its own command and takes it that the boiler heats. Without such a plugin nothing changes | — |
 
 ## Dropped
 
@@ -30,11 +30,11 @@ Ideas that stood on this board and will not be built. What users report may brin
 
 | What | Why |
 |---|---|
-| Limits that adjust themselves | By temperature, the limit of each zone already follows from its power. By power, the limit is the power threshold in Versatile Thermostat, and you set it yourself |
-| A notice when the boiler call changes too often | A call now ends at another point than it starts, so it does not change back at once. The chart of the last 24 hours shows every call, and the user guide says [what to change](../user-guide/user-guide.md#125-how-to-choose-a-limit) when there are too many |
-| Fewer starts for a zone on a relay with a cycle of about 10 minutes | A longer cycle is the better cure: in the simulator, at -8 °C outside, radiators started the boiler 69 times a day with 10 minutes and 32 times with 30, and it was warmer. The user guide advises [30 minutes for every relay](../user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold) |
+| Limits that adjust themselves | By temperature, the limit of each zone already follows from its power. By power, you set the limits yourself, in watts: the power threshold in Versatile Thermostat and, where you want it, a zone's own |
+| A notice when the boiler call changes too often | The cause is mostly gone: with the default settings a call ends a little past where it starts. The chart of the last 24 hours shows every call, and the user guide says [what to change](../user-guide/user-guide.md#125-how-to-choose-a-limit) when there are too many |
+| Fewer starts for a zone on a relay with a cycle of about 10 minutes | A longer cycle is the better cure: in the simulator, with the rule of an earlier beta and -8 °C outside, radiators started the boiler 69 times a day with 10 minutes and 32 times with 30, and the rooms were warmer. The user guide advises [30 minutes for every relay](../user-guide/user-guide.md#43-slow-valves-thermal-actuators-and-the-opening-threshold) |
 | Versatile Thermostat leaving out its own activation delay while the plugin decides | That delay is now the time the valves get to open. Without it the plugin would have to wait for them itself, and Versatile Thermostat would have to change |
-| A specification as a document of its own (DOC-2) | It would only repeat the README, the [technical documentation](../technical/technical.md) and the [simulator results](../technical/simulator-results.md) |
+| A specification as a document of its own (DOC-2) | The README says what the plugin does and does not do, the [technical documentation](../technical/technical.md) how it is built, and the [simulator results](../technical/simulator-results.md) where the values come from |
 
 ## Done
 

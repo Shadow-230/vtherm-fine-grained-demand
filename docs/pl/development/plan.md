@@ -8,8 +8,9 @@ Plany są po angielsku.
 
 Status: aktualny.
 
-**W skrócie:** wersji 0.1 brakuje tylko tego, co stoi w częściach „W pracy” i „Do zrobienia”. Po niej
-planowana jest jedna nowa funkcja. Pozostałe pomysły odpadły; dlaczego, mówi część „Odrzucone”.
+**W skrócie:** wersja 0.1 nie dostanie już nowych funkcji poza tymi z części „W pracy”; potem zostają jej
+testy i wydanie. Po niej planowana jest jedna funkcja. Pozostałe pomysły odpadły; dlaczego, mówi część
+„Odrzucone”.
 
 ## W pracy
 
@@ -23,7 +24,7 @@ planowana jest jedna nowa funkcja. Pozostałe pomysły odpadły; dlaczego, mówi
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
 | 0.1 | — | Pełne wydanie 0.1. Czeka na koniec prac z tabeli wyżej, na zwykłe wydanie Versatile Thermostat 13.1, na razie tylko wstępne, i na zgodę właściciela | — |
-| Po 0.1 | — | „Kocioł nie może teraz grzać”: inna wtyczka, taka, która pilnuje kotła, może to zgłosić i podać powód. Ta wtyczka odpowiada wtedy Versatile Thermostat „nie grzać” i pokazuje powód. Dziś Versatile Thermostat myśli dalej, że kocioł grzeje. Bez takiej wtyczki nic się nie zmienia | — |
+| Po 0.1 | — | „Kocioł nie może teraz grzać”: inna wtyczka, taka, która pilnuje kotła, może to przekazać i podać powód. Ta wtyczka odpowiada wtedy Versatile Thermostat „nie grzać” i pokazuje powód. Dziś Versatile Thermostat patrzy na własne polecenie i przyjmuje, że kocioł grzeje. Bez takiej wtyczki nic się nie zmienia | — |
 
 ## Odrzucone
 
@@ -31,11 +32,11 @@ Pomysły, które stały na tej tablicy i nie powstaną. Zgłoszenia użytkownik�
 
 | Co | Dlaczego |
 |---|---|
-| Progi, które same się dostrajają | Według temperatury próg każdej strefy już wynika z jej mocy. Według mocy progiem jest próg mocy w Versatile Thermostat, a ten ustawiasz sam |
-| Zgłoszenie, gdy wezwanie kotła zmienia się zbyt często | Wezwanie kończy się teraz w innym miejscu, niż się zaczyna, więc nie cofa się od razu. Każde wezwanie widać na wykresie ostatnich 24 godzin, a przewodnik mówi, [co zmienić](../user-guide/user-guide.md#125-jak-dobrać-próg), gdy jest ich za dużo |
-| Mniej startów dla strefy na przekaźniku z cyklem około 10 minut | Lepiej pomaga dłuższy cykl: w symulatorze, przy -8 °C na dworze, grzejniki uruchamiały kocioł 69 razy na dobę przy 10 minutach i 32 razy przy 30, a było cieplej. Przewodnik radzi [30 minut dla każdego przekaźnika](../user-guide/user-guide.md#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia) |
+| Progi, które same się dostrajają | Według temperatury próg każdej strefy już wynika z jej mocy. Według mocy progi ustawiasz sam, w watach: próg mocy w Versatile Thermostat i, jeśli chcesz, własny próg strefy |
+| Powiadomienie, gdy wezwanie kotła zmienia się zbyt często | Przyczyna w większości zniknęła: przy ustawieniach domyślnych wezwanie kończy się trochę dalej, niż się zaczęło. Każde wezwanie widać na wykresie ostatnich 24 godzin, a przewodnik mówi, [co zmienić](../user-guide/user-guide.md#125-jak-dobrać-próg), gdy jest ich za dużo |
+| Mniej startów dla strefy na przekaźniku z cyklem około 10 minut | Lepiej pomaga dłuższy cykl: w symulatorze, z regułą wcześniejszej bety i przy -8 °C na dworze, grzejniki uruchamiały kocioł 69 razy na dobę przy 10 minutach i 32 razy przy 30, a w pokojach było cieplej. Przewodnik radzi [30 minut dla każdego przekaźnika](../user-guide/user-guide.md#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia) |
 | Pomijanie opóźnienia załączenia w Versatile Thermostat, gdy decyduje wtyczka | To opóźnienie jest teraz czasem na otwarcie zaworów. Bez niego wtyczka musiałaby sama na nie czekać, a Versatile Thermostat musiałby się zmienić |
-| Specyfikacja jako osobny dokument (DOC-2) | Powtarzałaby README, [dokumentację techniczną](../technical/technical.md) i [wyniki symulatora](../technical/simulator-results.md) |
+| Specyfikacja jako osobny dokument (DOC-2) | README mówi, co wtyczka robi, a czego nie, [dokumentacja techniczna](../technical/technical.md), jak jest zbudowana, a [wyniki symulatora](../technical/simulator-results.md), skąd wzięły się wartości |
 
 ## Zrobione
 

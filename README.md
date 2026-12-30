@@ -204,7 +204,7 @@ What changes, item by item: [CHANGELOG.md](CHANGELOG.md). Every release is on th
 | After 0.1 | one function: another plugin, one that looks after the boiler, can say that the boiler cannot heat now, and why; this plugin then tells VT "no heat" and shows the reason |
 
 Nothing else is planned. What comes later depends on what you [report][issues]; the ideas that were
-dropped, and why, are on the [same board][plan]. Targets are aims, not commitments.
+dropped, and why, are in the [development plan][plan]. Targets are aims, not commitments.
 
 # Contributing
 
