@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **By power the call now ends in watts.** The zones hold it until together they ask for less than
+  VT's power threshold less a hysteresis, a new setting on the page "Home" under "Zones that call by
+  power" (50 W to begin with, 0 for none). With a threshold of 350 W the boiler starts at 350 W and
+  stops under 300 W. A zone "also alone, from" a given power ends under that power less the same.
+  Before: each zone was heated until it asked for less than 5 % of its power, whatever the threshold.
+  By power the boiler may now stop earlier than before. Nothing to do after the update.
+- **By power every request counts,** however small. Before: only from 7 % of the zone's power.
+
+### Fixed
+
+- **The dashboard's gauge always shows where the boiler starts,** also while it runs, and by power
+  says under how many watts it stops. Before: the mark was gone once the boiler had run.
+
+
 ## [0.1.0-beta.3] - 2026-12-29
 
 ### Changed

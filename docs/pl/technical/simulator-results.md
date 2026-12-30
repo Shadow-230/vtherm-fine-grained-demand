@@ -246,7 +246,8 @@ Obecny mechanizm według mocy: strefa prosi o swoją moc razy prośbę regulator
 otwarte strefy proszą razem o tyle, ile wynosi próg mocy VT. To domy i dni z 3.8 z kodem decyzji samej wtyczki,
 każda strefa według mocy, obok własnej reguły VT. Każdy dom miał dwa progi: 2,8 % mocy wszystkich swoich stref
 (od 48 do 398 W) i 350 W (od 2,5 do 20 % tej mocy). Opóźnienie załączenia VT wynosiło 3 minuty, a przy regule VT
-z progiem 2,8 % 2 minuty. Seria: `2026-12-29-watts`.
+z progiem 2,8 % 2 minuty. Seria: `2026-12-29-watts`. Te przebiegi, i te z 3.10, zrobiono z ówczesnymi
+końcami (strefa liczyła się od 7 % swojej mocy i kończyła poniżej 5 %); obecnej reguły nie symulowano.
 
 Za zimno o 0,1 °C, średnio i najzimniejsza; starty; gaz.
 

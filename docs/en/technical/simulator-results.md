@@ -241,7 +241,9 @@ The present way by power: a zone asks for its power times its regulator's reques
 starts when the open zones ask for VT's power threshold together. These are the homes and days of 3.8 with the
 plugin's own code for the decision, every zone by power, beside VT's own rule. Each home had two thresholds:
 2.8 % of the power of all its zones (48 to 398 W), and 350 W (2.5 to 20 % of it). VT's activation delay was
-3 minutes, for VT's rule at 2.8 % it was 2 minutes. Series: `2026-12-29-watts`.
+3 minutes, for VT's rule at 2.8 % it was 2 minutes. Series: `2026-12-29-watts`. These runs, and those of
+3.10, were made with the ends of that time (a zone counted from 7 % of its power and was done under
+5 %); the rule since then has not been simulated.
 
 Too cold by 0.1 °C, mean and coldest; starts; gas.
 
