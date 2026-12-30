@@ -163,8 +163,8 @@ Then change what used the old plugin:
 5. **Add the plugin.** Settings → Devices & services → Add integration → **Zone Boiler Demand for
    Versatile Thermostat**. The menu lists at its top what the plugin finds in VT. Open "Home" and
    confirm it. Open "Zones" and choose for each zone its "Way of calling"
-   ([12.3](#123-which-way-for-which-zone)). Then choose "Create". From that moment the plugin
-   decides about the boiler.
+   ([12.3](#123-which-way-for-which-zone)); several zones can be set at once ([12.2](#122-zones)).
+   Then choose "Create". From that moment the plugin decides about the boiler.
 6. **Look at the heat call.** Its attribute "Control" says whether VT follows the plugin, and "Why"
    gives the reason for the answer ([Entities](#9-entities)). Look in Repairs too: what is missing
    is named there.
@@ -278,7 +278,8 @@ it stands still, and goes on once the relay is on again and the delay is over, w
 
 Each zone VT's central boiler counts has its own settings on the page "Zones": its way of calling,
 whether and from when it may call the boiler alone, and whether the boiler heats on for it when the
-others are done. [12.2](#122-zones) explains each. Zones are added and removed only in VT.
+others are done. [12.2](#122-zones) explains each, and how to set the way of calling of several zones at
+once. Zones are added and removed only in VT.
 
 - **A zone that may not call the boiler alone gets no heat when only it is cold, not even in frost.**
   It only helps other zones of the same way to start the boiler. Two such zones of one way together may
@@ -390,10 +391,11 @@ is left before it has had enough.
   A temperature older than VT's safety delay for the zone is left out, also for a zone that is off.
 
 "Settings" holds the same settings as the plugin's options ([12](#12-options-and-risks)), for
-administrators only. Each page has its own "Save" and works at once. If a value cannot be used, nothing
-is saved and the page says why. If the settings were changed elsewhere in the meantime, nothing is saved
-either: the page reads them again and lists what you had typed. The boiler pump's entity is only shown
-there; change it in the plugin's options.
+administrators only. "Many zones at once" ([12.2](#122-zones)) is only in the plugin's options. Each page
+has its own "Save" and works at once. If a value cannot be used, nothing is saved and the page says why.
+If the settings were changed elsewhere in the meantime, nothing is saved either: the page reads them
+again and lists what you had typed. The boiler pump's entity is only shown there; change it in the
+plugin's options.
 
 The tiles **replace** VT's three boiler tiles (the boiler, the boiler's power, and the thermostat's
 boiler tile) while the plugin is set up. While VT's thresholds decide, the house tile says so and
@@ -623,7 +625,8 @@ plugin's own last check failed, because then every zone would look broken for th
 
 - "Choose how these zones call the boiler": no way of calling is chosen for the zones named. Until
   you choose it, they do not call the boiler and may get cold. Choose "Way of calling" on the page
-  "Zones" ([12.3](#123-which-way-for-which-zone)).
+  "Zones" ([12.3](#123-which-way-for-which-zone)), or set several in "Many zones at once"
+  ([12.2](#122-zones)).
 - "Zones without a power do not start the boiler": the zones named call by power, and without a power
   they ask for 0 W. Enter "Device power" in VT; one kilowatt has to be entered in watts
   ([12.4](#124-the-power-of-a-zone)).
@@ -878,7 +881,8 @@ its central boiler, whether VT asks the plugin, its thresholds and the zones cou
   finish".
 - A field appears only with the choice it belongs to.
 - Nothing is saved before you choose that last line. Closing the window discards the changes.
-- The same settings are in the VTherm Dashboard, in the plugin's tab ([4.5](#45-in-the-vtherm-dashboard)).
+- The same settings are in the VTherm Dashboard, in the plugin's tab
+  ([4.5](#45-in-the-vtherm-dashboard)), without "Many zones at once".
 - Saved settings work at once. Nothing restarts, and a save does not switch the boiler off.
 - Only the values you change are stored; a zone's way of calling is always stored.
 - Temperatures are in the unit of your Home Assistant, °C or °F.
@@ -906,7 +910,7 @@ central boiler; the page shows its value ([4.1](#41-when-the-plugin-calls-the-bo
 ### 12.2 Zones
 
 The page lists the zones VT's central boiler counts, with a few words about each. A zone without a way
-of calling stands first. Choose one to set it.
+of calling stands first. Choose one to set it, or set several at once (below the table).
 
 | Setting | What it does | What to keep in mind |
 |---|---|---|
@@ -920,6 +924,35 @@ of calling stands first. Choose one to set it.
 For a zone by power too small to reach the threshold, "still cold" means that it asks for all its
 power. While other zones are heated, a zone that may not call alone is heated with them. Other rooms'
 valves do not keep the boiler burning through its pauses.
+
+**Many zones at once.** With two zones or more, the list on "Zones" has the entry "Many zones at
+once". It sets how a whole group calls the boiler:
+
+1. Tick the zones of one group. Each stands with its power and what is set for it.
+2. Under "How they are to call the boiler" choose "by power (TPI, Auto TPI, SmartPI), together with
+   other zones", "by power (TPI, Auto TPI, SmartPI), also alone, from a given power" (then give the watts
+   in "Alone from") or "by temperature".
+3. Choose "Apply". The page comes back with nothing ticked and nothing chosen, for the next group.
+4. When you are done, choose "Apply" with no zone ticked: you are back in the menu. Nothing is saved
+   before you choose the menu's last row.
+
+For example, with six zones:
+
+- Tick zones 1, 2 and 3, choose by power, together with other zones, and "Apply".
+- Tick zones 4 and 5, choose by temperature, and "Apply".
+- Tick zone 6, choose by power, also alone from a given power, give 800 W, and "Apply".
+
+The plugin suggests nothing: you choose for every group. The page names the zones too small to reach VT's
+threshold by themselves: by power, together with other zones, such a zone gets no heat when only it is
+cold, not even in frost.
+
+The watts have to be below VT's threshold and fit every ticked zone. Where they do not fit one, they are
+set for none of them, and the message names the zone and its limit; change the number or untick that
+zone. By power is also refused for all while a ticked zone does not say how much it asks for.
+
+The other settings of a zone ("never alone", "May call the boiler alone", its own limit, heating on)
+stand on the zone's own page. A choice other than before removes them; "by temperature" for a zone
+that already calls so keeps them.
 
 ### 12.3 Which way for which zone
 
