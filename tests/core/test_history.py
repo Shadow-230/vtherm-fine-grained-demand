@@ -6,9 +6,9 @@ hours and the last point before them, 3,000 points at most. A point holds until 
 time nobody watched) is never drawn as zero and is never claimed to be anything; a value that is
 not known is None, a zone that is not known is "unknown", never a zero. The answer's shape is
 ``{from, to, zones, points: [[t, shortage, asked_w, threshold_w, call, decided_by, [[zone index,
-state]]]], gaps}``: ``shortage`` is the sum of the zones by temperature (1.0 is the start),
-``asked_w`` what the zones by power ask for and ``threshold_w`` VT's power threshold, in whole
-watts.
+state]], end_w]], gaps}``: ``shortage`` is the sum of the zones by temperature (1.0 is the start),
+``asked_w`` what the zones by power ask for, ``threshold_w`` VT's power threshold and ``end_w`` the
+watts under which they end a call, in whole watts.
 
 The tests read the record the way the chart does: through ``answer_of`` (and ``to_data`` /
 ``from_data`` for the store), carrying each zone's state forward from the points that name it.
@@ -77,6 +77,7 @@ def point(
     *,
     asked_w: float | None = 800.0,
     threshold_w: float | None = 1500.0,
+    end_w: float | None = 1450.0,
     decided_by: DecidedBy = DecidedBy.PLUGIN,
 ) -> HistoryPoint:
     return HistoryPoint(
@@ -87,6 +88,7 @@ def point(
         call=call,
         decided_by=decided_by,
         zones=zones,
+        end_w=end_w,
     )
 
 
@@ -105,6 +107,7 @@ class Row(NamedTuple):
     zones: dict[str, str]
     """Every zone's state at this point, the changes carried forward; before a zone's first
     mention it is unknown."""
+    end_w: float | None
 
 
 def decode(answer: dict[str, Any]) -> list[Row]:
@@ -112,7 +115,7 @@ def decode(answer: dict[str, Any]) -> list[Row]:
     ids = [zone["id"] for zone in answer["zones"]]
     state: dict[str, str] = {}
     rows: list[Row] = []
-    for t, shortage, asked_w, threshold_w, call, decided_by, changes in answer["points"]:
+    for t, shortage, asked_w, threshold_w, call, decided_by, changes, end_w in answer["points"]:
         for index, mark in changes:
             assert 0 <= index < len(ids)
             state[ids[index]] = mark
@@ -125,6 +128,7 @@ def decode(answer: dict[str, Any]) -> list[Row]:
                 call,
                 decided_by,
                 {z: state.get(z, "unknown") for z in ids},
+                end_w,
             )
         )
     return rows
@@ -176,11 +180,11 @@ def test_an_empty_record_answers_with_every_key_and_nothing_in_it() -> None:
     assert answer["gaps"] == []
 
 
-def test_a_point_is_t_the_two_sums_the_threshold_call_decider_and_the_zones_that_changed() -> None:
+def test_a_point_is_t_the_sums_threshold_call_decider_zones_that_changed_and_end() -> None:
     history = seen(History(), T0, shortage=1.5, call=True)
     answer = ask(history, T0 + 10)
     assert answer["zones"] == [{"id": ZONE_A, "title": "Living room"}]
-    assert answer["points"] == [[int(T0), 1.5, 800, 1500, True, "plugin", [[0, "full"]]]]
+    assert answer["points"] == [[int(T0), 1.5, 800, 1500, True, "plugin", [[0, "full"]], 1450]]
     assert (answer["from"], answer["to"]) == (int(T0 + 10) - WINDOW_S, int(T0 + 10))
 
 
@@ -253,11 +257,13 @@ def test_a_change_makes_a_point_and_the_point_before_holds_until_it() -> None:
         {"shortage": 1.5},
         {"asked_w": 900.0},
         {"threshold_w": 1600.0},
+        {"end_w": 1400.0},
         {"decided_by": DecidedBy.VT},
         {"zones": ((ZONE_A, ZoneMark.FULL_UNCOUNTED),)},
         {"zones": ((ZONE_A, FULL), (ZONE_B, ZoneMark.FULL_UNCOUNTED))},
         {"shortage": None},
         {"threshold_w": None},
+        {"end_w": None},
     ],
     ids=lambda change: next(iter(change)),
 )
@@ -267,15 +273,18 @@ def test_a_change_of_any_part_of_the_state_is_a_point(change: dict[str, Any]) ->
 
 
 def test_a_new_limit_is_recorded_as_it_was_then() -> None:
-    """The threshold as it was then: not today's for yesterday's point."""
+    """The threshold and the end as they were then: not today's for yesterday's point."""
     history = run(
         [
-            (T0, {"asked_w": 700.0, "threshold_w": 1500.0}),
-            (T0 + 300, {"asked_w": 900.0, "threshold_w": 2000.0}),
+            (T0, {"asked_w": 700.0, "threshold_w": 1500.0, "end_w": 1450.0}),
+            (T0 + 300, {"asked_w": 900.0, "threshold_w": 2000.0, "end_w": 1950.0}),
+            (T0 + 600, {"asked_w": 900.0, "threshold_w": 2000.0, "end_w": 0.0}),
         ]
     )
-    rows = decode(ask(history, T0 + 310))
-    assert [(row.asked_w, row.threshold_w) for row in rows] == [(700, 1500), (900, 2000)]
+    history = from_data(json.loads(json.dumps(to_data(history))), T0 + 610)
+    rows = decode(ask(history, T0 + 610))
+    said = [(row.asked_w, row.threshold_w, row.end_w) for row in rows]
+    assert said == [(700, 1500, 1450), (900, 2000, 1950), (900, 2000, 0)]
 
 
 def test_who_decided_is_recorded_as_it_was_then() -> None:
@@ -533,12 +542,12 @@ def test_a_failing_clock_on_an_empty_record_leaves_it_empty() -> None:
 
 
 @pytest.mark.parametrize("wrong", WRONG_NUMBERS, ids=repr)
-@pytest.mark.parametrize("field", ["shortage", "asked_w", "threshold_w"])
+@pytest.mark.parametrize("field", ["shortage", "asked_w", "threshold_w", "end_w"])
 def test_a_wrong_number_is_not_known_never_a_zero(field: str, wrong: Any) -> None:
     history = observe(History(), point(T0, **{field: wrong}), T0)
     assert len(history.points) == 1
     assert getattr(history.points[0], field) is None
-    index = {"shortage": 1, "asked_w": 2, "threshold_w": 3}[field]
+    index = {"shortage": 1, "asked_w": 2, "threshold_w": 3, "end_w": 7}[field]
     assert ask(history, T0)["points"][0][index] is None
 
 
@@ -554,6 +563,9 @@ def test_a_wrong_number_is_not_known_never_a_zero(field: str, wrong: Any) -> Non
         ("asked_w", 0.0, 0),
         ("threshold_w", 1499.7, 1500),
         ("threshold_w", 1e7, 10_000_000),
+        ("end_w", 1449.7, 1450),
+        ("end_w", 1500.0, 1500),  # no hysteresis: it ends where it starts
+        ("end_w", 0.0, 0),  # only at nothing: a figure, not "not known"
     ],
 )
 def test_the_sum_is_kept_to_four_places_and_the_watts_whole(
@@ -561,7 +573,7 @@ def test_the_sum_is_kept_to_four_places_and_the_watts_whole(
 ) -> None:
     history = observe(History(), point(T0, **{field: given}), T0)
     assert getattr(history.points[0], field) == kept
-    index = {"shortage": 1, "asked_w": 2, "threshold_w": 3}[field]
+    index = {"shortage": 1, "asked_w": 2, "threshold_w": 3, "end_w": 7}[field]
     assert ask(history, T0)["points"][0][index] == kept
 
 
@@ -1011,7 +1023,8 @@ def test_a_zone_after_an_unreadable_point_is_unknown_until_a_point_names_it() ->
 @pytest.mark.parametrize(
     "damage",
     [
-        lambda row: row[:-1],  # a field short
+        lambda row: row[:-2],  # a field short
+        lambda row: [*row[:4], 0.5, *row[5:]],  # no call at the call's place
         lambda row: [*row, 1],  # a field too many
         lambda row: ["x", *row[1:]],  # no time
         lambda row: [None, *row[1:]],
@@ -1027,7 +1040,7 @@ def test_a_zone_after_an_unreadable_point_is_unknown_until_a_point_names_it() ->
         lambda row: [*row[:6], [True, 1]],
         lambda row: [*row[:6], [0, 99]],  # a state that does not exist
     ],
-    ids=range(15),
+    ids=range(16),
 )
 def test_every_kind_of_a_damaged_point_is_left_out_or_made_unknown_never_a_wrong_state(
     damage: Any,
@@ -1128,11 +1141,33 @@ def test_a_store_written_without_points_is_an_empty_record_not_a_gap() -> None:
 # --- the stored row ------------------------------------------------------------------------------
 
 
-def test_a_stored_row_is_the_time_the_sums_the_threshold_the_call_the_decider_and_codes() -> None:
-    history = seen(History(), T0, shortage=0.5, asked_w=600.0, threshold_w=None, call=False)
+def test_a_stored_row_is_the_time_the_sums_the_threshold_the_call_decider_codes_and_end() -> None:
+    history = seen(History(), T0, shortage=0.5, asked_w=600.0, call=False)
     (row,) = [json.loads(text) for text in to_data(history)["points"]]
-    assert row[:6] == [int(T0), 0.5, 600, None, False, 1]
-    assert len(row) == 7
+    assert row[:6] == [int(T0), 0.5, 600, 1500, False, 1]
+    assert row[7:] == [1450]
+
+
+def test_a_row_of_before_the_end_was_recorded_is_read_without_one() -> None:
+    """The record of the version before goes on: only its end is not known."""
+    history = run([(T0, {}), (T0 + 300, {"asked_w": 900.0, "call": False})])
+    data = to_data(history)
+    data["points"] = [json.dumps(json.loads(text)[:7]) for text in data["points"]]
+    before, after = decode(ask(history, T0 + 310)), decode(ask(from_data(data, T0 + 310), T0 + 310))
+    assert [row.end_w for row in before] == [1450, 1450]
+    assert after == [row._replace(end_w=None) for row in before]
+
+
+@pytest.mark.parametrize("end", [1500.6, 2000.0, 1e9])
+def test_an_end_over_the_start_is_not_known(end: float) -> None:
+    history = observe(History(), point(T0, end_w=end), T0)
+    assert history.points[0].end_w is None
+
+
+@pytest.mark.parametrize("threshold", [None, 0.0, math.nan])
+def test_without_a_threshold_there_is_no_end(threshold: Any) -> None:
+    history = observe(History(), point(T0, threshold_w=threshold, end_w=0.0), T0)
+    assert (history.points[0].threshold_w, history.points[0].end_w) == (None, None)
 
 
 @pytest.mark.parametrize(

@@ -411,8 +411,10 @@ or for its own watts).
 - **The last hours**: a chart of how near a start was, of each zone and of the plugin's call to the
   boiler. Choose the last 1, 6 or 24 hours; it opens with 6. A shorter record begins where the data
   begin. Beside each row stands its last state with the time it was read; the chart is read again
-  every 5 minutes. Each way in use has its own line; one mark
-  shows where the boiler starts. The chart shows the call, not the flame.
+  every 5 minutes. Each way in use has its own line. One thick line, "the boiler starts", shows where
+  the start is, and a thin one under it where the zones by power end a call, with the threshold and the
+  hysteresis of that time. The call goes on longer while a zone by temperature holds it too, or a zone
+  with its own watts. The chart shows the call, not the flame.
 - **Zones**: whether each needs heat and why, its temperature, its setpoint and how much is missing.
   A temperature older than VT's safety delay for the zone is left out, also for a zone that is off.
 

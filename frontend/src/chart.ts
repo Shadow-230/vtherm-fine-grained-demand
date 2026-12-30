@@ -15,6 +15,11 @@
 //   drawn at the top. By power is a solid line, by temperature a dotted one; alone, either is solid.
 // - By power there is no share without Versatile Thermostat's power threshold: the line breaks there.
 // - The start line is drawn last, on a halo of the card's colour, and names itself.
+// - Where a call by power ends, as it was set then, has a finer line under the start's, with its own name; in a home
+//   that calls by temperature too the name says that it is the end by power. It is never drawn so near the start or
+//   the ground that two lines read as one, and the line by power keeps to the side of it where the watts are. Without
+//   a hysteresis the end is the start: one line, named over it and under it. An end only at nothing has no line;
+//   the words say it. By temperature a call has no such level.
 // - A gap, a stretch before the record and an unknown value are drawn as "no data", never as zero.
 // - Every moment has words: a tap, a click, a mouse over the chart or the arrow keys put a cursor on
 //   it and the text below says what each way asked for, who decided, each zone and the call; the plot is
@@ -34,6 +39,7 @@ import {
   RANGES,
   callWords,
   dayClockText,
+  endOf,
   modelOf,
   readoutAt,
   readoutText,
@@ -82,6 +88,11 @@ const SLIM_WIDTH = 480;
  * to the line. */
 const START_CHAR = 7.5;
 const START_TALL = 21;
+/** How near the start's line, and how near the ground, the end's line is drawn at the nearest, and how far under it what
+ * is under the end is drawn, pixels. */
+const END_APART = 6;
+const END_LEAST = 5;
+const END_CLEAR = 1.5;
 /** The narrowest stretch without a threshold that holds its words. */
 const LEAST_THRESHOLD_WORDS = 190;
 const AXIS_HEIGHT = 22;
@@ -248,13 +259,23 @@ const STYLES = css`
     stroke-dasharray: 9 4;
     fill: none;
   }
+  .end {
+    stroke: var(--primary-text-color);
+    stroke-width: 1.25;
+    stroke-dasharray: 4 4;
+    fill: none;
+  }
   .halo {
     stroke: var(--zbd-ground);
     stroke-width: 4;
     fill: none;
     opacity: 0.85;
   }
-  .start-text {
+  .halo.fine {
+    stroke-width: 3;
+  }
+  .start-text,
+  .end-text {
     fill: var(--primary-text-color);
     stroke: var(--zbd-ground);
     stroke-width: 4;
@@ -262,6 +283,9 @@ const STYLES = css`
     paint-order: stroke;
     font-size: 12px;
     font-weight: 600;
+  }
+  .end-text {
+    font-weight: 400;
   }
   .nodata {
     fill: var(--zbd-grey);
@@ -596,7 +620,7 @@ export class HistoryChart extends LitElement {
     return svg`<line class="cursor" x1=${at} x2=${at} y1=${top} y2=${bottom}></line>`;
   }
 
-  /** How near each way was to starting the boiler, the start itself, and who decided. */
+  /** How near each way was to starting the boiler, the start itself, where a call by power ends, and who decided. */
   private levelsChart(model: HistoryModel, ways: readonly Way[], t: ReturnType<typeof translate>): TemplateResult {
     const height = this.compact ? LEVELS_HEIGHT_COMPACT : this.slim ? LEVELS_HEIGHT_NARROW : LEVELS_HEIGHT;
     const top = PLOT_TOP;
@@ -606,9 +630,20 @@ export class HistoryChart extends LitElement {
       const y = (value: number): number => bottom - (value / TOP_SHARE) * (bottom - top);
       const x = (time: number): number => this.x(time);
       const id = `zbd${this.uid}-levels`;
+      const scale = (bottom - top) / TOP_SHARE;
+      // Where a call by power ends, where that is known and not only at nothing; only where a zone calls by power.
+      const ends = (one: LevelSpan): number | null => (ways.includes("percent") ? endOf(one) : null) || null;
+      // Its own line, a little off its place where it would touch another; none where it is the start itself.
+      const endLine = (one: LevelSpan): number | null => {
+        const share = ends(one);
+        return share === null || share >= 1 ? null : Math.max(Math.min(share, 1 - END_APART / scale), END_LEAST / scale);
+      };
       const level = (way: Way) => (span: LevelSpan): number | null => {
         const share = shareOf(span, way);
-        return share === null ? null : Math.min(share, TOP_SHARE);
+        const line = way === "percent" ? endLine(span) : null;
+        if (share === null) return null;
+        if (line === null) return Math.min(share, TOP_SHARE);
+        return share < (ends(span) ?? 0) ? Math.min(share, line - END_CLEAR / scale) : Math.min(Math.max(share, line), TOP_SHARE);
       };
       // One ground for a whole unknown stretch, whatever else changed in it; one that Versatile Thermostat
       // decided has its own pattern.
@@ -617,29 +652,61 @@ export class HistoryChart extends LitElement {
       const started = (one: LevelSpan): boolean =>
         !one.gap && one.decidedBy === "plugin" && (one.shortage !== null || one.thresholdW !== null);
       const start = stepPath(model.levels, (one) => (started(one) ? 1 : null), x, y);
-      // Its words stand over it on its longest stretch, at the first place where no line passes behind them, else
-      // under it; near the right edge they end at the edge.
-      const longest = longestOf(stretches(model.levels, started));
+      const end = stepPath(model.levels, endLine, x, y);
       const right = this.width - PAD_RIGHT;
-      const words = t("dashboard.chart.start_label");
-      const room = words.length * START_CHAR;
-      const tall = (START_TALL / (bottom - top)) * TOP_SHARE;
-      const free = (left: number, low: number): boolean => {
-        if (left + room > right) return false;
-        const behind = model.levels.filter((one) => x(one.to) > left && x(one.from) < left + room);
-        return ways.every((way) => {
-          const shares = behind.flatMap((one) => level(way)(one) ?? []);
-          return shares.every((share) => share <= low + 1e-6) || shares.every((share) => share >= low + tall - 1e-6);
-        });
-      };
-      const startText = (stretch: { from: number; to: number }): TemplateResult => {
-        const places = [stretch.from, ...model.levels.filter((one) => one.from > stretch.from && one.from < stretch.to).map((one) => one.from)];
-        const over = places.find((at) => free(x(at) + 6, 1));
-        const under = over === undefined ? places.find((at) => free(x(at) + 6, 1 - tall)) : undefined;
-        const left = px(x(over ?? under ?? stretch.from)) + 6;
+      const tall = START_TALL / scale;
+      // The words of a line stand by it on its longest stretch, at the first place where no line passes behind them, on
+      // the first of `sides` that has one; without such a place, where the lines hide the least of theirs. Where they
+      // fit nowhere they end at the right edge.
+      const named = (
+        kind: string,
+        words: string,
+        stretch: { from: number; to: number } | null,
+        line: (one: LevelSpan) => number | null,
+        sides: readonly ("over" | "under")[],
+      ): TemplateResult | typeof nothing => {
+        const within = stretch === null ? [] : model.levels.filter((one) => one.from >= stretch.from && one.from < stretch.to);
+        const first = within[0];
+        if (first === undefined) return nothing;
+        const room = words.length * START_CHAR;
+        /** How many pixels of the lines the words would hide there. */
+        const hidden = (one: LevelSpan, side: "over" | "under"): number => {
+          const [from, to] = [x(one.from) + 6, x(one.from) + 6 + room];
+          const at = line(one) ?? 1;
+          const low = side === "over" ? at : at - tall;
+          if (to > right) return Infinity;
+          const behind = model.levels.filter((other) => x(other.to) > from && x(other.from) < to);
+          let sum = 0;
+          for (const of of [...ways.map(level), line]) {
+            let before: number | null = null;
+            for (const other of behind) {
+              const share = of(other);
+              if (share !== null && share > low + 1e-6 && share < low + tall - 1e-6) sum += Math.min(x(other.to), to) - Math.max(x(other.from), from);
+              // a step through the words from one side of them to the other, or into them
+              if (share !== null && before !== null) sum += Math.max(0, Math.min(Math.max(share, before), low + tall) - Math.max(Math.min(share, before), low) - 1e-6) * scale;
+              before = share;
+            }
+          }
+          return sum;
+        };
+        let best = { one: first, side: sides[0] ?? "over", hides: Infinity };
+        for (const side of sides) {
+          for (const one of within) {
+            const hides = hidden(one, side);
+            if (hides < best.hides) best = { one, side, hides };
+          }
+        }
+        const { one, side } = best;
+        const left = px(x(one.from)) + 6;
         const fits = left + room <= right;
-        return svg`<text class="start-text" x=${fits ? left : right} text-anchor=${fits ? "start" : "end"} y=${px(y(1) + (under === undefined ? -7 : 16))}>${words}</text>`;
+        return svg`<text class=${kind} x=${fits ? left : right} text-anchor=${fits ? "start" : "end"} y=${px(y(line(one) ?? 1) + (side === "over" ? -7 : 16))}>${words}</text>`;
       };
+      // The end's words stand under it, the start's over theirs, so that the two never meet; an end near the ground has
+      // no room under it.
+      const ended = longestOf(stretches(model.levels, (one) => ends(one) !== null));
+      const low = ended !== null && model.levels.some((one) => one.from >= ended.from && one.from < ended.to && (endLine(one) ?? 1) < tall);
+      const startText = named("start-text", t("dashboard.chart.start_label"), longestOf(stretches(model.levels, started)), () => 1, ended === null ? ["over", "under"] : ["over"]);
+      const endText = named("end-text", t(`dashboard.chart.${ways.length > 1 ? "end_label_power" : "end_label"}`), ended, endLine, [low ? "over" : "under"]);
       // Zones by power alone, and no threshold: nothing to draw them against, which the words say.
       const bare = stretches(model.levels, (one) => !one.gap && one.askedW !== null && one.thresholdW === null && one.shortage === null);
       const bareText = (one: { from: number; to: number }): TemplateResult | typeof nothing =>
@@ -661,9 +728,10 @@ export class HistoryChart extends LitElement {
           : svg`<path class="level-area" d=${stepArea(model.levels, level(way), x, y, y(0))}></path>
               <path class="level-line" d=${stepPath(model.levels, level(way), x, y)}></path>`,
       )}
+      ${end === "" ? nothing : svg`<path class="halo fine" d=${end}></path><path class="end" d=${end}></path>`}
       <path class="halo" d=${start}></path>
       <path class="start" d=${start}></path>
-      ${longest === null ? nothing : startText(longest)}`;
+      ${endText} ${startText}`;
     });
     return html`<svg
       width=${this.width}

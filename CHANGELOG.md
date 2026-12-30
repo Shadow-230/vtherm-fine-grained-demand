@@ -20,6 +20,8 @@ All notable changes to this project are documented here. The format follows
     (W)" (`end_w`) is the level itself, not the watts left, and a zone has it only while its own watts
     hold the call; for the zones together the heat call has it. Change the templates and automations that
     used the old one.
+  - The chart of the last hours has a thin line where a call by power ends, with the hysteresis of that time,
+    and the words of a chosen moment say it. The hours before the update have none.
 - **By power every request counts,** however small, and "Alone from" can be any whole number of watts from
   1 on. Before: both only from 7 % of the zone's power.
 - **Many zones can be set at once.** Under "Zones", "Many zones at once" (from two zones on): tick a

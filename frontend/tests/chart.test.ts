@@ -99,6 +99,7 @@ describe("stepPath", () => {
     shortage: null,
     askedW,
     thresholdW: null,
+    endW: null,
     decidedBy: "plugin",
   });
   const watts = (one: LevelSpan): number | null => one.askedW;
@@ -142,6 +143,7 @@ describe("stepArea", () => {
     shortage: null,
     askedW: value,
     thresholdW: null,
+    endW: null,
     decidedBy: "plugin",
   });
   const value = (one: LevelSpan): number | null => one.askedW;
@@ -323,7 +325,7 @@ describe("what the upper chart shows of a day", () => {
     expect(level.querySelectorAll("rect.nodata").length).toBeGreaterThan(0);
   });
 
-  it("the start stands at two thirds, over everything else, and names itself; there is no second line and no figure", async () => {
+  it("the start stands at two thirds, over everything else, and names itself; with no end known there is no second line, and never a figure", async () => {
     const chart = await chartOf(viewOf());
     const level = all(chart, "svg")[0] as Element;
     const start = level.querySelector(".start")?.getAttribute("d") ?? "";
@@ -413,6 +415,111 @@ describe("what the upper chart shows of a day", () => {
     expect(labels[1]).toMatch(/^Living room: /);
     expect(labels[2]).toMatch(/^Bedroom: /);
     expect(labels[3]).toMatch(/^Boiler call \(the plugin's call, not the flame\): /);
+  });
+});
+
+describe("where a call by power ends", () => {
+  /** Six hours at `asked` watts of 1000, a call ending under `end`; the upper chart, 154 px for 1.5 of the start. */
+  const drawn = async (end: number | null, asked = 500, shortage: number | null = null, language = "en", by = "plugin") => {
+    const points = [row(NOW - 7 * 3600, asked, true, 1000, by, [[0, "full"], [1, "none"]], shortage, end)];
+    return all(await chartOf(viewOf(recordOf({ points })), { language }, 6), "svg")[0] as Element;
+  };
+  const height = (level: Element, selector: string): number => Number(/ ([\d.]+)H/.exec(level.querySelector(selector)?.getAttribute("d") ?? "")?.[1]);
+  const START = 59.3;
+  const within = (level: Element, selector: string): Element => {
+    const found = level.querySelector(selector);
+    if (found === null) throw new Error(`nothing matches ${selector}`);
+    return found;
+  };
+
+  it("a finer line under the start's, drawn before it, and its name under it", async () => {
+    const level = await drawn(800);
+    expect(height(level, ".end")).toBeCloseTo(162 - 0.8 * (154 / 1.5), 0);
+    expect(height(level, ".start")).toBe(START);
+    const paths = [...level.querySelectorAll("path")].map((path) => path.getAttribute("class"));
+    expect(paths.slice(-4)).toEqual(["halo fine", "end", "halo", "start"]);
+    const text = within(level, ".end-text");
+    expect(words(text)).toBe("the boiler stops");
+    expect(Number(text.getAttribute("y"))).toBeGreaterThan(height(level, ".end"));
+    expect(Number(within(level, ".start-text").getAttribute("y"))).toBeLessThan(START);
+    expect(words(within(await drawn(800, 500, null, "pl"), ".end-text"))).toBe("kocioł staje");
+  });
+
+  it("beside zones by temperature its name says that it is the end by power", async () => {
+    expect(words(within(await drawn(800, 500, 0.5), ".end-text"))).toBe("stops by power");
+    expect(words(within(await drawn(800, 500, 0.5, "pl"), ".end-text"))).toBe("staje według mocy");
+  });
+
+  it("a home that calls by temperature alone has none, whatever the record says", async () => {
+    const points = [row(NOW - 7 * 3600, null, true, 1000, "plugin", [[0, "full"]], 0.5, 800)];
+    const level = all(await chartOf(viewOf(recordOf({ points })), {}, 6), "svg")[0] as Element;
+    for (const selector of [".end", ".end-text"]) expect(level.querySelector(selector), selector).toBeNull();
+    expect(words(within(level, ".start-text"))).toBe("the boiler starts");
+  });
+
+  it.each([
+    [999, START + 6],
+    [950, START + 6],
+    [900, 162 - 0.9 * (154 / 1.5)],
+    [10, 162 - 5],
+  ])("an end of %s W is never drawn so near the start or the ground that two lines read as one", async (end, y) => {
+    expect(height(await drawn(end), ".end")).toBeCloseTo(y, 0);
+  });
+
+  it("the watts are drawn on the side of the end where they are", async () => {
+    for (const end of [990, 950, 700, 30, 10]) {
+      const line = height(await drawn(end), ".end");
+      expect(height(await drawn(end, end), ".level-line"), `${end} at the end`).toBeLessThanOrEqual(line);
+      expect(height(await drawn(end, end - 2), ".level-line"), `${end} under it`).toBeGreaterThan(line);
+      expect(height(await drawn(end, 0), ".level-line")).toBe(162);
+    }
+  });
+
+  it("without a hysteresis it is the start's own line, named over it and under it", async () => {
+    for (const asked of [500, 1100, 1500]) {
+      const level = await drawn(1000, asked);
+      expect(level.querySelector(".end")).toBeNull();
+      expect(Number(within(level, ".start-text").getAttribute("y"))).toBeLessThan(START);
+      expect(words(within(level, ".end-text"))).toBe("the boiler stops");
+      expect(Number(within(level, ".end-text").getAttribute("y"))).toBeGreaterThan(START);
+    }
+  });
+
+  it.each([0, null])("an end of %s: only at nothing, or not known, has neither a line nor a name", async (end) => {
+    const level = await drawn(end);
+    for (const selector of [".end", ".end-text"]) expect(level.querySelector(selector), selector).toBeNull();
+    expect(height(level, ".start")).toBe(START);
+  });
+
+  it("near the ground its name stands over it, inside the chart", async () => {
+    const level = await drawn(60, 0);
+    const y = Number(within(level, ".end-text").getAttribute("y"));
+    expect(y).toBeLessThan(height(level, ".end"));
+    expect(y).toBeGreaterThan(START);
+  });
+
+  it("where Versatile Thermostat decided there is none", async () => {
+    const level = await drawn(800, 500, null, "en", "vt");
+    for (const selector of [".end", ".end-text"]) expect(level.querySelector(selector), selector).toBeNull();
+  });
+
+  it("a new hysteresis moves the line from then on, not before", async () => {
+    const at = (hours: number, end: number | null) => row(NOW - hours * 3600, 500, false, 1000, "plugin", [[0, "full"], [1, "none"]], null, end);
+    const level = all(await chartOf(viewOf(recordOf({ points: [at(7, null), at(4, 800), at(2, 600)] })), {}, 6), "svg")[0] as Element;
+    const [from, to] = [12 + 616 / 3, 12 + (616 * 2) / 3].map((x) => Math.round(x * 10) / 10);
+    const y = (end: number) => Math.round((162 - (end / 1000) * (154 / 1.5)) * 10) / 10;
+    expect(within(level, ".end").getAttribute("d")).toBe(`M${from} ${y(800)}H${to}V${y(600)}H628`);
+  });
+
+  it("its name stands where it hides no line, or else the least of them", async () => {
+    const at = (hours: number, asked: number) => row(NOW - hours * 3600, asked, true, 1000, "plugin", [[0, "full"], [1, "none"]], null, 900);
+    const level = async (points: unknown[][]) => all(await chartOf(viewOf(recordOf({ points })), {}, 6), "svg")[0] as Element;
+    // two hours just under the end, where its words would stand, then far under it
+    const beside = await level([at(7, 800), at(4, 200)]);
+    expect(Number(within(beside, ".end-text").getAttribute("x"))).toBeGreaterThan(12 + 616 / 3);
+    // no free place at all: still one name, inside the chart
+    const crowded = await level([at(7, 800), at(5, 750), at(3, 820), at(1, 780)]);
+    expect(crowded.querySelectorAll(".end-text")).toHaveLength(1);
   });
 });
 

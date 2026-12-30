@@ -281,7 +281,7 @@ def decode(answer: dict[str, Any]) -> list[dict[str, Any]]:
     ids = [zone["id"] for zone in answer["zones"]]
     state: dict[str, str] = {}
     rows: list[dict[str, Any]] = []
-    for t, shortage, asked_w, threshold_w, call, decided_by, changes in answer["points"]:
+    for t, shortage, asked_w, threshold_w, call, decided_by, changes, end_w in answer["points"]:
         for index, mark in changes:
             assert 0 <= index < len(ids)
             state[ids[index]] = mark
@@ -291,6 +291,7 @@ def decode(answer: dict[str, Any]) -> list[dict[str, Any]]:
                 "shortage": shortage,
                 "asked_w": asked_w,
                 "threshold_w": threshold_w,
+                "end_w": end_w,
                 "call": call,
                 "decided_by": decided_by,
                 "zones": {uid: state.get(uid, "unknown") for uid in ids},
@@ -306,7 +307,7 @@ def assert_whole_answer(answer: dict[str, Any]) -> None:
     json.dumps(answer, allow_nan=False)
     stamps = [row[0] for row in answer["points"]]
     assert stamps == sorted(stamps)
-    assert all(len(row) == 7 for row in answer["points"])
+    assert all(len(row) == 8 for row in answer["points"])
     assert all(row[5] in {"plugin", "vt"} for row in answer["points"])
     for start, end in answer["gaps"]:
         assert start < end  # a gap is never of no length
@@ -594,7 +595,7 @@ async def test_by_power_the_chart_carries_whole_watts_beside_vts_threshold(
     over = the_last(answer)
     assert (over["asked_w"], over["threshold_w"], over["call"]) == (6750, 1500, True)
     for row in decode(answer):
-        for key in ("asked_w", "threshold_w"):
+        for key in ("asked_w", "threshold_w", "end_w"):
             assert row[key] is None or type(row[key]) is int
     assert house.boiler.is_on is True
 
@@ -609,7 +610,24 @@ async def test_without_vts_power_threshold_the_watts_are_shown_and_start_nothing
     await house.settle()
     last = the_last(await ask())
     assert (last["asked_w"], last["threshold_w"], last["call"]) == (1000, None, False)
+    assert last["end_w"] is None
     assert house.boiler.is_on is False
+
+
+@pytest.mark.parametrize(
+    ("hysteresis", "end"), [(None, 1450), (0, 1500), (200, 1300), (1500, 0), (5000, 0)]
+)
+async def test_the_end_by_power_is_the_threshold_less_the_homes_hysteresis(
+    house: House, ask: Asker, hysteresis: int | None, end: int
+) -> None:
+    """With no call too: the chart draws where one would end, by the setting of that time."""
+    house.vt_power("1500")
+    house.add_zone("z1", on_percent=0.5, power=1000.0)
+    options = {} if hysteresis is None else {"house": {"hysteresis_w": hysteresis}}
+    await house.setup(way="percent", options=options)
+    await house.settle()
+    last = the_last(await ask())
+    assert (last["threshold_w"], last["end_w"], last["call"]) == (1500, end, False)
 
 
 def marked(runtime: ZbdRuntime, snapshot: Any, **states: Any) -> tuple[dict[str, str], Any]:

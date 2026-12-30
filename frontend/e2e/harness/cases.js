@@ -287,12 +287,14 @@ function seeded(seed) {
 
 /** The threshold of the shared answers' house, in watts; the records carry the same. */
 const THRESHOLD_W = 150;
+/** The watts under which its zones by power end a call. */
+const END_W = 100;
 
 /**
  * The record of the last 24 hours as `history.py` sends it, built for `now` (UTC seconds): `{ from, to, zones:
- * [{ id, title }], points: [[t, shortage, asked_w, threshold_w, call, decided_by, [[zone index, state]]]],
+ * [{ id, title }], points: [[t, shortage, asked_w, threshold_w, call, decided_by, [[zone index, state]], end_w]],
  * gaps: [[from, to]] }`; the zones by temperature start the boiler at a shortage of 1, those by power at the
- * threshold. `kind`: `filled`, `young`, `empty` or `busy`; `filled_temperature` and `young_power` are the
+ * threshold, and end their call under `end_w`. `kind`: `filled`, `young`, `empty` or `busy`; `filled_temperature` and `young_power` are the
  * record of a house with one way only.
  */
 export function historyAnswer(kind, now, zones) {
@@ -318,14 +320,14 @@ export function historyAnswer(kind, now, zones) {
       const asked = Math.floor(random() * 3000);
       const call = random() < 0.5;
       const time = Math.floor(from + ((at + 1) / (count + 1)) * 86400);
-      points.push([time, vt ? null : shortage, vt ? null : asked, 1500, vt ? null : call, vt ? "vt" : "plugin", changes]);
+      points.push([time, vt ? null : shortage, vt ? null : asked, 1500, vt ? null : call, vt ? "vt" : "plugin", changes, 1450]);
     }
     return { ...base, points, gaps: [[hour(4), hour(5)], [hour(13), hour(13.5)]] };
   }
   const placed = (marks) => marks.map((mark, index) => [index, mark]).filter(([index]) => index < zones.length);
   if (kind === "young" || kind === "young_power") {
     const both = kind === "young";
-    const row = (minutes, shortage, asked, call, ...marks) => [to - minutes * 60, both ? shortage : null, asked, THRESHOLD_W, call, "plugin", placed(marks)];
+    const row = (minutes, shortage, asked, call, ...marks) => [to - minutes * 60, both ? shortage : null, asked, THRESHOLD_W, call, "plugin", placed(marks), END_W];
     return {
       ...base,
       points: [
@@ -338,14 +340,14 @@ export function historyAnswer(kind, now, zones) {
         row(37, 0, 170, true, "full", "full_uncounted", "none"),
         row(31, 0, 0, false, "none", "none", "none"),
         row(12, 0, 180, true, "full", "none", "none"),
-        row(7, 0, 75, true, "full", "none", "none"),
+        row(7, 0, 120, true, "full", "none", "none"),
         row(3, 0, 0, false, "none", "none", "none"),
       ],
     };
   }
   // filled: the zones of the record, up to three.
   const byPower = kind !== "filled_temperature";
-  const row = (hours, shortage, asked, call, by, changes) => [hour(hours), shortage, byPower ? asked : null, THRESHOLD_W, call, by, changes];
+  const row = (hours, shortage, asked, call, by, changes) => [hour(hours), shortage, byPower ? asked : null, THRESHOLD_W, call, by, changes, END_W];
   const points = [
     row(0.5, 0, 0, false, "plugin", every("none")),
     row(5, 0.8, 165, true, "plugin", placed(["full", "full", "none"])),

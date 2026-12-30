@@ -231,6 +231,8 @@
       "levels_aria": "Jak blisko startu kotła były otwarte strefy w ostatnich godzinach. Wiersze niżej mówią, co robiła każda strefa i wezwanie kotła.",
       "levels_aria_compact": "Jak blisko startu kotła były otwarte strefy w ostatnich godzinach.",
       "start_label": "kocioł rusza",
+      "end_label": "kocioł staje",
+      "end_label_power": "staje według mocy",
       "zones_title": "Strefy",
       "call_row": "Wezwanie kotła (wezwanie wtyczki, nie płomień)",
       "legend": {

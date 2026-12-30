@@ -422,7 +422,9 @@ własnych watów).
   wtyczkę. Do wyboru są ostatnie 1, 6 lub 24 godziny; na start jest 6. Krótszy zapis zaczyna się tam,
   gdzie zaczynają się dane. Przy każdym wierszu stoi jego ostatni stan z godziną odczytu; wykres
   odczytuje zapis na nowo co 5 minut. Każdy używany mechanizm ma
-  swoją linię; wspólna kreska „kocioł rusza” pokazuje, gdzie jest start.
+  swoją linię. Wspólna gruba kreska „kocioł rusza” pokazuje, gdzie jest start, a cienka pod nią, gdzie
+  strefy według mocy kończą wezwanie, przy progu i histerezie z tamtej chwili. Wezwanie trwa dłużej, gdy
+  trzyma je też strefa według temperatury albo strefa własnymi watami.
   Wykres pokazuje wezwanie, nie płomień.
 - **Strefy**: czy każda potrzebuje ciepła i dlaczego, jej temperatura, nastawa i ile brakuje.
   Temperatury starszej niż zwłoka trybu bezpiecznego VT dla tej strefy strona nie pokazuje, także gdy

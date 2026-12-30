@@ -231,6 +231,8 @@
       "levels_aria": "How near the open zones were to starting the boiler over the last hours. The rows below say what each zone and the boiler's call did.",
       "levels_aria_compact": "How near the open zones were to starting the boiler over the last hours.",
       "start_label": "the boiler starts",
+      "end_label": "the boiler stops",
+      "end_label_power": "stops by power",
       "zones_title": "Zones",
       "call_row": "Boiler call (the plugin's call, not the flame)",
       "legend": {

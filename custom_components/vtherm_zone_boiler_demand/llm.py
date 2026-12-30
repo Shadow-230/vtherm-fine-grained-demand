@@ -799,7 +799,7 @@ def _entries(record: Mapping[str, Any], zones: list[_Recorded]) -> list[tuple[in
     entries: list[tuple[int, dict[str, Any]]] = []
     said: tuple[object, ...] | None = None
     seen = 0
-    for at, shortage, asked_w, threshold_w, call, decided_by, changed in record["points"]:
+    for at, shortage, asked_w, threshold_w, call, decided_by, changed, _end in record["points"]:
         marks.update(changed)
         asked = _asked(marks, zones)
         says = (call, decided_by, shortage is None, asked_w is None, threshold_w is None, asked)
