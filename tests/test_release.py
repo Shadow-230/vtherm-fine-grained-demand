@@ -269,11 +269,12 @@ def test_hacs_manifest() -> None:
 
 def test_the_release_script_names_this_plugin_and_no_other() -> None:
     """Plan GH, §5.2: the script's names are this plugin's — the folder the zip's files come
-    from is the integration's domain, the title the product's, the links this repository's. The
-    repository's own manifest and ``hacs.json`` say the same."""
+    from is the integration's domain, the title the product's short name, the links this
+    repository's. The repository's own manifest and ``hacs.json`` say the same."""
     release = _release_script()
     assert release.DOMAIN == "vtherm_zone_boiler_demand" == MANIFEST["domain"]
-    assert release.PRODUCT == "Zone Boiler Demand for Versatile Thermostat" == MANIFEST["name"]
+    assert release.TITLE_NAME == "Zone Boiler Demand"
+    assert MANIFEST["name"] == f"{release.TITLE_NAME} for Versatile Thermostat"
     assert release.REPOSITORY == "https://github.com/Shadow-230/vtherm-zone-boiler-demand"
     assert MANIFEST["documentation"] == release.REPOSITORY
     assert (
@@ -281,7 +282,7 @@ def test_the_release_script_names_this_plugin_and_no_other() -> None:
         == release.REPOSITORY + "/blob/{tag}/docs/en/user-guide/user-guide.md#installation"
     )
     assert release.PACKAGE == "vtherm_zone_boiler_demand.zip"
-    for name in ("DOMAIN", "PRODUCT", "REPOSITORY", "GUIDE", "PACKAGE"):
+    for name in ("DOMAIN", "TITLE_NAME", "REPOSITORY", "GUIDE", "PACKAGE"):
         assert "smart" not in getattr(release, name).lower(), name
 
 
@@ -1312,13 +1313,12 @@ def test_the_release_before_must_be_filed_first() -> None:
 def test_a_release_takes_its_notes_from_unreleased(tmp_path: Path) -> None:
     """The notes are ``[Unreleased]``'s text, its wrapped lines joined, no heading repeating the
     version (the owner, 2026-12-14), ending with the link comparing the release with the newest
-    published regular release; the title is "Zone Boiler Demand for Versatile Thermostat
-    v<version>"."""
+    published regular release; the title is "Zone Boiler Demand v<version>"."""
     release = _release_script()
     repo = _make_repo(tmp_path)
     done = release.prepare("v0.2.7", _published(*_REGULAR), repo)
     assert (done.tag, done.version, done.prerelease) == ("v0.2.7", "0.2.7", False)
-    assert done.title == "Zone Boiler Demand for Versatile Thermostat v0.2.7"
+    assert done.title == "Zone Boiler Demand v0.2.7"
     assert done.notes.startswith("### Changed\n\n" + _INSTALLATION_FLAT + "\n\n### Fixed\n\n")
     assert _FIX in done.notes
     assert "an old fix" not in done.notes  # a filed section is not the notes
@@ -1344,7 +1344,7 @@ def test_a_beta_and_a_release_candidate_are_pre_releases_with_the_same_notes(
     published = _published(("v0.2.7-beta.1", True), *_REGULAR)
     beta = release.prepare("v0.2.7-beta.2", published, repo)
     assert (beta.version, beta.prerelease) == ("0.2.7-beta.2", True)
-    assert beta.title == "Zone Boiler Demand for Versatile Thermostat v0.2.7-beta.2"
+    assert beta.title == "Zone Boiler Demand v0.2.7-beta.2"
     assert beta.notes.startswith("A pre-release, for testing.")
     assert "pre-release switch" in beta.notes
     assert (
@@ -1362,7 +1362,7 @@ def test_a_beta_and_a_release_candidate_are_pre_releases_with_the_same_notes(
     )
     assert (rc.prerelease, rc.title) == (
         True,
-        "Zone Boiler Demand for Versatile Thermostat v0.2.7-rc.1",
+        "Zone Boiler Demand v0.2.7-rc.1",
     )
     assert rc.notes.startswith("A pre-release, for testing.")
     assert _INSTALLATION_FLAT in rc.notes
@@ -1387,7 +1387,7 @@ def test_the_first_ever_release_is_drafted_with_nothing_published(tmp_path: Path
     release = _release_script()
     repo = _make_repo(tmp_path, changelog=_changelog(filed=""), tag=tag)
     done = release.prepare(tag, [], repo)
-    assert done.title == f"Zone Boiler Demand for Versatile Thermostat {tag}"
+    assert done.title == f"Zone Boiler Demand {tag}"
     assert done.prerelease is (tag != "v0.1.0")
     assert "Full Changelog" not in done.notes
     assert _INSTALLATION_FLAT in done.notes
@@ -1453,7 +1453,7 @@ def test_the_files_come_from_the_ref_not_the_working_folder(tmp_path: Path) -> N
     assert _INSTALLATION_FLAT not in from_commit.notes
     # a tag that was never made is no obstacle where the ref is given
     new = release.prepare("v0.2.9", _published(*_REGULAR), repo, ref=later)
-    assert new.title == "Zone Boiler Demand for Versatile Thermostat v0.2.9"
+    assert new.title == "Zone Boiler Demand v0.2.9"
 
 
 @needs_git
@@ -2051,7 +2051,7 @@ def test_main_writes_the_notes_the_zip_and_the_outputs(
     assert release.main(argv, root=repo) == 0
     assert outputs.read_text(encoding="utf-8").splitlines() == [
         "earlier=1",
-        "title=Zone Boiler Demand for Versatile Thermostat v0.2.7",
+        "title=Zone Boiler Demand v0.2.7",
         "prerelease=false",
     ]
     notes = (tmp_path / "notes.md").read_text(encoding="utf-8")
@@ -2071,10 +2071,7 @@ def test_main_prints_the_outputs_without_an_output_file(
     repo = _make_repo(tmp_path, tag="v0.2.7-rc.1")
     published = _published_file(tmp_path, "v0.2.6 false\nv0.2.5 false\nv0.2.7-beta.1 true\n")
     assert release.main(_argv(tmp_path, "v0.2.7-rc.1", published), root=repo) == 0
-    assert (
-        capsys.readouterr().out
-        == "title=Zone Boiler Demand for Versatile Thermostat v0.2.7-rc.1\nprerelease=true\n"
-    )
+    assert capsys.readouterr().out == "title=Zone Boiler Demand v0.2.7-rc.1\nprerelease=true\n"
     assert (tmp_path / "notes.md").read_text(encoding="utf-8").startswith("A pre-release")
     version = json.loads(_zip_entries(tmp_path / "p.zip")["manifest.json"])["version"]
     assert version == "0.2.7-rc.1"

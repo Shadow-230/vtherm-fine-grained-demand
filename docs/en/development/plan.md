@@ -37,11 +37,11 @@ Ideas that stood on this board and will not be built. What users report may brin
 
 ## Done
 
-Newest first. All from the third beta's row down is in the newest beta; what stands above it is not
-released yet.
+Newest first. All of it is in the newest release, a release candidate.
 
 | Release | Code | What | Plan |
 |---|---|---|---|
+| 0.1 | — | [The first release candidate](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.1), 2026-12-30: the call by power that ends in watts, many zones set at once, and a zone whose radiator heads are all off or unavailable that no longer starts the boiler with the first beta of Versatile Thermostat 14 | — |
 | 0.1 | — | A call by power ends in watts, under Versatile Thermostat's power threshold minus a hysteresis, a new setting (50 W); every request counts; the dashboard's gauge always shows where the boiler starts. Not simulated | — |
 | 0.1 | — | Many zones set at once in the plugin's settings, group after group: tick them and choose once how they call the boiler | — |
 | 0.1 | — | [The third beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.3), 2026-12-29: the new rule of the boiler call (N) and the data for AI assistants (M) | — |

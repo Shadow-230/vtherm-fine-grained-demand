@@ -38,11 +38,11 @@ Pomysły, które stały na tej tablicy i nie powstaną. Zgłoszenia użytkownik�
 
 ## Zrobione
 
-Od najnowszych. Wszystko od wiersza trzeciej bety w dół jest w najnowszej becie; to, co stoi nad nim,
-nie jest jeszcze wydane.
+Od najnowszych. Wszystko jest w najnowszym wydaniu, kandydacie do wydania.
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
+| 0.1 | — | [Pierwszy kandydat do wydania](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-rc.1), 2026-12-30: wezwanie według mocy, które kończy się w watach, wiele stref ustawianych naraz i strefa, której głowice są wszystkie wyłączone albo niedostępne: z pierwszą betą Versatile Thermostat 14 nie uruchamia już kotła | — |
 | 0.1 | — | Wezwanie według mocy kończy się w watach, poniżej progu mocy z Versatile Thermostat minus histereza, nowe ustawienie (50 W); liczy się każda prośba; wskaźnik w dashboardzie zawsze pokazuje, gdzie kocioł rusza. Niesymulowane | — |
 | 0.1 | — | Wiele stref ustawianych naraz w ustawieniach wtyczki, grupa po grupie: zaznaczasz je i raz wybierasz, jak mają wołać kocioł | — |
 | 0.1 | — | [Trzecia beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.3), 2026-12-29: nowa reguła wołania kotła (N) i dane dla asystentów AI (M) | — |
