@@ -582,7 +582,7 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
                 joins = judged.result.counts and judged.value is not None and not judged.done
                 if zone not in members and joins:
                     members[zone] = judged.may and judged.at_own
-        own_on &= members.keys()
+        own_on = own_on.intersection(members)
         full = {zone for zone in members if in_full(zone)}
         open_ones = {zone for zone in full if zones[zone].result.counts}
         for zone in full:
