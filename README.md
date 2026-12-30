@@ -201,10 +201,9 @@ What changes, item by item: [CHANGELOG.md](CHANGELOG.md). Every release is on th
 | Release | Content |
 |---|---|
 | 0.1 The boiler call | the decision zone by zone through VT, the settings of each zone, the entities, the repairs, the dashboard tiles and tab, the cards for your own dashboards, the data for AI assistants |
-| After 0.1 | one function: another plugin, one that looks after the boiler, can say that the boiler cannot heat now, and why; this plugin then tells VT "no heat" and shows the reason |
 
-Nothing else is planned. What comes later depends on what you [report][issues]; the ideas that were
-dropped, and why, are in the [development plan][plan]. Targets are aims, not commitments.
+No new functions are planned after 0.1. What comes later depends on what you [report][issues]; the ideas
+that were dropped, and why, are in the [development plan][plan]. Targets are aims, not commitments.
 
 # Contributing
 

@@ -9,7 +9,7 @@ Plany są po angielsku.
 Status: aktualny.
 
 **W skrócie:** wersja 0.1 nie dostanie już nowych funkcji poza tymi z części „W pracy”; potem zostają jej
-testy i wydanie. Po niej planowana jest jedna funkcja. Pozostałe pomysły odpadły; dlaczego, mówi część
+testy i wydanie. Po niej nowych funkcji nie planujemy. Wcześniejsze pomysły odpadły; dlaczego, mówi część
 „Odrzucone”.
 
 ## W pracy
@@ -24,7 +24,6 @@ testy i wydanie. Po niej planowana jest jedna funkcja. Pozostałe pomysły odpad
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
 | 0.1 | — | Pełne wydanie 0.1. Czeka na koniec prac z tabeli wyżej, na zwykłe wydanie Versatile Thermostat 13.1, na razie tylko wstępne, i na zgodę właściciela | — |
-| Po 0.1 | — | „Kocioł nie może teraz grzać”: inna wtyczka, taka, która pilnuje kotła, może to przekazać i podać powód. Ta wtyczka odpowiada wtedy Versatile Thermostat „nie grzać” i pokazuje powód. Dziś Versatile Thermostat patrzy na własne polecenie i przyjmuje, że kocioł grzeje. Bez takiej wtyczki nic się nie zmienia | — |
 
 ## Odrzucone
 

@@ -8,7 +8,7 @@ to do, each row with its plan. The plans are in English. A plan's own ✅ marks 
 Status: current.
 
 **In short:** version 0.1 gets no new functions beyond those under "In work"; then come its tests and its
-release. After it one function is planned. The other ideas are dropped; "Dropped" says why.
+release. No new functions are planned after it. The earlier ideas are dropped; "Dropped" says why.
 
 ## In work
 
@@ -22,7 +22,6 @@ release. After it one function is planned. The other ideas are dropped; "Dropped
 | Aimed at | Code | What | Plan |
 |---|---|---|---|
 | 0.1 | — | The full release of 0.1. It waits for the end of the work above, for a regular release of Versatile Thermostat 13.1, so far only a pre-release, and for the owner's word | — |
-| After 0.1 | — | "The boiler cannot heat now": another plugin, one that looks after the boiler, can say so and why. This plugin then answers Versatile Thermostat "no heat" and shows the reason. Today Versatile Thermostat goes by its own command and takes it that the boiler heats. Without such a plugin nothing changes | — |
 
 ## Dropped
 
