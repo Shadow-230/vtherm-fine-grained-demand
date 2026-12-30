@@ -131,8 +131,9 @@ _CALL: Final = (
 )
 _HOLDS: Final = (
     "What holds the call. By temperature each zone in it, until it has had enough (to_end); one "
-    "that may not call alone only while the valve of another zone in the call is open, or while it "
-    "is still cold and its setting keep allows it. By power the zones together, until asked_w is "
+    "that may not call alone only while the valve of another zone in the call is open (not of one "
+    "by power while nothing by power holds the call), or while it is still cold and its setting "
+    "keep allows it. By power the zones together, until asked_w is "
     "under end_w (one that may not call alone counts there at most as much as the others, unless "
     "its keep is while_cold); and a zone set to call alone from given watts by itself too, until "
     "it asks for less than its own end_w: those watts minus hysteresis_w. end_w 0: until they ask "

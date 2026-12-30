@@ -277,10 +277,10 @@ holds it.
   when its thermometer is silent, or when it is switched off.
 - By temperature, a zone that joined heats to its own end too, even when the zones are no longer
   enough by then.
-- A zone that may not call the boiler alone keeps the call while the valve of another zone in the call
-  is open. After that its setting decides ([12.2](#122-zones)). By power this holds only while the zones
-  by power still hold the call, and in their sum a zone set to "never" counts for at most as much as
-  the others together.
+- A zone that may not call the boiler alone keeps the call while the valve of another zone in the call is
+  open (not of one by power that is only heated with the others). After that its setting decides
+  ([12.2](#122-zones)). By power this holds only while the zones by power still hold the call, and in
+  their sum a zone set to "never" counts for at most as much as the others together.
 
 **Heat only through an open valve.** A burn begins only through the open valve of a zone the call is for,
 and goes on while such a valve has been open long enough. While a zone that may call alone is in the call,
@@ -382,9 +382,10 @@ the page "Overview" only show; the page "Settings" changes the plugin's settings
 - **The house tile** says whether heat is needed and why; whether the boiler is on, off or not ready, and
   how long its start may take. A gauge for each way in use shows how near the boiler is to starting, by
   power in watts, and always where it starts, also while the boiler runs. By power it says too where it
-  stops: "starts at 350 W, stops under 300 W"; in a call that the zones by power do not hold together it
-  says only the start. Once the boiler has run, the lines under the gauges say how long the call goes on:
-  for the zones by power together, for each zone that holds it with watts of its own, and by temperature
+  stops: "starts at 350 W, stops under 300 W". Where a zone starts the boiler at fewer watts of its own,
+  it says "starts at 350 W together". Once the boiler has run in a call that the zones by power do not hold
+  together, it says only the start. The lines under the gauges then say how long the call goes on: for the
+  zones by power together, for each zone that holds it with watts of its own, and by temperature
   how much is left for each zone. A small chart shows the last 6 hours. Below stand the zones
   by name: those that count, those that need heat but do not count, those that cannot be read and those
   without a way of calling. The link "More on the page “Overview”" leads to the reasons. The plugin's open
@@ -536,10 +537,10 @@ asks VT to decide again if VT's last command differs from the answer.
 devices, set to one after you confirm it in the repair ([6](#6-safety-who-decides-when)).
 
 **Automations that change VT's thresholds.** One that changes the power threshold also changes when the
-zones by power start the boiler, and where a running call ends. Raised above what the zones ask for, or
-set to 0, it stops the boiler, unless a zone holds the call by temperature or with watts of its own. The
-plugin notices the change at its next check, so within 30 s. The number of active devices steers the
-boiler only while VT's thresholds decide.
+zones by power start the boiler, and where a running call ends. Raised so far that the zones ask for less
+than it minus the hysteresis, or set to 0, it stops the boiler, unless a zone holds the call by
+temperature or with watts of its own. The plugin notices the change at its next check, so within 30 s.
+The number of active devices steers the boiler only while VT's thresholds decide.
 
 **VT's keep-alive** (a delay in VT's central boiler configuration that makes VT repeat the
 boiler's command) stays VT's and goes on working. If the heat call says "Heat" and the boiler

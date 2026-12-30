@@ -14,10 +14,12 @@ All notable changes to this project are documented here. The format follows
   stops under 300 W. A zone "also alone, from a given power" ends under that power minus the same.
   Before: each zone was heated until it asked for less than 5 % of its power, whatever the threshold.
   - By power the boiler may now stop earlier than before, and with a low threshold later.
-  - After the update: with a threshold of 50 W or less set a smaller hysteresis, or the call goes on until
-    the zones ask for nothing.
-  - The zones' attribute "Left until the end (W)" (`to_end_w`) is gone; "Ends when it asks for less than
-    (W)" (`end_w`) takes its place. Change the templates and automations that used it.
+  - After the update: with a threshold, or an "Alone from", of 50 W or less set a smaller hysteresis, or
+    the call goes on until the zones ask for nothing.
+  - The zones' attribute "Left until the end (W)" (`to_end_w`) is gone. "Ends when it asks for less than
+    (W)" (`end_w`) is the level itself, not the watts left, and a zone has it only while its own watts
+    hold the call; for the zones together the heat call has it. Change the templates and automations that
+    used the old one.
 - **By power every request counts,** however small, and "Alone from" can be any whole number of watts from
   1 on. Before: both only from 7 % of the zone's power.
 - **Many zones can be set at once.** Under "Zones", "Many zones at once" (from two zones on): tick a

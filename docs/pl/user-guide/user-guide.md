@@ -281,10 +281,10 @@ któryś mechanizm.
   termometr milczy albo gdy zostanie wyłączona.
 - Według temperatury strefa, która dołączyła, też grzeje do swojego końca, nawet gdy strefy już nie
   wystarczają.
-- Strefa, która nie może sama wołać kotła, podtrzymuje wezwanie, dopóki otwarty jest zawór innej strefy
-  w wezwaniu. Potem decyduje jej ustawienie ([12.2](#122-strefy)). Według mocy jest tak tylko, dopóki
-  strefy według mocy nadal trzymają wezwanie, a w ich sumie strefa ustawiona na „nigdy” liczy się
-  najwyżej tyle, ile pozostałe razem.
+- Strefa, która nie może sama wołać kotła, podtrzymuje wezwanie, dopóki otwarty jest zawór innej strefy w
+  wezwaniu (poza strefą według mocy, która tylko grzeje się razem z innymi). Potem decyduje jej ustawienie
+  ([12.2](#122-strefy)). Według mocy jest tak tylko, dopóki strefy według mocy nadal trzymają wezwanie, a
+  w ich sumie strefa ustawiona na „nigdy” liczy się najwyżej tyle, ile pozostałe razem.
 
 **Grzać tylko przez otwarty zawór.** Kocioł rusza tylko przez otwarty zawór strefy, dla której jest
 wezwanie, i grzeje, dopóki taki zawór jest otwarty dość długo. Dopóki w wezwaniu jest strefa, która może
@@ -392,9 +392,10 @@ i strona „Podgląd” tylko pokazują; strona „Ustawienia” zmienia ustawie
 - **Kafelek domu** mówi, czy ciepło jest potrzebne i dlaczego; czy kocioł jest włączony, wyłączony albo
   niegotowy i jak długo może trwać jego start. Wskaźnik dla każdego używanego mechanizmu pokazuje, jak
   blisko do startu kotła, według mocy w watach, i zawsze to, gdzie kocioł rusza, także gdy pracuje. Według
-  mocy mówi też, gdzie staje: „rusza od 350 W, staje poniżej 300 W”; w wezwaniu, którego strefy według
-  mocy razem nie trzymają, mówi tylko o starcie. Gdy kocioł już pracował, linie pod wskaźnikami mówią, jak
-  długo trwa wezwanie: dla stref według mocy razem, dla każdej strefy, która trzyma je własnymi watami, a
+  mocy mówi też, gdzie staje: „rusza od 350 W, staje poniżej 300 W”. Gdy któraś strefa uruchamia kocioł od
+  mniejszej, własnej mocy, mówi „razem rusza od 350 W”. Gdy kocioł już pracował w wezwaniu, którego strefy
+  według mocy razem nie trzymają, mówi tylko o starcie. Linie pod wskaźnikami mówią wtedy, jak długo trwa
+  wezwanie: dla stref według mocy razem, dla każdej strefy, która trzyma je własnymi watami, a
   według temperatury ile zostało każdej strefie. Mały wykres pokazuje ostatnie 6
   godzin. Niżej stoją strefy po nazwie: te, które się liczą, te, które potrzebują ciepła, ale się nie
   liczą, te, których nie da się odczytać, i te bez mechanizmu. Odnośnik „Więcej na stronie „Podgląd””
@@ -551,10 +552,10 @@ prosi VT, by zdecydował jeszcze raz, jeśli ostatnie polecenie VT różni się 
 jeden, gdy potwierdzisz to w naprawie ([6](#6-bezpieczeństwo-kto-kiedy-decyduje)).
 
 **Automatyzacje, które zmieniają progi VT.** Ta, która zmienia próg mocy, zmienia też to, kiedy kocioł
-uruchamiają strefy według mocy i gdzie kończy się trwające wezwanie. Próg podniesiony ponad to, o co
-strefy proszą, albo ustawiony na 0, zatrzymuje kocioł, chyba że wezwanie trzyma strefa według temperatury
-albo własnymi watami. Wtyczka zauważa zmianę przy najbliższym sprawdzeniu, czyli w ciągu 30 s. Liczba
-aktywnych urządzeń steruje kotłem tylko wtedy, gdy decydują progi VT.
+uruchamiają strefy według mocy i gdzie kończy się trwające wezwanie. Próg podniesiony tak, że strefy
+proszą o mniej niż próg minus histereza, albo ustawiony na 0, zatrzymuje kocioł, chyba że wezwanie trzyma
+strefa według temperatury albo własnymi watami. Wtyczka zauważa zmianę przy najbliższym sprawdzeniu, czyli
+w ciągu 30 s. Liczba aktywnych urządzeń steruje kotłem tylko wtedy, gdy decydują progi VT.
 
 **Podtrzymanie VT** (keep-alive: opóźnienie w konfiguracji kotła centralnego VT, po którym VT
 powtarza polecenie dla kotła) zostaje po stronie VT i działa dalej. Jeśli wezwanie do grzania
