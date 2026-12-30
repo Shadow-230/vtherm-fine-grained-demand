@@ -2003,6 +2003,20 @@ def test_a_relay_that_called_from_its_own_watts_holds_the_call_in_its_pause() ->
     assert over(home.at(1860.0, True, False, floor=asks(49.0, "rest", **given)))
 
 
+@pytest.mark.parametrize("valve", ["gap", "pause"])
+def test_its_own_watts_reached_outside_the_call_count_for_nothing_later(valve: str) -> None:
+    """The floor by temperature called and pauses, so nobody may join. The bath asks for 200 W while
+    it is not reported open: over its 100 W, but no start. At 60 W it has them still to reach."""
+    given: dict[str, Any] = {"settings": OWN_100}
+    home, floor = burning(P, T, floor=temp(1.0)), temp(1.0, "rest")
+    for now, bath in ((240.0, asks(200.0, valve, **given)), (300.0, asks(60.0, **given))):
+        decision = home.at(now, True, False, floor=floor, bath=bath)
+        share = decision.zones["bath"]
+        assert (share.member, share.holds, share.end_w) == (None, False, None), now
+        assert (decision.state.on, decision.state.own_on) == (True, frozenset())
+    assert over(home.at(360.0, True, False, floor=done(A), bath=asks(60.0, **given)))
+
+
 # …a zone that may not call alone
 
 
@@ -2110,6 +2124,46 @@ def test_two_zones_that_may_not_call_alone_hold_the_call_together() -> None:
     home = burning(P, T, cellar=big, attic=asks(175.0, **given))
     assert heats(home.at(240.0, True, False, cellar=big, attic=asks(150.0, **given)))
     assert over(home.at(300.0, True, False, cellar=big, attic=asks(149.0, **given)))
+
+
+@pytest.mark.parametrize("keep", list(Keep))
+@pytest.mark.parametrize("beside", ["a caller by power", "a floor in its pause"])
+def test_a_cellar_that_opens_outside_the_call_neither_joins_nor_holds_it(
+    beside: str, keep: Keep
+) -> None:
+    """It asks for 463 W and may not call alone. The hall asks for 10 W, so the cellar adds no more:
+    after the hall's own call, which a room holds on, or heated along by a floor that pauses. The
+    call ends with the room or the floor."""
+    cellar = asks(463.0, settings=not_alone(keep))
+    shut = asks(463.0, "shut", settings=not_alone(keep))
+    if beside == "a caller by power":
+        home, by_temperature = burning(P, T, hall=asks(350.0), room=temp(0.06), cellar=shut), "open"
+        home.at(240.0, True, False, hall=asks(10.0), room=temp(0.06), cellar=shut)
+    else:
+        home, by_temperature = burning(P, T, hall=asks(10.0), room=temp(1.0), cellar=shut), "rest"
+    for now in (300.0, 360.0):
+        room = temp(0.06, by_temperature)
+        decision = home.at(now, True, False, hall=asks(10.0), room=room, cellar=cellar)
+        assert (decision.state.on, decision.end_w) == (True, None)
+        assert decision.zones["cellar"].member is None
+        assert [name for name, share in decision.zones.items() if share.holds] == ["room"]
+    assert over(home.at(420.0, True, False, hall=asks(10.0), room=done(A), cellar=cellar))
+
+
+@pytest.mark.parametrize("keep", list(Keep))
+def test_a_cellar_that_joined_counts_whole_from_the_next_evaluation_on(keep: Keep) -> None:
+    """A room by temperature called, its valve is open: the cellar joins. While still cold it then
+    holds the call by its 463 W, and is heated on alone down to 300 W."""
+    given, cold = {"settings": not_alone(keep)}, keep is Keep.WHILE_COLD
+    home = burning(P, T, room=temp(0.2), cellar=asks(463.0, "shut", **given))
+    for now, holds in ((240.0, False), (300.0, cold)):
+        decision = home.at(now, True, False, room=temp(0.2), cellar=asks(463.0, **given))
+        share = decision.zones["cellar"]
+        assert (share.member, share.holds) == ("joined", holds), now
+        assert decision.end_w == (pytest.approx(300.0) if holds else None)
+    left = home.at(360.0, True, False, room=done(A), cellar=asks(300.0, **given))
+    assert (heats(left), over(left)) == (cold, not cold)
+    assert over(home.at(420.0, True, False, room=done(A), cellar=asks(299.9, **given)))
 
 
 # …a zone by power that is only heated along, in a call that zones by temperature hold on
@@ -3213,7 +3267,9 @@ class Rule:
         enough = self._reaches(self._held_back(opened, barred), end_w)
         makers = {n for n, w in opened.items() if w and given_w} | kept
         asks = bool(enough or kept & run) and self._open(zones, makers & run)
-        self.at_threshold = self._reaches(self._held_back(standing, barred & never), end_w)
+        # one that may not call alone counts whole only with its place in the call, "while cold"
+        capped = barred & (never | (zones.keys() - self.callers.keys()))
+        self.at_threshold = self._reaches(self._held_back(standing, capped), end_w)
         self.at_its_watts = kept
 
         # the call
