@@ -65,8 +65,9 @@ Each topic lives only in its file; do not copy it here.
   never writes to the boiler or VT's helper.
 - Verify facts in VT's, `vtherm_api`'s and SmartPI's code or docs before relying on them; mark what
   is assumed. **Released versions only** (VT, `vtherm_api`, SmartPI): no reliance on a pre-release.
-  One exception: VT 13.1.0, which 0.1 requires; the plugin's betas go out while it is still a
-  pre-release (the owner, 2026-12-26).
+  One exception: VT 13.1.0, which 0.1 requires; the plugin's betas (the owner, 2026-12-26) and
+  release candidates (the owner, 2026-12-30) go out while it is still a pre-release. The full release
+  waits for a regular VT 13.1.
 - Heating circuits are not this plugin's work.
 - **The plugin's data are simply available** (the owner, 2026-12-26): texts and documents say which
   data there are, not who may read them. No other plugin of the owner's is named, detected or
@@ -245,7 +246,13 @@ again in the released sources before code relies on it.
 - VT **13.1.0** (2026-12-26, a pre-release, commit `c017446397c4dd75dd892281072574ad2343a363`; its
   manifest needs `vtherm_api>=0.15.0`, its `hacs.json` Home Assistant 2026.11.0) is what 0.1 requires
   and the tests run against (the owner, 2026-12-26). GitHub's "latest" is still **13.0.2**
-  (2026-12-25, commit `ccf4fb451f369e11a81bcbd41c572a293e041bff`). `vtherm_api` **0.15.0** (2026-12-23). SmartPI 1.1.3 was
+  (2026-12-25, commit `ccf4fb451f369e11a81bcbd41c572a293e041bff`). VT 13.1.1 (2026-12-29, a pre-release
+  too, commit `b753270f985f23072f9450f0e1b58f0994fbd2d4`) leaves the central boiler and the plugins' side
+  as they were; `tests/test_with_vt.py` passed with it once, on this machine (2026-12-30). VT 14.0.0-beta1
+  (2026-12-30, commit `36e2b196b9136fb8159f0d78c00a6190f621c43c`) keeps the decider; there
+  `is_device_active` of a thermostat over heads whose valves VT drives is the valves' reported opening
+  alone, so `zones.py` takes a zone with no head on for closed (off) or unknown (unavailable). The one
+  test in `tests/test_with_vt.py` that fails with it states how 13.1.0 answers. `vtherm_api` **0.15.0** (2026-12-23). SmartPI 1.1.3 was
   the newest on 2026-12-14.
 - The central boiler's extension point: `vtherm_api` 0.15.0 has the plugin's side (the decider,
   `vtherm_api/central_boiler.py`); VT's side (pull request #2358, commit `88cda8f`) is in VT from
