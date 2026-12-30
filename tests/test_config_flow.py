@@ -80,6 +80,7 @@ from tests.flows import (
     selector_text,
     send,
     shown_of,
+    suggested_of,
     translations,
     vt_entries_unreadable,
     vt_house,
@@ -2091,6 +2092,11 @@ async def apply(manager: Any, page: Any, ticked: list[str], **answers: Any) -> A
     return await send(manager, page, {"zones": ticked, **answers})
 
 
+def ticked_of(page: Any) -> Any:
+    """The zones the page shows ticked."""
+    return suggested_of(page, "zones")
+
+
 def zone_labels(page: Any) -> dict[str, str]:
     return dict(select_options(page, "zones"))
 
@@ -2106,7 +2112,7 @@ def assert_clean(page: Any, done: int, total: int) -> None:
     """The page with nothing ticked, nothing chosen, no number suggested and no error."""
     assert page["step_id"] == "many", page
     assert error_codes(page) == {}
-    assert default_of(page, "zones") == []
+    assert ticked_of(page) == default_of(page, "zones") == []
     for key in ("set_to", "own_w"):
         assert shown_of(page, key) is MISSING, key
     notes = page["description_placeholders"]
@@ -2364,7 +2370,7 @@ async def test_a_refusal_sets_no_zone_and_keeps_what_was_answered(
     assert page["step_id"] == "many"
     assert error_codes(page) == {key: code}
     assert flow_of(manager, page)._options == before  # not even the zones that fit
-    assert sorted(default_of(page, "zones")) == sorted(ticked)
+    assert sorted(ticked_of(page)) == sorted(ticked)
     assert shown_of(page, "set_to") == answers.get("set_to", MISSING)
     own = answers.get("own_w", MISSING)
     if isinstance(own, float) and math.isnan(own):
@@ -2446,6 +2452,84 @@ async def test_watts_that_are_no_number_are_refused_by_the_page_itself(
     page = await flow.async_step_many({"zones": EVERY, "set_to": "alone_from", "own_w": bad})
     assert error_codes(page) == {"own_w": "out_of_range"}
     assert flow._options == {}
+
+
+async def test_an_answer_without_the_ticks_after_a_refusal_ticks_none(
+    hass: HomeAssistant,
+) -> None:
+    """The ticks shown again are no answer: left out of the next one, they set nothing."""
+    vt_house(hass, zones=THREE, data=POWERS)
+    manager, menu = await opened(hass, "options")
+    page = await apply(manager, await open_many(manager, menu), EVERY, set_to="alone_from")
+    assert error_codes(page) == {"own_w": "not_given"}
+    menu = await send(manager, page, {"set_to": "temperature"})
+    assert menu["type"] is FlowResultType.MENU
+    assert flow_of(manager, menu)._options == {}
+
+
+@pytest.mark.parametrize(
+    ("threshold", "code", "names", "weak"),
+    [
+        ("1500", "set", {"power": "1500 W"}, "Zone B (500 W), Zone C (1000 W)"),
+        ("1000", "set", {"power": "1000 W"}, "Zone B (500 W)"),
+        ("500", "set", {"power": "500 W"}, None),
+        ("0", "off", {}, None),
+        ("unavailable", "unknown", {}, None),
+    ],
+    ids=["two-too-small", "one-at-the-threshold", "none-too-small", "off", "not-readable"],
+)
+@pytest.mark.parametrize("language", ["en", "pl"])
+async def test_the_page_of_many_says_the_threshold_and_who_cannot_reach_it_alone(
+    hass: HomeAssistant,
+    language: str,
+    threshold: str,
+    code: str,
+    names: dict[str, str],
+    weak: str | None,
+) -> None:
+    """The risk of "together", told before anything is chosen."""
+    hass.config.language = language
+    vt_house(hass, zones=THREE, data=POWERS)  # 2000 W, 500 W, 1000 W
+    vt_power(hass, threshold)
+    manager, menu = await opened(hass, "config")
+    notes = (await open_many(manager, menu))["description_placeholders"]
+    assert notes["threshold_note"] == selector_text("threshold_note", code, language, **names)
+    said = "" if weak is None else selector_text("alone", "never_many", language, zones=weak)
+    assert notes["weak_note"] == said
+    assert notes["power_note"] == ""
+
+
+async def test_the_page_of_many_names_the_zones_without_a_power(hass: HomeAssistant) -> None:
+    """They are not among those too small, nor is a zone that cannot call by power at all."""
+    data = {"za": relay(1), "zb": no_percent(500), "zc": relay(1000)}
+    vt_house(hass, zones=THREE, data=data)
+    vt_power(hass, "1500")
+    manager, menu = await opened(hass, "config")
+    notes = (await open_many(manager, menu))["description_placeholders"]
+    assert notes["power_note"] == selector_text("power_note", "no_power", zones="Zone A")
+    assert notes["weak_note"] == selector_text("alone", "never_many", zones="Zone C (1000 W)")
+
+
+async def test_the_page_of_many_shows_limits_in_home_assistants_unit(hass: HomeAssistant) -> None:
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    vt_house(hass, zones=THREE, data=dict.fromkeys(EVERY, relay()))
+    manager, menu = await opened(hass, "config")
+    page = await apply(manager, await open_many(manager, menu), EVERY, set_to="temperature")
+    for label in zone_labels(page).values():
+        assert "°F" in label
+        assert "°C" not in label
+
+
+async def test_a_title_with_braces_is_named_as_it_stands(hass: HomeAssistant) -> None:
+    zones = (("za", "Zone {low}", True), ("zb", "Zone {zone}", True))
+    vt_house(hass, zones=zones, data={"za": relay(2000), "zb": relay(1000)})
+    manager, menu = await opened(hass, "config")
+    page = await open_many(manager, menu)
+    page = await apply(manager, page, ["za", "zb"], set_to="alone_from", own_w=50)
+    named = [selector_text("misfit", "own_too_low", low=low) for low in ("140 W", "70 W")]
+    titles = ("Zone {low}", "Zone {zone}")
+    expected = [text.replace("{zone}", title) for text, title in zip(named, titles, strict=True)]
+    assert page["description_placeholders"]["zones"] == ", ".join(expected)
 
 
 @pytest.mark.parametrize(
@@ -2552,7 +2636,7 @@ async def test_when_every_ticked_zone_is_gone_nothing_is_written(hass: HomeAssis
     page = await apply(manager, page, ["za"], set_to="temperature")
     assert page["step_id"] == "many"
     assert error_codes(page) == {}
-    assert default_of(page, "zones") == []
+    assert ticked_of(page) == []
     assert flow_of(manager, page)._options == {}
     menu = await apply(manager, page, [])
     assert state_of(menu) == selector_text("menu_state", "unchanged")

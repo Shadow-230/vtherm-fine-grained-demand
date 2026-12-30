@@ -942,11 +942,17 @@ For example, with six zones:
 - Tick zones 4 and 5, choose by temperature, and "Apply".
 - Tick zone 6, choose by power, also alone from a given power, give 800 W, and "Apply".
 
-The plugin suggests nothing: you choose for every group. The watts have to fit every ticked zone, by the
-same rules as on a zone's own page. Where they do not fit one, they are set for none of them, and the
-message names the zone and its limit; change the number or untick that zone. By power is also refused
-for all while a ticked zone does not say how much it asks for. The other settings of a zone ("never
-alone", "May call the boiler alone", its own limit, heating on) stand on the zone's own page.
+The plugin suggests nothing: you choose for every group. The page names the zones too small to reach VT's
+threshold by themselves: by power, together with other zones, such a zone gets no heat when only it is
+cold, not even in frost.
+
+The watts have to be below VT's threshold and fit every ticked zone. Where they do not fit one, they are
+set for none of them, and the message names the zone and its limit; change the number or untick that
+zone. By power is also refused for all while a ticked zone does not say how much it asks for.
+
+The other settings of a zone ("never alone", "May call the boiler alone", its own limit, heating on)
+stand on the zone's own page. A choice other than before removes them; "by temperature" for a zone
+that already calls so keeps them.
 
 ### 12.3 Which way for which zone
 

@@ -796,8 +796,8 @@ def many_problem(
     threshold_w: object = None,
 ) -> ManyProblem | None:
     """Why ``answers`` of the page of many zones cannot be applied to every one of ``zones``; None
-    when they can. The watts are judged for each zone by the rule of its own page
-    (``own_problem``): one that does not fit refuses them for all."""
+    when they can. The watts have to be under VT's threshold, and are judged for each zone by the
+    rule of its own page (``own_problem``): one that does not fit refuses them for all."""
     given = many_answers(answers)
     if not given:
         return ManyProblem(SET_TO, OptionError.NOT_CHOSEN)

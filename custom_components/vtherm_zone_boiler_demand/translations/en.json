@@ -86,8 +86,8 @@
           "own_w": "Alone from"
         },
         "data_description": {
-          "set_to": "By power they start the boiler from the power threshold in Versatile Thermostat. {threshold_note}\n\nThe other settings of a zone stand on its own page.",
-          "own_w": "For each ticked zone by itself: at most its power, and less than the power threshold in Versatile Thermostat."
+          "set_to": "By power they start the boiler from the power threshold in Versatile Thermostat. {threshold_note}\n\n{weak_note}\n\nA choice other than before removes what was set on a zone's own page: its own limit, and that it never calls the boiler alone. Those settings stand only there.",
+          "own_w": "When a ticked zone asks for at least this much, the boiler starts for it alone. The number has to fit each of them: at most its power, not a tiny part of it, and less than the power threshold in Versatile Thermostat."
         },
         "submit": "Apply"
       }
@@ -597,8 +597,8 @@
           "own_w": "Alone from"
         },
         "data_description": {
-          "set_to": "By power they start the boiler from the power threshold in Versatile Thermostat. {threshold_note}\n\nThe other settings of a zone stand on its own page.",
-          "own_w": "For each ticked zone by itself: at most its power, and less than the power threshold in Versatile Thermostat."
+          "set_to": "By power they start the boiler from the power threshold in Versatile Thermostat. {threshold_note}\n\n{weak_note}\n\nA choice other than before removes what was set on a zone's own page: its own limit, and that it never calls the boiler alone. Those settings stand only there.",
+          "own_w": "When a ticked zone asks for at least this much, the boiler starts for it alone. The number has to fit each of them: at most its power, not a tiny part of it, and less than the power threshold in Versatile Thermostat."
         },
         "submit": "Apply"
       }
@@ -701,6 +701,7 @@
         "reaches": "This zone has {power}, so it can also reach the threshold of {threshold} by itself.",
         "never": "This zone has {power}, so it never reaches the threshold of {threshold} by itself: when only this zone is cold, only the choice “also alone, from a given power” heats it.",
         "off": "The power threshold in Versatile Thermostat is off: this zone starts the boiler only with the choice “also alone, from a given power”.",
+        "never_many": "Too small to reach it alone: {zones}. By power, together with other zones, such a zone gets no heat when only it is cold, not even in frost.",
         "unknown": "The power threshold in Versatile Thermostat cannot be read now.",
         "no_power": "**This zone has no power in Versatile Thermostat, so it does not start the boiler.**"
       }

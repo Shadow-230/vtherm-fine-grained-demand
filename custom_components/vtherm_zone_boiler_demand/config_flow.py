@@ -668,6 +668,11 @@ def _threshold_note(offer: ZonesOffer, selector: Mapping[str, str], language: st
     return option_text(selector, _THRESHOLD_NOTE, "set").replace("{power}", power)
 
 
+def _reaches(power: float, threshold: float) -> bool:
+    """Whether a zone of this power reaches the threshold by itself."""
+    return power >= threshold * (1.0 - _MET)
+
+
 def _alone_note(zone: VtZone, offer: ZonesOffer, selector: Mapping[str, str], language: str) -> str:
     """Whether a zone by power can reach VT's power threshold by itself, or why it cannot be
     told."""
@@ -676,12 +681,30 @@ def _alone_note(zone: VtZone, offer: ZonesOffer, selector: Mapping[str, str], la
         return option_text(selector, _ALONE, "no_power")
     if threshold is None:
         return option_text(selector, _ALONE, "unknown" if offer.threshold_w is None else "off")
-    reaches = power >= threshold * (1.0 - _MET)
+    reaches = _reaches(power, threshold)
     text = option_text(selector, _ALONE, "reaches" if reaches else "never")
     limit = watts_up(threshold) or 0
     shown = max(round(power), limit) if reaches else min(round(power), limit - 1)
     text = text.replace("{power}", watts_text(shown, language))
     return text.replace("{threshold}", watts_text(limit, language))
+
+
+def _weak_note(offer: ZonesOffer, selector: Mapping[str, str], language: str) -> str:
+    """The zones that by power cannot reach VT's threshold by themselves, whatever they ask for;
+    empty where there is none, or where it cannot be told (``_threshold_note`` says so)."""
+    threshold = usable_threshold(offer.threshold_w)
+    if threshold is None:
+        return ""
+    weak = [
+        f"{zone.title} ({watts_text(power, language)})"
+        for zone in offer.zones
+        if zone.has_percent is not False
+        and (power := usable_power(zone.power_w)) is not None
+        and not _reaches(power, threshold)
+    ]
+    if not weak:
+        return ""
+    return option_text(selector, _ALONE, "never_many").replace("{zones}", ", ".join(weak))
 
 
 def _relay_notes(
@@ -1001,9 +1024,9 @@ class _Parts(ConfigEntryBaseFlow):
         zones = SelectSelector(
             SelectSelectorConfig(options=lines, multiple=True, mode=SelectSelectorMode.LIST)
         )
-        schema: dict[Any, Any] = {
-            probatio.Optional(_TICKED, default=list(answers.get(_TICKED, []))): zones
-        }
+        # The ticks are suggested, not a default: an answer without the key ticks none.
+        ticks = {"suggested_value": answers.get(_TICKED, [])}
+        schema: dict[Any, Any] = {probatio.Optional(_TICKED, description=ticks, default=[]): zones}
         for item in MANY_FIELDS:
             value = answers.get(item.key)
             suggested = None if value is None else {"suggested_value": value}
@@ -1015,6 +1038,7 @@ class _Parts(ConfigEntryBaseFlow):
         left = len(zones_without_way(offer, self._options))
         placeholders = {
             **field_placeholders(notes, ""),
+            "weak_note": _weak_note(offer, texts, language),
             "zones": "",
             "done": str(len(offer.zones) - left),
             "all": str(len(offer.zones)),

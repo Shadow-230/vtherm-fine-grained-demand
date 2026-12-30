@@ -949,8 +949,8 @@ Zawory innych pokoi nie podtrzymują pracy kotła przez jej przerwy.
 pozycję „Wiele stref naraz”. Ustawia, jak cała grupa woła kocioł:
 
 1. Zaznacz strefy jednej grupy. Przy każdej widać jej moc i to, co ma ustawione.
-2. W polu „Jak mają wołać kocioł” wybierz „według mocy (TPI, Auto TPI, SmartPI), razem z innymi
-   strefami”, „według mocy (TPI, Auto TPI, SmartPI), także sama od podanej mocy” (wtedy podaj waty w polu
+2. W polu „Jak każda z nich ma wołać kocioł” wybierz „według mocy (TPI, Auto TPI, SmartPI), razem z innymi
+   strefami”, „według mocy (TPI, Auto TPI, SmartPI), także sama, od podanej mocy” (wtedy podaj waty w polu
    „Sama od”) albo „według temperatury”.
 3. Wybierz „Zastosuj”. Strona wraca bez zaznaczeń i bez wyboru, dla następnej grupy.
 4. Gdy skończysz, wybierz „Zastosuj” bez zaznaczonych stref: wrócisz do menu. Nic się nie zapisuje,
@@ -960,14 +960,19 @@ Na przykład przy sześciu strefach:
 
 - Zaznacz strefy 1, 2 i 3, wybierz według mocy, razem z innymi strefami, i „Zastosuj”.
 - Zaznacz strefy 4 i 5, wybierz według temperatury i „Zastosuj”.
-- Zaznacz strefę 6, wybierz według mocy, także sama od podanej mocy, wpisz 800 W i „Zastosuj”.
+- Zaznacz strefę 6, wybierz według mocy, także sama, od podanej mocy, wpisz 800 W i „Zastosuj”.
 
-Wtyczka niczego nie podpowiada: wybierasz dla każdej grupy. Waty muszą pasować do każdej zaznaczonej
-strefy, według tych samych zasad co na jej własnej stronie. Gdy do którejś nie pasują, nie zostaną
-ustawione dla żadnej, a komunikat poda strefę i jej granicę; zmień liczbę albo odznacz tę strefę.
+Wtyczka niczego nie podpowiada: wybierasz dla każdej grupy. Strona wymienia strefy za małe, by same
+osiągnąć próg VT: według mocy, razem z innymi strefami, taka strefa nie dostanie ciepła, gdy zimno jest
+tylko w niej, nawet w mróz.
+
+Waty muszą być mniejsze niż próg VT i pasować do każdej zaznaczonej strefy. Gdy do którejś nie pasują, nie
+zostaną ustawione dla żadnej, a komunikat poda strefę i jej granicę; zmień liczbę albo odznacz tę strefę.
 Wybór według mocy jest też odrzucany w całości, gdy zaznaczona strefa nie podaje, o ile mocy prosi.
+
 Pozostałe ustawienia strefy („nigdy sama”, „Może wołać kocioł sama”, własny próg, dogrzewanie) są na
-jej własnej stronie.
+jej własnej stronie. Inny wybór niż dotąd je usuwa; „według temperatury” dla strefy, która już tak woła, je
+zachowuje.
 
 ### 12.3 Który mechanizm dla której strefy
 

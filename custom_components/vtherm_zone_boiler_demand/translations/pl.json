@@ -82,12 +82,12 @@
         "description": "Zaznacz strefy, wybierz, jak mają wołać kocioł, i wybierz „Zastosuj”. Strona zostaje otwarta dla następnej grupy. Ustawione: {done} z {all}.\n\nGdy skończysz, wybierz „Zastosuj” bez zaznaczonych stref: wrócisz do menu. Nic się nie zapisuje, dopóki tam nie zakończysz.\n\n{power_note}",
         "data": {
           "zones": "Strefy",
-          "set_to": "Jak mają wołać kocioł",
+          "set_to": "Jak każda z nich ma wołać kocioł",
           "own_w": "Sama od"
         },
         "data_description": {
-          "set_to": "Według mocy uruchamiają kocioł od progu mocy w Versatile Thermostat. {threshold_note}\n\nPozostałe ustawienia strefy są na jej własnej stronie.",
-          "own_w": "Dla każdej zaznaczonej strefy osobno: najwyżej tyle, ile ma mocy, i mniej niż próg mocy w Versatile Thermostat."
+          "set_to": "Według mocy uruchamiają kocioł od progu mocy w Versatile Thermostat. {threshold_note}\n\n{weak_note}\n\nInny wybór niż dotąd usuwa to, co ustawiono na stronie strefy: jej własny próg i to, że nigdy nie woła kotła sama. Te ustawienia są tylko tam.",
+          "own_w": "Gdy zaznaczona strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Liczba musi pasować do każdej z nich: najwyżej tyle, ile ma mocy, nie znikoma jej część i mniej niż próg mocy w Versatile Thermostat."
         },
         "submit": "Zastosuj"
       }
@@ -593,12 +593,12 @@
         "description": "Zaznacz strefy, wybierz, jak mają wołać kocioł, i wybierz „Zastosuj”. Strona zostaje otwarta dla następnej grupy. Ustawione: {done} z {all}.\n\nGdy skończysz, wybierz „Zastosuj” bez zaznaczonych stref: wrócisz do menu. Nic się nie zapisuje, dopóki tam nie zakończysz.\n\n{power_note}",
         "data": {
           "zones": "Strefy",
-          "set_to": "Jak mają wołać kocioł",
+          "set_to": "Jak każda z nich ma wołać kocioł",
           "own_w": "Sama od"
         },
         "data_description": {
-          "set_to": "Według mocy uruchamiają kocioł od progu mocy w Versatile Thermostat. {threshold_note}\n\nPozostałe ustawienia strefy są na jej własnej stronie.",
-          "own_w": "Dla każdej zaznaczonej strefy osobno: najwyżej tyle, ile ma mocy, i mniej niż próg mocy w Versatile Thermostat."
+          "set_to": "Według mocy uruchamiają kocioł od progu mocy w Versatile Thermostat. {threshold_note}\n\n{weak_note}\n\nInny wybór niż dotąd usuwa to, co ustawiono na stronie strefy: jej własny próg i to, że nigdy nie woła kotła sama. Te ustawienia są tylko tam.",
+          "own_w": "Gdy zaznaczona strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Liczba musi pasować do każdej z nich: najwyżej tyle, ile ma mocy, nie znikoma jej część i mniej niż próg mocy w Versatile Thermostat."
         },
         "submit": "Zastosuj"
       }
@@ -646,7 +646,7 @@
     "set_to": {
       "options": {
         "together": "według mocy (TPI, Auto TPI, SmartPI), razem z innymi strefami",
-        "alone_from": "według mocy (TPI, Auto TPI, SmartPI), także sama od podanej mocy",
+        "alone_from": "według mocy (TPI, Auto TPI, SmartPI), także sama, od podanej mocy",
         "temperature": "według temperatury"
       }
     },
@@ -701,6 +701,7 @@
         "reaches": "Ta strefa ma {power}, więc próg {threshold} może osiągnąć także sama.",
         "never": "Ta strefa ma {power}, więc sama nie osiągnie progu {threshold}: gdy zimno jest tylko w niej, ogrzeje ją tylko wybór „także sama, od podanej mocy”.",
         "off": "Próg mocy w Versatile Thermostat jest wyłączony: ta strefa uruchomi kocioł tylko z wyborem „także sama, od podanej mocy”.",
+        "never_many": "Za małe, by osiągnąć go same: {zones}. Według mocy, razem z innymi strefami, taka strefa nie dostanie ciepła, gdy zimno jest tylko w niej, nawet w mróz.",
         "unknown": "Progu mocy w Versatile Thermostat nie da się teraz odczytać.",
         "no_power": "**Ta strefa nie ma podanej mocy w Versatile Thermostat, więc nie uruchomi kotła.**"
       }

@@ -1479,6 +1479,7 @@ def test_the_lines_put_into_a_fields_text_are_as_short_as_the_text(
 ALONE_PLACEHOLDERS = {
     "reaches": {"power", "threshold"},
     "never": {"power", "threshold"},
+    "never_many": {"zones"},
     "off": NO_PLACEHOLDER,
     "unknown": NO_PLACEHOLDER,
     "no_power": NO_PLACEHOLDER,
@@ -1776,7 +1777,7 @@ def test_the_page_of_many_has_its_button_and_the_placeholders_the_flow_fills(
     assert placeholders(node["title"]) == set()
     assert placeholders(node["description"]) == {"done", "all", "power_note"}
     described = node["data_description"]
-    assert placeholders(described["set_to"]) == {"threshold_note"}
+    assert placeholders(described["set_to"]) == {"threshold_note", "weak_note"}
     assert placeholders(described["own_w"]) == set()
 
 
