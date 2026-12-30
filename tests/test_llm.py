@@ -142,7 +142,11 @@ NOT_CURRENT = (
 )
 """None while nothing is current."""
 NO_SUMS = {"power": {"asked_w": None, "starts_at_w": None}, "temperature": {"share_of_start": None}}
-"""The two sums while nothing is current."""
+"""The two sums while nothing is current, as the history tells them."""
+NO_SUMS_NOW = NO_SUMS | {
+    "power": {"asked_w": None, "starts_at_w": None, "hysteresis_w": None, "end_w": None}
+}
+"""…and as the tools of the present do."""
 ZONE_KEYS = {
     "name",
     "entity_id",
@@ -172,7 +176,7 @@ ZONE_KEYS = {
     "asked_w",
     "power_w",
     "own_limit_w",
-    "to_end_w",
+    "end_w",
     "counts_as_pct",
     "full_demand_share_pct",
     "keeps_asking",
@@ -227,11 +231,14 @@ RULE_KEYS = {
 }
 HOME_PAGE = {
     "temperature": ["limit_k", "end_k", "lasts_min"],
+    "power": ["hysteresis_w"],
     "common": ["overrun_by", "overrun_min", "pump_entity"],
 }
 """The page "Home": its sections and their fields, in the page's order."""
 BY_TEMPERATURE = {"limit_k", "end_k", "lasts_min"}
 """The home's settings that only zones by temperature use."""
+BY_POWER = {"hysteresis_w"}
+"""…and that only zones by power use."""
 
 
 @dataclass(frozen=True)
@@ -470,7 +477,8 @@ async def test_the_words_given_to_the_assistant_are_the_rules(home: Home) -> Non
         "starts_at_w",
         "share_of_start",
         "own_limit_w",
-        "to_end_w",
+        "end_w",
+        "hysteresis_w",
         "start_by",
         "call_has_run",
         "zones_in_call",
@@ -492,7 +500,7 @@ async def test_the_words_given_to_the_assistant_are_the_rules(home: Home) -> Non
     notes = {short: answer["notes"] for short, answer in (await every_answer(home.hass)).items()}
     assert all(isinstance(note, str) and note for note in notes.values())
     assert "never added" in notes["status"]
-    for key in ("asked_w", "share_of_start"):
+    for key in ("asked_w", "share_of_start", "hysteresis_w", "end_w"):
         assert key in notes["status"], key
         assert key in notes["zones"], key
     assert "zones_asking" in notes["status"]
@@ -510,6 +518,7 @@ async def test_the_words_given_to_the_assistant_are_the_rules(home: Home) -> Non
             "limit_pct",
             "end_pct",
             "own_pct",
+            "to_end_w",
         ):
             assert gone not in text.casefold(), (gone, text)
 
@@ -612,7 +621,9 @@ async def test_status_says_what_the_command_and_the_entities_say(home: Home) -> 
     share = data["temperature"]["share_of_start"]
     assert share == board["house"]["shortage_fill"]
     assert share > 1  # heat by one zone alone: not cut at the start
-    assert set(data["power"]) == {"asked_w", "starts_at_w"}
+    assert set(data["power"]) == {"asked_w", "starts_at_w", "hysteresis_w", "end_w"}
+    assert data["power"]["hysteresis_w"] == board["house"]["hysteresis_w"] == 50
+    assert data["power"]["end_w"] is board["house"]["end_w"] is None  # 90 W, under the threshold
     assert data["power"]["asked_w"] == board["house"]["asked_w"] == heat.attributes["asked_w"]
     assert isinstance(data["power"]["asked_w"], int)
     assert data["power"]["starts_at_w"] == board["house"]["threshold_w"] == float(ROLES.threshold)
@@ -781,6 +792,8 @@ async def test_zones_say_what_the_dashboard_and_the_zone_sensors_say(home: Home,
     assert data["power"] == {
         "asked_w": board["house"]["asked_w"],
         "starts_at_w": board["house"]["threshold_w"],
+        "hysteresis_w": board["house"]["hysteresis_w"],
+        "end_w": board["house"]["end_w"],
     }
     assert data["temperature"] == {"share_of_start": board["house"]["shortage_fill"]}
     assert data["temperature_unit"] == house.unit
@@ -802,7 +815,7 @@ async def test_zones_say_what_the_dashboard_and_the_zone_sensors_say(home: Home,
         assert row["to_end"] == shown["to_end"], shown["id"]
         assert row["own_limit"] == (None if shown["way"] is None else shown["own_limit"])
         assert row["share_of_start"] == shown["fill"], shown["id"]
-        for key in ("asked_w", "power_w", "own_limit_w", "to_end_w"):
+        for key in ("asked_w", "power_w", "own_limit_w", "end_w"):
             assert row[key] == shown[key], (shown["id"], key)
         assert row["way_text"] == attribute_text("en", "way", shown["way"] or "not_chosen")
         units = {None: None, "percent": None, "temperature": house.unit}
@@ -821,7 +834,7 @@ async def test_zones_say_what_the_dashboard_and_the_zone_sensors_say(home: Home,
 async def test_each_zone_speaks_in_its_own_way(home: Home, unit: str) -> None:
     """By temperature in the degrees of a difference (no offset), by power in watts; the own
     limit by power is VT's power threshold or the watts written, none where the zone never calls
-    alone by itself; how far the end is, only in the call."""
+    alone by itself; where the end is, only in the call, and by power only of watts written."""
     house = H(
         zones=(
             Powered("entry-living", "Living room", lack=0.8, demand=0.02),
@@ -850,18 +863,19 @@ async def test_each_zone_speaks_in_its_own_way(home: Home, unit: str) -> None:
     assert living["may_call_alone"] is True
     assert (bedroom["way"], bedroom["limit_unit"]) == ("percent", None)
     assert (bedroom["own_limit"], bedroom["to_end"], bedroom["share_of_start"]) == (None,) * 3
-    assert (bedroom["asked_w"], bedroom["own_limit_w"], bedroom["to_end_w"]) == (400, 300, 350)
+    assert (bedroom["asked_w"], bedroom["own_limit_w"], bedroom["end_w"]) == (400, 300, 250)
     assert bedroom["demand_pct"] == 40
-    assert (living["own_limit_w"], living["to_end_w"], living["asked_w"]) == (None,) * 3
+    assert (living["own_limit_w"], living["end_w"], living["asked_w"]) == (None,) * 3
     assert rows["Attic"]["own_limit"] == pytest.approx(0.5 * per_k)
     assert rows["Office"]["own_limit_w"] is None  # 500 W never reach 600 W: never alone
     assert rows["Hall"]["own_limit_w"] == 600
-    assert rows["Office"]["to_end_w"] is None
+    assert rows["Office"]["end_w"] is None
     assert rows["Office"]["in_call"] is None
     assert rows["Office"]["in_call_text"] is None
     assert rows["Kitchen"]["may_call_alone"] is False
     assert rows["Kitchen"]["to_end"] is None
-    assert data["power"]["starts_at_w"] == 600
+    # 400 W never reached the threshold of 600 W, so together the zones by power hold nothing
+    assert data["power"] == {"asked_w": 400, "starts_at_w": 600, "hysteresis_w": 50, "end_w": None}
 
 
 @pytest.mark.parametrize(
@@ -917,7 +931,7 @@ async def test_a_zone_by_power_that_cannot_be_worked_out_says_so_and_calls_no_he
         "no_power",
         attribute_text("en", "role", "no_power"),
     )
-    assert (row["own_limit_w"], row["to_end_w"], row["in_call"]) == (None, None, None)
+    assert (row["own_limit_w"], row["end_w"], row["in_call"]) == (None, None, None)
     assert row["share_of_start"] is None
     status = await call(home.hass, "status")
     assert status["answer"] != "heat"
@@ -972,7 +986,7 @@ async def test_a_lost_request_stands_for_under_two_minutes_and_is_then_not_told(
     assert row["demand_pct"] is None
     assert row["request"] is None
     assert row["asked_w"] in (None, 0)
-    assert row["to_end_w"] is None
+    assert row["end_w"] is None
     assert row["holds_call"] is False
     status = await call(home.hass, "status")
     assert status["zones_in_call"] == []
@@ -999,7 +1013,7 @@ async def test_a_silent_zone_is_told_as_unsure_in_both_ways(home: Home) -> None:
         assert row["share_of_start"] in (None, 0)
         # its own request is told, counting or not; only a zone by power has one
         assert (row["asked_w"] is None) is (row["way"] != "percent")
-        assert (row["to_end"], row["to_end_w"]) == (None, None)
+        assert (row["to_end"], row["end_w"]) == (None, None)
         assert row["in_call"] is None
         assert row["holds_call"] is False
     status = await call(home.hass, "status")  # all silent: judged, nothing fills the measure
@@ -1065,7 +1079,7 @@ async def test_a_failed_or_old_evaluation_is_not_told_as_current(
     assert status["reason_text"]
     for key in NOT_CURRENT:
         assert status[key] is None, key
-    assert {key: status[key] for key in NO_SUMS} == NO_SUMS
+    assert {key: status[key] for key in NO_SUMS} == NO_SUMS_NOW
     assert status["vt_rule"]["state"] == "not_compared"
     assert status["vt_rule"]["since"] is None
     zones = await call(home.hass, "zones")
@@ -1073,7 +1087,7 @@ async def test_a_failed_or_old_evaluation_is_not_told_as_current(
     assert zones["reason"] == "evaluation_failed"
     assert zones["zones"] == []
     assert zones["zones_not_exposed"] is None
-    assert {key: zones[key] for key in NO_SUMS} == NO_SUMS
+    assert {key: zones[key] for key in NO_SUMS} == NO_SUMS_NOW
     assert zones["notes"]
     assert_unnamed(zones, *(zone.title for zone in house.zones))
     if name:  # the plugin itself saw the failure, so the record says so too
@@ -1102,7 +1116,7 @@ async def test_no_measure_is_told_for_a_house_not_judged(home: Home, case: str) 
     for key in NOT_JUDGED:
         assert status[key] is None, key
     assert status["temperature"] == {"share_of_start": None}
-    assert status["power"]["asked_w"] is None
+    assert (status["power"]["asked_w"], status["power"]["end_w"]) == (None, None)
     assert status["zones_counted"] == len(house.zones)
     if case != "defer":  # both zones of these houses cannot be read
         assert status["zones_not_readable"] == 2
@@ -1114,7 +1128,7 @@ async def test_no_measure_is_told_for_a_house_not_judged(home: Home, case: str) 
             "in_call_text",
             "holds_call",
             "to_end",
-            "to_end_w",
+            "end_w",
         ):
             assert row[key] is None, (row["name"], key)
     newest = (await call(home.hass, "history"))["entries"][0]
@@ -1157,11 +1171,11 @@ async def test_while_blind_the_last_request_is_not_told_as_current(home: Home) -
     for key in NOT_JUDGED:
         assert status[key] is None, key
     assert status["temperature"] == {"share_of_start": None}
-    assert status["power"]["asked_w"] is None
+    assert (status["power"]["asked_w"], status["power"]["end_w"]) == (None, None)
     assert status["zones_not_readable"] == 2
     for row in (await call(home.hass, "zones"))["zones"]:
         assert (row["request"], row["demand_pct"], row["role"]) == (None, None, "unreadable")
-        for key in ("share_of_start", "asked_w", "in_call", "holds_call", "to_end", "to_end_w"):
+        for key in ("share_of_start", "asked_w", "in_call", "holds_call", "to_end", "end_w"):
             assert row[key] is None, (row["name"], key)
 
 
@@ -1819,13 +1833,14 @@ async def test_settings_of_a_fresh_plugin_are_the_defaults(home: Home) -> None:
         "limit_k": (0.1, "°C"),
         "end_k": (0.1, "°C"),
         "lasts_min": (0, "min"),
+        "hysteresis_w": (50, "W"),
         "overrun_by": ("minutes", None),
         "overrun_min": (5, "min"),
         "pump_entity": (None, None),
     }
     assert rows["overrun_by"]["value_text"] == choice_text("en", "overrun_by", "minutes")
     assert rows["limit_k"]["value_text"] is None
-    assert not_in_use(data) == {"pump_entity"}
+    assert not_in_use(data) == BY_POWER | {"pump_entity"}
     (zone,) = data["zones"]
     assert set(zone) == ZONE_SETTING_KEYS
     assert zone == {
@@ -1861,6 +1876,7 @@ async def test_settings_stored(home: Home, unit: str) -> None:
                 "limit_k": 0.2,
                 "end_k": 0.3,
                 "lasts_s": 600.0,
+                "hysteresis_w": 80.0,
             },
             "heat": {"overrun_s": 900.0},
         },
@@ -1877,6 +1893,7 @@ async def test_settings_stored(home: Home, unit: str) -> None:
         "limit_k": (0.36 if degrees else 0.2, 0.18 if degrees else 0.1, unit),
         "end_k": (0.54 if degrees else 0.3, 0.18 if degrees else 0.1, unit),
         "lasts_min": (10, 0, "min"),
+        "hysteresis_w": (80, 50, "W"),  # watts in either unit
         "overrun_min": (15, 5, "min"),
     }
     for key, (value, default, shown_unit) in expected.items():
@@ -1907,7 +1924,7 @@ async def test_settings_stored(home: Home, unit: str) -> None:
 @pytest.mark.parametrize(
     ("options", "off"),
     [
-        ({"zones": {"z1": {"way": "temperature"}}}, {"pump_entity"}),
+        ({"zones": {"z1": {"way": "temperature"}}}, BY_POWER | {"pump_entity"}),
         ({"zones": {"z1": {"way": "percent"}}}, BY_TEMPERATURE | {"pump_entity"}),
         (
             {"zones": {"z1": {"way": "percent"}, "z2": {"way": "temperature"}}},
@@ -1915,20 +1932,20 @@ async def test_settings_stored(home: Home, unit: str) -> None:
         ),
         (
             {"zones": {"z1": {"way": "temperature"}}, "heat": {"pump_entity_id": PUMP}},
-            {"overrun_min"},
+            BY_POWER | {"overrun_min"},
         ),
-        ({"zones": {"z1": {}}}, BY_TEMPERATURE | {"pump_entity"}),
+        ({"zones": {"z1": {}}}, BY_TEMPERATURE | BY_POWER | {"pump_entity"}),
         (  # a zone VT does not count calls by nothing
             {"zones": {"z1": {"way": "temperature"}, "z3": {"way": "percent"}}},
-            {"pump_entity"},
+            BY_POWER | {"pump_entity"},
         ),
         (
             {"zones": {"z1": {"way": "sideways"}}},
-            BY_TEMPERATURE | {"pump_entity"},
+            BY_TEMPERATURE | BY_POWER | {"pump_entity"},
         ),
         (
             {"zones": {"z1": {"way": "temperature"}}, "heat": {"pump_entity_id": 7}},
-            {"pump_entity"},
+            BY_POWER | {"pump_entity"},
         ),
     ],
     ids=["temperature", "percent", "both", "pump", "no_way", "not_counted", "bad_way", "bad_pump"],

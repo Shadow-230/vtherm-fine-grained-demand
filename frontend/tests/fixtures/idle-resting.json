@@ -23,7 +23,7 @@
       "own_limit": null,
       "own_limit_w": 150,
       "to_end": null,
-      "to_end_w": 350,
+      "end_w": null,
       "temperature": 20.2,
       "setpoint": 21.0
     },
@@ -46,7 +46,7 @@
       "own_limit": null,
       "own_limit_w": null,
       "to_end": null,
-      "to_end_w": 150,
+      "end_w": null,
       "temperature": 20.7,
       "setpoint": 21.0
     }
@@ -55,8 +55,10 @@
   "issues": [],
   "house": {
     "shortage_fill": null,
-    "asked_w": 200,
+    "asked_w": 600,
     "threshold_w": 150,
+    "hysteresis_w": 50,
+    "end_w": 100,
     "ran": true
   }
 }

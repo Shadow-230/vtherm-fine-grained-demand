@@ -1,7 +1,7 @@
 // What the tab's tests share: sample answers of the plugin's `history` command, as `history.py` and
 // `core/history.py` (`answer_of`) send them: `{from, to, zones: [{id, title}], points: [[t, shortage|null,
-// asked_w|null, threshold_w|null, call|null, "plugin"|"vt", [[zone index, state]]]], gaps: [[from, to]]}`; the
-// shortage is a share of the start (1), the two others are watts. Generic sample values only; every answer is
+// asked_w|null, threshold_w|null, call|null, "plugin"|"vt", [[zone index, state]], end_w|null]], gaps: [[from,
+// to]]}`; the shortage is a share of the start (1), the three others are watts. Generic sample values only; every answer is
 // built here, none is read from a shared file.
 import { historyOf, type HistoryView } from "../src/history";
 
@@ -16,7 +16,8 @@ export const COMMAND = "vtherm_zone_boiler_demand/history";
 export type Record_ = Record<string, unknown>;
 
 /** One row of `points`: the time, the watts the zones by power ask for, the call, the threshold, who decided,
- * the zones that changed, and what the zones by temperature fill of their start (`null`: none). */
+ * the zones that changed, what the zones by temperature fill of their start (`null`: none), and the watts under which
+ * those by power end a call (`null`: a record that does not say). */
 export function row(
   at: number,
   asked: number | null,
@@ -25,8 +26,9 @@ export function row(
   by: string | null = "plugin",
   changes: unknown[] = [],
   shortage: number | null = null,
+  end: number | null = null,
 ): unknown[] {
-  return [at, shortage, asked, threshold, call, by, changes];
+  return [at, shortage, asked, threshold, call, by, changes, end];
 }
 
 /** An empty record of a day with two zones, no point, no gap. */

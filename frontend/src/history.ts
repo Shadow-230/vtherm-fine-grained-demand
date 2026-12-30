@@ -11,6 +11,8 @@
 //   zero: each is its own kind (`nodata`) and has its own words.
 // - By power, how near is the watts asked for as a share of Versatile Thermostat's threshold as it was then; where
 //   there was none, there is no share. By temperature the plugin gives the share itself. The two are never added.
+// - The watts under which a call by power ends are the plugin's own, as they were then. By temperature there is no such
+//   level: a call goes on until each zone has had enough.
 // - Where Versatile Thermostat (or another plugin) decided, the plugin's own call is not what the
 //   boiler followed: the stretch is `vt`, whatever the call said.
 // - A point names only the zones that changed; a zone it does not name is as it was.
@@ -57,6 +59,9 @@ export interface HistoryPoint {
   decidedBy: Decider;
   /** The zones that changed since the point before (the first names every zone). */
   changes: { zone: number; mark: Mark }[];
+  /** The watts under which the zones by power together end a call, by the setting then, at most the threshold; 0: only
+   * once they ask for nothing; `null`: no threshold, or not known (a record of an earlier version has none). */
+  endW: number | null;
 }
 
 export interface HistoryView {
@@ -118,14 +123,17 @@ function pointOf(value: unknown, zones: number): HistoryPoint {
     }
     changes.push({ zone: index, mark: typeof state === "string" && MARKS.includes(state) ? (state as Mark) : "unknown" });
   }
+  const threshold = amount(value[3]) || null; // a threshold of nothing is none
+  const end = amount(value[7]);
   return {
     at: timeOf(value[0], "points"),
     shortage: amount(value[1]),
     askedW: amount(value[2]),
-    thresholdW: amount(value[3]) || null, // a threshold of nothing is none
+    thresholdW: threshold,
     call: typeof value[4] === "boolean" ? value[4] : null,
     decidedBy: deciderOf(value[5]),
     changes,
+    endW: threshold === null || end === null || end > threshold ? null : end,
   };
 }
 
@@ -308,7 +316,8 @@ export type ZoneKind = Mark | "nodata";
  * plugin decided; `nodata`. */
 export type CallKind = "heat" | "idle" | "vt" | "nodata";
 
-/** A stretch of the upper chart: what the zones asked for, the threshold and who decided, as they were then. */
+/** A stretch of the upper chart: what the zones asked for, the start and the end by power and who decided, as they were
+ * then. */
 export interface LevelSpan {
   from: number;
   to: number;
@@ -317,6 +326,9 @@ export interface LevelSpan {
   shortage: number | null;
   askedW: number | null;
   thresholdW: number | null;
+  endW: number | null;
+  /** The plugin's call; `null`: none, or not known. */
+  call: boolean | null;
   decidedBy: Decider;
 }
 
@@ -419,6 +431,19 @@ export function shareOf(span: LevelSpan, way: Way): number | null {
   return span.askedW === null || span.thresholdW === null ? null : span.askedW / span.thresholdW;
 }
 
+/** Where a call by power ended then, as a share of the start: 1 at the start itself, 0 only at nothing; `null` where that
+ * is not known, or another decided. */
+export function endOf(span: LevelSpan): number | null {
+  if (span.gap || span.decidedBy !== "plugin" || span.endW === null || span.thresholdW === null) return null;
+  return span.endW / span.thresholdW;
+}
+
+/** Whether the call went on though the zones by power together asked for less than its end: something else held it, a
+ * zone with its own watts or by temperature. */
+export function heldByOthers(span: LevelSpan): boolean {
+  return endOf(span) !== null && span.call === true && span.askedW !== null && span.askedW < (span.endW ?? 0);
+}
+
 /** The model of a record: what to draw for each moment of the day. */
 export function modelOf(view: HistoryView): HistoryModel {
   const moments = momentsOf(view);
@@ -442,6 +467,8 @@ export function modelOf(view: HistoryView): HistoryModel {
       shortage: point?.shortage ?? null,
       askedW: point?.askedW ?? null,
       thresholdW: point?.thresholdW ?? null,
+      endW: point?.endW ?? null,
+      call: point?.call ?? null,
       decidedBy: point?.decidedBy ?? "unknown",
     });
     call.push({ from: moment.from, to: moment.to, kind: point === undefined ? "nodata" : callKindOf(point) });
@@ -456,6 +483,8 @@ export function modelOf(view: HistoryView): HistoryModel {
       a.shortage === b.shortage &&
       a.askedW === b.askedW &&
       a.thresholdW === b.thresholdW &&
+      a.endW === b.endW &&
+      a.call === b.call &&
       a.decidedBy === b.decidedBy,
   );
   return {
@@ -703,8 +732,9 @@ function range(from: number, to: number, reference: number, language: string): s
   return `${dayClockText(from, reference, language)}–${clockText(to, language)}`;
 }
 
-/** What one way asked for in a stretch, in words: "1200 W of 1500 W", or by temperature "too little"; `null`
- * where that is not known. */
+/** What one way asked for in a stretch, in words: "1200 W of 1500 W, stops under 1450 W", or by temperature "too
+ * little"; `null` where that is not known. The end in the gauge's own words, where the plugin decided; not while a call
+ * goes on under it, which something else holds. */
 function levelWords(span: LevelSpan, way: Way, t: Translate, language: string): string | null {
   if (span.gap) return null;
   if (way === "temperature") {
@@ -713,9 +743,12 @@ function levelWords(span: LevelSpan, way: Way, t: Translate, language: string): 
   }
   if (span.askedW === null) return null;
   const asked = wattsText(span.askedW, language);
-  return span.thresholdW === null
-    ? t("dashboard.chart.level.no_threshold", { asked })
-    : t("dashboard.chart.level.power", { asked, start: wattsText(span.thresholdW, language) });
+  if (span.thresholdW === null) return t("dashboard.chart.level.no_threshold", { asked });
+  const power = t("dashboard.chart.level.power", { asked, start: wattsText(span.thresholdW, language) });
+  const end = endOf(span);
+  if (end === null || heldByOthers(span)) return power;
+  const key = end <= 0 ? "ends_at_nothing" : end < 1 ? "ends_under" : "ends_at_start";
+  return `${power}, ${t(`dashboard.overview.gauge.${key}`, { power: wattsText(span.endW, language) })}`;
 }
 
 /** The name of a way as a label: "By power", "By temperature". */

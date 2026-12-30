@@ -1,12 +1,14 @@
-"""A home whose zones all call one way decides as it did before the two ways had sums of their own.
+"""A home whose zones all call by temperature decides as it did before the two ways had sums of
+their own, and before a call by power ended in watts.
 
 Long seeded walks of small homes: relays in their pauses, valves shutting, zones going silent or
-out of use, the boiler by VT's word and a home that waits. Every answer goes into a digest; the
-expected digests were taken from the plugin as it stood with one common sum (commit b8e8a7c).
-By temperature ``lasts_s`` is 0 or 5 min; by power it is 0 and no watts are written in.
+out of use, the boiler by VT's word and a home that waits; ``lasts_s`` is 0 or 5 min. Every answer
+goes into a digest; the expected digests were taken from the plugin as it stood with one common sum
+(commit b8e8a7c). VT's threshold and the zones' powers are given and change nothing.
 
-Not recorded, being named or measured anew: the sum's field (the sum of the parts is recorded),
-a zone's own limit by power, and the reason "not_alone", which stands where "below_limit" did.
+Not recorded, being named or measured anew: the sum's field (the sum of the parts is recorded) and
+the reason "not_alone", which stands where "below_limit" did. By power the rule is another one
+since: ``test_house.py`` walks such homes beside the rule worked out a second time.
 """
 
 from __future__ import annotations
@@ -48,17 +50,15 @@ VALVES: tuple[dict[str, bool], ...] = (
 )
 
 
-def _zone_result(
-    valve: dict[str, bool], since: float | None, value: float, way: Way, odd: str
-) -> ZoneResult:
+def _zone_result(valve: dict[str, bool], since: float | None, value: float, odd: str) -> ZoneResult:
     values: dict[str, Any] = dict.fromkeys(
         ("open", "open_now", "opening", "held_open", "counts", "resting", "gone"), False
     )
     values.update(opening_known=False, blocked=None, unsure=False, state=ZoneState())
     values.update(valve)
     values["open_since"] = since if values["counts"] else None
-    values["shortage_k"] = value if way is Way.TEMPERATURE else -3.0
-    values["demand"] = value if way is Way.PERCENT else 0.01
+    values["shortage_k"] = value
+    values["demand"] = 0.01
     if odd == "silent":
         values.update(unsure=True, shortage_k=None)
     elif odd == "off":
@@ -72,30 +72,25 @@ def _zone_result(
     return ZoneResult(**values)
 
 
-def walk(way: Way, seed: int) -> tuple[str, dict[str, int]]:
+def walk(seed: int) -> tuple[str, dict[str, int]]:
     """The digest of every answer of ``HOMES`` homes over an hour each, and what they met."""
     rng = random.Random(seed)
     digest = hashlib.sha256()
     met = {"heat": 0, "idle": 0, "call": 0, "joined": 0, "held cold": 0, "too short": 0}
-    temperature = way is Way.TEMPERATURE
-    values = (
-        (-0.5, -0.1, -0.05, 0.03, 0.05, 0.06, 0.09, 0.1, 0.11, 0.2, 0.3, 1.0)
-        if temperature
-        else (0.0, 0.04, 0.05, 0.06, 0.07, 0.1, 0.15, 0.2, 0.35, 0.5, 1.0)
-    )
+    values = (-0.5, -0.1, -0.05, 0.03, 0.05, 0.06, 0.09, 0.1, 0.11, 0.2, 0.3, 1.0)
     for _ in range(HOMES):
         params = HouseParams(
             limit_k=rng.choice((0.0, 0.1, 0.2)),
-            lasts_s=rng.choice((0.0, 300.0)) if temperature else 0.0,
+            lasts_s=rng.choice((0.0, 300.0)),
         )
         threshold_w = rng.choice((150.0, 350.0, 1500.0, 0.0, None))
         names = ["hall", "bath", "den", "attic"][: rng.randint(1, 4)]
         zones = {
             name: {
                 "settings": ZoneSettings(
-                    way=way,
+                    way=Way.TEMPERATURE,
                     may_call=rng.random() < 0.7,
-                    own=rng.choice((None, None, 0.1, 0.4)) if temperature else None,
+                    own=rng.choice((None, None, 0.1, 0.4)),
                     keep=rng.choice(list(Keep)),
                 ),
                 "weight": rng.choice((0.5, 1.0, 2.0)),
@@ -123,7 +118,7 @@ def walk(way: Way, seed: int) -> tuple[str, dict[str, int]]:
                     )
             calls = {
                 name: ZoneCall(
-                    _zone_result(zone["valve"], zone["since"], zone["value"], way, zone["odd"]),
+                    _zone_result(zone["valve"], zone["since"], zone["value"], zone["odd"]),
                     zone["settings"],
                     zone["weight"],
                     power_w=zone["power"],
@@ -144,9 +139,7 @@ def walk(way: Way, seed: int) -> tuple[str, dict[str, int]]:
                     share.role.value,
                     None if share.value is None else round(share.value, 9),
                     round(share.part, 9),
-                    round(share.own_limit, 9)
-                    if temperature and share.own_limit is not None
-                    else None,
+                    None if share.own_limit is None else round(share.own_limit, 9),
                     share.member,
                     share.holds,
                 )
@@ -176,22 +169,17 @@ def walk(way: Way, seed: int) -> tuple[str, dict[str, int]]:
     return digest.hexdigest(), met
 
 
-GOLDEN: dict[tuple[Way, int], str] = {
-    (Way.TEMPERATURE, 1): "1a78154d543dfcfa72f495f26884d631c05e66bb02fea462d2eb99c1ce5cfdae",
-    (Way.TEMPERATURE, 2): "8efcc358e0d55005e919afdb1254028f764307dc6c84121e1b35fd5ac287228e",
-    (Way.TEMPERATURE, 3): "fae03af7c46137651c7f7b62c67f1b96f83731ec4f09f61567e9c971e5fbf0f3",
-    (Way.PERCENT, 1): "f967872fd3b948b6edfe508b2afd2cf3fb1ff885c8151df4d1eef934da137b67",
-    (Way.PERCENT, 2): "2a34c31459f41d0b1dbccfda3075786d8cd4aa5aa3a86319c6e7a616b737beba",
-    (Way.PERCENT, 3): "0d79ea0b1d974761f6e073d89d1ea3a11c52235d1f37a38fb41eacd50f637bab",
+GOLDEN = {
+    1: "1a78154d543dfcfa72f495f26884d631c05e66bb02fea462d2eb99c1ce5cfdae",
+    2: "8efcc358e0d55005e919afdb1254028f764307dc6c84121e1b35fd5ac287228e",
+    3: "fae03af7c46137651c7f7b62c67f1b96f83731ec4f09f61567e9c971e5fbf0f3",
 }
 
 
-@pytest.mark.parametrize(("way", "seed"), list(GOLDEN), ids=lambda value: str(value))
-def test_a_home_of_one_way_answers_as_before(way: Way, seed: int) -> None:
-    found, met = walk(way, seed)
+@pytest.mark.parametrize("seed", list(GOLDEN))
+def test_a_home_by_temperature_answers_as_before(seed: int) -> None:
+    found, met = walk(seed)
     assert met["heat"] > 500, met
     assert met["idle"] > 500, met
-    assert met["joined"] > 100, met
-    assert met["held cold"] > 100, met
-    assert met["too short"] > 100 or way is Way.PERCENT, met
-    assert found == GOLDEN[way, seed]
+    assert min(met["joined"], met["held cold"], met["too short"]) > 100, met
+    assert found == GOLDEN[seed]

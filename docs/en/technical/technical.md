@@ -115,14 +115,19 @@ heat (a wish), whether the valve or relay is reported open and for how long, and
 the OFF phase it can bridge. A zone without a fresh temperature is unsure: it has no part and no place
 in a call.
 
-**The house's decision.** `decide` sums the zones of each way apart, and the two sums are never added.
-By temperature a zone's part is the shortage over its own limit, which comes from its power beside the
-median of the zones; a sum of 1 starts a call. By power a zone asks for its request times its power, in
-watts; a sum at VT's power threshold starts a call. Either sum needs one of its zones reported open. A zone with watts of its own also starts one when it
-asks for them; a zone that may not call alone adds at most as much as the others of its way. After the
-start the call is one for the house: it is taken back while the boiler has not run, and goes on until the
-zones that hold it are done. "Heat" is given in one place, only while the water has a way. Every decision
-names each zone's part in it (`ZoneShare`), and the texts on the screen are made from those codes only.
+**The house's decision.** `decide` sums the zones of each way apart, and the two sums are never added. By
+temperature a zone's part is the shortage over its own limit, which comes from its power beside the median
+of the zones; a sum of 1 starts a call. By power a zone asks for its request times its power, in watts; a
+sum at VT's power threshold starts a call. Either sum needs one of its zones reported open. A zone with
+watts of its own also starts one when it asks for them; a zone that may not call alone adds at most as
+much as the others of its way. After the start the call is one for the house: it is taken back while the
+boiler has not run, and goes on until the zones that hold it are done. By temperature each zone holds it
+to its own end. By power the zones hold it together while their sum, the call's resting relays included, is
+not under the threshold minus `hysteresis_w`, and a zone with watts of its own while it is not under them
+minus the same; each only once it has been reached in the call. While neither holds, a zone by power is
+only heated along: for the others it is as if it were not in the call. Every request above 0 counts.
+"Heat" is given in one place, only while the water has a way. Every decision names each zone's part in it
+(`ZoneShare`), and the texts on the screen are made from those codes only.
 
 **The flags** (`rogue.py`, `never.py`) tell the user about a zone. They change no decision.
 
@@ -205,7 +210,7 @@ Their registry entries stay, so the same entities come back.
 
 | Command | Who may ask | What it gives |
 |---|---|---|
-| `vtherm_zone_boiler_demand/dashboard` | any signed-in user | what the entities and the repairs show now, with how near each way is to a start, VT's power threshold, and each zone's way, share or watts, power, own limit, temperature and setpoint in HA's unit |
+| `vtherm_zone_boiler_demand/dashboard` | any signed-in user | what the entities and the repairs show now, with how near each way is to a start, VT's power threshold, the hysteresis and where a call by power ends, and each zone's way, share or watts, power, own limit, temperature and setpoint in HA's unit |
 | `vtherm_zone_boiler_demand/history` | any signed-in user | the last 24 hours for the chart |
 | `vtherm_zone_boiler_demand/settings` | administrators | the settings pages with their texts, values and ranges |
 | `vtherm_zone_boiler_demand/settings/save` | administrators | saves one page, or says what is wrong with it |

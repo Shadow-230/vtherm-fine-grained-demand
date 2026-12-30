@@ -66,7 +66,7 @@
         "no_way": "Way of calling not chosen",
         "no_percent": "Do not say how much power they ask for: they do not call",
         "no_power": "Will not start the boiler: the power threshold or their power is missing in Versatile Thermostat",
-        "not_alone": "May not call the boiler alone"
+        "not_alone": "May not call the boiler alone, and count towards a start for no more than the others together"
       },
       "more": "More on the page “Overview”",
       "limits": {
@@ -74,7 +74,10 @@
       },
       "end": {
         "temperature": "{zone}: until it is {left} warmer",
-        "power": "{zone}: until it asks for {left} less",
+        "power": "{zone}: until it asks for less than {power}",
+        "power_nothing": "{zone}: until it stops asking",
+        "together": "Zones by power: until they ask for less than {power} together",
+        "together_nothing": "Zones by power: until they stop asking",
         "unknown": "{zone}: not known now",
         "others": "{zone}: while other zones are heated, then by its setting",
         "along": "{zone}: only heated along, the call does not wait for it"
@@ -103,7 +106,10 @@
       "alone_power": "Starts the boiler by itself when it asks for {limit}",
       "not_alone": "Never alone, only helps the others",
       "until_temperature": "The call goes on until it is {left} warmer",
-      "until_power": "The call goes on until it asks for {left} less",
+      "until_power": "Holds the call by itself until it asks for less than {power}",
+      "until_power_nothing": "Holds the call by itself until it stops asking",
+      "until_together": "The zones by power hold the call together until they ask for less than {power}",
+      "until_together_nothing": "The zones by power hold the call together until they stop asking",
       "until_others": "The call goes on while other zones are heated, then by its setting"
     },
     "tile": {
@@ -156,13 +162,19 @@
     "overview": {
       "now": "Now",
       "near": "How near the boiler is to starting",
+      "until": "How long the call goes on",
       "day": "The last hours",
       "zones": "Zones",
       "repairs": "Problems the plugin reports",
       "no_zones": "No zone to show",
       "gauge": {
         "none": "Nothing to show now.",
-        "start_power": "starts at {power} together",
+        "start_power": "starts at {power}",
+        "start_together": "starts at {power} together",
+        "ends_under": "stops under {power}",
+        "ends_together": "held together down to {power}",
+        "ends_at_start": "stops below it",
+        "ends_at_nothing": "stops when nobody asks",
         "start_temperature": "starts at the mark",
         "no_threshold": "no power threshold in VT",
         "ran": "the call goes on",
@@ -219,6 +231,9 @@
       "levels_aria": "How near the open zones were to starting the boiler over the last hours. The rows below say what each zone and the boiler's call did.",
       "levels_aria_compact": "How near the open zones were to starting the boiler over the last hours.",
       "start_label": "the boiler starts",
+      "end_label": "the boiler stops",
+      "end_label_power": "stops by power",
+      "end_label_together": "held together to here",
       "zones_title": "Zones",
       "call_row": "Boiler call (the plugin's call, not the flame)",
       "legend": {

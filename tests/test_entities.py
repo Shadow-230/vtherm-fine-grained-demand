@@ -139,6 +139,7 @@ HEAT_CALL_KEYS = {
     "vt_thresholds",
     "vt_boiler",
     "asked_w",
+    "end_w",
     "temperature_unit",
     "vt_power_threshold",
     "zones_calling",
@@ -165,7 +166,7 @@ ZONE_KEYS = {
     "own_limit",
     "own_limit_w",
     "to_end",
-    "to_end_w",
+    "end_w",
     "asking_share",
     "rogue",
     "never",
@@ -749,7 +750,7 @@ async def test_a_zone_by_power_without_a_usable_power_shows_no_watts_of_its_own(
     await site.advance(SETTLED_S)
     zone = site.zone_request("z1").attributes
     assert zone["role"] == Role.NO_POWER.value
-    for key in ("asked_w", "power_w", "own_limit_w", "to_end_w"):
+    for key in ("asked_w", "power_w", "own_limit_w", "end_w"):
         assert zone[key] is None, key
     assert site.heat().attributes["asked_w"] is None  # nothing is known: no sum, not nought
     assert site.runtime.answer is Outcome.IDLE
@@ -1425,10 +1426,16 @@ async def test_the_lists_of_the_heat_call(site: Site) -> None:
 async def test_a_zone_in_the_call_that_does_not_hold_it_is_not_named_in_the_call(
     site: Site, other_open: bool
 ) -> None:
-    """May not call alone and "never": it holds the call only beside another zone's open valve."""
+    """May not call alone and "never": it holds the call only beside another zone's open valve. The
+    caller is a relay: in its pause it goes on asking, so the call lasts."""
     site.way = Way.PERCENT
     site.vt()
-    site.add_zone("caller", on_percent=1.0)
+    relay = {"thermostat_type": "thermostat_over_switch"}
+    caller = site.add_zone("caller", on_percent=0.5, cycle_min=30)
+    caller.entry_infos = {**caller.entry_infos, **relay}
+    entry = site.vt_entries["caller"]
+    data = {**entry.data, **relay, "cycle_min": 30}
+    site.hass.config_entries.async_update_entry(entry, data=data)
     site.add_zone("small", on_percent=1.0)
     await site.setup(
         options={"zones": {"small": {"way": "percent", "start_by": "helps", "keep": "never"}}}
@@ -1577,7 +1584,7 @@ async def test_the_zone_attributes_have_exactly_the_plans_keys_and_values(site: 
     assert attrs["demand"] == 100.0
     assert attrs["shortfall"] == 1.5
     assert (attrs["asked_w"], attrs["power_w"]) == (None, None)  # by temperature
-    assert (attrs["own_limit_w"], attrs["to_end_w"]) == (None, None)
+    assert (attrs["own_limit_w"], attrs["end_w"]) == (None, None)
     assert attrs["own_limit"] == 0.1
     assert attrs["to_end"] == 1.6  # its shortage and the end above the setpoint
     assert attrs["rogue"] is False
@@ -1608,7 +1615,7 @@ async def test_a_zone_nobody_has_chosen_a_way_for_says_so(site: Site) -> None:
     assert state.attributes["role"] == Role.NO_WAY.value
     assert state.attributes["own_limit"] is None
     assert state.attributes["to_end"] is None
-    for key in ("asked_w", "power_w", "own_limit_w", "to_end_w"):
+    for key in ("asked_w", "power_w", "own_limit_w", "end_w"):
         assert state.attributes[key] is None, key
     assert site.heat().state == "off"
     assert site.heat().attributes["zones_calling"] == []
@@ -1646,7 +1653,7 @@ def test_a_figure_is_never_shown_as_reached_while_it_is_not(
         ({"way": "percent"}, 1000.0, "400", 400),
         ({"way": "percent"}, 1500.0, "1000", 1000),
         ({"way": "percent"}, 1000.0, "1000", 1000),
-        ({"way": "percent"}, 1000.0, "50", 70),  # 7 % of its power, the least that counts
+        ({"way": "percent"}, 1000.0, "50", 50),  # however little that is
         ({"way": "percent"}, 1000.0, "1001", None),  # never by itself
         ({"way": "percent"}, 1000.0, "0", None),
         ({"way": "percent"}, 1.0, "400", None),  # VT's own default is no power
@@ -1654,7 +1661,7 @@ def test_a_figure_is_never_shown_as_reached_while_it_is_not(
         ({"way": "percent", "start_by": "alone_from", "own_w": 300.0}, 1000.0, "0", 300),
         ({"way": "percent", "start_by": "alone_from", "own_w": 300.0}, 1000.0, "200", 200),
         ({"way": "percent", "start_by": "alone_from", "own_w": 1500.0}, 1000.0, "0", 1000),
-        ({"way": "percent", "start_by": "alone_from", "own_w": 20.0}, 1000.0, "0", 70),
+        ({"way": "percent", "start_by": "alone_from", "own_w": 20.0}, 1000.0, "0", 20),
         ({"way": "percent", "start_by": "alone_from", "own_w": 300.0}, 1.0, "400", None),
     ],
 )
@@ -1719,35 +1726,65 @@ async def test_the_way_to_the_end(site: Site) -> None:
     settings = site.runtime.settings
 
     def to_end(
-        way: Way,
+        way: Way = Way.TEMPERATURE,
         *,
         shortage: float | None = 0.3,
-        demand: float | None = 0.4,
         member: str | None = "caller",
         unit: str = CELSIUS,
     ) -> Any:
         changed = replace(
             view,
             settings=replace(view.settings, way=way),
-            result=replace(view.result, shortage_k=shortage, demand=demand),
+            result=replace(view.result, shortage_k=shortage),
         )
-        asked = None if demand is None else demand * 1000.0  # what its share says it asks for
-        found = zone_attributes(
-            changed, replace(share, member=member, asked_w=asked), settings, unit
-        )
-        here, there = ("to_end_w", "to_end") if way is Way.PERCENT else ("to_end", "to_end_w")
-        assert found[there] is None
-        return found[here]
+        found = zone_attributes(changed, replace(share, member=member), settings, unit)
+        assert found["end_w"] is None  # its watts hold nothing
+        return found["to_end"]
 
-    assert to_end(Way.TEMPERATURE) == 0.4
-    assert to_end(Way.PERCENT) == 350  # 400 W asked, 5 % of its 1000 W ends the call
-    assert to_end(Way.TEMPERATURE, shortage=-0.2) == 0.0
-    assert to_end(Way.PERCENT, demand=0.01) == 0
-    assert to_end(Way.TEMPERATURE, unit=FAHRENHEIT) == 0.72  # a difference: no offset
-    assert to_end(Way.TEMPERATURE, member=None) is None
-    assert to_end(Way.PERCENT, member=None) is None
-    assert to_end(Way.TEMPERATURE, shortage=None) is None
-    assert to_end(Way.PERCENT, demand=None) is None
+    assert to_end() == 0.4
+    assert to_end(shortage=-0.2) == 0.0
+    assert to_end(unit=FAHRENHEIT) == 0.72  # a difference: no offset
+    assert to_end(member=None) is None
+    assert to_end(shortage=None) is None
+    assert to_end(Way.PERCENT) is None  # by power the end is a figure of its own
+
+
+@pytest.mark.parametrize(
+    ("end_w", "holds", "expected"),
+    [
+        (250.0, True, 250),
+        (249.2, True, 250),  # a limit: up, as the start is
+        (0.0, True, 0),  # until it asks for nothing
+        (None, True, None),  # the sum holds the call, not its own watts
+        (250.0, False, None),  # it holds nothing
+        (math.nan, True, None),
+        (math.inf, True, None),
+    ],
+)
+async def test_the_end_of_a_zones_own_watts_is_shown_only_while_they_hold_the_call(
+    site: Site, end_w: float | None, holds: bool, expected: int | None
+) -> None:
+    site = await mixed_site(site)
+    view, share = site.view("z1"), site.share("z1")
+    share = replace(share, end_w=end_w, holds=holds)
+    settings = site.runtime.settings
+    by_power = replace(view, settings=replace(view.settings, way=Way.PERCENT))
+    assert zone_attributes(by_power, share, settings)["end_w"] == expected
+    assert zone_attributes(view, share, settings)["end_w"] is None  # by temperature: no watts
+
+
+@pytest.mark.parametrize(
+    ("end_w", "expected"),
+    [(300.0, 300), (299.2, 300), (0.0, 0), (None, None), (math.nan, None), (math.inf, None)],
+)
+async def test_the_end_of_the_sum_is_whole_or_nothing_and_only_while_it_is_current(
+    site: Site, end_w: float | None, expected: int | None
+) -> None:
+    site = await mixed_site(site)
+    snapshot = replace(site.snap, decision=replace(site.snap.decision, end_w=end_w))
+    assert heat_call_attributes(snapshot, Outcome.HEAT, False)["end_w"] == expected
+    assert heat_call_attributes(snapshot, Outcome.HEAT, True)["end_w"] is None  # it failed
+    assert heat_call_attributes(snapshot, Outcome.HEAT, False, blind=True)["end_w"] is None
 
 
 async def test_the_zone_attributes_round_demand_down_and_keep_two_decimals_of_a_kelvin(
@@ -1981,8 +2018,8 @@ async def test_a_failed_check_makes_every_state_unknown(site: Site) -> None:
         ("temperature", {"current_temperature": 20.96}, "none"),  # 0.04 K short
         ("temperature", {"current_temperature": 20.95}, "asks"),
         ("temperature", {"current_temperature": 21.5}, "none"),
-        ("percent", {"on_percent": 0.069}, "none"),
-        ("percent", {"on_percent": 0.07}, "asks"),
+        ("percent", {"on_percent": 0.0}, "none"),
+        ("percent", {"on_percent": 0.004}, "asks"),  # every request counts
         ("temperature", {"hvac_action": "cooling"}, "skipped"),
         ("percent", {"hvac_action": "cooling"}, "skipped"),
     ],

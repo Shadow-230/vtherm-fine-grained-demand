@@ -16,7 +16,7 @@
       },
       "home": {
         "title": "Home",
-        "description": "Every zone calls the boiler by temperature or by power; you choose it on the page “Zones”. The boiler starts when either group calls. Only zones with an open valve count.\n\n![By temperature: the living room lacks as much as the limit, so the boiler starts. The bedroom and the kitchen lack half the limit each: together they start it. The bedroom alone lacks half the limit: the boiler waits. By power, with a threshold of 1500 W: the living room asks for 1600 W, so the boiler starts. The bedroom asks for 800 W and the kitchen for 700 W: together they start it. The bedroom asks for 600 W and the study for 300 W: the boiler waits.]({pictures}/start-en.svg)\n\n**By power:** the boiler starts when these zones together ask for at least the power threshold of Versatile Thermostat (its entity “Power activation threshold”). {threshold_note} It heats until they stop asking; there is nothing to set here.\n\nIn Versatile Thermostat give the **Activation delay** (the time your valves need to open), the **Device power** of each zone, and a cycle of 30 minutes for thermostats on a relay.\n\n{power_note}",
+        "description": "Every zone calls the boiler by temperature or by power; you choose it on the page “Zones”. The boiler starts when either group calls. Only zones with an open valve count.\n\n![By temperature: the living room lacks as much as the limit, so the boiler starts. The bedroom and the kitchen lack half the limit each: together they start it. The bedroom alone lacks half the limit: the boiler waits. By power, with a threshold of 1500 W: the living room asks for 1600 W, so the boiler starts. The bedroom asks for 800 W and the kitchen for 700 W: together they start it. The bedroom asks for 600 W and the study for 300 W: the boiler waits.]({pictures}/start-en.svg)\n\nIn Versatile Thermostat give the **Activation delay** (the time your valves need to open), the **Device power** of each zone, and a cycle of 30 minutes for thermostats on a relay.\n\n{power_note}",
         "sections": {
           "temperature": {
             "name": "Zones that call by temperature",
@@ -30,6 +30,16 @@
               "limit_k": "This much too cold, a zone of middle power starts the boiler by itself; a stronger one sooner, a weaker one later. More: fewer starts, but the rooms get colder.",
               "end_k": "The zone calls the boiler until it is this much above its setpoint. More: fewer starts and longer burns, but the room gets a little warmer.",
               "lasts_min": "The boiler is called when heat has been short for this long; 0 is at once. More: a short dip starts nothing, but the zone waits longer."
+            }
+          },
+          "power": {
+            "name": "Zones that call by power",
+            "description": "The boiler starts when these zones together ask for at least the power threshold of Versatile Thermostat (its entity “Power activation threshold”). {threshold_note}",
+            "data": {
+              "hysteresis_w": "Hysteresis"
+            },
+            "data_description": {
+              "hysteresis_w": "The boiler stops this much under the threshold (350 W, 50 W: under 300 W); a zone “also alone, from a given power” likewise. More: fewer starts, longer burns. As large as the threshold: until nobody asks."
             }
           },
           "common": {
@@ -73,8 +83,8 @@
           "limit_by": "At this limit the zone starts the boiler by itself, if it may.\n\n{auto}\n\n{relay_note}",
           "own_k": "A higher limit: the zone calls later and helps others less.",
           "start_by": "{alone}\n\n**Never alone:** it helps zones by power only; when only this zone is cold, it gets no heat, not even in frost.\n\n{relay_note_w}",
-          "own_w": "When this zone asks for at least this much, the boiler starts for it alone. Below that it only adds its watts to the others'.",
-          "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day.\n\n**Never:** the zone waits until others start the boiler again."
+          "own_w": "When this zone asks for at least this much, the boiler starts for it alone. Below that it only adds its watts to the others'. It ends below this power minus the hysteresis from the page “Home”.",
+          "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day. By power: only while it asks for the threshold minus the hysteresis.\n\n**Never:** it waits until others start the boiler again."
         }
       },
       "many": {
@@ -87,7 +97,7 @@
         },
         "data_description": {
           "set_to": "By power they start the boiler from the power threshold in Versatile Thermostat. {threshold_note}\n\n{weak_note}\n\nA choice other than before removes what was set on a zone's own page: its own limit, and that it never calls the boiler alone. Those settings stand only there.",
-          "own_w": "When a ticked zone asks for at least this much, the boiler starts for it alone. The number has to fit each of them: at most its power, not a tiny part of it, and less than the power threshold in Versatile Thermostat."
+          "own_w": "When a ticked zone asks for at least this much, the boiler starts for it alone. The number has to fit each of them: at most its power, and less than the power threshold in Versatile Thermostat."
         },
         "submit": "Apply"
       }
@@ -95,7 +105,6 @@
     "error": {
       "out_of_range": "“{field}”: allowed from {low} to {high}.",
       "not_chosen": "“{field}”: choose one of the options.",
-      "own_too_low": "“{field}”: at least {low}.",
       "own_too_high": "“{field}”: at most {high}, as that is this zone's power.",
       "own_needless": "“{field}”: give less than {threshold}. From that threshold on a zone starts the boiler without this setting too.",
       "own_no_room": "This zone starts the boiler by itself already at the threshold of {threshold}. Choose “together with other zones”.",
@@ -128,7 +137,7 @@
             "state": {
               "alone": "One zone calls the boiler by itself",
               "together": "The open zones call the boiler together",
-              "lasting": "The call lasts until the zones in it have had enough",
+              "lasting": "The call goes on: its zones still need heat",
               "nothing": "No zone that can call needs heat",
               "below_limit": "Zones need heat, but together not yet enough to start the boiler",
               "not_alone": "A zone that may not call alone needs heat, but the others need too little",
@@ -170,6 +179,9 @@
           },
           "asked_w": {
             "name": "Power the zones ask for (W)"
+          },
+          "end_w": {
+            "name": "Ends when the zones together ask for less than (W)"
           },
           "vt_power_threshold": {
             "name": "Power threshold from Versatile Thermostat (W)"
@@ -284,7 +296,7 @@
           "role": {
             "name": "In the boiler call",
             "state": {
-              "calls": "Calls the boiler until it has had enough",
+              "calls": "Calls the boiler",
               "adds": "Counts together with the other zones",
               "held_open": "Its valve is open, but not at its request: does not count",
               "no_power": "Needs heat, but the power threshold or its own power is missing in VT: its watts do not count",
@@ -362,8 +374,8 @@
           "own_limit_w": {
             "name": "Alone from (W)"
           },
-          "to_end_w": {
-            "name": "Left until the end (W)"
+          "end_w": {
+            "name": "Ends when it asks for less than (W)"
           },
           "asking_share": {
             "name": "Share of time at full demand (%)"
@@ -527,7 +539,7 @@
       },
       "home": {
         "title": "Home",
-        "description": "Every zone calls the boiler by temperature or by power; you choose it on the page “Zones”. The boiler starts when either group calls. Only zones with an open valve count.\n\n![By temperature: the living room lacks as much as the limit, so the boiler starts. The bedroom and the kitchen lack half the limit each: together they start it. The bedroom alone lacks half the limit: the boiler waits. By power, with a threshold of 1500 W: the living room asks for 1600 W, so the boiler starts. The bedroom asks for 800 W and the kitchen for 700 W: together they start it. The bedroom asks for 600 W and the study for 300 W: the boiler waits.]({pictures}/start-en.svg)\n\n**By power:** the boiler starts when these zones together ask for at least the power threshold of Versatile Thermostat (its entity “Power activation threshold”). {threshold_note} It heats until they stop asking; there is nothing to set here.\n\nIn Versatile Thermostat give the **Activation delay** (the time your valves need to open), the **Device power** of each zone, and a cycle of 30 minutes for thermostats on a relay.\n\n{power_note}",
+        "description": "Every zone calls the boiler by temperature or by power; you choose it on the page “Zones”. The boiler starts when either group calls. Only zones with an open valve count.\n\n![By temperature: the living room lacks as much as the limit, so the boiler starts. The bedroom and the kitchen lack half the limit each: together they start it. The bedroom alone lacks half the limit: the boiler waits. By power, with a threshold of 1500 W: the living room asks for 1600 W, so the boiler starts. The bedroom asks for 800 W and the kitchen for 700 W: together they start it. The bedroom asks for 600 W and the study for 300 W: the boiler waits.]({pictures}/start-en.svg)\n\nIn Versatile Thermostat give the **Activation delay** (the time your valves need to open), the **Device power** of each zone, and a cycle of 30 minutes for thermostats on a relay.\n\n{power_note}",
         "sections": {
           "temperature": {
             "name": "Zones that call by temperature",
@@ -541,6 +553,16 @@
               "limit_k": "This much too cold, a zone of middle power starts the boiler by itself; a stronger one sooner, a weaker one later. More: fewer starts, but the rooms get colder.",
               "end_k": "The zone calls the boiler until it is this much above its setpoint. More: fewer starts and longer burns, but the room gets a little warmer.",
               "lasts_min": "The boiler is called when heat has been short for this long; 0 is at once. More: a short dip starts nothing, but the zone waits longer."
+            }
+          },
+          "power": {
+            "name": "Zones that call by power",
+            "description": "The boiler starts when these zones together ask for at least the power threshold of Versatile Thermostat (its entity “Power activation threshold”). {threshold_note}",
+            "data": {
+              "hysteresis_w": "Hysteresis"
+            },
+            "data_description": {
+              "hysteresis_w": "The boiler stops this much under the threshold (350 W, 50 W: under 300 W); a zone “also alone, from a given power” likewise. More: fewer starts, longer burns. As large as the threshold: until nobody asks."
             }
           },
           "common": {
@@ -584,8 +606,8 @@
           "limit_by": "At this limit the zone starts the boiler by itself, if it may.\n\n{auto}\n\n{relay_note}",
           "own_k": "A higher limit: the zone calls later and helps others less.",
           "start_by": "{alone}\n\n**Never alone:** it helps zones by power only; when only this zone is cold, it gets no heat, not even in frost.\n\n{relay_note_w}",
-          "own_w": "When this zone asks for at least this much, the boiler starts for it alone. Below that it only adds its watts to the others'.",
-          "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day.\n\n**Never:** the zone waits until others start the boiler again."
+          "own_w": "When this zone asks for at least this much, the boiler starts for it alone. Below that it only adds its watts to the others'. It ends below this power minus the hysteresis from the page “Home”.",
+          "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day. By power: only while it asks for the threshold minus the hysteresis.\n\n**Never:** it waits until others start the boiler again."
         }
       },
       "many": {
@@ -598,7 +620,7 @@
         },
         "data_description": {
           "set_to": "By power they start the boiler from the power threshold in Versatile Thermostat. {threshold_note}\n\n{weak_note}\n\nA choice other than before removes what was set on a zone's own page: its own limit, and that it never calls the boiler alone. Those settings stand only there.",
-          "own_w": "When a ticked zone asks for at least this much, the boiler starts for it alone. The number has to fit each of them: at most its power, not a tiny part of it, and less than the power threshold in Versatile Thermostat."
+          "own_w": "When a ticked zone asks for at least this much, the boiler starts for it alone. The number has to fit each of them: at most its power, and less than the power threshold in Versatile Thermostat."
         },
         "submit": "Apply"
       }
@@ -606,7 +628,6 @@
     "error": {
       "out_of_range": "“{field}”: allowed from {low} to {high}.",
       "not_chosen": "“{field}”: choose one of the options.",
-      "own_too_low": "“{field}”: at least {low}.",
       "own_too_high": "“{field}”: at most {high}, as that is this zone's power.",
       "own_needless": "“{field}”: give less than {threshold}. From that threshold on a zone starts the boiler without this setting too.",
       "own_no_room": "This zone starts the boiler by itself already at the threshold of {threshold}. Choose “together with other zones”.",
@@ -653,9 +674,7 @@
     "misfit": {
       "options": {
         "no_percent": "{zone}",
-        "own_too_low": "{zone} (at least {low})",
-        "own_too_high": "{zone} (at most {high}, its power)",
-        "own_no_room": "{zone} (starts the boiler by itself already at {threshold})"
+        "own_too_high": "{zone} (at most {high}, its power)"
       }
     },
     "keep": {

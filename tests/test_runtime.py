@@ -5548,6 +5548,10 @@ async def test_a_head_without_a_percentage_calls_by_temperature_while_it_heats(
 
 async def test_a_zones_settings_apply_at_once_in_a_running_call(home: Home) -> None:
     runtime = await house(home, True, thresholds=False)
+    home.power_threshold("350")
+    entry = home.hass.config_entries.async_get_entry("z1")
+    assert entry is not None
+    home.hass.config_entries.async_update_entry(entry, data={**entry.data, **KILOWATT})
     before = snap(runtime).decision
     since = view(runtime, "z1").result.open_since
     registrations = home.api.calls.count("register") if home.api else 0
@@ -5561,7 +5565,7 @@ async def test_a_zones_settings_apply_at_once_in_a_running_call(home: Home) -> N
     by_value = share_with(replace(BY_TEMPERATURE, own=0.5))
     assert (by_value.own_limit, by_value.part) == pytest.approx((0.5, 3.0))
     by_percent = share_with(BY_PERCENT)
-    assert (by_percent.value, by_percent.member) == (1.0, "caller")
+    assert (by_percent.value, by_percent.member, by_percent.holds) == (1.0, "caller", True)
     not_alone = share_with(replace(BY_PERCENT, may_call=False))
     assert (not_alone.member, not_alone.holds) == ("joined", True)  # while it is still cold
     assert runtime.command is True
@@ -5983,21 +5987,97 @@ async def test_a_power_threshold_switched_off_is_no_lost_one(home: Home) -> None
     assert runtime.command is True
 
 
-@pytest.mark.parametrize("then", ["3500", "0"])
-async def test_a_power_threshold_changed_in_mid_burn_ends_no_burn(home: Home, then: str) -> None:
-    """The zone is heated to its end, and only the next start goes by the new one."""
-    runtime = await asking_watts(home, 0.35)
+async def held_by_the_hysteresis(home: Home) -> ZbdRuntime:
+    """Two zones called with 400 W together; now they ask for 320 W: under VT's 350 W, and not under
+    the 300 W where the call ends."""
+    runtime = await asking_watts(home, 0.2, 0.2)
+    assert home.boiler.burning is True
+    home.fakes["z1"].on_percent = home.fakes["z2"].on_percent = 0.16
+    await home.advance(120)
+    decision = snap(runtime).decision
+    assert (decision.reason, decision.asked_w) == (HouseReason.LASTING, pytest.approx(320.0))
+    assert decision.end_w == pytest.approx(300.0)
+    assert (runtime.command, home.boiler.burning) == (True, True)
+    return runtime
+
+
+@pytest.mark.parametrize(
+    ("state", "unit"),
+    [("unavailable", "W"), (None, "W"), ("350", "BTU/h"), ("350", "kW")],
+    ids=["unavailable", "no-state", "another-unit", "a-thousand-times-higher"],
+)
+async def test_a_call_goes_on_to_the_end_by_the_last_power_threshold_read(
+    home: Home, state: str | None, unit: str
+) -> None:
+    """VT's number is lost for half an hour: the call neither ends nor goes on for ever."""
+    runtime = await held_by_the_hysteresis(home)
+    commands = list(home.boiler.commands)
+    if state is None:
+        home.hass.states.async_remove(POWER)
+    else:
+        home.power_threshold(state, unit)
+    await home.advance(1800)
+    assert snap(runtime).central.power_threshold_w != 350.0
+    assert snap(runtime).threshold_w == 350.0
+    assert snap(runtime).decision.end_w == pytest.approx(300.0)
+    assert (runtime.command, home.boiler.commands) == (True, commands)
+    home.fakes["z1"].on_percent = 0.139  # 299 W together
+    await home.advance(30)
+    assert (runtime.command, home.boiler.burning) == (False, False)
+
+
+@pytest.mark.parametrize(
+    ("then", "goes_on"),
+    [("370", True), ("371", False), ("3500", False), ("0", False), ("200", True), ("5", True)],
+)
+async def test_a_power_threshold_changed_in_a_call_moves_its_end_at_once(
+    home: Home, then: str, goes_on: bool
+) -> None:
+    """320 W hold it up to a threshold of 370 W. Raised further, or off, it ends the call at the
+    next evaluation."""
+    runtime = await held_by_the_hysteresis(home)
     commands = list(home.boiler.commands)
     home.power_threshold(then)
-    home.fakes["z1"].on_percent = 0.05
-    await home.advance(300)
-    assert runtime.command is True
-    assert home.boiler.commands == commands
-    home.fakes["z1"].on_percent = 0.04
     await home.advance(30)
-    assert runtime.command is False
-    home.fakes["z1"].on_percent = 1.0
-    await home.advance(300)
+    end_w = max(float(then) - 50.0, 0.0)
+    assert snap(runtime).decision.end_w == (pytest.approx(end_w) if goes_on else None)
+    assert (runtime.command, home.boiler.burning) == (goes_on, goes_on)
+    assert home.boiler.commands == (commands if goes_on else [*commands, False])
+
+
+@pytest.mark.parametrize(
+    ("hysteresis_w", "goes_on"), [(30.0, True), (29.0, False), (0.0, False), (5000.0, True)]
+)
+async def test_a_hysteresis_changed_in_a_call_moves_its_end_and_keeps_the_call(
+    home: Home, hysteresis_w: float, goes_on: bool
+) -> None:
+    """Judged at once by the new one, with no new start: what the sum has reached stays."""
+    runtime = await held_by_the_hysteresis(home)
+    commands, before = list(home.boiler.commands), snap(runtime).decision.state
+    changed = replace(HouseParams(), hysteresis_w=hysteresis_w)
+    runtime.apply_settings(replace(runtime.settings, house=changed))
+    for _ in range(2):
+        state = snap(runtime).decision.state
+        assert (runtime.command, state.on, state.sum_on) == (goes_on,) * 3
+        assert state.heat_since == (before.heat_since if goes_on else None)
+        await home.advance(60)
+    assert home.boiler.commands == (commands if goes_on else [*commands, False])
+
+
+async def test_an_evaluation_that_fails_leaves_a_call_held_under_the_threshold(home: Home) -> None:
+    """320 W would start nothing: after the failure the call still goes on to its end at 300 W."""
+    runtime = await held_by_the_hysteresis(home)
+    commands = list(home.boiler.commands)
+    with fail_evaluations():
+        await home.advance(60)
+        assert (runtime.failed, runtime.command) == (True, True)
+    await home.advance(30)
+    decision = snap(runtime).decision
+    assert (runtime.failed, runtime.command) == (False, True)
+    assert (decision.reason, decision.end_w) == (HouseReason.LASTING, pytest.approx(300.0))
+    assert home.boiler.commands == commands
+    home.fakes["z1"].on_percent = 0.139
+    await home.advance(30)
     assert runtime.command is False
 
 

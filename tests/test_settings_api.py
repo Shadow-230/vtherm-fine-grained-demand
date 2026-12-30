@@ -380,6 +380,7 @@ async def test_the_view_has_the_home_page_and_the_zones_page(house: House, tab: 
     assert view["unit"] == "°C"
     assert [section["id"] for section in page_of(view, "home")["sections"]] == [
         "temperature",
+        "power",
         "common",
     ]
     [section] = page_of(view, "zones")["sections"]
@@ -389,6 +390,32 @@ async def test_the_view_has_the_home_page_and_the_zones_page(house: House, tab: 
         f"z1.{key}" for key in ("way", "may_call", "own_k", "own_w", "keep")
     }
     assert not {"limit_pct", "end_pct"} & set(fields_of(view, "home"))
+
+
+@pytest.mark.parametrize("language", ["en", "pl"])
+@pytest.mark.parametrize("units", [METRIC_SYSTEM, US_CUSTOMARY_SYSTEM], ids=["metric", "us"])
+async def test_the_panel_asks_the_hysteresis_in_watts_in_a_section_of_its_own(
+    house: House, tab: Tab, hass: HomeAssistant, language: str, units: Any
+) -> None:
+    hass.config.units = units
+    house.vt_power("350")
+    await running(house, {"house": {"hysteresis_w": 80.0}})
+    [section] = [
+        part
+        for part in page_of(await tab.read(language=language), "home")["sections"]
+        if part["id"] == "power"
+    ]
+    told = translations(language)["options"]["step"]["home"]["sections"]["power"]
+    assert section["name"] == told["name"]
+    note = selector_text("threshold_note", "set", language, power="350 W")
+    assert section["description"] == told["description"].replace("{threshold_note}", note)
+    [field] = section["fields"]
+    assert (field["key"], field["value"]) == ("hysteresis_w", 80)
+    assert (field["when"], field["or_when"]) == ([], [])
+    assert field["name"] == told["data"]["hysteresis_w"]
+    assert field["description"] == told["data_description"]["hysteresis_w"]
+    config = field["selector"]["number"]
+    assert (config["unit_of_measurement"], config["step"], config["mode"]) == ("W", 10, "box")
 
 
 async def test_no_way_is_preselected_in_the_panel(house: House, tab: Tab) -> None:
@@ -566,13 +593,15 @@ async def test_the_panels_home_page_says_vts_power_threshold(
 ) -> None:
     house.vt_power(state, unit)
     await running(house)
-    home = page_of(await tab.read(), "home")
-    assert selector_text("threshold_note", code, **named) in home["description"]
+    home, _zone = threshold_lines(await tab.read())
+    assert selector_text("threshold_note", code, **named) in home
 
 
 def threshold_lines(view: Mapping[str, Any]) -> tuple[str, str]:
-    """Where the panel speaks of VT's power threshold: the home's page, and the zone's field."""
-    description = page_of(view, "home")["description"]
+    """Where the panel speaks of VT's power threshold: the home's section by power, and the zone's
+    field."""
+    sections = {section["id"]: section for section in page_of(view, "home")["sections"]}
+    description = sections["power"]["description"]
     return description, fields_of(view, "zones")["z1.start_by"]["description"]
 
 
@@ -641,7 +670,6 @@ async def test_the_panel_says_a_threshold_not_readable_now_is_that_and_never_off
     for kind, text in (("threshold_note", home), ("alone", zone)):
         assert selector_text(kind, "unknown") in text
         assert selector_text(kind, "off") not in text
-    # the pictures' own words name a threshold of their example: the notes' sentences are looked at
     assert selector_text("threshold_note", "set", power="1500 W") not in home
     for code in ("reaches", "never"):
         said = selector_text("alone", code, power="2000 W", threshold="1500 W")
@@ -651,7 +679,7 @@ async def test_the_panel_says_a_threshold_not_readable_now_is_that_and_never_off
 @pytest.mark.parametrize(
     ("watts", "code", "named"),
     [
-        (69, "own_too_low", "70"),
+        (0, "out_of_range", "1 W"),
         (1001, "own_too_high", "1000"),
         (500, "own_needless", "500"),
         (900, "own_needless", "500"),
@@ -783,6 +811,49 @@ async def test_a_zone_by_power_without_a_threshold_calls_only_from_watts_saved(
     assert house.boiler.is_on is True
 
 
+async def test_watts_of_a_small_part_of_a_zones_power_are_saved(house: House, tab: Tab) -> None:
+    """From 1 W: no least share of the zone's power stands in the way."""
+    house.vt_power("500")
+    await running(house, data=relay(20_000))
+    await tab.read()
+    for watts in (1, 499):
+        answers = {"z1.way": "percent", "z1.start_by": "alone_from", "z1.own_w": watts}
+        await tab.ok("zones", answers)
+        assert house.options["zones"]["z1"]["own_w"] == watts
+        assert house.runtime.settings.zone_of("z1").own == watts
+
+
+async def test_a_hysteresis_is_saved_applied_at_once_and_not_stored_at_its_default(
+    house: House, tab: Tab
+) -> None:
+    runtime = await running(house)
+    await tab.read()
+    assert fields_of(tab.view, "home")["hysteresis_w"]["value"] == HOUSE.hysteresis_w
+    for watts in (0, 5000, 120):
+        await tab.ok("home", {"hysteresis_w": watts})
+        assert house.options == {"house": {"hysteresis_w": watts}}
+        assert fields_of(tab.view, "home")["hysteresis_w"]["value"] == watts
+        assert runtime.settings.house == HouseParams(hysteresis_w=watts)
+    await tab.ok("home", {"hysteresis_w": HOUSE.hysteresis_w})
+    assert house.options == {}
+    assert runtime.settings.house == HOUSE
+
+
+@pytest.mark.parametrize(("watts", "goes_on"), [(100, True), (0, False)])
+async def test_the_hysteresis_saved_says_whether_a_call_by_power_goes_on_under_the_threshold(
+    house: House, tab: Tab, watts: int, goes_on: bool
+) -> None:
+    house.vt_power("500")
+    await running(house, {"zones": {"z1": {"way": "percent"}}}, data=relay(1000))
+    await tab.read()
+    await tab.ok("home", {"hysteresis_w": watts})
+    await house.settle()
+    assert house.boiler.is_on is True
+    house.fakes["z1"].on_percent = 0.45  # 450 W, under the 500 W it started at
+    await house.settle()
+    assert house.boiler.is_on is goes_on
+
+
 async def test_a_page_of_zones_saves_only_the_changed_ones(house: House, tab: Tab) -> None:
     house.add_zone("z1")
     house.add_zone("z2", data=no_percent())
@@ -861,6 +932,11 @@ async def test_the_panel_leaves_what_it_cannot_ask(
         ("zones", {"way": "percent"}, "way"),
         ("home", {"limit_k": "0.3"}, "limit_k"),
         ("home", {"limit_k": 2.05}, "limit_k"),
+        ("home", {"hysteresis_w": -1}, "hysteresis_w"),
+        ("home", {"hysteresis_w": 5001}, "hysteresis_w"),
+        ("home", {"hysteresis_w": "50"}, "hysteresis_w"),
+        ("home", {"hysteresis_w": True}, "hysteresis_w"),
+        ("home", {"hysteresis_w": None}, "hysteresis_w"),
         ("home", {"limit_pct": 15}, "limit_pct"),
         ("home", {"end_pct": 5}, "end_pct"),
         ("home", {"pump_entity": PUMP}, "pump_entity"),
@@ -890,13 +966,16 @@ async def test_the_homes_former_settings_by_per_cent_go_with_the_next_save(
 
 
 @pytest.mark.parametrize("bad", [math.nan, math.inf, 10**400], ids=["nan", "inf", "huge"])
-async def test_a_number_json_cannot_carry_is_refused(house: House, tab: Tab, bad: Any) -> None:
+@pytest.mark.parametrize("key", ["limit_k", "hysteresis_w"])
+async def test_a_number_json_cannot_carry_is_refused(
+    house: House, tab: Tab, key: str, bad: Any
+) -> None:
     await running(house)
     view = await tab.read()
     mark = house.mark()
-    result = await Direct(house).save(view, "home", {"limit_k": bad})
+    result = await Direct(house).save(view, "home", {key: bad})
     assert result["saved"] is False
-    assert set(result["errors"]) == {"limit_k"}
+    assert set(result["errors"]) == {key}
     house.assert_untouched(mark)
 
 
