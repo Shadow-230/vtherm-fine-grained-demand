@@ -473,7 +473,7 @@ def _why_idle(
 
 
 def _role(zone: _Judged, caller: bool | None) -> Role:
-    """What the zone does; ``caller``: its place in the call, None outside it."""
+    """What the zone does; ``caller``: the place in the call it fills now, None outside it."""
     result, by_temperature = zone.result, zone.way is Way.TEMPERATURE
     counts = result.counts and zone.value is not None
     if not zone.in_use:
@@ -597,6 +597,13 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
     if not on:
         ran, members, full, sum_on, own_on = False, {}, set(), False, frozenset()
 
+    def filling(zone: str) -> bool | None:
+        """Its place in the call, as it fills it now. By power: only while its watts are in the sum,
+        and as a caller only while the sum or a zone holds the call."""
+        if zone not in members or (zones[zone].way is Way.PERCENT and zone not in standing):
+            return None
+        return members[zone] and zone in full
+
     heat = on and _heat(state, given, zones, full, holders)
     heat_since = _start(state.heat_since if state.heating else None, clock) if heat else None
     return Decision(
@@ -619,7 +626,7 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
         ),
         zones={
             zone: ZoneShare(
-                role=_role(judged, members[zone] and zone in full if zone in members else None),
+                role=_role(judged, filling(zone)),
                 value=judged.value,
                 part=max(short.get(zone, asking.get(zone, 0.0)), 1.0 if zone in alone else 0.0),
                 own_limit=judged.own,
