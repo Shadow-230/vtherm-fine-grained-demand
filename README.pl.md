@@ -205,10 +205,10 @@ Co się zmienia, pozycja po pozycji: [CHANGELOG.md](CHANGELOG.md). Każde wydani
 
 | Wydanie | Zawartość |
 |---|---|
-| 0.1 Wezwanie kotła | decyzja strefa po strefie przez VT, ustawienia każdej strefy, encje, naprawy, kafelki i zakładka dashboardu, karty na własne dashboardy |
-| Później, w kolejności ustalanej przy planowaniu | progi, które same się dostrajają, domyślnie wyłączone; zgłoszenie, gdy wezwanie kotła zmienia się zbyt często |
+| 0.1 Wezwanie kotła | decyzja strefa po strefie przez VT, ustawienia każdej strefy, encje, naprawy, kafelki i zakładka dashboardu, karty na własne dashboardy, dane dla asystentów AI |
 
-Cele są zamierzeniami, nie zobowiązaniami.
+Po 0.1 nie planujemy nowych funkcji. Co będzie dalej, zależy od Waszych [zgłoszeń][issues]; pomysły,
+które odpadły, i powody są w [planie rozwoju][plan]. Cele są zamierzeniami, nie zobowiązaniami.
 
 # Współtworzenie
 

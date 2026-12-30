@@ -201,10 +201,10 @@ What changes, item by item: [CHANGELOG.md](CHANGELOG.md). Every release is on th
 
 | Release | Content |
 |---|---|
-| 0.1 The boiler call | the decision zone by zone through VT, the settings of each zone, the entities, the repairs, the dashboard tiles and tab, the cards for your own dashboards |
-| Later, in an order set when planned | limits that adjust themselves, off by default; a notice when the boiler call changes too often |
+| 0.1 The boiler call | the decision zone by zone through VT, the settings of each zone, the entities, the repairs, the dashboard tiles and tab, the cards for your own dashboards, the data for AI assistants |
 
-Targets are aims, not commitments.
+No new functions are planned after 0.1. What comes later depends on what you [report][issues]; the ideas
+that were dropped, and why, are in the [development plan][plan]. Targets are aims, not commitments.
 
 # Contributing
 
