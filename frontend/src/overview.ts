@@ -149,7 +149,7 @@ export class OverviewPage extends LitElement {
             </div>
           </section>
           <section class="card">
-            <h3>${t("dashboard.overview.near")}</h3>
+            <h3>${gauges?.heading ?? t("dashboard.overview.near")}</h3>
             ${gauges === null ? html`<p class="grey">${t("dashboard.overview.gauge.none")}</p>` : gaugesDrawing(gauges)}
             <div class="stack">
               ${card.zones === null || knownGauges(gauges) === null ? nothing : zonesCounted(card.zones, t)}

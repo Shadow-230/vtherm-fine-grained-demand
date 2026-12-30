@@ -400,7 +400,10 @@ the call).
 **The tab "Zone Boiler Demand"** has two pages. "Overview" shows:
 
 - **Now**: the answer and why.
-- **How near the boiler is to starting**: the gauges, one for each way in use.
+- **How near the boiler is to starting**: the gauges, one for each way in use. A thick line marks where
+  the boiler starts, by power a thin one where it stops. The arc holds all that the zones ask for, each
+  zone in a shade of its own beside the next. Once the boiler has run the heading is "How long the call
+  goes on".
 - **The last hours**: a chart of how near a start was, of each zone and of the plugin's call to the
   boiler. Choose the last 1, 6 or 24 hours; it opens with 6. A shorter record begins where the data
   begin. Beside each row stands its last state with the time it was read; the chart is read again

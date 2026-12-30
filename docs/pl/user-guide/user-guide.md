@@ -410,7 +410,10 @@ waty).
 **Zakładka „Zone Boiler Demand”** ma dwie strony. „Podgląd” pokazuje:
 
 - **Teraz**: odpowiedź i jej powód.
-- **Jak blisko do startu kotła**: wskaźniki, po jednym dla każdego używanego mechanizmu.
+- **Jak blisko do startu kotła**: wskaźniki, po jednym dla każdego używanego mechanizmu. Gruba kreska
+  pokazuje, gdzie kocioł rusza, a według mocy cienka, gdzie staje. Łuk mieści wszystko, o co proszą
+  strefy, a sąsiednie strefy różnią się odcieniem. Gdy kocioł już pracował, nagłówek to „Do kiedy trwa
+  wezwanie”.
 - **Ostatnie godziny**: wykres tego, jak blisko było do startu, każdej strefy i wezwania kotła przez
   wtyczkę. Do wyboru są ostatnie 1, 6 lub 24 godziny; na start jest 6. Krótszy zapis zaczyna się tam,
   gdzie zaczynają się dane. Przy każdym wierszu stoi jego ostatni stan z godziną odczytu; wykres

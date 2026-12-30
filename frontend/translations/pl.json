@@ -162,6 +162,7 @@
     "overview": {
       "now": "Teraz",
       "near": "Jak blisko do startu kotła",
+      "until": "Do kiedy trwa wezwanie",
       "day": "Ostatnie godziny",
       "zones": "Strefy",
       "repairs": "Problemy zgłoszone przez wtyczkę",
@@ -169,9 +170,9 @@
       "gauge": {
         "none": "Teraz nie ma czego pokazać.",
         "start_power": "rusza od {power}",
-        "ends_under": "rusza od {power}, staje poniżej {end}",
-        "ends_at_start": "rusza od {power}, poniżej staje",
-        "ends_at_nothing": "rusza od {power}, staje, gdy nikt nie prosi",
+        "ends_under": "staje poniżej {power}",
+        "ends_at_start": "poniżej staje",
+        "ends_at_nothing": "staje, gdy nikt nie prosi",
         "start_temperature": "start od kreski",
         "no_threshold": "brak progu mocy w VT",
         "ran": "wezwanie trwa",

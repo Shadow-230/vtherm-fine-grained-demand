@@ -9,7 +9,7 @@ import { createFakeHass, type FakeHass } from "@vtherm/dashboard-sdk/testing";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { viewOf, type Shown, type View, type Way } from "../src/answer";
 import { HISTORY_REFRESH_MS, clockText } from "../src/history";
-import { arcPoint, gaugesOf, knownGauges, type Gauge } from "../src/gauge";
+import { arcPoint, gaugesOf, knownGauges, topOf, type Gauge } from "../src/gauge";
 import { OVERVIEW_TAG, OverviewPage, defineOverview, zoneRowsOf } from "../src/overview";
 import { REFRESH_MS } from "../src/poll";
 import { formatted, languageOf, localeOf } from "../src/shared";
@@ -66,6 +66,8 @@ function gauge(view: View, say = en, language = "en"): Gauge {
 }
 
 const START = 1 / 1.5;
+/** The least room between the two marks: 8 of the arc's length of 78 π. */
+const APART = 8 / (78 * Math.PI);
 
 describe("the gauge by power", () => {
   it("the watts asked for, the start at VT's threshold, the end short of it, a joint between two zones, and the whole gauge in words", () => {
@@ -79,7 +81,9 @@ describe("the gauge by power", () => {
     });
     expect(one.filled).toBeCloseTo(START);
     expect(one.start).toBeCloseTo(START);
-    expect(one.end).toBeCloseTo((1450 / 1500) * START);
+    // 50 W are too little of the arc to tell two lines apart: the end stands a little further off than that
+    expect(one.end).toBeCloseTo(START - APART);
+    expect(gauge(byPower([300, 1200], { hysteresis_w: 300 })).end).toBeCloseTo((1200 / 1500) * START);
     expect(one.joints).toHaveLength(1);
     expect(one.joints[0]).toBeCloseTo((1200 / 1500) * START);
   });
@@ -93,12 +97,18 @@ describe("the gauge by power", () => {
     });
   });
 
-  it.each([[0, 0], [1, 1 / 2250], [750, 1 / 3], [1500, START], [2250, 1], [3000, 1], [123456, 1]])("%s W are said as they are; the arc holds one and a half thresholds", (asked, filled) => {
-    const one = gauge(byPower([asked]));
-    expect(one.value.replace(/\D/g, "")).toBe(String(asked));
-    expect(one.filled).toBeCloseTo(filled);
-    expect(one.start).toBeCloseTo(START);
-  });
+  it.each([[0, 1.5], [1, 1.5], [750, 1.5], [1500, 1.5], [2249, 1.5], [2250, 2], [2999, 2], [3000, 3], [4499, 3], [4500, 4], [6000, 6], [123456, 96]])(
+    "%s W are said as they are, and the arc holds them all: %s thresholds of it",
+    (asked, top) => {
+      const one = gauge(byPower([asked]));
+      expect(one.value.replace(/\D/g, "")).toBe(String(asked));
+      expect(one.filled).toBeCloseTo(asked / (top * 1500));
+      expect(one.start).toBeCloseTo(1 / top);
+      expect(one.filled).toBeLessThan(1);
+      // over the start the arc is filled past the mark, and short of it under
+      expect((one.filled ?? 0) >= (one.start ?? 0)).toBe(asked >= 1500);
+    },
+  );
 
   it("without a threshold in VT: the watts, that there is none, and no mark", () => {
     for (const threshold_w of [null, 0, Number.NaN, undefined]) {
@@ -122,13 +132,39 @@ describe("the gauge by power", () => {
 const RUNS = { ran: true, end_w: 1450 };
 
 describe("the start and the end by power stand before a call and all through it", () => {
-  it.each([0, 400, 1449, 1450, 1480, 1500, 1501, 3000])("%s W: the same two marks and the same words, whether the boiler has run or not", (asked) => {
+  it.each([0, 400, 1449, 1450, 1480, 1500, 1501, 2249])("%s W: the same two marks and the same words, whether the boiler has run or not", (asked) => {
     for (const patch of [{}, RUNS]) {
       const one = gauge(byPower([asked], patch));
       expect(one.start).toBeCloseTo(START);
-      expect(one.end).toBeCloseTo((1450 / 1500) * START);
+      expect(one.end).toBeCloseTo(START - APART);
       expect(one.caption).toBe("starts at 1500\u00a0W, stops under 1450\u00a0W");
       expect(one.label).toBe(`By power: ${asked}\u00a0W; starts at 1500\u00a0W, stops under 1450\u00a0W`);
+    }
+  });
+
+  it("far over the start both marks stand nearer the left end, as far apart as they are in watts", () => {
+    for (const patch of [{}, { ran: true, end_w: 1000 }]) {
+      const one = gauge(byPower([5000, 1000], { hysteresis_w: 500, ...patch }));
+      expect(one.filled).toBeCloseTo(6000 / 9000);
+      expect(one.start).toBeCloseTo(1500 / 9000);
+      expect(one.end).toBeCloseTo(1000 / 9000);
+      expect(one.captions.map((said) => said.line)).toEqual(["start", "end"]);
+    }
+  });
+
+  it("however small the hysteresis and however long the scale, the two marks stand apart and on the arc", () => {
+    for (const hysteresis_w of [1, 40, 50, 120]) {
+      for (const asked of [0, 1800, 4000, 20000, 400000]) {
+        const one = gauge(byPower([asked], { hysteresis_w }));
+        const [start, end] = [one.start ?? 0, one.end ?? -1];
+        expect(end, `${hysteresis_w} ${asked}`).toBeGreaterThanOrEqual(0);
+        expect(end).toBeLessThan(start);
+        if (start > APART) expect(start - end).toBeGreaterThanOrEqual(APART - 1e-9);
+        expect(one.captions).toEqual([
+          { line: "start", text: "starts at 1500\u00a0W" },
+          { line: "end", text: `stops under ${1500 - hysteresis_w}\u00a0W` },
+        ]);
+      }
     }
   });
 
@@ -145,7 +181,7 @@ describe("the start and the end by power stand before a call and all through it"
       expect(one).toMatchObject({ caption: english, label: `By power: 1800\u00a0W; ${english}` });
       expect(one.start).toBeCloseTo(START);
       if (end === null) expect(one.end).toBeNull();
-      else expect(one.end).toBeCloseTo((end / 1500) * START);
+      else expect(one.end).toBeCloseTo(Math.min((end / 1500) * START, START - APART));
       expect(gauge(view, pl, "pl").caption).toBe(polish);
     }
   });
@@ -237,14 +273,38 @@ describe("the two gauges stand apart", () => {
   });
 });
 
+describe("topOf, the top of the arc", () => {
+  it("always over the share, by steps, and never far over it", () => {
+    for (const [share, top] of [[0, 1.5], [1, 1.5], [1.49, 1.5], [1.5, 2], [2, 3], [2.9, 3], [3, 4], [4, 6], [6, 8], [8, 12], [12, 16]] as const) expect(topOf(share), String(share)).toBe(top);
+    for (let share = 1.5; share < 200; share *= 1.03) {
+      expect(topOf(share)).toBeGreaterThan(share);
+      expect(topOf(share)).toBeLessThanOrEqual(share * 1.5 + 1e-9);
+    }
+    for (const wrong of [Number.NaN, Number.POSITIVE_INFINITY]) expect(topOf(wrong)).toBe(1.5);
+  });
+});
+
+describe("the heading over the gauges", () => {
+  it("how near a start is before the boiler has run, and how long the call goes on after", () => {
+    for (const [say, language, near, until] of [
+      [en, "en", "How near the boiler is to starting", "How long the call goes on"],
+      [pl, "pl", "Jak blisko do startu kotła", "Do kiedy trwa wezwanie"],
+    ] as const) {
+      expect(gaugesOf(byPower([1800]), say, language)?.heading).toBe(near);
+      expect(gaugesOf(byPower([1800], RUNS), say, language)?.heading).toBe(until);
+    }
+  });
+});
+
 describe("the joints", () => {
   const joints = (view: View): number[] => gauge(view).joints.map((one) => Math.round(one * 2250));
 
-  it("one piece for each zone that counts, the largest first; none past what is filled or past the arc", () => {
+  it("one piece for each zone that counts, the largest first, each as long as its watts", () => {
     expect(joints(byPower([600]))).toEqual([]);
     expect(joints(byPower([150, 0, 600, 375]))).toEqual([600, 975]);
-    expect(joints(byPower([1350, 1500, 900]))).toEqual([1500]);
-    expect(joints(byPower([4500, 300]))).toEqual([]);
+    // 3750 and 4800 W: the arc holds 4500 and 6000
+    expect(gauge(byPower([1350, 1500, 900])).joints.map((one) => Math.round(one * 4500))).toEqual([1500, 2850]);
+    expect(gauge(byPower([4500, 300])).joints.map((one) => Math.round(one * 6000))).toEqual([4500]);
   });
 
   it("none where the pieces are not the sum: which zones it is made of is not known", () => {
@@ -326,7 +386,8 @@ describe("once the boiler has run the start stays", () => {
       [en, "en", "starts at 1500\u00a0W, stops under 1450\u00a0W", "the call goes on", "heating"],
       [pl, "pl", "rusza od 1500\u00a0W, staje poniżej 1450\u00a0W", "wezwanie trwa", "grzeją się"],
     ] as const) {
-      expect(gauge(byPower([300], RUNS), say, language)).toMatchObject({ start: START, caption: starts, value: "300\u00a0W" });
+      expect(gauge(byPower([300], RUNS), say, language)).toMatchObject({ caption: starts, value: "300\u00a0W" });
+      expect(gauge(byPower([300], RUNS), say, language).start).toBeCloseTo(START);
       const holding = viewWith([living({ fill: 0, holds: true })], { ...HOUSE, shortage_fill: 0, ran: true });
       expect(gauge(holding, say, language)).toMatchObject({ start: START, caption: goes, value: heating, filled: 0 });
     }
@@ -335,7 +396,9 @@ describe("once the boiler has run the start stays", () => {
   });
 
   it("the same while the relays rest", () => {
-    expect(gauge(byPower([1800], RUNS, { answer: "idle", reason: "resting" }))).toMatchObject({ start: START, caption: "starts at 1500\u00a0W, stops under 1450\u00a0W" });
+    const one = gauge(byPower([1800], RUNS, { answer: "idle", reason: "resting" }));
+    expect(one.caption).toBe("starts at 1500\u00a0W, stops under 1450\u00a0W");
+    expect(one.start).toBeCloseTo(START);
   });
 
   it.each<[unknown]>([[false], ["true"], [1], [null], [undefined]])("a `ran` of %j is not true: the call has not run", (one) => {
@@ -343,7 +406,9 @@ describe("once the boiler has run the start stays", () => {
   });
 
   it("idle before any call: the mark is there on both", () => {
-    expect(listOf(viewOfSample("idle-below-limit")).map((one) => one.start)).toEqual([START, START]);
+    const starts = listOf(viewOfSample("idle-below-limit")).map((one) => one.start);
+    expect(starts).toHaveLength(2);
+    for (const start of starts) expect(start).toBeCloseTo(START);
   });
 });
 
@@ -679,16 +744,18 @@ describe("the page, with the plugin running", () => {
     ]);
     expect(gauges.map((one) => words(one.querySelector(".big")))).toEqual(["240 W", "enough"]);
     expect([...shadow(element).querySelectorAll(".gauge-title")].map(words)).toEqual(["By power", "By temperature"]);
-    expect([...shadow(element).querySelectorAll(".gauge-caption")].map(words)).toEqual(["starts at 800 W, stops under 750 W", "starts at the mark"]);
+    expect([...shadow(element).querySelectorAll(".gauge-caption")].map(words)).toEqual(["starts at 800 W stops under 750 W", "starts at the mark"]);
     // what is drawn beside the pictures is in their labels: a screen reader hears it once
     for (const one of shadow(element).querySelectorAll(".gauge-title, .gauge-caption")) expect(one.getAttribute("aria-hidden")).toBe("true");
-    // the filled arcs, a line between the two zones by temperature, and the marks
+    // the filled arcs, the second zone by temperature in the other shade, and the marks
     for (const one of gauges) {
       expect(one.querySelector("path.filled")).not.toBeNull();
       expect(one.querySelectorAll("line.start")).toHaveLength(1);
       for (const text of one.querySelectorAll("text")) expect(text.classList.contains("big")).toBe(true);
     }
-    expect(gauges.map((one) => one.querySelectorAll("line.joint").length)).toEqual([0, 1]);
+    expect(gauges.map((one) => one.querySelectorAll("path.other").length)).toEqual([0, 1]);
+    // each mark stands before what is said of it
+    expect([...shadow(element).querySelectorAll(".gauge-caption i")].map((one) => one.getAttribute("class"))).toEqual(["start", "end", "start"]);
     // only by power there is an end to mark
     expect(gauges.map((one) => one.querySelectorAll("line.end").length)).toEqual([1, 0]);
   });
@@ -715,21 +782,22 @@ describe("the page, with the plugin running", () => {
     expect([await size(90), await size(900), await size(1820), await size(123456789)]).toEqual(["big", "big", "big words", "big longest"]);
   });
 
-  it("in a running call the start is a line of its own kind: past the band on both sides, over the joints and the end", async () => {
+  it("in a running call only the start and the end are lines across the band, the start clearly longer", async () => {
     const backend = new Backend();
-    backend.dashboard = () => answerOf("heat-together", { zones: watts(1300, 700), house: { ...HOUSE, asked_w: 2000, end_w: 1450, ran: true } });
+    backend.dashboard = () => answerOf("heat-together", { zones: watts(1300, 700, 200), house: { ...HOUSE, asked_w: 2200, end_w: 1450, ran: true } });
     const gauge = shadow(await page(backend)).querySelector("svg.gauge") as Element;
     const lines = [...gauge.querySelectorAll("line")];
-    expect(lines.map((one) => one.getAttribute("class"))).toEqual(["joint", "end-halo", "end", "halo", "start"]);
+    expect(lines.map((one) => one.getAttribute("class"))).toEqual(["end-halo", "end", "halo", "start"]);
+    // the second of three zones in the other shade
+    expect(gauge.querySelectorAll("path.other")).toHaveLength(1);
     const long = Object.fromEntries(
       lines.map((one) => {
         const at = (name: string) => Number(one.getAttribute(name));
         return [one.getAttribute("class"), Math.hypot(at("x2") - at("x1"), at("y2") - at("y1"))];
       }),
     );
-    // the band is 14 wide: a joint ends with it, the end stands just past it, the start clearly
-    expect(long["joint"]).toBeCloseTo(14);
-    expect(long["end"]).toBeCloseTo(16);
+    // the band is 14 wide: the end stands just past it, the start clearly
+    expect(long["end"]).toBeCloseTo(18);
     expect(long["start"]).toBeCloseTo(26);
   });
 
@@ -738,8 +806,9 @@ describe("the page, with the plugin running", () => {
     const house = { shortage_fill: 0.4, asked_w: 780, threshold_w: 800, hysteresis_w: 50, end_w: 750, ran: true };
     backend.dashboard = () => answerOf("heat-together", { reason: "lasting", house });
     const element = await page(backend);
+    expect(headings(element)).toEqual(["Now", "How long the call goes on", "The last hours", "Zones"]);
     expect(shadow(element).querySelectorAll("line.start")).toHaveLength(2);
-    expect([...shadow(element).querySelectorAll(".gauge-caption")].map(words)).toEqual(["starts at 800 W, stops under 750 W", "the call goes on"]);
+    expect([...shadow(element).querySelectorAll(".gauge-caption")].map(words)).toEqual(["starts at 800 W stops under 750 W", "the call goes on"]);
     expect([...shadow(element).querySelectorAll("svg.gauge .big")].map(words)).toEqual(["780 W", "heating"]);
     expect(words(shadow(element))).toContain("Zones by power: until they ask for less than 750 W together");
     expect(words(shadow(element))).toContain("Living room: until it is 1.3 °C warmer");

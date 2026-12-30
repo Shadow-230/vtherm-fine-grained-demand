@@ -24,8 +24,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- **The dashboard's gauge always shows where the boiler starts,** also while it runs, and by power
-  says under how many watts it stops. Before: the mark was gone once the boiler had run.
+- **The gauge on the dashboard and the card always shows where the boiler starts,** also while it runs,
+  and by power also under how many watts it stops; it holds the whole sum of the zones, however large.
+  Before: the mark was gone once the boiler had run, and from one and a half times the start on the
+  gauge stood full.
 
 ## [0.1.0-beta.3] - 2026-12-29
 

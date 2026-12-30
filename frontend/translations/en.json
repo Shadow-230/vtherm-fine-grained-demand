@@ -162,6 +162,7 @@
     "overview": {
       "now": "Now",
       "near": "How near the boiler is to starting",
+      "until": "How long the call goes on",
       "day": "The last hours",
       "zones": "Zones",
       "repairs": "Problems the plugin reports",
@@ -169,9 +170,9 @@
       "gauge": {
         "none": "Nothing to show now.",
         "start_power": "starts at {power}",
-        "ends_under": "starts at {power}, stops under {end}",
-        "ends_at_start": "starts at {power}, stops below it",
-        "ends_at_nothing": "starts at {power}, stops when nobody asks",
+        "ends_under": "stops under {power}",
+        "ends_at_start": "stops below it",
+        "ends_at_nothing": "stops when nobody asks",
         "start_temperature": "starts at the mark",
         "no_threshold": "no power threshold in VT",
         "ran": "the call goes on",
