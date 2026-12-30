@@ -7,15 +7,14 @@ to do, each row with its plan. The plans are in English. A plan's own ✅ marks 
 
 Status: current.
 
-**In short:** version 0.1 gets no new functions beyond those under "In work"; then come its tests and its
-release. No new functions are planned after it. The earlier ideas are dropped; "Dropped" says why.
+**In short:** the functions of version 0.1 are built; its tests on a test Home Assistant and its release are
+left. No new functions are planned after it. The earlier ideas are dropped; "Dropped" says why.
 
 ## In work
 
 | Code | What | State | Waits for | Plan |
 |---|---|---|---|---|
-| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2 and 13.1.0. The rule of the third beta passed there on 2026-12-29: calling by power, both ways in one home, the power threshold off, out of reach and changed, the limits of the settings, the panel and the cards. An earlier form of it passed with zones of different power, valves that open part way, the update from the second beta and the tools for AI assistants; with SmartPI about two hours, without an error. Not checked yet: a long run by power with SmartPI or Auto TPI, zones by power without a power, a power sensor in kW, temperatures in °F, clicking through the settings in a browser, a thermostat that does not say how much it asks for, Versatile Thermostat refusing the plugin, the AI tools with watts, with a real language model or by voice | a long run on a test Home Assistant | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
-| — | A call by power ends in watts, under Versatile Thermostat's power threshold minus a hysteresis, a new setting (50 W); every request counts; the dashboard's gauge always shows where the boiler starts | In `qas`; not tried on a test Home Assistant, not simulated | a test on a test Home Assistant | — |
+| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2 and 13.1.0. The rule of the third beta passed there on 2026-12-29: calling by power, both ways in one home, the power threshold off, out of reach and changed, the limits of the settings, the panel and the cards. An earlier form of it passed with zones of different power, valves that open part way, the update from the second beta and the tools for AI assistants; with SmartPI about two hours, without an error. Not checked yet: the end of a call by power in watts, with its hysteresis and the new gauge, a long run by power with SmartPI or Auto TPI, zones by power without a power, a power sensor in kW, temperatures in °F, clicking through the settings in a browser, a thermostat that does not say how much it asks for, Versatile Thermostat refusing the plugin, the AI tools with watts, with a real language model or by voice | a long run on a test Home Assistant | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
 | DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as it will be released | P6 | — |
 
 ## To do
@@ -43,6 +42,7 @@ released yet.
 
 | Release | Code | What | Plan |
 |---|---|---|---|
+| 0.1 | — | A call by power ends in watts, under Versatile Thermostat's power threshold minus a hysteresis, a new setting (50 W); every request counts; the dashboard's gauge always shows where the boiler starts. Not simulated | — |
 | 0.1 | — | Many zones set at once in the plugin's settings, group after group: tick them and choose once how they call the boiler | — |
 | 0.1 | — | [The third beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.3), 2026-12-29: the new rule of the boiler call (N) and the data for AI assistants (M) | — |
 | 0.1 | M | The plugin's data for AI assistants: four tools that only read its answer, zones, history and settings, off until one of its entities is exposed | — |
