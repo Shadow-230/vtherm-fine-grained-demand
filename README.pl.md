@@ -86,15 +86,17 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
   wystarczy jeden mechanizm; obu się nie dodaje. Dopóki nie wybierzesz, strefa nie woła kotła, a mówi o
   tym naprawa.
 - **Moc liczy się sama.** Według temperatury mocniejsza strefa woła wcześniej.
-- **Grzeje, aż strefy mają dość.** Gdy kocioł ruszy, grzeje, aż strefy w wezwaniu mają dość: 0,1 °C
-  powyżej nastawy, regulator, który prosi już prawie o nic, albo zawór przez niego zamknięty.
+- **Grzeje, aż strefy mają dość.** Gdy kocioł ruszy, grzeje, aż strefy w wezwaniu mają dość. Według
+  temperatury: 0,1 °C powyżej nastawy albo zawór zamknięty przez regulator. Według mocy: strefy razem
+  proszą o mniej niż próg mocy minus histereza, którą ustawiasz (na początek 50 W), więc przy 350 W
+  kocioł rusza od 350 W, a staje poniżej 300 W.
 - **Grzać tylko przy otwartym zaworze:** wtyczka nie wzywa kotła, gdy VT zgłasza wszystkie zawory
   jako zamknięte. **Opóźnienie załączenia** w VT ustaw na czas, którego zawory potrzebują na
   otwarcie.
 - **Nie każda strefa musi uruchamiać kocioł:** to ustawienie każdej strefy. Strefa, która nie może wołać
   kotła sama, nie dostanie ciepła, gdy zimno jest tylko w niej, nawet w mróz.
 - **Wezwanie nie kończy się tam, gdzie się zaczęło.** Cofa się tylko, gdy kocioł jeszcze nie
-  pracował, a strefa kończy trochę dalej, niż zaczęła. Przekaźnik z krótkim cyklem może sprawić, że
+  pracował, i kończy się trochę dalej, niż się zaczęło. Przekaźnik z krótkim cyklem może sprawić, że
   kocioł będzie stawał i ruszał w każdym cyklu: zobacz [przekaźniki w
   przewodniku](https://github.com/Shadow-230/vtherm-zone-boiler-demand/blob/main/docs/pl/user-guide/user-guide.md#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia).
 - **Mówi dlaczego, słowami.** Wezwanie do grzania podaje powód odpowiedzi i wymienia strefy, które się
@@ -109,8 +111,8 @@ Krok po kroku, także ręcznie: [przewodnik, część 2][guide-install]. Potem
 - **Ostrożna wobec złych danych.** Strefa, której temperatura jest starsza niż zwłoka trybu
   bezpiecznego VT, nie liczy się. Gdy milczą wszystkie termometry, nie ma grzania.
 - **W VTherm Dashboard,** jeśli go używasz: kafelek domu, kafelek wszystkich stref i kafelek na każdym
-  termostacie oraz zakładka ze wskaźnikiem każdego mechanizmu i wykresem ostatnich 24 godzin. Gdy kocioł już
-  pracował, wskaźnik pokazuje, ile zostało strefom z wezwania.
+  termostacie oraz zakładka ze wskaźnikiem każdego mechanizmu i wykresem ostatnich 24 godzin. Wskaźnik
+  pokazuje, gdzie kocioł rusza, a według mocy także, gdzie staje.
 - **Na Twoich dashboardach w Home Assistant:** trzy karty, kocioł, wykres i strefy, ze zwykłej listy
   kart Home Assistanta. Nie potrzebują VTherm Dashboard.
 - **Naprawy prostym językiem,** gdy potrzebna jest Twoja reakcja: kocioł centralny VT bez poleceń, oba

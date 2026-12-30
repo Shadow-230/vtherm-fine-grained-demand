@@ -7,7 +7,7 @@ range is read at run time from ``core/params.py`` (``defaults()``, ``field_range
 
 The layout::
 
-    {"house": {...},        # limit_k, end_k, lasts_s
+    {"house": {...},        # limit_k, end_k, lasts_s, hysteresis_w
      "heat": {...},         # overrun_s, or pump_entity_id
      "zones": {"<VT entry id>": {"way": "temperature", "may_call", "own_k", "keep"}
                                 | {"way": "percent", "start_by", "own_w", "keep"}, ...},
@@ -51,7 +51,6 @@ from .core.params import (
     Way,
     ZoneSettings,
     field_range,
-    least_value,
     pump_entity_ok,
     usable_power,
     usable_threshold,
@@ -131,6 +130,7 @@ class Section(StrEnum):
     """A section of a form (``step.<id>.sections.<section>`` in the translations)."""
 
     TEMPERATURE = "temperature"
+    POWER = "power"
     COMMON = "common"
 
 
@@ -151,14 +151,12 @@ class OptionError(StrEnum):
     OUT_OF_RANGE = "out_of_range"
     NOT_CHOSEN = "not_chosen"
     """A choice that has to be made is not."""
-    OWN_TOO_LOW = "own_too_low"
-    """The watts written in for a zone are under the least it is counted from."""
     OWN_TOO_HIGH = "own_too_high"
-    """…or over its power."""
+    """The watts written in for a zone are over its power."""
     OWN_NEEDLESS = "own_needless"
     """…or not under VT's power threshold, which the zone reaches by itself."""
     OWN_NO_ROOM = "own_no_room"
-    """No watts fit: VT's power threshold is not over the least the zone is counted from."""
+    """No watts fit: VT's power threshold is not over the least that can be written in."""
     WRONG_ENTITY = "wrong_entity"
     """Not the id of an entity the pump may be."""
     OWN_ENTITY = "own_entity"
@@ -210,6 +208,7 @@ FIELDS: Final[tuple[OptionField, ...]] = (
     OptionField("limit_k", _H, "limit_k", _HOME, _D, 0.05, section=_S.TEMPERATURE),
     OptionField("end_k", _H, "end_k", _HOME, _D, 0.05, section=_S.TEMPERATURE),
     OptionField("lasts_min", _H, "lasts_s", _HOME, Unit.MINUTES, 1, section=_S.TEMPERATURE),
+    OptionField("hysteresis_w", _H, "hysteresis_w", _HOME, Unit.WATTS, 10, section=_S.POWER),
     OptionField(
         OVERRUN_BY,
         _HEAT,
@@ -599,27 +598,22 @@ def apply_form(
 
 def _suggested_w(power_w: object, threshold_w: object) -> float | None:
     """The watts shown first for a zone that is to call alone from some: a share of its power in
-    whole tens, under VT's power threshold, never under the least that counts; None without its
-    power, and where no watts fit."""
+    whole tens, under VT's power threshold, never under the least that can be written in; None
+    without its power, and where no watts fit."""
     power, threshold = usable_power(power_w), usable_threshold(threshold_w)
-    if power is None or _no_room(power, threshold):
+    if power is None or _no_room(threshold):
         return None
     watts = math.floor(SUGGESTED_SHARE * power / _TENS + 0.5) * _TENS
     if threshold is not None:
         watts = min(watts, (math.ceil(threshold / _TENS - _MET) - 1) * _TENS)
-    watts = min(watts, OWN_RANGE[Way.PERCENT][1])
-    return max(watts, float(_least_w(power)))
+    low, high = OWN_RANGE[Way.PERCENT]
+    return max(min(watts, high), low)
 
 
-def _least_w(power: float) -> int:
-    """The least whole watts a zone of this power is counted from."""
-    return math.ceil(least_value(HouseParams(), Way.PERCENT) * power - _MET)
-
-
-def _no_room(power: float, threshold: float | None) -> bool:
-    """Whether a zone of this power reaches VT's power threshold with the least it is counted from,
-    so that watts of its own would change nothing."""
-    return threshold is not None and _least_w(power) >= threshold - _MET
+def _no_room(threshold: float | None) -> bool:
+    """Whether no watts that can be written in are under VT's power threshold, so that a zone's own
+    would change nothing."""
+    return threshold is not None and OWN_RANGE[Way.PERCENT][0] >= threshold - _MET
 
 
 def zone_values(
@@ -737,13 +731,11 @@ def own_problem(
     own, power = _finite(record.get(OWN_KEYS[Way.PERCENT])), usable_power(power_w)
     if record.get(START_BY) != ALONE_FROM or power is None:
         return None
-    low, threshold = _least_w(power), usable_threshold(threshold_w)
-    if threshold is not None and _no_room(power, threshold):
+    threshold = usable_threshold(threshold_w)
+    if threshold is not None and _no_room(threshold):
         return OptionError.OWN_NO_ROOM, {"threshold": float(math.ceil(threshold - _MET))}
     if own is None:
         return None
-    if own < low:
-        return OptionError.OWN_TOO_LOW, {"low": float(low)}
     if own > power + _MET:
         return OptionError.OWN_TOO_HIGH, {"high": float(math.floor(power + _MET))}
     if threshold is not None and own >= threshold - _MET:
@@ -797,7 +789,7 @@ def many_problem(
 ) -> ManyProblem | None:
     """Why ``answers`` of the page of many zones cannot be applied to every one of ``zones``; None
     when they can. The watts have to be under VT's threshold, and are judged for each zone by the
-    rule of its own page (``own_problem``): one that does not fit refuses them for all."""
+    rule of its own page (``own_problem``): one with less power refuses them for all."""
     given = many_answers(answers)
     if not given:
         return ManyProblem(SET_TO, OptionError.NOT_CHOSEN)

@@ -631,7 +631,7 @@ def test_three_sweep_fields_are_refused(tmp_path: Path, capsys: pytest.CaptureFi
         "--sweep",
         "house.limit_k=0.4,0.5",
         "--sweep",
-        "house.end_pct=0.03,0.04",
+        "house.hysteresis_w=0,50",
     ]
     code, printed = cli(capsys, base(tmp_path, *more))
     assert code == 2

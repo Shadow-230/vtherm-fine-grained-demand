@@ -239,31 +239,48 @@ threshold without the plugin too, but it also adds what a zone asks for while it
 
 **A zone that may not call alone** adds at most as much as the other zones of its own way together.
 
-**When a zone counts.** It wants heat and VT reports its valve or relay open. It wants heat from a
-valve opening of 1 % or a relay request above 0; a thermostat that gives neither, when VT reports it heating. A valve
-open without a request (a bypass, a hand) does not count, nor does a very small request. Nor does a
-zone that is off, has its window open, is cooling, or whose thermometer is silent
-([4.2](#42-the-settings-of-each-zone)).
+**When a zone counts.** It wants heat and VT reports its valve or relay open. It wants heat from a valve
+opening of 1 % or a relay request above 0; a thermostat that gives neither, when VT reports it heating. A
+valve open without a request (a bypass, a hand) does not count. By power every request of a zone that
+counts adds its watts, however small. A zone that is off, has its window open, is cooling, or whose
+thermometer is silent does not count ([4.2](#42-the-settings-of-each-zone)).
 
 **The wait**, by temperature only. "How long the shortage must last" is 0 minutes by default: the call
 begins at once. With more, the zones must be enough for that long, with the valve open. A break of 2
 minutes or more begins the time anew, except the pause of a relay that made the start and the 2
 minutes after it. By power the call begins at once. A start is taken back when neither way has enough
-before the boiler has run.
+before the boiler has run. By power the call is then taken back only under the level where it would end.
+So a sum that wavers at the threshold does not take it back.
 
 **Who is in the call.** Every open zone that needs heat when the call begins. Others join while the
 valve of a zone that called is open, or while one way has enough. A zone "called" when it had enough
-to start the boiler alone, and may do so.
+to start the boiler alone, and may do so. A zone by power lets others join only while the zones by power
+hold the call.
 
-**When it stops.** Once the boiler runs, it heats until each zone in the call has had enough: by
-temperature, 0.1 °C above the setpoint; by power, its regulator asks for almost nothing; or its
-regulator has shut the valve.
+**When it stops.** The call is one for the house: once the boiler runs, it goes on while either way
+holds it.
+
+- **By temperature** each zone in the call holds it until it has had enough: 0.1 °C above the
+  setpoint, or its regulator has shut the valve.
+- **By power** the zones hold it together, until they ask for less than the power threshold minus the
+  **hysteresis** ([12.1](#121-home)). With a threshold of 350 W and a hysteresis of 50 W the boiler
+  starts at 350 W and the call ends under 300 W. In each call the sum must first reach the threshold;
+  only then does it hold the call.
+- A zone "also alone, from a given power" holds the call once it has asked for that much, until it asks
+  for less than that power minus the hysteresis.
+- A relay in its pause still asks, so its watts hold the call. Whether the boiler burns meanwhile: see
+  "A relay's pause" below.
+- A zone by power in a call that the zones by power do not hold is heated with the others. It does not
+  hold the call, lets no other zone join and does not keep the boiler burning.
 
 - A zone is also done when for 2 minutes its regulator has asked for nothing or it could not be read,
   when its thermometer is silent, or when it is switched off.
-- A zone that joined heats to its own end too, even when the zones are no longer enough by then.
-- A zone that may not call the boiler alone keeps the call while the valve of another zone in the call
-  is open. After that its setting decides ([12.2](#122-zones)).
+- By temperature, a zone that joined heats to its own end too, even when the zones are no longer
+  enough by then.
+- A zone that may not call the boiler alone keeps the call while the valve of another zone in the call is
+  open (not of one by power that is only heated with the others). After that its setting decides
+  ([12.2](#122-zones)). By power this holds only while the zones by power still hold the call, and in
+  their sum a zone set to "never" counts for at most as much as the others together.
 
 **Heat only through an open valve.** A burn begins only through the open valve of a zone the call is for,
 and goes on while such a valve has been open long enough. While a zone that may call alone is in the call,
@@ -362,13 +379,18 @@ the page "Overview" only show; the page "Settings" changes the plugin's settings
 
 **On the dashboard's Overview**
 
-- **The house tile** says whether heat is needed and why; whether the boiler is on, off or not ready,
-  and how long its start may take. A gauge for each way in use shows how near the
-  boiler is to starting, by power in watts. Once the boiler has run, it shows instead for which zones the call goes on and how much
-  is left for each. A small chart shows the last 6 hours. Below stand the zones by name: those that
-  count, those that need heat but do not count, those that cannot be read and those without a way of
-  calling. The link "More on the page “Overview”" leads to the reasons. The plugin's open repairs stand
-  at its top, each a link to Repairs.
+- **The house tile** says whether heat is needed and why; whether the boiler is on, off or not ready, and
+  how long its start may take. A gauge for each way in use shows how near the boiler is to starting, by
+  power in watts, and always where it starts, also while the boiler runs. By power it says too where it
+  stops: "starts at 350 W, stops under 300 W". Where a zone starts the boiler at fewer watts of its own,
+  it says "starts at 350 W together". Once the boiler has run, it says only the start in a call that the
+  zones by power do not hold together, and "held together down to 300 W" where another zone holds the call
+  too. The lines under the gauges then say how long the call goes on: for the zones by power together, for
+  each zone that holds it with watts of its own, and by temperature how much is left for each zone. A
+  small chart shows the last 6 hours. Below stand the zones by name: those that count, those that need
+  heat but do not count, those that cannot be read and those without a way of calling. The link "More on
+  the page “Overview”" leads to the reasons. The plugin's open repairs stand at its top, each a link to
+  Repairs.
 - **The tile "Zones"** takes the place of the dashboard's "Thermostats" tile. It counts the zones that
   need heat and count, those that do not count, and those that are off or unavailable. Under them it
   lists alerts: a zone in safety mode, a heating failure, equipment that is unavailable. Selecting an
@@ -376,17 +398,25 @@ the page "Overview" only show; the page "Settings" changes the plugin's settings
 
 **On each thermostat** one tile says what this zone does: its way of calling, how far it is below its
 setpoint or how many watts it asks for, where it or its zones together start the boiler, and how much
-is left before it has had enough.
+is left before it has had enough (by power: under how many watts the call ends, for the zones together
+or for its own watts).
 
 **The tab "Zone Boiler Demand"** has two pages. "Overview" shows:
 
 - **Now**: the answer and why.
-- **How near the boiler is to starting**: the gauges, one for each way in use.
+- **How near the boiler is to starting**: the gauges, one for each way in use. The thick line in the
+  middle marks where the boiler starts, by power a thin one beside it where it stops. The arc goes to
+  twice the start; with more it is full, and by power the number says how much. Once the boiler has run,
+  the heading is "How long the call goes on".
 - **The last hours**: a chart of how near a start was, of each zone and of the plugin's call to the
   boiler. Choose the last 1, 6 or 24 hours; it opens with 6. A shorter record begins where the data
   begin. Beside each row stands its last state with the time it was read; the chart is read again
-  every 5 minutes. Each way in use has its own line; one mark
-  shows where the boiler starts. The chart shows the call, not the flame.
+  every 5 minutes. Each way in use has its own line. One thick line, "the boiler starts", shows where
+  the start is, and a thin one under it, "the boiler stops", where the zones by power together end a call,
+  with the threshold and the hysteresis of that time. Without a hysteresis there is one line with both
+  names, and with one equal to the threshold or more there is no thin line. The call goes on longer while
+  a zone by temperature holds it too, or a zone with its own watts; the name is then "stops by power" or
+  "held together to here". The chart shows the call, not the flame.
 - **Zones**: whether each needs heat and why, its temperature, its setpoint and how much is missing.
   A temperature older than VT's safety delay for the zone is left out, also for a zone that is off.
 
@@ -455,7 +485,7 @@ Home Assistant calls this set of tools "Assist" or, in newer versions, "Device c
 
 | Tool | What it answers |
 |---|---|
-| Boiler demand status | whether the plugin calls the boiler and why, how near each way is to a start, VT's power threshold, for which zones the call still lasts, what VT does with it, "Heat unavailable", the open repairs |
+| Boiler demand status | whether the plugin calls the boiler and why, how near each way is to a start, VT's power threshold, where the call ends by power, for which zones it still lasts, what VT does with it, "Heat unavailable", the open repairs |
 | Zones and the boiler | each zone's way of calling, what it lacks or asks for, its own limit, what holds it back, its temperature, setpoint and power |
 | Boiler demand history | when the plugin called the boiler over the last 24 hours and which zones needed heat |
 | Boiler demand settings | the settings of the home and of each zone, their defaults and which of the home's you changed |
@@ -512,8 +542,10 @@ asks VT to decide again if VT's last command differs from the answer.
 devices, set to one after you confirm it in the repair ([6](#6-safety-who-decides-when)).
 
 **Automations that change VT's thresholds.** One that changes the power threshold also changes when the
-zones by power start the boiler. The plugin notices the change at its next check, so within 30 s. The
-number of active devices steers the boiler only while VT's thresholds decide.
+zones by power start the boiler, and where a running call ends. Raised so far that the zones ask for less
+than it minus the hysteresis, or set to 0, it stops the boiler, unless a zone holds the call by
+temperature or with watts of its own. The plugin notices the change at its next check, so within 30 s.
+The number of active devices steers the boiler only while VT's thresholds decide.
 
 **VT's keep-alive** (a delay in VT's central boiler configuration that makes VT repeat the
 boiler's command) stays VT's and goes on working. If the heat call says "Heat" and the boiler
@@ -692,7 +724,7 @@ stateDiagram-v2
         state "Heat" as Heat
         [*] --> Idle
         Idle --> Heat: the open zones of one way are enough
-        Heat --> Idle: the zones in the call have had enough, or no open valve is left to carry the burn
+        Heat --> Idle: nothing holds the call any more, or no open valve is left to carry the burn
         Idle --> Heat: in a call, one of its relays is on again
     }
 
@@ -742,8 +774,9 @@ shows only what the plugin would answer. The attributes say why:
   not set up for the plugin".
 - "What Versatile Thermostat's thresholds say" ("Heat" or "No heat") and "Boiler command before
   Versatile Thermostat's last question" ("On" or "Off"), both as they were at VT's last question.
-- "Power the zones ask for (W)", for the zones by power, and "Power threshold from Versatile
-  Thermostat (W)".
+- "Power the zones ask for (W)", for the zones by power, "Power threshold from Versatile
+  Thermostat (W)" and, while the zones by power hold the call together, "Ends when the zones
+  together ask for less than (W)".
 - The zones: "Zones that count" with each one's way and its watts or shortfall, "Zones the call is
   still for", "Zones that count only together with others", "Zones that need heat but are not open",
   "Zones not readable" and "Zones counted".
@@ -781,14 +814,15 @@ sensor goes away, and it returns, with the same id, if the zone is counted again
 why:
 
 - "Way of calling": "By temperature", "By power" or "Not chosen".
-- "In the boiler call": for example "Calls the boiler until it has had enough", "Counts together with
+- "In the boiler call": for example "Calls the boiler", "Counts together with
   the other zones", "Needs heat, but its valve is closed", "Its valve is open, but not at its
   request: does not count", "Warm enough, does not call". "Needs heat, but the power threshold or its own
   power is missing in VT: its watts do not count" is said of a zone by power.
 - By temperature: "Own limit (below the setpoint)" (this far below, it calls alone) and "Left until it has
   had enough".
 - By power: "Power it asks for (W)", "The zone's power (W)", "Alone from (W)" (empty where it never
-  calls alone) and "Left until the end (W)".
+  calls alone) and "Ends when it asks for less than (W)" (only while watts of its own hold the call; 0:
+  until it asks for nothing).
 - "In the running call" ("Called the boiler" or "Joined"), "The call goes on for it", "May call the
   boiler alone", "Open long enough".
 - "Demand (%)", "Below its setpoint (minus: above)" with the "Unit of the shortfall" (°C or °F, as in
@@ -897,6 +931,7 @@ its central boiler, whether VT asks the plugin, its thresholds and the zones cou
 | "End above the setpoint by" (zones by temperature) | 0.1 °C (0 to 0.5) | The zone calls until it is this much above its setpoint | Higher: longer burns and fewer starts, a slightly warmer room. While the regulator holds the room between the start and this end, the boiler stays called |
 | "How long the shortage must last" (zones by temperature) | 0 minutes (0 to 60) | The zones must be enough for this long, with the valve open | Higher: a short dip starts nothing, but every zone waits longer. VT's "Activation delay" comes on top |
 | "How to tell that the water still heats" | "I give the minutes": 5 (0 to 60), or "An entity says that the pump runs" | Only for the sensor "Heat unavailable" ([9.1](#91-heat-unavailable-and-smartpi)), never for the boiler | Too few minutes: SmartPI is told "no heat" while the water still heats. An entity that is not on whenever the pump runs: the sensor changes at the wrong time |
+| "Hysteresis" (zones by power) | 50 W (0 to 5000) | The call by power ends this many watts under where it starts: under VT's power threshold, and for a zone "also alone, from a given power" under its own watts | Larger: the boiler starts and stops less often and heats longer. Smaller: it stops sooner and may start more often. At 0 it stops as soon as the watts are under the start, as VT's own threshold does. As large as the threshold or larger: the zones hold the call until they ask for nothing |
 
 The more zones by temperature, the sooner they start the boiler together. With an end of 0 °C such a
 zone calls from 0.1 °C too cold.
@@ -904,8 +939,11 @@ zone calls from 0.1 °C too cold.
 "How long the shortage must last" does not suit a thermostat that only switches itself on and
 off: each of its pauses of 2 minutes or more begins the time anew.
 
-**Zones by power have nothing to set here.** They start the boiler at the power threshold in VT's
-central boiler; the page shows its value ([4.1](#41-when-the-plugin-calls-the-boiler)).
+**Zones by power** start the boiler at the power threshold in VT's central boiler; the page shows its
+value ([4.1](#41-when-the-plugin-calls-the-boiler)). The one setting here for them is "Hysteresis",
+under "Zones that call by power". With a threshold of 350 W and a hysteresis of 50 W the boiler starts
+at 350 W and stops under 300 W. 50 W is only a value to begin with: raise it if the boiler starts and
+stops again and again around the threshold.
 
 ### 12.2 Zones
 
@@ -918,11 +956,11 @@ of calling stands first. Choose one to set it, or set several at once (below the
 | "May call the boiler alone" (by temperature) | Off: the zone only helps other zones by temperature | When only this zone is cold, it gets no heat, not even in frost |
 | "Own limit" (by temperature) | "automatic, from the zone's power", or "a value" from 0 to 2 °C: there the zone calls alone | A higher limit: the zone calls later and helps others less |
 | "When this zone starts the boiler" (by power) | "together with other zones", "also alone, from a given power" or "never alone, only helps others" ([4.1](#41-when-the-plugin-calls-the-boiler)) | It has to be chosen. A zone that is never alone gets no heat when only it is cold, not even in frost |
-| "Alone from" (by power) | The watts from which the zone calls alone: at most its own power, and below VT's threshold | A value outside this is refused, and the message names the limit. Where VT holds every request lower (`max_on_percent`), stay under that, or the zone never gets there |
-| "Heating on when the other zones are done" | Only where the zone may not call alone | "while it is still cold": the boiler heats on while the zone alone would be enough to start it; with a radiator too weak for the frost, all day. "never": the zone waits until other zones start the boiler again |
+| "Alone from" (by power) | The watts from which the zone calls alone: at most its own power, and below VT's threshold. Its call ends under these watts minus the hysteresis | A value outside this is refused, and the message names the limit. Where VT holds every request lower (`max_on_percent`), stay under that, or the zone never gets there |
+| "Heating on when the other zones are done" | Only where the zone may not call alone | "while it is still cold": the boiler heats on while the zone alone would be enough to start it (by power: while it asks for the threshold minus the hysteresis); with a radiator too weak for the frost, all day. "never": the zone waits until other zones start the boiler again |
 
-For a zone by power too small to reach the threshold, "still cold" means that it asks for all its
-power. While other zones are heated, a zone that may not call alone is heated with them. Other rooms'
+A zone by power that may not call alone is never heated on alone when its power is less than the threshold
+minus the hysteresis, whatever you choose here. While other zones are heated, a zone that may not call alone is heated with them. Other rooms'
 valves do not keep the boiler burning through its pauses.
 
 **Many zones at once.** With two zones or more, the list on "Zones" has the entry "Many zones at
@@ -983,7 +1021,8 @@ takes the regulator at its word:
   for more as the room cools.
 - A small zone may never reach the threshold, not even with all its power
   ([4.1](#41-when-the-plugin-calls-the-boiler)).
-- One whose regulator never stops asking keeps the boiler on all day.
+- Zones whose regulators go on asking for the threshold minus the hysteresis keep the boiler on all
+  day.
 
 ### 12.4 The power of a zone
 
@@ -1006,7 +1045,7 @@ Start with the defaults for two weeks. Then, if needed, change one thing at a ti
 
 | What you see | Zones by temperature | Zones by power |
 |---|---|---|
-| The boiler starts too often | A higher limit, or a higher end | A higher power threshold in VT |
+| The boiler starts too often | A higher limit, or a higher end | A larger hysteresis, or a higher power threshold in VT |
 | Rooms are too cold | A lower limit | A lower power threshold in VT |
 | A small zone stays cold | A lower limit of its own | "Alone from", or a lower one |
 | One zone calls too eagerly | A higher limit of its own, or it may not call alone | "never alone, only helps others" |
@@ -1019,8 +1058,9 @@ counts shut valves too ([6](#6-safety-who-decides-when)).
 In the simulator a threshold of about one thirtieth of the power of all zones together kept the rooms
 warm ([results](../technical/simulator-results.md#39-by-power-against-vts-power-threshold)). In the
 smallest home 350 W was a fifth of it: in mild weather the coldest room was a little too cold for much
-of the day. If only one small zone stays cold, give it "Alone from" instead of lowering the threshold
-for all.
+of the day. These runs were made with the earlier end of a call; the present one has not been simulated.
+If only one small zone stays cold, give it "Alone from" instead of lowering the threshold for all. Keep
+the hysteresis smaller than the threshold.
 
 While the home's power sensor is missing, VT 13.1.0 shows the threshold in W without converting it: 1.5 kW
 becomes 1.5 W. The plugin then keeps the threshold it had, until the number itself changes. If it
@@ -1104,14 +1144,16 @@ entities:
 - **A zone by power does not start the boiler.** Check that VT's power threshold is not 0 and that the
   zone has a "Device power". If its power is smaller than the threshold, give it "Alone from"
   ([12.2](#122-zones)).
-- **The boiler starts too often.** Give every relay a cycle of 30 minutes, then look at the limits and
-  at VT's power threshold ([12.5](#125-how-to-choose-a-limit)).
+- **The boiler starts too often.** Give every relay a cycle of 30 minutes, then look at the limits and at
+  VT's power threshold and, for zones by power, the hysteresis ([12.1](#121-home),
+  [12.5](#125-how-to-choose-a-limit)).
 - **The boiler starts in a warm home.** A zone by power asks for heat above its setpoint: look at
   its regulator ([12.3](#123-which-way-for-which-zone)).
 - **The heat call lasts all day.** Often a zone in it never has enough: its radiator is too weak for the
-  weather, or its regulator never stops asking. "The call goes on for it" in the zones' sensors shows
-  which. Look at its setpoint and its regulator. Or let it never call alone, and set
-  "Heating on when the other zones are done" to "never" ([12.2](#122-zones)).
+  weather, or its regulator never stops asking (by power: the zones go on asking for the threshold minus
+  the hysteresis). "The call goes on for it" in the zones' sensors shows which. Look at its setpoint and
+  its regulator. Or let it never call alone, and set "Heating on when the other zones are done" to "never"
+  ([12.2](#122-zones)).
 - **The plugin does not list a zone.** Tick the central boiler in that thermostat, in VT.
 - **The zones' own limits look odd.** Enter the power of every zone in VT
   ([12.4](#124-the-power-of-a-zone)).

@@ -36,8 +36,8 @@ export function translate(language: string): Translate {
   return (key, params) => resolver(language, key, params);
 }
 
-/** The top of what the gauge and the chart draw, as a share of the start: the start stands at two thirds of
- * it, always. More than that is drawn at the top; the words give it as it is. */
+/** The top of what the chart draws, as a share of the start: the start stands at two thirds of it, always. More
+ * than that is drawn at the top; the words give it as it is. */
 export const TOP_SHARE = 1.5;
 
 /** A power in whole watts, "1500 W"; "—" where it is not known. */

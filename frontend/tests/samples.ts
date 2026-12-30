@@ -84,7 +84,7 @@ function whole(patch: Raw): Raw {
     zones: [living(), bedroom(), hallway(), kitchen(), unread("study", "Study", "stale")],
     others: ["entry-garage"],
     issues: [thresholds, repair("zone_unreadable_entry-study", "zone_stale", { zone: "Study" })],
-    house: { shortage_fill: 1.6, asked_w: 240, threshold_w: 800, ran: false },
+    house: { shortage_fill: 1.6, asked_w: 240, threshold_w: 800, hysteresis_w: 50, end_w: null, ran: false },
     ...patch,
   };
 }
@@ -116,14 +116,14 @@ const SAMPLES = {
       quiet("guest", "Guest room", { role: "quiet", state: "skipped", blocked: "window_open", shortfall: null }),
     ],
     issues: [],
-    house: { shortage_fill: 0, asked_w: null, threshold_w: 800, ran: false },
+    house: { shortage_fill: 0, asked_w: null, threshold_w: 800, hysteresis_w: 50, end_w: null, ran: false },
   }),
   "idle-below-limit": whole({
     answer: "idle",
     reason: "below_limit",
     zones: [bedroom(), hallway()],
     issues: [],
-    house: { shortage_fill: 0.4, asked_w: 240, threshold_w: 800, ran: false },
+    house: { shortage_fill: 0.4, asked_w: 240, threshold_w: 800, hysteresis_w: 50, end_w: null, ran: false },
   }),
   "idle-no-zone-data": whole({
     answer: "idle",
@@ -133,7 +133,7 @@ const SAMPLES = {
       repair("zone_unreadable_entry-loft", "zone_not_ready", { zone: "Loft" }),
       repair("zone_unreadable_entry-study", "zone_stale", { zone: "Study" }),
     ],
-    house: { shortage_fill: null, asked_w: null, threshold_w: 800, ran: false },
+    house: { shortage_fill: null, asked_w: null, threshold_w: 800, hysteresis_w: 50, end_w: null, ran: false },
   }),
   "idle-no-zones": whole({
     answer: "idle",
@@ -141,7 +141,7 @@ const SAMPLES = {
     zones: [],
     others: ["entry-cellar", "entry-garage"],
     issues: [repair("no_zones", "no_zones")],
-    house: { shortage_fill: null, asked_w: null, threshold_w: 800, ran: false },
+    house: { shortage_fill: null, asked_w: null, threshold_w: 800, hysteresis_w: 50, end_w: null, ran: false },
   }),
   "defer-failed": whole({ ...failed, answer: "defer" }),
   "defer-not-readable": whole({
@@ -152,9 +152,9 @@ const SAMPLES = {
       repair("zone_unreadable_entry-bedroom", "zone_unlinked", { zone: "Bedroom" }),
       repair("zone_unreadable_entry-living", "zone_unlinked", { zone: "Living room" }),
     ],
-    house: { shortage_fill: null, asked_w: null, threshold_w: 800, ran: false },
+    house: { shortage_fill: null, asked_w: null, threshold_w: 800, hysteresis_w: 50, end_w: null, ran: false },
   }),
-  "defer-active-full-zone": whole({ answer: "defer", zones: [living()], issues: [], house: { shortage_fill: 1.2, asked_w: null, threshold_w: 800, ran: false } }),
+  "defer-active-full-zone": whole({ answer: "defer", zones: [living()], issues: [], house: { shortage_fill: 1.2, asked_w: null, threshold_w: 800, hysteresis_w: 50, end_w: null, ran: false } }),
 } as const;
 
 export type SampleName = keyof typeof SAMPLES;

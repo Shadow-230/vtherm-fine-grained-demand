@@ -268,6 +268,11 @@ async def test_the_power_threshold_as_read_now_stands_beside_the_one_decided_wit
     assert share["asked_w"] == pytest.approx(POWER_W)
     assert snapshot["decision"]["asked_w"] == pytest.approx(POWER_W)
     assert snapshot["decision"]["shortage_fill"] is None
+    # why the call goes on: the sum holds it, to its start less the hysteresis; no watts of its own
+    assert snapshot["decision"]["end_w"] == 300 - HouseParams().hysteresis_w
+    assert share["end_w"] is None
+    state = snapshot["decision"]["state"]
+    assert (state["sum_on"], state["own_on"]) == (True, [])
     site.vt_power("unavailable")
     await site.advance(60)
     snapshot = (await diagnostics(site))["snapshot"]
@@ -317,6 +322,7 @@ async def test_the_settings_are_plain_data_with_each_zones_record(site: Site) ->
     assert set(settings) == {"house", "checks", "zones", "heat"}
     assert settings["house"]["limit_k"] == HouseParams().limit_k  # read, never a literal
     assert "limit_pct" not in settings["house"]
+    assert settings["house"]["hysteresis_w"] == HouseParams().hysteresis_w
     assert settings["heat"] == {"overrun_s": HeatParams().overrun_s, "pump_entity_id": None}
     assert set(settings["zones"]) == {"z1", "z2", "z3", "z4"}
     assert settings["zones"]["z2"] == {
@@ -791,7 +797,9 @@ async def test_the_download_passes_the_json_encoder_with_a_frozenset_and_nan(sit
     bad = replace(
         snapshot,
         zones=tuple(zones),
-        decision=replace(snapshot.decision, shortage_fill=math.inf, asked_w=math.nan),
+        decision=replace(
+            snapshot.decision, shortage_fill=math.inf, asked_w=math.nan, end_w=math.nan
+        ),
         central=replace(
             snapshot.central,
             count_threshold=math.nan,
@@ -821,6 +829,7 @@ async def test_the_download_passes_the_json_encoder_with_a_frozenset_and_nan(sit
     assert zone["asking_share"] is None
     assert data["snapshot"]["decision"]["shortage_fill"] is None
     assert data["snapshot"]["decision"]["asked_w"] is None
+    assert data["snapshot"]["decision"]["end_w"] is None
     assert data["snapshot"]["central"]["count_threshold"] is None
     assert data["snapshot"]["central"]["power_threshold"] is None
     assert data["snapshot"]["central"]["power_threshold_w"] is None

@@ -153,7 +153,7 @@ export class HouseWidget extends LitElement {
     return html`<div class=${this.narrow ? "pictures narrow" : "pictures"}>
       ${gauges === null
         ? nothing
-        : html`<div><h4>${t("dashboard.overview.near")}</h4>${gaugesDrawing(gauges, false)}</div>`}
+        : html`<div><h4>${gauges.heading}</h4>${gaugesDrawing(gauges, false)}</div>`}
       ${stored.kind !== "view"
         ? nothing
         : html`<vtherm-zone-boiler-demand-chart

@@ -23,7 +23,7 @@
       "own_limit": null,
       "own_limit_w": 150,
       "to_end": null,
-      "to_end_w": 940,
+      "end_w": null,
       "temperature": 20.3,
       "setpoint": 21.0
     }
@@ -34,6 +34,8 @@
     "shortage_fill": null,
     "asked_w": 990,
     "threshold_w": 150,
+    "hysteresis_w": 50,
+    "end_w": 100,
     "ran": false
   }
 }

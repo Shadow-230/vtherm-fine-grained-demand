@@ -59,9 +59,11 @@ export interface ZoneRow {
   own_limit_w: number | null;
   /** The running call goes on for it. */
   holds: boolean;
-  /** How far it is from its end: by temperature in the answer's `unit`, by power in watts. */
+  /** By temperature: how far it is from its end, in the answer's `unit`. */
   to_end: number | null;
-  to_end_w: number | null;
+  /** By power, while its own watts hold the running call: they do until it asks for less than this, 0: until it
+   * asks for nothing; `null`: they hold none. */
+  end_w: number | null;
 }
 
 /** An active repair of this plugin: the key of its text in the plugin's own translations. */
@@ -77,11 +79,17 @@ export interface HouseFigures {
   /** The zones by temperature together, as a share of the start (1 starts the boiler); `null`: none has a
    * say, or it is not known. */
   shortage_fill: number | null;
-  /** The watts the open zones by power ask for together; `null`: there is none, or it is not known. */
+  /** The watts the open zones by power ask for together, in a call also those whose relay pauses; `null`: there
+   * is none, or it is not known. */
   asked_w: number | null;
   /** Versatile Thermostat's own power threshold in watts: from here the zones by power start the boiler;
    * `null`: off, or not known. */
   threshold_w: number | null;
+  /** The setting: how many watts under its start a call by power ends; `null`: not known. */
+  hysteresis_w: number | null;
+  /** While the sum by power holds the running call: it does until the zones ask for less than this together, 0:
+   * until they ask for nothing; `null`: it holds none. */
+  end_w: number | null;
   /** The boiler has run in the current call. */
   ran: boolean;
 }
@@ -161,7 +169,7 @@ function zoneOf(value: unknown): ZoneRow {
     own_limit_w: figure(value.own_limit_w),
     holds: value.holds === true,
     to_end: figure(value.to_end),
-    to_end_w: figure(value.to_end_w),
+    end_w: figure(value.end_w),
   };
 }
 
@@ -187,12 +195,16 @@ function houseOf(value: unknown): HouseFigures | null {
     asked_w: figure(value.asked_w),
     // A threshold of nothing is none: it is never drawn as a start at 0 W.
     threshold_w: threshold !== null && threshold > 0 ? threshold : null,
+    hysteresis_w: figure(value.hysteresis_w),
+    end_w: figure(value.end_w),
     ran: value.ran === true,
   };
 }
 
-/** Whether the zone counts now: it is open and adds something to a start, or it is in the running call. */
+/** Whether the zone counts now: it is open and adds something to a start, or it is in the running call, by
+ * power not with a shut valve. */
 export function zoneCounts(zone: ZoneRow): boolean {
+  if (zone.role === "closed" || zone.role === "opening_unknown") return false;
   if (zone.member !== null || zone.role === "calls") return true;
   return zone.role === "adds" && ((zone.way === "percent" ? zone.asked_w : zone.fill) ?? 0) > 0;
 }

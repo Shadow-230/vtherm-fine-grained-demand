@@ -289,7 +289,7 @@ export class BoilerCard extends PluginCard {
       ${card.decides === null || card.decides.icon === "check" ? nothing : line(card.decides, "small")}
       ${gauges === null
         ? nothing
-        : html`<div class="gauge-block"><h4>${t("dashboard.overview.near")}</h4>${gaugesDrawing(gauges, false)}</div>`}
+        : html`<div class="gauge-block"><h4>${gauges.heading}</h4>${gaugesDrawing(gauges, false)}</div>`}
       ${card.limits.map((text) => html`<p class="grey small">${text}</p>`)}
       ${zonesThatCount(card, shown, t)}
     </div>`;

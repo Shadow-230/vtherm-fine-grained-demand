@@ -328,26 +328,37 @@ function wayKey(zone: ZoneRow): "power" | "temperature" {
   return zone.way === "percent" ? "power" : "temperature";
 }
 
-/** How far a zone of the call is from its end: watts, or degrees; `null` where that is not known. */
+/** How far a zone of the call is from its end by temperature; `null` where that is not known. */
 function leftOf(zone: ZoneRow, view: View, language: string): string | null {
-  if (zone.way === "percent") return zone.to_end_w === null ? null : wattsText(zone.to_end_w, language);
-  return zone.way === null || zone.to_end === null ? null : degrees(zone.to_end, view.unit, language, 2);
+  return zone.way !== "temperature" || zone.to_end === null ? null : degrees(zone.to_end, view.unit, language, 2);
 }
 
-/** What the running call still waits for from one of its zones. */
-function endLine(zone: ZoneRow, view: View, t: Translate, language: string): string {
+/** Until when watts hold the running call, the sum's or a zone's own: under so many, or at nothing; none where they
+ * hold none. */
+function powerEnd(key: string, end: number | null, t: Translate, language: string, params: TranslationParams = {}): string[] {
+  if (end === null) return [];
+  return [end > 0 ? t(key, { ...params, power: wattsText(end, language) }) : t(`${key}_nothing`, params)];
+}
+
+/** What the running call still waits for from one of its zones; by power only where its own watts hold it. */
+function endLines(zone: ZoneRow, view: View, t: Translate, language: string): string[] {
   const name = { zone: zone.title };
-  if (!zone.holds) return t("dashboard.house.end.along", name);
-  if (!zone.may_call) return t("dashboard.house.end.others", name);
+  if (zone.way === "percent") return powerEnd("dashboard.house.end.power", zone.end_w, t, language, name);
+  if (!zone.holds) return [t("dashboard.house.end.along", name)];
+  if (!zone.may_call) return [t("dashboard.house.end.others", name)];
   const left = leftOf(zone, view, language);
-  return left === null ? t("dashboard.house.end.unknown", name) : t(`dashboard.house.end.${wayKey(zone)}`, { ...name, left });
+  return [left === null ? t("dashboard.house.end.unknown", name) : t("dashboard.house.end.temperature", { ...name, left })];
 }
 
-/** What the call goes by, for an answer that is used: once the boiler has run, what is left for each
- * zone of the call; before, that it has not started yet. How the boiler starts is said by the gauges. */
+/** What the call goes by, for an answer that is used: once the boiler has run, until when the zones by power
+ * hold it together, and what is left for each zone that holds it by itself; before, that it has not started
+ * yet. How the boiler starts is said by the gauges. */
 function ownLimits(view: View, t: Translate, language: string): string[] {
   const members = view.zones.filter((zone) => zone.member !== null);
-  if (view.house?.ran === true) return members.map((zone) => endLine(zone, view, t, language));
+  if (view.house?.ran === true) {
+    const together = powerEnd("dashboard.house.end.together", view.house.end_w, t, language);
+    return [...together, ...members.flatMap((zone) => endLines(zone, view, t, language))];
+  }
   return members.length > 0 ? [t("dashboard.house.limits.taken_back")] : [];
 }
 
@@ -467,9 +478,15 @@ function askedLine(zone: ZoneRow, view: View, t: Translate, language: string): s
 function callLines(zone: ZoneRow, view: View, t: Translate, language: string): string[] {
   if (zone.way === null) return [];
   if (view.house?.ran === true && zone.holds) {
+    if (zone.way === "percent") {
+      return [
+        ...powerEnd("dashboard.zone.until_together", view.house.end_w, t, language),
+        ...powerEnd("dashboard.zone.until_power", zone.end_w, t, language),
+      ];
+    }
     if (!zone.may_call) return [t("dashboard.zone.until_others")];
     const left = leftOf(zone, view, language);
-    return left === null ? [] : [t(`dashboard.zone.until_${wayKey(zone)}`, { left })];
+    return left === null ? [] : [t("dashboard.zone.until_temperature", { left })];
   }
   const lines: string[] = [];
   const limit = aloneLimit(zone, view, language);

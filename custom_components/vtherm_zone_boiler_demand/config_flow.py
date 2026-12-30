@@ -558,7 +558,7 @@ def zone_line(
     if way is None:
         return f"{zone.title} · {option_text(selector, _ZONE_LINE, 'no_way')}"
     if way is Way.PERCENT:
-        last = _power_line(zone, offer, settings, house, selector, language)
+        last = _power_line(zone, offer, settings, selector, language)
     elif not settings.may_call:
         last = option_text(selector, _ZONE_LINE, "not_alone")
     else:
@@ -606,7 +606,6 @@ def _power_line(
     zone: VtZone,
     offer: ZonesOffer,
     settings: ZoneSettings,
-    house: HouseParams,
     selector: Mapping[str, str],
     language: str,
 ) -> str:
@@ -616,7 +615,7 @@ def _power_line(
     no_threshold = by_threshold(settings) and usable_threshold(offer.threshold_w) is None
     if zone.has_percent is False or usable_power(zone.power_w) is None or no_threshold:
         choice = "no_percent"
-    limit = watts_up(own_limit_w(house, settings, zone.power_w, offer.threshold_w))
+    limit = watts_up(own_limit_w(settings, zone.power_w, offer.threshold_w))
     text = option_text(selector, _ZONE_LINE, choice)
     return text.replace("{limit}", "" if limit is None else watts_text(limit, language))
 
