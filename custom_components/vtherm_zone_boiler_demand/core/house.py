@@ -154,7 +154,8 @@ class ZoneShare:
     value: float | None
     """Its shortage in kelvin or its request, by its way; None: nothing that counts."""
     part: float
-    """What it fills of its own way's sum: 0 unless it counts."""
+    """What it fills of its own way's sum: 0 unless it counts; 1 at least from its own limit on,
+    and while its own watts hold the call."""
     own_limit: float | None
     """By temperature the shortage at which it acts, in kelvin; by power the watts from which it
     starts the boiler by itself, None where it never does (``params.own_limit_w``). None while its
@@ -231,8 +232,8 @@ class Decision:
     shortage_fill: float | None = None
     """The sum by temperature: 1 is the start. None: no zone by temperature has a say."""
     asked_w: float | None = None
-    """The watts all the counting zones by power ask for, nothing held back; in a call the resting
-    ones' too. None: no such zone in the home."""
+    """The watts all the counting zones by power ask for, nothing held back; in a call those
+    of a relay in its pause too. None: no such zone in the home."""
     end_w: float | None = None
     """While the sum by power holds the call: it does so until the sum is less than this; 0: until
     the zones ask for nothing."""
@@ -400,10 +401,11 @@ def _heat(
     state: HouseState,
     given: HouseInput,
     zones: Mapping[str, _Judged],
-    members: Mapping[str, bool],
+    full: set[str],
     holders: set[str],
 ) -> bool:
-    """Whether the water has its way: the only place that gives heat."""
+    """Whether the water has its way: the only place that gives heat. ``full``: the zones in the
+    call whose way still holds one."""
 
     def ready(valve: ZoneResult) -> bool:
         """Open long enough, or in its run since before this "heat"."""
@@ -413,7 +415,7 @@ def _heat(
     held = [zones[zone].result for zone in holders]
     if given.boiler_on is True and state.heating:
         # a burn that runs may be carried by any zone that may call alone, if one is in the call
-        if any(zones[zone].may for zone in members):
+        if any(zones[zone].may for zone in full):
             held += [zone.result for zone in zones.values() if zone.may]
         return any(ready(valve) for valve in held)
     if given.boiler_on is True:  # VT could not stop it, or it began by itself
@@ -525,11 +527,13 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
     ):
         starts.add(Way.PERCENT)
 
-    # by power, what holds a call: a relay in its pause still asks, so its watts count here too
+    # by power, what holds a call: a relay in its pause keeps its place in the call and still asks,
+    # so its watts count here too
     standing = {
         zone: judged
         for zone, judged in zones.items()
-        if judged.way is Way.PERCENT and (judged.result.counts or judged.result.resting)
+        if judged.way is Way.PERCENT
+        and (judged.result.counts or (judged.result.resting and zone in state.members))
     }
     own_on = frozenset(zone for zone, judged in standing.items() if judged.alone)
     sum_on = _full(_parts(standing, Way.PERCENT, holding=True).values(), level)
@@ -557,32 +561,43 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
     elif lasted or Way.PERCENT in starts:
         on, ran, before = True, given.boiler_on is not False, {}
     members: dict[str, bool] = {}
+    full: set[str] = set()  # those in it whose way still holds a call
     holders: set[str] = set()
+
+    def in_full(zone: str) -> bool:
+        """By power a zone is only heated along once neither the sum nor a zone holds the call."""
+        return sum_on or bool(own_on) or zones[zone].way is not Way.PERCENT
+
     if on:
         members = {
             zone: zones[zone].may and (caller or zones[zone].at_own)
             for zone, caller in before.items()
             if zone in zones and not zones[zone].done
         }
-        if starts or any(caller and zones[zone].result.counts for zone, caller in members.items()):
+        if starts or any(
+            caller and zones[zone].result.counts and in_full(zone)
+            for zone, caller in members.items()
+        ):
             for zone, judged in zones.items():
                 joins = judged.result.counts and judged.value is not None and not judged.done
                 if zone not in members and joins:
                     members[zone] = judged.may and judged.at_own
-        open_ones = {zone for zone in members if zones[zone].result.counts}
-        for zone in members:
+        own_on &= members.keys()
+        full = {zone for zone in members if in_full(zone)}
+        open_ones = {zone for zone in full if zones[zone].result.counts}
+        for zone in full:
             judged = zones[zone]
             by_power = judged.way is Way.PERCENT
-            if by_power and not (zone in standing and (sum_on or own_on)):
+            if by_power and zone not in standing:
                 continue
             alone_too = sum_on and judged.stays if by_power else judged.at_own and judged.stays
             if judged.may or alone_too or open_ones - {zone}:
                 holders.add(zone)
         on = bool(holders)
     if not on:
-        ran, members, sum_on, own_on = False, {}, False, frozenset()
+        ran, members, full, sum_on, own_on = False, {}, set(), False, frozenset()
 
-    heat = on and _heat(state, given, zones, members, holders)
+    heat = on and _heat(state, given, zones, full, holders)
     heat_since = _start(state.heat_since if state.heating else None, clock) if heat else None
     return Decision(
         outcome=Outcome.HEAT if heat else Outcome.IDLE,
@@ -604,7 +619,7 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
         ),
         zones={
             zone: ZoneShare(
-                role=_role(judged, members.get(zone)),
+                role=_role(judged, members[zone] and zone in full if zone in members else None),
                 value=judged.value,
                 part=max(short.get(zone, asking.get(zone, 0.0)), 1.0 if zone in alone else 0.0),
                 own_limit=judged.own,
