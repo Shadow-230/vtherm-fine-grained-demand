@@ -518,6 +518,7 @@ async def test_a_failing_evaluation_is_not_known_and_after_it_vt_decides_never_a
     during = the_last(await ask())
     assert during["shortage"] is None
     assert during["asked_w"] is None
+    assert (during["threshold_w"], during["end_w"]) == (None, None)
     assert during["zones"] == {"z1": "unknown"}
     await house.advance(300)  # long enough that the plugin gives no answer
     answer = await ask()
@@ -628,6 +629,34 @@ async def test_the_end_by_power_is_the_threshold_less_the_homes_hysteresis(
     await house.settle()
     last = the_last(await ask())
     assert (last["threshold_w"], last["end_w"], last["call"]) == (1500, end, False)
+
+
+async def test_a_new_hysteresis_moves_the_end_from_then_on_and_not_before(
+    house: House, ask: Asker
+) -> None:
+    house.vt_power("1500")
+    house.add_zone("z1", on_percent=0.5, power=1000.0)
+    runtime = await house.setup(way="percent")
+    await house.settle()
+    before = [row["end_w"] for row in decode(await ask())]
+    assert before[-1] == 1450
+    home = replace(runtime.settings.house, hysteresis_w=300.0)
+    runtime.apply_settings(replace(runtime.settings, house=home))
+    await house.advance(120)
+    assert [row["end_w"] for row in decode(await ask())] == [*before, 1200]
+
+
+async def test_the_end_is_the_setting_also_where_the_plugin_cannot_judge(
+    house: House, ask: Asker
+) -> None:
+    """Blind, VT decides: its threshold and the setting stand, and the chart draws neither."""
+    house.vt_power("1500")
+    house.add_zone("z1", link=False)
+    await house.setup(way="percent")
+    await house.advance(300)
+    last = the_last(await ask())
+    assert (last["asked_w"], last["decided_by"]) == (None, "vt")
+    assert (last["threshold_w"], last["end_w"]) == (1500, 1450)
 
 
 def marked(runtime: ZbdRuntime, snapshot: Any, **states: Any) -> tuple[dict[str, str], Any]:

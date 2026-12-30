@@ -100,6 +100,7 @@ describe("stepPath", () => {
     askedW,
     thresholdW: null,
     endW: null,
+    call: null,
     decidedBy: "plugin",
   });
   const watts = (one: LevelSpan): number | null => one.askedW;
@@ -144,6 +145,7 @@ describe("stepArea", () => {
     askedW: value,
     thresholdW: null,
     endW: null,
+    call: null,
     decidedBy: "plugin",
   });
   const value = (one: LevelSpan): number | null => one.askedW;
@@ -421,7 +423,7 @@ describe("what the upper chart shows of a day", () => {
 describe("where a call by power ends", () => {
   /** Six hours at `asked` watts of 1000, a call ending under `end`; the upper chart, 154 px for 1.5 of the start. */
   const drawn = async (end: number | null, asked = 500, shortage: number | null = null, language = "en", by = "plugin") => {
-    const points = [row(NOW - 7 * 3600, asked, true, 1000, by, [[0, "full"], [1, "none"]], shortage, end)];
+    const points = [row(NOW - 7 * 3600, asked, asked >= (end ?? 0), 1000, by, [[0, "full"], [1, "none"]], shortage, end)];
     return all(await chartOf(viewOf(recordOf({ points })), { language }, 6), "svg")[0] as Element;
   };
   const height = (level: Element, selector: string): number => Number(/ ([\d.]+)H/.exec(level.querySelector(selector)?.getAttribute("d") ?? "")?.[1]);
@@ -448,6 +450,17 @@ describe("where a call by power ends", () => {
   it("beside zones by temperature its name says that it is the end by power", async () => {
     expect(words(within(await drawn(800, 500, 0.5), ".end-text"))).toBe("stops by power");
     expect(words(within(await drawn(800, 500, 0.5, "pl"), ".end-text"))).toBe("staje według mocy");
+  });
+
+  it("by power alone, where a call went on under it (a zone's own watts), it is the end of the zones together", async () => {
+    const at = async (asked: number, call: boolean, language = "en") => {
+      const points = [row(NOW - 7 * 3600, asked, call, 1000, "plugin", [[0, "full"], [1, "none"]], null, 800)];
+      return words(within(all(await chartOf(viewOf(recordOf({ points })), { language }, 6), "svg")[0] as Element, ".end-text"));
+    };
+    expect(await at(300, true)).toBe("held together to here");
+    expect(await at(300, true, "pl")).toBe("razem trzymają dotąd");
+    expect(await at(300, false)).toBe("the boiler stops");
+    expect(await at(800, true)).toBe("the boiler stops");
   });
 
   it("a home that calls by temperature alone has none, whatever the record says", async () => {
@@ -509,6 +522,33 @@ describe("where a call by power ends", () => {
     const [from, to] = [12 + 616 / 3, 12 + (616 * 2) / 3].map((x) => Math.round(x * 10) / 10);
     const y = (end: number) => Math.round((162 - (end / 1000) * (154 / 1.5)) * 10) / 10;
     expect(within(level, ".end").getAttribute("d")).toBe(`M${from} ${y(800)}H${to}V${y(600)}H628`);
+  });
+
+  it.each([
+    [[950, 100], 2.5],
+    [[950, 100], 5],
+    [[100, 950], 2.5],
+    [[100, 950], 5],
+    [[1000, 60], 3],
+  ])("ends of %o W, the second for %s hours: the two names never stand on each other or on the start's line", async ([before, after], hours) => {
+    const at = (since: number, end: number | undefined) => row(NOW - since * 3600, 0, false, 1000, "plugin", [[0, "none"], [1, "none"]], null, end ?? null);
+    for (const width of [240, 340, 640]) {
+      const chart = await chartOf(viewOf(recordOf({ points: [at(7, before), at(hours, after)] })), {}, 6);
+      (chart as unknown as { width: number }).width = width;
+      await chart.updateComplete;
+      const level = all(chart, "svg")[0] as Element;
+      const start = height(level, ".start");
+      expect(Number(within(level, ".start-text").getAttribute("y")), `${width} px`).toBe(Math.round((start - 7) * 10) / 10);
+      // the letters reach ten pixels up from their foot
+      expect(Number(within(level, ".end-text").getAttribute("y")) - 10, `${width} px`).toBeGreaterThan(start);
+    }
+  });
+
+  it("its name stands along its own line where there is room, not over the hours without one", async () => {
+    // the plugin began to record the end two hours ago of the six, and asked for nothing all the time
+    const at = (hours: number, end: number | null) => row(NOW - hours * 3600, 0, false, 1000, "plugin", [[0, "none"], [1, "none"]], null, end);
+    const level = all(await chartOf(viewOf(recordOf({ points: [at(7, 900), at(5, null)] })), {}, 6), "svg")[0] as Element;
+    expect(Number(within(level, ".end-text").getAttribute("x"))).toBe(18);
   });
 
   it("its name stands where it hides no line, or else the least of them", async () => {

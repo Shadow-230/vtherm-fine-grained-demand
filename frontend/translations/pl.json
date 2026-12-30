@@ -233,6 +233,7 @@
       "start_label": "kocioł rusza",
       "end_label": "kocioł staje",
       "end_label_power": "staje według mocy",
+      "end_label_together": "razem trzymają dotąd",
       "zones_title": "Strefy",
       "call_row": "Wezwanie kotła (wezwanie wtyczki, nie płomień)",
       "legend": {

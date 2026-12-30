@@ -448,7 +448,7 @@ describe("modelOf, no data is never zero", () => {
   it("an empty record: the whole day is no data, and the model says it is empty", () => {
     const model = modelOf(small([]));
     expect(model.empty).toBe(true);
-    expect(model.levels).toEqual([{ from: 0, to: 10_000, gap: true, shortage: null, askedW: null, thresholdW: null, endW: null, decidedBy: "unknown" }]);
+    expect(model.levels).toEqual([{ from: 0, to: 10_000, gap: true, shortage: null, askedW: null, thresholdW: null, endW: null, call: null, decidedBy: "unknown" }]);
     expect(spans(model.call)).toEqual([[0, 10_000, "nodata"]]);
     for (const zone of model.zones) expect(spans(zone.spans)).toEqual([[0, 10_000, "nodata"]]);
   });
@@ -783,7 +783,7 @@ describe("reducedZone and reducedCall: a bar of more stretches than pixels", () 
 // ----------------------------------------------------------------------------- how near, and by which way
 
 describe("endOf, where a call by power ended", () => {
-  const span = (patch: Partial<LevelSpan>): LevelSpan => ({ from: 0, to: 1, gap: false, shortage: null, askedW: 100, thresholdW: 1500, endW: 1450, decidedBy: "plugin", ...patch });
+  const span = (patch: Partial<LevelSpan>): LevelSpan => ({ from: 0, to: 1, gap: false, shortage: null, askedW: 100, thresholdW: 1500, endW: 1450, call: null, decidedBy: "plugin", ...patch });
 
   it("a share of the start of that time: 1 at the start itself, 0 only at nothing", () => {
     expect(endOf(span({}))).toBeCloseTo(1450 / 1500);
@@ -829,10 +829,29 @@ describe("the end of a call by power in the record", () => {
     [0, "500 W of 1000 W, stops when nobody asks", "500 W z 1000 W, staje, gdy nikt nie prosi"],
     [null, "500 W of 1000 W", "500 W z 1000 W"],
   ])("an end of %s W in the words of a moment", (end, english, polish) => {
-    const model = modelOf(viewFor(recordOf({ points: [row(AT.first, 500, true, 1000, "plugin", [], null, end)] })));
+    const model = modelOf(viewFor(recordOf({ points: [row(AT.first, 500, false, 1000, "plugin", [], null, end)] })));
     const said = (language: string): string => (readoutAt(model, AT.second, t(language), language).lines[0]?.text ?? "").replaceAll("\u00a0", " ");
     expect(said("en").startsWith(`${english} (`), said("en")).toBe(true);
     expect(said("pl").startsWith(`${polish} (`), said("pl")).toBe(true);
+  });
+
+  it("while a call goes on under the end, something else holds it: the words name no end", () => {
+    const at = (asked: number, call: boolean) => {
+      const points = [row(AT.first, asked, call, 1000, "plugin", [], null, 950)];
+      return readoutAt(modelOf(viewFor(recordOf({ points }))), AT.second, en, "en").lines[0]?.text.replaceAll("\u00a0", " ");
+    };
+    expect(at(300, true)).toMatch(/^300 W of 1000 W \(/);
+    expect(at(949, true)).toMatch(/^949 W of 1000 W \(/);
+    expect(at(950, true)).toMatch(/^950 W of 1000 W, stops under 950 W \(/);
+    expect(at(300, false)).toMatch(/^300 W of 1000 W, stops under 950 W \(/);
+  });
+
+  it("the words change with the call, though the watts stay", () => {
+    const points = [row(AT.first, 300, true, 1000, "plugin", [], null, 950), row(AT.second, 300, false, 1000, "plugin", [], null, 950)];
+    const model = modelOf(viewFor(recordOf({ points })));
+    const said = (time: number) => readoutAt(model, time, en, "en").lines[0]?.text ?? "";
+    expect(said(AT.first + 60)).toContain(`${clockText(AT.first, "en")}–${clockText(AT.second, "en")}`);
+    expect(said(AT.second + 60)).toContain("stops under");
   });
 
   it("where Versatile Thermostat decided, the words name no end of the plugin's", () => {
@@ -842,7 +861,7 @@ describe("the end of a call by power in the record", () => {
 });
 
 describe("shareOf, how near a way was to its start", () => {
-  const span = (patch: Partial<LevelSpan>): LevelSpan => ({ from: 0, to: 1, gap: false, shortage: null, askedW: null, thresholdW: null, endW: null, decidedBy: "plugin", ...patch });
+  const span = (patch: Partial<LevelSpan>): LevelSpan => ({ from: 0, to: 1, gap: false, shortage: null, askedW: null, thresholdW: null, endW: null, call: null, decidedBy: "plugin", ...patch });
 
   it("by power: the watts as a share of the threshold of that time, 0 where nobody asks", () => {
     expect(shareOf(span({ askedW: 750, thresholdW: 1500 }), "percent")).toBe(0.5);

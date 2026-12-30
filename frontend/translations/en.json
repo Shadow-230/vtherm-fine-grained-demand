@@ -233,6 +233,7 @@
       "start_label": "the boiler starts",
       "end_label": "the boiler stops",
       "end_label_power": "stops by power",
+      "end_label_together": "held together to here",
       "zones_title": "Zones",
       "call_row": "Boiler call (the plugin's call, not the flame)",
       "legend": {

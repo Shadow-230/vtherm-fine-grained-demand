@@ -327,6 +327,8 @@ export interface LevelSpan {
   askedW: number | null;
   thresholdW: number | null;
   endW: number | null;
+  /** The plugin's call; `null`: none, or not known. */
+  call: boolean | null;
   decidedBy: Decider;
 }
 
@@ -436,6 +438,12 @@ export function endOf(span: LevelSpan): number | null {
   return span.endW / span.thresholdW;
 }
 
+/** Whether the call went on though the zones by power together asked for less than its end: something else held it, a
+ * zone with its own watts or by temperature. */
+export function heldByOthers(span: LevelSpan): boolean {
+  return endOf(span) !== null && span.call === true && span.askedW !== null && span.askedW < (span.endW ?? 0);
+}
+
 /** The model of a record: what to draw for each moment of the day. */
 export function modelOf(view: HistoryView): HistoryModel {
   const moments = momentsOf(view);
@@ -460,6 +468,7 @@ export function modelOf(view: HistoryView): HistoryModel {
       askedW: point?.askedW ?? null,
       thresholdW: point?.thresholdW ?? null,
       endW: point?.endW ?? null,
+      call: point?.call ?? null,
       decidedBy: point?.decidedBy ?? "unknown",
     });
     call.push({ from: moment.from, to: moment.to, kind: point === undefined ? "nodata" : callKindOf(point) });
@@ -475,6 +484,7 @@ export function modelOf(view: HistoryView): HistoryModel {
       a.askedW === b.askedW &&
       a.thresholdW === b.thresholdW &&
       a.endW === b.endW &&
+      a.call === b.call &&
       a.decidedBy === b.decidedBy,
   );
   return {
@@ -723,7 +733,8 @@ function range(from: number, to: number, reference: number, language: string): s
 }
 
 /** What one way asked for in a stretch, in words: "1200 W of 1500 W, stops under 1450 W", or by temperature "too
- * little"; `null` where that is not known. The end in the gauge's own words, where the plugin decided. */
+ * little"; `null` where that is not known. The end in the gauge's own words, where the plugin decided; not while a call
+ * goes on under it, which something else holds. */
 function levelWords(span: LevelSpan, way: Way, t: Translate, language: string): string | null {
   if (span.gap) return null;
   if (way === "temperature") {
@@ -735,7 +746,7 @@ function levelWords(span: LevelSpan, way: Way, t: Translate, language: string): 
   if (span.thresholdW === null) return t("dashboard.chart.level.no_threshold", { asked });
   const power = t("dashboard.chart.level.power", { asked, start: wattsText(span.thresholdW, language) });
   const end = endOf(span);
-  if (end === null) return power;
+  if (end === null || heldByOthers(span)) return power;
   const key = end <= 0 ? "ends_at_nothing" : end < 1 ? "ends_under" : "ends_at_start";
   return `${power}, ${t(`dashboard.overview.gauge.${key}`, { power: wattsText(span.endW, language) })}`;
 }

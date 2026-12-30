@@ -382,8 +382,8 @@ const CHART = {
 const BOTH = { en: ["By power", "By temperature"], pl: ["Według mocy", "Według temperatury"] };
 export const TAB_EXPECTED = {
   tab_filled: {
-    en: [...HEADINGS.en, ...CHART.en, ...BOTH.en, "Living room", "Bedroom", "Kitchen", "Heat needed", "starts at 150 W", "stops under 100 W", "90 W of 1000 W", "set to 21 °C", "0.06 °C missing", "alone from 0.1 °C", "too little"],
-    pl: [...HEADINGS.pl, ...CHART.pl, ...BOTH.pl, "Living room", "Bedroom", "Kitchen", "Ciepło potrzebne", "rusza od 150 W", "staje poniżej 100 W", "90 W z 1000 W", "nastawa 21 °C", "brakuje 0,06 °C", "sama od 0,1 °C", "za mało"],
+    en: [...HEADINGS.en, ...CHART.en, ...BOTH.en, "stops by power", "Living room", "Bedroom", "Kitchen", "Heat needed", "starts at 150 W", "stops under 100 W", "90 W of 1000 W", "set to 21 °C", "0.06 °C missing", "alone from 0.1 °C", "too little"],
+    pl: [...HEADINGS.pl, ...CHART.pl, ...BOTH.pl, "staje według mocy", "Living room", "Bedroom", "Kitchen", "Ciepło potrzebne", "rusza od 150 W", "staje poniżej 100 W", "90 W z 1000 W", "nastawa 21 °C", "brakuje 0,06 °C", "sama od 0,1 °C", "za mało"],
   },
   tab_fahrenheit: {
     en: [...HEADINGS.en, ...CHART.en, "Living room", "Bedroom", "1.8 °F missing", "0.11 °F missing", "starts at the mark", "enough"],
@@ -415,7 +415,7 @@ export const TAB_DAY = {
 /** What the chart's words say of a moment after the reader presses the left arrow on it once (a few minutes
  * before the end of the day, where the last point of the record still holds). */
 export const TAB_READOUT = {
-  tab_filled: { en: ["By power: 180 W of 150 W", "By temperature: too little", "Boiler call: the plugin calls the boiler"], pl: ["Według mocy: 180 W z 150 W", "Według temperatury: za mało", "Wezwanie kotła: wtyczka wzywa kocioł"] },
+  tab_filled: { en: ["By power: 180 W of 150 W, stops under 100 W", "By temperature: too little", "Boiler call: the plugin calls the boiler"], pl: ["Według mocy: 180 W z 150 W, staje poniżej 100 W", "Według temperatury: za mało", "Wezwanie kotła: wtyczka wzywa kocioł"] },
   tab_fahrenheit: { en: ["too little", "Boiler call: the plugin calls the boiler"], pl: ["za mało", "Wezwanie kotła: wtyczka wzywa kocioł"] },
   tab_young: { en: ["By power: ", "By temperature: no zone counts", "Boiler call: the plugin"], pl: ["Według mocy: ", "Według temperatury: żadna strefa się nie liczy", "Wezwanie kotła: wtyczka"] },
   tab_busy: { en: ["Boiler call:"], pl: ["Wezwanie kotła:"] },

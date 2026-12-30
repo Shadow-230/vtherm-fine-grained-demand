@@ -412,9 +412,11 @@ or for its own watts).
   boiler. Choose the last 1, 6 or 24 hours; it opens with 6. A shorter record begins where the data
   begin. Beside each row stands its last state with the time it was read; the chart is read again
   every 5 minutes. Each way in use has its own line. One thick line, "the boiler starts", shows where
-  the start is, and a thin one under it where the zones by power end a call, with the threshold and the
-  hysteresis of that time. The call goes on longer while a zone by temperature holds it too, or a zone
-  with its own watts. The chart shows the call, not the flame.
+  the start is, and a thin one under it, "the boiler stops", where the zones by power together end a call,
+  with the threshold and the hysteresis of that time. Without a hysteresis there is one line with both
+  names, and with one equal to the threshold or more there is no thin line. The call goes on longer while
+  a zone by temperature holds it too, or a zone with its own watts; the name is then "stops by power" or
+  "held together to here". The chart shows the call, not the flame.
 - **Zones**: whether each needs heat and why, its temperature, its setpoint and how much is missing.
   A temperature older than VT's safety delay for the zone is left out, also for a zone that is off.
 
