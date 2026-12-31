@@ -79,7 +79,7 @@ export interface HouseFigures {
   /** The zones by temperature together, as a share of the start (1 starts the boiler); `null`: none has a
    * say, or it is not known. */
   shortage_fill: number | null;
-  /** The watts the open zones by power ask for together, in a call also those whose relay pauses; `null`: there
+  /** The watts the open zones by power ask for together, without those whose relay is in its pause; `null`: there
    * is none, or it is not known. */
   asked_w: number | null;
   /** Versatile Thermostat's own power threshold in watts: from here the zones by power start the boiler;

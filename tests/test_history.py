@@ -51,7 +51,7 @@ from custom_components.vtherm_zone_boiler_demand.core.history import (
     observe,
     to_data,
 )
-from custom_components.vtherm_zone_boiler_demand.core.house import HouseReason
+from custom_components.vtherm_zone_boiler_demand.core.house import HouseReason, Role
 from custom_components.vtherm_zone_boiler_demand.core.params import Way
 from custom_components.vtherm_zone_boiler_demand.history import HISTORY_KEY, store_key
 from custom_components.vtherm_zone_boiler_demand.runtime import ZbdRuntime
@@ -473,6 +473,30 @@ async def test_a_zone_that_asks_but_is_not_open_is_drawn_so_not_as_none(
     assert last["shortage"] == 0.0  # judged: a sum of nothing, not "not known"
 
 
+async def test_a_relay_in_its_pause_counts_in_the_chart_as_in_the_sum(
+    house: House, ask: Asker
+) -> None:
+    """By power its watts are not in the sum, and the chart says that it does not count; the call
+    goes on by the hall's."""
+    house.vt_power("400")
+    floor = house.add_zone("z1", on_percent=0.5, power=1000.0, cycle_min=30)
+    floor.entry_infos = {**floor.entry_infos, "thermostat_type": "thermostat_over_switch"}
+    house.add_zone("z2", on_percent=0.4, power=1000.0)
+    await house.setup(way="percent")
+    await house.settle()
+    last = the_last(await ask())
+    assert (last["asked_w"], last["zones"], last["call"]) == (
+        900,
+        {"z1": "full", "z2": "full"},
+        True,
+    )
+    floor.is_device_active = False
+    await house.advance(120)
+    last = the_last(await ask())
+    assert (last["asked_w"], last["call"]) == (400, True)
+    assert last["zones"] == {"z1": "full_uncounted", "z2": "full"}
+
+
 async def test_a_zone_the_plugin_cannot_read_is_unknown_and_the_others_are_not_hidden(
     house: House, ask: Asker
 ) -> None:
@@ -691,6 +715,9 @@ async def test_the_marks_follow_state_part_and_membership_by_the_zones_id(house:
     assert marked(runtime, with_shares({**both, "z1": outside}))[0]["z1"] == "full_uncounted"
     joined = replace(asking, part=0.0, member="joined")
     assert marked(runtime, with_shares({**both, "z1": joined}))[0]["z1"] == "full"
+    for role in (Role.CLOSED, Role.OPENING_UNKNOWN):  # by power, its valve shut
+        paused = replace(joined, role=role)
+        assert marked(runtime, with_shares({**both, "z1": paused}))[0]["z1"] == "full_uncounted"
     missing = marked(runtime, with_shares({"z1": asking}))[0]
     assert missing == {"z1": "full", "z2": "unknown"}
     for unjudged in ({"failed": True}, {"blind": True}):

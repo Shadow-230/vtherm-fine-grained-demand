@@ -41,7 +41,7 @@ while the evaluation failed. `zones` are sorted largest shortfall first, unknown
 | `idle-below-limit.json` | only Hallway needs heat (by power, 90 W); idle `below_limit` |
 | `idle-no-power.json` | VT's power threshold is off (0): Bathroom (by power, 200 W, calls alone from 300 W) and Bedroom (600 W, no watts of its own) cannot start the boiler; Hallway by temperature is 0.06 K short, 0.6 of the start; repair `power_threshold_missing` names Bedroom; idle `below_limit` |
 | `idle-too-short.json` | Living room is at its limit, but the need must last 30 minutes; idle `too_short` |
-| `idle-resting.json` | the boiler has run; the caller (Living room, a relay, 400 W) is in its pause; the only open valve is Bedroom's (200 W), which may not call alone ("never"); together 600 W hold the call; idle `resting` |
+| `idle-resting.json` | the boiler has run; the caller (Living room, by temperature, a relay) is in its pause and holds the call; the only open valve is Bedroom's, which may not call alone ("never"); idle `resting` |
 | `idle-not-open.json` | Living room (by power) and Bedroom (by temperature) need heat, both closed; idle `not_open` |
 | `idle-opening-unknown.json` | Living room needs heat, its opening not known; Kitchen warm; idle `opening_unknown` |
 | `idle-all-silent.json` | Loft and Study both silent; repairs `all_silent` and `zone_stale` for both; idle `all_silent` |
