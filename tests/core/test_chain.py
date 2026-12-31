@@ -340,6 +340,11 @@ class Marks:
             return -seen.value < self.house.end_k - 1e-6
         return seen.value > 0.0
 
+    @staticmethod
+    def _in_run(names: Iterable[Any], zones: dict[Any, Seen]) -> set[Any]:
+        """Those with their emitter open, short gaps and pauses let through."""
+        return {name for name in names if zones[name].run is not None}
+
     def _watts(self, names: Iterable[Any], given: HouseInput, zones: dict[Any, Seen]) -> Watts:
         """What the zones by power among ``names`` ask for; one without a power for 0 W."""
         return {
@@ -361,15 +366,15 @@ class Marks:
         return False
 
     def _sum_holds(self, live: set[Any], given: HouseInput, zones: dict[Any, Seen]) -> bool:
-        """The sum by power is not under its end, however its zones' valves stand."""
+        """The sum of the zones by power in their run is not under its end."""
         threshold = usable_threshold(given.threshold_w)
-        total = math.fsum(self._watts(live, given, zones).values())
+        total = math.fsum(self._watts(self._in_run(live, zones), given, zones).values())
         if threshold is None or total <= 0.0:
             return False
         return total >= threshold - self.house.hysteresis_w - 1e-3
 
     def _power_holds(self, live: set[Any], given: HouseInput, zones: dict[Any, Seen]) -> bool:
-        watts = self._watts(live, given, zones)
+        watts = self._watts(self._in_run(live, zones), given, zones)
         return self._sum_holds(live, given, zones) or self._at_its_watts(
             watts, given, self.house.hysteresis_w
         )
@@ -772,23 +777,24 @@ def test_a_request_that_swings_about_the_threshold(
 
 
 def test_the_smallest_requests_count_to_the_watt() -> None:
-    """A relay at 0.4 % of 1000 W wants heat and asks for 4 W, in its pause too; a valve does from
-    1 % on, and at 0.4 % it is held open: nothing."""
+    """A relay at 0.4 % of 1000 W wants heat and asks for 4 W while it is on; a valve does from 1 %
+    on, and at 0.4 % it is held open: nothing."""
 
-    def home(hall: Any, demand: float, relay: bool) -> list[tuple[float, float | None]]:
-        opening = phases(10.0, 1800.0) if relay else True
-        given = {"opening": opening, "relay": relay, "cycle_s": 1800.0}
+    def home(hall: Any, demand: float, relay: Any) -> list[tuple[float, float | None]]:
+        given = {"opening": relay or True, "relay": relay is not None, "cycle_s": 1800.0}
         small = Zone(SETPOINT, SETPOINT, demand, way=B, **given)
         return call(run([Zone(SETPOINT, SETPOINT, hall, way=B), small], 25.0))
 
-    assert home(before(10.0, 0.146, 0.15), 0.004, True) == [(0.0, None)]
-    assert home(0.145, 0.004, True) == []
-    assert home(before(600.0, 0.15, 0.096), 0.004, True) == [(0.0, None)]
-    assert home(before(600.0, 0.15, 0.095), 0.004, True) == [(0.0, 600.0)]
-    assert home(before(600.0, 0.14, 0.09), 0.01, False) == [(0.0, None)]
-    assert home(before(600.0, 0.14, 0.089), 0.01, False) == [(0.0, 600.0)]
-    assert home(0.146, 0.004, False) == []
-    assert home(before(600.0, 0.15, 0.096), 0.004, False) == [(0.0, 600.0)]
+    on, for_10_min = phases(1800.0, 1800.0), phases(600.0, 1800.0)
+    assert home(before(10.0, 0.146, 0.15), 0.004, on) == [(0.0, None)]
+    assert home(0.145, 0.004, on) == []
+    assert home(before(600.0, 0.15, 0.096), 0.004, on) == [(0.0, None)]
+    assert home(before(600.0, 0.15, 0.095), 0.004, on) == [(0.0, 600.0)]
+    assert home(before(300.0, 0.15, 0.096), 0.004, for_10_min) == [(0.0, 600.0)]  # its pause
+    assert home(before(600.0, 0.14, 0.09), 0.01, None) == [(0.0, None)]
+    assert home(before(600.0, 0.14, 0.089), 0.01, None) == [(0.0, 600.0)]
+    assert home(0.146, 0.004, None) == []
+    assert home(before(600.0, 0.15, 0.096), 0.004, None) == [(0.0, 600.0)]
 
 
 @both_ways
@@ -881,54 +887,57 @@ def test_a_floor_in_its_pause_starts_nothing(way: Way) -> None:
     assert boiler(steps)[0][0] == 1680.0
 
 
-@both_ways
-def test_a_call_through_a_relays_pause(way: Way) -> None:
+def test_a_call_through_a_relays_pause() -> None:
     """The floor alone: the boiler stands still in the pause and heats on in the next ON phase, the
-    floor by then under its limit. By per cent it asks for 12 % then: on for 216 s."""
-    little = {"demand": before(900.0, 0.2, 0.12), "opening": lambda now: now % 1800.0 < 360.0}
-    given: dict[str, Any] = {"short": before(900.0, 1.0, 0.1)}
-    if way is B:
-        little["opening"] = lambda now: now < 360.0 or 1800.0 <= now < 2016.0
-        given = {**given, **little}
-    steps = run([floor(way, **given)], 40.0, step_s=12.0)
-    stops = 2160.0 if way is A else 2016.0
-    assert heat(steps) == [(0.0, 360.0), (1800.0, stops)]
-    assert boiler(steps) == [(180.0, 360.0), (1980.0, stops)]
+    floor by then under its limit."""
+    steps = run([floor(A, short=before(900.0, 1.0, 0.1))], 40.0, step_s=12.0)
+    assert heat(steps) == [(0.0, 360.0), (1800.0, 2160.0)]
+    assert boiler(steps) == [(180.0, 360.0), (1980.0, 2160.0)]
     assert call(steps) == [(0.0, None)]
     assert at(steps, 1200.0).decision.reason is HouseReason.RESTING
-    assert parts(at(steps, 1896.0).decision, at(steps, 1896.0).given, way) < 1.0
+    assert parts(at(steps, 1896.0).decision, at(steps, 1896.0).given, A) < 1.0
 
 
-def test_two_floors_hold_the_call_through_their_pauses_by_their_watts() -> None:
-    """20 % of 400 W each, 160 W together, on for 6 min of 30, the second 100 s after the first. The
-    start needs both; then their watts hold the call in the pauses, and each one's next ON phase
-    heats at 80 W. Where they ask for 96 W in a pause, the call is over there."""
+def test_by_power_a_relays_pause_ends_the_call() -> None:
+    """The floor alone, 200 W of the 150 needed: each ON phase is a call of its own. At 120 W, over
+    the end but under the start, its next ON phase begins none."""
+    steps = run([floor(B)], 40.0, step_s=12.0)
+    assert heat(steps) == call(steps) == [(0.0, 360.0), (1800.0, 2160.0)]
+    assert boiler(steps) == [(180.0, 360.0), (1980.0, 2160.0)]
+    assert at(steps, 1200.0).decision.reason is HouseReason.NOT_OPEN
+    assert at(steps, 1200.0).decision.asked_w == 0.0
+    steps = run([floor(B, before(900.0, 0.2, 0.12), opening=phases(360.0, 1800.0))], 40.0)
+    assert heat(steps) == call(steps) == [(0.0, 360.0)]
 
-    def floors(demand: Any) -> list[Zone]:
+
+def test_two_floors_hold_the_call_together_only_while_both_are_on() -> None:
+    """On for 6 min of 30, the second 100 s after the first. At 80 W each the start needs both, and
+    the first one's pause ends the call: 80 W are left. At 120 W each the start needs both too, but
+    either holds the call alone, until its own pause."""
+
+    def floors(demand: float) -> list[Zone]:
         return [
             floor(B, demand, power_w=400.0, opening=phases(360.0, 1800.0, start))
             for start in (0.0, 100.0)
         ]
 
     steps = run(floors(0.2), HOUR)
-    assert heat(steps) == [(100.0, 460.0), (1800.0, 2260.0), (3600.0, None)]
-    assert call(steps) == [(100.0, None)]
+    assert heat(steps) == call(steps) == [(100.0, 360.0), (1900.0, 2160.0)]
+    held = at(steps, 200.0).decision
+    assert (held.asked_w, held.end_w) == (pytest.approx(160.0), pytest.approx(100.0))
     asleep = at(steps, 1000.0).decision
-    assert asleep.reason is HouseReason.RESTING
-    assert (asleep.asked_w, asleep.end_w) == (pytest.approx(160.0), pytest.approx(100.0))
-    steps = run(floors(before(1000.0, 0.2, 0.12)), HOUR)
-    assert (heat(steps), call(steps)) == ([(100.0, 460.0)], [(100.0, 1000.0)])
-    alone = floors(0.2)[:1]
-    assert call(run(alone, HOUR)) == []
+    assert (asleep.asked_w, asleep.end_w) == (0.0, None)
+    steps = run(floors(0.3), HOUR)
+    assert heat(steps) == call(steps) == [(100.0, 460.0), (1900.0, 2260.0)]
+    assert at(steps, 400.0).decision.asked_w == pytest.approx(120.0)
+    assert call(run(floors(0.2)[:1], HOUR)) == []
 
 
-@both_ways
-def test_a_request_of_0_for_two_minutes_in_the_pause_ends_the_call(way: Way) -> None:
+def test_a_request_of_0_for_two_minutes_in_the_pause_ends_the_call() -> None:
     given = {"demand": between(600.0, 730.0, 0.0, 0.2), "opening": phases(360.0, 1800.0)}
-    steps = run([floor(way, short=before(900.0, 1.0, 0.1), **given)], 40.0)
-    assert call(steps)[0] == (0.0, 720.0 if way is A else 600.0)
-    again = [] if way is A else [(1800.0, 2160.0)]  # by per cent 20 % is over its limit again
-    assert heat(steps) == [(0.0, 360.0), *again]
+    steps = run([floor(A, short=before(900.0, 1.0, 0.1), **given)], 40.0)
+    assert call(steps)[0] == (0.0, 720.0)
+    assert heat(steps) == [(0.0, 360.0)]
 
 
 # -- who holds the call ----------------------------------------------------------------------------
@@ -953,12 +962,19 @@ def test_who_holds_the_call(way: Way) -> None:
 
 
 @both_ways
-def test_a_relays_pause_does_not_let_the_call_go(way: Way) -> None:
+def test_a_zone_that_may_not_call_alone_is_left_by_the_others_in_its_relays_pause(
+    way: Way,
+) -> None:
+    """By temperature the call stands and heats in its next ON phases; by power it is over, and the
+    floor begins none."""
     ends = -1.0 if way is A else 0.0
     hall = asking(way, before(600.0, 1.0, ends))
     steps = run([hall, floor(way, may_call=False)], HOUR)
-    assert call(steps) == [(0.0, None)]
-    assert heat(steps) == [(0.0, 600.0), (1800.0, 2160.0), (3600.0, None)]
+    if way is A:
+        assert call(steps) == [(0.0, None)]
+        assert heat(steps) == [(0.0, 600.0), (1800.0, 2160.0), (3600.0, None)]
+    else:
+        assert heat(steps) == call(steps) == [(0.0, 600.0)]
 
 
 @pytest.mark.parametrize(
@@ -1021,8 +1037,12 @@ def test_another_rooms_valve_carries_the_burn(
     way: Way, room: Callable[[], Zone], carries: bool
 ) -> None:
     """The floor's pause begins at 360 s, the boiler burning since 180 s. What does not carry the
-    burn does not begin one either: the next is the floor's, at 1800 s."""
+    burn does not begin one either: the next is the floor's, at 1800 s. By power the floor's pause
+    ends the call, so nothing carries it."""
     steps = run([floor(way), room()], 40.0, step_s=1.0)
+    if way is B:
+        assert heat(steps) == call(steps) == [(0.0, 360.0), (1800.0, 2160.0)]
+        return
     if carries:
         assert (heat(steps), boiler(steps)) == ([(0.0, None)], [(180.0, None)])
     else:
@@ -1036,16 +1056,23 @@ def test_another_rooms_valve_carries_the_burn(
 @pytest.mark.parametrize("alone", [False, True])
 def test_no_burn_is_carried_for_a_room_that_may_not_call_alone(way: Way, alone: bool) -> None:
     """A small floor left alone in the call from the 15th minute on, beside a warm living room's
-    open valve: the boiler burns in its ON phases only, less the delay, until minute 240."""
+    open valve: the boiler burns in its ON phases only, less the delay, until minute 240. By power
+    no other valve carries its burn, whether it may call alone or not; where it may not, its first
+    pause ends the call for good."""
     demand = 0.2 if way is A else 0.35
     kitchen = asking(way, before(900.0, 1.0, -1.0 if way is A else 0.0))
     small = floor(way, demand, may_call=alone, **sized(way, 0.5))
     steps = run([kitchen, small, warm()], 240.0)
     burned = sum(10.0 for step in steps if 900.0 <= step.now < 14400.0 and step.boiler)
     in_phases = 7 * (demand * 1800.0 - DELAY_S)
-    assert burned == (13500.0 if alone else in_phases)
     assert in_phases == pytest.approx(21 * 60.0 if way is A else 52.5 * 60.0)
-    assert call(steps) == [(0.0, None)]
+    if way is A:
+        assert burned == (13500.0 if alone else in_phases)
+        assert call(steps) == [(0.0, None)]
+    else:
+        assert burned == (in_phases if alone else 0.0)
+        assert call(steps)[0] == (0.0, 900.0)
+        assert len(call(steps)) == (9 if alone else 1)
 
 
 @both_ways
@@ -1214,7 +1241,10 @@ def test_silent_thermometers(way: Way) -> None:
     assert (heat(steps), call(steps)) == ([(0.0, 600.0)], [(0.0, 600.0)])
     assert at(steps, 600.0).decision.reason is HouseReason.ALL_SILENT
     steps = run([floor(way), cold(way, fresh=False)], HOUR)
-    assert heat(steps) == [(0.0, None)]  # its open valve carries the floor's burn
+    if way is A:
+        assert heat(steps) == [(0.0, None)]  # its open valve carries the floor's burn
+    else:  # by power nothing carries it: the floor's pause ends the call
+        assert heat(steps) == call(steps) == [(0.0, 360.0), (1800.0, 2160.0), (3600.0, None)]
     assert {step.decision.zones[1].role for step in steps} == {Role.UNSURE}
     assert call(run([cold(way, **silent), cold(way, **silent)], HOUR)) == [(0.0, 600.0)]
 

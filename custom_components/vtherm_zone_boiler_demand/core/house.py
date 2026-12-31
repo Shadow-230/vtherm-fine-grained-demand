@@ -33,16 +33,18 @@ without one, as its setting says.
 together while their sum is not under VT's threshold less those watts, or one of them is not under
 its own watts less them; the sum, and a zone, only once it has reached its start in this call. So a
 sum on the edge does not switch the boiler to and fro. Where the hysteresis is as large as the
-start, they hold it until they ask for nothing. A relay in its pause still asks, so its watts hold
-the call, though they begin none. A zone that may not call alone still fills no more than the
-others, unless its setting lets it be heated on alone.
+start, they hold it until they ask for nothing. As at the start, only the zones with an open valve
+count: the watts of a relay in its pause hold nothing, unless its actuator outlasts that pause and
+is taken for open (``zone``). The zone keeps its place in the call and counts again once its relay
+is on. A zone that may not call alone still fills no more than the others, unless its setting lets
+it be heated on alone.
 
 **Heat** is given in one place: first the water's way, then the boiler. Only a valve of a zone that
 holds the call begins a burn, and VT counts its own delay from there, so that valve must stay open
 all the while; where it shuts on the way, the next "heat" waits until VT has taken the "no heat".
 While the boiler runs, a valve open long enough carries the burn on, also that of another zone that
-may call alone. With all these valves shut there is no heat, at once; the call itself goes on
-through a relay's pause.
+may call alone. With all these valves shut there is no heat, at once; by temperature the call
+itself goes on through a relay's pause.
 
 **What is not known does not ask.** A zone the plugin cannot read adds nothing and holds nobody
 back. Only wrong parameters or no usable clock give "defer", with the state cleared: the plugin
@@ -232,8 +234,8 @@ class Decision:
     shortage_fill: float | None = None
     """The sum by temperature: 1 is the start. None: no zone by temperature has a say."""
     asked_w: float | None = None
-    """The watts all the counting zones by power ask for, nothing held back; in a call those
-    of a relay in its pause too. None: no such zone in the home."""
+    """The watts all the counting zones by power ask for, nothing held back. None: no such zone in
+    the home."""
     end_w: float | None = None
     """While the sum by power holds the call: it does so until the sum is less than this; 0: until
     the zones ask for nothing."""
@@ -529,16 +531,10 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
     ):
         starts.add(Way.PERCENT)
 
-    # by power, what holds a call: a relay in its pause keeps its place in the call and still asks,
-    # so its watts count here too
-    standing = {
-        zone: judged
-        for zone, judged in zones.items()
-        if judged.way is Way.PERCENT
-        and (judged.result.counts or (judged.result.resting and zone in state.members))
-    }
-    own_on = frozenset(zone for zone, judged in standing.items() if judged.alone)
-    sum_on = _full(_parts(standing, Way.PERCENT, held=state.members).values(), level)
+    # by power, what holds a call: as for a start, only the zones that count. A relay in its pause
+    # keeps its place in the call, but its watts hold nothing
+    own_on = frozenset(alone)
+    sum_on = _full(_parts(counting, Way.PERCENT, held=state.members).values(), level)
 
     # by temperature: since when the start holds, when it broke, who made it
     holds = Way.TEMPERATURE in starts
@@ -590,7 +586,7 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
         for zone in full:
             judged = zones[zone]
             by_power = judged.way is Way.PERCENT
-            if by_power and zone not in standing:
+            if by_power and not judged.result.counts:
                 continue
             alone_too = sum_on and judged.stays if by_power else judged.at_own and judged.stays
             if judged.may or alone_too or open_ones - {zone}:
@@ -602,7 +598,7 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
     def filling(zone: str) -> bool | None:
         """Its place in the call, as it fills it now. By power: only while its watts are in the sum,
         and as a caller only while the sum or a zone holds the call."""
-        if zone not in members or (zones[zone].way is Way.PERCENT and zone not in standing):
+        if zone not in members or (zones[zone].way is Way.PERCENT and zone not in counting):
             return None
         return members[zone] and zone in full
 
@@ -648,7 +644,7 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
         asked_w=(
             math.fsum(
                 zone.asked_w or 0.0
-                for zone in (standing if on else counting).values()
+                for zone in counting.values()
                 if zone.way is Way.PERCENT and zone.value is not None
             )
             if any(zone.way is Way.PERCENT for zone in zones.values())
