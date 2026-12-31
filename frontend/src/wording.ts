@@ -104,6 +104,7 @@ const IDLE_MARKS: Readonly<Record<string, readonly [string, Tone]>> = {
   too_short: ["pause", "idle"],
   not_open: ["pause", "idle"],
   resting: ["pause", "idle"],
+  held_off: ["pause", "idle"],
   all_silent: ["warning", "warning"],
   opening_unknown: ["warning", "warning"],
   no_zone_data: ["warning", "warning"],
@@ -350,12 +351,19 @@ function endLines(zone: ZoneRow, view: View, t: Translate, language: string): st
   return [left === null ? t("dashboard.house.end.unknown", name) : t("dashboard.house.end.temperature", { ...name, left })];
 }
 
+/** The boiler has run in this call and the call goes on to it: not while the heating is held off, when nothing
+ * is heated and nothing may say how long the call goes on. */
+export function runsOn(view: View): boolean {
+  return view.house?.ran === true && view.reason !== "held_off";
+}
+
 /** What the call goes by, for an answer that is used: once the boiler has run, until when the zones by power
  * hold it together, and what is left for each zone that holds it by itself; before, that it has not started
- * yet. How the boiler starts is said by the gauges. */
+ * yet. How the boiler starts is said by the gauges. Nothing for a call that has run and is held off. */
 function ownLimits(view: View, t: Translate, language: string): string[] {
   const members = view.zones.filter((zone) => zone.member !== null);
   if (view.house?.ran === true) {
+    if (!runsOn(view)) return [];
     const together = powerEnd("dashboard.house.end.together", view.house.end_w, t, language);
     return [...together, ...members.flatMap((zone) => endLines(zone, view, t, language))];
   }
@@ -477,7 +485,7 @@ function askedLine(zone: ZoneRow, view: View, t: Translate, language: string): s
 /** From what the boiler starts for the zone; or, once the running call goes on for it, until when. */
 function callLines(zone: ZoneRow, view: View, t: Translate, language: string): string[] {
   if (zone.way === null) return [];
-  if (view.house?.ran === true && zone.holds) {
+  if (view.house !== null && runsOn(view) && zone.holds) {
     if (zone.way === "percent") {
       return [
         ...powerEnd("dashboard.zone.until_together", view.house.end_w, t, language),

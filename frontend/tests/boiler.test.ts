@@ -318,6 +318,7 @@ interface Thermostat {
   counted?: unknown;
   active?: unknown;
   sleeping?: unknown;
+  calling?: unknown;
 }
 
 /** The attributes of one of Versatile Thermostat's climate entities. An `undefined` part is left out. */
@@ -330,6 +331,7 @@ function climate(one: Thermostat = {}): Record<string, unknown> {
   const specific: Record<string, unknown> = {};
   if (one.active !== undefined) specific["is_device_active"] = one.active;
   if (one.sleeping !== undefined) specific["is_sleeping"] = one.sleeping;
+  if (one.calling !== undefined) specific["is_calling_for_boiler"] = one.calling;
   attributes["specific_states"] = specific;
   return attributes;
 }
@@ -486,6 +488,30 @@ describe("vtBoiler, who calls when Versatile Thermostat decides", () => {
     expect(callers).toHaveLength(2);
     expect(callers).toContain("<img src=x onerror=alert(1)>");
     expect(callers).toContain("<b>bold</b> & {braces}");
+  });
+
+  it.each<[string, Thermostat, string[]]>([
+    ["calls with its device off", { counted: true, active: false, calling: true }, ["Zone"]],
+    ["calls and says nothing of its device", { counted: true, calling: true }, ["Zone"]],
+    ["does not call with its valve open", { counted: true, active: true, calling: false }, []],
+    ["calls but sleeps", { counted: true, active: true, calling: true, sleeping: true }, []],
+    ["calls but is not counted", { counted: false, active: true, calling: true }, []],
+  ])("by Versatile Thermostat's own word where it gives one: a thermostat that %s", (_label, one, names) => {
+    const hass = climates({ "climate.a": climate({ ...one, name: "Zone" }) });
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual(names);
+  });
+
+  it.each<[string, unknown]>([
+    ["a text", "false"],
+    ["0", 0],
+    ["null", null],
+    ["missing", undefined],
+  ])("goes by the device where that word is %s", (_label, calling) => {
+    const hass = climates({
+      "climate.a": climate({ counted: true, active: true, calling, name: "Open" }),
+      "climate.b": climate({ counted: true, active: false, calling: calling === "false" ? "true" : calling, name: "Shut" }),
+    });
+    expect(vtBoiler(hass, CENTRAL).callers).toEqual(["Open"]);
   });
 
   it("follows the entities when they change", () => {

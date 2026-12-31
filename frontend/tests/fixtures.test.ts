@@ -29,6 +29,7 @@ const LIST: readonly string[] = [
   "idle-below-limit",
   "idle-too-short",
   "idle-resting",
+  "idle-held-off",
   "idle-not-open",
   "idle-opening-unknown",
   "idle-all-silent",
@@ -196,6 +197,7 @@ describe("what the panel says of each shared answer", () => {
     ["idle-no-power", "The boiler is not called", "below_limit"],
     ["idle-too-short", "The boiler is not called", "too_short"],
     ["idle-resting", "The boiler is not called", "resting"],
+    ["idle-held-off", "The boiler is not called", "held_off"],
     ["idle-not-open", "The boiler is not called", "not_open"],
     ["idle-opening-unknown", "The boiler is not called", "opening_unknown"],
     ["idle-all-silent", "The boiler is not called", "all_silent"],
@@ -227,6 +229,7 @@ describe("what the panel says of each shared answer", () => {
     ["idle-custom-limits", [["By power", "300\u00a0W", "starts at 1500\u00a0W together, stops under 1450\u00a0W"], ["By temperature", "too little", MARK]]],
     ["idle-too-short", [["By temperature", "enough", MARK]]],
     ["idle-resting", [["By temperature", "heating", "starts at the mark, the call goes on"]]],
+    ["idle-held-off", [["By power", "90\u00a0W", FROM_150], ["By temperature", "enough", MARK]]],
     ["idle-no-power", [["By power", "800\u00a0W", "no power threshold in VT"], ["By temperature", "too little", MARK]]],
     ["idle-no-zones", []],
     ["idle-no-zone-data", [["By temperature", "not known", MARK]]],
@@ -248,6 +251,34 @@ describe("what the panel says of each shared answer", () => {
   it("idle-resting: by temperature the call goes on for a zone whose relay is in its pause", () => {
     expect(house("idle-resting").limits).toEqual(["Living room: until it is 0.9\u00a0°C warmer", "Bedroom: only heated along, the call does not wait for it"]);
     expect(house("idle-resting").head.icon).toBe("pause");
+  });
+
+  it("idle-held-off: nothing says that the zones are heated or how long the call goes on", () => {
+    expect(house("idle-held-off").limits).toEqual([]);
+    expect(house("idle-held-off").head.icon).toBe("pause");
+    expect(zone("idle-held-off", "living").limits).toEqual(["Starts the boiler by itself from 0.07\u00a0°C below its setpoint"]);
+    expect(zone("idle-held-off", "bedroom").limits.join()).not.toMatch(/call goes on|hold the call|Holds the call/);
+  });
+
+  it.each(LANGUAGES)("idle-held-off (%s): the gauges are as before a burn, the start stays marked", (language) => {
+    const words = translator(language);
+    const view = viewOf(answerOf("idle-held-off"));
+    const held = gaugesOf(view, words, language);
+    expect(held?.heading).toBe(words("dashboard.overview.near"));
+    for (const one of held?.list ?? []) {
+      expect(one.start).toBe(0.5);
+      for (const key of ["ran", "warming", "warming_said"]) expect(`${one.value} ${one.caption ?? ""} ${one.label}`).not.toContain(words(`dashboard.overview.gauge.${key}`));
+    }
+    // The same answer without the hold words the call that goes on.
+    const on = gaugesOf(viewOf(answerOf("idle-held-off", { reason: "resting" })), words, language);
+    expect(on?.heading).toBe(words("dashboard.overview.until"));
+    expect(on?.list.map((one) => one.value)).toContain(words("dashboard.overview.gauge.warming"));
+  });
+
+  it("idle-held-off before the boiler has run: the call is said not to have started", () => {
+    const house = { ...(answerOf("idle-held-off")["house"] as object), ran: false };
+    const card = houseCard({ kind: "view", view: viewOf(answerOf("idle-held-off", { house })) }, VT_SILENT, t, "en");
+    expect(card.limits).toEqual(["The boiler has not started yet: the call is taken back at once when the need goes."]);
   });
 
   it("heat-together: a call the boiler has not started yet, and each zone with what it asks for", () => {
