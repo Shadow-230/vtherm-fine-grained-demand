@@ -262,6 +262,8 @@ describe("what the panel says of each shared answer", () => {
       expect(zone("idle-held-off", name).note).toBe("The entity chosen in the settings holds the heating off");
     }
     expect(zone("idle-resting", "living").note).toBeNull();
+    const others = viewOf(answerOf("idle-held-off", { others: ["entry-garage"] }));
+    expect(zoneCard({ kind: "view", view: others }, "entry-garage", t, "en").note).toBeNull();
   });
 
   it.each(LANGUAGES)("idle-held-off (%s): the gauges are as before a burn, the start stays marked", (language) => {

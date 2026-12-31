@@ -49,10 +49,10 @@ itself goes on through a relay's pause.
 **Held off.** While something else holds the heating off (``HouseInput.held_off``), a "heat"
 becomes "no heat"; nothing else changes. The starts, the call, its zones and what holds it are
 worked out as without it, so a call the boiler has run in goes on through it, and when it ends a
-"heat" is given as any other. The reason says it wherever the zones need heat enough for a start or
-the call goes on, also while no valve is open: a valve would not bring the heat then, and the reason
-would flip with each relay's cycle. Where they need too little, or cannot be read, "no heat" keeps
-its own reason, and "defer" stays.
+"heat" is given as any other. The reason says it wherever the zones need heat enough, and for long
+enough, for a start or the call goes on, also while no valve is open: a valve would not bring the
+heat then, and the reason would flip with each relay's cycle. Where they need too little, not yet
+for long enough, or cannot be read, "no heat" keeps its own reason, and "defer" stays.
 
 **What is not known does not ask.** A zone the plugin cannot read adds nothing and holds nobody
 back. Only wrong parameters or no usable clock give "defer", with the state cleared: the plugin

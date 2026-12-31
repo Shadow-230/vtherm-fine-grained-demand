@@ -129,8 +129,8 @@ once it has reached its start in the call, and again once it has been under its 
 only heated along: for the others it is as if it were not in the call. Every request above 0 counts.
 "Heat" is given in one place, only while the water has a way. While the heating is held off
 (`held_off`), "heat" becomes "no heat" with its own reason; members, sums and the call are worked out as
-without it, and VT's thresholds deciding is not touched. That reason stands wherever the zones need enough
-for a start or the call goes on, also while no valve is open. Every decision names each zone's part in it
+without it, and VT's thresholds deciding is not touched. That reason stands wherever the zones need enough,
+and for long enough, for a start or the call goes on, also while no valve is open. Every decision names each zone's part in it
 (`ZoneShare`), and the texts on the screen are made from those codes only.
 
 **The flags** (`rogue.py`, `never.py`) tell the user about a zone. They change no decision.

@@ -1212,13 +1212,13 @@ class ZbdRuntime:
         """Home Assistant calls this inside the state write (VT's, for a zone's climate): the
         evaluation is only requested for the next turn of the event loop, never run inline. A
         call that comes after stop does nothing (``async_request_evaluation``). Of the entity that
-        holds the heating off a change of attributes alone asks for nothing, and where a hold
-        begins no debounce lets a "heat" stand."""
+        holds the heating off a change of attributes alone asks for nothing, and no debounce lets
+        a "heat" stand once it is on."""
         if event.data["entity_id"] == self._held_off_id:
             old, new = event.data["old_state"], event.data["new_state"]
             if old is not None and new is not None and old.state == new.state:
                 return
-            if new is not None and new.state == STATE_ON and not self._held_off.on:
+            if new is not None and new.state == STATE_ON and self._answered.heat is True:
                 self._hass.loop.call_soon(self.async_evaluate)
                 return
         self._hass.loop.call_soon(self.async_request_evaluation)

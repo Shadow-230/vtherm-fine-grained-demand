@@ -131,8 +131,8 @@ przerwie zachowuje miejsce w wezwaniu, ale jego waty niczego nie trzymają. Gdy 
 dla innych jest tak, jakby nie było jej w wezwaniu. Liczy się każda prośba powyżej 0. „Grzać” jest dawane
 w jednym miejscu, tylko dopóki woda ma drogę. Gdy ogrzewanie jest wstrzymane
 (`held_off`), „grzać” staje się „nie grzać” z własnym powodem; udziały, sumy i wezwanie liczą się jak bez
-tego, a decyzja progów VT zostaje nietknięta. Ten powód stoi wszędzie tam, gdzie strefom brakuje dość, by
-uruchomić kocioł, albo wezwanie trwa, także gdy żaden zawór nie jest otwarty. Każda decyzja nazywa udział w
+tego, a decyzja progów VT zostaje nietknięta. Ten powód stoi wszędzie tam, gdzie potrzeby stref
+wystarczają do startu, i to dość długo, albo wezwanie trwa, także gdy żaden zawór nie jest otwarty. Każda decyzja nazywa udział w
 niej każdej strefy (`ZoneShare`), a teksty na ekranie powstają wyłącznie z tych kodów.
 
 **Oznaczenia** (`rogue.py`, `never.py`) mówią użytkownikowi o strefie. Nie zmieniają żadnej decyzji.
