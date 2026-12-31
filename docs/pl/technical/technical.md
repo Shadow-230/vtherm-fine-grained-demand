@@ -103,6 +103,7 @@ repozytorium.
 | `reading.py` | Zamienia surowe wartości strefy (`ZoneRaw`) na to, co wiedzą o niej reguły (`ZoneInput`), z pierwszym znalezionym problemem: niepodłączona, niegotowa, tryb nieznany, za stara, zatrzymana przez zabezpieczenie VT |
 | `zone.py` | Co robi jedna strefa, niezależnie od mechanizmu: czy chce ciepła, czy jej zawór lub przekaźnik liczy się jako otwarty, czy przekaźnik ma przerwę, ile brakuje jej do nastawy, czy jej termometr milczy (`step_zone`) |
 | `house.py` | Decyzja domu ze wszystkich stref: udział każdej strefy według jej mechanizmu, suma, start i jego cofnięcie, kto jest w wezwaniu i kto je podtrzymuje oraz grzanie (`decide`) |
+| `held_off.py` | Czy encja wstrzymuje ogrzewanie: wstrzymuje tylko „włączona”, a wstrzymanie, którego encji nie da się odczytać, trwa jeszcze `UNREADABLE_S`, 2 minuty |
 | `answer.py` | Odpowiedź w czasie: jak długo obowiązuje, kiedy po przerwie wtyczka znów może odpowiadać, kiedy trzeba ponownie poprosić VT |
 | `compare.py` | Odpowiedź obok tego, co zdecydowałyby progi VT, w minutach i w okresach |
 | `rogue.py` | Oznaczenie strefy, która wciąż prosi o ciepło |
@@ -128,7 +129,9 @@ dopóki ich suma nie spadnie poniżej progu minus `hysteresis_w`, a strefa z wł
 o mniej niż one minus tyle samo; każde z nich dopiero, gdy w wezwaniu osiągnęło swój start, i znów, gdy było poniżej swojego końca. Przekaźnik w
 przerwie zachowuje miejsce w wezwaniu, ale jego waty niczego nie trzymają. Gdy nie trzyma ani jedno, ani drugie, strefa według mocy tylko grzeje się przy okazji:
 dla innych jest tak, jakby nie było jej w wezwaniu. Liczy się każda prośba powyżej 0. „Grzać” jest dawane
-w jednym miejscu, tylko dopóki woda ma drogę. Każda decyzja nazywa udział w niej każdej strefy
+w jednym miejscu, tylko dopóki woda ma drogę. Gdy ogrzewanie jest wstrzymane
+(`held_off`), „grzać” staje się „nie grzać” z własnym powodem; udziały, sumy i wezwanie liczą się jak bez
+tego, a decyzja progów VT zostaje nietknięta. Każda decyzja nazywa udział w niej każdej strefy
 (`ZoneShare`), a teksty na ekranie powstają wyłącznie z tych kodów.
 
 **Oznaczenia** (`rogue.py`, `never.py`) mówią użytkownikowi o strefie. Nie zmieniają żadnej decyzji.
@@ -164,7 +167,8 @@ w jednym miejscu, tylko dopóki woda ma drogę. Każda decyzja nazywa udział w 
 
 `ZbdRuntime` trzyma stany stref i domu, ocenia, przechowuje ostatni wynik (`Snapshot`), daje
 polecenie VT i powiadamia słuchaczy. Próg mocy VT, jego opóźnienie załączenia i moce stref czyta przy
-każdej ocenie; ostatnie odczytane obowiązują, dopóki nie da się ich odczytać. `ControlView` mówi jednym
+każdej ocenie; ostatnie odczytane obowiązują, dopóki nie da się ich odczytać. Stan encji, która wstrzymuje ogrzewanie, czyta przy każdej ocenie `held_off.py`, a prowadzi go
+`core/held_off.py`. `ControlView` mówi jednym
 słowem, czy VT idzie za wtyczką: `active`, `waiting`, `unsupported`, `taken` albo `not_configured`. Jedną
 ocenę krok po kroku opisuje [rozdział 4](#4-jedna-ocena).
 
@@ -181,6 +185,8 @@ ocenę krok po kroku opisuje [rozdział 4](#4-jedna-ocena).
   wpis, a zapis strefy przepisuje ten wpis i nie rusza pozostałych.
 - `units.py` to jedyne miejsce, które zna jednostkę temperatury użytkownika. Wewnątrz różnica jest
   zawsze w kelwinach.
+- Encja, która wstrzymuje ogrzewanie, jest zapisana jako `"held_off": {"entity_id": ...}`, tylko gdy
+  jest wybrana. Zakładka ją pokazuje, dopiero gdy jest wybrana, i nie może jej zmienić.
 
 ### Co użytkownik widzi w HA
 
@@ -247,7 +253,7 @@ wpisy w rejestrze zostają, więc wracają te same encje.
 ## 4. Jedna ocena
 
 `ZbdRuntime.async_evaluate` działa co 30 sekund. Poza tym rusza wkrótce po zmianie stanu encji
-climate strefy, po cyklu sterowania VT i gdy termostat pojawia się lub znika, najwyżej raz na 5
+climate strefy, po zmianie stanu encji, która wstrzymuje ogrzewanie, po cyklu sterowania VT i gdy termostat pojawia się lub znika, najwyżej raz na 5
 sekund. Zmiana progu mocy w VT nie wywołuje oceny: próg jest czytany przy następnej. Nie czeka na żaden plik ani sieć i nigdy nie zgłasza wyjątku.
 
 ```mermaid
@@ -279,8 +285,10 @@ flowchart TD
 - **„Grzać” po „nie grzać”** pada dopiero, gdy VT przyjął to „nie grzać”, żeby VT odliczył opóźnienie
   załączenia od początku. Dopóki VT nie ma kotła centralnego, niczego nie przyjmuje, więc nowe
   „grzać” nie pada.
-- **Odpowiedź, której nie dało się ocenić,** zostaje „grzać” tylko wtedy, gdy kocioł pracuje; inaczej
-  to „nie grzać”, a rdzeń się o tym dowiaduje.
+- **Odpowiedź, której nie dało się ocenić,** zostaje „grzać” tylko wtedy, gdy kocioł pracuje, a
+  ogrzewanie nie jest wstrzymane; inaczej to „nie grzać”, a rdzeń się o tym dowiaduje.
+- **Gdy ogrzewanie jest wstrzymane,** odpowiedź nie jest porównywana z progami VT, a ten czas nie liczy
+  się żadnej strefie ani jako praca, ani jako proszenie (`rogue.py`).
 - **Jak długo obowiązuje odpowiedź.** `ANSWER_MAX_AGE_S`, 2 minuty, mierzone w chwili pytania VT.
   Potem odpowiedzi nie ma, a wtyczka odpowiada znowu dopiero, gdy udane oceny trwają przez
   `RECOVER_S`, 3 minuty. Pierwsza po starcie odpowiada od razu.

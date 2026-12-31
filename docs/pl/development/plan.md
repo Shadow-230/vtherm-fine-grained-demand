@@ -8,14 +8,14 @@ Plany są po angielsku.
 
 Status: aktualny.
 
-**W skrócie:** funkcje wersji 0.1 są zbudowane; zostały testy na testowym Home Assistant i wydanie. Po niej
+**W skrócie:** funkcje wersji 0.1 są zbudowane, także wstrzymanie ogrzewania przez encję; zostały testy na testowym Home Assistant i wydanie. Po niej
 nowych funkcji nie planujemy. Wcześniejsze pomysły odpadły; dlaczego, mówi część „Odrzucone”.
 
 ## W pracy
 
 | Kod | Co | Stan | Czeka na | Plan |
 |---|---|---|---|---|
-| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Wszystkie wykonane sprawdzenia przeszły, z Versatile Thermostat 13.0.2 i 13.1.0. Reguła trzeciej bety przeszła tam 29.12.2026: wołanie według mocy, oba mechanizmy w jednym domu, próg mocy wyłączony, poza zasięgiem i zmieniony, granice ustawień, panel i karty. 30.12.2026 przeszedł też jej koniec w watach, z histerezą, wskaźnikiem i nową linią na wykresie, ustawianie wielu stref naraz w przeglądarce i aktualizacja z trzeciej bety. Jej wcześniejsza postać przeszła ze strefami o różnej mocy, zaworami, które otwierają się częściowo, aktualizacją z drugiej bety i narzędziami dla asystentów AI; ze SmartPI około dwóch godzin, bez błędu. Jeszcze niesprawdzone: długa praca według mocy ze SmartPI albo Auto TPI, która pokaże też, czy histereza 50 W wystarcza, gdy prośby stref się wahają, strefy według mocy bez podanej mocy, czujnik mocy w kW, temperatury w °F, klikanie w pozostałych ustawieniach w przeglądarce, termostat, który nie podaje, o ile prosi, odmowa wtyczce przez Versatile Thermostat, narzędzia AI z watami, z prawdziwym modelem językowym i głosem | długa praca na testowym Home Assistant | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
+| P6 | Testy na testowym Home Assistant, według scenariuszy z pull requestów | Wszystkie wykonane sprawdzenia przeszły, z Versatile Thermostat 13.0.2 i 13.1.0. Reguła trzeciej bety przeszła tam 29.12.2026: wołanie według mocy, oba mechanizmy w jednym domu, próg mocy wyłączony, poza zasięgiem i zmieniony, granice ustawień, panel i karty. 30.12.2026 przeszedł też jej koniec w watach, z histerezą, wskaźnikiem i nową linią na wykresie, ustawianie wielu stref naraz w przeglądarce i aktualizacja z trzeciej bety. Jej wcześniejsza postać przeszła ze strefami o różnej mocy, zaworami, które otwierają się częściowo, aktualizacją z drugiej bety i narzędziami dla asystentów AI; ze SmartPI około dwóch godzin, bez błędu. Jeszcze niesprawdzone: encja, która wstrzymuje ogrzewanie, z VT 14 lista w panelu termostatów wołających kocioł, długa praca według mocy ze SmartPI albo Auto TPI, która pokaże też, czy histereza 50 W wystarcza, gdy prośby stref się wahają, strefy według mocy bez podanej mocy, czujnik mocy w kW, temperatury w °F, klikanie w pozostałych ustawieniach w przeglądarce, termostat, który nie podaje, o ile prosi, odmowa wtyczce przez Versatile Thermostat, narzędzia AI z watami, z prawdziwym modelem językowym i głosem | długa praca na testowym Home Assistant | [`plan-0.1.md`](../../en/development/plans/plan-0.1.md), P6 |
 | DOC | Dokumentacja wersji 0.1: README, przewodnik, dokumentacja techniczna, mapa dokumentacji, ta tablica | Wszystkie opisują wersję 0.1 taką, jaka zostanie wydana | P6 | — |
 
 ## Do zrobienia
@@ -43,6 +43,7 @@ nie jest jeszcze wydane.
 
 | Wydanie | Kod | Co | Plan |
 |---|---|---|---|
+| 0.1 | HOLD | Encja może wstrzymać ogrzewanie: dopóki jest włączona, wtyczka nie woła kotła; idą za tym powód, dwie naprawy i statystyki. Zbudowane na polecenie właściciela | — |
 | 0.1 | — | Według mocy wezwanie trzymają tylko strefy z otwartym zaworem, tak jak tylko one je zaczynają: przekaźnik w przerwie nie dodaje watów | — |
 | 0.1 | — | Wezwanie według mocy kończy się w watach, poniżej progu mocy z Versatile Thermostat minus histereza, nowe ustawienie (50 W); liczy się każda prośba; wskaźnik w dashboardzie zawsze pokazuje, gdzie kocioł rusza. Niesymulowane | — |
 | 0.1 | — | Wiele stref ustawianych naraz w ustawieniach wtyczki, grupa po grupie: zaznaczasz je i raz wybierasz, jak mają wołać kocioł | — |
