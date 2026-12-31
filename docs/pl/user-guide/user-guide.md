@@ -272,7 +272,7 @@ któryś mechanizm.
   poniżej 300 W. Aby trzymać wezwanie, suma musi najpierw osiągnąć próg, i znów za każdym razem, gdy spadła
   poniżej końca.
 - Strefa „także sama, od podanej mocy”, gdy raz poprosiła o tyle, trzyma wezwanie, aż prosi o mniej
-  niż ta moc minus histereza.
+  niż ta moc minus histereza albo jej zawór się zamknie.
 - Według mocy liczą się tylko strefy z otwartym zaworem, na końcu tak samo jak na starcie. Przekaźnik w
   przerwie nie dodaje watów i nie trzyma wezwania: zobacz „Przerwa przekaźnika” niżej.
 - Strefa według mocy w wezwaniu, którego strefy według mocy nie trzymają, grzeje się razem z innymi. Nie

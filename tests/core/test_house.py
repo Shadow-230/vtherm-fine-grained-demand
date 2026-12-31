@@ -2970,6 +2970,7 @@ def test_a_call_goes_on_through_a_relays_pause_and_heats_in_its_next_on_phase() 
         # by power the open ones ask for too little: the shut one's watts do not count
         (HouseReason.BELOW_LIMIT, {"hall": pct(0.1), "bath": pct(1.0, "rest")}),
         (HouseReason.BELOW_LIMIT, {"hall": pct(0.1), "bath": pct(1.0, "shut")}),
+        (HouseReason.NOT_ALONE, {"hall": pct(1.0, settings=not_alone()), "bath": pct(1.0, "rest")}),
         (HouseReason.NOT_OPEN, {"hall": pct(0.1, "rest"), "bath": pct(1.0, "rest")}),
         (HouseReason.NOT_OPEN, {"hall": pct(0.1), "bath": temp(1.0, "rest")}),
         (HouseReason.OPENING_UNKNOWN, {"hall": pct(0.1), "bath": pct(1.0, "unknown")}),

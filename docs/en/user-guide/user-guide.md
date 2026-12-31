@@ -267,7 +267,7 @@ holds it.
   starts at 350 W and the call ends under 300 W. To hold a call the sum must first reach the
   threshold, and again each time it has been under the end.
 - A zone "also alone, from a given power" holds the call once it has asked for that much, until it asks
-  for less than that power minus the hysteresis.
+  for less than that power minus the hysteresis or its valve shuts.
 - By power only zones with an open valve count, at the end as at the start. A relay in its pause adds no
   watts and holds no call: see "A relay's pause" below.
 - A zone by power in a call that the zones by power do not hold is heated with the others. It does not

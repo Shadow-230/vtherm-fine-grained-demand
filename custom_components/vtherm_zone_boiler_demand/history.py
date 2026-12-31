@@ -116,7 +116,7 @@ def _mark(view: ZoneView, share: ZoneShare | None) -> ZoneMark:
     if share is None or request is None:
         return ZoneMark.UNKNOWN
     if request is ZoneRequest.ASKS:
-        # as the dashboard's list says it: in the call a zone counts, by power not with a shut valve
+        # as the dashboard's list: a zone in the call counts, unless its role says that it is shut
         shut = share.role in (Role.CLOSED, Role.OPENING_UNKNOWN)
         counted = share.part > 0.0 or (share.member is not None and not shut)
         return ZoneMark.FULL if counted else ZoneMark.FULL_UNCOUNTED

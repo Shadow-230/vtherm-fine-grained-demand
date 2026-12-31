@@ -481,9 +481,10 @@ def _why_idle(
         return HouseReason.OPENING_UNKNOWN
     if enough == [Way.PERCENT]:
         counting = {zone: judged for zone, judged in asking.items() if judged.result.counts}
-        if any(judged.way is Way.PERCENT for judged in counting.values()) and (
-            Way.PERCENT not in _ways_filled(counting)
-        ):
+        by_power = [judged for judged in counting.values() if judged.way is Way.PERCENT]
+        if by_power and Way.PERCENT not in _ways_filled(counting):
+            if _full(judged.part for judged in by_power if judged.part is not None):
+                return HouseReason.NOT_ALONE
             return HouseReason.BELOW_LIMIT
     return HouseReason.NOT_OPEN
 
