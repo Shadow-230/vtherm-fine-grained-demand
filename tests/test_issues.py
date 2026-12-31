@@ -4279,3 +4279,23 @@ async def test_a_zone_cold_through_a_hold_of_an_hour_names_the_hold(site: IssueS
     assert issue.translation_key == "zone_cold_held_off"
     assert issue.translation_placeholders == {"zone": "Zone z1"}
     assert "held_off_unreadable" not in site.issues()
+
+
+async def test_a_standing_repair_of_a_cold_zone_changes_its_text_with_the_hold(
+    site: IssueSite,
+) -> None:
+    site.healthy_vt()
+    site.add_zone("z1", current_temperature=16.0, active=False)
+    set_state(site.hass, HOLD, "off")
+    await site.setup(options=dict(HELD_OPTIONS))
+    site.link("z1")
+    await site.advance(63 * 60, step=60)
+    assert site.issue(ZONE_COLD + "z1").translation_key == "zone_cold"
+    set_state(site.hass, HOLD, "on")
+    await site.advance(58 * 60, step=60)
+    assert site.issue(ZONE_COLD + "z1").translation_key == "zone_cold"
+    await site.advance(4 * 60, step=60)
+    assert site.issue(ZONE_COLD + "z1").translation_key == "zone_cold_held_off"
+    set_state(site.hass, HOLD, "off")
+    await site.advance(60)
+    assert site.issue(ZONE_COLD + "z1").translation_key == "zone_cold"

@@ -3977,6 +3977,15 @@ def test_after_a_long_hold_a_zone_past_its_start_but_not_at_its_end_is_heated_on
 
 
 @both_ways
+def test_a_burn_first_seen_together_with_the_hold_counts_as_run(way: Way) -> None:
+    home = Home()
+    assert heats(told(home, 0.0, False, hall=zone(way, 1.0)))
+    assert told(home, 30.0, True, True, False, hall=zone(way, 1.0)).state.ran is True
+    told(home, 60.0, True, False, True, hall=zone(way, EDGE[way]))
+    assert heats(told(home, 90.0, False, hall=zone(way, EDGE[way])))
+
+
+@both_ways
 def test_a_call_that_has_not_run_is_taken_back_once_no_start_holds(way: Way) -> None:
     home = Home()
     assert told(home, 0.0, True, hall=zone(way, 1.0)).state.on is True

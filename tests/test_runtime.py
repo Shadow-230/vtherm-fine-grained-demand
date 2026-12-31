@@ -76,6 +76,7 @@ from custom_components.vtherm_zone_boiler_demand.core.params import (
 )
 from custom_components.vtherm_zone_boiler_demand.core.reading import Problem
 from custom_components.vtherm_zone_boiler_demand.core.zone import Block
+from custom_components.vtherm_zone_boiler_demand.held_off import held_off_signal
 from custom_components.vtherm_zone_boiler_demand.issues import WATCHER_KEY, IssueWatcher
 from custom_components.vtherm_zone_boiler_demand.runtime import (
     DEBOUNCE_S,
@@ -6347,6 +6348,7 @@ async def test_the_hold_stops_the_boiler_at_once_and_its_end_starts_it_again(hom
     assert_held(runtime, home)
     assert snap(runtime).held_for_s == pytest.approx(600.0, abs=TICK.total_seconds())
     await hold(home, "off")
+    assert runtime.command is True
     await home.advance(30)
     assert (runtime.command, home.boiler.is_on) == (True, True)
     assert (snap(runtime).held_off, snap(runtime).held_for_s) == (False, None)
@@ -6404,6 +6406,7 @@ async def test_a_hold_stands_for_two_minutes_after_the_entity_is_lost(
     await home.advance(60)
     assert_held(runtime, home)
     await hold(home, state)
+    assert snap(runtime).held_off_signal is Signal.UNREADABLE  # seen at once, not at a tick
     await home.advance(UNREADABLE_S - 30)
     assert_held(runtime, home)
     assert snap(runtime).held_off_signal is Signal.UNREADABLE
@@ -6422,6 +6425,40 @@ async def test_another_entity_picked_during_a_hold_is_judged_from_nothing(home: 
     runtime.apply_settings(home.chosen(Settings(held_off=other)))
     await home.advance(30)
     assert (snap(runtime).held_off, runtime.command) == (False, True)
+
+
+async def test_the_field_emptied_during_a_hold_ends_it(home: Home) -> None:
+    set_state(home.hass, HOLD, "on")
+    runtime = await house(home, False, settings=HELD)
+    want(home, True)
+    await home.advance(30)
+    assert_held(runtime, home)
+    runtime.apply_settings(home.chosen(Settings()))
+    await home.advance(30)
+    assert (snap(runtime).held_off_signal, runtime.command) == (Signal.NOT_SET, True)
+
+
+async def test_another_entity_picked_is_followed_in_place_of_the_first(home: Home) -> None:
+    other = "switch.other_hold"
+    set_state(home.hass, HOLD, "off")
+    set_state(home.hass, other, "off")
+    runtime = await house(home, True, settings=HELD)
+    chosen = Settings(held_off=HeldOffParams(entity_id=other))
+    runtime.apply_settings(home.chosen(chosen))
+    await home.advance(30)
+    calls = Counter()
+    runtime.async_add_listener(calls)
+    set_state(home.hass, other, "off", friendly_name="Other")
+    await hold(home, "on")
+    assert calls.calls == 0
+    set_state(home.hass, other, "on")
+    await home.settle()
+    assert_held(runtime, home)
+
+
+async def test_the_reading_survives_a_state_machine_that_raises(hass: HomeAssistant) -> None:
+    with patch.object(type(hass.states), "get", side_effect=RuntimeError("boom")):
+        assert held_off_signal(hass, HOLD) is Signal.UNREADABLE
 
 
 async def test_an_attribute_of_the_entity_asks_for_no_evaluation(home: Home) -> None:
@@ -6473,10 +6510,10 @@ async def test_a_hold_that_begins_where_nothing_is_judged_ends_a_standing_heat(
 async def test_an_answer_too_old_leaves_vts_thresholds_to_decide_though_held(home: Home) -> None:
     set_state(home.hass, HOLD, "off")
     runtime = await house(home, True, settings=HELD, thresholds=True)
+    await hold(home, "on")
+    assert_held(runtime, home)
     break_it(home, runtime, Cause.FAILS)
     await home.advance(ANSWER_MAX_AGE_S + 30)
-    await hold(home, "on")
-    await home.advance(30)
     assert runtime.command is None
     assert home.boiler.is_on is True
 

@@ -131,7 +131,7 @@ def test_by_power_the_home_sets_the_hysteresis_alone() -> None:
     assert (field.unit, field.step_size, field.when) == (Unit.WATTS, 10, ())
 
 
-def test_the_section_by_power_stands_between_the_two_others() -> None:
+def test_the_home_pages_sections_in_their_order() -> None:
     sections = list(dict.fromkeys(item.section for item in FIELDS))
     assert sections == [Section.TEMPERATURE, Section.POWER, Section.HELD_OFF, Section.COMMON]
 

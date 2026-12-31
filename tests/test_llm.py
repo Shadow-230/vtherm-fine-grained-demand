@@ -502,6 +502,7 @@ async def test_the_words_given_to_the_assistant_are_the_rules(home: Home) -> Non
     assert all(isinstance(note, str) and note for note in notes.values())
     assert "never added" in notes["status"]
     assert "held_off" in notes["status"]
+    assert "held_off_entity" in notes["settings"]
     for key in ("asked_w", "share_of_start", "hysteresis_w", "end_w"):
         assert key in notes["status"], key
         assert key in notes["zones"], key

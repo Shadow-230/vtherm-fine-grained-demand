@@ -313,7 +313,7 @@ async def home_form(hass: HomeAssistant) -> Any:
     return await pick(manager_of(hass), await open_menu(hass), "home")
 
 
-async def test_the_home_page_has_three_sections_and_the_cores_defaults(
+async def test_the_home_page_has_four_sections_and_the_cores_defaults(
     hass: HomeAssistant,
 ) -> None:
     form = await home_form(hass)

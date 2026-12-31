@@ -739,6 +739,7 @@ async def test_a_picked_entity_that_holds_the_heating_off_is_shown_and_kept(
     house: House, tab: Tab
 ) -> None:
     stored = {"held_off": {"entity_id": "input_boolean.heating_off"}}
+    set_state(house.hass, "input_boolean.heating_off", "off", friendly_name="Boiler hold")
     await running(house, stored)
     view = await tab.read()
     assert [section["id"] for section in page_of(view, "home")["sections"]] == [
@@ -747,7 +748,8 @@ async def test_a_picked_entity_that_holds_the_heating_off_is_shown_and_kept(
         "held_off",
         "common",
     ]
-    assert "held_off_entity" in fields_of(view, "home")
+    row = fields_of(view, "home")["held_off_entity"]
+    assert (row["value"], row["selector"]) == ("Boiler hold", {"entity": {}})
     errors = await tab.errors("home", {"held_off_entity": None})
     assert "held_off_entity" in errors
     await tab.ok("home", {"limit_k": 0.3})

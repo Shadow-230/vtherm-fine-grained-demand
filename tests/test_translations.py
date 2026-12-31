@@ -1822,6 +1822,13 @@ def test_the_repair_of_a_missing_way_names_the_page_of_many(language: str) -> No
 
 
 @pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_repair_of_a_cold_zone_names_the_hold_among_its_causes(language: str) -> None:
+    said = {"en.json": "holds the heating off", "pl.json": "ogrzewanie wstrzymuje encja"}
+    text = tree_of(language)["issues"]["zone_cold"]["description"]
+    assert said[language] in text
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
 def test_the_repair_of_the_hold_names_no_entity(language: str) -> None:
     node = tree_of(language)["issues"]["held_off_unreadable"]
     assert placeholders(node["title"]) == placeholders(node["description"]) == set()
