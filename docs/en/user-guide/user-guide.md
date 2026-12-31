@@ -262,14 +262,14 @@ holds it.
 
 - **By temperature** each zone in the call holds it until it has had enough: 0.1 °C above the
   setpoint, or its regulator has shut the valve.
-- **By power** the zones hold it together, until they ask for less than the power threshold minus the
+- **By power** the open zones hold it together, until they ask for less than the power threshold minus the
   **hysteresis** ([12.1](#121-home)). With a threshold of 350 W and a hysteresis of 50 W the boiler
-  starts at 350 W and the call ends under 300 W. In each call the sum must first reach the threshold;
-  only then does it hold the call.
+  starts at 350 W and the call ends under 300 W. To hold a call the sum must first reach the
+  threshold, and again each time it has been under the end.
 - A zone "also alone, from a given power" holds the call once it has asked for that much, until it asks
-  for less than that power minus the hysteresis.
-- A relay in its pause still asks, so its watts hold the call. Whether the boiler burns meanwhile: see
-  "A relay's pause" below.
+  for less than that power minus the hysteresis or its valve shuts.
+- By power only zones with an open valve count, at the end as at the start. A relay in its pause adds no
+  watts and holds no call: see "A relay's pause" below.
 - A zone by power in a call that the zones by power do not hold is heated with the others. It does not
   hold the call, lets no other zone join and does not keep the boiler burning.
 
@@ -287,9 +287,15 @@ and goes on while such a valve has been open long enough. While a zone that may 
 the open valve of any other such zone carries it too, in a warm room as well. With all these valves shut
 the boiler stops at once.
 
-**A relay's pause.** Once a relay has been on long enough, the boiler burns through its pause if the
-pause is shorter than the **Activation delay**, or if a valve that may carry the burn is open. Otherwise
-it stands still, and goes on once the relay is on again and the delay is over, without the zones having to be enough anew.
+**A relay's pause.** Once a relay has been on long enough, the boiler burns through a pause shorter than the
+**Activation delay**: the valve has no time to shut and counts as open. In a longer pause:
+
+- **By temperature** the call goes on. The boiler burns if a valve that may carry the burn is open.
+  Otherwise it stands still, and goes on once the relay is on again and the delay is over, without the
+  zones having to be enough anew.
+- **By power** the zone's watts do not count until its relay is on again. The call goes on while the other
+  open zones ask for enough, or another zone holds it. Otherwise it ends, and the next one has to reach
+  the start again.
 
 ### 4.2 The settings of each zone
 
@@ -332,13 +338,13 @@ Thermostat, with radiators as with floors. With a short cycle:
   5-minute cycle, but only a tenth of a 30-minute one. The zone's page shows its figure.
 - **Two floors whose "on" phases never meet do not add up.**
 - **An "off" phase as long as the delay or longer stops the boiler in every cycle,** unless a valve in
-  another room is open. With VT's own values (delay 0, a cycle of 5 minutes) that is up to 12 starts
+  another room is open and, by power, the open zones still ask for enough. With VT's own values (delay 0, a cycle of 5 minutes) that is up to 12 starts
   an hour.
 - **With several relays in one thermostat,** VT tells only that one of them is on, not which. An
   actuator may not have opened yet.
 
-The price of going on through a pause: while a floor that called takes its pause, the boiler heats
-what is open, warm rooms too, for as long as the floor is short of heat.
+The price of going on through a pause, by temperature: while a floor that called takes its pause, the boiler
+heats what is open, warm rooms too, for as long as the floor is short of heat.
 
 **Which cycle to set in VT.** Each VT thermostat has a cycle of its own, 5 minutes by default:
 
@@ -932,7 +938,7 @@ its central boiler, whether VT asks the plugin, its thresholds and the zones cou
 | "End above the setpoint by" (zones by temperature) | 0.1 °C (0 to 0.5) | The zone calls until it is this much above its setpoint | Higher: longer burns and fewer starts, a slightly warmer room. While the regulator holds the room between the start and this end, the boiler stays called |
 | "How long the shortage must last" (zones by temperature) | 0 minutes (0 to 60) | The zones must be enough for this long, with the valve open | Higher: a short dip starts nothing, but every zone waits longer. VT's "Activation delay" comes on top |
 | "How to tell that the water still heats" | "I give the minutes": 5 (0 to 60), or "An entity says that the pump runs" | Only for the sensor "Heat unavailable" ([9.1](#91-heat-unavailable-and-smartpi)), never for the boiler | Too few minutes: SmartPI is told "no heat" while the water still heats. An entity that is not on whenever the pump runs: the sensor changes at the wrong time |
-| "Hysteresis" (zones by power) | 50 W (0 to 5000) | The call by power ends this many watts under where it starts: under VT's power threshold, and for a zone "also alone, from a given power" under its own watts | Larger: the boiler starts and stops less often and heats longer. Smaller: it stops sooner and may start more often. At 0 it stops as soon as the watts are under the start, as VT's own threshold does. As large as the threshold or larger: the zones hold the call until they ask for nothing |
+| "Hysteresis" (zones by power) | 50 W (0 to 5000) | The call by power ends this many watts under where it starts: under VT's power threshold, and for a zone "also alone, from a given power" under its own watts | Larger: the boiler starts and stops less often and heats longer. Smaller: it stops sooner and may start more often. At 0 it stops as soon as the watts are under the start, as VT's own threshold does. As large as the threshold or larger: the zones hold the call until no open one asks |
 
 The more zones by temperature, the sooner they start the boiler together. With an end of 0 °C such a
 zone calls from 0.1 °C too cold.
@@ -944,7 +950,8 @@ off: each of its pauses of 2 minutes or more begins the time anew.
 value ([4.1](#41-when-the-plugin-calls-the-boiler)). The one setting here for them is "Hysteresis",
 under "Zones that call by power". With a threshold of 350 W and a hysteresis of 50 W the boiler starts
 at 350 W and stops under 300 W. 50 W is only a value to begin with: raise it if the boiler starts and
-stops again and again around the threshold.
+stops again and again around the threshold. In a relay's pause it helps only where other open zones go on
+asking ([12.3](#123-which-way-for-which-zone)).
 
 ### 12.2 Zones
 
@@ -958,7 +965,7 @@ of calling stands first. Choose one to set it, or set several at once (below the
 | "Own limit" (by temperature) | "automatic, from the zone's power", or "a value" from 0 to 2 °C: there the zone calls alone | A higher limit: the zone calls later and helps others less |
 | "When this zone starts the boiler" (by power) | "together with other zones", "also alone, from a given power" or "never alone, only helps others" ([4.1](#41-when-the-plugin-calls-the-boiler)) | It has to be chosen. A zone that is never alone gets no heat when only it is cold, not even in frost |
 | "Alone from" (by power) | The watts from which the zone calls alone: at most its own power, and below VT's threshold. Its call ends under these watts minus the hysteresis | A value outside this is refused, and the message names the limit. Where VT holds every request lower (`max_on_percent`), stay under that, or the zone never gets there |
-| "Heating on when the other zones are done" | Only where the zone may not call alone | "while it is still cold": the boiler heats on while the zone alone would be enough to start it (by power: while it asks for the threshold minus the hysteresis); with a radiator too weak for the frost, all day. "never": the zone waits until other zones start the boiler again |
+| "Heating on when the other zones are done" | Only where the zone may not call alone | "while it is still cold": the boiler heats on while the zone alone would be enough to start it (by power: while its valve is open and it asks for the threshold minus the hysteresis); with a radiator too weak for the frost, all day. "never": the zone waits until other zones start the boiler again |
 
 A zone by power that may not call alone is never heated on alone when its power is less than the threshold
 minus the hysteresis, whatever you choose here. While other zones are heated, a zone that may not call alone is heated with them. Other rooms'
@@ -1024,6 +1031,9 @@ takes the regulator at its word:
   ([4.1](#41-when-the-plugin-calls-the-boiler)).
 - Zones whose regulators go on asking for the threshold minus the hysteresis keep the boiler on all
   day.
+- Only open valves count. So a zone on a relay that heats alone ends its call in each longer pause of the
+  relay, whatever the hysteresis. If that is too often, set it to "by temperature": there the call goes on
+  through the pause, and the boiler burns on while another valve that may carry the burn is open.
 
 ### 12.4 The power of a zone
 

@@ -1422,13 +1422,22 @@ async def test_the_lists_of_the_heat_call(site: Site) -> None:
     assert attrs["zones_calling"] == []
 
 
-@pytest.mark.parametrize("other_open", [False, True])
+@pytest.mark.parametrize(
+    ("way", "other_open", "expected"),
+    [
+        (Way.TEMPERATURE, True, ["Zone caller", "Zone small"]),
+        (Way.TEMPERATURE, False, ["Zone caller"]),
+        (Way.PERCENT, True, ["Zone caller", "Zone small"]),
+        (Way.PERCENT, False, []),
+    ],
+)
 async def test_a_zone_in_the_call_that_does_not_hold_it_is_not_named_in_the_call(
-    site: Site, other_open: bool
+    site: Site, way: Way, other_open: bool, expected: list[str]
 ) -> None:
     """May not call alone and "never": it holds the call only beside another zone's open valve. The
-    caller is a relay: in its pause it goes on asking, so the call lasts."""
-    site.way = Way.PERCENT
+    caller is a relay: by temperature the call goes on through its pause, by power the watts of a
+    shut zone hold nothing, so the call ends."""
+    site.way = way
     site.vt()
     relay = {"thermostat_type": "thermostat_over_switch"}
     caller = site.add_zone("caller", on_percent=0.5, cycle_min=30)
@@ -1438,7 +1447,13 @@ async def test_a_zone_in_the_call_that_does_not_hold_it_is_not_named_in_the_call
     site.hass.config_entries.async_update_entry(entry, data=data)
     site.add_zone("small", on_percent=1.0)
     await site.setup(
-        options={"zones": {"small": {"way": "percent", "start_by": "helps", "keep": "never"}}}
+        options={
+            "zones": {
+                "small": {"way": "percent", "start_by": "helps", "keep": "never"}
+                if way is Way.PERCENT
+                else {"way": "temperature", "may_call": False, "keep": "never"}
+            }
+        }
     )
     site.link("caller")
     site.link("small")
@@ -1447,7 +1462,6 @@ async def test_a_zone_in_the_call_that_does_not_hold_it_is_not_named_in_the_call
     if not other_open:
         site.fakes["caller"].is_device_active = False
         await site.advance(30)
-    expected = ["Zone caller", "Zone small"] if other_open else ["Zone caller"]
     assert site.heat().attributes["zones_in_call"] == expected
 
 

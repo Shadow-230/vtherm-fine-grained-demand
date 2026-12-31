@@ -122,9 +122,9 @@ sum at VT's power threshold starts a call. Either sum needs one of its zones rep
 watts of its own also starts one when it asks for them; a zone that may not call alone adds at most as
 much as the others of its way. After the start the call is one for the house: it is taken back while the
 boiler has not run, and goes on until the zones that hold it are done. By temperature each zone holds it
-to its own end. By power the zones hold it together while their sum, the call's resting relays included, is
-not under the threshold minus `hysteresis_w`, and a zone with watts of its own while it is not under them
-minus the same; each only once it has been reached in the call. While neither holds, a zone by power is
+to its own end. By power the zones that count hold it together while their sum is not under the threshold
+minus `hysteresis_w`, and a zone with watts of its own while it is not under them minus the same; each only
+once it has reached its start in the call, and again once it has been under its end. A resting relay keeps its place in the call, but its watts hold nothing. While neither holds, a zone by power is
 only heated along: for the others it is as if it were not in the call. Every request above 0 counts.
 "Heat" is given in one place, only while the water has a way. Every decision names each zone's part in it
 (`ZoneShare`), and the texts on the screen are made from those codes only.

@@ -226,7 +226,7 @@ describe("what the panel says of each shared answer", () => {
     ["idle-below-limit", [["By power", "90\u00a0W", FROM_150], ["By temperature", "nobody asks", MARK]]],
     ["idle-custom-limits", [["By power", "300\u00a0W", "starts at 1500\u00a0W together, stops under 1450\u00a0W"], ["By temperature", "too little", MARK]]],
     ["idle-too-short", [["By temperature", "enough", MARK]]],
-    ["idle-resting", [["By power", "600\u00a0W", FROM_150]]],
+    ["idle-resting", [["By temperature", "heating", "starts at the mark, the call goes on"]]],
     ["idle-no-power", [["By power", "800\u00a0W", "no power threshold in VT"], ["By temperature", "too little", MARK]]],
     ["idle-no-zones", []],
     ["idle-no-zone-data", [["By temperature", "not known", MARK]]],
@@ -245,8 +245,8 @@ describe("what the panel says of each shared answer", () => {
     expect(zone("heat-lasting", "bedroom").limits).toEqual(["The zones by power hold the call together until they ask for less than 100\u00a0W"]);
   });
 
-  it("idle-resting: the call goes on for what the zones ask for together", () => {
-    expect(house("idle-resting").limits).toEqual(["Zones by power: until they ask for less than 100\u00a0W together"]);
+  it("idle-resting: by temperature the call goes on for a zone whose relay is in its pause", () => {
+    expect(house("idle-resting").limits).toEqual(["Living room: until it is 0.9\u00a0°C warmer", "Bedroom: only heated along, the call does not wait for it"]);
     expect(house("idle-resting").head.icon).toBe("pause");
   });
 

@@ -42,6 +42,7 @@ released yet.
 
 | Release | Code | What | Plan |
 |---|---|---|---|
+| 0.1 | — | By power only zones with an open valve hold a call, as only they start one: a relay in its pause adds no watts | — |
 | 0.1 | — | A call by power ends in watts, under Versatile Thermostat's power threshold minus a hysteresis, a new setting (50 W); every request counts; the dashboard's gauge always shows where the boiler starts. Not simulated | — |
 | 0.1 | — | Many zones set at once in the plugin's settings, group after group: tick them and choose once how they call the boiler | — |
 | 0.1 | — | [The third beta](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.3), 2026-12-29: the new rule of the boiler call (N) and the data for AI assistants (M) | — |
