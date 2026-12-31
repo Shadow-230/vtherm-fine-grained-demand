@@ -1,6 +1,7 @@
-"""The parameters of a zone, of the house, of the flags and of the sensor "Heat unavailable", with
-their cautious defaults and their checks, what a zone's weight and its own limit are, from how much
-a zone by power calls alone, and the zones' reading's one default (``NO_SAFETY_DELAY_S``).
+"""The parameters of a zone, of the house, of the flags, of the sensor "Heat unavailable" and of the
+hold on the heating, with their cautious defaults and their checks, what a zone's weight and its own
+limit are, from how much a zone by power calls alone, and the zones' reading's one default
+(``NO_SAFETY_DELAY_S``).
 
 Every default stands here only; whatever else needs one reads it from here. Each names its basis:
 ASHRAE Guideline 36 or actuator makers where they speak, the simulator or the plugin's own value
@@ -141,8 +142,16 @@ class HeatParams:
     """The entity that is on while the boiler's pump runs; None: the overrun alone counts."""
 
 
-PUMP_DOMAINS: Final = ("binary_sensor", "input_boolean", "switch")
-"""The kinds of entity the pump may be: those that are on or off."""
+@dataclass(frozen=True, slots=True)
+class HeldOffParams:
+    """What else may hold the heating off (``held_off``)."""
+
+    entity_id: str | None = None
+    """The entity that is on while it does; None: nothing does."""
+
+
+ON_OFF_DOMAINS: Final = ("binary_sensor", "input_boolean", "switch")
+"""The kinds of entity the user may pick: those that are on or off."""
 
 NO_SAFETY_DELAY_S: Final = 3600.0
 """How old a zone's temperature may be where VT has no usable safety delay for it, and how far in
@@ -176,15 +185,21 @@ _CHECK_RANGES: dict[str, tuple[float, float]] = {
 
 _HEAT_RANGES: dict[str, tuple[float, float]] = {"overrun_s": (0.0, 3600.0)}
 
-_PUMP_ENTITY: Final = re.compile(rf"(?:{'|'.join(PUMP_DOMAINS)})\.[a-z0-9]+(?:_[a-z0-9]+)*")
-"""An entity id of ``PUMP_DOMAINS``: no leading, trailing or double underscore in its name."""
+_ON_OFF_ENTITY: Final = re.compile(rf"(?:{'|'.join(ON_OFF_DOMAINS)})\.[a-z0-9]+(?:_[a-z0-9]+)*")
+"""An entity id of ``ON_OFF_DOMAINS``: no leading, trailing or double underscore in its name."""
 
-type _Owner = type[ZoneParams] | type[HouseParams] | type[CheckParams] | type[HeatParams]
+type _Owner = (
+    type[ZoneParams]
+    | type[HouseParams]
+    | type[CheckParams]
+    | type[HeatParams]
+    | type[HeldOffParams]
+)
 
 
 def field_range(owner: _Owner, name: str) -> tuple[float, float] | None:
     """The closed range the check applies to a numeric field; None for a number that is no setting,
-    the pump's entity or an unknown name."""
+    an entity or an unknown name."""
     ranges: dict[type[object], dict[str, tuple[float, float]]] = {
         ZoneParams: _ZONE_RANGES,
         HouseParams: _HOUSE_RANGES,
@@ -242,10 +257,10 @@ def check_errors(params: CheckParams) -> list[str]:
     return _ordered(errors, CheckParams)
 
 
-def pump_entity_ok(value: object) -> bool:
-    """Whether ``value`` is the id of an entity the pump may be (by its form: whether it is there
+def on_off_entity_ok(value: object) -> bool:
+    """Whether ``value`` is the id of an entity that is on or off (by its form: whether it is there
     is not checked)."""
-    return isinstance(value, str) and _PUMP_ENTITY.fullmatch(value) is not None
+    return isinstance(value, str) and _ON_OFF_ENTITY.fullmatch(value) is not None
 
 
 def heat_errors(params: HeatParams) -> list[str]:
@@ -255,7 +270,7 @@ def heat_errors(params: HeatParams) -> list[str]:
         for name, limits in _HEAT_RANGES.items()
         if _within(getattr(params, name), *limits) is None
     ]
-    if params.pump_entity_id is not None and not pump_entity_ok(params.pump_entity_id):
+    if params.pump_entity_id is not None and not on_off_entity_ok(params.pump_entity_id):
         errors.append("pump_entity_id")
     return _ordered(errors, HeatParams)
 

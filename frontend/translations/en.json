@@ -94,6 +94,7 @@
       "others": "No: Versatile Thermostat's central boiler does not count this thermostat. Tick it there if it heats from the boiler",
       "neither": "Not known yet",
       "note": "The plugin does not decide about the boiler now; see the Overview",
+      "held_off": "The entity chosen in the settings holds the heating off",
       "cooling": "No: the zone is cooling",
       "lack": "{lack} below its setpoint",
       "above": "{over} above its setpoint",

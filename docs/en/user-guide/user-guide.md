@@ -407,6 +407,10 @@ setpoint or how many watts it asks for, where it or its zones together start the
 is left before it has had enough (by power: under how many watts the call ends, for the zones together
 or for its own watts).
 
+While "Why" says that the entity chosen in the settings holds the heating off, neither the tiles nor the
+tab say how long the call goes on. The gauges then show only what the zones need to start the boiler, and
+the tile on each thermostat names the hold too.
+
 **The tab "Zone Boiler Demand"** has two pages. "Overview" shows:
 
 - **Now**: the answer and why.
@@ -430,8 +434,8 @@ or for its own watts).
 administrators only. "Many zones at once" ([12.2](#122-zones)) is only in the plugin's options. Each page
 has its own "Save" and works at once. If a value cannot be used, nothing is saved and the page says why.
 If the settings were changed elsewhere in the meantime, nothing is saved either: the page reads them
-again and lists what you had typed. The boiler pump's entity is only shown there; change it in the
-plugin's options.
+again and lists what you had typed. The entity that holds the heating off and the boiler pump's entity
+are only shown there, each only once it is chosen; change them in the plugin's options.
 
 The tiles **replace** VT's three boiler tiles (the boiler, the boiler's power, and the thermostat's
 boiler tile) while the plugin is set up. While VT's thresholds decide, the house tile says so and
@@ -519,6 +523,9 @@ entities.
 - **The pump.** The answer names the chosen pump only when its entity is exposed; otherwise it says
   that one is set. Home Assistant exposes switches by itself too, and an assistant can turn an exposed
   pump switch on and off. If you do not want that, stop exposing it.
+- **The entity that holds the heating off** is named only when it is exposed too; otherwise the answer
+  says that one is set. An assistant can turn an exposed switch or helper on and off. If you do not want
+  that, stop exposing it.
 - **A zone without a way of calling** is told as "Not chosen".
 - **No old figures.** When the plugin's answer is too old, or the house could not be judged, the tools
   give no figure of the zones together or of the call.
@@ -577,7 +584,11 @@ central boiler gets no call to cool.
 **The plugin decides** while it works: it has judged the house within the last 2 minutes. Its
 answer, heat or no heat, is what VT gets whenever it asks. VT sends the commands. When it cannot
 judge the house for a moment, its last answer stands for 2 minutes at most, and a "heat" only while
-VT says the boiler runs.
+VT says the boiler runs and nothing holds the heating off.
+
+**An entity can hold the heating off**, if you chose one on the page "Home" ([12.1](#121-home)). It only
+turns "heat" into "no heat", never the other way. When VT's thresholds decide, they do so whatever the
+entity says.
 
 **VT's own thresholds decide** (the number of active devices and the power) when the plugin does
 not work:
@@ -614,8 +625,8 @@ temperature, or give each zone by power its own "Alone from".
 When something needs your attention, the plugin raises a repair in Home Assistant's Repairs. Most
 repairs appear only after their cause has lasted for a while, so a short blip raises nothing:
 15 minutes for the ones about VT, the zones' power, the delay and the valves, 5 minutes for "The
-boiler may be left on", an hour for a zone whose data cannot be used or that stays far too cold. At
-once come: a VT that cannot ask a plugin, another plugin in its place, "Some settings could not be
+boiler may be left on", an hour for a zone whose data cannot be used or that stays far too cold, and for an entity that holds
+the heating off and cannot be read. At once come: a VT that cannot ask a plugin, another plugin in its place, "Some settings could not be
 used", "Choose how these zones call the boiler" and a power threshold that is off. A repair goes by
 itself once its cause is over; "Zone ... keeps asking for heat" you can also close yourself
 ([7.1](#71-a-zone-that-keeps-asking)).
@@ -678,8 +689,13 @@ plugin's own last check failed, because then every zone would look broken for th
   called. Check the thermometers, their batteries and their connection.
 - "Zone ... is far below its setpoint and gets no heat": for an hour the boiler has not run while this
   zone's valve was open, and it is 2 °C or more too cold. The zone may not call alone, it needs too
-  little to start the boiler, or its valve does not open or shuts before the "Activation delay" is
-  over. The repair only tells: the plugin does not protect the zone from frost.
+  little to start the boiler, its valve does not open or shuts before the "Activation delay" is
+  over, or the entity chosen in the settings holds the heating off. The repair only tells: the plugin
+  does not protect the zone from frost.
+- "Zone ... is far below its setpoint while the heating is held off": the same zone, where the chosen
+  entity has held the heating off for an hour or longer without a break. Check what holds the boiler off.
+  If the entity is on while the boiler heats, or only because nothing calls it, it is the wrong one:
+  empty the field on the page "Home" ([12.1](#121-home)). The plugin does not protect the zone from frost.
 - "Zone ... cannot be reached": reload VT; fix the thermostat's own entry if it shows an error.
 - "Zone ... is not ready": VT has not reported it ready for a long time, often an unavailable
   device. Check its devices.
@@ -704,6 +720,9 @@ While one of the last four lasts, the plugin leaves the zone out of the boiler c
 
 - "Some settings could not be used": stored settings that could not be used are back at their
   defaults. The repair names them, a zone by its name. Open the options; "Save and finish" stores the defaults and the repair goes.
+- "The entity that holds the heating off cannot be read": for an hour the chosen entity has been missing
+  or without a state. Nothing holds the heating off now: the plugin decides as without it. Choose the
+  entity again on the page "Home", or empty the field.
 
 ### 7.1 A zone that keeps asking
 
@@ -745,6 +764,7 @@ Notes on the diagram:
 - With another plugin in its place, or a VT that cannot ask, the thresholds decide all the time.
 - After a break of more than 2 minutes the plugin answers again once its checks have worked for
   3 minutes in a row. The first check after a start answers at once.
+- While the chosen entity holds the heating off, the answer is "No heat" ([6](#6-safety-who-decides-when)).
 - "Heat" and "No heat" are the plugin's answer, not the flame: VT sends the command, and the
   boiler's own controls may hold it back.
 
@@ -772,8 +792,8 @@ shows only what the plugin would answer. The attributes say why:
 - "Why": the reason, in words. For example "One zone calls the boiler by itself",
   "The open zones call the boiler together", "Zones need heat, but together not yet
   enough to start the boiler", "The call goes on, but the relays of its zones are off for now: no heat until one is on
-  again", "Zones need heat, but the way for the water is not ready yet", "No zone that can call needs
-  heat".
+  again", "Zones need heat, but the way for the water is not ready yet", "Zones need heat, but the entity
+  chosen in the settings holds the heating off", "No zone that can call needs heat".
 - "Control": whether VT follows the plugin: "Versatile Thermostat asks the plugin", "Waiting for
   Versatile Thermostat to ask the plugin", "This Versatile Thermostat cannot ask the plugin",
   "Another plugin decides in Versatile Thermostat" or "Versatile Thermostat's central boiler is
@@ -809,6 +829,8 @@ since". How to read them:
   many short spells with few minutes each are timing; few long spells are real differences.
 - A zone that may not call the boiler alone makes the first counter grow where VT's thresholds still
   count it.
+- The time the heating is held off by an entity is not compared and counts in neither counter; the
+  agreement shows "Not compared". Nor does it count for a zone that keeps asking ([7.1](#71-a-zone-that-keeps-asking)).
 - A restart of Home Assistant or of the plugin keeps the totals. A crash or a power cut may lose
   the last 10 minutes of them. VT's activation delay is not counted.
 
@@ -843,6 +865,7 @@ get no heat from the boiler. "No heat from the boiler" is the sensor's "on", "He
 The plugin's own decision does not depend on it.
 
 - It turns off as soon as VT switches the boiler on.
+- While an entity holds the heating off, it turns on as after any stop.
 - After VT switches the boiler off, the water still heats for a while. The sensor turns on after the
   minutes you set, 5 by default. If you chose the boiler pump's entity, it turns on once the pump has
   stood still for a minute, or after an hour if the pump never stops. The settings are in
@@ -880,8 +903,10 @@ wrong.
 
 ## 10. How often data updates
 
-- The plugin checks every zone every **30 s**, and about **5 s** after a thermostat changes or VT
-  ends a control cycle. A change of VT's power threshold starts no check: it counts from the next one.
+- The plugin checks every zone every **30 s**, and about **5 s** after a thermostat changes, the state
+  of the entity that holds the heating off changes, or VT ends a control cycle. When that entity turns
+  on, the check comes at once. A change of VT's power threshold starts no check: it counts from the next
+  one.
 
 - Every entity is written after each check. What the plugin shows in the
   VTherm Dashboard and on its cards is refreshed every **30 s**, the chart every **5 minutes**.
@@ -937,8 +962,9 @@ its central boiler, whether VT asks the plugin, its thresholds and the zones cou
 | "Limit" (zones by temperature) | 0.1 °C (0 to 2) | This much too cold, a zone of middle power starts the boiler alone | Lower: the boiler starts sooner and more often. Higher: rooms get colder before it starts. At 0 every zone that is 0.05 °C or more too cold starts it |
 | "End above the setpoint by" (zones by temperature) | 0.1 °C (0 to 0.5) | The zone calls until it is this much above its setpoint | Higher: longer burns and fewer starts, a slightly warmer room. While the regulator holds the room between the start and this end, the boiler stays called |
 | "How long the shortage must last" (zones by temperature) | 0 minutes (0 to 60) | The zones must be enough for this long, with the valve open | Higher: a short dip starts nothing, but every zone waits longer. VT's "Activation delay" comes on top |
-| "How to tell that the water still heats" | "I give the minutes": 5 (0 to 60), or "An entity says that the pump runs" | Only for the sensor "Heat unavailable" ([9.1](#91-heat-unavailable-and-smartpi)), never for the boiler | Too few minutes: SmartPI is told "no heat" while the water still heats. An entity that is not on whenever the pump runs: the sensor changes at the wrong time |
 | "Hysteresis" (zones by power) | 50 W (0 to 5000) | The call by power ends this many watts under where it starts: under VT's power threshold, and for a zone "also alone, from a given power" under its own watts | Larger: the boiler starts and stops less often and heats longer. Smaller: it stops sooner and may start more often. At 0 it stops as soon as the watts are under the start, as VT's own threshold does. As large as the threshold or larger: the zones hold the call until no open one asks |
+| "Entity that holds the heating off" | empty: a `binary_sensor`, an `input_boolean` or a `switch` | While it is on, the plugin does not call the boiler | An entity that is on while the boiler heats, or only because nothing calls: the boiler might never start |
+| "How to tell that the water still heats" | "I give the minutes": 5 (0 to 60), or "An entity says that the pump runs" | Only for the sensor "Heat unavailable" ([9.1](#91-heat-unavailable-and-smartpi)), never for the boiler | Too few minutes: SmartPI is told "no heat" while the water still heats. An entity that is not on whenever the pump runs: the sensor changes at the wrong time |
 
 The more zones by temperature, the sooner they start the boiler together. With an end of 0 °C such a
 zone calls from 0.1 °C too cold.
@@ -952,6 +978,21 @@ under "Zones that call by power". With a threshold of 350 W and a hysteresis of 
 at 350 W and stops under 300 W. 50 W is only a value to begin with: raise it if the boiler starts and
 stops again and again around the threshold. In a relay's pause it helps only where other open zones go on
 asking ([12.3](#123-which-way-for-which-zone)).
+
+**When something else holds the heating off.** The field is optional. It is for a boiler whose controller
+at times does not let it heat: choose an entity that is on while it does not, for example a sensor of
+that controller. Never pick one that is on while the boiler heats, or only because nothing calls: the
+boiler might never start. Nor one that follows hot water or the boiler's own short pauses: each "no
+heat" takes the call to the boiler away, and VT counts its "Activation delay" anew. If the entity is
+never off for as long as that delay, the boiler does not start. The plugin's own entities cannot be
+chosen.
+
+- **Only "on" holds.** Off, or a state that cannot be read, holds nothing. One exception: when the entity
+  cannot be read while it holds, the hold lasts about two minutes more, then the plugin decides as
+  without it. After a restart or a reload it starts from what the entity says then.
+- **The call goes on through the hold.** When it ends and the zones still need heat, the boiler starts
+  once a valve is open and VT's "Activation delay" is over. Where the boiler had run for the call, this also heats zones that are a
+  little past their start but not yet at their end.
 
 ### 12.2 Zones
 
@@ -1155,6 +1196,9 @@ entities:
 - **A zone by power does not start the boiler.** Check that VT's power threshold is not 0 and that the
   zone has a "Device power". If its power is smaller than the threshold, give it "Alone from"
   ([12.2](#122-zones)).
+- **The boiler is not called and "Why" says that the entity chosen in the settings holds the heating
+  off.** It is the entity on the page "Home". Check what holds the boiler off. If the entity is on while the boiler heats, or only
+  because nothing calls, empty the field ([12.1](#121-home)).
 - **The boiler starts too often.** Give every relay a cycle of 30 minutes, then look at the limits and at
   VT's power threshold and, for zones by power, the hysteresis ([12.1](#121-home),
   [12.5](#125-how-to-choose-a-limit)).
@@ -1201,6 +1245,9 @@ stay: they are random, and let a maintainer match them to VT's own diagnostics.
 - Nothing is kept over a restart: a call begins anew.
 - Cooling is not controlled: in "cool only" the plugin says no heat.
 - The plugin does not see a boiler that fails to follow VT's command.
+- The plugin cannot tell that the entity that holds the heating off is the wrong one.
+- If you rename that entity, choose it again in the options. Until then nothing holds the heating off;
+  a repair says so after an hour.
 - A zone renamed in VT keeps its sensor's name until the plugin reloads. You may rename the entity
   by hand.
 - On the pages of the plugin's settings, the lines it writes itself (the check list, the list of zones,

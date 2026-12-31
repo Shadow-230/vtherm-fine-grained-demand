@@ -9,6 +9,7 @@ The layout::
 
     {"house": {...},        # limit_k, end_k, lasts_s, hysteresis_w
      "heat": {...},         # overrun_s, or pump_entity_id
+     "held_off": {...},     # entity_id: what holds the heating off
      "zones": {"<VT entry id>": {"way": "temperature", "may_call", "own_k", "keep"}
                                 | {"way": "percent", "start_by", "own_w", "keep"}, ...},
      <any other top-level key, kept as it was>}
@@ -46,17 +47,18 @@ from .core.params import (
     SUGGESTED_SHARE,
     CheckParams,
     HeatParams,
+    HeldOffParams,
     HouseParams,
     Keep,
     Way,
     ZoneSettings,
     field_range,
-    pump_entity_ok,
+    on_off_entity_ok,
     usable_power,
     usable_threshold,
 )
 
-OWNED_KEYS: Final = frozenset({"house", "heat", "zones"})
+OWNED_KEYS: Final = frozenset({"house", "heat", "held_off", "zones"})
 """The top-level keys the forms own; every other key is kept as it is stored."""
 ZONES: Final = "zones"
 NO_DRIFT_TOLERANCE: Final = 1e-9
@@ -66,6 +68,8 @@ _MET: Final = 1e-6
 _TENS: Final = 10.0
 """What the watts shown first are rounded to."""
 
+HELD_OFF_ENTITY: Final = "held_off_entity"
+"""The entity that is on while something else holds the heating off."""
 OVERRUN_BY: Final = "overrun_by"
 BY_MINUTES: Final = "minutes"
 BY_ENTITY: Final = "entity"
@@ -113,6 +117,7 @@ class Group(StrEnum):
 
     HOUSE = "house"
     HEAT = "heat"
+    HELD_OFF = "held_off"
     ZONES = "zones"
     """One record per zone."""
 
@@ -131,6 +136,7 @@ class Section(StrEnum):
 
     TEMPERATURE = "temperature"
     POWER = "power"
+    HELD_OFF = "held_off"
     COMMON = "common"
 
 
@@ -158,7 +164,7 @@ class OptionError(StrEnum):
     OWN_NO_ROOM = "own_no_room"
     """No watts fit: VT's power threshold is not over the least that can be written in."""
     WRONG_ENTITY = "wrong_entity"
-    """Not the id of an entity the pump may be."""
+    """Not the id of an entity that is on or off."""
     OWN_ENTITY = "own_entity"
     """One of the plugin's own entities."""
     NOT_GIVEN = "not_given"
@@ -209,6 +215,16 @@ FIELDS: Final[tuple[OptionField, ...]] = (
     OptionField("end_k", _H, "end_k", _HOME, _D, 0.05, section=_S.TEMPERATURE),
     OptionField("lasts_min", _H, "lasts_s", _HOME, Unit.MINUTES, 1, section=_S.TEMPERATURE),
     OptionField("hysteresis_w", _H, "hysteresis_w", _HOME, Unit.WATTS, 10, section=_S.POWER),
+    OptionField(
+        HELD_OFF_ENTITY,
+        Group.HELD_OFF,
+        "entity_id",
+        _HOME,
+        Unit.COUNT,
+        1,
+        section=_S.HELD_OFF,
+        entity=True,
+    ),
     OptionField(
         OVERRUN_BY,
         _HEAT,
@@ -324,11 +340,12 @@ stand on its own page alone."""
 _BY_KEY: Final = {item.key: item for item in (*FIELDS, *ZONE_FIELDS)}
 _BY_NAME: Final = {(item.group, item.name): item for item in FIELDS if item.name}
 _OWN_WAYS: Final = {key: way for way, key in OWN_KEYS.items()}
-type _Params = HouseParams | HeatParams
+type _Params = HouseParams | HeatParams | HeldOffParams
 
-_OWNERS: Final[dict[Group, type[HouseParams] | type[HeatParams]]] = {
+_OWNERS: Final[dict[Group, type[HouseParams] | type[HeatParams] | type[HeldOffParams]]] = {
     Group.HOUSE: HouseParams,
     Group.HEAT: HeatParams,
+    Group.HELD_OFF: HeldOffParams,
 }
 
 
@@ -342,6 +359,8 @@ class Settings:
     """What is set for each zone that has a record."""
     heat: HeatParams = field(default_factory=HeatParams)
     """The sensor "Heat unavailable"; nothing of the decision."""
+    held_off: HeldOffParams = field(default_factory=HeldOffParams)
+    """What else may hold the heating off."""
 
     def zone_of(self, unique_id: str) -> ZoneSettings:
         """What is set for the zone; the defaults, no way chosen, for one without a record."""
@@ -350,7 +369,11 @@ class Settings:
 
 def defaults() -> dict[Group, _Params]:
     """The home's defaults, fresh instances at each call."""
-    return {Group.HOUSE: HouseParams(), Group.HEAT: HeatParams()}
+    return {
+        Group.HOUSE: HouseParams(),
+        Group.HEAT: HeatParams(),
+        Group.HELD_OFF: HeldOffParams(),
+    }
 
 
 def field_of(key: str) -> OptionField | None:
@@ -392,14 +415,14 @@ def _limits(item: OptionField) -> tuple[float, float] | None:
 
 def _valid(item: OptionField, value: object) -> bool:
     """Whether ``value`` (in the core's unit) is one of the field's choices, a bool for a flag,
-    nothing or an entity the pump may be for an entity, or a finite number in the field's
+    nothing or an entity that is on or off for an entity, or a finite number in the field's
     range."""
     if item.choices:
         return isinstance(value, str) and value in item.choices
     if item.flag:
         return value is True or value is False
     if item.entity:
-        return value is None or pump_entity_ok(value)
+        return value is None or on_off_entity_ok(value)
     number = _finite(value)
     limits = _limits(item)
     return number is not None and limits is not None and limits[0] <= number <= limits[1]
@@ -849,7 +872,7 @@ def form_errors(
 ) -> dict[str, str]:
     """The errors to show on the page "Home" or on the page of the zone ``unique_id`` for
     ``answers``, by form key, only on fields that stand on the page; empty when the step may be
-    confirmed. ``own_entities``: the plugin's own, none of which may be the pump. ``power_w`` and
+    confirmed. ``own_entities``: the plugin's own, none of which may be chosen. ``power_w`` and
     ``threshold_w``: that zone's power and VT's power threshold in watts, as VT gives them now;
     what is not known judges nothing."""
     if step is Step.HOME:
@@ -873,10 +896,11 @@ def form_errors(
             errors[item.key] = OptionError.OUT_OF_RANGE.value
         elif item.entity and isinstance(answer, str) and answer in own_entities:
             errors[item.key] = OptionError.OWN_ENTITY.value
-        elif (
+        elif (  # only the pump is needed once it stands on the page
             item.entity
+            and item.group is Group.HEAT
             and chosen.get(OVERRUN_BY) == BY_ENTITY
-            and not pump_entity_ok(_group(applied, Group.HEAT).get(item.name))
+            and not on_off_entity_ok(_group(applied, Group.HEAT).get(item.name))
         ):
             errors[item.key] = OptionError.WRONG_ENTITY.value
     if step is Step.HOME:
@@ -942,7 +966,7 @@ def clean_options(raw: object) -> tuple[dict[str, Any], tuple[str, ...]]:
             problems.append(problem)
 
     result: dict[str, Any] = {key: value for key, value in raw.items() if key not in OWNED_KEYS}
-    for group in (Group.HOUSE, Group.HEAT):
+    for group in (Group.HOUSE, Group.HEAT, Group.HELD_OFF):
         if group.value in raw:
             values = _clean_group(group, raw[group.value], note)
             if values:
@@ -1050,6 +1074,7 @@ def settings_from_options(raw: object) -> tuple[Settings, tuple[str, ...]]:
         checks=CheckParams(),
         zones={zone: zone_settings(options, zone) for zone in options.get(ZONES, {})},
         heat=replace(HeatParams(), **options.get(Group.HEAT.value, {})),
+        held_off=replace(HeldOffParams(), **options.get(Group.HELD_OFF.value, {})),
     )
     return settings, problems
 
@@ -1058,7 +1083,7 @@ def form_values(
     options: Mapping[str, Any], step: Step, degrees: Degrees = CELSIUS
 ) -> dict[str, Any]:
     """The values of the page "Home": the stored one, else the default, as the form shows it (a
-    temperature difference in ``degrees``); the pump None when not stored. Every field has a
+    temperature difference in ``degrees``); an entity None when not stored. Every field has a
     value, shown or not."""
     if step is not Step.HOME:
         return {}

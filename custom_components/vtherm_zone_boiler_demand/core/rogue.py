@@ -9,11 +9,13 @@ under 85 %, Addendum h §5.6.8.3 c; ``rogue_on``, ``rogue_off``): a zone's reque
 boiler is far smaller, and a healthy zone may hold it for hours on a cold day. The reset request
 follows the demand only while the zone runs: a blocked zone's demand neither sets nor releases it,
 and a blocked zone neither runs nor asks; a running zone whose demand is unknown keeps the request
-but does not ask (unknown data is no request). Cumulative = asking / run. A zone is flagged when its
-run time exceeds ``rogue_min_run_s`` (40 h) and Cumulative has exceeded ``rogue_share`` (70 %)
-continuously for ``rogue_hold_s`` (1 h). A run time above ``rogue_reset_run_s`` (400 h) starts both
-again (the reset request, the zone's present state, stays); a manual reset (``runtime.reset_rogue``)
-clears the totals and keeps the latch. So a cold morning flags no zone.
+but does not ask (unknown data is no request). While something else holds the heating off
+(``counts`` False) a zone is taken as a blocked one: that it lacks heat then says nothing of it.
+Cumulative = asking / run. A zone is flagged when its run time exceeds ``rogue_min_run_s`` (40 h)
+and Cumulative has exceeded ``rogue_share`` (70 %) continuously for ``rogue_hold_s`` (1 h). A run
+time above ``rogue_reset_run_s`` (400 h) starts both again (the reset request, the zone's present
+state, stays); a manual reset (``runtime.reset_rogue``) clears the totals and keeps the latch. So a
+cold morning flags no zone.
 
 Each interval between two observations is integrated (G36 samples every 5 min; the same in the
 limit). An interval longer than ``GAP_S``, or a clock gone back, is not counted; the totals stay.
@@ -44,7 +46,7 @@ class RogueState:
     last: float | None = None
     """The last observation."""
     running: bool = False
-    """Whether the zone ran at the last observation."""
+    """Whether the zone ran, and its time counted, at the last observation."""
     asking: bool = False
     """Whether it ran, with a known demand and the reset request held, at the last observation."""
     latched: bool = False
@@ -66,9 +68,17 @@ def _clock(value: object) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def observe(state: RogueState, result: ZoneResult, now: object, params: CheckParams) -> RogueState:
+def observe(
+    state: RogueState,
+    result: ZoneResult,
+    now: object,
+    params: CheckParams,
+    *,
+    counts: bool = True,
+) -> RogueState:
     """Add an observation of the zone at ``now``: the interval since the last one counted as the
-    last one found it, then the zone as ``result`` finds it now."""
+    last one found it, then the zone as ``result`` finds it now. ``counts`` False: from now on the
+    zone neither runs nor asks, whatever ``result`` says."""
     clock = _clock(now)
     if check_errors(params) or clock is None:
         return state
@@ -79,7 +89,7 @@ def observe(state: RogueState, result: ZoneResult, now: object, params: CheckPar
             run_s += interval
         if state.asking:
             asked_s += interval
-    running = result.blocked is None and not result.unsure
+    running = counts and result.blocked is None and not result.unsure
     demand = _clock(result.demand)
     latched = state.latched
     if running and demand is not None:

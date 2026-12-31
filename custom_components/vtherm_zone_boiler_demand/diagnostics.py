@@ -10,10 +10,11 @@ the answer and its age, whether the plugin is blind, and the control with its st
 how long it has been off; None while it is not kept.
 
 Redacted (E3-14): the zones' titles (they may name people), every entity id (VT's climates, the
-boiler's pump) and a boiler pick stored by an older build. VT's entry ids stay: they are
-random, and let a maintainer match VT's own diagnostics. Everything is plain data — enums as their
-values, sets as sorted lists, a number that is not finite as None — so Home Assistant's JSON
-encoder takes it. An entry that is not running gives what it can; nothing here needs a snapshot.
+boiler's pump, the one that holds the heating off) and a boiler pick stored by an older build. VT's
+entry ids stay: they are random, and let a maintainer match VT's own diagnostics. Everything is
+plain data — enums as their values, sets as sorted lists, a number that is not finite as None — so
+Home Assistant's JSON encoder takes it. An entry that is not running gives what it can; nothing here
+needs a snapshot.
 No import of VT or of its API library: VT's version comes from Home Assistant's integration
 loader.
 """
@@ -106,6 +107,9 @@ def _snapshot(snapshot: Snapshot | None) -> dict[str, Any] | None:
         "others": len(snapshot.others),
         "compare": plain(snapshot.compare),
         "zones": [plain(view) for view in snapshot.zones],
+        "held_off": snapshot.held_off,
+        "held_for_s": plain(snapshot.held_for_s),
+        "held_off_signal": plain(snapshot.held_off_signal),
     }
 
 

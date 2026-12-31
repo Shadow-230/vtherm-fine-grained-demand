@@ -681,8 +681,8 @@ ERROR_TEXTS: dict[str, dict[str, str]] = {
         ),
     },
     "own_entity": {
-        "en.json": "“{field}”: this entity belongs to this plugin. Choose the pump's own.",
-        "pl.json": "„{field}”: ta encja należy do tej wtyczki. Wybierz encję samej pompy.",
+        "en.json": "“{field}”: this entity belongs to this plugin. Choose another one.",
+        "pl.json": "„{field}”: ta encja należy do tej wtyczki. Wybierz inną.",
     },
 }
 
@@ -823,6 +823,8 @@ ISSUE_PLACEHOLDERS: dict[str, set[str]] = {
     "all_silent": NO_PLACEHOLDER,
     "zone_no_percent": {"zone"},
     "zone_cold": {"zone"},
+    "held_off_unreadable": NO_PLACEHOLDER,
+    "zone_cold_held_off": {"zone"},
 }
 """The placeholders each repair's texts use (§6.8's table, the control plan's §7.6); the rogue one's
 flow adds two."""
@@ -840,7 +842,7 @@ def issue_keys() -> set[str]:
 
 def test_the_table_here_is_the_issue_keys_of_the_code() -> None:
     assert set(ISSUE_PLACEHOLDERS) == issue_keys()
-    assert len(ISSUE_PLACEHOLDERS) == 26
+    assert len(ISSUE_PLACEHOLDERS) == 28
     assert not GONE_REPAIRS & issue_keys()
 
 
@@ -1663,7 +1665,7 @@ def test_the_pages_show_the_lines_the_plugin_fills_in(language: str) -> None:
         steps = tree[kind]["step"]
         home = steps["home"]
         assert placeholders(home["description"]) == {"power_note", "pictures"}
-        assert list(home["sections"]) == ["temperature", "power", "common"]
+        assert list(home["sections"]) == ["temperature", "power", "held_off", "common"]
         by_power = home["sections"]["power"]
         assert placeholders(by_power["description"]) == {"threshold_note"}
         assert set(by_power["data"]) == set(by_power["data_description"]) == {"hysteresis_w"}
@@ -1817,3 +1819,16 @@ def test_the_repair_of_a_missing_way_names_the_page_of_many(language: str) -> No
     title = tree["config"]["step"]["many"]["title"]
     assert title == tree["selector"]["zone_line"]["options"]["many"]  # one name for the page
     assert title in tree["issues"]["way_missing"]["description"]
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_repair_of_a_cold_zone_names_the_hold_among_its_causes(language: str) -> None:
+    said = {"en.json": "holds the heating off", "pl.json": "ogrzewanie wstrzymuje encja"}
+    text = tree_of(language)["issues"]["zone_cold"]["description"]
+    assert said[language] in text
+
+
+@pytest.mark.parametrize("language", ALL_LANGUAGES)
+def test_the_repair_of_the_hold_names_no_entity(language: str) -> None:
+    node = tree_of(language)["issues"]["held_off_unreadable"]
+    assert placeholders(node["title"]) == placeholders(node["description"]) == set()

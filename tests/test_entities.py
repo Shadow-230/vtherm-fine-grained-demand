@@ -3060,6 +3060,26 @@ async def test_no_entity_id_of_the_pump_is_in_any_state_or_attribute(site: Site)
         assert "test_pump" not in text, state.entity_id
 
 
+async def test_a_held_off_heating_is_said_on_the_heat_call_and_heat_counts_as_unavailable(
+    site: Site,
+) -> None:
+    held = "input_boolean.heating_off"
+    set_state(site.hass, held, "off")
+    site = await asking_site(site, options={"held_off": {"entity_id": held}})
+    assert site.heat_unavailable().state == "off"
+    set_state(site.hass, held, "on")
+    await until_the_boiler_stops(site)
+    heat = site.heat()
+    assert heat.state == "off"
+    assert heat.attributes["answer"] == Outcome.IDLE.value
+    assert heat.attributes["reason"] == HouseReason.HELD_OFF.value == "held_off"
+    await site.advance(HeatParams().overrun_s + 60)
+    assert site.heat_unavailable().state == "on"
+    for state in (site.heat(), site.heat_unavailable(), site.agreement()):
+        text = json.dumps(dict(state.attributes), default=str) + state.state
+        assert "heating_off" not in text, state.entity_id
+
+
 async def test_without_vt_the_sensor_is_unknown_and_says_why(site: Site) -> None:
     await site.setup()
     state = site.heat_unavailable()

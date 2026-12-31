@@ -65,8 +65,8 @@ def pump_reading(hass: HomeAssistant, entity_id: str | None) -> Pump:
 
 
 def own_entities(hass: HomeAssistant) -> frozenset[str]:
-    """The ids of the plugin's own entities, disabled ones too: none of them may be the pump. Empty
-    when the registry cannot be read."""
+    """The ids of the plugin's own entities, disabled ones too: none of them may be chosen in the
+    settings. Empty when the registry cannot be read."""
     try:
         return frozenset(
             entry.entity_id

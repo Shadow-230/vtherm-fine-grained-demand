@@ -31,6 +31,7 @@ from tests.flows import (
     pick,
     selector_text,
     send,
+    suggested_of,
     vt_house,
 )
 from tests.vt_fakes import reset_vtherm_api_class
@@ -462,6 +463,29 @@ async def test_settings_changed_elsewhere_end_the_flow_and_store_nothing(
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "changed_elsewhere"
     assert entry.options == other
+
+
+# --- the heating held off -------------------------------------------------------------------------
+
+
+async def test_the_entity_that_holds_the_heating_off_is_saved_and_emptied(
+    hass: HomeAssistant,
+) -> None:
+    vt_house(hass)
+    entry = await set_up(hass, {"house": {"limit_k": 0.3}})
+    runtime = runtime_of(entry)
+    hold = "binary_sensor.boiler_hold"
+    menu = await home(hass, await open_init(hass, entry), held_off_entity=hold)
+    assert main_label("options", "home") in state_of(menu)
+    await save(hass, menu)
+    assert entry.options == {"house": {"limit_k": 0.3}, "held_off": {"entity_id": hold}}
+    assert runtime_of(entry) is runtime  # applied at once, without a reload
+    assert runtime.settings.held_off.entity_id == hold
+    form = await pick(manager_of(hass), await open_init(hass, entry), "home")
+    assert suggested_of(form, "held_off_entity") == hold
+    await save(hass, await send(manager_of(hass), form, {}))
+    assert entry.options == {"house": {"limit_k": 0.3}}
+    assert runtime.settings.held_off.entity_id is None
 
 
 # --- the pump -------------------------------------------------------------------------------------

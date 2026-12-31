@@ -232,6 +232,7 @@ RULE_KEYS = {
 HOME_PAGE = {
     "temperature": ["limit_k", "end_k", "lasts_min"],
     "power": ["hysteresis_w"],
+    "held_off": ["held_off_entity"],
     "common": ["overrun_by", "overrun_min", "pump_entity"],
 }
 """The page "Home": its sections and their fields, in the page's order."""
@@ -500,6 +501,8 @@ async def test_the_words_given_to_the_assistant_are_the_rules(home: Home) -> Non
     notes = {short: answer["notes"] for short, answer in (await every_answer(home.hass)).items()}
     assert all(isinstance(note, str) and note for note in notes.values())
     assert "never added" in notes["status"]
+    assert "held_off" in notes["status"]
+    assert "held_off_entity" in notes["settings"]
     for key in ("asked_w", "share_of_start", "hysteresis_w", "end_w"):
         assert key in notes["status"], key
         assert key in notes["zones"], key
@@ -1837,10 +1840,11 @@ async def test_settings_of_a_fresh_plugin_are_the_defaults(home: Home) -> None:
         "overrun_by": ("minutes", None),
         "overrun_min": (5, "min"),
         "pump_entity": (None, None),
+        "held_off_entity": (None, None),
     }
     assert rows["overrun_by"]["value_text"] == choice_text("en", "overrun_by", "minutes")
     assert rows["limit_k"]["value_text"] is None
-    assert not_in_use(data) == BY_POWER | {"pump_entity"}
+    assert not_in_use(data) == BY_POWER | {"pump_entity", "held_off_entity"}
     (zone,) = data["zones"]
     assert set(zone) == ZONE_SETTING_KEYS
     assert zone == {
@@ -1963,7 +1967,7 @@ async def test_in_use_follows_the_choices(
     await set_up_entry(home, options)
     expose_house(home.hass, "z1")
     data = await call(home.hass, "settings")
-    assert not_in_use(data) == off
+    assert not_in_use(data) == off | {"held_off_entity"}  # nothing picked
     if options.get("heat") == {"pump_entity_id": 7}:
         assert data["not_usable"] == ["heat.pump_entity_id"]
         assert settings_of(data)["overrun_by"]["value"] == "minutes"
@@ -2016,6 +2020,25 @@ async def test_the_pump_is_named_only_where_it_is_exposed(home: Home, exposed: b
     assert rows["overrun_min"]["in_use"] is False
     if not exposed:
         assert_unnamed(answers, "secret_pump")
+
+
+@pytest.mark.parametrize("exposed", [True, False])
+async def test_the_entity_that_holds_the_heating_off_is_named_only_where_it_is_exposed(
+    home: Home, exposed: bool
+) -> None:
+    held = "input_boolean.quokka_hold"
+    home.hass.states.async_set(held, "off")
+    home.vt()
+    home.add_zone("z1")
+    await set_up_entry(home, {"held_off": {"entity_id": held}})
+    expose_house(home.hass, "z1")
+    expose(home.hass, held, exposed)
+    answers = await every_answer(home.hass)
+    row = settings_of(answers["settings"])["held_off_entity"]
+    assert row["value"] == (held if exposed else "set, not exposed")
+    assert (row["default"], row["differs"], row["in_use"]) == (None, True, True)
+    if not exposed:
+        assert_unnamed(answers, "quokka_hold")
 
 
 @pytest.mark.parametrize("limit", [0.15, 0.3, 1.0, "broken", None])
@@ -2214,6 +2237,7 @@ async def test_a_zone_not_exposed_is_named_in_no_answer(home: Home) -> None:
         (ZONE_NEVER, IssueKey.ZONE_NO_RULE),
         (ZONE_NO_PERCENT, IssueKey.ZONE_NO_PERCENT),
         (ZONE_COLD, IssueKey.ZONE_COLD),
+        (ZONE_COLD, IssueKey.ZONE_COLD_HELD_OFF),
     ],
     ids=str,
 )
@@ -2222,7 +2246,7 @@ async def test_no_hidden_name_with_every_repair_open(
 ) -> None:
     """Every house repair at once, those that list zones by name too, and one of the hidden
     zone's: only titles are told."""
-    assert len(HOUSE_KEYS) + 9 == len(IssueKey) == 26
+    assert len(HOUSE_KEYS) + 10 == len(IssueKey) == 28
     await stand(home, SECRET)
     await home.hass.async_block_till_done(wait_background_tasks=True)
     raised = {str(house_key): str(house_key) for house_key in HOUSE_KEYS}

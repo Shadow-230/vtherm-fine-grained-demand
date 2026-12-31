@@ -7,14 +7,15 @@ to do, each row with its plan. The plans are in English. A plan's own ✅ marks 
 
 Status: current.
 
-**In short:** the functions of version 0.1 are built; its tests on a test Home Assistant and its release are
+**In short:** the functions of version 0.1 are built, holding the heating off by an entity among
+them; its tests on a test Home Assistant and its release are
 left. No new functions are planned after it. The earlier ideas are dropped; "Dropped" says why.
 
 ## In work
 
 | Code | What | State | Waits for | Plan |
 |---|---|---|---|---|
-| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2 and 13.1.0. The rule of the third beta passed there on 2026-12-29: calling by power, both ways in one home, the power threshold off, out of reach and changed, the limits of the settings, the panel and the cards. On 2026-12-30 its end in watts passed too, with the hysteresis, the gauge and the chart's new line, many zones set at once in a browser, and the update from the third beta. An earlier form of it passed with zones of different power, valves that open part way, the update from the second beta and the tools for AI assistants; with SmartPI about two hours, without an error. Not checked yet: a long run by power with SmartPI or Auto TPI, which will also show whether a hysteresis of 50 W is enough when the zones' requests waver, zones by power without a power, a power sensor in kW, temperatures in °F, clicking through the other settings in a browser, a thermostat that does not say how much it asks for, Versatile Thermostat refusing the plugin, the AI tools with watts, with a real language model or by voice | a long run on a test Home Assistant | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
+| P6 | Tests on a test Home Assistant, from the scenarios in the pull requests | Every check that was run passed, with Versatile Thermostat 13.0.2 and 13.1.0. The rule of the third beta passed there on 2026-12-29: calling by power, both ways in one home, the power threshold off, out of reach and changed, the limits of the settings, the panel and the cards. On 2026-12-30 its end in watts passed too, with the hysteresis, the gauge and the chart's new line, many zones set at once in a browser, and the update from the third beta. An earlier form of it passed with zones of different power, valves that open part way, the update from the second beta and the tools for AI assistants; with SmartPI about two hours, without an error. Not checked yet: an entity that holds the heating off, with VT 14 the house tile's line "Heating now", a long run by power with SmartPI or Auto TPI, which will also show whether a hysteresis of 50 W is enough when the zones' requests waver, zones by power without a power, a power sensor in kW, temperatures in °F, clicking through the other settings in a browser, a thermostat that does not say how much it asks for, Versatile Thermostat refusing the plugin, the AI tools with watts, with a real language model or by voice | a long run on a test Home Assistant | [`plan-0.1.md`](plans/plan-0.1.md), P6 |
 | DOC | The documentation of version 0.1: the README, the user guide, the technical documentation, the documentation map, this board | All of them describe version 0.1 as it will be released | P6 | — |
 
 ## To do
@@ -42,6 +43,7 @@ released yet.
 
 | Release | Code | What | Plan |
 |---|---|---|---|
+| 0.1 | HOLD | An entity can hold the heating off: while it is on, the plugin does not call the boiler; the reason, two repairs and the statistics follow. Built on the owner's order | — |
 | 0.1 | — | By power only zones with an open valve hold a call, as only they start one: a relay in its pause adds no watts | — |
 | 0.1 | — | A call by power ends in watts, under Versatile Thermostat's power threshold minus a hysteresis, a new setting (50 W); every request counts; the dashboard's gauge always shows where the boiler starts. Not simulated | — |
 | 0.1 | — | Many zones set at once in the plugin's settings, group after group: tick them and choose once how they call the boiler | — |

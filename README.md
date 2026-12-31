@@ -88,6 +88,8 @@ Step by step, and by hand: [user guide, section 2][guide-install]. Then the
   call have had enough. By temperature: 0.1 °C above the setpoint, or a valve the regulator has shut.
   By power: the open zones together ask for less than the power threshold minus a hysteresis you set (50 W
   to begin with), so with 350 W it starts at 350 W and stops under 300 W.
+- **Something else can hold the heating off,** if you choose it: while an entity of yours is on, the plugin
+  does not call the boiler.
 - **Heat only with an open valve:** the plugin does not call the boiler while VT reports every valve
   shut. Set VT's **Activation delay** to the time the valves need to open.
 - **Not every zone has to start the boiler:** a setting for each zone. One that may not call the boiler

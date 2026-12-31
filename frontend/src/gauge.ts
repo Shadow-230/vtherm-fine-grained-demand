@@ -11,7 +11,7 @@
 import { css, html, nothing, svg, type TemplateResult } from "lit";
 import { type View, type Way, type ZoneRow } from "./answer";
 import { wattsText, type Translate } from "./shared";
-import { aloneLimit, decidesOf } from "./wording";
+import { aloneLimit, decidesOf, runsOn } from "./wording";
 
 /** What stands under a gauge, with the line it is said of drawn before it; `null`: of none. */
 export interface Caption {
@@ -45,7 +45,7 @@ export interface Gauge {
 
 export interface Gauges {
   /** Over them: how near the boiler is to starting, or, once it has run in a call the boiler follows, how long
-   * that goes on. */
+   * that goes on (not while the heating is held off). */
   heading: string;
   /** By power first; only the ways the home's zones use. */
   list: Gauge[];
@@ -74,7 +74,7 @@ function gaugeOf(view: View, way: Way, t: Translate, language: string): Gauge {
   const zones = view.zones.filter((zone) => zone.way === way);
   const sum = sumOf(view, zones, way);
   const active = view.control === "active";
-  const ran = view.house?.ran === true;
+  const ran = runsOn(view);
   const text = (key: string, params?: Record<string, string>): string => t(`dashboard.overview.gauge.${key}`, params);
   const title = t(`dashboard.way.${way === "percent" ? "power" : "temperature"}`);
   const threshold = view.house?.threshold_w ?? null;
@@ -159,7 +159,7 @@ export function gaugesOf(view: View, t: Translate, language: string): Gauges | n
   const ways = (["percent", "temperature"] as const).filter((way) => view.zones.some((zone) => zone.way === way));
   if (ways.length === 0) return null;
   return {
-    heading: t(`dashboard.overview.${view.house.ran && view.control === "active" ? "until" : "near"}`),
+    heading: t(`dashboard.overview.${runsOn(view) && view.control === "active" ? "until" : "near"}`),
     list: ways.map((way) => gaugeOf(view, way, t, language)),
     why: view.control === "active" ? null : decidesOf(view.control, t).text,
   };

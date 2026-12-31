@@ -25,7 +25,7 @@ export interface VtBoiler {
   powerThreshold: number | null;
   powerUnit: string;
   /** The names of the thermostats Versatile Thermostat counts as heating now (counted by its central
-   * boiler, active, not asleep), sorted; `null` when no climate entity says whether it is counted at
+   * boiler, calling for it or else active, not asleep), sorted; `null` when no climate entity says whether it is counted at
    * all, so there is nothing to go by. */
   callers: string[] | null;
 }
@@ -98,8 +98,9 @@ function readBoiler(hass: Hass, entryId: string): VtBoiler {
 const BY_NAME = new Intl.Collator("en");
 
 /** The thermostats Versatile Thermostat counts as active now, by the attributes of its climate
- * entities: `configuration.is_used_by_central_boiler` true, `specific_states.is_device_active` true and
- * `specific_states.is_sleeping` not true. A name is the entity's `friendly_name` (as text), else its id. */
+ * entities: `configuration.is_used_by_central_boiler` true, `specific_states.is_sleeping` not true, and
+ * `specific_states.is_calling_for_boiler` true; where that is no boolean (an older Versatile Thermostat does
+ * not say it), `specific_states.is_device_active` true. A name is the entity's `friendly_name` (as text), else its id. */
 function readCallers(hass: Hass): string[] | null {
   if (!isRecord(hass.states)) return null;
   const names: string[] = [];
@@ -111,7 +112,9 @@ function readCallers(hass: Hass): string[] | null {
     known = true;
     if (configuration["is_used_by_central_boiler"] !== true) continue;
     const specific = state.attributes["specific_states"];
-    if (!isRecord(specific) || specific["is_device_active"] !== true || specific["is_sleeping"] === true) continue;
+    if (!isRecord(specific) || specific["is_sleeping"] === true) continue;
+    const calling = specific["is_calling_for_boiler"];
+    if (typeof calling === "boolean" ? !calling : specific["is_device_active"] !== true) continue;
     const name = state.attributes["friendly_name"];
     names.push(typeof name === "string" && name.trim() !== "" ? name : entityId);
   }
