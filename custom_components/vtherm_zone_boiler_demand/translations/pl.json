@@ -39,7 +39,7 @@
               "hysteresis_w": "Histereza"
             },
             "data_description": {
-              "hysteresis_w": "Kocioł staje o tyle poniżej progu (350 W i 50 W: poniżej 300 W); strefa „także sama, od podanej mocy” tak samo. Więcej: kocioł rusza rzadziej, ale grzeje dłużej. Tyle co próg lub więcej: grzeje, aż nikt nie prosi."
+              "hysteresis_w": "Kocioł staje o tyle poniżej progu (350 W i 50 W: poniżej 300 W); strefa „także sama, od podanej mocy” tak samo. Więcej: kocioł rusza rzadziej, ale grzeje dłużej. Tyle co próg lub więcej: grzeje, aż żadna otwarta strefa nie prosi."
             }
           },
           "common": {
@@ -562,7 +562,7 @@
               "hysteresis_w": "Histereza"
             },
             "data_description": {
-              "hysteresis_w": "Kocioł staje o tyle poniżej progu (350 W i 50 W: poniżej 300 W); strefa „także sama, od podanej mocy” tak samo. Więcej: kocioł rusza rzadziej, ale grzeje dłużej. Tyle co próg lub więcej: grzeje, aż nikt nie prosi."
+              "hysteresis_w": "Kocioł staje o tyle poniżej progu (350 W i 50 W: poniżej 300 W); strefa „także sama, od podanej mocy” tak samo. Więcej: kocioł rusza rzadziej, ale grzeje dłużej. Tyle co próg lub więcej: grzeje, aż żadna otwarta strefa nie prosi."
             }
           },
           "common": {

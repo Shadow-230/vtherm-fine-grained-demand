@@ -39,7 +39,7 @@
               "hysteresis_w": "Hysteresis"
             },
             "data_description": {
-              "hysteresis_w": "The boiler stops this much under the threshold (350 W, 50 W: under 300 W); a zone “also alone, from a given power” likewise. More: fewer starts, longer burns. As large as the threshold: until nobody asks."
+              "hysteresis_w": "The boiler stops this much under the threshold (350 W, 50 W: under 300 W); a zone “also alone, from a given power” likewise. More: fewer starts, longer burns. As large as the threshold: until no open zone asks."
             }
           },
           "common": {
@@ -562,7 +562,7 @@
               "hysteresis_w": "Hysteresis"
             },
             "data_description": {
-              "hysteresis_w": "The boiler stops this much under the threshold (350 W, 50 W: under 300 W); a zone “also alone, from a given power” likewise. More: fewer starts, longer burns. As large as the threshold: until nobody asks."
+              "hysteresis_w": "The boiler stops this much under the threshold (350 W, 50 W: under 300 W); a zone “also alone, from a given power” likewise. More: fewer starts, longer burns. As large as the threshold: until no open zone asks."
             }
           },
           "common": {

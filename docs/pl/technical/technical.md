@@ -123,10 +123,10 @@ watach; suma równa progowi mocy VT rozpoczyna wezwanie. Każda z sum potrzebuje
 zgłoszony jako otwarty. Strefa z własnymi watami też je rozpoczyna, gdy o nie poprosi; strefa, która nie
 może wołać sama, dokłada najwyżej tyle, ile pozostałe jej mechanizmu. Po starcie wezwanie jest jedno dla
 domu: cofa się, dopóki kocioł nie pracował, i trwa, aż strefy, które je trzymają, mają dość. Według
-temperatury każda strefa trzyma je do swojego końca. Według mocy strefy trzymają je razem, dopóki ich
-suma, z przekaźnikami wezwania w przerwie, nie spadnie poniżej progu minus `hysteresis_w`, a strefa z
-własnymi watami, dopóki nie prosi o mniej niż one minus tyle samo; każde z nich dopiero, gdy w wezwaniu
-zostało osiągnięte. Gdy nie trzyma ani jedno, ani drugie, strefa według mocy tylko grzeje się przy okazji:
+temperatury każda strefa trzyma je do swojego końca. Według mocy strefy, które się liczą, trzymają je razem,
+dopóki ich suma nie spadnie poniżej progu minus `hysteresis_w`, a strefa z własnymi watami, dopóki nie prosi
+o mniej niż one minus tyle samo; każde z nich dopiero, gdy w wezwaniu zostało osiągnięte. Przekaźnik w
+przerwie zachowuje miejsce w wezwaniu, ale jego waty niczego nie trzymają. Gdy nie trzyma ani jedno, ani drugie, strefa według mocy tylko grzeje się przy okazji:
 dla innych jest tak, jakby nie było jej w wezwaniu. Liczy się każda prośba powyżej 0. „Grzać” jest dawane
 w jednym miejscu, tylko dopóki woda ma drogę. Każda decyzja nazywa udział w niej każdej strefy
 (`ZoneShare`), a teksty na ekranie powstają wyłącznie z tych kodów.

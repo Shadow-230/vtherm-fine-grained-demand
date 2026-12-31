@@ -8,6 +8,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **By power only zones with an open valve hold a call,** as only they start one. While a relay is in its
+  pause, its zone's watts count neither in the sum nor for its own "Alone from", and "Power the zones ask
+  for" leaves them out. Before: they held the call through the pause, so the boiler could heat on for a zone
+  whose valve was shut. A pause shorter than VT's **Activation delay** still counts as open. By temperature
+  nothing changes.
+  - **After the update** the boiler may stop, and start again, more often where zones by power are on relays.
+    If it does, set a larger hysteresis on the page "Home".
+
+## [0.1.0-rc.1] - 2026-12-30
+
+### Changed
+
 - **Updating from the second beta?** Read the
   [notes of the third](https://github.com/Shadow-230/vtherm-zone-boiler-demand/releases/tag/v0.1.0-beta.3)
   first: until you choose how every zone calls the boiler, it is not called. From the third beta the

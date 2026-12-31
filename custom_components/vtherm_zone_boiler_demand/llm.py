@@ -112,7 +112,7 @@ _CODES: Final = (
 _LIMIT_UNIT: Final = "own_limit and to_end are in limit_unit."
 _MEASURE: Final = (
     "Two sums, never added: either one starts the boiler. power: the watts the open zones that "
-    "call by power ask for together (asked_w; in a call also those whose relay pauses); at "
+    "call by power ask for together (asked_w; a zone whose relay is in its pause is not in it); at "
     "starts_at_w, the power threshold set in VT's central boiler, the boiler starts (null: off, or "
     "never read). Such a zone asks for its power_w times what its regulator demands. "
     "temperature: what the open zones that call by temperature fill of their start "
@@ -136,8 +136,8 @@ _HOLDS: Final = (
     "keep allows it. By power the zones together, until asked_w is "
     "under end_w (one that may not call alone counts there at most as much as the others, unless "
     "its keep is while_cold); and a zone set to call alone from given watts by itself too, until "
-    "it asks for less than its own end_w: those watts minus hysteresis_w. end_w 0: until they ask "
-    "for nothing; null: no such hold now."
+    "it asks for less than its own end_w: those watts minus hysteresis_w. A zone by power with its "
+    "valve or relay shut holds nothing. end_w 0: until no open zone asks; null: no such hold now."
 )
 _REASONS: Final = (
     "Reason resting: the call goes on, the boiler stands still until a relay is on again; no other "
@@ -712,7 +712,7 @@ class HistoryTool(ReadTool):
     notes = (
         "counts true: a zone that only counts together, one that calls alone and one the call "
         "still heats just above its setpoint look the same. power: the watts the open zones that "
-        "call by power asked for, in a call also those whose relay paused; "
+        "call by power asked for, without those whose relay was in its pause; "
         "temperature: what the open zones that call by temperature filled of their start; "
         "the two are never added, and move on within an entry. A zone not counted then is "
         "in zones_not_known; a thermostat VT no longer has is left out. "
