@@ -264,8 +264,8 @@ holds it.
   setpoint, or its regulator has shut the valve.
 - **By power** the open zones hold it together, until they ask for less than the power threshold minus the
   **hysteresis** ([12.1](#121-home)). With a threshold of 350 W and a hysteresis of 50 W the boiler
-  starts at 350 W and the call ends under 300 W. In each call the sum must first reach the threshold;
-  only then does it hold the call.
+  starts at 350 W and the call ends under 300 W. To hold a call the sum must first reach the
+  threshold, and again each time it has been under the end.
 - A zone "also alone, from a given power" holds the call once it has asked for that much, until it asks
   for less than that power minus the hysteresis.
 - By power only zones with an open valve count, at the end as at the start. A relay in its pause adds no
@@ -950,7 +950,8 @@ off: each of its pauses of 2 minutes or more begins the time anew.
 value ([4.1](#41-when-the-plugin-calls-the-boiler)). The one setting here for them is "Hysteresis",
 under "Zones that call by power". With a threshold of 350 W and a hysteresis of 50 W the boiler starts
 at 350 W and stops under 300 W. 50 W is only a value to begin with: raise it if the boiler starts and
-stops again and again around the threshold, or stops whenever a relay takes its pause.
+stops again and again around the threshold. In a relay's pause it helps only where other open zones go on
+asking ([12.3](#123-which-way-for-which-zone)).
 
 ### 12.2 Zones
 
@@ -964,7 +965,7 @@ of calling stands first. Choose one to set it, or set several at once (below the
 | "Own limit" (by temperature) | "automatic, from the zone's power", or "a value" from 0 to 2 °C: there the zone calls alone | A higher limit: the zone calls later and helps others less |
 | "When this zone starts the boiler" (by power) | "together with other zones", "also alone, from a given power" or "never alone, only helps others" ([4.1](#41-when-the-plugin-calls-the-boiler)) | It has to be chosen. A zone that is never alone gets no heat when only it is cold, not even in frost |
 | "Alone from" (by power) | The watts from which the zone calls alone: at most its own power, and below VT's threshold. Its call ends under these watts minus the hysteresis | A value outside this is refused, and the message names the limit. Where VT holds every request lower (`max_on_percent`), stay under that, or the zone never gets there |
-| "Heating on when the other zones are done" | Only where the zone may not call alone | "while it is still cold": the boiler heats on while the zone alone would be enough to start it (by power: while it asks for the threshold minus the hysteresis); with a radiator too weak for the frost, all day. "never": the zone waits until other zones start the boiler again |
+| "Heating on when the other zones are done" | Only where the zone may not call alone | "while it is still cold": the boiler heats on while the zone alone would be enough to start it (by power: while its valve is open and it asks for the threshold minus the hysteresis); with a radiator too weak for the frost, all day. "never": the zone waits until other zones start the boiler again |
 
 A zone by power that may not call alone is never heated on alone when its power is less than the threshold
 minus the hysteresis, whatever you choose here. While other zones are heated, a zone that may not call alone is heated with them. Other rooms'
@@ -1030,6 +1031,9 @@ takes the regulator at its word:
   ([4.1](#41-when-the-plugin-calls-the-boiler)).
 - Zones whose regulators go on asking for the threshold minus the hysteresis keep the boiler on all
   day.
+- Only open valves count. So a zone on a relay that heats alone ends its call in each longer pause of the
+  relay, whatever the hysteresis. If that is too often, set it to "by temperature": there the call goes on
+  through the pause, and the boiler burns on while another valve that may carry the burn is open.
 
 ### 12.4 The power of a zone
 

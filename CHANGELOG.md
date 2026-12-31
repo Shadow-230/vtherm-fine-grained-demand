@@ -14,7 +14,12 @@ All notable changes to this project are documented here. The format follows
   whose valve was shut. A pause shorter than VT's **Activation delay** still counts as open. By temperature
   nothing changes.
   - **After the update** the boiler may stop, and start again, more often where zones by power are on relays.
-    If it does, set a larger hysteresis on the page "Home".
+    A larger hysteresis helps where other zones with open valves go on asking. For a zone on a relay that
+    mostly heats alone choose "by temperature": there the call goes on through the pause.
+  - A zone by power that may not call alone is heated on "while it is still cold" only until its valve shuts.
+  - Where the open zones ask for too little and only shut ones would make it enough, "Why" now says so:
+    "Zones need heat, but together not yet enough to start the boiler". Before: "… the way for the water is
+    not ready yet".
 
 ## [0.1.0-rc.1] - 2026-12-30
 

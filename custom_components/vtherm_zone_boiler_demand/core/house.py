@@ -31,13 +31,13 @@ without one, as its setting says.
 
 **The end by power** is where the start is, less ``hysteresis_w``. The zones by power hold the call
 together while their sum is not under VT's threshold less those watts, or one of them is not under
-its own watts less them; the sum, and a zone, only once it has reached its start in this call. So a
-sum on the edge does not switch the boiler to and fro. Where the hysteresis is as large as the
-start, they hold it until they ask for nothing. As at the start, only the zones with an open valve
-count: the watts of a relay in its pause hold nothing, unless its actuator outlasts that pause and
-is taken for open (``zone``). The zone keeps its place in the call and counts again once its relay
-is on. A zone that may not call alone still fills no more than the others, unless its setting lets
-it be heated on alone.
+its own watts less them; the sum, and a zone, only once it has reached its start in this call, and
+again once it has been under its end. So a sum on the edge does not switch the boiler to and fro.
+Where the hysteresis is as large as the start, they hold it until they ask for nothing. As at the
+start, only the zones with an open valve count: the watts of a relay in its pause hold nothing,
+unless its actuator outlasts that pause and is taken for open (``zone``). The zone keeps its place
+in the call and counts again once its relay is on. A zone that may not call alone still fills no
+more than the others, unless its setting lets it be heated on alone.
 
 **Heat** is given in one place: first the water's way, then the boiler. Only a valve of a zone that
 holds the call begins a burn, and VT counts its own delay from there, so that valve must stay open
@@ -103,7 +103,8 @@ class HouseReason(StrEnum):
     NOTHING = "nothing"
     """No zone has a value."""
     BELOW_LIMIT = "below_limit"
-    """The values fill the sum of neither way, open or not."""
+    """The values fill the sum of neither way, open or not; or they fill only the one by power, and
+    only with zones whose valves are shut, beside an open one that asks for too little."""
     NOT_ALONE = "not_alone"
     """They would fill one, but only with a zone that may not call alone."""
     TOO_SHORT = "too_short"
@@ -440,6 +441,16 @@ def _why_heat(counting: Collection[_Judged], starts: Collection[Way], asked: flo
     return HouseReason.LASTING
 
 
+def _ways_filled(zones: Mapping[str, _Judged]) -> list[Way]:
+    """The ways these zones would start the boiler by, were their valves all open."""
+    return [
+        way
+        for way in Way
+        if _full(_parts(zones, way).values())
+        or any(zone.at_own and zone.may for zone in zones.values() if zone.way is way)
+    ]
+
+
 def _why_idle(
     zones: Mapping[str, _Judged], holders: set[str], starts: Collection[Way]
 ) -> HouseReason:
@@ -458,12 +469,7 @@ def _why_idle(
     asking = {zone: judged for zone, judged in zones.items() if judged.value is not None}
     if not asking:
         return HouseReason.NOTHING
-    enough = [
-        way
-        for way in Way
-        if _full(_parts(asking, way).values())
-        or any(zone.at_own and zone.may for zone in asking.values() if zone.way is way)
-    ]
+    enough = _ways_filled(asking)
     if not enough:
         for way in Way:
             if _full(z.part for z in asking.values() if z.way is way and z.part is not None):
@@ -473,6 +479,12 @@ def _why_idle(
         return HouseReason.TOO_SHORT
     if any(not zone.result.opening_known for zone in asking.values() if zone.way in enough):
         return HouseReason.OPENING_UNKNOWN
+    if enough == [Way.PERCENT]:
+        counting = {zone: judged for zone, judged in asking.items() if judged.result.counts}
+        if any(judged.way is Way.PERCENT for judged in counting.values()) and (
+            Way.PERCENT not in _ways_filled(counting)
+        ):
+            return HouseReason.BELOW_LIMIT
     return HouseReason.NOT_OPEN
 
 
@@ -563,8 +575,10 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
     holders: set[str] = set()
 
     def in_full(zone: str) -> bool:
-        """By power a zone is only heated along once neither the sum nor a zone holds the call."""
-        return sum_on or bool(own_on) or zones[zone].way is not Way.PERCENT
+        """By power a zone is only heated along while its valve is shut, and once neither the sum
+        nor a zone holds the call."""
+        judged = zones[zone]
+        return judged.way is not Way.PERCENT or (judged.result.counts and (sum_on or bool(own_on)))
 
     if on:
         members = {
@@ -585,10 +599,7 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
         open_ones = {zone for zone in full if zones[zone].result.counts}
         for zone in full:
             judged = zones[zone]
-            by_power = judged.way is Way.PERCENT
-            if by_power and not judged.result.counts:
-                continue
-            alone_too = sum_on and judged.stays if by_power else judged.at_own and judged.stays
+            alone_too = judged.stays and (sum_on if judged.way is Way.PERCENT else judged.at_own)
             if judged.may or alone_too or open_ones - {zone}:
                 holders.add(zone)
         on = bool(holders)

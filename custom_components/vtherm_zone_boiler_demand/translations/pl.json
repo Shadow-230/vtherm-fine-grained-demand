@@ -84,7 +84,7 @@
           "own_k": "Wyższy próg: strefa woła później i mniej pomaga innym.",
           "start_by": "{alone}\n\n**Nigdy sama:** pomaga tylko strefom według mocy; gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.\n\n{relay_note_w}",
           "own_w": "Gdy ta strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Poniżej tylko dodaje swoje waty do innych. Kończy poniżej tej mocy minus histereza ze strony „Dom”.",
-          "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień. Według mocy: dopóki prosi choć o próg minus histereza.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
+          "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla niej, w mróz nawet cały dzień. Według mocy: dopóki ma otwarty zawór i prosi co najmniej o próg minus histereza.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
         }
       },
       "many": {
@@ -607,7 +607,7 @@
           "own_k": "Wyższy próg: strefa woła później i mniej pomaga innym.",
           "start_by": "{alone}\n\n**Nigdy sama:** pomaga tylko strefom według mocy; gdy zimno jest tylko w niej, nie dostanie ciepła, nawet w mróz.\n\n{relay_note_w}",
           "own_w": "Gdy ta strefa prosi o co najmniej tyle, kocioł rusza dla niej samej. Poniżej tylko dodaje swoje waty do innych. Kończy poniżej tej mocy minus histereza ze strony „Dom”.",
-          "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla tej strefy; ze słabym grzejnikiem w mróz nawet cały dzień. Według mocy: dopóki prosi choć o próg minus histereza.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
+          "keep": "**Gdy nadal zimno:** kocioł grzeje dalej tylko dla niej, w mróz nawet cały dzień. Według mocy: dopóki ma otwarty zawór i prosi co najmniej o próg minus histereza.\n\n**Nigdy:** strefa czeka, aż inne znów uruchomią kocioł."
         }
       },
       "many": {

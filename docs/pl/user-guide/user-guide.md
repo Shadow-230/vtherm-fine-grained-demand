@@ -269,7 +269,8 @@ któryś mechanizm.
   jej regulator zamknął zawór.
 - **Według mocy** otwarte strefy trzymają je razem, aż proszą o mniej niż próg mocy minus **histereza**
   ([12.1](#121-dom)). Przy progu 350 W i histerezie 50 W kocioł rusza od 350 W, a wezwanie kończy się
-  poniżej 300 W. W każdym wezwaniu suma musi najpierw osiągnąć próg; dopiero wtedy je trzyma.
+  poniżej 300 W. Aby trzymać wezwanie, suma musi najpierw osiągnąć próg, i znów za każdym razem, gdy spadła
+  poniżej końca.
 - Strefa „także sama, od podanej mocy”, gdy raz poprosiła o tyle, trzyma wezwanie, aż prosi o mniej
   niż ta moc minus histereza.
 - Według mocy liczą się tylko strefy z otwartym zaworem, na końcu tak samo jak na starcie. Przekaźnik w
@@ -969,7 +970,8 @@ każda jego przerwa trwająca 2 minuty lub dłużej zaczyna czas od nowa.
 wartość ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)). Jedyne ich ustawienie tutaj to „Histereza”, pod
 nagłówkiem „Strefy, które wołają według mocy”. Przy progu 350 W i histerezie 50 W kocioł rusza od
 350 W, a staje poniżej 300 W. 50 W to tylko wartość na początek: zwiększ ją, gdy kocioł przy progu
-rusza i staje raz po raz albo staje przy każdej przerwie przekaźnika.
+rusza i staje raz po raz. W przerwie przekaźnika pomaga tylko tam, gdzie inne otwarte strefy nadal
+proszą ([12.3](#123-który-mechanizm-dla-której-strefy)).
 
 ### 12.2 Strefy
 
@@ -983,7 +985,7 @@ mechanizmu stoi na początku. Wybierz strefę, by ją ustawić, albo ustaw kilka
 | „Własny próg” (według temperatury) | „automatyczny, z mocy strefy” albo „podana wartość” od 0 do 2 °C: przy niej strefa woła sama | Wyższy próg: strefa woła później i mniej pomaga innym |
 | „Kiedy ta strefa uruchamia kocioł” (według mocy) | „razem z innymi strefami”, „także sama, od podanej mocy” albo „nigdy sama, tylko pomaga innym” ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)) | Trzeba wybrać. Strefa, która nigdy nie woła sama, nie dostanie ciepła, gdy zimno jest tylko w niej, nawet w mróz |
 | „Sama od” (według mocy) | Waty, od których strefa woła sama: najwyżej tyle, ile ma mocy, i mniej niż próg VT. Jej wezwanie kończy się poniżej tych watów minus histereza | Wartość spoza tego zakresu nie zostanie zapisana, a komunikat poda granicę. Gdy VT ogranicza każdą prośbę (`max_on_percent`), wpisz mniej, bo inaczej strefa tam nie dojdzie |
-| „Dogrzewanie, gdy inne strefy już skończyły” | Tylko gdy strefa nie może wołać sama | „gdy nadal zimno”: kocioł grzeje dalej, dopóki sama strefa wystarczałaby, by go uruchomić (według mocy: dopóki prosi co najmniej o próg minus histereza); przy grzejniku za słabym na mróz cały dzień. „nigdy”: strefa czeka, aż inne strefy znów uruchomią kocioł |
+| „Dogrzewanie, gdy inne strefy już skończyły” | Tylko gdy strefa nie może wołać sama | „gdy nadal zimno”: kocioł grzeje dalej, dopóki sama strefa wystarczałaby, by go uruchomić (według mocy: dopóki ma otwarty zawór i prosi co najmniej o próg minus histereza); przy grzejniku za słabym na mróz cały dzień. „nigdy”: strefa czeka, aż inne strefy znów uruchomią kocioł |
 
 Strefa według mocy, która nie może wołać sama, nigdy nie jest dogrzewana sama, gdy ma mniej mocy niż próg
 minus histereza, cokolwiek tu ustawisz. Dopóki grzeją się inne strefy, strefa, która nie może wołać sama,
@@ -1049,6 +1051,10 @@ za regulatorami. Potrzebuje progu mocy w VT i mocy stref, a regulatorowi wierzy 
   ([4.1](#41-kiedy-wtyczka-wzywa-kocioł)).
 - Strefy, których regulatory wciąż proszą o próg minus histereza, trzymają kocioł włączony cały
   dzień.
+- Liczą się tylko otwarte zawory. Strefa na przekaźniku, która grzeje sama, kończy więc wezwanie przy każdej
+  dłuższej przerwie przekaźnika, przy każdej histerezie. Gdy to za często, ustaw jej „według temperatury”:
+  tam wezwanie trwa przez przerwę, a kocioł grzeje dalej, dopóki otwarty jest inny zawór, który może
+  podtrzymać pracę.
 
 ### 12.4 Moc strefy
 

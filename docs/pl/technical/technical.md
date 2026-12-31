@@ -125,7 +125,7 @@ może wołać sama, dokłada najwyżej tyle, ile pozostałe jej mechanizmu. Po s
 domu: cofa się, dopóki kocioł nie pracował, i trwa, aż strefy, które je trzymają, mają dość. Według
 temperatury każda strefa trzyma je do swojego końca. Według mocy strefy, które się liczą, trzymają je razem,
 dopóki ich suma nie spadnie poniżej progu minus `hysteresis_w`, a strefa z własnymi watami, dopóki nie prosi
-o mniej niż one minus tyle samo; każde z nich dopiero, gdy w wezwaniu zostało osiągnięte. Przekaźnik w
+o mniej niż one minus tyle samo; każde z nich dopiero, gdy w wezwaniu osiągnęło swój start, i znów, gdy było poniżej swojego końca. Przekaźnik w
 przerwie zachowuje miejsce w wezwaniu, ale jego waty niczego nie trzymają. Gdy nie trzyma ani jedno, ani drugie, strefa według mocy tylko grzeje się przy okazji:
 dla innych jest tak, jakby nie było jej w wezwaniu. Liczy się każda prośba powyżej 0. „Grzać” jest dawane
 w jednym miejscu, tylko dopóki woda ma drogę. Każda decyzja nazywa udział w niej każdej strefy

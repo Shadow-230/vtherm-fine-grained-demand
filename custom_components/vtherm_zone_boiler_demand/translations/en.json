@@ -84,7 +84,7 @@
           "own_k": "A higher limit: the zone calls later and helps others less.",
           "start_by": "{alone}\n\n**Never alone:** it helps zones by power only; when only this zone is cold, it gets no heat, not even in frost.\n\n{relay_note_w}",
           "own_w": "When this zone asks for at least this much, the boiler starts for it alone. Below that it only adds its watts to the others'. It ends below this power minus the hysteresis from the page “Home”.",
-          "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day. By power: only while it asks for the threshold minus the hysteresis.\n\n**Never:** it waits until others start the boiler again."
+          "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day. By power: only while its valve is open and it asks for the threshold minus the hysteresis.\n\n**Never:** it waits until others start the boiler again."
         }
       },
       "many": {
@@ -607,7 +607,7 @@
           "own_k": "A higher limit: the zone calls later and helps others less.",
           "start_by": "{alone}\n\n**Never alone:** it helps zones by power only; when only this zone is cold, it gets no heat, not even in frost.\n\n{relay_note_w}",
           "own_w": "When this zone asks for at least this much, the boiler starts for it alone. Below that it only adds its watts to the others'. It ends below this power minus the hysteresis from the page “Home”.",
-          "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day. By power: only while it asks for the threshold minus the hysteresis.\n\n**Never:** it waits until others start the boiler again."
+          "keep": "**While it is still cold:** the boiler heats on for this zone alone; with a weak radiator in frost even all day. By power: only while its valve is open and it asks for the threshold minus the hysteresis.\n\n**Never:** it waits until others start the boiler again."
         }
       },
       "many": {

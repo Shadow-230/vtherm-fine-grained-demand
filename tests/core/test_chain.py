@@ -315,7 +315,13 @@ class Marks:
             may = {n for n in zones if given.zones[n].settings.may_call is not False}
             holding = {n for n in live if self._holds(n, live, may, given, zones)}
             allowed = holding & open_ones
-            if running and self.heat_since is not None and live & may:
+            carriers = {
+                n
+                for n in live & may
+                if given.zones[n].settings.way is not B
+                or (zones[n].run is not None and self._power_holds(live, given, zones))
+            }
+            if running and self.heat_since is not None and carriers:
                 allowed |= open_ones & may
             assert allowed, ("heat for no zone that may have it", label)
             if self.boiler_since is not None and now - self.boiler_since > self.zone.opening_s:

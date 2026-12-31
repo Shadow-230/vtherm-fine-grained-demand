@@ -1739,7 +1739,7 @@ def test_only_the_watts_of_open_valves_hold_the_call() -> None:
     assert (share.member, share.holds, share.role) == ("joined", False, Role.CLOSED)
     assert (share.part, share.asked_w) == (0.0, pytest.approx(200.0))
     ended = home.at(300.0, True, False, floor=resting, hall=asks(299.9))
-    assert (over(ended), ended.reason) == (True, HouseReason.NOT_OPEN)
+    assert (over(ended), ended.reason) == (True, HouseReason.BELOW_LIMIT)
     assert ended.asked_w == pytest.approx(299.9)
     again = {"since": 360.0}
     assert over(home.at(360.0, False, True, floor=asks(50.0, "opening", **again), hall=asks(299.9)))
@@ -1758,6 +1758,21 @@ def test_with_every_relay_in_its_pause_the_call_by_power_is_over() -> None:
         ended = home.at(300.0, boiler_on, False, **both)
         assert (over(ended), ended.reason) == (True, HouseReason.NOT_OPEN)
         assert ended.asked_w == 0.0
+
+
+@pytest.mark.parametrize("hall_valve", ["rest", "open"])
+def test_a_shut_zone_by_power_lets_no_other_rooms_valve_carry_the_burn(hall_valve: str) -> None:
+    """The hall may call alone and pauses; the cellar, which may not, has only begun to open. The
+    warm room's valve carried the burn while the hall was open: for a shut one it does not."""
+    cellar = asks(400.0, "opening", since=300.0, settings=not_alone(Keep.WHILE_COLD))
+    home = burning(P, T, hall=asks(400.0), warm=temp(-1.0))
+    at_first = home.at(300.0, True, False, hall=asks(400.0), warm=temp(-1.0), cellar=cellar)
+    assert heats(at_first)
+    decision = home.at(
+        310.0, True, False, hall=asks(400.0, hall_valve), warm=temp(-1.0), cellar=cellar
+    )
+    assert (decision.state.on, decision.zones["cellar"].holds) == (True, True)
+    assert heats(decision) is (hall_valve == "open")
 
 
 def test_a_pause_its_actuator_outlasts_holds_the_call_and_begins_no_burn() -> None:
@@ -2163,7 +2178,7 @@ def test_a_call_held_by_anothers_own_watts_ends_with_that_ones_pause(keep: Keep)
     assert home.state.members == {"floor": True, "cellar": False}
     floor = asks(100.0, "rest", **given)
     decision = home.at(240.0, True, False, floor=floor, cellar=cellar)
-    assert (over(decision), decision.reason) == (True, HouseReason.NOT_OPEN)
+    assert (over(decision), decision.reason) == (True, HouseReason.BELOW_LIMIT)
     assert heats(home.at(300.0, False, True, floor=asks(100.0, **given), cellar=cellar))
 
 
@@ -2952,6 +2967,12 @@ def test_a_call_goes_on_through_a_relays_pause_and_heats_in_its_next_on_phase() 
         (HouseReason.NOT_OPEN, {"hall": temp(1.0, "shut"), "bath": temp(-1.0)}),
         (HouseReason.NOT_OPEN, {"hall": temp(1.0, "held")}),
         (HouseReason.NOT_OPEN, {"hall": temp(0.1), "bath": temp(0.1, "rest")}),
+        # by power the open ones ask for too little: the shut one's watts do not count
+        (HouseReason.BELOW_LIMIT, {"hall": pct(0.1), "bath": pct(1.0, "rest")}),
+        (HouseReason.BELOW_LIMIT, {"hall": pct(0.1), "bath": pct(1.0, "shut")}),
+        (HouseReason.NOT_OPEN, {"hall": pct(0.1, "rest"), "bath": pct(1.0, "rest")}),
+        (HouseReason.NOT_OPEN, {"hall": pct(0.1), "bath": temp(1.0, "rest")}),
+        (HouseReason.OPENING_UNKNOWN, {"hall": pct(0.1), "bath": pct(1.0, "unknown")}),
         (HouseReason.OPENING_UNKNOWN, {"hall": temp(1.0, "unknown")}),
         (HouseReason.OPENING_UNKNOWN, {"hall": temp(0.1, "shut"), "bath": temp(0.1, "unknown")}),
         (HouseReason.NOT_OPEN, {"hall": temp(1.0, "shut"), "bath": temp(-1.0, "unknown")}),
@@ -3269,7 +3290,8 @@ def test_no_heat_without_a_valve_that_may_take_it_and_each_way_has_its_own_sum()
             assert any(facts.open for facts in holders), label
         else:
             may = {name for name, call in zones.items() if call.settings.may_call}
-            held_along = may & members.keys() - (set() if power_holds else by_power.keys())
+            filled = {name for name, call in by_power.items() if call.result.counts and power_holds}
+            held_along = may & members.keys() - (by_power.keys() - filled)
             valves = [*holders, *(zones[name].result for name in may if held_along)]
             assert any(facts.counts for facts in valves), label
             seen["carried"] += not any(facts.counts for facts in holders)

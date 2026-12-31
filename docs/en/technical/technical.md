@@ -124,7 +124,7 @@ much as the others of its way. After the start the call is one for the house: it
 boiler has not run, and goes on until the zones that hold it are done. By temperature each zone holds it
 to its own end. By power the zones that count hold it together while their sum is not under the threshold
 minus `hysteresis_w`, and a zone with watts of its own while it is not under them minus the same; each only
-once it has been reached in the call. A resting relay keeps its place in the call, but its watts hold nothing. While neither holds, a zone by power is
+once it has reached its start in the call, and again once it has been under its end. A resting relay keeps its place in the call, but its watts hold nothing. While neither holds, a zone by power is
 only heated along: for the others it is as if it were not in the call. Every request above 0 counts.
 "Heat" is given in one place, only while the water has a way. Every decision names each zone's part in it
 (`ZoneShare`), and the texts on the screen are made from those codes only.
