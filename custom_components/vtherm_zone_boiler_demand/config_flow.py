@@ -61,7 +61,7 @@ from homeassistant.helpers.translation import async_get_translations
 
 from .const import DOMAIN
 from .core.params import (
-    PUMP_DOMAINS,
+    ON_OFF_DOMAINS,
     HouseParams,
     Way,
     ZoneSettings,
@@ -368,7 +368,7 @@ def field_entry(
     selector: BooleanSelector | EntitySelector | NumberSelector | SelectSelector
     if item.entity:
         selector = EntitySelector(
-            EntitySelectorConfig(domain=list(PUMP_DOMAINS), exclude_entities=sorted(excluded))
+            EntitySelectorConfig(domain=list(ON_OFF_DOMAINS), exclude_entities=sorted(excluded))
         )
         suggested = None if value is None else {"suggested_value": value}
         return (

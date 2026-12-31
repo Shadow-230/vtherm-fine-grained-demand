@@ -51,7 +51,7 @@ from .core.params import (
     Way,
     ZoneSettings,
     field_range,
-    pump_entity_ok,
+    on_off_entity_ok,
     usable_power,
     usable_threshold,
 )
@@ -399,7 +399,7 @@ def _valid(item: OptionField, value: object) -> bool:
     if item.flag:
         return value is True or value is False
     if item.entity:
-        return value is None or pump_entity_ok(value)
+        return value is None or on_off_entity_ok(value)
     number = _finite(value)
     limits = _limits(item)
     return number is not None and limits is not None and limits[0] <= number <= limits[1]
@@ -876,7 +876,7 @@ def form_errors(
         elif (
             item.entity
             and chosen.get(OVERRUN_BY) == BY_ENTITY
-            and not pump_entity_ok(_group(applied, Group.HEAT).get(item.name))
+            and not on_off_entity_ok(_group(applied, Group.HEAT).get(item.name))
         ):
             errors[item.key] = OptionError.WRONG_ENTITY.value
     if step is Step.HOME:
