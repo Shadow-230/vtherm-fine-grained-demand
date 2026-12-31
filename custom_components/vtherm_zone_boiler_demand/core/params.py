@@ -1,6 +1,7 @@
-"""The parameters of a zone, of the house, of the flags and of the sensor "Heat unavailable", with
-their cautious defaults and their checks, what a zone's weight and its own limit are, from how much
-a zone by power calls alone, and the zones' reading's one default (``NO_SAFETY_DELAY_S``).
+"""The parameters of a zone, of the house, of the flags, of the sensor "Heat unavailable" and of the
+hold on the heating, with their cautious defaults and their checks, what a zone's weight and its own
+limit are, from how much a zone by power calls alone, and the zones' reading's one default
+(``NO_SAFETY_DELAY_S``).
 
 Every default stands here only; whatever else needs one reads it from here. Each names its basis:
 ASHRAE Guideline 36 or actuator makers where they speak, the simulator or the plugin's own value
@@ -141,6 +142,14 @@ class HeatParams:
     """The entity that is on while the boiler's pump runs; None: the overrun alone counts."""
 
 
+@dataclass(frozen=True, slots=True)
+class HeldOffParams:
+    """What else may hold the heating off (``held_off``)."""
+
+    entity_id: str | None = None
+    """The entity that is on while it does; None: nothing does."""
+
+
 ON_OFF_DOMAINS: Final = ("binary_sensor", "input_boolean", "switch")
 """The kinds of entity the user may pick: those that are on or off."""
 
@@ -179,12 +188,18 @@ _HEAT_RANGES: dict[str, tuple[float, float]] = {"overrun_s": (0.0, 3600.0)}
 _ON_OFF_ENTITY: Final = re.compile(rf"(?:{'|'.join(ON_OFF_DOMAINS)})\.[a-z0-9]+(?:_[a-z0-9]+)*")
 """An entity id of ``ON_OFF_DOMAINS``: no leading, trailing or double underscore in its name."""
 
-type _Owner = type[ZoneParams] | type[HouseParams] | type[CheckParams] | type[HeatParams]
+type _Owner = (
+    type[ZoneParams]
+    | type[HouseParams]
+    | type[CheckParams]
+    | type[HeatParams]
+    | type[HeldOffParams]
+)
 
 
 def field_range(owner: _Owner, name: str) -> tuple[float, float] | None:
     """The closed range the check applies to a numeric field; None for a number that is no setting,
-    the pump's entity or an unknown name."""
+    an entity or an unknown name."""
     ranges: dict[type[object], dict[str, tuple[float, float]]] = {
         ZoneParams: _ZONE_RANGES,
         HouseParams: _HOUSE_RANGES,

@@ -1189,8 +1189,8 @@ entities:
 - **A zone by power does not start the boiler.** Check that VT's power threshold is not 0 and that the
   zone has a "Device power". If its power is smaller than the threshold, give it "Alone from"
   ([12.2](#122-zones)).
-- **The boiler is not called and "Why" names the entity.** The entity chosen on the page "Home" holds
-  the heating off. Check what holds the boiler off. If the entity is on while the boiler heats, or only
+- **The boiler is not called and "Why" says that the entity chosen in the settings holds the heating
+  off.** It is the entity on the page "Home". Check what holds the boiler off. If the entity is on while the boiler heats, or only
   because nothing calls, empty the field ([12.1](#121-home)).
 - **The boiler starts too often.** Give every relay a cycle of 30 minutes, then look at the limits and at
   VT's power threshold and, for zones by power, the hysteresis ([12.1](#121-home),

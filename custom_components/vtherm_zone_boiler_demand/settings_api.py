@@ -17,9 +17,10 @@ value. How the overrun is told is not asked here: the page shows the field in fo
 **Safe by what it refuses.** A key that does not stand on the page for the choices made, a value
 of the wrong type, a value out of its range or one that does not fit another: the answer is
 ``{"saved": false, "errors": {...}}`` with a text for each, and nothing is stored. A save of
-"Zones" writes only the zones whose answers differ from what is stored. The boiler's pump is
-shown by its name and changed only in the options flow: a save that carries it is refused, any
-other keeps it. A save made from older settings (another editor, another unit, or other zones) is
+"Zones" writes only the zones whose answers differ from what is stored. The entities chosen (the
+boiler's pump, the one that holds the heating off) are shown by their names, only where one is
+chosen, and changed only in the options flow: a save that carries one is refused, any other keeps
+them. A save made from older settings (another editor, another unit, or other zones) is
 refused with the error ``changed``: the revision the page was read with covers the stored
 settings, the temperature unit and the zones shown.
 
@@ -238,7 +239,8 @@ def _home_sections(
     placeholders: Mapping[str, str],
 ) -> list[dict[str, Any]]:
     """The sections of "Home", with the fields in force: of the two that tell the overrun only
-    one, no choice between them, and before its text what the choice's says."""
+    one, no choice between them, and before its text what the choice's says; an entity only where
+    one is chosen, else its section goes too when nothing is left in it."""
     values = form_values(stored, Step.HOME, degrees)
     sections: list[dict[str, Any]] = []
     current: Section | None = None
@@ -246,7 +248,7 @@ def _home_sections(
         _step_text(texts, Step.HOME, "data_description", Section.COMMON, OVERRUN_BY), placeholders
     )
     for item in shown_fields(FIELDS, values):
-        if item.key == OVERRUN_BY:
+        if item.key == OVERRUN_BY or (item.entity and values[item.key] is None):
             continue
         if item.section is not None and item.section != current:
             current = item.section
@@ -489,7 +491,7 @@ def _save_home(
     offer: ZonesOffer,
 ) -> tuple[Mapping[str, Any], dict[str, str]]:
     """ "Home" with the answers applied, and why it is refused (empty when it is not). Neither the
-    choice of how the overrun is told nor the pump is among its keys."""
+    choice of how the overrun is told nor an entity is among its keys."""
     chosen = {**form_values(stored, Step.HOME, degrees), **values}
     chosen[OVERRUN_BY] = form_values(stored, Step.HOME, degrees)[OVERRUN_BY]
     keys = {

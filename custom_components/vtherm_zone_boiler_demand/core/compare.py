@@ -3,8 +3,8 @@
 Whenever VT asks the plugin, it says what its thresholds would decide. Each evaluation sets the
 plugin's answer beside that. Four kinds: **agree** (both would heat, or neither), **needless
 call** (VT's rule would heat, the plugin would not), **zone waiting** (the plugin would heat, VT's
-rule would not) and **not compared** (the plugin has no answer, or VT does not ask, so its rule's
-result is unknown).
+rule would not) and **not compared** (the plugin has no answer of its own — it defers, or something
+else holds the heating off — or VT does not ask, so its rule's result is unknown).
 
 Each interval between two observations is counted as the kind found at its start, as the checks
 do (``core/rogue.py``: the sampled integration of G36's request-hours). An interval longer than
@@ -38,7 +38,7 @@ class Agreement(StrEnum):
     ZONE_WAITING = "zone_waiting"
     """The plugin would heat, VT's rule would not."""
     NOT_COMPARED = "not_compared"
-    """The plugin defers, or VT's rule is unknown."""
+    """The plugin defers, something else holds the heating off, or VT's rule is unknown."""
 
 
 @dataclass(frozen=True, slots=True)

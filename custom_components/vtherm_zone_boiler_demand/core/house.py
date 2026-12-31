@@ -46,6 +46,13 @@ While the boiler runs, a valve open long enough carries the burn on, also that o
 may call alone. With all these valves shut there is no heat, at once; by temperature the call
 itself goes on through a relay's pause.
 
+**Held off.** While something else holds the heating off (``HouseInput.held_off``), a "heat"
+becomes "no heat"; nothing else changes. The starts, the call, its zones and what holds it are
+worked out as without it, so a call the boiler has run in goes on through it, and when it ends a
+"heat" is given as any other. The reason says it where there would have been heat, and in place of
+a relay's pause: no relay would bring the heat then. Every other "no heat" keeps its own reason,
+and "defer" stays.
+
 **What is not known does not ask.** A zone the plugin cannot read adds nothing and holds nobody
 back. Only wrong parameters or no usable clock give "defer", with the state cleared: the plugin
 itself does not work then, and VT's own thresholds are the safety net the installer sets.
@@ -100,6 +107,8 @@ class HouseReason(StrEnum):
     """No start holds; the call goes on until its zones are done."""
     RESTING = "resting"
     """The call goes on, but the relays of its zones are in their pause."""
+    HELD_OFF = "held_off"
+    """There would be heat, or the call goes on, but something else holds the heating off."""
     NOTHING = "nothing"
     """No zone has a value."""
     BELOW_LIMIT = "below_limit"
@@ -199,6 +208,8 @@ class HouseInput:
     """Whether VT's last decision was "no heat", so that a "heat" now begins its delay anew."""
     threshold_w: float | None = None
     """VT's power threshold in watts; 0: off, None: not known."""
+    held_off: bool = False
+    """Whether something else holds the heating off; only True does."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -614,15 +625,19 @@ def decide(state: HouseState, given: HouseInput, params: HouseParams, now: objec
             return None
         return members[zone] and zone in full
 
-    heat = on and _heat(state, given, zones, full, holders)
+    ready = on and _heat(state, given, zones, full, holders)
+    held_off = given.held_off is True
+    heat = ready and not held_off
     heat_since = _start(state.heat_since if state.heating else None, clock) if heat else None
+    if heat:
+        reason = _why_heat(counting.values(), starts, math.fsum(asking.values()))
+    else:
+        reason = _why_idle(zones, holders, starts)
+        if held_off and (ready or reason is HouseReason.RESTING):
+            reason = HouseReason.HELD_OFF
     return Decision(
         outcome=Outcome.HEAT if heat else Outcome.IDLE,
-        reason=(
-            _why_heat(counting.values(), starts, math.fsum(asking.values()))
-            if heat
-            else _why_idle(zones, holders, starts)
-        ),
+        reason=reason,
         state=HouseState(
             heating=heat,
             heat_since=heat_since,

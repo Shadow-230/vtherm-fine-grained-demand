@@ -1210,8 +1210,8 @@ entities:
   ([4.3](#43-wolne-zawory-siłowniki-termiczne-i-próg-otwarcia)).
 - **Strefa według mocy nie uruchamia kotła.** Sprawdź, czy próg mocy w VT nie wynosi 0 i czy strefa ma
   wpisaną moc. Gdy jej moc jest mniejsza niż próg, podaj jej „Sama od” ([12.2](#122-strefy)).
-- **Kocioł nie jest wołany, a „Dlaczego” wskazuje encję.** Encja wybrana na stronie „Dom” wstrzymuje
-  ogrzewanie. Sprawdź, co wstrzymuje kocioł. Jeśli encja jest włączona, gdy kocioł grzeje, albo tylko
+- **Kocioł nie jest wołany, a „Dlaczego” mówi, że encja wybrana w ustawieniach wstrzymuje
+  ogrzewanie.** To encja ze strony „Dom”. Sprawdź, co wstrzymuje kocioł. Jeśli encja jest włączona, gdy kocioł grzeje, albo tylko
   dlatego, że nic go nie woła, wyczyść pole ([12.1](#121-dom)).
 - **Kocioł rusza zbyt często.** Każdemu przekaźnikowi daj cykl 30 minut, potem obejrzyj progi, próg mocy w
   VT, a przy strefach według mocy także histerezę ([12.1](#121-dom), [12.5](#125-jak-dobrać-próg)).

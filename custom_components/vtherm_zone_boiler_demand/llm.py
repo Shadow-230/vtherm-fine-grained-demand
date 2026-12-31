@@ -10,8 +10,8 @@ plugin's own entities is exposed to the assistant asking (Home Assistant's "Expo
 call checks it again, since a set once put together may still be in use. The Model Context Protocol
 server puts it together anew for each call, so there a tool taken back is not found at all. A zone
 is told only where its VT climate is exposed too; the others are counted and never named, in every
-tool. An entity (the boiler's pump) is named only where it is exposed. What a tool answers goes to
-the AI provider the user chose, so when in doubt less is told.
+tool. An entity (the boiler's pump, the one that holds the heating off) is named only where it is
+exposed. What a tool answers goes to the AI provider the user chose, so when in doubt less is told.
 
 **What they tell** is what the dashboard's commands and the entities already show, worked out by the
 same functions, and the settings the running plugin judges with. No tool evaluates, writes, calls a
@@ -141,7 +141,9 @@ _HOLDS: Final = (
 )
 _REASONS: Final = (
     "Reason resting: the call goes on, the boiler stands still until a relay is on again; no other "
-    "room's open valve can carry the burn meanwhile. Reason all_silent: no thermometer reports, no "
+    "room's open valve can carry the burn meanwhile. Reason held_off: zones need heat, but the "
+    "entity chosen in the settings (held_off_entity) holds the heating off: no heat until it is "
+    "off again; a call that has run goes on. Reason all_silent: no thermometer reports, no "
     "heat until one does. Reason evaluation_failed: nothing current is known."
 )
 _ZONE_TERMS: Final = (
@@ -856,8 +858,11 @@ class SettingsTool(ReadTool):
     )
     notes = (
         "own_limit is in limit_unit. Where the zones by power start the boiler is set in VT, as "
-        "its central boiler's power threshold. in_use false: no counted zone calls that way, or "
-        "another choice hides it. not_usable_not_exposed: also those of thermostats VT no longer "
+        "its central boiler's power threshold. held_off_entity: while this entity is on, the "
+        "plugin does not call the boiler; when it cannot be read, the plugin decides as without "
+        "it. "
+        "in_use false: no counted zone calls that way, another choice hides it, or no entity is "
+        "chosen. not_usable_not_exposed: also those of thermostats VT no longer "
         f"has. An entity is named only where it is exposed. {_HIDDEN} {_CODES}"
     )
 
@@ -899,7 +904,7 @@ def _home(ask: _Ask, degrees: Degrees, ways: Collection[str] | None) -> list[dic
         if item.section is None:
             continue
         value, standard = values[item.key], default[item.key]
-        in_use: bool | None = item in shown
+        in_use: bool | None = item in shown and not (item.entity and value is None)
         if (way := _WAY_OF_SECTION.get(item.section.value)) is not None:
             in_use = None if ways is None else way in ways
         sections.setdefault(item.section, []).append(
